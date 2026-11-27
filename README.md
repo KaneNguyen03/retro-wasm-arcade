@@ -6,9 +6,9 @@ is drawn with shape and text calls: there are no image, font or audio files.
 
 | Game | Goal | Keyboard / mouse | Touch |
 | --- | --- | --- | --- |
-| Hook Miner | Grab ore with a swinging hook and reach each level's goal before the 45 s countdown ends. Heavy loads reel in slowly. | Space or click | Tap |
-| Tank Siege | Defend the reactor core from waves of four drones on a 13x13 arena of brick, steel and bush. | WASD / arrows, Space | D-pad, FIRE |
-| Link Tiles | Clear an 8x12 board by pairing glyphs that a path with at most two turns can join. | Click | Tap |
+| Hook Miner | Grab ore with a swinging hook. A level lasts 45 s, or until the ore is gone; you move on if your score has reached the goal by then, and a load already on the hook at time-up still counts. Heavy loads reel in slowly. | Space or click | Tap |
+| Tank Siege | Defend the reactor core from waves of four drones on a 13x13 factory floor of cargo containers (breakable), bulkheads (solid) and steam vents (cover). | WASD / arrows, Space | D-pad, FIRE |
+| Link Tiles | Clear an 8x12 board by pairing tiles, sixteen different creatures and objects, that a path with at most two turns can join. | Click | Tap |
 | Star Flock | Auto-firing glider against a sweeping flock of 24 creatures; power cells widen the shot to three beams. | A/D or arrows | Drag |
 | Bomb Maze | Blast all three wisps in a 13x11 maze. Charges fuse for 2.5 s and reach two tiles. | WASD / arrows, Space | D-pad, BOMB |
 
@@ -53,8 +53,16 @@ cargo test
 ```
 
 The tests run natively and cover the link-tiles path rule (straight, one turn,
-two turns, three turns rejected, outer ring, blocked) and the rules of the
-other four games.
+two turns, three turns rejected, outer ring, blocked), the rules of the
+other four games, the menu grid at every window shape and the timing of the
+game-over panel.
+
+```sh
+scripts/test-deploy.sh
+```
+
+runs `scripts/deploy.sh` against a fake wrangler: no network, nothing is
+deployed. Jenkins runs both.
 
 ## How the build works
 
@@ -150,8 +158,8 @@ Workers request quota does not apply.
 
 ### CI/CD with Jenkins
 
-The `Jenkinsfile` checks the toolchain, runs `cargo test`, runs
-`trunk build --release`, and on `main` only calls
+The `Jenkinsfile` checks the toolchain, runs `cargo test` and
+`scripts/test-deploy.sh`, runs `trunk build --release`, and on `main` only calls
 `scripts/deploy.sh --skip-build`, the same deploy path as above.
 
 Credentials, both of kind "Secret text" (Manage Jenkins > Credentials):
@@ -228,12 +236,14 @@ Cargo.toml
 Trunk.toml
 Jenkinsfile              CI: test, build, deploy main to Cloudflare Pages
 scripts/deploy.sh        build and deploy to Cloudflare Pages
+scripts/test-deploy.sh   tests deploy.sh against a fake wrangler
 cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader
 web/arcade_storage.js    localStorage plugin
-src/main.rs              hub: menu, HUD, pause and game-over overlays, touch pad
-src/common.rs            palette, virtual-resolution view, text, Button, Particles, HighScore
+src/main.rs              hub: menu with live previews, cabinet HUD, overlays, shutter, touch pad
+src/art.rs               shape primitives (fans, rings, rounded rects, gradients) and Frame
+src/common.rs            palette, virtual-resolution view, clip, text, Button, Fx, HighScore
 src/games/mod.rs         trait ArcadeGame
 src/games/*.rs           hook_miner, tank_siege, link_tiles, star_flock, bomb_maze
 ```

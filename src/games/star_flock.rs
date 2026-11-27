@@ -1,9 +1,15 @@
 //! Star Flock: a glider slides along the bottom and fires on its own while a
 //! flock of 24 space creatures sweeps overhead and spits spores.
+//!
+//! Theme: deep space. Three layers of stars drift past a ringed planet and
+//! slow nebula clouds; each row of the flock is its own species.
 
 use super::{ArcadeGame, Input, Status, TouchControls};
+use crate::art::{self, ease_back, ease_out, hash, hex, tint, Frame, WORLD};
 use crate::common::*;
 use macroquad::prelude::*;
+use std::f32::consts::{PI, TAU};
+use std::fmt::Write;
 
 const FIELD: Vec2 = Vec2::new(600.0, 700.0);
 const FLOCK_ROWS: usize = 4;
@@ -16,6 +22,18 @@ const BEAM_SPEED: f32 = 640.0;
 const FIRE_INTERVAL: f32 = 0.27;
 const ENEMY_RADIUS: f32 = 20.0;
 const MAX_SHOT_LEVEL: u32 = 3;
+
+const SPACE_TOP: Color = hex(0x060a1e);
+const SPACE_LOW: Color = hex(0x1c1036);
+const INK: Color = hex(0x0a0b1c);
+const SHIP: Color = hex(0xf0f6ff);
+const SHIP_SHADE: Color = hex(0xb4c8e2);
+const SHIP_TRIM: Color = hex(0x1d8fd0);
+const BEAM: Color = hex(0x58e8ff);
+const FLAME: Color = hex(0xff8a2a);
+const CELL_GREEN: Color = hex(0x39d98a);
+const SPORE: Color = hex(0xff4a52);
+const ROW_COLORS: [Color; FLOCK_ROWS] = [hex(0xff5fb5), hex(0xffa23a), hex(0x9be04a), hex(0xa77bff)];
 
 struct Enemy {
     row: usize,
@@ -44,19 +62,22 @@ pub struct StarFlock {
     clock: f32,
     score: u32,
     status: Status,
-    stars: Vec<(Vec2, f32)>,
-    particles: Particles,
+    // Presentation only.
+    /// -1..1: how far the glider leans into its slide.
+    bank: f32,
+    ended: f32,
+    /// Scratch buffers reused every frame by `update`.
+    positions: Vec<Vec2>,
+    killed: Vec<bool>,
+    fx: Fx,
 }
 
 fn row_color(row: usize) -> Color {
-    [pal::MAGENTA, pal::ORANGE, pal::ORANGE, pal::PURPLE][row % 4]
+    ROW_COLORS[row % FLOCK_ROWS]
 }
 
 impl StarFlock {
     pub fn new() -> Self {
-        let stars = (0..70)
-            .map(|_| (vec2(rnd(0.0, FIELD.x), rnd(0.0, FIELD.y)), rnd(15.0, 70.0)))
-            .collect();
         let mut game = Self {
             ship_x: FIELD.x / 2.0,
             lives: 3,
@@ -73,8 +94,11 @@ impl StarFlock {
             clock: 0.0,
             score: 0,
             status: Status::Running,
-            stars,
-            particles: Particles::default(),
+            bank: 0.0,
+            ended: 0.0,
+            positions: Vec::new(),
+            killed: Vec::new(),
+            fx: Fx::default(),
         };
         game.reset();
         game
@@ -123,59 +147,264 @@ impl StarFlock {
                 vel: up + vec2(drift, 0.0),
             });
         }
+        self.fx.puff(Bit::Dot, muzzle + vec2(0.0, -4.0), vec2(0.0, -60.0), 0.08, 7.0, alpha(BEAM, 0.9));
     }
 
     fn hit_ship(&mut self) {
-        self.particles.burst(vec2(self.ship_x, SHIP_Y), pal::CYAN, 40, 280.0);
+        let ship = vec2(self.ship_x, SHIP_Y);
+        self.fx.explosion(ship, BEAM, 28.0);
+        self.fx.shake(9.0);
+        self.fx.flash(SPORE, 0.7);
         self.lives -= 1;
         self.shot_level = (self.shot_level - 1).max(1);
         self.shield = 2.0;
         if self.lives == 0 {
             self.status = Status::Lost;
+            self.fx.explosion(ship, FLAME, 44.0);
+            self.fx.shards(ship, SHIP, 14, 320.0);
+            self.fx.shake(16.0);
         }
     }
 }
 
+// ---------------------------------------------------------------------------
+// Scenery
+// ---------------------------------------------------------------------------
+
+/// Nebula, planet and three layers of drifting stars.
+fn draw_space(w: f32, h: f32, t: f32) {
+    art::vgrad(0.0, 0.0, w, h, SPACE_TOP, SPACE_LOW);
+    for (i, (color, size)) in [(hex(0x2a6fd8), 0.55), (hex(0xd83fa0), 0.45), (hex(0x2fc9a8), 0.4)].into_iter().enumerate() {
+        let drift = (hash(i as u32 + 5) * h * 2.0 + t * (5.0 + i as f32 * 2.0)) % (h * 2.0) - h * 0.5;
+        let x = w * (0.2 + 0.3 * i as f32) + (t * 0.1 + i as f32).sin() * 30.0;
+        art::glow(vec2(x, drift), h * size, alpha(color, 0.2));
+    }
+    // A ringed planet low on one side; the ring passes behind, then in front.
+    let planet = vec2(w * 0.84, h * 0.3);
+    let body = hex(0x3a4fae);
+    let ring = WORLD.sub(planet.x, planet.y, -0.4, 1.0, 0.28);
+    ring.arc(0.0, 0.0, 62.0, 9.0, PI, TAU, alpha(hex(0xc9b8ff), 0.55));
+    art::glow(planet, 70.0, alpha(body, 0.3));
+    art::disc(planet, 36.0, shade(body, 0.55));
+    art::disc(planet + vec2(-5.0, -5.0), 30.0, body);
+    WORLD.ellipse(planet.x - 4.0, planet.y - 12.0, 24.0, 5.0, alpha(tint(body, 0.4), 0.5));
+    WORLD.ellipse(planet.x - 2.0, planet.y + 8.0, 28.0, 4.0, alpha(shade(body, 0.6), 0.6));
+    ring.arc(0.0, 0.0, 62.0, 9.0, 0.0, PI, alpha(hex(0xc9b8ff), 0.75));
+    ring.arc(0.0, 0.0, 52.0, 3.0, 0.0, PI, alpha(hex(0x8f7ad8), 0.6));
+    // Near stars are bigger, brighter and faster.
+    for i in 0..84u32 {
+        let layer = (i % 3) as f32;
+        let speed = 10.0 + layer * layer * 14.0;
+        let p = vec2(hash(i * 3 + 1) * w, (hash(i * 3 + 2) * h + t * speed) % h);
+        let twinkle = 0.55 + 0.45 * (t * (1.5 + hash(i)) + i as f32).sin();
+        let c = if i % 7 == 0 { hex(0xffe9b0) } else { pal::WHITE };
+        art::disc(p, 0.8 + layer * 0.55, alpha(c, (0.35 + layer * 0.3) * twinkle));
+        if layer > 1.5 {
+            art::seg(p, p - vec2(0.0, 7.0), 1.0, alpha(c, 0.15));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sprites
+// ---------------------------------------------------------------------------
+
+/// The glider, nose up, drawn through `f`. `flash` paints it for the
+/// post-hit shield blink.
+fn draw_glider(f: &Frame, flash: bool, t: f32) {
+    let (hull, shade_c, trim) = if flash { (pal::WHITE, hex(0xd8f6ff), BEAM) } else { (SHIP, SHIP_SHADE, SHIP_TRIM) };
+    // Engine flame.
+    let len = 13.0 + 4.0 * (t * 31.0).sin();
+    art::glow(f.p(0.0, 20.0), 20.0, alpha(FLAME, 0.6));
+    f.tri((-5.5, 13.0), (5.5, 13.0), (0.0, 13.0 + len), FLAME);
+    f.tri((-2.8, 13.0), (2.8, 13.0), (0.0, 13.0 + len * 0.6), hex(0xfff2b0));
+    // Swept wings with a stripe and a blinking tip light.
+    for s in [-1.0, 1.0] {
+        f.quad((s * 5.0, -4.0), (s * 31.0, 12.5), (s * 28.0, 20.0), (s * 5.0, 15.0), INK);
+        f.quad((s * 6.0, 0.0), (s * 27.5, 13.0), (s * 25.5, 17.2), (s * 6.0, 12.5), trim);
+        f.quad((s * 6.0, 0.0), (s * 27.5, 13.0), (s * 26.6, 14.6), (s * 6.0, 4.0), tint(trim, 0.4));
+        f.quad((s * 13.0, 6.4), (s * 17.0, 9.0), (s * 16.4, 14.4), (s * 12.4, 13.4), alpha(pal::WHITE, 0.85));
+        let lit = (t * 3.0 + s).sin() > 0.0;
+        if lit {
+            art::glow(f.p(s * 27.0, 15.0), 8.0, alpha(SPORE, 0.7));
+        }
+        f.disc(s * 27.0, 15.0, 1.9, if lit { hex(0xffb0b0) } else { INK });
+    }
+    // Fuselage, lit from the left.
+    f.poly(&[(0.0, -27.0), (9.6, 5.5), (8.0, 16.0), (-8.0, 16.0), (-9.6, 5.5)], INK);
+    f.poly(&[(0.0, -23.0), (7.6, 6.0), (6.0, 14.0), (-6.0, 14.0), (-7.6, 6.0)], hull);
+    f.poly(&[(0.0, -23.0), (7.6, 6.0), (6.0, 14.0), (0.0, 14.0)], shade_c);
+    f.tri((0.0, -23.0), (-2.6, -15.0), (2.6, -15.0), trim);
+    f.rrect(-5.0, 11.0, 10.0, 5.0, 1.5, INK);
+    // Canopy.
+    f.ellipse(0.0, -3.5, 3.9, 7.4, INK);
+    f.ellipse(0.0, -3.5, 2.7, 6.0, hex(0x16306a));
+    f.ellipse(-0.8, -6.0, 0.9, 2.2, BEAM);
+}
+
+fn draw_shield(p: Vec2, t: f32) {
+    let r = 34.0 + (t * 7.0).sin();
+    art::glow(p, r + 10.0, alpha(BEAM, 0.15));
+    art::ring(p, r, 1.5, alpha(pal::WHITE, 0.5));
+    for i in 0..3 {
+        let a = t * 3.5 + i as f32 * TAU / 3.0;
+        WORLD.arc(p.x, p.y, r, 3.0, a, a + 1.0, alpha(BEAM, 0.9));
+    }
+}
+
+/// One member of the flock. Each row is a different species.
 fn draw_creature(row: usize, p: Vec2, t: f32) {
     let c = row_color(row);
-    match row {
-        // Lantern jelly: a glowing bell with an eye and trailing feelers.
+    art::glow(p, 34.0, alpha(c, 0.2));
+    match row % FLOCK_ROWS {
+        // Lantern jelly: a pulsing bell trailing four feelers.
         0 => {
-            for i in -1..=1 {
-                let x = p.x + i as f32 * 9.0;
-                let sway = (t * 5.0 + i as f32).sin() * 4.0;
-                draw_line(x, p.y + 6.0, x + sway, p.y + 22.0, 2.0, c);
+            let pulse = (t * 4.0).sin();
+            for i in 0..4 {
+                let x = (i as f32 - 1.5) * 6.4;
+                let mut from = vec2(p.x + x, p.y + 5.0);
+                for joint in 1..=3 {
+                    let sway = (t * 5.0 + i as f32 * 0.9 + joint as f32 * 0.8).sin() * 2.6 * joint as f32 * 0.5;
+                    let to = vec2(p.x + x + sway, p.y + 5.0 + joint as f32 * (6.0 + pulse));
+                    art::capsule(from, to, 2.6 - joint as f32 * 0.4, tint(c, 0.35));
+                    from = to;
+                }
             }
-            draw_circle(p.x, p.y, 15.0, shade(c, 0.35));
-            draw_circle_lines(p.x, p.y, 15.0, 2.5, c);
-            draw_circle(p.x, p.y - 1.0, 6.0, pal::WHITE);
-            draw_circle(p.x + (t * 2.0).sin() * 2.0, p.y - 1.0, 2.5, pal::BG);
+            let f = Frame::stretched(p, 0.0, 1.0 - pulse * 0.06, 1.0 + pulse * 0.08);
+            f.half(0.0, 4.0, 18.0, 17.0, true, INK);
+            for x in [-12.0f32, -4.0, 4.0, 12.0] {
+                f.disc(x, 4.5, 5.8, INK);
+            }
+            f.half(0.0, 4.0, 16.4, 15.4, true, c);
+            for x in [-12.0f32, -4.0, 4.0, 12.0] {
+                f.disc(x, 4.5, 4.2, shade(c, 0.8));
+            }
+            f.half(0.0, 2.0, 11.0, 10.0, true, tint(c, 0.35));
+            f.ellipse(-7.0, -7.0, 3.2, 1.8, alpha(pal::WHITE, 0.6));
+            f.disc(-5.4, -1.5, 3.5, pal::WHITE);
+            f.disc(5.4, -1.5, 3.5, pal::WHITE);
+            f.disc(-5.4, -0.5, 1.8, INK);
+            f.disc(5.4, -0.5, 1.8, INK);
         }
-        // Prism moth: a diamond body with two flapping wings.
-        1 | 2 => {
-            let flap = (t * 9.0).sin() * 9.0;
+        // Prism moth: two pairs of beating wings with eye spots.
+        1 => {
+            let beat = 0.5 + 0.5 * (t * 9.0).sin().abs();
+            let f = Frame::at(p);
             for s in [-1.0, 1.0] {
-                draw_triangle(
-                    vec2(p.x + s * 6.0, p.y - 4.0),
-                    vec2(p.x + s * 24.0, p.y - 6.0 + flap),
-                    vec2(p.x + s * 6.0, p.y + 8.0),
-                    alpha(c, 0.75),
-                );
+                let wing = f.sub(s * 2.0, 0.0, 0.0, s * beat, 1.0);
+                wing.ellipse(11.0, -5.0, 12.4, 10.2, INK);
+                wing.ellipse(9.0, 7.5, 9.0, 7.0, INK);
+                wing.ellipse(9.0, 7.5, 7.4, 5.4, shade(c, 0.72));
+                wing.ellipse(11.0, -5.0, 10.8, 8.6, c);
+                wing.ellipse(10.0, -7.5, 7.0, 3.4, tint(c, 0.4));
+                wing.disc(13.5, -4.0, 3.8, hex(0xfff0c8));
+                wing.disc(13.5, -4.0, 2.0, hex(0x5a2a6e));
+                wing.disc(9.5, 8.0, 1.6, hex(0xfff0c8));
             }
-            draw_poly(p.x, p.y, 4, 13.0, 0.0, shade(c, 0.4));
-            draw_poly_lines(p.x, p.y, 4, 13.0, 0.0, 2.5, pal::YELLOW);
-            draw_circle(p.x, p.y, 3.0, pal::YELLOW);
+            let fur = hex(0x6b3d2a);
+            f.capsule(0.0, -7.0, 0.0, 10.0, 9.4, INK);
+            f.capsule(0.0, -7.0, 0.0, 10.0, 6.6, fur);
+            f.rect(-3.3, 0.0, 6.6, 2.2, hex(0xfff0c8));
+            f.rect(-3.3, 5.0, 6.6, 2.2, hex(0xfff0c8));
+            f.disc(0.0, -10.0, 5.0, INK);
+            f.disc(0.0, -10.0, 3.7, tint(fur, 0.2));
+            f.disc(-1.6, -10.5, 1.0, pal::WHITE);
+            f.disc(1.6, -10.5, 1.0, pal::WHITE);
+            for s in [-1.0, 1.0] {
+                f.capsule(s * 1.8, -13.5, s * 7.0, -20.0, 1.3, INK);
+                f.disc(s * 7.0, -20.0, 1.8, c);
+            }
         }
-        // Orbiter: a hollow core circled by three motes.
+        // Puff comet: a spiny ball with one big eye that swells and shrinks.
+        2 => {
+            let swell = 1.0 + 0.09 * (t * 3.0).sin();
+            let f = Frame::new(p, 0.0, swell);
+            f.star(0.0, 0.0, 21.0, 13.0, 10, t * 0.5, INK);
+            f.star(0.0, 0.0, 19.0, 12.0, 10, t * 0.5, shade(c, 0.7));
+            f.disc(0.0, 0.0, 14.0, INK);
+            f.disc(0.0, 0.0, 12.4, c);
+            f.ellipse(0.0, 5.0, 8.4, 5.6, tint(c, 0.4));
+            f.disc(0.0, -2.0, 6.6, INK);
+            f.disc(0.0, -2.0, 5.6, pal::WHITE);
+            f.disc((t * 1.3).sin() * 1.6, -0.6, 2.9, INK);
+            f.disc(-1.6, -3.6, 1.2, pal::WHITE);
+            f.disc(0.0, 8.0, 1.8, INK);
+        }
+        // Orbiter: a cyclops core circled by three moons on a tilted ring.
         _ => {
-            draw_circle_lines(p.x, p.y, 10.0, 3.0, c);
-            draw_circle(p.x, p.y, 4.0, pal::WHITE);
+            let orbit = Frame::new(p, 0.35, 1.0);
+            let moon = |i: usize| {
+                let a = t * 3.0 + i as f32 * TAU / 3.0;
+                (a.sin() < 0.0, orbit.p(a.cos() * 20.0, a.sin() * 7.0))
+            };
+            let tilted = orbit.sub(0.0, 0.0, 0.0, 1.0, 0.35);
+            tilted.arc(0.0, 0.0, 20.0, 1.6, PI, TAU, alpha(tint(c, 0.4), 0.7));
             for i in 0..3 {
-                let a = t * 3.0 + i as f32 * 2.094;
-                draw_circle(p.x + a.cos() * 17.0, p.y + a.sin() * 17.0, 3.5, c);
+                let (behind, at) = moon(i);
+                if behind {
+                    art::disc(at, 3.8, INK);
+                    art::disc(at, 2.6, shade(c, 0.75));
+                }
+            }
+            let f = Frame::at(p);
+            f.disc(0.0, 0.0, 12.2, INK);
+            f.disc(0.0, 0.0, 10.6, c);
+            f.ellipse(1.5, 3.0, 8.0, 6.0, shade(c, 0.75));
+            f.ellipse(-3.5, -5.5, 3.6, 2.0, tint(c, 0.5));
+            f.ellipse(0.0, 0.0, 6.4, 5.0, INK);
+            f.ellipse(0.0, 0.0, 5.4, 4.0, pal::WHITE);
+            let look = (t * 1.7).sin() * 1.8;
+            f.disc(look, 0.3, 2.8, BEAM);
+            f.disc(look, 0.3, 1.4, INK);
+            tilted.arc(0.0, 0.0, 20.0, 1.6, 0.0, PI, alpha(tint(c, 0.4), 0.9));
+            for i in 0..3 {
+                let (behind, at) = moon(i);
+                if !behind {
+                    art::disc(at, 4.2, INK);
+                    art::disc(at, 3.0, tint(c, 0.45));
+                }
             }
         }
     }
+}
+
+fn draw_beam(pos: Vec2, vel: Vec2) {
+    let f = Frame::facing(pos, -vel.normalize_or_zero());
+    art::glow(pos, 12.0, alpha(BEAM, 0.5));
+    f.capsule(0.0, 0.0, 0.0, 17.0, 8.0, alpha(BEAM, 0.3));
+    f.capsule(0.0, 0.0, 0.0, 16.0, 4.4, BEAM);
+    f.capsule(0.0, 0.0, 0.0, 11.0, 1.8, pal::WHITE);
+}
+
+fn draw_spore(pos: Vec2, vel: Vec2, t: f32) {
+    for i in 1..=3 {
+        let p = pos - vel * 0.028 * i as f32;
+        art::disc(p, 4.6 - i as f32, alpha(SPORE, 0.5 - 0.13 * i as f32));
+    }
+    art::glow(pos, 14.0, alpha(SPORE, 0.6));
+    for i in 0..3 {
+        let a = t * 7.0 + pos.x * 0.1 + i as f32 * TAU / 3.0;
+        art::disc(pos + vec2(a.cos(), a.sin()) * 3.4, 3.4, SPORE);
+    }
+    art::disc(pos, 3.4, hex(0xffd84a));
+    art::disc(pos + vec2(-1.0, -1.0), 1.2, pal::WHITE);
+}
+
+/// A power cell tumbling as it falls.
+fn draw_cell(p: Vec2, t: f32) {
+    let turn = (t * 4.0 + p.x * 0.05).cos();
+    let p = p + vec2(0.0, (t * 5.0).sin() * 2.0);
+    art::glow(p, 26.0, alpha(CELL_GREEN, 0.45));
+    art::ring(p, 17.0 + (t * 6.0).sin() * 1.5, 1.5, alpha(CELL_GREEN, 0.6));
+    let side = if turn.abs() < 0.12 { 0.12 } else { turn };
+    let f = Frame::stretched(p, 0.0, side, 1.0);
+    f.rrect(-3.5, -14.0, 7.0, 5.0, 1.5, INK);
+    f.rrect(-8.0, -11.0, 16.0, 23.0, 4.5, INK);
+    f.rrect_v(-6.4, -9.4, 12.8, 19.8, 3.2, tint(CELL_GREEN, 0.4), shade(CELL_GREEN, 0.75));
+    f.rect(-2.2, -12.8, 4.4, 2.6, SHIP_SHADE);
+    f.quad((1.6, -7.0), (-4.0, 1.4), (-0.4, 1.4), (-1.8, 7.6), hex(0xfff2b0));
+    f.quad((-0.4, 1.4), (3.8, -0.8), (-1.8, 7.6), (-1.8, 7.6), hex(0xfff2b0));
+    f.rect(-5.0, -8.0, 1.6, 15.0, alpha(pal::WHITE, 0.45));
 }
 
 impl ArcadeGame for StarFlock {
@@ -219,25 +448,23 @@ impl ArcadeGame for StarFlock {
         self.wave = 1;
         self.score = 0;
         self.status = Status::Running;
-        self.particles.clear();
+        self.bank = 0.0;
+        self.ended = 0.0;
+        self.fx.clear();
         self.spawn_flock();
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
         self.clock += dt;
-        self.particles.update(dt);
+        self.fx.update(dt);
         self.banner = (self.banner - dt).max(0.0);
-        for (pos, speed) in &mut self.stars {
-            pos.y += *speed * dt;
-            if pos.y > FIELD.y {
-                pos.y -= FIELD.y;
-            }
-        }
         if self.status != Status::Running {
+            self.ended += dt;
             return;
         }
 
         // Ship: keys slide it, a held pointer pulls it towards the finger.
+        let before = self.ship_x;
         if input.dx != 0 {
             self.ship_x += input.dx as f32 * SHIP_SPEED * dt;
         } else if input.pointer_down {
@@ -246,6 +473,8 @@ impl ArcadeGame for StarFlock {
         }
         self.ship_x = self.ship_x.clamp(26.0, FIELD.x - 26.0);
         self.shield = (self.shield - dt).max(0.0);
+        let lean = if dt > 0.0 { ((self.ship_x - before) / dt / SHIP_SPEED).clamp(-1.0, 1.0) } else { 0.0 };
+        self.bank += (lean - self.bank) * (dt * 10.0).min(1.0);
 
         self.fire_timer -= dt;
         if self.fire_timer <= 0.0 {
@@ -257,8 +486,12 @@ impl ArcadeGame for StarFlock {
         for b in &mut self.beams {
             b.pos += b.vel * dt;
         }
-        let positions: Vec<Vec2> = self.enemies.iter().map(|e| self.enemy_pos(e)).collect();
-        let mut killed = vec![false; self.enemies.len()];
+        let mut positions = std::mem::take(&mut self.positions);
+        let mut killed = std::mem::take(&mut self.killed);
+        positions.clear();
+        positions.extend(self.enemies.iter().map(|e| self.enemy_pos(e)));
+        killed.clear();
+        killed.resize(self.enemies.len(), false);
         self.beams.retain(|b| {
             if b.pos.y < -20.0 {
                 return false;
@@ -278,14 +511,18 @@ impl ArcadeGame for StarFlock {
         for i in (0..self.enemies.len()).rev() {
             if killed[i] {
                 let e = self.enemies.swap_remove(i);
-                self.particles.burst(positions[i], row_color(e.row), 26, 240.0);
-                self.particles.burst(positions[i], pal::WHITE, 8, 120.0);
-                self.score += 40 + 20 * (FLOCK_ROWS - e.row) as u32;
+                let gain = 40 + 20 * (FLOCK_ROWS - e.row) as u32;
+                self.fx.explosion(positions[i], row_color(e.row), 20.0);
+                self.fx.popup(positions[i], format!("+{gain}"), tint(row_color(e.row), 0.5));
+                self.fx.shake(2.0);
+                self.score += gain;
                 if chance(0.12) {
                     self.pickups.push(positions[i]);
                 }
             }
         }
+        self.positions = positions;
+        self.killed = killed;
 
         // The flock spits spores, faster each wave.
         self.spore_timer -= dt;
@@ -304,6 +541,7 @@ impl ArcadeGame for StarFlock {
                 pos: from,
                 vel: vec2(drift, fall),
             });
+            self.fx.ring(from, SPORE, 14.0);
         }
         let ship = vec2(self.ship_x, SHIP_Y);
         let mut struck = false;
@@ -315,8 +553,12 @@ impl ArcadeGame for StarFlock {
             }
             s.pos.y < FIELD.y + 20.0
         });
-        if struck && self.shield <= 0.0 {
-            self.hit_ship();
+        if struck {
+            if self.shield <= 0.0 {
+                self.hit_ship();
+            } else {
+                self.fx.ring(ship, pal::WHITE, 40.0);
+            }
         }
 
         // Power cells widen the shot; a full gun turns them into points.
@@ -330,80 +572,131 @@ impl ArcadeGame for StarFlock {
             p.y < FIELD.y + 20.0
         });
         for _ in 0..collected {
-            if self.shot_level < MAX_SHOT_LEVEL {
+            let note = if self.shot_level < MAX_SHOT_LEVEL {
                 self.shot_level += 1;
+                "GUN UP"
             } else {
                 self.score += 200;
-            }
-            self.particles.burst(ship, pal::GREEN, 20, 200.0);
+                "+200"
+            };
+            self.fx.popup(ship - vec2(0.0, 30.0), note.to_owned(), tint(CELL_GREEN, 0.4));
+            self.fx.stars(ship, CELL_GREEN, 10, 200.0);
+            self.fx.ring(ship, CELL_GREEN, 50.0);
         }
 
         if self.status == Status::Running && self.enemies.is_empty() {
             self.wave += 1;
             self.score += 300;
+            self.fx.popup(vec2(FIELD.x / 2.0, FIELD.y / 2.0 - 20.0), "FLOCK CLEARED +300".to_owned(), BEAM);
+            self.fx.flash(BEAM, 0.3);
             self.spawn_flock();
         }
     }
 
     fn draw(&self) {
-        draw_rectangle(0.0, 0.0, FIELD.x, FIELD.y, pal::BG);
-        for (pos, speed) in &self.stars {
-            let size = if *speed > 50.0 { 2.5 } else { 1.5 };
-            draw_rectangle(pos.x, pos.y, size, size, alpha(pal::WHITE, speed / 90.0));
-        }
+        let t = self.clock;
+        draw_space(FIELD.x, FIELD.y, t);
 
+        // A new flock swoops in from above while its banner shows.
+        let entry = (1.0 - ease_out((2.0 - self.banner) / 0.7)) * -260.0;
         for e in &self.enemies {
-            draw_creature(e.row, self.enemy_pos(e), self.clock + e.phase);
+            draw_creature(e.row, self.enemy_pos(e) + vec2(0.0, entry), t + e.phase);
         }
         for b in &self.beams {
-            draw_line(b.pos.x, b.pos.y, b.pos.x, b.pos.y + 16.0, 4.0, pal::CYAN);
-            draw_line(b.pos.x, b.pos.y, b.pos.x, b.pos.y + 10.0, 1.5, pal::WHITE);
+            draw_beam(b.pos, b.vel);
         }
         for s in &self.spores {
-            draw_circle(s.pos.x, s.pos.y, 6.0, alpha(pal::RED, 0.5));
-            draw_circle(s.pos.x, s.pos.y, 3.5, pal::YELLOW);
+            draw_spore(s.pos, s.vel, t);
         }
         for p in &self.pickups {
-            draw_poly_lines(p.x, p.y, 6, 13.0, self.clock * 120.0, 2.5, pal::GREEN);
-            draw_rectangle(p.x - 2.0, p.y - 7.0, 4.0, 14.0, pal::GREEN);
-            draw_rectangle(p.x - 7.0, p.y - 2.0, 14.0, 4.0, pal::GREEN);
+            draw_cell(*p, t);
         }
 
-        // The glider: a kite hull, two swept fins and a flickering engine.
         if self.lives > 0 {
-            let (x, y) = (self.ship_x, SHIP_Y);
-            let blink = self.shield > 0.0 && (self.clock * 16.0).sin() > 0.0;
-            let hull = if blink { pal::WHITE } else { pal::CYAN };
-            let flame = 10.0 + (self.clock * 30.0).sin() * 4.0;
-            draw_triangle(vec2(x - 5.0, y + 12.0), vec2(x + 5.0, y + 12.0), vec2(x, y + 12.0 + flame), pal::ORANGE);
-            draw_triangle(vec2(x - 8.0, y + 2.0), vec2(x - 26.0, y + 16.0), vec2(x - 6.0, y + 12.0), shade(hull, 0.6));
-            draw_triangle(vec2(x + 8.0, y + 2.0), vec2(x + 26.0, y + 16.0), vec2(x + 6.0, y + 12.0), shade(hull, 0.6));
-            draw_triangle(vec2(x, y - 22.0), vec2(x - 11.0, y + 12.0), vec2(x + 11.0, y + 12.0), hull);
-            draw_circle(x, y, 4.0, pal::BG);
+            let ship = vec2(self.ship_x, SHIP_Y + (t * 2.4).sin() * 1.5);
+            let blink = self.shield > 0.0 && (t * 16.0).sin() > 0.0;
+            let f = Frame::stretched(ship, self.bank * 0.28, 1.0 - self.bank.abs() * 0.2, 1.0);
+            draw_glider(&f, blink, t);
+            if self.shield > 0.0 {
+                draw_shield(ship, t);
+            }
         }
 
-        self.particles.draw();
-        draw_rectangle_lines(0.0, 0.0, FIELD.x, FIELD.y, 4.0, pal::CYAN);
+        self.fx.draw();
+        self.fx.draw_popups(24.0);
 
         // Lives and gun level along the bottom edge.
         for i in 0..self.lives {
-            draw_poly(20.0 + i as f32 * 22.0, FIELD.y - 16.0, 3, 8.0, 270.0, pal::CYAN);
+            draw_glider(&Frame::new(vec2(22.0 + i as f32 * 28.0, FIELD.y - 20.0), 0.0, 0.42), false, 0.0);
         }
         for i in 0..MAX_SHOT_LEVEL {
             let lit = i < self.shot_level;
-            let c = if lit { pal::GREEN } else { pal::GRID };
-            draw_rectangle(FIELD.x - 26.0 - i as f32 * 12.0, FIELD.y - 26.0, 6.0, 18.0, c);
+            let x = FIELD.x - 22.0 - i as f32 * 15.0;
+            art::rrect(Rect::new(x - 5.0, FIELD.y - 32.0, 10.0, 22.0), 3.0, INK);
+            let c = if lit { CELL_GREEN } else { hex(0x24304a) };
+            art::rrect(Rect::new(x - 3.5, FIELD.y - 30.5, 7.0, 19.0), 2.0, c);
+            if lit {
+                art::glow(vec2(x, FIELD.y - 21.0), 12.0, alpha(CELL_GREEN, 0.4));
+            }
         }
 
         if self.banner > 0.0 && self.status == Status::Running {
-            text_center(
-                &format!("FLOCK {}", self.wave),
-                FIELD.x / 2.0,
-                FIELD.y / 2.0 + 40.0,
-                52.0,
-                alpha(pal::CYAN, self.banner.min(1.0)),
-            );
+            let a = self.banner.min(1.0);
+            let y = FIELD.y / 2.0 + 20.0 + 30.0 * ease_back((2.0 - self.banner) / 0.35);
+            art::hgrad(0.0, y - 42.0, FIELD.x / 2.0, 60.0, alpha(INK, 0.0), alpha(INK, 0.7 * a));
+            art::hgrad(FIELD.x / 2.0, y - 42.0, FIELD.x / 2.0, 60.0, alpha(INK, 0.7 * a), alpha(INK, 0.0));
+            label(format_args!("FLOCK {}", self.wave), |s| text_pop(s, FIELD.x / 2.0, y, 52.0, alpha(BEAM, a)));
         }
+        if self.status == Status::Lost {
+            let k = ease_out(self.ended / 0.6);
+            art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(INK, 0.45 * k));
+            text_pop("GLIDER LOST", FIELD.x / 2.0, 210.0 + 50.0 * ease_back(self.ended / 0.5), 52.0, alpha(SPORE, k));
+        }
+        self.fx.draw_flash(FIELD);
+    }
+
+    fn shake(&self) -> Vec2 {
+        self.fx.offset()
+    }
+
+    fn preview_height(&self) -> f32 {
+        300.0
+    }
+
+    fn preview(&self, t: f32, w: f32) {
+        // One species pops every few seconds while the glider weaves below.
+        const TURN: f32 = 2.4;
+        const POP: f32 = 1.1;
+        draw_space(w, 300.0, t);
+        let target = ((t / TURN) as usize) % FLOCK_ROWS;
+        let phase = t % TURN;
+        let sweep = (t * 0.9).sin() * 16.0;
+        let slot = |i: usize| vec2(w / 2.0 + (i as f32 - 1.5) * 62.0 + sweep, 70.0 + 5.0 * (t * 2.2 + i as f32).sin());
+        for i in 0..FLOCK_ROWS {
+            if i == target && phase >= POP {
+                let back = ease_back((phase - POP - 0.8) / 0.3);
+                if back > 0.0 {
+                    let p = slot(i) + vec2(0.0, (1.0 - back) * -60.0);
+                    draw_creature(i, p, t + i as f32);
+                }
+                boom(slot(i), (phase - POP) / 0.5, row_color(i), 24.0);
+            } else {
+                draw_creature(i, slot(i), t + i as f32);
+            }
+        }
+        // The glider steers under whichever creature it is about to hit.
+        let aim = slot(target).x;
+        let ship = vec2(aim + (t * 2.0).sin() * 6.0, 248.0);
+        for k in 0..3 {
+            let age = (t * 2.2 + k as f32 / 3.0).fract();
+            let y = ship.y - 26.0 - age * 150.0;
+            if !(phase >= POP && y < 110.0) {
+                draw_beam(vec2(ship.x, y), vec2(0.0, -1.0));
+            }
+        }
+        draw_spore(vec2(w * 0.24, 110.0 + (t * 0.5).fract() * 190.0), vec2(0.0, 210.0), t);
+        draw_cell(vec2(w * 0.8, 96.0 + (t * 0.3).fract() * 210.0), t);
+        draw_glider(&Frame::stretched(ship, (t * 2.0).cos() * 0.12, 1.0, 1.0), false, t);
     }
 
     fn score(&self) -> u32 {
@@ -414,8 +707,8 @@ impl ArcadeGame for StarFlock {
         self.status
     }
 
-    fn hud_line(&self) -> String {
-        format!("FLOCK {}  LIVES {}  GUN {}", self.wave, self.lives, self.shot_level)
+    fn hud_line(&self, out: &mut String) {
+        let _ = write!(out, "FLOCK {}  LIVES {}  GUN {}", self.wave, self.lives, self.shot_level);
     }
 }
 

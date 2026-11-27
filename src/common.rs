@@ -1,17 +1,17 @@
 //! Shared pieces used by the hub and every game: palette, the
-//! virtual-resolution view, crisp scaled text, buttons, particles, random
-//! helpers and persisted high scores.
+//! virtual-resolution view, crisp scaled text, buttons, effects (particles,
+//! pop-ups, shake, flash), random helpers and persisted high scores.
 
+use crate::art::{self, ease_out, mix, tint};
 use macroquad::prelude::*;
 use std::cell::{Cell, RefCell};
 
-/// Retro neon palette. Every colour drawn by the arcade comes from here.
+/// The cabinet's own palette: hub, HUD and overlays. Each game adds the
+/// colours of its theme on top of these.
 pub mod pal {
     use macroquad::prelude::Color;
 
-    pub const BG: Color = Color::new(0.027, 0.024, 0.059, 1.0);
     pub const PANEL: Color = Color::new(0.071, 0.063, 0.141, 1.0);
-    pub const GRID: Color = Color::new(0.137, 0.122, 0.259, 1.0);
     pub const DIM: Color = Color::new(0.45, 0.45, 0.62, 1.0);
     pub const WHITE: Color = Color::new(0.93, 0.95, 1.0, 1.0);
     pub const CYAN: Color = Color::new(0.10, 0.95, 1.0, 1.0);
@@ -22,6 +22,8 @@ pub mod pal {
     pub const PURPLE: Color = Color::new(0.64, 0.36, 1.0, 1.0);
     pub const RED: Color = Color::new(1.0, 0.22, 0.30, 1.0);
     pub const STONE: Color = Color::new(0.42, 0.40, 0.58, 1.0);
+    /// Dark outline used under sprites and text.
+    pub const INK: Color = Color::new(0.035, 0.03, 0.07, 1.0);
 }
 
 /// The same colour with another alpha.
@@ -46,6 +48,30 @@ thread_local! {
     /// Screen pixels per world unit of the view applied last; `text` uses it
     /// to rasterise glyphs at their real on-screen size.
     static VIEW_SCALE: Cell<f32> = const { Cell::new(1.0) };
+    static VIEW_OFFSET: Cell<Vec2> = const { Cell::new(Vec2::ZERO) };
+}
+
+/// Screen pixels per world unit of the current view.
+pub fn view_scale() -> f32 {
+    VIEW_SCALE.with(|s| s.get())
+}
+
+/// Restricts drawing to `area` (in the current view's coordinates), or lifts
+/// the restriction with `None`.
+pub fn clip(area: Option<Rect>) {
+    let pixels = area.map(|r| {
+        let k = view_scale() * screen_dpi_scale();
+        let o = VIEW_OFFSET.with(|o| o.get()) * screen_dpi_scale();
+        (
+            (o.x + r.x * k).floor() as i32,
+            (o.y + r.y * k).floor() as i32,
+            (r.w * k).ceil() as i32,
+            (r.h * k).ceil() as i32,
+        )
+    });
+    // SAFETY: macroquad is single-threaded and the context reference does not
+    // outlive this call.
+    unsafe { get_internal_gl() }.quad_gl.scissor(pixels);
 }
 
 /// Maps a virtual ("world") coordinate space onto the window:
@@ -97,6 +123,7 @@ impl View {
             ..Default::default()
         });
         VIEW_SCALE.with(|s| s.set(self.scale));
+        VIEW_OFFSET.with(|o| o.set(self.offset));
     }
 
     pub fn to_world(&self, screen: Vec2) -> Vec2 {
@@ -144,11 +171,13 @@ pub fn prepare_fonts() {
     });
 }
 
-fn text_params(size: f32, color: Color) -> TextParams<'static> {
+/// `raster` is the world size the glyphs are rasterised for; animated text
+/// passes its resting size so that scaling it does not fill the atlas.
+fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
     // Rasterise at the on-screen size (macroquad applies the DPI factor
     // itself), in steps of 2 px and capped at 64 px to keep the atlas small,
     // then scale to the requested world size.
-    let px = size * VIEW_SCALE.with(|s| s.get());
+    let px = raster * VIEW_SCALE.with(|s| s.get());
     let wanted = ((px / 2.0).round() * 2.0).clamp(8.0, 64.0) as u16;
     let font_size = FONT_SIZES.with(|sizes| {
         let mut sizes = sizes.borrow_mut();
@@ -180,37 +209,60 @@ fn text_params(size: f32, color: Color) -> TextParams<'static> {
 }
 
 pub fn text_width(s: &str, size: f32) -> f32 {
-    let p = text_params(size, pal::WHITE);
+    let p = text_params(size, size, pal::WHITE);
     measure_text(s, None, p.font_size, p.font_scale).width
 }
 
 /// Draws text with its baseline at `y`, starting at `x`.
 pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    draw_text_ex(s, x, y, text_params(size, color));
+    draw_text_ex(s, x, y, text_params(size, size, color));
+}
+
+/// Text with a dark drop shadow, for labels drawn over scenery.
+pub fn text_shadow(s: &str, x: f32, y: f32, size: f32, color: Color) {
+    let d = (size * 0.07).max(1.0);
+    text(s, x + d, y + d, size, alpha(pal::INK, color.a * 0.85));
+    text(s, x, y, size, color);
+}
+
+/// Centred [`text_shadow`].
+pub fn text_pop(s: &str, cx: f32, y: f32, size: f32, color: Color) {
+    text_shadow(s, cx - text_width(s, size) / 2.0, y, size, color);
+}
+
+thread_local! {
+    static SCRATCH: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Formats into a reused buffer and hands the text to `f`, so that labels
+/// which change every frame do not allocate. Use as
+/// `label(format_args!("WAVE {}", n), |s| text(s, ...))`; do not nest.
+pub fn label<R>(args: std::fmt::Arguments, f: impl FnOnce(&str) -> R) -> R {
+    use std::fmt::Write;
+    SCRATCH.with(|scratch| {
+        let mut s = scratch.borrow_mut();
+        s.clear();
+        let _ = s.write_fmt(args);
+        f(&s)
+    })
+}
+
+/// Centred text drawn at `size` but rasterised for `rest`, its resting size.
+pub fn text_scaled(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
+    let p = text_params(size, rest, color);
+    let w = measure_text(s, None, p.font_size, p.font_scale).width;
+    draw_text_ex(s, cx - w / 2.0, y, p);
 }
 
 pub fn text_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     text(s, cx - text_width(s, size) / 2.0, y, size, color);
 }
 
-pub fn text_right(s: &str, right: f32, y: f32, size: f32, color: Color) {
-    text(s, right - text_width(s, size), y, size, color);
-}
-
-// ---------------------------------------------------------------------------
-// Shapes
-// ---------------------------------------------------------------------------
-
-/// A filled panel with a neon outline.
-pub fn neon_rect(r: Rect, fill: Color, line: Color, thickness: f32) {
-    draw_rectangle(r.x, r.y, r.w, r.h, fill);
-    draw_rectangle_lines(r.x, r.y, r.w, r.h, thickness * 2.0, line);
-}
-
 // ---------------------------------------------------------------------------
 // Button
 // ---------------------------------------------------------------------------
 
+/// A chunky cabinet button: a raised cap on a dark base.
 pub struct Button {
     pub rect: Rect,
     pub label: &'static str,
@@ -226,28 +278,47 @@ impl Button {
         self.rect.contains(pointer)
     }
 
-    pub fn draw(&self, pointer: Vec2) {
+    pub fn draw(&self, pointer: Vec2, down: bool) {
         let hot = self.hovered(pointer);
-        let fill = if hot {
-            alpha(self.color, 0.30)
+        let r = self.rect;
+        let radius = (r.h * 0.28).min(10.0);
+        let lift = if hot && down { 0.0 } else { 3.0 };
+        art::rrect(Rect::new(r.x, r.y + 2.0, r.w, r.h), radius, pal::INK);
+        art::rrect(Rect::new(r.x, r.y + 1.0, r.w, r.h - 1.0), radius, shade(self.color, 0.32));
+        let cap = Rect::new(r.x, r.y + 3.0 - lift, r.w, r.h - 4.0);
+        let (top, bottom) = if hot {
+            (tint(self.color, 0.25), shade(self.color, 0.72))
         } else {
-            alpha(self.color, 0.10)
+            (mix(pal::PANEL, self.color, 0.42), mix(pal::PANEL, self.color, 0.2))
         };
-        neon_rect(self.rect, fill, self.color, 1.5);
-        let size = (self.rect.h * 0.52).min(30.0);
-        text_center(
-            self.label,
-            self.rect.x + self.rect.w / 2.0,
-            self.rect.y + self.rect.h / 2.0 + size * 0.28,
-            size,
-            if hot { pal::WHITE } else { self.color },
-        );
+        art::rrect_v(cap, radius, top, bottom);
+        art::rrect(Rect::new(cap.x + 4.0, cap.y + 2.0, cap.w - 8.0, 2.0), 1.0, alpha(pal::WHITE, 0.22));
+        let size = (r.h * 0.5).min(28.0);
+        let ink = if hot { pal::INK } else { tint(self.color, 0.35) };
+        text_center(self.label, r.x + r.w / 2.0, cap.y + cap.h / 2.0 + size * 0.3, size, ink);
     }
 }
 
 // ---------------------------------------------------------------------------
-// Particles
+// Effects
 // ---------------------------------------------------------------------------
+
+/// What a particle looks like and how it ages.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Bit {
+    /// A streak along its velocity.
+    Spark,
+    /// A shrinking round mote.
+    Dot,
+    /// A slow puff that grows as it fades.
+    Smoke,
+    /// A tumbling triangle that falls.
+    Shard,
+    /// A shock ring that expands to `size`.
+    Ring,
+    /// A spinning four-point glint.
+    Star,
+}
 
 struct Particle {
     pos: Vec2,
@@ -256,80 +327,235 @@ struct Particle {
     max_life: f32,
     size: f32,
     color: Color,
+    bit: Bit,
+    gravity: f32,
+    rot: f32,
 }
 
-#[derive(Default)]
-pub struct Particles {
-    items: Vec<Particle>,
+struct Popup {
+    pos: Vec2,
+    label: String,
+    color: Color,
+    age: f32,
 }
 
-impl Particles {
+const MAX_PARTICLES: usize = 600;
+const POPUP_LIFE: f32 = 1.1;
+
+/// One game's transient effects: particles, floating score labels, screen
+/// shake and a full-field flash.
+pub struct Fx {
+    bits: Vec<Particle>,
+    popups: Vec<Popup>,
+    shake: f32,
+    flash: f32,
+    flash_color: Color,
+    clock: f32,
+}
+
+impl Default for Fx {
+    fn default() -> Self {
+        Self {
+            bits: Vec::with_capacity(MAX_PARTICLES),
+            popups: Vec::with_capacity(16),
+            shake: 0.0,
+            flash: 0.0,
+            flash_color: pal::WHITE,
+            clock: 0.0,
+        }
+    }
+}
+
+impl Fx {
     pub fn clear(&mut self) {
-        self.items.clear();
+        self.bits.clear();
+        self.popups.clear();
+        self.shake = 0.0;
+        self.flash = 0.0;
     }
 
-    /// Emits `count` square sparks flying outwards from `pos`.
-    pub fn burst(&mut self, pos: Vec2, color: Color, count: usize, speed: f32) {
-        for _ in 0..count {
-            let angle = rnd(0.0, std::f32::consts::TAU);
-            let v = rnd(0.25, 1.0) * speed;
-            let life = rnd(0.25, 0.7);
-            self.items.push(Particle {
+    #[allow(clippy::too_many_arguments)]
+    fn push(&mut self, bit: Bit, pos: Vec2, vel: Vec2, life: f32, size: f32, color: Color, gravity: f32) {
+        if self.bits.len() < MAX_PARTICLES {
+            self.bits.push(Particle {
                 pos,
-                vel: vec2(angle.cos(), angle.sin()) * v,
+                vel,
                 life,
                 max_life: life,
-                size: rnd(2.0, 5.0),
+                size,
                 color,
+                bit,
+                gravity,
+                rot: rnd(0.0, 6.28),
             });
         }
     }
 
+    fn spray(&mut self, bit: Bit, pos: Vec2, color: Color, count: usize, speed: f32, life: (f32, f32), size: (f32, f32), gravity: f32) {
+        for _ in 0..count {
+            let angle = rnd(0.0, std::f32::consts::TAU);
+            let v = rnd(0.25, 1.0) * speed;
+            self.push(
+                bit,
+                pos,
+                vec2(angle.cos(), angle.sin()) * v,
+                rnd(life.0, life.1),
+                rnd(size.0, size.1),
+                color,
+                gravity,
+            );
+        }
+    }
+
+    /// Sparks flying outwards from `pos`.
+    pub fn burst(&mut self, pos: Vec2, color: Color, count: usize, speed: f32) {
+        self.spray(Bit::Spark, pos, color, count, speed, (0.25, 0.7), (2.0, 4.5), 0.0);
+    }
+
+    /// Tumbling fragments that arc and fall.
+    pub fn shards(&mut self, pos: Vec2, color: Color, count: usize, speed: f32) {
+        self.spray(Bit::Shard, pos, color, count, speed, (0.45, 0.95), (4.0, 8.0), 520.0);
+    }
+
+    pub fn stars(&mut self, pos: Vec2, color: Color, count: usize, speed: f32) {
+        self.spray(Bit::Star, pos, color, count, speed, (0.4, 0.9), (5.0, 10.0), 0.0);
+    }
+
+    /// Puffs that drift upwards and swell.
+    pub fn smoke(&mut self, pos: Vec2, color: Color, count: usize, size: f32) {
+        for _ in 0..count {
+            let vel = vec2(rnd(-22.0, 22.0), rnd(-46.0, -10.0));
+            let at = pos + vec2(rnd(-size, size), rnd(-size, size)) * 0.5;
+            self.push(Bit::Smoke, at, vel, rnd(0.5, 1.1), rnd(0.6, 1.1) * size, color, 0.0);
+        }
+    }
+
+    /// A shock ring that grows to `radius`.
+    pub fn ring(&mut self, pos: Vec2, color: Color, radius: f32) {
+        self.push(Bit::Ring, pos, Vec2::ZERO, 0.38, radius, color, 0.0);
+    }
+
+    /// A single mote with an explicit velocity, for trails and exhaust.
+    pub fn puff(&mut self, bit: Bit, pos: Vec2, vel: Vec2, life: f32, size: f32, color: Color) {
+        self.push(bit, pos, vel, life, size, color, 0.0);
+    }
+
+    /// A full explosion: hot core, ring, sparks, fragments and smoke.
+    pub fn explosion(&mut self, pos: Vec2, color: Color, size: f32) {
+        self.push(Bit::Dot, pos, Vec2::ZERO, 0.16, size * 0.9, pal::WHITE, 0.0);
+        self.ring(pos, tint(color, 0.4), size * 1.7);
+        self.burst(pos, color, (size * 0.9) as usize, size * 9.0);
+        self.burst(pos, pal::WHITE, (size * 0.3) as usize, size * 5.0);
+        self.shards(pos, shade(color, 0.7), (size * 0.25) as usize, size * 7.0);
+        self.smoke(pos, alpha(shade(color, 0.35), 0.7), (size * 0.2) as usize, size * 0.5);
+    }
+
+    pub fn popup(&mut self, pos: Vec2, label: String, color: Color) {
+        self.popups.push(Popup {
+            pos,
+            label,
+            color,
+            age: 0.0,
+        });
+    }
+
+    /// Shakes the field by up to `amount` world units, decaying quickly.
+    pub fn shake(&mut self, amount: f32) {
+        self.shake = self.shake.max(amount);
+    }
+
+    pub fn flash(&mut self, color: Color, strength: f32) {
+        if strength >= self.flash {
+            self.flash = strength;
+            self.flash_color = color;
+        }
+    }
+
     pub fn update(&mut self, dt: f32) {
-        for p in &mut self.items {
+        self.clock += dt;
+        for p in &mut self.bits {
+            p.vel.y += p.gravity * dt;
             p.pos += p.vel * dt;
-            p.vel *= 1.0 - (2.5 * dt).min(1.0);
+            let drag = if p.bit == Bit::Shard { 0.8 } else { 2.5 };
+            p.vel *= 1.0 - (drag * dt).min(1.0);
+            p.rot += dt * 7.0;
             p.life -= dt;
         }
-        self.items.retain(|p| p.life > 0.0);
+        self.bits.retain(|p| p.life > 0.0);
+        for p in &mut self.popups {
+            p.age += dt;
+        }
+        self.popups.retain(|p| p.age < POPUP_LIFE);
+        self.shake *= 1.0 - (7.0 * dt).min(1.0);
+        if self.shake < 0.05 {
+            self.shake = 0.0;
+        }
+        self.flash = (self.flash - dt * 2.6).max(0.0);
+    }
+
+    /// Current shake displacement of the field, in world units.
+    pub fn offset(&self) -> Vec2 {
+        vec2((self.clock * 83.0).sin(), (self.clock * 67.0).cos()) * self.shake
     }
 
     pub fn draw(&self) {
-        for p in &self.items {
+        for p in &self.bits {
             let k = p.life / p.max_life;
-            let s = p.size * (0.4 + 0.6 * k);
-            draw_rectangle(p.pos.x - s / 2.0, p.pos.y - s / 2.0, s, s, alpha(p.color, k));
+            match p.bit {
+                Bit::Spark => {
+                    let tail = p.pos - p.vel * 0.045;
+                    art::seg(tail, p.pos, p.size * (0.3 + 0.7 * k), alpha(p.color, k));
+                    art::disc(p.pos, p.size * 0.5 * k, alpha(tint(p.color, 0.6), k));
+                }
+                Bit::Dot => art::disc(p.pos, p.size * (0.3 + 0.7 * k), alpha(p.color, p.color.a * k.sqrt())),
+                Bit::Smoke => art::disc(p.pos, p.size * (0.5 + 1.1 * (1.0 - k)), alpha(p.color, p.color.a * 0.6 * k)),
+                Bit::Shard => {
+                    let f = art::Frame::new(p.pos, p.rot, p.size);
+                    f.tri((-0.6, -0.4), (0.7, 0.0), (-0.3, 0.6), alpha(p.color, k.sqrt()));
+                }
+                Bit::Ring => {
+                    let grow = ease_out(1.0 - k);
+                    art::ring(p.pos, p.size * grow, 1.0 + 5.0 * k, alpha(p.color, k));
+                }
+                Bit::Star => art::sparkle(p.pos, p.size * k, p.rot, alpha(p.color, k.sqrt())),
+            }
+        }
+    }
+
+    pub fn draw_popups(&self, size: f32) {
+        for p in &self.popups {
+            let t = p.age / POPUP_LIFE;
+            let hop = (1.0 - (p.age / 0.22).min(1.0)) * 8.0;
+            let y = p.pos.y - 44.0 * ease_out(t) + hop;
+            let fade = ((1.0 - t) * 3.0).min(1.0);
+            text_pop(&p.label, p.pos.x, y, size, alpha(p.color, fade));
+        }
+    }
+
+    /// The flash, drawn over a field of the given size.
+    pub fn draw_flash(&self, size: Vec2) {
+        if self.flash > 0.0 {
+            art::rect(0.0, 0.0, size.x, size.y, alpha(self.flash_color, self.flash.min(1.0) * 0.6));
         }
     }
 }
 
-/// Short floating score labels ("+500").
-#[derive(Default)]
-pub struct Popups {
-    items: Vec<(Vec2, String, Color, f32)>,
-}
-
-impl Popups {
-    pub fn clear(&mut self) {
-        self.items.clear();
+/// A scripted explosion for the menu previews: `k` runs 0..1 over its life.
+pub fn boom(pos: Vec2, k: f32, color: Color, size: f32) {
+    if !(0.0..1.0).contains(&k) {
+        return;
     }
-
-    pub fn add(&mut self, pos: Vec2, label: String, color: Color) {
-        self.items.push((pos, label, color, 1.0));
+    let fade = 1.0 - k;
+    art::glow(pos, size * (0.8 + k), alpha(color, 0.7 * fade));
+    art::ring(pos, size * ease_out(k) * 1.2, 1.0 + 5.0 * fade, alpha(tint(color, 0.5), fade));
+    for i in 0..8 {
+        let a = i as f32 * 0.785 + 0.3;
+        let d = vec2(a.cos(), a.sin());
+        let r = size * (0.3 + 1.1 * ease_out(k));
+        art::seg(pos + d * r * 0.7, pos + d * r, 3.0 * fade, alpha(color, fade));
     }
-
-    pub fn update(&mut self, dt: f32) {
-        for p in &mut self.items {
-            p.0.y -= 40.0 * dt;
-            p.3 -= dt;
-        }
-        self.items.retain(|p| p.3 > 0.0);
-    }
-
-    pub fn draw(&self, size: f32) {
-        for (pos, label, color, life) in &self.items {
-            text_center(label, pos.x, pos.y, size, alpha(*color, life.min(1.0)));
-        }
+    if k < 0.3 {
+        art::disc(pos, size * 0.6 * (1.0 - k / 0.3), pal::WHITE);
     }
 }
 
@@ -365,6 +591,13 @@ pub fn shuffle<T>(items: &mut [T]) {
 /// builds keep the values in memory for the lifetime of the process.
 #[cfg(target_arch = "wasm32")]
 mod store {
+    /// Read by miniquad's loader and compared with the `version` that
+    /// `web/arcade_storage.js` registers; bump both together.
+    #[no_mangle]
+    pub extern "C" fn arcade_storage_crate_version() -> u32 {
+        1
+    }
+
     #[link(wasm_import_module = "env")]
     extern "C" {
         fn arcade_store_get(key: *const u8, len: u32) -> i32;
