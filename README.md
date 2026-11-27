@@ -178,13 +178,19 @@ repository URL, branch `*/main`, Script Path `Jenkinsfile`. A Multibranch
 Pipeline job pointed at the same repository also works; it builds and tests
 every branch and deploys only `main`.
 
+The pipeline polls the repository every five minutes (`pollSCM` in the
+`Jenkinsfile`), so Jenkins needs no inbound webhook and can listen on
+localhost only. The trigger registers when the job has run once.
+
 The agent that runs the job needs:
 
 - a POSIX shell, `bash` and `git`
 - rustup with the stable toolchain and `rustup target add wasm32-unknown-unknown`,
-  with `cargo` in `PATH` (the pipeline adds `$HOME/.cargo/bin`)
+  with `cargo` in `PATH` (the pipeline adds `$HOME/.cargo/bin` and
+  `$HOME/.local/bin` of the account Jenkins runs as)
 - Trunk 0.21 or newer in `PATH`
 - Node.js 20 or newer with `npx`
+- a C compiler (`cc`), which `cargo test` needs to link the native tests
 - outbound HTTPS to crates.io, registry.npmjs.org and api.cloudflare.com
 
 ### Vercel

@@ -6,11 +6,20 @@ pipeline {
   options {
     disableConcurrentBuilds()
     timeout(time: 30, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '20'))
+  }
+
+  // Poll GitHub every five minutes, so the job needs no webhook and Jenkins
+  // can stay on localhost. Takes effect after the job's first run.
+  triggers {
+    pollSCM('H/5 * * * *')
   }
 
   environment {
-    // rustup's default install location; harmless if cargo is already on PATH.
-    PATH = "${env.HOME}/.cargo/bin:${env.PATH}"
+    // Per-user tool locations of the account Jenkins runs as: rustup's
+    // default (cargo, trunk) and ~/.local/bin (for example a Node.js tarball's
+    // node and npx). Harmless when the tools are already on PATH.
+    PATH = "${env.HOME}/.cargo/bin:${env.HOME}/.local/bin:${env.PATH}"
     CF_PAGES_PROJECT = 'neon-arcade'
   }
 
