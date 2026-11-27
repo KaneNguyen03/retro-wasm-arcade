@@ -1,0 +1,31 @@
+case,arm,grade,contaminated,contamination_hits,exposure_hits,end,exit_code,tries,wall_s,turns,tool_calls,input_tokens,cache_creation_tokens,cache_read_tokens,output_tokens,cost_usd,skills_invoked,guidance_touched,files_changed,bash_calls
+bm-bomb-limit,A,PASS,no,,,success,0,1,37.9,8,7,16,33270,127458,2611,0.3439,,,src/games/bomb_maze.rs,7
+bm-bomb-limit,B,PASS,no,,,success,0,1,98.3,17,15,32,42809,391585,4234,0.5056,fix-a-bug,SKILL.md scripts/check.sh,src/games/bomb_maze.rs,12
+bm-chain-reaction,A,PASS,no,,,success,0,1,44.5,10,9,16,35700,157361,3644,0.39,,,src/games/bomb_maze.rs,5
+bm-chain-reaction,B,PASS,no,,,success,0,1,105.5,16,14,32,46168,398107,4933,0.5478,fix-a-bug,SKILL.md scripts/check.sh,src/games/bomb_maze.rs,12
+bm-time-bonus,A,PASS,no,,,success,0,1,25.1,7,6,14,21317,116787,1901,0.232,,,src/games/bomb_maze.rs,6
+bm-time-bonus,B,PASS,no,,,success,0,1,110.5,6,12,14,6154,169940,1965,0.4529,fix-a-bug,scripts/check.sh,src/games/bomb_maze.rs,11
+hm-hook-left-edge,A,PASS,no,,,success,0,1,55.9,6,5,12,18182,103963,2161,0.2095,,,src/games/hook_miner.rs,5
+hm-hook-left-edge,B,PASS,no,,,success,0,1,136.7,18,16,36,51210,489172,5703,0.6217,fix-a-bug,SKILL.md scripts/check.sh,src/games/hook_miner.rs,14
+hm-last-tick-load,A,PASS,no,,,success,0,1,45.8,8,7,14,29543,123881,3185,0.3249,,,src/games/hook_miner.rs,4
+hm-last-tick-load,B,PASS,no,,,success,0,1,156.8,22,20,38,46281,497064,5688,0.5836,fix-a-bug,SKILL.md scripts/check.sh,src/games/hook_miner.rs,16
+hm-level-goal,A,PASS,no,,,success,0,1,23.4,6,5,12,22821,98974,1387,0.2302,,,src/games/hook_miner.rs,5
+hm-level-goal,B,PASS,no,,,success,0,1,137.2,18,16,32,39605,364402,3940,0.4686,fix-a-bug,SKILL.md scripts/check.sh,src/games/hook_miner.rs,13
+hub-menu-rows,A,PASS,no,,,success,0,1,34.7,6,5,12,19695,96485,2236,0.2216,,,src/main.rs,5
+hub-menu-rows,B,PASS,no,,,success,0,1,205.7,30,28,50,55675,639308,8090,0.7353,fix-a-bug,SKILL.md scripts/check.sh,src/main.rs,20
+lt-combo-reset,A,PASS,no,,,success,0,1,24.2,6,5,12,23959,99727,1845,0.2486,,,src/games/link_tiles.rs,5
+lt-combo-reset,B,PASS,no,,,success,0,1,88.9,15,13,28,42072,316644,3531,0.4706,fix-a-bug,SKILL.md scripts/check.sh,src/games/link_tiles.rs,10
+lt-portrait-tap,A,PASS,no,,,success,0,1,33.8,10,9,18,29038,170922,2583,0.3182,,,src/games/link_tiles.rs,8
+lt-portrait-tap,B,PASS,no,,,success,0,1,97.6,16,14,30,45855,355380,4382,0.5257,fix-a-bug,SKILL.md scripts/check.sh,src/games/link_tiles.rs,11
+lt-right-ring,A,PASS,no,,,success,0,1,33.2,10,9,14,25581,123127,3022,0.2898,,,src/games/link_tiles.rs,3
+lt-right-ring,B,PASS,no,,,success,0,1,104.0,16,14,30,45749,362305,4239,0.5234,fix-a-bug,SKILL.md scripts/check.sh,src/games/link_tiles.rs,11
+sf-hit-gun-level,A,PASS,no,,,success,0,1,17.8,6,5,12,19448,97177,1359,0.2022,,,src/games/star_flock.rs,5
+sf-hit-gun-level,B,PASS,no,,,success,0,1,95.9,17,15,34,38158,381015,4164,0.4649,fix-a-bug,SKILL.md scripts/check.sh,src/games/star_flock.rs,14
+sf-multi-kill,A,PASS,no,,,success,0,1,39.4,9,8,14,21354,119247,3207,0.2589,,,src/games/star_flock.rs,6
+sf-multi-kill,B,PASS,no,,,success,0,1,105.0,7,15,16,7825,211715,2132,0.5212,fix-a-bug,SKILL.md scripts/check.sh,src/games/star_flock.rs,14
+sf-row-score,A,PASS,no,,,success,0,1,17.3,5,4,10,15060,76603,955,0.1549,,,src/games/star_flock.rs,4
+sf-row-score,B,PASS,no,,,success,0,1,96.9,17,14,32,38211,333290,3976,0.452,fix-a-bug verify-change,scripts/check.sh,src/games/star_flock.rs,11
+ts-bullet-cancel,A,PASS,no,,,success,0,1,27.3,8,7,12,29383,101073,2403,0.3034,,,src/games/tank_siege.rs,3
+ts-bullet-cancel,B,PASS,no,,,success,0,1,101.1,17,15,34,43737,405961,4444,0.5201,fix-a-bug,SKILL.md scripts/check.sh,src/games/tank_siege.rs,14
+ts-overlap-escape,A,PASS,no,,,success,0,1,37.0,8,7,14,33027,128652,3372,0.3574,,,src/games/tank_siege.rs,5
+ts-overlap-escape,B,PASS,no,,,success,0,1,113.2,7,17,16,6386,240115,2237,0.6076,fix-a-bug,SKILL.md scripts/check.sh,src/games/tank_siege.rs,13
