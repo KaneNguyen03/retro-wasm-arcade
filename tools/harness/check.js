@@ -11,6 +11,7 @@
 //     --games <list>      comma-separated game ids (default: every game)
 //     --seed <n>          random seed handed to the game (default 1)
 //     --dpr <n>           device pixel ratio for every viewport
+//     --glow <0|1>        glow pass on (default) or off, via ?glow=
 //     --probe             only test that Chromium starts
 //
 // Exit status: 0 all checks passed, 1 a check failed, 2 bad usage,
@@ -65,6 +66,7 @@ function parseArgs(argv) {
     games: null,
     seed: 1,
     dpr: null,
+    glow: 1,
     probe: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -82,11 +84,15 @@ function parseArgs(argv) {
     else if (arg === "--games") opts.games = value().split(",");
     else if (arg === "--seed") opts.seed = Number(value());
     else if (arg === "--dpr") opts.dpr = Number(value());
+    else if (arg === "--glow") opts.glow = Number(value());
     else if (arg === "--probe") opts.probe = true;
     else usage(`unknown option ${arg}`);
   }
   if (!Number.isInteger(opts.seed) || opts.seed < 0 || opts.seed > 999999999) {
     usage("--seed must be a whole number of at most nine digits");
+  }
+  if (opts.glow !== 0 && opts.glow !== 1) {
+    usage("--glow must be 0 or 1");
   }
   if (opts.dpr !== null && !(opts.dpr >= 1 && opts.dpr <= 4)) {
     usage("--dpr must be between 1 and 4");
@@ -101,7 +107,7 @@ function parseArgs(argv) {
 
 function usage(message) {
   console.error(`check.js: ${message}`);
-  console.error("usage: node tools/harness/check.js [--quick] [--viewports a,b] [--games a,b] [--seed n] [--dpr n] [--dist dir] [--out dir] [--probe]");
+  console.error("usage: node tools/harness/check.js [--quick] [--viewports a,b] [--games a,b] [--seed n] [--dpr n] [--glow 0|1] [--dist dir] [--out dir] [--probe]");
   process.exit(2);
 }
 
@@ -159,7 +165,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const d = new Driver(page, cdp, viewport);
-  const query = (extra) => ({ ...extra, seed: opts.seed, step: STEP_MS });
+  // Glow is pinned on (or off) with ?glow=: left to itself it would switch
+  // off under the slow software renderer, and the pictures would vary.
+  const query = (extra) => ({ ...extra, seed: opts.seed, step: STEP_MS, glow: opts.glow });
+  const audio = () => page.evaluate(() => JSON.parse(JSON.stringify(window.arcadeAudio || null)));
 
   let rec = null;
   let wasm = null;
@@ -242,6 +251,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const st = await d.state();
     games = st.games;
     check("shows the menu", st.screen === "menu", `screen is ${st.screen}`);
+    check(`glow is ${opts.glow ? "on" : "off"}`, st.glow === Boolean(opts.glow), `window.arcade.glow is ${st.glow}`);
+    const silent = await audio();
+    check("audio waits for a gesture", silent && silent.state === "locked" && silent.played === 0, JSON.stringify(silent));
     check("lists at least one game", games.length > 0);
     const cards = games.map((g) => ({ id: g.id, rect: st.targets[g.id] }));
     const missing = cards.filter((c) => !c.rect).map((c) => c.id);
@@ -332,6 +344,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         note(`no scoring script in plays/${game.id}.js: generic input only, scoring is not asserted`);
       }
       await shot("played", `after input, score ${st.score}`);
+      // The input above was the first gesture on this page: audio is
+      // unlocked and the score (or the game's own action) made a sound.
+      const heard = await audio();
+      check("audio unlocked by the first input and playing effects", heard && heard.state === "running" && heard.played > 0, JSON.stringify(heard));
       const timing = [`${played.used} frames to ${st.score > 0 ? "score" : "stop"}`];
 
       // Pause and resume.
@@ -393,6 +409,16 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const scored = wanted.filter((g) => bests[g.id] > 0);
       check("at least one best score to reload", scored.length > 0, "no game scored, so persistence was not exercised");
       await shot("", "menu after reload");
+
+      // The speaker button: all -> effects only, kept over a reload.
+      await d.press("sound", 2);
+      const mode = await page.evaluate(() => window.localStorage.getItem("retro-wasm-arcade:audio.mode"));
+      const after = await audio();
+      check("the speaker button turns the music off", mode === "1" && after && after.effects && !after.music, `stored ${mode}, ${JSON.stringify(after)}`);
+      await d.open(baseUrl, query({}));
+      await d.frames(2);
+      const kept = await audio();
+      check("the sound setting survives a reload", kept && kept.effects && !kept.music, JSON.stringify(kept));
 
       // Start a game the way a player does. A different card per viewport.
       const enter = async (game, how, act) => {

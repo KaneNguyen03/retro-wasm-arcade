@@ -11,6 +11,8 @@ deploy and Jenkins instructions.
 - The wasm is always built in release profile, also under `trunk serve`.
 - JS loader: miniquad's own `gl.js`, vendored in `web/`. macroquad's `mq_js_bundle.js` throws a strict-mode error.
 - High scores use localStorage through a small miniquad plugin, `web/arcade_storage.js`; no extra crate.
+- Sound does not use macroquad's `audio` feature (it stays off in `Cargo.toml`): `src/sound.rs` synthesises the clips and `web/arcade_audio.js`, another miniquad plugin, plays them with Web Audio. This keeps quad-snd out of the wasm and lets the page unlock audio inside the first user gesture, which browsers require.
+- The font is `include_bytes!`'d into the wasm (`common::load_font`): one request fewer, about 29 KB more wasm.
 - On the owner's Mac, Homebrew's `cargo` has no wasm32 std library, so rustup's shims must come first: `export PATH="$(brew --prefix rustup)/bin:$PATH"`. On a normal rustup install (for example Linux) this is not needed; just `rustup target add wasm32-unknown-unknown` and install trunk.
 - macroquad 0.4.16 quirks worked around in the code: `Camera2D::from_display_rect` draws upside down (the camera is built by hand), and growing the font atlas mid-frame deletes the texture (glyph sizes are rasterised at frame start, see `prepare_fonts`).
 - Trunk leaves an empty `dist/.trunk-lock` that gets published as a 0-byte file; harmless.

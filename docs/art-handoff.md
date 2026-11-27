@@ -26,7 +26,8 @@ source. What is missing is verification and review, not code.
 - Before/after pairs per game. The old "before" images are in git history at
   9b852cc under `docs/screenshots/`.
 - Any tuning from a human look at the result. Only the authors and headless screenshots have seen it.
-- Audio was never in scope.
+- Audio was not in scope for the art pass; the polish pass after it added
+  synthesised sound (see "Glow, font and sound" below).
 
 ## Conventions in `src/art.rs` and `common.rs`
 
@@ -42,7 +43,11 @@ source. What is missing is verification and review, not code.
   Each game has its own `OUTLINE`/`INK` constant and its own palette of
   `hex(0x...)` constants at the top of the file. `common::pal` is for the hub.
 - **Glow** is `art::glow` (colour at the centre, transparent rim). Large glows
-  are the main cost on software GL; keep them few.
+  are the main cost on software GL; keep them few. On top of that the whole
+  frame goes through a bloom pass (`src/post.rs`): anything brighter than
+  `THRESHOLD` (0.55 in its strongest channel) bleeds light. Bright neon
+  lines, sparks and text glow without any extra drawing; keep backdrops
+  below that.
 - **Scenery that must stay put** uses `art::hash` / `hash2` on an index, never
   the random generator.
 - **Timing**: idle bobs use `sin(t * 2.5..4)` with 1 to 2 units of travel;
@@ -62,6 +67,33 @@ source. What is missing is verification and review, not code.
 - **Presentation-only fields** sit under a `// Presentation only.` comment in
   each game struct. Test literals build `Enemy`, `Bullet`, `Bomb`, `Monster`
   and `Item` directly, so do not add fields to those structs.
+
+## Glow, font and sound (polish pass)
+
+- **Glow** (`src/post.rs`): the hub draws the frame into a canvas-sized
+  render target (`post::begin`, used by `View::apply`), then a bright pass to
+  quarter size, two rounds of a separable 9-tap blur at quarter size, and a
+  composite that adds the light back and darkens the corners (vignette).
+  Tunables are the constants at the top of the file. It switches itself off
+  for the session when, after 2 s of warm-up, a 2 s window averages under
+  40 fps; key **G** or the sun button on the menu toggles it (kept in
+  localStorage as `fx.glow_off`); `?glow=0|1` pins it for tests. With glow
+  on, `common::clip` flips its scissor rectangle, because a render target's
+  first row is at the top and the canvas's at the bottom.
+- **Font**: Oxanium Bold (`assets/fonts/`, SIL OFL, credited in the README),
+  built into the wasm and loaded by `common::load_font` before the first
+  frame. Every text size is multiplied by `TEXT_SCALE` (0.86) so it takes
+  about the room the old built-in font took. Glyphs are rasterised at the
+  on-screen size up to `MAX_GLYPH` (96 px) in 2 px steps, 4 px above 32, by
+  `prepare_fonts` at the start of a frame, as before.
+- **Sound** (`src/sound.rs`, `web/arcade_audio.js`): ten effects and a
+  17.8 s music loop, synthesised sfxr-style at start-up into float samples
+  and played by Web Audio through a miniquad plugin. Audio unlocks on the
+  first click, tap or key. The speaker button (menu corner and HUD) or key
+  **M** cycles music and effects, effects only, silent; kept in localStorage
+  as `audio.mode`. The hub plays menu move/select/back, score and bonus (from
+  the score going up), win and lose; `Fx::explosion` plays a bang sized to
+  it; the games add their own shoot and hit.
 
 ## Review defects
 

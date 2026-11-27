@@ -145,7 +145,7 @@ step_test() {
 step_build() {
   trunk build --release || return 1
   local file
-  for file in index.html gl.js arcade_storage.js arcade_hooks.js retro-wasm-arcade.wasm; do
+  for file in index.html gl.js arcade_storage.js arcade_hooks.js arcade_audio.js retro-wasm-arcade.wasm; do
     [[ -s "dist/$file" ]] || { fail "dist/$file is missing or empty after the build"; return 1; }
   done
   local size

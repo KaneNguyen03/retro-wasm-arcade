@@ -6,7 +6,8 @@ description = "Five original neon mini-games in one WebAssembly arcade"
 publish = false
 
 [dependencies]
-# Audio is unused (zero assets), so the default "audio" feature is switched off.
+# macroquad's "audio" feature stays off: sound is synthesised in src/sound.rs
+# and played by Web Audio through web/arcade_audio.js.
 macroquad = { version = "0.4", default-features = false }
 
 # scripts/check.sh runs clippy with -D warnings. These style lints fire on

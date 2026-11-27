@@ -10,6 +10,7 @@
 //   status   "running", "won" or "lost"
 //   paused   pause panel is up
 //   moving   the shutter transition is running, input is ignored
+//   glow     the frame was drawn with the glow pass (src/post.rs)
 //   frameMs  time the last frame took, in ms
 //   at       performance.now() at the end of the last frame
 //   probe    in test runs (?seed=), the game's own state text, e.g. the
@@ -22,6 +23,7 @@
 //   ?game=<id>   open that game instead of the menu
 //   ?seed=<n>    seed the random generator
 //   ?step=<ms>   fixed game time per frame, 1 to 100
+//   ?glow=<0|1>  glow off, or on whatever the frame rate
 // and one writable field, `speed`: game updates per frame, 1 to 64, for
 // fast-forwarding through a wait in a test.
 // Without a query string, and with speed left at 1, the game plays exactly as
@@ -38,6 +40,7 @@
     status: "running",
     paused: false,
     moving: false,
+    glow: false,
     frameMs: 0,
     at: 0,
     probe: "",
@@ -99,6 +102,7 @@
       state.status = STATUS[status] || "running";
       state.paused = (flags & 1) !== 0;
       state.moving = (flags & 2) !== 0;
+      state.glow = (flags & 4) !== 0;
       state.targets = pending;
       pending = {};
     };

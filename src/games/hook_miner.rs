@@ -8,6 +8,7 @@
 use super::{ArcadeGame, Input, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash, hash2, hex, mix, tint, Frame, WORLD};
 use crate::common::*;
+use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 use std::fmt::Write;
@@ -205,6 +206,7 @@ impl HookMiner {
             self.start_level(self.level + 1);
             self.fx.flash(GOLD_LIGHT, 0.6);
             self.fx.stars(PIVOT, GOLD_LIGHT, 18, 260.0);
+            sound::play(Sfx::Bonus);
         } else {
             self.status = Status::Lost;
             self.fx.shake(5.0);
@@ -567,6 +569,7 @@ impl ArcadeGame for HookMiner {
                 if fire {
                     self.hook = Hook::Extending;
                     self.fx.burst(PIVOT + vec2(0.0, 8.0), LAMP, 5, 90.0);
+                    sound::play_with(Sfx::Shoot, 0.6, 0.8);
                 }
             }
             Hook::Extending => {
@@ -585,6 +588,7 @@ impl ArcadeGame for HookMiner {
                         self.fx.smoke(item.pos, alpha(STRATA[0], 0.8), 4, item.kind.radius() * 0.6);
                         self.fx.ring(tip, tint(item.kind.color(), 0.4), item.kind.radius() + 16.0);
                         self.fx.shake(item.kind.weight() * 0.45);
+                        sound::play_with(Sfx::Hit, 0.7, 1.6 - item.kind.weight() * 0.05);
                         Hook::Reeling(Some(item))
                     }
                     None if outside => {

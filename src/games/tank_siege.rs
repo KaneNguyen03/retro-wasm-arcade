@@ -7,6 +7,7 @@
 use super::{ArcadeGame, Input, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash2, hex, mix, tint, Frame, WORLD};
 use crate::common::*;
+use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 use std::fmt::Write;
@@ -336,6 +337,7 @@ impl TankSiege {
             });
             self.recoil = 1.0;
             self.muzzle_flash(muzzle, self.player_dir, SHELL);
+            sound::play(Sfx::Shoot);
         }
     }
 
@@ -415,11 +417,13 @@ impl TankSiege {
                     self.fx.burst(b.pos, HAZARD, 8, 150.0);
                     self.fx.smoke(at, alpha(BULK_DARK, 0.7), 4, 14.0);
                     self.fx.shake(1.5);
+                    sound::play_with(Sfx::Hit, 0.5, 1.3);
                     dead[i] = true;
                 }
                 Tile::Steel => {
                     self.fx.burst(b.pos, pal::WHITE, 6, 110.0);
                     self.fx.ring(b.pos, pal::WHITE, 12.0);
+                    sound::play_with(Sfx::Hit, 0.4, 1.8);
                     dead[i] = true;
                 }
                 Tile::Core => {
@@ -464,6 +468,7 @@ impl TankSiege {
                     self.fx.explosion(self.player, HULL, 30.0);
                     self.fx.shake(9.0);
                     self.fx.flash(pal::RED, 0.7);
+                    sound::play(Sfx::Hit);
                     self.lives = self.lives.saturating_sub(1);
                     if self.lives == 0 {
                         self.status = Status::Lost;

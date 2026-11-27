@@ -2,9 +2,11 @@
 # Guardrails that scripts/check.sh enforces in its lint step. Also usable on
 # its own, for example as a pre-commit hook.
 #
-#   1. Zero assets: no image, font or audio file anywhere outside docs/, and
-#      no data: URI smuggling one into src/ or web/. The arcade is drawn in
-#      code; pictures for the documentation live under docs/.
+#   1. Assets: images are drawn in code, so no image or video file anywhere
+#      outside docs/. Fonts and sounds are allowed in one place only,
+#      assets/fonts/ and assets/sounds/, and only next to a licence file
+#      (LICENSE*, OFL*, COPYING* or CC0*) in the same folder. No data: URI
+#      may smuggle an asset into src/ or web/.
 #   2. No secrets: no line that looks like a key, token or password.
 #
 # Scans every file git would commit: tracked files, plus new files that are
@@ -16,16 +18,47 @@ cd "$(dirname "$0")/.."
 bad=0
 files="$(git ls-files -co --exclude-standard)"
 
-# --- 1. Zero assets ---------------------------------------------------------
-assets="$(grep -Ei '\.(png|jpe?g|gif|webp|bmp|ico|svg|avif|ttf|otf|woff2?|eot|mp3|ogg|oga|wav|flac|m4a|aac|opus|mp4|webm)$' <<<"$files" | grep -v '^docs/' || true)"
-if [[ -n "$assets" ]]; then
-  echo "  x asset files outside docs/ (zero-asset rule: draw it in code instead):"
-  sed 's/^/      /' <<<"$assets"
+# --- 1. Assets -------------------------------------------------------------
+IMAGE_EXT='png|jpe?g|gif|webp|bmp|ico|svg|avif|mp4|webm|mov'
+FONT_EXT='ttf|otf|woff2?|eot'
+SOUND_EXT='mp3|ogg|oga|wav|flac|m4a|aac|opus'
+images="$(grep -Ei "\.($IMAGE_EXT)\$" <<<"$files" | grep -v '^docs/' || true)"
+if [[ -n "$images" ]]; then
+  echo "  x image or video files outside docs/ (draw it in code instead):"
+  sed 's/^/      /' <<<"$images"
+  bad=1
+fi
+# Fonts only in assets/fonts/, sounds only in assets/sounds/.
+misplaced="$( (grep -Ei "\.($FONT_EXT)\$" <<<"$files" | grep -v '^assets/fonts/[^/]*$'; grep -Ei "\.($SOUND_EXT)\$" <<<"$files" | grep -v '^assets/sounds/[^/]*$') || true)"
+if [[ -n "$misplaced" ]]; then
+  echo "  x font or sound files outside assets/fonts/ or assets/sounds/ (see docs/assets.md):"
+  sed 's/^/      /' <<<"$misplaced"
+  bad=1
+fi
+# Anything else in assets/ is a licence or a note, never another kind of file.
+for dir in assets/fonts assets/sounds; do
+  in_dir="$(grep "^$dir/" <<<"$files" || true)"
+  [[ -z "$in_dir" ]] && continue
+  if ! grep -Eqi "^$dir/(LICEN[CS]E|OFL|COPYING|CC0)[^/]*$" <<<"$in_dir"; then
+    echo "  x $dir/ has no licence file (LICENSE, OFL, COPYING or CC0, next to the files it covers)"
+    bad=1
+  fi
+  other="$(grep -Eiv "\.($FONT_EXT|$SOUND_EXT)\$" <<<"$in_dir" | grep -Eiv "^$dir/(LICEN[CS]E|OFL|COPYING|CC0|README)[^/]*$" || true)"
+  if [[ -n "$other" ]]; then
+    echo "  x files in $dir/ that are neither assets of that kind nor a licence or README:"
+    sed 's/^/      /' <<<"$other"
+    bad=1
+  fi
+done
+stray="$(grep '^assets/' <<<"$files" | grep -Ev '^assets/(fonts|sounds)/[^/]+$' || true)"
+if [[ -n "$stray" ]]; then
+  echo "  x files in assets/ outside assets/fonts/ and assets/sounds/:"
+  sed 's/^/      /' <<<"$stray"
   bad=1
 fi
 inline="$(grep -rnEI 'data:(image|audio|video|font)/|data:application/(x-)?font' src web 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1,2 || true)"
 if [[ -n "$inline" ]]; then
-  echo "  x data: URIs that embed an asset in src/ or web/ (zero-asset rule):"
+  echo "  x data: URIs that embed an asset in src/ or web/ (put fonts and sounds in assets/ with a licence):"
   sed 's/^/      /' <<<"$inline"
   bad=1
 fi
@@ -56,5 +89,5 @@ while IFS=$'\t' read -r kind regex; do
   fi
 done <<<"$PATTERNS"
 
-[[ $bad -eq 0 ]] && echo "guardrails: no asset files, no secret-looking strings"
+[[ $bad -eq 0 ]] && echo "guardrails: no images, fonts and sounds only in assets/ with a licence, no secret-looking strings"
 exit $bad

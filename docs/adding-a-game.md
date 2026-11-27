@@ -12,8 +12,10 @@ These are not negotiable, and `scripts/check.sh` enforces the second one.
    name, characters, art, levels and look of an existing commercial game are
    not, and renaming a copy does not make it original. Pick your own theme,
    your own cast and your own layout.
-2. **No asset files.** Everything is drawn with shape and text calls. No
-   image, font or audio files anywhere outside `docs/`.
+2. **No images.** Everything is drawn with shape and text calls. Fonts and
+   sounds may be files only in `assets/fonts/` and `assets/sounds/` with an
+   open licence next to them (`docs/assets.md`); a game should not need
+   either: it uses the hub's font and the effects in `src/sound.rs`.
 3. **Free services only**, and nothing that touches the apex domain
    `tropicalphim.com`.
 
@@ -45,7 +47,7 @@ Defined in `src/games/mod.rs`.
 | Method | What the hub expects |
 | --- | --- |
 | `id()` | Stable snake_case name. It is the best-score storage key and the `?game=` URL parameter, so never rename it after release. |
-| `title()`, `accent()` | Capitals, ASCII (the built-in font has nothing else). The accent colours the card, the HUD and the bezel. |
+| `title()`, `accent()` | Capitals, ASCII (only printable ASCII is rasterised from the font). The accent colours the card, the HUD and the bezel. |
 | `controls_hint()`, `touch_hint()` | Two short lines each for the menu card. Keep them under about 28 characters or they are shrunk to fit. |
 | `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()`. |
 | `layout(portrait)` | Size of the field in the game's own units; called every frame before `update` and `draw`. The hub scales and centres it. Return a different size in portrait if the game should turn (see Link Tiles). |
@@ -143,6 +145,25 @@ The check runs the game with `?seed=1&step=33` (fixed random seed, fixed
   `fx.update(dt)` before the early return for a finished game.
 - Design for both orientations: look at the phone-portrait and
   phone-landscape columns of the contact sheet, not only the desktop.
+- Bright lines and sparks glow by themselves: the glow pass (`src/post.rs`)
+  blooms anything brighter than about 55% in its strongest channel. Keep
+  backdrops darker than that, or the whole field will haze.
+
+## Sound
+
+The hub already plays the menu sounds, a tick when the score goes up (a
+fanfare for a jump of 250 or more), and the win and lose stings. Every
+`fx.explosion(...)` makes a bang sized to it. A game adds only its own
+moments, with `crate::sound::{self, Sfx}`:
+
+- `sound::play(Sfx::Shoot)` for the player's action (fire, drop, plant);
+- `sound::play(Sfx::Hit)` when the player is hit, or something bounces off;
+- `sound::play_with(sfx, volume, pitch)` to vary one (pitch 2.0 is an octave
+  up and half as long).
+
+Repeats of one effect within 50 ms play once, so calling it per enemy is
+fine. New kinds of sound go in `effect()` in `src/sound.rs`, synthesised;
+see `docs/assets.md` before adding a file.
 
 ## Done
 

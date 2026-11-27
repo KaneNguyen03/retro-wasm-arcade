@@ -4,21 +4,21 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 
 ## What this is
 - One Rust crate (2021 edition, `macroquad` 0.4) compiled to `wasm32-unknown-unknown`: a menu plus five mini-games in a single binary, switched without a page reload.
-- Games: Hook Miner, Tank Siege, Link Tiles, Star Flock, Bomb Maze (`src/games/*.rs`, trait `ArcadeGame` and the game list `all()` in `src/games/mod.rs`, hub state machine in `src/main.rs`, shared UI/particles/high scores in `src/common.rs`, shape primitives in `src/art.rs`).
+- Games: Hook Miner, Tank Siege, Link Tiles, Star Flock, Bomb Maze (`src/games/*.rs`, trait `ArcadeGame` and the game list `all()` in `src/games/mod.rs`, hub state machine in `src/main.rs`, shared UI/particles/high scores/text in `src/common.rs`, shape primitives in `src/art.rs`, the glow post-processing pass in `src/post.rs`, synthesised sound in `src/sound.rs`).
 - Live at https://arcade.tropicalphim.com and https://neon-arcade-f2w.pages.dev (Cloudflare Pages project `neon-arcade`, free plan, Direct Upload).
 - GitHub: `KaneNguyen03/retro-wasm-arcade` (private), default branch `main`.
 
 ## The owner's rules
 - The owner writes in Vietnamese or English; answer in the language they used.
 - **Original games.** Familiar arcade genres, but never the name, characters, art, levels or look of an existing commercial game, renamed or not. The owner asked for closer look-alikes and that was declined; keep designs original.
-- **Zero assets.** Everything is drawn with macroquad shape and text calls. No image, font or audio files. Art direction: detailed, animated, code-drawn art with game feel.
+- **No images; fonts and sounds only in `assets/`.** Everything you see is drawn with macroquad shape and text calls: no image or video files. Font files are allowed in `assets/fonts/` and sound files in `assets/sounds/`, only if self-made or under an open licence that allows redistribution (SIL OFL for fonts, CC0 for sounds), with the licence file next to them and a credit in the README. Prefer sounds synthesised in `src/sound.rs` to files. `docs/assets.md` has the rule; the guardrail enforces it. Art direction: detailed, animated, code-drawn art with game feel.
 - **Free services only.** Hosting is Cloudflare Pages free plan on the subdomain `arcade.tropicalphim.com`. The apex `tropicalphim.com` serves a different live site and must not be touched.
 - **Secrets** live only in environment variables or Jenkins credentials (`cloudflare-api-token`, `cloudflare-account-id`). Never write them into the repo, logs or reports.
 - Jenkins builds, tests and deploys pushes to `main`, so work on a branch and open a pull request; do not deploy by hand and do not merge to `main` unasked. GitHub pushes use the personal account KaneNguyen03.
 
 ## How to work here
-- **One command: `scripts/check.sh`.** Lint and guardrails (clippy, syntax, no asset files, no secret-looking strings), `cargo test`, `trunk build --release` with a wasm size budget, then the browser check: menu and every game in headless Chromium at desktop, phone portrait, phone landscape and tablet portrait, with keyboard, mouse and touch. `--quick` keeps the browser step to the desktop size. On the 2-core build server a full run takes 15 to 30 minutes, depending on load, and peaks at about 2 GiB of memory (almost all of it the software-rendered browser step); `--quick` takes 4 to 8; `cargo test` alone takes seconds.
-- **Done means** `scripts/check.sh` exits 0 on your commit **and** you have looked at the screens you touched in the report, at all four sizes. Then say what was not checked (real phones, iOS Safari, a real GPU).
+- **One command: `scripts/check.sh`.** Lint and guardrails (clippy, syntax, no images and fonts/sounds only in `assets/` with a licence, no secret-looking strings), `cargo test`, `trunk build --release` with a wasm size budget, then the browser check: menu and every game in headless Chromium at desktop, phone portrait, phone landscape and tablet portrait, with keyboard, mouse and touch. `--quick` keeps the browser step to the desktop size. On the 2-core build server a full run takes 15 to 30 minutes, depending on load, and peaks at about 2 GiB of memory (almost all of it the software-rendered browser step); `--quick` takes 4 to 8; `cargo test` alone takes seconds.
+- **Done means** `scripts/check.sh` exits 0 on your commit **and** you have looked at the screens you touched in the report, at all four sizes. Then say what was not checked (real phones, iOS Safari and its audio, a real GPU, how the sound actually sounds).
 - **The report** is `harness-out/index.html` (git-ignored): every screenshot and every check on one page. `harness-out/results.json` has the same data.
 
 | Task | Follow |
@@ -27,7 +27,8 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 | Fix a bug | skill `fix-a-bug`: failing unit test first, then the fix |
 | Add or rework a game | skill `add-a-game`, then `docs/adding-a-game.md` |
 | Understand or extend the browser check | `tools/harness/README.md` |
-| Drawing conventions (`src/art.rs` primitives, `Frame`, never `draw_circle`/`draw_poly`), state of the art pass | `docs/art-handoff.md` |
+| Drawing conventions (`src/art.rs` primitives, `Frame`, never `draw_circle`/`draw_poly`), glow, font, sound, state of the art pass | `docs/art-handoff.md` |
+| Fonts and sounds as files: where, which licences | `docs/assets.md` |
 | Build quirks, deploy, what was verified at handoff | `docs/project-notes.md` |
 | Build, deploy and Jenkins setup | `README.md` |
 

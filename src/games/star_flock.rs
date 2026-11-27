@@ -7,6 +7,7 @@
 use super::{ArcadeGame, Input, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash, hex, tint, Frame, WORLD};
 use crate::common::*;
+use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::fmt::Write;
@@ -148,6 +149,7 @@ impl StarFlock {
             });
         }
         self.fx.puff(Bit::Dot, muzzle + vec2(0.0, -4.0), vec2(0.0, -60.0), 0.08, 7.0, alpha(BEAM, 0.9));
+        sound::play_with(Sfx::Shoot, 0.55, 1.5);
     }
 
     fn hit_ship(&mut self) {
@@ -155,6 +157,7 @@ impl StarFlock {
         self.fx.explosion(ship, BEAM, 28.0);
         self.fx.shake(9.0);
         self.fx.flash(SPORE, 0.7);
+        sound::play(Sfx::Hit);
         self.lives -= 1;
         self.shot_level = (self.shot_level - 1).max(1);
         self.shield = 2.0;

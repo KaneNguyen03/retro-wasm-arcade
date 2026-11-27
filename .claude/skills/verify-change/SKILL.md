@@ -30,7 +30,8 @@ If Chromium cannot be installed, the browser step fails; do not pass
 ## 2. Read a failure
 
 - `lint`: the line starting `x` names the file. A guardrail hit means an
-  asset file or a secret-looking string; remove it, do not silence it.
+  image file, a font or sound outside `assets/` or without its licence
+  (`docs/assets.md`), or a secret-looking string; fix it, do not silence it.
 - `test`: fix the code, not the test. Never delete, weaken or `#[ignore]` an
   existing test to get to green; if a test is wrong, say so and why.
 - `build`: includes the wasm size budget. Do not raise the budget to pass.
@@ -62,7 +63,12 @@ The harness never covers:
 - 60 fps on a real GPU: the check uses a software renderer
 - endings the play scripts do not reach (see the table in
   `tools/harness/README.md`); those rest on unit tests
-- sound (there is none) and anything about how the game feels to play
+- how the sound sounds: the check proves audio unlocks on the first input
+  and effects are played (`window.arcadeAudio`), not that they sound right;
+  listen in a browser, and on iOS Safari if you touched `web/arcade_audio.js`
+- how the glow looks on a real GPU (the check pins it on with `?glow=1`;
+  real devices switch it off by themselves when frames are slow)
+- anything about how the game feels to play
 
 "Verified" means: `scripts/check.sh` exited 0 on this commit and you looked
 at the affected screens. Anything less is "not verified", with the reason.
