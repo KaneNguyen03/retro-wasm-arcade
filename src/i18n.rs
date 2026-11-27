@@ -147,6 +147,8 @@ strings! {
     Score => "SCORE", "ĐIỂM SỐ";
     NewBest => "NEW BEST!", "KỶ LỤC MỚI!";
     Earned => "Points earned", "Điểm nhận được";
+    Saving => "Saving…", "Đang lưu…";
+    NotSaved => "Not saved", "Chưa lưu được";
     KeysResume => "P or Space: resume", "P hoặc Space: tiếp tục";
     KeysAgain => "Space: play again", "Space: chơi lại";
 }

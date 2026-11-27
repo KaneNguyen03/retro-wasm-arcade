@@ -361,21 +361,27 @@ pub fn fit(s: &str, size: f32, room: f32) -> f32 {
     }
 }
 
-/// Text cut with "…" to fit `room` at `size`.
-pub fn ellipsize(s: &str, size: f32, room: f32) -> String {
+/// Text cut to fit `room` at `size`, with "…" (or "..." for plain ASCII, so
+/// it stays in the display font). Borrows when it fits, which is the usual
+/// case, and allocates once otherwise.
+pub fn ellipsize(s: &str, size: f32, room: f32) -> std::borrow::Cow<'_, str> {
     if text_width(s, size) <= room {
-        return s.to_owned();
+        return std::borrow::Cow::Borrowed(s);
     }
-    let mut out = String::new();
+    let dots = if s.is_ascii() { "..." } else { "…" };
+    let mut out = String::with_capacity(s.len() + dots.len());
     for c in s.chars() {
         out.push(c);
-        if text_width(&format!("{out}…"), size) > room {
+        out.push_str(dots);
+        let wide = text_width(&out, size) > room;
+        out.truncate(out.len() - dots.len());
+        if wide {
             out.pop();
             break;
         }
     }
-    out.push('…');
-    out
+    out.push_str(dots);
+    std::borrow::Cow::Owned(out)
 }
 
 /// A coin: the points currency.

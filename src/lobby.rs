@@ -105,6 +105,19 @@ fn pad(content: Rect) -> f32 {
 
 const GAP: f32 = 12.0;
 
+/// A balance for display: the number, or "…" while the ledger does not
+/// know it yet.
+struct Amount(Option<u32>);
+
+impl std::fmt::Display for Amount {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self.0 {
+            Some(n) => write!(f, "{n}"),
+            None => f.write_str("…"),
+        }
+    }
+}
+
 /// The grid of game cards (and the coming-soon card) of the Games section,
 /// relative to the top of the content: rectangles for `count` cards, given
 /// the width of the content and where the grid starts.
@@ -198,6 +211,8 @@ pub struct Lobby {
     /// The settings sheet: seconds since it opened, or since it started to
     /// close (negative), `None` when shut.
     sheet: Option<f32>,
+    /// Scroll of the sheet's rows, on a window too short for all of them.
+    sheet_scroll: Scroll,
     toast: Option<(S, f32)>,
     nickname: String,
     nick_changes: u32,
@@ -220,6 +235,7 @@ impl Lobby {
             from: Section::Games,
             scroll: [Scroll::default(); 4],
             sheet: None,
+            sheet_scroll: Scroll::default(),
             toast: None,
             nickname: crate::device::nickname(),
             nick_changes: crate::device::nickname_changes(),
@@ -233,8 +249,10 @@ impl Lobby {
         self.sheet.is_some_and(|a| a >= 0.0)
     }
 
+    /// The scroll the player sees: the sheet's while it is open, else the
+    /// section's.
     pub fn scroll_state(&self) -> (f32, f32) {
-        let s = &self.scroll[self.section.index()];
+        let s = if self.sheet_open() { &self.sheet_scroll } else { &self.scroll[self.section.index()] };
         (s.offset, s.max)
     }
 
@@ -261,6 +279,7 @@ impl Lobby {
     fn open_settings(&mut self) {
         sound::play(Sfx::Select);
         self.sheet = Some(0.0);
+        self.sheet_scroll.reset();
     }
 
     fn close_settings(&mut self) {
@@ -384,7 +403,7 @@ impl Lobby {
         if ui::icon_button(taps, gear, Icon::Gear, pal::CYAN, cx.clock) || (taps.enabled && self.sheet.is_none() && is_key_pressed(KeyCode::Comma)) {
             self.open_settings();
         }
-        let total = cx.ledger.total();
+        let total = Amount(cx.ledger.total());
         // Points that only live here say so, right where they are shown.
         let caption = if cx.ledger.is_local() { tr(S::OnDevice) } else { "" };
         let pill_w = label(format_args!("{total}"), |s| text_width(s, 20.0).max(text_width(caption, 11.0)) + 50.0);
@@ -394,11 +413,16 @@ impl Lobby {
         ui::coin(vec2(pill.x + 21.0, y), 11.0);
         label(format_args!("{total}"), |s| text(s, pill.x + 38.0, y + 3.0, 20.0, ink::GOLD));
         text(caption, pill.x + 38.0, y + 15.0, 11.0, ink::SOFT);
+        if cx.ledger.busy() {
+            // A request on its way: a dot that pulses on the coin.
+            let k = 0.5 + 0.5 * (cx.clock * 6.0).sin();
+            art::disc(vec2(pill.x + 30.0, y - 9.0), 3.5, alpha(pal::CYAN, 0.4 + 0.6 * k));
+        }
         harness::target("points", pill, cx.ui.scale);
         let pill_tapped = taps.tapped(pill);
 
         // Badge and name: a shortcut to the profile.
-        let tier = points::tier(total);
+        let tier = points::tier(total.0.unwrap_or(0));
         let who = Rect::new(left, y - 22.0, (pill.x - 10.0 - left).max(44.0), 44.0);
         harness::target("me", who, cx.ui.scale);
         let held = taps.held(who);
@@ -679,23 +703,33 @@ impl Lobby {
         let me = at(l.me);
         ui::card(me, 14.0, pal::CYAN, 0.9);
         text_center("-", me.x + 22.0, me.center().y + 6.0, 20.0, pal::CYAN);
-        let tier = points::tier(cx.ledger.total());
+        let tier = points::tier(cx.ledger.total().unwrap_or(0));
         ui::badge(vec2(me.x + 58.0, me.center().y), 16.0, tier.index, t);
-        let week = cx.ledger.this_week();
+        let week = Amount(cx.ledger.this_week());
         let (pw, _) = label(format_args!("{week} {}", tr(S::Pts)), |s| {
             let w = text_width(s, 19.0);
             text(s, me.right() - 16.0 - w, me.center().y + 2.0, 19.0, ink::GOLD);
             (w, 0)
         });
-        let small = tr(S::OnDevice);
+        let small = if cx.ledger.is_local() { tr(S::OnDevice) } else { "" };
         let sw = text_width(small, 11.0);
         text(small, me.right() - 16.0 - sw, me.center().y + 18.0, 11.0, ink::SOFT);
         let room = me.w - 100.0 - pw.max(sw) - 20.0;
-        let name = ui::ellipsize(&format!("{} ({})", self.display_name(), tr(S::You)), 17.0, room.max(40.0));
+        // "Name (You)": the name gives way, the "(You)" stays.
+        let you = tr(S::You);
+        let you_w = text_width(you, 17.0) + text_width(" ()", 17.0);
+        let name = ui::ellipsize(self.display_name(), 17.0, (room - you_w).max(30.0));
         text(&name, me.x + 82.0, me.center().y - 1.0, 17.0, pal::WHITE);
+        let nx = me.x + 82.0 + text_width(&name, 17.0) + text_width(" ", 17.0);
+        text("(", nx, me.center().y - 1.0, 17.0, pal::WHITE);
+        let yx = nx + text_width("(", 17.0);
+        text(you, yx, me.center().y - 1.0, 17.0, pal::WHITE);
+        text(")", yx + text_width(you, 17.0), me.center().y - 1.0, 17.0, pal::WHITE);
         text(tr(S::ThisWeek), me.x + 82.0, me.center().y + 17.0, 12.0, ink::SOFT);
 
-        note(at(l.note), &[tr(S::RankNote), tr(S::LocalPoints), tr(S::LocalReset)], gold);
+        if cx.ledger.is_local() {
+            note(at(l.note), &[tr(S::RankNote), tr(S::LocalPoints), tr(S::LocalReset)], gold);
+        }
     }
 
     // --- Shop ------------------------------------------------------------
@@ -714,7 +748,7 @@ impl Lobby {
         text(tr(S::ShopLine), head.x + 68.0, head.y + 62.0, ui::fit(tr(S::ShopLine), 15.0, room), ink::SOFT);
         let cw = ui::chip(head.x + 68.0, head.y + 76.0, tr(S::ComingSoon), accent, 12.0);
         // Balance.
-        let total = cx.ledger.total();
+        let total = Amount(cx.ledger.total());
         label(format_args!("{} {total} {}", tr(S::YouHave), tr(S::Pts)), |s| {
             let x = head.x + 80.0 + cw;
             if x + 18.0 + text_width(s, 13.0) < head.right() - 10.0 {
@@ -740,7 +774,9 @@ impl Lobby {
             ui::coin(vec2(r.x + 18.0, stage.bottom() + 41.0), 7.0);
             label(format_args!("{}", item.price), |s| text(s, r.x + 30.0, stage.bottom() + 46.0, 15.0, ink::GOLD));
         }
-        note(at(l.note), &[tr(S::LocalPoints), tr(S::LocalReset)], accent);
+        if cx.ledger.is_local() {
+            note(at(l.note), &[tr(S::LocalPoints), tr(S::LocalReset)], accent);
+        }
     }
 
     // --- Profile -----------------------------------------------------------
@@ -750,7 +786,7 @@ impl Lobby {
         let w = area.w - p * 2.0;
         let x = o.x + p;
         let t = if reduced_motion() { 0.0 } else { cx.clock };
-        let total = cx.ledger.total();
+        let total = cx.ledger.total().unwrap_or(0);
         let tier = points::tier(total);
         let color = ui::tier_color(tier.index);
 
@@ -791,9 +827,9 @@ impl Lobby {
 
         // Stats.
         let stats = [
-            (tr(S::Points), cx.ledger.total(), ink::GOLD),
-            (tr(S::ThisWeek), cx.ledger.this_week(), pal::CYAN),
-            (tr(S::Runs), cx.ledger.runs(), pal::MAGENTA),
+            (tr(S::Points), Amount(cx.ledger.total()), ink::GOLD),
+            (tr(S::ThisWeek), Amount(cx.ledger.this_week()), pal::CYAN),
+            (tr(S::Runs), Amount(cx.ledger.runs()), pal::MAGENTA),
         ];
         let sw = (w - GAP * 2.0) / 3.0;
         for (i, (name, value, c)) in stats.into_iter().enumerate() {
@@ -803,7 +839,9 @@ impl Lobby {
             text_center(name, r.center().x, r.y + 62.0, ui::fit(name, 13.0, sw - 12.0), ink::SOFT);
         }
         let note_r = Rect::new(x, head.bottom() + 102.0, w, 62.0);
-        note(note_r, &[tr(S::LocalPoints), tr(S::LocalReset)], color);
+        if cx.ledger.is_local() {
+            note(note_r, &[tr(S::LocalPoints), tr(S::LocalReset)], color);
+        }
 
         // Best per game.
         let mut y = note_r.bottom() + 36.0;
@@ -844,19 +882,7 @@ impl Lobby {
         let (w, h) = (cx.w, cx.h);
         ui::veil(Rect::new(0.0, 0.0, w, h), 0.6 * k, pal::INK);
 
-        // Five rows of 60, closer together on a short window (never under
-        // a fingertip plus a gap).
-        let room = if shell.rail { h - 24.0 } else { h - cx.inset.bottom - 8.0 };
-        let row_h: f32 = ((room - 86.0) / 5.0).clamp(50.0, 60.0);
-        let sheet_h: f32 = 70.0 + 5.0 * row_h + 16.0;
-        let (panel, from_below) = if shell.rail {
-            let pw = 460.0f32.min(w - 32.0);
-            let ph = sheet_h.min(h - 24.0);
-            (Rect::new((w - pw) / 2.0, (h - ph) / 2.0, pw, ph), false)
-        } else {
-            let ph = sheet_h + cx.inset.bottom;
-            (Rect::new(0.0, h - ph, w, ph + 20.0), true)
-        };
+        let (panel, from_below, row_h, region) = sheet_geometry(w, h, cx.inset, shell.rail);
         let slide = if reduced { 0.0 } else { (1.0 - k) * if from_below { panel.h } else { 40.0 } };
         let panel = Rect::new(panel.x, panel.y + slide, panel.w, panel.h);
         art::rrect(Rect::new(panel.x, panel.y - 2.0, panel.w, panel.h + 2.0), 22.0, alpha(pal::CYAN, 0.45 * k.max(0.3)));
@@ -877,11 +903,24 @@ impl Lobby {
             self.close_settings();
         }
 
+        // The rows, scrolled and clipped to the part of the panel under the
+        // title; only presses that start and stay there reach them.
+        // The region slides with the panel.
+        let region = Rect::new(region.x, region.y + slide, region.w, region.h);
+        self.sheet_scroll.update(&t, region, 5.0 * row_h, cx.dt, reduced);
+        let off = self.sheet_scroll.offset;
+        let outside = !region.contains(t.pos) || t.start.is_some_and(|s| !region.contains(s));
+        let close_t = t;
+        if outside {
+            t.enabled = false;
+        }
+        let visible = |r: Rect| r.y >= region.y - 0.5 && r.bottom() <= region.bottom() + 0.5;
+        clip(Some(region));
         let setting = sound::setting();
         let sound_on = setting != Setting::Silent;
         let music_on = setting == Setting::All;
         let glow_on = post::active();
-        let mut y = panel.y + 70.0;
+        let mut y = region.y + 4.0 - off;
         let rows: [(Icon, S, &str, bool, bool); 4] = [
             (Icon::Speaker, S::Sound, "sound", sound_on, true),
             (Icon::Music, S::Music, "music", music_on, sound_on),
@@ -904,7 +943,9 @@ impl Lobby {
             } else {
                 text(label_s, r.x + 44.0, r.center().y + 6.0, ui::fit(label_s, 18.0, room), c);
             }
-            harness::target(target, r, cx.ui.scale);
+            if visible(r) {
+                harness::target(target, r, cx.ui.scale);
+            }
             if ui::switch(&t, r, on, pal::CYAN, enabled) {
                 match target {
                     "sound" => {
@@ -952,19 +993,48 @@ impl Lobby {
             let s = tr(name);
             let size = ui::fit(s, 15.0, half.w - 14.0);
             text_center(s, half.center().x, half.center().y + 5.0, size, if on { pal::INK } else { ink::SOFT });
-            harness::target(target, half, cx.ui.scale);
+            if visible(half) {
+                harness::target(target, half, cx.ui.scale);
+            }
             if t.tapped(half) && !on {
                 i18n::set_lang(lang);
                 sound::play(Sfx::Select);
             }
         }
 
+        clip(None);
+        self.sheet_scroll.draw_bar(region);
+
         // A tap outside the sheet closes it; nothing under it reacts.
+        let t = close_t;
         if t.tapped(Rect::new(0.0, 0.0, w, h)) && !panel.contains(t.pos) && t.start.is_some_and(|s| !panel.contains(s)) {
             self.close_settings();
         }
         taps.consume();
     }
+}
+
+/// The settings sheet at rest: the panel, whether it rises from the bottom
+/// (phones held upright) rather than sitting in the middle, the row height,
+/// and the region under the title where the rows scroll. Five rows of 60,
+/// closer together on a short window, within the safe area; on a window too
+/// short even for rows of 50 (a phone on its side under the browser's bar)
+/// the rows scroll inside the region.
+fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32, Rect) {
+    let (top_room, bottom_room) = (inset.top + 8.0, inset.bottom + 8.0);
+    let room = h - top_room - bottom_room;
+    let row_h: f32 = ((room - 86.0) / 5.0).clamp(50.0, 60.0);
+    let sheet_h: f32 = (70.0 + 5.0 * row_h + 16.0).min(room);
+    let (panel, from_below) = if rail {
+        let pw = 460.0f32.min(w - 32.0 - inset.left - inset.right);
+        (Rect::new((w - pw) / 2.0, top_room + (room - sheet_h) / 2.0, pw, sheet_h), false)
+    } else {
+        let ph = sheet_h + inset.bottom;
+        (Rect::new(0.0, h - ph, w, ph + 20.0), true)
+    };
+    let shown_bottom = panel.bottom().min(h - inset.bottom) - 8.0;
+    let region = Rect::new(panel.x, panel.y + 66.0, panel.w, (shown_bottom - panel.y - 66.0).max(row_h));
+    (panel, from_below, row_h, region)
 }
 
 // ---------------------------------------------------------------------------
@@ -1227,6 +1297,27 @@ mod tests {
         assert_eq!(cols(390.0), 2);
         assert_eq!(cols(768.0 - RAIL), 3);
         assert_eq!(cols(1100.0 - RAIL), 3);
+    }
+
+    #[test]
+    fn the_settings_sheet_stays_on_screen_and_every_row_can_be_reached() {
+        let shapes = [(740.0, 300.0), (667.0, 320.0), (844.0, 390.0), (390.0, 844.0), (320.0, 480.0), (1100.0, 700.0)];
+        for (sw, sh) in shapes {
+            let (w, h) = view_size(sw, sh);
+            for inset in [Insets::default(), Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 }] {
+                let rail = shell(w, h, inset).rail;
+                let (panel, _, row_h, region) = sheet_geometry(w, h, inset, rail);
+                assert!(row_h - 6.0 >= ui::MIN_TARGET, "{sw}x{sh}: rows of {row_h}");
+                assert!(panel.y >= inset.top - 0.01 && panel.x >= -0.01 && panel.right() <= w + 0.01, "{sw}x{sh}: panel {panel:?}");
+                assert!(region.bottom() <= h - inset.bottom + 0.01, "{sw}x{sh}: rows run off the bottom");
+                // Each row fits in the region, so scrolling brings it wholly into view.
+                assert!(region.h >= row_h, "{sw}x{sh}: region {region:?}");
+                // At full size nothing needs scrolling.
+                if h >= 420.0 {
+                    assert!(region.h + 0.01 >= 5.0 * row_h, "{sw}x{sh}: a tall window should not scroll");
+                }
+            }
+        }
     }
 
     #[test]

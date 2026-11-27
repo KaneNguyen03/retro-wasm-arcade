@@ -17,6 +17,7 @@ mod js {
         pub fn arcade_device_lang() -> u32;
         pub fn arcade_device_reduced_motion() -> u32;
         pub fn arcade_device_coarse_pointer() -> u32;
+        pub fn arcade_device_utc_offset() -> i32;
         pub fn arcade_device_inset(side: u32) -> f32;
         pub fn arcade_device_nickname(ptr: *mut u8, cap: u32) -> u32;
         pub fn arcade_device_edit_nickname();
@@ -42,6 +43,17 @@ pub fn prefers_reduced_motion() -> bool {
     false
 }
 
+/// The local time in seconds since 1970 (UTC plus the browser's time-zone
+/// offset), so that weeks start on the player's Monday.
+pub fn local_now() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    let offset = unsafe { js::arcade_device_utc_offset() }.clamp(-14 * 60, 14 * 60);
+    #[cfg(not(target_arch = "wasm32"))]
+    let offset = 0;
+    macroquad::miniquad::date::now() + offset as f64 * 60.0
+}
+
 /// Whether the main pointer is a finger (a phone or tablet), so touch hints
 /// and the touch pad can show before the first touch.
 pub fn coarse_pointer() -> bool {
@@ -61,8 +73,8 @@ pub fn insets() -> [f32; 4] {
     [0.0; 4]
 }
 
-/// The stored nickname, keeping only characters the fonts can draw; empty
-/// when none was chosen.
+/// The stored nickname, cleaned by the same rule the page applies
+/// (`common::clean_nickname`); empty when none was chosen.
 pub fn nickname() -> String {
     #[cfg(target_arch = "wasm32")]
     let raw = {
@@ -75,7 +87,7 @@ pub fn nickname() -> String {
     };
     #[cfg(not(target_arch = "wasm32"))]
     let raw = String::new();
-    raw.chars().filter(|&c| crate::common::drawable(c)).take(16).collect::<String>().trim().to_owned()
+    crate::common::clean_nickname(&raw)
 }
 
 /// Opens the browser's prompt for a new nickname. The answer arrives later:

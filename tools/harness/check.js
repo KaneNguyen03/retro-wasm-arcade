@@ -47,6 +47,10 @@ const VIEWPORTS = [
   { name: "phone-portrait", width: 390, height: 844, dpr: 2, touch: true },
   { name: "phone-landscape", width: 844, height: 390, dpr: 1, touch: true },
   { name: "tablet-portrait", width: 768, height: 1024, dpr: 1, touch: true },
+  // A phone on its side under the browser's bar (Android Chrome, iPhone SE):
+  // shorter than the settings sheet, which must scroll. Only the screens in
+  // `only` run here.
+  { name: "phone-landscape-short", width: 740, height: 300, dpr: 1, touch: true, only: ["menu", "settings"] },
 ];
 
 // Console output that is about headless Chromium, not about the arcade.
@@ -222,6 +226,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   // Runs `body` as one record (one cell of the contact sheet). An exception
   // is a failed check, and the next record starts from a fresh page load.
   const record = async (screen, body) => {
+    if (viewport.only && !viewport.only.includes(screen)) {
+      return { skipped: true };
+    }
     rec = { viewport: viewport.name, screen, checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
     records.push(rec);
     const current = rec;
@@ -365,33 +372,53 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await sectionShot("profile", check, shot, `profile, renamed ${NICKNAME}`);
     rec.frameMs = await d.frameTime(8);
   });
-  await record("settings", async ({ check, shot }) => {
+  await record("settings", async ({ check, shot, note }) => {
     await d.open(baseUrl, query({}));
     await d.frames(4);
     await d.press("settings", 2);
     const open = await d.until((a) => a.sheet, 20);
     await d.frames(10);
     check("the gear opens the settings sheet", open, "no sheet");
+    // On a short window the rows scroll inside the sheet: every one must
+    // come wholly into view, big enough and inside the window.
+    const rows = ["sound", "music", "glow", "motion", "lang_en", "lang_vi", "settings_close"];
+    const unreachable = [];
+    const problems = new Set();
+    for (const name of rows) {
+      if (!(await d.reveal(name, 6))) unreachable.push(name);
+      for (const p of targetProblems((await d.state()).targets, viewport)) problems.add(p);
+    }
+    check("sound, music, glow, motion, language and close can all be reached", unreachable.length === 0, `never wholly in view: ${unreachable.join(", ")}`);
+    check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.size === 0, [...problems].join("; "));
     let st = await d.state();
-    const rows = ["sound", "music", "glow", "motion", "lang_en", "lang_vi", "settings_close"].filter((n) => !st.targets[n]);
-    check("sound, music, glow, motion, language and close are there", rows.length === 0, `missing ${rows.join(", ")}`);
-    const problems = targetProblems(st.targets, viewport);
-    check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
+    if (st.scrollMax > 0) {
+      note(`the sheet scrolls ${st.scrollMax.toFixed(0)} px`);
+      await d.scrollBy(-st.scrollMax - 100);
+    }
     await shot("", "settings sheet");
+    await d.reveal("motion", 6);
     await d.press("motion", 2);
     const reduced = await stored("ui.motion");
     await d.press("motion", 2);
     const full = await stored("ui.motion");
     check("reduce motion switches on and off", reduced === "2" && full === "1", `stored ${reduced} then ${full}`);
+    await d.reveal("glow", 6);
     await d.press("glow", 2);
     st = await d.state();
     const glowOff = await stored("fx.glow_off");
     await d.press("glow", 2);
     check("the glow switch is stored", glowOff === "1" && (await stored("fx.glow_off")) === "0", `stored ${glowOff}`);
+    await d.reveal("lang_vi", 6);
     await d.press("lang_vi", 2);
     check("Tiếng Việt is chosen and stored", (await stored("ui.lang")) === "2", `stored ${await stored("ui.lang")}`);
     await d.frames(4);
     await shot("vi", "settings in Vietnamese");
+    if (viewport.only) {
+      // This viewport runs no lobby-vi record: switch back here.
+      await d.reveal("lang_en", 6);
+      await d.press("lang_en", 2);
+    }
+    await d.reveal("settings_close", 6);
     await d.press("settings_close", 2);
     const shut = await d.until((a) => !a.sheet, 20);
     check("the close button shuts the sheet", shut, "still open");
@@ -402,9 +429,27 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.frames(8);
     await shot("", "lobby in Vietnamese, after a reload");
     await sectionShot("profile", check, shot, "profile in Vietnamese", "profile");
+    // In a game: the HUD and pause sheet, then the results card, in Vietnamese.
+    await d.open(baseUrl, query({ game: games[0].id }));
+    await d.wake();
+    await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
+    await d.frames(8);
+    await shot("paused", "pause sheet in Vietnamese");
+    await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
+    await d.speed(32);
+    const ended = await d.until((a) => a.status !== "running", 200);
+    await d.speed(8);
+    await d.frames(10);
+    await d.speed(1);
+    await d.frames(3);
+    check("the first game ends when left alone", ended, "still running");
+    await shot("results", "results card in Vietnamese");
+    await d.open(baseUrl, query({}));
+    await d.frames(4);
     await d.press("settings", 2);
     await d.until((a) => a.sheet, 20);
     await d.frames(8);
+    await d.reveal("lang_en", 6);
     await d.press("lang_en", 2);
     check("English is chosen again", (await stored("ui.lang")) === "1", `stored ${await stored("ui.lang")}`);
     await d.press("settings_close", 2);
@@ -532,7 +577,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const kept = await saved(game.id);
           check(`best score is saved when ${run.st.status}`, kept >= st.score, `ended with ${st.score}, localStorage has ${kept}`);
           const pointsAfter = Number((await stored("points.total")) || 0);
-          check(`points are banked when ${run.st.status}`, pointsAfter > pointsBefore, `points ${pointsBefore} before, ${pointsAfter} after`);
+          // A run that scored earns points; one that scored nothing earns none.
+          const banked = st.score > 0 ? pointsAfter > pointsBefore : pointsAfter === pointsBefore;
+          check(`points are banked when ${run.st.status} (score ${st.score})`, banked, `points ${pointsBefore} before, ${pointsAfter} after`);
           const card = ["again", "lobby"].filter((n) => !st.targets[n]);
           check("the results card has play again and lobby", card.length === 0, `missing ${card.join(", ")}`);
           const problems = targetProblems(st.targets, viewport);

@@ -1,27 +1,36 @@
 //! Player points: earned by finishing runs, shown in the top bar, on the
 //! results card and on the profile, and later spent in the shop.
 //!
-//! Everything else talks to points through the [`Ledger`] trait. Today the
-//! only ledger is [`LocalLedger`], which keeps the numbers in this browser's
-//! localStorage: anyone can edit them, clearing site data loses them, and
-//! they are not shared between devices. That is why the UI always labels
-//! them "on this device". A server-backed ledger (accounts, a weekly
-//! leaderboard) implements the same trait and replaces it in `Hub::new`;
-//! then [`Ledger::is_local`] turns false and the labels go.
+//! Everything else talks to points through the [`Ledger`] trait, which is
+//! shaped for a server: a finished run is *submitted* and its points arrive
+//! later ([`Earned::Pending`] until then, or [`Earned::Failed`]); balances
+//! are `Option`s that are `None` until known; [`Ledger::poll`] runs once a
+//! frame to collect answers. The UI shows a pending state for each of these,
+//! so a server ledger replaces [`LocalLedger`] in `Hub::new` without UI
+//! changes.
+//!
+//! Today the only ledger is [`LocalLedger`], which keeps the numbers in this
+//! browser's localStorage and answers at once: anyone can edit them,
+//! clearing site data loses them, and they are not shared between devices.
+//! That is why the UI labels them "on this device" while
+//! [`Ledger::is_local`] is true. A server must not trust the client's
+//! arithmetic: it should recompute points from what it can verify, with the
+//! same rule ([`points_for`]).
 
 use crate::common::{store_get, store_set};
 
-/// The rule for points, shared by every ledger so that the server can apply
-/// the same one: a little for finishing, more for a higher score (square
-/// root, so the games' different score scales stay close), a bonus for a
-/// win and for a new best.
+/// The rule for points: nothing for a run that scored nothing (so starting
+/// and ending rounds cannot be farmed), otherwise half the square root of
+/// the score (so the games' different score scales stay close), at least 1
+/// and at most `MAX_FROM_SCORE`, plus a bonus for a win and for a new best.
 pub fn points_for(score: u32, won: bool, new_best: bool) -> u32 {
-    let from_score = ((score as f32).sqrt() / 2.0).floor().min(MAX_FROM_SCORE as f32) as u32;
-    FINISH + from_score + if won { WIN_BONUS } else { 0 } + if new_best && score > 0 { BEST_BONUS } else { 0 }
+    if score == 0 {
+        return 0;
+    }
+    let from_score = ((score as f64).sqrt() / 2.0).floor().clamp(1.0, MAX_FROM_SCORE as f64) as u32;
+    from_score + if won { WIN_BONUS } else { 0 } + if new_best { BEST_BONUS } else { 0 }
 }
 
-/// Points for finishing a run at all.
-pub const FINISH: u32 = 2;
 /// Most points a score alone can give.
 pub const MAX_FROM_SCORE: u32 = 50;
 pub const WIN_BONUS: u32 = 15;
@@ -61,53 +70,89 @@ impl Tier {
     }
 }
 
-/// Monday-based week number since 1970 for a time in seconds since 1970
-/// (1 January 1970 was a Thursday).
-pub fn week_of(unix_seconds: f64) -> u32 {
-    let days = (unix_seconds.max(0.0) / 86_400.0).floor() as u32;
+/// Monday-based week number since 1970 for a time in seconds since 1970 on
+/// the player's local clock (1 January 1970 was a Thursday).
+pub fn week_of(local_seconds: f64) -> u32 {
+    let days = (local_seconds.max(0.0) / 86_400.0).floor() as u32;
     (days + 3) / 7
+}
+
+/// A finished run, as submitted.
+#[derive(Clone, Copy, Debug)]
+pub struct Run {
+    pub game: &'static str,
+    pub score: u32,
+    pub won: bool,
+    pub new_best: bool,
+}
+
+/// Handle for a submitted run.
+pub type RunId = u32;
+
+/// What a submitted run earned, as far as the ledger knows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Earned {
+    /// Sent, no answer yet: the UI shows a waiting mark. Only a server
+    /// ledger produces it; the local one answers at once.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Pending,
+    Done(u32),
+    /// Not recorded (offline, refused): the UI says so.
+    Failed,
 }
 
 /// The interface the UI uses. See the module comment.
 pub trait Ledger {
-    /// Points held.
-    fn total(&self) -> u32;
-    /// Points earned this week (Monday to Sunday).
-    fn this_week(&self) -> u32;
-    /// Runs finished, in all games.
-    fn runs(&self) -> u32;
-    /// Runs finished of one game.
+    /// Called once a frame with the local time in seconds since 1970;
+    /// collects answers that have arrived.
+    fn poll(&mut self, local_now: f64);
+    /// Points held, `None` until known.
+    fn total(&self) -> Option<u32>;
+    /// Points earned this week (Monday to Sunday), `None` until known.
+    fn this_week(&self) -> Option<u32>;
+    /// Runs finished, in all games, `None` until known.
+    fn runs(&self) -> Option<u32>;
+    /// Runs finished of one game on this device (for the NEW tag).
     fn plays(&self, game: &str) -> u32;
-    /// Records a finished run and returns the points it earned.
-    fn finish_run(&mut self, game: &str, score: u32, won: bool, new_best: bool) -> u32;
+    /// Submits a finished run; its points come through `earned`.
+    fn submit(&mut self, run: Run) -> RunId;
+    fn earned(&self, run: RunId) -> Earned;
+    /// A request is on its way: the top bar shows it.
+    fn busy(&self) -> bool;
     /// True while points are only kept on this device and so can be lost or
     /// edited; the UI says so wherever it shows them.
     fn is_local(&self) -> bool;
 }
 
 /// Points in localStorage (`points.total`, `points.week`, `points.week_id`,
-/// `points.runs`, `plays.<game id>`).
+/// `points.runs`, `plays.<game id>`). Answers at once.
 pub struct LocalLedger {
     total: u32,
     week: u32,
     week_id: u32,
     runs: u32,
-    /// The current week, from the clock when the ledger was made.
+    /// The current week, from the last `poll`.
     now_week: u32,
+    /// Plays per game, read once.
+    plays: Vec<(&'static str, u32)>,
+    /// The last few runs' points, newest last.
+    earned: Vec<(RunId, u32)>,
+    next_id: RunId,
 }
 
 impl LocalLedger {
-    /// Loads the ledger; `now` is the time in seconds since 1970.
-    pub fn load(now: f64) -> Self {
-        let now_week = week_of(now);
-        let week_id = store_get("points.week_id").max(0) as u32;
-        let week = if week_id == now_week { store_get("points.week").max(0) as u32 } else { 0 };
+    /// Loads the ledger for `games`; `local_now` is the local time in
+    /// seconds since 1970.
+    pub fn load(local_now: f64, games: &[&'static str]) -> Self {
         Self {
             total: store_get("points.total").max(0) as u32,
-            week,
-            week_id: now_week,
+            week: store_get("points.week").max(0) as u32,
+            week_id: store_get("points.week_id").max(0) as u32,
             runs: store_get("points.runs").max(0) as u32,
-            now_week,
+            now_week: week_of(local_now),
+            plays: games.iter().map(|&g| (g, crate::common::label(format_args!("plays.{g}"), |key| store_get(key).max(0) as u32))).collect(),
+            earned: Vec::new(),
+            next_id: 1,
         }
     }
 
@@ -118,39 +163,65 @@ impl LocalLedger {
         store_set("points.week_id", int(self.week_id));
         store_set("points.runs", int(self.runs));
     }
-}
 
-impl Ledger for LocalLedger {
-    fn total(&self) -> u32 {
-        self.total
-    }
-
-    fn this_week(&self) -> u32 {
+    fn week_points(&self) -> u32 {
         if self.week_id == self.now_week {
             self.week
         } else {
             0
         }
     }
+}
 
-    fn runs(&self) -> u32 {
-        self.runs
+impl Ledger for LocalLedger {
+    fn poll(&mut self, local_now: f64) {
+        self.now_week = week_of(local_now);
+    }
+
+    fn total(&self) -> Option<u32> {
+        Some(self.total)
+    }
+
+    fn this_week(&self) -> Option<u32> {
+        Some(self.week_points())
+    }
+
+    fn runs(&self) -> Option<u32> {
+        Some(self.runs)
     }
 
     fn plays(&self, game: &str) -> u32 {
-        crate::common::label(format_args!("plays.{game}"), |key| store_get(key).max(0) as u32)
+        self.plays.iter().find(|(g, _)| *g == game).map_or(0, |&(_, n)| n)
     }
 
-    fn finish_run(&mut self, game: &str, score: u32, won: bool, new_best: bool) -> u32 {
-        let earned = points_for(score, won, new_best);
+    fn submit(&mut self, run: Run) -> RunId {
+        let earned = points_for(run.score, run.won, run.new_best);
         self.total = self.total.saturating_add(earned);
-        self.week = self.this_week().saturating_add(earned);
+        self.week = self.week_points().saturating_add(earned);
         self.week_id = self.now_week;
         self.runs = self.runs.saturating_add(1);
         self.save();
-        let plays = self.plays(game).saturating_add(1);
-        crate::common::label(format_args!("plays.{game}"), |key| store_set(key, plays.min(i32::MAX as u32) as i32));
-        earned
+        let plays = self.plays(run.game).saturating_add(1);
+        match self.plays.iter_mut().find(|(g, _)| *g == run.game) {
+            Some(entry) => entry.1 = plays,
+            None => self.plays.push((run.game, plays)),
+        }
+        crate::common::label(format_args!("plays.{}", run.game), |key| store_set(key, plays.min(i32::MAX as u32) as i32));
+        let id = self.next_id;
+        self.next_id += 1;
+        if self.earned.len() >= 8 {
+            self.earned.remove(0);
+        }
+        self.earned.push((id, earned));
+        id
+    }
+
+    fn earned(&self, run: RunId) -> Earned {
+        self.earned.iter().find(|(id, _)| *id == run).map_or(Earned::Failed, |&(_, p)| Earned::Done(p))
+    }
+
+    fn busy(&self) -> bool {
+        false
     }
 
     fn is_local(&self) -> bool {
@@ -170,17 +241,25 @@ mod tests {
             assert!(p >= last, "{score}: {p} < {last}");
             last = p;
         }
-        assert_eq!(points_for(0, false, false), FINISH);
-        assert_eq!(points_for(u32::MAX, false, false), FINISH + MAX_FROM_SCORE);
-        assert_eq!(points_for(400, false, false), FINISH + 10);
+        assert_eq!(points_for(1, false, false), 1);
+        assert_eq!(points_for(u32::MAX, false, false), MAX_FROM_SCORE);
+        assert_eq!(points_for(400, false, false), 10);
+    }
+
+    #[test]
+    fn a_round_that_scores_nothing_earns_nothing() {
+        // Not even with a win or a "best" of 0: starting and ending empty
+        // rounds cannot be farmed.
+        assert_eq!(points_for(0, false, false), 0);
+        assert_eq!(points_for(0, true, true), 0);
+        // Ten empty rounds earn less than one round that scored.
+        assert!((0..10).map(|_| points_for(0, false, false)).sum::<u32>() < points_for(1, false, false));
     }
 
     #[test]
     fn a_win_and_a_new_best_add_their_bonus() {
         assert_eq!(points_for(400, true, false), points_for(400, false, false) + WIN_BONUS);
         assert_eq!(points_for(400, false, true), points_for(400, false, false) + BEST_BONUS);
-        // A score of 0 is never a best worth a bonus.
-        assert_eq!(points_for(0, false, true), FINISH);
     }
 
     #[test]
@@ -197,7 +276,7 @@ mod tests {
     #[test]
     fn weeks_start_on_monday() {
         // 2026-11-23 was a Monday, 2026-11-29 a Sunday, 2026-11-30 a Monday.
-        let day = |y_m_d_days_since_epoch: f64| y_m_d_days_since_epoch * 86_400.0 + 3600.0;
+        let day = |days_since_epoch: f64| days_since_epoch * 86_400.0 + 3600.0;
         let monday = 20_780.0;
         assert_eq!(week_of(day(monday)), week_of(day(monday + 6.0)));
         assert_eq!(week_of(day(monday + 7.0)), week_of(day(monday)) + 1);
@@ -207,19 +286,91 @@ mod tests {
     #[test]
     fn the_local_ledger_banks_runs_and_survives_a_reload() {
         let now = 20_780.0 * 86_400.0;
-        let mut ledger = LocalLedger::load(now);
-        let before = ledger.total();
-        let earned = ledger.finish_run("test_game", 400, true, true);
-        assert_eq!(earned, FINISH + 10 + WIN_BONUS + BEST_BONUS);
-        assert_eq!(ledger.total(), before + earned);
+        let games = ["test_game"];
+        let mut ledger = LocalLedger::load(now, &games);
+        let before = ledger.total().unwrap();
+        let id = ledger.submit(Run { game: "test_game", score: 400, won: true, new_best: true });
+        let earned = 10 + WIN_BONUS + BEST_BONUS;
+        assert_eq!(ledger.earned(id), Earned::Done(earned));
+        assert_eq!(ledger.total(), Some(before + earned));
         assert_eq!(ledger.plays("test_game"), 1);
-        assert!(ledger.is_local());
-        let reloaded = LocalLedger::load(now);
+        assert!(ledger.is_local() && !ledger.busy());
+        let reloaded = LocalLedger::load(now, &games);
         assert_eq!(reloaded.total(), ledger.total());
         assert_eq!(reloaded.this_week(), ledger.this_week());
+        assert_eq!(reloaded.plays("test_game"), 1);
         // A week later the weekly count starts again, the total does not.
-        let later = LocalLedger::load(now + 7.0 * 86_400.0);
-        assert_eq!(later.this_week(), 0);
+        let later = LocalLedger::load(now + 7.0 * 86_400.0, &games);
+        assert_eq!(later.this_week(), Some(0));
         assert_eq!(later.total(), ledger.total());
+    }
+
+    #[test]
+    fn a_tab_left_open_over_sunday_night_starts_a_new_week() {
+        let sunday = 20_786.0 * 86_400.0 + 82_800.0;
+        let mut ledger = LocalLedger::load(sunday, &["wk_game"]);
+        ledger.submit(Run { game: "wk_game", score: 100, won: false, new_best: false });
+        let week = ledger.this_week().unwrap();
+        assert!(week >= 5);
+        ledger.poll(sunday + 7200.0);
+        assert_eq!(ledger.this_week(), Some(0));
+        ledger.submit(Run { game: "wk_game", score: 100, won: false, new_best: false });
+        assert_eq!(ledger.this_week(), Some(5));
+    }
+
+    /// A ledger that answers a frame later, as a server would: the shape the
+    /// UI has to handle.
+    struct SlowLedger {
+        total: Option<u32>,
+        waiting: Vec<(RunId, u32)>,
+        done: Vec<(RunId, Earned)>,
+    }
+
+    impl Ledger for SlowLedger {
+        fn poll(&mut self, _now: f64) {
+            for (id, p) in self.waiting.drain(..) {
+                self.total = Some(self.total.unwrap_or(0) + p);
+                self.done.push((id, Earned::Done(p)));
+            }
+        }
+        fn total(&self) -> Option<u32> {
+            self.total
+        }
+        fn this_week(&self) -> Option<u32> {
+            None
+        }
+        fn runs(&self) -> Option<u32> {
+            None
+        }
+        fn plays(&self, _game: &str) -> u32 {
+            0
+        }
+        fn submit(&mut self, run: Run) -> RunId {
+            let id = self.done.len() as RunId + self.waiting.len() as RunId + 1;
+            self.waiting.push((id, points_for(run.score, run.won, run.new_best)));
+            id
+        }
+        fn earned(&self, run: RunId) -> Earned {
+            self.done.iter().find(|(id, _)| *id == run).map_or(Earned::Pending, |&(_, e)| e)
+        }
+        fn busy(&self) -> bool {
+            !self.waiting.is_empty()
+        }
+        fn is_local(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_server_shaped_ledger_answers_later_through_the_same_interface() {
+        let mut ledger: Box<dyn Ledger> = Box::new(SlowLedger { total: None, waiting: Vec::new(), done: Vec::new() });
+        assert_eq!(ledger.total(), None);
+        let id = ledger.submit(Run { game: "g", score: 400, won: false, new_best: false });
+        assert_eq!(ledger.earned(id), Earned::Pending);
+        assert!(ledger.busy());
+        ledger.poll(0.0);
+        assert_eq!(ledger.earned(id), Earned::Done(10));
+        assert_eq!(ledger.total(), Some(10));
+        assert!(!ledger.busy());
     }
 }

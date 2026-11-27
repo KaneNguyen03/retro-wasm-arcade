@@ -159,14 +159,46 @@ thread_local! {
 /// string that is not plain ASCII is drawn in this face instead.
 const FALLBACK_BYTES: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-Bold.ttf");
 
-/// Vietnamese letters beyond ASCII, in both cases: what the fallback font
-/// rasterises besides printable ASCII, and what UI strings and nicknames may
-/// use. A few typographic marks are at the end.
-pub const EXTRA_CHARS: &str = "ÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ·•…–";
+/// Letters beyond ASCII that names and UI strings may use: Latin-1 (é, ë,
+/// ü, ñ, ...) and Vietnamese, in both cases. `web/arcade_device.js` holds the
+/// same list for its nickname filter; a test keeps the two equal.
+#[rustfmt::skip]
+pub const NAME_LETTERS: &str = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ";
+
+/// What the fallback font rasterises besides printable ASCII:
+/// `NAME_LETTERS` and a few typographic marks.
+pub const EXTRA_CHARS: &str = concat!("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ", "·•…–");
 
 /// Whether `c` can be drawn: printable ASCII or one of `EXTRA_CHARS`.
+/// Tests use it to check UI strings and nicknames.
+#[cfg(test)]
 pub fn drawable(c: char) -> bool {
     (' '..='~').contains(&c) || EXTRA_CHARS.contains(c)
+}
+
+/// Longest nickname, in characters.
+pub const NICKNAME_MAX: usize = 16;
+
+/// A nickname as the player may have it: NFC letters from ASCII and
+/// `NAME_LETTERS`, digits, space, dot, dash and underscore; runs of spaces
+/// squeezed, trimmed, at most `NICKNAME_MAX` characters. The page applies the
+/// same rule (`clean` in `web/arcade_device.js`).
+pub fn clean_nickname(raw: &str) -> String {
+    let mut out = String::new();
+    let mut count = 0;
+    for c in raw.chars() {
+        let c = if c.is_whitespace() { ' ' } else { c };
+        let ok = c.is_ascii_alphanumeric() || " ._-".contains(c) || NAME_LETTERS.contains(c);
+        if !ok || (c == ' ' && (out.is_empty() || out.ends_with(' '))) {
+            continue;
+        }
+        out.push(c);
+        count += 1;
+        if count >= NICKNAME_MAX {
+            break;
+        }
+    }
+    out.trim_end().to_owned()
 }
 
 /// The display font, Oxanium Bold (SIL Open Font License, see
@@ -213,7 +245,25 @@ pub fn load_font() {
 /// The face for `s`: index 0 the display font, 1 the fallback for text
 /// beyond ASCII (when it loaded).
 fn face(s: &str) -> usize {
+    if let Some(forced) = FORCED_FACE.with(|f| f.get()) {
+        return forced;
+    }
     (!s.is_ascii() && FALLBACK.with(|f| f.get()).is_some()) as usize
+}
+
+thread_local! {
+    static FORCED_FACE: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Runs `draw` with every text call in the face that `whole` needs, so that
+/// a string drawn piece by piece (a headline letter by letter) keeps one
+/// typeface: Vietnamese words would otherwise mix Oxanium and Chakra Petch.
+pub fn in_face_of<R>(whole: &str, draw: impl FnOnce() -> R) -> R {
+    let f = face(whole);
+    FORCED_FACE.with(|c| c.set(Some(f)));
+    let r = draw();
+    FORCED_FACE.with(|c| c.set(None));
+    r
 }
 
 fn font_of(face: usize) -> Option<&'static Font> {
@@ -712,6 +762,33 @@ impl HighScore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nicknames_keep_latin_and_vietnamese_letters_and_count_characters() {
+        assert_eq!(clean_nickname("Zoë"), "Zoë");
+        assert_eq!(clean_nickname("Müller"), "Müller");
+        assert_eq!(clean_nickname("  Tiến   Lê "), "Tiến Lê");
+        assert_eq!(clean_nickname("Nguyễn_Thị-Ánh.2"), "Nguyễn_Thị-Ánh.2");
+        // Characters no font here draws are dropped, not replaced.
+        assert_eq!(clean_nickname("Ana🎮!"), "Ana");
+        assert_eq!(clean_nickname("Иван"), "");
+        // Sixteen characters, however many bytes they take.
+        let long = "ỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨ";
+        assert_eq!(clean_nickname(long).chars().count(), NICKNAME_MAX);
+        assert!(clean_nickname(long).len() > NICKNAME_MAX);
+        assert!(clean_nickname("Tiến Lê").chars().all(drawable));
+    }
+
+    #[test]
+    fn the_page_filters_nicknames_with_the_same_letters() {
+        // web/arcade_device.js keeps its own copy of NAME_LETTERS.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/web/arcade_device.js");
+        let js = std::fs::read_to_string(path).expect("web/arcade_device.js");
+        let start = js.find("var NAME_LETTERS = \"").expect("NAME_LETTERS in arcade_device.js") + "var NAME_LETTERS = \"".len();
+        let len = js[start..].find('"').expect("closing quote");
+        assert_eq!(&js[start..start + len], NAME_LETTERS);
+        assert!(js.contains(&format!("var MAX_CHARS = {NICKNAME_MAX};")));
+    }
 
     #[test]
     fn glyphs_come_from_a_short_ladder_within_seven_percent_of_the_wanted_size() {

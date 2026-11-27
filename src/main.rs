@@ -22,7 +22,7 @@ use games::{ArcadeGame, Input, Status, TouchControls};
 use i18n::{tr, S};
 use lobby::Lobby;
 use macroquad::prelude::*;
-use points::{Ledger, LocalLedger};
+use points::{Earned, Ledger, LocalLedger, Run, RunId};
 use sound::{Setting, Sfx};
 use std::f32::consts::TAU;
 use ui::{ink, Icon, Insets, Look, Taps};
@@ -76,8 +76,8 @@ fn conf() -> macroquad::conf::Conf {
 struct Outcome {
     status: Status,
     new_best: bool,
-    /// Points the run earned.
-    earned: u32,
+    /// The run as submitted to the ledger, for the points it earned.
+    run: RunId,
     age: f32,
 }
 
@@ -224,12 +224,13 @@ impl Hub {
             harness::game(game.id(), game.title(), best.best());
         }
         let lobby = Lobby::new(games.len());
+        let ids: Vec<&'static str> = games.iter().map(|g| g.id()).collect();
         Self {
             games,
             best,
             // The one place that decides where points live; a server-backed
             // ledger replaces this line.
-            ledger: Box::new(LocalLedger::load(macroquad::miniquad::date::now())),
+            ledger: Box::new(LocalLedger::load(device::local_now(), &ids)),
             lobby,
             screen: Screen::Menu,
             transition: None,
@@ -307,6 +308,8 @@ impl Hub {
         post::begin(get_frame_time());
         // Builds the music loop a bar a frame once audio is unlocked.
         sound::update();
+        // Collects answers about submitted runs (at once, while local).
+        self.ledger.poll(device::local_now());
         prepare_fonts();
         let (ui, w, h) = ui::view();
         let inset = Insets::read(ui.scale);
@@ -516,11 +519,16 @@ impl Hub {
             if status != Status::Running {
                 sound::play(if status == Status::Won { Sfx::Win } else { Sfx::Lose });
                 let new_best = best.submit(game.score());
-                let earned = self.ledger.finish_run(game.id(), game.score(), status == Status::Won, new_best);
+                let run = self.ledger.submit(Run {
+                    game: game.id(),
+                    score: game.score(),
+                    won: status == Status::Won,
+                    new_best,
+                });
                 session.outcome = Some(Outcome {
                     status,
                     new_best,
-                    earned,
+                    run,
                     age: 0.0,
                 });
             }
@@ -629,7 +637,8 @@ impl Hub {
                     score,
                     best: top,
                     new_best: outcome.new_best,
-                    earned: outcome.earned,
+                    earned: self.ledger.earned(outcome.run),
+                    local: self.ledger.is_local(),
                     shown,
                     touch: self.touch_seen,
                     compact: compact(h, hud_h),
@@ -737,7 +746,9 @@ struct ResultCard {
     score: u32,
     best: u32,
     new_best: bool,
-    earned: u32,
+    earned: Earned,
+    /// Points are only kept on this device: say so.
+    local: bool,
     /// Seconds since the card started to drop in.
     shown: f32,
     touch: bool,
@@ -769,22 +780,25 @@ impl ResultCard {
         // each at its own width so a proportional font keeps its spacing.
         let headline = tr(if won { S::Won } else { S::Lost });
         let size = ui::fit(headline, if self.compact { 34.0 } else { 42.0 }, r.w - 40.0);
-        let mut x = cx - text_width(headline, size) / 2.0;
         let base = r.y + if self.compact { 44.0 } else { 58.0 };
-        let mut buf = [0u8; 4];
-        for (i, ch) in headline.chars().enumerate() {
-            let letter: &str = ch.encode_utf8(&mut buf);
-            let letter_w = text_width(letter, size);
-            let wave = if reduced {
-                0.0
-            } else if won {
-                -((clock * 5.0 - i as f32 * 0.6).sin().max(0.0)) * 8.0
-            } else {
-                (clock * 31.0 + i as f32 * 1.9).sin() * (1.5 * (1.0 - self.shown / 1.2).max(0.0) * 4.0).min(3.0)
-            };
-            text_pop(letter, x + letter_w / 2.0, base + wave, size, tone);
-            x += letter_w;
-        }
+        // One typeface for the whole word, though it is drawn letter by letter.
+        in_face_of(headline, || {
+            let mut x = cx - text_width(headline, size) / 2.0;
+            let mut buf = [0u8; 4];
+            for (i, ch) in headline.chars().enumerate() {
+                let letter: &str = ch.encode_utf8(&mut buf);
+                let letter_w = text_width(letter, size);
+                let wave = if reduced {
+                    0.0
+                } else if won {
+                    -((clock * 5.0 - i as f32 * 0.6).sin().max(0.0)) * 8.0
+                } else {
+                    (clock * 31.0 + i as f32 * 1.9).sin() * (1.5 * (1.0 - self.shown / 1.2).max(0.0) * 4.0).min(3.0)
+                };
+                text_pop(letter, x + letter_w / 2.0, base + wave, size, tone);
+                x += letter_w;
+            }
+        });
 
         // The score counts up as the card lands.
         let counted = if reduced { self.score } else { (self.score as f32 * ease_out(self.shown / 0.9)) as u32 };
@@ -804,27 +818,44 @@ impl ResultCard {
             label(format_args!("{} {}", tr(S::Best), self.best), |s| text_center(s, cx, best_y, 18.0, ink::GOLD));
         }
 
-        // Points earned, and where they live.
-        let earned = if reduced { self.earned } else { (self.earned as f32 * ease_out((self.shown - 0.3).max(0.0) / 0.8)) as u32 };
+        // Points earned, and where they live; a server may still be
+        // answering, or may have failed.
+        let ramp = if reduced { 1.0 } else { ease_out((self.shown - 0.3).max(0.0) / 0.8) };
+        let caption = match self.earned {
+            Earned::Pending => tr(S::Saving),
+            Earned::Failed => tr(S::NotSaved),
+            Earned::Done(_) if self.local => tr(S::OnDevice),
+            Earned::Done(_) => "",
+        };
+        let amount = |f: &mut dyn FnMut(&str)| match self.earned {
+            Earned::Done(p) => label(format_args!("+{}", (p as f32 * ramp) as u32), |s| f(s)),
+            Earned::Pending => f("…"),
+            Earned::Failed => f("-"),
+        };
         if self.compact {
             let y = best_y + 24.0;
-            label(format_args!("+{earned} {}  ({})", tr(S::Pts), tr(S::OnDevice)), |s| {
-                let size = ui::fit(s, 15.0, r.w - 70.0);
-                let tw = text_width(s, size);
-                ui::coin(vec2(cx - tw / 2.0 - 12.0, y - 5.0), 8.0);
-                text(s, cx - tw / 2.0 + 2.0, y, size, ink::GOLD);
+            amount(&mut |a: &str| {
+                let unit = tr(S::Pts);
+                let size = ui::fit(caption, 15.0, (r.w - 120.0) / 2.0).min(15.0);
+                let aw = text_width(a, size) + 6.0 + text_width(unit, size);
+                let cw = if caption.is_empty() { 0.0 } else { 10.0 + text_width(caption, size) };
+                let x0 = cx - (aw + cw) / 2.0 + 10.0;
+                ui::coin(vec2(x0 - 14.0, y - 5.0), 8.0);
+                text(a, x0, y, size, ink::GOLD);
+                text(unit, x0 + text_width(a, size) + 6.0, y, size, ink::GOLD);
+                text(caption, x0 + aw + 10.0, y, size, ink::SOFT);
             });
         } else {
             let row = Rect::new(r.x + 20.0, r.y + 182.0, r.w - 40.0, 60.0);
             art::rrect(row, 14.0, alpha(ink::GOLD, 0.3));
             art::rrect(Rect::new(row.x + 1.5, row.y + 1.5, row.w - 3.0, row.h - 3.0), 12.5, ink::CARD_LOW);
             ui::coin(vec2(row.x + 28.0, row.center().y), 14.0);
-            label(format_args!("+{earned}"), |s| text(s, row.x + 52.0, row.center().y + 10.0, 28.0, ink::GOLD));
+            amount(&mut |a: &str| text(a, row.x + 52.0, row.center().y + 10.0, 28.0, ink::GOLD));
             let room = row.w - 140.0;
-            let (e, od) = (tr(S::Earned), tr(S::OnDevice));
-            let (es, ods) = (ui::fit(e, 14.0, room), ui::fit(od, 12.0, room));
+            let e = tr(S::Earned);
+            let (es, cs) = (ui::fit(e, 14.0, room), ui::fit(caption, 12.0, room));
             text(e, row.right() - 14.0 - text_width(e, es), row.y + 26.0, es, pal::WHITE);
-            text(od, row.right() - 14.0 - text_width(od, ods), row.y + 44.0, ods, ink::SOFT);
+            text(caption, row.right() - 14.0 - text_width(caption, cs), row.y + 44.0, cs, ink::SOFT);
         }
 
         // Buttons.

@@ -3,6 +3,7 @@
 //
 //   arcade_device_lang()            1 when the browser prefers Vietnamese
 //   arcade_device_reduced_motion()  1 when the system asks for less motion
+//   arcade_device_utc_offset()      minutes the local clock is ahead of UTC
 //   arcade_device_coarse_pointer()  1 when the main pointer is a finger
 //   arcade_device_inset(side)       safe-area inset in CSS px: 0 top, 1 right,
 //                                   2 bottom, 3 left (phones with a notch)
@@ -20,6 +21,9 @@
   "use strict";
   var KEY = "retro-wasm-arcade:profile.nickname";
   var MAX_CHARS = 16;
+  // Letters beyond ASCII a name may use; the same list as NAME_LETTERS in
+  // src/common.rs (a Rust test keeps them equal): the fonts draw these.
+  var NAME_LETTERS = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ";
   var changes = 0;
   var memoryName = "";
   var insets = [0, 0, 0, 0];
@@ -45,22 +49,27 @@
     }
   }
 
-  // Letters (any script, NFC so Vietnamese is one code point per letter),
-  // digits, space, dot, dash and underscore; at most MAX_CHARS.
+  // The rule of `clean_nickname` in src/common.rs: NFC, ASCII letters and
+  // digits, NAME_LETTERS, space, dot, dash, underscore; spaces squeezed;
+  // at most MAX_CHARS characters (code points, not bytes).
   function clean(raw) {
-    var s = String(raw || "").normalize("NFC").replace(/\s+/g, " ").trim();
     var out = "";
     var count = 0;
-    for (var ch of s) {
-      if (/[\p{L}\p{N} ._-]/u.test(ch)) {
-        out += ch;
-        count += 1;
-        if (count >= MAX_CHARS) {
-          break;
-        }
+    for (var ch of String(raw || "").normalize("NFC")) {
+      if (/\s/.test(ch)) {
+        ch = " ";
+      }
+      var ok = /[A-Za-z0-9 ._-]/.test(ch) || NAME_LETTERS.indexOf(ch) >= 0;
+      if (!ok || (ch === " " && (out === "" || out.slice(-1) === " "))) {
+        continue;
+      }
+      out += ch;
+      count += 1;
+      if (count >= MAX_CHARS) {
+        break;
       }
     }
-    return out.trim();
+    return out.replace(/ +$/, "");
   }
 
   function load() {
@@ -93,6 +102,9 @@
       } catch (e) {
         return 0;
       }
+    };
+    importObject.env.arcade_device_utc_offset = function () {
+      return -new Date().getTimezoneOffset();
     };
     importObject.env.arcade_device_coarse_pointer = function () {
       try {
@@ -128,7 +140,12 @@
   }
 
   window.addEventListener("resize", readInsets);
-  window.addEventListener("orientationchange", readInsets);
+  // iOS can update env() a moment after orientationchange: read again then.
+  window.addEventListener("orientationchange", function () {
+    readInsets();
+    window.requestAnimationFrame(readInsets);
+    window.setTimeout(readInsets, 350);
+  });
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", readInsets);
   } else {
