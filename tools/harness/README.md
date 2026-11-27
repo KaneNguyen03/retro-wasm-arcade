@@ -165,7 +165,7 @@ What the players reach, all asserted through `window.arcade`:
 | Game | Scores by | Lost | Won |
 | --- | --- | --- | --- |
 | Hook Miner | dropping the hook until it lands ore | time-up below the goal (fast-forwarded) | the game has no win |
-| Tank Siege | guarding the lane in front of the core | core wrecked when left alone (fast-forwarded) | the game has no win |
+| Tank Siege | lining up with the nearest drone, from the probed positions, and firing (retried up to three times if the tank is shot out first) | core wrecked when left alone (fast-forwarded) | the game has no win |
 | Link Tiles | solving a pair from the probed board | time-up (fast-forwarded) | solving all 48 pairs |
 | Star Flock | sliding under the flock | worn down when parked (fast-forwarded) | the game has no win |
 | Bomb Maze | blasting a crate from round the corner | standing on a charge | **not played**: needs a path-finding player; unit test `blasting_every_monster_wins` |

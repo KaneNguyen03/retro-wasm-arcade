@@ -1,16 +1,31 @@
-// __TITLE__: how the browser check plays this game. See tools/harness/README.md.
+// __TITLE__: how the browser check plays this game. Format and driver calls:
+// docs/adding-a-game.md and tools/harness/README.md.
 "use strict";
 module.exports = {
-  // The check fails unless the score leaves 0 within `frames` frames of `step`.
-  score: true,
-  frames: 120,
-  // Called over and over while the score is 0. `d` is the Driver of
-  // tools/harness/lib/driver.js; the same calls work with mouse, keys and touch.
-  async step(d) {
-    // The placeholder's first spark sits in the middle of the field.
-    await d.point(0.5, 0.5, 4);
+  // Every screen size: the check fails unless the score leaves 0 within
+  // `frames` frames. `step` is called over and over until then. `d` is the
+  // Driver of tools/harness/lib/driver.js; the same calls work with mouse,
+  // keys and touch.
+  score: {
+    frames: 120,
+    async step(d) {
+      // The placeholder's first spark sits in the middle of the field.
+      await d.point(0.5, 0.5, 4);
+    },
   },
-  // "lost" or "won" to also play to that ending on the desktop, with a `lose`
-  // function and `overFrames`; null when the ending is covered by unit tests.
-  over: null,
+  // Desktop only: each entry starts the game afresh and must end with status
+  // `expect`. Fast-forward waits with d.speed(n).
+  endings: [
+    {
+      // Doing nothing runs the placeholder's 30 s clock out.
+      expect: "lost",
+      frames: 200,
+      async step(d) {
+        await d.speed(16);
+        await d.frames(4);
+      },
+    },
+  ],
+  // For an ending no script can reach, name the unit test that covers it:
+  // unreached: "the win needs ...; covered by the unit test ...",
 };
