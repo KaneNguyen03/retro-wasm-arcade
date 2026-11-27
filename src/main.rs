@@ -944,6 +944,11 @@ async fn main() {
     post::init(harness::param("glow").map(|g| g != 0));
     sound::init();
     i18n::init();
+    // The fallback font holds only the letters in use: those of every UI
+    // string from the start, others (a nickname) as they appear.
+    for s in i18n::all_strings().chain(["…", "Tiến lên"]) {
+        preload_letters(s);
+    }
     lobby::init_motion();
     let mut hub = Hub::new();
     if let Some(game) = harness::param("game").filter(|&g| (g as usize) < hub.games.len()) {

@@ -37,7 +37,8 @@ Things that trip agents up:
 - `games::all()` in `src/games/mod.rs` is the only list of games. The lobby, `src/games/contract.rs` and the browser check all read it.
 - Every UI string goes in the table in `src/i18n.rs` (English and Vietnamese); a test rejects characters the fonts cannot draw. Text that is not plain ASCII is drawn in the Chakra Petch fallback (Oxanium has no Vietnamese).
 - Hub units are CSS pixels (`ui::view`), so a button is at least `ui::MIN_TARGET` (44) across; the browser check fails any smaller target. Buttons fire on release (`ui::Taps`), and the lobby only reports targets wholly in view: scroll with `d.reveal(name)` in harness scripts.
-- Points are local (`LocalLedger`, localStorage) and the UI must say so wherever it shows them (`Ledger::is_local`). A server ledger replaces the one line in `Hub::new`.
+- Points are local (`LocalLedger`, localStorage) and the UI must say so wherever it shows them (`Ledger::is_local`). The `Ledger` trait is asynchronous in shape (submit, then poll; balances are `Option`), so a server ledger replaces the one line in `Hub::new` without UI changes.
+- Text drawn in pieces (letter by letter) goes through `common::in_face_of`, or Vietnamese words mix two fonts.
 - Tests build `Enemy`, `Bullet`, `Bomb`, `Monster` and `Item` by name: do not rename things or add fields to those structs.
 - `cargo fmt` is not enforced and the tree is not rustfmt-clean; do not reformat files you are not changing.
 - Take randomness from `common::rnd*` and time from `dt`, so test runs repeat. Test hooks (`window.arcade`, `?game=`, `?seed=`, `?step=`) are in `src/harness.rs` and `web/arcade_hooks.js`; without a query string they change nothing.

@@ -28,6 +28,7 @@ For each viewport, in a fresh browser profile:
 | `phone-portrait` | 390x844 | 2 | touch |
 | `phone-landscape` | 844x390 | 1 | touch |
 | `tablet-portrait` | 768x1024 | 1 | touch |
+| `phone-landscape-short` | 740x300 | 1 | touch; only `menu` and `settings` (a phone on its side under the browser's bar, where the settings sheet scrolls) |
 
 Software rendering time grows with the pixel count (the menu at 390x844 draws
 about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -45,9 +46,12 @@ Tiến lên must not start anything. Pictures: the top (`menu`) and the end
 photographed. On Profile, EDIT opens the browser's prompt, which the check
 answers with the Vietnamese name `Tiến Lê`; it must be stored and drawn.
 `settings` opens the sheet with the gear, checks every row is there,
-switches reduce motion and glow off and on (stored in localStorage), picks
-Tiếng Việt and photographs the sheet in both languages; `lobby-vi` reloads
-and photographs the lobby and profile in Vietnamese, then switches back.
+scrolls each row into view (on a short window the rows scroll inside the
+sheet), switches reduce motion and glow off and on (stored in localStorage),
+picks Tiếng Việt and photographs the sheet in both languages; `lobby-vi`
+reloads and photographs the lobby and profile in Vietnamese, then the first
+game's pause sheet (`-paused`) and results card (`-results`) in Vietnamese,
+then switches back.
 
 **Touch targets.** On every lobby screen, sheet and card, each reported
 target except the field, stick and action button must be at least 44 CSS
@@ -60,7 +64,8 @@ MENU, or a tap on MENU); the score reached is in localStorage after leaving. Whi
 must offer resume, lobby, sound and music (one game per viewport is
 photographed paused, `-paused`). On the desktop the player then plays each
 ending it knows from a fresh start and the status must become `lost` or
-`won` as expected, with the final score saved, points banked and the
+`won` as expected, with the final score saved, points banked (none when
+the score is 0) and the
 results card offering PLAY AGAIN and LOBBY; LOBBY must lead back. Endings
 marked `everywhere: true` (Hook Miner's time-up) also run on the touch
 screens, where PLAY AGAIN must start a new run.

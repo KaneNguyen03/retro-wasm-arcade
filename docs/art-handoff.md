@@ -179,11 +179,16 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   this device only.
 - **Profile**: badge (`ui::badge`, one per tier in `points::TIERS`),
   nickname with EDIT (the browser's `prompt`, so phones get their own
-  keyboard; filtered to letters the fonts draw, 16 at most), rank progress,
+  keyboard; `common::clean_nickname` and `clean` in `web/arcade_device.js`
+  apply one rule: ASCII letters and digits, `common::NAME_LETTERS` (Latin-1
+  and Vietnamese), space, dot, dash, underscore, 16 characters at most), rank progress,
   points, this week, runs, best score and plays per game.
 - **Settings sheet** (gear, or `,`): sound effects, music, glow, reduce
   motion, language. A bottom sheet on phones, a centred card on wide
-  screens; Esc, the X or a tap outside closes it. Sound and music map onto
+  screens, inside the safe area (`sheet_geometry`); on a window too short
+  for five rows of 50 px (under about 380 px, a phone on its side under the
+  browser's bar) the rows scroll inside the sheet. Esc, the X or a tap
+  outside closes it. Sound and music map onto
   `sound::Setting` by stepping `sound::cycle` (`lobby::set_audio`); glow calls
   `post::toggle`; reduced motion (`ui.motion`, default from
   `prefers-reduced-motion`) stills the backdrop, card previews, slides,
@@ -201,6 +206,17 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
 - **Pressed states**: every control sinks or darkens while held and fires
   on release over itself; a drag of more than 10 px cancels it (so
   scrolling over a card does not start the game).
+- **Points** (`src/points.rs`): a run that scores 0 earns 0; otherwise
+  half the square root of the score (1 to 50), +15 for a win, +5 for a new
+  best. The `Ledger` trait is shaped for a server: `submit` a run, read
+  `earned(id)` (`Pending`, `Done`, `Failed`), balances are `Option` (shown as
+  "…" until known), `busy` lights a dot on the points pill, `poll` runs once
+  a frame. The results card shows "Saving…" or "Not saved"; the "on this
+  device" labels and notes follow `is_local`. Weeks start on the player's
+  local Monday (`device::local_now`).
+- **Text in one face**: a string drawn piece by piece (the results
+  headline, letter by letter) goes through `common::in_face_of`, so a
+  Vietnamese word does not mix Oxanium and Chakra Petch.
 - **Not translated**: game titles (names), and what each game writes itself
   (its HUD status line, in-field banners). Card hints have Vietnamese
   versions in `i18n::game_hint_vi`.

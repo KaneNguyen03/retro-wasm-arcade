@@ -153,6 +153,16 @@ strings! {
     KeysAgain => "Space: play again", "Space: chơi lại";
 }
 
+/// Every UI string, both languages, for `common::preload_letters`.
+pub fn all_strings() -> impl Iterator<Item = &'static str> {
+    TABLE.iter().flatten().copied().chain(
+        ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze"]
+            .into_iter()
+            .flat_map(|id| [false, true].into_iter().filter_map(move |t| game_hint_vi(id, t)))
+            .flatten(),
+    )
+}
+
 /// `s` in the current language.
 pub fn tr(s: S) -> &'static str {
     TABLE[s as usize][lang() as usize]

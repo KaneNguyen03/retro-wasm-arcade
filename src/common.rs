@@ -274,17 +274,73 @@ fn font_of(face: usize) -> Option<&'static Font> {
     }
 }
 
+thread_local! {
+    /// Letters beyond ASCII that every ready size of the fallback font holds,
+    /// and letters seen since that are added at the start of the next frame.
+    /// Only letters in use are rasterised: all of `EXTRA_CHARS` at every
+    /// size overflowed the atlas texture on a phone at 2x.
+    static EXTRA_READY: RefCell<String> = const { RefCell::new(String::new()) };
+    static EXTRA_WANTED: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Makes the letters of `s` beyond ASCII ready before the first frame (the UI
+/// strings), so that they are never late.
+pub fn preload_letters(s: &str) {
+    EXTRA_READY.with(|ready| {
+        let mut ready = ready.borrow_mut();
+        for c in s.chars().filter(|c| !c.is_ascii()) {
+            if !ready.contains(c) {
+                ready.push(c);
+            }
+        }
+    });
+}
+
+/// Whether every letter of `s` is in the fallback font's atlas. If not, the
+/// missing ones are queued for the next frame and the text waits a frame:
+/// growing the atlas mid-frame would break text already drawn.
+fn letters_ready(face: usize, s: &str) -> bool {
+    if face == 0 || s.is_ascii() {
+        return true;
+    }
+    EXTRA_READY.with(|ready| {
+        let ready = ready.borrow();
+        let mut ok = true;
+        for c in s.chars().filter(|c| !c.is_ascii() && !ready.contains(*c)) {
+            ok = false;
+            EXTRA_WANTED.with(|w| {
+                let mut w = w.borrow_mut();
+                if !w.contains(c) {
+                    w.push(c);
+                }
+            });
+        }
+        ok
+    })
+}
+
 fn rasterise(face: usize, font_size: u16) {
     let mut chars: String = (32u8..127).map(char::from).collect();
     if face == 1 {
-        chars.push_str(EXTRA_CHARS);
+        EXTRA_READY.with(|r| chars.push_str(&r.borrow()));
     }
     measure_text(&chars, font_of(face), font_size, 1.0);
 }
 
-/// Rasterises the glyph sizes requested during the previous frame. Call once
-/// per frame before drawing.
+/// Rasterises the glyph sizes and letters requested during the previous
+/// frame. Call once per frame before drawing.
 pub fn prepare_fonts() {
+    // New letters for the fallback font, at every size it already holds.
+    let new: String = EXTRA_WANTED.with(|w| std::mem::take(&mut *w.borrow_mut()));
+    if !new.is_empty() {
+        let new: String = new.chars().filter(|&c| EXTRA_CHARS.contains(c)).collect();
+        FONT_SIZES.with(|sizes| {
+            for &size in &sizes.borrow()[1].ready {
+                measure_text(&new, font_of(1), size, 1.0);
+            }
+        });
+        preload_letters(&new);
+    }
     FONT_SIZES.with(|sizes| {
         for (face, sizes) in sizes.borrow_mut().iter_mut().enumerate() {
             let pending = std::mem::take(&mut sizes.pending);
@@ -337,13 +393,21 @@ fn text_params(face: usize, size: f32, raster: f32, color: Color) -> TextParams<
 }
 
 pub fn text_width(s: &str, size: f32) -> f32 {
-    let p = text_params(face(s), size, size, pal::WHITE);
+    let f = face(s);
+    if !letters_ready(f, s) {
+        // A guess for the one frame until the letters are in.
+        return s.chars().count() as f32 * size * TEXT_SCALE * 0.55;
+    }
+    let p = text_params(f, size, size, pal::WHITE);
     measure_text(s, p.font, p.font_size, p.font_scale).width
 }
 
 /// Draws text with its baseline at `y`, starting at `x`.
 pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    draw_text_ex(s, x, y, text_params(face(s), size, size, color));
+    let f = face(s);
+    if letters_ready(f, s) {
+        draw_text_ex(s, x, y, text_params(f, size, size, color));
+    }
 }
 
 /// Text with a dark drop shadow, for labels drawn over scenery.
@@ -377,7 +441,11 @@ pub fn label<R>(args: std::fmt::Arguments, f: impl FnOnce(&str) -> R) -> R {
 
 /// Centred text drawn at `size` but rasterised for `rest`, its resting size.
 pub fn text_scaled(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
-    let p = text_params(face(s), size, rest, color);
+    let f = face(s);
+    if !letters_ready(f, s) {
+        return;
+    }
+    let p = text_params(f, size, rest, color);
     let w = measure_text(s, p.font, p.font_size, p.font_scale).width;
     draw_text_ex(s, cx - w / 2.0, y, p);
 }
