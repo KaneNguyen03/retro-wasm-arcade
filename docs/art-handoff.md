@@ -76,10 +76,20 @@ source. What is missing is verification and review, not code.
   composite that adds the light back and darkens the corners (vignette).
   Tunables are the constants at the top of the file. It switches itself off
   for the session when, after 2 s of warm-up, a 2 s window averages under
-  40 fps; key **G** or the Glow switch in settings toggles it (kept in
+  40 fps (a frame longer than 0.25 s counts as 0.25 s, so a tab coming back
+  does not trip it and a 4 fps device still does); key **G** or the Glow switch in settings toggles it (kept in
   localStorage as `fx.glow_off`); `?glow=0|1` pins it for tests. With glow
   on, `common::clip` flips its scissor rectangle, because a render target's
   first row is at the top and the canvas's at the bottom.
+- **Cost**, measured 2026-11-27 on the 2-core build server, headless
+  Chromium with SwiftShader, mean of 40 frames, three samples each
+  (ms/frame, desktop 1100x700 / phone 390x844 at 2x):
+  `main` menu 151-221 / 192-324, Tank Siege 135-181 / 166-419;
+  this branch glow off 129-185 / 193-306, 138-166 / 184-239;
+  glow on 94-120 / 125-171, 91-109 / 120-147. Under the software renderer
+  the glow costs nothing measurable (drawing into a render target is even a
+  little faster there); on a real GPU it is one full-size and five
+  sixteenth-size passes, not yet measured.
 - **Font**: Oxanium Bold (`assets/fonts/`, SIL OFL, credited in the README),
   built into the wasm and loaded by `common::load_font` before the first
   frame. Every text size is multiplied by `TEXT_SCALE` (0.86) so it takes
@@ -89,9 +99,13 @@ source. What is missing is verification and review, not code.
   Every rung holds all of ASCII in one atlas texture; a finer ladder up to
   96 px overflowed the GPU's texture limit on a tablet, so keep it short.
 - **Sound** (`src/sound.rs`, `web/arcade_audio.js`): ten effects and a
-  17.8 s music loop, synthesised sfxr-style at start-up into float samples
-  and played by Web Audio through a miniquad plugin. Audio unlocks on the
-  first click, tap or key. The settings sheet (sound, music), the pause sheet or key
+  17.8 s music loop, synthesised sfxr-style into float samples and played
+  by Web Audio through a miniquad plugin. The effects are built at start-up
+  (about 7 ms natively); the music (about 44 ms) only once audio is
+  unlocked, one bar a frame (`sound::update`). Audio unlocks inside the
+  event handler of the first click, tap or key (resume() is honoured there
+  on iOS Safari); a context that stays suspended just leaves the game
+  silent. The settings sheet (sound, music), the pause sheet or key
   **M** cycles music and effects, effects only, silent; kept in localStorage
   as `audio.mode`. The hub plays menu move/select/back, score and bonus (from
   the score going up), win and lose; `Fx::explosion` plays a bang sized to
@@ -120,8 +134,9 @@ shapes) and what has not (real GPUs, real phones, iOS Safari).
 
 ## Screenshots
 
-`docs/screenshots/` was retaken for the new lobby UI on 2026-11-27 (an earlier set from the art pass, and the one before it, are in git history); before that it was retaken from the committed build on 2026-11-27
-(headless Chromium, SwiftShader). The old-art images are in git history.
+`docs/screenshots/` was retaken for the new lobby UI on 2026-11-27 from the
+browser check's run on the UI branch (headless Chromium, SwiftShader,
+`?glow=1`). The polish-pass and art-pass sets are in git history.
 
 ## Traps
 

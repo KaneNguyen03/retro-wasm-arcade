@@ -481,6 +481,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       // unlocked and the score (or the game's own action) made a sound.
       const heard = await audio();
       check("audio unlocked by the first input and playing effects", heard && heard.state === "running" && heard.played > 0, JSON.stringify(heard));
+      // The music loop is built a bar a frame after the unlock, then plays.
+      check("the music loop is built after the unlock and plays", heard && heard.playing, JSON.stringify(heard));
       const timing = [`${played.used} frames to ${st.score > 0 ? "score" : "stop"}`];
 
       // Pause and resume.

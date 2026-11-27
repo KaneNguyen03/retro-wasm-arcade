@@ -296,6 +296,8 @@ scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
 scripts/deploy.sh        build and deploy to Cloudflare Pages
 scripts/test-deploy.sh   tests deploy.sh against a fake wrangler
+scripts/guardrails.sh    asset rule and secret scan (lint step)
+scripts/test-guardrails.sh  tests guardrails.sh on throwaway repos
 cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader

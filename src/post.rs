@@ -131,8 +131,9 @@ pub enum Mode {
 /// It waits out the first `WARMUP` seconds (loading, the first atlas fills),
 /// then looks at windows of `WINDOW` seconds. A window whose mean frame time
 /// is over `SLOW` means the device cannot keep up: under 40 frames a second
-/// with glow on. A single frame longer than `HITCH` (a tab coming back to
-/// the front, a garbage collection) is not counted at all.
+/// with glow on. A frame longer than `HITCH` counts as `HITCH`: a tab coming
+/// back to the front after a minute is one slow frame, not a minute, while a
+/// device that only manages 4 frames a second still adds up to "too slow".
 #[derive(Default, Debug)]
 pub struct AutoTune {
     clock: f32,
@@ -148,9 +149,7 @@ impl AutoTune {
 
     /// Feeds one frame's real duration; true when glow should go off.
     pub fn too_slow(&mut self, frame: f32) -> bool {
-        if frame > Self::HITCH {
-            return false;
-        }
+        let frame = frame.min(Self::HITCH);
         self.clock += frame;
         if self.clock < Self::WARMUP {
             return false;
@@ -379,6 +378,15 @@ mod tests {
         // Hidden for a minute: the first frame back reports a long gap.
         assert!(!tune.too_slow(60.0));
         assert!((0..60 * 10).all(|_| !tune.too_slow(1.0 / 60.0)));
+    }
+
+    #[test]
+    fn auto_tune_gives_up_on_a_device_slower_than_the_hitch_limit() {
+        // 3 fps: every frame is longer than HITCH, and it is still too slow.
+        let mut tune = AutoTune::default();
+        let gave_up = (0..40).position(|_| tune.too_slow(0.33));
+        let frames = gave_up.expect("3 fps is too slow for glow");
+        assert!(frames < 20, "gave up only after {frames} frames");
     }
 
     #[test]
