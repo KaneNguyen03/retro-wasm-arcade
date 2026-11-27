@@ -33,17 +33,37 @@ Software rendering time grows with the pixel count (the menu at 390x844 draws
 about 6 times slower at pixel ratio 2 than at 1), so only the phone in
 portrait runs at a high ratio. `--dpr 3` forces one ratio everywhere.
 
-**Menu.** The page loads the wasm with HTTP 200 and `application/wasm`; the
-menu is up; every game has a card; the cards are on screen and do not
-overlap; the screenshot and each card are not blank.
+**Lobby (`menu`).** The page loads the wasm with HTTP 200 and
+`application/wasm`; the lobby is up on Games with the four tabs, the gear
+and the featured card; the check then scrolls through (wheel on the desktop,
+a finger drag on touch screens) until every game card and the Tiến lên card
+has been wholly in view, never overlapping, each drawn (not blank). Tapping
+Tiến lên must not start anything. Pictures: the top (`menu`) and the end
+(`menu-scrolled`).
+
+**Sections.** `ranking`, `shop` and `profile` are opened with their tab and
+photographed. On Profile, EDIT opens the browser's prompt, which the check
+answers with the Vietnamese name `Tiến Lê`; it must be stored and drawn.
+`settings` opens the sheet with the gear, checks every row is there,
+switches reduce motion and glow off and on (stored in localStorage), picks
+Tiếng Việt and photographs the sheet in both languages; `lobby-vi` reloads
+and photographs the lobby and profile in Vietnamese, then switches back.
+
+**Touch targets.** On every lobby screen, sheet and card, each reported
+target except the field, stick and action button must be at least 44 CSS
+pixels on both sides and inside the window.
 
 **Every game**, opened with `?game=<id>`: it starts in the `running` state;
 the field is not blank; its scripted player (below) plays until the score
 leaves 0; pause and resume work; it returns to the menu (Esc, a click on
-MENU, or a tap on MENU); the score reached is in localStorage after leaving.
-On the desktop the player then plays each ending it knows from a fresh start
-and the status must become `lost` or `won` as expected, with the final score
-saved.
+MENU, or a tap on MENU); the score reached is in localStorage after leaving. While paused the sheet
+must offer resume, lobby, sound and music (one game per viewport is
+photographed paused, `-paused`). On the desktop the player then plays each
+ending it knows from a fresh start and the status must become `lost` or
+`won` as expected, with the final score saved, points banked and the
+results card offering PLAY AGAIN and LOBBY; LOBBY must lead back. Endings
+marked `everywhere: true` (Hook Miner's time-up) also run on the touch
+screens, where PLAY AGAIN must start a new run.
 
 **Frame time.** The median wall-clock time per frame of the menu and of each
 game is measured over eight frames and shown in the terminal and the contact
@@ -61,7 +81,7 @@ one with `--glow 1` gives the cost of the pass in frame time.
 (`window.arcadeAudio.state` is `locked`, nothing played). After a game's
 scripted player has scored, audio must be unlocked by that input
 (`running`) and effects must have been played. After the reload, a press on
-the speaker button must store "effects only" in localStorage and the
+the music switch in the settings sheet must store "effects only" in localStorage and the
 setting must survive another reload. Nothing checks what it sounds like.
 
 **Wasm size.** Shown in the contact sheet. `scripts/check.sh` fails its
@@ -75,8 +95,9 @@ often is visible.
 
 **Reload.** The page is loaded again and the best scores the wasm reports
 must equal the saved ones, with at least one above zero. Then a game is
-started from the menu the way a player would: key `1` and a click on a card
-on the desktop, a tap on a card on touch screens (a different card on each).
+started from the lobby the way a player would: key `1` and a click on a card
+on the desktop, a tap on a card on touch screens (a different card on each,
+scrolled into view first).
 
 **Everywhere.** Any console error or warning, uncaught exception, failed
 request or HTTP error fails the screen it happened on.
@@ -129,7 +150,11 @@ frame the hub reports what is on screen, and the page exposes it as
 {
   games: [{ id: "hook_miner", title: "HOOK MINER", best: 0 }, ...],  // menu order
   frame: 412,           // frames drawn
-  screen: "game",       // or "menu"
+  screen: "game",       // or "menu" (the lobby)
+  section: "games",     // lobby section: "games", "ranking", "shop", "profile"
+  sheet: false,         // settings sheet open
+  scroll: 0,            // lobby scroll, CSS px, and how far it can go:
+  scrollMax: 640,
   game: "hook_miner",   // null on the menu
   score: 150,
   status: "running",    // "won", "lost"
@@ -144,11 +169,11 @@ frame the hub reports what is on screen, and the page exposes it as
 }
 ```
 
-`targets` are rectangles in CSS pixels: one per card on the menu (keyed by
-game id), and in a game the field, the HUD buttons, and `stick` and `action`
-when the touch pad is shown, plus `sound` (the speaker button, on every
-screen) and `glow` (the sun button, on the menu). The harness clicks targets by name, so it does
-not break when the layout changes.
+`targets` are rectangles in CSS pixels of what can be pressed this frame;
+the full list is at the top of `web/arcade_hooks.js`. The lobby reports a
+card only while it is wholly in view, so a script scrolls to it first with
+`d.reveal(name)` (or `d.scrollBy(dy)`). The harness clicks targets by name,
+so it does not break when the layout changes.
 
 Four URL parameters go the other way, read once at start:
 
@@ -194,7 +219,7 @@ the desktop only: they do not depend on the screen size and cost frames.
 
 ```
 check.js          the run: viewports, checks, report
-lib/driver.js     page driver: frames, targets, keys, mouse, touch
+lib/driver.js     page driver: frames, targets, keys, mouse, touch, scrolling
 lib/server.js     static file server for dist/
 lib/image.js      PNG reader and the blank measure
 lib/report.js     contact sheet
