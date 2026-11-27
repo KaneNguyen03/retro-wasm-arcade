@@ -1,0 +1,7 @@
+# Cloudflare Pages headers; scripts/deploy.sh copies this file into dist/.
+# No Cache-Control rule on purpose: the .wasm and .js names are not
+# content-hashed, so Pages' default (max-age=0, must-revalidate with ETags)
+# is what keeps a new deploy from pairing with a stale wasm.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer

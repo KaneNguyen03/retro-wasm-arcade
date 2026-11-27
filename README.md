@@ -91,6 +91,94 @@ Consequences worth knowing:
 domain root or from a sub-path. The build machine needs rustup with the
 wasm32 target and Trunk.
 
+### Deploy to Cloudflare Pages
+
+The live site is the Pages project `neon-arcade`:
+<https://neon-arcade-f2w.pages.dev/> and, on the owner's domain,
+<https://arcade.tropicalphim.com/>. It is published by Direct Upload from a
+local build, so no Git remote is involved.
+
+One command builds and deploys to production:
+
+```sh
+scripts/deploy.sh
+```
+
+It needs Node.js (for `npx wrangler`) and Cloudflare access, either of:
+
+```sh
+npx wrangler login                    # once, opens a browser
+```
+
+```sh
+export CLOUDFLARE_API_TOKEN=...       # API token with Account > Cloudflare Pages > Edit
+export CLOUDFLARE_ACCOUNT_ID=...
+```
+
+`CLOUDFLARE_API_KEY` is accepted as another name for the token. The script
+runs these steps, which also work by hand:
+
+```sh
+trunk build --release
+cp cloudflare/_headers dist/_headers
+npx wrangler pages project create neon-arcade --production-branch main --force   # first deploy only
+npx wrangler pages deploy dist --project-name neon-arcade --branch main
+```
+
+`--force` on `project create` makes wrangler 4.168 or newer create a real
+Pages project instead of handing the request to Workers. `--branch main` is
+the production branch; any other value, set with `CF_PAGES_BRANCH`, gives a
+preview at `https://<branch>.neon-arcade-f2w.pages.dev`. `CF_PAGES_PROJECT`
+deploys to a different project, and `--skip-build` uploads the existing
+`dist/`.
+
+`cloudflare/_headers` adds `X-Content-Type-Options` and `Referrer-Policy`. It
+sets no `Cache-Control`: the file names are not content-hashed, and Pages'
+default (`max-age=0, must-revalidate` with ETags) keeps the page and the wasm
+in step after a deploy.
+
+The custom domain is a Pages custom domain on the project plus one proxied
+DNS record in the `tropicalphim.com` zone, `arcade CNAME
+neon-arcade-f2w.pages.dev`. Both were created once and need nothing on later
+deploys.
+
+Everything here is on the Cloudflare Free plan: static requests and bandwidth
+are unlimited, a site may hold 20,000 files of at most 25 MiB each (this one
+has 5 files, 0.6 MB), and Direct Upload does not use the 500 builds per month
+that Git-connected projects get. The site has no Pages Functions, so the
+Workers request quota does not apply.
+
+### CI/CD with Jenkins
+
+The `Jenkinsfile` checks the toolchain, runs `cargo test`, runs
+`trunk build --release`, and on `main` only calls
+`scripts/deploy.sh --skip-build`, the same deploy path as above.
+
+Credentials, both of kind "Secret text" (Manage Jenkins > Credentials):
+
+| ID | Value |
+| --- | --- |
+| `cloudflare-api-token` | API token with Account > Cloudflare Pages > Edit |
+| `cloudflare-account-id` | The Cloudflare account ID |
+
+Plugins: Pipeline (`workflow-aggregator`, which includes Declarative
+Pipeline), Git, Credentials and Credentials Binding. Add Multibranch Pipeline
+(`workflow-multibranch`) for a multibranch job.
+
+Job: New Item > Pipeline, Definition "Pipeline script from SCM", SCM Git, the
+repository URL, branch `*/main`, Script Path `Jenkinsfile`. A Multibranch
+Pipeline job pointed at the same repository also works; it builds and tests
+every branch and deploys only `main`.
+
+The agent that runs the job needs:
+
+- a POSIX shell, `bash` and `git`
+- rustup with the stable toolchain and `rustup target add wasm32-unknown-unknown`,
+  with `cargo` in `PATH` (the pipeline adds `$HOME/.cargo/bin`)
+- Trunk 0.21 or newer in `PATH`
+- Node.js 20 or newer with `npx`
+- outbound HTTPS to crates.io, registry.npmjs.org and api.cloudflare.com
+
 ### Vercel
 
 Vercel's build image has no Rust toolchain, so install it in the build step.
@@ -132,6 +220,9 @@ empty `dist/.nojekyll` file if you publish from a branch.
 ```
 Cargo.toml
 Trunk.toml
+Jenkinsfile              CI: test, build, deploy main to Cloudflare Pages
+scripts/deploy.sh        build and deploy to Cloudflare Pages
+cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader
 web/arcade_storage.js    localStorage plugin
