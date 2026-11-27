@@ -1012,6 +1012,14 @@ impl ArcadeGame for LinkTiles {
     fn hud_line(&self, out: &mut String) {
         let _ = write!(out, "PAIRS LEFT {}  {:.0}s", self.pairs_left, self.time_left.ceil());
     }
+
+    /// The board, one text row per board row: `.` for a gap, a letter per symbol.
+    fn probe(&self, out: &mut String) {
+        for row in &self.grid[1..=ROWS] {
+            out.extend(row[1..=COLS].iter().map(|&s| if s == 0 { '.' } else { (b'a' + s - 1) as char }));
+            out.push('/');
+        }
+    }
 }
 
 #[cfg(test)]

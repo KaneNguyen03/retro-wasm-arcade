@@ -1,0 +1,243 @@
+//! __TITLE__: TODO say in one line what the player does.
+//!
+//! Scaffolded by scripts/new-game.sh as a small playable placeholder: a net
+//! chases a spark that hops round the field. Replace the rules, the theme and
+//! the art with your own original design; docs/adding-a-game.md has the
+//! conventions.
+
+use super::{ArcadeGame, Input, Status, TouchControls};
+use crate::art::{self, hex};
+use crate::common::*;
+use macroquad::prelude::*;
+use std::fmt::Write;
+
+const FIELD: Vec2 = Vec2::new(640.0, 480.0);
+const ROUND_TIME: f32 = 30.0;
+const GOAL: u32 = 10;
+const NET_SPEED: f32 = 360.0;
+const NET_RADIUS: f32 = 30.0;
+const SPARK_RADIUS: f32 = 16.0;
+
+const SKY_TOP: Color = hex(0x101a3a);
+const SKY_LOW: Color = hex(0x2a1840);
+const SPARK: Color = hex(0xffd866);
+const NET: Color = hex(0x7ff6ff);
+const INK: Color = hex(0x0b0d1c);
+
+pub struct __TYPE__ {
+    net: Vec2,
+    spark: Vec2,
+    caught: u32,
+    time_left: f32,
+    score: u32,
+    status: Status,
+    // Presentation only.
+    clock: f32,
+    fx: Fx,
+}
+
+impl __TYPE__ {
+    pub fn new() -> Self {
+        Self {
+            net: vec2(FIELD.x * 0.25, FIELD.y * 0.5),
+            spark: FIELD / 2.0,
+            caught: 0,
+            time_left: ROUND_TIME,
+            score: 0,
+            status: Status::Running,
+            clock: 0.0,
+            fx: Fx::default(),
+        }
+    }
+
+    fn catch(&mut self) {
+        self.caught += 1;
+        self.score += 10;
+        self.fx.burst(self.spark, SPARK, 14, 220.0);
+        self.fx.shake(4.0);
+        self.spark = vec2(rnd(60.0, FIELD.x - 60.0), rnd(60.0, FIELD.y - 60.0));
+        if self.caught == GOAL {
+            self.score += self.time_left as u32 * 5;
+            self.status = Status::Won;
+        }
+    }
+}
+
+fn draw_backdrop(w: f32, h: f32, t: f32) {
+    art::vgrad(0.0, 0.0, w, h, SKY_TOP, SKY_LOW);
+    // Scenery that must stay put uses `art::hash`, never the random generator.
+    for i in 0..30u32 {
+        let p = vec2(art::hash(i * 2 + 1) * w, art::hash(i * 2 + 2) * h);
+        let twinkle = 0.4 + 0.6 * (t * (1.0 + art::hash(i + 90)) + i as f32).sin().abs();
+        art::disc(p, 1.4, alpha(pal::WHITE, 0.5 * twinkle));
+    }
+}
+
+fn draw_spark(p: Vec2, t: f32) {
+    let pulse = 1.0 + 0.12 * (t * 5.0).sin();
+    art::glow(p, 52.0 * pulse, alpha(SPARK, 0.45));
+    // Outline, then fill, then a highlight up and to the left.
+    art::disc(p, SPARK_RADIUS * pulse + 3.0, INK);
+    art::disc(p, SPARK_RADIUS * pulse, SPARK);
+    art::disc(p + vec2(-5.0, -6.0), 4.5, alpha(pal::WHITE, 0.8));
+}
+
+fn draw_net(p: Vec2, t: f32) {
+    art::ring(p, NET_RADIUS + 2.0, 7.0, INK);
+    art::ring(p, NET_RADIUS, 3.5, NET);
+    art::ring(p, NET_RADIUS * 0.55 + (t * 4.0).sin() * 2.0, 1.5, alpha(NET, 0.5));
+}
+
+impl ArcadeGame for __TYPE__ {
+    fn id(&self) -> &'static str {
+        "__ID__"
+    }
+
+    fn title(&self) -> &'static str {
+        "__TITLE__"
+    }
+
+    fn accent(&self) -> Color {
+        pal::GREEN
+    }
+
+    fn controls_hint(&self) -> [&'static str; 2] {
+        ["WASD / ARROWS or CLICK: move", "Net 10 sparks before time-up"]
+    }
+
+    fn touch_hint(&self) -> [&'static str; 2] {
+        ["TAP or DRAG: move the net", "Net 10 sparks before time-up"]
+    }
+
+    fn touch_controls(&self) -> TouchControls {
+        TouchControls::Pointer
+    }
+
+    fn layout(&mut self, _portrait: bool) -> Vec2 {
+        FIELD
+    }
+
+    fn reset(&mut self) {
+        *self = Self::new();
+    }
+
+    fn update(&mut self, dt: f32, input: &Input) {
+        self.clock += dt;
+        // Before the early return, so effects keep running under the end panel.
+        self.fx.update(dt);
+        if self.status != Status::Running {
+            return;
+        }
+
+        // Keys push the net; a held pointer pulls it towards the finger.
+        if input.dx != 0 || input.dy != 0 {
+            self.net += vec2(input.dx as f32, input.dy as f32).normalize_or_zero() * NET_SPEED * dt;
+        } else if input.pointer_down || input.pointer_pressed {
+            let gap = input.pointer - self.net;
+            self.net += gap.clamp_length_max(NET_SPEED * 2.0 * dt);
+        }
+        self.net = self.net.clamp(Vec2::ZERO, FIELD);
+
+        if self.net.distance(self.spark) < NET_RADIUS + SPARK_RADIUS {
+            self.catch();
+        }
+        if self.status == Status::Running {
+            self.time_left -= dt;
+            if self.time_left <= 0.0 {
+                self.time_left = 0.0;
+                self.status = Status::Lost;
+                self.fx.shake(6.0);
+            }
+        }
+    }
+
+    fn draw(&self) {
+        let t = self.clock;
+        draw_backdrop(FIELD.x, FIELD.y, t);
+        if self.status != Status::Won {
+            draw_spark(self.spark, t);
+        }
+        draw_net(self.net, t);
+        self.fx.draw();
+    }
+
+    fn shake(&self) -> Vec2 {
+        self.fx.offset()
+    }
+
+    fn preview_height(&self) -> f32 {
+        200.0
+    }
+
+    /// A pure function of the menu clock: it must not read or change `self`.
+    fn preview(&self, t: f32, w: f32) {
+        let h = self.preview_height();
+        draw_backdrop(w, h, t);
+        let spark = vec2(w * 0.68, h * 0.45);
+        draw_spark(spark, t);
+        let lap = (t * 0.6).fract();
+        draw_net(vec2(w * 0.2, h * 0.6).lerp(spark, art::ease_out(lap)), t);
+    }
+
+    fn score(&self) -> u32 {
+        self.score
+    }
+
+    fn status(&self) -> Status {
+        self.status
+    }
+
+    fn hud_line(&self, out: &mut String) {
+        let _ = write!(out, "SPARKS {}/{}  {:.0}s", self.caught, GOAL, self.time_left.ceil());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn netting_a_spark_scores_and_moves_on() {
+        let mut game = __TYPE__::new();
+        game.net = game.spark;
+        game.update(0.0, &Input::default());
+        assert_eq!(game.score(), 10);
+        assert_eq!(game.caught, 1);
+    }
+
+    #[test]
+    fn keys_and_a_held_pointer_move_the_net_inside_the_field() {
+        let mut game = __TYPE__::new();
+        game.spark = vec2(-1000.0, -1000.0);
+        let start = game.net;
+        game.update(0.1, &Input { dx: 1, ..Default::default() });
+        assert!(game.net.x > start.x);
+        let drag = Input {
+            pointer: vec2(10_000.0, 10_000.0),
+            pointer_down: true,
+            ..Default::default()
+        };
+        for _ in 0..200 {
+            game.update(0.03, &drag);
+        }
+        assert_eq!(game.net, FIELD);
+    }
+
+    #[test]
+    fn the_goal_wins_and_pays_a_time_bonus() {
+        let mut game = __TYPE__::new();
+        game.caught = GOAL - 1;
+        game.net = game.spark;
+        game.update(0.0, &Input::default());
+        assert_eq!(game.status(), Status::Won);
+        assert_eq!(game.score(), 10 + ROUND_TIME as u32 * 5);
+    }
+
+    #[test]
+    fn time_up_loses() {
+        let mut game = __TYPE__::new();
+        game.spark = vec2(-1000.0, -1000.0);
+        game.update(ROUND_TIME + 1.0, &Input::default());
+        assert_eq!(game.status(), Status::Lost);
+    }
+}

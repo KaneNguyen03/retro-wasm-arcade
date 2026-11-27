@@ -1,0 +1,190 @@
+// Drives one page of the arcade through `window.arcade` (web/arcade_hooks.js).
+// Everything is timed in frames of the game, never in wall-clock time: under
+// software rendering a frame can take a second, on a GPU 16 ms.
+"use strict";
+
+// Wall-clock allowance per frame before the page is declared stuck.
+const MS_PER_FRAME = 6000;
+const MS_BASE = 30000;
+
+class Driver {
+  // `viewport` is an entry of VIEWPORTS in check.js.
+  constructor(page, cdp, viewport) {
+    this.page = page;
+    this.cdp = cdp;
+    this.viewport = viewport;
+    this.touch = viewport.touch;
+  }
+
+  // A copy of window.arcade.
+  state() {
+    return this.page.evaluate(() => JSON.parse(JSON.stringify(window.arcade)));
+  }
+
+  // Waits until `n` more frames have been drawn.
+  async frames(n) {
+    const start = await this.page.evaluate(() => window.arcade.frame);
+    await this.page.waitForFunction((target) => window.arcade.frame >= target, start + n, {
+      timeout: MS_BASE + n * MS_PER_FRAME,
+    });
+  }
+
+  // Waits until `test(window.arcade)` holds, for at most `maxFrames` frames.
+  // `test` runs in the page. Returns whether it came true.
+  async until(test, maxFrames) {
+    const start = await this.page.evaluate(() => window.arcade.frame);
+    const source = `(${test.toString()})(window.arcade) || window.arcade.frame >= ${start + maxFrames}`;
+    await this.page.waitForFunction(source, null, { timeout: MS_BASE + maxFrames * MS_PER_FRAME });
+    return this.page.evaluate(`Boolean((${test.toString()})(window.arcade))`);
+  }
+
+  // Game updates per frame, 1 to 64: fast-forwards through a wait. Input held
+  // meanwhile lasts that many updates per frame, so steer at speed 1 or 2.
+  async speed(n) {
+    await this.page.evaluate((value) => (window.arcade.speed = value), n);
+  }
+
+  // Mean wall-clock time per frame, in ms, over the next `n` frames.
+  // Single frame gaps are bursty under software rendering, so this measures
+  // the whole span.
+  async frameTime(n) {
+    const read = () => this.page.evaluate(() => [window.arcade.frame, window.arcade.at]);
+    await this.frames(1);
+    const [f0, t0] = await read();
+    await this.frames(n);
+    const [f1, t1] = await read();
+    return (t1 - t0) / (f1 - f0);
+  }
+
+  // Loads the page and waits for the wasm to draw a few frames.
+  // `query` is for example { game: "bomb_maze", seed: 1, step: 33 }.
+  async open(baseUrl, query) {
+    const url = new URL(baseUrl);
+    for (const [key, value] of Object.entries(query)) {
+      url.searchParams.set(key, String(value));
+    }
+    await this.page.goto(url.toString(), { waitUntil: "load" });
+    await this.page.waitForFunction(() => window.arcade && window.arcade.frame >= 3, null, { timeout: 60000 });
+  }
+
+  async target(name) {
+    const rect = (await this.state()).targets[name];
+    if (!rect) {
+      throw new Error(`no "${name}" target on screen`);
+    }
+    return rect;
+  }
+
+  // Presses the mouse button or a finger at a page position for `frames` frames.
+  async pressAt(x, y, frames = 2) {
+    if (this.touch) {
+      await this.touches([{ x, y }], frames);
+    } else {
+      await this.page.mouse.move(x, y);
+      await this.page.mouse.down();
+      await this.frames(frames);
+      await this.page.mouse.up();
+    }
+    await this.frames(1);
+  }
+
+  // Holds one or more fingers down for `frames` frames.
+  async touches(points, frames = 2) {
+    const touchPoints = points.map((p, id) => ({ x: Math.round(p.x), y: Math.round(p.y), id }));
+    await this.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+    await this.frames(frames);
+    await this.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+
+  // Clicks or taps the middle of a named target.
+  async press(name, frames = 2) {
+    const r = await this.target(name);
+    await this.pressAt(r.x + r.w / 2, r.y + r.h / 2, frames);
+  }
+
+  // Clicks or taps the field at a fraction of its width and height.
+  async point(fx, fy, frames = 2) {
+    const r = await this.target("field");
+    await this.pressAt(r.x + r.w * fx, r.y + r.h * fy, frames);
+  }
+
+  // Holds keyboard keys (Playwright names, e.g. "ArrowLeft", "Space") down
+  // for `frames` frames. Desktop only.
+  async keys(names, frames = 2) {
+    for (const name of names) {
+      await this.page.keyboard.down(name);
+    }
+    await this.frames(frames);
+    for (const name of names) {
+      await this.page.keyboard.up(name);
+    }
+    await this.frames(1);
+  }
+
+  // Holds a direction (dx, dy in -1..1) and optionally the action button for
+  // `frames` frames: arrow keys and Space on desktop, the on-screen stick and
+  // button on touch screens.
+  async pad(dx, dy, frames = 2, action = false) {
+    if (!this.touch) {
+      const names = [];
+      if (dx) names.push(dx < 0 ? "ArrowLeft" : "ArrowRight");
+      if (dy) names.push(dy < 0 ? "ArrowUp" : "ArrowDown");
+      if (action) names.push("Space");
+      if (names.length === 0) {
+        return this.frames(frames);
+      }
+      return this.keys(names, frames);
+    }
+    const targets = (await this.state()).targets;
+    const points = [];
+    if ((dx || dy) && targets.stick) {
+      const s = targets.stick;
+      points.push({ x: s.x + s.w / 2 + dx * s.w * 0.35, y: s.y + s.h / 2 + dy * s.h * 0.35 });
+    }
+    if (action) {
+      const a = targets.action || targets.field;
+      points.push({ x: a.x + a.w / 2, y: a.y + a.h / 2 });
+    }
+    if (points.length === 0) {
+      return this.frames(frames);
+    }
+    await this.touches(points, frames);
+    await this.frames(1);
+  }
+
+  // The game's main button: Space, the on-screen action button, or a tap on
+  // the field for games without a pad.
+  action(frames = 2) {
+    return this.pad(0, 0, frames, true);
+  }
+
+  // On a touch screen the hub only shows the pad after the first touch.
+  async wake() {
+    if (this.touch) {
+      const r = await this.target("field");
+      await this.pressAt(r.x + r.w / 2, r.y + r.h / 2, 1);
+    }
+  }
+}
+
+// Input for a game that has no play script: sweeps the field with clicks or
+// taps and works the pad, one step per call.
+async function mash(d, step) {
+  const k = step % 8;
+  const cell = Math.floor(step / 2);
+  const fx = 0.1 + 0.8 * ((cell % 5) / 4);
+  const fy = 0.15 + 0.7 * ((Math.floor(cell / 5) % 4) / 3);
+  if (k % 2 === 0) {
+    await d.point(fx, fy, 2);
+  } else if (k === 1) {
+    await d.pad(1, 0, 3, true);
+  } else if (k === 3) {
+    await d.pad(0, 1, 3, false);
+  } else if (k === 5) {
+    await d.pad(-1, 0, 3, true);
+  } else {
+    await d.pad(0, -1, 3, false);
+  }
+}
+
+module.exports = { Driver, mash };

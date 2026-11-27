@@ -1,0 +1,185 @@
+# Browser check
+
+`check.js` serves `dist/` on a loopback port, opens the arcade in headless
+Chromium and plays through it. It is the last step of `scripts/check.sh`;
+run it alone with `scripts/check.sh --only browser` or
+`node tools/harness/check.js` after a build.
+
+## Setup, once per machine
+
+```sh
+cd tools/harness
+npm ci                              # Playwright, pinned in package-lock.json
+npx playwright install chromium     # the matching Chromium build, about 200 MB
+```
+
+Linux may also need Chromium's system libraries:
+`npx playwright install-deps chromium` (uses sudo). Node 20 or newer.
+`scripts/check.sh` runs `npm ci` itself when needed; it never downloads a
+browser.
+
+## What it checks
+
+For each viewport, in a fresh browser profile:
+
+| Viewport | Size | Pixel ratio | Input |
+| --- | --- | --- | --- |
+| `desktop` | 1100x700 | 1 | mouse and keyboard |
+| `phone-portrait` | 390x844 | 2 | touch |
+| `phone-landscape` | 844x390 | 1 | touch |
+| `tablet-portrait` | 768x1024 | 1 | touch |
+
+Software rendering time grows with the pixel count (the menu at 390x844 draws
+about 6 times slower at pixel ratio 2 than at 1), so only the phone in
+portrait runs at a high ratio. `--dpr 3` forces one ratio everywhere.
+
+**Menu.** The page loads the wasm with HTTP 200 and `application/wasm`; the
+menu is up; every game has a card; the cards are on screen and do not
+overlap; the screenshot and each card are not blank.
+
+**Every game**, opened with `?game=<id>`: it starts in the `running` state;
+the field is not blank; its scripted player (below) plays until the score
+leaves 0; pause and resume work; it returns to the menu (Esc, a click on
+MENU, or a tap on MENU); the score reached is in localStorage after leaving.
+On the desktop the player then plays each ending it knows from a fresh start
+and the status must become `lost` or `won` as expected, with the final score
+saved.
+
+**Frame time.** The median wall-clock time per frame of the menu and of each
+game is measured over eight frames and shown in the terminal and the contact
+sheet. It is reported, never failed on: under the software renderer it says
+how heavy a screen is to draw compared with the others, not how it runs on a
+device. With `HARNESS_CHROMIUM_ARGS` set for a GPU it is the real frame time.
+
+**Wasm size.** Shown in the contact sheet. `scripts/check.sh` fails its
+build step when the wasm passes `WASM_BUDGET_BYTES` (900,000 bytes).
+
+If a game ends before its scripted player has scored (Tank Siege's drones
+move at random, and input lands on slightly different frames from run to
+run), the game is started again, up to three tries in all. Each retry is
+printed and written on the contact sheet, so a player that needs retries
+often is visible.
+
+**Reload.** The page is loaded again and the best scores the wasm reports
+must equal the saved ones, with at least one above zero. Then a game is
+started from the menu the way a player would: key `1` and a click on a card
+on the desktop, a tap on a card on touch screens (a different card on each).
+
+**Everywhere.** Any console error or warning, uncaught exception, failed
+request or HTTP error fails the screen it happened on.
+
+"Not blank" means the screenshot region has at least 12 distinct colours and
+at least 0.4% of its pixels on an edge (a clear step to the next pixel). A
+flat fill or a smooth gradient has no edges, so an empty field fails even
+though the hub draws a glow behind it.
+
+## Output
+
+`harness-out/` at the repository root (git-ignored, wiped at the start of a
+run):
+
+- `index.html`: the contact sheet. Screens down the side, viewports across,
+  every screenshot with its checks. Open it in a browser.
+- `<viewport>--<screen>[-played|-lost|-won|-entered].png`: the screenshots.
+- `results.json`: the same data for scripts.
+
+The terminal gets one `PASS`/`FAIL` line per screen with the failed checks
+under it. Exit status: 0 passed, 1 failed, 2 bad usage, 3 Chromium missing.
+
+## Options
+
+```
+--quick             desktop only
+--viewports a,b     some viewports
+--games a,b         some games (the menu is always checked)
+--seed n            another random seed (default 1)
+--dpr n             one device pixel ratio for every viewport
+--dist dir          check another build
+--out dir           write the report elsewhere
+--probe             only test that Chromium starts
+```
+
+`HARNESS_CHROMIUM_ARGS` replaces the Chromium flags. The default is the
+software renderer (`--use-gl=angle --use-angle=swiftshader
+--enable-unsafe-swiftshader`), which works without a GPU and is slow: a few
+frames a second. On a Mac, `HARNESS_CHROMIUM_ARGS="--use-angle=metal"` uses
+the GPU.
+
+## How it sees the game
+
+`web/arcade_hooks.js` and `src/harness.rs` are a small miniquad plugin. Each
+frame the hub reports what is on screen, and the page exposes it as
+`window.arcade`:
+
+```js
+{
+  games: [{ id: "hook_miner", title: "HOOK MINER", best: 0 }, ...],  // menu order
+  frame: 412,           // frames drawn
+  screen: "game",       // or "menu"
+  game: "hook_miner",   // null on the menu
+  score: 150,
+  status: "running",    // "won", "lost"
+  paused: false,
+  moving: false,        // shutter transition running, input ignored
+  frameMs: 16.7,        // time the last frame took
+  at: 81234.5,          // performance.now() at the end of the last frame
+  probe: "",            // the game's own state text, test runs only
+  speed: 1,             // writable: game updates per frame, 1 to 64
+  targets: { field: { x, y, w, h }, menu: {...}, restart: {...}, pause: {...} }
+}
+```
+
+`targets` are rectangles in CSS pixels: one per card on the menu (keyed by
+game id), and in a game the field, the HUD buttons, and `stick` and `action`
+when the touch pad is shown. The harness clicks targets by name, so it does
+not break when the layout changes.
+
+Three URL parameters go the other way, read once at start:
+
+- `?game=<id>` opens that game instead of the menu,
+- `?seed=<n>` seeds the random generator instead of the clock,
+- `?step=<ms>` advances every frame by a fixed time (the check uses 33).
+
+`window.arcade.speed` can be written while the game runs: that many game
+updates happen per frame, each of the fixed step, so a script can
+fast-forward through a fuse or a round timer without the game seeing a
+larger time step than in normal play. A game can also publish a text picture
+of its state for its scripted player by implementing `ArcadeGame::probe`; it
+appears as `window.arcade.probe`, only when the page was opened with `?seed=`.
+
+Without a query string, and with `speed` left alone, the game plays exactly
+as before. With seed and step
+fixed, a run repeats frame for frame up to input timing: input is sent
+between frames, so on a fast machine it can land a frame earlier or later.
+Play scripts therefore wait for a result (`score > 0`) and never count on an
+exact frame.
+
+## Scripted players
+
+`plays/<id>.js` is the scripted player of one game: how to score, and how to
+reach each ending. `docs/adding-a-game.md` has the format. A game without
+one gets generic input (`mash` in `lib/driver.js`) and a note in the report.
+
+What the players reach, all asserted through `window.arcade`:
+
+| Game | Scores by | Lost | Won |
+| --- | --- | --- | --- |
+| Hook Miner | dropping the hook until it lands ore | time-up below the goal (fast-forwarded) | the game has no win |
+| Tank Siege | lining up with the nearest drone, from the probed positions, and firing (retried up to three times if the tank is shot out first) | core wrecked when left alone (fast-forwarded) | the game has no win |
+| Link Tiles | solving a pair from the probed board | time-up (fast-forwarded) | solving all 48 pairs |
+| Star Flock | sliding under the flock | worn down when parked (fast-forwarded) | the game has no win |
+| Bomb Maze | blasting a crate from round the corner | standing on a charge | **not played**: needs a path-finding player; unit test `blasting_every_monster_wins` |
+
+Scoring runs at every screen size, with that size's input. Endings run on
+the desktop only: they do not depend on the screen size and cost frames.
+
+## Files
+
+```
+check.js          the run: viewports, checks, report
+lib/driver.js     page driver: frames, targets, keys, mouse, touch
+lib/server.js     static file server for dist/
+lib/image.js      PNG reader and the blank measure
+lib/report.js     contact sheet
+plays/<id>.js     per-game play scripts
+```
