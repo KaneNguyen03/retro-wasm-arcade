@@ -180,6 +180,7 @@ step_browser() {
 SUMMARY=()
 FAILED=0
 BUILD_FAILED=0
+BROWSER_RAN=0
 started=$SECONDS
 for step in "${STEPS[@]}"; do
   wanted="RUN_$step"
@@ -198,6 +199,8 @@ for step in "${STEPS[@]}"; do
   "step_$step"
   status=$?
   took=$((SECONDS - t0))
+  # Only a browser step that ran to a verdict wrote a fresh report.
+  [[ $step == browser && ( $status -eq 0 || $status -eq 1 ) ]] && BROWSER_RAN=1
   if [[ $status -eq 0 ]]; then
     SUMMARY+=("PASS  $step  ${took} s")
   elif [[ $status -eq $MISSING && $SKIP_MISSING -eq 1 ]]; then
@@ -213,7 +216,7 @@ done
 say ""
 say "==> Summary"
 for line in "${SUMMARY[@]}"; do say "$line"; done
-if [[ $RUN_browser -eq 1 && $BUILD_FAILED -eq 0 && -f harness-out/index.html ]]; then
+if [[ $BROWSER_RAN -eq 1 && -f harness-out/index.html ]]; then
   say "Contact sheet: $PWD/harness-out/index.html"
 fi
 if [[ $FAILED -eq 0 ]]; then
