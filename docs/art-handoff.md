@@ -80,6 +80,15 @@ source. What is missing is verification and review, not code.
   localStorage as `fx.glow_off`); `?glow=0|1` pins it for tests. With glow
   on, `common::clip` flips its scissor rectangle, because a render target's
   first row is at the top and the canvas's at the bottom.
+- **Cost**, measured 2026-11-27 on the 2-core build server, headless
+  Chromium with SwiftShader, mean of 40 frames, three samples each
+  (ms/frame, desktop 1100x700 / phone 390x844 at 2x):
+  `main` menu 151-221 / 192-324, Tank Siege 135-181 / 166-419;
+  this branch glow off 129-185 / 193-306, 138-166 / 184-239;
+  glow on 94-120 / 125-171, 91-109 / 120-147. Under the software renderer
+  the glow costs nothing measurable (drawing into a render target is even a
+  little faster there); on a real GPU it is one full-size and five
+  sixteenth-size passes, not yet measured.
 - **Font**: Oxanium Bold (`assets/fonts/`, SIL OFL, credited in the README),
   built into the wasm and loaded by `common::load_font` before the first
   frame. Every text size is multiplied by `TEXT_SCALE` (0.86) so it takes
@@ -120,8 +129,11 @@ shapes) and what has not (real GPUs, real phones, iOS Safari).
 
 ## Screenshots
 
-`docs/screenshots/` was retaken from the committed build on 2026-11-27
-(headless Chromium, SwiftShader). The old-art images are in git history.
+`docs/screenshots/` was retaken on 2026-11-27 after the polish pass (glow,
+Oxanium font) from the browser check's run on commit 807baa0 (headless
+Chromium, SwiftShader, `?glow=1`). The Bomb Maze win picture was replaced by
+`bomb-maze-lost.png`: the check cannot reach that win. Older images are in
+git history.
 
 ## Traps
 
