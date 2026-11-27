@@ -49,6 +49,10 @@ pub trait ArcadeGame {
     /// Two short lines for the menu card: touch controls.
     fn touch_hint(&self) -> [&'static str; 2];
     fn touch_controls(&self) -> TouchControls;
+    /// Caption of the on-screen action button, for games that use the pad.
+    fn action_label(&self) -> &'static str {
+        "FIRE"
+    }
 
     /// Size of the field the game draws into, for the given orientation.
     /// Called every frame before `update` and `draw`.
@@ -57,13 +61,23 @@ pub trait ArcadeGame {
     /// Starts a fresh game.
     fn reset(&mut self);
     fn update(&mut self, dt: f32, input: &Input);
-    /// Draws the field; the hub has already applied the field's view.
+    /// Draws the field; the hub has already applied the field's view and
+    /// clips to the field.
     fn draw(&self);
+    /// Current screen-shake displacement, in field units.
+    fn shake(&self) -> Vec2;
+
+    /// Height, in the game's own units, of the scene `preview` draws.
+    fn preview_height(&self) -> f32;
+    /// Draws a small looping scene for the menu card into
+    /// `(0, 0)..(w, preview_height)`. `t` is the menu clock; the scene is a
+    /// pure function of it and never touches the game's state.
+    fn preview(&self, t: f32, w: f32);
 
     fn score(&self) -> u32;
     fn status(&self) -> Status;
-    /// Game-specific HUD text such as level, time left or lives.
-    fn hud_line(&self) -> String;
+    /// Writes game-specific HUD text such as level, time left or lives.
+    fn hud_line(&self, out: &mut String);
 }
 
 /// All games, in menu order.

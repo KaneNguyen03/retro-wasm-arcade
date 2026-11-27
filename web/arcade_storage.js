@@ -24,5 +24,7 @@
     };
   }
 
-  miniquad_add_plugin({ register_plugin: register_plugin });
+  // `name` and `version` let gl.js check this file against the crate: the wasm
+  // exports `arcade_storage_crate_version` (src/common.rs) with the same number.
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_storage", version: 1 });
 })();
