@@ -1,0 +1,11 @@
+--- a/src/games/star_flock.rs
++++ b/src/games/star_flock.rs
+@@ -280,7 +280,7 @@
+                 let e = self.enemies.swap_remove(i);
+                 self.particles.burst(positions[i], row_color(e.row), 26, 240.0);
+                 self.particles.burst(positions[i], pal::WHITE, 8, 120.0);
+-                self.score += 40 + 20 * (e.row as u32 + 1);
++                self.score += 40 + 20 * (FLOCK_ROWS - e.row) as u32;
+                 if chance(0.12) {
+                     self.pickups.push(positions[i]);
+                 }

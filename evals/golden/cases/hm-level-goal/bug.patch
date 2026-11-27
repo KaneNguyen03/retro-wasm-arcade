@@ -1,0 +1,11 @@
+--- a/src/games/hook_miner.rs
++++ b/src/games/hook_miner.rs
+@@ -120,7 +120,7 @@
+ 
+     fn start_level(&mut self, level: u32) {
+         self.level = level;
+-        self.target += level_quota(level);
++        self.target = level_quota(level);
+         self.time_left = LEVEL_TIME;
+         self.hook = Hook::Swinging;
+         self.len = REST_LEN;

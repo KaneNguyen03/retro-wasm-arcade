@@ -1,0 +1,10 @@
+--- a/src/games/tank_siege.rs
++++ b/src/games/tank_siege.rs
+@@ -299,7 +299,6 @@
+                 let (a, b) = (&self.bullets[i], &self.bullets[j]);
+                 if a.from_player != b.from_player && a.pos.distance(b.pos) < 9.0 {
+                     dead[i] = true;
+-                    dead[j] = true;
+                 }
+             }
+         }

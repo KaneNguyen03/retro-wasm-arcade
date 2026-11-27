@@ -1,0 +1,11 @@
+--- a/src/games/bomb_maze.rs
++++ b/src/games/bomb_maze.rs
+@@ -183,7 +183,7 @@
+     }
+ 
+     fn update_player(&mut self, dt: f32, input: &Input) {
+-        if input.action_pressed && self.bombs.len() <= MAX_BOMBS {
++        if input.action_pressed && self.bombs.len() < MAX_BOMBS {
+             let cell = self.player.standing_on();
+             if self.bombs.iter().all(|b| b.cell != cell) {
+                 self.bombs.push(Bomb { cell, fuse: FUSE });

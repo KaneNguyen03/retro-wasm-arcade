@@ -1,0 +1,70 @@
+case_id: hm-level-goal
+base_commit: 9b852cc1e866edd44253e640a54113a77641202f
+source:
+  kind: synthetic
+  fix_commit: null
+  pr: null
+  note: No historical fix exists. bug.patch injects the bug into base_commit; gold.patch reverts it.
+start_state: base_commit + bug.patch
+problem_statement: |
+  Hook Miner: after level 1 the goal makes no sense. Each level is supposed to add its
+  quota (600 for level 1, 850 for level 2, 1100 for level 3, and so on) to the previous goal,
+  and the score carries over, so the goals should read 600, 1450, 2550, 3900. Instead level 2
+  shows GOAL 850. Because my score is not reset between levels, I usually start the level
+  with the goal already met and get waved through level after level without hooking
+  anything. Restarting the game should still begin at a goal of 600.
+hidden_tests:
+  file: hidden/golden_hidden_tests.rs
+  attach_to: src/games/hook_miner.rs
+fail_to_pass:
+  - games::hook_miner::golden_hidden::each_level_adds_its_quota_to_the_previous_goal
+  - games::hook_miner::golden_hidden::points_from_earlier_levels_do_not_clear_the_next_goal
+pass_to_pass:
+  - games::hook_miner::golden_hidden::guard_restart_goes_back_to_the_first_goal
+  - games::bomb_maze::tests::blast_destroys_the_first_crate_and_goes_no_further
+  - games::bomb_maze::tests::blast_is_a_cross_of_reach_two_stopped_by_pillars_and_the_edge
+  - games::bomb_maze::tests::blasting_every_monster_wins
+  - games::bomb_maze::tests::bomb_explodes_after_two_and_a_half_seconds
+  - games::bomb_maze::tests::maze_is_13_by_11_with_pillars_on_odd_cells_and_three_monsters
+  - games::bomb_maze::tests::own_blast_kills_the_player
+  - games::bomb_maze::tests::space_places_a_bomb_under_the_player_and_movement_follows_input
+  - games::bomb_maze::tests::touching_a_monster_kills_the_player
+  - games::hook_miner::tests::countdown_advances_the_level_only_when_the_goal_is_met
+  - games::hook_miner::tests::heavier_loads_reel_in_slower
+  - games::hook_miner::tests::hook_swings_until_fired_then_extends
+  - games::hook_miner::tests::landing_a_load_scores_its_value
+  - games::link_tiles::tests::adjacent_tiles_link
+  - games::link_tiles::tests::clicking_a_linkable_pair_clears_it_and_the_last_pair_wins
+  - games::link_tiles::tests::dealt_board_is_full_paired_and_playable
+  - games::link_tiles::tests::different_symbols_never_link
+  - games::link_tiles::tests::enclosed_tile_is_blocked
+  - games::link_tiles::tests::has_move_detects_stuck_and_playable_boards
+  - games::link_tiles::tests::one_turn_links
+  - games::link_tiles::tests::path_may_use_the_outer_ring
+  - games::link_tiles::tests::reshuffle_always_leaves_a_move
+  - games::link_tiles::tests::running_out_of_time_loses
+  - games::link_tiles::tests::straight_line_links_with_no_turn
+  - games::link_tiles::tests::three_turns_are_rejected
+  - games::link_tiles::tests::two_turns_link
+  - games::star_flock::tests::a_beam_destroys_the_creature_it_hits
+  - games::star_flock::tests::a_flock_has_24_creatures
+  - games::star_flock::tests::pickups_upgrade_the_gun_then_pay_points
+  - games::star_flock::tests::ship_follows_keys_and_a_held_pointer_and_stays_in_the_field
+  - games::star_flock::tests::shot_grows_from_one_beam_to_three
+  - games::star_flock::tests::three_spore_hits_end_the_game
+  - games::tank_siege::tests::a_wave_spawns_four_enemies_from_the_top_row
+  - games::tank_siege::tests::bullets_break_brick_but_not_steel
+  - games::tank_siege::tests::bullets_fly_through_bush
+  - games::tank_siege::tests::enemy_fire_on_the_core_ends_the_game_but_friendly_fire_does_not
+  - games::tank_siege::tests::map_is_13_by_13_with_one_core_on_the_bottom_row
+  - games::tank_siege::tests::shooting_an_enemy_scores_and_removes_it
+  - games::tank_siege::tests::tanks_are_stopped_by_walls_and_the_arena_edge
+  - games::tank_siege::tests::three_hits_cost_all_lives
+tags:
+  - synthetic
+  - hook_miner
+  - state
+  - progression
+limits:
+  max_steps: 40
+  timeout_seconds: 900

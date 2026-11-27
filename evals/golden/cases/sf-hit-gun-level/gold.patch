@@ -1,0 +1,11 @@
+--- a/src/games/star_flock.rs
++++ b/src/games/star_flock.rs
+@@ -128,7 +128,7 @@
+     fn hit_ship(&mut self) {
+         self.particles.burst(vec2(self.ship_x, SHIP_Y), pal::CYAN, 40, 280.0);
+         self.lives -= 1;
+-        self.shot_level = self.shot_level.saturating_sub(1);
++        self.shot_level = (self.shot_level - 1).max(1);
+         self.shield = 2.0;
+         if self.lives == 0 {
+             self.status = Status::Lost;

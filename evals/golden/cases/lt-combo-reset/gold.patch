@@ -1,0 +1,11 @@
+--- a/src/games/link_tiles.rs
++++ b/src/games/link_tiles.rs
+@@ -297,7 +297,7 @@
+         self.grid[cell.0][cell.1] = 0;
+         self.selected = None;
+         self.pairs_left -= 1;
+-        self.combo = if self.combo_timer > 0.0 { self.combo + 1 } else { self.combo };
++        self.combo = if self.combo_timer > 0.0 { self.combo + 1 } else { 0 };
+         self.combo_timer = 2.5;
+         self.score += 20 + 5 * self.combo.min(10);
+         for end in [first, cell] {

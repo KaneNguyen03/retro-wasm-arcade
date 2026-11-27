@@ -1,0 +1,11 @@
+--- a/src/games/tank_siege.rs
++++ b/src/games/tank_siege.rs
+@@ -136,7 +136,7 @@
+             && others.iter().all(|&o| {
+                 let now = chebyshev(pos, o);
+                 let then = chebyshev(target, o);
+-                then >= HALF * 2.0
++                then >= HALF * 2.0 || then >= now
+             })
+     })
+ }
