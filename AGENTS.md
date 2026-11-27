@@ -27,7 +27,7 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 | Fix a bug | skill `fix-a-bug`: failing unit test first, then the fix |
 | Add or rework a game | skill `add-a-game`, then `docs/adding-a-game.md` |
 | Understand or extend the browser check | `tools/harness/README.md` |
-| Drawing conventions, state of the art pass | `docs/art-handoff.md` |
+| Drawing conventions (`src/art.rs` primitives, `Frame`, never `draw_circle`/`draw_poly`), state of the art pass | `docs/art-handoff.md` |
 | Build quirks, deploy, what was verified at handoff | `docs/project-notes.md` |
 | Build, deploy and Jenkins setup | `README.md` |
 
