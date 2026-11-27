@@ -1,3 +1,142 @@
 # retro-wasm-arcade
 
-Rust + WebAssembly arcade hub (macroquad). Work in progress.
+Five original neon mini-games behind one menu, written in Rust with
+[macroquad](https://macroquad.rs) 0.4 and compiled to WebAssembly. Everything
+is drawn with shape and text calls: there are no image, font or audio files.
+
+| Game | Goal | Keyboard / mouse | Touch |
+| --- | --- | --- | --- |
+| Hook Miner | Grab ore with a swinging hook and reach each level's goal before the 45 s countdown ends. Heavy loads reel in slowly. | Space or click | Tap |
+| Tank Siege | Defend the reactor core from waves of four drones on a 13x13 arena of brick, steel and bush. | WASD / arrows, Space | D-pad, FIRE |
+| Link Tiles | Clear an 8x12 board by pairing glyphs that a path with at most two turns can join. | Click | Tap |
+| Star Flock | Auto-firing glider against a sweeping flock of 24 creatures; power cells widen the shot to three beams. | A/D or arrows | Drag |
+| Bomb Maze | Blast all three wisps in a 13x11 maze. Charges fuse for 2.5 s and reach two tiles. | WASD / arrows, Space | D-pad, BOMB |
+
+Everywhere: `Esc` or the `< MENU` button returns to the menu, `R` or `RESTART`
+restarts, `P` or `II` pauses, and `1`-`5` start a game from the menu. Best
+scores are kept in the browser's localStorage.
+
+![Menu](docs/screenshots/menu.png)
+
+## Requirements
+
+- Rust with the `wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`
+- [Trunk](https://trunkrs.dev) 0.21 or newer: `brew install trunk` or `cargo install trunk --locked`
+
+`cargo` must be the rustup-managed one, because a Homebrew `rust` install has
+no wasm32 standard library. If `which cargo` prints `/opt/homebrew/bin/cargo`,
+put rustup's shims first:
+
+```sh
+export PATH="$(brew --prefix rustup)/bin:$PATH"
+```
+
+## Run locally
+
+```sh
+trunk serve --open
+```
+
+## Production build
+
+```sh
+trunk build --release
+```
+
+The site is written to `dist/`: `index.html`, `gl.js`, `arcade_storage.js` and
+`retro-wasm-arcade.wasm`. It is fully static.
+
+## Tests
+
+```sh
+cargo test
+```
+
+The tests run natively and cover the link-tiles path rule (straight, one turn,
+two turns, three turns rejected, outer ring, blocked) and the rules of the
+other four games.
+
+## How the build works
+
+macroquad does not use wasm-bindgen. Its wasm module imports its functions
+from a small JavaScript loader (`gl.js`), while Trunk's built-in Rust pipeline
+always runs wasm-bindgen and has no switch to skip it. So Trunk is used as the
+dev server and bundler, and cargo does the compiling:
+
+1. `Trunk.toml` has a `pre_build` hook that runs
+   `cargo build --release --target wasm32-unknown-unknown`.
+2. The page source is `web/index.html`, not a root `index.html`. Trunk adds
+   its Rust pipeline whenever a `Cargo.toml` sits next to the page, so the
+   page lives one directory down. Trunk prints `no rust project found` on
+   every build; that is expected.
+3. `web/index.html` uses `copy-file` links to put the `.wasm`, `web/gl.js`
+   and `web/arcade_storage.js` into `dist/`.
+
+Consequences worth knowing:
+
+- The wasm is always built with the release profile, also under `trunk serve`.
+  A debug macroquad build is too slow for 60 FPS.
+- `web/gl.js` is miniquad's loader, copied unchanged from the `miniquad`
+  0.4.11 crate (`js/gl.js`, MIT/Apache-2.0). It must match the miniquad
+  version in `Cargo.lock`; copy it again after upgrading macroquad.
+- `web/arcade_storage.js` is a miniquad plugin that gives the wasm two
+  functions for integer values in localStorage. Native builds keep scores in
+  memory only.
+- Copied files are not content-hashed, so serve `dist/` with revalidation
+  (the default on the hosts below) rather than long-lived immutable caching.
+
+## Deploy
+
+`dist/` is a static site and every URL in it is relative, so it works from a
+domain root or from a sub-path. The build machine needs rustup with the
+wasm32 target and Trunk.
+
+### Vercel
+
+Vercel's build image has no Rust toolchain, so install it in the build step.
+
+- Framework preset: Other
+- Build command:
+  `curl https://sh.rustup.rs -sSf | sh -s -- -y --target wasm32-unknown-unknown && . "$HOME/.cargo/env" && cargo install trunk --locked && trunk build --release`
+- Output directory: `dist`
+
+Building locally and running `vercel deploy --prebuilt` or `vercel dist` avoids
+compiling Trunk on every deploy.
+
+### Netlify
+
+Netlify's image includes rustup. Add a `netlify.toml`:
+
+```toml
+[build]
+  command = "rustup target add wasm32-unknown-unknown && cargo install trunk --locked && trunk build --release"
+  publish = "dist"
+```
+
+### GitHub Pages
+
+A project site is served from `https://<user>.github.io/<repo>/`, so build
+with that base path:
+
+```sh
+trunk build --release --public-url /<repo>/
+```
+
+Then publish `dist/` (for example with `actions/upload-pages-artifact` and
+`actions/deploy-pages`, or by pushing `dist/` to a `gh-pages` branch). A user
+site or a custom domain is served from `/` and needs no `--public-url`. Add an
+empty `dist/.nojekyll` file if you publish from a branch.
+
+## Layout
+
+```
+Cargo.toml
+Trunk.toml
+web/index.html           page: full-viewport canvas, no scroll or zoom
+web/gl.js                miniquad loader
+web/arcade_storage.js    localStorage plugin
+src/main.rs              hub: menu, HUD, pause and game-over overlays, touch pad
+src/common.rs            palette, virtual-resolution view, text, Button, Particles, HighScore
+src/games/mod.rs         trait ArcadeGame
+src/games/*.rs           hook_miner, tank_siege, link_tiles, star_flock, bomb_maze
+```

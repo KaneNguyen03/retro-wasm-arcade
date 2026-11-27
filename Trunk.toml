@@ -1,0 +1,22 @@
+# macroquad/miniquad does not use wasm-bindgen, so Trunk's built-in Rust
+# pipeline (which always runs wasm-bindgen) is not used. Instead:
+#   1. the pre_build hook below compiles the crate to wasm with plain cargo;
+#   2. index.html copies the .wasm and the miniquad JS loader into dist/.
+# The wasm is always built with the release profile, also under `trunk serve`:
+# a debug macroquad build is too slow to hold 60 FPS.
+
+[build]
+target = "web/index.html"
+dist = "dist"
+# Asset URLs in index.html are relative, so the default works under any base
+# path. Override for GitHub Pages project sites with: --public-url /<repo>/
+public_url = "/"
+
+[watch]
+# Explicit list so that cargo writing into target/ does not retrigger a build.
+watch = ["src", "web", "Cargo.toml"]
+
+[[hooks]]
+stage = "pre_build"
+command = "cargo"
+command_arguments = ["build", "--release", "--target", "wasm32-unknown-unknown"]

@@ -1,0 +1,17 @@
+[package]
+name = "retro-wasm-arcade"
+version = "0.1.0"
+edition = "2021"
+description = "Five original neon mini-games in one WebAssembly arcade"
+publish = false
+
+[dependencies]
+# Audio is unused (zero assets), so the default "audio" feature is switched off.
+macroquad = { version = "0.4", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
