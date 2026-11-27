@@ -44,15 +44,16 @@ class Driver {
     await this.page.evaluate((value) => (window.arcade.speed = value), n);
   }
 
-  // Median time per frame, in ms, over the next `n` frames.
+  // Mean wall-clock time per frame, in ms, over the next `n` frames.
+  // Single frame gaps are bursty under software rendering, so this measures
+  // the whole span.
   async frameTime(n) {
-    const samples = [];
-    for (let i = 0; i < n; i++) {
-      await this.frames(1);
-      samples.push(await this.page.evaluate(() => window.arcade.frameMs));
-    }
-    samples.sort((x, y) => x - y);
-    return samples[Math.floor(samples.length / 2)];
+    const read = () => this.page.evaluate(() => [window.arcade.frame, window.arcade.at]);
+    await this.frames(1);
+    const [f0, t0] = await read();
+    await this.frames(n);
+    const [f1, t1] = await read();
+    return (t1 - t0) / (f1 - f0);
   }
 
   // Loads the page and waits for the wasm to draw a few frames.

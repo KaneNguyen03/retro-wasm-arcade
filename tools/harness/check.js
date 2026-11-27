@@ -37,12 +37,14 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 // frame, so this is what a slow machine plays at anyway.
 const STEP_MS = 33;
 
-// The pixel ratios cover 1, 2 and 3 once each rather than copy real devices:
-// software rendering time grows with the pixel count. --dpr forces one.
+// Software rendering time grows with the pixel count (a 390x844 page draws
+// about 6 times slower at pixel ratio 2 than at 1), so only the phone in
+// portrait, the commonest real case, runs at a high pixel ratio. --dpr 3
+// forces one for every viewport.
 const VIEWPORTS = [
   { name: "desktop", width: 1100, height: 700, dpr: 1, touch: false },
-  { name: "phone-portrait", width: 390, height: 844, dpr: 3, touch: true },
-  { name: "phone-landscape", width: 844, height: 390, dpr: 2, touch: true },
+  { name: "phone-portrait", width: 390, height: 844, dpr: 2, touch: true },
+  { name: "phone-landscape", width: 844, height: 390, dpr: 1, touch: true },
   { name: "tablet-portrait", width: 768, height: 1024, dpr: 1, touch: true },
 ];
 
@@ -105,6 +107,8 @@ function chromiumArgs() {
   if (custom !== undefined) {
     return custom.split(/\s+/).filter(Boolean);
   }
+  // --disable-gpu-vsync and --disable-frame-rate-limit draw a little faster
+  // but made screenshots time out; do not add them back.
   return ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 }
 
@@ -186,7 +190,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const check = (name, ok, detail = "") => current.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
     const shot = async (suffix, label) => {
       const file = `${viewport.name}--${screen}${suffix ? "-" + suffix : ""}.png`;
-      const buffer = await page.screenshot({ path: path.join(opts.out, file) });
+      // A software-rendered frame can take seconds on a busy machine.
+      const buffer = await page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
       current.shots.push({ file, label });
       return decodePng(buffer);
     };

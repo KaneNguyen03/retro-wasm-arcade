@@ -1009,6 +1009,13 @@ impl ArcadeGame for TankSiege {
             self.to_spawn as usize + self.enemies.len()
         );
     }
+
+    /// Positions in tiles: `p x y` for the player, then `e x y` per enemy.
+    fn probe(&self, out: &mut String) {
+        for (tag, p) in std::iter::once(("p", self.player)).chain(self.enemies.iter().map(|e| ("e", e.pos))) {
+            let _ = write!(out, "{} {:.2} {:.2};", tag, p.x / TILE, p.y / TILE);
+        }
+    }
 }
 
 #[cfg(test)]

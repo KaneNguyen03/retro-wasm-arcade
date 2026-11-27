@@ -25,13 +25,13 @@ For each viewport, in a fresh browser profile:
 | Viewport | Size | Pixel ratio | Input |
 | --- | --- | --- | --- |
 | `desktop` | 1100x700 | 1 | mouse and keyboard |
-| `phone-portrait` | 390x844 | 3 | touch |
-| `phone-landscape` | 844x390 | 2 | touch |
+| `phone-portrait` | 390x844 | 2 | touch |
+| `phone-landscape` | 844x390 | 1 | touch |
 | `tablet-portrait` | 768x1024 | 1 | touch |
 
-The pixel ratios cover 1, 2 and 3 once each instead of copying real devices,
-because software rendering time grows with the pixel count. `--dpr 3` forces
-one ratio everywhere.
+Software rendering time grows with the pixel count (the menu at 390x844 draws
+about 6 times slower at pixel ratio 2 than at 1), so only the phone in
+portrait runs at a high ratio. `--dpr 3` forces one ratio everywhere.
 
 **Menu.** The page loads the wasm with HTTP 200 and `application/wasm`; the
 menu is up; every game has a card; the cards are on screen and do not
@@ -116,6 +116,7 @@ frame the hub reports what is on screen, and the page exposes it as
   paused: false,
   moving: false,        // shutter transition running, input ignored
   frameMs: 16.7,        // time the last frame took
+  at: 81234.5,          // performance.now() at the end of the last frame
   probe: "",            // the game's own state text, test runs only
   speed: 1,             // writable: game updates per frame, 1 to 64
   targets: { field: { x, y, w, h }, menu: {...}, restart: {...}, pause: {...} }

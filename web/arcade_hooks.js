@@ -11,6 +11,7 @@
 //   paused   pause panel is up
 //   moving   the shutter transition is running, input is ignored
 //   frameMs  time the last frame took, in ms
+//   at       performance.now() at the end of the last frame
 //   probe    in test runs (?seed=), the game's own state text, e.g. the
 //            Link Tiles board; "" otherwise
 //   targets  { name: { x, y, w, h } } in CSS pixels: a game id per menu card,
@@ -38,6 +39,7 @@
     paused: false,
     moving: false,
     frameMs: 0,
+    at: 0,
     probe: "",
     speed: 1,
     targets: {},
@@ -87,6 +89,7 @@
       var now = performance.now();
       state.frameMs = last ? now - last : 0;
       last = now;
+      state.at = now;
       state.probe = probe;
       probe = "";
       state.frame += 1;

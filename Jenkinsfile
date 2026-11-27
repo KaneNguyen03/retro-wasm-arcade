@@ -5,7 +5,8 @@ pipeline {
 
   options {
     disableConcurrentBuilds()
-    timeout(time: 30, unit: 'MINUTES')
+    // The browser check takes about 30 minutes under software rendering.
+    timeout(time: 75, unit: 'MINUTES')
     buildDiscarder(logRotator(numToKeepStr: '20'))
   }
 
@@ -68,6 +69,9 @@ pipeline {
     //   (cd tools/harness && npm ci && npx playwright install chromium)
     // Until then this stage prints "browser SKIPPED" and the build goes on.
     stage('Browser check') {
+      options {
+        timeout(time: 50, unit: 'MINUTES')
+      }
       steps {
         sh 'scripts/check.sh --only browser --skip-missing'
       }
