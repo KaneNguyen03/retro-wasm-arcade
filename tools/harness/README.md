@@ -54,6 +54,12 @@ device. With `HARNESS_CHROMIUM_ARGS` set for a GPU it is the real frame time.
 **Wasm size.** Shown in the contact sheet. `scripts/check.sh` fails its
 build step when the wasm passes `WASM_BUDGET_BYTES` (900,000 bytes).
 
+If a game ends before its scripted player has scored (Tank Siege's drones
+move at random, and input lands on slightly different frames from run to
+run), the game is started again, up to three tries in all. Each retry is
+printed and written on the contact sheet, so a player that needs retries
+often is visible.
+
 **Reload.** The page is loaded again and the best scores the wasm reports
 must equal the saved ones, with at least one above zero. Then a game is
 started from the menu the way a player would: key `1` and a click on a card

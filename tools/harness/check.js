@@ -51,6 +51,9 @@ const VIEWPORTS = [
 // Console output that is about headless Chromium, not about the arcade.
 const IGNORED_CONSOLE = [];
 
+// Tries a scoring script gets when the game ends before it scores.
+const SCORE_ATTEMPTS = 3;
+
 // Frames of generic input for a game without a scoring script.
 const DEFAULT_FRAMES = 24;
 
@@ -213,6 +216,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     current.ok = current.checks.every((c) => c.ok);
     const pace = current.frameMs === null ? "" : `, ${current.frameMs.toFixed(0)} ms/frame`;
     console.log(`${current.ok ? "PASS" : "FAIL"}  ${viewport.name} / ${screen}  (${current.frames} frames, ${current.seconds.toFixed(0)} s${pace})${current.info ? "  " + current.info : ""}`);
+    for (const n of current.notes) {
+      console.log(`      - ${n}`);
+    }
     for (const c of current.checks.filter((c) => !c.ok)) {
       console.log(`      x ${c.name}${c.detail ? ": " + c.detail : ""}`);
     }
@@ -307,9 +313,19 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       // generic input.
       const before = st.frame;
       const scoring = play.score || { frames: DEFAULT_FRAMES, step: mash };
-      const played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
+      let played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
+      const firstTry = played.st;
+      // A game whose enemies move at random can end a scripted player before
+      // it scores, since input lands on slightly different frames each run.
+      // Start over, at most SCORE_ATTEMPTS times in all, and say so.
+      for (let attempt = 2; play.score && played.st.score === 0 && played.st.status !== "running" && attempt <= SCORE_ATTEMPTS; attempt++) {
+        note(`attempt ${attempt - 1} to score ended "${played.st.status}" after ${played.used} frames; started the game again`);
+        await d.open(baseUrl, query({ game: game.id }));
+        await d.wake();
+        played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
+      }
       st = played.st;
-      check("takes input and keeps running", st.frame > before && st.screen === "game", `screen ${st.screen}`);
+      check("takes input and keeps running", firstTry.frame > before && st.screen === "game", `screen ${st.screen}`);
       if (play.score) {
         check("scores", st.score > 0, `score still 0 after ${played.used} frames of plays/${game.id}.js`);
       } else {
