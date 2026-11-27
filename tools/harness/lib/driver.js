@@ -102,6 +102,50 @@ class Driver {
     await this.pressAt(r.x + r.w / 2, r.y + r.h / 2, frames);
   }
 
+  // Scrolls the lobby by about `dy` CSS pixels (positive: further down) with
+  // the mouse wheel on the desktop or a finger drag on touch screens, then
+  // lets any fling settle.
+  async scrollBy(dy) {
+    const x = this.viewport.width / 2;
+    const mid = this.viewport.height / 2;
+    if (!this.touch) {
+      await this.page.mouse.move(x, mid);
+      await this.page.mouse.wheel(0, dy);
+      await this.frames(4);
+      return;
+    }
+    const from = mid + dy / 2;
+    const steps = 6;
+    const point = (y) => [{ x: Math.round(x), y: Math.round(y), id: 0 }];
+    await this.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(from) });
+    await this.frames(1);
+    for (let i = 1; i <= steps; i++) {
+      await this.cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(from - (dy * i) / steps) });
+      await this.frames(1);
+    }
+    // Hold still a moment so the release carries no fling.
+    await this.frames(2);
+    await this.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await this.frames(12);
+  }
+
+  // Scrolls the lobby until the target `name` is wholly in view (the hub
+  // only reports targets that can be pressed). Returns whether it appeared.
+  async reveal(name, maxSteps = 10) {
+    for (let i = 0; ; i++) {
+      const st = await this.state();
+      if (st.targets[name]) {
+        return true;
+      }
+      if (i >= maxSteps) {
+        return false;
+      }
+      // Down until the end, then back up from the top.
+      const down = st.scroll < st.scrollMax - 1;
+      await this.scrollBy(down ? this.viewport.height * 0.45 : -st.scrollMax - 200);
+    }
+  }
+
   // Clicks or taps the field at a fraction of its width and height.
   async point(fx, fy, frames = 2) {
     const r = await this.target("field");

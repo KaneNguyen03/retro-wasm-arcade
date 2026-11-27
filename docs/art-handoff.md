@@ -77,7 +77,7 @@ source. What is missing is verification and review, not code.
   Tunables are the constants at the top of the file. It switches itself off
   for the session when, after 2 s of warm-up, a 2 s window averages under
   40 fps (a frame longer than 0.25 s counts as 0.25 s, so a tab coming back
-  does not trip it and a 4 fps device still does); key **G** or the sun button on the menu toggles it (kept in
+  does not trip it and a 4 fps device still does); key **G** or the Glow switch in settings toggles it (kept in
   localStorage as `fx.glow_off`); `?glow=0|1` pins it for tests. With glow
   on, `common::clip` flips its scissor rectangle, because a render target's
   first row is at the top and the canvas's at the bottom.
@@ -105,7 +105,7 @@ source. What is missing is verification and review, not code.
   unlocked, one bar a frame (`sound::update`). Audio unlocks inside the
   event handler of the first click, tap or key (resume() is honoured there
   on iOS Safari); a context that stays suspended just leaves the game
-  silent. The speaker button (menu corner and HUD) or key
+  silent. The settings sheet (sound, music), the pause sheet or key
   **M** cycles music and effects, effects only, silent; kept in localStorage
   as `audio.mode`. The hub plays menu move/select/back, score and bonus (from
   the score going up), win and lose; `Fx::explosion` plays a bang sized to
@@ -134,11 +134,9 @@ shapes) and what has not (real GPUs, real phones, iOS Safari).
 
 ## Screenshots
 
-`docs/screenshots/` was retaken on 2026-11-27 after the polish pass (glow,
-Oxanium font) from the browser check's run on commit 807baa0 (headless
-Chromium, SwiftShader, `?glow=1`). The Bomb Maze win picture was replaced by
-`bomb-maze-lost.png`: the check cannot reach that win. Older images are in
-git history.
+`docs/screenshots/` was retaken for the new lobby UI on 2026-11-27 from the
+browser check's run on the UI branch (headless Chromium, SwiftShader,
+`?glow=1`). The polish-pass and art-pass sets are in git history.
 
 ## Traps
 
@@ -152,3 +150,73 @@ git history.
   the hub view is applied, then apply the field or preview view.
 - Larger `draw_call_*_capacity` values cut draw calls but made SwiftShader
   slower, probably because each batch re-uploads a larger buffer.
+
+## Lobby UI (new UI pass)
+
+Branch `KaneNguyen03/arcade-new-ui`, on top of the polish pass. Replaces the
+cabinet menu, the old HUD bar, the end panel and the shutter.
+
+- **Units.** `ui::view` maps one hub unit to one CSS pixel (scaled up only
+  when the short side passes 820 px), so sizes are real: buttons are at
+  least `ui::MIN_TARGET` (44), body text 15 to 19, titles 22 to 34 (every
+  size still goes through `TEXT_SCALE`). Safe-area insets come from
+  `web/arcade_device.js` (`env(safe-area-inset-*)`) as `ui::Insets`.
+- **Shell** (`lobby::shell`): a top bar (badge, nickname and rank, points
+  pill with "on this device", gear) and either a bottom tab bar (phones
+  held upright) or a side rail (from 700 px wide, or any landscape phone).
+  Four sections: Games, Ranking, Shop, Profile. Each section scrolls
+  (`ui::Scroll`: drag with fling, wheel, soft ends); tab changes slide and
+  fade in 0.28 s.
+- **Games**: a featured card (one game a day; the first in test runs) with
+  its live preview, then `lobby::grid` (two columns under 520 px of room,
+  else three) of game cards with preview, NEW until first played, key
+  number on desktop, best score; last the reserved Tiến lên card (fanned
+  cards, COMING SOON, a toast when tapped).
+- **Ranking, Shop**: no backend. Ranking shows a podium of unknown players,
+  shimmering placeholder rows and the player's own row with this week's
+  local points. Shop shows seven locked items with prices, drawn in code
+  (`draw_item`). Both carry COMING SOON and a note that points are kept on
+  this device only.
+- **Profile**: badge (`ui::badge`, one per tier in `points::TIERS`),
+  nickname with EDIT (the browser's `prompt`, so phones get their own
+  keyboard; `common::clean_nickname` and `clean` in `web/arcade_device.js`
+  apply one rule: ASCII letters and digits, `common::NAME_LETTERS` (Latin-1
+  and Vietnamese), space, dot, dash, underscore, 16 characters at most), rank progress,
+  points, this week, runs, best score and plays per game.
+- **Settings sheet** (gear, or `,`): sound effects, music, glow, reduce
+  motion, language. A bottom sheet on phones, a centred card on wide
+  screens, inside the safe area (`sheet_geometry`); on a window too short
+  for five rows of 50 px (under about 380 px, a phone on its side under the
+  browser's bar) the rows scroll inside the sheet. Esc, the X or a tap
+  outside closes it. Sound and music map onto
+  `sound::Setting` by stepping `sound::cycle` (`lobby::set_audio`); glow calls
+  `post::toggle`; reduced motion (`ui.motion`, default from
+  `prefers-reduced-motion`) stills the backdrop, card previews, slides,
+  shake, rays and confetti; language (`ui.lang`, default from the browser).
+- **In a game**: one 56 px bar (back, title and the game's status line, a
+  score pill with the best under it, restart, pause). Pause opens a sheet
+  (resume, lobby, sound, music). The results card shows the headline, the
+  score counting up, best or NEW BEST, the points earned and "on this
+  device", PLAY AGAIN and LOBBY; a compact version on short windows.
+  `LOSS_DELAY`, `WIN_DELAY` and `PANEL_GRACE` are unchanged. The touch pad
+  is sized in CSS pixels (`Pad::place`) and keeps clear of the safe area.
+- **Transitions** between lobby and game: a fade through the night with a
+  bloom of the game's colour (0.2 s in, 0.28 s out; plain and shorter with
+  reduced motion). `window.arcade.moving` is true meanwhile.
+- **Pressed states**: every control sinks or darkens while held and fires
+  on release over itself; a drag of more than 10 px cancels it (so
+  scrolling over a card does not start the game).
+- **Points** (`src/points.rs`): a run that scores 0 earns 0; otherwise
+  half the square root of the score (1 to 50), +15 for a win, +5 for a new
+  best. The `Ledger` trait is shaped for a server: `submit` a run, read
+  `earned(id)` (`Pending`, `Done`, `Failed`), balances are `Option` (shown as
+  "…" until known), `busy` lights a dot on the points pill, `poll` runs once
+  a frame. The results card shows "Saving…" or "Not saved"; the "on this
+  device" labels and notes follow `is_local`. Weeks start on the player's
+  local Monday (`device::local_now`).
+- **Text in one face**: a string drawn piece by piece (the results
+  headline, letter by letter) goes through `common::in_face_of`, so a
+  Vietnamese word does not mix Oxanium and Chakra Petch.
+- **Not translated**: game titles (names), and what each game writes itself
+  (its HUD status line, in-field banners). Card hints have Vietnamese
+  versions in `i18n::game_hint_vi`.

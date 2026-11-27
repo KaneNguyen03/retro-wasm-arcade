@@ -26,7 +26,7 @@ mod js {
     /// `web/arcade_hooks.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_hooks_crate_version() -> u32 {
-        1
+        2
     }
 
     #[link(wasm_import_module = "env")]
@@ -37,6 +37,7 @@ mod js {
         pub fn arcade_hook_state(game: i32, score: u32, status: u32, flags: u32);
         pub fn arcade_hook_probe(text: *const u8, len: u32);
         pub fn arcade_hook_speed() -> u32;
+        pub fn arcade_hook_ui(section: u32, sheet: u32, scroll: f32, scroll_max: f32);
     }
 }
 
@@ -120,6 +121,19 @@ pub fn target(name: &str, rect: Rect, scale: f32) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = (name, rect, scale);
+}
+
+/// The lobby's state this frame: the section (0 games, 1 ranking, 2 shop,
+/// 3 profile), whether the settings sheet is open, and how far the section
+/// is scrolled out of how far it can be. Call before `state`.
+pub fn ui(section: u32, sheet: bool, scroll: f32, scroll_max: f32) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: plain numbers only.
+    unsafe {
+        js::arcade_hook_ui(section, sheet as u32, scroll, scroll_max)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (section, sheet, scroll, scroll_max);
 }
 
 /// Ends a frame's report. `game` is the running game's index, `None` on the

@@ -19,6 +19,9 @@ module.exports = {
   endings: [
     {
       expect: "lost",
+      // Cheap (fast-forwarded, no input): also run on the touch screens, so
+      // the results card is seen and pressed at every size.
+      everywhere: true,
       frames: 150,
       async step(d) {
         await d.speed(32);

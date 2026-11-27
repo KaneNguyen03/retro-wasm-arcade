@@ -1,7 +1,7 @@
 # Adding a game
 
 A game is one Rust file that implements `ArcadeGame`. The hub (`src/main.rs`)
-owns the window, the menu, the HUD bar, pause and end panels, input, touch
+owns the window, the lobby, the HUD bar, the pause sheet and results card, input, touch
 controls and best scores; a game only keeps its rules and draws its field.
 
 ## The owner's rules
@@ -36,9 +36,13 @@ and a `Box::new(...)` entry in `all()` in `src/games/mod.rs`. `all()` is the
 only list. The menu, the best-score store, the test hooks and the browser
 check all read it, and the order in it is the menu order.
 
-Two places still say "five": the `number_keys` array in `Hub::menu` (keys
-`1` to `5`; a sixth game is opened by click or tap unless you add a key) and
-the marquee text in `draw_marquee`. Update both, and the table in `README.md`.
+The lobby lays the cards out for any number of games (`lobby::grid`, with
+the reserved Tiến lên card last). Two places still assume five: the `keys`
+array in `Lobby::frame` (keys `1` to `5`; a sixth game is opened by click or
+tap unless you add a key) and the hint `S::HintKeys` in `src/i18n.rs`.
+Update both, and the table in `README.md`. Add the game's two card lines in
+Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the card shows
+the English lines in both languages.
 
 ## The `ArcadeGame` trait
 
@@ -47,7 +51,7 @@ Defined in `src/games/mod.rs`.
 | Method | What the hub expects |
 | --- | --- |
 | `id()` | Stable snake_case name. It is the best-score storage key and the `?game=` URL parameter, so never rename it after release. |
-| `title()`, `accent()` | Capitals, ASCII (only printable ASCII is rasterised from the font). The accent colours the card, the HUD and the bezel. |
+| `title()`, `accent()` | Capitals, ASCII (Oxanium draws ASCII; anything else falls back to Chakra Petch, see `docs/assets.md`). The accent colours the card, the HUD and the bezel. |
 | `controls_hint()`, `touch_hint()` | Two short lines each for the menu card. Keep them under about 28 characters or they are shrunk to fit. |
 | `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()`. |
 | `layout(portrait)` | Size of the field in the game's own units; called every frame before `update` and `draw`. The hub scales and centres it. Return a different size in portrait if the game should turn (see Link Tiles). |

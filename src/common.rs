@@ -2,7 +2,7 @@
 //! virtual-resolution view, crisp scaled text, buttons, effects (particles,
 //! pop-ups, shake, flash), random helpers and persisted high scores.
 
-use crate::art::{self, ease_out, mix, tint};
+use crate::art::{self, ease_out, tint};
 use macroquad::prelude::*;
 use std::cell::{Cell, RefCell};
 
@@ -21,7 +21,6 @@ pub mod pal {
     pub const ORANGE: Color = Color::new(1.0, 0.55, 0.10, 1.0);
     pub const PURPLE: Color = Color::new(0.64, 0.36, 1.0, 1.0);
     pub const RED: Color = Color::new(1.0, 0.22, 0.30, 1.0);
-    pub const STONE: Color = Color::new(0.42, 0.40, 0.58, 1.0);
     /// Dark outline used under sprites and text.
     pub const INK: Color = Color::new(0.035, 0.03, 0.07, 1.0);
 }
@@ -39,10 +38,6 @@ pub fn shade(c: Color, k: f32) -> Color {
 // ---------------------------------------------------------------------------
 // Virtual resolution
 // ---------------------------------------------------------------------------
-
-/// Length of the short side of the hub's virtual screen. The long side grows
-/// with the window's aspect ratio, so layouts adapt to portrait and landscape.
-pub const UI_SHORT_SIDE: f32 = 640.0;
 
 thread_local! {
     /// Screen pixels per world unit of the view applied last; `text` uses it
@@ -92,20 +87,6 @@ pub struct View {
 }
 
 impl View {
-    /// The hub view. Returns it with the virtual width and height.
-    pub fn ui() -> (View, f32, f32) {
-        let (sw, sh) = (screen_width().max(1.0), screen_height().max(1.0));
-        let scale = sw.min(sh) / UI_SHORT_SIDE;
-        (
-            View {
-                scale,
-                offset: Vec2::ZERO,
-            },
-            sw / scale,
-            sh / scale,
-        )
-    }
-
     /// A view that letterboxes a `field` of the given size into `area`, a
     /// rectangle expressed in this view's coordinates.
     pub fn fit(&self, area: Rect, field: Vec2) -> View {
@@ -161,13 +142,63 @@ struct FontSizes {
 }
 
 thread_local! {
-    static FONT_SIZES: RefCell<FontSizes> = RefCell::new(FontSizes::default());
+    /// Sizes of the display font, then of the fallback font.
+    static FONT_SIZES: RefCell<[FontSizes; 2]> = RefCell::new(Default::default());
 }
 
 thread_local! {
     /// The arcade's typeface, once `load_font` has run. Leaked on purpose: it
     /// lives as long as the program, and `TextParams` wants a `&'static`.
     static FONT: Cell<Option<&'static Font>> = const { Cell::new(None) };
+    /// The fallback for text outside ASCII (Vietnamese), once loaded.
+    static FALLBACK: Cell<Option<&'static Font>> = const { Cell::new(None) };
+}
+
+/// Chakra Petch Bold (SIL Open Font License, `assets/fonts/OFL-ChakraPetch.txt`):
+/// Oxanium has no glyphs for most Vietnamese letters (no ơ, ư, ạ...ỹ), so any
+/// string that is not plain ASCII is drawn in this face instead.
+const FALLBACK_BYTES: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-Bold.ttf");
+
+/// Letters beyond ASCII that names and UI strings may use: Latin-1 (é, ë,
+/// ü, ñ, ...) and Vietnamese, in both cases. `web/arcade_device.js` holds the
+/// same list for its nickname filter; a test keeps the two equal.
+#[rustfmt::skip]
+pub const NAME_LETTERS: &str = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ";
+
+/// What the fallback font rasterises besides printable ASCII:
+/// `NAME_LETTERS` and a few typographic marks.
+pub const EXTRA_CHARS: &str = concat!("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ", "·•…–");
+
+/// Whether `c` can be drawn: printable ASCII or one of `EXTRA_CHARS`.
+/// Tests use it to check UI strings and nicknames.
+#[cfg(test)]
+pub fn drawable(c: char) -> bool {
+    (' '..='~').contains(&c) || EXTRA_CHARS.contains(c)
+}
+
+/// Longest nickname, in characters.
+pub const NICKNAME_MAX: usize = 16;
+
+/// A nickname as the player may have it: NFC letters from ASCII and
+/// `NAME_LETTERS`, digits, space, dot, dash and underscore; runs of spaces
+/// squeezed, trimmed, at most `NICKNAME_MAX` characters. The page applies the
+/// same rule (`clean` in `web/arcade_device.js`).
+pub fn clean_nickname(raw: &str) -> String {
+    let mut out = String::new();
+    let mut count = 0;
+    for c in raw.chars() {
+        let c = if c.is_whitespace() { ' ' } else { c };
+        let ok = c.is_ascii_alphanumeric() || " ._-".contains(c) || NAME_LETTERS.contains(c);
+        if !ok || (c == ' ' && (out.is_empty() || out.ends_with(' '))) {
+            continue;
+        }
+        out.push(c);
+        count += 1;
+        if count >= NICKNAME_MAX {
+            break;
+        }
+    }
+    out.trim_end().to_owned()
 }
 
 /// The display font, Oxanium Bold (SIL Open Font License, see
@@ -205,33 +236,126 @@ pub fn load_font() {
         let font: &'static Font = Box::leak(Box::new(font));
         FONT.with(|f| f.set(Some(font)));
     }
+    if let Ok(font) = load_ttf_font_from_bytes(FALLBACK_BYTES) {
+        let font: &'static Font = Box::leak(Box::new(font));
+        FALLBACK.with(|f| f.set(Some(font)));
+    }
 }
 
-fn font() -> Option<&'static Font> {
-    FONT.with(|f| f.get())
+/// The face for `s`: index 0 the display font, 1 the fallback for text
+/// beyond ASCII (when it loaded).
+fn face(s: &str) -> usize {
+    if let Some(forced) = FORCED_FACE.with(|f| f.get()) {
+        return forced;
+    }
+    (!s.is_ascii() && FALLBACK.with(|f| f.get()).is_some()) as usize
 }
 
-fn rasterise(font_size: u16) {
-    let printable: String = (32u8..127).map(char::from).collect();
-    measure_text(&printable, font(), font_size, 1.0);
+thread_local! {
+    static FORCED_FACE: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
-/// Rasterises the glyph sizes requested during the previous frame. Call once
-/// per frame before drawing.
+/// Runs `draw` with every text call in the face that `whole` needs, so that
+/// a string drawn piece by piece (a headline letter by letter) keeps one
+/// typeface: Vietnamese words would otherwise mix Oxanium and Chakra Petch.
+pub fn in_face_of<R>(whole: &str, draw: impl FnOnce() -> R) -> R {
+    let f = face(whole);
+    FORCED_FACE.with(|c| c.set(Some(f)));
+    let r = draw();
+    FORCED_FACE.with(|c| c.set(None));
+    r
+}
+
+fn font_of(face: usize) -> Option<&'static Font> {
+    if face == 1 {
+        FALLBACK.with(|f| f.get())
+    } else {
+        FONT.with(|f| f.get())
+    }
+}
+
+thread_local! {
+    /// Letters beyond ASCII that every ready size of the fallback font holds,
+    /// and letters seen since that are added at the start of the next frame.
+    /// Only letters in use are rasterised: all of `EXTRA_CHARS` at every
+    /// size overflowed the atlas texture on a phone at 2x.
+    static EXTRA_READY: RefCell<String> = const { RefCell::new(String::new()) };
+    static EXTRA_WANTED: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Makes the letters of `s` beyond ASCII ready before the first frame (the UI
+/// strings), so that they are never late.
+pub fn preload_letters(s: &str) {
+    EXTRA_READY.with(|ready| {
+        let mut ready = ready.borrow_mut();
+        for c in s.chars().filter(|c| !c.is_ascii()) {
+            if !ready.contains(c) {
+                ready.push(c);
+            }
+        }
+    });
+}
+
+/// Whether every letter of `s` is in the fallback font's atlas. If not, the
+/// missing ones are queued for the next frame and the text waits a frame:
+/// growing the atlas mid-frame would break text already drawn.
+fn letters_ready(face: usize, s: &str) -> bool {
+    if face == 0 || s.is_ascii() {
+        return true;
+    }
+    EXTRA_READY.with(|ready| {
+        let ready = ready.borrow();
+        let mut ok = true;
+        for c in s.chars().filter(|c| !c.is_ascii() && !ready.contains(*c)) {
+            ok = false;
+            EXTRA_WANTED.with(|w| {
+                let mut w = w.borrow_mut();
+                if !w.contains(c) {
+                    w.push(c);
+                }
+            });
+        }
+        ok
+    })
+}
+
+fn rasterise(face: usize, font_size: u16) {
+    let mut chars: String = (32u8..127).map(char::from).collect();
+    if face == 1 {
+        EXTRA_READY.with(|r| chars.push_str(&r.borrow()));
+    }
+    measure_text(&chars, font_of(face), font_size, 1.0);
+}
+
+/// Rasterises the glyph sizes and letters requested during the previous
+/// frame. Call once per frame before drawing.
 pub fn prepare_fonts() {
+    // New letters for the fallback font, at every size it already holds.
+    let new: String = EXTRA_WANTED.with(|w| std::mem::take(&mut *w.borrow_mut()));
+    if !new.is_empty() {
+        let new: String = new.chars().filter(|&c| EXTRA_CHARS.contains(c)).collect();
+        FONT_SIZES.with(|sizes| {
+            for &size in &sizes.borrow()[1].ready {
+                measure_text(&new, font_of(1), size, 1.0);
+            }
+        });
+        preload_letters(&new);
+    }
     FONT_SIZES.with(|sizes| {
-        let mut sizes = sizes.borrow_mut();
-        let pending = std::mem::take(&mut sizes.pending);
-        for font_size in pending {
-            rasterise(font_size);
-            sizes.ready.push(font_size);
+        for (face, sizes) in sizes.borrow_mut().iter_mut().enumerate() {
+            let pending = std::mem::take(&mut sizes.pending);
+            for font_size in pending {
+                rasterise(face, font_size);
+                sizes.ready.push(font_size);
+            }
         }
     });
 }
 
 /// `raster` is the world size the glyphs are rasterised for; animated text
 /// passes its resting size so that scaling it does not fill the atlas.
-fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
+/// `face` is from [`face`].
+fn text_params(face: usize, size: f32, raster: f32, color: Color) -> TextParams<'static> {
     // Rasterise at the on-screen size (macroquad applies the DPI factor
     // itself), on the rung of GLYPH_LADDER nearest to it, then scale to the
     // requested world size.
@@ -239,6 +363,7 @@ fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
     let wanted = glyph_size(raster * TEXT_SCALE * VIEW_SCALE.with(|s| s.get()));
     let font_size = FONT_SIZES.with(|sizes| {
         let mut sizes = sizes.borrow_mut();
+        let sizes = &mut sizes[face];
         if sizes.ready.contains(&wanted) {
             return wanted;
         }
@@ -252,14 +377,14 @@ fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
             }
             // Very first text of the program: nothing is batched yet.
             None => {
-                rasterise(wanted);
+                rasterise(face, wanted);
                 sizes.ready.push(wanted);
                 wanted
             }
         }
     });
     TextParams {
-        font: font(),
+        font: font_of(face),
         font_size,
         font_scale: size / font_size as f32,
         color,
@@ -268,13 +393,21 @@ fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
 }
 
 pub fn text_width(s: &str, size: f32) -> f32 {
-    let p = text_params(size, size, pal::WHITE);
+    let f = face(s);
+    if !letters_ready(f, s) {
+        // A guess for the one frame until the letters are in.
+        return s.chars().count() as f32 * size * TEXT_SCALE * 0.55;
+    }
+    let p = text_params(f, size, size, pal::WHITE);
     measure_text(s, p.font, p.font_size, p.font_scale).width
 }
 
 /// Draws text with its baseline at `y`, starting at `x`.
 pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    draw_text_ex(s, x, y, text_params(size, size, color));
+    let f = face(s);
+    if letters_ready(f, s) {
+        draw_text_ex(s, x, y, text_params(f, size, size, color));
+    }
 }
 
 /// Text with a dark drop shadow, for labels drawn over scenery.
@@ -308,54 +441,17 @@ pub fn label<R>(args: std::fmt::Arguments, f: impl FnOnce(&str) -> R) -> R {
 
 /// Centred text drawn at `size` but rasterised for `rest`, its resting size.
 pub fn text_scaled(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
-    let p = text_params(size, rest, color);
+    let f = face(s);
+    if !letters_ready(f, s) {
+        return;
+    }
+    let p = text_params(f, size, rest, color);
     let w = measure_text(s, p.font, p.font_size, p.font_scale).width;
     draw_text_ex(s, cx - w / 2.0, y, p);
 }
 
 pub fn text_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     text(s, cx - text_width(s, size) / 2.0, y, size, color);
-}
-
-// ---------------------------------------------------------------------------
-// Button
-// ---------------------------------------------------------------------------
-
-/// A chunky cabinet button: a raised cap on a dark base.
-pub struct Button {
-    pub rect: Rect,
-    pub label: &'static str,
-    pub color: Color,
-}
-
-impl Button {
-    pub fn new(rect: Rect, label: &'static str, color: Color) -> Self {
-        Self { rect, label, color }
-    }
-
-    pub fn hovered(&self, pointer: Vec2) -> bool {
-        self.rect.contains(pointer)
-    }
-
-    pub fn draw(&self, pointer: Vec2, down: bool) {
-        let hot = self.hovered(pointer);
-        let r = self.rect;
-        let radius = (r.h * 0.28).min(10.0);
-        let lift = if hot && down { 0.0 } else { 3.0 };
-        art::rrect(Rect::new(r.x, r.y + 2.0, r.w, r.h), radius, pal::INK);
-        art::rrect(Rect::new(r.x, r.y + 1.0, r.w, r.h - 1.0), radius, shade(self.color, 0.32));
-        let cap = Rect::new(r.x, r.y + 3.0 - lift, r.w, r.h - 4.0);
-        let (top, bottom) = if hot {
-            (tint(self.color, 0.25), shade(self.color, 0.72))
-        } else {
-            (mix(pal::PANEL, self.color, 0.42), mix(pal::PANEL, self.color, 0.2))
-        };
-        art::rrect_v(cap, radius, top, bottom);
-        art::rrect(Rect::new(cap.x + 4.0, cap.y + 2.0, cap.w - 8.0, 2.0), 1.0, alpha(pal::WHITE, 0.22));
-        let size = (r.h * 0.5).min(28.0);
-        let ink = if hot { pal::INK } else { tint(self.color, 0.35) };
-        text_center(self.label, r.x + r.w / 2.0, cap.y + cap.h / 2.0 + size * 0.3, size, ink);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -734,6 +830,33 @@ impl HighScore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nicknames_keep_latin_and_vietnamese_letters_and_count_characters() {
+        assert_eq!(clean_nickname("Zoë"), "Zoë");
+        assert_eq!(clean_nickname("Müller"), "Müller");
+        assert_eq!(clean_nickname("  Tiến   Lê "), "Tiến Lê");
+        assert_eq!(clean_nickname("Nguyễn_Thị-Ánh.2"), "Nguyễn_Thị-Ánh.2");
+        // Characters no font here draws are dropped, not replaced.
+        assert_eq!(clean_nickname("Ana🎮!"), "Ana");
+        assert_eq!(clean_nickname("Иван"), "");
+        // Sixteen characters, however many bytes they take.
+        let long = "ỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨ";
+        assert_eq!(clean_nickname(long).chars().count(), NICKNAME_MAX);
+        assert!(clean_nickname(long).len() > NICKNAME_MAX);
+        assert!(clean_nickname("Tiến Lê").chars().all(drawable));
+    }
+
+    #[test]
+    fn the_page_filters_nicknames_with_the_same_letters() {
+        // web/arcade_device.js keeps its own copy of NAME_LETTERS.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/web/arcade_device.js");
+        let js = std::fs::read_to_string(path).expect("web/arcade_device.js");
+        let start = js.find("var NAME_LETTERS = \"").expect("NAME_LETTERS in arcade_device.js") + "var NAME_LETTERS = \"".len();
+        let len = js[start..].find('"').expect("closing quote");
+        assert_eq!(&js[start..start + len], NAME_LETTERS);
+        assert!(js.contains(&format!("var MAX_CHARS = {NICKNAME_MAX};")));
+    }
 
     #[test]
     fn glyphs_come_from_a_short_ladder_within_seven_percent_of_the_wanted_size() {

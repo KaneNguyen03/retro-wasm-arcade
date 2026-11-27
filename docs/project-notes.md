@@ -12,6 +12,7 @@ deploy and Jenkins instructions.
 - JS loader: miniquad's own `gl.js`, vendored in `web/`. macroquad's `mq_js_bundle.js` throws a strict-mode error.
 - High scores use localStorage through a small miniquad plugin, `web/arcade_storage.js`; no extra crate.
 - Sound does not use macroquad's `audio` feature (it stays off in `Cargo.toml`): `src/sound.rs` synthesises the clips and `web/arcade_audio.js`, another miniquad plugin, plays them with Web Audio. This keeps quad-snd out of the wasm and lets the page unlock audio inside the first user gesture, which browsers require.
+- The release profile uses `opt-level = "s"` (Cargo.toml): 707,574 bytes against 888,844 at `opt-level = 3`, measured 2026-11-27 on the lobby UI branch, with the same browser results (50 of 50) and frame times within the run-to-run noise of the software renderer, and the scripted players reaching the same endings in similar frame counts. Not measured on a real GPU.
 - The font is `include_bytes!`'d into the wasm (`common::load_font`): one request fewer, about 29 KB more wasm.
 - On the owner's Mac, Homebrew's `cargo` has no wasm32 std library, so rustup's shims must come first: `export PATH="$(brew --prefix rustup)/bin:$PATH"`. On a normal rustup install (for example Linux) this is not needed; just `rustup target add wasm32-unknown-unknown` and install trunk.
 - macroquad 0.4.16 quirks worked around in the code: `Camera2D::from_display_rect` draws upside down (the camera is built by hand), and growing the font atlas mid-frame deletes the texture (glyph sizes are rasterised at frame start, see `prepare_fonts`).
@@ -30,6 +31,10 @@ Last full check 2026-11-27 on branch `Kanenguyen03/arcade-build`, headless Chrom
 - Emulated touch (CDP touch events) at phone portrait 390x844, phone landscape 844x390 and tablet portrait 768x1024, DPR 2: tap, d-pad plus FIRE held together, drag, BOMB button, panel buttons. Menu screenshots at ten window shapes, DPR 1 to 3.
 - The browser scripts are not in the repo (the dev harness is meant to replace them). They step frames with a fake clock and `requestAnimationFrame`, because SwiftShader draws only a few frames a second and the hub clamps `dt` to 1/30 s; anything timed in wall-clock seconds sees slow motion.
 - Not verified: frame rate on a real GPU or phone (the art author measured 60 fps on an Apple M4; software GL is too slow to say anything), real phones, iOS Safari, any browser but Chromium, real multi-touch hardware.
+
+## Verified, and not (lobby UI)
+Full `scripts/check.sh` on 2026-11-27, branch `KaneNguyen03/arcade-new-ui`, headless Chromium with SwiftShader: lint, 75 unit tests, build (wasm 875,495 bytes of the 900,000 budget; 786,299 before), browser 48 of 48 screens. The browser check now covers the lobby scrolled end to end at four sizes, Ranking, Shop, Profile with a Vietnamese nickname typed into the prompt, the settings sheet (every switch stored), the lobby and profile in Vietnamese after a reload, a 44 px minimum on every button, the pause sheet, and the results card with points banked, PLAY AGAIN on touch and LOBBY on the desktop.
+Not verified: real phones and tablets, iOS Safari (the nickname `prompt`, safe-area insets on a real notch, audio), any browser but Chromium, a real GPU, how scrolling and the fling feel under a finger, reduced motion as seen by a person (only its stored setting is checked), and the sound.
 
 ## In progress (check git log and branches before assuming)
 - Jenkins on the owner's Mac (localhost, polling GitHub every 5 minutes); merges to `main` wait until it runs green.

@@ -1,0 +1,110 @@
+//! The browser and the player as the lobby sees them: preferred language,
+//! reduced motion, safe-area insets and the nickname, through the miniquad
+//! plugin `web/arcade_device.js`. Native builds (`cargo test`) get English,
+//! full motion, no insets and no nickname.
+
+#[cfg(target_arch = "wasm32")]
+mod js {
+    /// Read by miniquad's loader and compared with the `version` that
+    /// `web/arcade_device.js` registers; bump both together.
+    #[no_mangle]
+    pub extern "C" fn arcade_device_crate_version() -> u32 {
+        1
+    }
+
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        pub fn arcade_device_lang() -> u32;
+        pub fn arcade_device_reduced_motion() -> u32;
+        pub fn arcade_device_coarse_pointer() -> u32;
+        pub fn arcade_device_utc_offset() -> i32;
+        pub fn arcade_device_inset(side: u32) -> f32;
+        pub fn arcade_device_nickname(ptr: *mut u8, cap: u32) -> u32;
+        pub fn arcade_device_edit_nickname();
+        pub fn arcade_device_nickname_changes() -> u32;
+    }
+}
+
+/// Whether the browser's first language is Vietnamese.
+pub fn prefers_vietnamese() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    return unsafe { js::arcade_device_lang() } == 1;
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// Whether the system asks for reduced motion.
+pub fn prefers_reduced_motion() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: as above.
+    return unsafe { js::arcade_device_reduced_motion() } == 1;
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// The local time in seconds since 1970 (UTC plus the browser's time-zone
+/// offset), so that weeks start on the player's Monday.
+pub fn local_now() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    let offset = unsafe { js::arcade_device_utc_offset() }.clamp(-14 * 60, 14 * 60);
+    #[cfg(not(target_arch = "wasm32"))]
+    let offset = 0;
+    macroquad::miniquad::date::now() + offset as f64 * 60.0
+}
+
+/// Whether the main pointer is a finger (a phone or tablet), so touch hints
+/// and the touch pad can show before the first touch.
+pub fn coarse_pointer() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    return unsafe { js::arcade_device_coarse_pointer() } == 1;
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// Safe-area insets in CSS pixels: top, right, bottom, left.
+pub fn insets() -> [f32; 4] {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: plain numbers only.
+    return [0, 1, 2, 3].map(|side| unsafe { js::arcade_device_inset(side) }.clamp(0.0, 80.0));
+    #[cfg(not(target_arch = "wasm32"))]
+    [0.0; 4]
+}
+
+/// The stored nickname, cleaned by the same rule the page applies
+/// (`common::clean_nickname`); empty when none was chosen.
+pub fn nickname() -> String {
+    #[cfg(target_arch = "wasm32")]
+    let raw = {
+        let mut buf = vec![0u8; 256];
+        // SAFETY: the pointer/capacity pair describes `buf`; the JS side
+        // writes at most `cap` bytes and returns how many.
+        let len = unsafe { js::arcade_device_nickname(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        buf.truncate(len.min(256));
+        String::from_utf8(buf).unwrap_or_default()
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let raw = String::new();
+    crate::common::clean_nickname(&raw)
+}
+
+/// Opens the browser's prompt for a new nickname. The answer arrives later:
+/// watch [`nickname_changes`].
+pub fn edit_nickname() {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments.
+    unsafe {
+        js::arcade_device_edit_nickname()
+    }
+}
+
+/// Goes up by one every time a nickname is stored.
+pub fn nickname_changes() -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    return unsafe { js::arcade_device_nickname_changes() };
+    #[cfg(not(target_arch = "wasm32"))]
+    0
+}

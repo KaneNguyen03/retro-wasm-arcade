@@ -80,12 +80,13 @@ test that covers it. Format and driver calls: `tools/harness/README.md`.
 
 ## 7. The places that say "five"
 
-`number_keys` in `Hub::menu` and the hint in `draw_marquee` (`src/main.rs`),
+The `keys` array in `Lobby::frame` (`src/lobby.rs`) and `S::HintKeys` in
+`src/i18n.rs`, the Vietnamese card lines in `game_hint_vi` (`src/i18n.rs`),
 the game table in `README.md`, and the wasm size budget in `scripts/check.sh`
 if the new game needs it raised (its own commit, with the new size).
 
 ## 8. Verify
 
 Follow the `verify-change` skill. Look at your game's row of the contact
-sheet in all four columns, and its card on the menu. Open a pull request;
+sheet in all four columns, and its card in the lobby (the `menu` row; scroll pictures in `-scrolled`). Open a pull request;
 do not merge to `main` and do not deploy.

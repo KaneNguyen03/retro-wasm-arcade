@@ -4,7 +4,11 @@
 // Out: `window.arcade`, refreshed at the end of every frame:
 //   games    [{ id, title, best }]  in menu order; `best` as loaded at start
 //   frame    frames drawn so far
-//   screen   "menu" or "game"
+//   screen   "menu" (the lobby, any section) or "game"
+//   section  on the lobby: "games", "ranking", "shop" or "profile"
+//   sheet    the settings sheet is open
+//   scroll   how far the lobby section is scrolled, in CSS px of the hub
+//   scrollMax  how far it can be scrolled
 //   game     id of the running game, or null
 //   score    its score
 //   status   "running", "won" or "lost"
@@ -15,9 +19,15 @@
 //   at       performance.now() at the end of the last frame
 //   probe    in test runs (?seed=), the game's own state text, e.g. the
 //            Link Tiles board; "" otherwise
-//   targets  { name: { x, y, w, h } } in CSS pixels: a game id per menu card,
-//            and in a game "field", "menu", "restart", "pause", plus "stick"
-//            and "action" when the touch pad is shown
+//   targets  { name: { x, y, w, h } } in CSS pixels, only for what can be
+//            pressed this frame. Lobby: "tab_games", "tab_ranking", "tab_shop",
+//            "tab_profile", "settings", "points", "me"; on Games "featured",
+//            a game id per card wholly in view and "tien_len"; on Profile
+//            "nickname"; with the settings sheet open "sound", "music",
+//            "glow", "motion", "lang_en", "lang_vi", "settings_close". In a
+//            game "field", "menu", "restart", "pause", plus "stick" and
+//            "action" when the touch pad is shown; paused "resume", "lobby",
+//            "sound", "music"; on the results card "again" and "lobby"
 //
 // In: URL query parameters, read once by the wasm at start:
 //   ?game=<id>   open that game instead of the menu
@@ -31,10 +41,16 @@
 (function () {
   "use strict";
   var STATUS = ["running", "won", "lost"];
+  var SECTIONS = ["games", "ranking", "shop", "profile"];
+  var lobby = { section: "games", sheet: false, scroll: 0, scrollMax: 0 };
   var state = {
     games: [],
     frame: 0,
     screen: "menu",
+    section: "games",
+    sheet: false,
+    scroll: 0,
+    scrollMax: 0,
     game: null,
     score: 0,
     status: "running",
@@ -88,6 +104,9 @@
       var speed = state.speed | 0;
       return speed < 1 ? 1 : speed > 64 ? 64 : speed;
     };
+    importObject.env.arcade_hook_ui = function (section, sheet, scroll, scrollMax) {
+      lobby = { section: SECTIONS[section] || "games", sheet: sheet !== 0, scroll: scroll, scrollMax: scrollMax };
+    };
     importObject.env.arcade_hook_state = function (game, score, status, flags) {
       var now = performance.now();
       state.frameMs = last ? now - last : 0;
@@ -103,6 +122,10 @@
       state.paused = (flags & 1) !== 0;
       state.moving = (flags & 2) !== 0;
       state.glow = (flags & 4) !== 0;
+      state.section = lobby.section;
+      state.sheet = lobby.sheet;
+      state.scroll = lobby.scroll;
+      state.scrollMax = lobby.scrollMax;
       state.targets = pending;
       pending = {};
     };
@@ -111,5 +134,5 @@
   window.arcade = state;
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_hooks_crate_version` (src/harness.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_hooks", version: 1 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_hooks", version: 2 });
 })();

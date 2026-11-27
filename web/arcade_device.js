@@ -1,0 +1,158 @@
+// miniquad plugin: what the lobby needs to know about the browser and the
+// player, beyond integer storage. Rust side: src/device.rs.
+//
+//   arcade_device_lang()            1 when the browser prefers Vietnamese
+//   arcade_device_reduced_motion()  1 when the system asks for less motion
+//   arcade_device_utc_offset()      minutes the local clock is ahead of UTC
+//   arcade_device_coarse_pointer()  1 when the main pointer is a finger
+//   arcade_device_inset(side)       safe-area inset in CSS px: 0 top, 1 right,
+//                                   2 bottom, 3 left (phones with a notch)
+//   arcade_device_nickname(ptr, cap)       copies the stored nickname (UTF-8)
+//                                          into the wasm, returns its length
+//   arcade_device_edit_nickname()          asks for a new one with the
+//                                          browser's own prompt, which brings
+//                                          up the phone keyboard
+//   arcade_device_nickname_changes()       counts stored nicknames, so the
+//                                          wasm knows when to read again
+//
+// Every storage access is wrapped because localStorage throws in some
+// private modes. The nickname lives under the same prefix as the scores.
+(function () {
+  "use strict";
+  var KEY = "retro-wasm-arcade:profile.nickname";
+  var MAX_CHARS = 16;
+  // Letters beyond ASCII a name may use; the same list as NAME_LETTERS in
+  // src/common.rs (a Rust test keeps them equal): the fonts draw these.
+  var NAME_LETTERS = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ";
+  var changes = 0;
+  var memoryName = "";
+  var insets = [0, 0, 0, 0];
+  var probe = null;
+
+  function readInsets() {
+    try {
+      if (!probe) {
+        probe = document.createElement("div");
+        probe.style.cssText =
+          "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+          "padding-top:env(safe-area-inset-top);padding-right:env(safe-area-inset-right);" +
+          "padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset-left);";
+        document.body.appendChild(probe);
+      }
+      var cs = window.getComputedStyle(probe);
+      insets = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(function (v) {
+        var n = parseFloat(v);
+        return isFinite(n) && n > 0 ? n : 0;
+      });
+    } catch (e) {
+      insets = [0, 0, 0, 0];
+    }
+  }
+
+  // The rule of `clean_nickname` in src/common.rs: NFC, ASCII letters and
+  // digits, NAME_LETTERS, space, dot, dash, underscore; spaces squeezed;
+  // at most MAX_CHARS characters (code points, not bytes).
+  function clean(raw) {
+    var out = "";
+    var count = 0;
+    for (var ch of String(raw || "").normalize("NFC")) {
+      if (/\s/.test(ch)) {
+        ch = " ";
+      }
+      var ok = /[A-Za-z0-9 ._-]/.test(ch) || NAME_LETTERS.indexOf(ch) >= 0;
+      if (!ok || (ch === " " && (out === "" || out.slice(-1) === " "))) {
+        continue;
+      }
+      out += ch;
+      count += 1;
+      if (count >= MAX_CHARS) {
+        break;
+      }
+    }
+    return out.replace(/ +$/, "");
+  }
+
+  function load() {
+    try {
+      var v = window.localStorage.getItem(KEY);
+      return v === null ? memoryName : v;
+    } catch (e) {
+      return memoryName;
+    }
+  }
+
+  function store(name) {
+    memoryName = name;
+    try {
+      window.localStorage.setItem(KEY, name);
+    } catch (e) {
+      /* storage unavailable: the name lasts for this visit */
+    }
+    changes += 1;
+  }
+
+  function register_plugin(importObject) {
+    importObject.env.arcade_device_lang = function () {
+      var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""]);
+      return /^vi\b/i.test(String(langs[0] || "")) ? 1 : 0;
+    };
+    importObject.env.arcade_device_reduced_motion = function () {
+      try {
+        return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0;
+      } catch (e) {
+        return 0;
+      }
+    };
+    importObject.env.arcade_device_utc_offset = function () {
+      return -new Date().getTimezoneOffset();
+    };
+    importObject.env.arcade_device_coarse_pointer = function () {
+      try {
+        return window.matchMedia && window.matchMedia("(pointer: coarse)").matches ? 1 : 0;
+      } catch (e) {
+        return 0;
+      }
+    };
+    importObject.env.arcade_device_inset = function (side) {
+      return insets[side] || 0;
+    };
+    importObject.env.arcade_device_nickname = function (ptr, cap) {
+      var bytes = new TextEncoder().encode(load());
+      if (bytes.length > cap) {
+        return 0;
+      }
+      new Uint8Array(wasm_memory.buffer, ptr, bytes.length).set(bytes);
+      return bytes.length;
+    };
+    importObject.env.arcade_device_edit_nickname = function () {
+      // After the tap that asked for it has been handled, not inside it.
+      window.setTimeout(function () {
+        var answer = window.prompt("Nickname / Biệt danh", load());
+        var name = answer === null ? "" : clean(answer);
+        if (name) {
+          store(name);
+        }
+      }, 0);
+    };
+    importObject.env.arcade_device_nickname_changes = function () {
+      return changes;
+    };
+  }
+
+  window.addEventListener("resize", readInsets);
+  // iOS can update env() a moment after orientationchange: read again then.
+  window.addEventListener("orientationchange", function () {
+    readInsets();
+    window.requestAnimationFrame(readInsets);
+    window.setTimeout(readInsets, 350);
+  });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", readInsets);
+  } else {
+    readInsets();
+  }
+
+  // `name` and `version` let gl.js check this file against the crate: the wasm
+  // exports `arcade_device_crate_version` (src/device.rs) with the same number.
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 1 });
+})();
