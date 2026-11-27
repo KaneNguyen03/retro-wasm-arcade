@@ -10,6 +10,7 @@
 use super::{ArcadeGame, Input, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash, hash2, hex, mix, smooth, tint, Frame};
 use crate::common::*;
+use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::fmt::Write;
@@ -698,6 +699,7 @@ impl LinkTiles {
 
     fn click(&mut self, cell: Cell) {
         let Some(first) = self.selected else {
+            sound::play(Sfx::Move);
             self.selected = Some(cell);
             return;
         };
@@ -709,6 +711,7 @@ impl LinkTiles {
             // Not a legal pair: the new tile becomes the selection.
             self.selected = Some(cell);
             self.miss = 0.25;
+            sound::play_with(Sfx::Hit, 0.45, 1.4);
             return;
         };
 

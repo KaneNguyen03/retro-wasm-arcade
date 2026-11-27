@@ -2,7 +2,9 @@
 
 Five original neon mini-games behind one menu, written in Rust with
 [macroquad](https://macroquad.rs) 0.4 and compiled to WebAssembly. Everything
-is drawn with shape and text calls: there are no image, font or audio files.
+is drawn with shape and text calls: there are no image files. Every sound is
+synthesised in code at start-up; the one asset file is the display font
+(see [Credits](#credits)).
 
 | Game | Goal | Keyboard / mouse | Touch |
 | --- | --- | --- | --- |
@@ -13,8 +15,15 @@ is drawn with shape and text calls: there are no image, font or audio files.
 | Bomb Maze | Blast all three wisps in a 13x11 maze. Charges fuse for 2.5 s and reach two tiles. | WASD / arrows, Space | D-pad, BOMB |
 
 Everywhere: `Esc` or the `< MENU` button returns to the menu, `R` or `RESTART`
-restarts, `P` or `II` pauses, and `1`-`5` start a game from the menu. Best
-scores are kept in the browser's localStorage.
+restarts, `P` or `II` pauses, and `1`-`5` start a game from the menu. `M` or
+the speaker button cycles sound (music and effects, effects only, off); `G`
+or the sun button on the menu turns the glow off and on. Sound starts after
+the first click, tap or key, as browsers require. Best scores and both
+settings are kept in the browser's localStorage.
+
+The glow is a bloom pass over the whole frame (bright pass, quarter-size
+blur, additive composite and a vignette). It switches itself off for the
+session on a device that cannot hold 40 frames a second with it.
 
 ![Menu](docs/screenshots/menu.png)
 
@@ -44,7 +53,8 @@ trunk build --release
 ```
 
 The site is written to `dist/`: `index.html`, `gl.js`, `arcade_storage.js`,
-`arcade_hooks.js` and `retro-wasm-arcade.wasm`. It is fully static.
+`arcade_hooks.js`, `arcade_audio.js` and `retro-wasm-arcade.wasm` (the font
+is built into the wasm). It is fully static.
 
 ## Tests
 
@@ -268,14 +278,20 @@ scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
 scripts/deploy.sh        build and deploy to Cloudflare Pages
 scripts/test-deploy.sh   tests deploy.sh against a fake wrangler
+scripts/guardrails.sh    asset rule and secret scan (lint step)
+scripts/test-guardrails.sh  tests guardrails.sh on throwaway repos
 cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader
 web/arcade_storage.js    localStorage plugin
-web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step=
+web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step= ?glow=
+web/arcade_audio.js      Web Audio plugin: plays the synthesised clips, unlocks on the first gesture
 src/main.rs              hub: menu with live previews, cabinet HUD, overlays, shutter, touch pad
 src/art.rs               shape primitives (fans, rings, rounded rects, gradients) and Frame
-src/common.rs            palette, virtual-resolution view, clip, text, Button, Fx, HighScore
+src/common.rs            palette, virtual-resolution view, clip, text and font, Button, Fx, HighScore
+src/post.rs              glow: bloom and vignette post-processing, auto-off when slow
+src/sound.rs             sound effects and music loop, synthesised at start-up
+assets/fonts/            the display font and its licence (the only asset files; docs/assets.md)
 src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of games
 src/games/contract.rs    tests every game in all() must pass
@@ -283,4 +299,11 @@ src/games/*.rs           hook_miner, tank_siege, link_tiles, star_flock, bomb_ma
 tools/harness/           browser check (Node + Playwright), see its README
 tools/templates/         what scripts/new-game.sh copies
 docs/adding-a-game.md    how to add a game
+docs/assets.md           which asset files are allowed (fonts, sounds) and where
 ```
+
+## Credits
+
+- Font: [Oxanium](https://github.com/sevmeyer/oxanium) Bold by Severin Meyer,
+  SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
+- Sound and music: synthesised in `src/sound.rs`, made for this project.

@@ -20,7 +20,9 @@ declined.
 Write three lines before coding: what the player does, how it scores, how it
 ends (lost, and won if it can be won). The check will hold you to them.
 
-Also fixed: no asset files (everything is drawn in code), free services only.
+Also fixed: no image files (everything is drawn in code; fonts and sounds
+only as `docs/assets.md` allows, and a game should need neither), free
+services only.
 
 ## 2. Scaffold
 
@@ -56,6 +58,10 @@ then fill then highlight, a palette of `hex(0x...)` constants at the top of
 the file, `art::hash` for scenery, few large glows, `label(...)` for text
 that changes, one `Fx` for effects. `preview` is a pure function of its
 clock. Never `draw_circle`, `draw_poly` or `draw_ellipse`.
+
+Sound: the hub covers menu, score, win and lose, and `fx.explosion` bangs.
+Add `sound::play(Sfx::Shoot)` for the player's action and `Sfx::Hit` for a
+hit; `docs/adding-a-game.md`, "Sound".
 
 ## 5. Touch and both orientations
 

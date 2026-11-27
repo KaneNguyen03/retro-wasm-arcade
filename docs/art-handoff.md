@@ -26,7 +26,8 @@ source. What is missing is verification and review, not code.
 - Before/after pairs per game. The old "before" images are in git history at
   9b852cc under `docs/screenshots/`.
 - Any tuning from a human look at the result. Only the authors and headless screenshots have seen it.
-- Audio was never in scope.
+- Audio was not in scope for the art pass; the polish pass after it added
+  synthesised sound (see "Glow, font and sound" below).
 
 ## Conventions in `src/art.rs` and `common.rs`
 
@@ -42,7 +43,11 @@ source. What is missing is verification and review, not code.
   Each game has its own `OUTLINE`/`INK` constant and its own palette of
   `hex(0x...)` constants at the top of the file. `common::pal` is for the hub.
 - **Glow** is `art::glow` (colour at the centre, transparent rim). Large glows
-  are the main cost on software GL; keep them few.
+  are the main cost on software GL; keep them few. On top of that the whole
+  frame goes through a bloom pass (`src/post.rs`): anything brighter than
+  `THRESHOLD` (0.55 in its strongest channel) bleeds light. Bright neon
+  lines, sparks and text glow without any extra drawing; keep backdrops
+  below that.
 - **Scenery that must stay put** uses `art::hash` / `hash2` on an index, never
   the random generator.
 - **Timing**: idle bobs use `sin(t * 2.5..4)` with 1 to 2 units of travel;
@@ -62,6 +67,49 @@ source. What is missing is verification and review, not code.
 - **Presentation-only fields** sit under a `// Presentation only.` comment in
   each game struct. Test literals build `Enemy`, `Bullet`, `Bomb`, `Monster`
   and `Item` directly, so do not add fields to those structs.
+
+## Glow, font and sound (polish pass)
+
+- **Glow** (`src/post.rs`): the hub draws the frame into a canvas-sized
+  render target (`post::begin`, used by `View::apply`), then a bright pass to
+  quarter size, two rounds of a separable 9-tap blur at quarter size, and a
+  composite that adds the light back and darkens the corners (vignette).
+  Tunables are the constants at the top of the file. It switches itself off
+  for the session when, after 2 s of warm-up, a 2 s window averages under
+  40 fps (a frame longer than 0.25 s counts as 0.25 s, so a tab coming back
+  does not trip it and a 4 fps device still does); key **G** or the sun button on the menu toggles it (kept in
+  localStorage as `fx.glow_off`); `?glow=0|1` pins it for tests. With glow
+  on, `common::clip` flips its scissor rectangle, because a render target's
+  first row is at the top and the canvas's at the bottom.
+- **Cost**, measured 2026-11-27 on the 2-core build server, headless
+  Chromium with SwiftShader, mean of 40 frames, three samples each
+  (ms/frame, desktop 1100x700 / phone 390x844 at 2x):
+  `main` menu 151-221 / 192-324, Tank Siege 135-181 / 166-419;
+  this branch glow off 129-185 / 193-306, 138-166 / 184-239;
+  glow on 94-120 / 125-171, 91-109 / 120-147. Under the software renderer
+  the glow costs nothing measurable (drawing into a render target is even a
+  little faster there); on a real GPU it is one full-size and five
+  sixteenth-size passes, not yet measured.
+- **Font**: Oxanium Bold (`assets/fonts/`, SIL OFL, credited in the README),
+  built into the wasm and loaded by `common::load_font` before the first
+  frame. Every text size is multiplied by `TEXT_SCALE` (0.86) so it takes
+  about the room the old built-in font took. Glyphs are rasterised by
+  `prepare_fonts` at the start of a frame, as before, at the rung of
+  `GLYPH_LADDER` (8 to 66 px, about 12% apart) nearest the on-screen size.
+  Every rung holds all of ASCII in one atlas texture; a finer ladder up to
+  96 px overflowed the GPU's texture limit on a tablet, so keep it short.
+- **Sound** (`src/sound.rs`, `web/arcade_audio.js`): ten effects and a
+  17.8 s music loop, synthesised sfxr-style into float samples and played
+  by Web Audio through a miniquad plugin. The effects are built at start-up
+  (about 7 ms natively); the music (about 44 ms) only once audio is
+  unlocked, one bar a frame (`sound::update`). Audio unlocks inside the
+  event handler of the first click, tap or key (resume() is honoured there
+  on iOS Safari); a context that stays suspended just leaves the game
+  silent. The speaker button (menu corner and HUD) or key
+  **M** cycles music and effects, effects only, silent; kept in localStorage
+  as `audio.mode`. The hub plays menu move/select/back, score and bonus (from
+  the score going up), win and lose; `Fx::explosion` plays a bang sized to
+  it; the games add their own shoot and hit.
 
 ## Review defects
 
@@ -86,8 +134,11 @@ shapes) and what has not (real GPUs, real phones, iOS Safari).
 
 ## Screenshots
 
-`docs/screenshots/` was retaken from the committed build on 2026-11-27
-(headless Chromium, SwiftShader). The old-art images are in git history.
+`docs/screenshots/` was retaken on 2026-11-27 after the polish pass (glow,
+Oxanium font) from the browser check's run on commit 807baa0 (headless
+Chromium, SwiftShader, `?glow=1`). The Bomb Maze win picture was replaced by
+`bomb-maze-lost.png`: the check cannot reach that win. Older images are in
+git history.
 
 ## Traps
 

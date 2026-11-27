@@ -2,33 +2,150 @@
 # Guardrails that scripts/check.sh enforces in its lint step. Also usable on
 # its own, for example as a pre-commit hook.
 #
-#   1. Zero assets: no image, font or audio file anywhere outside docs/, and
-#      no data: URI smuggling one into src/ or web/. The arcade is drawn in
-#      code; pictures for the documentation live under docs/.
+#   1. Assets: images are drawn in code, so no image or video file anywhere
+#      outside docs/. Fonts and sounds are allowed in one place only,
+#      assets/fonts/ and assets/sounds/, and only next to a licence file
+#      (LICENSE*, OFL*, COPYING* or CC0*) in the same folder. No data: URI
+#      may smuggle an asset into src/ or web/.
+#      Rust may embed files (include_bytes!, include_str!) only from those
+#      two folders, by a plain string literal.
 #   2. No secrets: no line that looks like a key, token or password.
 #
 # Scans every file git would commit: tracked files, plus new files that are
-# not ignored. Prints file and line, never the matching text.
+# not ignored. Paths are read NUL-separated and unquoted, so names with
+# non-ASCII characters or newlines are checked like any other (git's default
+# output quotes them, which hid "src/sprite-\303\251.png" from the pattern).
+# Prints file and line, never the matching text.
 # A false positive is silenced by putting  guardrails:allow  on the line.
+# scripts/test-guardrails.sh tests this script; check.sh runs both.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 bad=0
-files="$(git ls-files -co --exclude-standard)"
+FILES=()
+while IFS= read -r -d '' file; do
+  FILES+=("$file")
+done < <(git -c core.quotePath=false ls-files -z -co --exclude-standard)
 
-# --- 1. Zero assets ---------------------------------------------------------
-assets="$(grep -Ei '\.(png|jpe?g|gif|webp|bmp|ico|svg|avif|ttf|otf|woff2?|eot|mp3|ogg|oga|wav|flac|m4a|aac|opus|mp4|webm)$' <<<"$files" | grep -v '^docs/' || true)"
-if [[ -n "$assets" ]]; then
-  echo "  x asset files outside docs/ (zero-asset rule: draw it in code instead):"
-  sed 's/^/      /' <<<"$assets"
+# Prints a path on one line, with a newline in it shown as \n.
+show() {
+  local p="${1//$'\n'/\\n}"
+  printf '      %s\n' "$p"
+}
+
+# Prints a heading, then the paths given.
+report() {
+  local heading="$1"
+  shift
+  [[ $# -eq 0 ]] && return
+  echo "  x $heading"
+  local p
+  for p in "$@"; do show "$p"; done
+  bad=1
+}
+
+# "a/b/../c" -> "a/c", without touching the disk (macOS has no realpath -m).
+normalise() {
+  local IFS=/ part out=()
+  for part in $1; do
+    case "$part" in
+      "" | .) ;;
+      ..) [[ ${#out[@]} -gt 0 ]] && unset 'out[${#out[@]}-1]' || out+=("..") ;;
+      *) out+=("$part") ;;
+    esac
+  done
+  echo "${out[*]}"
+}
+
+# --- 1. Assets -------------------------------------------------------------
+IMAGE_EXT='png|jpe?g|gif|webp|bmp|ico|svg|avif|mp4|webm|mov'
+FONT_EXT='ttf|otf|woff2?|eot'
+SOUND_EXT='mp3|ogg|oga|wav|flac|m4a|aac|opus'
+LICENCE='(LICEN[CS]E|OFL|COPYING|CC0)[^/]*'
+# Whether "$1" matches the extended regex "$2", ignoring case. Folder
+# names are compared with case: Assets/Fonts/ is not assets/fonts/. (Not
+# ${var,,}: macOS ships bash 3.2.)
+imatch() {
+  shopt -s nocasematch
+  [[ "$1" =~ $2 ]]
+  local status=$?
+  shopt -u nocasematch
+  return $status
+}
+# An asset folder's own file: directly inside it, not in a subfolder.
+in_folder() { [[ "$1" == "$2"/* && "${1#"$2"/}" != */* ]]; }
+
+images=() misplaced=() stray=() other=()
+licensed_fonts=0 licensed_sounds=0 has_fonts=0 has_sounds=0
+for f in "${FILES[@]}"; do
+  if imatch "$f" "\.($IMAGE_EXT)$" && [[ "$f" != docs/* ]]; then
+    images+=("$f")
+  fi
+  if imatch "$f" "\.($FONT_EXT)$" && ! in_folder "$f" assets/fonts; then
+    misplaced+=("$f")
+  fi
+  if imatch "$f" "\.($SOUND_EXT)$" && ! in_folder "$f" assets/sounds; then
+    misplaced+=("$f")
+  fi
+  if [[ "$f" == assets/* ]]; then
+    if in_folder "$f" assets/fonts; then
+      has_fonts=1
+      imatch "${f#assets/fonts/}" "^$LICENCE$" && licensed_fonts=1
+    elif in_folder "$f" assets/sounds; then
+      has_sounds=1
+      imatch "${f#assets/sounds/}" "^$LICENCE$" && licensed_sounds=1
+    else
+      stray+=("$f")
+      continue
+    fi
+    name="${f##*/}"
+    if ! imatch "$name" "\.($FONT_EXT|$SOUND_EXT)$" && ! imatch "$name" "^($LICENCE|README[^/]*)$"; then
+      other+=("$f")
+    fi
+  fi
+done
+report "image or video files outside docs/ (draw it in code instead):" ${images[@]+"${images[@]}"}
+report "font or sound files outside assets/fonts/ or assets/sounds/ (see docs/assets.md):" ${misplaced[@]+"${misplaced[@]}"}
+report "files in assets/ outside assets/fonts/ and assets/sounds/:" ${stray[@]+"${stray[@]}"}
+report "files in assets/fonts/ or assets/sounds/ that are neither fonts, sounds, a licence nor a README:" ${other[@]+"${other[@]}"}
+if [[ $has_fonts -eq 1 && $licensed_fonts -eq 0 ]]; then
+  echo "  x assets/fonts/ has no licence file (LICENSE, OFL, COPYING or CC0, next to the files it covers)"
   bad=1
 fi
-inline="$(grep -rnEI 'data:(image|audio|video|font)/|data:application/(x-)?font' src web 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1,2 || true)"
-if [[ -n "$inline" ]]; then
-  echo "  x data: URIs that embed an asset in src/ or web/ (zero-asset rule):"
-  sed 's/^/      /' <<<"$inline"
+if [[ $has_sounds -eq 1 && $licensed_sounds -eq 0 ]]; then
+  echo "  x assets/sounds/ has no licence file (LICENSE, OFL, COPYING or CC0, next to the files it covers)"
   bad=1
 fi
+
+# data: URIs smuggling an asset into src/ or web/.
+inline=()
+for f in "${FILES[@]}"; do
+  [[ ("$f" == src/* || "$f" == web/*) && -f "$f" ]] || continue
+  while IFS= read -r line; do
+    inline+=("$f:$line")
+  done < <(grep -nEI 'data:(image|audio|video|font)/|data:application/(x-)?font' -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
+done
+report "data: URIs that embed an asset in src/ or web/ (put fonts and sounds in assets/ with a licence):" ${inline[@]+"${inline[@]}"}
+
+# include_bytes!/include_str! in Rust: a plain literal into an asset folder.
+embeds=()
+for f in "${FILES[@]}"; do
+  [[ "$f" == *.rs && -f "$f" ]] || continue
+  while IFS= read -r hit; do
+    lineno="${hit%%:*}"
+    text="${hit#*:}"
+    target=""
+    if [[ "$text" =~ include_(bytes|str)![[:space:]]*\([[:space:]]*\"([^\"]+)\"[[:space:]]*\) ]]; then
+      dir="${f%/*}"
+      [[ "$dir" == "$f" ]] && dir="."
+      target="$(normalise "$dir/${BASH_REMATCH[2]}")"
+    fi
+    if ! in_folder "$target" assets/fonts && ! in_folder "$target" assets/sounds; then
+      embeds+=("$f:$lineno${target:+ -> $target}")
+    fi
+  done < <(grep -nE 'include_(bytes|str)!' -- "$f" 2>/dev/null | grep -v 'guardrails:allow')
+done
+report "include_bytes!/include_str! of something other than a plain path into assets/fonts/ or assets/sounds/:" ${embeds[@]+"${embeds[@]}"}
 
 # --- 2. Secrets -------------------------------------------------------------
 # kind<TAB>extended regular expression, matched case-insensitively.
@@ -42,19 +159,21 @@ key, token or password written into a file	(token|secret|passw(or)?d|api[_-]?key
 PATTERNS_END
 )"
 # Lockfiles hold checksums, gl.js is vendored; neither is written here.
-scanned="$(grep -Ev '^(Cargo\.lock|.*package-lock\.json|web/gl\.js)$' <<<"$files")"
+scanned=()
+for f in "${FILES[@]}"; do
+  [[ "$f" == Cargo.lock || "$f" == *package-lock.json || "$f" == web/gl.js ]] && continue
+  [[ -f "$f" ]] && scanned+=("$f")
+done
 while IFS=$'\t' read -r kind regex; do
   [[ -z "$kind" ]] && continue
-  hits="$(while IFS= read -r file; do
-    [[ -f "$file" ]] || continue
-    grep -nEiI -e "$regex" "$file" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1 | sed "s|^|$file:|"
-  done <<<"$scanned")"
-  if [[ -n "$hits" ]]; then
-    echo "  x looks like a $kind (secrets belong in environment variables or Jenkins credentials):"
-    sed 's/^/      /' <<<"$hits"
-    bad=1
-  fi
+  hits=()
+  for f in ${scanned[@]+"${scanned[@]}"}; do
+    while IFS= read -r line; do
+      hits+=("$f:$line")
+    done < <(grep -nEiI -e "$regex" -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
+  done
+  report "looks like a $kind (secrets belong in environment variables or Jenkins credentials):" ${hits[@]+"${hits[@]}"}
 done <<<"$PATTERNS"
 
-[[ $bad -eq 0 ]] && echo "guardrails: no asset files, no secret-looking strings"
+[[ $bad -eq 0 ]] && echo "guardrails: no images, fonts and sounds only in assets/ with a licence, no secret-looking strings"
 exit $bad

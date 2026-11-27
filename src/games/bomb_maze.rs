@@ -8,6 +8,7 @@
 use super::{ArcadeGame, Input, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash2, hex, mix, tint, Frame, WORLD};
 use crate::common::*;
+use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::fmt::Write;
@@ -232,6 +233,7 @@ impl BombMaze {
         self.fx.ring(center(origin), tint(FIRE_HOT, 0.4), TILE * 2.4);
         self.fx.shake(7.0);
         self.fx.flash(FIRE, 0.35);
+        sound::explosion(30.0);
     }
 
     fn update_player(&mut self, dt: f32, input: &Input) {
@@ -241,6 +243,7 @@ impl BombMaze {
                 self.bombs.push(Bomb { cell, fuse: FUSE });
                 self.planted = 0.2;
                 self.fx.ring(center(cell), EYE, 24.0);
+                sound::play_with(Sfx::Shoot, 0.7, 0.6);
             }
         }
         self.player.progress += PLAYER_SPEED * dt;

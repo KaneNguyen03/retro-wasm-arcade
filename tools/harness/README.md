@@ -51,6 +51,20 @@ sheet. It is reported, never failed on: under the software renderer it says
 how heavy a screen is to draw compared with the others, not how it runs on a
 device. With `HARNESS_CHROMIUM_ARGS` set for a GPU it is the real frame time.
 
+**Glow.** Every page is opened with `?glow=1` (or `--glow 0`), so the bloom
+pass is pinned on: left alone it switches itself off under the slow software
+renderer, and the pictures would depend on load. The menu checks
+`window.arcade.glow` matches. Comparing a `--quick` run with `--glow 0` and
+one with `--glow 1` gives the cost of the pass in frame time.
+
+**Sound.** The menu checks audio is still locked before any input
+(`window.arcadeAudio.state` is `locked`, nothing played). After a game's
+scripted player has scored, audio must be unlocked by that input
+(`running`), effects must have been played, and the music loop (built a
+bar a frame once audio is unlocked) must be playing. After the reload, a press on
+the speaker button must store "effects only" in localStorage and the
+setting must survive another reload. Nothing checks what it sounds like.
+
 **Wasm size.** Shown in the contact sheet. `scripts/check.sh` fails its
 build step when the wasm passes `WASM_BUDGET_BYTES` (900,000 bytes).
 
@@ -94,6 +108,7 @@ under it. Exit status: 0 passed, 1 failed, 2 bad usage, 3 Chromium missing.
 --games a,b         some games (the menu is always checked)
 --seed n            another random seed (default 1)
 --dpr n             one device pixel ratio for every viewport
+--glow 0|1          glow pass off, or on (default)
 --dist dir          check another build
 --out dir           write the report elsewhere
 --probe             only test that Chromium starts
@@ -121,6 +136,7 @@ frame the hub reports what is on screen, and the page exposes it as
   status: "running",    // "won", "lost"
   paused: false,
   moving: false,        // shutter transition running, input ignored
+  glow: true,           // frame drawn with the glow pass
   frameMs: 16.7,        // time the last frame took
   at: 81234.5,          // performance.now() at the end of the last frame
   probe: "",            // the game's own state text, test runs only
@@ -131,14 +147,16 @@ frame the hub reports what is on screen, and the page exposes it as
 
 `targets` are rectangles in CSS pixels: one per card on the menu (keyed by
 game id), and in a game the field, the HUD buttons, and `stick` and `action`
-when the touch pad is shown. The harness clicks targets by name, so it does
+when the touch pad is shown, plus `sound` (the speaker button, on every
+screen) and `glow` (the sun button, on the menu). The harness clicks targets by name, so it does
 not break when the layout changes.
 
-Three URL parameters go the other way, read once at start:
+Four URL parameters go the other way, read once at start:
 
 - `?game=<id>` opens that game instead of the menu,
 - `?seed=<n>` seeds the random generator instead of the clock,
-- `?step=<ms>` advances every frame by a fixed time (the check uses 33).
+- `?step=<ms>` advances every frame by a fixed time (the check uses 33),
+- `?glow=0|1` pins the glow pass off or on (the check uses 1).
 
 `window.arcade.speed` can be written while the game runs: that many game
 updates happen per frame, each of the fixed step, so a script can

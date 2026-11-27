@@ -7,10 +7,13 @@ mod art;
 mod common;
 mod games;
 mod harness;
+mod post;
+mod sound;
 
 use art::{ease_back, ease_out, hash, hex, mix, tint};
 use common::*;
 use games::{ArcadeGame, Input, Status, TouchControls};
+use sound::{Setting, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
@@ -101,6 +104,7 @@ struct Shutter {
 }
 
 /// Pointer state for one frame, in hub coordinates.
+#[derive(Clone, Copy)]
 struct Pointer {
     pos: Vec2,
     pressed: bool,
@@ -207,6 +211,8 @@ struct Hub {
     hud: String,
     /// Confetti over the win panel.
     confetti: Fx,
+    /// The menu card under the pointer last frame, for the move sound.
+    hover: Option<usize>,
 }
 
 /// Card rectangle `i` of `count` for the menu: one column in portrait,
@@ -327,6 +333,82 @@ fn draw_shutter(w: f32, h: f32, shutter: &Shutter) {
     }
 }
 
+/// The speaker button (sound: all, effects only, off), on every screen, and
+/// on the menu the glow button. Touch players have no M or G key.
+struct Toggles {
+    sound: Button,
+    glow: Option<Button>,
+}
+
+impl Toggles {
+    fn place(w: f32, menu: bool) -> Self {
+        if menu {
+            Toggles {
+                sound: Button::new(Rect::new(w - 56.0, 10.0, 44.0, 40.0), "", pal::CYAN),
+                glow: Some(Button::new(Rect::new(w - 108.0, 10.0, 44.0, 40.0), "", pal::MAGENTA)),
+            }
+        } else {
+            // Left of the pause button in the HUD bar.
+            Toggles {
+                sound: Button::new(Rect::new(w - 228.0, 8.0, 44.0, 40.0), "", pal::CYAN),
+                glow: None,
+            }
+        }
+    }
+
+    fn contains(&self, p: Vec2) -> bool {
+        self.sound.hovered(p) || self.glow.as_ref().is_some_and(|g| g.hovered(p))
+    }
+
+    fn draw(&self, pointer: Vec2, down: bool, clock: f32) {
+        let b = &self.sound;
+        b.draw(pointer, down);
+        let hot = b.hovered(pointer);
+        let ink = if hot { pal::INK } else { tint(b.color, 0.35) };
+        let setting = sound::setting();
+        // A speaker: box and cone, then waves, or a cross when silent.
+        let c = b.rect.center() + vec2(-5.0, if hot && down { 0.0 } else { -1.5 });
+        art::rect(c.x - 9.0, c.y - 4.0, 6.0, 8.0, ink);
+        let f = art::Frame::at(c);
+        f.quad((-4.0, -4.0), (3.0, -10.0), (3.0, 10.0), (-4.0, 4.0), ink);
+        match setting {
+            Setting::Silent => {
+                art::seg(c + vec2(7.0, -5.0), c + vec2(16.0, 5.0), 2.5, ink);
+                art::seg(c + vec2(7.0, 5.0), c + vec2(16.0, -5.0), 2.5, ink);
+            }
+            _ => {
+                f.arc(4.0, 0.0, 6.0, 2.2, -0.9, 0.9, ink);
+                if setting == Setting::All {
+                    f.arc(4.0, 0.0, 11.5, 2.2, -0.9, 0.9, ink);
+                    // A small note: the music is on.
+                    let bob = (clock * 3.0).sin() * 1.0;
+                    art::disc(c + vec2(17.0, -6.0 + bob), 2.4, ink);
+                    art::seg(c + vec2(19.0, -6.0 + bob), c + vec2(19.0, -14.0 + bob), 1.5, ink);
+                }
+            }
+        }
+        if let Some(g) = &self.glow {
+            g.draw(pointer, down);
+            let hot = g.hovered(pointer);
+            let on = post::active();
+            let ink = if hot { pal::INK } else { tint(g.color, 0.35) };
+            let c = g.rect.center() + vec2(0.0, if hot && down { 0.0 } else { -1.5 });
+            // A little sun: lit with rays when glow is on, hollow when off.
+            if on && !hot {
+                art::glow(c, 18.0, alpha(g.color, 0.45));
+            }
+            art::ring(c, 5.5, 2.2, ink);
+            if on {
+                art::disc(c, 3.0, ink);
+                for i in 0..8 {
+                    let d = vec2((i as f32 * TAU / 8.0).cos(), (i as f32 * TAU / 8.0).sin());
+                    art::seg(c + d * 8.5, c + d * 12.0, 2.0, ink);
+                }
+            }
+        }
+    }
+}
+
 impl Hub {
     fn new() -> Self {
         let games = games::all();
@@ -344,6 +426,7 @@ impl Hub {
             contacts: Vec::with_capacity(8),
             hud: String::with_capacity(64),
             confetti: Fx::default(),
+            hover: None,
         }
     }
 
@@ -361,6 +444,7 @@ impl Hub {
     /// Begins the shutter towards a game or back to the menu.
     fn go(&mut self, to: Option<usize>) {
         if self.shutter.is_none() {
+            sound::play(if to.is_some() { Sfx::Select } else { Sfx::Back });
             let color = to.map_or(pal::CYAN, |i| self.games[i].accent());
             self.shutter = Some(Shutter {
                 age: 0.0,
@@ -399,6 +483,10 @@ impl Hub {
     fn frame(&mut self) {
         let dt = harness::frame_time(get_frame_time().min(1.0 / 30.0));
         self.clock += dt;
+        // Glow: draw this frame into the scene target, or straight out.
+        post::begin(get_frame_time());
+        // Builds the music loop a bar a frame once audio is unlocked.
+        sound::update();
         prepare_fonts();
         let (ui, w, h) = View::ui();
         let mut pointer = self.read_pointer(&ui);
@@ -409,10 +497,31 @@ impl Hub {
             pointer.down = false;
         }
         ui.apply();
-        match self.screen {
-            Screen::Menu => self.menu(&ui, w, h, &pointer, busy),
-            Screen::Playing(_) => self.play(&ui, w, h, &pointer, dt, busy),
+        // The speaker button and keys M (sound) and G (glow) work everywhere.
+        let toggles = Toggles::place(w, matches!(self.screen, Screen::Menu));
+        harness::target("sound", toggles.sound.rect, ui.scale);
+        if let Some(glow) = &toggles.glow {
+            harness::target("glow", glow.rect, ui.scale);
         }
+        let mut pointer_for_screen = pointer;
+        if !busy {
+            if is_key_pressed(KeyCode::M) || (pointer.pressed && toggles.sound.hovered(pointer.pos)) {
+                sound::cycle();
+            }
+            if is_key_pressed(KeyCode::G) || (pointer.pressed && toggles.glow.as_ref().is_some_and(|g| g.hovered(pointer.pos))) {
+                post::toggle();
+                sound::play(Sfx::Select);
+            }
+            // A press on a toggle is not also a press on what is under it.
+            if toggles.contains(pointer.pos) {
+                pointer_for_screen.pressed = false;
+            }
+        }
+        match self.screen {
+            Screen::Menu => self.menu(&ui, w, h, &pointer_for_screen, busy),
+            Screen::Playing(_) => self.play(&ui, w, h, &pointer_for_screen, dt, busy),
+        }
+        toggles.draw(pointer.pos, pointer.down, self.clock);
 
         if let Some(shutter) = &mut self.shutter {
             shutter.age += dt;
@@ -430,11 +539,12 @@ impl Hub {
                 self.shutter = None;
             }
         }
+        post::end();
 
         // Test hook: what is on screen now, for tools/harness.
         let moving = self.shutter.is_some();
         match &self.screen {
-            Screen::Menu => harness::state(None, 0, 0, false, moving),
+            Screen::Menu => harness::state(None, 0, 0, false, moving, post::active()),
             Screen::Playing(session) => {
                 let game = &self.games[session.game];
                 let status = match game.status() {
@@ -447,7 +557,7 @@ impl Hub {
                     game.probe(&mut self.hud);
                     harness::probe(&self.hud);
                 }
-                harness::state(Some(session.game), game.score(), status, session.paused, moving);
+                harness::state(Some(session.game), game.score(), status, session.paused, moving, post::active());
             }
         }
     }
@@ -552,6 +662,13 @@ impl Hub {
                 chosen = Some(i);
             }
         }
+        // A tick when the pointer moves onto another card (not on touch
+        // screens, where the press itself is the only move).
+        let hover = (0..count).find(|&i| card_rect(i, count, w, h).contains(pointer.pos)).filter(|_| !busy);
+        if hover.is_some() && hover != self.hover && !self.touch_seen {
+            sound::play(Sfx::Move);
+        }
+        self.hover = hover;
         if let Some(i) = chosen {
             self.go(Some(i));
         }
@@ -654,6 +771,7 @@ impl Hub {
             if panel_listens(session.paused, shown) {
                 let confirm = !busy && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter));
                 if (pointer.pressed && primary.hovered(pointer.pos)) || confirm {
+                    sound::play(Sfx::Select);
                     if session.paused {
                         session.paused = false;
                     } else {
@@ -670,6 +788,7 @@ impl Hub {
                 }
             }
         } else {
+            let score_before = game.score();
             // One update a frame, unless the test hook fast-forwards.
             let mut step = input;
             for _ in 0..harness::speed() {
@@ -680,8 +799,15 @@ impl Hub {
                     break;
                 }
             }
+            let gained = game.score().saturating_sub(score_before);
+            if gained >= 250 {
+                sound::play(Sfx::Bonus);
+            } else if gained > 0 {
+                sound::play(Sfx::Score);
+            }
             let status = game.status();
             if status != Status::Running {
+                sound::play(if status == Status::Won { Sfx::Win } else { Sfx::Lose });
                 session.outcome = Some(Outcome {
                     status,
                     new_best: best.submit(game.score()),
@@ -697,6 +823,7 @@ impl Hub {
         let toggle_pause = pressed(KeyCode::P) || (pointer.pressed && pause_button.hovered(pointer.pos));
         if toggle_pause && session.outcome.is_none() {
             session.paused = !session.paused;
+            sound::play(if session.paused { Sfx::Back } else { Sfx::Select });
         }
 
         // Cabinet: a dim surround lit by the game's colour, and a bezel.
@@ -751,8 +878,8 @@ impl Hub {
         text(&self.hud, 120.0, 47.0, 17.0, pal::DIM);
         if w > 900.0 {
             let top = best.best().max(score);
-            art::sparkle(vec2(w - 296.0, 27.0), 8.0, self.clock, pal::YELLOW);
-            label(format_args!("BEST {top}"), |s| text(s, w - 284.0, 34.0, 22.0, pal::YELLOW));
+            art::sparkle(vec2(w - 348.0, 27.0), 8.0, self.clock, pal::YELLOW);
+            label(format_args!("BEST {top}"), |s| text(s, w - 336.0, 34.0, 22.0, pal::YELLOW));
         }
 
         if let Some(pad) = &pad {
@@ -811,9 +938,11 @@ impl Hub {
             };
             let color = if session.paused { pal::WHITE } else { tone };
             // Letters hop in a wave on a win and shiver on a loss.
-            let step = text_width("M", 52.0);
-            let start = cx - step * headline.len() as f32 / 2.0;
+            // Each letter at its own width, so the word keeps its natural
+            // spacing in a proportional font.
+            let mut x = cx - text_width(headline, 52.0) / 2.0;
             for i in 0..headline.len() {
+                let letter_w = text_width(&headline[i..i + 1], 52.0);
                 let wave = if won {
                     -((self.clock * 5.0 - i as f32 * 0.6).sin().max(0.0)) * 9.0
                 } else if lost {
@@ -821,8 +950,8 @@ impl Hub {
                 } else {
                     0.0
                 };
-                let x = start + step * (i as f32 + 0.5);
-                text_pop(&headline[i..i + 1], x, panel.y + 62.0 + wave, 52.0, color);
+                text_pop(&headline[i..i + 1], x + letter_w / 2.0, panel.y + 62.0 + wave, 52.0, color);
+                x += letter_w;
             }
             // The score counts up as the panel lands.
             let counted = if session.paused { score } else { (score as f32 * ease_out(shown / 0.9)) as u32 };
@@ -944,6 +1073,11 @@ async fn main() {
     // Test hooks: `?seed=` fixes the random sequence, `?game=` skips the menu.
     let seed = harness::param("seed").map_or(macroquad::miniquad::date::now() as u64, u64::from);
     macroquad::rand::srand(seed);
+    load_font();
+    // `?glow=0` or `?glow=1` pins glow off or on for tests; otherwise it
+    // follows the player's G key and the frame rate.
+    post::init(harness::param("glow").map(|g| g != 0));
+    sound::init();
     let mut hub = Hub::new();
     if let Some(game) = harness::param("game").filter(|&g| (g as usize) < hub.games.len()) {
         hub.start(game as usize);

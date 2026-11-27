@@ -10,6 +10,7 @@
 //!   `?game=<id>`  open that game instead of the menu
 //!   `?seed=<n>`   seed the random generator with `n` instead of the clock
 //!   `?step=<ms>`  advance every frame by exactly `ms` (1..=100) of game time
+//!   `?glow=<0|1>` glow pass off, or on whatever the frame rate (`post`)
 //! and, while running, `window.arcade.speed`: game updates per frame (1..=64),
 //! so a test can fast-forward through a wait.
 //!
@@ -122,13 +123,19 @@ pub fn target(name: &str, rect: Rect, scale: f32) {
 }
 
 /// Ends a frame's report. `game` is the running game's index, `None` on the
-/// menu; `status` is 0 running, 1 won, 2 lost; `moving` is the shutter.
-pub fn state(game: Option<usize>, score: u32, status: u32, paused: bool, moving: bool) {
+/// menu; `status` is 0 running, 1 won, 2 lost; `moving` is the shutter;
+/// `glow` says whether the frame was drawn with the glow pass.
+pub fn state(game: Option<usize>, score: u32, status: u32, paused: bool, moving: bool, glow: bool) {
     #[cfg(target_arch = "wasm32")]
     // SAFETY: plain numbers only.
     unsafe {
-        js::arcade_hook_state(game.map_or(-1, |g| g as i32), score, status, paused as u32 | (moving as u32) << 1)
+        js::arcade_hook_state(
+            game.map_or(-1, |g| g as i32),
+            score,
+            status,
+            paused as u32 | (moving as u32) << 1 | (glow as u32) << 2,
+        )
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (game, score, status, paused, moving);
+    let _ = (game, score, status, paused, moving, glow);
 }

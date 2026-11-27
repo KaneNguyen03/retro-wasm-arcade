@@ -62,12 +62,21 @@ pub fn clip(area: Option<Rect>) {
     let pixels = area.map(|r| {
         let k = view_scale() * screen_dpi_scale();
         let o = VIEW_OFFSET.with(|o| o.get()) * screen_dpi_scale();
-        (
+        let (x, y, w, h) = (
             (o.x + r.x * k).floor() as i32,
             (o.y + r.y * k).floor() as i32,
             (r.w * k).ceil() as i32,
             (r.h * k).ceil() as i32,
-        )
+        );
+        // macroquad flips the rectangle for the canvas, whose first row is at
+        // the bottom. The glow's scene target has its first row at the top
+        // (see `post`), so flip it once more there.
+        if crate::post::target().is_some() {
+            let height = macroquad::miniquad::window::screen_size().1.round() as i32;
+            (x, height - (y + h), w, h)
+        } else {
+            (x, y, w, h)
+        }
     });
     // SAFETY: macroquad is single-threaded and the context reference does not
     // outlive this call.
@@ -120,6 +129,8 @@ impl View {
         set_camera(&Camera2D {
             target: -self.offset / self.scale + visible / 2.0,
             zoom: vec2(2.0 / visible.x, 2.0 / visible.y),
+            // The glow's scene target while glow is on, else the canvas.
+            render_target: crate::post::target(),
             ..Default::default()
         });
         VIEW_SCALE.with(|s| s.set(self.scale));
@@ -153,9 +164,56 @@ thread_local! {
     static FONT_SIZES: RefCell<FontSizes> = RefCell::new(FontSizes::default());
 }
 
+thread_local! {
+    /// The arcade's typeface, once `load_font` has run. Leaked on purpose: it
+    /// lives as long as the program, and `TextParams` wants a `&'static`.
+    static FONT: Cell<Option<&'static Font>> = const { Cell::new(None) };
+}
+
+/// The display font, Oxanium Bold (SIL Open Font License, see
+/// `assets/fonts/OFL.txt`). Built into the wasm, so there is no extra request.
+const FONT_BYTES: &[u8] = include_bytes!("../assets/fonts/Oxanium-Bold.ttf");
+
+/// Oxanium is wider than macroquad's built-in font that the layouts were made
+/// for; every text size is scaled by this so that they still fit.
+const TEXT_SCALE: f32 = 0.86;
+
+/// The glyph sizes that are ever rasterised, in logical pixels, about 12%
+/// apart: text is drawn from the nearest one, so it is never scaled by more
+/// than about 6%. Every size holds all of printable ASCII in macroquad's one
+/// atlas texture, which must stay under the GPU's texture size limit (a
+/// finer ladder up to 96 px overflowed it on a tablet), so do not add rungs
+/// lightly. Bigger text is scaled up from the top rung.
+const GLYPH_LADDER: [u16; 20] = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 25, 28, 32, 36, 40, 45, 51, 58, 66];
+
+/// The rung of `GLYPH_LADDER` nearest to `px`, by ratio.
+fn glyph_size(px: f32) -> u16 {
+    GLYPH_LADDER
+        .iter()
+        .copied()
+        .min_by(|&a, &b| {
+            let off = |s: u16| (px / s as f32).ln().abs();
+            off(a).total_cmp(&off(b))
+        })
+        .unwrap_or(16)
+}
+
+/// Loads the display font. Call once, before the first frame; until then (and
+/// in native tests) text uses macroquad's built-in font.
+pub fn load_font() {
+    if let Ok(font) = load_ttf_font_from_bytes(FONT_BYTES) {
+        let font: &'static Font = Box::leak(Box::new(font));
+        FONT.with(|f| f.set(Some(font)));
+    }
+}
+
+fn font() -> Option<&'static Font> {
+    FONT.with(|f| f.get())
+}
+
 fn rasterise(font_size: u16) {
     let printable: String = (32u8..127).map(char::from).collect();
-    measure_text(&printable, None, font_size, 1.0);
+    measure_text(&printable, font(), font_size, 1.0);
 }
 
 /// Rasterises the glyph sizes requested during the previous frame. Call once
@@ -175,10 +233,10 @@ pub fn prepare_fonts() {
 /// passes its resting size so that scaling it does not fill the atlas.
 fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
     // Rasterise at the on-screen size (macroquad applies the DPI factor
-    // itself), in steps of 2 px and capped at 64 px to keep the atlas small,
-    // then scale to the requested world size.
-    let px = raster * VIEW_SCALE.with(|s| s.get());
-    let wanted = ((px / 2.0).round() * 2.0).clamp(8.0, 64.0) as u16;
+    // itself), on the rung of GLYPH_LADDER nearest to it, then scale to the
+    // requested world size.
+    let size = size * TEXT_SCALE;
+    let wanted = glyph_size(raster * TEXT_SCALE * VIEW_SCALE.with(|s| s.get()));
     let font_size = FONT_SIZES.with(|sizes| {
         let mut sizes = sizes.borrow_mut();
         if sizes.ready.contains(&wanted) {
@@ -201,6 +259,7 @@ fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
         }
     });
     TextParams {
+        font: font(),
         font_size,
         font_scale: size / font_size as f32,
         color,
@@ -210,7 +269,7 @@ fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
 
 pub fn text_width(s: &str, size: f32) -> f32 {
     let p = text_params(size, size, pal::WHITE);
-    measure_text(s, None, p.font_size, p.font_scale).width
+    measure_text(s, p.font, p.font_size, p.font_scale).width
 }
 
 /// Draws text with its baseline at `y`, starting at `x`.
@@ -250,7 +309,7 @@ pub fn label<R>(args: std::fmt::Arguments, f: impl FnOnce(&str) -> R) -> R {
 /// Centred text drawn at `size` but rasterised for `rest`, its resting size.
 pub fn text_scaled(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
     let p = text_params(size, rest, color);
-    let w = measure_text(s, None, p.font_size, p.font_scale).width;
+    let w = measure_text(s, p.font, p.font_size, p.font_scale).width;
     draw_text_ex(s, cx - w / 2.0, y, p);
 }
 
@@ -442,6 +501,7 @@ impl Fx {
 
     /// A full explosion: hot core, ring, sparks, fragments and smoke.
     pub fn explosion(&mut self, pos: Vec2, color: Color, size: f32) {
+        crate::sound::explosion(size);
         self.push(Bit::Dot, pos, Vec2::ZERO, 0.16, size * 0.9, pal::WHITE, 0.0);
         self.ring(pos, tint(color, 0.4), size * 1.7);
         self.burst(pos, color, (size * 0.9) as usize, size * 9.0);
@@ -634,6 +694,15 @@ mod store {
     }
 }
 
+/// A stored integer, 0 when absent (window.localStorage in the browser).
+pub fn store_get(key: &str) -> i32 {
+    store::get(key)
+}
+
+pub fn store_set(key: &str, value: i32) {
+    store::set(key, value)
+}
+
 /// Best score of one game, persisted under `best.<game id>`.
 pub struct HighScore {
     key: String,
@@ -659,5 +728,22 @@ impl HighScore {
         self.best = score;
         store::set(&self.key, score.min(i32::MAX as u32) as i32);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glyphs_come_from_a_short_ladder_within_seven_percent_of_the_wanted_size() {
+        for i in 0..=580 {
+            let px = 8.0 + i as f32 * 0.1;
+            let s = glyph_size(px) as f32;
+            assert!((px / s - 1.0).abs() < 0.07, "{px} px drawn from {s}");
+        }
+        assert_eq!(glyph_size(3.0), 8);
+        assert_eq!(glyph_size(400.0), 66);
+        assert!(GLYPH_LADDER.windows(2).all(|w| w[0] < w[1]));
     }
 }

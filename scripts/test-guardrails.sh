@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Tests scripts/guardrails.sh against throwaway repositories: each case puts
+# a few files in a fresh git repo next to a copy of the script and checks
+# that it passes or fails as it should. No network, nothing outside a
+# temporary folder is touched. scripts/check.sh runs this in its lint step.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+SCRIPT="$PWD/scripts/guardrails.sh"
+
+failures=0
+cases=0
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/guardrails-test.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+# Usage: case_run <pass|fail> "<what>" then file arguments; a file argument
+# "path::text" writes text into path.
+case_run() {
+  local want="$1" what="$2"
+  shift 2
+  cases=$((cases + 1))
+  local repo="$TMP/case$cases"
+  mkdir -p "$repo/scripts"
+  cp "$SCRIPT" "$repo/scripts/guardrails.sh"
+  git -C "$repo" init -q
+  local spec path text
+  for spec in "$@"; do
+    path="${spec%%::*}"
+    text=""
+    [[ "$spec" == *::* ]] && text="${spec#*::}"
+    mkdir -p "$repo/$(dirname "$path")"
+    printf '%s\n' "$text" >"$repo/$path"
+  done
+  local out status
+  out="$(bash "$repo/scripts/guardrails.sh" 2>&1)"
+  status=$?
+  local got=pass
+  [[ $status -ne 0 ]] && got=fail
+  if [[ "$got" != "$want" ]]; then
+    echo "  x guardrails self-test: $what: expected $want, got $got"
+    sed 's/^/      | /' <<<"$out"
+    failures=$((failures + 1))
+  fi
+}
+
+case_run pass "a clean tree" "README.md::hello" "src/main.rs::fn main() {}"
+case_run fail "an image in src/" "src/sprite.png"
+case_run fail "an image with a non-ASCII name" "src/sprite-é.png"
+case_run fail "a font with a non-ASCII name outside assets/" "src/fönt.ttf"
+case_run fail "an image whose name holds a newline" $'src/evil\nname.png'
+case_run fail "a sound with a newline in its folder name" $'web/a\nb/beep.wav'
+case_run fail "an upper-case extension" "web/LOGO.PNG"
+case_run pass "an image under docs/" "docs/screenshots/menu.png"
+case_run fail "a font without a licence" "assets/fonts/Face.ttf"
+case_run pass "a font next to its licence" "assets/fonts/Face.ttf" "assets/fonts/OFL.txt::licence"
+case_run fail "a sound in the fonts folder" "assets/fonts/beep.wav" "assets/fonts/OFL.txt::licence"
+case_run fail "a script in the fonts folder" "assets/fonts/run.js" "assets/fonts/OFL.txt::licence"
+case_run fail "a font in a subfolder of assets/fonts/" "assets/fonts/extra/Face.ttf" "assets/fonts/OFL.txt::licence"
+case_run fail "a file elsewhere in assets/" "assets/notes.txt::x"
+case_run pass "a sound next to its CC0 licence" "assets/sounds/beep.ogg" "assets/sounds/CC0.txt::licence"
+case_run fail "a data: URI in web/" "web/page.js::var a = 'data:image/png;base64,AAAA';"
+case_run pass "include_bytes! of a licensed font" "assets/fonts/Face.ttf" "assets/fonts/OFL.txt::licence" \
+  'src/common.rs::const F: &[u8] = include_bytes!("../assets/fonts/Face.ttf");'
+case_run fail "include_bytes! of a docs/ image" "docs/pic.png" \
+  'src/common.rs::const F: &[u8] = include_bytes!("../docs/pic.png");'
+case_run fail "include_bytes! that climbs out of assets/fonts/" "docs/pic.png" "assets/fonts/OFL.txt::licence" \
+  'src/common.rs::const F: &[u8] = include_bytes!("../assets/fonts/../../docs/pic.png");'
+case_run fail "include_str! of a renamed file" "src/data.txt::x" \
+  'src/common.rs::const F: &str = include_str!("data.txt");'
+case_run fail "include_bytes! of a computed path" \
+  'src/common.rs::const F: &[u8] = include_bytes!(concat!("../assets/fonts/", "Face.ttf"));'
+case_run fail "a secret-looking string" 'src/config.rs::let api_key = "abcdefghijklmnopqrstuvwxyz0123";' # guardrails:allow (a test fixture)
+
+if [[ $failures -eq 0 ]]; then
+  echo "guardrails self-test: $cases cases passed"
+fi
+exit $((failures > 0))
