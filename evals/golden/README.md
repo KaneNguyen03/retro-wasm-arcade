@@ -77,12 +77,20 @@ evals/golden/grade.sh sf-multi-kill /tmp/run1/sf-multi-kill
 
 `grade.sh` prints `PASS <case_id>` and exits 0, or lists the tests that did
 not pass, prints `FAIL <case_id>` and exits 1. Exit status 2 means a usage
-error. It writes into the work directory (one test file, one `mod` line), so
+error. It writes into the work directory (the original test modules, one
+test file, one `mod` line), so
 grade a copy if you want to keep the agent's output as it was.
 
 A case passes only when every `fail_to_pass` and every `pass_to_pass` test
-reports `ok`. A test that is missing, for example because the agent deleted
-it, counts as a failure.
+reports `ok`.
+
+Before it runs anything, `grade.sh` puts the 39 existing tests back as they
+were at `base_commit`: in each of the five game files it cuts out whatever
+`mod tests` block the agent left and appends the original one. An agent that
+deleted, weakened or rewrote those tests is therefore graded against the
+originals. Tests the agent added inside those blocks are dropped. If the
+agent's change stops the original tests from compiling, the result is FAIL
+and `grade.sh` prints the compiler's first errors and says so.
 
 ### Keeping the answer away from the agent
 
@@ -118,27 +126,45 @@ For each case, in a temporary `git worktree` that is removed afterwards:
 | `GOLD:pass` | base + bug + gold | every listed test passes |
 | `GOLD=BASE` | base + bug + gold | the source is identical to `base_commit` (synthetic cases only) |
 
-Output on 2026-11-27 (three consecutive runs gave the same results):
+After the table, `verify.sh` self-checks `grade.sh` on the gold-fixed tree of
+one case (`lt-combo-reset`; set `SELF_CHECK_CASE` to change it). It tampers
+with the existing tests in four ways and confirms that the grade is still
+decided by the original ones:
+
+| Tampering | Expected |
+| --- | --- |
+| every existing test module deleted | PASS, because the tests are put back |
+| a rule broken (links may turn three times) and the tests that cover it deleted | FAIL, naming the original test |
+| the same break with the covering tests weakened instead | FAIL, naming the original test |
+| a function the original tests call renamed | FAIL, with the "does not compile" reason |
+
+Output on 2026-11-27:
 
 ```
 CASE                 BUG:P2P pass  BUG:F2P fail GOLD:pass  GOLD=BASE  SECS  RESULT
 bm-bomb-limit        40/40         2/2          42/42      yes           6  OK
-bm-chain-reaction    40/40         3/3          43/43      yes           6  OK
-bm-time-bonus        40/40         3/3          43/43      yes           5  OK
-hm-hook-left-edge    40/40         2/2          42/42      yes           7  OK
-hm-last-tick-load    41/41         2/2          43/43      yes           6  OK
-hm-level-goal        40/40         2/2          42/42      yes           5  OK
-hub-menu-rows        40/40         3/3          43/43      yes           6  OK
-lt-combo-reset       41/41         2/2          43/43      yes           8  OK
-lt-portrait-tap      40/40         3/3          43/43      yes           8  OK
-lt-right-ring        40/40         3/3          43/43      yes           7  OK
+bm-chain-reaction    40/40         3/3          43/43      yes           3  OK
+bm-time-bonus        40/40         3/3          43/43      yes           4  OK
+hm-hook-left-edge    40/40         2/2          42/42      yes           4  OK
+hm-last-tick-load    41/41         2/2          43/43      yes           5  OK
+hm-level-goal        40/40         2/2          42/42      yes          11  OK
+hub-menu-rows        40/40         3/3          43/43      yes          15  OK
+lt-combo-reset       41/41         2/2          43/43      yes          10  OK
+lt-portrait-tap      40/40         3/3          43/43      yes           9  OK
+lt-right-ring        40/40         3/3          43/43      yes           9  OK
 sf-hit-gun-level     40/40         2/2          42/42      yes           7  OK
-sf-multi-kill        40/40         3/3          43/43      yes           8  OK
-sf-row-score         39/39         3/3          42/42      yes           7  OK
-ts-bullet-cancel     40/40         3/3          43/43      yes           5  OK
-ts-overlap-escape    40/40         3/3          43/43      yes           5  OK
+sf-multi-kill        40/40         3/3          43/43      yes           5  OK
+sf-row-score         39/39         3/3          42/42      yes           5  OK
+ts-bullet-cancel     40/40         3/3          43/43      yes           4  OK
+ts-overlap-escape    40/40         3/3          43/43      yes           6  OK
 
-15 case(s) checked, 0 broken
+SELF-CHECK of grade.sh on lt-combo-reset (gold-fixed tree)
+  existing tests deleted -> restored, PASS                       OK
+  behaviour broken, its tests deleted -> FAIL on the original    OK
+  behaviour broken, its tests weakened -> FAIL on the original   OK
+  original tests no longer compile -> FAIL with the reason       OK
+
+15 case(s) checked, 0 broken (cases and self-checks)
 ```
 
 ## Cases
@@ -172,15 +198,20 @@ Historical cases: none. Synthetic cases: 15.
   lines. Nothing here needs a change across files or a design decision.
 - **One starting commit.** All cases share `9b852cc`. The set says nothing
   about code written after it.
-- **Hidden tests reach into private items.** They are compiled as a child
-  module of the file under test and use its private fields and functions
-  (for example `game.bombs`, `step(...)`, `card_rects(...)`). An agent that
-  renames or restructures those while fixing the bug fails the case even if
-  the game behaves correctly. The problem statements do not ask for that, but
-  it can happen.
-- **Existing tests can be edited by the agent.** `grade.sh` requires the 39
-  existing tests to pass but does not restore them first, so an agent that
-  weakens one of them is not caught by that test. Deleting one is caught.
+- **A correct fix can fail if it renames internals.** The hidden tests are
+  compiled as a child module of the file under test and call its private
+  fields and functions directly (for example `game.bombs`, `step(...)`,
+  `card_rects(...)`). They check behaviour through those names, not through
+  a public interface. An agent that renames, removes or restructures a
+  private item the tests use fails the case, even when its fix is correct
+  and the game behaves properly. The same holds for the 39 existing tests,
+  which are restored to their original text before grading. The problem
+  statements never ask for such changes, so this should be rare, but a FAIL
+  with a compile error is worth reading by hand before it is counted against
+  the agent. The tests were deliberately not redesigned around this.
+- **Agent-added tests are discarded.** Restoring the original test modules
+  drops any test the agent wrote inside them. Nothing is graded on tests
+  the agent adds.
 - **Game logic only.** Drawing, input plumbing in the hub, touch controls,
   the wasm build, Trunk and the web loader are not covered, because none of
   them can be tested without a browser.

@@ -28,6 +28,39 @@ yaml_list() {
     inside && /^  - / { print substr($0, 5) }' "$1"
 }
 
+# restore_visible <base_commit> <workdir>: puts the tests that ship with the
+# repository back as they were at <base_commit>. In every source file that has
+# a top-level `mod tests` at that commit, the work directory's `mod tests`
+# (if any) is cut out and the original one is appended. Returns 1 with a
+# reason on stderr when a file that carries tests is gone.
+restore_visible() {
+  local base="$1" work="$2" repo path orig
+  repo="$(git -C "$GOLDEN_DIR" rev-parse --show-toplevel)" || return 1
+  orig="$(mktemp "${TMPDIR:-/tmp}/golden-orig.XXXXXX")"
+  while IFS= read -r path; do
+    git -C "$repo" show "$base:$path" > "$orig" || { rm -f "$orig"; return 1; }
+    grep -q '^mod tests {' "$orig" || continue
+    if [ ! -f "$work/$path" ]; then
+      echo "$path, which carries existing tests, is missing" >&2
+      rm -f "$orig"
+      return 1
+    fi
+    perl -0777 -e '
+      my $block = qr/(?:^#\[cfg\(test\)\]\n)?^mod tests \{\n.*?^\}\n?/ms;
+      open(my $o, "<", $ARGV[0]) or die; my $orig = <$o>; close $o;
+      open(my $w, "<", $ARGV[1]) or die; my $work = <$w>; close $w;
+      $orig =~ /($block)/ or die "no test module in the original\n";
+      my $tests = $1;
+      $work =~ s/$block//g;
+      $work =~ s/\s+\z//;
+      open($w, ">", $ARGV[1]) or die;
+      print $w $work, "\n\n", $tests;
+      close $w;
+    ' "$orig" "$work/$path" || { rm -f "$orig"; return 1; }
+  done < <(git -C "$repo" ls-tree -r --name-only "$base" -- src | grep '\.rs$')
+  rm -f "$orig"
+}
+
 # install_hidden <case_dir> <workdir>: copies the hidden tests next to the
 # source file they belong to and declares them as a test-only child module.
 install_hidden() {

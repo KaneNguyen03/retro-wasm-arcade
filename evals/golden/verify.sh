@@ -8,7 +8,10 @@
 #   3. base_commit + bug.patch + gold.patch: all of them pass
 # For synthetic cases (those with a bug.patch) it also checks that gold.patch
 # restores the source to base_commit exactly.
-# Prints one table row per case. Exit status 0 only when every case is OK.
+# Prints one table row per case, then self-checks grade.sh: on one case's
+# gold-fixed tree it deletes or weakens existing tests and confirms that the
+# grade is still decided by the original ones.
+# Exit status 0 only when every case and every self-check is OK.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -87,7 +90,54 @@ for id in "${cases[@]}"; do
   printf '%-20s %-13s %-12s %-10s %-9s %5s  %s\n' "$id" "$a" "$b" "$c" "$d" "$((SECONDS - start))" "$result"
 done
 
+# Self-check of grade.sh: it must grade against the original existing tests,
+# whatever the agent did to them. Uses one case's gold-fixed tree.
+self="${SELF_CHECK_CASE:-lt-combo-reset}"
+self_dir="$(case_dir "$self")" || exit 2
+strip_tests='s/(?:^#\[cfg\(test\)\]\n)?^mod tests \{\n.*?^\}\n?//ms'
 echo
-echo "${#cases[@]} case(s) checked, $failed broken"
+echo "SELF-CHECK of grade.sh on $self (gold-fixed tree)"
+self_check() { # <label> <expected exit> <text expected in the output> <tree>
+  local out status=0
+  # TMPDIR: the grader keeps its cargo log on FAIL; put it in the scratch dir.
+  out="$(TMPDIR="$scratch" "$GOLDEN_DIR/grade.sh" "$self" "$4" 2>&1)" || status=$?
+  if [ "$status" -eq "$2" ] && printf '%s\n' "$out" | grep -q -- "$3"; then
+    printf '  %-62s %s\n' "$1" OK
+  else
+    printf '  %-62s %s\n' "$1" BROKEN
+    printf '%s\n' "$out" | sed 's/^/    | /'
+    failed=$((failed + 1))
+  fi
+}
+fresh_gold() { # <dest>
+  "$GOLDEN_DIR/prepare.sh" "$self" "$1" >/dev/null \
+    && ( cd "$1" && patch -p1 -s --no-backup-if-mismatch < "$self_dir/gold.patch" )
+}
+if fresh_gold "$scratch/self-a" && fresh_gold "$scratch/self-b" && fresh_gold "$scratch/self-c"; then
+  # a. Every existing test module deleted: they are put back, so it passes.
+  for f in "$scratch"/self-a/src/games/*.rs; do perl -0777 -pi -e "$strip_tests" "$f"; done
+  self_check "existing tests deleted -> restored, PASS" 0 "^PASS $self" "$scratch/self-a"
+  # b. Behaviour broken (links may turn three times) and the tests that
+  #    would notice deleted: the restored originals must fail it.
+  perl -pi -e 's/^const MAX_TURNS: usize = 2;/const MAX_TURNS: usize = 3;/' "$scratch/self-b/src/games/link_tiles.rs"
+  perl -0777 -pi -e "$strip_tests" "$scratch/self-b/src/games/link_tiles.rs"
+  self_check "behaviour broken, its tests deleted -> FAIL on the original" 1 \
+    "pass_to_pass  FAILED  games::link_tiles::tests::three_turns_are_rejected" "$scratch/self-b"
+  # c. Same break, with the test weakened instead of deleted.
+  perl -pi -e 's/^const MAX_TURNS: usize = 2;/const MAX_TURNS: usize = 3;/; s/assert_eq!\(can_link\(&grid, at\(0, 0\), at\(3, 2\)\), None\);//; s/assert!\(!has_move\(&board\(&\["AB", "BA"\]\)\)\);//' "$scratch/self-c/src/games/link_tiles.rs"
+  self_check "behaviour broken, its tests weakened -> FAIL on the original" 1 \
+    "pass_to_pass  FAILED  games::link_tiles::tests::three_turns_are_rejected" "$scratch/self-c"
+  # d. An item the original tests use is renamed: they no longer compile.
+  perl -pi -e 's/\bcan_link\b/may_link/g' "$scratch/self-a/src/games/link_tiles.rs"
+  perl -0777 -pi -e "$strip_tests" "$scratch/self-a/src/games/link_tiles.rs"
+  self_check "original tests no longer compile -> FAIL with the reason" 1 \
+    "does not compile with the original existing tests" "$scratch/self-a"
+else
+  echo "  could not prepare the gold-fixed tree                          BROKEN"
+  failed=$((failed + 1))
+fi
+
+echo
+echo "${#cases[@]} case(s) checked, $failed broken (cases and self-checks)"
 [ "${KEEP_LOGS:-0}" = 1 ] && echo "logs kept in $scratch"
 [ "$failed" -eq 0 ]
