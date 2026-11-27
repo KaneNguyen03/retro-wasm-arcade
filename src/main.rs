@@ -20,12 +20,39 @@ const GAP: f32 = 12.0;
 /// The shortest a full-width menu card can be and still fit its text beside
 /// the screen.
 const MIN_ROW_CARD: f32 = 172.0;
+/// Height of the text block under the screen of a tall menu card: title, two
+/// hint lines, then a row with BEST and PLAY that clears the hints.
+const TALL_TEXT: f32 = 140.0;
+/// A tall card whose screen would be lower than this goes without one.
+const MIN_SCREEN: f32 = 48.0;
+
+/// Height of the preview screen on a tall (screen on top) menu card of height
+/// `card_h`, or `None` when the card is too short to show one.
+fn tall_screen(card_h: f32) -> Option<f32> {
+    let h = card_h - TALL_TEXT - 14.0;
+    (h >= MIN_SCREEN).then_some(h)
+}
 /// Seconds the shutter takes to close, and again to open.
 const SHUTTER: f32 = 0.24;
 /// Seconds a finished game keeps animating before its panel drops in: long
 /// enough to watch the wreck, longer to enjoy a win.
 const LOSS_DELAY: f32 = 1.0;
 const WIN_DELAY: f32 = 1.7;
+/// Seconds the end panel ignores input once it starts to drop in, so that a
+/// key still being hammered from play (Space fires in three of the games)
+/// cannot dismiss it unread.
+const PANEL_GRACE: f32 = 0.3;
+
+/// Seconds since the end panel started to drop in; negative while the
+/// finished game is still playing out underneath.
+fn panel_shown(status: Status, age: f32) -> f32 {
+    age - if status == Status::Won { WIN_DELAY } else { LOSS_DELAY }
+}
+
+/// Whether the pause or end panel answers Space, Enter and its buttons.
+fn panel_listens(paused: bool, shown: f32) -> bool {
+    paused || shown > PANEL_GRACE
+}
 
 fn conf() -> macroquad::conf::Conf {
     macroquad::conf::Conf {
@@ -453,39 +480,42 @@ impl Hub {
             // Screen on the left of a wide card, on top of a tall one.
             let wide = rect.w / rect.h > 1.9;
             let screen = if wide {
-                Rect::new(rect.x + 14.0, rect.y + 14.0, (rect.h * 1.5).min(rect.w * 0.46), rect.h - 28.0)
+                Some(Rect::new(rect.x + 14.0, rect.y + 14.0, (rect.h * 1.5).min(rect.w * 0.46), rect.h - 28.0))
             } else {
-                Rect::new(rect.x + 14.0, rect.y + 14.0, rect.w - 28.0, rect.h - 136.0)
+                tall_screen(rect.h).map(|h| Rect::new(rect.x + 14.0, rect.y + 14.0, rect.w - 28.0, h))
             };
-            art::rrect(Rect::new(screen.x - 5.0, screen.y - 5.0, screen.w + 10.0, screen.h + 10.0), 9.0, pal::INK);
-            art::rrect(Rect::new(screen.x - 3.0, screen.y - 3.0, screen.w + 6.0, screen.h + 6.0), 7.0, shade(accent, 0.45));
-            let units = game.preview_height();
-            let view = View {
-                scale: ui.scale * screen.h / units,
-                offset: ui.offset + vec2(screen.x, screen.y) * ui.scale,
-            };
-            clip(Some(screen));
-            view.apply();
-            game.preview(self.clock + i as f32 * 1.7, units * screen.w / screen.h);
-            ui.apply();
-            // Glass: a soft sheen and shaded edges.
-            art::WORLD.quad_grad(
-                (screen.x, screen.y),
-                (screen.x + screen.w * 0.55, screen.y),
-                (screen.x + screen.w * 0.3, screen.bottom()),
-                (screen.x, screen.bottom()),
-                [alpha(pal::WHITE, 0.1), alpha(pal::WHITE, 0.02), alpha(pal::WHITE, 0.0), alpha(pal::WHITE, 0.05)],
-            );
-            art::vgrad(screen.x, screen.y, screen.w, 10.0, alpha(pal::INK, 0.45), alpha(pal::INK, 0.0));
-            art::vgrad(screen.x, screen.bottom() - 10.0, screen.w, 10.0, alpha(pal::INK, 0.0), alpha(pal::INK, 0.45));
-            clip(None);
+            if let Some(screen) = screen {
+                art::rrect(Rect::new(screen.x - 5.0, screen.y - 5.0, screen.w + 10.0, screen.h + 10.0), 9.0, pal::INK);
+                art::rrect(Rect::new(screen.x - 3.0, screen.y - 3.0, screen.w + 6.0, screen.h + 6.0), 7.0, shade(accent, 0.45));
+                let units = game.preview_height();
+                let view = View {
+                    scale: ui.scale * screen.h / units,
+                    offset: ui.offset + vec2(screen.x, screen.y) * ui.scale,
+                };
+                clip(Some(screen));
+                view.apply();
+                game.preview(self.clock + i as f32 * 1.7, units * screen.w / screen.h);
+                ui.apply();
+                // Glass: a soft sheen and shaded edges.
+                art::WORLD.quad_grad(
+                    (screen.x, screen.y),
+                    (screen.x + screen.w * 0.55, screen.y),
+                    (screen.x + screen.w * 0.3, screen.bottom()),
+                    (screen.x, screen.bottom()),
+                    [alpha(pal::WHITE, 0.1), alpha(pal::WHITE, 0.02), alpha(pal::WHITE, 0.0), alpha(pal::WHITE, 0.05)],
+                );
+                art::vgrad(screen.x, screen.y, screen.w, 10.0, alpha(pal::INK, 0.45), alpha(pal::INK, 0.0));
+                art::vgrad(screen.x, screen.bottom() - 10.0, screen.w, 10.0, alpha(pal::INK, 0.0), alpha(pal::INK, 0.45));
+                clip(None);
+            }
 
             // Text block and PLAY button.
             let lines = if self.touch_seen { game.touch_hint() } else { game.controls_hint() };
-            let (x, top, room) = if wide {
-                (screen.right() + 16.0, rect.y + 8.0, rect.right() - screen.right() - 30.0)
-            } else {
-                (rect.x + 16.0, screen.bottom() + 4.0, rect.w - 32.0)
+            let (x, top, room) = match screen {
+                Some(screen) if wide => (screen.right() + 16.0, rect.y + 8.0, rect.right() - screen.right() - 30.0),
+                Some(screen) => (rect.x + 16.0, screen.bottom() + 4.0, rect.w - 32.0),
+                // No screen: the text starts at the top of the card.
+                None => (rect.x + 16.0, rect.y + 8.0, rect.w - 32.0),
             };
             let title_size = fit(game.title(), 30.0, room - 34.0);
             text_shadow(game.title(), x, top + 32.0, title_size, accent);
@@ -506,8 +536,13 @@ impl Hub {
             } else {
                 let by = rect.bottom() - 22.0;
                 art::sparkle(vec2(x + 8.0, by - 7.0), 8.0, self.clock + i as f32, pal::YELLOW);
-                label(format_args!("BEST {best}"), |s| text(s, x + 22.0, by, 20.0, pal::YELLOW));
-                Rect::new(rect.right() - 16.0 - 118.0, rect.bottom() - 50.0, 118.0, 38.0)
+                let best_w = label(format_args!("BEST {best}"), |s| {
+                    text(s, x + 22.0, by, 20.0, pal::YELLOW);
+                    text_width(s, 20.0)
+                });
+                // On a narrow card the button gives way to a long score.
+                let play_w = (room - 22.0 - best_w - 14.0).clamp(72.0, 118.0);
+                Rect::new(rect.right() - 16.0 - play_w, rect.bottom() - 46.0, play_w, 36.0)
             };
             // The whole card starts the game, so the button lights with it.
             let play = Button::new(play, "PLAY", accent);
@@ -602,9 +637,7 @@ impl Hub {
         let mut restart = false;
         let mut leave = false;
         let panel_w = 380.0f32.min(w - 32.0);
-        let shown = session.outcome.as_ref().map_or(0.0, |o| {
-            o.age - if o.status == Status::Won { WIN_DELAY } else { LOSS_DELAY }
-        });
+        let shown = session.outcome.as_ref().map_or(0.0, |o| panel_shown(o.status, o.age));
         let panel_up = session.paused || shown > 0.0;
         let drop = if session.paused { 0.0 } else { (1.0 - ease_back(shown / 0.4)) * 120.0 };
         let panel = Rect::new((w - panel_w) / 2.0, h / 2.0 - 140.0 - drop, panel_w, 280.0);
@@ -618,7 +651,7 @@ impl Hub {
         );
         if session.paused || session.outcome.is_some() {
             // The panel only answers once it has landed.
-            if session.paused || shown > 0.3 {
+            if panel_listens(session.paused, shown) {
                 let confirm = !busy && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter));
                 if (pointer.pressed && primary.hovered(pointer.pos)) || confirm {
                     if session.paused {
@@ -736,11 +769,13 @@ impl Hub {
             if won {
                 // Turning rays and falling confetti behind the panel.
                 let hub = vec2(cx, h / 2.0);
+                clip(Some(Rect::new(0.0, HUD_HEIGHT, w, h - HUD_HEIGHT)));
                 for i in 0..12 {
                     let a = self.clock * 0.5 + i as f32 * TAU / 12.0;
                     let f = art::Frame::new(hub, a, w.max(h));
                     f.tri((0.0, 0.0), (1.0, -0.09), (1.0, 0.09), alpha(pal::YELLOW, 0.045 * rise));
                 }
+                clip(None);
                 if (self.clock * 30.0) as u32 % 2 == 0 {
                     let color = [pal::YELLOW, pal::CYAN, pal::MAGENTA, pal::GREEN][rnd_index(4)];
                     self.confetti.shards(vec2(rnd(0.0, w), HUD_HEIGHT), color, 1, 120.0);
@@ -819,6 +854,88 @@ impl Hub {
         } else if restart {
             self.start(index);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hub's virtual size for a window of `sw` x `sh` pixels, as `View::ui` computes it.
+    fn ui_size(sw: f32, sh: f32) -> (f32, f32) {
+        let scale = sw.min(sh) / UI_SHORT_SIDE;
+        (sw / scale, sh / scale)
+    }
+
+    fn cards(sw: f32, sh: f32) -> (Vec<Rect>, f32, f32) {
+        let (w, h) = ui_size(sw, sh);
+        ((0..5).map(|i| card_rect(i, 5, w, h)).collect(), w, h)
+    }
+
+    fn columns(cards: &[Rect]) -> usize {
+        cards.iter().filter(|c| (c.y - cards[0].y).abs() < 0.5).count()
+    }
+
+    #[test]
+    fn menu_cards_never_overlap_and_stay_on_screen_at_any_shape() {
+        // From 2.5:1 landscape through square to 1:2.5 portrait.
+        let mut shapes: Vec<(f32, f32)> = (0..=96).map(|i| (640.0 + i as f32 * 10.0, 640.0)).collect();
+        shapes.extend((0..=96).map(|i| (640.0, 640.0 + i as f32 * 10.0)));
+        shapes.extend([(390.0, 844.0), (844.0, 390.0), (768.0, 1024.0), (1024.0, 768.0), (1280.0, 720.0)]);
+        for (sw, sh) in shapes {
+            let (cards, w, h) = cards(sw, sh);
+            for (i, a) in cards.iter().enumerate() {
+                assert!(a.x >= 0.0 && a.right() <= w + 0.01, "{sw}x{sh}: card {i} leaves the sides");
+                assert!(a.y >= MENU_HEADER - 0.01 && a.bottom() <= h + 0.01, "{sw}x{sh}: card {i} leaves the top or bottom");
+                assert!(a.w >= 250.0 && a.h >= 150.0, "{sw}x{sh}: card {i} is {}x{}", a.w, a.h);
+                for (j, b) in cards.iter().enumerate().skip(i + 1) {
+                    assert!(a.intersect(*b).is_none(), "{sw}x{sh}: cards {i} and {j} overlap");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn menu_uses_one_column_on_phones_and_two_on_an_upright_tablet() {
+        assert_eq!(columns(&cards(390.0, 844.0).0), 1, "phone portrait");
+        // Five full-width rows would be under MIN_ROW_CARD tall here.
+        assert_eq!(columns(&cards(768.0, 1024.0).0), 2, "tablet portrait");
+        assert_eq!(columns(&cards(700.0, 760.0).0), 2, "near-square portrait");
+        assert_eq!(columns(&cards(844.0, 390.0).0), 3, "phone landscape");
+        assert_eq!(columns(&cards(1280.0, 720.0).0), 3, "desktop");
+    }
+
+    #[test]
+    fn tall_cards_keep_the_hints_clear_of_the_play_button() {
+        // Offsets from the card's bottom edge, as `Hub::menu` lays them out:
+        // the text block starts 4 under the screen, the second hint line has
+        // its baseline 72 below that, and PLAY starts 46 above the bottom.
+        for card_h in [203.0, 240.0, 260.0, 300.0] {
+            let screen_h = tall_screen(card_h).expect("tall enough for a screen");
+            assert!(screen_h >= MIN_SCREEN);
+            let hint_baseline = 14.0 + screen_h + 4.0 + 72.0;
+            let play_top = card_h - 46.0;
+            assert!(hint_baseline + 6.0 <= play_top, "{card_h}: hint at {hint_baseline}, PLAY at {play_top}");
+        }
+        // The 2x3 grid of a square window has cards too short for a screen.
+        let (cards, _, _) = cards(720.0, 720.0);
+        assert_eq!(tall_screen(cards[0].h), None);
+        // Without a screen the same block starts 8 from the top.
+        assert!(8.0 + 72.0 + 6.0 <= cards[0].h - 46.0);
+    }
+
+    #[test]
+    fn end_panel_ignores_input_until_it_has_dropped_in() {
+        // Space pressed on the frame the game ends, and all through the
+        // delay, must not restart: the panel is not listening yet.
+        for (status, delay) in [(Status::Lost, LOSS_DELAY), (Status::Won, WIN_DELAY)] {
+            for age in [0.0, 0.5 * delay, delay, delay + PANEL_GRACE - 0.01] {
+                assert!(!panel_listens(false, panel_shown(status, age)), "{status:?} at {age} s");
+            }
+            assert!(panel_listens(false, panel_shown(status, delay + PANEL_GRACE + 0.01)));
+        }
+        // The pause panel has no delay.
+        assert!(panel_listens(true, 0.0));
     }
 }
 

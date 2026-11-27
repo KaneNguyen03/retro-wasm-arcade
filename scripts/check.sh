@@ -11,6 +11,7 @@
 #            secret-looking strings), every game has tests and is registered,
 #            clippy for the native and wasm targets
 #   test     cargo test (game rules, plus the contract every game must meet)
+#            and scripts/test-deploy.sh (deploy.sh against a fake wrangler)
 #   build    trunk build --release, into dist/, and the wasm size budget
 #   browser  tools/harness/check.js: menu and every game in headless Chromium
 #            at four screen sizes; report in harness-out/index.html
@@ -136,7 +137,9 @@ step_lint() {
 }
 
 step_test() {
-  cargo test
+  cargo test || return 1
+  # deploy.sh against a fake wrangler: no network, nothing is deployed.
+  scripts/test-deploy.sh
 }
 
 step_build() {

@@ -53,8 +53,16 @@ cargo test
 ```
 
 The tests run natively and cover the link-tiles path rule (straight, one turn,
-two turns, three turns rejected, outer ring, blocked) and the rules of the
-other four games.
+two turns, three turns rejected, outer ring, blocked), the rules of the
+other four games, the menu grid at every window shape and the timing of the
+game-over panel.
+
+```sh
+scripts/test-deploy.sh
+```
+
+runs `scripts/deploy.sh` against a fake wrangler: no network, nothing is
+deployed. `scripts/check.sh` and Jenkins run both.
 
 ## Check everything
 
@@ -169,8 +177,8 @@ Workers request quota does not apply.
 ### CI/CD with Jenkins
 
 The `Jenkinsfile` checks the toolchain, then runs the steps of
-`scripts/check.sh` as stages (lint, `cargo test`, `trunk build --release`,
-browser check), and on `main` only calls `scripts/deploy.sh --skip-build`,
+`scripts/check.sh` as stages (lint, `cargo test` and
+`scripts/test-deploy.sh`, `trunk build --release`, browser check), and on `main` only calls `scripts/deploy.sh --skip-build`,
 the same deploy path as above, followed by
 `scripts/check-live.sh --match-dist`: both production URLs must serve the
 wasm that was just built, as `application/wasm`.
@@ -259,6 +267,7 @@ scripts/check.sh         the one check: lint, tests, build, browser check
 scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
 scripts/deploy.sh        build and deploy to Cloudflare Pages
+scripts/test-deploy.sh   tests deploy.sh against a fake wrangler
 cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader
