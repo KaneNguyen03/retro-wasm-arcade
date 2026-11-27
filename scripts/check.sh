@@ -7,8 +7,9 @@
 #   scripts/check.sh --only browser  one step: lint, test, build or browser
 #
 # Steps, in order:
-#   lint     shell and JavaScript syntax, the guardrails (no asset files, no
-#            secret-looking strings), every game has tests and is registered,
+#   lint     shell and JavaScript syntax, the guardrails (no images, fonts and
+#            sounds only in assets/ with a licence, no secret-looking strings)
+#            and their self-test, every game has tests and is registered,
 #            clippy for the native and wasm targets
 #   test     cargo test (game rules, plus the contract every game must meet)
 #            and scripts/test-deploy.sh (deploy.sh against a fake wrangler)
@@ -107,8 +108,10 @@ step_lint() {
     bad=1
   fi
 
-  # The zero-asset rule and the scan for secret-looking strings.
+  # The asset rule and the scan for secret-looking strings, and the
+  # guardrail's own tests (odd file names, include_bytes!, licences).
   scripts/guardrails.sh || bad=1
+  scripts/test-guardrails.sh || bad=1
 
   # Every game file has its own tests and is in the list the hub reads.
   local id

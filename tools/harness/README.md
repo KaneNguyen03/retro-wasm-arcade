@@ -60,7 +60,8 @@ one with `--glow 1` gives the cost of the pass in frame time.
 **Sound.** The menu checks audio is still locked before any input
 (`window.arcadeAudio.state` is `locked`, nothing played). After a game's
 scripted player has scored, audio must be unlocked by that input
-(`running`) and effects must have been played. After the reload, a press on
+(`running`), effects must have been played, and the music loop (built a
+bar a frame once audio is unlocked) must be playing. After the reload, a press on
 the speaker button must store "effects only" in localStorage and the
 setting must survive another reload. Nothing checks what it sounds like.
 

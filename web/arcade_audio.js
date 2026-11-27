@@ -1,11 +1,14 @@
 // miniquad plugin: plays the clips that src/sound.rs synthesises, with Web Audio.
 // Rust side: src/sound.rs.
 //
-// The wasm hands over every clip once at start-up (mono float samples), then
-// asks for plays by clip id. Browsers only let a page make sound after the
-// player has interacted with it, so the AudioContext is created and resumed
-// inside the first click, tap or key press (and again after the tab or the
-// system suspended it). Until then plays are dropped, silently.
+// The wasm hands over the effects at start-up (mono float samples) and the
+// music loop a few frames after audio is unlocked, then asks for plays by
+// clip id. Browsers only let a page make sound after the player has
+// interacted with it, so the AudioContext is created, and resumed, inside the
+// event handler of a click, tap or key press itself, never later in a frame
+// (iOS Safari only honours resume() there, and only for touchend and click).
+// Every such event tries again while the context is not running. Until it
+// runs, or if it never does, plays are dropped and the game goes on silent.
 //
 // `window.arcadeAudio` reports what happened, for the browser check:
 //   state    "locked" until the first gesture, then the AudioContext state
@@ -13,6 +16,7 @@
 //   played   effects started so far
 //   effects  effects are on
 //   music    the music loop is on (it plays once the context runs)
+//   playing  the music loop is playing now (built, unlocked and switched on)
 (function () {
   "use strict";
   // Effects at once; more are dropped. Keeps a burst from clipping.
@@ -20,7 +24,7 @@
   var EFFECTS_GAIN = 0.55;
   var MUSIC_GAIN = 0.32;
 
-  var status = { state: "locked", played: 0, effects: true, music: false };
+  var status = { state: "locked", played: 0, effects: true, music: false, playing: false };
   var ctx = null;
   var effectsBus = null;
   var musicBus = null;
@@ -68,10 +72,14 @@
   function refresh() {
     status.state = ctx ? ctx.state : status.state;
     syncMusic();
+    status.playing = musicNode !== null;
   }
 
   // Runs inside a user gesture: the only place a browser lets audio start.
   function unlock() {
+    if (running()) {
+      return;
+    }
     if (!ctx) {
       var Context = window.AudioContext || window.webkitAudioContext;
       if (!Context) {
@@ -91,19 +99,23 @@
       musicBus.gain.value = MUSIC_GAIN;
       musicBus.connect(ctx.destination);
       ctx.onstatechange = refresh;
+    }
+    try {
       // iOS Safari unlocks only once something has played in a gesture.
       var blank = ctx.createBufferSource();
       blank.buffer = ctx.createBuffer(1, 1, 22050);
       blank.connect(ctx.destination);
       blank.start(0);
-    }
-    if (ctx.state !== "running" && ctx.resume) {
-      ctx.resume().then(refresh, function () {});
+      if (ctx.resume) {
+        ctx.resume().then(refresh, refresh);
+      }
+    } catch (e) {
+      /* stays suspended: the game plays on without sound */
     }
     refresh();
   }
 
-  ["pointerdown", "mousedown", "touchend", "keydown"].forEach(function (type) {
+  ["pointerdown", "mousedown", "touchend", "click", "keydown"].forEach(function (type) {
     window.addEventListener(type, unlock, true);
   });
   // Stop the music in a hidden tab; the next gesture or showing it resumes.
@@ -123,6 +135,13 @@
       // Copy: the wasm frees its buffer, and its memory may move.
       var samples = new Float32Array(wasm_memory.buffer, ptr, len).slice();
       clips[id] = { samples: samples, rate: rate, buffer: null };
+      if (id === musicId && ctx) {
+        refresh();
+      }
+    };
+    // 1 once the AudioContext runs: the wasm then builds the music loop.
+    importObject.env.arcade_audio_unlocked = function () {
+      return running() ? 1 : 0;
     };
     importObject.env.arcade_audio_play = function (id, volume, rate) {
       if (!status.effects || !running() || voices >= MAX_VOICES) {

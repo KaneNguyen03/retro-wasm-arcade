@@ -221,19 +221,28 @@ fn render(len: f32, cutoff: f32, tones: &[Tone]) -> Vec<f32> {
     for &tone in tones {
         add(&mut out, tone, &mut noise);
     }
+    low_pass(&mut out, cutoff, &mut 0.0);
+    fade_out(&mut out);
+    out
+}
+
+/// A one-pole low-pass at `cutoff` Hz, then a clamp to -1..1. `y` is the
+/// filter's state, carried from the previous block of the same clip.
+fn low_pass(out: &mut [f32], cutoff: f32, y: &mut f32) {
     let a = 1.0 - (-TAU * cutoff / RATE_F).exp();
-    let mut y = 0.0;
-    for s in &mut out {
-        y += a * (*s - y);
+    for s in out {
+        *y += a * (*s - *y);
         *s = y.clamp(-1.0, 1.0);
     }
-    // A few milliseconds of fade at the end, so no clip ends on a click.
+}
+
+/// A few milliseconds of fade at the end, so no clip ends on a click.
+fn fade_out(out: &mut [f32]) {
     let fade = (0.004 * RATE_F) as usize;
     let n = out.len();
     for i in 0..fade.min(n) {
         out[n - 1 - i] *= i as f32 / fade as f32;
     }
-    out
 }
 
 /// Frequency of a note, in semitones from A4 (440 Hz).
@@ -342,43 +351,90 @@ pub fn music_seconds() -> f32 {
     BARS as f32 * 4.0 * 60.0 / BPM
 }
 
-/// The music loop: a soft bass line, a quiet arpeggio and a tick of hats over
-/// eight bars of A minor, F, C, G. Every note ends inside the loop, so it
-/// repeats without a seam.
-fn music() -> Vec<f32> {
+/// Samples in one bar of the music loop.
+fn bar_samples() -> usize {
+    (music_seconds() * RATE_F) as usize / BARS
+}
+
+/// The music loop is built one bar at a time, one bar a frame, and only once
+/// audio has been unlocked: synthesising all of it at start-up delayed the
+/// first frame by tens of milliseconds. Every note ends inside its bar, so
+/// bars are independent apart from the low-pass filter, whose state is
+/// carried from bar to bar.
+#[derive(Default)]
+struct MusicBuild {
+    samples: Vec<f32>,
+    bar: usize,
+    filter: f32,
+}
+
+impl MusicBuild {
+    /// Synthesises the next bar; returns the whole loop after the last one.
+    fn step(&mut self) -> Option<Vec<f32>> {
+        if self.bar >= BARS {
+            return None;
+        }
+        let mut block = music_bar(self.bar);
+        low_pass(&mut block, 5000.0, &mut self.filter);
+        self.samples.extend_from_slice(&block);
+        self.bar += 1;
+        if self.bar < BARS {
+            return None;
+        }
+        fade_out(&mut self.samples);
+        Some(std::mem::take(&mut self.samples))
+    }
+}
+
+/// One bar of the music loop, unfiltered: a soft bass line, a quiet
+/// arpeggio and a tick of hats over A minor, F, C, G (two bars each).
+fn music_bar(bar: usize) -> Vec<f32> {
     use Wave::*;
     let beat = 60.0 / BPM;
     let sixteenth = beat / 4.0;
     // Chord roots in semitones from A4, and the chord's shape.
     let chords: [(i32, [i32; 3]); 4] = [(-12, [0, 3, 7]), (-16, [0, 4, 7]), (-9, [0, 4, 7]), (-14, [0, 4, 7])];
     let mut tones = Vec::new();
-    for bar in 0..BARS {
-        let (root, shape) = chords[(bar / 2) % 4];
-        let t0 = bar as f32 * 4.0 * beat;
-        // Bass: root and octave in eighths, ducking on the off-beats.
-        for e in 0..8 {
-            let n = if e % 4 == 3 { root - 12 + 7 } else { root - 12 };
-            let volume = if e % 2 == 0 { 0.34 } else { 0.22 };
-            tones.push(Tone::new(Triangle, note(n), note(n), t0 + e as f32 * beat / 2.0, beat / 2.0 * 0.9, volume).curve(0.7));
-        }
-        // Arpeggio: chord tones up and down an octave, in sixteenths.
-        let pattern = [0, 1, 2, 1, 0, 1, 2, 3, 0, 1, 2, 1, 0, 2, 3, 2];
-        for (s, &p) in pattern.iter().enumerate() {
-            let n = root + 12 + if p == 3 { 12 } else { shape[p] };
-            let accent = if s % 4 == 0 { 0.075 } else { 0.05 };
-            tones.push(Tone::new(Pulse(0.25), note(n), note(n), t0 + s as f32 * sixteenth, sixteenth * 0.85, accent).curve(2.2));
-        }
-        // A slow lead on the second bar of each chord.
-        if bar % 2 == 1 {
-            let n = root + 24 + shape[2];
-            tones.push(Tone::new(Sine, note(n), note(n), t0, beat * 3.6, 0.06).attack(0.08).vibrato(0.008, 5.0).curve(0.8));
-        }
-        // Hats on the off-beats.
-        for b in 0..4 {
-            tones.push(Tone::new(Noise, 9000.0, 9000.0, t0 + (b as f32 + 0.5) * beat, 0.04, 0.05).curve(3.0));
+    let (root, shape) = chords[(bar / 2) % 4];
+    // Bass: root and octave in eighths, ducking on the off-beats.
+    for e in 0..8 {
+        let n = if e % 4 == 3 { root - 12 + 7 } else { root - 12 };
+        let volume = if e % 2 == 0 { 0.34 } else { 0.22 };
+        tones.push(Tone::new(Triangle, note(n), note(n), e as f32 * beat / 2.0, beat / 2.0 * 0.9, volume).curve(0.7));
+    }
+    // Arpeggio: chord tones up and down an octave, in sixteenths.
+    let pattern = [0, 1, 2, 1, 0, 1, 2, 3, 0, 1, 2, 1, 0, 2, 3, 2];
+    for (s, &p) in pattern.iter().enumerate() {
+        let n = root + 12 + if p == 3 { 12 } else { shape[p] };
+        let accent = if s % 4 == 0 { 0.075 } else { 0.05 };
+        tones.push(Tone::new(Pulse(0.25), note(n), note(n), s as f32 * sixteenth, sixteenth * 0.85, accent).curve(2.2));
+    }
+    // A slow lead on the second bar of each chord.
+    if bar % 2 == 1 {
+        let n = root + 24 + shape[2];
+        tones.push(Tone::new(Sine, note(n), note(n), 0.0, beat * 3.6, 0.06).attack(0.08).vibrato(0.008, 5.0).curve(0.8));
+    }
+    // Hats on the off-beats.
+    for b in 0..4 {
+        tones.push(Tone::new(Noise, 9000.0, 9000.0, (b as f32 + 0.5) * beat, 0.04, 0.05).curve(3.0));
+    }
+    let mut out = vec![0.0; bar_samples()];
+    let mut noise = crate::sound::Noise(0x9e37_79b9 ^ bar as u32);
+    for tone in tones {
+        add(&mut out, tone, &mut noise);
+    }
+    out
+}
+
+/// The whole loop at once, for tests.
+#[cfg(test)]
+fn music() -> Vec<f32> {
+    let mut build = MusicBuild::default();
+    loop {
+        if let Some(samples) = build.step() {
+            return samples;
         }
     }
-    render(music_seconds(), 5000.0, &tones)
 }
 
 // ---------------------------------------------------------------------------
@@ -399,6 +455,7 @@ mod js {
         pub fn arcade_audio_load(id: u32, samples: *const f32, len: u32, rate: u32);
         pub fn arcade_audio_play(id: u32, volume: f32, rate: f32);
         pub fn arcade_audio_setting(effects: u32, music: u32, music_id: u32);
+        pub fn arcade_audio_unlocked() -> u32;
     }
 }
 
@@ -408,6 +465,8 @@ thread_local! {
     /// event (a fast-forwarded test, five drones at once) plays it once.
     static LAST: RefCell<[f64; ALL.len()]> = const { RefCell::new([-1.0; ALL.len()]) };
     static PLAYED: Cell<u32> = const { Cell::new(0) };
+    /// The music loop while it is being built, `None` once it is loaded.
+    static MUSIC_BUILD: RefCell<Option<MusicBuild>> = RefCell::new(Some(MusicBuild::default()));
 }
 
 /// Shortest gap between two plays of the same effect, in seconds.
@@ -429,15 +488,38 @@ fn send_setting() {
     let _ = (effects, music, MUSIC);
 }
 
-/// Synthesises every clip, hands them to the page and applies the stored
-/// setting. Call once at start-up.
+/// Synthesises the effects, hands them to the page and applies the stored
+/// setting. Call once at start-up. The music comes later, from `update`.
 pub fn init() {
     SETTING.with(|s| s.set(Setting::from_stored(store_get(SETTING_KEY))));
     for (i, &sfx) in ALL.iter().enumerate() {
         load(i as u32, &effect(sfx));
     }
-    load(MUSIC, &music());
     send_setting();
+}
+
+/// Whether the page has unlocked audio (a click, tap or key has happened and
+/// the browser let the AudioContext run). Always false in native builds.
+fn unlocked() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    let unlocked = unsafe { js::arcade_audio_unlocked() } != 0;
+    #[cfg(not(target_arch = "wasm32"))]
+    let unlocked = false;
+    unlocked
+}
+
+/// Call once a frame: once audio is unlocked and music is wanted, builds
+/// the music loop one bar a frame and hands it to the page when complete.
+pub fn update() {
+    if setting() != Setting::All || !unlocked() {
+        return;
+    }
+    let done = MUSIC_BUILD.with(|b| b.borrow_mut().as_mut().and_then(MusicBuild::step));
+    if let Some(samples) = done {
+        MUSIC_BUILD.with(|b| *b.borrow_mut() = None);
+        load(MUSIC, &samples);
+    }
 }
 
 /// Hands one clip to the page (native builds have nowhere to play it).
@@ -533,6 +615,17 @@ mod tests {
             // Ends on silence: no click when it stops.
             assert!(clip.last().unwrap().abs() < 1e-3, "{sfx:?} ends on {}", clip.last().unwrap());
         }
+    }
+
+    #[test]
+    fn the_music_is_built_one_bar_a_step() {
+        let mut build = MusicBuild::default();
+        for bar in 0..BARS - 1 {
+            assert!(build.step().is_none(), "finished early at bar {bar}");
+        }
+        let clip = build.step().expect("done after the last bar");
+        assert_eq!(clip.len(), bar_samples() * BARS);
+        assert!(build.step().is_none());
     }
 
     #[test]

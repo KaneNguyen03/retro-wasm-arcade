@@ -485,6 +485,8 @@ impl Hub {
         self.clock += dt;
         // Glow: draw this frame into the scene target, or straight out.
         post::begin(get_frame_time());
+        // Builds the music loop a bar a frame once audio is unlocked.
+        sound::update();
         prepare_fonts();
         let (ui, w, h) = View::ui();
         let mut pointer = self.read_pointer(&ui);

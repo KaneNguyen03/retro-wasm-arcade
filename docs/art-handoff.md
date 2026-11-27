@@ -76,7 +76,8 @@ source. What is missing is verification and review, not code.
   composite that adds the light back and darkens the corners (vignette).
   Tunables are the constants at the top of the file. It switches itself off
   for the session when, after 2 s of warm-up, a 2 s window averages under
-  40 fps; key **G** or the sun button on the menu toggles it (kept in
+  40 fps (a frame longer than 0.25 s counts as 0.25 s, so a tab coming back
+  does not trip it and a 4 fps device still does); key **G** or the sun button on the menu toggles it (kept in
   localStorage as `fx.glow_off`); `?glow=0|1` pins it for tests. With glow
   on, `common::clip` flips its scissor rectangle, because a render target's
   first row is at the top and the canvas's at the bottom.
@@ -98,9 +99,13 @@ source. What is missing is verification and review, not code.
   Every rung holds all of ASCII in one atlas texture; a finer ladder up to
   96 px overflowed the GPU's texture limit on a tablet, so keep it short.
 - **Sound** (`src/sound.rs`, `web/arcade_audio.js`): ten effects and a
-  17.8 s music loop, synthesised sfxr-style at start-up into float samples
-  and played by Web Audio through a miniquad plugin. Audio unlocks on the
-  first click, tap or key. The speaker button (menu corner and HUD) or key
+  17.8 s music loop, synthesised sfxr-style into float samples and played
+  by Web Audio through a miniquad plugin. The effects are built at start-up
+  (about 7 ms natively); the music (about 44 ms) only once audio is
+  unlocked, one bar a frame (`sound::update`). Audio unlocks inside the
+  event handler of the first click, tap or key (resume() is honoured there
+  on iOS Safari); a context that stays suspended just leaves the game
+  silent. The speaker button (menu corner and HUD) or key
   **M** cycles music and effects, effects only, silent; kept in localStorage
   as `audio.mode`. The hub plays menu move/select/back, score and bonus (from
   the score going up), win and lose; `Fx::explosion` plays a bang sized to

@@ -15,7 +15,13 @@ Everything else stays code: no images, no video, no sprites, no icons, no
 `scripts/guardrails.sh` (the lint step of `scripts/check.sh`) enforces this:
 it fails on an image or video file outside `docs/`, a font or sound outside
 its folder, a folder without a licence file, any other kind of file in those
-folders, and anything else under `assets/`.
+folders, anything else under `assets/`, and an `include_bytes!` or
+`include_str!` in Rust that is not a plain path into `assets/fonts/` or
+`assets/sounds/`. It reads file names NUL-separated and unquoted, so a name
+with non-ASCII characters or a newline is checked like any other.
+`scripts/test-guardrails.sh` runs it against throwaway repositories with
+such names (the lint step runs both); add a case there when you change a
+rule.
 
 ## Adding one
 
