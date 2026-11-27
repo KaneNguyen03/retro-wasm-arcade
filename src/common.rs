@@ -178,8 +178,25 @@ const FONT_BYTES: &[u8] = include_bytes!("../assets/fonts/Oxanium-Bold.ttf");
 /// for; every text size is scaled by this so that they still fit.
 const TEXT_SCALE: f32 = 0.86;
 
-/// Largest glyph size rasterised, in logical pixels; bigger text is scaled up.
-const MAX_GLYPH: f32 = 96.0;
+/// The glyph sizes that are ever rasterised, in logical pixels, about 12%
+/// apart: text is drawn from the nearest one, so it is never scaled by more
+/// than about 6%. Every size holds all of printable ASCII in macroquad's one
+/// atlas texture, which must stay under the GPU's texture size limit (a
+/// finer ladder up to 96 px overflowed it on a tablet), so do not add rungs
+/// lightly. Bigger text is scaled up from the top rung.
+const GLYPH_LADDER: [u16; 20] = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 25, 28, 32, 36, 40, 45, 51, 58, 66];
+
+/// The rung of `GLYPH_LADDER` nearest to `px`, by ratio.
+fn glyph_size(px: f32) -> u16 {
+    GLYPH_LADDER
+        .iter()
+        .copied()
+        .min_by(|&a, &b| {
+            let off = |s: u16| (px / s as f32).ln().abs();
+            off(a).total_cmp(&off(b))
+        })
+        .unwrap_or(16)
+}
 
 /// Loads the display font. Call once, before the first frame; until then (and
 /// in native tests) text uses macroquad's built-in font.
@@ -216,12 +233,10 @@ pub fn prepare_fonts() {
 /// passes its resting size so that scaling it does not fill the atlas.
 fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
     // Rasterise at the on-screen size (macroquad applies the DPI factor
-    // itself), in steps of 2 px (4 px above 32) and capped at MAX_GLYPH to
-    // keep the atlas small, then scale to the requested world size.
+    // itself), on the rung of GLYPH_LADDER nearest to it, then scale to the
+    // requested world size.
     let size = size * TEXT_SCALE;
-    let px = raster * TEXT_SCALE * VIEW_SCALE.with(|s| s.get());
-    let step = if px > 32.0 { 4.0 } else { 2.0 };
-    let wanted = ((px / step).round() * step).clamp(8.0, MAX_GLYPH) as u16;
+    let wanted = glyph_size(raster * TEXT_SCALE * VIEW_SCALE.with(|s| s.get()));
     let font_size = FONT_SIZES.with(|sizes| {
         let mut sizes = sizes.borrow_mut();
         if sizes.ready.contains(&wanted) {
@@ -713,5 +728,22 @@ impl HighScore {
         self.best = score;
         store::set(&self.key, score.min(i32::MAX as u32) as i32);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glyphs_come_from_a_short_ladder_within_seven_percent_of_the_wanted_size() {
+        for i in 0..=580 {
+            let px = 8.0 + i as f32 * 0.1;
+            let s = glyph_size(px) as f32;
+            assert!((px / s - 1.0).abs() < 0.07, "{px} px drawn from {s}");
+        }
+        assert_eq!(glyph_size(3.0), 8);
+        assert_eq!(glyph_size(400.0), 66);
+        assert!(GLYPH_LADDER.windows(2).all(|w| w[0] < w[1]));
     }
 }

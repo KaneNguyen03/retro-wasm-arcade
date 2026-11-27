@@ -83,9 +83,11 @@ source. What is missing is verification and review, not code.
 - **Font**: Oxanium Bold (`assets/fonts/`, SIL OFL, credited in the README),
   built into the wasm and loaded by `common::load_font` before the first
   frame. Every text size is multiplied by `TEXT_SCALE` (0.86) so it takes
-  about the room the old built-in font took. Glyphs are rasterised at the
-  on-screen size up to `MAX_GLYPH` (96 px) in 2 px steps, 4 px above 32, by
-  `prepare_fonts` at the start of a frame, as before.
+  about the room the old built-in font took. Glyphs are rasterised by
+  `prepare_fonts` at the start of a frame, as before, at the rung of
+  `GLYPH_LADDER` (8 to 66 px, about 12% apart) nearest the on-screen size.
+  Every rung holds all of ASCII in one atlas texture; a finer ladder up to
+  96 px overflowed the GPU's texture limit on a tablet, so keep it short.
 - **Sound** (`src/sound.rs`, `web/arcade_audio.js`): ten effects and a
   17.8 s music loop, synthesised sfxr-style at start-up into float samples
   and played by Web Audio through a miniquad plugin. Audio unlocks on the
