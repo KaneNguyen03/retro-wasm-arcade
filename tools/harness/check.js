@@ -355,6 +355,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.frames(4);
     await d.press("tab_profile", 2);
     await d.until((a) => a.section === "profile", 20);
+    // The tab switches at the end of a frame: wait for one drawn with Profile.
+    await d.frames(3);
     await d.press("nickname", 2);
     // The prompt is answered by the dialog handler; the name arrives a frame later.
     await d.frames(6);

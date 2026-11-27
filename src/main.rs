@@ -234,7 +234,8 @@ impl Hub {
             screen: Screen::Menu,
             transition: None,
             taps: Taps::default(),
-            touch_seen: false,
+            // A phone or tablet gets touch hints and the pad from the start.
+            touch_seen: device::coarse_pointer(),
             clock: 0.0,
             contacts: Vec::with_capacity(8),
             hud: String::with_capacity(64),

@@ -307,8 +307,14 @@ impl Lobby {
         let slide = if reduced { 0.0 } else { (1.0 - ease_out((self.switch_age / 0.28).min(1.0))) * 28.0 };
         let dir = if self.section.index() >= self.from.index() { 1.0 } else { -1.0 };
         let origin = vec2(area.x + slide * dir, area.y - offset);
+        // Content scrolls under the bars: it only reacts to presses that
+        // start and stay inside its area.
+        let mut content = under;
+        if !area.contains(content.pos) || content.start.is_some_and(|s| !area.contains(s)) {
+            content.enabled = false;
+        }
         let chosen = match self.section {
-            Section::Games => self.games(cx, &under, area, origin),
+            Section::Games => self.games(cx, &content, area, origin),
             Section::Ranking => {
                 self.ranking(cx, area, origin);
                 None
@@ -318,7 +324,7 @@ impl Lobby {
                 None
             }
             Section::Profile => {
-                self.profile(cx, &under, area, origin);
+                self.profile(cx, &content, area, origin);
                 None
             }
         };
@@ -466,8 +472,10 @@ impl Lobby {
         let reduced = reduced_motion();
         let mut chosen = None;
         let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
-        // Only what is wholly in view takes taps and is reported to tests.
+        // Buttons are reported to tests only when wholly in view; cards by
+        // the part in view, when at least a fingertip of it shows.
         let visible = |r: Rect| r.y >= area.y - 0.5 && r.bottom() <= area.bottom() + 0.5;
+        let shown = |r: Rect| r.intersect(area).filter(|v| v.h >= ui::MIN_TARGET);
         let preview_t = |i: usize| if reduced { 2.0 + i as f32 * 1.7 } else { cx.clock + i as f32 * 1.7 };
 
         // Featured.
@@ -507,11 +515,11 @@ impl Lobby {
         } else {
             Rect::new(f.right() - 16.0 - play_w, f.bottom() - 66.0, play_w, 50.0)
         };
-        if visible(f) {
+        if visible(play) {
             harness::target("featured", play, cx.ui.scale);
         }
-        let tapped_screen = taps.tapped(screen) && visible(f);
-        if ui::button(taps, play, tr(S::Play), accent, Look::Primary) && visible(f) || tapped_screen {
+        let tapped_screen = taps.tapped(screen);
+        if ui::button(taps, play, tr(S::Play), accent, Look::Primary) || tapped_screen {
             chosen = Some(fi);
         }
 
@@ -536,8 +544,8 @@ impl Lobby {
             let hot = taps.over(r) && !cx.touch;
             if i == cx.games.len() {
                 self.card_game(cx, r, held, hot);
-                if visible(r) {
-                    harness::target("tien_len", r, cx.ui.scale);
+                if let Some(v) = shown(r) {
+                    harness::target("tien_len", v, cx.ui.scale);
                 }
                 if taps.tapped(r) {
                     sound::play(Sfx::Back);
@@ -579,8 +587,8 @@ impl Lobby {
                 let size = ui::fit(s, 15.0, r2.w - 44.0);
                 text(s, r2.x + 30.0, screen.bottom() + 57.0, size, alpha(ink::GOLD, 0.9))
             });
-            if visible(r) {
-                harness::target(game.id(), r, cx.ui.scale);
+            if let Some(v) = shown(r) {
+                harness::target(game.id(), v, cx.ui.scale);
             }
             if taps.tapped(r) {
                 chosen = Some(i);
@@ -836,7 +844,10 @@ impl Lobby {
         let (w, h) = (cx.w, cx.h);
         ui::veil(Rect::new(0.0, 0.0, w, h), 0.6 * k, pal::INK);
 
-        let row_h: f32 = 60.0;
+        // Five rows of 60, closer together on a short window (never under
+        // a fingertip plus a gap).
+        let room = if shell.rail { h - 24.0 } else { h - cx.inset.bottom - 8.0 };
+        let row_h: f32 = ((room - 86.0) / 5.0).clamp(50.0, 60.0);
         let sheet_h: f32 = 70.0 + 5.0 * row_h + 16.0;
         let (panel, from_below) = if shell.rail {
             let pw = 460.0f32.min(w - 32.0);

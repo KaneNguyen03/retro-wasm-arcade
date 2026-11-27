@@ -3,6 +3,7 @@
 //
 //   arcade_device_lang()            1 when the browser prefers Vietnamese
 //   arcade_device_reduced_motion()  1 when the system asks for less motion
+//   arcade_device_coarse_pointer()  1 when the main pointer is a finger
 //   arcade_device_inset(side)       safe-area inset in CSS px: 0 top, 1 right,
 //                                   2 bottom, 3 left (phones with a notch)
 //   arcade_device_nickname(ptr, cap)       copies the stored nickname (UTF-8)
@@ -89,6 +90,13 @@
     importObject.env.arcade_device_reduced_motion = function () {
       try {
         return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0;
+      } catch (e) {
+        return 0;
+      }
+    };
+    importObject.env.arcade_device_coarse_pointer = function () {
+      try {
+        return window.matchMedia && window.matchMedia("(pointer: coarse)").matches ? 1 : 0;
       } catch (e) {
         return 0;
       }

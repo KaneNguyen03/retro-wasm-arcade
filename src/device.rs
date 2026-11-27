@@ -16,6 +16,7 @@ mod js {
     extern "C" {
         pub fn arcade_device_lang() -> u32;
         pub fn arcade_device_reduced_motion() -> u32;
+        pub fn arcade_device_coarse_pointer() -> u32;
         pub fn arcade_device_inset(side: u32) -> f32;
         pub fn arcade_device_nickname(ptr: *mut u8, cap: u32) -> u32;
         pub fn arcade_device_edit_nickname();
@@ -37,6 +38,16 @@ pub fn prefers_reduced_motion() -> bool {
     #[cfg(target_arch = "wasm32")]
     // SAFETY: as above.
     return unsafe { js::arcade_device_reduced_motion() } == 1;
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// Whether the main pointer is a finger (a phone or tablet), so touch hints
+/// and the touch pad can show before the first touch.
+pub fn coarse_pointer() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    return unsafe { js::arcade_device_coarse_pointer() } == 1;
     #[cfg(not(target_arch = "wasm32"))]
     false
 }
