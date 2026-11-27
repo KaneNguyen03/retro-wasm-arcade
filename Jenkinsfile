@@ -35,6 +35,8 @@ pipeline {
     stage('Test') {
       steps {
         sh 'cargo test'
+        // deploy.sh against a fake wrangler: no network, nothing is deployed.
+        sh 'scripts/test-deploy.sh'
       }
     }
 

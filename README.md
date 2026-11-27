@@ -53,8 +53,16 @@ cargo test
 ```
 
 The tests run natively and cover the link-tiles path rule (straight, one turn,
-two turns, three turns rejected, outer ring, blocked) and the rules of the
-other four games.
+two turns, three turns rejected, outer ring, blocked), the rules of the
+other four games, the menu grid at every window shape and the timing of the
+game-over panel.
+
+```sh
+scripts/test-deploy.sh
+```
+
+runs `scripts/deploy.sh` against a fake wrangler: no network, nothing is
+deployed. Jenkins runs both.
 
 ## How the build works
 
@@ -150,8 +158,8 @@ Workers request quota does not apply.
 
 ### CI/CD with Jenkins
 
-The `Jenkinsfile` checks the toolchain, runs `cargo test`, runs
-`trunk build --release`, and on `main` only calls
+The `Jenkinsfile` checks the toolchain, runs `cargo test` and
+`scripts/test-deploy.sh`, runs `trunk build --release`, and on `main` only calls
 `scripts/deploy.sh --skip-build`, the same deploy path as above.
 
 Credentials, both of kind "Secret text" (Manage Jenkins > Credentials):
@@ -222,6 +230,7 @@ Cargo.toml
 Trunk.toml
 Jenkinsfile              CI: test, build, deploy main to Cloudflare Pages
 scripts/deploy.sh        build and deploy to Cloudflare Pages
+scripts/test-deploy.sh   tests deploy.sh against a fake wrangler
 cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader
