@@ -43,6 +43,8 @@ session on a device that cannot hold 40 frames a second with it.
 
 ![Lobby](docs/screenshots/menu.png)
 
+<img src="docs/screenshots/phone-portrait-menu.png" alt="Lobby on a phone" width="195"> <img src="docs/screenshots/phone-portrait-settings-vi.png" alt="Settings in Vietnamese on a phone" width="195"> <img src="docs/screenshots/phone-portrait-results.png" alt="Results card on a phone" width="195">
+
 ## Requirements
 
 - Rust with the `wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`

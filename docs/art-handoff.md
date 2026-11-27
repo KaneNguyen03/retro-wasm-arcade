@@ -120,7 +120,7 @@ shapes) and what has not (real GPUs, real phones, iOS Safari).
 
 ## Screenshots
 
-`docs/screenshots/` was retaken from the committed build on 2026-11-27
+`docs/screenshots/` was retaken for the new lobby UI on 2026-11-27 (an earlier set from the art pass, and the one before it, are in git history); before that it was retaken from the committed build on 2026-11-27
 (headless Chromium, SwiftShader). The old-art images are in git history.
 
 ## Traps

@@ -31,6 +31,10 @@ Last full check 2026-11-27 on branch `Kanenguyen03/arcade-build`, headless Chrom
 - The browser scripts are not in the repo (the dev harness is meant to replace them). They step frames with a fake clock and `requestAnimationFrame`, because SwiftShader draws only a few frames a second and the hub clamps `dt` to 1/30 s; anything timed in wall-clock seconds sees slow motion.
 - Not verified: frame rate on a real GPU or phone (the art author measured 60 fps on an Apple M4; software GL is too slow to say anything), real phones, iOS Safari, any browser but Chromium, real multi-touch hardware.
 
+## Verified, and not (lobby UI)
+Full `scripts/check.sh` on 2026-11-27, branch `KaneNguyen03/arcade-new-ui`, headless Chromium with SwiftShader: lint, 75 unit tests, build (wasm 875,495 bytes of the 900,000 budget; 786,299 before), browser 48 of 48 screens. The browser check now covers the lobby scrolled end to end at four sizes, Ranking, Shop, Profile with a Vietnamese nickname typed into the prompt, the settings sheet (every switch stored), the lobby and profile in Vietnamese after a reload, a 44 px minimum on every button, the pause sheet, and the results card with points banked, PLAY AGAIN on touch and LOBBY on the desktop.
+Not verified: real phones and tablets, iOS Safari (the nickname `prompt`, safe-area insets on a real notch, audio), any browser but Chromium, a real GPU, how scrolling and the fling feel under a finger, reduced motion as seen by a person (only its stored setting is checked), and the sound.
+
 ## In progress (check git log and branches before assuming)
 - Jenkins on the owner's Mac (localhost, polling GitHub every 5 minutes); merges to `main` wait until it runs green.
 - No human has looked at the new art and tuned it yet.
