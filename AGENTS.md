@@ -6,6 +6,7 @@ Handoff notes written 2026-11-27 by the agent that coordinated the first build. 
 - One Rust crate (2021 edition, `macroquad` 0.4) compiled to `wasm32-unknown-unknown`: a menu plus five mini-games in a single binary, switched without a page reload.
 - Games: Hook Miner, Tank Siege, Link Tiles, Star Flock, Bomb Maze (`src/games/*.rs`, trait `ArcadeGame` in `src/games/mod.rs`, hub state machine in `src/main.rs`, shared UI/particles/high scores in `src/common.rs`).
 - Zero assets by design: everything is drawn with macroquad shape and text calls. No image, font or audio files. Everything must stay free of paid services.
+- Art: `src/art.rs` holds the shape primitives every sprite is built from (fans, rings, rounded rects, gradients, glows) and `Frame`, the sprite transform (`Frame::new/facing/stretched`, `sub` for child parts). They write stack arrays straight into macroquad's batch, so drawing allocates nothing. Each game has its own palette constants, an `Fx` (particles, pop-ups, shake, flash) and a pure `preview()` drawn live on its menu card. Conventions (never `draw_circle`/`draw_poly`, outline-then-fill, `art::hash` for fixed scenery, timing values, `label(format_args!..)` for per-frame text) are in `docs/art-handoff.md`; keep them.
 - Live at https://arcade.tropicalphim.com and https://neon-arcade-f2w.pages.dev (Cloudflare Pages project `neon-arcade`, free plan, Direct Upload).
 - GitHub: `KaneNguyen03/retro-wasm-arcade` (private), default branch `main`.
 
@@ -31,10 +32,15 @@ Handoff notes written 2026-11-27 by the agent that coordinated the first build. 
 - The custom domain is one proxied CNAME, `arcade` -> `neon-arcade-f2w.pages.dev`.
 
 ## Verified, and not
-- Verified in headless Chromium: menu, all five games taking keyboard, mouse and emulated touch input, scoring, game over, return to menu, best scores surviving a reload, both live URLs serving the wasm as `application/wasm`. 39 unit tests pass (`cargo test`), including the Link Tiles path rule (at most two turns, outer ring allowed).
-- Not verified: 60 FPS on a real GPU (45 frames/s measured under software rendering), real phones and iOS Safari, the win screens of Bomb Maze and Link Tiles in a browser (unit-tested only).
+Last full check 2026-11-27 on branch `Kanenguyen03/arcade-build`, headless Chromium with SwiftShader on an aarch64 Linux server, wasm built from the PR head:
+- 45 unit tests pass (`cargo test`), including the Link Tiles path rule, Tank Siege lives on two hits in one frame, the Hook Miner load at time-up, the menu grid at every window shape (no overlap, one column on phones, two on an upright tablet) and the end panel ignoring input for 0.3 s after it drops in. `scripts/test-deploy.sh` checks `deploy.sh` against a fake wrangler (a failed project list is not read as a missing project); Jenkins runs both.
+- Desktop 1280x720, keyboard and mouse: menu and all five games render and play, scoring, pause and resume, game over in four games, Space held through a game end does not skip the panel, PLAY AGAIN and MENU, best scores survive a reload, console free of errors and warnings (no plugin name/version warnings from `arcade_storage.js`).
+- Wins reached in the browser by scripted players: Link Tiles (reads tiles from pixels, two-turn beam seen) and Bomb Maze (a bot that simulates the Rust rules to plan, cleared the maze in 52 s of game time on a fixed seed). Both win panels captured.
+- Emulated touch (CDP touch events) at phone portrait 390x844, phone landscape 844x390 and tablet portrait 768x1024, DPR 2: tap, d-pad plus FIRE held together, drag, BOMB button, panel buttons. Menu screenshots at ten window shapes, DPR 1 to 3.
+- The browser scripts are not in the repo (the dev harness is meant to replace them). They step frames with a fake clock and `requestAnimationFrame`, because SwiftShader draws only a few frames a second and the hub clamps `dt` to 1/30 s; anything timed in wall-clock seconds sees slow motion.
+- Not verified: frame rate on a real GPU or phone (the art author measured 60 fps on an Apple M4; software GL is too slow to say anything), real phones, iOS Safari, any browser but Chromium, real multi-touch hardware.
 
-## In progress when this was written (check git log and branches before assuming)
-- Art upgrade on branch `Kanenguyen03/arcade-build` (local to the owner's Mac until merged): redrawn characters, animation, screen shake, per-game backgrounds, animated menu previews.
-- Jenkins was being installed on the owner's Mac (localhost only, polling GitHub every 5 minutes). The `Jenkinsfile` on `main` had passed a syntax check but not a real run.
-- No independent code review has been done yet.
+## In progress (check git log and branches before assuming)
+- Jenkins on the owner's Mac (localhost, polling GitHub every 5 minutes); merges to `main` wait until it runs green.
+- A dev harness (`scripts/check.sh`, `tools/harness/`) is being built on branch `KaneNguyen03/arcade-dev-harness`.
+- No human has looked at the new art and tuned it yet.
