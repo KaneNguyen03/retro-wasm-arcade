@@ -1,4 +1,4 @@
-// Build, test and deploy the arcade to Cloudflare Pages.
+// Lint, test, build, browser-check and deploy the arcade to Cloudflare Pages.
 // Setup is described in README.md, "CI/CD with Jenkins".
 pipeline {
   agent any
@@ -41,15 +41,41 @@ pipeline {
       }
     }
 
+    // The stages below are the steps of scripts/check.sh, the same command
+    // people run before pushing. --skip-missing: a tool that is not on this
+    // agent (clippy, Chromium) skips its checks with a message instead of
+    // failing the build.
+    stage('Lint') {
+      steps {
+        sh 'scripts/check.sh --only lint --skip-missing'
+      }
+    }
+
     stage('Test') {
       steps {
-        sh 'cargo test'
+        sh 'scripts/check.sh --only test'
       }
     }
 
     stage('Build') {
       steps {
-        sh 'trunk build --release'
+        sh 'scripts/check.sh --only build'
+      }
+    }
+
+    // Menu and every game in headless Chromium; see tools/harness/README.md.
+    // Needs Chromium for Playwright on the agent, installed once with
+    //   (cd tools/harness && npm ci && npx playwright install chromium)
+    // Until then this stage prints "browser SKIPPED" and the build goes on.
+    stage('Browser check') {
+      steps {
+        sh 'scripts/check.sh --only browser --skip-missing'
+      }
+      post {
+        always {
+          // The contact sheet: every screenshot of the run on one page.
+          archiveArtifacts artifacts: 'harness-out/**', allowEmptyArchive: true
+        }
       }
     }
 
@@ -68,6 +94,20 @@ pipeline {
       steps {
         // Runs: npx wrangler pages deploy dist --project-name neon-arcade --branch main
         sh 'scripts/deploy.sh --skip-build'
+      }
+    }
+
+    // After a deploy, both production URLs must serve this build's wasm as
+    // application/wasm. Read-only: a few GET requests.
+    stage('Verify live') {
+      when {
+        anyOf {
+          branch 'main'
+          expression { env.GIT_BRANCH == 'main' || env.GIT_BRANCH == 'origin/main' }
+        }
+      }
+      steps {
+        sh 'scripts/check-live.sh --match-dist'
       }
     }
   }

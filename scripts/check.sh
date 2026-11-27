@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# The one command that says whether the arcade still works.
+#
+#   scripts/check.sh                 lint, unit tests, release build, browser check
+#   scripts/check.sh --quick         the same, with the browser check on the desktop size only
+#   scripts/check.sh --skip-browser  no browser: lint, tests and build
+#   scripts/check.sh --only browser  one step: lint, test, build or browser
+#
+# Steps, in order:
+#   lint     shell and JavaScript syntax, the guardrails (no asset files, no
+#            secret-looking strings), every game has tests and is registered,
+#            clippy for the native and wasm targets
+#   test     cargo test (game rules, plus the contract every game must meet)
+#   build    trunk build --release, into dist/, and the wasm size budget
+#   browser  tools/harness/check.js: menu and every game in headless Chromium
+#            at four screen sizes; report in harness-out/index.html
+#
+# Options:
+#   --skip-lint --skip-test --skip-build --skip-browser
+#   --only <step>     run just that step
+#   --quick           browser step: desktop viewport only
+#   --fmt             lint step: also run cargo fmt --check (off by default,
+#                     the tree is not rustfmt-clean yet)
+#   --skip-missing    report a step as SKIPPED, not FAILED, when the tool it
+#                     needs (clippy, Chromium) is not installed; for CI agents
+#   -- <args>         everything after -- goes to tools/harness/check.js
+#
+# Exit status: 0 when every step that ran passed, 1 otherwise, 2 for bad usage.
+set -uo pipefail
+
+# Plain variables, not an associative array: macOS ships bash 3.2.
+STEPS=(lint test build browser)
+RUN_lint=1
+RUN_test=1
+RUN_build=1
+RUN_browser=1
+FMT=0
+SKIP_MISSING=0
+HARNESS_ARGS=()
+
+usage() {
+  echo "usage: scripts/check.sh [--quick] [--fmt] [--skip-missing] [--skip-lint] [--skip-test] [--skip-build] [--skip-browser] [--only lint|test|build|browser] [-- harness args]" >&2
+  exit 2
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --skip-lint | --skip-test | --skip-build | --skip-browser) eval "RUN_${1#--skip-}=0" ;;
+    --only)
+      [[ $# -ge 2 ]] || usage
+      case "$2" in lint | test | build | browser) ;; *) usage ;; esac
+      for step in "${STEPS[@]}"; do eval "RUN_$step=0"; done
+      eval "RUN_$2=1"
+      shift
+      ;;
+    --quick) HARNESS_ARGS+=(--quick) ;;
+    --fmt) FMT=1 ;;
+    --skip-missing) SKIP_MISSING=1 ;;
+    --)
+      shift
+      HARNESS_ARGS+=("$@")
+      break
+      ;;
+    -h | --help)
+      sed -n '2,/^set -uo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+cd "$(dirname "$0")/.."
+
+# A Homebrew rustup keeps its shims out of PATH; see README "Requirements".
+if command -v brew >/dev/null 2>&1 && rustup_prefix="$(brew --prefix rustup 2>/dev/null)" \
+  && [[ -d "$rustup_prefix/bin" ]]; then
+  export PATH="$rustup_prefix/bin:$PATH"
+fi
+
+# Return status 77 from a step means "the tool for this is not installed".
+MISSING=77
+
+# The wasm may not grow past this many bytes without someone deciding so:
+# it is what every player downloads. 721,765 bytes when the budget was set
+# (2026-11-27), so about a quarter of headroom. Raise it on purpose, in its
+# own commit, when a game is added.
+WASM=dist/retro-wasm-arcade.wasm
+export WASM_BUDGET_BYTES=900000
+
+say() { printf '%s\n' "$*"; }
+fail() { say "  x $*"; }
+
+step_lint() {
+  local bad=0 file
+
+  for file in scripts/*.sh; do
+    bash -n "$file" || { fail "$file: shell syntax"; bad=1; }
+  done
+  if command -v node >/dev/null 2>&1; then
+    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js; do
+      node --check "$file" || { fail "$file: JavaScript syntax"; bad=1; }
+    done
+  else
+    fail "node is not installed"
+    bad=1
+  fi
+
+  # The zero-asset rule and the scan for secret-looking strings.
+  scripts/guardrails.sh || bad=1
+
+  # Every game file has its own tests and is in the list the hub reads.
+  local id
+  for file in src/games/*.rs; do
+    id="$(basename "$file" .rs)"
+    [[ "$id" == mod || "$id" == contract ]] && continue
+    grep -q '^#\[cfg(test)\]' "$file" || { fail "$file has no #[cfg(test)] module: a game needs tests for its rules"; bad=1; }
+    grep -q "^pub mod $id;" src/games/mod.rs || { fail "$file is not declared in src/games/mod.rs"; bad=1; }
+    grep -q "Box::new($id::" src/games/mod.rs || { fail "$id is not in all() in src/games/mod.rs, so the menu will not show it"; bad=1; }
+  done
+
+  if cargo clippy --version >/dev/null 2>&1; then
+    # -D warnings: compiler warnings count too. The lints that are switched
+    # off are listed in Cargo.toml.
+    cargo clippy --quiet --all-targets -- -D warnings || { fail "clippy (native, with tests)"; bad=1; }
+    cargo clippy --quiet --target wasm32-unknown-unknown -- -D warnings || { fail "clippy (wasm32)"; bad=1; }
+  else
+    fail "clippy is not installed: rustup component add clippy"
+    [[ $bad -eq 0 ]] && return $MISSING
+  fi
+
+  if [[ $FMT -eq 1 ]]; then
+    cargo fmt --check || { fail "cargo fmt --check"; bad=1; }
+  fi
+  return $bad
+}
+
+step_test() {
+  cargo test
+}
+
+step_build() {
+  trunk build --release || return 1
+  local file
+  for file in index.html gl.js arcade_storage.js arcade_hooks.js retro-wasm-arcade.wasm; do
+    [[ -s "dist/$file" ]] || { fail "dist/$file is missing or empty after the build"; return 1; }
+  done
+  local size
+  size="$(wc -c <"$WASM" | tr -d ' ')"
+  if [[ $size -gt $WASM_BUDGET_BYTES ]]; then
+    fail "$WASM is $size bytes, over the budget of $WASM_BUDGET_BYTES (WASM_BUDGET_BYTES in scripts/check.sh)"
+    return 1
+  fi
+  say "wasm size: $size bytes, $((size * 100 / WASM_BUDGET_BYTES))% of the $WASM_BUDGET_BYTES byte budget"
+}
+
+step_browser() {
+  if ! command -v node >/dev/null 2>&1; then
+    fail "node is not installed"
+    return $MISSING
+  fi
+  # Install the pinned Playwright package when it is absent or the lockfile
+  # has moved on. This does not download a browser.
+  local stamp=tools/harness/node_modules/.package-lock.json
+  if [[ ! -f "$stamp" || tools/harness/package-lock.json -nt "$stamp" ]]; then
+    say "Installing the harness's npm packages (npm ci)"
+    npm ci --prefix tools/harness --no-audit --no-fund || { fail "npm ci in tools/harness"; return 1; }
+  fi
+  node tools/harness/check.js --probe
+  local status=$?
+  [[ $status -eq 3 ]] && return $MISSING
+  [[ $status -ne 0 ]] && return 1
+  if [[ ! -f dist/index.html ]]; then
+    fail "dist/index.html is missing: run the build step first"
+    return 1
+  fi
+  node tools/harness/check.js ${HARNESS_ARGS[@]+"${HARNESS_ARGS[@]}"}
+}
+
+SUMMARY=()
+FAILED=0
+BUILD_FAILED=0
+started=$SECONDS
+for step in "${STEPS[@]}"; do
+  wanted="RUN_$step"
+  if [[ ${!wanted} -eq 0 ]]; then
+    SUMMARY+=("SKIP  $step  (not requested)")
+    continue
+  fi
+  if [[ $step == browser && $BUILD_FAILED -eq 1 ]]; then
+    # dist/ would be a stale build, and a pass on it would mean nothing.
+    SUMMARY+=("FAIL  $step  (not run: the build failed)")
+    continue
+  fi
+  say ""
+  say "==> $step"
+  t0=$SECONDS
+  "step_$step"
+  status=$?
+  took=$((SECONDS - t0))
+  if [[ $status -eq 0 ]]; then
+    SUMMARY+=("PASS  $step  ${took} s")
+  elif [[ $status -eq $MISSING && $SKIP_MISSING -eq 1 ]]; then
+    say "==> $step SKIPPED: a tool it needs is not installed on this machine (see above)."
+    SUMMARY+=("SKIP  $step  (tool not installed, --skip-missing)")
+  else
+    SUMMARY+=("FAIL  $step  ${took} s")
+    FAILED=1
+    [[ $step == build ]] && BUILD_FAILED=1
+  fi
+done
+
+say ""
+say "==> Summary"
+for line in "${SUMMARY[@]}"; do say "$line"; done
+if [[ $RUN_browser -eq 1 && $BUILD_FAILED -eq 0 && -f harness-out/index.html ]]; then
+  say "Contact sheet: $PWD/harness-out/index.html"
+fi
+if [[ $FAILED -eq 0 ]]; then
+  say "CHECK PASSED in $((SECONDS - started)) s"
+else
+  say "CHECK FAILED in $((SECONDS - started)) s"
+fi
+exit $FAILED

@@ -1,0 +1,479 @@
+#!/usr/bin/env node
+// Browser check for the Neon Arcade. Serves dist/, opens the menu and every
+// game in headless Chromium at four screen sizes, drives them with keyboard,
+// mouse and touch, and writes screenshots plus a contact sheet.
+//
+//   node tools/harness/check.js [options]
+//     --dist <dir>        site to check (default: <repo>/dist)
+//     --out <dir>         report folder (default: <repo>/harness-out)
+//     --quick             desktop only
+//     --viewports <list>  comma-separated names from VIEWPORTS below
+//     --games <list>      comma-separated game ids (default: every game)
+//     --seed <n>          random seed handed to the game (default 1)
+//     --dpr <n>           device pixel ratio for every viewport
+//     --probe             only test that Chromium starts
+//
+// Exit status: 0 all checks passed, 1 a check failed, 2 bad usage,
+// 3 Chromium is not installed or cannot start.
+//
+// HARNESS_CHROMIUM_ARGS replaces the Chromium flags, which by default select
+// the software renderer so that the check runs without a GPU. On a Mac,
+// HARNESS_CHROMIUM_ARGS="--use-angle=metal" is many times faster.
+//
+// The game list comes from the running wasm (window.arcade.games), so a new
+// game is checked without editing this file. See docs/adding-a-game.md.
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const { serve } = require("./lib/server");
+const { Driver, mash } = require("./lib/driver");
+const { decodePng, measure, isBlank } = require("./lib/image");
+const { writeReport } = require("./lib/report");
+
+const REPO = path.resolve(__dirname, "../..");
+const STORAGE_PREFIX = "retro-wasm-arcade:best.";
+// Game time per frame, in ms. The hub never advances more than 1/30 s in a
+// frame, so this is what a slow machine plays at anyway.
+const STEP_MS = 33;
+
+// The pixel ratios cover 1, 2 and 3 once each rather than copy real devices:
+// software rendering time grows with the pixel count. --dpr forces one.
+const VIEWPORTS = [
+  { name: "desktop", width: 1100, height: 700, dpr: 1, touch: false },
+  { name: "phone-portrait", width: 390, height: 844, dpr: 3, touch: true },
+  { name: "phone-landscape", width: 844, height: 390, dpr: 2, touch: true },
+  { name: "tablet-portrait", width: 768, height: 1024, dpr: 1, touch: true },
+];
+
+// Console output that is about headless Chromium, not about the arcade.
+const IGNORED_CONSOLE = [];
+
+// Frames of generic input for a game without a scoring script.
+const DEFAULT_FRAMES = 24;
+
+function parseArgs(argv) {
+  const opts = {
+    dist: path.join(REPO, "dist"),
+    out: path.join(REPO, "harness-out"),
+    viewports: null,
+    games: null,
+    seed: 1,
+    dpr: null,
+    probe: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const value = () => {
+      if (i + 1 >= argv.length) {
+        usage(`${arg} needs a value`);
+      }
+      return argv[++i];
+    };
+    if (arg === "--dist") opts.dist = path.resolve(value());
+    else if (arg === "--out") opts.out = path.resolve(value());
+    else if (arg === "--quick") opts.viewports = ["desktop"];
+    else if (arg === "--viewports") opts.viewports = value().split(",");
+    else if (arg === "--games") opts.games = value().split(",");
+    else if (arg === "--seed") opts.seed = Number(value());
+    else if (arg === "--dpr") opts.dpr = Number(value());
+    else if (arg === "--probe") opts.probe = true;
+    else usage(`unknown option ${arg}`);
+  }
+  if (!Number.isInteger(opts.seed) || opts.seed < 0 || opts.seed > 999999999) {
+    usage("--seed must be a whole number of at most nine digits");
+  }
+  if (opts.dpr !== null && !(opts.dpr >= 1 && opts.dpr <= 4)) {
+    usage("--dpr must be between 1 and 4");
+  }
+  for (const name of opts.viewports || []) {
+    if (!VIEWPORTS.some((v) => v.name === name)) {
+      usage(`unknown viewport ${name}; known: ${VIEWPORTS.map((v) => v.name).join(", ")}`);
+    }
+  }
+  return opts;
+}
+
+function usage(message) {
+  console.error(`check.js: ${message}`);
+  console.error("usage: node tools/harness/check.js [--quick] [--viewports a,b] [--games a,b] [--seed n] [--dpr n] [--dist dir] [--out dir] [--probe]");
+  process.exit(2);
+}
+
+function chromiumArgs() {
+  const custom = process.env.HARNESS_CHROMIUM_ARGS;
+  if (custom !== undefined) {
+    return custom.split(/\s+/).filter(Boolean);
+  }
+  return ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+}
+
+async function launch() {
+  let chromium;
+  try {
+    ({ chromium } = require("playwright"));
+  } catch (e) {
+    console.error("check.js: the playwright package is missing. Run: npm ci --prefix tools/harness");
+    process.exit(3);
+  }
+  try {
+    return await chromium.launch({ args: chromiumArgs() });
+  } catch (e) {
+    console.error("check.js: Chromium did not start.");
+    console.error(String(e.message || e).split("\n").slice(0, 6).join("\n"));
+    console.error("Install it once with: (cd tools/harness && npx playwright install chromium)");
+    console.error("On Linux it may also need system libraries: npx playwright install-deps chromium");
+    process.exit(3);
+  }
+}
+
+function loadPlay(id) {
+  const file = path.join(__dirname, "plays", `${id}.js`);
+  if (!fs.existsSync(file)) {
+    return { score: null, endings: [], scripted: false };
+  }
+  return { score: null, endings: [], ...require(file), scripted: true };
+}
+
+function overlaps(a, b) {
+  return a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+}
+
+// Runs every check for one viewport and returns its records.
+async function runViewport(browser, baseUrl, viewport, index, opts) {
+  const records = [];
+  const dpr = opts.dpr || viewport.dpr;
+  const context = await browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+    deviceScaleFactor: dpr,
+    hasTouch: viewport.touch,
+    isMobile: viewport.touch,
+  });
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  const d = new Driver(page, cdp, viewport);
+  const query = (extra) => ({ ...extra, seed: opts.seed, step: STEP_MS });
+
+  let rec = null;
+  let wasm = null;
+  const issue = (kind, text) => {
+    if (rec && !IGNORED_CONSOLE.some((re) => re.test(text))) {
+      rec.issues.push({ kind, text });
+    }
+  };
+  page.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning") {
+      issue(`console ${m.type()}`, m.text());
+    }
+  });
+  page.on("pageerror", (e) => issue("page error", String(e)));
+  page.on("crash", () => issue("page error", "the page crashed"));
+  page.on("requestfailed", (r) => issue("request failed", `${r.url()} ${r.failure() ? r.failure().errorText : ""}`));
+  page.on("response", (r) => {
+    if (r.url().split("?")[0].endsWith(".wasm")) {
+      wasm = { status: r.status(), type: r.headers()["content-type"] || "" };
+    } else if (r.status() >= 400) {
+      issue("request failed", `${r.url()} HTTP ${r.status()}`);
+    }
+  });
+
+  // Runs `body` as one record (one cell of the contact sheet). An exception
+  // is a failed check, and the next record starts from a fresh page load.
+  const record = async (screen, body) => {
+    rec = { viewport: viewport.name, screen, checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
+    records.push(rec);
+    const current = rec;
+    const check = (name, ok, detail = "") => current.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
+    const shot = async (suffix, label) => {
+      const file = `${viewport.name}--${screen}${suffix ? "-" + suffix : ""}.png`;
+      const buffer = await page.screenshot({ path: path.join(opts.out, file) });
+      current.shots.push({ file, label });
+      return decodePng(buffer);
+    };
+    const started = Date.now();
+    let firstFrame = null;
+    try {
+      await body({ check, shot, note: (text) => current.notes.push(text), begin: (f) => (firstFrame = f) });
+    } catch (e) {
+      check("ran to the end", false, String(e.message || e).split("\n")[0]);
+    }
+    current.seconds = (Date.now() - started) / 1000;
+    try {
+      const frame = await page.evaluate(() => (window.arcade ? window.arcade.frame : 0));
+      current.frames = firstFrame === null ? frame : frame - firstFrame;
+    } catch (e) {
+      /* the page is gone; the failed check above already says so */
+    }
+    check("no console errors or warnings", current.issues.length === 0, current.issues.map((i) => `${i.kind}: ${i.text}`).join(" | "));
+    current.ok = current.checks.every((c) => c.ok);
+    const pace = current.frameMs === null ? "" : `, ${current.frameMs.toFixed(0)} ms/frame`;
+    console.log(`${current.ok ? "PASS" : "FAIL"}  ${viewport.name} / ${screen}  (${current.frames} frames, ${current.seconds.toFixed(0)} s${pace})${current.info ? "  " + current.info : ""}`);
+    for (const c of current.checks.filter((c) => !c.ok)) {
+      console.log(`      x ${c.name}${c.detail ? ": " + c.detail : ""}`);
+    }
+    return current;
+  };
+
+  const scaled = (r, inset = 0) => ({
+    x: (r.x + r.w * inset) * dpr,
+    y: (r.y + r.h * inset) * dpr,
+    w: r.w * (1 - inset * 2) * dpr,
+    h: r.h * (1 - inset * 2) * dpr,
+  });
+
+  // --- Menu ---------------------------------------------------------------
+  let games = [];
+  await record("menu", async ({ check, shot }) => {
+    wasm = null;
+    await d.open(baseUrl, query({}));
+    check("wasm loaded as application/wasm", wasm && wasm.status === 200 && wasm.type === "application/wasm", wasm ? `HTTP ${wasm.status}, ${wasm.type}` : "the page never requested a .wasm file");
+    await d.frames(6);
+    const st = await d.state();
+    games = st.games;
+    check("shows the menu", st.screen === "menu", `screen is ${st.screen}`);
+    check("lists at least one game", games.length > 0);
+    const cards = games.map((g) => ({ id: g.id, rect: st.targets[g.id] }));
+    const missing = cards.filter((c) => !c.rect).map((c) => c.id);
+    check("a card for every game", missing.length === 0, `no card for ${missing.join(", ")}`);
+    const placed = cards.filter((c) => c.rect);
+    const outside = placed.filter((c) => c.rect.x < -0.5 || c.rect.y < -0.5 || c.rect.x + c.rect.w > viewport.width + 0.5 || c.rect.y + c.rect.h > viewport.height + 0.5);
+    check("cards fit the screen", outside.length === 0, `off screen: ${outside.map((c) => c.id).join(", ")}`);
+    const clashes = [];
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        if (overlaps(placed[i].rect, placed[j].rect)) {
+          clashes.push(`${placed[i].id}+${placed[j].id}`);
+        }
+      }
+    }
+    check("cards do not overlap", clashes.length === 0, clashes.join(", "));
+    const image = await shot("", "menu");
+    const whole = measure(image);
+    check("not blank", !isBlank(whole), `${whole.colors} colours, ${(whole.edges * 100).toFixed(2)}% edges`);
+    const empty = placed.filter((c) => isBlank(measure(image, scaled(c.rect, 0.06)))).map((c) => c.id);
+    check("every card is drawn", empty.length === 0, `blank card: ${empty.join(", ")}`);
+    rec.frameMs = await d.frameTime(8);
+  });
+
+  const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
+  for (const id of opts.games || []) {
+    if (games.length > 0 && !games.some((g) => g.id === id)) {
+      await record(id, async ({ check }) => check("game exists", false, `no game with id ${id}; the wasm lists ${games.map((g) => g.id).join(", ")}`));
+    }
+  }
+
+  // --- Each game ----------------------------------------------------------
+  const bests = {};
+  const saved = (id) => page.evaluate((key) => Number(window.localStorage.getItem(key) || 0), STORAGE_PREFIX + id);
+  // Runs one phase of a play script: calls `phase.step` until `done(state)`
+  // or until the phase has used its frames. Returns the last state and the
+  // frames used.
+  const runPhase = async (phase, done) => {
+    const from = (await d.state()).frame;
+    let st;
+    for (let i = 0; ; i++) {
+      st = await d.state();
+      if (done(st) || st.frame - from >= phase.frames) {
+        break;
+      }
+      await phase.step(d, i, st);
+    }
+    await d.speed(1);
+    return { st, used: st.frame - from };
+  };
+
+  for (const game of wanted) {
+    const play = loadPlay(game.id);
+    const gameIndex = games.indexOf(game);
+    const current = await record(game.id, async ({ check, shot, note }) => {
+      await d.open(baseUrl, query({ game: game.id }));
+      let st = await d.state();
+      check("opens from ?game=", st.screen === "game" && st.game === game.id, `screen ${st.screen}, game ${st.game}`);
+      check("starts running", st.status === "running", `status ${st.status}`);
+      await d.wake();
+      await d.frames(6);
+      const field = (await d.state()).targets.field;
+      const image = await shot("", "start");
+      const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
+      check("field is not blank", field && !isBlank(m), `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges`);
+      rec.frameMs = await d.frameTime(8);
+
+      // Play until the score leaves 0: the game's script from plays/, or
+      // generic input.
+      const before = st.frame;
+      const scoring = play.score || { frames: DEFAULT_FRAMES, step: mash };
+      const played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
+      st = played.st;
+      check("takes input and keeps running", st.frame > before && st.screen === "game", `screen ${st.screen}`);
+      if (play.score) {
+        check("scores", st.score > 0, `score still 0 after ${played.used} frames of plays/${game.id}.js`);
+      } else {
+        note(`no scoring script in plays/${game.id}.js: generic input only, scoring is not asserted`);
+      }
+      await shot("played", `after input, score ${st.score}`);
+      const timing = [`${played.used} frames to ${st.score > 0 ? "score" : "stop"}`];
+
+      // Pause and resume.
+      if (st.status === "running") {
+        await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
+        check("pauses", (await d.state()).paused, "P or the pause button did not pause");
+        await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
+        check("resumes", !(await d.state()).paused, "still paused");
+      }
+
+      // Back to the menu: Esc and the MENU button take turns on the desktop.
+      st = await d.state();
+      const scoreAtExit = st.score;
+      const byKey = !viewport.touch && gameIndex % 2 === 0;
+      await (byKey ? d.keys(["Escape"], 2) : d.press("menu", 2));
+      const back = await d.until((a) => a.screen === "menu" && !a.moving, 60);
+      check(`returns to the menu (${byKey ? "Esc" : viewport.touch ? "tap MENU" : "click MENU"})`, back, "still in the game after 60 frames");
+      bests[game.id] = await saved(game.id);
+      check("best score is saved on leaving", bests[game.id] >= scoreAtExit, `left with ${scoreAtExit}, localStorage has ${bests[game.id]}`);
+
+      // Endings, on the desktop only: each from a fresh start of the game.
+      const reached = [];
+      for (const ending of viewport.touch ? [] : play.endings || []) {
+        await d.open(baseUrl, query({ game: game.id }));
+        const run = await runPhase(ending, (a) => a.status !== "running");
+        const ok = run.st.status === ending.expect;
+        check(`plays to "${ending.expect}"`, ok, `status ${run.st.status} after ${run.used} frames`);
+        timing.push(`${run.used} to ${ending.expect}`);
+        if (run.st.status !== "running") {
+          // Hurry the end panel in, then let it settle for the picture.
+          await d.speed(8);
+          await d.frames(10);
+          await d.speed(1);
+          await d.frames(3);
+          st = await d.state();
+          await shot(run.st.status, `${run.st.status}, score ${st.score}`);
+          const kept = await saved(game.id);
+          check(`best score is saved when ${run.st.status}`, kept >= st.score, `ended with ${st.score}, localStorage has ${kept}`);
+          bests[game.id] = kept;
+          reached.push(run.st.status);
+        }
+      }
+      if (!viewport.touch && play.unreached) {
+        note(`not played in the browser: ${play.unreached}`);
+      }
+      rec.info = `best ${bests[game.id]}${reached.length ? ", reached " + reached.join(" and ") : ""}; ${timing.join(", ")}`;
+    });
+    current.play = play.scripted ? `plays/${game.id}.js` : "generic input";
+  }
+
+  // --- Reload: best scores, then into a game from the menu ------------------
+  if (wanted.length > 0) {
+    await record("menu-after-reload", async ({ check, shot }) => {
+      await d.open(baseUrl, query({}));
+      await d.frames(4);
+      let st = await d.state();
+      const wrong = wanted.filter((g) => st.games.find((x) => x.id === g.id).best !== (bests[g.id] || 0));
+      check("best scores survive a reload", wrong.length === 0, wrong.map((g) => `${g.id}: saved ${bests[g.id]}, loaded ${st.games.find((x) => x.id === g.id).best}`).join("; "));
+      const scored = wanted.filter((g) => bests[g.id] > 0);
+      check("at least one best score to reload", scored.length > 0, "no game scored, so persistence was not exercised");
+      await shot("", "menu after reload");
+
+      // Start a game the way a player does. A different card per viewport.
+      const enter = async (game, how, act) => {
+        await act();
+        const ok = await d.until(`(a) => a.screen === "game" && a.game === ${JSON.stringify(game.id)} && !a.moving`, 60);
+        check(`${how} starts ${game.id}`, ok, "the game did not start within 60 frames");
+        return ok;
+      };
+      if (viewport.touch) {
+        const game = wanted[index % wanted.length];
+        await enter(game, "tapping a card", () => d.press(game.id, 2));
+      } else {
+        const first = games[0];
+        if (await enter(first, "pressing 1", () => d.keys(["Digit1"], 2))) {
+          await d.keys(["Escape"], 2);
+          await d.until((a) => a.screen === "menu" && !a.moving, 60);
+        }
+        const game = wanted[1 % wanted.length];
+        await enter(game, "clicking a card", () => d.press(game.id, 2));
+      }
+      st = await d.state();
+      await shot("entered", `entered ${st.game || "nothing"} from the menu`);
+    });
+  }
+
+  await context.close().catch(() => {});
+  return records;
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const first = await launch();
+  if (opts.probe) {
+    console.log(`Chromium ${first.version()} starts.`);
+    await first.close();
+    return 0;
+  }
+  if (!fs.existsSync(path.join(opts.dist, "index.html")) || !fs.existsSync(path.join(opts.dist, "retro-wasm-arcade.wasm"))) {
+    await first.close();
+    console.error(`check.js: ${opts.dist} has no index.html or no wasm. Run: trunk build --release`);
+    return 1;
+  }
+  fs.rmSync(opts.out, { recursive: true, force: true });
+  fs.mkdirSync(opts.out, { recursive: true });
+
+  const server = await serve(opts.dist);
+  const started = Date.now();
+  const viewports = VIEWPORTS.filter((v) => !opts.viewports || opts.viewports.includes(v.name));
+  const records = [];
+  let browser = first;
+  try {
+    for (const viewport of viewports) {
+      // One browser per viewport. If Chromium itself goes away mid-run (for
+      // example killed from outside on a shared machine) the viewport is run
+      // once more before its failures count.
+      for (let attempt = 1; ; attempt++) {
+        browser = browser || (await launch());
+        const result = await runViewport(browser, server.url, viewport, VIEWPORTS.indexOf(viewport), opts);
+        const lost = !browser.isConnected();
+        await browser.close().catch(() => {});
+        browser = null;
+        if (lost && attempt === 1) {
+          console.log(`RETRY ${viewport.name}: Chromium exited in the middle of the run; discarding those results and running the viewport again`);
+          continue;
+        }
+        records.push(...result);
+        break;
+      }
+    }
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => {});
+    }
+    await server.close();
+  }
+
+  const seconds = (Date.now() - started) / 1000;
+  const failed = records.filter((r) => !r.ok);
+  const summary = {
+    ok: failed.length === 0 && records.length > 0,
+    seconds,
+    seed: opts.seed,
+    chromium: chromiumArgs().join(" "),
+    wasmBytes: fs.statSync(path.join(opts.dist, "retro-wasm-arcade.wasm")).size,
+    // Set by scripts/check.sh, which enforces it in its build step.
+    wasmBudgetBytes: Number(process.env.WASM_BUDGET_BYTES) || null,
+    viewports: viewports.map((v) => ({ ...v, dpr: opts.dpr || v.dpr })),
+    records,
+  };
+  fs.writeFileSync(path.join(opts.out, "results.json"), JSON.stringify(summary, null, 2));
+  const sheet = writeReport(opts.out, summary);
+  console.log("");
+  console.log(`${summary.ok ? "BROWSER CHECK PASSED" : "BROWSER CHECK FAILED"}: ${records.length - failed.length} of ${records.length} screens passed in ${seconds.toFixed(0)} s`);
+  console.log(`wasm: ${summary.wasmBytes} bytes${summary.wasmBudgetBytes ? ` (budget ${summary.wasmBudgetBytes})` : ""}`);
+  console.log(`Contact sheet: ${sheet}`);
+  return summary.ok ? 0 : 1;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e) => {
+    console.error(e);
+    process.exit(1);
+  }
+);

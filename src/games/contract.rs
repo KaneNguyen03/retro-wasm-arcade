@@ -1,0 +1,131 @@
+//! Rules every game must meet, checked for each entry of `games::all()`.
+//! A new game is covered as soon as it is registered there; its own rules
+//! still need tests in its own file (see docs/adding-a-game.md).
+
+use super::{all, ArcadeGame, Input, Status};
+use macroquad::prelude::vec2;
+
+/// A varied but repeatable stream of input: every direction, the action
+/// button, and a pointer that wanders over and beyond the field.
+fn input(step: usize, field: macroquad::prelude::Vec2) -> Input {
+    let k = step / 7;
+    let pressed = step % 5 == 0;
+    Input {
+        dx: [0, 1, 0, -1, 1, -1][k % 6],
+        dy: [1, 0, -1, 0, 0, 1][(k / 2) % 6],
+        action_pressed: pressed,
+        action_down: step % 5 < 3,
+        pointer: vec2(
+            field.x * ((step * 37 % 120) as f32 / 100.0 - 0.1),
+            field.y * ((step * 53 % 120) as f32 / 100.0 - 0.1),
+        ),
+        pointer_pressed: step % 3 == 0,
+        pointer_down: step % 3 < 2,
+    }
+}
+
+fn hud(game: &dyn ArcadeGame) -> String {
+    let mut out = String::new();
+    game.hud_line(&mut out);
+    out
+}
+
+#[test]
+fn ids_are_unique_and_snake_case() {
+    let games = all();
+    for (i, game) in games.iter().enumerate() {
+        let id = game.id();
+        let snake = id.starts_with(|c: char| c.is_ascii_lowercase())
+            && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        assert!(snake, "id {id:?} must be snake_case: it is a storage key and a URL parameter");
+        assert!(games[..i].iter().all(|other| other.id() != id), "id {id:?} is used twice");
+    }
+}
+
+#[test]
+fn every_game_describes_itself() {
+    for game in all() {
+        let id = game.id();
+        assert!(!game.title().trim().is_empty(), "{id}: empty title");
+        assert!(game.title().is_ascii(), "{id}: the built-in font only has ASCII");
+        for line in game.controls_hint().into_iter().chain(game.touch_hint()) {
+            assert!(!line.trim().is_empty() && line.is_ascii(), "{id}: hint lines must be non-empty ASCII");
+        }
+        assert!(!game.action_label().is_empty(), "{id}: empty action label");
+        assert!(game.accent().a == 1.0, "{id}: the accent colour must be opaque");
+        assert!(game.preview_height() > 0.0, "{id}: preview_height must be positive");
+    }
+}
+
+#[test]
+fn layout_gives_a_usable_field_in_both_orientations() {
+    for mut game in all() {
+        for portrait in [false, true] {
+            let field = game.layout(portrait);
+            assert!(field.x >= 100.0 && field.y >= 100.0, "{}: field {field} is too small", game.id());
+            assert!(field.x.is_finite() && field.y.is_finite(), "{}: field {field}", game.id());
+        }
+    }
+}
+
+#[test]
+fn reset_starts_a_running_game_with_no_score() {
+    for mut game in all() {
+        game.layout(false);
+        game.reset();
+        assert_eq!(game.status(), Status::Running, "{}", game.id());
+        assert_eq!(game.score(), 0, "{}", game.id());
+        assert!(!hud(game.as_ref()).is_empty(), "{}: empty HUD line", game.id());
+    }
+}
+
+/// Two minutes of game time under arbitrary input, in both orientations:
+/// nothing may panic, the HUD line must stay short enough for the bar, and
+/// the hub keeps calling `update` after the end, as it does in the browser.
+#[test]
+fn two_minutes_of_arbitrary_input_do_not_break_a_game() {
+    for mut game in all() {
+        for portrait in [false, true] {
+            let field = game.layout(portrait);
+            game.reset();
+            for step in 0..3600 {
+                game.layout(portrait);
+                let over = game.status() != Status::Running;
+                let frame = if over { Input::default() } else { input(step, field) };
+                game.update(1.0 / 30.0, &frame);
+                assert!(!over || game.status() != Status::Running, "{}: a finished game restarted itself", game.id());
+                let shake = game.shake();
+                assert!(shake.x.is_finite() && shake.y.is_finite(), "{}: shake {shake}", game.id());
+                let line = hud(game.as_ref());
+                assert!(line.len() <= 48 && line.is_ascii(), "{}: HUD line {line:?} is too long or not ASCII", game.id());
+            }
+        }
+    }
+}
+
+#[test]
+fn reset_after_play_gives_a_fresh_game() {
+    for mut game in all() {
+        let field = game.layout(false);
+        game.reset();
+        for step in 0..900 {
+            game.update(1.0 / 30.0, &input(step, field));
+        }
+        game.reset();
+        assert_eq!(game.status(), Status::Running, "{}", game.id());
+        assert_eq!(game.score(), 0, "{}", game.id());
+    }
+}
+
+/// A frame of zero length (a paused tab coming back) must be harmless.
+#[test]
+fn a_zero_length_frame_is_harmless() {
+    for mut game in all() {
+        game.layout(false);
+        game.reset();
+        let score = game.score();
+        game.update(0.0, &Input::default());
+        assert_eq!(game.status(), Status::Running, "{}", game.id());
+        assert_eq!(game.score(), score, "{}", game.id());
+    }
+}

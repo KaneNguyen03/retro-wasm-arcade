@@ -1,0 +1,17 @@
+{
+  "name": "neon-arcade-harness",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser check for the Neon Arcade: drives dist/ in headless Chromium",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "node check.js"
+  },
+  "dependencies": {
+    "playwright": "1.65.1"
+  }
+}

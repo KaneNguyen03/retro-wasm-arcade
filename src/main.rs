@@ -6,6 +6,7 @@
 mod art;
 mod common;
 mod games;
+mod harness;
 
 use art::{ease_back, ease_out, hash, hex, mix, tint};
 use common::*;
@@ -302,7 +303,10 @@ fn draw_shutter(w: f32, h: f32, shutter: &Shutter) {
 impl Hub {
     fn new() -> Self {
         let games = games::all();
-        let best = games.iter().map(|g| HighScore::load(g.id())).collect();
+        let best: Vec<HighScore> = games.iter().map(|g| HighScore::load(g.id())).collect();
+        for (game, best) in games.iter().zip(&best) {
+            harness::game(game.id(), game.title(), best.best());
+        }
         Self {
             games,
             best,
@@ -366,7 +370,7 @@ impl Hub {
     }
 
     fn frame(&mut self) {
-        let dt = get_frame_time().min(1.0 / 30.0);
+        let dt = harness::frame_time(get_frame_time().min(1.0 / 30.0));
         self.clock += dt;
         prepare_fonts();
         let (ui, w, h) = View::ui();
@@ -399,6 +403,26 @@ impl Hub {
                 self.shutter = None;
             }
         }
+
+        // Test hook: what is on screen now, for tools/harness.
+        let moving = self.shutter.is_some();
+        match &self.screen {
+            Screen::Menu => harness::state(None, 0, 0, false, moving),
+            Screen::Playing(session) => {
+                let game = &self.games[session.game];
+                let status = match game.status() {
+                    Status::Running => 0,
+                    Status::Won => 1,
+                    Status::Lost => 2,
+                };
+                if harness::testing() {
+                    self.hud.clear();
+                    game.probe(&mut self.hud);
+                    harness::probe(&self.hud);
+                }
+                harness::state(Some(session.game), game.score(), status, session.paused, moving);
+            }
+        }
     }
 
     fn menu(&mut self, ui: &View, w: f32, h: f32, pointer: &Pointer, busy: bool) {
@@ -413,6 +437,7 @@ impl Hub {
             let game = &self.games[i];
             let accent = game.accent();
             let hot = slot.contains(pointer.pos) && !busy;
+            harness::target(game.id(), slot, ui.scale);
             // A hovered cabinet rises a little; all of them breathe.
             let lift = if hot { 4.0 } else { (self.clock * 1.4 + i as f32 * 1.1).sin() * 1.2 };
             let rect = Rect::new(slot.x, slot.y - lift, slot.w, slot.h);
@@ -531,6 +556,19 @@ impl Hub {
         let restart_button = Button::new(Rect::new(w - 124.0, 8.0, 116.0, 40.0), "RESTART", accent);
         let pause_button = Button::new(Rect::new(w - 176.0, 8.0, 44.0, 40.0), "II", accent);
         let on_hud = pointer.pos.y < HUD_HEIGHT;
+        for (name, rect) in [
+            ("field", field),
+            ("menu", menu_button.rect),
+            ("restart", restart_button.rect),
+            ("pause", pause_button.rect),
+        ] {
+            harness::target(name, rect, ui.scale);
+        }
+        if let Some(pad) = &pad {
+            let (s, a) = (pad.stick_radius, pad.action_radius);
+            harness::target("stick", Rect::new(pad.stick.x - s, pad.stick.y - s, s * 2.0, s * 2.0), ui.scale);
+            harness::target("action", Rect::new(pad.action.x - a, pad.action.y - a, a * 2.0, a * 2.0), ui.scale);
+        }
 
         // Merge keyboard, mouse and touch into one Input for the game.
         let key = |keys: &[KeyCode]| !busy && keys.iter().any(|&k| is_key_down(k));
@@ -593,11 +631,22 @@ impl Hub {
             }
             if let (Some(outcome), false) = (&mut session.outcome, session.paused) {
                 // A finished game keeps animating under its panel.
-                outcome.age += dt;
-                game.update(dt, &Input::default());
+                for _ in 0..harness::speed() {
+                    outcome.age += dt;
+                    game.update(dt, &Input::default());
+                }
             }
         } else {
-            game.update(dt, &input);
+            // One update a frame, unless the test hook fast-forwards.
+            let mut step = input;
+            for _ in 0..harness::speed() {
+                game.update(dt, &step);
+                step.action_pressed = false;
+                step.pointer_pressed = false;
+                if game.status() != Status::Running {
+                    break;
+                }
+            }
             let status = game.status();
             if status != Status::Running {
                 session.outcome = Some(Outcome {
@@ -775,8 +824,13 @@ impl Hub {
 
 #[macroquad::main(conf)]
 async fn main() {
-    macroquad::rand::srand(macroquad::miniquad::date::now() as u64);
+    // Test hooks: `?seed=` fixes the random sequence, `?game=` skips the menu.
+    let seed = harness::param("seed").map_or(macroquad::miniquad::date::now() as u64, u64::from);
+    macroquad::rand::srand(seed);
     let mut hub = Hub::new();
+    if let Some(game) = harness::param("game").filter(|&g| (g as usize) < hub.games.len()) {
+        hub.start(game as usize);
+    }
     loop {
         hub.frame();
         next_frame().await;

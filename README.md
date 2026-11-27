@@ -43,8 +43,8 @@ trunk serve --open
 trunk build --release
 ```
 
-The site is written to `dist/`: `index.html`, `gl.js`, `arcade_storage.js` and
-`retro-wasm-arcade.wasm`. It is fully static.
+The site is written to `dist/`: `index.html`, `gl.js`, `arcade_storage.js`,
+`arcade_hooks.js` and `retro-wasm-arcade.wasm`. It is fully static.
 
 ## Tests
 
@@ -55,6 +55,20 @@ cargo test
 The tests run natively and cover the link-tiles path rule (straight, one turn,
 two turns, three turns rejected, outer ring, blocked) and the rules of the
 other four games.
+
+## Check everything
+
+```sh
+scripts/check.sh            # lint, cargo test, release build, browser check
+scripts/check.sh --quick    # browser check on the desktop size only
+```
+
+The browser check drives the menu and every game in headless Chromium at
+four screen sizes with keyboard, mouse and touch, and writes every screenshot
+to one page, `harness-out/index.html`. It needs Node.js 20 or newer and, once
+per machine, `(cd tools/harness && npm ci && npx playwright install chromium)`.
+See [tools/harness/README.md](tools/harness/README.md), and
+[docs/adding-a-game.md](docs/adding-a-game.md) for adding a game.
 
 ## How the build works
 
@@ -69,8 +83,8 @@ dev server and bundler, and cargo does the compiling:
    its Rust pipeline whenever a `Cargo.toml` sits next to the page, so the
    page lives one directory down. Trunk prints `no rust project found` on
    every build; that is expected.
-3. `web/index.html` uses `copy-file` links to put the `.wasm`, `web/gl.js`
-   and `web/arcade_storage.js` into `dist/`.
+3. `web/index.html` uses `copy-file` links to put the `.wasm`, `web/gl.js`,
+   `web/arcade_storage.js` and `web/arcade_hooks.js` into `dist/`.
 
 Consequences worth knowing:
 
@@ -82,6 +96,10 @@ Consequences worth knowing:
 - `web/arcade_storage.js` is a miniquad plugin that gives the wasm two
   functions for integer values in localStorage. Native builds keep scores in
   memory only.
+- `web/arcade_hooks.js` is a miniquad plugin for the browser check: it shows
+  the running game's score and status as `window.arcade` and reads the
+  `?game=`, `?seed=` and `?step=` URL parameters. Without a query string the
+  game plays the same as without it.
 - Copied files are not content-hashed, so serve `dist/` with revalidation
   (the default on the hosts below) rather than long-lived immutable caching.
 
@@ -144,15 +162,24 @@ deploys.
 
 Everything here is on the Cloudflare Free plan: static requests and bandwidth
 are unlimited, a site may hold 20,000 files of at most 25 MiB each (this one
-has 5 files, 0.6 MB), and Direct Upload does not use the 500 builds per month
+has 6 files, 0.8 MB), and Direct Upload does not use the 500 builds per month
 that Git-connected projects get. The site has no Pages Functions, so the
 Workers request quota does not apply.
 
 ### CI/CD with Jenkins
 
-The `Jenkinsfile` checks the toolchain, runs `cargo test`, runs
-`trunk build --release`, and on `main` only calls
-`scripts/deploy.sh --skip-build`, the same deploy path as above.
+The `Jenkinsfile` checks the toolchain, then runs the steps of
+`scripts/check.sh` as stages (lint, `cargo test`, `trunk build --release`,
+browser check), and on `main` only calls `scripts/deploy.sh --skip-build`,
+the same deploy path as above, followed by
+`scripts/check-live.sh --match-dist`: both production URLs must serve the
+wasm that was just built, as `application/wasm`.
+
+The lint and browser stages skip with a message, and the build carries on,
+when the agent lacks clippy or Chromium. To switch them on, run once as the
+account Jenkins runs as: `rustup component add clippy` and, in a checkout,
+`(cd tools/harness && npm ci && npx playwright install chromium)`. The
+browser stage archives its report (`harness-out/index.html`) with the build.
 
 Credentials, both of kind "Secret text" (Manage Jenkins > Credentials):
 
@@ -183,6 +210,7 @@ The agent that runs the job needs:
 - Trunk 0.21 or newer in `PATH`
 - Node.js 20 or newer with `npx`
 - a C compiler (`cc`), which `cargo test` needs to link the native tests
+- `curl`, for the check of the live site after a deploy
 - outbound HTTPS to crates.io, registry.npmjs.org and api.cloudflare.com
 
 ### Vercel
@@ -226,15 +254,24 @@ empty `dist/.nojekyll` file if you publish from a branch.
 ```
 Cargo.toml
 Trunk.toml
-Jenkinsfile              CI: test, build, deploy main to Cloudflare Pages
+Jenkinsfile              CI: lint, test, build, browser check, deploy main, verify live
+scripts/check.sh         the one check: lint, tests, build, browser check
+scripts/check-live.sh    is the deployed site serving the wasm?
+scripts/new-game.sh      scaffold a new game
 scripts/deploy.sh        build and deploy to Cloudflare Pages
 cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader
 web/arcade_storage.js    localStorage plugin
+web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step=
 src/main.rs              hub: menu with live previews, cabinet HUD, overlays, shutter, touch pad
 src/art.rs               shape primitives (fans, rings, rounded rects, gradients) and Frame
 src/common.rs            palette, virtual-resolution view, clip, text, Button, Fx, HighScore
-src/games/mod.rs         trait ArcadeGame
+src/harness.rs           Rust side of the test hooks
+src/games/mod.rs         trait ArcadeGame and all(), the one list of games
+src/games/contract.rs    tests every game in all() must pass
 src/games/*.rs           hook_miner, tank_siege, link_tiles, star_flock, bomb_maze
+tools/harness/           browser check (Node + Playwright), see its README
+tools/templates/         what scripts/new-game.sh copies
+docs/adding-a-game.md    how to add a game
 ```

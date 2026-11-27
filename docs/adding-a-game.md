@@ -1,0 +1,150 @@
+# Adding a game
+
+A game is one Rust file that implements `ArcadeGame`. The hub (`src/main.rs`)
+owns the window, the menu, the HUD bar, pause and end panels, input, touch
+controls and best scores; a game only keeps its rules and draws its field.
+
+## The owner's rules
+
+These are not negotiable, and `scripts/check.sh` enforces the second one.
+
+1. **Original games.** A familiar genre and familiar mechanics are fine. The
+   name, characters, art, levels and look of an existing commercial game are
+   not, and renaming a copy does not make it original. Pick your own theme,
+   your own cast and your own layout.
+2. **No asset files.** Everything is drawn with shape and text calls. No
+   image, font or audio files anywhere outside `docs/`.
+3. **Free services only**, and nothing that touches the apex domain
+   `tropicalphim.com`.
+
+## Quick start
+
+```sh
+scripts/new-game.sh ember_run "EMBER RUN"
+scripts/check.sh --quick
+```
+
+The script writes `src/games/ember_run.rs` (a small playable placeholder: a
+net that chases a spark), writes `tools/harness/plays/ember_run.js`, and adds
+the game to `src/games/mod.rs`. The check passes straight away, so you start
+from green and replace the placeholder with your design.
+
+Doing it by hand is the same three things: the game file, a `pub mod` line
+and a `Box::new(...)` entry in `all()` in `src/games/mod.rs`. `all()` is the
+only list. The menu, the best-score store, the test hooks and the browser
+check all read it, and the order in it is the menu order.
+
+Two places still say "five": the `number_keys` array in `Hub::menu` (keys
+`1` to `5`; a sixth game is opened by click or tap unless you add a key) and
+the marquee text in `draw_marquee`. Update both, and the table in `README.md`.
+
+## The `ArcadeGame` trait
+
+Defined in `src/games/mod.rs`.
+
+| Method | What the hub expects |
+| --- | --- |
+| `id()` | Stable snake_case name. It is the best-score storage key and the `?game=` URL parameter, so never rename it after release. |
+| `title()`, `accent()` | Capitals, ASCII (the built-in font has nothing else). The accent colours the card, the HUD and the bezel. |
+| `controls_hint()`, `touch_hint()` | Two short lines each for the menu card. Keep them under about 28 characters or they are shrunk to fit. |
+| `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()`. |
+| `layout(portrait)` | Size of the field in the game's own units; called every frame before `update` and `draw`. The hub scales and centres it. Return a different size in portrait if the game should turn (see Link Tiles). |
+| `reset()` | Start a fresh run: status `Running`, score 0. Called every time the game is entered or restarted. |
+| `update(dt, input)` | Advance by `dt` seconds (at most 1/30). `Input` already merges keyboard, mouse and touch: `dx`/`dy`, `action_pressed`/`action_down`, and `pointer` in field units with `pointer_pressed`/`pointer_down`. The hub keeps calling `update` with an empty `Input` after the game ends, so effects can finish. |
+| `draw()` | Draw the field into `(0,0)..layout`. The view is set and clipped to the field. Takes `&self`: no state changes. |
+| `shake()` | Screen-shake offset in field units; normally `self.fx.offset()`. |
+| `preview_height()`, `preview(t, w)` | A small looping scene for the menu card, drawn into `(0,0)..(w, preview_height)`. A pure function of the clock `t`: it must not read or change game state. |
+| `score()`, `status()` | `Running`, `Won` or `Lost`. When the status leaves `Running` the hub banks the score and drops the end panel. |
+| `hud_line(out)` | One short ASCII line for the HUD bar (level, time, lives), at most 48 characters. |
+| `probe(out)` | Optional test hook: a compact text picture of the state for the game's scripted player. Default: nothing. |
+
+## Tests a game must have
+
+`scripts/check.sh` fails if a game file has no `#[cfg(test)]` module. Tests
+run natively with `cargo test`, so they can call `new`, `reset` and `update`
+but not `draw`. Cover at least:
+
+- **Scoring**: the action that earns points earns the stated amount.
+- **Every way the game ends**: each route to `Lost`, and the route to `Won`
+  if there is one. The browser check plays to an ending only where a script
+  can reach it reliably, so the unit test is the proof that always runs.
+- **The core rule** that makes the game what it is (the path rule in Link
+  Tiles, the blast reach in Bomb Maze), including its edge cases.
+- **Input**: each control does something, and nothing leaves the field.
+
+`src/games/contract.rs` then checks every game in `all()` for the things the
+hub relies on: a unique snake_case id, ASCII text, a usable layout in both
+orientations, `reset` giving a fresh running game, and two minutes of
+arbitrary input without a panic. You get those for free; they do not replace
+tests of your rules.
+
+Build test fixtures by setting fields on a game made with `new()`, as the
+existing tests do. Keep fields that exist only for drawing under a
+`// Presentation only.` comment.
+
+## The browser check and your game
+
+`tools/harness/check.js` reads the game list from the running wasm, so a
+registered game is opened, drawn, poked and screenshotted at every screen
+size without any edit to the harness. What it cannot guess is how to score.
+`tools/harness/plays/<id>.js` tells it:
+
+```js
+module.exports = {
+  // Every screen size: fail unless the score leaves 0 within `frames` frames.
+  score: {
+    frames: 120,
+    async step(d, i, state) {       // called repeatedly while the score is 0
+      await d.pad(1, 0, 4, true);   // hold right and the action button for 4 frames
+    },
+  },
+  // Desktop only: each ending is played from a fresh start of the game and
+  // must finish with that status within its frames.
+  endings: [
+    { expect: "lost", frames: 120, async step(d) { await d.speed(8); await d.frames(4); } },
+  ],
+  // An ending no script reaches reliably: say why, and name its unit test.
+  unreached: "the win needs ...; covered by the unit test ...",
+};
+```
+
+`d` is the driver in `tools/harness/lib/driver.js`. `d.pad`, `d.action` and
+`d.point(fx, fy)` use keys and mouse on the desktop and the on-screen pad and
+taps on touch screens, so one script covers both. Time is counted in frames,
+never in seconds: under software rendering a frame can take a second.
+`d.speed(n)` runs `n` game updates per frame, to fast-forward through a wait
+(a fuse, a timer); steer at speed 1 or 2, wait at 8 or more. `state` is
+`window.arcade`: score, status, and `probe`.
+
+A script that has to see the board implements the optional
+`ArcadeGame::probe`, which writes a compact text picture of the state; it
+arrives as `state.probe` in test runs only. Link Tiles does this, and its
+script solves the board. Without a play file the game still gets generic
+input, and the report says that scoring was not asserted.
+
+The check runs the game with `?seed=1&step=33` (fixed random seed, fixed
+33 ms of game time per frame), so a run repeats. Take all randomness from
+`rnd`, `rnd_index`, `chance` and `shuffle` in `common.rs`, and all time from
+`dt`; a game that reads the clock or its own random source will not repeat.
+
+## Drawing conventions
+
+`docs/art-handoff.md` has the full list. The ones that bite:
+
+- Never call `draw_circle`, `draw_poly` or `draw_ellipse`: they allocate on
+  every call. Use `art::disc`, `art::ring`, and `art::Frame` for sprites.
+- Outline, then fill, then a highlight up and to the left. Each game has its
+  own palette of `hex(0x...)` constants at the top of the file; `common::pal`
+  belongs to the hub.
+- Scenery that must stay put uses `art::hash` on an index, never `rnd`.
+- Large `art::glow` calls are the main cost on slow GPUs. Keep them few.
+- Text that changes every frame goes through `label(format_args!(...), |s| ...)`.
+- One `Fx` per game for particles, pop-ups, shake and flash; call
+  `fx.update(dt)` before the early return for a finished game.
+- Design for both orientations: look at the phone-portrait and
+  phone-landscape columns of the contact sheet, not only the desktop.
+
+## Done
+
+`scripts/check.sh` passes, and you have looked at your game's row in
+`harness-out/index.html` at all four screen sizes.

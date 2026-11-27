@@ -1,0 +1,16 @@
+// __TITLE__: how the browser check plays this game. See tools/harness/README.md.
+"use strict";
+module.exports = {
+  // The check fails unless the score leaves 0 within `frames` frames of `step`.
+  score: true,
+  frames: 120,
+  // Called over and over while the score is 0. `d` is the Driver of
+  // tools/harness/lib/driver.js; the same calls work with mouse, keys and touch.
+  async step(d) {
+    // The placeholder's first spark sits in the middle of the field.
+    await d.point(0.5, 0.5, 4);
+  },
+  // "lost" or "won" to also play to that ending on the desktop, with a `lose`
+  // function and `overFrames`; null when the ending is covered by unit tests.
+  over: null,
+};

@@ -8,6 +8,9 @@ pub mod link_tiles;
 pub mod star_flock;
 pub mod tank_siege;
 
+#[cfg(test)]
+mod contract;
+
 /// Which on-screen controls the hub shows once a touch has been seen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TouchControls {
@@ -78,6 +81,12 @@ pub trait ArcadeGame {
     fn status(&self) -> Status;
     /// Writes game-specific HUD text such as level, time left or lives.
     fn hud_line(&self, out: &mut String);
+
+    /// Test hook, optional: writes a compact text picture of the state that
+    /// a scripted player in `tools/harness/plays` needs and cannot get from
+    /// score and status, such as the board. Shown as `window.arcade.probe`
+    /// in test runs only.
+    fn probe(&self, _out: &mut String) {}
 }
 
 /// All games, in menu order.
