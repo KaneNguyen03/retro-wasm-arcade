@@ -5,7 +5,7 @@ asset file, and only these:
 
 | Kind | Folder | Licence | Now |
 | --- | --- | --- | --- |
-| Fonts (`.ttf`, `.otf`, `.woff`, `.woff2`) | `assets/fonts/` | Self-made, or an open licence that allows redistribution (SIL OFL 1.1 for fonts). The licence text sits in the same folder as `OFL*`, `LICENSE*` or `COPYING*`. | `Oxanium-Bold.ttf`, SIL OFL 1.1, `assets/fonts/OFL.txt` |
+| Fonts (`.ttf`, `.otf`, `.woff`, `.woff2`) | `assets/fonts/` | Self-made, or an open licence that allows redistribution (SIL OFL 1.1 for fonts). The licence text sits in the same folder as `OFL*`, `LICENSE*` or `COPYING*`. | `Oxanium-Bold.ttf`, SIL OFL 1.1, `assets/fonts/OFL.txt`; `ChakraPetch-Bold.ttf`, SIL OFL 1.1, `assets/fonts/OFL-ChakraPetch.txt` |
 | Sounds (`.wav`, `.ogg`, `.mp3`, ...) | `assets/sounds/` | Self-made, or CC0 (or another licence that allows redistribution), with its text in the folder as `CC0*` or `LICENSE*`. | none: every sound is synthesised in `src/sound.rs` |
 
 Everything else stays code: no images, no video, no sprites, no icons, no
@@ -35,5 +35,23 @@ Oxanium Bold by Severin Meyer, from https://github.com/sevmeyer/oxanium
 because it reads as arcade signage and stays narrow: the hub's layouts were
 made for macroquad's built-in font, and `common::TEXT_SCALE` (0.86) brings
 Oxanium's widths close to that, so menu cards and the HUD needed no new
-layout. Only printable ASCII is rasterised (`prepare_fonts`); titles and
-labels stay ASCII.
+layout. Only printable ASCII is rasterised from it (`prepare_fonts`).
+
+## The Vietnamese fallback
+
+Oxanium has no glyphs for most Vietnamese letters: of the 134 accented
+letters it lacks 98 (ĩ ũ ơ ư and the whole ạ to ỹ range). Any string that is
+not plain ASCII is therefore drawn in Chakra Petch Bold (Cadson Demak, SIL
+OFL 1.1, from Google Fonts, cut to Latin and Vietnamese, 18 KB; full Vietnamese coverage, a squared
+techno face close to Oxanium). `common::face` picks the font per string;
+`prepare_fonts` rasterises printable ASCII plus `common::EXTRA_CHARS` (the
+Vietnamese letters and a few marks) for it. UI strings may only use those
+characters, which a test in `src/i18n.rs` checks, and nicknames are
+filtered to them. A character outside that set would be rasterised mid-frame
+and hit the atlas bug described in `docs/project-notes.md`; add it to
+`EXTRA_CHARS` instead. The file is a subset of the upstream font (Latin and Vietnamese
+only, no hinting or layout tables; the original has Thai too and is 78 KB),
+made with fontTools `pyftsubset`:
+`--unicodes=U+0020-007E,U+00A0-00FF,U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9,U+2013,U+2022,U+2026 --layout-features= --no-hinting --desubroutinize --name-IDs=* --name-languages=* --notdef-outline`.
+The OFL allows modified versions; Chakra Petch declares no Reserved Font
+Name, so the subset keeps its name.

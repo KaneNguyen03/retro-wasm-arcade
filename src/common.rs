@@ -2,7 +2,7 @@
 //! virtual-resolution view, crisp scaled text, buttons, effects (particles,
 //! pop-ups, shake, flash), random helpers and persisted high scores.
 
-use crate::art::{self, ease_out, mix, tint};
+use crate::art::{self, ease_out, tint};
 use macroquad::prelude::*;
 use std::cell::{Cell, RefCell};
 
@@ -21,7 +21,6 @@ pub mod pal {
     pub const ORANGE: Color = Color::new(1.0, 0.55, 0.10, 1.0);
     pub const PURPLE: Color = Color::new(0.64, 0.36, 1.0, 1.0);
     pub const RED: Color = Color::new(1.0, 0.22, 0.30, 1.0);
-    pub const STONE: Color = Color::new(0.42, 0.40, 0.58, 1.0);
     /// Dark outline used under sprites and text.
     pub const INK: Color = Color::new(0.035, 0.03, 0.07, 1.0);
 }
@@ -39,10 +38,6 @@ pub fn shade(c: Color, k: f32) -> Color {
 // ---------------------------------------------------------------------------
 // Virtual resolution
 // ---------------------------------------------------------------------------
-
-/// Length of the short side of the hub's virtual screen. The long side grows
-/// with the window's aspect ratio, so layouts adapt to portrait and landscape.
-pub const UI_SHORT_SIDE: f32 = 640.0;
 
 thread_local! {
     /// Screen pixels per world unit of the view applied last; `text` uses it
@@ -92,20 +87,6 @@ pub struct View {
 }
 
 impl View {
-    /// The hub view. Returns it with the virtual width and height.
-    pub fn ui() -> (View, f32, f32) {
-        let (sw, sh) = (screen_width().max(1.0), screen_height().max(1.0));
-        let scale = sw.min(sh) / UI_SHORT_SIDE;
-        (
-            View {
-                scale,
-                offset: Vec2::ZERO,
-            },
-            sw / scale,
-            sh / scale,
-        )
-    }
-
     /// A view that letterboxes a `field` of the given size into `area`, a
     /// rectangle expressed in this view's coordinates.
     pub fn fit(&self, area: Rect, field: Vec2) -> View {
@@ -161,13 +142,31 @@ struct FontSizes {
 }
 
 thread_local! {
-    static FONT_SIZES: RefCell<FontSizes> = RefCell::new(FontSizes::default());
+    /// Sizes of the display font, then of the fallback font.
+    static FONT_SIZES: RefCell<[FontSizes; 2]> = RefCell::new(Default::default());
 }
 
 thread_local! {
     /// The arcade's typeface, once `load_font` has run. Leaked on purpose: it
     /// lives as long as the program, and `TextParams` wants a `&'static`.
     static FONT: Cell<Option<&'static Font>> = const { Cell::new(None) };
+    /// The fallback for text outside ASCII (Vietnamese), once loaded.
+    static FALLBACK: Cell<Option<&'static Font>> = const { Cell::new(None) };
+}
+
+/// Chakra Petch Bold (SIL Open Font License, `assets/fonts/OFL-ChakraPetch.txt`):
+/// Oxanium has no glyphs for most Vietnamese letters (no ơ, ư, ạ...ỹ), so any
+/// string that is not plain ASCII is drawn in this face instead.
+const FALLBACK_BYTES: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-Bold.ttf");
+
+/// Vietnamese letters beyond ASCII, in both cases: what the fallback font
+/// rasterises besides printable ASCII, and what UI strings and nicknames may
+/// use. A few typographic marks are at the end.
+pub const EXTRA_CHARS: &str = "ÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ·•…–";
+
+/// Whether `c` can be drawn: printable ASCII or one of `EXTRA_CHARS`.
+pub fn drawable(c: char) -> bool {
+    (' '..='~').contains(&c) || EXTRA_CHARS.contains(c)
 }
 
 /// The display font, Oxanium Bold (SIL Open Font License, see
@@ -188,33 +187,52 @@ pub fn load_font() {
         let font: &'static Font = Box::leak(Box::new(font));
         FONT.with(|f| f.set(Some(font)));
     }
+    if let Ok(font) = load_ttf_font_from_bytes(FALLBACK_BYTES) {
+        let font: &'static Font = Box::leak(Box::new(font));
+        FALLBACK.with(|f| f.set(Some(font)));
+    }
 }
 
-fn font() -> Option<&'static Font> {
-    FONT.with(|f| f.get())
+/// The face for `s`: index 0 the display font, 1 the fallback for text
+/// beyond ASCII (when it loaded).
+fn face(s: &str) -> usize {
+    (!s.is_ascii() && FALLBACK.with(|f| f.get()).is_some()) as usize
 }
 
-fn rasterise(font_size: u16) {
-    let printable: String = (32u8..127).map(char::from).collect();
-    measure_text(&printable, font(), font_size, 1.0);
+fn font_of(face: usize) -> Option<&'static Font> {
+    if face == 1 {
+        FALLBACK.with(|f| f.get())
+    } else {
+        FONT.with(|f| f.get())
+    }
+}
+
+fn rasterise(face: usize, font_size: u16) {
+    let mut chars: String = (32u8..127).map(char::from).collect();
+    if face == 1 {
+        chars.push_str(EXTRA_CHARS);
+    }
+    measure_text(&chars, font_of(face), font_size, 1.0);
 }
 
 /// Rasterises the glyph sizes requested during the previous frame. Call once
 /// per frame before drawing.
 pub fn prepare_fonts() {
     FONT_SIZES.with(|sizes| {
-        let mut sizes = sizes.borrow_mut();
-        let pending = std::mem::take(&mut sizes.pending);
-        for font_size in pending {
-            rasterise(font_size);
-            sizes.ready.push(font_size);
+        for (face, sizes) in sizes.borrow_mut().iter_mut().enumerate() {
+            let pending = std::mem::take(&mut sizes.pending);
+            for font_size in pending {
+                rasterise(face, font_size);
+                sizes.ready.push(font_size);
+            }
         }
     });
 }
 
 /// `raster` is the world size the glyphs are rasterised for; animated text
 /// passes its resting size so that scaling it does not fill the atlas.
-fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
+/// `face` is from [`face`].
+fn text_params(face: usize, size: f32, raster: f32, color: Color) -> TextParams<'static> {
     // Rasterise at the on-screen size (macroquad applies the DPI factor
     // itself), in steps of 2 px (4 px above 32) and capped at MAX_GLYPH to
     // keep the atlas small, then scale to the requested world size.
@@ -224,6 +242,7 @@ fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
     let wanted = ((px / step).round() * step).clamp(8.0, MAX_GLYPH) as u16;
     let font_size = FONT_SIZES.with(|sizes| {
         let mut sizes = sizes.borrow_mut();
+        let sizes = &mut sizes[face];
         if sizes.ready.contains(&wanted) {
             return wanted;
         }
@@ -237,14 +256,14 @@ fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
             }
             // Very first text of the program: nothing is batched yet.
             None => {
-                rasterise(wanted);
+                rasterise(face, wanted);
                 sizes.ready.push(wanted);
                 wanted
             }
         }
     });
     TextParams {
-        font: font(),
+        font: font_of(face),
         font_size,
         font_scale: size / font_size as f32,
         color,
@@ -253,13 +272,13 @@ fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
 }
 
 pub fn text_width(s: &str, size: f32) -> f32 {
-    let p = text_params(size, size, pal::WHITE);
+    let p = text_params(face(s), size, size, pal::WHITE);
     measure_text(s, p.font, p.font_size, p.font_scale).width
 }
 
 /// Draws text with its baseline at `y`, starting at `x`.
 pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    draw_text_ex(s, x, y, text_params(size, size, color));
+    draw_text_ex(s, x, y, text_params(face(s), size, size, color));
 }
 
 /// Text with a dark drop shadow, for labels drawn over scenery.
@@ -293,54 +312,13 @@ pub fn label<R>(args: std::fmt::Arguments, f: impl FnOnce(&str) -> R) -> R {
 
 /// Centred text drawn at `size` but rasterised for `rest`, its resting size.
 pub fn text_scaled(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
-    let p = text_params(size, rest, color);
+    let p = text_params(face(s), size, rest, color);
     let w = measure_text(s, p.font, p.font_size, p.font_scale).width;
     draw_text_ex(s, cx - w / 2.0, y, p);
 }
 
 pub fn text_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     text(s, cx - text_width(s, size) / 2.0, y, size, color);
-}
-
-// ---------------------------------------------------------------------------
-// Button
-// ---------------------------------------------------------------------------
-
-/// A chunky cabinet button: a raised cap on a dark base.
-pub struct Button {
-    pub rect: Rect,
-    pub label: &'static str,
-    pub color: Color,
-}
-
-impl Button {
-    pub fn new(rect: Rect, label: &'static str, color: Color) -> Self {
-        Self { rect, label, color }
-    }
-
-    pub fn hovered(&self, pointer: Vec2) -> bool {
-        self.rect.contains(pointer)
-    }
-
-    pub fn draw(&self, pointer: Vec2, down: bool) {
-        let hot = self.hovered(pointer);
-        let r = self.rect;
-        let radius = (r.h * 0.28).min(10.0);
-        let lift = if hot && down { 0.0 } else { 3.0 };
-        art::rrect(Rect::new(r.x, r.y + 2.0, r.w, r.h), radius, pal::INK);
-        art::rrect(Rect::new(r.x, r.y + 1.0, r.w, r.h - 1.0), radius, shade(self.color, 0.32));
-        let cap = Rect::new(r.x, r.y + 3.0 - lift, r.w, r.h - 4.0);
-        let (top, bottom) = if hot {
-            (tint(self.color, 0.25), shade(self.color, 0.72))
-        } else {
-            (mix(pal::PANEL, self.color, 0.42), mix(pal::PANEL, self.color, 0.2))
-        };
-        art::rrect_v(cap, radius, top, bottom);
-        art::rrect(Rect::new(cap.x + 4.0, cap.y + 2.0, cap.w - 8.0, 2.0), 1.0, alpha(pal::WHITE, 0.22));
-        let size = (r.h * 0.5).min(28.0);
-        let ink = if hot { pal::INK } else { tint(self.color, 0.35) };
-        text_center(self.label, r.x + r.w / 2.0, cap.y + cap.h / 2.0 + size * 0.3, size, ink);
-    }
 }
 
 // ---------------------------------------------------------------------------

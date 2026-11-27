@@ -1,6 +1,6 @@
 # retro-wasm-arcade
 
-Five original neon mini-games behind one menu, written in Rust with
+Five original neon mini-games behind one lobby, written in Rust with
 [macroquad](https://macroquad.rs) 0.4 and compiled to WebAssembly. Everything
 is drawn with shape and text calls: there are no image files. Every sound is
 synthesised in code at start-up; the one asset file is the display font
@@ -14,18 +14,34 @@ synthesised in code at start-up; the one asset file is the display font
 | Star Flock | Auto-firing glider against a sweeping flock of 24 creatures; power cells widen the shot to three beams. | A/D or arrows | Drag |
 | Bomb Maze | Blast all three wisps in a 13x11 maze. Charges fuse for 2.5 s and reach two tiles. | WASD / arrows, Space | D-pad, BOMB |
 
-Everywhere: `Esc` or the `< MENU` button returns to the menu, `R` or `RESTART`
-restarts, `P` or `II` pauses, and `1`-`5` start a game from the menu. `M` or
-the speaker button cycles sound (music and effects, effects only, off); `G`
-or the sun button on the menu turns the glow off and on. Sound starts after
-the first click, tap or key, as browsers require. Best scores and both
-settings are kept in the browser's localStorage.
+The lobby has four sections: **Games** (a featured game with a live
+preview, then a card per game with its best score and a NEW tag until it is
+played, and a reserved card for the online card game Tiến lên, coming
+soon), **Ranking** and **Shop** (previews of the weekly leaderboard and the
+item shop; neither has a backend yet), and **Profile** (nickname, badge,
+points, best score per game). Phones held upright get a bottom tab bar,
+wider screens a side rail. The gear opens settings: sound effects, music,
+glow, reduced motion and language (English or Vietnamese, from the
+browser's language until chosen).
+
+Finishing a run earns points (`src/points.rs`), shown in the top bar, on
+the results card and on the profile. For now they are kept in this browser
+only, can be lost or edited, and the interface says so; a server will hold
+them once accounts exist.
+
+In a game: `Esc` or the back arrow returns to the lobby, `R` or the restart
+arrow restarts, `P` or the pause button opens the pause sheet (resume,
+lobby, sound, music), and `1`-`5` start a game from the lobby. `M` cycles
+sound (music and effects, effects only, off) and `G` turns the glow off and
+on, everywhere. Sound starts after the first click, tap or key, as browsers
+require. Best scores, points, the nickname and the settings are kept in
+the browser's localStorage.
 
 The glow is a bloom pass over the whole frame (bright pass, quarter-size
 blur, additive composite and a vignette). It switches itself off for the
 session on a device that cannot hold 40 frames a second with it.
 
-![Menu](docs/screenshots/menu.png)
+![Lobby](docs/screenshots/menu.png)
 
 ## Requirements
 
@@ -284,12 +300,18 @@ web/gl.js                miniquad loader
 web/arcade_storage.js    localStorage plugin
 web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step= ?glow=
 web/arcade_audio.js      Web Audio plugin: plays the synthesised clips, unlocks on the first gesture
-src/main.rs              hub: menu with live previews, cabinet HUD, overlays, shutter, touch pad
+web/arcade_device.js     browser language, reduced motion, safe-area insets, nickname prompt
+src/main.rs              hub: screens, transitions, compact HUD, pause sheet, results card, touch pad
+src/lobby.rs             lobby: top bar, tabs or rail, Games, Ranking, Shop, Profile, settings sheet
+src/ui.rs                hub view in CSS px, taps with pressed states, scrolling, widgets, icons
+src/i18n.rs              every UI string in English and Vietnamese, one table
+src/points.rs            points: the Ledger interface and the local (this-device) ledger
+src/device.rs            Rust side of web/arcade_device.js
 src/art.rs               shape primitives (fans, rings, rounded rects, gradients) and Frame
-src/common.rs            palette, virtual-resolution view, clip, text and font, Button, Fx, HighScore
+src/common.rs            palette, view, clip, text and fonts (with the Vietnamese fallback), Fx, HighScore
 src/post.rs              glow: bloom and vignette post-processing, auto-off when slow
 src/sound.rs             sound effects and music loop, synthesised at start-up
-assets/fonts/            the display font and its licence (the only asset files; docs/assets.md)
+assets/fonts/            the display font, the Vietnamese fallback and their licences (the only asset files; docs/assets.md)
 src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of games
 src/games/contract.rs    tests every game in all() must pass
@@ -304,4 +326,8 @@ docs/assets.md           which asset files are allowed (fonts, sounds) and where
 
 - Font: [Oxanium](https://github.com/sevmeyer/oxanium) Bold by Severin Meyer,
   SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
+- Font for Vietnamese and other text beyond ASCII:
+  [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) Bold by Cadson
+  Demak, SIL Open Font License 1.1 (`assets/fonts/OFL-ChakraPetch.txt`),
+  from https://github.com/google/fonts/tree/main/ofl/chakrapetch.
 - Sound and music: synthesised in `src/sound.rs`, made for this project.

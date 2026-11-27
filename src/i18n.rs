@@ -1,0 +1,222 @@
+//! Every string the hub shows, in English and Vietnamese, in one table.
+//!
+//! `tr(S::Play)` gives the string in the current language. The language
+//! starts from the player's choice in settings (`ui.lang` in localStorage:
+//! 1 English, 2 Vietnamese), or else from the browser's language.
+//!
+//! Game titles stay as they are in both languages (they are names). The
+//! games' own HUD line and in-field banners are written by each game and are
+//! English only for now.
+//!
+//! Strings may only use characters the fonts can draw
+//! (`common::drawable`): printable ASCII and Vietnamese letters. A test
+//! checks every entry.
+
+use crate::common::{store_get, store_set};
+use std::cell::Cell;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lang {
+    En,
+    Vi,
+}
+
+const LANG_KEY: &str = "ui.lang";
+
+thread_local! {
+    static LANG: Cell<Lang> = const { Cell::new(Lang::En) };
+}
+
+/// Picks the language at start: the stored choice, else the browser's.
+pub fn init() {
+    let lang = match store_get(LANG_KEY) {
+        1 => Lang::En,
+        2 => Lang::Vi,
+        _ if crate::device::prefers_vietnamese() => Lang::Vi,
+        _ => Lang::En,
+    };
+    LANG.with(|l| l.set(lang));
+}
+
+pub fn lang() -> Lang {
+    LANG.with(|l| l.get())
+}
+
+/// Switches language and remembers the choice.
+pub fn set_lang(lang: Lang) {
+    LANG.with(|l| l.set(lang));
+    store_set(LANG_KEY, if lang == Lang::En { 1 } else { 2 });
+}
+
+macro_rules! strings {
+    ($($key:ident => $en:expr, $vi:expr;)*) => {
+        /// A UI string; see `tr`.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[allow(dead_code)]
+        pub enum S { $($key),* }
+        /// English and Vietnamese, in the order of `S`.
+        const TABLE: &[[&str; 2]] = &[$([$en, $vi]),*];
+        #[cfg(test)]
+        const KEYS: &[S] = &[$(S::$key),*];
+    };
+}
+
+strings! {
+    // Navigation
+    Games => "Games", "Trò chơi";
+    Ranking => "Ranking", "Xếp hạng";
+    Shop => "Shop", "Cửa hàng";
+    Profile => "Profile", "Hồ sơ";
+
+    // Top bar and lobby
+    Player => "Player", "Người chơi";
+    Pts => "pts", "điểm";
+    Featured => "FEATURED", "NỔI BẬT";
+    Play => "PLAY", "CHƠI";
+    AllGames => "All games", "Tất cả trò chơi";
+    Best => "BEST", "KỶ LỤC";
+    New => "NEW", "MỚI";
+    ComingSoon => "COMING SOON", "SẮP RA MẮT";
+    CardGame => "Online card game", "Game bài trực tuyến";
+    CardGameToast => "Tiến lên online is on its way", "Tiến lên trực tuyến sắp ra mắt";
+    HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
+    HintKeys => "Click a card or press 1-5", "Nhấn vào thẻ hoặc phím 1-5";
+
+    // Ranking (no backend yet)
+    RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";
+    RankLine => "Climb the board with points from every game.", "Leo hạng bằng điểm từ mọi trò chơi.";
+    RankResets => "Resets every Monday", "Làm mới mỗi thứ Hai";
+    Preview => "PREVIEW", "XEM TRƯỚC";
+    You => "You", "Bạn";
+    ThisWeek => "This week", "Tuần này";
+    RankNote => "Ranking needs online accounts.", "Xếp hạng cần tài khoản trực tuyến.";
+
+    // Shop (no backend yet)
+    ShopTitle => "Item shop", "Cửa hàng vật phẩm";
+    ShopLine => "Trade points for skins, badges and titles.", "Đổi điểm lấy giao diện, huy hiệu, danh hiệu.";
+    Skins => "Skins", "Giao diện";
+    Badges => "Badges", "Huy hiệu";
+    Titles => "Titles", "Danh hiệu";
+    ItemEmber => "Ember glider", "Tàu Than Hồng";
+    ItemFrost => "Frost glider", "Tàu Băng Giá";
+    ItemJade => "Jade tank", "Xe tăng Ngọc";
+    ItemOrbit => "Orbit badge", "Huy hiệu Quỹ Đạo";
+    ItemCrown => "Crown badge", "Huy hiệu Vương Miện";
+    ItemOwl => "Night Owl", "Cú Đêm";
+    ItemChef => "Combo Chef", "Bếp Trưởng Combo";
+    YouHave => "You have", "Bạn có";
+
+    // Honesty about local points, wherever points are shown
+    LocalPoints => "Points are saved on this device only.", "Điểm chỉ được lưu trên máy này.";
+    LocalReset => "They may reset when online accounts arrive.", "Có thể bị đặt lại khi có tài khoản trực tuyến.";
+    OnDevice => "on this device", "trên máy này";
+
+    // Profile
+    Edit => "EDIT", "SỬA";
+    Points => "Points", "Điểm";
+    Runs => "Runs", "Lượt chơi";
+    NextRank => "Next rank", "Hạng tiếp theo";
+    TopRank => "Top rank reached", "Đã đạt hạng cao nhất";
+    BestScores => "Best scores", "Kỷ lục từng trò";
+    Plays => "plays", "lượt";
+    TierSpark => "Spark", "Tia Lửa";
+    TierPulse => "Pulse", "Nhịp Sáng";
+    TierNeon => "Neon", "Neon";
+    TierNova => "Nova", "Tân Tinh";
+    TierQuasar => "Quasar", "Chuẩn Tinh";
+
+    // Settings
+    Settings => "Settings", "Cài đặt";
+    Sound => "Sound effects", "Hiệu ứng âm thanh";
+    Music => "Music", "Nhạc nền";
+    Glow => "Glow", "Phát sáng";
+    Motion => "Reduce motion", "Giảm chuyển động";
+    Language => "Language", "Ngôn ngữ";
+    MusicNeedsSound => "Needs sound effects on", "Cần bật hiệu ứng âm thanh";
+    English => "English", "English";
+    Vietnamese => "Tiếng Việt", "Tiếng Việt";
+
+    // In a game
+    Paused => "PAUSED", "TẠM DỪNG";
+    Resume => "RESUME", "TIẾP TỤC";
+    Restart => "RESTART", "CHƠI LẠI";
+    Lobby => "LOBBY", "SẢNH";
+    PlayAgain => "PLAY AGAIN", "CHƠI LẠI";
+    Won => "CLEARED!", "CHIẾN THẮNG!";
+    Lost => "GAME OVER", "HẾT LƯỢT";
+    Score => "SCORE", "ĐIỂM SỐ";
+    NewBest => "NEW BEST!", "KỶ LỤC MỚI!";
+    Earned => "Points earned", "Điểm nhận được";
+    KeysResume => "P or Space: resume", "P hoặc Space: tiếp tục";
+    KeysAgain => "Space: play again", "Space: chơi lại";
+}
+
+/// `s` in the current language.
+pub fn tr(s: S) -> &'static str {
+    TABLE[s as usize][lang() as usize]
+}
+
+/// The name of a points tier (see `points::TIERS`).
+pub fn tier_name(index: usize) -> &'static str {
+    tr([S::TierSpark, S::TierPulse, S::TierNeon, S::TierNova, S::TierQuasar][index.min(4)])
+}
+
+/// The menu-card hint of a game in Vietnamese, by game id; `None` keeps the
+/// game's own English lines.
+fn game_hint_vi(id: &str, touch: bool) -> Option<[&'static str; 2]> {
+    Some(match (id, touch) {
+        ("hook_miner", false) => ["SPACE hoặc NHẤN: thả móc", "Đạt mục tiêu trước giờ"],
+        ("hook_miner", true) => ["CHẠM: thả móc", "Đạt mục tiêu trước giờ"],
+        ("tank_siege", false) => ["WASD / MŨI TÊN: lái", "SPACE: bắn, giữ lõi"],
+        ("tank_siege", true) => ["D-PAD: lái", "Nút FIRE: bắn, giữ lõi"],
+        ("link_tiles", false) => ["NHẤN hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
+        ("link_tiles", true) => ["CHẠM hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
+        ("star_flock", false) => ["A/D hoặc MŨI TÊN: lướt", "Tự bắn, nhặt pin năng lượng"],
+        ("star_flock", true) => ["KÉO: lướt tàu", "Tự bắn, nhặt pin năng lượng"],
+        ("bomb_maze", false) => ["WASD / MŨI TÊN: đi", "SPACE: đặt bom, diệt 3 ma"],
+        ("bomb_maze", true) => ["D-PAD: đi", "Nút BOMB: diệt 3 ma"],
+        _ => return None,
+    })
+}
+
+/// A game's two hint lines in the current language.
+pub fn game_hint(id: &str, touch: bool, own: [&'static str; 2]) -> [&'static str; 2] {
+    match lang() {
+        Lang::Vi => game_hint_vi(id, touch).unwrap_or(own),
+        Lang::En => own,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::drawable;
+
+    #[test]
+    fn every_string_has_both_languages_and_draws_with_the_fonts() {
+        assert_eq!(TABLE.len(), KEYS.len());
+        for (key, pair) in KEYS.iter().zip(TABLE) {
+            for s in pair {
+                assert!(!s.trim().is_empty(), "{key:?} is empty");
+                let bad: String = s.chars().filter(|&c| !drawable(c)).collect();
+                assert!(bad.is_empty(), "{key:?} has characters no font draws: {bad:?}");
+            }
+        }
+        for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze"] {
+            for touch in [false, true] {
+                let lines = game_hint_vi(id, touch).expect("a Vietnamese hint for every game");
+                assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
+            }
+        }
+    }
+
+    #[test]
+    fn switching_language_switches_every_lookup() {
+        set_lang(Lang::Vi);
+        assert_eq!(tr(S::Games), "Trò chơi");
+        assert_eq!(tier_name(3), "Tân Tinh");
+        set_lang(Lang::En);
+        assert_eq!(tr(S::Games), "Games");
+        assert_eq!(tier_name(9), "Quasar");
+    }
+}

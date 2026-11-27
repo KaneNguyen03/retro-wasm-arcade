@@ -52,6 +52,14 @@ const VIEWPORTS = [
 // Console output that is about headless Chromium, not about the arcade.
 const IGNORED_CONSOLE = [];
 
+// Targets that are not buttons: no minimum size.
+const NOT_BUTTONS = new Set(["field", "stick", "action"]);
+// Smallest side of a touch target, in CSS pixels.
+const MIN_TARGET = 44;
+// The nickname the check types into the browser's prompt: Vietnamese, to
+// prove the fallback font draws it.
+const NICKNAME = "Tiến Lê";
+
 // Tries a scoring script gets when the game ends before it scores.
 const SCORE_ATTEMPTS = 3;
 
@@ -148,6 +156,21 @@ function loadPlay(id) {
   return { score: null, endings: [], ...require(file), scripted: true };
 }
 
+// Problems with the targets on screen: smaller than a fingertip, or cut off
+// by the window.
+function targetProblems(targets, viewport) {
+  const out = [];
+  for (const [name, r] of Object.entries(targets)) {
+    if (!NOT_BUTTONS.has(name) && (r.w < MIN_TARGET - 0.5 || r.h < MIN_TARGET - 0.5)) {
+      out.push(`${name} is ${r.w.toFixed(0)}x${r.h.toFixed(0)}`);
+    }
+    if (r.x < -0.5 || r.y < -0.5 || r.x + r.w > viewport.width + 0.5 || r.y + r.h > viewport.height + 0.5) {
+      out.push(`${name} leaves the window`);
+    }
+  }
+  return out;
+}
+
 function overlaps(a, b) {
   return a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
 }
@@ -169,6 +192,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   // off under the slow software renderer, and the pictures would vary.
   const query = (extra) => ({ ...extra, seed: opts.seed, step: STEP_MS, glow: opts.glow });
   const audio = () => page.evaluate(() => JSON.parse(JSON.stringify(window.arcadeAudio || null)));
+  const stored = (key) => page.evaluate((k) => window.localStorage.getItem("retro-wasm-arcade:" + k), key);
+  // The nickname prompt (Profile, EDIT) is answered with NICKNAME.
+  page.on("dialog", (dialog) => dialog.accept(NICKNAME).catch(() => {}));
 
   let rec = null;
   let wasm = null;
@@ -241,41 +267,146 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     h: r.h * (1 - inset * 2) * dpr,
   });
 
-  // --- Menu ---------------------------------------------------------------
+  // --- Lobby: Games ---------------------------------------------------------
   let games = [];
-  await record("menu", async ({ check, shot }) => {
+  await record("menu", async ({ check, shot, note }) => {
     wasm = null;
     await d.open(baseUrl, query({}));
     check("wasm loaded as application/wasm", wasm && wasm.status === 200 && wasm.type === "application/wasm", wasm ? `HTTP ${wasm.status}, ${wasm.type}` : "the page never requested a .wasm file");
     await d.frames(6);
-    const st = await d.state();
+    let st = await d.state();
     games = st.games;
-    check("shows the menu", st.screen === "menu", `screen is ${st.screen}`);
+    check("shows the lobby on Games", st.screen === "menu" && st.section === "games", `screen ${st.screen}, section ${st.section}`);
     check(`glow is ${opts.glow ? "on" : "off"}`, st.glow === Boolean(opts.glow), `window.arcade.glow is ${st.glow}`);
     const silent = await audio();
     check("audio waits for a gesture", silent && silent.state === "locked" && silent.played === 0, JSON.stringify(silent));
     check("lists at least one game", games.length > 0);
-    const cards = games.map((g) => ({ id: g.id, rect: st.targets[g.id] }));
-    const missing = cards.filter((c) => !c.rect).map((c) => c.id);
-    check("a card for every game", missing.length === 0, `no card for ${missing.join(", ")}`);
-    const placed = cards.filter((c) => c.rect);
-    const outside = placed.filter((c) => c.rect.x < -0.5 || c.rect.y < -0.5 || c.rect.x + c.rect.w > viewport.width + 0.5 || c.rect.y + c.rect.h > viewport.height + 0.5);
-    check("cards fit the screen", outside.length === 0, `off screen: ${outside.map((c) => c.id).join(", ")}`);
-    const clashes = [];
-    for (let i = 0; i < placed.length; i++) {
-      for (let j = i + 1; j < placed.length; j++) {
-        if (overlaps(placed[i].rect, placed[j].rect)) {
-          clashes.push(`${placed[i].id}+${placed[j].id}`);
-        }
-      }
-    }
-    check("cards do not overlap", clashes.length === 0, clashes.join(", "));
-    const image = await shot("", "menu");
+    const nav = ["tab_games", "tab_ranking", "tab_shop", "tab_profile", "settings", "featured"].filter((n) => !st.targets[n]);
+    check("tabs, settings and the featured card are there", nav.length === 0, `missing ${nav.join(", ")}`);
+    const image = await shot("", "lobby");
     const whole = measure(image);
     check("not blank", !isBlank(whole), `${whole.colors} colours, ${(whole.edges * 100).toFixed(2)}% edges`);
-    const empty = placed.filter((c) => isBlank(measure(image, scaled(c.rect, 0.06)))).map((c) => c.id);
-    check("every card is drawn", empty.length === 0, `blank card: ${empty.join(", ")}`);
     rec.frameMs = await d.frameTime(8);
+
+    // Scroll through: every card must come into view, inside the window,
+    // drawn, big enough, and never on top of another.
+    const seen = {};
+    const clashes = new Set();
+    const small = new Set();
+    const empty = new Set();
+    for (let step = 0; step < 12; step++) {
+      st = await d.state();
+      for (const p of targetProblems(st.targets, viewport)) small.add(p);
+      const here = games.map((g) => g.id).concat(["tien_len"]).filter((id) => st.targets[id]);
+      for (let i = 0; i < here.length; i++) {
+        seen[here[i]] = st.targets[here[i]];
+        for (let j = i + 1; j < here.length; j++) {
+          if (overlaps(st.targets[here[i]], st.targets[here[j]])) clashes.add(`${here[i]}+${here[j]}`);
+        }
+      }
+      if (step === 0 || here.some((id) => !empty.has(id))) {
+        const pic = decodePng(await page.screenshot({ timeout: 120000 }));
+        for (const id of here) {
+          if (isBlank(measure(pic, scaled(st.targets[id], 0.06)))) empty.add(id);
+          else empty.delete(id);
+        }
+      }
+      if (st.scroll >= st.scrollMax - 1) break;
+      await d.scrollBy(viewport.height * 0.6);
+    }
+    const missing = games.map((g) => g.id).concat(["tien_len"]).filter((id) => !seen[id]);
+    check("every game card, and Tiến lên, scrolls into view", missing.length === 0, `never in view: ${missing.join(", ")}`);
+    check("cards do not overlap", clashes.size === 0, [...clashes].join(", "));
+    check("every card is drawn", empty.size === 0, `blank card: ${[...empty].join(", ")}`);
+    check(`buttons at least ${MIN_TARGET} px and inside the window`, small.size === 0, [...small].join("; "));
+    st = await d.state();
+    note(`lobby scrolls ${st.scrollMax.toFixed(0)} px`);
+    await shot("scrolled", "lobby, scrolled to the end");
+    await d.press("tien_len", 2);
+    await d.frames(2);
+    st = await d.state();
+    check("Tiến lên is not playable yet", st.screen === "menu", `screen ${st.screen}`);
+  });
+
+  // --- Lobby: Ranking, Shop, Profile, settings, Vietnamese -----------------
+  const sectionShot = async (section, check, shot, label, suffix = "") => {
+    await d.press(`tab_${section}`, 2);
+    const ok = await d.until(`(a) => a.section === ${JSON.stringify(section)}`, 20);
+    await d.frames(10);
+    check(`the ${section} tab opens ${section}`, ok, "the section did not change");
+    const st = await d.state();
+    const image = await shot(suffix, label);
+    const m = measure(image);
+    check("not blank", !isBlank(m), `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges`);
+    const problems = targetProblems(st.targets, viewport);
+    check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
+    return st;
+  };
+  for (const section of ["ranking", "shop"]) {
+    await record(section, async ({ check, shot }) => {
+      await d.open(baseUrl, query({}));
+      await d.frames(4);
+      await sectionShot(section, check, shot, `${section} (coming soon)`);
+      rec.frameMs = await d.frameTime(8);
+    });
+  }
+  await record("profile", async ({ check, shot }) => {
+    await d.open(baseUrl, query({}));
+    await d.frames(4);
+    await d.press("tab_profile", 2);
+    await d.until((a) => a.section === "profile", 20);
+    await d.press("nickname", 2);
+    // The prompt is answered by the dialog handler; the name arrives a frame later.
+    await d.frames(6);
+    const name = await stored("profile.nickname");
+    check("EDIT asks for a nickname and keeps it", name === NICKNAME, `stored ${JSON.stringify(name)}`);
+    await sectionShot("profile", check, shot, `profile, renamed ${NICKNAME}`);
+    rec.frameMs = await d.frameTime(8);
+  });
+  await record("settings", async ({ check, shot }) => {
+    await d.open(baseUrl, query({}));
+    await d.frames(4);
+    await d.press("settings", 2);
+    const open = await d.until((a) => a.sheet, 20);
+    await d.frames(10);
+    check("the gear opens the settings sheet", open, "no sheet");
+    let st = await d.state();
+    const rows = ["sound", "music", "glow", "motion", "lang_en", "lang_vi", "settings_close"].filter((n) => !st.targets[n]);
+    check("sound, music, glow, motion, language and close are there", rows.length === 0, `missing ${rows.join(", ")}`);
+    const problems = targetProblems(st.targets, viewport);
+    check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
+    await shot("", "settings sheet");
+    await d.press("motion", 2);
+    const reduced = await stored("ui.motion");
+    await d.press("motion", 2);
+    const full = await stored("ui.motion");
+    check("reduce motion switches on and off", reduced === "2" && full === "1", `stored ${reduced} then ${full}`);
+    await d.press("glow", 2);
+    st = await d.state();
+    const glowOff = await stored("fx.glow_off");
+    await d.press("glow", 2);
+    check("the glow switch is stored", glowOff === "1" && (await stored("fx.glow_off")) === "0", `stored ${glowOff}`);
+    await d.press("lang_vi", 2);
+    check("Tiếng Việt is chosen and stored", (await stored("ui.lang")) === "2", `stored ${await stored("ui.lang")}`);
+    await d.frames(4);
+    await shot("vi", "settings in Vietnamese");
+    await d.press("settings_close", 2);
+    const shut = await d.until((a) => !a.sheet, 20);
+    check("the close button shuts the sheet", shut, "still open");
+  });
+  await record("lobby-vi", async ({ check, shot }) => {
+    // Vietnamese was stored by the settings record; it survives a reload.
+    await d.open(baseUrl, query({}));
+    await d.frames(8);
+    await shot("", "lobby in Vietnamese, after a reload");
+    await sectionShot("profile", check, shot, "profile in Vietnamese", "profile");
+    await d.press("settings", 2);
+    await d.until((a) => a.sheet, 20);
+    await d.frames(8);
+    await d.press("lang_en", 2);
+    check("English is chosen again", (await stored("ui.lang")) === "1", `stored ${await stored("ui.lang")}`);
+    await d.press("settings_close", 2);
+    await d.until((a) => !a.sheet, 20);
   });
 
   const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
@@ -354,6 +485,15 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       if (st.status === "running") {
         await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
         check("pauses", (await d.state()).paused, "P or the pause button did not pause");
+        await d.frames(8);
+        const sheet = await d.state();
+        const missing = ["resume", "lobby", "sound", "music"].filter((n) => !sheet.targets[n]);
+        check("the pause sheet has resume, lobby, sound and music", missing.length === 0, `missing ${missing.join(", ")}`);
+        const problems = targetProblems(sheet.targets, viewport);
+        check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
+        if (gameIndex === index % games.length) {
+          await shot("paused", "pause sheet");
+        }
         await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
         check("resumes", !(await d.state()).paused, "still paused");
       }
@@ -370,8 +510,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
 
       // Endings, on the desktop only: each from a fresh start of the game.
       const reached = [];
-      for (const ending of viewport.touch ? [] : play.endings || []) {
+      for (const ending of (play.endings || []).filter((e) => !viewport.touch || e.everywhere)) {
         await d.open(baseUrl, query({ game: game.id }));
+        const pointsBefore = Number((await stored("points.total")) || 0);
         const run = await runPhase(ending, (a) => a.status !== "running");
         const ok = run.st.status === ending.expect;
         check(`plays to "${ending.expect}"`, ok, `status ${run.st.status} after ${run.used} frames`);
@@ -386,8 +527,24 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await shot(run.st.status, `${run.st.status}, score ${st.score}`);
           const kept = await saved(game.id);
           check(`best score is saved when ${run.st.status}`, kept >= st.score, `ended with ${st.score}, localStorage has ${kept}`);
+          const pointsAfter = Number((await stored("points.total")) || 0);
+          check(`points are banked when ${run.st.status}`, pointsAfter > pointsBefore, `points ${pointsBefore} before, ${pointsAfter} after`);
+          const card = ["again", "lobby"].filter((n) => !st.targets[n]);
+          check("the results card has play again and lobby", card.length === 0, `missing ${card.join(", ")}`);
+          const problems = targetProblems(st.targets, viewport);
+          check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
           bests[game.id] = kept;
           reached.push(run.st.status);
+          if (viewport.touch && card.length === 0) {
+            // Play again from the card, then back to the lobby from the next card.
+            await d.press("again", 2);
+            const again = await d.until((a) => a.status === "running" && a.score === 0, 30);
+            check("PLAY AGAIN starts a new run", again, "no new run");
+          } else if (card.length === 0) {
+            await d.press("lobby", 2);
+            const home = await d.until((a) => a.screen === "menu" && !a.moving, 60);
+            check("LOBBY on the results card goes back", home, "still in the game");
+          }
         }
       }
       if (!viewport.touch && play.unreached) {
@@ -410,11 +567,16 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("at least one best score to reload", scored.length > 0, "no game scored, so persistence was not exercised");
       await shot("", "menu after reload");
 
-      // The speaker button: all -> effects only, kept over a reload.
-      await d.press("sound", 2);
-      const mode = await page.evaluate(() => window.localStorage.getItem("retro-wasm-arcade:audio.mode"));
+      // The music switch in settings: all -> effects only, kept over a reload.
+      await d.press("settings", 2);
+      await d.until((a) => a.sheet, 20);
+      await d.frames(8);
+      await d.press("music", 2);
+      const mode = await stored("audio.mode");
       const after = await audio();
-      check("the speaker button turns the music off", mode === "1" && after && after.effects && !after.music, `stored ${mode}, ${JSON.stringify(after)}`);
+      check("the music switch turns the music off", mode === "1" && after && after.effects && !after.music, `stored ${mode}, ${JSON.stringify(after)}`);
+      await d.press("settings_close", 2);
+      await d.until((a) => !a.sheet, 20);
       await d.open(baseUrl, query({}));
       await d.frames(2);
       const kept = await audio();
@@ -429,6 +591,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       };
       if (viewport.touch) {
         const game = wanted[index % wanted.length];
+        check(`the ${game.id} card can be scrolled to`, await d.reveal(game.id), "never in view");
         await enter(game, "tapping a card", () => d.press(game.id, 2));
       } else {
         const first = games[0];
@@ -437,6 +600,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await d.until((a) => a.screen === "menu" && !a.moving, 60);
         }
         const game = wanted[1 % wanted.length];
+        check(`the ${game.id} card can be scrolled to`, await d.reveal(game.id), "never in view");
         await enter(game, "clicking a card", () => d.press(game.id, 2));
       }
       st = await d.state();
