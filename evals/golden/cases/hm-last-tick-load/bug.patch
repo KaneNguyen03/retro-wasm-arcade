@@ -1,0 +1,30 @@
+--- a/src/games/hook_miner.rs
++++ b/src/games/hook_miner.rs
+@@ -238,6 +238,13 @@
+         self.banner = (self.banner - dt).max(0.0);
+         if self.status != Status::Running {
+             return;
++        }
++
++        self.time_left -= dt;
++        let idle = matches!(self.hook, Hook::Swinging);
++        if self.time_left <= 0.0 || (self.items.is_empty() && idle) {
++            self.time_left = self.time_left.max(0.0);
++            self.finish_level();
+         }
+ 
+         let fire = input.action_pressed || input.pointer_pressed;
+@@ -286,13 +293,6 @@
+                 }
+             }
+         }
+-
+-        self.time_left -= dt;
+-        let idle = matches!(self.hook, Hook::Swinging);
+-        if self.time_left <= 0.0 || (self.items.is_empty() && idle) {
+-            self.time_left = self.time_left.max(0.0);
+-            self.finish_level();
+-        }
+     }
+ 
+     fn draw(&self) {

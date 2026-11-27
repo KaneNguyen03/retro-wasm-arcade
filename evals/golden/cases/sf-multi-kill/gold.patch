@@ -1,0 +1,11 @@
+--- a/src/games/star_flock.rs
++++ b/src/games/star_flock.rs
+@@ -275,7 +275,7 @@
+                 None => true,
+             }
+         });
+-        for i in 0..self.enemies.len() {
++        for i in (0..self.enemies.len()).rev() {
+             if killed[i] {
+                 let e = self.enemies.swap_remove(i);
+                 self.particles.burst(positions[i], row_color(e.row), 26, 240.0);

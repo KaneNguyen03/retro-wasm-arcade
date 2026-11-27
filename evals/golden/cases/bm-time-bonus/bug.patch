@@ -1,0 +1,11 @@
+--- a/src/games/bomb_maze.rs
++++ b/src/games/bomb_maze.rs
+@@ -359,7 +359,7 @@
+             self.particles.burst(to_field(player_pos), pal::CYAN, 50, 300.0);
+             self.status = Status::Lost;
+         } else if self.monsters.is_empty() {
+-            self.score += (PAR_TIME - self.elapsed).max(0.0) as u32 * 5;
++            self.score += (PAR_TIME - self.elapsed * 5.0).max(0.0) as u32;
+             self.status = Status::Won;
+         }
+     }

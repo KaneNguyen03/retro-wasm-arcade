@@ -1,0 +1,11 @@
+--- a/src/games/bomb_maze.rs
++++ b/src/games/bomb_maze.rs
+@@ -173,7 +173,7 @@
+         for c in cells {
+             // A blast sets off any other charge it reaches.
+             for b in &mut self.bombs {
+-                if b.cell == c {
++                if b.cell == origin {
+                     b.fuse = 0.0;
+                 }
+             }

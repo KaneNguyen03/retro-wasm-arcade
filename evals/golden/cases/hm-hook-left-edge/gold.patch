@@ -1,0 +1,11 @@
+--- a/src/games/hook_miner.rs
++++ b/src/games/hook_miner.rs
+@@ -256,7 +256,7 @@
+                     .items
+                     .iter()
+                     .position(|i| i.pos.distance(tip) < i.kind.radius() + HOOK_RADIUS);
+-                let outside = tip.x > FIELD.x || tip.y > FIELD.y;
++                let outside = tip.x < 0.0 || tip.x > FIELD.x || tip.y > FIELD.y;
+                 self.hook = match hit {
+                     Some(index) => {
+                         let item = self.items.swap_remove(index);

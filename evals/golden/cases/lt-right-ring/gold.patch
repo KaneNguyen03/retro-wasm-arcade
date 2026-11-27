@@ -1,0 +1,11 @@
+--- a/src/games/link_tiles.rs
++++ b/src/games/link_tiles.rs
+@@ -50,7 +50,7 @@
+ 
+         // Keep going straight.
+         let (nr, nc) = (cell.0 as i32 + DIRS[dir].0, cell.1 as i32 + DIRS[dir].1);
+-        if nr >= 0 && nc >= 0 && (nr as usize) < rows && (nc as usize) < cols - 1 {
++        if nr >= 0 && nc >= 0 && (nr as usize) < rows && (nc as usize) < cols {
+             let next = (nr as usize, nc as usize);
+             if next == to {
+                 let mut path = vec![to];

@@ -1,0 +1,11 @@
+--- a/src/games/link_tiles.rs
++++ b/src/games/link_tiles.rs
+@@ -272,7 +272,7 @@
+             return None;
+         }
+         let (a, b) = ((p.x / CELL) as usize, (p.y / CELL) as usize);
+-        let (r, c) = (b, a);
++        let (r, c) = if self.portrait { (a, b) } else { (b, a) };
+         ((1..=ROWS).contains(&r) && (1..=COLS).contains(&c) && self.grid[r][c] != 0).then_some((r, c))
+     }
+ 
