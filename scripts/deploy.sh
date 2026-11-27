@@ -11,12 +11,13 @@
 #   a previous `npx wrangler login`                  browser sign-in
 #
 # Optional: CF_PAGES_PROJECT (default neon-arcade), CF_PAGES_BRANCH (default
-# main, the production branch), WRANGLER (default "npx --yes wrangler@4").
+# main, the production branch), WRANGLER (default "npx --yes wrangler@4.168.0").
 set -euo pipefail
 
 PROJECT="${CF_PAGES_PROJECT:-neon-arcade}"
 BRANCH="${CF_PAGES_BRANCH:-main}"
-read -r -a WRANGLER <<<"${WRANGLER:-npx --yes wrangler@4}"
+# An exact version lets npx run from its cache without asking the registry.
+read -r -a WRANGLER <<<"${WRANGLER:-npx --yes wrangler@4.168.0}"
 
 SKIP_BUILD=0
 for arg in "$@"; do
@@ -62,12 +63,43 @@ if [[ ! -f dist/index.html ]]; then
 fi
 cp cloudflare/_headers dist/_headers
 
-# `pages deploy` cannot create a project without a prompt, so create it here.
-# --force: wrangler 4.168 hands `pages project create` to Workers and fails
-# for a plain asset directory; its own error names --force as the way to get
-# a real Pages project.
-if ! "${WRANGLER[@]}" pages project list | grep -Eq "(^|[^A-Za-z0-9-])${PROJECT}([^A-Za-z0-9-]|\$)"; then
-  "${WRANGLER[@]}" pages project create "$PROJECT" --production-branch "$BRANCH" --force
+# Runs a wrangler command up to three times; npm and the Cloudflare API both
+# time out now and then. Output goes to stdout and stderr as usual.
+retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    "$@" && return 0
+    [[ "$attempt" -lt 3 ]] && { echo "deploy.sh: attempt $attempt of 3 failed, retrying: $*" >&2; sleep "${RETRY_DELAY:-5}"; }
+  done
+  return 1
+}
+
+# `pages deploy` cannot create a project without a prompt, so create it here,
+# but only when the list succeeded and lacks the name. A failed list says
+# nothing about the project, so then go straight to the deploy.
+if project_list="$(retry "${WRANGLER[@]}" pages project list)"; then
+  if ! grep -Eq "(^|[^A-Za-z0-9-])${PROJECT}([^A-Za-z0-9-]|\$)" <<<"$project_list"; then
+    # --force: wrangler 4.168 hands `pages project create` to Workers and
+    # fails for a plain asset directory; its own error names --force as the
+    # way to get a real Pages project.
+    if ! create_out="$("${WRANGLER[@]}" pages project create "$PROJECT" --production-branch "$BRANCH" --force 2>&1)"; then
+      echo "$create_out" >&2
+      # Lost a race with another run, or the list was stale: fine either way.
+      if ! grep -Eq "already exists|8000002" <<<"$create_out"; then
+        echo "error: could not create the Pages project '$PROJECT'." >&2
+        exit 1
+      fi
+    else
+      echo "$create_out"
+    fi
+  fi
+else
+  echo "deploy.sh: could not list Pages projects; assuming '$PROJECT' exists and deploying." >&2
 fi
 
-"${WRANGLER[@]}" pages deploy dist --project-name "$PROJECT" --branch "$BRANCH" --commit-dirty=true
+if ! retry "${WRANGLER[@]}" pages deploy dist --project-name "$PROJECT" --branch "$BRANCH" --commit-dirty=true; then
+  echo "error: deploy to the Pages project '$PROJECT' failed after 3 attempts; see wrangler's output above." >&2
+  echo "If the project does not exist yet, create it once with:" >&2
+  echo "  npx wrangler pages project create $PROJECT --production-branch $BRANCH --force" >&2
+  exit 1
+fi
