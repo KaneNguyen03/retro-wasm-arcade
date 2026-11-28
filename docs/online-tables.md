@@ -311,6 +311,7 @@ For the owner, with your own Cloudflare login (the agent never uses
 credentials):
 
 ```sh
+# Steps 1 to 3 in one go, always with --env poc: scripts/deploy-api-poc.sh
 # 1. Build the rules and install the server's packages.
 scripts/build-rules-wasm.sh
 cd server && npm ci

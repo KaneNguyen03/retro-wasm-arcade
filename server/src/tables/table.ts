@@ -20,7 +20,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
 import { AWAY_AFTER, BOT_NAMES, CLOCK, IDLE_HANDS, isRoom, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SHARE_BASE, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
-import { Hand, isMask, PASS, View } from "./rules";
+import { Hand, isMask, PASS, rulesGeneration, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
 
@@ -202,7 +202,7 @@ export class CardTable extends DurableObject<Env> {
   private table(): Hand {
     const h = this.state!.hand!;
     const key = `${h.n}:${h.seed}:${h.moves.length}`;
-    if (this.game && this.gameKey === key) return this.game;
+    if (this.game && this.gameKey === key && this.game.generation === rulesGeneration()) return this.game;
     this.game?.free();
     const g = new Hand(BigInt(h.seed), h.starter);
     for (const [seat, move] of h.moves) {

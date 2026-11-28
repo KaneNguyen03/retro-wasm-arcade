@@ -29,6 +29,25 @@ interface Exports {
 }
 
 let instance: Exports | null = null;
+/** Goes up each time the module is made afresh: hands from an older instance are gone. */
+let generation = 0;
+
+/** Throws the module away after a trap (a panic in the rules), so one bad hand cannot break every table in this isolate. */
+function guarded<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof WebAssembly.RuntimeError) {
+      instance = null;
+      generation += 1;
+    }
+    throw e;
+  }
+}
+
+export function rulesGeneration(): number {
+  return generation;
+}
 
 function rules(): Exports {
   if (!instance) {
@@ -137,29 +156,32 @@ export function isMask(x: unknown): x is number {
 /** One hand of Tiến lên inside the wasm module. Call `free` when done. */
 export class Hand {
   private h: number;
+  /** The module instance this hand lives in (see `guarded`). */
+  readonly generation: number;
 
   /** Deals from `seed`; `starter` is the previous hand's winner, or -1 for a first hand. */
   constructor(seed: bigint, starter: number) {
     const [hi, lo] = seedHalves(seed);
-    this.h = rules().tl_new(hi, lo, starter);
+    this.h = guarded(() => rules().tl_new(hi, lo, starter));
+    this.generation = generation;
   }
 
   /** 0 when `seat` may make the move, else the refusal's name. */
   check(seat: number, move: number): string | null {
-    const r = rules().tl_check(this.h, seat, move);
+    const r = guarded(() => rules().tl_check(this.h, seat, move));
     return r === 0 ? null : REFUSALS[-r] ?? "refused";
   }
 
   /** Applies the move, or refuses it and changes nothing. */
   apply(seat: number, move: number): { ok: true; outcome: Outcome } | { ok: false; refusal: string } {
-    const r = rules().tl_apply(this.h, seat, move);
+    const r = guarded(() => rules().tl_apply(this.h, seat, move));
     return r > 0 ? { ok: true, outcome: decodeOutcome(r) } : { ok: false, refusal: REFUSALS[-r] ?? "refused" };
   }
 
   /** The move a bot of `level` makes for the seat to move, seeded. */
   bot(level: number, seed: bigint): number {
     const [hi, lo] = seedHalves(seed);
-    const m = rules().tl_bot(this.h, level, hi, lo);
+    const m = guarded(() => rules().tl_bot(this.h, level, hi, lo));
     if (m === -2 || m === -9) throw new Error("no seat may move");
     return m;
   }
@@ -170,7 +192,7 @@ export class Hand {
 
   /** The state exactly as the crate wrote it (the parity test hashes it). */
   viewText(): string {
-    const n = rules().tl_view(this.h);
+    const n = guarded(() => rules().tl_view(this.h));
     if (n === 0) throw new Error("no table");
     return readOut(n);
   }
@@ -181,18 +203,18 @@ export class Hand {
   }
 
   seatViewText(seat: number): string {
-    const n = rules().tl_seat_view(this.h, seat);
+    const n = guarded(() => rules().tl_seat_view(this.h, seat));
     if (n === 0) throw new Error("no table or seat");
     return readOut(n);
   }
 
   legal(seat: number): number[] {
-    const n = rules().tl_legal(this.h, seat);
+    const n = guarded(() => rules().tl_legal(this.h, seat));
     return n === 0 ? [] : (JSON.parse(readOut(n)) as number[]);
   }
 
   free(): void {
-    rules().tl_free(this.h);
+    if (this.generation === generation) guarded(() => rules().tl_free(this.h));
     this.h = -1;
   }
 }
