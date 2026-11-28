@@ -40,8 +40,11 @@ CREATE TABLE tickets (
   finished_at INTEGER,
   score INTEGER,
   points INTEGER,
-  -- 'ok', 'capped' or the reason it was refused.
-  verdict TEXT
+  -- 'ok', 'capped', 'abandoned' or the reason it was refused.
+  verdict TEXT,
+  -- Set to 1 when the ticket is spent, in the same transaction as the
+  -- result's credit; the CHECK makes a second spend roll its batch back.
+  spends INTEGER NOT NULL DEFAULT 0 CHECK (spends <= 1)
 ) WITHOUT ROWID;
 CREATE INDEX tickets_account ON tickets(account_id, created_at);
 

@@ -175,6 +175,40 @@ describe("runs", () => {
   });
 });
 
+describe("spending a ticket", () => {
+  it("happens with the credit or not at all", async () => {
+    const a = await newAccount();
+    const start = MONDAY + 5 * DAY;
+    const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: start });
+    // Make the credit fail inside the batch.
+    await env.DB.prepare("CREATE TRIGGER fail_weekly BEFORE INSERT ON weekly BEGIN SELECT RAISE(ABORT, 'test failure'); END").run();
+    const failed = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 60_000 });
+    await env.DB.prepare("DROP TRIGGER fail_weekly").run();
+    expect(failed.status).toBe(500);
+    const row = await env.DB.prepare("SELECT spends, points FROM tickets WHERE id = ?").bind(t.data.ticket).first<{ spends: number; points: number | null }>();
+    expect(row).toEqual({ spends: 0, points: null });
+    expect((await call("GET", "/v1/me", { key: a.key })).data.total).toBe(0);
+    // The same result again goes through.
+    const retry = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 61_000 });
+    expect(retry.data).toMatchObject({ points: 15, total: 15 });
+  });
+
+  it("gives way to a new run only among unexpired open tickets", async () => {
+    const a = await newAccount();
+    const start = MONDAY + 6 * DAY;
+    // Three tickets that expire, then three fresh ones.
+    for (let i = 0; i < 3; i++) await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: start + i });
+    const later = start + LIMITS.ticketTtlMs + HOUR;
+    for (let i = 0; i < 4; i++) {
+      expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: later + i })).status).toBe(201);
+    }
+    const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE account_id = ? AND finished_at IS NULL AND created_at > ?")
+      .bind(a.id, later + 10 - LIMITS.ticketTtlMs)
+      .first<{ n: number }>();
+    expect(open!.n).toBe(LIMITS.openTickets);
+  });
+});
+
 describe("the daily cap", () => {
   it("clips points past the cap and starts again the next day in Vietnam", async () => {
     const a = await newAccount();

@@ -4,10 +4,24 @@
 
 ALTER TABLE accounts ADD COLUMN coins INTEGER NOT NULL DEFAULT 0 CHECK (coins >= 0);
 -- Coins lost at tables on `coin_day` (Vietnam clock), stakes in play
--- counted as lost until settled. Keep 2000 equal to COINS.maxLossPerDay in
--- server/src/coins.ts (a test checks).
+-- counted as lost until settled. The cap is in `coin_settings` (below).
 ALTER TABLE accounts ADD COLUMN coin_day INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE accounts ADD COLUMN coin_day_loss INTEGER NOT NULL DEFAULT 0 CHECK (coin_day_loss <= 2000);
+ALTER TABLE accounts ADD COLUMN coin_day_loss INTEGER NOT NULL DEFAULT 0;
+
+-- Tunable coin limits the database itself enforces. Keep max_loss_per_day
+-- equal to COINS.maxLossPerDay in server/src/coins.ts (a test checks); to
+-- change it, a migration updates the row (no table rebuild).
+CREATE TABLE coin_settings (
+  key TEXT PRIMARY KEY,
+  value INTEGER NOT NULL
+) WITHOUT ROWID;
+INSERT INTO coin_settings (key, value) VALUES ('max_loss_per_day', 2000);
+-- Raising a day's loss past the cap aborts the statement, and so its whole
+-- batch (the error text contains "CHECK", which the code reads).
+CREATE TRIGGER accounts_coin_loss_cap BEFORE UPDATE OF coin_day_loss ON accounts
+WHEN NEW.coin_day_loss > OLD.coin_day_loss
+  AND NEW.coin_day_loss > (SELECT value FROM coin_settings WHERE key = 'max_loss_per_day')
+BEGIN SELECT RAISE(ABORT, 'CHECK failed: daily coin loss cap'); END;
 -- Coins earned from single-player runs on `coin_day`, for their daily cap.
 ALTER TABLE accounts ADD COLUMN coin_day_play INTEGER NOT NULL DEFAULT 0;
 
@@ -51,6 +65,8 @@ CREATE TABLE coin_hands (
   settles INTEGER NOT NULL DEFAULT 0 CHECK (settles <= 1),
   outcome TEXT
 ) WITHOUT ROWID;
+-- For the clean-up of hands left open.
+CREATE INDEX coin_hands_open ON coin_hands(settles, created_at);
 
 -- The stakes of a hand while it is played.
 CREATE TABLE coin_holds (
@@ -61,3 +77,5 @@ CREATE TABLE coin_holds (
   day INTEGER NOT NULL,
   PRIMARY KEY (ref, account_id)
 ) WITHOUT ROWID;
+-- "Is this player staked anywhere?", the first question a table asks.
+CREATE INDEX coin_holds_account ON coin_holds(account_id);

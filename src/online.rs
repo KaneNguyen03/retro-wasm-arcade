@@ -11,7 +11,11 @@
 //! (`is_local` false), and when it cannot be reached it stays local and
 //! retries now and then. A run started while online asks for a run ticket
 //! (`start`), and its result is sent with that ticket (`submit`); the server
-//! decides the points (docs/backend.md).
+//! decides the points (docs/backend.md). A run whose server cannot be
+//! reached at any point (it started offline, or the server dropped) is banked
+//! on the device: a player's result is never dropped; only a result the
+//! server refuses is "not recorded". The nickname is synced by the page
+//! (`web/arcade_net.js`).
 
 use crate::common::*;
 use crate::i18n::{tr, S};
@@ -46,7 +50,6 @@ pub enum Action {
 pub enum Method {
     Get = 0,
     Post = 1,
-    Put = 2,
 }
 
 /// The way to the server: `web/arcade_net.js` in the browser, a fake in
@@ -231,7 +234,17 @@ struct Numbers {
 enum TicketState {
     Waiting(u32),
     Ready(String),
-    Failed,
+    /// The server refused it (a limit): the run is not recorded.
+    Refused,
+    /// No server to ask (started offline) or it could not be reached: the
+    /// run is banked on the device.
+    Unreachable,
+}
+
+/// A server that cannot be reached, or fails (5xx), as opposed to one that
+/// answers and refuses (4xx).
+fn unreachable(status: i32) -> bool {
+    !(0..500).contains(&status)
 }
 
 struct Ticket {
@@ -289,11 +302,6 @@ pub struct OnlineLedger {
     board_failed: bool,
     /// Set by `board()` when the Ranking tab is drawn.
     board_wanted: Cell<bool>,
-    server_nick: Option<String>,
-    nick_req: Option<(u32, String)>,
-    nick_seen: u32,
-    nick_check: bool,
-    nick_refused: String,
 }
 
 impl OnlineLedger {
@@ -323,16 +331,18 @@ impl OnlineLedger {
             board_at: None,
             board_failed: false,
             board_wanted: Cell::new(false),
-            server_nick: None,
-            nick_req: None,
-            nick_seen: crate::device::nickname_changes(),
-            nick_check: true,
-            nick_refused: String::new(),
         }
     }
 
     fn online(&self) -> bool {
         self.enabled && self.mode == Mode::Online
+    }
+
+    /// The server stopped answering: back to the device's numbers, and try
+    /// again in a minute.
+    fn go_offline(&mut self) {
+        self.mode = Mode::Offline;
+        self.me_at = Some(self.now);
     }
 
     fn read_numbers(&mut self, r: &Reply) {
@@ -356,8 +366,8 @@ impl OnlineLedger {
             if r.ok() {
                 self.mode = Mode::Online;
                 self.read_numbers(&r);
-                self.server_nick = r.get("nickname").map(clean_nickname);
-                self.nick_check = true;
+            } else if unreachable(r.status) {
+                self.go_offline();
             } else if r.status != 401 && self.mode == Mode::Connecting {
                 // A 401 means the page dropped a dead key and makes a new
                 // account: the account change asks again at once.
@@ -372,7 +382,8 @@ impl OnlineLedger {
             if let Some(r) = collect(net, &mut req) {
                 ticket.state = match (r.ok(), r.get("ticket")) {
                     (true, Some(id)) if !id.is_empty() => TicketState::Ready(id.to_owned()),
-                    _ => TicketState::Failed,
+                    _ if unreachable(r.status) => TicketState::Unreachable,
+                    _ => TicketState::Refused,
                 };
             }
         }
@@ -396,7 +407,13 @@ impl OnlineLedger {
                         (Mode::Online, None) => Step::Done(Earned::Failed),
                         (Mode::Online, Some(t)) => match &t.state {
                             TicketState::Waiting(_) => Step::Queued(Some(t)),
-                            TicketState::Failed => Step::Done(Earned::Failed),
+                            TicketState::Refused => Step::Done(Earned::Failed),
+                            // Started offline, or the server dropped since:
+                            // never lose the run, bank it here.
+                            TicketState::Unreachable => {
+                                self.go_offline();
+                                Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
+                            }
                             TicketState::Ready(id) => {
                                 let slot = &self.slots[i];
                                 let path = format!("/v1/runs/{id}/finish");
@@ -416,6 +433,13 @@ impl OnlineLedger {
                             self.board_at = None;
                             Step::Done(r.num("points").map_or(Earned::Failed, Earned::Done))
                         }
+                        // The server dropped: bank it here.
+                        Some(r) if unreachable(r.status) => {
+                            self.go_offline();
+                            Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
+                        }
+                        // Refused (an impossible result, a used or expired
+                        // ticket): not recorded, and the card says so.
                         Some(_) => Step::Done(Earned::Failed),
                     }
                 }
@@ -444,32 +468,6 @@ impl OnlineLedger {
                 self.board_failed = true;
             }
         }
-    }
-
-    fn poll_nickname(&mut self) {
-        if let Some((handle, sent)) = self.nick_req.take() {
-            let mut req = Some(handle);
-            match collect(self.net.as_mut(), &mut req) {
-                None => self.nick_req = Some((handle, sent)),
-                Some(r) if r.ok() => self.server_nick = r.get("nickname").map(clean_nickname),
-                // Refused or limited: not again until the name changes.
-                Some(r) if (400..500).contains(&r.status) => self.nick_refused = sent,
-                Some(_) => {}
-            }
-        }
-        let changes = crate::device::nickname_changes();
-        if !self.online() || self.nick_req.is_some() || (changes == self.nick_seen && !self.nick_check) {
-            return;
-        }
-        self.nick_seen = changes;
-        self.nick_check = false;
-        let name = crate::device::nickname();
-        if name.is_empty() || self.server_nick.as_deref() == Some(name.as_str()) || name == self.nick_refused {
-            return;
-        }
-        let escaped: String = name.chars().filter(|c| *c != '"' && *c != '\\').collect();
-        let handle = self.net.call(Method::Put, "/v1/me/nickname", &format!(r#"{{"nickname":"{escaped}"}}"#));
-        self.nick_req = Some((handle, name));
     }
 }
 
@@ -509,13 +507,10 @@ impl Ledger for OnlineLedger {
             self.numbers = None;
             self.board = None;
             self.board_at = None;
-            self.server_nick = None;
-            self.nick_check = true;
         }
         self.poll_me();
         self.poll_runs();
         self.poll_board();
-        self.poll_nickname();
     }
 
     fn total(&self) -> Option<u32> {
@@ -554,7 +549,7 @@ impl Ledger for OnlineLedger {
             self.net.forget(h);
         }
         let state = if self.mode == Mode::Offline {
-            TicketState::Failed
+            TicketState::Unreachable
         } else {
             TicketState::Waiting(self.net.call(Method::Post, "/v1/runs", &format!(r#"{{"game":"{game}"}}"#)))
         };
@@ -962,6 +957,55 @@ mod tests {
         assert!(!l.is_local());
     }
 
+    fn online(w: &Rc<RefCell<World>>, l: &mut OnlineLedger) {
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=100\nweek=10\nruns=3");
+        l.poll(NOW);
+        assert!(!l.is_local());
+    }
+
+    #[test]
+    fn a_server_that_drops_after_going_online_never_loses_the_run() {
+        for (ticket_status, finish_status) in [(201, -1), (201, 503), (-1, 0), (502, 0)] {
+            let (mut l, w) = ledger(flag::SERVER);
+            online(&w, &mut l);
+            let before = l.local.total().unwrap();
+            l.start("online_test");
+            w.borrow_mut().answer("/v1/runs", ticket_status, "ticket=T9");
+            l.poll(NOW + 1.0);
+            let id = l.submit(run(400));
+            l.poll(NOW + 2.0);
+            if finish_status != 0 {
+                w.borrow_mut().answer("/v1/runs/T9/finish", finish_status, "");
+                l.poll(NOW + 3.0);
+            }
+            assert_eq!(l.earned(id), Earned::Done(10), "ticket {ticket_status}, finish {finish_status}");
+            assert!(l.is_local(), "back to the device's numbers");
+            assert_eq!(l.local.total(), Some(before + 10));
+        }
+    }
+
+    #[test]
+    fn a_run_started_offline_and_ended_online_is_banked_on_the_device() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", -1, "");
+        l.poll(NOW);
+        assert!(l.is_local());
+        let before = l.local.total().unwrap();
+        l.start("online_test");
+        // The retry a minute later finds the server again, mid-run.
+        l.poll(NOW + 61.0);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW + 62.0);
+        assert!(!l.is_local());
+        let id = l.submit(run(400));
+        l.poll(NOW + 63.0);
+        assert_eq!(l.earned(id), Earned::Done(10));
+        assert_eq!(l.local.total(), Some(before + 10));
+        assert_eq!(w.borrow().count("/v1/runs"), 0, "no ticket was asked for offline");
+    }
+
     #[test]
     fn the_board_loads_when_asked_for_and_refreshes_after_a_run() {
         let (mut l, w) = ledger(flag::SERVER);
@@ -1049,6 +1093,19 @@ mod tests {
         for game in crate::games::all() {
             assert!(ts.contains(&format!("  {}: {{", game.id())), "{} has no limits in server/src/games.ts", game.id());
         }
+    }
+
+    #[test]
+    fn the_page_and_the_server_name_the_same_google_client() {
+        let js = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/arcade_net.js")).expect("web/arcade_net.js");
+        let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/server/wrangler.toml")).expect("server/wrangler.toml");
+        let pick = |text: &str, start: &str| -> String {
+            let at = text.find(start).unwrap_or_else(|| panic!("{start}")) + start.len();
+            text[at..].split('"').next().unwrap().to_owned()
+        };
+        let page = pick(&js, "var GOOGLE_CLIENT_ID = \"");
+        assert_eq!(page, pick(&toml, "GOOGLE_CLIENT_ID = \""));
+        assert!(page.is_empty() || page.ends_with(".apps.googleusercontent.com"), "{page}");
     }
 
     #[test]

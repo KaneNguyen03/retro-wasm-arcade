@@ -29,6 +29,7 @@ crons = ["17 20 * * *"]
 # browser check.
 ALLOWED_ORIGINS = "https://arcade.tropicalphim.com,https://neon-arcade-f2w.pages.dev"
 # OAuth client id for "Sign in with Google" (Google Cloud console, client of
-# type Web). Not a secret. Empty: Google sign-in is off and the game hides the
-# button. Keep it equal to GOOGLE_CLIENT_ID in web/arcade_net.js.
-GOOGLE_CLIENT_ID = ""
+# type Web, project navora-499714). Public configuration, not a secret; the
+# ID-token flow uses no client secret. Empty turns Google sign-in off. Keep it
+# equal to GOOGLE_CLIENT_ID in web/arcade_net.js.
+GOOGLE_CLIENT_ID = "1038887476447-82m0o24ihql42nm06ptoluj5ghftr3q0.apps.googleusercontent.com"

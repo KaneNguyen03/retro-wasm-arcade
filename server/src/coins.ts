@@ -28,7 +28,8 @@ export const COINS = {
   /** Coins from single-player runs per day: one per point, up to this. */
   playPerDay: 200,
   /** Most coins an account can lose at tables in a day (Vietnam clock).
-   *  Keep equal to the CHECK in migrations/0002_coins.sql. */
+   *  The database enforces it from `coin_settings` (migrations/0002_coins.sql);
+   *  keep the two equal (a test checks). */
   maxLossPerDay: 2_000,
   /** Stakes still held after this long are refunded by the daily clean-up. */
   staleHoldMs: 2 * 3600 * 1000,

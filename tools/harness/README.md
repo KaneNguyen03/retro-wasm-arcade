@@ -236,8 +236,8 @@ At every screen size: the lobby makes a guest account and reads it
 ticket, sends its result and gets points from the server, with nothing
 banked on the device (`online-run`); Ranking fetches the live board with
 the seeded players and this one's rank (`online-ranking`); Profile shows
-the account card with SHOW CODE and ENTER CODE, and no Google button while
-no client id is set (`online-profile`). On the desktop also: EDIT sends the
+the account card with SHOW CODE and ENTER CODE, and SIGN IN WITH GOOGLE
+when `web/arcade_net.js` has a client id (none otherwise) (`online-profile`). On the desktop also: EDIT sends the
 nickname and the board shows it, SHOW CODE shows the stored recovery code,
 ENTER CODE with another device's code warns and then moves this device to
 that account (`online-account`); and with the server unreachable, Ranking

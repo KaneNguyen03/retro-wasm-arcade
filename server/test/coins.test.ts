@@ -101,9 +101,9 @@ describe("the coin ledger", () => {
     await expect(env.DB.prepare("UPDATE accounts SET coins = coins - 501 WHERE id = ?").bind(a.id).run()).rejects.toThrow(/CHECK/);
   });
 
-  it("has its loss cap in the schema equal to the code's", async () => {
-    const sql = (await env.DB.prepare("SELECT sql FROM sqlite_master WHERE name = 'accounts'").first<{ sql: string }>())!.sql;
-    expect(sql).toContain(`coin_day_loss <= ${COINS.maxLossPerDay}`);
+  it("has its loss cap in the database equal to the code's", async () => {
+    const row = await env.DB.prepare("SELECT value FROM coin_settings WHERE key = 'max_loss_per_day'").first<{ value: number }>();
+    expect(row!.value).toBe(COINS.maxLossPerDay);
   });
 });
 

@@ -3,7 +3,8 @@
 #
 #   scripts/check.sh                 lint, unit tests, release build, browser check
 #   scripts/check.sh --quick         the same, with the browser check on the desktop size only
-#   scripts/check.sh --skip-browser  no browser: lint, tests and build
+#   scripts/check.sh --skip-browser  no browser: lint, tests, server tests and build
+#                                    (skips the online step too: it uses Chromium)
 #   scripts/check.sh --only browser  one step: lint, test, server, build, browser or online
 #
 # Steps, in order:
@@ -60,7 +61,12 @@ usage() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --skip-lint | --skip-test | --skip-server | --skip-build | --skip-browser | --skip-online) eval "RUN_${1#--skip-}=0" ;;
+    --skip-browser)
+      # The online step drives Chromium as well.
+      RUN_browser=0
+      RUN_online=0
+      ;;
+    --skip-lint | --skip-test | --skip-server | --skip-build | --skip-online) eval "RUN_${1#--skip-}=0" ;;
     --only)
       [[ $# -ge 2 ]] || usage
       case "$2" in lint | test | server | build | browser | online) ;; *) usage ;; esac
@@ -232,6 +238,9 @@ step_online() {
   local status=$?
   [[ $status -eq 3 ]] && { fail "Chromium is not installed (see tools/harness/README.md)"; return $MISSING; }
   [[ -f dist/index.html ]] || { fail "dist/index.html is missing: run the build step first"; return 1; }
+  # On a shared machine, run the whole check under the browser lock
+  # (`flock /tmp/arcade-browser.lock scripts/check.sh`); taking it here as
+  # well would wait for that same lock forever.
   node tools/harness/online.js ${ONLINE_ARGS[@]+"${ONLINE_ARGS[@]}"}
   status=$?
   [[ $status -eq 3 ]] && return $MISSING
