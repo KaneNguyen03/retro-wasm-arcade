@@ -141,7 +141,7 @@ export async function holdStakes(db: D1Database, ref: string, tier: string, stak
            WHERE id = ?1`,
         )
         .bind(s.account, s.amount, today),
-      db.prepare("INSERT INTO coin_holds (ref, account_id, stake) VALUES (?, ?, ?)").bind(ref, s.account, s.amount),
+      db.prepare("INSERT INTO coin_holds (ref, account_id, stake, day) VALUES (?, ?, ?, ?)").bind(ref, s.account, s.amount, today),
       ledger(db, s.account, now, "stake_hold", -s.amount, ref),
     );
   }
@@ -158,7 +158,7 @@ export async function holdStakes(db: D1Database, ref: string, tier: string, stak
 }
 
 async function finish(db: D1Database, ref: string, payouts: Map<string, number>, outcome: string, now: number): Promise<void> {
-  const holds = (await db.prepare("SELECT account_id, stake FROM coin_holds WHERE ref = ?").bind(ref).all<{ account_id: string; stake: number }>()).results;
+  const holds = (await db.prepare("SELECT account_id, stake, day FROM coin_holds WHERE ref = ?").bind(ref).all<{ account_id: string; stake: number; day: number }>()).results;
   if (holds.length === 0) {
     throw new CoinError("no_such_hand");
   }
@@ -170,19 +170,22 @@ async function finish(db: D1Database, ref: string, payouts: Map<string, number>,
   for (const h of holds) {
     const pay = payouts.get(h.account_id) ?? 0;
     const lost = Math.max(0, h.stake - pay);
+    // The stake was counted as lost on the day it was held. A hand that ends
+    // the same day replaces it with what was really lost; one held on an
+    // earlier day changes nothing today (the cap of that day already took
+    // the stake, and today's cap is not given room it never used).
+    const delta = h.day === today ? lost - h.stake : 0;
     statements.push(
-      // The stake stops counting against the loss cap; what was really lost
-      // counts (on the day the hand ends).
       db
         .prepare(
           `UPDATE accounts SET
              coins = coins + ?2,
-             coin_day_loss = CASE WHEN coin_day = ?3 THEN MAX(0, coin_day_loss - ?4) ELSE 0 END + ?5,
+             coin_day_loss = MAX(0, CASE WHEN coin_day = ?3 THEN coin_day_loss ELSE 0 END + ?4),
              coin_day_play = CASE WHEN coin_day = ?3 THEN coin_day_play ELSE 0 END,
              coin_day = ?3
            WHERE id = ?1`,
         )
-        .bind(h.account_id, pay, today, h.stake, lost),
+        .bind(h.account_id, pay, today, delta),
       ledger(db, h.account_id, now, reason, pay, ref),
     );
   }

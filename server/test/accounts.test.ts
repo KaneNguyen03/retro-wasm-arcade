@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { LIMITS } from "../src/index";
+import { ipv6Prefix64, LIMITS } from "../src/index";
 import { call, DAY, freshIp, HOUR, MONDAY, newAccount } from "./helpers";
 
 describe("accounts", () => {
@@ -27,10 +27,12 @@ describe("accounts", () => {
     expect(dump).not.toContain(a.recovery.replace(/-/g, ""));
   });
 
-  it("refuse a missing, malformed or unknown key", async () => {
-    expect((await call("GET", "/v1/me")).status).toBe(401);
-    expect((await call("GET", "/v1/me", { key: "nope" })).status).toBe(401);
-    expect((await call("GET", "/v1/me", { key: "nak_" + "A".repeat(43) })).status).toBe(401);
+  it("refuse a missing, malformed or unknown key, and say key_revoked only for an unknown one", async () => {
+    expect((await call("GET", "/v1/me")).data.error).toBe("unauthorized");
+    expect((await call("GET", "/v1/me", { key: "nope" })).data.error).toBe("unauthorized");
+    const unknown = await call("GET", "/v1/me", { key: "nak_" + "A".repeat(43) });
+    expect(unknown.status).toBe(401);
+    expect(unknown.data.error).toBe("key_revoked");
   });
 
   it("are limited per address and hour", async () => {
@@ -43,6 +45,24 @@ describe("accounts", () => {
     // Another address, or the next hour, is fine.
     expect((await call("POST", "/v1/accounts", { ip: freshIp(), now })).status).toBe(201);
     expect((await call("POST", "/v1/accounts", { ip, now: now + HOUR })).status).toBe(201);
+  });
+
+  it("count an IPv6 /64 as one address", async () => {
+    const now = MONDAY + 5 * HOUR;
+    for (let i = 0; i < LIMITS.accountsPerIpHour; i++) {
+      expect((await call("POST", "/v1/accounts", { ip: `2001:db8:aa:bb::${(i + 1).toString(16)}`, now })).status).toBe(201);
+    }
+    expect((await call("POST", "/v1/accounts", { ip: "2001:db8:aa:bb:ffff:1:2:3", now })).status).toBe(429);
+    expect((await call("POST", "/v1/accounts", { ip: "2001:db8:aa:bc::1", now })).status).toBe(201);
+  });
+
+  it("read the /64 of every way of writing an IPv6 address", () => {
+    expect(ipv6Prefix64("2001:db8:aa:bb::1")).toBe("2001:db8:aa:bb::/64");
+    expect(ipv6Prefix64("2001:0db8:00aa:00bb:1:2:3:4")).toBe("2001:db8:aa:bb::/64");
+    expect(ipv6Prefix64("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(ipv6Prefix64("::1")).toBe("0:0:0:0::/64");
+    expect(ipv6Prefix64("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+    expect(ipv6Prefix64("::ffff:192.0.2.1")).toBe("0:0:0:0::/64");
   });
 
   it("never store the address itself", async () => {
@@ -122,11 +142,16 @@ describe("recovery", () => {
     expect((await call("POST", "/v1/recover", { body: { code: "short" } })).status).toBe(404);
   });
 
-  it("can be replaced by a new code, which retires the old one", async () => {
+  it("can be replaced by a new code, which retires the old one and signs out every other device", async () => {
     const a = await newAccount();
+    // Someone else joined with the code (it leaked).
+    const intruder = await call("POST", "/v1/recover", { body: { code: a.recovery } });
+    expect((await call("GET", "/v1/me", { key: intruder.data.key })).status).toBe(200);
     const res = await call("POST", "/v1/me/recovery", { key: a.key });
     expect(res.status).toBe(200);
     expect(res.data.recovery).not.toBe(a.recovery);
+    expect((await call("GET", "/v1/me", { key: intruder.data.key })).status).toBe(401);
+    expect((await call("GET", "/v1/me", { key: a.key })).status).toBe(200);
     expect((await call("POST", "/v1/recover", { body: { code: a.recovery } })).status).toBe(404);
     expect((await call("POST", "/v1/recover", { body: { code: res.data.recovery } })).status).toBe(200);
   });
@@ -152,6 +177,13 @@ describe("CORS", () => {
       expect(res.status, origin).toBe(200);
       expect(res.headers.get("access-control-allow-origin")).toBe(origin);
     }
+  });
+
+  it("refuses localhost unless the server is in development", async () => {
+    const res = await call("POST", "/v1/accounts", { origin: "http://localhost:8080", env: { ALLOW_LOCALHOST: "" } });
+    expect(res.status).toBe(403);
+    const prod = await call("GET", "/v1/health", { origin: "https://arcade.tropicalphim.com", env: { ALLOW_LOCALHOST: "" } });
+    expect(prod.headers.get("access-control-allow-origin")).toBe("https://arcade.tropicalphim.com");
   });
 
   it("refuses any other origin", async () => {

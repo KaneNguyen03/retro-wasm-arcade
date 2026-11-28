@@ -247,6 +247,26 @@ describe("results sent at the same moment", () => {
     expect(ledger!.n).toBe(10);
   });
 
+  it("stop reading a body without a declared length once it passes the limit", async () => {
+    const a = await newAccount();
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(ctrl) {
+        sent += 1024;
+        if (sent > 4 * 1024 * 1024) ctrl.close();
+        else ctrl.enqueue(new Uint8Array(1024).fill(32));
+      },
+    });
+    const req = new Request("http://api.test/v1/me/nickname", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${a.key}`, "cf-connecting-ip": "198.51.100.201" },
+      body: stream,
+    });
+    const { handle } = await import("../src/index");
+    expect((await handle(req, env, MONDAY)).status).toBe(413);
+    expect(sent).toBeLessThan(64 * 1024);
+  });
+
   it("refuse a declared body over the limit before reading it", async () => {
     const a = await newAccount();
     const req = new Request("http://api.test/v1/me/nickname", {

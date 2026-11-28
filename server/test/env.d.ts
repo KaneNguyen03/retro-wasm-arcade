@@ -8,6 +8,7 @@ declare global {
       DB: D1Database;
       ALLOWED_ORIGINS?: string;
       GOOGLE_CLIENT_ID?: string;
+      ALLOW_LOCALHOST?: string;
       TEST_MIGRATIONS: D1Migration[];
     }
     interface GlobalProps {

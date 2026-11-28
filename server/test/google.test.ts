@@ -1,7 +1,7 @@
 // Google sign-in, with keys made here: no network to Google.
 import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
-import { GoogleJwk, KeySource, TokenError, verifyIdToken } from "../src/google";
+import { googleNonce, GoogleJwk, KeySource, TokenError, verifyIdToken } from "../src/google";
 import { call, MONDAY, HOUR, newAccount, play } from "./helpers";
 
 const CLIENT = "test-client.apps.googleusercontent.com";
@@ -85,18 +85,26 @@ describe("ID token verification", () => {
     expect(await reason(verifyIdToken(`${parts[0]}.${tampered}.${parts[2]}`, CLIENT, keys, NOW))).toBe("bad_signature");
   });
 
+  it("checks nbf and the nonce", async () => {
+    expect(await reason(verifyIdToken(await token({ nbf: Math.floor(NOW / 1000) + 600 }), CLIENT, keys, NOW))).toBe("not_yet_valid");
+    expect(await verifyIdToken(await token({ nonce: "n1" }), CLIENT, keys, NOW, "n1")).toBe("1234567890");
+    expect(await reason(verifyIdToken(await token({ nonce: "n1" }), CLIENT, keys, NOW, "n2"))).toBe("bad_nonce");
+    expect(await reason(verifyIdToken(await token({}), CLIENT, keys, NOW, "n1"))).toBe("bad_nonce");
+  });
+
   it("is off without a client id", async () => {
     expect(await reason(verifyIdToken(await token({}), "", keys, NOW))).toBe("google_disabled");
   });
 });
 
-const link = (key: string, idToken: string, extra: Record<string, unknown> = {}) =>
-  call("POST", "/v1/google/link", { key, body: { idToken, ...extra }, deps: { googleKeys: keys }, now: NOW + HOUR });
+/** Signs in with a token for `claims`, carrying this device's nonce. */
+const link = async (key: string, claims: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+  call("POST", "/v1/google/link", { key, body: { idToken: await token({ nonce: await googleNonce(key), ...claims }), ...extra }, deps: { googleKeys: keys }, now: NOW + HOUR });
 
 describe("linking", () => {
   it("links the current account on first sign-in, and stores only the subject", async () => {
     const a = await newAccount();
-    const res = await link(a.key, await token({ sub: "sub-first" }));
+    const res = await link(a.key, { sub: "sub-first" });
     expect(res.status).toBe(200);
     expect(res.data).toMatchObject({ status: "linked", id: a.id, google: true });
     expect((await call("GET", "/v1/me", { key: a.key })).data.google).toBe(true);
@@ -104,23 +112,23 @@ describe("linking", () => {
     expect(row).toContain("sub-first");
     expect(row).not.toContain("example.com");
     // Again: nothing changes.
-    expect((await link(a.key, await token({ sub: "sub-first" }))).data.status).toBe("linked");
+    expect((await link(a.key, { sub: "sub-first" })).data.status).toBe("linked");
   });
 
   it("offers a second device the linked account, and switches only when asked", async () => {
     const first = await newAccount();
     await call("PUT", "/v1/me/nickname", { key: first.key, body: { nickname: "Linked" } });
     await play(first.key, "hook_miner", 400);
-    await link(first.key, await token({ sub: "sub-two" }));
+    await link(first.key, { sub: "sub-two" });
 
     const second = await newAccount();
     await play(second.key, "tank_siege", 900);
-    const offer = await link(second.key, await token({ sub: "sub-two" }));
+    const offer = await link(second.key, { sub: "sub-two" });
     expect(offer.data).toMatchObject({ status: "other_account", other: { nickname: "Linked", total: 15 }, current: { total: 20, google: false } });
     // Nothing moved yet.
     expect((await call("GET", "/v1/me", { key: second.key })).data).toMatchObject({ id: second.id, total: 20, google: false });
 
-    const done = await link(second.key, await token({ sub: "sub-two" }), { switch: true });
+    const done = await link(second.key, { sub: "sub-two" }, { switch: true });
     expect(done.data).toMatchObject({ status: "switched", id: first.id, nickname: "Linked" });
     expect((await call("GET", "/v1/me", { key: done.data.key })).data).toMatchObject({ id: first.id, total: 15 });
     // The guest account keeps its points and its key: no silent loss.
@@ -129,8 +137,8 @@ describe("linking", () => {
 
   it("links one Google account to one game account", async () => {
     const a = await newAccount();
-    await link(a.key, await token({ sub: "sub-a" }));
-    const res = await link(a.key, await token({ sub: "sub-b" }));
+    await link(a.key, { sub: "sub-a" });
+    const res = await link(a.key, { sub: "sub-b" });
     expect(res.status).toBe(409);
     expect(res.data.error).toBe("linked_to_another_google_account");
     const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts WHERE google_sub = 'sub-a'").first<{ n: number }>();
@@ -139,7 +147,7 @@ describe("linking", () => {
 
   it("refuses bad tokens, and answers 404 while Google sign-in is off", async () => {
     const a = await newAccount();
-    const bad = await link(a.key, await token({ aud: "x" }));
+    const bad = await link(a.key, { aud: "x" });
     expect(bad.status).toBe(401);
     expect(bad.data).toMatchObject({ error: "bad_token", message: "bad_audience" });
     const off = await call("POST", "/v1/google/link", {
@@ -154,12 +162,26 @@ describe("linking", () => {
   });
 });
 
+describe("the nonce", () => {
+  it("is given to the device, and a token made for one device fails on another", async () => {
+    const a = await newAccount();
+    const b = await newAccount();
+    const res = await call("GET", "/v1/google/nonce", { key: a.key });
+    expect(res.data.nonce).toBe(await googleNonce(a.key));
+    // A's token, leaked and replayed with B's key.
+    const leaked = await token({ sub: "sub-leak", nonce: res.data.nonce });
+    const replay = await call("POST", "/v1/google/link", { key: b.key, body: { idToken: leaked }, deps: { googleKeys: keys }, now: NOW });
+    expect(replay.data).toMatchObject({ error: "bad_token", message: "bad_nonce" });
+    expect((await call("GET", "/v1/google/nonce", { key: a.key, env: { GOOGLE_CLIENT_ID: "" } })).status).toBe(404);
+  });
+});
+
 describe("signing out", () => {
   it("ends this device's key; the account and its points stay", async () => {
     const a = await newAccount();
     await play(a.key, "hook_miner", 400);
-    await link(a.key, await token({ sub: "sub-out" }));
-    const other = await link((await newAccount()).key, await token({ sub: "sub-out" }), { switch: true });
+    await link(a.key, { sub: "sub-out" });
+    const other = await link((await newAccount()).key, { sub: "sub-out" }, { switch: true });
     expect((await call("POST", "/v1/signout", { key: a.key })).status).toBe(200);
     expect((await call("GET", "/v1/me", { key: a.key })).status).toBe(401);
     expect((await call("GET", "/v1/me", { key: other.data.key })).data).toMatchObject({ id: a.id, total: 15 });

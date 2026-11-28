@@ -209,6 +209,26 @@ describe("stakes at a table", () => {
     expect((await coins(a.key)).coins + (await coins(b.key)).coins).toBe(800);
   });
 
+  it("count a hand held before midnight against that day's cap only", async () => {
+    const a = await funded();
+    const b = await funded();
+    await env.DB.prepare("UPDATE accounts SET coins = 10000 WHERE id IN (?, ?)").bind(a.id, b.id).run();
+    const late = MONDAY + DAY - MINUTE;
+    // Yesterday's hand, held at 23:59 and won by A after midnight.
+    await holdStakes(env.DB, "midnight:1", "gold", [{ account: a.id, amount: 1000 }, { account: b.id, amount: 1000 }], late);
+    // Today A loses up to the cap.
+    const today = MONDAY + DAY + HOUR;
+    for (let i = 0; i < 2; i++) {
+      await holdStakes(env.DB, `midnight:t${i}`, "gold", [{ account: a.id, amount: 1000 }, { account: b.id, amount: 1000 }], today + i);
+      await settleHand(env.DB, `midnight:t${i}`, [{ account: b.id, amount: 2000 }], today + i);
+    }
+    expect((await coins(a.key, today)).lostToday).toBe(COINS.maxLossPerDay);
+    await settleHand(env.DB, "midnight:1", [{ account: a.id, amount: 2000 }], today + 10);
+    // Winning yesterday's hand gives no room under today's cap.
+    expect((await coins(a.key, today)).lostToday).toBe(COINS.maxLossPerDay);
+    expect(await reason(holdStakes(env.DB, "midnight:more", "gold", [{ account: a.id, amount: 1000 }, { account: b.id, amount: 1000 }], today + 20))).toBe("not_enough_coins_or_daily_loss_cap");
+  });
+
   it("are refunded when a hand is aborted, or held too long", async () => {
     const [a, b] = await Promise.all([funded(), funded()]);
     await holdStakes(env.DB, "t6:1", "silver", [{ account: a.id, amount: 200 }, { account: b.id, amount: 150 }], NOW);

@@ -6,7 +6,7 @@ import { BEST_BONUS, GAMES, judge, pointsFor } from "./games";
 import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
 import { dayOf, weekOf, weekStart } from "./time";
-import { googleKeys, KeySource, TokenError, verifyIdToken } from "./google";
+import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
 
 export interface Env {
@@ -14,6 +14,9 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   /** The OAuth client id for Google sign-in (not a secret); empty turns it off. */
   GOOGLE_CLIENT_ID?: string;
+  /** "true" in development only (`wrangler dev --var ALLOW_LOCALHOST:true`,
+   *  the tests): also allow http://localhost and http://127.0.0.1 origins. */
+  ALLOW_LOCALHOST?: string;
 }
 
 /** What `handle` may be given instead of the real thing, in tests. */
@@ -72,7 +75,7 @@ function allowedOrigin(origin: string | null, env: Env): boolean {
   if (!origin) {
     return false;
   }
-  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin)) {
+  if (env.ALLOW_LOCALHOST === "true" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin)) {
     return true;
   }
   const list = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -94,9 +97,28 @@ async function body(req: Request): Promise<Record<string, unknown>> {
   if (Number(req.headers.get("content-length") || 0) > LIMITS.maxBody) {
     throw new HttpError(413, "body_too_large");
   }
-  const bytes = await req.arrayBuffer();
-  if (bytes.byteLength > LIMITS.maxBody) {
-    throw new HttpError(413, "body_too_large");
+  // Read as a stream, and stop as soon as it passes the limit: a body sent
+  // without a declared length is never buffered whole.
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (req.body) {
+    const reader = req.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > LIMITS.maxBody) {
+        await reader.cancel().catch(() => {});
+        throw new HttpError(413, "body_too_large");
+      }
+      chunks.push(value);
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
   }
   const text = new TextDecoder().decode(bytes);
   if (!text) {
@@ -113,8 +135,27 @@ async function body(req: Request): Promise<Record<string, unknown>> {
   throw new HttpError(400, "bad_json");
 }
 
-function clientIp(req: Request): string {
-  return req.headers.get("cf-connecting-ip") || "local";
+/**
+ * The address limits are counted against: the IPv4 address, or the /64 of an
+ * IPv6 address (one connection usually holds a whole /64, so counting each
+ * address would make the limits meaningless). Only Cloudflare's own
+ * CF-Connecting-IP is read; X-Forwarded-For is client-controlled.
+ */
+export function clientIp(req: Request): string {
+  const ip = (req.headers.get("cf-connecting-ip") || "local").trim().toLowerCase();
+  return ip.includes(":") ? ipv6Prefix64(ip) : ip;
+}
+
+/** The first four groups of an IPv6 address, expanded: "2001:db8:0:1::/64". */
+export function ipv6Prefix64(ip: string): string {
+  const bare = ip.replace(/%.*$/, "");
+  const [head, tail] = bare.includes("::") ? bare.split("::", 2) : [bare, null];
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  // An embedded IPv4 tail ("::ffff:1.2.3.4") counts as two groups.
+  const width = (parts: string[]) => parts.reduce((n, p) => n + (p.includes(".") ? 2 : 1), 0);
+  const groups = tail === null ? left : [...left, ...Array(Math.max(0, 8 - width(left) - width(right))).fill("0"), ...right];
+  return groups.slice(0, 4).map((g) => (g.includes(".") ? g : String(parseInt(g || "0", 16).toString(16)))).join(":") + "::/64";
 }
 
 // --- Rate limits -------------------------------------------------------------
@@ -188,10 +229,15 @@ interface Account {
   coin_day_play: number;
 }
 
+/** The device key the request carries, or "". */
+function bearer(req: Request): string {
+  const m = /^Bearer (nak_[A-Za-z0-9_-]{43})$/.exec(req.headers.get("authorization") || "");
+  return m ? m[1] : "";
+}
+
 async function authed(env: Env, req: Request): Promise<Account | null> {
-  const header = req.headers.get("authorization") || "";
-  const m = /^Bearer (nak_[A-Za-z0-9_-]{43})$/.exec(header);
-  if (!m) {
+  const key = bearer(req);
+  if (!key) {
     return null;
   }
   return env.DB.prepare(
@@ -199,14 +245,19 @@ async function authed(env: Env, req: Request): Promise<Account | null> {
             a.coins, a.coin_day, a.coin_day_play
      FROM device_keys k JOIN accounts a ON a.id = k.account_id WHERE k.hash = ?`,
   )
-    .bind(await sha256(m[1]))
+    .bind(await sha256(key))
     .first<Account>();
 }
 
 async function requireAccount(env: Env, req: Request): Promise<Account> {
   const account = await authed(env, req);
   if (!account) {
-    throw new HttpError(401, "unauthorized", "missing or unknown device key");
+    // Only a well-formed key that is not (or no longer) known says
+    // "key_revoked": it is what tells the page to forget its stored key.
+    if (bearer(req)) {
+      throw new HttpError(401, "key_revoked", "this device key is not valid any more");
+    }
+    throw new HttpError(401, "unauthorized", "missing device key");
   }
   return account;
 }
@@ -279,17 +330,25 @@ function formatCode(code: string): string {
   return code.match(/.{4}/g)!.join("-");
 }
 
+/**
+ * A new recovery code. The old code stops working and every other device's
+ * key is revoked too ("sign out everywhere else"), so a leaked code or a
+ * key it gave cannot keep the account.
+ */
 async function newRecovery(env: Env, req: Request, now: number): Promise<Response> {
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const a = await requireAccount(env, req);
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const recovery = newRecoveryCode();
-  await env.DB.prepare("UPDATE accounts SET recovery_hash = ? WHERE id = ?").bind(await recoveryHash(recovery), a.id).run();
-  return json({ recovery });
+  await env.DB.batch([
+    env.DB.prepare("UPDATE accounts SET recovery_hash = ? WHERE id = ?").bind(await recoveryHash(recovery), a.id),
+    env.DB.prepare("DELETE FROM device_keys WHERE account_id = ? AND hash <> ?").bind(a.id, await sha256(bearer(req))),
+  ]);
+  return json({ recovery, otherDevicesSignedOut: true });
 }
 
 async function setNickname(env: Env, req: Request, now: number): Promise<Response> {
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const a = await requireAccount(env, req);
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const raw = (await body(req)).nickname;
   if (typeof raw !== "string") {
     throw new HttpError(400, "bad_nickname", "nickname must be a string");
@@ -326,12 +385,12 @@ async function setNickname(env: Env, req: Request, now: number): Promise<Respons
  * stay on it, reachable with its key or recovery code.
  */
 async function googleLink(env: Env, req: Request, now: number, keys: KeySource): Promise<Response> {
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const a = await requireAccount(env, req);
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const input = await body(req);
   let sub: string;
   try {
-    sub = await verifyIdToken(String(input.idToken ?? ""), env.GOOGLE_CLIENT_ID || "", keys, now);
+    sub = await verifyIdToken(String(input.idToken ?? ""), env.GOOGLE_CLIENT_ID || "", keys, now, await googleNonce(bearer(req)));
   } catch (e) {
     if (e instanceof TokenError) {
       if (e.message === "google_disabled") {
@@ -376,22 +435,21 @@ async function googleLink(env: Env, req: Request, now: number, keys: KeySource):
 
 /** Signs this device out of a Google-linked account: its key stops working. */
 async function signOut(env: Env, req: Request, now: number): Promise<Response> {
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const a = await requireAccount(env, req);
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   if (a.google_sub === null) {
     // Without Google or the recovery code, a guest account would be lost.
     throw new HttpError(409, "not_signed_in", "only a Google-linked account can sign out");
   }
-  const m = /^Bearer (\S+)$/.exec(req.headers.get("authorization") || "");
-  await env.DB.prepare("DELETE FROM device_keys WHERE hash = ?").bind(await sha256(m ? m[1] : "")).run();
+  await env.DB.prepare("DELETE FROM device_keys WHERE hash = ?").bind(await sha256(bearer(req))).run();
   return json({ ok: true });
 }
 
 // --- Runs ------------------------------------------------------------------
 
 async function startRun(env: Env, req: Request, now: number): Promise<Response> {
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const a = await requireAccount(env, req);
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const game = (await body(req)).game;
   if (typeof game !== "string" || !Object.hasOwn(GAMES, game)) {
     throw new HttpError(400, "unknown_game");
@@ -421,8 +479,8 @@ async function startRun(env: Env, req: Request, now: number): Promise<Response> 
 }
 
 async function finishRun(env: Env, req: Request, ticket: string, now: number): Promise<Response> {
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const a = await requireAccount(env, req);
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const input = await body(req);
   const score = input.score;
   const won = input.won === true;
@@ -614,6 +672,14 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
   if (m === "POST" && path === "/v1/me/recovery") {
     return newRecovery(env, req, now);
   }
+  if (m === "GET" && path === "/v1/google/nonce") {
+    limitReads(req, now);
+    await requireAccount(env, req);
+    if (!env.GOOGLE_CLIENT_ID) {
+      throw new HttpError(404, "google_disabled", "Google sign-in is not set up on this server");
+    }
+    return json({ nonce: await googleNonce(bearer(req)) });
+  }
   if (m === "POST" && path === "/v1/google/link") {
     return googleLink(env, req, now, deps.googleKeys ?? googleKeys);
   }
@@ -625,8 +691,8 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
     return json(await coinSummary(env.DB, (await requireAccount(env, req)).id, now));
   }
   if (m === "POST" && path === "/v1/coins/daily") {
-    await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
     const a = await requireAccount(env, req);
+    await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
     try {
       return json(await claimDaily(env.DB, a.id, now));
     } catch (e) {

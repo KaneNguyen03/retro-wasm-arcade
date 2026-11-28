@@ -30,8 +30,10 @@
 //                                     2 enter a code, 3 Google sign-in,
 //                                     4 sign out; lang 0 English, 1 Vietnamese
 //
-// For tests and development, `?api=http://127.0.0.1:<port>` (loopback
-// addresses only) points the page at a local `wrangler dev`.
+// For tests and development, `?api=http://127.0.0.1:<port>` points the page
+// at a local `wrangler dev`. It is honoured only when the page itself is
+// served from localhost or 127.0.0.1, never on the live site, so a link
+// cannot send a player's device key anywhere else.
 (function () {
   "use strict";
   // The server, e.g. "https://neon-arcade-api.<subdomain>.workers.dev".
@@ -44,7 +46,8 @@
   var base = API_BASE;
   try {
     var override = new URLSearchParams(window.location.search).get("api");
-    if (override && /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(override)) {
+    var localPage = /^(127\.0\.0\.1|localhost)$/.test(window.location.hostname);
+    if (localPage && override && /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(override)) {
       base = override;
     }
   } catch (e) {
@@ -143,9 +146,18 @@
   // What every authorised answer tells us about the account.
   function observe(path, r) {
     var d = r.data;
-    if (r.status === 401 && path === "/v1/me") {
-      // The key is gone (signed out elsewhere, or the account was removed):
-      // start again with a new guest account.
+    // Only the server's explicit "key_revoked" (a well-formed key it does not
+    // know, or no longer accepts) forgets the stored account; any other 401,
+    // a proxy error or a timeout leaves it alone.
+    if (r.status === 401 && path === "/v1/me" && d && d.error === "key_revoked") {
+      // The key is gone (signed out, or revoked by a new recovery code on
+      // another device): start again with a new guest account. The old
+      // entry, with its recovery code, is kept under "net.lost", so ENTER
+      // CODE can still bring the account back.
+      var gone = load("net.account");
+      if (gone && gone.recovery) {
+        save("net.lost", gone);
+      }
       switchAccount(null);
     }
     if (d && typeof d.google === "boolean") {
@@ -284,17 +296,24 @@
       }
     };
     cancel.addEventListener("click", close);
-    loadGoogle().then(
-      function () {
+    // The nonce from the server ties Google's answer to this device's key.
+    Promise.all([loadGoogle(), authorised("GET", "/v1/google/nonce", "")]).then(
+      function (both) {
+        var nonce = both[1] && both[1].status === 200 && both[1].data ? both[1].data.nonce : "";
+        if (!nonce) {
+          throw new Error("nonce");
+        }
         window.google.accounts.id.initialize({
           client_id: GOOGLE_CLIENT_ID,
+          nonce: nonce,
           callback: function (answer) {
             close();
             linkGoogle(answer.credential, lang);
           },
         });
         window.google.accounts.id.renderButton(slot, { theme: "filled_black", size: "large", shape: "pill", text: "signin_with", locale: lang === 1 ? "vi" : "en" });
-      },
+      }
+    ).catch(
       function () {
         note.textContent = say(lang, "Google sign-in could not load here. Use the recovery code to move your account.", "Không tải được đăng nhập Google ở đây. Hãy dùng mã khôi phục để chuyển tài khoản.");
       }

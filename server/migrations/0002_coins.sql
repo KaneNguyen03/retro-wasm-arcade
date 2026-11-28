@@ -57,5 +57,7 @@ CREATE TABLE coin_holds (
   ref TEXT NOT NULL,
   account_id TEXT NOT NULL,
   stake INTEGER NOT NULL CHECK (stake > 0),
+  -- The day the stake was counted against the daily loss cap.
+  day INTEGER NOT NULL,
   PRIMARY KEY (ref, account_id)
 ) WITHOUT ROWID;

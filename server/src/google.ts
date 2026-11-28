@@ -22,6 +22,16 @@ const SKEW = 60;
 
 export class TokenError extends Error {}
 
+/**
+ * The nonce a device passes to Google Identity Services: derived from its
+ * device key, so the server can check it without storing anything, and
+ * different for every device.
+ */
+export async function googleNonce(deviceKey: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("neon-arcade-google-nonce:" + deviceKey));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 let cached: { keys: GoogleJwk[]; until: number } | null = null;
 
 /** Google's keys, kept in memory for as long as Google's response says. */
@@ -62,7 +72,7 @@ function b64urlJson(s: string): Record<string, unknown> {
  * The Google subject id of a valid ID token for `clientId`; throws
  * TokenError with a short reason otherwise.
  */
-export async function verifyIdToken(token: string, clientId: string, keys: KeySource, now: number): Promise<string> {
+export async function verifyIdToken(token: string, clientId: string, keys: KeySource, now: number, nonce?: string): Promise<string> {
   if (!clientId) {
     throw new TokenError("google_disabled");
   }
@@ -107,8 +117,13 @@ export async function verifyIdToken(token: string, clientId: string, keys: KeySo
   if (typeof claims.exp !== "number" || claims.exp + SKEW < secs) {
     throw new TokenError("expired");
   }
-  if (typeof claims.iat === "number" && claims.iat - SKEW > secs) {
+  if ((typeof claims.iat === "number" && claims.iat - SKEW > secs) || (typeof claims.nbf === "number" && claims.nbf - SKEW > secs)) {
     throw new TokenError("not_yet_valid");
+  }
+  // The nonce ties the token to the device that asked for it, so a leaked
+  // token is useless with another device's key.
+  if (nonce !== undefined && claims.nonce !== nonce) {
+    throw new TokenError("bad_nonce");
   }
   if (typeof claims.sub !== "string" || !/^[0-9A-Za-z_-]{1,255}$/.test(claims.sub)) {
     throw new TokenError("bad_subject");

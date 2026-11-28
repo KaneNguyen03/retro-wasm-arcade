@@ -32,13 +32,17 @@ Read this first.
   only sends moves, so its results cannot be forged.
 - **Accounts are as safe as the device key in localStorage.** Anything that
   can read the arcade's localStorage (a browser extension, someone with the
-  unlocked device) can take the key or the recovery code. Recovery codes are
+  unlocked device) can take the key or the recovery code. A new recovery code
+  (`POST /v1/me/recovery`) revokes every other device's key; device keys do
+  not expire otherwise. Recovery codes are
   100 random bits and guesses are limited to 10 per address per hour.
 - **Many accounts.** A guest account costs nothing, so one person can make
   several (limited to 20 per address per hour). Per-account caps do not stop
   a determined person with many accounts and addresses.
 - **Rate limits by address** use the address Cloudflare reports
-  (`CF-Connecting-IP`). Shared addresses (a school, a mobile carrier) share
+  (`CF-Connecting-IP`; `X-Forwarded-For` is ignored), and for IPv6 its /64,
+  since one connection usually holds a whole /64. Someone with many IPv4
+  addresses or many /64s still gets that many times the limits. Shared addresses (a school, a mobile carrier) share
   the limits; the per-address limits are set high for that reason.
 - **Reads** (`/v1/me`, `/v1/leaderboard`) are limited per address in the
   memory of each Worker instance only: best effort, no database writes.
@@ -93,10 +97,14 @@ money involved, the Workers Paid plan (5 USD a month) is the step up.
 
 Base URL: the Worker's `workers.dev` address (see provisioning). JSON in and
 out. Authenticated calls send `Authorization: Bearer <device key>`. Errors
-are `{"error": "<code>", "message": "<text>"}` with the status below. CORS
+are `{"error": "<code>", "message": "<text>"}` with the status below. A
+missing or malformed key gets `401 unauthorized`; a well-formed key the
+server does not know (revoked, signed out) gets `401 key_revoked`. CORS
 allows `https://arcade.tropicalphim.com`, `https://neon-arcade-f2w.pages.dev`
-(`ALLOWED_ORIGINS` in `wrangler.toml`) and any `http://localhost:<port>` or
-`http://127.0.0.1:<port>`; a request from any other origin gets 403.
+(`ALLOWED_ORIGINS` in `wrangler.toml`); a request from any other origin gets
+403. `http://localhost:<port>` and `http://127.0.0.1:<port>` are allowed only
+when the Worker runs with `ALLOW_LOCALHOST=true`, which only development and
+the tests set (`wrangler dev --var ALLOW_LOCALHOST:true`), never production.
 
 | Method and path | Auth | What |
 | --- | --- | --- |
@@ -104,8 +112,9 @@ allows `https://arcade.tropicalphim.com`, `https://neon-arcade-f2w.pages.dev`
 | `POST /v1/accounts` | no | New guest account: `201 {"id", "key", "recovery", "nickname": ""}`. The only time the key and code are sent. |
 | `GET /v1/me` | yes | `{"id", "nickname", "total", "week", "runs", "today", "dailyCap", "weekId", "weekEndsAt", "google"}` |
 | `PUT /v1/me/nickname` | yes | `{"nickname": "..."}` → `{"nickname": "<cleaned>"}`; 400 empty after cleaning, 422 refused by the filter, 429 over 10 changes a day |
-| `POST /v1/me/recovery` | yes | A new recovery code: `{"recovery"}`; the old one stops working |
+| `POST /v1/me/recovery` | yes | A new recovery code: `{"recovery", "otherDevicesSignedOut": true}`; the old code stops working and every other device's key is revoked (for a code that leaked) |
 | `POST /v1/recover` | no | `{"code": "..."}` (case, spaces and dashes ignored; O reads as 0, I and L as 1) → `{"id", "key", "recovery", "nickname"}`: a new device key for that account; the account's other devices keep working. 404 unknown code |
+| `GET /v1/google/nonce` | yes | `{"nonce"}` for Google Identity Services, derived from this device's key; 404 while Google sign-in is off |
 | `POST /v1/google/link` | yes | `{"idToken", "switch"?}`: see [Google sign-in](#google-sign-in). 404 while Google sign-in is off |
 | `POST /v1/signout` | yes | Ends this device's key. Only for a Google-linked account (409 for a guest account, which would otherwise be lost) |
 | `POST /v1/runs` | yes | `{"game": "<id>"}` → `201 {"ticket", "game", "expiresAt"}` when a run begins |
@@ -155,7 +164,10 @@ With `GOOGLE_CLIENT_ID` empty (the default, in both `wrangler.toml` and
 - **Server:** verifies the token with Google's public keys (fetched from
   `https://www.googleapis.com/oauth2/v3/certs`, cached as long as Google's
   `Cache-Control` says): RS256 signature, `iss` is `accounts.google.com`,
-  `aud` is our client id, not expired (60 s of clock skew). No client
+  `aud` is our client id, not expired and not before `iat`/`nbf` (60 s of
+  clock skew), and its `nonce` is the one the server gave this device
+  (`/v1/google/nonce`, a hash of the device key), so a leaked token cannot
+  be replayed with another device's key. No client
   secret. **Only the subject id (`sub`) is stored**, in `accounts.google_sub`;
   email, name and picture are never read or kept.
 - **First sign-in** links the current account to the Google account (one
@@ -276,7 +288,9 @@ in the design (`server/src/coins.ts`, `server/migrations/0002_coins.sql`):
 - **Caps.** The most one seat can stake on one hand depends on the table
   tier (bronze 50, silver 200, gold 1,000). The most an account can lose at
   tables in a day (Vietnam clock) is 2,000 coins; stakes in play count as
-  lost until the hand settles. The balance can never go below 0.
+  lost until the hand settles, on the day they were staked (a hand held
+  before midnight and settled after it changes nothing on the new day's
+  count). The balance can never go below 0.
 - **Everything is logged.** Every change to a balance writes a row to the
   append-only `coin_ledger` (reason, amount, balance after, reference: a
   run ticket, a day, a table hand) in the same transaction as the balance.
@@ -327,7 +341,12 @@ name from Google, no address stored (only salted hashes, kept a day).
   Worker's URL) and `GOOGLE_CLIENT_ID`. Both are empty today. With
   `API_BASE` empty the page never makes a request and the arcade keeps
   points on the device, exactly as before. For tests, `?api=http://127.0.0.1:<port>`
-  (loopback only) points a page at a local server.
+  points a page at a local server; it is honoured only when the page itself
+  is served from localhost, never on the live site. Only when the server
+  answers `401 key_revoked` (a well-formed key it does not know or no longer
+  accepts; any other 401, a proxy error or a timeout changes nothing) does
+  the page start a new guest account and keeps the
+  old entry with its recovery code under `net.lost`.
 - `src/online.rs`, `OnlineLedger` (in `Hub::new`, the one line that decides
   where points live): starts on the device's numbers while it connects,
   switches to the server's numbers when the server answers (the top bar
@@ -349,7 +368,7 @@ npm ci
 npx tsc --noEmit            # types
 npx vitest run              # tests inside workerd through Miniflare, a local D1 per file
 npx wrangler d1 migrations apply DB --local
-npx wrangler dev --local    # http://localhost:8787
+npx wrangler dev --local --var ALLOW_LOCALHOST:true    # http://localhost:8787
 ```
 
 None of these needs a Cloudflare account or the network (after `npm ci`).
@@ -497,6 +516,17 @@ into this, without changing what exists:
   object's own storage records which hands it has open, so after an
   eviction it refunds or settles them; the daily clean-up refunds any it
   missed. Bots never stake coins.
+- **Chip dumping must be solved before tables play for coins.** Zero-sum
+  settlement plus a free daily floor lets one person feed coins from many
+  puppet accounts to a main account by losing on purpose (the security
+  review showed 5 puppets giving 3,000 coins), which in effect moves coins
+  between players. Planned, all before coin tables ship: a minimum account
+  age and number of finished runs to sit at a coin table; top-up coins
+  marked as not stakeable (only coins earned by play, the daily bonus and
+  challenges can be staked); a cap on net coins moving between any two
+  accounts per day and per week; random seating with no choosing
+  tablemates; and flags for accounts that keep losing to the same
+  opponent, reviewed before their coins count.
 - **Points:** when a hand ends, the object writes the result to D1 itself
   (it has the same `DB` binding): it banks points for each human seat with
   the same `accounts`/`weekly` statements as `finishRun`, without a ticket
