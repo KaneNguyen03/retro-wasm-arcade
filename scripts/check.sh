@@ -4,13 +4,19 @@
 #   scripts/check.sh                 lint, unit tests, release build, browser check
 #   scripts/check.sh --quick         the same, with the browser check on the desktop size only
 #   scripts/check.sh --skip-browser  no browser: lint, tests and build
-#   scripts/check.sh --only browser  one step: lint, test, build or browser
+#   scripts/check.sh --only browser  one step: lint, security, test, build or browser
 #
 # Steps, in order:
 #   lint     shell and JavaScript syntax, the guardrails (no images, fonts and
 #            sounds only in assets/ with a licence, no secret-looking strings)
 #            and their self-test, every game has tests and is registered,
 #            clippy for the native and wasm targets
+#   security scripts/security.sh: Rust crates against the RustSec advisories,
+#            npm audit of every package-lock.json, lockfiles committed,
+#            scripts only from our origin, gitleaks over the tree and the
+#            branch's commits; then its self-test (scripts/test-security.sh).
+#            Needs the network. A check whose tool is not installed says so
+#            (scripts/install-security-tools.sh installs them)
 #   test     cargo test (game rules, plus the contract every game must meet)
 #            and scripts/test-deploy.sh (deploy.sh against a fake wrangler)
 #   build    trunk build --release, into dist/, and the wasm size budget
@@ -18,21 +24,23 @@
 #            at four screen sizes; report in harness-out/index.html
 #
 # Options:
-#   --skip-lint --skip-test --skip-build --skip-browser
+#   --skip-lint --skip-security --skip-test --skip-build --skip-browser
 #   --only <step>     run just that step
 #   --quick           browser step: desktop viewport only
 #   --fmt             lint step: also run cargo fmt --check (off by default,
 #                     the tree is not rustfmt-clean yet)
 #   --skip-missing    report a step as SKIPPED, not FAILED, when the tool it
-#                     needs (clippy, Chromium) is not installed; for CI agents
+#                     needs (clippy, Chromium, cargo-deny, gitleaks) is not
+#                     installed; for CI agents
 #   -- <args>         everything after -- goes to tools/harness/check.js
 #
 # Exit status: 0 when every step that ran passed, 1 otherwise, 2 for bad usage.
 set -uo pipefail
 
 # Plain variables, not an associative array: macOS ships bash 3.2.
-STEPS=(lint test build browser)
+STEPS=(lint security test build browser)
 RUN_lint=1
+RUN_security=1
 RUN_test=1
 RUN_build=1
 RUN_browser=1
@@ -41,16 +49,16 @@ SKIP_MISSING=0
 HARNESS_ARGS=()
 
 usage() {
-  echo "usage: scripts/check.sh [--quick] [--fmt] [--skip-missing] [--skip-lint] [--skip-test] [--skip-build] [--skip-browser] [--only lint|test|build|browser] [-- harness args]" >&2
+  echo "usage: scripts/check.sh [--quick] [--fmt] [--skip-missing] [--skip-lint] [--skip-security] [--skip-test] [--skip-build] [--skip-browser] [--only lint|security|test|build|browser] [-- harness args]" >&2
   exit 2
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --skip-lint | --skip-test | --skip-build | --skip-browser) eval "RUN_${1#--skip-}=0" ;;
+    --skip-lint | --skip-security | --skip-test | --skip-build | --skip-browser) eval "RUN_${1#--skip-}=0" ;;
     --only)
       [[ $# -ge 2 ]] || usage
-      case "$2" in lint | test | build | browser) ;; *) usage ;; esac
+      case "$2" in lint | security | test | build | browser) ;; *) usage ;; esac
       for step in "${STEPS[@]}"; do eval "RUN_$step=0"; done
       eval "RUN_$2=1"
       shift
@@ -137,6 +145,14 @@ step_lint() {
     cargo fmt --check || { fail "cargo fmt --check"; bad=1; }
   fi
   return $bad
+}
+
+step_security() {
+  # .claude/skills/security-review is the other half: a review by hand.
+  scripts/security.sh
+  local status=$?
+  scripts/test-security.sh || return 1
+  return $status
 }
 
 step_test() {
