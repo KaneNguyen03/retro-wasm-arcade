@@ -78,7 +78,13 @@ and pass it only when you saw the code or a test refuse it.
   daily cap still apply on every path that adds points, including new games
   and card tables. A new game without limits must be refused.
 - Browser-run scores stay forgeable within the caps: that is known and
-  documented. A PR that attaches stakes, prizes or coins to them is high.
+  documented, and so are the play coins they earn (one per point, at most
+  200 a day, by the owner's design). A PR that lets stakes or prizes depend
+  on them, or pays coins from them past the daily play cap, is high.
+- Many accounts: guests are free, so per-account caps multiply. Ask what
+  one person with 20 accounts gains (coins pooled by losing on purpose at a
+  shared table, a board padded with forged runs) and whether the PR makes it
+  worse.
 
 **Abuse**
 - Rate limits: per account (tickets, nicknames) and per address
