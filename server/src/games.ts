@@ -42,8 +42,12 @@ export const GAMES: Record<string, GameRules> = {
   // a hand; the place points land at once at the end (burst). A win means
   // playing out 13 cards against three bots: not under 15 s. These are
   // points only; offline card play never touches coins.
-  // Poker practice: 10 for the first decision, 100 at the end plus up to 500 for a positive chip result.
-  poker: { maxScore: 610, perSecond: 60, burst: 610, minSeconds: 0, minWinSeconds: 0 },
+  // Poker against five bots (practice chips, src/games/poker.rs): 10 for the
+  // first decision, then at the end 100 plus the chips won, at most 500: 610
+  // at most, all at once (burst). The quickest hand (every bot folds to the
+  // player) still takes five bot turns of 0.48 s: not under 2 s. Points only;
+  // offline Poker never touches coins.
+  poker: { maxScore: 610, perSecond: 60, burst: 610, minSeconds: 2, minWinSeconds: 2 },
   tien_len: { maxScore: 3_000, perSecond: 60, burst: 1_000, minSeconds: 2, minWinSeconds: 15 },
 };
 
