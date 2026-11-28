@@ -162,11 +162,11 @@ describe("private rooms", () => {
     const r = await host.join("/v1/tables/rooms", { room: "standard" });
     expect(r.status).toBe(200);
     await plainDeals(host.table);
-    expect(r.data.code).toMatch(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
+    expect(r.data.code).toMatch(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/);
     expect(r.data.link).toBe(`https://arcade.tropicalphim.com/?room=${r.data.code}`);
     expect((await friend.join(`/v1/tables/rooms/${r.data.code.toLowerCase()}`)).status).toBe(200);
     expect(friend.table).toBe(host.table);
-    expect((await stranger.join("/v1/tables/rooms/ZZZZZZ")).status).toBe(404);
+    expect((await stranger.join("/v1/tables/rooms/ZZZZZZZZ")).status).toBe(404);
     // Only the host may start.
     friend.send({ t: "start" });
     await settle();
@@ -365,10 +365,12 @@ describe("four players with stakes", () => {
   it("a whole hand of four people at a public table: every stake held, settled zero-sum", async () => {
     const ps = await Promise.all([1, 2, 3, 4].map(() => Player.make({ aged: true })));
     // A lobby that has forgotten the other tests' tables.
-    await runInDurableObject(env.LOBBY.get(env.LOBBY.idFromName("lobby")), async (l: any) => {
+    const lobby: DurableObjectStub = (env as any).LOBBY.get((env as any).LOBBY.idFromName("lobby"));
+    const forget = async (l: any) => {
       await l.ctx.storage.deleteAll();
       l.rooms = null;
-    });
+    };
+    await (runInDurableObject as any)(lobby, forget);
     for (const p of ps) expect((await p.join("/v1/tables/quick", { room: "standard" })).status).toBe(200);
     const table = ps[0].table;
     expect(ps.every((p) => p.table === table)).toBe(true);
@@ -385,5 +387,98 @@ describe("four players with stakes", () => {
       const seat = (await p.latest()).you;
       expect(end.result.coins[seat]).toBe((await coins(p.id)) - 1000);
     }
+  });
+});
+
+describe("between hands", () => {
+  it("play again: when everyone at the table presses it, the next hand deals at once, same seats", async () => {
+    const [a, b] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    a.send({ t: "start" });
+    await settle();
+    const seats = (await a.latest()).seats.map((x: any) => x.name);
+    const end = await playOut(a.table, [a, b]);
+    expect(end.result.finish.length).toBe(4);
+    a.send({ t: "again" });
+    await settle();
+    expect((await a.latest()).phase).toBe("results");
+    expect(a.state.seats[a.state.you].ready).toBe(true);
+    b.send({ t: "again" });
+    const next = await b.latest();
+    expect(next.phase).toBe("playing");
+    expect(next.hand.n).toBe(2);
+    expect(next.seats.map((x: any) => x.name)).toEqual(seats);
+  });
+
+  it("a player who neither moved nor pressed play again gives the seat up; play again sits them back", async () => {
+    const [a, b] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    a.send({ t: "start" });
+    await settle();
+    await playOut(a.table, [a], { idle: [b] });
+    a.send({ t: "again" });
+    await advance(a.table, CLOCK.results + 1);
+    const s = await b.latest();
+    expect(s.you).toBe(-1);
+    // Play again: b sits down (at a bot's seat) for the next hand.
+    await playOut(a.table, [a]);
+    b.send({ t: "again" });
+    await settle();
+    expect((await b.latest()).you).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("reactions", () => {
+  it("preset reactions reach everyone, by number only, one per 2.5 s", async () => {
+    const [a, b] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    a.send({ t: "react", id: 3 });
+    await settle();
+    expect(b.inbox.find((m) => m.t === "react")).toEqual({ t: "react", seat: a.state.you, id: 3 });
+    a.inbox = [];
+    a.send({ t: "react", id: 4 });
+    a.send({ t: "react", id: 99 });
+    a.send({ t: "react", id: "hello" });
+    await settle();
+    expect(a.inbox.filter((m) => m.t === "refused").map((m) => m.reason)).toEqual(["too_soon", "bad_reaction", "bad_reaction"]);
+  });
+});
+
+describe("practice tables", () => {
+  it("with TABLE_STAKES off, no coins are held or moved, even for players who could stake", async () => {
+    const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
+    await a.join("/v1/tables/rooms", { room: "masters" });
+    await plainDeals(a.table);
+    await inside(a.table, (t: any) => {
+      t.env = { ...t.env, TABLE_STAKES: "off" };
+    });
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    a.send({ t: "start" });
+    await settle();
+    expect((await a.latest()).stake).toMatchObject({ on: false, mine: 0 });
+    const end = await playOut(a.table, [a, b]);
+    expect(end.result.coins).toEqual([null, null, null, null]);
+    expect(await coins(a.id)).toBe(1000);
+    expect(await coins(b.id)).toBe(1000);
+  });
+});
+
+describe("room codes", () => {
+  it("wrong codes are limited per address; past the limit every code is refused", async () => {
+    const [host, guesser] = [await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    const code = host.state.code;
+    const ip = "203.0.113.77";
+    const tryCode = (c: string) => call("POST", `/v1/tables/rooms/${c}`, { key: guesser.key, body: {}, now: NOW, ip });
+    for (let i = 0; i < 20; i++) expect((await tryCode(`ZZZZZZ${"23456789ABCDEFGHJKMNPQRSTUVWXYZ"[i]}2`)).status).toBe(404);
+    expect((await tryCode("ZZZZZZZZ")).status).toBe(429);
+    // Even the right code, from that address, this hour.
+    expect((await tryCode(code)).status).toBe(429);
+    expect((await call("POST", `/v1/tables/rooms/${code}`, { key: guesser.key, body: {}, now: NOW })).status).toBe(200);
   });
 });

@@ -1,0 +1,1320 @@
+//! Tiến lên at an online table: the screens and the input, on top of the
+//! offline game's drawing. The table on the server is the authority
+//! (`server/src/tables/table.ts`); this page shows what it is told
+//! ([`TableView`], from `src/tables.rs`) and sends moves.
+//!
+//! To draw a hand it builds a local copy of the table (`mirror`) from the
+//! view, turned so that this player sits at the bottom (seat 0), with
+//! stand-in cards for the others' hands (only their number is known: the
+//! server never sends another player's cards). The offline drawing of cards,
+//! the pile and the hand then works unchanged.
+//!
+//! Screens: the online lobby (quick join by room, create a private room,
+//! enter a code), joining, the table (waiting for players, the hand, the
+//! results with PLAY AGAIN), and an error card.
+
+use super::*;
+use crate::tables::{self, Conn, Join, JsConn, LastMove, Phase as TPhase, SeatKind, Status as CStatus, TableView};
+use cards::card::FULL_DECK;
+use cards::tien_len::{classify, Trick};
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Screen {
+    Lobby,
+    Joining,
+    Table,
+    Error(String),
+}
+
+pub(super) struct Online {
+    conn: Box<dyn Conn>,
+    pub(super) screen: Screen,
+    /// The room picked in the online lobby (0 beginner, 1 standard, 2 masters).
+    pick: usize,
+    pub(super) view: Option<TableView>,
+    /// The hand and move last shown: (hand number, plies).
+    shown: Option<(u32, u32)>,
+    /// Seconds left for the seat to move, counted down here between messages.
+    timer: f32,
+    timer_total: f32,
+    starts_in: Option<f32>,
+    /// Reactions on screen: (local seat, which, age).
+    reactions: Vec<(u8, u8, f32)>,
+    picker: bool,
+    /// A move was sent at this ply; nothing more is sent until the table answers.
+    sent: Option<u32>,
+    /// Since the results came.
+    result_age: f32,
+    age: f32,
+}
+
+thread_local! {
+    /// Where to go when the game next starts: a shared room, or a table to return to.
+    static START: std::cell::RefCell<Option<tables::Start>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Asks the game to open this online table when it starts (see `main`).
+pub fn open_online(start: tables::Start) {
+    START.with(|s| *s.borrow_mut() = Some(start));
+}
+
+fn take_pending() -> Option<tables::Start> {
+    START.with(|s| s.borrow_mut().take())
+}
+
+/// Whether the page has a server for online tables.
+pub(super) fn available() -> bool {
+    JsConn.available()
+}
+
+const ROOM_IDS: [&str; 3] = ["beginner", "standard", "masters"];
+
+/// Robot looks for bots by name (ECHO, VOLT, BIT), as offline.
+fn bot_style(name: &str) -> u8 {
+    match name {
+        "ECHO" => 1,
+        "VOLT" => 2,
+        _ => 3,
+    }
+}
+
+fn error_text(code: &str) -> &'static str {
+    tr(match code {
+        "unknown_room" | "not_found" => S::TlErrUnknownRoom,
+        "table_full" => S::TlErrFull,
+        "rate_limited" => S::TlErrBusy,
+        "unreachable" | "no_server" => S::TlErrUnreachable,
+        "seat_lost" | "not_seated" => S::TlErrSeatLost,
+        "replaced" => S::TlErrReplaced,
+        _ => S::TlErrOther,
+    })
+}
+
+fn reaction_text(id: u8) -> Option<&'static str> {
+    match id {
+        4 => Some(tr(S::TlReactNice)),
+        5 => Some(tr(S::TlReactHurry)),
+        6 => Some(tr(S::TlReactGg)),
+        7 => Some(tr(S::TlReactOops)),
+        _ => None,
+    }
+}
+
+// --- Layout --------------------------------------------------------------------
+
+struct Lay {
+    rooms: [Rect; 3],
+    quick: Rect,
+    create: Rect,
+    code: Rect,
+    back: Rect,
+    note_y: f32,
+    panel: Rect,
+    share: Rect,
+    start: Rect,
+    leave: Rect,
+    react: Rect,
+    chips: [Rect; tables::REACTIONS],
+}
+
+fn lay(portrait: bool) -> Lay {
+    if portrait {
+        Lay {
+            rooms: std::array::from_fn(|i| Rect::new(20.0, 120.0 + i as f32 * 118.0, 380.0, 104.0)),
+            quick: Rect::new(20.0, 490.0, 380.0, 64.0),
+            create: Rect::new(20.0, 566.0, 185.0, 60.0),
+            code: Rect::new(215.0, 566.0, 185.0, 60.0),
+            back: Rect::new(20.0, 770.0, 150.0, 56.0),
+            note_y: 690.0,
+            panel: Rect::new(30.0, 300.0, 360.0, 250.0),
+            share: Rect::new(44.0, 416.0, 160.0, 58.0),
+            start: Rect::new(216.0, 416.0, 160.0, 58.0),
+            leave: Rect::new(20.0, 790.0, 150.0, 56.0),
+            react: Rect::new(352.0, 470.0, 56.0, 56.0),
+            chips: std::array::from_fn(|i| Rect::new(14.0 + (i % 4) as f32 * 100.0, 330.0 + (i / 4) as f32 * 66.0, 92.0, 56.0)),
+        }
+    } else {
+        Lay {
+            rooms: std::array::from_fn(|i| Rect::new(110.0 + i as f32 * 270.0, 104.0, 240.0, 160.0)),
+            quick: Rect::new(110.0, 296.0, 240.0, 64.0),
+            create: Rect::new(380.0, 296.0, 240.0, 64.0),
+            code: Rect::new(650.0, 296.0, 240.0, 64.0),
+            back: Rect::new(30.0, 444.0, 160.0, 56.0),
+            note_y: 410.0,
+            panel: Rect::new(290.0, 140.0, 420.0, 230.0),
+            share: Rect::new(316.0, 250.0, 176.0, 58.0),
+            start: Rect::new(508.0, 250.0, 176.0, 58.0),
+            leave: Rect::new(30.0, 444.0, 160.0, 56.0),
+            react: Rect::new(884.0, 296.0, 96.0, 60.0),
+            chips: std::array::from_fn(|i| Rect::new(270.0 + (i % 4) as f32 * 118.0, 150.0 + (i / 4) as f32 * 68.0, 110.0, 58.0)),
+        }
+    }
+}
+
+impl Online {
+    pub(super) fn new(conn: Box<dyn Conn>, pick: usize) -> Online {
+        Online {
+            conn,
+            screen: Screen::Lobby,
+            pick: pick.min(2),
+            view: None,
+            shown: None,
+            timer: 0.0,
+            timer_total: 0.0,
+            starts_in: None,
+            reactions: Vec::new(),
+            picker: false,
+            sent: None,
+            result_age: 0.0,
+            age: 0.0,
+        }
+    }
+
+    /// Joining, at a table, or trying to get back to it.
+    pub(super) fn active(&self) -> bool {
+        matches!(self.conn.status(), CStatus::Joining | CStatus::Connecting | CStatus::Connected | CStatus::Reconnecting)
+    }
+
+    fn join(&mut self, how: Join, arg: &str) {
+        self.conn.join(how, arg);
+        self.screen = Screen::Joining;
+        self.view = None;
+        self.shown = None;
+        self.sent = None;
+        self.age = 0.0;
+    }
+
+    fn send(&mut self, json: &str) {
+        self.conn.send(json);
+    }
+
+    fn rot(&self, server_seat: u8) -> u8 {
+        let me = self.view.as_ref().map_or(0, |v| v.me());
+        (server_seat + SEATS as u8 - me) % SEATS as u8
+    }
+
+    fn server_seat(&self, local: u8) -> u8 {
+        let me = self.view.as_ref().map_or(0, |v| v.me());
+        (local + me) % SEATS as u8
+    }
+}
+
+/// The local copy of the hand, turned so that `me` is seat 0, with stand-in
+/// cards for the others (their number is all that is known).
+fn mirror(v: &TableView, h: &tables::HandView) -> Table {
+    let me = v.me();
+    let rot = |s: u8| (s + SEATS as u8 - me) % SEATS as u8;
+    let mut hands = [CardSet::EMPTY; SEATS];
+    hands[0] = h.mine;
+    let mut pool = FULL_DECK.minus(h.mine).minus(h.played).iter();
+    for s in 0..SEATS as u8 {
+        let l = rot(s) as usize;
+        if l == 0 {
+            continue;
+        }
+        for _ in 0..v.seats[s as usize].cards {
+            if let Some(c) = pool.next() {
+                hands[l] = hands[l].with(c);
+            }
+        }
+    }
+    let mut passed = [false; SEATS];
+    for s in 0..SEATS {
+        passed[rot(s as u8) as usize] = h.passed[s];
+    }
+    Table {
+        hands,
+        turn: rot(h.turn),
+        trick: h.trick.and_then(|(cards, by)| classify(cards).map(|combo| Trick { combo, cards, by: rot(by) })),
+        passed,
+        finish: h.finish.iter().map(|&s| rot(s)).collect(),
+        must_include: h.must_include,
+        played: h.played,
+        instant: None,
+        plays: h.ply,
+        chain: None,
+        chops: [0; SEATS],
+    }
+}
+
+impl TienLen {
+    /// Opens the online lobby (from the room picker).
+    pub(super) fn enter_online(&mut self) {
+        self.online = Some(Online::new(Box::new(JsConn), self.room));
+        self.phase = Phase::Rooms;
+        self.phase_age = 0.0;
+        sound::play(Sfx::Select);
+    }
+
+    /// At the game's start: an online table to open, if the page asked for one.
+    pub(super) fn start_pending_online(&mut self) -> bool {
+        let Some(start) = take_pending() else { return false };
+        let mut o = Online::new(Box::new(JsConn), self.room);
+        match start {
+            tables::Start::Room(code) => o.join(Join::Code, &code),
+            tables::Start::Table(id) => o.join(Join::Resume, &id),
+        }
+        self.online = Some(o);
+        true
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_conn(&mut self, conn: Box<dyn Conn>) {
+        self.online = Some(Online::new(conn, self.room));
+    }
+
+    fn online_reset_hand(&mut self) {
+        self.pile.clear();
+        self.sweep = None;
+        self.selected = CardSet::EMPTY;
+        self.out_at = [0.0; SEATS];
+        self.banner = None;
+        self.note = None;
+    }
+
+    /// Reads what the table sent and shows it.
+    fn online_receive(&mut self) {
+        loop {
+            let Some(o) = self.online.as_mut() else { return };
+            let Some(text) = o.conn.next() else { break };
+            if let Some((seat, id)) = tables::parse_reaction(&text) {
+                let l = o.rot(seat);
+                o.reactions.retain(|r| r.0 != l);
+                o.reactions.push((l, id, 0.0));
+                sound::play_with(Sfx::Select, 0.5, 1.4);
+                continue;
+            }
+            if let Some(reason) = tables::parse_refusal(&text) {
+                o.sent = None;
+                let r = match reason.as_str() {
+                    "does_not_beat" => Some(Refusal::DoesNotBeat),
+                    "not_a_combination" => Some(Refusal::NotACombination),
+                    "cannot_pass_lead" => Some(Refusal::CannotPassLead),
+                    "must_include_lowest" => self.table.must_include.map(Refusal::MustInclude),
+                    "too_soon" | "bad_reaction" => None,
+                    _ => Some(Refusal::NotYourTurn),
+                };
+                if let Some(r) = r {
+                    self.note = Some((Note::Refused(r), 0.0));
+                    self.wobble = 0.45;
+                }
+                continue;
+            }
+            if let Some(v) = TableView::parse(&text) {
+                self.online_apply(v);
+            }
+        }
+    }
+
+    fn online_apply(&mut self, v: TableView) {
+        for s in &v.seats {
+            preload_letters(&s.name);
+        }
+        let o = self.online.as_mut().expect("online");
+        o.screen = Screen::Table;
+        o.sent = None;
+        o.starts_in = v.starts_in;
+        let was_results = o.view.as_ref().is_some_and(|p| p.phase == TPhase::Results);
+        if v.phase == TPhase::Results && !was_results {
+            o.result_age = 0.0;
+        }
+        let before = o.shown;
+        let old_hand = self.table.hands[0];
+        o.view = Some(v);
+        let v = o.view.as_ref().expect("just set");
+        let Some(h) = v.hand.clone() else {
+            if v.phase == TPhase::Results && !was_results {
+                self.online_results_moment();
+            }
+            return;
+        };
+        o.timer = h.turn_left;
+        o.timer_total = h.turn_total.max(0.1);
+        o.shown = Some((h.n, h.ply));
+        let last = v.last;
+        let new_hand = before.is_none_or(|(n, _)| n != h.n);
+        let next_move = !new_hand && before.is_some_and(|(_, p)| p + 1 == h.ply);
+        let table = mirror(v, &h);
+        if new_hand {
+            self.online_reset_hand();
+            self.runs += 1;
+            if h.ply == 0 {
+                self.phase = Phase::Deal;
+                self.phase_age = 0.0;
+            } else {
+                self.phase = Phase::Play;
+            }
+        } else if self.phase != Phase::Deal {
+            self.phase = Phase::Play;
+        }
+        if next_move {
+            if let Some(m) = last {
+                self.online_animate(m, old_hand);
+            }
+        } else if !new_hand || h.ply > 0 {
+            // A jump (back after a reconnect): the pile is what is on the table now.
+            self.pile.clear();
+            self.sweep = None;
+            if let Some(t) = table.trick {
+                self.pile.push(Played { cards: t.cards.iter().map(|c| (c, self.geo().pile)).collect(), seat: t.by, age: FLY });
+            }
+        }
+        self.selected = self.selected.intersect(table.hands[0]);
+        self.table = table;
+        self.cursor = self.cursor.min(self.hand().len().saturating_sub(1));
+    }
+
+    /// One move just made at the table, shown as the offline game shows it.
+    fn online_animate(&mut self, m: LastMove, old_hand: CardSet) {
+        let o = self.online.as_ref().expect("online");
+        let seat = o.rot(m.seat);
+        let g = self.geo();
+        match m.cards {
+            Some(cards) => {
+                let froms: Vec<(Card, Vec2)> = if seat == 0 {
+                    let hand: Vec<Card> = old_hand.iter().collect();
+                    let slots = self.slots(hand.len());
+                    cards.iter().map(|c| (c, hand.iter().position(|&x| x == c).map_or(g.pile, |i| slots[i] - vec2(0.0, self.lift(c))))).collect()
+                } else {
+                    cards.iter().map(|c| (c, g.fan[seat as usize])).collect()
+                };
+                self.pile.push(Played { cards: froms, seat, age: 0.0 });
+                if seat == 0 {
+                    sound::play(Sfx::Shoot);
+                } else {
+                    sound::play_with(Sfx::Shoot, 0.55, 1.35);
+                }
+            }
+            None => sound::play_with(Sfx::Move, 0.6, 0.8),
+        }
+        if seat == 0 && m.bot {
+            self.note = Some((Note::PlayedForYou, 0.0));
+        }
+        if m.chop {
+            let col = BOT_COLORS[seat as usize];
+            self.banner = Some((Banner::Chop(seat), 0.0));
+            self.fx.shake(7.0);
+            self.fx.flash(col, 0.35);
+            self.fx.explosion(g.pile, col, 30.0);
+        }
+        if m.finished > 0 {
+            self.out_at[seat as usize] = self.clock;
+        }
+        if let Some(w) = m.round_won_by {
+            let o = self.online.as_ref().expect("online");
+            self.sweep = Some((o.rot(w), -FLY));
+        }
+    }
+
+    /// The end of a hand: who won, with a burst of light at their seat.
+    fn online_results_moment(&mut self) {
+        let o = self.online.as_ref().expect("online");
+        let Some(v) = &o.view else { return };
+        let Some(r) = &v.result else { return };
+        let Some(&w) = r.finish.first() else { return };
+        let l = o.rot(w);
+        let p = if l == 0 { vec2(self.geo().pile.x, self.geo().note_y) } else { self.geo().avatar[l as usize] };
+        self.fx.flash(GOLD, if l == 0 { 0.5 } else { 0.25 });
+        self.fx.stars(p, GOLD, 26, 220.0);
+        self.fx.ring(p, GOLD, 60.0);
+        sound::play(if l == 0 { Sfx::Bonus } else { Sfx::Select });
+        self.phase = Phase::Over;
+        self.phase_age = 0.0;
+    }
+
+    /// A play or pass from this player: checked here (to explain a refusal
+    /// at once), then sent; the table decides.
+    pub(super) fn online_move(&mut self, mv: Move) {
+        if let Err(r) = self.table.check(0, mv) {
+            self.note = Some((Note::Refused(r), 0.0));
+            self.wobble = 0.45;
+            sound::play(Sfx::Hit);
+            return;
+        }
+        let Some(o) = self.online.as_mut() else { return };
+        let Some(ply) = o.view.as_ref().and_then(|v| v.hand.as_ref()).map(|h| h.ply) else { return };
+        let json = match mv {
+            Move::Play(c) => tables::play_json(c, ply),
+            Move::Pass => tables::pass_json(ply),
+        };
+        o.send(&json);
+        o.sent = Some(ply);
+        self.note = None;
+    }
+
+    /// True while a move is on its way to the table.
+    pub(super) fn online_waiting(&self) -> bool {
+        self.online.as_ref().is_some_and(|o| o.sent.is_some())
+    }
+
+    pub(super) fn online_update(&mut self, dt: f32, input: &Input) {
+        self.online_receive();
+        let portrait = self.portrait;
+        let l = lay(portrait);
+        let Some(o) = self.online.as_mut() else { return };
+        o.age += dt;
+        o.timer = (o.timer - dt).max(0.0);
+        o.result_age += dt;
+        if let Some(s) = &mut o.starts_in {
+            *s = (*s - dt).max(0.0);
+        }
+        for r in &mut o.reactions {
+            r.2 += dt;
+        }
+        o.reactions.retain(|r| r.2 < 3.0);
+        let status = o.conn.status();
+        if matches!(o.screen, Screen::Joining | Screen::Table) && status == CStatus::Failed {
+            o.screen = Screen::Error(o.conn.error());
+        }
+        let tap = input.pointer_pressed.then_some(input.pointer);
+        let hit = |r: Rect| tap.is_some_and(|p| r.contains(p));
+        match o.screen.clone() {
+            Screen::Lobby => {
+                if input.dx != 0 && input.dx != self.last_dx {
+                    o.pick = (o.pick as i32 + input.dx).clamp(0, 2) as usize;
+                    sound::play(Sfx::Move);
+                }
+                self.last_dx = input.dx;
+                if let Some(i) = l.rooms.iter().position(|r| hit(*r)) {
+                    o.pick = i;
+                    sound::play(Sfx::Move);
+                } else if hit(l.quick) || input.action_pressed {
+                    let room = ROOM_IDS[o.pick];
+                    o.join(Join::Quick, room);
+                    sound::play(Sfx::Select);
+                } else if hit(l.create) {
+                    let room = ROOM_IDS[o.pick];
+                    o.join(Join::Create, room);
+                    sound::play(Sfx::Select);
+                } else if hit(l.code) {
+                    o.conn.enter_code();
+                    o.screen = Screen::Joining;
+                    o.age = 0.0;
+                } else if hit(l.back) {
+                    self.online = None;
+                    self.phase = Phase::Rooms;
+                    self.phase_age = 0.0;
+                    sound::play(Sfx::Back);
+                }
+            }
+            Screen::Joining => {
+                // After ENTER CODE, a cancelled prompt leaves nothing going on.
+                if matches!(status, CStatus::Idle | CStatus::Left) && o.age > 0.5 {
+                    o.screen = Screen::Lobby;
+                } else if hit(l.back) {
+                    o.conn.leave();
+                    o.screen = Screen::Lobby;
+                    sound::play(Sfx::Back);
+                }
+            }
+            Screen::Error(_) => {
+                if hit(l.back) || input.action_pressed {
+                    o.conn.leave();
+                    o.screen = Screen::Lobby;
+                    o.view = None;
+                    sound::play(Sfx::Back);
+                }
+            }
+            Screen::Table => self.online_table_input(dt, input, &l),
+        }
+    }
+
+    fn online_table_input(&mut self, dt: f32, input: &Input, l: &Lay) {
+        let tap = input.pointer_pressed.then_some(input.pointer);
+        let hit = |r: Rect| tap.is_some_and(|p| r.contains(p));
+        let g = self.geo();
+        let o = self.online.as_mut().expect("online");
+        let Some(v) = o.view.clone() else { return };
+        let seated = v.you.is_some();
+        // Reactions: the button opens the chips; a chip sends one.
+        if o.picker {
+            if let Some(i) = l.chips.iter().position(|r| hit(*r)) {
+                o.send(&tables::react_json(i as u8));
+                o.picker = false;
+                sound::play(Sfx::Select);
+                return;
+            }
+            if tap.is_some() {
+                o.picker = false;
+                return;
+            }
+        } else if seated && hit(l.react) {
+            o.picker = true;
+            sound::play(Sfx::Move);
+            return;
+        }
+        match v.phase {
+            TPhase::Waiting => {
+                if v.private && hit(l.share) {
+                    o.conn.share();
+                    sound::play(Sfx::Select);
+                } else if v.host && (hit(l.start) || input.action_pressed) {
+                    o.send("{\"t\":\"start\"}");
+                    sound::play(Sfx::Select);
+                } else if hit(l.leave) {
+                    self.online_leave();
+                }
+            }
+            TPhase::Results | TPhase::Closed => {
+                if hit(g.play) || input.action_pressed {
+                    o.send("{\"t\":\"again\"}");
+                    sound::play(Sfx::Select);
+                } else if hit(g.pass) {
+                    self.online_leave();
+                }
+            }
+            TPhase::Playing => {
+                if self.phase == Phase::Deal {
+                    if self.phase_age >= DEAL_TIME {
+                        self.phase = Phase::Play;
+                        self.phase_age = 0.0;
+                    }
+                    return;
+                }
+                if !seated {
+                    return;
+                }
+                if self.table.turn == 0 {
+                    self.player_input(input);
+                } else {
+                    self.last_dx = input.dx;
+                    self.last_dy = input.dy;
+                    if let Some(p) = tap {
+                        if let Some(i) = self.card_at(p) {
+                            self.toggle(i);
+                        }
+                    }
+                }
+                let _ = dt;
+            }
+        }
+    }
+
+    fn online_leave(&mut self) {
+        if let Some(o) = self.online.as_mut() {
+            o.conn.leave();
+            o.screen = Screen::Lobby;
+            o.view = None;
+            o.shown = None;
+        }
+        self.online_reset_hand();
+        self.phase = Phase::Rooms;
+        sound::play(Sfx::Back);
+    }
+
+    // --- Drawing -------------------------------------------------------------------
+
+    pub(super) fn online_draw(&self) {
+        let t = self.clock;
+        let g = self.geo();
+        let l = lay(self.portrait);
+        draw_felt(g.size, t, self.portrait);
+        let o = self.online.as_ref().expect("online");
+        match &o.screen {
+            Screen::Lobby => self.draw_online_lobby(o, &l, t),
+            Screen::Joining => {
+                text_pop(tr(S::TlConnecting), g.size.x / 2.0, g.size.y * 0.45, 26.0, alpha(pal::WHITE, 0.7 + 0.3 * (t * 4.0).sin()));
+                spinner(vec2(g.size.x / 2.0, g.size.y * 0.45 + 50.0), t);
+                draw_button(l.back, tr(S::TlCancel), pal::WHITE, true, false);
+            }
+            Screen::Error(code) => {
+                let r = l.panel;
+                card_panel(r, pal::RED);
+                text_center(error_text(code), r.center().x, r.center().y, 22.0f32.min(22.0 * (r.w - 30.0) / text_width(error_text(code), 22.0).max(1.0)), pal::WHITE);
+                draw_button(l.back, tr(S::TlBack), pal::WHITE, true, false);
+            }
+            Screen::Table => self.draw_online_table(o, &l, t),
+        }
+        self.fx.draw();
+        self.fx.draw_popups(26.0);
+        self.fx.draw_flash(g.size);
+        // The connection, when it is not simply connected.
+        if o.screen == Screen::Table && o.conn.status() == CStatus::Reconnecting {
+            let s = tr(S::TlReconnecting);
+            let w = text_width(s, 15.0) + 28.0;
+            let r = Rect::new(g.size.x / 2.0 - w / 2.0, 8.0, w, 28.0);
+            art::rrect(r, 14.0, alpha(GOLD, 0.92));
+            text_center(s, r.center().x, r.y + 19.5, 15.0, INK);
+        }
+    }
+
+    fn draw_online_lobby(&self, o: &Online, l: &Lay, t: f32) {
+        let g = self.geo();
+        text_pop(tr(S::TlOnlineTitle), g.size.x / 2.0, if self.portrait { 76.0 } else { 70.0 }, 30.0, pal::WHITE);
+        for (i, r) in l.rooms.iter().enumerate() {
+            let col = ROOMS[i].color;
+            let picked = i == o.pick;
+            if picked {
+                art::glow(r.center(), r.w.max(r.h) * 0.7, alpha(col, 0.18 + 0.06 * (t * 3.0).sin()));
+            }
+            card_panel(*r, mix(INK, col, if picked { 0.9 } else { 0.45 }));
+            let name = tr(ROOMS[i].name);
+            let size = 22.0f32.min(22.0 * (r.w - 28.0) / text_width(name, 22.0).max(1.0));
+            text(name, r.x + 16.0, r.y + 36.0, size, tint(col, 0.3));
+            label(format_args!("x{}", ROOMS[i].mult), |s| {
+                let p = if self.portrait { vec2(r.right() - 50.0, r.center().y + 14.0) } else { vec2(r.center().x, r.bottom() - 34.0) };
+                text_pop(s, p.x, p.y, 36.0, GOLD)
+            });
+            // Two robots and two players: real people, bots in empty seats.
+            for k in 0..3u8 {
+                let p = if self.portrait { vec2(r.x + 34.0 + k as f32 * 52.0, r.y + 72.0) } else { vec2(r.x + 50.0 + k as f32 * 70.0, r.y + 84.0) };
+                if k == 1 {
+                    draw_human(p, 15.0, BOT_COLORS[0], "", t + i as f32, false, true);
+                } else {
+                    draw_avatar(p, 15.0, k + 1, t + i as f32, false);
+                }
+            }
+        }
+        draw_button(l.quick, tr(S::TlQuickJoin), RAIL, true, true);
+        draw_button(l.create, tr(S::TlCreateRoom), GOLD, true, false);
+        draw_button(l.code, tr(S::TlJoinCode), pal::WHITE, true, false);
+        draw_button(l.back, tr(S::TlBack), pal::DIM, true, false);
+        text_pop(tr(S::TlOnlineNote), g.size.x / 2.0, l.note_y, 16.0, alpha(pal::DIM, 0.95));
+    }
+
+    fn seat_name(&self, v: &TableView, s: usize) -> String {
+        let seat = &v.seats[s];
+        if seat.name.is_empty() {
+            format!("{} {}", tr(S::TlGuest), s + 1)
+        } else {
+            seat.name.clone()
+        }
+    }
+
+    fn draw_online_table(&self, o: &Online, l: &Lay, t: f32) {
+        let Some(v) = &o.view else { return };
+        let g = self.geo();
+        let playing = v.phase == TPhase::Playing && v.hand.is_some();
+        let showing_hand = playing || (v.phase == TPhase::Results && !self.table.hands[0].is_empty());
+        for local in 1..SEATS as u8 {
+            self.draw_online_seat(o, v, local, t, playing);
+        }
+        if v.phase == TPhase::Waiting {
+            self.draw_online_seat(o, v, 0, t, false);
+            self.draw_waiting(o, v, l, t);
+        }
+        if showing_hand {
+            self.draw_deal();
+            self.draw_pile(t);
+            self.draw_hand(t);
+            if playing {
+                self.draw_online_controls(o, v, l, t);
+            }
+            self.draw_banner();
+        }
+        if v.phase == TPhase::Results {
+            self.draw_online_results(o, v, t);
+        }
+        // Reactions over the seats.
+        for &(seat, id, age) in &o.reactions {
+            let p = if seat == 0 { vec2(if self.portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y - 40.0) } else { g.avatar[seat as usize] + vec2(0.0, -56.0) };
+            let k = ease_back((age / 0.25).min(1.0));
+            let a = (3.0 - age).min(1.0);
+            bubble(p, id, k, a, t);
+        }
+        if o.picker {
+            art::rect(0.0, 0.0, g.size.x, g.size.y, alpha(INK, 0.55));
+            for (i, r) in l.chips.iter().enumerate() {
+                card_panel(*r, mix(INK, RAIL, 0.6));
+                match reaction_text(i as u8) {
+                    Some(s) => {
+                        let size = 18.0f32.min(18.0 * (r.w - 14.0) / text_width(s, 18.0).max(1.0));
+                        text_center(s, r.center().x, r.center().y + 6.0, size, pal::WHITE);
+                    }
+                    None => emote(r.center(), 18.0, i as u8, t),
+                }
+            }
+        }
+    }
+
+    fn draw_online_seat(&self, o: &Online, v: &TableView, local: u8, t: f32, playing: bool) {
+        let g = self.geo();
+        let s = o.server_seat(local) as usize;
+        let seat = &v.seats[s];
+        let col = BOT_COLORS[local as usize];
+        let av = if local == 0 { if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) } } else { g.avatar[local as usize] };
+        let turn = playing && self.phase == Phase::Play && self.table.turn == local && !self.table.is_over();
+        if turn && local != 0 {
+            // The turn timer: a ring that empties.
+            let k = (o.timer / o.timer_total).clamp(0.0, 1.0);
+            art::ring(av, 38.0, 4.0, alpha(INK, 0.6));
+            let c = if k < 0.25 { pal::RED } else { col };
+            art::WORLD.arc(av.x, av.y, 38.0, 4.0, -std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2 + k * std::f32::consts::TAU, c);
+        }
+        match seat.kind {
+            SeatKind::Empty => {
+                art::ring(av, 26.0, 2.0, alpha(pal::DIM, 0.5 + 0.2 * (t * 2.0 + local as f32).sin()));
+                text_center(tr(S::TlEmptySeat), av.x, av.y + 46.0, 14.0, alpha(pal::DIM, 0.9));
+                return;
+            }
+            SeatKind::Bot => draw_avatar(av, 26.0, bot_style(&seat.name), t, turn),
+            SeatKind::Human => {
+                let name = self.seat_name(v, s);
+                draw_human(av, 26.0, col, &name, t, turn, seat.connected && !seat.away);
+            }
+        }
+        let name = if local == 0 && v.you.is_some() { tr(S::You).to_string() } else { self.seat_name(v, s) };
+        let ny = av.y + 46.0;
+        let size = 17.0f32.min(17.0 * 130.0 / text_width(&name, 17.0).max(1.0));
+        text_center(&name, av.x, ny, size, tint(col, 0.3));
+        let tag = match seat.kind {
+            SeatKind::Bot => Some((tr(S::TlBotTag), col)),
+            _ if !seat.connected => Some((tr(S::TlOfflineTag), pal::RED)),
+            _ if seat.away => Some((tr(S::TlAwayTag), GOLD)),
+            _ if v.phase == TPhase::Results && seat.ready => Some((tr(S::TlReadyTag), RAIL)),
+            _ if seat.host => Some((tr(S::TlHostTag), GOLD)),
+            _ => None,
+        };
+        if let Some((tag, c)) = tag {
+            let w = text_width(tag, 11.0) + 12.0;
+            art::rrect(Rect::new(av.x - w / 2.0, ny + 5.0, w, 16.0), 8.0, alpha(c, 0.3));
+            text_center(tag, av.x, ny + 17.0, 11.0, tint(c, 0.5));
+        }
+        if local == 0 || !playing && v.phase != TPhase::Results {
+            return;
+        }
+        // Cards left, or the medal; passed.
+        let fan = g.fan[local as usize];
+        if let Some(place) = self.table.place(local).filter(|_| self.phase != Phase::Deal) {
+            let age = self.clock - self.out_at[local as usize];
+            draw_medal(fan, 22.0 * ease_back((age / 0.4).min(1.0)), place, t);
+        } else {
+            let n = self.visible_count(local);
+            if n > 0 {
+                let shown = n.min(7);
+                for i in 0..shown {
+                    let k = i as f32 - (shown - 1) as f32 / 2.0;
+                    draw_back(fan + vec2(k * 6.0, k.abs() * 0.8), g.back_w, k * 0.09);
+                }
+                let badge = fan + vec2(g.back_w * 0.5 + 14.0, g.back_w * 0.55);
+                art::disc(badge, 13.0, INK);
+                art::ring(badge, 13.0, 2.0, col);
+                label(format_args!("{n}"), |s| text_center(s, badge.x, badge.y + 5.5, 15.0, pal::WHITE));
+            }
+        }
+        if self.phase == Phase::Play && self.table.passed[local as usize] && self.table.trick.is_some() {
+            let p = av + vec2(0.0, -40.0);
+            let word = tr(S::TlPassed);
+            let w = text_width(word, 13.0) + 14.0;
+            art::rrect(Rect::new(p.x - w / 2.0, p.y - 11.0, w, 20.0), 10.0, alpha(INK, 0.85));
+            text_center(word, p.x, p.y + 4.5, 13.0, pal::WHITE);
+        }
+    }
+
+    fn draw_waiting(&self, o: &Online, v: &TableView, l: &Lay, t: f32) {
+        let r = l.panel;
+        card_panel(r, mix(INK, RAIL, 0.6));
+        let title = format!("{}  ·  {}", tr(if v.private { S::TlPrivateRoom } else { S::TlPublicTable }), tr(ROOMS[v.room.min(2)].name));
+        let size = 18.0f32.min(18.0 * (r.w - 30.0) / text_width(&title, 18.0).max(1.0));
+        text_center(&title, r.center().x, r.y + 32.0, size, tint(RAIL, 0.4));
+        if let (true, Some(code)) = (v.private, &v.code) {
+            text_center(tr(S::TlRoomCode), r.center().x, r.y + 62.0, 13.0, alpha(pal::DIM, 0.95));
+            let shown = format!("{} {}", &code[..code.len().min(4)], &code[code.len().min(4)..]);
+            text_pop(&shown, r.center().x, r.y + 100.0, 36.0, GOLD);
+            draw_button(l.share, tr(S::TlShare), GOLD, true, false);
+        }
+        let status = if v.host {
+            draw_button(l.start, tr(S::TlStart), RAIL, true, true);
+            tr(S::TlShareHint).to_string()
+        } else if v.private {
+            tr(S::TlWaitingHost).to_string()
+        } else {
+            match o.starts_in {
+                Some(s) => format!("{} {}s", tr(S::TlStartsIn), s.ceil() as i32),
+                None => tr(S::TlConnecting).to_string(),
+            }
+        };
+        let sy = r.bottom() - 18.0;
+        let size = 15.0f32.min(15.0 * (r.w - 24.0) / text_width(&status, 15.0).max(1.0));
+        text_center(&status, r.center().x, sy, size, alpha(pal::WHITE, 0.75 + 0.25 * (t * 3.0).sin()));
+        draw_button(l.leave, tr(S::TlLeave), pal::DIM, true, false);
+    }
+
+    fn draw_online_controls(&self, o: &Online, v: &TableView, l: &Lay, t: f32) {
+        let g = self.geo();
+        let mine = self.your_turn();
+        let leading = self.table.trick.is_none();
+        if v.you.is_none() {
+            text_pop(tr(S::TlNextSeat), if self.portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y, 17.0, GOLD);
+            return;
+        }
+        draw_button(g.pass, tr(S::TlPass), pal::WHITE, mine && !leading, false);
+        draw_button(g.hint, tr(S::TlHint), GOLD, mine, false);
+        draw_button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty(), true);
+        // Reactions.
+        draw_button(l.react, "", RAIL, true, false);
+        emote(l.react.center(), (l.react.h * 0.3).min(16.0), 0, t);
+        let cx = if self.portrait { g.size.x / 2.0 } else { 390.0 };
+        let room = if self.portrait { g.size.x - 24.0 } else { 700.0 };
+        let line = |s: &str, size: f32, color: Color| {
+            let size = size.min(size * room / text_width(s, size).max(1.0));
+            text_pop(s, cx, g.note_y, size, color);
+        };
+        let note = self.note.filter(|&(_, age)| age < 2.6).map(|(n, _)| {
+            tr(match n {
+                Note::PickFirst => S::TlPickFirst,
+                Note::NothingBeats => S::TlNothingBeats,
+                Note::PlayedForYou => S::TlPlayedForYou,
+                Note::OnlineSoon => S::TlOnlineSoonNote,
+                Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
+                Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
+                Note::Refused(Refusal::MustInclude(_)) => S::TlStartLow,
+                Note::Refused(Refusal::CannotPassLead) => S::TlCantPass,
+                Note::Refused(_) => S::TlWait,
+            })
+        });
+        if let Some(s) = note {
+            line(s, 18.0, pal::RED);
+        } else if self.phase == Phase::Play && self.table.turn == 0 {
+            let s = tr(if self.table.must_include.is_some() {
+                S::TlStartLow
+            } else if leading {
+                S::TlYourLead
+            } else {
+                S::TlYourTurn
+            });
+            line(s, 18.0, alpha(RAIL, 0.75 + 0.25 * (t * 4.0).sin()));
+        } else if self.phase == Phase::Play {
+            let s = o.server_seat(self.table.turn) as usize;
+            let dots = ["   ", ".  ", ".. ", "..."][(t * 3.0) as usize % 4];
+            let name = self.seat_name(v, s);
+            label(format_args!("{name} {}{dots}", tr(S::TlThinking)), |l| line(l, 16.0, alpha(tint(BOT_COLORS[self.table.turn as usize], 0.2), 0.85)));
+        }
+        // This player's timer: a bar under the line.
+        if self.phase == Phase::Play && self.table.turn == 0 {
+            let k = (o.timer / o.timer_total).clamp(0.0, 1.0);
+            let w = if self.portrait { 300.0 } else { 360.0 };
+            let r = Rect::new(cx - w / 2.0, g.note_y + 10.0, w, 6.0);
+            art::rrect(r, 3.0, alpha(INK, 0.7));
+            art::rrect(Rect::new(r.x, r.y, (w * k).max(6.0), r.h), 3.0, if k < 0.25 { pal::RED } else { RAIL });
+        }
+        // Coins at stake, in words; nothing that looks like chips.
+        let s = if !v.stakes_on {
+            tr(S::TlPracticeTable).to_string()
+        } else if v.stake > 0 {
+            format!("{}: {} {}", tr(S::TlStakeThisHand), v.unit, tr(S::TlCoins))
+        } else {
+            tr(S::TlNoStake).to_string()
+        };
+        let y = if self.portrait { 286.0 } else { 116.0 };
+        let x = if self.portrait { g.size.x / 2.0 } else { 500.0 };
+        text_center(&s, x, if self.portrait { y } else { y + 210.0 }, 12.0, alpha(pal::DIM, 0.85));
+    }
+
+    fn draw_online_results(&self, o: &Online, v: &TableView, t: f32) {
+        let Some(r) = &v.result else { return };
+        let g = self.geo();
+        let k = ease_out((o.result_age / 0.5).min(1.0));
+        let w = if self.portrait { 330.0 } else { 380.0 };
+        let card = Rect::new(g.pile.x - w / 2.0, g.pile.y - 130.0 + (1.0 - k) * 30.0, w, 250.0);
+        card_panel(card, mix(RAIL, INK, 0.4));
+        let won = r.finish.first().is_some_and(|&s| Some(s) == v.you);
+        let title = tr(if r.aborted {
+            S::TlAborted
+        } else if won {
+            S::TlYouWon
+        } else {
+            S::TlHandOver
+        });
+        let size = 24.0f32.min(24.0 * (w - 30.0) / text_width(title, 24.0).max(1.0));
+        text_center(title, card.center().x, card.y + 36.0, size, alpha(if won { GOLD } else { pal::WHITE }, k));
+        for (i, &s) in r.finish.iter().enumerate() {
+            let y = card.y + 74.0 + i as f32 * 36.0;
+            let local = o.rot(s);
+            draw_medal(vec2(card.x + 34.0, y - 6.0), 14.0 * k, i as u8 + 1, t);
+            let name = if Some(s) == v.you { tr(S::You).to_string() } else { self.seat_name(v, s as usize) };
+            let color = if Some(s) == v.you { RAIL } else { tint(BOT_COLORS[local as usize], 0.3) };
+            let size = 18.0f32.min(18.0 * (w * 0.45) / text_width(&name, 18.0).max(1.0));
+            text(&name, card.x + 60.0, y, size, alpha(color, k));
+            let units = r.units[s as usize];
+            let right = match r.coins[s as usize] {
+                Some(c) => format!("{}{} {}", if c > 0 { "+" } else { "" }, c, tr(S::TlCoins)),
+                None => format!("{}{}", if units > 0 { "+" } else { "" }, units),
+            };
+            let c = if units > 0 { GOLD } else if units < 0 { pal::DIM } else { pal::WHITE };
+            text(&right, card.right() - 18.0 - text_width(&right, 16.0), y, 16.0, alpha(c, k));
+        }
+        if let Some(s) = o.starts_in {
+            label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| text_center(l, card.center().x, card.bottom() - 14.0, 14.0, alpha(pal::DIM, k)));
+        }
+        let me_ready = v.you.is_some_and(|y| v.seats[y as usize].ready);
+        draw_button(g.play, tr(S::TlAgain), RAIL, !me_ready, true);
+        draw_button(g.pass, tr(S::TlLeave), pal::WHITE, true, false);
+    }
+
+    /// JSON for the browser check's scripted player (tools/harness/plays/tien_len_online.js).
+    pub(super) fn online_probe(&self, out: &mut String) {
+        let g = self.geo();
+        let l = lay(self.portrait);
+        let frac = |p: Vec2| (p.x / g.size.x, p.y / g.size.y);
+        let o = self.online.as_ref().expect("online");
+        let screen = match &o.screen {
+            Screen::Lobby => "lobby",
+            Screen::Joining => "joining",
+            Screen::Error(_) => "error",
+            Screen::Table => match o.view.as_ref().map(|v| v.phase) {
+                Some(TPhase::Playing) => "playing",
+                Some(TPhase::Results) | Some(TPhase::Closed) => "results",
+                _ => "waiting",
+            },
+        };
+        let v = o.view.as_ref();
+        let _ = write!(
+            out,
+            "{{\"online\":true,\"screen\":\"{screen}\",\"phase\":\"{}\",\"ready\":{},\"lead\":{},\"code\":\"{}\",\"you\":{},\"hand\":{},\"ply\":{},\"humans\":{},\"error\":\"{}\",\"cards\":[",
+            match self.phase {
+                Phase::Deal => "deal",
+                Phase::Play => "play",
+                Phase::Over => "over",
+                Phase::Rooms => "rooms",
+            },
+            self.your_turn() && screen == "playing",
+            self.table.trick.is_none(),
+            v.and_then(|v| v.code.clone()).unwrap_or_default(),
+            v.and_then(|v| v.you).map_or(-1, |y| y as i32),
+            v.and_then(|v| v.hand.as_ref()).map_or(0, |h| h.n),
+            v.and_then(|v| v.hand.as_ref()).map_or(0, |h| h.ply),
+            v.map_or(0, |v| v.seats.iter().filter(|s| s.kind == SeatKind::Human).count()),
+            match &o.screen {
+                Screen::Error(e) => e.as_str(),
+                _ => "",
+            },
+        );
+        let hand: Vec<Card> = self.hand().iter().collect();
+        let slots = self.slots(hand.len());
+        for (i, (&c, &p)) in hand.iter().zip(&slots).enumerate() {
+            let w = g.card_w;
+            let (x, y) = frac(p - vec2(w * 0.3, self.lift(c) + w * 0.5));
+            let _ = write!(out, "{}{{\"card\":\"{c}\",\"x\":{x:.4},\"y\":{y:.4},\"sel\":{}}}", if i > 0 { "," } else { "" }, self.selected.contains(c));
+        }
+        out.push_str("],\"hint\":");
+        match (self.your_turn() && screen == "playing").then(|| self.suggestion()) {
+            Some(Move::Play(p)) => {
+                out.push('[');
+                for (i, c) in p.iter().enumerate() {
+                    let idx = hand.iter().position(|&h| h == c).unwrap_or(0);
+                    let _ = write!(out, "{}{idx}", if i > 0 { "," } else { "" });
+                }
+                out.push(']');
+            }
+            _ => out.push_str("null"),
+        }
+        let mut button = |name: &str, r: Rect| {
+            let (x, y) = frac(r.center());
+            let _ = write!(out, ",\"{name}\":[{x:.4},{y:.4}]");
+        };
+        button("play", g.play);
+        button("pass", g.pass);
+        button("quick", l.quick);
+        button("create", l.create);
+        button("code", l.code);
+        button("back", l.back);
+        button("share", l.share);
+        button("start", l.start);
+        button("leave", l.leave);
+        button("react", l.react);
+        button("chip", l.chips[4]);
+        button("again", g.play);
+        let place = v.and_then(|v| Some((v.result.as_ref()?, v.you?))).and_then(|(r, y)| r.finish.iter().position(|&s| s == y)).map_or(0, |p| p + 1);
+        let reactions = o.reactions.len();
+        let _ = write!(out, ",\"place\":{place},\"reactions\":{reactions}}}");
+    }
+}
+
+// --- Drawn pieces ------------------------------------------------------------------
+
+fn card_panel(r: Rect, edge: Color) {
+    art::rrect(Rect::new(r.x, r.y + 5.0, r.w, r.h), 16.0, alpha(INK, 0.6));
+    art::rrect(r, 16.0, edge);
+    art::rrect_v(Rect::new(r.x + 2.5, r.y + 2.5, r.w - 5.0, r.h - 5.0), 14.0, mix(FACE_TOP, edge, 0.1), INK);
+}
+
+fn spinner(c: Vec2, t: f32) {
+    for i in 0..8 {
+        let a = i as f32 / 8.0 * std::f32::consts::TAU + t * 3.0;
+        let k = (i as f32 / 8.0 + t * 0.8).fract();
+        art::disc(c + vec2(a.cos(), a.sin()) * 18.0, 2.0 + 2.5 * k, alpha(RAIL, 0.3 + 0.7 * k));
+    }
+}
+
+/// A player at the table: a rounded visor helmet in the seat's colour with
+/// the first letter of their name, drawn in code like the robots but plainly
+/// a person's seat.
+fn draw_human(c: Vec2, r: f32, col: Color, name: &str, t: f32, lit: bool, here: bool) {
+    let col = if here { col } else { mix(col, pal::DIM, 0.7) };
+    let f = Frame::new(c + vec2(0.0, (t * 1.7).sin() * 1.2), 0.0, r / 30.0);
+    if lit {
+        art::glow(c, r * 2.1, alpha(col, 0.35));
+    }
+    // Shoulders, head, visor.
+    f.half(0.0, 30.0, 26.0, 14.0, true, INK);
+    f.half(0.0, 30.0, 24.0, 12.0, true, mix(col, INK, 0.45));
+    f.disc(0.0, -2.0, 25.0, INK);
+    f.disc_grad(0.0, -2.0, 23.0, mix(col, pal::WHITE, 0.15), mix(col, INK, 0.5));
+    f.rrect(-17.0, -12.0, 34.0, 16.0, 8.0, INK);
+    f.rrect_v(-15.0, -10.5, 30.0, 13.0, 6.5, alpha(tint(col, 0.6), 0.9), alpha(col, 0.5));
+    f.rect(-11.0, -8.0, 9.0, 2.0, alpha(pal::WHITE, 0.6));
+    let initial: String = name.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
+    if !initial.is_empty() {
+        in_face_of(name, || text_center(&initial, c.x, c.y + r * 0.62, r * 0.55, INK));
+    }
+}
+
+/// The drawn emotes (reactions 0 to 3): a grin, a laugh, surprise, a frown.
+fn emote(c: Vec2, r: f32, id: u8, t: f32) {
+    let f = Frame::new(c, 0.0, r / 20.0);
+    f.disc(0.0, 0.0, 20.0, INK);
+    f.disc_grad(0.0, 0.0, 18.5, hex(0xffe066), hex(0xffb230));
+    let blink = if (t * 0.7).fract() > 0.95 { 0.2 } else { 1.0 };
+    match id {
+        1 => {
+            // Laughing: eyes shut, mouth wide open.
+            f.arc(-7.0, -3.0, 4.0, 2.0, std::f32::consts::PI, std::f32::consts::TAU, INK);
+            f.arc(7.0, -3.0, 4.0, 2.0, std::f32::consts::PI, std::f32::consts::TAU, INK);
+            f.half(0.0, 4.0, 10.0, 9.0, false, INK);
+            f.half(0.0, 6.0, 6.0, 4.0, false, hex(0xff5aa5));
+        }
+        2 => {
+            // Surprised.
+            f.ellipse(-7.0, -5.0, 2.8, 3.8 * blink, INK);
+            f.ellipse(7.0, -5.0, 2.8, 3.8 * blink, INK);
+            f.ellipse(0.0, 8.0, 4.5, 5.5, INK);
+        }
+        3 => {
+            // A frown.
+            f.ellipse(-7.0, -4.0, 2.5, 3.2 * blink, INK);
+            f.ellipse(7.0, -4.0, 2.5, 3.2 * blink, INK);
+            f.arc(0.0, 13.0, 7.0, 2.2, std::f32::consts::PI * 1.15, std::f32::consts::PI * 1.85, INK);
+        }
+        _ => {
+            // A grin.
+            f.ellipse(-7.0, -4.0, 2.5, 3.2 * blink, INK);
+            f.ellipse(7.0, -4.0, 2.5, 3.2 * blink, INK);
+            f.arc(0.0, 1.0, 9.0, 2.4, std::f32::consts::PI * 0.15, std::f32::consts::PI * 0.85, INK);
+        }
+    }
+}
+
+/// A reaction over a seat: a speech bubble with an emote or a short phrase.
+fn bubble(p: Vec2, id: u8, k: f32, a: f32, t: f32) {
+    let text_s = reaction_text(id);
+    let w = text_s.map_or(52.0, |s| text_width(s, 16.0) + 26.0);
+    let r = Rect::new(p.x - w / 2.0 * k, p.y - 22.0 * k, w * k, 44.0 * k);
+    if k < 0.05 {
+        return;
+    }
+    art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h), 18.0 * k, alpha(INK, 0.6 * a));
+    art::rrect(r, 18.0 * k, alpha(pal::WHITE, 0.95 * a));
+    art::WORLD.tri((p.x - 6.0, r.bottom() - 1.0), (p.x + 6.0, r.bottom() - 1.0), (p.x, r.bottom() + 9.0 * k), alpha(pal::WHITE, 0.95 * a));
+    match text_s {
+        Some(s) => text_scaled(s, p.x, p.y + 6.0 * k, 16.0 * k, 16.0, alpha(INK, a)),
+        None => emote(p, 16.0 * k, id, t),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tables::fake::FakeConn;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    fn online_game() -> (TienLen, Rc<RefCell<FakeConn>>) {
+        let mut g = TienLen::new();
+        g.layout(false);
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        g.with_conn(Box::new(conn.clone()));
+        (g, conn)
+    }
+
+    fn tap(g: &mut TienLen, p: Vec2) {
+        g.update(1.0 / 30.0, &Input { pointer: p, pointer_pressed: true, ..Input::default() });
+        g.update(1.0 / 30.0, &Input::default());
+    }
+
+    fn frames(g: &mut TienLen, n: usize) {
+        for _ in 0..n {
+            g.update(1.0 / 30.0, &Input::default());
+        }
+    }
+
+    /// A "state" message as the page delivers it: this player at seat `you`,
+    /// two humans and two bots, the hand given.
+    /// A hand in a test message: number, ply, turn, this player's cards, the trick and who played it.
+    type TestHand = (u32, u32, u8, CardSet, Option<(CardSet, u8)>);
+
+    fn state(you: u8, phase: &str, hand: Option<TestHand>, extra: &str) -> String {
+        let mut s = format!("t=state\ntable=r-ABCDEFGH\nkind=private\nroom=beginner\ncode=ABCDEFGH\nphase={phase}\nyou={you}\nwaiting=-1\nhost={}\n", you == 0);
+        for i in 0..4 {
+            let human = i == 0 || i == 2;
+            s += &format!("seats.{i}.kind={}\nseats.{i}.name={}\nseats.{i}.connected=true\nseats.{i}.cards=13\n", if human { "human" } else { "bot" }, ["Lan", "ECHO", "Minh", "VOLT"][i]);
+        }
+        if let Some((n, ply, turn, mine, trick)) = hand {
+            s += &format!("hand.n={n}\nhand.ply={ply}\nhand.turn={turn}\nhand.turnLeft=20000\nhand.turnTotal=20000\nhand.mine={}\nhand.played=0\n", mine.0);
+            if let Some((cards, by)) = trick {
+                s += &format!("hand.trick.cards={}\nhand.trick.by={by}\n", cards.0);
+            }
+        }
+        s + extra
+    }
+
+    fn set(s: &str) -> CardSet {
+        CardSet::parse(s).unwrap()
+    }
+
+    #[test]
+    fn the_lobby_joins_by_room_creates_rooms_and_asks_for_codes() {
+        let (mut g, conn) = online_game();
+        let l = lay(false);
+        tap(&mut g, l.rooms[2].center());
+        tap(&mut g, l.quick.center());
+        assert_eq!(conn.borrow().joins, vec![(Join::Quick, "masters".to_string())]);
+        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Joining);
+        // Cancel, then create a room in the picked room, then a code.
+        tap(&mut g, l.back.center());
+        assert!(conn.borrow().left);
+        tap(&mut g, l.create.center());
+        assert_eq!(conn.borrow().joins[1], (Join::Create, "masters".to_string()));
+        tap(&mut g, l.back.center());
+        tap(&mut g, l.code.center());
+        assert_eq!(conn.borrow().codes_asked, 1);
+        // BACK in the lobby returns to the offline room picker.
+        frames(&mut g, 30);
+        tap(&mut g, l.back.center());
+        assert!(g.online.is_none());
+        assert_eq!(g.phase, Phase::Rooms);
+    }
+
+    #[test]
+    fn waiting_room_shares_and_the_host_starts() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "startsIn=0\n"));
+        frames(&mut g, 1);
+        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Table);
+        let l = lay(false);
+        tap(&mut g, l.share.center());
+        assert_eq!(conn.borrow().shared, 1);
+        tap(&mut g, l.start.center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"start\"}");
+    }
+
+    #[test]
+    fn a_hand_is_shown_from_this_seat_and_moves_are_sent_not_applied() {
+        let (mut g, conn) = online_game();
+        // Seat 2's hand, with the 3 of spades: it leads the first play.
+        let mine = set("3s 4h 5d 6c 7s 8h 9d Ts Jc Qd Kh As 2c");
+        conn.borrow_mut().inbox.push(state(2, "playing", Some((1, 0, 2, mine, None)), "hand.mustInclude=0\n"));
+        frames(&mut g, 1);
+        assert_eq!(g.phase, Phase::Deal);
+        frames(&mut g, (DEAL_TIME * 30.0) as usize + 3);
+        assert_eq!(g.phase, Phase::Play);
+        // Turned: this player is seat 0, holding their own cards; the others hold 13 stand-ins.
+        assert_eq!(g.table.hands[0], mine);
+        assert_eq!(g.table.turn, 0);
+        assert!((1..4).all(|s| g.table.cards_left(s) == 13));
+        assert!((1..4).all(|s| g.table.hands[s].intersect(mine).is_empty()));
+        // A play without the 3 of spades is refused here, and nothing is sent.
+        let slots = g.slots(13);
+        let card_at = |i: usize| slots[i] + vec2(0.0, -20.0);
+        tap(&mut g, card_at(1));
+        tap(&mut g, vec2(880.0, 399.0));
+        assert!(conn.borrow().sent.is_empty());
+        assert!(matches!(g.note, Some((Note::Refused(Refusal::MustInclude(_)), _))));
+        // The 3 of spades alone is sent, with the ply; not applied locally.
+        tap(&mut g, card_at(1));
+        tap(&mut g, card_at(0));
+        tap(&mut g, vec2(880.0, 399.0));
+        assert_eq!(conn.borrow().sent, vec![tables::play_json(set("3s"), 0)]);
+        assert_eq!(g.table.hands[0], mine);
+        assert!(!g.your_turn(), "waiting for the table's answer");
+        tap(&mut g, vec2(880.0, 399.0));
+        assert_eq!(conn.borrow().sent.len(), 1);
+        // The table's answer: the play happened; the pile shows it, from this seat.
+        let after = mine.without(Card::parse("3s").unwrap());
+        conn.borrow_mut().inbox.push(state(
+            2,
+            "playing",
+            Some((1, 1, 3, after, Some((set("3s"), 2)))),
+            "last.seat=2\nlast.move=1\nlast.chop=false\nlast.round=-1\nlast.finished=0\nlast.bot=false\n",
+        ));
+        frames(&mut g, 1);
+        assert_eq!(g.table.hands[0], after);
+        assert_eq!(g.table.turn, 1);
+        assert_eq!(g.pile.len(), 1);
+        assert_eq!(g.pile[0].seat, 0);
+        assert_eq!(g.table.trick.unwrap().by, 0);
+    }
+
+    #[test]
+    fn a_reconnect_shows_the_table_as_it_is_and_results_offer_play_again() {
+        let (mut g, conn) = online_game();
+        let mine = set("4h 5d 6c");
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((3, 40, 1, mine, Some((set("9c 9d"), 3)))), ""));
+        frames(&mut g, 1);
+        assert_eq!(g.phase, Phase::Play);
+        assert_eq!(g.pile.len(), 1, "the trick on the table");
+        assert_eq!(g.table.trick.unwrap().by, 3);
+        conn.borrow_mut().inbox.push(state(
+            0,
+            "results",
+            None,
+            "result.units.0=2\nresult.units.1=1\nresult.units.2=-1\nresult.units.3=-2\nresult.finish.0=0\nresult.finish.1=1\nresult.finish.2=2\nresult.finish.3=3\nstartsIn=15000\n",
+        ));
+        frames(&mut g, 2);
+        let v = g.online.as_ref().unwrap().view.clone().unwrap();
+        assert_eq!(v.result.as_ref().unwrap().finish, vec![0, 1, 2, 3]);
+        let mut probe = String::new();
+        g.probe(&mut probe);
+        assert!(probe.contains("\"screen\":\"results\"") && probe.contains("\"place\":1"), "{probe}");
+        let geo = g.geo();
+        tap(&mut g, geo.play.center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"again\"}");
+        tap(&mut g, geo.pass.center());
+        assert!(conn.borrow().left);
+    }
+
+    #[test]
+    fn reactions_are_sent_by_number_and_shown_over_the_seat() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""));
+        frames(&mut g, 1);
+        let l = lay(false);
+        tap(&mut g, l.react.center());
+        assert!(g.online.as_ref().unwrap().picker);
+        tap(&mut g, l.chips[5].center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::react_json(5));
+        conn.borrow_mut().inbox.push("t=react\nseat=2\nid=1".to_string());
+        frames(&mut g, 1);
+        assert_eq!(g.online.as_ref().unwrap().reactions, vec![(2, 1, 1.0 / 30.0)]);
+    }
+
+    #[test]
+    fn a_failed_join_shows_why_and_goes_back() {
+        let (mut g, conn) = online_game();
+        let l = lay(true);
+        g.layout(true);
+        tap(&mut g, l.quick.center());
+        {
+            let mut c = conn.borrow_mut();
+            c.status = Some(CStatus::Failed);
+            c.error = "table_full".into();
+        }
+        frames(&mut g, 1);
+        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Error("table_full".into()));
+        tap(&mut g, l.back.center());
+        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Lobby);
+    }
+
+    #[test]
+    fn online_buttons_and_chips_are_big_enough_and_on_the_field() {
+        for portrait in [false, true] {
+            let l = lay(portrait);
+            let size = geo(portrait).size;
+            let all = [l.quick, l.create, l.code, l.back, l.share, l.start, l.leave, l.react].into_iter().chain(l.rooms).chain(l.chips);
+            for r in all {
+                assert!(r.w >= 44.0 && r.h >= 44.0, "{r:?}");
+                assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= size.x && r.bottom() <= size.y, "{portrait}: {r:?}");
+            }
+        }
+    }
+}

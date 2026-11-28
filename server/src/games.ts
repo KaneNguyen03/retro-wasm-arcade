@@ -36,6 +36,11 @@ export const GAMES: Record<string, GameRules> = {
   // 300 for each of the three wisps, 10 a crate, and 5 a second under the
   // 180 s par at the win (900): about 3,000 at most.
   bomb_maze: { maxScore: 4_000, perSecond: 150, burst: 1_000, minSeconds: 2, minWinSeconds: 8 },
+  // Tiến lên against bots: 1st 300, 2nd 150, 3rd 60, plus 20 a won round and
+  // 50 a chop, times the room (x1 to x3), so about 2,600 at most; the place
+  // comes at once at the end (burst). An outright win at the deal ends a run
+  // two seconds in.
+  tien_len: { maxScore: 6_000, perSecond: 60, burst: 1_200, minSeconds: 2, minWinSeconds: 2 },
 };
 
 // The rule of `points_for` in src/points.rs; a test keeps them equal.

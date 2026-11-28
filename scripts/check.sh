@@ -176,6 +176,8 @@ step_server() {
     say "Installing the server's npm packages (npm ci)"
     npm ci --prefix server --no-audit --no-fund || { fail "npm ci in server"; return 1; }
   fi
+  # The card rules as WebAssembly, which the tables' Durable Object loads.
+  scripts/build-rules-wasm.sh || { fail "server: building the rules wasm"; return 1; }
   (cd server && npx tsc --noEmit) || { fail "server: TypeScript check"; return 1; }
   (cd server && npx vitest run) || { fail "server: tests"; return 1; }
 }
@@ -183,7 +185,7 @@ step_server() {
 step_build() {
   trunk build --release || return 1
   local file
-  for file in index.html gl.js arcade_storage.js arcade_hooks.js arcade_audio.js arcade_device.js arcade_net.js retro-wasm-arcade.wasm; do
+  for file in index.html gl.js arcade_storage.js arcade_hooks.js arcade_audio.js arcade_device.js arcade_net.js arcade_tables.js retro-wasm-arcade.wasm; do
     [[ -s "dist/$file" ]] || { fail "dist/$file is missing or empty after the build"; return 1; }
   done
   local size

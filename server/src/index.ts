@@ -27,6 +27,10 @@ export interface Env {
   TABLES: DurableObjectNamespace<import("./tables/table").CardTable>;
   /** The quick-join lobby for public tables (tables/lobby.ts). */
   LOBBY: DurableObjectNamespace<import("./tables/lobby").TableLobby>;
+  /** "on": tables hold and settle coin stakes. Anything else: practice tables, no coins move. */
+  TABLE_STAKES?: string;
+  /** Where a private room's share link opens, up to the code (default: the live arcade's "?room="). */
+  SHARE_BASE?: string;
 }
 
 /** What `handle` may be given instead of the real thing, in tests. */
@@ -62,6 +66,8 @@ export const LIMITS = {
   tableJoinsPerIpHour: 300,
   /** Private rooms opened per address and hour. */
   roomsPerIpHour: 30,
+  /** Wrong private room codes per address and hour (code guessing). */
+  codeGuessesPerIpHour: 20,
 };
 
 const HOUR_MS = 3600 * 1000;
@@ -186,6 +192,15 @@ async function ipSalt(db: D1Database): Promise<string> {
   const row = await db.prepare("SELECT value FROM meta WHERE key = 'ip_salt'").first<{ value: string }>();
   saltCache = row ? row.value : fresh;
   return saltCache;
+}
+
+/** Whether this address is already past a per-IP hourly limit (counts nothing). */
+async function overIpLimit(env: Env, req: Request, kind: string, max: number, now: number): Promise<boolean> {
+  const ipHash = (await sha256((await ipSalt(env.DB)) + clientIp(req))).slice(0, 32);
+  const row = await env.DB.prepare("SELECT count FROM rate_limits WHERE key = ? AND window_start = ?")
+    .bind(`${kind}:${ipHash}`, Math.floor(now / HOUR_MS))
+    .first<{ count: number }>();
+  return !!row && row.count >= max;
 }
 
 /** Counts one request against a per-IP hourly limit; throws 429 past it. */
@@ -754,7 +769,7 @@ async function admit(env: Env, a: AdmitRequest): Promise<{ status: number; data:
   return { status: res.status, data: (await res.json()) as Record<string, unknown> };
 }
 
-function joined(data: Record<string, unknown>): Response {
+function joined(env: Env, data: Record<string, unknown>): Response {
   const table = String(data.table);
   const code = typeof data.code === "string" ? data.code : null;
   return json({
@@ -763,7 +778,7 @@ function joined(data: Record<string, unknown>): Response {
     seat: data.seat,
     waiting: data.waiting,
     code,
-    link: code ? SHARE_BASE + code : null,
+    link: code ? (env.SHARE_BASE || SHARE_BASE) + code : null,
     socket: `/v1/tables/${table}/socket`,
   });
 }
@@ -786,7 +801,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     for (let attempt = 0; attempt < 4; attempt++) {
       const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, account: account.id, exclude }) })).json()) as { table: string };
       const r = await admit(env, { account: account.id, name, kind: "public", room: b.room, table: pick.table });
-      if (r.status === 200) return joined(r.data);
+      if (r.status === 200) return joined(env, r.data);
       exclude.push(pick.table);
     }
     throw new HttpError(503, "no_table", "no table could take you; try again");
@@ -797,7 +812,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = newRoomCode();
       const r = await admit(env, { account: account.id, name, kind: "private", room: b.room, table: `r-${code}`, code, create: true });
-      if (r.status === 200) return joined(r.data);
+      if (r.status === 200) return joined(env, r.data);
       if (r.status !== 409) throw new HttpError(r.status, String(r.data.error ?? "table_error"));
     }
     throw new HttpError(503, "no_code", "try again");
@@ -805,10 +820,18 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   const room = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
   if (room) {
     const code = room[1].toUpperCase();
-    if (!isRoomCode(code)) throw new HttpError(404, "unknown_room", "no room has this code");
+    // Past the wrong-code limit, every code is refused, so guessing learns nothing.
+    if (await overIpLimit(env, req, "guess", LIMITS.codeGuessesPerIpHour, now)) {
+      throw new HttpError(429, "rate_limited", "too many wrong room codes from this address; try again later");
+    }
+    if (!isRoomCode(code)) {
+      await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
+      throw new HttpError(404, "unknown_room", "no room has this code");
+    }
     // The room's tier is the host's choice; the table keeps it, so any value does here.
     const r = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code });
-    if (r.status === 200) return joined(r.data);
+    if (r.status === 200) return joined(env, r.data);
+    if (r.status === 404) await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     throw new HttpError(r.status, String(r.data.error ?? "table_error"), r.status === 404 ? "no room has this code" : "this room is full");
   }
   const resume = /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
@@ -818,7 +841,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     const roomId = kind === "public" ? id.split("-")[1] : "standard";
     if (!isRoom(roomId)) throw new HttpError(404, "not_seated");
     const r = await admit(env, { account: account.id, name, kind, room: roomId, table: id, code: kind === "private" ? id.slice(2) : null, resumeOnly: true });
-    if (r.status === 200) return joined(r.data);
+    if (r.status === 200) return joined(env, r.data);
     throw new HttpError(404, "not_seated", "you no longer have a seat at this table");
   }
   throw new HttpError(404, "not_found");

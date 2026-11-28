@@ -15,6 +15,7 @@ mod online;
 mod points;
 mod post;
 mod sound;
+mod tables;
 mod ui;
 
 use art::{ease_back, ease_out, hex, mix, tint};
@@ -956,6 +957,13 @@ async fn main() {
     let mut hub = Hub::new();
     if let Some(game) = harness::param("game").filter(|&g| (g as usize) < hub.games.len()) {
         hub.start(game as usize);
+    } else if let Some(start) = tables::take_start() {
+        // A shared room link (`?room=CODE`), or a table this device sat at a
+        // moment ago: straight to that table.
+        if let Some(i) = hub.games.iter().position(|g| g.id() == "tien_len") {
+            games::tien_len::open_online(start);
+            hub.start(i);
+        }
     }
     loop {
         hub.frame();

@@ -40,10 +40,18 @@
   var API_BASE = "";
   // The OAuth client id of type Web, "<n>-<id>.apps.googleusercontent.com".
   var GOOGLE_CLIENT_ID = "";
+  // The proof-of-concept server (docs/online-tables.md, "PoC"), used only by
+  // the Pages preview at https://poc.neon-arcade-f2w.pages.dev, never by the
+  // live site: "https://neon-arcade-api-poc.<subdomain>.workers.dev".
+  var POC_API_BASE = "";
+  var POC_HOST = "poc.neon-arcade-f2w.pages.dev";
 
   var PREFIX = "retro-wasm-arcade:";
   var TIMEOUT_MS = 10000;
   var base = API_BASE;
+  if (POC_API_BASE && window.location.hostname === POC_HOST) {
+    base = POC_API_BASE;
+  }
   try {
     var override = new URLSearchParams(window.location.search).get("api");
     var localPage = /^(127\.0\.0\.1|localhost)$/.test(window.location.hostname);
@@ -449,7 +457,9 @@
   }
 
   // What the browser check reads: whether the page talks to a server.
-  window.arcadeNet = { base: base, google: Boolean(GOOGLE_CLIENT_ID) };
+  // web/arcade_tables.js (online card tables) joins through `authorised`, so
+  // the device key stays in this file's hands.
+  window.arcadeNet = { base: base, google: Boolean(GOOGLE_CLIENT_ID), authorised: authorised, flatten: flatten };
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_net_crate_version` (src/online.rs) with the same number.
   miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_net", version: 1 });

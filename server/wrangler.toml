@@ -32,6 +32,10 @@ ALLOWED_ORIGINS = "https://arcade.tropicalphim.com,https://neon-arcade-f2w.pages
 # type Web). Not a secret. Empty: Google sign-in is off and the game hides the
 # button. Keep it equal to GOOGLE_CLIENT_ID in web/arcade_net.js.
 GOOGLE_CLIENT_ID = ""
+# "on": online card tables hold and settle coin stakes (docs/online-tables.md,
+# "Coins"). Off until the owner turns it on after the security review; the
+# tables are then practice tables (nothing is staked, nothing moves).
+TABLE_STAKES = "off"
 
 # Online card tables (docs/online-tables.md): a Durable Object per table and
 # one for the quick-join lobby. SQLite-backed: the only kind the Workers Free
@@ -46,5 +50,45 @@ name = "LOBBY"
 class_name = "TableLobby"
 
 [[migrations]]
+tag = "tables-v1"
+new_sqlite_classes = ["CardTable", "TableLobby"]
+
+# ---------------------------------------------------------------------------
+# The proof-of-concept environment (docs/online-tables.md, "PoC"): its own
+# Worker (neon-arcade-api-poc), its own D1 database, its own Durable Objects,
+# reachable only from the Pages preview https://poc.neon-arcade-f2w.pages.dev.
+# It shares nothing with production. Deploy with `--env poc`. Practice tables
+# only: TABLE_STAKES stays "off" here.
+[env.poc]
+name = "neon-arcade-api-poc"
+workers_dev = true
+
+[[env.poc.d1_databases]]
+binding = "DB"
+database_name = "neon-arcade-poc"
+# Placeholder: `npx wrangler d1 create neon-arcade-poc` prints the real id.
+database_id = "00000000-0000-0000-0000-00000000p0c0"
+migrations_dir = "migrations"
+
+[env.poc.vars]
+ALLOWED_ORIGINS = "https://poc.neon-arcade-f2w.pages.dev"
+GOOGLE_CLIENT_ID = ""
+TABLE_STAKES = "off"
+SHARE_BASE = "https://poc.neon-arcade-f2w.pages.dev/?room="
+
+# No cron in the PoC (the free plan allows five per account); nothing in it
+# needs the daily clean-up for a short trial.
+[env.poc.triggers]
+crons = []
+
+[[env.poc.durable_objects.bindings]]
+name = "TABLES"
+class_name = "CardTable"
+
+[[env.poc.durable_objects.bindings]]
+name = "LOBBY"
+class_name = "TableLobby"
+
+[[env.poc.migrations]]
 tag = "tables-v1"
 new_sqlite_classes = ["CardTable", "TableLobby"]

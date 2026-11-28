@@ -18,7 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOT_NAMES, CLOCK, isRoom, RoomId, ROOMS, SHARE_BASE, SOCKET_LIMITS } from "./config";
+import { AWAY_AFTER, BOT_NAMES, CLOCK, isRoom, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SHARE_BASE, SOCKET_LIMITS } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { count, Hand, isMask, PASS, View } from "./rules";
 
@@ -39,6 +39,10 @@ export interface Seat {
   left: boolean;
   /** A human waiting to take this bot's seat when the hand ends. */
   next: { account: string; name: string } | null;
+  /** The human made a move of their own in this hand. */
+  acted: boolean;
+  /** The human pressed "play again" after this hand. */
+  ready: boolean;
 }
 
 export interface Staked {
@@ -103,7 +107,7 @@ export interface AdmitRequest {
 }
 
 function emptySeat(): Seat {
-  return { kind: "empty", account: null, name: "", level: 1, offlineSince: null, timeouts: 0, left: false, next: null };
+  return { kind: "empty", account: null, name: "", level: 1, offlineSince: null, timeouts: 0, left: false, next: null, acted: false, ready: false };
 }
 
 function randomSeed(): bigint {
@@ -129,6 +133,7 @@ function botSeed(seed: string, ply: number): bigint {
 
 interface SocketMeta {
   account: string;
+  name?: string;
 }
 
 export class CardTable extends DurableObject<Env> {
@@ -142,6 +147,8 @@ export class CardTable extends DurableObject<Env> {
   makeSeed: () => bigint = randomSeed;
   /** Messages per socket in the current 10-second window (memory only). */
   private traffic = new Map<WebSocket, { window: number; n: number }>();
+  /** When each account last reacted (memory only). */
+  private reacted = new Map<string, number>();
   /** Every event runs alone, start to end, even across its awaits on D1. */
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -289,7 +296,7 @@ export class CardTable extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server, [t.account]);
-    server.serializeAttachment({ account: t.account } satisfies SocketMeta);
+    server.serializeAttachment({ account: t.account, name: t.name } satisfies SocketMeta);
     const seat = s.seats.find((x) => x.kind === "human" && x.account === t.account);
     if (seat) {
       seat.offlineSince = null;
@@ -355,6 +362,39 @@ export class CardTable extends DurableObject<Env> {
           return;
         }
         return this.reply(ws, { t: "refused", reason: "not_host" });
+      case "react": {
+        // A preset reaction, by number: nothing typed, nothing to moderate.
+        if (seatIndex < 0 || !Number.isInteger(msg.id) || (msg.id as number) < 0 || (msg.id as number) >= REACTIONS) {
+          return this.reply(ws, { t: "refused", reason: "bad_reaction" });
+        }
+        const last = this.reacted.get(meta.account) ?? 0;
+        if (now - last < REACTION_GAP_MS) return this.reply(ws, { t: "refused", reason: "too_soon" });
+        this.reacted.set(meta.account, now);
+        const out = JSON.stringify({ t: "react", seat: seatIndex, id: msg.id });
+        for (const w of this.ctx.getWebSockets()) {
+          try {
+            w.send(out);
+          } catch {
+            /* closed */
+          }
+        }
+        return;
+      }
+      case "again": {
+        // "Play again": the same table and seats. Also how someone whose seat
+        // was given up sits down again.
+        if (s.phase !== "results" && s.phase !== "waiting") return this.reply(ws, { t: "refused", reason: "not_now" });
+        if (seatIndex >= 0) {
+          s.seats[seatIndex].ready = true;
+        } else if (!s.seats.some((x) => x.next?.account === meta.account)) {
+          let free = s.seats.findIndex((x) => x.kind === "empty");
+          if (free < 0) free = s.seats.findIndex((x) => x.kind === "bot");
+          if (free < 0) return this.reply(ws, { t: "refused", reason: "table_full" });
+          s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true };
+          if (s.phase === "waiting" && !s.seats.some((x, i) => i !== free && x.kind === "human")) s.since = now;
+        }
+        return this.tick();
+      }
       case "leave":
         await this.leave(meta.account);
         try {
@@ -461,7 +501,9 @@ export class CardTable extends DurableObject<Env> {
         continue;
       }
       if (s.phase === "results") {
-        if (now - s.since < CLOCK.results) break;
+        const here = s.seats.filter((x) => x.kind === "human" && x.offlineSince === null && !x.left);
+        const allReady = here.length > 0 && here.every((x) => x.ready);
+        if (now - s.since < CLOCK.results && !allReady) break;
         this.betweenHands(now);
         if (s.seats.some((x) => x.kind === "human")) {
           if (s.seats.some((x) => x.kind === "human" && x.offlineSince === null)) {
@@ -510,6 +552,7 @@ export class CardTable extends DurableObject<Env> {
     this.gameKey = `${h.n}:${h.seed}:${h.moves.length}`;
     h.turnSince = this.now();
     h.last = { seat, move, chop: r.outcome.chop, round: r.outcome.roundWonBy, finished: r.outcome.finished, bot };
+    if (!bot) s.seats[seat].acted = true;
     return null;
   }
 
@@ -530,12 +573,19 @@ export class CardTable extends DurableObject<Env> {
     return s.seats.find((x) => x.kind === "human" && x.offlineSince === null)?.account ?? s.seats.find((x) => x.kind === "human")?.account ?? null;
   }
 
-  /** Seat changes wait for the end of a hand: leavers go, waiting players sit. */
+  /**
+   * Seat changes wait for the end of a hand: leavers go, waiting players sit.
+   * A player who neither moved in the hand nor pressed "play again" (asleep at
+   * the table, or gone) gives the seat up, so nobody stakes hand after hand
+   * without playing; one who went offline only a moment ago keeps it.
+   */
   private betweenHands(now: number): void {
     const s = this.state!;
     for (let i = 0; i < 4; i++) {
       const x = s.seats[i];
-      if (x.kind === "human" && (x.left || (x.offlineSince !== null && now - x.offlineSince > CLOCK.seatHold))) {
+      const offline = x.offlineSince !== null;
+      const gone = x.left || (offline && now - x.offlineSince! > CLOCK.seatHold) || (!x.acted && !x.ready && !offline);
+      if (x.kind === "human" && gone) {
         s.seats[i] = emptySeat();
         if (s.host === x.account) s.host = null;
       }
@@ -543,6 +593,10 @@ export class CardTable extends DurableObject<Env> {
       if (y.next && (y.kind === "bot" || y.kind === "empty")) {
         const connected = this.ctx.getWebSockets(y.next.account).length > 0;
         s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now };
+      }
+      if (s.seats[i].kind === "human") {
+        s.seats[i].acted = false;
+        s.seats[i].ready = false;
       }
     }
     if (s.kind === "private" && !s.host) s.host = this.nextHost();
@@ -581,9 +635,10 @@ export class CardTable extends DurableObject<Env> {
     s.phase = "playing";
     s.since = now;
     s.startRequested = false;
-    // Coins: only when two or more players can stake (bots never stake).
+    // Coins: only when the server plays for stakes (TABLE_STAKES = "on"), and
+    // only when two or more players can stake (bots never stake).
     const humans = s.seats.map((x, seat) => ({ x, seat })).filter((h) => h.x.kind === "human" && h.x.account);
-    if (humans.length >= 2) {
+    if (this.env.TABLE_STAKES === "on" && humans.length >= 2) {
       const { stakes, refused } = await eligibility(
         this.env.DB,
         humans.map((h) => h.x.account!),
@@ -642,6 +697,8 @@ export class CardTable extends DurableObject<Env> {
       h.escrow = "refunded";
     }
     h.result = { units: [0, 0, 0, 0], coins: h.staked.length ? [0, 0, 0, 0] : [null, null, null, null], finish: [], instant: null, aborted: reason };
+    // Nobody loses their seat over a hand that did not count.
+    for (const x of s.seats) if (x.kind === "human") x.acted = true;
     this.dropGame();
     s.hands = h.n;
     s.phase = "results";
@@ -764,6 +821,7 @@ export class CardTable extends DurableObject<Env> {
       staked: !!h?.staked.some((st) => st.seat === i),
       host: s.kind === "private" && x.kind === "human" && x.account === s.host,
       next: x.next ? x.next.name : null,
+      ready: x.kind === "human" && x.ready,
     }));
     let startsIn: number | null = null;
     if (s.phase === "waiting" && s.seats.some((x) => x.kind === "human")) {
@@ -775,7 +833,7 @@ export class CardTable extends DurableObject<Env> {
       kind: s.kind,
       room: s.room,
       code: s.code,
-      link: s.code ? SHARE_BASE + s.code : null,
+      link: s.code ? (this.env.SHARE_BASE || SHARE_BASE) + s.code : null,
       phase: s.phase,
       you,
       waiting,
@@ -800,7 +858,7 @@ export class CardTable extends DurableObject<Env> {
           : null,
       last: h?.last ?? null,
       result: s.phase === "results" && h?.result ? h.result : null,
-      stake: { unit: rules.unit, hold: rules.hold, mine: staked ? staked.hold : 0, reason: h?.noStake[account] ?? null },
+      stake: { on: this.env.TABLE_STAKES === "on", unit: rules.unit, hold: rules.hold, mine: staked ? staked.hold : 0, reason: h?.noStake[account] ?? null },
     };
   }
 }

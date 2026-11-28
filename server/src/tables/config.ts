@@ -37,8 +37,8 @@ export const CLOCK = {
   publicFill: 8_000,
   /** A private room starts when the host presses start, or after this. */
   privateFill: 180_000,
-  /** The results stay on screen this long before the next hand. */
-  results: 7_000,
+  /** The results stay up until every connected player presses "play again", or this long. */
+  results: 15_000,
   /** An offline player keeps their seat this long. */
   seatHold: 120_000,
   /** A join ticket must open its socket within this. */
@@ -58,15 +58,24 @@ export const BOT_NAMES = ["ECHO", "VOLT", "BIT"];
 /** The most a socket may send: messages per 10 seconds, and bytes per message. */
 export const SOCKET_LIMITS = { messagesPer10s: 40, maxBytes: 512 };
 
-/** Private room codes: 6 letters and digits without look-alikes (no 0 O 1 I L). */
+/**
+ * Private room codes: 8 letters and digits without look-alikes (no 0 O 1 I
+ * L), 31^8 (about 2^39.6) codes. With at most `codeGuessesPerIpHour` wrong
+ * codes per address an hour, finding one of a hundred open rooms takes a
+ * single address millions of years.
+ */
 export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-export const CODE_LENGTH = 6;
+export const CODE_LENGTH = 8;
 
 export function newRoomCode(): string {
   const bytes = new Uint8Array(CODE_LENGTH);
-  crypto.getRandomValues(bytes);
-  // 31 letters: a byte modulo 31 has a bias of under 1%, of no use to anyone.
-  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+  // Rejection sampling: only bytes below 248 (8 x 31), so every letter is equally likely.
+  let out = "";
+  while (out.length < CODE_LENGTH) {
+    crypto.getRandomValues(bytes);
+    for (const b of bytes) if (b < 248 && out.length < CODE_LENGTH) out += CODE_ALPHABET[b % 31];
+  }
+  return out;
 }
 
 export function isRoomCode(x: unknown): x is string {
@@ -75,8 +84,13 @@ export function isRoomCode(x: unknown): x is string {
 
 /** Table ids: "p-<room>-<10 random>" for public tables, "r-<CODE>" for private rooms. */
 export function isTableId(x: string): boolean {
-  return /^p-(beginner|standard|masters)-[A-Za-z0-9_-]{10}$/.test(x) || /^r-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(x);
+  return /^p-(beginner|standard|masters)-[A-Za-z0-9_-]{10}$/.test(x) || /^r-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/.test(x);
 }
+
+/** Preset reactions (emotes and short phrases, drawn and worded by the game): their number. No free text. */
+export const REACTIONS = 8;
+/** A player may send one reaction per this many milliseconds. */
+export const REACTION_GAP_MS = 2_500;
 
 /** Where a shared private room opens. */
 export const SHARE_BASE = "https://arcade.tropicalphim.com/?room=";

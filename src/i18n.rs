@@ -203,6 +203,55 @@ strings! {
     TlOnlineSoonNote => "Online tables are coming soon", "Bàn chơi online sắp ra mắt";
     TlPointsTimes => "points", "điểm";
     TlPracticeNote => "Practice against bots: for fun, nothing is wagered", "Luyện tập với máy: chơi vui, không cược gì";
+    // Online tables (src/games/tien_len/online.rs).
+    TlOnlineTitle => "Online tables", "Bàn chơi online";
+    TlOnlineOpen => "PLAY WITH FRIENDS", "CHƠI VỚI BẠN BÈ";
+    TlOnlineNote => "Real players; bots fill empty seats", "Người thật chơi cùng; máy vào ghế trống";
+    TlQuickJoin => "QUICK JOIN", "VÀO NHANH";
+    TlCreateRoom => "CREATE ROOM", "TẠO PHÒNG";
+    TlJoinCode => "ENTER CODE", "NHẬP MÃ";
+    TlBack => "BACK", "QUAY LẠI";
+    TlCancel => "CANCEL", "HỦY";
+    TlConnecting => "Connecting...", "Đang kết nối...";
+    TlReconnecting => "Reconnecting... your seat is kept", "Đang kết nối lại... ghế vẫn được giữ";
+    TlRoomCode => "Room code", "Mã phòng";
+    TlShare => "SHARE LINK", "GỬI LINK";
+    TlStart => "START", "BẮT ĐẦU";
+    TlLeave => "LEAVE", "RỜI BÀN";
+    TlAgain => "PLAY AGAIN", "CHƠI TIẾP";
+    TlWaitingHost => "Waiting for the host to start", "Chờ chủ phòng bắt đầu";
+    TlStartsIn => "Starting in", "Bắt đầu sau";
+    TlNextHand => "Next hand in", "Ván mới sau";
+    TlEmptySeat => "Empty seat", "Ghế trống";
+    TlBotTag => "BOT", "MÁY";
+    TlAwayTag => "AWAY", "VẮNG";
+    TlOfflineTag => "OFFLINE", "MẤT MẠNG";
+    TlHostTag => "HOST", "CHỦ PHÒNG";
+    TlReadyTag => "READY", "SẴN SÀNG";
+    TlGuest => "Guest", "Khách";
+    TlNextSeat => "You sit down when this hand ends", "Bạn vào ghế khi ván này kết thúc";
+    TlYouWon => "You won!", "Bạn thắng!";
+    TlHandOver => "Hand over", "Hết ván";
+    TlAborted => "Hand cancelled: stakes returned", "Ván bị hủy: đã trả lại xu";
+    TlCoins => "coins", "xu";
+    TlPracticeTable => "Practice table: no coins", "Bàn tập: không tính xu";
+    TlStakeThisHand => "Coins this hand", "Xu ván này";
+    TlNoStake => "No coins for you this hand", "Ván này bạn không tính xu";
+    TlPublicTable => "Public table", "Bàn công khai";
+    TlPrivateRoom => "Private room", "Phòng riêng";
+    TlShareHint => "Send the link in Zalo or Messenger", "Gửi link qua Zalo hoặc Messenger";
+    TlErrUnknownRoom => "No room has this code", "Không có phòng với mã này";
+    TlErrFull => "This table is full", "Bàn đã đủ người";
+    TlErrBusy => "Too many tries: wait a while", "Thử quá nhiều lần: đợi một lát";
+    TlErrUnreachable => "The server cannot be reached", "Không kết nối được máy chủ";
+    TlErrSeatLost => "Your seat was given up", "Ghế của bạn đã được nhường";
+    TlErrReplaced => "This table is open in another tab", "Bàn đang mở ở thẻ khác";
+    TlErrOther => "Something went wrong", "Có lỗi xảy ra";
+    TlReactNice => "Nice!", "Hay!";
+    TlReactHurry => "Hurry up!", "Nhanh lên!";
+    TlReactGg => "Good game", "Ván hay";
+    TlReactOops => "Oops!", "Ối!";
+    TlPlayedForYou => "Time up: a bot played for you", "Hết giờ: máy đánh thay bạn";
 }
 
 /// Every UI string, both languages, for `common::preload_letters`.

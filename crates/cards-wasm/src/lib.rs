@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(a, b);
         let mut n = 0;
         loop {
-            let m = tl_bot(b, (n % 3) as u32, 0, n);
+            let m = tl_bot(b, n % 3, 0, n);
             if m == -2.0 {
                 break;
             }
@@ -427,7 +427,7 @@ pub mod parity {
                 let _ = write!(o, "[{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)));
                 ply += 1;
             }
-            let _ = write!(o, "],\"end\":{}}}{}\n", view_json(&t), if k + 1 < hands { "," } else { "" });
+            let _ = writeln!(o, "],\"end\":{}}}{}", view_json(&t), if k + 1 < hands { "," } else { "" });
         }
         o.push_str("]\n");
         o

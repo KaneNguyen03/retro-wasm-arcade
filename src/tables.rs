@@ -1,0 +1,610 @@
+//! Online card tables, the page's side: the connection to a table through
+//! the miniquad plugin `web/arcade_tables.js` ([`JsConn`], a fake in tests),
+//! and what a table sends, read into a [`TableView`]. The screens are in
+//! `src/games/tien_len/online.rs`; the server and the protocol in
+//! `server/src/tables/` and `docs/online-tables.md`.
+//!
+//! The table is the authority: it deals, checks every move and sends each
+//! player their own hand only. The page shows what it is told and sends
+//! moves; it checks a move with the same rules first only to explain a
+//! refusal at once.
+
+use cards::tien_len::SEATS;
+use cards::{Card, CardSet};
+use std::collections::HashMap;
+
+/// How a page joins a table.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Join {
+    /// A seat at a public table of a room (arg: the room).
+    Quick = 1,
+    /// A new private room (arg: the room).
+    Create = 2,
+    /// A private room by its code.
+    Code = 3,
+    /// Back to the table this device sat at (arg: its id).
+    Resume = 4,
+}
+
+/// The connection, as `web/arcade_tables.js` reports it.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Status {
+    Idle,
+    Joining,
+    Connecting,
+    Connected,
+    /// The network dropped; the page is trying again (the seat is held).
+    Reconnecting,
+    Failed,
+    Left,
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+impl Status {
+    pub fn from_code(c: i32) -> Status {
+        match c {
+            1 => Status::Joining,
+            2 => Status::Connecting,
+            3 => Status::Connected,
+            4 => Status::Reconnecting,
+            5 => Status::Failed,
+            6 => Status::Left,
+            _ => Status::Idle,
+        }
+    }
+}
+
+/// The way to a table: the page's plugin, or a fake in tests.
+pub trait Conn {
+    /// A server is set (else the online room stays locked).
+    fn available(&self) -> bool;
+    fn join(&mut self, how: Join, arg: &str);
+    fn status(&self) -> Status;
+    /// The last error's code ("unknown_room", "table_full", ...).
+    fn error(&self) -> String;
+    /// The oldest message from the table, as `key=value` lines.
+    fn next(&mut self) -> Option<String>;
+    /// A message to the table (JSON).
+    fn send(&mut self, json: &str);
+    fn leave(&mut self);
+    /// Shares the private room's link (the phone's share sheet, or a copy).
+    fn share(&mut self);
+    /// Asks for a room code, then joins it.
+    fn enter_code(&mut self);
+}
+
+#[cfg(target_arch = "wasm32")]
+mod js {
+    /// Read by miniquad's loader and compared with the `version` that
+    /// `web/arcade_tables.js` registers; bump both together.
+    #[no_mangle]
+    pub extern "C" fn arcade_tables_crate_version() -> u32 {
+        1
+    }
+
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        pub fn arcade_tables_available() -> u32;
+        pub fn arcade_tables_join(kind: u32, ptr: *const u8, len: u32);
+        pub fn arcade_tables_status() -> i32;
+        pub fn arcade_tables_error(ptr: *mut u8, cap: u32) -> u32;
+        pub fn arcade_tables_next(ptr: *mut u8, cap: u32) -> u32;
+        pub fn arcade_tables_send(ptr: *const u8, len: u32);
+        pub fn arcade_tables_leave();
+        pub fn arcade_tables_share(lang: u32);
+        pub fn arcade_tables_enter_code(lang: u32);
+        pub fn arcade_tables_start_room(ptr: *mut u8, cap: u32) -> u32;
+    }
+
+    /// Reads a string the JS side writes with "length, and nothing if over cap".
+    pub fn read(f: impl Fn(*mut u8, u32) -> u32) -> Option<String> {
+        let mut buf = vec![0u8; 2048];
+        let mut len = f(buf.as_mut_ptr(), buf.len() as u32) as usize;
+        if len == 0 {
+            return None;
+        }
+        if len > buf.len() {
+            if len > 1 << 20 {
+                return None;
+            }
+            buf.resize(len, 0);
+            len = f(buf.as_mut_ptr(), buf.len() as u32) as usize;
+        }
+        buf.truncate(len.min(buf.len()));
+        String::from_utf8(buf).ok()
+    }
+}
+
+fn lang_code() -> u32 {
+    (crate::i18n::lang() == crate::i18n::Lang::Vi) as u32
+}
+
+/// The page's `web/arcade_tables.js`. Native builds have no server.
+pub struct JsConn;
+
+impl Conn for JsConn {
+    fn available(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: no arguments; the JS side returns a number.
+        return unsafe { js::arcade_tables_available() } == 1;
+        #[cfg(not(target_arch = "wasm32"))]
+        false
+    }
+
+    fn join(&mut self, how: Join, arg: &str) {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: the pointer/length pair describes `arg`, which outlives the
+        // call; the JS side copies it before returning.
+        unsafe {
+            js::arcade_tables_join(how as u32, arg.as_ptr(), arg.len() as u32)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = (how, arg);
+    }
+
+    fn status(&self) -> Status {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: no arguments.
+        return Status::from_code(unsafe { js::arcade_tables_status() });
+        #[cfg(not(target_arch = "wasm32"))]
+        Status::Idle
+    }
+
+    fn error(&self) -> String {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: the pointer/capacity pair describes the buffer `read` passes.
+        return js::read(|p, c| unsafe { js::arcade_tables_error(p, c) }).unwrap_or_default();
+        #[cfg(not(target_arch = "wasm32"))]
+        String::new()
+    }
+
+    fn next(&mut self) -> Option<String> {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: as above.
+        return js::read(|p, c| unsafe { js::arcade_tables_next(p, c) });
+        #[cfg(not(target_arch = "wasm32"))]
+        None
+    }
+
+    fn send(&mut self, json: &str) {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: the pointer/length pair describes `json`; copied at once.
+        unsafe {
+            js::arcade_tables_send(json.as_ptr(), json.len() as u32)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = json;
+    }
+
+    fn leave(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: no arguments.
+        unsafe {
+            js::arcade_tables_leave()
+        }
+    }
+
+    fn share(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: a number only.
+        unsafe {
+            js::arcade_tables_share(lang_code())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = lang_code();
+    }
+
+    fn enter_code(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: a number only.
+        unsafe {
+            js::arcade_tables_enter_code(lang_code())
+        }
+    }
+}
+
+/// What the page was opened for: a room code from a share link
+/// (`?room=CODE`), or a table it sat at a moment ago. Read once.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Start {
+    Room(String),
+    Table(String),
+}
+
+pub fn take_start() -> Option<Start> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        // SAFETY: as in `JsConn::error`.
+        let s = js::read(|p, c| unsafe { js::arcade_tables_start_room(p, c) })?;
+        match s.strip_prefix("t:") {
+            Some(t) => Some(Start::Table(t.to_string())),
+            None => Some(Start::Room(s)),
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    None
+}
+
+// --- What a table sends --------------------------------------------------------
+
+/// A message as `key=value` lines (JSON flattened by the page).
+pub struct Fields<'a> {
+    map: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> Fields<'a> {
+    pub fn parse(text: &'a str) -> Fields<'a> {
+        Fields { map: text.lines().filter_map(|l| l.split_once('=')).collect() }
+    }
+
+    pub fn str(&self, key: &str) -> Option<&'a str> {
+        self.map.get(key).copied()
+    }
+
+    pub fn num(&self, key: &str) -> Option<f64> {
+        self.str(key)?.parse().ok().filter(|v: &f64| v.is_finite())
+    }
+
+    pub fn int(&self, key: &str) -> Option<i64> {
+        self.num(key).map(|v| v as i64)
+    }
+
+    pub fn flag(&self, key: &str) -> bool {
+        self.str(key) == Some("true")
+    }
+
+    /// A card mask: a whole number below 2^52.
+    pub fn cards(&self, key: &str) -> CardSet {
+        match self.num(key) {
+            Some(v) if v >= 0.0 && v < (1u64 << 52) as f64 && v.fract() == 0.0 => CardSet(v as u64),
+            _ => CardSet::EMPTY,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SeatKind {
+    #[default]
+    Empty,
+    Human,
+    Bot,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SeatView {
+    pub kind: SeatKind,
+    pub name: String,
+    pub connected: bool,
+    pub away: bool,
+    pub cards: usize,
+    pub staked: bool,
+    pub host: bool,
+    /// A player waiting to take this bot's seat after the hand.
+    pub next: Option<String>,
+    pub ready: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Phase {
+    Waiting,
+    Playing,
+    Results,
+    Closed,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HandView {
+    pub n: u32,
+    pub ply: u32,
+    pub turn: u8,
+    /// Seconds left for the seat to move, and of how many.
+    pub turn_left: f32,
+    pub turn_total: f32,
+    pub trick: Option<(CardSet, u8)>,
+    pub passed: [bool; SEATS],
+    pub finish: Vec<u8>,
+    pub must_include: Option<Card>,
+    pub played: CardSet,
+    /// This player's own hand (empty for one waiting for a seat).
+    pub mine: CardSet,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LastMove {
+    pub seat: u8,
+    /// `None` for a pass.
+    pub cards: Option<CardSet>,
+    pub chop: bool,
+    pub round_won_by: Option<u8>,
+    pub finished: u8,
+    pub bot: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResultView {
+    pub units: [i32; SEATS],
+    /// Coins won or lost per seat; `None` for a seat without a stake.
+    pub coins: [Option<i32>; SEATS],
+    pub finish: Vec<u8>,
+    pub instant: Option<u8>,
+    pub aborted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableView {
+    pub table: String,
+    pub private: bool,
+    pub room: usize,
+    pub code: Option<String>,
+    pub phase: Phase,
+    /// This player's seat, or `None` (waiting for a seat, or watching).
+    pub you: Option<u8>,
+    pub waiting: Option<u8>,
+    pub host: bool,
+    /// Seconds until the next hand starts, when the table says.
+    pub starts_in: Option<f32>,
+    pub seats: [SeatView; SEATS],
+    pub hand: Option<HandView>,
+    pub last: Option<LastMove>,
+    pub result: Option<ResultView>,
+    /// Coins: the table plays for stakes, coins per unit, this player's stake this hand (0: none), and why none.
+    pub stakes_on: bool,
+    pub unit: u32,
+    pub stake: u32,
+    pub no_stake: Option<String>,
+}
+
+fn seat_of(v: Option<i64>) -> Option<u8> {
+    v.filter(|s| (0..SEATS as i64).contains(s)).map(|s| s as u8)
+}
+
+fn room_index(s: &str) -> usize {
+    match s {
+        "standard" => 1,
+        "masters" => 2,
+        _ => 0,
+    }
+}
+
+impl TableView {
+    /// Reads a "state" message; `None` for any other message.
+    pub fn parse(text: &str) -> Option<TableView> {
+        let f = Fields::parse(text);
+        if f.str("t") != Some("state") {
+            return None;
+        }
+        let seats = std::array::from_fn(|i| {
+            let k = |s: &str| format!("seats.{i}.{s}");
+            SeatView {
+                kind: match f.str(&k("kind")) {
+                    Some("human") => SeatKind::Human,
+                    Some("bot") => SeatKind::Bot,
+                    _ => SeatKind::Empty,
+                },
+                name: crate::common::clean_nickname(f.str(&k("name")).unwrap_or("")),
+                connected: f.flag(&k("connected")),
+                away: f.flag(&k("away")),
+                cards: f.int(&k("cards")).unwrap_or(0).clamp(0, 13) as usize,
+                staked: f.flag(&k("staked")),
+                host: f.flag(&k("host")),
+                next: f.str(&k("next")).map(crate::common::clean_nickname),
+                ready: f.flag(&k("ready")),
+            }
+        });
+        let hand = f.int("hand.n").map(|n| HandView {
+            n: n.max(0) as u32,
+            ply: f.int("hand.ply").unwrap_or(0).max(0) as u32,
+            turn: seat_of(f.int("hand.turn")).unwrap_or(0),
+            turn_left: (f.num("hand.turnLeft").unwrap_or(0.0) / 1000.0) as f32,
+            turn_total: (f.num("hand.turnTotal").unwrap_or(0.0) / 1000.0) as f32,
+            trick: seat_of(f.int("hand.trick.by")).map(|by| (f.cards("hand.trick.cards"), by)),
+            passed: std::array::from_fn(|i| f.flag(&format!("hand.passed.{i}"))),
+            finish: (0..SEATS).filter_map(|i| seat_of(f.int(&format!("hand.finish.{i}")))).collect(),
+            must_include: f.int("hand.mustInclude").filter(|c| (0..52).contains(c)).map(|c| Card(c as u8)),
+            played: f.cards("hand.played"),
+            mine: f.cards("hand.mine"),
+        });
+        let last = seat_of(f.int("last.seat")).map(|seat| {
+            let mv = f.num("last.move").unwrap_or(-1.0);
+            LastMove {
+                seat,
+                cards: (mv >= 0.0).then(|| f.cards("last.move")),
+                chop: f.flag("last.chop"),
+                round_won_by: seat_of(f.int("last.round")),
+                finished: f.int("last.finished").unwrap_or(0).clamp(0, 4) as u8,
+                bot: f.flag("last.bot"),
+            }
+        });
+        let result = f.str("result.units.0").map(|_| ResultView {
+            units: std::array::from_fn(|i| f.int(&format!("result.units.{i}")).unwrap_or(0) as i32),
+            coins: std::array::from_fn(|i| f.int(&format!("result.coins.{i}")).map(|c| c as i32)),
+            finish: (0..SEATS).filter_map(|i| seat_of(f.int(&format!("result.finish.{i}")))).collect(),
+            instant: seat_of(f.int("result.instant.seat")),
+            aborted: f.str("result.aborted").is_some(),
+        });
+        Some(TableView {
+            table: f.str("table").unwrap_or("").to_string(),
+            private: f.str("kind") == Some("private"),
+            room: room_index(f.str("room").unwrap_or("")),
+            code: f.str("code").map(str::to_string),
+            phase: match f.str("phase") {
+                Some("playing") => Phase::Playing,
+                Some("results") => Phase::Results,
+                Some("closed") => Phase::Closed,
+                _ => Phase::Waiting,
+            },
+            you: seat_of(f.int("you")),
+            waiting: seat_of(f.int("waiting")),
+            host: f.flag("host"),
+            starts_in: f.num("startsIn").map(|ms| (ms / 1000.0) as f32),
+            seats,
+            hand,
+            last,
+            result,
+            stakes_on: f.flag("stake.on"),
+            unit: f.int("stake.unit").unwrap_or(0).max(0) as u32,
+            stake: f.int("stake.mine").unwrap_or(0).max(0) as u32,
+            no_stake: f.str("stake.reason").map(str::to_string),
+        })
+    }
+
+    /// The seat this page is drawn from (its own; or the one it waits for).
+    pub fn me(&self) -> u8 {
+        self.you.or(self.waiting).unwrap_or(0)
+    }
+}
+
+/// A reaction from the table: `(seat, which)`.
+pub fn parse_reaction(text: &str) -> Option<(u8, u8)> {
+    let f = Fields::parse(text);
+    if f.str("t") != Some("react") {
+        return None;
+    }
+    let id = f.int("id").filter(|i| (0..REACTIONS as i64).contains(i))? as u8;
+    Some((seat_of(f.int("seat"))?, id))
+}
+
+/// A refusal from the table: its reason.
+pub fn parse_refusal(text: &str) -> Option<String> {
+    let f = Fields::parse(text);
+    (f.str("t") == Some("refused")).then(|| f.str("reason").unwrap_or("").to_string())
+}
+
+/// Preset reactions: their number (keep equal to REACTIONS in server/src/tables/config.ts).
+pub const REACTIONS: usize = 8;
+
+/// The JSON for a play, a pass, a reaction...
+pub fn play_json(cards: CardSet, ply: u32) -> String {
+    format!("{{\"t\":\"play\",\"cards\":{},\"ply\":{ply}}}", cards.0)
+}
+
+pub fn pass_json(ply: u32) -> String {
+    format!("{{\"t\":\"pass\",\"ply\":{ply}}}")
+}
+
+pub fn react_json(id: u8) -> String {
+    format!("{{\"t\":\"react\",\"id\":{id}}}")
+}
+
+#[cfg(test)]
+pub mod fake {
+    use super::*;
+
+    /// A connection for tests: records what is sent, delivers what is queued.
+    #[derive(Default)]
+    pub struct FakeConn {
+        pub status: Option<Status>,
+        pub error: String,
+        pub inbox: Vec<String>,
+        pub sent: Vec<String>,
+        pub joins: Vec<(Join, String)>,
+        pub left: bool,
+        pub shared: u32,
+        pub codes_asked: u32,
+    }
+
+    impl Conn for std::rc::Rc<std::cell::RefCell<FakeConn>> {
+        fn available(&self) -> bool {
+            true
+        }
+        fn join(&mut self, how: Join, arg: &str) {
+            let mut c = self.borrow_mut();
+            c.joins.push((how, arg.to_string()));
+            c.status = Some(Status::Joining);
+        }
+        fn status(&self) -> Status {
+            self.borrow().status.unwrap_or(Status::Idle)
+        }
+        fn error(&self) -> String {
+            self.borrow().error.clone()
+        }
+        fn next(&mut self) -> Option<String> {
+            let mut c = self.borrow_mut();
+            (!c.inbox.is_empty()).then(|| c.inbox.remove(0))
+        }
+        fn send(&mut self, json: &str) {
+            self.borrow_mut().sent.push(json.to_string());
+        }
+        fn leave(&mut self) {
+            let mut c = self.borrow_mut();
+            c.left = true;
+            c.status = Some(Status::Left);
+        }
+        fn share(&mut self) {
+            self.borrow_mut().shared += 1;
+        }
+        fn enter_code(&mut self) {
+            self.borrow_mut().codes_asked += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STATE: &str = "t=state\ntable=r-ABCDEFGH\nkind=private\nroom=standard\ncode=ABCDEFGH\nphase=playing\nyou=2\nwaiting=-1\nhost=true\n\
+seats.0.kind=bot\nseats.0.name=ECHO\nseats.0.connected=true\nseats.0.away=false\nseats.0.cards=12\n\
+seats.1.kind=human\nseats.1.name=Lan\nseats.1.connected=false\nseats.1.away=true\nseats.1.cards=13\n\
+seats.2.kind=human\nseats.2.name=Minh\nseats.2.connected=true\nseats.2.cards=13\nseats.2.host=true\n\
+seats.3.kind=bot\nseats.3.name=VOLT\nseats.3.cards=13\n\
+hand.n=1\nhand.ply=1\nhand.turn=1\nhand.turnLeft=1500\nhand.turnTotal=1500\nhand.trick.cards=1\nhand.trick.by=0\nhand.trick.kind=single\n\
+hand.passed.0=false\nhand.passed.1=false\nhand.passed.2=false\nhand.passed.3=false\nhand.played=1\nhand.mine=4503599627370494\n\
+last.seat=0\nlast.move=1\nlast.chop=false\nlast.round=-1\nlast.finished=0\nlast.bot=true\n\
+stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
+
+    #[test]
+    fn a_state_message_reads_into_a_view() {
+        let v = TableView::parse(STATE).unwrap();
+        assert_eq!(v.table, "r-ABCDEFGH");
+        assert!(v.private && v.host);
+        assert_eq!(v.room, 1);
+        assert_eq!(v.phase, Phase::Playing);
+        assert_eq!(v.you, Some(2));
+        assert_eq!(v.waiting, None);
+        assert_eq!(v.seats[1].name, "Lan");
+        assert!(v.seats[1].away && !v.seats[1].connected);
+        assert_eq!(v.seats[0].kind, SeatKind::Bot);
+        let h = v.hand.unwrap();
+        assert_eq!(h.turn, 1);
+        assert_eq!(h.trick, Some((CardSet(1), 0)));
+        assert_eq!(h.mine, CardSet((1u64 << 52) - 2));
+        assert!((h.turn_left - 1.5).abs() < 1e-6);
+        let last = v.last.unwrap();
+        assert_eq!(last.cards, Some(CardSet(1)));
+        assert_eq!(last.round_won_by, None);
+        assert!(!v.stakes_on);
+        assert_eq!(v.unit, 10);
+    }
+
+    #[test]
+    fn other_messages_and_bad_values_are_refused_or_cleaned() {
+        assert!(TableView::parse("t=react\nseat=1\nid=2").is_none());
+        assert_eq!(parse_reaction("t=react\nseat=1\nid=2"), Some((1, 2)));
+        assert_eq!(parse_reaction("t=react\nseat=9\nid=2"), None);
+        assert_eq!(parse_reaction("t=react\nseat=1\nid=99"), None);
+        assert_eq!(parse_refusal("t=refused\nreason=stale").as_deref(), Some("stale"));
+        let v = TableView::parse("t=state\nyou=7\nhand.n=1\nhand.mine=1.5\nhand.turn=-3\nseats.0.cards=99").unwrap();
+        assert_eq!(v.you, None);
+        let h = v.hand.unwrap();
+        assert_eq!(h.mine, CardSet::EMPTY);
+        assert_eq!(h.turn, 0);
+        assert_eq!(v.seats[0].cards, 13);
+    }
+
+    #[test]
+    fn moves_are_written_as_the_server_reads_them() {
+        assert_eq!(play_json(CardSet(5), 3), "{\"t\":\"play\",\"cards\":5,\"ply\":3}");
+        assert_eq!(pass_json(4), "{\"t\":\"pass\",\"ply\":4}");
+        assert_eq!(react_json(7), "{\"t\":\"react\",\"id\":7}");
+    }
+
+    #[test]
+    fn the_reaction_count_matches_the_server() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/server/src/tables/config.ts");
+        let config = std::fs::read_to_string(path).expect("server/src/tables/config.ts");
+        assert!(config.contains(&format!("export const REACTIONS = {REACTIONS};")));
+    }
+}

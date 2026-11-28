@@ -34,6 +34,7 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 | Card games: the `cards` crate, the `Game` trait, settlement in stake units, every Tiến lên rule variant, the bots | `docs/cards.md` |
 | Build quirks, deploy, what was verified at handoff | `docs/project-notes.md` |
 | The arcade server: API, accounts, caps, board, provisioning, the card-game plan | `docs/backend.md` |
+| Online Tiến lên tables: protocol, state machine, coins and chip dumping, free-plan limits, PoC and deploy steps | `docs/online-tables.md` |
 | Build, deploy and Jenkins setup | `README.md` |
 
 Things that trip agents up:
@@ -44,6 +45,7 @@ Things that trip agents up:
 - The server trusts nothing from the page: it recomputes points (`server/src/games.ts`, kept equal to `points_for` by a Rust test) and caps each game's score and score per second. A new game needs its limits there, or its runs are refused (a Rust test fails first). Never use Cloudflare credentials or deploy the server: the owner does (`docs/backend.md`).
 - Coins (`server/src/coins.ts`) are not money and not points: only earned free, never sold, bought or moved between players, wagered only at server-run tables. Read "Coins are not money" in `docs/backend.md` before touching them; never add a route that sends, sells or cashes out coins.
 - Text drawn in pieces (letter by letter) goes through `common::in_face_of`, or Vietnamese words mix two fonts.
+- Online tables (`server/src/tables/`, `src/tables.rs`, `src/games/tien_len/online.rs`, `web/arcade_tables.js`): the server runs the rules from `crates/cards` compiled to wasm through `crates/cards-wasm` (`scripts/build-rules-wasm.sh`; never a TypeScript copy). After a rules change run `cargo run -p cards-wasm --example parity` (a test fails until you do). Only `viewFor` in `server/src/tables/table.ts` writes what a client sees: never another hand, the seed or the deck. Coins at tables stay behind `TABLE_STAKES` (off).
 - Card rules change in `crates/cards`, never in `src/games/tien_len.rs`; its property tests (`crates/cards/tests/properties.rs`) check every offered move against an independent oracle. Offline card play is practice: no coins, no wagers, no casino look; online stakes are whole units in `Game::settlement`.
 - Tests build `Enemy`, `Bullet`, `Bomb`, `Monster` and `Item` by name: do not rename things or add fields to those structs.
 - `cargo fmt` is not enforced and the tree is not rustfmt-clean; do not reformat files you are not changing.
