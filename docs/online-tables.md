@@ -116,9 +116,12 @@ old stored tables with no field remain Tiến lên.
 - Turn timer: an idle human checks when possible, otherwise folds. Poker bots
   use the crate's Easy or Normal bot. Leave, reconnect, reactions, kick, start,
   play again, account/address/day caps and global cap are unchanged.
-- Storage cost is measured by `CardTable.writes`: the heads-up/six-seat
-  Miniflare samples stay below 120 state-and-alarm writes per Poker hand
-  including joins, the same order as the existing Tiến lên allowance.
+- Storage cost is measured by `CardTable.writes` (state saves and alarms;
+  `server/test/write-budget.test.ts`): one player and bots, START to results,
+  three hands each, Tiến lên 66 writes a hand, Poker at six seats 26 to 36
+  (average 31). Poker hands are shorter and bot moves go by the same short
+  timers, so the daily caps sized for Tiến lên (1,100 hands at about 80
+  writes) hold for Poker too; both games share those counters.
 
 ## The protocol
 
