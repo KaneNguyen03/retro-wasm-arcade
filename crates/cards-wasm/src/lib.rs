@@ -29,7 +29,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `rules.ts` checks it.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;

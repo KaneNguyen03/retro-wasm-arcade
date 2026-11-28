@@ -1,7 +1,12 @@
 //! Poker ABI. Numeric moves: -1 fold, -2 check, -3 call, positive raise-to.
 //! One output buffer, shared with Tiến lên, keeps the host interface small.
 use super::{list, seed_of, set_out, BAD_INPUT, NO_TABLE};
-use cards::{Game, poker::{Move, Table}, poker_bot::{self, Level}};
+use cards::{Game, poker::{Move, Refusal, Table}, poker_bot::{self, Level}};
+/// Refusal codes (negative returns): 1 hand over, 2 not your turn, 21 cannot
+/// check, 22 nothing to call, 23 bad raise amount, 24 raising is not open.
+pub fn refusal_code(r: Refusal) -> i32 {
+    match r { Refusal::HandOver => 1, Refusal::NotYourTurn => 2, Refusal::CannotCheck => 21, Refusal::CannotCall => 22, Refusal::BadRaise => 23, Refusal::RaiseNotReopened => 24 }
+}
 use std::{cell::RefCell, fmt::Write};
 thread_local! { static TABLES: RefCell<Vec<Option<Table>>> = const { RefCell::new(Vec::new()) }; }
 fn with<R>(h: u32, f: impl FnOnce(&mut Table) -> R) -> Option<R> {
@@ -38,13 +43,13 @@ pub extern "C" fn pk_free(h: u32) {
 pub extern "C" fn pk_check(h: u32, seat: u32, m: f64) -> i32 {
     let Some(m) = move_of(m) else { return BAD_INPUT; };
     if seat >= 6 { return BAD_INPUT; }
-    with(h, |t| if t.check(seat as u8, m).is_ok() { 0 } else { -11 }).unwrap_or(NO_TABLE)
+    with(h, |t| match t.check(seat as u8, m) { Ok(()) => 0, Err(r) => -refusal_code(r) }).unwrap_or(NO_TABLE)
 }
 #[no_mangle]
 pub extern "C" fn pk_apply(h: u32, seat: u32, m: f64) -> i32 {
     let Some(m) = move_of(m) else { return BAD_INPUT; };
     if seat >= 6 { return BAD_INPUT; }
-    with(h, |t| match t.apply(seat as u8, m) { Ok(o) => 1 | if o.hand_over { 4 } else { 0 }, Err(_) => -11 }).unwrap_or(NO_TABLE)
+    with(h, |t| match t.apply(seat as u8, m) { Ok(o) => 1 | if o.hand_over { 4 } else { 0 }, Err(r) => -refusal_code(r) }).unwrap_or(NO_TABLE)
 }
 #[no_mangle]
 pub extern "C" fn pk_bot(h: u32, level: u32, hi: u32, lo: u32) -> f64 {
@@ -71,6 +76,51 @@ pub fn view_json(t: &Table, seat: u8) -> String {
 pub extern "C" fn pk_view(h: u32, seat: u32) -> u32 {
     if seat >= 6 { return 0; }
     with(h, |t| if seat as usize >= t.seats() { 0 } else { set_out(view_json(t, seat as u8)) }).unwrap_or(0)
+}
+
+/// Hands played natively by the bots, replayed by `server/test/rules.test.ts`
+/// through the `.wasm`: `server/test/fixtures/poker-parity.json`.
+pub mod parity {
+    use super::*;
+    use crate::parity::fnv;
+    use cards::Rng;
+    pub const HANDS: u64 = 80;
+    pub fn fixture(hands: u64) -> String {
+        let mut o = String::from("[\n");
+        for k in 0..hands {
+            let seed = 0x9013_0000_0000_0000u64 ^ k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut r = Rng::new(seed ^ 0xBEEF);
+            let n = 2 + r.below(5);
+            let mut stacks = [0u32; 6];
+            for s in stacks.iter_mut().take(n) { *s = if r.below(7) == 0 { 0 } else { 20 + r.below(1500) as u32 }; }
+            if stacks.iter().filter(|&&s| s > 0).count() < 2 { stacks[0] = 500; stacks[1] = 400; }
+            let button = r.below(n) as u8;
+            let blind = [2, 10, 20][r.below(3)];
+            let mut t = Table::deal(seed, &stacks[..n], button, blind).unwrap();
+            let _ = write!(o, "{{\"seed\":\"{seed}\",\"stacks\":");
+            list(&mut o, stacks.iter().take(n));
+            let _ = write!(o, ",\"button\":{button},\"blind\":{blind},\"start\":{},\"moves\":[", fnv(&view_json(&t, 0)));
+            let mut ply = 0u64;
+            while !t.is_over() {
+                let seat = t.turn;
+                let probe = match r.below(5) { 0 => -1.0, 1 => -2.0, 2 => -3.0, _ => (1 + r.below(2000)) as f64 };
+                let verdict = match t.check(seat, move_of(probe).unwrap()) { Ok(()) => 0, Err(e) => -refusal_code(e) };
+                let level = ((k + seat as u64) % 2) as u32;
+                let bseed = seed ^ ply;
+                let mv = poker_bot::choose(t.view(seat), seat, if level == 0 { Level::Easy } else { Level::Normal }, bseed);
+                t.apply(seat, mv).expect("bots play legal moves");
+                if ply > 0 { o.push(','); }
+                let watcher = (ply % n as u64) as u8;
+                let _ = write!(o, "[{seat},{},{probe},{verdict},{level},{}]", move_value(mv), fnv(&view_json(&t, watcher)));
+                ply += 1;
+            }
+            o.push_str("],\"end\":[");
+            for s in 0..n { if s > 0 { o.push(','); } o.push_str(&view_json(&t, s as u8)); }
+            let _ = writeln!(o, "]}}{}", if k + 1 < hands { "," } else { "" });
+        }
+        o.push_str("]\n");
+        o
+    }
 }
 
 #[cfg(test)]
