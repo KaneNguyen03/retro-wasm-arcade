@@ -455,7 +455,7 @@ impl Poker {
             }
             Action::Code => {
                 if let Some(n) = &mut self.net {
-                    n.conn.enter_code();
+                    n.conn.enter_code(true);
                 }
             }
             Action::Back | Action::Leave => {
@@ -563,7 +563,7 @@ impl ArcadeGame for Poker {
         if let Some(start) = START.with(|s| s.borrow_mut().take()) {
             let mut n = Net::new();
             match start {
-                tables::Start::Room(c) => n.conn.join(Join::Code, &c),
+                tables::Start::Room(c) => n.conn.join(Join::Code, &format!("poker:{c}")),
                 tables::Start::Table(t) => n.conn.join(Join::Resume, &t),
             };
             self.net = Some(n);
@@ -834,7 +834,7 @@ impl ArcadeGame for Poker {
             let status = match n.conn.status() {
                 tables::Status::Joining | tables::Status::Connecting => tr(S::TlConnecting),
                 tables::Status::Reconnecting => tr(S::TlReconnecting),
-                tables::Status::Failed => tr(S::TlErrUnreachable),
+                tables::Status::Failed => super::tien_len::error_text(&n.conn.error()),
                 _ => &n.status,
             };
             if !status.is_empty() {

@@ -100,6 +100,25 @@ describe("Poker uses the shared card table", () => {
     for (const p of [a, b, late, poker, tl]) p.close();
   });
 
+  it("a room code for the other game is refused; Tiến lên moves are refused at Poker", async () => {
+    const host = await Player.make();
+    const r = await host.join("/v1/tables/rooms", { room: "standard", game: "poker" });
+    const tl = await Player.make();
+    const wrong = await tl.join(`/v1/tables/rooms/${r.data.code}`, { game: "tien_len" });
+    expect(wrong.status).toBe(409);
+    expect(wrong.data.error).toBe("wrong_game");
+    expect((await tl.join("/v1/tables/quick", { room: "standard", game: "casino" })).status).toBe(400);
+    expect((await tl.join("/v1/tables/rooms", { room: "standard", game: "poker", seats: 7 })).status).toBe(400);
+    await inside(host.table, (t) => { t.makeSeed = () => 42n; });
+    host.send({ t: "start" });
+    await settle(80);
+    const s = await host.latest();
+    host.send({ t: "pass", ply: s.hand.ply });
+    await settle();
+    expect(host.inbox.some((m) => m.t === "refused" && m.reason === "bad_input")).toBe(true);
+    host.close();
+  });
+
   it("a human timeout checks or folds rather than betting their practice chips", async () => {
     const [a, b] = await room();
     await advance(a.table, 21000);

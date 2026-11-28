@@ -78,7 +78,7 @@ fn bot_style(name: &str) -> u8 {
     }
 }
 
-fn error_text(code: &str) -> &'static str {
+pub(crate) fn error_text(code: &str) -> &'static str {
     tr(match code {
         "unknown_room" | "not_found" => S::TlErrUnknownRoom,
         "table_full" => S::TlErrFull,
@@ -87,6 +87,7 @@ fn error_text(code: &str) -> &'static str {
         "seat_lost" | "not_seated" => S::TlErrSeatLost,
         "replaced" => S::TlErrReplaced,
         "removed" => S::TlErrRemoved,
+        "wrong_game" => S::TlErrWrongGame,
         "too_many_tables" => S::TlErrTooManyTables,
         "too_many_rooms" => S::TlErrTooManyRooms,
         "table_closed" | "too_many_messages" => S::TlErrClosed,
@@ -495,7 +496,7 @@ impl TienLen {
                     o.join(Join::Create, room);
                     sound::play(Sfx::Select);
                 } else if hit(l.code) {
-                    o.conn.enter_code();
+                    o.conn.enter_code(false);
                     o.screen = Screen::Joining;
                     o.age = 0.0;
                 } else if hit(l.back) {

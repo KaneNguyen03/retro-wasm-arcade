@@ -28,6 +28,7 @@ use std::fmt::Write;
 
 mod online;
 pub use online::open_online;
+pub(crate) use online::error_text;
 
 // --- Rules of this game in the arcade --------------------------------------
 

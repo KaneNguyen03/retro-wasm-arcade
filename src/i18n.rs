@@ -321,6 +321,7 @@ strings! {
     TlErrRemoved => "The host removed you from this room", "Chủ phòng đã mời bạn ra khỏi phòng";
     TlErrTooManyTables => "You are already at two tables", "Bạn đang ngồi ở hai bàn rồi";
     TlErrTooManyRooms => "You already have two open rooms", "Bạn đã mở hai phòng rồi";
+    TlErrWrongGame => "This code is for another game", "Mã này dành cho trò khác";
     TlErrClosed => "This table has closed", "Bàn này đã đóng";
     TlErrTablesFull => "The tables are full for today: come back tomorrow", "Hôm nay các bàn đã kín: mai quay lại nhé";
     TlErrDailyHands => "That is all the hands for today: come back tomorrow", "Hôm nay bạn đã chơi đủ số ván: mai quay lại nhé";

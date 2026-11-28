@@ -906,11 +906,11 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     }
     await allowed(`r-${code}`);
     // The room's tier is the host's choice; the table keeps it, so any value does here.
-    const r = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code, keyHash, ipKey });
+    const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey });
     if (r.status === 200) return joined(env, r.data);
     if (r.status === 404) await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     const err = String(r.data.error ?? "table_error");
-    throw new HttpError(r.status, err, r.status === 404 ? "no room has this code" : err === "removed" ? "the host removed you from this room" : "this room is full");
+    throw new HttpError(r.status, err, r.status === 404 ? "no room has this code" : err === "removed" ? "the host removed you from this room" : err === "wrong_game" ? "this code is for another game" : "this room is full");
   }
   const resume = /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
   if (resume && isTableId(resume[1])) {

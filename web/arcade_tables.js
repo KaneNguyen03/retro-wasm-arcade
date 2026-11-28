@@ -136,8 +136,8 @@
       body = { room: room, game: poker ? "poker" : "tien_len" };
       if (poker && parts[2]) body.seats = Number(parts[2]);
     } else if (kind === 3) {
-      path = "/v1/tables/rooms/" + encodeURIComponent(arg);
-      body = {};
+      path = "/v1/tables/rooms/" + encodeURIComponent(room);
+      body = { game: poker ? "poker" : "tien_len" };
     } else {
       path = "/v1/tables/" + encodeURIComponent(arg) + "/resume";
       body = {};
@@ -310,7 +310,9 @@
     window.prompt(say(lang, "Copy this link and send it to your friends", "Sao chép liên kết này và gửi cho bạn bè"), link);
   }
 
-  function enterCode(lang) {
+  function enterCode(flags) {
+    var lang = flags & 1;
+    var poker = (flags & 2) !== 0;
     var raw = window.prompt(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "");
     if (raw === null) {
       return;
@@ -326,7 +328,7 @@
       fail("unknown_room");
       return;
     }
-    join(3, code);
+    join(3, (poker ? "poker:" : "") + code);
   }
 
   function writeString(text, ptr, cap) {
