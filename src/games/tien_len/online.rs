@@ -1007,7 +1007,7 @@ impl TienLen {
         button("pass", g.pass);
         button("quick", l.quick);
         button("create", l.create);
-        button("code", l.code);
+        button("enter_code", l.code);
         button("back", l.back);
         button("share", l.share);
         button("start", l.start);
