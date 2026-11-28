@@ -1,0 +1,645 @@
+// The Neon Arcade API: accounts without sign-up, server-recorded points and
+// a weekly leaderboard, on Cloudflare Workers (free plan) with D1.
+// docs/backend.md describes the API, the data model, the caps and the deploy.
+
+import { GAMES, judge, pointsFor } from "./games";
+import { blockedNickname, cleanNickname } from "./names";
+import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
+import { dayOf, weekOf, weekStart } from "./time";
+import { googleKeys, KeySource, TokenError, verifyIdToken } from "./google";
+import { claimDaily, CoinError, coinSummary, playCoins, refundStaleHands } from "./coins";
+
+export interface Env {
+  DB: D1Database;
+  ALLOWED_ORIGINS?: string;
+  /** The OAuth client id for Google sign-in (not a secret); empty turns it off. */
+  GOOGLE_CLIENT_ID?: string;
+}
+
+/** What `handle` may be given instead of the real thing, in tests. */
+export interface Deps {
+  googleKeys?: KeySource;
+}
+
+/** Every limit in one place; docs/backend.md says why each value. */
+export const LIMITS = {
+  /** Points one account can bank per day (Vietnam clock). */
+  dailyPoints: 1_000,
+  /** A run ticket must be spent within this time. */
+  ticketTtlMs: 2 * 3600 * 1000,
+  /** Run tickets an account may take per hour. */
+  ticketsPerAccountHour: 90,
+  /** Unspent, unexpired tickets an account may hold at once. */
+  openTickets: 3,
+  /** Nickname changes per account per day. */
+  nicknameChangesPerDay: 10,
+  /** Device keys per account; the oldest is dropped beyond this. */
+  deviceKeys: 5,
+  /** Per IP address and hour. */
+  accountsPerIpHour: 20,
+  recoveriesPerIpHour: 10,
+  writesPerIpHour: 1_200,
+  /** Per IP address and minute, for reads; kept per Worker instance only. */
+  readsPerIpMinute: 120,
+  /** Rows on the leaderboard. */
+  boardSize: 50,
+  /** Largest request body, in bytes. */
+  maxBody: 2_048,
+};
+
+const HOUR_MS = 3600 * 1000;
+
+// --- Responses -------------------------------------------------------------
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message = code,
+  ) {
+    super(message);
+  }
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+function allowedOrigin(origin: string | null, env: Env): boolean {
+  if (!origin) {
+    return false;
+  }
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin)) {
+    return true;
+  }
+  const list = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return list.includes(origin);
+}
+
+function withCors(res: Response, origin: string | null, env: Env): Response {
+  if (origin && allowedOrigin(origin, env)) {
+    res.headers.set("access-control-allow-origin", origin);
+    res.headers.set("vary", "Origin");
+  }
+  return res;
+}
+
+// --- Requests --------------------------------------------------------------
+
+async function body(req: Request): Promise<Record<string, unknown>> {
+  const text = await req.text();
+  if (text.length > LIMITS.maxBody) {
+    throw new HttpError(413, "body_too_large");
+  }
+  if (!text) {
+    return {};
+  }
+  try {
+    const value = JSON.parse(text);
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+  } catch {
+    /* fall through */
+  }
+  throw new HttpError(400, "bad_json");
+}
+
+function clientIp(req: Request): string {
+  return req.headers.get("cf-connecting-ip") || "local";
+}
+
+// --- Rate limits -------------------------------------------------------------
+
+let saltCache: string | null = null;
+
+/** The salt for IP hashes: random, made on first use, kept in `meta`. */
+async function ipSalt(db: D1Database): Promise<string> {
+  if (saltCache) {
+    return saltCache;
+  }
+  const fresh = newId() + newId();
+  await db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('ip_salt', ?)").bind(fresh).run();
+  const row = await db.prepare("SELECT value FROM meta WHERE key = 'ip_salt'").first<{ value: string }>();
+  saltCache = row ? row.value : fresh;
+  return saltCache;
+}
+
+/** Counts one request against a per-IP hourly limit; throws 429 past it. */
+async function limitIp(env: Env, req: Request, kind: string, max: number, now: number): Promise<void> {
+  const ipHash = (await sha256((await ipSalt(env.DB)) + clientIp(req))).slice(0, 32);
+  const window = Math.floor(now / HOUR_MS);
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END,
+       window_start = excluded.window_start
+     RETURNING count`,
+  )
+    .bind(`${kind}:${ipHash}`, window)
+    .first<{ count: number }>();
+  if (row && row.count > max) {
+    throw new HttpError(429, "rate_limited", `too many ${kind} requests from this address; try again later`);
+  }
+}
+
+// Reads are limited per Worker instance, in memory: best effort, no writes.
+const reads = new Map<string, { minute: number; count: number }>();
+
+function limitReads(req: Request, now: number): void {
+  const ip = clientIp(req);
+  const minute = Math.floor(now / 60_000);
+  const entry = reads.get(ip);
+  if (!entry || entry.minute !== minute) {
+    if (reads.size > 10_000) {
+      reads.clear();
+    }
+    reads.set(ip, { minute, count: 1 });
+    return;
+  }
+  entry.count += 1;
+  if (entry.count > LIMITS.readsPerIpMinute) {
+    throw new HttpError(429, "rate_limited", "too many requests from this address; try again later");
+  }
+}
+
+// --- Accounts ----------------------------------------------------------------
+
+interface Account {
+  id: string;
+  nickname: string;
+  total: number;
+  runs: number;
+  day: number;
+  day_points: number;
+  nick_day: number;
+  nick_changes: number;
+  google_sub: string | null;
+  coins: number;
+  coin_day: number;
+  coin_day_play: number;
+}
+
+async function authed(env: Env, req: Request): Promise<Account | null> {
+  const header = req.headers.get("authorization") || "";
+  const m = /^Bearer (nak_[A-Za-z0-9_-]{43})$/.exec(header);
+  if (!m) {
+    return null;
+  }
+  return env.DB.prepare(
+    `SELECT a.id, a.nickname, a.total, a.runs, a.day, a.day_points, a.nick_day, a.nick_changes, a.google_sub,
+            a.coins, a.coin_day, a.coin_day_play
+     FROM device_keys k JOIN accounts a ON a.id = k.account_id WHERE k.hash = ?`,
+  )
+    .bind(await sha256(m[1]))
+    .first<Account>();
+}
+
+async function requireAccount(env: Env, req: Request): Promise<Account> {
+  const account = await authed(env, req);
+  if (!account) {
+    throw new HttpError(401, "unauthorized", "missing or unknown device key");
+  }
+  return account;
+}
+
+async function weekPoints(env: Env, id: string, week: number): Promise<number> {
+  const row = await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, id).first<{ points: number }>();
+  return row ? row.points : 0;
+}
+
+async function profile(env: Env, a: Account, now: number) {
+  const week = weekOf(now);
+  return {
+    id: a.id,
+    nickname: a.nickname,
+    total: a.total,
+    week: await weekPoints(env, a.id, week),
+    runs: a.runs,
+    today: a.day === dayOf(now) ? a.day_points : 0,
+    dailyCap: LIMITS.dailyPoints,
+    weekId: week,
+    weekEndsAt: weekStart(week + 1),
+    google: a.google_sub !== null,
+    coins: a.coins,
+  };
+}
+
+/** Adds a device key to an account, dropping the oldest past the limit. */
+async function addDeviceKey(env: Env, accountId: string, now: number): Promise<string> {
+  const key = newDeviceKey();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO device_keys (hash, account_id, created_at) VALUES (?, ?, ?)").bind(await sha256(key), accountId, now),
+    env.DB.prepare(
+      `DELETE FROM device_keys WHERE account_id = ?1 AND hash NOT IN
+       (SELECT hash FROM device_keys WHERE account_id = ?1 ORDER BY created_at DESC LIMIT ?2)`,
+    ).bind(accountId, LIMITS.deviceKeys),
+  ]);
+  return key;
+}
+
+async function createAccount(env: Env, req: Request, now: number): Promise<Response> {
+  await limitIp(env, req, "account", LIMITS.accountsPerIpHour, now);
+  const id = newId();
+  const recovery = newRecoveryCode();
+  await env.DB.prepare("INSERT INTO accounts (id, recovery_hash, created_at) VALUES (?, ?, ?)")
+    .bind(id, await recoveryHash(recovery), now)
+    .run();
+  const key = await addDeviceKey(env, id, now);
+  return json({ id, key, recovery, nickname: "" }, 201);
+}
+
+async function recover(env: Env, req: Request, now: number): Promise<Response> {
+  await limitIp(env, req, "recover", LIMITS.recoveriesPerIpHour, now);
+  const code = normalizeRecoveryCode(String((await body(req)).code ?? ""));
+  const row = code
+    ? await env.DB.prepare("SELECT id, nickname FROM accounts WHERE recovery_hash = ?").bind(await recoveryHash(code)).first<{ id: string; nickname: string }>()
+    : null;
+  if (!row || !code) {
+    throw new HttpError(404, "unknown_code", "no account has this recovery code");
+  }
+  const key = await addDeviceKey(env, row.id, now);
+  return json({ id: row.id, key, recovery: formatCode(code), nickname: row.nickname });
+}
+
+/** The stored form of a recovery code: the hash of its normalised form. */
+async function recoveryHash(code: string): Promise<string> {
+  return sha256(normalizeRecoveryCode(code) ?? code);
+}
+
+function formatCode(code: string): string {
+  return code.match(/.{4}/g)!.join("-");
+}
+
+async function newRecovery(env: Env, req: Request, now: number): Promise<Response> {
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
+  const a = await requireAccount(env, req);
+  const recovery = newRecoveryCode();
+  await env.DB.prepare("UPDATE accounts SET recovery_hash = ? WHERE id = ?").bind(await recoveryHash(recovery), a.id).run();
+  return json({ recovery });
+}
+
+async function setNickname(env: Env, req: Request, now: number): Promise<Response> {
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
+  const a = await requireAccount(env, req);
+  const raw = (await body(req)).nickname;
+  if (typeof raw !== "string") {
+    throw new HttpError(400, "bad_nickname", "nickname must be a string");
+  }
+  const nickname = cleanNickname(raw);
+  if (!nickname) {
+    throw new HttpError(400, "bad_nickname", "nickname is empty after cleaning");
+  }
+  if (blockedNickname(nickname)) {
+    throw new HttpError(422, "nickname_refused", "please pick another nickname");
+  }
+  if (nickname === a.nickname) {
+    return json({ nickname });
+  }
+  const today = dayOf(now);
+  const changes = a.nick_day === today ? a.nick_changes : 0;
+  if (changes >= LIMITS.nicknameChangesPerDay) {
+    throw new HttpError(429, "rate_limited", "too many nickname changes today");
+  }
+  await env.DB.prepare("UPDATE accounts SET nickname = ?, nick_day = ?, nick_changes = ? WHERE id = ?")
+    .bind(nickname, today, changes + 1, a.id)
+    .run();
+  return json({ nickname });
+}
+
+// --- Google sign-in ------------------------------------------------------------
+
+/**
+ * Links the Google account of an ID token to the caller's game account. When
+ * that Google account already belongs to another game account (a second
+ * device), it answers `other_account` with both totals and changes nothing;
+ * asked again with `switch: true`, it gives this device a key to the linked
+ * account. The caller's own account is never changed or merged: its points
+ * stay on it, reachable with its key or recovery code.
+ */
+async function googleLink(env: Env, req: Request, now: number, keys: KeySource): Promise<Response> {
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
+  const a = await requireAccount(env, req);
+  const input = await body(req);
+  let sub: string;
+  try {
+    sub = await verifyIdToken(String(input.idToken ?? ""), env.GOOGLE_CLIENT_ID || "", keys, now);
+  } catch (e) {
+    if (e instanceof TokenError) {
+      if (e.message === "google_disabled") {
+        throw new HttpError(404, "google_disabled", "Google sign-in is not set up on this server");
+      }
+      if (e.message === "google_keys_unavailable") {
+        throw new HttpError(503, e.message, "Google's keys could not be fetched; try again");
+      }
+      throw new HttpError(401, "bad_token", e.message);
+    }
+    throw e;
+  }
+  if (a.google_sub === sub) {
+    return json({ status: "linked", ...(await profile(env, a, now)) });
+  }
+  const owner = await env.DB.prepare("SELECT id, nickname, total FROM accounts WHERE google_sub = ?")
+    .bind(sub)
+    .first<{ id: string; nickname: string; total: number }>();
+  if (!owner) {
+    if (a.google_sub !== null) {
+      throw new HttpError(409, "linked_to_another_google_account", "this game account is linked to another Google account");
+    }
+    const done = await env.DB.prepare("UPDATE accounts SET google_sub = ? WHERE id = ? AND google_sub IS NULL")
+      .bind(sub, a.id)
+      .run()
+      .catch(() => null);
+    if (!done || done.meta.changes !== 1) {
+      throw new HttpError(409, "link_conflict", "linked elsewhere at the same moment; try again");
+    }
+    return json({ status: "linked", ...(await profile(env, { ...a, google_sub: sub }, now)) });
+  }
+  if (input.switch !== true) {
+    return json({
+      status: "other_account",
+      other: { nickname: owner.nickname, total: owner.total },
+      current: { nickname: a.nickname, total: a.total, google: a.google_sub !== null },
+    });
+  }
+  const key = await addDeviceKey(env, owner.id, now);
+  return json({ status: "switched", id: owner.id, key, nickname: owner.nickname });
+}
+
+/** Signs this device out of a Google-linked account: its key stops working. */
+async function signOut(env: Env, req: Request, now: number): Promise<Response> {
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
+  const a = await requireAccount(env, req);
+  if (a.google_sub === null) {
+    // Without Google or the recovery code, a guest account would be lost.
+    throw new HttpError(409, "not_signed_in", "only a Google-linked account can sign out");
+  }
+  const m = /^Bearer (\S+)$/.exec(req.headers.get("authorization") || "");
+  await env.DB.prepare("DELETE FROM device_keys WHERE hash = ?").bind(await sha256(m ? m[1] : "")).run();
+  return json({ ok: true });
+}
+
+// --- Runs ------------------------------------------------------------------
+
+async function startRun(env: Env, req: Request, now: number): Promise<Response> {
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
+  const a = await requireAccount(env, req);
+  const game = (await body(req)).game;
+  if (typeof game !== "string" || !Object.hasOwn(GAMES, game)) {
+    throw new HttpError(400, "unknown_game");
+  }
+  const counts = await env.DB.prepare(
+    `SELECT COUNT(*) AS hour,
+            COALESCE(SUM(finished_at IS NULL AND created_at > ?3), 0) AS open
+     FROM tickets WHERE account_id = ?1 AND created_at > ?2`,
+  )
+    .bind(a.id, now - HOUR_MS, now - LIMITS.ticketTtlMs)
+    .first<{ hour: number; open: number }>();
+  if (counts && counts.hour >= LIMITS.ticketsPerAccountHour) {
+    throw new HttpError(429, "rate_limited", "too many runs this hour");
+  }
+  if (counts && counts.open >= LIMITS.openTickets) {
+    // Runs abandoned mid-way leave open tickets: the oldest gives way.
+    await env.DB.prepare(
+      `UPDATE tickets SET finished_at = ?2, verdict = 'abandoned' WHERE id IN
+       (SELECT id FROM tickets WHERE account_id = ?1 AND finished_at IS NULL ORDER BY created_at LIMIT 1)`,
+    )
+      .bind(a.id, now)
+      .run();
+  }
+  const ticket = newId();
+  await env.DB.prepare("INSERT INTO tickets (id, account_id, game, created_at) VALUES (?, ?, ?, ?)").bind(ticket, a.id, game, now).run();
+  return json({ ticket, game, expiresAt: now + LIMITS.ticketTtlMs }, 201);
+}
+
+async function finishRun(env: Env, req: Request, ticket: string, now: number): Promise<Response> {
+  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
+  const a = await requireAccount(env, req);
+  const input = await body(req);
+  const score = input.score;
+  const won = input.won === true;
+  const claimed = input.seconds;
+  if (typeof score !== "number" || !Number.isInteger(score) || score < 0) {
+    throw new HttpError(400, "bad_score");
+  }
+  if (claimed !== undefined && (typeof claimed !== "number" || !(claimed >= 0))) {
+    throw new HttpError(400, "bad_seconds");
+  }
+
+  // Spend the ticket first, in one statement, so it can only be spent once.
+  const spent = await env.DB.prepare(
+    `UPDATE tickets SET finished_at = ?3 WHERE id = ?1 AND account_id = ?2
+       AND finished_at IS NULL AND created_at > ?4
+     RETURNING game, created_at`,
+  )
+    .bind(ticket, a.id, now, now - LIMITS.ticketTtlMs)
+    .first<{ game: string; created_at: number }>();
+  if (!spent) {
+    const row = await env.DB.prepare("SELECT finished_at, created_at FROM tickets WHERE id = ? AND account_id = ?")
+      .bind(ticket, a.id)
+      .first<{ finished_at: number | null; created_at: number }>();
+    if (!row) {
+      throw new HttpError(404, "unknown_ticket");
+    }
+    throw new HttpError(409, row.finished_at !== null ? "ticket_used" : "ticket_expired");
+  }
+
+  // The run lasted at most as long as the server saw; a shorter claim counts.
+  const served = (now - spent.created_at) / 1000;
+  const seconds = typeof claimed === "number" ? Math.min(claimed, served) : served;
+  const rules = GAMES[spent.game];
+  const refused = rules ? judge(rules, score, won, seconds) : "unknown_game";
+  if (refused) {
+    await env.DB.prepare("UPDATE tickets SET score = ?, points = 0, verdict = ? WHERE id = ?").bind(score, refused, ticket).run();
+    throw new HttpError(422, refused, "this result is not possible for the game");
+  }
+
+  const best = await env.DB.prepare("SELECT score FROM bests WHERE account_id = ? AND game = ?").bind(a.id, spent.game).first<{ score: number }>();
+  const newBest = score > (best ? best.score : 0);
+  const earned = pointsFor(score, won, newBest);
+  const today = dayOf(now);
+  const usedToday = a.day === today ? a.day_points : 0;
+  const points = Math.min(earned, Math.max(0, LIMITS.dailyPoints - usedToday));
+  const week = weekOf(now);
+
+  const writes = [
+    env.DB.prepare(
+      `UPDATE accounts SET total = total + ?2, runs = runs + 1,
+         day_points = CASE WHEN day = ?3 THEN day_points + ?2 ELSE ?2 END, day = ?3
+       WHERE id = ?1`,
+    ).bind(a.id, points, today),
+    env.DB.prepare("UPDATE tickets SET score = ?, points = ?, verdict = ? WHERE id = ?").bind(score, points, points < earned ? "capped" : "ok", ticket),
+  ];
+  if (newBest) {
+    writes.push(
+      env.DB.prepare(
+        `INSERT INTO bests (account_id, game, score) VALUES (?1, ?2, ?3)
+         ON CONFLICT(account_id, game) DO UPDATE SET score = MAX(score, excluded.score)`,
+      ).bind(a.id, spent.game, score),
+    );
+  }
+  if (points > 0) {
+    writes.push(
+      env.DB.prepare(
+        `INSERT INTO weekly (week, account_id, points, reached_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(week, account_id) DO UPDATE SET points = points + excluded.points, reached_at = excluded.reached_at`,
+      ).bind(week, a.id, points, now),
+    );
+  }
+  // Coins for playing, one per point within their own daily cap. Points
+  // (the board) and coins (the tables) are kept apart.
+  const coins = playCoins(env.DB, a, points, ticket, now);
+  writes.push(...coins.statements);
+  await env.DB.batch(writes);
+  const after = (await requireAccount(env, req)) as Account;
+  return json({
+    points,
+    earned,
+    capped: points < earned,
+    newBest,
+    coinsEarned: coins.coins,
+    ...(await profile(env, after, now)),
+  });
+}
+
+// --- Leaderboard -------------------------------------------------------------
+
+async function leaderboard(env: Env, req: Request, now: number): Promise<Response> {
+  limitReads(req, now);
+  const me = await authed(env, req);
+  const week = weekOf(now);
+  const top = await env.DB.prepare(
+    `SELECT w.points, w.account_id = ?3 AS me, a.nickname, a.total
+     FROM weekly w JOIN accounts a ON a.id = w.account_id
+     WHERE w.week = ?1 ORDER BY w.points DESC, w.reached_at ASC LIMIT ?2`,
+  )
+    .bind(week, LIMITS.boardSize, me ? me.id : "")
+    .all<{ points: number; me: number; nickname: string; total: number }>();
+  let mine: { rank: number; points: number } | null = null;
+  if (me) {
+    const row = await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? AND account_id = ?")
+      .bind(week, me.id)
+      .first<{ points: number; reached_at: number }>();
+    if (row) {
+      const ahead = await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM weekly WHERE week = ?1
+           AND (points > ?2 OR (points = ?2 AND reached_at < ?3))`,
+      )
+        .bind(week, row.points, row.reached_at)
+        .first<{ n: number }>();
+      mine = { rank: (ahead ? ahead.n : 0) + 1, points: row.points };
+    }
+  }
+  return json({
+    week,
+    startsAt: weekStart(week),
+    endsAt: weekStart(week + 1),
+    top: top.results.map((r, i) => ({ rank: i + 1, nickname: r.nickname, points: r.points, total: r.total, me: r.me === 1 })),
+    me: mine,
+  });
+}
+
+// --- Routing -------------------------------------------------------------------
+
+export async function handle(req: Request, env: Env, now: number, deps: Deps = {}): Promise<Response> {
+  const origin = req.headers.get("origin");
+  if (origin && !allowedOrigin(origin, env)) {
+    return json({ error: "origin_not_allowed" }, 403);
+  }
+  if (req.method === "OPTIONS") {
+    const res = new Response(null, { status: 204 });
+    res.headers.set("access-control-allow-methods", "GET, POST, PUT, OPTIONS");
+    res.headers.set("access-control-allow-headers", "authorization, content-type");
+    res.headers.set("access-control-max-age", "86400");
+    return withCors(res, origin, env);
+  }
+  let res: Response;
+  try {
+    res = await route(req, env, now, deps);
+  } catch (e) {
+    if (e instanceof HttpError) {
+      res = json({ error: e.code, message: e.message }, e.status);
+    } else {
+      console.error("internal error", e instanceof Error ? e.message : String(e));
+      res = json({ error: "internal" }, 500);
+    }
+  }
+  return withCors(res, origin, env);
+}
+
+async function route(req: Request, env: Env, now: number, deps: Deps): Promise<Response> {
+  const path = new URL(req.url).pathname.replace(/\/+$/, "");
+  const m = req.method;
+  if (m === "GET" && path === "/v1/health") {
+    return json({ ok: true });
+  }
+  if (m === "POST" && path === "/v1/accounts") {
+    return createAccount(env, req, now);
+  }
+  if (m === "POST" && path === "/v1/recover") {
+    return recover(env, req, now);
+  }
+  if (m === "GET" && path === "/v1/me") {
+    limitReads(req, now);
+    return json(await profile(env, await requireAccount(env, req), now));
+  }
+  if (m === "PUT" && path === "/v1/me/nickname") {
+    return setNickname(env, req, now);
+  }
+  if (m === "POST" && path === "/v1/me/recovery") {
+    return newRecovery(env, req, now);
+  }
+  if (m === "POST" && path === "/v1/google/link") {
+    return googleLink(env, req, now, deps.googleKeys ?? googleKeys);
+  }
+  if (m === "POST" && path === "/v1/signout") {
+    return signOut(env, req, now);
+  }
+  if (m === "GET" && path === "/v1/coins") {
+    limitReads(req, now);
+    return json(await coinSummary(env.DB, (await requireAccount(env, req)).id, now));
+  }
+  if (m === "POST" && path === "/v1/coins/daily") {
+    await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
+    const a = await requireAccount(env, req);
+    try {
+      return json(await claimDaily(env.DB, a.id, now));
+    } catch (e) {
+      if (e instanceof CoinError) throw new HttpError(409, e.message, "the daily bonus was already claimed today");
+      throw e;
+    }
+  }
+  if (m === "POST" && path === "/v1/runs") {
+    return startRun(env, req, now);
+  }
+  const finish = /^\/v1\/runs\/([A-Za-z0-9_-]{22})\/finish$/.exec(path);
+  if (m === "POST" && finish) {
+    return finishRun(env, req, finish[1], now);
+  }
+  if (m === "GET" && path === "/v1/leaderboard") {
+    return leaderboard(env, req, now);
+  }
+  throw new HttpError(404, "not_found");
+}
+
+/** Daily clean-up: stale table stakes, spent tickets, old rate-limit windows. */
+export async function cleanUp(env: Env, now: number): Promise<void> {
+  // Stakes of hands that never finished go back to their players.
+  await refundStaleHands(env.DB, now);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM tickets WHERE created_at < ?").bind(now - 3 * 24 * HOUR_MS),
+    env.DB.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(Math.floor(now / HOUR_MS) - 24),
+  ]);
+}
+
+export default {
+  fetch(req: Request, env: Env): Promise<Response> {
+    return handle(req, env, Date.now());
+  },
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(cleanUp(env, Date.now()));
+  },
+} satisfies ExportedHandler<Env>;

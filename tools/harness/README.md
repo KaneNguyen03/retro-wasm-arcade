@@ -221,10 +221,39 @@ What the players reach, all asserted through `window.arcade`:
 Scoring runs at every screen size, with that size's input. Endings run on
 the desktop only: they do not depend on the screen size and cost frames.
 
+## Online check
+
+`online.js` is the arcade against a local arcade server (`server/`). It runs
+`wrangler dev --local` with a throwaway D1 database in a temporary folder
+(no Cloudflare account, no network, no credentials passed to it), seeds
+five players on this week's board through the API, serves `dist/`, and
+opens the arcade with `?api=<that server>`. It is the `online` step of
+`scripts/check.sh`; alone: `node tools/harness/online.js [--quick]` after a
+build and `npm ci --prefix server`.
+
+At every screen size: the lobby makes a guest account and reads it
+(`online-lobby`); Bomb Maze, played to a loss by its script, takes a run
+ticket, sends its result and gets points from the server, with nothing
+banked on the device (`online-run`); Ranking fetches the live board with
+the seeded players and this one's rank (`online-ranking`); Profile shows
+the account card with SHOW CODE and ENTER CODE, and no Google button while
+no client id is set (`online-profile`). On the desktop also: EDIT sends the
+nickname and the board shows it, SHOW CODE shows the stored recovery code,
+ENTER CODE with another device's code warns and then moves this device to
+that account (`online-account`); and with the server unreachable, Ranking
+says OFFLINE and a run banks its points on the device (`offline`).
+
+Every API answer is checked through the page's own requests; any console
+error or failed request fails the screen, except the refused connections of
+the `offline` screen. Report: `harness-out/online/index.html`. Google
+sign-in itself is not driven (it needs Google); its server side is tested
+with locally made keys in `server/test/google.test.ts`.
+
 ## Files
 
 ```
 check.js          the run: viewports, checks, report
+online.js         the online check against a local wrangler dev
 lib/driver.js     page driver: frames, targets, keys, mouse, touch, scrolling
 lib/server.js     static file server for dist/
 lib/image.js      PNG reader and the blank measure

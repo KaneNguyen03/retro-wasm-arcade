@@ -58,6 +58,14 @@ pipeline {
       }
     }
 
+    // The arcade server's TypeScript check and tests (server/; local
+    // Miniflare, no Cloudflare account). Skips with a message without Node.
+    stage('Server tests') {
+      steps {
+        sh 'scripts/check.sh --only server'
+      }
+    }
+
     stage('Build') {
       steps {
         sh 'scripts/check.sh --only build'
@@ -79,6 +87,22 @@ pipeline {
         always {
           // The contact sheet: every screenshot of the run on one page.
           archiveArtifacts artifacts: 'harness-out/**', allowEmptyArchive: true
+        }
+      }
+    }
+
+    // The arcade against a local `wrangler dev` (online play, live ranking,
+    // accounts, an unreachable server); see tools/harness/README.md.
+    stage('Online check') {
+      options {
+        timeout(time: 30, unit: 'MINUTES')
+      }
+      steps {
+        sh 'scripts/check.sh --only online --skip-missing'
+      }
+      post {
+        always {
+          archiveArtifacts artifacts: 'harness-out/online/**', allowEmptyArchive: true
         }
       }
     }
@@ -112,6 +136,36 @@ pipeline {
       }
       steps {
         sh 'scripts/check-live.sh --match-dist'
+      }
+    }
+
+    // The arcade server (server/: a Worker and its D1 database), after the
+    // site. OFF until the owner enables it: it runs only on main and only
+    // when the job's environment has DEPLOY_API=true (Manage Jenkins, or the
+    // job's configuration), which is set after the one-time provisioning in
+    // docs/backend.md. Until then the stage is skipped and nothing about the
+    // Worker is touched. The site does not depend on it: with no server, or
+    // an unreachable one, the arcade keeps points on the device.
+    stage('Deploy API') {
+      when {
+        allOf {
+          anyOf {
+            branch 'main'
+            expression { env.GIT_BRANCH == 'main' || env.GIT_BRANCH == 'origin/main' }
+          }
+          environment name: 'DEPLOY_API', value: 'true'
+        }
+      }
+      environment {
+        // The same credentials as the Pages deploy; the token also needs
+        // Workers Scripts: Edit and D1: Edit.
+        CLOUDFLARE_API_TOKEN = credentials('cloudflare-api-token')
+        CLOUDFLARE_ACCOUNT_ID = credentials('cloudflare-account-id')
+      }
+      steps {
+        // Applies new D1 migrations, then publishes the Worker. Refuses to
+        // run while server/wrangler.toml has the placeholder database id.
+        sh 'scripts/deploy-api.sh'
       }
     }
   }
