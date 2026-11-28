@@ -212,9 +212,9 @@ impl Poker {
             self.sync();
         }
     }
-    fn receive(&mut self) {
+    fn receive(&mut self, dt: f32) {
         let Some(n) = &mut self.net else { return };
-        n.turn_left = (n.turn_left - 1.0 / 60.0).max(0.0);
+        n.turn_left = (n.turn_left - dt).max(0.0);
         for _ in 0..32 {
             let Some(text) = n.conn.next() else { break };
             let f = Fields::parse(&text);
@@ -603,7 +603,7 @@ impl ArcadeGame for Poker {
         self.clock += dt;
         self.fx.update(dt);
         self.reaction = (self.reaction - dt).max(0.0);
-        self.receive();
+        self.receive(dt);
         if self.status != Status::Running {
             return;
         }
@@ -834,12 +834,13 @@ impl ArcadeGame for Poker {
                 if v.over {
                     text(tr(S::TlHandOver), sz.x / 2.0, cy + 100.0, 18.0, TEAL);
                 } else {
+                    let mut line = tr(if self.ready() { S::PkYourTurn } else { S::PkWaiting }).to_string();
+                    // Online: the seconds left on the turn timer.
+                    if let Some(n) = self.net.as_ref().filter(|n| n.turn_left > 0.0) {
+                        let _ = write!(line, "  {:.0}s", n.turn_left.ceil());
+                    }
                     text(
-                        tr(if self.ready() {
-                            S::PkYourTurn
-                        } else {
-                            S::PkWaiting
-                        }),
+                        &line,
                         if self.portrait {
                             sz.x / 2.0
                         } else {
