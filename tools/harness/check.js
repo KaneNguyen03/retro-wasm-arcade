@@ -432,6 +432,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     // In a game: the HUD and pause sheet, then the results card, in Vietnamese.
     await d.open(baseUrl, query({ game: games[0].id }));
     await d.wake();
+    await d.frames(6);
+    await shot("game", "in a game in Vietnamese: banner, status panel, HUD");
     await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
     await d.frames(8);
     await shot("paused", "pause sheet in Vietnamese");

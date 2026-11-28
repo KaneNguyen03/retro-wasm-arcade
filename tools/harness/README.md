@@ -50,7 +50,7 @@ scrolls each row into view (on a short window the rows scroll inside the
 sheet), switches reduce motion and glow off and on (stored in localStorage),
 picks Tiếng Việt and photographs the sheet in both languages; `lobby-vi`
 reloads and photographs the lobby and profile in Vietnamese, then the first
-game's pause sheet (`-paused`) and results card (`-results`) in Vietnamese,
+game in Vietnamese (`-game`: banner, status panel, HUD), its pause sheet (`-paused`) and results card (`-results`) in Vietnamese,
 then switches back.
 
 **Back** (`back`). A tap on a game card starts it; `page.goBack()` must
