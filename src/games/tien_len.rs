@@ -161,6 +161,12 @@ fn put_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     text_scaled(s, cx, y, size, rest_of(size), color);
 }
 
+/// Centred text whose size changes from frame to frame (a pop, a card in
+/// flight): rasterised at the one size `rest`, whatever its size now.
+fn put_moving(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
+    text_scaled(s, cx, y, size, rest_of(rest), color);
+}
+
 fn put(s: &str, x: f32, y: f32, size: f32, color: Color) {
     put_center(s, x + width(s, size) / 2.0, y, size, color);
 }
@@ -802,7 +808,7 @@ fn draw_face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
     let label = rank.label();
     let em = if label.len() > 1 { 19.0 } else { 22.0 };
     let corner = f.p(-18.5, -24.5);
-    put_center(label, corner.x, corner.y, em * k, fade(tint(sc, 0.15)));
+    put_moving(label, corner.x, corner.y, em * k, 22.0, fade(tint(sc, 0.15)));
     suit_mark(&f, -21.0, -12.0, 5.2, suit, fade(sc));
     suit_mark(&f, 21.0, 34.0, 4.6, suit, fade(alpha(sc, 0.8)));
 
@@ -979,7 +985,7 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
     let s = place_name(place);
     let w = width(s, 16.0);
     let size = 16.0 * (r * 0.8 / 16.0) * if w > 25.6 { 25.6 / w } else { 1.0 };
-    put_center(s, c.x, c.y + size * 0.36, size, INK);
+    put_moving(s, c.x, c.y + size * 0.36, size, 16.0, INK);
     if place == 1 {
         art::sparkle(c + vec2(r * 0.8, -r * 0.8), r * 0.4, t * 2.0, pal::WHITE);
     }
@@ -1195,8 +1201,8 @@ impl TienLen {
             Banner::Instant(s) => (tr(S::TlInstant), BOT_COLORS[s as usize]),
         };
         let y = g.pile.y - g.pile_w * 0.95;
-        put_center(word, g.pile.x + 3.0, y + 3.0, 46.0 * k, alpha(INK, a));
-        put_center(word, g.pile.x, y, 46.0 * k, alpha(tint(col, 0.3), a));
+        put_moving(word, g.pile.x + 3.0, y + 3.0, 46.0 * k, 32.0, alpha(INK, a));
+        put_moving(word, g.pile.x, y, 46.0 * k, 32.0, alpha(tint(col, 0.3), a));
     }
 
     /// The room picker: a card per room with its bots and multiplier, and
@@ -1455,7 +1461,7 @@ impl ArcadeGame for TienLen {
         if (2.3..4.5).contains(&tau) {
             let a = ((4.5 - tau) / 0.4).min(1.0);
             let k = ease_back(((tau - 2.3) / 0.3).min(1.0));
-            label(format_args!("+{ROUND_POINTS}"), |s| put_center(s, w / 2.0, 40.0, 26.0 * k, alpha(GOLD, a)));
+            label(format_args!("+{ROUND_POINTS}"), |s| put_moving(s, w / 2.0, 40.0, 26.0 * k, 22.0, alpha(GOLD, a)));
         }
     }
 
