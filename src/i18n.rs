@@ -177,6 +177,15 @@ strings! {
     TlNormal => "NORMAL", "VỪA";
     TlHard => "HARD", "KHÓ";
     TlRanking => "Hand ranking", "Xếp hạng ván";
+    TlChooseRoom => "Choose a room", "Chọn phòng chơi";
+    TlRoomBeginner => "Beginner room", "Phòng Tập Sự";
+    TlRoomStandard => "Standard room", "Phòng Thường";
+    TlRoomMasters => "Masters room", "Phòng Cao Thủ";
+    TlRoomOnline => "Online room", "Phòng Online";
+    TlOnlineSoon => "ONLINE SOON", "SẮP CÓ ONLINE";
+    TlOnlineSoonNote => "Online tables are coming soon", "Bàn chơi online sắp ra mắt";
+    TlPointsTimes => "points", "điểm";
+    TlPracticeNote => "Practice against bots: for fun, nothing is wagered", "Luyện tập với máy: chơi vui, không cược gì";
 }
 
 /// Every UI string, both languages, for `common::preload_letters`.

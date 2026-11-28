@@ -1,7 +1,8 @@
 // Tiến lên: reads window.arcade.probe (JSON: the hand with each card's
 // spot as a fraction of the field, the PLAY and PASS buttons, and the cards
 // the HINT button would pick), taps those cards and then PLAY, or PASS when
-// the hint is to pass. While the bots think it fast-forwards.
+// the hint is to pass. While the bots think it fast-forwards. It first
+// picks the standard room in the room picker that opens every hand.
 //
 // Winning a round scores 20, so the score leaves 0 within the first rounds.
 // The check opens the game with ?seed=1, which deals the same hand every
@@ -22,6 +23,12 @@ function probe(st) {
 // One move by taps when it is the player's turn; otherwise skip ahead.
 async function move(d, i, st) {
   const p = probe(st);
+  // Every hand starts in the room picker: sit in the standard room, whose
+  // bots the unit tests play against.
+  if (p && p.phase === "rooms") {
+    await d.point(p.rooms[1][0], p.rooms[1][1], 1);
+    return;
+  }
   if (!p || p.phase !== "play" || !p.ready) {
     await d.speed(16);
     await d.frames(1);

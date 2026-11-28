@@ -149,7 +149,8 @@ seat 2, 0, 1, 3, and seat 3 still holds a black 2: units 0: +1, 1: −1 − 5,
 2: +2 + 5 + 1, 3: −2 − 1.
 
 In the arcade nothing is settled; the score is: 1st 300, 2nd 150, 3rd 60,
-4th 0, plus 20 for each round you win and 50 for each chop you make. A
+4th 0, plus 20 for each round you win and 50 for each chop you make, all
+multiplied by the room's multiplier (see "Rooms" below). A
 run ends as soon as your place is known (the bots finish the hand out of
 sight for the ranking); 1st is a win, any other place a loss.
 
@@ -157,9 +158,9 @@ sight for the ranking); 1st is a win, any other place a loss.
 
 | Level | How it plays |
 | --- | --- |
-| Easy (BIT) | the lowest card that works; leads its lowest card, alone or in a random combination; passes a quarter of the time; keeps no 2s or bombs back on purpose |
-| Normal (ECHO, and the HINT button) | splits its hand into a plan (straights, runs of pairs, sets) by four greedy splits and keeps the cheapest; plays what keeps the plan intact and sheds low cards first; passes rather than break a pair or spend a 2 early; chops a 2 when it can; plays high against a player with one card left |
-| Hard (VOLT) | Normal's plan with card counting (it knows which plays no one can still beat and treats them as sure winners); when every group but one is unbeatable it runs them out; otherwise it tries Normal's four best moves in twelve imagined deals of the unseen cards, played out by Normal bots for 20 plies, and takes the best average place |
+| Easy | the lowest card that works; leads its lowest card, alone or in a random combination; passes a quarter of the time; keeps no 2s or bombs back on purpose |
+| Normal (and the HINT button) | splits its hand into a plan (straights, runs of pairs, sets) by four greedy splits and keeps the cheapest; plays what keeps the plan intact and sheds low cards first; passes rather than break a pair or spend a 2 early; chops a 2 when it can; plays high against a player with one card left |
+| Hard | Normal's plan with card counting (it knows which plays no one can still beat and treats them as sure winners); when every group but one is unbeatable it runs them out; otherwise it tries Normal's four best moves in twelve imagined deals of the unseen cards, played out by Normal bots for 20 plies, and takes the best average place |
 
 Each choice is a function of the table, the seat and the seeded `Rng`.
 Strength, from `cargo run --release -p cards --example arena 1000` (one
@@ -180,6 +181,13 @@ a millisecond for Hard (tens of milliseconds at worst).
   ring. The three bots are robots drawn in code: ECHO (round, dish ears),
   VOLT (square, bolt antenna, scanning eye), BIT (a cube with one eye). No
   image files; nothing copies a commercial deck or card app.
+- **Rooms:** every hand starts with a room picker. Beginner room (ECHO
+  Easy, VOLT Normal, BIT Easy; points x1), Standard room (ECHO Normal,
+  VOLT Hard, BIT Easy; x2), Masters room (ECHO Hard, VOLT Hard, BIT
+  Normal; x3), and an Online room shown locked ("online soon") until the
+  server runs tables. The last room picked is remembered
+  (`tien_len.room` in localStorage). Keyboard: left and right pick, space
+  sits down.
 - **Controls:** tap or click cards to pick them (they rise), then PLAY;
   PASS; HINT picks what a Normal bot would play. Keyboard: left and right
   move a cursor, up picks, space plays, down passes. A refused play stays

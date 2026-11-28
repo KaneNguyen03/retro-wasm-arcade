@@ -35,9 +35,40 @@ pub const ROUND_POINTS: u32 = 20;
 /// Points for chopping (beating a 2 or a bomb with a bomb).
 pub const CHOP_POINTS: u32 = 50;
 
-/// The bots, by seat (seat 0 is the player). Play goes 0, 1, 2, 3: from
-/// the player to the right, the top, the left (counter-clockwise).
-const BOTS: [(&str, Level); SEATS] = [("", Level::Normal), ("ECHO", Level::Normal), ("VOLT", Level::Hard), ("BIT", Level::Easy)];
+/// The bots' names, by seat (seat 0 is the player). Play goes 0, 1, 2, 3:
+/// from the player to the right, the top, the left (counter-clockwise).
+const NAMES: [&str; SEATS] = ["", "ECHO", "VOLT", "BIT"];
+
+/// A room the player picks before each hand: who sits at the table and how
+/// much the hand's points are multiplied by. The last room, online, is
+/// shown locked until the server runs tables.
+struct Room {
+    name: S,
+    levels: [Level; SEATS],
+    mult: u32,
+    color: Color,
+}
+
+const ROOMS: [Room; 3] = [
+    Room { name: S::TlRoomBeginner, levels: [Level::Normal, Level::Easy, Level::Normal, Level::Easy], mult: 1, color: hex(0x7dff7a) },
+    Room { name: S::TlRoomStandard, levels: [Level::Normal, Level::Normal, Level::Hard, Level::Easy], mult: 2, color: hex(0x2de2c8) },
+    Room { name: S::TlRoomMasters, levels: [Level::Normal, Level::Hard, Level::Hard, Level::Normal], mult: 3, color: hex(0xff4fd8) },
+];
+/// Room cards drawn: the three bot rooms and the locked online one.
+const ROOM_CARDS: usize = ROOMS.len() + 1;
+/// Where the last room picked is kept.
+const ROOM_KEY: &str = "tien_len.room";
+
+/// The room cards' rectangles in the field.
+fn room_rects(portrait: bool) -> [Rect; ROOM_CARDS] {
+    std::array::from_fn(|i| {
+        if portrait {
+            Rect::new(20.0, 120.0 + i as f32 * 172.0, 380.0, 152.0)
+        } else {
+            Rect::new(30.0 + i as f32 * 240.0, 120.0, 220.0, 320.0)
+        }
+    })
+}
 
 // --- Timing ----------------------------------------------------------------
 
@@ -110,6 +141,8 @@ fn mix_f(a: f32, b: f32, t: f32) -> f32 {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Phase {
+    /// Picking a room.
+    Rooms,
     Deal,
     Play,
     Over,
@@ -121,6 +154,7 @@ enum Note {
     Refused(Refusal),
     PickFirst,
     NothingBeats,
+    OnlineSoon,
 }
 
 /// Something worth a big word over the table.
@@ -193,6 +227,9 @@ pub struct TienLen {
     portrait: bool,
     table: Table,
     rng: Rng,
+    /// The room of this hand (index into `ROOMS`), or the one the picker
+    /// points at before the deal.
+    room: usize,
     /// Hands dealt since the game was made: varies the deal of each run.
     runs: u64,
     phase: Phase,
@@ -236,8 +273,9 @@ impl TienLen {
             portrait: false,
             table: Table::new([CardSet::EMPTY; SEATS], Some(0), Rules { instant_wins: false, play_on: false }),
             rng: Rng::new(0),
+            room: (store_get(ROOM_KEY).max(0) as usize).min(ROOMS.len() - 1),
             runs: 0,
-            phase: Phase::Deal,
+            phase: Phase::Rooms,
             selected: CardSet::EMPTY,
             cursor: 0,
             think: 0.0,
@@ -279,7 +317,7 @@ impl TienLen {
     fn start(&mut self, seed: u64) {
         self.table = Table::deal(seed, Rules::PRACTICE);
         self.rng = Rng::new(seed ^ 0x7135_1E2A);
-        self.phase = Phase::Deal;
+        self.phase = Phase::Rooms;
         self.selected = CardSet::EMPTY;
         self.cursor = 0;
         self.think = 0.0;
@@ -301,6 +339,47 @@ impl TienLen {
 
     fn geo(&self) -> Geo {
         geo(self.portrait)
+    }
+
+    fn level(&self, seat: u8) -> Level {
+        ROOMS[self.room].levels[seat as usize]
+    }
+
+    /// The room's points multiplier.
+    fn mult(&self) -> u32 {
+        ROOMS[self.room].mult
+    }
+
+    /// Sits down in a room and deals.
+    fn enter(&mut self, room: usize) {
+        self.room = room.min(ROOMS.len() - 1);
+        store_set(ROOM_KEY, self.room as i32);
+        self.phase = Phase::Deal;
+        self.phase_age = 0.0;
+        sound::play(Sfx::Select);
+    }
+
+    fn rooms_input(&mut self, input: &Input) {
+        if input.dx != 0 && input.dx != self.last_dx {
+            self.room = (self.room as i32 + input.dx).clamp(0, ROOMS.len() as i32 - 1) as usize;
+            sound::play(Sfx::Move);
+        }
+        self.last_dx = input.dx;
+        self.last_dy = input.dy;
+        if input.action_pressed {
+            self.enter(self.room);
+            return;
+        }
+        if input.pointer_pressed {
+            match room_rects(self.portrait).iter().position(|r| r.contains(input.pointer)) {
+                Some(i) if i < ROOMS.len() => self.enter(i),
+                Some(_) => {
+                    self.note = Some((Note::OnlineSoon, 0.0));
+                    sound::play(Sfx::Back);
+                }
+                None => {}
+            }
+        }
     }
 
     fn hand(&self) -> CardSet {
@@ -429,8 +508,8 @@ impl TienLen {
             self.fx.explosion(pile, col, 30.0);
             if seat == 0 {
                 self.chops += 1;
-                self.score += CHOP_POINTS;
-                self.fx.popup(pile - vec2(0.0, 60.0), format!("+{CHOP_POINTS}"), GOLD);
+                self.score += CHOP_POINTS * self.mult();
+                self.fx.popup(pile - vec2(0.0, 60.0), format!("+{}", CHOP_POINTS * self.mult()), GOLD);
             }
         }
         if out.finished.is_some() {
@@ -441,8 +520,8 @@ impl TienLen {
             self.sweep = Some((w, -FLY));
             if w == 0 {
                 self.rounds += 1;
-                self.score += ROUND_POINTS;
-                self.fx.popup(pile + vec2(0.0, 70.0), format!("+{ROUND_POINTS}"), RAIL);
+                self.score += ROUND_POINTS * self.mult();
+                self.fx.popup(pile + vec2(0.0, 70.0), format!("+{}", ROUND_POINTS * self.mult()), RAIL);
             }
         }
         self.check_end();
@@ -466,7 +545,7 @@ impl TienLen {
             guard += 1;
         }
         let place = self.table.place(0).unwrap_or(4);
-        self.score += PLACE_POINTS[(place - 1) as usize];
+        self.score += PLACE_POINTS[(place - 1) as usize] * self.mult();
         self.status = if place == 1 { Status::Won } else { Status::Lost };
         self.phase = Phase::Over;
         self.phase_age = 0.0;
@@ -570,7 +649,7 @@ impl TienLen {
         self.think += dt;
         let seat = self.table.turn;
         if self.think >= THINK_PASS && self.pending.is_none() {
-            self.pending = Some(bot::choose(&self.table, seat, BOTS[seat as usize].1, &mut self.rng));
+            self.pending = Some(bot::choose(&self.table, seat, self.level(seat), &mut self.rng));
         }
         if let Some(m) = self.pending {
             if m == Move::Pass || self.think >= THINK {
@@ -862,7 +941,7 @@ impl TienLen {
     fn draw_seat(&self, seat: u8, t: f32) {
         let g = self.geo();
         let s = seat as usize;
-        let (name, level) = BOTS[s];
+        let (name, level) = (NAMES[s], self.level(seat));
         let col = BOT_COLORS[s];
         let turn = self.phase == Phase::Play && self.table.turn == seat && !self.table.is_over();
         let av = g.avatar[s];
@@ -1014,6 +1093,7 @@ impl TienLen {
             tr(match n {
                 Note::PickFirst => S::TlPickFirst,
                 Note::NothingBeats => S::TlNothingBeats,
+                Note::OnlineSoon => S::TlOnlineSoonNote,
                 Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
                 Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
                 Note::Refused(Refusal::MustInclude(_)) => S::TlStartLow,
@@ -1040,7 +1120,7 @@ impl TienLen {
             } else {
                 let s = self.table.turn as usize;
                 let dots = ["   ", ".  ", ".. ", "..."][(t * 3.0) as usize % 4];
-                label(format_args!("{} {}{dots}", BOTS[s].0, tr(S::TlThinking)), |l| line(l, 16.0, alpha(tint(BOT_COLORS[s], 0.2), 0.85)));
+                label(format_args!("{} {}{dots}", NAMES[s], tr(S::TlThinking)), |l| line(l, 16.0, alpha(tint(BOT_COLORS[s], 0.2), 0.85)));
             }
         }
     }
@@ -1062,6 +1142,59 @@ impl TienLen {
         text_scaled(word, g.pile.x, y, 46.0 * k, 46.0, alpha(tint(col, 0.3), a));
     }
 
+    /// The room picker: a card per room with its bots and multiplier, and
+    /// the online room locked.
+    fn draw_rooms(&self, t: f32) {
+        let g = self.geo();
+        let k = ease_out((self.phase_age / 0.4).min(1.0));
+        text_pop(tr(S::TlChooseRoom), g.size.x / 2.0, 76.0, 32.0, alpha(pal::WHITE, k));
+        for (i, r) in room_rects(self.portrait).iter().enumerate() {
+            let rise = (1.0 - ease_back(((self.phase_age - i as f32 * 0.06) / 0.35).clamp(0.0, 1.0))) * 40.0;
+            let r = Rect::new(r.x, r.y + rise, r.w, r.h);
+            let online = i >= ROOMS.len();
+            let col = if online { pal::DIM } else { ROOMS[i].color };
+            let picked = !online && i == self.room;
+            if picked {
+                art::glow(r.center(), r.w.max(r.h) * 0.75, alpha(col, 0.18 + 0.06 * (t * 3.0).sin()));
+            }
+            art::rrect(Rect::new(r.x, r.y + 5.0, r.w, r.h), 16.0, alpha(INK, 0.6));
+            art::rrect(r, 16.0, mix(INK, col, if picked { 0.9 } else { 0.45 }));
+            art::rrect_v(Rect::new(r.x + 2.5, r.y + 2.5, r.w - 5.0, r.h - 5.0), 14.0, mix(FACE_TOP, col, 0.1), INK);
+            let name = tr(if online { S::TlRoomOnline } else { ROOMS[i].name });
+            let size = 22.0f32.min(22.0 * (r.w - 28.0) / text_width(name, 22.0).max(1.0));
+            let (tx, ty) = if self.portrait { (r.x + 18.0, r.y + 36.0) } else { (r.x + 16.0, r.y + 40.0) };
+            text(name, tx, ty, size, tint(col, 0.3));
+            if online {
+                let center = if self.portrait { vec2(r.right() - 60.0, r.center().y) } else { vec2(r.center().x, r.center().y + 10.0) };
+                crate::ui::draw_icon(crate::ui::Icon::Lock, center, 34.0, pal::DIM, t);
+                let chip = tr(S::TlOnlineSoon);
+                let w = text_width(chip, 13.0) + 16.0;
+                let cy = if self.portrait { ty + 18.0 } else { r.bottom() - 46.0 };
+                art::rrect(Rect::new(tx, cy, w, 22.0), 11.0, alpha(GOLD, 0.85));
+                text(chip, tx + 8.0, cy + 16.0, 13.0, INK);
+                continue;
+            }
+            // The three bots of the room, with their levels.
+            for seat in 1..SEATS as u8 {
+                let j = seat as f32 - 1.0;
+                let p = if self.portrait { vec2(r.x + 40.0 + j * 70.0, r.y + 88.0) } else { vec2(r.x + 42.0 + j * 68.0, r.y + 130.0) };
+                draw_avatar(p, 20.0, seat, t + i as f32, false);
+                let lv = level_name(ROOMS[i].levels[seat as usize]);
+                text_center(lv, p.x, p.y + 42.0, 12.0, tint(BOT_COLORS[seat as usize], 0.4));
+            }
+            // The multiplier.
+            let m = if self.portrait { vec2(r.right() - 58.0, r.center().y + 8.0) } else { vec2(r.center().x, r.bottom() - 70.0) };
+            label(format_args!("x{}", ROOMS[i].mult), |s| text_pop(s, m.x, m.y + 12.0, 40.0, GOLD));
+            text_center(tr(S::TlPointsTimes), m.x, m.y + 36.0, 13.0, alpha(GOLD, 0.8));
+        }
+        if let Some((Note::OnlineSoon, age)) = self.note.filter(|n| n.1 < 2.6) {
+            let _ = age;
+            text_pop(tr(S::TlOnlineSoonNote), g.size.x / 2.0, g.size.y - 24.0, 18.0, GOLD);
+        } else {
+            text_pop(tr(S::TlPracticeNote), g.size.x / 2.0, g.size.y - 24.0, 15.0, alpha(pal::DIM, 0.9));
+        }
+    }
+
     fn draw_ranking(&self, t: f32) {
         if self.phase != Phase::Over {
             return;
@@ -1077,10 +1210,10 @@ impl TienLen {
         for (i, &seat) in self.table.finish.iter().enumerate() {
             let y = r.y + 72.0 + i as f32 * 36.0;
             draw_medal(vec2(r.x + 36.0, y - 6.0), 14.0 * k, i as u8 + 1, t);
-            let (name, color) = if seat == 0 { (tr(S::You), RAIL) } else { (BOTS[seat as usize].0, tint(BOT_COLORS[seat as usize], 0.3)) };
+            let (name, color) = if seat == 0 { (tr(S::You), RAIL) } else { (NAMES[seat as usize], tint(BOT_COLORS[seat as usize], 0.3)) };
             text(name, r.x + 62.0, y, 18.0, alpha(color, k));
             if seat != 0 {
-                let lv = level_name(BOTS[seat as usize].1);
+                let lv = level_name(self.level(seat));
                 text(lv, r.right() - 20.0 - text_width(lv, 13.0), y, 13.0, alpha(pal::DIM, k));
             }
         }
@@ -1153,6 +1286,7 @@ impl ArcadeGame for TienLen {
         }
         match self.phase {
             Phase::Over => {}
+            Phase::Rooms => self.rooms_input(input),
             Phase::Deal => {
                 if self.phase_age >= DEAL_TIME {
                     self.phase = Phase::Play;
@@ -1185,6 +1319,10 @@ impl ArcadeGame for TienLen {
         let t = self.clock;
         let g = self.geo();
         draw_felt(g.size, t, self.portrait);
+        if self.phase == Phase::Rooms {
+            self.draw_rooms(t);
+            return;
+        }
         for seat in 1..SEATS as u8 {
             self.draw_seat(seat, t);
         }
@@ -1286,6 +1424,7 @@ impl ArcadeGame for TienLen {
         let hand: Vec<Card> = self.hand().iter().collect();
         let slots = self.slots(hand.len());
         let phase = match self.phase {
+            Phase::Rooms => "rooms",
             Phase::Deal => "deal",
             Phase::Play => "play",
             Phase::Over => "over",
@@ -1311,7 +1450,12 @@ impl ArcadeGame for TienLen {
             }
             _ => out.push_str("null"),
         }
-        let _ = write!(out, ",\"place\":{}}}", self.table.place(0).unwrap_or(0));
+        out.push_str(",\"rooms\":[");
+        for (i, r) in room_rects(self.portrait).iter().enumerate() {
+            let (x, y) = frac(r.center());
+            let _ = write!(out, "{}[{x:.4},{y:.4}]", if i > 0 { "," } else { "" });
+        }
+        let _ = write!(out, "],\"room\":{},\"place\":{}}}", self.room, self.table.place(0).unwrap_or(0));
     }
 }
 
@@ -1323,9 +1467,12 @@ mod tests {
         CardSet::parse(s).unwrap()
     }
 
+    /// A game dealt from `seed` in the standard room (the bots the browser
+    /// check meets).
     fn game(seed: u64) -> TienLen {
         let mut g = TienLen::new();
         g.start(seed);
+        g.enter(1);
         g
     }
 
@@ -1537,7 +1684,7 @@ mod tests {
             assert!(g.table.is_over(), "the whole table is ranked");
             let place = g.table.place(0).unwrap();
             assert_eq!(g.status == Status::Won, place == 1, "seed {seed}");
-            let expected = PLACE_POINTS[place as usize - 1] + g.rounds * ROUND_POINTS + g.chops * CHOP_POINTS;
+            let expected = (PLACE_POINTS[place as usize - 1] + g.rounds * ROUND_POINTS + g.chops * CHOP_POINTS) * g.mult();
             assert_eq!(g.score, expected, "seed {seed}");
             let before = g.score;
             idle(&mut g, 200);
@@ -1556,7 +1703,7 @@ mod tests {
         tap(&mut g, p);
         until_turn(&mut g);
         assert_eq!(g.rounds, 1);
-        assert_eq!(g.score, ROUND_POINTS);
+        assert_eq!(g.score, ROUND_POINTS * g.mult());
         assert!(g.table.trick.is_none(), "the player leads the next round");
     }
 
@@ -1571,7 +1718,7 @@ mod tests {
         tap(&mut g, p);
         assert_eq!(g.chops, 1);
         // Seats 2 and 3 had passed and seat 1 is out: the round is won too.
-        assert_eq!(g.score, CHOP_POINTS + ROUND_POINTS);
+        assert_eq!(g.score, (CHOP_POINTS + ROUND_POINTS) * g.mult());
         assert!(matches!(g.banner, Some((Banner::Chop(0), _))));
     }
 
@@ -1583,7 +1730,7 @@ mod tests {
         let p = g.geo().play.center();
         tap(&mut g, p);
         assert_eq!(g.status, Status::Won);
-        assert_eq!(g.score, PLACE_POINTS[0]);
+        assert_eq!(g.score, PLACE_POINTS[0] * g.mult());
 
         let mut g = rigged(["3s 5c", "2h", "2d", "2c"], Some(1), Rules { instant_wins: false, play_on: false });
         play_out(&mut g, passive);
@@ -1686,5 +1833,49 @@ mod tests {
             (g.table.finish.clone(), g.score)
         };
         assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn a_hand_starts_with_the_room_picker_and_a_tap_deals() {
+        for portrait in [false, true] {
+            let mut g = TienLen::new();
+            g.layout(portrait);
+            g.reset();
+            assert_eq!(g.phase, Phase::Rooms);
+            idle(&mut g, 60);
+            assert_eq!(g.phase, Phase::Rooms, "nothing deals until a room is picked");
+            let rects = room_rects(portrait);
+            // The online room is locked.
+            tap(&mut g, rects[ROOMS.len()].center());
+            assert_eq!(g.phase, Phase::Rooms);
+            assert_eq!(g.note.map(|n| n.0), Some(Note::OnlineSoon));
+            tap(&mut g, rects[2].center());
+            assert_eq!((g.phase, g.room, g.mult()), (Phase::Deal, 2, 3));
+            assert_eq!(g.level(1), Level::Hard);
+        }
+    }
+
+    #[test]
+    fn the_keyboard_picks_a_room() {
+        let mut g = TienLen::new();
+        g.reset();
+        step(&mut g, &Input { dx: -1, ..Input::default() });
+        step(&mut g, &Input::default());
+        step(&mut g, &Input { dx: -1, ..Input::default() });
+        assert_eq!(g.room, 0);
+        step(&mut g, &Input { dx: 1, ..Input::default() });
+        assert_eq!(g.room, 1);
+        step(&mut g, &Input { action_pressed: true, ..Input::default() });
+        assert_eq!(g.phase, Phase::Deal);
+    }
+
+    #[test]
+    fn room_cards_fit_the_field() {
+        for portrait in [false, true] {
+            let size = geo(portrait).size;
+            for r in room_rects(portrait) {
+                assert!(r.x >= 0.0 && r.right() <= size.x && r.bottom() <= size.y - 40.0, "{r:?}");
+            }
+        }
     }
 }
