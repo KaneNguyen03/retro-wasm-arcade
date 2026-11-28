@@ -216,3 +216,14 @@ you change them:
 - `Game::settlement() -> Option<Settlement>`: whole units of the stake,
   zero-sum, `None` until the hand is over.
 - `bot::choose(table, seat, level, rng)` to fill empty or dropped seats.
+
+## Trap: new Vietnamese letters
+
+Every size of the fallback font (Chakra Petch) rasterises every non-ASCII
+letter used by any UI string (`common::preload_letters`). The first draft
+of the Tiến lên strings added twelve new letters (Ỏ, Ý, ủ, ỳ, ...) and the
+font atlas then overflowed the GPU's texture limit on the browser check's
+reload screen (`WebGL: texImage2D: width or height out of range`). The
+strings were reworded to use only letters already in the table ("Qua"
+rather than "Bỏ", "Mách nước" rather than "Gợi ý"). Check new strings
+the same way before adding them.

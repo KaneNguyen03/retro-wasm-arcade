@@ -521,7 +521,7 @@ impl TienLen {
             if w == 0 {
                 self.rounds += 1;
                 self.score += ROUND_POINTS * self.mult();
-                self.fx.popup(pile + vec2(0.0, 70.0), format!("+{}", ROUND_POINTS * self.mult()), RAIL);
+                self.fx.popup(pile + vec2(0.0, self.geo().pile_w * 1.25), format!("+{}", ROUND_POINTS * self.mult()), RAIL);
             }
         }
         self.check_end();
