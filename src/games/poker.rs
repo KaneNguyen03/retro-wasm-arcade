@@ -354,7 +354,7 @@ impl Poker {
         if let Some(n) = &self.net {
             // The table's own buttons: a row at the bottom in portrait; in
             // landscape (little height) a row of small ones in the header.
-            let w = if p { (sz.x - 48.0) / 3.0 } else { 150.0 };
+            let w = if p { (sz.x - 48.0) / 3.0 } else { 130.0 };
             for (i, (a, s)) in [
                 (Action::Share, S::TlShare),
                 (Action::React, S::TlReactNice),
@@ -665,7 +665,7 @@ impl ArcadeGame for Poker {
         }
     }
     fn draw(&self) {
-        TEXT_SCALE.with(|t| t.set(if self.portrait { 1.0 } else { 1.3 }));
+        TEXT_SCALE.with(|t| t.set(if self.portrait { 1.0 } else { 1.5 }));
         let sz = self.size();
         art::vgrad(0.0, 0.0, sz.x, sz.y, INK, hex(0x142b42));
         for i in 0..16 {
@@ -673,7 +673,8 @@ impl ArcadeGame for Poker {
             art::rect(x, 50.0, 1.0, sz.y - 100.0, alpha(TEAL, 0.04));
         }
         text("POKER", sz.x / 2.0, 38.0, 28.0, TEAL);
-        text(tr(S::PkPractice), sz.x / 2.0, 64.0, 16.0, pal::WHITE);
+        // 14 x 1.5 in landscape: clear of the header buttons at online tables.
+        text(tr(S::PkPractice), sz.x / 2.0, 64.0, 14.0, pal::WHITE);
         if self.screen != Screen::Table {
             text(
                 tr(S::PkRules),
