@@ -137,6 +137,39 @@ fn mix_f(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t.clamp(0.0, 1.0)
 }
 
+// --- Text --------------------------------------------------------------------
+
+/// The only sizes this game rasterises text at, in field units. Every size
+/// rasterised fills the shared font atlas with a whole alphabet (and
+/// `text_width` rasterises too), and at a phone's small field scale a
+/// dozen sizes overflowed the GPU's texture limit; so all text is drawn
+/// from the nearest of these and scaled.
+const RASTER: [f32; 4] = [12.0, 16.0, 22.0, 32.0];
+
+fn rest_of(size: f32) -> f32 {
+    RASTER.iter().copied().min_by(|a, b| (size / a).ln().abs().total_cmp(&(size / b).ln().abs())).unwrap_or(16.0)
+}
+
+fn width(s: &str, size: f32) -> f32 {
+    let r = rest_of(size);
+    text_width(s, r) * size / r
+}
+
+fn put_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
+    text_scaled(s, cx, y, size, rest_of(size), color);
+}
+
+fn put(s: &str, x: f32, y: f32, size: f32, color: Color) {
+    put_center(s, x + width(s, size) / 2.0, y, size, color);
+}
+
+/// Centred, with a dark drop shadow.
+fn put_pop(s: &str, cx: f32, y: f32, size: f32, color: Color) {
+    let d = (size * 0.07).max(1.0);
+    put_center(s, cx + d, y + d, size, alpha(INK, color.a * 0.85));
+    put_center(s, cx, y, size, color);
+}
+
 // --- State -----------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -739,14 +772,11 @@ fn draw_face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
     f.rect(-22.0, -42.5, 44.0, 1.2, fade(alpha(pal::WHITE, 0.16)));
 
     // Corner: rank, and the suit under it; the suit again bottom right.
-    // The rank is rasterised for a few resting sizes only, so cards that
-    // grow in flight do not fill the font atlas with every size between.
     let rank = card.rank();
     let label = rank.label();
     let em = if label.len() > 1 { 19.0 } else { 22.0 };
-    let rest = em * ((k * 4.0).round() / 4.0).max(0.25);
     let corner = f.p(-18.5, -24.5);
-    text_scaled(label, corner.x, corner.y, em * k, rest, fade(tint(sc, 0.15)));
+    put_center(label, corner.x, corner.y, em * k, fade(tint(sc, 0.15)));
     suit_mark(&f, -21.0, -12.0, 5.2, suit, fade(sc));
     suit_mark(&f, 21.0, 34.0, 4.6, suit, fade(alpha(sc, 0.8)));
 
@@ -900,8 +930,8 @@ fn draw_button(r: Rect, label: &str, color: Color, enabled: bool, primary: bool)
     }
     let ink = if primary && enabled { INK } else { tint(c, 0.35) };
     let base = (r.h * 0.38).min(24.0);
-    let size = base.min(base * (r.w - 16.0) / text_width(label, base).max(1.0));
-    text_center(label, r.center().x, r.center().y + size * 0.36, size, alpha(ink, if enabled { 1.0 } else { 0.6 }));
+    let size = base.min(base * (r.w - 16.0) / width(label, base).max(1.0));
+    put_center(label, r.center().x, r.center().y + size * 0.36, size, alpha(ink, if enabled { 1.0 } else { 0.6 }));
 }
 
 /// A finishing medal: gold, silver, bronze, or a plain disc for 4th.
@@ -921,9 +951,9 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
     art::disc(c - vec2(r * 0.3, r * 0.3), r * 0.35, alpha(pal::WHITE, 0.3));
     // Rasterised at a fixed size and scaled, as the medal pops in.
     let s = place_name(place);
-    let w = text_width(s, 16.0);
+    let w = width(s, 16.0);
     let size = 16.0 * (r * 0.8 / 16.0) * if w > 25.6 { 25.6 / w } else { 1.0 };
-    text_scaled(s, c.x, c.y + size * 0.36, size, 16.0, INK);
+    put_center(s, c.x, c.y + size * 0.36, size, INK);
     if place == 1 {
         art::sparkle(c + vec2(r * 0.8, -r * 0.8), r * 0.4, t * 2.0, pal::WHITE);
     }
@@ -952,11 +982,11 @@ impl TienLen {
         draw_avatar(av, 26.0, seat, t, turn);
         // Name and level under the face.
         let ny = av.y + 46.0;
-        text_center(name, av.x, ny, 17.0, tint(col, 0.3));
+        put_center(name, av.x, ny, 17.0, tint(col, 0.3));
         let lv = level_name(level);
-        let lw = text_width(lv, 11.0) + 12.0;
+        let lw = width(lv, 11.0) + 12.0;
         art::rrect(Rect::new(av.x - lw / 2.0, ny + 5.0, lw, 16.0), 8.0, alpha(col, 0.25));
-        text_center(lv, av.x, ny + 17.0, 11.0, tint(col, 0.5));
+        put_center(lv, av.x, ny + 17.0, 11.0, tint(col, 0.5));
 
         // Cards left: a small fan of backs and the count; or the medal.
         let fan = g.fan[s];
@@ -973,15 +1003,15 @@ impl TienLen {
             let badge = fan + vec2(g.back_w * 0.5 + 14.0, g.back_w * 0.55);
             art::disc(badge, 13.0, INK);
             art::ring(badge, 13.0, 2.0, col);
-            label(format_args!("{n}"), |s| text_center(s, badge.x, badge.y + 5.5, 15.0, pal::WHITE));
+            label(format_args!("{n}"), |s| put_center(s, badge.x, badge.y + 5.5, 15.0, pal::WHITE));
         }
         if self.phase == Phase::Play && self.table.passed[s] && self.table.trick.is_some() {
             let p = av + vec2(0.0, -40.0);
             let word = tr(S::TlPassed);
-            let w = text_width(word, 13.0) + 14.0;
+            let w = width(word, 13.0) + 14.0;
             art::rrect(Rect::new(p.x - w / 2.0, p.y - 11.0, w, 20.0), 10.0, alpha(INK, 0.85));
             art::rrect(Rect::new(p.x - w / 2.0 + 1.5, p.y - 9.5, w - 3.0, 17.0), 8.5, alpha(pal::DIM, 0.45));
-            text_center(word, p.x, p.y + 4.5, 13.0, pal::WHITE);
+            put_center(word, p.x, p.y + 4.5, 13.0, pal::WHITE);
         }
     }
 
@@ -1102,8 +1132,8 @@ impl TienLen {
             })
         });
         let line = |s: &str, size: f32, color: Color| {
-            let size = size.min(size * room / text_width(s, size).max(1.0));
-            text_pop(s, cx, g.note_y, size, color);
+            let size = size.min(size * room / width(s, size).max(1.0));
+            put_pop(s, cx, g.note_y, size, color);
         };
         if let Some(s) = note {
             line(s, 18.0, pal::RED);
@@ -1138,8 +1168,8 @@ impl TienLen {
             Banner::Instant(s) => (tr(S::TlInstant), BOT_COLORS[s as usize]),
         };
         let y = g.pile.y - g.pile_w * 0.95;
-        text_scaled(word, g.pile.x + 3.0, y + 3.0, 46.0 * k, 46.0, alpha(INK, a));
-        text_scaled(word, g.pile.x, y, 46.0 * k, 46.0, alpha(tint(col, 0.3), a));
+        put_center(word, g.pile.x + 3.0, y + 3.0, 46.0 * k, alpha(INK, a));
+        put_center(word, g.pile.x, y, 46.0 * k, alpha(tint(col, 0.3), a));
     }
 
     /// The room picker: a card per room with its bots and multiplier, and
@@ -1147,7 +1177,7 @@ impl TienLen {
     fn draw_rooms(&self, t: f32) {
         let g = self.geo();
         let k = ease_out((self.phase_age / 0.4).min(1.0));
-        text_pop(tr(S::TlChooseRoom), g.size.x / 2.0, 76.0, 32.0, alpha(pal::WHITE, k));
+        put_pop(tr(S::TlChooseRoom), g.size.x / 2.0, 76.0, 32.0, alpha(pal::WHITE, k));
         for (i, r) in room_rects(self.portrait).iter().enumerate() {
             let rise = (1.0 - ease_back(((self.phase_age - i as f32 * 0.06) / 0.35).clamp(0.0, 1.0))) * 40.0;
             let r = Rect::new(r.x, r.y + rise, r.w, r.h);
@@ -1161,17 +1191,17 @@ impl TienLen {
             art::rrect(r, 16.0, mix(INK, col, if picked { 0.9 } else { 0.45 }));
             art::rrect_v(Rect::new(r.x + 2.5, r.y + 2.5, r.w - 5.0, r.h - 5.0), 14.0, mix(FACE_TOP, col, 0.1), INK);
             let name = tr(if online { S::TlRoomOnline } else { ROOMS[i].name });
-            let size = 22.0f32.min(22.0 * (r.w - 28.0) / text_width(name, 22.0).max(1.0));
+            let size = 22.0f32.min(22.0 * (r.w - 28.0) / width(name, 22.0).max(1.0));
             let (tx, ty) = if self.portrait { (r.x + 18.0, r.y + 36.0) } else { (r.x + 16.0, r.y + 40.0) };
-            text(name, tx, ty, size, tint(col, 0.3));
+            put(name, tx, ty, size, tint(col, 0.3));
             if online {
                 let center = if self.portrait { vec2(r.right() - 60.0, r.center().y) } else { vec2(r.center().x, r.center().y + 10.0) };
                 crate::ui::draw_icon(crate::ui::Icon::Lock, center, 34.0, pal::DIM, t);
                 let chip = tr(S::TlOnlineSoon);
-                let w = text_width(chip, 13.0) + 16.0;
+                let w = width(chip, 13.0) + 16.0;
                 let cy = if self.portrait { ty + 18.0 } else { r.bottom() - 46.0 };
                 art::rrect(Rect::new(tx, cy, w, 22.0), 11.0, alpha(GOLD, 0.85));
-                text(chip, tx + 8.0, cy + 16.0, 13.0, INK);
+                put(chip, tx + 8.0, cy + 16.0, 13.0, INK);
                 continue;
             }
             // The three bots of the room, with their levels.
@@ -1180,18 +1210,18 @@ impl TienLen {
                 let p = if self.portrait { vec2(r.x + 40.0 + j * 70.0, r.y + 88.0) } else { vec2(r.x + 42.0 + j * 68.0, r.y + 130.0) };
                 draw_avatar(p, 20.0, seat, t + i as f32, false);
                 let lv = level_name(ROOMS[i].levels[seat as usize]);
-                text_center(lv, p.x, p.y + 42.0, 12.0, tint(BOT_COLORS[seat as usize], 0.4));
+                put_center(lv, p.x, p.y + 42.0, 12.0, tint(BOT_COLORS[seat as usize], 0.4));
             }
             // The multiplier.
             let m = if self.portrait { vec2(r.right() - 58.0, r.center().y + 8.0) } else { vec2(r.center().x, r.bottom() - 70.0) };
-            label(format_args!("x{}", ROOMS[i].mult), |s| text_pop(s, m.x, m.y + 12.0, 40.0, GOLD));
-            text_center(tr(S::TlPointsTimes), m.x, m.y + 36.0, 13.0, alpha(GOLD, 0.8));
+            label(format_args!("x{}", ROOMS[i].mult), |s| put_pop(s, m.x, m.y + 12.0, 40.0, GOLD));
+            put_center(tr(S::TlPointsTimes), m.x, m.y + 36.0, 13.0, alpha(GOLD, 0.8));
         }
         if let Some((Note::OnlineSoon, age)) = self.note.filter(|n| n.1 < 2.6) {
             let _ = age;
-            text_pop(tr(S::TlOnlineSoonNote), g.size.x / 2.0, g.size.y - 24.0, 18.0, GOLD);
+            put_pop(tr(S::TlOnlineSoonNote), g.size.x / 2.0, g.size.y - 24.0, 18.0, GOLD);
         } else {
-            text_pop(tr(S::TlPracticeNote), g.size.x / 2.0, g.size.y - 24.0, 15.0, alpha(pal::DIM, 0.9));
+            put_pop(tr(S::TlPracticeNote), g.size.x / 2.0, g.size.y - 24.0, 15.0, alpha(pal::DIM, 0.9));
         }
     }
 
@@ -1206,15 +1236,15 @@ impl TienLen {
         art::rrect(Rect::new(r.x, r.y + 5.0, r.w, r.h), 16.0, alpha(INK, 0.6 * k));
         art::rrect(r, 16.0, alpha(mix(RAIL, INK, 0.4), k));
         art::rrect_v(Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0), 14.0, alpha(FACE_TOP, 0.97 * k), alpha(INK, 0.97 * k));
-        text_center(tr(S::TlRanking), r.center().x, r.y + 34.0, 20.0, alpha(pal::WHITE, k));
+        put_center(tr(S::TlRanking), r.center().x, r.y + 34.0, 20.0, alpha(pal::WHITE, k));
         for (i, &seat) in self.table.finish.iter().enumerate() {
             let y = r.y + 72.0 + i as f32 * 36.0;
             draw_medal(vec2(r.x + 36.0, y - 6.0), 14.0 * k, i as u8 + 1, t);
             let (name, color) = if seat == 0 { (tr(S::You), RAIL) } else { (NAMES[seat as usize], tint(BOT_COLORS[seat as usize], 0.3)) };
-            text(name, r.x + 62.0, y, 18.0, alpha(color, k));
+            put(name, r.x + 62.0, y, 18.0, alpha(color, k));
             if seat != 0 {
                 let lv = level_name(self.level(seat));
-                text(lv, r.right() - 20.0 - text_width(lv, 13.0), y, 13.0, alpha(pal::DIM, k));
+                put(lv, r.right() - 20.0 - width(lv, 13.0), y, 13.0, alpha(pal::DIM, k));
             }
         }
     }
@@ -1398,7 +1428,7 @@ impl ArcadeGame for TienLen {
         if (2.3..4.5).contains(&tau) {
             let a = ((4.5 - tau) / 0.4).min(1.0);
             let k = ease_back(((tau - 2.3) / 0.3).min(1.0));
-            label(format_args!("+{ROUND_POINTS}"), |s| text_scaled(s, w / 2.0, 40.0, 26.0 * k, 26.0, alpha(GOLD, a)));
+            label(format_args!("+{ROUND_POINTS}"), |s| put_center(s, w / 2.0, 40.0, 26.0 * k, alpha(GOLD, a)));
         }
     }
 
