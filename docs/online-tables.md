@@ -11,9 +11,10 @@ game's side), `web/arcade_tables.js` (the WebSocket plugin). It builds on
 the arcade server (`docs/backend.md`: accounts, coins, escrow) and on the
 cards crate (`docs/cards.md`).
 
-**Status:** built and tested locally only (unit tests, Durable Object tests
-in Miniflare, two browser pages against a local `wrangler dev`). Nothing is
-deployed. Coins are off (`TABLE_STAKES = "off"`): tables are practice
+**Status:** the PoC is deployed (Worker
+`https://neon-arcade-api-poc.nguyenxuankha5371.workers.dev`, page
+`https://poc.neon-arcade-f2w.pages.dev`, D1 `neon-arcade-poc`); production
+tables are not deployed yet. Coins are off (`TABLE_STAKES = "off"`): tables are practice
 tables until the owner turns stakes on after the security review.
 
 ## What Cloudflare's free plan allows
@@ -316,9 +317,8 @@ cd server && npm ci
 
 # 2. The PoC's database.
 npx wrangler login                                  # or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID in the environment
-npx wrangler d1 create neon-arcade-poc              # prints database_id = "<uuid>"
-# put that id in server/wrangler.toml under [[env.poc.d1_databases]],
-# replacing 00000000-0000-0000-0000-00000000p0c0
+# (done once: neon-arcade-poc, id 839de117-4d97-4582-8dda-9686c3588a28, already in
+#  server/wrangler.toml under [[env.poc.d1_databases]])
 npx wrangler d1 migrations apply DB --remote --env poc
 
 # 3. The PoC's Worker (and its two Durable Object classes).
@@ -326,8 +326,8 @@ npx wrangler deploy --env poc                       # prints https://neon-arcade
 curl https://neon-arcade-api-poc.<subdomain>.workers.dev/v1/health    # {"ok":true}
 cd ..
 
-# 4. The PoC's page: set POC_API_BASE in web/arcade_net.js to that URL
-#    (it is used only on poc.neon-arcade-f2w.pages.dev, never on the live site),
+# 4. The PoC's page (POC_API_BASE in web/arcade_net.js is already that URL;
+#    it is used only on poc.neon-arcade-f2w.pages.dev, never on the live site):
 #    build, and upload to the "poc" preview branch of the Pages project.
 trunk build --release
 npx --prefix server wrangler pages deploy dist --project-name neon-arcade --branch poc

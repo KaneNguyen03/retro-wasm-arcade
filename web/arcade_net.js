@@ -46,7 +46,7 @@
   // The proof-of-concept server (docs/online-tables.md, "PoC"), used only by
   // the Pages preview at https://poc.neon-arcade-f2w.pages.dev, never by the
   // live site: "https://neon-arcade-api-poc.<subdomain>.workers.dev".
-  var POC_API_BASE = "";
+  var POC_API_BASE = "https://neon-arcade-api-poc.nguyenxuankha5371.workers.dev";
   var POC_HOST = "poc.neon-arcade-f2w.pages.dev";
 
   var PREFIX = "retro-wasm-arcade:";

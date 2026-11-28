@@ -67,8 +67,8 @@ workers_dev = true
 [[env.poc.d1_databases]]
 binding = "DB"
 database_name = "neon-arcade-poc"
-# Placeholder: `npx wrangler d1 create neon-arcade-poc` prints the real id.
-database_id = "00000000-0000-0000-0000-00000000p0c0"
+# The PoC database (created with `npx wrangler d1 create neon-arcade-poc`).
+database_id = "839de117-4d97-4582-8dda-9686c3588a28"
 migrations_dir = "migrations"
 
 [env.poc.vars]
