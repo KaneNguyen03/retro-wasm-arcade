@@ -139,9 +139,16 @@ shapes) and what has not (real GPUs, real phones, iOS Safari).
 
 ## Screenshots
 
-`docs/screenshots/` was retaken for the new lobby UI on 2026-11-27 from the
-browser check's run on the UI branch (headless Chromium, SwiftShader,
-`?glow=1`). The polish-pass and art-pass sets are in git history.
+`docs/screenshots/` was retaken for the UX audit fixes on 2026-11-28 from
+the full browser check on PR #9 (headless Chromium, SwiftShader,
+`?glow=1`, `?api=none`). New pictures: the status panel
+(`phone-portrait-tank-siege`, `tablet-portrait-tank-siege`, in Vietnamese
+`phone-portrait-hook-miner-vi` and `phone-landscape-hook-miner-vi`), real
+phones on their side (`phone-landscape-notch-tank-siege` with emulated
+insets, `phone-landscape-small-bomb-maze` at 667x375), Tiến lên's status
+column and end reason (`phone-landscape-tien-len`, `results-tien-len`)
+and the pause after Back (`phone-portrait-back-paused`). The earlier sets
+are in git history.
 
 ## Traps
 
