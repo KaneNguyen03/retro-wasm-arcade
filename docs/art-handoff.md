@@ -222,11 +222,19 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   card the HUD's restart and pause are dimmed and off. The touch pad is
   sized in CSS pixels (`hud::Pad::place`) and keeps clear of the safe area.
 - **Back** (browser button, Android's back gesture): `web/arcade_device.js`
-  keeps one history entry of its own on top while a run or the settings
-  sheet is up (`device::guard_back`, every frame). Back in a run pauses;
-  Back on the pause sheet or results card goes to the lobby; Back with the
-  sheet open closes it. Leaving by tap removes the entry again, so the
-  site's history is as it was.
+  keeps history entries of its own on top (`device::guard_back(depth)`,
+  every frame): two in a run, pushed right after the tap that started it,
+  one on the pause sheet, results card or settings sheet. Back in a run
+  pauses; Back on the pause sheet or results card goes to the lobby; Back
+  with the sheet open closes it. A used entry is only pushed again after a
+  tap (Resume), because Chrome lets Back skip entries pushed without a user
+  gesture. Leaving by tap removes the entries again, so the site's history
+  is as it was. A Back during a transition waits for it to end.
+- **Status in landscape**: on a phone on its side the status goes in the
+  left column above the stick, in rows down to 30 px (name and value on one
+  line); on a window too short even for that (740x300 under the browser's
+  bar) the field narrows to leave a strip on its right. `hud.rs` tests this
+  with notch insets at 844x390, 667x375 and 740x300.
 - **Text sizes** (`ui::size`): `CAPTION` 12 is the floor (small print,
   chips), `LABEL` 13 for anything a player has to read, then `BODY` 15,
   `TITLE` 18, `HEAD` 24, `HERO` 30. `ui::fit` never shrinks under 11;
