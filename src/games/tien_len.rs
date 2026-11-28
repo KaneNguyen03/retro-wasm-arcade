@@ -59,11 +59,13 @@ const ROOM_CARDS: usize = ROOMS.len() + 1;
 /// Where the last room picked is kept.
 const ROOM_KEY: &str = "tien_len.room";
 
-/// The room cards' rectangles in the field.
+/// The room cards' rectangles in the field. The middle of the field falls
+/// between two cards in both orientations, so a stray tap there (the
+/// browser check's first tap wakes audio there) picks no room.
 fn room_rects(portrait: bool) -> [Rect; ROOM_CARDS] {
     std::array::from_fn(|i| {
         if portrait {
-            Rect::new(20.0, 120.0 + i as f32 * 172.0, 380.0, 152.0)
+            Rect::new(20.0, [110.0, 270.0, 450.0, 610.0][i], 380.0, 150.0)
         } else {
             Rect::new(30.0 + i as f32 * 240.0, 120.0, 220.0, 320.0)
         }
@@ -1940,6 +1942,7 @@ mod tests {
     fn room_cards_fit_the_field() {
         for portrait in [false, true] {
             let size = geo(portrait).size;
+            assert!(room_rects(portrait).iter().all(|r| !r.contains(size / 2.0)), "the middle is between cards");
             for r in room_rects(portrait) {
                 assert!(r.x >= 0.0 && r.right() <= size.x && r.bottom() <= size.y - 40.0, "{r:?}");
             }
