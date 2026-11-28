@@ -36,8 +36,8 @@ export interface Flow {
 export interface Limits {
   /** What may still move from `from` to `to` (both caps, today and this week). */
   pair(from: string, to: string): number;
-  /** What `account` may still win in private rooms today; Infinity in public rooms. */
-  privateWin(account: string): number;
+  /** What `account` may still win at tables today. */
+  tableWin(account: string): number;
 }
 
 export interface Payouts {
@@ -49,7 +49,7 @@ export interface Payouts {
   cut: [string, string][];
 }
 
-export const NO_LIMITS: Limits = { pair: () => Infinity, privateWin: () => Infinity };
+export const NO_LIMITS: Limits = { pair: () => Infinity, tableWin: () => Infinity };
 
 /** Splits `total` in proportion to `weights` into whole numbers that add up to it exactly. */
 export function apportion(total: number, weights: number[]): number[] {
@@ -110,11 +110,11 @@ export function payouts(units: number[], unit: number, staked: StakedSeat[], lim
       }
     }
   }
-  // The private-room cap on each winner, scaled down over their payers.
+  // The daily win cap on each winner, scaled down over their payers.
   for (let j = 0; j < staked.length; j++) {
     const incoming = flows.reduce((sum, row) => sum + row[j], 0);
     if (incoming === 0) continue;
-    const room = Math.max(0, limits.privateWin(staked[j].account));
+    const room = Math.max(0, limits.tableWin(staked[j].account));
     if (incoming > room) {
       for (let i = 0; i < staked.length; i++) {
         if (flows[i][j] > 0) {

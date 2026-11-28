@@ -48,7 +48,7 @@ describe("payouts", () => {
       units.push(-sum(units));
       const holds = [10 + rnd(200), 10 + rnd(200), 10 + rnd(200), 10 + rnd(200)];
       const staked = ["a", "b", "c", "d"].map((account, seat) => ({ seat, account, hold: holds[seat] })).filter(() => rnd(4) > 0);
-      const r = payouts(units, 1 + rnd(20), staked, { pair: () => rnd(300), privateWin: () => (rnd(2) ? Infinity : rnd(500)) });
+      const r = payouts(units, 1 + rnd(20), staked, { pair: () => rnd(300), tableWin: () => (rnd(2) ? Infinity : rnd(500)) });
       expect(sum(r.payouts.map((p) => p.amount))).toBe(sum(staked.map((s) => s.hold)));
       for (const p of r.payouts) expect(p.amount).toBeGreaterThanOrEqual(0);
       // Nobody gains when the rules say they lost, nor loses when they won.
@@ -62,7 +62,7 @@ describe("payouts", () => {
   it("the pair cap and the private-room cap cut flows and say so", () => {
     const r = payouts([2, 1, -1, -2], 10, seats("a", "b", "c", "d"), {
       pair: (from, to) => (from === "d" && to === "a" ? 5 : Infinity),
-      privateWin: (a) => (a === "b" ? 4 : Infinity),
+      tableWin: (a) => (a === "b" ? 4 : Infinity),
     });
     const flow = (f: string, t: string) => r.flows.find((x) => x.from === f && x.to === t)?.amount ?? 0;
     expect(flow("d", "a")).toBe(5);

@@ -273,7 +273,7 @@ between people who talk; the caps above bound what collusion can move.
   bots and unstaked seats left out, caps; 2,000 random settlements.
 - `server/test/escrow.test.ts`: a failing statement rolls back the whole
   settlement; settle once; the pair cap stops a puppet feeding a main
-  account at 200 a day and flags it; the private-room cap holds against six
+  account at 200 a day and flags it; the daily win cap holds against six
   puppets; who may stake.
 - `server/test/tables.test.ts` (Miniflare, the Durable Objects for real):
   quick join puts four at one table and a fifth at another; bots fill after

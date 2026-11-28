@@ -115,7 +115,7 @@ async function limitsNow(db: D1Database, accounts: string[], now: number): Promi
       const roomIn = (period: string, cap: number) => cap - dir * (net.get(`${period}|${a}|${b}`) ?? 0);
       return Math.min(roomIn(day, STAKE_RULES.pairPerDay), roomIn(week, STAKE_RULES.pairPerWeek));
     },
-    privateWin(account) {
+    tableWin(account) {
       return STAKE_RULES.tableWinPerDay - (won.get(account) ?? 0);
     },
   };
