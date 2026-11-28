@@ -1,0 +1,438 @@
+//! The Tiến lên rules of the `cards` crate behind a small C-like interface,
+//! compiled to `wasm32-unknown-unknown` and loaded by the online tables'
+//! Durable Object (`server/src/tables/rules.ts`). The server runs these
+//! rules, not a TypeScript copy: it deals, checks every move, applies it,
+//! plays the bots and settles with exactly the code the browser game uses.
+//!
+//! Numbers only cross the boundary: a set of cards is its 52-bit mask as an
+//! `f64` (exact: below 2^53), a seed is two `u32` halves, and the larger
+//! answers (a table's state, the legal moves) are JSON written into one
+//! output buffer that the host reads from memory (`tl_out_ptr`, and the
+//! length the call returned).
+//!
+//! Tables live in a slot list inside the module, addressed by handle. A
+//! host that loses its instance (a Durable Object that hibernated) builds
+//! the table again from the seed and the moves it stored: the same seed and
+//! the same moves give the same table.
+//!
+//! Refusal codes (negative returns): 1 hand over, 2 not your turn, 3 not in
+//! hand, 4 not a combination, 5 must include the lowest card, 6 does not
+//! beat, 7 cannot pass the lead, 9 no such table, 10 bad input.
+
+use cards::bot::{self, Level};
+use cards::card::deal;
+use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, Table, HAND, SEATS};
+use cards::{CardSet, Game, Rng};
+use std::cell::RefCell;
+use std::fmt::Write;
+
+/// Bumped when the interface changes; `rules.ts` checks it.
+pub const ABI_VERSION: u32 = 1;
+
+const NO_TABLE: i32 = -9;
+const BAD_INPUT: i32 = -10;
+
+thread_local! {
+    static TABLES: RefCell<Vec<Option<Table>>> = const { RefCell::new(Vec::new()) };
+    static OUT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn refusal_code(r: Refusal) -> i32 {
+    match r {
+        Refusal::HandOver => 1,
+        Refusal::NotYourTurn => 2,
+        Refusal::NotInHand => 3,
+        Refusal::NotACombination => 4,
+        Refusal::MustInclude(_) => 5,
+        Refusal::DoesNotBeat => 6,
+        Refusal::CannotPassLead => 7,
+    }
+}
+
+/// An accepted move as a non-negative number: bit 0 always set, bit 1 a
+/// chop, bit 2 the hand is over, bit 3 a round was won, bits 4..8 the place
+/// the mover finished in (0 for none), bits 8..12 the round's winner.
+pub fn outcome_code(o: Outcome) -> i32 {
+    let mut v = 1;
+    if o.chop {
+        v |= 2;
+    }
+    if o.hand_over {
+        v |= 4;
+    }
+    if let Some(w) = o.round_won_by {
+        v |= 8 | (w as i32) << 8;
+    }
+    if let Some(p) = o.finished {
+        v |= (p as i32) << 4;
+    }
+    v
+}
+
+/// A card mask from the host, or `None` for anything that is not a whole
+/// number of the 52-card deck.
+fn cards_of(mask: f64) -> Option<CardSet> {
+    if !(0.0..=((1u64 << 52) - 1) as f64).contains(&mask) || mask.fract() != 0.0 {
+        return None;
+    }
+    Some(CardSet(mask as u64))
+}
+
+fn level_of(level: u32) -> Level {
+    match level {
+        0 => Level::Easy,
+        1 => Level::Normal,
+        _ => Level::Hard,
+    }
+}
+
+fn seed_of(hi: u32, lo: u32) -> u64 {
+    (hi as u64) << 32 | lo as u64
+}
+
+fn with_table<R>(h: u32, f: impl FnOnce(&mut Table) -> R) -> Option<R> {
+    TABLES.with(|t| t.borrow_mut().get_mut(h as usize).and_then(|s| s.as_mut()).map(f))
+}
+
+fn set_out(s: String) -> u32 {
+    let len = s.len() as u32;
+    OUT.with(|o| *o.borrow_mut() = s);
+    len
+}
+
+/// The table of one hand from a seed. `starter` is the seat that won the
+/// previous hand at this table (it leads anything), or -1 for the first hand,
+/// which the holder of the 3♠ leads with that card. Online rules
+/// (`Rules::default()`): an outright win ends the hand at once.
+pub fn new_table(seed: u64, starter: i32) -> Table {
+    let hands = deal(&mut Rng::new(seed), SEATS, HAND);
+    let starter = (0..SEATS as i32).contains(&starter).then_some(starter as u8);
+    Table::new([hands[0], hands[1], hands[2], hands[3]], starter, Rules::default())
+}
+
+/// A move from the host: -1 is a pass, else a card mask.
+fn move_of(cards: f64) -> Option<Move> {
+    if cards == -1.0 {
+        Some(Move::Pass)
+    } else {
+        cards_of(cards).map(Move::Play)
+    }
+}
+
+pub fn move_value(m: Move) -> f64 {
+    match m {
+        Move::Pass => -1.0,
+        Move::Play(c) => c.0 as f64,
+    }
+}
+
+/// The bot's move for `seat` with its own seeded generator: a function of
+/// the table, the level and the seed only.
+pub fn bot_move(t: &Table, seat: u8, level: u32, seed: u64) -> Move {
+    bot::choose(t, seat, level_of(level), &mut Rng::new(seed))
+}
+
+fn kind_name(k: Kind) -> &'static str {
+    match k {
+        Kind::Single => "single",
+        Kind::Pair => "pair",
+        Kind::Triple => "triple",
+        Kind::Quad => "quad",
+        Kind::Straight => "straight",
+        Kind::Pairs => "pairs",
+    }
+}
+
+fn instant_name(i: Instant) -> &'static str {
+    match i {
+        Instant::FourThrees => "four_threes",
+        Instant::SixPairs => "six_pairs",
+        Instant::FivePairs => "five_pairs",
+        Instant::FourTwos => "four_twos",
+        Instant::Dragon => "dragon",
+    }
+}
+
+fn list<T: std::fmt::Display>(out: &mut String, items: impl IntoIterator<Item = T>) {
+    out.push('[');
+    for (i, x) in items.into_iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "{x}");
+    }
+    out.push(']');
+}
+
+/// The whole state of a table as JSON, every hand included: the server
+/// keeps it and sends each player only what that seat may see.
+pub fn view_json(t: &Table) -> String {
+    let mut o = String::with_capacity(512);
+    let _ = write!(o, "{{\"turn\":{},\"over\":{},\"hands\":", t.turn, t.is_over());
+    list(&mut o, t.hands.iter().map(|h| h.0));
+    o.push_str(",\"trick\":");
+    match t.trick {
+        Some(tr) => {
+            let _ = write!(o, "{{\"cards\":{},\"by\":{},\"kind\":\"{}\",\"len\":{},\"top\":{}}}", tr.cards.0, tr.by, kind_name(tr.combo.kind), tr.combo.len, tr.combo.top.0);
+        }
+        None => o.push_str("null"),
+    }
+    o.push_str(",\"passed\":");
+    list(&mut o, t.passed);
+    o.push_str(",\"finish\":");
+    list(&mut o, t.finish.iter());
+    match t.must_include {
+        Some(c) => {
+            let _ = write!(o, ",\"mustInclude\":{}", c.0);
+        }
+        None => o.push_str(",\"mustInclude\":null"),
+    }
+    let _ = write!(o, ",\"played\":{},\"plays\":{}", t.played.0, t.plays);
+    match t.instant {
+        Some((s, i)) => {
+            let _ = write!(o, ",\"instant\":{{\"seat\":{},\"kind\":\"{}\"}}", s, instant_name(i));
+        }
+        None => o.push_str(",\"instant\":null"),
+    }
+    match t.chain {
+        Some((a, b, v)) => {
+            let _ = write!(o, ",\"chain\":[{a},{b},{v}]");
+        }
+        None => o.push_str(",\"chain\":null"),
+    }
+    o.push_str(",\"chops\":");
+    list(&mut o, t.chops);
+    o.push_str(",\"settlement\":");
+    match t.settlement() {
+        Some(s) => list(&mut o, s.units.iter()),
+        None => o.push_str("null"),
+    }
+    o.push('}');
+    o
+}
+
+// --- The exported interface -------------------------------------------------
+
+#[no_mangle]
+pub extern "C" fn tl_abi_version() -> u32 {
+    ABI_VERSION
+}
+
+/// Where the last JSON answer is, in the module's memory.
+#[no_mangle]
+pub extern "C" fn tl_out_ptr() -> *const u8 {
+    OUT.with(|o| o.borrow().as_ptr())
+}
+
+/// Deals a hand (see [`new_table`]) and returns its handle.
+#[no_mangle]
+pub extern "C" fn tl_new(seed_hi: u32, seed_lo: u32, starter: i32) -> u32 {
+    let t = new_table(seed_of(seed_hi, seed_lo), starter);
+    TABLES.with(|tables| {
+        let mut tables = tables.borrow_mut();
+        match tables.iter().position(|s| s.is_none()) {
+            Some(i) => {
+                tables[i] = Some(t);
+                i as u32
+            }
+            None => {
+                tables.push(Some(t));
+                (tables.len() - 1) as u32
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn tl_free(h: u32) {
+    TABLES.with(|t| {
+        if let Some(slot) = t.borrow_mut().get_mut(h as usize) {
+            *slot = None;
+        }
+    });
+}
+
+/// Whether `seat` may make the move (`cards`, or -1 to pass): 0 or minus a
+/// refusal code. Changes nothing.
+#[no_mangle]
+pub extern "C" fn tl_check(h: u32, seat: u32, cards: f64) -> i32 {
+    let Some(mv) = move_of(cards) else { return BAD_INPUT };
+    if seat >= SEATS as u32 {
+        return BAD_INPUT;
+    }
+    with_table(h, |t| match t.check(seat as u8, mv) {
+        Ok(()) => 0,
+        Err(r) => -refusal_code(r),
+    })
+    .unwrap_or(NO_TABLE)
+}
+
+/// Makes the move, or refuses it and changes nothing: the outcome code
+/// ([`outcome_code`], positive) or minus a refusal code.
+#[no_mangle]
+pub extern "C" fn tl_apply(h: u32, seat: u32, cards: f64) -> i32 {
+    let Some(mv) = move_of(cards) else { return BAD_INPUT };
+    if seat >= SEATS as u32 {
+        return BAD_INPUT;
+    }
+    with_table(h, |t| match t.apply(seat as u8, mv) {
+        Ok(o) => outcome_code(o),
+        Err(r) => -refusal_code(r),
+    })
+    .unwrap_or(NO_TABLE)
+}
+
+/// The move a bot of `level` (0 easy, 1 normal, 2 hard) would make for the
+/// seat whose turn it is, seeded by `seed_hi:seed_lo`: a card mask, -1 for a
+/// pass, -2 when no seat may move (the hand is over), -9 for no table.
+#[no_mangle]
+pub extern "C" fn tl_bot(h: u32, level: u32, seed_hi: u32, seed_lo: u32) -> f64 {
+    with_table(h, |t| if t.is_over() { -2.0 } else { move_value(bot_move(t, t.turn, level, seed_of(seed_hi, seed_lo))) }).unwrap_or(-9.0)
+}
+
+/// The table's state as JSON ([`view_json`]) in the output buffer; returns
+/// its length, 0 for no table.
+#[no_mangle]
+pub extern "C" fn tl_view(h: u32) -> u32 {
+    with_table(h, |t| view_json(t)).map_or(0, set_out)
+}
+
+/// The legal moves of `seat` as a JSON list of card masks (-1 a pass) in
+/// the output buffer; returns its length, 0 for no table.
+#[no_mangle]
+pub extern "C" fn tl_legal(h: u32, seat: u32) -> u32 {
+    if seat >= SEATS as u32 {
+        return 0;
+    }
+    with_table(h, |t| {
+        let mut o = String::new();
+        list(&mut o, t.legal_moves(seat as u8).into_iter().map(move_value));
+        o
+    })
+    .map_or(0, set_out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(h: u32) -> String {
+        let n = tl_view(h) as usize;
+        OUT.with(|o| o.borrow()[..n].to_string())
+    }
+
+    #[test]
+    fn a_table_deals_refuses_and_applies_through_the_interface() {
+        let h = tl_new(0, 42, -1);
+        let t = new_table(42, -1);
+        assert_eq!(view(h), view_json(&t));
+        let seat = t.turn;
+        let other = (seat + 1) % 4;
+        // Not your turn, a pass on the lead, cards not held, a bad mask.
+        assert_eq!(tl_apply(h, other as u32, -1.0), -2);
+        assert_eq!(tl_apply(h, seat as u32, -1.0), -7);
+        assert_eq!(tl_apply(h, seat as u32, t.hands[other as usize].0 as f64), -3);
+        assert_eq!(tl_apply(h, seat as u32, 0.5), BAD_INPUT);
+        assert_eq!(tl_apply(h, seat as u32, (1u64 << 53) as f64), BAD_INPUT);
+        assert_eq!(tl_apply(h, 7, -1.0), BAD_INPUT);
+        assert_eq!(view(h), view_json(&t), "refused moves change nothing");
+        // The bot's move is legal and applies.
+        let m = tl_bot(h, 1, 0, 9);
+        assert!(m >= 0.0);
+        assert_eq!(tl_check(h, seat as u32, m), 0);
+        assert!(tl_apply(h, seat as u32, m) > 0);
+        tl_free(h);
+        assert_eq!(tl_apply(h, seat as u32, m), NO_TABLE);
+        assert_eq!(tl_view(h), 0);
+    }
+
+    #[test]
+    fn handles_are_reused_and_a_hand_plays_to_a_balanced_settlement() {
+        let a = tl_new(0, 1, -1);
+        tl_free(a);
+        let b = tl_new(0, 2, 3);
+        assert_eq!(a, b);
+        let mut n = 0;
+        loop {
+            let m = tl_bot(b, (n % 3) as u32, 0, n);
+            if m == -2.0 {
+                break;
+            }
+            let turn = with_table(b, |t| t.turn).unwrap();
+            assert!(tl_apply(b, turn as u32, m) > 0);
+            n += 1;
+            assert!(n < 400);
+        }
+        let s = with_table(b, |t| t.settlement().unwrap()).unwrap();
+        assert!(s.is_balanced());
+        assert!(view(b).contains("\"over\":true"));
+    }
+}
+
+/// Transcripts of whole hands played by bots, for the parity test between
+/// this crate run natively and the `.wasm` the server loads
+/// (`server/test/rules.test.ts`). `cargo test` checks that the checked-in
+/// file `server/test/fixtures/parity.json` is what this produces today;
+/// `cargo run -p cards-wasm --example parity` writes it again.
+pub mod parity {
+    use super::*;
+
+    /// FNV-1a, 32 bits, of a text: the same function is in the TypeScript
+    /// test, so each step's state is compared without storing it.
+    pub fn fnv(s: &str) -> u32 {
+        let mut h: u32 = 0x811c_9dc5;
+        for b in s.bytes() {
+            h ^= b as u32;
+            h = h.wrapping_mul(0x0100_0193);
+        }
+        h
+    }
+
+    /// `hands` hands; for each: the seed, the starter, the bot levels by
+    /// seat, and per move `[seat, move, outcome, probe, probe's verdict,
+    /// fnv of the state after]`, where the probe is a random subset of the
+    /// mover's hand checked before the move; then the final state in full.
+    pub fn fixture(hands: u64) -> String {
+        let mut o = String::from("[\n");
+        for k in 0..hands {
+            let seed = 0x5EED_0000_0000_0000u64 ^ k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let starter = (k % 5) as i32 - 1;
+            let levels = [(k % 3) as u32, ((k + 1) % 3) as u32, ((k + 2) % 3) as u32, (k % 2) as u32];
+            let mut t = new_table(seed, starter);
+            let mut probe_rng = Rng::new(seed ^ 0xF00D);
+            let _ = write!(o, "{{\"seed\":\"{seed}\",\"starter\":{starter},\"levels\":");
+            list(&mut o, levels);
+            o.push_str(",\"start\":");
+            let _ = write!(o, "{}", fnv(&view_json(&t)));
+            o.push_str(",\"moves\":[");
+            let mut ply = 0u64;
+            while !t.is_over() {
+                let seat = t.turn;
+                let hand = t.hands[seat as usize];
+                let n = 1 + probe_rng.below(3.min(hand.len()));
+                let mut probe = CardSet::EMPTY;
+                let cards: Vec<_> = hand.iter().collect();
+                while probe.len() < n {
+                    probe = probe.with(cards[probe_rng.below(cards.len())]);
+                }
+                let verdict = match t.check(seat, Move::Play(probe)) {
+                    Ok(()) => 0,
+                    Err(r) => -refusal_code(r),
+                };
+                let mv = bot_move(&t, seat, levels[seat as usize], seed ^ ply);
+                let out = outcome_code(t.apply(seat, mv).expect("bots play legal moves"));
+                if ply > 0 {
+                    o.push(',');
+                }
+                let _ = write!(o, "[{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)));
+                ply += 1;
+            }
+            let _ = write!(o, "],\"end\":{}}}{}\n", view_json(&t), if k + 1 < hands { "," } else { "" });
+        }
+        o.push_str("]\n");
+        o
+    }
+
+    /// Hands in the checked-in fixture.
+    pub const HANDS: u64 = 60;
+}

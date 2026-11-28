@@ -15,8 +15,8 @@ cards = { path = "crates/cards" }
 
 # `cargo test` and `cargo clippy` at the root cover the card crate too.
 [workspace]
-members = [".", "crates/cards"]
-default-members = [".", "crates/cards"]
+members = [".", "crates/cards", "crates/cards-wasm"]
+default-members = [".", "crates/cards", "crates/cards-wasm"]
 
 # scripts/check.sh runs clippy with -D warnings. These style lints fire on
 # code written before the check existed; fix the code and delete the line
@@ -33,6 +33,9 @@ wrong_self_convention = "allow"
 # The card bots imagine hands ahead (crates/cards/src/bot.rs): optimise the
 # rules crate in test builds too, or its tests take minutes.
 [profile.dev.package.cards]
+opt-level = 3
+
+[profile.dev.package.cards-wasm]
 opt-level = 3
 
 [profile.release]

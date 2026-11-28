@@ -157,7 +157,7 @@ export async function holdStakes(db: D1Database, ref: string, tier: string, stak
   }
 }
 
-async function finish(db: D1Database, ref: string, payouts: Map<string, number>, outcome: string, now: number): Promise<void> {
+async function finish(db: D1Database, ref: string, payouts: Map<string, number>, outcome: string, now: number, extra: D1PreparedStatement[] = []): Promise<void> {
   const holds = (await db.prepare("SELECT account_id, stake, day FROM coin_holds WHERE ref = ?").bind(ref).all<{ account_id: string; stake: number; day: number }>()).results;
   if (holds.length === 0) {
     throw new CoinError("no_such_hand");
@@ -189,11 +189,15 @@ async function finish(db: D1Database, ref: string, payouts: Map<string, number>,
       ledger(db, h.account_id, now, reason, pay, ref),
     );
   }
-  statements.push(db.prepare("DELETE FROM coin_holds WHERE ref = ?").bind(ref));
+  statements.push(db.prepare("DELETE FROM coin_holds WHERE ref = ?").bind(ref), ...extra);
   try {
     await db.batch(statements);
   } catch (e) {
-    if (/CHECK/i.test(String((e as Error).message || e))) throw new CoinError("hand_already_finished");
+    const text = String((e as Error).message || e);
+    // A named cap of the caller's extra statements (see tables/escrow.ts)
+    // is not a second settlement: the caller retries with fresh numbers.
+    if (/CHECK/i.test(text) && /cap_/.test(text)) throw new CoinError("cap_conflict");
+    if (/CHECK/i.test(text)) throw new CoinError("hand_already_finished");
     throw e;
   }
 }
@@ -203,7 +207,7 @@ async function finish(db: D1Database, ref: string, payouts: Map<string, number>,
  * exactly the stakes held (no coins made or burned at a table), and only
  * accounts with a stake in the hand are paid.
  */
-export async function settleHand(db: D1Database, ref: string, payouts: Stake[], now: number): Promise<void> {
+export async function settleHand(db: D1Database, ref: string, payouts: Stake[], now: number, extra: D1PreparedStatement[] = []): Promise<void> {
   const holds = (await db.prepare("SELECT account_id, stake FROM coin_holds WHERE ref = ?").bind(ref).all<{ account_id: string; stake: number }>()).results;
   if (holds.length === 0) {
     throw new CoinError("no_such_hand");
@@ -220,7 +224,9 @@ export async function settleHand(db: D1Database, ref: string, payouts: Stake[], 
   if ([...map.values()].reduce((a, b) => a + b, 0) !== pot) {
     throw new CoinError("payouts_must_equal_stakes");
   }
-  await finish(db, ref, map, "settled", now);
+  // `extra`: statements that must happen in the same transaction (the
+  // tables' per-pair caps); a broken CHECK in them rolls everything back.
+  await finish(db, ref, map, "settled", now, extra);
 }
 
 /** Gives every stake of a hand back (an aborted hand). */

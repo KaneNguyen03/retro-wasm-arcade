@@ -1,0 +1,165 @@
+// Players at online tables, in tests: join through the Worker (helpers.call),
+// open the table's WebSocket through the Worker too, and read what the table
+// sends. The table's clock is moved with `advance` (its `clockSkew`), and its
+// alarm is run by hand.
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { handle } from "../src/index";
+import type { CardTable } from "../src/tables/table";
+import { Hand } from "../src/tables/rules";
+import { call, freshIp, MONDAY, HOUR, newAccount } from "./helpers";
+
+export const NOW = MONDAY + 10 * HOUR;
+
+export interface Msg {
+  t: string;
+  [k: string]: any;
+}
+
+export class Player {
+  ws: WebSocket | null = null;
+  inbox: Msg[] = [];
+  /** Every message ever received, for the "never sees another hand" check. */
+  log: string[] = [];
+  table = "";
+  closedWith: number | null = null;
+
+  constructor(
+    readonly id: string,
+    readonly key: string,
+  ) {}
+
+  static async make(opts: { aged?: boolean; coins?: number } = {}): Promise<Player> {
+    const a = await newAccount(NOW);
+    if (opts.aged) {
+      // Old enough, with runs and coins, to stake at a table.
+      await env.DB.prepare("UPDATE accounts SET created_at = 0, runs = 10, coins = ? WHERE id = ?").bind(opts.coins ?? 1000, a.id).run();
+    }
+    return new Player(a.id, a.key);
+  }
+
+  async join(path: string, body: unknown = {}): Promise<{ status: number; data: any }> {
+    const res = await call("POST", path, { key: this.key, body, now: NOW });
+    if (res.status === 200) {
+      this.table = res.data.table;
+      await this.connect(res.data.ticket);
+    }
+    return res;
+  }
+
+  async connect(ticket: string): Promise<void> {
+    const req = new Request(`http://api.test/v1/tables/${this.table}/socket?ticket=${ticket}`, {
+      headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() },
+    });
+    const res = await handle(req, env, NOW);
+    if (res.status !== 101 || !res.webSocket) throw new Error(`socket: ${res.status} ${await res.text()}`);
+    const ws = res.webSocket;
+    ws.accept();
+    ws.addEventListener("message", (e) => {
+      const text = String(e.data);
+      this.log.push(text);
+      this.inbox.push(JSON.parse(text));
+    });
+    ws.addEventListener("close", (e) => {
+      this.closedWith = e.code;
+    });
+    this.ws = ws;
+    this.closedWith = null;
+    await settle();
+  }
+
+  send(msg: unknown): void {
+    this.ws!.send(JSON.stringify(msg));
+  }
+
+  /** The latest state the table sent. */
+  get state(): Msg {
+    for (let i = this.inbox.length - 1; i >= 0; i--) if (this.inbox[i].t === "state") return this.inbox[i];
+    throw new Error("no state yet");
+  }
+
+  /** Waits a little for messages in flight, then returns the latest state. */
+  async latest(): Promise<Msg> {
+    await settle();
+    return this.state;
+  }
+
+  close(): void {
+    this.ws?.close(1000, "bye");
+    this.ws = null;
+  }
+
+  /** A simple legal move from what this player sees: lead the lowest card, else pass. */
+  async act(): Promise<boolean> {
+    const s = await this.latest();
+    if (s.phase !== "playing" || !s.hand || s.hand.turn !== s.you) return false;
+    if (s.hand.trick === null) {
+      const mine = BigInt(s.hand.mine);
+      const low = mine & -mine;
+      this.send({ t: "play", cards: Number(low), ply: s.hand.ply });
+    } else {
+      this.send({ t: "pass", ply: s.hand.ply });
+    }
+    await settle();
+    return true;
+  }
+}
+
+/** Lets the table's messages arrive. */
+export async function settle(ms = 30): Promise<void> {
+  await new Promise((r) => setTimeout(r, ms));
+}
+
+export function stubOf(table: string): DurableObjectStub<CardTable> {
+  return env.TABLES.get(env.TABLES.idFromName(table));
+}
+
+/** Moves the table's clock on by `ms` and runs its alarm. */
+export async function advance(table: string, ms: number): Promise<void> {
+  const stub = stubOf(table);
+  await runInDurableObject(stub, (t: CardTable) => {
+    t.clockSkew += ms;
+  });
+  await runDurableObjectAlarm(stub);
+  await settle();
+}
+
+/** The table's own state (every hand), for checks no player could make. */
+export async function inside<R>(table: string, f: (t: CardTable) => R | Promise<R>): Promise<R> {
+  return runInDurableObject(stubOf(table), f);
+}
+
+/** Plays the hand to its end: players move when it is their turn, bots when the clock says. */
+export async function playOut(table: string, players: Player[], opts: { idle?: Player[] } = {}): Promise<Msg> {
+  for (let guard = 0; guard < 600; guard++) {
+    const s = await players[0].latest();
+    if (s.phase === "results") return s;
+    let moved = false;
+    for (const p of players) {
+      if (opts.idle?.includes(p)) continue;
+      if (await p.act()) moved = true;
+    }
+    if (!moved) await advance(table, 1_000);
+  }
+  throw new Error("the hand did not end");
+}
+
+export async function coins(id: string): Promise<number> {
+  const row = await env.DB.prepare("SELECT coins FROM accounts WHERE id = ?").bind(id).first<{ coins: number }>();
+  return row!.coins;
+}
+
+/** Deals at this table from seeds without an outright win (which would end a hand at the deal). */
+export async function plainDeals(table: string): Promise<void> {
+  await inside(table, (t) => {
+    let next = 1000n;
+    t.makeSeed = () => {
+      for (;;) {
+        const seed = next++;
+        const h = new Hand(seed, -1);
+        const over = h.view().over;
+        h.free();
+        if (!over) return seed;
+      }
+    };
+  });
+}

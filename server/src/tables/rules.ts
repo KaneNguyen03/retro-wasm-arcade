@@ -1,0 +1,170 @@
+// The Tiến lên rules from the game's own Rust crate (crates/cards), compiled
+// to WebAssembly (crates/cards-wasm, built into ./cards.wasm by
+// scripts/build-rules-wasm.sh) and called from here. No rule is written in
+// TypeScript: dealing, checking, applying, the bots and the settlement are
+// the crate's.
+//
+// A set of cards is its 52-bit mask as a number (exact in a double). A move
+// is a mask, or PASS.
+
+import cardsWasm from "./cards.wasm";
+
+export const PASS = -1;
+
+/** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
+const ABI = 1;
+
+interface Exports {
+  memory: WebAssembly.Memory;
+  tl_abi_version(): number;
+  tl_out_ptr(): number;
+  tl_new(seedHi: number, seedLo: number, starter: number): number;
+  tl_free(h: number): void;
+  tl_check(h: number, seat: number, cards: number): number;
+  tl_apply(h: number, seat: number, cards: number): number;
+  tl_bot(h: number, level: number, seedHi: number, seedLo: number): number;
+  tl_view(h: number): number;
+  tl_legal(h: number, seat: number): number;
+}
+
+let instance: Exports | null = null;
+
+function rules(): Exports {
+  if (!instance) {
+    const inst = new WebAssembly.Instance(cardsWasm, {});
+    const ex = inst.exports as unknown as Exports;
+    if (ex.tl_abi_version() !== ABI) {
+      throw new Error(`cards.wasm speaks interface ${ex.tl_abi_version()}, this server ${ABI}`);
+    }
+    instance = ex;
+  }
+  return instance;
+}
+
+const decoder = new TextDecoder();
+
+function readOut(len: number): string {
+  const ex = rules();
+  return decoder.decode(new Uint8Array(ex.memory.buffer, ex.tl_out_ptr(), len));
+}
+
+/** Refusal codes from the crate (negative returns), by name. */
+export const REFUSALS: Record<number, string> = {
+  1: "hand_over",
+  2: "not_your_turn",
+  3: "not_in_hand",
+  4: "not_a_combination",
+  5: "must_include_lowest",
+  6: "does_not_beat",
+  7: "cannot_pass_lead",
+  9: "no_table",
+  10: "bad_input",
+};
+
+export interface Outcome {
+  chop: boolean;
+  handOver: boolean;
+  /** The place the mover finished in (1 to 4), or 0. */
+  finished: number;
+  /** The seat that won the round, or -1. */
+  roundWonBy: number;
+}
+
+export function decodeOutcome(code: number): Outcome {
+  return {
+    chop: (code & 2) !== 0,
+    handOver: (code & 4) !== 0,
+    finished: (code >> 4) & 15,
+    roundWonBy: code & 8 ? (code >> 8) & 15 : -1,
+  };
+}
+
+/** The state of a table as the crate reports it, every hand included. */
+export interface View {
+  turn: number;
+  over: boolean;
+  hands: number[];
+  trick: { cards: number; by: number; kind: string; len: number; top: number } | null;
+  passed: boolean[];
+  finish: number[];
+  mustInclude: number | null;
+  played: number;
+  plays: number;
+  instant: { seat: number; kind: string } | null;
+  chain: [number, number, number] | null;
+  chops: number[];
+  settlement: number[] | null;
+}
+
+/** Splits a 64-bit seed (a decimal string) into its two 32-bit halves. */
+export function seedHalves(seed: bigint): [number, number] {
+  const s = BigInt.asUintN(64, seed);
+  return [Number(s >> 32n), Number(s & 0xffffffffn)];
+}
+
+/** Cards in a mask. */
+export function count(mask: number): number {
+  let n = 0;
+  let m = BigInt(mask);
+  while (m) {
+    n += Number(m & 1n);
+    m >>= 1n;
+  }
+  return n;
+}
+
+export function isMask(x: unknown): x is number {
+  return typeof x === "number" && Number.isInteger(x) && x > 0 && x < 2 ** 52;
+}
+
+/** One hand of Tiến lên inside the wasm module. Call `free` when done. */
+export class Hand {
+  private h: number;
+
+  /** Deals from `seed`; `starter` is the previous hand's winner, or -1 for a first hand. */
+  constructor(seed: bigint, starter: number) {
+    const [hi, lo] = seedHalves(seed);
+    this.h = rules().tl_new(hi, lo, starter);
+  }
+
+  /** 0 when `seat` may make the move, else the refusal's name. */
+  check(seat: number, move: number): string | null {
+    const r = rules().tl_check(this.h, seat, move);
+    return r === 0 ? null : REFUSALS[-r] ?? "refused";
+  }
+
+  /** Applies the move, or refuses it and changes nothing. */
+  apply(seat: number, move: number): { ok: true; outcome: Outcome } | { ok: false; refusal: string } {
+    const r = rules().tl_apply(this.h, seat, move);
+    return r > 0 ? { ok: true, outcome: decodeOutcome(r) } : { ok: false, refusal: REFUSALS[-r] ?? "refused" };
+  }
+
+  /** The move a bot of `level` makes for the seat to move, seeded. */
+  bot(level: number, seed: bigint): number {
+    const [hi, lo] = seedHalves(seed);
+    const m = rules().tl_bot(this.h, level, hi, lo);
+    if (m === -2 || m === -9) throw new Error("no seat may move");
+    return m;
+  }
+
+  view(): View {
+    return JSON.parse(this.viewText()) as View;
+  }
+
+  /** The state exactly as the crate wrote it (the parity test hashes it). */
+  viewText(): string {
+    const n = rules().tl_view(this.h);
+    if (n === 0) throw new Error("no table");
+    return readOut(n);
+  }
+
+  legal(seat: number): number[] {
+    const n = rules().tl_legal(this.h, seat);
+    return n === 0 ? [] : (JSON.parse(readOut(n)) as number[]);
+  }
+
+  free(): void {
+    rules().tl_free(this.h);
+    this.h = -1;
+  }
+}

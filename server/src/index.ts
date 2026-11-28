@@ -8,6 +8,12 @@ import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } f
 import { dayOf, weekOf, weekStart } from "./time";
 import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
+import { isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE } from "./tables/config";
+import type { AdmitRequest } from "./tables/table";
+
+// The Durable Objects of the online tables (docs/online-tables.md).
+export { CardTable } from "./tables/table";
+export { TableLobby } from "./tables/lobby";
 
 export interface Env {
   DB: D1Database;
@@ -17,6 +23,10 @@ export interface Env {
   /** "true" in development only (`wrangler dev --var ALLOW_LOCALHOST:true`,
    *  the tests): also allow http://localhost and http://127.0.0.1 origins. */
   ALLOW_LOCALHOST?: string;
+  /** One Durable Object per online card table (tables/table.ts). */
+  TABLES: DurableObjectNamespace<import("./tables/table").CardTable>;
+  /** The quick-join lobby for public tables (tables/lobby.ts). */
+  LOBBY: DurableObjectNamespace<import("./tables/lobby").TableLobby>;
 }
 
 /** What `handle` may be given instead of the real thing, in tests. */
@@ -48,6 +58,10 @@ export const LIMITS = {
   boardSize: 50,
   /** Largest request body, in bytes. */
   maxBody: 2_048,
+  /** Table joins (quick join, private rooms, resume) per address and hour. */
+  tableJoinsPerIpHour: 300,
+  /** Private rooms opened per address and hour. */
+  roomsPerIpHour: 30,
 };
 
 const HOUR_MS = 3600 * 1000;
@@ -636,6 +650,21 @@ export async function handle(req: Request, env: Env, now: number, deps: Deps = {
     res.headers.set("access-control-max-age", "86400");
     return withCors(res, origin, env);
   }
+  // A table's WebSocket goes straight to its Durable Object, untouched (a
+  // 101 answer's headers cannot be changed). The origin was checked above;
+  // the one-use ticket in the URL is the authentication.
+  const socket = /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/socket$/.exec(new URL(req.url).pathname);
+  if (socket && req.method === "GET") {
+    if (!isTableId(socket[1]) || req.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      return withCors(json({ error: "bad_request" }, 400), origin, env);
+    }
+    const ticket = new URL(req.url).searchParams.get("ticket") || "";
+    if (!/^[A-Za-z0-9_-]{32}$/.test(ticket)) {
+      return withCors(json({ error: "bad_ticket" }, 403), origin, env);
+    }
+    const stub = env.TABLES.get(env.TABLES.idFromName(socket[1]));
+    return stub.fetch(new Request(`https://table/socket?ticket=${ticket}`, { headers: req.headers }));
+  }
   let res: Response;
   try {
     res = await route(req, env, now, deps);
@@ -709,6 +738,88 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
   }
   if (m === "GET" && path === "/v1/leaderboard") {
     return leaderboard(env, req, now);
+  }
+  if (m === "POST" && path.startsWith("/v1/tables/")) {
+    return tables(env, req, path, now);
+  }
+  throw new HttpError(404, "not_found");
+}
+
+// --- Online tables -------------------------------------------------------------
+
+/** Asks a table to seat (or re-seat) the account; the answer carries a one-use socket ticket. */
+async function admit(env: Env, a: AdmitRequest): Promise<{ status: number; data: Record<string, unknown> }> {
+  const stub = env.TABLES.get(env.TABLES.idFromName(a.table));
+  const res = await stub.fetch("https://table/admit", { method: "POST", body: JSON.stringify(a) });
+  return { status: res.status, data: (await res.json()) as Record<string, unknown> };
+}
+
+function joined(data: Record<string, unknown>): Response {
+  const table = String(data.table);
+  const code = typeof data.code === "string" ? data.code : null;
+  return json({
+    table,
+    ticket: data.ticket,
+    seat: data.seat,
+    waiting: data.waiting,
+    code,
+    link: code ? SHARE_BASE + code : null,
+    socket: `/v1/tables/${table}/socket`,
+  });
+}
+
+/**
+ * POST /v1/tables/quick {room}: a seat at a public table of that room.
+ * POST /v1/tables/rooms {room}: opens a private room (a short code to share).
+ * POST /v1/tables/rooms/<CODE>: joins a private room, or comes back to it.
+ * POST /v1/tables/<id>/resume: back to a table where this account sits.
+ */
+async function tables(env: Env, req: Request, path: string, now: number): Promise<Response> {
+  const account = await requireAccount(env, req);
+  await limitIp(env, req, "table", LIMITS.tableJoinsPerIpHour, now);
+  const b = await body(req);
+  const name = account.nickname;
+  if (path === "/v1/tables/quick") {
+    if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
+    const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
+    const exclude: string[] = [];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, account: account.id, exclude }) })).json()) as { table: string };
+      const r = await admit(env, { account: account.id, name, kind: "public", room: b.room, table: pick.table });
+      if (r.status === 200) return joined(r.data);
+      exclude.push(pick.table);
+    }
+    throw new HttpError(503, "no_table", "no table could take you; try again");
+  }
+  if (path === "/v1/tables/rooms") {
+    if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
+    await limitIp(env, req, "room", LIMITS.roomsPerIpHour, now);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = newRoomCode();
+      const r = await admit(env, { account: account.id, name, kind: "private", room: b.room, table: `r-${code}`, code, create: true });
+      if (r.status === 200) return joined(r.data);
+      if (r.status !== 409) throw new HttpError(r.status, String(r.data.error ?? "table_error"));
+    }
+    throw new HttpError(503, "no_code", "try again");
+  }
+  const room = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
+  if (room) {
+    const code = room[1].toUpperCase();
+    if (!isRoomCode(code)) throw new HttpError(404, "unknown_room", "no room has this code");
+    // The room's tier is the host's choice; the table keeps it, so any value does here.
+    const r = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code });
+    if (r.status === 200) return joined(r.data);
+    throw new HttpError(r.status, String(r.data.error ?? "table_error"), r.status === 404 ? "no room has this code" : "this room is full");
+  }
+  const resume = /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
+  if (resume && isTableId(resume[1])) {
+    const id = resume[1];
+    const kind = id.startsWith("r-") ? "private" : "public";
+    const roomId = kind === "public" ? id.split("-")[1] : "standard";
+    if (!isRoom(roomId)) throw new HttpError(404, "not_seated");
+    const r = await admit(env, { account: account.id, name, kind, room: roomId, table: id, code: kind === "private" ? id.slice(2) : null, resumeOnly: true });
+    if (r.status === 200) return joined(r.data);
+    throw new HttpError(404, "not_seated", "you no longer have a seat at this table");
   }
   throw new HttpError(404, "not_found");
 }

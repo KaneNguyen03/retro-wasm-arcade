@@ -1,0 +1,82 @@
+// The rooms and the clocks of the online tables, in one place.
+// docs/online-tables.md says why each value.
+
+export type RoomId = "beginner" | "standard" | "masters";
+
+export interface RoomRules {
+  /** The coin tier in ../coins.ts (TIERS): the most one seat can stake. */
+  coinTier: "bronze" | "silver" | "gold";
+  /** Coins per unit of the rules' settlement. */
+  unit: number;
+  /** Coins held from each staked seat at the start of a hand: the most it can lose. */
+  hold: number;
+  /** Bot levels for seats a bot fills (0 easy, 1 normal, 2 hard), in the order bots sit. */
+  bots: number[];
+}
+
+/** The same three rooms as offline (Beginner x1, Standard x2, Masters x3). */
+export const ROOMS: Record<RoomId, RoomRules> = {
+  beginner: { coinTier: "bronze", unit: 5, hold: 50, bots: [0, 1, 0] },
+  standard: { coinTier: "silver", unit: 10, hold: 100, bots: [1, 2, 0] },
+  masters: { coinTier: "gold", unit: 15, hold: 150, bots: [2, 2, 1] },
+};
+
+export function isRoom(x: unknown): x is RoomId {
+  return x === "beginner" || x === "standard" || x === "masters";
+}
+
+/** Timers, in milliseconds. */
+export const CLOCK = {
+  /** A connected player's time to move; then a bot plays for them. */
+  turn: 20_000,
+  /** A seat that timed out twice in a row, or whose player is offline, moves after this. */
+  away: 1_500,
+  /** A bot's pause before its move. */
+  bot: 900,
+  /** A public table starts this long after its first player sits (bots fill the rest). */
+  publicFill: 8_000,
+  /** A private room starts when the host presses start, or after this. */
+  privateFill: 180_000,
+  /** The results stay on screen this long before the next hand. */
+  results: 7_000,
+  /** An offline player keeps their seat this long. */
+  seatHold: 120_000,
+  /** A join ticket must open its socket within this. */
+  ticket: 60_000,
+  /** A hand still going after this is aborted and its stakes refunded. */
+  handMax: 20 * 60_000,
+  /** An empty table (no one seated or connected) closes after this. */
+  idleClose: 10 * 60_000,
+};
+
+/** Consecutive timeouts after which a seat is "away" (a bot moves quickly for it). */
+export const AWAY_AFTER = 2;
+
+/** Bot names, by the order bots sit. Robots of our own, as offline. */
+export const BOT_NAMES = ["ECHO", "VOLT", "BIT"];
+
+/** The most a socket may send: messages per 10 seconds, and bytes per message. */
+export const SOCKET_LIMITS = { messagesPer10s: 40, maxBytes: 512 };
+
+/** Private room codes: 6 letters and digits without look-alikes (no 0 O 1 I L). */
+export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+export const CODE_LENGTH = 6;
+
+export function newRoomCode(): string {
+  const bytes = new Uint8Array(CODE_LENGTH);
+  crypto.getRandomValues(bytes);
+  // 31 letters: a byte modulo 31 has a bias of under 1%, of no use to anyone.
+  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+}
+
+export function isRoomCode(x: unknown): x is string {
+  return typeof x === "string" && x.length === CODE_LENGTH && [...x].every((c) => CODE_ALPHABET.includes(c));
+}
+
+/** Table ids: "p-<room>-<10 random>" for public tables, "r-<CODE>" for private rooms. */
+export function isTableId(x: string): boolean {
+  return /^p-(beginner|standard|masters)-[A-Za-z0-9_-]{10}$/.test(x) || /^r-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(x);
+}
+
+/** Where a shared private room opens. */
+export const SHARE_BASE = "https://arcade.tropicalphim.com/?room=";
