@@ -49,6 +49,16 @@ impl Section {
     fn accent(self) -> Color {
         [pal::CYAN, ink::GOLD, pal::MAGENTA, pal::GREEN][self.index()]
     }
+
+    /// A section that is only a preview: the Shop, and the Ranking while
+    /// the device's own numbers are in use (no server, or none answering).
+    fn soon(self, local: bool) -> bool {
+        match self {
+            Section::Shop => true,
+            Section::Ranking => local,
+            _ => false,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -96,16 +106,19 @@ pub fn shell(w: f32, h: f32, inset: Insets) -> Shell {
     }
 }
 
-/// Side padding of the content.
-fn pad(content: Rect) -> f32 {
-    if content.w >= 600.0 {
-        24.0
-    } else {
-        16.0
-    }
-}
-
 const GAP: f32 = 12.0;
+
+/// Widest the content of any section gets, so headers do not jump between
+/// tabs on a wide screen.
+pub const CONTENT_MAX: f32 = 900.0;
+
+/// The content column for a content area `width` wide: its left edge and
+/// width, centred, with the side padding.
+pub fn column(width: f32) -> (f32, f32) {
+    let p = if width >= 600.0 { 24.0 } else { 16.0 };
+    let w = (width - p * 2.0).min(CONTENT_MAX);
+    ((width - w) / 2.0, w)
+}
 
 /// A balance for display: the number, or "…" while the ledger does not
 /// know it yet.
@@ -124,8 +137,7 @@ impl std::fmt::Display for Amount {
 /// relative to the top of the content: rectangles for `count` cards, given
 /// the width of the content and where the grid starts.
 pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
-    let p = if width >= 600.0 { 24.0 } else { 16.0 };
-    let room = width - p * 2.0;
+    let (p, room) = column(width);
     let cols = if room < 520.0 { 2 } else { 3 };
     let card_w = (room - GAP * (cols as f32 - 1.0)) / cols as f32;
     let card_h = card_w * 0.56 + 74.0;
@@ -138,13 +150,30 @@ pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
 }
 
 /// The featured card: its rectangle (relative to the content) and whether
-/// the preview sits beside the text rather than above it.
-fn featured(width: f32) -> (Rect, bool) {
-    let p = pad(Rect::new(0.0, 0.0, width, 1.0));
-    let w = width - p * 2.0;
-    let side = w >= 600.0;
+/// the preview sits beside the text rather than above it. On a short
+/// window (a phone on its side) it stays under half the height, so the
+/// first row of game cards shows.
+fn featured(width: f32, height: f32) -> (Rect, bool) {
+    let (p, w) = column(width);
+    let side = w >= 600.0 || (height < 500.0 && w >= 420.0);
     let h = if side { (w * 0.36).clamp(210.0, 290.0) } else { (w * 0.5).clamp(150.0, 230.0) + 112.0 };
+    let h = if height < 500.0 && side { h.min((height * 0.5).max(128.0)) } else { h };
     (Rect::new(p, 16.0, w, h), side)
+}
+
+/// Whether the featured card is the short kind (no best line, smaller title).
+fn featured_short(f: Rect) -> bool {
+    f.h < 200.0
+}
+
+/// Room between the featured card and the grid, for the "All games"
+/// heading; less on a short window.
+fn heading_gap(height: f32) -> f32 {
+    if height < 500.0 {
+        48.0
+    } else {
+        56.0
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -202,6 +231,8 @@ pub struct Ctx<'a> {
     pub clock: f32,
     pub dt: f32,
     pub touch: bool,
+    /// Back was pressed (browser or system) this frame.
+    pub back: bool,
 }
 
 pub struct Lobby {
@@ -368,7 +399,7 @@ impl Lobby {
             }
         }
         if self.sheet.is_some() {
-            if taps.enabled && is_key_pressed(KeyCode::Escape) {
+            if taps.enabled && (is_key_pressed(KeyCode::Escape) || cx.back) {
                 self.close_settings();
             }
             self.settings_sheet(cx, taps, &shell);
@@ -379,8 +410,8 @@ impl Lobby {
     fn content_height(&self, cx: &Ctx, area: Rect) -> f32 {
         match self.section {
             Section::Games => {
-                let (f, _) = featured(area.w);
-                let cards = grid(cx.games.len() + 1, area.w, f.bottom() + 56.0);
+                let (f, _) = featured(area.w, area.h);
+                let cards = grid(cx.games.len() + 1, area.w, f.bottom() + heading_gap(area.h));
                 cards.last().map_or(0.0, |c| c.bottom()) + 24.0
             }
             Section::Ranking => match cx.ledger.board() {
@@ -411,13 +442,13 @@ impl Lobby {
         let total = Amount(cx.ledger.total());
         // Points that only live here say so, right where they are shown.
         let caption = if cx.ledger.is_local() { tr(S::OnDevice) } else { tr(S::OnlineCaption) };
-        let pill_w = label(format_args!("{total}"), |s| text_width(s, 20.0).max(text_width(caption, 11.0)) + 50.0);
+        let pill_w = label(format_args!("{total}"), |s| text_width(s, 20.0).max(text_width(caption, ui::size::CAPTION)) + 50.0);
         let pill = Rect::new(gear.x - 10.0 - pill_w, y - 22.0, pill_w, 44.0);
         art::rrect(pill, 22.0, alpha(ink::GOLD, 0.45));
         art::rrect_v(Rect::new(pill.x + 1.5, pill.y + 1.5, pill.w - 3.0, pill.h - 3.0), 20.5, hex(0x2a2140), ink::CARD_LOW);
         ui::coin(vec2(pill.x + 21.0, y), 11.0);
-        label(format_args!("{total}"), |s| text(s, pill.x + 38.0, y + 3.0, 20.0, ink::GOLD));
-        text(caption, pill.x + 38.0, y + 15.0, 11.0, ink::SOFT);
+        label(format_args!("{total}"), |s| text(s, pill.x + 38.0, y + 2.0, 20.0, ink::GOLD));
+        text(caption, pill.x + 38.0, y + 16.0, ui::size::CAPTION, ink::SOFT);
         if cx.ledger.busy() {
             // A request on its way: a dot that pulses on the coin.
             let k = 0.5 + 0.5 * (cx.clock * 6.0).sin();
@@ -459,7 +490,11 @@ impl Lobby {
             let held = taps.held(r);
             let hot = taps.over(r);
             let accent = section.accent();
-            let icon_c = vec2(r.center().x, r.y + r.h * 0.4 + if held { 2.0 } else { 0.0 });
+            // `is_local`, not `board()`: asking for the board fetches it.
+            let soon = section.soon(cx.ledger.is_local());
+            // Room above the icon for the SOON tag.
+            let icon_y = if soon { (r.y + r.h * 0.4).max(r.y + 27.0) } else { r.y + r.h * 0.4 };
+            let icon_c = vec2(r.center().x, icon_y + if held { 2.0 } else { 0.0 });
             if on {
                 let k = ease_out((self.switch_age / 0.25).min(1.0));
                 art::glow(icon_c, 34.0, alpha(accent, 0.25 * k));
@@ -470,11 +505,20 @@ impl Lobby {
             } else if hot && !on {
                 art::rrect(r, 12.0, alpha(pal::WHITE, 0.04));
             }
-            let color = if on { tint(accent, 0.3) } else if hot { pal::WHITE } else { ink::SOFT };
+            // Ranking and Shop wait for online accounts: a step dimmer, with
+            // a SOON tag, so the player knows before the tap.
+            let idle = if soon { mix(ink::SOFT, ink::NIGHT, 0.1) } else { ink::SOFT };
+            let color = if on { tint(accent, 0.3) } else if hot { pal::WHITE } else { idle };
             ui::draw_icon(section.icon(), icon_c, 22.0, color, cx.clock);
             let name = section.label();
-            let size = ui::fit(name, 13.0, r.w - 4.0);
-            text_center(name, r.center().x, r.bottom() - 7.0, size, color);
+            ui::center_fit(name, r.center().x, r.bottom() - 7.0, ui::size::LABEL, r.w - 4.0, color);
+            if soon {
+                let tag = tr(S::Soon);
+                let cw = text_width(tag, ui::size::CAPTION) + ui::size::CAPTION * 0.9;
+                // A tag above the icon, inside the tab.
+                let x = (r.center().x - cw / 2.0 + 8.0).clamp(r.x + 2.0, r.right() - cw - 2.0);
+                ui::chip(x, r.y + 1.0, tag, mix(ink::SOFT, accent, 0.45), ui::size::CAPTION);
+            }
             if taps.tapped(r) {
                 self.go_to(section);
             }
@@ -508,7 +552,8 @@ impl Lobby {
         let preview_t = |i: usize| if reduced { 2.0 + i as f32 * 1.7 } else { cx.clock + i as f32 * 1.7 };
 
         // Featured.
-        let (f, side) = featured(area.w);
+        let (f, side) = featured(area.w, area.h);
+        let short = featured_short(f);
         let f = at(f);
         let fi = self.featured.min(cx.games.len() - 1);
         let game = &cx.games[fi];
@@ -531,13 +576,28 @@ impl Lobby {
         let hint = i18n::game_hint(game.id(), cx.touch, if cx.touch { game.touch_hint() } else { game.controls_hint() });
         let play_w = 120.0f32.min(room);
         let title_room = if side { room } else { room - play_w - 12.0 };
-        let ts = ui::fit(game.title(), if side { 34.0 } else { 26.0 }, title_room);
+        let ts = ui::fit(game.title(), if short { 26.0 } else if side { 34.0 } else { 26.0 }, title_room);
+        let ty = if short { f.y + 14.0 } else { ty };
         text_shadow(game.title(), tx, ty + ts, ts, tint(accent, 0.2));
-        let hs = ui::fit(hint[0], 15.0, title_room).min(ui::fit(hint[1], 15.0, title_room));
-        text(hint[0], tx, ty + ts + 24.0, hs, ink::SOFT);
-        text(hint[1], tx, ty + ts + 44.0, hs, alpha(ink::SOFT, 0.75));
+        let hs = ui::fit(hint[0], ui::size::BODY, title_room).min(ui::fit(hint[1], ui::size::BODY, title_room));
+        ui::text_fit(hint[0], tx, ty + ts + 22.0, hs, title_room, ink::SOFT);
+        // A very short card keeps one hint line.
+        if !short || f.h >= 150.0 {
+            ui::text_fit(hint[1], tx, ty + ts + 41.0, hs, title_room, alpha(ink::SOFT, 0.8));
+        }
         let best = cx.best[fi].best();
-        let play = if side {
+        let play = if short {
+            // Play at the bottom, the best beside it.
+            let play = Rect::new(tx, f.bottom() - 56.0, 140.0f32.min(room), 44.0);
+            label(format_args!("{} {best}", tr(S::Best)), |s| {
+                let room = f.right() - play.right() - 40.0;
+                if text_width(s, ui::size::BODY) < room {
+                    art::sparkle(vec2(play.right() + 22.0, play.center().y - 5.0), 6.0, cx.clock, ink::GOLD);
+                    text(s, play.right() + 32.0, play.center().y + 5.0, ui::size::BODY, ink::GOLD);
+                }
+            });
+            play
+        } else if side {
             label(format_args!("{} {best}", tr(S::Best)), |s| text(s, tx + 20.0, ty + ts + 78.0, 17.0, ink::GOLD));
             art::sparkle(vec2(tx + 7.0, ty + ts + 72.0), 7.0, cx.clock, ink::GOLD);
             Rect::new(tx, f.bottom() - 70.0, play_w.max(160.0).min(room), 52.0)
@@ -553,16 +613,18 @@ impl Lobby {
         }
 
         // Heading.
-        let head_y = f.bottom() + 40.0;
-        text(tr(S::AllGames), o.x + pad(area), head_y, 22.0, pal::WHITE);
+        let gap = heading_gap(area.h);
+        let head_y = f.bottom() + gap - 16.0;
+        let (cx0, cw) = column(area.w);
+        text(tr(S::AllGames), o.x + cx0, head_y, 22.0, pal::WHITE);
         let hint = tr(if cx.touch { S::HintTouch } else { S::HintKeys });
-        let hw = text_width(hint, 13.0);
-        if hw < area.w - pad(area) * 2.0 - text_width(tr(S::AllGames), 22.0) - 16.0 {
-            text(hint, o.x + area.w - pad(area) - hw, head_y, 13.0, ink::SOFT);
+        let hw = text_width(hint, ui::size::LABEL);
+        if hw < cw - text_width(tr(S::AllGames), 22.0) - 16.0 {
+            text(hint, o.x + cx0 + cw - hw, head_y, ui::size::LABEL, ink::SOFT);
         }
 
         // The grid: every game.
-        let cards = grid(cx.games.len(), area.w, f.bottom() - o.y + 56.0);
+        let cards = grid(cx.games.len(), area.w, f.bottom() - o.y + gap);
         let mut hover = None;
         for (i, rel) in cards.iter().enumerate() {
             let r = at(*rel);
@@ -581,7 +643,12 @@ impl Lobby {
             if hot {
                 art::glow(r2.center(), r2.w * 0.7, alpha(accent, 0.18));
             }
-            ui::card(r2, 14.0, accent, if hot || held { 1.0 } else { 0.0 });
+            // The featured game's card keeps a lit rim, like the hero above.
+            let rim = if hot || held { 1.0 } else if i == fi { 0.6 + 0.4 * lit } else { 0.0 };
+            if i == fi && !hot {
+                art::glow(r2.center(), r2.w * 0.62, alpha(accent, 0.1));
+            }
+            ui::card(r2, 14.0, accent, rim);
             let screen = Rect::new(r2.x + 6.0, r2.y + 6.0, r2.w - 12.0, r2.w * 0.56 - 6.0);
             draw_preview(game.as_ref(), cx.ui, screen, area, preview_t(i));
             if held {
@@ -589,8 +656,11 @@ impl Lobby {
             }
             let plays = cx.ledger.plays(game.id());
             let best = cx.best[i].best();
-            if plays == 0 && best == 0 {
-                ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::New), pal::YELLOW, 12.0);
+            if i == fi {
+                // The featured game again, on purpose: ringed and tagged.
+                ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::Featured), accent, ui::size::CAPTION);
+            } else if plays == 0 && best == 0 {
+                ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::New), pal::YELLOW, ui::size::CAPTION);
             }
             if !cx.touch {
                 let key = vec2(screen.right() - 16.0, screen.y + 16.0);
@@ -632,8 +702,8 @@ impl Lobby {
         ui::card(head, 18.0, gold, 0.4);
         ui::draw_icon(Icon::Ranking, vec2(head.x + 36.0, head.y + 38.0), 34.0, gold, t);
         let room = head.w - 84.0;
-        text(tr(S::RankTitle), head.x + 68.0, head.y + 38.0, ui::fit(tr(S::RankTitle), 24.0, room), pal::WHITE);
-        text(tr(S::RankLine), head.x + 68.0, head.y + 62.0, ui::fit(tr(S::RankLine), 15.0, room), ink::SOFT);
+        ui::text_fit(tr(S::RankTitle), head.x + 68.0, head.y + 38.0, ui::size::HEAD, room, pal::WHITE);
+        ui::text_fit(tr(S::RankLine), head.x + 68.0, head.y + 62.0, 15.0, room, ink::SOFT);
         let board = cx.ledger.board();
         let (chip, chip_color) = match board {
             Board::Off => (tr(S::ComingSoon), gold),
@@ -641,7 +711,7 @@ impl Lobby {
             Board::Loading => (tr(S::Loading), pal::CYAN),
             Board::Ready { .. } => (tr(S::Live), ink::TEAL),
         };
-        let cw = ui::chip(head.x + 68.0, head.y + 76.0, chip, chip_color, 12.0);
+        let cw = ui::chip(head.x + 68.0, head.y + 76.0, chip, chip_color, ui::size::CAPTION);
         let rw = text_width(tr(S::RankResets), 12.0);
         if cw + rw + 30.0 < room {
             text(tr(S::RankResets), head.x + 80.0 + cw, head.y + 89.0, 12.0, ink::SOFT);
@@ -674,19 +744,20 @@ impl Lobby {
                 Frame::at(head_c + vec2(0.0, -30.0)).star(0.0, 0.0, 9.0, 4.0, 5, -TAU / 4.0, gold);
             }
         }
-        // Placeholder rows that shimmer, then the player's own row.
+        // Empty places, still (nothing is loading), then the player's own row.
         for (n, row) in l.rows.iter().enumerate() {
             let r = at(*row);
-            art::rrect(r, 12.0, alpha(ink::CARD, 0.85));
-            label(format_args!("{}", n + 4), |s| text_center(s, r.x + 22.0, r.y + r.h / 2.0 + 6.0, 17.0, ink::SOFT));
-            art::disc(vec2(r.x + 58.0, r.center().y), 14.0, ink::LINE);
-            let shimmer = 0.35 + 0.25 * ((t * 2.0 - n as f32 * 0.5).sin() * 0.5 + 0.5);
-            art::rrect(Rect::new(r.x + 82.0, r.center().y - 6.0, (r.w * 0.35) * (0.6 + 0.4 * hash(n as u32 + 9)), 12.0), 6.0, alpha(ink::LINE, shimmer + 0.3));
-            art::rrect(Rect::new(r.right() - 76.0, r.center().y - 6.0, 60.0, 12.0), 6.0, alpha(ink::LINE, shimmer + 0.3));
+            let a = 0.4;
+            art::rrect(r, 12.0, alpha(ink::CARD, 0.85 * a));
+            label(format_args!("{}", n + 4), |s| text_center(s, r.x + 22.0, r.y + r.h / 2.0 + 6.0, 17.0, alpha(ink::SOFT, 0.6)));
+            art::disc(vec2(r.x + 58.0, r.center().y), 14.0, alpha(ink::LINE, a + 0.2));
+            art::rrect(Rect::new(r.x + 82.0, r.center().y - 6.0, (r.w * 0.35) * (0.6 + 0.4 * hash(n as u32 + 9)), 12.0), 6.0, alpha(ink::LINE, a + 0.2));
+            art::rrect(Rect::new(r.right() - 76.0, r.center().y - 6.0, 60.0, 12.0), 6.0, alpha(ink::LINE, a + 0.2));
         }
         let me = at(l.me);
         ui::card(me, 14.0, pal::CYAN, 0.9);
-        text_center("-", me.x + 22.0, me.center().y + 6.0, 20.0, pal::CYAN);
+        // No rank yet.
+        text_center("–", me.x + 22.0, me.center().y + 6.0, 20.0, ink::SOFT);
         let tier = points::tier(cx.ledger.total().unwrap_or(0));
         ui::badge(vec2(me.x + 58.0, me.center().y), 16.0, tier.index, t);
         let week = Amount(cx.ledger.this_week());
@@ -696,8 +767,8 @@ impl Lobby {
             (w, 0)
         });
         let small = if cx.ledger.is_local() { tr(S::OnDevice) } else { "" };
-        let sw = text_width(small, 11.0);
-        text(small, me.right() - 16.0 - sw, me.center().y + 18.0, 11.0, ink::SOFT);
+        let sw = text_width(small, ui::size::CAPTION);
+        text(small, me.right() - 16.0 - sw, me.center().y + 19.0, ui::size::CAPTION, ink::SOFT);
         let room = me.w - 100.0 - pw.max(sw) - 20.0;
         // "Name (You)": the name gives way, the "(You)" stays.
         let you = tr(S::You);
@@ -711,10 +782,14 @@ impl Lobby {
         text(")", yx + text_width(you, 17.0), me.center().y - 1.0, 17.0, pal::WHITE);
         text(tr(S::ThisWeek), me.x + 82.0, me.center().y + 17.0, 12.0, ink::SOFT);
 
+        // Why the board is empty, and how to get on it: right under the
+        // header (`ranking_layout`).
         if board == Board::Offline {
             note(at(l.note), &[tr(S::RankOffline), tr(S::RankOfflineLocal)], gold);
         } else if cx.ledger.is_local() {
-            note(at(l.note), &[tr(S::RankNote), tr(S::LocalPoints), tr(S::LocalReset)], gold);
+            note(at(l.note), &[tr(S::RankOpens), tr(S::RankEmpty), tr(S::LocalPoints), tr(S::LocalReset)], gold);
+        } else {
+            note(at(l.note), &[tr(S::RankEmpty)], gold);
         }
     }
 
@@ -730,8 +805,8 @@ impl Lobby {
         ui::card(head, 18.0, accent, 0.4);
         ui::draw_icon(Icon::Shop, vec2(head.x + 36.0, head.y + 38.0), 32.0, accent, t);
         let room = head.w - 84.0;
-        text(tr(S::ShopTitle), head.x + 68.0, head.y + 38.0, ui::fit(tr(S::ShopTitle), 24.0, room), pal::WHITE);
-        text(tr(S::ShopLine), head.x + 68.0, head.y + 62.0, ui::fit(tr(S::ShopLine), 15.0, room), ink::SOFT);
+        ui::text_fit(tr(S::ShopTitle), head.x + 68.0, head.y + 38.0, ui::size::HEAD, room, pal::WHITE);
+        ui::text_fit(tr(S::ShopLine), head.x + 68.0, head.y + 62.0, 15.0, room, ink::SOFT);
         let cw = ui::chip(head.x + 68.0, head.y + 76.0, tr(S::ComingSoon), accent, 12.0);
         // Balance.
         let total = Amount(cx.ledger.total());
@@ -756,7 +831,7 @@ impl Lobby {
             draw_item(item.kind, stage, item.color, t + i as f32);
             ui::draw_icon(Icon::Lock, vec2(stage.right() - 14.0, stage.y + 14.0), 14.0, alpha(pal::WHITE, 0.7), t);
             let name = tr(item.name);
-            text(name, r.x + 10.0, stage.bottom() + 22.0, ui::fit(name, 15.0, r.w - 20.0), pal::WHITE);
+            ui::text_fit(name, r.x + 10.0, stage.bottom() + 22.0, 15.0, r.w - 20.0, pal::WHITE);
             ui::coin(vec2(r.x + 18.0, stage.bottom() + 41.0), 7.0);
             label(format_args!("{}", item.price), |s| text(s, r.x + 30.0, stage.bottom() + 46.0, 15.0, ink::GOLD));
         }
@@ -768,8 +843,7 @@ impl Lobby {
     // --- Profile -----------------------------------------------------------
 
     fn profile(&mut self, cx: &Ctx, taps: &Taps, area: Rect, o: Vec2) {
-        let p = pad(area);
-        let w = area.w - p * 2.0;
+        let (p, w) = column(area.w);
         let x = o.x + p;
         let t = if reduced_motion() { 0.0 } else { cx.clock };
         let total = cx.ledger.total().unwrap_or(0);
@@ -821,8 +895,8 @@ impl Lobby {
         for (i, (name, value, c)) in stats.into_iter().enumerate() {
             let r = Rect::new(x + i as f32 * (sw + GAP), head.bottom() + 12.0, sw, 78.0);
             ui::card(r, 14.0, c, 0.1);
-            label(format_args!("{value}"), |s| text_center(s, r.center().x, r.y + 38.0, ui::fit(s, 26.0, sw - 16.0), c));
-            text_center(name, r.center().x, r.y + 62.0, ui::fit(name, 13.0, sw - 12.0), ink::SOFT);
+            label(format_args!("{value}"), |s| ui::center_fit(s, r.center().x, r.y + 38.0, 26.0, sw - 16.0, c));
+            ui::center_fit(name, r.center().x, r.y + 62.0, 13.0, sw - 12.0, ink::SOFT);
         }
         let note_r = Rect::new(x, head.bottom() + 102.0, w, profile_note_height(cx.ledger));
         if cx.ledger.is_local() {
@@ -847,7 +921,7 @@ impl Lobby {
                 bw
             });
             let room = r.w - bw - 50.0;
-            text(game.title(), r.x + 18.0, r.y + 26.0, ui::fit(game.title(), 17.0, room), tint(game.accent(), 0.3));
+            ui::text_fit(game.title(), r.x + 18.0, r.y + 26.0, 17.0, room, tint(game.accent(), 0.3));
             label(format_args!("{plays} {}", tr(S::Plays)), |s| text(s, r.x + 18.0, r.y + 45.0, 12.0, ink::SOFT));
             y += 64.0;
         }
@@ -884,7 +958,7 @@ impl Lobby {
         t.enabled = taps.enabled && active;
         let left = panel.x + 20.0 + if from_below { cx.inset.left } else { 0.0 };
         let right = panel.right() - 20.0 - if from_below { cx.inset.right } else { 0.0 };
-        text(tr(S::Settings), left, panel.y + 46.0, 24.0, pal::WHITE);
+        text(tr(S::Settings), left, panel.y + 46.0, ui::size::HEAD, pal::WHITE);
         let close = Rect::new(right - 44.0, panel.y + 14.0, 44.0, 44.0);
         harness::target("settings_close", close, cx.ui.scale);
         if ui::icon_button(&t, close, Icon::Close, pal::WHITE, cx.clock) {
@@ -925,11 +999,11 @@ impl Lobby {
             let room = r.w - 44.0 - 70.0;
             let c = if enabled { pal::WHITE } else { pal::DIM };
             if !enabled && name == S::Music {
-                text(label_s, r.x + 44.0, r.center().y - 2.0, ui::fit(label_s, 18.0, room), c);
+                ui::text_fit(label_s, r.x + 44.0, r.center().y - 2.0, 18.0, room, c);
                 let why = tr(S::MusicNeedsSound);
-                text(why, r.x + 44.0, r.center().y + 15.0, ui::fit(why, 12.0, room), pal::DIM);
+                ui::text_fit(why, r.x + 44.0, r.center().y + 15.0, 12.0, room, pal::DIM);
             } else {
-                text(label_s, r.x + 44.0, r.center().y + 6.0, ui::fit(label_s, 18.0, room), c);
+                ui::text_fit(label_s, r.x + 44.0, r.center().y + 6.0, 18.0, room, c);
             }
             if visible(r) {
                 harness::target(target, r, cx.ui.scale);
@@ -966,7 +1040,7 @@ impl Lobby {
         ui::draw_icon(Icon::Globe, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
         let seg_w = ((r.w - 44.0) * 0.62).min(250.0);
         let label_room = r.w - 44.0 - seg_w - 10.0;
-        text(tr(S::Language), r.x + 44.0, r.center().y + 6.0, ui::fit(tr(S::Language), 18.0, label_room), pal::WHITE);
+        ui::text_fit(tr(S::Language), r.x + 44.0, r.center().y + 6.0, 18.0, label_room, pal::WHITE);
         let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
         art::rrect(seg, 22.0, ink::LINE);
         for (i, (lang, name, target)) in [(Lang::En, S::English, "lang_en"), (Lang::Vi, S::Vietnamese, "lang_vi")].into_iter().enumerate() {
@@ -979,8 +1053,7 @@ impl Lobby {
                 art::rrect(Rect::new(half.x + 3.0, half.y + 3.0, half.w - 6.0, half.h - 6.0), 19.0, alpha(pal::WHITE, 0.12));
             }
             let s = tr(name);
-            let size = ui::fit(s, 15.0, half.w - 14.0);
-            text_center(s, half.center().x, half.center().y + 5.0, size, if on { pal::INK } else { ink::SOFT });
+            ui::center_fit(s, half.center().x, half.center().y + 5.0, 15.0, half.w - 14.0, if on { pal::INK } else { ink::SOFT });
             if visible(half) {
                 harness::target(target, half, cx.ui.scale);
             }
@@ -1038,16 +1111,17 @@ pub struct RankingLayout {
     pub height: f32,
 }
 
+/// Ranking: the header, then straight away the card that says why the
+/// board is empty and how to get on it, then the podium and rows as a
+/// still preview, and the player's own row.
 pub fn ranking_layout(width: f32) -> RankingLayout {
-    let p = if width >= 600.0 { 24.0 } else { 16.0 };
-    let w = (width - p * 2.0).min(720.0);
-    let x = (width - w) / 2.0;
+    let (x, w) = column(width);
     let head = Rect::new(x, 16.0, w, 104.0);
-    let podium = Rect::new(x, head.bottom() + 16.0, w, 210.0);
+    let note = Rect::new(x, head.bottom() + 12.0, w, 104.0);
+    let podium = Rect::new(x, note.bottom() + 16.0, w, 210.0);
     let rows = std::array::from_fn(|i| Rect::new(x, podium.bottom() + 14.0 + i as f32 * 58.0, w, 50.0));
     let me = Rect::new(x, podium.bottom() + 14.0 + 4.0 * 58.0 + 6.0, w, 62.0);
-    let note = Rect::new(x, me.bottom() + 16.0, w, 84.0);
-    RankingLayout { head, podium, rows, me, note, height: note.bottom() + 24.0 }
+    RankingLayout { head, podium, rows, me, note, height: me.bottom() + 24.0 }
 }
 
 pub struct ShopLayout {
@@ -1088,9 +1162,7 @@ const SHOP: [Item; 7] = [
 const GROUPS: [usize; 3] = [3, 2, 2];
 
 pub fn shop_layout(width: f32) -> ShopLayout {
-    let p = if width >= 600.0 { 24.0 } else { 16.0 };
-    let w = (width - p * 2.0).min(900.0);
-    let x = (width - w) / 2.0;
+    let (x, w) = column(width);
     let head = Rect::new(x, 16.0, w, 104.0);
     let cols = if w >= 560.0 { 4 } else { 3 };
     let tile_w = (w - GAP * (cols as f32 - 1.0)) / cols as f32;
@@ -1160,8 +1232,7 @@ fn note(r: Rect, lines: &[&str], accent: Color) {
     art::disc(vec2(r.x + 22.0, r.y + 24.0), 10.0, alpha(accent, 0.85));
     text_center("i", r.x + 22.0, r.y + 29.0, 15.0, pal::INK);
     for (i, line) in lines.iter().enumerate() {
-        let size = ui::fit(line, 14.0, r.w - 56.0);
-        text(line, r.x + 42.0, r.y + 29.0 + i as f32 * 20.0, size, if i == 0 { pal::WHITE } else { ink::SOFT });
+        ui::text_fit(line, r.x + 42.0, r.y + 29.0 + i as f32 * 20.0, 14.0, r.w - 56.0, if i == 0 { pal::WHITE } else { ink::SOFT });
     }
 }
 
@@ -1278,7 +1349,7 @@ mod tests {
         for (sw, sh) in SHAPES {
             let (w, h) = view_size(sw, sh);
             let content = shell(w, h, Insets::default()).content;
-            let (f, _) = featured(content.w);
+            let (f, _) = featured(content.w, content.h);
             assert!(f.x >= 0.0 && f.right() <= content.w + 0.01);
             let cards = grid(6, content.w, f.bottom() + 56.0);
             for (i, a) in cards.iter().enumerate() {
@@ -1295,6 +1366,41 @@ mod tests {
         assert_eq!(cols(390.0), 2);
         assert_eq!(cols(768.0 - RAIL), 3);
         assert_eq!(cols(1100.0 - RAIL), 3);
+    }
+
+    #[test]
+    fn every_section_uses_one_content_width() {
+        for width in [358.0, 680.0, 1012.0, 1400.0] {
+            let (x, w) = column(width);
+            let (f, _) = featured(width, 700.0);
+            let rank = ranking_layout(width);
+            let shop = shop_layout(width);
+            for r in [f, rank.head, rank.note, shop.head] {
+                assert!((r.x - x).abs() < 0.01 && (r.w - w).abs() < 0.01, "{width}: {r:?}");
+            }
+            assert!(w <= CONTENT_MAX);
+        }
+    }
+
+    #[test]
+    fn on_a_phone_on_its_side_the_first_row_of_cards_shows() {
+        for (sw, sh) in [(844.0, 390.0), (667.0, 375.0), (740.0, 300.0)] {
+            let (w, h) = view_size(sw, sh);
+            let content = shell(w, h, Insets::default()).content;
+            let (f, _) = featured(content.w, content.h);
+            let first = grid(6, content.w, f.bottom() + heading_gap(content.h))[0];
+            assert!(f.h <= content.h * 0.55, "{sw}x{sh}: featured {} of {}", f.h, content.h);
+            // At least the top of the preview; a very short window (a phone
+            // under the browser's bar) shows the card's edge.
+            let peek = if content.h >= 300.0 { 64.0 } else { 24.0 };
+            assert!(first.y + peek < content.h, "{sw}x{sh}: the first card starts at {} of {}", first.y, content.h);
+        }
+    }
+
+    #[test]
+    fn the_ranking_explains_itself_before_the_preview() {
+        let l = ranking_layout(358.0);
+        assert!(l.note.y < l.podium.y && l.note.y < l.rows[0].y);
     }
 
     #[test]

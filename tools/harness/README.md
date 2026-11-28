@@ -29,6 +29,8 @@ For each viewport, in a fresh browser profile:
 | `phone-landscape` | 844x390 | 1 | touch |
 | `tablet-portrait` | 768x1024 | 1 | touch |
 | `phone-landscape-short` | 740x300 | 1 | touch; only `menu` and `settings` (a phone on its side under the browser's bar, where the settings sheet scrolls) |
+| `phone-landscape-notch` | 844x390 | 1 | touch, safe-area insets 47 left and right, 21 bottom (`?inset_l=` …); only Tank Siege, Bomb Maze, Hook Miner |
+| `phone-landscape-small` | 667x375 | 1 | touch; only Tank Siege, Bomb Maze, Hook Miner (iPhone SE on its side) |
 
 Software rendering time grows with the pixel count (the menu at 390x844 draws
 about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -49,15 +51,24 @@ scrolls each row into view (on a short window the rows scroll inside the
 sheet), switches reduce motion and glow off and on (stored in localStorage),
 picks Tiếng Việt and photographs the sheet in both languages; `lobby-vi`
 reloads and photographs the lobby and profile in Vietnamese, then the first
-game's pause sheet (`-paused`) and results card (`-results`) in Vietnamese,
+game in Vietnamese (`-game`: banner, status panel, HUD), its pause sheet (`-paused`) and results card (`-results`) in Vietnamese,
 then switches back.
+
+**Back** (`back`). A tap on a game card starts it; `page.goBack()` must
+pause the run, a second must return to the lobby, and the page must still
+be the arcade at the same URL. With the settings sheet open, Back must
+close it and stay on the lobby. Leaving a run by tapping back to the lobby
+must leave no history entry of ours current. Photographed paused after
+Back (`-paused`).
 
 **Touch targets.** On every lobby screen, sheet and card, each reported
 target except the field, stick and action button must be at least 44 CSS
 pixels on both sides and inside the window.
 
 **Every game**, opened with `?game=<id>`: it starts in the `running` state;
-the field is not blank; its scripted player (below) plays until the score
+the field is not blank; on the phones the status panel (`status`
+target) is shown and clear of the field (at other sizes a missing panel is
+a note: the status is then in the HUD line); its scripted player (below) plays until the score
 leaves 0; pause and resume work; it returns to the menu (Esc, a click on
 MENU, or a tap on MENU); the score reached is in localStorage after leaving. While paused the sheet
 must offer resume, lobby, sound and music (one game per viewport is
@@ -65,7 +76,9 @@ photographed paused, `-paused`). On the desktop the player then plays each
 ending it knows from a fresh start and the status must become `lost` or
 `won` as expected, with the final score saved, points banked (none when
 the score is 0) and the
-results card offering PLAY AGAIN and LOBBY; LOBBY must lead back. Endings
+results card offering PLAY AGAIN and LOBBY, a line saying why the run
+ended (`reason` target, also checked in Vietnamese in `lobby-vi`), and the
+HUD's restart and pause switched off behind it; LOBBY must lead back. Endings
 marked `everywhere: true` (Hook Miner's time-up) also run on the touch
 screens, where PLAY AGAIN must start a new run.
 

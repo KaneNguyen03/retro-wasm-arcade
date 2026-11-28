@@ -44,3 +44,12 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# macroquad 0.4.16 (the latest release) has a font atlas bug: a glyph that
+# ends one pixel short of a row's end doubles the atlas instead of starting a
+# new row, and the repacking can do it again and again in one frame (2048 to
+# 16384 px, past the GPU's texture limit: "texImage2D: width or height out of
+# range"). Fixed upstream in this commit (issue #1054), still version 0.4.16
+# with the same dependencies. Drop this once a release has the fix.
+[patch.crates-io]
+macroquad = { git = "https://github.com/not-fl3/macroquad", rev = "8d602d3f8ebb8a3a582ee15d92983bbb81ee3ef6" }

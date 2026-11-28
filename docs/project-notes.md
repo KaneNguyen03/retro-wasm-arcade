@@ -39,3 +39,13 @@ Not verified: real phones and tablets, iOS Safari (the nickname `prompt`, safe-a
 ## In progress (check git log and branches before assuming)
 - Jenkins on the owner's Mac (localhost, polling GitHub every 5 minutes); merges to `main` wait until it runs green.
 - No human has looked at the new art and tuned it yet.
+
+## macroquad patch (2026-11-28)
+
+`Cargo.toml` has `[patch.crates-io]` pointing macroquad at upstream commit
+8d602d3 (still version 0.4.16, same pinned miniquad 0.4.11, so `web/gl.js`
+is unchanged). It fixes the font atlas row check (issue #1054): a glyph one
+pixel short of a row's end doubled the atlas, and the repacking could do it
+again in the same frame, up to 16384 px ("texImage2D: width or height out of
+range" in the browser check). The build fetches that commit from GitHub;
+remove the patch once a crates.io release includes the fix.

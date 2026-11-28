@@ -14,6 +14,20 @@
 //                                          up the phone keyboard
 //   arcade_device_nickname_changes()       counts stored nicknames, so the
 //                                          wasm knows when to read again
+//   arcade_device_guard_back(depth) keep `depth` history entries of our own on
+//                                   top (0, 1 or 2), so Back (the browser's
+//                                   button, Android's back gesture) comes to
+//                                   the arcade; 0 takes them away again.
+//                                   Called every frame.
+//   arcade_device_back_presses()    Back presses that popped one of them
+//
+// The entries are pushed with history.pushState (same URL). Entries are only
+// ever added, never re-added after a Back, except when the wasm asks for more
+// right after a tap (starting a run, Resume): Chrome lets Back skip entries
+// pushed without a user gesture, so a run gets two at its start, one for
+// "pause" and one for "back to the lobby". When none are wanted (the player
+// went back to the lobby by tapping) history.go(-depth) removes them and the
+// popstate that follows is not counted.
 //
 // Every storage access is wrapped because localStorage throws in some
 // private modes. The nickname lives under the same prefix as the scores.
@@ -28,6 +42,21 @@
   var memoryName = "";
   var insets = [0, 0, 0, 0];
   var probe = null;
+  var GUARD = "neon-arcade-guard";
+  // How many of our entries are on top (the state survives a reload).
+  var depth = (window.history.state && Number(window.history.state[GUARD])) || 0;
+  // history.back() calls of our own whose popstate has not come yet.
+  var pending = 0;
+  var backs = 0;
+
+  window.addEventListener("popstate", function () {
+    if (pending > 0) {
+      pending -= 1;
+    } else if (depth > 0) {
+      depth = (window.history.state && Number(window.history.state[GUARD])) || 0;
+      backs += 1;
+    }
+  });
 
   function readInsets() {
     try {
@@ -141,6 +170,30 @@
     importObject.env.arcade_device_nickname_changes = function () {
       return changes;
     };
+    importObject.env.arcade_device_back_presses = function () {
+      return backs;
+    };
+    importObject.env.arcade_device_guard_back = function (want) {
+      if (pending > 0) {
+        return;
+      }
+      try {
+        if (want > 0) {
+          while (depth < Math.min(want, 2)) {
+            depth += 1;
+            var state = {};
+            state[GUARD] = depth;
+            window.history.pushState(state, "");
+          }
+        } else if (depth > 0) {
+          pending += 1;
+          window.history.go(-depth);
+          depth = 0;
+        }
+      } catch (e) {
+        /* history unavailable (a sandboxed frame): Back keeps its default */
+      }
+    };
   }
 
   // For web/arcade_net.js: a device that joins an online account takes the
@@ -170,5 +223,5 @@
 
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_device_crate_version` (src/device.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 1 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 2 });
 })();

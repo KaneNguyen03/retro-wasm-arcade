@@ -51,13 +51,19 @@ const VIEWPORTS = [
   // shorter than the settings sheet, which must scroll. Only the screens in
   // `only` run here.
   { name: "phone-landscape-short", width: 740, height: 300, dpr: 1, touch: true, only: ["menu", "settings"] },
+  // Phones on their side as they really are: an iPhone with its notch and
+  // home bar (insets through ?inset_*=, which headless Chromium cannot
+  // show), and a small one (iPhone SE). The pad games, whose status shares
+  // the side column with the stick, and one without the pad.
+  { name: "phone-landscape-notch", width: 844, height: 390, dpr: 1, touch: true, query: { inset_l: 47, inset_r: 47, inset_b: 21 }, only: ["tank_siege", "bomb_maze", "hook_miner"] },
+  { name: "phone-landscape-small", width: 667, height: 375, dpr: 1, touch: true, only: ["tank_siege", "bomb_maze", "hook_miner"] },
 ];
 
 // Console output that is about headless Chromium, not about the arcade.
 const IGNORED_CONSOLE = [];
 
 // Targets that are not buttons: no minimum size.
-const NOT_BUTTONS = new Set(["field", "stick", "action"]);
+const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "reason"]);
 // Smallest side of a touch target, in CSS pixels.
 const MIN_TARGET = 44;
 // The nickname the check types into the browser's prompt: Vietnamese, to
@@ -196,7 +202,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   // off under the slow software renderer, and the pictures would vary.
   // api=none: the arcade with no server (web/arcade_net.js names the live
   // API, which the check must never call).
-  const query = (extra) => ({ ...extra, seed: opts.seed, step: STEP_MS, glow: opts.glow, api: "none" });
+  const query = (extra) => ({ ...extra, ...(viewport.query || {}), seed: opts.seed, step: STEP_MS, glow: opts.glow, api: "none" });
   const audio = () => page.evaluate(() => JSON.parse(JSON.stringify(window.arcadeAudio || null)));
   const stored = (key) => page.evaluate((k) => window.localStorage.getItem("retro-wasm-arcade:" + k), key);
   // The nickname prompt (Profile, EDIT) is answered with NICKNAME.
@@ -430,6 +436,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     // In a game: the HUD and pause sheet, then the results card, in Vietnamese.
     await d.open(baseUrl, query({ game: games[0].id }));
     await d.wake();
+    await d.frames(6);
+    await shot("game", "in a game in Vietnamese: banner, status panel, HUD");
     await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
     await d.frames(8);
     await shot("paused", "pause sheet in Vietnamese");
@@ -441,6 +449,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.speed(1);
     await d.frames(3);
     check("the first game ends when left alone", ended, "still running");
+    check("the results card says why, in Vietnamese", Boolean((await d.state()).targets.reason), "no reason line");
     await shot("results", "results card in Vietnamese");
     await d.open(baseUrl, query({}));
     await d.frames(4);
@@ -454,6 +463,60 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.until((a) => !a.sheet, 20);
   });
 
+  // --- Back: the browser's button (Android's back gesture) -----------------
+  // In a run it pauses first, then leaves for the lobby; with the settings
+  // sheet open it closes the sheet. It never leaves the site.
+  await record("back", async ({ check, shot }) => {
+    const game = games[index % games.length];
+    await d.open(baseUrl, query({}));
+    await d.frames(4);
+    const home = page.url();
+    await d.reveal(game.id);
+    await d.press(game.id, 2);
+    const entered = await d.until(`(a) => a.screen === "game" && !a.moving`, 60);
+    check(`a tap on the card starts ${game.id}`, entered, "not in the game");
+    await d.wake();
+    await d.frames(4);
+    // Same-document history: goBack resolves without a navigation.
+    const goBack = () => page.goBack({ timeout: 4000 }).catch(() => null);
+    await goBack();
+    const paused = await d.until((a) => a.paused, 20);
+    let st = await d.state();
+    check("Back pauses the run", paused && st.screen === "game", `screen ${st.screen}, paused ${st.paused}`);
+    await d.frames(6);
+    await shot("paused", "after Back in a run: paused");
+    await goBack();
+    const left = await d.until((a) => a.screen === "menu" && !a.moving, 60);
+    check("a second Back goes to the lobby", left, "still in the game");
+    check("Back never leaves the site", page.url() === home && (await page.evaluate(() => Boolean(window.arcade))), `at ${page.url()}`);
+    await d.press("settings", 2);
+    await d.until((a) => a.sheet, 20);
+    await d.frames(8);
+    await goBack();
+    const shut = await d.until((a) => !a.sheet, 30);
+    check("Back closes the settings sheet", shut, "the sheet is still open");
+    await d.frames(10);
+    st = await d.state();
+    check("and stays on the lobby", st.screen === "menu" && page.url() === home, `screen ${st.screen}, at ${page.url()}`);
+    // Leaving a run by tap takes our history entry away again: the next
+    // Back is the browser's own (here, the previous page load).
+    await d.reveal(game.id);
+    await d.press(game.id, 2);
+    await d.until(`(a) => a.screen === "game" && !a.moving`, 60);
+    await d.wake();
+    await d.press("menu", 2);
+    await d.until((a) => a.screen === "menu" && !a.moving, 60);
+    await d.frames(6);
+    const length = await page.evaluate(() => window.history.state && window.history.state["neon-arcade-guard"]);
+    check("leaving by tap leaves no extra history entry", !length, "the guard entry is still current");
+  });
+
+  // A viewport that skips the menu record still needs the game list.
+  if (games.length === 0) {
+    await d.open(baseUrl, query({}));
+    await d.frames(2);
+    games = (await d.state()).games;
+  }
   const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
   for (const id of opts.games || []) {
     if (games.length > 0 && !games.some((g) => g.id === id)) {
@@ -495,6 +558,17 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const image = await shot("", "start");
       const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
       check("field is not blank", field && !isBlank(m), `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges`);
+      // Phones show the status (lives, time, goal) large, beside or under
+      // the field; the other sizes do when there is room.
+      const panel = (await d.state()).targets.status;
+      if (viewport.name.startsWith("phone")) {
+        check("the status panel is shown", Boolean(panel), "no status target: the status is only in the HUD line");
+      } else if (!panel) {
+        note("no room for the status panel at this size: the status is in the HUD line");
+      }
+      if (panel && field) {
+        check("the status panel is clear of the field", !overlaps(panel, field), JSON.stringify({ panel, field }));
+      }
       rec.frameMs = await d.frameTime(8);
 
       // Play until the score leaves 0: the game's script from plays/, or
@@ -580,6 +654,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           check(`points are banked when ${run.st.status} (score ${st.score})`, banked, `points ${pointsBefore} before, ${pointsAfter} after`);
           const card = ["again", "lobby"].filter((n) => !st.targets[n]);
           check("the results card has play again and lobby", card.length === 0, `missing ${card.join(", ")}`);
+          check("the results card says why the run ended", Boolean(st.targets.reason), "no reason line");
+          const live = ["restart", "pause"].filter((n) => st.targets[n]);
+          check("the HUD's restart and pause are off behind the card", live.length === 0, `still live: ${live.join(", ")}`);
           const problems = targetProblems(st.targets, viewport);
           check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
           bests[game.id] = kept;

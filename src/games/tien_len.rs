@@ -15,7 +15,7 @@
 //! four colours, a lattice back, and three robot players of our own. Card
 //! games here are for fun: nothing is wagered, no chips.
 
-use super::{ArcadeGame, Input, Status, TouchControls};
+use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash, hex, mix, smooth, tint, Frame};
 use crate::common::*;
 use crate::i18n::{tr, S};
@@ -1505,8 +1505,19 @@ impl ArcadeGame for TienLen {
         self.status
     }
 
-    fn hud_line(&self, out: &mut String) {
-        let _ = write!(out, "CARDS {}  ROUNDS {}  CHOPS {}", self.hand().len(), self.rounds, self.chops);
+    fn hud_stats(&self, out: &mut Vec<Stat>) {
+        out.extend([
+            Stat::Count(S::Cards, self.hand().len() as u32),
+            Stat::Count(S::Rounds, self.rounds),
+            Stat::Count(S::Chops, self.chops),
+        ]);
+    }
+
+    fn end_reason(&self, out: &mut String) {
+        if self.status != Status::Running {
+            let place = self.table.place(0).unwrap_or(4) as u32;
+            crate::i18n::fill(out, tr(S::WhyPlace), &[place]);
+        }
     }
 
     /// JSON for the scripted player: the phase, whether the player may act,

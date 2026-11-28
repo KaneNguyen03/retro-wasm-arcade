@@ -98,6 +98,11 @@ source. What is missing is verification and review, not code.
   `GLYPH_LADDER` (8 to 66 px, about 12% apart) nearest the on-screen size.
   Every rung holds all of ASCII in one atlas texture; a finer ladder up to
   96 px overflowed the GPU's texture limit on a tablet, so keep it short.
+  Most such overflows came from a macroquad 0.4.16 atlas bug (a glyph one
+  pixel short of a row's end doubled the atlas, and the repacking did it
+  again: 2048 to 16384 px in one frame). `Cargo.toml` patches macroquad to
+  the upstream commit that fixes it (issue #1054); since then the display
+  font's atlas stays at 1024 px through a whole game.
 - **Sound** (`src/sound.rs`, `web/arcade_audio.js`): ten effects and a
   17.8 s music loop, synthesised sfxr-style into float samples and played
   by Web Audio through a miniquad plugin. The effects are built at start-up
@@ -134,9 +139,16 @@ shapes) and what has not (real GPUs, real phones, iOS Safari).
 
 ## Screenshots
 
-`docs/screenshots/` was retaken for the new lobby UI on 2026-11-27 from the
-browser check's run on the UI branch (headless Chromium, SwiftShader,
-`?glow=1`). The polish-pass and art-pass sets are in git history.
+`docs/screenshots/` was retaken for the UX audit fixes on 2026-11-28 from
+the full browser check on PR #9 (headless Chromium, SwiftShader,
+`?glow=1`, `?api=none`). New pictures: the status panel
+(`phone-portrait-tank-siege`, `tablet-portrait-tank-siege`, in Vietnamese
+`phone-portrait-hook-miner-vi` and `phone-landscape-hook-miner-vi`), real
+phones on their side (`phone-landscape-notch-tank-siege` with emulated
+insets, `phone-landscape-small-bomb-maze` at 667x375), Tiến lên's status
+column and end reason (`phone-landscape-tien-len`, `results-tien-len`)
+and the pause after Back (`phone-portrait-back-paused`). The earlier sets
+are in git history.
 
 ## Traps
 
@@ -171,10 +183,20 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   its live preview, then `lobby::grid` (two columns under 520 px of room,
   else three) of game cards with preview, NEW until first played, key
   number on desktop, best score. (The reserved Tiến lên card, COMING SOON,
-  was replaced by the game itself; see `docs/cards.md`.)
-- **Ranking, Shop**: no backend. Ranking shows a podium of unknown players,
-  shimmering placeholder rows and the player's own row with this week's
-  local points. Shop shows seven locked items with prices, drawn in code
+  was replaced by the game itself; see `docs/cards.md`.) The featured game
+  keeps its card in the grid, tagged FEATURED with a lit rim, so the repeat
+  reads as meant. On a short window (a phone on its side) the featured card
+  puts its text beside the preview and stays under half the height, so the
+  first row of cards shows.
+- **Ranking, Shop**: Ranking shows the live weekly board when the server
+  answers (`online::draw_board`). Otherwise it opens with a card right
+  under the header saying why the board is empty and how to get on it,
+  then a still preview (a podium of unknown players, empty rows at 40 %, no
+  shimmer: a skeleton would say "loading") and the player's own row with
+  this week's points and no rank ("–"). In the nav the Shop, and the
+  Ranking while the points are the device's own (`Ledger::is_local`), are
+  a step dimmer and carry a SOON tag. (Not `Ledger::board()`: asking for
+  the board starts fetching it.) Shop shows seven locked items with prices, drawn in code
   (`draw_item`). Both carry COMING SOON and a note that points are kept on
   this device only.
 - **Profile**: badge (`ui::badge`, one per tier in `points::TIERS`),
@@ -193,13 +215,41 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   `post::toggle`; reduced motion (`ui.motion`, default from
   `prefers-reduced-motion`) stills the backdrop, card previews, slides,
   shake, rays and confetti; language (`ui.lang`, default from the browser).
-- **In a game**: one 56 px bar (back, title and the game's status line, a
-  score pill with the best under it, restart, pause). Pause opens a sheet
-  (resume, lobby, sound, music). The results card shows the headline, the
-  score counting up, best or NEW BEST, the points earned and "on this
+- **In a game** (`src/hud.rs`, `hud::Layout`): a 56 px bar (back, title, a
+  score pill with the best under it, restart, pause), or on a phone on its
+  side (landscape under 480 px tall) the same controls in a column on each
+  side, above the stick and the action button, so the field gets the full
+  height (370 instead of 320 px at 844x390). The game's status
+  (`ArcadeGame::hud_stats`) is drawn large in the status panel: under the
+  field on upright screens (the field sits at the top of the play area
+  instead of floating in the middle), beside it on wide ones, in the left
+  column on a phone on its side; only without room does it fall back to a
+  line in the bar. Pause opens a sheet (resume, lobby, sound, music). The
+  results card shows the headline, one line saying why the run ended
+  (`ArcadeGame::end_reason`), the score counting up, best or NEW BEST, the points earned and "on this
   device", PLAY AGAIN and LOBBY; a compact version on short windows.
-  `LOSS_DELAY`, `WIN_DELAY` and `PANEL_GRACE` are unchanged. The touch pad
-  is sized in CSS pixels (`Pad::place`) and keeps clear of the safe area.
+  `LOSS_DELAY`, `WIN_DELAY` and `PANEL_GRACE` are unchanged. Behind the
+  card the HUD's restart and pause are dimmed and off. The touch pad is
+  sized in CSS pixels (`hud::Pad::place`) and keeps clear of the safe area.
+- **Back** (browser button, Android's back gesture): `web/arcade_device.js`
+  keeps history entries of its own on top (`device::guard_back(depth)`,
+  every frame): two in a run, pushed right after the tap that started it,
+  one on the pause sheet, results card or settings sheet. Back in a run
+  pauses; Back on the pause sheet or results card goes to the lobby; Back
+  with the sheet open closes it. A used entry is only pushed again after a
+  tap (Resume), because Chrome lets Back skip entries pushed without a user
+  gesture. Leaving by tap removes the entries again, so the site's history
+  is as it was. A Back during a transition waits for it to end.
+- **Status in landscape**: on a phone on its side the status goes in the
+  left column above the stick, in rows down to 30 px (name and value on one
+  line); on a window too short even for that (740x300 under the browser's
+  bar) the field narrows to leave a strip on its right. `hud.rs` tests this
+  with notch insets at 844x390, 667x375 and 740x300.
+- **Text sizes** (`ui::size`): `CAPTION` 12 is the floor (small print,
+  chips), `LABEL` 13 for anything a player has to read, then `BODY` 15,
+  `TITLE` 18, `HEAD` 24, `HERO` 30. `ui::fit` never shrinks under 11;
+  `ui::fitted` cuts with "…" instead. Content is at most `CONTENT_MAX`
+  (900) wide on every tab.
 - **Transitions** between lobby and game: a fade through the night with a
   bloom of the game's colour (0.2 s in, 0.28 s out; plain and shorter with
   reduced motion). `window.arcade.moving` is true meanwhile.
