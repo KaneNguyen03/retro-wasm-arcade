@@ -199,3 +199,20 @@ a millisecond for Hard (tens of milliseconds at worst).
 - **Test hooks:** with `?seed=n` the k-th hand dealt is seed n + k − 1, so
   the browser check sees the same deal; `probe` gives the hand, the
   buttons and the hint as JSON for `tools/harness/plays/tien_len.js`.
+
+## The API online tables will use
+
+A follow-up task builds online tables (Cloudflare Durable Objects running
+this crate compiled to wasm). Keep these stable, and change this list when
+you change them:
+
+- `tien_len::Table::deal(seed, Rules::default())` and `Table::new(hands,
+  starter, rules)`; `Rules::default()` are the online rules (outright wins
+  end the hand), `Rules::PRACTICE` the arcade's.
+- `Table::check(seat, Move) -> Result<(), Refusal>` and `Table::apply(seat,
+  Move) -> Result<Outcome, Refusal>`: a refused move changes nothing.
+- `Table::legal_moves`, `turn`, `trick`, `passed`, `finish`, `place`,
+  `cards_left`, `hands` (send each seat only its own), `instant`.
+- `Game::settlement() -> Option<Settlement>`: whole units of the stake,
+  zero-sum, `None` until the hand is over.
+- `bot::choose(table, seat, level, rng)` to fill empty or dropped seats.
