@@ -17,8 +17,8 @@
 //    coins (largest remainders), and payers are matched to winners in seat
 //    order.
 // 4. Each flow from one account to another is cut to what that pair may still
-//    move today and this week (anti chip dumping), and in a private room each
-//    winner's total is cut to what they may still win in private rooms today.
+//    move today and this week (anti chip dumping), and each
+//    winner's total is cut to what they may still win at tables today.
 
 export interface StakedSeat {
   seat: number;
