@@ -1,0 +1,542 @@
+# The arcade server
+
+Player accounts, points recorded by a server, a weekly leaderboard, and
+free coins for the future card tables, on Cloudflare's free plan. Code in `server/` (TypeScript, a Cloudflare Worker
+with a D1 database); the game's side is `src/online.rs` and
+`web/arcade_net.js`. This page has the API, the data model, the limits and
+why, the client, local development, provisioning and deploy, the free-plan
+budget, and how the online card game (Tiến lên) will build on it.
+
+**Status:** built and tested locally only. Nothing is deployed and nothing
+was created on the Cloudflare account. `server/wrangler.toml` has a
+placeholder D1 database id, and `web/arcade_net.js` names no server, so the
+live site behaves exactly as before until the owner provisions, deploys and
+sets the URL (see [Provisioning and deploy](#provisioning-and-deploy)).
+
+## What is and is not protected
+
+Read this first.
+
+- **Single-player games run in the browser.** The server never sees a run,
+  only the score the page reports at the end. It refuses results no real run
+  could produce (per-game caps on the score and on score per second, a
+  minimum length, one result per run ticket, tickets that expire), and it
+  computes the points itself. But anyone who reads the code can send a
+  forged score **within those caps**, for example a good-but-plausible score
+  every few minutes, up to the daily cap. The caps bound the damage (at
+  most 1,000 points a day per account, at most 70 a run); they do not make
+  the board fair. The weekly board for single-player games is a friendly
+  board, not a competition with stakes.
+- **Only games the server runs are fully fair.** The card game (Tiến lên)
+  will run its rules on the server (in a Durable Object, below): the browser
+  only sends moves, so its results cannot be forged.
+- **Accounts are as safe as the device key in localStorage.** Anything that
+  can read the arcade's localStorage (a browser extension, someone with the
+  unlocked device) can take the key or the recovery code. A new recovery code
+  (`POST /v1/me/recovery`) revokes every other device's key; device keys do
+  not expire otherwise. Recovery codes are
+  100 random bits and guesses are limited to 10 per address per hour.
+- **Many accounts.** A guest account costs nothing, so one person can make
+  several (limited to 20 per address per hour). Per-account caps do not stop
+  a determined person with many accounts and addresses.
+- **Rate limits by address** use the address Cloudflare reports
+  (`CF-Connecting-IP`; `X-Forwarded-For` is ignored), and for IPv6 its /64,
+  since one connection usually holds a whole /64. Someone with many IPv4
+  addresses or many /64s still gets that many times the limits. Shared addresses (a school, a mobile carrier) share
+  the limits; the per-address limits are set high for that reason.
+- **Reads** (`/v1/me`, `/v1/leaderboard`) are limited per address in the
+  memory of each Worker instance only: best effort, no database writes.
+
+## Platform and the free plan
+
+What Cloudflare's documentation said on 2026-11-28:
+
+- **Workers Free:** 100,000 requests a day (reset 00:00 UTC; error 1027
+  beyond), 10 ms CPU per request, 50 subrequests per request, 64 MiB
+  uncompressed script (no compressed limit), 128 MB memory per isolate,
+  5 cron triggers per account.
+- **D1 Free:** 10 databases, 500 MB each, 5 GB per account, 5 million rows
+  read and 100,000 rows written a day (reset 00:00 UTC; queries fail beyond),
+  50 queries per Worker invocation (a `batch()` counts as one). Index
+  updates count as extra rows written.
+- **Durable Objects on Workers Free: yes, SQLite-backed only.** "Durable
+  Objects are available both on Workers Free and Workers Paid plans", and on
+  Free "Only Durable Objects with SQLite storage backend are available" (the
+  key-value backend is Paid only). Free limits: 100,000 requests a day,
+  13,000 GB-s of duration a day, 5 million rows read and 100,000 rows
+  written a day, 5 GB stored in all, 100 classes. Incoming WebSocket
+  messages count as requests at 20:1; outgoing messages and protocol pings
+  are free; objects idle under the WebSocket Hibernation API are not billed
+  for duration. The limits page is inconsistent about storage per object on
+  Free (10 GB in its table, 1 GB in its FAQ); a card table needs kilobytes.
+- **This server uses no Durable Object yet.** Accounts, points and the board
+  need no coordination beyond what D1 statements give, so they are plain
+  Worker requests. Durable Objects come with the card tables.
+
+### Budget
+
+Rows written are the scarcest resource (100,000 a day). Measured from the
+statements in `server/src/index.ts`, including index rows:
+
+| Action | Rows written, about |
+| --- | --- |
+| New guest account | 5 (account, device key and its index, rate counter) |
+| A run: ticket | 3 (ticket and its index, rate counter) |
+| A run: result | 8 to 10 (ticket, account, weekly row and its index, best score when beaten, the coin ledger row and its index, rate counter) |
+| Nickname change | 2 |
+
+So about **12 rows per run**: some 7,500 runs a day, plus new accounts, fit
+in the free plan. Requests: each run is 2 to 4 requests (with the CORS
+preflights), each lobby visit 1 to 3, so the 100,000 requests a day are not
+the first limit. Reads: the board is one indexed query of 50 rows plus a
+count for the player's own rank (it reads the rows ahead of the player), well
+inside 5 million a day at this scale. Past these numbers, or with real
+money involved, the Workers Paid plan (5 USD a month) is the step up.
+
+## API
+
+Base URL: the Worker's `workers.dev` address (see provisioning). JSON in and
+out. Authenticated calls send `Authorization: Bearer <device key>`. Errors
+are `{"error": "<code>", "message": "<text>"}` with the status below. A
+missing or malformed key gets `401 unauthorized`; a well-formed key the
+server does not know (revoked, signed out) gets `401 key_revoked`. CORS
+allows `https://arcade.tropicalphim.com`, `https://neon-arcade-f2w.pages.dev`
+(`ALLOWED_ORIGINS` in `wrangler.toml`); a request from any other origin gets
+403. `http://localhost:<port>` and `http://127.0.0.1:<port>` are allowed only
+when the Worker runs with `ALLOW_LOCALHOST=true`, which only development and
+the tests set (`wrangler dev --var ALLOW_LOCALHOST:true`), never production.
+
+| Method and path | Auth | What |
+| --- | --- | --- |
+| `GET /v1/health` | no | `{"ok": true}` |
+| `POST /v1/accounts` | no | New guest account: `201 {"id", "key", "recovery", "nickname": ""}`. The only time the key and code are sent. |
+| `GET /v1/me` | yes | `{"id", "nickname", "total", "week", "runs", "today", "dailyCap", "weekId", "weekEndsAt", "google"}` |
+| `PUT /v1/me/nickname` | yes | `{"nickname": "..."}` → `{"nickname": "<cleaned>"}`; 400 empty after cleaning, 422 refused by the filter, 429 over 10 changes a day |
+| `POST /v1/me/recovery` | yes | A new recovery code: `{"recovery", "otherDevicesSignedOut": true}`; the old code stops working and every other device's key is revoked (for a code that leaked) |
+| `POST /v1/recover` | no | `{"code": "..."}` (case, spaces and dashes ignored; O reads as 0, I and L as 1) → `{"id", "key", "recovery", "nickname"}`: a new device key for that account; the account's other devices keep working. 404 unknown code |
+| `GET /v1/google/nonce` | yes | `{"nonce"}` for Google Identity Services, derived from this device's key; 404 while Google sign-in is off |
+| `POST /v1/google/link` | yes | `{"idToken", "switch"?}`: see [Google sign-in](#google-sign-in). 404 while Google sign-in is off |
+| `POST /v1/signout` | yes | Ends this device's key. Only for a Google-linked account (409 for a guest account, which would otherwise be lost) |
+| `POST /v1/runs` | yes | `{"game": "<id>"}` → `201 {"ticket", "game", "expiresAt"}` when a run begins |
+| `POST /v1/runs/<ticket>/finish` | yes | `{"score", "won", "seconds"}` when it ends → `{"points", "earned", "capped", "newBest", ...the /v1/me fields}`; 422 `{"error": "<reason>"}` refused (below), 409 `ticket_used` / `ticket_expired`, 404 `unknown_ticket` |
+| `GET /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
+| `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
+| `GET /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points"} | null}` |
+
+Rate-limited calls answer 429 `rate_limited`. Times are milliseconds since
+1970 (UTC). A cron trigger (`17 20 * * *`, 03:17 in Vietnam) deletes run
+tickets older than three days and old rate-limit windows.
+
+## Accounts
+
+**Guests, without sign-up.** On the first visit, `web/arcade_net.js` asks
+for an account and keeps its id, device key and recovery code in
+localStorage (`retro-wasm-arcade:net.account`). The wasm never sees the key.
+The server stores only SHA-256 hashes of keys and codes (both long random
+values, so a plain hash is enough and costs no CPU).
+
+**Nicknames** use the game's own rule, applied again on the server
+(`server/src/names.ts`, kept equal to `clean_nickname` in `src/common.rs` by
+a Rust test): NFC, ASCII letters and digits, the Vietnamese and Latin-1
+letters the fonts draw, space, dot, dash, underscore, at most 16
+characters. A short abuse filter (English and Vietnamese written without
+tones, matched on a folded form) refuses the obvious; it leaves alone
+ordinary words that fold to something rude (các, lớn, buổi). Up to 10
+changes a day. The game sends the nickname the player types (Profile, EDIT)
+when it differs from the server's; a device that joins an account without a
+nickname of its own takes the account's.
+
+**Recovery code.** Profile, SHOW CODE shows it (and copies it); ENTER CODE
+on another device joins that account. Before replacing an account with
+points, the page warns and shows the current account's own code.
+
+### Google sign-in
+
+Optional, on top of guest accounts; playing stays anonymous by default.
+With `GOOGLE_CLIENT_ID` empty (the default, in both `wrangler.toml` and
+`web/arcade_net.js`) the button is hidden and `/v1/google/link` answers
+404.
+
+- **Client:** Profile, SIGN IN WITH GOOGLE opens a sheet over the canvas
+  with Google's own button (Google Identity Services, loaded on demand from
+  `accounts.google.com/gsi/client`). Google returns an ID token to the page;
+  the page sends it to `/v1/google/link`.
+- **Server:** verifies the token with Google's public keys (fetched from
+  `https://www.googleapis.com/oauth2/v3/certs`, cached as long as Google's
+  `Cache-Control` says): RS256 signature, `iss` is `accounts.google.com`,
+  `aud` is our client id, not expired and not before `iat`/`nbf` (60 s of
+  clock skew), and its `nonce` is the one the server gave this device
+  (`/v1/google/nonce`, a hash of the device key), so a leaked token cannot
+  be replayed with another device's key. No client
+  secret. **Only the subject id (`sub`) is stored**, in `accounts.google_sub`;
+  email, name and picture are never read or kept.
+- **First sign-in** links the current account to the Google account (one
+  Google account, one game account: a unique index).
+- **Second device:** if that Google account already has a game account and
+  the device has another one, the server answers `other_account` with both
+  totals and changes nothing. The page asks: "This Google account already
+  has a game account (name, N points). Switch to it? The M points on this
+  device stay on its guest account: signing out brings you back to them."
+  If the player agrees, the page asks again with `switch: true` and gets a
+  key for the linked account. **Nothing is merged and nothing is lost:** the
+  guest account keeps its points and key; the page keeps it under
+  `net.guest`.
+- **A game account already linked to Google A** cannot be linked to Google B
+  (409).
+- **Sign out** ends this device's key (`/v1/signout`) and goes back to the
+  device's guest account if it had one, else to a new guest account. The
+  points stay in the Google-linked account.
+- **In-app browsers** (Zalo, Facebook) block Google sign-in. The sheet and
+  the profile say so and point to the recovery code, which always works.
+
+## Points
+
+A run asks for a ticket when it starts (`Hub::start` → `Ledger::start`) and
+sends `score`, `won` and its length in seconds when it ends. The server:
+
+1. spends the ticket in one statement (so a result counts once, even when
+   sent twice at the same moment); it must belong to the caller and be less
+   than **2 hours** old;
+2. measures the run as the time between ticket and result on its own clock,
+   or the client's claim if shorter;
+3. refuses it (`422`, nothing recorded) when the score is impossible:
+
+| Reason | Rule |
+| --- | --- |
+| `score_out_of_range` | not a whole number, or above the game's maximum |
+| `game_has_no_win` | `won` for a game that cannot be won |
+| `too_short` | a score above 0 in less than the game's minimum (2 s) |
+| `win_too_fast` | a win quicker than the game's shortest possible win |
+| `scored_too_fast` | score above `burst + perSecond × seconds` |
+
+4. computes points with the game's rule, `points_for` in `src/points.rs`
+   (copied in `server/src/games.ts`; a Rust test keeps the constants equal):
+   0 for a score of 0, else half the square root of the score, 1 to 50, plus
+   15 for a win and 5 for a new best. The new best is the server's own
+   record per account and game, not the client's;
+5. clips them to the **daily cap**, 1,000 points per account per day on the
+   Vietnam clock (`capped: true` when clipped; the run still counts);
+6. adds them to the account's total, the day's points and the week's row.
+
+Steps 4 to 6, the coins the run earns and the coin ledger row are one D1
+batch (one transaction). The new-best bonus, the daily point cap and the
+daily coin cap are computed by the database from the rows as they are inside
+that transaction (the outcome is written on the ticket first, then used),
+so results sent at the same moment cannot pass a cap or both get the
+new-best bonus. Every query is parameterised. Request bodies over 2 KB are
+refused, by their declared length before they are read.
+
+The caps per game (`server/src/games.ts`), from each game's scoring code,
+set at about twice the fastest play we could construct so a strong player
+is never refused:
+
+| Game | Max score | Per second | Burst | Shortest win | Why |
+| --- | --- | --- | --- | --- | --- |
+| Hook Miner | 200,000 | 400 | 1,200 | no win | loads worth 20 to 600; a gem round trip takes about 1.5 s; a load on the hook at time-up still counts; levels chain while the quota is met |
+| Tank Siege | 200,000 | 150 | 500 | no win | 100 a drone, 250 a wave of four, a shot every 0.42 s |
+| Link Tiles | 4,860 | 100 | 1,600 | 20 s | 48 pairs at 20 plus up to 50 combo (3,360), plus 5 a second left of 300 at the clear (1,500) |
+| Star Flock | 500,000 | 400 | 600 | no win | 40 to 120 a bird, 200 a spare power-up, 300 a flock; three beams every 0.27 s at full power |
+| Bomb Maze | 4,000 | 150 | 1,000 | 8 s | 300 for each of three wisps, 10 a crate, up to 900 time bonus at the win |
+
+Why the daily cap is 1,000: an honest evening of play earns 200 to 400
+points (a run gives 5 to 30), so 1,000 is never reached by playing, and it
+bounds what one forged account can add to a weekly board to 7,000.
+
+**Limits per account and per address:**
+
+| Limit | Value | Why |
+| --- | --- | --- |
+| Run tickets per account | 90 an hour | a run takes at least a few seconds to start and end; 90 is above any real hour of play |
+| Open tickets per account | 3 | runs left mid-way leave tickets; the oldest is given up |
+| Nickname changes | 10 a day | |
+| Guest accounts per address | 20 an hour | households and schools share addresses |
+| Recovery attempts per address | 10 an hour | 100-bit codes: guessing is hopeless, this stops log noise |
+| Writes per address | 1,200 an hour | all of the above together, for a shared address |
+| Reads per address | 120 a minute | per Worker instance, in memory |
+
+The client measures run length with the page clock from start to end,
+including pauses: a paused run only makes the score-per-second check
+easier to pass, never harder.
+
+## Coins are not money
+
+Coins ("xu") are a free in-game currency that players will be able to wager
+for fun at the online card tables, and lose. They are kept apart from
+points: points rank the weekly board and are never spent or wagered; coins
+never count on the board. These safeguards are fixed by the owner and hold
+in the design (`server/src/coins.ts`, `server/migrations/0002_coins.sql`):
+
+- **Only ever earned, and free.** Coins come from playing (one coin per
+  point a run earns, at most 200 a day), the daily login bonus (50), future
+  challenges, and the daily top-up, which lifts a balance below the floor
+  (500) back to it when the player claims the day's bonus. A new account has
+  0 and reaches the floor with its first claim.
+- **Never sold, never bought, never exchanged** for money, gift cards or
+  real prizes. There is no payment code, no shop that sells coins and no way
+  to cash out, and there must never be. Any future shop spends coins on
+  cosmetic items only, and adds no route that turns money into coins.
+- **Never transferable between players.** There is no gift, trade, send or
+  request. The only way coins move from one account to another is the
+  settlement of a hand at a server-run table, which is zero-sum over that
+  hand's stakes (the payouts must add up to exactly the stakes held) and
+  pays only players seated in that hand. A test checks that the send, gift,
+  transfer, buy, purchase and redeem routes do not exist.
+- **Wagers only at tables the server runs** (a Durable Object per table, not
+  built yet). The escrow functions are not reachable over HTTP; a table
+  calls them inside the Worker. Single-player games, whose scores come from
+  the browser, never take or pay a stake.
+- **Caps.** The most one seat can stake on one hand depends on the table
+  tier (bronze 50, silver 200, gold 1,000). The most an account can lose at
+  tables in a day (Vietnam clock) is 2,000 coins; stakes in play count as
+  lost until the hand settles, on the day they were staked (a hand held
+  before midnight and settled after it changes nothing on the new day's
+  count). The balance can never go below 0.
+- **Everything is logged.** Every change to a balance writes a row to the
+  append-only `coin_ledger` (reason, amount, balance after, reference: a
+  run ticket, a day, a table hand) in the same transaction as the balance.
+  The database refuses UPDATE and DELETE on the ledger.
+
+The interface a table uses, all-or-nothing (a D1 batch is one transaction,
+and the database's CHECK constraints roll it back when a rule is broken):
+
+| Function | Does |
+| --- | --- |
+| `holdStakes(db, ref, tier, [{account, amount}], now)` | at the start of a hand: takes every seat's stake into escrow, or none (not enough coins, over the tier's stake, over the daily loss cap, unknown account, a reused hand reference) |
+| `settleHand(db, ref, [{account, amount}], now)` | at the end: pays the held stakes out; zero-sum; at most once per hand |
+| `refundHand(db, ref, now)` | on an abort: gives every stake back; at most once |
+| `refundStaleHands(db, now)` | the daily clean-up refunds hands left holding stakes for over 2 hours |
+
+## Weekly leaderboard
+
+Weeks start **Monday 00:00 in Vietnam (Asia/Ho_Chi_Minh, UTC+7, no daylight
+saving), which is Sunday 17:00 UTC.** The week number is the same formula as
+`week_of` in `src/points.rs`. The board is the top 50 by points earned that
+week; ties go to whoever reached the total first. The player's own rank is
+included even outside the top 50. All-time totals stay on the account.
+
+## Data model
+
+`server/migrations/0001_init.sql` and `0002_coins.sql`. Times in ms since 1970 UTC; days and
+weeks numbered on the Vietnam clock.
+
+| Table | Holds |
+| --- | --- |
+| `accounts` | `id` (22 random characters), `nickname`, `recovery_hash`, `created_at`, `total`, `runs`, `day` + `day_points` (daily cap), `nick_day` + `nick_changes`, `google_sub` (unique, null until linked), and for coins (`0002_coins.sql`): `coins` (CHECK >= 0), `coin_day` + `coin_day_loss` (CHECK <= 2000) + `coin_day_play`, `coin_claim_day` |
+| `device_keys` | `hash` of each device key, `account_id`, `created_at`; the newest 5 per account are kept |
+| `tickets` | one per started run: `id`, `account_id`, `game`, `created_at`, `finished_at`, `score`, `points`, `verdict` (`ok`, `capped`, `abandoned` or the refusal reason); deleted after 3 days |
+| `bests` | best score per account and game, for the new-best bonus |
+| `weekly` | `(week, account_id)` → `points`, `reached_at`; indexed by `(week, points DESC, reached_at)` for the board |
+| `coin_ledger` | every coin change: `account_id`, `at`, `reason`, `amount`, `balance_after`, `ref`; append-only (triggers refuse UPDATE and DELETE) |
+| `coin_hands` | one row per table hand with stakes held: `ref`, `tier`, `created_at`, `settles` (CHECK at most 1), `outcome` |
+| `coin_holds` | the stakes of a hand in play: `(ref, account_id)` → `stake` |
+| `rate_limits` | hourly counters keyed by kind and a **salted hash** of the address (never the address); deleted after a day |
+| `meta` | the random salt for address hashes, made on first use |
+
+**Personal data:** none beyond the nickname the player types. No email, no
+name from Google, no address stored (only salted hashes, kept a day).
+
+## The client
+
+- `web/arcade_net.js` holds the only two settings: `API_BASE` (the
+  Worker's URL) and `GOOGLE_CLIENT_ID`. Both are empty today. With
+  `API_BASE` empty the page never makes a request and the arcade keeps
+  points on the device, exactly as before. For tests, `?api=http://127.0.0.1:<port>`
+  points a page at a local server; it is honoured only when the page itself
+  is served from localhost, never on the live site. Only when the server
+  answers `401 key_revoked` (a well-formed key it does not know or no longer
+  accepts; any other 401, a proxy error or a timeout changes nothing) does
+  the page start a new guest account and keeps the
+  old entry with its recovery code under `net.lost`.
+- `src/online.rs`, `OnlineLedger` (in `Hub::new`, the one line that decides
+  where points live): starts on the device's numbers while it connects,
+  switches to the server's numbers when the server answers (the top bar
+  then says "online" instead of "on this device"), and stays local when the
+  server cannot be reached, retrying every minute. A run that ends while
+  the server is unreachable is banked on the device, as before; one that the
+  server refuses shows "not recorded". The device's own local points are
+  not uploaded (they cannot be trusted); they stay in localStorage.
+- Ranking shows the live board when online (LIVE), a LOADING chip while it
+  loads, OFFLINE with a note when the server cannot be reached, and the old
+  preview when no server is set. Profile shows the account card (where
+  points live, SHOW CODE, ENTER CODE, and Google sign-in when set up).
+
+## Local development and tests
+
+```sh
+cd server
+npm ci
+npx tsc --noEmit            # types
+npx vitest run              # tests inside workerd through Miniflare, a local D1 per file
+npx wrangler d1 migrations apply DB --local
+npx wrangler dev --local --var ALLOW_LOCALHOST:true    # http://localhost:8787
+```
+
+None of these needs a Cloudflare account or the network (after `npm ci`).
+Then open the built site with `?api=http://127.0.0.1:8787`.
+
+- `server/test/accounts.test.ts`: accounts, hashing at rest, nicknames and
+  the filter, recovery, device keys, CORS, per-address limits.
+- `server/test/runs.test.ts`: tickets (once only, expiry, ownership), every
+  refusal, the server's clock, the points rule, new best, per-account and
+  per-address limits, the daily cap across midnight in Vietnam.
+- `server/test/leaderboard.test.ts`: the week boundary (a run a minute before
+  Monday counts for last week), ordering and ties, own rank outside the top
+  50, the read limit, the daily clean-up and its cron.
+- `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
+  for two claims at once), coins from runs within their cap and apart from
+  points, no send/buy/sell routes, the ledger append-only and the balance
+  never below 0, stakes held all or none, zero-sum settlement at most once,
+  tier and daily loss caps, refunds on abort and of stale hands.
+- `server/test/google.test.ts`: ID token verification with keys made in the
+  test (valid, wrong audience, issuer, expired, not yet valid, forged,
+  unknown key, wrong algorithm, tampered), linking, the second-device switch
+  with no loss, one Google account per game account, sign-out.
+- Rust: `src/online.rs` tests `OnlineLedger` against a scripted fake server
+  (no server, online, refused, unreachable, the board, another account), and
+  that the server's points constants, game list and nickname letters match
+  the game's.
+- `scripts/check.sh` runs the server tests as its `server` step (skipped with
+  a message when Node.js is missing) and `tools/harness/online.js` as its
+  `online` step: the arcade in Chromium against a local `wrangler dev`.
+
+## Provisioning and deploy
+
+For the owner, once. Nothing here touches `tropicalphim.com` or its DNS:
+the Worker is served on the free `workers.dev` subdomain.
+
+### 1. Cloudflare: database and Worker
+
+```sh
+cd server
+npm ci
+npx wrangler login                      # or export CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
+npx wrangler d1 create neon-arcade      # prints database_id = "<uuid>"
+# put that id in server/wrangler.toml, replacing 00000000-0000-0000-0000-000000000000
+npx wrangler d1 migrations apply DB --remote
+npx wrangler deploy                     # prints https://neon-arcade-api.<your-subdomain>.workers.dev
+curl https://neon-arcade-api.<your-subdomain>.workers.dev/v1/health   # {"ok":true}
+```
+
+The first `wrangler deploy` on an account without a `workers.dev`
+subdomain asks you to pick one. No secret needs to be set: the salt for
+address hashes is made by the Worker on first use and kept in D1.
+
+### 2. Turn it on in the game
+
+Put the URL in `web/arcade_net.js` (`var API_BASE = "https://neon-arcade-api.<subdomain>.workers.dev";`),
+commit the database id and the URL on a branch, open a pull request, and
+merge it: Jenkins deploys the site as usual. To turn the server off again,
+set `API_BASE` back to `""`.
+
+### 3. Jenkins (optional, for later deploys of the Worker)
+
+The `Deploy API` stage in the `Jenkinsfile` runs `scripts/deploy-api.sh`
+(D1 migrations, then `wrangler deploy`) after the site's deploy, on `main`
+only, and **only when the job's environment has `DEPLOY_API=true`**. Until
+then it is skipped. To enable it:
+
+1. Give the `cloudflare-api-token` credential's token two more permissions:
+   Account, Workers Scripts: Edit, and Account, D1: Edit (Cloudflare
+   dashboard, My Profile, API Tokens, edit the token).
+2. In Jenkins, Manage Jenkins, System, Global properties, Environment
+   variables (or the job's own configuration): `DEPLOY_API` = `true`.
+
+`scripts/deploy-api.sh` refuses to run while the placeholder database id is
+in `wrangler.toml`. `scripts/test-deploy-api.sh` tests it against a fake
+wrangler.
+
+### 4. Google sign-in (optional)
+
+In the Google Cloud console (console.cloud.google.com), with any Google
+account:
+
+1. Create a project (top bar, project picker, New project), e.g.
+   "Neon Arcade".
+2. **APIs and services, OAuth consent screen** (Google Auth Platform,
+   Branding): app name "Neon Arcade", a support email, the app domain
+   `arcade.tropicalphim.com` (home page `https://arcade.tropicalphim.com`),
+   the authorised domains `tropicalphim.com` and `pages.dev`, a developer
+   contact email. Audience: External. Scopes: only the defaults (`openid`,
+   `email`, `profile`; the server reads none of them except the subject).
+   Publish the app (Audience, Publish app) so it is not limited to test
+   users; basic sign-in scopes need no Google verification.
+3. **Credentials** (Clients), Create credentials, **OAuth client ID**,
+   application type **Web application**, name "Neon Arcade web".
+   **Authorised JavaScript origins:** `https://arcade.tropicalphim.com` and
+   `https://neon-arcade-f2w.pages.dev` (add `http://localhost` and
+   `http://localhost:8080` to try it locally). No redirect URIs are needed.
+   No client secret is used.
+4. Copy the client id (`<number>-<id>.apps.googleusercontent.com`) into
+   `server/wrangler.toml` (`GOOGLE_CLIENT_ID = "..."`) and
+   `web/arcade_net.js` (`var GOOGLE_CLIENT_ID = "...";`). It is not a
+   secret. Deploy the Worker and the site.
+
+## Ready for the card game
+
+How an online Tiến lên table (four seats, bots in empty seats) will plug
+into this, without changing what exists:
+
+- **A Durable Object per table** (`class CardTable`, SQLite-backed, which the
+  free plan allows), addressed by `idFromName(tableId)`. The Worker routes
+  `GET /v1/tables/<id>/socket` (a WebSocket upgrade) to it after the usual
+  auth: the page sends the device key (in the first message, or a short-lived
+  ticket from `POST /v1/tables/<id>/join`, since browsers cannot set headers
+  on WebSockets), the Worker resolves it to the account id with the same
+  `device_keys` lookup, and passes the account id and nickname to the object.
+  The object never sees the device key.
+- **The object holds the game state** (deck, hands, turn, seats) in its own
+  SQLite storage, so a table survives an eviction and a reconnect. It uses
+  the **WebSocket Hibernation API** (`ctx.acceptWebSocket`), so an idle
+  table costs no duration, and an **alarm** for turn timers and for bots.
+  Incoming WebSocket messages count at 20:1 against the 100,000 requests a
+  day; outgoing ones are free: a 4-player hand of about 50 moves is a few
+  requests.
+- **The rules come from the game's own Rust crate** (the `crates/cards`
+  workspace crate being written alongside, with no macroquad dependency),
+  compiled to `wasm32-unknown-unknown` and imported by the Worker as a
+  WebAssembly module (Wrangler bundles `.wasm` imports;
+  `import rules from "./cards.wasm"` and `new WebAssembly.Instance`). The
+  server and the browser then run the same rules: the browser for showing
+  legal moves, the object as the authority that deals, checks every move and
+  plays the bots. Nothing found rules this out on the free plan: the
+  uncompressed script limit is 64 MiB with no compressed limit, memory is
+  128 MB per isolate including WebAssembly, and startup must finish within
+  1 s (instantiating a small rules module is far inside that). The one
+  constraint to design for is **10 ms of CPU per request on Workers Free**
+  for the Worker that routes; the object itself has a far larger CPU budget
+  per message (30 s by default, reset by each message). So the bots' search
+  must run inside the object, not in the routing Worker. The crate needs a
+  small C-like interface (deal from a seed, legal moves, apply a move, bot
+  move) or `wasm-bindgen`-free exports, as the game already does for
+  miniquad.
+- **Coins:** a table that plays for coins calls `holdStakes` when a hand
+  is dealt, `settleHand` when it ends and `refundHand` when it is abandoned
+  (a player leaves for good, the object fails), with the hand's id as the
+  reference (see [Coins are not money](#coins-are-not-money)). The
+  object's own storage records which hands it has open, so after an
+  eviction it refunds or settles them; the daily clean-up refunds any it
+  missed. Bots never stake coins.
+- **Chip dumping must be solved before tables play for coins.** Zero-sum
+  settlement plus a free daily floor lets one person feed coins from many
+  puppet accounts to a main account by losing on purpose (the security
+  review showed 5 puppets giving 3,000 coins), which in effect moves coins
+  between players. Planned, all before coin tables ship: a minimum account
+  age and number of finished runs to sit at a coin table; top-up coins
+  marked as not stakeable (only coins earned by play, the daily bonus and
+  challenges can be staked); a cap on net coins moving between any two
+  accounts per day and per week; random seating with no choosing
+  tablemates; and flags for accounts that keep losing to the same
+  opponent, reviewed before their coins count.
+- **Points:** when a hand ends, the object writes the result to D1 itself
+  (it has the same `DB` binding): it banks points for each human seat with
+  the same `accounts`/`weekly` statements as `finishRun`, without a ticket
+  (the server saw the whole game), under its own per-game rule and the same
+  daily cap. Card-game points then show on the same weekly board, and
+  `GET /v1/leaderboard?game=tien_len` can add a board of its own.
+- **Fairness:** a server-run game cannot be forged from the browser. What is
+  left is collusion between players at one table and many accounts, which
+  table matchmaking (random seats, no choosing tablemates for ranked play)
+  and the per-account caps limit.
+- **Lobby:** a `GET /v1/tables` list (or a matchmaking queue in one more
+  Durable Object) and a `POST /v1/tables` to open one; seats filled by bots
+  after a short wait.

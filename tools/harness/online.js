@@ -1,0 +1,525 @@
+#!/usr/bin/env node
+// Online browser check: the arcade against a local arcade server.
+//
+// Starts `wrangler dev --local` from server/ (Miniflare and a throwaway D1
+// database in a temporary folder: no Cloudflare account, no network), serves
+// dist/, and opens the arcade with `?api=<that server>` in headless Chromium.
+// At every screen size it plays a run and checks that the server recorded
+// it, then photographs the live Ranking and the Profile's account card. On
+// the desktop it also syncs a nickname, shows the recovery code, moves to
+// another account with a code, and plays with the server unreachable (points
+// must stay on the device, as without a server).
+//
+//   node tools/harness/online.js [--quick] [--viewports a,b] [--out dir] [--dist dir]
+//
+// Report: harness-out/online/index.html. Exit status as check.js: 0 passed,
+// 1 failed, 2 bad usage, 3 Chromium or the server's packages are missing.
+"use strict";
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const net = require("net");
+const { spawn, spawnSync } = require("child_process");
+const { serve } = require("./lib/server");
+const { Driver } = require("./lib/driver");
+const { decodePng, measure, isBlank } = require("./lib/image");
+const { writeReport } = require("./lib/report");
+
+const REPO = path.resolve(__dirname, "../..");
+const SERVER_DIR = path.join(REPO, "server");
+const WRANGLER = path.join(SERVER_DIR, "node_modules", ".bin", "wrangler");
+const STEP_MS = 33;
+const MIN_TARGET = 44;
+const NOT_BUTTONS = new Set(["field", "stick", "action"]);
+const ACCOUNT_KEY = "retro-wasm-arcade:net.account";
+// Players already on the board, so the podium and the rows have names.
+const SEEDED = [
+  ["Lan", 1100],
+  ["Minh Châu", 900],
+  ["Bảo", 700],
+  ["Quỳnh Anh", 500],
+  ["Tuấn", 300],
+];
+
+const VIEWPORTS = [
+  { name: "desktop", width: 1100, height: 700, dpr: 1, touch: false },
+  { name: "phone-portrait", width: 390, height: 844, dpr: 2, touch: true },
+  { name: "phone-landscape", width: 844, height: 390, dpr: 1, touch: true },
+  { name: "tablet-portrait", width: 768, height: 1024, dpr: 1, touch: true },
+];
+
+function parseArgs(argv) {
+  const opts = { dist: path.join(REPO, "dist"), out: path.join(REPO, "harness-out", "online"), viewports: null };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const value = () => {
+      if (i + 1 >= argv.length) usage(`${arg} needs a value`);
+      return argv[++i];
+    };
+    if (arg === "--quick") opts.viewports = ["desktop"];
+    else if (arg === "--viewports") opts.viewports = value().split(",");
+    else if (arg === "--out") opts.out = path.resolve(value());
+    else if (arg === "--dist") opts.dist = path.resolve(value());
+    else usage(`unknown option ${arg}`);
+  }
+  for (const name of opts.viewports || []) {
+    if (!VIEWPORTS.some((v) => v.name === name)) usage(`unknown viewport ${name}`);
+  }
+  return opts;
+}
+
+function usage(message) {
+  console.error(`online.js: ${message}`);
+  console.error("usage: node tools/harness/online.js [--quick] [--viewports a,b] [--out dir] [--dist dir]");
+  process.exit(2);
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+    s.on("error", reject);
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The environment for wrangler: no Cloudflare credentials, ever, and no
+// metrics. Everything below runs locally.
+function wranglerEnv() {
+  const env = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1", NO_COLOR: "1" };
+  for (const k of Object.keys(env)) {
+    if (/^CLOUDFLARE_|^CF_/.test(k)) delete env[k];
+  }
+  return env;
+}
+
+// Starts `wrangler dev --local` on a free port with a fresh database.
+async function startApi() {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "arcade-api-"));
+  const env = wranglerEnv();
+  const migrate = spawnSync(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", state], { cwd: SERVER_DIR, env, encoding: "utf8" });
+  if (migrate.status !== 0) {
+    throw new Error(`wrangler d1 migrations apply failed:\n${(migrate.stdout || "") + (migrate.stderr || "")}`.slice(0, 2000));
+  }
+  const port = await freePort();
+  const log = [];
+  const child = spawn(WRANGLER, ["dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", state, "--show-interactive-dev-session=false", "--var", "ALLOW_LOCALHOST:true"], {
+    cwd: SERVER_DIR,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (b) => log.push(String(b)));
+  child.stderr.on("data", (b) => log.push(String(b)));
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 120; i++) {
+    if (child.exitCode !== null) break;
+    try {
+      const res = await fetch(`${url}/v1/health`);
+      if (res.ok) {
+        return {
+          url,
+          log,
+          close: async () => {
+            child.kill("SIGTERM");
+            await sleep(500);
+            if (child.exitCode === null) child.kill("SIGKILL");
+            fs.rmSync(state, { recursive: true, force: true });
+          },
+        };
+      }
+    } catch (e) {
+      /* not up yet */
+    }
+    await sleep(500);
+  }
+  child.kill("SIGKILL");
+  throw new Error(`wrangler dev did not answer on ${url}:\n${log.join("").slice(-2000)}`);
+}
+
+// A small client for the API from Node, as a second device would be.
+function client(base) {
+  const call = async (method, p, body, key) => {
+    const headers = {};
+    if (key) headers.authorization = `Bearer ${key}`;
+    if (body) headers["content-type"] = "application/json";
+    const res = await fetch(base + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const text = await res.text();
+    return { status: res.status, data: text ? JSON.parse(text) : null };
+  };
+  return {
+    call,
+    async player(name, score) {
+      const a = (await call("POST", "/v1/accounts")).data;
+      await call("PUT", "/v1/me/nickname", { nickname: name }, a.key);
+      const t = (await call("POST", "/v1/runs", { game: "hook_miner" }, a.key)).data;
+      return { ...a, ticket: t.ticket, score };
+    },
+    async finish(p) {
+      return call("POST", `/v1/runs/${p.ticket}/finish`, { score: p.score, seconds: 3 }, p.key);
+    },
+  };
+}
+
+async function launch() {
+  let chromium;
+  try {
+    ({ chromium } = require("playwright"));
+  } catch (e) {
+    console.error("online.js: the playwright package is missing. Run: npm ci --prefix tools/harness");
+    process.exit(3);
+  }
+  const custom = process.env.HARNESS_CHROMIUM_ARGS;
+  const args = custom !== undefined ? custom.split(/\s+/).filter(Boolean) : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+  try {
+    return await chromium.launch({ args });
+  } catch (e) {
+    console.error("online.js: Chromium did not start. Install it with: (cd tools/harness && npx playwright install chromium)");
+    process.exit(3);
+  }
+}
+
+function targetProblems(targets, viewport) {
+  const out = [];
+  for (const [name, r] of Object.entries(targets)) {
+    if (!NOT_BUTTONS.has(name) && (r.w < MIN_TARGET - 0.5 || r.h < MIN_TARGET - 0.5)) out.push(`${name} is ${r.w.toFixed(0)}x${r.h.toFixed(0)}`);
+    if (r.x < -0.5 || r.y < -0.5 || r.x + r.w > viewport.width + 0.5 || r.y + r.h > viewport.height + 0.5) out.push(`${name} leaves the window`);
+  }
+  return out;
+}
+
+async function runViewport(browser, site, api, viewport, opts) {
+  const records = [];
+  const context = await browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+    deviceScaleFactor: viewport.dpr,
+    hasTouch: viewport.touch,
+    isMobile: viewport.touch,
+  });
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  const d = new Driver(page, cdp, viewport);
+  let base = api.url;
+  const query = (extra) => ({ ...extra, seed: 1, step: STEP_MS, glow: 1, api: base });
+
+  // Every answer from the API, in order: { path, method, status, body }.
+  const calls = [];
+  page.on("response", async (r) => {
+    const url = r.url();
+    if (!url.startsWith(base)) return;
+    const entry = { path: new URL(url).pathname, method: r.request().method(), status: r.status(), body: null };
+    calls.push(entry);
+    try {
+      entry.body = await r.json();
+    } catch (e) {
+      /* preflight or empty */
+    }
+  });
+  const waitCall = async (test, frames = 300) => {
+    for (let i = 0; i < frames; i++) {
+      const hit = calls.find(test);
+      if (hit && (hit.body !== null || hit.status >= 300 || hit.method === "OPTIONS")) return hit;
+      await d.frames(1);
+    }
+    return calls.find(test) || null;
+  };
+  const account = () => page.evaluate((k) => JSON.parse(window.localStorage.getItem(k) || "null"), ACCOUNT_KEY);
+  const stored = (key) => page.evaluate((k) => window.localStorage.getItem("retro-wasm-arcade:" + k), key);
+
+  // Dialogs (prompts and confirms) are answered from this queue; the
+  // default value of each prompt is kept for the checks.
+  const answers = [];
+  const dialogs = [];
+  page.on("dialog", (dialog) => {
+    dialogs.push({ type: dialog.type(), message: dialog.message(), value: dialog.defaultValue() });
+    const next = answers.shift();
+    (next === false ? dialog.dismiss() : dialog.accept(typeof next === "string" ? next : undefined)).catch(() => {});
+  });
+
+  let rec = null;
+  let expectedFailures = null;
+  const issue = (kind, text) => {
+    if (rec && !(expectedFailures && expectedFailures.test(text))) rec.issues.push({ kind, text });
+  };
+  page.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning") issue(`console ${m.type()}`, m.text());
+  });
+  page.on("pageerror", (e) => issue("page error", String(e)));
+  page.on("requestfailed", (r) => {
+    const why = r.failure() ? r.failure().errorText : "";
+    // A request still on its way when the test loads the page again.
+    if (why !== "net::ERR_ABORTED") issue("request failed", `${r.url()} ${why}`);
+  });
+  page.on("response", (r) => {
+    if (r.status() >= 400) issue("request failed", `${r.url()} HTTP ${r.status()}`);
+  });
+
+  const record = async (screen, body) => {
+    rec = { viewport: viewport.name, screen, checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
+    records.push(rec);
+    const current = rec;
+    const check = (name, ok, detail = "") => current.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
+    const shot = async (suffix, label) => {
+      const file = `${viewport.name}--${screen}${suffix ? "-" + suffix : ""}.png`;
+      const buffer = await page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
+      current.shots.push({ file, label });
+      return decodePng(buffer);
+    };
+    const started = Date.now();
+    try {
+      await body({ check, shot, note: (t) => current.notes.push(t) });
+    } catch (e) {
+      check("ran to the end", false, String(e.message || e).split("\n")[0]);
+    }
+    current.seconds = (Date.now() - started) / 1000;
+    check("no console errors or warnings, no failed requests", current.issues.length === 0, current.issues.map((i) => `${i.kind}: ${i.text}`).join(" | "));
+    current.ok = current.checks.every((c) => c.ok);
+    console.log(`${current.ok ? "PASS" : "FAIL"}  ${viewport.name} / ${screen}  (${current.seconds.toFixed(0)} s)`);
+    for (const n of current.notes) console.log(`      - ${n}`);
+    for (const c of current.checks.filter((c) => !c.ok)) console.log(`      x ${c.name}${c.detail ? ": " + c.detail : ""}`);
+    return current;
+  };
+
+  const tab = async (name, section) => {
+    await d.press(name, 2);
+    // `until` runs its test in the page: the section goes in as text.
+    await d.until(new Function("a", `return a.section === ${JSON.stringify(section)} && !a.moving;`), 30);
+    await d.frames(10);
+  };
+
+  // Plays Bomb Maze to a loss with its scripted player.
+  const play = require("./plays/bomb_maze.js");
+  const playToLoss = async () => {
+    await d.wake();
+    for (const phase of [{ ...play.score, done: (a) => a.score > 0 || a.status !== "running" }, { ...play.endings[0], done: (a) => a.status !== "running" }]) {
+      const from = (await d.state()).frame;
+      for (let i = 0; ; i++) {
+        const st = await d.state();
+        if (phase.done(st) || st.frame - from >= phase.frames) break;
+        await phase.step(d, i, st);
+      }
+      await d.speed(1);
+    }
+    return d.state();
+  };
+
+  await record("online-lobby", async ({ check, shot }) => {
+    await d.open(site.url, query({}));
+    const made = await waitCall((c) => c.path === "/v1/accounts" && c.method === "POST");
+    check("a guest account is made on the first visit", made && made.status === 201, made ? `HTTP ${made.status}` : "no request");
+    const me = await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
+    check("the account is read from the server", me && me.status === 200, me ? `HTTP ${me.status}` : "no request");
+    const acct = await account();
+    check("the device key and recovery code are stored, the key is not shown to the wasm", acct && /^nak_/.test(acct.key) && /^[0-9A-Z-]{24}$/.test(acct.recovery), "no account in localStorage");
+    await d.frames(10);
+    const st = await d.state();
+    check("lobby is up", st.screen === "menu" && st.section === "games", `${st.screen} ${st.section}`);
+    const image = await shot("", "lobby, online (top bar says online)");
+    const m = measure(image);
+    check("not blank", !isBlank(m), `${m.colors} colours`);
+  });
+
+  let finished = null;
+  await record("online-run", async ({ check, shot }) => {
+    await d.open(site.url, query({ game: "bomb_maze" }));
+    const ticket = await waitCall((c) => c.path === "/v1/runs" && c.method === "POST");
+    check("a run ticket is taken when the game starts", ticket && ticket.status === 201 && ticket.body && ticket.body.game === "bomb_maze", ticket ? `HTTP ${ticket.status}` : "no request");
+    const st = await playToLoss();
+    check("the run scores and ends", st.score > 0 && st.status === "lost", `score ${st.score}, ${st.status}`);
+    finished = await waitCall((c) => /^\/v1\/runs\/[^/]+\/finish$/.test(c.path) && c.method === "POST");
+    check("the result is sent with the ticket and accepted", finished && finished.status === 200, finished ? `HTTP ${finished.status} ${JSON.stringify(finished.body)}` : "no request");
+    const points = finished && finished.body ? finished.body.points : -1;
+    check(`the server gives points for score ${st.score}`, points > 0, `points ${points}`);
+    await d.frames(12);
+    await shot("results", `results card: ${points} points from the server`);
+    const local = Number((await stored("points.total")) || 0);
+    check("nothing is banked on the device while online", local === 0, `points.total ${local}`);
+  });
+
+  await record("online-ranking", async ({ check, shot, note }) => {
+    await d.open(site.url, query({}));
+    await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
+    await d.frames(6);
+    await tab("tab_ranking", "ranking");
+    const board = await waitCall((c) => c.path === "/v1/leaderboard");
+    check("the board is fetched when Ranking opens", board && board.status === 200, board ? `HTTP ${board.status}` : "no request");
+    const top = board && board.body ? board.body.top : [];
+    check("the board lists the seeded players and this one", top.length >= SEEDED.length + 1, `${top.length} rows`);
+    check("this player's own rank is known", board && board.body && board.body.me && board.body.me.rank >= 1, JSON.stringify(board && board.body && board.body.me));
+    note(`${top.length} players on the board; this player is #${board && board.body && board.body.me ? board.body.me.rank : "?"}`);
+    await d.frames(10);
+    const image = await shot("", "live weekly board");
+    check("not blank", !isBlank(measure(image)));
+    const st = await d.state();
+    if (st.scrollMax > 0) {
+      await d.scrollBy(st.scrollMax + 100);
+      await d.frames(6);
+      await shot("scrolled", "the board scrolled to the end");
+    }
+    const problems = targetProblems((await d.state()).targets, viewport);
+    check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
+  });
+
+  await record("online-profile", async ({ check, shot }) => {
+    await d.open(site.url, query({}));
+    await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
+    await d.frames(6);
+    await tab("tab_profile", "profile");
+    const shown = (await d.reveal("use_code", 10)) && (await d.reveal("copy_code", 10));
+    check("the account card offers the recovery code", shown, "copy_code or use_code never in view");
+    const st = await d.state();
+    check("Google sign-in is hidden while no client id is set", !st.targets.google && !st.targets.sign_out, Object.keys(st.targets).join(", "));
+    const problems = targetProblems(st.targets, viewport);
+    check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
+    await d.frames(4);
+    await shot("", "profile with the online account card");
+  });
+
+  if (viewport.name !== "desktop") {
+    await context.close().catch(() => {});
+    return records;
+  }
+
+  await record("online-account", async ({ check, shot }) => {
+    await d.open(site.url, query({}));
+    await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
+    await d.frames(6);
+    await tab("tab_profile", "profile");
+    // The nickname typed into the page goes to the server.
+    answers.push("Tiến Lê");
+    await d.press("nickname", 2);
+    const put = await waitCall((c) => c.path === "/v1/me/nickname");
+    check("a new nickname is sent to the server", put && put.status === 200 && put.body && put.body.nickname === "Tiến Lê", put ? `HTTP ${put.status} ${JSON.stringify(put.body)}` : "no request");
+    const mine = await account();
+    const board = await client(base).call("GET", "/v1/leaderboard", null, mine.key);
+    const row = board.data.top.find((r) => r.me);
+    check("the board shows it", row && row.nickname === "Tiến Lê", JSON.stringify(row));
+
+    // SHOW CODE: the page shows the stored recovery code.
+    await d.reveal("copy_code", 10);
+    const before = dialogs.length;
+    answers.push(false);
+    await d.press("copy_code", 2);
+    await d.frames(6);
+    const shownCode = dialogs[before];
+    check("SHOW CODE shows this account's recovery code", shownCode && shownCode.value === mine.recovery, shownCode ? "another value" : "no dialog");
+
+    // ENTER CODE: another device's code moves this device to that account,
+    // after warning that this account's points are replaced.
+    const other = await client(base).player("Second Device", 1000);
+    await sleep(3200);
+    await client(base).finish(other);
+    answers.push(other.recovery.toLowerCase(), true);
+    await d.reveal("use_code", 10);
+    await d.press("use_code", 2);
+    const recovered = await waitCall((c) => c.path === "/v1/recover");
+    check("the code is accepted", recovered && recovered.status === 200, recovered ? `HTTP ${recovered.status}` : "no request");
+    const warned = dialogs.slice(before + 1).some((x) => x.type === "confirm" && /points/.test(x.message));
+    check("the player is warned first that this device's points stay on the old account", warned, dialogs.map((x) => x.type).join(","));
+    for (let i = 0; i < 60 && (await account()).id !== other.id; i++) await d.frames(1);
+    check("this device now plays as the other account", (await account()).id === other.id, "account id unchanged");
+    const me2 = await waitCall((c) => c.path === "/v1/me" && c.body && c.body.id === other.id);
+    check("its points are shown", me2 && me2.body.total > 0, me2 ? JSON.stringify(me2.body.total) : "no /v1/me for it");
+    await d.frames(10);
+    await d.scrollBy(-2000);
+    await d.frames(6);
+    await shot("", "profile after entering another device's code");
+  });
+
+  await record("offline", async ({ check, shot }) => {
+    // A server that cannot be reached: everything stays on the device.
+    base = `http://127.0.0.1:${await freePort()}`;
+    expectedFailures = new RegExp(base.replace(/[.]/g, "\\.") + "|ERR_CONNECTION_REFUSED|Failed to load resource");
+    await d.open(site.url, query({}));
+    await d.frames(30);
+    await tab("tab_ranking", "ranking");
+    await d.frames(10);
+    await shot("ranking", "Ranking with the server unreachable");
+    const before = Number((await stored("points.total")) || 0);
+    await d.open(site.url, query({ game: "bomb_maze" }));
+    const st = await playToLoss();
+    await d.frames(30);
+    const after = Number((await stored("points.total")) || 0);
+    check(`the run (score ${st.score}) banks points on the device`, st.score > 0 && after > before, `points.total ${before} -> ${after}`);
+    await shot("results", "results card with the server unreachable");
+    expectedFailures = null;
+    base = api.url;
+  });
+
+  await context.close().catch(() => {});
+  return records;
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (!fs.existsSync(WRANGLER)) {
+    console.error("online.js: the server's packages are missing. Run: npm ci --prefix server");
+    return 3;
+  }
+  if (!fs.existsSync(path.join(opts.dist, "index.html"))) {
+    console.error(`online.js: ${opts.dist} has no index.html. Run: trunk build --release`);
+    return 1;
+  }
+  const browser = await launch();
+  fs.rmSync(opts.out, { recursive: true, force: true });
+  fs.mkdirSync(opts.out, { recursive: true });
+  const started = Date.now();
+  let api;
+  try {
+    api = await startApi();
+  } catch (e) {
+    await browser.close();
+    console.error(`online.js: ${e.message}`);
+    return 1;
+  }
+  console.log(`Local arcade server: ${api.url} (wrangler dev --local)`);
+  const site = await serve(opts.dist);
+  const records = [];
+  const viewports = VIEWPORTS.filter((v) => !opts.viewports || opts.viewports.includes(v.name));
+  try {
+    // Players already on this week's board.
+    const c = client(api.url);
+    const players = await Promise.all(SEEDED.map(([name, score]) => c.player(name, score)));
+    await sleep(3200);
+    for (const p of players) {
+      const r = await c.finish(p);
+      if (r.status !== 200) throw new Error(`seeding ${p.id}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
+    }
+    for (const viewport of viewports) {
+      records.push(...(await runViewport(browser, site, api, viewport, opts)));
+    }
+  } finally {
+    await browser.close().catch(() => {});
+    await site.close();
+    await api.close();
+  }
+  const failed = records.filter((r) => !r.ok);
+  const summary = {
+    ok: failed.length === 0 && records.length > 0,
+    seconds: (Date.now() - started) / 1000,
+    seed: 1,
+    chromium: process.env.HARNESS_CHROMIUM_ARGS || "--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader",
+    wasmBytes: fs.statSync(path.join(opts.dist, "retro-wasm-arcade.wasm")).size,
+    wasmBudgetBytes: Number(process.env.WASM_BUDGET_BYTES) || null,
+    viewports,
+    records,
+  };
+  fs.writeFileSync(path.join(opts.out, "results.json"), JSON.stringify(summary, null, 2));
+  const sheet = writeReport(opts.out, summary);
+  console.log("");
+  console.log(`${summary.ok ? "ONLINE CHECK PASSED" : "ONLINE CHECK FAILED"}: ${records.length - failed.length} of ${records.length} screens passed in ${summary.seconds.toFixed(0)} s`);
+  console.log(`Contact sheet: ${sheet}`);
+  return summary.ok ? 0 : 1;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e) => {
+    console.error(e);
+    process.exit(1);
+  }
+);

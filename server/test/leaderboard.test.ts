@@ -1,0 +1,141 @@
+import { createExecutionContext, createScheduledController, env, waitOnExecutionContext } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import worker, { cleanUp, LIMITS } from "../src/index";
+import { dayOf, weekOf, weekStart } from "../src/time";
+import { call, DAY, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
+
+describe("weeks", () => {
+  it("start on Monday 00:00 in Vietnam (Sunday 17:00 UTC)", () => {
+    const w = weekOf(MONDAY);
+    expect(weekStart(w)).toBe(MONDAY);
+    expect(new Date(weekStart(w)).toISOString()).toBe("2026-11-29T17:00:00.000Z");
+    expect(weekOf(MONDAY - 1)).toBe(w - 1);
+    expect(weekOf(MONDAY + 7 * DAY - 1)).toBe(w);
+    expect(weekOf(MONDAY + 7 * DAY)).toBe(w + 1);
+    // Days turn at 17:00 UTC too.
+    expect(dayOf(MONDAY) - dayOf(MONDAY - 1)).toBe(1);
+  });
+
+  it("match week_of in src/points.rs for the same local time", () => {
+    // Rust: week_of(local_seconds) = (floor(local_seconds / 86400) + 3) / 7.
+    for (const t of [0, MONDAY, MONDAY + 3 * DAY + 5 * HOUR, Date.UTC(2030, 0, 1)]) {
+      const local = (t + 7 * HOUR) / 1000;
+      expect(weekOf(t)).toBe(Math.floor((Math.floor(local / 86_400) + 3) / 7));
+    }
+  });
+});
+
+describe("the weekly leaderboard", () => {
+  it("ranks this week's points; a run a minute before Monday counts for last week", async () => {
+    const a = await newAccount();
+    const b = await newAccount();
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Anh" } });
+    await call("PUT", "/v1/me/nickname", { key: b.key, body: { nickname: "Bảo" } });
+    // Sunday 23:58 to 23:59 in Vietnam: last week.
+    const late = await play(a.key, "hook_miner", 10_000, { start: MONDAY - 2 * MINUTE, seconds: 60 });
+    expect(late.data.points).toBe(55);
+    expect(late.data.week).toBe(55);
+    // Monday 00:01: this week.
+    await play(b.key, "hook_miner", 400, { start: MONDAY + MINUTE, seconds: 60 });
+
+    const board = await call("GET", "/v1/leaderboard", { key: a.key, now: MONDAY + 10 * MINUTE });
+    expect(board.data.week).toBe(weekOf(MONDAY));
+    expect(board.data.startsAt).toBe(MONDAY);
+    expect(board.data.endsAt).toBe(MONDAY + 7 * DAY);
+    const names = board.data.top.map((r: { nickname: string }) => r.nickname);
+    expect(names).toContain("Bảo");
+    expect(names).not.toContain("Anh");
+    expect(board.data.me).toBeNull();
+    // A's week starts at zero; the total is kept.
+    const me = await call("GET", "/v1/me", { key: a.key, now: MONDAY + 10 * MINUTE });
+    expect(me.data).toMatchObject({ week: 0, total: 55 });
+    // Last week's board still had A.
+    const before = await call("GET", "/v1/leaderboard", { key: a.key, now: MONDAY - 1 });
+    expect(before.data.me).toMatchObject({ points: 55 });
+  });
+
+  it("lists the top 50 in order, ties to whoever got there first, and the player's own rank", async () => {
+    const week = weekOf(MONDAY) + 1;
+    const base = weekStart(week) + HOUR;
+    const ids: string[] = [];
+    // 60 players straight into the table: player i has 1000 - 10 i points;
+    // players 10 and 11 tie, 11 got there first.
+    const stmts = [];
+    for (let i = 0; i < 60; i++) {
+      const id = `p${String(i).padStart(21, "0")}`;
+      ids.push(id);
+      stmts.push(env.DB.prepare("INSERT INTO accounts (id, nickname, recovery_hash, created_at, total) VALUES (?, ?, ?, 0, ?)").bind(id, `P${i}`, `h${id}`, 5000 + i));
+      const points = i === 11 ? 1000 - 10 * 10 : 1000 - 10 * i;
+      const reached = i === 11 ? base - 1 : base;
+      stmts.push(env.DB.prepare("INSERT INTO weekly (week, account_id, points, reached_at) VALUES (?, ?, ?, ?)").bind(week, id, points, reached));
+    }
+    await env.DB.batch(stmts);
+    const me = await newAccount();
+    const res = await play(me.key, "hook_miner", 400, { start: base, seconds: 60 });
+    expect(res.data.week).toBe(15);
+
+    const board = await call("GET", "/v1/leaderboard", { key: me.key, now: base + HOUR });
+    expect(board.data.top).toHaveLength(LIMITS.boardSize);
+    expect(board.data.top[0]).toMatchObject({ rank: 1, nickname: "P0", points: 1000, total: 5000, me: false });
+    expect(board.data.top[10].nickname).toBe("P11");
+    expect(board.data.top[11].nickname).toBe("P10");
+    const points = board.data.top.map((r: { points: number }) => r.points);
+    expect([...points].sort((x, y) => y - x)).toEqual(points);
+    // 60 players above 15 points: rank 61, off the top 50.
+    expect(board.data.me).toEqual({ rank: 61, points: 15 });
+    expect(board.data.top.some((r: { me: boolean }) => r.me)).toBe(false);
+    // Board entries carry no account ids.
+    expect(JSON.stringify(board.data)).not.toContain(ids[0]);
+  });
+
+  it("marks the player's own row and works without a key", async () => {
+    const week = weekOf(MONDAY) + 2;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const mine = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR });
+    expect(mine.data.top[0]).toMatchObject({ rank: 1, me: true, points: pointsOf(900) });
+    expect(mine.data.me).toEqual({ rank: 1, points: pointsOf(900) });
+    const anon = await call("GET", "/v1/leaderboard", { now: t + HOUR });
+    expect(anon.status).toBe(200);
+    expect(anon.data.me).toBeNull();
+    expect(anon.data.top[0].me).toBe(false);
+  });
+});
+
+function pointsOf(score: number): number {
+  return Math.floor(Math.sqrt(score) / 2) + 5;
+}
+
+describe("reads", () => {
+  it("are limited per address and minute", async () => {
+    const ip = "198.51.100.250";
+    const now = MONDAY + 20 * HOUR;
+    for (let i = 0; i < LIMITS.readsPerIpMinute; i++) {
+      expect((await call("GET", "/v1/leaderboard", { ip, now })).status).toBe(200);
+    }
+    expect((await call("GET", "/v1/leaderboard", { ip, now })).status).toBe(429);
+    expect((await call("GET", "/v1/leaderboard", { ip, now: now + MINUTE })).status).toBe(200);
+  });
+});
+
+describe("the daily clean-up", () => {
+  it("drops old tickets and rate-limit windows, and keeps the points", async () => {
+    const t = MONDAY + 3 * DAY;
+    const a = await newAccount(t);
+    await play(a.key, "hook_miner", 400, { start: t, seconds: 60 });
+    await cleanUp(env, t + 4 * DAY);
+    const tickets = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE account_id = ?").bind(a.id).first<{ n: number }>();
+    expect(tickets!.n).toBe(0);
+    const limits = await env.DB.prepare("SELECT COUNT(*) AS n FROM rate_limits WHERE window_start < ?").bind(Math.floor((t + 3 * DAY) / HOUR)).first<{ n: number }>();
+    expect(limits!.n).toBe(0);
+    expect((await call("GET", "/v1/me", { key: a.key, now: t + 4 * DAY })).data.total).toBe(15);
+  });
+
+  it("runs from the cron trigger", async () => {
+    const controller = createScheduledController({ scheduledTime: new Date(MONDAY), cron: "17 20 * * *" });
+    const ctx = createExecutionContext();
+    await worker.scheduled(controller, env, ctx);
+    await waitOnExecutionContext(ctx);
+  });
+});

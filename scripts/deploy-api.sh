@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Deploy the arcade server (server/, a Cloudflare Worker with a D1 database):
+# apply new D1 migrations, then publish the Worker. docs/backend.md has the
+# one-time provisioning this needs first.
+#
+#   scripts/deploy-api.sh
+#
+# Auth as for scripts/deploy.sh: CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID (CI), or a previous `npx wrangler login`. The token
+# needs Workers Scripts: Edit and D1: Edit on the account.
+#
+# Refuses to run while server/wrangler.toml still has the placeholder
+# database id. WRANGLER replaces the wrangler command (tests use a fake).
+set -euo pipefail
+
+for arg in "$@"; do
+  echo "usage: scripts/deploy-api.sh" >&2
+  echo "unknown option $arg" >&2
+  exit 2
+done
+
+cd "$(dirname "$0")/../server"
+
+if grep -q 'database_id = "00000000-0000-0000-0000-000000000000"' wrangler.toml; then
+  echo "deploy-api: server/wrangler.toml still has the placeholder D1 database id." >&2
+  echo "Create the database once (docs/backend.md, \"Provisioning\") and put its id there." >&2
+  exit 1
+fi
+
+if [[ -z "${WRANGLER:-}" ]]; then
+  [[ -x node_modules/.bin/wrangler ]] || npm ci --no-audit --no-fund
+  WRANGLER=node_modules/.bin/wrangler
+fi
+read -r -a WRANGLER_CMD <<<"$WRANGLER"
+export WRANGLER_SEND_METRICS=false
+
+echo "deploy-api: applying D1 migrations"
+"${WRANGLER_CMD[@]}" d1 migrations apply DB --remote
+echo "deploy-api: publishing the Worker"
+"${WRANGLER_CMD[@]}" deploy
+echo "deploy-api: done"

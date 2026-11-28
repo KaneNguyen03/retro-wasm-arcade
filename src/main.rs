@@ -11,6 +11,7 @@ mod games;
 mod harness;
 mod i18n;
 mod lobby;
+mod online;
 mod points;
 mod post;
 mod sound;
@@ -22,7 +23,7 @@ use games::{ArcadeGame, Input, Status, TouchControls};
 use i18n::{tr, S};
 use lobby::Lobby;
 use macroquad::prelude::*;
-use points::{Earned, Ledger, LocalLedger, Run, RunId};
+use points::{Earned, Ledger, Run, RunId};
 use sound::{Setting, Sfx};
 use std::f32::consts::TAU;
 use ui::{ink, Icon, Insets, Look, Taps};
@@ -228,9 +229,10 @@ impl Hub {
         Self {
             games,
             best,
-            // The one place that decides where points live; a server-backed
-            // ledger replaces this line.
-            ledger: Box::new(LocalLedger::load(device::local_now(), &ids)),
+            // The one place that decides where points live: the arcade
+            // server when web/arcade_net.js names one and it answers, this
+            // device otherwise (src/online.rs).
+            ledger: Box::new(online::OnlineLedger::load(device::local_now(), &ids)),
             lobby,
             screen: Screen::Menu,
             transition: None,
@@ -246,6 +248,7 @@ impl Hub {
 
     fn start(&mut self, game: usize) {
         self.games[game].reset();
+        self.ledger.start(self.games[game].id());
         self.confetti.clear();
         self.screen = Screen::Playing(Session {
             game,
