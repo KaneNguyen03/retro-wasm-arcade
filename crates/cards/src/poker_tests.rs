@@ -50,7 +50,7 @@ fn cumulative_short_raises_reopen_only_when_a_full_raise_is_faced() {
     // First actor seat 2 is deliberately not the short stack here: build a
     // postflop starting point with seat 0 first and no board dependence.
     t.stacks = vec![100, 100, 8, 10]; t.initial = t.stacks.clone();
-    t.bets.fill(0); t.contributed.fill(0); t.current = 0;
+    t.bets.fill(0); t.contributed.fill(0); t.current = 0; t.bets_made = 0;
     t.turn = 0;
     t.apply(0, Move::RaiseTo(6)).unwrap();
     t.apply(1, Move::Call).unwrap();
@@ -65,7 +65,7 @@ fn cumulative_short_raises_reopen_only_when_a_full_raise_is_faced() {
 fn six_seat_short_raises_can_cumulatively_reopen() {
     let mut t = Table::deal(1, &[100, 100, 8, 12, 100, 100], 3, 2).unwrap();
     t.stacks = vec![100, 100, 8, 12, 100, 100]; t.initial = t.stacks.clone();
-    t.bets.fill(0); t.contributed.fill(0); t.current = 0; t.turn = 0;
+    t.bets.fill(0); t.contributed.fill(0); t.current = 0; t.bets_made = 0; t.turn = 0;
     t.apply(0, Move::RaiseTo(6)).unwrap();
     t.apply(1, Move::Call).unwrap();
     t.apply(2, Move::RaiseTo(8)).unwrap();
@@ -93,4 +93,51 @@ fn five_card_category_frequencies_match_known_deck_counts() {
         }
     }
     assert_eq!(frequencies, [1302540, 1098240, 123552, 54912, 10200, 5108, 3744, 624, 40]);
+}
+
+#[test]
+fn a_betting_round_allows_one_bet_and_three_raises() {
+    // Before the flop the big blind is the bet: three raises, then only calls.
+    let mut t = Table::deal(1, &[1000, 1000], 0, 20).unwrap();
+    for (seat, to) in [(0u8, 40u32), (1, 60), (0, 80)] {
+        t.apply(seat, Move::RaiseTo(to)).unwrap();
+    }
+    assert!(!t.can_raise(1));
+    assert_eq!(t.check(1, Move::RaiseTo(100)), Err(Refusal::RaiseNotReopened));
+    assert_eq!(t.check(1, Move::RaiseTo(1000)), Err(Refusal::RaiseNotReopened), "not even all in");
+    assert!(!t.legal_moves(1).iter().any(|m| matches!(m, Move::RaiseTo(_))));
+    t.apply(1, Move::Call).unwrap();
+    // After the flop: a bet and three raises.
+    assert_eq!(t.street, 1);
+    let first = t.turn;
+    let other = 1 - first;
+    for (seat, to) in [(first, 20u32), (other, 40), (first, 60), (other, 80)] {
+        t.apply(seat, Move::RaiseTo(to)).unwrap();
+    }
+    assert!(!t.can_raise(first));
+    t.apply(first, Move::Call).unwrap();
+    assert_eq!(t.street, 2);
+    assert!(t.can_raise(t.turn), "a new round opens raising again");
+}
+
+#[test]
+fn every_hand_ends_within_a_bounded_number_of_moves() {
+    // The online tables pay storage writes per move: whatever the stacks, a
+    // hand of n seats takes at most 4 rounds x (4 bets + 1) x n moves, even
+    // when every player keeps raising the minimum.
+    let mut rng = Rng::new(77);
+    for seed in 0..3000 {
+        let n = 2 + rng.below(5);
+        let stacks: Vec<u32> = (0..n).map(|_| 1 + rng.below(9_999) as u32).collect();
+        let mut t = Table::deal(seed, &stacks, rng.below(n) as u8, 2).unwrap();
+        let mut moves = 0usize;
+        while !t.is_over() {
+            let seat = t.turn;
+            let v = t.view(seat);
+            let mv = if v.can_raise && rng.below(4) != 0 { Move::RaiseTo(v.min_raise.min(v.max_raise)) } else if v.to_call > 0 { Move::Call } else { Move::Check };
+            t.apply(seat, mv).unwrap();
+            moves += 1;
+        }
+        assert!(moves <= 4 * 5 * n, "seed {seed}: {moves} moves at {n} seats");
+    }
 }

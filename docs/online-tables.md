@@ -111,17 +111,39 @@ old stored tables with no field remain Tiến lên.
 - Chips are practice chips: each seat gets 1,000 at sit-down; empty stacks are
   refilled between hands, with no purchase. Carried stacks cap at 10,000 so a
   six-seat table stays within the rules limit. Poker never holds or settles coins
-  in this release, even when `TABLE_STAKES` is set; enabling Poker stakes later
-  needs another review and must use the existing escrow, caps and settlement.
-- Turn timer: an idle human checks when possible, otherwise folds. Poker bots
+  in this release, even when `TABLE_STAKES` is set: no stake is held for Poker,
+  and should one ever be, `endHand` refunds it and settles nothing (fails
+  closed; review L1). Enabling Poker stakes later needs another review and
+  must use the existing escrow, caps and settlement.
+- Turn timer: an idle human checks when possible, calls when calling cannot
+  cost chips (every other live seat is all in for no more than this seat has
+  in), otherwise folds (`standIn` in `table.ts`). Poker bots
   use the crate's Easy or Normal bot. Leave, reconnect, reactions, kick, start,
   play again, account/address/day caps and global cap are unchanged.
 - Storage cost is measured by `CardTable.writes` (state saves and alarms;
   `server/test/write-budget.test.ts`): one player and bots, START to results,
-  three hands each, Tiến lên 66 writes a hand, Poker at six seats 26 to 36
-  (average 31). Poker hands are shorter and bot moves go by the same short
-  timers, so the daily caps sized for Tiến lên (1,100 hands at about 80
-  writes) hold for Poker too; both games share those counters.
+  three hands each, Tiến lên 59 writes a hand, Poker at six seats 21.
+
+### Writes per hand, in both games (security review H1)
+
+The daily caps (`TABLE_LIMITS`: hands per account, per address, at all tables)
+count hands, sized on `writesPerHand` = 80 storage writes a hand. Players who
+move a lot cost more (each move of a person is a save), so:
+
+- **Poker's rules bound a hand:** one bet and three raises a betting round
+  (`docs/cards.md`). Two accounts min-raising each other used to cost 112
+  writes a hand at 1,000-chip stacks and 1,012 at 10,000; now 19 moves and
+  20 writes either way (`poker-tables.test.ts`).
+- **An alarm already set for earlier is kept** (`schedule`): it runs, finds
+  nothing due and sets the next. While players move quickly this saves the
+  alarm write per move (Tiến lên 66 -> 59 writes a hand, Poker 31 -> 21).
+- **Metering:** each hand counts its writes (`HandState.writes`) and the keys
+  it was counted under at the deal (`HandState.keys`). At its end (or abort) a
+  hand that cost more than 80 writes is charged `ceil(writes / 80) - 1` more
+  hands on every one of those counters (`chargeWrites`), so the caps keep the
+  free plan's 100,000 writes a day true whatever the players do. This also
+  covers four people at a Tiến lên table (up to about 200 moves a hand, the
+  review's L2), which before was counted as one hand.
 
 ## The protocol
 

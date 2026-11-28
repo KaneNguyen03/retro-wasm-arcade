@@ -9,6 +9,12 @@ use crate::card::shuffled_deck;
 /// for the next hand and settlement arithmetic cannot overflow.
 pub const MAX_STACK: u32 = 60_000;
 
+/// Bets in one betting round: one bet and three raises (before the flop the
+/// big blind is the bet). After that, only fold, check or call. Bounds the
+/// moves in a hand (a cost the online tables pay in storage writes) whatever
+/// the stacks.
+pub const MAX_BETS_PER_ROUND: u8 = 4;
+
 #[cfg(test)]
 #[path = "poker_tests.rs"]
 mod tests;
@@ -119,6 +125,8 @@ pub struct Table {
     pub big_blind: u32,
     current: u32,
     last_raise: u32,
+    /// Bets and raises in this betting round (the big blind counts before the flop).
+    bets_made: u8,
     acted: Vec<bool>,
     faced: Vec<u32>,
     over: bool,
@@ -133,7 +141,7 @@ impl Table {
         let mut t = Self {
             holes: vec![CardSet::EMPTY; n], runout: [crate::Card(0); 5], initial: stacks.to_vec(),
             stacks: stacks.to_vec(), bets: vec![0; n], contributed: vec![0; n], folded: stacks.iter().map(|&s| s == 0).collect(),
-            board: CardSet::EMPTY, turn: 0, button, street: 0, big_blind, current: big_blind, last_raise: big_blind,
+            board: CardSet::EMPTY, turn: 0, button, street: 0, big_blind, current: big_blind, last_raise: big_blind, bets_made: 1,
             acted: vec![false; n], faced: vec![0; n], over: false, showdown: false,
         };
         if t.folded[button as usize] { t.button = t.next_live(button); }
@@ -172,6 +180,7 @@ impl Table {
     pub fn can_raise(&self, seat: u8) -> bool {
         let i = seat as usize;
         self.may_act(seat) && self.stacks.iter().enumerate().any(|(j, &s)| j != i && !self.folded[j] && s > 0)
+            && self.bets_made < MAX_BETS_PER_ROUND
             && (!self.acted[i] || self.current.saturating_sub(self.faced[i]) >= self.last_raise)
             && self.bets[i] + self.stacks[i] > self.current
     }
@@ -197,7 +206,7 @@ impl Table {
             let count = (self.street as usize + 2).min(5);
             self.board = CardSet::of(&self.runout[..count]);
             self.bets.fill(0); self.acted.fill(false); self.faced.fill(0);
-            self.current = 0; self.last_raise = self.big_blind; self.turn = self.button;
+            self.current = 0; self.last_raise = self.big_blind; self.bets_made = 0; self.turn = self.button;
         }
     }
     fn finish(&mut self, showdown: bool) {
@@ -279,6 +288,7 @@ impl Game for Table {
                 let raise = amount - self.current;
                 self.pay(seat, amount - self.bets[i]);
                 if raise >= self.last_raise { self.last_raise = raise; }
+                self.bets_made += 1;
                 self.current = amount;
             }
         }

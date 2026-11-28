@@ -115,6 +115,9 @@ export const TABLE_LIMITS = {
    *  writes a day (88,000), whatever the addresses. Past it, "the tables
    *  are full for today". */
   handsAllTablesDay: 1_100,
+  /** The storage writes one counted hand stands for: a hand that costs more
+   *  is charged as ceil(writes / this) hands on every daily counter (both games). */
+  writesPerHand: 80,
 };
 
 /** A player who makes no move of their own for this many hands in a row gives up the seat, "play again" or not. */

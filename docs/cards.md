@@ -248,8 +248,14 @@ tables use the same crate through `crates/cards-wasm`.
   `RaiseTo` is a total street contribution, not an increment. Full raises
   increase the minimum increment; short all-ins do not reopen raising until
   the cumulative increase a previously acting seat faces reaches a full
-  raise. No raising into an uncontested side pot. All-in hands run out the
-  remaining board automatically when no further decision is possible.
+  raise. No raising into an uncontested side pot. **At most one bet and
+  three raises a betting round** (`MAX_BETS_PER_ROUND` = 4; before the flop
+  the big blind is the bet): after that only fold, check or call, all in
+  included. This bounds a hand of n seats to 4 x 5 x n moves whatever the
+  stacks (property test `every_hand_ends_within_a_bounded_number_of_moves`),
+  which bounds what a hand costs the online tables in storage writes
+  (security review H1). All-in hands run out the remaining board
+  automatically when no further decision is possible.
 - Side pots are contribution layers. Folded seats cannot win; unmatched
   excess is returned. Ties split exactly, with odd units assigned in seat
   order starting left of the button. Suits never break a tie. Settlement is
@@ -268,10 +274,10 @@ tables use the same crate through `crates/cards-wasm`.
   over frames; changing the partition does not change the answer. These
   are basic practice bots, not a claim of competitive playing strength.
   Strength (`cargo run --release -p cards --example poker_arena 2000`, one
-  Normal against Easy bots, 1,000 chips, big blind 20): +5.91 big blinds a
-  hand at six seats, +2.95 heads-up. A Normal choice takes about 0.15 ms
-  natively (median; p99 about 0.3 ms); the arcade does two of its 48 deals
-  per frame.
+  Normal against Easy bots, 1,000 chips, big blind 20): +5.59 big blinds a
+  hand at six seats, +2.84 heads-up. A Normal choice takes about 0.09 ms
+  natively (median; p99 about 0.11 ms) at the arcade's profile; the arcade
+  does two of its 48 deals per frame.
 - `cards-wasm::poker` adds `pk_new/free/check/apply/bot/view` exports using
   the existing output buffer. Numeric actions are -1 fold, -2 check,
   -3 call, positive raise-to. Poker has no whole-state JSON export. These
@@ -279,15 +285,23 @@ tables use the same crate through `crates/cards-wasm`.
 
 Tests include all 2,598,960 five-card category frequencies, 5,000 seven-card
 hands compared against all 21 five-card subsets, 2,000 randomized hands
-checking per-move conservation/privacy, targeted side pots and odd chips,
-short-raise reopening, heads-up turns, refused-move immutability, and seeded
-bot partition determinism. The server replays 80 native hands through `cards.wasm`; table and browser
+checking per-move conservation/privacy, 3,000 min-raising hands checking the
+move bound, the bet cap, targeted side pots and odd chips, short-raise
+reopening, heads-up turns, refused-move immutability, and seeded bot
+partition determinism. The server replays 80 native hands through `cards.wasm`; table and browser
 checks inspect online messages for privacy.
 
-The size experiment on rustc 1.100.0 changed release optimization from `s`
-to `z`: the existing arcade went from 874,066 to 812,074 bytes. The 900,000
-byte budget is unchanged. With Poker playable, `trunk build --release` produced
-853,126 bytes, 94.8% of the unchanged budget.
+**Build profiles** (root `Cargo.toml`). The arcade is built at `opt-level
+= "z"` (874,066 -> 812,074 bytes before Poker, on rustc 1.100.0) except the
+card crate, kept at `"s"` because it is hot code (the bots search, ranking
+runs thousands of times a decision): at `"z"` it ran about twice as slow (code
+review), at 3 the arcade went over its budget (902,742 bytes). With Poker the
+arcade is 862,535 bytes, 95.8% of the unchanged 900,000 budget. The server's
+rules wasm (`scripts/build-rules-wasm.sh`) uses its own `rules` profile with
+the card code at `opt-level = 3` (about 176 KB): every server bot move is
+Durable Object CPU time. `cargo run --release -p cards --example speed`
+(native, release profile): 2 million Poker rankings 939 ms at `"z"`, 524 ms
+at `"s"`, 475 ms at 3; a Tiến lên Hard bot move 2.43 ms, 1.82 ms, 1.37 ms.
 
 ## Trap: new Vietnamese letters
 

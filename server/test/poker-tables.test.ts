@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { evictDurableObject } from "cloudflare:test";
+import { env, evictDurableObject } from "cloudflare:test";
 import { Player, inside, settle, advance, skew, coins, stubOf } from "./tables-helpers";
-import { CALL, CHECK, PokerHand } from "../src/tables/rules";
+import { CALL, CHECK, FOLD, PokerHand, PokerView } from "../src/tables/rules";
+import { standIn } from "../src/tables/table";
 
 async function room(size = 2) {
   const a = await Player.make({ aged: true });
@@ -139,5 +140,93 @@ describe("Poker uses the shared card table", () => {
     expect(c.state.hand.mine).toBe(0);
     expect(c.state.hand.shown).toEqual([0, 0]);
     b.close(); c.close();
+  });
+});
+
+// Security review H1: two accounts min-raising each other cost far more
+// storage writes than the 80 a counted hand stands for. The rules now cap a
+// betting round at a bet and three raises, alarms already set earlier are
+// kept, and a hand that still costs more is charged as more hands.
+describe("Poker write cost (security review H1)", () => {
+  for (const stacks of [1000, 10_000]) {
+    it(`a min-raise war (stacks ${stacks}) is bounded and charged by its real writes`, async () => {
+      const a = await Player.make();
+      const b = await Player.make();
+      const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
+      expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
+      await inside(a.table, (t) => {
+        t.makeSeed = () => 42n;
+        for (const x of t.state!.seats) x.chips = stacks;
+      });
+      const counted = async () =>
+        ((await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = 'all'").first<{ hands: number }>())?.hands ?? 0);
+      const before = await counted();
+      a.send({ t: "start" });
+      await settle(80);
+      let moves = 0;
+      for (let i = 0; i < 3000; i++) {
+        const s = await a.latest();
+        if (s.phase !== "playing") break;
+        const p = [a, b].find((x) => x.state.hand && x.state.hand.turn === x.state.you);
+        if (!p) {
+          await advance(a.table, 500);
+          continue;
+        }
+        const h = p.state.hand;
+        const move = h.canRaise && h.minRaise < h.maxRaise ? h.minRaise : h.toCall > 0 ? CALL : CHECK;
+        p.send({ t: "act", move, ply: h.ply });
+        await settle(5);
+        await skew(p.table, 600);
+        moves++;
+      }
+      expect((await a.latest()).phase).toBe("results");
+      const writes = await inside(a.table, (t) => t.state!.hand!.writes!);
+      const charged = (await counted()) - before;
+      console.log(`min-raise war, stacks ${stacks}: ${moves} moves, ${writes} writes, counted as ${charged} hands`);
+      // A bet and three raises a round: at most 4 rounds x 5 x 2 seats moves.
+      expect(moves).toBeLessThanOrEqual(40);
+      expect(charged).toBeGreaterThanOrEqual(Math.ceil(writes / 80));
+      expect(writes / charged).toBeLessThanOrEqual(80);
+      a.close();
+      b.close();
+    });
+  }
+
+  it("a hand that costs more than 80 writes is charged as more hands, on every counter", async () => {
+    const [a, b] = await room();
+    const counts = async () =>
+      Object.fromEntries(
+        (await env.DB.prepare("SELECT account_id, hands FROM table_hands").all<{ account_id: string; hands: number }>()).results.map((r) => [r.account_id, r.hands]),
+      );
+    const before = await counts();
+    // As if the players had moved a great deal (any game: the metering is the table's).
+    await inside(a.table, (t) => {
+      t.state!.hand!.writes = 200;
+    });
+    a.send({ t: "act", move: FOLD, ply: a.state.hand.turn === a.state.you ? a.state.hand.ply : -1 });
+    b.send({ t: "act", move: FOLD, ply: b.state.hand.turn === b.state.you ? b.state.hand.ply : -1 });
+    await settle(80);
+    expect((await a.latest()).phase).toBe("results");
+    const after = await counts();
+    const keys = await inside(a.table, (t) => t.state!.hand!.keys!);
+    const writes = await inside(a.table, (t) => t.state!.hand!.writes!);
+    expect(keys).toEqual([]); // charged once
+    // ceil(writes / 80) hands in all: 1 at the deal (before `before`), the rest now.
+    const extra = Math.ceil(writes / 80) - 1;
+    expect(extra).toBe(2);
+    for (const k of ["all", a.id, b.id]) expect(after[k] - (before[k] ?? 0)).toBe(extra);
+    expect(Object.keys(after).some((k) => k.startsWith("ip:") && after[k] - (before[k] ?? 0) === extra)).toBe(true);
+    a.close();
+    b.close();
+  });
+
+  it("a stand-in checks, calls only when it cannot cost chips, else folds", () => {
+    const v = (o: Partial<PokerView>): PokerView => ({ seat: 0, mine: 0, board: 0, turn: 0, button: 0, street: 0, pot: 0, toCall: 0, minRaise: 0, maxRaise: 0, canRaise: false, over: false, stacks: [100, 100], bets: [0, 0], contributed: [0, 0], folded: [false, false], shown: [0, 0], settlement: null, nextButton: 0, ...o });
+    expect(standIn(v({ toCall: 0 }), 0)).toBe(CHECK);
+    expect(standIn(v({ toCall: 10, stacks: [90, 100], contributed: [10, 20] }), 0)).toBe(FOLD);
+    // The big blind went all in for 8 against a small blind of 10: calling costs nothing.
+    expect(standIn(v({ toCall: 10, stacks: [90, 0], contributed: [10, 8] }), 0)).toBe(CALL);
+    // All in for more than this seat has in: calling would cost chips.
+    expect(standIn(v({ toCall: 10, stacks: [90, 0], contributed: [10, 15] }), 0)).toBe(FOLD);
   });
 });

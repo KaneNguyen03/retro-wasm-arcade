@@ -253,9 +253,9 @@ strings! {
     PkCheck => "CHECK", "XEM";
     PkCall => "CALL", "THEO";
     PkRaise => "RAISE TO", "TĂNG ĐẾN";
-    PkChips => "Practice chips", "Số tập";
+    PkChips => "Practice chips", "Chip tập";
     PkPot => "Pot", "Tổng bàn";
-    PkBet => "Bet", "Đặt";
+    PkBet => "Bet", "Đã đặt";
     PkPreflop => "Before the flop", "Trước bài chung";
     PkFlop => "Flop", "Ba bài chung";
     PkTurn => "Turn", "Bài chung thứ tư";
@@ -264,10 +264,14 @@ strings! {
     PkWaiting => "Waiting for a move", "Đợi lượt chơi";
     PkSeats => "Seats", "Ghế";
     PkFolded => "Folded", "Đã úp";
-    PkWhyWin => "You finished with more practice chips", "Bạn kết thúc với số tập tăng";
+    PkWhyWin => "You finished with more practice chips", "Bạn kết thúc với nhiều chip tập hơn";
     PkWhyLoss => "Hand finished: try another deal", "Hết ván: thử ván mới";
     PkRules => "Best five cards from your two and the shared five", "Chọn năm bài tốt nhất từ bài riêng và bài chung";
-    PkPractice => "Free practice chips, no coins", "Số tập miễn phí, không tính xu";
+    PkPractice => "Free practice chips, no coins", "Chip tập miễn phí, không tính xu";
+    PkHalf => "HALF", "NỬA";
+    PkPotSize => "POT", "TỔNG";
+    PkMax => "MAX", "TỐI ĐA";
+    PkLeaveSure => "LEAVE?", "RỜI BÀN?";
     // Online tables (src/games/tien_len/online.rs).
     TlOnlineTitle => "Online tables", "Bàn chơi online";
     TlOnlineOpen => "PLAY WITH FRIENDS", "CHƠI VỚI BẠN BÈ";

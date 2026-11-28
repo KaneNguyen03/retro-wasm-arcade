@@ -22,6 +22,12 @@ const AMBER: Color = hex(0xffc475);
 const PORT: Vec2 = Vec2::new(420.0, 760.0);
 const LAND: Vec2 = Vec2::new(940.0, 520.0);
 const NAMES: [&str; 6] = ["", "ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
+/// What one tap of - or + moves the raise amount by (half the big blind).
+const STEP: u32 = 10;
+/// The online rooms, as the server names them.
+const ROOM_IDS: [&str; 3] = ["beginner", "standard", "masters"];
+/// Seconds a first tap of LEAVE during a hand waits for the second.
+const LEAVE_CONFIRM: f32 = 3.0;
 thread_local! { static START: std::cell::RefCell<Option<tables::Start>> = const { std::cell::RefCell::new(None) }; }
 pub fn open_online(start: tables::Start) {
     START.with(|s| *s.borrow_mut() = Some(start));
@@ -52,8 +58,12 @@ enum Action {
     Raise,
     Less,
     More,
+    Half,
+    PotSize,
+    Max,
     Fewer,
     Extra,
+    Room,
 }
 #[derive(Clone)]
 struct Button {
@@ -114,6 +124,12 @@ pub struct Poker {
     run: u64,
     seed: u64,
     moves: u64,
+    /// The online room picked (index in ROOM_IDS).
+    room: usize,
+    /// Seconds left on a first tap of LEAVE during a hand (0: not armed).
+    leave_armed: f32,
+    /// The online turn (hand, ply) the raise amount was last reset for.
+    my_turn: Option<(u32, u32)>,
 }
 impl Default for Poker {
     fn default() -> Self {
@@ -143,6 +159,9 @@ impl Poker {
             run: 0,
             seed: 0,
             moves: 0,
+            room: 0,
+            leave_armed: 0.0,
+            my_turn: None,
         }
     }
     fn size(&self) -> Vec2 {
@@ -171,7 +190,7 @@ impl Poker {
         self.seed = seed;
         self.moves = 0;
         self.level = level;
-        self.table = Some(Table::deal(seed, &[1000; 6], 0, 20).unwrap());
+        self.table = Some(Table::deal(seed, &[1000; 6], (seed % 6) as u8, 20).unwrap());
         self.screen = Screen::Table;
         self.sync();
     }
@@ -180,7 +199,9 @@ impl Poker {
             self.view = Some(t.view(0));
             if t.is_over() && self.status == Status::Running {
                 let gain = t.settlement().unwrap().units[0];
-                self.score += 100 + gain.clamp(0, 500) as u32;
+                // A hand folded without a chip at risk earns only the first decision's 10.
+                let played = t.contributed[0] > 0;
+                self.score += if played { 100 } else { 0 } + gain.clamp(0, 500) as u32;
                 self.status = if gain > 0 { Status::Won } else { Status::Lost };
             }
         }
@@ -290,15 +311,32 @@ impl Poker {
                     can_raise: f.flag("hand.canRaise"),
                     over: n.phase == "results",
                 };
-                self.raise = self
-                    .raise
-                    .max(v.min_raise.min(v.max_raise))
-                    .min(v.max_raise);
+                let mine = n.you.is_some_and(|y| y == v.turn) && n.phase == "playing";
+                if mine && self.my_turn != Some((n.n, n.ply)) {
+                    self.my_turn = Some((n.n, n.ply));
+                    self.raise = v.min_raise.min(v.max_raise);
+                }
+                self.raise = self.raise.max(v.min_raise.min(v.max_raise)).min(v.max_raise);
                 self.view = Some(v);
             } else {
                 self.view = None;
             }
         }
+    }
+    /// The raise picker's targets: half the pot, the pot, everything.
+    fn preset(&self, a: Action) -> Option<u32> {
+        let v = self.view.as_ref()?;
+        let me = self.me().min(v.bets.len().saturating_sub(1));
+        // A pot-sized raise: call, then raise by the pot after the call.
+        let current = v.bets.get(me).copied().unwrap_or(0) + v.to_call;
+        let after = v.pot + v.to_call;
+        let to = match a {
+            Action::Half => current + after / 2,
+            Action::PotSize => current + after,
+            Action::Max => v.max_raise,
+            _ => return None,
+        };
+        Some(to.max(v.min_raise.min(v.max_raise)).min(v.max_raise))
     }
     fn buttons(&self) -> Vec<Button> {
         let sz = self.size();
@@ -312,22 +350,15 @@ impl Poker {
                 enabled,
             })
         };
-        if self.screen != Screen::Table {
-            let actions = if self.screen == Screen::Rooms {
-                vec![
-                    (Action::Easy, S::TlRoomBeginner),
-                    (Action::Normal, S::TlRoomStandard),
-                    (Action::Online, S::TlOnlineTitle),
-                ]
-            } else {
-                vec![
-                    (Action::Quick, S::TlQuickJoin),
-                    (Action::Create, S::TlCreateRoom),
-                    (Action::Code, S::TlJoinCode),
-                    (Action::Back, S::TlBack),
-                ]
-            };
-            for (i, (a, s)) in actions.iter().enumerate() {
+        if self.screen == Screen::Rooms {
+            for (i, (a, s)) in [
+                (Action::Easy, S::TlRoomBeginner),
+                (Action::Normal, S::TlRoomStandard),
+                (Action::Online, S::TlOnlineTitle),
+            ]
+            .iter()
+            .enumerate()
+            {
                 add(
                     *a,
                     Rect::new(sz.x * 0.15, 150.0 + i as f32 * 86.0, sz.x * 0.7, 72.0),
@@ -335,34 +366,40 @@ impl Poker {
                     *a != Action::Online || JsConn.available(),
                 );
             }
-            if self.screen == Screen::Online {
-                add(
-                    Action::Fewer,
-                    Rect::new(24.0, sz.y - 90.0, 72.0, 64.0),
-                    "-".into(),
-                    self.seats > 2,
-                );
-                add(
-                    Action::Extra,
-                    Rect::new(sz.x - 96.0, sz.y - 90.0, 72.0, 64.0),
-                    "+".into(),
-                    self.seats < 6,
-                );
-            }
+            return out;
+        }
+        if self.screen == Screen::Online {
+            // The room (for quick join and a new room), quick join, a new
+            // room with its number of seats beside it, a code, back.
+            let (top, gap, h) = if p { (110.0, 86.0, 72.0) } else { (96.0, 80.0, 64.0) };
+            let room = [S::TlRoomBeginner, S::TlRoomStandard, S::TlRoomMasters][self.room];
+            let row = |i: usize| top + i as f32 * gap;
+            let full = |i: usize| Rect::new(16.0, row(i), sz.x - 32.0, h);
+            add(Action::Room, full(0), format!("< {} >", tr(room)), true);
+            add(Action::Quick, full(1), tr(S::TlQuickJoin).into(), true);
+            add(Action::Fewer, Rect::new(16.0, row(2), 64.0, h), "-".into(), self.seats > 2);
+            add(
+                Action::Create,
+                Rect::new(88.0, row(2), sz.x - 176.0, h),
+                format!("{}  {} {}", tr(S::TlCreateRoom), self.seats, tr(S::PkSeats)),
+                true,
+            );
+            add(Action::Extra, Rect::new(sz.x - 80.0, row(2), 64.0, h), "+".into(), self.seats < 6);
+            add(Action::Code, full(3), tr(S::TlJoinCode).into(), true);
+            add(Action::Back, full(4), tr(S::TlBack).into(), true);
             return out;
         }
         if let Some(n) = &self.net {
-            // The table's own buttons: a row at the bottom in portrait; in
-            // landscape (little height) a row of small ones in the header.
+            // The table's own buttons: a row at the bottom in portrait (LEAVE
+            // under FOLD, away from RAISE); in landscape small ones in the header.
             let w = if p { (sz.x - 48.0) / 3.0 } else { 130.0 };
-            for (i, (a, s)) in [
-                (Action::Share, S::TlShare),
-                (Action::React, S::TlReactNice),
-                (Action::Leave, S::TlLeave),
-            ]
-            .iter()
-            .enumerate()
-            {
+            let leave = if self.leave_armed > 0.0 { S::PkLeaveSure } else { S::TlLeave };
+            let row: [(Action, S); 3] = if p {
+                [(Action::Leave, leave), (Action::Share, S::TlShare), (Action::React, S::TlReactNice)]
+            } else {
+                [(Action::Share, S::TlShare), (Action::React, S::TlReactNice), (Action::Leave, leave)]
+            };
+            for (i, (a, s)) in row.iter().enumerate() {
                 let r = if p {
                     Rect::new(16.0 + i as f32 * (w + 8.0), sz.y - 72.0, w, 60.0)
                 } else if i == 0 {
@@ -370,12 +407,7 @@ impl Poker {
                 } else {
                     Rect::new(sz.x - 12.0 - (3 - i) as f32 * (w + 8.0) + 8.0, 8.0, w, 56.0)
                 };
-                add(
-                    *a,
-                    r,
-                    tr(*s).into(),
-                    *a != Action::Share || !n.code.is_empty(),
-                );
+                add(*a, r, tr(*s).into(), *a != Action::Share || !n.code.is_empty());
             }
             if n.phase != "playing" {
                 let (a, s) = if n.phase == "results" {
@@ -389,12 +421,7 @@ impl Poker {
                 } else {
                     Rect::new(sz.x * 0.5, sz.y - 86.0, sz.x * 0.46, 72.0)
                 };
-                add(
-                    a,
-                    r,
-                    tr(s).into(),
-                    n.phase == "results" || n.host,
-                );
+                add(a, r, tr(s).into(), n.phase == "results" || n.host);
                 return out;
             }
         }
@@ -405,12 +432,8 @@ impl Poker {
         };
         let w = (sz.x - 48.0) / 3.0;
         let call = self.view.as_ref().map_or(0, |v| v.to_call);
-        add(
-            Action::Fold,
-            Rect::new(16.0, bottom, w, 72.0),
-            tr(S::PkFold).into(),
-            self.ready(),
-        );
+        let can_raise = self.ready() && self.view.as_ref().is_some_and(|v| v.can_raise);
+        add(Action::Fold, Rect::new(16.0, bottom, w, 72.0), tr(S::PkFold).into(), self.ready());
         add(
             Action::Call,
             Rect::new(24.0 + w, bottom, w, 72.0),
@@ -424,23 +447,29 @@ impl Poker {
         add(
             Action::Raise,
             Rect::new(32.0 + 2.0 * w, bottom, w, 72.0),
-            tr(S::PkRaise).into(),
-            self.ready() && self.view.as_ref().is_some_and(|v| v.can_raise),
+            if can_raise {
+                format!("{} {}", tr(S::PkRaise), self.raise)
+            } else {
+                tr(S::PkRaise).into()
+            },
+            can_raise,
         );
-        let y = bottom - 78.0;
-        let left = if p { 32.0 } else { sz.x * 0.60 };
-        add(
-            Action::Less,
-            Rect::new(left, y, 70.0, 64.0),
-            "-".into(),
-            self.ready(),
-        );
-        add(
-            Action::More,
-            Rect::new(sz.x - 102.0, y, 70.0, 64.0),
-            "+".into(),
-            self.ready(),
-        );
+        // The picker: - , half pot, pot, everything, + (right half in landscape).
+        let (left, right) = if p { (16.0, sz.x - 16.0) } else { (sz.x * 0.48, sz.x - 16.0) };
+        let cell = (right - left - 4.0 * 6.0) / 5.0;
+        let y = bottom - 70.0;
+        for (i, (a, label)) in [
+            (Action::Less, "-".to_string()),
+            (Action::Half, tr(S::PkHalf).to_string()),
+            (Action::PotSize, tr(S::PkPotSize).to_string()),
+            (Action::Max, tr(S::PkMax).to_string()),
+            (Action::More, "+".to_string()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            add(a, Rect::new(left + i as f32 * (cell + 6.0), y, cell, 64.0), label, can_raise);
+        }
         out
     }
     fn click(&mut self, a: Action) {
@@ -465,23 +494,31 @@ impl Poker {
                 self.screen = Screen::Online;
             }
             Action::Quick | Action::Create => {
+                let room = ROOM_IDS[self.room];
                 if let Some(n) = &mut self.net {
-                    n.conn.join(
-                        if a == Action::Quick {
-                            Join::Quick
-                        } else {
-                            Join::Create
-                        },
-                        &format!("poker:beginner:{}", self.seats),
-                    );
+                    // Public tables always have six seats; only a new room takes a size.
+                    if a == Action::Quick {
+                        n.conn.join(Join::Quick, &format!("poker:{room}"));
+                    } else {
+                        n.conn.join(Join::Create, &format!("poker:{room}:{}", self.seats));
+                    }
                 }
             }
+            Action::Room => self.room = (self.room + 1) % ROOM_IDS.len(),
             Action::Code => {
                 if let Some(n) = &mut self.net {
                     n.conn.enter_code(true);
                 }
             }
+            Action::Leave
+                if self.leave_armed <= 0.0
+                    && self.net.as_ref().is_some_and(|n| n.phase == "playing" && n.you.is_some()) =>
+            {
+                // Leaving during a hand folds the seat: ask once more.
+                self.leave_armed = LEAVE_CONFIRM;
+            }
             Action::Back | Action::Leave => {
+                self.leave_armed = 0.0;
                 if let Some(n) = &mut self.net {
                     n.conn.leave();
                 }
@@ -510,12 +547,17 @@ impl Poker {
                 Move::Check
             }),
             Action::Raise => self.act(Move::RaiseTo(self.raise)),
+            Action::Half | Action::PotSize | Action::Max => {
+                if let Some(to) = self.preset(a) {
+                    self.raise = to;
+                }
+            }
             Action::Less | Action::More => {
                 if let Some(v) = &self.view {
                     self.raise = if a == Action::Less {
-                        self.raise.saturating_sub(20)
+                        self.raise.saturating_sub(STEP)
                     } else {
-                        self.raise + 20
+                        self.raise + STEP
                     };
                     self.raise = self
                         .raise
@@ -536,6 +578,12 @@ thread_local! {
 fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
     let size = size * TEXT_SCALE.with(|t| t.get());
     text_scaled(s, x, y, size, if size > 19.0 { 22.0 } else { 16.0 }, c);
+}
+/// The dealer button: a plain disc with a D.
+fn dealer_mark(c: Vec2) {
+    art::disc(c, 11.0, INK);
+    art::disc(c, 9.5, AMBER);
+    text("D", c.x, c.y + 5.0, 13.0, INK);
 }
 fn panel(r: Rect, c: Color) {
     art::rrect(r, 12.0, c);
@@ -603,6 +651,7 @@ impl ArcadeGame for Poker {
         self.clock += dt;
         self.fx.update(dt);
         self.reaction = (self.reaction - dt).max(0.0);
+        self.leave_armed = (self.leave_armed - dt).max(0.0);
         self.receive(dt);
         if self.status != Status::Running {
             return;
@@ -665,7 +714,9 @@ impl ArcadeGame for Poker {
         }
     }
     fn draw(&self) {
-        TEXT_SCALE.with(|t| t.set(if self.portrait { 1.0 } else { 1.5 }));
+        // Portrait: the 420-wide field is a little smaller than a 390-wide
+        // phone, so text is drawn 15% larger to stay at 13 px or more.
+        TEXT_SCALE.with(|t| t.set(if self.portrait { 1.15 } else { 1.5 }));
         let sz = self.size();
         art::vgrad(0.0, 0.0, sz.x, sz.y, INK, hex(0x142b42));
         for i in 0..16 {
@@ -675,7 +726,7 @@ impl ArcadeGame for Poker {
         text("POKER", sz.x / 2.0, 38.0, 28.0, TEAL);
         // 14 x 1.5 in landscape: clear of the header buttons at online tables.
         text(tr(S::PkPractice), sz.x / 2.0, 64.0, 14.0, pal::WHITE);
-        if self.screen != Screen::Table {
+        if self.screen == Screen::Rooms {
             text(
                 tr(S::PkRules),
                 sz.x / 2.0,
@@ -683,29 +734,23 @@ impl ArcadeGame for Poker {
                 if self.portrait { 14.0 } else { 20.0 },
                 pal::WHITE,
             );
-            if self.screen == Screen::Online {
-                text(
-                    &format!("{}: {}", tr(S::PkSeats), self.seats),
-                    sz.x / 2.0,
-                    sz.y - 49.0,
-                    22.0,
-                    TEAL,
-                );
-            }
-        } else {
+        } else if self.screen == Screen::Table {
             let n = self.view.as_ref().map_or_else(
                 || self.net.as_ref().map_or(6, |n| n.names.len()),
                 |v| v.stacks.len(),
             );
-            for local in 1..n {
-                let seat = (self.me() + local) % n;
-                let (x, y, w) = if self.portrait {
+            let spot = |local: usize| {
+                if self.portrait {
                     let col = (local - 1) % 3;
                     let row = (local - 1) / 3;
                     (14.0 + col as f32 * 132.0, 92.0 + row as f32 * 76.0, 128.0)
                 } else {
                     (22.0 + (local - 1) as f32 * 180.0, 92.0, 172.0)
-                };
+                }
+            };
+            for local in 1..n {
+                let seat = (self.me() + local) % n;
+                let (x, y, w) = spot(local);
                 let lit = self
                     .view
                     .as_ref()
@@ -735,7 +780,17 @@ impl ArcadeGame for Poker {
                         size,
                         if lit { TEAL } else { AMBER },
                     );
-                    if v.over && !v.shown[seat].is_empty() {
+                    if v.button as usize == seat {
+                        dealer_mark(vec2(x + w - 13.0, y + 13.0));
+                    }
+                }
+            }
+            // Shown cards after every panel, so no panel covers them.
+            if let Some(v) = self.view.as_ref().filter(|v| v.over) {
+                for local in 1..n {
+                    let seat = (self.me() + local) % n;
+                    let (x, y, w) = spot(local);
+                    if !v.shown[seat].is_empty() {
                         cards_row(v.shown[seat], vec2(x + w / 2.0, y + 70.0), 28.0, self.clock);
                     }
                 }
@@ -784,7 +839,7 @@ impl ArcadeGame for Poker {
                     AMBER,
                 );
                 let hy = if self.portrait {
-                    cy + 148.0
+                    cy + 156.0
                 } else {
                     cy + 122.0
                 };
@@ -793,13 +848,11 @@ impl ArcadeGame for Poker {
                 } else {
                     sz.x * 0.25
                 };
-                cards_row(
-                    v.mine,
-                    vec2(hx, hy),
-                    if self.portrait { 64.0 } else { 62.0 },
-                    self.clock,
-                );
+                cards_row(v.mine, vec2(hx, hy), if self.portrait { 60.0 } else { 62.0 }, self.clock);
                 let i = self.me().min(v.stacks.len() - 1);
+                if v.button as usize == i {
+                    dealer_mark(vec2(hx - 92.0, hy));
+                }
                 text(
                     &format!(
                         "{}: {}    {}: {}",
@@ -809,29 +862,11 @@ impl ArcadeGame for Poker {
                         v.bets[i]
                     ),
                     hx,
-                    hy + if self.portrait { 66.0 } else { 60.0 },
+                    hy + 60.0,
                     16.0,
                     pal::WHITE,
                 );
-                let bottom = if self.net.is_some() && self.portrait {
-                    sz.y - 156.0
-                } else {
-                    sz.y - 86.0
-                };
-                let rx = if self.portrait {
-                    sz.x / 2.0
-                } else {
-                    sz.x * 0.78
-                };
-                if !v.over {
-                    text(
-                        &format!("{} {}", tr(S::PkRaise), self.raise),
-                        rx,
-                        bottom - 30.0,
-                        18.0,
-                        AMBER,
-                    );
-                }
+                // (The raise amount is on the RAISE TO button.)
                 if v.over {
                     text(tr(S::TlHandOver), sz.x / 2.0, cy + 100.0, 18.0, TEAL);
                 } else {
@@ -847,7 +882,7 @@ impl ArcadeGame for Poker {
                         } else {
                             sz.x * 0.75
                         },
-                        if self.portrait { hy + 86.0 } else { hy - 30.0 },
+                        if self.portrait { cy + 98.0 } else { hy - 30.0 },
                         18.0,
                         TEAL,
                     );
@@ -1081,6 +1116,123 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
         conn.borrow_mut().inbox.push("t=state\ngame=tien_len\nphase=playing".into());
         g.update(0.0, &Input::default());
         assert!(conn.borrow().left);
+    }
+
+    #[test]
+    fn the_picker_presets_reach_half_pot_pot_and_everything() {
+        let mut g = Poker::new();
+        // Seed 0: the player (seat 0) is on the button, so not a blind.
+        g.start(0, Level::Easy);
+        for _ in 0..200 {
+            if g.ready() {
+                break;
+            }
+            g.update(0.1, &Input::default());
+        }
+        assert!(g.ready());
+        let v = g.view.clone().unwrap();
+        let current = v.bets[0] + v.to_call;
+        g.click(Action::Max);
+        assert_eq!(g.raise, v.max_raise);
+        g.click(Action::PotSize);
+        assert_eq!(g.raise, (current + v.pot + v.to_call).clamp(v.min_raise, v.max_raise));
+        g.click(Action::Half);
+        assert_eq!(g.raise, (current + (v.pot + v.to_call) / 2).clamp(v.min_raise, v.max_raise));
+        let at = g.raise;
+        g.click(Action::More);
+        assert_eq!(g.raise, (at + STEP).min(v.max_raise));
+        for _ in 0..1000 {
+            g.click(Action::Less);
+        }
+        assert_eq!(g.raise, v.min_raise);
+        assert!(g.buttons().iter().any(|b| b.action == Action::Raise && b.label.ends_with(&v.min_raise.to_string())));
+    }
+
+    #[test]
+    fn the_button_moves_and_a_hand_folded_without_chips_earns_only_ten() {
+        let buttons: std::collections::HashSet<u8> = (0..6)
+            .map(|seed| {
+                let mut g = Poker::new();
+                g.start(seed, Level::Easy);
+                g.table.as_ref().unwrap().button
+            })
+            .collect();
+        assert_eq!(buttons.len(), 6, "every seat takes the button");
+        // Seed 0: on the button, no blind; fold at once.
+        let mut g = Poker::new();
+        g.start(0, Level::Easy);
+        for _ in 0..200 {
+            if g.ready() {
+                break;
+            }
+            g.update(0.1, &Input::default());
+        }
+        g.click(Action::Fold);
+        for _ in 0..10_000 {
+            if g.status() != Status::Running {
+                break;
+            }
+            g.update(0.1, &Input::default());
+        }
+        assert_eq!(g.status(), Status::Lost);
+        assert_eq!(g.score(), 10);
+    }
+
+    #[test]
+    fn online_the_raise_resets_each_turn_and_leaving_mid_hand_asks_twice() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        let state = |ply: u32, min: u32| {
+            format!(
+                "t=state\ngame=poker\nphase=playing\nyou=0\nseats.0.kind=human\nseats.0.name=A\nseats.1.kind=bot\nseats.1.name=ECHO\n\
+hand.n=1\nhand.ply={ply}\nhand.turn=0\nhand.mine=3\nhand.pot=60\nhand.toCall=0\nhand.minRaise={min}\nhand.maxRaise=900\nhand.canRaise=true\n\
+hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
+            )
+        };
+        conn.borrow_mut().inbox.push(state(4, 20));
+        g.update(0.0, &Input::default());
+        assert_eq!(g.raise, 20);
+        g.click(Action::Max);
+        assert_eq!(g.raise, 900);
+        g.click(Action::Raise);
+        // The table answers; later it is this player's turn again.
+        conn.borrow_mut().inbox.push(state(7, 40));
+        g.update(0.0, &Input::default());
+        assert_eq!(g.raise, 40, "a new turn starts at the minimum raise");
+        // LEAVE during a hand: the first tap asks, the second leaves.
+        g.click(Action::Leave);
+        assert!(!conn.borrow().left);
+        assert!(g.buttons().iter().any(|b| b.action == Action::Leave && b.label == tr(S::PkLeaveSure)));
+        g.click(Action::Leave);
+        assert!(conn.borrow().left);
+        assert_eq!(g.screen, Screen::Rooms);
+    }
+
+    #[test]
+    fn the_online_screen_picks_a_room_and_only_a_new_room_takes_seats() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        let mut g = Poker::new();
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.screen = Screen::Online;
+        g.click(Action::Room);
+        g.click(Action::Fewer);
+        g.click(Action::Quick);
+        g.click(Action::Create);
+        assert_eq!(
+            conn.borrow().joins,
+            vec![(Join::Quick, "poker:standard".to_string()), (Join::Create, "poker:standard:5".to_string())]
+        );
     }
 
     #[test]

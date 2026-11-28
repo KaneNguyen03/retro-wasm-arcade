@@ -30,7 +30,7 @@ const MIN_ALARM_MS = 500;
 const ALARMS_PER_MINUTE = 30;
 /** How long after a timer-driven bot move its fallback alarm fires. */
 const FALLBACK_MS = 5_000;
-import { CHECK, FOLD, Hand, isMask, isPokerMove, PASS, PokerHand, PokerView, rulesGeneration, View } from "./rules";
+import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, PASS, PokerHand, PokerView, rulesGeneration, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
 
@@ -89,6 +89,10 @@ export interface HandState {
   result: { units: number[]; coins: (number | null)[]; finish: number[]; instant: { seat: number; kind: string } | null; aborted: string | null } | null;
   /** Poker: the stacks dealt with, the button and the big blind (with the seed, enough to replay the hand). */
   stacks?: number[];
+  /** Storage writes (saves and alarms) made while this hand was in play. */
+  writes?: number;
+  /** The table_hands keys this hand was counted under at the deal (accounts, addresses, "all"). */
+  keys?: string[];
   /** Owners at the deal: a replacement seat must never see a previous occupant’s cards. */
   owners?: (string | null)[];
   button?: number;
@@ -171,6 +175,20 @@ function botSeed(seed: string, ply: number): bigint {
   return BigInt.asUintN(64, BigInt(seed) ^ BigInt.asUintN(64, BigInt(ply + 1) * 0x9e3779b97f4a7c15n));
 }
 
+/**
+ * What a Poker player who did not act in time does: check when they can;
+ * call when it cannot cost them chips (every other live seat is all in for no
+ * more than this seat has in: the excess comes back); otherwise fold. A
+ * stand-in never puts a person's chips at risk.
+ */
+export function standIn(v: PokerView, seat: number): number {
+  if (v.toCall === 0) return CHECK;
+  const others = v.folded.map((f, i) => (!f && i !== seat ? i : -1)).filter((i) => i >= 0);
+  const allIn = others.every((i) => v.stacks[i] === 0);
+  const most = Math.max(0, ...others.map((i) => v.contributed[i]));
+  return allIn && v.contributed[seat] >= most ? CALL : FOLD;
+}
+
 function gameOf(s: TableState): GameId {
   return s.game ?? "tien_len";
 }
@@ -240,9 +258,16 @@ export class CardTable extends DurableObject<Env> {
   private async save(): Promise<void> {
     const text = JSON.stringify(this.state);
     if (text === this.lastSaved) return;
+    this.countWrite();
     await this.ctx.storage.put("state", this.state);
     this.writes += 1;
-    this.lastSaved = text;
+    this.lastSaved = JSON.stringify(this.state);
+  }
+
+  /** One storage write, charged to the hand in play (see `chargeWrites`). */
+  private countWrite(): void {
+    const h = this.state?.phase === "playing" ? this.state.hand : null;
+    if (h) h.writes = (h.writes ?? 0) + 1;
   }
 
   // --- The hand in the wasm module ---------------------------------------
@@ -696,7 +721,7 @@ export class CardTable extends DurableObject<Env> {
         if (gameOf(s) === "poker") {
           // A player who does not act in time checks when they can and folds
           // otherwise: a stand-in never bets a person's chips.
-          move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : this.poker().view(turn).toCall === 0 ? CHECK : FOLD;
+          move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : standIn(this.poker().view(turn), turn);
         } else {
           move = this.table().bot(level, botSeed(h.seed, h.moves.length));
         }
@@ -840,7 +865,7 @@ export class CardTable extends DurableObject<Env> {
     const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
     // And players past the daily number of hands (the free plan's storage
     // writes are shared by every table).
-    const over = await this.overDailyHands(
+    const { over, keys } = await this.overDailyHands(
       s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => ({ account: x.account!, ip: x.ipKey })),
       now,
     );
@@ -904,6 +929,8 @@ export class CardTable extends DurableObject<Env> {
       noStake: {},
       last: null,
       result: null,
+      writes: 0,
+      keys,
       ...(poker ? { ...poker, owners: s.seats.map((x) => x.account) } : {}),
     };
     s.phase = "playing";
@@ -957,12 +984,18 @@ export class CardTable extends DurableObject<Env> {
       h.escrow = "refunded";
       h.staked = [];
     }
-    if ((h.escrow === "held" || h.escrow === "settling") && h.ref) {
+    if (poker && h.ref && h.escrow !== "none" && h.escrow !== "refunded") {
+      // Poker plays for practice chips only; coin stakes for Poker are not
+      // designed or reviewed. Should stakes ever be held at a Poker table,
+      // give them back and settle nothing (fail closed).
+      await refund(this.env.DB, h.ref, this.now());
+      h.escrow = "refunded";
+      h.staked = [];
+    }
+    if (!poker && (h.escrow === "held" || h.escrow === "settling") && h.ref) {
       h.escrow = "settling";
       await this.save();
-      // Poker settles its chip results one coin a chip, each loser paying at
-      // most the stake held (settle.ts); Tiến lên its units times the room's unit.
-      const r = await settle(this.env.DB, h.ref, units, poker ? { ...ROOMS[s.room], unit: 1 } : ROOMS[s.room], h.staked, this.now());
+      const r = await settle(this.env.DB, h.ref, units, ROOMS[s.room], h.staked, this.now());
       for (const st of h.staked) {
         const p = r.payouts.find((x) => x.account === st.account);
         coins[st.seat] = p ? p.amount - st.hold : 0;
@@ -983,6 +1016,7 @@ export class CardTable extends DurableObject<Env> {
       h.result = { units, coins, finish: v!.finish, instant: v!.instant, aborted: null };
       s.lastWinner = v!.finish[0] ?? -1;
     }
+    await this.chargeWrites(h);
     s.hands = h.n;
     s.phase = "results";
     s.since = this.now();
@@ -1000,6 +1034,7 @@ export class CardTable extends DurableObject<Env> {
     // Nobody loses their seat over a hand that did not count.
     for (const x of s.seats) if (x.kind === "human") x.acted = true;
     this.dropGame();
+    await this.chargeWrites(h);
     s.hands = h.n;
     s.phase = "results";
     s.since = this.now();
@@ -1079,9 +1114,14 @@ export class CardTable extends DurableObject<Env> {
     // the next alarm waits a minute.
     if (when !== null && this.alarmRuns.n > ALARMS_PER_MINUTE) when = Math.max(when, Date.now() + 60_000);
     if (when === this.lastAlarm) return;
+    // An alarm already set for earlier is kept: it runs, finds nothing due and
+    // sets the next one. While players move quickly (a betting round) this
+    // saves a write per move; at worst one alarm runs early per turn.
+    if (when !== null && typeof this.lastAlarm === "number" && this.lastAlarm >= Date.now() + MIN_ALARM_MS && this.lastAlarm <= when) return;
     if (when === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(when);
     this.writes += 1;
+    this.countWrite();
     this.lastAlarm = when;
   }
 
@@ -1119,6 +1159,7 @@ export class CardTable extends DurableObject<Env> {
     if (this.lastAlarm !== undefined && this.lastAlarm !== null && this.lastAlarm >= Date.now() && this.lastAlarm <= when) return;
     await this.ctx.storage.setAlarm(when);
     this.writes += 1;
+    this.countWrite();
     this.lastAlarm = when;
   }
 
@@ -1135,8 +1176,8 @@ export class CardTable extends DurableObject<Env> {
    * hand) and returns the accounts now past either day's cap. Guest accounts
    * are free, so the cap per address is what bounds one address.
    */
-  private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<Set<string>> {
-    if (players.length === 0) return new Set();
+  private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<{ over: Set<string>; keys: string[] }> {
+    if (players.length === 0) return { over: new Set(), keys: [] };
     const day = dayOf(now);
     const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`)), "all"];
     const rows = await this.env.DB.batch(
@@ -1156,13 +1197,30 @@ export class CardTable extends DurableObject<Env> {
     // free plan's storage writes are shared by the whole account).
     if ((count.get("all") ?? 0) > TABLE_LIMITS.handsAllTablesDay) {
       for (const p of players) over.add(p.account);
-      return over;
+      return { over, keys };
     }
     for (const p of players) {
       if ((count.get(p.account) ?? 0) > TABLE_LIMITS.handsPerAccountDay) over.add(p.account);
       if (p.ip && (count.get(`ip:${p.ip}`) ?? 0) > TABLE_LIMITS.handsPerAddressDay) over.add(p.account);
     }
-    return over;
+    return { over, keys };
+  }
+
+  /**
+   * The daily caps count hands, sized on TABLE_LIMITS.writesPerHand storage
+   * writes a hand. A hand that cost more (players who move a lot, in either
+   * game) is charged as that many more hands on every counter it was counted
+   * under at the deal, so the caps keep the free plan's writes true whatever
+   * the players do (security review H1).
+   */
+  private async chargeWrites(h: HandState): Promise<void> {
+    const extra = Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1;
+    if (extra <= 0 || !h.keys?.length) return;
+    const day = dayOf(h.startedAt);
+    await this.env.DB.batch(
+      h.keys.map((k) => this.env.DB.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(extra, k, day)),
+    );
+    h.keys = [];
   }
 
   /** The key hashes among these that no device key matches any more. */

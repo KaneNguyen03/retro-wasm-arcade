@@ -38,14 +38,39 @@ opt-level = 3
 [profile.dev.package.cards-wasm]
 opt-level = 3
 
-# Size-focused LLVM optimization: baseline arcade wasm 874,066 -> 812,074
-# bytes on rustc 1.100.0, leaving room for Poker without raising the budget.
+# Size-focused LLVM optimization for the arcade (macroquad, the hub, the
+# games' drawing): baseline arcade wasm 874,066 -> 812,074 bytes on rustc
+# 1.100.0, room for Poker without raising the budget. The card rules and bots
+# are hot code (the Hard and Normal bots search, hand ranking runs thousands
+# of times a decision, and the server's rules wasm is built from them): they
+# stay at full speed below.
 [profile.release]
 opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# In the arcade the card crate is built for speed at "s": at 3 the arcade
+# wasm went over its budget (902,742 bytes). Native timings (rustc 1.100.0,
+# `cargo run --release -p cards --example speed`): 2 million Poker rankings
+# 939 ms at "z", 531 ms at "s", 475 ms at 3; a Tien len Hard bot move
+# 2.43 ms at "z", 1.80 ms at "s", 1.37 ms at 3.
+[profile.release.package.cards]
+opt-level = "s"
+
+# The server's rules wasm (scripts/build-rules-wasm.sh: --profile rules):
+# size matters little there and every bot move is Durable Object CPU time,
+# so the card code is built at full speed.
+[profile.rules]
+inherits = "release"
+opt-level = 3
+
+[profile.rules.package.cards]
+opt-level = 3
+
+[profile.rules.package.cards-wasm]
+opt-level = 3
 
 # macroquad 0.4.16 (the latest release) has a font atlas bug: a glyph that
 # ends one pixel short of a row's end doubles the atlas instead of starting a
