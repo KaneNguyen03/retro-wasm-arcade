@@ -33,3 +33,63 @@ ALLOWED_ORIGINS = "https://arcade.tropicalphim.com,https://neon-arcade-f2w.pages
 # ID-token flow uses no client secret. Empty turns Google sign-in off. Keep it
 # equal to GOOGLE_CLIENT_ID in web/arcade_net.js.
 GOOGLE_CLIENT_ID = "1038887476447-82m0o24ihql42nm06ptoluj5ghftr3q0.apps.googleusercontent.com"
+# "on": online card tables hold and settle coin stakes (docs/online-tables.md,
+# "Coins"). Off until the owner turns it on after the security review; the
+# tables are then practice tables (nothing is staked, nothing moves).
+TABLE_STAKES = "off"
+
+# Online card tables (docs/online-tables.md): a Durable Object per table and
+# one for the quick-join lobby. SQLite-backed: the only kind the Workers Free
+# plan allows. The rules run inside as WebAssembly (src/tables/cards.wasm,
+# built by scripts/build-rules-wasm.sh).
+[[durable_objects.bindings]]
+name = "TABLES"
+class_name = "CardTable"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "TableLobby"
+
+[[migrations]]
+tag = "tables-v1"
+new_sqlite_classes = ["CardTable", "TableLobby"]
+
+# ---------------------------------------------------------------------------
+# The proof-of-concept environment (docs/online-tables.md, "PoC"): its own
+# Worker (neon-arcade-api-poc), its own D1 database, its own Durable Objects,
+# reachable only from the Pages preview https://poc.neon-arcade-f2w.pages.dev.
+# It shares nothing with production. Deploy with `--env poc`. Practice tables
+# only: TABLE_STAKES stays "off" here.
+[env.poc]
+name = "neon-arcade-api-poc"
+workers_dev = true
+
+[[env.poc.d1_databases]]
+binding = "DB"
+database_name = "neon-arcade-poc"
+# The PoC database (created with `npx wrangler d1 create neon-arcade-poc`).
+database_id = "839de117-4d97-4582-8dda-9686c3588a28"
+migrations_dir = "migrations"
+
+[env.poc.vars]
+ALLOWED_ORIGINS = "https://poc.neon-arcade-f2w.pages.dev"
+GOOGLE_CLIENT_ID = ""
+TABLE_STAKES = "off"
+SHARE_BASE = "https://poc.neon-arcade-f2w.pages.dev/?room="
+
+# No cron in the PoC (the free plan allows five per account); nothing in it
+# needs the daily clean-up for a short trial.
+[env.poc.triggers]
+crons = []
+
+[[env.poc.durable_objects.bindings]]
+name = "TABLES"
+class_name = "CardTable"
+
+[[env.poc.durable_objects.bindings]]
+name = "LOBBY"
+class_name = "TableLobby"
+
+[[env.poc.migrations]]
+tag = "tables-v1"
+new_sqlite_classes = ["CardTable", "TableLobby"]

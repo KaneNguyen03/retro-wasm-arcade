@@ -1,0 +1,1161 @@
+// One online Tiến lên table: a Durable Object (SQLite-backed, as the Workers
+// Free plan requires) per table, addressed by name ("p-<room>-<id>" for a
+// public table, "r-<CODE>" for a private room). docs/online-tables.md has the
+// protocol and the state machine.
+//
+// The object is the authority. It deals from a seed it makes and never
+// sends, checks every move with the rules crate (./rules.ts, the Rust crate
+// compiled to wasm), keeps the state in its storage, sends each player only
+// their own hand, and plays for anyone who does not move in time (a bot).
+// Coins: stakes are held through ../coins.ts when a hand starts and settled
+// when it ends (./escrow.ts), or refunded if it is aborted.
+//
+// It uses the WebSocket Hibernation API (ctx.acceptWebSocket): an idle table
+// costs no duration and may be evicted from memory at any time. Everything
+// needed to go on is in storage (one key, "state"): the seats, and for the
+// hand in play its seed and the moves so far, from which the table is
+// rebuilt in the wasm module after an eviction.
+
+import { DurableObject } from "cloudflare:workers";
+import type { Env } from "../index";
+import { AWAY_AFTER, BOT_NAMES, CLOCK, IDLE_HANDS, isRoom, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SHARE_BASE, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
+import { eligibility, hold, NoStake, refund, settle } from "./escrow";
+import { dayOf } from "../time";
+
+/** Bot moves played one after another by timer before the table saves and sets an alarm. */
+const CHAIN_MOVES = 6;
+/** No alarm sooner than this from now: an alarm is never set in the past. */
+const MIN_ALARM_MS = 500;
+/** Alarm runs per minute before the safety net spaces them a minute apart. */
+const ALARMS_PER_MINUTE = 30;
+/** How long after a timer-driven bot move its fallback alarm fires. */
+const FALLBACK_MS = 5_000;
+import { Hand, isMask, PASS, rulesGeneration, View } from "./rules";
+
+type SeatKind = "empty" | "human" | "bot";
+
+export interface Seat {
+  kind: SeatKind;
+  /** The account of a human seat. */
+  account: string | null;
+  name: string;
+  /** A bot's level (0 easy, 1 normal, 2 hard). */
+  level: number;
+  /** When the human's last socket closed; null while connected. */
+  offlineSince: number | null;
+  /** Turns in a row a bot played for this human because they did not move. */
+  timeouts: number;
+  /** The human left during the hand: a bot plays it out, then the seat is freed. */
+  left: boolean;
+  /** A human waiting to take this bot's seat when the hand ends. */
+  next: { account: string; name: string; keyHash: string | null; ipKey: string | null } | null;
+  /** The human made a move of their own in this hand. */
+  acted: boolean;
+  /** The human pressed "play again" after this hand. */
+  ready: boolean;
+  /** The human's socket has opened at least once (a seat never opened is released after CLOCK.ticket). */
+  connectedOnce: boolean;
+  /** Hands in a row this human made no move of their own. */
+  idleHands: number;
+  /** SHA-256 of the device key the human joined with, to notice its revocation (never the key). */
+  keyHash: string | null;
+  /** The salted hash of the player's address (IPv6 by /64), for the daily hands cap per address. */
+  ipKey: string | null;
+}
+
+export interface Staked {
+  seat: number;
+  account: string;
+  hold: number;
+}
+
+export interface HandState {
+  n: number;
+  /** The deal's seed, a decimal u64. Never sent to anyone. */
+  seed: string;
+  starter: number;
+  /** [seat, move] in order; a move is a card mask or -1 for a pass. */
+  moves: [number, number][];
+  startedAt: number;
+  turnSince: number;
+  /** The escrow reference, when stakes are held. */
+  ref: string | null;
+  escrow: "none" | "holding" | "held" | "settling" | "settled" | "refunded";
+  staked: Staked[];
+  noStake: Record<string, NoStake>;
+  last: { seat: number; move: number; chop: boolean; round: number; finished: number; bot: boolean } | null;
+  result: { units: number[]; coins: (number | null)[]; finish: number[]; instant: { seat: number; kind: string } | null; aborted: string | null } | null;
+}
+
+export interface TableState {
+  id: string;
+  kind: "public" | "private";
+  room: RoomId;
+  code: string | null;
+  host: string | null;
+  createdAt: number;
+  seats: Seat[];
+  phase: "waiting" | "playing" | "results" | "closed";
+  /** When the phase began (waiting: when the first player sat). */
+  since: number;
+  startRequested: boolean;
+  hand: HandState | null;
+  hands: number;
+  lastWinner: number;
+  tickets: Record<string, { account: string; name: string; exp: number; keyHash: string; ipKey?: string }>;
+  /** Accounts the host removed from this private room; they cannot come back. */
+  kicked: string[];
+  /** The last time anyone was seated or connected. */
+  touched: number;
+  /** Humans last reported to the lobby (public tables). */
+  reported: string;
+}
+
+/** What the Worker sends to admit a player. */
+export interface AdmitRequest {
+  account: string;
+  name: string;
+  kind: "public" | "private";
+  room: RoomId;
+  code?: string | null;
+  /** Create the private room (the host's first join). */
+  create?: boolean;
+  /** Only come back to a seat already held; never take a new one. */
+  resumeOnly?: boolean;
+  /** The table's id (the object's name). */
+  table: string;
+  /** SHA-256 of the device key the player joins with. */
+  keyHash: string;
+  /** The salted hash of the player's address. */
+  ipKey?: string;
+}
+
+function emptySeat(): Seat {
+  return { kind: "empty", account: null, name: "", level: 1, offlineSince: null, timeouts: 0, left: false, next: null, acted: false, ready: false, connectedOnce: false, idleHands: 0, keyHash: null, ipKey: null };
+}
+
+function randomSeed(): bigint {
+  const b = new BigUint64Array(1);
+  crypto.getRandomValues(b);
+  return b[0];
+}
+
+function token(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+/** A per-move seed for bots, from the hand's secret seed. */
+function botSeed(seed: string, ply: number): bigint {
+  return BigInt.asUintN(64, BigInt(seed) ^ BigInt.asUintN(64, BigInt(ply + 1) * 0x9e3779b97f4a7c15n));
+}
+
+interface SocketMeta {
+  account: string;
+  name?: string;
+  keyHash?: string;
+  ipKey?: string;
+}
+
+export class CardTable extends DurableObject<Env> {
+  state: TableState | null = null;
+  private game: Hand | null = null;
+  private gameKey = "";
+  private recovered = false;
+  /** Tests move the table's clock with this (milliseconds). */
+  clockSkew = 0;
+  /** Where deal seeds come from; tests replace it (memory only) to choose deals. */
+  makeSeed: () => bigint = randomSeed;
+  /** Messages and refusals per socket in the current 10-second window (memory only). */
+  private traffic = new Map<WebSocket, { window: number; n: number; refused: number }>();
+  /** What storage holds now, and the alarm set, so unchanged state costs no write. */
+  private lastSaved = "";
+  private lastAlarm: number | null | undefined = undefined;
+  /** Actions other than moves (play again, start, remove, leave) this minute, for the whole table. */
+  private actions = { minute: 0, n: 0 };
+  /** When each account last reacted (memory only). */
+  private reacted = new Map<string, number>();
+  /** Every event runs alone, start to end, even across its awaits on D1. */
+  private queue: Promise<unknown> = Promise.resolve();
+
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(async () => {
+      await this.recover();
+      return fn();
+    });
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.state = (await ctx.storage.get<TableState>("state")) ?? null;
+    });
+  }
+
+  now(): number {
+    return Date.now() + this.clockSkew;
+  }
+
+  /** Writes the state, only when it changed: storage writes are the free plan's scarcest resource. */
+  private async save(): Promise<void> {
+    const text = JSON.stringify(this.state);
+    if (text === this.lastSaved) return;
+    await this.ctx.storage.put("state", this.state);
+    this.lastSaved = text;
+  }
+
+  // --- The hand in the wasm module ---------------------------------------
+
+  /** The hand in play, rebuilt from its seed and moves when the module lost it. */
+  private table(): Hand {
+    const h = this.state!.hand!;
+    const key = `${h.n}:${h.seed}:${h.moves.length}`;
+    if (this.game && this.gameKey === key && this.game.generation === rulesGeneration()) return this.game;
+    this.game?.free();
+    const g = new Hand(BigInt(h.seed), h.starter);
+    for (const [seat, move] of h.moves) {
+      const r = g.apply(seat, move);
+      if (!r.ok) throw new Error(`replay refused: ${r.refusal}`);
+    }
+    this.game = g;
+    this.gameKey = key;
+    return g;
+  }
+
+  private dropGame(): void {
+    this.game?.free();
+    this.game = null;
+    this.gameKey = "";
+  }
+
+  // --- HTTP from the Worker -----------------------------------------------
+
+  async fetch(req: Request): Promise<Response> {
+    return this.exclusive(() => this.serve(req));
+  }
+
+  private async serve(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname === "/admit" && req.method === "POST") {
+      return this.admit((await req.json()) as AdmitRequest);
+    }
+    if (url.pathname === "/socket") {
+      return this.socket(req, url.searchParams.get("ticket") || "");
+    }
+    if (url.pathname === "/peek") {
+      // For the Worker: whether this private room exists.
+      return json({ open: this.state !== null && this.state.phase !== "closed" });
+    }
+    return json({ error: "not_found" }, 404);
+  }
+
+  private async admit(a: AdmitRequest): Promise<Response> {
+    const now = this.now();
+    if (!a || typeof a.account !== "string" || !isRoom(a.room)) return json({ error: "bad_request" }, 400);
+    let s = this.state;
+    if (!s || s.phase === "closed") {
+      if (a.resumeOnly || (a.kind === "private" && !a.create)) return json({ error: "unknown_room" }, 404);
+      s = this.state = {
+        id: a.table,
+        kind: a.kind,
+        room: a.room,
+        code: a.kind === "private" ? (a.code ?? null) : null,
+        host: a.kind === "private" ? a.account : null,
+        createdAt: now,
+        seats: [emptySeat(), emptySeat(), emptySeat(), emptySeat()],
+        phase: "waiting",
+        since: now,
+        startRequested: false,
+        hand: null,
+        hands: 0,
+        lastWinner: -1,
+        tickets: {},
+        kicked: [],
+        touched: now,
+        reported: "",
+      };
+    } else if (a.create) {
+      return json({ error: "room_exists" }, 409);
+    }
+    if ((s.kicked ?? []).includes(a.account)) return json({ error: "removed" }, 403);
+    // Seats reserved by joins whose socket never opened are free again.
+    if (s.phase !== "playing") this.freeOfflineSeats(now);
+    // Already here: the same seat (a reconnect, another tab).
+    let seat = s.seats.findIndex((x) => x.kind === "human" && x.account === a.account);
+    let waiting = s.seats.findIndex((x) => x.next?.account === a.account);
+    if (seat < 0 && waiting < 0) {
+      if (a.resumeOnly) return json({ error: "not_seated" }, 404);
+      if (s.phase === "playing") {
+        // Between hands only: wait for a bot's seat.
+        waiting = s.seats.findIndex((x) => x.kind === "bot" && !x.next);
+        if (waiting < 0) return json({ error: "table_full" }, 409);
+        s.seats[waiting].next = { account: a.account, name: a.name, keyHash: a.keyHash, ipKey: a.ipKey ?? null };
+      } else {
+        seat = s.seats.findIndex((x) => x.kind === "empty");
+        if (seat < 0) seat = s.seats.findIndex((x) => x.kind === "bot");
+        if (seat < 0) return json({ error: "table_full" }, 409);
+        const first = !s.seats.some((x) => x.kind === "human");
+        // A seat taken while the results show counts as "play again" pressed:
+        // the friend who just arrived is not dealt out for being slow.
+        s.seats[seat] = { ...emptySeat(), kind: "human", account: a.account, name: a.name, offlineSince: now, keyHash: a.keyHash, ipKey: a.ipKey ?? null, ready: s.phase === "results" };
+        if (s.phase === "waiting" && first) s.since = now;
+      }
+    } else if (seat >= 0) {
+      s.seats[seat].name = a.name || s.seats[seat].name;
+      s.seats[seat].left = false;
+      s.seats[seat].keyHash = a.keyHash;
+      s.seats[seat].ipKey = a.ipKey ?? s.seats[seat].ipKey;
+    }
+    if (s.kind === "private" && !s.host) s.host = a.account;
+    for (const [t, v] of Object.entries(s.tickets)) if (v.exp < now) delete s.tickets[t];
+    const ticket = token();
+    s.tickets[ticket] = { account: a.account, name: a.name, exp: now + CLOCK.ticket, keyHash: a.keyHash, ipKey: a.ipKey };
+    s.touched = now;
+    await this.commit();
+    return json({ ticket, seat, waiting, table: s.id, code: s.code });
+  }
+
+  private async socket(req: Request, ticket: string): Promise<Response> {
+    if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") return json({ error: "expected_websocket" }, 426);
+    const s = this.state;
+    const t = s?.tickets[ticket];
+    if (!s || !t || t.exp < this.now()) return json({ error: "bad_ticket" }, 403);
+    delete s.tickets[ticket];
+    // A key revoked since the join (signed out, a new recovery code) opens nothing.
+    if ((await this.revoked([t.keyHash])).size > 0) {
+      await this.save();
+      return json({ error: "key_revoked" }, 401);
+    }
+    // One connection per player: a new tab replaces the old one.
+    for (const old of this.ctx.getWebSockets(t.account)) {
+      try {
+        old.close(4001, "replaced");
+      } catch {
+        /* already closed */
+      }
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    this.ctx.acceptWebSocket(server, [t.account]);
+    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey } satisfies SocketMeta);
+    const seat = s.seats.find((x) => x.kind === "human" && x.account === t.account);
+    if (seat) {
+      seat.offlineSince = null;
+      seat.timeouts = 0;
+      seat.connectedOnce = true;
+      seat.keyHash = t.keyHash;
+      if (t.ipKey) seat.ipKey = t.ipKey;
+    }
+    s.touched = this.now();
+    await this.commit();
+    this.send(server, t.account);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // --- WebSocket events (hibernation API) ---------------------------------
+
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    return this.exclusive(() => this.message(ws, raw));
+  }
+
+  private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    const meta = ws.deserializeAttachment() as SocketMeta | null;
+    const s = this.state;
+    if (!meta || !s) return ws.close(4000, "no table");
+    const now = this.now();
+    const window = Math.floor(now / 10_000);
+    let tr = this.traffic.get(ws);
+    if (!tr || tr.window !== window) {
+      tr = { window, n: 0, refused: 0 };
+      this.traffic.set(ws, tr);
+    }
+    if (++tr.n > SOCKET_LIMITS.messagesPer10s) return ws.close(4008, "too many messages");
+    const traffic = tr;
+    // A refusal answers; too many in a row close the socket.
+    const refuse = (reason: string) => {
+      this.reply(ws, { t: "refused", reason });
+      if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(4008, "too many refused messages");
+    };
+    // Actions other than moves are counted for the whole table, so no set of
+    // sockets can turn them into a stream of storage writes.
+    const action = (): boolean => {
+      const minute = Math.floor(now / 60_000);
+      if (this.actions.minute !== minute) this.actions = { minute, n: 0 };
+      if (++this.actions.n > TABLE_LIMITS.actionsPerMinute) {
+        refuse("busy");
+        return false;
+      }
+      return true;
+    };
+    const size = typeof raw === "string" ? raw.length : raw.byteLength;
+    if (size > SOCKET_LIMITS.maxBytes || typeof raw !== "string") return ws.close(4009, "message too large");
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(raw);
+      if (!msg || typeof msg !== "object" || Array.isArray(msg)) throw new Error();
+    } catch {
+      return this.reply(ws, { t: "error", code: "bad_message" });
+    }
+    const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
+    switch (msg.t) {
+      case "ping":
+        return this.reply(ws, { t: "pong" });
+      case "play":
+      case "pass": {
+        if (seatIndex < 0 || s.phase !== "playing" || !s.hand) return refuse("not_playing");
+        if (msg.ply !== s.hand.moves.length) return refuse("stale");
+        let move: number;
+        if (msg.t === "pass") move = PASS;
+        else if (isMask(msg.cards)) move = msg.cards;
+        else return refuse("bad_input");
+        const seat = s.seats[seatIndex];
+        seat.timeouts = 0;
+        seat.left = false;
+        const r = this.move(seatIndex, move, false);
+        if (r) {
+          // Refused: nothing changed. Send the state again so the page is in step.
+          refuse(r);
+          return this.send(ws, meta.account);
+        }
+        return this.tick();
+      }
+      case "start":
+        if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (s.phase !== "waiting" || s.startRequested) return refuse("not_now");
+        if (!action()) return;
+        s.startRequested = true;
+        await this.tick();
+        return;
+      case "kick": {
+        // The host of a private room removes a player (a squatter, someone
+        // who wandered off): between hands only, and they cannot come back.
+        if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (s.phase === "playing") return refuse("not_now");
+        const target = typeof msg.seat === "number" ? s.seats[msg.seat] : undefined;
+        if (!target || target.kind !== "human" || !target.account || target.account === meta.account) return refuse("bad_seat");
+        if (!action()) return;
+        const gone = target.account;
+        s.kicked = [...(s.kicked ?? []), gone].slice(-500);
+        await this.leave(gone);
+        for (const w of this.ctx.getWebSockets(gone)) {
+          try {
+            w.close(4004, "removed");
+          } catch {
+            /* closed */
+          }
+        }
+        return;
+      }
+      case "react": {
+        // A preset reaction, by number: nothing typed, nothing to moderate.
+        if (seatIndex < 0 || !Number.isInteger(msg.id) || (msg.id as number) < 0 || (msg.id as number) >= REACTIONS) {
+          return refuse("bad_reaction");
+        }
+        const last = this.reacted.get(meta.account) ?? 0;
+        if (now - last < REACTION_GAP_MS) return refuse("too_soon");
+        this.reacted.set(meta.account, now);
+        // A player who reacts is at the table: no longer "away".
+        if (seatIndex >= 0) s.seats[seatIndex].timeouts = 0;
+        const out = JSON.stringify({ t: "react", seat: seatIndex, id: msg.id });
+        for (const w of this.ctx.getWebSockets()) {
+          try {
+            w.send(out);
+          } catch {
+            /* closed */
+          }
+        }
+        return;
+      }
+      case "again": {
+        // "Play again": the same table and seats. Also how someone whose seat
+        // was given up sits down again.
+        if (s.phase !== "results" && s.phase !== "waiting") return refuse("not_now");
+        if (seatIndex >= 0) {
+          // Already ready (or waiting, where it means nothing): no change, no write.
+          if (s.seats[seatIndex].ready || s.phase === "waiting") return refuse("not_now");
+          if (!action()) return;
+          s.seats[seatIndex].ready = true;
+          s.seats[seatIndex].timeouts = 0;
+        } else if (!s.seats.some((x) => x.next?.account === meta.account)) {
+          if ((s.kicked ?? []).includes(meta.account)) return refuse("removed");
+          let free = s.seats.findIndex((x) => x.kind === "empty");
+          if (free < 0) free = s.seats.findIndex((x) => x.kind === "bot");
+          if (free < 0) return refuse("table_full");
+          if (!action()) return;
+          // The same cap on tables per account as a join through the Worker.
+          if (!(await this.lobbyAllows(meta.account))) return refuse("too_many_tables");
+          s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true, connectedOnce: true, keyHash: meta.keyHash ?? null, ipKey: meta.ipKey ?? null };
+          if (s.phase === "waiting" && !s.seats.some((x, i) => i !== free && x.kind === "human")) s.since = now;
+        }
+        return this.tick();
+      }
+      case "leave":
+        if (!action()) return;
+        await this.leave(meta.account);
+        try {
+          ws.close(1000, "left");
+        } catch {
+          /* closed */
+        }
+        return;
+      default:
+        this.reply(ws, { t: "error", code: "unknown_message" });
+        if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(4008, "too many refused messages");
+        return;
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    return this.exclusive(() => this.closed(ws));
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    return this.exclusive(() => this.closed(ws));
+  }
+
+  private async closed(ws: WebSocket): Promise<void> {
+    this.traffic.delete(ws);
+    const meta = ws.deserializeAttachment() as SocketMeta | null;
+    const s = this.state;
+    if (!meta || !s) return;
+    const open = this.ctx.getWebSockets(meta.account).filter((w) => w !== ws && w.readyState === WebSocket.OPEN);
+    if (open.length > 0) return;
+    const seat = s.seats.find((x) => x.kind === "human" && x.account === meta.account);
+    if (seat && seat.offlineSince === null) seat.offlineSince = this.now();
+    await this.commit(true);
+  }
+
+  async alarm(): Promise<void> {
+    // The alarm that just ran is gone: the next one must be set even if it is
+    // at the same time as before.
+    this.lastAlarm = undefined;
+    return this.exclusive(async () => {
+      await this.tick();
+      // Only alarms that found nothing to do count for the safety net: the
+      // 1.5 s turns of away or offline players are real moves.
+      if (!this.lastTickMoved) {
+        const minute = Math.floor(Date.now() / 60_000);
+        if (this.alarmRuns.minute !== minute) this.alarmRuns = { minute, n: 0 };
+        this.alarmRuns.n += 1;
+      }
+    });
+  }
+
+  // --- The state machine ---------------------------------------------------
+
+  /**
+   * After an eviction: finishes what was cut short. Stakes being held when
+   * the object stopped are refunded (the hand goes on without stakes); a
+   * settlement cut short is sent again (settling twice is refused by the
+   * escrow, so this is safe).
+   */
+  private async recover(): Promise<void> {
+    if (this.recovered) return;
+    const h = this.state?.hand;
+    if (h && h.escrow === "holding" && h.ref) {
+      await refund(this.env.DB, h.ref, this.now());
+      h.escrow = "refunded";
+      h.staked = [];
+      await this.save();
+    } else if (h && h.escrow === "settling") {
+      await this.endHand();
+    }
+    // Only once it all went through: a failure is tried again on the next event.
+    this.recovered = true;
+  }
+
+  /** Runs everything that is due, then sets the alarm for what comes next. */
+  async tick(chain = 0): Promise<void> {
+    const s = this.state;
+    if (!s) return;
+    // Whether this run made a move (only then does it go on by timer).
+    let moved = false;
+    this.lastTickMoved = false;
+    for (let guard = 0; guard < 200; guard++) {
+      const now = this.now();
+      if (s.phase === "closed") break;
+      if (s.phase === "waiting") {
+        this.freeOfflineSeats(now);
+        const humans = s.seats.filter((x) => x.kind === "human");
+        if (humans.length === 0) {
+          // Nobody seated for a while: the table closes, and so do any
+          // sockets still watching it.
+          if (now - s.touched > CLOCK.idleClose) await this.close();
+          break;
+        }
+        const fill = s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill;
+        const someoneHere = humans.some((x) => x.offlineSince === null);
+        if (someoneHere && (s.startRequested || now - s.since >= fill)) {
+          await this.startHand();
+          continue;
+        }
+        break;
+      }
+      if (s.phase === "playing") {
+        const h = s.hand!;
+        if (this.handOver()) {
+          await this.endHand();
+          continue;
+        }
+        if (now - h.startedAt > CLOCK.handMax) {
+          await this.abort("too_long");
+          continue;
+        }
+        const turn = this.table().view().turn;
+        const due = this.dueAt(turn);
+        if (now < due) {
+          // A real bot moves within a second: run it from a short timer
+          // instead of saving and setting an alarm for each bot move. The
+          // event queue is free meanwhile (reactions, leaving, a player's
+          // own move are handled at once); a fallback alarm covers an
+          // eviction in between. Seats of players (away or offline) end the
+          // run, so their own move is never kept waiting, and so does a run
+          // of CHAIN_MOVES.
+          if (s.seats[turn].kind === "bot" && chain < CHAIN_MOVES && moved) {
+            this.broadcast();
+            // When the run starts: save (the player's move just before it
+            // must survive an eviction) and set one fallback alarm for the run.
+            if (chain === 0) {
+              await this.save();
+              await this.fallbackAlarm(due + CHAIN_MOVES * CLOCK.bot);
+            }
+            this.later(due - now, () => {
+              this.exclusive(() => this.tick(chain + 1)).catch((e) => console.error("bot run failed", e instanceof Error ? e.message : String(e)));
+            });
+            return;
+          }
+          break;
+        }
+        const seat = s.seats[turn];
+        if (seat.kind === "human" && seat.offlineSince === null && !seat.left && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
+        const level = seat.kind === "bot" ? seat.level : 1;
+        const move = this.table().bot(level, botSeed(h.seed, h.moves.length));
+        const refused = this.move(turn, move, true);
+        if (refused) {
+          await this.abort("rules_error");
+        }
+        moved = true;
+        this.lastTickMoved = true;
+        continue;
+      }
+      if (s.phase === "results") {
+        const here = s.seats.filter((x) => x.kind === "human" && x.offlineSince === null && !x.left);
+        const allReady = here.length > 0 && here.every((x) => x.ready);
+        if (now - s.since < CLOCK.results && !allReady) break;
+        this.betweenHands(now);
+        if (s.seats.some((x) => x.kind === "human")) {
+          if (s.seats.some((x) => x.kind === "human" && x.offlineSince === null)) {
+            await this.startHand();
+            continue;
+          }
+          // Everyone is offline: wait for them (their seats are held).
+          s.phase = "waiting";
+          s.since = now;
+          s.startRequested = true;
+          continue;
+        }
+        s.phase = "waiting";
+        s.since = now;
+        s.startRequested = false;
+        for (let i = 0; i < 4; i++) if (s.seats[i].kind === "bot") s.seats[i] = emptySeat();
+        continue;
+      }
+      break;
+    }
+    await this.commit(true);
+  }
+
+  /** When the seat to move must have moved (or a bot moves for it). */
+  private dueAt(turn: number): number {
+    const s = this.state!;
+    const seat = s.seats[turn];
+    const since = s.hand!.turnSince;
+    if (seat.kind === "bot") return since + CLOCK.bot;
+    if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
+    return since + CLOCK.turn;
+  }
+
+  private handOver(): boolean {
+    return this.table().view().over;
+  }
+
+  /** Applies a move for a seat; returns the refusal, or null. */
+  private move(seat: number, move: number, bot: boolean): string | null {
+    const s = this.state!;
+    const h = s.hand!;
+    const t = this.table();
+    const r = t.apply(seat, move);
+    if (!r.ok) return r.refusal;
+    h.moves.push([seat, move]);
+    this.gameKey = `${h.n}:${h.seed}:${h.moves.length}`;
+    h.turnSince = this.now();
+    h.last = { seat, move, chop: r.outcome.chop, round: r.outcome.roundWonBy, finished: r.outcome.finished, bot };
+    if (!bot) s.seats[seat].acted = true;
+    return null;
+  }
+
+  private freeOfflineSeats(now: number): void {
+    const s = this.state!;
+    for (let i = 0; i < 4; i++) {
+      const x = s.seats[i];
+      const hold = x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket;
+      if (x.kind === "human" && x.offlineSince !== null && now - x.offlineSince > hold) {
+        s.seats[i] = emptySeat();
+        if (s.host === x.account) s.host = this.nextHost();
+      }
+    }
+  }
+
+  private nextHost(): string | null {
+    const s = this.state!;
+    if (s.kind !== "private") return null;
+    const here = (x: Seat) => x.kind === "human" && !x.left;
+    return s.seats.find((x) => here(x) && x.offlineSince === null)?.account ?? s.seats.find(here)?.account ?? null;
+  }
+
+  /**
+   * Seat changes wait for the end of a hand: leavers go, waiting players sit.
+   * A player who neither moved in the hand nor pressed "play again" (asleep at
+   * the table, or gone) gives the seat up, so nobody stakes hand after hand
+   * without playing; one who went offline only a moment ago keeps it.
+   */
+  private betweenHands(now: number): void {
+    const s = this.state!;
+    for (let i = 0; i < 4; i++) {
+      const x = s.seats[i];
+      const offline = x.offlineSince !== null;
+      if (x.kind === "human") x.idleHands = x.acted ? 0 : (x.idleHands ?? 0) + 1;
+      // Gone: left; offline past the hold (or never connected); asleep (no
+      // move and no "play again"); or IDLE_HANDS hands without a move of
+      // their own, "play again" or not, so a script cannot keep bot hands
+      // running for ever.
+      const hold = x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket;
+      const gone = x.left || (offline && now - x.offlineSince! > hold) || (!x.acted && !x.ready && !offline) || x.idleHands >= IDLE_HANDS;
+      if (x.kind === "human" && gone) {
+        s.seats[i] = emptySeat();
+        if (s.host === x.account) s.host = null;
+      }
+      const y = s.seats[i];
+      if (y.next && (y.kind === "bot" || y.kind === "empty")) {
+        const connected = this.ctx.getWebSockets(y.next.account).length > 0;
+        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now, connectedOnce: connected, keyHash: y.next.keyHash, ipKey: y.next.ipKey };
+      }
+      if (s.seats[i].kind === "human") {
+        s.seats[i].acted = false;
+        s.seats[i].ready = false;
+        // A new hand: nobody starts it "away" (code review: a player who
+        // looked away twice got 1.5 s turns for ever).
+        s.seats[i].timeouts = 0;
+      }
+    }
+    if (s.kind === "private" && !s.host) s.host = this.nextHost();
+  }
+
+  private async startHand(): Promise<void> {
+    const s = this.state!;
+    const now = this.now();
+    const rules = ROOMS[s.room];
+    // Players whose device key was revoked since they sat (signed out, a new
+    // recovery code elsewhere) leave before the deal; their sockets close.
+    const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
+    // And players past the daily number of hands (the free plan's storage
+    // writes are shared by every table).
+    const over = await this.overDailyHands(
+      s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => ({ account: x.account!, ip: x.ipKey })),
+      now,
+    );
+    for (let i = 0; i < 4; i++) {
+      const x = s.seats[i];
+      const revoked = x.kind === "human" && (!x.keyHash || gone.has(x.keyHash));
+      const tired = x.kind === "human" && !revoked && over.has(x.account!);
+      if (revoked || tired) {
+        for (const w of this.ctx.getWebSockets(x.account!)) {
+          try {
+            w.close(revoked ? 4003 : 4005, revoked ? "signed out" : "daily hands");
+          } catch {
+            /* closed */
+          }
+        }
+        if (s.host === x.account) s.host = null;
+        s.seats[i] = emptySeat();
+      }
+    }
+    if (s.kind === "private" && !s.host) s.host = this.nextHost();
+    // Nobody left to play (signed out, or past the day's hands): no hand of
+    // bots alone; the table waits, and closes when it stays empty.
+    if (!s.seats.some((x) => x.kind === "human")) {
+      for (let i = 0; i < 4; i++) if (s.seats[i].kind === "bot") s.seats[i] = emptySeat();
+      s.phase = "waiting";
+      s.since = now;
+      s.startRequested = false;
+      s.touched = now;
+      return;
+    }
+    // Bots fill the empty seats, with names not already at the table.
+    let k = 0;
+    for (let i = 0; i < 4; i++) {
+      if (s.seats[i].kind === "empty") {
+        const used = new Set(s.seats.map((x) => x.name));
+        const name = BOT_NAMES.find((n) => !used.has(n)) ?? `BOT ${i + 1}`;
+        s.seats[i] = { ...emptySeat(), kind: "bot", name, level: rules.bots[k % rules.bots.length] };
+        k += 1;
+      }
+    }
+    this.dropGame();
+    const n = s.hands + 1;
+    s.hand = {
+      n,
+      seed: this.makeSeed().toString(),
+      starter: s.hands === 0 ? -1 : s.lastWinner,
+      moves: [],
+      startedAt: now,
+      turnSince: now,
+      ref: null,
+      escrow: "none",
+      staked: [],
+      noStake: {},
+      last: null,
+      result: null,
+    };
+    s.phase = "playing";
+    s.since = now;
+    s.startRequested = false;
+    // Coins: only when the server plays for stakes (TABLE_STAKES = "on"), and
+    // only when two or more players can stake (bots never stake).
+    const humans = s.seats.map((x, seat) => ({ x, seat })).filter((h) => h.x.kind === "human" && h.x.account);
+    if (this.env.TABLE_STAKES === "on" && humans.length >= 2) {
+      const { stakes, refused } = await eligibility(
+        this.env.DB,
+        humans.map((h) => h.x.account!),
+        rules,
+        now,
+      );
+      s.hand.noStake = Object.fromEntries(refused);
+      if (stakes.length >= 2) {
+        const ref = `${s.id}:${n}:${token().slice(0, 8)}`;
+        s.hand.ref = ref;
+        s.hand.escrow = "holding";
+        s.hand.staked = stakes.map((st) => ({ seat: humans.find((h) => h.x.account === st.account)!.seat, account: st.account, hold: st.amount }));
+        await this.save();
+        const ok = await hold(this.env.DB, ref, rules, stakes, now);
+        s.hand.escrow = ok ? "held" : "none";
+        if (!ok) {
+          s.hand.staked = [];
+          s.hand.ref = null;
+          for (const st of stakes) s.hand.noStake[st.account] = "escrow_refused";
+        }
+      }
+    }
+    // An outright win at the deal ends the hand at once; nobody had a turn,
+    // so nobody counts as idle for it.
+    if (this.table().view().over) {
+      for (const x of s.seats) if (x.kind === "human") x.acted = true;
+      await this.endHand();
+    }
+  }
+
+  private async endHand(): Promise<void> {
+    const s = this.state!;
+    const h = s.hand!;
+    const v: View = this.table().view();
+    const units = v.settlement ?? [0, 0, 0, 0];
+    const coins: (number | null)[] = [null, null, null, null];
+    if (h.escrow === "holding" && h.ref) {
+      // Holding never finished (D1 failed in the middle): give it back.
+      await refund(this.env.DB, h.ref, this.now());
+      h.escrow = "refunded";
+      h.staked = [];
+    }
+    if ((h.escrow === "held" || h.escrow === "settling") && h.ref) {
+      h.escrow = "settling";
+      await this.save();
+      const r = await settle(this.env.DB, h.ref, units, ROOMS[s.room], h.staked, this.now());
+      for (const st of h.staked) {
+        const p = r.payouts.find((x) => x.account === st.account);
+        coins[st.seat] = p ? p.amount - st.hold : 0;
+      }
+      h.escrow = "settled";
+    }
+    h.result = { units, coins, finish: v.finish, instant: v.instant, aborted: null };
+    s.lastWinner = v.finish[0] ?? -1;
+    s.hands = h.n;
+    s.phase = "results";
+    s.since = this.now();
+  }
+
+  /** Ends a hand that cannot go on, and gives every stake back. */
+  private async abort(reason: string): Promise<void> {
+    const s = this.state!;
+    const h = s.hand!;
+    if (h.ref && (h.escrow === "held" || h.escrow === "holding")) {
+      await refund(this.env.DB, h.ref, this.now());
+      h.escrow = "refunded";
+    }
+    h.result = { units: [0, 0, 0, 0], coins: h.staked.length ? [0, 0, 0, 0] : [null, null, null, null], finish: [], instant: null, aborted: reason };
+    // Nobody loses their seat over a hand that did not count.
+    for (const x of s.seats) if (x.kind === "human") x.acted = true;
+    this.dropGame();
+    s.hands = h.n;
+    s.phase = "results";
+    s.since = this.now();
+  }
+
+  private async leave(account: string): Promise<void> {
+    const s = this.state!;
+    for (let i = 0; i < 4; i++) {
+      const x = s.seats[i];
+      if (x.next?.account === account) x.next = null;
+      if (x.kind === "human" && x.account === account) {
+        if (s.phase === "playing") x.left = true;
+        else if (s.phase === "results") s.seats[i] = { ...emptySeat(), kind: "bot", name: BOT_NAMES.find((n) => !s.seats.some((y) => y.name === n)) ?? "BOT", level: ROOMS[s.room].bots[0] };
+        else s.seats[i] = emptySeat();
+        if (s.host === account) s.host = this.nextHost();
+      }
+    }
+    await this.commit(true);
+  }
+
+  private async close(): Promise<void> {
+    const s = this.state!;
+    s.phase = "closed";
+    this.dropGame();
+    for (const w of this.ctx.getWebSockets()) {
+      try {
+        w.close(4002, "table closed");
+      } catch {
+        /* closed */
+      }
+    }
+    await this.report();
+    // Nothing is kept: a closed private room's code is free again.
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.state = null;
+    this.lastSaved = "";
+    this.lastAlarm = undefined;
+  }
+
+  // --- Persistence, alarm, the lobby, sending ----------------------------
+
+  /** Saves, sets the alarm for the next thing due, tells the lobby, and (if asked) sends everyone the state. */
+  private async commit(broadcast = true): Promise<void> {
+    const s = this.state;
+    if (!s) return;
+    await this.save();
+    await this.schedule();
+    await this.report();
+    if (broadcast) this.broadcast();
+  }
+
+  private async schedule(): Promise<void> {
+    const s = this.state!;
+    let next: number | null = null;
+    const at = (t: number) => {
+      next = next === null ? t : Math.min(next, t);
+    };
+    if (s.phase === "waiting") {
+      const humans = s.seats.filter((x) => x.kind === "human");
+      if (humans.length === 0) at(s.touched + CLOCK.idleClose);
+      else {
+        // The fill time only matters while someone is here to play: with
+        // everyone offline, only the seat holds (and then closing) are due.
+        if (humans.some((x) => x.offlineSince === null)) at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
+        for (const x of humans) if (x.offlineSince !== null) at(x.offlineSince + (x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket) + 1);
+      }
+    } else if (s.phase === "playing" && s.hand) {
+      at(Math.min(this.dueAt(this.table().view().turn), s.hand.startedAt + CLOCK.handMax + 1));
+    } else if (s.phase === "results") {
+      at(s.since + CLOCK.results);
+    }
+    // Alarms run on the real clock; tests move `clockSkew` and run the alarm
+    // themselves. An unchanged alarm is not set again (it is a storage write).
+    let when = next === null ? null : Math.max((next as number) - this.clockSkew, Date.now() + MIN_ALARM_MS);
+    // A safety net against any loop: past ALARMS_PER_MINUTE runs in a minute,
+    // the next alarm waits a minute.
+    if (when !== null && this.alarmRuns.n > ALARMS_PER_MINUTE) when = Math.max(when, Date.now() + 60_000);
+    if (when === this.lastAlarm) return;
+    if (when === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(when);
+    this.lastAlarm = when;
+  }
+
+  /**
+   * Every table tells the lobby who sits there: public tables so quick join
+   * can fill them, all of them so one account cannot hold seats at many
+   * tables, and private rooms who hosts them (a cap on rooms per account).
+   */
+  private async report(): Promise<void> {
+    const s = this.state!;
+    if (!this.env.LOBBY) return;
+    const accounts = s.phase === "closed" ? [] : s.seats.flatMap((x) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter((a): a is string => !!a);
+    const key = `${s.phase === "closed"}|${s.host}|${accounts.join(",")}`;
+    if (key === s.reported) return;
+    s.reported = key;
+    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+    await lobby.fetch("https://lobby/report", {
+      method: "POST",
+      body: JSON.stringify({ table: s.id, room: s.room, kind: s.kind, host: s.host, accounts, closed: s.phase === "closed" }),
+    });
+    if (s.phase !== "closed") await this.save();
+  }
+
+  /** Runs `f` after `ms` (the next bot move); tests replace it with a jump of the table's clock. */
+  later: (ms: number, f: () => void) => void = (ms, f) => {
+    setTimeout(f, ms);
+  };
+  /** Alarm runs this minute that made no move, for the safety net in schedule(). */
+  alarmRuns = { minute: 0, n: 0 };
+  private lastTickMoved = false;
+
+  /** An alarm a little after a timer-driven bot move, in case the object is evicted before it. */
+  private async fallbackAlarm(due: number): Promise<void> {
+    const when = due - this.clockSkew + FALLBACK_MS;
+    if (this.lastAlarm !== undefined && this.lastAlarm !== null && this.lastAlarm >= Date.now() && this.lastAlarm <= when) return;
+    await this.ctx.storage.setAlarm(when);
+    this.lastAlarm = when;
+  }
+
+  /** The lobby's cap on tables per account, for a seat taken without the Worker (play again). */
+  private async lobbyAllows(account: string): Promise<boolean> {
+    if (!this.env.LOBBY) return true;
+    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+    const r = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account, table: this.state!.id }) })).json()) as { ok: boolean };
+    return r.ok;
+  }
+
+  /**
+   * Counts a hand for each player's account and address (one per address per
+   * hand) and returns the accounts now past either day's cap. Guest accounts
+   * are free, so the cap per address is what bounds one address.
+   */
+  private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<Set<string>> {
+    if (players.length === 0) return new Set();
+    const day = dayOf(now);
+    const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`)), "all"];
+    const rows = await this.env.DB.batch(
+      keys.map((k) =>
+        this.env.DB.prepare(
+          "INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1) ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1 RETURNING account_id, hands",
+        ).bind(k, day),
+      ),
+    );
+    const count = new Map<string, number>();
+    for (const r of rows) {
+      const row = (r.results as { account_id: string; hands: number }[])[0];
+      if (row) count.set(row.account_id, row.hands);
+    }
+    const over = new Set<string>();
+    // Every table together: past the day's budget nobody is dealt in (the
+    // free plan's storage writes are shared by the whole account).
+    if ((count.get("all") ?? 0) > TABLE_LIMITS.handsAllTablesDay) {
+      for (const p of players) over.add(p.account);
+      return over;
+    }
+    for (const p of players) {
+      if ((count.get(p.account) ?? 0) > TABLE_LIMITS.handsPerAccountDay) over.add(p.account);
+      if (p.ip && (count.get(`ip:${p.ip}`) ?? 0) > TABLE_LIMITS.handsPerAddressDay) over.add(p.account);
+    }
+    return over;
+  }
+
+  /** The key hashes among these that no device key matches any more. */
+  private async revoked(hashes: string[]): Promise<Set<string>> {
+    const want = [...new Set(hashes.filter((h) => /^[0-9a-f]{64}$/.test(h)))];
+    if (want.length === 0) return new Set();
+    const rows = (await this.env.DB.prepare(`SELECT hash FROM device_keys WHERE hash IN (${want.map(() => "?").join(",")})`).bind(...want).all<{ hash: string }>()).results;
+    const live = new Set(rows.map((r) => r.hash));
+    return new Set(want.filter((h) => !live.has(h)));
+  }
+
+  private reply(ws: WebSocket, msg: unknown): void {
+    try {
+      ws.send(JSON.stringify(msg));
+    } catch {
+      /* closed */
+    }
+  }
+
+  private broadcast(): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const meta = ws.deserializeAttachment() as SocketMeta | null;
+      if (meta) this.send(ws, meta.account);
+    }
+  }
+
+  private send(ws: WebSocket, account: string): void {
+    if (!this.state) return;
+    this.reply(ws, this.viewFor(account));
+  }
+
+  /** What one player may see: never another player's hand, never the seed. */
+  viewFor(account: string): Record<string, unknown> {
+    const s = this.state!;
+    const now = this.now();
+    const you = s.seats.findIndex((x) => x.kind === "human" && x.account === account);
+    const waiting = s.seats.findIndex((x) => x.next?.account === account);
+    const h = s.hand;
+    // The crate's own per-seat view is all a player learns of the hand. One
+    // waiting for a seat sees the table as from that seat, without its cards.
+    const seen = you >= 0 ? you : Math.max(0, waiting);
+    const sv = h && s.phase === "playing" ? this.table().seatView(seen) : null;
+    const v = sv ? { ...sv, hand: you >= 0 ? sv.hand : 0, mustInclude: you >= 0 ? sv.mustInclude : null } : null;
+    const rules = ROOMS[s.room];
+    const staked = h?.staked.find((x) => x.account === account);
+    const seats = s.seats.map((x, i) => ({
+      kind: x.kind,
+      name: x.name,
+      connected: x.kind === "bot" || (x.kind === "human" && x.offlineSince === null),
+      away: x.kind === "human" && (x.left || x.timeouts >= AWAY_AFTER || x.offlineSince !== null),
+      cards: v ? v.cardsLeft[i] : 0,
+      staked: !!h?.staked.some((st) => st.seat === i),
+      host: s.kind === "private" && x.kind === "human" && x.account === s.host,
+      next: x.next ? x.next.name : null,
+      ready: x.kind === "human" && x.ready,
+    }));
+    let startsIn: number | null = null;
+    if (s.phase === "waiting" && s.seats.some((x) => x.kind === "human")) {
+      startsIn = Math.max(0, s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill) - now);
+    } else if (s.phase === "results") startsIn = Math.max(0, s.since + CLOCK.results - now);
+    return {
+      t: "state",
+      table: s.id,
+      kind: s.kind,
+      room: s.room,
+      code: s.code,
+      link: s.code ? (this.env.SHARE_BASE || SHARE_BASE) + s.code : null,
+      phase: s.phase,
+      you,
+      waiting,
+      host: s.kind === "private" && s.host === account,
+      startsIn,
+      seats,
+      hand:
+        h && v
+          ? {
+              n: h.n,
+              ply: h.moves.length,
+              turn: v.turn,
+              turnLeft: Math.max(0, this.dueAt(v.turn) - now),
+              turnTotal: this.dueAt(v.turn) - h.turnSince,
+              trick: v.trick ? { cards: v.trick.cards, by: v.trick.by, kind: v.trick.kind } : null,
+              passed: v.passed,
+              finish: v.finish,
+              mustInclude: v.mustInclude,
+              played: v.played,
+              history: v.history,
+              mine: v.hand,
+            }
+          : null,
+      last: h?.last ?? null,
+      result: s.phase === "results" && h?.result ? h.result : null,
+      stake: { on: this.env.TABLE_STAKES === "on", unit: rules.unit, hold: rules.hold, mine: staked ? staked.hold : 0, reason: h?.noStake[account] ?? null },
+    };
+  }
+}

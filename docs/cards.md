@@ -190,8 +190,9 @@ imagined deals is at most about 2 to 3 ms natively).
 - **Rooms:** every hand starts with a room picker. Beginner room (ECHO
   Easy, VOLT Normal, BIT Easy; points x1), Standard room (ECHO Normal,
   VOLT Hard, BIT Easy; x2), Masters room (ECHO Hard, VOLT Hard, BIT
-  Normal; x3), and an Online room shown locked ("online soon") until the
-  server runs tables. The last room picked is remembered
+  Normal; x3), and an Online room, shown locked ("online soon") while
+  no arcade server is set; with one it opens the online tables
+  (`docs/online-tables.md`). The last room picked is remembered
   (`tien_len.room` in localStorage). Keyboard: left and right pick, space
   sits down.
 - **Controls:** tap or click cards to pick them (they rise), then PLAY;

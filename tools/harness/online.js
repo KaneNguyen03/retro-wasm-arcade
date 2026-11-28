@@ -8,9 +8,11 @@
 // it, then photographs the live Ranking and the Profile's account card. On
 // the desktop it also syncs a nickname, shows the recovery code, moves to
 // another account with a code, and plays with the server unreachable (points
-// must stay on the device, as without a server).
+// must stay on the device, as without a server). Then two pages (a desktop
+// and a phone) sit at one private online Tiến lên table and play a hand to
+// its end and start the next (runTable below; --table-only for just that).
 //
-//   node tools/harness/online.js [--quick] [--viewports a,b] [--out dir] [--dist dir]
+//   node tools/harness/online.js [--quick] [--table-only] [--viewports a,b] [--out dir] [--dist dir]
 //
 // Report: harness-out/online/index.html. Exit status as check.js: 0 passed,
 // 1 failed, 2 bad usage, 3 Chromium or the server's packages are missing.
@@ -58,6 +60,7 @@ function parseArgs(argv) {
       return argv[++i];
     };
     if (arg === "--quick") opts.viewports = ["desktop"];
+    else if (arg === "--table-only") opts.tableOnly = true;
     else if (arg === "--viewports") opts.viewports = value().split(",");
     else if (arg === "--out") opts.out = path.resolve(value());
     else if (arg === "--dist") opts.dist = path.resolve(value());
@@ -71,7 +74,7 @@ function parseArgs(argv) {
 
 function usage(message) {
   console.error(`online.js: ${message}`);
-  console.error("usage: node tools/harness/online.js [--quick] [--viewports a,b] [--out dir] [--dist dir]");
+  console.error("usage: node tools/harness/online.js [--quick] [--table-only] [--viewports a,b] [--out dir] [--dist dir]");
   process.exit(2);
 }
 
@@ -102,6 +105,9 @@ function wranglerEnv() {
 async function startApi() {
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "arcade-api-"));
   const env = wranglerEnv();
+  // The card rules as WebAssembly, for the tables' Durable Object.
+  const rules = spawnSync(path.join(REPO, "scripts", "build-rules-wasm.sh"), [], { cwd: REPO, encoding: "utf8" });
+  if (rules.status !== 0) throw new Error(`scripts/build-rules-wasm.sh failed:\n${(rules.stdout || "") + (rules.stderr || "")}`.slice(0, 2000));
   const migrate = spawnSync(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", state], { cwd: SERVER_DIR, env, encoding: "utf8" });
   if (migrate.status !== 0) {
     throw new Error(`wrangler d1 migrations apply failed:\n${(migrate.stdout || "") + (migrate.stderr || "")}`.slice(0, 2000));
@@ -462,6 +468,201 @@ async function runViewport(browser, site, api, viewport, opts) {
   return records;
 }
 
+// --- Online Tiến lên: two pages at one private table ----------------------------
+
+function probeOf(st) {
+  try {
+    return st.probe ? JSON.parse(st.probe) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// One page's move at an online table: the cards the hint picks, then PLAY,
+// or PASS; nothing when it is not this player's turn.
+async function tableMove(d) {
+  const p = probeOf(await d.state());
+  if (!p || p.screen !== "playing" || !p.ready) return false;
+  const want = new Set(p.hint || []);
+  for (let k = 0; k < p.cards.length; k++) {
+    if (p.cards[k].sel !== want.has(k)) {
+      await d.point(p.cards[k].x, p.cards[k].y, 1);
+      const again = probeOf(await d.state());
+      if (!again || !again.ready) return true;
+      p.cards = again.cards;
+    }
+  }
+  const [x, y] = p.hint ? p.play : p.pass;
+  await d.point(x, y, 1);
+  return true;
+}
+
+// Two players from their own devices (a desktop and a phone): one opens a
+// private room, the other follows the share link, bots fill the other seats,
+// the hand is played to its end on both, then PLAY AGAIN deals the next hand
+// at the same table. Every WebSocket message each page receives is kept and
+// checked: never the other player's hand, never a seed or the deck.
+async function runTable(browser, site, api, opts) {
+  const records = [];
+  const rec = { viewport: "desktop+phone", screen: "online-table", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
+  records.push(rec);
+  const check = (name, ok, detail = "") => rec.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
+  const started = Date.now();
+  const players = [];
+  const open = async (viewport) => {
+    const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, deviceScaleFactor: viewport.dpr, hasTouch: viewport.touch, isMobile: viewport.touch });
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    const frames = [];
+    page.on("websocket", (ws) => ws.on("framereceived", (f) => frames.push(String(f.payload))));
+    page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: String(e) }));
+    page.on("console", (m) => {
+      if (m.type() === "error") rec.issues.push({ kind: "console error", text: m.text() });
+    });
+    const p = { viewport, context, page, d: new Driver(page, cdp, viewport), frames };
+    players.push(p);
+    return p;
+  };
+  const shot = async (p, name, label) => {
+    const file = `${p.viewport.name}--online-table-${name}.png`;
+    await p.page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
+    rec.shots.push({ file, label: `${p.viewport.name}: ${label}` });
+  };
+  const until = async (p, test, maxFrames = 600) => {
+    for (let i = 0; i < maxFrames; i++) {
+      const pr = probeOf(await p.d.state());
+      if (pr && test(pr)) return pr;
+      await p.d.frames(1);
+    }
+    return probeOf(await p.d.state());
+  };
+  const query = (extra) => ({ seed: 1, step: STEP_MS, glow: 1, api: api.url, ...extra });
+  try {
+    const a = await open(VIEWPORTS[0]);
+    const b = await open(VIEWPORTS[1]);
+    // A: the room picker, then the online room.
+    await a.d.open(site.url, query({ game: "tien_len" }));
+    let pa = await until(a, (x) => x.phase === "rooms" && x.rooms, 120);
+    check("the online room opens from the room picker", pa && pa.rooms && pa.rooms.length === 4, JSON.stringify(pa && pa.phase));
+    await a.d.point(pa.rooms[3][0], pa.rooms[3][1], 1);
+    pa = await until(a, (x) => x.online && x.screen === "lobby", 60);
+    check("the online lobby shows", pa && pa.screen === "lobby", pa && pa.screen);
+    await a.d.frames(10);
+    await shot(a, "lobby", "online lobby: quick join by room, create a room, enter a code");
+    await a.d.point(pa.create[0], pa.create[1], 1);
+    pa = await until(a, (x) => x.screen === "waiting" && x.code, 600);
+    const code = pa && pa.code;
+    check("CREATE ROOM opens a private room with an 8-letter code", /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/.test(code || ""), code);
+    await a.d.frames(6);
+    await shot(a, "waiting", `waiting room, code ${code}`);
+    // B: the share link.
+    await b.d.open(site.url, query({ room: code }));
+    let pb = await until(b, (x) => x.online && x.screen === "waiting" && x.humans === 2, 600);
+    check("the share link (?room=CODE) seats the second player at the same table", pb && pb.screen === "waiting" && pb.code === code && pb.humans === 2, JSON.stringify(pb && { screen: pb.screen, humans: pb.humans }));
+    await b.d.frames(6);
+    await shot(b, "waiting", "the friend's phone, seated, waiting for the host");
+    // A starts; bots take the two empty seats.
+    pa = await until(a, (x) => x.humans === 2, 300);
+    await a.d.point(pa.start[0], pa.start[1], 1);
+    pa = await until(a, (x) => x.screen === "playing", 600);
+    pb = await until(b, (x) => x.screen === "playing", 600);
+    check("START deals a hand on both pages", pa.screen === "playing" && pb.screen === "playing", `${pa.screen} / ${pb.screen}`);
+    // Play the hand out; a reaction on the way.
+    let reacted = false;
+    let shotPlaying = false;
+    const deadline = Date.now() + 8 * 60 * 1000;
+    for (;;) {
+      const sa = probeOf(await a.d.state());
+      const sb = probeOf(await b.d.state());
+      if (sa && sb && sa.screen === "results" && sb.screen === "results") break;
+      if (Date.now() > deadline) throw new Error(`the hand did not end: ${sa && sa.screen} / ${sb && sb.screen}`);
+      if (!shotPlaying && sa && sa.phase === "play" && sa.ply >= 3) {
+        await shot(a, "playing", "the hand: seats with names, whose turn and its timer");
+        await shot(b, "playing", "the same hand on the phone");
+        shotPlaying = true;
+      }
+      if (!reacted && sb && sb.screen === "playing" && sb.phase === "play") {
+        await b.d.point(sb.react[0], sb.react[1], 1);
+        await b.d.frames(2);
+        await b.d.point(sb.chip[0], sb.chip[1], 1);
+        reacted = true;
+        const seen = await until(a, (x) => x.reactions > 0, 60);
+        check("a reaction from one page shows on the other", seen && seen.reactions > 0, JSON.stringify(seen && seen.reactions));
+      }
+      const moved = (await tableMove(a.d)) | (await tableMove(b.d));
+      if (!moved) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+    }
+    pa = probeOf(await a.d.state());
+    pb = probeOf(await b.d.state());
+    check("the hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);
+    rec.notes.push(`places: desktop ${pa.place}, phone ${pb.place}`);
+    await a.d.frames(20);
+    await shot(a, "results", "end of the hand: who won, units (practice: no coins)");
+    await shot(b, "results", "end of the hand on the phone");
+    // PLAY AGAIN on both: the next hand at the same table.
+    await a.d.point(pa.again[0], pa.again[1], 1);
+    await b.d.point(pb.again[0], pb.again[1], 1);
+    pa = await until(a, (x) => x.screen === "playing" && x.hand === 2, 600);
+    pb = await until(b, (x) => x.screen === "playing" && x.hand === 2, 600);
+    check("PLAY AGAIN on both deals hand 2 at the same table", pa.hand === 2 && pb.hand === 2 && pa.code === code, `hands ${pa.hand} / ${pb.hand}`);
+    // What each page was sent.
+    const mines = (p) => {
+      const out = new Set();
+      for (const f of p.frames) {
+        try {
+          const m = JSON.parse(f);
+          if (m.hand && m.hand.mine) out.add(String(m.hand.mine));
+        } catch (e) {
+          /* not JSON */
+        }
+      }
+      return out;
+    };
+    const leaks = [];
+    const TOP = "code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand".split(",");
+    const HAND = "finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal".split(",");
+    for (const [p, q] of [
+      [a, b],
+      [b, a],
+    ]) {
+      const theirs = mines(q);
+      for (const f of p.frames) {
+        if (/"seed"|"hands"|"deck"/.test(f)) leaks.push(`${p.viewport.name} got a seed, hands or deck field`);
+        let msg;
+        try {
+          msg = JSON.parse(f);
+        } catch (e) {
+          leaks.push(`${p.viewport.name}: a message that is not JSON`);
+          continue;
+        }
+        if (msg.t !== "state") continue;
+        const extra = Object.keys(msg).filter((k) => !TOP.includes(k));
+        if (extra.length) leaks.push(`unexpected fields: ${extra.join(",")}`);
+        if (msg.hand) {
+          const extraHand = Object.keys(msg.hand).filter((k) => !HAND.includes(k));
+          if (extraHand.length) leaks.push(`unexpected hand fields: ${extraHand.join(",")}`);
+          // This page's own cards are never the other page's cards.
+          const m = String(msg.hand.mine);
+          if (msg.hand.mine && theirs.has(m)) leaks.push(`${p.viewport.name} was sent the other player's hand ${m}`);
+        }
+      }
+    }
+    check("no message to a page holds another player's hand, the seed or the deck", leaks.length === 0 && a.frames.length > 20 && b.frames.length > 20, leaks.slice(0, 3).join("; ") || `${a.frames.length} and ${b.frames.length} messages checked`);
+    rec.notes.push(`${a.frames.length} + ${b.frames.length} WebSocket messages checked`);
+  } catch (e) {
+    check("ran to the end", false, String(e.message || e).split("\n")[0]);
+  } finally {
+    for (const p of players) await p.context.close().catch(() => {});
+  }
+  rec.seconds = (Date.now() - started) / 1000;
+  check("no page errors", rec.issues.length === 0, rec.issues.map((i) => `${i.kind}: ${i.text}`).join(" | "));
+  rec.ok = rec.checks.every((c) => c.ok);
+  console.log(`${rec.ok ? "PASS" : "FAIL"}  desktop+phone / online-table  (${rec.seconds.toFixed(0)} s)`);
+  for (const n of rec.notes) console.log(`      - ${n}`);
+  for (const c of rec.checks.filter((c) => !c.ok)) console.log(`      x ${c.name}${c.detail ? ": " + c.detail : ""}`);
+  return records;
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!fs.existsSync(WRANGLER)) {
@@ -497,9 +698,12 @@ async function main() {
       const r = await c.finish(p);
       if (r.status !== 200) throw new Error(`seeding ${p.id}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
     }
-    for (const viewport of viewports) {
-      records.push(...(await runViewport(browser, site, api, viewport, opts)));
+    if (!opts.tableOnly) {
+      for (const viewport of viewports) {
+        records.push(...(await runViewport(browser, site, api, viewport, opts)));
+      }
     }
+    records.push(...(await runTable(browser, site, api, opts)));
   } finally {
     await browser.close().catch(() => {});
     await site.close();

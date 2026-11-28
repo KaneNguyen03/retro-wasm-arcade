@@ -137,7 +137,7 @@ check_origins() {
   # (// or *) load nothing and are not checked. web/gl.js is vendored
   # (miniquad's loader) and names hosts only in comments.
   echo "origins: scripts only from our origin"
-  ALLOWED_HOSTS='^(accounts\.google\.com|arcade\.tropicalphim\.com|neon-arcade-f2w\.pages\.dev|neon-arcade-api\.nguyenxuankha5371\.workers\.dev|localhost|127\.0\.0\.1)(:[0-9]+|:<port>)?$'
+  ALLOWED_HOSTS='^(accounts\.google\.com|arcade\.tropicalphim\.com|neon-arcade-f2w\.pages\.dev|neon-arcade-api\.nguyenxuankha5371\.workers\.dev|neon-arcade-api-poc\.nguyenxuankha5371\.workers\.dev|poc\.neon-arcade-f2w\.pages\.dev|localhost|127\.0\.0\.1)(:[0-9]+|:<port>)?$'
   origin_hits=0
   while IFS= read -r -d '' f; do
     [[ -f "$f" ]] || continue

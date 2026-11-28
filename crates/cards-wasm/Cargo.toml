@@ -1,0 +1,17 @@
+[package]
+name = "cards-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "The cards crate's Tien len rules as a small C-like WebAssembly interface, for the online tables' Durable Object (server/src/tables/rules.ts)."
+publish = false
+
+[lib]
+# cdylib: the .wasm the server loads; rlib: the parity fixture example and
+# the tests call the same functions natively.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cards = { path = "../cards" }
+
+[lints.clippy]
+missing_safety_doc = "allow"

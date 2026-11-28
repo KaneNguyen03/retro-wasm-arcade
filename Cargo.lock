@@ -43,6 +43,13 @@ name = "cards"
 version = "0.1.0"
 
 [[package]]
+name = "cards-wasm"
+version = "0.1.0"
+dependencies = [
+ "cards",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

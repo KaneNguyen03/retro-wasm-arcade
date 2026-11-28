@@ -26,6 +26,9 @@ use cards::{Card, CardSet, Rng, Suit};
 use macroquad::prelude::*;
 use std::fmt::Write;
 
+mod online;
+pub use online::open_online;
+
 // --- Rules of this game in the arcade --------------------------------------
 
 /// Points for finishing 1st to 4th.
@@ -199,6 +202,8 @@ enum Note {
     NothingBeats,
     KeepCards,
     OnlineSoon,
+    /// Online: the turn timed out and a bot played for this player.
+    PlayedForYou,
 }
 
 /// Something worth a big word over the table.
@@ -305,6 +310,8 @@ pub struct TienLen {
     /// When each seat ran out of cards (clock time), for the medal's pop.
     out_at: [f32; SEATS],
     fx: Fx,
+    /// At an online table (or in its lobby); `None` for the offline game.
+    online: Option<online::Online>,
 }
 
 impl Default for TienLen {
@@ -343,6 +350,7 @@ impl TienLen {
             last_dy: 0,
             out_at: [0.0; SEATS],
             fx: Fx::default(),
+            online: None,
         };
         g.start(0);
         g
@@ -421,6 +429,7 @@ impl TienLen {
         if input.pointer_pressed {
             match room_rects(self.portrait).iter().position(|r| r.contains(input.pointer)) {
                 Some(i) if i < ROOMS.len() => self.enter(i),
+                Some(_) if online::available() => self.enter_online(),
                 Some(_) => {
                     self.note = Some((Note::OnlineSoon, 0.0));
                     sound::play(Sfx::Back);
@@ -499,7 +508,7 @@ impl TienLen {
     }
 
     fn your_turn(&self) -> bool {
-        self.phase == Phase::Play && self.table.turn == 0 && !self.table.is_over() && !self.busy()
+        self.phase == Phase::Play && self.table.turn == 0 && !self.table.is_over() && !self.busy() && !self.online_waiting()
     }
 
     // --- Moves -------------------------------------------------------------
@@ -614,6 +623,9 @@ impl TienLen {
             sound::play(Sfx::Hit);
             return;
         }
+        if self.online.is_some() {
+            return self.online_move(Move::Play(self.selected));
+        }
         self.act(0, Move::Play(self.selected));
     }
 
@@ -621,6 +633,9 @@ impl TienLen {
         if !self.your_turn() {
             self.note = Some((Note::Refused(Refusal::NotYourTurn), 0.0));
             return;
+        }
+        if self.online.is_some() {
+            return self.online_move(Move::Pass);
         }
         self.act(0, Move::Pass);
     }
@@ -1159,6 +1174,7 @@ impl TienLen {
                 Note::NothingBeats => S::TlNothingBeats,
                 Note::KeepCards => S::TlKeepCards,
                 Note::OnlineSoon => S::TlOnlineSoonNote,
+                Note::PlayedForYou => S::TlPlayedForYou,
                 Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
                 Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
                 Note::Refused(Refusal::MustInclude(_)) => S::TlStartLow,
@@ -1231,8 +1247,9 @@ impl TienLen {
             put(name, tx, ty, size, tint(col, 0.3));
             if online {
                 let center = if self.portrait { vec2(r.right() - 60.0, r.center().y) } else { vec2(r.center().x, r.center().y + 10.0) };
-                crate::ui::draw_icon(crate::ui::Icon::Lock, center, 34.0, pal::DIM, t);
-                let chip = tr(S::TlOnlineSoon);
+                let open = online::available();
+                crate::ui::draw_icon(if open { crate::ui::Icon::Globe } else { crate::ui::Icon::Lock }, center, 34.0, if open { RAIL } else { pal::DIM }, t);
+                let chip = tr(if open { S::TlOnlineOpen } else { S::TlOnlineSoon });
                 let w = width(chip, 13.0) + 16.0;
                 let cy = if self.portrait { ty + 18.0 } else { r.bottom() - 46.0 };
                 art::rrect(Rect::new(tx, cy, w, 22.0), 11.0, alpha(GOLD, 0.85));
@@ -1324,8 +1341,14 @@ impl ArcadeGame for TienLen {
     }
 
     fn reset(&mut self) {
+        // Back from the menu to a table still open: the same table.
+        if self.online.as_ref().is_some_and(|o| o.active()) {
+            return;
+        }
+        self.online = None;
         let seed = self.next_seed();
         self.start(seed);
+        self.start_pending_online();
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
@@ -1348,6 +1371,10 @@ impl ArcadeGame for TienLen {
                 self.sweep = None;
                 self.pile.clear();
             }
+        }
+        if self.online.is_some() {
+            self.online_update(dt, input);
+            return;
         }
         match self.phase {
             Phase::Over => {}
@@ -1381,6 +1408,9 @@ impl ArcadeGame for TienLen {
     }
 
     fn draw(&self) {
+        if self.online.is_some() {
+            return self.online_draw();
+        }
         let t = self.clock;
         let g = self.geo();
         draw_felt(g.size, t, self.portrait);
@@ -1495,6 +1525,9 @@ impl ArcadeGame for TienLen {
     /// buttons likewise, and the cards the hint would pick (by index into
     /// the hand; `null` for a pass or when it is not the player's turn).
     fn probe(&self, out: &mut String) {
+        if self.online.is_some() {
+            return self.online_probe(out);
+        }
         let g = self.geo();
         let frac = |p: Vec2| (p.x / g.size.x, p.y / g.size.y);
         let hand: Vec<Card> = self.hand().iter().collect();

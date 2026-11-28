@@ -1,0 +1,393 @@
+# Online tables (Tiến lên)
+
+Friends sit at one Tiến lên table from their own phones: one opens a private
+room and sends the link in Zalo or Messenger, or anyone takes a seat at a
+public table of a room. Bots fill empty seats. The server deals, checks every
+move and plays for anyone who does not move in time.
+
+Code: `server/src/tables/` (the Durable Objects), `crates/cards-wasm` (the
+rules as WebAssembly), `src/tables.rs` and `src/games/tien_len/online.rs` (the
+game's side), `web/arcade_tables.js` (the WebSocket plugin). It builds on
+the arcade server (`docs/backend.md`: accounts, coins, escrow) and on the
+cards crate (`docs/cards.md`).
+
+**Status:** the PoC is deployed (Worker
+`https://neon-arcade-api-poc.nguyenxuankha5371.workers.dev`, page
+`https://poc.neon-arcade-f2w.pages.dev`, D1 `neon-arcade-poc`); production
+tables are not deployed yet. Coins are off (`TABLE_STAKES = "off"`): tables are practice
+tables until the owner turns stakes on after the security review.
+
+## What Cloudflare's free plan allows
+
+From Cloudflare's documentation on 2026-11-28 (Durable Objects: Pricing,
+Limits, "Use WebSockets"):
+
+- **Durable Objects are on Workers Free, SQLite-backed only.** "Durable
+  Objects are available both on Workers Free and Workers Paid plans"; on Free
+  "Only Durable Objects with SQLite storage backend are available". Both
+  classes here are declared with `new_sqlite_classes`.
+- **The WebSocket Hibernation API works on Free.** The docs recommend it
+  and name no plan restriction. With `ctx.acceptWebSocket`, clients stay
+  connected while the object leaves memory; "Billable Duration (GB-s) charges
+  do not accrue during hibernation", and objects that are "idle and eligible
+  for hibernation are not billed for duration". In-memory state is reset on
+  hibernation, so everything a table needs is in its storage (below).
+- **Free limits:** 100,000 Durable Object requests a day (a WebSocket's
+  incoming messages count 20:1; outgoing messages and protocol pings are
+  free), 13,000 GB-s of duration a day, 5 million rows read and 100,000
+  written a day, 5 GB stored per account (1 GB per object by the FAQ, 10 GB by
+  the table: a table needs a few kilobytes), 100 classes, 30 s of CPU per
+  request or message. Past any limit, operations of that kind fail until
+  00:00 UTC.
+
+### What that means for tables
+
+| Resource | Per hand of four, about | So a day of the free plan holds about |
+| --- | --- | --- |
+| Rows written (table storage: a save per player move and per run of bot moves, and alarms) | about 80 | 1,200 hands |
+| Requests (joins, 1/20 per incoming move or reaction, one alarm per bot or timed-out move) | 40 to 60 | 1,700 hands |
+| Duration (128 MB while awake; an object with a move due every second may stay awake for the whole hand) | up to 25 GB-s | 500 hands |
+
+So plan on **about 500 hands a day** on the free plan, worst case; a class
+playing all evening plays a few hundred. The D1 side adds 0 rows per
+practice hand and about 15 per staked hand. The routing Worker does no rule
+work (its 10 ms CPU limit): it authenticates, rate-limits and forwards.
+
+## How it fits together
+
+```
+phone ── HTTPS POST /v1/tables/... ──> Worker (auth: device key; rate limits)
+  │                                     │  asks the table to admit the account
+  │                                     ▼
+  │                           CardTable Durable Object "r-CODE" / "p-room-id"
+  │                             - rules: crates/cards in wasm (cards.wasm)
+  │  <── ticket (one use, 60 s) ────────┘
+  └── WebSocket /v1/tables/<id>/socket?ticket=… ──> the same object
+                                        (hibernation API; alarm for clocks)
+                                        └── D1: coins escrow (coins.ts)
+TableLobby Durable Object "lobby": which public tables have seats (quick join)
+```
+
+- **The rules are the Rust crate's,** compiled to `wasm32-unknown-unknown`
+  through `crates/cards-wasm` (a C-like interface: deal, check, apply, bot
+  move, state as JSON; card sets as 52-bit masks in doubles). No rule is
+  written in TypeScript. `scripts/build-rules-wasm.sh` builds
+  `server/src/tables/cards.wasm` (about 93 KB, git-ignored); Wrangler bundles it.
+- **The table keeps:** seats, the hand's secret 64-bit seed (from
+  `crypto.getRandomValues`), its starter and the moves so far. After an
+  eviction it rebuilds the hand in the wasm module by dealing from the seed
+  and replaying the moves (same seed, same moves, same table).
+- **What a client sees:** its own hand, every seat's card count, the cards
+  on the table and played, whose turn and the time left, names. Never
+  another hand, the seed or the deck order; not even at the end of the hand.
+  `viewFor` in `table.ts` is the only thing that writes a state message,
+  and its hand part is the crate's own `SeatView` (`Table::view(seat)`,
+  exported as `tl_seat_view`); the parity test checks it byte for byte
+  against the crate. A player waiting for a seat gets that seat's view
+  without its cards.
+
+## The protocol
+
+### HTTP (with the device key, `Authorization: Bearer …`)
+
+| Call | Body | Answer |
+| --- | --- | --- |
+| `POST /v1/tables/quick` | `{"room": "beginner" \| "standard" \| "masters"}` | a seat at a public table of that room (the lobby picks it) |
+| `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host |
+| `POST /v1/tables/rooms/<CODE>` | `{}` | a seat in that private room, or yours again |
+| `POST /v1/tables/<id>/resume` | `{}` | back to the seat you hold; 404 `not_seated` when it was given up |
+
+Each answers `{"table", "ticket", "seat", "waiting", "code", "link", "socket"}`.
+`seat` is -1 and `waiting` a seat number when the hand is already going: you
+take that bot's seat when it ends. Errors: 400 `bad_room`, 404
+`unknown_room`, 409 `table_full`, 429 `rate_limited`.
+
+The page then opens `GET <socket>?ticket=<ticket>` as a WebSocket. A ticket
+is 32 random characters, works once and for 60 seconds, and is checked by the
+table itself; the Worker also checks the page's `Origin` (the same list as
+CORS). A second connection for the same account closes the first (code
+4001).
+
+### Messages from the page
+
+| Message | When |
+| --- | --- |
+| `{"t":"play","cards":<mask>,"ply":<n>}` | your turn; `ply` is the move count you saw (a stale move is refused) |
+| `{"t":"pass","ply":<n>}` | your turn, not leading |
+| `{"t":"start"}` | the host of a private room, while waiting |
+| `{"t":"again"}` | after a hand: play again (also sits you down again if your seat was given up) |
+| `{"t":"react","id":0..7}` | a preset reaction: four drawn emotes, four short phrases. No free text: nothing to moderate |
+| `{"t":"leave"}` | leave for good (during a hand a bot plays it out for you) |
+| `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room |
+| `{"t":"ping"}` | keep-alive (every 45 s); answered `{"t":"pong"}` |
+
+At most 12 messages per 10 seconds per connection and 512 bytes each, and
+at most 5 refused ones (more closes it, code 4008), one reaction per 2.5 s.
+Actions other than moves (play again, start, remove, leave) are also capped
+per table at 30 a minute, from all its sockets together (then `busy`).
+Messages that change nothing (a second play again, a start that is not due)
+are refused without touching storage.
+
+The table closes a socket for good with: 4001 another tab took the seat,
+4002 the table closed, 4003 the device key was revoked, 4004 the host removed
+the player, 4005 the daily number of hands was reached, 4008/4009 too many
+or too large messages. The page does not
+retry these.
+
+### Messages from the table
+
+- `{"t":"state", …}` after every change, to every player, each with their own
+  view: `table`, `kind` (public or private), `room`, `code`, `link`,
+  `phase` (waiting, playing, results), `you` (your seat or -1), `waiting`,
+  `host`, `startsIn` (ms), `seats` (kind human/bot/empty, name, connected,
+  away, cards, staked, host, ready), `hand` (n, ply, turn, turnLeft, turnTotal,
+  trick, passed, finish, mustInclude, played, **mine**), `last` (the move
+  just made: seat, move, chop, round won by, finished place, whether a bot
+  made it), `result` (units per seat, coins per seat or null, finish order,
+  outright win, aborted), `stake` (on, unit, hold, your stake, why none).
+- `{"t":"refused","reason":…}`: `not_your_turn`, `not_in_hand`,
+  `not_a_combination`, `must_include_lowest`, `does_not_beat`,
+  `cannot_pass_lead`, `stale`, `bad_input`, `not_host`, `too_soon`, …
+  Nothing changed; a fresh state follows.
+- `{"t":"react","seat":s,"id":k}` to everyone.
+
+## The state machine
+
+```
+waiting ──(public: 8 s after the first player sits │ private: host START or 3 min)──> playing
+playing ──(the last card)──> results ──(everyone at the table pressed PLAY AGAIN, or 15 s)──> playing (next hand)
+playing ──(20 minutes and not over)──> results (aborted, stakes refunded)
+results ──(no one left)──> waiting ──(10 min empty)──> closed (storage deleted; a private code is free again)
+```
+
+- **Bots fill** empty seats when a hand starts (ECHO, VOLT, BIT; levels by
+  room as offline). A player who joins during a hand waits for a bot's seat
+  and sits when the hand ends.
+- **Turn timer:** 20 s for a connected player; then a bot (Normal) moves for
+  them. After two timeouts in a row the seat is "away" and the bot moves
+  after 1.5 s, as for a player who is offline or left; the player's own next
+  move brings the seat back. Bots move after 0.9 s.
+- **Reconnect:** an offline player keeps the seat for 2 minutes (and always
+  until the end of a hand they are in). The page remembers the table
+  (`net.table` in localStorage) and retries with backoff (1, 2, 4, 8, then
+  every 10 s); reopening the page, or the share link, returns to the same
+  table and hand.
+- **Between hands:** players who left, who have been offline past the hold,
+  who neither moved in the hand nor pressed PLAY AGAIN, or who made no move
+  of their own for two hands in a row (PLAY AGAIN or not) give up their seat,
+  so nobody is staked hand after hand while asleep and no script keeps bot
+  hands running; waiting players sit; the winner of the last hand leads the
+  next. Nobody starts a hand "away". A friend who joins during the results
+  counts as having pressed PLAY AGAIN. A table with nobody seated closes
+  after 10 minutes, closing any socket still open on it.
+- **Seats reserved by a join** count only once their socket opens: a join
+  whose socket never opens frees the seat after 60 s (no squatting a room
+  with joins). The host of a private room can remove a player between hands.
+- **Revoked keys:** the table keeps the SHA-256 of the device key each player
+  joined with (never the key). A socket whose key was revoked in the
+  meantime (signed out, a new recovery code) does not open (401), and at
+  every deal players whose key is gone are closed out (4003) and their seat
+  freed.
+- **Every event runs alone** (a queue in the object), including its awaits on
+  D1, so a move cannot slip in while stakes are being held.
+
+## Coins
+
+Off by default (`TABLE_STAKES = "off"` in `server/wrangler.toml`): every hand
+is practice, nothing is held or paid, and the table says "Practice table: no
+coins". With `"on"`:
+
+- **When:** a hand is staked only when two or more of its players can stake
+  (bots never stake; one player against bots risks nothing).
+- **How much:** each staked seat holds `hold` coins in escrow at the deal
+  (`holdStakes`, all or none): Beginner 50 (5 a unit), Standard 100 (10 a
+  unit), Masters 150 (15 a unit); within the tiers' caps in `coins.ts`
+  (bronze 50, silver 200, gold 1,000) and the daily loss cap (2,000), both
+  also enforced by the database.
+- **Settlement:** the rules crate's units (places, chops, left-overs,
+  outright win; `docs/cards.md`) times the unit, between staked players only
+  (`tables/settle.ts`): a loser pays at most its stake; when one cannot pay
+  in full the winners share what was paid in proportion; payouts add up to
+  exactly the stakes held. `settleHand` runs once per hand (database CHECK).
+- **Abort:** a hand that cannot finish (20 minutes, a rules error, an
+  eviction while stakes were being held) gives every stake back
+  (`refundHand`); the daily clean-up refunds anything older than 2 hours.
+- **Who may stake:** an account at least a day old, with 3 finished runs,
+  with the coins and room under the daily loss cap. Others sit and play
+  without a stake ("No coins for you this hand").
+- **The daily top-up** (to 500, `POST /v1/coins/daily`) keeps everyone able
+  to play; coins are never bought, sold, cashed out or sent (docs/backend.md,
+  "Coins are not money").
+
+### Chip dumping (the security review's M1)
+
+One person with puppet accounts could lose on purpose to feed a main account.
+Against it, as `docs/backend.md` planned:
+
+- **Account age and runs** to stake: each puppet costs a day and three runs.
+- **Pair caps:** at most 200 coins a day and 600 a week may move between any
+  two accounts at tables (`coin_pairs`, enforced in the settlement's own
+  transaction by a named CHECK; two tables settling the same pair at once
+  retry with fresh numbers).
+- **A daily win cap at every table:** one account wins at most 400 coins a
+  day at tables, public or private, from any number of other accounts
+  (`coin_table_wins`, migration `0004`, the same transaction and a named
+  CHECK). So N puppets cannot feed one account more than 400 a day, however
+  they reach its table.
+- **Public tables:** no choosing a table or tablemates. Quick join picks at
+  random among open tables (not "the fullest", which seated back-to-back
+  joiners together), and never seats two joins from the same address (its
+  salted hash) within a minute at the same table.
+- **Flags:** every flow a cap cut is written to `coin_flags` (winner, loser,
+  hand) for the owner to look at.
+
+What is not prevented: friends in a private room can tell each other their
+cards by phone or across the room. The server makes sure nothing it sends
+lets a client see another hand, but it does not claim to stop collusion
+between people who talk; the caps above bound what collusion can move.
+
+## Abuse limits
+
+| Limit | Value |
+| --- | --- |
+| Table joins (all four calls) | 300 per address an hour |
+| Private rooms opened | 10 per address an hour; an account hosts at most 2 open rooms |
+| Tables at once | an account sits at most at 2 tables (the lobby tracks every table's players) |
+| Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |
+| Room codes | 8 characters from 31 (no 0 O 1 I L), about 2^39.6; one address finding one of a hundred open rooms takes millions of years |
+| WebSocket | 12 messages per 10 s, 5 refused, 512 bytes each; one reaction per 2.5 s |
+| Storage writes | only when the state changed; runs of up to 6 bot moves go by short timers, outside the event queue, with a save when a run starts and one fallback alarm per run (a hand of about 55 moves costs about 80 writes, 116 before); non-move actions 30 a minute per table; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |
+| Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
+| Hands per account | 150 a day (Vietnam clock); past it the player gets no seat (429 `daily_hands`) and is closed out at the deal (4005) |
+| Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
+| Hands at all tables | 1,100 a day together: at about 80 storage writes a hand that is 88,000 of the free plan's 100,000 a day, so the tables never run the account out of writes; past it, joins answer `tables_full` ("the tables are full for today") |
+| New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
+
+## Tests
+
+- `crates/cards-wasm`: the interface (refusals change nothing, handles,
+  settlement balanced), and `the_checked_in_parity_fixture_is_current`.
+- `server/test/rules.test.ts`: **parity** — 60 whole hands played natively
+  by the crate's bots (`server/test/fixtures/parity.json`, written by
+  `cargo run -p cards-wasm --example parity`) replayed through `cards.wasm`:
+  same deal, same verdict on a random play before every move, same bot
+  choice, same outcome, same state after every move (hashed), same end and
+  settlement; illegal moves refused without change.
+- `server/test/settle.test.ts`: units to coins, zero-sum, stake limits,
+  bots and unstaked seats left out, caps; 2,000 random settlements.
+- `server/test/escrow.test.ts`: a failing statement rolls back the whole
+  settlement; settle once; the pair cap stops a puppet feeding a main
+  account at 200 a day and flags it; the daily win cap holds against six
+  puppets; who may stake.
+- `server/test/tables.test.ts` (Miniflare, the Durable Objects for real):
+  quick join puts four at one table and a fifth at another; bots fill after
+  the wait; illegal moves (not in hand, not a combination, stale, bad input,
+  passing the lead) are refused and change nothing; timeouts and "away";
+  **a client never sees another hand or the seed** (every message checked
+  against the table's own hands); private rooms (code, link, only the host
+  starts, full at four, a late player takes a bot's seat between hands);
+  reconnect with an eviction in between; a second tab replaces the first;
+  a seat given up after the hold; single-use tickets; stakes held and settled
+  zero-sum for two and for four players; refund on abort and after an
+  eviction mid-hold; no stake for new accounts or at the loss cap; play
+  again; idle seats given up; reactions; practice mode moves no coins; the
+  wrong-code limit.
+- Rust (`src/tables.rs`, `src/games/tien_len/online.rs`): messages read into
+  views (bad values cleaned), the lobby, the waiting room, a hand from seat 2
+  turned to the bottom with stand-in cards, a refused play sent nowhere, a
+  play sent once and shown when the table answers, a reconnect, results and
+  play again, reactions, a failed join, button sizes in both orientations.
+- `tools/harness/online.js` (`scripts/check.sh` step `online`; alone with
+  `--table-only`): a desktop and a phone against a local `wrangler dev`: the
+  online room from the room picker, CREATE ROOM, the share link on the
+  phone, START, the hand played to the end on both, a reaction across, PLAY
+  AGAIN deals hand 2; every WebSocket message both pages received is checked
+  for the other's hand, a seed or the deck. Screenshots in
+  `harness-out/online/`.
+
+Free-plan quotas are per Cloudflare account: the PoC's traffic counts
+against the same daily limits as production. Keep the PoC short-lived and
+delete it after the demo (below), or give it its own Cloudflare account.
+
+## The PoC environment
+
+An isolated copy for showing friends before production: its own Worker
+(`neon-arcade-api-poc`), its own D1 database (`neon-arcade-poc`), its own
+Durable Objects, reachable only from the Pages preview
+`https://poc.neon-arcade-f2w.pages.dev` (`[env.poc]` in
+`server/wrangler.toml`). Practice tables only. It shares nothing with
+production, and nothing touches `tropicalphim.com` or its DNS (the Worker
+is on `workers.dev`, the page on `pages.dev`).
+
+For the owner, with your own Cloudflare login (the agent never uses
+credentials):
+
+```sh
+# Steps 1 to 3 in one go, always with --env poc: scripts/deploy-api-poc.sh
+# 1. Build the rules and install the server's packages.
+scripts/build-rules-wasm.sh
+cd server && npm ci
+
+# 2. The PoC's database.
+npx wrangler login                                  # or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID in the environment
+# (done once: neon-arcade-poc, id 839de117-4d97-4582-8dda-9686c3588a28, already in
+#  server/wrangler.toml under [[env.poc.d1_databases]])
+npx wrangler d1 migrations apply DB --remote --env poc
+
+# 3. The PoC's Worker (and its two Durable Object classes).
+npx wrangler deploy --env poc                       # prints https://neon-arcade-api-poc.<subdomain>.workers.dev
+curl https://neon-arcade-api-poc.<subdomain>.workers.dev/v1/health    # {"ok":true}
+cd ..
+
+# 4. The PoC's page (POC_API_BASE in web/arcade_net.js is already that URL;
+#    it is used only on poc.neon-arcade-f2w.pages.dev, never on the live site):
+#    build, and upload to the "poc" preview branch of the Pages project.
+trunk build --release
+npx --prefix server wrangler pages deploy dist --project-name neon-arcade --branch poc
+#    -> https://poc.neon-arcade-f2w.pages.dev
+```
+
+Then open `https://poc.neon-arcade-f2w.pages.dev`, Tiến lên, the Online
+room, CREATE ROOM, SHARE LINK. The share links point at the PoC page
+(`SHARE_BASE` in `[env.poc.vars]`). To take it down:
+`npx wrangler delete --env poc` (and `npx wrangler d1 delete neon-arcade-poc`).
+
+## Production deploy
+
+The production API is provisioned and live (`docs/backend.md`; its D1 id
+is in `server/wrangler.toml` and `API_BASE` in `web/arcade_net.js`). Since
+`API_BASE` is set, **merging this pull request unlocks the Online room on the
+live site**, so the Worker with the tables must be deployed with it (before,
+or right after Jenkins deploys the site); until then the Online room answers
+"Something went wrong".
+
+```sh
+scripts/deploy-api.sh
+#   builds server/src/tables/cards.wasm (scripts/build-rules-wasm.sh),
+#   applies migrations/0003_tables.sql and 0004_table_limits.sql to the
+#   production D1 (--remote),
+#   and deploys the Worker, which creates the CardTable and TableLobby
+#   Durable Object classes (migration tag tables-v1)
+```
+
+or, by hand, from `server/` after `scripts/build-rules-wasm.sh`:
+`npx wrangler d1 migrations apply DB --remote` then `npx wrangler deploy --env=""`.
+With `DEPLOY_API=true` in Jenkins, its `Deploy API` stage runs
+`scripts/deploy-api.sh` after the site on every push to `main`.
+
+Coins stay off (`TABLE_STAKES = "off"`). To turn stakes on later: set
+`TABLE_STAKES = "on"` in `[vars]` of `server/wrangler.toml`, merge, deploy the
+Worker.
+
+## Not covered
+
+- Real phones on real networks (tested in headless Chromium at phone sizes
+  only), iOS Safari's WebSocket behaviour in the background, Zalo's and
+  Messenger's in-app browsers (the share link opens the page; whether they
+  keep a socket open while switching apps is untested).
+- The free plan's real numbers under load (the table above is computed from
+  the code, not measured on Cloudflare).
+- Points for online hands on the weekly board (planned in docs/backend.md;
+  not built).
+- Spectators: a player who joins during a hand waits for a seat; there is no
+  watching without a seat.
