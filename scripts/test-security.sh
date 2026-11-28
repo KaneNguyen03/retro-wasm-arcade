@@ -52,7 +52,7 @@ expect() {
   status=$?
   case $status in 0) got=pass ;; 77) got=skipped ;; *) got=fail ;; esac
   if [[ $got == skipped ]]; then
-    skipped+=("$what")
+    skipped+=("$what (its tool is not installed)")
   elif [[ $got != "$want" ]]; then
     echo "  x security self-test: $what: expected $want, got $got"
     sed 's/^/      | /' <<<"$out"
@@ -178,7 +178,7 @@ else
 fi
 
 for what in ${skipped[@]+"${skipped[@]}"}; do
-  echo "  SKIPPED security self-test: $what: its tool is not installed"
+  echo "  SKIPPED security self-test: $what"
 done
 if [[ $failures -eq 0 ]]; then
   echo "security self-test: $((cases - ${#skipped[@]})) of $cases cases ran and passed"
