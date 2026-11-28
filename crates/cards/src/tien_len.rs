@@ -17,6 +17,7 @@
 //!   ranking. The hand is over when one player is left.
 
 use crate::card::{deal, Card, CardSet, Rank};
+use crate::game::{Game, Settlement};
 use crate::rng::Rng;
 use alloc::vec::Vec;
 
@@ -59,6 +60,54 @@ impl Combo {
     pub fn is_twos(self) -> bool {
         self.top.rank() == Rank::TWO && matches!(self.kind, Kind::Single | Kind::Pair | Kind::Triple)
     }
+}
+
+/// Whether playing `new` on `old` is a chop ("chặt"): a bomb beating 2s or
+/// another bomb. (A higher bomb of the same shape counts.)
+pub fn is_chop(new: Combo, old: Combo) -> bool {
+    new.is_bomb() && (old.is_twos() || old.is_bomb()) && beats(new, old)
+}
+
+/// What chopped or left-over cards are worth in settlement units: a black
+/// 2 (♠ ♣) 1, a red 2 (♦ ♥) 2; three consecutive pairs 3, four of a kind
+/// 4, n consecutive pairs (n >= 4) n + 1. Other plays are worth nothing.
+pub fn penalty(cards: CardSet, combo: Combo) -> i32 {
+    if combo.is_twos() {
+        return cards.iter().map(|c| if c.suit().is_red() { 2 } else { 1 }).sum();
+    }
+    match combo.kind {
+        Kind::Quad => 4,
+        Kind::Pairs if combo.len >= 4 => combo.len as i32 + 1,
+        Kind::Pairs => 3,
+        _ => 0,
+    }
+}
+
+/// What 2s and bombs left in a hand are worth ("thối"): every 2, then four
+/// of a kinds, then the longest runs of three or more pairs in what is left.
+pub fn leftover(hand: CardSet) -> i32 {
+    let mut value: i32 = hand.of_rank(Rank::TWO).iter().map(|c| if c.suit().is_red() { 2 } else { 1 }).sum();
+    let mut rest = hand.minus(hand.of_rank(Rank::TWO));
+    for r in 0..12u8 {
+        if rest.count_rank(Rank(r)) == 4 {
+            value += 4;
+            rest = rest.minus(rest.of_rank(Rank(r)));
+        }
+    }
+    let counts = rank_counts(rest);
+    let mut r = 0;
+    while r < 12 {
+        let start = r;
+        while r < 12 && counts[r] >= 2 {
+            r += 1;
+        }
+        let n = r - start;
+        if n >= 3 {
+            value += if n >= 4 { n as i32 + 1 } else { 3 };
+        }
+        r += 1;
+    }
+    value
 }
 
 /// Counts per rank, and the lowest and highest rank present.
@@ -176,12 +225,22 @@ pub fn instant_win(hand: CardSet, first_hand: bool) -> Option<Instant> {
 pub struct Rules {
     /// Check the deal for outright wins.
     pub instant_wins: bool,
+    /// After an outright win the other three play on for 2nd to 4th (the
+    /// arcade's practice table); otherwise the hand ends at once, as at an
+    /// online table.
+    pub play_on: bool,
 }
 
 impl Default for Rules {
+    /// The rules of an online table.
     fn default() -> Self {
-        Rules { instant_wins: true }
+        Rules { instant_wins: true, play_on: false }
     }
+}
+
+impl Rules {
+    /// The arcade's practice table against bots.
+    pub const PRACTICE: Rules = Rules { instant_wins: true, play_on: true };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -219,7 +278,7 @@ pub struct Trick {
 /// What a move did, for the table's display.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Outcome {
-    /// The play beat a 2 or a bomb with a bomb.
+    /// The play beat 2s or a bomb with a bomb (see [`is_chop`]).
     pub chop: bool,
     /// The player ran out of cards and finished in this place (1 to 4).
     pub finished: Option<u8>,
@@ -250,6 +309,12 @@ pub struct Table {
     pub instant: Option<(u8, Instant)>,
     /// Plays made in this hand.
     pub plays: u32,
+    /// Chops in the current round: the last chopper, the last chopped, and
+    /// the value of everything chopped in the chain so far. Settled when
+    /// the round ends: the last one chopped pays it all ("chặt chồng").
+    pub chain: Option<(u8, u8, i32)>,
+    /// Chops settled so far in this hand, in units, per seat.
+    pub chops: [i32; SEATS],
 }
 
 impl Table {
@@ -273,6 +338,8 @@ impl Table {
             played: CardSet::EMPTY,
             instant: None,
             plays: 0,
+            chain: None,
+            chops: [0; SEATS],
         };
         if rules.instant_wins {
             let first = starter.is_none();
@@ -290,6 +357,14 @@ impl Table {
             if let Some((s, w)) = best {
                 t.instant = Some((s, w));
                 t.finish.push(s);
+                if !rules.play_on {
+                    // The hand is over; the others are listed in turn order.
+                    for k in 1..SEATS as u8 {
+                        t.finish.push((s + k) % SEATS as u8);
+                    }
+                    t.turn = (s + 1) % SEATS as u8;
+                    return t;
+                }
             }
         }
         match starter {
@@ -385,7 +460,11 @@ impl Table {
             }
             Move::Play(cards) => {
                 let combo = classify(cards).expect("checked");
-                out.chop = self.trick.is_some_and(|t| t.combo.kind != combo.kind || t.combo.len != combo.len);
+                if let Some(t) = self.trick.filter(|t| is_chop(combo, t.combo)) {
+                    out.chop = true;
+                    let before = self.chain.map_or(0, |c| c.2);
+                    self.chain = Some((seat, t.by, before + penalty(t.cards, t.combo)));
+                }
                 self.hands[seat as usize] = self.hands[seat as usize].minus(cards);
                 self.played = self.played.union(cards);
                 self.trick = Some(Trick { combo, cards, by: seat });
@@ -398,6 +477,7 @@ impl Table {
                     if left.len() == 1 {
                         self.finish.push(left[0]);
                         self.trick = None;
+                        self.settle_chain();
                         out.hand_over = true;
                         return Ok(out);
                     }
@@ -413,6 +493,7 @@ impl Table {
                 let winner = self.trick.map_or(seat, |t| t.by);
                 out.round_won_by = Some(winner);
                 self.trick = None;
+                self.settle_chain();
                 self.passed = [false; SEATS];
                 self.turn = if self.is_out(winner) { self.next_in(winner) } else { winner };
             }
@@ -441,6 +522,13 @@ impl Table {
         moves
     }
 
+    fn settle_chain(&mut self) {
+        if let Some((chopper, chopped, value)) = self.chain.take() {
+            self.chops[chopped as usize] -= value;
+            self.chops[chopper as usize] += value;
+        }
+    }
+
     /// The cards `seat` cannot see: the hands of the others still in play,
     /// as one set. With all 52 cards dealt this is exactly what a player
     /// who counts cards knows (the deck less their own hand, the cards
@@ -450,6 +538,74 @@ impl Table {
         (0..SEATS as u8)
             .filter(|&s| s != seat && !self.is_out(s))
             .fold(CardSet::EMPTY, |u, s| u.union(self.hands[s as usize]))
+    }
+}
+
+/// Units for finishing 1st to 4th: 4th pays 1st two, 3rd pays 2nd one.
+pub const PLACE_UNITS: [i32; SEATS] = [2, 1, -1, -2];
+/// Units each other player pays an outright winner.
+pub const INSTANT_UNITS: i32 = 2;
+
+impl Game for Table {
+    type Move = Move;
+    type Refusal = Refusal;
+    type Outcome = Outcome;
+
+    fn seats(&self) -> usize {
+        SEATS
+    }
+
+    fn may_act(&self, seat: u8) -> bool {
+        !self.is_over() && self.turn == seat
+    }
+
+    fn legal_moves(&self, seat: u8) -> Vec<Move> {
+        Table::legal_moves(self, seat)
+    }
+
+    fn check(&self, seat: u8, mv: Move) -> Result<(), Refusal> {
+        Table::check(self, seat, mv)
+    }
+
+    fn apply(&mut self, seat: u8, mv: Move) -> Result<Outcome, Refusal> {
+        Table::apply(self, seat, mv)
+    }
+
+    fn is_over(&self) -> bool {
+        Table::is_over(self)
+    }
+
+    fn hand(&self, seat: u8) -> CardSet {
+        self.hands[seat as usize]
+    }
+
+    /// Places ([`PLACE_UNITS`]), chops (the last one chopped in a round
+    /// pays the chopper the [`penalty`] of everything chopped in it), and
+    /// left-overs (last place pays 1st the [`leftover`] value of the 2s and
+    /// bombs still in hand). An outright winner instead takes
+    /// [`INSTANT_UNITS`] from each of the others, and nothing else counts.
+    fn settlement(&self) -> Option<Settlement> {
+        if !self.is_over() {
+            return None;
+        }
+        let mut s = Settlement::new(SEATS);
+        if let Some((w, _)) = self.instant {
+            for other in (0..SEATS as u8).filter(|&o| o != w) {
+                s.pay(other, w, INSTANT_UNITS);
+            }
+            return Some(s);
+        }
+        let f = &self.finish;
+        s.pay(f[3], f[0], PLACE_UNITS[0]);
+        s.pay(f[2], f[1], PLACE_UNITS[1]);
+        for seat in 0..SEATS {
+            s.units[seat] += self.chops[seat];
+        }
+        let left = leftover(self.hands[f[3] as usize]);
+        if left > 0 {
+            s.pay(f[3], f[0], left);
+        }
+        Some(s)
     }
 }
 
@@ -525,6 +681,7 @@ pub fn can_beat(cards: CardSet, combo: Combo) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::Game;
     use alloc::format;
 
     fn set(s: &str) -> CardSet {
@@ -633,12 +790,12 @@ mod tests {
     }
 
     fn table(hands: [&str; 4], starter: Option<u8>) -> Table {
-        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules { instant_wins: false })
+        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules { instant_wins: false, play_on: false })
     }
 
     #[test]
     fn the_three_of_spades_leads_the_first_hand_and_must_be_played() {
-        let t = Table::deal(1, Rules { instant_wins: false });
+        let t = Table::deal(1, Rules { instant_wins: false, play_on: false });
         let s = t.turn;
         assert!(t.hands[s as usize].contains(Card(0)), "the holder of 3s leads");
         assert_eq!(t.must_include, Some(Card(0)));
@@ -738,7 +895,7 @@ mod tests {
         let t = Table::new(
             [set(dragon), set("3c 4c 5c"), set("3d 4d 5d"), set("3h 4h 5h")],
             None,
-            Rules::default(),
+            Rules::PRACTICE,
         );
         assert_eq!(t.instant, Some((0, Instant::Dragon)));
         assert_eq!(t.finish, [0]);
@@ -760,6 +917,66 @@ mod tests {
             assert!(p.is_subset(hand));
         }
         assert_eq!(format!("{:?}", set("3s 2h")), "[3s 2h]");
+    }
+
+    #[test]
+    fn penalties_and_leftovers_follow_the_table() {
+        assert_eq!(penalty(set("2s"), combo("2s")), 1);
+        assert_eq!(penalty(set("2h"), combo("2h")), 2);
+        assert_eq!(penalty(set("2c 2d"), combo("2c 2d")), 3);
+        assert_eq!(penalty(set("3s 3h 4d 4c 5s 5h"), combo("3s 3h 4d 4c 5s 5h")), 3);
+        assert_eq!(penalty(set("9s 9h 9d 9c"), combo("9s 9h 9d 9c")), 4);
+        assert_eq!(penalty(set("3s 3h 4d 4c 5s 5h 6s 6h"), combo("3s 3h 4d 4c 5s 5h 6s 6h")), 5);
+        assert_eq!(penalty(set("As"), combo("As")), 0);
+        assert_eq!(leftover(set("2s 2h 9s 9h 9d 9c 3s")), 1 + 2 + 4);
+        assert_eq!(leftover(set("4s 4h 5d 5c 6s 6h Kd")), 3);
+        assert_eq!(leftover(set("4s 4h 5d 5c 6s 6h 7s 7h")), 5);
+        assert_eq!(leftover(set("4s 4h 5d 5c Kd")), 0);
+        assert!(is_chop(combo("9s 9h 9d 9c"), combo("2s")));
+        assert!(is_chop(combo("10s 10h 10d 10c"), combo("9s 9h 9d 9c")), "a higher bomb over a bomb");
+        assert!(!is_chop(combo("2h"), combo("2s")));
+        assert!(!is_chop(combo("9s 9h 9d 9c"), combo("Ah")), "not a legal play at all");
+    }
+
+    #[test]
+    fn a_hand_settles_places_chops_and_leftovers() {
+        // 0 leads 2h, 1 chops with three pairs, 2 chops that with four of a
+        // kind: 2 pays nobody, 1 pays 2 for the 2 (2) and the pairs (3).
+        let mut t = table(
+            ["2h 3d", "4s 4h 5d 5c 6s 6h Jd", "9s 9h 9d 9c 7c", "2s Ks Qd Kh 10c 10d 3c 8h 8d"],
+            Some(0),
+        );
+        t.apply(0, Move::Play(set("2h"))).unwrap();
+        assert!(t.apply(1, Move::Play(set("4s 4h 5d 5c 6s 6h"))).unwrap().chop);
+        assert!(t.apply(2, Move::Play(set("9s 9h 9d 9c"))).unwrap().chop);
+        t.apply(3, Move::Pass).unwrap();
+        t.apply(0, Move::Pass).unwrap();
+        let out = t.apply(1, Move::Pass).unwrap();
+        assert_eq!(out.round_won_by, Some(2));
+        assert_eq!(t.chops, [0, -5, 5, 0]);
+        // 2 goes out first, then 0, then 1; 3 is last with a black 2 left.
+        t.apply(2, Move::Play(set("7c"))).unwrap();
+        t.apply(3, Move::Play(set("Ks"))).unwrap();
+        t.apply(0, Move::Pass).unwrap();
+        t.apply(1, Move::Pass).unwrap();
+        t.apply(3, Move::Play(set("3c"))).unwrap();
+        t.apply(0, Move::Play(set("3d"))).unwrap();
+        t.apply(1, Move::Play(set("Jd"))).unwrap();
+        assert!(t.is_over());
+        assert_eq!(t.finish, [2, 0, 1, 3]);
+        let s = t.settlement().unwrap();
+        // Places: 3 pays 2 two, 1 pays 0 one. Chops: 1 pays 2 five.
+        // Left-over: 3 holds a black 2 (1) and pays 2.
+        assert_eq!(s.units, alloc::vec![1, -6, 2 + 5 + 1, -3]);
+        assert!(s.is_balanced());
+    }
+
+    #[test]
+    fn a_running_hand_does_not_settle() {
+        let t = Table::deal(3, Rules::default());
+        assert!(t.settlement().is_none() || t.instant.is_some());
+        assert!(Game::may_act(&t, t.turn) || t.is_over());
+        assert_eq!(Game::seats(&t), 4);
     }
 
     #[test]

@@ -160,7 +160,7 @@ strings! {
     TlYourTurn => "Your turn", "Lượt của bạn";
     TlYourLead => "Your lead: play any combination", "Bạn đi trước: đánh bộ bất kỳ";
     TlStartLow => "First play: include your lowest card", "Lượt đầu: phải có lá nhỏ nhất";
-    TlThinking => "is thinking…", "đang nghĩ…";
+    TlThinking => "is thinking", "đang nghĩ";
     TlNotCombo => "Those cards are not a combination", "Các lá này không thành bộ";
     TlNoBeat => "That does not beat the table", "Không chặn được bài trên bàn";
     TlNothingBeats => "Nothing beats it: pass", "Không có bài chặn: bỏ lượt";

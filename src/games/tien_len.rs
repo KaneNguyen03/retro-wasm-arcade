@@ -234,7 +234,7 @@ impl TienLen {
     pub fn new() -> Self {
         let mut g = TienLen {
             portrait: false,
-            table: Table::new([CardSet::EMPTY; SEATS], Some(0), Rules { instant_wins: false }),
+            table: Table::new([CardSet::EMPTY; SEATS], Some(0), Rules { instant_wins: false, play_on: false }),
             rng: Rng::new(0),
             runs: 0,
             phase: Phase::Deal,
@@ -277,7 +277,7 @@ impl TienLen {
 
     /// Deals the hand of `seed` and starts it from the top.
     fn start(&mut self, seed: u64) {
-        self.table = Table::deal(seed, Rules::default());
+        self.table = Table::deal(seed, Rules::PRACTICE);
         self.rng = Rng::new(seed ^ 0x7135_1E2A);
         self.phase = Phase::Deal;
         self.selected = CardSet::EMPTY;
@@ -660,11 +660,14 @@ fn draw_face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
     f.rect(-22.0, -42.5, 44.0, 1.2, fade(alpha(pal::WHITE, 0.16)));
 
     // Corner: rank, and the suit under it; the suit again bottom right.
+    // The rank is rasterised for a few resting sizes only, so cards that
+    // grow in flight do not fill the font atlas with every size between.
     let rank = card.rank();
     let label = rank.label();
-    let size = if label.len() > 1 { 19.0 } else { 22.0 } * k;
-    let corner = f.p(-28.0, -24.5);
-    text(label, corner.x, corner.y, size, fade(tint(sc, 0.15)));
+    let em = if label.len() > 1 { 19.0 } else { 22.0 };
+    let rest = em * ((k * 4.0).round() / 4.0).max(0.25);
+    let corner = f.p(-18.5, -24.5);
+    text_scaled(label, corner.x, corner.y, em * k, rest, fade(tint(sc, 0.15)));
     suit_mark(&f, -21.0, -12.0, 5.2, suit, fade(sc));
     suit_mark(&f, 21.0, 34.0, 4.6, suit, fade(alpha(sc, 0.8)));
 
@@ -837,11 +840,11 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
     art::disc(c, r + 1.5, shade(col, 0.6));
     art::disc(c, r, col);
     art::disc(c - vec2(r * 0.3, r * 0.3), r * 0.35, alpha(pal::WHITE, 0.3));
+    // Rasterised at a fixed size and scaled, as the medal pops in.
     let s = place_name(place);
-    let base = r * 0.8;
-    let w = text_width(s, base);
-    let size = if w > r * 1.6 { base * r * 1.6 / w } else { base };
-    text_center(s, c.x, c.y + size * 0.36, size, INK);
+    let w = text_width(s, 16.0);
+    let size = 16.0 * (r * 0.8 / 16.0) * if w > 25.6 { 25.6 / w } else { 1.0 };
+    text_scaled(s, c.x, c.y + size * 0.36, size, 16.0, INK);
     if place == 1 {
         art::sparkle(c + vec2(r * 0.8, -r * 0.8), r * 0.4, t * 2.0, pal::WHITE);
     }
@@ -1036,7 +1039,8 @@ impl TienLen {
                 line(s, 18.0, alpha(RAIL, 0.75 + 0.25 * (t * 4.0).sin()));
             } else {
                 let s = self.table.turn as usize;
-                label(format_args!("{} {}", BOTS[s].0, tr(S::TlThinking)), |l| line(l, 16.0, alpha(tint(BOT_COLORS[s], 0.2), 0.85)));
+                let dots = ["   ", ".  ", ".. ", "..."][(t * 3.0) as usize % 4];
+                label(format_args!("{} {}{dots}", BOTS[s].0, tr(S::TlThinking)), |l| line(l, 16.0, alpha(tint(BOT_COLORS[s], 0.2), 0.85)));
             }
         }
     }
@@ -1462,7 +1466,7 @@ mod tests {
 
     #[test]
     fn the_first_play_must_hold_the_three_of_spades() {
-        let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], None, Rules { instant_wins: false });
+        let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], None, Rules { instant_wins: false, play_on: false });
         until_turn(&mut g);
         tap_cards(&mut g, set("9d"));
         let p = g.geo().play.center();
@@ -1472,7 +1476,7 @@ mod tests {
 
     #[test]
     fn play_with_nothing_picked_asks_for_cards_and_pass_on_a_lead_is_refused() {
-        let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules { instant_wins: false });
+        let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules { instant_wins: false, play_on: false });
         until_turn(&mut g);
         step(&mut g, &Input { action_pressed: true, ..Input::default() });
         assert_eq!(g.note.map(|n| n.0), Some(Note::PickFirst));
@@ -1484,7 +1488,7 @@ mod tests {
 
     #[test]
     fn the_keyboard_moves_the_cursor_picks_plays_and_passes() {
-        let mut g = rigged(["3s 4s 9d", "5s 6s Ah", "7s 8s", "10s Js"], Some(0), Rules { instant_wins: false });
+        let mut g = rigged(["3s 4s 9d", "5s 6s Ah", "7s 8s", "10s Js"], Some(0), Rules { instant_wins: false, play_on: false });
         until_turn(&mut g);
         for _ in 0..4 {
             step(&mut g, &Input { dx: 1, ..Input::default() });
@@ -1545,7 +1549,7 @@ mod tests {
     #[test]
     fn winning_a_round_scores_twenty() {
         // The player leads a 2 nobody can beat: the round is theirs.
-        let mut g = rigged(["2h 4s 9d", "3s 5c", "6s 7s", "Js Qs"], Some(0), Rules { instant_wins: false });
+        let mut g = rigged(["2h 4s 9d", "3s 5c", "6s 7s", "Js Qs"], Some(0), Rules { instant_wins: false, play_on: false });
         until_turn(&mut g);
         tap_cards(&mut g, set("2h"));
         let p = g.geo().play.center();
@@ -1559,7 +1563,7 @@ mod tests {
     #[test]
     fn a_chop_by_the_player_scores_fifty() {
         // Seat 1 holds only its 2 and must lead it; seats 2 and 3 cannot beat it.
-        let mut g = rigged(["9s 9h 9d 9c 4s", "2h", "6s 7s 8s", "Js Qs Ks"], Some(1), Rules { instant_wins: false });
+        let mut g = rigged(["9s 9h 9d 9c 4s", "2h", "6s 7s 8s", "Js Qs Ks"], Some(1), Rules { instant_wins: false, play_on: false });
         until_turn(&mut g);
         assert_eq!(g.table.trick.map(|t| t.cards), Some(set("2h")), "the bot led its 2");
         tap_cards(&mut g, set("9s 9h 9d 9c"));
@@ -1573,7 +1577,7 @@ mod tests {
 
     #[test]
     fn going_out_first_wins_and_last_loses() {
-        let mut g = rigged(["2h", "3s 5c", "6s 7s", "Js Qs"], Some(0), Rules { instant_wins: false });
+        let mut g = rigged(["2h", "3s 5c", "6s 7s", "Js Qs"], Some(0), Rules { instant_wins: false, play_on: false });
         until_turn(&mut g);
         tap_cards(&mut g, set("2h"));
         let p = g.geo().play.center();
@@ -1581,7 +1585,7 @@ mod tests {
         assert_eq!(g.status, Status::Won);
         assert_eq!(g.score, PLACE_POINTS[0]);
 
-        let mut g = rigged(["3s 5c", "2h", "2d", "2c"], Some(1), Rules { instant_wins: false });
+        let mut g = rigged(["3s 5c", "2h", "2d", "2c"], Some(1), Rules { instant_wins: false, play_on: false });
         play_out(&mut g, passive);
         assert_eq!(g.status, Status::Lost);
         assert_eq!(g.table.place(0), Some(4));

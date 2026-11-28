@@ -57,6 +57,12 @@ impl Rank {
         }
     }
 
+    /// The rank in poker order, for Mậu binh: 0 for a two up to 12 for an
+    /// ace. (For an ace that counts as one, as in Phỏm, use [`Rank::face`].)
+    pub fn ace_high(self) -> u8 {
+        (self.0 + 1) % 13
+    }
+
     /// The label printed on the card: "3" ... "10", "J", "Q", "K", "A", "2".
     pub fn label(self) -> &'static str {
         ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2"][self.0 as usize % 13]
@@ -288,6 +294,7 @@ mod tests {
         assert_eq!(Rank::TWO.face(), 2);
         assert_eq!(Rank::THREE.face(), 3);
         assert_eq!(Rank(10).face(), 13);
+        assert_eq!((Rank::TWO.ace_high(), Rank::THREE.ace_high(), Rank::ACE.ace_high()), (0, 1, 12));
         assert!(Suit::Hearts.is_red() && Suit::Diamonds.is_red() && !Suit::Spades.is_red());
     }
 

@@ -6,6 +6,8 @@
 //! [`Rng`]: the same seed and the same moves give the same game.
 //!
 //! - [`card`]: cards, the 52-card deck as a bit set, seeded shuffle and deal.
+//! - [`game`]: the [`Game`] trait every game on the engine implements, and
+//!   the per-hand [`Settlement`] in units of a table's stake.
 //! - [`tien_len`]: the complete rules of Tiến lên (southern rules), as a
 //!   [`tien_len::Table`] that accepts or refuses moves.
 //! - [`bot`]: computer players at three levels.
@@ -20,8 +22,10 @@ extern crate std;
 
 pub mod bot;
 pub mod card;
+pub mod game;
 pub mod rng;
 pub mod tien_len;
 
 pub use card::{Card, CardSet, Rank, Suit};
+pub use game::{Game, Settlement};
 pub use rng::Rng;

@@ -378,7 +378,7 @@ mod tests {
     }
 
     fn table(hands: [&str; 4], starter: Option<u8>) -> Table {
-        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules { instant_wins: false })
+        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules { instant_wins: false, play_on: false })
     }
 
     #[test]

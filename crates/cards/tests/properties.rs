@@ -14,7 +14,7 @@
 use cards::bot::{self, Level};
 use cards::card::FULL_DECK;
 use cards::tien_len::{Kind, Move, Refusal, Rules, Table, SEATS};
-use cards::{Card, CardSet, Rng};
+use cards::{Card, CardSet, Game, Rng};
 
 /// (kind, number of ranks, top card) by the oracle.
 type Shape = (Kind, u8, Card);
@@ -160,7 +160,7 @@ fn check_invariants(t: &Table) {
 fn offered_moves_are_accepted_and_refusals_agree_with_the_oracle() {
     let mut checked = 0u32;
     for seed in 0..1500u64 {
-        let rules = Rules { instant_wins: seed % 3 != 0 };
+        let rules = Rules { instant_wins: seed % 3 != 0, play_on: seed % 2 == 0 };
         let mut t = Table::deal(seed, rules);
         let mut rng = Rng::new(seed ^ 0xC0FFEE);
         let mut moves = 0;
@@ -203,6 +203,13 @@ fn offered_moves_are_accepted_and_refusals_agree_with_the_oracle() {
             assert!(moves < 400, "seed {seed}: the hand does not end");
         }
         check_invariants(&t);
+        let s = t.settlement().expect("a finished hand settles");
+        assert!(s.is_balanced(), "seed {seed}: {s:?}");
+        if t.instant.is_none() && t.chops == [0; 4] && cards::tien_len::leftover(t.hands[t.finish[3] as usize]) == 0 {
+            // Nothing but places: 2, 1, -1, -2 down the finishing order.
+            let by_place: Vec<i32> = t.finish.iter().map(|&p| s.units[p as usize]).collect();
+            assert_eq!(by_place, [2, 1, -1, -2], "seed {seed}");
+        }
     }
     assert!(checked > 100_000, "{checked}");
 }
@@ -250,7 +257,7 @@ fn every_bot_level_finishes_every_hand_legally() {
 fn the_deal_spreads_the_three_of_spades_evenly() {
     let mut first = [0u32; 4];
     for seed in 0..4000u64 {
-        let t = Table::deal(seed, Rules { instant_wins: false });
+        let t = Table::deal(seed, Rules { instant_wins: false, play_on: false });
         first[t.turn as usize] += 1;
         assert!(t.hands[t.turn as usize].contains(Card(0)));
     }
@@ -261,12 +268,18 @@ fn the_deal_spreads_the_three_of_spades_evenly() {
 fn instant_wins_are_rare_and_the_winner_is_placed_first() {
     let mut wins = 0;
     for seed in 0..4000u64 {
-        let t = Table::deal(seed, Rules::default());
+        let t = Table::deal(seed, Rules::PRACTICE);
         if let Some((s, _)) = t.instant {
             wins += 1;
-            assert_eq!(t.finish, [s]);
+            assert_eq!(t.finish, [s], "practice: the others play on");
             assert_ne!(t.turn, s);
             assert_eq!(t.must_include, t.hands[t.turn as usize].lowest());
+            let online = Table::deal(seed, Rules::default());
+            assert!(online.is_over(), "online: the hand ends at once");
+            assert_eq!(online.finish[0], s);
+            let pay = online.settlement().unwrap();
+            assert_eq!(pay.units[s as usize], 6);
+            assert!(pay.is_balanced());
         }
     }
     // Six pairs is by far the most common; a few percent of deals.
