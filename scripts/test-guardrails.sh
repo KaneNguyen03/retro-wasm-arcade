@@ -76,7 +76,7 @@ case_run fail "a Google OAuth client secret" "server/wrangler.toml::S = \"GOCSPX
 case_run fail "a JSON Web Token" "server/test/a.ts::const t = \"eyJ${Z20}.eyJ${Z20}.${Z20}\";"
 case_run fail "a private JSON Web Key" "server/test/k.json::{\"kty\": \"RSA\", \"d\": \"${Z20}${Z20}${Z20}\"}"
 case_run fail "an arcade device key" "server/test/a.ts::const k = \"nak_${Z20}${Z20}xyz\";"
-case_run fail "a URL with a password" "scripts/db.sh::DB=postgres://admin:${Z20}@db.example.com/x"
+case_run fail "a URL with a password" "scripts/db.sh::DB=postgres://admin:${Z20}@db.example.com/x" # guardrails:allow (a test fixture)
 case_run pass "the device key's pattern in code" 'server/src/index.ts::const m = /^Bearer (nak_[A-Za-z0-9_-]{43})$/.exec(h);'
 case_run pass "a reviewed line marked guardrails:allow" "src/a.rs::let t = \"eyJ${Z20}.eyJ${Z20}.${Z20}\"; // guardrails:allow"
 case_run fail "Wrangler's .dev.vars" "server/.dev.vars::GOOGLE_CLIENT_ID=x"
