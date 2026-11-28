@@ -505,8 +505,14 @@ impl Poker {
         }
     }
 }
+thread_local! {
+    /// Landscape fields are shrunk more on a phone: text is drawn larger there
+    /// so it stays at least 13 px on screen (set at the start of `draw`).
+    static TEXT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
 fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
-    text_scaled(s, x, y, size, 16.0, c);
+    let size = size * TEXT_SCALE.with(|t| t.get());
+    text_scaled(s, x, y, size, if size > 19.0 { 22.0 } else { 16.0 }, c);
 }
 fn panel(r: Rect, c: Color) {
     art::rrect(r, 12.0, c);
@@ -636,6 +642,7 @@ impl ArcadeGame for Poker {
         }
     }
     fn draw(&self) {
+        TEXT_SCALE.with(|t| t.set(if self.portrait { 1.0 } else { 1.3 }));
         let sz = self.size();
         art::vgrad(0.0, 0.0, sz.x, sz.y, INK, hex(0x142b42));
         for i in 0..16 {
@@ -693,13 +700,15 @@ impl ArcadeGame for Poker {
                     let label = if v.folded[seat] {
                         tr(S::PkFolded).into()
                     } else {
-                        format!("{}  /  {}", v.stacks[seat], v.bets[seat])
+                        format!("{}  {} {}", v.stacks[seat], tr(S::PkBet), v.bets[seat])
                     };
+                    // Long amounts (or Vietnamese) shrink to stay in the panel.
+                    let size = if label.chars().count() > 13 { 13.0 } else { 16.0 };
                     text(
                         &label,
                         x + w / 2.0,
                         y + 46.0,
-                        16.0,
+                        size,
                         if lit { TEAL } else { AMBER },
                     );
                     if v.over && !v.shown[seat].is_empty() {
@@ -750,7 +759,7 @@ impl ArcadeGame for Poker {
                 let hy = if self.portrait {
                     cy + 148.0
                 } else {
-                    cy + 139.0
+                    cy + 122.0
                 };
                 let hx = if self.portrait {
                     sz.x / 2.0
@@ -773,7 +782,7 @@ impl ArcadeGame for Poker {
                         v.bets[i]
                     ),
                     hx,
-                    hy + 66.0,
+                    hy + if self.portrait { 66.0 } else { 60.0 },
                     16.0,
                     pal::WHITE,
                 );
@@ -875,6 +884,7 @@ impl ArcadeGame for Poker {
         200.0
     }
     fn preview(&self, t: f32, w: f32) {
+        TEXT_SCALE.with(|s| s.set(1.0));
         art::vgrad(0.0, 0.0, w, 200.0, INK, PANEL);
         for (i, c) in [Card(44), Card(29), Card(10)].iter().enumerate() {
             shared_card(

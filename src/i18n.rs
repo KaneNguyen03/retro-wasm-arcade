@@ -255,7 +255,7 @@ strings! {
     PkRaise => "RAISE TO", "TĂNG ĐẾN";
     PkChips => "Practice chips", "Số tập";
     PkPot => "Pot", "Tổng bàn";
-    PkBet => "Bet", "Đã đặt";
+    PkBet => "Bet", "Đặt";
     PkPreflop => "Before the flop", "Trước bài chung";
     PkFlop => "Flop", "Ba bài chung";
     PkTurn => "Turn", "Bài chung thứ tư";
