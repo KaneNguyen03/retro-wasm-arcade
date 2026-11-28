@@ -250,6 +250,7 @@ is never refused:
 | Link Tiles | 4,860 | 100 | 1,600 | 20 s | 48 pairs at 20 plus up to 50 combo (3,360), plus 5 a second left of 300 at the clear (1,500) |
 | Star Flock | 500,000 | 400 | 600 | no win | 40 to 120 a bird, 200 a spare power-up, 300 a flock; three beams every 0.27 s at full power |
 | Bomb Maze | 4,000 | 150 | 1,000 | 8 s | 300 for each of three wisps, 10 a crate, up to 900 time bonus at the win |
+| Tiến lên (vs bots) | 3,000 | 60 | 1,000 | 15 s | 300/150/60/0 for the place, 20 a round, 50 a chop, times the room (x1 to x3): about 2,580 at most; points only, never coins |
 
 Why the daily cap is 1,000: an honest evening of play earns 200 to 400
 points (a run gives 5 to 30), so 1,000 is never reached by playing, and it

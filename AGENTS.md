@@ -3,8 +3,8 @@
 The entry point for an agent working in this repo. It is kept short on purpose: procedures live in the skills, detail in the docs. Add to those, not to this file.
 
 ## What this is
-- One Rust crate (2021 edition, `macroquad` 0.4) compiled to `wasm32-unknown-unknown`: a lobby plus five mini-games in a single binary, switched without a page reload.
-- Games: Hook Miner, Tank Siege, Link Tiles, Star Flock, Bomb Maze (`src/games/*.rs`, trait `ArcadeGame` and the game list `all()` in `src/games/mod.rs`, hub state machine, in-game HUD, pause sheet and results card in `src/main.rs`, the lobby (Games, Ranking, Shop, Profile, settings sheet) in `src/lobby.rs`, its widgets, taps and scrolling in `src/ui.rs`, every UI string in English and Vietnamese in `src/i18n.rs`, points behind the `Ledger` trait in `src/points.rs` (the server-backed `OnlineLedger`, the live board and the account card in `src/online.rs`, talking through `web/arcade_net.js`), shared UI/particles/high scores/text in `src/common.rs`, shape primitives in `src/art.rs`, the glow post-processing pass in `src/post.rs`, synthesised sound in `src/sound.rs`).
+- A Rust workspace (2021 edition, `macroquad` 0.4) compiled to `wasm32-unknown-unknown`: a lobby plus six games in a single binary, switched without a page reload. The card rules live in their own crate, `crates/cards` (no macroquad, `no_std`), so a server can run them too.
+- Games: Hook Miner, Tank Siege, Link Tiles, Star Flock, Bomb Maze, Tiến lên (`src/games/*.rs`, trait `ArcadeGame` and the game list `all()` in `src/games/mod.rs`, hub state machine, in-game HUD, pause sheet and results card in `src/main.rs`, the lobby (Games, Ranking, Shop, Profile, settings sheet) in `src/lobby.rs`, its widgets, taps and scrolling in `src/ui.rs`, every UI string in English and Vietnamese in `src/i18n.rs`, points behind the `Ledger` trait in `src/points.rs` (the server-backed `OnlineLedger`, the live board and the account card in `src/online.rs`, talking through `web/arcade_net.js`), shared UI/particles/high scores/text in `src/common.rs`, shape primitives in `src/art.rs`, the glow post-processing pass in `src/post.rs`, synthesised sound in `src/sound.rs`).
 - Live at https://arcade.tropicalphim.com and https://neon-arcade-f2w.pages.dev (Cloudflare Pages project `neon-arcade`, free plan, Direct Upload).
 - GitHub: `KaneNguyen03/retro-wasm-arcade` (private), default branch `main`.
 - The arcade server in `server/` (TypeScript, a Cloudflare Worker with D1, its own `package.json`): guest accounts, Google sign-in (optional), server-recorded points, the weekly board. Built and tested locally; not deployed until the owner provisions it (`docs/backend.md`). With no server set in `web/arcade_net.js` the arcade keeps points on the device as before.
@@ -16,9 +16,10 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 - **Free services only.** Hosting is Cloudflare Pages free plan on the subdomain `arcade.tropicalphim.com`. The apex `tropicalphim.com` serves a different live site and must not be touched.
 - **Secrets** live only in environment variables or Jenkins credentials (`cloudflare-api-token`, `cloudflare-account-id`). Never write them into the repo, logs or reports.
 - Jenkins builds, tests and deploys pushes to `main`, so work on a branch and open a pull request; do not deploy by hand and do not merge to `main` unasked. GitHub pushes use the personal account KaneNguyen03.
+- **Security review.** Every PR touching `server/`, accounts, points, coins or wagers (or their client side, dependencies or CI) needs an independent security review with the skill `security-review`, in addition to the code review. Critical and high findings block the merge (`docs/security.md`).
 
 ## How to work here
-- **One command: `scripts/check.sh`.** Lint and guardrails (clippy, syntax, no images and fonts/sounds only in `assets/` with a licence, no secret-looking strings), `cargo test`, the server's tests (`server`: vitest in Miniflare, skipped without Node), `trunk build --release` with a wasm size budget, then the browser check: menu and every game in headless Chromium at desktop, phone portrait, phone landscape and tablet portrait, with keyboard, mouse and touch, and the online check (`online`: the same against a local `wrangler dev`, report in `harness-out/online/`). `--quick` keeps the browser step to the desktop size. On the 2-core build server a full run takes 15 to 30 minutes, depending on load, and peaks at about 2 GiB of memory (almost all of it the software-rendered browser step); `--quick` takes 4 to 8; `cargo test` alone takes seconds.
+- **One command: `scripts/check.sh`.** Lint and guardrails (clippy, syntax, no images and fonts/sounds only in `assets/` with a licence, no secret-looking strings), the security step (RustSec, `npm audit`, lockfiles, script origins, gitleaks; `docs/security.md`), `cargo test`, the server's tests (`server`: vitest in Miniflare, skipped without Node), `trunk build --release` with a wasm size budget, then the browser check: menu and every game in headless Chromium at desktop, phone portrait, phone landscape and tablet portrait, with keyboard, mouse and touch, and the online check (`online`: the same against a local `wrangler dev`, report in `harness-out/online/`). `--quick` keeps the browser step to the desktop size. On the 2-core build server a full run takes 15 to 30 minutes, depending on load, and peaks at about 2 GiB of memory (almost all of it the software-rendered browser step); `--quick` takes 4 to 8; `cargo test` alone takes seconds.
 - **Done means** `scripts/check.sh` exits 0 on your commit **and** you have looked at the screens you touched in the report, at all four sizes. Then say what was not checked (real phones, iOS Safari and its audio, a real GPU, how the sound actually sounds).
 - **The report** is `harness-out/index.html` (git-ignored): every screenshot and every check on one page. `harness-out/results.json` has the same data.
 
@@ -26,11 +27,13 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 | --- | --- |
 | Prove a change works | skill `verify-change` (`.claude/skills/verify-change/SKILL.md`) |
 | Fix a bug | skill `fix-a-bug`: failing unit test first, then the fix |
+| Review a PR for security (server, accounts, points, coins) | skill `security-review` (`.claude/skills/security-review/SKILL.md`); process and the `security` step in `docs/security.md` |
 | Add or rework a game | skill `add-a-game`, then `docs/adding-a-game.md` |
 | Understand or extend the browser check | `tools/harness/README.md` |
 | Lobby, navigation, strings, points, settings | `docs/art-handoff.md` ("Lobby UI") |
 | Drawing conventions (`src/art.rs` primitives, `Frame`, never `draw_circle`/`draw_poly`), glow, font, sound, state of the art pass | `docs/art-handoff.md` |
 | Fonts and sounds as files: where, which licences | `docs/assets.md` |
+| Card games: the `cards` crate, the `Game` trait, settlement in stake units, every Tiến lên rule variant, the bots | `docs/cards.md` |
 | Build quirks, deploy, what was verified at handoff | `docs/project-notes.md` |
 | The arcade server: API, accounts, caps, board, provisioning, the card-game plan | `docs/backend.md` |
 | Build, deploy and Jenkins setup | `README.md` |
@@ -43,6 +46,7 @@ Things that trip agents up:
 - The server trusts nothing from the page: it recomputes points (`server/src/games.ts`, kept equal to `points_for` by a Rust test) and caps each game's score and score per second. A new game needs its limits there, or its runs are refused (a Rust test fails first). Never use Cloudflare credentials or deploy the server: the owner does (`docs/backend.md`).
 - Coins (`server/src/coins.ts`) are not money and not points: only earned free, never sold, bought or moved between players, wagered only at server-run tables. Read "Coins are not money" in `docs/backend.md` before touching them; never add a route that sends, sells or cashes out coins.
 - Text drawn in pieces (letter by letter) goes through `common::in_face_of`, or Vietnamese words mix two fonts.
+- Card rules change in `crates/cards`, never in `src/games/tien_len.rs`; its property tests (`crates/cards/tests/properties.rs`) check every offered move against an independent oracle. Offline card play is practice: no coins, no wagers, no casino look; online stakes are whole units in `Game::settlement`.
 - Tests build `Enemy`, `Bullet`, `Bomb`, `Monster` and `Item` by name: do not rename things or add fields to those structs.
 - `cargo fmt` is not enforced and the tree is not rustfmt-clean; do not reformat files you are not changing.
 - Take randomness from `common::rnd*` and time from `dt`, so test runs repeat. Test hooks (`window.arcade`, `?game=`, `?seed=`, `?step=`) are in `src/harness.rs` and `web/arcade_hooks.js`; without a query string they change nothing.

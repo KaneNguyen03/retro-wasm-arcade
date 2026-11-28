@@ -120,7 +120,7 @@ impl std::fmt::Display for Amount {
     }
 }
 
-/// The grid of game cards (and the coming-soon card) of the Games section,
+/// The grid of game cards of the Games section,
 /// relative to the top of the content: rectangles for `count` cards, given
 /// the width of the content and where the grid starts.
 pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
@@ -360,7 +360,7 @@ impl Lobby {
         // Keys: 1-5 start a game, Esc closes the sheet.
         let mut start = chosen;
         if self.sheet.is_none() && taps.enabled {
-            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5];
+            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6];
             for (i, k) in keys.iter().enumerate().take(cx.games.len()) {
                 if is_key_pressed(*k) {
                     start = Some(i);
@@ -561,8 +561,8 @@ impl Lobby {
             text(hint, o.x + area.w - pad(area) - hw, head_y, 13.0, ink::SOFT);
         }
 
-        // The grid: every game, then the coming-soon card game.
-        let cards = grid(cx.games.len() + 1, area.w, f.bottom() - o.y + 56.0);
+        // The grid: every game.
+        let cards = grid(cx.games.len(), area.w, f.bottom() - o.y + 56.0);
         let mut hover = None;
         for (i, rel) in cards.iter().enumerate() {
             let r = at(*rel);
@@ -571,17 +571,6 @@ impl Lobby {
             }
             let held = taps.held(r);
             let hot = taps.over(r) && !cx.touch;
-            if i == cx.games.len() {
-                self.card_game(cx, r, held, hot);
-                if let Some(v) = shown(r) {
-                    harness::target("tien_len", v, cx.ui.scale);
-                }
-                if taps.tapped(r) {
-                    sound::play(Sfx::Back);
-                    self.toast = Some((S::CardGameToast, 0.0));
-                }
-                continue;
-            }
             let game = &cx.games[i];
             let accent = game.accent();
             if hot {
@@ -628,28 +617,6 @@ impl Lobby {
         }
         self.hover = hover;
         chosen
-    }
-
-    /// The reserved card for the online card game, not playable yet.
-    fn card_game(&self, cx: &Ctx, r: Rect, held: bool, hot: bool) {
-        let felt = hex(0x0f5a43);
-        ui::card(r, 14.0, ink::TEAL, if hot || held { 0.7 } else { 0.2 });
-        let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.w * 0.56 - 6.0);
-        art::rrect_v(screen, 8.0, mix(felt, pal::WHITE, 0.06), shade(felt, 0.6));
-        art::ring(screen.center(), screen.h * 0.55, 1.5, alpha(pal::WHITE, 0.08));
-        let t = if reduced_motion() { 0.0 } else { cx.clock };
-        ui::card_fan(screen.center() + vec2(0.0, -screen.h * 0.12), screen.h * 0.5, t);
-        if held {
-            art::rect(screen.x, screen.y, screen.w, screen.h, alpha(pal::INK, 0.25));
-        }
-        let cw = ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::ComingSoon), ink::TEAL, 11.0);
-        let _ = cw;
-        let title = "Tiến lên";
-        let size = ui::fit(title, 19.0, r.w - 44.0);
-        text(title, r.x + 12.0, screen.bottom() + 30.0, size, tint(ink::TEAL, 0.3));
-        ui::draw_icon(Icon::Lock, vec2(r.right() - 22.0, screen.bottom() + 24.0), 16.0, ink::SOFT, cx.clock);
-        let sub = tr(S::CardGame);
-        text(sub, r.x + 12.0, screen.bottom() + 56.0, ui::fit(sub, 14.0, r.w - 24.0), ink::SOFT);
     }
 
     // --- Ranking -----------------------------------------------------------

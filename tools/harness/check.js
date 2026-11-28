@@ -304,7 +304,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     for (let step = 0; step < 12; step++) {
       st = await d.state();
       for (const p of targetProblems(st.targets, viewport)) small.add(p);
-      const here = games.map((g) => g.id).concat(["tien_len"]).filter((id) => st.targets[id]);
+      const here = games.map((g) => g.id).filter((id) => st.targets[id]);
       for (let i = 0; i < here.length; i++) {
         seen[here[i]] = st.targets[here[i]];
         for (let j = i + 1; j < here.length; j++) {
@@ -321,18 +321,14 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       if (st.scroll >= st.scrollMax - 1) break;
       await d.scrollBy(viewport.height * 0.6);
     }
-    const missing = games.map((g) => g.id).concat(["tien_len"]).filter((id) => !seen[id]);
-    check("every game card, and Tiến lên, scrolls into view", missing.length === 0, `never in view: ${missing.join(", ")}`);
+    const missing = games.map((g) => g.id).filter((id) => !seen[id]);
+    check("every game card scrolls into view", missing.length === 0, `never in view: ${missing.join(", ")}`);
     check("cards do not overlap", clashes.size === 0, [...clashes].join(", "));
     check("every card is drawn", empty.size === 0, `blank card: ${[...empty].join(", ")}`);
     check(`buttons at least ${MIN_TARGET} px and inside the window`, small.size === 0, [...small].join("; "));
     st = await d.state();
     note(`lobby scrolls ${st.scrollMax.toFixed(0)} px`);
     await shot("scrolled", "lobby, scrolled to the end");
-    await d.press("tien_len", 2);
-    await d.frames(2);
-    st = await d.state();
-    check("Tiến lên is not playable yet", st.screen === "menu", `screen ${st.screen}`);
   });
 
   // --- Lobby: Ranking, Shop, Profile, settings, Vietnamese -----------------

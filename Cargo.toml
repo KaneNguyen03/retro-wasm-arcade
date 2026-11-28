@@ -9,6 +9,14 @@ publish = false
 # macroquad's "audio" feature stays off: sound is synthesised in src/sound.rs
 # and played by Web Audio through web/arcade_audio.js.
 macroquad = { version = "0.4", default-features = false }
+# The card rules (Tiến lên) and bots, with no rendering, so a server can run
+# the same rules; see crates/cards and docs/cards.md.
+cards = { path = "crates/cards" }
+
+# `cargo test` and `cargo clippy` at the root cover the card crate too.
+[workspace]
+members = [".", "crates/cards"]
+default-members = [".", "crates/cards"]
 
 # scripts/check.sh runs clippy with -D warnings. These style lints fire on
 # code written before the check existed; fix the code and delete the line
@@ -21,6 +29,11 @@ needless_range_loop = "allow"
 too_many_arguments = "allow"
 unnecessary_cast = "allow"
 wrong_self_convention = "allow"
+
+# The card bots imagine hands ahead (crates/cards/src/bot.rs): optimise the
+# rules crate in test builds too, or its tests take minutes.
+[profile.dev.package.cards]
+opt-level = 3
 
 [profile.release]
 opt-level = "s"

@@ -77,10 +77,8 @@ strings! {
     Best => "BEST", "KỶ LỤC";
     New => "NEW", "MỚI";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    CardGame => "Online card game", "Game bài trực tuyến";
-    CardGameToast => "Tiến lên online is on its way", "Tiến lên trực tuyến sắp ra mắt";
     HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
-    HintKeys => "Click a card or press 1-5", "Nhấn vào thẻ hoặc phím 1-5";
+    HintKeys => "Click a card or press 1-6", "Nhấn vào thẻ hoặc phím 1-6";
 
     // Ranking (no backend yet)
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";
@@ -168,12 +166,48 @@ strings! {
     NotSaved => "Not saved", "Chưa lưu được";
     KeysResume => "P or Space: resume", "P hoặc Space: tiếp tục";
     KeysAgain => "Space: play again", "Space: chơi lại";
+
+    // Tiến lên (src/games/tien_len.rs)
+    TlPlay => "PLAY", "Đánh";
+    TlPass => "PASS", "Qua";
+    TlHint => "HINT", "Mách nước";
+    TlPassed => "PASS", "QUA LƯỢT";
+    TlYourTurn => "Your turn", "Đến lượt bạn";
+    TlYourLead => "Your lead: play any combination", "Bạn đi trước: đánh tự do";
+    TlStartLow => "First play: include your lowest card", "Lượt đầu: phải có lá thấp nhất";
+    TlThinking => "is thinking", "đang tính";
+    TlNotCombo => "Those cards are not a combination", "Các lá này không thành bộ";
+    TlNoBeat => "That does not beat the table", "Không chặn được bài trên bàn";
+    TlNothingBeats => "Nothing beats it: pass", "Không có bài chặn: qua lượt";
+    TlKeepCards => "Hint: pass and keep your cards", "Mách nước: qua, giữ bài lại";
+    TlPickFirst => "Pick cards first", "Hãy chọn bài trước";
+    TlCantPass => "You lead: you cannot pass", "Bạn đi trước, không được qua";
+    TlWait => "Wait for your turn", "Chờ đến lượt bạn";
+    TlChop => "CHOP!", "Chặt!";
+    TlInstant => "INSTANT WIN!", "TỚI TRẮNG!";
+    TlFirst => "1st", "1";
+    TlSecond => "2nd", "2";
+    TlThird => "3rd", "3";
+    TlFourth => "4th", "4";
+    TlEasy => "EASY", "THẤP";
+    TlNormal => "NORMAL", "VỪA";
+    TlHard => "HARD", "CAO";
+    TlRanking => "Hand ranking", "Xếp hạng ván";
+    TlChooseRoom => "Choose a room", "Chọn phòng chơi";
+    TlRoomBeginner => "Beginner room", "Phòng Tập Sự";
+    TlRoomStandard => "Standard room", "Phòng Thường";
+    TlRoomMasters => "Masters room", "Phòng Cao Cấp";
+    TlRoomOnline => "Online room", "Phòng Online";
+    TlOnlineSoon => "ONLINE SOON", "ONLINE SẮP RA MẮT";
+    TlOnlineSoonNote => "Online tables are coming soon", "Bàn chơi online sắp ra mắt";
+    TlPointsTimes => "points", "điểm";
+    TlPracticeNote => "Practice against bots: for fun, nothing is wagered", "Luyện tập với máy: chơi cho vui, không cá cược";
 }
 
 /// Every UI string, both languages, for `common::preload_letters`.
 pub fn all_strings() -> impl Iterator<Item = &'static str> {
     TABLE.iter().flatten().copied().chain(
-        ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze"]
+        ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len"]
             .into_iter()
             .flat_map(|id| [false, true].into_iter().filter_map(move |t| game_hint_vi(id, t)))
             .flatten(),
@@ -204,6 +238,8 @@ fn game_hint_vi(id: &str, touch: bool) -> Option<[&'static str; 2]> {
         ("star_flock", true) => ["KÉO: lướt tàu", "Tự bắn, nhặt pin năng lượng"],
         ("bomb_maze", false) => ["WASD / MŨI TÊN: đi", "SPACE: đặt bom, diệt 3 ma"],
         ("bomb_maze", true) => ["D-PAD: đi", "Nút BOMB: diệt 3 ma"],
+        ("tien_len", false) => ["NHẤN chọn bài, rồi bấm Đánh", "MŨI TÊN+LÊN chọn, XUỐNG qua"],
+        ("tien_len", true) => ["CHẠM chọn bài, rồi bấm Đánh", "Chặn bài trên bàn hoặc Qua"],
         _ => return None,
     })
 }
@@ -231,7 +267,7 @@ mod tests {
                 assert!(bad.is_empty(), "{key:?} has characters no font draws: {bad:?}");
             }
         }
-        for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze"] {
+        for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len"] {
             for touch in [false, true] {
                 let lines = game_hint_vi(id, touch).expect("a Vietnamese hint for every game");
                 assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");

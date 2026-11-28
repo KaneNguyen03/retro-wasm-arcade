@@ -1,6 +1,6 @@
 # retro-wasm-arcade
 
-Five original neon mini-games behind one lobby, written in Rust with
+Five original neon mini-games and the card game Tiến lên behind one lobby, written in Rust with
 [macroquad](https://macroquad.rs) 0.4 and compiled to WebAssembly. Everything
 is drawn with shape and text calls: there are no image files. Every sound is
 synthesised in code at start-up; the one asset file is the display font
@@ -13,11 +13,11 @@ synthesised in code at start-up; the one asset file is the display font
 | Link Tiles | Clear an 8x12 board by pairing tiles, sixteen different creatures and objects, that a path with at most two turns can join. | Click | Tap |
 | Star Flock | Auto-firing glider against a sweeping flock of 24 creatures; power cells widen the shot to three beams. | A/D or arrows | Drag |
 | Bomb Maze | Blast all three wisps in a 13x11 maze. Charges fuse for 2.5 s and reach two tiles. | WASD / arrows, Space | D-pad, BOMB |
+| Tiến lên (TIEN LEN) | The Vietnamese shedding card game against three bots (easy, normal, hard): beat the play on the table or pass, be first out of cards. Practice for fun, nothing is wagered. Rules and variants in [docs/cards.md](docs/cards.md). | Click cards, PLAY / PASS / HINT; arrows, Up picks, Space plays, Down passes | Tap cards, PLAY / PASS / HINT |
 
 The lobby has four sections: **Games** (a featured game with a live
 preview, then a card per game with its best score and a NEW tag until it is
-played, and a reserved card for the online card game Tiến lên, coming
-soon), **Ranking** and **Shop** (previews of the weekly leaderboard and the
+played), **Ranking** and **Shop** (previews of the weekly leaderboard and the
 item shop; neither has a backend yet), and **Profile** (nickname, badge,
 points, best score per game). Phones held upright get a bottom tab bar,
 wider screens a side rail. The gear opens settings: sound effects, music,
@@ -105,6 +105,11 @@ to one page, `harness-out/index.html`. It needs Node.js 20 or newer and, once
 per machine, `(cd tools/harness && npm ci && npx playwright install chromium)`.
 See [tools/harness/README.md](tools/harness/README.md), and
 [docs/adding-a-game.md](docs/adding-a-game.md) for adding a game.
+
+The `security` step (RustSec advisories, `npm audit`, lockfiles, script
+origins, gitleaks) needs cargo-deny and gitleaks, installed once per machine
+with `scripts/install-security-tools.sh` (pinned, checksum-verified binaries
+in `~/.local/bin`). See [docs/security.md](docs/security.md).
 
 ## How the build works
 
@@ -220,6 +225,10 @@ when the agent lacks clippy or Chromium. To switch them on, run once as the
 account Jenkins runs as: `rustup component add clippy` and, in a checkout,
 `(cd tools/harness && npm ci && npx playwright install chromium)`. The
 browser stage archives its report (`harness-out/index.html`) with the build.
+The `Security` stage likewise skips its cargo-deny and gitleaks checks until
+`scripts/install-security-tools.sh` has run once as that account; `npm audit`
+and the other checks run regardless, and any finding fails the build before
+Deploy.
 
 Credentials, both of kind "Secret text" (Manage Jenkins > Credentials):
 
@@ -304,6 +313,9 @@ scripts/deploy.sh        build and deploy to Cloudflare Pages
 scripts/test-deploy.sh   tests deploy.sh against a fake wrangler
 scripts/guardrails.sh    asset rule and secret scan (lint step)
 scripts/test-guardrails.sh  tests guardrails.sh on throwaway repos
+scripts/security.sh      RustSec, npm audit, lockfiles, script origins, gitleaks (security step)
+scripts/test-security.sh tests security.sh with planted secrets and vulnerable packages
+scripts/install-security-tools.sh  cargo-deny and gitleaks, pinned and checksum-verified
 cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader
