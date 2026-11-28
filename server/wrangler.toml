@@ -15,7 +15,7 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "neon-arcade"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "049df8d0-e1b6-49eb-ba25-7a373b8bd422"
 migrations_dir = "migrations"
 
 # Daily clean-up of spent run tickets and old rate-limit windows (one of the

@@ -38,7 +38,7 @@
 (function () {
   "use strict";
   // The server, e.g. "https://neon-arcade-api.<subdomain>.workers.dev".
-  var API_BASE = "";
+  var API_BASE = "https://neon-arcade-api.nguyenxuankha5371.workers.dev";
   // The OAuth client id of type Web (public, not a secret; no client secret
   // is used). Keep it equal to GOOGLE_CLIENT_ID in server/wrangler.toml.
   var GOOGLE_CLIENT_ID = "1038887476447-82m0o24ihql42nm06ptoluj5ghftr3q0.apps.googleusercontent.com";
