@@ -206,6 +206,14 @@ sends `score`, `won` and its length in seconds when it ends. The server:
    Vietnam clock (`capped: true` when clipped; the run still counts);
 6. adds them to the account's total, the day's points and the week's row.
 
+Steps 4 to 6, the coins the run earns and the coin ledger row are one D1
+batch (one transaction). The new-best bonus, the daily point cap and the
+daily coin cap are computed by the database from the rows as they are inside
+that transaction (the outcome is written on the ticket first, then used),
+so results sent at the same moment cannot pass a cap or both get the
+new-best bonus. Every query is parameterised. Request bodies over 2 KB are
+refused, by their declared length before they are read.
+
 The caps per game (`server/src/games.ts`), from each game's scoring code,
 set at about twice the fastest play we could construct so a strong player
 is never refused:
