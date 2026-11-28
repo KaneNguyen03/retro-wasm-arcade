@@ -867,13 +867,27 @@ describe("review fixes", () => {
 
 describe("re-check fixes", () => {
   it("an abandoned public table does not run its alarm in a loop (counted in real time)", async () => {
+    // A table of its own: quick join picks at random among open tables, and
+    // earlier tests in this file leave some with players still connected.
+    const lobby = (env as any).LOBBY;
+    await (runInDurableObject as any)(lobby.get(lobby.idFromName("lobby")), async (l: any) => {
+      await l.ctx.storage.put("rooms", {});
+      l.rooms = null;
+    });
     const p = await Player.make();
     await p.join("/v1/tables/quick", { room: "beginner" });
     const table = p.table;
     p.close();
-    await settle();
+    // Wait until the table has seen the socket close (a fixed pause raced on a
+    // loaded machine: the table, still seeing a player, dealt a hand and its
+    // bot alarms were counted).
+    for (let i = 0; i < 100; i++) {
+      await settle();
+      if (await inside(table, (t) => t.state!.seats.every((x) => x.kind !== "human" || x.offlineSince !== null))) break;
+    }
     // Past the fill time with nobody connected.
     await advance(table, CLOCK.publicFill + 1);
+    expect(await inside(table, (t) => t.state!.phase)).toBe("waiting");
     let runs = 0;
     await inside(table, (t: any) => {
       const orig = t.alarm.bind(t);
