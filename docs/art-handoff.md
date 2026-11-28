@@ -187,8 +187,9 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   then a still preview (a podium of unknown players, empty rows at 40 %, no
   shimmer: a skeleton would say "loading") and the player's own row with
   this week's points and no rank ("–"). In the nav the Shop, and the
-  Ranking while there is no server (`Board::Off`), are a step dimmer and
-  carry a SOON tag. Shop shows seven locked items with prices, drawn in code
+  Ranking while the points are the device's own (`Ledger::is_local`), are
+  a step dimmer and carry a SOON tag. (Not `Ledger::board()`: asking for
+  the board starts fetching it.) Shop shows seven locked items with prices, drawn in code
   (`draw_item`). Both carry COMING SOON and a note that points are kept on
   this device only.
 - **Profile**: badge (`ui::badge`, one per tier in `points::TIERS`),

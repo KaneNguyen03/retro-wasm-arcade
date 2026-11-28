@@ -51,11 +51,11 @@ impl Section {
     }
 
     /// A section that is only a preview: the Shop, and the Ranking while
-    /// there is no server (`Board::Off`).
-    fn soon(self, board_off: bool) -> bool {
+    /// the device's own numbers are in use (no server, or none answering).
+    fn soon(self, local: bool) -> bool {
         match self {
             Section::Shop => true,
-            Section::Ranking => board_off,
+            Section::Ranking => local,
             _ => false,
         }
     }
@@ -490,7 +490,8 @@ impl Lobby {
             let held = taps.held(r);
             let hot = taps.over(r);
             let accent = section.accent();
-            let soon = section.soon(matches!(cx.ledger.board(), Board::Off));
+            // `is_local`, not `board()`: asking for the board fetches it.
+            let soon = section.soon(cx.ledger.is_local());
             // Room above the icon for the SOON tag.
             let icon_y = if soon { (r.y + r.h * 0.4).max(r.y + 27.0) } else { r.y + r.h * 0.4 };
             let icon_c = vec2(r.center().x, icon_y + if held { 2.0 } else { 0.0 });
