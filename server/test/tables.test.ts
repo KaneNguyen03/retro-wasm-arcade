@@ -498,10 +498,12 @@ async function writes(table: string, f: () => Promise<void>): Promise<number> {
       const setAlarm = st.setAlarm.bind(st);
       st.put = (...args: unknown[]) => {
         st.__n = (st.__n ?? 0) + 1;
+        st.__puts = (st.__puts ?? 0) + 1;
         return put(...args);
       };
       st.setAlarm = (...args: unknown[]) => {
         st.__n = (st.__n ?? 0) + 1;
+        st.__alarms = (st.__alarms ?? 0) + 1;
         return setAlarm(...args);
       };
       st.__counting = true;
@@ -512,6 +514,8 @@ async function writes(table: string, f: () => Promise<void>): Promise<number> {
   await settle(60);
   await inside(table, (t: any) => {
     n = t.ctx.storage.__n ?? 0;
+    t.ctx.storage.__puts = 0;
+    t.ctx.storage.__alarms = 0;
   });
   return n;
 }
@@ -838,15 +842,91 @@ describe("review fixes", () => {
     const p = await Player.make();
     await p.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(p.table);
+    // The table runs on its own alarms and timers here (nobody runs its alarm
+    // by hand): what one hand really costs.
     const n = await writes(p.table, async () => {
       p.send({ t: "start" });
       await settle();
-      await playOut(p.table, [p]);
+      for (let i = 0; i < 3000; i++) {
+        const st = await p.latest();
+        if (st.phase === "results") break;
+        if (!(await p.act())) await settle(20);
+      }
     });
-    expect(n).toBeLessThan(60);
+    expect((await p.latest()).phase).toBe("results");
+    // About 80 for a hand of some 55 moves (116 before bot moves ran in
+    // chains): one save per player move and per run of bot moves, and their alarms.
+    expect(n).toBeLessThan(90);
     await env.DB.prepare("UPDATE table_hands SET hands = 150 WHERE account_id = ?").bind(p.id).run();
     p.send({ t: "again" });
     await settle(60);
     expect(p.closedWith).toBe(4005);
+  });
+});
+
+describe("re-check fixes", () => {
+  it("an abandoned public table does not run its alarm in a loop (counted in real time)", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/quick", { room: "beginner" });
+    const table = p.table;
+    p.close();
+    await settle();
+    // Past the fill time with nobody connected.
+    await advance(table, CLOCK.publicFill + 1);
+    let runs = 0;
+    await inside(table, (t: any) => {
+      const orig = t.alarm.bind(t);
+      t.alarm = async () => {
+        runs += 1;
+        return orig();
+      };
+    });
+    await new Promise((r) => setTimeout(r, 2_000));
+    expect(runs).toBeLessThanOrEqual(1);
+    const at = await inside(table, (t: any) => t.ctx.storage.getAlarm());
+    expect(at === null || at >= Date.now()).toBe(true);
+  });
+
+  it("while bots play in a row, a player's message is answered at once", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(p.table);
+    // Real timers for bot moves here: the queue must stay free between them.
+    await inside(p.table, (t: any) => {
+      t.later = (ms: number, f: () => void) => setTimeout(f, ms);
+    });
+    p.send({ t: "start" });
+    await settle(60);
+    const started = Date.now();
+    p.inbox = [];
+    p.send({ t: "react", id: 1 });
+    for (let i = 0; i < 100 && !p.inbox.some((m) => m.t === "react"); i++) await settle(20);
+    expect(p.inbox.some((m) => m.t === "react")).toBe(true);
+    expect(Date.now() - started).toBeLessThan(800);
+  });
+
+  it("one address past 200 hands today gets no new seat, and its players are not dealt in", async () => {
+    const [a, b] = [await Player.make(), await Player.make()];
+    const ip = "198.51.100.250";
+    const r = await call("POST", "/v1/tables/rooms", { key: a.key, body: { room: "beginner" }, now: NOW, ip });
+    expect(r.status).toBe(200);
+    a.table = r.data.table;
+    await a.connect(r.data.ticket);
+    await plainDeals(a.table);
+    // The address's counter, as the table keeps it.
+    const ipKey = await inside(a.table, (t) => t.state!.seats.find((x) => x.kind === "human")!.ipKey);
+    expect(ipKey).toMatch(/^[0-9a-f]{32}$/);
+    const day = Math.floor((Date.now() + 7 * 3_600_000) / 86_400_000);
+    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 200)").bind(`ip:${ipKey}`, day).run();
+    a.send({ t: "start" });
+    await settle(60);
+    expect(a.closedWith).toBe(4005);
+    // No hand of bots alone was dealt.
+    expect(await inside(a.table, (t) => t.state!.phase)).toBe("waiting");
+    expect(await inside(a.table, (t) => t.state!.seats.every((x) => x.kind === "empty"))).toBe(true);
+    // And another account from that address gets no seat today.
+    const join = await call("POST", `/v1/tables/rooms`, { key: b.key, body: { room: "beginner" }, now: Date.now(), ip });
+    expect(join.status).toBe(429);
+    expect(join.data.error).toBe("daily_hands");
   });
 });

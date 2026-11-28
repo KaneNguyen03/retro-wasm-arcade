@@ -22,8 +22,14 @@ import { AWAY_AFTER, BOT_NAMES, CLOCK, IDLE_HANDS, isRoom, REACTION_GAP_MS, REAC
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { dayOf } from "../time";
 
-/** Bot moves played in one event before the table saves and sets an alarm. */
+/** Bot moves played one after another by timer before the table saves and sets an alarm. */
 const CHAIN_MOVES = 6;
+/** No alarm sooner than this from now: an alarm is never set in the past. */
+const MIN_ALARM_MS = 500;
+/** Alarm runs per minute before the safety net spaces them a minute apart. */
+const ALARMS_PER_MINUTE = 30;
+/** How long after a timer-driven bot move its fallback alarm fires. */
+const FALLBACK_MS = 5_000;
 import { Hand, isMask, PASS, rulesGeneration, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
@@ -42,7 +48,7 @@ export interface Seat {
   /** The human left during the hand: a bot plays it out, then the seat is freed. */
   left: boolean;
   /** A human waiting to take this bot's seat when the hand ends. */
-  next: { account: string; name: string; keyHash: string | null } | null;
+  next: { account: string; name: string; keyHash: string | null; ipKey: string | null } | null;
   /** The human made a move of their own in this hand. */
   acted: boolean;
   /** The human pressed "play again" after this hand. */
@@ -53,6 +59,8 @@ export interface Seat {
   idleHands: number;
   /** SHA-256 of the device key the human joined with, to notice its revocation (never the key). */
   keyHash: string | null;
+  /** The salted hash of the player's address (IPv6 by /64), for the daily hands cap per address. */
+  ipKey: string | null;
 }
 
 export interface Staked {
@@ -94,7 +102,7 @@ export interface TableState {
   hand: HandState | null;
   hands: number;
   lastWinner: number;
-  tickets: Record<string, { account: string; name: string; exp: number; keyHash: string }>;
+  tickets: Record<string, { account: string; name: string; exp: number; keyHash: string; ipKey?: string }>;
   /** Accounts the host removed from this private room; they cannot come back. */
   kicked: string[];
   /** The last time anyone was seated or connected. */
@@ -118,10 +126,12 @@ export interface AdmitRequest {
   table: string;
   /** SHA-256 of the device key the player joins with. */
   keyHash: string;
+  /** The salted hash of the player's address. */
+  ipKey?: string;
 }
 
 function emptySeat(): Seat {
-  return { kind: "empty", account: null, name: "", level: 1, offlineSince: null, timeouts: 0, left: false, next: null, acted: false, ready: false, connectedOnce: false, idleHands: 0, keyHash: null };
+  return { kind: "empty", account: null, name: "", level: 1, offlineSince: null, timeouts: 0, left: false, next: null, acted: false, ready: false, connectedOnce: false, idleHands: 0, keyHash: null, ipKey: null };
 }
 
 function randomSeed(): bigint {
@@ -149,6 +159,7 @@ interface SocketMeta {
   account: string;
   name?: string;
   keyHash?: string;
+  ipKey?: string;
 }
 
 export class CardTable extends DurableObject<Env> {
@@ -285,7 +296,7 @@ export class CardTable extends DurableObject<Env> {
         // Between hands only: wait for a bot's seat.
         waiting = s.seats.findIndex((x) => x.kind === "bot" && !x.next);
         if (waiting < 0) return json({ error: "table_full" }, 409);
-        s.seats[waiting].next = { account: a.account, name: a.name, keyHash: a.keyHash };
+        s.seats[waiting].next = { account: a.account, name: a.name, keyHash: a.keyHash, ipKey: a.ipKey ?? null };
       } else {
         seat = s.seats.findIndex((x) => x.kind === "empty");
         if (seat < 0) seat = s.seats.findIndex((x) => x.kind === "bot");
@@ -293,18 +304,19 @@ export class CardTable extends DurableObject<Env> {
         const first = !s.seats.some((x) => x.kind === "human");
         // A seat taken while the results show counts as "play again" pressed:
         // the friend who just arrived is not dealt out for being slow.
-        s.seats[seat] = { ...emptySeat(), kind: "human", account: a.account, name: a.name, offlineSince: now, keyHash: a.keyHash, ready: s.phase === "results" };
+        s.seats[seat] = { ...emptySeat(), kind: "human", account: a.account, name: a.name, offlineSince: now, keyHash: a.keyHash, ipKey: a.ipKey ?? null, ready: s.phase === "results" };
         if (s.phase === "waiting" && first) s.since = now;
       }
     } else if (seat >= 0) {
       s.seats[seat].name = a.name || s.seats[seat].name;
       s.seats[seat].left = false;
       s.seats[seat].keyHash = a.keyHash;
+      s.seats[seat].ipKey = a.ipKey ?? s.seats[seat].ipKey;
     }
     if (s.kind === "private" && !s.host) s.host = a.account;
     for (const [t, v] of Object.entries(s.tickets)) if (v.exp < now) delete s.tickets[t];
     const ticket = token();
-    s.tickets[ticket] = { account: a.account, name: a.name, exp: now + CLOCK.ticket, keyHash: a.keyHash };
+    s.tickets[ticket] = { account: a.account, name: a.name, exp: now + CLOCK.ticket, keyHash: a.keyHash, ipKey: a.ipKey };
     s.touched = now;
     await this.commit();
     return json({ ticket, seat, waiting, table: s.id, code: s.code });
@@ -332,13 +344,14 @@ export class CardTable extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server, [t.account]);
-    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash } satisfies SocketMeta);
+    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey } satisfies SocketMeta);
     const seat = s.seats.find((x) => x.kind === "human" && x.account === t.account);
     if (seat) {
       seat.offlineSince = null;
       seat.timeouts = 0;
       seat.connectedOnce = true;
       seat.keyHash = t.keyHash;
+      if (t.ipKey) seat.ipKey = t.ipKey;
     }
     s.touched = this.now();
     await this.commit();
@@ -478,7 +491,7 @@ export class CardTable extends DurableObject<Env> {
           if (!action()) return;
           // The same cap on tables per account as a join through the Worker.
           if (!(await this.lobbyAllows(meta.account))) return refuse("too_many_tables");
-          s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true, connectedOnce: true, keyHash: meta.keyHash ?? null };
+          s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true, connectedOnce: true, keyHash: meta.keyHash ?? null, ipKey: meta.ipKey ?? null };
           if (s.phase === "waiting" && !s.seats.some((x, i) => i !== free && x.kind === "human")) s.since = now;
         }
         return this.tick();
@@ -523,6 +536,9 @@ export class CardTable extends DurableObject<Env> {
     // The alarm that just ran is gone: the next one must be set even if it is
     // at the same time as before.
     this.lastAlarm = undefined;
+    const minute = Math.floor(Date.now() / 60_000);
+    if (this.alarmRuns.minute !== minute) this.alarmRuns = { minute, n: 0 };
+    this.alarmRuns.n += 1;
     return this.exclusive(() => this.tick());
   }
 
@@ -550,10 +566,11 @@ export class CardTable extends DurableObject<Env> {
   }
 
   /** Runs everything that is due, then sets the alarm for what comes next. */
-  async tick(): Promise<void> {
+  async tick(chain = 0): Promise<void> {
     const s = this.state;
     if (!s) return;
-    let chain = 0;
+    // Whether this run made a move (only then does it go on by timer).
+    let moved = false;
     for (let guard = 0; guard < 200; guard++) {
       const now = this.now();
       if (s.phase === "closed") break;
@@ -587,15 +604,19 @@ export class CardTable extends DurableObject<Env> {
         const turn = this.table().view().turn;
         const due = this.dueAt(turn);
         if (now < due) {
-          // Bots (and seats a bot plays for) move within a second or two:
-          // play a run of them in this one event, showing each move, rather
-          // than a storage write and an alarm per move. At most a few in a
-          // row, so a player reconnecting does not wait long.
-          if (due - now <= CLOCK.away && chain < CHAIN_MOVES) {
-            chain += 1;
+          // A real bot moves within a second: run it from a short timer
+          // instead of saving and setting an alarm for each bot move. The
+          // event queue is free meanwhile (reactions, leaving, a player's
+          // own move are handled at once); a fallback alarm covers an
+          // eviction in between. Seats of players (away or offline) end the
+          // run, so their own move is never kept waiting, and so does a run
+          // of CHAIN_MOVES.
+          if (s.seats[turn].kind === "bot" && chain < CHAIN_MOVES && moved) {
             this.broadcast();
-            await this.wait(due - now);
-            continue;
+            // One fallback alarm for the whole run, set when it starts.
+            if (chain === 0) await this.fallbackAlarm(due + CHAIN_MOVES * CLOCK.bot);
+            this.later(due - now, () => this.exclusive(() => this.tick(chain + 1)));
+            return;
           }
           break;
         }
@@ -607,6 +628,7 @@ export class CardTable extends DurableObject<Env> {
         if (refused) {
           await this.abort("rules_error");
         }
+        moved = true;
         continue;
       }
       if (s.phase === "results") {
@@ -709,7 +731,7 @@ export class CardTable extends DurableObject<Env> {
       const y = s.seats[i];
       if (y.next && (y.kind === "bot" || y.kind === "empty")) {
         const connected = this.ctx.getWebSockets(y.next.account).length > 0;
-        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now, connectedOnce: connected, keyHash: y.next.keyHash };
+        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now, connectedOnce: connected, keyHash: y.next.keyHash, ipKey: y.next.ipKey };
       }
       if (s.seats[i].kind === "human") {
         s.seats[i].acted = false;
@@ -731,7 +753,10 @@ export class CardTable extends DurableObject<Env> {
     const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
     // And players past the daily number of hands (the free plan's storage
     // writes are shared by every table).
-    const over = await this.overDailyHands(s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => x.account!), now);
+    const over = await this.overDailyHands(
+      s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => ({ account: x.account!, ip: x.ipKey })),
+      now,
+    );
     for (let i = 0; i < 4; i++) {
       const x = s.seats[i];
       const revoked = x.kind === "human" && (!x.keyHash || gone.has(x.keyHash));
@@ -749,6 +774,16 @@ export class CardTable extends DurableObject<Env> {
       }
     }
     if (s.kind === "private" && !s.host) s.host = this.nextHost();
+    // Nobody left to play (signed out, or past the day's hands): no hand of
+    // bots alone; the table waits, and closes when it stays empty.
+    if (!s.seats.some((x) => x.kind === "human")) {
+      for (let i = 0; i < 4; i++) if (s.seats[i].kind === "bot") s.seats[i] = emptySeat();
+      s.phase = "waiting";
+      s.since = now;
+      s.startRequested = false;
+      s.touched = now;
+      return;
+    }
     // Bots fill the empty seats, with names not already at the table.
     let k = 0;
     for (let i = 0; i < 4; i++) {
@@ -915,7 +950,9 @@ export class CardTable extends DurableObject<Env> {
       const humans = s.seats.filter((x) => x.kind === "human");
       if (humans.length === 0) at(s.touched + CLOCK.idleClose);
       else {
-        at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
+        // The fill time only matters while someone is here to play: with
+        // everyone offline, only the seat holds (and then closing) are due.
+        if (humans.some((x) => x.offlineSince === null)) at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
         for (const x of humans) if (x.offlineSince !== null) at(x.offlineSince + (x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket) + 1);
       }
     } else if (s.phase === "playing" && s.hand) {
@@ -925,10 +962,13 @@ export class CardTable extends DurableObject<Env> {
     }
     // Alarms run on the real clock; tests move `clockSkew` and run the alarm
     // themselves. An unchanged alarm is not set again (it is a storage write).
-    const when = next === null ? null : (next as number) - this.clockSkew;
+    let when = next === null ? null : Math.max((next as number) - this.clockSkew, Date.now() + MIN_ALARM_MS);
+    // A safety net against any loop: past ALARMS_PER_MINUTE runs in a minute,
+    // the next alarm waits a minute.
+    if (when !== null && this.alarmRuns.n > ALARMS_PER_MINUTE) when = Math.max(when, Date.now() + 60_000);
     if (when === this.lastAlarm) return;
     if (when === null) await this.ctx.storage.deleteAlarm();
-    else await this.ctx.storage.setAlarm(Math.max(Date.now() + 10, when));
+    else await this.ctx.storage.setAlarm(when);
     this.lastAlarm = when;
   }
 
@@ -952,8 +992,20 @@ export class CardTable extends DurableObject<Env> {
     if (s.phase !== "closed") await this.save();
   }
 
-  /** Waits (bot moves); tests replace it with a jump of the table's clock. */
-  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms));
+  /** Runs `f` after `ms` (the next bot move); tests replace it with a jump of the table's clock. */
+  later: (ms: number, f: () => void) => void = (ms, f) => {
+    setTimeout(f, ms);
+  };
+  /** Alarm runs this minute, for the safety net in schedule(). */
+  private alarmRuns = { minute: 0, n: 0 };
+
+  /** An alarm a little after a timer-driven bot move, in case the object is evicted before it. */
+  private async fallbackAlarm(due: number): Promise<void> {
+    const when = due - this.clockSkew + FALLBACK_MS;
+    if (this.lastAlarm !== undefined && this.lastAlarm !== null && this.lastAlarm >= Date.now() && this.lastAlarm <= when) return;
+    await this.ctx.storage.setAlarm(when);
+    this.lastAlarm = when;
+  }
 
   /** The lobby's cap on tables per account, for a seat taken without the Worker (play again). */
   private async lobbyAllows(account: string): Promise<boolean> {
@@ -963,21 +1015,31 @@ export class CardTable extends DurableObject<Env> {
     return r.ok;
   }
 
-  /** Counts a hand for each account and returns those now past the day's cap. */
-  private async overDailyHands(accounts: string[], now: number): Promise<Set<string>> {
-    if (accounts.length === 0) return new Set();
+  /**
+   * Counts a hand for each player's account and address (one per address per
+   * hand) and returns the accounts now past either day's cap. Guest accounts
+   * are free, so the cap per address is what bounds one address.
+   */
+  private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<Set<string>> {
+    if (players.length === 0) return new Set();
     const day = dayOf(now);
+    const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`))];
     const rows = await this.env.DB.batch(
-      accounts.map((a) =>
+      keys.map((k) =>
         this.env.DB.prepare(
           "INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1) ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1 RETURNING account_id, hands",
-        ).bind(a, day),
+        ).bind(k, day),
       ),
     );
-    const over = new Set<string>();
+    const count = new Map<string, number>();
     for (const r of rows) {
       const row = (r.results as { account_id: string; hands: number }[])[0];
-      if (row && row.hands > TABLE_LIMITS.handsPerAccountDay) over.add(row.account_id);
+      if (row) count.set(row.account_id, row.hands);
+    }
+    const over = new Set<string>();
+    for (const p of players) {
+      if ((count.get(p.account) ?? 0) > TABLE_LIMITS.handsPerAccountDay) over.add(p.account);
+      if (p.ip && (count.get(`ip:${p.ip}`) ?? 0) > TABLE_LIMITS.handsPerAddressDay) over.add(p.account);
     }
     return over;
   }

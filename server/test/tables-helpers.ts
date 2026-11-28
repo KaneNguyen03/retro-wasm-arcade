@@ -161,9 +161,10 @@ export async function coins(id: string): Promise<number> {
 /** Deals at this table from seeds without an outright win (which would end a hand at the deal). */
 export async function plainDeals(table: string): Promise<void> {
   await inside(table, (t) => {
-    // Bot moves wait on the table's clock, not the real one.
-    t.wait = async (ms: number) => {
+    // Bot moves come on the table's clock, not the real one.
+    t.later = (ms: number, f: () => void) => {
       t.clockSkew += ms;
+      setTimeout(f, 0);
     };
     let next = 1000n;
     t.makeSeed = () => {

@@ -44,7 +44,7 @@ Limits, "Use WebSockets"):
 
 | Resource | Per hand of four, about | So a day of the free plan holds about |
 | --- | --- | --- |
-| Rows written (table storage: one key rewritten per move) | 60 to 90 | 1,100 hands |
+| Rows written (table storage: a save per player move and per run of bot moves, and alarms) | about 80 | 1,200 hands |
 | Requests (joins, 1/20 per incoming move or reaction, one alarm per bot or timed-out move) | 40 to 60 | 1,700 hands |
 | Duration (128 MB while awake; an object with a move due every second may stay awake for the whole hand) | up to 25 GB-s | 500 hands |
 
@@ -256,8 +256,9 @@ between people who talk; the caps above bound what collusion can move.
 | Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |
 | Room codes | 8 characters from 31 (no 0 O 1 I L), about 2^39.6; one address finding one of a hundred open rooms takes millions of years |
 | WebSocket | 12 messages per 10 s, 5 refused, 512 bytes each; one reaction per 2.5 s |
-| Storage writes | only when the state changed; bot moves run in chains of up to 6 per event (one write and one alarm per chain, not per move); non-move actions 30 a minute per table |
-| Hands per account | 150 a day (Vietnam clock); past it the player is closed out at the deal (4005) |
+| Storage writes | only when the state changed; runs of up to 6 bot moves go by short timers, outside the event queue, with one save and one alarm per run (a hand of about 55 moves costs about 80 writes, 116 before); non-move actions 30 a minute per table; alarms never in the past, and past 30 runs in a minute the next waits a minute |
+| Hands per account | 150 a day (Vietnam clock); past it the player gets no seat (429 `daily_hands`) and is closed out at the deal (4005) |
+| Hands per address | 200 a day for all players from one address (its salted hash, IPv6 by /64): a class sharing a school's address, and at most about 16,000 of the free plan's 100,000 writes a day from one address. No hand is dealt to bots alone |
 
 ## Tests
 

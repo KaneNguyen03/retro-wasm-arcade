@@ -73,6 +73,12 @@ export const TABLE_LIMITS = {
   /** Hands one account may be dealt in a day (Vietnam clock): about ten
    *  hours of play, and a bound on what one scripted player costs. */
   handsPerAccountDay: 150,
+  /** Hands dealt to players at one address (its salted hash; IPv6 by /64) in
+   *  a day: room for a class sharing a school's address (20 players, 10
+   *  hands each), and a bound on what free guest accounts from one address
+   *  can cost the shared storage quota (about 80 writes a hand: 16,000 of
+   *  the free plan's 100,000 a day). */
+  handsPerAddressDay: 200,
 };
 
 /** A player who makes no move of their own for this many hands in a row gives up the seat, "play again" or not. */
