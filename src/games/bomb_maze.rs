@@ -813,7 +813,8 @@ impl ArcadeGame for BombMaze {
             Status::Lost => out.push_str(tr(if self.caught { S::WhyCaught } else { S::WhyOwnBlast })),
             Status::Running => {}
         }
-    }}
+    }
+}
 
 #[cfg(test)]
 mod tests {

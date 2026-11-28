@@ -23,7 +23,7 @@ mod js {
         pub fn arcade_device_edit_nickname();
         pub fn arcade_device_nickname_changes() -> u32;
         pub fn arcade_device_back_presses() -> u32;
-        pub fn arcade_device_guard_back(want: u32);
+        pub fn arcade_device_guard_back(depth: u32);
     }
 }
 
@@ -121,17 +121,20 @@ pub fn back_presses() -> u32 {
     0
 }
 
-/// Whether Back should come to the arcade (a run, or the open settings
-/// sheet) rather than leave the page. Called every frame: the page pushes a
-/// history entry when `want` turns true and takes it away when it turns
-/// false, so the page's history is as it was once the player is back in
-/// the lobby.
-pub fn guard_back(want: bool) {
+/// How many Back presses should come to the arcade (a run: 2, pause then
+/// lobby; a pause sheet, results card or the settings sheet: 1) rather than
+/// leave the page; 0 when none. Called every frame. The page pushes history
+/// entries up to `depth` but never re-adds one a Back has used unless more
+/// are asked for (only after a tap: starting a run, Resume), because Chrome
+/// lets Back skip entries pushed without a user gesture. With 0 it removes
+/// its entries, so the page's history is as it was once the player is back
+/// in the lobby.
+pub fn guard_back(depth: u32) {
     #[cfg(target_arch = "wasm32")]
     // SAFETY: a plain number.
     unsafe {
-        js::arcade_device_guard_back(want as u32)
+        js::arcade_device_guard_back(depth)
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = want;
+    let _ = depth;
 }

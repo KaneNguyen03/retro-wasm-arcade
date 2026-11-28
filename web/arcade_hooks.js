@@ -36,6 +36,8 @@
 //   ?seed=<n>    seed the random generator
 //   ?step=<ms>   fixed game time per frame, 1 to 100
 //   ?glow=<0|1>  glow off, or on whatever the frame rate
+//   ?inset_t= ?inset_r= ?inset_b= ?inset_l=  safe-area insets in CSS px,
+//                in place of the page's (a notch on a real phone)
 // and one writable field, `speed`: game updates per frame, 1 to 64, for
 // fast-forwarding through a wait in a test.
 // Without a query string, and with speed left at 1, the game plays exactly as

@@ -114,19 +114,6 @@ pub trait ArcadeGame {
     /// items, most important first.
     fn hud_stats(&self, out: &mut Vec<Stat>);
 
-    /// The status as one line of text, in the current language: the HUD
-    /// bar shows it when there is no room for the status panel.
-    fn hud_line(&self, out: &mut String) {
-        let mut stats = Vec::with_capacity(4);
-        self.hud_stats(&mut stats);
-        for (i, stat) in stats.iter().enumerate() {
-            if i > 0 {
-                out.push_str("  ");
-            }
-            stat.write(out);
-        }
-    }
-
     /// Once the game is over: one line saying why it ended, in the current
     /// language (see the "Why" strings in `i18n.rs`). Nothing while it runs.
     fn end_reason(&self, out: &mut String);
@@ -136,6 +123,17 @@ pub trait ArcadeGame {
     /// score and status, such as the board. Shown as `window.arcade.probe`
     /// in test runs only.
     fn probe(&self, _out: &mut String) {}
+}
+
+/// The stats as one line of text, in the current language: the HUD bar
+/// shows it when there is no room for the status panel.
+pub fn write_line(stats: &[Stat], out: &mut String) {
+    for (i, stat) in stats.iter().enumerate() {
+        if i > 0 {
+            out.push_str("  ");
+        }
+        stat.write(out);
+    }
 }
 
 /// All games, in menu order.

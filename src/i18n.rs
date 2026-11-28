@@ -211,6 +211,22 @@ pub fn fill(out: &mut String, template: &str, args: &[u32]) {
     }
 }
 
+thread_local! {
+    static FILLED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Calls `f` with `s` filled with `args`, in a buffer kept between calls, so
+/// that text drawn every frame does not allocate. Not re-entrant: do not
+/// call it again inside `f` (`common::label` has its own buffer and may be).
+pub fn with_filled<R>(s: S, args: &[u32], f: impl FnOnce(&str) -> R) -> R {
+    FILLED.with(|buf| {
+        let mut buf = buf.borrow_mut();
+        buf.clear();
+        fill(&mut buf, tr(s), args);
+        f(&buf)
+    })
+}
+
 /// `fill` into a new string, for popups that keep their text.
 pub fn filled(s: S, args: &[u32]) -> String {
     let mut out = String::new();

@@ -120,8 +120,10 @@ struct Hub {
     hud: String,
     stats: Vec<Stat>,
     reason: String,
-    /// Back presses (browser Back, Android's back gesture) seen so far.
+    /// Back presses (browser Back, Android's back gesture) seen so far,
+    /// and one that came during a transition, still to handle.
     backs: u32,
+    back_queued: bool,
     /// Confetti over the win card.
     confetti: Fx,
 }
@@ -153,6 +155,7 @@ impl Hub {
             stats: Vec::with_capacity(4),
             reason: String::with_capacity(64),
             backs: device::back_presses(),
+            back_queued: false,
             confetti: Fx::default(),
         }
     }
@@ -229,9 +232,14 @@ impl Hub {
         // While the transition runs nothing underneath can be pressed.
         let busy = self.transition.is_some();
         self.read_pointer(&ui, !busy);
+        // A Back during a transition waits for it to end.
         let backs = device::back_presses();
-        let back = backs != self.backs;
+        self.back_queued |= backs != self.backs;
         self.backs = backs;
+        let back = self.back_queued && !busy;
+        if back {
+            self.back_queued = false;
+        }
         ui.apply();
         // Keys M (sound) and G (glow) work everywhere.
         if !busy {
@@ -293,12 +301,15 @@ impl Hub {
         }
         post::end();
 
-        // A history entry stands between a run (or the open settings sheet)
-        // and the page before, so Back comes to us instead of leaving.
+        // History entries stand between a run (or the open settings sheet)
+        // and the page before, so Back comes to us instead of leaving: two
+        // in a run (pause, then lobby), one on a sheet or card.
         let leaving = self.transition.as_ref().is_some_and(|t| t.to.is_none());
         device::guard_back(match &self.screen {
-            Screen::Playing(_) => !leaving,
-            Screen::Menu => self.lobby.sheet_open(),
+            Screen::Playing(_) if leaving => 0,
+            Screen::Playing(s) if s.paused || s.outcome.is_some() => 1,
+            Screen::Playing(_) => 2,
+            Screen::Menu => self.lobby.sheet_open() as u32,
         });
 
         // Test hook: what is on screen now, for tools/harness.
@@ -386,7 +397,7 @@ impl Hub {
             action_pressed |= pad_state.1 && !session.action_held;
         }
         session.action_held = pad_state.1;
-        let on_hud = lay.on_hud(taps.pos);
+        let on_hud = lay.on_hud(taps.pos, status.map(|s| s.0));
         let on_pad = pad.as_ref().is_some_and(|p| p.contains(taps.pos));
         let on_field = !on_hud && !on_pad && !busy;
         let input = Input {
@@ -516,8 +527,8 @@ impl Hub {
         art::rrect(pill, 12.0, alpha(accent, 0.45));
         art::rrect_v(Rect::new(pill.x + 1.5, pill.y + 1.5, pill.w - 3.0, pill.h - 3.0), 10.5, hex(0x1a1536), ink::CARD_LOW);
         let (score_y, best_y, best_size) = if pill.h > 48.0 { (27.0, 44.0, ui::size::LABEL) } else { (25.0, 40.0, ui::size::CAPTION) };
-        label(format_args!("{score}"), |s| text_center(s, pill.center().x, pill.y + score_y, ui::fit(s, 24.0, pill.w - 12.0), tint(accent, 0.45)));
-        label(format_args!("{} {top}", tr(S::Best)), |s| text_center(s, pill.center().x, pill.y + best_y, ui::fit(s, best_size, pill.w - 10.0), ink::GOLD));
+        label(format_args!("{score}"), |s| ui::center_fit(s, pill.center().x, pill.y + score_y, 24.0, pill.w - 12.0, tint(accent, 0.45)));
+        label(format_args!("{} {top}", tr(S::Best)), |s| ui::center_fit(s, pill.center().x, pill.y + best_y, best_size, pill.w - 10.0, ink::GOLD));
         if lay.title_room > 0.0 {
             let tx = lay.title.x;
             let room = (pill.x - 10.0 - tx).max(10.0);
@@ -528,9 +539,17 @@ impl Hub {
             } else {
                 text_shadow(game.title(), tx, lay.title.y + 25.0, title_size, accent);
                 self.hud.clear();
-                game.hud_line(&mut self.hud);
+                games::write_line(&self.stats, &mut self.hud);
                 let (line, line_size) = ui::fitted(&self.hud, ui::size::LABEL, room);
                 text(&line, tx, lay.title.y + 44.0, line_size, ink::SOFT);
+            }
+        } else if let (Some((left, _)), None) = (lay.columns, status) {
+            // Side columns with no room for the panel anywhere: the status
+            // as lines under the back button, never nowhere.
+            for (i, stat) in self.stats.iter().enumerate() {
+                self.hud.clear();
+                stat.write(&mut self.hud);
+                ui::text_fit(&self.hud, left.x + 10.0, menu_rect.bottom() + 22.0 + i as f32 * 18.0, ui::size::LABEL, left.w - 20.0, ink::SOFT);
             }
         }
         if let Some((panel, column)) = status {
@@ -832,9 +851,9 @@ impl ResultCard<'_> {
             amount(&mut |a: &str| text(a, row.x + 52.0, row.center().y + 10.0, 28.0, ink::GOLD));
             let room = row.w - 140.0;
             let e = tr(S::Earned);
-            let (es, cs) = (ui::fit(e, 14.0, room), ui::fit(caption, 12.0, room));
-            text(e, row.right() - 14.0 - text_width(e, es), row.y + 26.0, es, pal::WHITE);
-            text(caption, row.right() - 14.0 - text_width(caption, cs), row.y + 44.0, cs, ink::SOFT);
+            let ((e, es), (caption, cs)) = (ui::fitted(e, 14.0, room), ui::fitted(caption, ui::size::CAPTION, room));
+            text(&e, row.right() - 14.0 - text_width(&e, es), row.y + 26.0, es, pal::WHITE);
+            text(&caption, row.right() - 14.0 - text_width(&caption, cs), row.y + 44.0, cs, ink::SOFT);
         }
 
         // Buttons.

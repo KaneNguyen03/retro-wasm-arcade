@@ -480,7 +480,10 @@ impl Lobby {
             let held = taps.held(r);
             let hot = taps.over(r);
             let accent = section.accent();
-            let icon_c = vec2(r.center().x, r.y + r.h * 0.4 + if held { 2.0 } else { 0.0 });
+            let soon = section.soon() && cx.ledger.is_local();
+            // Room above the icon for the SOON tag.
+            let icon_y = if soon { (r.y + r.h * 0.4).max(r.y + 27.0) } else { r.y + r.h * 0.4 };
+            let icon_c = vec2(r.center().x, icon_y + if held { 2.0 } else { 0.0 });
             if on {
                 let k = ease_out((self.switch_age / 0.25).min(1.0));
                 art::glow(icon_c, 34.0, alpha(accent, 0.25 * k));
@@ -493,19 +496,17 @@ impl Lobby {
             }
             // Ranking and Shop wait for online accounts: a step dimmer, with
             // a SOON tag, so the player knows before the tap.
-            let soon = section.soon() && cx.ledger.is_local();
             let idle = if soon { mix(ink::SOFT, ink::NIGHT, 0.1) } else { ink::SOFT };
             let color = if on { tint(accent, 0.3) } else if hot { pal::WHITE } else { idle };
             ui::draw_icon(section.icon(), icon_c, 22.0, color, cx.clock);
             let name = section.label();
-            let size = ui::fit(name, ui::size::LABEL, r.w - 4.0);
-            text_center(name, r.center().x, r.bottom() - 7.0, size, color);
+            ui::center_fit(name, r.center().x, r.bottom() - 7.0, ui::size::LABEL, r.w - 4.0, color);
             if soon {
                 let tag = tr(S::Soon);
                 let cw = text_width(tag, ui::size::CAPTION) + ui::size::CAPTION * 0.9;
-                // A badge on the icon's top-right corner, inside the tab.
-                let x = (icon_c.x - 6.0).min(r.right() - cw - 2.0);
-                ui::chip(x, (icon_c.y - 23.0).max(r.y - 2.0), tag, mix(ink::SOFT, accent, 0.45), ui::size::CAPTION);
+                // A tag above the icon, inside the tab.
+                let x = (r.center().x - cw / 2.0 + 8.0).clamp(r.x + 2.0, r.right() - cw - 2.0);
+                ui::chip(x, r.y + 1.0, tag, mix(ink::SOFT, accent, 0.45), ui::size::CAPTION);
             }
             if taps.tapped(r) {
                 self.go_to(section);
@@ -568,10 +569,10 @@ impl Lobby {
         let ty = if short { f.y + 14.0 } else { ty };
         text_shadow(game.title(), tx, ty + ts, ts, tint(accent, 0.2));
         let hs = ui::fit(hint[0], ui::size::BODY, title_room).min(ui::fit(hint[1], ui::size::BODY, title_room));
-        text(hint[0], tx, ty + ts + 22.0, hs, ink::SOFT);
+        ui::text_fit(hint[0], tx, ty + ts + 22.0, hs, title_room, ink::SOFT);
         // A very short card keeps one hint line.
         if !short || f.h >= 150.0 {
-            text(hint[1], tx, ty + ts + 41.0, hs, alpha(ink::SOFT, 0.8));
+            ui::text_fit(hint[1], tx, ty + ts + 41.0, hs, title_room, alpha(ink::SOFT, 0.8));
         }
         let best = cx.best[fi].best();
         let play = if short {
@@ -706,7 +707,7 @@ impl Lobby {
         text(title, r.x + 12.0, screen.bottom() + 30.0, size, tint(ink::TEAL, 0.3));
         ui::draw_icon(Icon::Lock, vec2(r.right() - 22.0, screen.bottom() + 24.0), 16.0, ink::SOFT, cx.clock);
         let sub = tr(S::CardGame);
-        text(sub, r.x + 12.0, screen.bottom() + 56.0, ui::fit(sub, 14.0, r.w - 24.0), ink::SOFT);
+        ui::text_fit(sub, r.x + 12.0, screen.bottom() + 56.0, 14.0, r.w - 24.0, ink::SOFT);
     }
 
     // --- Ranking -----------------------------------------------------------
@@ -722,8 +723,8 @@ impl Lobby {
         ui::card(head, 18.0, gold, 0.4);
         ui::draw_icon(Icon::Ranking, vec2(head.x + 36.0, head.y + 38.0), 34.0, gold, t);
         let room = head.w - 84.0;
-        text(tr(S::RankTitle), head.x + 68.0, head.y + 38.0, ui::fit(tr(S::RankTitle), ui::size::HEAD, room), pal::WHITE);
-        text(tr(S::RankLine), head.x + 68.0, head.y + 62.0, ui::fit(tr(S::RankLine), 15.0, room), ink::SOFT);
+        ui::text_fit(tr(S::RankTitle), head.x + 68.0, head.y + 38.0, ui::size::HEAD, room, pal::WHITE);
+        ui::text_fit(tr(S::RankLine), head.x + 68.0, head.y + 62.0, 15.0, room, ink::SOFT);
         let cw = ui::chip(head.x + 68.0, head.y + 76.0, tr(S::ComingSoon), gold, 12.0);
         let rw = text_width(tr(S::RankResets), 12.0);
         if cw + rw + 30.0 < room {
@@ -810,8 +811,8 @@ impl Lobby {
         ui::card(head, 18.0, accent, 0.4);
         ui::draw_icon(Icon::Shop, vec2(head.x + 36.0, head.y + 38.0), 32.0, accent, t);
         let room = head.w - 84.0;
-        text(tr(S::ShopTitle), head.x + 68.0, head.y + 38.0, ui::fit(tr(S::ShopTitle), ui::size::HEAD, room), pal::WHITE);
-        text(tr(S::ShopLine), head.x + 68.0, head.y + 62.0, ui::fit(tr(S::ShopLine), 15.0, room), ink::SOFT);
+        ui::text_fit(tr(S::ShopTitle), head.x + 68.0, head.y + 38.0, ui::size::HEAD, room, pal::WHITE);
+        ui::text_fit(tr(S::ShopLine), head.x + 68.0, head.y + 62.0, 15.0, room, ink::SOFT);
         let cw = ui::chip(head.x + 68.0, head.y + 76.0, tr(S::ComingSoon), accent, 12.0);
         // Balance.
         let total = Amount(cx.ledger.total());
@@ -836,7 +837,7 @@ impl Lobby {
             draw_item(item.kind, stage, item.color, t + i as f32);
             ui::draw_icon(Icon::Lock, vec2(stage.right() - 14.0, stage.y + 14.0), 14.0, alpha(pal::WHITE, 0.7), t);
             let name = tr(item.name);
-            text(name, r.x + 10.0, stage.bottom() + 22.0, ui::fit(name, 15.0, r.w - 20.0), pal::WHITE);
+            ui::text_fit(name, r.x + 10.0, stage.bottom() + 22.0, 15.0, r.w - 20.0, pal::WHITE);
             ui::coin(vec2(r.x + 18.0, stage.bottom() + 41.0), 7.0);
             label(format_args!("{}", item.price), |s| text(s, r.x + 30.0, stage.bottom() + 46.0, 15.0, ink::GOLD));
         }
@@ -900,8 +901,8 @@ impl Lobby {
         for (i, (name, value, c)) in stats.into_iter().enumerate() {
             let r = Rect::new(x + i as f32 * (sw + GAP), head.bottom() + 12.0, sw, 78.0);
             ui::card(r, 14.0, c, 0.1);
-            label(format_args!("{value}"), |s| text_center(s, r.center().x, r.y + 38.0, ui::fit(s, 26.0, sw - 16.0), c));
-            text_center(name, r.center().x, r.y + 62.0, ui::fit(name, 13.0, sw - 12.0), ink::SOFT);
+            label(format_args!("{value}"), |s| ui::center_fit(s, r.center().x, r.y + 38.0, 26.0, sw - 16.0, c));
+            ui::center_fit(name, r.center().x, r.y + 62.0, 13.0, sw - 12.0, ink::SOFT);
         }
         let note_r = Rect::new(x, head.bottom() + 102.0, w, 62.0);
         if cx.ledger.is_local() {
@@ -924,7 +925,7 @@ impl Lobby {
                 bw
             });
             let room = r.w - bw - 50.0;
-            text(game.title(), r.x + 18.0, r.y + 26.0, ui::fit(game.title(), 17.0, room), tint(game.accent(), 0.3));
+            ui::text_fit(game.title(), r.x + 18.0, r.y + 26.0, 17.0, room, tint(game.accent(), 0.3));
             label(format_args!("{plays} {}", tr(S::Plays)), |s| text(s, r.x + 18.0, r.y + 45.0, 12.0, ink::SOFT));
             y += 64.0;
         }
@@ -1002,11 +1003,11 @@ impl Lobby {
             let room = r.w - 44.0 - 70.0;
             let c = if enabled { pal::WHITE } else { pal::DIM };
             if !enabled && name == S::Music {
-                text(label_s, r.x + 44.0, r.center().y - 2.0, ui::fit(label_s, 18.0, room), c);
+                ui::text_fit(label_s, r.x + 44.0, r.center().y - 2.0, 18.0, room, c);
                 let why = tr(S::MusicNeedsSound);
-                text(why, r.x + 44.0, r.center().y + 15.0, ui::fit(why, 12.0, room), pal::DIM);
+                ui::text_fit(why, r.x + 44.0, r.center().y + 15.0, 12.0, room, pal::DIM);
             } else {
-                text(label_s, r.x + 44.0, r.center().y + 6.0, ui::fit(label_s, 18.0, room), c);
+                ui::text_fit(label_s, r.x + 44.0, r.center().y + 6.0, 18.0, room, c);
             }
             if visible(r) {
                 harness::target(target, r, cx.ui.scale);
@@ -1043,7 +1044,7 @@ impl Lobby {
         ui::draw_icon(Icon::Globe, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
         let seg_w = ((r.w - 44.0) * 0.62).min(250.0);
         let label_room = r.w - 44.0 - seg_w - 10.0;
-        text(tr(S::Language), r.x + 44.0, r.center().y + 6.0, ui::fit(tr(S::Language), 18.0, label_room), pal::WHITE);
+        ui::text_fit(tr(S::Language), r.x + 44.0, r.center().y + 6.0, 18.0, label_room, pal::WHITE);
         let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
         art::rrect(seg, 22.0, ink::LINE);
         for (i, (lang, name, target)) in [(Lang::En, S::English, "lang_en"), (Lang::Vi, S::Vietnamese, "lang_vi")].into_iter().enumerate() {
@@ -1056,8 +1057,7 @@ impl Lobby {
                 art::rrect(Rect::new(half.x + 3.0, half.y + 3.0, half.w - 6.0, half.h - 6.0), 19.0, alpha(pal::WHITE, 0.12));
             }
             let s = tr(name);
-            let size = ui::fit(s, 15.0, half.w - 14.0);
-            text_center(s, half.center().x, half.center().y + 5.0, size, if on { pal::INK } else { ink::SOFT });
+            ui::center_fit(s, half.center().x, half.center().y + 5.0, 15.0, half.w - 14.0, if on { pal::INK } else { ink::SOFT });
             if visible(half) {
                 harness::target(target, half, cx.ui.scale);
             }
@@ -1226,8 +1226,7 @@ fn note(r: Rect, lines: &[&str], accent: Color) {
     art::disc(vec2(r.x + 22.0, r.y + 24.0), 10.0, alpha(accent, 0.85));
     text_center("i", r.x + 22.0, r.y + 29.0, 15.0, pal::INK);
     for (i, line) in lines.iter().enumerate() {
-        let size = ui::fit(line, 14.0, r.w - 56.0);
-        text(line, r.x + 42.0, r.y + 29.0 + i as f32 * 20.0, size, if i == 0 { pal::WHITE } else { ink::SOFT });
+        ui::text_fit(line, r.x + 42.0, r.y + 29.0 + i as f32 * 20.0, 14.0, r.w - 56.0, if i == 0 { pal::WHITE } else { ink::SOFT });
     }
 }
 
@@ -1385,7 +1384,10 @@ mod tests {
             let (f, _) = featured(content.w, content.h);
             let first = grid(6, content.w, f.bottom() + heading_gap(content.h))[0];
             assert!(f.h <= content.h * 0.55, "{sw}x{sh}: featured {} of {}", f.h, content.h);
-            assert!(first.y + 24.0 < content.h, "{sw}x{sh}: the first card starts at {} of {}", first.y, content.h);
+            // At least the top of the preview; a very short window (a phone
+            // under the browser's bar) shows the card's edge.
+            let peek = if content.h >= 300.0 { 64.0 } else { 24.0 };
+            assert!(first.y + peek < content.h, "{sw}x{sh}: the first card starts at {} of {}", first.y, content.h);
         }
     }
 

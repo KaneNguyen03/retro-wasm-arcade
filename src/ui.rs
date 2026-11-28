@@ -67,7 +67,15 @@ pub struct Insets {
 
 impl Insets {
     pub fn read(scale: f32) -> Self {
-        let [top, right, bottom, left] = crate::device::insets();
+        let mut sides = crate::device::insets();
+        // Test hook: `?inset_t=`, `inset_r`, `inset_b`, `inset_l` stand in
+        // for a notch, which headless Chromium cannot show.
+        for (side, key) in sides.iter_mut().zip(["inset_t", "inset_r", "inset_b", "inset_l"]) {
+            if let Some(v) = crate::harness::param(key) {
+                *side = v.min(80) as f32;
+            }
+        }
+        let [top, right, bottom, left] = sides;
         Insets {
             top: top / scale,
             right: right / scale,
@@ -383,6 +391,19 @@ pub fn fit(s: &str, size: f32, room: f32) -> f32 {
 pub fn fitted(s: &str, size: f32, room: f32) -> (std::borrow::Cow<'_, str>, f32) {
     let size = fit(s, size, room);
     (ellipsize(s, size, room), size)
+}
+
+/// `s` at (`x`, `y`), as large as `size` while it fits `room`, cut with "…"
+/// below `FIT_FLOOR`.
+pub fn text_fit(s: &str, x: f32, y: f32, size: f32, room: f32, color: Color) {
+    let (s, size) = fitted(s, size, room);
+    text(&s, x, y, size, color);
+}
+
+/// `text_fit` centred on `cx`.
+pub fn center_fit(s: &str, cx: f32, y: f32, size: f32, room: f32, color: Color) {
+    let (s, size) = fitted(s, size, room);
+    text_center(&s, cx, y, size, color);
 }
 
 /// Text cut to fit `room` at `size`, with "…" (or "..." for plain ASCII, so

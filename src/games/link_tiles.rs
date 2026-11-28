@@ -912,9 +912,10 @@ impl ArcadeGame for LinkTiles {
         if self.combo > 0 && self.combo_timer > 0.0 {
             let pop = 1.0 + 0.35 * (1.0 - (2.5 - self.combo_timer) / 0.18).max(0.0);
             let a = self.combo_timer.min(1.0);
-            let s = &crate::i18n::filled(S::Combo, &[self.combo + 1]);
-            text_scaled(s, field.x / 2.0 + 2.0, 44.0, 26.0 * pop, 26.0, alpha(INK, a));
-            text_scaled(s, field.x / 2.0, 42.0, 26.0 * pop, 26.0, alpha(pal::YELLOW, a));
+            crate::i18n::with_filled(S::Combo, &[self.combo + 1], |s| {
+                text_scaled(s, field.x / 2.0 + 2.0, 44.0, 26.0 * pop, 26.0, alpha(INK, a));
+                text_scaled(s, field.x / 2.0, 42.0, 26.0 * pop, 26.0, alpha(pal::YELLOW, a));
+            });
         }
         if self.notice > 0.0 {
             let line = tr(S::Reshuffled);

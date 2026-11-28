@@ -120,8 +120,8 @@ impl Pad {
         let cap = c + vec2(0.0, sink - 2.0);
         art::WORLD.disc_grad(cap.x, cap.y, r - 3.0, tint(accent, if action { 0.55 } else { 0.2 }), shade(accent, 0.7));
         art::WORLD.ellipse(cap.x - r * 0.25, cap.y - r * 0.42, r * 0.4, r * 0.16, alpha(pal::WHITE, 0.4));
-        let size = ui::fit(label, r * 0.46, r * 1.6);
-        text_pop(label, cap.x, cap.y + size * 0.32, size, pal::WHITE);
+        let (label, size) = ui::fitted(label, r * 0.46, r * 1.6);
+        text_pop(&label, cap.x, cap.y + size * 0.32, size, pal::WHITE);
     }
 }
 
@@ -222,14 +222,28 @@ impl Layout {
             }
         }
         let (fw, fh) = (size.x * k, size.y * k);
+        // A phone on its side too short for the status in the column above
+        // the stick: leave a strip beside the field for it instead.
+        let (fw, fh) = match (self.columns, &self.pad) {
+            (Some(_), Some(pad)) if pad.top() - 8.0 - (self.menu.bottom() + 12.0) < 3.0 * COMPACT_ROW + 12.0 => {
+                let k = k.min((a.w - 2.0 * (SIDE_PANEL + 16.0)) / size.x);
+                (size.x * k, size.y * k)
+            }
+            _ => (fw, fh),
+        };
         let y = if self.portrait { a.y } else { a.y + (a.h - fh) / 2.0 };
         Rect::new(a.x + (a.w - fw) / 2.0, y, fw, fh)
     }
 
-    /// Whether `p` is on the HUD (a press there is not a press on the field).
-    pub fn on_hud(&self, p: Vec2) -> bool {
+    /// Whether `p` is on the HUD (a press there is not a press on the
+    /// field). In side columns only the controls, the score and the status
+    /// panel count, so a drag or tap that strays into a column still plays.
+    pub fn on_hud(&self, p: Vec2, status: Option<Rect>) -> bool {
         match self.columns {
-            Some((l, r)) => l.contains(p) || r.contains(p),
+            Some(_) => {
+                let pill = Rect::new(self.pill.x, self.pill.y, self.pill.w.max(1.0), self.pill.h);
+                [self.menu, self.restart, self.pause, pill].iter().chain(status.as_ref()).any(|r| r.contains(p))
+            }
             None => p.y < self.hud_h,
         }
     }
@@ -245,10 +259,20 @@ impl Layout {
         // The bezel takes 6 around the field.
         let row_h = 52.0;
         if let Some((left, _)) = self.columns {
+            // In the left column above the stick: rows of 64, down to 30
+            // (name and value on one line, see `draw_stat`).
             let top = self.menu.bottom() + 12.0;
             let bottom = self.pad.as_ref().map_or(left.bottom() - 8.0, |p| p.top() - 8.0);
-            let h = (bottom - top).min(items as f32 * 64.0);
-            return (h >= items as f32 * 44.0).then(|| (Rect::new(left.x + 8.0, top, left.w - 16.0, h), true));
+            let h = (bottom - top).min(items as f32 * 64.0 + 12.0);
+            if h >= items as f32 * COMPACT_ROW + 12.0 {
+                return Some((Rect::new(left.x + 8.0, top, left.w - 16.0, h), true));
+            }
+            // A very short window: right of the field, inside the play area
+            // (the action button reaches less high than the stick).
+            let x = field.right() + 6.0 + 10.0;
+            let room = self.area.right() - x;
+            let h = items as f32 * COMPACT_ROW + 12.0;
+            return (room >= SIDE_PANEL - 12.0).then(|| (Rect::new(x, self.area.y, room.min(140.0), h), true));
         }
         if self.portrait {
             let top = field.bottom() + 6.0 + 12.0;
@@ -275,6 +299,13 @@ fn stat_name(stat: &Stat) -> &'static str {
         Stat::Goal { .. } => tr(S::Goal),
     }
 }
+
+/// Width of the status panel beside the field when the side column has no
+/// room for it.
+const SIDE_PANEL: f32 = 96.0;
+
+/// Smallest row of the status column: the name and the value side by side.
+const COMPACT_ROW: f32 = 30.0;
 
 /// Seconds left at which a countdown turns red.
 const LOW_TIME: f32 = 10.0;
@@ -315,13 +346,21 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
     let pad = if column { 0.0 } else { 10.0 };
     let (lx, room) = (c.x + pad, c.w - pad * 2.0);
     let name = stat_name(stat);
-    let label_size = ui::fit(name, size::LABEL, room);
-    let label_y = c.y + if column { 19.0 } else { 22.0 };
-    text(name, lx, label_y, label_size, ink::SOFT);
+    // A short row (a small phone on its side): the name, then the value on
+    // the same line.
+    let inline = column && c.h < 48.0;
+    let name_room = if inline { room * 0.5 - 4.0 } else { room };
+    let (name, label_size) = ui::fitted(name, size::LABEL, name_room);
+    let label_y = if inline { c.center().y + 5.0 } else { c.y + if column { 19.0 } else { 22.0 } };
+    text(&name, lx, label_y, label_size, ink::SOFT);
     // The value fills what is left under the label: up to 30 px in a
-    // column, 38 in a row.
-    let vs = (c.bottom() - label_y - if column { 8.0 } else { 18.0 }).clamp(18.0, if column { 30.0 } else { 38.0 });
-    let vy = label_y + 6.0 + vs * 0.9;
+    // column, 38 in a row; 18 beside the name.
+    let (lx, room, vs, vy) = if inline {
+        (lx + room * 0.5, room * 0.5, 18.0, c.center().y + 7.0)
+    } else {
+        let vs = (c.bottom() - label_y - if column { 8.0 } else { 18.0 }).clamp(18.0, if column { 30.0 } else { 38.0 });
+        (lx, room, vs, label_y + 6.0 + vs * 0.9)
+    };
     match *stat {
         Stat::Lives(n) => {
             let r = (vs * 0.36).min(11.0);
@@ -439,8 +478,32 @@ mod tests {
                             assert!(!panel.overlaps(&b), "{w}x{h}: panel under a button");
                         }
                         if let Some(pad) = &lay.pad {
-                            assert!(panel.bottom() <= pad.top(), "{w}x{h}: panel in the pad's reach");
+                            for (c, reach) in [(pad.stick, pad.stick_radius * 1.5), (pad.action, pad.action_radius * 1.25)] {
+                                let zone = Rect::new(c.x - reach, c.y - reach, reach * 2.0, reach * 2.0);
+                                assert!(!panel.overlaps(&zone), "{w}x{h}: panel in the pad's reach");
+                            }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_status_always_has_a_panel_on_a_phone_on_its_side() {
+        // Real phones: notch insets, a short iPhone SE, a phone under the
+        // browser's bar; three stats, with and without the pad.
+        for (w, h) in [(844.0, 390.0), (667.0, 375.0), (740.0, 300.0)] {
+            for inset in insets(w, h) {
+                for with_pad in [false, true] {
+                    let lay = Layout::new(w, h, inset, with_pad);
+                    for size in [vec2(520.0, 520.0), vec2(572.0, 484.0), vec2(600.0, 700.0), vec2(728.0, 520.0)] {
+                        let field = lay.field(size);
+                        let panel = lay.status(field, 3);
+                        assert!(panel.is_some(), "{w}x{h} {inset:?} pad {with_pad} field {size}: no status panel");
+                        let (r, _) = panel.unwrap();
+                        assert!(r.h >= 3.0 * COMPACT_ROW, "{w}x{h}: panel {r:?}");
+                        assert!(!r.overlaps(&field), "{w}x{h}: panel over the field");
                     }
                 }
             }

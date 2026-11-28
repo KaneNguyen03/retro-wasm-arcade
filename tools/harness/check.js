@@ -51,6 +51,12 @@ const VIEWPORTS = [
   // shorter than the settings sheet, which must scroll. Only the screens in
   // `only` run here.
   { name: "phone-landscape-short", width: 740, height: 300, dpr: 1, touch: true, only: ["menu", "settings"] },
+  // Phones on their side as they really are: an iPhone with its notch and
+  // home bar (insets through ?inset_*=, which headless Chromium cannot
+  // show), and a small one (iPhone SE). The pad games, whose status shares
+  // the side column with the stick, and one without the pad.
+  { name: "phone-landscape-notch", width: 844, height: 390, dpr: 1, touch: true, query: { inset_l: 47, inset_r: 47, inset_b: 21 }, only: ["tank_siege", "bomb_maze", "hook_miner"] },
+  { name: "phone-landscape-small", width: 667, height: 375, dpr: 1, touch: true, only: ["tank_siege", "bomb_maze", "hook_miner"] },
 ];
 
 // Console output that is about headless Chromium, not about the arcade.
@@ -194,7 +200,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   const d = new Driver(page, cdp, viewport);
   // Glow is pinned on (or off) with ?glow=: left to itself it would switch
   // off under the slow software renderer, and the pictures would vary.
-  const query = (extra) => ({ ...extra, seed: opts.seed, step: STEP_MS, glow: opts.glow });
+  const query = (extra) => ({ ...extra, ...(viewport.query || {}), seed: opts.seed, step: STEP_MS, glow: opts.glow });
   const audio = () => page.evaluate(() => JSON.parse(JSON.stringify(window.arcadeAudio || null)));
   const stored = (key) => page.evaluate((k) => window.localStorage.getItem("retro-wasm-arcade:" + k), key);
   // The nickname prompt (Profile, EDIT) is answered with NICKNAME.
@@ -507,6 +513,12 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("leaving by tap leaves no extra history entry", !length, "the guard entry is still current");
   });
 
+  // A viewport that skips the menu record still needs the game list.
+  if (games.length === 0) {
+    await d.open(baseUrl, query({}));
+    await d.frames(2);
+    games = (await d.state()).games;
+  }
   const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
   for (const id of opts.games || []) {
     if (games.length > 0 && !games.some((g) => g.id === id)) {

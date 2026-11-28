@@ -24,9 +24,12 @@ fn input(step: usize, field: macroquad::prelude::Vec2) -> Input {
     }
 }
 
+/// The HUD line the hub would draw for the game's status.
 fn hud(game: &dyn ArcadeGame) -> String {
+    let mut stats = Vec::new();
+    game.hud_stats(&mut stats);
     let mut out = String::new();
-    game.hud_line(&mut out);
+    super::write_line(&stats, &mut out);
     out
 }
 

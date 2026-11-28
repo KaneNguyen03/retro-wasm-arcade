@@ -678,9 +678,7 @@ impl ArcadeGame for HookMiner {
             let a = self.banner.min(1.0);
             let y = 240.0 + 60.0 * drop_in((2.0 - self.banner) / 0.35);
             label(format_args!("{} {}", tr(S::Level), self.level), |title| {
-                let mut sub = String::new();
-                fill(&mut sub, tr(S::GoalLine), &[self.target]);
-                banner(title, Some(&sub), FIELD.x / 2.0, y, FIELD.x, 64.0, GOLD, a);
+                crate::i18n::with_filled(S::GoalLine, &[self.target], |sub| banner(title, Some(sub), FIELD.x / 2.0, y, FIELD.x, 64.0, GOLD, a))
             });
         }
 

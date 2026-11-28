@@ -71,7 +71,7 @@ Defined in `src/games/mod.rs`.
 | `shake()` | Screen-shake offset in field units; normally `self.fx.offset()`. |
 | `preview_height()`, `preview(t, w)` | A small looping scene for the menu card, drawn into `(0,0)..(w, preview_height)`. A pure function of the clock `t`: it must not read or change game state. |
 | `score()`, `status()` | `Running`, `Won` or `Lost`. When the status leaves `Running` the hub banks the score and drops the end panel. |
-| `hud_stats(out)` | One to four `Stat`s, most important first: `Lives(n)` (drawn as hearts), `Time { secs, down }` (a countdown turns red in its last 10 s), `Goal { score, target }` (a bar), `Stage(S::Wave, n)`, `Count(S::Foes, n)`. The hub draws them large in the status panel beside or under the field, or as one line in the HUD bar when there is no room (`hud_line`, provided, at most 48 characters). Names are `S::` keys from `src/i18n.rs`. |
+| `hud_stats(out)` | One to four `Stat`s, most important first: `Lives(n)` (drawn as hearts), `Time { secs, down }` (a countdown turns red in its last 10 s), `Goal { score, target }` (a bar), `Stage(S::Wave, n)`, `Count(S::Foes, n)`. The hub draws them large in the status panel beside or under the field, or as one line in the HUD bar when there is no room (`games::write_line`, at most 48 characters). Names are `S::` keys from `src/i18n.rs`. |
 | `end_reason(out)` | Once the run is over, one line saying why, in the current language: `fill(out, tr(S::WhyTimeUp), &[score, target])`. Shown under the results headline. Nothing while running. |
 | `probe(out)` | Optional test hook: a compact text picture of the state for the game's scripted player. Default: nothing. |
 

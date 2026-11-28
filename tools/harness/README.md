@@ -29,6 +29,8 @@ For each viewport, in a fresh browser profile:
 | `phone-landscape` | 844x390 | 1 | touch |
 | `tablet-portrait` | 768x1024 | 1 | touch |
 | `phone-landscape-short` | 740x300 | 1 | touch; only `menu` and `settings` (a phone on its side under the browser's bar, where the settings sheet scrolls) |
+| `phone-landscape-notch` | 844x390 | 1 | touch, safe-area insets 47 left and right, 21 bottom (`?inset_l=` …); only Tank Siege, Bomb Maze, Hook Miner |
+| `phone-landscape-small` | 667x375 | 1 | touch; only Tank Siege, Bomb Maze, Hook Miner (iPhone SE on its side) |
 
 Software rendering time grows with the pixel count (the menu at 390x844 draws
 about 6 times slower at pixel ratio 2 than at 1), so only the phone in
