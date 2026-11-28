@@ -194,7 +194,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   const d = new Driver(page, cdp, viewport);
   // Glow is pinned on (or off) with ?glow=: left to itself it would switch
   // off under the slow software renderer, and the pictures would vary.
-  const query = (extra) => ({ ...extra, seed: opts.seed, step: STEP_MS, glow: opts.glow });
+  // api=none: the arcade with no server (web/arcade_net.js names the live
+  // API, which the check must never call).
+  const query = (extra) => ({ ...extra, seed: opts.seed, step: STEP_MS, glow: opts.glow, api: "none" });
   const audio = () => page.evaluate(() => JSON.parse(JSON.stringify(window.arcadeAudio || null)));
   const stored = (key) => page.evaluate((k) => window.localStorage.getItem("retro-wasm-arcade:" + k), key);
   // The nickname prompt (Profile, EDIT) is answered with NICKNAME.
