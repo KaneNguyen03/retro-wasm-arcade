@@ -1,0 +1,276 @@
+//! Property tests: thousands of seeded games, checked against an oracle
+//! written separately from the engine (sorted ranks rather than bit sets,
+//! and the chop table spelled out as a list).
+//!
+//! - every move the engine offers is accepted, and the oracle agrees it is
+//!   legal;
+//! - every move the engine refuses is illegal by the oracle, and every
+//!   move it accepts is legal by the oracle;
+//! - every accepted play has an offered move of the same kind, length and
+//!   top card (the offered list is complete);
+//! - no card is lost or duplicated, turns only go to players still in, and
+//!   every hand ends with all four players ranked.
+
+use cards::bot::{self, Level};
+use cards::card::FULL_DECK;
+use cards::tien_len::{Kind, Move, Refusal, Rules, Table, SEATS};
+use cards::{Card, CardSet, Rng};
+
+/// (kind, number of ranks, top card) by the oracle.
+type Shape = (Kind, u8, Card);
+
+fn oracle_shape(cards: CardSet) -> Option<Shape> {
+    let mut cs: Vec<Card> = cards.iter().collect();
+    cs.sort();
+    let n = cs.len();
+    if n == 0 {
+        return None;
+    }
+    let top = *cs.last().unwrap();
+    let ranks: Vec<u8> = cs.iter().map(|c| c.0 / 4).collect();
+    if ranks.iter().all(|&r| r == ranks[0]) {
+        let kind = match n {
+            1 => Kind::Single,
+            2 => Kind::Pair,
+            3 => Kind::Triple,
+            4 => Kind::Quad,
+            _ => return None,
+        };
+        return Some((kind, 1, top));
+    }
+    if ranks.contains(&12) {
+        return None;
+    }
+    let mut distinct = ranks.clone();
+    distinct.dedup();
+    let consecutive = distinct.windows(2).all(|w| w[1] == w[0] + 1);
+    if !consecutive {
+        return None;
+    }
+    if n >= 3 && distinct.len() == n {
+        return Some((Kind::Straight, n as u8, top));
+    }
+    let twice = distinct.iter().all(|r| ranks.iter().filter(|x| *x == r).count() == 2);
+    if n >= 6 && twice && distinct.len() * 2 == n {
+        return Some((Kind::Pairs, distinct.len() as u8, top));
+    }
+    None
+}
+
+fn oracle_beats(new: Shape, old: Shape) -> bool {
+    if new.0 == old.0 && new.1 == old.1 {
+        return new.2 > old.2;
+    }
+    let old_two = old.2 .0 / 4 == 12;
+    // The chop table of docs/cards.md, row by row.
+    let pairs = |n: u8| new.0 == Kind::Pairs && new.1 >= n;
+    let quad = new.0 == Kind::Quad;
+    match old.0 {
+        Kind::Single if old_two => pairs(3) || quad,
+        Kind::Pair if old_two => pairs(4) || quad,
+        Kind::Pairs if old.1 == 3 => quad || pairs(4),
+        Kind::Quad => pairs(4),
+        Kind::Pairs => pairs(old.1 + 1),
+        _ => false,
+    }
+}
+
+fn oracle_legal(t: &Table, seat: u8, mv: Move) -> bool {
+    if t.finish.len() >= SEATS || seat != t.turn {
+        return false;
+    }
+    match mv {
+        Move::Pass => t.trick.is_some(),
+        Move::Play(cards) => {
+            if cards.is_empty() || cards.iter().any(|c| !t.hands[seat as usize].contains(c)) {
+                return false;
+            }
+            let Some(shape) = oracle_shape(cards) else { return false };
+            if t.must_include.is_some_and(|c| !cards.contains(c)) {
+                return false;
+            }
+            match t.trick {
+                None => true,
+                Some(tr) => oracle_beats(shape, (tr.combo.kind, tr.combo.len, tr.combo.top)),
+            }
+        }
+    }
+}
+
+/// A random set of cards, biased towards things that might be combinations:
+/// some cards of one rank, runs, runs of pairs, or anything.
+fn candidate(hand: CardSet, rng: &mut Rng) -> CardSet {
+    let cards: Vec<Card> = hand.iter().collect();
+    if cards.is_empty() {
+        return CardSet::EMPTY;
+    }
+    let pick = |rng: &mut Rng| cards[rng.below(cards.len())];
+    match rng.below(5) {
+        0 => {
+            let c = pick(rng);
+            let same = hand.of_rank(c.rank());
+            same.iter().filter(|_| rng.chance(0.7)).fold(CardSet::EMPTY.with(c), CardSet::with)
+        }
+        1 | 2 => {
+            // A run from a random card, one or two per rank.
+            let start = pick(rng).rank().0;
+            let len = 3 + rng.below(6) as u8;
+            let per = 1 + rng.below(2);
+            let mut s = CardSet::EMPTY;
+            for r in start..(start + len).min(13) {
+                for c in hand.of_rank(cards::Rank(r)).iter().take(per) {
+                    s = s.with(c);
+                }
+            }
+            s
+        }
+        3 => {
+            let n = 1 + rng.below(6);
+            (0..n).fold(CardSet::EMPTY, |s, _| s.with(pick(rng)))
+        }
+        _ => CardSet::EMPTY.with(pick(rng)),
+    }
+}
+
+fn shape_of(m: Move) -> Option<Shape> {
+    match m {
+        Move::Play(p) => oracle_shape(p),
+        Move::Pass => None,
+    }
+}
+
+fn check_invariants(t: &Table) {
+    let mut seen = t.played;
+    for h in &t.hands {
+        assert!(h.intersect(seen).is_empty(), "a card is in two places");
+        seen = seen.union(*h);
+    }
+    assert_eq!(seen, FULL_DECK, "a card went missing");
+    if t.is_over() {
+        let mut f = t.finish.clone();
+        f.sort();
+        assert_eq!(f, [0, 1, 2, 3], "every player is ranked once");
+    } else {
+        assert!(!t.is_out(t.turn), "the turn went to a player who is out");
+        assert!(!t.hands[t.turn as usize].is_empty());
+    }
+}
+
+#[test]
+fn offered_moves_are_accepted_and_refusals_agree_with_the_oracle() {
+    let mut checked = 0u32;
+    for seed in 0..1500u64 {
+        let rules = Rules { instant_wins: seed % 3 != 0 };
+        let mut t = Table::deal(seed, rules);
+        let mut rng = Rng::new(seed ^ 0xC0FFEE);
+        let mut moves = 0;
+        while !t.is_over() {
+            check_invariants(&t);
+            let seat = t.turn;
+            let offered = t.legal_moves(seat);
+            assert!(!offered.is_empty(), "seed {seed}: no move offered");
+            for &m in &offered {
+                assert_eq!(t.check(seat, m), Ok(()), "seed {seed}: offered {m:?} refused");
+                assert!(oracle_legal(&t, seat, m), "seed {seed}: offered {m:?} is illegal");
+            }
+            // Random candidates from the player's hand and from others.
+            for k in 0..24 {
+                let from = if k % 6 == 5 { (seat + 1 + rng.below(3) as u8) % 4 } else { seat };
+                let mv = if k == 0 { Move::Pass } else { Move::Play(candidate(t.hands[from as usize], &mut rng)) };
+                let who = if k == 23 { (seat + 1) % 4 } else { seat };
+                let engine = t.check(who, mv);
+                assert_eq!(engine.is_ok(), oracle_legal(&t, who, mv), "seed {seed}: {mv:?} by {who}: {engine:?}");
+                if engine.is_ok() {
+                    if let Some(shape) = shape_of(mv) {
+                        assert!(
+                            offered.iter().any(|&o| shape_of(o) == Some(shape)),
+                            "seed {seed}: accepted {mv:?} has no offered move of its shape"
+                        );
+                    }
+                }
+                checked += 1;
+            }
+            // Mostly the bots' choices, sometimes a random offered move.
+            let mv = if rng.chance(0.4) {
+                offered[rng.below(offered.len())]
+            } else {
+                // Easy and Normal: Hard is slower and has its own test below.
+                bot::choose(&t, seat, Level::ALL[rng.below(2)], &mut rng)
+            };
+            assert!(offered.contains(&mv) || t.check(seat, mv).is_ok());
+            t.apply(seat, mv).unwrap();
+            moves += 1;
+            assert!(moves < 400, "seed {seed}: the hand does not end");
+        }
+        check_invariants(&t);
+    }
+    assert!(checked > 100_000, "{checked}");
+}
+
+#[test]
+fn a_refused_move_changes_nothing() {
+    for seed in 0..200u64 {
+        let mut t = Table::deal(seed, Rules::default());
+        let mut rng = Rng::new(seed);
+        while !t.is_over() {
+            let seat = t.turn;
+            let mv = Move::Play(candidate(t.hands[seat as usize], &mut rng));
+            let before = t.clone();
+            if t.apply(seat, mv).is_err() {
+                assert_eq!(format!("{before:?}"), format!("{t:?}"));
+                let m = bot::choose(&t, seat, Level::Normal, &mut rng);
+                t.apply(seat, m).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn every_bot_level_finishes_every_hand_legally() {
+    for seed in 0..200u64 {
+        for level in Level::ALL {
+            if level == Level::Hard && seed >= 40 {
+                continue;
+            }
+            let mut t = Table::deal(seed, Rules::default());
+            let mut rng = Rng::new(seed);
+            let mut n = 0;
+            while !t.is_over() {
+                let m = bot::choose(&t, t.turn, level, &mut rng);
+                assert_eq!(t.check(t.turn, m), Ok(()), "seed {seed} {level:?}");
+                t.apply(t.turn, m).unwrap();
+                n += 1;
+                assert!(n < 300);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_deal_spreads_the_three_of_spades_evenly() {
+    let mut first = [0u32; 4];
+    for seed in 0..4000u64 {
+        let t = Table::deal(seed, Rules { instant_wins: false });
+        first[t.turn as usize] += 1;
+        assert!(t.hands[t.turn as usize].contains(Card(0)));
+    }
+    assert!(first.iter().all(|&n| (850..1150).contains(&n)), "{first:?}");
+}
+
+#[test]
+fn instant_wins_are_rare_and_the_winner_is_placed_first() {
+    let mut wins = 0;
+    for seed in 0..4000u64 {
+        let t = Table::deal(seed, Rules::default());
+        if let Some((s, _)) = t.instant {
+            wins += 1;
+            assert_eq!(t.finish, [s]);
+            assert_ne!(t.turn, s);
+            assert_eq!(t.must_include, t.hands[t.turn as usize].lowest());
+        }
+    }
+    // Six pairs is by far the most common; a few percent of deals.
+    assert!(wins < 4000 / 10, "{wins} instant wins in 4000 deals");
+    let t = Table::deal(3, Rules::default());
+    assert_eq!(t.check((t.turn + 1) % 4, Move::Pass), Err(Refusal::NotYourTurn));
+}

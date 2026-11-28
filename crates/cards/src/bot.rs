@@ -1,0 +1,454 @@
+//! Computer players for Tiến lên, at three levels.
+//!
+//! - **Easy** plays the lowest card that works, often passes, and never
+//!   saves a 2 or a bomb for later on purpose.
+//! - **Normal** splits its hand into a plan of combinations (straights,
+//!   runs of pairs, sets) and plays to keep that plan intact: it sheds low
+//!   cards first, passes rather than break a pair or spend a 2 early, chops
+//!   a 2 when it can, and blocks a player about to go out.
+//! - **Hard** plays like Normal and also counts cards: it knows which plays
+//!   nobody can still beat, keeps those for the end, and runs out its hand
+//!   when every play but the last is unbeatable.
+//!
+//! Every choice is a pure function of the table, the seat and the [`Rng`],
+//! so a seeded game repeats. A choice takes well under a millisecond
+//! natively.
+
+use crate::card::{Card, CardSet, Rank};
+use crate::rng::Rng;
+use crate::tien_len::{classify, plays, Combo, Kind, Move, Table, SEATS};
+use alloc::vec::Vec;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Level {
+    Easy,
+    Normal,
+    Hard,
+}
+
+impl Level {
+    pub const ALL: [Level; 3] = [Level::Easy, Level::Normal, Level::Hard];
+}
+
+/// Picks a move for `seat`, whose turn it must be. Always a legal move.
+pub fn choose(t: &Table, seat: u8, level: Level, rng: &mut Rng) -> Move {
+    let moves = t.legal_moves(seat);
+    if moves.is_empty() {
+        return Move::Pass;
+    }
+    let pick = match level {
+        Level::Easy => easy(t, seat, &moves, rng),
+        Level::Normal => planned(t, seat, &moves, None),
+        Level::Hard => hard(t, seat, &moves, rng),
+    };
+    debug_assert!(t.check(seat, pick).is_ok());
+    pick
+}
+
+fn combo(p: CardSet) -> Combo {
+    classify(p).expect("plays are combinations")
+}
+
+fn is_control(c: Combo) -> bool {
+    c.is_twos() || c.is_bomb()
+}
+
+fn easy(t: &Table, seat: u8, moves: &[Move], rng: &mut Rng) -> Move {
+    let hand = t.hands[seat as usize];
+    let mut ps: Vec<CardSet> = moves.iter().filter_map(|m| if let Move::Play(p) = m { Some(*p) } else { None }).collect();
+    if t.trick.is_none() {
+        let low = hand.lowest().expect("a player to move has cards");
+        let with_low: Vec<CardSet> = ps.iter().copied().filter(|p| p.contains(low)).collect();
+        if rng.chance(0.5) || with_low.len() == 1 {
+            return Move::Play(CardSet::EMPTY.with(low));
+        }
+        return Move::Play(with_low[rng.below(with_low.len())]);
+    }
+    if hand.len() > 3 {
+        ps.retain(|p| !is_control(combo(*p)));
+    }
+    if ps.is_empty() || rng.chance(0.25) {
+        return Move::Pass;
+    }
+    ps.sort_by_key(|p| combo(*p).top);
+    Move::Play(ps[0])
+}
+
+/// What the cards a player cannot see could still play, for card counting:
+/// the highest top card for every kind and length of combination in them.
+pub struct Threats {
+    best: Vec<Combo>,
+}
+
+impl Threats {
+    pub fn of(unseen: CardSet) -> Threats {
+        let mut best: Vec<Combo> = Vec::new();
+        for p in plays(unseen) {
+            let c = combo(p);
+            match best.iter_mut().find(|b| b.kind == c.kind && b.len == c.len) {
+                Some(b) if b.top < c.top => b.top = c.top,
+                Some(_) => {}
+                None => best.push(c),
+            }
+        }
+        Threats { best }
+    }
+
+    /// True when nothing in the unseen cards beats `c`.
+    pub fn boss(&self, c: Combo) -> bool {
+        !self.best.iter().any(|&b| crate::tien_len::beats(b, c))
+    }
+}
+
+/// How costly a group is to keep in hand: about one turn, less for
+/// controls (2s, bombs, and with card counting, plays no one can beat),
+/// more for low singles and pairs that will be hard to get rid of.
+fn group_cost(c: Combo, threats: Option<&Threats>) -> f32 {
+    if is_control(c) || threats.is_some_and(|th| th.boss(c)) {
+        return 0.25;
+    }
+    let low = 1.0 - c.top.rank().0 as f32 / 11.0;
+    match c.kind {
+        Kind::Single => 1.0 + 0.6 * low,
+        Kind::Pair => 1.0 + 0.35 * low,
+        Kind::Triple => 1.0 + 0.2 * low,
+        _ => 1.0 + 0.1 * low,
+    }
+}
+
+/// The ranks present in `hand`, counted.
+fn counts(hand: CardSet) -> [u8; 13] {
+    let mut n = [0u8; 13];
+    for c in hand {
+        n[c.rank().0 as usize] += 1;
+    }
+    n
+}
+
+/// Takes the longest run (at least three ranks, no 2s) in which every rank
+/// has at least `k` cards, using the lowest `k` cards of each rank.
+fn take_run(hand: &mut CardSet, k: u8, groups: &mut Vec<CardSet>) -> bool {
+    let n = counts(*hand);
+    let mut best = (0usize, 0usize);
+    let mut start = 0;
+    for r in 0..=12usize {
+        if r == 12 || n[r] < k {
+            if r - start > best.1 - best.0 {
+                best = (start, r);
+            }
+            start = r + 1;
+        }
+    }
+    if best.1 - best.0 < 3 {
+        return false;
+    }
+    let mut g = CardSet::EMPTY;
+    for r in best.0..best.1 {
+        for c in hand.of_rank(Rank(r as u8)).iter().take(k as usize) {
+            g = g.with(c);
+        }
+    }
+    *hand = hand.minus(g);
+    groups.push(g);
+    true
+}
+
+fn take_sets(hand: CardSet, groups: &mut Vec<CardSet>) {
+    for r in 0..13u8 {
+        let of = hand.of_rank(Rank(r));
+        if !of.is_empty() {
+            groups.push(of);
+        }
+    }
+}
+
+/// Splits a hand into combinations to play one per turn, choosing among a
+/// few greedy splits the one that is cheapest to play out.
+pub fn plan(hand: CardSet, threats: Option<&Threats>) -> (Vec<CardSet>, f32) {
+    let mut best: Option<(Vec<CardSet>, f32)> = None;
+    for strategy in 0..4 {
+        let mut rest = hand;
+        let mut groups = Vec::new();
+        match strategy {
+            0 => {}
+            1 => {
+                while take_run(&mut rest, 2, &mut groups) {}
+                while take_run(&mut rest, 1, &mut groups) {}
+            }
+            2 => while take_run(&mut rest, 1, &mut groups) {},
+            _ => {
+                // Straights only through ranks that are not pairs.
+                let n = counts(rest);
+                let lone = rest.iter().filter(|c| n[c.rank().0 as usize] != 2).fold(CardSet::EMPTY, CardSet::with);
+                let mut l = lone;
+                while take_run(&mut l, 1, &mut groups) {}
+                rest = rest.minus(lone).union(l);
+            }
+        }
+        take_sets(rest, &mut groups);
+        let cost: f32 = groups.iter().map(|g| group_cost(combo(*g), threats)).sum();
+        if best.as_ref().is_none_or(|b| cost < b.1) {
+            best = Some((groups, cost));
+        }
+    }
+    best.expect("four strategies")
+}
+
+fn cost(hand: CardSet, threats: Option<&Threats>) -> f32 {
+    if hand.is_empty() {
+        -10.0
+    } else {
+        plan(hand, threats).1
+    }
+}
+
+fn planned(t: &Table, seat: u8, moves: &[Move], threats: Option<&Threats>) -> Move {
+    let mut scored = Vec::new();
+    if let Some(m) = scored_moves(t, seat, moves, threats, &mut scored) {
+        return m;
+    }
+    scored[0].1
+}
+
+/// How many moves Hard looks ahead at, and how many deals it imagines.
+const HARD_CANDIDATES: usize = 4;
+const HARD_ROLLOUTS: usize = 12;
+/// Plies an imagined deal is played before its outcome is guessed.
+const HARD_DEPTH: usize = 20;
+
+/// Hard: the Normal heuristic with card counting proposes a few moves; each
+/// is tried in a dozen imagined deals of the unseen cards (the same deals
+/// for every move), played out by Normal bots, and the move with the best
+/// average place for this seat is chosen.
+fn hard(t: &Table, seat: u8, moves: &[Move], rng: &mut Rng) -> Move {
+    let threats = Threats::of(t.unseen(seat));
+    let mut scored = Vec::new();
+    if let Some(m) = scored_moves(t, seat, moves, Some(&threats), &mut scored) {
+        return m;
+    }
+    if scored.len() == 1 {
+        return scored[0].1;
+    }
+    let candidates: Vec<(f32, Move)> = scored.iter().take(HARD_CANDIDATES).copied().collect();
+    let mut totals = alloc::vec![0f32; candidates.len()];
+    let unseen = t.unseen(seat);
+    for _ in 0..HARD_ROLLOUTS {
+        let world = imagine(t, seat, unseen, rng);
+        for (i, &(_, m)) in candidates.iter().enumerate() {
+            totals[i] += rollout(&world, seat, m);
+        }
+    }
+    let mut best = 0;
+    for i in 1..candidates.len() {
+        // Ties keep the heuristic's order.
+        if totals[i] < totals[best] - 1e-3 {
+            best = i;
+        }
+    }
+    candidates[best].1
+}
+
+/// The table with the unseen cards dealt again at random among the other
+/// players still in, each keeping their number of cards.
+fn imagine(t: &Table, seat: u8, unseen: CardSet, rng: &mut Rng) -> Table {
+    let mut pool: Vec<Card> = unseen.iter().collect();
+    rng.shuffle(&mut pool);
+    let mut w = t.clone();
+    let mut at = 0;
+    for s in 0..SEATS as u8 {
+        if s == seat || t.is_out(s) {
+            continue;
+        }
+        let n = t.cards_left(s);
+        w.hands[s as usize] = pool[at..at + n].iter().fold(CardSet::EMPTY, |h, &c| h.with(c));
+        at += n;
+    }
+    w
+}
+
+/// Plays `first` for `seat`, then Normal for everyone until `seat` is
+/// placed or `HARD_DEPTH` plies have passed; returns its (guessed) place.
+fn rollout(world: &Table, seat: u8, first: Move) -> f32 {
+    let mut w = world.clone();
+    if w.apply(seat, first).is_err() {
+        return 9.0;
+    }
+    let mut depth = 0;
+    while w.place(seat).is_none() && !w.is_over() && depth < HARD_DEPTH {
+        let s = w.turn;
+        let moves = w.legal_moves(s);
+        let m = planned(&w, s, &moves, None);
+        if w.apply(s, m).is_err() {
+            break;
+        }
+        depth += 1;
+    }
+    match w.place(seat) {
+        Some(p) => p as f32,
+        None => {
+            // Cut off: guess the place from how far each player is from
+            // going out, by the cost of their plans.
+            let mine = plan(w.hands[seat as usize], None).1;
+            let ahead = (0..SEATS as u8)
+                .filter(|&s| s != seat && !w.is_out(s))
+                .filter(|&s| plan(w.hands[s as usize], None).1 < mine)
+                .count();
+            (w.finish.len() + ahead + 1) as f32 + 0.25
+        }
+    }
+}
+
+/// Scores every move by the plan heuristic into `out`, best first, or
+/// returns a move decided outright.
+fn scored_moves(t: &Table, seat: u8, moves: &[Move], threats: Option<&Threats>, out: &mut Vec<(f32, Move)>) -> Option<Move> {
+    let hand = t.hands[seat as usize];
+    let others = (0..SEATS as u8).filter(|&s| s != seat && !t.is_out(s));
+    let short = others.map(|s| t.cards_left(s)).min().unwrap_or(13);
+    let leading = t.trick.is_none();
+    let (my_plan, base) = plan(hand, threats);
+    let urgent = short <= 2 || my_plan.len() <= 2;
+
+    // Hard: when every group but one is unbeatable, play those first and
+    // finish with the last.
+    if let (Some(th), true) = (threats, leading) {
+        let weak: Vec<&CardSet> = my_plan.iter().filter(|g| !th.boss(combo(**g))).collect();
+        if weak.len() <= 1 && my_plan.len() > 1 {
+            if let Some(g) = my_plan.iter().find(|g| th.boss(combo(**g))) {
+                if t.check(seat, Move::Play(*g)).is_ok() {
+                    return Some(Move::Play(*g));
+                }
+            }
+        }
+    }
+
+    for &m in moves {
+        let score = match m {
+            Move::Pass => {
+                let mut s = base;
+                if short <= 2 {
+                    // Someone is about to go out: block if at all possible.
+                    s += 1.5;
+                }
+                if short <= 1 {
+                    s += 1.5;
+                }
+                s
+            }
+            Move::Play(p) => {
+                let c = combo(p);
+                let rest = hand.minus(p);
+                let mut s = cost(rest, threats) + 0.02 * c.top.rank().0 as f32;
+                if is_control(c) && !rest.is_empty() && !urgent {
+                    s += if t.trick.is_some_and(|tr| tr.combo.is_twos()) && c.is_bomb() { -0.4 } else { 0.9 };
+                }
+                if !rest.is_empty() {
+                    let open = |k: Kind| c.kind == k && threats.is_none_or(|th| !th.boss(c));
+                    if short == 1 && open(Kind::Single) {
+                        // A low single would let the last card out: go high.
+                        s += 2.0 - 0.15 * c.top.rank().0 as f32;
+                    }
+                    if leading && short == 2 && open(Kind::Pair) {
+                        s += 1.0;
+                    }
+                }
+                s
+            }
+        };
+        out.push((score, m));
+    }
+    // Best score first; between equal scores, the lower top card.
+    let top = |m: &Move| match m {
+        Move::Play(p) => combo(*p).top,
+        Move::Pass => Card(254),
+    };
+    out.sort_by(|a, b| {
+        let q = |x: f32| (x * 1000.0 + 0.5) as i64;
+        q(a.0).cmp(&q(b.0)).then(top(&a.1).cmp(&top(&b.1)))
+    });
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tien_len::Rules;
+
+    fn set(s: &str) -> CardSet {
+        CardSet::parse(s).unwrap()
+    }
+
+    fn table(hands: [&str; 4], starter: Option<u8>) -> Table {
+        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules { instant_wins: false })
+    }
+
+    #[test]
+    fn a_plan_keeps_straights_and_pairs_together() {
+        let (groups, _) = plan(set("3s 4d 5h 6c 9s 9h Kd"), None);
+        assert!(groups.contains(&set("3s 4d 5h 6c")), "{groups:?}");
+        assert!(groups.contains(&set("9s 9h")), "{groups:?}");
+        assert_eq!(groups.len(), 3);
+        let (groups, _) = plan(set("5s 5h 6d 6c 7s 7h 2h"), None);
+        assert!(groups.contains(&set("5s 5h 6d 6c 7s 7h")), "{groups:?}");
+    }
+
+    #[test]
+    fn every_level_plays_the_only_move_when_there_is_one() {
+        for level in Level::ALL {
+            let t = table(["3s", "4s 5s", "6s 7s", "8s 9s"], None);
+            assert_eq!(choose(&t, 0, level, &mut Rng::new(1)), Move::Play(set("3s")), "{level:?}");
+        }
+    }
+
+    #[test]
+    fn normal_does_not_break_a_pair_for_a_single_early() {
+        // Seat 1 holds 9s 9h and low cards; on a 5 it should pass rather than
+        // split the nines (it has no single above 5).
+        let mut t = table(["3s 5d Qs Kd 4h 6h 7h 8h", "9s 9h 3c 4c Jd Js 10c 10h", "3d 4d 6d 7d", "3h 4s 6s 7s"], Some(0));
+        t.apply(0, Move::Play(set("5d"))).unwrap();
+        assert_eq!(choose(&t, 1, Level::Normal, &mut Rng::new(1)), Move::Pass);
+    }
+
+    #[test]
+    fn normal_blocks_a_player_with_one_card() {
+        let mut t = table(["3s 5d 6c Qs Kd 2h", "9s 9h 3c Ad 8c", "Jd", "Jh 4s 7s"], Some(0));
+        t.apply(0, Move::Play(set("5d"))).unwrap();
+        // Seat 1 must not pass: seat 2 holds one card.
+        let m = choose(&t, 1, Level::Normal, &mut Rng::new(1));
+        assert!(matches!(m, Move::Play(p) if combo(p).top >= Card::parse("Jh").unwrap()), "{m:?}");
+    }
+
+    #[test]
+    fn bots_chop_a_two_with_a_bomb() {
+        let mut t = table(["3s 2h 5d", "9s 9h 9d 9c 4s 6s", "Jd Qd", "Jh Qh"], Some(0));
+        t.apply(0, Move::Play(set("2h"))).unwrap();
+        for level in [Level::Normal, Level::Hard] {
+            assert_eq!(choose(&t, 1, level, &mut Rng::new(1)), Move::Play(set("9s 9h 9d 9c")), "{level:?}");
+        }
+    }
+
+    #[test]
+    fn hard_runs_out_with_unbeatable_plays_first() {
+        // Seat 0: 2h is unbeatable (no bombs out), then the 4 finishes.
+        let t = table(["4c 2h", "3s 5s 7s 9s", "3d 5d 7d 9d", "3h 5h 7h 9h"], Some(0));
+        assert_eq!(choose(&t, 0, Level::Hard, &mut Rng::new(1)), Move::Play(set("2h")));
+    }
+
+    #[test]
+    fn choices_repeat_under_a_seed() {
+        for seed in 0..5 {
+            let play = |seed| {
+                let mut t = Table::deal(seed, Rules::default());
+                let mut rng = Rng::new(seed);
+                let mut log = Vec::new();
+                while !t.is_over() {
+                    let s = t.turn;
+                    let m = choose(&t, s, Level::ALL[s as usize % 3], &mut rng);
+                    t.apply(s, m).unwrap();
+                    log.push(m);
+                }
+                (log, t.finish.clone())
+            };
+            assert_eq!(play(seed), play(seed));
+        }
+    }
+}
