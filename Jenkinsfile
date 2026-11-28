@@ -57,8 +57,13 @@ pipeline {
     // once per agent with scripts/install-security-tools.sh; until then those
     // checks print SKIPPED and the build goes on. A finding fails the build,
     // so nothing with a known high or critical advisory or a leaked secret
-    // reaches Deploy.
+    // reaches Deploy. SECURITY_HISTORY=1: Jenkins builds main itself, where
+    // a branch has no commits of its own, so the secret scan reads every
+    // commit (a few seconds), and one added and later removed is found.
     stage('Security') {
+      environment {
+        SECURITY_HISTORY = '1'
+      }
       steps {
         sh 'scripts/check.sh --only security --skip-missing'
       }

@@ -36,8 +36,8 @@ Jenkins runs that step (stage `Security`) before anything is deployed:
 | Rust crates | `cargo deny check advisories` (RustSec database; `deny.toml`) | any advisory or yanked crate in `Cargo.lock` not listed in `deny.toml` with a reason |
 | Node packages | `npm audit --omit=dev --audit-level=high` for every committed `package-lock.json` (`tools/harness`, `server/`) | a high or critical advisory in production dependencies; dev-only advisories are printed |
 | Lockfiles | git | a `package.json` without its `package-lock.json`, or no `Cargo.lock` |
-| Script origins | grep | a `<script>`/`<link>` in `web/` from another origin, or a host in `web/` code outside the allow-list in `scripts/security.sh` |
-| Secrets | gitleaks (`.gitleaks.toml`) | a secret-looking string in the files git would commit, or in the branch's commits since `origin/main` (`--history`: every commit) |
+| Script origins | grep | a `<script>`/`<link>` in `web/` from another origin, or a host in `web/` code (outside comments) that is not one of the exact hosts listed in `scripts/security.sh`. No wildcards: when the Worker gets its address, that one host is added in a reviewed commit |
+| Secrets | gitleaks (`.gitleaks.toml`) | a secret-looking string in the files git would commit, lockfiles included, or in the branch's commits since `origin/main`. With no branch commits (Jenkins builds `main` itself), or with `--history` / `SECURITY_HISTORY=1` (set in the Jenkinsfile), every commit is scanned |
 
 `scripts/guardrails.sh` (the lint step) also scans for secret-looking
 strings with no extra tool: cloud and API keys, tokens, JSON Web Tokens and
@@ -72,8 +72,15 @@ publishes no checksums for its binaries.
 - **An advisory with no fix** goes in `deny.toml` `ignore` with the reason it
   cannot be reached and a date to look again. Today: RUSTSEC-2025-0035,
   soundness issues in `macroquad` (the engine), no fixed version.
-- **A test fixture that looks like a secret** goes in a `test/fixtures/`
-  folder, or its line gets `guardrails:allow`; both scanners honour these.
+- **A test fixture that looks like a secret** gets `guardrails:allow` on
+  its line, which both scanners honour. gitleaks also skips folders named
+  `test/fixtures/` or `tests/fixtures/`; `scripts/guardrails.sh` does not,
+  so a fixture there still needs the marker to pass the lint step.
+- **Lockfiles are scanned.** gitleaks' built-in config skips every
+  `Cargo.lock` and `package-lock.json` by name, so `scripts/security.sh`
+  copies them in under other names for the tree scan and feeds their
+  changes in history through `gitleaks stdin`. Only npm integrity hashes
+  and Cargo checksums are exempt, by the exact shape of the line.
 - **A real secret is never an exception.** If one reaches a commit, rotate
   it (it is public from the moment it is pushed), then remove it.
 

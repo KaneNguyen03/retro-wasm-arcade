@@ -45,9 +45,12 @@ write() {
 
 commit() { git -C "$REPO" add -A && git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -q -m "$1"; }
 
-# expect <pass|fail> "<what>" <check>: runs security.sh --only <check>.
+# expect <pass|fail> "<what>" <check> [<text>]: runs security.sh --only
+# <check>. With <text>, a failure counts only when the output names it (an
+# advisory id, a rule): a check that fails for another reason, such as no
+# network, does not pass the case.
 expect() {
-  local want="$1" what="$2" check="$3" out status got
+  local want="$1" what="$2" check="$3" must="${4:-}" out status got
   out="$(SECURITY_BASE=main bash "$REPO/scripts/security.sh" --only "$check" 2>&1)"
   status=$?
   case $status in 0) got=pass ;; 77) got=skipped ;; *) got=fail ;; esac
@@ -55,6 +58,10 @@ expect() {
     skipped+=("$what (its tool is not installed)")
   elif [[ $got != "$want" ]]; then
     echo "  x security self-test: $what: expected $want, got $got"
+    sed 's/^/      | /' <<<"$out"
+    failures=$((failures + 1))
+  elif [[ $got == fail && -n "$must" ]] && ! grep -qF -e "$must" <<<"$out"; then
+    echo "  x security self-test: $what: failed, but not because of $must"
     sed 's/^/      | /' <<<"$out"
     failures=$((failures + 1))
   fi
@@ -72,12 +79,12 @@ expect pass "a clean tree" secrets
 
 new_repo
 write server/src/config.ts "export const token = \"$FAKE_GITHUB\";"
-expect fail "a GitHub token in the tree, not committed" secrets
+expect fail "a GitHub token in the tree, not committed" secrets github-pat
 
 new_repo
 write deploy/env.sh "export AWS_ACCESS_KEY_ID=$FAKE_AWS_ID"
 commit "add env"
-expect fail "an AWS key committed on the branch" secrets
+expect fail "an AWS key committed on the branch" secrets aws-access-token
 
 new_repo
 git -C "$REPO" checkout -q -b feature
@@ -85,7 +92,35 @@ write server/src/config.ts "export const token = \"$FAKE_GITHUB\";"
 commit "add token"
 rm "$REPO/server/src/config.ts"
 commit "remove token"
-expect fail "a token committed on the branch, then deleted" secrets
+expect fail "a token committed on the branch, then deleted" secrets github-pat
+
+# Jenkins builds main itself: the branch has no commits of its own, so every
+# commit is scanned.
+new_repo
+write server/src/config.ts "export const token = \"$FAKE_GITHUB\";"
+commit "add token on main"
+rm "$REPO/server/src/config.ts"
+commit "remove token on main"
+expect fail "a token added then removed on main itself" secrets github-pat
+
+new_repo
+write tools/harness/package-lock.json "{\"packages\": {\"node_modules/x\": {\"resolved\": \"https://registry.npmjs.org/x/-/x-1.0.0.tgz?token=$FAKE_GITHUB\"}}}"
+expect fail "a token in a lockfile's resolved URL" secrets github-pat
+
+new_repo
+write server/package-lock.json "{\"packages\": {\"node_modules/x\": {\"resolved\": \"https://registry.npmjs.org/x/-/x-1.0.0.tgz?token=$FAKE_GITHUB\"}}}"
+commit "lockfile with a token"
+write server/package-lock.json '{"packages": {}}'
+commit "lockfile without it"
+expect fail "a token in a lockfile, committed then removed" secrets "lockfile change"
+
+new_repo
+write tools/harness/package-lock.json '{"packages": {"node_modules/x": {
+      "resolved": "https://registry.npmjs.org/x/-/x-1.0.0.tgz",
+      "integrity": "sha512-Q2xvdWRmbGFyZSBpbnRlZ3JpdHkgaGFzaCBmb3IgYSB0ZXN0IG9ubHkgYWJjZGVmZ2hpams0NTY3ODk=",
+      "license": "MIT"}}}'
+write Cargo.lock 'checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"'
+expect pass "integrity hashes and checksums in lockfiles" secrets
 
 new_repo
 write server/test/fixtures/fake.ts "export const token = \"$FAKE_GITHUB\";"
@@ -105,27 +140,36 @@ expect pass "a token in an ignored folder (node_modules)" secrets
 # --- origins ------------------------------------------------------------------
 new_repo
 write web/index.html '<script src="gl.js"></script><script src="arcade_net.js"></script>'
-write web/arcade_net.js 'var GSI = "https://accounts.google.com/gsi/client"; var API = "https://neon-arcade-api.example.workers.dev";'
-expect pass "scripts from our origin, Google sign-in and the Worker" origins
+write web/arcade_net.js 'var GSI = "https://accounts.google.com/gsi/client"; var DEV = "http://127.0.0.1:8787";
+// the Worker will live at https://neon-arcade-api.<subdomain>.workers.dev (a comment)'
+expect pass "scripts from our origin, Google sign-in, loopback, a URL in a comment" origins
+
+new_repo
+write web/arcade_net.js 'var API = "https://anything.example.workers.dev";'
+expect fail "a workers.dev host not named in the allow-list" origins anything.example.workers.dev
+
+new_repo
+write web/arcade_net.js 'var DOC = "https://developer.mozilla.org/x"; // guardrails:allow (a reviewed link)'
+expect pass "a URL on a line marked guardrails:allow" origins
 
 new_repo
 write web/index.html '<script src="https://cdn.example.com/lib.js"></script>'
-expect fail "a script tag loading from a CDN" origins
+expect fail "a script tag loading from a CDN" origins "another origin"
 
 new_repo
 write web/index.html '<script src="//cdn.example.com/lib.js"></script>'
-expect fail "a protocol-relative script tag" origins
+expect fail "a protocol-relative script tag" origins "another origin"
 
 new_repo
 write web/arcade_plugin.js 'import("https://evil.example.com/plugin.js");'
-expect fail "code in web/ loading from an unknown host" origins
+expect fail "code in web/ loading from an unknown host" origins evil.example.com
 
 # --- lockfiles ----------------------------------------------------------------
 new_repo
 write Cargo.lock '# lock'
 write server/package.json '{"name": "s", "version": "1.0.0"}'
 commit "manifest without lock"
-expect fail "a package.json without its package-lock.json" lockfiles
+expect fail "a package.json without its package-lock.json" lockfiles "server/package-lock.json is not committed"
 
 new_repo
 write Cargo.lock '# lock'
@@ -149,7 +193,7 @@ npm_case() {
 }
 if command -v npm >/dev/null 2>&1; then
   npm_case dependencies
-  expect fail "a critical advisory in a production npm dependency" npm
+  expect fail "a critical advisory in a production npm dependency" npm GHSA-xvch-5gv4-984h
   npm_case devDependencies
   expect pass "the same advisory in a dev dependency only (reported, not failed)" npm
 else
@@ -169,7 +213,7 @@ edition = "2021"
 smallvec = "=1.6.0"'
   write src/main.rs 'fn main() {}'
   if (cd "$REPO" && cargo generate-lockfile -q 2>/dev/null); then
-    expect fail "a Rust crate with a RustSec advisory" rust
+    expect fail "a Rust crate with a RustSec advisory" rust RUSTSEC-2021-0003
   else
     skipped+=("the Rust case (cargo could not resolve the test crate: offline?)")
   fi

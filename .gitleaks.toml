@@ -20,12 +20,17 @@ paths = [
   '''(^|/)\.git/''',
 ]
 
+# Lockfiles are scanned like any file (a token in a resolved URL is a leak);
+# see scripts/security.sh for how, since gitleaks' defaults skip them. Only
+# two kinds of line are exempt, by their exact shape: npm integrity hashes
+# and Cargo checksums. (No `paths` here: gitleaks applies a path allow-list
+# to the whole file before reading a line, whatever `condition` says.)
 [[allowlists]]
-description = "Lockfiles hold integrity hashes, not secrets; web/gl.js is vendored"
-paths = [
-  '''(^|/)Cargo\.lock$''',
-  '''(^|/)package-lock\.json$''',
-  '''^web/gl\.js$''',
+description = "Integrity hashes in npm lockfiles and checksums in Cargo.lock"
+regexTarget = "line"
+regexes = [
+  '''^[+-]?\s*"integrity":\s*"sha(1|256|384|512)-[A-Za-z0-9+/=]+",?\s*$''',
+  '''^[+-]?checksum = "[0-9a-f]{64}"$''',
 ]
 
 [[allowlists]]

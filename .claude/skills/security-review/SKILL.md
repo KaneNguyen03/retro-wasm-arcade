@@ -43,8 +43,12 @@ and pass it only when you saw the code or a test refuse it.
 - Google ID token (`server/src/google.ts`): try a token with the wrong
   `aud`, wrong `iss`, expired (`exp` beyond 60 s skew), future `nbf`/`iat`,
   `alg: none` or HS256, a bad signature, an unknown `kid`. All must fail.
-  Keys come only from `googleapis.com/oauth2/v3/certs`; on key rotation an
-  unknown `kid` refetches (bounded), never falls back to "skip the check".
+  The rule for keys: they come only from `googleapis.com/oauth2/v3/certs`;
+  a `kid` not in the cache triggers one fresh fetch (at most about once a
+  minute, so forged `kid`s cannot hammer Google), and a `kid` still unknown
+  after it is refused, never "skip the check". Check what the code does
+  today against this rule: a cache that never refetches on an unknown `kid`
+  breaks sign-in after Google rotates keys (low: availability, not access).
   Only `sub` is read and stored.
 - Linking and switching: one Google subject per account (unique index); an
   account linked to Google A cannot be relinked to B; `switch` hands out a
@@ -98,8 +102,16 @@ and pass it only when you saw the code or a test refuse it.
   whether a key, code or Google subject exists beyond what the flow needs.
 
 **Injection**
-- SQL: only `prepare("… ? …").bind(…)`. Any string concatenation or template
-  literal into SQL is critical, even with "safe" input.
+- SQL: every value goes in through `?` placeholders and `.bind(…)`.
+  Allowed in the SQL text: constant fragments written in the code, such as
+  a template literal or helper that inserts a fixed column name or a fixed
+  subquery chosen from literals in the source (`index.ts` builds its daily
+  cap subquery this way). Not allowed: anything from the request, the
+  database, the environment or another function's result interpolated
+  into the SQL text (`${nickname}`, `${req…}`, a column name taken from
+  input, a number formatted into the string). That is critical, even when
+  the value "looks safe" or was validated. When a fragment is
+  interpolated, trace every caller to a literal.
 - Nickname and any user text: cleaned by `names.ts` on the server (NFC,
   allowed letters, 16 chars, filter) whatever the client sent; in
   `web/arcade_net.js` set with `textContent`, never `innerHTML`; passed to

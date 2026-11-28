@@ -181,10 +181,10 @@ for f in "${FILES[@]}"; do
 done
 report "files that hold secrets by convention (keep them out of git; secrets go in environment variables or Jenkins credentials):" ${secret_files[@]+"${secret_files[@]}"}
 
-# Lockfiles hold checksums, gl.js is vendored; neither is written here.
+# Every file, lockfiles and vendored code included: a token can hide in a
+# lockfile's resolved URL.
 scanned=()
 for f in "${FILES[@]}"; do
-  [[ "$f" == Cargo.lock || "$f" == *package-lock.json || "$f" == web/gl.js ]] && continue
   [[ -f "$f" ]] && scanned+=("$f")
 done
 while IFS=$'\t' read -r kind regex; do

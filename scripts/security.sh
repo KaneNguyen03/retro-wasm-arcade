@@ -4,7 +4,9 @@
 # review by a person or agent with .claude/skills/security-review.
 #
 #   scripts/security.sh                  every check below
-#   scripts/security.sh --history        also scan every commit ever made for secrets
+#   scripts/security.sh --history        scan every commit ever made for secrets, not
+#                                        only the branch's (also SECURITY_HISTORY=1;
+#                                        Jenkins sets it)
 #   scripts/security.sh --only <check>   one check: rust, npm, lockfiles, origins or secrets
 #   SECURITY_BASE=<ref> scripts/security.sh
 #                                        the branch point for the diff scan
@@ -22,7 +24,10 @@
 #   origins   pages in web/ load scripts only from our own origin (relative
 #             paths), and code in web/ names no host outside the allow-list.
 #   secrets   gitleaks (.gitleaks.toml) over the files git would commit, and
-#             over the commits of this branch since SECURITY_BASE.
+#             over the commits of this branch since SECURITY_BASE. With no
+#             such commits (on main itself, as Jenkins builds it) or no base,
+#             over every commit instead, so a secret added and then removed
+#             is still found.
 #             scripts/guardrails.sh (lint step) is the scan that needs no tool.
 #
 # A check whose tool is not installed (cargo-deny, gitleaks, npm) prints
@@ -33,7 +38,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-HISTORY=0
+HISTORY="${SECURITY_HISTORY:-0}"
 CHECKS=(rust npm lockfiles origins secrets)
 ONLY=""
 while [[ $# -gt 0 ]]; do
@@ -125,11 +130,14 @@ check_lockfiles() {
 
 # --- origins ---------------------------------------------------------------
 check_origins() {
-  # Hosts code in web/ may name: Google sign-in's script, the Worker on
-  # workers.dev, our own sites, and loopback for tests. web/gl.js is vendored
-  # (miniquad's loader) and only names hosts in comments.
+  # Hosts code in web/ may name, exactly: Google sign-in's script, our own
+  # sites, and loopback for tests. No wildcard: anyone can open a
+  # *.workers.dev or *.pages.dev site, so when the arcade's Worker gets its
+  # address, that one host is added here, in a reviewed commit. Comment lines
+  # (// or *) load nothing and are not checked. web/gl.js is vendored
+  # (miniquad's loader) and names hosts only in comments.
   echo "origins: scripts only from our origin"
-  ALLOWED_HOSTS='^(accounts\.google\.com|[a-z0-9<>.-]+\.workers\.dev|arcade\.tropicalphim\.com|neon-arcade-f2w\.pages\.dev|localhost|127\.0\.0\.1)(:[0-9<>a-z]+)?$'
+  ALLOWED_HOSTS='^(accounts\.google\.com|arcade\.tropicalphim\.com|neon-arcade-f2w\.pages\.dev|localhost|127\.0\.0\.1)(:[0-9]+|:<port>)?$'
   origin_hits=0
   while IFS= read -r -d '' f; do
     [[ -f "$f" ]] || continue
@@ -140,14 +148,21 @@ check_origins() {
       done < <(grep -nEi '<(script|link)[^>]+(src|href)[[:space:]]*=[[:space:]]*["'"'"']?(https?:)?//' -- "$f" | grep -v 'guardrails:allow')
     fi
     [[ "$f" == web/gl.js ]] && continue
-    while IFS=: read -r lineno url; do
-      host="${url#*://}"
-      host="${host%%/*}"
-      if ! [[ "$host" =~ $ALLOWED_HOSTS ]]; then
-        bad "origins: $f:$lineno names $host, which is not in the allow-list in scripts/security.sh"
-        origin_hits=1
-      fi
-    done < <(grep -noEi 'https?://[^"'"'"' )`]+' -- "$f" | grep -v 'guardrails:allow')
+    # Whole lines first, so the guardrails:allow marker is seen; then each
+    # URL on a line.
+    while IFS= read -r hit; do
+      lineno="${hit%%:*}"
+      text="${hit#*:}"
+      [[ "$text" =~ ^[[:space:]]*(//|\*|/\*) ]] && continue
+      while IFS= read -r url; do
+        host="${url#*://}"
+        host="${host%%/*}"
+        if ! [[ "$host" =~ $ALLOWED_HOSTS ]]; then
+          bad "origins: $f:$lineno names $host, which is not in the allow-list in scripts/security.sh"
+          origin_hits=1
+        fi
+      done < <(grep -oEi 'https?://[^"'"'"' )`]+' <<<"$text")
+    done < <(grep -nEi 'https?://' -- "$f" | grep -v 'guardrails:allow')
   done < <(git ls-files -z -co --exclude-standard -- web)
   [[ $origin_hits -eq 0 ]] && ok "origins: web/ loads scripts from our origin and names only allowed hosts"
 }
@@ -161,12 +176,21 @@ check_secrets() {
     version="$(gitleaks version 2>/dev/null)"
     # The files git would commit (tracked and new, not ignored), copied to a
     # scratch folder so ignored files (node_modules, dist) are never read.
+    # Gitleaks' built-in config skips every Cargo.lock and package-lock.json
+    # by name (anywhere in the path), and ours cannot undo that, so lockfiles
+    # are copied in as Cargo-lock.scanned and npm-lockfile.scanned: a token
+    # in a resolved URL is a leak like any other.
     tree="$(mktemp -d "${TMPDIR:-/tmp}/security-tree.XXXXXX")"
     trap 'rm -rf "$tree"' EXIT
     while IFS= read -r -d '' f; do
       [[ -f "$f" ]] || continue
       mkdir -p "$tree/$(dirname "$f")"
-      cp -p -- "$f" "$tree/$f"
+      dest="$f"
+      case "${f##*/}" in
+        Cargo.lock) dest="${f%Cargo.lock}Cargo-lock.scanned" ;;
+        package-lock.json) dest="${f%package-lock.json}npm-lockfile.scanned" ;;
+      esac
+      cp -p -- "$f" "$tree/$dest"
     done < <(git -c core.quotePath=false ls-files -z -co --exclude-standard)
     if out="$(cd "$tree" && gitleaks dir . --config "$OLDPWD/.gitleaks.toml" --redact --no-banner --no-color --exit-code 1 -v 2>&1)"; then
       ok "secrets: no secret in the files git would commit (gitleaks $version)"
@@ -191,13 +215,26 @@ check_secrets() {
         what="the commits since $base ($(git rev-list --count "$range") of them)"
       fi
     fi
-    if [[ $HISTORY -eq 0 && -z "$range" ]]; then
-      echo "       note: no main branch to compare with; the tree scan above covers the current files"
-    elif out="$(gitleaks git . --config .gitleaks.toml ${range:+--log-opts="$range"} --redact --no-banner --no-color --exit-code 1 -v 2>&1)"; then
+    if [[ $HISTORY -eq 0 ]] && { [[ -z "$range" ]] || [[ "$(git rev-list --count "$range")" -eq 0 ]]; }; then
+      # On main itself (Jenkins) the branch has no commits of its own: a
+      # secret added and removed earlier would never be scanned. Scan all.
+      range=""
+      what="every commit (no branch commits to compare)"
+    fi
+    if out="$(gitleaks git . --config .gitleaks.toml ${range:+--log-opts="$range"} --redact --no-banner --no-color --exit-code 1 -v 2>&1)"; then
       ok "secrets: no secret in $what"
     else
       grep -E '^(RuleID|File|Line|Commit):' <<<"$out" | sed 's/^/       /'
       bad "secrets: gitleaks found secret-looking text in $what (above; values redacted). A secret that reached a commit must be rotated, not just deleted"
+    fi
+    # The same commits' changes to lockfiles, which `gitleaks git` skips by
+    # name (above): fed as text, with no file name to skip.
+    if out="$(git log -p --format='commit %H' ${range:-HEAD} -- ':(glob)**/Cargo.lock' ':(glob)**/package-lock.json' \
+      | gitleaks stdin --config .gitleaks.toml --redact --no-banner --no-color --exit-code 1 -v 2>&1)"; then
+      ok "secrets: no secret in the lockfile changes of $what"
+    else
+      grep -E '^(RuleID|Line):' <<<"$out" | sed 's/^/       /'
+      bad "secrets: gitleaks found secret-looking text in a lockfile change in $what (above; values redacted; git log -p -- '*.lock' '*package-lock.json' shows where)"
     fi
   fi
 }
