@@ -34,7 +34,8 @@
 // For tests and development, `?api=http://127.0.0.1:<port>` points the page
 // at a local `wrangler dev`. It is honoured only when the page itself is
 // served from localhost or 127.0.0.1, never on the live site, so a link
-// cannot send a player's device key anywhere else.
+// cannot send a player's device key anywhere else. `?api=none` on a local
+// page makes it play with no server, as the offline browser check does.
 (function () {
   "use strict";
   // The server, e.g. "https://neon-arcade-api.<subdomain>.workers.dev".
@@ -51,6 +52,11 @@
     var localPage = /^(127\.0\.0\.1|localhost)$/.test(window.location.hostname);
     if (localPage && override && /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(override)) {
       base = override;
+    }
+    // `?api=none` on a local page: no server at all (the offline browser
+    // check, tools/harness/check.js, now that API_BASE names the live one).
+    if (localPage && override === "none") {
+      base = "";
     }
   } catch (e) {
     /* no override */
