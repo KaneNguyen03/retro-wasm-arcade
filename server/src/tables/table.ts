@@ -18,7 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOT_NAMES, CLOCK, isRoom, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SHARE_BASE, SOCKET_LIMITS } from "./config";
+import { AWAY_AFTER, BOT_NAMES, CLOCK, IDLE_HANDS, isRoom, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SHARE_BASE, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { Hand, isMask, PASS, View } from "./rules";
 
@@ -43,6 +43,12 @@ export interface Seat {
   acted: boolean;
   /** The human pressed "play again" after this hand. */
   ready: boolean;
+  /** The human's socket has opened at least once (a seat never opened is released after CLOCK.ticket). */
+  connectedOnce: boolean;
+  /** Hands in a row this human made no move of their own. */
+  idleHands: number;
+  /** SHA-256 of the device key the human joined with, to notice its revocation (never the key). */
+  keyHash: string | null;
 }
 
 export interface Staked {
@@ -84,7 +90,9 @@ export interface TableState {
   hand: HandState | null;
   hands: number;
   lastWinner: number;
-  tickets: Record<string, { account: string; name: string; exp: number }>;
+  tickets: Record<string, { account: string; name: string; exp: number; keyHash: string }>;
+  /** Accounts the host removed from this private room; they cannot come back. */
+  kicked: string[];
   /** The last time anyone was seated or connected. */
   touched: number;
   /** Humans last reported to the lobby (public tables). */
@@ -104,10 +112,12 @@ export interface AdmitRequest {
   resumeOnly?: boolean;
   /** The table's id (the object's name). */
   table: string;
+  /** SHA-256 of the device key the player joins with. */
+  keyHash: string;
 }
 
 function emptySeat(): Seat {
-  return { kind: "empty", account: null, name: "", level: 1, offlineSince: null, timeouts: 0, left: false, next: null, acted: false, ready: false };
+  return { kind: "empty", account: null, name: "", level: 1, offlineSince: null, timeouts: 0, left: false, next: null, acted: false, ready: false, connectedOnce: false, idleHands: 0, keyHash: null };
 }
 
 function randomSeed(): bigint {
@@ -134,6 +144,7 @@ function botSeed(seed: string, ply: number): bigint {
 interface SocketMeta {
   account: string;
   name?: string;
+  keyHash?: string;
 }
 
 export class CardTable extends DurableObject<Env> {
@@ -145,8 +156,13 @@ export class CardTable extends DurableObject<Env> {
   clockSkew = 0;
   /** Where deal seeds come from; tests replace it (memory only) to choose deals. */
   makeSeed: () => bigint = randomSeed;
-  /** Messages per socket in the current 10-second window (memory only). */
-  private traffic = new Map<WebSocket, { window: number; n: number }>();
+  /** Messages and refusals per socket in the current 10-second window (memory only). */
+  private traffic = new Map<WebSocket, { window: number; n: number; refused: number }>();
+  /** What storage holds now, and the alarm set, so unchanged state costs no write. */
+  private lastSaved = "";
+  private lastAlarm: number | null | undefined = undefined;
+  /** Actions other than moves (play again, start, remove, leave) this minute, for the whole table. */
+  private actions = { minute: 0, n: 0 };
   /** When each account last reacted (memory only). */
   private reacted = new Map<string, number>();
   /** Every event runs alone, start to end, even across its awaits on D1. */
@@ -172,8 +188,12 @@ export class CardTable extends DurableObject<Env> {
     return Date.now() + this.clockSkew;
   }
 
+  /** Writes the state, only when it changed: storage writes are the free plan's scarcest resource. */
   private async save(): Promise<void> {
+    const text = JSON.stringify(this.state);
+    if (text === this.lastSaved) return;
     await this.ctx.storage.put("state", this.state);
+    this.lastSaved = text;
   }
 
   // --- The hand in the wasm module ---------------------------------------
@@ -242,12 +262,16 @@ export class CardTable extends DurableObject<Env> {
         hands: 0,
         lastWinner: -1,
         tickets: {},
+        kicked: [],
         touched: now,
         reported: "",
       };
     } else if (a.create) {
       return json({ error: "room_exists" }, 409);
     }
+    if ((s.kicked ?? []).includes(a.account)) return json({ error: "removed" }, 403);
+    // Seats reserved by joins whose socket never opened are free again.
+    if (s.phase !== "playing") this.freeOfflineSeats(now);
     // Already here: the same seat (a reconnect, another tab).
     let seat = s.seats.findIndex((x) => x.kind === "human" && x.account === a.account);
     let waiting = s.seats.findIndex((x) => x.next?.account === a.account);
@@ -263,17 +287,18 @@ export class CardTable extends DurableObject<Env> {
         if (seat < 0) seat = s.seats.findIndex((x) => x.kind === "bot");
         if (seat < 0) return json({ error: "table_full" }, 409);
         const first = !s.seats.some((x) => x.kind === "human");
-        s.seats[seat] = { ...emptySeat(), kind: "human", account: a.account, name: a.name, offlineSince: now };
+        s.seats[seat] = { ...emptySeat(), kind: "human", account: a.account, name: a.name, offlineSince: now, keyHash: a.keyHash };
         if (s.phase === "waiting" && first) s.since = now;
       }
     } else if (seat >= 0) {
       s.seats[seat].name = a.name || s.seats[seat].name;
       s.seats[seat].left = false;
+      s.seats[seat].keyHash = a.keyHash;
     }
     if (s.kind === "private" && !s.host) s.host = a.account;
     for (const [t, v] of Object.entries(s.tickets)) if (v.exp < now) delete s.tickets[t];
     const ticket = token();
-    s.tickets[ticket] = { account: a.account, name: a.name, exp: now + CLOCK.ticket };
+    s.tickets[ticket] = { account: a.account, name: a.name, exp: now + CLOCK.ticket, keyHash: a.keyHash };
     s.touched = now;
     await this.commit();
     return json({ ticket, seat, waiting, table: s.id, code: s.code });
@@ -285,6 +310,11 @@ export class CardTable extends DurableObject<Env> {
     const t = s?.tickets[ticket];
     if (!s || !t || t.exp < this.now()) return json({ error: "bad_ticket" }, 403);
     delete s.tickets[ticket];
+    // A key revoked since the join (signed out, a new recovery code) opens nothing.
+    if ((await this.revoked([t.keyHash])).size > 0) {
+      await this.save();
+      return json({ error: "key_revoked" }, 401);
+    }
     // One connection per player: a new tab replaces the old one.
     for (const old of this.ctx.getWebSockets(t.account)) {
       try {
@@ -296,11 +326,13 @@ export class CardTable extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server, [t.account]);
-    server.serializeAttachment({ account: t.account, name: t.name } satisfies SocketMeta);
+    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash } satisfies SocketMeta);
     const seat = s.seats.find((x) => x.kind === "human" && x.account === t.account);
     if (seat) {
       seat.offlineSince = null;
       seat.timeouts = 0;
+      seat.connectedOnce = true;
+      seat.keyHash = t.keyHash;
     }
     s.touched = this.now();
     await this.commit();
@@ -320,9 +352,29 @@ export class CardTable extends DurableObject<Env> {
     if (!meta || !s) return ws.close(4000, "no table");
     const now = this.now();
     const window = Math.floor(now / 10_000);
-    const tr = this.traffic.get(ws);
-    if (!tr || tr.window !== window) this.traffic.set(ws, { window, n: 1 });
-    else if (++tr.n > SOCKET_LIMITS.messagesPer10s) return ws.close(4008, "too many messages");
+    let tr = this.traffic.get(ws);
+    if (!tr || tr.window !== window) {
+      tr = { window, n: 0, refused: 0 };
+      this.traffic.set(ws, tr);
+    }
+    if (++tr.n > SOCKET_LIMITS.messagesPer10s) return ws.close(4008, "too many messages");
+    const traffic = tr;
+    // A refusal answers; too many in a row close the socket.
+    const refuse = (reason: string) => {
+      this.reply(ws, { t: "refused", reason });
+      if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(4008, "too many refused messages");
+    };
+    // Actions other than moves are counted for the whole table, so no set of
+    // sockets can turn them into a stream of storage writes.
+    const action = (): boolean => {
+      const minute = Math.floor(now / 60_000);
+      if (this.actions.minute !== minute) this.actions = { minute, n: 0 };
+      if (++this.actions.n > TABLE_LIMITS.actionsPerMinute) {
+        refuse("busy");
+        return false;
+      }
+      return true;
+    };
     const size = typeof raw === "string" ? raw.length : raw.byteLength;
     if (size > SOCKET_LIMITS.maxBytes || typeof raw !== "string") return ws.close(4009, "message too large");
     let msg: Record<string, unknown>;
@@ -338,37 +390,57 @@ export class CardTable extends DurableObject<Env> {
         return this.reply(ws, { t: "pong" });
       case "play":
       case "pass": {
-        if (seatIndex < 0 || s.phase !== "playing" || !s.hand) return this.reply(ws, { t: "refused", reason: "not_playing" });
-        if (msg.ply !== s.hand.moves.length) return this.reply(ws, { t: "refused", reason: "stale" });
+        if (seatIndex < 0 || s.phase !== "playing" || !s.hand) return refuse("not_playing");
+        if (msg.ply !== s.hand.moves.length) return refuse("stale");
         let move: number;
         if (msg.t === "pass") move = PASS;
         else if (isMask(msg.cards)) move = msg.cards;
-        else return this.reply(ws, { t: "refused", reason: "bad_input" });
+        else return refuse("bad_input");
         const seat = s.seats[seatIndex];
         seat.timeouts = 0;
         seat.left = false;
         const r = this.move(seatIndex, move, false);
         if (r) {
           // Refused: nothing changed. Send the state again so the page is in step.
-          this.reply(ws, { t: "refused", reason: r });
+          refuse(r);
           return this.send(ws, meta.account);
         }
         return this.tick();
       }
       case "start":
-        if (s.phase === "waiting" && s.kind === "private" && s.host === meta.account) {
-          s.startRequested = true;
-          await this.tick();
-          return;
+        if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (s.phase !== "waiting" || s.startRequested) return refuse("not_now");
+        if (!action()) return;
+        s.startRequested = true;
+        await this.tick();
+        return;
+      case "kick": {
+        // The host of a private room removes a player (a squatter, someone
+        // who wandered off): between hands only, and they cannot come back.
+        if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (s.phase === "playing") return refuse("not_now");
+        const target = typeof msg.seat === "number" ? s.seats[msg.seat] : undefined;
+        if (!target || target.kind !== "human" || !target.account || target.account === meta.account) return refuse("bad_seat");
+        if (!action()) return;
+        const gone = target.account;
+        s.kicked = [...(s.kicked ?? []), gone].slice(-20);
+        await this.leave(gone);
+        for (const w of this.ctx.getWebSockets(gone)) {
+          try {
+            w.close(4004, "removed");
+          } catch {
+            /* closed */
+          }
         }
-        return this.reply(ws, { t: "refused", reason: "not_host" });
+        return;
+      }
       case "react": {
         // A preset reaction, by number: nothing typed, nothing to moderate.
         if (seatIndex < 0 || !Number.isInteger(msg.id) || (msg.id as number) < 0 || (msg.id as number) >= REACTIONS) {
-          return this.reply(ws, { t: "refused", reason: "bad_reaction" });
+          return refuse("bad_reaction");
         }
         const last = this.reacted.get(meta.account) ?? 0;
-        if (now - last < REACTION_GAP_MS) return this.reply(ws, { t: "refused", reason: "too_soon" });
+        if (now - last < REACTION_GAP_MS) return refuse("too_soon");
         this.reacted.set(meta.account, now);
         const out = JSON.stringify({ t: "react", seat: seatIndex, id: msg.id });
         for (const w of this.ctx.getWebSockets()) {
@@ -383,19 +455,25 @@ export class CardTable extends DurableObject<Env> {
       case "again": {
         // "Play again": the same table and seats. Also how someone whose seat
         // was given up sits down again.
-        if (s.phase !== "results" && s.phase !== "waiting") return this.reply(ws, { t: "refused", reason: "not_now" });
+        if (s.phase !== "results" && s.phase !== "waiting") return refuse("not_now");
         if (seatIndex >= 0) {
+          // Already ready (or waiting, where it means nothing): no change, no write.
+          if (s.seats[seatIndex].ready || s.phase === "waiting") return refuse("not_now");
+          if (!action()) return;
           s.seats[seatIndex].ready = true;
         } else if (!s.seats.some((x) => x.next?.account === meta.account)) {
+          if ((s.kicked ?? []).includes(meta.account)) return refuse("removed");
           let free = s.seats.findIndex((x) => x.kind === "empty");
           if (free < 0) free = s.seats.findIndex((x) => x.kind === "bot");
-          if (free < 0) return this.reply(ws, { t: "refused", reason: "table_full" });
-          s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true };
+          if (free < 0) return refuse("table_full");
+          if (!action()) return;
+          s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true, connectedOnce: true, keyHash: meta.keyHash ?? null };
           if (s.phase === "waiting" && !s.seats.some((x, i) => i !== free && x.kind === "human")) s.since = now;
         }
         return this.tick();
       }
       case "leave":
+        if (!action()) return;
         await this.leave(meta.account);
         try {
           ws.close(1000, "left");
@@ -404,7 +482,9 @@ export class CardTable extends DurableObject<Env> {
         }
         return;
       default:
-        return this.reply(ws, { t: "error", code: "unknown_message" });
+        this.reply(ws, { t: "error", code: "unknown_message" });
+        if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(4008, "too many refused messages");
+        return;
     }
   }
 
@@ -466,7 +546,9 @@ export class CardTable extends DurableObject<Env> {
         this.freeOfflineSeats(now);
         const humans = s.seats.filter((x) => x.kind === "human");
         if (humans.length === 0) {
-          if (now - s.touched > CLOCK.idleClose && this.ctx.getWebSockets().length === 0) await this.close();
+          // Nobody seated for a while: the table closes, and so do any
+          // sockets still watching it.
+          if (now - s.touched > CLOCK.idleClose) await this.close();
           break;
         }
         const fill = s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill;
@@ -560,7 +642,8 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     for (let i = 0; i < 4; i++) {
       const x = s.seats[i];
-      if (x.kind === "human" && x.offlineSince !== null && now - x.offlineSince > CLOCK.seatHold) {
+      const hold = x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket;
+      if (x.kind === "human" && x.offlineSince !== null && now - x.offlineSince > hold) {
         s.seats[i] = emptySeat();
         if (s.host === x.account) s.host = this.nextHost();
       }
@@ -584,7 +667,13 @@ export class CardTable extends DurableObject<Env> {
     for (let i = 0; i < 4; i++) {
       const x = s.seats[i];
       const offline = x.offlineSince !== null;
-      const gone = x.left || (offline && now - x.offlineSince! > CLOCK.seatHold) || (!x.acted && !x.ready && !offline);
+      if (x.kind === "human") x.idleHands = x.acted ? 0 : (x.idleHands ?? 0) + 1;
+      // Gone: left; offline past the hold (or never connected); asleep (no
+      // move and no "play again"); or IDLE_HANDS hands without a move of
+      // their own, "play again" or not, so a script cannot keep bot hands
+      // running for ever.
+      const hold = x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket;
+      const gone = x.left || (offline && now - x.offlineSince! > hold) || (!x.acted && !x.ready && !offline) || x.idleHands >= IDLE_HANDS;
       if (x.kind === "human" && gone) {
         s.seats[i] = emptySeat();
         if (s.host === x.account) s.host = null;
@@ -592,7 +681,7 @@ export class CardTable extends DurableObject<Env> {
       const y = s.seats[i];
       if (y.next && (y.kind === "bot" || y.kind === "empty")) {
         const connected = this.ctx.getWebSockets(y.next.account).length > 0;
-        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now };
+        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now, connectedOnce: connected };
       }
       if (s.seats[i].kind === "human") {
         s.seats[i].acted = false;
@@ -606,6 +695,24 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     const now = this.now();
     const rules = ROOMS[s.room];
+    // Players whose device key was revoked since they sat (signed out, a new
+    // recovery code elsewhere) leave before the deal; their sockets close.
+    const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
+    for (let i = 0; i < 4; i++) {
+      const x = s.seats[i];
+      if (x.kind === "human" && x.keyHash && gone.has(x.keyHash)) {
+        for (const w of this.ctx.getWebSockets(x.account!)) {
+          try {
+            w.close(4003, "signed out");
+          } catch {
+            /* closed */
+          }
+        }
+        if (s.host === x.account) s.host = null;
+        s.seats[i] = emptySeat();
+      }
+    }
+    if (s.kind === "private" && !s.host) s.host = this.nextHost();
     // Bots fill the empty seats, with names not already at the table.
     let k = 0;
     for (let i = 0; i < 4; i++) {
@@ -724,11 +831,20 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     s.phase = "closed";
     this.dropGame();
+    for (const w of this.ctx.getWebSockets()) {
+      try {
+        w.close(4002, "table closed");
+      } catch {
+        /* closed */
+      }
+    }
     await this.report();
     // Nothing is kept: a closed private room's code is free again.
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.state = null;
+    this.lastSaved = "";
+    this.lastAlarm = undefined;
   }
 
   // --- Persistence, alarm, the lobby, sending ----------------------------
@@ -754,32 +870,49 @@ export class CardTable extends DurableObject<Env> {
       if (humans.length === 0) at(s.touched + CLOCK.idleClose);
       else {
         at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
-        for (const x of humans) if (x.offlineSince !== null) at(x.offlineSince + CLOCK.seatHold + 1);
+        for (const x of humans) if (x.offlineSince !== null) at(x.offlineSince + (x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket) + 1);
       }
     } else if (s.phase === "playing" && s.hand) {
       at(Math.min(this.dueAt(this.table().view().turn), s.hand.startedAt + CLOCK.handMax + 1));
     } else if (s.phase === "results") {
       at(s.since + CLOCK.results);
     }
-    // Alarms run on the real clock; tests move `clockSkew` and run the alarm themselves.
-    if (next === null) await this.ctx.storage.deleteAlarm();
-    else await this.ctx.storage.setAlarm(Math.max(Date.now() + 10, (next as number) - this.clockSkew));
+    // Alarms run on the real clock; tests move `clockSkew` and run the alarm
+    // themselves. An unchanged alarm is not set again (it is a storage write).
+    const when = next === null ? null : (next as number) - this.clockSkew;
+    if (when === this.lastAlarm) return;
+    if (when === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(Math.max(Date.now() + 10, when));
+    this.lastAlarm = when;
   }
 
-  /** Public tables tell the lobby who sits there, so quick join can fill them. */
+  /**
+   * Every table tells the lobby who sits there: public tables so quick join
+   * can fill them, all of them so one account cannot hold seats at many
+   * tables, and private rooms who hosts them (a cap on rooms per account).
+   */
   private async report(): Promise<void> {
     const s = this.state!;
-    if (s.kind !== "public" || !this.env.LOBBY) return;
+    if (!this.env.LOBBY) return;
     const accounts = s.phase === "closed" ? [] : s.seats.flatMap((x) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter((a): a is string => !!a);
-    const key = `${s.phase === "closed"}|${accounts.join(",")}`;
+    const key = `${s.phase === "closed"}|${s.host}|${accounts.join(",")}`;
     if (key === s.reported) return;
     s.reported = key;
     const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
     await lobby.fetch("https://lobby/report", {
       method: "POST",
-      body: JSON.stringify({ table: s.id, room: s.room, accounts, closed: s.phase === "closed" }),
+      body: JSON.stringify({ table: s.id, room: s.room, kind: s.kind, host: s.host, accounts, closed: s.phase === "closed" }),
     });
     if (s.phase !== "closed") await this.save();
+  }
+
+  /** The key hashes among these that no device key matches any more. */
+  private async revoked(hashes: string[]): Promise<Set<string>> {
+    const want = [...new Set(hashes.filter((h) => /^[0-9a-f]{64}$/.test(h)))];
+    if (want.length === 0) return new Set();
+    const rows = (await this.env.DB.prepare(`SELECT hash FROM device_keys WHERE hash IN (${want.map(() => "?").join(",")})`).bind(...want).all<{ hash: string }>()).results;
+    const live = new Set(rows.map((r) => r.hash));
+    return new Set(want.filter((h) => !live.has(h)));
   }
 
   private reply(ws: WebSocket, msg: unknown): void {

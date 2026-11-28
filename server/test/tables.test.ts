@@ -5,7 +5,7 @@ import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { call } from "./helpers";
 import { CLOCK } from "../src/tables/config";
-import { advance, coins, inside, NOW, plainDeals, Player, playOut, settle, stubOf } from "./tables-helpers";
+import { advance, coins, inside, NOW, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 
 /** A private room with this one player, started: three bots. */
 async function solo(p: Player, room: string) {
@@ -90,6 +90,8 @@ describe("playing", () => {
       expect(p.inbox.find((m) => m.t === "refused")?.reason).toBe(reason);
     }
     expect(await inside(p.table, (t) => JSON.stringify(t.state!.hand!.moves))).toBe(before);
+    // A new 10-second window, so the refusals above do not close the socket.
+    await skew(p.table, 10_000);
     p.inbox = [];
     p.ws!.send("{not json");
     p.send({ t: "nonsense" });
@@ -480,5 +482,205 @@ describe("room codes", () => {
     // Even the right code, from that address, this hour.
     expect((await tryCode(code)).status).toBe(429);
     expect((await call("POST", `/v1/tables/rooms/${code}`, { key: guesser.key, body: {}, now: NOW })).status).toBe(200);
+  });
+});
+
+// --- The security check of the PoC: M1, M2, L1, L2 -----------------------------
+
+/** Counts the table's storage writes (puts and alarms) while `f` runs. */
+async function writes(table: string, f: () => Promise<void>): Promise<number> {
+  let n = 0;
+  await inside(table, (t: any) => {
+    const st = t.ctx.storage;
+    if (!st.__counting) {
+      const put = st.put.bind(st);
+      const setAlarm = st.setAlarm.bind(st);
+      st.put = (...args: unknown[]) => {
+        st.__n = (st.__n ?? 0) + 1;
+        return put(...args);
+      };
+      st.setAlarm = (...args: unknown[]) => {
+        st.__n = (st.__n ?? 0) + 1;
+        return setAlarm(...args);
+      };
+      st.__counting = true;
+    }
+    st.__n = 0;
+  });
+  await f();
+  await settle(60);
+  await inside(table, (t: any) => {
+    n = t.ctx.storage.__n ?? 0;
+  });
+  return n;
+}
+
+describe("storage writes and message limits (M1)", () => {
+  it("messages that change nothing write nothing: a second play again, a start that is not due", async () => {
+    const [a, b] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    a.send({ t: "start" });
+    await settle();
+    await playOut(a.table, [a, b]);
+    a.send({ t: "again" });
+    await settle();
+    a.inbox = [];
+    const n1 = await writes(a.table, async () => {
+      for (let i = 0; i < 4; i++) a.send({ t: "again" });
+    });
+    await skew(a.table, 10_000);
+    const n2 = await writes(a.table, async () => {
+      for (let i = 0; i < 4; i++) a.send({ t: "start" });
+    });
+    expect([n1, n2]).toEqual([0, 0]);
+    expect(a.inbox.filter((m) => m.t === "refused").length).toBe(8);
+  });
+
+  it("a socket sending more than 12 messages in 10 seconds is closed", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    for (let i = 0; i < 13; i++) p.ws!.send(JSON.stringify({ t: "ping" }));
+    await settle(60);
+    expect(p.closedWith).toBe(4008);
+  });
+
+  it("a socket refused more than 5 times in 10 seconds is closed", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    for (let i = 0; i < 6; i++) p.ws!.send(JSON.stringify({ t: "play", cards: 1, ply: 0 }));
+    await settle(60);
+    expect(p.closedWith).toBe(4008);
+  });
+
+  it("past 30 actions a minute, a table answers busy whatever the sockets", async () => {
+    const [a, b] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    a.send({ t: "start" });
+    await settle();
+    await playOut(a.table, [a, b]);
+    await inside(a.table, (t: any) => {
+      t.actions = { minute: Math.floor(t.now() / 60_000), n: 30 };
+    });
+    a.inbox = [];
+    a.send({ t: "again" });
+    await settle();
+    expect(a.inbox.find((m) => m.t === "refused")?.reason).toBe("busy");
+    expect(await inside(a.table, (t) => t.state!.seats.some((x) => x.ready))).toBe(false);
+  });
+});
+
+describe("tables per account, idle seats and idle tables (M2)", () => {
+  it("one account sits at two tables at most, and hosts two private rooms at most", async () => {
+    const p = await Player.make();
+    const others = [await Player.make(), await Player.make()];
+    expect((await p.join("/v1/tables/rooms", { room: "beginner" })).status).toBe(200);
+    expect((await p.join("/v1/tables/rooms", { room: "beginner" })).status).toBe(200);
+    const third = await p.join("/v1/tables/rooms", { room: "beginner" });
+    expect(third.status).toBe(409);
+    expect(third.data.error).toBe("too_many_rooms");
+    await others[0].join("/v1/tables/rooms", { room: "standard" });
+    const r = await p.join(`/v1/tables/rooms/${others[0].state.code}`);
+    expect(r.status).toBe(409);
+    expect(r.data.error).toBe("too_many_tables");
+  });
+
+  it("a player who presses play again but never moves gives up the seat after two hands", async () => {
+    const [a, idler] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await idler.join(`/v1/tables/rooms/${a.state.code}`);
+    const seat = idler.state.you;
+    a.send({ t: "start" });
+    await settle();
+    for (let hand = 1; hand <= 2; hand++) {
+      await playOut(a.table, [a], { idle: [idler] });
+      idler.send({ t: "again" });
+      a.send({ t: "again" });
+      await settle();
+      if (hand === 1) expect((await a.latest()).seats[seat].kind).toBe("human");
+    }
+    const s = await a.latest();
+    expect(s.seats[seat].kind).not.toBe("human");
+    expect((await idler.latest()).you).toBe(-1);
+  });
+
+  it("a table with nobody seated closes after the idle time, sockets and all", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    const table = p.table;
+    p.send({ t: "leave" });
+    await settle();
+    // Someone still watching does not keep it open.
+    const w = await Player.make();
+    const r = await call("POST", `/v1/tables/rooms/${table.slice(2)}`, { key: w.key, body: {}, now: NOW });
+    expect(r.status).toBe(200);
+    w.table = table;
+    await w.connect(r.data.ticket);
+    w.send({ t: "leave" });
+    await settle();
+    await advance(table, CLOCK.idleClose + 1);
+    expect(await inside(table, (t) => t.state)).toBeNull();
+    expect((await w.join(`/v1/tables/${table}/resume`)).status).toBe(404);
+  });
+});
+
+describe("revoked keys (L1)", () => {
+  it("a player whose device key is revoked is closed out at the next deal, and cannot open a socket", async () => {
+    const [a, b] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    const seatB = b.state.you;
+    // b's ticket for a second tab, then b's keys are revoked.
+    const t2 = await call("POST", `/v1/tables/${a.table}/resume`, { key: b.key, body: {}, now: NOW });
+    await env.DB.prepare("DELETE FROM device_keys WHERE account_id = ?").bind(b.id).run();
+    const tab = new Player(b.id, b.key);
+    tab.table = a.table;
+    await expect(tab.connect(t2.data.ticket)).rejects.toThrow(/401/);
+    a.send({ t: "start" });
+    await settle(60);
+    expect(b.closedWith).toBe(4003);
+    const s = await a.latest();
+    expect(s.seats[seatB].kind).toBe("bot");
+  });
+});
+
+describe("squatting and removing (L2)", () => {
+  it("a seat taken by a join whose socket never opens is free again after a minute", async () => {
+    const [host, squat1, squat2, squat3, friend] = await Promise.all([1, 2, 3, 4, 5].map(() => Player.make()));
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    const code = host.state.code;
+    for (const sq of [squat1, squat2, squat3]) {
+      expect((await call("POST", `/v1/tables/rooms/${code}`, { key: sq.key, body: {}, now: NOW })).status).toBe(200);
+    }
+    expect((await friend.join(`/v1/tables/rooms/${code}`)).status).toBe(409);
+    await skew(host.table, CLOCK.ticket + 1);
+    expect((await friend.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+  });
+
+  it("the host removes a player between hands; they cannot come back", async () => {
+    const [host, guest, other] = [await Player.make(), await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    const seat = guest.state.you;
+    other.inbox = [];
+    // Only the host may remove, and not themselves.
+    guest.send({ t: "kick", seat: host.state.you });
+    await settle();
+    expect(guest.inbox.find((m) => m.t === "refused")?.reason).toBe("not_host");
+    host.send({ t: "kick", seat: host.state.you });
+    await settle();
+    expect(host.inbox.find((m) => m.t === "refused")?.reason).toBe("bad_seat");
+    host.send({ t: "kick", seat });
+    await settle(60);
+    expect(guest.closedWith).toBe(4004);
+    expect((await host.latest()).seats[seat].kind).toBe("empty");
+    const again = await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    expect(again.status).toBe(403);
+    expect(again.data.error).toBe("removed");
   });
 });

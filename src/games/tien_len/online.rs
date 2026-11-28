@@ -86,6 +86,11 @@ fn error_text(code: &str) -> &'static str {
         "unreachable" | "no_server" => S::TlErrUnreachable,
         "seat_lost" | "not_seated" => S::TlErrSeatLost,
         "replaced" => S::TlErrReplaced,
+        "removed" => S::TlErrRemoved,
+        "too_many_tables" => S::TlErrTooManyTables,
+        "too_many_rooms" => S::TlErrTooManyRooms,
+        "table_closed" | "too_many_messages" => S::TlErrClosed,
+        "signed_out" | "key_revoked" => S::TlErrSeatLost,
         _ => S::TlErrOther,
     })
 }
@@ -126,9 +131,9 @@ fn lay(portrait: bool) -> Lay {
             code: Rect::new(215.0, 566.0, 185.0, 60.0),
             back: Rect::new(20.0, 770.0, 150.0, 56.0),
             note_y: 690.0,
-            panel: Rect::new(30.0, 300.0, 360.0, 250.0),
-            share: Rect::new(44.0, 416.0, 160.0, 58.0),
-            start: Rect::new(216.0, 416.0, 160.0, 58.0),
+            panel: Rect::new(30.0, 330.0, 360.0, 250.0),
+            share: Rect::new(44.0, 460.0, 160.0, 58.0),
+            start: Rect::new(216.0, 460.0, 160.0, 58.0),
             leave: Rect::new(20.0, 790.0, 150.0, 56.0),
             react: Rect::new(352.0, 470.0, 56.0, 56.0),
             chips: std::array::from_fn(|i| Rect::new(14.0 + (i % 4) as f32 * 100.0, 330.0 + (i / 4) as f32 * 66.0, 92.0, 56.0)),
@@ -141,9 +146,9 @@ fn lay(portrait: bool) -> Lay {
             code: Rect::new(650.0, 296.0, 240.0, 64.0),
             back: Rect::new(30.0, 444.0, 160.0, 56.0),
             note_y: 410.0,
-            panel: Rect::new(290.0, 140.0, 420.0, 230.0),
-            share: Rect::new(316.0, 250.0, 176.0, 58.0),
-            start: Rect::new(508.0, 250.0, 176.0, 58.0),
+            panel: Rect::new(290.0, 172.0, 420.0, 230.0),
+            share: Rect::new(316.0, 296.0, 176.0, 58.0),
+            start: Rect::new(508.0, 296.0, 176.0, 58.0),
             leave: Rect::new(30.0, 444.0, 160.0, 56.0),
             react: Rect::new(884.0, 296.0, 96.0, 60.0),
             chips: std::array::from_fn(|i| Rect::new(270.0 + (i % 4) as f32 * 118.0, 150.0 + (i / 4) as f32 * 68.0, 110.0, 58.0)),
@@ -545,6 +550,13 @@ impl TienLen {
             return;
         }
         match v.phase {
+            TPhase::Waiting if v.host && v.private && (1..SEATS as u8).any(|s| hit(kick_rect(g.avatar[s as usize])) && v.seats[o.server_seat(s) as usize].kind == SeatKind::Human) => {
+                // The host removes a player (between hands).
+                let local = (1..SEATS as u8).find(|&s| hit(kick_rect(g.avatar[s as usize]))).unwrap_or(1);
+                let seat = o.server_seat(local);
+                o.send(&format!("{{\"t\":\"kick\",\"seat\":{seat}}}"));
+                sound::play(Sfx::Back);
+            }
             TPhase::Waiting => {
                 if v.private && hit(l.share) {
                     o.conn.share();
@@ -829,6 +841,15 @@ impl TienLen {
         let size = 15.0f32.min(15.0 * (r.w - 24.0) / text_width(&status, 15.0).max(1.0));
         text_center(&status, r.center().x, sy, size, alpha(pal::WHITE, 0.75 + 0.25 * (t * 3.0).sin()));
         draw_button(l.leave, tr(S::TlLeave), pal::DIM, true, false);
+        // The host may remove other players.
+        if v.host && v.private {
+            let g = self.geo();
+            for local in 1..SEATS as u8 {
+                if v.seats[o.server_seat(local) as usize].kind == SeatKind::Human {
+                    draw_button(kick_rect(g.avatar[local as usize]), tr(S::TlRemove), pal::RED, true, false);
+                }
+            }
+        }
     }
 
     fn draw_online_controls(&self, o: &Online, v: &TableView, l: &Lay, t: f32) {
@@ -1016,11 +1037,17 @@ impl TienLen {
         button("leave", l.leave);
         button("react", l.react);
         button("chip", l.chips[4]);
+        button("kick", kick_rect(g.avatar[1]));
         button("again", g.play);
         let place = v.and_then(|v| Some((v.result.as_ref()?, v.you?))).and_then(|(r, y)| r.finish.iter().position(|&s| s == y)).map_or(0, |p| p + 1);
         let reactions = o.reactions.len();
         let _ = write!(out, ",\"place\":{place},\"reactions\":{reactions}}}");
     }
+}
+
+/// The host's REMOVE button under another player's seat in the waiting room.
+fn kick_rect(avatar: Vec2) -> Rect {
+    Rect::new(avatar.x - 48.0, avatar.y + 70.0, 96.0, 44.0)
 }
 
 // --- Drawn pieces ------------------------------------------------------------------
@@ -1308,11 +1335,42 @@ mod tests {
     }
 
     #[test]
+    fn the_host_removes_a_player_from_the_waiting_room() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, ""));
+        frames(&mut g, 1);
+        // Seat 2 (Minh, a person) sits at the top, local seat 2.
+        let r = kick_rect(geo(false).avatar[2]);
+        tap(&mut g, r.center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"kick\",\"seat\":2}");
+        // A bot's seat has no REMOVE button.
+        let n = conn.borrow().sent.len();
+        tap(&mut g, kick_rect(geo(false).avatar[1]).center());
+        assert_eq!(conn.borrow().sent.len(), n);
+        // Removed: the reason is shown.
+        {
+            let mut c = conn.borrow_mut();
+            c.status = Some(CStatus::Failed);
+            c.error = "removed".into();
+        }
+        frames(&mut g, 1);
+        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Error("removed".into()));
+        assert_eq!(error_text("removed"), tr(S::TlErrRemoved));
+        assert_eq!(error_text("too_many_tables"), tr(S::TlErrTooManyTables));
+    }
+
+    #[test]
     fn online_buttons_and_chips_are_big_enough_and_on_the_field() {
         for portrait in [false, true] {
             let l = lay(portrait);
-            let size = geo(portrait).size;
-            let all = [l.quick, l.create, l.code, l.back, l.share, l.start, l.leave, l.react].into_iter().chain(l.rooms).chain(l.chips);
+            let g = geo(portrait);
+            let size = g.size;
+            let kicks = (1..4).map(|s| kick_rect(g.avatar[s]));
+            // The REMOVE buttons stay clear of the waiting panel.
+            for k in kicks.clone() {
+                assert!(k.bottom() <= l.panel.y || k.right() <= l.panel.x || k.x >= l.panel.right(), "{portrait}: {k:?} over the panel");
+            }
+            let all = [l.quick, l.create, l.code, l.back, l.share, l.start, l.leave, l.react].into_iter().chain(l.rooms).chain(l.chips).chain(kicks);
             for r in all {
                 assert!(r.w >= 44.0 && r.h >= 44.0, "{r:?}");
                 assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= size.x && r.bottom() <= size.y, "{portrait}: {r:?}");

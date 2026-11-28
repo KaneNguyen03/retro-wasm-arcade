@@ -64,8 +64,8 @@ export const LIMITS = {
   maxBody: 2_048,
   /** Table joins (quick join, private rooms, resume) per address and hour. */
   tableJoinsPerIpHour: 300,
-  /** Private rooms opened per address and hour. */
-  roomsPerIpHour: 30,
+  /** Private rooms opened per address and hour (an account also hosts at most two at once). */
+  roomsPerIpHour: 10,
   /** Wrong private room codes per address and hour (code guessing). */
   codeGuessesPerIpHour: 20,
 };
@@ -810,13 +810,21 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   await limitIp(env, req, "table", LIMITS.tableJoinsPerIpHour, now);
   const b = await body(req);
   const name = account.nickname;
+  // The table keeps the key's hash (never the key) to notice a revocation.
+  const keyHash = await sha256(bearer(req));
+  const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
+  // One account, at most two tables at once and two private rooms hosted.
+  const allowed = async (table: string, creating = false) => {
+    const r = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account: account.id, table, creating }) })).json()) as { ok: boolean; error?: string };
+    if (!r.ok) throw new HttpError(409, r.error ?? "too_many_tables", r.error === "too_many_rooms" ? "you already host two open rooms" : "you are already at two tables");
+  };
   if (path === "/v1/tables/quick") {
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
-    const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
     const exclude: string[] = [];
     for (let attempt = 0; attempt < 4; attempt++) {
       const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, account: account.id, exclude }) })).json()) as { table: string };
-      const r = await admit(env, { account: account.id, name, kind: "public", room: b.room, table: pick.table });
+      await allowed(pick.table);
+      const r = await admit(env, { account: account.id, name, kind: "public", room: b.room, table: pick.table, keyHash });
       if (r.status === 200) return joined(env, r.data);
       exclude.push(pick.table);
     }
@@ -824,10 +832,11 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   }
   if (path === "/v1/tables/rooms") {
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
+    await allowed("", true);
     await limitIp(env, req, "room", LIMITS.roomsPerIpHour, now);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = newRoomCode();
-      const r = await admit(env, { account: account.id, name, kind: "private", room: b.room, table: `r-${code}`, code, create: true });
+      const r = await admit(env, { account: account.id, name, kind: "private", room: b.room, table: `r-${code}`, code, create: true, keyHash });
       if (r.status === 200) return joined(env, r.data);
       if (r.status !== 409) throw new HttpError(r.status, String(r.data.error ?? "table_error"));
     }
@@ -844,11 +853,13 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
       await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
       throw new HttpError(404, "unknown_room", "no room has this code");
     }
+    await allowed(`r-${code}`);
     // The room's tier is the host's choice; the table keeps it, so any value does here.
-    const r = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code });
+    const r = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code, keyHash });
     if (r.status === 200) return joined(env, r.data);
     if (r.status === 404) await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
-    throw new HttpError(r.status, String(r.data.error ?? "table_error"), r.status === 404 ? "no room has this code" : "this room is full");
+    const err = String(r.data.error ?? "table_error");
+    throw new HttpError(r.status, err, r.status === 404 ? "no room has this code" : err === "removed" ? "the host removed you from this room" : "this room is full");
   }
   const resume = /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
   if (resume && isTableId(resume[1])) {
@@ -856,7 +867,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     const kind = id.startsWith("r-") ? "private" : "public";
     const roomId = kind === "public" ? id.split("-")[1] : "standard";
     if (!isRoom(roomId)) throw new HttpError(404, "not_seated");
-    const r = await admit(env, { account: account.id, name, kind, room: roomId, table: id, code: kind === "private" ? id.slice(2) : null, resumeOnly: true });
+    const r = await admit(env, { account: account.id, name, kind, room: roomId, table: id, code: kind === "private" ? id.slice(2) : null, resumeOnly: true, keyHash });
     if (r.status === 200) return joined(env, r.data);
     throw new HttpError(404, "not_seated", "you no longer have a seat at this table");
   }

@@ -251,6 +251,11 @@ strings! {
     TlReactGg => "Good game", "Ván hay";
     TlReactOops => "Oops!", "Ối!";
     TlPlayedForYou => "Time up: a bot played for you", "Hết giờ: máy đánh thay bạn";
+    TlRemove => "REMOVE", "MỜI RA";
+    TlErrRemoved => "The host removed you from this room", "Chủ phòng đã mời bạn ra khỏi phòng";
+    TlErrTooManyTables => "You are already at two tables", "Bạn đang ngồi ở hai bàn rồi";
+    TlErrTooManyRooms => "You already have two open rooms", "Bạn đã mở hai phòng rồi";
+    TlErrClosed => "This table has closed", "Bàn này đã đóng";
 }
 
 /// Every UI string, both languages, for `common::preload_letters`.

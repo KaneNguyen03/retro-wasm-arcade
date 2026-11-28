@@ -219,9 +219,13 @@
         status = 6;
         return;
       }
-      if (e.code === 4001) {
-        // Another tab or device took this seat.
-        fail("replaced");
+      // Closed by the table for good: no retry.
+      var final = { 4001: "replaced", 4002: "table_closed", 4003: "signed_out", 4004: "removed", 4008: "too_many_messages", 4009: "too_many_messages" }[e.code];
+      if (final) {
+        if (e.code !== 4001) {
+          store(null);
+        }
+        fail(final);
         return;
       }
       retry();

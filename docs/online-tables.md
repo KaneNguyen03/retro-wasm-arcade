@@ -117,10 +117,20 @@ CORS). A second connection for the same account closes the first (code
 | `{"t":"again"}` | after a hand: play again (also sits you down again if your seat was given up) |
 | `{"t":"react","id":0..7}` | a preset reaction: four drawn emotes, four short phrases. No free text: nothing to moderate |
 | `{"t":"leave"}` | leave for good (during a hand a bot plays it out for you) |
+| `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room |
 | `{"t":"ping"}` | keep-alive (every 45 s); answered `{"t":"pong"}` |
 
-At most 40 messages per 10 seconds per connection and 512 bytes each (more
-closes it), one reaction per 2.5 s.
+At most 12 messages per 10 seconds per connection and 512 bytes each, and
+at most 5 refused ones (more closes it, code 4008), one reaction per 2.5 s.
+Actions other than moves (play again, start, remove, leave) are also capped
+per table at 30 a minute, from all its sockets together (then `busy`).
+Messages that change nothing (a second play again, a start that is not due)
+are refused without touching storage.
+
+The table closes a socket for good with: 4001 another tab took the seat,
+4002 the table closed, 4003 the device key was revoked, 4004 the host removed
+the player, 4008/4009 too many or too large messages. The page does not
+retry these.
 
 ### Messages from the table
 
@@ -161,9 +171,20 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   every 10 s); reopening the page, or the share link, returns to the same
   table and hand.
 - **Between hands:** players who left, who have been offline past the hold,
-  or who neither moved in the hand nor pressed PLAY AGAIN give up their seat
-  (so nobody is staked hand after hand while asleep); waiting players sit;
-  the winner of the last hand leads the next.
+  who neither moved in the hand nor pressed PLAY AGAIN, or who made no move
+  of their own for two hands in a row (PLAY AGAIN or not) give up their seat,
+  so nobody is staked hand after hand while asleep and no script keeps bot
+  hands running; waiting players sit; the winner of the last hand leads the
+  next. A table with nobody seated closes after 10 minutes, closing any
+  socket still open on it.
+- **Seats reserved by a join** count only once their socket opens: a join
+  whose socket never opens frees the seat after 60 s (no squatting a room
+  with joins). The host of a private room can remove a player between hands.
+- **Revoked keys:** the table keeps the SHA-256 of the device key each player
+  joined with (never the key). A socket whose key was revoked in the
+  meantime (signed out, a new recovery code) does not open (401), and at
+  every deal players whose key is gone are closed out (4003) and their seat
+  freed.
 - **Every event runs alone** (a queue in the object), including its awaits on
   D1, so a move cannot slip in while stakes are being held.
 
@@ -222,10 +243,12 @@ between people who talk; the caps above bound what collusion can move.
 | Limit | Value |
 | --- | --- |
 | Table joins (all four calls) | 300 per address an hour |
-| Private rooms opened | 30 per address an hour |
+| Private rooms opened | 10 per address an hour; an account hosts at most 2 open rooms |
+| Tables at once | an account sits at most at 2 tables (the lobby tracks every table's players) |
 | Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |
 | Room codes | 8 characters from 31 (no 0 O 1 I L), about 2^39.6; one address finding one of a hundred open rooms takes millions of years |
-| WebSocket | 40 messages per 10 s, 512 bytes each; one reaction per 2.5 s |
+| WebSocket | 12 messages per 10 s, 5 refused, 512 bytes each; one reaction per 2.5 s |
+| Storage writes | only when the state changed; non-move actions 30 a minute per table |
 
 ## Tests
 
@@ -268,6 +291,10 @@ between people who talk; the caps above bound what collusion can move.
   AGAIN deals hand 2; every WebSocket message both pages received is checked
   for the other's hand, a seed or the deck. Screenshots in
   `harness-out/online/`.
+
+Free-plan quotas are per Cloudflare account: the PoC's traffic counts
+against the same daily limits as production. Keep the PoC short-lived and
+delete it after the demo (below), or give it its own Cloudflare account.
 
 ## The PoC environment
 

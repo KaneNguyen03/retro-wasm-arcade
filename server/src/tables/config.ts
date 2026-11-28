@@ -55,8 +55,26 @@ export const AWAY_AFTER = 2;
 /** Bot names, by the order bots sit. Robots of our own, as offline. */
 export const BOT_NAMES = ["ECHO", "VOLT", "BIT"];
 
-/** The most a socket may send: messages per 10 seconds, and bytes per message. */
-export const SOCKET_LIMITS = { messagesPer10s: 40, maxBytes: 512 };
+/**
+ * The most a socket may send: messages per 10 seconds (a hand needs far
+ * fewer: a move per turn, a reaction per 2.5 s), refused messages per 10
+ * seconds before it is closed, and bytes per message.
+ */
+export const SOCKET_LIMITS = { messagesPer10s: 12, refusalsPer10s: 5, maxBytes: 512 };
+
+/**
+ * Per table: actions other than moves (play again, start, remove, leave) per
+ * minute, from all its sockets together. Each may cost a storage write; this
+ * caps them at 30 a minute whatever the clients do (moves are paced by the
+ * turns themselves).
+ */
+export const TABLE_LIMITS = { actionsPerMinute: 30 };
+
+/** A player who makes no move of their own for this many hands in a row gives up the seat, "play again" or not. */
+export const IDLE_HANDS = 2;
+
+/** Per account: tables sat at, and private rooms hosted, at once (tables/lobby.ts). */
+export const ACCOUNT_LIMITS = { tables: 2, rooms: 2 };
 
 /**
  * Private room codes: 8 letters and digits without look-alikes (no 0 O 1 I

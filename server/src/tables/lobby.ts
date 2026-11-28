@@ -10,7 +10,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { isRoom, RoomId } from "./config";
+import { ACCOUNT_LIMITS, isRoom, RoomId } from "./config";
 
 interface Listed {
   accounts: string[];
@@ -20,6 +20,9 @@ interface Listed {
 }
 
 type Rooms = Record<string, Record<string, Listed>>;
+
+/** Every live table (public and private): who sits there, who hosts it. */
+type Live = Record<string, { accounts: string[]; host: string | null; at: number }>;
 
 /** A table not heard from in this long is forgotten. */
 const STALE_MS = 30 * 60_000;
@@ -34,11 +37,29 @@ function tableId(room: RoomId): string {
 
 export class TableLobby extends DurableObject<Env> {
   private rooms: Rooms | null = null;
+  private live: Live | null = null;
   clockSkew = 0;
 
   private async load(): Promise<Rooms> {
     if (!this.rooms) this.rooms = (await this.ctx.storage.get<Rooms>("rooms")) ?? {};
+    if (!this.live) this.live = (await this.ctx.storage.get<Live>("live")) ?? {};
     return this.rooms;
+  }
+
+  /** Tables (other than `except`) where the account sits, and private rooms it hosts. */
+  private holdings(account: string, except: string, now: number): { tables: number; rooms: number } {
+    let tables = 0;
+    let rooms = 0;
+    for (const [id, t] of Object.entries(this.live!)) {
+      if (now - t.at > STALE_MS) {
+        delete this.live![id];
+        continue;
+      }
+      if (id === except) continue;
+      if (t.accounts.includes(account)) tables += 1;
+      if (t.host === account) rooms += 1;
+    }
+    return { tables, rooms };
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -50,11 +71,25 @@ export class TableLobby extends DurableObject<Env> {
       const room = String(body.room);
       const table = String(body.table);
       if (!isRoom(room)) return new Response("bad room", { status: 400 });
+      const accounts0 = Array.isArray(body.accounts) ? body.accounts.map(String) : [];
+      if (body.closed || (accounts0.length === 0 && !body.host)) delete this.live![table];
+      else this.live![table] = { accounts: accounts0, host: typeof body.host === "string" ? body.host : null, at: now };
+      await this.ctx.storage.put("live", this.live);
+      if (body.kind === "private") return Response.json({ ok: true });
       const list = (rooms[room] ??= {});
       const accounts = Array.isArray(body.accounts) ? body.accounts.map(String) : [];
       if (body.closed || accounts.length === 0) delete list[table];
       else list[table] = { accounts, pending: (list[table]?.pending ?? []).filter((p) => p.until > now && !accounts.includes(p.account)), at: now };
       await this.ctx.storage.put("rooms", rooms);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/check") {
+      // Before a join: one account may sit at ACCOUNT_LIMITS.tables tables
+      // and host ACCOUNT_LIMITS.rooms private rooms at once.
+      const account = String(body.account);
+      const h = this.holdings(account, String(body.table ?? ""), now);
+      if (body.creating && h.rooms >= ACCOUNT_LIMITS.rooms) return Response.json({ ok: false, error: "too_many_rooms" });
+      if (h.tables >= ACCOUNT_LIMITS.tables) return Response.json({ ok: false, error: "too_many_tables" });
       return Response.json({ ok: true });
     }
     if (url.pathname === "/assign") {

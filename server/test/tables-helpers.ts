@@ -68,6 +68,7 @@ export class Player {
   }
 
   send(msg: unknown): void {
+    if (this.closedWith !== null) throw new Error(`socket closed with ${this.closedWith}; last: ${JSON.stringify(this.inbox.slice(-3))}`);
     this.ws!.send(JSON.stringify(msg));
   }
 
@@ -100,6 +101,8 @@ export class Player {
       this.send({ t: "pass", ply: s.hand.ply });
     }
     await settle();
+    // A person takes a moment to move (and the socket limit counts per 10 s).
+    await skew(this.table, 1_000);
     return true;
   }
 }
@@ -111,6 +114,13 @@ export async function settle(ms = 30): Promise<void> {
 
 export function stubOf(table: string): DurableObjectStub<CardTable> {
   return env.TABLES.get(env.TABLES.idFromName(table));
+}
+
+/** Moves the table's clock on by `ms`, without running its alarm. */
+export async function skew(table: string, ms: number): Promise<void> {
+  await runInDurableObject(stubOf(table), (t: CardTable) => {
+    t.clockSkew += ms;
+  });
 }
 
 /** Moves the table's clock on by `ms` and runs its alarm. */
