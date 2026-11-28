@@ -316,7 +316,7 @@ and the database's CHECK constraints roll it back when a rule is broken):
 | Function | Does |
 | --- | --- |
 | `holdStakes(db, ref, tier, [{account, amount}], now)` | at the start of a hand: takes every seat's stake into escrow, or none (not enough coins, over the tier's stake, over the daily loss cap, unknown account, a reused hand reference) |
-| `settleHand(db, ref, [{account, amount}], now)` | at the end: pays the held stakes out; zero-sum; at most once per hand |
+| `settleHand(db, ref, [{account, amount}], now, extra?)` | at the end: pays the held stakes out; zero-sum; at most once per hand. `extra` statements (the table's own bookkeeping, such as per-pair transfer caps against chip dumping) run in the same transaction; a broken CHECK constraint named `cap_...` among them throws `cap_conflict` and nothing is settled |
 | `refundHand(db, ref, now)` | on an abort: gives every stake back; at most once |
 | `refundStaleHands(db, now)` | the daily clean-up refunds hands left holding stakes for over 2 hours |
 

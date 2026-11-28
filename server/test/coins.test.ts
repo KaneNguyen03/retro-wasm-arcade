@@ -229,6 +229,37 @@ describe("stakes at a table", () => {
     expect(await reason(holdStakes(env.DB, "midnight:more", "gold", [{ account: a.id, amount: 1000 }, { account: b.id, amount: 1000 }], today + 20))).toBe("not_enough_coins_or_daily_loss_cap");
   });
 
+  it("settle together with a table's own statements, or not at all", async () => {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS test_pair_caps (pair TEXT PRIMARY KEY, moved INTEGER NOT NULL CONSTRAINT cap_pair CHECK (moved <= 300), other INTEGER NOT NULL DEFAULT 0 CONSTRAINT other_rule CHECK (other <= 0))").run();
+    const [a, b] = await Promise.all([funded(), funded()]);
+    const pairUp = (moved: number, other = 0) => [
+      env.DB.prepare("INSERT INTO test_pair_caps (pair, moved, other) VALUES (?, ?, ?) ON CONFLICT(pair) DO UPDATE SET moved = moved + excluded.moved, other = excluded.other").bind(`${a.id}>${b.id}`, moved, other),
+    ];
+    const moved = async () => (await env.DB.prepare("SELECT moved FROM test_pair_caps WHERE pair = ?").bind(`${a.id}>${b.id}`).first<{ moved: number }>())?.moved ?? 0;
+
+    // Within the cap: the settlement and the extra row both commit.
+    await holdStakes(env.DB, "extra:1", "silver", [{ account: a.id, amount: 200 }, { account: b.id, amount: 200 }], NOW);
+    await settleHand(env.DB, "extra:1", [{ account: b.id, amount: 400 }], NOW, pairUp(200));
+    expect(await moved()).toBe(200);
+    expect((await coins(b.key)).coins).toBe(700);
+
+    // Past the cap (cap_pair): cap_conflict, and nothing moved at all.
+    await holdStakes(env.DB, "extra:2", "silver", [{ account: a.id, amount: 200 }, { account: b.id, amount: 200 }], NOW);
+    expect(await reason(settleHand(env.DB, "extra:2", [{ account: b.id, amount: 400 }], NOW, pairUp(200)))).toBe("cap_conflict");
+    expect(await moved()).toBe(200);
+    expect((await coins(a.key)).coins).toBe(100);
+    expect((await coins(b.key)).coins).toBe(500);
+    expect((await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = 'extra:2'").first<{ settles: number }>())!.settles).toBe(0);
+
+    // Another CHECK keeps its current meaning.
+    expect(await reason(settleHand(env.DB, "extra:2", [{ account: b.id, amount: 400 }], NOW, pairUp(0, 1)))).toBe("hand_already_finished");
+
+    // The hand can still be settled (or refunded) afterwards.
+    await refundHand(env.DB, "extra:2", NOW);
+    expect((await coins(a.key)).coins).toBe(300);
+    expect((await coins(b.key)).coins).toBe(700);
+  });
+
   it("are refunded when a hand is aborted, or held too long", async () => {
     const [a, b] = await Promise.all([funded(), funded()]);
     await holdStakes(env.DB, "t6:1", "silver", [{ account: a.id, amount: 200 }, { account: b.id, amount: 150 }], NOW);
