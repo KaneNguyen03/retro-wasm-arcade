@@ -82,9 +82,12 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
         }
       }
     }
-    check("every message respects Poker hole-card and deck privacy",leaks.length===0,leaks.join(", ")||`${a.messages.length+b.messages.length} messages checked`);
+    check("every message respects Poker hole-card and deck privacy",leaks.length===0&&a.messages.length+b.messages.length>20,leaks.join(", ")||`${a.messages.length+b.messages.length} messages checked`);
   } catch(e) {rec.issues.push({kind:"harness",text:String(e.stack||e)});}
   finally {for(const p of players)await p.context.close().catch(()=>{});}
   rec.seconds=(Date.now()-started)/1000;
+  // Passes only when every check ran and passed, and nothing else went wrong
+  // (a harness exception or page error is an issue).
+  rec.ok=rec.checks.length>=9&&rec.checks.every(c=>c.ok)&&rec.issues.length===0;
   return [rec];
 };

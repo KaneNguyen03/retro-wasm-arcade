@@ -240,7 +240,15 @@ impl Poker {
             n.host = f.flag("host");
             n.code = f.str("code").unwrap_or("").into();
             n.names = (0..6)
-                .filter_map(|i| f.str(&format!("seats.{i}.name")).map(clean_nickname))
+                .filter_map(|i| {
+                    let kind = f.str(&format!("seats.{i}.kind"))?;
+                    let name = clean_nickname(f.str(&format!("seats.{i}.name")).unwrap_or(""));
+                    Some(match kind {
+                        "empty" => tr(S::TlEmptySeat).to_string(),
+                        _ if name.is_empty() => tr(S::TlGuest).to_string(),
+                        _ => name,
+                    })
+                })
                 .collect();
             n.turn_left = f.num("hand.turnLeft").unwrap_or(0.0) as f32 / 1000.0;
             n.n = f.int("hand.n").unwrap_or(0).max(0) as u32;
@@ -344,7 +352,9 @@ impl Poker {
             return out;
         }
         if let Some(n) = &self.net {
-            let w = (sz.x - 48.0) / 3.0;
+            // The table's own buttons: a row at the bottom in portrait; in
+            // landscape (little height) a row of small ones in the header.
+            let w = if p { (sz.x - 48.0) / 3.0 } else { 150.0 };
             for (i, (a, s)) in [
                 (Action::Share, S::TlShare),
                 (Action::React, S::TlReactNice),
@@ -353,9 +363,16 @@ impl Poker {
             .iter()
             .enumerate()
             {
+                let r = if p {
+                    Rect::new(16.0 + i as f32 * (w + 8.0), sz.y - 72.0, w, 60.0)
+                } else if i == 0 {
+                    Rect::new(12.0, 8.0, w, 56.0)
+                } else {
+                    Rect::new(sz.x - 12.0 - (3 - i) as f32 * (w + 8.0) + 8.0, 8.0, w, 56.0)
+                };
                 add(
                     *a,
-                    Rect::new(16.0 + i as f32 * (w + 8.0), sz.y - 72.0, w, 60.0),
+                    r,
                     tr(*s).into(),
                     *a != Action::Share || !n.code.is_empty(),
                 );
@@ -366,16 +383,22 @@ impl Poker {
                 } else {
                     (Action::Start, S::TlStart)
                 };
+                // Clear of the player's own cards (left in landscape, above in portrait).
+                let r = if p {
+                    Rect::new(sz.x * 0.2, sz.y - 158.0, sz.x * 0.6, 72.0)
+                } else {
+                    Rect::new(sz.x * 0.5, sz.y - 86.0, sz.x * 0.46, 72.0)
+                };
                 add(
                     a,
-                    Rect::new(sz.x * 0.2, sz.y - 158.0, sz.x * 0.6, 72.0),
+                    r,
                     tr(s).into(),
                     n.phase == "results" || n.host,
                 );
                 return out;
             }
         }
-        let bottom = if self.net.is_some() {
+        let bottom = if self.net.is_some() && p {
             sz.y - 156.0
         } else {
             sz.y - 86.0
@@ -678,9 +701,9 @@ impl ArcadeGame for Poker {
                 let (x, y, w) = if self.portrait {
                     let col = (local - 1) % 3;
                     let row = (local - 1) / 3;
-                    (14.0 + col as f32 * 132.0, 88.0 + row as f32 * 76.0, 128.0)
+                    (14.0 + col as f32 * 132.0, 92.0 + row as f32 * 76.0, 128.0)
                 } else {
-                    (22.0 + (local - 1) as f32 * 180.0, 85.0, 172.0)
+                    (22.0 + (local - 1) as f32 * 180.0, 92.0, 172.0)
                 };
                 let lit = self
                     .view
@@ -717,7 +740,8 @@ impl ArcadeGame for Poker {
                 }
             }
             let cy = if self.portrait { 310.0 } else { 230.0 };
-            if let Some(v) = &self.view {
+            if let Some(v) = self.view.as_ref().filter(|v| !v.over) {
+                // (Over, the shown cards under the seats take this line.)
                 text(
                     tr([S::PkPreflop, S::PkFlop, S::PkTurn, S::PkRiver][v.street as usize]),
                     sz.x / 2.0,
@@ -725,6 +749,8 @@ impl ArcadeGame for Poker {
                     18.0,
                     TEAL,
                 );
+            }
+            if let Some(v) = &self.view {
                 let width = if self.portrait { 62.0 } else { 74.0 };
                 if v.board.is_empty() {
                     for i in 0..5 {
@@ -786,7 +812,7 @@ impl ArcadeGame for Poker {
                     16.0,
                     pal::WHITE,
                 );
-                let bottom = if self.net.is_some() {
+                let bottom = if self.net.is_some() && self.portrait {
                     sz.y - 156.0
                 } else {
                     sz.y - 86.0
@@ -800,7 +826,7 @@ impl ArcadeGame for Poker {
                     text(
                         &format!("{} {}", tr(S::PkRaise), self.raise),
                         rx,
-                        bottom - 37.0,
+                        bottom - 30.0,
                         18.0,
                         AMBER,
                     );
@@ -819,7 +845,7 @@ impl ArcadeGame for Poker {
                         } else {
                             sz.x * 0.75
                         },
-                        if self.portrait { hy + 92.0 } else { hy - 30.0 },
+                        if self.portrait { hy + 86.0 } else { hy - 30.0 },
                         18.0,
                         TEAL,
                     );
@@ -832,8 +858,8 @@ impl ArcadeGame for Poker {
                     text(
                         &format!("{} {}", tr(S::TlRoomCode), n.code),
                         sz.x / 2.0,
-                        sz.y - 165.0,
-                        16.0,
+                        84.0,
+                        13.0,
                         TEAL,
                     );
                 }
@@ -1021,6 +1047,40 @@ mod tests {
         }
         assert!(won && lost);
     }
+    #[test]
+    fn an_online_state_reads_into_the_table_and_a_move_is_sent_once() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        conn.borrow_mut().inbox.push(
+            "t=state\ngame=poker\nphase=playing\nyou=1\ncode=ABCDEFGH\n\
+seats.0.kind=human\nseats.0.name=\nseats.1.kind=human\nseats.1.name=Lan\nseats.2.kind=empty\nseats.2.name=\n\
+hand.n=1\nhand.ply=0\nhand.turn=1\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n\
+hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets.1=10\nhand.bets.2=0\nhand.shown.0=0\nhand.shown.1=0\nhand.shown.2=0"
+                .into(),
+        );
+        g.update(0.0, &Input::default());
+        let n = g.net.as_ref().unwrap();
+        assert_eq!(n.names, vec![tr(S::TlGuest).to_string(), "Lan".into(), tr(S::TlEmptySeat).to_string()]);
+        let v = g.view.as_ref().unwrap();
+        assert_eq!((v.mine, v.to_call, v.stacks.len()), (CardSet(3), 10, 3));
+        assert!(g.ready());
+        g.click(Action::Call);
+        g.click(Action::Call);
+        assert_eq!(conn.borrow().sent, vec!["{\"t\":\"act\",\"move\":-3,\"ply\":0}".to_string()]);
+        assert!(!g.ready(), "nothing more is sent until the table answers");
+        // A message for another game is not shown as Poker.
+        conn.borrow_mut().inbox.push("t=state\ngame=tien_len\nphase=playing".into());
+        g.update(0.0, &Input::default());
+        assert!(conn.borrow().left);
+    }
+
     #[test]
     fn buttons_fit_both_orientations() {
         for portrait in [false, true] {
