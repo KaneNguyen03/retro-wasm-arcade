@@ -242,3 +242,11 @@ reload screen (`WebGL: texImage2D: width or height out of range`). The
 strings were reworded to use only letters already in the table ("Qua"
 rather than "Bỏ", "Mách nước" rather than "Gợi ý"). Check new strings
 the same way before adding them.
+
+## Screenshots
+
+From the browser check on 07733c8 (headless Chromium, SwiftShader):
+`docs/screenshots/tien-len-rooms.png`, `tien-len.png`, `tien-len-lost.png`
+(desktop), `phone-portrait-tien-len-rooms.png`, `phone-portrait-tien-len.png`,
+`phone-landscape-tien-len.png`, `tablet-portrait-tien-len.png`; the lobby with
+the new card in `menu-all-games.png` and `phone-portrait-menu-all-games.png`.
