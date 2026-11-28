@@ -5,7 +5,7 @@
 //! Theme: a moonlit ruin. Mossy flagstones, carved stone pillars, wooden
 //! crates, and flame spirits drifting between them.
 
-use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use super::{ArcadeGame, Genre, Input, Stat, Status, TouchControls};
 use crate::i18n::{fill, tr, S};
 use crate::art::{self, ease_back, ease_out, hash2, hex, mix, tint, Frame, WORLD};
 use crate::common::*;
@@ -529,6 +529,10 @@ impl ArcadeGame for BombMaze {
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pad
+    }
+
+    fn genre(&self) -> Genre {
+        Genre::Action
     }
 
     fn action_label(&self) -> &'static str {

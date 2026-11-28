@@ -5,7 +5,7 @@
 //! Theme: a dusk-lit dig site. A gantry stands on the surface, and below it
 //! the cave drops through coloured strata dotted with pebbles and crystals.
 
-use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use super::{ArcadeGame, Genre, Input, Stat, Status, TouchControls};
 use crate::i18n::{fill, tr, S};
 use crate::art::{self, ease_out, hash, hash2, hex, mix, tint, Frame, WORLD};
 use crate::common::*;
@@ -526,6 +526,10 @@ impl ArcadeGame for HookMiner {
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
+    }
+
+    fn genre(&self) -> Genre {
+        Genre::Casual
     }
 
     fn layout(&mut self, _portrait: bool) -> Vec2 {

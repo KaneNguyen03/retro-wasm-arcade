@@ -28,6 +28,32 @@ pub enum Status {
     Lost,
 }
 
+/// A game's kind, for the genre filter in the lobby. Every game picks one;
+/// add a variant (and its `S::` name) when a port fits none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Genre {
+    Action,
+    Shooter,
+    Puzzle,
+    Casual,
+    Card,
+}
+
+impl Genre {
+    /// Every genre, in the order of the filter chips.
+    pub const ALL: [Genre; 5] = [Genre::Action, Genre::Shooter, Genre::Puzzle, Genre::Casual, Genre::Card];
+
+    /// Its name in the current language.
+    pub fn name(self) -> &'static str {
+        tr([S::GenreAction, S::GenreShooter, S::GenrePuzzle, S::GenreCasual, S::GenreCard][self as usize])
+    }
+
+    /// Test target name of its filter chip.
+    pub fn target(self) -> &'static str {
+        ["genre_action", "genre_shooter", "genre_puzzle", "genre_casual", "genre_card"][self as usize]
+    }
+}
+
 /// One item of a game's status, for the hub to draw: as a line in the HUD
 /// bar, or large in the status panel beside or under the field.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -82,6 +108,13 @@ pub trait ArcadeGame {
     /// Two short lines for the menu card: touch controls.
     fn touch_hint(&self) -> [&'static str; 2];
     fn touch_controls(&self) -> TouchControls;
+    /// The game's genre: the lobby files it under it and filters by it.
+    fn genre(&self) -> Genre;
+    /// Played with others online (the Multiplayer list) rather than alone
+    /// on this device (Single player).
+    fn multiplayer(&self) -> bool {
+        false
+    }
     /// Caption of the on-screen action button, for games that use the pad,
     /// in the current language.
     fn action_label(&self) -> &'static str {

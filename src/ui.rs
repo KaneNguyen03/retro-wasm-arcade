@@ -325,6 +325,26 @@ pub fn button(taps: &Taps, r: Rect, label: &str, accent: Color, look: Look) -> b
     taps.tapped(r)
 }
 
+/// A filter pill: filled with `accent` when `on`, outlined otherwise.
+/// Returns true when tapped.
+pub fn pill(taps: &Taps, r: Rect, label: &str, accent: Color, on: bool) -> bool {
+    let held = taps.held(r);
+    let hot = taps.over(r) || held;
+    let radius = r.h / 2.0;
+    let cap = Rect::new(r.x, r.y + 4.0 + if held { 1.0 } else { 0.0 }, r.w, r.h - 8.0);
+    let radius = radius.min(cap.h / 2.0);
+    if on {
+        art::rrect(cap, radius, if held { shade(accent, 0.8) } else { accent });
+    } else {
+        art::rrect(cap, radius, alpha(accent, if hot { 0.8 } else { 0.4 }));
+        art::rrect(Rect::new(cap.x + 1.5, cap.y + 1.5, cap.w - 3.0, cap.h - 3.0), radius - 1.5, mix(ink::CARD_LOW, accent, if held { 0.3 } else { 0.08 }));
+    }
+    let (label, size) = fitted(label, size::BODY, r.w - 16.0);
+    let color = if on { pal::INK } else if hot { pal::WHITE } else { tint(accent, 0.55) };
+    text_center(&label, cap.center().x, cap.center().y + size * 0.34, size, color);
+    taps.tapped(r)
+}
+
 /// A square button with a drawn icon. Returns true when it fires.
 pub fn icon_button(taps: &Taps, r: Rect, icon: Icon, accent: Color, clock: f32) -> bool {
     let held = taps.held(r);

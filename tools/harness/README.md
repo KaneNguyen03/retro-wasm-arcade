@@ -39,7 +39,9 @@ portrait runs at a high ratio. `--dpr 3` forces one ratio everywhere.
 and the featured card; the check then scrolls through (wheel on the desktop,
 a finger drag on touch screens) until every game card (Single player) and every card game (Multiplayer:
 `tien_len`, `phom`, `xi_dach`) has been wholly in view, never overlapping,
-each drawn (not blank). Tapping a card game must not start anything. Pictures: the top (`menu`) and the end
+each drawn (not blank). Tapping a card game must not start anything. The
+genre chips are then tried: Puzzle must leave only Link Tiles, Card only
+the card games (`-genre` picture), All everything again. Pictures: the top (`menu`) and the end
 (`menu-scrolled`).
 
 **Sections.** `ranking`, `shop` and `profile` are opened with their tab and

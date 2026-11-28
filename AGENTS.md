@@ -34,7 +34,7 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 | Build, deploy and Jenkins setup | `README.md` |
 
 Things that trip agents up:
-- `games::all()` in `src/games/mod.rs` is the only list of games. The lobby, `src/games/contract.rs` and the browser check all read it.
+- `games::all()` in `src/games/mod.rs` is the only list of games. Each game declares its `genre()` and whether it is `multiplayer()`; the lobby sorts it into the Single player or Multiplayer list and the genre filter from those alone. The lobby, `src/games/contract.rs` and the browser check all read it.
 - Every UI string goes in the table in `src/i18n.rs` (English and Vietnamese), including everything a game draws (status, banners, popups, the pad button, the end reason); only game titles stay English. A test rejects characters the fonts cannot draw. Headlines over play go through `common::banner`; text sizes come from `ui::size` (12 px floor, 13 for anything a player reads). Text that is not plain ASCII is drawn in the Chakra Petch fallback (Oxanium has no Vietnamese).
 - Hub units are CSS pixels (`ui::view`), so a button is at least `ui::MIN_TARGET` (44) across; the browser check fails any smaller target. Buttons fire on release (`ui::Taps`), and the lobby only reports targets wholly in view: scroll with `d.reveal(name)` in harness scripts.
 - Browser Back is caught while a run or the settings sheet is up (`device::guard_back`, `web/arcade_device.js`): it pauses, then leaves for the lobby. The `back` record of the browser check drives it with `page.goBack()`.

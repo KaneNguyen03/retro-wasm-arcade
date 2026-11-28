@@ -81,6 +81,12 @@ strings! {
     SinglePlayer => "Single player", "Chơi đơn";
     SinglePlayerNote => "Offline, on this device", "Ngoại tuyến, trên máy này";
     Multiplayer => "Multiplayer", "Nhiều người chơi";
+    AllGenres => "All", "Tất cả";
+    GenreAction => "Action", "Hành động";
+    GenreShooter => "Shooter", "Bắn súng";
+    GenrePuzzle => "Puzzle", "Giải đố";
+    GenreCasual => "Casual", "Thư giãn";
+    GenreCard => "Card", "Đánh bài";
     MultiplayerNote => "Online, coming soon", "Trực tuyến, sắp ra mắt";
     HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
     HintKeys => "Click a card or press 1-5", "Nhấn vào thẻ hoặc phím 1-5";

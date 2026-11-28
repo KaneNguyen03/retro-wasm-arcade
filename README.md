@@ -15,7 +15,8 @@ synthesised in code at start-up; the one asset file is the display font
 | Bomb Maze | Blast all three wisps in a 13x11 maze. Charges fuse for 2.5 s and reach two tiles. | WASD / arrows, Space | D-pad, BOMB |
 
 The lobby has four sections: **Games** (a featured game with a live
-preview, then two lists: **Single player**, a card per game with its best score
+preview, a row of genre chips to filter by (action, shooter, puzzle, casual,
+card), then two lists: **Single player**, a card per game with its best score
 and a NEW tag until it is played, and **Multiplayer**, the online card
 games Tiến lên, Phỏm and Xì dách, coming soon), **Ranking** and **Shop** (previews of the weekly leaderboard and the
 item shop; neither has a backend yet), and **Profile** (nickname, badge,

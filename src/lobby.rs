@@ -8,7 +8,7 @@
 
 use crate::art::{self, ease_out, hash, hex, mix, tint, Frame};
 use crate::common::*;
-use crate::games::ArcadeGame;
+use crate::games::{ArcadeGame, Genre};
 use crate::i18n::{self, tr, Lang, S};
 use crate::points::{self, Ledger};
 use crate::sound::{self, Setting, Sfx};
@@ -159,18 +159,20 @@ fn featured_short(f: Rect) -> bool {
     f.h < 200.0
 }
 
-/// Room between the featured card and the grid, for the "All games"
-/// heading; less on a short window.
+/// Room above a grid for its heading (title and note); less on a short
+/// window.
 fn heading_gap(height: f32) -> f32 {
     if height < 500.0 {
-        60.0
+        56.0
     } else {
         72.0
     }
 }
 
 /// A multiplayer game shown in the lobby before it exists: a card game
-/// played online, coming once there are accounts and a server.
+/// played online, coming once there are accounts and a server. Its genre
+/// is `Genre::Card`. When one becomes playable, it is an `ArcadeGame` with
+/// `multiplayer()` true, and its entry here goes.
 pub struct CardGame {
     /// Test target name.
     pub id: &'static str,
@@ -189,16 +191,91 @@ pub const MULTIPLAYER: [CardGame; 3] = [
     CardGame { id: "xi_dach", title: "Xì dách", felt: 0x5a1430, accent: pal::MAGENTA, cards: &[(false, "A"), (true, "K")] },
 ];
 
-/// The Games section below the featured card, relative to the content: the
-/// Single player grid (every game) and the Multiplayer grid (the card games),
-/// each under its heading.
-fn game_lists(games: usize, width: f32, height: f32) -> (Rect, Vec<Rect>, Vec<Rect>) {
-    let (f, _) = featured(width, height);
-    let gap = heading_gap(height);
-    let solo = grid(games, width, f.bottom() + gap);
-    let below = solo.last().map_or(f.bottom(), |c| c.bottom());
-    let multi = grid(MULTIPLAYER.len(), width, below + heading_gap(height.max(500.0)));
-    (f, solo, multi)
+/// One card in the Games lists.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Entry {
+    /// A playable game, by index in `games::all()`.
+    Game(usize),
+    /// A coming-soon card game, by index in `MULTIPLAYER`.
+    Soon(usize),
+}
+
+/// Height of a genre chip, and the room between chips.
+const CHIP_H: f32 = 44.0;
+const CHIP_GAP: f32 = 8.0;
+
+/// The genre filter chips for these labels, wrapped into rows from `top`
+/// (relative to the content). Widths come from the number of letters, so
+/// the layout does not depend on the font.
+fn chip_rects(labels: &[&str], width: f32, top: f32) -> Vec<Rect> {
+    let (x0, w) = column(width);
+    let (mut x, mut y) = (x0, top);
+    labels
+        .iter()
+        .map(|l| {
+            let cw = (l.chars().count() as f32 * 8.2 + 28.0).max(ui::MIN_TARGET + 20.0).min(w);
+            if x > x0 && x + cw > x0 + w {
+                x = x0;
+                y += CHIP_H + CHIP_GAP;
+            }
+            let r = Rect::new(x, y, cw, CHIP_H);
+            x += cw + CHIP_GAP;
+            r
+        })
+        .collect()
+}
+
+/// The Games section, relative to the content: the featured card, the
+/// genre chips, then the Single player and Multiplayer grids, each under
+/// its heading (a list with no entries has neither).
+struct GamesLayout {
+    featured: Rect,
+    side: bool,
+    chips: Vec<(Option<Genre>, Rect)>,
+    solo: Vec<(Entry, Rect)>,
+    multi: Vec<(Entry, Rect)>,
+    height: f32,
+}
+
+/// Which entries go in which list under the filter `genre` (`None`: all),
+/// and which genres have any entry at all (the chips to show).
+fn sort_entries(games: &[Box<dyn ArcadeGame>], genre: Option<Genre>) -> (Vec<Entry>, Vec<Entry>, Vec<Genre>) {
+    let all = games
+        .iter()
+        .enumerate()
+        .map(|(i, g)| (Entry::Game(i), g.genre(), g.multiplayer()))
+        .chain((0..MULTIPLAYER.len()).map(|k| (Entry::Soon(k), Genre::Card, true)));
+    let (mut solo, mut multi, mut genres) = (Vec::new(), Vec::new(), Vec::new());
+    for (entry, g, many) in all {
+        if !genres.contains(&g) {
+            genres.push(g);
+        }
+        if genre.is_none_or(|want| want == g) {
+            if many { &mut multi } else { &mut solo }.push(entry);
+        }
+    }
+    genres.sort_by_key(|g| Genre::ALL.iter().position(|x| x == g));
+    (solo, multi, genres)
+}
+
+fn games_layout(games: &[Box<dyn ArcadeGame>], genre: Option<Genre>, width: f32, height: f32) -> GamesLayout {
+    let (featured, side) = featured(width, height);
+    let (solo, multi, genres) = sort_entries(games, genre);
+    let filters: Vec<Option<Genre>> = std::iter::once(None).chain(genres.into_iter().map(Some)).collect();
+    let labels: Vec<&str> = filters.iter().map(|g| g.map_or(tr(S::AllGenres), |g| g.name())).collect();
+    let rects = chip_rects(&labels, width, featured.bottom() + 12.0);
+    let mut bottom = rects.last().map_or(featured.bottom(), |r| r.bottom());
+    let mut place = |entries: Vec<Entry>, gap: f32| {
+        if entries.is_empty() {
+            return Vec::new();
+        }
+        let cards = grid(entries.len(), width, bottom + gap);
+        bottom = cards.last().map_or(bottom, |c| c.bottom());
+        entries.into_iter().zip(cards).collect::<Vec<_>>()
+    };
+    let solo = place(solo, heading_gap(height));
+    let multi = place(multi, heading_gap(height.max(500.0)));
+    GamesLayout { featured, side, chips: filters.into_iter().zip(rects).collect(), solo, multi, height: bottom + 24.0 }
 }
 
 // ---------------------------------------------------------------------------
@@ -280,6 +357,8 @@ pub struct Lobby {
     hover: Option<usize>,
     /// Which game the featured card shows.
     pub featured: usize,
+    /// The genre filter on Games; `None` shows every genre.
+    genre: Option<Genre>,
 }
 
 impl Lobby {
@@ -300,6 +379,7 @@ impl Lobby {
             music_wanted: sound::setting() != Setting::EffectsOnly,
             hover: None,
             featured,
+            genre: None,
         }
     }
 
@@ -434,10 +514,7 @@ impl Lobby {
 
     fn content_height(&self, cx: &Ctx, area: Rect) -> f32 {
         match self.section {
-            Section::Games => {
-                let (_, _, multi) = game_lists(cx.games.len(), area.w, area.h);
-                multi.last().map_or(0.0, |c| c.bottom()) + 24.0
-            }
+            Section::Games => games_layout(cx.games, self.genre, area.w, area.h).height,
             Section::Ranking => ranking_layout(area.w).height,
             Section::Shop => shop_layout(area.w).height,
             Section::Profile => profile_height(area.w, cx.games.len()),
@@ -571,7 +648,8 @@ impl Lobby {
         let preview_t = |i: usize| if reduced { 2.0 + i as f32 * 1.7 } else { cx.clock + i as f32 * 1.7 };
 
         // Featured.
-        let (f, side) = featured(area.w, area.h);
+        let lay = games_layout(cx.games, self.genre, area.w, area.h);
+        let (f, side) = (lay.featured, lay.side);
         let short = featured_short(f);
         let f = at(f);
         let fi = self.featured.min(cx.games.len() - 1);
@@ -631,16 +709,34 @@ impl Lobby {
             chosen = Some(fi);
         }
 
-        // Two lists: Single player (offline, every game) and Multiplayer
-        // (online card games, coming soon), each under its heading.
-        let (_, solo, multi) = game_lists(cx.games.len(), area.w, area.h);
+        // Genre filter: All, then each genre that has a game.
+        for (genre, rel) in &lay.chips {
+            let r = at(*rel);
+            if r.bottom() < area.y || r.y > area.bottom() {
+                continue;
+            }
+            if visible(r) {
+                harness::target(genre.map_or("genre_all", |g| g.target()), r, cx.ui.scale);
+            }
+            let on = self.genre == *genre;
+            let name = genre.map_or(tr(S::AllGenres), |g| g.name());
+            if ui::pill(taps, r, name, pal::CYAN, on) && !on {
+                sound::play(Sfx::Move);
+                self.genre = *genre;
+            }
+        }
+
+        // Two lists: Single player (offline, on this device) and
+        // Multiplayer (online), each under its heading; a game goes in by its
+        // own `multiplayer()`, and the filter by its `genre()`.
         let (cx0, cw) = column(area.w);
         let hint = tr(if cx.touch { S::HintTouch } else { S::HintKeys });
         let heads = [
-            (solo[0].y, S::SinglePlayer, S::SinglePlayerNote, Some(hint), 1),
-            (multi[0].y, S::Multiplayer, S::MultiplayerNote, None, 2),
+            (lay.solo.first().map(|e| e.1.y), S::SinglePlayer, S::SinglePlayerNote, Some(hint), 1),
+            (lay.multi.first().map(|e| e.1.y), S::Multiplayer, S::MultiplayerNote, None, 2),
         ];
         for (top, name, note, hint, people) in heads {
+            let Some(top) = top else { continue };
             let y = o.y + top;
             if y < area.y - 60.0 || y - 60.0 > area.bottom() {
                 continue;
@@ -662,75 +758,37 @@ impl Lobby {
         }
 
         let mut hover = None;
-        for (k, (rel, game)) in multi.iter().zip(&MULTIPLAYER).enumerate() {
-            let r = at(*rel);
-            if r.bottom() < area.y || r.y > area.bottom() {
-                continue;
-            }
-            let (held, hot) = (taps.held(r), taps.over(r) && !cx.touch);
-            self.card_game(cx, game, k, r, held, hot);
-            if let Some(v) = shown(r) {
-                harness::target(game.id, v, cx.ui.scale);
-            }
-            if taps.tapped(r) {
-                sound::play(Sfx::Back);
-                self.toast = Some((S::CardGameToast, 0.0));
-            }
-        }
-        for (i, rel) in solo.iter().enumerate() {
+        for (entry, rel) in lay.solo.iter().chain(&lay.multi) {
             let r = at(*rel);
             if r.bottom() < area.y || r.y > area.bottom() {
                 continue;
             }
             let held = taps.held(r);
             let hot = taps.over(r) && !cx.touch;
-            let game = &cx.games[i];
-            let accent = game.accent();
-            if hot {
-                hover = Some(i);
-            }
-            let lift = if held { -2.0 } else if hot { 3.0 } else { 0.0 };
-            let r2 = Rect::new(r.x, r.y - lift, r.w, r.h);
-            if hot {
-                art::glow(r2.center(), r2.w * 0.7, alpha(accent, 0.18));
-            }
-            // The featured game's card keeps a lit rim, like the hero above.
-            let rim = if hot || held { 1.0 } else if i == fi { 0.6 + 0.4 * lit } else { 0.0 };
-            if i == fi && !hot {
-                art::glow(r2.center(), r2.w * 0.62, alpha(accent, 0.1));
-            }
-            ui::card(r2, 14.0, accent, rim);
-            let screen = Rect::new(r2.x + 6.0, r2.y + 6.0, r2.w - 12.0, r2.w * 0.56 - 6.0);
-            draw_preview(game.as_ref(), cx.ui, screen, area, preview_t(i));
-            if held {
-                art::rect(screen.x, screen.y, screen.w, screen.h, alpha(pal::INK, 0.25));
-            }
-            let plays = cx.ledger.plays(game.id());
-            let best = cx.best[i].best();
-            if i == fi {
-                // The featured game again, on purpose: ringed and tagged.
-                ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::Featured), accent, ui::size::CAPTION);
-            } else if plays == 0 && best == 0 {
-                ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::New), pal::YELLOW, ui::size::CAPTION);
-            }
-            if !cx.touch {
-                let key = vec2(screen.right() - 16.0, screen.y + 16.0);
-                art::disc(key, 12.0, alpha(pal::INK, 0.75));
-                art::ring(key, 12.0, 1.5, alpha(accent, 0.9));
-                label(format_args!("{}", i + 1), |s| text_center(s, key.x, key.y + 5.0, 14.0, pal::WHITE));
-            }
-            let title_size = ui::fit(game.title(), 19.0, r2.w - 24.0);
-            text(game.title(), r2.x + 12.0, screen.bottom() + 30.0, title_size, tint(accent, 0.25));
-            art::sparkle(vec2(r2.x + 18.0, screen.bottom() + 52.0), 6.0, cx.clock + i as f32, ink::GOLD);
-            label(format_args!("{} {best}", tr(S::Best)), |s| {
-                let size = ui::fit(s, 15.0, r2.w - 44.0);
-                text(s, r2.x + 30.0, screen.bottom() + 57.0, size, alpha(ink::GOLD, 0.9))
-            });
-            if let Some(v) = shown(r) {
-                harness::target(game.id(), v, cx.ui.scale);
-            }
-            if taps.tapped(r) {
-                chosen = Some(i);
+            match *entry {
+                Entry::Soon(k) => {
+                    let game = &MULTIPLAYER[k];
+                    self.card_game(cx, game, k, r, held, hot);
+                    if let Some(v) = shown(r) {
+                        harness::target(game.id, v, cx.ui.scale);
+                    }
+                    if taps.tapped(r) {
+                        sound::play(Sfx::Back);
+                        self.toast = Some((S::CardGameToast, 0.0));
+                    }
+                }
+                Entry::Game(i) => {
+                    if hot {
+                        hover = Some(i);
+                    }
+                    self.game_card(cx, i, fi, r, held, hot, lit, area, preview_t(i));
+                    if let Some(v) = shown(r) {
+                        harness::target(cx.games[i].id(), v, cx.ui.scale);
+                    }
+                    if taps.tapped(r) {
+                        chosen = Some(i);
+                    }
+                }
             }
         }
         if hover.is_some() && hover != self.hover && !cx.touch {
@@ -738,6 +796,57 @@ impl Lobby {
         }
         self.hover = hover;
         chosen
+    }
+
+    /// A playable game's card: preview, title, best score, NEW or FEATURED,
+    /// and its key on desktop.
+    #[allow(clippy::too_many_arguments)]
+    fn game_card(&self, cx: &Ctx, i: usize, fi: usize, r: Rect, held: bool, hot: bool, lit: f32, area: Rect, t: f32) {
+        let game = &cx.games[i];
+        let accent = game.accent();
+        let lift = if held { -2.0 } else if hot { 3.0 } else { 0.0 };
+        let r2 = Rect::new(r.x, r.y - lift, r.w, r.h);
+        if hot {
+            art::glow(r2.center(), r2.w * 0.7, alpha(accent, 0.18));
+        }
+        // The featured game's card keeps a lit rim, like the hero above.
+        let rim = if hot || held { 1.0 } else if i == fi { 0.6 + 0.4 * lit } else { 0.0 };
+        if i == fi && !hot {
+            art::glow(r2.center(), r2.w * 0.62, alpha(accent, 0.1));
+        }
+        ui::card(r2, 14.0, accent, rim);
+        let screen = Rect::new(r2.x + 6.0, r2.y + 6.0, r2.w - 12.0, r2.w * 0.56 - 6.0);
+        draw_preview(game.as_ref(), cx.ui, screen, area, t);
+        if held {
+            art::rect(screen.x, screen.y, screen.w, screen.h, alpha(pal::INK, 0.25));
+        }
+        let plays = cx.ledger.plays(game.id());
+        let best = cx.best[i].best();
+        if i == fi {
+            // The featured game again, on purpose: lit and tagged.
+            ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::Featured), accent, ui::size::CAPTION);
+        } else if plays == 0 && best == 0 {
+            ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::New), pal::YELLOW, ui::size::CAPTION);
+        }
+        if !cx.touch && i < 5 {
+            let key = vec2(screen.right() - 16.0, screen.y + 16.0);
+            art::disc(key, 12.0, alpha(pal::INK, 0.75));
+            art::ring(key, 12.0, 1.5, alpha(accent, 0.9));
+            label(format_args!("{}", i + 1), |s| text_center(s, key.x, key.y + 5.0, 14.0, pal::WHITE));
+        }
+        let title_size = ui::fit(game.title(), 19.0, r2.w - 24.0);
+        text(game.title(), r2.x + 12.0, screen.bottom() + 30.0, title_size, tint(accent, 0.25));
+        // The genre, small, at the right of the title line.
+        let g = game.genre().name();
+        let gw = text_width(g, ui::size::CAPTION);
+        if title_size >= 17.0 && 24.0 + text_width(game.title(), title_size) + 12.0 + gw < r2.w {
+            text(g, r2.right() - 12.0 - gw, screen.bottom() + 29.0, ui::size::CAPTION, ink::SOFT);
+        }
+        art::sparkle(vec2(r2.x + 18.0, screen.bottom() + 52.0), 6.0, cx.clock + i as f32, ink::GOLD);
+        label(format_args!("{} {best}", tr(S::Best)), |s| {
+            let size = ui::fit(s, 15.0, r2.w - 44.0);
+            text(s, r2.x + 30.0, screen.bottom() + 57.0, size, alpha(ink::GOLD, 0.9))
+        });
     }
 
     /// A Multiplayer card: an online card game, not playable yet.
@@ -1434,29 +1543,63 @@ mod tests {
         for (sw, sh) in [(844.0, 390.0), (667.0, 375.0), (740.0, 300.0)] {
             let (w, h) = view_size(sw, sh);
             let content = shell(w, h, Insets::default()).content;
-            let (f, _) = featured(content.w, content.h);
-            let first = grid(6, content.w, f.bottom() + heading_gap(content.h))[0];
+            let lay = games_layout(&crate::games::all(), None, content.w, content.h);
+            let (f, first) = (lay.featured, lay.solo[0].1);
             assert!(f.h <= content.h * 0.55, "{sw}x{sh}: featured {} of {}", f.h, content.h);
-            assert!(first.y + 24.0 < content.h, "{sw}x{sh}: the first card starts at {} of {}", first.y, content.h);
+            // The genre chips are in the first screen, and the first row of
+            // cards starts in it unless the window is very short.
+            assert!(lay.chips.iter().all(|c| c.1.bottom() < content.h), "{sw}x{sh}: chips below the fold");
+            if content.h >= 300.0 {
+                assert!(first.y + 24.0 < content.h, "{sw}x{sh}: the first card starts at {} of {}", first.y, content.h);
+            }
         }
     }
 
     #[test]
-    fn single_player_comes_first_then_multiplayer_without_overlap() {
+    fn games_sort_themselves_into_lists_by_their_own_genre_and_mode() {
+        let games = crate::games::all();
+        let (solo, multi, genres) = sort_entries(&games, None);
+        assert_eq!(solo.len(), games.len(), "every game today is single player");
+        assert_eq!(multi.len(), MULTIPLAYER.len());
+        assert_eq!(genres, Genre::ALL.to_vec(), "every genre has a game");
+        // A filter keeps only that genre, in both lists.
+        let (solo, multi, _) = sort_entries(&games, Some(Genre::Puzzle));
+        assert!(multi.is_empty() && !solo.is_empty());
+        assert!(solo.iter().all(|e| matches!(e, Entry::Game(i) if games[*i].genre() == Genre::Puzzle)));
+        let (solo, multi, _) = sort_entries(&games, Some(Genre::Card));
+        assert!(solo.is_empty() && multi.len() == MULTIPLAYER.len());
+    }
+
+    #[test]
+    fn chips_then_single_player_then_multiplayer_without_overlap() {
+        let games = crate::games::all();
         for (sw, sh) in SHAPES {
             let (w, h) = view_size(sw, sh);
             let content = shell(w, h, Insets::default()).content;
-            let (f, solo, multi) = game_lists(5, content.w, content.h);
-            assert_eq!((solo.len(), multi.len()), (5, MULTIPLAYER.len()));
-            let solo_bottom = solo.iter().map(|r| r.bottom()).fold(0.0, f32::max);
-            // Room for each heading (title and note) above its grid.
-            assert!(solo[0].y >= f.bottom() + 56.0, "{sw}x{sh}");
-            assert!(multi[0].y >= solo_bottom + 56.0, "{sw}x{sh}: multiplayer runs into single player");
-            for r in solo.iter().chain(&multi) {
-                assert!(r.x >= 0.0 && r.right() <= content.w + 0.01, "{sw}x{sh}");
+            for genre in std::iter::once(None).chain(Genre::ALL.map(Some)) {
+                let lay = games_layout(&games, genre, content.w, content.h);
+                let chips: Vec<Rect> = lay.chips.iter().map(|c| c.1).collect();
+                for (i, c) in chips.iter().enumerate() {
+                    assert!(c.h >= ui::MIN_TARGET && c.w >= ui::MIN_TARGET && c.x >= 0.0 && c.right() <= content.w + 0.01, "{sw}x{sh}: chip {c:?}");
+                    assert!(c.y >= lay.featured.bottom());
+                    for d in chips.iter().skip(i + 1) {
+                        assert!(c.intersect(*d).is_none(), "{sw}x{sh}: chips overlap");
+                    }
+                }
+                let chips_bottom = chips.iter().map(|c| c.bottom()).fold(0.0, f32::max);
+                let solo_bottom = lay.solo.iter().map(|e| e.1.bottom()).fold(chips_bottom, f32::max);
+                // Room for each heading (title and note) above its grid.
+                if let Some((_, r)) = lay.solo.first() {
+                    assert!(r.y >= chips_bottom + 56.0, "{sw}x{sh}");
+                }
+                if let Some((_, r)) = lay.multi.first() {
+                    assert!(r.y >= solo_bottom + 56.0, "{sw}x{sh}: multiplayer runs into single player");
+                }
+                for (_, r) in lay.solo.iter().chain(&lay.multi) {
+                    assert!(r.x >= 0.0 && r.right() <= content.w + 0.01, "{sw}x{sh}");
+                }
             }
         }
-        // Every title is drawable by the fonts.
         assert!(MULTIPLAYER.iter().all(|g| g.title.chars().all(crate::common::drawable)));
     }
 

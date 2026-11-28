@@ -175,7 +175,11 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
 - **Games**: a featured card (one game a day; the first in test runs) with
   its live preview, then `lobby::grid` (two columns under 520 px of room,
   else three) of game cards with preview, NEW until first played, key
-  number on desktop, best score, under the heading **Single player**
+  number on desktop, best score and genre. A row of genre chips (All,
+  then each genre that has a game: `games::Genre`) filters both lists; a
+  list with nothing in the chosen genre hides with its heading. Games
+  sort themselves by their own `genre()` and `multiplayer()`
+  (`lobby::sort_entries`). The single-player cards sit under the heading **Single player**
   ("Offline, on this device"). Below it, **Multiplayer** ("Online, coming
   soon"): the card games in `lobby::MULTIPLAYER` (Tiến lên, Phỏm, Xì dách),
   each a felt table with its own fanned cards (`ui::card_fan`), COMING SOON,

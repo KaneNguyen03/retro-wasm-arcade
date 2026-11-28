@@ -339,6 +339,33 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check(`${id} (multiplayer) is not playable yet`, st.screen === "menu", `screen ${st.screen}`);
     }
+
+    // Genre filter: a chip per genre that has a game. Puzzle keeps only the
+    // puzzle games (no card game, no other game); Card only the card games;
+    // All brings everything back. Every card seen on the way is checked.
+    const filtered = async (chip) => {
+      check(`the ${chip} chip can be reached`, await d.reveal(chip, 12), "never wholly in view");
+      await d.press(chip, 2);
+      await d.frames(3);
+      const seen = new Set();
+      for (let step = 0; step < 8; step++) {
+        const at = await d.state();
+        for (const id of games.map((g) => g.id).concat(CARD_GAMES)) if (at.targets[id]) seen.add(id);
+        for (const p of targetProblems(at.targets, viewport)) small.add(p);
+        if (at.scroll >= at.scrollMax - 1) break;
+        await d.scrollBy(viewport.height * 0.6);
+      }
+      return seen;
+    };
+    let seen2 = await filtered("genre_puzzle");
+    check("Puzzle shows Link Tiles only", seen2.has("link_tiles") && seen2.size === 1, `seen ${[...seen2].join(", ")}`);
+    seen2 = await filtered("genre_card");
+    check("Card shows the card games only", CARD_GAMES.every((id) => seen2.has(id)) && seen2.size === CARD_GAMES.length, `seen ${[...seen2].join(", ")}`);
+    await d.scrollBy(-5000);
+    await shot("genre", "lobby filtered to Card");
+    seen2 = await filtered("genre_all");
+    check("All shows every game again", games.every((g) => seen2.has(g.id)), `seen ${[...seen2].join(", ")}`);
+    check(`buttons at least ${MIN_TARGET} px and inside the window, filtered`, small.size === 0, [...small].join("; "));
   });
 
   // --- Lobby: Ranking, Shop, Profile, settings, Vietnamese -----------------

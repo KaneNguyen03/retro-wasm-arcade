@@ -4,7 +4,7 @@
 //! Theme: a factory floor. Cargo containers can be shot away, bulkhead
 //! blocks cannot, and steam vents hide whatever drives through them.
 
-use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use super::{ArcadeGame, Genre, Input, Stat, Status, TouchControls};
 use crate::i18n::{fill, tr, S};
 use crate::art::{self, ease_out, hash2, hex, mix, tint, Frame, WORLD};
 use crate::common::*;
@@ -783,6 +783,10 @@ impl ArcadeGame for TankSiege {
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pad
+    }
+
+    fn genre(&self) -> Genre {
+        Genre::Action
     }
 
     fn layout(&mut self, _portrait: bool) -> Vec2 {

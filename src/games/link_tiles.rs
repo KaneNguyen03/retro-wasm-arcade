@@ -7,7 +7,7 @@
 //! Theme: a night garden. Sixteen hand-drawn creatures and objects sit on
 //! paper tiles; fireflies drift over the quilted cloth behind them.
 
-use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use super::{ArcadeGame, Genre, Input, Stat, Status, TouchControls};
 use crate::i18n::{fill, tr, S};
 use crate::art::{self, ease_back, ease_out, hash, hash2, hex, mix, smooth, tint, Frame};
 use crate::common::*;
@@ -773,6 +773,10 @@ impl ArcadeGame for LinkTiles {
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
+    }
+
+    fn genre(&self) -> Genre {
+        Genre::Puzzle
     }
 
     fn layout(&mut self, portrait: bool) -> Vec2 {

@@ -4,7 +4,7 @@
 //! Theme: deep space. Three layers of stars drift past a ringed planet and
 //! slow nebula clouds; each row of the flock is its own species.
 
-use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use super::{ArcadeGame, Genre, Input, Stat, Status, TouchControls};
 use crate::i18n::{fill, tr, S};
 use crate::art::{self, ease_back, ease_out, hash, hex, tint, Frame, WORLD};
 use crate::common::*;
@@ -433,6 +433,10 @@ impl ArcadeGame for StarFlock {
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
+    }
+
+    fn genre(&self) -> Genre {
+        Genre::Shooter
     }
 
     fn layout(&mut self, _portrait: bool) -> Vec2 {
