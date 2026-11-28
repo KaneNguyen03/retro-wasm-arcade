@@ -1,0 +1,11 @@
+[package]
+name = "cards"
+version = "0.1.0"
+edition = "2021"
+description = "Card rules for Neon Arcade: deck, seeded deal, Tien len rules and bots. No rendering, no_std."
+publish = false
+
+[dependencies]
+
+[lints.clippy]
+needless_range_loop = "allow"

@@ -36,10 +36,10 @@ and a `Box::new(...)` entry in `all()` in `src/games/mod.rs`. `all()` is the
 only list. The menu, the best-score store, the test hooks and the browser
 check all read it, and the order in it is the menu order.
 
-The lobby lays the cards out for any number of games (`lobby::grid`, with
-the reserved Tiến lên card last). Two places still assume five: the `keys`
-array in `Lobby::frame` (keys `1` to `5`; a sixth game is opened by click or
-tap unless you add a key) and the hint `S::HintKeys` in `src/i18n.rs`.
+The lobby lays the cards out for any number of games (`lobby::grid`). Two
+places still assume six: the `keys` array in `Lobby::frame` (keys `1` to
+`6`; a seventh game is opened by click or tap unless you add a key) and the
+hint `S::HintKeys` in `src/i18n.rs`.
 Update both, and the table in `README.md`. Add the game's two card lines in
 Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the card shows
 the English lines in both languages.

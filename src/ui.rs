@@ -565,33 +565,6 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color, clock: f32) {
     }
 }
 
-/// A fan of three playing cards, drawn for the Tiến lên card: original
-/// faces (a suit mark and a corner rank), no real deck art.
-pub fn card_fan(c: Vec2, s: f32, clock: f32) {
-    let sway = (clock * 1.3).sin() * 0.04;
-    let marks = [(pal::RED, "2"), (pal::INK, "A"), (pal::RED, "K")];
-    for (i, (color, rank)) in marks.iter().enumerate() {
-        let a = (i as f32 - 1.0) * 0.32 + sway;
-        let f = Frame::new(c + vec2(0.0, s * 0.35), a, s);
-        let o = f.p(0.0, -0.45);
-        let g = Frame::new(o, a, s);
-        g.rrect(-0.31, -0.45, 0.62, 0.9, 0.07, pal::INK);
-        g.rrect(-0.29, -0.43, 0.58, 0.86, 0.06, hex(0xf4f1ff));
-        // The suit mark: a diamond for red, a spade-like leaf for dark.
-        if *color == pal::RED {
-            g.quad((0.0, -0.2), (0.14, 0.0), (0.0, 0.2), (-0.14, 0.0), *color);
-        } else {
-            g.disc(-0.07, 0.02, 0.09, *color);
-            g.disc(0.07, 0.02, 0.09, *color);
-            g.tri((-0.15, 0.0), (0.15, 0.0), (0.0, -0.2), *color);
-            g.rect(-0.02, 0.05, 0.04, 0.14, *color);
-        }
-        let corner = g.p(-0.2, -0.24);
-        // Corner rank in plain text, upright, small.
-        text(rank, corner.x - s * 0.04, corner.y + s * 0.05, s * 0.2, *color);
-    }
-}
-
 /// Fades the area in or out: `k` 0 shows it as drawn, 1 covers it.
 pub fn veil(r: Rect, k: f32, color: Color) {
     if k > 0.001 {

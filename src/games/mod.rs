@@ -7,6 +7,7 @@ pub mod hook_miner;
 pub mod link_tiles;
 pub mod star_flock;
 pub mod tank_siege;
+pub mod tien_len;
 
 #[cfg(test)]
 mod contract;
@@ -97,5 +98,6 @@ pub fn all() -> Vec<Box<dyn ArcadeGame>> {
         Box::new(link_tiles::LinkTiles::new()),
         Box::new(star_flock::StarFlock::new()),
         Box::new(bomb_maze::BombMaze::new()),
+        Box::new(tien_len::TienLen::new()),
     ]
 }
