@@ -1,0 +1,64 @@
+// Calls the API in-process with a chosen clock, address and origin.
+import { env } from "cloudflare:test";
+import { Deps, Env, handle } from "../src/index";
+
+/** Monday 30 November 2026, 00:00 in Vietnam (Sunday 17:00 UTC). */
+export const MONDAY = Date.UTC(2026, 10, 29, 17, 0, 0);
+export const MINUTE = 60_000;
+export const HOUR = 3_600_000;
+export const DAY = 86_400_000;
+
+export interface CallOptions {
+  key?: string;
+  body?: unknown;
+  now?: number;
+  ip?: string;
+  origin?: string | null;
+  deps?: Deps;
+  env?: Partial<Env>;
+}
+
+export async function call(method: string, path: string, opts: CallOptions = {}) {
+  const headers: Record<string, string> = {};
+  if (opts.key) headers.authorization = `Bearer ${opts.key}`;
+  // A fresh address unless one is given, so per-IP limits stay out of the way.
+  headers["cf-connecting-ip"] = opts.ip ?? freshIp();
+  if (opts.origin) headers.origin = opts.origin;
+  if (opts.body !== undefined) headers["content-type"] = "application/json";
+  const req = new Request(`http://api.test${path}`, {
+    method,
+    headers,
+    body: opts.body === undefined ? undefined : typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body),
+  });
+  const res = await handle(req, { ...env, ...opts.env }, opts.now ?? MONDAY + 10 * HOUR, opts.deps);
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, data: text ? JSON.parse(text) : null };
+}
+
+let ipCounter = 0;
+/** A fresh address, so per-IP limits of one test do not reach the next. */
+export function freshIp(): string {
+  ipCounter += 1;
+  return `198.51.100.${ipCounter}`;
+}
+
+export async function newAccount(now = MONDAY + 10 * HOUR, ip = freshIp()) {
+  const res = await call("POST", "/v1/accounts", { now, ip });
+  if (res.status !== 201) throw new Error(`account: ${res.status} ${JSON.stringify(res.data)}`);
+  return res.data as { id: string; key: string; recovery: string; nickname: string };
+}
+
+/** Starts a run at `start` and finishes it `seconds` later. */
+export async function play(key: string, game: string, score: number, opts: { start?: number; seconds?: number; won?: boolean; ip?: string } = {}) {
+  const start = opts.start ?? MONDAY + 10 * HOUR;
+  const seconds = opts.seconds ?? 60;
+  const ip = opts.ip ?? freshIp();
+  const t = await call("POST", "/v1/runs", { key, body: { game }, now: start, ip });
+  if (t.status !== 201) throw new Error(`ticket: ${t.status} ${JSON.stringify(t.data)}`);
+  return call("POST", `/v1/runs/${t.data.ticket}/finish`, {
+    key,
+    body: { score, won: opts.won ?? false, seconds },
+    now: start + seconds * 1000,
+    ip,
+  });
+}

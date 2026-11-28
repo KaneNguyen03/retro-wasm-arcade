@@ -160,6 +160,10 @@
         var name = answer === null ? "" : clean(answer);
         if (name) {
           store(name);
+          // The arcade server, when there is one (web/arcade_net.js).
+          if (window.arcadeNetNickname) {
+            window.arcadeNetNickname(load());
+          }
         }
       }, 0);
     };
@@ -191,6 +195,18 @@
       }
     };
   }
+
+  // For web/arcade_net.js: a device that joins an online account takes the
+  // account's nickname when it has none of its own.
+  window.arcadeDevice = {
+    nickname: load,
+    setNickname: function (name) {
+      var clean_name = clean(name);
+      if (clean_name) {
+        store(clean_name);
+      }
+    },
+  };
 
   window.addEventListener("resize", readInsets);
   // iOS can update env() a moment after orientationchange: read again then.

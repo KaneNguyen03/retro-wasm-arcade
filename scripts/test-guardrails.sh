@@ -69,6 +69,21 @@ case_run fail "include_str! of a renamed file" "src/data.txt::x" \
 case_run fail "include_bytes! of a computed path" \
   'src/common.rs::const F: &[u8] = include_bytes!(concat!("../assets/fonts/", "Face.ttf"));'
 case_run fail "a secret-looking string" 'src/config.rs::let api_key = "abcdefghijklmnopqrstuvwxyz0123";' # guardrails:allow (a test fixture)
+# The fake values below are assembled from pieces, so this file holds none.
+Z20=abcdefghijKLMNOPQRST
+case_run fail "a Google API key" "web/net.js::var k = \"AIza${Z20}0123456789uvwxyz_\";"
+case_run fail "a Google OAuth client secret" "server/wrangler.toml::S = \"GOCSPX-${Z20}\""
+case_run fail "a JSON Web Token" "server/test/a.ts::const t = \"eyJ${Z20}.eyJ${Z20}.${Z20}\";"
+case_run fail "a private JSON Web Key" "server/test/k.json::{\"kty\": \"RSA\", \"d\": \"${Z20}${Z20}${Z20}\"}"
+case_run fail "an arcade device key" "server/test/a.ts::const k = \"nak_${Z20}${Z20}xyz\";"
+case_run fail "a URL with a password" "scripts/db.sh::DB=postgres://admin:${Z20}@db.example.com/x" # guardrails:allow (a test fixture)
+case_run pass "the device key's pattern in code" 'server/src/index.ts::const m = /^Bearer (nak_[A-Za-z0-9_-]{43})$/.exec(h);'
+case_run pass "a reviewed line marked guardrails:allow" "src/a.rs::let t = \"eyJ${Z20}.eyJ${Z20}.${Z20}\"; // guardrails:allow"
+case_run fail "a token in a lockfile's resolved URL" "server/package-lock.json::{\"resolved\": \"https://registry.npmjs.org/x.tgz?token=ghp_${Z20}${Z20}\"}"
+case_run fail "Wrangler's .dev.vars" "server/.dev.vars::GOOGLE_CLIENT_ID=x"
+case_run fail "an .env file" ".env::A=b"
+case_run fail "a private key file" "deploy/server.pem::x"
+case_run pass "an example env file" "server/.dev.vars.example::GOOGLE_CLIENT_ID="
 
 if [[ $failures -eq 0 ]]; then
   echo "guardrails self-test: $cases cases passed"

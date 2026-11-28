@@ -1,0 +1,252 @@
+# Card games
+
+The card games share one rules engine, the crate `crates/cards` (no
+drawing, no dependencies, `no_std` with `alloc`), so that the browser game
+and, later, the server behind online tables run exactly the same rules.
+Planned on it: **Tiến lên** (done: `src/games/tien_len.rs` against three
+bots), **Phỏm**, **Mậu binh** and a solo **patience** game.
+
+Card games here are for fun. Offline, against bots, they are practice:
+the arcade score is the only reward and no coins are won or lost. At
+online tables (not built yet) players will stake free in-game coins; the
+rules never see coins, only whole *units* of the table's stake (see
+"Settlement"). No chips, no casino look.
+
+## The crate
+
+| Module | What it holds |
+| --- | --- |
+| `card` | `Card` (0 to 51, `rank * 4 + suit`), `Rank`, `Suit`, `CardSet` (a 52-bit set), `shuffled_deck` and `deal` from a seed |
+| `rng` | `Rng`, SplitMix64: the same seed gives the same deal and the same bot choices on every platform |
+| `game` | the `Game` trait every game implements, and `Settlement` |
+| `tien_len` | `Table` (one hand of Tiến lên), `classify`, `beats`, `is_chop`, `penalty`, `leftover`, `instant_win`, `plays` |
+| `bot` | `choose(table, seat, level, rng)` for `Level::Easy`, `Normal`, `Hard` |
+
+Card numbers follow Tiến lên order (3 lowest ... A, 2 highest; ♠ < ♣ < ♦
+< ♥), so comparing numbers compares cards there. Other games use
+`Rank::face` (an ace is 1, as in Phỏm) or `Rank::ace_high` (poker order,
+for Mậu binh).
+
+**The `Game` trait** (`crates/cards/src/game.rs`): `seats`, `may_act(seat)`
+(one seat at a time in Tiến lên and Phỏm; every seat at once in Mậu binh,
+where each arranges their own thirteen cards), `legal_moves`, `check`
+(refuse with a reason), `apply` (refused moves change nothing), `is_over`,
+`hand(seat)` (what a server shows that seat alone) and `settlement`. Move,
+refusal and outcome are associated types, since a move is a play or pass
+in Tiến lên, a draw, a meld or a discard in Phỏm, and an arrangement in
+Mậu binh.
+
+**Settlement.** A finished hand gives every seat a whole number of units,
+positive or negative, summing to zero (`Settlement::is_balanced`, checked
+on every hand of the property tests). A server multiplies by the table's
+stake. A solo game has no settlement.
+
+Run `cargo test` at the root (the workspace's default members include the
+crate) and `cargo run --release -p cards --example arena 2000` for the
+bots' strength.
+
+## Tiến lên: the rules chosen
+
+Southern rules (Tiến lên miền Nam), four players, the variants below.
+
+**Cards and deal.** 52 cards, 13 each, dealt one at a time round the table
+from a seeded shuffle. Ranks from low to high: 3 4 5 6 7 8 9 10 J Q K A 2.
+Suits from low to high: ♠ spades (bích), ♣ clubs (chuồn), ♦ diamonds (rô),
+♥ hearts (cơ). The 3♠ is the lowest card and the 2♥ the highest.
+
+**Combinations.**
+
+| Kind | Vietnamese | What |
+| --- | --- | --- |
+| Single | lẻ | one card |
+| Pair | đôi | two of a rank |
+| Triple | sám cô | three of a rank |
+| Four of a kind | tứ quý | four of a rank |
+| Straight | sảnh | three or more consecutive ranks, any suits; never a 2; no wrapping (A 2 3 is not a straight) |
+| Consecutive pairs | đôi thông | three or more pairs of consecutive ranks; never 2s |
+
+**Beating.** A play beats the one on the table when it is the same kind
+*and* the same length and its highest card is higher (rank, then suit). So
+a pair with the ♥ beats the pair of the same rank with the ♦, a 5-card
+straight only beats a 5-card straight, and triples and fours of a kind
+compare by rank.
+
+**Chops (chặt).** Besides that, bombs (four of a kind, and runs of three or
+more pairs) beat 2s and each other:
+
+| On the table | Also beaten by |
+| --- | --- |
+| a single 2 | three or more consecutive pairs; four of a kind |
+| a pair of 2s | four or more consecutive pairs; four of a kind |
+| three consecutive pairs | four of a kind; four or more consecutive pairs |
+| four of a kind | four or more consecutive pairs (and a higher four of a kind) |
+| n consecutive pairs, n ≥ 4 | more than n consecutive pairs (and a higher run of n) |
+| three 2s | nothing |
+
+A chop is a bomb played on 2s, or on a bomb that was itself chopping
+("chặt chồng": chops can follow chops in the same round). A higher bomb on a
+bomb that was *led* (not chopping) beats it as an ordinary play: no "CHOP!",
+no chop points, no settlement (unit test
+`a_higher_bomb_on_a_led_bomb_is_not_a_chop`). Bombs chop only in turn, like any play: there is
+no playing out of turn.
+
+**Turns.** Play goes round the table (seat 0, 1, 2, 3; in the arcade from
+you to the right, the top and the left, counter-clockwise as in Vietnam).
+On your turn you play something that beats the table, or pass. **A player
+who passes is out of the round** until it ends, even if they could chop
+later. The round ends when play comes back to the player who made the last
+play (everyone else passed, or is out): that player clears the table and
+leads anything. If they went out with that play, the lead goes to the next
+player still holding cards. You cannot pass when you lead.
+
+**Who starts.** In the first hand of a game, the holder of the lowest card
+(the 3♠) leads, and the first play must include that card (a single 3♠, a
+pair or straight with it, ...). In later hands the winner of the previous
+hand leads anything. (The arcade plays one hand per run, so every run is a
+first hand.)
+
+**Winning order.** Players leave the hand as they run out of cards; the
+order is the ranking: 1st (nhất), 2nd (nhì), 3rd (ba), last (bét). The hand
+is over when one player is left. Going out with a 2 or a bomb is allowed.
+
+**Outright wins (tới trắng)**, checked at the deal, best first:
+
+1. dragon (sảnh rồng): one card of every rank from 3 to A;
+2. all four 2s (tứ quý heo);
+3. five pairs of consecutive ranks, no 2s (5 đôi thông);
+4. six pairs of any ranks, a four of a kind counting as two (6 đôi);
+5. four 3s (tứ quý 3), in the first hand of a game only.
+
+Two players with outright wins: the better kind wins; the same kind, the
+first in turn order from the 3♠ (or from the starter in a later hand). At
+an online table (`Rules::default()`) the hand ends at once; in the arcade
+(`Rules::PRACTICE`) the winner is 1st and the other three play on for 2nd
+to 4th, the lowest card left leading and being played first. About 2% of
+deals have one (mostly six pairs).
+
+**Not implemented:** "cóng" (a player with all 13 cards when someone goes
+out), forbidding a finish on 2s, playing a bomb out of turn, the northern
+rules (same suit or colour to follow).
+
+### Tiến lên: settlement (online tables)
+
+In units of the table's stake, from `Table::settlement`:
+
+- **Places:** 4th pays 1st 2 units; 3rd pays 2nd 1 unit (+2, +1, −1, −2).
+- **Chops** (a bomb on 2s, or on a bomb that was chopping; see above): a
+  chopped play is worth: a black 2 (♠ ♣) 1, a red 2 (♦ ♥) 2,
+  three consecutive pairs 3, four of a kind 4, n consecutive pairs (n ≥ 4)
+  n + 1; a pair of 2s the sum of its two. In a chain of chops within one
+  round the values add up, and when the round ends **the last player
+  chopped pays the last chopper the whole chain**; earlier links pay
+  nothing.
+- **Left-overs (thối):** the player in last place pays 1st the value of the
+  2s and bombs still in hand (the same values; four of a kinds counted
+  before runs of pairs).
+- **Outright win:** the winner takes 2 units from each of the others, and
+  nothing else is counted.
+
+Example (unit test `a_hand_settles_places_chops_and_leftovers`): a red 2 is
+chopped by three pairs, which are chopped by four of a kind; the three
+pairs' owner pays 5 (2 + 3) to the owner of the four. Later the order is
+seat 2, 0, 1, 3, and seat 3 still holds a black 2: units 0: +1, 1: −1 − 5,
+2: +2 + 5 + 1, 3: −2 − 1.
+
+In the arcade nothing is settled; the score is: 1st 300, 2nd 150, 3rd 60,
+4th 0, plus 20 for each round you win and 50 for each chop you make, all
+multiplied by the room's multiplier (see "Rooms" below). A
+run ends as soon as your place is known (the bots finish the hand out of
+sight for the ranking); 1st is a win, any other place a loss.
+
+## Tiến lên: the bots
+
+| Level | How it plays |
+| --- | --- |
+| Easy | the lowest card that works; leads its lowest card, alone or in a random combination; passes a quarter of the time; keeps no 2s or bombs back on purpose |
+| Normal (and the HINT button) | splits its hand into a plan (straights, runs of pairs, sets) by four greedy splits and keeps the cheapest; plays what keeps the plan intact and sheds low cards first; passes rather than break a pair or spend a 2 early; chops a 2 when it can; plays high against a player with one card left |
+| Hard | Normal's plan with card counting (it knows which plays no one can still beat and treats them as sure winners); when every group but one is unbeatable it runs them out; otherwise it tries Normal's four best moves in twelve imagined deals of the unseen cards, played out by Normal bots for 20 plies, and takes the best average place. `bot::HardSearch` does this in steps: the arcade plays two imagined deals per update from the start of the bot's turn, so no frame stalls; the move does not depend on how the work is split |
+
+Each choice is a function of the table, the seat and the seeded `Rng`.
+Strength, from `cargo run --release -p cards --example arena 1000` (one
+level against three of another, the lone seat rotating; equal strength
+would finish first 25% of the time with an average place of 2.5) is in
+the pull request. Times per choice natively: a few microseconds for Easy
+and Normal; Hard in one go about 0.3 to 1 ms median, about 10 to 15 ms at
+the 99th percentile and up to about 130 ms at worst on the 2-core build
+server, which is why the arcade spreads it over frames (one step of two
+imagined deals is at most about 2 to 3 ms natively).
+
+## Tiến lên in the arcade
+
+- **Look:** a dark felt table under a teal neon rail. Card faces are dark
+  glass with the suit in four colours (♠ cyan, ♣ lime, ♦ amber, ♥ pink),
+  the rank top left, the suit under it and again bottom right; 3 to 10 have
+  one large mark, J a lightning bolt, Q a crescent with a star, K a crown,
+  A the mark in an orbit and 2 the mark in two gold rings under a chevron.
+  The back is a violet lattice of teal diamonds round a pink star in a
+  ring. The three bots are robots drawn in code: ECHO (round, dish ears),
+  VOLT (square, bolt antenna, scanning eye), BIT (a cube with one eye). No
+  image files; nothing copies a commercial deck or card app.
+- **Rooms:** every hand starts with a room picker. Beginner room (ECHO
+  Easy, VOLT Normal, BIT Easy; points x1), Standard room (ECHO Normal,
+  VOLT Hard, BIT Easy; x2), Masters room (ECHO Hard, VOLT Hard, BIT
+  Normal; x3), and an Online room shown locked ("online soon") until the
+  server runs tables. The last room picked is remembered
+  (`tien_len.room` in localStorage). Keyboard: left and right pick, space
+  sits down.
+- **Controls:** tap or click cards to pick them (they rise), then PLAY;
+  PASS; HINT picks what a Normal bot would play. Keyboard: left and right
+  move a cursor, up picks, space plays, down passes. A refused play stays
+  picked, shakes, and the line under the table says why (not a
+  combination, does not beat the table, must include your lowest card,
+  you lead so you cannot pass).
+- **Layout:** landscape 1000x520 field, the hand in one row; portrait
+  420x860, the hand in two rows of up to seven, the buttons above it.
+- **Test hooks:** with `?seed=n` the k-th hand dealt is seed n + k − 1, so
+  the browser check sees the same deal; `probe` gives the hand, the
+  buttons and the hint as JSON for `tools/harness/plays/tien_len.js`.
+
+## The API online tables will use
+
+A follow-up task builds online tables (Cloudflare Durable Objects running
+this crate compiled to wasm). Keep these stable, and change this list when
+you change them:
+
+- `tien_len::Table::deal(seed, Rules::default())` and `Table::new(hands,
+  starter, rules)`; `Rules::default()` are the online rules (outright wins
+  end the hand), `Rules::PRACTICE` the arcade's.
+- `Table::check(seat, Move) -> Result<(), Refusal>` and `Table::apply(seat,
+  Move) -> Result<Outcome, Refusal>`: a refused move changes nothing.
+- `Table::view(seat) -> SeatView`: what to send that seat, and only
+  that: its own hand, every seat's card count, whose turn, the trick, the
+  passes, the finishing order, the cards played, the move history, an
+  outright win, and the card its first play must include if it holds it.
+  A property test checks on every move of 1,500 games that no view holds a
+  card of another player's hand. Never send or log a whole `Table` (its
+  fields and `Debug` show every hand).
+- `Table::legal_moves`, `turn`, `trick`, `passed`, `finish`, `place`,
+  `cards_left`, `history`, `instant` for the server's own use.
+- `Game::settlement() -> Option<Settlement>`: whole units of the stake,
+  zero-sum, `None` until the hand is over.
+- `bot::choose(table, seat, level, rng)` to fill empty or dropped seats,
+  and `bot::HardSearch::new(table, seat, rng)` / `step(n)` to spread a
+  Hard bot's thinking over several calls (same result as `choose`).
+
+## Trap: new Vietnamese letters
+
+Every size of the fallback font (Chakra Petch) rasterises every non-ASCII
+letter used by any UI string (`common::preload_letters`). The first draft
+of the Tiến lên strings added twelve new letters (Ỏ, Ý, ủ, ỳ, ...) and the
+font atlas then overflowed the GPU's texture limit on the browser check's
+reload screen (`WebGL: texImage2D: width or height out of range`). The
+strings were reworded to use only letters already in the table ("Qua"
+rather than "Bỏ", "Mách nước" rather than "Gợi ý"). Check new strings
+the same way before adding them.
+
+## Screenshots
+
+From the browser check on 07733c8 (headless Chromium, SwiftShader):
+`docs/screenshots/tien-len-rooms.png`, `tien-len.png`, `tien-len-lost.png`
+(desktop), `phone-portrait-tien-len-rooms.png`, `phone-portrait-tien-len.png`,
+`phone-landscape-tien-len.png`, `tablet-portrait-tien-len.png`; the lobby with
+the new card in `menu-all-games.png` and `phone-portrait-menu-all-games.png`.

@@ -39,9 +39,8 @@ portrait runs at a high ratio. `--dpr 3` forces one ratio everywhere.
 **Lobby (`menu`).** The page loads the wasm with HTTP 200 and
 `application/wasm`; the lobby is up on Games with the four tabs, the gear
 and the featured card; the check then scrolls through (wheel on the desktop,
-a finger drag on touch screens) until every game card and the Tiến lên card
-has been wholly in view, never overlapping, each drawn (not blank). Tapping
-Tiến lên must not start anything. Pictures: the top (`menu`) and the end
+a finger drag on touch screens) until every game card has been wholly in
+view, never overlapping, each drawn (not blank). Pictures: the top (`menu`) and the end
 (`menu-scrolled`).
 
 **Sections.** `ranking`, `shop` and `profile` are opened with their tab and
@@ -230,14 +229,44 @@ What the players reach, all asserted through `window.arcade`:
 | Link Tiles | solving a pair from the probed board | time-up (fast-forwarded) | solving all 48 pairs |
 | Star Flock | sliding under the flock | worn down when parked (fast-forwarded) | the game has no win |
 | Bomb Maze | blasting a crate from round the corner | standing on a charge | **not played**: needs a path-finding player; unit test `blasting_every_monster_wins` |
+| Tiến lên | tapping the cards the HINT button would pick (from the probed hand), then PLAY or PASS, until it wins a round | playing the whole `?seed=1` hand that way in the beginner room: 3rd place (unit test `the_browser_script_plays_the_seed_one_deal_to_a_loss`) | **not played**: a win depends on the deal; unit tests `going_out_first_wins_and_last_loses`, `a_full_hand_ends_with_a_ranking_and_the_place_scores` |
 
 Scoring runs at every screen size, with that size's input. Endings run on
 the desktop only: they do not depend on the screen size and cost frames.
+
+## Online check
+
+`online.js` is the arcade against a local arcade server (`server/`). It runs
+`wrangler dev --local` with a throwaway D1 database in a temporary folder
+(no Cloudflare account, no network, no credentials passed to it), seeds
+five players on this week's board through the API, serves `dist/`, and
+opens the arcade with `?api=<that server>`. It is the `online` step of
+`scripts/check.sh`; alone: `node tools/harness/online.js [--quick]` after a
+build and `npm ci --prefix server`.
+
+At every screen size: the lobby makes a guest account and reads it
+(`online-lobby`); Bomb Maze, played to a loss by its script, takes a run
+ticket, sends its result and gets points from the server, with nothing
+banked on the device (`online-run`); Ranking fetches the live board with
+the seeded players and this one's rank (`online-ranking`); Profile shows
+the account card with SHOW CODE and ENTER CODE, and SIGN IN WITH GOOGLE
+when `web/arcade_net.js` has a client id (none otherwise) (`online-profile`). On the desktop also: EDIT sends the
+nickname and the board shows it, SHOW CODE shows the stored recovery code,
+ENTER CODE with another device's code warns and then moves this device to
+that account (`online-account`); and with the server unreachable, Ranking
+says OFFLINE and a run banks its points on the device (`offline`).
+
+Every API answer is checked through the page's own requests; any console
+error or failed request fails the screen, except the refused connections of
+the `offline` screen. Report: `harness-out/online/index.html`. Google
+sign-in itself is not driven (it needs Google); its server side is tested
+with locally made keys in `server/test/google.test.ts`.
 
 ## Files
 
 ```
 check.js          the run: viewports, checks, report
+online.js         the online check against a local wrangler dev
 lib/driver.js     page driver: frames, targets, keys, mouse, touch, scrolling
 lib/server.js     static file server for dist/
 lib/image.js      PNG reader and the blank measure

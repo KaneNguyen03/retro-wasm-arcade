@@ -2,15 +2,17 @@
 //! phones or a side rail on wide screens), the Games, Ranking, Shop and
 //! Profile sections, and the settings sheet.
 //!
-//! Ranking and Shop have no backend yet: they preview what they will hold
-//! and say so. Points come from `points::Ledger` and are labelled as kept on
-//! this device.
+//! Shop has no backend yet: it previews what it will hold and says so.
+//! Ranking shows the server's weekly board when the ledger has one
+//! (`online::draw_board`), and its preview otherwise. Points come from
+//! `points::Ledger` and are labelled as kept on this device while they are.
 
 use crate::art::{self, ease_out, hash, hex, mix, tint, Frame};
 use crate::common::*;
 use crate::games::ArcadeGame;
 use crate::i18n::{self, tr, Lang, S};
-use crate::points::{self, Ledger};
+use crate::online;
+use crate::points::{self, Board, Ledger};
 use crate::sound::{self, Setting, Sfx};
 use crate::ui::{self, ink, Icon, Insets, Look, Scroll, Taps};
 use crate::{harness, post};
@@ -48,9 +50,14 @@ impl Section {
         [pal::CYAN, ink::GOLD, pal::MAGENTA, pal::GREEN][self.index()]
     }
 
-    /// A section that needs online accounts to work (only a preview today).
-    fn soon(self) -> bool {
-        matches!(self, Section::Ranking | Section::Shop)
+    /// A section that is only a preview: the Shop, and the Ranking while
+    /// there is no server (`Board::Off`).
+    fn soon(self, board_off: bool) -> bool {
+        match self {
+            Section::Shop => true,
+            Section::Ranking => board_off,
+            _ => false,
+        }
     }
 }
 
@@ -126,7 +133,7 @@ impl std::fmt::Display for Amount {
     }
 }
 
-/// The grid of game cards (and the coming-soon card) of the Games section,
+/// The grid of game cards of the Games section,
 /// relative to the top of the content: rectangles for `count` cards, given
 /// the width of the content and where the grid starts.
 pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
@@ -384,7 +391,7 @@ impl Lobby {
         // Keys: 1-5 start a game, Esc closes the sheet.
         let mut start = chosen;
         if self.sheet.is_none() && taps.enabled {
-            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5];
+            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6];
             for (i, k) in keys.iter().enumerate().take(cx.games.len()) {
                 if is_key_pressed(*k) {
                     start = Some(i);
@@ -407,9 +414,12 @@ impl Lobby {
                 let cards = grid(cx.games.len() + 1, area.w, f.bottom() + heading_gap(area.h));
                 cards.last().map_or(0.0, |c| c.bottom()) + 24.0
             }
-            Section::Ranking => ranking_layout(area.w).height,
+            Section::Ranking => match cx.ledger.board() {
+                Board::Ready { rows, .. } => online::board_height(area.w, rows.len()),
+                _ => ranking_layout(area.w).height,
+            },
             Section::Shop => shop_layout(area.w).height,
-            Section::Profile => profile_height(area.w, cx.games.len()),
+            Section::Profile => profile_height(area.w, cx.games.len(), profile_note_height(cx.ledger)),
         }
     }
 
@@ -431,7 +441,7 @@ impl Lobby {
         }
         let total = Amount(cx.ledger.total());
         // Points that only live here say so, right where they are shown.
-        let caption = if cx.ledger.is_local() { tr(S::OnDevice) } else { "" };
+        let caption = if cx.ledger.is_local() { tr(S::OnDevice) } else { tr(S::OnlineCaption) };
         let pill_w = label(format_args!("{total}"), |s| text_width(s, 20.0).max(text_width(caption, ui::size::CAPTION)) + 50.0);
         let pill = Rect::new(gear.x - 10.0 - pill_w, y - 22.0, pill_w, 44.0);
         art::rrect(pill, 22.0, alpha(ink::GOLD, 0.45));
@@ -480,7 +490,7 @@ impl Lobby {
             let held = taps.held(r);
             let hot = taps.over(r);
             let accent = section.accent();
-            let soon = section.soon() && cx.ledger.is_local();
+            let soon = section.soon(matches!(cx.ledger.board(), Board::Off));
             // Room above the icon for the SOON tag.
             let icon_y = if soon { (r.y + r.h * 0.4).max(r.y + 27.0) } else { r.y + r.h * 0.4 };
             let icon_c = vec2(r.center().x, icon_y + if held { 2.0 } else { 0.0 });
@@ -612,8 +622,8 @@ impl Lobby {
             text(hint, o.x + cx0 + cw - hw, head_y, ui::size::LABEL, ink::SOFT);
         }
 
-        // The grid: every game, then the coming-soon card game.
-        let cards = grid(cx.games.len() + 1, area.w, f.bottom() - o.y + gap);
+        // The grid: every game.
+        let cards = grid(cx.games.len(), area.w, f.bottom() - o.y + gap);
         let mut hover = None;
         for (i, rel) in cards.iter().enumerate() {
             let r = at(*rel);
@@ -622,17 +632,6 @@ impl Lobby {
             }
             let held = taps.held(r);
             let hot = taps.over(r) && !cx.touch;
-            if i == cx.games.len() {
-                self.card_game(cx, r, held, hot);
-                if let Some(v) = shown(r) {
-                    harness::target("tien_len", v, cx.ui.scale);
-                }
-                if taps.tapped(r) {
-                    sound::play(Sfx::Back);
-                    self.toast = Some((S::CardGameToast, 0.0));
-                }
-                continue;
-            }
             let game = &cx.games[i];
             let accent = game.accent();
             if hot {
@@ -689,27 +688,6 @@ impl Lobby {
         chosen
     }
 
-    /// The reserved card for the online card game, not playable yet.
-    fn card_game(&self, cx: &Ctx, r: Rect, held: bool, hot: bool) {
-        let felt = hex(0x0f5a43);
-        ui::card(r, 14.0, ink::TEAL, if hot || held { 0.7 } else { 0.2 });
-        let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.w * 0.56 - 6.0);
-        art::rrect_v(screen, 8.0, mix(felt, pal::WHITE, 0.06), shade(felt, 0.6));
-        art::ring(screen.center(), screen.h * 0.55, 1.5, alpha(pal::WHITE, 0.08));
-        let t = if reduced_motion() { 0.0 } else { cx.clock };
-        ui::card_fan(screen.center() + vec2(0.0, -screen.h * 0.12), screen.h * 0.5, t);
-        if held {
-            art::rect(screen.x, screen.y, screen.w, screen.h, alpha(pal::INK, 0.25));
-        }
-        ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::ComingSoon), ink::TEAL, ui::size::CAPTION);
-        let title = "Tiến lên";
-        let size = ui::fit(title, 19.0, r.w - 44.0);
-        text(title, r.x + 12.0, screen.bottom() + 30.0, size, tint(ink::TEAL, 0.3));
-        ui::draw_icon(Icon::Lock, vec2(r.right() - 22.0, screen.bottom() + 24.0), 16.0, ink::SOFT, cx.clock);
-        let sub = tr(S::CardGame);
-        ui::text_fit(sub, r.x + 12.0, screen.bottom() + 56.0, 14.0, r.w - 24.0, ink::SOFT);
-    }
-
     // --- Ranking -----------------------------------------------------------
 
     fn ranking(&self, cx: &Ctx, area: Rect, o: Vec2) {
@@ -725,10 +703,22 @@ impl Lobby {
         let room = head.w - 84.0;
         ui::text_fit(tr(S::RankTitle), head.x + 68.0, head.y + 38.0, ui::size::HEAD, room, pal::WHITE);
         ui::text_fit(tr(S::RankLine), head.x + 68.0, head.y + 62.0, 15.0, room, ink::SOFT);
-        let cw = ui::chip(head.x + 68.0, head.y + 76.0, tr(S::ComingSoon), gold, 12.0);
+        let board = cx.ledger.board();
+        let (chip, chip_color) = match board {
+            Board::Off => (tr(S::ComingSoon), gold),
+            Board::Offline => (tr(S::OfflineChip), ink::SOFT),
+            Board::Loading => (tr(S::Loading), pal::CYAN),
+            Board::Ready { .. } => (tr(S::Live), ink::TEAL),
+        };
+        let cw = ui::chip(head.x + 68.0, head.y + 76.0, chip, chip_color, ui::size::CAPTION);
         let rw = text_width(tr(S::RankResets), 12.0);
         if cw + rw + 30.0 < room {
             text(tr(S::RankResets), head.x + 80.0 + cw, head.y + 89.0, 12.0, ink::SOFT);
+        }
+        if let Board::Ready { rows, me } = board {
+            let total = cx.ledger.total().unwrap_or(0);
+            online::draw_board(rows, me, self.display_name(), total, o, area, area.w, t);
+            return;
         }
 
         // Podium with unknown players, the week's top three.
@@ -791,8 +781,11 @@ impl Lobby {
         text(")", yx + text_width(you, 17.0), me.center().y - 1.0, 17.0, pal::WHITE);
         text(tr(S::ThisWeek), me.x + 82.0, me.center().y + 17.0, 12.0, ink::SOFT);
 
-        // Why the board is empty, and how to get on it.
-        if cx.ledger.is_local() {
+        // Why the board is empty, and how to get on it: right under the
+        // header (`ranking_layout`).
+        if board == Board::Offline {
+            note(at(l.note), &[tr(S::RankOffline), tr(S::RankOfflineLocal)], gold);
+        } else if cx.ledger.is_local() {
             note(at(l.note), &[tr(S::RankOpens), tr(S::RankEmpty), tr(S::LocalPoints), tr(S::LocalReset)], gold);
         } else {
             note(at(l.note), &[tr(S::RankEmpty)], gold);
@@ -904,9 +897,11 @@ impl Lobby {
             label(format_args!("{value}"), |s| ui::center_fit(s, r.center().x, r.y + 38.0, 26.0, sw - 16.0, c));
             ui::center_fit(name, r.center().x, r.y + 62.0, 13.0, sw - 12.0, ink::SOFT);
         }
-        let note_r = Rect::new(x, head.bottom() + 102.0, w, 62.0);
+        let note_r = Rect::new(x, head.bottom() + 102.0, w, profile_note_height(cx.ledger));
         if cx.ledger.is_local() {
             note(note_r, &[tr(S::LocalPoints), tr(S::LocalReset)], color);
+        } else {
+            online::account_card(taps, note_r, area, cx.ui.scale, color);
         }
 
         // Best per game.
@@ -1186,9 +1181,19 @@ pub fn shop_layout(width: f32) -> ShopLayout {
     ShopLayout { head, heads, tiles, note, height: note.bottom() + 24.0 }
 }
 
-fn profile_height(width: f32, games: usize) -> f32 {
+fn profile_height(width: f32, games: usize, note: f32) -> f32 {
     let _ = width;
-    16.0 + 168.0 + 102.0 + 62.0 + 48.0 + games as f32 * 64.0 + 24.0
+    16.0 + 168.0 + 102.0 + note + 48.0 + games as f32 * 64.0 + 24.0
+}
+
+/// The card under the profile's stats: the local-points note, or the online
+/// account card.
+fn profile_note_height(ledger: &dyn Ledger) -> f32 {
+    if ledger.is_local() {
+        62.0
+    } else {
+        online::account_card_height(online::flags())
+    }
 }
 
 // ---------------------------------------------------------------------------

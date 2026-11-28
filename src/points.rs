@@ -9,13 +9,15 @@
 //! so a server ledger replaces [`LocalLedger`] in `Hub::new` without UI
 //! changes.
 //!
-//! Today the only ledger is [`LocalLedger`], which keeps the numbers in this
-//! browser's localStorage and answers at once: anyone can edit them,
-//! clearing site data loses them, and they are not shared between devices.
-//! That is why the UI labels them "on this device" while
-//! [`Ledger::is_local`] is true. A server must not trust the client's
-//! arithmetic: it should recompute points from what it can verify, with the
-//! same rule ([`points_for`]).
+//! [`LocalLedger`] keeps the numbers in this browser's localStorage and
+//! answers at once: anyone can edit them, clearing site data loses them, and
+//! they are not shared between devices. That is why the UI labels them "on
+//! this device" while [`Ledger::is_local`] is true. The hub uses
+//! `online::OnlineLedger`, which records points on the arcade server
+//! (server/, docs/backend.md) and falls back to a `LocalLedger` when no
+//! server is set or it cannot be reached. The server does not trust the
+//! client's arithmetic: it recomputes points from what it can check, with the
+//! same rule ([`points_for`], copied in server/src/games.ts).
 
 use crate::common::{store_get, store_set};
 
@@ -101,6 +103,32 @@ pub enum Earned {
     Failed,
 }
 
+/// One row of the weekly leaderboard.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoardRow {
+    pub rank: u32,
+    pub name: String,
+    /// Points this week.
+    pub points: u32,
+    /// Points of all time, for the badge.
+    pub total: u32,
+    /// The player's own row.
+    pub me: bool,
+}
+
+/// The weekly leaderboard, as far as the ledger knows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Board<'a> {
+    /// No server: the Ranking tab shows its preview.
+    Off,
+    /// A server is set but cannot be reached.
+    Offline,
+    Loading,
+    /// The week's top players, best first, and the player's own rank and
+    /// points (`None` before their first points this week).
+    Ready { rows: &'a [BoardRow], me: Option<(u32, u32)> },
+}
+
 /// The interface the UI uses. See the module comment.
 pub trait Ledger {
     /// Called once a frame with the local time in seconds since 1970;
@@ -122,6 +150,12 @@ pub trait Ledger {
     /// True while points are only kept on this device and so can be lost or
     /// edited; the UI says so wherever it shows them.
     fn is_local(&self) -> bool;
+    /// A run of `game` begins (a server ledger asks for its run ticket).
+    fn start(&mut self, _game: &'static str) {}
+    /// The weekly leaderboard. Asking for it is what keeps it fresh.
+    fn board(&self) -> Board<'_> {
+        Board::Off
+    }
 }
 
 /// Points in localStorage (`points.total`, `points.week`, `points.week_id`,
@@ -164,6 +198,30 @@ impl LocalLedger {
         store_set("points.runs", int(self.runs));
     }
 
+    /// Banks a run's points (total, week, runs) and returns them, without
+    /// counting the play: what an online ledger does when the server cannot
+    /// be reached.
+    pub fn bank(&mut self, run: Run) -> u32 {
+        let earned = points_for(run.score, run.won, run.new_best);
+        self.total = self.total.saturating_add(earned);
+        self.week = self.week_points().saturating_add(earned);
+        self.week_id = self.now_week;
+        self.runs = self.runs.saturating_add(1);
+        self.save();
+        earned
+    }
+
+    /// Counts a finished run of `game` on this device (the NEW tag), without
+    /// banking points: what an online ledger keeps locally.
+    pub fn count_play(&mut self, game: &'static str) {
+        let plays = self.plays(game).saturating_add(1);
+        match self.plays.iter_mut().find(|(g, _)| *g == game) {
+            Some(entry) => entry.1 = plays,
+            None => self.plays.push((game, plays)),
+        }
+        crate::common::label(format_args!("plays.{game}"), |key| store_set(key, plays.min(i32::MAX as u32) as i32));
+    }
+
     fn week_points(&self) -> u32 {
         if self.week_id == self.now_week {
             self.week
@@ -195,18 +253,8 @@ impl Ledger for LocalLedger {
     }
 
     fn submit(&mut self, run: Run) -> RunId {
-        let earned = points_for(run.score, run.won, run.new_best);
-        self.total = self.total.saturating_add(earned);
-        self.week = self.week_points().saturating_add(earned);
-        self.week_id = self.now_week;
-        self.runs = self.runs.saturating_add(1);
-        self.save();
-        let plays = self.plays(run.game).saturating_add(1);
-        match self.plays.iter_mut().find(|(g, _)| *g == run.game) {
-            Some(entry) => entry.1 = plays,
-            None => self.plays.push((run.game, plays)),
-        }
-        crate::common::label(format_args!("plays.{}", run.game), |key| store_set(key, plays.min(i32::MAX as u32) as i32));
+        let earned = self.bank(run);
+        self.count_play(run.game);
         let id = self.next_id;
         self.next_id += 1;
         if self.earned.len() >= 8 {

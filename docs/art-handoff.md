@@ -175,18 +175,20 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
 - **Games**: a featured card (one game a day; the first in test runs) with
   its live preview, then `lobby::grid` (two columns under 520 px of room,
   else three) of game cards with preview, NEW until first played, key
-  number on desktop, best score; last the reserved Tiến lên card (fanned
-  cards, COMING SOON, a toast when tapped). The featured game keeps its
-  card in the grid, tagged FEATURED with a lit rim, so the repeat reads as
-  meant. On a short window (a phone on its side) the featured card puts its
-  text beside the preview and stays under half the height, so the first
-  row of cards shows.
-- **Ranking, Shop**: no backend. Ranking opens with a card saying the
-  board opens with online accounts and how to earn points, then a still
-  preview (a podium of unknown players, empty rows at 40 %, no shimmer: a
-  skeleton would say "loading") and the player's own row with this week's
-  local points and no rank ("–"). In the nav both tabs are a step dimmer
-  and carry a SOON badge while `Ledger::is_local()`. Shop shows seven locked items with prices, drawn in code
+  number on desktop, best score. (The reserved Tiến lên card, COMING SOON,
+  was replaced by the game itself; see `docs/cards.md`.) The featured game
+  keeps its card in the grid, tagged FEATURED with a lit rim, so the repeat
+  reads as meant. On a short window (a phone on its side) the featured card
+  puts its text beside the preview and stays under half the height, so the
+  first row of cards shows.
+- **Ranking, Shop**: Ranking shows the live weekly board when the server
+  answers (`online::draw_board`). Otherwise it opens with a card right
+  under the header saying why the board is empty and how to get on it,
+  then a still preview (a podium of unknown players, empty rows at 40 %, no
+  shimmer: a skeleton would say "loading") and the player's own row with
+  this week's points and no rank ("–"). In the nav the Shop, and the
+  Ranking while there is no server (`Board::Off`), are a step dimmer and
+  carry a SOON tag. Shop shows seven locked items with prices, drawn in code
   (`draw_item`). Both carry COMING SOON and a note that points are kept on
   this device only.
 - **Profile**: badge (`ui::badge`, one per tier in `points::TIERS`),
