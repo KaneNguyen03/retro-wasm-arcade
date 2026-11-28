@@ -494,7 +494,7 @@ impl Lobby {
             // Ranking and Shop wait for online accounts: a step dimmer, with
             // a SOON tag, so the player knows before the tap.
             let soon = section.soon() && cx.ledger.is_local();
-            let idle = if soon { mix(ink::SOFT, ink::NIGHT, 0.22) } else { ink::SOFT };
+            let idle = if soon { mix(ink::SOFT, ink::NIGHT, 0.1) } else { ink::SOFT };
             let color = if on { tint(accent, 0.3) } else if hot { pal::WHITE } else { idle };
             ui::draw_icon(section.icon(), icon_c, 22.0, color, cx.clock);
             let name = section.label();
