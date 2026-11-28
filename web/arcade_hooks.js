@@ -22,7 +22,8 @@
 //   targets  { name: { x, y, w, h } } in CSS pixels, only for what can be
 //            pressed this frame. Lobby: "tab_games", "tab_ranking", "tab_shop",
 //            "tab_profile", "settings", "points", "me"; on Games "featured",
-//            a game id per card wholly in view and "tien_len"; on Profile
+//            a game id per card wholly in view, and "tien_len", "phom",
+//            "xi_dach" (the Multiplayer card games); on Profile
 //            "nickname"; with the settings sheet open "sound", "music",
 //            "glow", "motion", "lang_en", "lang_vi", "settings_close". In a
 //            game "field", "menu", "restart", "pause" (not while the results

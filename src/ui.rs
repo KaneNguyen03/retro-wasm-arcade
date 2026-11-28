@@ -589,13 +589,15 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color, clock: f32) {
     }
 }
 
-/// A fan of three playing cards, drawn for the Tiến lên card: original
-/// faces (a suit mark and a corner rank), no real deck art.
-pub fn card_fan(c: Vec2, s: f32, clock: f32) {
+/// A fan of playing cards for a card game's lobby card, given as (red,
+/// rank): original faces (a suit mark and a corner rank), no real deck art.
+pub fn card_fan(c: Vec2, s: f32, clock: f32, cards: &[(bool, &str)]) {
     let sway = (clock * 1.3).sin() * 0.04;
-    let marks = [(pal::RED, "2"), (pal::INK, "A"), (pal::RED, "K")];
-    for (i, (color, rank)) in marks.iter().enumerate() {
-        let a = (i as f32 - 1.0) * 0.32 + sway;
+    let mid = (cards.len() as f32 - 1.0) / 2.0;
+    for (i, &(red, rank)) in cards.iter().enumerate() {
+        let color = if red { pal::RED } else { pal::INK };
+        let color = &color;
+        let a = (i as f32 - mid) * 0.32 + sway;
         let f = Frame::new(c + vec2(0.0, s * 0.35), a, s);
         let o = f.p(0.0, -0.45);
         let g = Frame::new(o, a, s);

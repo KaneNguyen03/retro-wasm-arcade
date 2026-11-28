@@ -63,6 +63,9 @@ const MIN_TARGET = 44;
 // The nickname the check types into the browser's prompt: Vietnamese, to
 // prove the fallback font draws it.
 const NICKNAME = "Tiến Lê";
+// The Multiplayer list on Games: online card games, not playable yet
+// (lobby::MULTIPLAYER).
+const CARD_GAMES = ["tien_len", "phom", "xi_dach"];
 
 // Tries a scoring script gets when the game ends before it scores.
 const SCORE_ATTEMPTS = 3;
@@ -304,7 +307,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     for (let step = 0; step < 12; step++) {
       st = await d.state();
       for (const p of targetProblems(st.targets, viewport)) small.add(p);
-      const here = games.map((g) => g.id).concat(["tien_len"]).filter((id) => st.targets[id]);
+      const here = games.map((g) => g.id).concat(CARD_GAMES).filter((id) => st.targets[id]);
       for (let i = 0; i < here.length; i++) {
         seen[here[i]] = st.targets[here[i]];
         for (let j = i + 1; j < here.length; j++) {
@@ -321,18 +324,21 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       if (st.scroll >= st.scrollMax - 1) break;
       await d.scrollBy(viewport.height * 0.6);
     }
-    const missing = games.map((g) => g.id).concat(["tien_len"]).filter((id) => !seen[id]);
-    check("every game card, and Tiến lên, scrolls into view", missing.length === 0, `never in view: ${missing.join(", ")}`);
+    const missing = games.map((g) => g.id).concat(CARD_GAMES).filter((id) => !seen[id]);
+    check("every game card, and every card game, scrolls into view", missing.length === 0, `never in view: ${missing.join(", ")}`);
     check("cards do not overlap", clashes.size === 0, [...clashes].join(", "));
     check("every card is drawn", empty.size === 0, `blank card: ${[...empty].join(", ")}`);
     check(`buttons at least ${MIN_TARGET} px and inside the window`, small.size === 0, [...small].join("; "));
     st = await d.state();
     note(`lobby scrolls ${st.scrollMax.toFixed(0)} px`);
     await shot("scrolled", "lobby, scrolled to the end");
-    await d.press("tien_len", 2);
-    await d.frames(2);
-    st = await d.state();
-    check("Tiến lên is not playable yet", st.screen === "menu", `screen ${st.screen}`);
+    for (const id of CARD_GAMES) {
+      await d.reveal(id);
+      await d.press(id, 2);
+      await d.frames(2);
+      st = await d.state();
+      check(`${id} (multiplayer) is not playable yet`, st.screen === "menu", `screen ${st.screen}`);
+    }
   });
 
   // --- Lobby: Ranking, Shop, Profile, settings, Vietnamese -----------------

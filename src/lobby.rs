@@ -163,10 +163,42 @@ fn featured_short(f: Rect) -> bool {
 /// heading; less on a short window.
 fn heading_gap(height: f32) -> f32 {
     if height < 500.0 {
-        48.0
+        60.0
     } else {
-        56.0
+        72.0
     }
+}
+
+/// A multiplayer game shown in the lobby before it exists: a card game
+/// played online, coming once there are accounts and a server.
+pub struct CardGame {
+    /// Test target name.
+    pub id: &'static str,
+    /// Its name, the same in both languages.
+    pub title: &'static str,
+    felt: u32,
+    accent: Color,
+    /// The cards on its picture, as (red, rank).
+    cards: &'static [(bool, &'static str)],
+}
+
+/// The Multiplayer list: traditional card games, all coming soon.
+pub const MULTIPLAYER: [CardGame; 3] = [
+    CardGame { id: "tien_len", title: "Tiến lên", felt: 0x0f5a43, accent: ink::TEAL, cards: &[(true, "2"), (false, "A"), (true, "K")] },
+    CardGame { id: "phom", title: "Phỏm", felt: 0x123a6b, accent: pal::CYAN, cards: &[(false, "5"), (true, "6"), (false, "7")] },
+    CardGame { id: "xi_dach", title: "Xì dách", felt: 0x5a1430, accent: pal::MAGENTA, cards: &[(false, "A"), (true, "K")] },
+];
+
+/// The Games section below the featured card, relative to the content: the
+/// Single player grid (every game) and the Multiplayer grid (the card games),
+/// each under its heading.
+fn game_lists(games: usize, width: f32, height: f32) -> (Rect, Vec<Rect>, Vec<Rect>) {
+    let (f, _) = featured(width, height);
+    let gap = heading_gap(height);
+    let solo = grid(games, width, f.bottom() + gap);
+    let below = solo.last().map_or(f.bottom(), |c| c.bottom());
+    let multi = grid(MULTIPLAYER.len(), width, below + heading_gap(height.max(500.0)));
+    (f, solo, multi)
 }
 
 // ---------------------------------------------------------------------------
@@ -403,9 +435,8 @@ impl Lobby {
     fn content_height(&self, cx: &Ctx, area: Rect) -> f32 {
         match self.section {
             Section::Games => {
-                let (f, _) = featured(area.w, area.h);
-                let cards = grid(cx.games.len() + 1, area.w, f.bottom() + heading_gap(area.h));
-                cards.last().map_or(0.0, |c| c.bottom()) + 24.0
+                let (_, _, multi) = game_lists(cx.games.len(), area.w, area.h);
+                multi.last().map_or(0.0, |c| c.bottom()) + 24.0
             }
             Section::Ranking => ranking_layout(area.w).height,
             Section::Shop => shop_layout(area.w).height,
@@ -600,38 +631,59 @@ impl Lobby {
             chosen = Some(fi);
         }
 
-        // Heading.
-        let gap = heading_gap(area.h);
-        let head_y = f.bottom() + gap - 16.0;
+        // Two lists: Single player (offline, every game) and Multiplayer
+        // (online card games, coming soon), each under its heading.
+        let (_, solo, multi) = game_lists(cx.games.len(), area.w, area.h);
         let (cx0, cw) = column(area.w);
-        text(tr(S::AllGames), o.x + cx0, head_y, 22.0, pal::WHITE);
         let hint = tr(if cx.touch { S::HintTouch } else { S::HintKeys });
-        let hw = text_width(hint, ui::size::LABEL);
-        if hw < cw - text_width(tr(S::AllGames), 22.0) - 16.0 {
-            text(hint, o.x + cx0 + cw - hw, head_y, ui::size::LABEL, ink::SOFT);
+        let heads = [
+            (solo[0].y, S::SinglePlayer, S::SinglePlayerNote, Some(hint), 1),
+            (multi[0].y, S::Multiplayer, S::MultiplayerNote, None, 2),
+        ];
+        for (top, name, note, hint, people) in heads {
+            let y = o.y + top;
+            if y < area.y - 60.0 || y - 60.0 > area.bottom() {
+                continue;
+            }
+            let x = o.x + cx0;
+            for k in 0..people {
+                let c = vec2(x + 11.0 + k as f32 * 10.0, y - 41.0);
+                ui::draw_icon(Icon::Profile, c, 18.0, if people == 1 { pal::CYAN } else { pal::MAGENTA }, cx.clock);
+            }
+            let tx = x + 14.0 + people as f32 * 12.0;
+            text(tr(name), tx, y - 34.0, 22.0, pal::WHITE);
+            text(tr(note), x, y - 12.0, ui::size::LABEL, ink::SOFT);
+            if let Some(hint) = hint {
+                let hw = text_width(hint, ui::size::LABEL);
+                if hw < cw - (tx - x) - text_width(tr(name), 22.0) - 16.0 {
+                    text(hint, x + cw - hw, y - 34.0, ui::size::LABEL, ink::SOFT);
+                }
+            }
         }
 
-        // The grid: every game, then the coming-soon card game.
-        let cards = grid(cx.games.len() + 1, area.w, f.bottom() - o.y + gap);
         let mut hover = None;
-        for (i, rel) in cards.iter().enumerate() {
+        for (k, (rel, game)) in multi.iter().zip(&MULTIPLAYER).enumerate() {
+            let r = at(*rel);
+            if r.bottom() < area.y || r.y > area.bottom() {
+                continue;
+            }
+            let (held, hot) = (taps.held(r), taps.over(r) && !cx.touch);
+            self.card_game(cx, game, k, r, held, hot);
+            if let Some(v) = shown(r) {
+                harness::target(game.id, v, cx.ui.scale);
+            }
+            if taps.tapped(r) {
+                sound::play(Sfx::Back);
+                self.toast = Some((S::CardGameToast, 0.0));
+            }
+        }
+        for (i, rel) in solo.iter().enumerate() {
             let r = at(*rel);
             if r.bottom() < area.y || r.y > area.bottom() {
                 continue;
             }
             let held = taps.held(r);
             let hot = taps.over(r) && !cx.touch;
-            if i == cx.games.len() {
-                self.card_game(cx, r, held, hot);
-                if let Some(v) = shown(r) {
-                    harness::target("tien_len", v, cx.ui.scale);
-                }
-                if taps.tapped(r) {
-                    sound::play(Sfx::Back);
-                    self.toast = Some((S::CardGameToast, 0.0));
-                }
-                continue;
-            }
             let game = &cx.games[i];
             let accent = game.accent();
             if hot {
@@ -688,22 +740,22 @@ impl Lobby {
         chosen
     }
 
-    /// The reserved card for the online card game, not playable yet.
-    fn card_game(&self, cx: &Ctx, r: Rect, held: bool, hot: bool) {
-        let felt = hex(0x0f5a43);
-        ui::card(r, 14.0, ink::TEAL, if hot || held { 0.7 } else { 0.2 });
+    /// A Multiplayer card: an online card game, not playable yet.
+    fn card_game(&self, cx: &Ctx, game: &CardGame, k: usize, r: Rect, held: bool, hot: bool) {
+        let felt = hex(game.felt);
+        ui::card(r, 14.0, game.accent, if hot || held { 0.7 } else { 0.2 });
         let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.w * 0.56 - 6.0);
         art::rrect_v(screen, 8.0, mix(felt, pal::WHITE, 0.06), shade(felt, 0.6));
         art::ring(screen.center(), screen.h * 0.55, 1.5, alpha(pal::WHITE, 0.08));
-        let t = if reduced_motion() { 0.0 } else { cx.clock };
-        ui::card_fan(screen.center() + vec2(0.0, -screen.h * 0.12), screen.h * 0.5, t);
+        let t = if reduced_motion() { 0.0 } else { cx.clock + k as f32 * 1.3 };
+        ui::card_fan(screen.center() + vec2(0.0, -screen.h * 0.12), screen.h * 0.5, t, game.cards);
         if held {
             art::rect(screen.x, screen.y, screen.w, screen.h, alpha(pal::INK, 0.25));
         }
-        ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::ComingSoon), ink::TEAL, ui::size::CAPTION);
-        let title = "Tiến lên";
+        ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::ComingSoon), game.accent, ui::size::CAPTION);
+        let title = game.title;
         let size = ui::fit(title, 19.0, r.w - 44.0);
-        text(title, r.x + 12.0, screen.bottom() + 30.0, size, tint(ink::TEAL, 0.3));
+        text(title, r.x + 12.0, screen.bottom() + 30.0, size, tint(game.accent, 0.3));
         ui::draw_icon(Icon::Lock, vec2(r.right() - 22.0, screen.bottom() + 24.0), 16.0, ink::SOFT, cx.clock);
         let sub = tr(S::CardGame);
         text(sub, r.x + 12.0, screen.bottom() + 56.0, ui::fit(sub, 14.0, r.w - 24.0), ink::SOFT);
@@ -1387,6 +1439,25 @@ mod tests {
             assert!(f.h <= content.h * 0.55, "{sw}x{sh}: featured {} of {}", f.h, content.h);
             assert!(first.y + 24.0 < content.h, "{sw}x{sh}: the first card starts at {} of {}", first.y, content.h);
         }
+    }
+
+    #[test]
+    fn single_player_comes_first_then_multiplayer_without_overlap() {
+        for (sw, sh) in SHAPES {
+            let (w, h) = view_size(sw, sh);
+            let content = shell(w, h, Insets::default()).content;
+            let (f, solo, multi) = game_lists(5, content.w, content.h);
+            assert_eq!((solo.len(), multi.len()), (5, MULTIPLAYER.len()));
+            let solo_bottom = solo.iter().map(|r| r.bottom()).fold(0.0, f32::max);
+            // Room for each heading (title and note) above its grid.
+            assert!(solo[0].y >= f.bottom() + 56.0, "{sw}x{sh}");
+            assert!(multi[0].y >= solo_bottom + 56.0, "{sw}x{sh}: multiplayer runs into single player");
+            for r in solo.iter().chain(&multi) {
+                assert!(r.x >= 0.0 && r.right() <= content.w + 0.01, "{sw}x{sh}");
+            }
+        }
+        // Every title is drawable by the fonts.
+        assert!(MULTIPLAYER.iter().all(|g| g.title.chars().all(crate::common::drawable)));
     }
 
     #[test]

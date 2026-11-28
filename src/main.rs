@@ -899,7 +899,7 @@ async fn main() {
     i18n::init();
     // The fallback font holds only the letters in use: those of every UI
     // string from the start, others (a nickname) as they appear.
-    for s in i18n::all_strings().chain(["…", "Tiến lên", "0123456789"]) {
+    for s in i18n::all_strings().chain(lobby::MULTIPLAYER.iter().map(|g| g.title)).chain(["…", "0123456789"]) {
         preload_letters(s);
     }
     lobby::init_motion();

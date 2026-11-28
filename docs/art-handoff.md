@@ -175,8 +175,11 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
 - **Games**: a featured card (one game a day; the first in test runs) with
   its live preview, then `lobby::grid` (two columns under 520 px of room,
   else three) of game cards with preview, NEW until first played, key
-  number on desktop, best score; last the reserved Tiến lên card (fanned
-  cards, COMING SOON, a toast when tapped). The featured game keeps its
+  number on desktop, best score, under the heading **Single player**
+  ("Offline, on this device"). Below it, **Multiplayer** ("Online, coming
+  soon"): the card games in `lobby::MULTIPLAYER` (Tiến lên, Phỏm, Xì dách),
+  each a felt table with its own fanned cards (`ui::card_fan`), COMING SOON,
+  and a toast when tapped. The featured game keeps its
   card in the grid, tagged FEATURED with a lit rim, so the repeat reads as
   meant. On a short window (a phone on its side) the featured card puts its
   text beside the preview and stays under half the height, so the first

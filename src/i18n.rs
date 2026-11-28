@@ -73,12 +73,15 @@ strings! {
     Pts => "pts", "điểm";
     Featured => "FEATURED", "NỔI BẬT";
     Play => "PLAY", "CHƠI";
-    AllGames => "All games", "Tất cả trò chơi";
     Best => "BEST", "KỶ LỤC";
     New => "NEW", "MỚI";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
     CardGame => "Online card game", "Game bài trực tuyến";
-    CardGameToast => "Tiến lên online is on its way", "Tiến lên trực tuyến sắp ra mắt";
+    CardGameToast => "Online card games are on their way", "Game bài trực tuyến sắp ra mắt";
+    SinglePlayer => "Single player", "Chơi đơn";
+    SinglePlayerNote => "Offline, on this device", "Ngoại tuyến, trên máy này";
+    Multiplayer => "Multiplayer", "Nhiều người chơi";
+    MultiplayerNote => "Online, coming soon", "Trực tuyến, sắp ra mắt";
     HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
     HintKeys => "Click a card or press 1-5", "Nhấn vào thẻ hoặc phím 1-5";
 

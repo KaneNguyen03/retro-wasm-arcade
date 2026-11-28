@@ -37,9 +37,9 @@ portrait runs at a high ratio. `--dpr 3` forces one ratio everywhere.
 **Lobby (`menu`).** The page loads the wasm with HTTP 200 and
 `application/wasm`; the lobby is up on Games with the four tabs, the gear
 and the featured card; the check then scrolls through (wheel on the desktop,
-a finger drag on touch screens) until every game card and the Tiến lên card
-has been wholly in view, never overlapping, each drawn (not blank). Tapping
-Tiến lên must not start anything. Pictures: the top (`menu`) and the end
+a finger drag on touch screens) until every game card (Single player) and every card game (Multiplayer:
+`tien_len`, `phom`, `xi_dach`) has been wholly in view, never overlapping,
+each drawn (not blank). Tapping a card game must not start anything. Pictures: the top (`menu`) and the end
 (`menu-scrolled`).
 
 **Sections.** `ranking`, `shop` and `profile` are opened with their tab and
