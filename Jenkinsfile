@@ -52,6 +52,18 @@ pipeline {
       }
     }
 
+    // RustSec advisories, npm audit, lockfiles, script origins and gitleaks;
+    // see scripts/security.sh. Its tools (cargo-deny, gitleaks) are installed
+    // once per agent with scripts/install-security-tools.sh; until then those
+    // checks print SKIPPED and the build goes on. A finding fails the build,
+    // so nothing with a known high or critical advisory or a leaked secret
+    // reaches Deploy.
+    stage('Security') {
+      steps {
+        sh 'scripts/check.sh --only security --skip-missing'
+      }
+    }
+
     stage('Test') {
       steps {
         sh 'scripts/check.sh --only test'

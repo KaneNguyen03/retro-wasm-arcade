@@ -1,0 +1,24 @@
+# cargo-deny configuration for scripts/security.sh (cargo-deny 0.22, pinned in
+# scripts/install-security-tools.sh). Only `cargo deny check advisories` runs:
+# every crate in Cargo.lock against the RustSec advisory database
+# (https://rustsec.org), which cargo-deny fetches on each run.
+
+[graph]
+# The game ships to wasm32 and is tested natively; check both.
+targets = ["wasm32-unknown-unknown", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin"]
+
+[advisories]
+version = 2
+# A yanked crate in Cargo.lock fails the check too.
+yanked = "deny"
+# Each entry needs an id, a reason and a date to look again. Adding one needs
+# a security review (.claude/skills/security-review).
+ignore = [
+  # macroquad (the engine the whole game is built on) has soundness issues:
+  # mutable statics that safe code can misuse, with no fixed version. The
+  # game is single-threaded, runs in the browser's wasm sandbox, takes no
+  # input beyond the player's own keys and taps, and holds no secrets, so
+  # this cannot be reached by an attacker. Look again when macroquad
+  # releases a fix, or by 2027-05-28.
+  { id = "RUSTSEC-2025-0035", reason = "macroquad soundness, no fix; single-threaded wasm, unreachable by an attacker (review 2027-05-28)" },
+]

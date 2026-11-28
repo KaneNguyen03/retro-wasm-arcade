@@ -15,6 +15,7 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 - **Free services only.** Hosting is Cloudflare Pages free plan on the subdomain `arcade.tropicalphim.com`. The apex `tropicalphim.com` serves a different live site and must not be touched.
 - **Secrets** live only in environment variables or Jenkins credentials (`cloudflare-api-token`, `cloudflare-account-id`). Never write them into the repo, logs or reports.
 - Jenkins builds, tests and deploys pushes to `main`, so work on a branch and open a pull request; do not deploy by hand and do not merge to `main` unasked. GitHub pushes use the personal account KaneNguyen03.
+- **Security review.** Every PR touching `server/`, accounts, points, coins or wagers (or their client side, dependencies or CI) needs an independent security review with the skill `security-review`, in addition to the code review. Critical and high findings block the merge (`docs/security.md`).
 
 ## How to work here
 - **One command: `scripts/check.sh`.** Lint and guardrails (clippy, syntax, no images and fonts/sounds only in `assets/` with a licence, no secret-looking strings), `cargo test`, `trunk build --release` with a wasm size budget, then the browser check: menu and every game in headless Chromium at desktop, phone portrait, phone landscape and tablet portrait, with keyboard, mouse and touch. `--quick` keeps the browser step to the desktop size. On the 2-core build server a full run takes 15 to 30 minutes, depending on load, and peaks at about 2 GiB of memory (almost all of it the software-rendered browser step); `--quick` takes 4 to 8; `cargo test` alone takes seconds.
@@ -25,6 +26,7 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 | --- | --- |
 | Prove a change works | skill `verify-change` (`.claude/skills/verify-change/SKILL.md`) |
 | Fix a bug | skill `fix-a-bug`: failing unit test first, then the fix |
+| Review a PR for security (server, accounts, points, coins) | skill `security-review` (`.claude/skills/security-review/SKILL.md`); process and the `security` step in `docs/security.md` |
 | Add or rework a game | skill `add-a-game`, then `docs/adding-a-game.md` |
 | Understand or extend the browser check | `tools/harness/README.md` |
 | Lobby, navigation, strings, points, settings | `docs/art-handoff.md` ("Lobby UI") |

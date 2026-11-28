@@ -1,0 +1,41 @@
+# gitleaks configuration for scripts/security.sh (gitleaks 8.30, pinned in
+# scripts/install-security-tools.sh). Gitleaks' own rules (cloud keys, tokens,
+# private keys, generic high-entropy assignments), plus the allow-list below.
+#
+# The allow-list is for test fixtures only: fake values a test needs, which
+# never worked anywhere. A real secret is never allow-listed: remove it,
+# rotate it, and keep it in an environment variable or a Jenkins credential.
+# Adding to this file needs a reason in the commit and a security review
+# (.claude/skills/security-review).
+
+title = "Neon Arcade"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Build output, dependencies and reports: git-ignored, never committed"
+paths = [
+  '''(^|/)(target|dist|node_modules|harness-out|\.wrangler)/''',
+  '''(^|/)\.git/''',
+]
+
+[[allowlists]]
+description = "Lockfiles hold integrity hashes, not secrets; web/gl.js is vendored"
+paths = [
+  '''(^|/)Cargo\.lock$''',
+  '''(^|/)package-lock\.json$''',
+  '''^web/gl\.js$''',
+]
+
+[[allowlists]]
+description = "Test fixtures: fake keys made for tests, in folders named fixtures"
+paths = [
+  '''(^|/)test/fixtures/''',
+  '''(^|/)tests/fixtures/''',
+]
+
+[[allowlists]]
+description = "A line marked as a reviewed false positive, the same marker as scripts/guardrails.sh"
+regexTarget = "line"
+regexes = ['''guardrails:allow''']

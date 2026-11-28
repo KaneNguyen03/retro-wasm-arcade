@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Tests scripts/security.sh against throwaway git repositories: planted fake
+# secrets, a script from another origin, a missing lockfile, a known
+# vulnerable npm package and Rust crate must all fail it, and their clean or
+# allow-listed twins must pass. scripts/check.sh runs this in its security
+# step, after security.sh itself.
+#
+# The fake secrets are random and made at run time, so this file holds none
+# and they never worked anywhere. Nothing outside a temporary folder is
+# touched. The npm and Rust cases ask the registries about a known vulnerable
+# version (as security.sh does for the real tree), so they need the network.
+# A case whose tool is not installed is reported as skipped.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$PWD"
+export PATH="$PATH:${SECURITY_TOOLS_BIN:-$HOME/.local/bin}"
+
+failures=0
+cases=0
+skipped=()
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/security-test.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+rand() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$1"; }
+FAKE_GITHUB="ghp_$(rand 36)"
+FAKE_AWS_ID="AKIA$(LC_ALL=C tr -dc 'A-Z2-7' </dev/urandom | head -c 16)"
+
+# A fresh repo with security.sh and its config, on a main branch with one
+# commit, so the diff scan has something to compare with.
+new_repo() {
+  cases=$((cases + 1))
+  REPO="$TMP/case$cases"
+  mkdir -p "$REPO/scripts"
+  cp "$ROOT/scripts/security.sh" "$REPO/scripts/"
+  cp "$ROOT/.gitleaks.toml" "$REPO/"
+  git -C "$REPO" init -q -b main
+  git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+}
+
+# write <path> <text>: a file in the current case's repo.
+write() {
+  mkdir -p "$REPO/$(dirname "$1")"
+  printf '%s\n' "$2" >"$REPO/$1"
+}
+
+commit() { git -C "$REPO" add -A && git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -q -m "$1"; }
+
+# expect <pass|fail> "<what>" <check>: runs security.sh --only <check>.
+expect() {
+  local want="$1" what="$2" check="$3" out status got
+  out="$(SECURITY_BASE=main bash "$REPO/scripts/security.sh" --only "$check" 2>&1)"
+  status=$?
+  case $status in 0) got=pass ;; 77) got=skipped ;; *) got=fail ;; esac
+  if [[ $got == skipped ]]; then
+    skipped+=("$what")
+  elif [[ $got != "$want" ]]; then
+    echo "  x security self-test: $what: expected $want, got $got"
+    sed 's/^/      | /' <<<"$out"
+    failures=$((failures + 1))
+  fi
+  # Whatever happened, the fake secrets must not be printed.
+  if grep -qF -e "$FAKE_GITHUB" -e "$FAKE_AWS_ID" <<<"$out"; then
+    echo "  x security self-test: $what: a planted secret was printed in the output"
+    failures=$((failures + 1))
+  fi
+}
+
+# --- secrets ------------------------------------------------------------------
+new_repo
+write src/main.rs 'fn main() {}'
+expect pass "a clean tree" secrets
+
+new_repo
+write server/src/config.ts "export const token = \"$FAKE_GITHUB\";"
+expect fail "a GitHub token in the tree, not committed" secrets
+
+new_repo
+write deploy/env.sh "export AWS_ACCESS_KEY_ID=$FAKE_AWS_ID"
+commit "add env"
+expect fail "an AWS key committed on the branch" secrets
+
+new_repo
+git -C "$REPO" checkout -q -b feature
+write server/src/config.ts "export const token = \"$FAKE_GITHUB\";"
+commit "add token"
+rm "$REPO/server/src/config.ts"
+commit "remove token"
+expect fail "a token committed on the branch, then deleted" secrets
+
+new_repo
+write server/test/fixtures/fake.ts "export const token = \"$FAKE_GITHUB\";"
+commit "fixture"
+expect pass "a fake token in a test/fixtures folder" secrets
+
+new_repo
+write server/test/a.ts "const t = \"$FAKE_GITHUB\"; // guardrails:allow (a test fixture)"
+commit "allowed line"
+expect pass "a line marked guardrails:allow" secrets
+
+new_repo
+write .gitignore "node_modules/"
+write node_modules/pkg/index.js "var t = \"$FAKE_GITHUB\";"
+expect pass "a token in an ignored folder (node_modules)" secrets
+
+# --- origins ------------------------------------------------------------------
+new_repo
+write web/index.html '<script src="gl.js"></script><script src="arcade_net.js"></script>'
+write web/arcade_net.js 'var GSI = "https://accounts.google.com/gsi/client"; var API = "https://neon-arcade-api.example.workers.dev";'
+expect pass "scripts from our origin, Google sign-in and the Worker" origins
+
+new_repo
+write web/index.html '<script src="https://cdn.example.com/lib.js"></script>'
+expect fail "a script tag loading from a CDN" origins
+
+new_repo
+write web/index.html '<script src="//cdn.example.com/lib.js"></script>'
+expect fail "a protocol-relative script tag" origins
+
+new_repo
+write web/arcade_plugin.js 'import("https://evil.example.com/plugin.js");'
+expect fail "code in web/ loading from an unknown host" origins
+
+# --- lockfiles ----------------------------------------------------------------
+new_repo
+write Cargo.lock '# lock'
+write server/package.json '{"name": "s", "version": "1.0.0"}'
+commit "manifest without lock"
+expect fail "a package.json without its package-lock.json" lockfiles
+
+new_repo
+write Cargo.lock '# lock'
+write server/package.json '{"name": "s", "version": "1.0.0"}'
+write server/package-lock.json '{"name": "s", "lockfileVersion": 3, "packages": {}}'
+commit "manifest with lock"
+expect pass "a package.json with its package-lock.json" lockfiles
+
+# --- npm ----------------------------------------------------------------------
+# minimist 1.2.5: prototype pollution, critical (GHSA-xvch-5gv4-984h).
+npm_case() {
+  local section="$1"
+  new_repo
+  write server/package.json "{\"name\": \"s\", \"version\": \"1.0.0\", \"$section\": {\"minimist\": \"1.2.5\"}}"
+  local dev=""
+  [[ $section == devDependencies ]] && dev='"dev": true,'
+  write server/package-lock.json "{\"name\": \"s\", \"version\": \"1.0.0\", \"lockfileVersion\": 3, \"requires\": true, \"packages\": {
+    \"\": {\"name\": \"s\", \"version\": \"1.0.0\", \"$section\": {\"minimist\": \"1.2.5\"}},
+    \"node_modules/minimist\": {\"version\": \"1.2.5\", $dev \"resolved\": \"https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz\", \"license\": \"MIT\"}}}"
+  commit "npm"
+}
+if command -v npm >/dev/null 2>&1; then
+  npm_case dependencies
+  expect fail "a critical advisory in a production npm dependency" npm
+  npm_case devDependencies
+  expect pass "the same advisory in a dev dependency only (reported, not failed)" npm
+else
+  skipped+=("npm cases (npm is not installed)")
+fi
+
+# --- rust ---------------------------------------------------------------------
+# smallvec 1.6.0: buffer overflow in insert_many (RUSTSEC-2021-0003).
+if cargo deny --version >/dev/null 2>&1; then
+  new_repo
+  write Cargo.toml '[package]
+name = "t"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+smallvec = "=1.6.0"'
+  write src/main.rs 'fn main() {}'
+  if (cd "$REPO" && cargo generate-lockfile -q 2>/dev/null); then
+    expect fail "a Rust crate with a RustSec advisory" rust
+  else
+    skipped+=("the Rust case (cargo could not resolve the test crate: offline?)")
+  fi
+else
+  skipped+=("the Rust case (cargo-deny is not installed)")
+fi
+
+for what in ${skipped[@]+"${skipped[@]}"}; do
+  echo "  SKIPPED security self-test: $what: its tool is not installed"
+done
+if [[ $failures -eq 0 ]]; then
+  echo "security self-test: $((cases - ${#skipped[@]})) of $cases cases ran and passed"
+fi
+exit $((failures > 0))
