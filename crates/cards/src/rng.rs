@@ -20,7 +20,7 @@ impl Rng {
     /// A number in `0..n` (`n` at least 1), without modulo bias worth
     /// mentioning for the small `n` used here.
     pub fn below(&mut self, n: usize) -> usize {
-        ((self.next_u64() >> 32) * n as u64 >> 32) as usize
+        (((self.next_u64() >> 32) * n as u64) >> 32) as usize
     }
 
     /// True with probability `p` (0 to 1).

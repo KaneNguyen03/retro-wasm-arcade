@@ -80,7 +80,7 @@ strings! {
     CardGame => "Online card game", "Game bài trực tuyến";
     CardGameToast => "Tiến lên online is on its way", "Tiến lên trực tuyến sắp ra mắt";
     HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
-    HintKeys => "Click a card or press 1-5", "Nhấn vào thẻ hoặc phím 1-5";
+    HintKeys => "Click a card or press 1-6", "Nhấn vào thẻ hoặc phím 1-6";
 
     // Ranking (no backend yet)
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";
@@ -151,12 +151,38 @@ strings! {
     NotSaved => "Not saved", "Chưa lưu được";
     KeysResume => "P or Space: resume", "P hoặc Space: tiếp tục";
     KeysAgain => "Space: play again", "Space: chơi lại";
+
+    // Tiến lên (src/games/tien_len.rs)
+    TlPlay => "PLAY", "ĐÁNH";
+    TlPass => "PASS", "BỎ";
+    TlHint => "HINT", "GỢI Ý";
+    TlPassed => "PASS", "BỎ LƯỢT";
+    TlYourTurn => "Your turn", "Lượt của bạn";
+    TlYourLead => "Your lead: play any combination", "Bạn đi trước: đánh bộ bất kỳ";
+    TlStartLow => "First play: include your lowest card", "Lượt đầu: phải có lá nhỏ nhất";
+    TlThinking => "is thinking…", "đang nghĩ…";
+    TlNotCombo => "Those cards are not a combination", "Các lá này không thành bộ";
+    TlNoBeat => "That does not beat the table", "Không chặn được bài trên bàn";
+    TlNothingBeats => "Nothing beats it: pass", "Không có bài chặn: bỏ lượt";
+    TlPickFirst => "Pick cards first", "Hãy chọn bài trước";
+    TlCantPass => "You lead: you cannot pass", "Bạn đi trước, không được bỏ";
+    TlWait => "Wait for your turn", "Chờ đến lượt bạn";
+    TlChop => "CHOP!", "CHẶT!";
+    TlInstant => "INSTANT WIN!", "TỚI TRẮNG!";
+    TlFirst => "1st", "Nhất";
+    TlSecond => "2nd", "Nhì";
+    TlThird => "3rd", "Ba";
+    TlFourth => "4th", "Bét";
+    TlEasy => "EASY", "DỄ";
+    TlNormal => "NORMAL", "VỪA";
+    TlHard => "HARD", "KHÓ";
+    TlRanking => "Hand ranking", "Xếp hạng ván";
 }
 
 /// Every UI string, both languages, for `common::preload_letters`.
 pub fn all_strings() -> impl Iterator<Item = &'static str> {
     TABLE.iter().flatten().copied().chain(
-        ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze"]
+        ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len"]
             .into_iter()
             .flat_map(|id| [false, true].into_iter().filter_map(move |t| game_hint_vi(id, t)))
             .flatten(),
@@ -187,6 +213,8 @@ fn game_hint_vi(id: &str, touch: bool) -> Option<[&'static str; 2]> {
         ("star_flock", true) => ["KÉO: lướt tàu", "Tự bắn, nhặt pin năng lượng"],
         ("bomb_maze", false) => ["WASD / MŨI TÊN: đi", "SPACE: đặt bom, diệt 3 ma"],
         ("bomb_maze", true) => ["D-PAD: đi", "Nút BOMB: diệt 3 ma"],
+        ("tien_len", false) => ["NHẤN chọn bài, rồi ĐÁNH", "MŨI TÊN+LÊN chọn, XUỐNG bỏ"],
+        ("tien_len", true) => ["CHẠM chọn bài, rồi ĐÁNH", "Chặn bài trên bàn hoặc BỎ"],
         _ => return None,
     })
 }
@@ -214,7 +242,7 @@ mod tests {
                 assert!(bad.is_empty(), "{key:?} has characters no font draws: {bad:?}");
             }
         }
-        for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze"] {
+        for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len"] {
             for touch in [false, true] {
                 let lines = game_hint_vi(id, touch).expect("a Vietnamese hint for every game");
                 assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
