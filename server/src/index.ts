@@ -496,10 +496,10 @@ async function startRun(env: Env, req: Request, now: number): Promise<Response> 
   if (counts && counts.open >= LIMITS.openTickets) {
     // Runs abandoned mid-way leave open tickets: the oldest gives way.
     await env.DB.prepare(
-      `UPDATE tickets SET finished_at = ?2, verdict = 'abandoned' WHERE id IN
-       (SELECT id FROM tickets WHERE account_id = ?1 AND finished_at IS NULL ORDER BY created_at LIMIT 1)`,
+      `UPDATE tickets SET finished_at = ?2, verdict = 'abandoned', spends = 1 WHERE id IN
+       (SELECT id FROM tickets WHERE account_id = ?1 AND finished_at IS NULL AND created_at > ?3 ORDER BY created_at LIMIT 1)`,
     )
-      .bind(a.id, now)
+      .bind(a.id, now, now - LIMITS.ticketTtlMs)
       .run();
   }
   const ticket = newId();
@@ -521,22 +521,21 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
     throw new HttpError(400, "bad_seconds");
   }
 
-  // Spend the ticket first, in one statement, so it can only be spent once.
-  const spent = await env.DB.prepare(
-    `UPDATE tickets SET finished_at = ?3 WHERE id = ?1 AND account_id = ?2
-       AND finished_at IS NULL AND created_at > ?4
-     RETURNING game, created_at`,
-  )
-    .bind(ticket, a.id, now, now - LIMITS.ticketTtlMs)
-    .first<{ game: string; created_at: number }>();
+  // The ticket is checked here and spent inside the transaction below,
+  // together with the credit: either both happen or neither does (a failed
+  // batch leaves the ticket usable for a retry). `spends` may reach 1 once:
+  // a second result for the same ticket breaks its CHECK and rolls back.
+  const spent = await env.DB.prepare("SELECT game, created_at, spends FROM tickets WHERE id = ? AND account_id = ?")
+    .bind(ticket, a.id)
+    .first<{ game: string; created_at: number; spends: number }>();
   if (!spent) {
-    const row = await env.DB.prepare("SELECT finished_at, created_at FROM tickets WHERE id = ? AND account_id = ?")
-      .bind(ticket, a.id)
-      .first<{ finished_at: number | null; created_at: number }>();
-    if (!row) {
-      throw new HttpError(404, "unknown_ticket");
-    }
-    throw new HttpError(409, row.finished_at !== null ? "ticket_used" : "ticket_expired");
+    throw new HttpError(404, "unknown_ticket");
+  }
+  if (spent.spends > 0) {
+    throw new HttpError(409, "ticket_used");
+  }
+  if (spent.created_at <= now - LIMITS.ticketTtlMs) {
+    throw new HttpError(409, "ticket_expired");
   }
 
   // The run lasted at most as long as the server saw; a shorter claim counts.
@@ -545,7 +544,12 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
   const rules = GAMES[spent.game];
   const refused = rules ? judge(rules, score, won, seconds) : "unknown_game";
   if (refused) {
-    await env.DB.prepare("UPDATE tickets SET score = ?, points = 0, verdict = ? WHERE id = ?").bind(score, refused, ticket).run();
+    const done = await env.DB.prepare("UPDATE tickets SET spends = 1, finished_at = ?, score = ?, points = 0, verdict = ? WHERE id = ? AND spends = 0")
+      .bind(now, score, refused, ticket)
+      .run();
+    if (done.meta.changes !== 1) {
+      throw new HttpError(409, "ticket_used");
+    }
     throw new HttpError(422, refused, "this result is not possible for the game");
   }
 
@@ -557,8 +561,13 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
   const today = dayOf(now);
   const week = weekOf(now);
   const db = env.DB;
-  const day = (col: string, dayCol: string) => `(SELECT CASE WHEN ${dayCol} = ?3 THEN ${col} ELSE 0 END FROM accounts WHERE id = ?2)`;
+  // A day-counter of the account as an SQL fragment. Only these fixed column
+  // names can be put in (the types allow nothing else); values are bound.
+  const day = (col: "day_points" | "coin_day_play", dayCol: "day" | "coin_day") =>
+    `(SELECT CASE WHEN ${dayCol} = ?3 THEN ${col} ELSE 0 END FROM accounts WHERE id = ?2)`;
   const writes = [
+    // Spend the ticket: a second spend breaks the CHECK on `spends`.
+    db.prepare("UPDATE tickets SET spends = spends + 1, finished_at = ?2 WHERE id = ?1").bind(ticket, now),
     // Points before the daily cap: the new-best bonus against the best
     // score as it is now.
     db.prepare(
@@ -601,7 +610,14 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
        ON CONFLICT(week, account_id) DO UPDATE SET points = points + excluded.points, reached_at = excluded.reached_at`,
     ).bind(ticket, a.id, week, now),
   ];
-  await db.batch(writes);
+  try {
+    await db.batch(writes);
+  } catch (e) {
+    if (/CHECK/i.test(String((e as Error).message || e))) {
+      throw new HttpError(409, "ticket_used");
+    }
+    throw e;
+  }
   const outcome = (await db.prepare("SELECT earned, points, coins FROM tickets WHERE id = ?").bind(ticket).first<{ earned: number; points: number; coins: number }>())!;
   const after = (await requireAccount(env, req)) as Account;
   return json({
@@ -854,6 +870,10 @@ export async function cleanUp(env: Env, now: number): Promise<void> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM tickets WHERE created_at < ?").bind(now - 3 * 24 * HOUR_MS),
     env.DB.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(Math.floor(now / HOUR_MS) - 24),
+    // Daily-claim rows past a week, finished hands past 30 days (their
+    // ledger rows stay: the ledger is the record).
+    env.DB.prepare("DELETE FROM coin_claims WHERE day < ?").bind(dayOf(now) - 7),
+    env.DB.prepare("DELETE FROM coin_hands WHERE settles = 1 AND created_at < ?").bind(now - 30 * 24 * HOUR_MS),
   ]);
 }
 

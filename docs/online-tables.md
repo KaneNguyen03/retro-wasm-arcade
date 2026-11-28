@@ -314,21 +314,29 @@ room, CREATE ROOM, SHARE LINK. The share links point at the PoC page
 
 ## Production deploy
 
-After the pull request is merged (Jenkins deploys the site as before;
-nothing changes for players until the API is set):
+The production API is provisioned and live (`docs/backend.md`; its D1 id
+is in `server/wrangler.toml` and `API_BASE` in `web/arcade_net.js`). Since
+`API_BASE` is set, **merging this pull request unlocks the Online room on the
+live site**, so the Worker with the tables must be deployed with it (before,
+or right after Jenkins deploys the site); until then the Online room answers
+"Something went wrong".
 
-1. Provision the arcade server once as `docs/backend.md` says
-   (`wrangler d1 create neon-arcade`, the id in `wrangler.toml`).
-2. `scripts/build-rules-wasm.sh`, then from `server/`:
-   `npx wrangler d1 migrations apply DB --remote` (applies `0003_tables.sql`)
-   and `npx wrangler deploy` (creates the `CardTable` and `TableLobby`
-   classes with the `tables-v1` migration). `scripts/deploy-api.sh` builds the
-   rules first and does both.
-3. Set `API_BASE` in `web/arcade_net.js` (docs/backend.md, step 2): the
-   Online room unlocks (it stays locked, "online soon", while no server is
-   set).
-4. Coins: leave `TABLE_STAKES = "off"` until you decide; then set it to
-   `"on"` in `server/wrangler.toml` and deploy the Worker again.
+```sh
+scripts/deploy-api.sh
+#   builds server/src/tables/cards.wasm (scripts/build-rules-wasm.sh),
+#   applies migrations/0003_tables.sql to the production D1 (--remote),
+#   and deploys the Worker, which creates the CardTable and TableLobby
+#   Durable Object classes (migration tag tables-v1)
+```
+
+or, by hand, from `server/` after `scripts/build-rules-wasm.sh`:
+`npx wrangler d1 migrations apply DB --remote` then `npx wrangler deploy --env=""`.
+With `DEPLOY_API=true` in Jenkins, its `Deploy API` stage runs
+`scripts/deploy-api.sh` after the site on every push to `main`.
+
+Coins stay off (`TABLE_STAKES = "off"`). To turn stakes on later: set
+`TABLE_STAKES = "on"` in `[vars]` of `server/wrangler.toml`, merge, deploy the
+Worker.
 
 ## Not covered
 

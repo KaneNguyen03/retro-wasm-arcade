@@ -15,7 +15,7 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "neon-arcade"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "049df8d0-e1b6-49eb-ba25-7a373b8bd422"
 migrations_dir = "migrations"
 
 # Daily clean-up of spent run tickets and old rate-limit windows (one of the
@@ -29,9 +29,10 @@ crons = ["17 20 * * *"]
 # browser check.
 ALLOWED_ORIGINS = "https://arcade.tropicalphim.com,https://neon-arcade-f2w.pages.dev"
 # OAuth client id for "Sign in with Google" (Google Cloud console, client of
-# type Web). Not a secret. Empty: Google sign-in is off and the game hides the
-# button. Keep it equal to GOOGLE_CLIENT_ID in web/arcade_net.js.
-GOOGLE_CLIENT_ID = ""
+# type Web, project navora-499714). Public configuration, not a secret; the
+# ID-token flow uses no client secret. Empty turns Google sign-in off. Keep it
+# equal to GOOGLE_CLIENT_ID in web/arcade_net.js.
+GOOGLE_CLIENT_ID = "1038887476447-82m0o24ihql42nm06ptoluj5ghftr3q0.apps.googleusercontent.com"
 # "on": online card tables hold and settle coin stakes (docs/online-tables.md,
 # "Coins"). Off until the owner turns it on after the security review; the
 # tables are then practice tables (nothing is staked, nothing moves).

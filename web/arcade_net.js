@@ -2,8 +2,9 @@
 // Rust side: src/online.rs.
 //
 // The two settings below are the only place the client names the server and
-// the Google client. Both empty: no request is ever made, the arcade keeps
-// points on the device exactly as before, and the Google button is hidden.
+// the Google client. With API_BASE empty no request is ever made, the arcade
+// keeps points on the device exactly as before, and the Google button is
+// hidden whatever GOOGLE_CLIENT_ID says.
 //
 // This file owns the account on this device: the account id, its device key
 // (the bearer token) and its recovery code, in localStorage under
@@ -37,9 +38,10 @@
 (function () {
   "use strict";
   // The server, e.g. "https://neon-arcade-api.<subdomain>.workers.dev".
-  var API_BASE = "";
-  // The OAuth client id of type Web, "<n>-<id>.apps.googleusercontent.com".
-  var GOOGLE_CLIENT_ID = "";
+  var API_BASE = "https://neon-arcade-api.nguyenxuankha5371.workers.dev";
+  // The OAuth client id of type Web (public, not a secret; no client secret
+  // is used). Keep it equal to GOOGLE_CLIENT_ID in server/wrangler.toml.
+  var GOOGLE_CLIENT_ID = "1038887476447-82m0o24ihql42nm06ptoluj5ghftr3q0.apps.googleusercontent.com";
   // The proof-of-concept server (docs/online-tables.md, "PoC"), used only by
   // the Pages preview at https://poc.neon-arcade-f2w.pages.dev, never by the
   // live site: "https://neon-arcade-api-poc.<subdomain>.workers.dev".
@@ -93,6 +95,9 @@
 
   function switchAccount(account) {
     save("net.account", account);
+    // Another account: this device's name counts as agreed, so that account's
+    // own name is taken (or this one is sent if it has none).
+    save("net.nick", localNick());
     googleLinked = false;
     lastTotal = 0;
     changes += 1;
@@ -174,10 +179,46 @@
     if (d && typeof d.total === "number") {
       lastTotal = d.total;
     }
-    if (d && typeof d.nickname === "string" && d.nickname && window.arcadeDevice && !window.arcadeDevice.nickname()) {
-      // A device that joined an account takes its name.
-      window.arcadeDevice.setNickname(d.nickname);
+    if (r.status === 200 && d && typeof d.nickname === "string" && (path === "/v1/me" || path === "/v1/recover")) {
+      syncNickname(d.nickname);
     }
+  }
+
+  // --- Nickname sync ---------------------------------------------------------
+  // "net.nick" is the name this device last agreed with the server. A name
+  // that differs from it was typed here since: it is sent. Otherwise the
+  // server's name (changed on another device) is taken here. So two devices
+  // never undo each other's changes.
+  function localNick() {
+    return window.arcadeDevice ? window.arcadeDevice.nickname() || "" : "";
+  }
+
+  function syncNickname(serverName) {
+    var local = localNick();
+    var synced = load("net.nick");
+    if (local && (local !== synced || !serverName) && local !== serverName) {
+      pushNickname(local);
+    } else if (serverName && serverName !== local) {
+      save("net.nick", serverName);
+      if (window.arcadeDevice) {
+        window.arcadeDevice.setNickname(serverName);
+      }
+    } else {
+      save("net.nick", local);
+    }
+  }
+
+  function pushNickname(name) {
+    authorised("PUT", "/v1/me/nickname", JSON.stringify({ nickname: name })).then(
+      function (r) {
+        // Taken (as cleaned by the server), or refused: either way this name
+        // is settled and is not sent again until the player types another.
+        save("net.nick", r.status === 200 && r.data && r.data.nickname ? r.data.nickname : name);
+      },
+      function () {
+        /* unreachable: sent again after the next /v1/me */
+      }
+    );
   }
 
   function authorised(method, path, body) {
@@ -232,10 +273,14 @@
       return;
     }
     var current = load("net.account");
-    if (current && lastTotal > 0) {
+    if (current) {
+      // Always ask, and keep the replaced account under "net.replaced".
+      var own = current.recovery
+        ? say(lang, " Its own code is " + current.recovery + " (write it down to come back).", " Mã của nó là " + current.recovery + " (ghi lại để quay lại).")
+        : say(lang, " It is signed in with Google: sign in again to come back.", " Tài khoản này đăng nhập bằng Google: đăng nhập lại để quay lại.");
       var keep = window.confirm(
-        say(lang, "This device's account has " + lastTotal + " points. It will be replaced. Its own code is " + current.recovery + " (write it down to come back). Continue?",
-          "Tài khoản trên máy này có " + lastTotal + " điểm và sẽ được thay thế. Mã của nó là " + current.recovery + " (ghi lại để quay lại). Tiếp tục?")
+        say(lang, "This device's account (" + lastTotal + " points) will be replaced." + own + " Continue?",
+          "Tài khoản trên máy này (" + lastTotal + " điểm) sẽ được thay thế." + own + " Tiếp tục?")
       );
       if (!keep) {
         return;
@@ -244,6 +289,9 @@
     send("POST", "/v1/recover", JSON.stringify({ code: code }), null).then(
       function (r) {
         if (r.status === 200 && r.data && r.data.key) {
+          if (current) {
+            save("net.replaced", current);
+          }
           switchAccount({ id: r.data.id, key: r.data.key, recovery: r.data.recovery });
           observe("/v1/recover", r);
         } else {
@@ -386,6 +434,13 @@
       }
     );
   }
+
+  // Called by web/arcade_device.js when the player types a new nickname.
+  window.arcadeNetNickname = function (name) {
+    if (base && name && name !== load("net.nick")) {
+      pushNickname(name);
+    }
+  };
 
   function register_plugin(importObject) {
     importObject.env.arcade_net_flags = function () {

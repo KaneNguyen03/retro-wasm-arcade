@@ -80,7 +80,7 @@ statements in `server/src/index.ts`, including index rows:
 
 | Action | Rows written, about |
 | --- | --- |
-| New guest account | 5 (account, device key and its index, rate counter) |
+| New guest account | 5 (account, device key and its index, rate counter). Made on the first visit, as the owner asked, so every visitor (bots included) costs these rows; making it at the first run instead would save them |
 | A run: ticket | 3 (ticket and its index, rate counter) |
 | A run: result | 8 to 10 (ticket, account, weekly row and its index, best score when beaten, the coin ledger row and its index, rate counter) |
 | Nickname change | 2 |
@@ -142,9 +142,10 @@ letters the fonts draw, space, dot, dash, underscore, at most 16
 characters. A short abuse filter (English and Vietnamese written without
 tones, matched on a folded form) refuses the obvious; it leaves alone
 ordinary words that fold to something rude (các, lớn, buổi). Up to 10
-changes a day. The game sends the nickname the player types (Profile, EDIT)
-when it differs from the server's; a device that joins an account without a
-nickname of its own takes the account's.
+changes a day. The page syncs it (`web/arcade_net.js`) and remembers the
+name it last agreed with the server (`net.nick`): a name typed on this
+device since then is sent; otherwise the server's name (changed on another
+device) is taken. So two devices never undo each other's changes.
 
 **Recovery code.** Profile, SHOW CODE shows it (and copies it); ENTER CODE
 on another device joins that account. Before replacing an account with
@@ -153,17 +154,27 @@ points, the page warns and shows the current account's own code.
 ### Google sign-in
 
 Optional, on top of guest accounts; playing stays anonymous by default.
-With `GOOGLE_CLIENT_ID` empty (the default, in both `wrangler.toml` and
-`web/arcade_net.js`) the button is hidden and `/v1/google/link` answers
-404.
+The OAuth client id (public configuration, not a secret; no client secret
+exists or is needed) is set in both `server/wrangler.toml` and
+`web/arcade_net.js`: `1038887476447-82m0o24ihql42nm06ptoluj5ghftr3q0.apps.googleusercontent.com`
+(Google Cloud project `navora-499714`, client of type Web, authorised
+JavaScript origins `https://arcade.tropicalphim.com` and
+`https://neon-arcade-f2w.pages.dev`). The button shows only when a server
+is set too (`API_BASE`). With the id empty the button is hidden and
+`/v1/google/link` answers 404; the tests use their own test id. **The OAuth
+consent screen must be published ("In production", not "Testing")**, or
+only the listed test users can sign in.
 
-- **Client:** Profile, SIGN IN WITH GOOGLE opens a sheet over the canvas
+- **Client:** Profile, SIGN IN WITH GOOGLE (shown when a server and a client
+  id are set) opens a sheet over the canvas
   with Google's own button (Google Identity Services, loaded on demand from
   `accounts.google.com/gsi/client`). Google returns an ID token to the page;
   the page sends it to `/v1/google/link`.
 - **Server:** verifies the token with Google's public keys (fetched from
   `https://www.googleapis.com/oauth2/v3/certs`, cached as long as Google's
-  `Cache-Control` says): RS256 signature, `iss` is `accounts.google.com`,
+  `Cache-Control` says, and again at most once a minute when a token names a
+  key id not in the cache, since Google rotates its keys): RS256 signature,
+  `iss` is `accounts.google.com`,
   `aud` is our client id, not expired and not before `iat`/`nbf` (60 s of
   clock skew), and its `nonce` is the one the server gave this device
   (`/v1/google/nonce`, a hash of the device key), so a leaked token cannot
@@ -194,9 +205,11 @@ With `GOOGLE_CLIENT_ID` empty (the default, in both `wrangler.toml` and
 A run asks for a ticket when it starts (`Hub::start` → `Ledger::start`) and
 sends `score`, `won` and its length in seconds when it ends. The server:
 
-1. spends the ticket in one statement (so a result counts once, even when
-   sent twice at the same moment); it must belong to the caller and be less
-   than **2 hours** old;
+1. checks the ticket: it must belong to the caller, be unspent and be less
+   than **2 hours** old. It is spent in the same transaction as the credit
+   (step 6), behind a CHECK that lets it be spent once: a result counts
+   once even when sent twice at the same moment, and a credit that fails
+   leaves the ticket usable for a retry;
 2. measures the run as the time between ticket and result on its own clock,
    or the client's claim if shorter;
 3. refuses it (`422`, nothing recorded) when the score is impossible:
@@ -237,6 +250,7 @@ is never refused:
 | Link Tiles | 4,860 | 100 | 1,600 | 20 s | 48 pairs at 20 plus up to 50 combo (3,360), plus 5 a second left of 300 at the clear (1,500) |
 | Star Flock | 500,000 | 400 | 600 | no win | 40 to 120 a bird, 200 a spare power-up, 300 a flock; three beams every 0.27 s at full power |
 | Bomb Maze | 4,000 | 150 | 1,000 | 8 s | 300 for each of three wisps, 10 a crate, up to 900 time bonus at the win |
+| Tiến lên (vs bots) | 3,000 | 60 | 1,000 | 15 s | 300/150/60/0 for the place, 20 a round, 50 a chop, times the room (x1 to x3): about 2,580 at most; points only, never coins |
 
 Why the daily cap is 1,000: an honest evening of play earns 200 to 400
 points (a run gives 5 to 30), so 1,000 is never reached by playing, and it
@@ -287,7 +301,8 @@ in the design (`server/src/coins.ts`, `server/migrations/0002_coins.sql`):
   the browser, never take or pay a stake.
 - **Caps.** The most one seat can stake on one hand depends on the table
   tier (bronze 50, silver 200, gold 1,000). The most an account can lose at
-  tables in a day (Vietnam clock) is 2,000 coins; stakes in play count as
+  tables in a day (Vietnam clock) is 2,000 coins (`coin_settings`, enforced
+  by a trigger, so a migration can change it without rebuilding a table); stakes in play count as
   lost until the hand settles, on the day they were staked (a hand held
   before midnight and settled after it changes nothing on the new day's
   count). The balance can never go below 0.
@@ -302,7 +317,7 @@ and the database's CHECK constraints roll it back when a rule is broken):
 | Function | Does |
 | --- | --- |
 | `holdStakes(db, ref, tier, [{account, amount}], now)` | at the start of a hand: takes every seat's stake into escrow, or none (not enough coins, over the tier's stake, over the daily loss cap, unknown account, a reused hand reference) |
-| `settleHand(db, ref, [{account, amount}], now)` | at the end: pays the held stakes out; zero-sum; at most once per hand |
+| `settleHand(db, ref, [{account, amount}], now, extra?)` | at the end: pays the held stakes out; zero-sum; at most once per hand. `extra` statements (the table's own bookkeeping, such as per-pair transfer caps against chip dumping) run in the same transaction; a broken CHECK constraint named `cap_...` among them throws `cap_conflict`, any other broken CHECK `extra_rejected`, and nothing is settled. Extra statements are trusted server code and must never write `accounts` or the coin tables; the last statement of every settlement and refund is a guard (CHECK `mint_guard`) that the seated players gained exactly the pot and the hand's ledger rows sum to zero, else `coins_not_conserved` and nothing happens |
 | `refundHand(db, ref, now)` | on an abort: gives every stake back; at most once |
 | `refundStaleHands(db, now)` | the daily clean-up refunds hands left holding stakes for over 2 hours |
 
@@ -338,7 +353,7 @@ name from Google, no address stored (only salted hashes, kept a day).
 ## The client
 
 - `web/arcade_net.js` holds the only two settings: `API_BASE` (the
-  Worker's URL) and `GOOGLE_CLIENT_ID`. Both are empty today. With
+  Worker's URL, empty today) and `GOOGLE_CLIENT_ID` (set). With
   `API_BASE` empty the page never makes a request and the arcade keeps
   points on the device, exactly as before. For tests, `?api=http://127.0.0.1:<port>`
   points a page at a local server; it is honoured only when the page itself
@@ -351,9 +366,13 @@ name from Google, no address stored (only salted hashes, kept a day).
   where points live): starts on the device's numbers while it connects,
   switches to the server's numbers when the server answers (the top bar
   then says "online" instead of "on this device"), and stays local when the
-  server cannot be reached, retrying every minute. A run that ends while
-  the server is unreachable is banked on the device, as before; one that the
-  server refuses shows "not recorded". The device's own local points are
+  server cannot be reached, retrying every minute. A run whose server
+  cannot be reached at any point (it started offline, the server dropped
+  while it was played, or the result could not be sent or got a 5xx) is
+  banked on the device, as before, and the ledger goes back to the device's
+  numbers until the server answers again: a player's result is never
+  dropped. Only a result the server answers and refuses (an impossible
+  score, a used or expired ticket, a limit) shows "not recorded". The device's own local points are
   not uploaded (they cannot be trusted); they stay in localStorage.
 - Ranking shows the live board when online (LIVE), a LOADING chip while it
   loads, OFFLINE with a note when the server cannot be reached, and the old
@@ -469,7 +488,10 @@ account:
 4. Copy the client id (`<number>-<id>.apps.googleusercontent.com`) into
    `server/wrangler.toml` (`GOOGLE_CLIENT_ID = "..."`) and
    `web/arcade_net.js` (`var GOOGLE_CLIENT_ID = "...";`). It is not a
-   secret. Deploy the Worker and the site.
+   secret. Deploy the Worker and the site. **Done** for project
+   `navora-499714`; a Rust test keeps the two copies equal.
+5. Make sure the consent screen is **In production** (Audience, Publish
+   app), not Testing: in Testing only the listed test users can sign in.
 
 ## Ready for the card game
 
@@ -537,6 +559,12 @@ into this, without changing what exists:
   left is collusion between players at one table and many accounts, which
   table matchmaking (random seats, no choosing tablemates for ranked play)
   and the per-account caps limit.
+- **Table timeouts:** the object refunds a hand it gives up on at once
+  (`refundHand`), not only through the daily clean-up, so stakes are not
+  held for hours. Counting stakes as losses until settled means at most two
+  gold hands at a time within the daily loss cap; tune the tiers and the cap
+  together (`coin_settings`). `coin_holds` is indexed by account for "is
+  this player already staked".
 - **Lobby:** a `GET /v1/tables` list (or a matchmaking queue in one more
   Durable Object) and a `POST /v1/tables` to open one; seats filled by bots
   after a short wait.

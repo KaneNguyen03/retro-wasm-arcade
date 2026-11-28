@@ -92,6 +92,46 @@ describe("ID token verification", () => {
     expect(await reason(verifyIdToken(await token({}), CLIENT, keys, NOW, "n1"))).toBe("bad_nonce");
   });
 
+  it("asks for fresh keys once when a token names an unknown key (Google rotated them)", async () => {
+    const calls: boolean[] = [];
+    let published: GoogleJwk[] = [];
+    const rotating: KeySource = async (_now, refresh) => {
+      calls.push(Boolean(refresh));
+      return refresh ? published : [];
+    };
+    // Not in the cache, but in Google's new set: accepted after one refetch.
+    published = jwks;
+    expect(await verifyIdToken(await token({}), CLIENT, rotating, NOW)).toBe("1234567890");
+    expect(calls).toEqual([false, true]);
+    // Not in the new set either: refused.
+    calls.length = 0;
+    published = [];
+    expect(await reason(verifyIdToken(await token({}), CLIENT, rotating, NOW))).toBe("unknown_key");
+    expect(calls).toEqual([false, true]);
+  });
+
+  it("refetches Google's keys at most once a minute per instance", async () => {
+    const { googleKeys, REFRESH_MIN_MS } = await import("../src/google");
+    const fetched: number[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      fetched.push(1);
+      return new Response(JSON.stringify({ keys: jwks }), { headers: { "cache-control": "public, max-age=20000" } });
+    }) as typeof fetch;
+    try {
+      const t0 = NOW + 7 * HOUR;
+      await googleKeys(t0, true);
+      const after = fetched.length;
+      await googleKeys(t0 + 1000);
+      await googleKeys(t0 + 2000, true);
+      expect(fetched.length).toBe(after);
+      await googleKeys(t0 + REFRESH_MIN_MS + 1, true);
+      expect(fetched.length).toBe(after + 1);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it("is off without a client id", async () => {
     expect(await reason(verifyIdToken(await token({}), "", keys, NOW))).toBe("google_disabled");
   });

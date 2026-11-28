@@ -377,8 +377,16 @@ async function runViewport(browser, site, api, viewport, opts) {
     await tab("tab_profile", "profile");
     const shown = (await d.reveal("use_code", 10)) && (await d.reveal("copy_code", 10));
     check("the account card offers the recovery code", shown, "copy_code or use_code never in view");
-    const st = await d.state();
-    check("Google sign-in is hidden while no client id is set", !st.targets.google && !st.targets.sign_out, Object.keys(st.targets).join(", "));
+    let st = await d.state();
+    // web/arcade_net.js has a client id: the button shows (it is not pressed:
+    // signing in needs Google).
+    const google = await page.evaluate(() => window.arcadeNet && window.arcadeNet.google);
+    if (google) {
+      check("SIGN IN WITH GOOGLE is offered", await d.reveal("google", 10), "never in view");
+    } else {
+      check("Google sign-in is hidden while no client id is set", !st.targets.google && !st.targets.sign_out, Object.keys(st.targets).join(", "));
+    }
+    st = await d.state();
     const problems = targetProblems(st.targets, viewport);
     check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
     await d.frames(4);

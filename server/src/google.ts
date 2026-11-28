@@ -12,8 +12,14 @@ export interface GoogleJwk {
   alg?: string;
 }
 
-/** Where the signing keys come from: Google in production, a test's keys in tests. */
-export type KeySource = (now: number) => Promise<GoogleJwk[]>;
+/**
+ * Where the signing keys come from: Google in production, a test's keys in
+ * tests. `refresh` asks for fresh keys (a token named a key not in the cache).
+ */
+export type KeySource = (now: number, refresh?: boolean) => Promise<GoogleJwk[]>;
+
+/** At most one refetch for an unknown key id per this long, per isolate. */
+export const REFRESH_MIN_MS = 60_000;
 
 export const GOOGLE_CERTS = "https://www.googleapis.com/oauth2/v3/certs";
 const ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
@@ -32,11 +38,17 @@ export async function googleNonce(deviceKey: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-let cached: { keys: GoogleJwk[]; until: number } | null = null;
+let cached: { keys: GoogleJwk[]; until: number; fetched: number } | null = null;
 
-/** Google's keys, kept in memory for as long as Google's response says. */
-export const googleKeys: KeySource = async (now) => {
-  if (cached && cached.until > now) {
+/**
+ * Google's keys, kept in memory for as long as Google's response says, and
+ * fetched again early when asked to (after Google rotates its keys), but not
+ * more than once a minute.
+ */
+export const googleKeys: KeySource = async (now, refresh = false) => {
+  const fresh = cached && cached.until > now;
+  const mayRefetch = !cached || now - cached.fetched >= REFRESH_MIN_MS;
+  if (cached && fresh && !(refresh && mayRefetch)) {
     return cached.keys;
   }
   const res = await fetch(GOOGLE_CERTS);
@@ -46,7 +58,7 @@ export const googleKeys: KeySource = async (now) => {
   const body = (await res.json()) as { keys?: GoogleJwk[] };
   const age = /max-age=(\d+)/.exec(res.headers.get("cache-control") || "");
   const keys = Array.isArray(body.keys) ? body.keys : [];
-  cached = { keys, until: now + Math.min(Number(age ? age[1] : 3600), 86_400) * 1000 };
+  cached = { keys, until: now + Math.min(Number(age ? age[1] : 3600), 86_400) * 1000, fetched: now };
   return keys;
 };
 
@@ -91,7 +103,10 @@ export async function verifyIdToken(token: string, clientId: string, keys: KeySo
   if (header.alg !== "RS256" || typeof header.kid !== "string") {
     throw new TokenError("bad_algorithm");
   }
-  const jwk = (await keys(now)).find((k) => k.kid === header.kid && k.kty === "RSA");
+  const find = (list: GoogleJwk[]) => list.find((k) => k.kid === header.kid && k.kty === "RSA");
+  // An unknown key id: Google may have rotated its keys since they were
+  // cached. Ask once for fresh ones; still refuse if it is not there.
+  const jwk = find(await keys(now)) ?? find(await keys(now, true));
   if (!jwk) {
     throw new TokenError("unknown_key");
   }

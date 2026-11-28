@@ -131,6 +131,10 @@
         var name = answer === null ? "" : clean(answer);
         if (name) {
           store(name);
+          // The arcade server, when there is one (web/arcade_net.js).
+          if (window.arcadeNetNickname) {
+            window.arcadeNetNickname(load());
+          }
         }
       }, 0);
     };
