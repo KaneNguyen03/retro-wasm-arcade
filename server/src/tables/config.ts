@@ -21,6 +21,39 @@ export const ROOMS: Record<RoomId, RoomRules> = {
   masters: { coinTier: "gold", unit: 15, hold: 150, bots: [2, 2, 1] },
 };
 
+/** The card games tables run. A table's game is fixed when it opens; tables
+ *  stored before Poker existed have none and are Tiến lên. */
+export type GameId = "tien_len" | "poker";
+
+export function isGame(x: unknown): x is GameId {
+  return x === "tien_len" || x === "poker";
+}
+
+/** Seats at a table of each game: Tiến lên four; Poker up to six (a private
+ *  room may choose 2 to 6). */
+export const SEATS: Record<GameId, number> = { tien_len: 4, poker: 6 };
+
+export interface PokerRoom {
+  /** The big blind in practice chips (the small blind is half). */
+  blind: number;
+  /** Practice chips handed out to each seat when it sits down, and again
+   *  when it runs out between hands. Never bought, never coins. */
+  chips: number;
+  /** Bot levels (0 easy, 1 normal), in the order bots sit. */
+  bots: number[];
+}
+
+/** Poker's rooms: the same names as Tiến lên's, with bots of rising skill. */
+export const POKER_ROOMS: Record<RoomId, PokerRoom> = {
+  beginner: { blind: 20, chips: 1000, bots: [0, 0, 1, 0, 0] },
+  standard: { blind: 20, chips: 1000, bots: [1, 0, 1, 1, 0] },
+  masters: { blind: 20, chips: 1000, bots: [1, 1, 1, 1, 1] },
+};
+
+/** A Poker seat carries at most this many practice chips into the next hand
+ *  (six seats then stay within the rules' 60,000 chips a table). */
+export const POKER_STACK_CAP = 10_000;
+
 export function isRoom(x: unknown): x is RoomId {
   return x === "beginner" || x === "standard" || x === "masters";
 }
@@ -53,7 +86,7 @@ export const CLOCK = {
 export const AWAY_AFTER = 2;
 
 /** Bot names, by the order bots sit. Robots of our own, as offline. */
-export const BOT_NAMES = ["ECHO", "VOLT", "BIT"];
+export const BOT_NAMES = ["ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
 
 /**
  * The most a socket may send: messages per 10 seconds (a hand needs far
@@ -114,9 +147,20 @@ export function isRoomCode(x: unknown): x is string {
   return typeof x === "string" && x.length === CODE_LENGTH && [...x].every((c) => CODE_ALPHABET.includes(c));
 }
 
-/** Table ids: "p-<room>-<10 random>" for public tables, "r-<CODE>" for private rooms. */
+/** Table ids: "p-<room>-<10 random>" for public Tiến lên tables, "h-<room>-<10
+ *  random>" for public Poker tables, "r-<CODE>" for private rooms of either game. */
 export function isTableId(x: string): boolean {
-  return /^p-(beginner|standard|masters)-[A-Za-z0-9_-]{10}$/.test(x) || /^r-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/.test(x);
+  return /^[ph]-(beginner|standard|masters)-[A-Za-z0-9_-]{10}$/.test(x) || /^r-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/.test(x);
+}
+
+/** The game of a public table, from its id; null for a private room (the table knows). */
+export function gameOfId(x: string): GameId | null {
+  return x.startsWith("h-") ? "poker" : x.startsWith("p-") ? "tien_len" : null;
+}
+
+/** Where a shared private room opens: the share base, the code, and for Poker "&g=poker". */
+export function shareLink(base: string, code: string, game: GameId): string {
+  return base + code + (game === "poker" ? "&g=poker" : "");
 }
 
 /** Preset reactions (emotes and short phrases, drawn and worded by the game): their number. No free text. */

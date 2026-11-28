@@ -233,12 +233,11 @@ you change them:
   and `bot::HardSearch::new(table, seat, rng)` / `step(n)` to spread a
   Hard bot's thinking over several calls (same result as `choose`).
 
-## Poker rules foundation (not yet playable in the hub)
+## Poker (Texas Hold'em)
 
 `poker::Table` implements `Game` for seeded no-limit Texas Hold'em with two
-through six seats. This is an engine foundation only: the hub, multiplayer
-routing and browser harness have **not** yet been integrated. Do not enable
-Poker tables or consider this a completed feature.
+through six seats. The hub uses it for offline practice and the shared online
+tables use the same crate through `crates/cards-wasm`.
 
 - Each hand takes starting stacks, a button and a big blind (at least two
   units); the small blind is half the big blind rounded down. Heads-up,
@@ -271,20 +270,19 @@ Poker tables or consider this a completed feature.
 - `cards-wasm::poker` adds `pk_new/free/check/apply/bot/view` exports using
   the existing output buffer. Numeric actions are -1 fold, -2 check,
   -3 call, positive raise-to. Poker has no whole-state JSON export. These
-  exports have native replay tests but are not yet called by the Worker.
+  exports have native replay tests and the server's 80-hand parity fixture.
 
 Tests include all 2,598,960 five-card category frequencies, 5,000 seven-card
 hands compared against all 21 five-card subsets, 2,000 randomized hands
 checking per-move conservation/privacy, targeted side pots and odd chips,
 short-raise reopening, heads-up turns, refused-move immutability, and seeded
-bot partition determinism. Cross-runtime Poker parity and online message
-privacy tests remain to be added during integration.
+bot partition determinism. The server replays 80 native hands through `cards.wasm`; table and browser
+checks inspect online messages for privacy.
 
 The size experiment on rustc 1.100.0 changed release optimization from `s`
 to `z`: the existing arcade went from 874,066 to 812,074 bytes. The 900,000
-byte budget is unchanged. This measures the existing game binary, **not** a
-finished Poker UI; browser performance under this optimization still needs
-verification.
+byte budget is unchanged. With Poker playable, `trunk build --release` produced
+853,126 bytes, 94.8% of the unchanged budget.
 
 ## Trap: new Vietnamese letters
 

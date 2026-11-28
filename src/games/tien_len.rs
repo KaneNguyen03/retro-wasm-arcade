@@ -965,7 +965,7 @@ fn draw_felt(size: Vec2, t: f32, portrait: bool) {
     }
 }
 
-fn draw_button(r: Rect, label: &str, color: Color, enabled: bool, primary: bool) {
+pub(super) fn draw_button(r: Rect, label: &str, color: Color, enabled: bool, primary: bool) {
     let c = if enabled { color } else { mix(color, pal::DIM, 0.7) };
     let radius = (r.h * 0.4).min(16.0);
     art::rrect(Rect::new(r.x, r.y + 4.0, r.w, r.h - 2.0), radius, alpha(INK, 0.6));
@@ -1568,6 +1568,11 @@ impl ArcadeGame for TienLen {
     }
 }
 
+/// Shared original card art for Poker, kept in one drawing implementation.
+pub(super) fn shared_card(center: Vec2, width: f32, card: Card, clock: f32) {
+    draw_face(center, width, card, PLAIN, clock);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2034,3 +2039,4 @@ mod tests {
         assert!(longest > 3, "the search took at most {longest} updates");
     }
 }
+

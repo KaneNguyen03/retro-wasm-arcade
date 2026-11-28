@@ -10,7 +10,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { ACCOUNT_LIMITS, isRoom, RoomId } from "./config";
+import { ACCOUNT_LIMITS, GameId, isGame, isRoom, RoomId, SEATS } from "./config";
 
 interface Listed {
   accounts: string[];
@@ -33,11 +33,11 @@ type Live = Record<string, { accounts: string[]; host: string | null; at: number
 const STALE_MS = 30 * 60_000;
 const PENDING_MS = 30_000;
 
-function tableId(room: RoomId): string {
+function tableId(room: RoomId, game: GameId): string {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
   const id = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "").slice(0, 10);
-  return `p-${room}-${id}`;
+  return `${game === "poker" ? "h" : "p"}-${room}-${id}`;
 }
 
 export class TableLobby extends DurableObject<Env> {
@@ -81,7 +81,9 @@ export class TableLobby extends DurableObject<Env> {
       else this.live![table] = { accounts: accounts0, host: typeof body.host === "string" ? body.host : null, at: now };
       await this.ctx.storage.put("live", this.live);
       if (body.kind === "private") return Response.json({ ok: true });
-      const list = (rooms[room] ??= {});
+      const game: GameId = isGame(body.game) ? body.game : "tien_len";
+      const key = game === "poker" ? `poker:${room}` : room;
+      const list = (rooms[key] ??= {});
       const accounts = Array.isArray(body.accounts) ? body.accounts.map(String) : [];
       if (body.closed || accounts.length === 0) delete list[table];
       else list[table] = { accounts, pending: (list[table]?.pending ?? []).filter((p) => p.until > now && !accounts.includes(p.account)), at: now, ips: (list[table]?.ips ?? []).filter((x) => x.until > now) };
@@ -102,7 +104,9 @@ export class TableLobby extends DurableObject<Env> {
       const account = String(body.account);
       const exclude = new Set(Array.isArray(body.exclude) ? body.exclude.map(String) : []);
       if (!isRoom(room)) return new Response("bad room", { status: 400 });
-      const list = (rooms[room] ??= {});
+      const game: GameId = isGame(body.game) ? body.game : "tien_len";
+      const key = game === "poker" ? `poker:${room}` : room;
+      const list = (rooms[key] ??= {});
       for (const [id, t] of Object.entries(list)) if (now - t.at > STALE_MS) delete list[id];
       // Already at a table of this room: back to it.
       for (const [id, t] of Object.entries(list)) {
@@ -119,11 +123,11 @@ export class TableLobby extends DurableObject<Env> {
         t.pending = t.pending.filter((p) => p.until > now);
         t.ips = (t.ips ?? []).filter((x) => x.until > now);
         const n = t.accounts.length + t.pending.length;
-        if (n >= 1 && n < 4 && !(ip && t.ips.some((x) => x.ip === ip))) open.push(id);
+        if (n >= 1 && n < SEATS[game] && !(ip && t.ips.some((x) => x.ip === ip))) open.push(id);
       }
       const pickBytes = new Uint32Array(1);
       crypto.getRandomValues(pickBytes);
-      const id = open.length > 0 ? open[pickBytes[0] % open.length] : tableId(room);
+      const id = open.length > 0 ? open[pickBytes[0] % open.length] : tableId(room, game);
       const entry = (list[id] ??= { accounts: [], pending: [], at: now });
       entry.pending.push({ account, until: now + PENDING_MS });
       if (ip) (entry.ips ??= []).push({ ip, until: now + SAME_IP_MS });

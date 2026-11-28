@@ -78,7 +78,7 @@ strings! {
     New => "NEW", "MỚI";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
     HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
-    HintKeys => "Click a card or press 1-6", "Nhấn vào thẻ hoặc phím 1-6";
+    HintKeys => "Click a card or press 1-7", "Nhấn vào thẻ hoặc phím 1-7";
 
     // Ranking (no backend yet)
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";
@@ -249,6 +249,25 @@ strings! {
     TlOnlineSoonNote => "Online tables are coming soon", "Bàn chơi online sắp ra mắt";
     TlPointsTimes => "points", "điểm";
     TlPracticeNote => "Practice against bots: for fun, nothing is wagered", "Luyện tập với máy: chơi cho vui, không cá cược";
+    PkFold => "FOLD", "ÚP BÀI";
+    PkCheck => "CHECK", "XEM";
+    PkCall => "CALL", "THEO";
+    PkRaise => "RAISE TO", "TĂNG ĐẾN";
+    PkChips => "Practice chips", "Số tập";
+    PkPot => "Pot", "Tổng bàn";
+    PkBet => "Bet", "Đã đặt";
+    PkPreflop => "Before the flop", "Trước bài chung";
+    PkFlop => "Flop", "Ba bài chung";
+    PkTurn => "Turn", "Bài chung thứ tư";
+    PkRiver => "River", "Bài chung cuối";
+    PkYourTurn => "Your turn", "Đến lượt bạn";
+    PkWaiting => "Waiting for a move", "Đợi lượt chơi";
+    PkSeats => "Seats", "Ghế";
+    PkFolded => "Folded", "Đã úp";
+    PkWhyWin => "You finished with more practice chips", "Bạn kết thúc với số tập tăng";
+    PkWhyLoss => "Hand finished: try another deal", "Hết ván: thử ván mới";
+    PkRules => "Best five cards from your two and the shared five", "Chọn năm bài tốt nhất từ bài riêng và bài chung";
+    PkPractice => "Free practice chips, no coins", "Số tập miễn phí, không tính xu";
     // Online tables (src/games/tien_len/online.rs).
     TlOnlineTitle => "Online tables", "Bàn chơi online";
     TlOnlineOpen => "PLAY WITH FRIENDS", "CHƠI VỚI BẠN BÈ";
@@ -348,7 +367,7 @@ pub fn filled(s: S, args: &[u32]) -> String {
 /// Every UI string, both languages, for `common::preload_letters`.
 pub fn all_strings() -> impl Iterator<Item = &'static str> {
     TABLE.iter().flatten().copied().chain(
-        ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len"]
+        ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"]
             .into_iter()
             .flat_map(|id| [false, true].into_iter().filter_map(move |t| game_hint_vi(id, t)))
             .flatten(),
@@ -381,6 +400,7 @@ fn game_hint_vi(id: &str, touch: bool) -> Option<[&'static str; 2]> {
         ("bomb_maze", true) => ["D-PAD: đi", "Nút BOM: diệt 3 ma"],
         ("tien_len", false) => ["NHẤN chọn bài, rồi bấm Đánh", "MŨI TÊN+LÊN chọn, XUỐNG qua"],
         ("tien_len", true) => ["CHẠM chọn bài, rồi bấm Đánh", "Chặn bài trên bàn hoặc Qua"],
+        ("poker", _) => ["Chạm nút để chơi Hold em", "Bài riêng và bài chung"],
         _ => return None,
     })
 }
@@ -408,7 +428,7 @@ mod tests {
                 assert!(bad.is_empty(), "{key:?} has characters no font draws: {bad:?}");
             }
         }
-        for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len"] {
+        for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"] {
             for touch in [false, true] {
                 let lines = game_hint_vi(id, touch).expect("a Vietnamese hint for every game");
                 assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");

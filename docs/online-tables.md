@@ -1,6 +1,6 @@
-# Online tables (Tiến lên)
+# Online tables (Tiến lên and Poker)
 
-Friends sit at one Tiến lên table from their own phones: one opens a private
+Friends sit at one Tiến lên or Poker table from their own phones: one opens a private
 room and sends the link in Zalo or Messenger, or anyone takes a seat at a
 public table of a room. Bots fill empty seats. The server deals, checks every
 move and plays for anyone who does not move in time.
@@ -85,6 +85,40 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
   exported as `tl_seat_view`); the parity test checks it byte for byte
   against the crate. A player waiting for a seat gets that seat's view
   without its cards.
+
+## Poker tables
+
+Poker runs inside the same `CardTable` and `TableLobby` objects, request routes,
+tickets, sockets, rate limits, reconnect rules and daily hand counters as
+Tiến lên. A table's game is fixed when it opens and stored in `TableState.game`;
+old stored tables with no field remain Tiến lên.
+
+- Public Poker tables have ids `h-<room>-<id>`; quick join keeps separate lobby
+  lists per game. Private rooms remain `r-CODE`; joining a code from the wrong
+  game returns 409 `wrong_game`. Share links append `&g=poker`.
+- Public Poker tables have six seats. A private Poker host can choose 2 to 6
+  seats. Bots fill empty seats at deal time.
+- Join bodies add `{"game":"poker"}` and private-room creation may add
+  `{"seats":2..6}`. A Poker move is `{"t":"act","move":-1|-2|-3|n,"ply":p}`:
+  fold, check, call, or raise to the whole street amount `n`.
+- The hand stores its secret seed, dealt stacks, button, blind, dealt seat
+  owners and moves. It rebuilds through `pk_new` and replays moves after
+  eviction. No whole-table export exists.
+- Each player's state contains only that player's two hole cards, public stacks,
+  bets, board and pot. A replacement who joins during results never receives the
+  previous occupant's hand. A contested showdown reveals non-folded hands; folded
+  hands and fold wins reveal none.
+- Chips are practice chips: each seat gets 1,000 at sit-down; empty stacks are
+  refilled between hands, with no purchase. Carried stacks cap at 10,000 so a
+  six-seat table stays within the rules limit. Poker never holds or settles coins
+  in this release, even when `TABLE_STAKES` is set; enabling Poker stakes later
+  needs another review and must use the existing escrow, caps and settlement.
+- Turn timer: an idle human checks when possible, otherwise folds. Poker bots
+  use the crate's Easy or Normal bot. Leave, reconnect, reactions, kick, start,
+  play again, account/address/day caps and global cap are unchanged.
+- Storage cost is measured by `CardTable.writes`: the heads-up/six-seat
+  Miniflare samples stay below 120 state-and-alarm writes per Poker hand
+  including joins, the same order as the existing Tiến lên allowance.
 
 ## The protocol
 

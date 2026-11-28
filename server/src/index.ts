@@ -8,7 +8,7 @@ import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } f
 import { dayOf, weekOf, weekStart } from "./time";
 import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
-import { isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, TABLE_LIMITS } from "./tables/config";
+import { gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS } from "./tables/config";
 import type { AdmitRequest } from "./tables/table";
 
 // The Durable Objects of the online tables (docs/online-tables.md).
@@ -823,10 +823,11 @@ function joined(env: Env, data: Record<string, unknown>): Response {
   return json({
     table,
     ticket: data.ticket,
+    game: data.game ?? "tien_len",
     seat: data.seat,
     waiting: data.waiting,
     code,
-    link: code ? (env.SHARE_BASE || SHARE_BASE) + code : null,
+    link: code ? shareLink(env.SHARE_BASE || SHARE_BASE, code, data.game === "poker" ? "poker" : "tien_len") : null,
     socket: `/v1/tables/${table}/socket`,
   });
 }
@@ -842,6 +843,9 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   await limitIp(env, req, "table", LIMITS.tableJoinsPerIpHour, now);
   const b = await body(req);
   const name = account.nickname;
+  if (b.game !== undefined && !isGame(b.game)) throw new HttpError(400, "bad_game");
+  const game = b.game === "poker" ? "poker" : "tien_len";
+  if (b.seats !== undefined && (!Number.isInteger(b.seats) || Number(b.seats) < 2 || Number(b.seats) > 6)) throw new HttpError(400, "bad_seats");
   // The table keeps the key's hash (never the key) to notice a revocation,
   // and the address's salted hash (IPv6 by /64; never the address) for the
   // daily hands cap per address.
@@ -869,9 +873,9 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
     const exclude: string[] = [];
     for (let attempt = 0; attempt < 4; attempt++) {
-      const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string };
+      const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, game, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string };
       await allowed(pick.table);
-      const r = await admit(env, { account: account.id, name, kind: "public", room: b.room, table: pick.table, keyHash, ipKey });
+      const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey });
       if (r.status === 200) return joined(env, r.data);
       exclude.push(pick.table);
     }
@@ -883,7 +887,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     await limitIp(env, req, "room", LIMITS.roomsPerIpHour, now);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = newRoomCode();
-      const r = await admit(env, { account: account.id, name, kind: "private", room: b.room, table: `r-${code}`, code, create: true, keyHash, ipKey });
+      const r = await admit(env, { account: account.id, name, kind: "private", game, size: b.seats === undefined ? undefined : Number(b.seats), room: b.room, table: `r-${code}`, code, create: true, keyHash, ipKey });
       if (r.status === 200) return joined(env, r.data);
       if (r.status !== 409) throw new HttpError(r.status, String(r.data.error ?? "table_error"));
     }
@@ -914,7 +918,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     const kind = id.startsWith("r-") ? "private" : "public";
     const roomId = kind === "public" ? id.split("-")[1] : "standard";
     if (!isRoom(roomId)) throw new HttpError(404, "not_seated");
-    const r = await admit(env, { account: account.id, name, kind, room: roomId, table: id, code: kind === "private" ? id.slice(2) : null, resumeOnly: true, keyHash, ipKey });
+    const r = await admit(env, { account: account.id, name, kind, game: gameOfId(id) ?? undefined, room: roomId, table: id, code: kind === "private" ? id.slice(2) : null, resumeOnly: true, keyHash, ipKey });
     if (r.status === 200) return joined(env, r.data);
     throw new HttpError(404, "not_seated", "you no longer have a seat at this table");
   }
