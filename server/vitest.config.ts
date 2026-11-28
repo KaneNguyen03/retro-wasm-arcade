@@ -15,7 +15,7 @@ export default defineConfig(async () => {
     ],
     test: {
       setupFiles: ["./test/setup.ts"],
-      // The per-address limit test sends over a thousand requests.
+      // Generous for a busy 2-core build server.
       testTimeout: 60_000,
     },
   };

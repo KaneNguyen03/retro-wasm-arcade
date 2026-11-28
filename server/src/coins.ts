@@ -41,8 +41,9 @@ export const TIERS: Record<string, { maxStake: number }> = {
   gold: { maxStake: 1_000 },
 };
 
-/** Reasons that add coins out of nothing; all are free. */
-export type EarnReason = "play" | "daily_login" | "topup" | "challenge";
+/** Reasons that add coins out of nothing; all are free. ("play" coins are
+ *  given inside a run's result, in server/src/index.ts.) */
+export type EarnReason = "daily_login" | "topup" | "challenge";
 
 export class CoinError extends Error {}
 
@@ -64,51 +65,41 @@ export function earnStatements(db: D1Database, account: string, amount: number, 
 }
 
 /**
- * Coins for a single-player run: one per point earned, within the daily
- * play cap. Returns the statements and the coins they give.
- */
-export function playCoins(db: D1Database, a: { id: string; coin_day: number; coin_day_play: number }, points: number, ticket: string, now: number) {
-  const today = dayOf(now);
-  const used = a.coin_day === today ? a.coin_day_play : 0;
-  const coins = Math.max(0, Math.min(points, COINS.playPerDay - used));
-  if (coins === 0) {
-    return { coins, statements: [] };
-  }
-  return {
-    coins,
-    statements: [
-      db
-        .prepare(
-          `UPDATE accounts SET
-             coin_day_loss = CASE WHEN coin_day = ?2 THEN coin_day_loss ELSE 0 END,
-             coin_day_play = CASE WHEN coin_day = ?2 THEN coin_day_play + ?3 ELSE ?3 END,
-             coin_day = ?2
-           WHERE id = ?1`,
-        )
-        .bind(a.id, today, coins),
-      ...earnStatements(db, a.id, coins, "play", ticket, now),
-    ],
-  };
-}
-
-/**
- * The daily bonus, once per Vietnam day, then the top-up to the floor. The
- * day is claimed in the same statement that checks it, so two claims at once
- * give one bonus.
+ * The daily bonus, once per Vietnam day, then the top-up to the floor, in one
+ * transaction. The claim row goes first: a second claim the same day breaks
+ * its primary key and nothing of that batch happens (no second bonus, no
+ * second top-up).
  */
 export async function claimDaily(db: D1Database, account: string, now: number): Promise<{ bonus: number; topup: number; coins: number }> {
   const today = dayOf(now);
   const ref = `day:${today}`;
-  const claimed = await db
-    .prepare("UPDATE accounts SET coin_claim_day = ?2, coins = coins + ?3 WHERE id = ?1 AND coin_claim_day <> ?2 RETURNING coins")
-    .bind(account, today, COINS.dailyBonus)
-    .first<{ coins: number }>();
-  if (!claimed) {
-    throw new CoinError("already_claimed");
+  try {
+    await db.batch([
+      db.prepare("INSERT INTO coin_claims (account_id, day) VALUES (?, ?)").bind(account, today),
+      db.prepare("UPDATE accounts SET coins = coins + ? WHERE id = ?").bind(COINS.dailyBonus, account),
+      ledger(db, account, now, "daily_login", COINS.dailyBonus, ref),
+      // The top-up's row is written before the balance it describes, from
+      // the same numbers: amount = floor - coins, balance after = floor.
+      db
+        .prepare(
+          `INSERT INTO coin_ledger (account_id, at, reason, amount, balance_after, ref)
+           SELECT id, ?2, 'topup', ?3 - coins, ?3, ?4 FROM accounts WHERE id = ?1 AND coins < ?3`,
+        )
+        .bind(account, now, COINS.floor, ref),
+      db.prepare("UPDATE accounts SET coins = MAX(coins, ?) WHERE id = ?").bind(COINS.floor, account),
+    ]);
+  } catch (e) {
+    const text = String((e as Error).message || e);
+    if (/UNIQUE|PRIMARY KEY/i.test(text)) throw new CoinError("already_claimed");
+    if (/NOT NULL/i.test(text)) throw new CoinError("unknown_account");
+    throw e;
   }
-  const topup = Math.max(0, COINS.floor - claimed.coins);
-  await db.batch([ledger(db, account, now, "daily_login", COINS.dailyBonus, ref), ...earnStatements(db, account, topup, "topup", ref, now)]);
-  return { bonus: COINS.dailyBonus, topup, coins: claimed.coins + topup };
+  const rows = (
+    await db.prepare("SELECT reason, amount, balance_after FROM coin_ledger WHERE account_id = ? AND ref = ? AND reason IN ('daily_login', 'topup')").bind(account, ref).all<{ reason: string; amount: number; balance_after: number }>()
+  ).results;
+  const topup = rows.find((r) => r.reason === "topup");
+  const last = topup ?? rows.find((r) => r.reason === "daily_login");
+  return { bonus: COINS.dailyBonus, topup: topup ? topup.amount : 0, coins: last ? last.balance_after : 0 };
 }
 
 export interface Stake {
@@ -252,9 +243,10 @@ export async function refundStaleHands(db: D1Database, now: number): Promise<num
 
 /** The balance and the latest ledger rows, for the player. */
 export async function coinSummary(db: D1Database, account: string, now: number) {
-  const a = await db.prepare("SELECT coins, coin_claim_day, coin_day, coin_day_loss, coin_day_play FROM accounts WHERE id = ?").bind(account).first<{
+  const today = dayOf(now);
+  const claimed = await db.prepare("SELECT 1 AS y FROM coin_claims WHERE account_id = ? AND day = ?").bind(account, today).first();
+  const a = await db.prepare("SELECT coins, coin_day, coin_day_loss, coin_day_play FROM accounts WHERE id = ?").bind(account).first<{
     coins: number;
-    coin_claim_day: number;
     coin_day: number;
     coin_day_loss: number;
     coin_day_play: number;
@@ -262,11 +254,10 @@ export async function coinSummary(db: D1Database, account: string, now: number) 
   const history = (
     await db.prepare("SELECT at, reason, amount, balance_after AS balanceAfter, ref FROM coin_ledger WHERE account_id = ? ORDER BY id DESC LIMIT 20").bind(account).all()
   ).results;
-  const today = dayOf(now);
   return {
     coins: a ? a.coins : 0,
     floor: COINS.floor,
-    dailyClaimed: a ? a.coin_claim_day === today : false,
+    dailyClaimed: claimed !== null,
     lostToday: a && a.coin_day === today ? a.coin_day_loss : 0,
     maxLossPerDay: COINS.maxLossPerDay,
     playToday: a && a.coin_day === today ? a.coin_day_play : 0,

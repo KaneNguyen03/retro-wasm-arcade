@@ -48,6 +48,16 @@ describe("earning coins", () => {
     expect(next.data).toEqual({ bonus: 50, topup: 0, coins: 550 });
   });
 
+  it("tops up only once a day, even after the balance falls again", async () => {
+    const a = await funded();
+    const b = await funded();
+    await holdStakes(env.DB, "claim-twice", "silver", [{ account: a.id, amount: 200 }, { account: b.id, amount: 200 }], NOW);
+    await settleHand(env.DB, "claim-twice", [{ account: b.id, amount: 400 }], NOW);
+    expect((await coins(a.key)).coins).toBe(300);
+    expect((await call("POST", "/v1/coins/daily", { key: a.key, now: NOW + MINUTE })).status).toBe(409);
+    expect((await coins(a.key)).coins).toBe(300);
+  });
+
   it("gives one daily bonus even for two claims at once", async () => {
     const a = await newAccount();
     const both = await Promise.all([call("POST", "/v1/coins/daily", { key: a.key }), call("POST", "/v1/coins/daily", { key: a.key })]);
@@ -174,6 +184,29 @@ describe("stakes at a table", () => {
     // The winner is not limited by the loser's cap, and the next day both play.
     await holdStakes(env.DB, "t5:tomorrow", "gold", [{ account: a.id, amount: 1000 }, { account: b.id, amount: 1000 }], NOW + DAY);
     expect((await coins(a.key, NOW + DAY)).lostToday).toBe(1000);
+  });
+
+  it("are settled or refunded once, even when both are asked at the same moment", async () => {
+    const [a, b] = await Promise.all([funded(), funded()]);
+    await holdStakes(env.DB, "race:1", "silver", [{ account: a.id, amount: 200 }, { account: b.id, amount: 200 }], NOW);
+    const outcomes = await Promise.all([
+      reason(settleHand(env.DB, "race:1", [{ account: a.id, amount: 400 }], NOW)),
+      reason(settleHand(env.DB, "race:1", [{ account: b.id, amount: 400 }], NOW)),
+      reason(refundHand(env.DB, "race:1", NOW)),
+    ]);
+    expect(outcomes.filter((o) => o === "ok")).toHaveLength(1);
+    // No coins made: the two balances still add up to what they had.
+    expect((await coins(a.key)).coins + (await coins(b.key)).coins).toBe(1000);
+  });
+
+  it("cannot be held twice for one hand at the same moment", async () => {
+    const [a, b] = await Promise.all([funded(), funded()]);
+    const outcomes = await Promise.all([
+      reason(holdStakes(env.DB, "race:2", "silver", [{ account: a.id, amount: 200 }], NOW)),
+      reason(holdStakes(env.DB, "race:2", "silver", [{ account: b.id, amount: 200 }], NOW)),
+    ]);
+    expect(outcomes.sort()).toEqual(["hand_exists", "ok"]);
+    expect((await coins(a.key)).coins + (await coins(b.key)).coins).toBe(800);
   });
 
   it("are refunded when a hand is aborted, or held too long", async () => {

@@ -10,8 +10,19 @@ ALTER TABLE accounts ADD COLUMN coin_day INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN coin_day_loss INTEGER NOT NULL DEFAULT 0 CHECK (coin_day_loss <= 2000);
 -- Coins earned from single-player runs on `coin_day`, for their daily cap.
 ALTER TABLE accounts ADD COLUMN coin_day_play INTEGER NOT NULL DEFAULT 0;
--- Last day the daily bonus was claimed.
-ALTER TABLE accounts ADD COLUMN coin_claim_day INTEGER NOT NULL DEFAULT 0;
+
+-- A run's outcome, decided inside its result's transaction: points before
+-- the daily cap (`earned`), and coins given for it.
+ALTER TABLE tickets ADD COLUMN earned INTEGER;
+ALTER TABLE tickets ADD COLUMN coins INTEGER;
+
+-- One row per account and day the daily bonus was claimed. The primary key
+-- makes a second claim fail and roll its whole batch back.
+CREATE TABLE coin_claims (
+  account_id TEXT NOT NULL,
+  day INTEGER NOT NULL,
+  PRIMARY KEY (account_id, day)
+) WITHOUT ROWID;
 
 -- Every change to a balance, append-only (the triggers refuse changes).
 CREATE TABLE coin_ledger (

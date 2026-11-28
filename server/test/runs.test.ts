@@ -152,20 +152,26 @@ describe("runs", () => {
   });
 
   it("are limited per address and hour", async () => {
-    const ip = freshIp();
-    const accounts = await Promise.all(Array.from({ length: 16 }, () => newAccount()));
-    const now = MONDAY + 16 * HOUR;
-    let refused = 0;
-    let sent = 0;
-    for (const a of accounts) {
-      for (let i = 0; i < LIMITS.ticketsPerAccountHour && sent <= LIMITS.writesPerIpHour; i++) {
-        const res = await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now, ip });
-        sent += 1;
-        if (res.status === 429) refused += 1;
+    // The same rule at a lower limit, so the test does not need a thousand
+    // requests.
+    const saved = LIMITS.writesPerIpHour;
+    LIMITS.writesPerIpHour = 30;
+    try {
+      const ip = freshIp();
+      const accounts = await Promise.all(Array.from({ length: 2 }, () => newAccount()));
+      const now = MONDAY + 16 * HOUR;
+      const statuses: number[] = [];
+      for (let i = 0; i < 31; i++) {
+        const res = await call("POST", "/v1/runs", { key: accounts[i % 2].key, body: { game: "tank_siege" }, now, ip });
+        statuses.push(res.status);
       }
+      expect(statuses.slice(0, 30).every((s) => s === 201)).toBe(true);
+      expect(statuses[30]).toBe(429);
+      // Another address is not affected.
+      expect((await call("POST", "/v1/runs", { key: accounts[0].key, body: { game: "tank_siege" }, now })).status).toBe(201);
+    } finally {
+      LIMITS.writesPerIpHour = saved;
     }
-    expect(sent).toBe(LIMITS.writesPerIpHour + 1);
-    expect(refused).toBe(1);
   });
 });
 
@@ -190,5 +196,65 @@ describe("the daily cap", () => {
     start = MONDAY + DAY + 5 * MINUTE;
     const next = await play(a.key, "star_flock", 100_000, { start, seconds: 300 });
     expect(next.data).toMatchObject({ points: 50, capped: false, today: 50, total: LIMITS.dailyPoints + 50 });
+  });
+});
+
+describe("results sent at the same moment", () => {
+  async function tickets(key: string, n: number, start: number) {
+    const out: string[] = [];
+    for (let i = 0; i < n; i++) {
+      out.push((await call("POST", "/v1/runs", { key, body: { game: "star_flock" }, now: start + i })).data.ticket);
+    }
+    return out;
+  }
+
+  it("cannot pass the daily cap together", async () => {
+    const a = await newAccount();
+    const start = MONDAY + 2 * DAY;
+    // Bring the day to 20 points below the cap.
+    await env.DB.prepare("UPDATE accounts SET day = ?, day_points = ? WHERE id = ?").bind(Math.floor((start + 7 * HOUR) / DAY), LIMITS.dailyPoints - 20, a.id).run();
+    const ids = await tickets(a.key, 3, start);
+    const results = await Promise.all(
+      ids.map((t) => call("POST", `/v1/runs/${t}/finish`, { key: a.key, body: { score: 100_000, seconds: 300 }, now: start + 300_000 })),
+    );
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(results.reduce((s, r) => s + r.data.points, 0)).toBe(20);
+    const me = await call("GET", "/v1/me", { key: a.key, now: start + 300_000 });
+    expect(me.data.today).toBe(LIMITS.dailyPoints);
+  });
+
+  it("give the new-best bonus once", async () => {
+    const a = await newAccount();
+    const start = MONDAY + 3 * DAY;
+    const ids = await tickets(a.key, 3, start);
+    const results = await Promise.all(
+      ids.map((t) => call("POST", `/v1/runs/${t}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 60_000 })),
+    );
+    expect(results.filter((r) => r.data.newBest)).toHaveLength(1);
+    expect(results.reduce((s, r) => s + r.data.points, 0)).toBe(3 * 10 + BEST_BONUS);
+  });
+
+  it("cannot pass the daily coin cap together", async () => {
+    const a = await newAccount();
+    const start = MONDAY + 4 * DAY;
+    await env.DB.prepare("UPDATE accounts SET coin_day = ?, coin_day_play = ? WHERE id = ?").bind(Math.floor((start + 7 * HOUR) / DAY), 190, a.id).run();
+    const ids = await tickets(a.key, 3, start);
+    const results = await Promise.all(
+      ids.map((t) => call("POST", `/v1/runs/${t}/finish`, { key: a.key, body: { score: 100_000, seconds: 300 }, now: start + 300_000 })),
+    );
+    expect(results.reduce((s, r) => s + r.data.coinsEarned, 0)).toBe(10);
+    const ledger = await env.DB.prepare("SELECT SUM(amount) AS n FROM coin_ledger WHERE account_id = ? AND reason = 'play'").bind(a.id).first<{ n: number }>();
+    expect(ledger!.n).toBe(10);
+  });
+
+  it("refuse a declared body over the limit before reading it", async () => {
+    const a = await newAccount();
+    const req = new Request("http://api.test/v1/me/nickname", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${a.key}`, "content-length": "999999", "cf-connecting-ip": "198.51.100.200" },
+      body: "{}",
+    });
+    const { handle } = await import("../src/index");
+    expect((await handle(req, env, MONDAY)).status).toBe(413);
   });
 });

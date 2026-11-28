@@ -2,12 +2,12 @@
 // a weekly leaderboard, on Cloudflare Workers (free plan) with D1.
 // docs/backend.md describes the API, the data model, the caps and the deploy.
 
-import { GAMES, judge, pointsFor } from "./games";
+import { BEST_BONUS, GAMES, judge, pointsFor } from "./games";
 import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
 import { dayOf, weekOf, weekStart } from "./time";
 import { googleKeys, KeySource, TokenError, verifyIdToken } from "./google";
-import { claimDaily, CoinError, coinSummary, playCoins, refundStaleHands } from "./coins";
+import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
 
 export interface Env {
   DB: D1Database;
@@ -90,10 +90,15 @@ function withCors(res: Response, origin: string | null, env: Env): Response {
 // --- Requests --------------------------------------------------------------
 
 async function body(req: Request): Promise<Record<string, unknown>> {
-  const text = await req.text();
-  if (text.length > LIMITS.maxBody) {
+  // Refused by its declared length before it is read, then by its real size.
+  if (Number(req.headers.get("content-length") || 0) > LIMITS.maxBody) {
     throw new HttpError(413, "body_too_large");
   }
+  const bytes = await req.arrayBuffer();
+  if (bytes.byteLength > LIMITS.maxBody) {
+    throw new HttpError(413, "body_too_large");
+  }
+  const text = new TextDecoder().decode(bytes);
   if (!text) {
     return {};
   }
@@ -457,50 +462,67 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
     throw new HttpError(422, refused, "this result is not possible for the game");
   }
 
-  const best = await env.DB.prepare("SELECT score FROM bests WHERE account_id = ? AND game = ?").bind(a.id, spent.game).first<{ score: number }>();
-  const newBest = score > (best ? best.score : 0);
-  const earned = pointsFor(score, won, newBest);
+  // Everything below is one transaction, and every cap is applied by the
+  // database from the rows as they are inside it, so results sent at the
+  // same moment cannot pass a cap or both win the new-best bonus. The
+  // outcome is written on the ticket first, then used by the rest.
+  const base = pointsFor(score, won, false);
   const today = dayOf(now);
-  const usedToday = a.day === today ? a.day_points : 0;
-  const points = Math.min(earned, Math.max(0, LIMITS.dailyPoints - usedToday));
   const week = weekOf(now);
-
+  const db = env.DB;
+  const day = (col: string, dayCol: string) => `(SELECT CASE WHEN ${dayCol} = ?3 THEN ${col} ELSE 0 END FROM accounts WHERE id = ?2)`;
   const writes = [
-    env.DB.prepare(
-      `UPDATE accounts SET total = total + ?2, runs = runs + 1,
-         day_points = CASE WHEN day = ?3 THEN day_points + ?2 ELSE ?2 END, day = ?3
+    // Points before the daily cap: the new-best bonus against the best
+    // score as it is now.
+    db.prepare(
+      `UPDATE tickets SET score = ?4,
+         earned = ?5 + CASE WHEN ?4 > 0 AND ?4 > COALESCE((SELECT score FROM bests WHERE account_id = ?2 AND game = ?6), 0) THEN ?7 ELSE 0 END
        WHERE id = ?1`,
-    ).bind(a.id, points, today),
-    env.DB.prepare("UPDATE tickets SET score = ?, points = ?, verdict = ? WHERE id = ?").bind(score, points, points < earned ? "capped" : "ok", ticket),
+    ).bind(ticket, a.id, today, score, base, spent.game, BEST_BONUS),
+    // Points after the daily cap.
+    db.prepare(`UPDATE tickets SET points = MIN(earned, MAX(0, ?4 - ${day("day_points", "day")})) WHERE id = ?1`).bind(ticket, a.id, today, LIMITS.dailyPoints),
+    // Coins: one per point, within the daily play cap.
+    db.prepare(`UPDATE tickets SET coins = MIN(points, MAX(0, ?4 - ${day("coin_day_play", "coin_day")})) WHERE id = ?1`).bind(ticket, a.id, today, COINS.playPerDay),
+    db.prepare(
+      `UPDATE tickets SET verdict = CASE WHEN points < earned THEN 'capped' ELSE 'ok' END WHERE id = ?1`,
+    ).bind(ticket),
+    db.prepare(
+      `INSERT INTO bests (account_id, game, score) SELECT ?1, ?2, ?3 WHERE ?3 > 0
+       ON CONFLICT(account_id, game) DO UPDATE SET score = MAX(score, excluded.score)`,
+    ).bind(a.id, spent.game, score),
+    db.prepare(
+      `UPDATE accounts SET
+         total = total + (SELECT points FROM tickets WHERE id = ?1),
+         runs = runs + 1,
+         day_points = CASE WHEN day = ?3 THEN day_points ELSE 0 END + (SELECT points FROM tickets WHERE id = ?1),
+         day = ?3,
+         coins = coins + (SELECT coins FROM tickets WHERE id = ?1),
+         coin_day_play = CASE WHEN coin_day = ?3 THEN coin_day_play ELSE 0 END + (SELECT coins FROM tickets WHERE id = ?1),
+         coin_day_loss = CASE WHEN coin_day = ?3 THEN coin_day_loss ELSE 0 END,
+         coin_day = ?3
+       WHERE id = ?2`,
+    ).bind(ticket, a.id, today),
+    // The coin ledger row for the play coins, from the same numbers.
+    db.prepare(
+      `INSERT INTO coin_ledger (account_id, at, reason, amount, balance_after, ref)
+       SELECT ?2, ?3, 'play', t.coins, a.coins, ?1 FROM tickets t, accounts a
+       WHERE t.id = ?1 AND a.id = ?2 AND t.coins > 0`,
+    ).bind(ticket, a.id, now),
+    db.prepare(
+      `INSERT INTO weekly (week, account_id, points, reached_at)
+       SELECT ?3, ?2, points, ?4 FROM tickets WHERE id = ?1 AND points > 0
+       ON CONFLICT(week, account_id) DO UPDATE SET points = points + excluded.points, reached_at = excluded.reached_at`,
+    ).bind(ticket, a.id, week, now),
   ];
-  if (newBest) {
-    writes.push(
-      env.DB.prepare(
-        `INSERT INTO bests (account_id, game, score) VALUES (?1, ?2, ?3)
-         ON CONFLICT(account_id, game) DO UPDATE SET score = MAX(score, excluded.score)`,
-      ).bind(a.id, spent.game, score),
-    );
-  }
-  if (points > 0) {
-    writes.push(
-      env.DB.prepare(
-        `INSERT INTO weekly (week, account_id, points, reached_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(week, account_id) DO UPDATE SET points = points + excluded.points, reached_at = excluded.reached_at`,
-      ).bind(week, a.id, points, now),
-    );
-  }
-  // Coins for playing, one per point within their own daily cap. Points
-  // (the board) and coins (the tables) are kept apart.
-  const coins = playCoins(env.DB, a, points, ticket, now);
-  writes.push(...coins.statements);
-  await env.DB.batch(writes);
+  await db.batch(writes);
+  const outcome = (await db.prepare("SELECT earned, points, coins FROM tickets WHERE id = ?").bind(ticket).first<{ earned: number; points: number; coins: number }>())!;
   const after = (await requireAccount(env, req)) as Account;
   return json({
-    points,
-    earned,
-    capped: points < earned,
-    newBest,
-    coinsEarned: coins.coins,
+    points: outcome.points,
+    earned: outcome.earned,
+    capped: outcome.points < outcome.earned,
+    newBest: outcome.earned > base,
+    coinsEarned: outcome.coins,
     ...(await profile(env, after, now)),
   });
 }
