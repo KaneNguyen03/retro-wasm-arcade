@@ -233,6 +233,59 @@ you change them:
   and `bot::HardSearch::new(table, seat, rng)` / `step(n)` to spread a
   Hard bot's thinking over several calls (same result as `choose`).
 
+## Poker rules foundation (not yet playable in the hub)
+
+`poker::Table` implements `Game` for seeded no-limit Texas Hold'em with two
+through six seats. This is an engine foundation only: the hub, multiplayer
+routing and browser harness have **not** yet been integrated. Do not enable
+Poker tables or consider this a completed feature.
+
+- Each hand takes starting stacks, a button and a big blind (at least two
+  units); the small blind is half the big blind rounded down. Heads-up,
+  the button posts the small blind and acts first before the flop, last
+  afterwards. Zero-stack seats sit out and are not dealt cards; a button on
+  an inactive seat advances. `next_button` advances to a surviving stack.
+- Four streets, one burn before each community-card deal, no ante or rake.
+  `RaiseTo` is a total street contribution, not an increment. Full raises
+  increase the minimum increment; short all-ins do not reopen raising until
+  the cumulative increase a previously acting seat faces reaches a full
+  raise. No raising into an uncontested side pot. All-in hands run out the
+  remaining board automatically when no further decision is possible.
+- Side pots are contribution layers. Folded seats cannot win; unmatched
+  excess is returned. Ties split exactly, with odd units assigned in seat
+  order starting left of the button. Suits never break a tie. Settlement is
+  the final stack minus the starting stack, in whole units summing to zero.
+- `Table::view` contains only the viewer's hole cards and public data until
+  showdown. Contested showdown reveals non-folded hands only; a fold win
+  reveals none. It never contains the seed, burned cards or unused deck.
+  `Table` and its Debug output are private server state, not a wire format.
+- Total table chips are capped at 60,000 so arithmetic is bounded and a
+  winning stack remains valid for another hand. Zero chips at a seat means
+  it must sit out or be explicitly refilled by a practice-table host; the
+  rules engine never mints chips. Coins are not part of this engine.
+- `poker_bot::Easy` checks/calls with occasional raises and folds expensive
+  calls. `Normal` estimates equity using 48 seeded sampled unseen deals and
+  pot odds, not opponents' real cards. `Search::step(2)` spreads this work
+  over frames; changing the partition does not change the answer. These
+  are basic practice bots, not a claim of competitive playing strength.
+- `cards-wasm::poker` adds `pk_new/free/check/apply/bot/view` exports using
+  the existing output buffer. Numeric actions are -1 fold, -2 check,
+  -3 call, positive raise-to. Poker has no whole-state JSON export. These
+  exports have native replay tests but are not yet called by the Worker.
+
+Tests include all 2,598,960 five-card category frequencies, 5,000 seven-card
+hands compared against all 21 five-card subsets, 2,000 randomized hands
+checking per-move conservation/privacy, targeted side pots and odd chips,
+short-raise reopening, heads-up turns, refused-move immutability, and seeded
+bot partition determinism. Cross-runtime Poker parity and online message
+privacy tests remain to be added during integration.
+
+The size experiment on rustc 1.100.0 changed release optimization from `s`
+to `z`: the existing arcade went from 874,066 to 812,074 bytes. The 900,000
+byte budget is unchanged. This measures the existing game binary, **not** a
+finished Poker UI; browser performance under this optimization still needs
+verification.
+
 ## Trap: new Vietnamese letters
 
 Every size of the fallback font (Chakra Petch) rasterises every non-ASCII

@@ -19,6 +19,8 @@
 //! hand, 4 not a combination, 5 must include the lowest card, 6 does not
 //! beat, 7 cannot pass the lead, 9 no such table, 10 bad input.
 
+pub mod poker;
+
 use cards::bot::{self, Level};
 use cards::card::deal;
 use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, SeatView, Table, HAND, SEATS};
