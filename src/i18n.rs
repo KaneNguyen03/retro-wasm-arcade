@@ -77,8 +77,6 @@ strings! {
     Best => "BEST", "KỶ LỤC";
     New => "NEW", "MỚI";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    CardGame => "Online card game", "Game bài trực tuyến";
-    CardGameToast => "Tiến lên online is on its way", "Tiến lên trực tuyến sắp ra mắt";
     HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
     HintKeys => "Click a card or press 1-6", "Nhấn vào thẻ hoặc phím 1-6";
 
@@ -164,6 +162,7 @@ strings! {
     TlNotCombo => "Those cards are not a combination", "Các lá này không thành bộ";
     TlNoBeat => "That does not beat the table", "Không chặn được bài trên bàn";
     TlNothingBeats => "Nothing beats it: pass", "Không có bài chặn: qua lượt";
+    TlKeepCards => "Hint: pass and keep your cards", "Mách nước: qua, giữ bài lại";
     TlPickFirst => "Pick cards first", "Hãy chọn bài trước";
     TlCantPass => "You lead: you cannot pass", "Bạn đi trước, không được qua";
     TlWait => "Wait for your turn", "Chờ đến lượt bạn";

@@ -62,8 +62,10 @@ impl Combo {
     }
 }
 
-/// Whether playing `new` on `old` is a chop ("chặt"): a bomb beating 2s or
-/// another bomb. (A higher bomb of the same shape counts.)
+/// Whether `new` beats `old` as a bomb on 2s or on another bomb: the shape
+/// of a chop. At the table a play on a bomb is a chop ("chặt") only when
+/// that bomb was itself chopping (a chain); a higher bomb on a bomb that
+/// was led is an ordinary play. [`Table::apply`] applies that rule.
 pub fn is_chop(new: Combo, old: Combo) -> bool {
     new.is_bomb() && (old.is_twos() || old.is_bomb()) && beats(new, old)
 }
@@ -278,7 +280,8 @@ pub struct Trick {
 /// What a move did, for the table's display.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Outcome {
-    /// The play beat 2s or a bomb with a bomb (see [`is_chop`]).
+    /// The play chopped: a bomb on 2s, or a bomb on a bomb that was itself
+    /// chopping. A bomb on a led bomb is not a chop.
     pub chop: bool,
     /// The player ran out of cards and finished in this place (1 to 4).
     pub finished: Option<u8>,
@@ -315,6 +318,29 @@ pub struct Table {
     pub chain: Option<(u8, u8, i32)>,
     /// Chops settled so far in this hand, in units, per seat.
     pub chops: [i32; SEATS],
+    /// Every accepted move of the hand, in order: public information.
+    pub history: Vec<(u8, Move)>,
+}
+
+/// What one seat may know of the table: its own hand, and what everyone
+/// sees. A server sends each player only their view. Built by
+/// [`Table::view`]; it never holds a card of another player's hand.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SeatView {
+    pub seat: u8,
+    pub hand: CardSet,
+    pub cards_left: [u8; SEATS],
+    pub turn: u8,
+    pub trick: Option<Trick>,
+    pub passed: [bool; SEATS],
+    pub finish: Vec<u8>,
+    /// The card this seat's first play must include, if it is this seat's
+    /// turn to make the first play of a game.
+    pub must_include: Option<Card>,
+    pub played: CardSet,
+    pub history: Vec<(u8, Move)>,
+    pub instant: Option<(u8, Instant)>,
+    pub over: bool,
 }
 
 impl Table {
@@ -340,6 +366,7 @@ impl Table {
             plays: 0,
             chain: None,
             chops: [0; SEATS],
+            history: Vec::new(),
         };
         if rules.instant_wins {
             let first = starter.is_none();
@@ -454,13 +481,16 @@ impl Table {
     pub fn apply(&mut self, seat: u8, mv: Move) -> Result<Outcome, Refusal> {
         self.check(seat, mv)?;
         let mut out = Outcome::default();
+        self.history.push((seat, mv));
         match mv {
             Move::Pass => {
                 self.passed[seat as usize] = true;
             }
             Move::Play(cards) => {
                 let combo = classify(cards).expect("checked");
-                if let Some(t) = self.trick.filter(|t| is_chop(combo, t.combo)) {
+                // A chop: a bomb on 2s, or on a bomb that was itself chopping.
+                let chained = self.chain.is_some();
+                if let Some(t) = self.trick.filter(|t| is_chop(combo, t.combo) && (t.combo.is_twos() || chained)) {
                     out.chop = true;
                     let before = self.chain.map_or(0, |c| c.2);
                     self.chain = Some((seat, t.by, before + penalty(t.cards, t.combo)));
@@ -520,6 +550,24 @@ impl Table {
             moves.push(Move::Pass);
         }
         moves
+    }
+
+    /// What `seat` may see; see [`SeatView`].
+    pub fn view(&self, seat: u8) -> SeatView {
+        SeatView {
+            seat,
+            hand: self.hands[seat as usize],
+            cards_left: core::array::from_fn(|s| self.hands[s].len() as u8),
+            turn: self.turn,
+            trick: self.trick,
+            passed: self.passed,
+            finish: self.finish.clone(),
+            must_include: self.must_include.filter(|&c| self.hands[seat as usize].contains(c)),
+            played: self.played,
+            history: self.history.clone(),
+            instant: self.instant,
+            over: self.is_over(),
+        }
     }
 
     fn settle_chain(&mut self) {
@@ -969,6 +1017,35 @@ mod tests {
         // Left-over: 3 holds a black 2 (1) and pays 2.
         assert_eq!(s.units, alloc::vec![1, -6, 2 + 5 + 1, -3]);
         assert!(s.is_balanced());
+    }
+
+    #[test]
+    fn a_higher_bomb_on_a_led_bomb_is_not_a_chop() {
+        let mut t = table(["3s 3h 4d 4c 5s 5h 9d", "6s 6h 7d 7c 8s 8h Kd", "Js", "Qs"], Some(0));
+        t.apply(0, Move::Play(set("3s 3h 4d 4c 5s 5h"))).unwrap();
+        let out = t.apply(1, Move::Play(set("6s 6h 7d 7c 8s 8h"))).unwrap();
+        assert!(!out.chop, "three pairs over led three pairs is an ordinary play");
+        assert_eq!(t.chain, None);
+        // But on a bomb that chopped a 2, the same play is a chop.
+        let mut t = table(["2h 9d", "3s 3h 4d 4c 5s 5h Kd", "6s 6h 7d 7c 8s 8h Js", "Qs"], Some(0));
+        t.apply(0, Move::Play(set("2h"))).unwrap();
+        assert!(t.apply(1, Move::Play(set("3s 3h 4d 4c 5s 5h"))).unwrap().chop);
+        assert!(t.apply(2, Move::Play(set("6s 6h 7d 7c 8s 8h"))).unwrap().chop);
+        assert_eq!(t.chain, Some((2, 1, 2 + 3)));
+    }
+
+    #[test]
+    fn a_seat_view_shows_its_own_hand_and_public_play_only() {
+        let mut t = table(["3s 2h 9d", "4s 5s", "6s 7s", "8s 10s"], None);
+        t.apply(0, Move::Play(set("3s"))).unwrap();
+        t.apply(1, Move::Play(set("5s"))).unwrap();
+        let v = t.view(2);
+        assert_eq!(v.hand, set("6s 7s"));
+        assert_eq!(v.cards_left, [2, 1, 2, 2]);
+        assert_eq!(v.history, alloc::vec![(0, Move::Play(set("3s"))), (1, Move::Play(set("5s")))]);
+        assert_eq!(v.played, set("3s 5s"));
+        assert_eq!(v.turn, 2);
+        assert_eq!(table(["3s 4h", "5s", "6s", "7s"], None).view(1).must_include, None, "seat 1 is not told who holds the 3s");
     }
 
     #[test]

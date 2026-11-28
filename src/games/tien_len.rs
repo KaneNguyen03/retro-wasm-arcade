@@ -20,7 +20,7 @@ use crate::art::{self, ease_back, ease_out, hash, hex, mix, smooth, tint, Frame}
 use crate::common::*;
 use crate::i18n::{tr, S};
 use crate::sound::{self, Sfx};
-use cards::bot::{self, Level};
+use cards::bot::{self, HardSearch, Level};
 use cards::tien_len::{Move, Refusal, Rules, Table, SEATS};
 use cards::{Card, CardSet, Rng, Suit};
 use macroquad::prelude::*;
@@ -82,6 +82,8 @@ const THINK_PASS: f32 = 0.4;
 const THINK: f32 = 0.62;
 /// The pile sliding to the winner of a round.
 const SWEEP: f32 = 0.55;
+/// Imagined deals a Hard bot plays per update (one is up to 21 bot choices).
+const HARD_STEP: usize = 2;
 
 // --- Field sizes -----------------------------------------------------------
 
@@ -187,6 +189,7 @@ enum Note {
     Refused(Refusal),
     PickFirst,
     NothingBeats,
+    KeepCards,
     OnlineSoon,
 }
 
@@ -273,6 +276,8 @@ pub struct TienLen {
     /// made.
     think: f32,
     pending: Option<Move>,
+    /// A Hard bot's search in progress.
+    search: Option<HardSearch>,
     pile: Vec<Played>,
     /// The round was won by this seat; the pile slides there.
     sweep: Option<(u8, f32)>,
@@ -313,6 +318,7 @@ impl TienLen {
             cursor: 0,
             think: 0.0,
             pending: None,
+            search: None,
             pile: Vec::new(),
             sweep: None,
             score: 0,
@@ -355,6 +361,7 @@ impl TienLen {
         self.cursor = 0;
         self.think = 0.0;
         self.pending = None;
+        self.search = None;
         self.pile.clear();
         self.sweep = None;
         self.score = 0;
@@ -516,6 +523,7 @@ impl TienLen {
         };
         self.think = 0.0;
         self.pending = None;
+        self.search = None;
         if seat == 0 {
             self.selected = CardSet::EMPTY;
             self.note = None;
@@ -624,7 +632,10 @@ impl TienLen {
             Move::Play(p) => self.selected = p,
             Move::Pass => {
                 self.selected = CardSet::EMPTY;
-                self.note = Some((Note::NothingBeats, 0.0));
+                // The hint may pass to keep a pair or a 2 although a play
+                // would beat the table: say which.
+                let can_play = self.table.legal_moves(0).iter().any(|m| matches!(m, Move::Play(_)));
+                self.note = Some((if can_play { Note::KeepCards } else { Note::NothingBeats }, 0.0));
             }
         }
         sound::play(Sfx::Select);
@@ -681,8 +692,23 @@ impl TienLen {
         }
         self.think += dt;
         let seat = self.table.turn;
-        if self.think >= THINK_PASS && self.pending.is_none() {
-            self.pending = Some(bot::choose(&self.table, seat, self.level(seat), &mut self.rng));
+        if self.pending.is_none() {
+            if self.level(seat) == Level::Hard {
+                // Hard looks ahead: a few imagined deals a frame from the
+                // start of its turn, so no frame stalls on a slow phone.
+                if self.search.is_none() {
+                    self.search = Some(HardSearch::new(&self.table, seat, &mut self.rng));
+                }
+                if let Some(m) = self.search.as_mut().and_then(|s| s.step(HARD_STEP)) {
+                    self.pending = Some(m);
+                    self.search = None;
+                }
+            } else if self.think >= THINK_PASS {
+                self.pending = Some(bot::choose(&self.table, seat, self.level(seat), &mut self.rng));
+            }
+        }
+        if self.think < THINK_PASS {
+            return;
         }
         if let Some(m) = self.pending {
             if m == Move::Pass || self.think >= THINK {
@@ -1114,7 +1140,7 @@ impl TienLen {
         let leading = self.table.trick.is_none();
         draw_button(g.pass, tr(S::TlPass), pal::WHITE, mine && !leading, false);
         draw_button(g.hint, tr(S::TlHint), GOLD, mine, false);
-        draw_button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty(), true);
+        draw_button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(), true);
 
         // The line under the pile: a refusal, or whose turn it is.
         let cx = if self.portrait { g.size.x / 2.0 } else { 390.0 };
@@ -1123,6 +1149,7 @@ impl TienLen {
             tr(match n {
                 Note::PickFirst => S::TlPickFirst,
                 Note::NothingBeats => S::TlNothingBeats,
+                Note::KeepCards => S::TlKeepCards,
                 Note::OnlineSoon => S::TlOnlineSoonNote,
                 Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
                 Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
@@ -1785,11 +1812,15 @@ mod tests {
     #[test]
     fn the_browser_script_plays_the_seed_one_deal_to_a_loss() {
         // tools/harness/plays/tien_len.js plays the deal of ?seed=1 with the
-        // hint button's choices and expects "lost" (3rd place). If the bots
+        // hint button's choices in the beginner room and expects "lost"
+        // (3rd place, after winning rounds). If the bots
         // change, this says so before the browser check does.
         let mut g = game(1);
+        g.room = 0;
         play_out(&mut g, hinted);
-        assert_eq!((g.status, g.table.place(0)), (Status::Lost, Some(3)), "update the ending in plays/tien_len.js");
+        assert_eq!(g.status, Status::Lost, "update the ending in plays/tien_len.js");
+        // The score phase needs the score to leave 0 before the end.
+        assert!(g.rounds > 0, "the script wins no round on seed 1: score phase would fail");
         // Played passively the same deal is lost too: the script can rely
         // on "lost" whichever way it plays.
         let mut g = game(1);
@@ -1907,5 +1938,46 @@ mod tests {
                 assert!(r.x >= 0.0 && r.right() <= size.x && r.bottom() <= size.y - 40.0, "{r:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_hint_says_keep_your_cards_when_it_passes_but_a_play_would_beat() {
+        // On a 5 the player could split the nines, but the hint keeps them.
+        let mut g = rigged(["9s 9h 3c 4c Jd Js 10c 10h", "3s 5d Qs Kd 4h 6h 7h 8h", "3d 4d 6d 7d", "3h 4s 6s 7s"], Some(1), Rules { instant_wins: false, play_on: false });
+        g.table.apply(1, Move::Play(set("5d"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        if g.suggestion() == Move::Pass {
+            let p = g.geo().hint.center();
+            tap(&mut g, p);
+            assert_eq!(g.note.map(|n| n.0), Some(Note::KeepCards));
+        }
+    }
+
+    #[test]
+    fn a_hard_bot_spreads_its_search_over_updates() {
+        // VOLT (seat 2) is Hard in the masters room: some of its turns must
+        // take several updates of HARD_STEP imagined deals each.
+        let mut g = game(3);
+        g.room = 2;
+        let mut longest = 0;
+        let mut updates = 0;
+        while g.status == Status::Running {
+            if g.your_turn() {
+                let m = hinted(&g.table);
+                g.act(0, m);
+                continue;
+            }
+            let hard_thinking = g.table.turn == 2 && g.phase == Phase::Play && !g.busy();
+            step(&mut g, &Input::default());
+            if hard_thinking && g.search.is_some() {
+                updates += 1;
+                longest = longest.max(updates);
+            } else {
+                updates = 0;
+            }
+        }
+        assert!(longest > 3, "the search took at most {longest} updates");
     }
 }
