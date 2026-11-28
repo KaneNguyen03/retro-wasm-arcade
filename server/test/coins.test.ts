@@ -251,13 +251,31 @@ describe("stakes at a table", () => {
     expect((await coins(b.key)).coins).toBe(500);
     expect((await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = 'extra:2'").first<{ settles: number }>())!.settles).toBe(0);
 
-    // Another CHECK keeps its current meaning.
-    expect(await reason(settleHand(env.DB, "extra:2", [{ account: b.id, amount: 400 }], NOW, pairUp(0, 1)))).toBe("hand_already_finished");
+    // Another CHECK broken by the extra statements is reported as such.
+    expect(await reason(settleHand(env.DB, "extra:2", [{ account: b.id, amount: 400 }], NOW, pairUp(0, 1)))).toBe("extra_rejected");
 
     // The hand can still be settled (or refunded) afterwards.
     await refundHand(env.DB, "extra:2", NOW);
     expect((await coins(a.key)).coins).toBe(300);
     expect((await coins(b.key)).coins).toBe(700);
+  });
+
+  it("cannot mint coins through extra statements", async () => {
+    const [a, b] = await Promise.all([funded(), funded()]);
+    await holdStakes(env.DB, "mint:1", "silver", [{ account: a.id, amount: 200 }, { account: b.id, amount: 200 }], NOW);
+    const mints = [
+      [env.DB.prepare("UPDATE accounts SET coins = coins + 1000 WHERE id = ?").bind(b.id)],
+      [env.DB.prepare("INSERT INTO coin_ledger (account_id, at, reason, amount, balance_after, ref) VALUES (?, ?, 'settle', 50, 0, 'mint:1')").bind(b.id, NOW)],
+    ];
+    for (const extra of mints) {
+      expect(await reason(settleHand(env.DB, "mint:1", [{ account: b.id, amount: 400 }], NOW, extra))).toBe("coins_not_conserved");
+    }
+    expect((await coins(a.key)).coins + (await coins(b.key)).coins).toBe(600);
+    // An honest settlement of the same hand still goes through.
+    await settleHand(env.DB, "mint:1", [{ account: b.id, amount: 400 }], NOW);
+    expect((await coins(b.key)).coins).toBe(700);
+    // A second one is still "already finished".
+    expect(await reason(settleHand(env.DB, "mint:1", [{ account: b.id, amount: 400 }], NOW))).toBe("no_such_hand");
   });
 
   it("are refunded when a hand is aborted, or held too long", async () => {

@@ -62,8 +62,13 @@ CREATE TABLE coin_hands (
   ref TEXT PRIMARY KEY,
   tier TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  settles INTEGER NOT NULL DEFAULT 0 CHECK (settles <= 1),
-  outcome TEXT
+  settles INTEGER NOT NULL DEFAULT 0 CONSTRAINT once_only CHECK (settles <= 1),
+  outcome TEXT,
+  -- Conservation guard of the settlement's transaction: the seated players'
+  -- coins before it, then, as its last statement, how far the result is
+  -- from "balances up by exactly the pot, the hand's ledger sums to zero".
+  guard_before INTEGER,
+  guard_off INTEGER CONSTRAINT mint_guard CHECK (guard_off IS NULL OR guard_off = 0)
 ) WITHOUT ROWID;
 -- For the clean-up of hands left open.
 CREATE INDEX coin_hands_open ON coin_hands(settles, created_at);

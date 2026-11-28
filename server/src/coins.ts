@@ -167,7 +167,13 @@ async function finish(db: D1Database, ref: string, payouts: Map<string, number>,
   const reason = outcome === "refund" ? "stake_refund" : "settle";
   // Marks the hand finished first: a second call breaks the CHECK on
   // `settles` and rolls everything back.
-  const statements: D1PreparedStatement[] = [db.prepare("UPDATE coin_hands SET settles = settles + 1, outcome = ? WHERE ref = ?").bind(outcome, ref)];
+  const seated = JSON.stringify(holds.map((h) => h.account_id));
+  const pot = holds.reduce((sum, h) => sum + h.stake, 0);
+  const seatedCoins = "(SELECT SUM(coins) FROM accounts WHERE id IN (SELECT value FROM json_each(?2)))";
+  const statements: D1PreparedStatement[] = [
+    db.prepare("UPDATE coin_hands SET settles = settles + 1, outcome = ? WHERE ref = ?").bind(outcome, ref),
+    db.prepare(`UPDATE coin_hands SET guard_before = ${seatedCoins} WHERE ref = ?1`).bind(ref, seated),
+  ];
   for (const h of holds) {
     const pay = payouts.get(h.account_id) ?? 0;
     const lost = Math.max(0, h.stake - pay);
@@ -192,16 +198,34 @@ async function finish(db: D1Database, ref: string, payouts: Map<string, number>,
   }
   statements.push(db.prepare("DELETE FROM coin_holds WHERE ref = ?").bind(ref));
   // The caller's own statements (a table's per-pair caps) commit or roll
-  // back with the settlement.
+  // back with the settlement. They are trusted server code, and must not
+  // write `accounts` or the coin tables; the guard below checks it for the
+  // hand's players and ledger.
   statements.push(...extra);
+  // Last: coins are conserved. The seated players' balances rose by exactly
+  // the pot and the hand's ledger rows sum to zero, or the CHECK named
+  // mint_guard rolls the whole settlement back.
+  statements.push(
+    db
+      .prepare(
+        `UPDATE coin_hands SET guard_off =
+           ABS(${seatedCoins} - guard_before - ?3)
+           + ABS((SELECT COALESCE(SUM(amount), 0) FROM coin_ledger
+                  WHERE ref = ?1 AND reason IN ('stake_hold', 'settle', 'stake_refund')))
+         WHERE ref = ?1`,
+      )
+      .bind(ref, seated, pot),
+  );
   try {
     await db.batch(statements);
   } catch (e) {
     const text = String((e as Error).message || e);
-    // A constraint named cap_... is the caller's cap; any other CHECK is
-    // the hand having been finished already.
+    if (/once_only/i.test(text)) throw new CoinError("hand_already_finished");
+    if (/mint_guard/i.test(text)) throw new CoinError("coins_not_conserved");
+    // A constraint named cap_... is the caller's cap; any other CHECK broken
+    // by the extra statements is reported as such.
     if (/CHECK constraint failed:\s*cap_/i.test(text)) throw new CoinError("cap_conflict");
-    if (/CHECK/i.test(text)) throw new CoinError("hand_already_finished");
+    if (/CHECK/i.test(text)) throw new CoinError("extra_rejected");
     throw e;
   }
 }
@@ -210,7 +234,12 @@ async function finish(db: D1Database, ref: string, payouts: Map<string, number>,
  * Settles a hand: pays out the held stakes. `extra` statements (a table's
  * own bookkeeping, such as per-pair transfer caps) run in the same
  * transaction; a broken CHECK constraint named `cap_...` among them throws
- * CoinError("cap_conflict") and nothing of the settlement happens. Zero-sum: the payouts add up to
+ * CoinError("cap_conflict"), any other broken CHECK "extra_rejected", and
+ * nothing of the settlement happens. They are trusted server code and must
+ * never write `accounts` or the coin tables: a guard at the end of the
+ * transaction refuses ("coins_not_conserved") any settlement after which
+ * the seated players did not gain exactly the pot or the hand's ledger does
+ * not sum to zero. Zero-sum: the payouts add up to
  * exactly the stakes held (no coins made or burned at a table), and only
  * accounts with a stake in the hand are paid.
  */
