@@ -2,15 +2,17 @@
 //! phones or a side rail on wide screens), the Games, Ranking, Shop and
 //! Profile sections, and the settings sheet.
 //!
-//! Ranking and Shop have no backend yet: they preview what they will hold
-//! and say so. Points come from `points::Ledger` and are labelled as kept on
-//! this device.
+//! Shop has no backend yet: it previews what it will hold and says so.
+//! Ranking shows the server's weekly board when the ledger has one
+//! (`online::draw_board`), and its preview otherwise. Points come from
+//! `points::Ledger` and are labelled as kept on this device while they are.
 
 use crate::art::{self, ease_out, hash, hex, mix, tint, Frame};
 use crate::common::*;
 use crate::games::ArcadeGame;
 use crate::i18n::{self, tr, Lang, S};
-use crate::points::{self, Ledger};
+use crate::online;
+use crate::points::{self, Board, Ledger};
 use crate::sound::{self, Setting, Sfx};
 use crate::ui::{self, ink, Icon, Insets, Look, Scroll, Taps};
 use crate::{harness, post};
@@ -381,9 +383,12 @@ impl Lobby {
                 let cards = grid(cx.games.len() + 1, area.w, f.bottom() + 56.0);
                 cards.last().map_or(0.0, |c| c.bottom()) + 24.0
             }
-            Section::Ranking => ranking_layout(area.w).height,
+            Section::Ranking => match cx.ledger.board() {
+                Board::Ready { rows, .. } => online::board_height(area.w, rows.len()),
+                _ => ranking_layout(area.w).height,
+            },
             Section::Shop => shop_layout(area.w).height,
-            Section::Profile => profile_height(area.w, cx.games.len()),
+            Section::Profile => profile_height(area.w, cx.games.len(), profile_note_height(cx.ledger)),
         }
     }
 
@@ -405,7 +410,7 @@ impl Lobby {
         }
         let total = Amount(cx.ledger.total());
         // Points that only live here say so, right where they are shown.
-        let caption = if cx.ledger.is_local() { tr(S::OnDevice) } else { "" };
+        let caption = if cx.ledger.is_local() { tr(S::OnDevice) } else { tr(S::OnlineCaption) };
         let pill_w = label(format_args!("{total}"), |s| text_width(s, 20.0).max(text_width(caption, 11.0)) + 50.0);
         let pill = Rect::new(gear.x - 10.0 - pill_w, y - 22.0, pill_w, 44.0);
         art::rrect(pill, 22.0, alpha(ink::GOLD, 0.45));
@@ -629,10 +634,22 @@ impl Lobby {
         let room = head.w - 84.0;
         text(tr(S::RankTitle), head.x + 68.0, head.y + 38.0, ui::fit(tr(S::RankTitle), 24.0, room), pal::WHITE);
         text(tr(S::RankLine), head.x + 68.0, head.y + 62.0, ui::fit(tr(S::RankLine), 15.0, room), ink::SOFT);
-        let cw = ui::chip(head.x + 68.0, head.y + 76.0, tr(S::ComingSoon), gold, 12.0);
+        let board = cx.ledger.board();
+        let (chip, chip_color) = match board {
+            Board::Off => (tr(S::ComingSoon), gold),
+            Board::Offline => (tr(S::OfflineChip), ink::SOFT),
+            Board::Loading => (tr(S::Loading), pal::CYAN),
+            Board::Ready { .. } => (tr(S::Live), ink::TEAL),
+        };
+        let cw = ui::chip(head.x + 68.0, head.y + 76.0, chip, chip_color, 12.0);
         let rw = text_width(tr(S::RankResets), 12.0);
         if cw + rw + 30.0 < room {
             text(tr(S::RankResets), head.x + 80.0 + cw, head.y + 89.0, 12.0, ink::SOFT);
+        }
+        if let Board::Ready { rows, me } = board {
+            let total = cx.ledger.total().unwrap_or(0);
+            online::draw_board(rows, me, self.display_name(), total, o, area, area.w, t);
+            return;
         }
 
         // Podium with unknown players, the week's top three.
@@ -694,7 +711,9 @@ impl Lobby {
         text(")", yx + text_width(you, 17.0), me.center().y - 1.0, 17.0, pal::WHITE);
         text(tr(S::ThisWeek), me.x + 82.0, me.center().y + 17.0, 12.0, ink::SOFT);
 
-        if cx.ledger.is_local() {
+        if board == Board::Offline {
+            note(at(l.note), &[tr(S::RankOffline), tr(S::RankOfflineLocal)], gold);
+        } else if cx.ledger.is_local() {
             note(at(l.note), &[tr(S::RankNote), tr(S::LocalPoints), tr(S::LocalReset)], gold);
         }
     }
@@ -805,9 +824,11 @@ impl Lobby {
             label(format_args!("{value}"), |s| text_center(s, r.center().x, r.y + 38.0, ui::fit(s, 26.0, sw - 16.0), c));
             text_center(name, r.center().x, r.y + 62.0, ui::fit(name, 13.0, sw - 12.0), ink::SOFT);
         }
-        let note_r = Rect::new(x, head.bottom() + 102.0, w, 62.0);
+        let note_r = Rect::new(x, head.bottom() + 102.0, w, profile_note_height(cx.ledger));
         if cx.ledger.is_local() {
             note(note_r, &[tr(S::LocalPoints), tr(S::LocalReset)], color);
+        } else {
+            online::account_card(taps, note_r, area, cx.ui.scale, color);
         }
 
         // Best per game.
@@ -1089,9 +1110,19 @@ pub fn shop_layout(width: f32) -> ShopLayout {
     ShopLayout { head, heads, tiles, note, height: note.bottom() + 24.0 }
 }
 
-fn profile_height(width: f32, games: usize) -> f32 {
+fn profile_height(width: f32, games: usize, note: f32) -> f32 {
     let _ = width;
-    16.0 + 168.0 + 102.0 + 62.0 + 48.0 + games as f32 * 64.0 + 24.0
+    16.0 + 168.0 + 102.0 + note + 48.0 + games as f32 * 64.0 + 24.0
+}
+
+/// The card under the profile's stats: the local-points note, or the online
+/// account card.
+fn profile_note_height(ledger: &dyn Ledger) -> f32 {
+    if ledger.is_local() {
+        62.0
+    } else {
+        online::account_card_height(online::flags())
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -3,8 +3,9 @@
 #
 #   scripts/check.sh                 lint, unit tests, release build, browser check
 #   scripts/check.sh --quick         the same, with the browser check on the desktop size only
-#   scripts/check.sh --skip-browser  no browser: lint, tests and build
-#   scripts/check.sh --only browser  one step: lint, security, test, build or browser
+#   scripts/check.sh --skip-browser  no browser: lint, security, tests, server tests and build
+#                                    (skips the online step too: it uses Chromium)
+#   scripts/check.sh --only browser  one step: lint, security, test, server, build, browser or online
 #
 # Steps, in order:
 #   lint     shell and JavaScript syntax, the guardrails (no images, fonts and
@@ -18,13 +19,24 @@
 #            Needs the network. A check whose tool is not installed says so
 #            (scripts/install-security-tools.sh installs them)
 #   test     cargo test (game rules, plus the contract every game must meet)
-#            and scripts/test-deploy.sh (deploy.sh against a fake wrangler)
+#            and scripts/test-deploy.sh, scripts/test-deploy-api.sh (the deploy
+#            scripts against a fake wrangler)
+#   server   the arcade server in server/: TypeScript check and its tests
+#            (vitest inside workerd through Miniflare, a local D1 database; no
+#            Cloudflare account, no network). SKIPPED with a message when
+#            Node.js is not installed
 #   build    trunk build --release, into dist/, and the wasm size budget
 #   browser  tools/harness/check.js: menu and every game in headless Chromium
-#            at four screen sizes; report in harness-out/index.html
+#            at four screen sizes; report in harness-out/index.html. No
+#            server is set in web/arcade_net.js, so this is the arcade as it
+#            plays with no server at all
+#   online   tools/harness/online.js: the arcade against a local
+#            `wrangler dev --local` (online play, live ranking, the account
+#            card, an unreachable server); report in harness-out/online/
 #
 # Options:
-#   --skip-lint --skip-security --skip-test --skip-build --skip-browser
+#   --skip-lint --skip-security --skip-test --skip-server --skip-build
+#   --skip-browser (also skips online) --skip-online
 #   --only <step>     run just that step
 #   --quick           browser step: desktop viewport only
 #   --fmt             lint step: also run cargo fmt --check (off by default,
@@ -38,32 +50,43 @@
 set -uo pipefail
 
 # Plain variables, not an associative array: macOS ships bash 3.2.
-STEPS=(lint security test build browser)
+STEPS=(lint security test server build browser online)
 RUN_lint=1
 RUN_security=1
 RUN_test=1
+RUN_server=1
 RUN_build=1
 RUN_browser=1
+RUN_online=1
 FMT=0
 SKIP_MISSING=0
 HARNESS_ARGS=()
+ONLINE_ARGS=()
 
 usage() {
-  echo "usage: scripts/check.sh [--quick] [--fmt] [--skip-missing] [--skip-lint] [--skip-security] [--skip-test] [--skip-build] [--skip-browser] [--only lint|security|test|build|browser] [-- harness args]" >&2
+  echo "usage: scripts/check.sh [--quick] [--fmt] [--skip-missing] [--skip-lint] [--skip-security] [--skip-test] [--skip-server] [--skip-build] [--skip-browser] [--skip-online] [--only lint|security|test|server|build|browser|online] [-- harness args]" >&2
   exit 2
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --skip-lint | --skip-security | --skip-test | --skip-build | --skip-browser) eval "RUN_${1#--skip-}=0" ;;
+    --skip-browser)
+      # The online step drives Chromium as well.
+      RUN_browser=0
+      RUN_online=0
+      ;;
+    --skip-lint | --skip-security | --skip-test | --skip-server | --skip-build | --skip-online) eval "RUN_${1#--skip-}=0" ;;
     --only)
       [[ $# -ge 2 ]] || usage
-      case "$2" in lint | security | test | build | browser) ;; *) usage ;; esac
+      case "$2" in lint | security | test | server | build | browser | online) ;; *) usage ;; esac
       for step in "${STEPS[@]}"; do eval "RUN_$step=0"; done
       eval "RUN_$2=1"
       shift
       ;;
-    --quick) HARNESS_ARGS+=(--quick) ;;
+    --quick)
+      HARNESS_ARGS+=(--quick)
+      ONLINE_ARGS+=(--quick)
+      ;;
     --fmt) FMT=1 ;;
     --skip-missing) SKIP_MISSING=1 ;;
     --)
@@ -88,8 +111,10 @@ if command -v brew >/dev/null 2>&1 && rustup_prefix="$(brew --prefix rustup 2>/d
   export PATH="$rustup_prefix/bin:$PATH"
 fi
 
-# Return status 77 from a step means "the tool for this is not installed".
+# Return status 77 from a step means "the tool for this is not installed";
+# 78 means the step skipped itself and said why.
 MISSING=77
+SKIPPED=78
 
 # The wasm may not grow past this many bytes without someone deciding so:
 # it is what every player downloads. 721,765 bytes when the budget was set
@@ -157,14 +182,31 @@ step_security() {
 
 step_test() {
   cargo test || return 1
-  # deploy.sh against a fake wrangler: no network, nothing is deployed.
-  scripts/test-deploy.sh
+  # deploy.sh and deploy-api.sh against a fake wrangler: no network,
+  # nothing is deployed.
+  scripts/test-deploy.sh || return 1
+  scripts/test-deploy-api.sh
+}
+
+step_server() {
+  if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+    say "  Node.js is not installed: the server's tests did not run (install Node 20 or newer)."
+    return $SKIPPED
+  fi
+  # Install the pinned packages when absent or when the lockfile moved on.
+  local stamp=server/node_modules/.package-lock.json
+  if [[ ! -f "$stamp" || server/package-lock.json -nt "$stamp" ]]; then
+    say "Installing the server's npm packages (npm ci)"
+    npm ci --prefix server --no-audit --no-fund || { fail "npm ci in server"; return 1; }
+  fi
+  (cd server && npx tsc --noEmit) || { fail "server: TypeScript check"; return 1; }
+  (cd server && npx vitest run) || { fail "server: tests"; return 1; }
 }
 
 step_build() {
   trunk build --release || return 1
   local file
-  for file in index.html gl.js arcade_storage.js arcade_hooks.js arcade_audio.js retro-wasm-arcade.wasm; do
+  for file in index.html gl.js arcade_storage.js arcade_hooks.js arcade_audio.js arcade_device.js arcade_net.js retro-wasm-arcade.wasm; do
     [[ -s "dist/$file" ]] || { fail "dist/$file is missing or empty after the build"; return 1; }
   done
   local size
@@ -199,6 +241,29 @@ step_browser() {
   node tools/harness/check.js ${HARNESS_ARGS[@]+"${HARNESS_ARGS[@]}"}
 }
 
+step_online() {
+  if ! command -v node >/dev/null 2>&1; then
+    fail "node is not installed"
+    return $MISSING
+  fi
+  [[ -x server/node_modules/.bin/wrangler ]] || npm ci --prefix server --no-audit --no-fund || { fail "npm ci in server"; return 1; }
+  local stamp=tools/harness/node_modules/.package-lock.json
+  if [[ ! -f "$stamp" || tools/harness/package-lock.json -nt "$stamp" ]]; then
+    npm ci --prefix tools/harness --no-audit --no-fund || { fail "npm ci in tools/harness"; return 1; }
+  fi
+  node tools/harness/check.js --probe >/dev/null
+  local status=$?
+  [[ $status -eq 3 ]] && { fail "Chromium is not installed (see tools/harness/README.md)"; return $MISSING; }
+  [[ -f dist/index.html ]] || { fail "dist/index.html is missing: run the build step first"; return 1; }
+  # On a shared machine, run the whole check under the browser lock
+  # (`flock /tmp/arcade-browser.lock scripts/check.sh`); taking it here as
+  # well would wait for that same lock forever.
+  node tools/harness/online.js ${ONLINE_ARGS[@]+"${ONLINE_ARGS[@]}"}
+  status=$?
+  [[ $status -eq 3 ]] && return $MISSING
+  return $status
+}
+
 SUMMARY=()
 FAILED=0
 BUILD_FAILED=0
@@ -210,7 +275,7 @@ for step in "${STEPS[@]}"; do
     SUMMARY+=("SKIP  $step  (not requested)")
     continue
   fi
-  if [[ $step == browser && $BUILD_FAILED -eq 1 ]]; then
+  if [[ ( $step == browser || $step == online ) && $BUILD_FAILED -eq 1 ]]; then
     # dist/ would be a stale build, and a pass on it would mean nothing.
     SUMMARY+=("FAIL  $step  (not run: the build failed)")
     continue
@@ -225,6 +290,9 @@ for step in "${STEPS[@]}"; do
   [[ $step == browser && ( $status -eq 0 || $status -eq 1 ) ]] && BROWSER_RAN=1
   if [[ $status -eq 0 ]]; then
     SUMMARY+=("PASS  $step  ${took} s")
+  elif [[ $status -eq $SKIPPED ]]; then
+    say "==> $step SKIPPED (see above)."
+    SUMMARY+=("SKIP  $step  (Node.js is not installed)")
   elif [[ $status -eq $MISSING && $SKIP_MISSING -eq 1 ]]; then
     say "==> $step SKIPPED: a tool it needs is not installed on this machine (see above)."
     SUMMARY+=("SKIP  $step  (tool not installed, --skip-missing)")
@@ -240,6 +308,9 @@ say "==> Summary"
 for line in "${SUMMARY[@]}"; do say "$line"; done
 if [[ $BROWSER_RAN -eq 1 && -f harness-out/index.html ]]; then
   say "Contact sheet: $PWD/harness-out/index.html"
+fi
+if [[ -f harness-out/online/index.html ]]; then
+  say "Online contact sheet: $PWD/harness-out/online/index.html"
 fi
 if [[ $FAILED -eq 0 ]]; then
   say "CHECK PASSED in $((SECONDS - started)) s"

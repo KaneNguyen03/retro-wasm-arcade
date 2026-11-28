@@ -210,11 +210,15 @@ Workers request quota does not apply.
 ### CI/CD with Jenkins
 
 The `Jenkinsfile` checks the toolchain, then runs the steps of
-`scripts/check.sh` as stages (lint, `cargo test` and
-`scripts/test-deploy.sh`, `trunk build --release`, browser check), and on `main` only calls `scripts/deploy.sh --skip-build`,
+`scripts/check.sh` as stages (lint, `cargo test` and the deploy scripts'
+tests, the arcade server's tests, `trunk build --release`, browser check,
+online check), and on `main` only calls `scripts/deploy.sh --skip-build`,
 the same deploy path as above, followed by
 `scripts/check-live.sh --match-dist`: both production URLs must serve the
-wasm that was just built, as `application/wasm`.
+wasm that was just built, as `application/wasm`. A last stage, `Deploy API`,
+deploys the arcade server (`scripts/deploy-api.sh`); it is skipped unless
+the job's environment has `DEPLOY_API=true`, which the owner sets after
+provisioning the server (`docs/backend.md`).
 
 The lint and browser stages skip with a message, and the build carries on,
 when the agent lacks clippy or Chromium. To switch them on, run once as the
@@ -299,8 +303,10 @@ empty `dist/.nojekyll` file if you publish from a branch.
 ```
 Cargo.toml
 Trunk.toml
-Jenkinsfile              CI: lint, test, build, browser check, deploy main, verify live
-scripts/check.sh         the one check: lint, tests, build, browser check
+Jenkinsfile              CI: lint, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
+scripts/check.sh         the one check: lint, tests, server tests, build, browser and online checks
+scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker)
+scripts/test-deploy-api.sh  tests deploy-api.sh against a fake wrangler
 scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
 scripts/deploy.sh        build and deploy to Cloudflare Pages
@@ -317,11 +323,13 @@ web/arcade_storage.js    localStorage plugin
 web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step= ?glow=
 web/arcade_audio.js      Web Audio plugin: plays the synthesised clips, unlocks on the first gesture
 web/arcade_device.js     browser language, reduced motion, safe-area insets, nickname prompt
+web/arcade_net.js        the arcade server through fetch: API_BASE and GOOGLE_CLIENT_ID (both empty: no requests), the account and its key
 src/main.rs              hub: screens, transitions, compact HUD, pause sheet, results card, touch pad
 src/lobby.rs             lobby: top bar, tabs or rail, Games, Ranking, Shop, Profile, settings sheet
 src/ui.rs                hub view in CSS px, taps with pressed states, scrolling, widgets, icons
 src/i18n.rs              every UI string in English and Vietnamese, one table
 src/points.rs            points: the Ledger interface and the local (this-device) ledger
+src/online.rs            the server-backed ledger (local fallback), the live weekly board, the account card
 src/device.rs            Rust side of web/arcade_device.js
 src/art.rs               shape primitives (fans, rings, rounded rects, gradients) and Frame
 src/common.rs            palette, view, clip, text and fonts (with the Vietnamese fallback), Fx, HighScore
@@ -332,7 +340,8 @@ src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of games
 src/games/contract.rs    tests every game in all() must pass
 src/games/*.rs           hook_miner, tank_siege, link_tiles, star_flock, bomb_maze
-tools/harness/           browser check (Node + Playwright), see its README
+tools/harness/           browser check and online check (Node + Playwright), see its README
+server/                  the arcade server: Cloudflare Worker + D1, TypeScript, vitest; docs/backend.md
 tools/templates/         what scripts/new-game.sh copies
 docs/adding-a-game.md    how to add a game
 docs/assets.md           which asset files are allowed (fonts, sounds) and where

@@ -134,6 +134,23 @@ strings! {
     English => "English", "English";
     Vietnamese => "Tiếng Việt", "Tiếng Việt";
 
+    // Online: the server ledger, the live board, the account (src/online.rs)
+    OnlineCaption => "online", "trực tuyến";
+    Live => "LIVE", "TRỰC TIẾP";
+    Loading => "LOADING", "ĐANG TẢI";
+    OfflineChip => "OFFLINE", "NGOẠI TUYẾN";
+    RankOffline => "The arcade server cannot be reached right now.", "Hiện chưa kết nối được máy chủ trò chơi.";
+    RankOfflineLocal => "Points are kept on this device until it is back.", "Điểm được giữ trên máy này cho đến khi có kết nối.";
+    NotRanked => "Not ranked yet: finish a run that scores", "Chưa có hạng: hãy ghi điểm một lượt";
+    OnlinePoints => "Points are saved to your online account.", "Điểm được lưu vào tài khoản trực tuyến.";
+    GoogleLinked => "Signed in with Google: points on every device.", "Đã đăng nhập Google: điểm trên mọi thiết bị.";
+    RecoveryHint => "The recovery code moves this account to another device.", "Mã khôi phục chuyển tài khoản sang thiết bị khác.";
+    CopyCode => "SHOW CODE", "XEM MÃ";
+    UseCode => "ENTER CODE", "NHẬP MÃ";
+    GoogleSignIn => "SIGN IN WITH GOOGLE", "ĐĂNG NHẬP BẰNG GOOGLE";
+    SignOut => "SIGN OUT", "ĐĂNG XUẤT";
+    InAppHint => "Zalo and Facebook browsers block Google: use the code.", "Trình duyệt Zalo, Facebook chặn Google: hãy dùng mã.";
+
     // In a game
     Paused => "PAUSED", "TẠM DỪNG";
     Resume => "RESUME", "TIẾP TỤC";

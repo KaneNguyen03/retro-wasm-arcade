@@ -1,0 +1,1120 @@
+//! Points on the arcade server: [`OnlineLedger`], the [`Ledger`] the hub
+//! uses, with the server reached through the miniquad plugin
+//! `web/arcade_net.js` (which also owns the account and its key), and the
+//! two pieces of lobby drawing that need the server: the live weekly board
+//! and the account card on the profile.
+//!
+//! When `web/arcade_net.js` names no server, every call goes to a
+//! [`LocalLedger`] and the arcade behaves exactly as it did before there was
+//! a server. With a server, the ledger starts on the local numbers while it
+//! connects; when the server answers it switches to the server's numbers
+//! (`is_local` false), and when it cannot be reached it stays local and
+//! retries now and then. A run started while online asks for a run ticket
+//! (`start`), and its result is sent with that ticket (`submit`); the server
+//! decides the points (docs/backend.md). A run whose server cannot be
+//! reached at any point (it started offline, or the server dropped) is banked
+//! on the device: a player's result is never dropped; only a result the
+//! server refuses is "not recorded". The nickname is synced by the page
+//! (`web/arcade_net.js`).
+
+use crate::common::*;
+use crate::i18n::{tr, S};
+use crate::points::{self, Board, BoardRow, Earned, Ledger, LocalLedger, Run, RunId};
+use crate::ui::{self, ink, Look, Taps};
+use crate::{art, harness};
+use macroquad::prelude::*;
+use std::cell::Cell;
+
+/// What `web/arcade_net.js` reports in `arcade_net_flags`.
+pub mod flag {
+    /// A server is set.
+    pub const SERVER: u32 = 1;
+    /// Google sign-in is set up.
+    pub const GOOGLE: u32 = 2;
+    /// This device is signed in with Google.
+    pub const LINKED: u32 = 4;
+    /// The recovery code of this device's account is known here.
+    pub const CODE: u32 = 16;
+}
+
+/// Account actions done by the page (prompts, Google's own button).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    ShowCode = 1,
+    EnterCode = 2,
+    Google = 3,
+    SignOut = 4,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Method {
+    Get = 0,
+    Post = 1,
+}
+
+/// The way to the server: `web/arcade_net.js` in the browser, a fake in
+/// tests.
+pub trait Net {
+    fn flags(&self) -> u32;
+    /// Goes up when the account on this device changes.
+    fn changes(&self) -> u32;
+    /// Starts a request; the answer comes through `poll` and `read`.
+    fn call(&mut self, method: Method, path: &str, body: &str) -> u32;
+    /// 0 while waiting, the HTTP status, or -1 when unreachable.
+    fn poll(&self, handle: u32) -> i32;
+    /// The answer as `key=value` lines.
+    fn read(&self, handle: u32) -> String;
+    fn forget(&mut self, handle: u32);
+}
+
+#[cfg(target_arch = "wasm32")]
+mod js {
+    /// Read by miniquad's loader and compared with the `version` that
+    /// `web/arcade_net.js` registers; bump both together.
+    #[no_mangle]
+    pub extern "C" fn arcade_net_crate_version() -> u32 {
+        1
+    }
+
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        pub fn arcade_net_flags() -> u32;
+        pub fn arcade_net_account_changes() -> u32;
+        pub fn arcade_net_call(method: u32, path: *const u8, path_len: u32, body: *const u8, body_len: u32) -> u32;
+        pub fn arcade_net_poll(handle: u32) -> i32;
+        pub fn arcade_net_read(handle: u32, ptr: *mut u8, cap: u32) -> u32;
+        pub fn arcade_net_forget(handle: u32);
+        pub fn arcade_net_action(kind: u32, lang: u32);
+    }
+}
+
+/// The page's `web/arcade_net.js`. Native builds have no server.
+pub struct JsNet;
+
+impl Net for JsNet {
+    fn flags(&self) -> u32 {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: no arguments; the JS side returns a number.
+        return unsafe { js::arcade_net_flags() };
+        #[cfg(not(target_arch = "wasm32"))]
+        0
+    }
+
+    fn changes(&self) -> u32 {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: as above.
+        return unsafe { js::arcade_net_account_changes() };
+        #[cfg(not(target_arch = "wasm32"))]
+        0
+    }
+
+    fn call(&mut self, method: Method, path: &str, body: &str) -> u32 {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: the pointer/length pairs describe `path` and `body`, which
+        // outlive the call; the JS side copies them before returning.
+        return unsafe { js::arcade_net_call(method as u32, path.as_ptr(), path.len() as u32, body.as_ptr(), body.len() as u32) };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (method, path, body);
+            0
+        }
+    }
+
+    fn poll(&self, handle: u32) -> i32 {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: plain numbers only.
+        return unsafe { js::arcade_net_poll(handle) };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = handle;
+            -1
+        }
+    }
+
+    fn read(&self, handle: u32) -> String {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut buf = vec![0u8; 4096];
+            // SAFETY: the pointer/capacity pair describes `buf`; the JS side
+            // writes only when the answer fits, and returns its length.
+            let mut len = unsafe { js::arcade_net_read(handle, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+            if len > buf.len() && len <= 1 << 20 {
+                buf.resize(len, 0);
+                // SAFETY: as above, with the larger buffer.
+                len = unsafe { js::arcade_net_read(handle, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+            }
+            buf.truncate(len.min(buf.len()));
+            String::from_utf8(buf).unwrap_or_default()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = handle;
+            String::new()
+        }
+    }
+
+    fn forget(&mut self, handle: u32) {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: plain numbers only.
+        unsafe {
+            js::arcade_net_forget(handle)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = handle;
+    }
+}
+
+/// The page's account flags (see [`flag`]); 0 without a server.
+pub fn flags() -> u32 {
+    JsNet.flags()
+}
+
+/// Asks the page for an account action, in the current language.
+pub fn act(action: Action) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: plain numbers only.
+    unsafe {
+        js::arcade_net_action(action as u32, (crate::i18n::lang() == crate::i18n::Lang::Vi) as u32)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = action;
+}
+
+/// A finished request: its HTTP status (-1 unreachable) and its fields.
+struct Reply {
+    status: i32,
+    text: String,
+}
+
+impl Reply {
+    fn ok(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    fn get(&self, key: &str) -> Option<&str> {
+        self.text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+    }
+
+    fn num(&self, key: &str) -> Option<u32> {
+        let v: f64 = self.get(key)?.parse().ok()?;
+        (v.is_finite() && v >= 0.0).then(|| v.min(u32::MAX as f64) as u32)
+    }
+}
+
+/// Collects the answer to `req`, if it has come, and clears it.
+fn collect(net: &mut dyn Net, req: &mut Option<u32>) -> Option<Reply> {
+    let handle = (*req)?;
+    let status = net.poll(handle);
+    if status == 0 {
+        return None;
+    }
+    let text = if status > 0 { net.read(handle) } else { String::new() };
+    net.forget(handle);
+    *req = None;
+    Some(Reply { status, text })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Mode {
+    /// Waiting for the server's first answer: local numbers meanwhile.
+    Connecting,
+    Online,
+    /// The server cannot be reached: local, as without a server.
+    Offline,
+}
+
+/// The server's numbers for this account.
+#[derive(Clone, Copy, Debug, Default)]
+struct Numbers {
+    total: u32,
+    week: u32,
+    runs: u32,
+}
+
+enum TicketState {
+    Waiting(u32),
+    Ready(String),
+    /// The server refused it (a limit): the run is not recorded.
+    Refused,
+    /// No server to ask (started offline) or it could not be reached: the
+    /// run is banked on the device.
+    Unreachable,
+}
+
+/// A server that cannot be reached, or fails (5xx), as opposed to one that
+/// answers and refuses (4xx).
+fn unreachable(status: i32) -> bool {
+    !(0..500).contains(&status)
+}
+
+struct Ticket {
+    game: &'static str,
+    /// `now` when the run began.
+    started: f64,
+    state: TicketState,
+}
+
+enum Step {
+    /// Waiting for the ticket or for the connection.
+    Queued(Option<Ticket>),
+    /// The result is on its way.
+    Sending(u32),
+    Done(Earned),
+}
+
+struct Slot {
+    id: RunId,
+    run: Run,
+    seconds: f64,
+    step: Step,
+}
+
+struct BoardData {
+    rows: Vec<BoardRow>,
+    me: Option<(u32, u32)>,
+}
+
+/// Seconds between refreshes of the player's numbers while online, between
+/// tries while the server cannot be reached, and between board refreshes.
+const REFRESH_ONLINE: f64 = 300.0;
+const RETRY_OFFLINE: f64 = 60.0;
+const REFRESH_BOARD: f64 = 30.0;
+
+/// Points on the arcade server, with a [`LocalLedger`] as the fallback. See
+/// the module comment.
+pub struct OnlineLedger {
+    net: Box<dyn Net>,
+    local: LocalLedger,
+    enabled: bool,
+    mode: Mode,
+    /// Local time of the last `poll`, in seconds.
+    now: f64,
+    changes: u32,
+    numbers: Option<Numbers>,
+    me_req: Option<u32>,
+    me_at: Option<f64>,
+    ticket: Option<Ticket>,
+    slots: Vec<Slot>,
+    next_id: RunId,
+    board: Option<BoardData>,
+    board_req: Option<u32>,
+    board_at: Option<f64>,
+    board_failed: bool,
+    /// Set by `board()` when the Ranking tab is drawn.
+    board_wanted: Cell<bool>,
+}
+
+impl OnlineLedger {
+    /// The ledger for `games`, talking through `web/arcade_net.js`.
+    pub fn load(local_now: f64, games: &[&'static str]) -> Self {
+        Self::with_net(Box::new(JsNet), LocalLedger::load(local_now, games), local_now)
+    }
+
+    fn with_net(net: Box<dyn Net>, local: LocalLedger, local_now: f64) -> Self {
+        let enabled = net.flags() & flag::SERVER != 0;
+        let changes = net.changes();
+        Self {
+            net,
+            local,
+            enabled,
+            mode: Mode::Connecting,
+            now: local_now,
+            changes,
+            numbers: None,
+            me_req: None,
+            me_at: None,
+            ticket: None,
+            slots: Vec::new(),
+            next_id: 1,
+            board: None,
+            board_req: None,
+            board_at: None,
+            board_failed: false,
+            board_wanted: Cell::new(false),
+        }
+    }
+
+    fn online(&self) -> bool {
+        self.enabled && self.mode == Mode::Online
+    }
+
+    /// The server stopped answering: back to the device's numbers, and try
+    /// again in a minute.
+    fn go_offline(&mut self) {
+        self.mode = Mode::Offline;
+        self.me_at = Some(self.now);
+    }
+
+    fn read_numbers(&mut self, r: &Reply) {
+        if let (Some(total), Some(week), Some(runs)) = (r.num("total"), r.num("week"), r.num("runs")) {
+            self.numbers = Some(Numbers { total, week, runs });
+        }
+    }
+
+    fn poll_me(&mut self) {
+        let due = match (self.mode, self.me_at) {
+            (_, None) => true,
+            (Mode::Connecting, Some(_)) => false,
+            (Mode::Online, Some(t)) => self.now - t > REFRESH_ONLINE,
+            (Mode::Offline, Some(t)) => self.now - t > RETRY_OFFLINE,
+        };
+        if self.me_req.is_none() && due {
+            self.me_req = Some(self.net.call(Method::Get, "/v1/me", ""));
+            self.me_at = Some(self.now);
+        }
+        if let Some(r) = collect(self.net.as_mut(), &mut self.me_req) {
+            if r.ok() {
+                self.mode = Mode::Online;
+                self.read_numbers(&r);
+            } else if unreachable(r.status) {
+                self.go_offline();
+            } else if r.status != 401 && self.mode == Mode::Connecting {
+                // A 401 means the page dropped a dead key and makes a new
+                // account: the account change asks again at once.
+                self.mode = Mode::Offline;
+            }
+        }
+    }
+
+    fn poll_ticket(net: &mut dyn Net, ticket: &mut Ticket) {
+        if let TicketState::Waiting(handle) = ticket.state {
+            let mut req = Some(handle);
+            if let Some(r) = collect(net, &mut req) {
+                ticket.state = match (r.ok(), r.get("ticket")) {
+                    (true, Some(id)) if !id.is_empty() => TicketState::Ready(id.to_owned()),
+                    _ if unreachable(r.status) => TicketState::Unreachable,
+                    _ => TicketState::Refused,
+                };
+            }
+        }
+    }
+
+    fn poll_runs(&mut self) {
+        if let Some(t) = self.ticket.as_mut() {
+            Self::poll_ticket(self.net.as_mut(), t);
+        }
+        for i in 0..self.slots.len() {
+            let step = std::mem::replace(&mut self.slots[i].step, Step::Done(Earned::Failed));
+            let next = match step {
+                Step::Queued(mut ticket) => {
+                    if let Some(t) = ticket.as_mut() {
+                        Self::poll_ticket(self.net.as_mut(), t);
+                    }
+                    match (self.mode, ticket) {
+                        // Unreachable: bank it here, as without a server.
+                        (Mode::Offline, _) => Step::Done(Earned::Done(self.local.bank(self.slots[i].run))),
+                        (Mode::Connecting, t) => Step::Queued(t),
+                        (Mode::Online, None) => Step::Done(Earned::Failed),
+                        (Mode::Online, Some(t)) => match &t.state {
+                            TicketState::Waiting(_) => Step::Queued(Some(t)),
+                            TicketState::Refused => Step::Done(Earned::Failed),
+                            // Started offline, or the server dropped since:
+                            // never lose the run, bank it here.
+                            TicketState::Unreachable => {
+                                self.go_offline();
+                                Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
+                            }
+                            TicketState::Ready(id) => {
+                                let slot = &self.slots[i];
+                                let path = format!("/v1/runs/{id}/finish");
+                                let body = format!(r#"{{"score":{},"won":{},"seconds":{:.1}}}"#, slot.run.score, slot.run.won, slot.seconds.max(0.0));
+                                Step::Sending(self.net.call(Method::Post, &path, &body))
+                            }
+                        },
+                    }
+                }
+                Step::Sending(handle) => {
+                    let mut req = Some(handle);
+                    match collect(self.net.as_mut(), &mut req) {
+                        None => Step::Sending(handle),
+                        Some(r) if r.ok() => {
+                            self.read_numbers(&r);
+                            // The board has moved.
+                            self.board_at = None;
+                            Step::Done(r.num("points").map_or(Earned::Failed, Earned::Done))
+                        }
+                        // The server dropped: bank it here.
+                        Some(r) if unreachable(r.status) => {
+                            self.go_offline();
+                            Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
+                        }
+                        // Refused (an impossible result, a used or expired
+                        // ticket): not recorded, and the card says so.
+                        Some(_) => Step::Done(Earned::Failed),
+                    }
+                }
+                done => done,
+            };
+            self.slots[i].step = next;
+        }
+        // Keep the last few answers, for the results card.
+        while self.slots.len() > 8 && matches!(self.slots[0].step, Step::Done(_)) {
+            self.slots.remove(0);
+        }
+    }
+
+    fn poll_board(&mut self) {
+        let wanted = self.board_wanted.replace(false);
+        let stale = self.board_at.is_none_or(|t| self.now - t > REFRESH_BOARD);
+        if wanted && self.online() && self.board_req.is_none() && stale {
+            self.board_req = Some(self.net.call(Method::Get, "/v1/leaderboard", ""));
+            self.board_at = Some(self.now);
+        }
+        if let Some(r) = collect(self.net.as_mut(), &mut self.board_req) {
+            if r.ok() {
+                self.board = Some(parse_board(&r));
+                self.board_failed = false;
+            } else {
+                self.board_failed = true;
+            }
+        }
+    }
+}
+
+fn parse_board(r: &Reply) -> BoardData {
+    let mut rows = Vec::new();
+    for i in 0..50 {
+        let field = |k: &str| label(format_args!("top.{i}.{k}"), |key| r.get(key).map(str::to_owned));
+        let num = |k: &str| label(format_args!("top.{i}.{k}"), |key| r.num(key));
+        let Some(rank) = num("rank") else { break };
+        rows.push(BoardRow {
+            rank,
+            name: clean_nickname(&field("nickname").unwrap_or_default()),
+            points: num("points").unwrap_or(0),
+            total: num("total").unwrap_or(0),
+            me: field("me").as_deref() == Some("true"),
+        });
+    }
+    let me = r.num("me.rank").zip(r.num("me.points"));
+    BoardData { rows, me }
+}
+
+impl Ledger for OnlineLedger {
+    fn poll(&mut self, local_now: f64) {
+        self.local.poll(local_now);
+        self.now = local_now;
+        if !self.enabled {
+            return;
+        }
+        let changes = self.net.changes();
+        if changes != self.changes {
+            // Another account on this device: start over with it.
+            self.changes = changes;
+            if let Some(h) = self.me_req.take() {
+                self.net.forget(h);
+            }
+            self.me_at = None;
+            self.numbers = None;
+            self.board = None;
+            self.board_at = None;
+        }
+        self.poll_me();
+        self.poll_runs();
+        self.poll_board();
+    }
+
+    fn total(&self) -> Option<u32> {
+        if self.online() {
+            self.numbers.map(|n| n.total)
+        } else {
+            self.local.total()
+        }
+    }
+
+    fn this_week(&self) -> Option<u32> {
+        if self.online() {
+            self.numbers.map(|n| n.week)
+        } else {
+            self.local.this_week()
+        }
+    }
+
+    fn runs(&self) -> Option<u32> {
+        if self.online() {
+            self.numbers.map(|n| n.runs)
+        } else {
+            self.local.runs()
+        }
+    }
+
+    fn plays(&self, game: &str) -> u32 {
+        self.local.plays(game)
+    }
+
+    fn start(&mut self, game: &'static str) {
+        if !self.enabled {
+            return;
+        }
+        if let Some(Ticket { state: TicketState::Waiting(h), .. }) = self.ticket.take() {
+            self.net.forget(h);
+        }
+        let state = if self.mode == Mode::Offline {
+            TicketState::Unreachable
+        } else {
+            TicketState::Waiting(self.net.call(Method::Post, "/v1/runs", &format!(r#"{{"game":"{game}"}}"#)))
+        };
+        self.ticket = Some(Ticket { game, started: self.now, state });
+    }
+
+    fn submit(&mut self, run: Run) -> RunId {
+        if !self.enabled {
+            return self.local.submit(run);
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        let ticket = self.ticket.take().filter(|t| t.game == run.game);
+        let seconds = ticket.as_ref().map_or(0.0, |t| self.now - t.started);
+        let step = if self.mode == Mode::Offline {
+            self.local.count_play(run.game);
+            Step::Done(Earned::Done(self.local.bank(run)))
+        } else {
+            self.local.count_play(run.game);
+            Step::Queued(ticket)
+        };
+        self.slots.push(Slot { id, run, seconds, step });
+        id
+    }
+
+    fn earned(&self, run: RunId) -> Earned {
+        if !self.enabled {
+            return self.local.earned(run);
+        }
+        match self.slots.iter().find(|s| s.id == run).map(|s| &s.step) {
+            Some(Step::Done(e)) => *e,
+            Some(_) => Earned::Pending,
+            None => Earned::Failed,
+        }
+    }
+
+    fn busy(&self) -> bool {
+        self.enabled && (self.slots.iter().any(|s| !matches!(s.step, Step::Done(_))) || (self.online() && self.me_req.is_some()))
+    }
+
+    fn is_local(&self) -> bool {
+        !self.online()
+    }
+
+    fn board(&self) -> Board<'_> {
+        if !self.enabled {
+            return Board::Off;
+        }
+        self.board_wanted.set(true);
+        match (self.mode, &self.board) {
+            (Mode::Online, Some(b)) => Board::Ready { rows: &b.rows, me: b.me },
+            (Mode::Online, None) if self.board_failed => Board::Offline,
+            (Mode::Offline, _) => Board::Offline,
+            _ => Board::Loading,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Drawing: the live board and the account card
+// ---------------------------------------------------------------------------
+
+/// Where the live board's parts go, relative to the top-left of the content.
+pub struct BoardLayout {
+    pub podium: Rect,
+    /// The player's own row, pinned under the podium.
+    pub me: Rect,
+    /// Ranks 4 and down.
+    pub rows: Vec<Rect>,
+    pub height: f32,
+}
+
+/// The live board under the Ranking header (`lobby::ranking_layout`), for
+/// `rows` rows below the podium.
+pub fn board_layout(width: f32, rows: usize) -> BoardLayout {
+    let base = crate::lobby::ranking_layout(width);
+    let (x, w) = (base.head.x, base.head.w);
+    let me = Rect::new(x, base.podium.bottom() + 14.0, w, 62.0);
+    let rows: Vec<Rect> = (0..rows).map(|i| Rect::new(x, me.bottom() + 16.0 + i as f32 * 58.0, w, 50.0)).collect();
+    let height = rows.last().map_or(me.bottom(), |r| r.bottom()) + 24.0;
+    BoardLayout { podium: base.podium, me, rows, height }
+}
+
+/// Content height of the Ranking tab with a live board of `rows` entries.
+pub fn board_height(width: f32, rows: usize) -> f32 {
+    board_layout(width, rows.saturating_sub(3)).height
+}
+
+fn initial(name: &str) -> String {
+    name.chars().next().map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect())
+}
+
+/// Draws the live board: podium, the player's row, then ranks 4 and down.
+/// `o` is the content's top-left on screen, `view` the visible area.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_total: u32, o: Vec2, view: Rect, width: f32, t: f32) {
+    let l = board_layout(width, rows.len().saturating_sub(3));
+    let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
+    let gold = ink::GOLD;
+    let visible = |r: Rect| r.bottom() >= view.y && r.y <= view.bottom();
+
+    // Podium: second, first, third.
+    let pod = at(l.podium);
+    let colors = [art::hex(0xc0c8e0), gold, art::hex(0xd9884a)];
+    let heights = [0.72, 0.95, 0.6];
+    let col_w = pod.w / 3.0;
+    for (i, (&color, &hk)) in colors.iter().zip(&heights).enumerate() {
+        let entry = rows.get([1, 0, 2][i]);
+        let x = pod.x + i as f32 * col_w + 8.0;
+        let w = col_w - 16.0;
+        let ph = (pod.h - 70.0) * hk;
+        let top = pod.bottom() - ph;
+        art::rrect_v(Rect::new(x, top, w, ph), 10.0, art::mix(ink::CARD, color, 0.35), ink::CARD_LOW);
+        art::rect(x + 10.0, top + 2.0, w - 20.0, 2.0, alpha(color, 0.8));
+        label(format_args!("{}", [2, 1, 3][i]), |s| text_center(s, x + w / 2.0, top + 30.0, 26.0, alpha(color, 0.9)));
+        let head_c = vec2(x + w / 2.0, top - 30.0 + (t * 1.8 + i as f32).sin() * 2.0);
+        art::glow(head_c, 34.0, alpha(color, 0.2));
+        art::disc(head_c, 22.0, art::mix(ink::CARD, color, 0.5));
+        art::ring(head_c, 22.0, if entry.is_some_and(|e| e.me) { 3.5 } else { 2.0 }, if entry.is_some_and(|e| e.me) { pal::CYAN } else { color });
+        match entry {
+            Some(e) => {
+                text_center(&initial(&e.name), head_c.x, head_c.y + 8.0, 22.0, pal::WHITE);
+                let name = if e.name.is_empty() { tr(S::Player) } else { e.name.as_str() };
+                let name = ui::ellipsize(name, 14.0, w - 12.0);
+                text_center(&name, x + w / 2.0, top + 52.0, 14.0, pal::WHITE);
+                label(format_args!("{} {}", e.points, tr(S::Pts)), |s| text_center(s, x + w / 2.0, top + 70.0, ui::fit(s, 13.0, w - 12.0), gold));
+            }
+            None => text_center("?", head_c.x, head_c.y + 8.0, 24.0, alpha(pal::WHITE, 0.5)),
+        }
+        if i == 1 {
+            art::Frame::at(head_c + vec2(0.0, -30.0)).star(0.0, 0.0, 9.0, 4.0, 5, -std::f32::consts::TAU / 4.0, gold);
+        }
+    }
+
+    // The player's own row.
+    let r = at(l.me);
+    if visible(r) {
+        ui::card(r, 14.0, pal::CYAN, 0.9);
+        let rank = me.map(|(rank, _)| rank);
+        match rank {
+            Some(n) => label(format_args!("{n}"), |s| text_center(s, r.x + 24.0, r.center().y + 7.0, ui::fit(s, 20.0, 40.0), pal::CYAN)),
+            None => text_center("-", r.x + 24.0, r.center().y + 6.0, 20.0, pal::CYAN),
+        }
+        ui::badge(vec2(r.x + 62.0, r.center().y), 16.0, points::tier(my_total).index, t);
+        let points = me.map_or(0, |(_, p)| p);
+        let pw = label(format_args!("{points} {}", tr(S::Pts)), |s| {
+            let w = text_width(s, 19.0);
+            text(s, r.right() - 16.0 - w, r.center().y + 7.0, 19.0, gold);
+            w
+        });
+        let room = (r.w - 104.0 - pw - 16.0).max(30.0);
+        let you = tr(S::You);
+        let name = ui::ellipsize(my_name, 17.0, (room - text_width(you, 17.0) - text_width(" ()", 17.0)).max(30.0));
+        text(&name, r.x + 86.0, r.center().y - 1.0, 17.0, pal::WHITE);
+        // Drawn in pieces, so each piece keeps its own face.
+        let nx = r.x + 86.0 + text_width(&name, 17.0) + text_width(" ", 17.0);
+        text("(", nx, r.center().y - 1.0, 17.0, pal::WHITE);
+        text(you, nx + text_width("(", 17.0), r.center().y - 1.0, 17.0, pal::WHITE);
+        text(")", nx + text_width("(", 17.0) + text_width(you, 17.0), r.center().y - 1.0, 17.0, pal::WHITE);
+        let sub = if rank.is_some() { tr(S::ThisWeek) } else { tr(S::NotRanked) };
+        text(sub, r.x + 86.0, r.center().y + 17.0, ui::fit(sub, 12.0, room), ink::SOFT);
+    }
+
+    // Ranks 4 and down.
+    for (row, e) in l.rows.iter().zip(rows.iter().skip(3)) {
+        let r = at(*row);
+        if !visible(r) {
+            continue;
+        }
+        art::rrect(r, 12.0, if e.me { alpha(pal::CYAN, 0.55) } else { alpha(ink::CARD, 0.85) });
+        if e.me {
+            art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 10.5, alpha(ink::CARD, 0.95));
+        }
+        label(format_args!("{}", e.rank), |s| text_center(s, r.x + 24.0, r.y + r.h / 2.0 + 6.0, ui::fit(s, 17.0, 40.0), ink::SOFT));
+        ui::badge(vec2(r.x + 62.0, r.center().y), 13.0, points::tier(e.total).index, t);
+        let pw = label(format_args!("{} {}", e.points, tr(S::Pts)), |s| {
+            let w = text_width(s, 16.0);
+            text(s, r.right() - 16.0 - w, r.center().y + 6.0, 16.0, gold);
+            w
+        });
+        let name = if e.name.is_empty() { tr(S::Player) } else { e.name.as_str() };
+        let name = ui::ellipsize(name, 16.0, (r.w - 104.0 - pw - 16.0).max(30.0));
+        text(&name, r.x + 86.0, r.center().y + 6.0, 16.0, pal::WHITE);
+    }
+}
+
+/// Height of the account card for these page flags.
+pub fn account_card_height(flags: u32) -> f32 {
+    if flags & flag::GOOGLE != 0 {
+        206.0
+    } else {
+        122.0
+    }
+}
+
+/// The account card on the profile while online: where the points live, the
+/// recovery code, and Google sign-in when it is set up. `area` is the visible
+/// content, for the test hooks.
+pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color) {
+    let flags = flags();
+    art::rrect(r, 14.0, alpha(accent, 0.3));
+    art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 12.5, alpha(ink::CARD_LOW, 0.95));
+    art::disc(vec2(r.x + 22.0, r.y + 24.0), 10.0, alpha(pal::CYAN, 0.85));
+    text_center("i", r.x + 22.0, r.y + 29.0, 15.0, pal::INK);
+    let room = r.w - 56.0;
+    let linked = flags & flag::LINKED != 0;
+    let line1 = if linked { tr(S::GoogleLinked) } else { tr(S::OnlinePoints) };
+    text(line1, r.x + 42.0, r.y + 29.0, ui::fit(line1, 14.0, room), pal::WHITE);
+    let line2 = tr(S::RecoveryHint);
+    text(line2, r.x + 42.0, r.y + 49.0, ui::fit(line2, 13.0, room), ink::SOFT);
+
+    let in_view = |b: Rect| b.y >= area.y && b.bottom() <= area.bottom();
+    let button = |name: &str, b: Rect, text: &str, color: Color| -> bool {
+        if in_view(b) {
+            harness::target(name, b, scale);
+        }
+        ui::button(taps, b, text, color, Look::Ghost)
+    };
+    let half = (r.w - 16.0 * 2.0 - 10.0) / 2.0;
+    let row = r.y + 64.0;
+    if flags & flag::CODE != 0 && button("copy_code", Rect::new(r.x + 16.0, row, half, 44.0), tr(S::CopyCode), pal::CYAN) {
+        crate::sound::play(crate::sound::Sfx::Select);
+        act(Action::ShowCode);
+    }
+    if button("use_code", Rect::new(r.x + 26.0 + half, row, half, 44.0), tr(S::UseCode), pal::CYAN) {
+        crate::sound::play(crate::sound::Sfx::Select);
+        act(Action::EnterCode);
+    }
+    if flags & flag::GOOGLE != 0 {
+        let g = Rect::new(r.x + 16.0, row + 56.0, r.w - 32.0, 44.0);
+        let (name, label, action) = if linked { ("sign_out", tr(S::SignOut), Action::SignOut) } else { ("google", tr(S::GoogleSignIn), Action::Google) };
+        if button(name, g, label, ink::GOLD) {
+            crate::sound::play(crate::sound::Sfx::Select);
+            act(action);
+        }
+        let hint = tr(S::InAppHint);
+        text(hint, r.x + 16.0, g.bottom() + 24.0, ui::fit(hint, 12.0, r.w - 32.0), ink::SOFT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    /// A server that answers when told to.
+    #[derive(Default)]
+    struct World {
+        flags: u32,
+        changes: u32,
+        next: u32,
+        /// handle -> (method, path, body)
+        sent: Vec<(u32, Method, String, String)>,
+        answers: HashMap<u32, (i32, String)>,
+    }
+
+    struct FakeNet(Rc<RefCell<World>>);
+
+    impl Net for FakeNet {
+        fn flags(&self) -> u32 {
+            self.0.borrow().flags
+        }
+        fn changes(&self) -> u32 {
+            self.0.borrow().changes
+        }
+        fn call(&mut self, method: Method, path: &str, body: &str) -> u32 {
+            let mut w = self.0.borrow_mut();
+            w.next += 1;
+            let h = w.next;
+            w.sent.push((h, method, path.to_owned(), body.to_owned()));
+            h
+        }
+        fn poll(&self, handle: u32) -> i32 {
+            self.0.borrow().answers.get(&handle).map_or(0, |a| a.0)
+        }
+        fn read(&self, handle: u32) -> String {
+            self.0.borrow().answers.get(&handle).map_or(String::new(), |a| a.1.clone())
+        }
+        fn forget(&mut self, handle: u32) {
+            self.0.borrow_mut().answers.remove(&handle);
+        }
+    }
+
+    impl World {
+        /// Answers the last request to `path` that has no answer yet.
+        fn answer(&mut self, path: &str, status: i32, text: &str) {
+            let h = self
+                .sent
+                .iter()
+                .rev()
+                .find(|(h, _, p, _)| p == path && !self.answers.contains_key(h))
+                .map(|(h, ..)| *h)
+                .unwrap_or_else(|| panic!("no request to {path}"));
+            self.answers.insert(h, (status, text.to_owned()));
+        }
+        fn count(&self, path: &str) -> usize {
+            self.sent.iter().filter(|(_, _, p, _)| p == path).count()
+        }
+    }
+
+    const GAMES: [&str; 1] = ["online_test"];
+    const NOW: f64 = 20_780.0 * 86_400.0;
+
+    fn ledger(flags: u32) -> (OnlineLedger, Rc<RefCell<World>>) {
+        let world = Rc::new(RefCell::new(World { flags, ..World::default() }));
+        let l = OnlineLedger::with_net(Box::new(FakeNet(world.clone())), LocalLedger::load(NOW, &GAMES), NOW);
+        (l, world)
+    }
+
+    fn run(score: u32) -> Run {
+        Run { game: "online_test", score, won: false, new_best: false }
+    }
+
+    #[test]
+    fn without_a_server_it_is_the_local_ledger_and_sends_nothing() {
+        let (mut l, w) = ledger(0);
+        l.poll(NOW);
+        l.start("online_test");
+        let before = l.total().unwrap();
+        let id = l.submit(run(400));
+        l.poll(NOW + 1.0);
+        assert_eq!(l.earned(id), Earned::Done(10));
+        assert_eq!(l.total(), Some(before + 10));
+        assert!(l.is_local() && !l.busy());
+        assert_eq!(l.board(), Board::Off);
+        assert!(w.borrow().sent.is_empty());
+    }
+
+    #[test]
+    fn online_it_shows_the_servers_numbers_and_sends_runs_with_their_ticket() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        // Connecting: local numbers, labelled local.
+        assert!(l.is_local());
+        w.borrow_mut().answer("/v1/me", 200, "total=120\nweek=30\nruns=7\nnickname=Lan");
+        l.poll(NOW + 0.1);
+        assert!(!l.is_local());
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(120), Some(30), Some(7)));
+
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T123\ngame=online_test");
+        l.poll(NOW + 2.0);
+        l.poll(NOW + 45.1);
+        let id = l.submit(run(400));
+        assert_eq!(l.earned(id), Earned::Pending);
+        assert!(l.busy());
+        l.poll(NOW + 46.0);
+        let body = w.borrow().sent.iter().find(|(_, _, p, _)| p == "/v1/runs/T123/finish").map(|s| s.3.clone()).expect("finish sent");
+        assert_eq!(body, r#"{"score":400,"won":false,"seconds":45.0}"#);
+        w.borrow_mut().answer("/v1/runs/T123/finish", 200, "points=15\ntotal=135\nweek=45\nruns=8");
+        l.poll(NOW + 47.0);
+        assert_eq!(l.earned(id), Earned::Done(15));
+        assert_eq!(l.total(), Some(135));
+        assert_eq!(l.plays("online_test"), 1);
+        assert!(!l.busy());
+    }
+
+    #[test]
+    fn a_refused_run_or_a_missing_ticket_says_failed() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW);
+        l.start("online_test");
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T1");
+        l.poll(NOW + 1.0);
+        let refused = l.submit(run(999_999));
+        l.poll(NOW + 2.0);
+        w.borrow_mut().answer("/v1/runs/T1/finish", 422, "error=score_out_of_range");
+        l.poll(NOW + 3.0);
+        assert_eq!(l.earned(refused), Earned::Failed);
+        l.start("online_test");
+        w.borrow_mut().answer("/v1/runs", 429, "error=rate_limited");
+        l.poll(NOW + 4.0);
+        let limited = l.submit(run(10));
+        l.poll(NOW + 5.0);
+        assert_eq!(l.earned(limited), Earned::Failed);
+    }
+
+    #[test]
+    fn when_the_server_cannot_be_reached_points_stay_on_the_device() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        l.start("online_test");
+        let before = l.total().unwrap();
+        let id = l.submit(run(400));
+        assert_eq!(l.earned(id), Earned::Pending);
+        w.borrow_mut().answer("/v1/me", -1, "");
+        w.borrow_mut().answer("/v1/runs", -1, "");
+        l.poll(NOW + 1.0);
+        assert!(l.is_local());
+        assert_eq!(l.earned(id), Earned::Done(10));
+        assert_eq!(l.total(), Some(before + 10));
+        assert_eq!(l.board(), Board::Offline);
+        // It tries again a minute later, not every frame.
+        l.poll(NOW + 30.0);
+        assert_eq!(w.borrow().count("/v1/me"), 1);
+        l.poll(NOW + 62.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+        w.borrow_mut().answer("/v1/me", 200, "total=5\nweek=5\nruns=1");
+        l.poll(NOW + 63.0);
+        assert!(!l.is_local());
+    }
+
+    fn online(w: &Rc<RefCell<World>>, l: &mut OnlineLedger) {
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=100\nweek=10\nruns=3");
+        l.poll(NOW);
+        assert!(!l.is_local());
+    }
+
+    #[test]
+    fn a_server_that_drops_after_going_online_never_loses_the_run() {
+        for (ticket_status, finish_status) in [(201, -1), (201, 503), (-1, 0), (502, 0)] {
+            let (mut l, w) = ledger(flag::SERVER);
+            online(&w, &mut l);
+            let before = l.local.total().unwrap();
+            l.start("online_test");
+            w.borrow_mut().answer("/v1/runs", ticket_status, "ticket=T9");
+            l.poll(NOW + 1.0);
+            let id = l.submit(run(400));
+            l.poll(NOW + 2.0);
+            if finish_status != 0 {
+                w.borrow_mut().answer("/v1/runs/T9/finish", finish_status, "");
+                l.poll(NOW + 3.0);
+            }
+            assert_eq!(l.earned(id), Earned::Done(10), "ticket {ticket_status}, finish {finish_status}");
+            assert!(l.is_local(), "back to the device's numbers");
+            assert_eq!(l.local.total(), Some(before + 10));
+        }
+    }
+
+    #[test]
+    fn a_run_started_offline_and_ended_online_is_banked_on_the_device() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", -1, "");
+        l.poll(NOW);
+        assert!(l.is_local());
+        let before = l.local.total().unwrap();
+        l.start("online_test");
+        // The retry a minute later finds the server again, mid-run.
+        l.poll(NOW + 61.0);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW + 62.0);
+        assert!(!l.is_local());
+        let id = l.submit(run(400));
+        l.poll(NOW + 63.0);
+        assert_eq!(l.earned(id), Earned::Done(10));
+        assert_eq!(l.local.total(), Some(before + 10));
+        assert_eq!(w.borrow().count("/v1/runs"), 0, "no ticket was asked for offline");
+    }
+
+    #[test]
+    fn the_board_loads_when_asked_for_and_refreshes_after_a_run() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW);
+        l.poll(NOW + 1.0);
+        assert_eq!(w.borrow().count("/v1/leaderboard"), 0, "not fetched before the tab is shown");
+        assert_eq!(l.board(), Board::Loading);
+        l.poll(NOW + 2.0);
+        w.borrow_mut().answer(
+            "/v1/leaderboard",
+            200,
+            "week=2968\ntop.0.rank=1\ntop.0.nickname=Lan\ntop.0.points=90\ntop.0.total=900\ntop.0.me=false\n\
+             top.1.rank=2\ntop.1.nickname=Tiến Lê\ntop.1.points=40\ntop.1.total=41\ntop.1.me=true\nme.rank=2\nme.points=40",
+        );
+        l.poll(NOW + 3.0);
+        match l.board() {
+            Board::Ready { rows, me } => {
+                assert_eq!(rows.len(), 2);
+                assert_eq!(rows[1], BoardRow { rank: 2, name: "Tiến Lê".into(), points: 40, total: 41, me: true });
+                assert_eq!(me, Some((2, 40)));
+            }
+            other => panic!("{other:?}"),
+        }
+        // Fresh for 30 s.
+        l.poll(NOW + 10.0);
+        assert_eq!(w.borrow().count("/v1/leaderboard"), 1);
+        l.board();
+        l.poll(NOW + 40.0);
+        assert_eq!(w.borrow().count("/v1/leaderboard"), 2);
+    }
+
+    #[test]
+    fn another_account_on_the_device_reloads_everything() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=50\nweek=5\nruns=2");
+        l.poll(NOW);
+        assert_eq!(l.total(), Some(50));
+        w.borrow_mut().changes += 1;
+        l.poll(NOW + 1.0);
+        assert_eq!(l.total(), None);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+        w.borrow_mut().answer("/v1/me", 200, "total=700\nweek=0\nruns=40");
+        l.poll(NOW + 2.0);
+        assert_eq!(l.total(), Some(700));
+    }
+
+    #[test]
+    fn the_live_board_fits_the_width_and_rows_never_overlap() {
+        for width in [320.0, 390.0, 600.0, 1100.0] {
+            let l = board_layout(width, 47);
+            let all: Vec<Rect> = std::iter::once(l.podium).chain(std::iter::once(l.me)).chain(l.rows.iter().copied()).collect();
+            for r in &all {
+                assert!(r.x >= 0.0 && r.right() <= width + 0.5, "{width}: {r:?}");
+            }
+            for pair in all.windows(2) {
+                assert!(pair[0].bottom() <= pair[1].y, "{width}: {:?} overlaps {:?}", pair[0], pair[1]);
+            }
+            assert!(l.height >= l.rows.last().unwrap().bottom());
+            assert_eq!(board_height(width, 50), l.height);
+        }
+        // No rows below the podium for three players or fewer.
+        assert!(board_layout(390.0, 0).rows.is_empty());
+        assert_eq!(board_height(390.0, 2), board_layout(390.0, 0).height);
+    }
+
+    #[test]
+    fn the_account_card_has_room_for_its_buttons() {
+        // Two 44 px rows of buttons and the hint fit in the Google card.
+        assert!(account_card_height(flag::GOOGLE) >= 64.0 + 56.0 + 44.0 + 30.0);
+        assert!(account_card_height(0) >= 64.0 + 44.0 + 12.0);
+    }
+
+    #[test]
+    fn the_server_and_the_game_round_points_the_same_way() {
+        // server/src/games.ts keeps its own copy of the rule.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/server/src/games.ts");
+        let ts = std::fs::read_to_string(path).expect("server/src/games.ts");
+        for (name, value) in [("MAX_FROM_SCORE", points::MAX_FROM_SCORE), ("WIN_BONUS", points::WIN_BONUS), ("BEST_BONUS", points::BEST_BONUS)] {
+            assert!(ts.contains(&format!("export const {name} = {value};")), "{name} differs in server/src/games.ts");
+        }
+        // Every game in the hub has its limits on the server.
+        for game in crate::games::all() {
+            assert!(ts.contains(&format!("  {}: {{", game.id())), "{} has no limits in server/src/games.ts", game.id());
+        }
+    }
+
+    #[test]
+    fn the_page_and_the_server_name_the_same_google_client() {
+        let js = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/arcade_net.js")).expect("web/arcade_net.js");
+        let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/server/wrangler.toml")).expect("server/wrangler.toml");
+        let pick = |text: &str, start: &str| -> String {
+            let at = text.find(start).unwrap_or_else(|| panic!("{start}")) + start.len();
+            text[at..].split('"').next().unwrap().to_owned()
+        };
+        let page = pick(&js, "var GOOGLE_CLIENT_ID = \"");
+        assert_eq!(page, pick(&toml, "GOOGLE_CLIENT_ID = \""));
+        assert!(page.is_empty() || page.ends_with(".apps.googleusercontent.com"), "{page}");
+    }
+
+    #[test]
+    fn the_server_cleans_nicknames_with_the_same_letters() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/server/src/names.ts");
+        let ts = std::fs::read_to_string(path).expect("server/src/names.ts");
+        let start = ts.find("export const NAME_LETTERS =\n  \"").expect("NAME_LETTERS in names.ts") + "export const NAME_LETTERS =\n  \"".len();
+        let len = ts[start..].find('"').expect("closing quote");
+        assert_eq!(&ts[start..start + len], crate::common::NAME_LETTERS);
+        assert!(ts.contains(&format!("export const NICKNAME_MAX = {};", crate::common::NICKNAME_MAX)));
+    }
+}
