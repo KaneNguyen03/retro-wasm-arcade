@@ -54,6 +54,9 @@ export const LIMITS = {
   deviceKeys: 5,
   /** Per IP address and hour. */
   accountsPerIpHour: 20,
+  /** New guest accounts per address and day (a classroom, and some slack):
+   *  with the hands cap per account, what bounds one address at the tables. */
+  accountsPerIpDay: 50,
   recoveriesPerIpHour: 10,
   writesPerIpHour: 1_200,
   /** Per IP address and minute, for reads; kept per Worker instance only. */
@@ -203,10 +206,12 @@ async function overIpLimit(env: Env, req: Request, kind: string, max: number, no
   return !!row && row.count >= max;
 }
 
-/** Counts one request against a per-IP hourly limit; throws 429 past it. */
-async function limitIp(env: Env, req: Request, kind: string, max: number, now: number): Promise<void> {
+/** Counts one request against a per-IP limit (hourly, or per `windowMs`); throws 429 past it. */
+async function limitIp(env: Env, req: Request, kind: string, max: number, now: number, windowMs = HOUR_MS): Promise<void> {
   const ipHash = (await sha256((await ipSalt(env.DB)) + clientIp(req))).slice(0, 32);
-  const window = Math.floor(now / HOUR_MS);
+  // Windows are numbered in hours (a day's window is the hour it starts),
+  // so the daily clean-up keeps any window less than a day old.
+  const window = Math.floor(now / windowMs) * (windowMs / HOUR_MS);
   const row = await env.DB.prepare(
     `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
      ON CONFLICT(key) DO UPDATE SET
@@ -328,6 +333,7 @@ async function addDeviceKey(env: Env, accountId: string, now: number): Promise<s
 
 async function createAccount(env: Env, req: Request, now: number): Promise<Response> {
   await limitIp(env, req, "account", LIMITS.accountsPerIpHour, now);
+  await limitIp(env, req, "account_day", LIMITS.accountsPerIpDay, now, 24 * HOUR_MS);
   const id = newId();
   const recovery = newRecoveryCode();
   await env.DB.prepare("INSERT INTO accounts (id, recovery_hash, created_at) VALUES (?, ?, ?)")
@@ -778,6 +784,32 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
 
 // --- Online tables -------------------------------------------------------------
 
+/** The table_hands key counting every hand dealt at every table. */
+const ALL_TABLES = "all";
+
+/**
+ * The address key the tables count hands by: the IPv4 address, or the /56 of
+ * an IPv6 address (a home or phone usually holds a /56 or a /64), hashed with
+ * a salt made fresh each day. The daily clean-up deletes old salts with the
+ * day's counts, so a key from an earlier day cannot be turned back into an
+ * address (docs/backend.md: address hashes are kept a day).
+ */
+export function tableAddress(req: Request): string {
+  const ip = clientIp(req);
+  const m = /^(.*)::\/64$/.exec(ip);
+  if (!m) return ip;
+  const groups = m[1].split(":");
+  groups[3] = (parseInt(groups[3] || "0", 16) & 0xff00).toString(16);
+  return groups.join(":") + "::/56";
+}
+
+async function tableAddressKey(env: Env, req: Request, now: number): Promise<string> {
+  const key = `tables_salt:${dayOf(now)}`;
+  await env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").bind(key, newId() + newId()).run();
+  const row = await env.DB.prepare("SELECT value FROM meta WHERE key = ?").bind(key).first<{ value: string }>();
+  return (await sha256((row ? row.value : "") + tableAddress(req))).slice(0, 32);
+}
+
 /** Asks a table to seat (or re-seat) the account; the answer carries a one-use socket ticket. */
 async function admit(env: Env, a: AdmitRequest): Promise<{ status: number; data: Record<string, unknown> }> {
   const stub = env.TABLES.get(env.TABLES.idFromName(a.table));
@@ -814,12 +846,17 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   // and the address's salted hash (IPv6 by /64; never the address) for the
   // daily hands cap per address.
   const keyHash = await sha256(bearer(req));
-  const ipKey = (await sha256((await ipSalt(env.DB)) + clientIp(req))).slice(0, 32);
-  // Past the day's hands (account or address): no new seat today.
+  const ipKey = await tableAddressKey(env, req, now);
+  // Past the day's hands (account, address, or all tables): no new seat today.
   const hands = (
-    await env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account.id, `ip:${ipKey}`).all<{ account_id: string; hands: number }>()
+    await env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?, ?)")
+      .bind(dayOf(now), account.id, `ip:${ipKey}`, ALL_TABLES)
+      .all<{ account_id: string; hands: number }>()
   ).results;
-  if (hands.some((h) => h.hands >= (h.account_id === account.id ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
+  if (hands.some((h) => h.account_id === ALL_TABLES && h.hands >= TABLE_LIMITS.handsAllTablesDay)) {
+    throw new HttpError(429, "tables_full", "the tables are full for today");
+  }
+  if (hands.some((h) => h.account_id !== ALL_TABLES && h.hands >= (h.account_id === account.id ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
     throw new HttpError(429, "daily_hands", "that is all the hands for today");
   }
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
@@ -895,6 +932,10 @@ export async function cleanUp(env: Env, now: number): Promise<void> {
     // ledger rows stay: the ledger is the record).
     env.DB.prepare("DELETE FROM coin_claims WHERE day < ?").bind(dayOf(now) - 7),
     env.DB.prepare("DELETE FROM coin_hands WHERE settles = 1 AND created_at < ?").bind(now - 30 * 24 * HOUR_MS),
+    // The tables' daily counts and the salts of their address keys, past a
+    // day: an old address key can then never be matched to an address.
+    env.DB.prepare("DELETE FROM table_hands WHERE day < ?").bind(dayOf(now) - 1),
+    env.DB.prepare("DELETE FROM meta WHERE key LIKE 'tables_salt:%' AND CAST(substr(key, 13) AS INTEGER) < ?").bind(dayOf(now) - 1),
   ]);
 }
 

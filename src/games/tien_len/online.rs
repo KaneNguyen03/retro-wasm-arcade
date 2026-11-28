@@ -91,6 +91,7 @@ fn error_text(code: &str) -> &'static str {
         "too_many_rooms" => S::TlErrTooManyRooms,
         "table_closed" | "too_many_messages" => S::TlErrClosed,
         "daily_hands" => S::TlErrDailyHands,
+        "tables_full" => S::TlErrTablesFull,
         "signed_out" | "key_revoked" => S::TlErrSeatLost,
         _ => S::TlErrOther,
     })

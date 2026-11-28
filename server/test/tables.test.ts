@@ -3,7 +3,8 @@
 // over the WebSocket. docs/online-tables.md describes what is tested here.
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { call } from "./helpers";
+import { call, HOUR } from "./helpers";
+import { cleanUp, tableAddress } from "../src/index";
 import { CLOCK } from "../src/tables/config";
 import { Hand } from "../src/tables/rules";
 import { advance, coins, inside, NOW, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
@@ -905,10 +906,12 @@ describe("re-check fixes", () => {
     expect(Date.now() - started).toBeLessThan(800);
   });
 
-  it("one address past 200 hands today gets no new seat, and its players are not dealt in", async () => {
+  it("one address past 1,000 hands today gets no new seat, and its players are not dealt in", async () => {
     const [a, b] = [await Player.make(), await Player.make()];
     const ip = "198.51.100.250";
-    const r = await call("POST", "/v1/tables/rooms", { key: a.key, body: { room: "beginner" }, now: NOW, ip });
+    // The real clock here: the table counts by the day of its own clock, and
+    // address keys are salted per day.
+    const r = await call("POST", "/v1/tables/rooms", { key: a.key, body: { room: "beginner" }, now: Date.now(), ip });
     expect(r.status).toBe(200);
     a.table = r.data.table;
     await a.connect(r.data.ticket);
@@ -917,7 +920,7 @@ describe("re-check fixes", () => {
     const ipKey = await inside(a.table, (t) => t.state!.seats.find((x) => x.kind === "human")!.ipKey);
     expect(ipKey).toMatch(/^[0-9a-f]{32}$/);
     const day = Math.floor((Date.now() + 7 * 3_600_000) / 86_400_000);
-    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 200)").bind(`ip:${ipKey}`, day).run();
+    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1000)").bind(`ip:${ipKey}`, day).run();
     a.send({ t: "start" });
     await settle(60);
     expect(a.closedWith).toBe(4005);
@@ -928,5 +931,115 @@ describe("re-check fixes", () => {
     const join = await call("POST", `/v1/tables/rooms`, { key: b.key, body: { room: "beginner" }, now: Date.now(), ip });
     expect(join.status).toBe(429);
     expect(join.data.error).toBe("daily_hands");
+  });
+});
+
+describe("last lows and privacy (re-checks at 5c40c5b)", () => {
+  it("a run of bot moves saves first, so the move before it survives an eviction", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(p.table);
+    let pending: (() => void) | null = null;
+    await inside(p.table, (t: any) => {
+      t.later = (ms: number, f: () => void) => {
+        t.clockSkew += ms;
+        pending = f;
+      };
+    });
+    p.send({ t: "start" });
+    await settle();
+    for (let i = 0; i < 40 && !pending; i++) {
+      if (!(await p.act())) await advance(p.table, 1_000);
+    }
+    expect(pending).not.toBeNull();
+    const [mem, stored] = await inside(p.table, async (t: any) => [t.state.hand.moves.length, (await t.ctx.storage.get("state")).hand.moves.length]);
+    expect(stored).toBe(mem);
+  });
+
+  it("only alarms that do nothing count for the safety net", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(p.table);
+    p.send({ t: "start" });
+    await settle();
+    // Away: every turn of this player is a 1.5 s alarm with a move.
+    await inside(p.table, (t: any) => {
+      t.state.seats[p.state.you].timeouts = 2;
+      t.alarmRuns = { minute: Math.floor(Date.now() / 60_000), n: 0 };
+    });
+    for (let i = 0; i < 40; i++) await advance(p.table, 2_000);
+    const n = await inside(p.table, (t: any) => t.alarmRuns.n);
+    expect(n).toBeLessThan(30);
+    // An alarm with nothing to do, past the limit: the next one waits a minute.
+    await inside(p.table, (t: any) => {
+      t.alarmRuns = { minute: Math.floor(Date.now() / 60_000), n: 31 };
+      t.lastAlarm = undefined;
+    });
+    p.close();
+    await settle();
+    const at = await inside(p.table, (t: any) => t.ctx.storage.getAlarm());
+    expect(at === null || at >= Date.now() + 55_000).toBe(true);
+  });
+
+  it("an error in a timer-driven bot move is caught and logged, not left unhandled", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(p.table);
+    await inside(p.table, (t: any) => {
+      const tick = t.tick.bind(t);
+      t.tick = (chain = 0) => (chain > 0 ? Promise.reject(new Error("boom")) : tick(chain));
+    });
+    p.send({ t: "start" });
+    await settle();
+    for (let i = 0; i < 20; i++) {
+      if (!(await p.act())) await advance(p.table, 1_000);
+    }
+    // Reaching here without an unhandled rejection is the test (vitest fails on one).
+    expect(true).toBe(true);
+  });
+
+  it("50 new guest accounts per address a day", async () => {
+    const ip = "192.0.2.77";
+    const base = NOW - 10 * HOUR;
+    for (let h = 0; h < 3; h++) {
+      for (let i = 0; i < (h < 2 ? 20 : 10); i++) {
+        const r = await call("POST", "/v1/accounts", { now: base + h * HOUR + i * 1000, ip });
+        expect(r.status).toBe(201);
+      }
+    }
+    expect((await call("POST", "/v1/accounts", { now: base + 3 * HOUR, ip })).status).toBe(429);
+  });
+
+  it("past the day's hands at all tables, nobody gets a seat (the free plan's writes are shared)", async () => {
+    const p = await Player.make();
+    const day = Math.floor((NOW + 7 * 3_600_000) / 86_400_000);
+    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES ('all', ?, 1100) ON CONFLICT(account_id, day) DO UPDATE SET hands = 1100").bind(day).run();
+    const r = await p.join("/v1/tables/rooms", { room: "beginner" });
+    expect(r.status).toBe(429);
+    expect(r.data.error).toBe("tables_full");
+    await env.DB.prepare("DELETE FROM table_hands WHERE account_id = 'all'").run();
+  });
+
+  it("address keys use a salt of the day; the clean-up deletes old counts and salts (privacy)", async () => {
+    const today = Math.floor((NOW + 7 * 3_600_000) / 86_400_000);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES ('ip:old', ?, 5)").bind(today - 3),
+      env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES ('ip:new', ?, 5)").bind(today),
+      env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, 'x')").bind(`tables_salt:${today - 3}`),
+      env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, 'y')").bind(`tables_salt:${today}`),
+    ]);
+    await cleanUp(env as any, NOW);
+    const hands = (await env.DB.prepare("SELECT account_id FROM table_hands WHERE account_id IN ('ip:old', 'ip:new')").all<{ account_id: string }>()).results.map((r) => r.account_id);
+    expect(hands).toEqual(["ip:new"]);
+    const salts = (await env.DB.prepare("SELECT key FROM meta WHERE key LIKE 'tables_salt:%'").all<{ key: string }>()).results.map((r) => r.key);
+    expect(salts).not.toContain(`tables_salt:${today - 3}`);
+    expect(salts).toContain(`tables_salt:${today}`);
+  });
+
+  it("IPv6 addresses count by their /56 for the hands cap", () => {
+    const req = (ip: string) => new Request("http://x/", { headers: { "cf-connecting-ip": ip } });
+    expect(tableAddress(req("2001:db8:aa:1100::1"))).toBe(tableAddress(req("2001:db8:aa:11ff:5::9")));
+    expect(tableAddress(req("2001:db8:aa:1100::1"))).not.toBe(tableAddress(req("2001:db8:aa:1200::1")));
+    expect(tableAddress(req("203.0.113.9"))).toBe("203.0.113.9");
   });
 });

@@ -256,9 +256,12 @@ between people who talk; the caps above bound what collusion can move.
 | Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |
 | Room codes | 8 characters from 31 (no 0 O 1 I L), about 2^39.6; one address finding one of a hundred open rooms takes millions of years |
 | WebSocket | 12 messages per 10 s, 5 refused, 512 bytes each; one reaction per 2.5 s |
-| Storage writes | only when the state changed; runs of up to 6 bot moves go by short timers, outside the event queue, with one save and one alarm per run (a hand of about 55 moves costs about 80 writes, 116 before); non-move actions 30 a minute per table; alarms never in the past, and past 30 runs in a minute the next waits a minute |
+| Storage writes | only when the state changed; runs of up to 6 bot moves go by short timers, outside the event queue, with a save when a run starts and one fallback alarm per run (a hand of about 55 moves costs about 80 writes, 116 before); non-move actions 30 a minute per table; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |
+| Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no seat (429 `daily_hands`) and is closed out at the deal (4005) |
-| Hands per address | 200 a day for all players from one address (its salted hash, IPv6 by /64): a class sharing a school's address, and at most about 16,000 of the free plan's 100,000 writes a day from one address. No hand is dealt to bots alone |
+| Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
+| Hands at all tables | 1,100 a day together: at about 80 storage writes a hand that is 88,000 of the free plan's 100,000 a day, so the tables never run the account out of writes; past it, joins answer `tables_full` ("the tables are full for today") |
+| New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests
 

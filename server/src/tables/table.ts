@@ -536,10 +536,16 @@ export class CardTable extends DurableObject<Env> {
     // The alarm that just ran is gone: the next one must be set even if it is
     // at the same time as before.
     this.lastAlarm = undefined;
-    const minute = Math.floor(Date.now() / 60_000);
-    if (this.alarmRuns.minute !== minute) this.alarmRuns = { minute, n: 0 };
-    this.alarmRuns.n += 1;
-    return this.exclusive(() => this.tick());
+    return this.exclusive(async () => {
+      await this.tick();
+      // Only alarms that found nothing to do count for the safety net: the
+      // 1.5 s turns of away or offline players are real moves.
+      if (!this.lastTickMoved) {
+        const minute = Math.floor(Date.now() / 60_000);
+        if (this.alarmRuns.minute !== minute) this.alarmRuns = { minute, n: 0 };
+        this.alarmRuns.n += 1;
+      }
+    });
   }
 
   // --- The state machine ---------------------------------------------------
@@ -571,6 +577,7 @@ export class CardTable extends DurableObject<Env> {
     if (!s) return;
     // Whether this run made a move (only then does it go on by timer).
     let moved = false;
+    this.lastTickMoved = false;
     for (let guard = 0; guard < 200; guard++) {
       const now = this.now();
       if (s.phase === "closed") break;
@@ -613,9 +620,15 @@ export class CardTable extends DurableObject<Env> {
           // of CHAIN_MOVES.
           if (s.seats[turn].kind === "bot" && chain < CHAIN_MOVES && moved) {
             this.broadcast();
-            // One fallback alarm for the whole run, set when it starts.
-            if (chain === 0) await this.fallbackAlarm(due + CHAIN_MOVES * CLOCK.bot);
-            this.later(due - now, () => this.exclusive(() => this.tick(chain + 1)));
+            // When the run starts: save (the player's move just before it
+            // must survive an eviction) and set one fallback alarm for the run.
+            if (chain === 0) {
+              await this.save();
+              await this.fallbackAlarm(due + CHAIN_MOVES * CLOCK.bot);
+            }
+            this.later(due - now, () => {
+              this.exclusive(() => this.tick(chain + 1)).catch((e) => console.error("bot run failed", e instanceof Error ? e.message : String(e)));
+            });
             return;
           }
           break;
@@ -629,6 +642,7 @@ export class CardTable extends DurableObject<Env> {
           await this.abort("rules_error");
         }
         moved = true;
+        this.lastTickMoved = true;
         continue;
       }
       if (s.phase === "results") {
@@ -996,8 +1010,9 @@ export class CardTable extends DurableObject<Env> {
   later: (ms: number, f: () => void) => void = (ms, f) => {
     setTimeout(f, ms);
   };
-  /** Alarm runs this minute, for the safety net in schedule(). */
-  private alarmRuns = { minute: 0, n: 0 };
+  /** Alarm runs this minute that made no move, for the safety net in schedule(). */
+  alarmRuns = { minute: 0, n: 0 };
+  private lastTickMoved = false;
 
   /** An alarm a little after a timer-driven bot move, in case the object is evicted before it. */
   private async fallbackAlarm(due: number): Promise<void> {
@@ -1023,7 +1038,7 @@ export class CardTable extends DurableObject<Env> {
   private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<Set<string>> {
     if (players.length === 0) return new Set();
     const day = dayOf(now);
-    const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`))];
+    const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`)), "all"];
     const rows = await this.env.DB.batch(
       keys.map((k) =>
         this.env.DB.prepare(
@@ -1037,6 +1052,12 @@ export class CardTable extends DurableObject<Env> {
       if (row) count.set(row.account_id, row.hands);
     }
     const over = new Set<string>();
+    // Every table together: past the day's budget nobody is dealt in (the
+    // free plan's storage writes are shared by the whole account).
+    if ((count.get("all") ?? 0) > TABLE_LIMITS.handsAllTablesDay) {
+      for (const p of players) over.add(p.account);
+      return over;
+    }
     for (const p of players) {
       if ((count.get(p.account) ?? 0) > TABLE_LIMITS.handsPerAccountDay) over.add(p.account);
       if (p.ip && (count.get(`ip:${p.ip}`) ?? 0) > TABLE_LIMITS.handsPerAddressDay) over.add(p.account);
