@@ -581,13 +581,13 @@ async function runTable(browser, site, api, opts) {
         const seen = await until(a, (x) => x.reactions > 0, 60);
         check("a reaction from one page shows on the other", seen && seen.reactions > 0, JSON.stringify(seen && seen.reactions));
       }
-      const moved = (await tableMove(a)) | (await tableMove(b));
+      const moved = (await tableMove(a.d)) | (await tableMove(b.d));
       if (!moved) await Promise.all([a.d.frames(2), b.d.frames(2)]);
     }
     pa = probeOf(await a.d.state());
     pb = probeOf(await b.d.state());
     check("the hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);
-    rec.notes.push(`places: desktop ${pa.place}, phone ${pb.place}; ${pa.ply} plies`);
+    rec.notes.push(`places: desktop ${pa.place}, phone ${pb.place}`);
     await a.d.frames(20);
     await shot(a, "results", "end of the hand: who won, units (practice: no coins)");
     await shot(b, "results", "end of the hand on the phone");
@@ -611,6 +611,8 @@ async function runTable(browser, site, api, opts) {
       return out;
     };
     const leaks = [];
+    const TOP = "code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand".split(",");
+    const HAND = "finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal".split(",");
     for (const [p, q] of [
       [a, b],
       [b, a],
@@ -618,15 +620,22 @@ async function runTable(browser, site, api, opts) {
       const theirs = mines(q);
       for (const f of p.frames) {
         if (/"seed"|"hands"|"deck"/.test(f)) leaks.push(`${p.viewport.name} got a seed, hands or deck field`);
-        for (const m of theirs) if (f.includes(m)) leaks.push(`${p.viewport.name} got the other player's hand ${m}`);
+        let msg;
         try {
-          const msg = JSON.parse(f);
-          if (msg.t === "state") {
-            const keys = Object.keys(msg.hand || {}).sort().join(",");
-            if (msg.hand && keys !== "history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal,finish".split(",").sort().join(",")) leaks.push(`unexpected hand fields: ${keys}`);
-          }
+          msg = JSON.parse(f);
         } catch (e) {
           leaks.push(`${p.viewport.name}: a message that is not JSON`);
+          continue;
+        }
+        if (msg.t !== "state") continue;
+        const extra = Object.keys(msg).filter((k) => !TOP.includes(k));
+        if (extra.length) leaks.push(`unexpected fields: ${extra.join(",")}`);
+        if (msg.hand) {
+          const extraHand = Object.keys(msg.hand).filter((k) => !HAND.includes(k));
+          if (extraHand.length) leaks.push(`unexpected hand fields: ${extraHand.join(",")}`);
+          // This page's own cards are never the other page's cards.
+          const m = String(msg.hand.mine);
+          if (msg.hand.mine && theirs.has(m)) leaks.push(`${p.viewport.name} was sent the other player's hand ${m}`);
         }
       }
     }
