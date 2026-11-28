@@ -9,7 +9,9 @@
 #      may smuggle an asset into src/ or web/.
 #      Rust may embed files (include_bytes!, include_str!) only from those
 #      two folders, by a plain string literal.
-#   2. No secrets: no line that looks like a key, token or password.
+#   2. No secrets: no line that looks like a key, token or password, and no
+#      file that holds secrets by convention (.env, .dev.vars, a private key
+#      or keystore). scripts/security.sh adds gitleaks when it is installed.
 #
 # Scans every file git would commit: tracked files, plus new files that are
 # not ignored. Paths are read NUL-separated and unquoted, so names with
@@ -155,13 +157,34 @@ AWS access key	AKIA[0-9A-Z]{16}
 GitHub token	(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})
 Slack token	xox[baprs]-[A-Za-z0-9-]{10,}
 API key	sk-[A-Za-z0-9_-]{24,}
+Google API key	AIza[0-9A-Za-z_-]{35}
+Google OAuth client secret	GOCSPX-[A-Za-z0-9_-]{20,}
+Stripe key	[rs]k_(live|test)_[A-Za-z0-9]{20,}
+npm token	npm_[A-Za-z0-9]{36}
+JSON Web Token	eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}
+private JSON Web Key	"(d|p|q|dp|dq|qi)"[[:space:]]*:[[:space:]]*"[A-Za-z0-9_-]{40,}"
+URL with a password in it	[a-z][a-z0-9+.-]*://[^/[:space:]:@"']+:[^/[:space:]@"']{6,}@
+arcade device key	nak_[A-Za-z0-9_-]{43}
 key, token or password written into a file	(token|secret|passw(or)?d|api[_-]?key|account[_-]?id|credential|auth)[A-Za-z0-9_]*["']?[[:space:]]*[:=][[:space:]]*["']?[A-Za-z0-9+/_-]{24,}
 PATTERNS_END
 )"
-# Lockfiles hold checksums, gl.js is vendored; neither is written here.
+# Files that hold secrets by convention: Wrangler's .dev.vars (local Worker
+# secrets), .env files, private keys and keystores. An example file
+# (.env.example, .dev.vars.example) with no values is fine.
+secret_files=()
+for f in "${FILES[@]}"; do
+  name="${f##*/}"
+  imatch "$name" '\.(example|sample|template)$' && continue
+  if imatch "$name" '^(\.env(\..*)?|\.dev\.vars(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|key|p12|pfx|jks|keystore))$'; then
+    secret_files+=("$f")
+  fi
+done
+report "files that hold secrets by convention (keep them out of git; secrets go in environment variables or Jenkins credentials):" ${secret_files[@]+"${secret_files[@]}"}
+
+# Every file, lockfiles and vendored code included: a token can hide in a
+# lockfile's resolved URL.
 scanned=()
 for f in "${FILES[@]}"; do
-  [[ "$f" == Cargo.lock || "$f" == *package-lock.json || "$f" == web/gl.js ]] && continue
   [[ -f "$f" ]] && scanned+=("$f")
 done
 while IFS=$'\t' read -r kind regex; do

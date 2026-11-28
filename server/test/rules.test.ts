@@ -15,7 +15,7 @@ interface Recorded {
   starter: number;
   levels: number[];
   start: number;
-  moves: [number, number, number, number, number, number][];
+  moves: [number, number, number, number, number, number, number][];
   end: Record<string, unknown>;
 }
 
@@ -53,7 +53,7 @@ describe("rules in wasm", () => {
       const seed = BigInt(rec.seed);
       const hand = new Hand(seed, rec.starter);
       expect(fnv(hand.viewText())).toBe(rec.start);
-      rec.moves.forEach(([seat, move, out, probe, verdict, after], ply) => {
+      rec.moves.forEach(([seat, move, out, probe, verdict, after, seen], ply) => {
         const got = hand.check(seat, probe);
         expect(got === null ? 0 : REFUSAL_CODES[got]).toBe(verdict);
         if (got !== null) refusals += 1;
@@ -62,6 +62,8 @@ describe("rules in wasm", () => {
         expect(r.ok).toBe(true);
         if (r.ok) expect(r.outcome).toEqual(decodeOutcome(out));
         expect(fnv(hand.viewText())).toBe(after);
+        // What one seat may see: the crate's SeatView, byte for byte.
+        expect(fnv(hand.seatViewText(ply % 4))).toBe(seen);
         moves += 1;
       });
       const end = hand.view();
@@ -87,6 +89,14 @@ describe("rules in wasm", () => {
     expect(hand.apply(seat, 2 ** 53)).toEqual({ ok: false, refusal: "bad_input" });
     expect(hand.apply(9, PASS)).toEqual({ ok: false, refusal: "bad_input" });
     expect(hand.viewText()).toBe(before);
+    // A seat's view holds its own hand and only counts of the others.
+    for (let s = 0; s < 4; s++) {
+      const sv = hand.seatView(s);
+      expect(sv.hand).toBe(v.hands[s]);
+      expect(sv.cardsLeft).toEqual([13, 13, 13, 13]);
+      const text = hand.seatViewText(s);
+      for (let o = 0; o < 4; o++) if (o !== s) expect(text).not.toContain(String(v.hands[o]));
+    }
     // Legal moves are what check accepts.
     for (const m of hand.legal(seat)) expect(hand.check(seat, m)).toBeNull();
     hand.free();

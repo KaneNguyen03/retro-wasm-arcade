@@ -12,7 +12,7 @@ import cardsWasm from "./cards.wasm";
 export const PASS = -1;
 
 /** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
-const ABI = 1;
+const ABI = 2;
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -25,6 +25,7 @@ interface Exports {
   tl_bot(h: number, level: number, seedHi: number, seedLo: number): number;
   tl_view(h: number): number;
   tl_legal(h: number, seat: number): number;
+  tl_seat_view(h: number, seat: number): number;
 }
 
 let instance: Exports | null = null;
@@ -96,6 +97,22 @@ export interface View {
   settlement: number[] | null;
 }
 
+/** What one seat may see: the crate's SeatView (Table::view), nothing more. */
+export interface SeatView {
+  seat: number;
+  hand: number;
+  cardsLeft: number[];
+  turn: number;
+  trick: { cards: number; by: number; kind: string; len: number; top: number } | null;
+  passed: boolean[];
+  finish: number[];
+  mustInclude: number | null;
+  played: number;
+  history: [number, number][];
+  instant: { seat: number; kind: string } | null;
+  over: boolean;
+}
+
 /** Splits a 64-bit seed (a decimal string) into its two 32-bit halves. */
 export function seedHalves(seed: bigint): [number, number] {
   const s = BigInt.asUintN(64, seed);
@@ -155,6 +172,17 @@ export class Hand {
   viewText(): string {
     const n = rules().tl_view(this.h);
     if (n === 0) throw new Error("no table");
+    return readOut(n);
+  }
+
+  /** What `seat` may see, exactly as the crate's `Table::view` gives it. */
+  seatView(seat: number): SeatView {
+    return JSON.parse(this.seatViewText(seat)) as SeatView;
+  }
+
+  seatViewText(seat: number): string {
+    const n = rules().tl_seat_view(this.h, seat);
+    if (n === 0) throw new Error("no table or seat");
     return readOut(n);
   }
 

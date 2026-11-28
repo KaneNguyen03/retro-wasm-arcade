@@ -234,6 +234,7 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
         plays: h.ply,
         chain: None,
         chops: [0; SEATS],
+        history: Vec::new(),
     }
 }
 
@@ -854,6 +855,7 @@ impl TienLen {
             tr(match n {
                 Note::PickFirst => S::TlPickFirst,
                 Note::NothingBeats => S::TlNothingBeats,
+                Note::KeepCards => S::TlKeepCards,
                 Note::PlayedForYou => S::TlPlayedForYou,
                 Note::OnlineSoon => S::TlOnlineSoonNote,
                 Note::Refused(Refusal::NotACombination) => S::TlNotCombo,

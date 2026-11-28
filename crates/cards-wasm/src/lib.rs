@@ -21,13 +21,13 @@
 
 use cards::bot::{self, Level};
 use cards::card::deal;
-use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, Table, HAND, SEATS};
+use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, SeatView, Table, HAND, SEATS};
 use cards::{CardSet, Game, Rng};
 use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `rules.ts` checks it.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
@@ -211,6 +211,43 @@ pub fn view_json(t: &Table) -> String {
     o
 }
 
+/// What one seat may see, as JSON: exactly the crate's [`SeatView`]
+/// (`Table::view`), the only thing about a hand the server sends a player:
+/// its own hand, everyone's card count, the table, the moves so far. Never
+/// another hand.
+pub fn seat_view_json(v: &SeatView) -> String {
+    let mut o = String::with_capacity(512);
+    let _ = write!(o, "{{\"seat\":{},\"hand\":{},\"cardsLeft\":", v.seat, v.hand.0);
+    list(&mut o, v.cards_left);
+    let _ = write!(o, ",\"turn\":{},\"trick\":", v.turn);
+    match v.trick {
+        Some(tr) => {
+            let _ = write!(o, "{{\"cards\":{},\"by\":{},\"kind\":\"{}\",\"len\":{},\"top\":{}}}", tr.cards.0, tr.by, kind_name(tr.combo.kind), tr.combo.len, tr.combo.top.0);
+        }
+        None => o.push_str("null"),
+    }
+    o.push_str(",\"passed\":");
+    list(&mut o, v.passed);
+    o.push_str(",\"finish\":");
+    list(&mut o, v.finish.iter());
+    match v.must_include {
+        Some(c) => {
+            let _ = write!(o, ",\"mustInclude\":{}", c.0);
+        }
+        None => o.push_str(",\"mustInclude\":null"),
+    }
+    let _ = write!(o, ",\"played\":{},\"history\":", v.played.0);
+    list(&mut o, v.history.iter().map(|&(s, m)| format!("[{s},{}]", move_value(m))));
+    match v.instant {
+        Some((s, i)) => {
+            let _ = write!(o, ",\"instant\":{{\"seat\":{},\"kind\":\"{}\"}}", s, instant_name(i));
+        }
+        None => o.push_str(",\"instant\":null"),
+    }
+    let _ = write!(o, ",\"over\":{}}}", v.over);
+    o
+}
+
 // --- The exported interface -------------------------------------------------
 
 #[no_mangle]
@@ -295,6 +332,16 @@ pub extern "C" fn tl_bot(h: u32, level: u32, seed_hi: u32, seed_lo: u32) -> f64 
 #[no_mangle]
 pub extern "C" fn tl_view(h: u32) -> u32 {
     with_table(h, |t| view_json(t)).map_or(0, set_out)
+}
+
+/// What `seat` may see ([`seat_view_json`]) in the output buffer; returns
+/// its length, 0 for no table or a bad seat.
+#[no_mangle]
+pub extern "C" fn tl_seat_view(h: u32, seat: u32) -> u32 {
+    if seat >= SEATS as u32 {
+        return 0;
+    }
+    with_table(h, |t| seat_view_json(&t.view(seat as u8))).map_or(0, set_out)
 }
 
 /// The legal moves of `seat` as a JSON list of card masks (-1 a pass) in
@@ -391,7 +438,8 @@ pub mod parity {
     /// `hands` hands; for each: the seed, the starter, the bot levels by
     /// seat, and per move `[seat, move, outcome, probe, probe's verdict,
     /// fnv of the state after]`, where the probe is a random subset of the
-    /// mover's hand checked before the move; then the final state in full.
+    /// mover's hand checked before the move, then the fnv of what seat
+    /// `ply % 4` may see after it; then the final state in full.
     pub fn fixture(hands: u64) -> String {
         let mut o = String::from("[\n");
         for k in 0..hands {
@@ -424,7 +472,8 @@ pub mod parity {
                 if ply > 0 {
                     o.push(',');
                 }
-                let _ = write!(o, "[{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)));
+                let watcher = (ply % SEATS as u64) as u8;
+                let _ = write!(o, "[{},{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)), fnv(&seat_view_json(&t.view(watcher))));
                 ply += 1;
             }
             let _ = writeln!(o, "],\"end\":{}}}{}", view_json(&t), if k + 1 < hands { "," } else { "" });

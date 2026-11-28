@@ -39,7 +39,14 @@ pub fn choose(t: &Table, seat: u8, level: Level, rng: &mut Rng) -> Move {
     let pick = match level {
         Level::Easy => easy(t, seat, &moves, rng),
         Level::Normal => planned(t, seat, &moves, None),
-        Level::Hard => hard(t, seat, &moves, rng),
+        Level::Hard => {
+            let mut search = HardSearch::new(t, seat, rng);
+            loop {
+                if let Some(m) = search.step(usize::MAX) {
+                    break m;
+                }
+            }
+        }
     };
     debug_assert!(t.check(seat, pick).is_ok());
     pick
@@ -216,36 +223,94 @@ const HARD_ROLLOUTS: usize = 12;
 /// Plies an imagined deal is played before its outcome is guessed.
 const HARD_DEPTH: usize = 20;
 
-/// Hard: the Normal heuristic with card counting proposes a few moves; each
-/// is tried in a dozen imagined deals of the unseen cards (the same deals
-/// for every move), played out by Normal bots, and the move with the best
-/// average place for this seat is chosen.
-fn hard(t: &Table, seat: u8, moves: &[Move], rng: &mut Rng) -> Move {
-    let threats = Threats::of(t.unseen(seat));
-    let mut scored = Vec::new();
-    if let Some(m) = scored_moves(t, seat, moves, Some(&threats), &mut scored) {
-        return m;
-    }
-    if scored.len() == 1 {
-        return scored[0].1;
-    }
-    let candidates: Vec<(f32, Move)> = scored.iter().take(HARD_CANDIDATES).copied().collect();
-    let mut totals = alloc::vec![0f32; candidates.len()];
-    let unseen = t.unseen(seat);
-    for _ in 0..HARD_ROLLOUTS {
-        let world = imagine(t, seat, unseen, rng);
-        for (i, &(_, m)) in candidates.iter().enumerate() {
-            totals[i] += rollout(&world, seat, m);
+/// Hard's search, which a game can spread over frames: the Normal
+/// heuristic with card counting proposes a few moves; each is tried in a
+/// dozen imagined deals of the unseen cards (the same deals for every
+/// move), played out by Normal bots for up to `HARD_DEPTH` plies, and the
+/// move with the best average place for this seat wins.
+///
+/// `step(n)` plays at most `n` imagined deals for one move each (one deal
+/// is up to 21 bot choices, about a millisecond natively at worst) and
+/// returns the move once all are done. The result does not depend on how
+/// the work is split into steps, so a seeded game still repeats.
+pub struct HardSearch {
+    table: Table,
+    seat: u8,
+    rng: Rng,
+    unseen: CardSet,
+    candidates: Vec<Move>,
+    totals: Vec<f32>,
+    world: Option<Table>,
+    next: usize,
+    worlds: usize,
+    result: Option<Move>,
+}
+
+impl HardSearch {
+    /// Starts a search for `seat`, whose turn it must be. Takes one number
+    /// from `rng` for the imagined deals.
+    pub fn new(t: &Table, seat: u8, rng: &mut Rng) -> HardSearch {
+        let child = Rng::new(rng.next_u64());
+        let moves = t.legal_moves(seat);
+        let unseen = t.unseen(seat);
+        let mut search = HardSearch {
+            table: t.clone(),
+            seat,
+            rng: child,
+            unseen,
+            candidates: Vec::new(),
+            totals: Vec::new(),
+            world: None,
+            next: 0,
+            worlds: 0,
+            result: None,
+        };
+        if moves.is_empty() {
+            search.result = Some(Move::Pass);
+            return search;
         }
-    }
-    let mut best = 0;
-    for i in 1..candidates.len() {
-        // Ties keep the heuristic's order.
-        if totals[i] < totals[best] - 1e-3 {
-            best = i;
+        let threats = Threats::of(unseen);
+        let mut scored = Vec::new();
+        if let Some(m) = scored_moves(t, seat, &moves, Some(&threats), &mut scored) {
+            search.result = Some(m);
+        } else if scored.len() == 1 {
+            search.result = Some(scored[0].1);
+        } else {
+            search.candidates = scored.iter().take(HARD_CANDIDATES).map(|c| c.1).collect();
+            search.totals = alloc::vec![0.0; search.candidates.len()];
         }
+        search
     }
-    candidates[best].1
+
+    /// Does up to `rollouts` imagined plays; the chosen move once done.
+    pub fn step(&mut self, rollouts: usize) -> Option<Move> {
+        let mut left = rollouts;
+        while self.result.is_none() && left > 0 {
+            left -= 1;
+            if self.world.is_none() {
+                self.world = Some(imagine(&self.table, self.seat, self.unseen, &mut self.rng));
+            }
+            let world = self.world.as_ref().expect("just made");
+            self.totals[self.next] += rollout(world, self.seat, self.candidates[self.next]);
+            self.next += 1;
+            if self.next == self.candidates.len() {
+                self.next = 0;
+                self.world = None;
+                self.worlds += 1;
+                if self.worlds == HARD_ROLLOUTS {
+                    let mut best = 0;
+                    for i in 1..self.totals.len() {
+                        // Ties keep the heuristic's order.
+                        if self.totals[i] < self.totals[best] - 1e-3 {
+                            best = i;
+                        }
+                    }
+                    self.result = Some(self.candidates[best]);
+                }
+            }
+        }
+        self.result
+    }
 }
 
 /// The table with the unseen cards dealt again at random among the other
@@ -431,6 +496,36 @@ mod tests {
         // Seat 0: 2h is unbeatable (no bombs out), then the 4 finishes.
         let t = table(["4c 2h", "3s 5s 7s 9s", "3d 5d 7d 9d", "3h 5h 7h 9h"], Some(0));
         assert_eq!(choose(&t, 0, Level::Hard, &mut Rng::new(1)), Move::Play(set("2h")));
+    }
+
+    #[test]
+    fn a_hard_search_gives_the_same_move_however_it_is_split() {
+        for seed in 0..6 {
+            let mut t = Table::deal(seed, Rules::default());
+            let mut rng = Rng::new(seed);
+            // A few moves in, so there is a real choice.
+            for _ in 0..6 {
+                if t.is_over() {
+                    break;
+                }
+                let m = choose(&t, t.turn, Level::Normal, &mut rng);
+                t.apply(t.turn, m).unwrap();
+            }
+            if t.is_over() {
+                continue;
+            }
+            let whole = choose(&t, t.turn, Level::Hard, &mut Rng::new(9));
+            let mut search = HardSearch::new(&t, t.turn, &mut Rng::new(9));
+            let mut steps = 0;
+            let split = loop {
+                steps += 1;
+                if let Some(m) = search.step(1) {
+                    break m;
+                }
+            };
+            assert_eq!(whole, split, "seed {seed}");
+            assert!(steps <= HARD_CANDIDATES * HARD_ROLLOUTS + 1);
+        }
     }
 
     #[test]

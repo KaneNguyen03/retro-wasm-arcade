@@ -71,7 +71,7 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
   through `crates/cards-wasm` (a C-like interface: deal, check, apply, bot
   move, state as JSON; card sets as 52-bit masks in doubles). No rule is
   written in TypeScript. `scripts/build-rules-wasm.sh` builds
-  `server/src/tables/cards.wasm` (87 KB, git-ignored); Wrangler bundles it.
+  `server/src/tables/cards.wasm` (about 93 KB, git-ignored); Wrangler bundles it.
 - **The table keeps:** seats, the hand's secret 64-bit seed (from
   `crypto.getRandomValues`), its starter and the moves so far. After an
   eviction it rebuilds the hand in the wasm module by dealing from the seed
@@ -79,7 +79,11 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
 - **What a client sees:** its own hand, every seat's card count, the cards
   on the table and played, whose turn and the time left, names. Never
   another hand, the seed or the deck order; not even at the end of the hand.
-  `viewFor` in `table.ts` is the only thing that writes a state message.
+  `viewFor` in `table.ts` is the only thing that writes a state message,
+  and its hand part is the crate's own `SeatView` (`Table::view(seat)`,
+  exported as `tl_seat_view`); the parity test checks it byte for byte
+  against the crate. A player waiting for a seat gets that seat's view
+  without its cards.
 
 ## The protocol
 

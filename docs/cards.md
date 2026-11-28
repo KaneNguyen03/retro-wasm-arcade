@@ -83,8 +83,11 @@ more pairs) beat 2s and each other:
 | n consecutive pairs, n ≥ 4 | more than n consecutive pairs (and a higher run of n) |
 | three 2s | nothing |
 
-A chop is a bomb played on 2s or on a bomb; chops can follow chops in the
-same round ("chặt chồng"). Bombs chop only in turn, like any play: there is
+A chop is a bomb played on 2s, or on a bomb that was itself chopping
+("chặt chồng": chops can follow chops in the same round). A higher bomb on a
+bomb that was *led* (not chopping) beats it as an ordinary play: no "CHOP!",
+no chop points, no settlement (unit test
+`a_higher_bomb_on_a_led_bomb_is_not_a_chop`). Bombs chop only in turn, like any play: there is
 no playing out of turn.
 
 **Turns.** Play goes round the table (seat 0, 1, 2, 3; in the arcade from
@@ -130,7 +133,8 @@ rules (same suit or colour to follow).
 In units of the table's stake, from `Table::settlement`:
 
 - **Places:** 4th pays 1st 2 units; 3rd pays 2nd 1 unit (+2, +1, −1, −2).
-- **Chops:** a chopped play is worth: a black 2 (♠ ♣) 1, a red 2 (♦ ♥) 2,
+- **Chops** (a bomb on 2s, or on a bomb that was chopping; see above): a
+  chopped play is worth: a black 2 (♠ ♣) 1, a red 2 (♦ ♥) 2,
   three consecutive pairs 3, four of a kind 4, n consecutive pairs (n ≥ 4)
   n + 1; a pair of 2s the sum of its two. In a chain of chops within one
   round the values add up, and when the round ends **the last player
@@ -160,15 +164,17 @@ sight for the ranking); 1st is a win, any other place a loss.
 | --- | --- |
 | Easy | the lowest card that works; leads its lowest card, alone or in a random combination; passes a quarter of the time; keeps no 2s or bombs back on purpose |
 | Normal (and the HINT button) | splits its hand into a plan (straights, runs of pairs, sets) by four greedy splits and keeps the cheapest; plays what keeps the plan intact and sheds low cards first; passes rather than break a pair or spend a 2 early; chops a 2 when it can; plays high against a player with one card left |
-| Hard | Normal's plan with card counting (it knows which plays no one can still beat and treats them as sure winners); when every group but one is unbeatable it runs them out; otherwise it tries Normal's four best moves in twelve imagined deals of the unseen cards, played out by Normal bots for 20 plies, and takes the best average place |
+| Hard | Normal's plan with card counting (it knows which plays no one can still beat and treats them as sure winners); when every group but one is unbeatable it runs them out; otherwise it tries Normal's four best moves in twelve imagined deals of the unseen cards, played out by Normal bots for 20 plies, and takes the best average place. `bot::HardSearch` does this in steps: the arcade plays two imagined deals per update from the start of the bot's turn, so no frame stalls; the move does not depend on how the work is split |
 
 Each choice is a function of the table, the seat and the seeded `Rng`.
 Strength, from `cargo run --release -p cards --example arena 1000` (one
 level against three of another, the lone seat rotating; equal strength
 would finish first 25% of the time with an average place of 2.5) is in
-the pull request and in the "Bots" section of the report it links; times
-per choice natively are a few microseconds for Easy and Normal and about
-a millisecond for Hard (tens of milliseconds at worst).
+the pull request. Times per choice natively: a few microseconds for Easy
+and Normal; Hard in one go about 0.3 to 1 ms median, about 10 to 15 ms at
+the 99th percentile and up to about 130 ms at worst on the 2-core build
+server, which is why the arcade spreads it over frames (one step of two
+imagined deals is at most about 2 to 3 ms natively).
 
 ## Tiến lên in the arcade
 
@@ -212,8 +218,36 @@ you change them:
   end the hand), `Rules::PRACTICE` the arcade's.
 - `Table::check(seat, Move) -> Result<(), Refusal>` and `Table::apply(seat,
   Move) -> Result<Outcome, Refusal>`: a refused move changes nothing.
+- `Table::view(seat) -> SeatView`: what to send that seat, and only
+  that: its own hand, every seat's card count, whose turn, the trick, the
+  passes, the finishing order, the cards played, the move history, an
+  outright win, and the card its first play must include if it holds it.
+  A property test checks on every move of 1,500 games that no view holds a
+  card of another player's hand. Never send or log a whole `Table` (its
+  fields and `Debug` show every hand).
 - `Table::legal_moves`, `turn`, `trick`, `passed`, `finish`, `place`,
-  `cards_left`, `hands` (send each seat only its own), `instant`.
+  `cards_left`, `history`, `instant` for the server's own use.
 - `Game::settlement() -> Option<Settlement>`: whole units of the stake,
   zero-sum, `None` until the hand is over.
-- `bot::choose(table, seat, level, rng)` to fill empty or dropped seats.
+- `bot::choose(table, seat, level, rng)` to fill empty or dropped seats,
+  and `bot::HardSearch::new(table, seat, rng)` / `step(n)` to spread a
+  Hard bot's thinking over several calls (same result as `choose`).
+
+## Trap: new Vietnamese letters
+
+Every size of the fallback font (Chakra Petch) rasterises every non-ASCII
+letter used by any UI string (`common::preload_letters`). The first draft
+of the Tiến lên strings added twelve new letters (Ỏ, Ý, ủ, ỳ, ...) and the
+font atlas then overflowed the GPU's texture limit on the browser check's
+reload screen (`WebGL: texImage2D: width or height out of range`). The
+strings were reworded to use only letters already in the table ("Qua"
+rather than "Bỏ", "Mách nước" rather than "Gợi ý"). Check new strings
+the same way before adding them.
+
+## Screenshots
+
+From the browser check on 07733c8 (headless Chromium, SwiftShader):
+`docs/screenshots/tien-len-rooms.png`, `tien-len.png`, `tien-len-lost.png`
+(desktop), `phone-portrait-tien-len-rooms.png`, `phone-portrait-tien-len.png`,
+`phone-landscape-tien-len.png`, `tablet-portrait-tien-len.png`; the lobby with
+the new card in `menu-all-games.png` and `phone-portrait-menu-all-games.png`.

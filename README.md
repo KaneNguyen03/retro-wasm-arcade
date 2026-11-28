@@ -106,6 +106,11 @@ per machine, `(cd tools/harness && npm ci && npx playwright install chromium)`.
 See [tools/harness/README.md](tools/harness/README.md), and
 [docs/adding-a-game.md](docs/adding-a-game.md) for adding a game.
 
+The `security` step (RustSec advisories, `npm audit`, lockfiles, script
+origins, gitleaks) needs cargo-deny and gitleaks, installed once per machine
+with `scripts/install-security-tools.sh` (pinned, checksum-verified binaries
+in `~/.local/bin`). See [docs/security.md](docs/security.md).
+
 ## How the build works
 
 macroquad does not use wasm-bindgen. Its wasm module imports its functions
@@ -220,6 +225,10 @@ when the agent lacks clippy or Chromium. To switch them on, run once as the
 account Jenkins runs as: `rustup component add clippy` and, in a checkout,
 `(cd tools/harness && npm ci && npx playwright install chromium)`. The
 browser stage archives its report (`harness-out/index.html`) with the build.
+The `Security` stage likewise skips its cargo-deny and gitleaks checks until
+`scripts/install-security-tools.sh` has run once as that account; `npm audit`
+and the other checks run regardless, and any finding fails the build before
+Deploy.
 
 Credentials, both of kind "Secret text" (Manage Jenkins > Credentials):
 
@@ -304,6 +313,9 @@ scripts/deploy.sh        build and deploy to Cloudflare Pages
 scripts/test-deploy.sh   tests deploy.sh against a fake wrangler
 scripts/guardrails.sh    asset rule and secret scan (lint step)
 scripts/test-guardrails.sh  tests guardrails.sh on throwaway repos
+scripts/security.sh      RustSec, npm audit, lockfiles, script origins, gitleaks (security step)
+scripts/test-security.sh tests security.sh with planted secrets and vulnerable packages
+scripts/install-security-tools.sh  cargo-deny and gitleaks, pinned and checksum-verified
 cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader

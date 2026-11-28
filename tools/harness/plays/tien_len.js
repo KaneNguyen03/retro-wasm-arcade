@@ -2,11 +2,11 @@
 // spot as a fraction of the field, the PLAY and PASS buttons, and the cards
 // the HINT button would pick), taps those cards and then PLAY, or PASS when
 // the hint is to pass. While the bots think it fast-forwards. It first
-// picks the standard room in the room picker that opens every hand.
+// picks the beginner room in the room picker that opens every hand.
 //
 // Winning a round scores 20, so the score leaves 0 within the first rounds.
 // The check opens the game with ?seed=1, which deals the same hand every
-// time; played this way that hand ends in 3rd place: "lost" (the unit test
+// time; played this way that hand ends in 3rd place, after winning rounds: "lost" (the unit test
 // the_browser_script_plays_the_seed_one_deal_to_a_loss in
 // src/games/tien_len.rs says so first if the bots change). Whether a hand
 // can be won depends on the deal, so "won" is left to the unit tests.
@@ -23,10 +23,10 @@ function probe(st) {
 // One move by taps when it is the player's turn; otherwise skip ahead.
 async function move(d, i, st) {
   const p = probe(st);
-  // Every hand starts in the room picker: sit in the standard room, whose
-  // bots the unit tests play against.
+  // Every hand starts in the room picker: sit in the beginner room, as the
+  // unit test the_browser_script_plays_the_seed_one_deal_to_a_loss does.
   if (p && p.phase === "rooms") {
-    await d.point(p.rooms[1][0], p.rooms[1][1], 1);
+    await d.point(p.rooms[0][0], p.rooms[0][1], 1);
     return;
   }
   if (!p || p.phase !== "play" || !p.ready) {

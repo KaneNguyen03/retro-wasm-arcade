@@ -139,7 +139,33 @@ fn shape_of(m: Move) -> Option<Shape> {
     }
 }
 
+/// No seat's view holds a card of another seat's hand.
+fn check_views(t: &Table) {
+    for seat in 0..4u8 {
+        let v = t.view(seat);
+        assert_eq!(v.hand, t.hands[seat as usize]);
+        let others = (0..4u8).filter(|&s| s != seat).fold(CardSet::EMPTY, |u, s| u.union(t.hands[s as usize]));
+        let mut shown = v.hand.union(v.played);
+        if let Some(tr) = v.trick {
+            shown = shown.union(tr.cards);
+        }
+        for &(_, m) in &v.history {
+            if let Move::Play(p) = m {
+                shown = shown.union(p);
+            }
+        }
+        if let Some(c) = v.must_include {
+            shown = shown.with(c);
+        }
+        assert!(shown.intersect(others).is_empty(), "seat {seat} sees {:?}", shown.intersect(others));
+        for s in 0..4 {
+            assert_eq!(v.cards_left[s] as usize, t.hands[s].len());
+        }
+    }
+}
+
 fn check_invariants(t: &Table) {
+    check_views(t);
     let mut seen = t.played;
     for h in &t.hands {
         assert!(h.intersect(seen).is_empty(), "a card is in two places");

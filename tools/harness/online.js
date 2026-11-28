@@ -623,7 +623,7 @@ async function runTable(browser, site, api, opts) {
           const msg = JSON.parse(f);
           if (msg.t === "state") {
             const keys = Object.keys(msg.hand || {}).sort().join(",");
-            if (msg.hand && keys !== "mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal,finish".split(",").sort().join(",")) leaks.push(`unexpected hand fields: ${keys}`);
+            if (msg.hand && keys !== "history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal,finish".split(",").sort().join(",")) leaks.push(`unexpected hand fields: ${keys}`);
           }
         } catch (e) {
           leaks.push(`${p.viewport.name}: a message that is not JSON`);

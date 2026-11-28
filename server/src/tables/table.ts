@@ -20,7 +20,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
 import { AWAY_AFTER, BOT_NAMES, CLOCK, isRoom, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SHARE_BASE, SOCKET_LIMITS } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
-import { count, Hand, isMask, PASS, View } from "./rules";
+import { Hand, isMask, PASS, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
 
@@ -809,7 +809,11 @@ export class CardTable extends DurableObject<Env> {
     const you = s.seats.findIndex((x) => x.kind === "human" && x.account === account);
     const waiting = s.seats.findIndex((x) => x.next?.account === account);
     const h = s.hand;
-    const v = h && s.phase === "playing" ? this.table().view() : null;
+    // The crate's own per-seat view is all a player learns of the hand. One
+    // waiting for a seat sees the table as from that seat, without its cards.
+    const seen = you >= 0 ? you : Math.max(0, waiting);
+    const sv = h && s.phase === "playing" ? this.table().seatView(seen) : null;
+    const v = sv ? { ...sv, hand: you >= 0 ? sv.hand : 0, mustInclude: you >= 0 ? sv.mustInclude : null } : null;
     const rules = ROOMS[s.room];
     const staked = h?.staked.find((x) => x.account === account);
     const seats = s.seats.map((x, i) => ({
@@ -817,7 +821,7 @@ export class CardTable extends DurableObject<Env> {
       name: x.name,
       connected: x.kind === "bot" || (x.kind === "human" && x.offlineSince === null),
       away: x.kind === "human" && (x.left || x.timeouts >= AWAY_AFTER || x.offlineSince !== null),
-      cards: v ? count(v.hands[i]) : 0,
+      cards: v ? v.cardsLeft[i] : 0,
       staked: !!h?.staked.some((st) => st.seat === i),
       host: s.kind === "private" && x.kind === "human" && x.account === s.host,
       next: x.next ? x.next.name : null,
@@ -853,7 +857,8 @@ export class CardTable extends DurableObject<Env> {
               finish: v.finish,
               mustInclude: v.mustInclude,
               played: v.played,
-              mine: you >= 0 ? v.hands[you] : 0,
+              history: v.history,
+              mine: v.hand,
             }
           : null,
       last: h?.last ?? null,
