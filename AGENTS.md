@@ -3,8 +3,8 @@
 The entry point for an agent working in this repo. It is kept short on purpose: procedures live in the skills, detail in the docs. Add to those, not to this file.
 
 ## What this is
-- One Rust crate (2021 edition, `macroquad` 0.4) compiled to `wasm32-unknown-unknown`: a lobby plus five mini-games in a single binary, switched without a page reload.
-- Games: Hook Miner, Tank Siege, Link Tiles, Star Flock, Bomb Maze (`src/games/*.rs`, trait `ArcadeGame` and the game list `all()` in `src/games/mod.rs`, hub state machine, in-game HUD, pause sheet and results card in `src/main.rs`, the lobby (Games, Ranking, Shop, Profile, settings sheet) in `src/lobby.rs`, its widgets, taps and scrolling in `src/ui.rs`, every UI string in English and Vietnamese in `src/i18n.rs`, points behind the `Ledger` trait in `src/points.rs`, shared UI/particles/high scores/text in `src/common.rs`, shape primitives in `src/art.rs`, the glow post-processing pass in `src/post.rs`, synthesised sound in `src/sound.rs`).
+- A Rust workspace (2021 edition, `macroquad` 0.4) compiled to `wasm32-unknown-unknown`: a lobby plus six games in a single binary, switched without a page reload. The card rules live in their own crate, `crates/cards` (no macroquad, `no_std`), so a server can run them too.
+- Games: Hook Miner, Tank Siege, Link Tiles, Star Flock, Bomb Maze, Tiến lên (`src/games/*.rs`, trait `ArcadeGame` and the game list `all()` in `src/games/mod.rs`, hub state machine, in-game HUD, pause sheet and results card in `src/main.rs`, the lobby (Games, Ranking, Shop, Profile, settings sheet) in `src/lobby.rs`, its widgets, taps and scrolling in `src/ui.rs`, every UI string in English and Vietnamese in `src/i18n.rs`, points behind the `Ledger` trait in `src/points.rs`, shared UI/particles/high scores/text in `src/common.rs`, shape primitives in `src/art.rs`, the glow post-processing pass in `src/post.rs`, synthesised sound in `src/sound.rs`).
 - Live at https://arcade.tropicalphim.com and https://neon-arcade-f2w.pages.dev (Cloudflare Pages project `neon-arcade`, free plan, Direct Upload).
 - GitHub: `KaneNguyen03/retro-wasm-arcade` (private), default branch `main`.
 
@@ -30,6 +30,7 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 | Lobby, navigation, strings, points, settings | `docs/art-handoff.md` ("Lobby UI") |
 | Drawing conventions (`src/art.rs` primitives, `Frame`, never `draw_circle`/`draw_poly`), glow, font, sound, state of the art pass | `docs/art-handoff.md` |
 | Fonts and sounds as files: where, which licences | `docs/assets.md` |
+| Card games: the `cards` crate, the `Game` trait, settlement in stake units, every Tiến lên rule variant, the bots | `docs/cards.md` |
 | Build quirks, deploy, what was verified at handoff | `docs/project-notes.md` |
 | Build, deploy and Jenkins setup | `README.md` |
 
@@ -39,6 +40,7 @@ Things that trip agents up:
 - Hub units are CSS pixels (`ui::view`), so a button is at least `ui::MIN_TARGET` (44) across; the browser check fails any smaller target. Buttons fire on release (`ui::Taps`), and the lobby only reports targets wholly in view: scroll with `d.reveal(name)` in harness scripts.
 - Points are local (`LocalLedger`, localStorage) and the UI must say so wherever it shows them (`Ledger::is_local`). The `Ledger` trait is asynchronous in shape (submit, then poll; balances are `Option`), so a server ledger replaces the one line in `Hub::new` without UI changes.
 - Text drawn in pieces (letter by letter) goes through `common::in_face_of`, or Vietnamese words mix two fonts.
+- Card rules change in `crates/cards`, never in `src/games/tien_len.rs`; its property tests (`crates/cards/tests/properties.rs`) check every offered move against an independent oracle. Offline card play is practice: no coins, no wagers, no casino look; online stakes are whole units in `Game::settlement`.
 - Tests build `Enemy`, `Bullet`, `Bomb`, `Monster` and `Item` by name: do not rename things or add fields to those structs.
 - `cargo fmt` is not enforced and the tree is not rustfmt-clean; do not reformat files you are not changing.
 - Take randomness from `common::rnd*` and time from `dt`, so test runs repeat. Test hooks (`window.arcade`, `?game=`, `?seed=`, `?step=`) are in `src/harness.rs` and `web/arcade_hooks.js`; without a query string they change nothing.

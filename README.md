@@ -1,6 +1,6 @@
 # retro-wasm-arcade
 
-Five original neon mini-games behind one lobby, written in Rust with
+Five original neon mini-games and the card game Tiến lên behind one lobby, written in Rust with
 [macroquad](https://macroquad.rs) 0.4 and compiled to WebAssembly. Everything
 is drawn with shape and text calls: there are no image files. Every sound is
 synthesised in code at start-up; the one asset file is the display font
@@ -13,11 +13,11 @@ synthesised in code at start-up; the one asset file is the display font
 | Link Tiles | Clear an 8x12 board by pairing tiles, sixteen different creatures and objects, that a path with at most two turns can join. | Click | Tap |
 | Star Flock | Auto-firing glider against a sweeping flock of 24 creatures; power cells widen the shot to three beams. | A/D or arrows | Drag |
 | Bomb Maze | Blast all three wisps in a 13x11 maze. Charges fuse for 2.5 s and reach two tiles. | WASD / arrows, Space | D-pad, BOMB |
+| Tiến lên (TIEN LEN) | The Vietnamese shedding card game against three bots (easy, normal, hard): beat the play on the table or pass, be first out of cards. Practice for fun, nothing is wagered. Rules and variants in [docs/cards.md](docs/cards.md). | Click cards, PLAY / PASS / HINT; arrows, Up picks, Space plays, Down passes | Tap cards, PLAY / PASS / HINT |
 
 The lobby has four sections: **Games** (a featured game with a live
 preview, then a card per game with its best score and a NEW tag until it is
-played, and a reserved card for the online card game Tiến lên, coming
-soon), **Ranking** and **Shop** (previews of the weekly leaderboard and the
+played), **Ranking** and **Shop** (previews of the weekly leaderboard and the
 item shop; neither has a backend yet), and **Profile** (nickname, badge,
 points, best score per game). Phones held upright get a bottom tab bar,
 wider screens a side rail. The gear opens settings: sound effects, music,

@@ -170,8 +170,8 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
 - **Games**: a featured card (one game a day; the first in test runs) with
   its live preview, then `lobby::grid` (two columns under 520 px of room,
   else three) of game cards with preview, NEW until first played, key
-  number on desktop, best score; last the reserved Tiến lên card (fanned
-  cards, COMING SOON, a toast when tapped).
+  number on desktop, best score. (The reserved Tiến lên card, COMING SOON,
+  was replaced by the game itself; see `docs/cards.md`.)
 - **Ranking, Shop**: no backend. Ranking shows a podium of unknown players,
   shimmering placeholder rows and the player's own row with this week's
   local points. Shop shows seven locked items with prices, drawn in code
