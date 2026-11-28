@@ -68,7 +68,12 @@ export const SOCKET_LIMITS = { messagesPer10s: 12, refusalsPer10s: 5, maxBytes: 
  * caps them at 30 a minute whatever the clients do (moves are paced by the
  * turns themselves).
  */
-export const TABLE_LIMITS = { actionsPerMinute: 30 };
+export const TABLE_LIMITS = {
+  actionsPerMinute: 30,
+  /** Hands one account may be dealt in a day (Vietnam clock): about ten
+   *  hours of play, and a bound on what one scripted player costs. */
+  handsPerAccountDay: 150,
+};
 
 /** A player who makes no move of their own for this many hands in a row gives up the seat, "play again" or not. */
 export const IDLE_HANDS = 2;

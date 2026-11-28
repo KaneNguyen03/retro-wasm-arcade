@@ -38,8 +38,11 @@
 (function () {
   "use strict";
   var PREFIX = "retro-wasm-arcade:";
-  // The server keeps a seat for two minutes (CLOCK.seatHold in server/src/tables/config.ts).
-  var SEAT_MS = 120000;
+  // The server keeps a seat two minutes after the socket closes, and always
+  // until the end of the hand (CLOCK.seatHold in server/src/tables/config.ts);
+  // a phone that comes back later still tries, and the server says if the
+  // seat is gone.
+  var SEAT_MS = 30 * 60000;
   var CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
   var status = 0;
@@ -220,7 +223,7 @@
         return;
       }
       // Closed by the table for good: no retry.
-      var final = { 4001: "replaced", 4002: "table_closed", 4003: "signed_out", 4004: "removed", 4008: "too_many_messages", 4009: "too_many_messages" }[e.code];
+      var final = { 4001: "replaced", 4002: "table_closed", 4003: "signed_out", 4004: "removed", 4005: "daily_hands", 4008: "too_many_messages", 4009: "too_many_messages" }[e.code];
       if (final) {
         if (e.code !== 4001) {
           store(null);
@@ -342,6 +345,10 @@
     importObject.env.arcade_tables_next = function (ptr, cap) {
       if (queue.length === 0) {
         return 0;
+      }
+      if (cap === 0) {
+        // Asked only whether there is a message, and how long.
+        return new TextEncoder().encode(queue[0]).length;
       }
       var n = writeString(queue[0], ptr, cap);
       if (n <= cap) {

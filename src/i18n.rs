@@ -256,6 +256,7 @@ strings! {
     TlErrTooManyTables => "You are already at two tables", "Bạn đang ngồi ở hai bàn rồi";
     TlErrTooManyRooms => "You already have two open rooms", "Bạn đã mở hai phòng rồi";
     TlErrClosed => "This table has closed", "Bàn này đã đóng";
+    TlErrDailyHands => "That is all the hands for today: come back tomorrow", "Hôm nay bạn đã chơi đủ số ván: mai quay lại nhé";
 }
 
 /// Every UI string, both languages, for `common::preload_letters`.

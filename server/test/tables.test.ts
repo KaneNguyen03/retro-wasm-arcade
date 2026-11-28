@@ -5,6 +5,7 @@ import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { call } from "./helpers";
 import { CLOCK } from "../src/tables/config";
+import { Hand } from "../src/tables/rules";
 import { advance, coins, inside, NOW, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 
 /** A private room with this one player, started: three bots. */
@@ -112,8 +113,8 @@ describe("playing", () => {
         expect((await p.latest()).hand.ply).toBe(ply); // not yet
         await advance(p.table, 2_001);
         const after = await p.latest();
-        expect(after.last.seat).toBe(s.you);
-        expect(after.last.bot).toBe(true);
+        // The move at that ply was made for this player (bots may have played on since).
+        expect(after.hand ? after.hand.history[ply][0] : s.you).toBe(s.you);
         timeouts += 1;
       } else {
         await advance(p.table, 1_000);
@@ -682,5 +683,170 @@ describe("squatting and removing (L2)", () => {
     const again = await guest.join(`/v1/tables/rooms/${host.state.code}`);
     expect(again.status).toBe(403);
     expect(again.data.error).toBe("removed");
+  });
+});
+
+// --- PR #13 reviews: the code review's 1-7 and the security review's H1, M1, M2 ------
+
+describe("review fixes", () => {
+  it("a seat that went away starts the next hand with a real turn", async () => {
+    const [a, b] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    a.send({ t: "start" });
+    await settle();
+    await inside(a.table, (t) => {
+      t.state!.seats[b.state.you].timeouts = 2;
+    });
+    expect((await a.latest()).seats[b.state.you].away).toBe(false); // not sent yet
+    await playOut(a.table, [a, b]);
+    a.send({ t: "again" });
+    b.send({ t: "again" });
+    await settle();
+    const s = await b.latest();
+    expect(s.hand.n).toBe(2);
+    expect(s.seats[s.you].away).toBe(false);
+    expect(await inside(a.table, (t) => t.state!.seats[s.you].timeouts)).toBe(0);
+  });
+
+  it("a friend who joins during the results is dealt into the next hand without pressing anything", async () => {
+    const [a, friend] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    a.send({ t: "start" });
+    await settle();
+    await playOut(a.table, [a]);
+    await friend.join(`/v1/tables/rooms/${a.state.code}`);
+    const seat = friend.state.you;
+    expect(seat).toBeGreaterThanOrEqual(0);
+    a.send({ t: "again" });
+    await settle();
+    const s = await friend.latest();
+    expect(s.phase).toBe("playing");
+    expect(s.you).toBe(seat);
+  });
+
+  it("a public table where everyone went offline still frees the seats and closes", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/quick", { room: "masters" });
+    const table = p.table;
+    p.close();
+    await settle();
+    await advance(table, CLOCK.publicFill + 1);
+    expect((await inside(table, (t) => t.state!.phase))).toBe("waiting");
+    // The alarm is still set after the fill time passed with nobody here.
+    expect(await inside(table, (t: any) => t.ctx.storage.getAlarm())).not.toBeNull();
+    await advance(table, CLOCK.seatHold + 1);
+    expect(await inside(table, (t) => t.state!.seats.some((x) => x.kind === "human"))).toBe(false);
+    await advance(table, CLOCK.idleClose + 1);
+    expect(await inside(table, (t) => t.state)).toBeNull();
+  });
+
+  it("stakes left holding (D1 failed mid-way) are refunded when the hand ends", async () => {
+    const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    a.send({ t: "start" });
+    await settle(60);
+    expect(await coins(a.id)).toBe(950);
+    await inside(a.table, (t) => {
+      t.state!.hand!.escrow = "holding";
+    });
+    const end = await playOut(a.table, [a, b]);
+    expect(end.result.coins).toEqual([null, null, null, null]);
+    expect(await coins(a.id)).toBe(1000);
+    expect(await coins(b.id)).toBe(1000);
+  });
+
+  it("the host badge moves at once when the host leaves mid-hand", async () => {
+    const [host, b] = [await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    await b.join(`/v1/tables/rooms/${host.state.code}`);
+    host.send({ t: "start" });
+    await settle();
+    host.send({ t: "leave" });
+    await settle();
+    expect((await b.latest()).host).toBe(true);
+  });
+
+  it("an outright win at the deal counts nobody as idle", async () => {
+    const [a, b] = [await Player.make(), await Player.make()];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await inside(a.table, (t) => {
+      let next = 1n;
+      t.makeSeed = () => {
+        for (;;) {
+          const seed = next++;
+          const h = new Hand(seed, -1);
+          const over = h.view().over;
+          h.free();
+          if (over) return seed;
+        }
+      };
+    });
+    a.send({ t: "start" });
+    await settle();
+    expect((await a.latest()).phase).toBe("results");
+    expect(await inside(a.table, (t) => t.state!.seats.filter((x) => x.kind === "human").every((x) => x.acted))).toBe(true);
+  });
+
+  it("quick join keeps joins from one address a moment apart at different tables (H1)", async () => {
+    const lobby: DurableObjectStub = (env as any).LOBBY.get((env as any).LOBBY.idFromName("lobby"));
+    await (runInDurableObject as any)(lobby, async (l: any) => {
+      await l.ctx.storage.deleteAll();
+      l.rooms = null;
+      l.live = null;
+    });
+    const [m, p1, p2] = [await Player.make(), await Player.make(), await Player.make()];
+    const ip = "203.0.113.200";
+    const join = async (p: Player) => {
+      const r = await call("POST", "/v1/tables/quick", { key: p.key, body: { room: "standard" }, now: NOW, ip });
+      expect(r.status).toBe(200);
+      return r.data.table;
+    };
+    const tables = [await join(m), await join(p1), await join(p2)];
+    expect(new Set(tables).size).toBe(3);
+  });
+
+  it("a seat taken from the waiting list keeps the key hash: revoking the key unseats it (security M1)", async () => {
+    const [host, late] = [await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    host.send({ t: "start" });
+    await settle();
+    await late.join(`/v1/tables/rooms/${host.state.code}`);
+    await playOut(host.table, [host]);
+    host.send({ t: "again" });
+    await settle();
+    const seat = (await late.latest()).you;
+    expect(seat).toBeGreaterThanOrEqual(0);
+    expect(await inside(host.table, (t) => t.state!.seats[seat].keyHash)).toMatch(/^[0-9a-f]{64}$/);
+    await env.DB.prepare("DELETE FROM device_keys WHERE account_id = ?").bind(late.id).run();
+    await playOut(host.table, [host], { idle: [late] });
+    host.send({ t: "again" });
+    late.send({ t: "again" });
+    await settle(60);
+    expect(late.closedWith).toBe(4003);
+  });
+
+  it("a player past 150 hands today is not dealt in; a hand costs few storage writes (security M2)", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(p.table);
+    const n = await writes(p.table, async () => {
+      p.send({ t: "start" });
+      await settle();
+      await playOut(p.table, [p]);
+    });
+    expect(n).toBeLessThan(60);
+    await env.DB.prepare("UPDATE table_hands SET hands = 150 WHERE account_id = ?").bind(p.id).run();
+    p.send({ t: "again" });
+    await settle(60);
+    expect(p.closedWith).toBe(4005);
   });
 });

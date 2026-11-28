@@ -161,8 +161,14 @@ impl Conn for JsConn {
 
     fn next(&mut self) -> Option<String> {
         #[cfg(target_arch = "wasm32")]
-        // SAFETY: as above.
-        return js::read(|p, c| unsafe { js::arcade_tables_next(p, c) });
+        {
+            // SAFETY: a zero capacity writes nothing; it only asks for the length.
+            if unsafe { js::arcade_tables_next(std::ptr::null_mut(), 0) } == 0 {
+                return None;
+            }
+            // SAFETY: as above.
+            js::read(|p, c| unsafe { js::arcade_tables_next(p, c) })
+        }
         #[cfg(not(target_arch = "wasm32"))]
         None
     }

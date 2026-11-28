@@ -820,9 +820,11 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   };
   if (path === "/v1/tables/quick") {
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
+    // The address's salted hash (never the address), so the lobby spreads joins from one address.
+    const ipKey = (await sha256((await ipSalt(env.DB)) + clientIp(req))).slice(0, 32);
     const exclude: string[] = [];
     for (let attempt = 0; attempt < 4; attempt++) {
-      const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, account: account.id, exclude }) })).json()) as { table: string };
+      const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string };
       await allowed(pick.table);
       const r = await admit(env, { account: account.id, name, kind: "public", room: b.room, table: pick.table, keyHash });
       if (r.status === 200) return joined(env, r.data);

@@ -19,8 +19,9 @@ export const STAKE_RULES = {
   pairPerDay: 200,
   /** ...and per week (Vietnam clock). */
   pairPerWeek: 600,
-  /** Most coins one account may win in private rooms per day. */
-  privateWinPerDay: 400,
+  /** Most coins one account may win at tables per day, from any number of
+   *  other accounts, at any table (private or public). */
+  tableWinPerDay: 400,
 };
 
 /** Why a seated player sits without a stake this hand. */
@@ -91,7 +92,7 @@ function pairKey(x: string, y: string): [string, string, number] {
 }
 
 /** What each pair may still move, and each account still win privately, from the rows now. */
-async function limitsNow(db: D1Database, accounts: string[], isPrivate: boolean, now: number): Promise<Limits> {
+async function limitsNow(db: D1Database, accounts: string[], now: number): Promise<Limits> {
   const day = `d:${dayOf(now)}`;
   const week = `w:${weekOf(now)}`;
   const marks = accounts.map(() => "?").join(",");
@@ -103,12 +104,10 @@ async function limitsNow(db: D1Database, accounts: string[], isPrivate: boolean,
   ).results;
   const net = new Map(pairs.map((p) => [`${p.period}|${p.a}|${p.b}`, p.net]));
   const won = new Map<string, number>();
-  if (isPrivate) {
-    const rows = (
-      await db.prepare(`SELECT account_id, won FROM coin_private_wins WHERE day = ? AND account_id IN (${marks})`).bind(dayOf(now), ...accounts).all<{ account_id: string; won: number }>()
-    ).results;
-    for (const r of rows) won.set(r.account_id, r.won);
-  }
+  const rows = (
+    await db.prepare(`SELECT account_id, won FROM coin_table_wins WHERE day = ? AND account_id IN (${marks})`).bind(dayOf(now), ...accounts).all<{ account_id: string; won: number }>()
+  ).results;
+  for (const r of rows) won.set(r.account_id, r.won);
   return {
     pair(from, to) {
       const [a, b, dir] = pairKey(from, to);
@@ -117,7 +116,7 @@ async function limitsNow(db: D1Database, accounts: string[], isPrivate: boolean,
       return Math.min(roomIn(day, STAKE_RULES.pairPerDay), roomIn(week, STAKE_RULES.pairPerWeek));
     },
     privateWin(account) {
-      return isPrivate ? STAKE_RULES.privateWinPerDay - (won.get(account) ?? 0) : Infinity;
+      return STAKE_RULES.tableWinPerDay - (won.get(account) ?? 0);
     },
   };
 }
@@ -137,7 +136,6 @@ export async function settle(
   units: number[],
   rules: RoomRules,
   staked: StakedSeat[],
-  isPrivate: boolean,
   now: number,
 ): Promise<SettleResult> {
   const accounts = staked.map((s) => s.account);
@@ -146,7 +144,7 @@ export async function settle(
     const last = attempt === 3;
     const plan = last
       ? { payouts: staked.map((s) => ({ account: s.account, amount: s.hold })), flows: [], cut: [] as [string, string][] }
-      : payouts(units, rules.unit, staked, await limitsNow(db, accounts, isPrivate, now));
+      : payouts(units, rules.unit, staked, await limitsNow(db, accounts, now));
     const extra: D1PreparedStatement[] = [];
     for (const f of plan.flows) {
       const [a, b, dir] = pairKey(f.from, f.to);
@@ -160,13 +158,11 @@ export async function settle(
             .bind(period, a, b, dir * f.amount, cap),
         );
       }
-      if (isPrivate) {
-        extra.push(
-          db
-            .prepare("INSERT INTO coin_private_wins (account_id, day, won, cap) VALUES (?, ?, ?, ?) ON CONFLICT(account_id, day) DO UPDATE SET won = won + excluded.won")
-            .bind(f.to, day, f.amount, STAKE_RULES.privateWinPerDay),
-        );
-      }
+      extra.push(
+        db
+          .prepare("INSERT INTO coin_table_wins (account_id, day, won, cap) VALUES (?, ?, ?, ?) ON CONFLICT(account_id, day) DO UPDATE SET won = won + excluded.won")
+          .bind(f.to, day, f.amount, STAKE_RULES.tableWinPerDay),
+      );
     }
     for (const [winner, loser] of plan.cut) {
       extra.push(db.prepare("INSERT INTO coin_flags (at, winner, loser, ref, reason) VALUES (?, ?, ?, ?, 'cap')").bind(now, winner, loser, ref));
@@ -177,7 +173,9 @@ export async function settle(
     } catch (e) {
       if (e instanceof CoinError && e.message === "cap_conflict" && !last) continue;
       if (e instanceof CoinError && (e.message === "hand_already_finished" || e.message === "no_such_hand")) {
-        return { status: "already", payouts: [] };
+        // Settled before (a retry after an eviction): what was paid is in the ledger.
+        const paid = (await db.prepare("SELECT account_id, amount FROM coin_ledger WHERE ref = ? AND reason = 'settle'").bind(ref).all<{ account_id: string; amount: number }>()).results;
+        return { status: "already", payouts: paid.map((p) => ({ account: p.account_id, amount: p.amount })) };
       }
       throw e;
     }

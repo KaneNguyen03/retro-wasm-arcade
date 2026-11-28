@@ -130,7 +130,8 @@ are refused without touching storage.
 
 The table closes a socket for good with: 4001 another tab took the seat,
 4002 the table closed, 4003 the device key was revoked, 4004 the host removed
-the player, 4008/4009 too many or too large messages. The page does not
+the player, 4005 the daily number of hands was reached, 4008/4009 too many
+or too large messages. The page does not
 retry these.
 
 ### Messages from the table
@@ -176,8 +177,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   of their own for two hands in a row (PLAY AGAIN or not) give up their seat,
   so nobody is staked hand after hand while asleep and no script keeps bot
   hands running; waiting players sit; the winner of the last hand leads the
-  next. A table with nobody seated closes after 10 minutes, closing any
-  socket still open on it.
+  next. Nobody starts a hand "away". A friend who joins during the results
+  counts as having pressed PLAY AGAIN. A table with nobody seated closes
+  after 10 minutes, closing any socket still open on it.
 - **Seats reserved by a join** count only once their socket opens: a join
   whose socket never opens frees the seat after 60 s (no squatting a room
   with joins). The host of a private room can remove a player between hands.
@@ -227,10 +229,15 @@ Against it, as `docs/backend.md` planned:
   two accounts at tables (`coin_pairs`, enforced in the settlement's own
   transaction by a named CHECK; two tables settling the same pair at once
   retry with fresh numbers).
-- **Private rooms** (where players choose their tablemates): one account
-  wins at most 400 coins a day there, from any number of others
-  (`coin_private_wins`).
-- **Public tables:** no choosing a table or tablemates; quick join seats you.
+- **A daily win cap at every table:** one account wins at most 400 coins a
+  day at tables, public or private, from any number of other accounts
+  (`coin_table_wins`, migration `0004`, the same transaction and a named
+  CHECK). So N puppets cannot feed one account more than 400 a day, however
+  they reach its table.
+- **Public tables:** no choosing a table or tablemates. Quick join picks at
+  random among open tables (not "the fullest", which seated back-to-back
+  joiners together), and never seats two joins from the same address (its
+  salted hash) within a minute at the same table.
 - **Flags:** every flow a cap cut is written to `coin_flags` (winner, loser,
   hand) for the owner to look at.
 
@@ -249,7 +256,8 @@ between people who talk; the caps above bound what collusion can move.
 | Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |
 | Room codes | 8 characters from 31 (no 0 O 1 I L), about 2^39.6; one address finding one of a hundred open rooms takes millions of years |
 | WebSocket | 12 messages per 10 s, 5 refused, 512 bytes each; one reaction per 2.5 s |
-| Storage writes | only when the state changed; non-move actions 30 a minute per table |
+| Storage writes | only when the state changed; bot moves run in chains of up to 6 per event (one write and one alarm per chain, not per move); non-move actions 30 a minute per table |
+| Hands per account | 150 a day (Vietnam clock); past it the player is closed out at the deal (4005) |
 
 ## Tests
 
@@ -352,7 +360,8 @@ or right after Jenkins deploys the site); until then the Online room answers
 ```sh
 scripts/deploy-api.sh
 #   builds server/src/tables/cards.wasm (scripts/build-rules-wasm.sh),
-#   applies migrations/0003_tables.sql to the production D1 (--remote),
+#   applies migrations/0003_tables.sql and 0004_table_limits.sql to the
+#   production D1 (--remote),
 #   and deploys the Worker, which creates the CardTable and TableLobby
 #   Durable Object classes (migration tag tables-v1)
 ```

@@ -17,7 +17,12 @@ interface Listed {
   /** Seats promised to players sent there but not yet reported (expire). */
   pending: { account: string; until: number }[];
   at: number;
+  /** Salted address hashes of recent joins, so a burst from one address spreads out. */
+  ips?: { ip: string; until: number }[];
 }
+
+/** Joins from one address within this long are not seated at the same public table. */
+const SAME_IP_MS = 60_000;
 
 type Rooms = Record<string, Record<string, Listed>>;
 
@@ -79,7 +84,7 @@ export class TableLobby extends DurableObject<Env> {
       const list = (rooms[room] ??= {});
       const accounts = Array.isArray(body.accounts) ? body.accounts.map(String) : [];
       if (body.closed || accounts.length === 0) delete list[table];
-      else list[table] = { accounts, pending: (list[table]?.pending ?? []).filter((p) => p.until > now && !accounts.includes(p.account)), at: now };
+      else list[table] = { accounts, pending: (list[table]?.pending ?? []).filter((p) => p.until > now && !accounts.includes(p.account)), at: now, ips: (list[table]?.ips ?? []).filter((x) => x.until > now) };
       await this.ctx.storage.put("rooms", rooms);
       return Response.json({ ok: true });
     }
@@ -103,20 +108,25 @@ export class TableLobby extends DurableObject<Env> {
       for (const [id, t] of Object.entries(list)) {
         if (t.accounts.includes(account) && !exclude.has(id)) return Response.json({ table: id, resume: true });
       }
-      let best: string | null = null;
-      let bestCount = 0;
+      // Any open table with a free seat, at random (not "the fullest", which
+      // seats back-to-back joiners together), and never one an account from
+      // the same address joined a moment ago (puppets feeding one account;
+      // the coin caps in escrow.ts bound what is left).
+      const ip = typeof body.ip === "string" ? body.ip : "";
+      const open: string[] = [];
       for (const [id, t] of Object.entries(list)) {
         if (exclude.has(id)) continue;
         t.pending = t.pending.filter((p) => p.until > now);
+        t.ips = (t.ips ?? []).filter((x) => x.until > now);
         const n = t.accounts.length + t.pending.length;
-        if (n < 4 && n > bestCount) {
-          best = id;
-          bestCount = n;
-        }
+        if (n >= 1 && n < 4 && !(ip && t.ips.some((x) => x.ip === ip))) open.push(id);
       }
-      const id = best ?? tableId(room);
+      const pickBytes = new Uint32Array(1);
+      crypto.getRandomValues(pickBytes);
+      const id = open.length > 0 ? open[pickBytes[0] % open.length] : tableId(room);
       const entry = (list[id] ??= { accounts: [], pending: [], at: now });
       entry.pending.push({ account, until: now + PENDING_MS });
+      if (ip) (entry.ips ??= []).push({ ip, until: now + SAME_IP_MS });
       await this.ctx.storage.put("rooms", rooms);
       return Response.json({ table: id, resume: false });
     }

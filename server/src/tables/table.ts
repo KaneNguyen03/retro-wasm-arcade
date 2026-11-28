@@ -20,6 +20,10 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
 import { AWAY_AFTER, BOT_NAMES, CLOCK, IDLE_HANDS, isRoom, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SHARE_BASE, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
+import { dayOf } from "../time";
+
+/** Bot moves played in one event before the table saves and sets an alarm. */
+const CHAIN_MOVES = 6;
 import { Hand, isMask, PASS, rulesGeneration, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
@@ -38,7 +42,7 @@ export interface Seat {
   /** The human left during the hand: a bot plays it out, then the seat is freed. */
   left: boolean;
   /** A human waiting to take this bot's seat when the hand ends. */
-  next: { account: string; name: string } | null;
+  next: { account: string; name: string; keyHash: string | null } | null;
   /** The human made a move of their own in this hand. */
   acted: boolean;
   /** The human pressed "play again" after this hand. */
@@ -281,13 +285,15 @@ export class CardTable extends DurableObject<Env> {
         // Between hands only: wait for a bot's seat.
         waiting = s.seats.findIndex((x) => x.kind === "bot" && !x.next);
         if (waiting < 0) return json({ error: "table_full" }, 409);
-        s.seats[waiting].next = { account: a.account, name: a.name };
+        s.seats[waiting].next = { account: a.account, name: a.name, keyHash: a.keyHash };
       } else {
         seat = s.seats.findIndex((x) => x.kind === "empty");
         if (seat < 0) seat = s.seats.findIndex((x) => x.kind === "bot");
         if (seat < 0) return json({ error: "table_full" }, 409);
         const first = !s.seats.some((x) => x.kind === "human");
-        s.seats[seat] = { ...emptySeat(), kind: "human", account: a.account, name: a.name, offlineSince: now, keyHash: a.keyHash };
+        // A seat taken while the results show counts as "play again" pressed:
+        // the friend who just arrived is not dealt out for being slow.
+        s.seats[seat] = { ...emptySeat(), kind: "human", account: a.account, name: a.name, offlineSince: now, keyHash: a.keyHash, ready: s.phase === "results" };
         if (s.phase === "waiting" && first) s.since = now;
       }
     } else if (seat >= 0) {
@@ -423,7 +429,7 @@ export class CardTable extends DurableObject<Env> {
         if (!target || target.kind !== "human" || !target.account || target.account === meta.account) return refuse("bad_seat");
         if (!action()) return;
         const gone = target.account;
-        s.kicked = [...(s.kicked ?? []), gone].slice(-20);
+        s.kicked = [...(s.kicked ?? []), gone].slice(-500);
         await this.leave(gone);
         for (const w of this.ctx.getWebSockets(gone)) {
           try {
@@ -442,6 +448,8 @@ export class CardTable extends DurableObject<Env> {
         const last = this.reacted.get(meta.account) ?? 0;
         if (now - last < REACTION_GAP_MS) return refuse("too_soon");
         this.reacted.set(meta.account, now);
+        // A player who reacts is at the table: no longer "away".
+        if (seatIndex >= 0) s.seats[seatIndex].timeouts = 0;
         const out = JSON.stringify({ t: "react", seat: seatIndex, id: msg.id });
         for (const w of this.ctx.getWebSockets()) {
           try {
@@ -461,12 +469,15 @@ export class CardTable extends DurableObject<Env> {
           if (s.seats[seatIndex].ready || s.phase === "waiting") return refuse("not_now");
           if (!action()) return;
           s.seats[seatIndex].ready = true;
+          s.seats[seatIndex].timeouts = 0;
         } else if (!s.seats.some((x) => x.next?.account === meta.account)) {
           if ((s.kicked ?? []).includes(meta.account)) return refuse("removed");
           let free = s.seats.findIndex((x) => x.kind === "empty");
           if (free < 0) free = s.seats.findIndex((x) => x.kind === "bot");
           if (free < 0) return refuse("table_full");
           if (!action()) return;
+          // The same cap on tables per account as a join through the Worker.
+          if (!(await this.lobbyAllows(meta.account))) return refuse("too_many_tables");
           s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true, connectedOnce: true, keyHash: meta.keyHash ?? null };
           if (s.phase === "waiting" && !s.seats.some((x, i) => i !== free && x.kind === "human")) s.since = now;
         }
@@ -509,6 +520,9 @@ export class CardTable extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    // The alarm that just ran is gone: the next one must be set even if it is
+    // at the same time as before.
+    this.lastAlarm = undefined;
     return this.exclusive(() => this.tick());
   }
 
@@ -522,23 +536,24 @@ export class CardTable extends DurableObject<Env> {
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
-    this.recovered = true;
     const h = this.state?.hand;
-    if (!h) return;
-    if (h.escrow === "holding" && h.ref) {
+    if (h && h.escrow === "holding" && h.ref) {
       await refund(this.env.DB, h.ref, this.now());
       h.escrow = "refunded";
       h.staked = [];
       await this.save();
-    } else if (h.escrow === "settling") {
+    } else if (h && h.escrow === "settling") {
       await this.endHand();
     }
+    // Only once it all went through: a failure is tried again on the next event.
+    this.recovered = true;
   }
 
   /** Runs everything that is due, then sets the alarm for what comes next. */
   async tick(): Promise<void> {
     const s = this.state;
     if (!s) return;
+    let chain = 0;
     for (let guard = 0; guard < 200; guard++) {
       const now = this.now();
       if (s.phase === "closed") break;
@@ -571,7 +586,19 @@ export class CardTable extends DurableObject<Env> {
         }
         const turn = this.table().view().turn;
         const due = this.dueAt(turn);
-        if (now < due) break;
+        if (now < due) {
+          // Bots (and seats a bot plays for) move within a second or two:
+          // play a run of them in this one event, showing each move, rather
+          // than a storage write and an alarm per move. At most a few in a
+          // row, so a player reconnecting does not wait long.
+          if (due - now <= CLOCK.away && chain < CHAIN_MOVES) {
+            chain += 1;
+            this.broadcast();
+            await this.wait(due - now);
+            continue;
+          }
+          break;
+        }
         const seat = s.seats[turn];
         if (seat.kind === "human" && seat.offlineSince === null && !seat.left && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
         const level = seat.kind === "bot" ? seat.level : 1;
@@ -653,7 +680,8 @@ export class CardTable extends DurableObject<Env> {
   private nextHost(): string | null {
     const s = this.state!;
     if (s.kind !== "private") return null;
-    return s.seats.find((x) => x.kind === "human" && x.offlineSince === null)?.account ?? s.seats.find((x) => x.kind === "human")?.account ?? null;
+    const here = (x: Seat) => x.kind === "human" && !x.left;
+    return s.seats.find((x) => here(x) && x.offlineSince === null)?.account ?? s.seats.find(here)?.account ?? null;
   }
 
   /**
@@ -681,11 +709,14 @@ export class CardTable extends DurableObject<Env> {
       const y = s.seats[i];
       if (y.next && (y.kind === "bot" || y.kind === "empty")) {
         const connected = this.ctx.getWebSockets(y.next.account).length > 0;
-        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now, connectedOnce: connected };
+        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now, connectedOnce: connected, keyHash: y.next.keyHash };
       }
       if (s.seats[i].kind === "human") {
         s.seats[i].acted = false;
         s.seats[i].ready = false;
+        // A new hand: nobody starts it "away" (code review: a player who
+        // looked away twice got 1.5 s turns for ever).
+        s.seats[i].timeouts = 0;
       }
     }
     if (s.kind === "private" && !s.host) s.host = this.nextHost();
@@ -698,12 +729,17 @@ export class CardTable extends DurableObject<Env> {
     // Players whose device key was revoked since they sat (signed out, a new
     // recovery code elsewhere) leave before the deal; their sockets close.
     const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
+    // And players past the daily number of hands (the free plan's storage
+    // writes are shared by every table).
+    const over = await this.overDailyHands(s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => x.account!), now);
     for (let i = 0; i < 4; i++) {
       const x = s.seats[i];
-      if (x.kind === "human" && x.keyHash && gone.has(x.keyHash)) {
+      const revoked = x.kind === "human" && (!x.keyHash || gone.has(x.keyHash));
+      const tired = x.kind === "human" && !revoked && over.has(x.account!);
+      if (revoked || tired) {
         for (const w of this.ctx.getWebSockets(x.account!)) {
           try {
-            w.close(4003, "signed out");
+            w.close(revoked ? 4003 : 4005, revoked ? "signed out" : "daily hands");
           } catch {
             /* closed */
           }
@@ -768,8 +804,12 @@ export class CardTable extends DurableObject<Env> {
         }
       }
     }
-    // An outright win at the deal ends the hand at once.
-    if (this.table().view().over) await this.endHand();
+    // An outright win at the deal ends the hand at once; nobody had a turn,
+    // so nobody counts as idle for it.
+    if (this.table().view().over) {
+      for (const x of s.seats) if (x.kind === "human") x.acted = true;
+      await this.endHand();
+    }
   }
 
   private async endHand(): Promise<void> {
@@ -778,10 +818,16 @@ export class CardTable extends DurableObject<Env> {
     const v: View = this.table().view();
     const units = v.settlement ?? [0, 0, 0, 0];
     const coins: (number | null)[] = [null, null, null, null];
+    if (h.escrow === "holding" && h.ref) {
+      // Holding never finished (D1 failed in the middle): give it back.
+      await refund(this.env.DB, h.ref, this.now());
+      h.escrow = "refunded";
+      h.staked = [];
+    }
     if ((h.escrow === "held" || h.escrow === "settling") && h.ref) {
       h.escrow = "settling";
       await this.save();
-      const r = await settle(this.env.DB, h.ref, units, ROOMS[s.room], h.staked, s.kind === "private", this.now());
+      const r = await settle(this.env.DB, h.ref, units, ROOMS[s.room], h.staked, this.now());
       for (const st of h.staked) {
         const p = r.payouts.find((x) => x.account === st.account);
         coins[st.seat] = p ? p.amount - st.hold : 0;
@@ -904,6 +950,36 @@ export class CardTable extends DurableObject<Env> {
       body: JSON.stringify({ table: s.id, room: s.room, kind: s.kind, host: s.host, accounts, closed: s.phase === "closed" }),
     });
     if (s.phase !== "closed") await this.save();
+  }
+
+  /** Waits (bot moves); tests replace it with a jump of the table's clock. */
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /** The lobby's cap on tables per account, for a seat taken without the Worker (play again). */
+  private async lobbyAllows(account: string): Promise<boolean> {
+    if (!this.env.LOBBY) return true;
+    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+    const r = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account, table: this.state!.id }) })).json()) as { ok: boolean };
+    return r.ok;
+  }
+
+  /** Counts a hand for each account and returns those now past the day's cap. */
+  private async overDailyHands(accounts: string[], now: number): Promise<Set<string>> {
+    if (accounts.length === 0) return new Set();
+    const day = dayOf(now);
+    const rows = await this.env.DB.batch(
+      accounts.map((a) =>
+        this.env.DB.prepare(
+          "INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1) ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1 RETURNING account_id, hands",
+        ).bind(a, day),
+      ),
+    );
+    const over = new Set<string>();
+    for (const r of rows) {
+      const row = (r.results as { account_id: string; hands: number }[])[0];
+      if (row && row.hands > TABLE_LIMITS.handsPerAccountDay) over.add(row.account_id);
+    }
+    return over;
   }
 
   /** The key hashes among these that no device key matches any more. */

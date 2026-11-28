@@ -47,14 +47,14 @@ describe("escrow for tables", () => {
       { seat: 2, account: b, hold: 100 },
     ];
     // a 1st (+2), b 3rd (-1), bots 2nd and 4th: b pays a 10 coins.
-    const r = await settle(env.DB, "s-1", [2, 1, -1, -2], rules, staked, false, NOW);
+    const r = await settle(env.DB, "s-1", [2, 1, -1, -2], rules, staked, NOW);
     expect(r.status).toBe("settled");
     expect(await balance(a)).toBe(1010);
     expect(await balance(b)).toBe(990);
     const pairs = (await env.DB.prepare("SELECT period, net FROM coin_pairs WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)").bind(a, b).all<{ period: string; net: number }>()).results;
     expect(pairs.length).toBe(2);
     expect(Math.abs(pairs[0].net)).toBe(10);
-    expect((await settle(env.DB, "s-1", [2, 1, -1, -2], rules, staked, false, NOW)).status).toBe("already");
+    expect((await settle(env.DB, "s-1", [2, 1, -1, -2], rules, staked, NOW)).status).toBe("already");
     expect(await balance(a)).toBe(1010);
   });
 
@@ -69,7 +69,7 @@ describe("escrow for tables", () => {
       await settle(env.DB, ref, [12, 0, 0, -12], rules, [
         { seat: 0, account: main, hold: 150 },
         { seat: 3, account: puppet, hold: 150 },
-      ], false, NOW);
+      ], NOW);
       moved = (await balance(main)) - 1000;
     }
     expect(moved).toBe(STAKE_RULES.pairPerDay);
@@ -78,7 +78,7 @@ describe("escrow for tables", () => {
     expect(flags!.n).toBeGreaterThan(0);
   });
 
-  it("private rooms: one account wins at most the private cap a day, from any number of puppets", async () => {
+  it("any table: one account wins at most the table cap a day, from any number of puppets", async () => {
     const main = await staker();
     const rules = ROOMS.masters;
     for (let k = 0; k < 6; k++) {
@@ -88,9 +88,9 @@ describe("escrow for tables", () => {
       await settle(env.DB, ref, [12, 0, 0, -12], rules, [
         { seat: 0, account: main, hold: 150 },
         { seat: 3, account: puppet, hold: 150 },
-      ], true, NOW);
+      ], NOW);
     }
-    expect((await balance(main)) - 1000).toBe(STAKE_RULES.privateWinPerDay);
+    expect((await balance(main)) - 1000).toBe(STAKE_RULES.tableWinPerDay);
   });
 
   it("eligibility: age, runs, coins and the daily loss cap", async () => {
@@ -104,5 +104,21 @@ describe("escrow for tables", () => {
     const r = await eligibility(env.DB, [ok, young, poor, capped, lazy, "nobody"], ROOMS.standard, NOW);
     expect(r.stakes).toEqual([{ account: ok, amount: 100 }]);
     expect(Object.fromEntries(r.refused)).toEqual({ [young]: "new_account", [poor]: "no_coins", [capped]: "loss_cap", [lazy]: "few_runs", nobody: "unknown_account" });
+  });
+});
+
+describe("a retried settlement", () => {
+  it("reports what was paid, read from the ledger", async () => {
+    const [a, b] = [await staker(), await staker()];
+    const rules = ROOMS.standard;
+    await holdStakes(env.DB, "retry-1", rules.coinTier, [{ account: a, amount: 100 }, { account: b, amount: 100 }], NOW);
+    const staked = [
+      { seat: 0, account: a, hold: 100 },
+      { seat: 2, account: b, hold: 100 },
+    ];
+    const first = await settle(env.DB, "retry-1", [2, 1, -1, -2], rules, staked, NOW);
+    const again = await settle(env.DB, "retry-1", [2, 1, -1, -2], rules, staked, NOW);
+    expect(again.status).toBe("already");
+    expect(new Map(again.payouts.map((p) => [p.account, p.amount]))).toEqual(new Map(first.payouts.map((p) => [p.account, p.amount])));
   });
 });
