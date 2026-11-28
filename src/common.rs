@@ -214,7 +214,9 @@ const TEXT_SCALE: f32 = 0.86;
 /// than about 6%. Every size holds all of printable ASCII in macroquad's one
 /// atlas texture, which must stay under the GPU's texture size limit (a
 /// finer ladder up to 96 px overflowed it on a tablet), so do not add rungs
-/// lightly. Bigger text is scaled up from the top rung.
+/// lightly. Those overflows were mostly macroquad 0.4.16's atlas bug (a
+/// glyph one pixel short of a row's end doubled the atlas, again and again);
+/// `Cargo.toml` patches in the upstream fix. Bigger text is scaled up from the top rung.
 const GLYPH_LADDER: [u16; 20] = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 25, 28, 32, 36, 40, 45, 51, 58, 66];
 
 /// The rung of `GLYPH_LADDER` nearest to `px`, by ratio.

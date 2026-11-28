@@ -98,6 +98,11 @@ source. What is missing is verification and review, not code.
   `GLYPH_LADDER` (8 to 66 px, about 12% apart) nearest the on-screen size.
   Every rung holds all of ASCII in one atlas texture; a finer ladder up to
   96 px overflowed the GPU's texture limit on a tablet, so keep it short.
+  Most such overflows came from a macroquad 0.4.16 atlas bug (a glyph one
+  pixel short of a row's end doubled the atlas, and the repacking did it
+  again: 2048 to 16384 px in one frame). `Cargo.toml` patches macroquad to
+  the upstream commit that fixes it (issue #1054); since then the display
+  font's atlas stays at 1024 px through a whole game.
 - **Sound** (`src/sound.rs`, `web/arcade_audio.js`): ten effects and a
   17.8 s music loop, synthesised sfxr-style into float samples and played
   by Web Audio through a miniquad plugin. The effects are built at start-up
