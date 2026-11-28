@@ -7,13 +7,13 @@
 //! Theme: a night garden. Sixteen hand-drawn creatures and objects sit on
 //! paper tiles; fireflies drift over the quilted cloth behind them.
 
-use super::{ArcadeGame, Input, Status, TouchControls};
+use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use crate::i18n::{fill, tr, S};
 use crate::art::{self, ease_back, ease_out, hash, hash2, hex, mix, smooth, tint, Frame};
 use crate::common::*;
 use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
-use std::fmt::Write;
 
 pub const ROWS: usize = 8;
 pub const COLS: usize = 12;
@@ -912,22 +912,24 @@ impl ArcadeGame for LinkTiles {
         if self.combo > 0 && self.combo_timer > 0.0 {
             let pop = 1.0 + 0.35 * (1.0 - (2.5 - self.combo_timer) / 0.18).max(0.0);
             let a = self.combo_timer.min(1.0);
-            label(format_args!("COMBO x{}", self.combo + 1), |s| {
+            crate::i18n::with_filled(S::Combo, &[self.combo + 1], |s| {
                 text_scaled(s, field.x / 2.0 + 2.0, 44.0, 26.0 * pop, 26.0, alpha(INK, a));
                 text_scaled(s, field.x / 2.0, 42.0, 26.0 * pop, 26.0, alpha(pal::YELLOW, a));
             });
         }
         if self.notice > 0.0 {
-            text_pop("NO MOVES LEFT - RESHUFFLED", field.x / 2.0, field.y - 16.0, 24.0, alpha(pal::CYAN, self.notice.min(1.0)));
+            let line = tr(S::Reshuffled);
+            let size = 24.0f32.min(24.0 * (field.x - 24.0) / text_width(line, 24.0).max(1.0));
+            text_pop(line, field.x / 2.0, field.y - 16.0, size, alpha(pal::CYAN, self.notice.min(1.0)));
         }
         if self.miss > 0.0 {
             art::frame_lines(Rect::new(0.0, 0.0, field.x, field.y), 6.0, alpha(pal::RED, self.miss * 3.0));
         }
         if self.status != Status::Running {
             let k = ease_out(self.ended / 0.5);
-            let (line, color) = if lost { ("TIME UP", pal::RED) } else { ("BOARD CLEARED", pal::YELLOW) };
-            let y = field.y * 0.3 + 40.0 * ease_back(self.ended / 0.5);
-            text_pop(line, field.x / 2.0, y, 52.0, alpha(color, k));
+            let (line, color) = if lost { (tr(S::TimeUp), pal::RED) } else { (tr(S::BoardCleared), pal::YELLOW) };
+            let y = field.y * 0.3 + 40.0 * drop_in(self.ended / 0.5);
+            banner(line, None, field.x / 2.0, y, field.x, 52.0, color, k);
         }
         self.fx.draw_flash(field);
     }
@@ -1012,8 +1014,16 @@ impl ArcadeGame for LinkTiles {
         self.status
     }
 
-    fn hud_line(&self, out: &mut String) {
-        let _ = write!(out, "PAIRS LEFT {}  {:.0}s", self.pairs_left, self.time_left.ceil());
+    fn hud_stats(&self, out: &mut Vec<Stat>) {
+        out.extend([Stat::Time { secs: self.time_left, down: true }, Stat::Count(S::PairsLeft, self.pairs_left)]);
+    }
+
+    fn end_reason(&self, out: &mut String) {
+        match self.status {
+            Status::Lost => fill(out, tr(S::WhyPairsLeft), &[self.pairs_left]),
+            Status::Won => fill(out, tr(S::WhyBoardCleared), &[self.time_left.max(0.0).ceil() as u32]),
+            Status::Running => {}
+        }
     }
 
     /// The board, one text row per board row: `.` for a gap, a letter per symbol.

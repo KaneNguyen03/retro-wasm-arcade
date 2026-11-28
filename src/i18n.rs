@@ -5,8 +5,8 @@
 //! 1 English, 2 Vietnamese), or else from the browser's language.
 //!
 //! Game titles stay as they are in both languages (they are names). The
-//! games' own HUD line and in-field banners are written by each game and are
-//! English only for now.
+//! games' status, banners, popups and end reasons are in the table too
+//! (the "Inside the games" block), with `{}` filled by `fill`.
 //!
 //! Strings may only use characters the fonts can draw
 //! (`common::drawable`): printable ASCII and Vietnamese letters. A test
@@ -87,7 +87,6 @@ strings! {
     Preview => "PREVIEW", "XEM TRƯỚC";
     You => "You", "Bạn";
     ThisWeek => "This week", "Tuần này";
-    RankNote => "Ranking needs online accounts.", "Xếp hạng cần tài khoản trực tuyến.";
 
     // Shop (no backend yet)
     ShopTitle => "Item shop", "Cửa hàng vật phẩm";
@@ -166,6 +165,54 @@ strings! {
     NotSaved => "Not saved", "Chưa lưu được";
     KeysResume => "P or Space: resume", "P hoặc Space: tiếp tục";
     KeysAgain => "Space: play again", "Space: chơi lại";
+    Soon => "SOON", "SẮP CÓ";
+    RankEmpty => "Play any game to earn points.", "Chơi bất kỳ trò nào để nhận điểm.";
+    RankOpens => "The board opens with online accounts.", "Bảng mở khi có tài khoản trực tuyến.";
+
+    // Inside the games: status, banners, popups, the pad button. `{}` is
+    // filled in order by `fill`.
+    Level => "LEVEL", "MÀN";
+    Wave => "WAVE", "ĐỢT";
+    Flock => "FLOCK", "ĐÀN";
+    Lives => "LIVES", "MẠNG";
+    Time => "TIME", "GIỜ";
+    Goal => "GOAL", "MỤC TIÊU";
+    Foes => "FOES", "ĐỊCH";
+    PairsLeft => "PAIRS LEFT", "CẶP CÒN";
+    Wisps => "WISPS", "MA";
+    Charges => "CHARGES", "BOM";
+    Gun => "GUN", "SÚNG";
+    Fire => "FIRE", "BẮN";
+    Bomb => "BOMB", "BOM";
+    TimeUp => "TIME UP", "HẾT GIỜ";
+    GoalLine => "have {} points at time-up", "đạt {} điểm trước khi hết giờ";
+    TankLost => "TANK LOST", "MẤT XE TĂNG";
+    CoreBreached => "CORE BREACHED", "LÕI BỊ PHÁ";
+    GliderLost => "GLIDER LOST", "MẤT TÀU";
+    BoardCleared => "BOARD CLEARED", "XONG BÀN";
+    MazeCleared => "MAZE CLEARED", "XONG MÊ CUNG";
+    SapperDown => "SAPPER DOWN", "BẠN ĐÃ GỤC";
+    Reshuffled => "NO MOVES LEFT - RESHUFFLED", "HẾT NƯỚC ĐI - XÁO LẠI";
+    WaveClear => "WAVE CLEAR +{}", "XONG ĐỢT +{}";
+    FlockCleared => "FLOCK CLEARED +{}", "XONG ĐÀN +{}";
+    TimeBonus => "TIME BONUS +{}", "THƯỞNG GIỜ +{}";
+    Combo => "COMBO x{}", "CHUỖI x{}";
+    GunUp => "GUN UP", "NÂNG SÚNG";
+
+    // Why a run ended, under the results headline.
+    WhyTimeUp => "Time up: {} of {} points", "Hết giờ: {} / {} điểm";
+    WhyTankLost => "Your tank fell on wave {}", "Xe tăng bị hạ ở đợt {}";
+    WhyCoreLost => "The core fell on wave {}", "Lõi bị phá ở đợt {}";
+    WhyPairsLeft => "Time up with {} pairs left", "Hết giờ, còn {} cặp";
+    WhyBoardCleared => "Board cleared with {}s to spare", "Xong bàn, còn dư {} giây";
+    WhyGliderLost => "Glider lost on flock {}", "Mất tàu ở đàn {}";
+    WhyCaught => "Caught by a wisp", "Bị ma bắt";
+    WhyOwnBlast => "Caught in a blast", "Dính vụ nổ";
+    WhyMazeCleared => "Maze cleared in {}s", "Xong mê cung trong {} giây";
+    WhyPlace => "You finished in place {} of 4", "Bạn về thứ {} trên 4";
+    Cards => "CARDS", "BÀI";
+    Rounds => "ROUNDS", "VÒNG";
+    Chops => "CHOPS", "CHẶT";
 
     // Tiến lên (src/games/tien_len.rs)
     TlPlay => "PLAY", "Đánh";
@@ -204,6 +251,44 @@ strings! {
     TlPracticeNote => "Practice against bots: for fun, nothing is wagered", "Luyện tập với máy: chơi cho vui, không cá cược";
 }
 
+/// Writes `template` to `out` with each `{}` replaced by the next of `args`.
+pub fn fill(out: &mut String, template: &str, args: &[u32]) {
+    use std::fmt::Write;
+    let mut parts = template.split("{}");
+    if let Some(first) = parts.next() {
+        out.push_str(first);
+    }
+    for (i, part) in parts.enumerate() {
+        if let Some(n) = args.get(i) {
+            let _ = write!(out, "{n}");
+        }
+        out.push_str(part);
+    }
+}
+
+thread_local! {
+    static FILLED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Calls `f` with `s` filled with `args`, in a buffer kept between calls, so
+/// that text drawn every frame does not allocate. Not re-entrant: do not
+/// call it again inside `f` (`common::label` has its own buffer and may be).
+pub fn with_filled<R>(s: S, args: &[u32], f: impl FnOnce(&str) -> R) -> R {
+    FILLED.with(|buf| {
+        let mut buf = buf.borrow_mut();
+        buf.clear();
+        fill(&mut buf, tr(s), args);
+        f(&buf)
+    })
+}
+
+/// `fill` into a new string, for popups that keep their text.
+pub fn filled(s: S, args: &[u32]) -> String {
+    let mut out = String::new();
+    fill(&mut out, tr(s), args);
+    out
+}
+
 /// Every UI string, both languages, for `common::preload_letters`.
 pub fn all_strings() -> impl Iterator<Item = &'static str> {
     TABLE.iter().flatten().copied().chain(
@@ -231,13 +316,13 @@ fn game_hint_vi(id: &str, touch: bool) -> Option<[&'static str; 2]> {
         ("hook_miner", false) => ["SPACE hoặc NHẤN: thả móc", "Đạt mục tiêu trước giờ"],
         ("hook_miner", true) => ["CHẠM: thả móc", "Đạt mục tiêu trước giờ"],
         ("tank_siege", false) => ["WASD / MŨI TÊN: lái", "SPACE: bắn, giữ lõi"],
-        ("tank_siege", true) => ["D-PAD: lái", "Nút FIRE: bắn, giữ lõi"],
+        ("tank_siege", true) => ["D-PAD: lái", "Nút BẮN: bắn, giữ lõi"],
         ("link_tiles", false) => ["NHẤN hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
         ("link_tiles", true) => ["CHẠM hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
         ("star_flock", false) => ["A/D hoặc MŨI TÊN: lướt", "Tự bắn, nhặt pin năng lượng"],
         ("star_flock", true) => ["KÉO: lướt tàu", "Tự bắn, nhặt pin năng lượng"],
         ("bomb_maze", false) => ["WASD / MŨI TÊN: đi", "SPACE: đặt bom, diệt 3 ma"],
-        ("bomb_maze", true) => ["D-PAD: đi", "Nút BOMB: diệt 3 ma"],
+        ("bomb_maze", true) => ["D-PAD: đi", "Nút BOM: diệt 3 ma"],
         ("tien_len", false) => ["NHẤN chọn bài, rồi bấm Đánh", "MŨI TÊN+LÊN chọn, XUỐNG qua"],
         ("tien_len", true) => ["CHẠM chọn bài, rồi bấm Đánh", "Chặn bài trên bàn hoặc Qua"],
         _ => return None,
@@ -272,6 +357,17 @@ mod tests {
                 let lines = game_hint_vi(id, touch).expect("a Vietnamese hint for every game");
                 assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
             }
+        }
+    }
+
+    #[test]
+    fn fill_puts_numbers_in_order() {
+        let mut out = String::new();
+        fill(&mut out, "Time up: {} of {} points", &[12, 600]);
+        assert_eq!(out, "Time up: 12 of 600 points");
+        // Every template has as many `{}` in Vietnamese as in English.
+        for (key, [en, vi]) in KEYS.iter().zip(TABLE) {
+            assert_eq!(en.matches("{}").count(), vi.matches("{}").count(), "{key:?}");
         }
     }
 

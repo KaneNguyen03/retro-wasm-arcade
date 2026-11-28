@@ -4,13 +4,13 @@
 //! Theme: deep space. Three layers of stars drift past a ringed planet and
 //! slow nebula clouds; each row of the flock is its own species.
 
-use super::{ArcadeGame, Input, Status, TouchControls};
+use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use crate::i18n::{fill, tr, S};
 use crate::art::{self, ease_back, ease_out, hash, hex, tint, Frame, WORLD};
 use crate::common::*;
 use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
-use std::fmt::Write;
 
 const FIELD: Vec2 = Vec2::new(600.0, 700.0);
 const FLOCK_ROWS: usize = 4;
@@ -577,7 +577,7 @@ impl ArcadeGame for StarFlock {
         for _ in 0..collected {
             let note = if self.shot_level < MAX_SHOT_LEVEL {
                 self.shot_level += 1;
-                "GUN UP"
+                tr(S::GunUp)
             } else {
                 self.score += 200;
                 "+200"
@@ -590,7 +590,7 @@ impl ArcadeGame for StarFlock {
         if self.status == Status::Running && self.enemies.is_empty() {
             self.wave += 1;
             self.score += 300;
-            self.fx.popup(vec2(FIELD.x / 2.0, FIELD.y / 2.0 - 20.0), "FLOCK CLEARED +300".to_owned(), BEAM);
+            self.fx.popup(vec2(FIELD.x / 2.0, FIELD.y / 2.0 - 20.0), crate::i18n::filled(S::FlockCleared, &[300]), BEAM);
             self.fx.flash(BEAM, 0.3);
             self.spawn_flock();
         }
@@ -645,15 +645,13 @@ impl ArcadeGame for StarFlock {
 
         if self.banner > 0.0 && self.status == Status::Running {
             let a = self.banner.min(1.0);
-            let y = FIELD.y / 2.0 + 20.0 + 30.0 * ease_back((2.0 - self.banner) / 0.35);
-            art::hgrad(0.0, y - 42.0, FIELD.x / 2.0, 60.0, alpha(INK, 0.0), alpha(INK, 0.7 * a));
-            art::hgrad(FIELD.x / 2.0, y - 42.0, FIELD.x / 2.0, 60.0, alpha(INK, 0.7 * a), alpha(INK, 0.0));
-            label(format_args!("FLOCK {}", self.wave), |s| text_pop(s, FIELD.x / 2.0, y, 52.0, alpha(BEAM, a)));
+            let y = FIELD.y / 2.0 + 20.0 + 30.0 * drop_in((2.0 - self.banner) / 0.35);
+            label(format_args!("{} {}", tr(S::Flock), self.wave), |s| banner(s, None, FIELD.x / 2.0, y, FIELD.x, 52.0, BEAM, a));
         }
         if self.status == Status::Lost {
             let k = ease_out(self.ended / 0.6);
             art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(INK, 0.45 * k));
-            text_pop("GLIDER LOST", FIELD.x / 2.0, 210.0 + 50.0 * ease_back(self.ended / 0.5), 52.0, alpha(SPORE, k));
+            banner(tr(S::GliderLost), None, FIELD.x / 2.0, 210.0 + 50.0 * drop_in(self.ended / 0.5), FIELD.x, 52.0, SPORE, k);
         }
         self.fx.draw_flash(FIELD);
     }
@@ -710,8 +708,14 @@ impl ArcadeGame for StarFlock {
         self.status
     }
 
-    fn hud_line(&self, out: &mut String) {
-        let _ = write!(out, "FLOCK {}  LIVES {}  GUN {}", self.wave, self.lives, self.shot_level);
+    fn hud_stats(&self, out: &mut Vec<Stat>) {
+        out.extend([Stat::Lives(self.lives), Stat::Stage(S::Flock, self.wave), Stat::Count(S::Gun, self.shot_level)]);
+    }
+
+    fn end_reason(&self, out: &mut String) {
+        if self.status == Status::Lost {
+            fill(out, tr(S::WhyGliderLost), &[self.wave]);
+        }
     }
 }
 
