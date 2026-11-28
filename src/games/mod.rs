@@ -1,5 +1,6 @@
 //! The contract between the hub (`main.rs`) and each game.
 
+use crate::i18n::{tr, S};
 use macroquad::prelude::*;
 
 pub mod bomb_maze;
@@ -27,6 +28,35 @@ pub enum Status {
     Lost,
 }
 
+/// One item of a game's status, for the hub to draw: as a line in the HUD
+/// bar, or large in the status panel beside or under the field.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Stat {
+    /// The stage reached, with its name: `S::Level`, `S::Wave`, `S::Flock`.
+    Stage(S, u32),
+    /// Lives left, drawn as hearts.
+    Lives(u32),
+    /// Seconds left on a countdown (`down`), or seconds played.
+    Time { secs: f32, down: bool },
+    /// The score towards a target, drawn as a bar.
+    Goal { score: u32, target: u32 },
+    /// A number with its name, such as `S::Foes`.
+    Count(S, u32),
+}
+
+impl Stat {
+    /// The stat as text in the current language, as in the HUD line.
+    pub fn write(&self, out: &mut String) {
+        use std::fmt::Write;
+        let _ = match *self {
+            Stat::Stage(s, n) | Stat::Count(s, n) => write!(out, "{} {n}", tr(s)),
+            Stat::Lives(n) => write!(out, "{} {n}", tr(S::Lives)),
+            Stat::Time { secs, .. } => write!(out, "{:.0}s", secs.max(0.0).ceil()),
+            Stat::Goal { target, .. } => write!(out, "{} {target}", tr(S::Goal)),
+        };
+    }
+}
+
 /// One frame of input, already merged from keyboard, mouse and touch.
 /// Pointer coordinates are in the game's own field space.
 #[derive(Clone, Copy, Debug, Default)]
@@ -52,9 +82,10 @@ pub trait ArcadeGame {
     /// Two short lines for the menu card: touch controls.
     fn touch_hint(&self) -> [&'static str; 2];
     fn touch_controls(&self) -> TouchControls;
-    /// Caption of the on-screen action button, for games that use the pad.
+    /// Caption of the on-screen action button, for games that use the pad,
+    /// in the current language.
     fn action_label(&self) -> &'static str {
-        "FIRE"
+        tr(S::Fire)
     }
 
     /// Size of the field the game draws into, for the given orientation.
@@ -79,8 +110,26 @@ pub trait ArcadeGame {
 
     fn score(&self) -> u32;
     fn status(&self) -> Status;
-    /// Writes game-specific HUD text such as level, time left or lives.
-    fn hud_line(&self, out: &mut String);
+    /// The game's status (level, time left, lives, goal), at most four
+    /// items, most important first.
+    fn hud_stats(&self, out: &mut Vec<Stat>);
+
+    /// The status as one line of text, in the current language: the HUD
+    /// bar shows it when there is no room for the status panel.
+    fn hud_line(&self, out: &mut String) {
+        let mut stats = Vec::with_capacity(4);
+        self.hud_stats(&mut stats);
+        for (i, stat) in stats.iter().enumerate() {
+            if i > 0 {
+                out.push_str("  ");
+            }
+            stat.write(out);
+        }
+    }
+
+    /// Once the game is over: one line saying why it ended, in the current
+    /// language (see the "Why" strings in `i18n.rs`). Nothing while it runs.
+    fn end_reason(&self, out: &mut String);
 
     /// Test hook, optional: writes a compact text picture of the state that
     /// a scripted player in `tools/harness/plays` needs and cannot get from

@@ -44,6 +44,16 @@ Update both, and the table in `README.md`. Add the game's two card lines in
 Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the card shows
 the English lines in both languages.
 
+## Words inside the game
+
+Every word the game draws (banners, popups, the pad button, the status
+names, the end reason) is an `S::` key in `src/i18n.rs` with English and
+Vietnamese; only the title stays English. Numbers go in with `i18n::fill`
+(`{}` in the template). Headlines over live play (a wave starting, the
+game ending) use `common::banner`, which puts a dark plate behind them so
+they read over anything; slide them in with `common::drop_in`, which rests
+at once under reduced motion.
+
 ## The `ArcadeGame` trait
 
 Defined in `src/games/mod.rs`.
@@ -53,7 +63,7 @@ Defined in `src/games/mod.rs`.
 | `id()` | Stable snake_case name. It is the best-score storage key and the `?game=` URL parameter, so never rename it after release. |
 | `title()`, `accent()` | Capitals, ASCII (Oxanium draws ASCII; anything else falls back to Chakra Petch, see `docs/assets.md`). The accent colours the card, the HUD and the bezel. |
 | `controls_hint()`, `touch_hint()` | Two short lines each for the menu card. Keep them under about 28 characters or they are shrunk to fit. |
-| `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()`. |
+| `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()` (default `tr(S::Fire)`; translated, like every word the game draws). |
 | `layout(portrait)` | Size of the field in the game's own units; called every frame before `update` and `draw`. The hub scales and centres it. Return a different size in portrait if the game should turn (see Link Tiles). |
 | `reset()` | Start a fresh run: status `Running`, score 0. Called every time the game is entered or restarted. |
 | `update(dt, input)` | Advance by `dt` seconds (at most 1/30). `Input` already merges keyboard, mouse and touch: `dx`/`dy`, `action_pressed`/`action_down`, and `pointer` in field units with `pointer_pressed`/`pointer_down`. The hub keeps calling `update` with an empty `Input` after the game ends, so effects can finish. |
@@ -61,7 +71,8 @@ Defined in `src/games/mod.rs`.
 | `shake()` | Screen-shake offset in field units; normally `self.fx.offset()`. |
 | `preview_height()`, `preview(t, w)` | A small looping scene for the menu card, drawn into `(0,0)..(w, preview_height)`. A pure function of the clock `t`: it must not read or change game state. |
 | `score()`, `status()` | `Running`, `Won` or `Lost`. When the status leaves `Running` the hub banks the score and drops the end panel. |
-| `hud_line(out)` | One short ASCII line for the HUD bar (level, time, lives), at most 48 characters. |
+| `hud_stats(out)` | One to four `Stat`s, most important first: `Lives(n)` (drawn as hearts), `Time { secs, down }` (a countdown turns red in its last 10 s), `Goal { score, target }` (a bar), `Stage(S::Wave, n)`, `Count(S::Foes, n)`. The hub draws them large in the status panel beside or under the field, or as one line in the HUD bar when there is no room (`hud_line`, provided, at most 48 characters). Names are `S::` keys from `src/i18n.rs`. |
+| `end_reason(out)` | Once the run is over, one line saying why, in the current language: `fill(out, tr(S::WhyTimeUp), &[score, target])`. Shown under the results headline. Nothing while running. |
 | `probe(out)` | Optional test hook: a compact text picture of the state for the game's scripted player. Default: nothing. |
 
 ## Tests a game must have
@@ -80,8 +91,9 @@ but not `draw`. Cover at least:
 
 `src/games/contract.rs` then checks every game in `all()` for the things the
 hub relies on: a unique snake_case id, ASCII text, a usable layout in both
-orientations, `reset` giving a fresh running game, and two minutes of
-arbitrary input without a panic. You get those for free; they do not replace
+orientations, `reset` giving a fresh running game, two minutes of
+arbitrary input without a panic, and the status and end reason in both
+languages with letters the fonts draw. You get those for free; they do not replace
 tests of your rules.
 
 Build test fixtures by setting fields on a game made with `new()`, as the

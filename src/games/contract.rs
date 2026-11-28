@@ -129,3 +129,39 @@ fn a_zero_length_frame_is_harmless() {
         assert_eq!(game.score(), score, "{}", game.id());
     }
 }
+
+/// The status and the end reason are in the player's language, in letters
+/// the fonts draw, and every game that ends says why.
+#[test]
+fn status_and_end_reason_read_in_both_languages() {
+    use crate::common::drawable;
+    use crate::i18n::{set_lang, Lang};
+    for lang in [Lang::En, Lang::Vi] {
+        set_lang(lang);
+        for mut game in all() {
+            let field = game.layout(false);
+            game.reset();
+            let mut stats = Vec::new();
+            game.hud_stats(&mut stats);
+            assert!((1..=4).contains(&stats.len()), "{}: {} stats", game.id(), stats.len());
+            let mut reason = String::new();
+            game.end_reason(&mut reason);
+            assert!(reason.is_empty(), "{}: a reason before the end", game.id());
+            for step in 0..3600 {
+                if game.status() != Status::Running {
+                    break;
+                }
+                game.update(1.0 / 30.0, &input(step, field));
+            }
+            let line = hud(game.as_ref());
+            assert!(line.chars().all(drawable) && line.chars().count() <= 48, "{}: HUD line {line:?}", game.id());
+            assert!(game.action_label().chars().all(drawable));
+            if game.status() != Status::Running {
+                game.end_reason(&mut reason);
+                assert!(!reason.is_empty() && reason.chars().all(drawable), "{}: reason {reason:?}", game.id());
+                assert!(!reason.contains("{}"), "{}: a template left unfilled: {reason:?}", game.id());
+            }
+        }
+    }
+    set_lang(Lang::En);
+}

@@ -1,5 +1,5 @@
 //! The browser and the player as the lobby sees them: preferred language,
-//! reduced motion, safe-area insets and the nickname, through the miniquad
+//! reduced motion, safe-area insets, the nickname and the Back button, through the miniquad
 //! plugin `web/arcade_device.js`. Native builds (`cargo test`) get English,
 //! full motion, no insets and no nickname.
 
@@ -9,7 +9,7 @@ mod js {
     /// `web/arcade_device.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_device_crate_version() -> u32 {
-        1
+        2
     }
 
     #[link(wasm_import_module = "env")]
@@ -22,6 +22,8 @@ mod js {
         pub fn arcade_device_nickname(ptr: *mut u8, cap: u32) -> u32;
         pub fn arcade_device_edit_nickname();
         pub fn arcade_device_nickname_changes() -> u32;
+        pub fn arcade_device_back_presses() -> u32;
+        pub fn arcade_device_guard_back(want: u32);
     }
 }
 
@@ -107,4 +109,29 @@ pub fn nickname_changes() -> u32 {
     return unsafe { js::arcade_device_nickname_changes() };
     #[cfg(not(target_arch = "wasm32"))]
     0
+}
+
+/// How many times Back (the browser's button, Android's back gesture) has
+/// been pressed while `guard_back` held an entry; it goes up by one each time.
+pub fn back_presses() -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    return unsafe { js::arcade_device_back_presses() };
+    #[cfg(not(target_arch = "wasm32"))]
+    0
+}
+
+/// Whether Back should come to the arcade (a run, or the open settings
+/// sheet) rather than leave the page. Called every frame: the page pushes a
+/// history entry when `want` turns true and takes it away when it turns
+/// false, so the page's history is as it was once the player is back in
+/// the lobby.
+pub fn guard_back(want: bool) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: a plain number.
+    unsafe {
+        js::arcade_device_guard_back(want as u32)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = want;
 }

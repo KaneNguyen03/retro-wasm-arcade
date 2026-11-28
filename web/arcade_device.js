@@ -14,6 +14,16 @@
 //                                          up the phone keyboard
 //   arcade_device_nickname_changes()       counts stored nicknames, so the
 //                                          wasm knows when to read again
+//   arcade_device_guard_back(want)  1: keep a history entry of our own on top,
+//                                   so Back (the browser's button, Android's
+//                                   back gesture) comes to the arcade; 0: take
+//                                   it away again. Called every frame.
+//   arcade_device_back_presses()    Back presses that popped that entry
+//
+// The entry is pushed with history.pushState (same URL); Back pops it and the
+// wasm pauses the run or closes the sheet. When it is no longer wanted (the
+// player went back to the lobby by tapping), history.back() removes it and
+// the popstate that follows is not counted.
 //
 // Every storage access is wrapped because localStorage throws in some
 // private modes. The nickname lives under the same prefix as the scores.
@@ -28,6 +38,21 @@
   var memoryName = "";
   var insets = [0, 0, 0, 0];
   var probe = null;
+  var GUARD = "neon-arcade-guard";
+  // Whether our entry is the current one (it survives a reload).
+  var guarded = !!(window.history.state && window.history.state[GUARD]);
+  // history.back() calls of our own whose popstate has not come yet.
+  var pending = 0;
+  var backs = 0;
+
+  window.addEventListener("popstate", function () {
+    if (pending > 0) {
+      pending -= 1;
+    } else if (guarded) {
+      guarded = false;
+      backs += 1;
+    }
+  });
 
   function readInsets() {
     try {
@@ -137,6 +162,28 @@
     importObject.env.arcade_device_nickname_changes = function () {
       return changes;
     };
+    importObject.env.arcade_device_back_presses = function () {
+      return backs;
+    };
+    importObject.env.arcade_device_guard_back = function (want) {
+      if (pending > 0) {
+        return;
+      }
+      try {
+        if (want && !guarded) {
+          var state = {};
+          state[GUARD] = true;
+          window.history.pushState(state, "");
+          guarded = true;
+        } else if (!want && guarded) {
+          guarded = false;
+          pending += 1;
+          window.history.back();
+        }
+      } catch (e) {
+        /* history unavailable (a sandboxed frame): Back keeps its default */
+      }
+    };
   }
 
   window.addEventListener("resize", readInsets);
@@ -154,5 +201,5 @@
 
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_device_crate_version` (src/device.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 1 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 2 });
 })();

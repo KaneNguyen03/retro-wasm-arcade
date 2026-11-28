@@ -11,6 +11,22 @@ use std::f32::consts::TAU;
 /// Smallest side of a touch target, in CSS pixels.
 pub const MIN_TARGET: f32 = 44.0;
 
+/// The hub's text sizes, in CSS pixels. Nothing a player has to read is
+/// drawn under `LABEL`; `CAPTION` is the floor for anything at all.
+pub mod size {
+    /// Small print: "on this device", chips.
+    pub const CAPTION: f32 = 12.0;
+    /// The smallest text a player needs: hints, stat names, nav labels.
+    pub const LABEL: f32 = 13.0;
+    pub const BODY: f32 = 15.0;
+    pub const TITLE: f32 = 18.0;
+    pub const HEAD: f32 = 24.0;
+    pub const HERO: f32 = 30.0;
+}
+
+/// Smallest size `fit` shrinks text to; below it, `ellipsize` cuts it.
+pub const FIT_FLOOR: f32 = 11.0;
+
 /// Hub colours on top of `pal`.
 pub mod ink {
     use crate::art::hex;
@@ -304,8 +320,8 @@ pub fn button(taps: &Taps, r: Rect, label: &str, accent: Color, look: Look) -> b
             tint(accent, 0.45)
         }
     };
-    let size = fit(label, (r.h * 0.42).min(22.0), r.w - 20.0);
-    text_center(label, cap.x + cap.w / 2.0, cap.y + cap.h / 2.0 + size * 0.34, size, ink_color);
+    let (label, size) = fitted(label, (r.h * 0.42).min(22.0), r.w - 20.0);
+    text_center(&label, cap.x + cap.w / 2.0, cap.y + cap.h / 2.0 + size * 0.34, size, ink_color);
     taps.tapped(r)
 }
 
@@ -351,14 +367,22 @@ pub fn chip(x: f32, y: f32, label: &str, color: Color, size: f32) -> f32 {
     w
 }
 
-/// The largest size up to `size` at which `s` is no wider than `room`.
+/// The largest size up to `size` at which `s` is no wider than `room`, but
+/// never under `FIT_FLOOR` (see `fitted` for text that must not overflow).
 pub fn fit(s: &str, size: f32, room: f32) -> f32 {
     let w = text_width(s, size);
     if w > room && w > 0.0 {
-        (size * room / w).floor().max(8.0)
+        (size * room / w).floor().max(FIT_FLOOR.min(size))
     } else {
         size
     }
+}
+
+/// `s` at the largest size up to `size` that fits `room`; when even
+/// `FIT_FLOOR` is too wide, cut with "…".
+pub fn fitted(s: &str, size: f32, room: f32) -> (std::borrow::Cow<'_, str>, f32) {
+    let size = fit(s, size, room);
+    (ellipsize(s, size, room), size)
 }
 
 /// Text cut to fit `room` at `size`, with "…" (or "..." for plain ASCII, so

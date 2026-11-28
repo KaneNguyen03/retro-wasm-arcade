@@ -4,8 +4,9 @@
 //! Theme: a factory floor. Cargo containers can be shot away, bulkhead
 //! blocks cannot, and steam vents hide whatever drives through them.
 
-use super::{ArcadeGame, Input, Status, TouchControls};
-use crate::art::{self, ease_back, ease_out, hash2, hex, mix, tint, Frame, WORLD};
+use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use crate::i18n::{fill, tr, S};
+use crate::art::{self, ease_out, hash2, hex, mix, tint, Frame, WORLD};
 use crate::common::*;
 use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
@@ -234,6 +235,11 @@ pub struct TankSiege {
 }
 
 impl TankSiege {
+    /// Whether the core still stands (it is the tile at row 12, column 6).
+    fn core_standing(&self) -> bool {
+        self.grid[12][6] == Tile::Core
+    }
+
     pub fn new() -> Self {
         let mut game = Self {
             grid: [[Tile::Open; N]; N],
@@ -754,12 +760,6 @@ fn draw_arrival(p: Vec2, k: f32, color: Color) {
     art::ring(p, 44.0 * fade + 8.0, 2.0, alpha(color, 0.7 * fade));
 }
 
-fn draw_banner(text_fn: impl FnOnce(f32, f32), left: f32, y: f32, a: f32) {
-    art::hgrad(0.0, y - 42.0, SIZE / 2.0, 60.0, alpha(OUTLINE, 0.0), alpha(OUTLINE, 0.75 * a));
-    art::hgrad(SIZE / 2.0, y - 42.0, SIZE / 2.0, 60.0, alpha(OUTLINE, 0.75 * a), alpha(OUTLINE, 0.0));
-    text_fn(left, y);
-}
-
 impl ArcadeGame for TankSiege {
     fn id(&self) -> &'static str {
         "tank_siege"
@@ -852,7 +852,7 @@ impl ArcadeGame for TankSiege {
             self.to_spawn = WAVE_SIZE;
             self.spawn_timer = 1.5;
             self.banner = 2.0;
-            self.fx.popup(vec2(SIZE / 2.0, SIZE / 2.0 + 60.0), "WAVE CLEAR +250".to_owned(), pal::GREEN);
+            self.fx.popup(vec2(SIZE / 2.0, SIZE / 2.0 + 60.0), crate::i18n::filled(S::WaveClear, &[250]), pal::GREEN);
             self.fx.flash(pal::GREEN, 0.3);
         }
     }
@@ -934,19 +934,14 @@ impl ArcadeGame for TankSiege {
 
         if self.banner > 0.0 && self.status == Status::Running {
             let a = self.banner.min(1.0);
-            let y = SIZE / 2.0 - 30.0 + 30.0 * ease_back((2.0 - self.banner) / 0.35);
-            draw_banner(
-                |cx, y| label(format_args!("WAVE {}", self.wave), |s| text_pop(s, cx, y, 56.0, alpha(pal::GREEN, a))),
-                SIZE / 2.0,
-                y,
-                a,
-            );
+            let y = SIZE / 2.0 - 30.0 + 30.0 * drop_in((2.0 - self.banner) / 0.35);
+            label(format_args!("{} {}", tr(S::Wave), self.wave), |s| banner(s, None, SIZE / 2.0, y, SIZE, 56.0, pal::GREEN, a));
         }
         if self.status == Status::Lost {
             let k = ease_out(self.ended / 0.6);
             art::rect(0.0, 0.0, SIZE, SIZE, alpha(OUTLINE, 0.45 * k));
-            let line = if self.grid[12][6] == Tile::Core { "TANK LOST" } else { "CORE BREACHED" };
-            text_pop(line, SIZE / 2.0, 170.0 + 50.0 * ease_back(self.ended / 0.5), 48.0, alpha(pal::RED, k));
+            let line = tr(if self.core_standing() { S::TankLost } else { S::CoreBreached });
+            banner(line, None, SIZE / 2.0, 170.0 + 50.0 * drop_in(self.ended / 0.5), SIZE, 48.0, pal::RED, k);
         }
         self.fx.draw_flash(vec2(SIZE, SIZE));
     }
@@ -1005,14 +1000,19 @@ impl ArcadeGame for TankSiege {
         self.status
     }
 
-    fn hud_line(&self, out: &mut String) {
-        let _ = write!(
-            out,
-            "WAVE {}  LIVES {}  FOES {}",
-            self.wave,
-            self.lives,
-            self.to_spawn as usize + self.enemies.len()
-        );
+    fn hud_stats(&self, out: &mut Vec<Stat>) {
+        out.extend([
+            Stat::Lives(self.lives),
+            Stat::Stage(S::Wave, self.wave),
+            Stat::Count(S::Foes, self.to_spawn + self.enemies.len() as u32),
+        ]);
+    }
+
+    fn end_reason(&self, out: &mut String) {
+        if self.status == Status::Lost {
+            let why = if self.core_standing() { S::WhyTankLost } else { S::WhyCoreLost };
+            fill(out, tr(why), &[self.wave]);
+        }
     }
 
     /// Positions in tiles: `p x y` for the player, then `e x y` per enemy.

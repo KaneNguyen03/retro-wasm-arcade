@@ -5,13 +5,13 @@
 //! Theme: a moonlit ruin. Mossy flagstones, carved stone pillars, wooden
 //! crates, and flame spirits drifting between them.
 
-use super::{ArcadeGame, Input, Status, TouchControls};
+use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use crate::i18n::{fill, tr, S};
 use crate::art::{self, ease_back, ease_out, hash2, hex, mix, tint, Frame, WORLD};
 use crate::common::*;
 use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
-use std::fmt::Write;
 
 const COLS: i32 = 13;
 const ROWS: i32 = 11;
@@ -125,6 +125,8 @@ pub struct BombMaze {
     bombs: Vec<Bomb>,
     flames: Vec<(Cell, f32)>,
     elapsed: f32,
+    /// The run ended in a wisp's grip rather than a blast.
+    caught: bool,
     score: u32,
     status: Status,
     // Presentation only.
@@ -180,6 +182,7 @@ impl BombMaze {
             bombs: Vec::new(),
             flames: Vec::new(),
             elapsed: 0.0,
+            caught: false,
             score: 0,
             status: Status::Running,
             clock: 0.0,
@@ -529,7 +532,7 @@ impl ArcadeGame for BombMaze {
     }
 
     fn action_label(&self) -> &'static str {
-        "BOMB"
+        tr(S::Bomb)
     }
 
     fn layout(&mut self, _portrait: bool) -> Vec2 {
@@ -566,6 +569,7 @@ impl ArcadeGame for BombMaze {
         self.bombs.clear();
         self.flames.clear();
         self.elapsed = 0.0;
+        self.caught = false;
         self.score = 0;
         self.status = Status::Running;
         self.planted = 0.0;
@@ -636,6 +640,7 @@ impl ArcadeGame for BombMaze {
             .iter()
             .any(|m| m.walker.pos().distance(player_pos) < 0.62);
         if caught || burning(self.player.standing_on(), &self.flames) {
+            self.caught = caught;
             self.fx.explosion(to_field(player_pos), BOT, 32.0);
             self.fx.shards(to_field(player_pos), IRON, 8, 260.0);
             self.fx.shake(11.0);
@@ -644,7 +649,7 @@ impl ArcadeGame for BombMaze {
         } else if self.monsters.is_empty() {
             let bonus = (PAR_TIME - self.elapsed).max(0.0) as u32 * 5;
             self.score += bonus;
-            self.fx.popup(to_field(player_pos) - vec2(0.0, 30.0), format!("TIME BONUS +{bonus}"), FIRE_HOT);
+            self.fx.popup(to_field(player_pos) - vec2(0.0, 30.0), crate::i18n::filled(S::TimeBonus, &[bonus]), FIRE_HOT);
             self.fx.flash(pal::WHITE, 0.5);
             self.status = Status::Won;
         }
@@ -701,8 +706,8 @@ impl ArcadeGame for BombMaze {
             if !won {
                 art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(INK, 0.45 * k));
             }
-            let (line, color) = if won { ("MAZE CLEARED", FIRE_HOT) } else { ("SAPPER DOWN", pal::RED) };
-            text_pop(line, FIELD.x / 2.0, 110.0 + 40.0 * ease_back(self.ended / 0.5), 48.0, alpha(color, k));
+            let (line, color) = if won { (tr(S::MazeCleared), FIRE_HOT) } else { (tr(S::SapperDown), pal::RED) };
+            banner(line, None, FIELD.x / 2.0, 110.0 + 40.0 * drop_in(self.ended / 0.5), FIELD.x, 48.0, color, k);
         }
         self.fx.draw_flash(FIELD);
     }
@@ -794,16 +799,21 @@ impl ArcadeGame for BombMaze {
         self.status
     }
 
-    fn hud_line(&self, out: &mut String) {
-        let _ = write!(
-            out,
-            "WISPS {}  CHARGES {}  {:.0}s",
-            self.monsters.len(),
-            MAX_BOMBS - self.bombs.len(),
-            self.elapsed
-        );
+    fn hud_stats(&self, out: &mut Vec<Stat>) {
+        out.extend([
+            Stat::Count(S::Wisps, self.monsters.len() as u32),
+            Stat::Count(S::Charges, (MAX_BOMBS - self.bombs.len()) as u32),
+            Stat::Time { secs: self.elapsed, down: false },
+        ]);
     }
-}
+
+    fn end_reason(&self, out: &mut String) {
+        match self.status {
+            Status::Won => fill(out, tr(S::WhyMazeCleared), &[self.elapsed.ceil() as u32]),
+            Status::Lost => out.push_str(tr(if self.caught { S::WhyCaught } else { S::WhyOwnBlast })),
+            Status::Running => {}
+        }
+    }}
 
 #[cfg(test)]
 mod tests {

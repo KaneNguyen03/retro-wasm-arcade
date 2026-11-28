@@ -4,7 +4,7 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 
 ## What this is
 - One Rust crate (2021 edition, `macroquad` 0.4) compiled to `wasm32-unknown-unknown`: a lobby plus five mini-games in a single binary, switched without a page reload.
-- Games: Hook Miner, Tank Siege, Link Tiles, Star Flock, Bomb Maze (`src/games/*.rs`, trait `ArcadeGame` and the game list `all()` in `src/games/mod.rs`, hub state machine, in-game HUD, pause sheet and results card in `src/main.rs`, the lobby (Games, Ranking, Shop, Profile, settings sheet) in `src/lobby.rs`, its widgets, taps and scrolling in `src/ui.rs`, every UI string in English and Vietnamese in `src/i18n.rs`, points behind the `Ledger` trait in `src/points.rs`, shared UI/particles/high scores/text in `src/common.rs`, shape primitives in `src/art.rs`, the glow post-processing pass in `src/post.rs`, synthesised sound in `src/sound.rs`).
+- Games: Hook Miner, Tank Siege, Link Tiles, Star Flock, Bomb Maze (`src/games/*.rs`, trait `ArcadeGame` and the game list `all()` in `src/games/mod.rs`, hub state machine, pause sheet and results card in `src/main.rs`, the in-game layout (HUD bar or side columns, touch pad, status panel) in `src/hud.rs`, the lobby (Games, Ranking, Shop, Profile, settings sheet) in `src/lobby.rs`, its widgets, taps and scrolling in `src/ui.rs`, every UI string in English and Vietnamese in `src/i18n.rs`, points behind the `Ledger` trait in `src/points.rs`, shared UI/particles/high scores/text in `src/common.rs`, shape primitives in `src/art.rs`, the glow post-processing pass in `src/post.rs`, synthesised sound in `src/sound.rs`).
 - Live at https://arcade.tropicalphim.com and https://neon-arcade-f2w.pages.dev (Cloudflare Pages project `neon-arcade`, free plan, Direct Upload).
 - GitHub: `KaneNguyen03/retro-wasm-arcade` (private), default branch `main`.
 
@@ -35,8 +35,9 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 
 Things that trip agents up:
 - `games::all()` in `src/games/mod.rs` is the only list of games. The lobby, `src/games/contract.rs` and the browser check all read it.
-- Every UI string goes in the table in `src/i18n.rs` (English and Vietnamese); a test rejects characters the fonts cannot draw. Text that is not plain ASCII is drawn in the Chakra Petch fallback (Oxanium has no Vietnamese).
+- Every UI string goes in the table in `src/i18n.rs` (English and Vietnamese), including everything a game draws (status, banners, popups, the pad button, the end reason); only game titles stay English. A test rejects characters the fonts cannot draw. Headlines over play go through `common::banner`; text sizes come from `ui::size` (12 px floor, 13 for anything a player reads). Text that is not plain ASCII is drawn in the Chakra Petch fallback (Oxanium has no Vietnamese).
 - Hub units are CSS pixels (`ui::view`), so a button is at least `ui::MIN_TARGET` (44) across; the browser check fails any smaller target. Buttons fire on release (`ui::Taps`), and the lobby only reports targets wholly in view: scroll with `d.reveal(name)` in harness scripts.
+- Browser Back is caught while a run or the settings sheet is up (`device::guard_back`, `web/arcade_device.js`): it pauses, then leaves for the lobby. The `back` record of the browser check drives it with `page.goBack()`.
 - Points are local (`LocalLedger`, localStorage) and the UI must say so wherever it shows them (`Ledger::is_local`). The `Ledger` trait is asynchronous in shape (submit, then poll; balances are `Option`), so a server ledger replaces the one line in `Hub::new` without UI changes.
 - Text drawn in pieces (letter by letter) goes through `common::in_face_of`, or Vietnamese words mix two fonts.
 - Tests build `Enemy`, `Bullet`, `Bomb`, `Monster` and `Item` by name: do not rename things or add fields to those structs.

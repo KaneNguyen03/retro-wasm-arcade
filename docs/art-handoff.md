@@ -171,10 +171,17 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   its live preview, then `lobby::grid` (two columns under 520 px of room,
   else three) of game cards with preview, NEW until first played, key
   number on desktop, best score; last the reserved Tiến lên card (fanned
-  cards, COMING SOON, a toast when tapped).
-- **Ranking, Shop**: no backend. Ranking shows a podium of unknown players,
-  shimmering placeholder rows and the player's own row with this week's
-  local points. Shop shows seven locked items with prices, drawn in code
+  cards, COMING SOON, a toast when tapped). The featured game keeps its
+  card in the grid, tagged FEATURED with a lit rim, so the repeat reads as
+  meant. On a short window (a phone on its side) the featured card puts its
+  text beside the preview and stays under half the height, so the first
+  row of cards shows.
+- **Ranking, Shop**: no backend. Ranking opens with a card saying the
+  board opens with online accounts and how to earn points, then a still
+  preview (a podium of unknown players, empty rows at 40 %, no shimmer: a
+  skeleton would say "loading") and the player's own row with this week's
+  local points and no rank ("–"). In the nav both tabs are a step dimmer
+  and carry a SOON badge while `Ledger::is_local()`. Shop shows seven locked items with prices, drawn in code
   (`draw_item`). Both carry COMING SOON and a note that points are kept on
   this device only.
 - **Profile**: badge (`ui::badge`, one per tier in `points::TIERS`),
@@ -193,13 +200,33 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   `post::toggle`; reduced motion (`ui.motion`, default from
   `prefers-reduced-motion`) stills the backdrop, card previews, slides,
   shake, rays and confetti; language (`ui.lang`, default from the browser).
-- **In a game**: one 56 px bar (back, title and the game's status line, a
-  score pill with the best under it, restart, pause). Pause opens a sheet
-  (resume, lobby, sound, music). The results card shows the headline, the
-  score counting up, best or NEW BEST, the points earned and "on this
+- **In a game** (`src/hud.rs`, `hud::Layout`): a 56 px bar (back, title, a
+  score pill with the best under it, restart, pause), or on a phone on its
+  side (landscape under 480 px tall) the same controls in a column on each
+  side, above the stick and the action button, so the field gets the full
+  height (370 instead of 320 px at 844x390). The game's status
+  (`ArcadeGame::hud_stats`) is drawn large in the status panel: under the
+  field on upright screens (the field sits at the top of the play area
+  instead of floating in the middle), beside it on wide ones, in the left
+  column on a phone on its side; only without room does it fall back to a
+  line in the bar. Pause opens a sheet (resume, lobby, sound, music). The
+  results card shows the headline, one line saying why the run ended
+  (`ArcadeGame::end_reason`), the score counting up, best or NEW BEST, the points earned and "on this
   device", PLAY AGAIN and LOBBY; a compact version on short windows.
-  `LOSS_DELAY`, `WIN_DELAY` and `PANEL_GRACE` are unchanged. The touch pad
-  is sized in CSS pixels (`Pad::place`) and keeps clear of the safe area.
+  `LOSS_DELAY`, `WIN_DELAY` and `PANEL_GRACE` are unchanged. Behind the
+  card the HUD's restart and pause are dimmed and off. The touch pad is
+  sized in CSS pixels (`hud::Pad::place`) and keeps clear of the safe area.
+- **Back** (browser button, Android's back gesture): `web/arcade_device.js`
+  keeps one history entry of its own on top while a run or the settings
+  sheet is up (`device::guard_back`, every frame). Back in a run pauses;
+  Back on the pause sheet or results card goes to the lobby; Back with the
+  sheet open closes it. Leaving by tap removes the entry again, so the
+  site's history is as it was.
+- **Text sizes** (`ui::size`): `CAPTION` 12 is the floor (small print,
+  chips), `LABEL` 13 for anything a player has to read, then `BODY` 15,
+  `TITLE` 18, `HEAD` 24, `HERO` 30. `ui::fit` never shrinks under 11;
+  `ui::fitted` cuts with "…" instead. Content is at most `CONTENT_MAX`
+  (900) wide on every tab.
 - **Transitions** between lobby and game: a fade through the night with a
   bloom of the game's colour (0.2 s in, 0.28 s out; plain and shorter with
   reduced motion). `window.arcade.moving` is true meanwhile.

@@ -5,13 +5,13 @@
 //! Theme: a dusk-lit dig site. A gantry stands on the surface, and below it
 //! the cave drops through coloured strata dotted with pebbles and crystals.
 
-use super::{ArcadeGame, Input, Status, TouchControls};
-use crate::art::{self, ease_back, ease_out, hash, hash2, hex, mix, tint, Frame, WORLD};
+use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use crate::i18n::{fill, tr, S};
+use crate::art::{self, ease_out, hash, hash2, hex, mix, tint, Frame, WORLD};
 use crate::common::*;
 use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
-use std::fmt::Write;
 
 const FIELD: Vec2 = Vec2::new(720.0, 640.0);
 const PIVOT: Vec2 = Vec2::new(360.0, 84.0);
@@ -672,43 +672,22 @@ impl ArcadeGame for HookMiner {
         self.fx.draw();
         self.fx.draw_popups(30.0);
 
-        // Level, goal and time on the sky strip.
-        let reached = self.score >= self.target;
-        label(format_args!("LEVEL {}", self.level), |s| text_shadow(s, 16.0, 30.0, 26.0, GOLD));
-        let goal_color = if reached { pal::GREEN } else { pal::WHITE };
-        let goal_w = label(format_args!("GOAL {}", self.target), |s| {
-            let w = text_width(s, 26.0);
-            text_shadow(s, FIELD.x - 16.0 - w, 30.0, 26.0, goal_color);
-            w
-        });
-        let done = (self.score as f32 / self.target.max(1) as f32).min(1.0);
-        art::rrect(Rect::new(FIELD.x - 16.0 - goal_w, 37.0, goal_w, 7.0), 3.5, alpha(OUTLINE, 0.8));
-        if done > 0.0 {
-            let fill = if reached { pal::GREEN } else { GOLD };
-            art::rrect(Rect::new(FIELD.x - 15.0 - goal_w, 38.0, (goal_w - 2.0) * done, 5.0), 2.5, fill);
-        }
-        let beat = if low && !lost { 1.0 + 0.12 * (t * 9.0).sin().abs() } else { 1.0 };
-        let time_color = if low { pal::RED } else { pal::WHITE };
-        label(format_args!("{:.0}s", self.time_left.ceil()), |s| {
-            text_scaled(s, FIELD.x - 40.0, 72.0, 26.0 * beat, 26.0, time_color)
-        });
-
+        // Level, goal and time are the hub's status panel (`hud_stats`); the
+        // fuse along the surface is the in-field clock.
         if self.banner > 0.0 && self.status == Status::Running {
             let a = self.banner.min(1.0);
-            let slide = ease_back((2.0 - self.banner) / 0.35);
-            let y = 240.0 + 60.0 * slide;
-            art::hgrad(0.0, y - 52.0, FIELD.x / 2.0, 96.0, alpha(OUTLINE, 0.0), alpha(OUTLINE, 0.7 * a));
-            art::hgrad(FIELD.x / 2.0, y - 52.0, FIELD.x / 2.0, 96.0, alpha(OUTLINE, 0.7 * a), alpha(OUTLINE, 0.0));
-            label(format_args!("LEVEL {}", self.level), |s| text_pop(s, FIELD.x / 2.0, y, 64.0, alpha(GOLD, a)));
-            label(format_args!("have {} points at time-up", self.target), |s| {
-                text_pop(s, FIELD.x / 2.0, y + 34.0, 26.0, alpha(pal::WHITE, a))
+            let y = 240.0 + 60.0 * drop_in((2.0 - self.banner) / 0.35);
+            label(format_args!("{} {}", tr(S::Level), self.level), |title| {
+                let mut sub = String::new();
+                fill(&mut sub, tr(S::GoalLine), &[self.target]);
+                banner(title, Some(&sub), FIELD.x / 2.0, y, FIELD.x, 64.0, GOLD, a);
             });
         }
 
         if lost {
             let k = ease_out(self.ended / 0.6);
             art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(OUTLINE, 0.5 * k));
-            text_pop("TIME UP", FIELD.x / 2.0, 150.0 + 60.0 * ease_back(self.ended / 0.5), 60.0, alpha(pal::RED, k));
+            banner(tr(S::TimeUp), None, FIELD.x / 2.0, 150.0 + 60.0 * drop_in(self.ended / 0.5), FIELD.x, 60.0, pal::RED, k);
         }
         self.fx.draw_flash(FIELD);
     }
@@ -779,8 +758,18 @@ impl ArcadeGame for HookMiner {
         self.status
     }
 
-    fn hud_line(&self, out: &mut String) {
-        let _ = write!(out, "LV {}  GOAL {}  {:.0}s", self.level, self.target, self.time_left.ceil());
+    fn hud_stats(&self, out: &mut Vec<Stat>) {
+        out.extend([
+            Stat::Time { secs: self.time_left, down: true },
+            Stat::Goal { score: self.score, target: self.target },
+            Stat::Stage(S::Level, self.level),
+        ]);
+    }
+
+    fn end_reason(&self, out: &mut String) {
+        if self.status == Status::Lost {
+            fill(out, tr(S::WhyTimeUp), &[self.score, self.target]);
+        }
     }
 }
 

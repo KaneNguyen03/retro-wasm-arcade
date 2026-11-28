@@ -25,9 +25,11 @@
 //            a game id per card wholly in view and "tien_len"; on Profile
 //            "nickname"; with the settings sheet open "sound", "music",
 //            "glow", "motion", "lang_en", "lang_vi", "settings_close". In a
-//            game "field", "menu", "restart", "pause", plus "stick" and
-//            "action" when the touch pad is shown; paused "resume", "lobby",
-//            "sound", "music"; on the results card "again" and "lobby"
+//            game "field", "menu", "restart", "pause" (not while the results
+//            card is up), "status" (the status panel, when it has room), plus
+//            "stick" and "action" when the touch pad is shown; paused
+//            "resume", "lobby", "sound", "music"; on the results card
+//            "again", "lobby" and "reason" (the line saying why it ended)
 //
 // In: URL query parameters, read once by the wasm at start:
 //   ?game=<id>   open that game instead of the menu

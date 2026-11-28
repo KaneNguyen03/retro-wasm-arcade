@@ -422,6 +422,55 @@ pub fn text_pop(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     text_shadow(s, cx - text_width(s, size) / 2.0, y, size, color);
 }
 
+/// Whether the player asked for less motion (settings, or the system's).
+pub fn calm() -> bool {
+    crate::lobby::reduced_motion()
+}
+
+/// `art::ease_back(k)` for a banner sliding in, or at rest at once (1) under
+/// reduced motion.
+pub fn drop_in(k: f32) -> f32 {
+    if calm() {
+        1.0
+    } else {
+        art::ease_back(k)
+    }
+}
+
+/// A headline over live play (a wave starting, the game ending): a dark
+/// plate across the field behind near-white text with a glow of `color`,
+/// so it reads at 4.5:1 or better over anything the game draws. `title` is
+/// baseline-centred at (`cx`, `y`), shrunk to fit `width`; `sub` is an
+/// optional smaller line under it; `a` fades the whole banner.
+#[allow(clippy::too_many_arguments)]
+pub fn banner(title: &str, sub: Option<&str>, cx: f32, y: f32, width: f32, size: f32, color: Color, a: f32) {
+    if a <= 0.01 {
+        return;
+    }
+    let room = width - 40.0;
+    let shrink = |s: &str, size: f32| {
+        let w = text_width(s, size);
+        if w > room && w > 0.0 {
+            size * room / w
+        } else {
+            size
+        }
+    };
+    let size = shrink(title, size);
+    let sub_size = sub.map_or(0.0, |s| shrink(s, (size * 0.42).max(18.0)));
+    let top = y - size * 0.98;
+    let h = size * 1.4 + if sub.is_some() { sub_size * 1.5 } else { 0.0 };
+    let left = cx - width / 2.0;
+    art::rect(left, top, width, h, alpha(pal::INK, 0.66 * a));
+    art::rect(left, top, width, 2.0, alpha(color, 0.75 * a));
+    art::rect(left, top + h - 2.0, width, 2.0, alpha(color, 0.75 * a));
+    art::glow(vec2(cx, y - size * 0.35), size * 1.5, alpha(color, 0.2 * a));
+    text_pop(title, cx, y, size, alpha(tint(color, 0.82), a));
+    if let Some(sub) = sub {
+        text_pop(sub, cx, y + sub_size * 1.35, sub_size, alpha(pal::WHITE, a));
+    }
+}
+
 thread_local! {
     static SCRATCH: RefCell<String> = const { RefCell::new(String::new()) };
 }
