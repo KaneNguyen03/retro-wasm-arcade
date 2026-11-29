@@ -1261,7 +1261,16 @@ impl Poker {
                 None if marks.1 => Some((tr(S::TlReadyTag), TEAL)),
                 None => None,
             };
-            let face = if online { table_ui::Face::Human { name, here: true } } else { table_ui::Face::Bot((seat as u8 + 2) % 3 + 1) };
+            // Online the server says who sits where: a bot, a person, nobody.
+            let kind = self.net.as_ref().and_then(|n| n.levels.get(seat).copied());
+            let robot = table_ui::Face::Bot((seat as u8 + 2) % 3 + 1);
+            let face = match kind {
+                Some(-2) => table_ui::Face::Empty,
+                Some(-1) => table_ui::Face::Human { name, here: true },
+                Some(_) => robot,
+                None if online => table_ui::Face::Human { name, here: true },
+                None => robot,
+            };
             let timer = self.net.as_ref().filter(|n| turn && n.turn_left > 0.0).map(|n| n.turn_left / n.turn_total.max(1.0));
             let k = if p { 1.0 } else { 1.25 };
             table_ui::seat(&table_ui::Seat { pos: spot, r: 22.0, accent: col, face, name, tag, turn, timer, out: folded, dealer: v.is_some_and(|v| v.button as usize == seat), text: k, field_w: sz.x }, t);
