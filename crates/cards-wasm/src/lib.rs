@@ -22,14 +22,13 @@
 pub mod poker;
 
 use cards::bot::{self, Level};
-use cards::card::deal;
-use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, SeatView, Table, HAND, SEATS};
+use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, SeatView, Table, SEATS};
 use cards::{CardSet, Game, Rng};
 use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `rules.ts` checks it.
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 5;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
@@ -104,12 +103,14 @@ fn set_out(s: String) -> u32 {
 
 /// The table of one hand from a seed. `starter` is the seat that won the
 /// previous hand at this table (it leads anything), or -1 for the first hand,
-/// which the holder of the 3♠ leads with that card. Online rules
+/// which the holder of the lowest card dealt leads with that card. `seated`
+/// is a mask of the seats dealt in (bit s for seat s; fewer than two bits,
+/// such as 0, means all four): a host may leave seats empty, and Tiến lên is
+/// then played by two or three (`Table::deal_seated`). Online rules
 /// (`Rules::default()`): an outright win ends the hand at once.
-pub fn new_table(seed: u64, starter: i32) -> Table {
-    let hands = deal(&mut Rng::new(seed), SEATS, HAND);
+pub fn new_table(seed: u64, starter: i32, seated: u32) -> Table {
     let starter = (0..SEATS as i32).contains(&starter).then_some(starter as u8);
-    Table::new([hands[0], hands[1], hands[2], hands[3]], starter, Rules::default())
+    Table::deal_seated(seed, starter, core::array::from_fn(|s| seated & (1 << s) != 0), Rules::default())
 }
 
 /// A move from the host: -1 is a pass, else a card mask.
@@ -263,10 +264,18 @@ pub extern "C" fn tl_out_ptr() -> *const u8 {
     OUT.with(|o| o.borrow().as_ptr())
 }
 
+/// Auto-finish ("về"): the next play of a finish that cannot fail for the
+/// seat to move (`Table::auto_finish`), as a card mask; -2 for none, -9 for
+/// no such table. The server alone asks: it holds every hand.
+#[no_mangle]
+pub extern "C" fn tl_auto(h: u32) -> f64 {
+    with_table(h, |t| t.auto_finish(t.turn).map_or(-2.0, |c| c.0 as f64)).unwrap_or(-9.0)
+}
+
 /// Deals a hand (see [`new_table`]) and returns its handle.
 #[no_mangle]
-pub extern "C" fn tl_new(seed_hi: u32, seed_lo: u32, starter: i32) -> u32 {
-    let t = new_table(seed_of(seed_hi, seed_lo), starter);
+pub extern "C" fn tl_new(seed_hi: u32, seed_lo: u32, starter: i32, seated: u32) -> u32 {
+    let t = new_table(seed_of(seed_hi, seed_lo), starter, seated);
     TABLES.with(|tables| {
         let mut tables = tables.borrow_mut();
         match tables.iter().position(|s| s.is_none()) {
@@ -372,8 +381,8 @@ mod tests {
 
     #[test]
     fn a_table_deals_refuses_and_applies_through_the_interface() {
-        let h = tl_new(0, 42, -1);
-        let t = new_table(42, -1);
+        let h = tl_new(0, 42, -1, 15);
+        let t = new_table(42, -1, 15);
         assert_eq!(view(h), view_json(&t));
         let seat = t.turn;
         let other = (seat + 1) % 4;
@@ -397,9 +406,9 @@ mod tests {
 
     #[test]
     fn handles_are_reused_and_a_hand_plays_to_a_balanced_settlement() {
-        let a = tl_new(0, 1, -1);
+        let a = tl_new(0, 1, -1, 0);
         tl_free(a);
-        let b = tl_new(0, 2, 3);
+        let b = tl_new(0, 2, 3, 0b1011);
         assert_eq!(a, b);
         let mut n = 0;
         loop {
@@ -439,18 +448,23 @@ pub mod parity {
 
     /// `hands` hands; for each: the seed, the starter, the bot levels by
     /// seat, and per move `[seat, move, outcome, probe, probe's verdict,
-    /// fnv of the state after]`, where the probe is a random subset of the
+    /// fnv of the state after, fnv of a seat's view, the auto-finish play
+    /// (mask, or -2) before the move]`, where the probe is a random subset of the
     /// mover's hand checked before the move, then the fnv of what seat
-    /// `ply % 4` may see after it; then the final state in full.
+    /// `ply % 4` (or the next seat dealt in after it) may see after it;
+    /// then the final state in full. Some hands seat only two or three
+    /// (`seated`, a mask of the seats dealt in).
     pub fn fixture(hands: u64) -> String {
         let mut o = String::from("[\n");
         for k in 0..hands {
             let seed = 0x5EED_0000_0000_0000u64 ^ k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
             let starter = (k % 5) as i32 - 1;
+            // Most hands at four; some at three or two (seats the host left empty).
+            let seated: u32 = [15, 15, 15, 0b0111, 0b1101, 0b0101, 0b1010][k as usize % 7];
             let levels = [(k % 3) as u32, ((k + 1) % 3) as u32, ((k + 2) % 3) as u32, (k % 2) as u32];
-            let mut t = new_table(seed, starter);
+            let mut t = new_table(seed, starter, seated);
             let mut probe_rng = Rng::new(seed ^ 0xF00D);
-            let _ = write!(o, "{{\"seed\":\"{seed}\",\"starter\":{starter},\"levels\":");
+            let _ = write!(o, "{{\"seed\":\"{seed}\",\"starter\":{starter},\"seated\":{seated},\"levels\":");
             list(&mut o, levels);
             o.push_str(",\"start\":");
             let _ = write!(o, "{}", fnv(&view_json(&t)));
@@ -469,13 +483,14 @@ pub mod parity {
                     Ok(()) => 0,
                     Err(r) => -refusal_code(r),
                 };
+                let auto = t.auto_finish(seat).map_or(-2.0, |c| c.0 as f64);
                 let mv = bot_move(&t, seat, levels[seat as usize], seed ^ ply);
                 let out = outcome_code(t.apply(seat, mv).expect("bots play legal moves"));
                 if ply > 0 {
                     o.push(',');
                 }
-                let watcher = (ply % SEATS as u64) as u8;
-                let _ = write!(o, "[{},{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)), fnv(&seat_view_json(&t.view(watcher))));
+                let watcher = (0..SEATS as u8).cycle().skip((ply % SEATS as u64) as usize).find(|&s| seated & (1 << s) != 0).unwrap();
+                let _ = write!(o, "[{},{},{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)), fnv(&seat_view_json(&t.view(watcher))), auto);
                 ply += 1;
             }
             let _ = writeln!(o, "],\"end\":{}}}{}", view_json(&t), if k + 1 < hands { "," } else { "" });

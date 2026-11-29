@@ -293,6 +293,8 @@ pub struct SeatView {
     /// A player waiting to take this bot's seat after the hand.
     pub next: Option<String>,
     pub ready: bool,
+    /// A bot's level (0 easy, 1 normal, 2 hard); 0 for other seats.
+    pub level: u8,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -318,6 +320,10 @@ pub struct HandView {
     pub played: CardSet,
     /// This player's own hand (empty for one waiting for a seat).
     pub mine: CardSet,
+    /// The server is about to finish this player's hand for them (auto-finish).
+    pub auto: bool,
+    /// Seats dealt into this hand, a mask (0: not said).
+    pub seated: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -329,6 +335,8 @@ pub struct LastMove {
     pub round_won_by: Option<u8>,
     pub finished: u8,
     pub bot: bool,
+    /// An auto-finish play, made by the server for the player.
+    pub auto: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -352,6 +360,10 @@ pub struct TableView {
     pub you: Option<u8>,
     pub waiting: Option<u8>,
     pub host: bool,
+    /// Auto-finish is on for this player's seat (as the server keeps it).
+    pub auto_finish: bool,
+    /// Practice points per settlement unit the host chose (0: not said).
+    pub points: u32,
     /// Seconds until the next hand starts, when the table says.
     pub starts_in: Option<f32>,
     pub seats: [SeatView; SEATS],
@@ -378,6 +390,12 @@ fn room_index(s: &str) -> usize {
 }
 
 impl TableView {
+    /// Seats with a player or a bot: who a hand would be dealt to (a
+    /// private room starts with two or more).
+    pub fn players(&self) -> usize {
+        self.seats.iter().filter(|x| x.kind != SeatKind::Empty).count()
+    }
+
     /// Reads a "state" message; `None` for any other message.
     pub fn parse(text: &str) -> Option<TableView> {
         let f = Fields::parse(text);
@@ -400,6 +418,7 @@ impl TableView {
                 host: f.flag(&k("host")),
                 next: f.str(&k("next")).map(crate::common::clean_nickname),
                 ready: f.flag(&k("ready")),
+                level: f.int(&k("level")).unwrap_or(0).clamp(0, 2) as u8,
             }
         });
         let hand = f.int("hand.n").map(|n| HandView {
@@ -414,6 +433,8 @@ impl TableView {
             must_include: f.int("hand.mustInclude").filter(|c| (0..52).contains(c)).map(|c| Card(c as u8)),
             played: f.cards("hand.played"),
             mine: f.cards("hand.mine"),
+            auto: f.flag("hand.auto"),
+            seated: f.int("hand.seated").unwrap_or(0).clamp(0, 15) as u8,
         });
         let last = seat_of(f.int("last.seat")).map(|seat| {
             let mv = f.num("last.move").unwrap_or(-1.0);
@@ -424,6 +445,7 @@ impl TableView {
                 round_won_by: seat_of(f.int("last.round")),
                 finished: f.int("last.finished").unwrap_or(0).clamp(0, 4) as u8,
                 bot: f.flag("last.bot"),
+                auto: f.flag("last.auto"),
             }
         });
         let result = f.str("result.units.0").map(|_| ResultView {
@@ -447,6 +469,8 @@ impl TableView {
             you: seat_of(f.int("you")),
             waiting: seat_of(f.int("waiting")),
             host: f.flag("host"),
+            auto_finish: f.flag("autoFinish"),
+            points: f.int("practice.points").unwrap_or(0).clamp(0, 1000) as u32,
             starts_in: f.num("startsIn").map(|ms| (ms / 1000.0) as f32),
             seats,
             hand,
@@ -495,6 +519,42 @@ pub fn pass_json(ply: u32) -> String {
 
 pub fn react_json(id: u8) -> String {
     format!("{{\"t\":\"react\",\"id\":{id}}}")
+}
+
+/// The host sets up a seat of a private room: a bot of `level` (0 easy,
+/// 1 normal, 2 hard), or none (`None`: the seat is left empty).
+pub fn seat_json(seat: u8, level: Option<u8>) -> String {
+    format!("{{\"t\":\"seat\",\"seat\":{seat},\"bot\":{}}}", level.map_or(-1, i32::from))
+}
+
+/// The host's practice choices (the server takes only these): Tiến lên
+/// points per unit, and Poker's starting chips with their big blind.
+pub const PRACTICE_POINTS: [u32; 7] = [1, 2, 5, 10, 20, 50, 100];
+pub const PRACTICE_POKER: [(u32, u32); 5] = [(500, 10), (1000, 20), (2000, 20), (5000, 50), (10000, 100)];
+
+/// The next (`up`) or previous choice in `list` after `now` (the nearest
+/// when `now` is not in it), kept within the list.
+pub fn step<T: Copy + PartialOrd>(list: &[T], now: T, up: bool) -> T {
+    let i = list.iter().position(|&x| x >= now).unwrap_or(list.len() - 1);
+    let exact = list[i] == now;
+    let j = if up { if exact { i + 1 } else { i } } else { i.saturating_sub(1) };
+    list[j.min(list.len() - 1)]
+}
+
+/// The next bot level when the host taps a bot's level: Easy, Normal and
+/// (`max` 2, Tiến lên) Hard, round again.
+pub fn next_level(level: u8, max: u8) -> u8 {
+    if level >= max { 0 } else { level + 1 }
+}
+
+/// A bot level's word.
+pub fn level_name(level: u8) -> &'static str {
+    use crate::i18n::{tr, S};
+    tr(match level {
+        0 => S::TlEasy,
+        1 => S::TlNormal,
+        _ => S::TlHard,
+    })
 }
 
 #[cfg(test)]

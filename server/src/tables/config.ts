@@ -66,6 +66,8 @@ export const CLOCK = {
   away: 1_500,
   /** A bot's pause before its move. */
   bot: 900,
+  /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish. */
+  auto: 800,
   /** A public table starts this long after its first player sits (bots fill the rest). */
   publicFill: 8_000,
   /** A private room starts when the host presses start, or after this. */
@@ -80,6 +82,9 @@ export const CLOCK = {
   handMax: 20 * 60_000,
   /** An empty table (no one seated or connected) closes after this. */
   idleClose: 10 * 60_000,
+  /** A private room that cannot deal (fewer than two at the table) closes
+   *  after waiting this long, so a lone host never holds it for ever. */
+  lonely: 30 * 60_000,
 };
 
 /** Consecutive timeouts after which a seat is "away" (a bot moves quickly for it). */
@@ -118,7 +123,31 @@ export const TABLE_LIMITS = {
   /** The storage writes one counted hand stands for: a hand that costs more
    *  is charged as ceil(writes / this) hands on every daily counter (both games). */
   writesPerHand: 80,
+  /** Seat changes a private room's host may make (add, remove or change a
+   *  bot) between one deal and the next: each is a storage write, and a
+   *  room whose host only shuffles bots deals no hand to count, so this is
+   *  what bounds them (40 writes per hand at most). */
+  seatChangesPerHand: 40,
 };
+
+/**
+ * Practice amounts a private room's host may pick before a hand (never
+ * coins, never points on the board; stakes, when on, keep the tier caps of
+ * ROOMS). Tiến lên: points per settlement unit on the practice results.
+ * Poker: the practice chips each seat starts with, and the big blind (at
+ * most a tenth of the stack; six stacks of 10,000 stay within the rules'
+ * 60,000 a table).
+ */
+export const PRACTICE = {
+  points: [1, 2, 5, 10, 20, 50, 100],
+  defaultPoints: 10,
+  chips: [500, 1000, 2000, 5000, 10000],
+  blinds: [10, 20, 50, 100, 200],
+};
+
+/** The highest bot level a host may choose, by game: Tiến lên Easy, Normal,
+ *  Hard (0 to 2); Poker Easy, Normal (0 to 1). */
+export const MAX_BOT_LEVEL: Record<GameId, number> = { tien_len: 2, poker: 1 };
 
 /** A player who makes no move of their own for this many hands in a row gives up the seat, "play again" or not. */
 export const IDLE_HANDS = 2;

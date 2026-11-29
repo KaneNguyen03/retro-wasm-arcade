@@ -114,6 +114,151 @@
     return base + path + "?ticket=" + encodeURIComponent(ticket);
   }
 
+  // --- A name before the first table -------------------------------------
+  // A player with no nickname would sit as "Guest 1": before opening,
+  // quick-joining or following a link to a table, a small sheet suggests a
+  // name of our own making (an animal and a colour, and a number), with
+  // another on demand, and saves it through the nickname route (the
+  // server cleans it, filters it and limits changes a day). Skipped once a
+  // nickname exists; Profile still changes it. DOM text only (textContent).
+  var NAME_PARTS = {
+    en: [["Fox", "Owl", "Bear", "Cat", "Hare", "Crane", "Otter", "Panda"], ["Blue", "Red", "Gold", "Jade", "Violet", "Silver", "Coral", "Mint"]],
+    vi: [["Mèo", "Cáo", "Gấu", "Cú", "Hổ", "Rùa", "Thỏ", "Sếu"], ["Xanh", "Đỏ", "Vàng", "Tím", "Hồng", "Bạc", "Cam", "Ngọc"]],
+  };
+  var sheet = null;
+
+  function vietnamese() {
+    try {
+      var v = window.localStorage.getItem(PREFIX + "ui.lang");
+      if (v === "1" || v === "2") {
+        return v === "2";
+      }
+    } catch (e) {
+      /* no storage */
+    }
+    return /^vi/i.test(navigator.language || "");
+  }
+
+  function suggestion(vi) {
+    var r = new Uint32Array(3);
+    window.crypto.getRandomValues(r);
+    var p = vi ? NAME_PARTS.vi : NAME_PARTS.en;
+    var animal = p[0][r[0] % p[0].length];
+    var colour = p[1][r[1] % p[1].length];
+    return (vi ? animal + " " + colour : colour + " " + animal) + " " + (10 + (r[2] % 90));
+  }
+
+  function closeSheet() {
+    if (sheet && sheet.parentNode) {
+      sheet.parentNode.removeChild(sheet);
+    }
+    sheet = null;
+  }
+
+  function askName(then) {
+    var dev = window.arcadeDevice;
+    if (!dev || dev.nickname() || sheet) {
+      if (!sheet) then();
+      return;
+    }
+    var vi = vietnamese();
+    var t = function (en, v) {
+      return vi ? v : en;
+    };
+    var el = function (tag, css, text) {
+      var e = document.createElement(tag);
+      e.style.cssText = css;
+      if (text) e.textContent = text;
+      return e;
+    };
+    var button = "min-height:48px;min-width:96px;padding:0 18px;border-radius:14px;font:600 17px system-ui,sans-serif;cursor:pointer;";
+    sheet = el("div", "position:fixed;inset:0;z-index:30;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;box-sizing:border-box;background:rgba(3,8,22,.72);");
+    sheet.id = "arcade-name-sheet";
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-modal", "true");
+    var box = el("div", "width:100%;max-width:400px;box-sizing:border-box;padding:20px 18px;border-radius:20px;background:#0f1a33;border:2px solid #3fe0ff;color:#fff;font:16px system-ui,sans-serif;");
+    var title = el("div", "font:700 21px system-ui,sans-serif;margin-bottom:6px;", t("Your name at the tables", "Tên của bạn ở bàn chơi"));
+    title.id = "arcade-name-title";
+    sheet.setAttribute("aria-labelledby", title.id);
+    var note = el("div", "color:#b8c6e8;font-size:15px;margin-bottom:14px;", t("Others at the table see it. You can change it later in Profile.", "Người cùng bàn sẽ thấy tên này. Bạn có thể đổi sau trong Hồ sơ."));
+    var input = el("input", "width:100%;box-sizing:border-box;height:52px;padding:0 14px;border-radius:12px;border:2px solid #3a4f7a;background:#071226;color:#fff;font:18px system-ui,sans-serif;");
+    input.type = "text";
+    input.maxLength = 16;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("enterkeyhint", "done");
+    input.setAttribute("aria-label", t("Name", "Tên"));
+    input.value = suggestion(vi);
+    var why = el("div", "min-height:22px;margin:8px 2px;color:#ffb36b;font-size:15px;");
+    why.setAttribute("role", "alert");
+    var row = el("div", "display:flex;gap:10px;justify-content:space-between;");
+    var again = el("button", button + "background:#0f1a33;color:#3fe0ff;border:2px solid #3fe0ff;", t("Another name", "Tên khác"));
+    again.id = "arcade-name-again";
+    again.type = "button";
+    var ok = el("button", button + "background:#3fe0ff;color:#06101f;border:0;", "OK");
+    ok.id = "arcade-name-ok";
+    ok.type = "button";
+    var cancel = el("button", button + "display:block;width:100%;margin-top:10px;background:transparent;color:#b8c6e8;border:2px solid #3a4f7a;", t("Cancel", "Hủy"));
+    cancel.id = "arcade-name-cancel";
+    cancel.type = "button";
+    row.appendChild(again);
+    row.appendChild(ok);
+    [title, note, input, why, row, cancel].forEach(function (e) {
+      box.appendChild(e);
+    });
+    sheet.appendChild(box);
+    document.body.appendChild(sheet);
+    // A mouse and keyboard: type at once (a phone keeps its keyboard down
+    // until the player taps the field).
+    if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
+      input.focus();
+      input.select();
+    }
+    // Cancel: no name, no table; back to the lobby with nothing changed.
+    cancel.onclick = function () {
+      closeSheet();
+      fail("no_name");
+    };
+    again.onclick = function () {
+      input.value = suggestion(vi);
+      why.textContent = "";
+      input.focus();
+    };
+    var busy = false;
+    var done = function () {
+      if (busy) return;
+      var before = dev.nickname();
+      dev.setNickname(input.value);
+      var name = dev.nickname();
+      if (!name) {
+        why.textContent = t("Use letters and numbers.", "Hãy dùng chữ và số.");
+        return;
+      }
+      busy = true;
+      ok.disabled = true;
+      var push = window.arcadeNetNickname ? window.arcadeNetNickname(name, true) : Promise.resolve(200);
+      push.then(function (code) {
+        busy = false;
+        ok.disabled = false;
+        if (code === 422 || code === 400) {
+          // Refused by the server's filter: the device keeps no such name
+          // and the sheet stays until one is taken.
+          dev.restoreNickname(before);
+          why.textContent = t("Please pick another name.", "Hãy chọn tên khác.");
+          return;
+        }
+        // Taken, or not this time (too many changes today, no network):
+        // the name stays on this device and is sent again later.
+        closeSheet();
+        then();
+      });
+    };
+    ok.onclick = done;
+    input.onkeydown = function (e) {
+      if (e.key === "Enter") done();
+    };
+  }
+
   function join(kind, arg) {
     var n = net();
     if (!n) {
@@ -123,6 +268,17 @@
     leaving = false;
     status = kind === 4 ? 4 : 1;
     error = "";
+    if (kind !== 4) {
+      // A new table: a name first, if the player has none.
+      askName(function () {
+        if (!leaving) send_join(kind, arg, n);
+      });
+      return;
+    }
+    send_join(kind, arg, n);
+  }
+
+  function send_join(kind, arg, n) {
     var path, body;
     var parts = String(arg).split(":");
     var poker = parts[0] === "poker";
@@ -269,6 +425,7 @@
 
   function leave() {
     leaving = true;
+    closeSheet();
     window.clearTimeout(retryTimer);
     window.clearInterval(pingTimer);
     if (ws && ws.readyState === 1) {

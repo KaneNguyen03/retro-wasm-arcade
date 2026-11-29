@@ -212,7 +212,12 @@ enum Note {
 enum Banner {
     Chop(u8),
     Instant(u8),
+    /// Auto-finish: the seat's cards cannot be beaten ("Về!").
+    Home(u8),
 }
+
+/// The pause before an auto-finish play, with its banner up (seconds).
+pub(super) const AUTO_BEAT: f32 = 0.8;
 
 /// A play on the pile: its cards with where each flew from, who played it,
 /// and how long ago.
@@ -305,6 +310,9 @@ pub struct TienLen {
     note: Option<(Note, f32)>,
     wobble: f32,
     banner: Option<(Banner, f32)>,
+    /// Auto-finish on this turn: the move count it was worked out at, the
+    /// play (if the hand is a sure finish) and how long it has waited.
+    auto: Option<(usize, Option<CardSet>, f32)>,
     keyboard: bool,
     last_dx: i32,
     last_dy: i32,
@@ -346,6 +354,7 @@ impl TienLen {
             note: None,
             wobble: 0.0,
             banner: None,
+            auto: None,
             keyboard: false,
             last_dx: 0,
             last_dy: 0,
@@ -389,6 +398,7 @@ impl TienLen {
         self.note = None;
         self.wobble = 0.0;
         self.banner = None;
+        self.auto = None;
         self.keyboard = false;
         self.out_at = [0.0; SEATS];
         self.fx.clear();
@@ -611,6 +621,41 @@ impl TienLen {
         if place == 1 {
             self.fx.flash(GOLD, 0.5);
         }
+    }
+
+    /// Auto-finish offline: on the player's turn, when the local engine (it
+    /// holds the bots' hands) finds a finish that cannot fail, the banner
+    /// goes up and the play is made after `AUTO_BEAT`. True while it is
+    /// under way. Any input during the beat cancels it for this turn (the
+    /// player plays themselves). Off in the settings sheet.
+    fn auto_finish(&mut self, dt: f32, input: &Input) -> bool {
+        if !crate::lobby::auto_finish_on() || !self.your_turn() {
+            return false;
+        }
+        let key = self.table.history.len();
+        let (play, age) = match self.auto {
+            Some((k, play, age)) if k == key => (play, age + dt),
+            _ => {
+                let play = self.table.auto_finish(0);
+                if play.is_some() {
+                    self.banner = Some((Banner::Home(0), 0.0));
+                    sound::play(Sfx::Bonus);
+                }
+                (play, 0.0)
+            }
+        };
+        let touched = input.pointer_pressed || input.action_pressed || input.dx != self.last_dx || input.dy != self.last_dy;
+        if play.is_some() && touched {
+            self.auto = Some((key, None, 0.0));
+            self.banner = None;
+            return false;
+        }
+        self.auto = Some((key, play, age));
+        let Some(cards) = play else { return false };
+        if age >= AUTO_BEAT {
+            self.act(0, Move::Play(cards));
+        }
+        true
     }
 
     fn play_selection(&mut self) {
@@ -1218,6 +1263,7 @@ impl TienLen {
         let (word, col) = match b {
             Banner::Chop(s) => (tr(S::TlChop), BOT_COLORS[s as usize]),
             Banner::Instant(s) => (tr(S::TlInstant), BOT_COLORS[s as usize]),
+            Banner::Home(s) => (tr(S::TlHome), BOT_COLORS[s as usize]),
         };
         let y = g.pile.y - g.pile_w * 0.95;
         put_moving(word, g.pile.x + 3.0, y + 3.0, 46.0 * k, 32.0, alpha(INK, a));
@@ -1393,7 +1439,11 @@ impl ArcadeGame for TienLen {
                     self.check_end();
                 }
             }
-            Phase::Play if self.table.turn == 0 => self.player_input(input),
+            Phase::Play if self.table.turn == 0 => {
+                if !self.auto_finish(dt, input) {
+                    self.player_input(input);
+                }
+            }
             Phase::Play => {
                 self.last_dx = input.dx;
                 self.last_dy = input.dy;
@@ -1820,6 +1870,33 @@ mod tests {
         assert_eq!(g.rounds, 1);
         assert_eq!(g.score, ROUND_POINTS * g.mult());
         assert!(g.table.trick.is_none(), "the player leads the next round");
+    }
+
+    #[test]
+    fn auto_finish_plays_a_sure_hand_after_a_beat_and_can_be_turned_off() {
+        // The player leads and its whole hand is one play (a pair): out with it.
+        let hands = ["As Ad", "3s 4c", "6s 7s", "Js Qs"];
+        let r = Rules { instant_wins: false, play_on: false };
+        let mut g = rigged(hands, Some(0), r);
+        idle(&mut g, 1);
+        assert!(matches!(g.banner, Some((Banner::Home(0), _))), "Về! is up");
+        idle(&mut g, (AUTO_BEAT * 30.0) as usize - 4);
+        assert!(g.table.history.is_empty(), "nothing is played before the beat");
+        idle(&mut g, 8);
+        assert_eq!(g.table.history[0], (0, Move::Play(set("As Ad"))));
+        assert_eq!(g.table.place(0), Some(1));
+        // A hand nobody could beat but that is not one play: no auto-finish
+        // (whether it fired would say something about the other hands).
+        let mut g = rigged(["2h As", "3s 4c", "6s 7s", "Js Qs"], Some(0), r);
+        idle(&mut g, 60);
+        assert!(g.table.history.is_empty() && g.your_turn());
+        // Turned off: the player's turn waits for the player.
+        crate::common::store_set("tl.auto", 2);
+        let mut g = rigged(hands, Some(0), r);
+        idle(&mut g, 60);
+        crate::common::store_set("tl.auto", 1);
+        assert!(g.table.history.is_empty());
+        assert!(g.your_turn());
     }
 
     #[test]

@@ -20,6 +20,13 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await p.page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
     rec.shots.push({ file, label: `${p.viewport.name}: Poker ${label}` });
   };
+  // The name sheet a player with no nickname sees before a first table.
+  const nameFirst = async (p, name) => {
+    await p.page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
+    if (name) await p.page.fill("#arcade-name-sheet input", name);
+    await p.page.click("#arcade-name-ok");
+    await p.page.waitForSelector("#arcade-name-sheet", { state: "detached", timeout: 60000 });
+  };
   const open = async (viewport) => {
     const context = await browser.newContext({ viewport: {width: viewport.width,height:viewport.height}, deviceScaleFactor:viewport.dpr,hasTouch:viewport.touch,isMobile:viewport.touch });
     const page = await context.newPage(); const cdp = await context.newCDPSession(page);
@@ -35,13 +42,30 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await a.d.open(site.url,{...query,game:"poker"});
     await until(a,v=>v.phase==="rooms"); await click(a,"Online");
     await until(a,v=>v.phase==="online");
-    for(let i=0;i<4;i++) await click(a,"Fewer");
-    await click(a,"Create"); await until(a,v=>v.tablePhase==="waiting");
+    // A room of four seats: it opens with three bots.
+    for(let i=0;i<2;i++) await click(a,"Fewer");
+    await click(a,"Create"); await nameFirst(a,"Lan"); await until(a,v=>v.tablePhase==="waiting");
     const link = await a.page.evaluate(()=>window.arcadeTables.link());
     const url = new URL(link);
     check("Poker room link selects Poker",url.searchParams.get("g")==="poker");
     await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker"});
-    await until(b,v=>v.tablePhase==="waiting");
+    await nameFirst(b,"Bảo"); await until(b,v=>v.tablePhase==="waiting");
+    // The friend took a bot's seat; the host takes the other two bots away
+    // and adds one back: three at the table, one seat empty.
+    let va = await until(a,v=>v.levels&&v.levels.length===4&&v.levels.filter(l=>l===-1).length===2);
+    check("a Poker room opens with bots; the friend takes one's seat",JSON.stringify(va.levels)==="[-1,-1,0,1]",JSON.stringify(va.levels));
+    await click(a,"SeatOff(2)"); await until(a,v=>v.levels[2]===-2);
+    await click(a,"SeatOff(3)"); await until(a,v=>v.levels[3]===-2);
+    va = await probe(a);
+    check("alone with the friend, START is on (two players)",va.buttons.Start&&va.buttons.Start[2]&&va.buttons["SeatAdd(2)"]&&va.buttons["SeatAdd(3)"]);
+    await click(a,"SeatAdd(3)"); await until(a,v=>v.levels[3]===1);
+    await click(a,"SeatLevel(3)"); va = await until(a,v=>v.levels[3]===0);
+    const vb0 = await until(b,v=>v.levels&&v.levels[3]===0);
+    await click(a,"ChipsMore"); await until(a,v=>v.chips===2000);
+    const vb1 = await until(b,v=>v.chips===2000&&v.blind===20);
+    check("the host's practice chips reach the friend (2000, blinds 10/20)",vb1.chips===2000&&!vb1.buttons.ChipsMore,JSON.stringify([vb1.chips,vb1.blind]));
+    check("the host's setup reaches the friend: one Easy bot, one empty seat",JSON.stringify(vb0.levels)==="[-1,-1,-2,0]"&&!Object.keys(vb0.buttons).some(k=>k.startsWith("Seat")),JSON.stringify(vb0.levels));
+    await a.d.frames(6); await b.d.frames(6);
     await shot(a,"waiting"); await shot(b,"waiting");
     await click(a,"Start");
     await until(a,v=>v.tablePhase==="playing"); await until(b,v=>v.tablePhase==="playing");
@@ -60,8 +84,9 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     check("both pages reach showdown",pa.tablePhase==="results"&&pb.tablePhase==="results");
     const states=p=>p.messages.filter(m=>m.t==="state");
     const result=states(a).filter(m=>m.phase==="results").at(-1);
-    check("showdown reveals both non-folded hands",result&&result.hand.shown.filter(Boolean).length===2);
-    check("practice chips conserved",result&&result.hand.stacks.reduce((x,y)=>x+y,0)===2000);
+    check("showdown reveals the non-folded hands",result&&result.hand.shown.filter(Boolean).length>=2);
+    check("the empty seat was dealt nothing",result&&result.hand.shown[2]===0&&result.hand.stacks[2]===0&&result.result.units[2]===0);
+    check("practice chips conserved (three seats of 2000)",result&&result.hand.stacks.reduce((x,y)=>x+y,0)===6000);
     check("Poker moves no coins",result&&!result.stake.on&&result.result.coins.every(x=>x===null));
     check("reaction crossed the table",a.messages.some(m=>m.t==="react"));
     await shot(a,"results");await shot(b,"results");
@@ -82,6 +107,19 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
         }
       }
     }
+    // A host on a phone: a six-seat room, the seat setup.
+    const c = await open({name:"phone-portrait",width:390,height:844,dpr:2,touch:true});
+    await c.d.open(site.url,{...query,game:"poker"});
+    await until(c,v=>v.phase==="rooms"); await click(c,"Online");
+    await until(c,v=>v.phase==="online");
+    await click(c,"Create"); await nameFirst(c); await until(c,v=>v.tablePhase==="waiting"&&v.levels&&v.levels.length===6);
+    await click(c,"SeatOff(2)"); await until(c,v=>v.levels[2]===-2);
+    await c.d.frames(6);
+    await shot(c,"host-setup");
+    for (const seat of [1,3,4,5]) { await click(c,`SeatOff(${seat})`); await until(c,v=>v.levels[seat]===-2); }
+    const vc = await probe(c);
+    check("alone in a Poker room, START is off",vc.buttons.Start&&!vc.buttons.Start[2],JSON.stringify(vc.buttons.Start));
+    await shot(c,"host-alone");
     check("every message respects Poker hole-card and deck privacy",leaks.length===0&&a.messages.length+b.messages.length>20,leaks.join(", ")||`${a.messages.length+b.messages.length} messages checked`);
   } catch(e) {rec.issues.push({kind:"harness",text:String(e.stack||e)});}
   finally {for(const p of players)await p.context.close().catch(()=>{});}

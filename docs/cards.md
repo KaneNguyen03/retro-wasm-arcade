@@ -124,6 +124,67 @@ an online table (`Rules::default()`) the hand ends at once; in the arcade
 to 4th, the lowest card left leading and being played first. About 2% of
 deals have one (mostly six pairs).
 
+### Tiến lên for two or three (online private rooms)
+
+The host of an online private room may leave seats empty (see
+`docs/online-tables.md`, "Host bot controls"), so a hand can be dealt to
+two, three or four players. The arcade's offline table is always four.
+`Table::deal_seated(seed, starter, seated, rules)` (and
+`Table::new_seated`; the wasm `tl_new` takes the mask of seats dealt in):
+
+- **The deal:** the deck is shuffled and dealt exactly as for four (13 a
+  seat, the same seed giving the same four hands); the hands of the empty
+  seats are put aside unseen and play no part. So 13 or 26 cards stay out
+  of play and nobody, bots included, knows which (`Table::unseen` counts
+  them as unseen; at four seats it is unchanged).
+- **Who starts:** the first hand, the holder of the **lowest card dealt**
+  leads with it (the 3♠ may be among the cards put aside: then the 3♣, or
+  whichever is lowest). A later hand, the previous winner leads; if their
+  seat is now empty, the next seat dealt in.
+- **Turns** go round the seats dealt in; an empty seat never has a turn,
+  never passes and takes no place. The hand is over when one player is
+  left; the finishing order has two or three entries.
+- **Outright wins** as at four (checked for the seats dealt in only); the
+  winner takes 2 units from each of the others (2 or 4 in all).
+- **Settlement:** last place pays 1st 2 units (with three, 2nd neither
+  pays nor takes: +2, 0, −2; with two, +2, −2); chops and left-overs as at
+  four (the last player pays 1st for 2s and bombs left). The units always
+  add up to zero and an empty seat settles 0.
+
+Tests: `three_players_without_the_three_of_spades`,
+`two_players_and_an_outright_win` (unit), and the property test
+`two_and_three_player_hands_play_to_a_balanced_end` (600 hands over six
+seat masks: the deal is the four-seat deal, the lowest dealt card leads,
+offered moves agree with the oracle, the undealt cards are unseen,
+everyone dealt in is ranked once, units balance, places-only hands pay
++2/0/−2 or +2/−2). The parity fixture (`server/test/fixtures/parity.json`)
+has hands at four, three and two seats.
+
+### Tiến lên: auto-finish ("về")
+
+`Table::auto_finish(seat)` is the seat's whole remaining hand when that
+hand is one play the table accepts now (it beats the trick, holds the 3♠ in
+a first hand), so the seat goes out with it; otherwise nothing. It reads
+only the seat's own hand and the public table, so whether it fires tells
+the player nothing about other hands. A stronger "nobody still in can beat
+the rest" run-out was built and then removed on purpose (code and security
+review of PR #15): whether it fired told the player about the other hands.
+
+Offline, the player's turn shows "VỀ!" ("OUT!") and the play is made after
+0.8 s; any key or tap during that beat cancels it for the turn. Online, the
+server makes the play 0.8 s into the turn (`CLOCK.auto`), as the player's
+own move (`last.auto`); only the mover's state says it is coming
+(`hand.auto`, and the mover's own `turnTotal`; everyone else sees the usual
+turn). It counts as the player acting (their seat is kept) only while they
+are at the table: connected and not away. The settings sheet turns it off
+("Auto-finish (Tiến lên)", stored as `tl.auto`); online the page tells the
+table (`{"t":"auto"}`), which keeps it with the connection, never in
+storage. Tests: `auto_finish_plays_only_a_whole_hand_accepted_now` and
+`auto_finish_depends_only_on_what_the_seat_sees` (unit, the second the
+security review's case), `auto_finish_is_the_whole_hand_when_legal`
+(property, 1,500 hands), the parity fixture (the answer before each move),
+`server/test/host-bots.test.ts` ("auto-finish") and the client tests.
+
 **Not implemented:** "cóng" (a player with all 13 cards when someone goes
 out), forbidding a finish on 2s, playing a bomb out of turn, the northern
 rules (same suit or colour to follow).

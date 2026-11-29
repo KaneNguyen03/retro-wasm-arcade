@@ -385,14 +385,14 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("the gear opens the settings sheet", open, "no sheet");
     // On a short window the rows scroll inside the sheet: every one must
     // come wholly into view, big enough and inside the window.
-    const rows = ["sound", "music", "glow", "motion", "lang_en", "lang_vi", "settings_close"];
+    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "settings_close"];
     const unreachable = [];
     const problems = new Set();
     for (const name of rows) {
       if (!(await d.reveal(name, 6))) unreachable.push(name);
       for (const p of targetProblems((await d.state()).targets, viewport)) problems.add(p);
     }
-    check("sound, music, glow, motion, language and close can all be reached", unreachable.length === 0, `never wholly in view: ${unreachable.join(", ")}`);
+    check("sound, music, glow, motion, auto-finish, language and close can all be reached", unreachable.length === 0, `never wholly in view: ${unreachable.join(", ")}`);
     check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.size === 0, [...problems].join("; "));
     let st = await d.state();
     if (st.scrollMax > 0) {
@@ -406,6 +406,12 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.press("motion", 2);
     const full = await stored("ui.motion");
     check("reduce motion switches on and off", reduced === "2" && full === "1", `stored ${reduced} then ${full}`);
+    await d.reveal("auto_finish", 6);
+    await d.press("auto_finish", 2);
+    const autoOff = await stored("tl.auto");
+    await d.press("auto_finish", 2);
+    const autoOn = await stored("tl.auto");
+    check("auto-finish (Tiến lên) switches off and on", autoOff === "2" && autoOn === "1", `stored ${autoOff} then ${autoOn}`);
     await d.reveal("glow", 6);
     await d.press("glow", 2);
     st = await d.state();
