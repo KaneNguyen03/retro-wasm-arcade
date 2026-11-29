@@ -170,6 +170,9 @@ pub struct Poker {
     /// The online turn (hand, ply) the raise amount was last reset for.
     my_turn: Option<(u32, u32)>,
     // Presentation only.
+    /// The hand the per-hand state belongs to (its number online, the run's
+    /// hand number offline).
+    hand_key: Option<u32>,
     /// Board cards already shown, the first of the newest, and when they came.
     board_seen: usize,
     board_from: usize,
@@ -266,6 +269,7 @@ impl Poker {
             leave_armed: 0.0,
             react_seat: None,
             my_turn: None,
+            hand_key: None,
             board_seen: 0,
             board_from: 0,
             board_at: 0.0,
@@ -460,7 +464,12 @@ impl Poker {
         if self.pre.is_some_and(|(_, c)| c != v.to_call) {
             self.pre = None;
         }
-        if v.mine != self.hole_seen {
+        // A new hand: by its number (a watcher, or a player whose seat was
+        // given up, gets no cards, so the cards alone would not tell), or
+        // new cards.
+        let hand_id = self.net.as_ref().map_or(self.hand_no, |n| n.n);
+        if self.hand_key != Some(hand_id) || v.mine != self.hole_seen {
+            self.hand_key = Some(hand_id);
             self.acts = [(0, 0); 6];
             self.pre = None;
             self.runout = None;
@@ -470,8 +479,12 @@ impl Poker {
             self.peek = 0.0;
             self.peek_drag = None;
             self.bets_seen = [0; 6];
+            // What each seat had when the hand began: its stack and all it
+            // has put in so far (every street, after a mid-hand reload too).
+            // First seen at its end, the stacks are already paid: no change.
             for (i, s) in self.start_stacks.iter_mut().enumerate() {
-                *s = v.stacks.get(i).copied().unwrap_or(0) + v.bets.get(i).copied().unwrap_or(0);
+                let put_in = if v.over { 0 } else { v.contributed.get(i).copied().unwrap_or(0) };
+                *s = v.stacks.get(i).copied().unwrap_or(0) + put_in;
             }
         }
         // Bets slide out when they grow, and into the pot when a round ends.
@@ -1285,7 +1298,6 @@ impl Poker {
                 let word = tr([S::PkCheck, S::PkCall, S::PkRaise, S::PkFolded, S::PkAllIn][act as usize - 1]);
                 let s = if amount > 0 && act < 5 { format!("{word} {amount}") } else { word.to_string() };
                 let c = [TEAL, TEAL, AMBER, pal::DIM, pal::RED][act as usize - 1];
-                let _ = k;
                 crate::card_ui::marker(spot - vec2(0.0, 41.0), &s, alpha(c, 0.9), INK);
             }
             if let Some(v) = v {
@@ -2027,6 +2039,59 @@ mod tests {
         }
         assert!(won && lost);
     }
+    #[test]
+    fn a_watcher_sees_each_hand_s_own_winner_and_amounts() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        // A page with no cards (watching, or its seat given up): the same
+        // `mine` every hand, so only the hand number says a new one began.
+        let state = |n: u32, phase: &str, stacks: [u32; 2], put: [u32; 2], street: u32| {
+            format!(
+                "t=state\ngame=poker\nphase={phase}\nyou=-1\nwaiting=-1\n\
+seats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=human\nseats.1.name=Minh\n\
+hand.n={n}\nhand.ply=3\nhand.turn=0\nhand.mine=0\nhand.board=0\nhand.street={street}\nhand.pot={}\n\
+hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contributed.0={}\nhand.contributed.1={}\nhand.shown.0=0\nhand.shown.1=0",
+                put[0] + put[1],
+                stacks[0],
+                stacks[1],
+                put[0],
+                put[1]
+            )
+        };
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        let show = |g: &mut Poker, text: String| {
+            conn.borrow_mut().inbox.push(text);
+            g.update(0.0, &Input::default());
+        };
+        // Hand 1, first seen after the flop: everything put in counts, not
+        // only this street's bets. Lan wins 40.
+        show(&mut g, state(1, "playing", [960, 960], [40, 40], 1));
+        show(&mut g, state(1, "results", [1040, 960], [40, 40], 3));
+        assert_eq!(g.winner(), Some((0, 40)));
+        // Hand 2 from the stacks it starts with: Minh wins 30.
+        show(&mut g, state(2, "playing", [1020, 950], [20, 10], 0));
+        show(&mut g, state(2, "results", [1010, 990], [30, 30], 3));
+        assert_eq!(g.winner(), Some((1, 30)), "hand 2 is measured from its own start");
+        let v = g.view.clone().unwrap();
+        assert_eq!(v.stacks[0] as i64 - g.start_stacks[0] as i64, -30);
+        // A page that first sees a hand at its end shows no change at all.
+        let mut late = Poker::new();
+        let conn2 = Rc::new(RefCell::new(FakeConn::default()));
+        conn2.borrow_mut().status = Some(tables::Status::Connected);
+        let mut net = Net::new();
+        net.conn = Box::new(conn2.clone());
+        late.net = Some(net);
+        conn2.borrow_mut().inbox.push(state(5, "results", [1300, 700], [300, 300], 3));
+        late.update(0.0, &Input::default());
+        assert_eq!(late.winner(), None);
+    }
+
     #[test]
     fn an_online_state_reads_into_the_table_and_a_move_is_sent_once() {
         use crate::tables::fake::FakeConn;

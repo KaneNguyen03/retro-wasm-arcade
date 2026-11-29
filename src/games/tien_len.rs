@@ -184,6 +184,8 @@ enum Banner {
 pub(super) const AUTO_BEAT: f32 = 0.8;
 /// How long a card is held before its combinations are offered (seconds).
 const LONG_PRESS: f32 = 0.45;
+/// How far (screen pixels) a press moves before it is a drag of a card.
+const DRAG_SLOP: f32 = 14.0;
 /// How long a bomb that can chop a 2 glows (seconds).
 const BOMB_GLOW: f32 = 1.8;
 /// Time runs this many times faster while fast-forwarding the bots.
@@ -313,6 +315,9 @@ pub struct TienLen {
     /// A card held down: its index in the hand, how long, and whether its
     /// combinations were already offered (long press).
     press: Option<(usize, f32, bool)>,
+    /// Screen pixels per field unit in the last frame drawn (for the drag
+    /// slop); 1 until a frame is drawn.
+    unit_px: std::cell::Cell<f32>,
     /// A 2 on the table and a bomb in hand that chops it: the move count it
     /// was found at, the bomb's cards, how long they have glowed.
     bomb_glow: Option<(usize, CardSet, f32)>,
@@ -373,6 +378,7 @@ impl TienLen {
             fx: Fx::default(),
             online: None,
             press: None,
+            unit_px: std::cell::Cell::new(1.0),
             bomb_glow: None,
             fast: false,
             tally: [0; SEATS],
@@ -553,13 +559,19 @@ impl TienLen {
             self.drag = None;
             return;
         }
-        // A drag starts when the press moves sideways, or is held and then
-        // nudged sideways: a slow tap that stays put is still a tap.
+        // Once a long press has offered its combinations, this press is done:
+        // moving the finger afterwards changes nothing.
+        if !moving && self.press.is_some_and(|p| p.2) {
+            self.drag = None;
+            return;
+        }
+        // A drag starts only past a finger's wobble (DRAG_SLOP screen pixels,
+        // in field units) and mostly sideways, along the hand; until then a
+        // tap is a tap and a long press can still fire.
         let held = held + dt;
-        // Sideways only: the hand is reordered along its row, and a picked
-        // card rising under a still finger is not a drag.
-        let moved = (input.pointer.x - start.x).abs();
-        let moving = moving || moved > 12.0 || (held > 0.35 && moved > 4.0);
+        let d = input.pointer - start;
+        let slop = DRAG_SLOP / self.unit_px.get().max(0.1);
+        let moving = moving || (d.length() > slop && d.x.abs() >= d.y.abs());
         if moving {
             // A drag is not a long press.
             self.press = None;
@@ -1679,6 +1691,7 @@ impl ArcadeGame for TienLen {
     }
 
     fn draw(&self) {
+        self.unit_px.set(view_scale());
         if self.online.is_some() {
             return self.online_draw();
         }
@@ -2250,6 +2263,45 @@ mod tests {
         let p = g.slots(hand.len())[i];
         tap(&mut g, p);
         assert_eq!(g.selected, set("9s 9h 9d 9c"));
+    }
+
+    #[test]
+    fn a_finger_wobbling_under_the_slop_still_gets_its_long_press() {
+        let mut g = rigged(["5s 5h 6d 7c", "3s", "4s", "8s"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        let hand = g.hand_cards();
+        let p = g.slots(hand.len())[1];
+        step(&mut g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for k in 0..20 {
+            // About 8 units of sideways roll, inside the 14 px slop.
+            let wobble = vec2(if k % 2 == 0 { 8.0 } else { -6.0 }, 1.0);
+            let at = p - vec2(0.0, g.lift(hand[1])) + wobble;
+            step(&mut g, &Input { pointer: at, pointer_down: true, ..Input::default() });
+        }
+        assert_eq!(g.selected, set("5s 5h"), "the long press offered the pair");
+        assert_eq!(g.hand_cards(), hand, "and nothing moved");
+    }
+
+    #[test]
+    fn moving_after_a_long_press_changes_nothing() {
+        let mut g = rigged(["5s 5h 6d 7c", "3s", "4s", "8s"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        let hand = g.hand_cards();
+        let p = g.slots(hand.len())[1];
+        step(&mut g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for _ in 0..20 {
+            let at = p - vec2(0.0, g.lift(hand[1]));
+            step(&mut g, &Input { pointer: at, pointer_down: true, ..Input::default() });
+        }
+        assert_eq!(g.selected, set("5s 5h"));
+        // Then the finger slides along the hand: no drag, no half a pair.
+        for k in 1..=10 {
+            let at = p - vec2(0.0, g.lift(hand[1])) + vec2(k as f32 * 8.0, 0.0);
+            step(&mut g, &Input { pointer: at, pointer_down: true, ..Input::default() });
+        }
+        step(&mut g, &Input::default());
+        assert_eq!(g.selected, set("5s 5h"), "the pair stays whole");
+        assert_eq!(g.hand_cards(), hand, "and no card moved");
     }
 
     #[test]
