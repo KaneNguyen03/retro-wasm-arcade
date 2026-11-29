@@ -30,9 +30,12 @@ rule.
    reach for a file. Use a CC0 file only where synthesis sounds poor.
 2. Put the file in its folder, the licence text next to it, and a line in
    the README's "Credits" section: name, author, licence, source URL.
-3. Fonts and sounds are built into the wasm with `include_bytes!`, so they
-   cost download size: mind `WASM_BUDGET_BYTES` in `scripts/check.sh` and
-   strip what is not used (one weight of a font, short mono clips).
+3. Fonts are served as files next to the page (`web/index.html` copies
+   `assets/fonts/` to `fonts/`; `common::load_font` fetches them). Sounds,
+   if any, would be built into the wasm with `include_bytes!` and count
+   against `WASM_GZIP_BUDGET_BYTES` in `scripts/check.sh`. Either way they
+   cost download size: strip what is not used (one weight of a font, short
+   mono clips).
 
 ## The font
 
