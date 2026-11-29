@@ -38,6 +38,8 @@ pub(super) struct Online {
     timer: f32,
     timer_total: f32,
     starts_in: Option<f32>,
+    /// The auto-finish choice last sent to the table.
+    auto_sent: Option<bool>,
     /// Reactions on screen: (local seat, which, age).
     reactions: Vec<(u8, u8, f32)>,
     picker: bool,
@@ -170,6 +172,7 @@ impl Online {
             timer: 0.0,
             timer_total: 0.0,
             starts_in: None,
+            auto_sent: None,
             reactions: Vec::new(),
             picker: false,
             sent: None,
@@ -333,8 +336,17 @@ impl TienLen {
         }
         let before = o.shown;
         let old_hand = self.table.hands[0];
+        // Auto-finish is the player's setting: the seat follows it.
+        let want = crate::lobby::auto_finish_on();
+        if v.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) {
+            o.auto_sent = Some(want);
+            o.conn.send(&format!("{{\"t\":\"auto\",\"on\":{want}}}"));
+        }
+        if v.auto_finish == want { o.auto_sent = None; }
+        let home = v.hand.as_ref().is_some_and(|h| h.auto) && !o.view.as_ref().and_then(|p| p.hand.as_ref()).is_some_and(|h| h.auto);
         o.view = Some(v);
         let v = o.view.as_ref().expect("just set");
+        let me = v.me();
         let Some(h) = v.hand.clone() else {
             if v.phase == TPhase::Results && !was_results {
                 self.online_results_moment();
@@ -360,8 +372,17 @@ impl TienLen {
         } else if self.phase != Phase::Deal {
             self.phase = Phase::Play;
         }
+        if home {
+            // The server will finish this hand for the player: "Về!" during its beat.
+            self.banner = Some((Banner::Home(0), 0.0));
+            sound::play(Sfx::Bonus);
+        }
         if next_move {
             if let Some(m) = last {
+                if m.auto && m.seat != me {
+                    let local = (m.seat + SEATS as u8 - me) % SEATS as u8;
+                    self.banner = Some((Banner::Home(local), 0.0));
+                }
                 self.online_animate(m, old_hand);
             }
         } else if !new_hand || h.ply > 0 {
@@ -1256,7 +1277,7 @@ mod tests {
     type TestHand = (u32, u32, u8, CardSet, Option<(CardSet, u8)>);
 
     fn state(you: u8, phase: &str, hand: Option<TestHand>, extra: &str) -> String {
-        let mut s = format!("t=state\ntable=r-ABCDEFGH\nkind=private\nroom=beginner\ncode=ABCDEFGH\nphase={phase}\nyou={you}\nwaiting=-1\nhost={}\n", you == 0);
+        let mut s = format!("t=state\ntable=r-ABCDEFGH\nkind=private\nroom=beginner\ncode=ABCDEFGH\nphase={phase}\nyou={you}\nwaiting=-1\nhost={}\nautoFinish=true\n", you == 0);
         for i in 0..4 {
             let human = i == 0 || i == 2;
             s += &format!("seats.{i}.kind={}\nseats.{i}.name={}\nseats.{i}.connected=true\nseats.{i}.cards=13\n", if human { "human" } else { "bot" }, ["Lan", "ECHO", "Minh", "VOLT"][i]);

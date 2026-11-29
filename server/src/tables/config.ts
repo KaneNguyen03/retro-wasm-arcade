@@ -66,6 +66,8 @@ export const CLOCK = {
   away: 1_500,
   /** A bot's pause before its move. */
   bot: 900,
+  /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish. */
+  auto: 800,
   /** A public table starts this long after its first player sits (bots fill the rest). */
   publicFill: 8_000,
   /** A private room starts when the host presses start, or after this. */

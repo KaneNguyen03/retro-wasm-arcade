@@ -320,6 +320,8 @@ pub struct HandView {
     pub played: CardSet,
     /// This player's own hand (empty for one waiting for a seat).
     pub mine: CardSet,
+    /// The server is about to finish this player's hand for them (auto-finish).
+    pub auto: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -331,6 +333,8 @@ pub struct LastMove {
     pub round_won_by: Option<u8>,
     pub finished: u8,
     pub bot: bool,
+    /// An auto-finish play, made by the server for the player.
+    pub auto: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -354,6 +358,8 @@ pub struct TableView {
     pub you: Option<u8>,
     pub waiting: Option<u8>,
     pub host: bool,
+    /// Auto-finish is on for this player's seat (as the server keeps it).
+    pub auto_finish: bool,
     /// Seconds until the next hand starts, when the table says.
     pub starts_in: Option<f32>,
     pub seats: [SeatView; SEATS],
@@ -423,6 +429,7 @@ impl TableView {
             must_include: f.int("hand.mustInclude").filter(|c| (0..52).contains(c)).map(|c| Card(c as u8)),
             played: f.cards("hand.played"),
             mine: f.cards("hand.mine"),
+            auto: f.flag("hand.auto"),
         });
         let last = seat_of(f.int("last.seat")).map(|seat| {
             let mv = f.num("last.move").unwrap_or(-1.0);
@@ -433,6 +440,7 @@ impl TableView {
                 round_won_by: seat_of(f.int("last.round")),
                 finished: f.int("last.finished").unwrap_or(0).clamp(0, 4) as u8,
                 bot: f.flag("last.bot"),
+                auto: f.flag("last.auto"),
             }
         });
         let result = f.str("result.units.0").map(|_| ResultView {
@@ -456,6 +464,7 @@ impl TableView {
             you: seat_of(f.int("you")),
             waiting: seat_of(f.int("waiting")),
             host: f.flag("host"),
+            auto_finish: f.flag("autoFinish"),
             starts_in: f.num("startsIn").map(|ms| (ms / 1000.0) as f32),
             seats,
             hand,

@@ -645,8 +645,8 @@ async function runTable(browser, site, api, opts) {
       return out;
     };
     const leaks = [];
-    const TOP = "code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand".split(",");
-    const HAND = "finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal".split(",");
+    const TOP = "autoFinish,code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand".split(",");
+    const HAND = "auto,finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal".split(",");
     for (const [p, q] of [
       [a, b],
       [b, a],

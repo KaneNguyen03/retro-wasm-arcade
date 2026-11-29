@@ -160,6 +160,36 @@ everyone dealt in is ranked once, units balance, places-only hands pay
 +2/0/−2 or +2/−2). The parity fixture (`server/test/fixtures/parity.json`)
 has hands at four, three and two seats.
 
+### Tiến lên: auto-finish ("về")
+
+`Table::auto_finish(seat)` gives the next play of a finish that cannot
+fail, for the seat to move, or nothing:
+
+- the whole hand is one play the table accepts now (the seat goes out with
+  it); or
+- the hand splits into plays none of the other players still in can beat
+  with what they hold (`can_beat`, chops included), the first one accepted
+  now (it beats the trick, holds the 3♠ in a first hand): everyone else
+  can only pass, so the seat wins each round and leads the next play until
+  it is out. The search is depth-first over `plays`, the play holding the
+  lowest card first, and gives up after 2,000 steps (then: no auto-finish,
+  never a wrong one).
+
+It reads every hand, so only the offline engine (the bots' hands are on the
+device) and the server ask it; an online client never decides it. Offline,
+the player's turn shows "VỀ!" ("OUT!") and the play is made after 0.8 s;
+any key or tap during that beat cancels it for the turn. Online, the
+server makes the play 0.8 s into the turn (`CLOCK.auto`), as the player's
+own move (`last.auto`); only the mover's state says it is coming
+(`hand.auto`). The settings sheet turns it off ("Auto-finish (Tiến lên)",
+stored as `tl.auto`; online the page tells the table, `{"t":"auto"}`).
+Tests: `auto_finish_plays_a_whole_hand_or_a_sure_run_out` (unit),
+`auto_finish_is_legal_and_never_beaten` (property: from every position of
+1,500 hands where it answers, the play is accepted and, played out by the
+engine, every other seat can only pass until the seat is out), the parity
+fixture (the answer before each move), `server/test/host-bots.test.ts`
+("auto-finish") and the client tests.
+
 **Not implemented:** "cóng" (a player with all 13 cards when someone goes
 out), forbidding a finish on 2s, playing a bomb out of turn, the northern
 rules (same suit or colour to follow).

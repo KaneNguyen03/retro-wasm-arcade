@@ -232,6 +232,8 @@ strings! {
     TlWait => "Wait for your turn", "Chờ đến lượt bạn";
     TlChop => "CHOP!", "Chặt!";
     TlInstant => "INSTANT WIN!", "TỚI TRẮNG!";
+    TlHome => "OUT!", "VỀ!";
+    AutoFinish => "Auto-finish (Tiến lên)", "Tự về (Tiến lên)";
     TlFirst => "1st", "1";
     TlSecond => "2nd", "2";
     TlThird => "3rd", "3";

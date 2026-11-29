@@ -28,7 +28,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `rules.ts` checks it.
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
@@ -264,6 +264,14 @@ pub extern "C" fn tl_out_ptr() -> *const u8 {
     OUT.with(|o| o.borrow().as_ptr())
 }
 
+/// Auto-finish ("về"): the next play of a finish that cannot fail for the
+/// seat to move (`Table::auto_finish`), as a card mask; -2 for none, -9 for
+/// no such table. The server alone asks: it holds every hand.
+#[no_mangle]
+pub extern "C" fn tl_auto(h: u32) -> f64 {
+    with_table(h, |t| t.auto_finish(t.turn).map_or(-2.0, |c| c.0 as f64)).unwrap_or(-9.0)
+}
+
 /// Deals a hand (see [`new_table`]) and returns its handle.
 #[no_mangle]
 pub extern "C" fn tl_new(seed_hi: u32, seed_lo: u32, starter: i32, seated: u32) -> u32 {
@@ -440,7 +448,8 @@ pub mod parity {
 
     /// `hands` hands; for each: the seed, the starter, the bot levels by
     /// seat, and per move `[seat, move, outcome, probe, probe's verdict,
-    /// fnv of the state after]`, where the probe is a random subset of the
+    /// fnv of the state after, fnv of a seat's view, the auto-finish play
+    /// (mask, or -2) before the move]`, where the probe is a random subset of the
     /// mover's hand checked before the move, then the fnv of what seat
     /// `ply % 4` (or the next seat dealt in after it) may see after it;
     /// then the final state in full. Some hands seat only two or three
@@ -474,13 +483,14 @@ pub mod parity {
                     Ok(()) => 0,
                     Err(r) => -refusal_code(r),
                 };
+                let auto = t.auto_finish(seat).map_or(-2.0, |c| c.0 as f64);
                 let mv = bot_move(&t, seat, levels[seat as usize], seed ^ ply);
                 let out = outcome_code(t.apply(seat, mv).expect("bots play legal moves"));
                 if ply > 0 {
                     o.push(',');
                 }
                 let watcher = (0..SEATS as u8).cycle().skip((ply % SEATS as u64) as usize).find(|&s| seated & (1 << s) != 0).unwrap();
-                let _ = write!(o, "[{},{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)), fnv(&seat_view_json(&t.view(watcher))));
+                let _ = write!(o, "[{},{},{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)), fnv(&seat_view_json(&t.view(watcher))), auto);
                 ply += 1;
             }
             let _ = writeln!(o, "],\"end\":{}}}{}", view_json(&t), if k + 1 < hands { "," } else { "" });

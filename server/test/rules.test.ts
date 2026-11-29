@@ -17,7 +17,7 @@ interface Recorded {
   seated: number;
   levels: number[];
   start: number;
-  moves: [number, number, number, number, number, number, number][];
+  moves: [number, number, number, number, number, number, number, number][];
   end: Record<string, unknown>;
 }
 
@@ -55,7 +55,8 @@ describe("rules in wasm", () => {
       const seed = BigInt(rec.seed);
       const hand = new Hand(seed, rec.starter, rec.seated);
       expect(fnv(hand.viewText())).toBe(rec.start);
-      rec.moves.forEach(([seat, move, out, probe, verdict, after, seen], ply) => {
+      rec.moves.forEach(([seat, move, out, probe, verdict, after, seen, auto], ply) => {
+        expect(hand.auto() ?? -2).toBe(auto);
         const got = hand.check(seat, probe);
         expect(got === null ? 0 : REFUSAL_CODES[got]).toBe(verdict);
         if (got !== null) refusals += 1;

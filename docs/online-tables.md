@@ -247,6 +247,7 @@ CORS). A second connection for the same account closes the first (code
 | `{"t":"start"}` | the host of a private room, while waiting, with two or more at the table |
 | `{"t":"seat","seat":s,"bot":-1..2}` | the host of a private room, between hands: a bot of that level on seat `s`, or none (-1); see "Host bot controls" |
 | `{"t":"again"}` | after a hand: play again (also sits you down again if your seat was given up) |
+| `{"t":"auto","on":true\|false}` | Tiến lên: auto-finish on or off for your seat (the page sends its setting when it differs from `autoFinish`) |
 | `{"t":"react","id":0..7}` | a preset reaction: four drawn emotes, four short phrases. No free text: nothing to moderate |
 | `{"t":"leave"}` | leave for good (during a hand a bot plays it out for you) |
 | `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room |
@@ -270,11 +271,12 @@ retry these.
 - `{"t":"state", …}` after every change, to every player, each with their own
   view: `table`, `kind` (public or private), `room`, `code`, `link`,
   `phase` (waiting, playing, results), `you` (your seat or -1), `waiting`,
-  `host`, `startsIn` (ms), `seats` (kind human/bot/empty, name, connected,
+  `host`, `autoFinish` (your seat's auto-finish), `startsIn` (ms), `seats` (kind human/bot/empty, name, connected,
   away, cards, staked, host, ready, level: a bot's level or -1), `hand` (n, ply, turn, turnLeft, turnTotal,
-  trick, passed, finish, mustInclude, played, **mine**), `last` (the move
-  just made: seat, move, chop, round won by, finished place, whether a bot
-  made it), `result` (units per seat, coins per seat or null, finish order,
+  trick, passed, finish, mustInclude, played, **mine**, auto: true only in
+  the mover's own state while the server is about to finish their hand),
+  `last` (the move just made: seat, move, chop, round won by, finished
+  place, whether a bot made it, `auto` for an auto-finish play), `result` (units per seat, coins per seat or null, finish order,
   outright win, aborted), `stake` (on, unit, hold, your stake, why none).
 - `{"t":"refused","reason":…}`: `not_your_turn`, `not_in_hand`,
   `not_a_combination`, `must_include_lowest`, `does_not_beat`,
@@ -295,6 +297,10 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   BIT; levels by room as offline). A private room deals its host's setup
   (above). A player who joins during a hand waits for an empty seat or a
   bot's seat and sits when the hand ends.
+- **Auto-finish (Tiến lên):** when the player to move holds a finish that
+  cannot fail (`docs/cards.md`, "auto-finish"), the server plays it for
+  them 0.8 s into the turn (`CLOCK.auto`), as their own move, unless they
+  turned it off. Decided on the server, which holds every hand.
 - **Turn timer:** 20 s for a connected player; then a bot (Normal) moves for
   them. After two timeouts in a row the seat is "away" and the bot moves
   after 1.5 s, as for a player who is offline or left; the player's own next

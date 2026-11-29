@@ -144,6 +144,14 @@ describe("host bot controls (Tiến lên)", () => {
     expect(end.result.units.reduce((a: number, b: number) => a + b, 0)).toBe(0);
     neverSawOthers(host, 0, hands);
     neverSawOthers(friend, 1, hands);
+    // Both press PLAY AGAIN: the next hand, at the same three seats.
+    host.send({ t: "again" });
+    friend.send({ t: "again" });
+    await settle(60);
+    const s2 = await host.latest();
+    expect(s2.phase).toBe("playing");
+    expect(s2.hand.n).toBe(2);
+    expect(kinds(s2)).toEqual(["human", "human", "empty", "bot"]);
   });
 
   it("a late joiner takes an empty seat at the next hand; the setup is never auto-filled", async () => {
@@ -263,5 +271,84 @@ describe("host bot controls (Poker)", () => {
     // Practice chips only: no coin moves, bots or not.
     expect(await coins(host.id)).toBe(1000);
     expect(await coins(friend.id)).toBe(1000);
+  });
+});
+
+describe("auto-finish (Tiến lên)", () => {
+  /** A private room of the player and one Easy bot, started (with auto-finish off if asked). */
+  async function duel(off = false): Promise<Player> {
+    const host = await Player.make();
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    for (const seat of [1, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    expect(await setSeat(host, 2, 0)).toBeNull();
+    if (off) {
+      host.send({ t: "auto", on: false });
+      await settle();
+    }
+    host.send({ t: "start" });
+    await settle(60);
+    return host;
+  }
+
+  /** Plays one hand with the player idle (the server's stand-in moves for
+   *  them on the clock) and, at each of its turns where the server says a
+   *  sure finish is coming, checks the beat and the play. Returns the auto
+   *  plays seen. */
+  async function watch(host: Player): Promise<number> {
+    let autos = 0;
+    for (let guard = 0; guard < 800; guard++) {
+      const s = await host.latest();
+      if (s.phase === "results") {
+        expect(s.result.aborted).toBeNull();
+        return autos;
+      }
+      if (s.phase === "playing" && s.hand.turn === s.you && s.hand.auto) {
+        const ply = s.hand.ply;
+        await advance(host.table, CLOCK.auto - 200);
+        expect((await host.latest()).hand?.ply ?? ply).toBe(ply);
+        const from = host.inbox.length;
+        await advance(host.table, 400);
+        // The next move was this seat's own play, flagged, and legal (the
+        // hand did not abort); bots may have moved on since.
+        const made = host.inbox.slice(from).find((m) => m.t === "state" && m.last && (m.hand ? m.hand.ply === ply + 1 : true));
+        expect(made!.last).toMatchObject({ seat: s.you, auto: true, bot: false });
+        expect(made!.last.move).toBeGreaterThan(0);
+        autos += 1;
+        continue;
+      }
+      await advance(host.table, 1_000);
+    }
+    throw new Error("the hand did not end");
+  }
+
+  it("the server finishes a sure hand for the player after a short beat; only the mover is told first", async () => {
+    let autos = 0;
+    let hosts: Player[] = [];
+    for (let i = 0; i < 6 && autos === 0; i++) {
+      const host = await duel();
+      hosts.push(host);
+      autos += await watch(host);
+      host.close();
+    }
+    expect(autos).toBeGreaterThan(0);
+    for (const host of hosts) {
+      for (const text of host.log) {
+        const m = JSON.parse(text);
+        if (m.t === "state" && m.hand?.auto) expect(m.hand.turn).toBe(m.you);
+      }
+    }
+  });
+
+  it("a player who turned it off is never finished for", async () => {
+    const host = await duel(true);
+    expect((await host.latest()).autoFinish).toBe(false);
+    // Saying it again changes nothing (and costs no write).
+    const from = host.inbox.length;
+    host.send({ t: "auto", on: false });
+    await settle();
+    expect(host.inbox.slice(from).find((m) => m.t === "refused")?.reason).toBe("not_now");
+    expect(await watch(host)).toBe(0);
+    expect(host.log.some((t) => JSON.parse(t).last?.auto)).toBe(false);
   });
 });

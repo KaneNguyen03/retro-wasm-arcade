@@ -12,7 +12,7 @@ import cardsWasm from "./cards.wasm";
 export const PASS = -1;
 
 /** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
-const ABI = 4;
+const ABI = 5;
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -23,6 +23,7 @@ interface Exports {
   tl_check(h: number, seat: number, cards: number): number;
   tl_apply(h: number, seat: number, cards: number): number;
   tl_bot(h: number, level: number, seedHi: number, seedLo: number): number;
+  tl_auto(h: number): number;
   tl_view(h: number): number;
   tl_legal(h: number, seat: number): number;
   tl_seat_view(h: number, seat: number): number;
@@ -194,6 +195,17 @@ export class Hand {
     const m = guarded(() => rules().tl_bot(this.h, level, hi, lo));
     if (m === -2 || m === -9) throw new Error("no seat may move");
     return m;
+  }
+
+  /**
+   * Auto-finish ("về"): the next play of a finish that cannot fail for the
+   * seat to move (its whole hand at once, or a play nobody still in can
+   * beat, in a run of such plays), or null. Decided here, where every hand
+   * is known; never by a client.
+   */
+  auto(): number | null {
+    const m = guarded(() => rules().tl_auto(this.h));
+    return m >= 0 ? m : null;
   }
 
   view(): View {

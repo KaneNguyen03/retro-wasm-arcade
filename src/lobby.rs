@@ -184,6 +184,13 @@ thread_local! {
     static REDUCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 const MOTION_KEY: &str = "ui.motion";
+const AUTO_KEY: &str = "tl.auto";
+
+/// Auto-finish in Tiến lên (on unless turned off in the settings sheet):
+/// a hand that cannot fail is played out for the player.
+pub fn auto_finish_on() -> bool {
+    store_get(AUTO_KEY) != 2
+}
 
 /// Reads the reduced-motion choice: the stored one, else the system's.
 pub fn init_motion() {
@@ -969,7 +976,7 @@ impl Lobby {
         // title; only presses that start and stay there reach them.
         // The region slides with the panel.
         let region = Rect::new(region.x, region.y + slide, region.w, region.h);
-        self.sheet_scroll.update(&t, region, 5.0 * row_h, cx.dt, reduced);
+        self.sheet_scroll.update(&t, region, 6.0 * row_h, cx.dt, reduced);
         let off = self.sheet_scroll.offset;
         let outside = !region.contains(t.pos) || t.start.is_some_and(|s| !region.contains(s));
         let close_t = t;
@@ -983,11 +990,12 @@ impl Lobby {
         let music_on = setting == Setting::All;
         let glow_on = post::active();
         let mut y = region.y + 4.0 - off;
-        let rows: [(Icon, S, &str, bool, bool); 4] = [
+        let rows: [(Icon, S, &str, bool, bool); 5] = [
             (Icon::Speaker, S::Sound, "sound", sound_on, true),
             (Icon::Music, S::Music, "music", music_on, sound_on),
             (Icon::Sun, S::Glow, "glow", glow_on, true),
             (Icon::Motion, S::Motion, "motion", reduced, true),
+            (Icon::Games, S::AutoFinish, "auto_finish", auto_finish_on(), true),
         ];
         for (icon, name, target, on, enabled) in rows {
             let r = Rect::new(left, y, right - left, row_h - 6.0);
@@ -1024,6 +1032,10 @@ impl Lobby {
                     }
                     "glow" => {
                         post::toggle();
+                        sound::play(Sfx::Select);
+                    }
+                    "auto_finish" => {
+                        store_set(AUTO_KEY, if on { 2 } else { 1 });
                         sound::play(Sfx::Select);
                     }
                     _ => {
@@ -1084,8 +1096,8 @@ impl Lobby {
 fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32, Rect) {
     let (top_room, bottom_room) = (inset.top + 8.0, inset.bottom + 8.0);
     let room = h - top_room - bottom_room;
-    let row_h: f32 = ((room - 86.0) / 5.0).clamp(50.0, 60.0);
-    let sheet_h: f32 = (70.0 + 5.0 * row_h + 16.0).min(room);
+    let row_h: f32 = ((room - 86.0) / 6.0).clamp(50.0, 60.0);
+    let sheet_h: f32 = (70.0 + 6.0 * row_h + 16.0).min(room);
     let (panel, from_below) = if rail {
         let pw = 460.0f32.min(w - 32.0 - inset.left - inset.right);
         (Rect::new((w - pw) / 2.0, top_room + (room - sheet_h) / 2.0, pw, sheet_h), false)
@@ -1418,7 +1430,7 @@ mod tests {
                 assert!(region.h >= row_h, "{sw}x{sh}: region {region:?}");
                 // At full size nothing needs scrolling.
                 if h >= 420.0 {
-                    assert!(region.h + 0.01 >= 5.0 * row_h, "{sw}x{sh}: a tall window should not scroll");
+                    assert!(region.h + 0.01 >= 6.0 * row_h, "{sw}x{sh}: a tall window should not scroll");
                 }
             }
         }

@@ -63,6 +63,8 @@ export interface Seat {
   ipKey: string | null;
   /** Poker: this seat's practice chips between hands (handed out at sit-down; never coins). */
   chips?: number;
+  /** Tiến lên: the player turned auto-finish off (absent: on). */
+  noAuto?: boolean;
 }
 
 export interface Staked {
@@ -85,7 +87,7 @@ export interface HandState {
   escrow: "none" | "holding" | "held" | "settling" | "settled" | "refunded";
   staked: Staked[];
   noStake: Record<string, NoStake>;
-  last: { seat: number; move: number; chop: boolean; round: number; finished: number; bot: boolean } | null;
+  last: { seat: number; move: number; chop: boolean; round: number; finished: number; bot: boolean; auto?: boolean } | null;
   result: { units: number[]; coins: (number | null)[]; finish: number[]; instant: { seat: number; kind: string } | null; aborted: string | null } | null;
   /** Poker: the stacks dealt with, the button and the big blind (with the seed, enough to replay the hand). */
   stacks?: number[];
@@ -233,6 +235,9 @@ export class CardTable extends DurableObject<Env> {
   /** Storage writes made (state saves and alarms): what a hand costs on the free plan. Memory only. */
   writes = 0;
   private gameKey = "";
+  /** Auto-finish for the position `autoKey` (a gameKey): the play, or null. Memory only. */
+  private autoKey = "";
+  private autoPlay: number | null = null;
   private recovered = false;
   /** Tests move the table's clock with this (milliseconds). */
   clockSkew = 0;
@@ -316,10 +321,31 @@ export class CardTable extends DurableObject<Env> {
     return g;
   }
 
+  /**
+   * Tiến lên auto-finish ("về"): the play the server makes for the human to
+   * move when their hand cannot fail (see `Hand.auto`), unless they turned
+   * it off. Worked out here, where every hand is known; a client only sees
+   * the play once it is made (and the mover, that it is coming).
+   */
+  private autoMove(turn: number): number | null {
+    const s = this.state!;
+    if (gameOf(s) === "poker" || s.phase !== "playing" || !s.hand) return null;
+    const seat = s.seats[turn];
+    if (seat.kind !== "human" || seat.noAuto || seat.left) return null;
+    const g = this.table();
+    if (this.autoKey !== this.gameKey) {
+      this.autoKey = this.gameKey;
+      this.autoPlay = g.view().turn === turn ? g.auto() : null;
+    }
+    return this.autoPlay;
+  }
+
   private dropGame(): void {
     this.game?.free();
     this.game = null;
     this.gameKey = "";
+    this.autoKey = "";
+    this.autoPlay = null;
   }
 
   // --- HTTP from the Worker -----------------------------------------------
@@ -587,6 +613,17 @@ export class CardTable extends DurableObject<Env> {
         }
         return;
       }
+      case "auto": {
+        // A player turns auto-finish (Tiến lên) on or off for their seat.
+        if (seatIndex < 0 || typeof msg.on !== "boolean") return refuse("bad_input");
+        const seat = s.seats[seatIndex];
+        if (!seat.noAuto === msg.on) return refuse("not_now");
+        if (!action()) return;
+        if (msg.on) delete seat.noAuto;
+        else seat.noAuto = true;
+        await this.commit();
+        return;
+      }
       case "react": {
         // A preset reaction, by number: nothing typed, nothing to moderate.
         if (seatIndex < 0 || !Number.isInteger(msg.id) || (msg.id as number) < 0 || (msg.id as number) >= REACTIONS) {
@@ -774,6 +811,18 @@ export class CardTable extends DurableObject<Env> {
           break;
         }
         const seat = s.seats[turn];
+        const auto = this.autoMove(turn);
+        if (auto !== null) {
+          // Auto-finish: the player's own play, made for them (not a timeout).
+          const acted = seat.acted;
+          const refused = this.move(turn, auto, false);
+          seat.acted = acted; // Automatic play is not evidence the person is still here.
+          if (refused) await this.abort("rules_error");
+          else s.hand!.last!.auto = true;
+          moved = true;
+          this.lastTickMoved = true;
+          continue;
+        }
         if (seat.kind === "human" && seat.offlineSince === null && !seat.left && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
         const level = seat.kind === "bot" ? seat.level : 1;
         let move: number;
@@ -833,6 +882,7 @@ export class CardTable extends DurableObject<Env> {
     const seat = s.seats[turn];
     const since = s.hand!.turnSince;
     if (seat.kind === "bot") return since + CLOCK.bot;
+    if (this.autoMove(turn) !== null) return since + CLOCK.auto;
     if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
     return since + CLOCK.turn;
   }
@@ -1375,6 +1425,7 @@ export class CardTable extends DurableObject<Env> {
       you,
       waiting,
       host: s.kind === "private" && s.host === account,
+      autoFinish: you >= 0 && !s.seats[you].noAuto,
       startsIn,
       seats,
       hand:
@@ -1392,6 +1443,8 @@ export class CardTable extends DurableObject<Env> {
               played: v.played,
               history: v.history,
               mine: v.hand,
+              // Only the mover learns, during the short beat, that a sure finish is coming.
+              auto: you >= 0 && you === v.turn && this.autoMove(you) !== null,
             }
           : null,
       last: h?.last ?? null,
