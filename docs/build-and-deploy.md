@@ -30,8 +30,8 @@ trunk build --release
 ```
 
 The site is written to `dist/`: `index.html`, `gl.js`, the `arcade_*.js`
-plugins from `web/` and `retro-wasm-arcade.wasm` (both fonts, Oxanium and
-Chakra Petch, are built into the wasm). It is fully static.
+plugins from `web/`, `retro-wasm-arcade.wasm` and `fonts/` (the two fonts
+with their licences, fetched at start). It is fully static.
 
 ## Tests
 
@@ -78,7 +78,8 @@ dev server and bundler, and cargo does the compiling:
    page lives one directory down. Trunk prints `no rust project found` on
    every build; that is expected.
 3. `web/index.html` uses `copy-file` links to put the `.wasm`, `web/gl.js`
-   and the `web/arcade_*.js` plugins into `dist/`.
+   and the `web/arcade_*.js` plugins into `dist/`, and a `copy-dir` link
+   copies `assets/fonts/` to `dist/fonts/`.
 
 Consequences worth knowing:
 
@@ -156,7 +157,7 @@ deploys.
 
 Everything here is on the Cloudflare Free plan: static requests and bandwidth
 are unlimited, a site may hold 20,000 files of at most 25 MiB each (this one
-has about ten files and a wasm under 1 MB, the budget in `scripts/check.sh`),
+has a dozen or so files and a wasm under the budget in `scripts/check.sh`),
 and Direct Upload does not use the 500 builds per month that Git-connected
 projects get. The site has no Pages Functions, so the
 Workers request quota does not apply.

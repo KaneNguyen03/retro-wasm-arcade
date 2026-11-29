@@ -11,7 +11,7 @@ direction ([how](#how-the-code-is-written-and-reviewed)).
 
 <img src="docs/images/lobby.jpg" alt="The lobby: a featured game with a live preview and a card per game" width="100%">
 
-<img src="docs/images/tien-len-online.jpg" alt="An online Tiến lên table with a bot and another player" width="49%"> <img src="docs/images/tank-siege.jpg" alt="Tank Siege: a factory floor of crates, bulkheads and steam vents" width="49%">
+<img src="docs/images/tien-len-online.jpg" alt="An online Tiến lên table with classic cards, a bot and another player" width="49%"> <img src="docs/images/tank-siege.jpg" alt="Tank Siege: a factory floor of crates, bulkheads and steam vents" width="49%">
 
 <sub>Screenshots come from the project's own browser check (headless Chromium, 1100x700).</sub>
 
@@ -161,8 +161,8 @@ flowchart LR
   example, a RustSec advisory not reviewed in `deny.toml`, or a high or critical
   advisory in production npm dependencies ([docs/security.md](docs/security.md)).
 - **CI/CD with a live check.** Jenkins runs the stages of `scripts/check.sh`, including
-  a wasm size budget (the build fails above 1,000,000 bytes; the live wasm was 920,767
-  bytes on 2026-11-29). On `main` it deploys `dist/` to Cloudflare Pages, checks that
+  a wasm size budget (the build fails above 420,000 bytes gzipped or 1,000,000 raw; the
+  live wasm was 380,406 bytes gzipped and 935,260 raw on 2026-11-29). On `main` it deploys `dist/` to Cloudflare Pages, checks that
   both production URLs serve the exact wasm it just built, and reports the result to
   GitHub as a commit status.
 
@@ -170,11 +170,11 @@ flowchart LR
 
 ### Tests
 
-Counts at commit [`ca86e9a`](https://github.com/KaneNguyen03/retro-wasm-arcade/commit/ca86e9a), run on 2026-11-29:
+Run on 2026-11-29: the Rust suite at commit [`f0bf5ac`](https://github.com/KaneNguyen03/retro-wasm-arcade/commit/f0bf5ac), the server suite at [`ca86e9a`](https://github.com/KaneNguyen03/retro-wasm-arcade/commit/ca86e9a) (`server/` has not changed since):
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Rust workspace (game, `cards`, `cards-wasm`) | `cargo test --workspace` | 241 passed, 0 failed (166 game, 70 `cards`, 5 `cards-wasm`) |
+| Rust workspace (game, `cards`, `cards-wasm`) | `cargo test --workspace` | 261 passed, 0 failed (184 game, 72 `cards`, 5 `cards-wasm`) |
 | Server (Worker, Durable Objects, D1 in Miniflare) | `scripts/check.sh --only server` | 192 passed in 14 files, 0 failed |
 
 `scripts/check.sh` runs the full gate: clippy, guardrails, the security step, both test
