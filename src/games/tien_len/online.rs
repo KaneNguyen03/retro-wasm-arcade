@@ -89,6 +89,7 @@ pub(crate) fn error_text(code: &str) -> &'static str {
         "seat_lost" | "not_seated" => S::TlErrSeatLost,
         "replaced" => S::TlErrReplaced,
         "removed" => S::TlErrRemoved,
+        "no_name" => S::TlErrNoName,
         "wrong_game" => S::TlErrWrongGame,
         "too_many_tables" => S::TlErrTooManyTables,
         "too_many_rooms" => S::TlErrTooManyRooms,
@@ -240,8 +241,16 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
     for s in 0..SEATS {
         passed[rot(s as u8) as usize] = h.passed[s];
     }
-    // Seats left empty by the host are not dealt in (two or three players).
-    let seated: [bool; SEATS] = core::array::from_fn(|l| v.seats.get((l + me as usize) % SEATS).is_none_or(|x| x.kind != tables::SeatKind::Empty));
+    // Seats left empty by the host are not dealt in (two or three players):
+    // the hand says who was (a seat emptied since still counts), else the seats.
+    let seated: [bool; SEATS] = core::array::from_fn(|l| {
+        let s = (l + me as usize) % SEATS;
+        if h.seated != 0 {
+            h.seated & (1 << s) != 0
+        } else {
+            v.seats[s].kind != tables::SeatKind::Empty
+        }
+    });
     let seated = if seated.iter().filter(|&&x| x).count() < 2 { [true; SEATS] } else { seated };
     Table {
         hands,
@@ -592,10 +601,10 @@ impl TienLen {
                 o.send(&format!("{{\"t\":\"kick\",\"seat\":{seat}}}"));
                 sound::play(Sfx::Back);
             }
-            TPhase::Waiting if v.host && v.private && (1..SEATS as u8).any(|s| bot_controls(g.avatar[s as usize], self.portrait).iter().any(|r| hit(*r))) => {
+            TPhase::Waiting if v.host && v.private && (1..SEATS as u8).any(|s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))) => {
                 // The host sets up a seat: + BOT on an empty one; on a bot,
                 // its level (tap for the next) or X to take it away.
-                let local = (1..SEATS as u8).find(|&s| bot_controls(g.avatar[s as usize], self.portrait).iter().any(|r| hit(*r))).unwrap_or(1);
+                let local = (1..SEATS as u8).find(|&s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))).unwrap_or(1);
                 let seat = o.server_seat(local);
                 let x = &v.seats[seat as usize];
                 let [level, remove] = bot_controls(g.avatar[local as usize], self.portrait);
@@ -1489,6 +1498,7 @@ mod tests {
         frames(&mut g, 1);
         assert_eq!(g.online.as_ref().unwrap().screen, Screen::Error("removed".into()));
         assert_eq!(error_text("removed"), tr(S::TlErrRemoved));
+        assert_eq!(error_text("no_name"), tr(S::TlErrNoName));
         assert_eq!(error_text("too_many_tables"), tr(S::TlErrTooManyTables));
     }
 
@@ -1517,6 +1527,11 @@ mod tests {
             assert_eq!(conn.borrow().sent.len(), n, "{portrait}: START with one player");
             tap(&mut g, add_rect(geo.avatar[2], portrait).center());
             assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":2,\"bot\":1}");
+            // Anywhere on + BOT counts (between where a bot's two buttons would be, too).
+            let n = conn.borrow().sent.len();
+            let r = add_rect(geo.avatar[2], portrait);
+            tap(&mut g, vec2(geo.avatar[2].x + 16.0, r.center().y));
+            assert_eq!(conn.borrow().sent.len(), n + 1, "{portrait}: + BOT has no dead strip");
             conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=empty\nseats.2.kind=bot\nseats.3.kind=empty\n"));
             frames(&mut g, 1);
             tap(&mut g, lay(portrait).start.center());
@@ -1543,6 +1558,22 @@ mod tests {
         frames(&mut g, 1);
         tap(&mut g, l.more.center());
         assert!(conn.borrow().sent.iter().all(|m| !m.contains("practice")));
+    }
+
+    #[test]
+    fn the_hand_says_who_was_dealt_in_not_the_seats_now() {
+        let (mut g, conn) = online_game();
+        // Seat 3 left during the results of a three-player hand (0, 1, 3 dealt in):
+        // its seat is empty now, but it was in this hand.
+        let hand = Some((1, 4, 0, set("3d 4d"), None));
+        conn.borrow_mut().inbox.push(state(0, "playing", hand, "hand.seated=11\nseats.2.kind=empty\nseats.3.kind=empty\n"));
+        frames(&mut g, 1);
+        assert_eq!(g.table.seated, [true, true, false, true]);
+        // Without the mask (an older server), the seats decide.
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", hand, "seats.2.kind=empty\n"));
+        frames(&mut g, 1);
+        assert_eq!(g.table.seated, [true, true, false, true]);
     }
 
     #[test]

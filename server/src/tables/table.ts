@@ -63,8 +63,6 @@ export interface Seat {
   ipKey: string | null;
   /** Poker: this seat's practice chips between hands (handed out at sit-down; never coins). */
   chips?: number;
-  /** Tiến lên: the player turned auto-finish off (absent: on). */
-  noAuto?: boolean;
 }
 
 export interface Staked {
@@ -239,6 +237,9 @@ interface SocketMeta {
   name?: string;
   keyHash?: string;
   ipKey?: string;
+  /** Tiến lên: this connection turned auto-finish off. Kept with the socket,
+   *  never in storage: a setting must cost no write (security review H1). */
+  noAuto?: boolean;
 }
 
 export class CardTable extends DurableObject<Env> {
@@ -343,13 +344,18 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     if (gameOf(s) === "poker" || s.phase !== "playing" || !s.hand) return null;
     const seat = s.seats[turn];
-    if (seat.kind !== "human" || seat.noAuto || seat.left) return null;
+    if (seat.kind !== "human" || seat.left || this.autoOff(seat.account!)) return null;
     const g = this.table();
     if (this.autoKey !== this.gameKey) {
       this.autoKey = this.gameKey;
       this.autoPlay = g.view().turn === turn ? g.auto() : null;
     }
     return this.autoPlay;
+  }
+
+  /** Whether this player's open connection turned auto-finish off (no connection: on). */
+  private autoOff(account: string): boolean {
+    return this.ctx.getWebSockets(account).some((w) => (w.deserializeAttachment() as SocketMeta | null)?.noAuto === true);
   }
 
   private dropGame(): void {
@@ -544,6 +550,8 @@ export class CardTable extends DurableObject<Env> {
       return this.reply(ws, { t: "error", code: "bad_message" });
     }
     const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
+    // A start that one player alone cannot use never locks the room's setup.
+    if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
     switch (msg.t) {
       case "ping":
         return this.reply(ws, { t: "pong" });
@@ -595,7 +603,10 @@ export class CardTable extends DurableObject<Env> {
         if (target.kind === "human" || target.next) return refuse("bad_seat");
         // Nothing to change: no write.
         if ((level < 0 && target.kind === "empty") || (target.kind === "bot" && target.level === level)) return refuse("not_now");
-        if ((s.seatChanges ?? 0) >= TABLE_LIMITS.seatChangesPerHand) return refuse("busy");
+        // The cap bounds writes; it never stands between a host and a table
+        // that can start: a bot added while fewer than two sit is always taken.
+        const needed = level >= 0 && target.kind === "empty" && players(s) < 2;
+        if (!needed && (s.seatChanges ?? 0) >= TABLE_LIMITS.seatChangesPerHand) return refuse("busy");
         if (!action()) return;
         s.seatChanges = (s.seatChanges ?? 0) + 1;
         if (level < 0) s.seats[i] = emptySeat();
@@ -659,15 +670,15 @@ export class CardTable extends DurableObject<Env> {
         return;
       }
       case "auto": {
-        // A player turns auto-finish (Tiến lên) on or off for their seat.
-        if (seatIndex < 0 || typeof msg.on !== "boolean") return refuse("bad_input");
-        const seat = s.seats[seatIndex];
-        if (!seat.noAuto === msg.on) return refuse("not_now");
-        if (!action()) return;
-        if (msg.on) delete seat.noAuto;
-        else seat.noAuto = true;
-        await this.commit();
-        return;
+        // A player turns auto-finish (Tiến lên) on or off for this
+        // connection. Kept with the socket, not in storage: no write, so no
+        // stream of writes (security review H1); the page sends it again on
+        // a new connection.
+        if (typeof msg.on !== "boolean") return refuse("bad_input");
+        if (!meta.noAuto === msg.on) return refuse("not_now");
+        ws.serializeAttachment({ ...meta, noAuto: !msg.on } satisfies SocketMeta);
+        this.autoKey = "";
+        return this.send(ws, meta.account);
       }
       case "react": {
         // A preset reaction, by number: nothing typed, nothing to moderate.
@@ -814,6 +825,15 @@ export class CardTable extends DurableObject<Env> {
         const someoneHere = humans.some((x) => x.offlineSince === null);
         // A private room deals its host's setup, so it needs two at the table.
         const enough = s.kind === "public" || players(s) >= 2;
+        // A start asked for (or kept from results with everyone offline)
+        // cannot be honoured with one at the table: drop it, so the host can
+        // set up the room again (code review #1: a stuck room).
+        if (!enough && s.startRequested) s.startRequested = false;
+        // A room that cannot deal does not wait for ever (security review L2).
+        if (!enough && now - s.since > CLOCK.lonely) {
+          await this.close();
+          break;
+        }
         if (someoneHere && enough && (s.startRequested || now - s.since >= fill)) {
           await this.startHand();
           continue;
@@ -859,9 +879,13 @@ export class CardTable extends DurableObject<Env> {
         const auto = this.autoMove(turn);
         if (auto !== null) {
           // Auto-finish: the player's own play, made for them (not a timeout).
+          // An auto-finish counts as the person's own move only when they are
+          // at the table (connected, not away): a script left idle does not
+          // keep a seat with it, a watching winner does (code review #4).
+          const present = seat.offlineSince === null && seat.timeouts < AWAY_AFTER;
           const acted = seat.acted;
           const refused = this.move(turn, auto, false);
-          seat.acted = acted; // Automatic play is not evidence the person is still here.
+          seat.acted = acted || present;
           if (refused) await this.abort("rules_error");
           else s.hand!.last!.auto = true;
           moved = true;
@@ -907,7 +931,7 @@ export class CardTable extends DurableObject<Env> {
           // Everyone is offline: wait for them (their seats are held).
           s.phase = "waiting";
           s.since = now;
-          s.startRequested = true;
+          s.startRequested = s.kind === "public" || players(s) >= 2;
           continue;
         }
         s.phase = "waiting";
@@ -922,12 +946,12 @@ export class CardTable extends DurableObject<Env> {
   }
 
   /** When the seat to move must have moved (or a bot moves for it). */
-  private dueAt(turn: number): number {
+  private dueAt(turn: number, auto = true): number {
     const s = this.state!;
     const seat = s.seats[turn];
     const since = s.hand!.turnSince;
     if (seat.kind === "bot") return since + CLOCK.bot;
-    if (this.autoMove(turn) !== null) return since + CLOCK.auto;
+    if (auto && this.autoMove(turn) !== null) return since + CLOCK.auto;
     if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
     return since + CLOCK.turn;
   }
@@ -1076,6 +1100,10 @@ export class CardTable extends DurableObject<Env> {
       s.touched = now;
       return;
     }
+    // The host's setup changes since the last deal were storage writes made
+    // outside a hand: the new hand carries them, so the daily caps count
+    // them (security review M1).
+    const setupWrites = s.seatChanges ?? 0;
     s.seatChanges = 0;
     this.dropGame();
     const n = s.hands + 1;
@@ -1086,7 +1114,10 @@ export class CardTable extends DurableObject<Env> {
       const fresh = freshChips(s)!;
       // An empty seat holds no chips: the rules deal it out of the hand.
       for (const x of s.seats) x.chips = x.kind === "empty" ? 0 : Math.min(POKER_STACK_CAP, x.chips && x.chips > 0 ? x.chips : fresh);
-      poker = { stacks: s.seats.map((x) => x.chips!), button: (s.button ?? 0) % s.seats.length, blind: bigBlind(s) };
+      // The button sits on a seat with chips (never an empty one), so the blinds go round.
+      const from = (s.button ?? 0) % s.seats.length;
+      const button = [...s.seats.keys()].map((d) => (from + d) % s.seats.length).find((i) => s.seats[i].chips! > 0) ?? from;
+      poker = { stacks: s.seats.map((x) => x.chips!), button, blind: bigBlind(s) };
     }
     s.hand = {
       n,
@@ -1101,7 +1132,7 @@ export class CardTable extends DurableObject<Env> {
       noStake: {},
       last: null,
       result: null,
-      writes: 0,
+      writes: setupWrites,
       keys,
       ...(poker ? { ...poker, owners: s.seats.map((x) => x.account) } : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0) }),
     };
@@ -1274,6 +1305,7 @@ export class CardTable extends DurableObject<Env> {
         // everyone offline, only the seat holds (and then closing) are due.
         if (humans.some((x) => x.offlineSince === null) && (s.kind === "public" || players(s) >= 2)) at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
         for (const x of humans) if (x.offlineSince !== null) at(x.offlineSince + (x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket) + 1);
+        if (s.kind === "private" && players(s) < 2) at(s.since + CLOCK.lonely + 1);
       }
     } else if (s.phase === "playing" && s.hand) {
       at(Math.min(this.dueAt(this.turnNow()), s.hand.startedAt + CLOCK.handMax + 1));
@@ -1470,7 +1502,7 @@ export class CardTable extends DurableObject<Env> {
       you,
       waiting,
       host: s.kind === "private" && s.host === account,
-      autoFinish: you >= 0 && !s.seats[you].noAuto,
+      autoFinish: !this.autoOff(account),
       // Practice points per unit on the results (never coins, never the board).
       practice: { points: practicePoints(s) },
       startsIn,
@@ -1481,14 +1513,18 @@ export class CardTable extends DurableObject<Env> {
               n: h.n,
               ply: h.moves.length,
               turn: v.turn,
-              turnLeft: Math.max(0, this.dueAt(v.turn) - now),
-              turnTotal: this.dueAt(v.turn) - h.turnSince,
+              // The mover alone sees an auto-finish's short beat; everyone
+              // else sees the usual turn (security review L1).
+              turnLeft: Math.max(0, this.dueAt(v.turn, you === v.turn) - now),
+              turnTotal: this.dueAt(v.turn, you === v.turn) - h.turnSince,
               trick: v.trick ? { cards: v.trick.cards, by: v.trick.by, kind: v.trick.kind } : null,
               passed: v.passed,
               finish: v.finish,
               mustInclude: v.mustInclude,
               played: v.played,
               history: v.history,
+              // Who was dealt in (a mask): public, and the page's count of players.
+              seated: h.seated ?? 15,
               mine: v.hand,
               // Only the mover learns, during the short beat, that a sure finish is coming.
               auto: you >= 0 && you === v.turn && this.autoMove(you) !== null,

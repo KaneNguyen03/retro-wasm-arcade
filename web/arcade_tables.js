@@ -198,13 +198,27 @@
     var ok = el("button", button + "background:#3fe0ff;color:#06101f;border:0;", "OK");
     ok.id = "arcade-name-ok";
     ok.type = "button";
+    var cancel = el("button", button + "display:block;width:100%;margin-top:10px;background:transparent;color:#b8c6e8;border:2px solid #3a4f7a;", t("Cancel", "Hủy"));
+    cancel.id = "arcade-name-cancel";
+    cancel.type = "button";
     row.appendChild(again);
     row.appendChild(ok);
-    [title, note, input, why, row].forEach(function (e) {
+    [title, note, input, why, row, cancel].forEach(function (e) {
       box.appendChild(e);
     });
     sheet.appendChild(box);
     document.body.appendChild(sheet);
+    // A mouse and keyboard: type at once (a phone keeps its keyboard down
+    // until the player taps the field).
+    if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
+      input.focus();
+      input.select();
+    }
+    // Cancel: no name, no table; back to the lobby with nothing changed.
+    cancel.onclick = function () {
+      closeSheet();
+      fail("no_name");
+    };
     again.onclick = function () {
       input.value = suggestion(vi);
       why.textContent = "";
@@ -213,6 +227,7 @@
     var busy = false;
     var done = function () {
       if (busy) return;
+      var before = dev.nickname();
       dev.setNickname(input.value);
       var name = dev.nickname();
       if (!name) {
@@ -221,12 +236,14 @@
       }
       busy = true;
       ok.disabled = true;
-      var push = window.arcadeNetNickname ? window.arcadeNetNickname(name) : Promise.resolve(200);
+      var push = window.arcadeNetNickname ? window.arcadeNetNickname(name, true) : Promise.resolve(200);
       push.then(function (code) {
         busy = false;
         ok.disabled = false;
         if (code === 422 || code === 400) {
-          // Refused by the server's filter: ask again.
+          // Refused by the server's filter: the device keeps no such name
+          // and the sheet stays until one is taken.
+          dev.restoreNickname(before);
           why.textContent = t("Please pick another name.", "Hãy chọn tên khác.");
           return;
         }

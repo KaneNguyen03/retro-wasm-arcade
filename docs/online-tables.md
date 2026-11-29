@@ -189,7 +189,13 @@ quick-join tables are unchanged: bots fill their empty seats at the deal.
   actions a minute and the socket limits, a room takes at most
   `TABLE_LIMITS.seatChangesPerHand` (40) changes between one deal and the
   next. A host who shuffles bots without ever dealing makes 40 writes, then
-  is refused (`busy`).
+  is refused (`busy`). The next hand carries those writes (`HandState.writes`
+  starts at the number of changes), so the daily caps count them (security
+  review M1). The cap never blocks the way to a hand: a bot added while
+  fewer than two sit is always taken. A private room that cannot deal
+  (fewer than two at the table) closes after 30 minutes of waiting
+  (`CLOCK.lonely`), and a start kept for players who were all offline is
+  dropped when one alone comes back, so the host can set up again.
 - **START** deals exactly the setup: empty seats stay empty. It needs two at
   the table (people and bots); with one it is refused (`too_few`), the page
   greys it out and says so, and the 3-minute auto-start waits too (no alarm
@@ -221,8 +227,10 @@ colour and a number: "Mèo Xanh 27", "Blue Fox 27"), ANOTHER NAME for a new
 one, and OK. OK cleans the name like Profile does (`arcade_device.js`),
 saves it on the device and sends it through the existing nickname route
 (`PUT /v1/me/nickname`: the server cleans and filters it, 16 characters,
-ten changes a day), then the join goes on. A name the server refuses (its
-filter) asks again; past the day's changes or offline the name stays on the
+ten changes a day), then the join goes on. CANCEL closes the sheet and opens
+no table ("No name chosen", back to the lobby). A name the server refuses (its
+filter) asks again, and the device keeps the name it had (none), so the same
+name is refused again rather than slipping through; past the day's changes or offline the name stays on the
 device and is sent later, and the join goes on. Once a nickname exists the
 sheet never shows; Profile still changes it. English or Vietnamese by the
 arcade's language. The `online` harness step drives it: the desktop keeps a
@@ -288,7 +296,7 @@ CORS). A second connection for the same account closes the first (code
 | `{"t":"practice","points":n}` or `{"t":"practice","chips":c,"blind":b}` | the host of a private room, between hands: practice amounts; see "Practice amounts" |
 | `{"t":"seat","seat":s,"bot":-1..2}` | the host of a private room, between hands: a bot of that level on seat `s`, or none (-1); see "Host bot controls" |
 | `{"t":"again"}` | after a hand: play again (also sits you down again if your seat was given up) |
-| `{"t":"auto","on":true\|false}` | Tiến lên: auto-finish on or off for your seat (the page sends its setting when it differs from `autoFinish`) |
+| `{"t":"auto","on":true\|false}` | Tiến lên: auto-finish on or off for this connection (kept with the socket, never in storage: no write; the page sends its setting when it differs from `autoFinish`) |
 | `{"t":"react","id":0..7}` | a preset reaction: four drawn emotes, four short phrases. No free text: nothing to moderate |
 | `{"t":"leave"}` | leave for good (during a hand a bot plays it out for you) |
 | `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room |
@@ -339,10 +347,10 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   BIT; levels by room as offline). A private room deals its host's setup
   (above). A player who joins during a hand waits for an empty seat or a
   bot's seat and sits when the hand ends.
-- **Auto-finish (Tiến lên):** when the player to move holds a finish that
-  cannot fail (`docs/cards.md`, "auto-finish"), the server plays it for
-  them 0.8 s into the turn (`CLOCK.auto`), as their own move, unless they
-  turned it off. Decided on the server, which holds every hand.
+- **Auto-finish (Tiến lên):** when the whole hand of the player to move is
+  one play accepted now (`docs/cards.md`, "auto-finish"), the server plays
+  it for them 0.8 s into the turn (`CLOCK.auto`), as their own move, unless
+  they turned it off. It depends only on what that player sees.
 - **Turn timer:** 20 s for a connected player; then a bot (Normal) moves for
   them. After two timeouts in a row the seat is "away" and the bot moves
   after 1.5 s, as for a player who is offline or left; the player's own next

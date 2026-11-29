@@ -331,6 +331,7 @@ strings! {
     PkStartChips => "chips", "chip";
     PkBlinds => "blinds", "mù";
     TlSetupHint => "Tap a bot's level to change it, X to remove it", "Chạm mức của máy để đổi, X để bỏ máy";
+    TlErrNoName => "No name chosen: the table was not opened", "Chưa chọn tên: chưa vào bàn";
     TlErrRemoved => "The host removed you from this room", "Chủ phòng đã mời bạn ra khỏi phòng";
     TlErrTooManyTables => "You are already at two tables", "Bạn đang ngồi ở hai bàn rồi";
     TlErrTooManyRooms => "You already have two open rooms", "Bạn đã mở hai phòng rồi";

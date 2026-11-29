@@ -421,7 +421,8 @@ impl Table {
                             t.finish.push(o);
                         }
                     }
-                    t.turn = (s + 1) % SEATS as u8;
+                    // (The next seat dealt in, never an empty one.)
+                    t.turn = t.finish.get(1).copied().unwrap_or(s);
                     return t;
                 }
             }
@@ -608,27 +609,15 @@ impl Table {
         }
     }
 
-    /// Auto-finish ("về"): the next play of a finish that cannot fail, for
-    /// the seat to move, or `None`. Either the whole hand is one play the
-    /// table accepts now (the seat goes out with it), or the hand splits
-    /// into plays none of the other players still in can beat with what they
-    /// hold, the first accepted now: the others can only pass, so the seat
-    /// takes every round and leads the next play until it is out. Needs
-    /// every hand, so only a server or the offline engine may ask; a
-    /// client of an online table never can. The search is bounded; past
-    /// the bound it answers `None` (no auto-finish, never a wrong one).
+    /// Auto-finish ("về"): the seat to move goes out at once when its
+    /// whole remaining hand is one play the table accepts now; `None`
+    /// otherwise. It depends only on the seat's own hand and the public
+    /// table (the trick, the card a first play must hold), so whether it
+    /// fires tells the player nothing about other hands. A "nobody can beat
+    /// the rest" run-out was left out on purpose: whether it fired would.
     pub fn auto_finish(&self, seat: u8) -> Option<CardSet> {
-        if self.is_over() || seat != self.turn {
-            return None;
-        }
         let hand = self.hands[seat as usize];
-        if self.check(seat, Move::Play(hand)).is_ok() {
-            return Some(hand);
-        }
-        let others: Vec<CardSet> = (0..SEATS as u8).filter(|&s| s != seat && !self.is_out(s)).map(|s| self.hands[s as usize]).collect();
-        let safe = |p: CardSet| classify(p).is_some_and(|c| others.iter().all(|&o| !can_beat(o, c)));
-        let mut budget = 2_000u32;
-        plays(hand).into_iter().find(|&p| self.check(seat, Move::Play(p)).is_ok() && safe(p) && clears(hand.minus(p), &safe, &mut budget))
+        (seat == self.turn && self.check(seat, Move::Play(hand)).is_ok()).then_some(hand)
     }
 
     fn settle_chain(&mut self) {
@@ -728,17 +717,6 @@ impl Game for Table {
         }
         Some(s)
     }
-}
-
-/// Whether `rest` splits into plays that are all `safe` (a partition is
-/// searched by the play holding the lowest card first), within `budget` steps.
-fn clears(rest: CardSet, safe: &impl Fn(CardSet) -> bool, budget: &mut u32) -> bool {
-    let Some(low) = rest.lowest() else { return true };
-    if *budget == 0 {
-        return false;
-    }
-    *budget -= 1;
-    plays(rest).into_iter().filter(|p| p.contains(low)).any(|p| safe(p) && clears(rest.minus(p), safe, budget))
 }
 
 /// The lowest `k` cards of a set.
@@ -1133,7 +1111,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_finish_plays_a_whole_hand_or_a_sure_run_out() {
+    fn auto_finish_plays_only_a_whole_hand_accepted_now() {
         let r = Rules { instant_wins: false, play_on: false };
         // The whole hand is one play that beats the table: go out with it.
         let mut t = Table::new([set("9s 9h"), set("3s 4s 5d"), set("Kd"), set("Ah")], Some(1), r);
@@ -1144,18 +1122,30 @@ mod tests {
         let t = Table::new([set("9s 9h"), set("3s 4s"), set("Kd"), set("Ah")], Some(0), r);
         assert_eq!(t.auto_finish(0), Some(set("9s 9h")));
         assert_eq!(t.auto_finish(1), None, "not this seat's turn");
-        // 2h and two aces: nobody holds a bomb or a 2, so any order of
-        // those plays wins every round.
+        // Nobody else can beat 2h, As or Ad, but the hand is not one play:
+        // no auto-finish (whether it fired would tell about other hands).
         let t = Table::new([set("2h As Ad"), set("3s 4s 5c"), set("Kd Kh"), set("6h 7h")], Some(0), r);
-        let first = t.auto_finish(0).unwrap();
-        assert!(first.is_subset(set("2h As Ad")) && classify(first).is_some(), "{first:?}");
-        // But a quad out there chops the 2: no sure finish (the aces are
-        // safe, the 2 is not).
-        let t = Table::new([set("2h As Ad"), set("9s 9h 9d 9c"), set("Kd Kh"), set("6h 7h")], Some(0), r);
         assert_eq!(t.auto_finish(0), None);
-        // A low single someone can beat: no.
-        let t = Table::new([set("3d As Ad"), set("4s"), set("Kd Kh"), set("6h 7h")], Some(0), r);
-        assert_eq!(t.auto_finish(0), None);
+        // A first hand: the one play must hold the lowest card.
+        let t = Table::new([set("3s 4d 5h"), set("6s"), set("7s"), set("8s")], None, r);
+        assert_eq!(t.auto_finish(0), Some(set("3s 4d 5h")));
+        // An outright win ends the hand: nobody's turn to finish.
+        let dragon = set("3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks As 2h");
+        let t = Table::new_seated([CardSet::EMPTY, dragon, set("3h"), CardSet::EMPTY], [false, true, true, false], Some(1), Rules::default());
+        assert!(t.is_over());
+        assert_eq!(t.turn, 2, "the turn rests on a seat dealt in");
+    }
+
+    #[test]
+    fn auto_finish_depends_only_on_what_the_seat_sees() {
+        // The security review's case (PR #15, L1): the same view for seat 0,
+        // hidden hands that differ (seat 1 holds a quad or not). The answer
+        // must not differ, or it would tell seat 0 about seat 1's hand.
+        let r = Rules { instant_wins: false, play_on: false };
+        let a = Table::new([set("2h As Ad"), set("3s 4s 5c 6d"), set("Kd Kh"), set("6h 7h")], Some(0), r);
+        let b = Table::new([set("2h As Ad"), set("9s 9h 9d 9c"), set("Kd Kh"), set("6h 7h")], Some(0), r);
+        assert_eq!(a.view(0), b.view(0));
+        assert_eq!(a.auto_finish(0), b.auto_finish(0));
     }
 
     #[test]

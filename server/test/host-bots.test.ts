@@ -3,7 +3,7 @@
 // Tiến lên to two, three or four, Poker to two to six; public tables still
 // fill with bots.
 import { describe, expect, it } from "vitest";
-import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
+import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK } from "../src/tables/rules";
 import { advance, coins, inside, Msg, plainDeals, Player, playOut, settle, skew } from "./tables-helpers";
 
@@ -295,7 +295,7 @@ describe("auto-finish (Tiến lên)", () => {
    *  them on the clock) and, at each of its turns where the server says a
    *  sure finish is coming, checks the beat and the play. Returns the auto
    *  plays seen. */
-  async function watch(host: Player): Promise<number> {
+  async function watch(host: Player, presence: "present" | "away" | null = null): Promise<number> {
     let autos = 0;
     for (let guard = 0; guard < 800; guard++) {
       const s = await host.latest();
@@ -305,6 +305,18 @@ describe("auto-finish (Tiến lên)", () => {
       }
       if (s.phase === "playing" && s.hand.turn === s.you && s.hand.auto) {
         const ply = s.hand.ply;
+        // The mover sees the short beat; anyone else sees the usual turn
+        // (security review L1).
+        expect(s.hand.turnTotal).toBe(CLOCK.auto);
+        const other = await inside(host.table, (t) => t.viewFor("someone-else") as any);
+        expect(other.hand.turnTotal).not.toBe(CLOCK.auto);
+        expect(other.hand.auto).toBe(false);
+        // Who is at the table when it fires (only some tests set this).
+        if (presence) {
+          await inside(host.table, (t) => {
+            t.state!.seats[s.you].timeouts = presence === "present" ? 0 : AWAY_AFTER;
+          });
+        }
         await advance(host.table, CLOCK.auto - 200);
         expect((await host.latest()).hand?.ply ?? ply).toBe(ply);
         const from = host.inbox.length;
@@ -337,6 +349,27 @@ describe("auto-finish (Tiến lên)", () => {
         const m = JSON.parse(text);
         if (m.t === "state" && m.hand?.auto) expect(m.hand.turn).toBe(m.you);
       }
+    }
+  });
+
+  it("an auto-finished player at the table keeps the seat; one away does not (#4)", async () => {
+    for (const presence of ["present", "away"] as const) {
+      let seen = 0;
+      for (let i = 0; i < 6 && seen === 0; i++) {
+        const host = await duel();
+        seen = await watch(host, presence);
+        if (seen === 0) {
+          host.close();
+          continue;
+        }
+        // No PLAY AGAIN: the results run out.
+        await advance(host.table, CLOCK.results + 1);
+        const s = await host.latest();
+        if (presence === "present") expect(s.you).toBe(0);
+        else expect(s.you).toBe(-1);
+        host.close();
+      }
+      expect(seen).toBeGreaterThan(0);
     }
   });
 
@@ -412,5 +445,115 @@ describe("practice amounts (host)", () => {
     expect(Math.max(...s.hand.bets)).toBe(50);
     expect(await send(host, { t: "practice", chips: 1000, blind: 20 })).toBe("not_now");
     expect(await coins(host.id)).toBe(1000);
+  });
+});
+
+describe("code and security review fixes (PR #15)", () => {
+  async function send(p: Player, msg: unknown): Promise<string | null> {
+    const from = p.inbox.length;
+    p.send(msg);
+    await settle();
+    await skew(p.table, 2_500);
+    return p.inbox.slice(from).find((m) => m.t === "refused")?.reason ?? null;
+  }
+
+  it("auto-finish settings cost no storage write, however often they change (H1)", async () => {
+    const host = await Player.make();
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    const before = await inside(host.table, (t) => t.writes);
+    for (let i = 0; i < 20; i++) expect(await send(host, { t: "auto", on: i % 2 === 1 })).toBeNull();
+    expect(await inside(host.table, (t) => t.writes)).toBe(before);
+    expect((await host.latest()).autoFinish).toBe(true);
+    expect(await send(host, { t: "auto", on: true })).toBe("not_now");
+  });
+
+  it("setup changes are charged to the hand they lead to (M1)", async () => {
+    const host = await Player.make();
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    for (const seat of [1, 2]) expect(await setSeat(host, seat, -1)).toBeNull();
+    expect(await setSeat(host, 3, 2)).toBeNull();
+    host.send({ t: "start" });
+    await settle(60);
+    // Three seat changes, carried by the hand (it counts writes from there).
+    expect(await inside(host.table, (t) => t.state!.hand!.writes! >= 3)).toBe(true);
+    expect(await inside(host.table, (t) => t.state!.seatChanges)).toBe(0);
+  });
+
+  it("a room whose start was kept with everyone offline is not stuck when only the host comes back (#1)", async () => {
+    const [host, friend] = [await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    host.send({ t: "start" });
+    await settle(60);
+    await playOut(host.table, [host, friend]);
+    // The friend's phone locks, then the host's, 30 s later: the results
+    // end with everyone offline (the room waits for them, start kept)...
+    friend.close();
+    await settle();
+    await skew(host.table, 30_000);
+    host.close();
+    await settle();
+    await advance(host.table, CLOCK.results + 1);
+    // ...then the friend's hold runs out while the host's has not.
+    await advance(host.table, CLOCK.seatHold - 40_000);
+    expect(await inside(host.table, (t) => t.state!.seats.filter((x) => x.kind !== "empty").length)).toBe(1);
+    expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    expect((await host.latest()).phase).toBe("waiting");
+    // The host can set up again and start.
+    expect(await setSeat(host, 1, 1)).toBeNull();
+    expect(await send(host, { t: "practice", points: 20 })).toBeNull();
+    host.send({ t: "start" });
+    await settle(60);
+    expect((await host.latest()).phase).toBe("playing");
+  });
+
+  it("the change cap never keeps a lone host from a startable table (#2)", async () => {
+    const host = await Player.make();
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    for (const seat of [2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    // Use up the cap toggling seat 1 (an odd number of times: no bot left),
+    // and one practice change.
+    for (let i = 0; i < TABLE_LIMITS.seatChangesPerHand - 3; i++) expect(await setSeat(host, 1, i % 2 === 0 ? -1 : 1)).toBeNull();
+    expect(await send(host, { t: "practice", points: 20 })).toBeNull();
+    expect(await send(host, { t: "practice", points: 5 })).toBe("busy");
+    expect(kinds(await host.latest())).toEqual(["human", "empty", "empty", "empty"]);
+    expect(await setSeat(host, 2, 1)).toBeNull(); // over the cap, but the way to two players
+    expect(await setSeat(host, 3, 1)).toBe("busy"); // two already sit: the cap holds
+    host.send({ t: "start" });
+    await settle(60);
+    expect((await host.latest()).phase).toBe("playing");
+  });
+
+  it("Poker's button never rests on an empty seat (#8)", async () => {
+    const [host, friend] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
+    await host.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 6 });
+    for (const seat of [1, 2, 3, 4, 5]) expect(await setSeat(host, seat, -1)).toBeNull();
+    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    // The stored button points at an empty seat (as after a player left).
+    await inside(host.table, (t) => {
+      t.state!.button = 3;
+      t.makeSeed = () => 42n;
+    });
+    host.send({ t: "start" });
+    await settle(80);
+    const s = await host.latest();
+    expect(s.phase).toBe("playing");
+    expect([0, 1]).toContain(s.hand.button);
+    expect(s.hand.button).toBe(0); // the next seat with chips after seat 3, round the table
+  });
+
+  it("a private room that cannot deal closes after waiting half an hour (L2)", async () => {
+    const host = await Player.make();
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    await advance(host.table, CLOCK.lonely - 60_000);
+    expect(host.closedWith).toBeNull();
+    await advance(host.table, 120_000);
+    expect(host.closedWith).toBe(4002);
   });
 });

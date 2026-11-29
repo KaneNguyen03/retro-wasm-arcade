@@ -1874,8 +1874,8 @@ mod tests {
 
     #[test]
     fn auto_finish_plays_a_sure_hand_after_a_beat_and_can_be_turned_off() {
-        // 2h and As: nobody else holds a 2 or a bomb, so neither can be beaten.
-        let hands = ["2h As", "3s 4c", "6s 7s", "Js Qs"];
+        // The player leads and its whole hand is one play (a pair): out with it.
+        let hands = ["As Ad", "3s 4c", "6s 7s", "Js Qs"];
         let r = Rules { instant_wins: false, play_on: false };
         let mut g = rigged(hands, Some(0), r);
         idle(&mut g, 1);
@@ -1883,13 +1883,13 @@ mod tests {
         idle(&mut g, (AUTO_BEAT * 30.0) as usize - 4);
         assert!(g.table.history.is_empty(), "nothing is played before the beat");
         idle(&mut g, 8);
-        let (seat, mv) = g.table.history[0];
-        assert_eq!(seat, 0);
-        assert!(matches!(mv, Move::Play(p) if p.is_subset(set("2h As"))));
-        // The rest follows, and the player goes out first.
-        until_turn(&mut g);
-        idle(&mut g, 120);
+        assert_eq!(g.table.history[0], (0, Move::Play(set("As Ad"))));
         assert_eq!(g.table.place(0), Some(1));
+        // A hand nobody could beat but that is not one play: no auto-finish
+        // (whether it fired would say something about the other hands).
+        let mut g = rigged(["2h As", "3s 4c", "6s 7s", "Js Qs"], Some(0), r);
+        idle(&mut g, 60);
+        assert!(g.table.history.is_empty() && g.your_turn());
         // Turned off: the player's turn waits for the player.
         crate::common::store_set("tl.auto", 2);
         let mut g = rigged(hands, Some(0), r);

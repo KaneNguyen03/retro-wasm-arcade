@@ -82,6 +82,9 @@ export const CLOCK = {
   handMax: 20 * 60_000,
   /** An empty table (no one seated or connected) closes after this. */
   idleClose: 10 * 60_000,
+  /** A private room that cannot deal (fewer than two at the table) closes
+   *  after waiting this long, so a lone host never holds it for ever. */
+  lonely: 30 * 60_000,
 };
 
 /** Consecutive timeouts after which a seat is "away" (a bot moves quickly for it). */

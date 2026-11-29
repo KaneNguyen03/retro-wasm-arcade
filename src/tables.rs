@@ -322,6 +322,8 @@ pub struct HandView {
     pub mine: CardSet,
     /// The server is about to finish this player's hand for them (auto-finish).
     pub auto: bool,
+    /// Seats dealt into this hand, a mask (0: not said).
+    pub seated: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -432,6 +434,7 @@ impl TableView {
             played: f.cards("hand.played"),
             mine: f.cards("hand.mine"),
             auto: f.flag("hand.auto"),
+            seated: f.int("hand.seated").unwrap_or(0).clamp(0, 15) as u8,
         });
         let last = seat_of(f.int("last.seat")).map(|seat| {
             let mv = f.num("last.move").unwrap_or(-1.0);

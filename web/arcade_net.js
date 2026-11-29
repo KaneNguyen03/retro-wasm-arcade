@@ -219,7 +219,8 @@
     return authorised("PUT", "/v1/me/nickname", JSON.stringify({ nickname: name })).then(
       function (r) {
         // Taken (as cleaned by the server), or refused: either way this name
-        // is settled and is not sent again until the player types another.
+        // is settled and is not sent again until the player types another
+        // (the name sheet sends it anyway: a refused name must not pass).
         save("net.nick", r.status === 200 && r.data && r.data.nickname ? r.data.nickname : name);
         return r.status;
       },
@@ -447,8 +448,10 @@
   // Called by web/arcade_device.js when the player types a new nickname,
   // and by the name sheet of web/arcade_tables.js. Answers a promise of the
   // server's status (200 when there is nothing to send).
-  window.arcadeNetNickname = function (name) {
-    if (base && name && name !== load("net.nick")) {
+  // `always`: send even a name already settled (the name sheet: the server
+  // must take it, a name refused before is refused again).
+  window.arcadeNetNickname = function (name, always) {
+    if (base && name && (always || name !== load("net.nick"))) {
       return pushNickname(name);
     }
     return Promise.resolve(200);

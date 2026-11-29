@@ -162,33 +162,28 @@ has hands at four, three and two seats.
 
 ### Tiến lên: auto-finish ("về")
 
-`Table::auto_finish(seat)` gives the next play of a finish that cannot
-fail, for the seat to move, or nothing:
+`Table::auto_finish(seat)` is the seat's whole remaining hand when that
+hand is one play the table accepts now (it beats the trick, holds the 3♠ in
+a first hand), so the seat goes out with it; otherwise nothing. It reads
+only the seat's own hand and the public table, so whether it fires tells
+the player nothing about other hands. A stronger "nobody still in can beat
+the rest" run-out was built and then removed on purpose (code and security
+review of PR #15): whether it fired told the player about the other hands.
 
-- the whole hand is one play the table accepts now (the seat goes out with
-  it); or
-- the hand splits into plays none of the other players still in can beat
-  with what they hold (`can_beat`, chops included), the first one accepted
-  now (it beats the trick, holds the 3♠ in a first hand): everyone else
-  can only pass, so the seat wins each round and leads the next play until
-  it is out. The search is depth-first over `plays`, the play holding the
-  lowest card first, and gives up after 2,000 steps (then: no auto-finish,
-  never a wrong one).
-
-It reads every hand, so only the offline engine (the bots' hands are on the
-device) and the server ask it; an online client never decides it. Offline,
-the player's turn shows "VỀ!" ("OUT!") and the play is made after 0.8 s;
-any key or tap during that beat cancels it for the turn. Online, the
+Offline, the player's turn shows "VỀ!" ("OUT!") and the play is made after
+0.8 s; any key or tap during that beat cancels it for the turn. Online, the
 server makes the play 0.8 s into the turn (`CLOCK.auto`), as the player's
 own move (`last.auto`); only the mover's state says it is coming
-(`hand.auto`). The settings sheet turns it off ("Auto-finish (Tiến lên)",
-stored as `tl.auto`; online the page tells the table, `{"t":"auto"}`).
-Tests: `auto_finish_plays_a_whole_hand_or_a_sure_run_out` (unit),
-`auto_finish_is_legal_and_never_beaten` (property: from every position of
-1,500 hands where it answers, the play is accepted and, played out by the
-engine, every other seat can only pass until the seat is out), the parity
-fixture (the answer before each move), `server/test/host-bots.test.ts`
-("auto-finish") and the client tests.
+(`hand.auto`, and the mover's own `turnTotal`; everyone else sees the usual
+turn). It counts as the player acting (their seat is kept) only while they
+are at the table: connected and not away. The settings sheet turns it off
+("Auto-finish (Tiến lên)", stored as `tl.auto`); online the page tells the
+table (`{"t":"auto"}`), which keeps it with the connection, never in
+storage. Tests: `auto_finish_plays_only_a_whole_hand_accepted_now` and
+`auto_finish_depends_only_on_what_the_seat_sees` (unit, the second the
+security review's case), `auto_finish_is_the_whole_hand_when_legal`
+(property, 1,500 hands), the parity fixture (the answer before each move),
+`server/test/host-bots.test.ts` ("auto-finish") and the client tests.
 
 **Not implemented:** "cóng" (a player with all 13 cards when someone goes
 out), forbidding a finish on 2s, playing a bomb out of turn, the northern

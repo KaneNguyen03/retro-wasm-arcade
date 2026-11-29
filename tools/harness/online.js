@@ -581,8 +581,20 @@ async function runTable(browser, site, api, opts) {
     await shot(a, "waiting", `waiting room, code ${code}`);
     // B: the share link.
     await b.d.open(site.url, query({ room: code }));
-    // The friend types a name of their own on the phone (Vietnamese letters).
-    await nameFirst(b, { name: "Minh Châu", shot: () => shot(b, "name", "the name sheet on the phone, from the share link") });
+    // The friend first types a name the server's filter refuses: the sheet
+    // stays open with the reason, and the device keeps no name.
+    await b.page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
+    await b.page.fill("#arcade-name-sheet input", "Admin");
+    await b.page.click("#arcade-name-ok");
+    await b.page.waitForFunction(() => {
+      const el = document.querySelector("#arcade-name-sheet [role=alert]");
+      return el && el.textContent.length > 0;
+    }, null, { timeout: 60000 });
+    const refusedName = await b.page.evaluate(() => window.arcadeDevice.nickname());
+    check("a name the server refuses keeps the sheet open, with the reason, and is not kept", (await b.page.$("#arcade-name-sheet")) !== null && refusedName === "", JSON.stringify(refusedName));
+    await shot(b, "name", "the name sheet on the phone, from the share link: a refused name");
+    // Then a name of their own (Vietnamese letters).
+    await nameFirst(b, { name: "Minh Châu" });
     let pb = await until(b, (x) => x.online && x.screen === "waiting" && x.humans === 2, 600);
     check("the friend's name reaches the table", b.frames.some((f) => f.includes("Minh Châu")), "name not seen in the table's messages");
     check("the share link (?room=CODE) seats the second player at the same table", pb && pb.screen === "waiting" && pb.code === code && pb.humans === 2, JSON.stringify(pb && { screen: pb.screen, humans: pb.humans }));
@@ -678,7 +690,7 @@ async function runTable(browser, site, api, opts) {
     };
     const leaks = [];
     const TOP = "autoFinish,practice,code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand".split(",");
-    const HAND = "auto,finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal".split(",");
+    const HAND = "auto,seated,finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal".split(",");
     for (const [p, q] of [
       [a, b],
       [b, a],
@@ -711,6 +723,15 @@ async function runTable(browser, site, api, opts) {
     let pc = await until(c, (x) => x.phase === "rooms" && x.rooms, 120);
     await c.d.point(pc.rooms[3][0], pc.rooms[3][1], 1);
     pc = await until(c, (x) => x.online && x.screen === "lobby", 60);
+    await c.d.point(pc.create[0], pc.create[1], 1);
+    // Cancel on the name sheet: no table, the reason, back to the lobby; then again with a name.
+    await c.page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
+    await c.page.click("#arcade-name-cancel");
+    pc = await until(c, (x) => x.screen === "error", 300);
+    check("Cancel on the name sheet opens no table and says why", pc.screen === "error" && pc.error === "no_name" && (await c.page.$("#arcade-name-sheet")) === null, `${pc.screen} ${pc.error}`);
+    await c.d.point(pc.back[0], pc.back[1], 1);
+    pc = await until(c, (x) => x.screen === "lobby", 120);
+    await c.d.frames(10);
     await c.d.point(pc.create[0], pc.create[1], 1);
     await nameFirst(c);
     pc = await until(c, (x) => x.screen === "waiting" && x.players === 4, 600);

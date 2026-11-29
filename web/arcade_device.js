@@ -206,6 +206,10 @@
         store(clean_name);
       }
     },
+    // The name sheet puts back the name from before a name the server refused.
+    restoreNickname: function (name) {
+      store(clean(name));
+    },
   };
 
   window.addEventListener("resize", readInsets);

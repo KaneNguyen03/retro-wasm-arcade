@@ -386,11 +386,11 @@ fn two_and_three_player_hands_play_to_a_balanced_end() {
     }
 }
 
-/// Auto-finish never plays an illegal move, and a sure finish really is one:
-/// played out by the engine, every other player can only pass until the
-/// seat is out (checked from many positions of random hands).
+/// Auto-finish answers exactly when the seat's whole hand is one play the
+/// table accepts now (nothing else, so it reveals nothing), and that play
+/// takes the seat out.
 #[test]
-fn auto_finish_is_legal_and_never_beaten() {
+fn auto_finish_is_the_whole_hand_when_legal() {
     let mut found = 0;
     for seed in 0..1500u64 {
         let seated = if seed % 3 == 0 { [true, true, true, false] } else { [true; SEATS] };
@@ -399,25 +399,17 @@ fn auto_finish_is_legal_and_never_beaten() {
         let mut n = 0;
         while !t.is_over() {
             let seat = t.turn;
+            let hand = t.hands[seat as usize];
+            let legal = t.check(seat, Move::Play(hand)).is_ok();
+            assert_eq!(t.auto_finish(seat), legal.then_some(hand), "seed {seed}");
+            for other in (0..4u8).filter(|&s| s != seat) {
+                assert_eq!(t.auto_finish(other), None, "seed {seed}: not {other}'s turn");
+            }
             if let Some(p) = t.auto_finish(seat) {
                 found += 1;
-                assert_eq!(t.check(seat, Move::Play(p)), Ok(()), "seed {seed}");
-                // Play the finish out: the seat's auto plays, everyone else only able to pass.
                 let mut w = t.clone();
-                for _ in 0..40 {
-                    if w.is_out(seat) {
-                        break;
-                    }
-                    let s = w.turn;
-                    if s == seat {
-                        let p = w.auto_finish(seat).expect("a sure finish stays sure");
-                        w.apply(seat, Move::Play(p)).unwrap();
-                    } else {
-                        assert_eq!(w.legal_moves(s), vec![Move::Pass], "seed {seed}: seat {s} could beat a sure finish");
-                        w.apply(s, Move::Pass).unwrap();
-                    }
-                }
-                assert!(w.is_out(seat), "seed {seed}: the finish did not finish");
+                w.apply(seat, Move::Play(p)).unwrap();
+                assert!(w.is_out(seat), "seed {seed}: the play did not take the seat out");
             }
             let m = bot::choose(&t, seat, Level::Normal, &mut rng);
             t.apply(seat, m).unwrap();
@@ -425,5 +417,5 @@ fn auto_finish_is_legal_and_never_beaten() {
             assert!(n < 300);
         }
     }
-    assert!(found > 500, "{found} sure finishes seen");
+    assert!(found > 500, "{found} whole-hand finishes seen");
 }
