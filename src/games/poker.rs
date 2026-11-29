@@ -383,11 +383,6 @@ impl Poker {
                 for (s, &c) in self.stacks.iter_mut().zip(&t.stacks) {
                     *s = c;
                 }
-                // 10 for each hand the player chose to play; the chips won
-                // over the run are added when it ends.
-                if self.played {
-                    self.score += 10;
-                }
                 // The outcome shows once any all-in runout has played out.
                 self.pending_gain = Some(gain as i64);
             }
@@ -504,6 +499,12 @@ impl Poker {
             return;
         }
         if let Some(gain) = self.pending_gain.take() {
+            // 10 for each hand the player chose to play (added only now, so
+            // neither the score nor its sound gives a runout away); the chips
+            // won over the run come at its end.
+            if self.played {
+                self.score += 10;
+            }
             if gain > 0 && !calm() {
                 let c = if self.portrait { vec2(PORT.x / 2.0, 380.0) } else { vec2(LAND.x / 2.0, 300.0) };
                 self.fx.stars(c, AMBER, 26, 220.0);
@@ -525,7 +526,27 @@ impl Poker {
         self.runout.is_none_or(|r| r.done(self.clock))
     }
 
-    /// Board cards in view now.
+    /// A seat's stack as the table shows it: during a runout the pot is not
+    /// paid yet, so what it had before the hand less what it put in.
+    fn stack_of(&self, v: &cards::poker::SeatView, seat: usize) -> u32 {
+        if v.over && !self.settled() {
+            self.start_stacks[seat].saturating_sub(v.contributed[seat])
+        } else {
+            v.stacks[seat]
+        }
+    }
+
+    /// When the hand's result can be shown: the end of any runout.
+    fn settle_time(&self) -> f32 {
+        self.runout.map_or(self.over_at, |r| r.time(4) + table_ui::Runout::turn(4) + 0.4)
+    }
+
+    /// Board cards fully face up: what hand names and odds may use.
+    fn board_known(&self) -> usize {
+        self.runout.map_or(self.board_order.len(), |r| r.revealed(self.clock).min(self.board_order.len()))
+    }
+
+    /// Board cards in view now (some may still be turning).
     fn board_shown(&self) -> usize {
         self.runout.map_or(self.board_order.len(), |r| r.shown(self.clock).min(self.board_order.len()))
     }
@@ -552,7 +573,7 @@ impl Poker {
             self.beat_at = self.clock;
             crate::sound::play_with(crate::sound::Sfx::Beat, 0.7, 1.0);
         }
-        let shown = self.board_shown();
+        let shown = self.board_known();
         if shown == self.odds_for {
             return;
         }
@@ -560,7 +581,7 @@ impl Poker {
         let hands = self.open_hands();
         let board = CardSet::of(&self.board_order[..shown]);
         let held: Vec<CardSet> = hands.iter().map(|h| h.1).collect();
-        self.odds = table_ui::equity(&held, board).map_or_else(Vec::new, |e| hands.iter().map(|h| h.0).zip(e).collect());
+        self.odds = cards::poker::equity(&held, board).map_or_else(Vec::new, |e| hands.iter().map(|h| h.0).zip(e).collect());
         let ahead = self.odds.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0);
         if ahead.is_some() && self.leader.is_some() && ahead != self.leader {
             self.lead_at = self.clock;
@@ -922,7 +943,14 @@ impl Poker {
         let call = self.view.as_ref().map_or(0, |v| v.to_call);
         let can_raise = self.ready() && self.view.as_ref().is_some_and(|v| v.can_raise);
         // Not this player's turn yet, still in the hand: choose ahead.
-        let ahead = !self.ready() && self.view.as_ref().is_some_and(|v| !v.over && !v.folded[self.me().min(v.folded.len() - 1)] && self.status == Status::Running);
+        // Not while all in (no turn will come) or while a move awaits the
+        // server's answer (it would be kept for the next turn by mistake).
+        let mine = self.me();
+        let waiting_ack = self.net.as_ref().is_some_and(|n| n.sent == Some((n.n, n.ply)));
+        let ahead = !self.ready()
+            && self.seated()
+            && !waiting_ack
+            && self.view.as_ref().is_some_and(|v| !v.over && !v.folded[mine.min(v.folded.len() - 1)] && v.stacks.get(mine).copied().unwrap_or(0) > 0 && self.status == Status::Running);
         let (fold, call_label) = if ahead {
             (tr(S::PkPreCheckFold).to_string(), tr(S::PkPreCallAny).to_string())
         } else if call == 0 {
@@ -1097,9 +1125,9 @@ thread_local! {
     /// so it stays at least 13 px on screen (set at the start of `draw`).
     static TEXT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
+/// Centred table text (`table_ui::put`), scaled for the field.
 fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
-    let size = size * TEXT_SCALE.with(|t| t.get());
-    text_scaled(s, x, y, size, if size > 19.0 { 22.0 } else { 16.0 }, c);
+    table_ui::put(s, x, y, size * TEXT_SCALE.with(|t| t.get()), c);
 }
 /// "1000 chips · blinds 10/20": the table's practice amounts.
 fn practice_line(n: &Net) -> String {
@@ -1196,7 +1224,8 @@ impl Poker {
     fn draw_table(&self, sz: Vec2) {
         let p = self.portrait;
         let (centre, _, _) = table_oval(p);
-        let t = self.clock;
+        // Under reduced motion the table holds still (bobs, pulses, twinkle).
+        let t = if calm() { 0.0 } else { self.clock };
         let n = self.view.as_ref().map_or_else(|| self.net.as_ref().map_or(6, |n| n.names.len()), |v| v.stacks.len()).max(2);
         let me = self.me();
         let spots = seat_spots(p, n);
@@ -1215,7 +1244,7 @@ impl Poker {
             let stack = match delta {
                 Some(d) if d > 0 => format!("+{d}"),
                 Some(d) if d < 0 => format!("-{}", -d),
-                _ => v.map_or(String::new(), |v| v.stacks[seat].to_string()),
+                _ => v.map_or(String::new(), |v| self.stack_of(v, seat).to_string()),
             };
             let marks = self.net.as_ref().and_then(|n| n.marks.get(seat).copied()).unwrap_or_default();
             let tag = match v {
@@ -1234,10 +1263,8 @@ impl Poker {
             if act > 0 && v.is_some_and(|v| !v.over) {
                 let word = tr([S::PkCheck, S::PkCall, S::PkRaise, S::PkFolded, S::PkAllIn][act as usize - 1]);
                 let s = if amount > 0 && act < 5 { format!("{word} {amount}") } else { word.to_string() };
-                let w = text_width(&s, 11.0) * k + 14.0;
                 let c = [TEAL, TEAL, AMBER, pal::DIM, pal::RED][act as usize - 1];
-                art::rrect(Rect::new(spot.x - w / 2.0, spot.y - 50.0, w, 18.0), 9.0, alpha(c, 0.9));
-                in_face_of(&s, || text(&s, spot.x, spot.y - 36.5, 11.0, INK));
+                table_ui::badge(spot - vec2(0.0, 41.0), &s, alpha(c, 0.9), INK, k);
             }
             if let Some(v) = v {
                 if v.over && !v.shown[seat].is_empty() {
@@ -1309,7 +1336,7 @@ impl Poker {
         // is drawn like any other, with no cards of "yours".
         if !self.seated() {
             let s = me.min(v.stacks.len() - 1);
-            let st = v.stacks[s].to_string();
+            let st = self.stack_of(v, s).to_string();
             let face = table_ui::Face::Human { name: self.seat_name(s), here: true };
             table_ui::seat(&table_ui::Seat { pos: self.hole().0, r: 22.0, accent: SEAT_COLORS[s % 6], face, name: self.seat_name(s), tag: Some((st.as_str(), AMBER)), turn: !v.over && v.turn as usize == s, text: if p { 1.0 } else { 1.25 }, field_w: sz.x, ..Default::default() }, t);
         }
@@ -1347,7 +1374,7 @@ impl Poker {
         if self.seated() {
             let all_in = v.stacks[i] == 0 && !v.over && !v.folded[i];
             let tag = if all_in { tr(S::PkAllIn) } else { "" };
-            label(format_args!("{}  {}  {tag}", tr(S::You), v.stacks[i]), |s| in_face_of(s, || text(s, hx, info_y, 14.0, if all_in { pal::RED } else { pal::WHITE })));
+            label(format_args!("{}  {}  {tag}", tr(S::You), self.stack_of(v, i)), |s| in_face_of(s, || text(s, hx, info_y, 14.0, if all_in { pal::RED } else { pal::WHITE })));
         }
         // The player's hand by name, once the flop is out and the cards open.
         if let Some(name) = self.hand_label(i, v.mine).filter(|_| open >= 1.0 && !v.folded[i]) {
@@ -1390,7 +1417,7 @@ impl Poker {
 impl Poker {
     /// A hand's name from the board in view, with its odds during a runout.
     fn hand_label(&self, seat: usize, hole: CardSet) -> Option<String> {
-        let shown = self.board_shown();
+        let shown = self.board_known();
         if shown < 3 {
             return None;
         }
@@ -1456,7 +1483,7 @@ impl Poker {
         }
         if v.over {
             if let Some((w, gain)) = self.winner() {
-                let u = (t - self.over_at - 0.3) / 0.5;
+                let u = (t - self.settle_time() - 0.3) / 0.5;
                 if u < 1.6 {
                     table_ui::chip(self.pot_at().lerp(self.seat_at(w), ease(u)), gain, k);
                 }
@@ -1684,6 +1711,7 @@ impl ArcadeGame for Poker {
             );
         }
         self.fx.draw();
+        self.fx.draw_flash(sz);
     }
     fn shake(&self) -> Vec2 {
         Vec2::ZERO
@@ -1810,11 +1838,18 @@ mod tests {
             seen = true;
             assert_eq!(g.status, Status::Running, "no result before the board is shown");
             let mut counts = vec![g.board_shown()];
+            let score = g.score;
             for _ in 0..2000 {
                 if g.settled() {
                     break;
                 }
                 assert!(g.winner().is_none(), "no winner shown mid-runout");
+                assert_eq!(g.score, score, "the score does not move mid-runout");
+                let v = g.view.clone().unwrap();
+                for s in 0..v.stacks.len() {
+                    assert_eq!(g.stack_of(&v, s), g.start_stacks[s] - v.contributed[s], "stacks are shown unpaid");
+                }
+                assert!(g.board_known() <= g.board_shown(), "a card names hands only once fully turned");
                 assert!(!g.buttons().iter().any(|b| b.action == Action::Again), "no next hand mid-runout");
                 step(&mut g);
                 counts.push(g.board_shown());

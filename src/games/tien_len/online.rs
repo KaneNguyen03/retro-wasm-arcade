@@ -371,6 +371,10 @@ impl TienLen {
     }
 
     fn online_reset_hand(&mut self) {
+        // The player's own order is for one hand only.
+        self.order.clear();
+        self.drag = None;
+        self.sort_mode = 1;
         self.pile.clear();
         self.sweep = None;
         self.selected = CardSet::EMPTY;
@@ -1942,6 +1946,30 @@ mod tests {
             }
         }
         crate::i18n::set_lang(crate::i18n::Lang::En);
+    }
+
+    #[test]
+    fn the_hand_controls_and_the_reaction_button_never_overlap() {
+        for portrait in [false, true] {
+            let g = geo(portrait);
+            let l = lay(portrait);
+            let all = [g.play, g.pass, g.hint, g.sort, l.react];
+            for (i, a) in all.iter().enumerate() {
+                for b in &all[i + 1..] {
+                    assert!(a.intersect(*b).is_none(), "portrait {portrait}: {a:?} overlaps {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_online_hand_forgets_the_arranged_order() {
+        let (mut g, _) = online_game();
+        g.order = vec![Card(5), Card(9)];
+        g.sort_mode = 0;
+        g.online_reset_hand();
+        assert!(g.order.is_empty());
+        assert_eq!(g.sort_mode, 1);
     }
 
     #[test]

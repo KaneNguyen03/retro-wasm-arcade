@@ -135,35 +135,9 @@ fn mix_f(a: f32, b: f32, t: f32) -> f32 {
 
 // --- Text --------------------------------------------------------------------
 
-/// The only sizes this game rasterises text at, in field units. Every size
-/// rasterised fills the shared font atlas with a whole alphabet (and
-/// `text_width` rasterises too), and at a phone's small field scale a
-/// dozen sizes overflowed the GPU's texture limit; so all text is drawn
-/// from the nearest of these and scaled.
-const RASTER: [f32; 4] = [12.0, 16.0, 22.0, 32.0];
-
-fn rest_of(size: f32) -> f32 {
-    RASTER.iter().copied().min_by(|a, b| (size / a).ln().abs().total_cmp(&(size / b).ln().abs())).unwrap_or(16.0)
-}
-
-fn width(s: &str, size: f32) -> f32 {
-    let r = rest_of(size);
-    text_width(s, r) * size / r
-}
-
-fn put_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
-    text_scaled(s, cx, y, size, rest_of(size), color);
-}
-
-/// Centred text whose size changes from frame to frame (a pop, a card in
-/// flight): rasterised at the one size `rest`, whatever its size now.
-fn put_moving(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
-    text_scaled(s, cx, y, size, rest_of(rest), color);
-}
-
-fn put(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    put_center(s, x + width(s, size) / 2.0, y, size, color);
-}
+// Text goes through the shared table helpers (`table_ui`): a few raster
+// sizes, scaled, so the font atlas stays small.
+use table_ui::{put as put_center, put_left as put, put_moving, width};
 
 /// Centred, with a dark drop shadow.
 fn put_pop(s: &str, cx: f32, y: f32, size: f32, color: Color) {
@@ -272,7 +246,8 @@ fn geo(portrait: bool) -> Geo {
             play: Rect::new(780.0, 364.0, 200.0, 70.0),
             pass: Rect::new(780.0, 442.0, 96.0, 70.0),
             hint: Rect::new(884.0, 442.0, 96.0, 70.0),
-            sort: Rect::new(780.0, 296.0, 200.0, 60.0),
+            // Left half only: online, the reaction button takes the right.
+            sort: Rect::new(780.0, 296.0, 96.0, 60.0),
         }
     }
 }
@@ -330,6 +305,8 @@ pub struct TienLen {
     sort_mode: u8,
     /// A card under a press: where it started, how long, and if it moves.
     drag: Option<(Card, Vec2, f32, bool)>,
+    /// SORT is pressed (it fires on release).
+    sort_armed: bool,
     fx: Fx,
     /// At an online table (or in its lobby); `None` for the offline game.
     online: Option<online::Online>,
@@ -392,6 +369,7 @@ impl TienLen {
             order: Vec::new(),
             sort_mode: 1,
             drag: None,
+            sort_armed: false,
             fx: Fx::default(),
             online: None,
             press: None,
@@ -553,8 +531,17 @@ impl TienLen {
             self.drag = None;
             return;
         }
-        if input.pointer_pressed && self.geo().sort.contains(input.pointer) {
-            self.sort_hand();
+        // SORT fires on release over itself, like every other button.
+        let sort = self.geo().sort;
+        if input.pointer_pressed && sort.contains(input.pointer) {
+            self.sort_armed = true;
+            return;
+        }
+        if self.sort_armed && !input.pointer_down {
+            self.sort_armed = false;
+            if sort.contains(input.pointer) {
+                self.sort_hand();
+            }
             return;
         }
         if input.pointer_pressed {
@@ -566,8 +553,11 @@ impl TienLen {
             self.drag = None;
             return;
         }
+        // A drag starts when the press moves, or is held and then nudged:
+        // a slow tap that stays put is still a tap.
         let held = held + dt;
-        let moving = moving || held > 0.22 || input.pointer.distance(start) > 12.0;
+        let moved = input.pointer.distance(start);
+        let moving = moving || moved > 12.0 || (held > 0.35 && moved > 4.0);
         if moving && !self.drag.is_some_and(|d| d.3) && self.selected.contains(card) {
             self.selected = self.selected.without(card);
         }
@@ -2015,6 +2005,21 @@ mod tests {
         assert_eq!(after[3], before[0]);
         assert_eq!(CardSet::of(&after), g.hand(), "only the order changes");
         assert!(g.selected.is_empty());
+    }
+
+    #[test]
+    fn a_slow_tap_that_stays_put_still_picks_the_card() {
+        let mut g = game(11);
+        until_turn(&mut g);
+        let hand = g.hand_cards();
+        let p = g.slots(hand.len())[2];
+        step(&mut g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for _ in 0..20 {
+            step(&mut g, &Input { pointer: p + vec2(2.0, 1.0), pointer_down: true, ..Input::default() });
+        }
+        step(&mut g, &Input { pointer: p, ..Input::default() });
+        assert!(g.selected.contains(hand[2]), "held 0.67 s without moving: still picked");
+        assert_eq!(g.hand_cards(), hand, "and nothing moved");
     }
 
     #[test]

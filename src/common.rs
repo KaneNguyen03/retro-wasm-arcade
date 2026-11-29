@@ -234,7 +234,7 @@ fn glyph_size(px: f32) -> u16 {
         .unwrap_or(16)
 }
 
-/// Loads the two fonts (both requests at once). Call once, before the first
+/// Loads the two fonts, one request after the other. Call once, before the first
 /// frame; a font that fails to load leaves macroquad's built-in font (and in
 /// native tests text always uses it).
 pub async fn load_font() {

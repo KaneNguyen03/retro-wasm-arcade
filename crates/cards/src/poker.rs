@@ -38,6 +38,43 @@ pub fn best_five(cards: CardSet) -> CardSet {
     best.1
 }
 
+/// Each hand's chance to win (ties split) from the cards in view: every
+/// way the rest of the board can fall, from the cards nobody has shown.
+/// `None` with more than two board cards to come (too many to count here).
+pub fn equity(hands: &[CardSet], board: CardSet) -> Option<Vec<f32>> {
+    let to_come = 5usize.checked_sub(board.len())?;
+    if to_come > 2 || hands.len() < 2 {
+        return None;
+    }
+    let seen = hands.iter().fold(board, |a, h| a.union(*h));
+    let rest: Vec<crate::Card> = (0..52).map(crate::Card).filter(|c| !seen.contains(*c)).collect();
+    let mut wins = vec![0.0f32; hands.len()];
+    let mut deal = |extra: CardSet| {
+        let full = board.union(extra);
+        let ranks: Vec<u32> = hands.iter().map(|h| rank(h.union(full))).collect();
+        let best = ranks.iter().copied().max().unwrap_or(0);
+        let ties = ranks.iter().filter(|&&r| r == best).count() as f32;
+        for (w, r) in wins.iter_mut().zip(&ranks) {
+            if *r == best {
+                *w += 1.0 / ties;
+            }
+        }
+    };
+    match to_come {
+        0 => deal(CardSet::EMPTY),
+        1 => rest.iter().for_each(|&c| deal(CardSet::EMPTY.with(c))),
+        _ => {
+            for (i, &a) in rest.iter().enumerate() {
+                for &b in &rest[i + 1..] {
+                    deal(CardSet::EMPTY.with(a).with(b));
+                }
+            }
+        }
+    }
+    let total: f32 = wins.iter().sum();
+    Some(wins.iter().map(|w| w / total.max(1.0)).collect())
+}
+
 /// Strength in lexicographic order: category then five rank kickers.
 /// Accepts five to seven distinct cards; suits never break a tie.
 pub fn rank(cards: CardSet) -> u32 {

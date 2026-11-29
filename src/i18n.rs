@@ -136,8 +136,8 @@ strings! {
     AutoFlip => "Turn my cards at once", "Tự lật bài của tôi";
     PkAllIn => "All in!", "Tất tay!";
     PkPreCheckFold => "Check/Fold", "Xem/Bỏ";
-    PkPreCallAny => "Call any", "Theo hết";
-    PkCapReached => "Raise cap", "Hết lượt tố";
+    PkPreCallAny => "Check/Call", "Xem/Theo";
+    PkCapReached => "No raise", "Không tố được";
     PkNextHand => "NEXT HAND", "VÁN TIẾP";
     PkHandNo => "Hand", "Ván";
     PkWaitOthers => "Waiting for others…", "Chờ người khác…";

@@ -15,20 +15,49 @@ const INK: Color = hex(0x07061a);
 pub const SEAT_COLORS: [Color; 6] = [hex(0x2de2c8), hex(0xff9a3c), hex(0xc06bff), hex(0x7dff7a), hex(0xffc475), hex(0xff5aa5)];
 const AMBER: Color = hex(0xffc475);
 
-/// The only sizes table text is rasterised at; drawn scaled from the
-/// nearest, so the shared font atlas stays small.
+/// The only sizes table text is rasterised at, in field units: every size
+/// rasterised fills the shared font atlas with a whole alphabet (and
+/// `text_width` rasterises too), and at a phone's small field scale a dozen
+/// sizes overflowed the GPU's texture limit; so all table text is drawn
+/// from the nearest of these and scaled. Every card game uses these.
 const RASTER: [f32; 4] = [12.0, 16.0, 22.0, 32.0];
 
 pub fn rest_of(size: f32) -> f32 {
     RASTER.iter().copied().min_by(|a, b| (size / a).ln().abs().total_cmp(&(size / b).ln().abs())).unwrap_or(16.0)
 }
 
-fn width(s: &str, size: f32) -> f32 {
+pub fn width(s: &str, size: f32) -> f32 {
     text_width(s, rest_of(size)) * size / rest_of(size)
 }
 
-fn put(s: &str, cx: f32, y: f32, size: f32, color: Color) {
+/// `size`, or smaller so `s` is at most `room` wide.
+pub fn fit(s: &str, size: f32, room: f32) -> f32 {
+    size.min(size * room / width(s, size).max(1.0))
+}
+
+/// Centred text at `size`, from the nearest raster size.
+pub fn put(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     in_face_of(s, || text_scaled(s, cx, y, size, rest_of(size), color));
+}
+
+/// Text starting at `x`.
+pub fn put_left(s: &str, x: f32, y: f32, size: f32, color: Color) {
+    put(s, x + width(s, size) / 2.0, y, size, color);
+}
+
+/// Centred text whose size changes from frame to frame (a pop, a card in
+/// flight): rasterised at the one size nearest `rest`, whatever its size now.
+pub fn put_moving(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
+    in_face_of(s, || text_scaled(s, cx, y, size, rest_of(rest), color));
+}
+
+/// A small pill with a word, centred at `c` (a seat's last action,
+/// "passed"); `k` scales it.
+pub fn badge(c: Vec2, s: &str, fill: Color, ink: Color, k: f32) {
+    let w = width(s, 11.0 * k) + 14.0 * k;
+    let h = 18.0 * k;
+    art::rrect(Rect::new(c.x - w / 2.0, c.y - h / 2.0, w, h), h / 2.0, fill);
+    put(s, c.x, c.y + 4.0 * k, 11.0 * k, ink);
 }
 
 /// Who sits in a seat.
@@ -192,47 +221,16 @@ impl Runout {
         (self.from..5).take_while(|&i| now >= self.time(i)).count() + self.from
     }
 
+    /// Board cards fully turned at `now`: only these may name hands, move
+    /// the odds or mark a lead.
+    pub fn revealed(&self, now: f32) -> usize {
+        (self.from..5).take_while(|&i| now >= self.time(i) + Self::turn(i)).count() + self.from
+    }
+
     /// True once the river has turned and a beat has passed.
     pub fn done(&self, now: f32) -> bool {
         now >= self.time(4) + Self::turn(4) + 0.4
     }
-}
-
-/// Each hand's chance to win (ties split) from the cards in view: every
-/// way the rest of the board can fall, from the cards nobody has shown.
-/// `None` with more than two board cards to come (too many to count here).
-pub fn equity(hands: &[cards::CardSet], board: cards::CardSet) -> Option<Vec<f32>> {
-    let to_come = 5usize.checked_sub(board.len())?;
-    if to_come > 2 || hands.len() < 2 {
-        return None;
-    }
-    let seen = hands.iter().fold(board, |a, h| a.union(*h));
-    let rest: Vec<cards::Card> = (0..52).map(cards::Card).filter(|c| !seen.contains(*c)).collect();
-    let mut wins = vec![0.0f32; hands.len()];
-    let mut deal = |extra: cards::CardSet| {
-        let full = board.union(extra);
-        let ranks: Vec<u32> = hands.iter().map(|h| cards::poker::rank(h.union(full))).collect();
-        let best = ranks.iter().copied().max().unwrap_or(0);
-        let ties = ranks.iter().filter(|&&r| r == best).count() as f32;
-        for (w, r) in wins.iter_mut().zip(&ranks) {
-            if *r == best {
-                *w += 1.0 / ties;
-            }
-        }
-    };
-    match to_come {
-        0 => deal(cards::CardSet::EMPTY),
-        1 => rest.iter().for_each(|&c| deal(cards::CardSet::EMPTY.with(c))),
-        _ => {
-            for (i, &a) in rest.iter().enumerate() {
-                for &b in &rest[i + 1..] {
-                    deal(cards::CardSet::EMPTY.with(a).with(b));
-                }
-            }
-        }
-    }
-    let total: f32 = wins.iter().sum();
-    Some(wins.iter().map(|w| w / total.max(1.0)).collect())
 }
 
 /// The dealer button: a plain disc with a D.
@@ -321,7 +319,7 @@ pub fn button(r: Rect, label: &str, color: Color, enabled: bool, primary: bool) 
     }
     let ink = if primary && enabled { INK } else { tint(c, 0.35) };
     let base = (r.h * 0.38).min(24.0);
-    let size = base.min(base * (r.w - 16.0) / text_width(label, rest_of(base)) * base / rest_of(base).max(1.0));
+    let size = fit(label, base, r.w - 16.0);
     text_scaled(label, r.center().x, r.center().y + size * 0.36, size, rest_of(size), alpha(ink, if enabled { 1.0 } else { 0.6 }));
 }
 
@@ -361,18 +359,6 @@ mod tests {
         assert_eq!(name("Ah Kh Qh Jh Th 2c"), "Straight flush");
         assert_eq!(name("9s 9d 9h 4c 4d"), "Full house");
         assert_eq!(name("2c 3d 4h 5s 6c Kd"), "Straight");
-    }
-
-    #[test]
-    fn equity_counts_the_cards_to_come() {
-        let set = |s: &str| cards::CardSet::parse(s).unwrap();
-        // Aces against kings on a dry flop: the aces are far ahead.
-        let e = equity(&[set("As Ad"), set("Ks Kd")], set("2c 7h 9d")).unwrap();
-        assert!(e[0] > 0.85 && (e[0] + e[1] - 1.0).abs() < 1e-4, "{e:?}");
-        // On the river it is decided.
-        let e = equity(&[set("As Ad"), set("Ks Kd")], set("2c 7h 9d Kc 3s")).unwrap();
-        assert_eq!(e, vec![0.0, 1.0]);
-        assert!(equity(&[set("As Ad"), set("Ks Kd")], cards::CardSet::EMPTY).is_none());
     }
 
     #[test]
