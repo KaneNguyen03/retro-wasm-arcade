@@ -518,7 +518,9 @@ async function tableMove(d) {
 }
 
 // Two players from their own devices (a desktop and a phone): one opens a
-// private room, the other follows the share link, bots fill the other seats,
+// private room, the other follows the share link, sitting across the table
+// (seats 0 and 2: a third player takes seat 1 first and the host removes it),
+// bots fill the other seats,
 // the hand is played to its end on both, then PLAY AGAIN deals the next hand
 // at the same table. Every WebSocket message each page receives is kept and
 // checked: never the other player's hand, never a seed or the deck.
@@ -580,7 +582,11 @@ async function runTable(browser, site, api, opts) {
     check("CREATE ROOM opens a private room with an 8-letter code", /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/.test(code || ""), code);
     await a.d.frames(6);
     await shot(a, "waiting", `waiting room, code ${code}`);
-    // B: the share link.
+    pa = await until(a, (x) => x.players === 4, 300);
+    check("a new room opens with bots in the other seats", pa.players === 4 && pa.setup.filter((x) => x.kind === "bot").length === 3, JSON.stringify(pa.setup && pa.setup.map((x) => x.kind)));
+    // A third player (from Node, socket open so the seat is held) takes seat 1.
+    const filler = await seatFiller(api.url, code);
+    // B: the share link; the next free seat is 2, across from the host.
     await b.d.open(site.url, query({ room: code }));
     // The friend first types a name the server's filter refuses: the sheet
     // stays open with the reason, and the device keeps no name.
@@ -598,14 +604,21 @@ async function runTable(browser, site, api, opts) {
     await shot(b, "name", "the name sheet on the phone, from the share link: a refused name");
     // Then a name of their own (Vietnamese letters).
     await nameFirst(b, { name: "Minh Châu" });
-    let pb = await until(b, (x) => x.online && x.screen === "waiting" && x.humans === 2, 600);
+    let pb = await until(b, (x) => x.online && x.screen === "waiting" && x.humans === 3, 600);
     check("the friend's name reaches the table", b.frames.some((f) => f.includes("Minh Châu")), "name not seen in the table's messages");
-    check("the share link (?room=CODE) seats the second player at the same table", pb && pb.screen === "waiting" && pb.code === code && pb.humans === 2, JSON.stringify(pb && { screen: pb.screen, humans: pb.humans }));
+    check("the share link (?room=CODE) seats the second player at the same table", pb && pb.screen === "waiting" && pb.code === code && pb.humans === 3, JSON.stringify(pb && { screen: pb.screen, humans: pb.humans }));
+    // The host removes the third player: the two left face each other.
+    pa = await until(a, (x) => x.humans === 3, 300);
+    await a.d.point(pa.kick[0], pa.kick[1], 1);
+    pa = await until(a, (x) => x.humans === 2, 300);
+    pb = await until(b, (x) => x.humans === 2, 300);
+    filler.close();
+    check("REMOVE takes the third player off; the two players sit across the table (seats 0 and 2)", pa.humans === 2 && pa.you === 0 && pb.you === 2, `you ${pa.you} / ${pb.you}, humans ${pa.humans}`);
     await b.d.frames(6);
-    // The host sets up the seats: the friend took a bot's seat; the host
-    // takes the other two bots away, then adds one back (three players).
-    pa = await until(a, (x) => x.humans === 2 && x.players === 4, 300);
-    check("a new room opens with bots in the other seats", pa.players === 4 && pa.setup.filter((x) => x.kind === "bot").length === 2, JSON.stringify(pa.setup.map((x) => x.kind)));
+    // The host sets up the seats: the friend took a bot's seat and the third
+    // player's seat is empty; the host takes the last bot away, then adds one
+    // back (three players).
+    pa = await until(a, (x) => x.humans === 2 && x.players === 3, 300);
     for (const x of pa.setup.filter((x) => x.kind === "bot")) {
       const before = pa.players;
       await a.d.point(x.off[0], x.off[1], 1);
@@ -657,6 +670,21 @@ async function runTable(browser, site, api, opts) {
         reacted = true;
         const seen = await until(a, (x) => x.reactions > 0, 60);
         check("a reaction from one page shows on the other", seen && seen.reactions > 0, JSON.stringify(seen && seen.reactions));
+        // Across the table, the player is at the top edge: the bubble stays on the field.
+        await a.d.frames(8);
+        await shot(a, "reaction", "a reaction from the player across the table, under their seat");
+        const inField = (r) => r && r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= 1 && r[1] + r[3] <= 1;
+        const bub = seen && (seen.bubbles || []).find((r) => r[4] === 2);
+        check("the reaction of the player across the table is drawn at their seat, inside the field", inField(bub), JSON.stringify(seen && seen.bubbles));
+        // And the other way: the host reacts, seen on the phone.
+        const sa2 = probeOf(await a.d.state());
+        await a.d.point(sa2.react[0], sa2.react[1], 1);
+        await a.d.frames(2);
+        await a.d.point(sa2.chip[0], sa2.chip[1], 1);
+        const seenB = await until(b, (x) => (x.bubbles || []).some((r) => r[4] === 2), 60);
+        await b.d.frames(8);
+        await shot(b, "reaction", "the host's reaction on the phone, under the host's seat");
+        check("the host's reaction shows on the phone at the seat across, inside the field", inField(seenB && (seenB.bubbles || []).find((r) => r[4] === 2)), JSON.stringify(seenB && seenB.bubbles));
       }
       const moved = (await tableMove(a.d)) | (await tableMove(b.d));
       if (!moved) await Promise.all([a.d.frames(2), b.d.frames(2)]);
@@ -764,6 +792,22 @@ async function runTable(browser, site, api, opts) {
   for (const n of rec.notes) console.log(`      - ${n}`);
   for (const c of rec.checks.filter((c) => !c.ok)) console.log(`      x ${c.name}${c.detail ? ": " + c.detail : ""}`);
   return records;
+}
+
+// A player from Node at a private room: an account, a seat by the room's
+// code, and its socket open (a seat whose socket never opens is let go after
+// a minute). Returns { close }.
+async function seatFiller(base, code) {
+  const c = client(base);
+  const acc = (await c.call("POST", "/v1/accounts")).data;
+  const r = await c.call("POST", `/v1/tables/rooms/${code}`, { game: "tien_len" }, acc.key);
+  if (r.status !== 200) throw new Error(`the third player could not join: HTTP ${r.status} ${JSON.stringify(r.data)}`);
+  const ws = new WebSocket(`${base.replace(/^http/, "ws")}${r.data.socket}?ticket=${encodeURIComponent(r.data.ticket)}`);
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve, { once: true });
+    ws.addEventListener("error", () => reject(new Error("the third player's socket did not open")), { once: true });
+  });
+  return { close: () => ws.close() };
 }
 
 async function main() {
