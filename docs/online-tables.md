@@ -488,7 +488,8 @@ between people who talk; the caps above bound what collusion can move.
   views (bad values cleaned), the lobby, the waiting room, a hand from seat 2
   turned to the bottom with stand-in cards, a refused play sent nowhere, a
   play sent once and shown when the table answers, a reconnect, results and
-  play again, reactions, a failed join, button sizes in both orientations.
+  play again, reactions, a failed join, button sizes in both orientations,
+  every seat's reaction bubble inside the field.
 - `server/test/host-bots.test.ts`: host bot controls: a new room's bots and
   levels; only the host, only bot or empty seats, only valid levels (and a
   no-op costs nothing); START needs two and deals exactly the setup, a
@@ -500,9 +501,10 @@ between people who talk; the caps above bound what collusion can move.
 - `tools/harness/online.js` (`scripts/check.sh` step `online`; alone with
   `--table-only`): a desktop and a phone against a local `wrangler dev`: the
   online room from the room picker, CREATE ROOM (bots in every seat), the
-  share link on the phone, the host takes both bots away, adds one, makes it
+  share link on the phone (seated across the table: a third player from
+  Node takes seat 1 and the host removes it), the host takes the last bot away, adds one, makes it
   Hard, START deals a three-player hand, played to the end on both, a
-  reaction across, PLAY AGAIN deals hand 2; a host on a phone (its setup, and
+  reaction each way with its bubble at the seat across inside the field, PLAY AGAIN deals hand 2; a host on a phone (its setup, and
   alone with START off); Poker the same at three of four seats, and a phone
   host of a six-seat room; every WebSocket message both pages received is checked
   for the other's hand, a seed or the deck. Screenshots in

@@ -794,10 +794,10 @@ impl TienLen {
         }
         // Reactions over the seats.
         for &(seat, id, age) in &o.reactions {
-            let p = if seat == 0 { vec2(if self.portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y - 40.0) } else { g.avatar[seat as usize] + vec2(0.0, -56.0) };
+            let (p, below) = bubble_spot(&g, self.portrait, seat);
             let k = ease_back((age / 0.25).min(1.0));
             let a = (3.0 - age).min(1.0);
-            bubble(p, id, k, a, t);
+            bubble(p, below, id, k, a, t, g.size.x);
         }
         if o.picker {
             art::rect(0.0, 0.0, g.size.x, g.size.y, alpha(INK, 0.55));
@@ -1173,7 +1173,14 @@ impl TienLen {
         let _ = write!(out, "],\"players\":{},\"points\":{}", v.map_or(0, |v| v.players()), v.map_or(0, |v| v.points));
         let place = v.and_then(|v| Some((v.result.as_ref()?, v.you?))).and_then(|(r, y)| r.finish.iter().position(|&s| s == y)).map_or(0, |p| p + 1);
         let reactions = o.reactions.len();
-        let _ = write!(out, ",\"place\":{place},\"reactions\":{reactions}}}");
+        let _ = write!(out, ",\"place\":{place},\"reactions\":{reactions},\"bubbles\":[");
+        // Each reaction's bubble at full size, as fractions of the field: [x, y, w, h, seat].
+        for (i, &(seat, id, _)) in o.reactions.iter().enumerate() {
+            let (p, _) = bubble_spot(&g, self.portrait, seat);
+            let r = bubble_rect(p, reaction_text(id).map_or(52.0, |s| text_width(s, 16.0) + 26.0), 1.0, g.size.x);
+            let _ = write!(out, "{}[{:.4},{:.4},{:.4},{:.4},{seat}]", if i > 0 { "," } else { "" }, r.x / g.size.x, r.y / g.size.y, r.w / g.size.x, r.h / g.size.y);
+        }
+        out.push_str("]}");
     }
 }
 
@@ -1274,20 +1281,41 @@ fn emote(c: Vec2, r: f32, id: u8, t: f32) {
     }
 }
 
-/// A reaction over a seat: a speech bubble with an emote or a short phrase.
-fn bubble(p: Vec2, id: u8, k: f32, a: f32, t: f32) {
+/// Where a reaction shows for a local seat: the bubble's centre, and whether
+/// it hangs below the seat (its tail pointing up) rather than over its head.
+fn bubble_spot(g: &Geo, portrait: bool, seat: u8) -> (Vec2, bool) {
+    match seat {
+        0 => (vec2(if portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y - 40.0), false),
+        // Across the table, at the top edge: under the name and its tag.
+        2 => (g.avatar[2] + vec2(0.0, 98.0), true),
+        s => (g.avatar[s as usize] + vec2(0.0, -56.0), false),
+    }
+}
+
+/// A reaction's bubble, `w` wide at full size, around its centre `p` at
+/// scale `k`, moved sideways if need be to stay within a field `field_w` wide.
+fn bubble_rect(p: Vec2, w: f32, k: f32, field_w: f32) -> Rect {
+    let x = (p.x - w / 2.0 * k).min(field_w - 4.0 - w * k).max(4.0);
+    Rect::new(x, p.y - 22.0 * k, w * k, 44.0 * k)
+}
+
+/// A reaction at a seat: a speech bubble with an emote or a short phrase.
+fn bubble(p: Vec2, below: bool, id: u8, k: f32, a: f32, t: f32, field_w: f32) {
     let text_s = reaction_text(id);
-    let w = text_s.map_or(52.0, |s| text_width(s, 16.0) + 26.0);
-    let r = Rect::new(p.x - w / 2.0 * k, p.y - 22.0 * k, w * k, 44.0 * k);
+    let r = bubble_rect(p, text_s.map_or(52.0, |s| text_width(s, 16.0) + 26.0), k, field_w);
     if k < 0.05 {
         return;
     }
     art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h), 18.0 * k, alpha(INK, 0.6 * a));
     art::rrect(r, 18.0 * k, alpha(pal::WHITE, 0.95 * a));
-    art::WORLD.tri((p.x - 6.0, r.bottom() - 1.0), (p.x + 6.0, r.bottom() - 1.0), (p.x, r.bottom() + 9.0 * k), alpha(pal::WHITE, 0.95 * a));
+    if below {
+        art::WORLD.tri((p.x - 6.0, r.y + 1.0), (p.x + 6.0, r.y + 1.0), (p.x, r.y - 9.0 * k), alpha(pal::WHITE, 0.95 * a));
+    } else {
+        art::WORLD.tri((p.x - 6.0, r.bottom() - 1.0), (p.x + 6.0, r.bottom() - 1.0), (p.x, r.bottom() + 9.0 * k), alpha(pal::WHITE, 0.95 * a));
+    }
     match text_s {
-        Some(s) => text_scaled(s, p.x, p.y + 6.0 * k, 16.0 * k, 16.0, alpha(INK, a)),
-        None => emote(p, 16.0 * k, id, t),
+        Some(s) => text_scaled(s, r.center().x, p.y + 6.0 * k, 16.0 * k, 16.0, alpha(INK, a)),
+        None => emote(vec2(r.center().x, p.y), 16.0 * k, id, t),
     }
 }
 
@@ -1606,6 +1634,30 @@ mod tests {
             }
         }
         assert!(conn.borrow().sent.is_empty(), "{:?}", conn.borrow().sent);
+    }
+
+    #[test]
+    fn every_seat_s_reaction_bubble_is_on_the_field() {
+        // The seat across the table sits at the top edge: its bubble must not
+        // go over it (it did, and the player opposite saw half a bubble).
+        for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+            crate::i18n::set_lang(lang);
+            for portrait in [false, true] {
+                let g = geo(portrait);
+                for seat in 0..SEATS as u8 {
+                    let (p, below) = bubble_spot(&g, portrait, seat);
+                    for id in 0..tables::REACTIONS as u8 {
+                        // Measured on the page; here a generous 0.7 em per letter.
+                        let w = reaction_text(id).map_or(52.0, |s| s.chars().count() as f32 * 16.0 * 0.7 + 26.0);
+                        let r = bubble_rect(p, w, 1.0, g.size.x);
+                        // With the tail, 9 more on the side it points to.
+                        let (top, bottom) = if below { (r.y - 9.0, r.bottom()) } else { (r.y, r.bottom() + 9.0) };
+                        assert!(r.x >= 0.0 && top >= 0.0 && r.right() <= g.size.x && bottom <= g.size.y, "{lang:?} portrait={portrait} seat {seat} reaction {id}: {r:?}");
+                    }
+                }
+            }
+        }
+        crate::i18n::set_lang(crate::i18n::Lang::En);
     }
 
     #[test]
