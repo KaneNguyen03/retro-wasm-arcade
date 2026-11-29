@@ -152,6 +152,28 @@ class Driver {
     await this.pressAt(r.x + r.w * fx, r.y + r.h * fy, frames);
   }
 
+  // Drags from field fraction (ax, ay) to (bx, by), holding for `frames`.
+  async drag(ax, ay, bx, by, frames = 12) {
+    const r = await this.target("field");
+    const a = { x: r.x + r.w * ax, y: r.y + r.h * ay };
+    const b = { x: r.x + r.w * bx, y: r.y + r.h * by };
+    if (this.touch) {
+      await this.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...a, id: 0 }] });
+      await this.frames(Math.floor(frames / 2));
+      await this.cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...b, id: 0 }] });
+      await this.frames(Math.ceil(frames / 2));
+      await this.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else {
+      await this.page.mouse.move(a.x, a.y);
+      await this.page.mouse.down();
+      await this.frames(Math.floor(frames / 2));
+      await this.page.mouse.move(b.x, b.y, { steps: 3 });
+      await this.frames(Math.ceil(frames / 2));
+      await this.page.mouse.up();
+    }
+    await this.frames(1);
+  }
+
   // Holds keyboard keys (Playwright names, e.g. "ArrowLeft", "Space") down
   // for `frames` frames. Desktop only.
   async keys(names, frames = 2) {

@@ -236,6 +236,7 @@ struct Geo {
     play: Rect,
     pass: Rect,
     hint: Rect,
+    sort: Rect,
 }
 
 fn geo(portrait: bool) -> Geo {
@@ -249,9 +250,10 @@ fn geo(portrait: bool) -> Geo {
             avatar: [vec2(210.0, 744.0), vec2(368.0, 210.0), vec2(150.0, 62.0), vec2(52.0, 210.0)],
             fan: [vec2(210.0, 744.0), vec2(368.0, 312.0), vec2(266.0, 60.0), vec2(52.0, 312.0)],
             note_y: 540.0,
-            pass: Rect::new(14.0, 560.0, 122.0, 58.0),
-            hint: Rect::new(149.0, 560.0, 122.0, 58.0),
-            play: Rect::new(284.0, 560.0, 122.0, 58.0),
+            pass: Rect::new(14.0, 560.0, 94.0, 58.0),
+            hint: Rect::new(111.0, 560.0, 94.0, 58.0),
+            sort: Rect::new(208.0, 560.0, 94.0, 58.0),
+            play: Rect::new(305.0, 560.0, 101.0, 58.0),
         }
     } else {
         Geo {
@@ -266,6 +268,7 @@ fn geo(portrait: bool) -> Geo {
             play: Rect::new(780.0, 364.0, 200.0, 70.0),
             pass: Rect::new(780.0, 442.0, 96.0, 70.0),
             hint: Rect::new(884.0, 442.0, 96.0, 70.0),
+            sort: Rect::new(780.0, 296.0, 200.0, 60.0),
         }
     }
 }
@@ -317,6 +320,12 @@ pub struct TienLen {
     /// dimmed), and the state they were worked out for.
     playable: CardSet,
     playable_key: Option<(u32, u8, CardSet)>,
+    /// The player's own order of their hand, on this device only.
+    order: Vec<Card>,
+    /// The next sort mode: 0 rank, 1 suit, 2 combinations.
+    sort_mode: u8,
+    /// A card under a press: where it started, how long, and if it moves.
+    drag: Option<(Card, Vec2, f32, bool)>,
     fx: Fx,
     /// At an online table (or in its lobby); `None` for the offline game.
     online: Option<online::Online>,
@@ -376,6 +385,9 @@ impl TienLen {
             lifted: [0.0; 52],
             playable: CardSet::EMPTY,
             playable_key: None,
+            order: Vec::new(),
+            sort_mode: 1,
+            drag: None,
             fx: Fx::default(),
             online: None,
             press: None,
@@ -426,6 +438,9 @@ impl TienLen {
         self.out_at = [0.0; SEATS];
         self.lifted = [0.0; 52];
         self.playable_key = None;
+        self.order.clear();
+        self.sort_mode = 1;
+        self.drag = None;
         self.fx.clear();
         self.press = None;
         self.bomb_glow = None;
@@ -510,6 +525,64 @@ impl TienLen {
         self.table.hands[0]
     }
 
+    /// The player's hand in their own order: cards they arranged first, then
+    /// new ones in rank order. The server never sees this order.
+    fn hand_cards(&self) -> Vec<Card> {
+        let hand = self.hand();
+        let mut out: Vec<Card> = self.order.iter().copied().filter(|&c| hand.contains(c)).collect();
+        let rest: Vec<Card> = hand.iter().filter(|c| !out.contains(c)).collect();
+        out.extend(rest);
+        out
+    }
+
+    /// Sorts the hand (the `Sort` button), cycling rank, suit, combinations.
+    fn sort_hand(&mut self) {
+        self.order = sorted(self.hand(), self.sort_mode);
+        self.sort_mode = (self.sort_mode + 1) % 3;
+        sound::play(Sfx::Move);
+    }
+
+    /// Presses on cards: a tap picks (at once, as before); holding or moving
+    /// the press drags the card along the hand, and then leaves it unpicked.
+    fn hand_drag(&mut self, dt: f32, input: &Input) {
+        if self.phase != Phase::Play || self.hand().is_empty() {
+            self.drag = None;
+            return;
+        }
+        if input.pointer_pressed && self.geo().sort.contains(input.pointer) {
+            self.sort_hand();
+            return;
+        }
+        if input.pointer_pressed {
+            self.drag = self.card_at(input.pointer).map(|i| (self.hand_cards()[i], input.pointer, 0.0, false));
+            return;
+        }
+        let Some((card, start, held, moving)) = self.drag else { return };
+        if !input.pointer_down {
+            self.drag = None;
+            return;
+        }
+        let held = held + dt;
+        let moving = moving || held > 0.22 || input.pointer.distance(start) > 12.0;
+        if moving && !self.drag.is_some_and(|d| d.3) && self.selected.contains(card) {
+            self.selected = self.selected.without(card);
+        }
+        if moving {
+            let mut cards = self.hand_cards();
+            let slots = self.slots(cards.len());
+            let to = (0..slots.len()).min_by(|&a, &b| slots[a].distance(input.pointer).total_cmp(&slots[b].distance(input.pointer))).unwrap_or(0);
+            if let Some(from) = cards.iter().position(|&c| c == card) {
+                if from != to {
+                    let c = cards.remove(from);
+                    cards.insert(to, c);
+                    self.cursor = to;
+                }
+            }
+            self.order = cards;
+        }
+        self.drag = Some((card, start, held, moving));
+    }
+
     /// Centres of the player's cards, lowest first: one row, or two rows in
     /// portrait when there are more than seven.
     fn slots(&self, n: usize) -> Vec<Vec2> {
@@ -550,7 +623,7 @@ impl TienLen {
 
     /// The card under a point in the field, by index into the hand.
     fn card_at(&self, p: Vec2) -> Option<usize> {
-        let hand: Vec<Card> = self.hand().iter().collect();
+        let hand = self.hand_cards();
         let slots = self.slots(hand.len());
         let w = self.geo().card_w;
         let h = w * CARD_RATIO;
@@ -606,7 +679,7 @@ impl TienLen {
     fn act(&mut self, seat: u8, mv: Move) {
         let froms: Vec<(Card, Vec2)> = match mv {
             Move::Play(cards) if seat == 0 => {
-                let hand: Vec<Card> = self.hand().iter().collect();
+                let hand = self.hand_cards();
                 let slots = self.slots(hand.len());
                 cards
                     .iter()
@@ -820,7 +893,7 @@ impl TienLen {
     /// comes whole. Otherwise (leading, or no play holds the card) it picks
     /// or drops the one card.
     fn tap_card(&mut self, i: usize) {
-        let Some(c) = self.hand().iter().nth(i) else { return };
+        let Some(&c) = self.hand_cards().get(i) else { return };
         if self.your_turn() && self.table.trick.is_some() {
             let list = self.table.completions(0, c);
             if !list.is_empty() {
@@ -836,7 +909,7 @@ impl TienLen {
     /// A long press on the card at `i` while leading: the next play of two
     /// or more cards holding it (after the last, the card alone).
     fn long_press(&mut self, i: usize) {
-        let Some(c) = self.hand().iter().nth(i) else { return };
+        let Some(&c) = self.hand_cards().get(i) else { return };
         if !self.your_turn() || self.table.trick.is_some() {
             return;
         }
@@ -900,7 +973,7 @@ impl TienLen {
     }
 
     fn toggle(&mut self, i: usize) {
-        if let Some(c) = self.hand().iter().nth(i) {
+        if let Some(&c) = self.hand_cards().get(i) {
             self.selected = if self.selected.contains(c) { self.selected.without(c) } else { self.selected.with(c) };
             sound::play_with(Sfx::Move, 0.7, if self.selected.contains(c) { 1.3 } else { 1.0 });
         }
@@ -1079,6 +1152,44 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
     }
 }
 
+/// A hand in a sort mode: 0 rank, 1 suit then rank, 2 combinations
+/// (pairs and larger sets, then straights, then the rest).
+fn sorted(hand: CardSet, mode: u8) -> Vec<Card> {
+    let mut cards: Vec<Card> = hand.iter().collect();
+    match mode {
+        1 => cards.sort_by_key(|c| (c.suit().index(), c.0)),
+        2 => {
+            let mut out: Vec<Card> = Vec::new();
+            for r in 0..13 {
+                let same: Vec<Card> = cards.iter().copied().filter(|c| c.rank().0 == r).collect();
+                if same.len() >= 2 {
+                    out.extend(same);
+                }
+            }
+            let mut run: Vec<Card> = Vec::new();
+            for r in 0..12 {
+                match cards.iter().copied().find(|c| c.rank().0 == r && !out.contains(c)) {
+                    Some(c) => run.push(c),
+                    None => {
+                        if run.len() >= 3 {
+                            out.append(&mut run);
+                        }
+                        run.clear();
+                    }
+                }
+            }
+            if run.len() >= 3 {
+                out.extend(run);
+            }
+            let rest: Vec<Card> = cards.iter().copied().filter(|c| !out.contains(c)).collect();
+            out.extend(rest);
+            cards = out;
+        }
+        _ => {}
+    }
+    cards
+}
+
 /// The plate under a seat's name and tag (`text_w` the wider of the two),
 /// whose name's baseline is at `ny`, kept inside a field `field_w` wide.
 pub(super) fn plate_rect(cx: f32, ny: f32, text_w: f32, field_w: f32) -> Rect {
@@ -1228,7 +1339,7 @@ impl TienLen {
 
     fn draw_hand(&self, t: f32) {
         let g = self.geo();
-        let hand: Vec<Card> = self.hand().iter().collect();
+        let hand = self.hand_cards();
         let slots = self.slots(hand.len());
         let deal = self.phase == Phase::Deal && !calm();
         let required = self.table.must_include.filter(|_| self.table.turn == 0 && self.phase == Phase::Play);
@@ -1314,6 +1425,7 @@ impl TienLen {
         } else {
             draw_button(g.hint, tr(S::TlHint), GOLD, mine, false);
         }
+        draw_button(g.sort, tr(S::TlSort), pal::WHITE, self.phase == Phase::Play, false);
         draw_button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(), true);
 
         // The line under the pile: a refusal, or whose turn it is.
@@ -1573,6 +1685,7 @@ impl ArcadeGame for TienLen {
         self.fx.update(dt);
         self.wobble = (self.wobble - dt).max(0.0);
         self.animate_hand(dt);
+        self.hand_drag(dt, input);
         if let Some((_, age)) = &mut self.note {
             *age += dt;
         }
@@ -1769,7 +1882,7 @@ impl ArcadeGame for TienLen {
         }
         let g = self.geo();
         let frac = |p: Vec2| (p.x / g.size.x, p.y / g.size.y);
-        let hand: Vec<Card> = self.hand().iter().collect();
+        let hand = self.hand_cards();
         let slots = self.slots(hand.len());
         let phase = match self.phase {
             Phase::Rooms => "rooms",
@@ -1964,6 +2077,34 @@ mod tests {
         step(&mut g, &Input { action_pressed: true, dy: -1, ..Input::default() });
         assert!(g.selected.is_empty());
         assert_eq!(g.table.plays, 0);
+    }
+
+    #[test]
+    fn holding_a_card_drags_it_into_a_new_place_without_picking_it() {
+        let mut g = game(11);
+        until_turn(&mut g);
+        let before = g.hand_cards();
+        let slots = g.slots(before.len());
+        step(&mut g, &Input { pointer: slots[0], pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for _ in 0..10 {
+            step(&mut g, &Input { pointer: slots[3], pointer_down: true, ..Input::default() });
+        }
+        step(&mut g, &Input::default());
+        let after = g.hand_cards();
+        assert_eq!(after[3], before[0]);
+        assert_eq!(CardSet::of(&after), g.hand(), "only the order changes");
+        assert!(g.selected.is_empty());
+    }
+
+    #[test]
+    fn sort_cycles_suit_combinations_and_rank() {
+        let hand = set("3s 4h 5d 9s 9h Kc 2d");
+        assert_eq!(sorted(hand, 0), hand.iter().collect::<Vec<_>>());
+        let by_suit = sorted(hand, 1);
+        assert!(by_suit.windows(2).all(|w| w[0].suit().index() <= w[1].suit().index()));
+        let combos = sorted(hand, 2);
+        assert_eq!(&combos[..2], &[Card::parse("9s").unwrap(), Card::parse("9h").unwrap()]);
+        assert_eq!(combos[2..5].iter().map(|c| c.rank().0).collect::<Vec<_>>(), vec![0, 1, 2]);
     }
 
     #[test]

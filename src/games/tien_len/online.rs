@@ -1135,6 +1135,7 @@ impl TienLen {
         }
         draw_button(g.pass, tr(S::TlPass), pal::WHITE, mine && !leading, false);
         draw_button(g.hint, tr(S::TlHint), GOLD, mine, false);
+        draw_button(g.sort, tr(S::TlSort), pal::WHITE, self.phase == Phase::Play, false);
         draw_button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty(), true);
         // Reactions.
         draw_button(l.react, "", RAIL, true, false);
@@ -1304,7 +1305,7 @@ impl TienLen {
                 _ => "",
             },
         );
-        let hand: Vec<Card> = self.hand().iter().collect();
+        let hand = self.hand_cards();
         let slots = self.slots(hand.len());
         for (i, (&c, &p)) in hand.iter().zip(&slots).enumerate() {
             let w = g.card_w;

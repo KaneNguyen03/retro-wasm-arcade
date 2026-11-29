@@ -42,6 +42,16 @@ async function move(d, i, st) {
     await d.speed(1);
     return;
   }
+  if (i === 0 && !global.tienLenDragged) {
+    // Arrange the hand: hold the first card and drop it a few places right.
+    global.tienLenDragged = true;
+    const before = p.cards.map((c) => c.card).join(" ");
+    const a = p.cards[0], b = p.cards[Math.min(3, p.cards.length - 1)];
+    await d.drag(a.x, a.y, b.x, b.y, 12);
+    const again = probe(await d.state());
+    if (!again || again.cards.map((c) => c.card).join(" ") === before) throw new Error("dragging a card did not change the hand order");
+    return;
+  }
   const want = new Set(p.hint || []);
   const same = (q) => q.cards.every((c, k) => c.sel === want.has(k));
   // On a turn to beat a play, a tap picks a whole play holding the card

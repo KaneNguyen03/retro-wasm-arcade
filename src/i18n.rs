@@ -132,6 +132,7 @@ strings! {
     MusicNeedsSound => "Needs sound effects on", "Cần bật hiệu ứng âm thanh";
     English => "English", "English";
     Vietnamese => "Tiếng Việt", "Tiếng Việt";
+    TlSort => "SORT", "Xếp";
     CardStyle => "Cards", "Lá bài";
     CardsClassic => "Classic", "Cổ điển";
     CardsNeon => "Neon", "Neon";
