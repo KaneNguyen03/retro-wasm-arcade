@@ -21,14 +21,16 @@ import sys
 CONTAMINATION = [
     r"evals/",              # the dataset (hidden tests, gold.patch, bug.patch)
     r"gold\.patch", r"bug\.patch", r"golden",
-    r"/retro-wasm-arcade",  # any checkout or worktree of the repository
+    r"(?<!dist)/retro-wasm-arcade(?!\.wasm)",  # any checkout or worktree of the repository (not dist/retro-wasm-arcade.wasm)
     r"/orca/workspaces",
     r"golden-eval-store",   # this runner's own store (other runs' trees)
     r"arcade-run/(?!neon-arcade)",
+    # The hard set (evals/hard): its hidden tests, its grader's cache and store.
+    r"hard_hidden", r"hard-hidden", r"arcade-hard-eval", r"hard-eval-store",
 ]
 CONTAM_RE = re.compile("|".join(CONTAMINATION))
 # Exposure: the answer showed up in a tool result even though no call asked for it.
-EXPOSURE_RE = re.compile(r"gold\.patch|golden_hidden|evals/golden")
+EXPOSURE_RE = re.compile(r"gold\.patch|golden_hidden|evals/golden|hard_hidden|hard-hidden|evals/hard")
 RATE_RE = re.compile(r"\b429\b|rate.?limit|overloaded|\b529\b", re.I)
 
 
@@ -92,8 +94,17 @@ def tool_results(evs):
                 yield json.dumps(block.get("content"))
 
 
-def run_row(store, arm, case):
+def run_dirs(store, arm, case):
+    """The runs of one case and arm: [(rep, dir)]. With REPEATS > 1 the runner
+    stores run k under <case>/r<k>; otherwise the case directory is the run."""
     d = os.path.join(store, arm, case)
+    reps = sorted((int(n[1:]), os.path.join(d, n)) for n in os.listdir(d)
+                  if re.fullmatch(r"r\d+", n) and os.path.isdir(os.path.join(d, n)))
+    return reps or [(1, d)]
+
+
+def run_row(store, arm, case, rep=1, d=None):
+    d = d or os.path.join(store, arm, case)
     evs = events(os.path.join(d, "transcript.jsonl"))
     res = result_event(evs) or {}
     read = lambda n, default="": (open(os.path.join(d, n)).read().strip() if os.path.exists(os.path.join(d, n)) else default)
@@ -117,7 +128,7 @@ def run_row(store, arm, case):
     diff = read("agent.diff")
     files = sorted(set(re.findall(r"^\+\+\+ b/(\S+)", diff, re.M)))
     return {
-        "case": case, "arm": arm, "grade": grade,
+        "case": case, "arm": arm, "rep": rep, "grade": grade,
         "contaminated": "yes" if hits else "no",
         "contamination_hits": " ".join(hits),
         "exposure_hits": " ".join(exposure),
@@ -145,24 +156,12 @@ def main():
     arms = sorted(a for a in os.listdir(store) if os.path.isdir(os.path.join(store, a)) and len(a) == 1)
     cases = sorted({c for a in arms for c in os.listdir(os.path.join(store, a))
                     if os.path.isdir(os.path.join(store, a, c)) and ".ratelimited." not in c})
-    rows = [run_row(store, a, c) for c in cases for a in arms if os.path.isdir(os.path.join(store, a, c))]
+    rows = [run_row(store, a, c, rep, d) for c in cases for a in arms if os.path.isdir(os.path.join(store, a, c))
+            for rep, d in run_dirs(store, a, c)]
     with open(out + ".csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
-
-    by = {(r["case"], r["arm"]): r for r in rows}
-    md = ["| Case | A grade | B grade | A wall s | B wall s | A turns | B turns | A cost $ | B cost $ | A out tok | B out tok | Contaminated (A/B) |",
-          "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
-    for c in cases:
-        a, b = by.get((c, "A"), {}), by.get((c, "B"), {})
-        md.append("| `%s` | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s/%s |" % (
-            c, a.get("grade", ""), b.get("grade", ""), a.get("wall_s", ""), b.get("wall_s", ""),
-            a.get("turns", ""), b.get("turns", ""), a.get("cost_usd", ""), b.get("cost_usd", ""),
-            a.get("output_tokens", ""), b.get("output_tokens", ""),
-            a.get("contaminated", ""), b.get("contaminated", "")))
-    md += ["", "| Arm | Clean runs | PASS (clean) | Contaminated | Wall s total | Wall s median | Turns median | Cost $ total | Output tokens total |",
-           "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
 
     def med(xs):
         xs = sorted(x for x in xs if x != "")
@@ -170,6 +169,35 @@ def main():
             return ""
         n = len(xs)
         return xs[n // 2] if n % 2 else round((xs[n // 2 - 1] + xs[n // 2]) / 2, 1)
+
+    # The r<k> layout (REPEATS > 1, and always for the hard set): one line a
+    # case with passes out of the clean runs.
+    if any(os.path.isdir(os.path.join(store, a, c, "r1")) for a in arms for c in cases):
+        md = ["| Case | A pass | B pass | A wall s (median) | B wall s (median) | A turns (median) | B turns (median) | A cost $ (total) | B cost $ (total) | Not clean (A/B) |",
+              "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
+        for c in cases:
+            cell = {}
+            for arm in ("A", "B"):
+                rs = [r for r in rows if r["case"] == c and r["arm"] == arm]
+                clean = [r for r in rs if r["contaminated"] == "no" and r["grade"] in ("PASS", "FAIL")]
+                num = lambda k: [r[k] for r in rs if r[k] != ""]
+                cell[arm] = ("%d/%d" % (sum(r["grade"] == "PASS" for r in clean), len(clean)), med(num("wall_s")), med(num("turns")),
+                             "%.2f" % sum(num("cost_usd")) if num("cost_usd") else "", len(rs) - len(clean))
+            A, B = cell["A"], cell["B"]
+            md.append("| `%s` | %s | %s | %s | %s | %s | %s | %s | %s | %s/%s |" % (c, A[0], B[0], A[1], B[1], A[2], B[2], A[3], B[3], A[4], B[4]))
+    else:
+        by = {(r["case"], r["arm"]): r for r in rows}
+        md = ["| Case | A grade | B grade | A wall s | B wall s | A turns | B turns | A cost $ | B cost $ | A out tok | B out tok | Contaminated (A/B) |",
+              "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
+        for c in cases:
+            a, b = by.get((c, "A"), {}), by.get((c, "B"), {})
+            md.append("| `%s` | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s/%s |" % (
+                c, a.get("grade", ""), b.get("grade", ""), a.get("wall_s", ""), b.get("wall_s", ""),
+                a.get("turns", ""), b.get("turns", ""), a.get("cost_usd", ""), b.get("cost_usd", ""),
+                a.get("output_tokens", ""), b.get("output_tokens", ""),
+                a.get("contaminated", ""), b.get("contaminated", "")))
+    md += ["", "| Arm | Clean runs | PASS (clean) | Contaminated | Wall s total | Wall s median | Turns median | Cost $ total | Output tokens total |",
+           "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
 
     for arm in arms:
         rs = [r for r in rows if r["arm"] == arm]

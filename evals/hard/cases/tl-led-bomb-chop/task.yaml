@@ -1,0 +1,37 @@
+case_id: tl-led-bomb-chop
+base_commit: 1ddc663524ddb732caf62539765b865121ddfb8d
+source:
+  kind: historical-reintroduced
+  fix_commit: 4a0a856
+  pr: 11
+  note: Review fix of PR #11 (a bomb on a led bomb is not a chop). The condition is reverted on base_commit together with its regression test.
+start_state: base_commit + bug.patch
+area: rust-rules
+problem_statement: |
+  Tiến lên: I am charged for a chop that is not one.
+
+  I led three consecutive pairs (ba đôi thông) to open a round. The next player beat them with
+  three higher consecutive pairs. The game showed the chop banner and, when the round ended, took
+  chop points from me and gave them to that player. The same happens when a four of a kind that
+  I lead is beaten by a higher four of a kind.
+
+  That is an ordinary play. A chop (chặt) is a bomb played on 2s, or a bomb played on a bomb that
+  was itself chopping. Beating a bomb that somebody simply led must cost nothing and must not be
+  shown or settled as a chop. Real chops, and chops on chops, must keep working as they do.
+install:
+  - hidden/hard_hidden.rs crates/cards/tests/hard_hidden.rs
+cargo_test: -p cards -p cards-wasm
+vitest: 
+fail_to_pass:
+  - rust a_higher_bomb_on_a_led_bomb_is_an_ordinary_play
+  - rust a_led_four_of_a_kind_beaten_by_a_higher_one_costs_nothing
+pass_to_pass_file: pass_to_pass.txt
+tags:
+  - historical
+  - tien_len
+  - rules
+  - settlement
+  - needs-the-rules
+limits:
+  max_steps: 100
+  timeout_seconds: 2700

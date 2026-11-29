@@ -1,0 +1,38 @@
+case_id: points-zero-run
+base_commit: 1ddc663524ddb732caf62539765b865121ddfb8d
+source:
+  kind: historical-reintroduced
+  fix_commit: b8e6e90
+  pr: 7
+  note: Review fix of PR #7 (0 points for 0). Reverted on base_commit in both places that hold the rule today, the page and the server (which did not exist when the bug was first fixed), with their tests.
+start_state: base_commit + bug.patch
+area: cross-cutting (page and server)
+problem_statement: |
+  Points can be farmed with empty rounds.
+
+  Start any game and lose straight away with a score of 0: the round still pays 1 point. It
+  happens both ways the arcade keeps points: on this device (playing with no server) and online
+  (the points the server records, and the weekly board). A bot that starts and ends rounds all
+  day climbs the ranking without playing.
+
+  A round that scores nothing must earn nothing: win or no win, new best or not. It still counts
+  as a round played. Rounds that do score must earn exactly what they earn today.
+install:
+  - hidden/hard_hidden_tests.rs src/hard_hidden_tests.rs child-of src/points.rs
+  - hidden/hard-hidden.test.ts server/test/hard-hidden.test.ts
+cargo_test: -p retro-wasm-arcade
+vitest: test/hard-hidden.test.ts test/runs.test.ts
+fail_to_pass:
+  - rust points::hard_hidden::a_round_that_scores_nothing_earns_nothing_on_the_device
+  - vitest hard hidden: a run that scored nothing earns nothing by the server's rule
+  - vitest hard hidden: a run that scored nothing is counted as a run but adds no points to the account, however often
+pass_to_pass_file: pass_to_pass.txt
+tags:
+  - historical
+  - points
+  - client-and-server
+  - cross-cutting
+  - two-copies-of-a-rule
+limits:
+  max_steps: 80
+  timeout_seconds: 2700

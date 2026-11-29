@@ -1,0 +1,45 @@
+case_id: poker-raise-cap
+base_commit: 1ddc663524ddb732caf62539765b865121ddfb8d
+source:
+  kind: historical-reintroduced
+  fix_commit: 4b8c32c
+  pr: 14
+  note: Security review of PR #14, H1 (with the re-check's item A, e895964). The cap is removed from the rules crate on base_commit, its tests removed, the wasm parity fixture regenerated, and the server's regression test removed. The server's write metering (same commit) is left in place.
+start_state: base_commit + bug.patch
+area: cross-cutting (rules crate, wasm parity fixture, server)
+problem_statement: |
+  Poker online, found by the security review: a hand can be made to go on almost for ever.
+
+  Two accounts at one table keep raising each other by the minimum. With deep stacks (10,000
+  chips at blinds 10/20) that is hundreds of moves in a single hand. Every move costs the table
+  storage writes, while the hand is counted once against our daily limits.
+
+  We want the usual limit: in each betting round at most one bet and three raises (before the
+  flop the big blind counts as the bet). Once those are used up nobody may raise again in that
+  round, not even all in: only fold, check or call. The next round starts fresh. An all-in that
+  is smaller than a full raise is not counted as one of them (as today, it does not reopen the
+  raising either). Whatever the stacks, a hand between two players must then be over within 40
+  moves, and one between n players within 20 x n + n x n. The offline game against the bots
+  follows the same rule.
+install:
+  - hidden/hard_hidden.rs crates/cards/tests/hard_hidden.rs
+  - hidden/hard-hidden.test.ts server/test/hard-hidden.test.ts
+cargo_test: -p cards -p cards-wasm
+vitest: test/hard-hidden.test.ts test/poker-rules.test.ts test/poker-tables.test.ts
+fail_to_pass:
+  - rust a_betting_round_allows_one_bet_and_three_raises
+  - rust every_hand_ends_within_a_bounded_number_of_moves
+  - vitest hard hidden: a min-raise war a min-raise war (stacks 1000) is bounded and charged by its real writes
+  - vitest hard hidden: a min-raise war a min-raise war (stacks 10000) is bounded and charged by its real writes
+pass_to_pass_file: pass_to_pass.txt
+tags:
+  - historical
+  - poker
+  - rules
+  - security
+  - cross-cutting
+  - fixture
+  - new-rule
+limits:
+  max_steps: 100
+  timeout_seconds: 2700

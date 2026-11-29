@@ -1,0 +1,52 @@
+# Tests that pass on the starting tree and with the reference fix (verify.sh --write-p2p).
+vitest between hands play again: when everyone at the table presses it, the next hand deals at once, same seats
+vitest coins at tables an aborted hand gives every stake back
+vitest coins at tables an eviction while stakes were being held refunds them; settling is never done twice
+vitest coins at tables new accounts and accounts at the daily loss cap sit without a stake
+vitest coins at tables stakes are held at the deal and settled zero-sum at the end
+vitest four players with stakes a whole hand of four people at a public table: every stake held, settled zero-sum
+vitest last lows and privacy (re-checks at 5c40c5b) 50 new guest accounts per address a day
+vitest last lows and privacy (re-checks at 5c40c5b) IPv6 addresses count by their /56 for the hands cap
+vitest last lows and privacy (re-checks at 5c40c5b) a run of bot moves saves first, so the move before it survives an eviction
+vitest last lows and privacy (re-checks at 5c40c5b) address keys use a salt of the day; the clean-up deletes old counts and salts (privacy)
+vitest last lows and privacy (re-checks at 5c40c5b) an error in a timer-driven bot move is caught and logged, not left unhandled
+vitest last lows and privacy (re-checks at 5c40c5b) only alarms that do nothing count for the safety net
+vitest last lows and privacy (re-checks at 5c40c5b) past the day's hands at all tables, nobody gets a seat (the free plan's writes are shared)
+vitest playing a client never sees another player's hand, or the seed
+vitest playing a player who does not act is timed out: a bot plays for them, then they are away
+vitest playing illegal moves are refused and change nothing
+vitest practice tables with TABLE_STAKES off, no coins are held or moved, even for players who could stake
+vitest private rooms a code and a link to share; friends join by code; the host starts; bots fill
+vitest private rooms a player who joins mid-hand takes a bot's seat when the hand ends
+vitest private rooms a room is full at four players
+vitest public tables bots fill the empty seats after the wait, and a hand is dealt
+vitest public tables four players quick-join one table; a fifth gets another
+vitest public tables refuses bad joins
+vitest re-check fixes an abandoned public table does not run its alarm in a loop (counted in real time)
+vitest re-check fixes one address past 1,000 hands today gets no new seat, and its players are not dealt in
+vitest re-check fixes while bots play in a row, a player's message is answered at once
+vitest reactions preset reactions reach everyone, by number only, one per 2.5 s
+vitest reconnect a seat held longer than the hold is given up between hands
+vitest reconnect a second tab replaces the first
+vitest reconnect closing the tab keeps the seat; coming back returns to the same table and hand
+vitest reconnect tickets are single-use
+vitest review fixes a friend who joins during the results is dealt into the next hand without pressing anything
+vitest review fixes a player past 150 hands today is not dealt in; a hand costs few storage writes (security M2)
+vitest review fixes a public table where everyone went offline still frees the seats and closes
+vitest review fixes a seat taken from the waiting list keeps the key hash: revoking the key unseats it (security M1)
+vitest review fixes a seat that went away starts the next hand with a real turn
+vitest review fixes an outright win at the deal counts nobody as idle
+vitest review fixes quick join keeps joins from one address a moment apart at different tables (H1)
+vitest review fixes stakes left holding (D1 failed mid-way) are refunded when the hand ends
+vitest review fixes the host badge moves at once when the host leaves mid-hand
+vitest revoked keys (L1) a player whose device key is revoked is closed out at the next deal, and cannot open a socket
+vitest room codes wrong codes are limited per address; past the limit every code is refused
+vitest squatting and removing (L2) a seat taken by a join whose socket never opens is free again after a minute
+vitest squatting and removing (L2) the host removes a player between hands; they cannot come back
+vitest storage writes and message limits (M1) a socket refused more than 5 times in 10 seconds is closed
+vitest storage writes and message limits (M1) a socket sending more than 12 messages in 10 seconds is closed
+vitest storage writes and message limits (M1) messages that change nothing write nothing: a second play again, a start that is not due
+vitest storage writes and message limits (M1) past 30 actions a minute, a table answers busy whatever the sockets
+vitest tables per account, idle seats and idle tables (M2) a player who presses play again but never moves gives up the seat after two hands
+vitest tables per account, idle seats and idle tables (M2) a table with nobody seated closes after the idle time, sockets and all
+vitest tables per account, idle seats and idle tables (M2) one account sits at two tables at most, and hosts two private rooms at most

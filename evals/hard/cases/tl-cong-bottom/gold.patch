@@ -1,0 +1,73 @@
+diff --git b/crates/cards/src/tien_len.rs a/crates/cards/src/tien_len.rs
+index d0df7c4..dc5569f 100644
+--- b/crates/cards/src/tien_len.rs
++++ a/crates/cards/src/tien_len.rs
+@@ -752,15 +752,19 @@ impl Table {
+     }
+ 
+     /// Ends the hand when at most one player is still in: that one is
+-    /// placed, then the bottom (the last sent highest). True if it ended.
++    /// placed, then the seats stuck on a 2 (the last stuck highest), then
++    /// the cóng seats (the first in turn order after 1st highest): cóng is
++    /// always the bottom, whenever a seat got stuck. True if it ended.
+     fn end_if_done(&mut self) -> bool {
+         let left: Vec<u8> = (0..SEATS as u8).filter(|&s| !self.is_out(s)).collect();
+         if left.len() > 1 {
+             return false;
+         }
+         self.finish.extend(left);
+-        let bottom: Vec<u8> = self.bottom.iter().rev().copied().collect();
+-        self.finish.extend(bottom);
++        let stuck: Vec<u8> = self.bottom.iter().rev().copied().filter(|&s| self.stuck[s as usize]).collect();
++        let cong: Vec<u8> = self.bottom.iter().rev().copied().filter(|&s| self.cong[s as usize]).collect();
++        self.finish.extend(stuck);
++        self.finish.extend(cong);
+         self.trick = None;
+         self.settle_chain();
+         true
+@@ -1619,6 +1623,26 @@ mod tests {
+         assert_eq!(t.auto_finish(0), Some(set("2h 2d")), "allowed without the rule");
+     }
+ 
++    #[test]
++    fn a_seat_stuck_before_anyone_is_out_still_ranks_above_cong() {
++        // Code review of PR #17: seat 0 is stuck on its 2 first; seat 3
++        // never plays and is cóng when seat 2 goes out. Cóng is the bottom.
++        let rules = Rules { no_two_finish: true, cong: true, ..Rules::BARE };
++        let mut t = with(["4s 2h", "5c 6c", "8s 9s", "3s Kd Ks Ah"], Some(0), rules);
++        for (s, c) in [(0, "4s"), (1, ""), (2, ""), (3, "")] {
++            play(&mut t, s, c);
++        }
++        assert!(t.stuck[0]);
++        for (s, c) in [(1, "5c"), (2, "8s"), (3, ""), (1, ""), (2, "9s")] {
++            play(&mut t, s, c);
++        }
++        assert!(t.is_over());
++        assert!(t.cong[3]);
++        assert_eq!(t.finish, [2, 1, 0, 3]);
++        // Cóng pays 1st 4; the stuck seat, 3rd, pays 2nd 1; no left-overs.
++        assert_eq!(t.settlement().unwrap().units, alloc::vec![-1, 1, 4, -4]);
++    }
++
+     #[test]
+     fn twelve_cards_of_one_colour_win_outright_when_on() {
+         let red = set("3h 3d 5h 6d 7d 8d 9h 10h Jd Qd Kh Ah 3s");
+diff --git b/crates/cards/tests/properties.rs a/crates/cards/tests/properties.rs
+index e28c633..cdc837f 100644
+--- b/crates/cards/tests/properties.rs
++++ a/crates/cards/tests/properties.rs
+@@ -511,10 +511,12 @@ fn every_rule_option_combination_settles_to_a_balanced_end() {
+             let mut f = t.finish.clone();
+             f.sort();
+             assert_eq!(f, (0..4u8).filter(|&s| seated[s as usize]).collect::<Vec<_>>(), "bits {bits} seed {seed}");
+-            // Cóng and stuck seats are the last places, cóng below stuck.
++            // Cóng and stuck seats are the last places, cóng below stuck
++            // whatever happened first (docs/cards.md).
+             let n = t.finish.len();
+             let tail: Vec<u8> = t.finish[n - t.bottom.len()..].to_vec();
+-            assert_eq!(tail, t.bottom.iter().rev().copied().collect::<Vec<_>>(), "bits {bits} seed {seed}");
++            let cong_at = tail.iter().position(|&s| t.cong[s as usize]).unwrap_or(tail.len());
++            assert!(tail[..cong_at].iter().all(|&s| t.stuck[s as usize]) && tail[cong_at..].iter().all(|&s| t.cong[s as usize]), "bits {bits} seed {seed}: {tail:?}");
+             for s in 0..SEATS {
+                 if t.cong[s] {
+                     congs += 1;

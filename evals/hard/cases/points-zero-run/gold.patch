@@ -1,0 +1,85 @@
+diff --git b/server/src/games.ts a/server/src/games.ts
+index 05025e2..edc552a 100644
+--- b/server/src/games.ts
++++ a/server/src/games.ts
+@@ -57,10 +57,13 @@ export const WIN_BONUS = 15;
+ export const BEST_BONUS = 5;
+ 
+ /**
+- * Points for a run: half the square root of the score, at least 1 and at
+- * most MAX_FROM_SCORE, plus the bonuses.
++ * Points for a run: nothing for a score of 0, otherwise half the square root
++ * of the score, at least 1 and at most MAX_FROM_SCORE, plus the bonuses.
+  */
+ export function pointsFor(score: number, won: boolean, newBest: boolean): number {
++  if (score <= 0) {
++    return 0;
++  }
+   const fromScore = Math.min(MAX_FROM_SCORE, Math.max(1, Math.floor(Math.sqrt(score) / 2)));
+   return fromScore + (won ? WIN_BONUS : 0) + (newBest ? BEST_BONUS : 0);
+ }
+diff --git b/server/test/runs.test.ts a/server/test/runs.test.ts
+index 07743c5..e94a68f 100644
+--- b/server/test/runs.test.ts
++++ a/server/test/runs.test.ts
+@@ -7,6 +7,8 @@ import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./he
+ describe("the points rule", () => {
+   it("matches points_for in src/points.rs", () => {
+     // The values the Rust tests assert.
++    expect(pointsFor(0, false, false)).toBe(0);
++    expect(pointsFor(0, true, true)).toBe(0);
+     expect(pointsFor(1, false, false)).toBe(1);
+     expect(pointsFor(400, false, false)).toBe(10);
+     expect(pointsFor(400, true, false)).toBe(10 + WIN_BONUS);
+@@ -49,6 +51,12 @@ describe("runs", () => {
+     expect(again.data).toMatchObject({ points: 10, newBest: false, total: 25, runs: 2 });
+   });
+ 
++  it("give nothing for a score of 0, but count the run", async () => {
++    const a = await newAccount();
++    const res = await play(a.key, "tank_siege", 0, { seconds: 1 });
++    expect(res.data).toMatchObject({ points: 0, total: 0, runs: 1, newBest: false });
++  });
++
+   it("give the win bonus only in games that can be won", async () => {
+     const a = await newAccount();
+     const won = await play(a.key, "link_tiles", 3_000, { won: true, seconds: 200 });
+diff --git b/src/points.rs a/src/points.rs
+index dc5a7e1..607e9f8 100644
+--- b/src/points.rs
++++ a/src/points.rs
+@@ -21,10 +21,14 @@
+ 
+ use crate::common::{store_get, store_set};
+ 
+-/// The rule for points: half the square root of the score (so the games'
+-/// different score scales stay close), at least 1 and at most
+-/// `MAX_FROM_SCORE`, plus a bonus for a win and for a new best.
++/// The rule for points: nothing for a run that scored nothing (so starting
++/// and ending rounds cannot be farmed), otherwise half the square root of
++/// the score (so the games' different score scales stay close), at least 1
++/// and at most `MAX_FROM_SCORE`, plus a bonus for a win and for a new best.
+ pub fn points_for(score: u32, won: bool, new_best: bool) -> u32 {
++    if score == 0 {
++        return 0;
++    }
+     let from_score = ((score as f64).sqrt() / 2.0).floor().clamp(1.0, MAX_FROM_SCORE as f64) as u32;
+     from_score + if won { WIN_BONUS } else { 0 } + if new_best { BEST_BONUS } else { 0 }
+ }
+@@ -290,6 +294,16 @@ mod tests {
+         assert_eq!(points_for(400, false, false), 10);
+     }
+ 
++    #[test]
++    fn a_round_that_scores_nothing_earns_nothing() {
++        // Not even with a win or a "best" of 0: starting and ending empty
++        // rounds cannot be farmed.
++        assert_eq!(points_for(0, false, false), 0);
++        assert_eq!(points_for(0, true, true), 0);
++        // Ten empty rounds earn less than one round that scored.
++        assert!((0..10).map(|_| points_for(0, false, false)).sum::<u32>() < points_for(1, false, false));
++    }
++
+     #[test]
+     fn a_win_and_a_new_best_add_their_bonus() {
+         assert_eq!(points_for(400, true, false), points_for(400, false, false) + WIN_BONUS);
