@@ -51,6 +51,8 @@ export interface Seat {
   next: { account: string; name: string; keyHash: string | null; ipKey: string | null } | null;
   /** The human made a move of their own in this hand. */
   acted: boolean;
+  /** The human had a turn in this hand (a walk in Poker gives none). */
+  offered?: boolean;
   /** The human pressed "play again" after this hand. */
   ready: boolean;
   /** The human's socket has opened at least once (a seat never opened is released after CLOCK.ticket). */
@@ -720,6 +722,9 @@ export class CardTable extends DurableObject<Env> {
           if (!(await this.lobbyAllows(meta.account))) return refuse("too_many_tables");
           s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true, connectedOnce: true, keyHash: meta.keyHash ?? null, ipKey: meta.ipKey ?? null, chips: freshChips(s) };
           if (s.phase === "waiting" && !s.seats.some((x, i) => i !== free && x.kind === "human")) s.since = now;
+          // A private room whose host is gone gets one again: never a room
+          // with nobody who can START.
+          if (s.kind === "private" && !s.host) s.host = meta.account;
         }
         return this.tick();
       }
@@ -851,6 +856,8 @@ export class CardTable extends DurableObject<Env> {
           continue;
         }
         const turn = this.turnNow();
+        // This player had a turn in this hand (for the idle rule).
+        if (s.seats[turn].kind === "human") s.seats[turn].offered = true;
         const due = this.dueAt(turn);
         if (now < due) {
           // A real bot moves within a second: run it from a short timer
@@ -1006,22 +1013,23 @@ export class CardTable extends DurableObject<Env> {
 
   /**
    * Seat changes wait for the end of a hand: leavers go, waiting players sit.
-   * A player who neither moved in the hand nor pressed "play again" (asleep at
-   * the table, or gone) gives the seat up, so nobody stakes hand after hand
-   * without playing; one who went offline only a moment ago keeps it.
+   * A player who made no move of their own in IDLE_HANDS hands in a row gives
+   * the seat up, so nobody stakes hand after hand without playing; one hand
+   * missed (a timeout on a slow phone, PLAY AGAIN not pressed) keeps it, and
+   * a hand with no turn for them (a Poker walk) does not count as missed.
    */
   private betweenHands(now: number): void {
     const s = this.state!;
     for (let i = 0; i < s.seats.length; i++) {
       const x = s.seats[i];
       const offline = x.offlineSince !== null;
-      if (x.kind === "human") x.idleHands = x.acted ? 0 : (x.idleHands ?? 0) + 1;
-      // Gone: left; offline past the hold (or never connected); asleep (no
-      // move and no "play again"); or IDLE_HANDS hands without a move of
-      // their own, "play again" or not, so a script cannot keep bot hands
-      // running for ever.
+      if (x.kind === "human") x.idleHands = x.acted ? 0 : x.offered ? (x.idleHands ?? 0) + 1 : (x.idleHands ?? 0);
+      // Gone: left; offline past the hold (or never connected); or IDLE_HANDS
+      // hands in a row with a turn but no move of their own, "play again" or
+      // not, so a script cannot keep bot hands running for ever. (One missed
+      // hand used to cost the seat, and could strand a room: Poker bug 3.)
       const hold = x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket;
-      const gone = x.left || (offline && now - x.offlineSince! > hold) || (!x.acted && !x.ready && !offline) || x.idleHands >= IDLE_HANDS;
+      const gone = x.left || (offline && now - x.offlineSince! > hold) || x.idleHands >= IDLE_HANDS;
       if (x.kind === "human" && gone) {
         s.seats[i] = emptySeat();
         if (s.host === x.account) s.host = null;
@@ -1033,6 +1041,7 @@ export class CardTable extends DurableObject<Env> {
       }
       if (s.seats[i].kind === "human") {
         s.seats[i].acted = false;
+        s.seats[i].offered = false;
         s.seats[i].ready = false;
         // A new hand: nobody starts it "away" (code review: a player who
         // looked away twice got 1.5 s turns for ever).

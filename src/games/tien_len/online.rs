@@ -631,6 +631,10 @@ impl TienLen {
                 if v.private && hit(l.share) {
                     o.conn.share();
                     sound::play(Sfx::Select);
+                } else if v.you.is_none() && v.waiting.is_none() && hit(l.start) {
+                    // The seat was given up (idle hands): sit down again (Poker bug 3).
+                    o.send("{\"t\":\"again\"}");
+                    sound::play(Sfx::Select);
                 } else if v.host && v.players() >= 2 && (hit(l.start) || input.action_pressed) {
                     o.send("{\"t\":\"start\"}");
                     sound::play(Sfx::Select);
@@ -902,7 +906,10 @@ impl TienLen {
             text_pop(&shown, r.center().x, r.y + 100.0, 36.0, GOLD);
             draw_button(l.share, tr(S::TlShare), GOLD, true, false);
         }
-        let status = if v.host {
+        let status = if v.you.is_none() && v.waiting.is_none() {
+            draw_button(l.start, tr(S::TlSitDown), RAIL, true, true);
+            tr(S::TlErrSeatLost).to_string()
+        } else if v.host {
             let ready = !v.private || v.players() >= 2;
             draw_button(l.start, tr(S::TlStart), RAIL, ready, ready);
             tr(if !ready { S::TlNeedTwo } else if v.private { S::TlSetupHint } else { S::TlShareHint }).to_string()
@@ -1574,6 +1581,15 @@ mod tests {
         conn.borrow_mut().inbox.push(state(0, "playing", hand, "seats.2.kind=empty\n"));
         frames(&mut g, 1);
         assert_eq!(g.table.seated, [true, true, false, true]);
+    }
+
+    #[test]
+    fn a_player_whose_seat_was_given_up_can_sit_down_again() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "you=-1\nhost=false\nseats.0.kind=empty\n"));
+        frames(&mut g, 1);
+        tap(&mut g, lay(false).start.center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"again\"}");
     }
 
     #[test]

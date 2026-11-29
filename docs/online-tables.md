@@ -361,10 +361,14 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   every 10 s); reopening the page, or the share link, returns to the same
   table and hand.
 - **Between hands:** players who left, who have been offline past the hold,
-  who neither moved in the hand nor pressed PLAY AGAIN, or who made no move
-  of their own for two hands in a row (PLAY AGAIN or not) give up their seat,
-  so nobody is staked hand after hand while asleep and no script keeps bot
-  hands running; waiting players sit; the winner of the last hand leads the
+  or who had a turn but made no move of their own for two hands in a row
+  (PLAY AGAIN or not) give up their seat, so nobody is staked hand after
+  hand while asleep and no script keeps bot hands running. One missed hand
+  (a timeout on a slow phone, PLAY AGAIN not pressed) keeps the seat, and a
+  hand with no turn for the player (a Poker walk) does not count (Poker bug
+  3: one missed hand used to empty the seat and could strand a room). A
+  player without a seat sees SIT DOWN (it sends `again`); in a private room
+  with no host left, the first to sit again becomes the host. Waiting players sit; the winner of the last hand leads the
   next. Nobody starts a hand "away". A friend who joins during the results
   counts as having pressed PLAY AGAIN. A table with nobody seated closes
   after 10 minutes, closing any socket still open on it.

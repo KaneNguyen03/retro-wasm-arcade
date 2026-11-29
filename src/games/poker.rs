@@ -84,6 +84,8 @@ struct Net {
     conn: Box<dyn Conn>,
     phase: String,
     you: Option<u8>,
+    /// The seat this player waits for (joined during a hand).
+    waiting: Option<u8>,
     host: bool,
     ply: u32,
     n: u32,
@@ -112,6 +114,7 @@ impl Net {
             conn: Box::new(JsConn),
             phase: String::new(),
             you: None,
+            waiting: None,
             host: false,
             ply: 0,
             n: 0,
@@ -195,8 +198,14 @@ impl Poker {
             LAND
         }
     }
+    /// The seat the table is drawn from: this player's, else the one they
+    /// wait for (as the server sends it), else seat 0 (Poker bug 10).
     fn me(&self) -> usize {
-        self.net.as_ref().and_then(|n| n.you).unwrap_or(0) as usize
+        self.net.as_ref().and_then(|n| n.you.or(n.waiting)).unwrap_or(0) as usize
+    }
+    /// Online without a seat (not even one waited for): only watching.
+    fn seatless(&self) -> bool {
+        self.net.as_ref().is_some_and(|n| n.you.is_none() && n.waiting.is_none())
     }
     fn ready(&self) -> bool {
         self.status == Status::Running
@@ -269,7 +278,10 @@ impl Poker {
             }
             if f.str("t") == Some("refused") {
                 n.sent = None;
-                n.status = tr(S::TlErrOther).into();
+                // A tap that changes nothing (a second PLAY AGAIN) is not an error (Poker bug 12).
+                if f.str("reason") != Some("not_now") {
+                    n.status = tr(S::TlErrOther).into();
+                }
                 continue;
             }
             if f.str("t") != Some("state") {
@@ -282,6 +294,7 @@ impl Poker {
             }
             n.phase = f.str("phase").unwrap_or("").into();
             n.you = f.int("you").filter(|i| (0..6).contains(i)).map(|i| i as u8);
+            n.waiting = f.int("waiting").filter(|i| (0..6).contains(i)).map(|i| i as u8);
             n.host = f.flag("host");
             n.code = f.str("code").unwrap_or("").into();
             n.names = (0..6)
@@ -467,7 +480,11 @@ impl Poker {
                 add(Action::ChipsMore, Rect::new(row.right() - 60.0, row.y, 60.0, 60.0), "+".into(), now < last);
             }
             if n.phase != "playing" {
-                let (a, s) = if n.phase == "results" {
+                let seatless = n.you.is_none() && n.waiting.is_none();
+                let (a, s) = if seatless {
+                    // The seat was given up (idle hands): sit down again (Poker bug 3).
+                    (Action::Again, S::TlSitDown)
+                } else if n.phase == "results" {
                     (Action::Again, S::TlAgain)
                 } else {
                     (Action::Start, S::TlStart)
@@ -478,7 +495,7 @@ impl Poker {
                 } else {
                     Rect::new(sz.x * 0.5, sz.y - 86.0, sz.x * 0.46, 72.0)
                 };
-                add(a, r, tr(s).into(), n.phase == "results" || (n.host && (n.code.is_empty() || n.players() >= 2)));
+                add(a, r, tr(s).into(), seatless || n.phase == "results" || (n.host && (n.code.is_empty() || n.players() >= 2)));
                 return out;
             }
         }
@@ -837,18 +854,24 @@ impl ArcadeGame for Poker {
                 || self.net.as_ref().map_or(6, |n| n.names.len()),
                 |v| v.stacks.len(),
             );
+            // A seatless watcher sees every seat (seat 0 included); a player,
+            // the others (Poker bug 10).
+            let seatless = self.seatless();
+            let panels = if seatless { n } else { n - 1 };
+            let seat_at = |local: usize| if seatless { local - 1 } else { (self.me() + local) % n };
             let spot = |local: usize| {
                 if self.portrait {
                     let col = (local - 1) % 3;
                     let row = (local - 1) / 3;
                     (14.0 + col as f32 * 132.0, 92.0 + row as f32 * 76.0, 128.0)
                 } else {
-                    (22.0 + (local - 1) as f32 * 180.0, 92.0, 172.0)
+                    let step = ((sz.x - 44.0) / panels.max(1) as f32).min(180.0);
+                    (22.0 + (local - 1) as f32 * step, 92.0, step - 8.0)
                 }
             };
             let setting_up = self.portrait && self.net.as_ref().is_some_and(|n| n.setup());
-            for local in (1..n).filter(|_| !setting_up) {
-                let seat = (self.me() + local) % n;
+            for local in (1..=panels).filter(|_| !setting_up) {
+                let seat = seat_at(local);
                 let (x, y, w) = spot(local);
                 let lit = self
                     .view
@@ -890,8 +913,8 @@ impl ArcadeGame for Poker {
             }
             // Shown cards after every panel, so no panel covers them.
             if let Some(v) = self.view.as_ref().filter(|v| v.over) {
-                for local in 1..n {
-                    let seat = (self.me() + local) % n;
+                for local in 1..=panels {
+                    let seat = seat_at(local);
                     let (x, y, w) = spot(local);
                     if !v.shown[seat].is_empty() {
                         cards_row(v.shown[seat], vec2(x + w / 2.0, y + 70.0), 28.0, self.clock);
@@ -956,19 +979,21 @@ impl ArcadeGame for Poker {
                 if v.button as usize == i {
                     dealer_mark(vec2(hx - 92.0, hy));
                 }
-                text(
-                    &format!(
-                        "{}: {}    {}: {}",
-                        tr(S::You),
-                        v.stacks[i],
-                        tr(S::PkBet),
-                        v.bets[i]
-                    ),
-                    hx,
-                    hy + 60.0,
-                    16.0,
-                    pal::WHITE,
-                );
+                if !self.seatless() {
+                    text(
+                        &format!(
+                            "{}: {}    {}: {}",
+                            tr(S::You),
+                            v.stacks[i],
+                            tr(S::PkBet),
+                            v.bets[i]
+                        ),
+                        hx,
+                        hy + 60.0,
+                        16.0,
+                        pal::WHITE,
+                    );
+                }
                 // (The raise amount is on the RAISE TO button.)
                 if v.over {
                     text(tr(S::TlHandOver), sz.x / 2.0, cy + 100.0, 18.0, TEAL);
@@ -1010,7 +1035,8 @@ impl ArcadeGame for Poker {
                 let (hx, hy, hs) = if self.portrait { (sz.x / 2.0, 588.0, 13.0) } else { (sz.x / 2.0, 400.0, 13.0) };
                 text(hint, hx, hy, hs, AMBER);
             } else {
-                text(tr(S::TlWaitingHost), sz.x / 2.0, cy, 22.0, pal::WHITE);
+                // Without a seat (given up for idle hands): say so; SIT DOWN is below.
+                text(tr(if self.seatless() { S::TlErrSeatLost } else { S::TlWaitingHost }), sz.x / 2.0, cy, 22.0, pal::WHITE);
                 if let Some(n) = self.net.as_ref().filter(|n| n.chips > 0) {
                     text(&practice_line(n), sz.x / 2.0, cy + 34.0, 15.0, AMBER);
                 }
@@ -1414,6 +1440,37 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
             assert!(!g.buttons().iter().any(|x| matches!(x.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_) | Action::ChipsLess | Action::ChipsMore)));
         }
     }
+    #[test]
+    fn a_seatless_player_sits_down_and_a_waiting_one_sees_from_that_seat() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        let base = "t=state\ngame=poker\nphase=waiting\ncode=ABCDEFGH\nchips=1000\nblind=20\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=bot\nseats.1.name=ECHO\nseats.2.kind=empty\nseats.2.name=\n";
+        conn.borrow_mut().inbox.push(format!("{base}you=-1\nwaiting=-1\n"));
+        g.update(0.0, &Input::default());
+        assert!(g.seatless());
+        let sit = g.buttons().into_iter().find(|b| b.action == Action::Again).expect("SIT DOWN");
+        assert!(sit.enabled);
+        assert_eq!(sit.label, tr(S::TlSitDown));
+        g.click(Action::Again);
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"again\"}");
+        // Waiting for seat 2 during a hand: the table is seen from seat 2.
+        conn.borrow_mut().inbox.push(format!("{base}you=-1\nwaiting=2\n"));
+        g.update(0.0, &Input::default());
+        assert!(!g.seatless());
+        assert_eq!(g.me(), 2);
+        // A second PLAY AGAIN refused as "not now" is not shown as an error.
+        conn.borrow_mut().inbox.push("t=refused\nreason=not_now".into());
+        g.update(0.0, &Input::default());
+        assert!(g.net.as_ref().unwrap().status.is_empty());
+    }
+
     #[test]
     fn buttons_fit_both_orientations() {
         for portrait in [false, true] {
