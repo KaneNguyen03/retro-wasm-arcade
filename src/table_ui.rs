@@ -51,15 +51,6 @@ pub fn put_moving(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) 
     in_face_of(s, || text_scaled(s, cx, y, size, rest_of(rest), color));
 }
 
-/// A small pill with a word, centred at `c` (a seat's last action,
-/// "passed"); `k` scales it.
-pub fn badge(c: Vec2, s: &str, fill: Color, ink: Color, k: f32) {
-    let w = width(s, 11.0 * k) + 14.0 * k;
-    let h = 18.0 * k;
-    art::rrect(Rect::new(c.x - w / 2.0, c.y - h / 2.0, w, h), h / 2.0, fill);
-    put(s, c.x, c.y + 4.0 * k, 11.0 * k, ink);
-}
-
 /// Who sits in a seat.
 #[derive(Clone, Copy, Debug)]
 pub enum Face<'a> {

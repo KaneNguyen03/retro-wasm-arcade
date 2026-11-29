@@ -553,11 +553,17 @@ impl TienLen {
             self.drag = None;
             return;
         }
-        // A drag starts when the press moves, or is held and then nudged:
-        // a slow tap that stays put is still a tap.
+        // A drag starts when the press moves sideways, or is held and then
+        // nudged sideways: a slow tap that stays put is still a tap.
         let held = held + dt;
-        let moved = input.pointer.distance(start);
+        // Sideways only: the hand is reordered along its row, and a picked
+        // card rising under a still finger is not a drag.
+        let moved = (input.pointer.x - start.x).abs();
         let moving = moving || moved > 12.0 || (held > 0.35 && moved > 4.0);
+        if moving {
+            // A drag is not a long press.
+            self.press = None;
+        }
         if moving && !self.drag.is_some_and(|d| d.3) && self.selected.contains(card) {
             self.selected = self.selected.without(card);
         }

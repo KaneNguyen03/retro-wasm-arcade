@@ -1226,6 +1226,9 @@ impl Poker {
         let (centre, _, _) = table_oval(p);
         // Under reduced motion the table holds still (bobs, pulses, twinkle).
         let t = if calm() { 0.0 } else { self.clock };
+        if let Some(n) = self.net.as_ref().filter(|n| n.setup() && self.view.is_none()) {
+            return self.draw_setup(n, sz);
+        }
         let n = self.view.as_ref().map_or_else(|| self.net.as_ref().map_or(6, |n| n.names.len()), |v| v.stacks.len()).max(2);
         let me = self.me();
         let spots = seat_spots(p, n);
@@ -1247,10 +1250,13 @@ impl Poker {
                 _ => v.map_or(String::new(), |v| self.stack_of(v, seat).to_string()),
             };
             let marks = self.net.as_ref().and_then(|n| n.marks.get(seat).copied()).unwrap_or_default();
+            // Before a hand: a bot and its level.
+            let level = self.net.as_ref().and_then(|n| n.levels.get(seat)).filter(|&&l| l >= 0).map(|&l| format!("{} · {}", tr(S::TlBotTag), tables::level_name(l as u8)));
             let tag = match v {
                 Some(_) if delta.is_some_and(|d| d != 0) => Some((stack.as_str(), if delta > Some(0) { TEAL } else { pal::RED })),
                 Some(_) if folded => Some((tr(S::PkFolded), pal::DIM)),
                 Some(_) => Some((stack.as_str(), AMBER)),
+                None if level.is_some() => Some((level.as_deref().unwrap_or(""), AMBER)),
                 None if marks.0 => Some((tr(S::TlHostTag), AMBER)),
                 None if marks.1 => Some((tr(S::TlReadyTag), TEAL)),
                 None => None,
@@ -1264,7 +1270,8 @@ impl Poker {
                 let word = tr([S::PkCheck, S::PkCall, S::PkRaise, S::PkFolded, S::PkAllIn][act as usize - 1]);
                 let s = if amount > 0 && act < 5 { format!("{word} {amount}") } else { word.to_string() };
                 let c = [TEAL, TEAL, AMBER, pal::DIM, pal::RED][act as usize - 1];
-                table_ui::badge(spot - vec2(0.0, 41.0), &s, alpha(c, 0.9), INK, k);
+                let _ = k;
+                crate::card_ui::marker(spot - vec2(0.0, 41.0), &s, alpha(c, 0.9), INK);
             }
             if let Some(v) = v {
                 if v.over && !v.shown[seat].is_empty() {
@@ -1286,7 +1293,11 @@ impl Poker {
         }
         let starts = self.net.as_ref().filter(|n| n.starts_in > 0.5).map(|n| tr(S::PkStartsIn).replace("{}", &format!("{:.0}", n.starts_in.ceil())));
         let Some(v) = &self.view else {
-            text(tr(S::TlWaitingHost), sz.x / 2.0, centre.y, 18.0, pal::WHITE);
+            // Without a seat (given up for idle hands): say so; SIT DOWN is below.
+            text(tr(if self.seatless() { S::TlErrSeatLost } else { S::TlWaitingHost }), sz.x / 2.0, centre.y, 18.0, pal::WHITE);
+            if let Some(nt) = self.net.as_ref().filter(|n| n.chips > 0) {
+                text(&practice_line(nt), sz.x / 2.0, centre.y + 90.0, 14.0, AMBER);
+            }
             if let Some(st) = &starts {
                 in_face_of(st, || text(st, sz.x / 2.0, centre.y + 60.0, 15.0, TEAL));
             }
@@ -1505,6 +1516,34 @@ impl Poker {
             return CardSet::EMPTY;
         }
         cards::poker::best_five(hole.union(v.board))
+    }
+}
+
+impl Poker {
+    /// The host's seat setup in a private room before a hand: a row per
+    /// other seat (its + BOT, level and X buttons are drawn with the
+    /// others), then the practice chips and blind.
+    fn draw_setup(&self, n: &Net, sz: Vec2) {
+        let count = n.levels.len();
+        let me = n.you.unwrap_or(0) as usize;
+        for local in 1..count {
+            let seat = (me + local) % count;
+            let [row, ..] = setup_row(self.portrait, sz, local);
+            panel(row, alpha(TEAL, 0.25));
+            let name = n.names.get(seat).map_or("", String::as_str);
+            let what = if n.levels[seat] >= 0 { format!("{}  {}", tr(S::TlBotTag), name) } else { name.to_string() };
+            // Left of the buttons (they take the right 198 px).
+            text(&what, row.x + (row.w - 198.0) / 2.0, row.y + 36.0, 15.0, pal::WHITE);
+        }
+        let [row, ..] = setup_row(self.portrait, sz, 6);
+        panel(row, alpha(AMBER, 0.2));
+        text(&practice_line(n), row.center().x, row.y + 36.0, 15.0, AMBER);
+        let hint = tr(if n.players() >= 2 { S::TlSetupHint } else { S::TlNeedTwo });
+        let y = if self.portrait { 588.0 } else { 400.0 };
+        text(hint, sz.x / 2.0, y, 13.0, AMBER);
+        if !n.code.is_empty() {
+            text(&format!("{} {}", tr(S::TlRoomCode), n.code), sz.x / 2.0, 84.0, 13.0, TEAL);
+        }
     }
 }
 
