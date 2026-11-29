@@ -117,6 +117,19 @@ install_hidden() {
   done < <(yaml_list "$case/task.yaml" install)
 }
 
+# fresh_sources <workdir>: marks every source file of the workspace as just
+# changed. The build cache is shared by every tree that is graded, and cargo
+# decides what to rebuild from file times alone: without this, a tree whose
+# card crate is untouched (file times of the base commit) would be linked
+# against whatever tree was built last, and a test binary would keep the path
+# of that tree (the parity tests read their fixture through it). With it,
+# this workspace's crates are always built from the tree being graded; only
+# the dependencies come from the cache.
+fresh_sources() {
+  find "$1/src" "$1/crates" "$1/Cargo.toml" "$1/Cargo.lock" -type f -exec touch {} + 2>/dev/null
+  [ ! -f "$1/build.rs" ] || touch "$1/build.rs"
+}
+
 # ensure_node_modules: the server's pinned packages, installed once.
 ensure_node_modules() {
   [ -d "$HARD_NODE_MODULES/.bin" ] && return 0

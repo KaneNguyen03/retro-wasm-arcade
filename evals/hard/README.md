@@ -54,7 +54,7 @@ about the harness.
 evals/hard/
   prepare.sh [--arm A|B] <case_id> <dest>   write the agent's starting tree
   grade.sh <case_id> <workdir>              grade an agent's result: PASS / FAIL
-  verify.sh [--write-p2p] [case_id ...]     check that the cases are sound
+  verify.sh [--write-p2p] [--full] [case]   check that the cases are sound
   lib.sh                                    shared shell helpers
   cases/<case_id>/
     task.yaml          metadata, problem statement, what to run, fail_to_pass
@@ -109,7 +109,7 @@ cp -a ~/run1/neon-arcade ~/run1/graded && evals/hard/grade.sh tl-cong-bottom ~/r
 Only fast tests: `cargo test` for the packages in `cargo_test` and
 `npx vitest run` for the files in `vitest`, after building the rules wasm from
 the tree's own crates. It never runs `scripts/check.sh` and never starts a
-browser. A grade takes 1 to 3 minutes on the 2-core build server, depending
+browser. A grade takes 2 to 5 minutes on the 2-core build server, depending
 on load (most of it compiling the card crate, which is built at full
 optimisation in tests too).
 
@@ -132,6 +132,16 @@ things are deliberately left as the agent has them:
 
 A case passes when every `fail_to_pass` and every `pass_to_pass` test reports
 `ok`.
+
+The grader's build cache is shared by every tree it grades, and cargo decides
+what to rebuild from file times alone. So `grade.sh` marks every source file
+of the tree as just changed before it builds (`fresh_sources` in `lib.sh`):
+this workspace's crates are always compiled from the tree being graded, and
+only the dependencies come from the cache. Without it a tree whose card crate
+is untouched was linked against whichever tree had been built last, and the
+parity tests looked for their fixture in a tree that no longer existed. The
+runner's cache for the agents holds dependencies only, for the same reason,
+and refuses to start if it finds anything else in it.
 
 ### The two arms
 
@@ -191,6 +201,7 @@ holds checkouts of this repository, whose history contains every fix.
 evals/hard/verify.sh                       # all cases
 evals/hard/verify.sh tl-cong-bottom
 evals/hard/verify.sh --write-p2p <case>    # regenerate pass_to_pass.txt
+evals/hard/verify.sh --full                # starting trees: every test, not only the case's
 KEEP_LOGS=1 evals/hard/verify.sh           # keep the trees and logs
 ```
 
@@ -201,13 +212,13 @@ For each case, with the real `grade.sh`, in scratch trees under
 | --- | --- | --- |
 | `START:P2P` | base + bug | every `pass_to_pass` test passes |
 | `START:F2P` | base + bug | every `fail_to_pass` test fails (and `grade.sh` says FAIL) |
-| `RED` | base + bug | 0: no other test that ran is red, so the existing tests do not give the bug away |
+| `RED` | base + bug | 0: no other test that ran is red, so the existing tests do not give the bug away. With `--full` every test of the workspace and of the server runs on this tree (shown as red/ran): what an agent sees when it runs `scripts/check.sh --skip-browser` before touching anything |
 | `GOLD:all` | base + bug + gold | every listed test passes (and `grade.sh` says PASS) |
 | `GOLD=BASE` | base + bug + gold | the tree is `base_commit` exactly |
 | `LEAKS` | both arms' starting trees, the statement | 0: no `evals/`, no hidden test file or name, no patch file; arm A has none of the harness and arm B all of it; the statement names no path, file or identifier |
 
-Output on 2026-11-29 (build server, while another job's browser check held
-both cores; `SECS` is two grades and the tree set-up):
+Output on 2026-11-29, on the build server under load (`SECS` is two grades
+and the tree set-up):
 
 ```
 CASE                        START:P2P  START:F2P RED   GOLD:all   GOLD=BASE LEAKS  SECS  RESULT
@@ -224,13 +235,30 @@ tl-led-bomb-chop            76/76      2/2       0     78/78      yes       0   
 9 case(s) checked, 0 broken
 ```
 
-Also checked by hand, once:
+**What this run does and does not show.** It was made before the grader
+marked the sources as changed (the build-cache rule above) and before `--full`
+existed. It holds for each case as run: within it, every case ended on its
+reference fix, so the cache held `base_commit` code when the next case began,
+and every crate a case's patch touches was rebuilt. `RED` covers only the
+tests each case grades. A run of `verify.sh --full` with the corrected grader
+was started and had to be stopped, because the build server was needed for a
+release; **it is still owed**, and this table should be replaced by its
+output before the cases are used.
+
+One whole-suite result exists so far, from the check that found the cache
+flaw: on the starting tree of `points-zero-run`, 239 Rust tests and 191 server
+tests ran; the only red ones were the two parity tests looking for their
+fixture in a deleted tree, which is that flaw and not the case.
+
+Also checked, once:
 
 - **Arm A grades the same.** For `points-zero-run`, `tl-auto-finish-leak` and
   `table-room-stuck` the arm A starting tree with `gold.patch` applied grades
   PASS: the grader needs none of the harness files.
 - **The runner without an agent.** `SET=hard DRY_RUN=1 REPEATS=2` on two
-  cases: both arms prepared, graded FAIL (the bug is still in), summarised.
+  cases: both arms prepared (arm A without the harness files), each tree
+  graded FAIL on exactly its `fail_to_pass` tests (the bug is still in),
+  `results.csv` and `results.md` written with one row per run.
 
 ## Cases
 

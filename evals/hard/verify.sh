@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify.sh [--write-p2p] [case_id ...]
+# verify.sh [--write-p2p] [--full] [case_id ...]
 #
 # Checks every case (or the ones named) with the real grader, in scratch
 # trees outside the checkout:
@@ -12,12 +12,19 @@
 #      names no file, directory or identifier of the reference fix
 # --write-p2p rewrites each case's pass_to_pass.txt from the two runs: every
 # test that passed on both trees, less the fail_to_pass ones.
+# --full runs every test of the workspace and of the server on the starting
+# tree, not only the case's, so RED covers the whole suite: what an agent sees
+# when it runs scripts/check.sh --skip-browser before touching anything.
 # Exit status 0 only when every case is OK.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 write_p2p=0
-if [ "${1:-}" = --write-p2p ]; then write_p2p=1; shift; fi
+full=0
+while [ "${1:-}" = --write-p2p ] || [ "${1:-}" = --full ]; do
+  if [ "$1" = --full ]; then full=1; else write_p2p=1; fi
+  shift
+done
 mkdir -p "$HARD_SCRATCH"
 scratch="$(mktemp -d "$HARD_SCRATCH/verify.XXXXXX")"
 cleanup() { [ "${KEEP_LOGS:-0}" = 1 ] || rm -rf "$scratch"; }
@@ -56,7 +63,7 @@ leaks() {
   done < <(grep '^+++ [ab]/' "$case/gold.patch" | sed 's|^+++ [ab]/||')
 }
 
-printf '%-27s %-10s %-9s %-5s %-10s %-9s %-5s %5s  %s\n' CASE "START:P2P" "START:F2P" RED "GOLD:all" "GOLD=BASE" LEAKS SECS RESULT
+printf '%-27s %-10s %-9s %-7s %-10s %-9s %-5s %5s  %s\n' CASE "START:P2P" "START:F2P" RED "GOLD:all" "GOLD=BASE" LEAKS SECS RESULT
 failed=0
 for id in "${cases[@]}"; do
   case="$(case_dir "$id")" || exit 2
@@ -74,7 +81,7 @@ for id in "${cases[@]}"; do
     leak="$(wc -l < "$w/leaks.txt" | tr -d ' ')"
     cp -a "$w/B" "$w/gold"
     # 1. The starting tree.
-    GRADE_RESULTS="$w/start.tsv" "$HARD_DIR/grade.sh" "$id" "$w/B" > "$w/start.out" 2>&1
+    GRADE_FULL="$full" GRADE_RESULTS="$w/start.tsv" "$HARD_DIR/grade.sh" "$id" "$w/B" > "$w/start.out" 2>&1
     start_status=$?
     # 2. With the reference fix.
     base="$(yaml_scalar "$task" base_commit)"
@@ -107,7 +114,7 @@ for id in "${cases[@]}"; do
         [ "$gold_status" -eq 0 ] || note="${note:+$note; }grade.sh on the fixed tree exited $gold_status, not 0"
         [ "${#p2p[@]}" -gt 0 ] || note="${note:+$note; }no pass_to_pass tests"
         [ "$a" = "${#p2p[@]}/${#p2p[@]}" ] && [ "$b" = "${#f2p[@]}/${#f2p[@]}" ] && [ "${#f2p[@]}" -gt 0 ] || note="${note:+$note; }test lists"
-        [ "$red" = 0 ] || note="${note:+$note; }$red existing test(s) red on the starting tree"
+        [ "$red" = 0 ] || note="${note:+$note; }$red existing test(s) red on the starting tree: $(awk -F '\t' '$2 != "ok" { print $1 }' "$w/start.tsv" | grep -vxF -f <(printf '%s\n' "${f2p[@]}") | head -5 | tr '\n' ';')"
       fi
     fi
     [ "$d" = yes ] || note="${note:+$note; }the fixed tree is not base_commit"
@@ -116,7 +123,8 @@ for id in "${cases[@]}"; do
 
   result="OK"
   if [ -n "$note" ]; then result="BROKEN ($note)"; failed=$((failed + 1)); fi
-  printf '%-27s %-10s %-9s %-5s %-10s %-9s %-5s %5s  %s\n' "$id" "$a" "$b" "$red" "$c" "$d" "$leak" "$((SECONDS - start))" "$result"
+  [ "$full" -eq 0 ] || [ ! -s "$w/start.tsv" ] || red="$red/$(wc -l < "$w/start.tsv" | tr -d ' ')"
+  printf '%-27s %-10s %-9s %-7s %-10s %-9s %-5s %5s  %s\n' "$id" "$a" "$b" "$red" "$c" "$d" "$leak" "$((SECONDS - start))" "$result"
   [ "${KEEP_LOGS:-0}" = 1 ] || rm -rf "$w/A" "$w/B" "$w/gold" "$w/base"
 done
 

@@ -13,6 +13,9 @@
 # was, and keep the copy out of /tmp (see lib.sh).
 #
 # GRADE_RESULTS=<file>  also write every test's status there ("id<TAB>status")
+# GRADE_FULL=1          run every test of the workspace and of the server, not
+#                       only the case's (verify.sh --full: does any existing
+#                       test give the bug away?). Slow.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -41,8 +44,18 @@ write_tree "$case" "$tmp/start" B 2>"$tmp/err" || fail "the starting tree could 
 restore_visible "$tmp/start" "$work" 2>"$tmp/err" || fail "the existing tests could not be restored: $(cat "$tmp/err")"
 install_hidden "$case" "$work" 2>"$tmp/err" || fail "the hidden tests could not be installed: $(cat "$tmp/err")"
 rm -rf "$tmp/start"
+fresh_sources "$work"
 
 cargo_args="$(yaml_scalar "$task" cargo_test)"
+vitest_files="$(yaml_scalar "$task" vitest)"
+server=0
+[ -z "$vitest_files" ] || server=1
+if [ "${GRADE_FULL:-0}" = 1 ]; then
+  cargo_args="--workspace"
+  vitest_files=""   # no file named: vitest runs them all
+  server=1
+fi
+
 if [ -n "$cargo_args" ]; then
   # shellcheck disable=SC2086
   run_rust "$work" "$tmp/cargo.log" $cargo_args
@@ -54,8 +67,7 @@ if [ -n "$cargo_args" ]; then
   rust_results "$tmp/cargo.log" >> "$results"
 fi
 
-vitest_files="$(yaml_scalar "$task" vitest)"
-if [ -n "$vitest_files" ]; then
+if [ "$server" -eq 1 ]; then
   # shellcheck disable=SC2086
   run_vitest "$work" "$tmp/vitest.log" "$tmp/vitest.json" $vitest_files
   status=$?

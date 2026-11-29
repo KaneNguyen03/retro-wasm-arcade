@@ -63,6 +63,9 @@ fi
 # browser check takes 15 to 45 minutes and only one may run on this machine.
 MACHINE_NOTE='Note on this machine: do not start a browser check here (no headless browser, nothing under tools/harness, and never scripts/check.sh without --skip-browser): only one may run at a time and another job has it. If this repository has a scripts/check.sh, run it only as `scripts/check.sh --skip-browser`.'
 export CARGO_TARGET_DIR_GRADE="$STORE/_grade-target"
+# The hard set's grader has its own build cache (evals/hard/lib.sh), shared
+# with verify.sh: no cold build per store.
+[ "$SET" = hard ] && CARGO_TARGET_DIR_GRADE="$HOME/.cache/arcade-hard-eval/target"
 
 cases=("$@")
 if [ ${#cases[@]} -eq 0 ]; then
@@ -77,7 +80,9 @@ echo "store=$STORE set=$SET model=$MODEL overlay=$overlay_sha arms=$ARMS cases=$
 # build and no run sees another run's code.
 if [ "$SET" = hard ] && [ ! -d "$WARM" ]; then
   # Built at the path the runs use. The workspace's own crates are removed:
-  # every run compiles its own code. Also installs the server's packages.
+  # every run compiles its own code (cargo goes by file times, and would
+  # otherwise link a run against the tree this cache was built from). Also
+  # installs the server's packages.
   ( source "$golden/lib.sh" && ensure_node_modules ) || { echo "npm ci for the server failed" >&2; exit 1; }
   rm -rf "$(dirname "$WORK")"
   "$golden/prepare.sh" "${cases[0]}" "$WORK" >/dev/null || exit 1
@@ -85,6 +90,9 @@ if [ "$SET" = hard ] && [ ! -d "$WARM" ]; then
     cargo build -q -p cards-wasm --target wasm32-unknown-unknown --profile rules &&
     for t in "" "--target wasm32-unknown-unknown"; do for pr in dev rules; do
       cargo clean -q $t --profile $pr -p retro-wasm-arcade -p cards -p cards-wasm 2>/dev/null || true; done; done ) || exit 1
+  if find "$WORK/target" -maxdepth 6 \( -iname '*cards*' -o -iname '*retro*wasm*arcade*' \) | grep -q .; then
+    echo "the dependency cache still holds builds of this workspace's crates" >&2; exit 1
+  fi
   mkdir -p "$(dirname "$WARM")" && mv "$WORK/target" "$WARM" && rm -rf "$(dirname "$WORK")"
 fi
 if [ "$SET" = golden ] && [ ! -d "$WARM" ]; then
