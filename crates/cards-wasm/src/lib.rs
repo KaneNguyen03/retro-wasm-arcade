@@ -17,7 +17,8 @@
 //!
 //! Refusal codes (negative returns): 1 hand over, 2 not your turn, 3 not in
 //! hand, 4 not a combination, 5 must include the lowest card, 6 does not
-//! beat, 7 cannot pass the lead, 9 no such table, 10 bad input.
+//! beat, 7 cannot pass the lead, 8 no going out on 2s (a host option), 9
+//! no such table, 10 bad input.
 
 pub mod poker;
 
@@ -28,7 +29,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `rules.ts` checks it.
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
@@ -47,6 +48,7 @@ fn refusal_code(r: Refusal) -> i32 {
         Refusal::MustInclude(_) => 5,
         Refusal::DoesNotBeat => 6,
         Refusal::CannotPassLead => 7,
+        Refusal::NoFinishOnTwos => 8,
     }
 }
 
@@ -107,10 +109,13 @@ fn set_out(s: String) -> u32 {
 /// is a mask of the seats dealt in (bit s for seat s; fewer than two bits,
 /// such as 0, means all four): a host may leave seats empty, and Tiến lên is
 /// then played by two or three (`Table::deal_seated`). Online rules
-/// (`Rules::default()`): an outright win ends the hand at once.
-pub fn new_table(seed: u64, starter: i32, seated: u32) -> Table {
+/// (`Rules::default()`: an outright win ends the hand at once) with the
+/// host's options `rules` (`Rules::bits`); `None` for options that mean
+/// nothing.
+pub fn new_table(seed: u64, starter: i32, seated: u32, rules: u32) -> Option<Table> {
     let starter = (0..SEATS as i32).contains(&starter).then_some(starter as u8);
-    Table::deal_seated(seed, starter, core::array::from_fn(|s| seated & (1 << s) != 0), Rules::default())
+    let rules = Rules::default().with_bits(rules)?;
+    Some(Table::deal_seated(seed, starter, core::array::from_fn(|s| seated & (1 << s) != 0), rules))
 }
 
 /// A move from the host: -1 is a pass, else a card mask.
@@ -150,6 +155,7 @@ fn instant_name(i: Instant) -> &'static str {
     match i {
         Instant::FourThrees => "four_threes",
         Instant::SixPairs => "six_pairs",
+        Instant::OneColour => "one_colour",
         Instant::FivePairs => "five_pairs",
         Instant::FourTwos => "four_twos",
         Instant::Dragon => "dragon",
@@ -210,6 +216,23 @@ pub fn view_json(t: &Table) -> String {
         Some(s) => list(&mut o, s.units.iter()),
         None => o.push_str("null"),
     }
+    let _ = write!(o, ",\"rules\":{},\"cong\":", t.rules.bits());
+    list(&mut o, t.cong);
+    o.push_str(",\"stuck\":");
+    list(&mut o, t.stuck);
+    let _ = write!(o, ",\"spadeOut\":{},\"breakdown\":", t.spade_out);
+    match t.breakdown() {
+        Some(b) => {
+            o.push_str("{\"places\":");
+            list(&mut o, b.places);
+            o.push_str(",\"chops\":");
+            list(&mut o, b.chops);
+            o.push_str(",\"leftovers\":");
+            list(&mut o, b.leftovers);
+            let _ = write!(o, ",\"doubled\":{}}}", b.doubled);
+        }
+        None => o.push_str("null"),
+    }
     o.push('}');
     o
 }
@@ -247,7 +270,11 @@ pub fn seat_view_json(v: &SeatView) -> String {
         }
         None => o.push_str(",\"instant\":null"),
     }
-    let _ = write!(o, ",\"over\":{}}}", v.over);
+    let _ = write!(o, ",\"over\":{},\"cong\":", v.over);
+    list(&mut o, v.cong);
+    o.push_str(",\"stuck\":");
+    list(&mut o, v.stuck);
+    o.push('}');
     o
 }
 
@@ -272,10 +299,11 @@ pub extern "C" fn tl_auto(h: u32) -> f64 {
     with_table(h, |t| t.auto_finish(t.turn).map_or(-2.0, |c| c.0 as f64)).unwrap_or(-9.0)
 }
 
-/// Deals a hand (see [`new_table`]) and returns its handle.
+/// Deals a hand (see [`new_table`]) and returns its handle, or
+/// `u32::MAX` for rule options that mean nothing.
 #[no_mangle]
-pub extern "C" fn tl_new(seed_hi: u32, seed_lo: u32, starter: i32, seated: u32) -> u32 {
-    let t = new_table(seed_of(seed_hi, seed_lo), starter, seated);
+pub extern "C" fn tl_new(seed_hi: u32, seed_lo: u32, starter: i32, seated: u32, rules: u32) -> u32 {
+    let Some(t) = new_table(seed_of(seed_hi, seed_lo), starter, seated, rules) else { return u32::MAX };
     TABLES.with(|tables| {
         let mut tables = tables.borrow_mut();
         match tables.iter().position(|s| s.is_none()) {
@@ -381,8 +409,9 @@ mod tests {
 
     #[test]
     fn a_table_deals_refuses_and_applies_through_the_interface() {
-        let h = tl_new(0, 42, -1, 15);
-        let t = new_table(42, -1, 15);
+        assert_eq!(tl_new(0, 42, -1, 15, 96), u32::MAX, "rule options that mean nothing");
+        let h = tl_new(0, 42, -1, 15, Rules::default().bits());
+        let t = new_table(42, -1, 15, Rules::default().bits()).unwrap();
         assert_eq!(view(h), view_json(&t));
         let seat = t.turn;
         let other = (seat + 1) % 4;
@@ -406,9 +435,9 @@ mod tests {
 
     #[test]
     fn handles_are_reused_and_a_hand_plays_to_a_balanced_settlement() {
-        let a = tl_new(0, 1, -1, 0);
+        let a = tl_new(0, 1, -1, 0, 0);
         tl_free(a);
-        let b = tl_new(0, 2, 3, 0b1011);
+        let b = tl_new(0, 2, 3, 0b1011, 0b0101011);
         assert_eq!(a, b);
         let mut n = 0;
         loop {
@@ -446,7 +475,8 @@ pub mod parity {
         h
     }
 
-    /// `hands` hands; for each: the seed, the starter, the bot levels by
+    /// `hands` hands; for each: the seed, the starter, the seats dealt in,
+    /// the host's rule options (`Rules::bits`), the bot levels by
     /// seat, and per move `[seat, move, outcome, probe, probe's verdict,
     /// fnv of the state after, fnv of a seat's view, the auto-finish play
     /// (mask, or -2) before the move]`, where the probe is a random subset of the
@@ -462,9 +492,11 @@ pub mod parity {
             // Most hands at four; some at three or two (seats the host left empty).
             let seated: u32 = [15, 15, 15, 0b0111, 0b1101, 0b0101, 0b1010][k as usize % 7];
             let levels = [(k % 3) as u32, ((k + 1) % 3) as u32, ((k + 2) % 3) as u32, (k % 2) as u32];
-            let mut t = new_table(seed, starter, seated);
+            // The host's rule options: the defaults, then a spread of the 96.
+            let rules = if k % 4 == 0 { Rules::default().bits() } else { ((k * 37) % 96) as u32 };
+            let mut t = new_table(seed, starter, seated, rules).expect("valid rule options");
             let mut probe_rng = Rng::new(seed ^ 0xF00D);
-            let _ = write!(o, "{{\"seed\":\"{seed}\",\"starter\":{starter},\"seated\":{seated},\"levels\":");
+            let _ = write!(o, "{{\"seed\":\"{seed}\",\"starter\":{starter},\"seated\":{seated},\"rules\":{rules},\"levels\":");
             list(&mut o, levels);
             o.push_str(",\"start\":");
             let _ = write!(o, "{}", fnv(&view_json(&t)));
@@ -500,5 +532,5 @@ pub mod parity {
     }
 
     /// Hands in the checked-in fixture.
-    pub const HANDS: u64 = 60;
+    pub const HANDS: u64 = 96;
 }

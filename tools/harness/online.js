@@ -504,6 +504,21 @@ async function tableMove(d) {
   const p = probeOf(await d.state());
   if (!p || p.screen !== "playing" || !p.ready) return false;
   const want = new Set(p.hint || []);
+  const same = (q) => q.cards.every((c, k) => c.sel === want.has(k));
+  // Beating a play, a tap picks a whole play holding the card (tap to
+  // complete) and taps again go through the others.
+  if (!p.lead && want.size > 0) {
+    const first = Math.min(...want);
+    for (let n = 0; n < 24; n++) {
+      const q = probeOf(await d.state());
+      if (!q || !q.ready) return true;
+      if (same(q)) {
+        await d.point(q.play[0], q.play[1], 1);
+        return true;
+      }
+      await d.point(q.cards[first].x, q.cards[first].y, 1);
+    }
+  }
   for (let k = 0; k < p.cards.length; k++) {
     if (p.cards[k].sel !== want.has(k)) {
       await d.point(p.cards[k].x, p.cards[k].y, 1);
@@ -640,9 +655,31 @@ async function runTable(browser, site, api, opts) {
     await a.d.point(pa.points_more[0], pa.points_more[1], 1);
     pb = await until(b, (x) => x.points === 20, 300);
     check("the host's + makes it 20 for everyone", pb.points === 20, String(pb.points));
+    // Rule options: về 3 bích and cóng are on by default; the host makes the
+    // payout "nhất ăn tất" (winner takes all) in the RULES sheet; the friend
+    // reads the same rules (and cannot change them).
+    const WTA = 1 + 2 + 4 + 16 + (1 << 5);
+    check("the default rules: về 3 bích, cóng, bombs in left-overs, one colour, by place", pa.rules === 23 && pb.rules === 23, `${pa.rules} / ${pb.rules}`);
+    await a.d.point(pa.rules_button[0], pa.rules_button[1], 1);
+    pa = await until(a, (x) => x.rules_open, 60);
+    await a.d.point(pa.rule_rows[5][0], pa.rule_rows[5][1], 1);
+    pa = await until(a, (x) => x.rules === WTA, 300);
+    pb = await until(b, (x) => x.rules === WTA, 300);
+    check("the host sets nhất ăn tất in the rules sheet; both pages show it", pa.rules === WTA && pb.rules === WTA, `${pa.rules} / ${pb.rules}`);
+    await a.d.frames(4);
+    await shot(a, "rules", "the host's rules sheet: về 3 bích, cóng, nhất ăn tất");
+    await b.d.point(pb.rules_button[0], pb.rules_button[1], 1);
+    pb = await until(b, (x) => x.rules_open, 60);
+    await b.d.point(pb.rule_rows[0][0], pb.rule_rows[0][1], 1);
+    await b.d.frames(20);
+    pb = probeOf(await b.d.state());
+    check("the friend reads the rules but cannot change them", pb.rules === WTA, String(pb.rules));
+    await shot(b, "rules", "the friend's phone: the same rules, read only");
+    await b.d.point(pb.rules_close[0], pb.rules_close[1], 1);
+    await a.d.point(pa.rules_close[0], pa.rules_close[1], 1);
     await a.d.frames(6);
     await b.d.frames(6);
-    await shot(a, "setup", "the host's waiting room: two players, one Hard bot, an empty seat (+ BOT)");
+    await shot(a, "setup", "the host's waiting room: two players, one Hard bot, an empty seat (+ BOT), the rules line");
     await shot(b, "waiting", "the friend's phone, seated, waiting for the host: bot levels shown");
     // A starts: exactly that setup, three players.
     pa = await until(a, (x) => x.screen === "playing", 600);
@@ -693,15 +730,31 @@ async function runTable(browser, site, api, opts) {
     pb = probeOf(await b.d.state());
     check("the three-player hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place <= 3 && pb.place <= 3 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);
     rec.notes.push(`places: desktop ${pa.place}, phone ${pb.place}`);
+    // The reveal: the same on both pages, every hand left, a settlement
+    // that adds up to nothing, by nhất ăn tất (only 1st collects).
+    const ra = pa.reveal;
+    const rb = pb.reveal;
+    check("the end of the hand shows every seat's cards left, the same on both pages", ra && rb && JSON.stringify(ra.hands) === JSON.stringify(rb.hands) && ra.hands.reduce((x, y) => x + y, 0) > 0, JSON.stringify({ ra, rb }));
+    if (ra) {
+      const sum = ra.units.reduce((x, y) => x + y, 0);
+      const winners = ra.places.filter((u) => u > 0).length;
+      const each = ra.places.filter((u) => u < 0);
+      const k = ra.doubled ? 2 : 1;
+      const wta = each.every((u, i) => u === -2 * k || u === -4 * k);
+      check("the settlement adds up to zero; nhất ăn tất: only 1st collects, 2 a player (4 if cóng, x2 on the 3 of spades)", sum === 0 && winners === 1 && wta, JSON.stringify(ra));
+      rec.notes.push(`settlement ${JSON.stringify(ra.units)} (places ${JSON.stringify(ra.places)}, cóng ${JSON.stringify(ra.cong)}, doubled ${ra.doubled})`);
+    }
+    check("the session scoreboard is sent with the results", pa.tally >= 3, String(pa.tally));
     // The results stay 15 s (real time) unless everyone presses PLAY AGAIN,
     // and a slow software-rendered page may need most of that for its
     // screenshots: the phone presses first (its seat is kept), then the
     // desktop is shot and presses, then the phone is shot.
+    // Both reveals first (the results stay 15 s unless both press PLAY AGAIN).
+    await Promise.all([a.d.frames(4), b.d.frames(4)]);
+    await shot(b, "results", "end of the hand on the phone: every hand face up, the settlement, the session");
     await b.d.point(pb.again[0], pb.again[1], 1);
-    await a.d.frames(4);
-    await shot(a, "results", "end of the hand: who won, units (practice: no coins)");
+    await shot(a, "results", "end of the hand: every hand face up at the seats, the settlement (places, chops, left-overs, cóng), the session");
     await a.d.point(pa.again[0], pa.again[1], 1);
-    await shot(b, "results", "end of the hand on the phone (PLAY AGAIN pressed)");
     pa = await until(a, (x) => x.screen === "playing" && x.hand === 2, 600);
     pb = await until(b, (x) => x.screen === "playing" && x.hand === 2, 600);
     check("a player who has a name is not asked again", (await a.page.$("#arcade-name-sheet")) === null && (await b.page.$("#arcade-name-sheet")) === null, "a name sheet is open");
@@ -720,15 +773,17 @@ async function runTable(browser, site, api, opts) {
       return out;
     };
     const leaks = [];
-    const TOP = "autoFinish,practice,code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand".split(",");
-    const HAND = "auto,seated,finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal".split(",");
+    const TOP = "autoFinish,practice,code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand,rules,handRules,tally".split(",");
+    const HAND = "auto,seated,finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal,cong,stuck".split(",");
     for (const [p, q] of [
       [a, b],
       [b, a],
     ]) {
       const theirs = mines(q);
       for (const f of p.frames) {
-        if (/"seed"|"hands"|"deck"/.test(f)) leaks.push(`${p.viewport.name} got a seed, hands or deck field`);
+        if (/"seed"|"deck"/.test(f)) leaks.push(`${p.viewport.name} got a seed or deck field`);
+        // Every hand is shown only once the hand is over (the results).
+        if (/"hands"/.test(f) && !/"phase":"results"/.test(f)) leaks.push(`${p.viewport.name} got hands before the hand was over`);
         let msg;
         try {
           msg = JSON.parse(f);
@@ -743,6 +798,7 @@ async function runTable(browser, site, api, opts) {
           const extraHand = Object.keys(msg.hand).filter((k) => !HAND.includes(k));
           if (extraHand.length) leaks.push(`unexpected hand fields: ${extraHand.join(",")}`);
           // This page's own cards are never the other page's cards.
+          if (msg.result) leaks.push(`${p.viewport.name} got a result while a hand was in play`);
           const m = String(msg.hand.mine);
           if (msg.hand.mine && theirs.has(m)) leaks.push(`${p.viewport.name} was sent the other player's hand ${m}`);
         }

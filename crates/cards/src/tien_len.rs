@@ -89,7 +89,16 @@ pub fn penalty(cards: CardSet, combo: Combo) -> i32 {
 /// What 2s and bombs left in a hand are worth ("thối"): every 2, then four
 /// of a kinds, then the longest runs of three or more pairs in what is left.
 pub fn leftover(hand: CardSet) -> i32 {
+    leftover_with(hand, true)
+}
+
+/// [`leftover`], counting the bombs only when `bombs` is set (the host
+/// option "count bombs in left-overs"); 2s always count.
+pub fn leftover_with(hand: CardSet, bombs: bool) -> i32 {
     let mut value: i32 = hand.of_rank(Rank::TWO).iter().map(|c| if c.suit().is_red() { 2 } else { 1 }).sum();
+    if !bombs {
+        return value;
+    }
     let mut rest = hand.minus(hand.of_rank(Rank::TWO));
     for r in 0..12u8 {
         if rest.count_rank(Rank(r)) == 4 {
@@ -191,6 +200,9 @@ pub enum Instant {
     FourThrees,
     /// Six pairs of any ranks (four of a kind counts as two pairs).
     SixPairs,
+    /// At least 12 of the 13 cards of one colour: red (♦ ♥) or black (♠ ♣).
+    /// Only when [`Rules::one_colour`] is on.
+    OneColour,
     /// Five pairs of consecutive ranks, no 2s.
     FivePairs,
     /// All four 2s.
@@ -199,8 +211,16 @@ pub enum Instant {
     Dragon,
 }
 
-/// The best outright win in a 13-card hand, if there is one.
+/// The best outright win in a 13-card hand, if there is one (without the
+/// one-colour win; see [`instant_win_with`]).
 pub fn instant_win(hand: CardSet, first_hand: bool) -> Option<Instant> {
+    instant_win_with(hand, first_hand, false)
+}
+
+/// [`instant_win`], with the one-colour win ([`Instant::OneColour`]) when
+/// `one_colour` is set. Best first: dragon, four 2s, five consecutive
+/// pairs, one colour, six pairs, four 3s.
+pub fn instant_win_with(hand: CardSet, first_hand: bool, one_colour: bool) -> Option<Instant> {
     if hand.len() != HAND {
         return None;
     }
@@ -214,6 +234,10 @@ pub fn instant_win(hand: CardSet, first_hand: bool) -> Option<Instant> {
     if (0..=7).any(|s| counts[s..s + 5].iter().all(|&c| c >= 2)) {
         return Some(Instant::FivePairs);
     }
+    let red = hand.iter().filter(|c| c.suit().is_red()).count();
+    if one_colour && (red >= HAND - 1 || red <= 1) {
+        return Some(Instant::OneColour);
+    }
     if counts.iter().map(|&c| c / 2).sum::<u8>() >= 6 {
         return Some(Instant::SixPairs);
     }
@@ -223,7 +247,23 @@ pub fn instant_win(hand: CardSet, first_hand: bool) -> Option<Instant> {
     None
 }
 
-/// Choices a table can be dealt with.
+/// How a finished hand is paid (a host option; `docs/cards.md`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Payout {
+    /// By place: 4th pays 1st 2 units, 3rd pays 2nd 1 (with three, last
+    /// pays 1st 2; with two, 2).
+    ByPlace,
+    /// "Nhất ăn tất": 1st takes [`ALL_UNITS`] from every other player, and
+    /// the others pay each other nothing.
+    WinnerTakesAll,
+    /// Counting cards ("đếm lá"): every other player pays 1st one unit per
+    /// card still in hand.
+    ByCards,
+}
+
+/// Choices a table can be dealt with. `instant_wins` and `play_on` come
+/// from where the hand is played (online or the arcade's practice table);
+/// the others are the host's options in a private room ([`Rules::bits`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Rules {
     /// Check the deal for outright wins.
@@ -232,18 +272,100 @@ pub struct Rules {
     /// arcade's practice table); otherwise the hand ends at once, as at an
     /// online table.
     pub play_on: bool,
+    /// "Về 3 bích": 1st going out with a play that holds the 3♠ doubles
+    /// what 1st collects for places, cóng and left-overs (not chops).
+    pub spade_three: bool,
+    /// "Cóng": when 1st goes out, every player who has not played a card is
+    /// placed at the bottom at once, pays 1st double, and pays left-overs.
+    pub cong: bool,
+    /// Left-overs ("thối") count bombs as well as 2s.
+    pub leftover_bombs: bool,
+    /// "Cấm về bằng heo": no going out with a play of 2s (a single, pair or
+    /// triple of 2s). A player left leading with one 2 is stuck: placed at
+    /// the bottom (above any cóng).
+    pub no_two_finish: bool,
+    /// Twelve or thirteen cards of one colour win outright.
+    pub one_colour: bool,
+    pub payout: Payout,
 }
 
 impl Default for Rules {
-    /// The rules of an online table.
+    /// The rules of an online table, with the host options at their defaults.
     fn default() -> Self {
-        Rules { instant_wins: true, play_on: false }
+        Rules {
+            instant_wins: true,
+            play_on: false,
+            spade_three: true,
+            cong: true,
+            leftover_bombs: true,
+            no_two_finish: false,
+            one_colour: true,
+            payout: Payout::ByPlace,
+        }
     }
 }
 
 impl Rules {
     /// The arcade's practice table against bots.
-    pub const PRACTICE: Rules = Rules { instant_wins: true, play_on: true };
+    pub const PRACTICE: Rules = Rules {
+        instant_wins: true,
+        play_on: true,
+        spade_three: true,
+        cong: true,
+        leftover_bombs: true,
+        no_two_finish: false,
+        one_colour: true,
+        payout: Payout::ByPlace,
+    };
+
+    /// Only the core rules: no outright wins, no options that change play
+    /// or pay beyond places, chops and left-overs of 2s and bombs (tests).
+    pub const BARE: Rules = Rules {
+        instant_wins: false,
+        play_on: false,
+        spade_three: false,
+        cong: false,
+        leftover_bombs: true,
+        no_two_finish: false,
+        one_colour: false,
+        payout: Payout::ByPlace,
+    };
+
+    /// The host options as a number (the wire format of the server and the
+    /// rules wasm): bit 0 về 3 bích, 1 cóng, 2 bombs in left-overs, 3 no
+    /// finish on 2s, 4 one colour; bits 5 and 6 the payout (0 by place, 1
+    /// winner takes all, 2 by cards).
+    pub fn bits(self) -> u32 {
+        let pay = match self.payout {
+            Payout::ByPlace => 0,
+            Payout::WinnerTakesAll => 1,
+            Payout::ByCards => 2,
+        };
+        self.spade_three as u32 | (self.cong as u32) << 1 | (self.leftover_bombs as u32) << 2 | (self.no_two_finish as u32) << 3 | (self.one_colour as u32) << 4 | pay << 5
+    }
+
+    /// These rules with the host options of `bits` (see [`Rules::bits`]);
+    /// `None` for bits that mean nothing (an unknown bit, payout 3).
+    pub fn with_bits(self, bits: u32) -> Option<Rules> {
+        if bits >= 1 << 7 {
+            return None;
+        }
+        let payout = match bits >> 5 {
+            0 => Payout::ByPlace,
+            1 => Payout::WinnerTakesAll,
+            2 => Payout::ByCards,
+            _ => return None,
+        };
+        Some(Rules {
+            spade_three: bits & 1 != 0,
+            cong: bits & 2 != 0,
+            leftover_bombs: bits & 4 != 0,
+            no_two_finish: bits & 8 != 0,
+            one_colour: bits & 16 != 0,
+            payout,
+            ..self
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -268,6 +390,9 @@ pub enum Refusal {
     DoesNotBeat,
     /// The player leads the round and must play something.
     CannotPassLead,
+    /// The play would empty the hand with 2s, and the table forbids it
+    /// ([`Rules::no_two_finish`]).
+    NoFinishOnTwos,
 }
 
 /// The play on top of the current round.
@@ -325,6 +450,40 @@ pub struct Table {
     /// table with empty seats). A seat not dealt in holds no cards, never
     /// has a turn and takes no place.
     pub seated: [bool; SEATS],
+    /// The rules this hand is played and settled by.
+    pub rules: Rules,
+    /// Seats sent to the bottom before the hand ended (cóng, or stuck on a
+    /// 2), in the order they were sent: they take the last places, the last
+    /// one sent highest. Out of play, their cards still in hand.
+    pub bottom: Vec<u8>,
+    /// Cóng: the seat had not played a card when 1st went out.
+    pub cong: [bool; SEATS],
+    /// Stuck: the seat led holding a single 2 under "no finish on 2s".
+    pub stuck: [bool; SEATS],
+    /// 1st went out with a play holding the 3♠ ("về 3 bích").
+    pub spade_out: bool,
+}
+
+/// A finished hand's settlement, piece by piece (for the end-of-hand
+/// screen): what each seat gets (+) or pays (-) for places (or the payout
+/// mode's own payments, cóng included), chops and left-overs. The sum of
+/// the three is [`Game::settlement`].
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Breakdown {
+    pub places: [i32; SEATS],
+    pub chops: [i32; SEATS],
+    pub leftovers: [i32; SEATS],
+    pub cong: [bool; SEATS],
+    pub stuck: [bool; SEATS],
+    /// What 1st collected (places, cóng, left-overs) was doubled for về 3 bích.
+    pub doubled: bool,
+    pub instant: Option<(u8, Instant)>,
+}
+
+impl Breakdown {
+    pub fn total(&self, seat: usize) -> i32 {
+        self.places[seat] + self.chops[seat] + self.leftovers[seat]
+    }
 }
 
 /// What one seat may know of the table: its own hand, and what everyone
@@ -346,6 +505,9 @@ pub struct SeatView {
     pub history: Vec<(u8, Move)>,
     pub instant: Option<(u8, Instant)>,
     pub over: bool,
+    /// Seats placed at the bottom for cóng, and for being stuck on a 2.
+    pub cong: [bool; SEATS],
+    pub stuck: [bool; SEATS],
 }
 
 impl Table {
@@ -393,6 +555,11 @@ impl Table {
             chops: [0; SEATS],
             history: Vec::new(),
             seated,
+            rules,
+            bottom: Vec::new(),
+            cong: [false; SEATS],
+            stuck: [false; SEATS],
+            spade_out: false,
         };
         if rules.instant_wins {
             let first = starter.is_none();
@@ -404,7 +571,7 @@ impl Table {
                 if !seated[s as usize] {
                     continue;
                 }
-                if let Some(w) = instant_win(hands[s as usize], first) {
+                if let Some(w) = instant_win_with(hands[s as usize], first, rules.one_colour) {
                     if best.is_none_or(|(_, b)| w > b) {
                         best = Some((s, w));
                     }
@@ -452,9 +619,9 @@ impl Table {
             .unwrap_or(0)
     }
 
-    /// Placed, or not dealt into this hand.
+    /// Placed, sent to the bottom (cóng, stuck), or not dealt into this hand.
     pub fn is_out(&self, seat: u8) -> bool {
-        !self.seated[seat as usize] || self.finish.contains(&seat)
+        !self.seated[seat as usize] || self.finish.contains(&seat) || self.bottom.contains(&seat)
     }
 
     /// Seats dealt into this hand.
@@ -512,6 +679,7 @@ impl Table {
         }
         match self.trick {
             Some(t) if !beats(combo, t.combo) => Err(Refusal::DoesNotBeat),
+            _ if self.rules.no_two_finish && cards == self.hands[seat as usize] && combo.is_twos() => Err(Refusal::NoFinishOnTwos),
             _ => Ok(()),
         }
     }
@@ -542,11 +710,21 @@ impl Table {
                 if self.hands[seat as usize].is_empty() {
                     self.finish.push(seat);
                     out.finished = Some(self.finish.len() as u8);
-                    let left: Vec<u8> = (0..SEATS as u8).filter(|&s| !self.is_out(s)).collect();
-                    if left.len() == 1 {
-                        self.finish.push(left[0]);
-                        self.trick = None;
-                        self.settle_chain();
+                    if self.finish.len() == 1 {
+                        self.spade_out = cards.contains(Card(0));
+                        if self.rules.cong {
+                            // Cóng: everyone yet to play a card goes to the
+                            // bottom now, the first in turn order highest.
+                            for k in (1..SEATS as u8).rev() {
+                                let o = (seat + k) % SEATS as u8;
+                                if !self.is_out(o) && !self.history.iter().any(|&(s, m)| s == o && matches!(m, Move::Play(_))) {
+                                    self.cong[o as usize] = true;
+                                    self.bottom.push(o);
+                                }
+                            }
+                        }
+                    }
+                    if self.end_if_done() {
                         out.hand_over = true;
                         return Ok(out);
                     }
@@ -567,7 +745,48 @@ impl Table {
                 self.turn = if self.is_out(winner) { self.next_in(winner) } else { winner };
             }
         }
+        if self.send_stuck() {
+            out.hand_over = true;
+        }
         Ok(out)
+    }
+
+    /// Ends the hand when at most one player is still in: that one is
+    /// placed, then the seats stuck on a 2 (the last stuck highest), then
+    /// the cóng seats (the first in turn order after 1st highest): cóng is
+    /// always the bottom, whenever a seat got stuck. True if it ended.
+    fn end_if_done(&mut self) -> bool {
+        let left: Vec<u8> = (0..SEATS as u8).filter(|&s| !self.is_out(s)).collect();
+        if left.len() > 1 {
+            return false;
+        }
+        self.finish.extend(left);
+        let stuck: Vec<u8> = self.bottom.iter().rev().copied().filter(|&s| self.stuck[s as usize]).collect();
+        let cong: Vec<u8> = self.bottom.iter().rev().copied().filter(|&s| self.cong[s as usize]).collect();
+        self.finish.extend(stuck);
+        self.finish.extend(cong);
+        self.trick = None;
+        self.settle_chain();
+        true
+    }
+
+    /// Under "no finish on 2s", a seat that leads holding nothing it may
+    /// play (a single 2) is stuck: sent to the bottom, the lead passing on.
+    /// True if that ended the hand.
+    fn send_stuck(&mut self) -> bool {
+        while self.rules.no_two_finish && !self.is_over() && self.trick.is_none() {
+            let s = self.turn;
+            if plays(self.hands[s as usize]).into_iter().any(|p| self.check(s, Move::Play(p)).is_ok()) {
+                return false;
+            }
+            self.stuck[s as usize] = true;
+            self.bottom.push(s);
+            if self.end_if_done() {
+                return true;
+            }
+            self.turn = self.next_in(s);
+        }
+        false
     }
 
     /// Every move `seat` may make now. Plays are listed once per distinct
@@ -606,6 +825,8 @@ impl Table {
             history: self.history.clone(),
             instant: self.instant,
             over: self.is_over(),
+            cong: self.cong,
+            stuck: self.stuck,
         }
     }
 
@@ -618,6 +839,101 @@ impl Table {
     pub fn auto_finish(&self, seat: u8) -> Option<CardSet> {
         let hand = self.hands[seat as usize];
         (seat == self.turn && self.check(seat, Move::Play(hand)).is_ok()).then_some(hand)
+    }
+
+    /// Tap to complete: every play `seat` may make now that holds `card`,
+    /// smallest first: plays that are not bombs before bombs, then fewer
+    /// cards, then the lower top card. Cards beside `card` are the lowest
+    /// of their rank (as in [`plays`]), so the choice keeps the higher
+    /// suits in hand. Works on any table the seat may see (it reads only
+    /// the seat's own hand and the play on the table).
+    pub fn completions(&self, seat: u8, card: Card) -> Vec<CardSet> {
+        let hand = self.hands[seat as usize];
+        let mut out: Vec<CardSet> = Vec::new();
+        if !hand.contains(card) || self.is_over() {
+            return out;
+        }
+        for p in plays(hand) {
+            let q = if p.contains(card) {
+                p
+            } else {
+                // The same play with `card` in place of the highest card of
+                // its rank (a straight's one, a run of pairs' upper one).
+                match p.of_rank(card.rank()).highest() {
+                    Some(h) => p.without(h).with(card),
+                    None => continue,
+                }
+            };
+            if !out.contains(&q) && classify(q).is_some() && self.check(seat, Move::Play(q)).is_ok() {
+                out.push(q);
+            }
+        }
+        out.sort_by_key(|&q| {
+            let c = classify(q).expect("checked");
+            (c.is_bomb(), q.len(), c.top)
+        });
+        out
+    }
+
+    /// The settlement of a finished hand, piece by piece; `None` until then.
+    pub fn breakdown(&self) -> Option<Breakdown> {
+        if !self.is_over() {
+            return None;
+        }
+        let mut b = Breakdown { cong: self.cong, stuck: self.stuck, instant: self.instant, ..Breakdown::default() };
+        let pay = |into: &mut [i32; SEATS], from: u8, to: u8, n: i32| {
+            into[from as usize] -= n;
+            into[to as usize] += n;
+        };
+        let f = &self.finish;
+        let w = f[0];
+        let losers = || f[1..].iter().copied();
+        if let Some((w, _)) = self.instant {
+            // An outright win: what a loser holding all 13 cards would pay.
+            let each = match self.rules.payout {
+                Payout::ByCards => HAND as i32,
+                _ => INSTANT_UNITS,
+            };
+            for o in (0..SEATS as u8).filter(|&o| o != w && self.seated[o as usize]) {
+                pay(&mut b.places, o, w, each);
+            }
+            return Some(b);
+        }
+        let x = if self.rules.spade_three && self.spade_out { 2 } else { 1 };
+        b.doubled = x == 2;
+        let double = |s: u8| if self.cong[s as usize] { 2 } else { 1 };
+        let last = f[f.len() - 1];
+        match self.rules.payout {
+            Payout::ByPlace => {
+                for o in losers().filter(|&o| self.cong[o as usize]) {
+                    pay(&mut b.places, o, w, 2 * PLACE_UNITS[0] * x);
+                }
+                if !self.cong[last as usize] {
+                    pay(&mut b.places, last, w, PLACE_UNITS[0] * x);
+                }
+                if f.len() == SEATS && !self.cong[f[2] as usize] {
+                    pay(&mut b.places, f[2], f[1], PLACE_UNITS[1]);
+                }
+            }
+            Payout::WinnerTakesAll => {
+                for o in losers() {
+                    pay(&mut b.places, o, w, ALL_UNITS * double(o) * x);
+                }
+            }
+            Payout::ByCards => {
+                for o in losers() {
+                    pay(&mut b.places, o, w, self.hands[o as usize].len() as i32 * double(o) * x);
+                }
+            }
+        }
+        b.chops = self.chops;
+        for o in losers().filter(|&o| o == last || self.cong[o as usize]) {
+            let left = leftover_with(self.hands[o as usize], self.rules.leftover_bombs);
+            if left > 0 {
+                pay(&mut b.leftovers, o, w, left * x);
+            }
+        }
+        Some(b)
     }
 
     fn settle_chain(&mut self) {
@@ -635,8 +951,10 @@ impl Table {
     /// holds what.
     pub fn unseen(&self, seat: u8) -> CardSet {
         if self.players() == SEATS {
+            // Every other hand not shown (a cóng or stuck seat's cards are
+            // out of play but still unknown: no bot may tell them apart).
             return (0..SEATS as u8)
-                .filter(|&s| s != seat && !self.is_out(s))
+                .filter(|&s| s != seat && !self.finish.contains(&s))
                 .fold(CardSet::EMPTY, |u, s| u.union(self.hands[s as usize]));
         }
         let seen = (0..SEATS as u8)
@@ -652,6 +970,8 @@ impl Table {
 pub const PLACE_UNITS: [i32; SEATS] = [2, 1, -1, -2];
 /// Units each other player pays an outright winner.
 pub const INSTANT_UNITS: i32 = 2;
+/// Units each other player pays 1st in "nhất ăn tất" (a cóng player twice).
+pub const ALL_UNITS: i32 = 2;
 
 impl Game for Table {
     type Move = Move;
@@ -686,34 +1006,19 @@ impl Game for Table {
         self.hands[seat as usize]
     }
 
-    /// Places ([`PLACE_UNITS`]), chops (the last one chopped in a round
-    /// pays the chopper the [`penalty`] of everything chopped in it), and
-    /// left-overs (last place pays 1st the [`leftover`] value of the 2s and
-    /// bombs still in hand). An outright winner instead takes
-    /// [`INSTANT_UNITS`] from each of the others, and nothing else counts.
+    /// The sum of [`Table::breakdown`]: places (or the payout mode's own
+    /// payments, cóng doubled), chops (the last one chopped in a round pays
+    /// the chopper the [`penalty`] of everything chopped in it), and
+    /// left-overs (last place, and every cóng player, pays 1st the
+    /// [`leftover`] value of what is still in hand); what 1st collects for
+    /// places and left-overs doubled by về 3 bích. An outright winner
+    /// instead takes [`INSTANT_UNITS`] (13 when paying by cards) from each
+    /// of the others, and nothing else counts.
     fn settlement(&self) -> Option<Settlement> {
-        if !self.is_over() {
-            return None;
-        }
+        let b = self.breakdown()?;
         let mut s = Settlement::new(SEATS);
-        if let Some((w, _)) = self.instant {
-            for other in (0..SEATS as u8).filter(|&o| o != w && self.seated[o as usize]) {
-                s.pay(other, w, INSTANT_UNITS);
-            }
-            return Some(s);
-        }
-        let f = &self.finish;
-        let last = f[f.len() - 1];
-        s.pay(last, f[0], PLACE_UNITS[0]);
-        if f.len() == SEATS {
-            s.pay(f[2], f[1], PLACE_UNITS[1]);
-        }
         for seat in 0..SEATS {
-            s.units[seat] += self.chops[seat];
-        }
-        let left = leftover(self.hands[last as usize]);
-        if left > 0 {
-            s.pay(last, f[0], left);
+            s.units[seat] = b.total(seat);
         }
         Some(s)
     }
@@ -900,12 +1205,12 @@ mod tests {
     }
 
     fn table(hands: [&str; 4], starter: Option<u8>) -> Table {
-        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules { instant_wins: false, play_on: false })
+        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules::BARE)
     }
 
     #[test]
     fn the_three_of_spades_leads_the_first_hand_and_must_be_played() {
-        let t = Table::deal(1, Rules { instant_wins: false, play_on: false });
+        let t = Table::deal(1, Rules::BARE);
         let s = t.turn;
         assert!(t.hands[s as usize].contains(Card(0)), "the holder of 3s leads");
         assert_eq!(t.must_include, Some(Card(0)));
@@ -1112,7 +1417,7 @@ mod tests {
 
     #[test]
     fn auto_finish_plays_only_a_whole_hand_accepted_now() {
-        let r = Rules { instant_wins: false, play_on: false };
+        let r = Rules::BARE;
         // The whole hand is one play that beats the table: go out with it.
         let mut t = Table::new([set("9s 9h"), set("3s 4s 5d"), set("Kd"), set("Ah")], Some(1), r);
         t.apply(1, Move::Play(set("3s"))).unwrap();
@@ -1141,7 +1446,7 @@ mod tests {
         // The security review's case (PR #15, L1): the same view for seat 0,
         // hidden hands that differ (seat 1 holds a quad or not). The answer
         // must not differ, or it would tell seat 0 about seat 1's hand.
-        let r = Rules { instant_wins: false, play_on: false };
+        let r = Rules::BARE;
         let a = Table::new([set("2h As Ad"), set("3s 4s 5c 6d"), set("Kd Kh"), set("6h 7h")], Some(0), r);
         let b = Table::new([set("2h As Ad"), set("9s 9h 9d 9c"), set("Kd Kh"), set("6h 7h")], Some(0), r);
         assert_eq!(a.view(0), b.view(0));
@@ -1153,7 +1458,7 @@ mod tests {
         // Seat 1 is empty (its hand would hold the 3s): the 4d is the lowest
         // card dealt, so seat 2 leads with it. Turns skip seat 1.
         let seated = [true, false, true, true];
-        let mut t = Table::new_seated([set("5s 2h"), set("3s"), set("4d Ks"), set("6c 7c 2s")], seated, None, Rules { instant_wins: false, play_on: false });
+        let mut t = Table::new_seated([set("5s 2h"), set("3s"), set("4d Ks"), set("6c 7c 2s")], seated, None, Rules::BARE);
         assert_eq!(t.hands[1], CardSet::EMPTY, "an empty seat holds no cards");
         assert_eq!((t.turn, t.must_include), (2, Card::parse("4d")));
         t.apply(2, Move::Play(set("4d"))).unwrap();
@@ -1189,6 +1494,207 @@ mod tests {
         assert!(t.settlement().is_none() || t.instant.is_some());
         assert!(Game::may_act(&t, t.turn) || t.is_over());
         assert_eq!(Game::seats(&t), 4);
+    }
+
+    fn with(hands: [&str; 4], starter: Option<u8>, rules: Rules) -> Table {
+        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, rules)
+    }
+
+    fn play(t: &mut Table, seat: u8, cards: &str) -> Outcome {
+        let mv = if cards.is_empty() { Move::Pass } else { Move::Play(set(cards)) };
+        t.apply(seat, mv).unwrap_or_else(|r| panic!("{seat} {cards}: {r:?}"))
+    }
+
+    /// 0 goes out with the 3s (after a 2h nobody beats), then 3, 1, 2.
+    fn spade_three_hand(rules: Rules) -> Table {
+        let mut t = with(["2h 3s", "4s 5s", "6s 7s", "8s 9s"], Some(0), rules);
+        for (s, c) in [(0, "2h"), (1, ""), (2, ""), (3, ""), (0, "3s"), (1, "4s"), (2, "6s"), (3, "8s"), (1, ""), (2, ""), (3, "9s"), (1, ""), (2, ""), (1, "5s")] {
+            play(&mut t, s, c);
+        }
+        assert!(t.is_over());
+        assert_eq!(t.finish, [0, 3, 1, 2]);
+        t
+    }
+
+    #[test]
+    fn going_out_with_the_three_of_spades_doubles_what_first_collects() {
+        let plain = spade_three_hand(Rules::BARE);
+        assert!(plain.spade_out);
+        assert_eq!(plain.settlement().unwrap().units, alloc::vec![2, -1, -2, 1]);
+        let t = spade_three_hand(Rules { spade_three: true, ..Rules::BARE });
+        let b = t.breakdown().unwrap();
+        assert!(b.doubled);
+        // Last pays 1st 2 x 2; 3rd pays 2nd 1, not doubled (not to 1st).
+        assert_eq!(b.places, [4, -1, -4, 1]);
+        assert_eq!(t.settlement().unwrap().units, alloc::vec![4, -1, -4, 1]);
+        // Nhất ăn tất: everyone pays 1st 2, doubled; by cards: 1 card x 2.
+        let all = spade_three_hand(Rules { spade_three: true, payout: Payout::WinnerTakesAll, ..Rules::BARE });
+        assert_eq!(all.settlement().unwrap().units, alloc::vec![12, -4, -4, -4]);
+        let cards = spade_three_hand(Rules { spade_three: true, payout: Payout::ByCards, ..Rules::BARE });
+        assert_eq!(cards.settlement().unwrap().units, alloc::vec![2, 0, -2, 0]);
+        // A first play holding the 3s that is not the last: no doubling.
+        let mut t = with(["3s 4d", "5s", "6s", "7s"], None, Rules { spade_three: true, ..Rules::BARE });
+        play(&mut t, 0, "3s");
+        assert!(!t.spade_out);
+    }
+
+    #[test]
+    fn cong_players_go_to_the_bottom_and_pay_double_and_their_leftovers() {
+        let rules = Rules { cong: true, ..Rules::BARE };
+        // Nobody else played a card: all three are cóng, the hand is over.
+        let mut t = with(["3s 4s", "5s 6s 2c", "7s 8s", "9s 10s"], None, rules);
+        for (s, c) in [(0, "3s"), (1, ""), (2, ""), (3, "")] {
+            play(&mut t, s, c);
+        }
+        let out = play(&mut t, 0, "4s");
+        assert!(out.hand_over);
+        assert_eq!(t.cong, [false, true, true, true]);
+        assert_eq!(t.finish, [0, 1, 2, 3], "the first in turn order highest");
+        let b = t.breakdown().unwrap();
+        assert_eq!(b.places, [12, -4, -4, -4]);
+        assert_eq!(b.leftovers, [1, -1, 0, 0], "a cóng player's 2 is a left-over");
+        assert_eq!(t.settlement().unwrap().units, alloc::vec![13, -5, -4, -4]);
+        // Two cóng: they pay 1st 4 each; 2nd neither pays nor takes.
+        let mut t = with(["3s 4s", "5s 6s", "7s 8s", "9s 10s"], None, rules);
+        for (s, c) in [(0, "3s"), (1, "5s"), (2, ""), (3, ""), (0, ""), (1, "6s")] {
+            play(&mut t, s, c);
+        }
+        assert!(t.is_over(), "only seat 0 left once 2 and 3 are cóng");
+        assert_eq!(t.finish, [1, 0, 2, 3]);
+        assert_eq!(t.settlement().unwrap().units, alloc::vec![0, 8, -4, -4]);
+        // Off: they play on.
+        let mut t = with(["3s 4s", "5s 6s", "7s 8s", "9s 10s"], None, Rules::BARE);
+        for (s, c) in [(0, "3s"), (1, "5s"), (2, ""), (3, ""), (0, ""), (1, "6s")] {
+            play(&mut t, s, c);
+        }
+        assert!(!t.is_over());
+        assert_eq!(t.cong, [false; 4]);
+    }
+
+    #[test]
+    fn leftover_bombs_are_a_host_option() {
+        let hand = set("2s 9s 9h 9d 9c 3h");
+        assert_eq!(leftover_with(hand, true), 5);
+        assert_eq!(leftover_with(hand, false), 1);
+        let rules = Rules { leftover_bombs: false, ..Rules::BARE };
+        let hands = ["3s 4s 2c 9s 9h 9d 9c", "5s", "6s", "8d"];
+        let mut t = with(hands, Some(0), rules);
+        for (s, c) in [(0, "3s"), (1, "5s"), (2, "6s"), (3, "8d")] {
+            play(&mut t, s, c);
+        }
+        assert_eq!(t.finish, [1, 2, 3, 0]);
+        assert_eq!(t.breakdown().unwrap().leftovers, [-1, 1, 0, 0], "the black 2 only");
+        let mut t = with(hands, Some(0), Rules::BARE);
+        for (s, c) in [(0, "3s"), (1, "5s"), (2, "6s"), (3, "8d")] {
+            play(&mut t, s, c);
+        }
+        assert_eq!(t.breakdown().unwrap().leftovers, [-5, 5, 0, 0], "the 2 and the four 9s");
+    }
+
+    #[test]
+    fn no_finish_on_twos_refuses_the_play_and_a_lone_two_is_stuck() {
+        let rules = Rules { no_two_finish: true, ..Rules::BARE };
+        let mut t = with(["4s 2h", "3s 5c", "6s 7s", "Js Qs"], Some(0), rules);
+        for (s, c) in [(0, "4s"), (1, "5c"), (2, "7s"), (3, "Qs")] {
+            play(&mut t, s, c);
+        }
+        assert_eq!(t.check(0, Move::Play(set("2h"))), Err(Refusal::NoFinishOnTwos));
+        assert_eq!(t.legal_moves(0), alloc::vec![Move::Pass], "not offered either");
+        assert!(t.completions(0, Card::parse("2h").unwrap()).is_empty());
+        for (s, c) in [(0, ""), (1, ""), (2, ""), (3, "Js"), (0, ""), (1, ""), (2, "")] {
+            play(&mut t, s, c);
+        }
+        // 3 is out; 0 leads holding only the 2h: stuck, to the bottom.
+        assert!(t.stuck[0]);
+        assert_eq!(t.turn, 1);
+        play(&mut t, 1, "3s");
+        assert!(t.is_over());
+        assert_eq!(t.finish, [3, 1, 2, 0]);
+        // Without the rule the 2 goes out.
+        let mut t = with(["4s 2h", "3s 5c", "6s 7s", "Js Qs"], Some(0), Rules::BARE);
+        for (s, c) in [(0, "4s"), (1, "5c"), (2, "7s"), (3, "Qs"), (0, "2h")] {
+            play(&mut t, s, c);
+        }
+        assert_eq!(t.place(0), Some(1));
+        // Auto-finish (a whole hand in one play) never goes out on 2s.
+        let t = with(["2h 2d", "3s 4s 5c", "Kd Kh", "6h 7h"], Some(0), rules);
+        assert_eq!(t.auto_finish(0), None, "nothing to finish with but 2s");
+        let t = with(["2h 2d", "3s 4s 5c", "Kd Kh", "6h 7h"], Some(0), Rules::BARE);
+        assert_eq!(t.auto_finish(0), Some(set("2h 2d")), "allowed without the rule");
+    }
+
+    #[test]
+    fn a_seat_stuck_before_anyone_is_out_still_ranks_above_cong() {
+        // Code review of PR #17: seat 0 is stuck on its 2 first; seat 3
+        // never plays and is cóng when seat 2 goes out. Cóng is the bottom.
+        let rules = Rules { no_two_finish: true, cong: true, ..Rules::BARE };
+        let mut t = with(["4s 2h", "5c 6c", "8s 9s", "3s Kd Ks Ah"], Some(0), rules);
+        for (s, c) in [(0, "4s"), (1, ""), (2, ""), (3, "")] {
+            play(&mut t, s, c);
+        }
+        assert!(t.stuck[0]);
+        for (s, c) in [(1, "5c"), (2, "8s"), (3, ""), (1, ""), (2, "9s")] {
+            play(&mut t, s, c);
+        }
+        assert!(t.is_over());
+        assert!(t.cong[3]);
+        assert_eq!(t.finish, [2, 1, 0, 3]);
+        // Cóng pays 1st 4; the stuck seat, 3rd, pays 2nd 1; no left-overs.
+        assert_eq!(t.settlement().unwrap().units, alloc::vec![-1, 1, 4, -4]);
+    }
+
+    #[test]
+    fn twelve_cards_of_one_colour_win_outright_when_on() {
+        let red = set("3h 3d 5h 6d 7d 8d 9h 10h Jd Qd Kh Ah 3s");
+        assert_eq!(instant_win_with(red, false, true), Some(Instant::OneColour));
+        assert_eq!(instant_win_with(red, false, false), None);
+        let eleven = set("3h 4h 5h 6d 7d 8d 9h 10h Jd Qd Kh 3s 4c");
+        assert_eq!(instant_win_with(eleven, false, true), None);
+        // Five pairs ranks above one colour; one colour above six pairs.
+        let both = set("3h 3d 4h 4d 5h 5d 6h 6d 7h 7d 9h Jd Ks");
+        assert_eq!(instant_win_with(both, false, true), Some(Instant::FivePairs));
+        assert!(Instant::OneColour > Instant::SixPairs && Instant::OneColour < Instant::FivePairs);
+    }
+
+    #[test]
+    fn rule_bits_round_trip_and_bad_bits_are_refused() {
+        for bits in 0..96u32 {
+            let r = Rules::default().with_bits(bits).unwrap();
+            assert_eq!(r.bits(), bits);
+            assert!(r.instant_wins && !r.play_on, "context rules are kept");
+        }
+        assert_eq!(Rules::default().with_bits(96), None);
+        assert_eq!(Rules::default().with_bits(128), None);
+        assert_eq!(Rules::default().bits(), 0b10111);
+    }
+
+    #[test]
+    fn tap_to_complete_finds_the_smallest_play_holding_the_card() {
+        let mut t = with(["3s 4s 5s 9d", "4h 5d 6c 9s 9h 9c 9d Kd", "Js", "Qs"], Some(0), Rules::BARE);
+        let mut t = {
+            t.hands[0] = set("3s 4s 5s 9s");
+            t.hands[1] = set("4h 5d 6c 7c 8h 8c Kd 2d");
+            t
+        };
+        play(&mut t, 0, "3s 4s 5s");
+        let c = |s: &str| Card::parse(s).unwrap();
+        for tap in ["4h", "5d", "6c"] {
+            assert_eq!(t.completions(1, c(tap))[0], set("4h 5d 6c"), "tap {tap}");
+        }
+        // Again: the next play holding the card (a higher straight).
+        assert_eq!(t.completions(1, c("6c"))[1], set("5d 6c 7c"));
+        assert!(t.completions(1, c("Kd")).is_empty(), "nothing beats with it");
+        assert!(t.completions(2, c("Js")).is_empty(), "not that seat's turn");
+        // A 2 on the table: tapping any card of a bomb gives the bomb.
+        let mut t = with(["2h 3d", "9s 9h 9d 9c 4c", "6s", "7s"], Some(0), Rules::BARE);
+        play(&mut t, 0, "2h");
+        assert_eq!(t.completions(1, c("9d")), alloc::vec![set("9s 9h 9d 9c")]);
+        // Leading: the single first, then pairs, straights...
+        let t = with(["5s 5h 6d 7c", "3s", "4s", "8s"], Some(0), Rules::BARE);
+        let all = t.completions(0, c("5h"));
+        assert_eq!(all[0], set("5h"));
+        assert_eq!(all[1], set("5s 5h"));
+        assert!(all.contains(&set("5h 6d 7c")));
     }
 
     #[test]

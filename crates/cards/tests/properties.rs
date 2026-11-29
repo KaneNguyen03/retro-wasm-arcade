@@ -14,7 +14,7 @@
 
 use cards::bot::{self, Level};
 use cards::card::FULL_DECK;
-use cards::tien_len::{Kind, Move, Refusal, Rules, Table, SEATS};
+use cards::tien_len::{leftover_with, Kind, Move, Payout, Refusal, Rules, Table, SEATS};
 use cards::{Card, CardSet, Game, Rng};
 
 /// (kind, number of ranks, top card) by the oracle.
@@ -88,6 +88,10 @@ fn oracle_legal(t: &Table, seat: u8, mv: Move) -> bool {
             }
             let Some(shape) = oracle_shape(cards) else { return false };
             if t.must_include.is_some_and(|c| !cards.contains(c)) {
+                return false;
+            }
+            // No going out with a single, pair or triple of 2s, when forbidden.
+            if t.rules.no_two_finish && cards == t.hands[seat as usize] && cards.len() <= 3 && cards.iter().all(|c| c.0 / 4 == 12) {
                 return false;
             }
             match t.trick {
@@ -187,7 +191,7 @@ fn check_invariants(t: &Table) {
 fn offered_moves_are_accepted_and_refusals_agree_with_the_oracle() {
     let mut checked = 0u32;
     for seed in 0..1500u64 {
-        let rules = Rules { instant_wins: seed % 3 != 0, play_on: seed % 2 == 0 };
+        let rules = Rules { instant_wins: seed % 3 != 0, play_on: seed % 2 == 0, ..Rules::BARE };
         let mut t = Table::deal(seed, rules);
         let mut rng = Rng::new(seed ^ 0xC0FFEE);
         let mut moves = 0;
@@ -284,7 +288,7 @@ fn every_bot_level_finishes_every_hand_legally() {
 fn the_deal_spreads_the_three_of_spades_evenly() {
     let mut first = [0u32; 4];
     for seed in 0..4000u64 {
-        let t = Table::deal(seed, Rules { instant_wins: false, play_on: false });
+        let t = Table::deal(seed, Rules::BARE);
         first[t.turn as usize] += 1;
         assert!(t.hands[t.turn as usize].contains(Card(0)));
     }
@@ -333,7 +337,7 @@ fn two_and_three_player_hands_play_to_a_balanced_end() {
         let seated = masks[seed as usize % masks.len()];
         let players = seated.iter().filter(|&&x| x).count();
         let starter = if seed % 3 == 0 { None } else { Some((seed % 4) as u8) };
-        let rules = Rules { instant_wins: seed % 5 != 0, play_on: false };
+        let rules = Rules { instant_wins: seed % 5 != 0, ..Rules::BARE };
         let mut t = Table::deal_seated(seed, starter, seated, rules);
         let full = Table::deal(seed, rules);
         for s in 0..SEATS {
@@ -394,7 +398,7 @@ fn auto_finish_is_the_whole_hand_when_legal() {
     let mut found = 0;
     for seed in 0..1500u64 {
         let seated = if seed % 3 == 0 { [true, true, true, false] } else { [true; SEATS] };
-        let mut t = Table::deal_seated(seed, None, seated, Rules { instant_wins: false, play_on: false });
+        let mut t = Table::deal_seated(seed, None, seated, Rules::BARE);
         let mut rng = Rng::new(seed ^ 0xA070);
         let mut n = 0;
         while !t.is_over() {
@@ -418,4 +422,126 @@ fn auto_finish_is_the_whole_hand_when_legal() {
         }
     }
     assert!(found > 500, "{found} whole-hand finishes seen");
+}
+
+/// The settlement of a finished hand worked out again from the docs'
+/// description (docs/cards.md, "Settlement"), payment by payment, written
+/// apart from the engine's `breakdown`.
+fn oracle_settlement(t: &Table) -> Vec<i32> {
+    let mut u = vec![0i32; SEATS];
+    let mut pay = |from: u8, to: u8, n: i32| {
+        u[from as usize] -= n;
+        u[to as usize] += n;
+    };
+    let r = t.rules;
+    if let Some((w, _)) = t.instant {
+        let each = if r.payout == Payout::ByCards { 13 } else { 2 };
+        for o in 0..SEATS as u8 {
+            if o != w && t.seated[o as usize] {
+                pay(o, w, each);
+            }
+        }
+        return u;
+    }
+    let f = &t.finish;
+    let (w, last) = (f[0], *f.last().unwrap());
+    let x = if r.spade_three && t.spade_out { 2 } else { 1 };
+    for (i, &o) in f.iter().enumerate().skip(1) {
+        let cong = t.cong[o as usize];
+        let k = if cong { 2 } else { 1 };
+        match r.payout {
+            Payout::ByPlace => {
+                if cong {
+                    pay(o, w, 4 * x);
+                } else if o == last {
+                    pay(o, w, 2 * x);
+                } else if f.len() == 4 && i == 2 {
+                    pay(o, f[1], 1);
+                }
+            }
+            Payout::WinnerTakesAll => pay(o, w, 2 * k * x),
+            Payout::ByCards => pay(o, w, t.hands[o as usize].len() as i32 * k * x),
+        }
+        if o == last || cong {
+            pay(o, w, leftover_with(t.hands[o as usize], r.leftover_bombs) * x);
+        }
+    }
+    for s in 0..SEATS {
+        u[s] += t.chops[s];
+    }
+    u
+}
+
+/// Every combination of the host's rule options (all 96), over many seeded
+/// hands at four, three and two seats, first hands and later ones: offered
+/// moves agree with the oracle (no finish on 2s included), every hand ends
+/// with everyone dealt in ranked once, cóng and stuck players are at the
+/// bottom, and the settlement balances and matches the oracle's.
+#[test]
+fn every_rule_option_combination_settles_to_a_balanced_end() {
+    let masks: [[bool; SEATS]; 4] = [[true; SEATS], [true; SEATS], [true, true, true, false], [false, true, false, true]];
+    let (mut congs, mut stucks, mut doubled) = (0, 0, 0);
+    for bits in 0..96u32 {
+        for k in 0..24u64 {
+            let seed = bits as u64 * 1000 + k;
+            let seated = masks[k as usize % masks.len()];
+            let base = Rules { instant_wins: k % 4 != 0, play_on: k % 5 == 0, ..Rules::default() };
+            let rules = base.with_bits(bits).unwrap();
+            let starter = if k % 3 == 0 { None } else { Some((k % 4) as u8) };
+            let mut t = Table::deal_seated(seed, starter, seated, rules);
+            let mut rng = Rng::new(seed ^ 0x0B75);
+            let mut moves = 0;
+            while !t.is_over() {
+                let seat = t.turn;
+                assert!(!t.is_out(seat) && !t.hands[seat as usize].is_empty(), "bits {bits} seed {seed}");
+                let offered = t.legal_moves(seat);
+                assert!(!offered.is_empty(), "bits {bits} seed {seed}: nothing offered");
+                for &m in &offered {
+                    assert!(oracle_legal(&t, seat, m), "bits {bits} seed {seed}: offered {m:?} is illegal");
+                }
+                for _ in 0..6 {
+                    let mv = Move::Play(candidate(t.hands[seat as usize], &mut rng));
+                    assert_eq!(t.check(seat, mv).is_ok(), oracle_legal(&t, seat, mv), "bits {bits} seed {seed}: {mv:?}");
+                }
+                let mv = if rng.chance(0.3) { offered[rng.below(offered.len())] } else { bot::choose(&t, seat, Level::ALL[rng.below(2)], &mut rng) };
+                t.apply(seat, mv).unwrap();
+                moves += 1;
+                assert!(moves < 400, "bits {bits} seed {seed}: the hand does not end");
+            }
+            let mut f = t.finish.clone();
+            f.sort();
+            assert_eq!(f, (0..4u8).filter(|&s| seated[s as usize]).collect::<Vec<_>>(), "bits {bits} seed {seed}");
+            // Cóng and stuck seats are the last places, cóng below stuck
+            // whatever happened first (docs/cards.md).
+            let n = t.finish.len();
+            let tail: Vec<u8> = t.finish[n - t.bottom.len()..].to_vec();
+            let cong_at = tail.iter().position(|&s| t.cong[s as usize]).unwrap_or(tail.len());
+            assert!(tail[..cong_at].iter().all(|&s| t.stuck[s as usize]) && tail[cong_at..].iter().all(|&s| t.cong[s as usize]), "bits {bits} seed {seed}: {tail:?}");
+            for s in 0..SEATS {
+                if t.cong[s] {
+                    congs += 1;
+                    assert!(rules.cong && t.hands[s].len() == 13, "bits {bits} seed {seed}: cóng with cards played");
+                }
+                if t.stuck[s] {
+                    stucks += 1;
+                    assert!(rules.no_two_finish && t.hands[s].len() == 1 && t.hands[s].iter().all(|c| c.0 / 4 == 12), "bits {bits} seed {seed}");
+                }
+            }
+            if t.spade_out && rules.spade_three && t.instant.is_none() {
+                doubled += 1;
+            }
+            let pay = t.settlement().unwrap();
+            assert!(pay.is_balanced(), "bits {bits} seed {seed}: {pay:?}");
+            assert_eq!(pay.units, oracle_settlement(&t), "bits {bits} seed {seed}: {:?}", t.breakdown());
+            let b = t.breakdown().unwrap();
+            for s in 0..SEATS {
+                assert_eq!(b.total(s), pay.units[s]);
+                if !seated[s] {
+                    assert_eq!(pay.units[s], 0);
+                }
+            }
+        }
+    }
+    // Every rule was seen at work.
+    assert!(congs > 3 && stucks > 0 && doubled > 5, "cóng {congs}, stuck {stucks}, 3s doubled {doubled}");
 }

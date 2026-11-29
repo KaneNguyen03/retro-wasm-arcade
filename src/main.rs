@@ -5,6 +5,7 @@
 //! when it is entered.
 
 mod art;
+mod card_ui;
 mod common;
 mod device;
 mod games;

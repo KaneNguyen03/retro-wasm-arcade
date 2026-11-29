@@ -114,8 +114,15 @@ is over when one player is left. Going out with a 2 or a bomb is allowed.
 1. dragon (sảnh rồng): one card of every rank from 3 to A;
 2. all four 2s (tứ quý heo);
 3. five pairs of consecutive ranks, no 2s (5 đôi thông);
-4. six pairs of any ranks, a four of a kind counting as two (6 đôi);
-5. four 3s (tứ quý 3), in the first hand of a game only.
+4. one colour (đồng màu, a host option, on by default): at least 12 of the
+   13 cards red (♦ ♥), or at least 12 black (♠ ♣); stated this way it is
+   unambiguous (13 of one colour is the same win);
+5. six pairs of any ranks, a four of a kind counting as two (6 đôi);
+6. four 3s (tứ quý 3), in the first hand of a game only.
+
+The first five keep their order from before; one colour sits between five
+pairs and six pairs (it is far rarer than six pairs, about 0.3% of hands
+against a few percent, and rarer kinds rank higher).
 
 Two players with outright wins: the better kind wins; the same kind, the
 first in turn order from the 3♠ (or from the starter in a later hand). At
@@ -185,9 +192,85 @@ security review's case), `auto_finish_is_the_whole_hand_when_legal`
 (property, 1,500 hands), the parity fixture (the answer before each move),
 `server/test/host-bots.test.ts` ("auto-finish") and the client tests.
 
-**Not implemented:** "cóng" (a player with all 13 cards when someone goes
-out), forbidding a finish on 2s, playing a bomb out of turn, the northern
-rules (same suit or colour to follow).
+**Not implemented:** playing a bomb out of turn, the northern rules (same
+suit or colour to follow). Cóng and no finish on 2s are host options now
+(below).
+
+### Tiến lên: host rule options
+
+`Rules` holds, besides where the hand is played (`instant_wins`,
+`play_on`), the options a private room's host chooses before a hand
+(`Rules::bits` is their wire format, 0 to 95; `with_bits` refuses anything
+else). The same engine plays them offline (at their defaults), on the
+server (the rules wasm) and in the tests.
+
+| Option | Vietnamese | Default | What it does |
+| --- | --- | --- | --- |
+| `spade_three` | về 3 bích | on | 1st goes out with a play holding the 3♠: everything 1st collects for places (or the payout mode's payments), cóng and left-overs is doubled; chops are not (they are settled as they happen). "The 3♠ as the very last card played" is read as: the play that empties 1st's hand holds the 3♠ (a single 3♠, or a pair, straight... with it). In a first hand the 3♠ is in the first play, so it only happens in a later hand (online) |
+| `cong` | cóng | on | when 1st goes out, every player who has not played a single card is sent to the bottom at once (the first in turn order after 1st highest), takes no more turns, pays double (by place: 4 units to 1st instead of a place payment; nhất ăn tất and by cards: twice that mode's payment) and pays left-overs on their 2s and bombs; the others play on for the places above |
+| `leftover_bombs` | thối hàng | on | left-overs count bombs (four of a kind, runs of pairs) as well as 2s; off: 2s only |
+| `no_two_finish` | cấm về bằng heo | off | a play of 2s (a single, pair or triple of 2s) that would empty the hand is refused (`NoFinishOnTwos`, wasm code 8); legal moves, the hint, tap to complete, the bots and auto-finish never offer it. A player who leads holding only one 2 (nothing they may play) is stuck: sent to the bottom above any cóng, the lead passing on |
+| `one_colour` | đồng màu tới trắng | on | the one-colour outright win above |
+| `payout` | cách tính | by place | `ByPlace` (as before), `WinnerTakesAll` (nhất ăn tất: 1st takes 2 units from every other player, 4 from a cóng player; places 2 to 4 pay each other nothing), `ByCards` (đếm lá: every other player pays 1st one unit per card left, a cóng player 13 x 2 = 26) |
+
+**Settlement with the options** (`Table::breakdown`, summed by
+`Game::settlement`): places (by the payout mode, cóng doubled), chops (as
+before), left-overs (the last player and every cóng player pay 1st the
+value of what they hold: 2s, and bombs when `leftover_bombs`); what 1st
+collects for places and left-overs doubled by về 3 bích. An outright win
+pays 2 units from each other player (13 when paying by cards, what a full
+hand would pay) and nothing else counts. Every payment is from one seat to
+another, so the units always sum to zero.
+
+Examples (unit tests in `crates/cards/src/tien_len.rs`):
+
+- `going_out_with_the_three_of_spades_doubles_what_first_collects`: seat 0
+  leads 2♥ (nobody beats it), then goes out on the 3♠; the order is 0, 3,
+  1, 2 and seat 2 holds one card. By place +4, −1, −4, +1 (last pays 2 x 2,
+  3rd pays 2nd 1, not doubled); nhất ăn tất +12, −4, −4, −4; by cards +2,
+  0, −2, 0. Without về 3 bích: +2, −1, −2, +1.
+- `cong_players_go_to_the_bottom_and_pay_double_and_their_leftovers`: seat
+  0 goes out with nobody else having played: all three are cóng, the hand
+  ends, each pays 4, and the one holding a black 2 pays 1 more: +13, −5,
+  −4, −4. With two cóng (seats 2 and 3, seat 1 went out first): 0, +8, −4,
+  −4 (2nd neither pays nor takes).
+- `no_finish_on_twos_refuses_the_play_and_a_lone_two_is_stuck`: holding
+  only 2♥ when leading, seat 0 is stuck and placed last.
+- `a_seat_stuck_before_anyone_is_out_still_ranks_above_cong`: seat 0 is
+  stuck before anyone goes out, seat 3 is cóng when seat 2 goes out: the
+  order is 2, 1, 0, 3 (cóng is always the bottom), units −1, +1, +4, −4.
+
+Bots count cards only from what a player could know: a cóng or stuck
+seat's cards are out of play but stay among the unseen cards
+(`Table::unseen`).
+
+Tests: a unit test per option (above, plus `leftover_bombs_are_a_host_option`,
+`twelve_cards_of_one_colour_win_outright_when_on`,
+`rule_bits_round_trip_and_bad_bits_are_refused`); the property test
+`every_rule_option_combination_settles_to_a_balanced_end` (all 96 option
+sets x 24 hands = 2,304 hands at four, three and two seats, first and later
+hands, bots and random offered moves: offered and checked moves agree with
+the oracle, which knows the no-finish-on-2s rule; everyone dealt in is
+ranked once; cóng and stuck seats are the last places; the units sum to
+zero and equal a settlement worked out again from the docs by
+`oracle_settlement`); the parity fixture (96 hands over a spread of the
+option sets, replayed through the server's wasm); the server's
+`test/tl-rules.test.ts`.
+
+### Tap to complete
+
+`Table::completions(seat, card)`: every play the seat may make now that
+holds `card`, smallest first (not bombs before bombs, then fewer cards,
+then the lower top card), the other cards the lowest of their rank. The
+arcade uses it on the player's turn to beat a play: one tap picks the first
+(opponent plays 3-4-5: tapping the 4, 5 or 6 picks 4-5-6); tapping it (or
+another card of it) again picks the next, and after the last, nothing. On
+a 2 a bomb that chops it comes whole whichever of its cards is tapped, and
+glows for a moment when the 2 lands ("A bomb can chop it"). Leading, a tap
+picks or drops one card as before, and holding a card down (0.45 s) picks
+the next combination of two or more cards holding it. It reads only the
+seat's own hand and the play on the table, so the online page runs it on
+its mirror of the table (with the table's rule options).
 
 ### Tiến lên: settlement (online tables)
 
@@ -213,11 +296,15 @@ pairs' owner pays 5 (2 + 3) to the owner of the four. Later the order is
 seat 2, 0, 1, 3, and seat 3 still holds a black 2: units 0: +1, 1: −1 − 5,
 2: +2 + 5 + 1, 3: −2 − 1.
 
-In the arcade nothing is settled; the score is: 1st 300, 2nd 150, 3rd 60,
+In the arcade nothing is wagered; the score is: 1st 300, 2nd 150, 3rd 60,
 4th 0, plus 20 for each round you win and 50 for each chop you make, all
-multiplied by the room's multiplier (see "Rooms" below). A
-run ends as soon as your place is known (the bots finish the hand out of
-sight for the ranking); 1st is a win, any other place a loss.
+multiplied by the room's multiplier (see "Rooms" below). Once your place is
+known the bots play the hand to its end in view (FAST runs them five times
+quicker); then every hand left is shown face up at its seat with the
+settlement in units (places, chops, left-overs, cóng, về 3 bích) and the
+session's totals for the room (reset when you sit in another room), and the
+run ends when you press CONTINUE; 1st is a win, any other place a loss. The
+offline table plays the options at their defaults (`Rules::PRACTICE`).
 
 ## Tiến lên: the bots
 
@@ -289,7 +376,11 @@ you change them:
 - `Table::legal_moves`, `turn`, `trick`, `passed`, `finish`, `place`,
   `cards_left`, `history`, `instant` for the server's own use.
 - `Game::settlement() -> Option<Settlement>`: whole units of the stake,
-  zero-sum, `None` until the hand is over.
+  zero-sum, `None` until the hand is over; `Table::breakdown()` the same
+  piece by piece (places, chops, left-overs, cóng, stuck, doubled).
+- `Rules::bits()` / `Rules::with_bits(bits)`: the host's rule options on
+  the wire; `Table::rules`, `cong`, `stuck`, `bottom`, `spade_out`.
+- `Table::completions(seat, card)`: tap to complete.
 - `bot::choose(table, seat, level, rng)` to fill empty or dropped seats,
   and `bot::HardSearch::new(table, seat, rng)` / `step(n)` to spread a
   Hard bot's thinking over several calls (same result as `choose`).
@@ -358,7 +449,7 @@ checks inspect online messages for privacy.
 card crate, kept at `"s"` because it is hot code (the bots search, ranking
 runs thousands of times a decision): at `"z"` it ran about twice as slow (code
 review), at 3 the arcade went over its budget (902,742 bytes). With Poker the
-arcade is 862,535 bytes, 95.8% of the unchanged 900,000 budget. The server's
+arcade is 862,535 bytes, 95.8% of the unchanged 900,000 budget. With the Tiến lên rule options, the reveal and tap to complete it is 918,163 bytes; the budget (`WASM_BUDGET_BYTES` in `scripts/check.sh`) is now 1,000,000, the ceiling agreed for the card-game work. The server's
 rules wasm (`scripts/build-rules-wasm.sh`) uses its own `rules` profile with
 the card code at `opt-level = 3` (about 176 KB): every server bot move is
 Durable Object CPU time. `cargo run --release -p cards --example speed`

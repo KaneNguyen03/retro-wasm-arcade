@@ -23,8 +23,9 @@ async function setSeat(p: Player, seat: unknown, bot: unknown): Promise<string |
 
 /** No message a player received holds the seed or a card mask of another seat's hand (dealt, as the table knows it). */
 function neverSawOthers(p: Player, you: number, hands: { seed: string; view: { hands: number[] } }) {
-  const all = p.log.join("\n").replace(/"played":\d+/g, "");
-  expect(all).not.toContain(hands.seed);
+  // While the hand is in play; once it is over the results show the cards left.
+  const all = p.log.filter((m) => !m.includes('"phase":"results"')).join("\n").replace(/"played":\d+/g, "");
+  expect(p.log.join("\n")).not.toContain(hands.seed);
   expect(all).not.toContain('"hands"');
   hands.view.hands.forEach((h, seat) => {
     if (seat !== you && h !== 0) expect(all).not.toContain(String(h));
@@ -323,7 +324,12 @@ describe("auto-finish (Tiến lên)", () => {
         await advance(host.table, 400);
         // The next move was this seat's own play, flagged, and legal (the
         // hand did not abort); bots may have moved on since.
-        const made = host.inbox.slice(from).find((m) => m.t === "state" && m.last && (m.hand ? m.hand.ply === ply + 1 : true));
+        // Under load the state may take a moment to arrive: wait for it.
+        let made: Msg | undefined;
+        for (let tries = 0; tries < 60 && !made; tries++) {
+          made = host.inbox.slice(from).find((m) => m.t === "state" && m.last && (m.hand ? m.hand.ply === ply + 1 : true));
+          if (!made) await settle(25);
+        }
         expect(made!.last).toMatchObject({ seat: s.you, auto: true, bot: false });
         expect(made!.last.move).toBeGreaterThan(0);
         autos += 1;

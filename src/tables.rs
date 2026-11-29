@@ -324,6 +324,9 @@ pub struct HandView {
     pub auto: bool,
     /// Seats dealt into this hand, a mask (0: not said).
     pub seated: u8,
+    /// Seats sent to the bottom: cóng (no card played when 1st went out), stuck on a 2.
+    pub cong: [bool; SEATS],
+    pub stuck: [bool; SEATS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -347,6 +350,26 @@ pub struct ResultView {
     pub finish: Vec<u8>,
     pub instant: Option<u8>,
     pub aborted: bool,
+    /// Every seat's cards left, shown once the hand is over (empty for an aborted hand).
+    pub hands: [CardSet; SEATS],
+    /// The settlement piece by piece: places (or the payout mode's own
+    /// payments), chops, left-overs; who was cóng or stuck; 1st's take
+    /// doubled for going out on the 3 of spades.
+    pub places: [i32; SEATS],
+    pub chops: [i32; SEATS],
+    pub leftovers: [i32; SEATS],
+    pub cong: [bool; SEATS],
+    pub stuck: [bool; SEATS],
+    pub doubled: bool,
+}
+
+/// One line of the session scoreboard: a player's name, units over this
+/// table's hands, and their seat now (`None`: gone).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TallyLine {
+    pub name: String,
+    pub units: i32,
+    pub seat: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -364,6 +387,14 @@ pub struct TableView {
     pub auto_finish: bool,
     /// Practice points per settlement unit the host chose (0: not said).
     pub points: u32,
+    /// Tiến lên rule options (`cards::tien_len::Rules::bits`): the hand's
+    /// while it is dealt; otherwise (waiting, results) the next hand's, which
+    /// the host's rules sheet edits.
+    pub rules: u32,
+    /// The options the last hand was played by (for its results).
+    pub hand_rules: u32,
+    /// The session scoreboard.
+    pub tally: Vec<TallyLine>,
     /// Seconds until the next hand starts, when the table says.
     pub starts_in: Option<f32>,
     pub seats: [SeatView; SEATS],
@@ -435,6 +466,8 @@ impl TableView {
             mine: f.cards("hand.mine"),
             auto: f.flag("hand.auto"),
             seated: f.int("hand.seated").unwrap_or(0).clamp(0, 15) as u8,
+            cong: std::array::from_fn(|i| f.flag(&format!("hand.cong.{i}"))),
+            stuck: std::array::from_fn(|i| f.flag(&format!("hand.stuck.{i}"))),
         });
         let last = seat_of(f.int("last.seat")).map(|seat| {
             let mv = f.num("last.move").unwrap_or(-1.0);
@@ -454,7 +487,24 @@ impl TableView {
             finish: (0..SEATS).filter_map(|i| seat_of(f.int(&format!("result.finish.{i}")))).collect(),
             instant: seat_of(f.int("result.instant.seat")),
             aborted: f.str("result.aborted").is_some(),
+            hands: std::array::from_fn(|i| f.cards(&format!("result.hands.{i}"))),
+            places: std::array::from_fn(|i| f.int(&format!("result.breakdown.places.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
+            chops: std::array::from_fn(|i| f.int(&format!("result.breakdown.chops.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
+            leftovers: std::array::from_fn(|i| f.int(&format!("result.breakdown.leftovers.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
+            cong: std::array::from_fn(|i| f.flag(&format!("result.breakdown.cong.{i}"))),
+            stuck: std::array::from_fn(|i| f.flag(&format!("result.breakdown.stuck.{i}"))),
+            doubled: f.flag("result.breakdown.doubled"),
         });
+        let tally = (0..8)
+            .map_while(|i| {
+                let name = f.str(&format!("tally.{i}.name"))?;
+                Some(TallyLine {
+                    name: crate::common::clean_nickname(name),
+                    units: f.int(&format!("tally.{i}.units")).unwrap_or(0).clamp(-99_999, 99_999) as i32,
+                    seat: seat_of(f.int(&format!("tally.{i}.seat"))),
+                })
+            })
+            .collect();
         Some(TableView {
             table: f.str("table").unwrap_or("").to_string(),
             private: f.str("kind") == Some("private"),
@@ -471,6 +521,9 @@ impl TableView {
             host: f.flag("host"),
             auto_finish: f.flag("autoFinish"),
             points: f.int("practice.points").unwrap_or(0).clamp(0, 1000) as u32,
+            rules: f.int("rules").filter(|r| (0..96).contains(r)).unwrap_or(cards::tien_len::Rules::default().bits() as i64) as u32,
+            hand_rules: f.int("handRules").filter(|r| (0..96).contains(r)).or(f.int("rules").filter(|r| (0..96).contains(r))).unwrap_or(cards::tien_len::Rules::default().bits() as i64) as u32,
+            tally,
             starts_in: f.num("startsIn").map(|ms| (ms / 1000.0) as f32),
             seats,
             hand,
@@ -519,6 +572,11 @@ pub fn pass_json(ply: u32) -> String {
 
 pub fn react_json(id: u8) -> String {
     format!("{{\"t\":\"react\",\"id\":{id}}}")
+}
+
+/// The host's Tiến lên rule options (`Rules::bits`).
+pub fn rules_json(bits: u32) -> String {
+    format!("{{\"t\":\"rules\",\"rules\":{bits}}}")
 }
 
 /// The host sets up a seat of a private room: a bot of `level` (0 easy,

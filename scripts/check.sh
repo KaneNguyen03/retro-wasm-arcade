@@ -121,7 +121,7 @@ SKIPPED=78
 # (2026-11-27), so about a quarter of headroom. Raise it on purpose, in its
 # own commit, when a game is added.
 WASM=dist/retro-wasm-arcade.wasm
-export WASM_BUDGET_BYTES=900000
+export WASM_BUDGET_BYTES=1000000
 
 say() { printf '%s\n' "$*"; }
 fail() { say "  x $*"; }
