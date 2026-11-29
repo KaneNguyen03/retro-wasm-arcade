@@ -151,14 +151,22 @@ describe("playing", () => {
     ] as const) {
       // (The cards played are public: a seat that went out has played its
       // whole hand, so "played" may equal it.)
-      const all = p.log.join("\n").replace(/"played":\d+/g, "");
-      expect(all).not.toContain(hands.seed);
+      // Everything sent while the hand was in play. Once it is over, the
+      // results show every seat's cards left (checked below).
+      const during = p.log.filter((m) => !m.includes('"phase":"results"'));
+      const all = during.join("\n").replace(/"played":\d+/g, "");
+      expect(p.log.join("\n")).not.toContain(hands.seed);
       expect(all).not.toContain('"hands"');
       for (let seat = 0; seat < 4; seat++) {
         if (seat !== you) expect(all).not.toContain(String(hands.view.hands[seat]));
       }
       expect(all).toContain(String(hands.view.hands[you]));
     }
+    // The end-of-hand reveal: every seat's cards left, exactly the table's.
+    const end = await inside(a.table, (t) => (t as any).table().view());
+    const results = (await a.latest()).result;
+    expect(results.hands).toEqual(end.hands);
+    expect(results.breakdown.places.map((x: number, i: number) => x + results.breakdown.chops[i] + results.breakdown.leftovers[i])).toEqual(results.units);
   });
 });
 

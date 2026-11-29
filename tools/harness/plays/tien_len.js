@@ -29,6 +29,13 @@ async function move(d, i, st) {
     await d.point(p.rooms[0][0], p.rooms[0][1], 1);
     return;
   }
+  // The end of the hand: every hand face up and the settlement; CONTINUE
+  // (where PLAY is) ends the run.
+  if (p && p.phase === "over") {
+    await d.point(p.play[0], p.play[1], 1);
+    await d.frames(4);
+    return;
+  }
   if (!p || p.phase !== "play" || !p.ready) {
     await d.speed(16);
     await d.frames(1);
@@ -36,6 +43,24 @@ async function move(d, i, st) {
     return;
   }
   const want = new Set(p.hint || []);
+  const same = (q) => q.cards.every((c, k) => c.sel === want.has(k));
+  // On a turn to beat a play, a tap picks a whole play holding the card
+  // (tap to complete) and taps again go through the others: tap the first
+  // hinted card until the hinted play is up.
+  if (!p.lead && want.size > 0) {
+    const first = Math.min(...want);
+    for (let n = 0; n < 24; n++) {
+      const q = probe(await d.state());
+      if (!q || !q.ready) return;
+      if (same(q)) break;
+      await d.point(q.cards[first].x, q.cards[first].y, 1);
+    }
+    const q = probe(await d.state());
+    if (q && q.ready && same(q)) {
+      await d.point(q.play[0], q.play[1], 1);
+      return;
+    }
+  }
   // Drop picks that are not in the hint, then pick what is.
   for (let k = 0; k < p.cards.length; k++) {
     const c = p.cards[k];

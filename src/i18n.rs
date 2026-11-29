@@ -340,6 +340,38 @@ strings! {
     TlErrClosed => "This table has closed", "Bàn này đã đóng";
     TlErrTablesFull => "The tables are full for today: come back tomorrow", "Hôm nay các bàn đã kín: mai quay lại nhé";
     TlErrDailyHands => "That is all the hands for today: come back tomorrow", "Hôm nay bạn đã chơi đủ số ván: mai quay lại nhé";
+    // Tiến lên rule options, the end-of-hand reveal, play conveniences.
+    TlRules => "RULES", "LUẬT";
+    TlRulesTitle => "Table rules", "Luật bàn chơi";
+    TlRuleSpade => "Out on the 3 of spades: double", "Về 3 bích: nhân đôi";
+    TlRuleCong => "Cóng (no card played): pays double", "Cóng: chịu gấp đôi";
+    TlRuleBombs => "Bombs count in left-overs", "Thối cả hàng";
+    TlRuleNoTwo => "No finishing on a 2", "Cấm về bằng heo";
+    TlRuleColour => "12 cards of one colour win", "12 lá đồng màu tới trắng";
+    TlRulePay => "Payout", "Cách tính";
+    TlPayPlace => "By place", "Theo hạng";
+    TlPayAll => "Winner takes all", "Nhất ăn tất";
+    TlPayCards => "By cards left", "Đếm lá";
+    TlOn => "ON", "BẬT";
+    TlOff => "OFF", "TẮT";
+    TlRulesHostHint => "Tap a rule to change it", "Chạm vào luật để đổi";
+    TlRulesSeeHint => "The host sets the rules", "Chủ phòng chọn luật";
+    TlClose => "CLOSE", "ĐÓNG";
+    TlPlaces => "Places", "Hạng";
+    TlChopsCol => "Chops", "Chặt";
+    TlLeftovers => "Left-overs", "Thối";
+    TlTotal => "Total", "Tổng";
+    TlCongTag => "CÓNG", "CÓNG";
+    TlStuckTag => "STUCK ON A 2", "Mắc heo";
+    TlSpadeDouble => "Out on the 3 of spades: x2", "Về 3 bích: x2";
+    TlSpadeShort => "3 of spades x2", "3 bích x2";
+    TlFast => "FAST", "Tua nhanh";
+    TlContinue => "CONTINUE", "Tiếp tục";
+    TlSession => "All hands at this table", "Tổng các ván";
+    TlUnits => "units", "đơn vị";
+    TlNoTwoFinish => "No finishing on a 2", "Không được về bằng heo";
+    TlHoldCombos => "Hold a card for its combinations", "Chạm giữ lá để chọn bộ";
+    TlBombHint => "A bomb can chop it", "Có bom chặt heo";
 }
 
 /// Writes `template` to `out` with each `{}` replaced by the next of `args`.

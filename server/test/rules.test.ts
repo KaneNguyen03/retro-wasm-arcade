@@ -1,6 +1,6 @@
 // The rules in the server are the Rust crate's: the .wasm the table loads
 // must play exactly like the crate run natively. server/test/fixtures/
-// parity.json holds 60 whole hands played natively by the crate's bots (made
+// parity.json holds 96 whole hands, over a spread of the host's rule options, played natively by the crate's bots (made
 // by `cargo run -p cards-wasm --example parity`; `cargo test` fails when it
 // is stale); each is replayed here through src/tables/cards.wasm: the same
 // deal, the same verdict on a random play before every move, the same bot
@@ -15,6 +15,8 @@ interface Recorded {
   starter: number;
   /** Seats dealt in, as a mask (two to four seats). */
   seated: number;
+  /** The host's rule options (RULES). */
+  rules: number;
   levels: number[];
   start: number;
   moves: [number, number, number, number, number, number, number, number][];
@@ -39,13 +41,14 @@ const REFUSAL_CODES: Record<string, number> = {
   must_include_lowest: -5,
   does_not_beat: -6,
   cannot_pass_lead: -7,
+  no_finish_on_twos: -8,
 };
 
 describe("rules in wasm", () => {
   const hands = fixture as unknown as Recorded[];
 
   it("has the whole fixture", () => {
-    expect(hands.length).toBe(60);
+    expect(hands.length).toBe(96);
   });
 
   it("replays every recorded hand move for move", () => {
@@ -53,7 +56,7 @@ describe("rules in wasm", () => {
     let refusals = 0;
     for (const rec of hands) {
       const seed = BigInt(rec.seed);
-      const hand = new Hand(seed, rec.starter, rec.seated);
+      const hand = new Hand(seed, rec.starter, rec.seated, rec.rules);
       expect(fnv(hand.viewText())).toBe(rec.start);
       rec.moves.forEach(([seat, move, out, probe, verdict, after, seen, auto], ply) => {
         expect(hand.auto() ?? -2).toBe(auto);
@@ -76,8 +79,15 @@ describe("rules in wasm", () => {
       expect(end.settlement!.reduce((a, b) => a + b, 0)).toBe(0);
       hand.free();
     }
-    expect(moves).toBeGreaterThan(1500);
+    expect(moves).toBeGreaterThan(2500);
     expect(refusals).toBeGreaterThan(100);
+  });
+
+  it("refuses rule options that mean nothing", () => {
+    for (const bad of [96, 128, -1, 1.5, NaN]) expect(() => new Hand(1n, -1, 15, bad)).toThrow();
+    const h = new Hand(1n, -1, 15, 0b0101011);
+    expect(h.view().rules).toBe(0b0101011);
+    h.free();
   });
 
   it("refuses illegal moves and changes nothing", () => {

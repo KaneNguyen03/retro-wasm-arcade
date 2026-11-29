@@ -16,7 +16,7 @@
 use super::*;
 use crate::tables::{self, Conn, Join, JsConn, LastMove, Phase as TPhase, SeatKind, Status as CStatus, TableView};
 use cards::card::FULL_DECK;
-use cards::tien_len::{classify, Trick};
+use cards::tien_len::{classify, Breakdown, Trick};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Screen {
@@ -48,6 +48,8 @@ pub(super) struct Online {
     /// Since the results came.
     result_age: f32,
     age: f32,
+    /// The rules sheet is open (anyone may read it; the host changes it).
+    rules_open: bool,
 }
 
 thread_local! {
@@ -115,6 +117,10 @@ fn reaction_text(id: u8) -> Option<&'static str> {
 
 struct Lay {
     rooms: [Rect; 3],
+    /// The RULES button in the waiting room, and the rules sheet with its CLOSE button.
+    rules: Rect,
+    sheet: Rect,
+    close: Rect,
     quick: Rect,
     create: Rect,
     code: Rect,
@@ -135,12 +141,15 @@ fn lay(portrait: bool) -> Lay {
     if portrait {
         Lay {
             rooms: std::array::from_fn(|i| Rect::new(20.0, 120.0 + i as f32 * 118.0, 380.0, 104.0)),
+            rules: Rect::new(250.0, 790.0, 150.0, 56.0),
+            sheet: Rect::new(20.0, 140.0, 380.0, 500.0),
+            close: Rect::new(140.0, 656.0, 140.0, 50.0),
             quick: Rect::new(20.0, 490.0, 380.0, 64.0),
             create: Rect::new(20.0, 566.0, 185.0, 60.0),
             code: Rect::new(215.0, 566.0, 185.0, 60.0),
             back: Rect::new(20.0, 770.0, 150.0, 56.0),
             note_y: 690.0,
-            panel: Rect::new(30.0, 330.0, 360.0, 250.0),
+            panel: Rect::new(30.0, 330.0, 360.0, 260.0),
             share: Rect::new(44.0, 460.0, 160.0, 58.0),
             start: Rect::new(216.0, 460.0, 160.0, 58.0),
             leave: Rect::new(20.0, 790.0, 150.0, 56.0),
@@ -152,12 +161,15 @@ fn lay(portrait: bool) -> Lay {
     } else {
         Lay {
             rooms: std::array::from_fn(|i| Rect::new(110.0 + i as f32 * 270.0, 104.0, 240.0, 160.0)),
+            rules: Rect::new(790.0, 444.0, 180.0, 56.0),
+            sheet: Rect::new(270.0, 20.0, 460.0, 420.0),
+            close: Rect::new(430.0, 452.0, 140.0, 50.0),
             quick: Rect::new(110.0, 296.0, 240.0, 64.0),
             create: Rect::new(380.0, 296.0, 240.0, 64.0),
             code: Rect::new(650.0, 296.0, 240.0, 64.0),
             back: Rect::new(30.0, 444.0, 160.0, 56.0),
             note_y: 410.0,
-            panel: Rect::new(290.0, 172.0, 420.0, 230.0),
+            panel: Rect::new(290.0, 172.0, 420.0, 250.0),
             share: Rect::new(316.0, 296.0, 176.0, 58.0),
             start: Rect::new(508.0, 296.0, 176.0, 58.0),
             leave: Rect::new(30.0, 444.0, 160.0, 56.0),
@@ -186,6 +198,19 @@ impl Online {
             sent: None,
             result_age: 0.0,
             age: 0.0,
+            rules_open: false,
+        }
+    }
+
+    /// A seat's name, by local seat (turned so this player is 0).
+    pub(super) fn label_of(&self, local: u8) -> String {
+        let Some(v) = &self.view else { return String::new() };
+        let s = self.server_seat(local) as usize;
+        let seat = &v.seats[s];
+        if seat.name.is_empty() {
+            format!("{} {}", tr(S::TlGuest), s + 1)
+        } else {
+            seat.name.clone()
         }
     }
 
@@ -252,6 +277,8 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
         }
     });
     let seated = if seated.iter().filter(|&&x| x).count() < 2 { [true; SEATS] } else { seated };
+    let local = |a: [bool; SEATS]| -> [bool; SEATS] { core::array::from_fn(|l| a[(l + me as usize) % SEATS]) };
+    let (cong, stuck) = (local(h.cong), local(h.stuck));
     Table {
         hands,
         turn: rot(h.turn),
@@ -266,7 +293,54 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
         chops: [0; SEATS],
         history: Vec::new(),
         seated,
+        // The table's rule options: the page checks a play as the server will
+        // (no finish on 2s), and tap to complete offers only what it accepts.
+        rules: rules_of(v.rules),
+        bottom: (0..SEATS as u8).filter(|&l| cong[l as usize] || stuck[l as usize]).collect(),
+        cong,
+        stuck,
+        spade_out: false,
     }
+}
+
+/// The online table's rules: `Rules::default()` with the host's options.
+fn rules_of(bits: u32) -> Rules {
+    Rules::default().with_bits(bits).unwrap_or_default()
+}
+
+/// The rule options as rows of the rules sheet, in `RULE_ROWS` order.
+const RULE_ROWS: usize = 6;
+
+fn rule_rows(r: Rules) -> [(S, Option<bool>); RULE_ROWS] {
+    [
+        (S::TlRuleSpade, Some(r.spade_three)),
+        (S::TlRuleCong, Some(r.cong)),
+        (S::TlRuleBombs, Some(r.leftover_bombs)),
+        (S::TlRuleNoTwo, Some(r.no_two_finish)),
+        (S::TlRuleColour, Some(r.one_colour)),
+        (S::TlRulePay, None),
+    ]
+}
+
+/// The rule options with row `i` of the rules sheet changed: a switch
+/// flipped, or the payout moved on to the next mode.
+fn rules_after_tap(r: Rules, i: usize) -> Rules {
+    let mut r = r;
+    match i {
+        0 => r.spade_three = !r.spade_three,
+        1 => r.cong = !r.cong,
+        2 => r.leftover_bombs = !r.leftover_bombs,
+        3 => r.no_two_finish = !r.no_two_finish,
+        4 => r.one_colour = !r.one_colour,
+        _ => {
+            r.payout = match r.payout {
+                Payout::ByPlace => Payout::WinnerTakesAll,
+                Payout::WinnerTakesAll => Payout::ByCards,
+                Payout::ByCards => Payout::ByPlace,
+            }
+        }
+    }
+    r
 }
 
 impl TienLen {
@@ -322,6 +396,7 @@ impl TienLen {
                     "does_not_beat" => Some(Refusal::DoesNotBeat),
                     "not_a_combination" => Some(Refusal::NotACombination),
                     "cannot_pass_lead" => Some(Refusal::CannotPassLead),
+                    "no_finish_on_twos" => Some(Refusal::NoFinishOnTwos),
                     "must_include_lowest" => self.table.must_include.map(Refusal::MustInclude),
                     "too_soon" | "bad_reaction" => None,
                     _ => Some(Refusal::NotYourTurn),
@@ -463,6 +538,22 @@ impl TienLen {
         let Some(r) = &v.result else { return };
         let Some(&w) = r.finish.first() else { return };
         let l = o.rot(w);
+        // The hand is over: the server shows every seat's cards left. The
+        // local table takes them (turned to this seat) for the reveal.
+        if !r.aborted {
+            for s in 0..SEATS as u8 {
+                self.table.hands[o.rot(s) as usize] = r.hands[s as usize];
+            }
+            self.table.finish = r.finish.iter().map(|&s| o.rot(s)).collect();
+            for s in 0..SEATS {
+                self.table.cong[o.rot(s as u8) as usize] = r.cong[s];
+                self.table.stuck[o.rot(s as u8) as usize] = r.stuck[s];
+            }
+            self.table.trick = None;
+            if r.doubled {
+                self.banner = Some((Banner::Spade(l), 0.0));
+            }
+        }
         let p = if l == 0 { vec2(self.geo().pile.x, self.geo().note_y) } else { self.geo().avatar[l as usize] };
         self.fx.flash(GOLD, if l == 0 { 0.5 } else { 0.25 });
         self.fx.stars(p, GOLD, 26, 220.0);
@@ -576,6 +667,41 @@ impl TienLen {
         let o = self.online.as_mut().expect("online");
         let Some(v) = o.view.clone() else { return };
         let seated = v.you.is_some();
+        // The rules sheet: the host taps a row to change it; a tap on CLOSE
+        // or outside it closes it.
+        if o.rules_open {
+            if let Some(p) = tap {
+                let rows = card_ui::option_rects(l.sheet, RULE_ROWS);
+                let editable = v.host && v.private && matches!(v.phase, TPhase::Waiting | TPhase::Results);
+                match rows.iter().position(|r| r.contains(p)) {
+                    Some(i) if editable => {
+                        let next = rules_after_tap(rules_of(v.rules), i);
+                        o.send(&tables::rules_json(next.bits()));
+                        sound::play(Sfx::Select);
+                    }
+                    Some(_) => {}
+                    None if l.sheet.contains(p) && !l.close.contains(p) => {}
+                    None => {
+                        o.rules_open = false;
+                        sound::play(Sfx::Back);
+                    }
+                }
+            }
+            if v.phase == TPhase::Playing {
+                o.rules_open = false;
+            }
+            return;
+        }
+        let rules_button = match v.phase {
+            TPhase::Waiting => Some(l.rules),
+            TPhase::Results => Some(g.hint),
+            _ => None,
+        };
+        if rules_button.is_some_and(hit) {
+            o.rules_open = true;
+            sound::play(Sfx::Move);
+            return;
+        }
         // Reactions: the button opens the chips; a chip sends one.
         if o.picker {
             if let Some(i) = l.chips.iter().position(|r| hit(*r)) {
@@ -792,6 +918,9 @@ impl TienLen {
         if v.phase == TPhase::Results {
             self.draw_online_results(o, v, t);
         }
+        if o.rules_open {
+            self.draw_rules_sheet(v, l);
+        }
         // Reactions over the seats.
         for &(seat, id, age) in &o.reactions {
             let (p, below) = bubble_spot(&g, self.portrait, seat);
@@ -822,11 +951,10 @@ impl TienLen {
         let av = if local == 0 { if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) } } else { g.avatar[local as usize] };
         let turn = playing && self.phase == Phase::Play && self.table.turn == local && !self.table.is_over();
         if turn && local != 0 {
-            // The turn timer: a ring that empties.
-            let k = (o.timer / o.timer_total).clamp(0.0, 1.0);
-            art::ring(av, 38.0, 4.0, alpha(INK, 0.6));
-            let c = if k < 0.25 { pal::RED } else { col };
-            art::WORLD.arc(av.x, av.y, 38.0, 4.0, -std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2 + k * std::f32::consts::TAU, c);
+            // The turn: a pulsing ring, and the timer as a bar under the seat.
+            let pulse = 0.5 + 0.5 * (t * 5.0).sin();
+            art::ring(av, 36.0 + pulse * 3.0, 2.5, alpha(col, 0.5 + 0.4 * pulse));
+            card_ui::turn_bar(av + vec2(0.0, 30.0), 64.0, o.timer / o.timer_total, col);
         }
         match seat.kind {
             SeatKind::Empty => {
@@ -868,7 +996,9 @@ impl TienLen {
         }
         // Cards left, or the medal; passed.
         let fan = g.fan[local as usize];
-        if let Some(place) = self.table.place(local).filter(|_| self.phase != Phase::Deal) {
+        if v.phase == TPhase::Results && !self.table.hands[local as usize].is_empty() {
+            self.draw_revealed(local, self.table.hands[local as usize], t);
+        } else if let Some(place) = self.table.place(local).filter(|_| self.phase != Phase::Deal) {
             let age = self.clock - self.out_at[local as usize];
             draw_medal(fan, 22.0 * ease_back((age / 0.4).min(1.0)), place, t);
         } else {
@@ -885,13 +1015,7 @@ impl TienLen {
                 label(format_args!("{n}"), |s| text_center(s, badge.x, badge.y + 5.5, 15.0, pal::WHITE));
             }
         }
-        if self.phase == Phase::Play && self.table.passed[local as usize] && self.table.trick.is_some() {
-            let p = av + vec2(0.0, -40.0);
-            let word = tr(S::TlPassed);
-            let w = text_width(word, 13.0) + 14.0;
-            art::rrect(Rect::new(p.x - w / 2.0, p.y - 11.0, w, 20.0), 10.0, alpha(INK, 0.85));
-            text_center(word, p.x, p.y + 4.5, 13.0, pal::WHITE);
-        }
+        self.draw_markers(local, av);
     }
 
     fn draw_waiting(&self, o: &Online, v: &TableView, l: &Lay, t: f32) {
@@ -921,9 +1045,14 @@ impl TienLen {
                 None => tr(S::TlConnecting).to_string(),
             }
         };
-        let sy = r.bottom() - 18.0;
+        let sy = r.bottom() - 16.0;
         let size = 15.0f32.min(15.0 * (r.w - 24.0) / text_width(&status, 15.0).max(1.0));
         text_center(&status, r.center().x, sy, size, alpha(pal::WHITE, 0.75 + 0.25 * (t * 3.0).sin()));
+        // The rules every player will be dealt with, in a line; RULES opens them all.
+        let summary = format!("{}: {}", tr(S::TlRulesTitle), rules_line(rules_of(v.rules)));
+        let size = 14.0f32.min(14.0 * (r.w - 24.0) / text_width(&summary, 14.0).max(1.0)).max(12.0);
+        text_center(&summary, r.center().x, sy - 26.0, size, GOLD);
+        draw_button(l.rules, tr(S::TlRules), GOLD, true, false);
         draw_button(l.leave, tr(S::TlLeave), pal::DIM, true, false);
         // Practice points per unit: everyone sees them; the host steps them.
         if v.private && v.points > 0 {
@@ -1009,11 +1138,8 @@ impl TienLen {
         }
         // This player's timer: a bar under the line.
         if self.phase == Phase::Play && self.table.turn == 0 {
-            let k = (o.timer / o.timer_total).clamp(0.0, 1.0);
             let w = if self.portrait { 300.0 } else { 360.0 };
-            let r = Rect::new(cx - w / 2.0, g.note_y + 10.0, w, 6.0);
-            art::rrect(r, 3.0, alpha(INK, 0.7));
-            art::rrect(Rect::new(r.x, r.y, (w * k).max(6.0), r.h), 3.0, if k < 0.25 { pal::RED } else { RAIL });
+            card_ui::turn_bar(vec2(cx, g.note_y + 13.0), w, o.timer / o.timer_total, RAIL);
         }
         // Coins at stake, in words; nothing that looks like chips.
         let s = if !v.stakes_on {
@@ -1028,13 +1154,14 @@ impl TienLen {
         text_center(&s, x, if self.portrait { y } else { y + 210.0 }, 12.0, alpha(pal::DIM, 0.85));
     }
 
+    /// The end of a hand: every seat's cards left face up at the seats (see
+    /// `draw_online_seat`), and the settlement sheet: places, chops,
+    /// left-overs, cóng and stuck, in practice points (or units), with the
+    /// session scoreboard; PLAY AGAIN, LEAVE and RULES.
     fn draw_online_results(&self, o: &Online, v: &TableView, t: f32) {
         let Some(r) = &v.result else { return };
         let g = self.geo();
         let k = ease_out((o.result_age / 0.5).min(1.0));
-        let w = if self.portrait { 330.0 } else { 380.0 };
-        let card = Rect::new(g.pile.x - w / 2.0, g.pile.y - 130.0 + (1.0 - k) * 30.0, w, 250.0);
-        card_panel(card, mix(RAIL, INK, 0.4));
         let won = r.finish.first().is_some_and(|&s| Some(s) == v.you);
         let title = tr(if r.aborted {
             S::TlAborted
@@ -1043,32 +1170,76 @@ impl TienLen {
         } else {
             S::TlHandOver
         });
-        let size = 24.0f32.min(24.0 * (w - 30.0) / text_width(title, 24.0).max(1.0));
-        text_center(title, card.center().x, card.y + 36.0, size, alpha(if won { GOLD } else { pal::WHITE }, k));
-        for (i, &s) in r.finish.iter().enumerate() {
-            let y = card.y + 74.0 + i as f32 * 36.0;
-            let local = o.rot(s);
-            draw_medal(vec2(card.x + 34.0, y - 6.0), 14.0 * k, i as u8 + 1, t);
-            let name = if Some(s) == v.you { tr(S::You).to_string() } else { self.seat_name(v, s as usize) };
-            let color = if Some(s) == v.you { RAIL } else { tint(BOT_COLORS[local as usize], 0.3) };
-            let size = 18.0f32.min(18.0 * (w * 0.45) / text_width(&name, 18.0).max(1.0));
-            text(&name, card.x + 60.0, y, size, alpha(color, k));
-            let units = r.units[s as usize];
-            let right = match r.coins[s as usize] {
-                Some(c) => format!("{}{} {}", if c > 0 { "+" } else { "" }, c, tr(S::TlCoins)),
-                // Practice: units times the host's points per unit (never coins).
-                None if v.points > 0 => format!("{}{} {}", if units > 0 { "+" } else { "" }, units * v.points as i32, tr(S::TlPointsShort)),
-                None => format!("{}{}", if units > 0 { "+" } else { "" }, units),
-            };
-            let c = if units > 0 { GOLD } else if units < 0 { pal::DIM } else { pal::WHITE };
-            text(&right, card.right() - 18.0 - text_width(&right, 16.0), y, 16.0, alpha(c, k));
+        // The breakdown and the session, turned to local seats.
+        let mut b = Breakdown::default();
+        let mut session = [0i32; SEATS];
+        for s in 0..SEATS {
+            let l = o.rot(s as u8) as usize;
+            // An older server sends no breakdown: everything under places.
+            let parts = r.places[s] != 0 || r.chops[s] != 0 || r.leftovers[s] != 0;
+            b.places[l] = if parts { r.places[s] } else { r.units[s] };
+            b.chops[l] = r.chops[s];
+            b.leftovers[l] = r.leftovers[s];
+            b.cong[l] = r.cong[s];
+            b.stuck[l] = r.stuck[s];
         }
+        for line in &v.tally {
+            if let Some(seat) = line.seat {
+                session[o.rot(seat) as usize] = line.units;
+            }
+        }
+        let finish: Vec<u8> = r.finish.iter().map(|&s| o.rot(s)).collect();
+        let scale = if v.points > 0 { v.points as i32 } else { 1 };
+        let hands_played = v.tally.iter().any(|l| l.units != 0) && v.hand.as_ref().map_or(true, |h| h.n > 1);
+        let rows = self.sheet_rows(&finish, &b, scale, hands_played.then_some(session));
+        let coins = r.coins.iter().any(|c| c.is_some());
+        let foot = if coins {
+            Some(format!("{}: {}", tr(S::TlStakeThisHand), r.coins.iter().flatten().map(|c| format!("{c:+}")).collect::<Vec<_>>().join(" ")))
+        } else if r.doubled {
+            Some(tr(S::TlSpadeDouble).to_string())
+        } else {
+            Some(format!("{} · {}", rules_line(rules_of(v.rules)), if v.points > 0 { tr(S::TlPointsShort) } else { tr(S::TlUnits) }))
+        };
+        let heads = [tr(S::TlPlaces), tr(S::TlChopsCol), tr(S::TlLeftovers)];
+        card_ui::draw_sheet(self.sheet_rect(), title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), &rows, foot.as_deref(), k);
         if let Some(s) = o.starts_in {
-            label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| text_center(l, card.center().x, card.bottom() - 14.0, 14.0, alpha(pal::DIM, k)));
+            let y = if self.portrait { g.play.bottom() + 22.0 } else { g.play.y - 14.0 };
+            label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| text_center(l, g.play.center().x, y, 13.0, alpha(pal::DIM, k)));
         }
         let me_ready = v.you.is_some_and(|y| v.seats[y as usize].ready);
         draw_button(g.play, tr(S::TlAgain), RAIL, !me_ready, true);
         draw_button(g.pass, tr(S::TlLeave), pal::WHITE, true, false);
+        draw_button(g.hint, tr(S::TlRules), GOLD, true, false);
+        let _ = t;
+    }
+
+    /// The rules sheet over the table: every option and its value; the host
+    /// changes them before a hand (each tap is sent; the table answers).
+    fn draw_rules_sheet(&self, v: &TableView, l: &Lay) {
+        let g = self.geo();
+        art::rect(0.0, 0.0, g.size.x, g.size.y, alpha(INK, 0.6));
+        let r = rules_of(v.rules);
+        let editable = v.host && v.private && matches!(v.phase, TPhase::Waiting | TPhase::Results);
+        let pay = tr(match r.payout {
+            Payout::ByPlace => S::TlPayPlace,
+            Payout::WinnerTakesAll => S::TlPayAll,
+            Payout::ByCards => S::TlPayCards,
+        });
+        let rows: Vec<card_ui::OptionRow> = rule_rows(r)
+            .iter()
+            .map(|&(label, on)| card_ui::OptionRow {
+                label: tr(label),
+                value: match on {
+                    Some(true) => tr(S::TlOn),
+                    Some(false) => tr(S::TlOff),
+                    None => pay,
+                },
+                on: on.unwrap_or(true),
+            })
+            .collect();
+        let hint = tr(if editable { S::TlRulesHostHint } else { S::TlRulesSeeHint });
+        card_ui::draw_options(l.sheet, tr(S::TlRulesTitle), &rows, hint, editable, GOLD);
+        draw_button(l.close, tr(S::TlClose), pal::WHITE, true, false);
     }
 
     /// JSON for the browser check's scripted player (tools/harness/plays/tien_len_online.js).
@@ -1147,6 +1318,8 @@ impl TienLen {
         button("again", g.play);
         button("points_less", l.less);
         button("points_more", l.more);
+        button("rules_button", if o.view.as_ref().is_some_and(|v| v.phase == TPhase::Results) { g.hint } else { l.rules });
+        button("rules_close", l.close);
         // The host's seat setup in the waiting room: per other seat (by its
         // server number), what is there and where its buttons are.
         out.push_str(",\"setup\":[");
@@ -1180,7 +1353,27 @@ impl TienLen {
             let r = bubble_rect(p, reaction_text(id).map_or(52.0, |s| text_width(s, 16.0) + 26.0), 1.0, g.size.x);
             let _ = write!(out, "{}[{:.4},{:.4},{:.4},{:.4},{seat}]", if i > 0 { "," } else { "" }, r.x / g.size.x, r.y / g.size.y, r.w / g.size.x, r.h / g.size.y);
         }
-        out.push_str("]}");
+        out.push_str("]");
+        let _ = write!(out, ",\"rules\":{},\"rules_open\":{},\"rule_rows\":[", v.map_or(0, |v| v.rules), o.rules_open);
+        for (i, r) in card_ui::option_rects(l.sheet, RULE_ROWS).iter().enumerate() {
+            let (x, y) = frac(r.center());
+            let _ = write!(out, "{}[{x:.4},{y:.4}]", if i > 0 { "," } else { "" });
+        }
+        // The end-of-hand reveal: every seat's cards left (server seats) and the units.
+        out.push_str("],\"reveal\":");
+        match v.and_then(|v| v.result.as_ref()).filter(|r| !r.aborted) {
+            Some(r) => {
+                let _ = write!(out, "{{\"hands\":[{}],\"units\":[{}],\"places\":[{}],\"cong\":[{}],\"doubled\":{}}}",
+                    r.hands.iter().map(|h| h.len().to_string()).collect::<Vec<_>>().join(","),
+                    r.units.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(","),
+                    r.places.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(","),
+                    r.cong.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(","),
+                    r.doubled);
+            }
+            None => out.push_str("null"),
+        }
+        let tally = v.map_or(0, |v| v.tally.len());
+        let _ = write!(out, ",\"tally\":{tally}}}");
     }
 }
 
@@ -1618,6 +1811,65 @@ mod tests {
         frames(&mut g, 1);
         tap(&mut g, lay(false).start.center());
         assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"again\"}");
+    }
+
+    #[test]
+    fn the_rules_sheet_shows_the_options_and_only_the_host_changes_them() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "rules=23\n"));
+        frames(&mut g, 1);
+        let l = lay(false);
+        tap(&mut g, l.rules.center());
+        assert!(g.online.as_ref().unwrap().rules_open);
+        let rows = card_ui::option_rects(l.sheet, RULE_ROWS);
+        // Cóng off; then the payout from by place to nhất ăn tất.
+        tap(&mut g, rows[1].center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json(23 & !2));
+        tap(&mut g, rows[5].center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json(23 | 32));
+        tap(&mut g, l.close.center());
+        assert!(!g.online.as_ref().unwrap().rules_open);
+        // Another player reads them and cannot change them.
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(2, "waiting", None, "rules=23\n"));
+        frames(&mut g, 1);
+        tap(&mut g, l.rules.center());
+        assert!(g.online.as_ref().unwrap().rules_open);
+        tap(&mut g, rows[0].center());
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("rules")), "{:?}", conn.borrow().sent);
+        // The page checks a play as the table will: no finish on 2s.
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 4, 0, set("2h"), None)), "rules=31\nseats.0.cards=1\n"));
+        frames(&mut g, 120);
+        assert_eq!(g.table.check(0, Move::Play(set("2h"))), Err(Refusal::NoFinishOnTwos));
+    }
+
+    #[test]
+    fn the_results_show_every_hand_the_breakdown_and_the_session() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 3, 1, set("3s 4s"), None)), ""));
+        frames(&mut g, 120);
+        // Seat 3 cóng: 13 cards left; seat 1 won; units by place, doubled.
+        let hands = [set("3s 4s").0, 0, set("5d 6d").0, FULL_DECK.minus(set("3s 4s 5d 6d")).iter().take(13).fold(CardSet::EMPTY, CardSet::with).0];
+        let mut extra = String::from("result.units.0=-2\nresult.units.1=12\nresult.units.2=-2\nresult.units.3=-8\nresult.finish.0=1\nresult.finish.1=0\nresult.finish.2=2\nresult.finish.3=3\nresult.breakdown.doubled=true\nresult.breakdown.cong.3=true\n");
+        for (i, h) in hands.iter().enumerate() {
+            extra += &format!("result.hands.{i}={h}\nresult.breakdown.places.{i}={}\n", [-2, 12, -2, -8][i]);
+        }
+        extra += "tally.0.name=Lan\ntally.0.units=-2\ntally.0.seat=0\ntally.1.name=ECHO\ntally.1.units=12\ntally.1.seat=1\n";
+        conn.borrow_mut().inbox.push(state(0, "results", None, &extra));
+        frames(&mut g, 2);
+        let v = g.online.as_ref().unwrap().view.clone().unwrap();
+        let r = v.result.unwrap();
+        assert!(r.doubled && r.cong[3]);
+        assert_eq!(r.hands[3].len(), 13);
+        assert_eq!(v.tally.len(), 2);
+        // The local table holds every seat's cards left, for the reveal.
+        assert_eq!(g.table.hands[3], CardSet(hands[3]));
+        assert_eq!(g.table.hands[2], set("5d 6d"));
+        assert!(g.table.cong[3]);
+        let mut probe = String::new();
+        g.probe(&mut probe);
+        assert!(probe.contains("\"reveal\":{\"hands\":[2,0,2,13]"), "{probe}");
     }
 
     #[test]

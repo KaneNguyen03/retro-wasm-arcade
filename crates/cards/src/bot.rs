@@ -32,7 +32,7 @@ impl Level {
 
 /// Picks a move for `seat`, whose turn it must be. Always a legal move.
 pub fn choose(t: &Table, seat: u8, level: Level, rng: &mut Rng) -> Move {
-    let moves = t.legal_moves(seat);
+    let moves = sensible_moves(t, seat);
     if moves.is_empty() {
         return Move::Pass;
     }
@@ -52,6 +52,27 @@ pub fn choose(t: &Table, seat: u8, level: Level, rng: &mut Rng) -> Move {
     pick
 }
 
+/// The legal moves a bot considers: all of them, except that under "no
+/// finish on 2s" a play that leaves only 2s in hand (the seat could never
+/// go out) is dropped while some other play exists.
+fn sensible_moves(t: &Table, seat: u8) -> Vec<Move> {
+    let mut moves = t.legal_moves(seat);
+    if t.rules.no_two_finish {
+        let hand = t.hands[seat as usize];
+        let keeps = |m: &Move| match *m {
+            Move::Play(p) => {
+                let rest = hand.minus(p);
+                rest.is_empty() || rest.of_rank(Rank::TWO) != rest
+            }
+            Move::Pass => true,
+        };
+        if moves.iter().any(|m| matches!(m, Move::Play(_)) && keeps(m)) {
+            moves.retain(keeps);
+        }
+    }
+    moves
+}
+
 fn combo(p: CardSet) -> Combo {
     classify(p).expect("plays are combinations")
 }
@@ -66,10 +87,14 @@ fn easy(t: &Table, seat: u8, moves: &[Move], rng: &mut Rng) -> Move {
     if t.trick.is_none() {
         let low = hand.lowest().expect("a player to move has cards");
         let with_low: Vec<CardSet> = ps.iter().copied().filter(|p| p.contains(low)).collect();
-        if rng.chance(0.5) || with_low.len() == 1 {
-            return Move::Play(CardSet::EMPTY.with(low));
+        let single = CardSet::EMPTY.with(low);
+        if with_low.contains(&single) && (rng.chance(0.5) || with_low.len() == 1) {
+            return Move::Play(single);
         }
-        return Move::Play(with_low[rng.below(with_low.len())]);
+        // The lowest card alone is not on offer (it would leave only 2s
+        // under "no finish on 2s"): something with it, or anything.
+        let from = if with_low.is_empty() { &ps } else { &with_low };
+        return Move::Play(from[rng.below(from.len())]);
     }
     if hand.len() > 3 {
         ps.retain(|p| !is_control(combo(*p)));
@@ -251,7 +276,7 @@ impl HardSearch {
     /// from `rng` for the imagined deals.
     pub fn new(t: &Table, seat: u8, rng: &mut Rng) -> HardSearch {
         let child = Rng::new(rng.next_u64());
-        let moves = t.legal_moves(seat);
+        let moves = sensible_moves(t, seat);
         let unseen = t.unseen(seat);
         let mut search = HardSearch {
             table: t.clone(),
@@ -341,7 +366,7 @@ fn rollout(world: &Table, seat: u8, first: Move) -> f32 {
     let mut depth = 0;
     while w.place(seat).is_none() && !w.is_over() && depth < HARD_DEPTH {
         let s = w.turn;
-        let moves = w.legal_moves(s);
+        let moves = sensible_moves(&w, s);
         let m = planned(&w, s, &moves, None);
         if w.apply(s, m).is_err() {
             break;
@@ -443,7 +468,7 @@ mod tests {
     }
 
     fn table(hands: [&str; 4], starter: Option<u8>) -> Table {
-        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules { instant_wins: false, play_on: false })
+        Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules::BARE)
     }
 
     #[test]

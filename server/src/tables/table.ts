@@ -30,7 +30,7 @@ const MIN_ALARM_MS = 500;
 const ALARMS_PER_MINUTE = 30;
 /** How long after a timer-driven bot move its fallback alarm fires. */
 const FALLBACK_MS = 5_000;
-import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, PASS, PokerHand, PokerView, rulesGeneration, View } from "./rules";
+import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, rulesGeneration, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
 
@@ -88,7 +88,17 @@ export interface HandState {
   staked: Staked[];
   noStake: Record<string, NoStake>;
   last: { seat: number; move: number; chop: boolean; round: number; finished: number; bot: boolean; auto?: boolean } | null;
-  result: { units: number[]; coins: (number | null)[]; finish: number[]; instant: { seat: number; kind: string } | null; aborted: string | null } | null;
+  result: {
+    units: number[];
+    coins: (number | null)[];
+    finish: number[];
+    instant: { seat: number; kind: string } | null;
+    aborted: string | null;
+    /** Tiến lên, once the hand is over: every seat's cards left (masks), shown face up to all. */
+    hands?: number[];
+    /** Tiến lên: the settlement piece by piece, and who was cóng or stuck. */
+    breakdown?: { places: number[]; chops: number[]; leftovers: number[]; doubled: boolean; cong: boolean[]; stuck: boolean[] };
+  } | null;
   /** Poker: the stacks dealt with, the button and the big blind (with the seed, enough to replay the hand). */
   stacks?: number[];
   /** Storage writes (saves and alarms) made while this hand was in play. */
@@ -97,6 +107,8 @@ export interface HandState {
   keys?: string[];
   /** Tiến lên: the seats dealt in, a mask (bit s for seat s); absent: all four. */
   seated?: number;
+  /** Tiến lên: the rule options this hand is played by (RULES), fixed at the deal; absent: a hand dealt before options existed. */
+  rules?: number;
   /** Owners at the deal: a replacement seat must never see a previous occupant’s cards. */
   owners?: (string | null)[];
   button?: number;
@@ -133,7 +145,17 @@ export interface TableState {
   seatChanges?: number;
   /** Practice amounts the host chose (see PRACTICE); absent: the room's. */
   practice?: { points?: number; chips?: number; blind?: number };
+  /** Tiến lên: the rule options the host chose for the next hand (RULES); absent: the defaults. */
+  tlRules?: number;
+  /** The session scoreboard: settlement units per player across this table's hands (by account, or "bot:" and a bot's name). Gone when the table closes. */
+  tally?: { key: string; name: string; units: number }[];
 }
+
+/** Players the session scoreboard keeps (those seated now first). */
+const TALLY_MAX = 8;
+
+/** The rule options of a hand dealt before they existed: what the rules did then. */
+const LEGACY_RULES = RULES.leftoverBombs;
 
 /** What the Worker sends to admit a player. */
 export interface AdmitRequest {
@@ -326,7 +348,7 @@ export class CardTable extends DurableObject<Env> {
     const key = `${h.n}:${h.seed}:${h.moves.length}`;
     if (this.game && this.gameKey === key && this.game.generation === rulesGeneration()) return this.game;
     this.game?.free();
-    const g = gameOf(this.state!) === "poker" ? new PokerHand(BigInt(h.seed), h.stacks!, h.button!, h.blind!) : new Hand(BigInt(h.seed), h.starter, h.seated ?? 15);
+    const g = gameOf(this.state!) === "poker" ? new PokerHand(BigInt(h.seed), h.stacks!, h.button!, h.blind!) : new Hand(BigInt(h.seed), h.starter, h.seated ?? 15, h.rules ?? LEGACY_RULES);
     for (const [seat, move] of h.moves) {
       const r = g.apply(seat, move);
       if (!r.ok) throw new Error(`replay refused: ${r.refusal}`);
@@ -650,6 +672,25 @@ export class CardTable extends DurableObject<Env> {
         s.practice = next;
         // New starting chips: every seat starts again from them (practice chips only).
         if (fresh) for (const x of s.seats) if (x.kind !== "empty") x.chips = next.chips;
+        s.touched = now;
+        await this.commit();
+        return;
+      }
+      case "rules": {
+        // The host of a private Tiến lên room chooses the rule options for
+        // the next hand ({"rules": bits}, see RULES): before START or between
+        // hands, never during one (a hand keeps the options it was dealt
+        // with). Each change is a storage write, so it shares the seat
+        // changes' budget.
+        if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (gameOf(s) !== "tien_len") return refuse("bad_input");
+        if (s.phase === "playing" || s.startRequested) return refuse("not_now");
+        if (!isRuleBits(msg.rules)) return refuse("bad_input");
+        if (msg.rules === (s.tlRules ?? RULES.defaults)) return refuse("not_now");
+        if ((s.seatChanges ?? 0) >= TABLE_LIMITS.seatChangesPerHand) return refuse("busy");
+        if (!action()) return;
+        s.seatChanges = (s.seatChanges ?? 0) + 1;
+        s.tlRules = msg.rules;
         s.touched = now;
         await this.commit();
         return;
@@ -1149,7 +1190,9 @@ export class CardTable extends DurableObject<Env> {
       result: null,
       writes: setupWrites,
       keys,
-      ...(poker ? { ...poker, owners: s.seats.map((x) => x.account) } : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0) }),
+      ...(poker
+        ? { ...poker, owners: s.seats.map((x) => x.account) }
+        : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: s.kind === "private" ? (s.tlRules ?? RULES.defaults) : RULES.defaults }),
     };
     s.phase = "playing";
     s.since = now;
@@ -1231,13 +1274,48 @@ export class CardTable extends DurableObject<Env> {
       h.result = { units, coins, finish, instant: null, aborted: null };
       s.lastWinner = finish[0] ?? -1;
     } else {
-      h.result = { units, coins, finish: v!.finish, instant: v!.instant, aborted: null };
+      // The hand is over: now, and only now, every seat's cards left are shown.
+      const b = v!.breakdown;
+      h.result = {
+        units,
+        coins,
+        finish: v!.finish,
+        instant: v!.instant,
+        aborted: null,
+        hands: v!.hands,
+        breakdown: b ? { ...b, cong: v!.cong, stuck: v!.stuck } : undefined,
+      };
       s.lastWinner = v!.finish[0] ?? -1;
     }
+    this.addTally(units);
     await this.chargeWrites(h);
     s.hands = h.n;
     s.phase = "results";
     s.since = this.now();
+  }
+
+  /**
+   * The session scoreboard: each seat's units from this hand added to its
+   * player's running total. Players who left keep their line while there is
+   * room (TALLY_MAX); the table's close forgets it all.
+   */
+  private addTally(units: number[]): void {
+    const s = this.state!;
+    const tally = s.tally ?? [];
+    s.seats.forEach((x, i) => {
+      if (x.kind === "empty") return;
+      const key = x.kind === "human" ? x.account! : `bot:${x.name}`;
+      let line = tally.find((t) => t.key === key);
+      if (!line) tally.push((line = { key, name: x.name, units: 0 }));
+      line.name = x.name;
+      line.units += units[i] ?? 0;
+    });
+    const here = new Set(s.seats.map((x) => (x.kind === "human" ? x.account : x.kind === "bot" ? `bot:${x.name}` : null)));
+    while (tally.length > TALLY_MAX) {
+      const gone = tally.findIndex((t) => !here.has(t.key));
+      tally.splice(gone >= 0 ? gone : 0, 1);
+    }
+    s.tally = tally;
   }
 
   /** Ends a hand that cannot go on, and gives every stake back. */
@@ -1520,6 +1598,11 @@ export class CardTable extends DurableObject<Env> {
       autoFinish: !this.autoOff(account),
       // Practice points per unit on the results (never coins, never the board).
       practice: { points: practicePoints(s) },
+      // The rule options: the hand's while it is dealt and its results show;
+      // otherwise those the next hand will be dealt with (the host's choice).
+      rules: h && s.phase !== "waiting" ? (h.rules ?? LEGACY_RULES) : s.kind === "private" ? (s.tlRules ?? RULES.defaults) : RULES.defaults,
+      // The session scoreboard: names and units only (never an account).
+      tally: (s.tally ?? []).map((t) => ({ name: t.name, units: t.units, seat: s.seats.findIndex((x) => (x.kind === "human" ? x.account : `bot:${x.name}`) === t.key) })),
       startsIn,
       seats,
       hand:
@@ -1543,6 +1626,9 @@ export class CardTable extends DurableObject<Env> {
               mine: v.hand,
               // Only the mover learns, during the short beat, that a sure finish is coming.
               auto: you >= 0 && you === v.turn && this.autoMove(you) !== null,
+              // Seats at the bottom already (public: they hold their cards, unseen).
+              cong: v.cong,
+              stuck: v.stuck,
             }
           : null,
       last: h?.last ?? null,

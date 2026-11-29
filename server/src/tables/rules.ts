@@ -12,13 +12,13 @@ import cardsWasm from "./cards.wasm";
 export const PASS = -1;
 
 /** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
-const ABI = 5;
+const ABI = 6;
 
 interface Exports {
   memory: WebAssembly.Memory;
   tl_abi_version(): number;
   tl_out_ptr(): number;
-  tl_new(seedHi: number, seedLo: number, starter: number, seated: number): number;
+  tl_new(seedHi: number, seedLo: number, starter: number, seated: number, rules: number): number;
   tl_free(h: number): void;
   tl_check(h: number, seat: number, cards: number): number;
   tl_apply(h: number, seat: number, cards: number): number;
@@ -84,6 +84,7 @@ export const REFUSALS: Record<number, string> = {
   5: "must_include_lowest",
   6: "does_not_beat",
   7: "cannot_pass_lead",
+  8: "no_finish_on_twos",
   9: "no_table",
   10: "bad_input",
 };
@@ -121,6 +122,37 @@ export interface View {
   chain: [number, number, number] | null;
   chops: number[];
   settlement: number[] | null;
+  /** The host's rule options this hand is played by (RULES below). */
+  rules: number;
+  /** Seats placed at the bottom: cóng (no card played when 1st went out), stuck on a 2. */
+  cong: boolean[];
+  stuck: boolean[];
+  /** 1st went out with a play holding the 3♠. */
+  spadeOut: boolean;
+  /** The settlement piece by piece, once the hand is over (units per seat). */
+  breakdown: { places: number[]; chops: number[]; leftovers: number[]; doubled: boolean } | null;
+}
+
+/**
+ * Tiến lên rule options a private room's host may choose (crates/cards
+ * `Rules::bits`): bit 0 về 3 bích, 1 cóng, 2 bombs in left-overs, 3 no
+ * finish on 2s, 4 one colour wins outright; bits 5-6 the payout (0 by
+ * place, 1 nhất ăn tất, 2 by cards). Anything else is refused.
+ */
+export const RULES = {
+  spadeThree: 1,
+  cong: 2,
+  leftoverBombs: 4,
+  noTwoFinish: 8,
+  oneColour: 16,
+  payoutShift: 5,
+  /** Rules::default().bits(): về 3 bích, cóng, bombs in left-overs, one colour; by place. */
+  defaults: 0b10111,
+};
+
+/** Whether `x` is a rule-options number the rules accept (0 to 95). */
+export function isRuleBits(x: unknown): x is number {
+  return typeof x === "number" && Number.isInteger(x) && x >= 0 && x < 96;
 }
 
 /** What one seat may see: the crate's SeatView (Table::view), nothing more. */
@@ -137,6 +169,8 @@ export interface SeatView {
   history: [number, number][];
   instant: { seat: number; kind: string } | null;
   over: boolean;
+  cong: boolean[];
+  stuck: boolean[];
 }
 
 /** Splits a 64-bit seed (a decimal string) into its two 32-bit halves. */
@@ -170,10 +204,14 @@ export class Hand {
    * Deals from `seed`; `starter` is the previous hand's winner, or -1 for a
    * first hand. `seated` is a mask of the seats dealt in (bit s for seat s;
    * 15, all four, by default): a private room's host may leave seats empty.
+   * `options` are the host's rule options (RULES; the defaults otherwise).
    */
-  constructor(seed: bigint, starter: number, seated = 15) {
+  constructor(seed: bigint, starter: number, seated = 15, options: number = RULES.defaults) {
+    if (!isRuleBits(options)) throw new Error("bad rule options");
     const [hi, lo] = seedHalves(seed);
-    this.h = guarded(() => rules().tl_new(hi, lo, starter, seated));
+    const h = guarded(() => rules().tl_new(hi, lo, starter, seated, options));
+    if (h === 0xffffffff || h === -1) throw new Error("bad rule options");
+    this.h = h;
     this.generation = generation;
   }
 
