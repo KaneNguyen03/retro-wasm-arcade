@@ -352,7 +352,7 @@ describe("auto-finish (Tiến lên)", () => {
     }
   });
 
-  it("an auto-finished player at the table keeps the seat; one away does not (#4)", async () => {
+  it("an auto-finish counts as the player's move only while they are at the table (#4)", async () => {
     for (const presence of ["present", "away"] as const) {
       let seen = 0;
       for (let i = 0; i < 6 && seen === 0; i++) {
@@ -362,11 +362,14 @@ describe("auto-finish (Tiến lên)", () => {
           host.close();
           continue;
         }
-        // No PLAY AGAIN: the results run out.
+        // No PLAY AGAIN: the results run out. One missed hand never costs the
+        // seat (two in a row do), so both keep it; but only the player at
+        // the table had a move of their own: the away one has an idle hand.
         await advance(host.table, CLOCK.results + 1);
         const s = await host.latest();
-        if (presence === "present") expect(s.you).toBe(0);
-        else expect(s.you).toBe(-1);
+        expect(s.you).toBe(0);
+        const idle = await inside(host.table, (t) => t.state!.seats[0].idleHands);
+        expect(idle).toBe(presence === "present" ? 0 : 1);
         host.close();
       }
       expect(seen).toBeGreaterThan(0);
