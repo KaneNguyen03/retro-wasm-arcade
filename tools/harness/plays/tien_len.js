@@ -92,7 +92,7 @@ async function extra({ d, viewport, check, shot, open }) {
   const cardAt = (p, name) => p.cards.find((c) => c.card === name);
   const picked = (p) => p.cards.filter((c) => c.sel).map((c) => c.card).sort().join(" ");
 
-  // 1. BIT led 3-4-5; one tap on the 5 picks 4-5-6.
+  // 1. BIT led 3-4-5 (top the 5 of hearts, so no 3-4-5 beats it); one tap on the 5 picks 4-5-6.
   await open({ tlrig: 1 });
   let p = await ready((x) => x.phase === "play" && x.ready);
   const five = p && cardAt(p, "5d");

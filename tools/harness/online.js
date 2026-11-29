@@ -749,11 +749,12 @@ async function runTable(browser, site, api, opts) {
     // and a slow software-rendered page may need most of that for its
     // screenshots: the phone presses first (its seat is kept), then the
     // desktop is shot and presses, then the phone is shot.
+    // Both reveals first (the results stay 15 s unless both press PLAY AGAIN).
+    await Promise.all([a.d.frames(4), b.d.frames(4)]);
+    await shot(b, "results", "end of the hand on the phone: every hand face up, the settlement, the session");
     await b.d.point(pb.again[0], pb.again[1], 1);
-    await a.d.frames(4);
     await shot(a, "results", "end of the hand: every hand face up at the seats, the settlement (places, chops, left-overs, cóng), the session");
     await a.d.point(pa.again[0], pa.again[1], 1);
-    await shot(b, "results", "end of the hand on the phone (PLAY AGAIN pressed)");
     pa = await until(a, (x) => x.screen === "playing" && x.hand === 2, 600);
     pb = await until(b, (x) => x.screen === "playing" && x.hand === 2, 600);
     check("a player who has a name is not asked again", (await a.page.$("#arcade-name-sheet")) === null && (await b.page.$("#arcade-name-sheet")) === null, "a name sheet is open");

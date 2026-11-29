@@ -367,7 +367,7 @@ strings! {
     TlSpadeShort => "3 of spades x2", "3 bích x2";
     TlFast => "FAST", "TUA NHANH";
     TlContinue => "CONTINUE", "TIẾP TỤC";
-    TlSession => "All hands at this table", "Tổng các ván";
+    TlSession => "Table", "Cả bàn";
     TlUnits => "units", "đơn vị";
     TlNoTwoFinish => "No finishing on a 2", "Không được về bằng heo";
     TlHoldCombos => "Hold a card for its combinations", "Chạm giữ lá để chọn bộ";

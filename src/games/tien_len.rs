@@ -478,7 +478,7 @@ impl TienLen {
     fn rig(&mut self, rig: u32) {
         let set = |s: &str| CardSet::parse(s).unwrap_or(CardSet::EMPTY);
         let (hands, starter, lead) = match rig {
-            1 => (["4h 5d 6c 7c 9s Jd Qd Kh 2c 10s 8d 3d 3c", "3h 5s 6h 7s 8c 9d 10h Js Qc Kd 4c 6d Ah", "4d 5h 6s 7d 8h 9h 10d Jc Qh Ks 2d Ac As", "3s 4s 5c 8s 9c 10c Jh Qs Kc Ad 2s 2h 7h"], 3, "3s 4s 5c"),
+            1 => (["4h 5d 6c 7c 9s Jd Qd Kh 2c 10s 8d 3d 3c", "3h 5s 6h 7s 8c 9d 10h Js Qc Kd 4c 6d Ah", "4d 5c 6s 7d 8h 9h 10d Jc Qh Ks 2d Ac As", "3s 4s 5h 8s 9c 10c Jh Qs Kc Ad 2s 2h 7h"], 3, "3s 4s 5h"),
             2 => (["9s 9h 9d 9c 4s 6d 8h Jd Qc Kh 3d 5c 7s", "3h 5s 6h 7c 8c 10d 10h Js Qd Kd 4c 6c Ah", "4d 5h 6s 7d 8d 2c 10s Jc Qh Ks 2d Ac As", "2h 3s 4h 5d 7h 8s 10c Jh Qs Kc Ad 2s 3c"], 3, "2h"),
             _ => (["Ad Ah", "3s 4c 5d 6h 7s 8c 9d 10h Js Qc Kd 3h 5s", "3c 4d 5h 6s 7c 8d 9h 10s Jc Qd Kh 4h 6c", "3d 4s 5c 6d 7h 8s 9c 10d Jh Qs Ks 7d 9s"], 0, ""),
         };
@@ -1384,11 +1384,11 @@ impl TienLen {
             if self.selected.contains(card) && self.wobble > 0.0 {
                 p.x += (self.wobble * 70.0).sin() * 9.0 * self.wobble;
             }
-            if let Some((_, bomb, age)) = self.bomb_glow.filter(|b| b.1.contains(card) && b.2 < BOMB_GLOW) {
-                // A bomb that can chop the 2: it glows for a moment.
-                let _ = bomb;
-                let a = (1.0 - age / BOMB_GLOW) * (0.55 + 0.25 * (t * 9.0).sin());
-                art::glow(p, g.card_w * 0.95, alpha(GOLD, 0.45 * a));
+            // A bomb that can chop the 2: a glow round it and a gold edge on
+            // it for a moment.
+            let bomb = self.bomb_glow.filter(|b| b.1.contains(card) && b.2 < BOMB_GLOW).map(|b| (1.0 - b.2 / BOMB_GLOW) * (0.6 + 0.4 * (t * 9.0).sin()));
+            if let Some(k) = bomb {
+                art::glow(p, g.card_w * 1.1, alpha(GOLD, 0.5 * k));
             }
             let look = Look {
                 lit: if self.selected.contains(card) { 1.0 } else { 0.0 },
@@ -1398,6 +1398,15 @@ impl TienLen {
                 alpha: a,
             };
             draw_face(p, g.card_w, card, look, t);
+            if let Some(k) = bomb {
+                let (w, h) = (g.card_w, g.card_w * CARD_RATIO);
+                let e = 3.0;
+                let c = alpha(GOLD, 0.35 + 0.6 * k);
+                art::rect(p.x - w / 2.0, p.y - h / 2.0, w, e, c);
+                art::rect(p.x - w / 2.0, p.y + h / 2.0 - e, w, e, c);
+                art::rect(p.x - w / 2.0, p.y - h / 2.0, e, h, c);
+                art::rect(p.x + w / 2.0 - e, p.y - h / 2.0, e, h, c);
+            }
         }
     }
 
