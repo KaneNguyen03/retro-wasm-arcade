@@ -1,5 +1,57 @@
 // Lint, test, build, browser-check and deploy the arcade to Cloudflare Pages.
 // Setup is described in README.md, "CI/CD with Jenkins".
+
+// Report the build to GitHub as a commit status on the commit it built
+// (context "jenkins/retro-wasm-arcade"), so a failed build shows on the
+// commit and anything listening for GitHub's CI events hears of it. No
+// target_url: Jenkins listens on localhost only, a link would lead nowhere.
+// The token is the password of the credential "github-kanenguyen03" (it
+// needs commit statuses: write on the repository). It reaches curl on
+// stdin, never in the URL, the arguments or the log. A post that fails,
+// times out, is refused by GitHub or finds no credential prints one WARNING
+// line and the build goes on. An abort is not caught (catchInterruptions:
+// false): an aborted build must stop here, not carry on to Deploy.
+// state is one of pending, success, failure, error: pass literals only, it
+// goes into the JSON as it is.
+def githubStatus(String state, String description) {
+  // Only plain characters, so the JSON below needs no escaping.
+  def text = description.replaceAll('[^A-Za-z0-9 .,:#()_-]', '')
+  def body = '{"state":"' + state + '","context":"jenkins/retro-wasm-arcade","description":"' + text + '"}'
+  catchError(buildResult: 'SUCCESS', stageResult: 'SUCCESS', catchInterruptions: false, message: 'GitHub commit status not posted') {
+    withCredentials([usernamePassword(credentialsId: 'github-kanenguyen03',
+                                      usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
+      withEnv(["GH_STATUS_BODY=${body}"]) {
+        sh label: "GitHub commit status: ${state}", script: '''
+          set +x
+          set +e
+          sha="${GIT_COMMIT:-}"
+          case "$sha" in *[!0-9a-f]*) sha= ;; esac
+          if [ "${#sha}" -ne 40 ]; then
+            echo "GitHub commit status: skipped, GIT_COMMIT is not a commit id"
+            exit 0
+          fi
+          code=$(curl --silent --show-error --config - --max-time 15 \
+            --output /dev/null --write-out '%{http_code}' \
+            --request POST \
+            --header 'Accept: application/vnd.github+json' \
+            --header 'Content-Type: application/json' \
+            --data "$GH_STATUS_BODY" \
+            "https://api.github.com/repos/KaneNguyen03/retro-wasm-arcade/statuses/$sha" <<EOF
+header = "Authorization: Bearer $GH_TOKEN"
+EOF
+          )
+          rc=$?
+          case "$rc:$code" in
+            0:2[0-9][0-9]) echo "GitHub commit status: posted (HTTP $code)" ;;
+            *) echo "WARNING: GitHub commit status NOT posted (HTTP $code, curl exit $rc): check the token of credential github-kanenguyen03" ;;
+          esac
+          exit 0
+        '''
+      }
+    }
+  }
+}
+
 pipeline {
   agent any
 
@@ -27,6 +79,10 @@ pipeline {
   stages {
     stage('Toolchain') {
       steps {
+        script {
+          env.CI_STAGE = env.STAGE_NAME
+          githubStatus('pending', "Build #${env.BUILD_NUMBER} is running")
+        }
         sh '''
           set -eu
           rustup --version
@@ -48,6 +104,7 @@ pipeline {
     // failing the build.
     stage('Lint') {
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         sh 'scripts/check.sh --only lint --skip-missing'
       }
     }
@@ -65,12 +122,14 @@ pipeline {
         SECURITY_HISTORY = '1'
       }
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         sh 'scripts/check.sh --only security --skip-missing'
       }
     }
 
     stage('Test') {
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         sh 'scripts/check.sh --only test'
       }
     }
@@ -79,12 +138,14 @@ pipeline {
     // Miniflare, no Cloudflare account). Skips with a message without Node.
     stage('Server tests') {
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         sh 'scripts/check.sh --only server'
       }
     }
 
     stage('Build') {
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         sh 'scripts/check.sh --only build'
       }
     }
@@ -98,6 +159,7 @@ pipeline {
         timeout(time: 50, unit: 'MINUTES')
       }
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         sh 'scripts/check.sh --only browser --skip-missing'
       }
       post {
@@ -115,6 +177,7 @@ pipeline {
         timeout(time: 30, unit: 'MINUTES')
       }
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         sh 'scripts/check.sh --only online --skip-missing'
       }
       post {
@@ -137,6 +200,7 @@ pipeline {
         CLOUDFLARE_ACCOUNT_ID = credentials('cloudflare-account-id')
       }
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         // Runs: npx wrangler pages deploy dist --project-name neon-arcade --branch main
         sh 'scripts/deploy.sh --skip-build'
       }
@@ -152,6 +216,7 @@ pipeline {
         }
       }
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         sh 'scripts/check-live.sh --match-dist'
       }
     }
@@ -180,9 +245,28 @@ pipeline {
         CLOUDFLARE_ACCOUNT_ID = credentials('cloudflare-account-id')
       }
       steps {
+        script { env.CI_STAGE = env.STAGE_NAME }
         // Applies new D1 migrations, then publishes the Worker. Refuses to
         // run while server/wrangler.toml has the placeholder database id.
         sh 'scripts/deploy-api.sh'
+      }
+    }
+  }
+
+  // The result, on the commit that was built. CI_STAGE is the last stage that
+  // started (each stage sets it first), so on a failure it names the stage.
+  post {
+    always {
+      script {
+        def result = currentBuild.currentResult
+        if (result == 'SUCCESS') {
+          githubStatus('success', "Build #${env.BUILD_NUMBER} passed")
+        } else {
+          // Stopped rather than broken (aborted, timed out) is GitHub's "error".
+          def state = (result == 'ABORTED' || result == 'NOT_BUILT') ? 'error' : 'failure'
+          def where = env.CI_STAGE ? " in stage ${env.CI_STAGE}" : ''
+          githubStatus(state, "Build #${env.BUILD_NUMBER} ${result.toLowerCase()}${where}")
+        }
       }
     }
   }

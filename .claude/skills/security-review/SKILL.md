@@ -125,7 +125,9 @@ and pass it only when you saw the code or a test refuse it.
 - Errors return a code and a short message; 500s never include stack
   traces, SQL or internal values.
 - CI: Cloudflare credentials only through Jenkins `credentials()`, only in
-  deploy stages, never echoed.
+  deploy stages, never echoed. The GitHub token (commit status) only inside
+  `githubStatus` in the `Jenkinsfile`: on curl's stdin, never in a URL, an
+  argument or the log.
 
 **Supply chain**
 - `Cargo.lock` and every `package-lock.json` committed; `npm ci`, not
