@@ -9,7 +9,8 @@
 //! - every accepted play has an offered move of the same kind, length and
 //!   top card (the offered list is complete);
 //! - no card is lost or duplicated, turns only go to players still in, and
-//!   every hand ends with all four players ranked.
+//!   every hand ends with all four players ranked (or the two or three
+//!   dealt in, at a table with empty seats).
 
 use cards::bot::{self, Level};
 use cards::card::FULL_DECK;
@@ -76,7 +77,7 @@ fn oracle_beats(new: Shape, old: Shape) -> bool {
 }
 
 fn oracle_legal(t: &Table, seat: u8, mv: Move) -> bool {
-    if t.finish.len() >= SEATS || seat != t.turn {
+    if t.finish.len() >= t.seated.iter().filter(|&&x| x).count() || seat != t.turn {
         return false;
     }
     match mv {
@@ -312,4 +313,75 @@ fn instant_wins_are_rare_and_the_winner_is_placed_first() {
     assert!(wins < 4000 / 10, "{wins} instant wins in 4000 deals");
     let t = Table::deal(3, Rules::default());
     assert_eq!(t.check((t.turn + 1) % 4, Move::Pass), Err(Refusal::NotYourTurn));
+}
+
+/// Tables with empty seats (two or three players): the deck is dealt as for
+/// four and the empty seats' cards stay out; the lowest card dealt leads the
+/// first hand; empty seats never move, are never ranked and settle nothing;
+/// every hand ends; the offered moves agree with the oracle.
+#[test]
+fn two_and_three_player_hands_play_to_a_balanced_end() {
+    let masks: [[bool; SEATS]; 6] = [
+        [true, true, true, false],
+        [true, false, true, true],
+        [false, true, true, true],
+        [true, true, false, false],
+        [true, false, true, false],
+        [false, true, false, true],
+    ];
+    for seed in 0..600u64 {
+        let seated = masks[seed as usize % masks.len()];
+        let players = seated.iter().filter(|&&x| x).count();
+        let starter = if seed % 3 == 0 { None } else { Some((seed % 4) as u8) };
+        let rules = Rules { instant_wins: seed % 5 != 0, play_on: false };
+        let mut t = Table::deal_seated(seed, starter, seated, rules);
+        let full = Table::deal(seed, rules);
+        for s in 0..SEATS {
+            assert_eq!(t.hands[s], if seated[s] { full.hands[s] } else { CardSet::EMPTY }, "seed {seed}: the deal is the four-seat deal");
+        }
+        if starter.is_none() && t.instant.is_none() {
+            let low = (0..SEATS).filter(|&s| seated[s]).filter_map(|s| t.hands[s].lowest()).min().unwrap();
+            assert!(t.hands[t.turn as usize].contains(low), "seed {seed}: the lowest card dealt leads");
+            assert_eq!(t.must_include, Some(low));
+        }
+        if let Some(s) = starter.filter(|&s| t.instant.is_none() && !seated[s as usize]) {
+            assert_eq!(t.turn, (1..4).map(|k| (s + k) % 4).find(|&x| seated[x as usize]).unwrap(), "seed {seed}");
+        }
+        let mut rng = Rng::new(seed ^ 0xBEEF);
+        let mut moves = 0;
+        while !t.is_over() {
+            let seat = t.turn;
+            assert!(seated[seat as usize] && !t.hands[seat as usize].is_empty(), "seed {seed}");
+            let offered = t.legal_moves(seat);
+            for &m in &offered {
+                assert!(oracle_legal(&t, seat, m), "seed {seed}: offered {m:?} is illegal");
+            }
+            for s in (0..4u8).filter(|&s| !seated[s as usize]) {
+                assert_eq!(t.check(s, Move::Pass), Err(Refusal::NotYourTurn));
+            }
+            // What a seat may not know: the undealt cards are unseen too.
+            let u = t.unseen(seat);
+            for s in (0..4usize).filter(|&s| !seated[s]) {
+                assert!(full.hands[s].minus(t.played).is_subset(u));
+            }
+            let mv = if rng.chance(0.3) { offered[rng.below(offered.len())] } else { bot::choose(&t, seat, Level::ALL[rng.below(2)], &mut rng) };
+            t.apply(seat, mv).unwrap();
+            moves += 1;
+            assert!(moves < 300, "seed {seed}: the hand does not end");
+        }
+        let mut f = t.finish.clone();
+        f.sort();
+        assert_eq!(f, (0..4u8).filter(|&s| seated[s as usize]).collect::<Vec<_>>(), "seed {seed}: each player ranked once");
+        let pay = t.settlement().unwrap();
+        assert!(pay.is_balanced(), "seed {seed}: {pay:?}");
+        for s in (0..4).filter(|&s| !seated[s]) {
+            assert_eq!(pay.units[s], 0, "seed {seed}: an empty seat settles nothing");
+        }
+        if let Some((w, _)) = t.instant {
+            assert_eq!(pay.units[w as usize], 2 * (players as i32 - 1));
+        } else if t.chops == [0; 4] && cards::tien_len::leftover(t.hands[*t.finish.last().unwrap() as usize]) == 0 {
+            let by_place: Vec<i32> = t.finish.iter().map(|&p| pay.units[p as usize]).collect();
+            assert_eq!(by_place, if players == 3 { vec![2, 0, -2] } else { vec![2, -2] }, "seed {seed}");
+        }
+    }
 }

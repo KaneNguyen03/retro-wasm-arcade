@@ -118,7 +118,16 @@ export const TABLE_LIMITS = {
   /** The storage writes one counted hand stands for: a hand that costs more
    *  is charged as ceil(writes / this) hands on every daily counter (both games). */
   writesPerHand: 80,
+  /** Seat changes a private room's host may make (add, remove or change a
+   *  bot) between one deal and the next: each is a storage write, and a
+   *  room whose host only shuffles bots deals no hand to count, so this is
+   *  what bounds them (40 writes per hand at most). */
+  seatChangesPerHand: 40,
 };
+
+/** The highest bot level a host may choose, by game: Tiến lên Easy, Normal,
+ *  Hard (0 to 2); Poker Easy, Normal (0 to 1). */
+export const MAX_BOT_LEVEL: Record<GameId, number> = { tien_len: 2, poker: 1 };
 
 /** A player who makes no move of their own for this many hands in a row gives up the seat, "play again" or not. */
 export const IDLE_HANDS = 2;

@@ -293,6 +293,8 @@ pub struct SeatView {
     /// A player waiting to take this bot's seat after the hand.
     pub next: Option<String>,
     pub ready: bool,
+    /// A bot's level (0 easy, 1 normal, 2 hard); 0 for other seats.
+    pub level: u8,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -378,6 +380,12 @@ fn room_index(s: &str) -> usize {
 }
 
 impl TableView {
+    /// Seats with a player or a bot: who a hand would be dealt to (a
+    /// private room starts with two or more).
+    pub fn players(&self) -> usize {
+        self.seats.iter().filter(|x| x.kind != SeatKind::Empty).count()
+    }
+
     /// Reads a "state" message; `None` for any other message.
     pub fn parse(text: &str) -> Option<TableView> {
         let f = Fields::parse(text);
@@ -400,6 +408,7 @@ impl TableView {
                 host: f.flag(&k("host")),
                 next: f.str(&k("next")).map(crate::common::clean_nickname),
                 ready: f.flag(&k("ready")),
+                level: f.int(&k("level")).unwrap_or(0).clamp(0, 2) as u8,
             }
         });
         let hand = f.int("hand.n").map(|n| HandView {
@@ -495,6 +504,28 @@ pub fn pass_json(ply: u32) -> String {
 
 pub fn react_json(id: u8) -> String {
     format!("{{\"t\":\"react\",\"id\":{id}}}")
+}
+
+/// The host sets up a seat of a private room: a bot of `level` (0 easy,
+/// 1 normal, 2 hard), or none (`None`: the seat is left empty).
+pub fn seat_json(seat: u8, level: Option<u8>) -> String {
+    format!("{{\"t\":\"seat\",\"seat\":{seat},\"bot\":{}}}", level.map_or(-1, i32::from))
+}
+
+/// The next bot level when the host taps a bot's level: Easy, Normal and
+/// (`max` 2, Tiến lên) Hard, round again.
+pub fn next_level(level: u8, max: u8) -> u8 {
+    if level >= max { 0 } else { level + 1 }
+}
+
+/// A bot level's word.
+pub fn level_name(level: u8) -> &'static str {
+    use crate::i18n::{tr, S};
+    tr(match level {
+        0 => S::TlEasy,
+        1 => S::TlNormal,
+        _ => S::TlHard,
+    })
 }
 
 #[cfg(test)]

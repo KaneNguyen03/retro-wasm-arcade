@@ -124,6 +124,42 @@ an online table (`Rules::default()`) the hand ends at once; in the arcade
 to 4th, the lowest card left leading and being played first. About 2% of
 deals have one (mostly six pairs).
 
+### Tiến lên for two or three (online private rooms)
+
+The host of an online private room may leave seats empty (see
+`docs/online-tables.md`, "Host bot controls"), so a hand can be dealt to
+two, three or four players. The arcade's offline table is always four.
+`Table::deal_seated(seed, starter, seated, rules)` (and
+`Table::new_seated`; the wasm `tl_new` takes the mask of seats dealt in):
+
+- **The deal:** the deck is shuffled and dealt exactly as for four (13 a
+  seat, the same seed giving the same four hands); the hands of the empty
+  seats are put aside unseen and play no part. So 13 or 26 cards stay out
+  of play and nobody, bots included, knows which (`Table::unseen` counts
+  them as unseen; at four seats it is unchanged).
+- **Who starts:** the first hand, the holder of the **lowest card dealt**
+  leads with it (the 3♠ may be among the cards put aside: then the 3♣, or
+  whichever is lowest). A later hand, the previous winner leads; if their
+  seat is now empty, the next seat dealt in.
+- **Turns** go round the seats dealt in; an empty seat never has a turn,
+  never passes and takes no place. The hand is over when one player is
+  left; the finishing order has two or three entries.
+- **Outright wins** as at four (checked for the seats dealt in only); the
+  winner takes 2 units from each of the others (2 or 4 in all).
+- **Settlement:** last place pays 1st 2 units (with three, 2nd neither
+  pays nor takes: +2, 0, −2; with two, +2, −2); chops and left-overs as at
+  four (the last player pays 1st for 2s and bombs left). The units always
+  add up to zero and an empty seat settles 0.
+
+Tests: `three_players_without_the_three_of_spades`,
+`two_players_and_an_outright_win` (unit), and the property test
+`two_and_three_player_hands_play_to_a_balanced_end` (600 hands over six
+seat masks: the deal is the four-seat deal, the lowest dealt card leads,
+offered moves agree with the oracle, the undealt cards are unseen,
+everyone dealt in is ranked once, units balance, places-only hands pay
++2/0/−2 or +2/−2). The parity fixture (`server/test/fixtures/parity.json`)
+has hands at four, three and two seats.
+
 **Not implemented:** "cóng" (a player with all 13 cards when someone goes
 out), forbidding a finish on 2s, playing a bomb out of turn, the northern
 rules (same suit or colour to follow).

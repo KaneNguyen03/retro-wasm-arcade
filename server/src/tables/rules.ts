@@ -12,13 +12,13 @@ import cardsWasm from "./cards.wasm";
 export const PASS = -1;
 
 /** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
-const ABI = 3;
+const ABI = 4;
 
 interface Exports {
   memory: WebAssembly.Memory;
   tl_abi_version(): number;
   tl_out_ptr(): number;
-  tl_new(seedHi: number, seedLo: number, starter: number): number;
+  tl_new(seedHi: number, seedLo: number, starter: number, seated: number): number;
   tl_free(h: number): void;
   tl_check(h: number, seat: number, cards: number): number;
   tl_apply(h: number, seat: number, cards: number): number;
@@ -165,10 +165,14 @@ export class Hand {
   /** The module instance this hand lives in (see `guarded`). */
   readonly generation: number;
 
-  /** Deals from `seed`; `starter` is the previous hand's winner, or -1 for a first hand. */
-  constructor(seed: bigint, starter: number) {
+  /**
+   * Deals from `seed`; `starter` is the previous hand's winner, or -1 for a
+   * first hand. `seated` is a mask of the seats dealt in (bit s for seat s;
+   * 15, all four, by default): a private room's host may leave seats empty.
+   */
+  constructor(seed: bigint, starter: number, seated = 15) {
     const [hi, lo] = seedHalves(seed);
-    this.h = guarded(() => rules().tl_new(hi, lo, starter));
+    this.h = guarded(() => rules().tl_new(hi, lo, starter, seated));
     this.generation = generation;
   }
 

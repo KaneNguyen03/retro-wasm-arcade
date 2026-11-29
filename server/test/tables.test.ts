@@ -149,7 +149,9 @@ describe("playing", () => {
       [a, youA],
       [b, youB],
     ] as const) {
-      const all = p.log.join("\n");
+      // (The cards played are public: a seat that went out has played its
+      // whole hand, so "played" may equal it.)
+      const all = p.log.join("\n").replace(/"played":\d+/g, "");
       expect(all).not.toContain(hands.seed);
       expect(all).not.toContain('"hands"');
       for (let seat = 0; seat < 4; seat++) {
@@ -269,7 +271,8 @@ describe("reconnect", () => {
     await playOut(a.table, [a]);
     await advance(a.table, CLOCK.results + 1);
     const s = await a.latest();
-    expect(s.seats[seatB].kind).toBe("bot");
+    // A private room keeps its host's setup: the seat is left empty, not filled with a bot.
+    expect(s.seats[seatB].kind).toBe("empty");
     expect((await b.join(`/v1/tables/${a.table}/resume`)).status).toBe(404);
   });
 
@@ -651,7 +654,8 @@ describe("revoked keys (L1)", () => {
     await settle(60);
     expect(b.closedWith).toBe(4003);
     const s = await a.latest();
-    expect(s.seats[seatB].kind).toBe("bot");
+    // Private room: the freed seat stays empty (no bot fills it at the deal).
+    expect(s.seats[seatB].kind).toBe("empty");
   });
 });
 

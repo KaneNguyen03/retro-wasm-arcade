@@ -1,0 +1,267 @@
+// The host of a private room sets up its seats (docs/online-tables.md, "Host
+// bot controls"): bots in, out, their level; START deals exactly that setup,
+// Tiến lên to two, three or four, Poker to two to six; public tables still
+// fill with bots.
+import { describe, expect, it } from "vitest";
+import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
+import { CALL, CHECK } from "../src/tables/rules";
+import { advance, coins, inside, Msg, plainDeals, Player, playOut, settle, skew } from "./tables-helpers";
+
+/** The seat kinds of a state, in order. */
+const kinds = (s: Msg) => s.seats.map((x: any) => x.kind);
+
+/** Sends a seat change and returns the refusal, or null when it went through. */
+async function setSeat(p: Player, seat: unknown, bot: unknown): Promise<string | null> {
+  const from = p.inbox.length;
+  p.send({ t: "seat", seat, bot });
+  await settle();
+  // A person's pace: a few messages in each 10-second socket window, so a
+  // run of changes (or refusals) never trips the socket limits.
+  await skew(p.table, 2_500);
+  return p.inbox.slice(from).find((m) => m.t === "refused")?.reason ?? null;
+}
+
+/** No message a player received holds the seed or a card mask of another seat's hand (dealt, as the table knows it). */
+function neverSawOthers(p: Player, you: number, hands: { seed: string; view: { hands: number[] } }) {
+  const all = p.log.join("\n").replace(/"played":\d+/g, "");
+  expect(all).not.toContain(hands.seed);
+  expect(all).not.toContain('"hands"');
+  hands.view.hands.forEach((h, seat) => {
+    if (seat !== you && h !== 0) expect(all).not.toContain(String(h));
+  });
+  expect(all).toContain(String(hands.view.hands[you]));
+}
+
+describe("host bot controls (Tiến lên)", () => {
+  it("a new room opens with bots in the other seats, at levels the host can see", async () => {
+    const host = await Player.make();
+    await host.join("/v1/tables/rooms", { room: "standard" });
+    const s = await host.latest();
+    expect(kinds(s)).toEqual(["human", "bot", "bot", "bot"]);
+    expect(s.seats.slice(1).map((x: any) => x.level)).toEqual([1, 2, 0]);
+    expect(s.seats[0].level).toBe(-1);
+    expect(s.host).toBe(true);
+  });
+
+  it("only the host changes seats, only bots and empty seats, only valid levels", async () => {
+    const [host, guest] = [await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    const g = guest.state.you;
+    expect(g).toBe(1); // took the first bot's seat
+    const before = await inside(host.table, (t) => JSON.stringify(t.state!.seats));
+    // A guest cannot, whatever it sends (its socket says who it is, not the message).
+    expect(await setSeat(guest, 2, -1)).toBe("not_host");
+    expect(await setSeat(guest, 2, 2)).toBe("not_host");
+    // The host: no person's seat, no seat that is not there, no level past Hard.
+    expect(await setSeat(host, g, -1)).toBe("bad_seat");
+    expect(await setSeat(host, 0, 1)).toBe("bad_seat");
+    expect(await setSeat(host, 4, 1)).toBe("bad_seat");
+    expect(await setSeat(host, -1, 1)).toBe("bad_seat");
+    expect(await setSeat(host, 1.5, 1)).toBe("bad_seat");
+    expect(await setSeat(host, "2", 1)).toBe("bad_seat");
+    expect(await setSeat(host, 2, 3)).toBe("bad_input");
+    expect(await setSeat(host, 2, -2)).toBe("bad_input");
+    expect(await setSeat(host, 2, "1")).toBe("bad_input");
+    expect(await inside(host.table, (t) => JSON.stringify(t.state!.seats))).toBe(before);
+    // A change that changes nothing costs nothing either.
+    const level = (await host.latest()).seats[2].level;
+    expect(await setSeat(host, 2, level)).toBe("not_now");
+    // The host's changes reach everyone at the table.
+    expect(await setSeat(host, 2, 2)).toBeNull();
+    expect((await guest.latest()).seats[2]).toMatchObject({ kind: "bot", level: 2 });
+    expect(await setSeat(host, 3, -1)).toBeNull();
+    expect(kinds(await guest.latest())).toEqual(["human", "human", "bot", "empty"]);
+    expect(await setSeat(host, 3, 0)).toBeNull();
+    expect((await guest.latest()).seats[3]).toMatchObject({ kind: "bot", level: 0 });
+    // A second bot gets a name of its own.
+    const names = (await host.latest()).seats.filter((x: any) => x.kind === "bot").map((x: any) => x.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("START needs two at the table and deals exactly the setup: two players, then three", async () => {
+    const host = await Player.make();
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    expect(kinds(await host.latest())).toEqual(["human", "empty", "empty", "empty"]);
+    const from = host.inbox.length;
+    host.send({ t: "start" });
+    await settle();
+    expect(host.inbox.slice(from).find((m) => m.t === "refused")?.reason).toBe("too_few");
+    // Nor does the room start on its own after the wait while one player is alone.
+    await advance(host.table, CLOCK.privateFill + 1);
+    expect((await host.latest()).phase).toBe("waiting");
+    // One bot: a hand of two.
+    expect(await setSeat(host, 2, 1)).toBeNull();
+    host.send({ t: "start" });
+    await settle(60);
+    let s = await host.latest();
+    expect(s.phase).toBe("playing");
+    expect(kinds(s)).toEqual(["human", "empty", "bot", "empty"]);
+    expect(s.seats.map((x: any) => x.cards)).toEqual([13 - countMoves(s, 0), 0, 13 - countMoves(s, 2), 0]);
+    expect(await inside(host.table, (t) => t.state!.hand!.seated)).toBe(0b0101);
+    // No seat changes during a hand.
+    expect(await setSeat(host, 1, 1)).toBe("not_now");
+    let end = await playOut(host.table, [host]);
+    expect(end.result.finish.length).toBe(2);
+    expect(end.result.units[1]).toBe(0);
+    expect(end.result.units[3]).toBe(0);
+    expect(end.result.units.reduce((a: number, b: number) => a + b, 0)).toBe(0);
+    expect(Math.abs(end.result.units[0])).toBeGreaterThanOrEqual(2);
+    // Between hands the host adds a second bot; the next hand is dealt to three.
+    expect(await setSeat(host, 3, 2)).toBeNull();
+    host.send({ t: "again" });
+    await settle(60);
+    s = await host.latest();
+    expect(s.hand.n).toBe(2);
+    expect(kinds(s)).toEqual(["human", "empty", "bot", "bot"]);
+    end = await playOut(host.table, [host]);
+    expect(end.result.finish.length).toBe(3);
+    expect(end.result.finish).not.toContain(1);
+    expect(end.result.units.reduce((a: number, b: number) => a + b, 0)).toBe(0);
+    expect(end.result.coins).toEqual([null, null, null, null]);
+  });
+
+  it("a three-player hand of two people and a bot plays to the end; nobody sees another hand", async () => {
+    const [host, friend] = [await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "standard" });
+    await plainDeals(host.table);
+    // Host removes the bots, adds one back; a friend takes an empty seat.
+    for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    expect(await setSeat(host, 3, 0)).toBeNull();
+    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    expect(friend.state.you).toBe(1);
+    expect(kinds(await host.latest())).toEqual(["human", "human", "empty", "bot"]);
+    host.send({ t: "start" });
+    await settle(60);
+    const hands = await inside(host.table, (t) => ({ seed: t.state!.hand!.seed, view: (t as any).table().view() }));
+    expect(hands.view.hands[2]).toBe(0);
+    const end = await playOut(host.table, [host, friend]);
+    expect(end.result.finish.length).toBe(3);
+    expect(end.result.finish).not.toContain(2);
+    expect(end.result.units[2]).toBe(0);
+    expect(end.result.units.reduce((a: number, b: number) => a + b, 0)).toBe(0);
+    neverSawOthers(host, 0, hands);
+    neverSawOthers(friend, 1, hands);
+  });
+
+  it("a late joiner takes an empty seat at the next hand; the setup is never auto-filled", async () => {
+    const [host, late] = [await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    for (const seat of [2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    host.send({ t: "start" });
+    await settle(60);
+    expect(kinds(await host.latest())).toEqual(["human", "bot", "empty", "empty"]);
+    // Joining during the hand: wait for the empty seat (not the bot's).
+    const r = await late.join(`/v1/tables/rooms/${host.state.code}`);
+    expect(r.status).toBe(200);
+    expect(r.data.seat).toBe(-1);
+    expect(r.data.waiting).toBe(2);
+    expect((await late.latest()).hand.mine).toBe(0);
+    // The host cannot put a bot on a seat someone waits for.
+    expect(await setSeat(host, 2, 1)).toBe("not_now");
+    await playOut(host.table, [host]);
+    expect(await setSeat(host, 2, 1)).toBe("bad_seat");
+    host.send({ t: "again" });
+    late.send({ t: "again" });
+    await settle(60);
+    const s = await host.latest();
+    expect(s.hand.n).toBe(2);
+    expect(kinds(s)).toEqual(["human", "bot", "human", "empty"]);
+    expect((await late.latest()).you).toBe(2);
+  });
+
+  it("alone again after the others leave, the room goes back to waiting for the host", async () => {
+    const [host, friend] = [await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    host.send({ t: "start" });
+    await settle(60);
+    await playOut(host.table, [host, friend]);
+    friend.send({ t: "leave" });
+    await settle();
+    await advance(host.table, CLOCK.results + 1);
+    const s = await host.latest();
+    expect(s.phase).toBe("waiting");
+    expect(kinds(s)).toEqual(["human", "empty", "empty", "empty"]);
+  });
+
+  it("seat changes are capped between deals (each is a storage write)", async () => {
+    const host = await Player.make();
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    // Seat 1 starts with a bot: take it away, put one back, and so on.
+    for (let i = 0; i < TABLE_LIMITS.seatChangesPerHand; i++) expect(await setSeat(host, 1, i % 2 === 0 ? -1 : 1)).toBeNull();
+    expect(await setSeat(host, 1, -1)).toBe("busy");
+    expect(await setSeat(host, 2, -1)).toBe("busy");
+    expect((await host.latest()).seats[1]).toMatchObject({ kind: "bot", level: 1 });
+  });
+
+  it("public tables keep filling with bots; they take no seat changes", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/quick", { room: "beginner" });
+    await plainDeals(p.table);
+    expect(await setSeat(p, 1, 1)).toBe("not_host");
+    await advance(p.table, CLOCK.publicFill + 1);
+    expect(kinds(await p.latest()).sort()).toEqual(["bot", "bot", "bot", "human"]);
+  });
+});
+
+/** Cards a seat has played so far (for the card counts at the start of a hand). */
+function countMoves(s: Msg, seat: number): number {
+  let n = 0;
+  for (const [who, mv] of s.hand.history as [number, number][]) {
+    if (who !== seat || mv < 0) continue;
+    for (let m = BigInt(mv); m > 0n; m &= m - 1n) n += 1;
+  }
+  return n;
+}
+
+describe("host bot controls (Poker)", () => {
+  it("three of six seats: two people and a bot; empty seats hold no chips and are not dealt", async () => {
+    const [host, friend] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
+    const r = await host.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 6 });
+    expect(r.status).toBe(200);
+    expect(kinds(await host.latest())).toEqual(["human", "bot", "bot", "bot", "bot", "bot"]);
+    // Poker bots are Easy or Normal: no Hard.
+    expect(await setSeat(host, 1, 2)).toBe("bad_input");
+    for (const seat of [1, 2, 3, 4, 5]) expect(await setSeat(host, seat, -1)).toBeNull();
+    expect(await setSeat(host, 4, 0)).toBeNull();
+    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    expect(friend.state.you).toBe(1);
+    await inside(host.table, (t) => {
+      t.makeSeed = () => 42n;
+    });
+    host.send({ t: "start" });
+    await settle(80);
+    let s = await host.latest();
+    expect(s.phase).toBe("playing");
+    expect(kinds(s)).toEqual(["human", "human", "empty", "empty", "bot", "empty"]);
+    expect([2, 3, 5].map((i) => s.hand.stacks[i] + s.hand.contributed[i])).toEqual([0, 0, 0]);
+    expect([2, 3, 5].every((i) => s.hand.folded[i])).toBe(true);
+    for (let i = 0; i < 200 && s.phase !== "results"; i++) {
+      let moved = false;
+      for (const p of [host, friend]) {
+        const v = await p.latest();
+        if (v.phase === "playing" && v.hand.turn === v.you) {
+          p.send({ t: "act", move: v.hand.toCall > 0 ? CALL : CHECK, ply: v.hand.ply });
+          await settle();
+          await skew(p.table, 1000);
+          moved = true;
+        }
+      }
+      if (!moved) await advance(host.table, 1000);
+      s = await host.latest();
+    }
+    expect(s.phase).toBe("results");
+    expect(s.hand.stacks.reduce((a: number, b: number) => a + b, 0)).toBe(3000);
+    expect([2, 3, 5].map((i) => s.result.units[i])).toEqual([0, 0, 0]);
+    expect(s.result.units.reduce((a: number, b: number) => a + b, 0)).toBe(0);
+    // Practice chips only: no coin moves, bots or not.
+    expect(await coins(host.id)).toBe(1000);
+    expect(await coins(friend.id)).toBe(1000);
+  });
+});

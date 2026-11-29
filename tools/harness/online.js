@@ -561,13 +561,35 @@ async function runTable(browser, site, api, opts) {
     let pb = await until(b, (x) => x.online && x.screen === "waiting" && x.humans === 2, 600);
     check("the share link (?room=CODE) seats the second player at the same table", pb && pb.screen === "waiting" && pb.code === code && pb.humans === 2, JSON.stringify(pb && { screen: pb.screen, humans: pb.humans }));
     await b.d.frames(6);
-    await shot(b, "waiting", "the friend's phone, seated, waiting for the host");
-    // A starts; bots take the two empty seats.
-    pa = await until(a, (x) => x.humans === 2, 300);
-    await a.d.point(pa.start[0], pa.start[1], 1);
+    // The host sets up the seats: the friend took a bot's seat; the host
+    // takes the other two bots away, then adds one back (three players).
+    pa = await until(a, (x) => x.humans === 2 && x.players === 4, 300);
+    check("a new room opens with bots in the other seats", pa.players === 4 && pa.setup.filter((x) => x.kind === "bot").length === 2, JSON.stringify(pa.setup.map((x) => x.kind)));
+    for (const x of pa.setup.filter((x) => x.kind === "bot")) {
+      const before = pa.players;
+      await a.d.point(x.off[0], x.off[1], 1);
+      pa = await until(a, (y) => y.players === before - 1, 300);
+    }
+    pb = await until(b, (x) => x.players === 2, 300);
+    check("the host takes the bots away; the friend's page sees it", pa.players === 2 && pb.players === 2, `${pa.players} / ${pb.players}`);
+    const free = pa.setup.find((x) => x.kind === "empty");
+    await a.d.point(free.add[0], free.add[1], 1);
+    pa = await until(a, (x) => x.players === 3, 300);
+    const bot = pa.setup.find((x) => x.kind === "bot");
+    check("+ BOT puts a bot (Normal) on an empty seat", bot && bot.level === 1 && pa.players === 3, JSON.stringify(pa.setup));
+    await a.d.point(bot.lvl[0], bot.lvl[1], 1);
+    pa = await until(a, (x) => x.setup.some((y) => y.kind === "bot" && y.level === 2), 300);
+    check("tapping a bot's level changes it (Normal to Hard)", pa.setup.some((y) => y.kind === "bot" && y.level === 2), JSON.stringify(pa.setup));
+    pb = await until(b, (x) => x.players === 3, 300);
+    await a.d.frames(6);
+    await b.d.frames(6);
+    await shot(a, "setup", "the host's waiting room: two players, one Hard bot, an empty seat (+ BOT)");
+    await shot(b, "waiting", "the friend's phone, seated, waiting for the host: bot levels shown");
+    // A starts: exactly that setup, three players.
     pa = await until(a, (x) => x.screen === "playing", 600);
     pb = await until(b, (x) => x.screen === "playing", 600);
     check("START deals a hand on both pages", pa.screen === "playing" && pb.screen === "playing", `${pa.screen} / ${pb.screen}`);
+    check("the hand is dealt to the three at the table; the empty seat stays empty", pa.players === 3 && pa.setup.filter((x) => x.kind === "empty").length === 1, JSON.stringify(pa.setup.map((x) => x.kind)));
     // Play the hand out; a reaction on the way.
     let reacted = false;
     let shotPlaying = false;
@@ -595,7 +617,7 @@ async function runTable(browser, site, api, opts) {
     }
     pa = probeOf(await a.d.state());
     pb = probeOf(await b.d.state());
-    check("the hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);
+    check("the three-player hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place <= 3 && pb.place <= 3 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);
     rec.notes.push(`places: desktop ${pa.place}, phone ${pb.place}`);
     await a.d.frames(20);
     await shot(a, "results", "end of the hand: who won, units (practice: no coins)");
@@ -648,6 +670,26 @@ async function runTable(browser, site, api, opts) {
         }
       }
     }
+    // A host on a phone: its own room, the seat setup, then alone (START off).
+    const c = await open(VIEWPORTS[1]);
+    await c.d.open(site.url, query({ game: "tien_len" }));
+    let pc = await until(c, (x) => x.phase === "rooms" && x.rooms, 120);
+    await c.d.point(pc.rooms[3][0], pc.rooms[3][1], 1);
+    pc = await until(c, (x) => x.online && x.screen === "lobby", 60);
+    await c.d.point(pc.create[0], pc.create[1], 1);
+    pc = await until(c, (x) => x.screen === "waiting" && x.players === 4, 600);
+    await c.d.frames(6);
+    await shot(c, "setup", "a host on a phone: three bots, each with its level and X");
+    for (const x of pc.setup) {
+      const before = pc.players;
+      await c.d.point(x.off[0], x.off[1], 1);
+      pc = await until(c, (y) => y.players === before - 1, 300);
+    }
+    await c.d.point(pc.start[0], pc.start[1], 1);
+    await c.d.frames(30);
+    pc = probeOf(await c.d.state());
+    check("alone in a room, START deals nothing", pc.players === 1 && pc.screen === "waiting", `${pc.players} players, ${pc.screen}`);
+    await shot(c, "alone", "the host alone: + BOT on every seat, START off until two are at the table");
     check("no message to a page holds another player's hand, the seed or the deck", leaks.length === 0 && a.frames.length > 20 && b.frames.length > 20, leaks.slice(0, 3).join("; ") || `${a.frames.length} and ${b.frames.length} messages checked`);
     rec.notes.push(`${a.frames.length} + ${b.frames.length} WebSocket messages checked`);
   } catch (e) {

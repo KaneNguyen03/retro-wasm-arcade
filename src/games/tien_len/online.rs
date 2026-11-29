@@ -230,6 +230,9 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
     for s in 0..SEATS {
         passed[rot(s as u8) as usize] = h.passed[s];
     }
+    // Seats left empty by the host are not dealt in (two or three players).
+    let seated: [bool; SEATS] = core::array::from_fn(|l| v.seats.get((l + me as usize) % SEATS).is_none_or(|x| x.kind != tables::SeatKind::Empty));
+    let seated = if seated.iter().filter(|&&x| x).count() < 2 { [true; SEATS] } else { seated };
     Table {
         hands,
         turn: rot(h.turn),
@@ -243,6 +246,7 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
         chain: None,
         chops: [0; SEATS],
         history: Vec::new(),
+        seated,
     }
 }
 
@@ -560,11 +564,29 @@ impl TienLen {
                 o.send(&format!("{{\"t\":\"kick\",\"seat\":{seat}}}"));
                 sound::play(Sfx::Back);
             }
+            TPhase::Waiting if v.host && v.private && (1..SEATS as u8).any(|s| bot_controls(g.avatar[s as usize], self.portrait).iter().any(|r| hit(*r))) => {
+                // The host sets up a seat: + BOT on an empty one; on a bot,
+                // its level (tap for the next) or X to take it away.
+                let local = (1..SEATS as u8).find(|&s| bot_controls(g.avatar[s as usize], self.portrait).iter().any(|r| hit(*r))).unwrap_or(1);
+                let seat = o.server_seat(local);
+                let x = &v.seats[seat as usize];
+                let [level, remove] = bot_controls(g.avatar[local as usize], self.portrait);
+                let msg = match x.kind {
+                    SeatKind::Empty if hit(add_rect(g.avatar[local as usize], self.portrait)) => Some(tables::seat_json(seat, Some(1))),
+                    SeatKind::Bot if hit(level) => Some(tables::seat_json(seat, Some(tables::next_level(x.level, 2)))),
+                    SeatKind::Bot if hit(remove) => Some(tables::seat_json(seat, None)),
+                    _ => None,
+                };
+                if let Some(m) = msg {
+                    o.send(&m);
+                    sound::play(Sfx::Select);
+                }
+            }
             TPhase::Waiting => {
                 if v.private && hit(l.share) {
                     o.conn.share();
                     sound::play(Sfx::Select);
-                } else if v.host && (hit(l.start) || input.action_pressed) {
+                } else if v.host && v.players() >= 2 && (hit(l.start) || input.action_pressed) {
                     o.send("{\"t\":\"start\"}");
                     sound::play(Sfx::Select);
                 } else if hit(l.leave) {
@@ -773,7 +795,13 @@ impl TienLen {
         let ny = av.y + 46.0;
         let size = 17.0f32.min(17.0 * 130.0 / text_width(&name, 17.0).max(1.0));
         text_center(&name, av.x, ny, size, tint(col, 0.3));
+        let level_tag;
         let tag = match seat.kind {
+            // In the waiting room everyone sees each bot's level (the host also has the buttons).
+            SeatKind::Bot if v.phase == TPhase::Waiting && v.private && !v.host => {
+                level_tag = format!("{} · {}", tr(S::TlBotTag), tables::level_name(seat.level));
+                Some((level_tag.as_str(), col))
+            }
             SeatKind::Bot => Some((tr(S::TlBotTag), col)),
             _ if !seat.connected => Some((tr(S::TlOfflineTag), pal::RED)),
             _ if seat.away => Some((tr(S::TlAwayTag), GOLD)),
@@ -830,8 +858,9 @@ impl TienLen {
             draw_button(l.share, tr(S::TlShare), GOLD, true, false);
         }
         let status = if v.host {
-            draw_button(l.start, tr(S::TlStart), RAIL, true, true);
-            tr(S::TlShareHint).to_string()
+            let ready = !v.private || v.players() >= 2;
+            draw_button(l.start, tr(S::TlStart), RAIL, ready, ready);
+            tr(if !ready { S::TlNeedTwo } else if v.private { S::TlSetupHint } else { S::TlShareHint }).to_string()
         } else if v.private {
             tr(S::TlWaitingHost).to_string()
         } else {
@@ -844,12 +873,21 @@ impl TienLen {
         let size = 15.0f32.min(15.0 * (r.w - 24.0) / text_width(&status, 15.0).max(1.0));
         text_center(&status, r.center().x, sy, size, alpha(pal::WHITE, 0.75 + 0.25 * (t * 3.0).sin()));
         draw_button(l.leave, tr(S::TlLeave), pal::DIM, true, false);
-        // The host may remove other players.
+        // The host may remove other players, and sets up the other seats:
+        // a bot in, out, or its level.
         if v.host && v.private {
             let g = self.geo();
             for local in 1..SEATS as u8 {
-                if v.seats[o.server_seat(local) as usize].kind == SeatKind::Human {
-                    draw_button(kick_rect(g.avatar[local as usize]), tr(S::TlRemove), pal::RED, true, false);
+                let av = g.avatar[local as usize];
+                let x = &v.seats[o.server_seat(local) as usize];
+                match x.kind {
+                    SeatKind::Human => draw_button(kick_rect(av), tr(S::TlRemove), pal::RED, true, false),
+                    SeatKind::Empty => draw_button(add_rect(av, self.portrait), tr(S::TlAddBot), RAIL, true, false),
+                    SeatKind::Bot => {
+                        let [level, remove] = bot_controls(av, self.portrait);
+                        draw_button(level, tables::level_name(x.level), GOLD, true, false);
+                        draw_button(remove, "X", pal::RED, true, false);
+                    }
                 }
             }
         }
@@ -1042,6 +1080,30 @@ impl TienLen {
         button("chip", l.chips[4]);
         button("kick", kick_rect(g.avatar[1]));
         button("again", g.play);
+        // The host's seat setup in the waiting room: per other seat (by its
+        // server number), what is there and where its buttons are.
+        out.push_str(",\"setup\":[");
+        for local in 1..SEATS as u8 {
+            let seat = o.server_seat(local);
+            let x = v.map(|v| &v.seats[seat as usize]);
+            let kind = match x.map(|x| x.kind) {
+                Some(SeatKind::Human) => "human",
+                Some(SeatKind::Bot) => "bot",
+                _ => "empty",
+            };
+            let av = g.avatar[local as usize];
+            let [lvl, off] = bot_controls(av, self.portrait);
+            let (ax, ay) = frac(add_rect(av, self.portrait).center());
+            let (lx, ly) = frac(lvl.center());
+            let (ox, oy) = frac(off.center());
+            let _ = write!(
+                out,
+                "{}{{\"seat\":{seat},\"kind\":\"{kind}\",\"level\":{},\"add\":[{ax:.4},{ay:.4}],\"lvl\":[{lx:.4},{ly:.4}],\"off\":[{ox:.4},{oy:.4}]}}",
+                if local > 1 { "," } else { "" },
+                x.map_or(0, |x| x.level)
+            );
+        }
+        let _ = write!(out, "],\"players\":{}", v.map_or(0, |v| v.players()));
         let place = v.and_then(|v| Some((v.result.as_ref()?, v.you?))).and_then(|(r, y)| r.finish.iter().position(|&s| s == y)).map_or(0, |p| p + 1);
         let reactions = o.reactions.len();
         let _ = write!(out, ",\"place\":{place},\"reactions\":{reactions}}}");
@@ -1051,6 +1113,24 @@ impl TienLen {
 /// The host's REMOVE button under another player's seat in the waiting room.
 fn kick_rect(avatar: Vec2) -> Rect {
     Rect::new(avatar.x - 48.0, avatar.y + 70.0, 96.0, 44.0)
+}
+
+/// The width of the field (the seat controls stay on it).
+fn field_width(portrait: bool) -> f32 {
+    if portrait { PORT.x } else { LAND.x }
+}
+
+/// The host's + BOT button under an empty seat in the waiting room.
+fn add_rect(avatar: Vec2, portrait: bool) -> Rect {
+    let x = (avatar.x - 60.0).clamp(8.0, field_width(portrait) - 128.0);
+    Rect::new(x, avatar.y + 70.0, 120.0, 44.0)
+}
+
+/// The host's buttons under a bot's seat in the waiting room: its level
+/// (tap for the next) and X (no bot). Kept on the field at the edges.
+fn bot_controls(avatar: Vec2, portrait: bool) -> [Rect; 2] {
+    let x = (avatar.x - 64.0).clamp(8.0, field_width(portrait) - 136.0);
+    [Rect::new(x, avatar.y + 70.0, 76.0, 44.0), Rect::new(x + 84.0, avatar.y + 70.0, 44.0, 44.0)]
 }
 
 // --- Drawn pieces ------------------------------------------------------------------
@@ -1346,10 +1426,9 @@ mod tests {
         let r = kick_rect(geo(false).avatar[2]);
         tap(&mut g, r.center());
         assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"kick\",\"seat\":2}");
-        // A bot's seat has no REMOVE button.
-        let n = conn.borrow().sent.len();
+        // A bot's seat has no REMOVE button (its buttons set up the bot instead).
         tap(&mut g, kick_rect(geo(false).avatar[1]).center());
-        assert_eq!(conn.borrow().sent.len(), n);
+        assert!(!conn.borrow().sent.last().unwrap().contains("kick"));
         // Removed: the reason is shown.
         {
             let mut c = conn.borrow_mut();
@@ -1363,12 +1442,60 @@ mod tests {
     }
 
     #[test]
+    fn the_host_adds_removes_and_levels_bots_and_starts_only_with_two() {
+        for portrait in [false, true] {
+            let (mut g, conn) = online_game();
+            g.layout(portrait);
+            let geo = geo(portrait);
+            // Lan (host) at 0, ECHO a bot (Easy) at 1, Minh at 2, VOLT (Hard) at 3.
+            conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.level=0\nseats.3.level=2\n"));
+            frames(&mut g, 1);
+            let [level, off] = bot_controls(geo.avatar[1], portrait);
+            tap(&mut g, level.center());
+            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":1,\"bot\":1}");
+            tap(&mut g, off.center());
+            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":1,\"bot\":-1}");
+            // Hard goes round to Easy.
+            tap(&mut g, bot_controls(geo.avatar[3], portrait)[0].center());
+            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":3,\"bot\":0}");
+            // Alone: + BOT on the empty seats; START does nothing until two are at the table.
+            conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=empty\nseats.2.kind=empty\nseats.3.kind=empty\n"));
+            frames(&mut g, 1);
+            let n = conn.borrow().sent.len();
+            tap(&mut g, lay(portrait).start.center());
+            assert_eq!(conn.borrow().sent.len(), n, "{portrait}: START with one player");
+            tap(&mut g, add_rect(geo.avatar[2], portrait).center());
+            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":2,\"bot\":1}");
+            conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=empty\nseats.2.kind=bot\nseats.3.kind=empty\n"));
+            frames(&mut g, 1);
+            tap(&mut g, lay(portrait).start.center());
+            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"start\"}");
+        }
+    }
+
+    #[test]
+    fn only_the_host_has_seat_controls() {
+        let (mut g, conn) = online_game();
+        // This player at seat 2 (Minh), not the host.
+        conn.borrow_mut().inbox.push(state(2, "waiting", None, "seats.3.kind=empty\n"));
+        frames(&mut g, 1);
+        let geo = geo(false);
+        for local in 1..4 {
+            let av = geo.avatar[local];
+            for r in bot_controls(av, false).into_iter().chain([add_rect(av, false), kick_rect(av)]) {
+                tap(&mut g, r.center());
+            }
+        }
+        assert!(conn.borrow().sent.is_empty(), "{:?}", conn.borrow().sent);
+    }
+
+    #[test]
     fn online_buttons_and_chips_are_big_enough_and_on_the_field() {
         for portrait in [false, true] {
             let l = lay(portrait);
             let g = geo(portrait);
             let size = g.size;
-            let kicks = (1..4).map(|s| kick_rect(g.avatar[s]));
+            let kicks = (1..4).flat_map(|s| [kick_rect(g.avatar[s]), add_rect(g.avatar[s], portrait)].into_iter().chain(bot_controls(g.avatar[s], portrait)));
             // The REMOVE buttons stay clear of the waiting panel.
             for k in kicks.clone() {
                 assert!(k.bottom() <= l.panel.y || k.right() <= l.panel.x || k.x >= l.panel.right(), "{portrait}: {k:?} over the panel");

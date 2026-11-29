@@ -64,6 +64,11 @@ enum Action {
     Fewer,
     Extra,
     Room,
+    /// The host of a private room, in the waiting room (by server seat):
+    /// a bot on an empty seat, a bot's next level, no bot.
+    SeatAdd(u8),
+    SeatLevel(u8),
+    SeatOff(u8),
 }
 #[derive(Clone)]
 struct Button {
@@ -81,11 +86,21 @@ struct Net {
     n: u32,
     code: String,
     names: Vec<String>,
+    /// Per seat: a bot's level (0 easy, 1 normal), -1 for a person, -2 for an empty seat.
+    levels: Vec<i8>,
     sent: Option<(u32, u32)>,
     turn_left: f32,
     status: String,
 }
 impl Net {
+    /// Seats with a player or a bot (a private room starts with two or more).
+    fn players(&self) -> usize {
+        self.levels.iter().filter(|&&l| l != -2).count()
+    }
+    /// The host's seat setup is shown: a private room, before a hand.
+    fn setup(&self) -> bool {
+        self.host && !self.code.is_empty() && self.phase == "waiting"
+    }
     fn new() -> Self {
         Self {
             conn: Box::new(JsConn),
@@ -96,6 +111,7 @@ impl Net {
             n: 0,
             code: String::new(),
             names: Vec::new(),
+            levels: Vec::new(),
             sent: None,
             turn_left: 0.0,
             status: String::new(),
@@ -271,6 +287,13 @@ impl Poker {
                     })
                 })
                 .collect();
+            n.levels = (0..n.names.len())
+                .map(|i| match f.str(&format!("seats.{i}.kind")) {
+                    Some("bot") => f.int(&format!("seats.{i}.level")).unwrap_or(0).clamp(0, 1) as i8,
+                    Some("human") => -1,
+                    _ => -2,
+                })
+                .collect();
             n.turn_left = f.num("hand.turnLeft").unwrap_or(0.0) as f32 / 1000.0;
             n.n = f.int("hand.n").unwrap_or(0).max(0) as u32;
             n.ply = f.int("hand.ply").unwrap_or(0).max(0) as u32;
@@ -409,6 +432,23 @@ impl Poker {
                 };
                 add(*a, r, tr(*s).into(), *a != Action::Share || !n.code.is_empty());
             }
+            if n.setup() {
+                // One row per other seat: + BOT, or the bot's level and X.
+                let count = n.levels.len();
+                let me = n.you.unwrap_or(0) as usize;
+                for local in 1..count {
+                    let seat = (me + local) % count;
+                    let [_, plus, lvl, off] = setup_row(p, sz, local);
+                    match n.levels[seat] {
+                        -2 => add(Action::SeatAdd(seat as u8), plus, tr(S::TlAddBot).into(), true),
+                        l if l >= 0 => {
+                            add(Action::SeatLevel(seat as u8), lvl, tables::level_name(l as u8).into(), true);
+                            add(Action::SeatOff(seat as u8), off, "X".into(), true);
+                        }
+                        _ => {}
+                    }
+                }
+            }
             if n.phase != "playing" {
                 let (a, s) = if n.phase == "results" {
                     (Action::Again, S::TlAgain)
@@ -421,7 +461,7 @@ impl Poker {
                 } else {
                     Rect::new(sz.x * 0.5, sz.y - 86.0, sz.x * 0.46, 72.0)
                 };
-                add(a, r, tr(s).into(), n.phase == "results" || n.host);
+                add(a, r, tr(s).into(), n.phase == "results" || (n.host && (n.code.is_empty() || n.players() >= 2)));
                 return out;
             }
         }
@@ -565,6 +605,17 @@ impl Poker {
                         .min(v.max_raise);
                 }
             }
+            Action::SeatAdd(seat) | Action::SeatLevel(seat) | Action::SeatOff(seat) => {
+                if let Some(n) = &mut self.net {
+                    let now = n.levels.get(seat as usize).copied().unwrap_or(-2);
+                    let level = match a {
+                        Action::SeatAdd(_) => Some(1),
+                        Action::SeatLevel(_) => Some(tables::next_level(now.max(0) as u8, 1)),
+                        _ => None,
+                    };
+                    n.conn.send(&tables::seat_json(seat, level));
+                }
+            }
             Action::Fewer => self.seats = self.seats.saturating_sub(1).max(2),
             Action::Extra => self.seats = (self.seats + 1).min(6),
         }
@@ -585,6 +636,23 @@ fn dealer_mark(c: Vec2) {
     art::disc(c, 9.5, AMBER);
     text("D", c.x, c.y + 5.0, 13.0, INK);
 }
+/// A row of the host's seat setup (the waiting room of a private room):
+/// the row, its + BOT button, a bot's level button and its X. Portrait: one
+/// column under the seats; landscape: two.
+fn setup_row(portrait: bool, sz: Vec2, local: usize) -> [Rect; 4] {
+    let row = if portrait {
+        Rect::new(16.0, 250.0 + (local - 1) as f32 * 64.0, sz.x - 32.0, 60.0)
+    } else {
+        let w = (sz.x - 44.0) / 2.0;
+        Rect::new(16.0 + ((local - 1) % 2) as f32 * (w + 12.0), 172.0 + ((local - 1) / 2) as f32 * 66.0, w, 60.0)
+    };
+    // Buttons 60 across: phone landscape shrinks the field (as every Poker button).
+    let off = Rect::new(row.right() - 60.0, row.y, 60.0, 60.0);
+    let level = Rect::new(off.x - 138.0, row.y, 130.0, 60.0);
+    let add = Rect::new(row.right() - 198.0, row.y, 198.0, 60.0);
+    [row, add, level, off]
+}
+
 fn panel(r: Rect, c: Color) {
     art::rrect(r, 12.0, c);
     art::rrect(
@@ -765,6 +833,10 @@ impl ArcadeGame for Poker {
                     .and_then(|n| n.names.get(seat))
                     .map_or(NAMES[seat], String::as_str);
                 text(name, x + w / 2.0, y + 22.0, 16.0, pal::WHITE);
+                if let Some(l) = self.net.as_ref().filter(|_| self.view.is_none()).and_then(|n| n.levels.get(seat)).filter(|&&l| l >= 0) {
+                    // Before a hand: a bot and its level.
+                    text(&format!("{} · {}", tr(S::TlBotTag), tables::level_name(*l as u8)), x + w / 2.0, y + 46.0, 13.0, AMBER);
+                }
                 if let Some(v) = &self.view {
                     let label = if v.folded[seat] {
                         tr(S::PkFolded).into()
@@ -887,6 +959,22 @@ impl ArcadeGame for Poker {
                         TEAL,
                     );
                 }
+            } else if let Some(n) = self.net.as_ref().filter(|n| n.setup()) {
+                // The host's seat setup: one row per other seat (its buttons are drawn with the others).
+                let count = n.levels.len();
+                let me = n.you.unwrap_or(0) as usize;
+                for local in 1..count {
+                    let seat = (me + local) % count;
+                    let [row, ..] = setup_row(self.portrait, sz, local);
+                    panel(row, alpha(TEAL, 0.25));
+                    let name = n.names.get(seat).map_or("", String::as_str);
+                    let what = if n.levels[seat] >= 0 { format!("{}  {}", tr(S::TlBotTag), name) } else { name.to_string() };
+                    // Left of the buttons (they take the right 198 px).
+                    text(&what, row.x + (row.w - 198.0) / 2.0, row.y + 36.0, 15.0, pal::WHITE);
+                }
+                let hint = tr(if n.players() >= 2 { S::TlSetupHint } else { S::TlNeedTwo });
+                let (hx, hy, hs) = if self.portrait { (sz.x / 2.0, 588.0, 13.0) } else { (sz.x / 2.0, 400.0, 13.0) };
+                text(hint, hx, hy, hs, AMBER);
             } else {
                 text(tr(S::TlWaitingHost), sz.x / 2.0, cy, 22.0, pal::WHITE);
             }
@@ -1015,8 +1103,8 @@ impl ArcadeGame for Poker {
         if let Some(n) = &self.net {
             let _ = write!(
                 out,
-                ",\"online\":true,\"tablePhase\":\"{}\",\"ply\":{},\"hand\":{}",
-                n.phase, n.ply, n.n
+                ",\"online\":true,\"tablePhase\":\"{}\",\"ply\":{},\"hand\":{},\"you\":{},\"levels\":{:?}",
+                n.phase, n.ply, n.n, n.you.map_or(-1, i32::from), n.levels
             );
         }
         if let Some(v) = &self.view {
@@ -1235,6 +1323,57 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         );
     }
 
+    #[test]
+    fn the_host_sets_up_seats_and_starts_with_two() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        for portrait in [true, false] {
+            let conn = Rc::new(RefCell::new(FakeConn::default()));
+            conn.borrow_mut().status = Some(tables::Status::Connected);
+            let mut g = Poker::new();
+            let sz = g.layout(portrait);
+            let mut net = Net::new();
+            net.conn = Box::new(conn.clone());
+            g.net = Some(net);
+            let six = |kinds: [&str; 6], host: bool| {
+                let mut s = format!("t=state\ngame=poker\nphase=waiting\nyou=0\ncode=ABCDEFGH\nhost={host}\n");
+                for (i, k) in kinds.iter().enumerate() {
+                    s += &format!("seats.{i}.kind={k}\nseats.{i}.name={}\nseats.{i}.level={}\n", if *k == "bot" { "ECHO" } else { "" }, i % 2);
+                }
+                s
+            };
+            conn.borrow_mut().inbox.push(six(["human", "empty", "bot", "empty", "empty", "bot"], true));
+            g.update(0.0, &Input::default());
+            let b = g.buttons();
+            let has = |a: Action| b.iter().any(|x| x.action == a && x.enabled);
+            assert!(has(Action::SeatAdd(1)) && has(Action::SeatLevel(2)) && has(Action::SeatOff(5)) && has(Action::Start));
+            assert!(!has(Action::SeatAdd(2)) && !has(Action::SeatOff(1)) && !has(Action::SeatAdd(0)));
+            for x in &b {
+                assert!(x.rect.x >= 0.0 && x.rect.y >= 0.0 && x.rect.right() <= sz.x && x.rect.bottom() <= sz.y, "{portrait} {:?}", x.action);
+                if matches!(x.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_)) {
+                    assert!(x.rect.w >= 60.0 && x.rect.h >= 60.0, "{:?}", x.action);
+                }
+                for y in &b {
+                    assert!(x.action == y.action || !x.rect.overlaps(&y.rect), "{portrait}: {:?} over {:?}", x.action, y.action);
+                }
+            }
+            g.click(Action::SeatAdd(1));
+            g.click(Action::SeatLevel(2));
+            g.click(Action::SeatLevel(5));
+            g.click(Action::SeatOff(5));
+            assert_eq!(
+                conn.borrow().sent,
+                ["{\"t\":\"seat\",\"seat\":1,\"bot\":1}", "{\"t\":\"seat\",\"seat\":2,\"bot\":1}", "{\"t\":\"seat\",\"seat\":5,\"bot\":0}", "{\"t\":\"seat\",\"seat\":5,\"bot\":-1}"]
+            );
+            // Alone: START is off. Not the host: no seat buttons.
+            conn.borrow_mut().inbox.push(six(["human", "empty", "empty", "empty", "empty", "empty"], true));
+            g.update(0.0, &Input::default());
+            assert!(g.buttons().iter().any(|x| x.action == Action::Start && !x.enabled));
+            conn.borrow_mut().inbox.push(six(["human", "empty", "bot", "empty", "empty", "bot"], false));
+            g.update(0.0, &Input::default());
+            assert!(!g.buttons().iter().any(|x| matches!(x.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_))));
+        }
+    }
     #[test]
     fn buttons_fit_both_orientations() {
         for portrait in [false, true] {

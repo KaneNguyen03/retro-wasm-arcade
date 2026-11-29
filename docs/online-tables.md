@@ -2,8 +2,10 @@
 
 Friends sit at one Tiến lên or Poker table from their own phones: one opens a private
 room and sends the link in Zalo or Messenger, or anyone takes a seat at a
-public table of a room. Bots fill empty seats. The server deals, checks every
-move and plays for anyone who does not move in time.
+public table of a room. Bots fill a public table's empty seats; the host
+of a private room chooses its bots (how many, which level) and presses
+START. The server deals, checks every move and plays for anyone who does not
+move in time.
 
 Code: `server/src/tables/` (the Durable Objects), `crates/cards-wasm` (the
 rules as WebAssembly), `src/tables.rs` and `src/games/tien_len/online.rs` (the
@@ -96,8 +98,10 @@ old stored tables with no field remain Tiến lên.
 - Public Poker tables have ids `h-<room>-<id>`; quick join keeps separate lobby
   lists per game. Private rooms remain `r-CODE`; joining a code from the wrong
   game returns 409 `wrong_game`. Share links append `&g=poker`.
-- Public Poker tables have six seats. A private Poker host can choose 2 to 6
-  seats. Bots fill empty seats at deal time.
+- Public Poker tables have six seats; bots fill empty seats at deal time. A
+  private Poker host chooses 2 to 6 seats, then sets up bots inside them
+  like Tiến lên (below); an empty seat gets 0 chips, which the rules treat
+  as sitting out.
 - Join bodies add `{"game":"poker"}` and private-room creation may add
   `{"seats":2..6}`. A Poker move is `{"t":"act","move":-1|-2|-3|n,"ply":p}`:
   fold, check, call, or raise to the whole street amount `n`.
@@ -166,6 +170,52 @@ minutes a hand plays about 40 hands a table. Counted at 2 hands each, at worst:
 Those 400 counted hands are about 32,000 of the free plan's 100,000 writes a
 day: what the class really costs, which is why it is counted.
 
+## Host bot controls (private rooms)
+
+The host of a private room decides who plays: a new room opens with bots in
+every other seat (levels by room, as before), and the host can take a bot
+away, put one on an empty seat, or change its level before START. Public
+quick-join tables are unchanged: bots fill their empty seats at the deal.
+
+- **The message:** `{"t":"seat","seat":s,"bot":level}` with level 0 Easy,
+  1 Normal, 2 Hard (Tiến lên; Poker 0 to 1), or `-1` for no bot. Checked on
+  the server: the sender's socket must be the room's host (the account comes
+  from the socket's ticket, never from the message), private rooms only,
+  not during a hand nor once START was pressed, the seat must exist and be
+  empty or a bot, and nobody may be waiting for it. Refusals: `not_host`,
+  `not_now`, `bad_seat`, `bad_input`, `busy`. A change that changes nothing
+  is refused without a write.
+- **Limits:** each change is a storage write, so besides the table's 30
+  actions a minute and the socket limits, a room takes at most
+  `TABLE_LIMITS.seatChangesPerHand` (40) changes between one deal and the
+  next. A host who shuffles bots without ever dealing makes 40 writes, then
+  is refused (`busy`).
+- **START** deals exactly the setup: empty seats stay empty. It needs two at
+  the table (people and bots); with one it is refused (`too_few`), the page
+  greys it out and says so, and the 3-minute auto-start waits too (no alarm
+  is set for it). Tiến lên is then played by two, three or four
+  (`docs/cards.md`, "Tiến lên for two or three"; the hand stores the mask of
+  seats dealt in, `HandState.seated`, to rebuild after an eviction). Poker
+  deals the seats with chips.
+- **People who join** take an empty seat at once (or a bot's seat when there
+  is none) while the room waits; during a hand they wait for an empty seat
+  (or a bot's) and sit when it ends. Between hands, a player who leaves or
+  gives up the seat leaves it empty (not a bot); a host left alone goes back
+  to the waiting room.
+- **What everyone sees:** every seat, with each bot's `level` in the state
+  (-1 for other seats); the buttons are drawn for the host only.
+- **Coins and farming:** unchanged. Bots never stake, earn or hold coins
+  (stakes need two staking people; Poker plays for practice chips only); a
+  hand of one person and bots counts toward the daily hand caps like any
+  other, IDLE_HANDS still gives up idle seats, and no hand is dealt without
+  a person. The write metering per hand is unchanged.
+
+On the page (Tiến lên): under each other seat, the host sees `+ BOT` (an
+empty seat), or the bot's level (tap for the next) and `X`, or `REMOVE` (a
+person). Poker: one row per other seat in the middle of the table, `+ BOT`
+or the level and `X`, every button 60 field units across (phone landscape
+shrinks the field).
+
 ## The protocol
 
 ### HTTP (with the device key, `Authorization: Bearer …`)
@@ -194,7 +244,8 @@ CORS). A second connection for the same account closes the first (code
 | --- | --- |
 | `{"t":"play","cards":<mask>,"ply":<n>}` | your turn; `ply` is the move count you saw (a stale move is refused) |
 | `{"t":"pass","ply":<n>}` | your turn, not leading |
-| `{"t":"start"}` | the host of a private room, while waiting |
+| `{"t":"start"}` | the host of a private room, while waiting, with two or more at the table |
+| `{"t":"seat","seat":s,"bot":-1..2}` | the host of a private room, between hands: a bot of that level on seat `s`, or none (-1); see "Host bot controls" |
 | `{"t":"again"}` | after a hand: play again (also sits you down again if your seat was given up) |
 | `{"t":"react","id":0..7}` | a preset reaction: four drawn emotes, four short phrases. No free text: nothing to moderate |
 | `{"t":"leave"}` | leave for good (during a hand a bot plays it out for you) |
@@ -220,7 +271,7 @@ retry these.
   view: `table`, `kind` (public or private), `room`, `code`, `link`,
   `phase` (waiting, playing, results), `you` (your seat or -1), `waiting`,
   `host`, `startsIn` (ms), `seats` (kind human/bot/empty, name, connected,
-  away, cards, staked, host, ready), `hand` (n, ply, turn, turnLeft, turnTotal,
+  away, cards, staked, host, ready, level: a bot's level or -1), `hand` (n, ply, turn, turnLeft, turnTotal,
   trick, passed, finish, mustInclude, played, **mine**), `last` (the move
   just made: seat, move, chop, round won by, finished place, whether a bot
   made it), `result` (units per seat, coins per seat or null, finish order,
@@ -240,9 +291,10 @@ playing ──(20 minutes and not over)──> results (aborted, stakes refunded
 results ──(no one left)──> waiting ──(10 min empty)──> closed (storage deleted; a private code is free again)
 ```
 
-- **Bots fill** empty seats when a hand starts (ECHO, VOLT, BIT; levels by
-  room as offline). A player who joins during a hand waits for a bot's seat
-  and sits when the hand ends.
+- **Bots fill** a public table's empty seats when a hand starts (ECHO, VOLT,
+  BIT; levels by room as offline). A private room deals its host's setup
+  (above). A player who joins during a hand waits for an empty seat or a
+  bot's seat and sits when the hand ends.
 - **Turn timer:** 20 s for a connected player; then a bot (Normal) moves for
   them. After two timeouts in a row the seat is "away" and the bot moves
   after 1.5 s, as for a player who is offline or left; the player's own next
@@ -377,11 +429,22 @@ between people who talk; the caps above bound what collusion can move.
   turned to the bottom with stand-in cards, a refused play sent nowhere, a
   play sent once and shown when the table answers, a reconnect, results and
   play again, reactions, a failed join, button sizes in both orientations.
+- `server/test/host-bots.test.ts`: host bot controls: a new room's bots and
+  levels; only the host, only bot or empty seats, only valid levels (and a
+  no-op costs nothing); START needs two and deals exactly the setup, a
+  two-player then a three-player hand to the end (empty seats settle 0); two
+  people and a bot to the end, no other hand seen; a late joiner takes an
+  empty seat at the next hand; alone again, back to waiting; the 40 changes
+  cap; public tables still fill; Poker at three of six seats (empty seats no
+  chips, no coins).
 - `tools/harness/online.js` (`scripts/check.sh` step `online`; alone with
   `--table-only`): a desktop and a phone against a local `wrangler dev`: the
-  online room from the room picker, CREATE ROOM, the share link on the
-  phone, START, the hand played to the end on both, a reaction across, PLAY
-  AGAIN deals hand 2; every WebSocket message both pages received is checked
+  online room from the room picker, CREATE ROOM (bots in every seat), the
+  share link on the phone, the host takes both bots away, adds one, makes it
+  Hard, START deals a three-player hand, played to the end on both, a
+  reaction across, PLAY AGAIN deals hand 2; a host on a phone (its setup, and
+  alone with START off); Poker the same at three of four seats, and a phone
+  host of a six-seat room; every WebSocket message both pages received is checked
   for the other's hand, a seed or the deck. Screenshots in
   `harness-out/online/`.
 

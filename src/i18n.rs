@@ -322,6 +322,9 @@ strings! {
     TlReactOops => "Oops!", "Ối!";
     TlPlayedForYou => "Time up: a bot played for you", "Hết giờ: máy đánh thay bạn";
     TlRemove => "REMOVE", "MỜI RA";
+    TlAddBot => "+ BOT", "+ MÁY";
+    TlNeedTwo => "Add a bot or invite a friend: 2 players to start", "Thêm máy hoặc mời bạn: cần 2 người để bắt đầu";
+    TlSetupHint => "Tap a bot's level to change it, X to remove it", "Chạm mức của máy để đổi, X để bỏ máy";
     TlErrRemoved => "The host removed you from this room", "Chủ phòng đã mời bạn ra khỏi phòng";
     TlErrTooManyTables => "You are already at two tables", "Bạn đang ngồi ở hai bàn rồi";
     TlErrTooManyRooms => "You already have two open rooms", "Bạn đã mở hai phòng rồi";

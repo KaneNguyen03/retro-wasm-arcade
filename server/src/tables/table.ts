@@ -18,7 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOT_NAMES, CLOCK, GameId, IDLE_HANDS, isGame, isRoom, POKER_ROOMS, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
+import { AWAY_AFTER, BOT_NAMES, CLOCK, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { dayOf } from "../time";
 
@@ -93,6 +93,8 @@ export interface HandState {
   writes?: number;
   /** The table_hands keys this hand was counted under at the deal (accounts, addresses, "all"). */
   keys?: string[];
+  /** Tiến lên: the seats dealt in, a mask (bit s for seat s); absent: all four. */
+  seated?: number;
   /** Owners at the deal: a replacement seat must never see a previous occupant’s cards. */
   owners?: (string | null)[];
   button?: number;
@@ -125,6 +127,8 @@ export interface TableState {
   reported: string;
   /** Poker: the seat of the button for the next hand. */
   button?: number;
+  /** Seat changes the host made since the last deal (TABLE_LIMITS.seatChangesPerHand). */
+  seatChanges?: number;
 }
 
 /** What the Worker sends to admit a player. */
@@ -197,6 +201,18 @@ function gameOf(s: TableState): GameId {
 function botLevel(s: TableState, k: number): number {
   const bots = gameOf(s) === "poker" ? POKER_ROOMS[s.room].bots : ROOMS[s.room].bots;
   return bots[k % bots.length];
+}
+
+/** A bot for a seat, with a name not already at the table. */
+function newBot(s: TableState, seat: number, level: number): Seat {
+  const used = new Set(s.seats.map((x) => x.name));
+  const name = BOT_NAMES.find((n) => !used.has(n)) ?? `BOT ${seat + 1}`;
+  return { ...emptySeat(), kind: "bot", name, level, chips: freshChips(s) };
+}
+
+/** Seats with a player or a bot: who a hand would be dealt to. */
+function players(s: TableState): number {
+  return s.seats.filter((x) => x.kind !== "empty").length;
 }
 
 /** A Poker seat's starting chips (practice chips, handed out at sit-down). */
@@ -290,7 +306,7 @@ export class CardTable extends DurableObject<Env> {
     const key = `${h.n}:${h.seed}:${h.moves.length}`;
     if (this.game && this.gameKey === key && this.game.generation === rulesGeneration()) return this.game;
     this.game?.free();
-    const g = gameOf(this.state!) === "poker" ? new PokerHand(BigInt(h.seed), h.stacks!, h.button!, h.blind!) : new Hand(BigInt(h.seed), h.starter);
+    const g = gameOf(this.state!) === "poker" ? new PokerHand(BigInt(h.seed), h.stacks!, h.button!, h.blind!) : new Hand(BigInt(h.seed), h.starter, h.seated ?? 15);
     for (const [seat, move] of h.moves) {
       const r = g.apply(seat, move);
       if (!r.ok) throw new Error(`replay refused: ${r.refusal}`);
@@ -356,6 +372,12 @@ export class CardTable extends DurableObject<Env> {
         reported: "",
         button: 0,
       };
+      // A private room opens with bots in the other seats (the host can
+      // remove them, or change their level, before START; friends who join
+      // take a bot's seat). Public tables fill with bots at the deal.
+      if (a.kind === "private") {
+        for (let i = 1; i < s.seats.length; i++) s.seats[i] = newBot(s, i, botLevel(s, i - 1));
+      }
     } else if (a.create) {
       return json({ error: "room_exists" }, 409);
     } else if (a.game && a.game !== gameOf(s)) {
@@ -371,8 +393,10 @@ export class CardTable extends DurableObject<Env> {
     if (seat < 0 && waiting < 0) {
       if (a.resumeOnly) return json({ error: "not_seated" }, 404);
       if (s.phase === "playing") {
-        // Between hands only: wait for a bot's seat.
-        waiting = s.seats.findIndex((x) => x.kind === "bot" && !x.next);
+        // Between hands only: wait for an empty seat (a private room's host
+        // may leave some), or else a bot's.
+        waiting = s.seats.findIndex((x) => x.kind === "empty" && !x.next);
+        if (waiting < 0) waiting = s.seats.findIndex((x) => x.kind === "bot" && !x.next);
         if (waiting < 0) return json({ error: "table_full" }, 409);
         s.seats[waiting].next = { account: a.account, name: a.name, keyHash: a.keyHash, ipKey: a.ipKey ?? null };
       } else {
@@ -512,10 +536,37 @@ export class CardTable extends DurableObject<Env> {
       case "start":
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
         if (s.phase !== "waiting" || s.startRequested) return refuse("not_now");
+        // The host's own setup is dealt: at least two at the table.
+        if (players(s) < 2) return refuse("too_few");
         if (!action()) return;
         s.startRequested = true;
         await this.tick();
         return;
+      case "seat": {
+        // The host of a private room sets up a seat before a hand: a bot of
+        // a level ({"bot":0..2}; Poker 0..1) on an empty or bot seat, or no
+        // bot ({"bot":-1}) to leave it empty. Never a person's seat, never
+        // a seat someone is waiting for, never during a hand.
+        if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (s.phase === "playing" || s.startRequested) return refuse("not_now");
+        const i = msg.seat;
+        const level = msg.bot;
+        if (typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= s.seats.length) return refuse("bad_seat");
+        if (typeof level !== "number" || !Number.isInteger(level) || level < -1 || level > MAX_BOT_LEVEL[gameOf(s)]) return refuse("bad_input");
+        const target = s.seats[i];
+        if (target.kind === "human" || target.next) return refuse("bad_seat");
+        // Nothing to change: no write.
+        if ((level < 0 && target.kind === "empty") || (target.kind === "bot" && target.level === level)) return refuse("not_now");
+        if ((s.seatChanges ?? 0) >= TABLE_LIMITS.seatChangesPerHand) return refuse("busy");
+        if (!action()) return;
+        s.seatChanges = (s.seatChanges ?? 0) + 1;
+        if (level < 0) s.seats[i] = emptySeat();
+        else if (target.kind === "bot") target.level = level;
+        else s.seats[i] = newBot(s, i, level);
+        s.touched = now;
+        await this.commit();
+        return;
+      }
       case "kick": {
         // The host of a private room removes a player (a squatter, someone
         // who wandered off): between hands only, and they cannot come back.
@@ -679,7 +730,9 @@ export class CardTable extends DurableObject<Env> {
         }
         const fill = s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill;
         const someoneHere = humans.some((x) => x.offlineSince === null);
-        if (someoneHere && (s.startRequested || now - s.since >= fill)) {
+        // A private room deals its host's setup, so it needs two at the table.
+        const enough = s.kind === "public" || players(s) >= 2;
+        if (someoneHere && enough && (s.startRequested || now - s.since >= fill)) {
           await this.startHand();
           continue;
         }
@@ -745,6 +798,14 @@ export class CardTable extends DurableObject<Env> {
         if (now - s.since < CLOCK.results && !allReady) break;
         this.betweenHands(now);
         if (s.seats.some((x) => x.kind === "human")) {
+          if (s.kind === "private" && players(s) < 2) {
+            // Alone at a private room (the others left): back to the
+            // waiting room, where the host can add a bot.
+            s.phase = "waiting";
+            s.since = now;
+            s.startRequested = false;
+            continue;
+          }
           if (s.seats.some((x) => x.kind === "human" && x.offlineSince === null)) {
             await this.startHand();
             continue;
@@ -902,16 +963,25 @@ export class CardTable extends DurableObject<Env> {
       s.touched = now;
       return;
     }
-    // Bots fill the empty seats, with names not already at the table.
-    let k = 0;
-    for (let i = 0; i < s.seats.length; i++) {
-      if (s.seats[i].kind === "empty") {
-        const used = new Set(s.seats.map((x) => x.name));
-        const name = BOT_NAMES.find((n) => !used.has(n)) ?? `BOT ${i + 1}`;
-        s.seats[i] = { ...emptySeat(), kind: "bot", name, level: botLevel(s, k), chips: freshChips(s) };
-        k += 1;
+    if (s.kind === "public") {
+      // Bots fill a public table's empty seats, with names not already at the table.
+      let k = 0;
+      for (let i = 0; i < s.seats.length; i++) {
+        if (s.seats[i].kind === "empty") {
+          s.seats[i] = newBot(s, i, botLevel(s, k));
+          k += 1;
+        }
       }
+    } else if (players(s) < 2) {
+      // A private room deals exactly its host's setup: empty seats stay
+      // empty. Someone was closed out above and one player is left: wait.
+      s.phase = "waiting";
+      s.since = now;
+      s.startRequested = false;
+      s.touched = now;
+      return;
     }
+    s.seatChanges = 0;
     this.dropGame();
     const n = s.hands + 1;
     let poker: { stacks: number[]; button: number; blind: number } | null = null;
@@ -919,7 +989,8 @@ export class CardTable extends DurableObject<Env> {
       // Practice chips: a seat that ran out gets a fresh stack (nothing is
       // bought); a big winner carries at most POKER_STACK_CAP into the hand.
       const fresh = POKER_ROOMS[s.room].chips;
-      for (const x of s.seats) x.chips = Math.min(POKER_STACK_CAP, x.chips && x.chips > 0 ? x.chips : fresh);
+      // An empty seat holds no chips: the rules deal it out of the hand.
+      for (const x of s.seats) x.chips = x.kind === "empty" ? 0 : Math.min(POKER_STACK_CAP, x.chips && x.chips > 0 ? x.chips : fresh);
       poker = { stacks: s.seats.map((x) => x.chips!), button: (s.button ?? 0) % s.seats.length, blind: POKER_ROOMS[s.room].blind };
     }
     s.hand = {
@@ -937,7 +1008,7 @@ export class CardTable extends DurableObject<Env> {
       result: null,
       writes: 0,
       keys,
-      ...(poker ? { ...poker, owners: s.seats.map((x) => x.account) } : {}),
+      ...(poker ? { ...poker, owners: s.seats.map((x) => x.account) } : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0) }),
     };
     s.phase = "playing";
     s.since = now;
@@ -1053,7 +1124,8 @@ export class CardTable extends DurableObject<Env> {
       if (x.next?.account === account) x.next = null;
       if (x.kind === "human" && x.account === account) {
         if (s.phase === "playing") x.left = true;
-        else if (s.phase === "results") s.seats[i] = { ...emptySeat(), kind: "bot", name: BOT_NAMES.find((n) => !s.seats.some((y) => y.name === n)) ?? "BOT", level: botLevel(s, 0), chips: x.chips };
+        // A private room keeps its host's setup: the seat is left empty.
+        else if (s.phase === "results" && s.kind === "public") s.seats[i] = { ...emptySeat(), kind: "bot", name: BOT_NAMES.find((n) => !s.seats.some((y) => y.name === n)) ?? "BOT", level: botLevel(s, 0), chips: x.chips };
         else s.seats[i] = emptySeat();
         if (s.host === account) s.host = this.nextHost();
       }
@@ -1105,7 +1177,7 @@ export class CardTable extends DurableObject<Env> {
       else {
         // The fill time only matters while someone is here to play: with
         // everyone offline, only the seat holds (and then closing) are due.
-        if (humans.some((x) => x.offlineSince === null)) at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
+        if (humans.some((x) => x.offlineSince === null) && (s.kind === "public" || players(s) >= 2)) at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
         for (const x of humans) if (x.offlineSince !== null) at(x.offlineSince + (x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket) + 1);
       }
     } else if (s.phase === "playing" && s.hand) {
@@ -1286,6 +1358,7 @@ export class CardTable extends DurableObject<Env> {
       host: s.kind === "private" && x.kind === "human" && x.account === s.host,
       next: x.next ? x.next.name : null,
       ready: x.kind === "human" && x.ready,
+      level: x.kind === "bot" ? x.level : -1,
     }));
     let startsIn: number | null = null;
     if (s.phase === "waiting" && s.seats.some((x) => x.kind === "human")) {
@@ -1355,6 +1428,7 @@ export class CardTable extends DurableObject<Env> {
       host: s.kind === "private" && x.kind === "human" && x.account === s.host,
       next: x.next ? x.next.name : null,
       ready: x.kind === "human" && x.ready,
+      level: x.kind === "bot" ? x.level : -1,
     }));
     let startsIn: number | null = null;
     if (s.phase === "waiting" && s.seats.some((x) => x.kind === "human")) {

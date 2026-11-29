@@ -13,6 +13,8 @@ import { decodeOutcome, Hand, PASS } from "../src/tables/rules";
 interface Recorded {
   seed: string;
   starter: number;
+  /** Seats dealt in, as a mask (two to four seats). */
+  seated: number;
   levels: number[];
   start: number;
   moves: [number, number, number, number, number, number, number][];
@@ -51,7 +53,7 @@ describe("rules in wasm", () => {
     let refusals = 0;
     for (const rec of hands) {
       const seed = BigInt(rec.seed);
-      const hand = new Hand(seed, rec.starter);
+      const hand = new Hand(seed, rec.starter, rec.seated);
       expect(fnv(hand.viewText())).toBe(rec.start);
       rec.moves.forEach(([seat, move, out, probe, verdict, after, seen], ply) => {
         const got = hand.check(seat, probe);
@@ -63,7 +65,8 @@ describe("rules in wasm", () => {
         if (r.ok) expect(r.outcome).toEqual(decodeOutcome(out));
         expect(fnv(hand.viewText())).toBe(after);
         // What one seat may see: the crate's SeatView, byte for byte.
-        expect(fnv(hand.seatViewText(ply % 4))).toBe(seen);
+        const watcher = [0, 1, 2, 3, 0, 1, 2].slice(ply % 4).find((s) => rec.seated & (1 << s))!;
+        expect(fnv(hand.seatViewText(watcher))).toBe(seen);
         moves += 1;
       });
       const end = hand.view();

@@ -1,4 +1,5 @@
-//! Tiến lên, southern rules, for four players.
+//! Tiến lên, southern rules, for four players (two or three at an online
+//! table whose host leaves seats empty: [`Table::new_seated`]).
 //!
 //! The rules in short (the full list, with every variant chosen, is in
 //! `docs/cards.md`):
@@ -320,6 +321,10 @@ pub struct Table {
     pub chops: [i32; SEATS],
     /// Every accepted move of the hand, in order: public information.
     pub history: Vec<(u8, Move)>,
+    /// Seats dealt into this hand (all four, or two or three at an online
+    /// table with empty seats). A seat not dealt in holds no cards, never
+    /// has a turn and takes no place.
+    pub seated: [bool; SEATS],
 }
 
 /// What one seat may know of the table: its own hand, and what everyone
@@ -346,14 +351,33 @@ pub struct SeatView {
 impl Table {
     /// The first hand of a game: deals from `seed`; the lowest card leads.
     pub fn deal(seed: u64, rules: Rules) -> Table {
+        Table::deal_seated(seed, None, [true; SEATS], rules)
+    }
+
+    /// A hand for the seats in `seated` (two to four of them): the deck is
+    /// dealt as for four, 13 cards to every seat, and the hands of seats
+    /// not dealt in stay out of play, unseen by anyone. With all four
+    /// seated this is [`Table::deal`] (with a starter).
+    pub fn deal_seated(seed: u64, starter: Option<u8>, seated: [bool; SEATS], rules: Rules) -> Table {
         let hands = deal(&mut Rng::new(seed), SEATS, HAND);
-        Table::new([hands[0], hands[1], hands[2], hands[3]], None, rules)
+        let hands = core::array::from_fn(|s| if seated[s] { hands[s] } else { CardSet::EMPTY });
+        Table::new_seated(hands, seated, starter, rules)
     }
 
     /// A hand from given cards. `starter` is the winner of the previous
     /// hand, who leads anything; `None` for the first hand of a game, where
     /// the holder of the lowest card leads and must play it.
     pub fn new(hands: [CardSet; SEATS], starter: Option<u8>, rules: Rules) -> Table {
+        Table::new_seated(hands, [true; SEATS], starter, rules)
+    }
+
+    /// [`Table::new`] for the seats in `seated` only (fewer than two count
+    /// as all four). The holder of the lowest card dealt leads the first
+    /// hand (the 3♠ may be undealt); a starter not dealt in hands the lead
+    /// to the next seat that is.
+    pub fn new_seated(hands: [CardSet; SEATS], seated: [bool; SEATS], starter: Option<u8>, rules: Rules) -> Table {
+        let seated = if seated.iter().filter(|&&x| x).count() < 2 { [true; SEATS] } else { seated };
+        let hands = core::array::from_fn(|s| if seated[s] { hands[s] } else { CardSet::EMPTY });
         let mut t = Table {
             hands,
             turn: 0,
@@ -367,6 +391,7 @@ impl Table {
             chain: None,
             chops: [0; SEATS],
             history: Vec::new(),
+            seated,
         };
         if rules.instant_wins {
             let first = starter.is_none();
@@ -375,6 +400,9 @@ impl Table {
             let from = starter.unwrap_or_else(|| t.holder_of_lowest());
             for k in 0..SEATS as u8 {
                 let s = (from + k) % SEATS as u8;
+                if !seated[s as usize] {
+                    continue;
+                }
                 if let Some(w) = instant_win(hands[s as usize], first) {
                     if best.is_none_or(|(_, b)| w > b) {
                         best = Some((s, w));
@@ -387,7 +415,10 @@ impl Table {
                 if !rules.play_on {
                     // The hand is over; the others are listed in turn order.
                     for k in 1..SEATS as u8 {
-                        t.finish.push((s + k) % SEATS as u8);
+                        let o = (s + k) % SEATS as u8;
+                        if seated[o as usize] {
+                            t.finish.push(o);
+                        }
                     }
                     t.turn = (s + 1) % SEATS as u8;
                     return t;
@@ -419,12 +450,18 @@ impl Table {
             .unwrap_or(0)
     }
 
+    /// Placed, or not dealt into this hand.
     pub fn is_out(&self, seat: u8) -> bool {
-        self.finish.contains(&seat)
+        !self.seated[seat as usize] || self.finish.contains(&seat)
+    }
+
+    /// Seats dealt into this hand.
+    pub fn players(&self) -> usize {
+        self.seated.iter().filter(|&&x| x).count()
     }
 
     pub fn is_over(&self) -> bool {
-        self.finish.len() >= SEATS
+        self.finish.len() >= self.players()
     }
 
     pub fn cards_left(&self, seat: u8) -> usize {
@@ -577,19 +614,28 @@ impl Table {
         }
     }
 
-    /// The cards `seat` cannot see: the hands of the others still in play,
-    /// as one set. With all 52 cards dealt this is exactly what a player
-    /// who counts cards knows (the deck less their own hand, the cards
-    /// played and an outright winner's shown hand); it says nothing about
-    /// who holds what.
+    /// The cards `seat` cannot see, as one set: what a player who counts
+    /// cards knows (the deck less their own hand, the cards played and an
+    /// outright winner's shown hand). With all four seated these are the
+    /// hands of the others still in play; with fewer, the undealt cards
+    /// too, since nobody knows which those are. It says nothing about who
+    /// holds what.
     pub fn unseen(&self, seat: u8) -> CardSet {
-        (0..SEATS as u8)
-            .filter(|&s| s != seat && !self.is_out(s))
-            .fold(CardSet::EMPTY, |u, s| u.union(self.hands[s as usize]))
+        if self.players() == SEATS {
+            return (0..SEATS as u8)
+                .filter(|&s| s != seat && !self.is_out(s))
+                .fold(CardSet::EMPTY, |u, s| u.union(self.hands[s as usize]));
+        }
+        let seen = (0..SEATS as u8)
+            .filter(|&s| s == seat || self.finish.contains(&s))
+            .fold(self.played, |u, s| u.union(self.hands[s as usize]));
+        crate::card::FULL_DECK.minus(seen)
     }
 }
 
 /// Units for finishing 1st to 4th: 4th pays 1st two, 3rd pays 2nd one.
+/// With three players last pays 1st two and 2nd neither pays nor takes;
+/// with two the loser pays the winner two.
 pub const PLACE_UNITS: [i32; SEATS] = [2, 1, -1, -2];
 /// Units each other player pays an outright winner.
 pub const INSTANT_UNITS: i32 = 2;
@@ -638,20 +684,23 @@ impl Game for Table {
         }
         let mut s = Settlement::new(SEATS);
         if let Some((w, _)) = self.instant {
-            for other in (0..SEATS as u8).filter(|&o| o != w) {
+            for other in (0..SEATS as u8).filter(|&o| o != w && self.seated[o as usize]) {
                 s.pay(other, w, INSTANT_UNITS);
             }
             return Some(s);
         }
         let f = &self.finish;
-        s.pay(f[3], f[0], PLACE_UNITS[0]);
-        s.pay(f[2], f[1], PLACE_UNITS[1]);
+        let last = f[f.len() - 1];
+        s.pay(last, f[0], PLACE_UNITS[0]);
+        if f.len() == SEATS {
+            s.pay(f[2], f[1], PLACE_UNITS[1]);
+        }
         for seat in 0..SEATS {
             s.units[seat] += self.chops[seat];
         }
-        let left = leftover(self.hands[f[3] as usize]);
+        let left = leftover(self.hands[last as usize]);
         if left > 0 {
-            s.pay(f[3], f[0], left);
+            s.pay(last, f[0], left);
         }
         Some(s)
     }
@@ -1046,6 +1095,41 @@ mod tests {
         assert_eq!(v.played, set("3s 5s"));
         assert_eq!(v.turn, 2);
         assert_eq!(table(["3s 4h", "5s", "6s", "7s"], None).view(1).must_include, None, "seat 1 is not told who holds the 3s");
+    }
+
+    #[test]
+    fn three_players_without_the_three_of_spades() {
+        // Seat 1 is empty (its hand would hold the 3s): the 4d is the lowest
+        // card dealt, so seat 2 leads with it. Turns skip seat 1.
+        let seated = [true, false, true, true];
+        let mut t = Table::new_seated([set("5s 2h"), set("3s"), set("4d Ks"), set("6c 7c 2s")], seated, None, Rules { instant_wins: false, play_on: false });
+        assert_eq!(t.hands[1], CardSet::EMPTY, "an empty seat holds no cards");
+        assert_eq!((t.turn, t.must_include), (2, Card::parse("4d")));
+        t.apply(2, Move::Play(set("4d"))).unwrap();
+        assert_eq!(t.turn, 3);
+        t.apply(3, Move::Play(set("6c"))).unwrap();
+        assert_eq!(t.turn, 0);
+        t.apply(0, Move::Play(set("2h"))).unwrap();
+        t.apply(2, Move::Pass).unwrap();
+        t.apply(3, Move::Pass).unwrap();
+        t.apply(0, Move::Play(set("5s"))).unwrap();
+        assert_eq!(t.place(0), Some(1));
+        t.apply(2, Move::Play(set("Ks"))).unwrap();
+        assert_eq!(t.place(2), Some(2));
+        assert!(t.is_over());
+        assert_eq!(t.finish, [0, 2, 3]);
+        // Last pays first two, and its black 2 left over one more; second
+        // and the empty seat settle nothing.
+        assert_eq!(t.settlement().unwrap().units, alloc::vec![3, 0, 0, -3]);
+    }
+
+    #[test]
+    fn two_players_and_an_outright_win() {
+        let dragon = set("3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks As 2h");
+        let t = Table::new_seated([CardSet::EMPTY, dragon, CardSet::EMPTY, set("3h 4h 5h 6h 7h 8h 9h 10h Jh Qh Kh Ah 2s")], [false, true, false, true], Some(0), Rules::default());
+        assert!(t.is_over());
+        assert_eq!(t.finish, [1, 3]);
+        assert_eq!(t.settlement().unwrap().units, alloc::vec![0, 2, 0, -2]);
     }
 
     #[test]
