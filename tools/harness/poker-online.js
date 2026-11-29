@@ -90,7 +90,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     check("Poker moves no coins",result&&!result.stake.on&&result.result.coins.every(x=>x===null));
     check("reaction crossed the table",a.messages.some(m=>m.t==="react"));
     await shot(a,"results");await shot(b,"results");
-    await click(a,"Again");await click(b,"Again");
+    // Results last 15 s, then the server deals again by itself: on a slow
+    // machine the screenshots above can take that long. Tap PLAY AGAIN while
+    // the results are up; either way a second hand must start.
+    for (const p of [a,b]) { const v=await probe(p); if (v&&v.tablePhase==="results"&&v.buttons.Again&&v.buttons.Again[2]) await click(p,"Again"); }
     await until(a,v=>v.hand===2);await until(b,v=>v.hand===2);
     check("play again starts a second hand",true);
     const leaks=[];
