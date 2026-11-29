@@ -549,7 +549,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     for (const [style, optsCard] of [["classic", {cards:0,four:0,felt:0}], ["four", {cards:0,four:1,felt:1}], ["neon", {cards:1,four:0,felt:0}]]) {
       await record(`${id}-${style}`, async ({check, shot}) => {
         await d.open(baseUrl, query({game:id, ...optsCard}));
-        await d.wake();
+        // Poker's first tap is the room button itself: the usual wake tap in
+        // the middle of the field would pick a room in landscape.
+        if (id !== "poker") await d.wake();
         let p = JSON.parse((await d.state()).probe);
         const b = id === "tien_len" ? p.rooms[0] : p.buttons.Easy;
         await d.point(b[0], b[1], 1);
@@ -611,7 +613,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   if (wanted.some((g) => g.id === "poker")) {
     await record("poker-allin", async ({ check, shot }) => {
       await d.open(baseUrl, { ...query({ game: "poker" }), seed: 0 });
-      await d.wake();
+      await d.frames(4);
       const probe = async () => JSON.parse((await d.state()).probe);
       let v = await probe();
       // A tap whose press and release fall in one frame must still count
@@ -637,8 +639,14 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("the turn is out and the river still to come", turned && v.shown === 4 && v.runout, `shown ${v.shown}`);
       check("no result before the river", (await d.state()).status === "running");
       await shot("", "poker all in, after the turn, before the river");
-      const end = await d.until((a) => a.status !== "running", 400);
+      // Then the hand is settled: NEXT HAND (the run goes on), or the run's
+      // end if the player went bust.
+      const end = await d.until((a) => {
+        if (a.status !== "running") return true;
+        try { const p = JSON.parse(a.probe); return !p.runout && p.shown === 5 && p.buttons.Again && p.buttons.Again[2]; } catch (e) { return false; }
+      }, 400);
       check("the result comes after the runout", end);
+      await shot("settled", "poker all in, settled: the winner and the pot");
     });
   }
 

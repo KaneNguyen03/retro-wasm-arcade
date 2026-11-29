@@ -1400,7 +1400,15 @@ impl Poker {
         let mut line = if v.over && !self.settled() {
             tr(S::PkAllIn).to_string()
         } else if let Some((w, gain)) = self.winner() {
-            let name = if w == me { tr(S::You).to_string() } else { self.seat_name(w).to_string() };
+            // Every seat that won as much (a split pot) is named.
+            let name = v
+                .stacks
+                .iter()
+                .enumerate()
+                .filter(|&(i, &st)| st.saturating_sub(self.start_stacks[i]) == gain)
+                .map(|(i, _)| if i == me { tr(S::You).to_string() } else { self.seat_name(i).to_string() })
+                .collect::<Vec<_>>()
+                .join(" & ");
             let hand = self.open_hands().iter().find(|h| h.0 == w).filter(|_| v.board.len() == 5).map(|h| table_ui::hand_name(h.1.union(v.board)));
             let mut l = format!("{name} +{gain}");
             if let Some(h) = hand {

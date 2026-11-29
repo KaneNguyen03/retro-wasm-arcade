@@ -114,6 +114,14 @@ class Driver {
       await this.frames(4);
       return;
     }
+    // A drag longer than most of the window would start or end off it (the
+    // browser then scrolls the page instead): do it in pieces.
+    const most = this.viewport.height * 0.7;
+    if (Math.abs(dy) > most) {
+      const piece = Math.sign(dy) * most;
+      await this.scrollBy(piece);
+      return this.scrollBy(dy - piece);
+    }
     const from = mid + dy / 2;
     const steps = 6;
     const point = (y) => [{ x: Math.round(x), y: Math.round(y), id: 0 }];
