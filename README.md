@@ -1,368 +1,261 @@
-# retro-wasm-arcade
+# Neon Arcade
 
-Five original neon mini-games and the card game Tiến lên behind one lobby, written in Rust with
-[macroquad](https://macroquad.rs) 0.4 and compiled to WebAssembly. Everything
-is drawn with shape and text calls: there are no image files. Every sound is
-synthesised in code at start-up; the one asset file is the display font
-(see [Credits](#credits)).
+A browser arcade with real-time online Tiến lên and Poker tables and five original
+mini-games. The client is Rust compiled to WebAssembly and draws every pixel in code.
+The server is a TypeScript Cloudflare Worker with one Durable Object per table. That
+object runs the same Rust rules engine, compiled to wasm, so the server deals the cards
+and checks every move. AI coding agents (Claude Code) write the code under the owner's
+direction ([how](#how-the-code-is-written-and-reviewed)).
 
-| Game | Goal | Keyboard / mouse | Touch |
-| --- | --- | --- | --- |
-| Hook Miner | Grab ore with a swinging hook. A level lasts 45 s, or until the ore is gone; you move on if your score has reached the goal by then, and a load already on the hook at time-up still counts. Heavy loads reel in slowly. | Space or click | Tap |
-| Tank Siege | Defend the reactor core from waves of four drones on a 13x13 factory floor of cargo containers (breakable), bulkheads (solid) and steam vents (cover). | WASD / arrows, Space | D-pad, FIRE |
-| Link Tiles | Clear an 8x12 board by pairing tiles, sixteen different creatures and objects, that a path with at most two turns can join. | Click | Tap |
-| Star Flock | Auto-firing glider against a sweeping flock of 24 creatures; power cells widen the shot to three beams. | A/D or arrows | Drag |
-| Bomb Maze | Blast all three wisps in a 13x11 maze. Charges fuse for 2.5 s and reach two tiles. | WASD / arrows, Space | D-pad, BOMB |
-| Poker | Texas Hold'em practice and online rooms: two private cards, five shared cards, practice chips only. | Click or tap actions |
-| Tiến lên (TIEN LEN) | The Vietnamese shedding card game against three bots (easy, normal, hard): beat the play on the table or pass, be first out of cards. Practice for fun, nothing is wagered. Rules and variants in [docs/cards.md](docs/cards.md). | Click cards, PLAY / PASS / HINT; arrows, Up picks, Space plays, Down passes | Tap cards, PLAY / PASS / HINT |
+**Play it: <https://arcade.tropicalphim.com>** (desktop, phone or tablet; no install, no sign-up)
 
-The lobby has four sections: **Games** (a featured game with a live
-preview, then a card per game with its best score and a NEW tag until it is
-played), **Ranking** and **Shop** (previews of the weekly leaderboard and the
-item shop; neither has a backend yet), and **Profile** (nickname, badge,
-points, best score per game). Phones held upright get a bottom tab bar,
-wider screens a side rail. The gear opens settings: sound effects, music,
-glow, reduced motion and language (English or Vietnamese, from the
-browser's language until chosen).
+<img src="docs/images/lobby.jpg" alt="The lobby: a featured game with a live preview and a card per game" width="100%">
 
-Finishing a run earns points (`src/points.rs`), shown in the top bar, on
-the results card and on the profile. For now they are kept in this browser
-only, can be lost or edited, and the interface says so; a server will hold
-them once accounts exist.
+<img src="docs/images/tien-len-online.jpg" alt="An online Tiến lên table with classic cards, a bot and another player" width="49%"> <img src="docs/images/tank-siege.jpg" alt="Tank Siege: a factory floor of crates, bulkheads and steam vents" width="49%">
 
-In a game: `Esc` or the back arrow returns to the lobby, `R` or the restart
-arrow restarts, `P` or the pause button opens the pause sheet (resume,
-lobby, sound, music), and `1`-`5` start a game from the lobby. `M` cycles
-sound (music and effects, effects only, off) and `G` turns the glow off and
-on, everywhere. Sound starts after the first click, tap or key, as browsers
-require. Best scores, points, the nickname and the settings are kept in
-the browser's localStorage.
+<sub>Screenshots come from the project's own browser check (headless Chromium, 1100x700).</sub>
 
-The glow is a bloom pass over the whole frame (bright pass, quarter-size
-blur, additive composite and a vignette). It switches itself off for the
-session on a device that cannot hold 40 frames a second with it.
+## What it is
 
-![Lobby](docs/screenshots/menu.png)
+One page holds a lobby and seven games. You switch between them without a page reload.
 
-<img src="docs/screenshots/phone-portrait-menu.png" alt="Lobby on a phone" width="195"> <img src="docs/screenshots/phone-portrait-settings-vi.png" alt="Settings in Vietnamese on a phone" width="195"> <img src="docs/screenshots/phone-portrait-results.png" alt="Results card on a phone" width="195">
+| Game | In one line |
+| --- | --- |
+| Hook Miner | Swing a hook, reel in ore, and reach the level's goal before time runs out. |
+| Tank Siege | Defend a reactor core from waves of drones on a 13x13 factory floor. |
+| Link Tiles | Clear an 8x12 board by pairing tiles that a path with at most two turns can join. |
+| Star Flock | An auto-firing glider against a sweeping flock of 24 creatures. |
+| Bomb Maze | Blast three wisps out of a 13x11 maze with timed charges. |
+| Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard) or online. |
+| Poker | Texas Hold'em with practice chips, against bots or online. |
 
-## Requirements
+- **Online card tables.** You can take a seat at a public table, or open a private
+  room and share its link. The host picks the bots, their level, the practice amounts
+  and, for Tiến lên, the house rules.
+  The server deals the cards and checks every move.
+- **Points and a weekly leaderboard.** Every finished run with a score above zero earns
+  points, and the server records them. Coins are earned free and cannot be bought, sold or sent to another
+  player ([why](docs/backend.md#coins-are-not-money)).
+- **No image assets.** Every sprite, card and background is drawn with shape and text
+  calls, and the sound is synthesised at start-up. The only asset files are two
+  open-licence fonts. A guardrail in CI fails the build if an image file appears
+  outside `docs/`.
+- **English and Vietnamese,** with layouts for phone portrait, phone landscape, tablet
+  and desktop, and keyboard, mouse and touch input.
+- **Keyboard shortcuts:** in a game, Esc goes back to the lobby, R restarts and P
+  pauses; in the lobby, 1-7 start a game; anywhere, M cycles the sound and G toggles
+  the glow.
 
-- Rust with the `wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`
-- [Trunk](https://trunkrs.dev) 0.21 or newer: `brew install trunk` or `cargo install trunk --locked`
+The five mini-games are original designs in familiar arcade genres; none copies a
+commercial game.
 
-`cargo` must be the rustup-managed one, because a Homebrew `rust` install has
-no wasm32 standard library. If `which cargo` prints `/opt/homebrew/bin/cargo`,
-put rustup's shims first:
+## The problem
 
-```sh
-export PATH="$(brew --prefix rustup)/bin:$PATH"
+- **Hidden information.** In an online card game the server has to own the deck, check
+  every move and send each player only what that player may see.
+- **One copy of the rules.** Offline play runs in the browser and online play runs on
+  the server, but the card rules should exist only once, not as both a Rust copy and a
+  TypeScript copy.
+- **A free-plan budget.** Everything runs on Cloudflare's free plan, where Durable
+  Objects get 100,000 rows written a day.
+- **One UI everywhere.** A single canvas UI, with no image files, has to work from
+  phone portrait to desktop.
+
+The architecture and the engineering highlights below are the answers.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    client["Rust + macroquad client<br/>(wasm32, built with Trunk)<br/>lobby, 7 games, UI"]
+    plugins["JS plugins<br/>storage, audio, net, WebSocket"]
+    client <--> plugins
+  end
+
+  rules["crates/cards<br/>no_std rules engine<br/>Tiến lên, Poker, bots"]
+  rules -- "linked into" --> client
+  rules -- "cards-wasm" --> rwasm["cards.wasm"]
+
+  pages["Cloudflare Pages<br/>static site"]
+  pages -- "index.html, wasm, JS" --> Browser
+
+  subgraph Worker["Cloudflare Worker (TypeScript)"]
+    api["HTTP API<br/>accounts, runs, points,<br/>leaderboard, coins"]
+    table["CardTable Durable Object<br/>one per table, hibernating WebSockets"]
+    lobby["TableLobby Durable Object<br/>quick join"]
+    rwasm --> table
+  end
+  d1[("D1 (SQLite)<br/>accounts, points,<br/>coin ledger")]
+
+  plugins -- "HTTPS" --> api
+  plugins -- "WebSocket" --> table
+  api --> d1
+  api --> table
+  api --> lobby
+  table -- "seats" --> lobby
+  table --> d1
+
+  subgraph CI["Jenkins (self-hosted)"]
+    jobs["lint, security, tests,<br/>build, browser and online checks"]
+  end
+  gh["GitHub"] -- "polls main" --> jobs
+  jobs -- "deploy dist/,<br/>verify live wasm" --> pages
+  jobs -- "commit status" --> gh
+  jobs -. "deploy Worker + D1 migrations<br/>(opt-in)" .-> Worker
 ```
+
+- **One rules engine, two runtimes.** The card rules live in `crates/cards`, a
+  dependency-free `no_std` crate. The client links it directly for offline play.
+  `crates/cards-wasm` compiles the same crate to a small C-like WebAssembly interface,
+  and the Worker's `CardTable` Durable Object loads that module. The server has no
+  TypeScript copy of any rule.
+- **Server-authoritative tables.** Each table is a Durable Object that holds its seats,
+  a secret seed and the moves so far. After an eviction it rebuilds the hand by
+  replaying the moves from the seed. A single function, `viewFor`, writes every state
+  message, so a client sees another seat's cards only when the rules show them (the
+  end of a Tiến lên hand, a contested Poker showdown), and never the seed or the deck
+  order.
+- **Static front end.** The site has no server-side rendering: Pages serves `dist/`
+  as it is. When no server is configured, the game keeps points on the device and the
+  UI says so.
+
+## Tech stack
+
+| Area | Tools |
+| --- | --- |
+| Client | Rust (2021 edition), [macroquad](https://macroquad.rs) 0.4, `wasm32-unknown-unknown`, [Trunk](https://trunkrs.dev), a few small JS plugins (no wasm-bindgen) |
+| Rules | `crates/cards` (`no_std`, no dependencies), `crates/cards-wasm` for the server |
+| Server | TypeScript on Cloudflare Workers, D1 (SQLite), Durable Objects with the WebSocket Hibernation API, optional Google sign-in |
+| Hosting | Cloudflare Pages and Workers, on the free plan |
+| Testing | `cargo test`, property tests against an independent oracle, vitest in Miniflare (`@cloudflare/vitest-plugin`), Playwright with headless Chromium |
+| Security | cargo-deny (RustSec), `npm audit`, gitleaks, guardrail scripts |
+| CI/CD | Jenkins (declarative `Jenkinsfile`), GitHub commit statuses |
+
+## Engineering highlights
+
+- **Shared rules, verified twice.** Parity tests replay whole hands played natively
+  (96 of Tiến lên, 80 of Poker) through the server's `cards.wasm` and compare every
+  verdict, every bot choice and the state after every move (for Poker, the seat view).
+  Property tests play thousands of seeded Tiến lên hands (1,500 in the main test, 2,304
+  across all 96 rule-option sets) and check every offered move against an independent
+  oracle. The Poker hand ranker is checked over all 2,598,960 five-card hands against
+  the known category counts.
+- **Anti-abuse on a free plan.** The server recomputes points and caps each game's
+  score and score per second, so a forged run cannot pass those caps. Tables
+  rate-limit joins, messages and wrong room codes, and cap hands per account, per
+  address and overall. The caps count hands in units of 80 storage writes, so 1,100
+  hands a day stays under the free plan's 100,000 Durable Object writes
+  ([abuse limits](docs/online-tables.md#abuse-limits),
+  [what is and is not protected](docs/backend.md#what-is-and-is-not-protected)).
+- **A browser harness with deterministic runs.** `tools/harness` drives the lobby and
+  every game in headless Chromium at four main viewports, plus three landscape edge
+  cases, with keyboard, mouse and touch. URL hooks (`?game=`, `?seed=`, `?step=`) make
+  each run repeat exactly. The harness fails any tap target under 44 CSS px. It writes
+  every screenshot, grouped by viewport, to one HTML report. An online pass runs the
+  same checks against a local `wrangler dev` and sits two browser pages at one table.
+- **Supply chain and secrets.** One step (`scripts/security.sh`) runs RustSec
+  advisories through cargo-deny, `npm audit` on every lockfile, a lockfile check, an
+  allow-list of script origins and gitleaks over the tree and history. The tools are
+  pinned and checksum-verified. A failing check fails the build before deploy: for
+  example, a RustSec advisory not reviewed in `deny.toml`, or a high or critical
+  advisory in production npm dependencies ([docs/security.md](docs/security.md)).
+- **CI/CD with a live check.** Jenkins runs the stages of `scripts/check.sh`, including
+  a wasm size budget (the build fails above 420,000 bytes gzipped or 1,000,000 raw; the
+  live wasm was 380,406 bytes gzipped and 935,260 raw on 2026-11-29). On `main` it deploys `dist/` to Cloudflare Pages, checks that
+  both production URLs serve the exact wasm it just built, and reports the result to
+  GitHub as a commit status.
+
+## Quality
+
+### Tests
+
+Run on 2026-11-29: the Rust suite at commit [`f0bf5ac`](https://github.com/KaneNguyen03/retro-wasm-arcade/commit/f0bf5ac), the server suite at [`ca86e9a`](https://github.com/KaneNguyen03/retro-wasm-arcade/commit/ca86e9a) (`server/` has not changed since):
+
+| Suite | Command | Result |
+| --- | --- | --- |
+| Rust workspace (game, `cards`, `cards-wasm`) | `cargo test --workspace` | 261 passed, 0 failed (184 game, 72 `cards`, 5 `cards-wasm`) |
+| Server (Worker, Durable Objects, D1 in Miniflare) | `scripts/check.sh --only server` | 192 passed in 14 files, 0 failed |
+
+`scripts/check.sh` runs the full gate: clippy, guardrails, the security step, both test
+suites, the release build with its size budget, the browser check at every viewport
+and the online check. Jenkins polls `main` every five minutes and runs the same steps on
+each new commit (a step whose tool is missing on the build agent is skipped with a
+message; [details](docs/build-and-deploy.md#cicd-with-jenkins)).
+Branches are checked locally before a pull request is opened.
+
+### How the code is written and reviewed
+
+AI coding agents (Claude Code) write the code, the tests and the docs, this README
+included. The owner sets the goals and priorities, plays the builds and gives feedback.
+A coordinating agent, the owner's project bot, runs each change through these steps:
+
+1. It dispatches the work to a coding agent, which works on a branch and runs
+   `scripts/check.sh`, including the browser harness, until it passes.
+2. A separate agent session, started only for the review, reviews the code of every
+   pull request.
+3. Any change to the server, accounts, points, coins or tables also gets an independent
+   AI security review ([process](docs/security.md)). Critical and high findings block
+   the merge.
+4. The coordinating agent runs the full `scripts/check.sh` itself on the exact head
+   of the pull request, browser and online checks included, looks at the screenshots
+   in the harness report, and then merges to `main` itself, under the owner's standing process, without waiting for
+   the owner.
+5. The owner and a small group of friends play-test the live site and report bugs.
+
+Review reports and their fixes are recorded in the pull requests' descriptions,
+comments and commits, not always as GitHub reviews; for example
+[#14](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/14),
+[#17](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/17) and
+[#20](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/20).
+
+[AGENTS.md](AGENTS.md) and the skills in `.claude/skills/` hold the agents' working
+rules and procedures (verify a change, fix a bug, add a game, security review).
 
 ## Run locally
 
-```sh
-trunk serve --open
-```
-
-## Production build
+You need Rust with the `wasm32-unknown-unknown` target,
+[Trunk](https://trunkrs.dev) 0.21 or newer and, for `scripts/check.sh` (even
+`--quick`, whose lint step needs it), Node.js 20 or newer.
 
 ```sh
-trunk build --release
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
+trunk serve --open           # dev server; the wasm is always a release build
+cargo test --workspace       # native tests, a few seconds once built
+scripts/check.sh --quick --skip-missing  # the gate at desktop size; steps whose tools are missing show SKIPPED
 ```
 
-The site is written to `dist/`: `index.html`, `gl.js`, `arcade_storage.js`,
-`arcade_hooks.js`, `arcade_audio.js`, `retro-wasm-arcade.wasm` and
-`fonts/` (the two fonts with their licences, fetched at start). It is fully
-static.
+The full gate also needs Chromium for the browser and online
+checks (`(cd tools/harness && npm ci && npx playwright install chromium)`), clippy, and
+cargo-deny and gitleaks (`scripts/install-security-tools.sh`); see
+[docs/build-and-deploy.md](docs/build-and-deploy.md#check-everything).
 
-## Tests
+`cargo` must come from rustup
+([requirements](docs/build-and-deploy.md#requirements)). To run the server locally, see
+[docs/backend.md](docs/backend.md#local-development-and-tests).
+[docs/build-and-deploy.md](docs/build-and-deploy.md) covers the build pipeline,
+deploying to Pages and the Jenkins setup.
 
-```sh
-cargo test
-```
+## Docs
 
-The tests run natively and cover the link-tiles path rule (straight, one turn,
-two turns, three turns rejected, outer ring, blocked), the rules of the
-other four games, the menu grid at every window shape and the timing of the
-game-over panel.
-
-```sh
-scripts/test-deploy.sh
-```
-
-runs `scripts/deploy.sh` against a fake wrangler: no network, nothing is
-deployed. `scripts/check.sh` and Jenkins run both.
-
-## Check everything
-
-```sh
-scripts/check.sh            # lint, cargo test, release build, browser check
-scripts/check.sh --quick    # browser check on the desktop size only
-```
-
-The browser check drives the menu and every game in headless Chromium at
-four screen sizes with keyboard, mouse and touch, and writes every screenshot
-to one page, `harness-out/index.html`. It needs Node.js 20 or newer and, once
-per machine, `(cd tools/harness && npm ci && npx playwright install chromium)`.
-See [tools/harness/README.md](tools/harness/README.md), and
-[docs/adding-a-game.md](docs/adding-a-game.md) for adding a game.
-
-The `security` step (RustSec advisories, `npm audit`, lockfiles, script
-origins, gitleaks) needs cargo-deny and gitleaks, installed once per machine
-with `scripts/install-security-tools.sh` (pinned, checksum-verified binaries
-in `~/.local/bin`). See [docs/security.md](docs/security.md).
-
-## How the build works
-
-macroquad does not use wasm-bindgen. Its wasm module imports its functions
-from a small JavaScript loader (`gl.js`), while Trunk's built-in Rust pipeline
-always runs wasm-bindgen and has no switch to skip it. So Trunk is used as the
-dev server and bundler, and cargo does the compiling:
-
-1. `Trunk.toml` has a `pre_build` hook that runs
-   `cargo build --release --target wasm32-unknown-unknown`.
-2. The page source is `web/index.html`, not a root `index.html`. Trunk adds
-   its Rust pipeline whenever a `Cargo.toml` sits next to the page, so the
-   page lives one directory down. Trunk prints `no rust project found` on
-   every build; that is expected.
-3. `web/index.html` uses `copy-file` links to put the `.wasm`, `web/gl.js`,
-   `web/arcade_storage.js` and `web/arcade_hooks.js` into `dist/`.
-
-Consequences worth knowing:
-
-- The wasm is always built with the release profile, also under `trunk serve`.
-  A debug macroquad build is too slow for 60 FPS.
-- `web/gl.js` is miniquad's loader, copied unchanged from the `miniquad`
-  0.4.11 crate (`js/gl.js`, MIT/Apache-2.0). It must match the miniquad
-  version in `Cargo.lock`; copy it again after upgrading macroquad.
-- `web/arcade_storage.js` is a miniquad plugin that gives the wasm two
-  functions for integer values in localStorage. Native builds keep scores in
-  memory only.
-- `web/arcade_hooks.js` is a miniquad plugin for the browser check: it shows
-  the running game's score and status as `window.arcade` and reads the
-  `?game=`, `?seed=` and `?step=` URL parameters. Without a query string the
-  game plays the same as without it.
-- Copied files are not content-hashed, so serve `dist/` with revalidation
-  (the default on the hosts below) rather than long-lived immutable caching.
-
-## Deploy
-
-`dist/` is a static site and every URL in it is relative, so it works from a
-domain root or from a sub-path. The build machine needs rustup with the
-wasm32 target and Trunk.
-
-### Deploy to Cloudflare Pages
-
-The live site is the Pages project `neon-arcade`:
-<https://neon-arcade-f2w.pages.dev/> and, on the owner's domain,
-<https://arcade.tropicalphim.com/>. It is published by Direct Upload from a
-local build, so no Git remote is involved.
-
-One command builds and deploys to production:
-
-```sh
-scripts/deploy.sh
-```
-
-It needs Node.js (for `npx wrangler`) and Cloudflare access, either of:
-
-```sh
-npx wrangler login                    # once, opens a browser
-```
-
-```sh
-export CLOUDFLARE_API_TOKEN=...       # API token with Account > Cloudflare Pages > Edit
-export CLOUDFLARE_ACCOUNT_ID=...
-```
-
-`CLOUDFLARE_API_KEY` is accepted as another name for the token. The script
-runs these steps, which also work by hand:
-
-```sh
-trunk build --release
-cp cloudflare/_headers dist/_headers
-npx wrangler pages project create neon-arcade --production-branch main --force   # first deploy only
-npx wrangler pages deploy dist --project-name neon-arcade --branch main
-```
-
-`--force` on `project create` makes wrangler 4.168 or newer create a real
-Pages project instead of handing the request to Workers. `--branch main` is
-the production branch; any other value, set with `CF_PAGES_BRANCH`, gives a
-preview at `https://<branch>.neon-arcade-f2w.pages.dev`. `CF_PAGES_PROJECT`
-deploys to a different project, and `--skip-build` uploads the existing
-`dist/`.
-
-`cloudflare/_headers` adds `X-Content-Type-Options` and `Referrer-Policy`. It
-sets no `Cache-Control`: the file names are not content-hashed, and Pages'
-default (`max-age=0, must-revalidate` with ETags) keeps the page and the wasm
-in step after a deploy.
-
-The custom domain is a Pages custom domain on the project plus one proxied
-DNS record in the `tropicalphim.com` zone, `arcade CNAME
-neon-arcade-f2w.pages.dev`. Both were created once and need nothing on later
-deploys.
-
-Everything here is on the Cloudflare Free plan: static requests and bandwidth
-are unlimited, a site may hold 20,000 files of at most 25 MiB each (this one
-has 6 files, 0.8 MB), and Direct Upload does not use the 500 builds per month
-that Git-connected projects get. The site has no Pages Functions, so the
-Workers request quota does not apply.
-
-### CI/CD with Jenkins
-
-The `Jenkinsfile` checks the toolchain, then runs the steps of
-`scripts/check.sh` as stages (lint, `cargo test` and the deploy scripts'
-tests, the arcade server's tests, `trunk build --release`, browser check,
-online check), and on `main` only calls `scripts/deploy.sh --skip-build`,
-the same deploy path as above, followed by
-`scripts/check-live.sh --match-dist`: both production URLs must serve the
-wasm that was just built, as `application/wasm`. A last stage, `Deploy API`,
-deploys the arcade server (`scripts/deploy-api.sh`); it is skipped unless
-the job's environment has `DEPLOY_API=true`, which the owner sets after
-provisioning the server (`docs/backend.md`).
-
-The pipeline reports each build to GitHub as a commit status on the commit
-it built, context `jenkins/retro-wasm-arcade`: `pending` when the build
-starts, then `success`, `failure` (failed or unstable) or `error` (aborted,
-timed out), with the stage it stopped in. So a red build shows on the commit
-and GitHub's "CI failed" event fires. The status has no link, as Jenkins
-listens on localhost only. A status that cannot be posted (no network, a
-token GitHub refuses) prints one `WARNING: GitHub commit status NOT posted`
-line with the HTTP code and never fails the build: look for it in the log of
-the first run. Two outcomes post nothing: a build that fails before or in
-the checkout has no commit to report on, and a build killed with Jenkins
-itself leaves `pending` on the commit.
-
-The lint and browser stages skip with a message, and the build carries on,
-when the agent lacks clippy or Chromium. To switch them on, run once as the
-account Jenkins runs as: `rustup component add clippy` and, in a checkout,
-`(cd tools/harness && npm ci && npx playwright install chromium)`. The
-browser stage archives its report (`harness-out/index.html`) with the build.
-The `Security` stage likewise skips its cargo-deny and gitleaks checks until
-`scripts/install-security-tools.sh` has run once as that account; `npm audit`
-and the other checks run regardless, and any finding fails the build before
-Deploy.
-
-Credentials (Manage Jenkins > Credentials), the first two of kind "Secret
-text", the third "Username with password":
-
-| ID | Value |
+| Topic | Where |
 | --- | --- |
-| `cloudflare-api-token` | API token with Account > Cloudflare Pages > Edit |
-| `cloudflare-account-id` | The Cloudflare account ID |
-| `github-kanenguyen03` | GitHub user name and, as the password, a token that may write commit statuses on this repository (classic: `repo:status` or `repo`; fine-grained: Commit statuses, read and write). Used for the commit status only |
+| Build, deploy, Jenkins, repository layout | [docs/build-and-deploy.md](docs/build-and-deploy.md) |
+| Arcade server: API, accounts, points, coins | [docs/backend.md](docs/backend.md) |
+| Online tables: protocol, limits, deploy | [docs/online-tables.md](docs/online-tables.md) |
+| Card rules, variants, bots | [docs/cards.md](docs/cards.md) |
+| Security process and tooling | [docs/security.md](docs/security.md) |
+| Adding a game | [docs/adding-a-game.md](docs/adding-a-game.md) |
+| Art direction and drawing conventions | [docs/art-handoff.md](docs/art-handoff.md) |
+| Asset rules (fonts, sounds) | [docs/assets.md](docs/assets.md) |
+| Browser harness | [tools/harness/README.md](tools/harness/README.md) |
 
-Plugins: Pipeline (`workflow-aggregator`, which includes Declarative
-Pipeline), Git, Credentials and Credentials Binding. Add Multibranch Pipeline
-(`workflow-multibranch`) for a multibranch job.
+## Roadmap
 
-Job: New Item > Pipeline, Definition "Pipeline script from SCM", SCM Git, the
-repository URL, branch `*/main`, Script Path `Jenkinsfile`. A Multibranch
-Pipeline job pointed at the same repository also works; it builds and tests
-every branch and deploys only `main`.
-
-The pipeline polls the repository every five minutes (`pollSCM` in the
-`Jenkinsfile`), so Jenkins needs no inbound webhook and can listen on
-localhost only. The trigger registers when the job has run once.
-
-The agent that runs the job needs:
-
-- a POSIX shell, `bash` and `git`
-- rustup with the stable toolchain and `rustup target add wasm32-unknown-unknown`,
-  with `cargo` in `PATH` (the pipeline adds `$HOME/.cargo/bin` and
-  `$HOME/.local/bin` of the account Jenkins runs as)
-- Trunk 0.21 or newer in `PATH`
-- Node.js 20 or newer with `npx`
-- a C compiler (`cc`), which `cargo test` needs to link the native tests
-- `curl`, for the check of the live site after a deploy and the commit status
-- outbound HTTPS to crates.io, registry.npmjs.org, api.cloudflare.com and
-  api.github.com
-
-### Vercel
-
-Vercel's build image has no Rust toolchain, so install it in the build step.
-
-- Framework preset: Other
-- Build command:
-  `curl https://sh.rustup.rs -sSf | sh -s -- -y --target wasm32-unknown-unknown && . "$HOME/.cargo/env" && cargo install trunk --locked && trunk build --release`
-- Output directory: `dist`
-
-Building locally and running `vercel deploy --prebuilt` or `vercel dist` avoids
-compiling Trunk on every deploy.
-
-### Netlify
-
-Netlify's image includes rustup. Add a `netlify.toml`:
-
-```toml
-[build]
-  command = "rustup target add wasm32-unknown-unknown && cargo install trunk --locked && trunk build --release"
-  publish = "dist"
-```
-
-### GitHub Pages
-
-A project site is served from `https://<user>.github.io/<repo>/`, so build
-with that base path:
-
-```sh
-trunk build --release --public-url /<repo>/
-```
-
-Then publish `dist/` (for example with `actions/upload-pages-artifact` and
-`actions/deploy-pages`, or by pushing `dist/` to a `gh-pages` branch). A user
-site or a custom domain is served from `/` and needs no `--public-url`. Add an
-empty `dist/.nojekyll` file if you publish from a branch.
-
-## Layout
-
-```
-Cargo.toml
-Trunk.toml
-Jenkinsfile              CI: lint, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
-scripts/check.sh         the one check: lint, tests, server tests, build, browser and online checks
-scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker)
-scripts/test-deploy-api.sh  tests deploy-api.sh against a fake wrangler
-scripts/check-live.sh    is the deployed site serving the wasm?
-scripts/new-game.sh      scaffold a new game
-scripts/deploy.sh        build and deploy to Cloudflare Pages
-scripts/test-deploy.sh   tests deploy.sh against a fake wrangler
-scripts/guardrails.sh    asset rule and secret scan (lint step)
-scripts/test-guardrails.sh  tests guardrails.sh on throwaway repos
-scripts/security.sh      RustSec, npm audit, lockfiles, script origins, gitleaks (security step)
-scripts/test-security.sh tests security.sh with planted secrets and vulnerable packages
-scripts/install-security-tools.sh  cargo-deny and gitleaks, pinned and checksum-verified
-cloudflare/_headers      response headers for Cloudflare Pages
-web/index.html           page: full-viewport canvas, no scroll or zoom
-web/gl.js                miniquad loader
-web/arcade_storage.js    localStorage plugin
-web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step= ?glow=
-web/arcade_audio.js      Web Audio plugin: plays the synthesised clips, unlocks on the first gesture
-web/arcade_device.js     browser language, reduced motion, safe-area insets, nickname prompt
-web/arcade_net.js        the arcade server through fetch: API_BASE and GOOGLE_CLIENT_ID (both empty: no requests), the account and its key
-src/main.rs              hub: screens, transitions, compact HUD, pause sheet, results card, touch pad
-src/lobby.rs             lobby: top bar, tabs or rail, Games, Ranking, Shop, Profile, settings sheet
-src/ui.rs                hub view in CSS px, taps with pressed states, scrolling, widgets, icons
-src/i18n.rs              every UI string in English and Vietnamese, one table
-src/points.rs            points: the Ledger interface and the local (this-device) ledger
-src/online.rs            the server-backed ledger (local fallback), the live weekly board, the account card
-src/device.rs            Rust side of web/arcade_device.js
-src/art.rs               shape primitives (fans, rings, rounded rects, gradients) and Frame
-src/common.rs            palette, view, clip, text and fonts (with the Vietnamese fallback), Fx, HighScore
-src/post.rs              glow: bloom and vignette post-processing, auto-off when slow
-src/sound.rs             sound effects and music loop, synthesised at start-up
-assets/fonts/            the display font, the Vietnamese fallback and their licences (the only asset files; docs/assets.md)
-src/harness.rs           Rust side of the test hooks
-src/games/mod.rs         trait ArcadeGame and all(), the one list of games
-src/games/contract.rs    tests every game in all() must pass
-src/games/*.rs           hook_miner, tank_siege, link_tiles, star_flock, bomb_maze
-tools/harness/           browser check and online check (Node + Playwright), see its README
-server/                  the arcade server: Cloudflare Worker + D1, TypeScript, vitest; docs/backend.md
-tools/templates/         what scripts/new-game.sh copies
-docs/adding-a-game.md    how to add a game
-docs/assets.md           which asset files are allowed (fonts, sounds) and where
-```
+- More card games on the shared rules crate `crates/cards`: Phỏm, Mậu binh, Xì dách
+  and Solitaire ([plan](docs/cards.md)).
+- A new lobby.
 
 ## Credits
 
@@ -373,3 +266,7 @@ docs/assets.md           which asset files are allowed (fonts, sounds) and where
   Demak, SIL Open Font License 1.1 (`assets/fonts/OFL-ChakraPetch.txt`),
   from https://github.com/google/fonts/tree/main/ofl/chakrapetch.
 - Sound and music: synthesised in `src/sound.rs`, made for this project.
+
+## Licence
+
+[MIT](LICENSE). The fonts in `assets/fonts/` keep their own licence, the SIL Open Font License 1.1.

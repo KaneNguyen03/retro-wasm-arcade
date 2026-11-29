@@ -5,13 +5,12 @@ free coins for the future card tables, on Cloudflare's free plan. Code in `serve
 with a D1 database); the game's side is `src/online.rs` and
 `web/arcade_net.js`. This page has the API, the data model, the limits and
 why, the client, local development, provisioning and deploy, the free-plan
-budget, and how the online card game (Tiến lên) will build on it.
+budget, and how the online card games build on it.
 
-**Status:** built and tested locally only. Nothing is deployed and nothing
-was created on the Cloudflare account. `server/wrangler.toml` has a
-placeholder D1 database id, and `web/arcade_net.js` names no server, so the
-live site behaves exactly as before until the owner provisions, deploys and
-sets the URL (see [Provisioning and deploy](#provisioning-and-deploy)).
+**Status:** deployed by the owner; the client's `API_BASE` in
+`web/arcade_net.js` points at the production Worker. With `API_BASE` empty
+the arcade keeps points on the device (see
+[Provisioning and deploy](#provisioning-and-deploy)).
 
 ## What is and is not protected
 
@@ -295,8 +294,8 @@ in the design (`server/src/coins.ts`, `server/migrations/0002_coins.sql`):
   hand's stakes (the payouts must add up to exactly the stakes held) and
   pays only players seated in that hand. A test checks that the send, gift,
   transfer, buy, purchase and redeem routes do not exist.
-- **Wagers only at tables the server runs** (a Durable Object per table, not
-  built yet). The escrow functions are not reachable over HTTP; a table
+- **Wagers only at tables the server runs** (a Durable Object per table,
+  `CardTable`). The escrow functions are not reachable over HTTP; a table
   calls them inside the Worker. Single-player games, whose scores come from
   the browser, never take or pay a stake.
 - **Caps.** The most one seat can stake on one hand depends on the table
