@@ -1,5 +1,6 @@
 //! Original neon Hold'em practice table, offline or in the shared online rooms.
-use super::tien_len::{draw_button, shared_card};
+use super::tien_len::draw_button;
+use crate::cards_art::{self as deck, PLAIN};
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::{
     art::{self, hex},
@@ -157,6 +158,17 @@ pub struct Poker {
     leave_armed: f32,
     /// The online turn (hand, ply) the raise amount was last reset for.
     my_turn: Option<(u32, u32)>,
+    // Presentation only.
+    /// Board cards already shown, the first of the newest, and when they came.
+    board_seen: usize,
+    board_from: usize,
+    board_at: f32,
+    /// The hole cards shown, and when they came.
+    hole_seen: CardSet,
+    hole_at: f32,
+    /// When the hand's end (and the shown cards) came.
+    over_at: f32,
+    was_over: bool,
 }
 impl Default for Poker {
     fn default() -> Self {
@@ -189,6 +201,13 @@ impl Poker {
             room: 0,
             leave_armed: 0.0,
             my_turn: None,
+            board_seen: 0,
+            board_from: 0,
+            board_at: 0.0,
+            hole_seen: CardSet::EMPTY,
+            hole_at: 0.0,
+            over_at: 0.0,
+            was_over: false,
         }
     }
     fn size(&self) -> Vec2 {
@@ -236,6 +255,10 @@ impl Poker {
                 let played = t.contributed[0] > 0;
                 self.score += if played { 100 } else { 0 } + gain.clamp(0, 500) as u32;
                 self.status = if gain > 0 { Status::Won } else { Status::Lost };
+                if gain > 0 && !calm() {
+                    let c = if self.portrait { vec2(PORT.x / 2.0, 380.0) } else { vec2(LAND.x / 2.0, 300.0) };
+                    self.fx.stars(c, AMBER, 26, 220.0);
+                }
             }
         }
         if let Some(v) = &self.view {
@@ -243,6 +266,34 @@ impl Poker {
         }
         self.search = None;
         self.delay = 0.0;
+    }
+    /// Presentation: notes when board cards, hole cards and shown hands
+    /// arrive, so they turn over as they come.
+    fn watch_cards(&mut self) {
+        let Some(v) = &self.view else {
+            self.board_seen = 0;
+            self.hole_seen = CardSet::EMPTY;
+            self.was_over = false;
+            return;
+        };
+        let n = v.board.len();
+        if n < self.board_seen {
+            self.board_seen = 0;
+        }
+        if n > self.board_seen {
+            self.board_from = self.board_seen;
+            self.board_seen = n;
+            self.board_at = self.clock;
+            crate::sound::play_with(crate::sound::Sfx::Move, 0.4, 1.25);
+        }
+        if v.mine != self.hole_seen {
+            self.hole_seen = v.mine;
+            self.hole_at = self.clock;
+        }
+        if v.over && !self.was_over {
+            self.over_at = self.clock;
+        }
+        self.was_over = v.over;
     }
     fn act(&mut self, mv: Move) {
         if !self.ready() {
@@ -708,16 +759,40 @@ fn panel(r: Rect, c: Color) {
         PANEL,
     );
 }
-fn cards_row(hand: CardSet, center: Vec2, width: f32, clock: f32) {
+/// A row of cards; from the `from`th on they turn over one after another,
+/// starting at clock time `at`.
+fn cards_row(hand: CardSet, center: Vec2, width: f32, clock: f32, from: usize, at: f32) {
     let count = hand.len();
     for (i, c) in hand.iter().enumerate() {
-        shared_card(
+        let k = if i < from { 1.0 } else { (clock - at - (i - from) as f32 * 0.12) / 0.28 };
+        deck::flip(
             center + vec2((i as f32 - (count as f32 - 1.0) / 2.0) * (width + 7.0), 0.0),
             width,
             c,
+            k,
+            PLAIN,
             clock,
         );
     }
+}
+
+/// An opponent's seat plate: the panel, and at a classic table a framed
+/// avatar at its left. Returns the centre x for the name.
+fn seat_plate(r: Rect, lit: bool, seat: usize, online: bool, clock: f32) -> f32 {
+    if !deck::classic() {
+        panel(r, if lit { TEAL } else { alpha(TEAL, 0.2) });
+        return r.center().x;
+    }
+    deck::name_plate(r, lit);
+    let av = vec2(r.x + 20.0, r.y + 22.0);
+    let col = [TEAL, hex(0xff9a3c), hex(0xc06bff), hex(0x7dff7a), AMBER, hex(0xff5aa5)][seat % 6];
+    deck::avatar_frame(av, 13.0, col, lit, clock);
+    if online {
+        deck::person(av, 12.0, col);
+    } else {
+        super::tien_len::draw_avatar(av, 11.0, (seat as u8 + 2) % 3 + 1, clock, false);
+    }
+    r.center().x + 17.0
 }
 impl ArcadeGame for Poker {
     fn id(&self) -> &'static str {
@@ -768,6 +843,7 @@ impl ArcadeGame for Poker {
         self.reaction = (self.reaction - dt).max(0.0);
         self.leave_armed = (self.leave_armed - dt).max(0.0);
         self.receive(dt);
+        self.watch_cards();
         if self.status != Status::Running {
             return;
         }
@@ -833,10 +909,16 @@ impl ArcadeGame for Poker {
         // phone, so text is drawn 15% larger to stay at 13 px or more.
         TEXT_SCALE.with(|t| t.set(if self.portrait { 1.15 } else { 1.5 }));
         let sz = self.size();
-        art::vgrad(0.0, 0.0, sz.x, sz.y, INK, hex(0x142b42));
-        for i in 0..16 {
-            let x = art::hash(i) * sz.x;
-            art::rect(x, 50.0, 1.0, sz.y - 100.0, alpha(TEAL, 0.04));
+        if deck::classic() {
+            let (c, rx, ry) = if self.portrait { (vec2(210.0, 390.0), 250.0, 196.0) } else { (vec2(470.0, 282.0), 430.0, 172.0) };
+            deck::in_game();
+            deck::table(sz, c, rx, ry, self.clock);
+        } else {
+            art::vgrad(0.0, 0.0, sz.x, sz.y, INK, hex(0x142b42));
+            for i in 0..16 {
+                let x = art::hash(i) * sz.x;
+                art::rect(x, 50.0, 1.0, sz.y - 100.0, alpha(TEAL, 0.04));
+            }
         }
         text("POKER", sz.x / 2.0, 38.0, 28.0, TEAL);
         // 14 x 1.5 in landscape: clear of the header buttons at online tables.
@@ -877,19 +959,16 @@ impl ArcadeGame for Poker {
                     .view
                     .as_ref()
                     .is_some_and(|v| !v.over && v.turn as usize == seat);
-                panel(
-                    Rect::new(x, y, w, 68.0),
-                    if lit { TEAL } else { alpha(TEAL, 0.2) },
-                );
+                let name_x = seat_plate(Rect::new(x, y, w, 68.0), lit, seat, self.net.is_some(), self.clock);
                 let name = self
                     .net
                     .as_ref()
                     .and_then(|n| n.names.get(seat))
                     .map_or(NAMES[seat], String::as_str);
-                text(name, x + w / 2.0, y + 22.0, 16.0, pal::WHITE);
+                text(name, name_x, y + 22.0, 16.0, pal::WHITE);
                 if let Some(l) = self.net.as_ref().filter(|_| self.view.is_none()).and_then(|n| n.levels.get(seat)).filter(|&&l| l >= 0) {
                     // Before a hand: a bot and its level.
-                    text(&format!("{} · {}", tr(S::TlBotTag), tables::level_name(*l as u8)), x + w / 2.0, y + 46.0, 13.0, AMBER);
+                    text(&format!("{} · {}", tr(S::TlBotTag), tables::level_name(*l as u8)), name_x, y + 46.0, 13.0, AMBER);
                 }
                 if let Some(v) = &self.view {
                     let label = if v.folded[seat] {
@@ -917,7 +996,7 @@ impl ArcadeGame for Poker {
                     let seat = seat_at(local);
                     let (x, y, w) = spot(local);
                     if !v.shown[seat].is_empty() {
-                        cards_row(v.shown[seat], vec2(x + w / 2.0, y + 70.0), 28.0, self.clock);
+                        cards_row(v.shown[seat], vec2(x + w / 2.0, y + 70.0), 28.0, self.clock, 0, self.over_at);
                     }
                 }
             }
@@ -936,18 +1015,16 @@ impl ArcadeGame for Poker {
                 let width = if self.portrait { 62.0 } else { 74.0 };
                 if v.board.is_empty() {
                     for i in 0..5 {
-                        panel(
-                            Rect::new(
-                                sz.x / 2.0 + (i as f32 - 2.5) * (width + 7.0),
-                                cy - 40.0,
-                                width,
-                                88.0,
-                            ),
-                            alpha(TEAL, 0.15),
-                        );
+                        let r = Rect::new(sz.x / 2.0 + (i as f32 - 2.5) * (width + 7.0), cy - 40.0, width, 88.0);
+                        if deck::classic() {
+                            art::rrect(r, 7.0, alpha(pal::WHITE, 0.16));
+                            art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 6.0, alpha(hex(0x000000), 0.18));
+                        } else {
+                            panel(r, alpha(TEAL, 0.15));
+                        }
                     }
                 } else {
-                    cards_row(v.board, vec2(sz.x / 2.0, cy), width, self.clock);
+                    cards_row(v.board, vec2(sz.x / 2.0, cy), width, self.clock, self.board_from, self.board_at);
                 }
                 text(
                     &format!(
@@ -974,7 +1051,7 @@ impl ArcadeGame for Poker {
                 } else {
                     sz.x * 0.25
                 };
-                cards_row(v.mine, vec2(hx, hy), if self.portrait { 60.0 } else { 62.0 }, self.clock);
+                cards_row(v.mine, vec2(hx, hy), if self.portrait { 60.0 } else { 62.0 }, self.clock, 0, self.hole_at);
                 let i = self.me().min(v.stacks.len() - 1);
                 if v.button as usize == i {
                     dealer_mark(vec2(hx - 92.0, hy));
@@ -1099,15 +1176,20 @@ impl ArcadeGame for Poker {
     }
     fn preview(&self, t: f32, w: f32) {
         TEXT_SCALE.with(|s| s.set(1.0));
-        art::vgrad(0.0, 0.0, w, 200.0, INK, PANEL);
+        if deck::classic() {
+            deck::table(vec2(w, 200.0), vec2(w / 2.0, 96.0), w * 0.45, 78.0, t);
+        } else {
+            art::vgrad(0.0, 0.0, w, 200.0, INK, PANEL);
+        }
         for (i, c) in [Card(44), Card(29), Card(10)].iter().enumerate() {
-            shared_card(
+            deck::face(
                 vec2(
                     w / 2.0 + (i as f32 - 1.0) * 62.0,
                     95.0 + (t + i as f32).sin() * 4.0,
                 ),
                 54.0,
                 *c,
+                PLAIN,
                 t,
             );
         }

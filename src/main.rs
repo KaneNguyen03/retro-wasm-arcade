@@ -6,6 +6,7 @@
 
 mod art;
 mod card_ui;
+mod cards_art;
 mod common;
 mod device;
 mod games;

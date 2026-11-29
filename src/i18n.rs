@@ -132,6 +132,14 @@ strings! {
     MusicNeedsSound => "Needs sound effects on", "Cần bật hiệu ứng âm thanh";
     English => "English", "English";
     Vietnamese => "Tiếng Việt", "Tiếng Việt";
+    CardStyle => "Cards", "Lá bài";
+    CardsClassic => "Classic", "Cổ điển";
+    CardsNeon => "Neon", "Neon";
+    TableFelt => "Table", "Mặt bàn";
+    FeltGreen => "Green", "Xanh";
+    FeltRed => "Red", "Đỏ";
+    FourColour => "4-colour deck", "Bài 4 màu";
+    ClassicOnly => "With classic cards", "Khi dùng bài cổ điển";
 
     // Online: the server ledger, the live board, the account (src/online.rs)
     OnlineCaption => "online", "trực tuyến";

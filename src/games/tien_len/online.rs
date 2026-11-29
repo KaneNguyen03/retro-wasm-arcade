@@ -855,7 +855,7 @@ impl TienLen {
     // --- Drawing -------------------------------------------------------------------
 
     pub(super) fn online_draw(&self) {
-        let t = self.clock;
+        let t = if calm() { 0.0 } else { self.clock };
         let g = self.geo();
         let l = lay(self.portrait);
         draw_felt(g.size, t, self.portrait);
@@ -987,6 +987,9 @@ impl TienLen {
         let col = BOT_COLORS[local as usize];
         let av = if local == 0 { if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) } } else { g.avatar[local as usize] };
         let turn = playing && self.phase == Phase::Play && self.table.turn == local && !self.table.is_over();
+        if seat.kind != SeatKind::Empty {
+            deck::avatar_frame(av, 30.0, col, turn, t);
+        }
         if turn && local != 0 {
             // The turn: a pulsing ring, and the timer as a bar under the seat.
             let pulse = 0.5 + 0.5 * (t * 5.0).sin();
@@ -1008,6 +1011,7 @@ impl TienLen {
         let name = if local == 0 && v.you.is_some() { tr(S::You).to_string() } else { self.seat_name(v, s) };
         let ny = av.y + 46.0;
         let size = 17.0f32.min(17.0 * 130.0 / text_width(&name, 17.0).max(1.0));
+        deck::name_plate(plate_rect(av.x, ny, text_width(&name, size).max(40.0), g.size.x), turn);
         text_center(&name, av.x, ny, size, tint(col, 0.3));
         let level_tag;
         let tag = match seat.kind {
@@ -1037,19 +1041,18 @@ impl TienLen {
             self.draw_revealed(local, self.table.hands[local as usize], t);
         } else if let Some(place) = self.table.place(local).filter(|_| self.phase != Phase::Deal) {
             let age = self.clock - self.out_at[local as usize];
-            draw_medal(fan, 22.0 * ease_back((age / 0.4).min(1.0)), place, t);
+            draw_medal(fan, 22.0 * drop_in((age / 0.4).min(1.0)), place, t);
         } else {
             let n = self.visible_count(local);
             if n > 0 {
                 let shown = n.min(7);
                 for i in 0..shown {
                     let k = i as f32 - (shown - 1) as f32 / 2.0;
-                    draw_back(fan + vec2(k * 6.0, k.abs() * 0.8), g.back_w, k * 0.09);
+                    deck::back(fan + vec2(k * 6.0, k.abs() * 0.8), g.back_w, k * 0.09);
                 }
                 let badge = fan + vec2(g.back_w * 0.5 + 14.0, g.back_w * 0.55);
-                art::disc(badge, 13.0, INK);
-                art::ring(badge, 13.0, 2.0, col);
-                label(format_args!("{n}"), |s| text_center(s, badge.x, badge.y + 5.5, 15.0, pal::WHITE));
+                let ink = deck::count_badge(badge, col);
+                label(format_args!("{n}"), |s| text_center(s, badge.x, badge.y + 5.5, 15.0, ink));
             }
         }
         self.draw_markers(local, av);

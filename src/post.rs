@@ -22,6 +22,9 @@ use std::cell::RefCell;
 
 /// Brightness (of the brightest channel) above which a pixel glows.
 const THRESHOLD: f32 = 0.55;
+/// The threshold while a classic card table is up (`soften`): white cards
+/// stay crisp, only the brightest highlights glow.
+const SOFT_THRESHOLD: f32 = 0.97;
 /// How much of the blurred light is added back.
 const STRENGTH: f32 = 1.15;
 /// How dark the corners get, 0 to 1.
@@ -191,6 +194,7 @@ struct Post {
 }
 
 thread_local! {
+    static SOFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static POST: RefCell<Option<Post>> = const { RefCell::new(None) };
     static TARGET: RefCell<Option<RenderTarget>> = const { RefCell::new(None) };
 }
@@ -315,8 +319,15 @@ fn pass(src: &Texture2D, dst: Option<&RenderTarget>, material: &Material) {
     gl_use_default_material();
 }
 
+/// Asks for a softer glow this frame: only near-white light blooms. A
+/// screen of white playing cards calls it while it draws.
+pub fn soften() {
+    SOFT.with(|s| s.set(true));
+}
+
 /// Ends a frame: blooms the scene onto the canvas, when glow is on.
 pub fn end() {
+    let soft = SOFT.with(|s| s.replace(false));
     POST.with(|p| {
         let p = p.borrow();
         let Some(post) = p.as_ref() else { return };
@@ -330,7 +341,7 @@ pub fn end() {
         let quarter = vec2(t.a.texture.width(), t.a.texture.height());
 
         post.bright.set_uniform("Texel", vec2(1.0 / w as f32, 1.0 / h as f32));
-        post.bright.set_uniform("Threshold", THRESHOLD);
+        post.bright.set_uniform("Threshold", if soft { SOFT_THRESHOLD } else { THRESHOLD });
         pass(&t.scene.texture, Some(&t.a), &post.bright);
         for _ in 0..BLUR_ROUNDS {
             post.blur.set_uniform("Step", vec2(1.0 / quarter.x, 0.0));

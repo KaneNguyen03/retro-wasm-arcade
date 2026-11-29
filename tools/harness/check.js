@@ -385,7 +385,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("the gear opens the settings sheet", open, "no sheet");
     // On a short window the rows scroll inside the sheet: every one must
     // come wholly into view, big enough and inside the window.
-    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "settings_close"];
+    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "cards_classic", "cards_neon", "felt_green", "felt_red", "cards_four", "settings_close"];
     const unreachable = [];
     const problems = new Set();
     for (const name of rows) {
@@ -418,6 +418,19 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const glowOff = await stored("fx.glow_off");
     await d.press("glow", 2);
     check("the glow switch is stored", glowOff === "1" && (await stored("fx.glow_off")) === "0", `stored ${glowOff}`);
+    await d.reveal("cards_neon", 8);
+    await d.press("cards_neon", 2);
+    check("neon card style is persisted", (await stored("cards.neon")) === "1");
+    await d.press("cards_classic", 2);
+    await d.reveal("felt_red", 8);
+    await d.press("felt_red", 2);
+    check("red felt is persisted", (await stored("cards.red_felt")) === "1");
+    await d.press("felt_green", 2);
+    await d.reveal("cards_four", 8);
+    await d.press("cards_four", 2);
+    check("four-colour deck is persisted", (await stored("cards.four")) === "1");
+    await shot("cards", "classic card settings, four colours");
+    await d.press("cards_four", 2);
     await d.reveal("lang_vi", 6);
     await d.press("lang_vi", 2);
     check("Tiếng Việt is chosen and stored", (await stored("ui.lang")) === "2", `stored ${await stored("ui.lang")}`);
@@ -527,6 +540,27 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   for (const id of opts.games || []) {
     if (games.length > 0 && !games.some((g) => g.id === id)) {
       await record(id, async ({ check }) => check("game exists", false, `no game with id ${id}; the wasm lists ${games.map((g) => g.id).join(", ")}`));
+    }
+  }
+
+  // Card looks: the same deterministic hands in each style, all four sizes.
+  // This goes through the actual game draw calls (also used online).
+  for (const id of ["tien_len", "poker"].filter(id => wanted.some(g => g.id === id))) {
+    for (const [style, optsCard] of [["classic", {cards:0,four:0,felt:0}], ["four", {cards:0,four:1,felt:1}], ["neon", {cards:1,four:0,felt:0}]]) {
+      await record(`${id}-${style}`, async ({check, shot}) => {
+        await d.open(baseUrl, query({game:id, ...optsCard}));
+        await d.wake();
+        let p = JSON.parse((await d.state()).probe);
+        const b = id === "tien_len" ? p.rooms[0] : p.buttons.Easy;
+        await d.point(b[0], b[1], 1);
+        await d.speed(16);
+        await d.frames(5);
+        await d.speed(1);
+        await d.frames(12);
+        check("hand started", JSON.parse((await d.state()).probe).phase !== "rooms");
+        rec.frameMs = await d.frameTime(8);
+        await shot("", `${id}, ${style} deck`);
+      });
     }
   }
 
