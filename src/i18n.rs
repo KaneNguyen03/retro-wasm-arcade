@@ -372,6 +372,7 @@ strings! {
     TlNoTwoFinish => "No finishing on a 2", "Không được về bằng heo";
     TlHoldCombos => "Hold a card for its combinations", "Chạm giữ lá để chọn bộ";
     TlBombHint => "A bomb can chop it", "Có bom chặt heo";
+    TlPayLocked => "Played for coins: paid by place only", "Chơi xu: chỉ tính theo hạng";
 }
 
 /// Writes `template` to `out` with each `{}` replaced by the next of `args`.

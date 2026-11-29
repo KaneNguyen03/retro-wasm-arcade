@@ -709,7 +709,8 @@ impl TienLen {
                 let rows = card_ui::option_rects(l.sheet, RULE_ROWS);
                 let editable = v.host && v.private && matches!(v.phase, TPhase::Waiting | TPhase::Results);
                 match rows.iter().position(|r| r.contains(p)) {
-                    Some(i) if editable => {
+                    // Played for coins, the payout is always by place (the server's rule).
+                    Some(i) if editable && !(i == RULE_ROWS - 1 && v.stakes_on) => {
                         let next = rules_after_tap(rules_of(v.rules), i);
                         o.send(&tables::rules_json(next.bits()));
                         sound::play(Sfx::Select);
@@ -1247,10 +1248,17 @@ impl TienLen {
                     Some(false) => tr(S::TlOff),
                     None => pay,
                 },
-                on: on.unwrap_or(true),
+                // A payout the coins fix to "by place" shows dimmed (locked).
+                on: on.unwrap_or(!v.stakes_on),
             })
             .collect();
-        let hint = tr(if editable { S::TlRulesHostHint } else { S::TlRulesSeeHint });
+        let hint = tr(if v.stakes_on {
+            S::TlPayLocked
+        } else if editable {
+            S::TlRulesHostHint
+        } else {
+            S::TlRulesSeeHint
+        });
         card_ui::draw_options(l.sheet, tr(S::TlRulesTitle), &rows, hint, editable, GOLD);
         draw_button(l.close, tr(S::TlClose), pal::WHITE, true, false);
     }
@@ -1883,6 +1891,20 @@ mod tests {
         let mut probe = String::new();
         g.probe(&mut probe);
         assert!(probe.contains("\"reveal\":{\"hands\":[2,0,2,13]"), "{probe}");
+    }
+
+    #[test]
+    fn played_for_coins_the_payout_row_is_locked() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "rules=23\nstake.on=true\n"));
+        frames(&mut g, 1);
+        let l = lay(false);
+        tap(&mut g, l.rules.center());
+        let rows = card_ui::option_rects(l.sheet, RULE_ROWS);
+        tap(&mut g, rows[RULE_ROWS - 1].center());
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("rules")), "{:?}", conn.borrow().sent);
+        tap(&mut g, rows[0].center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json(23 & !1));
     }
 
     #[test]
