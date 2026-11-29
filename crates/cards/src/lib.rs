@@ -24,6 +24,8 @@ pub mod bot;
 pub mod card;
 pub mod game;
 pub mod rng;
+pub mod poker;
+pub mod poker_bot;
 pub mod tien_len;
 
 pub use card::{Card, CardSet, Rank, Suit};

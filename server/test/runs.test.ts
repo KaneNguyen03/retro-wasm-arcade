@@ -22,7 +22,7 @@ describe("the points rule", () => {
   });
 
   it("covers exactly the games in the hub", () => {
-    expect(Object.keys(GAMES).sort()).toEqual(["bomb_maze", "hook_miner", "link_tiles", "star_flock", "tank_siege", "tien_len"]);
+    expect(Object.keys(GAMES).sort()).toEqual(["bomb_maze", "hook_miner", "link_tiles", "poker", "star_flock", "tank_siege", "tien_len"]);
   });
 
   it("refuses what no run can produce", () => {

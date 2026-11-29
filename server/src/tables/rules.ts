@@ -12,7 +12,7 @@ import cardsWasm from "./cards.wasm";
 export const PASS = -1;
 
 /** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
-const ABI = 2;
+const ABI = 3;
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -26,6 +26,12 @@ interface Exports {
   tl_view(h: number): number;
   tl_legal(h: number, seat: number): number;
   tl_seat_view(h: number, seat: number): number;
+  pk_new(hi: number, lo: number, seats: number, button: number, blind: number, a: number, b: number, c: number, d: number, e: number, f: number): number;
+  pk_free(h: number): void;
+  pk_check(h: number, seat: number, move: number): number;
+  pk_apply(h: number, seat: number, move: number): number;
+  pk_bot(h: number, level: number, hi: number, lo: number): number;
+  pk_view(h: number, seat: number): number;
 }
 
 let instance: Exports | null = null;
@@ -215,6 +221,110 @@ export class Hand {
 
   free(): void {
     if (this.generation === generation) guarded(() => rules().tl_free(this.h));
+    this.h = -1;
+  }
+}
+
+// --- Poker (Texas Hold'em) ----------------------------------------------------
+
+/** Poker moves as numbers: fold, check, call, or a positive "raise to" total. */
+export const FOLD = -1;
+export const CHECK = -2;
+export const CALL = -3;
+/** The most chips at one Poker table (crates/cards poker::MAX_STACK). */
+export const POKER_MAX_CHIPS = 60_000;
+
+export function isPokerMove(x: unknown): x is number {
+  return typeof x === "number" && Number.isInteger(x) && (x === FOLD || x === CHECK || x === CALL || (x >= 1 && x <= POKER_MAX_CHIPS));
+}
+
+/** What one seat may see of a Poker hand: the crate's SeatView, plus the
+ *  settlement and the next button once it is over. Never another seat's hole
+ *  cards before a contested showdown, never the seed, the deck or a burn card. */
+export interface PokerView {
+  seat: number;
+  mine: number;
+  board: number;
+  turn: number;
+  button: number;
+  street: number;
+  pot: number;
+  toCall: number;
+  minRaise: number;
+  maxRaise: number;
+  canRaise: boolean;
+  over: boolean;
+  stacks: number[];
+  bets: number[];
+  contributed: number[];
+  folded: boolean[];
+  shown: number[];
+  settlement: number[] | null;
+  nextButton: number;
+}
+
+/** Poker refusal codes from the crate (crates/cards-wasm/src/poker.rs). */
+export const POKER_REFUSALS: Record<number, string> = {
+  1: "hand_over",
+  2: "not_your_turn",
+  9: "no_table",
+  10: "bad_input",
+  21: "cannot_check",
+  22: "nothing_to_call",
+  23: "bad_raise",
+  24: "raise_not_open",
+};
+
+/** One Poker hand inside the wasm module. Call `free` when done. */
+export class PokerHand {
+  private h: number;
+  readonly generation: number;
+  readonly seats: number;
+
+  constructor(seed: bigint, stacks: number[], button: number, blind: number) {
+    const [hi, lo] = seedHalves(seed);
+    const s = [0, 0, 0, 0, 0, 0].map((_, i) => stacks[i] ?? 0);
+    const h = guarded(() => rules().pk_new(hi, lo, stacks.length, button, blind, s[0], s[1], s[2], s[3], s[4], s[5]));
+    if (h < 0) throw new Error("bad poker deal");
+    this.h = h;
+    this.seats = stacks.length;
+    this.generation = generation;
+  }
+
+  check(seat: number, move: number): string | null {
+    const r = guarded(() => rules().pk_check(this.h, seat, move));
+    return r === 0 ? null : POKER_REFUSALS[-r] ?? "refused";
+  }
+
+  apply(seat: number, move: number): { ok: true; over: boolean } | { ok: false; refusal: string } {
+    const r = guarded(() => rules().pk_apply(this.h, seat, move));
+    if (r > 0) return { ok: true, over: (r & 4) !== 0 };
+    return { ok: false, refusal: POKER_REFUSALS[-r] ?? "refused" };
+  }
+
+  bot(level: number, seed: bigint): number {
+    const [hi, lo] = seedHalves(seed);
+    const m = guarded(() => rules().pk_bot(this.h, level, hi, lo));
+    if (m === -9) throw new Error("no seat may move");
+    return m;
+  }
+
+  viewText(seat: number): string {
+    const n = guarded(() => rules().pk_view(this.h, seat));
+    if (n === 0) throw new Error("no table or seat");
+    return readOut(n);
+  }
+
+  view(seat: number): PokerView {
+    return JSON.parse(this.viewText(seat)) as PokerView;
+  }
+
+  turnOf(): number {
+    return this.view(0).turn;
+  }
+
+  free(): void {
+    if (this.generation === generation) guarded(() => rules().pk_free(this.h));
     this.h = -1;
   }
 }

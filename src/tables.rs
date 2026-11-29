@@ -70,8 +70,8 @@ pub trait Conn {
     fn leave(&mut self);
     /// Shares the private room's link (the phone's share sheet, or a copy).
     fn share(&mut self);
-    /// Asks for a room code, then joins it.
-    fn enter_code(&mut self);
+    /// Asks for a room code, then joins it (a room of Poker when `poker`).
+    fn enter_code(&mut self, poker: bool);
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -201,12 +201,15 @@ impl Conn for JsConn {
         let _ = lang_code();
     }
 
-    fn enter_code(&mut self) {
+    fn enter_code(&mut self, poker: bool) {
+        // Bit 1 of the number asks for a Poker room (bit 0 is the language).
         #[cfg(target_arch = "wasm32")]
         // SAFETY: a number only.
         unsafe {
-            js::arcade_tables_enter_code(lang_code())
+            js::arcade_tables_enter_code(lang_code() | (poker as u32) << 1)
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = poker;
     }
 }
 
@@ -541,7 +544,7 @@ pub mod fake {
         fn share(&mut self) {
             self.borrow_mut().shared += 1;
         }
-        fn enter_code(&mut self) {
+        fn enter_code(&mut self, _poker: bool) {
             self.borrow_mut().codes_asked += 1;
         }
     }

@@ -1,6 +1,6 @@
-# Online tables (Tiến lên)
+# Online tables (Tiến lên and Poker)
 
-Friends sit at one Tiến lên table from their own phones: one opens a private
+Friends sit at one Tiến lên or Poker table from their own phones: one opens a private
 room and sends the link in Zalo or Messenger, or anyone takes a seat at a
 public table of a room. Bots fill empty seats. The server deals, checks every
 move and plays for anyone who does not move in time.
@@ -85,6 +85,86 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
   exported as `tl_seat_view`); the parity test checks it byte for byte
   against the crate. A player waiting for a seat gets that seat's view
   without its cards.
+
+## Poker tables
+
+Poker runs inside the same `CardTable` and `TableLobby` objects, request routes,
+tickets, sockets, rate limits, reconnect rules and daily hand counters as
+Tiến lên. A table's game is fixed when it opens and stored in `TableState.game`;
+old stored tables with no field remain Tiến lên.
+
+- Public Poker tables have ids `h-<room>-<id>`; quick join keeps separate lobby
+  lists per game. Private rooms remain `r-CODE`; joining a code from the wrong
+  game returns 409 `wrong_game`. Share links append `&g=poker`.
+- Public Poker tables have six seats. A private Poker host can choose 2 to 6
+  seats. Bots fill empty seats at deal time.
+- Join bodies add `{"game":"poker"}` and private-room creation may add
+  `{"seats":2..6}`. A Poker move is `{"t":"act","move":-1|-2|-3|n,"ply":p}`:
+  fold, check, call, or raise to the whole street amount `n`.
+- The hand stores its secret seed, dealt stacks, button, blind, dealt seat
+  owners and moves. It rebuilds through `pk_new` and replays moves after
+  eviction. No whole-table export exists.
+- Each player's state contains only that player's two hole cards, public stacks,
+  bets, board and pot. A replacement who joins during results never receives the
+  previous occupant's hand. A contested showdown reveals non-folded hands; folded
+  hands and fold wins reveal none.
+- Chips are practice chips: each seat gets 1,000 at sit-down; empty stacks are
+  refilled between hands, with no purchase. Carried stacks cap at 10,000 so a
+  six-seat table stays within the rules limit. Poker never holds or settles coins
+  in this release, even when `TABLE_STAKES` is set: no stake is held for Poker,
+  and should one ever be, `endHand` refunds it and settles nothing (fails
+  closed; review L1). Enabling Poker stakes later needs another review and
+  must use the existing escrow, caps and settlement.
+- Turn timer: an idle human checks when possible, calls when calling cannot
+  cost chips (every other live seat is all in for no more than this seat has
+  in), otherwise folds (`standIn` in `table.ts`). Poker bots
+  use the crate's Easy or Normal bot. Leave, reconnect, reactions, kick, start,
+  play again, account/address/day caps and global cap are unchanged.
+- Storage cost is measured by `CardTable.writes` (state saves and alarms;
+  `server/test/write-budget.test.ts`): one player and bots, START to results,
+  three hands each, Tiến lên 59 writes a hand, Poker at six seats 21.
+
+### Writes per hand, in both games (security review H1)
+
+The daily caps (`TABLE_LIMITS`: hands per account, per address, at all tables)
+count hands, sized on `writesPerHand` = 80 storage writes a hand. Players who
+move a lot cost more (each move of a person is a save), so:
+
+- **Poker's rules bound a hand:** one bet and three raises a betting round
+  (`docs/cards.md`). Two accounts min-raising each other used to cost 112
+  writes a hand at 1,000-chip stacks and 1,012 at 10,000; now 19 moves and
+  20 writes either way (`poker-tables.test.ts`).
+- **An alarm already set for earlier is kept** (`schedule`): it runs, finds
+  nothing due and sets the next. While players move quickly this saves the
+  alarm write per move (Tiến lên 66 -> 59 writes a hand, Poker 31 -> 21).
+- **Metering:** each hand counts its writes (`HandState.writes`) and the keys
+  it was counted under at the deal (`HandState.keys`). At its end (or abort) a
+  hand that cost more than 80 writes is charged `ceil(writes / 80) - 1` more
+  hands on every one of those counters (`chargeWrites`), so the caps keep the
+  free plan's 100,000 writes a day true whatever the players do. This also
+  covers four people at a Tiến lên table (up to about 200 moves a hand, the
+  review's L2), which before was counted as one hand.
+- **Alarms that run early** (a kept alarm whose deadline moved on) do not
+  count toward the alarm safety net (`ALARMS_PER_MINUTE`): only runs that
+  find something due now and do nothing do. So a fast table of people is never
+  pushed a minute back (`write-budget.test.ts`: forty early runs in a row
+  leave the count at 0; a fast hand of four people has no empty runs). The
+  hand's write counter rides along with real saves and never causes one.
+
+**What the metering means for a class.** Four people at one Tiến lên table,
+playing a slow hand (116 moves, every move a person's): 117 writes, counted
+as 2 hands; a usual hand of about 55 moves stays near 60 writes and 1 hand.
+A class of 20 (five tables of four) playing for three hours at about 4 to 5
+minutes a hand plays about 40 hands a table. Counted at 2 hands each, at worst:
+
+| Cap | Limit | A class of 20, one evening, at worst |
+| --- | --- | --- |
+| Hands per account | 150 | 80 per player |
+| Hands per address (one school Wi-Fi) | 1,000 | 400 (one count per address per hand, five tables) |
+| Hands at all tables | 1,100 | 400, leaving 700 for everyone else that day |
+
+Those 400 counted hands are about 32,000 of the free plan's 100,000 writes a
+day: what the class really costs, which is why it is counted.
 
 ## The protocol
 

@@ -233,6 +233,77 @@ you change them:
   and `bot::HardSearch::new(table, seat, rng)` / `step(n)` to spread a
   Hard bot's thinking over several calls (same result as `choose`).
 
+## Poker (Texas Hold'em)
+
+`poker::Table` implements `Game` for seeded no-limit Texas Hold'em with two
+through six seats. The hub uses it for offline practice and the shared online
+tables use the same crate through `crates/cards-wasm`.
+
+- Each hand takes starting stacks, a button and a big blind (at least two
+  units); the small blind is half the big blind rounded down. Heads-up,
+  the button posts the small blind and acts first before the flop, last
+  afterwards. Zero-stack seats sit out and are not dealt cards; a button on
+  an inactive seat advances. `next_button` advances to a surviving stack.
+- Four streets, one burn before each community-card deal, no ante or rake.
+  `RaiseTo` is a total street contribution, not an increment. Full raises
+  increase the minimum increment; short all-ins do not reopen raising until
+  the cumulative increase a previously acting seat faces reaches a full
+  raise. No raising into an uncontested side pot. **At most one bet and
+  three raises a betting round** (`MAX_BETS_PER_ROUND` = 4; before the flop
+  the big blind is the bet; a short all in does not count): after that only
+  fold, check or call, all in included. This bounds a hand of n seats to
+  4 x 5 x n moves, plus n x n for short all ins (one per seat a hand),
+  whatever the stacks (property test `every_hand_ends_within_a_bounded_number_of_moves`),
+  which bounds what a hand costs the online tables in storage writes
+  (security review H1). All-in hands run out the remaining board
+  automatically when no further decision is possible.
+- Side pots are contribution layers. Folded seats cannot win; unmatched
+  excess is returned. Ties split exactly, with odd units assigned in seat
+  order starting left of the button. Suits never break a tie. Settlement is
+  the final stack minus the starting stack, in whole units summing to zero.
+- `Table::view` contains only the viewer's hole cards and public data until
+  showdown. Contested showdown reveals non-folded hands only; a fold win
+  reveals none. It never contains the seed, burned cards or unused deck.
+  `Table` and its Debug output are private server state, not a wire format.
+- Total table chips are capped at 60,000 so arithmetic is bounded and a
+  winning stack remains valid for another hand. Zero chips at a seat means
+  it must sit out or be explicitly refilled by a practice-table host; the
+  rules engine never mints chips. Coins are not part of this engine.
+- `poker_bot::Easy` checks/calls with occasional raises and folds expensive
+  calls. `Normal` estimates equity using 48 seeded sampled unseen deals and
+  pot odds, not opponents' real cards. `Search::step(2)` spreads this work
+  over frames; changing the partition does not change the answer. These
+  are basic practice bots, not a claim of competitive playing strength.
+  Strength (`cargo run --release -p cards --example poker_arena 2000`, one
+  Normal against Easy bots, 1,000 chips, big blind 20): +5.59 big blinds a
+  hand at six seats, +2.84 heads-up. A Normal choice takes about 0.09 ms
+  natively (median; p99 about 0.11 ms) at the arcade's profile; the arcade
+  does two of its 48 deals per frame.
+- `cards-wasm::poker` adds `pk_new/free/check/apply/bot/view` exports using
+  the existing output buffer. Numeric actions are -1 fold, -2 check,
+  -3 call, positive raise-to. Poker has no whole-state JSON export. These
+  exports have native replay tests and the server's 80-hand parity fixture.
+
+Tests include all 2,598,960 five-card category frequencies, 5,000 seven-card
+hands compared against all 21 five-card subsets, 2,000 randomized hands
+checking per-move conservation/privacy, 3,000 min-raising hands checking the
+move bound, the bet cap, targeted side pots and odd chips, short-raise
+reopening, heads-up turns, refused-move immutability, and seeded bot
+partition determinism. The server replays 80 native hands through `cards.wasm`; table and browser
+checks inspect online messages for privacy.
+
+**Build profiles** (root `Cargo.toml`). The arcade is built at `opt-level
+= "z"` (874,066 -> 812,074 bytes before Poker, on rustc 1.100.0) except the
+card crate, kept at `"s"` because it is hot code (the bots search, ranking
+runs thousands of times a decision): at `"z"` it ran about twice as slow (code
+review), at 3 the arcade went over its budget (902,742 bytes). With Poker the
+arcade is 862,535 bytes, 95.8% of the unchanged 900,000 budget. The server's
+rules wasm (`scripts/build-rules-wasm.sh`) uses its own `rules` profile with
+the card code at `opt-level = 3` (about 176 KB): every server bot move is
+Durable Object CPU time. `cargo run --release -p cards --example speed`
+(native, release profile): 2 million Poker rankings 939 ms at `"z"`, 524 ms
+at `"s"`, 475 ms at 3; a Tiến lên Hard bot move 2.43 ms, 1.82 ms, 1.37 ms.
+
 ## Trap: new Vietnamese letters
 
 Every size of the fallback font (Chakra Petch) rasterises every non-ASCII

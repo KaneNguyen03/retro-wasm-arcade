@@ -13,6 +13,7 @@ synthesised in code at start-up; the one asset file is the display font
 | Link Tiles | Clear an 8x12 board by pairing tiles, sixteen different creatures and objects, that a path with at most two turns can join. | Click | Tap |
 | Star Flock | Auto-firing glider against a sweeping flock of 24 creatures; power cells widen the shot to three beams. | A/D or arrows | Drag |
 | Bomb Maze | Blast all three wisps in a 13x11 maze. Charges fuse for 2.5 s and reach two tiles. | WASD / arrows, Space | D-pad, BOMB |
+| Poker | Texas Hold'em practice and online rooms: two private cards, five shared cards, practice chips only. | Click or tap actions |
 | Tiến lên (TIEN LEN) | The Vietnamese shedding card game against three bots (easy, normal, hard): beat the play on the table or pass, be first out of cards. Practice for fun, nothing is wagered. Rules and variants in [docs/cards.md](docs/cards.md). | Click cards, PLAY / PASS / HINT; arrows, Up picks, Space plays, Down passes | Tap cards, PLAY / PASS / HINT |
 
 The lobby has four sections: **Games** (a featured game with a live

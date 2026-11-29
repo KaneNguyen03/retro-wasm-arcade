@@ -9,8 +9,9 @@ if command -v brew >/dev/null 2>&1 && rustup_prefix="$(brew --prefix rustup 2>/d
   && [[ -d "$rustup_prefix/bin" ]]; then
   export PATH="$rustup_prefix/bin:$PATH"
 fi
-cargo build --quiet -p cards-wasm --target wasm32-unknown-unknown --release
+# The "rules" profile (root Cargo.toml): the card code at full speed.
+cargo build --quiet -p cards-wasm --target wasm32-unknown-unknown --profile rules
 out=server/src/tables/cards.wasm
-cp target/wasm32-unknown-unknown/release/cards_wasm.wasm "$out.tmp"
+cp target/wasm32-unknown-unknown/rules/cards_wasm.wasm "$out.tmp"
 mv "$out.tmp" "$out"
 echo "built $out ($(wc -c <"$out" | tr -d ' ') bytes)"

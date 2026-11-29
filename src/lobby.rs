@@ -391,7 +391,7 @@ impl Lobby {
         // Keys: 1-5 start a game, Esc closes the sheet.
         let mut start = chosen;
         if self.sheet.is_none() && taps.enabled {
-            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6];
+            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7];
             for (i, k) in keys.iter().enumerate().take(cx.games.len()) {
                 if is_key_pressed(*k) {
                     start = Some(i);

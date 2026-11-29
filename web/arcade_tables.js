@@ -56,13 +56,14 @@
   var retryTimer = 0;
   var pingTimer = 0;
   var startRoom = null;
+  var game = "tien_len";
 
   try {
     var q = new URLSearchParams(window.location.search).get("room");
     if (q) {
       q = q.toUpperCase().replace(/[^0-9A-Z]/g, "");
       if (CODE_RE.test(q)) {
-        startRoom = q;
+        startRoom = new URLSearchParams(window.location.search).get("g") === "poker" ? "poker:" + q : q;
       }
     }
   } catch (e) {
@@ -123,15 +124,20 @@
     status = kind === 4 ? 4 : 1;
     error = "";
     var path, body;
+    var parts = String(arg).split(":");
+    var poker = parts[0] === "poker";
+    var room = poker ? parts[1] : arg;
     if (kind === 1) {
       path = "/v1/tables/quick";
-      body = { room: arg };
+      body = { room: room, game: poker ? "poker" : "tien_len" };
+      if (poker && parts[2]) body.seats = Number(parts[2]);
     } else if (kind === 2) {
       path = "/v1/tables/rooms";
-      body = { room: arg };
+      body = { room: room, game: poker ? "poker" : "tien_len" };
+      if (poker && parts[2]) body.seats = Number(parts[2]);
     } else if (kind === 3) {
-      path = "/v1/tables/rooms/" + encodeURIComponent(arg);
-      body = {};
+      path = "/v1/tables/rooms/" + encodeURIComponent(room);
+      body = { game: poker ? "poker" : "tien_len" };
     } else {
       path = "/v1/tables/" + encodeURIComponent(arg) + "/resume";
       body = {};
@@ -154,8 +160,9 @@
           return;
         }
         table = r.data.table;
+        game = r.data.game || "tien_len";
         link = r.data.link || null;
-        store({ table: table, at: Date.now() });
+        store({ table: table, game: game, at: Date.now() });
         open(r.data.socket, r.data.ticket);
       },
       function () {
@@ -205,7 +212,7 @@
         return;
       }
       if (msg && msg.t === "state") {
-        store({ table: table, at: Date.now() });
+        store({ table: table, game: game, at: Date.now() });
         if (msg.link) {
           link = msg.link;
         }
@@ -284,7 +291,7 @@
     if (!link) {
       return;
     }
-    var text = say(lang, "Join my Tiến lên table at Neon Arcade", "Vào bàn Tiến lên của mình ở Neon Arcade");
+    var text = say(lang, "Join my card table at Neon Arcade", "Vào bàn bài của mình ở Neon Arcade");
     if (navigator.share) {
       navigator.share({ title: "Neon Arcade", text: text, url: link }).catch(function () {});
       return;
@@ -303,14 +310,17 @@
     window.prompt(say(lang, "Copy this link and send it to your friends", "Sao chép liên kết này và gửi cho bạn bè"), link);
   }
 
-  function enterCode(lang) {
+  function enterCode(flags) {
+    var lang = flags & 1;
+    var poker = (flags & 2) !== 0;
     var raw = window.prompt(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "");
     if (raw === null) {
       return;
     }
     var code = raw.toUpperCase().replace(/[^0-9A-Z]/g, "");
     // Also accept a pasted link.
-    var m = /ROOM([0-9A-Z]{8})$/.exec(code);
+    var m = /[?&]room=([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8})/i.exec(raw);
+    if (m) m[1] = m[1].toUpperCase();
     if (m) {
       code = m[1];
     }
@@ -318,7 +328,7 @@
       fail("unknown_room");
       return;
     }
-    join(3, code);
+    join(3, (poker ? "poker:" : "") + code);
   }
 
   function writeString(text, ptr, cap) {
@@ -383,7 +393,7 @@
         value = startRoom;
       } else {
         var s = stored();
-        value = s ? "t:" + s.table : "";
+        value = s ? "t:" + (s.game === "poker" ? "poker:" : "") + s.table : "";
       }
       var n = writeString(value, ptr, cap);
       if (n <= cap) {

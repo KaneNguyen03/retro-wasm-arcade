@@ -27,6 +27,7 @@ const { serve } = require("./lib/server");
 const { Driver } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
+const runPoker = require("./poker-online");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -704,6 +705,7 @@ async function main() {
       }
     }
     records.push(...(await runTable(browser, site, api, opts)));
+    records.push(...(await runPoker(browser, site, api, opts, Driver)));
   } finally {
     await browser.close().catch(() => {});
     await site.close();

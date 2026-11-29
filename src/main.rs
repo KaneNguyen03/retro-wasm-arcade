@@ -932,8 +932,16 @@ async fn main() {
     } else if let Some(start) = tables::take_start() {
         // A shared room link (`?room=CODE`), or a table this device sat at a
         // moment ago: straight to that table.
-        if let Some(i) = hub.games.iter().position(|g| g.id() == "tien_len") {
-            games::tien_len::open_online(start);
+        let poker = match &start { tables::Start::Room(s) | tables::Start::Table(s) => s.starts_with("poker:") };
+        let id = if poker { "poker" } else { "tien_len" };
+        if let Some(i) = hub.games.iter().position(|g| g.id() == id) {
+            if poker {
+                let start = match start {
+                    tables::Start::Room(s) => tables::Start::Room(s.trim_start_matches("poker:").into()),
+                    tables::Start::Table(s) => tables::Start::Table(s.trim_start_matches("poker:").into()),
+                };
+                games::poker::open_online(start);
+            } else { games::tien_len::open_online(start); }
             hub.start(i);
         }
     }
