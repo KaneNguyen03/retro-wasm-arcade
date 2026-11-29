@@ -326,6 +326,10 @@ strings! {
     TlRemove => "REMOVE", "MỜI RA";
     TlAddBot => "+ BOT", "+ MÁY";
     TlNeedTwo => "Add a bot or invite a friend: 2 players to start", "Thêm máy hoặc mời bạn: cần 2 người để bắt đầu";
+    TlPointsPerUnit => "points per unit", "điểm mỗi đơn vị";
+    TlPointsShort => "pts", "điểm";
+    PkStartChips => "chips", "chip";
+    PkBlinds => "blinds", "mù";
     TlSetupHint => "Tap a bot's level to change it, X to remove it", "Chạm mức của máy để đổi, X để bỏ máy";
     TlErrRemoved => "The host removed you from this room", "Chủ phòng đã mời bạn ra khỏi phòng";
     TlErrTooManyTables => "You are already at two tables", "Bạn đang ngồi ở hai bàn rồi";

@@ -69,6 +69,9 @@ enum Action {
     SeatAdd(u8),
     SeatLevel(u8),
     SeatOff(u8),
+    /// The host's practice chips and blind: the previous or next choice.
+    ChipsLess,
+    ChipsMore,
 }
 #[derive(Clone)]
 struct Button {
@@ -88,6 +91,9 @@ struct Net {
     names: Vec<String>,
     /// Per seat: a bot's level (0 easy, 1 normal), -1 for a person, -2 for an empty seat.
     levels: Vec<i8>,
+    /// Practice chips each seat starts with, and the big blind, at this table.
+    chips: u32,
+    blind: u32,
     sent: Option<(u32, u32)>,
     turn_left: f32,
     status: String,
@@ -112,6 +118,8 @@ impl Net {
             code: String::new(),
             names: Vec::new(),
             levels: Vec::new(),
+            chips: 0,
+            blind: 0,
             sent: None,
             turn_left: 0.0,
             status: String::new(),
@@ -294,6 +302,8 @@ impl Poker {
                     _ => -2,
                 })
                 .collect();
+            n.chips = f.int("chips").unwrap_or(0).clamp(0, 60000) as u32;
+            n.blind = f.int("blind").unwrap_or(0).clamp(0, 60000) as u32;
             n.turn_left = f.num("hand.turnLeft").unwrap_or(0.0) as f32 / 1000.0;
             n.n = f.int("hand.n").unwrap_or(0).max(0) as u32;
             n.ply = f.int("hand.ply").unwrap_or(0).max(0) as u32;
@@ -448,6 +458,13 @@ impl Poker {
                         _ => {}
                     }
                 }
+                // The practice chips and blind: - and + at the ends of the last row.
+                let [row, ..] = setup_row(p, sz, 6);
+                let now = (n.chips, n.blind);
+                let first = tables::PRACTICE_POKER[0];
+                let last = tables::PRACTICE_POKER[tables::PRACTICE_POKER.len() - 1];
+                add(Action::ChipsLess, Rect::new(row.x, row.y, 60.0, 60.0), "-".into(), now > first);
+                add(Action::ChipsMore, Rect::new(row.right() - 60.0, row.y, 60.0, 60.0), "+".into(), now < last);
             }
             if n.phase != "playing" {
                 let (a, s) = if n.phase == "results" {
@@ -616,6 +633,12 @@ impl Poker {
                     n.conn.send(&tables::seat_json(seat, level));
                 }
             }
+            Action::ChipsLess | Action::ChipsMore => {
+                if let Some(n) = &mut self.net {
+                    let (chips, blind) = tables::step(&tables::PRACTICE_POKER, (n.chips, n.blind), a == Action::ChipsMore);
+                    n.conn.send(&format!("{{\"t\":\"practice\",\"chips\":{chips},\"blind\":{blind}}}"));
+                }
+            }
             Action::Fewer => self.seats = self.seats.saturating_sub(1).max(2),
             Action::Extra => self.seats = (self.seats + 1).min(6),
         }
@@ -636,12 +659,19 @@ fn dealer_mark(c: Vec2) {
     art::disc(c, 9.5, AMBER);
     text("D", c.x, c.y + 5.0, 13.0, INK);
 }
+/// "1000 chips · blinds 10/20": the table's practice amounts.
+fn practice_line(n: &Net) -> String {
+    format!("{} {} · {} {}/{}", n.chips, tr(S::PkStartChips), tr(S::PkBlinds), n.blind / 2, n.blind)
+}
+
 /// A row of the host's seat setup (the waiting room of a private room):
 /// the row, its + BOT button, a bot's level button and its X. Portrait: one
 /// column under the seats; landscape: two.
 fn setup_row(portrait: bool, sz: Vec2, local: usize) -> [Rect; 4] {
+    // `local` 1 to 5: the other seats; 6: the practice chips row. Portrait
+    // starts at the top: the seat panels make way while the host sets up.
     let row = if portrait {
-        Rect::new(16.0, 250.0 + (local - 1) as f32 * 64.0, sz.x - 32.0, 60.0)
+        Rect::new(16.0, 96.0 + (local - 1) as f32 * 64.0, sz.x - 32.0, 60.0)
     } else {
         let w = (sz.x - 44.0) / 2.0;
         Rect::new(16.0 + ((local - 1) % 2) as f32 * (w + 12.0), 172.0 + ((local - 1) / 2) as f32 * 66.0, w, 60.0)
@@ -816,7 +846,8 @@ impl ArcadeGame for Poker {
                     (22.0 + (local - 1) as f32 * 180.0, 92.0, 172.0)
                 }
             };
-            for local in 1..n {
+            let setting_up = self.portrait && self.net.as_ref().is_some_and(|n| n.setup());
+            for local in (1..n).filter(|_| !setting_up) {
                 let seat = (self.me() + local) % n;
                 let (x, y, w) = spot(local);
                 let lit = self
@@ -972,11 +1003,17 @@ impl ArcadeGame for Poker {
                     // Left of the buttons (they take the right 198 px).
                     text(&what, row.x + (row.w - 198.0) / 2.0, row.y + 36.0, 15.0, pal::WHITE);
                 }
+                let [row, ..] = setup_row(self.portrait, sz, 6);
+                panel(row, alpha(AMBER, 0.2));
+                text(&practice_line(n), row.center().x, row.y + 36.0, 15.0, AMBER);
                 let hint = tr(if n.players() >= 2 { S::TlSetupHint } else { S::TlNeedTwo });
                 let (hx, hy, hs) = if self.portrait { (sz.x / 2.0, 588.0, 13.0) } else { (sz.x / 2.0, 400.0, 13.0) };
                 text(hint, hx, hy, hs, AMBER);
             } else {
                 text(tr(S::TlWaitingHost), sz.x / 2.0, cy, 22.0, pal::WHITE);
+                if let Some(n) = self.net.as_ref().filter(|n| n.chips > 0) {
+                    text(&practice_line(n), sz.x / 2.0, cy + 34.0, 15.0, AMBER);
+                }
             }
             if let Some(n) = &self.net {
                 if !n.code.is_empty() {
@@ -1103,8 +1140,8 @@ impl ArcadeGame for Poker {
         if let Some(n) = &self.net {
             let _ = write!(
                 out,
-                ",\"online\":true,\"tablePhase\":\"{}\",\"ply\":{},\"hand\":{},\"you\":{},\"levels\":{:?}",
-                n.phase, n.ply, n.n, n.you.map_or(-1, i32::from), n.levels
+                ",\"online\":true,\"tablePhase\":\"{}\",\"ply\":{},\"hand\":{},\"you\":{},\"levels\":{:?},\"chips\":{},\"blind\":{}",
+                n.phase, n.ply, n.n, n.you.map_or(-1, i32::from), n.levels, n.chips, n.blind
             );
         }
         if let Some(v) = &self.view {
@@ -1336,7 +1373,7 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
             net.conn = Box::new(conn.clone());
             g.net = Some(net);
             let six = |kinds: [&str; 6], host: bool| {
-                let mut s = format!("t=state\ngame=poker\nphase=waiting\nyou=0\ncode=ABCDEFGH\nhost={host}\n");
+                let mut s = format!("t=state\ngame=poker\nphase=waiting\nyou=0\ncode=ABCDEFGH\nhost={host}\nchips=1000\nblind=20\n");
                 for (i, k) in kinds.iter().enumerate() {
                     s += &format!("seats.{i}.kind={k}\nseats.{i}.name={}\nseats.{i}.level={}\n", if *k == "bot" { "ECHO" } else { "" }, i % 2);
                 }
@@ -1347,10 +1384,11 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
             let b = g.buttons();
             let has = |a: Action| b.iter().any(|x| x.action == a && x.enabled);
             assert!(has(Action::SeatAdd(1)) && has(Action::SeatLevel(2)) && has(Action::SeatOff(5)) && has(Action::Start));
+            assert!(has(Action::ChipsLess) && has(Action::ChipsMore));
             assert!(!has(Action::SeatAdd(2)) && !has(Action::SeatOff(1)) && !has(Action::SeatAdd(0)));
             for x in &b {
                 assert!(x.rect.x >= 0.0 && x.rect.y >= 0.0 && x.rect.right() <= sz.x && x.rect.bottom() <= sz.y, "{portrait} {:?}", x.action);
-                if matches!(x.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_)) {
+                if matches!(x.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_) | Action::ChipsLess | Action::ChipsMore) {
                     assert!(x.rect.w >= 60.0 && x.rect.h >= 60.0, "{:?}", x.action);
                 }
                 for y in &b {
@@ -1361,6 +1399,8 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
             g.click(Action::SeatLevel(2));
             g.click(Action::SeatLevel(5));
             g.click(Action::SeatOff(5));
+            g.click(Action::ChipsMore);
+            assert_eq!(conn.borrow_mut().sent.pop().unwrap(), "{\"t\":\"practice\",\"chips\":2000,\"blind\":20}");
             assert_eq!(
                 conn.borrow().sent,
                 ["{\"t\":\"seat\",\"seat\":1,\"bot\":1}", "{\"t\":\"seat\",\"seat\":2,\"bot\":1}", "{\"t\":\"seat\",\"seat\":5,\"bot\":0}", "{\"t\":\"seat\",\"seat\":5,\"bot\":-1}"]
@@ -1371,7 +1411,7 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
             assert!(g.buttons().iter().any(|x| x.action == Action::Start && !x.enabled));
             conn.borrow_mut().inbox.push(six(["human", "empty", "bot", "empty", "empty", "bot"], false));
             g.update(0.0, &Input::default());
-            assert!(!g.buttons().iter().any(|x| matches!(x.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_))));
+            assert!(!g.buttons().iter().any(|x| matches!(x.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_) | Action::ChipsLess | Action::ChipsMore)));
         }
     }
     #[test]

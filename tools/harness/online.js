@@ -581,6 +581,11 @@ async function runTable(browser, site, api, opts) {
     pa = await until(a, (x) => x.setup.some((y) => y.kind === "bot" && y.level === 2), 300);
     check("tapping a bot's level changes it (Normal to Hard)", pa.setup.some((y) => y.kind === "bot" && y.level === 2), JSON.stringify(pa.setup));
     pb = await until(b, (x) => x.players === 3, 300);
+    // Practice points per unit: the host steps 10 up to 20; the friend sees it.
+    check("the room shows practice points per unit (10)", pa.points === 10 && pb.points === 10, `${pa.points} / ${pb.points}`);
+    await a.d.point(pa.points_more[0], pa.points_more[1], 1);
+    pb = await until(b, (x) => x.points === 20, 300);
+    check("the host's + makes it 20 for everyone", pb.points === 20, String(pb.points));
     await a.d.frames(6);
     await b.d.frames(6);
     await shot(a, "setup", "the host's waiting room: two players, one Hard bot, an empty seat (+ BOT)");
@@ -645,7 +650,7 @@ async function runTable(browser, site, api, opts) {
       return out;
     };
     const leaks = [];
-    const TOP = "autoFinish,code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand".split(",");
+    const TOP = "autoFinish,practice,code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand".split(",");
     const HAND = "auto,finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal".split(",");
     for (const [p, q] of [
       [a, b],

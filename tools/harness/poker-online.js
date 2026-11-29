@@ -54,6 +54,9 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await click(a,"SeatAdd(3)"); await until(a,v=>v.levels[3]===1);
     await click(a,"SeatLevel(3)"); va = await until(a,v=>v.levels[3]===0);
     const vb0 = await until(b,v=>v.levels&&v.levels[3]===0);
+    await click(a,"ChipsMore"); await until(a,v=>v.chips===2000);
+    const vb1 = await until(b,v=>v.chips===2000&&v.blind===20);
+    check("the host's practice chips reach the friend (2000, blinds 10/20)",vb1.chips===2000&&!vb1.buttons.ChipsMore,JSON.stringify([vb1.chips,vb1.blind]));
     check("the host's setup reaches the friend: one Easy bot, one empty seat",JSON.stringify(vb0.levels)==="[-1,-1,-2,0]"&&!Object.keys(vb0.buttons).some(k=>k.startsWith("Seat")),JSON.stringify(vb0.levels));
     await a.d.frames(6); await b.d.frames(6);
     await shot(a,"waiting"); await shot(b,"waiting");
@@ -76,7 +79,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const result=states(a).filter(m=>m.phase==="results").at(-1);
     check("showdown reveals the non-folded hands",result&&result.hand.shown.filter(Boolean).length>=2);
     check("the empty seat was dealt nothing",result&&result.hand.shown[2]===0&&result.hand.stacks[2]===0&&result.result.units[2]===0);
-    check("practice chips conserved (three seats)",result&&result.hand.stacks.reduce((x,y)=>x+y,0)===3000);
+    check("practice chips conserved (three seats of 2000)",result&&result.hand.stacks.reduce((x,y)=>x+y,0)===6000);
     check("Poker moves no coins",result&&!result.stake.on&&result.result.coins.every(x=>x===null));
     check("reaction crossed the table",a.messages.some(m=>m.t==="react"));
     await shot(a,"results");await shot(b,"results");

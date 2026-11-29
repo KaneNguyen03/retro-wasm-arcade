@@ -360,6 +360,8 @@ pub struct TableView {
     pub host: bool,
     /// Auto-finish is on for this player's seat (as the server keeps it).
     pub auto_finish: bool,
+    /// Practice points per settlement unit the host chose (0: not said).
+    pub points: u32,
     /// Seconds until the next hand starts, when the table says.
     pub starts_in: Option<f32>,
     pub seats: [SeatView; SEATS],
@@ -465,6 +467,7 @@ impl TableView {
             waiting: seat_of(f.int("waiting")),
             host: f.flag("host"),
             auto_finish: f.flag("autoFinish"),
+            points: f.int("practice.points").unwrap_or(0).clamp(0, 1000) as u32,
             starts_in: f.num("startsIn").map(|ms| (ms / 1000.0) as f32),
             seats,
             hand,
@@ -519,6 +522,20 @@ pub fn react_json(id: u8) -> String {
 /// 1 normal, 2 hard), or none (`None`: the seat is left empty).
 pub fn seat_json(seat: u8, level: Option<u8>) -> String {
     format!("{{\"t\":\"seat\",\"seat\":{seat},\"bot\":{}}}", level.map_or(-1, i32::from))
+}
+
+/// The host's practice choices (the server takes only these): Tiến lên
+/// points per unit, and Poker's starting chips with their big blind.
+pub const PRACTICE_POINTS: [u32; 7] = [1, 2, 5, 10, 20, 50, 100];
+pub const PRACTICE_POKER: [(u32, u32); 5] = [(500, 10), (1000, 20), (2000, 20), (5000, 50), (10000, 100)];
+
+/// The next (`up`) or previous choice in `list` after `now` (the nearest
+/// when `now` is not in it), kept within the list.
+pub fn step<T: Copy + PartialOrd>(list: &[T], now: T, up: bool) -> T {
+    let i = list.iter().position(|&x| x >= now).unwrap_or(list.len() - 1);
+    let exact = list[i] == now;
+    let j = if up { if exact { i + 1 } else { i } } else { i.saturating_sub(1) };
+    list[j.min(list.len() - 1)]
 }
 
 /// The next bot level when the host taps a bot's level: Easy, Normal and

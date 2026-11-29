@@ -352,3 +352,65 @@ describe("auto-finish (Tiến lên)", () => {
     expect(host.log.some((t) => JSON.parse(t).last?.auto)).toBe(false);
   });
 });
+
+describe("practice amounts (host)", () => {
+  async function send(p: Player, msg: unknown): Promise<string | null> {
+    const from = p.inbox.length;
+    p.send(msg);
+    await settle();
+    await skew(p.table, 2_500);
+    return p.inbox.slice(from).find((m) => m.t === "refused")?.reason ?? null;
+  }
+
+  it("Tiến lên: points per unit from the list, host only, locked during a hand; coins untouched", async () => {
+    const [host, guest] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    expect((await guest.latest()).practice).toEqual({ points: 10 });
+    expect(await send(guest, { t: "practice", points: 50 })).toBe("not_host");
+    for (const bad of [0, 3, 1000, -10, "50", 10.5, null]) expect(await send(host, { t: "practice", points: bad })).toBe("bad_input");
+    expect(await send(host, { t: "practice", points: 10 })).toBe("not_now");
+    expect(await send(host, { t: "practice", points: 50 })).toBeNull();
+    expect((await guest.latest()).practice).toEqual({ points: 50 });
+    host.send({ t: "start" });
+    await settle(60);
+    expect(await send(host, { t: "practice", points: 5 })).toBe("not_now");
+    const end = await playOut(host.table, [host, guest]);
+    expect(end.practice).toEqual({ points: 50 });
+    // Stakes, when on, keep the room's unit: practice never reaches coins.
+    expect(end.stake.unit).toBe(5);
+    expect(await coins(host.id)).toBe(1000);
+    expect(await coins(guest.id)).toBe(1000);
+    // Between hands it may change again.
+    expect(await send(host, { t: "practice", points: 5 })).toBeNull();
+  });
+
+  it("Poker: starting chips and blind from the lists (blind at most a tenth); every seat starts from them", async () => {
+    const [host, friend] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
+    await host.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 3 });
+    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    let s = await friend.latest();
+    expect([s.chips, s.blind]).toEqual([1000, 20]);
+    expect(await send(friend, { t: "practice", chips: 5000, blind: 50 })).toBe("not_host");
+    for (const [chips, blind] of [[5000, 1000], [999, 20], [1000, 200], [500, 100], [20000, 20], ["5000", 50]]) {
+      expect(await send(host, { t: "practice", chips, blind })).toBe("bad_input");
+    }
+    expect(await send(host, { t: "practice", points: 50 })).toBe("bad_input");
+    expect(await send(host, { t: "practice", chips: 5000, blind: 50 })).toBeNull();
+    s = await friend.latest();
+    expect([s.chips, s.blind]).toEqual([5000, 50]);
+    expect(s.seats.filter((x: any) => x.kind !== "empty").every((x: any) => x.chips === 5000)).toBe(true);
+    await inside(host.table, (t) => {
+      t.makeSeed = () => 42n;
+    });
+    host.send({ t: "start" });
+    await settle(80);
+    s = await host.latest();
+    expect(s.phase).toBe("playing");
+    expect(s.hand.stacks.reduce((a: number, b: number) => a + b, 0) + s.hand.pot).toBe(15000);
+    expect(Math.max(...s.hand.bets)).toBe(50);
+    expect(await send(host, { t: "practice", chips: 1000, blind: 20 })).toBe("not_now");
+    expect(await coins(host.id)).toBe(1000);
+  });
+});

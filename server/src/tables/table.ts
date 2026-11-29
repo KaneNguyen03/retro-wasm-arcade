@@ -18,7 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOT_NAMES, CLOCK, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
+import { AWAY_AFTER, BOT_NAMES, CLOCK, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { dayOf } from "../time";
 
@@ -131,6 +131,8 @@ export interface TableState {
   button?: number;
   /** Seat changes the host made since the last deal (TABLE_LIMITS.seatChangesPerHand). */
   seatChanges?: number;
+  /** Practice amounts the host chose (see PRACTICE); absent: the room's. */
+  practice?: { points?: number; chips?: number; blind?: number };
 }
 
 /** What the Worker sends to admit a player. */
@@ -219,7 +221,17 @@ function players(s: TableState): number {
 
 /** A Poker seat's starting chips (practice chips, handed out at sit-down). */
 function freshChips(s: TableState): number | undefined {
-  return gameOf(s) === "poker" ? POKER_ROOMS[s.room].chips : undefined;
+  return gameOf(s) === "poker" ? (s.practice?.chips ?? POKER_ROOMS[s.room].chips) : undefined;
+}
+
+/** Poker's big blind at this table. */
+function bigBlind(s: TableState): number {
+  return s.practice?.blind ?? POKER_ROOMS[s.room].blind;
+}
+
+/** Tiến lên: practice points per settlement unit at this table. */
+function practicePoints(s: TableState): number {
+  return s.practice?.points ?? PRACTICE.defaultPoints;
 }
 
 interface SocketMeta {
@@ -589,6 +601,39 @@ export class CardTable extends DurableObject<Env> {
         if (level < 0) s.seats[i] = emptySeat();
         else if (target.kind === "bot") target.level = level;
         else s.seats[i] = newBot(s, i, level);
+        s.touched = now;
+        await this.commit();
+        return;
+      }
+      case "practice": {
+        // The host of a private room picks practice amounts before a hand:
+        // Tiến lên points per unit ({"points"}), Poker starting chips and
+        // big blind ({"chips","blind"}). Only from PRACTICE's lists; never
+        // coins (stakes keep the room's tier caps).
+        if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (s.phase === "playing" || s.startRequested) return refuse("not_now");
+        const poker = gameOf(s) === "poker";
+        const next = { ...(s.practice ?? {}) };
+        if (poker) {
+          const chips = msg.chips;
+          const blind = msg.blind;
+          if (typeof chips !== "number" || typeof blind !== "number" || !PRACTICE.chips.includes(chips) || !PRACTICE.blinds.includes(blind) || blind * 10 > chips) return refuse("bad_input");
+          if (chips === freshChips(s) && blind === bigBlind(s)) return refuse("not_now");
+          next.chips = chips;
+          next.blind = blind;
+        } else {
+          const points = msg.points;
+          if (typeof points !== "number" || !PRACTICE.points.includes(points)) return refuse("bad_input");
+          if (points === practicePoints(s)) return refuse("not_now");
+          next.points = points;
+        }
+        if ((s.seatChanges ?? 0) >= TABLE_LIMITS.seatChangesPerHand) return refuse("busy");
+        if (!action()) return;
+        s.seatChanges = (s.seatChanges ?? 0) + 1;
+        const fresh = poker && next.chips !== freshChips(s);
+        s.practice = next;
+        // New starting chips: every seat starts again from them (practice chips only).
+        if (fresh) for (const x of s.seats) if (x.kind !== "empty") x.chips = next.chips;
         s.touched = now;
         await this.commit();
         return;
@@ -1038,10 +1083,10 @@ export class CardTable extends DurableObject<Env> {
     if (gameOf(s) === "poker") {
       // Practice chips: a seat that ran out gets a fresh stack (nothing is
       // bought); a big winner carries at most POKER_STACK_CAP into the hand.
-      const fresh = POKER_ROOMS[s.room].chips;
+      const fresh = freshChips(s)!;
       // An empty seat holds no chips: the rules deal it out of the hand.
       for (const x of s.seats) x.chips = x.kind === "empty" ? 0 : Math.min(POKER_STACK_CAP, x.chips && x.chips > 0 ? x.chips : fresh);
-      poker = { stacks: s.seats.map((x) => x.chips!), button: (s.button ?? 0) % s.seats.length, blind: POKER_ROOMS[s.room].blind };
+      poker = { stacks: s.seats.map((x) => x.chips!), button: (s.button ?? 0) % s.seats.length, blind: bigBlind(s) };
     }
     s.hand = {
       n,
@@ -1426,6 +1471,8 @@ export class CardTable extends DurableObject<Env> {
       waiting,
       host: s.kind === "private" && s.host === account,
       autoFinish: you >= 0 && !s.seats[you].noAuto,
+      // Practice points per unit on the results (never coins, never the board).
+      practice: { points: practicePoints(s) },
       startsIn,
       seats,
       hand:
@@ -1502,7 +1549,9 @@ export class CardTable extends DurableObject<Env> {
       host: s.kind === "private" && s.host === account,
       startsIn,
       seats,
-      blind: POKER_ROOMS[s.room].blind,
+      blind: bigBlind(s),
+      // The practice chips each seat starts with (the host may change them between hands).
+      chips: freshChips(s),
       hand:
         h && pv
           ? {

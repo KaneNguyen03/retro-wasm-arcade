@@ -210,6 +210,27 @@ quick-join tables are unchanged: bots fill their empty seats at the deal.
   other, IDLE_HANDS still gives up idle seats, and no hand is dealt without
   a person. The write metering per hand is unchanged.
 
+### Practice amounts (private rooms)
+
+Before a hand the host may also pick the room's practice amounts, shown to
+everyone and locked from START to the end of the hand:
+
+- **Tiến lên:** points per settlement unit on the practice results
+  (`{"t":"practice","points":n}`, n from 1, 2, 5, 10, 20, 50, 100; default
+  10). The results show units × points ("+20 pts"); nothing is kept.
+- **Poker:** the practice chips each seat starts with and the big blind
+  (`{"t":"practice","chips":c,"blind":b}`, c from 500, 1,000, 2,000, 5,000,
+  10,000 and b from 10, 20, 50, 100, 200, with b at most a tenth of c; the
+  page steps through 500/10, 1,000/20, 2,000/20, 5,000/50, 10,000/100). New
+  starting chips reset every seat's stack to them; the blind applies from
+  the next hand.
+- Checked on the server like seat changes (host only, private rooms,
+  between hands, values from `PRACTICE` in `config.ts` only, a change that
+  changes nothing refused without a write, and the same 40 changes per hand).
+  These are practice numbers only: they never touch coins, points or the
+  board, and with `TABLE_STAKES = "on"` stakes keep the room's tier caps
+  (`ROOMS`), whatever the practice amounts say.
+
 On the page (Tiến lên): under each other seat, the host sees `+ BOT` (an
 empty seat), or the bot's level (tap for the next) and `X`, or `REMOVE` (a
 person). Poker: one row per other seat in the middle of the table, `+ BOT`
@@ -245,6 +266,7 @@ CORS). A second connection for the same account closes the first (code
 | `{"t":"play","cards":<mask>,"ply":<n>}` | your turn; `ply` is the move count you saw (a stale move is refused) |
 | `{"t":"pass","ply":<n>}` | your turn, not leading |
 | `{"t":"start"}` | the host of a private room, while waiting, with two or more at the table |
+| `{"t":"practice","points":n}` or `{"t":"practice","chips":c,"blind":b}` | the host of a private room, between hands: practice amounts; see "Practice amounts" |
 | `{"t":"seat","seat":s,"bot":-1..2}` | the host of a private room, between hands: a bot of that level on seat `s`, or none (-1); see "Host bot controls" |
 | `{"t":"again"}` | after a hand: play again (also sits you down again if your seat was given up) |
 | `{"t":"auto","on":true\|false}` | Tiến lên: auto-finish on or off for your seat (the page sends its setting when it differs from `autoFinish`) |
@@ -271,7 +293,8 @@ retry these.
 - `{"t":"state", …}` after every change, to every player, each with their own
   view: `table`, `kind` (public or private), `room`, `code`, `link`,
   `phase` (waiting, playing, results), `you` (your seat or -1), `waiting`,
-  `host`, `autoFinish` (your seat's auto-finish), `startsIn` (ms), `seats` (kind human/bot/empty, name, connected,
+  `host`, `autoFinish` (your seat's auto-finish), `practice` (`points` per
+  unit; Poker states carry `chips` and `blind` instead), `startsIn` (ms), `seats` (kind human/bot/empty, name, connected,
   away, cards, staked, host, ready, level: a bot's level or -1), `hand` (n, ply, turn, turnLeft, turnTotal,
   trick, passed, finish, mustInclude, played, **mine**, auto: true only in
   the mover's own state while the server is about to finish their hand),

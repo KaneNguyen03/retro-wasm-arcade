@@ -125,6 +125,9 @@ struct Lay {
     leave: Rect,
     react: Rect,
     chips: [Rect; tables::REACTIONS],
+    /// The host's practice points stepper in the waiting room: - and +.
+    less: Rect,
+    more: Rect,
 }
 
 fn lay(portrait: bool) -> Lay {
@@ -142,6 +145,8 @@ fn lay(portrait: bool) -> Lay {
             leave: Rect::new(20.0, 790.0, 150.0, 56.0),
             react: Rect::new(352.0, 470.0, 56.0, 56.0),
             chips: std::array::from_fn(|i| Rect::new(14.0 + (i % 4) as f32 * 100.0, 330.0 + (i / 4) as f32 * 66.0, 92.0, 56.0)),
+            less: Rect::new(70.0, 592.0, 48.0, 48.0),
+            more: Rect::new(302.0, 592.0, 48.0, 48.0),
         }
     } else {
         Lay {
@@ -157,6 +162,8 @@ fn lay(portrait: bool) -> Lay {
             leave: Rect::new(30.0, 444.0, 160.0, 56.0),
             react: Rect::new(884.0, 296.0, 96.0, 60.0),
             chips: std::array::from_fn(|i| Rect::new(270.0 + (i % 4) as f32 * 118.0, 150.0 + (i / 4) as f32 * 68.0, 110.0, 58.0)),
+            less: Rect::new(22.0, 316.0, 48.0, 48.0),
+            more: Rect::new(222.0, 316.0, 48.0, 48.0),
         }
     }
 }
@@ -603,6 +610,14 @@ impl TienLen {
                     sound::play(Sfx::Select);
                 }
             }
+            TPhase::Waiting if v.host && v.private && (hit(l.less) || hit(l.more)) => {
+                // The host's practice points per unit.
+                let points = tables::step(&tables::PRACTICE_POINTS, v.points, hit(l.more));
+                if points != v.points {
+                    o.send(&format!("{{\"t\":\"practice\",\"points\":{points}}}"));
+                    sound::play(Sfx::Select);
+                }
+            }
             TPhase::Waiting => {
                 if v.private && hit(l.share) {
                     o.conn.share();
@@ -894,6 +909,17 @@ impl TienLen {
         let size = 15.0f32.min(15.0 * (r.w - 24.0) / text_width(&status, 15.0).max(1.0));
         text_center(&status, r.center().x, sy, size, alpha(pal::WHITE, 0.75 + 0.25 * (t * 3.0).sin()));
         draw_button(l.leave, tr(S::TlLeave), pal::DIM, true, false);
+        // Practice points per unit: everyone sees them; the host steps them.
+        if v.private && v.points > 0 {
+            let words = format!("{} {}", v.points, tr(S::TlPointsPerUnit));
+            let (cx, cy) = (l.less.right() + (l.more.x - l.less.right()) / 2.0, l.less.center().y + 5.0);
+            let room = l.more.x - l.less.right() - 8.0;
+            text_center(&words, cx, cy, 15.0f32.min(15.0 * room / text_width(&words, 15.0).max(1.0)).max(12.0), GOLD);
+            if v.host {
+                draw_button(l.less, "-", GOLD, v.points > tables::PRACTICE_POINTS[0], false);
+                draw_button(l.more, "+", GOLD, v.points < tables::PRACTICE_POINTS[6], false);
+            }
+        }
         // The host may remove other players, and sets up the other seats:
         // a bot in, out, or its level.
         if v.host && v.private {
@@ -1014,6 +1040,8 @@ impl TienLen {
             let units = r.units[s as usize];
             let right = match r.coins[s as usize] {
                 Some(c) => format!("{}{} {}", if c > 0 { "+" } else { "" }, c, tr(S::TlCoins)),
+                // Practice: units times the host's points per unit (never coins).
+                None if v.points > 0 => format!("{}{} {}", if units > 0 { "+" } else { "" }, units * v.points as i32, tr(S::TlPointsShort)),
                 None => format!("{}{}", if units > 0 { "+" } else { "" }, units),
             };
             let c = if units > 0 { GOLD } else if units < 0 { pal::DIM } else { pal::WHITE };
@@ -1101,6 +1129,8 @@ impl TienLen {
         button("chip", l.chips[4]);
         button("kick", kick_rect(g.avatar[1]));
         button("again", g.play);
+        button("points_less", l.less);
+        button("points_more", l.more);
         // The host's seat setup in the waiting room: per other seat (by its
         // server number), what is there and where its buttons are.
         out.push_str(",\"setup\":[");
@@ -1124,7 +1154,7 @@ impl TienLen {
                 x.map_or(0, |x| x.level)
             );
         }
-        let _ = write!(out, "],\"players\":{}", v.map_or(0, |v| v.players()));
+        let _ = write!(out, "],\"players\":{},\"points\":{}", v.map_or(0, |v| v.players()), v.map_or(0, |v| v.points));
         let place = v.and_then(|v| Some((v.result.as_ref()?, v.you?))).and_then(|(r, y)| r.finish.iter().position(|&s| s == y)).map_or(0, |p| p + 1);
         let reactions = o.reactions.len();
         let _ = write!(out, ",\"place\":{place},\"reactions\":{reactions}}}");
@@ -1495,6 +1525,27 @@ mod tests {
     }
 
     #[test]
+    fn the_host_steps_practice_points_and_results_show_them() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "practice.points=10\n"));
+        frames(&mut g, 1);
+        let l = lay(false);
+        tap(&mut g, l.more.center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"practice\",\"points\":20}");
+        tap(&mut g, l.less.center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"practice\",\"points\":5}");
+        assert_eq!(tables::step(&tables::PRACTICE_POINTS, 100, true), 100);
+        assert_eq!(tables::step(&tables::PRACTICE_POINTS, 1, false), 1);
+        assert_eq!(tables::step(&tables::PRACTICE_POINTS, 7, true), 10);
+        // Not the host: no stepper.
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(2, "waiting", None, "practice.points=10\n"));
+        frames(&mut g, 1);
+        tap(&mut g, l.more.center());
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("practice")));
+    }
+
+    #[test]
     fn only_the_host_has_seat_controls() {
         let (mut g, conn) = online_game();
         // This player at seat 2 (Minh), not the host.
@@ -1521,7 +1572,15 @@ mod tests {
             for k in kicks.clone() {
                 assert!(k.bottom() <= l.panel.y || k.right() <= l.panel.x || k.x >= l.panel.right(), "{portrait}: {k:?} over the panel");
             }
-            let all = [l.quick, l.create, l.code, l.back, l.share, l.start, l.leave, l.react].into_iter().chain(l.rooms).chain(l.chips).chain(kicks);
+            for r in [l.less, l.more] {
+                assert!(r.bottom() <= l.panel.y || r.y >= l.panel.bottom() || r.right() <= l.panel.x, "{portrait}: {r:?} over the panel");
+                for s in 1..4 {
+                    for k in bot_controls(g.avatar[s], portrait).into_iter().chain([add_rect(g.avatar[s], portrait)]) {
+                        assert!(!r.overlaps(&k), "{portrait}: stepper over seat {s}'s buttons");
+                    }
+                }
+            }
+            let all = [l.quick, l.create, l.code, l.back, l.share, l.start, l.leave, l.react, l.less, l.more].into_iter().chain(l.rooms).chain(l.chips).chain(kicks);
             for r in all {
                 assert!(r.w >= 44.0 && r.h >= 44.0, "{r:?}");
                 assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= size.x && r.bottom() <= size.y, "{portrait}: {r:?}");

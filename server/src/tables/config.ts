@@ -127,6 +127,21 @@ export const TABLE_LIMITS = {
   seatChangesPerHand: 40,
 };
 
+/**
+ * Practice amounts a private room's host may pick before a hand (never
+ * coins, never points on the board; stakes, when on, keep the tier caps of
+ * ROOMS). Tiến lên: points per settlement unit on the practice results.
+ * Poker: the practice chips each seat starts with, and the big blind (at
+ * most a tenth of the stack; six stacks of 10,000 stay within the rules'
+ * 60,000 a table).
+ */
+export const PRACTICE = {
+  points: [1, 2, 5, 10, 20, 50, 100],
+  defaultPoints: 10,
+  chips: [500, 1000, 2000, 5000, 10000],
+  blinds: [10, 20, 50, 100, 200],
+};
+
 /** The highest bot level a host may choose, by game: Tiến lên Easy, Normal,
  *  Hard (0 to 2); Poker Easy, Normal (0 to 1). */
 export const MAX_BOT_LEVEL: Record<GameId, number> = { tien_len: 2, poker: 1 };
