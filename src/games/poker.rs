@@ -196,6 +196,16 @@ pub struct Poker {
     beat_at: f32,
     /// Offline: the hand's outcome, held back until a runout has finished.
     pending_gain: Option<i64>,
+    /// Each seat's last action this round (shown on a badge): the kind
+    /// (1 check, 2 call, 3 raise, 4 fold, 5 all in) and the amount.
+    acts: [(u8, u32); 6],
+    /// The view before the last change: whose turn, bets, folds, board.
+    before: Option<(usize, [u32; 6], [bool; 6], usize)>,
+    /// A move chosen ahead of the turn (Fold: check or fold; Call: call
+    /// any), and the amount to call when it was chosen.
+    pre: Option<(Action, u32)>,
+    /// The five-second warning has sounded this turn.
+    warned: bool,
 }
 
 /// The deal: between two cards, and the flight of one.
@@ -253,6 +263,10 @@ impl Poker {
             odds_for: 9,
             beat_at: 0.0,
             pending_gain: None,
+            acts: [(0, 0); 6],
+            before: None,
+            pre: None,
+            warned: false,
         }
     }
     fn size(&self) -> Vec2 {
@@ -342,7 +356,45 @@ impl Poker {
             self.board_at = self.clock;
             crate::sound::play_with(crate::sound::Sfx::Move, 0.4, 1.25);
         }
+        // Who acted since the last view, and how: for the seat badges.
+        let mut bets = [0u32; 6];
+        let mut folds = [false; 6];
+        let k = v.bets.len().min(6);
+        bets[..k].copy_from_slice(&v.bets[..k]);
+        folds[..k].copy_from_slice(&v.folded[..k]);
+        if let Some((turn, old_bets, old_folds, old_board)) = self.before {
+            if n != old_board {
+                for a in &mut self.acts {
+                    if a.0 < 4 {
+                        *a = (0, 0);
+                    }
+                }
+            }
+            if turn < 6 && (turn != v.turn as usize || v.over || n != old_board) {
+                let top = old_bets.iter().copied().max().unwrap_or(0);
+                let b = if n != old_board { old_bets[turn] } else { bets[turn] };
+                self.acts[turn] = if folds[turn] && !old_folds[turn] {
+                    (4, 0)
+                } else if v.stacks.get(turn) == Some(&0) && b > old_bets[turn] {
+                    (5, b)
+                } else if b > top {
+                    (3, b)
+                } else if b > old_bets[turn] {
+                    (2, b)
+                } else if n == old_board || old_bets[turn] == top {
+                    (1, 0)
+                } else {
+                    self.acts[turn]
+                };
+            }
+        }
+        self.before = Some((v.turn as usize, bets, folds, n));
+        if self.pre.is_some_and(|(_, c)| c != v.to_call) {
+            self.pre = None;
+        }
         if v.mine != self.hole_seen {
+            self.acts = [(0, 0); 6];
+            self.pre = None;
             self.runout = None;
             self.odds.clear();
             self.hole_seen = v.mine;
@@ -642,7 +694,10 @@ impl Poker {
         // A pot-sized raise: call, then raise by the pot after the call.
         let current = v.bets.get(me).copied().unwrap_or(0) + v.to_call;
         let after = v.pot + v.to_call;
+        // Preflop in big blinds (3 and 4); later half the pot and the pot.
         let to = match a {
+            Action::Half if v.street == 0 => STEP * 6,
+            Action::PotSize if v.street == 0 => STEP * 8,
             Action::Half => current + after / 2,
             Action::PotSize => current + after,
             Action::Max => v.max_raise,
@@ -770,22 +825,28 @@ impl Poker {
         let w = (sz.x - 48.0) / 3.0;
         let call = self.view.as_ref().map_or(0, |v| v.to_call);
         let can_raise = self.ready() && self.view.as_ref().is_some_and(|v| v.can_raise);
-        add(Action::Fold, Rect::new(16.0, bottom, w, 64.0), tr(S::PkFold).into(), self.ready());
-        add(
-            Action::Call,
-            Rect::new(24.0 + w, bottom, w, 64.0),
-            if call == 0 {
-                tr(S::PkCheck).into()
-            } else {
-                format!("{} {call}", tr(S::PkCall))
-            },
-            self.ready(),
-        );
+        // Not this player's turn yet, still in the hand: choose ahead.
+        let ahead = !self.ready() && self.view.as_ref().is_some_and(|v| !v.over && !v.folded[self.me().min(v.folded.len() - 1)] && self.status == Status::Running);
+        let (fold, call_label) = if ahead {
+            (tr(S::PkPreCheckFold).to_string(), tr(S::PkPreCallAny).to_string())
+        } else if call == 0 {
+            (tr(S::PkFold).to_string(), tr(S::PkCheck).to_string())
+        } else {
+            // The share of the pot the call is: the odds a call needs.
+            let pot = self.view.as_ref().map_or(0, |v| v.pot);
+            (tr(S::PkFold).to_string(), format!("{} {call} · {}%", tr(S::PkCall), call * 100 / (pot + call).max(1)))
+        };
+        add(Action::Fold, Rect::new(16.0, bottom, w, 64.0), fold, self.ready() || ahead);
+        add(Action::Call, Rect::new(24.0 + w, bottom, w, 64.0), call_label, self.ready() || ahead);
+        let me = self.me();
+        let capped = self.ready() && !can_raise && self.view.as_ref().is_some_and(|v| v.stacks.get(me).copied().unwrap_or(0) > v.to_call);
         add(
             Action::Raise,
             Rect::new(32.0 + 2.0 * w, bottom, w, 64.0),
             if can_raise {
                 format!("{} {}", tr(S::PkRaise), self.raise)
+            } else if capped {
+                tr(S::PkCapReached).into()
             } else {
                 tr(S::PkRaise).into()
             },
@@ -795,10 +856,11 @@ impl Poker {
         let (left, right) = if p { (16.0, sz.x - 16.0) } else { (sz.x * 0.5, sz.x - 16.0) };
         let cell = (right - left - 4.0 * 6.0) / 5.0;
         let y = bottom - 66.0;
+        let preflop = self.view.as_ref().is_some_and(|v| v.street == 0);
         for (i, (a, label)) in [
             (Action::Less, "-".to_string()),
-            (Action::Half, tr(S::PkHalf).to_string()),
-            (Action::PotSize, tr(S::PkPotSize).to_string()),
+            (Action::Half, if preflop { "3 BB".into() } else { tr(S::PkHalf).to_string() }),
+            (Action::PotSize, if preflop { "4 BB".into() } else { tr(S::PkPotSize).to_string() }),
             (Action::Max, tr(S::PkMax).to_string()),
             (Action::More, "+".to_string()),
         ]
@@ -876,6 +938,10 @@ impl Poker {
                 if let Some(n) = &mut self.net {
                     n.conn.share();
                 }
+            }
+            Action::Fold | Action::Call if !self.ready() => {
+                let call = self.view.as_ref().map_or(0, |v| v.to_call);
+                self.pre = if self.pre.is_some_and(|p| p.0 == a) { None } else { Some((a, call)) };
             }
             Action::Fold => self.act(Move::Fold),
             Action::Call => self.act(if self.view.as_ref().is_some_and(|v| v.to_call > 0) {
@@ -1051,6 +1117,15 @@ impl Poker {
             let timer = self.net.as_ref().filter(|n| turn && n.turn_left > 0.0).map(|n| n.turn_left / n.turn_total.max(1.0));
             let k = if p { 1.0 } else { 1.25 };
             table_ui::seat(&table_ui::Seat { pos: spot, r: 22.0, accent: col, face, name, tag, turn, timer, out: folded, dealer: v.is_some_and(|v| v.button as usize == seat), text: k, field_w: sz.x }, t);
+            let (act, amount) = self.acts[seat];
+            if act > 0 && v.is_some_and(|v| !v.over) {
+                let word = tr([S::PkCheck, S::PkCall, S::PkRaise, S::PkFolded, S::PkAllIn][act as usize - 1]);
+                let s = if amount > 0 && act < 5 { format!("{word} {amount}") } else { word.to_string() };
+                let w = text_width(&s, 11.0) * k + 14.0;
+                let c = [TEAL, TEAL, AMBER, pal::DIM, pal::RED][act as usize - 1];
+                art::rrect(Rect::new(spot.x - w / 2.0, spot.y - 50.0, w, 18.0), 9.0, alpha(c, 0.9));
+                in_face_of(&s, || text(&s, spot.x, spot.y - 36.5, 11.0, INK));
+            }
             if let Some(v) = v {
                 if v.over && !v.shown[seat].is_empty() {
                     let at = spot + vec2(0.0, if p { -6.0 } else { -4.0 });
@@ -1157,6 +1232,14 @@ impl Poker {
         let line_y = if p { by + bw * 0.72 + 26.0 } else { by + bw * 0.72 + 22.0 };
         let mut line = if v.over && !self.settled() {
             tr(S::PkAllIn).to_string()
+        } else if let Some((w, gain)) = self.winner() {
+            let name = if w == me { tr(S::You).to_string() } else { self.seat_name(w).to_string() };
+            let hand = self.open_hands().iter().find(|h| h.0 == w).filter(|_| v.board.len() == 5).map(|h| table_ui::hand_name(h.1.union(v.board)));
+            let mut l = format!("{name} +{gain}");
+            if let Some(h) = hand {
+                let _ = write!(l, " · {h}");
+            }
+            l
         } else if v.over {
             tr(S::TlHandOver).to_string()
         } else if self.ready() {
@@ -1167,7 +1250,8 @@ impl Poker {
         if let Some(nt) = self.net.as_ref().filter(|n| n.turn_left > 0.0 && self.ready()) {
             let _ = write!(line, "  {:.0}s", nt.turn_left.ceil());
         }
-        text(&line, sz.x / 2.0, line_y, 15.0, if self.ready() { TEAL } else { alpha(pal::WHITE, 0.8) });
+        let hurry = self.net.as_ref().is_some_and(|n| self.ready() && n.turn_left > 0.0 && n.turn_left < 5.0);
+        in_face_of(&line, || text(&line, sz.x / 2.0, line_y, 15.0, if hurry { pal::RED } else if self.ready() { TEAL } else { alpha(pal::WHITE, 0.8) }));
     }
 }
 
@@ -1323,6 +1407,21 @@ impl ArcadeGame for Poker {
         self.peek_input(input);
         self.pace_runout();
         self.finish();
+        if self.ready() {
+            match self.pre.take() {
+                Some((Action::Fold, _)) => self.act(if self.view.as_ref().is_some_and(|v| v.to_call > 0) { Move::Fold } else { Move::Check }),
+                Some(_) => self.click(Action::Call),
+                None => {}
+            }
+        }
+        if let Some(n) = self.net.as_ref().filter(|_| self.ready()) {
+            if n.turn_left > 0.0 && n.turn_left < 5.0 && !self.warned {
+                self.warned = true;
+                crate::sound::play_with(crate::sound::Sfx::Hit, 0.5, 1.6);
+            }
+        } else {
+            self.warned = false;
+        }
         if self.status != Status::Running {
             return;
         }
@@ -1435,7 +1534,7 @@ impl ArcadeGame for Poker {
                     TEAL
                 },
                 b.enabled,
-                b.action == Action::Call,
+                b.action == Action::Call && self.pre.is_none() || self.pre.is_some_and(|p| p.0 == b.action),
             );
         }
         if self.reaction > 0.0 {
@@ -1589,6 +1688,27 @@ mod tests {
     }
 
     #[test]
+    fn a_move_chosen_ahead_is_made_when_the_turn_comes_and_a_badge_shows_it() {
+        let mut g = Poker::new();
+        g.layout(true);
+        g.start(0, Level::Easy);
+        g.update(0.0, &Input::default());
+        assert!(!g.ready(), "seed 0: the bots act first");
+        g.click(Action::Call);
+        assert!(g.pre.is_some());
+        // A raise before the turn changes the amount and clears the choice;
+        // otherwise the call is made as soon as it is the player's turn.
+        for _ in 0..400 {
+            g.update(0.1, &Input::default());
+            if g.pre.is_none() {
+                break;
+            }
+        }
+        assert!(g.pre.is_none());
+        assert!(g.acts.iter().any(|a| a.0 > 0), "someone's action shows on a badge");
+    }
+
+    #[test]
     fn hole_cards_squeeze_open_with_a_drag_and_stay_open() {
         let mut g = Poker::new();
         g.layout(true);
@@ -1707,10 +1827,13 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
         let current = v.bets[0] + v.to_call;
         g.click(Action::Max);
         assert_eq!(g.raise, v.max_raise);
+        // Preflop the presets are 3 and 4 big blinds (a big blind is 2 STEPs).
+        assert_eq!(v.street, 0);
         g.click(Action::PotSize);
-        assert_eq!(g.raise, (current + v.pot + v.to_call).clamp(v.min_raise, v.max_raise));
+        assert_eq!(g.raise, (STEP * 8).clamp(v.min_raise, v.max_raise));
         g.click(Action::Half);
-        assert_eq!(g.raise, (current + (v.pot + v.to_call) / 2).clamp(v.min_raise, v.max_raise));
+        assert_eq!(g.raise, (STEP * 6).clamp(v.min_raise, v.max_raise));
+        let _ = current;
         let at = g.raise;
         g.click(Action::More);
         assert_eq!(g.raise, (at + STEP).min(v.max_raise));
@@ -1719,6 +1842,22 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
         }
         assert_eq!(g.raise, v.min_raise);
         assert!(g.buttons().iter().any(|b| b.action == Action::Raise && b.label.ends_with(&v.min_raise.to_string())));
+        // From the flop on: half the pot and the pot.
+        for _ in 0..400 {
+            if g.ready() && g.view.as_ref().is_some_and(|v| v.street > 0) {
+                break;
+            }
+            if g.ready() {
+                g.click(Action::Call);
+            }
+            g.update(0.1, &Input::default());
+        }
+        let v = g.view.clone().filter(|v| v.street > 0 && g.ready()).expect("the hand reaches the flop with the player to act");
+        let current = v.bets[0] + v.to_call;
+        g.click(Action::PotSize);
+        assert_eq!(g.raise, (current + v.pot + v.to_call).clamp(v.min_raise, v.max_raise));
+        g.click(Action::Half);
+        assert_eq!(g.raise, (current + (v.pot + v.to_call) / 2).clamp(v.min_raise, v.max_raise));
     }
 
     #[test]

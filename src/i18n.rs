@@ -135,6 +135,9 @@ strings! {
     PkPeekHint => "Drag up to peek, tap to turn", "Vuốt lên để hé, chạm để lật";
     AutoFlip => "Turn my cards at once", "Tự lật bài của tôi";
     PkAllIn => "All in!", "Tất tay!";
+    PkPreCheckFold => "Check/Fold", "Xem/Bỏ";
+    PkPreCallAny => "Call any", "Theo hết";
+    PkCapReached => "Raise cap", "Hết lượt tố";
     PkHigh => "High card", "Mậu thầu";
     PkPair => "Pair of {}", "Đôi {}";
     PkTwoPair => "Two pair", "Hai đôi";
