@@ -18,6 +18,7 @@ mod online;
 mod points;
 mod post;
 mod sound;
+mod table_ui;
 mod tables;
 mod ui;
 

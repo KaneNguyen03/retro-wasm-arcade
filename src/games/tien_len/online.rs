@@ -14,6 +14,7 @@
 //! results with PLAY AGAIN), and an error card.
 
 use super::*;
+use crate::table_ui;
 use crate::tables::{self, Conn, Join, JsConn, LastMove, Phase as TPhase, SeatKind, Status as CStatus, TableView};
 use cards::card::FULL_DECK;
 use cards::tien_len::{classify, Breakdown, Trick};
@@ -909,9 +910,9 @@ impl TienLen {
             for k in 0..3u8 {
                 let p = if self.portrait { vec2(r.x + 34.0 + k as f32 * 52.0, r.y + 72.0) } else { vec2(r.x + 50.0 + k as f32 * 70.0, r.y + 84.0) };
                 if k == 1 {
-                    draw_human(p, 15.0, BOT_COLORS[0], "", t + i as f32, false, true);
+                    table_ui::human(p, 15.0, BOT_COLORS[0], "", t + i as f32, false, true);
                 } else {
-                    draw_avatar(p, 15.0, k + 1, t + i as f32, false);
+                    table_ui::robot(p, 15.0, k + 1, t + i as f32, false);
                 }
             }
         }
@@ -987,34 +988,11 @@ impl TienLen {
         let col = BOT_COLORS[local as usize];
         let av = if local == 0 { if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) } } else { g.avatar[local as usize] };
         let turn = playing && self.phase == Phase::Play && self.table.turn == local && !self.table.is_over();
-        if seat.kind != SeatKind::Empty {
-            deck::avatar_frame(av, 30.0, col, turn, t);
-        }
-        if turn && local != 0 {
-            // The turn: a pulsing ring, and the timer as a bar under the seat.
-            let pulse = 0.5 + 0.5 * (t * 5.0).sin();
-            art::ring(av, 36.0 + pulse * 3.0, 2.5, alpha(col, 0.5 + 0.4 * pulse));
-            card_ui::turn_bar(av + vec2(0.0, 30.0), 64.0, o.timer / o.timer_total, col);
-        }
-        match seat.kind {
-            SeatKind::Empty => {
-                art::ring(av, 26.0, 2.0, alpha(pal::DIM, 0.5 + 0.2 * (t * 2.0 + local as f32).sin()));
-                text_center(tr(S::TlEmptySeat), av.x, av.y + 46.0, 14.0, alpha(pal::DIM, 0.9));
-                return;
-            }
-            SeatKind::Bot => draw_avatar(av, 26.0, bot_style(&seat.name), t, turn),
-            SeatKind::Human => {
-                let name = self.seat_name(v, s);
-                draw_human(av, 26.0, col, &name, t, turn, seat.connected && !seat.away);
-            }
-        }
         let name = if local == 0 && v.you.is_some() { tr(S::You).to_string() } else { self.seat_name(v, s) };
-        let ny = av.y + 46.0;
-        let size = 17.0f32.min(17.0 * 130.0 / text_width(&name, 17.0).max(1.0));
-        deck::name_plate(plate_rect(av.x, ny, text_width(&name, size).max(40.0), g.size.x), turn);
-        text_center(&name, av.x, ny, size, tint(col, 0.3));
+        let human_name = self.seat_name(v, s);
         let level_tag;
         let tag = match seat.kind {
+            SeatKind::Empty => None,
             // In the waiting room everyone sees each bot's level (the host also has the buttons).
             SeatKind::Bot if v.phase == TPhase::Waiting && v.private && !v.host => {
                 level_tag = format!("{} · {}", tr(S::TlBotTag), tables::level_name(seat.level));
@@ -1027,10 +1005,20 @@ impl TienLen {
             _ if seat.host => Some((tr(S::TlHostTag), GOLD)),
             _ => None,
         };
-        if let Some((tag, c)) = tag {
-            let w = text_width(tag, 11.0) + 12.0;
-            art::rrect(Rect::new(av.x - w / 2.0, ny + 5.0, w, 16.0), 8.0, alpha(c, 0.3));
-            text_center(tag, av.x, ny + 17.0, 11.0, tint(c, 0.5));
+        let face = match seat.kind {
+            SeatKind::Empty => table_ui::Face::Empty,
+            SeatKind::Bot => table_ui::Face::Bot(bot_style(&seat.name)),
+            SeatKind::Human => table_ui::Face::Human { name: &human_name, here: seat.connected && !seat.away },
+        };
+        let empty = seat.kind == SeatKind::Empty;
+        let shown = if empty { tr(S::TlEmptySeat).to_string() } else { name };
+        table_ui::seat(&table_ui::Seat { pos: av, accent: col, face, name: &shown, tag, turn, field_w: g.size.x, ..Default::default() }, t);
+        if turn && local != 0 {
+            // The turn timer: a bar under the seat (shared with every table).
+            card_ui::turn_bar(av + vec2(0.0, 30.0), 64.0, o.timer / o.timer_total, col);
+        }
+        if empty {
+            return;
         }
         if local == 0 || !playing && v.phase != TPhase::Results {
             return;
@@ -1438,29 +1426,6 @@ fn spinner(c: Vec2, t: f32) {
         let a = i as f32 / 8.0 * std::f32::consts::TAU + t * 3.0;
         let k = (i as f32 / 8.0 + t * 0.8).fract();
         art::disc(c + vec2(a.cos(), a.sin()) * 18.0, 2.0 + 2.5 * k, alpha(RAIL, 0.3 + 0.7 * k));
-    }
-}
-
-/// A player at the table: a rounded visor helmet in the seat's colour with
-/// the first letter of their name, drawn in code like the robots but plainly
-/// a person's seat.
-fn draw_human(c: Vec2, r: f32, col: Color, name: &str, t: f32, lit: bool, here: bool) {
-    let col = if here { col } else { mix(col, pal::DIM, 0.7) };
-    let f = Frame::new(c + vec2(0.0, (t * 1.7).sin() * 1.2), 0.0, r / 30.0);
-    if lit {
-        art::glow(c, r * 2.1, alpha(col, 0.35));
-    }
-    // Shoulders, head, visor.
-    f.half(0.0, 30.0, 26.0, 14.0, true, INK);
-    f.half(0.0, 30.0, 24.0, 12.0, true, mix(col, INK, 0.45));
-    f.disc(0.0, -2.0, 25.0, INK);
-    f.disc_grad(0.0, -2.0, 23.0, mix(col, pal::WHITE, 0.15), mix(col, INK, 0.5));
-    f.rrect(-17.0, -12.0, 34.0, 16.0, 8.0, INK);
-    f.rrect_v(-15.0, -10.5, 30.0, 13.0, 6.5, alpha(tint(col, 0.6), 0.9), alpha(col, 0.5));
-    f.rect(-11.0, -8.0, 9.0, 2.0, alpha(pal::WHITE, 0.6));
-    let initial: String = name.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
-    if !initial.is_empty() {
-        in_face_of(name, || text_center(&initial, c.x, c.y + r * 0.62, r * 0.55, INK));
     }
 }
 

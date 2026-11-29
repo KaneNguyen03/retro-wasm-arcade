@@ -22,6 +22,7 @@ use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash, hex, mix, smooth, tint, Frame};
 use crate::cards_art::{self as deck, Look, PLAIN};
 use crate::common::*;
+use crate::table_ui;
 use crate::i18n::{tr, S};
 use crate::sound::{self, Sfx};
 use cards::bot::{self, HardSearch, Level};
@@ -33,6 +34,7 @@ use std::fmt::Write;
 mod online;
 pub use online::open_online;
 pub(crate) use online::error_text;
+pub(crate) use table_ui::button as draw_button;
 
 // --- Rules of this game in the arcade --------------------------------------
 
@@ -1053,78 +1055,12 @@ impl TienLen {
 // Drawing: cards, robots, the table
 // ---------------------------------------------------------------------------
 
-/// A robot face for a bot seat, `r` about its radius.
-pub(super) fn draw_avatar(c: Vec2, r: f32, seat: u8, t: f32, lit: bool) {
-    let col = BOT_COLORS[seat as usize];
-    let f = Frame::new(c + vec2(0.0, (t * 2.2 + seat as f32).sin() * 1.5), 0.0, r / 30.0);
-    if lit {
-        art::glow(c, r * 2.1, alpha(col, 0.35));
-    }
-    let open = 1.0 - 0.85 * ((t * 0.9 + seat as f32 * 1.7).fract() > 0.95) as u8 as f32;
-    match seat {
-        1 => {
-            // ECHO: a round head with two dish ears.
-            f.disc(-27.0, 0.0, 8.0, INK);
-            f.disc(27.0, 0.0, 8.0, INK);
-            f.disc(-27.0, 0.0, 6.5, shade(col, 0.7));
-            f.disc(27.0, 0.0, 6.5, shade(col, 0.7));
-            f.disc(0.0, 0.0, 26.0, INK);
-            f.disc(0.0, 0.0, 24.0, mix(col, INK, 0.35));
-            f.disc(-6.0, -8.0, 9.0, alpha(tint(col, 0.5), 0.4));
-            f.rrect(-17.0, -9.0, 34.0, 15.0, 7.0, INK);
-            f.ellipse(-7.0, -1.5, 3.5, 4.5 * open, col);
-            f.ellipse(7.0, -1.5, 3.5, 4.5 * open, col);
-            f.rect(-6.0, 12.0, 12.0, 2.5, INK);
-        }
-        2 => {
-            // VOLT: a square head with a bolt for an antenna and a scanning eye.
-            f.quad((-3.0, -40.0), (5.0, -40.0), (0.0, -31.0), (-6.0, -31.0), col);
-            f.quad((-1.0, -33.0), (6.0, -33.0), (-3.0, -24.0), (-2.0, -30.0), col);
-            f.rrect(-25.0, -24.0, 50.0, 48.0, 9.0, INK);
-            f.rrect_v(-23.0, -22.0, 46.0, 44.0, 8.0, mix(col, INK, 0.3), mix(col, INK, 0.55));
-            f.rrect(-18.0, -10.0, 36.0, 12.0, 4.0, INK);
-            f.rect(-5.0 + (t * 1.8).sin() * 9.0, -7.0, 10.0, 6.0 * open, tint(col, 0.5));
-            f.rect(-12.0, 10.0, 24.0, 3.0, INK);
-            f.rect(-12.0, 10.0, 8.0, 3.0, alpha(col, 0.8));
-        }
-        _ => {
-            // BIT: a small cube with one big eye.
-            f.seg(0.0, -22.0, 0.0, -30.0, 2.0, INK);
-            f.disc(0.0, -31.0, 3.5, tint(col, 0.4));
-            f.rrect(-22.0, -22.0, 44.0, 44.0, 12.0, INK);
-            f.rrect_v(-20.0, -20.0, 40.0, 40.0, 11.0, mix(col, INK, 0.25), mix(col, INK, 0.55));
-            f.disc(0.0, -2.0, 11.0, INK);
-            f.ellipse(0.0, -2.0, 9.0, 9.0 * open, pal::WHITE);
-            f.ellipse(2.0 * (t * 0.7).sin(), -2.0, 4.5, 4.5 * open, INK);
-            f.rect(-5.0, 12.0, 10.0, 2.5, INK);
-        }
-    }
-}
-
 /// The table: classic felt in a wood rim, or the neon night table.
 fn draw_felt(size: Vec2, t: f32, portrait: bool) {
     let c = if portrait { vec2(size.x / 2.0, 330.0) } else { vec2(size.x / 2.0, size.y * 0.42) };
     let (rx, ry) = if portrait { (size.x * 0.6, 280.0) } else { (size.x * 0.43, size.y * 0.42) };
     deck::in_game();
     deck::table(size, c, rx, ry, t);
-}
-
-pub(super) fn draw_button(r: Rect, label: &str, color: Color, enabled: bool, primary: bool) {
-    let c = if enabled { color } else { mix(color, pal::DIM, 0.7) };
-    let radius = (r.h * 0.4).min(16.0);
-    art::rrect(Rect::new(r.x, r.y + 4.0, r.w, r.h - 2.0), radius, alpha(INK, 0.6));
-    if primary && enabled {
-        art::rrect_v(r, radius, tint(c, 0.2), shade(c, 0.75));
-        art::rect(r.x + radius, r.y + 3.0, r.w - radius * 2.0, 1.5, alpha(pal::WHITE, 0.35));
-    } else {
-        art::rrect(r, radius, alpha(c, if enabled { 0.8 } else { 0.35 }));
-        let inner = Rect::new(r.x + 2.5, r.y + 2.5, r.w - 5.0, r.h - 5.0);
-        art::rrect_v(inner, radius - 2.5, mix(INK, c, 0.18), INK);
-    }
-    let ink = if primary && enabled { INK } else { tint(c, 0.35) };
-    let base = (r.h * 0.38).min(24.0);
-    let size = base.min(base * (r.w - 16.0) / width(label, base).max(1.0));
-    put_center(label, r.center().x, r.center().y + size * 0.36, size, alpha(ink, if enabled { 1.0 } else { 0.6 }));
 }
 
 /// A finishing medal: gold, silver, bronze, or a plain disc for 4th.
@@ -1190,14 +1126,6 @@ fn sorted(hand: CardSet, mode: u8) -> Vec<Card> {
     cards
 }
 
-/// The plate under a seat's name and tag (`text_w` the wider of the two),
-/// whose name's baseline is at `ny`, kept inside a field `field_w` wide.
-pub(super) fn plate_rect(cx: f32, ny: f32, text_w: f32, field_w: f32) -> Rect {
-    let w = text_w + 24.0;
-    let x = (cx - w / 2.0).clamp(2.0, (field_w - w - 2.0).max(2.0));
-    Rect::new(x, ny - 19.0, w, 45.0)
-}
-
 /// The order (0 to 12) in which the player's card `c` arrives in the deal:
 /// a fixed shuffle per run, so the cards drop in all over the hand.
 fn deal_order(c: Card, run: u64) -> usize {
@@ -1214,20 +1142,8 @@ impl TienLen {
         let col = BOT_COLORS[s];
         let turn = self.phase == Phase::Play && self.table.turn == seat && !self.table.is_over();
         let av = g.avatar[s];
-        if turn && !deck::classic() {
-            let pulse = 0.5 + 0.5 * (t * 5.0).sin();
-            art::ring(av, 36.0 + pulse * 3.0, 2.5, alpha(col, 0.5 + 0.4 * pulse));
-        }
-        deck::avatar_frame(av, 30.0, col, turn, t);
-        draw_avatar(av, 26.0, seat, t, turn);
-        // Name and level under the face.
-        let ny = av.y + 46.0;
         let lv = level_name(level);
-        deck::name_plate(plate_rect(av.x, ny, width(name, 17.0).max(width(lv, 11.0) + 12.0), g.size.x), turn);
-        put_center(name, av.x, ny, 17.0, tint(col, 0.3));
-        let lw = width(lv, 11.0) + 12.0;
-        art::rrect(Rect::new(av.x - lw / 2.0, ny + 5.0, lw, 16.0), 8.0, alpha(col, 0.25));
-        put_center(lv, av.x, ny + 17.0, 11.0, tint(col, 0.5));
+        table_ui::seat(&table_ui::Seat { pos: av, accent: col, face: table_ui::Face::Bot(seat), name, tag: Some((lv, col)), turn, field_w: g.size.x, ..Default::default() }, t);
 
         // Cards left: a small fan of backs and the count; or the medal; at
         // the reveal, the cards themselves.
@@ -1416,17 +1332,17 @@ impl TienLen {
         let mine = self.your_turn();
         let leading = self.table.trick.is_none();
         if self.phase == Phase::Over {
-            draw_button(g.play, tr(S::TlContinue), RAIL, self.phase_age > 0.6, true);
+            table_ui::button(g.play, tr(S::TlContinue), RAIL, self.phase_age > 0.6, true);
             return;
         }
-        draw_button(g.pass, tr(S::TlPass), pal::WHITE, mine && !leading, false);
+        table_ui::button(g.pass, tr(S::TlPass), pal::WHITE, mine && !leading, false);
         if self.player_out() {
-            draw_button(g.hint, if self.fast { ">>>" } else { tr(S::TlFast) }, GOLD, true, self.fast);
+            table_ui::button(g.hint, if self.fast { ">>>" } else { tr(S::TlFast) }, GOLD, true, self.fast);
         } else {
-            draw_button(g.hint, tr(S::TlHint), GOLD, mine, false);
+            table_ui::button(g.hint, tr(S::TlHint), GOLD, mine, false);
         }
-        draw_button(g.sort, tr(S::TlSort), pal::WHITE, self.phase == Phase::Play, false);
-        draw_button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(), true);
+        table_ui::button(g.sort, tr(S::TlSort), pal::WHITE, self.phase == Phase::Play, false);
+        table_ui::button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(), true);
 
         // The line under the pile: a refusal, or whose turn it is.
         let cx = if self.portrait { g.size.x / 2.0 } else { 390.0 };
@@ -1531,7 +1447,7 @@ impl TienLen {
             for seat in 1..SEATS as u8 {
                 let j = seat as f32 - 1.0;
                 let p = if self.portrait { vec2(r.x + 40.0 + j * 70.0, r.y + 88.0) } else { vec2(r.x + 42.0 + j * 68.0, r.y + 130.0) };
-                draw_avatar(p, 20.0, seat, t + i as f32, false);
+                table_ui::robot(p, 20.0, seat, t + i as f32, false);
                 let lv = level_name(ROOMS[i].levels[seat as usize]);
                 put_center(lv, p.x, p.y + 42.0, 12.0, tint(BOT_COLORS[seat as usize], 0.4));
             }
@@ -1809,9 +1725,9 @@ impl ArcadeGame for TienLen {
         let cw = 46.0;
         let fade = if tau > LOOP - 0.4 { (LOOP - tau) / 0.4 } else { 1.0 };
         // The seats round the table.
-        draw_avatar(vec2(36.0, 50.0), 15.0, 3, t, false);
-        draw_avatar(vec2(w - 36.0, 50.0), 15.0, 1, t, tau < 0.8);
-        draw_avatar(vec2(w / 2.0 - 80.0, 24.0), 13.0, 2, t, false);
+        table_ui::robot(vec2(36.0, 50.0), 15.0, 3, t, false);
+        table_ui::robot(vec2(w - 36.0, 50.0), 15.0, 1, t, tau < 0.8);
+        table_ui::robot(vec2(w / 2.0 - 80.0, 24.0), 13.0, 2, t, false);
         // The bot's pair lands first and dims when beaten.
         let land = ease_out(((tau - 0.3) / 0.35).clamp(0.0, 1.0));
         for (i, c) in ["9d", "9s"].into_iter().enumerate() {

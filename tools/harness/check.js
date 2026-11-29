@@ -560,6 +560,18 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         check("hand started", JSON.parse((await d.state()).probe).phase !== "rooms");
         rec.frameMs = await d.frameTime(8);
         await shot("", `${id}, ${style} deck`);
+        if (id === "poker") {
+          // Call down to the showdown and photograph it before the results card.
+          for (let i = 0; i < 400; i++) {
+            const v = JSON.parse((await d.state()).probe);
+            if (v.over) break;
+            if (v.ready && v.buttons.Call && v.buttons.Call[2]) await d.point(v.buttons.Call[0], v.buttons.Call[1], 1);
+            else { await d.speed(8); await d.frames(1); await d.speed(1); }
+          }
+          check("the hand reaches its end", JSON.parse((await d.state()).probe).over);
+          await d.frames(10);
+          await shot("showdown", `${id}, ${style} deck, end of the hand`);
+        }
       });
     }
   }

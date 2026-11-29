@@ -1,5 +1,4 @@
 //! Original neon Hold'em practice table, offline or in the shared online rooms.
-use super::tien_len::draw_button;
 use crate::cards_art::{self as deck, PLAIN};
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::{
@@ -99,6 +98,8 @@ struct Net {
     blind: u32,
     sent: Option<(u32, u32)>,
     turn_left: f32,
+    /// Seconds the current turn started with, for the timer ring.
+    turn_total: f32,
     status: String,
 }
 impl Net {
@@ -126,6 +127,7 @@ impl Net {
             blind: 0,
             sent: None,
             turn_left: 0.0,
+            turn_total: 1.0,
             status: String::new(),
         }
     }
@@ -368,7 +370,11 @@ impl Poker {
                 .collect();
             n.chips = f.int("chips").unwrap_or(0).clamp(0, 60000) as u32;
             n.blind = f.int("blind").unwrap_or(0).clamp(0, 60000) as u32;
-            n.turn_left = f.num("hand.turnLeft").unwrap_or(0.0) as f32 / 1000.0;
+            let left = f.num("hand.turnLeft").unwrap_or(0.0) as f32 / 1000.0;
+            if left > n.turn_left + 0.5 {
+                n.turn_total = left;
+            }
+            n.turn_left = left;
             n.n = f.int("hand.n").unwrap_or(0).max(0) as u32;
             n.ply = f.int("hand.ply").unwrap_or(0).max(0) as u32;
             n.status.clear();
@@ -489,7 +495,7 @@ impl Poker {
         if let Some(n) = &self.net {
             // The table's own buttons: a row at the bottom in portrait (LEAVE
             // under FOLD, away from RAISE); in landscape small ones in the header.
-            let w = if p { (sz.x - 48.0) / 3.0 } else { 130.0 };
+            let w = if p { (sz.x - 40.0) / 3.0 } else { 130.0 };
             let leave = if self.leave_armed > 0.0 { S::PkLeaveSure } else { S::TlLeave };
             let row: [(Action, S); 3] = if p {
                 [(Action::Leave, leave), (Action::Share, S::TlShare), (Action::React, S::TlReactNice)]
@@ -498,7 +504,7 @@ impl Poker {
             };
             for (i, (a, s)) in row.iter().enumerate() {
                 let r = if p {
-                    Rect::new(16.0 + i as f32 * (w + 8.0), sz.y - 72.0, w, 60.0)
+                    Rect::new(12.0 + i as f32 * (w + 8.0), 6.0, w, 60.0)
                 } else if i == 0 {
                     Rect::new(12.0, 8.0, w, 56.0)
                 } else {
@@ -542,26 +548,23 @@ impl Poker {
                 };
                 // Clear of the player's own cards (left in landscape, above in portrait).
                 let r = if p {
-                    Rect::new(sz.x * 0.2, sz.y - 158.0, sz.x * 0.6, 72.0)
+                    Rect::new(sz.x * 0.2, sz.y - 84.0, sz.x * 0.6, 70.0)
                 } else {
-                    Rect::new(sz.x * 0.5, sz.y - 86.0, sz.x * 0.46, 72.0)
+                    Rect::new(sz.x * 0.55, sz.y - 80.0, sz.x * 0.4, 66.0)
                 };
                 add(a, r, tr(s).into(), seatless || n.phase == "results" || (n.host && (n.code.is_empty() || n.players() >= 2)));
                 return out;
             }
         }
-        let bottom = if self.net.is_some() && p {
-            sz.y - 156.0
-        } else {
-            sz.y - 86.0
-        };
+        // A compact action bar at the bottom, in thumb reach.
+        let bottom = sz.y - 76.0;
         let w = (sz.x - 48.0) / 3.0;
         let call = self.view.as_ref().map_or(0, |v| v.to_call);
         let can_raise = self.ready() && self.view.as_ref().is_some_and(|v| v.can_raise);
-        add(Action::Fold, Rect::new(16.0, bottom, w, 72.0), tr(S::PkFold).into(), self.ready());
+        add(Action::Fold, Rect::new(16.0, bottom, w, 64.0), tr(S::PkFold).into(), self.ready());
         add(
             Action::Call,
-            Rect::new(24.0 + w, bottom, w, 72.0),
+            Rect::new(24.0 + w, bottom, w, 64.0),
             if call == 0 {
                 tr(S::PkCheck).into()
             } else {
@@ -571,7 +574,7 @@ impl Poker {
         );
         add(
             Action::Raise,
-            Rect::new(32.0 + 2.0 * w, bottom, w, 72.0),
+            Rect::new(32.0 + 2.0 * w, bottom, w, 64.0),
             if can_raise {
                 format!("{} {}", tr(S::PkRaise), self.raise)
             } else {
@@ -580,9 +583,9 @@ impl Poker {
             can_raise,
         );
         // The picker: - , half pot, pot, everything, + (right half in landscape).
-        let (left, right) = if p { (16.0, sz.x - 16.0) } else { (sz.x * 0.48, sz.x - 16.0) };
+        let (left, right) = if p { (16.0, sz.x - 16.0) } else { (sz.x * 0.5, sz.x - 16.0) };
         let cell = (right - left - 4.0 * 6.0) / 5.0;
-        let y = bottom - 70.0;
+        let y = bottom - 66.0;
         for (i, (a, label)) in [
             (Action::Less, "-".to_string()),
             (Action::Half, tr(S::PkHalf).to_string()),
@@ -593,7 +596,7 @@ impl Poker {
         .into_iter()
         .enumerate()
         {
-            add(a, Rect::new(left + i as f32 * (cell + 6.0), y, cell, 64.0), label, can_raise);
+            add(a, Rect::new(left + i as f32 * (cell + 6.0), y, cell, 60.0), label, can_raise);
         }
         out
     }
@@ -721,12 +724,6 @@ fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
     let size = size * TEXT_SCALE.with(|t| t.get());
     text_scaled(s, x, y, size, if size > 19.0 { 22.0 } else { 16.0 }, c);
 }
-/// The dealer button: a plain disc with a D.
-fn dealer_mark(c: Vec2) {
-    art::disc(c, 11.0, INK);
-    art::disc(c, 9.5, AMBER);
-    text("D", c.x, c.y + 5.0, 13.0, INK);
-}
 /// "1000 chips · blinds 10/20": the table's practice amounts.
 fn practice_line(n: &Net) -> String {
     format!("{} {} · {} {}/{}", n.chips, tr(S::PkStartChips), tr(S::PkBlinds), n.blind / 2, n.blind)
@@ -776,24 +773,130 @@ fn cards_row(hand: CardSet, center: Vec2, width: f32, clock: f32, from: usize, a
     }
 }
 
-/// An opponent's seat plate: the panel, and at a classic table a framed
-/// avatar at its left. Returns the centre x for the name.
-fn seat_plate(r: Rect, lit: bool, seat: usize, online: bool, clock: f32) -> f32 {
-    if !deck::classic() {
-        panel(r, if lit { TEAL } else { alpha(TEAL, 0.2) });
-        return r.center().x;
-    }
-    deck::name_plate(r, lit);
-    let av = vec2(r.x + 20.0, r.y + 22.0);
-    let col = [TEAL, hex(0xff9a3c), hex(0xc06bff), hex(0x7dff7a), AMBER, hex(0xff5aa5)][seat % 6];
-    deck::avatar_frame(av, 13.0, col, lit, clock);
-    if online {
-        deck::person(av, 12.0, col);
+/// The felt: centre and radii, per orientation.
+fn table_oval(portrait: bool) -> (Vec2, f32, f32) {
+    if portrait {
+        (vec2(210.0, 330.0), 196.0, 250.0)
     } else {
-        super::tien_len::draw_avatar(av, 11.0, (seat as u8 + 2) % 3 + 1, clock, false);
+        (vec2(470.0, 236.0), 410.0, 176.0)
     }
-    r.center().x + 17.0
 }
+
+/// Where the other seats sit, by count of players: positions round the
+/// table (clockwise from the player's left), the player at the bottom.
+fn seat_spots(portrait: bool, n: usize) -> Vec<Vec2> {
+    let all: [Vec2; 5] = if portrait {
+        [vec2(52.0, 440.0), vec2(52.0, 196.0), vec2(210.0, 112.0), vec2(368.0, 196.0), vec2(368.0, 440.0)]
+    } else {
+        [vec2(92.0, 286.0), vec2(150.0, 112.0), vec2(470.0, 62.0), vec2(790.0, 112.0), vec2(848.0, 286.0)]
+    };
+    let pick: &[usize] = match n {
+        0..=2 => &[2],
+        3 => &[1, 3],
+        4 => &[1, 2, 3],
+        5 => &[0, 1, 3, 4],
+        _ => &[0, 1, 2, 3, 4],
+    };
+    pick.iter().map(|&i| all[i]).collect()
+}
+
+use crate::table_ui::{self, SEAT_COLORS};
+
+impl Poker {
+    fn seat_name(&self, seat: usize) -> &str {
+        self.net.as_ref().and_then(|n| n.names.get(seat)).map_or(NAMES[seat % 6], String::as_str)
+    }
+
+    /// The table: seats round the felt, the pot over the board, the
+    /// player's cards large at the bottom.
+    fn draw_table(&self, sz: Vec2) {
+        let p = self.portrait;
+        let (centre, _, _) = table_oval(p);
+        let t = self.clock;
+        let n = self.view.as_ref().map_or_else(|| self.net.as_ref().map_or(6, |n| n.names.len()), |v| v.stacks.len()).max(2);
+        let me = self.me();
+        let spots = seat_spots(p, n);
+        let online = self.net.is_some();
+        for (k, &spot) in spots.iter().enumerate() {
+            let seat = (me + k + 1) % n;
+            let v = self.view.as_ref();
+            let folded = v.is_some_and(|v| v.folded[seat]);
+            let turn = v.is_some_and(|v| !v.over && v.turn as usize == seat);
+            let col = SEAT_COLORS[seat % 6];
+            let name = self.seat_name(seat);
+            let stack = v.map(|v| v.stacks[seat].to_string());
+            let tag = match (v, &stack) {
+                (Some(_), _) if folded => Some((tr(S::PkFolded), pal::DIM)),
+                (Some(_), Some(st)) => Some((st.as_str(), AMBER)),
+                _ => None,
+            };
+            let face = if online { table_ui::Face::Human { name, here: true } } else { table_ui::Face::Bot((seat as u8 + 2) % 3 + 1) };
+            let timer = self.net.as_ref().filter(|n| turn && n.turn_left > 0.0).map(|n| n.turn_left / n.turn_total.max(1.0));
+            let k = if p { 1.0 } else { 1.25 };
+            table_ui::seat(&table_ui::Seat { pos: spot, r: 22.0, accent: col, face, name, tag, turn, timer, out: folded, dealer: v.is_some_and(|v| v.button as usize == seat), text: k, field_w: sz.x }, t);
+            if let Some(v) = v {
+                // The bet in front of the seat, towards the middle.
+                if v.bets[seat] > 0 && !v.over {
+                    let b = spot.lerp(centre, if p { 0.36 } else { 0.4 }) + vec2(0.0, 30.0);
+                    table_ui::chip(b, v.bets[seat], if p { 1.0 } else { 1.3 });
+                }
+                if v.over && !v.shown[seat].is_empty() {
+                    cards_row(v.shown[seat], spot + vec2(0.0, if p { -6.0 } else { -4.0 }), 36.0, t, 0, self.over_at);
+                }
+            }
+        }
+        let Some(v) = &self.view else {
+            text(tr(S::TlWaitingHost), sz.x / 2.0, centre.y, 18.0, pal::WHITE);
+            if let Some(nt) = self.net.as_ref().filter(|n| !n.code.is_empty()) {
+                text(&format!("{} {}", tr(S::TlRoomCode), nt.code), sz.x / 2.0, centre.y + 34.0, 14.0, AMBER);
+            }
+            return;
+        };
+        // The pot over the board, the board large in the middle.
+        let bw = if p { 58.0 } else { 64.0 };
+        let by = if p { 318.0 } else { 214.0 };
+        let pot = if v.over { v.contributed.iter().sum() } else { v.pot };
+        label(format_args!("{} {pot}", tr(S::PkPot)), |s| text(s, sz.x / 2.0, by - 54.0, 17.0, AMBER));
+        if v.board.is_empty() {
+            for i in 0..5 {
+                let r = Rect::new(sz.x / 2.0 + (i as f32 - 2.5) * (bw + 7.0) + 3.5, by - bw * 0.72, bw, bw * 1.44);
+                art::rrect(r, 7.0, alpha(pal::WHITE, 0.14));
+                art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 6.0, alpha(hex(0x000000), 0.2));
+            }
+        } else {
+            cards_row(v.board, vec2(sz.x / 2.0, by), bw, t, self.board_from, self.board_at);
+        }
+        // The player's cards, large, and their stack and bet.
+        let i = me.min(v.stacks.len() - 1);
+        let (hx, hy, hw) = if p { (sz.x / 2.0, 520.0, 76.0) } else { (300.0, 356.0, 62.0) };
+        cards_row(v.mine, vec2(hx, hy), hw, t, 0, self.hole_at);
+        if v.folded[i] {
+            text(tr(S::PkFolded), hx, hy + 6.0, 16.0, alpha(pal::WHITE, 0.9));
+        }
+        if v.button as usize == i {
+            table_ui::dealer_mark(vec2(hx - hw - 22.0, hy - 30.0));
+        }
+        let info_y = if p { hy + hw * 0.72 + 22.0 } else { hy - hw * 0.72 - 10.0 };
+        label(format_args!("{}  {}", tr(S::You), v.stacks[i]), |s| text(s, hx, info_y, 14.0, pal::WHITE));
+        if v.bets[i] > 0 && !v.over {
+            table_ui::chip(vec2(hx + hw + 28.0, hy - 24.0), v.bets[i], if p { 1.0 } else { 1.3 });
+        }
+        // Whose turn, or the end of the hand.
+        let line_y = if p { by + bw * 0.72 + 26.0 } else { by + bw * 0.72 + 22.0 };
+        let mut line = if v.over {
+            tr(S::TlHandOver).to_string()
+        } else if self.ready() {
+            tr(S::PkYourTurn).to_string()
+        } else {
+            tr([S::PkPreflop, S::PkFlop, S::PkTurn, S::PkRiver][v.street as usize % 4]).to_string()
+        };
+        if let Some(nt) = self.net.as_ref().filter(|n| n.turn_left > 0.0 && self.ready()) {
+            let _ = write!(line, "  {:.0}s", nt.turn_left.ceil());
+        }
+        text(&line, sz.x / 2.0, line_y, 15.0, if self.ready() { TEAL } else { alpha(pal::WHITE, 0.8) });
+    }
+}
+
 impl ArcadeGame for Poker {
     fn id(&self) -> &'static str {
         "poker"
@@ -910,7 +1013,7 @@ impl ArcadeGame for Poker {
         TEXT_SCALE.with(|t| t.set(if self.portrait { 1.15 } else { 1.5 }));
         let sz = self.size();
         if deck::classic() {
-            let (c, rx, ry) = if self.portrait { (vec2(210.0, 390.0), 250.0, 196.0) } else { (vec2(470.0, 282.0), 430.0, 172.0) };
+            let (c, rx, ry) = table_oval(self.portrait);
             deck::in_game();
             deck::table(sz, c, rx, ry, self.clock);
         } else {
@@ -920,9 +1023,10 @@ impl ArcadeGame for Poker {
                 art::rect(x, 50.0, 1.0, sz.y - 100.0, alpha(TEAL, 0.04));
             }
         }
-        text("POKER", sz.x / 2.0, 38.0, 28.0, TEAL);
-        // 14 x 1.5 in landscape: clear of the header buttons at online tables.
-        text(tr(S::PkPractice), sz.x / 2.0, 64.0, 14.0, pal::WHITE);
+        if self.screen != Screen::Table {
+            text("POKER", sz.x / 2.0, 38.0, 28.0, TEAL);
+            text(tr(S::PkPractice), sz.x / 2.0, 64.0, 14.0, pal::WHITE);
+        }
         if self.screen == Screen::Rooms {
             text(
                 tr(S::PkRules),
@@ -932,203 +1036,7 @@ impl ArcadeGame for Poker {
                 pal::WHITE,
             );
         } else if self.screen == Screen::Table {
-            let n = self.view.as_ref().map_or_else(
-                || self.net.as_ref().map_or(6, |n| n.names.len()),
-                |v| v.stacks.len(),
-            );
-            // A seatless watcher sees every seat (seat 0 included); a player,
-            // the others (Poker bug 10).
-            let seatless = self.seatless();
-            let panels = if seatless { n } else { n - 1 };
-            let seat_at = |local: usize| if seatless { local - 1 } else { (self.me() + local) % n };
-            let spot = |local: usize| {
-                if self.portrait {
-                    let col = (local - 1) % 3;
-                    let row = (local - 1) / 3;
-                    (14.0 + col as f32 * 132.0, 92.0 + row as f32 * 76.0, 128.0)
-                } else {
-                    let step = ((sz.x - 44.0) / panels.max(1) as f32).min(180.0);
-                    (22.0 + (local - 1) as f32 * step, 92.0, step - 8.0)
-                }
-            };
-            let setting_up = self.portrait && self.net.as_ref().is_some_and(|n| n.setup());
-            for local in (1..=panels).filter(|_| !setting_up) {
-                let seat = seat_at(local);
-                let (x, y, w) = spot(local);
-                let lit = self
-                    .view
-                    .as_ref()
-                    .is_some_and(|v| !v.over && v.turn as usize == seat);
-                let name_x = seat_plate(Rect::new(x, y, w, 68.0), lit, seat, self.net.is_some(), self.clock);
-                let name = self
-                    .net
-                    .as_ref()
-                    .and_then(|n| n.names.get(seat))
-                    .map_or(NAMES[seat], String::as_str);
-                text(name, name_x, y + 22.0, 16.0, pal::WHITE);
-                if let Some(l) = self.net.as_ref().filter(|_| self.view.is_none()).and_then(|n| n.levels.get(seat)).filter(|&&l| l >= 0) {
-                    // Before a hand: a bot and its level.
-                    text(&format!("{} · {}", tr(S::TlBotTag), tables::level_name(*l as u8)), name_x, y + 46.0, 13.0, AMBER);
-                }
-                if let Some(v) = &self.view {
-                    let label = if v.folded[seat] {
-                        tr(S::PkFolded).into()
-                    } else {
-                        format!("{}  {} {}", v.stacks[seat], tr(S::PkBet), v.bets[seat])
-                    };
-                    // Long amounts (or Vietnamese) shrink to stay in the panel.
-                    let size = if label.chars().count() > 13 { 13.0 } else { 16.0 };
-                    text(
-                        &label,
-                        x + w / 2.0,
-                        y + 46.0,
-                        size,
-                        if lit { TEAL } else { AMBER },
-                    );
-                    if v.button as usize == seat {
-                        dealer_mark(vec2(x + w - 13.0, y + 13.0));
-                    }
-                }
-            }
-            // Shown cards after every panel, so no panel covers them.
-            if let Some(v) = self.view.as_ref().filter(|v| v.over) {
-                for local in 1..=panels {
-                    let seat = seat_at(local);
-                    let (x, y, w) = spot(local);
-                    if !v.shown[seat].is_empty() {
-                        cards_row(v.shown[seat], vec2(x + w / 2.0, y + 70.0), 28.0, self.clock, 0, self.over_at);
-                    }
-                }
-            }
-            let cy = if self.portrait { 310.0 } else { 230.0 };
-            if let Some(v) = self.view.as_ref().filter(|v| !v.over) {
-                // (Over, the shown cards under the seats take this line.)
-                text(
-                    tr([S::PkPreflop, S::PkFlop, S::PkTurn, S::PkRiver][v.street as usize]),
-                    sz.x / 2.0,
-                    cy - 56.0,
-                    18.0,
-                    TEAL,
-                );
-            }
-            if let Some(v) = &self.view {
-                let width = if self.portrait { 62.0 } else { 74.0 };
-                if v.board.is_empty() {
-                    for i in 0..5 {
-                        let r = Rect::new(sz.x / 2.0 + (i as f32 - 2.5) * (width + 7.0), cy - 40.0, width, 88.0);
-                        if deck::classic() {
-                            art::rrect(r, 7.0, alpha(pal::WHITE, 0.16));
-                            art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 6.0, alpha(hex(0x000000), 0.18));
-                        } else {
-                            panel(r, alpha(TEAL, 0.15));
-                        }
-                    }
-                } else {
-                    cards_row(v.board, vec2(sz.x / 2.0, cy), width, self.clock, self.board_from, self.board_at);
-                }
-                text(
-                    &format!(
-                        "{} {}",
-                        tr(S::PkPot),
-                        if v.over {
-                            v.contributed.iter().sum()
-                        } else {
-                            v.pot
-                        }
-                    ),
-                    sz.x / 2.0,
-                    cy + 73.0,
-                    22.0,
-                    AMBER,
-                );
-                let hy = if self.portrait {
-                    cy + 156.0
-                } else {
-                    cy + 122.0
-                };
-                let hx = if self.portrait {
-                    sz.x / 2.0
-                } else {
-                    sz.x * 0.25
-                };
-                cards_row(v.mine, vec2(hx, hy), if self.portrait { 60.0 } else { 62.0 }, self.clock, 0, self.hole_at);
-                let i = self.me().min(v.stacks.len() - 1);
-                if v.button as usize == i {
-                    dealer_mark(vec2(hx - 92.0, hy));
-                }
-                if !self.seatless() {
-                    text(
-                        &format!(
-                            "{}: {}    {}: {}",
-                            tr(S::You),
-                            v.stacks[i],
-                            tr(S::PkBet),
-                            v.bets[i]
-                        ),
-                        hx,
-                        hy + 60.0,
-                        16.0,
-                        pal::WHITE,
-                    );
-                }
-                // (The raise amount is on the RAISE TO button.)
-                if v.over {
-                    text(tr(S::TlHandOver), sz.x / 2.0, cy + 100.0, 18.0, TEAL);
-                } else {
-                    let mut line = tr(if self.ready() { S::PkYourTurn } else { S::PkWaiting }).to_string();
-                    // Online: the seconds left on the turn timer.
-                    if let Some(n) = self.net.as_ref().filter(|n| n.turn_left > 0.0) {
-                        let _ = write!(line, "  {:.0}s", n.turn_left.ceil());
-                    }
-                    text(
-                        &line,
-                        if self.portrait {
-                            sz.x / 2.0
-                        } else {
-                            sz.x * 0.75
-                        },
-                        if self.portrait { cy + 98.0 } else { hy - 30.0 },
-                        18.0,
-                        TEAL,
-                    );
-                }
-            } else if let Some(n) = self.net.as_ref().filter(|n| n.setup()) {
-                // The host's seat setup: one row per other seat (its buttons are drawn with the others).
-                let count = n.levels.len();
-                let me = n.you.unwrap_or(0) as usize;
-                for local in 1..count {
-                    let seat = (me + local) % count;
-                    let [row, ..] = setup_row(self.portrait, sz, local);
-                    panel(row, alpha(TEAL, 0.25));
-                    let name = n.names.get(seat).map_or("", String::as_str);
-                    let what = if n.levels[seat] >= 0 { format!("{}  {}", tr(S::TlBotTag), name) } else { name.to_string() };
-                    // Left of the buttons (they take the right 198 px).
-                    text(&what, row.x + (row.w - 198.0) / 2.0, row.y + 36.0, 15.0, pal::WHITE);
-                }
-                let [row, ..] = setup_row(self.portrait, sz, 6);
-                panel(row, alpha(AMBER, 0.2));
-                text(&practice_line(n), row.center().x, row.y + 36.0, 15.0, AMBER);
-                let hint = tr(if n.players() >= 2 { S::TlSetupHint } else { S::TlNeedTwo });
-                let (hx, hy, hs) = if self.portrait { (sz.x / 2.0, 588.0, 13.0) } else { (sz.x / 2.0, 400.0, 13.0) };
-                text(hint, hx, hy, hs, AMBER);
-            } else {
-                // Without a seat (given up for idle hands): say so; SIT DOWN is below.
-                text(tr(if self.seatless() { S::TlErrSeatLost } else { S::TlWaitingHost }), sz.x / 2.0, cy, 22.0, pal::WHITE);
-                if let Some(n) = self.net.as_ref().filter(|n| n.chips > 0) {
-                    text(&practice_line(n), sz.x / 2.0, cy + 34.0, 15.0, AMBER);
-                }
-            }
-            if let Some(n) = &self.net {
-                if !n.code.is_empty() {
-                    text(
-                        &format!("{} {}", tr(S::TlRoomCode), n.code),
-                        sz.x / 2.0,
-                        84.0,
-                        13.0,
-                        TEAL,
-                    );
-                }
-            }
+            self.draw_table(sz);
         }
         if let Some(n) = &self.net {
             let status = match n.conn.status() {
@@ -1142,7 +1050,7 @@ impl ArcadeGame for Poker {
             }
         }
         for b in self.buttons() {
-            draw_button(
+            table_ui::button(
                 b.rect,
                 &b.label,
                 if b.action == Action::Fold {

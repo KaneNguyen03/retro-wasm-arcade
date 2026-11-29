@@ -726,15 +726,6 @@ pub fn count_badge(p: Vec2, accent: Color) -> Color {
     }
 }
 
-/// A person's seat (an online player): head and shoulders in the seat's
-/// colour, `r` about its radius.
-pub fn person(c: Vec2, r: f32, col: Color) {
-    let f = Frame::new(c, 0.0, r / 20.0);
-    f.half(0.0, 20.0, 16.0, 13.0, true, mix(col, BLACK, 0.25));
-    f.disc(0.0, -4.0, 9.0, mix(col, pal::WHITE, 0.15));
-    f.disc(-2.5, -6.5, 3.0, alpha(pal::WHITE, 0.25));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
