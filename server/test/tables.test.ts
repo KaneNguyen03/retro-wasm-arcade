@@ -611,7 +611,7 @@ describe("storage writes and message limits (M1)", () => {
   it("a socket sending more than 12 messages in 10 seconds is closed", async () => {
     const p = await Player.make();
     await p.join("/v1/tables/rooms", { room: "beginner" });
-    for (let i = 0; i < 13; i++) p.ws!.send(JSON.stringify({ t: "ping", n: i }));
+    for (let i = 0; i < 13; i++) p.ws!.send(JSON.stringify({ t: "ping" }));
     await settle(60);
     expect(p.closedWith).toBe(4008);
   });

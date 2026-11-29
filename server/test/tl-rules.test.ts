@@ -6,16 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { TABLE_LIMITS } from "../src/tables/config";
 import { RULES } from "../src/tables/rules";
-import { advance, coins, inside, Msg, plainDeals, Player, playOut, settle, skew } from "./tables-helpers";
+import { advance, coins, inside, Msg, plainDeals, Player, playOut, refusal as send, settle, skew } from "./tables-helpers";
 import { CLOCK } from "../src/tables/config";
-
-async function send(p: Player, msg: unknown): Promise<string | null> {
-  const from = p.inbox.length;
-  p.send(msg);
-  await settle();
-  await skew(p.table, 2_500);
-  return p.inbox.slice(from).find((m) => m.t === "refused")?.reason ?? null;
-}
 
 const ALL = RULES.spadeThree | RULES.cong | RULES.leftoverBombs | (1 << RULES.payoutShift);
 
@@ -32,7 +24,7 @@ describe("Tiến lên host rule options", () => {
     expect((await guest.latest()).rules).toBe(RULES.defaults);
     expect(await send(guest, { t: "rules", rules: ALL })).toBe("not_host");
     for (const bad of [96, 127, 128, -1, 1.5, "3", null, 2 ** 40]) expect(await send(host, { t: "rules", rules: bad })).toBe("bad_input");
-    expect(await send(host, { t: "rules", rules: RULES.defaults })).toBe("not_now");
+    expect(await send(host, { t: "rules", rules: RULES.defaults })).toBe("already");
     expect(await send(host, { t: "rules", rules: ALL })).toBeNull();
     expect((await guest.latest()).rules).toBe(ALL);
     host.send({ t: "start" });

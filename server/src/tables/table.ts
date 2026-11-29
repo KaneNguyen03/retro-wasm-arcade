@@ -89,6 +89,9 @@ export interface HandState {
   noStake: Record<string, NoStake>;
   last: { seat: number; move: number; chop: boolean; round: number; finished: number; bot: boolean; auto?: boolean } | null;
   result: {
+    /** The hand's number and how many moves it took. */
+    n?: number;
+    plies?: number;
     units: number[];
     coins: (number | null)[];
     finish: number[];
@@ -177,12 +180,6 @@ export function resultsTime(s: TableState): number {
   return s.kind === "private" ? CLOCK.resultsPrivate : CLOCK.results;
 }
 
-/** Tiến lên: each seat's last play if it has no cards left, else 0. */
-export function outWith(history: [number, number][], hands: number[]): number[] {
-  const out = hands.map(() => 0);
-  for (const [seat, move] of history) if (move >= 0 && hands[seat] === 0) out[seat] = move;
-  return out;
-}
 
 /** What the Worker sends to admit a player. */
 export interface AdmitRequest {
@@ -293,10 +290,6 @@ interface SocketMeta {
   noAuto?: boolean;
 }
 
-/** The page's keep-alive and its answer, byte for byte as web/arcade_tables.js sends them. */
-export const PING = '{"t":"ping"}';
-export const PONG = '{"t":"pong"}';
-
 export class CardTable extends DurableObject<Env> {
   state: TableState | null = null;
   private game: Hand | PokerHand | null = null;
@@ -337,7 +330,6 @@ export class CardTable extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get<TableState>("state")) ?? null;
     });
-    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
 
   now(): number {
@@ -556,7 +548,8 @@ export class CardTable extends DurableObject<Env> {
       if (t.ipKey) seat.ipKey = t.ipKey;
     }
     s.touched = this.now();
-    await this.commit();
+    if (s.phase === "waiting" && s.startRequested) await this.tick();
+    else await this.commit();
     this.send(server, t.account);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -585,7 +578,7 @@ export class CardTable extends DurableObject<Env> {
       this.reply(ws, { t: "refused", reason });
       if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(4008, "too many refused messages");
     };
-    const already = () => this.reply(ws, { t: "refused", reason: "not_now" });
+    const already = () => this.reply(ws, { t: "refused", reason: "already" });
     // Actions other than moves are counted for the whole table, so no set of
     // sockets can turn them into a stream of storage writes.
     const action = (): boolean => {
@@ -638,7 +631,10 @@ export class CardTable extends DurableObject<Env> {
       }
       case "start":
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
-        if (s.phase === "waiting" && s.startRequested) return already();
+        if (s.phase === "waiting" && s.startRequested) {
+          already();
+          return this.tick();
+        }
         if (s.phase !== "waiting") return refuse("not_now");
         // The host's own setup is dealt: at least two at the table.
         if (players(s) < 2) return refuse("too_few");
@@ -731,8 +727,10 @@ export class CardTable extends DurableObject<Env> {
       }
       case "setup": {
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (s.phase === "waiting") return already();
         if (s.phase !== "results") return refuse("not_now");
         if (!action()) return;
+        s.seatChanges = (s.seatChanges ?? 0) + 1;
         this.betweenHands(now);
         s.phase = "waiting";
         s.since = now;
@@ -854,7 +852,8 @@ export class CardTable extends DurableObject<Env> {
     if (open.length > 0) return;
     const seat = s.seats.find((x) => x.kind === "human" && x.account === meta.account);
     if (seat && seat.offlineSince === null) seat.offlineSince = this.now();
-    await this.commit(true);
+    if (s.phase === "results") await this.tick();
+    else await this.commit(true);
   }
 
   async alarm(): Promise<void> {
@@ -1317,19 +1316,21 @@ export class CardTable extends DurableObject<Env> {
       s.button = pv.nextButton;
       // Who won: the seats that gained, biggest first.
       const finish = units.map((u, i) => [u, i]).filter(([u]) => u > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, i]) => i);
-      h.result = { units, coins, finish, instant: null, aborted: null };
+      h.result = { n: h.n, plies: h.moves.length, units, coins, finish, instant: null, aborted: null };
       s.lastWinner = finish[0] ?? -1;
     } else {
       // The hand is over: now, and only now, every seat's cards left are shown.
       const b = v!.breakdown;
       h.result = {
+        n: h.n,
+        plies: h.moves.length,
         units,
         coins,
         finish: v!.finish,
         instant: v!.instant,
         aborted: null,
         hands: v!.hands,
-        outWith: outWith(h.moves, v!.hands),
+        outWith: v!.outWith,
         breakdown: b ? { ...b, cong: v!.cong, stuck: v!.stuck } : undefined,
       };
       s.lastWinner = v!.finish[0] ?? -1;
@@ -1373,7 +1374,7 @@ export class CardTable extends DurableObject<Env> {
       await refund(this.env.DB, h.ref, this.now());
       h.escrow = "refunded";
     }
-    h.result = { units: s.seats.map(() => 0), coins: s.seats.map(() => (h.staked.length ? 0 : null)), finish: [], instant: null, aborted: reason };
+    h.result = { n: h.n, plies: h.moves.length, units: s.seats.map(() => 0), coins: s.seats.map(() => (h.staked.length ? 0 : null)), finish: [], instant: null, aborted: reason };
     // Nobody loses their seat over a hand that did not count.
     for (const x of s.seats) if (x.kind === "human") x.acted = true;
     this.dropGame();
@@ -1396,7 +1397,8 @@ export class CardTable extends DurableObject<Env> {
         if (s.host === account) s.host = this.nextHost();
       }
     }
-    await this.commit(true);
+    if (s.phase === "results") await this.tick();
+    else await this.commit(true);
   }
 
   private async close(): Promise<void> {

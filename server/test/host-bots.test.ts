@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK } from "../src/tables/rules";
-import { advance, coins, inside, Msg, plainDeals, Player, playOut, settle, skew } from "./tables-helpers";
+import { advance, coins, inside, Msg, plainDeals, Player, playOut, refusal as send, settle, skew } from "./tables-helpers";
 
 /** The seat kinds of a state, in order. */
 const kinds = (s: Msg) => s.seats.map((x: any) => x.kind);
@@ -67,7 +67,7 @@ describe("host bot controls (Tiến lên)", () => {
     expect(await inside(host.table, (t) => JSON.stringify(t.state!.seats))).toBe(before);
     // A change that changes nothing costs nothing either.
     const level = (await host.latest()).seats[2].level;
-    expect(await setSeat(host, 2, level)).toBe("not_now");
+    expect(await setSeat(host, 2, level)).toBe("already");
     // The host's changes reach everyone at the table.
     expect(await setSeat(host, 2, 2)).toBeNull();
     expect((await guest.latest()).seats[2]).toMatchObject({ kind: "bot", level: 2 });
@@ -396,14 +396,6 @@ describe("auto-finish (Tiến lên)", () => {
 });
 
 describe("practice amounts (host)", () => {
-  async function send(p: Player, msg: unknown): Promise<string | null> {
-    const from = p.inbox.length;
-    p.send(msg);
-    await settle();
-    await skew(p.table, 2_500);
-    return p.inbox.slice(from).find((m) => m.t === "refused")?.reason ?? null;
-  }
-
   it("Tiến lên: points per unit from the list, host only, locked during a hand; coins untouched", async () => {
     const [host, guest] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await host.join("/v1/tables/rooms", { room: "beginner" });
@@ -412,7 +404,7 @@ describe("practice amounts (host)", () => {
     expect((await guest.latest()).practice).toEqual({ points: 10 });
     expect(await send(guest, { t: "practice", points: 50 })).toBe("not_host");
     for (const bad of [0, 3, 1000, -10, "50", 10.5, null]) expect(await send(host, { t: "practice", points: bad })).toBe("bad_input");
-    expect(await send(host, { t: "practice", points: 10 })).toBe("not_now");
+    expect(await send(host, { t: "practice", points: 10 })).toBe("already");
     expect(await send(host, { t: "practice", points: 50 })).toBeNull();
     expect((await guest.latest()).practice).toEqual({ points: 50 });
     host.send({ t: "start" });
@@ -458,14 +450,6 @@ describe("practice amounts (host)", () => {
 });
 
 describe("code and security review fixes (PR #15)", () => {
-  async function send(p: Player, msg: unknown): Promise<string | null> {
-    const from = p.inbox.length;
-    p.send(msg);
-    await settle();
-    await skew(p.table, 2_500);
-    return p.inbox.slice(from).find((m) => m.t === "refused")?.reason ?? null;
-  }
-
   it("auto-finish settings cost no storage write, however often they change (H1)", async () => {
     const host = await Player.make();
     await host.join("/v1/tables/rooms", { room: "beginner" });
@@ -506,9 +490,10 @@ describe("code and security review fixes (PR #15)", () => {
     await skew(host.table, 30_000);
     host.close();
     await settle();
-    await advance(host.table, CLOCK.results + 1);
+    await advance(host.table, CLOCK.resultsPrivate - 30_000 + 1);
+    expect(await inside(host.table, (t) => [t.state!.phase, t.state!.startRequested])).toEqual(["waiting", true]);
     // ...then the friend's hold runs out while the host's has not.
-    await advance(host.table, CLOCK.seatHold - 40_000);
+    await advance(host.table, CLOCK.seatHold - CLOCK.resultsPrivate + 9_000);
     expect(await inside(host.table, (t) => t.state!.seats.filter((x) => x.kind !== "empty").length)).toBe(1);
     expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
     expect((await host.latest()).phase).toBe("waiting");

@@ -127,6 +127,8 @@ export interface View {
   /** Seats placed at the bottom: cóng (no card played when 1st went out), stuck on a 2. */
   cong: boolean[];
   stuck: boolean[];
+  /** The play each seat went out with (0 for a seat still holding cards). */
+  outWith: number[];
   /** 1st went out with a play holding the 3♠. */
   spadeOut: boolean;
   /** The settlement piece by piece, once the hand is over (units per seat). */
