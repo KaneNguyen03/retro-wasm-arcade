@@ -630,7 +630,13 @@ impl Poker {
             let (h, w) = self.hole();
             return h + vec2(w + 28.0, -24.0);
         }
-        self.seat_at(seat).lerp(centre, if self.portrait { 0.36 } else { 0.4 }) + vec2(0.0, 30.0)
+        let at = self.seat_at(seat);
+        // On its side the seat at the top is close over the pot: its bet
+        // goes beside it instead.
+        if !self.portrait && (at.x - centre.x).abs() < 60.0 {
+            return at + vec2(84.0, 34.0);
+        }
+        at.lerp(centre, if self.portrait { 0.36 } else { 0.4 }) + vec2(0.0, 30.0)
     }
 
     /// The dealer's spot and the pot: over the board.
@@ -1379,10 +1385,14 @@ impl Poker {
             }
         }
         if open < 1.0 && !v.folded[i] && self.dealt(i, 1) {
+            // Where the hand's name goes once the cards are open (above the
+            // cards upright, below on its side): clear of the corner a
+            // squeeze shows first.
             let s = tr(S::PkPeekHint);
             let w = text_width(s, 13.0) * if p { 1.15 } else { 1.5 } + 18.0;
-            art::rrect(Rect::new(hx - w / 2.0, hy + hw * 0.72 - 30.0, w, 24.0), 12.0, alpha(hex(0x000000), 0.6));
-            text(s, hx, hy + hw * 0.72 - 13.0, 13.0, pal::WHITE);
+            let y = if p { hy - hw * 0.72 - 14.0 } else { hy + hw * 0.72 + 22.0 };
+            art::rrect(Rect::new(hx - w / 2.0, y - 17.0, w, 24.0), 12.0, alpha(hex(0x000000), 0.6));
+            text(s, hx, y, 13.0, pal::WHITE);
         }
         if v.folded[i] {
             text(tr(S::PkFolded), hx, hy + 6.0, 16.0, alpha(pal::WHITE, 0.9));
