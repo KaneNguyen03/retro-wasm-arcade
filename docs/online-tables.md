@@ -514,7 +514,7 @@ between people who talk; the caps above bound what collusion can move.
 
 - `crates/cards-wasm`: the interface (refusals change nothing, handles,
   settlement balanced), and `the_checked_in_parity_fixture_is_current`.
-- `server/test/rules.test.ts`: **parity** — 60 whole hands played natively
+- `server/test/rules.test.ts`: **parity** — 96 whole hands played natively
   by the crate's bots (`server/test/fixtures/parity.json`, written by
   `cargo run -p cards-wasm --example parity`) replayed through `cards.wasm`:
   same deal, same verdict on a random play before every move, same bot

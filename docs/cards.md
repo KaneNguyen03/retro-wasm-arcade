@@ -4,7 +4,8 @@ The card games share one rules engine, the crate `crates/cards` (no
 drawing, no dependencies, `no_std` with `alloc`), so that the browser game
 and, later, the server behind online tables run exactly the same rules.
 Planned on it: **Tiến lên** (done: `src/games/tien_len.rs` against three
-bots), **Phỏm**, **Mậu binh** and a solo **patience** game.
+bots), **Phỏm**, **Mậu binh**, **Xì dách** and a solo **patience** game
+(Solitaire).
 
 Card games here are for fun. Offline, against bots, they are practice:
 the arcade score is the only reward and no coins are won or lost. At

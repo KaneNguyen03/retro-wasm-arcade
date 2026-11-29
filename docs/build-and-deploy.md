@@ -1,8 +1,7 @@
 # Build, deploy and CI
 
 How the arcade is built, tested, deployed to Cloudflare Pages and run by
-Jenkins. Moved here from the README, which is now an overview; the arcade
-server's own provisioning is in [backend.md](backend.md) and
+Jenkins. The arcade server's own provisioning is in [backend.md](backend.md) and
 [online-tables.md](online-tables.md).
 
 ## Requirements
@@ -31,14 +30,14 @@ trunk build --release
 ```
 
 The site is written to `dist/`: `index.html`, `gl.js`, the `arcade_*.js`
-plugins from `web/` and `retro-wasm-arcade.wasm` (the font
-is built into the wasm). It is fully static.
+plugins from `web/` and `retro-wasm-arcade.wasm` (both fonts, Oxanium and
+Chakra Petch, are built into the wasm). It is fully static.
 
 ## Tests
 
 ```sh
 cargo test --workspace                 # the game, the cards crate, cards-wasm
-(cd server && npm ci && npm test)      # the arcade server: vitest in Miniflare
+scripts/build-rules-wasm.sh && (cd server && npm ci && npm test)   # the rules wasm, then vitest in Miniflare
 scripts/test-deploy.sh                 # deploy.sh against a fake wrangler
 ```
 
@@ -49,21 +48,21 @@ these.
 ## Check everything
 
 ```sh
-scripts/check.sh            # lint, cargo test, release build, browser check
-scripts/check.sh --quick    # browser check on the desktop size only
+scripts/check.sh            # lint, security, Rust and server tests, release build, browser and online checks
+scripts/check.sh --quick    # browser and online checks on the desktop size only
 ```
 
 The browser check drives the menu and every game in headless Chromium at
 four screen sizes with keyboard, mouse and touch, and writes every screenshot
 to one page, `harness-out/index.html`. It needs Node.js 20 or newer and, once
 per machine, `(cd tools/harness && npm ci && npx playwright install chromium)`.
-See [tools/harness/README.md](tools/harness/README.md), and
-[docs/adding-a-game.md](docs/adding-a-game.md) for adding a game.
+See [tools/harness/README.md](../tools/harness/README.md), and
+[adding-a-game.md](adding-a-game.md) for adding a game.
 
 The `security` step (RustSec advisories, `npm audit`, lockfiles, script
 origins, gitleaks) needs cargo-deny and gitleaks, installed once per machine
 with `scripts/install-security-tools.sh` (pinned, checksum-verified binaries
-in `~/.local/bin`). See [docs/security.md](docs/security.md).
+in `~/.local/bin`). See [security.md](security.md).
 
 ## How the build works
 
@@ -93,7 +92,7 @@ Consequences worth knowing:
   memory only.
 - `web/arcade_hooks.js` is a miniquad plugin for the browser check: it shows
   the running game's score and status as `window.arcade` and reads the
-  `?game=`, `?seed=` and `?step=` URL parameters. Without a query string the
+  `?game=`, `?seed=`, `?step=`, `?glow=` and `?inset_t=`/`?inset_r=`/`?inset_b=`/`?inset_l=` URL parameters. Without a query string the
   game plays the same as without it.
 - Copied files are not content-hashed, so serve `dist/` with revalidation
   (the default on the hosts below) rather than long-lived immutable caching.
@@ -157,14 +156,15 @@ deploys.
 
 Everything here is on the Cloudflare Free plan: static requests and bandwidth
 are unlimited, a site may hold 20,000 files of at most 25 MiB each (this one
-has about ten files and a wasm under 1 MB, the budget in `scripts/check.sh`), and Direct Upload does not use the 500 builds per month
-that Git-connected projects get. The site has no Pages Functions, so the
+has about ten files and a wasm under 1 MB, the budget in `scripts/check.sh`),
+and Direct Upload does not use the 500 builds per month that Git-connected
+projects get. The site has no Pages Functions, so the
 Workers request quota does not apply.
 
 ### CI/CD with Jenkins
 
 The `Jenkinsfile` checks the toolchain, then runs the steps of
-`scripts/check.sh` as stages (lint, `cargo test` and the deploy scripts'
+`scripts/check.sh` as stages (lint, security, `cargo test` and the deploy scripts'
 tests, the arcade server's tests, `trunk build --release`, browser check,
 online check), and on `main` only calls `scripts/deploy.sh --skip-build`,
 the same deploy path as above, followed by
@@ -272,9 +272,11 @@ empty `dist/.nojekyll` file if you publish from a branch.
 ```
 Cargo.toml
 Trunk.toml
-Jenkinsfile              CI: lint, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
-scripts/check.sh         the one check: lint, tests, server tests, build, browser and online checks
+Jenkinsfile              CI: lint, security, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
+scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker)
+scripts/deploy-api-poc.sh  deploy the online tables' PoC server (--env poc; docs/online-tables.md)
+scripts/build-rules-wasm.sh  build the card rules to server/src/tables/cards.wasm for the online tables
 scripts/test-deploy-api.sh  tests deploy-api.sh against a fake wrangler
 scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
@@ -289,11 +291,12 @@ cloudflare/_headers      response headers for Cloudflare Pages
 web/index.html           page: full-viewport canvas, no scroll or zoom
 web/gl.js                miniquad loader
 web/arcade_storage.js    localStorage plugin
-web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step= ?glow=
+web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step= ?glow= ?inset_*=
 web/arcade_audio.js      Web Audio plugin: plays the synthesised clips, unlocks on the first gesture
 web/arcade_device.js     browser language, reduced motion, safe-area insets, nickname prompt
 web/arcade_net.js        the arcade server through fetch: API_BASE (the server; empty means points stay on the device) and GOOGLE_CLIENT_ID, the account and its key
 src/main.rs              hub: screens, transitions, compact HUD, pause sheet, results card, touch pad
+src/hud.rs               in-game screen layout: HUD, touch pad, field and status panel
 src/lobby.rs             lobby: top bar, tabs or rail, Games, Ranking, Shop, Profile, settings sheet
 src/ui.rs                hub view in CSS px, taps with pressed states, scrolling, widgets, icons
 src/i18n.rs              every UI string in English and Vietnamese, one table

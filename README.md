@@ -1,7 +1,11 @@
 # Neon Arcade
 
-A neon browser arcade with five original action games and online Tiến lên and Poker
-tables. It is written in Rust, compiled to WebAssembly, and every pixel is drawn by code.
+A browser arcade with real-time online Tiến lên and Poker tables and five original
+mini-games. The client is Rust compiled to WebAssembly and draws every pixel in code.
+The server is a TypeScript Cloudflare Worker with one Durable Object per table. That
+object runs the same Rust rules engine, compiled to wasm, so the server deals the cards
+and checks every move. AI coding agents (Claude Code) write the code under the owner's
+direction ([how](#how-the-code-is-written-and-reviewed)).
 
 **Play it: <https://arcade.tropicalphim.com>** (desktop, phone or tablet; no install, no sign-up)
 
@@ -26,10 +30,11 @@ One page holds a lobby and seven games. You switch between them without a page r
 | Poker | Texas Hold'em with practice chips, against bots or online. |
 
 - **Online card tables.** You can take a seat at a public table, or open a private
-  room and share its link. The host picks the bots, their level and the house rules.
+  room and share its link. The host picks the bots, their level, the practice amounts
+  and, for Tiến lên, the house rules.
   The server deals the cards and checks every move.
-- **Points and a weekly leaderboard.** Every finished run earns points, and the server
-  records them. Coins are earned free and cannot be bought, sold or sent to another
+- **Points and a weekly leaderboard.** Every finished run with a score above zero earns
+  points, and the server records them. Coins are earned free and cannot be bought, sold or sent to another
   player ([why](docs/backend.md#coins-are-not-money)).
 - **No image assets.** Every sprite, card and background is drawn with shape and text
   calls, and the sound is synthesised at start-up. The only asset files are two
@@ -37,9 +42,26 @@ One page holds a lobby and seven games. You switch between them without a page r
   outside `docs/`.
 - **English and Vietnamese,** with layouts for phone portrait, phone landscape, tablet
   and desktop, and keyboard, mouse and touch input.
+- **Keyboard shortcuts:** in a game, Esc goes back to the lobby, R restarts and P
+  pauses; in the lobby, 1-7 start a game; anywhere, M cycles the sound and G toggles
+  the glow.
 
-The games are original designs in familiar arcade genres. None of them copies an
-existing commercial game.
+The five mini-games are original designs in familiar arcade genres; none copies a
+commercial game.
+
+## The problem
+
+- **Hidden information.** In an online card game the server has to own the deck, check
+  every move and send each player only what that player may see.
+- **One copy of the rules.** Offline play runs in the browser and online play runs on
+  the server, but the card rules should exist only once, not as both a Rust copy and a
+  TypeScript copy.
+- **A free-plan budget.** Everything runs on Cloudflare's free plan, where Durable
+  Objects get 100,000 rows written a day.
+- **One UI everywhere.** A single canvas UI, with no image files, has to work from
+  phone portrait to desktop.
+
+The architecture and the engineering highlights below are the answers.
 
 ## Architecture
 
@@ -71,14 +93,16 @@ flowchart LR
   api --> d1
   api --> table
   api --> lobby
+  table -- "seats" --> lobby
   table --> d1
 
-  subgraph CI["Jenkins (separate machine)"]
-    jobs["lint, security, tests,<br/>build, browser check"]
+  subgraph CI["Jenkins (self-hosted)"]
+    jobs["lint, security, tests,<br/>build, browser and online checks"]
   end
   gh["GitHub"] -- "polls main" --> jobs
   jobs -- "deploy dist/,<br/>verify live wasm" --> pages
   jobs -- "commit status" --> gh
+  jobs -. "deploy Worker + D1 migrations<br/>(opt-in)" .-> Worker
 ```
 
 - **One rules engine, two runtimes.** The card rules live in `crates/cards`, a
@@ -113,66 +137,79 @@ rules crate and the bots.
 
 ## Engineering highlights
 
-- **Shared rules, verified twice.** The bots and the move validator for Tiến lên and
-  Poker run unchanged in the browser and on the server. A parity test replays 60 whole
-  hands played natively through the server's wasm build and compares every verdict,
-  every bot choice and every intermediate state. Property tests play 1,500 seeded hands
-  and check every offered move against an independent oracle.
+- **Shared rules, verified twice.** Parity tests replay whole hands played natively
+  (96 of Tiến lên, 80 of Poker) through the server's `cards.wasm` and compare every
+  verdict, every bot choice and the state after every move (for Poker, the seat view).
+  Property tests play thousands of seeded Tiến lên hands (1,500 in the main test, 2,304
+  across all 96 rule-option sets) and check every offered move against an independent
+  oracle. The Poker hand ranker is checked over all 2,598,960 five-card hands against
+  the known category counts.
 - **Anti-abuse on a free plan.** The server recomputes points and caps each game's
   score and score per second, so a forged run cannot pass those caps. Tables
-  rate-limit joins, messages and wrong room codes. They cap hands per account, per
-  address and overall. They write to storage only when state changes. A test measures
-  storage writes per hand (59 for Tiến lên, 21 for six-seat Poker). With the global cap
-  of 1,100 hands a day, the tables stay under the free plan's 100,000 daily writes.
-  [Abuse limits](docs/online-tables.md#abuse-limits) and
-  [what is and is not protected](docs/backend.md#what-is-and-is-not-protected) list the
-  details.
+  rate-limit joins, messages and wrong room codes, and cap hands per account, per
+  address and overall. A hand that costs more than 80 storage writes is charged as one
+  hand per 80 writes, rounded up, so the global cap of 1,100 hands a day keeps the
+  tables under the free plan's 100,000 Durable Object writes a day. A test measures one
+  player against bots at 59 writes a hand for Tiến lên and 21 for six-seat Poker
+  ([abuse limits](docs/online-tables.md#abuse-limits),
+  [what is and is not protected](docs/backend.md#what-is-and-is-not-protected)).
 - **A browser harness with deterministic runs.** `tools/harness` drives the lobby and
   every game in headless Chromium at four main viewports, plus three landscape edge
   cases, with keyboard, mouse and touch. URL hooks (`?game=`, `?seed=`, `?step=`) make
   each run repeat exactly. The harness fails any tap target under 44 CSS px. It writes
   every screenshot, grouped by viewport, to one HTML report. An online pass runs the
   same checks against a local `wrangler dev` and sits two browser pages at one table.
-- **A wasm size budget.** The build fails if the game's wasm grows past 1,000,000
-  bytes (`WASM_BUDGET_BYTES` in `scripts/check.sh`). The live wasm was 920,767 bytes
-  on 2026-11-29.
 - **Supply chain and secrets.** One step (`scripts/security.sh`) runs RustSec
   advisories through cargo-deny, `npm audit` on every lockfile, a lockfile check, an
   allow-list of script origins and gitleaks over the tree and history. The tools are
-  pinned and checksum-verified. Any finding fails the build before deploy
-  ([docs/security.md](docs/security.md)).
-- **CI/CD with a live check.** Jenkins runs the same stages as `scripts/check.sh`. On
-  `main` it deploys `dist/` to Cloudflare Pages, then checks that both production URLs
-  serve the exact wasm it just built. It reports the result to GitHub as a commit
-  status.
+  pinned and checksum-verified. A failing check fails the build before deploy: for
+  example, a RustSec advisory not reviewed in `deny.toml`, or a high or critical
+  advisory in production npm dependencies ([docs/security.md](docs/security.md)).
+- **CI/CD with a live check.** Jenkins runs the stages of `scripts/check.sh`, including
+  a wasm size budget (the build fails above 1,000,000 bytes; the live wasm was 920,767
+  bytes on 2026-11-29). On `main` it deploys `dist/` to Cloudflare Pages, checks that
+  both production URLs serve the exact wasm it just built, and reports the result to
+  GitHub as a commit status.
 
 ## Quality
 
 ### Tests
 
-Counts from `origin/main` at `ca86e9a`, run on 2026-11-29:
+Counts at commit [`ca86e9a`](https://github.com/KaneNguyen03/retro-wasm-arcade/commit/ca86e9a), run on 2026-11-29:
 
 | Suite | Command | Result |
 | --- | --- | --- |
 | Rust workspace (game, `cards`, `cards-wasm`) | `cargo test --workspace` | 241 passed, 0 failed (166 game, 70 `cards`, 5 `cards-wasm`) |
-| Server (Worker, Durable Objects, D1 in Miniflare) | `cd server && npm test` | 192 passed in 14 files, 0 failed |
+| Server (Worker, Durable Objects, D1 in Miniflare) | `scripts/check.sh --only server` | 192 passed in 14 files, 0 failed |
 
 `scripts/check.sh` runs the full gate: clippy, guardrails, the security step, both test
 suites, the release build with its size budget, the browser check at every viewport
-and the online check. Jenkins runs the same steps as stages on every push.
+and the online check. Jenkins polls `main` every five minutes and runs the same gate on
+each new commit; branches are checked locally before a pull request is opened.
 
 ### How the code is written and reviewed
 
-AI coding agents (Claude Code) write the code, and the owner directs and reviews every
-change. Each pull request goes through these steps before the owner merges it:
+AI coding agents (Claude Code) write the code, the tests and the docs, this README
+included. The owner sets the goals and priorities, plays the builds and gives feedback.
+A coordinating agent, the owner's project bot, runs each change through these steps:
 
-1. The agent works on a branch and runs `scripts/check.sh` until it passes. It then
-   looks at the harness report for every screen it changed, at all four sizes.
-2. A separate agent session does an independent code review.
-3. Any change to the server, accounts, points, coins or CI also gets an independent
-   security review ([process](docs/security.md)). Critical and high findings block
+1. It dispatches the work to a coding agent, which works on a branch and runs
+   `scripts/check.sh`, including the browser harness, until it passes.
+2. A separate agent session, started only for the review, reviews the code of every
+   pull request.
+3. Any change to the server, accounts, points, coins or tables also gets an independent
+   AI security review ([process](docs/security.md)). Critical and high findings block
    the merge.
-4. The owner play-tests the change before merging.
+4. The coordinating agent looks at the screenshots in the harness report and then
+   merges to `main` itself, under the owner's standing process, without waiting for
+   the owner.
+5. The owner and a small group of friends play-test the live site and report bugs.
+
+Review reports and their fixes are recorded in the pull requests' descriptions,
+comments and commits, not always as GitHub reviews; for example
+[#14](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/14),
+[#17](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/17) and
+[#20](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/20).
 
 [AGENTS.md](AGENTS.md) and the skills in `.claude/skills/` hold the agents' working
 rules and procedures (verify a change, fix a bug, add a game, security review).
@@ -187,8 +224,13 @@ rustup target add wasm32-unknown-unknown
 cargo install trunk --locked
 trunk serve --open           # dev server; the wasm is always a release build
 cargo test --workspace       # native tests, a few seconds once built
-scripts/check.sh --quick     # the full gate, browser check at desktop size only
+scripts/check.sh --quick --skip-missing  # the gate at desktop size; steps whose tools are missing show SKIPPED
 ```
+
+The full gate also needs Node.js 20 or newer, Chromium for the browser and online
+checks (`(cd tools/harness && npm ci && npx playwright install chromium)`), clippy, and
+cargo-deny and gitleaks (`scripts/install-security-tools.sh`); see
+[docs/build-and-deploy.md](docs/build-and-deploy.md#check-everything).
 
 `cargo` must come from rustup, because Homebrew's `rust` has no wasm32 standard
 library. To run the server locally, see
@@ -212,7 +254,8 @@ deploying to Pages and the Jenkins setup.
 
 ## Roadmap
 
-- More Vietnamese card games: Phỏm, Mậu binh, Xì dách; also Solitaire.
+- More card games on the shared rules crate `crates/cards`: Phỏm, Mậu binh, Xì dách
+  and Solitaire ([plan](docs/cards.md)).
 - A new lobby.
 
 ## Credits
@@ -227,4 +270,4 @@ deploying to Pages and the Jenkins setup.
 
 ## Licence
 
-[MIT](LICENSE). The fonts in `assets/fonts/` keep their own SIL Open Font Licence.
+[MIT](LICENSE). The fonts in `assets/fonts/` keep their own licence, the SIL Open Font License 1.1.

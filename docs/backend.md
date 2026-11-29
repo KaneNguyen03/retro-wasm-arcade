@@ -7,11 +7,10 @@ with a D1 database); the game's side is `src/online.rs` and
 why, the client, local development, provisioning and deploy, the free-plan
 budget, and how the online card game (Tiến lên) will build on it.
 
-**Status:** built and tested locally only. Nothing is deployed and nothing
-was created on the Cloudflare account. `server/wrangler.toml` has a
-placeholder D1 database id, and `web/arcade_net.js` names no server, so the
-live site behaves exactly as before until the owner provisions, deploys and
-sets the URL (see [Provisioning and deploy](#provisioning-and-deploy)).
+**Status:** deployed by the owner; the client's `API_BASE` in
+`web/arcade_net.js` points at the production Worker. With `API_BASE` empty
+the arcade keeps points on the device (see
+[Provisioning and deploy](#provisioning-and-deploy)).
 
 ## What is and is not protected
 

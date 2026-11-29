@@ -49,7 +49,7 @@ elif "${WRANGLER[@]}" whoami 2>&1 | grep -q "not authenticated"; then
 fi
 
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
-  # A Homebrew rustup keeps its shims out of PATH; see README "Requirements".
+  # A Homebrew rustup keeps its shims out of PATH; see docs/build-and-deploy.md "Requirements".
   if command -v brew >/dev/null 2>&1 && rustup_prefix="$(brew --prefix rustup 2>/dev/null)" \
     && [[ -d "$rustup_prefix/bin" ]]; then
     export PATH="$rustup_prefix/bin:$PATH"

@@ -1,5 +1,5 @@
 // Lint, test, build, browser-check and deploy the arcade to Cloudflare Pages.
-// Setup is described in README.md, "CI/CD with Jenkins".
+// Setup: docs/build-and-deploy.md, "CI/CD with Jenkins".
 
 // Report the build to GitHub as a commit status on the commit it built
 // (context "jenkins/retro-wasm-arcade"), so a failed build shows on the

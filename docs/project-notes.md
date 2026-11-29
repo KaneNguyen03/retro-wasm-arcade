@@ -3,7 +3,7 @@
 Background that is not obvious from the code: build quirks, the deploy path,
 and what had and had not been verified when the art pass was merged
 (2026-11-27). For what `scripts/check.sh` verifies now, see
-`tools/harness/README.md`. `AGENTS.md` is the entry point; `README.md` has the full build,
+`tools/harness/README.md`. `AGENTS.md` is the entry point; `docs/build-and-deploy.md` has the full build,
 deploy and Jenkins instructions.
 
 ## Build facts that cost time to find
@@ -15,7 +15,7 @@ deploy and Jenkins instructions.
 - The release profile uses `opt-level = "s"` (Cargo.toml): 707,574 bytes against 888,844 at `opt-level = 3`, measured 2026-11-27 on the lobby UI branch, with the same browser results (50 of 50) and frame times within the run-to-run noise of the software renderer, and the scripted players reaching the same endings in similar frame counts. Not measured on a real GPU.
 - The fonts are files: `web/index.html` copies `assets/fonts/` (with the licences) to `dist/fonts/`, and `common::load_font` fetches both before the first frame (a failed fetch leaves macroquad's built-in font). Until 2026-11-29 they were `include_bytes!`'d; as files the wasm is 46 KB smaller and the browser caches them apart from the code.
 - The size budget (`scripts/check.sh`) is on the gzip -9 size, close to what Pages sends: `WASM_GZIP_BUDGET_BYTES` 420,000, with a raw ceiling `WASM_BUDGET_BYTES` of 1,000,000. Set on 2026-11-29 at the owner's request: 345,050 compressed, 847,529 raw after the fonts moved out.
-- On the owner's Mac, Homebrew's `cargo` has no wasm32 std library, so rustup's shims must come first: `export PATH="$(brew --prefix rustup)/bin:$PATH"`. On a normal rustup install (for example Linux) this is not needed; just `rustup target add wasm32-unknown-unknown` and install trunk.
+- On macOS with Homebrew, Homebrew's `cargo` has no wasm32 std library, so rustup's shims must come first: `export PATH="$(brew --prefix rustup)/bin:$PATH"`. On a normal rustup install (for example Linux) this is not needed; just `rustup target add wasm32-unknown-unknown` and install trunk.
 - macroquad 0.4.16 quirks worked around in the code: `Camera2D::from_display_rect` draws upside down (the camera is built by hand), and growing the font atlas mid-frame deletes the texture (glyph sizes are rasterised at frame start, see `prepare_fonts`).
 - Trunk leaves an empty `dist/.trunk-lock` that gets published as a 0-byte file; harmless.
 
@@ -38,7 +38,7 @@ Full `scripts/check.sh` on 2026-11-27, branch `KaneNguyen03/arcade-new-ui`, head
 Not verified: real phones and tablets, iOS Safari (the nickname `prompt`, safe-area insets on a real notch, audio), any browser but Chromium, a real GPU, how scrolling and the fling feel under a finger, reduced motion as seen by a person (only its stored setting is checked), and the sound.
 
 ## In progress (check git log and branches before assuming)
-- Jenkins on the owner's Mac (localhost, polling GitHub every 5 minutes); merges to `main` wait until it runs green.
+- Jenkins (self-hosted, localhost only, polling GitHub every 5 minutes); merges to `main` wait until it runs green.
 - No human has looked at the new art and tuned it yet.
 
 ## macroquad patch (2026-11-28)
