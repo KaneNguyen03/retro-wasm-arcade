@@ -35,11 +35,15 @@ pub struct Settings {
     pub red_felt: bool,
     /// Diamonds blue and clubs green (classic style).
     pub four_colour: bool,
+    /// Poker: turn the player's hole cards over as soon as they land,
+    /// instead of waiting for a tap or a squeeze.
+    pub auto_flip: bool,
 }
 
 const NEON_KEY: &str = "cards.neon";
 const FELT_KEY: &str = "cards.red_felt";
 const FOUR_KEY: &str = "cards.four";
+const FLIP_KEY: &str = "cards.auto_flip";
 
 thread_local! {
     static SETTINGS: Cell<Option<Settings>> = const { Cell::new(None) };
@@ -61,6 +65,7 @@ pub fn settings() -> Settings {
             neon: pick(NEON_KEY, "cards"),
             red_felt: pick(FELT_KEY, "felt"),
             four_colour: pick(FOUR_KEY, "four"),
+            auto_flip: pick(FLIP_KEY, "flip"),
         };
         s.set(Some(v));
         v
@@ -73,6 +78,7 @@ pub fn set(v: Settings) {
     store_set(NEON_KEY, v.neon as i32);
     store_set(FELT_KEY, v.red_felt as i32);
     store_set(FOUR_KEY, v.four_colour as i32);
+    store_set(FLIP_KEY, v.auto_flip as i32);
 }
 
 /// True when the classic cards and table are drawn.
@@ -132,6 +138,40 @@ pub fn flip(c: Vec2, w: f32, card: Card, k: f32, look: Look, t: f32) {
     } else {
         face(c, w, card, Look { squeeze: k * 2.0 - 1.0, ..look }, t);
     }
+}
+
+/// A card squeezed open from its bottom edge: `k` 0 still face down, 1 open.
+/// The back is lifted from the bottom, so the turned corner index shows
+/// first, as when a player peeks at a hole card.
+pub fn peek(c: Vec2, w: f32, card: Card, k: f32, t: f32) {
+    let k = k.clamp(0.0, 1.0);
+    if k > 0.0 {
+        face(c, w, card, PLAIN, t);
+    }
+    if k < 1.0 {
+        // The back hinges at the top edge and shortens towards it.
+        let h = w * 92.0 / 64.0;
+        let top = c.y - h / 2.0;
+        let sy = 1.0 - k;
+        let fold = vec2(c.x, top + h * sy / 2.0);
+        let f = Frame::stretched(fold, 0.0, w / 64.0, w / 64.0 * sy);
+        if settings().neon {
+            neon_back(&f, 1.0);
+        } else {
+            classic_back(&f, 1.0);
+        }
+        if k > 0.02 {
+            // The lifted edge catches the light.
+            crate::art::rect(c.x - w / 2.0 + 2.0, top + h * sy - 1.5, w - 4.0, 3.0, alpha(pal::WHITE, 0.55));
+        }
+    }
+}
+
+/// Where a dealt or played card is after `k` (0 to 1) of its flight from
+/// `from` to `to`: eased, along a short arc `lift` high.
+pub fn flight(from: Vec2, to: Vec2, k: f32, lift: f32) -> Vec2 {
+    let k = k.clamp(0.0, 1.0);
+    from.lerp(to, crate::art::ease_out(k)) - vec2(0.0, lift * (k * PI).sin())
 }
 
 /// The colour a suit is printed in.
@@ -354,8 +394,13 @@ fn back_squeezed(c: Vec2, w: f32, angle: f32, squeeze: f32, a: f32) {
     let k = w / 64.0;
     let f = Frame::stretched(c, angle, k * squeeze.max(0.02), k);
     if settings().neon {
-        return neon_back(&f, a);
+        neon_back(&f, a)
+    } else {
+        classic_back(&f, a)
     }
+}
+
+fn classic_back(f: &Frame, a: f32) {
     let fade = |col: Color| alpha(col, col.a * a);
     f.rrect(-31.5, -44.5, 64.0, 92.5, 7.5, fade(alpha(SHADOW, 0.3)));
     f.rrect(-32.0, -46.0, 64.0, 92.0, 7.0, fade(EDGE));

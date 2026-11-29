@@ -19,6 +19,25 @@ pub const MAX_BETS_PER_ROUND: u8 = 4;
 #[path = "poker_tests.rs"]
 mod tests;
 
+/// The five of `cards` (five to seven) that make its best hand, for
+/// showing which cards won. The first best subset in card order.
+pub fn best_five(cards: CardSet) -> CardSet {
+    let all: alloc::vec::Vec<crate::Card> = cards.iter().collect();
+    let n = all.len();
+    let mut best = (0, CardSet::EMPTY);
+    for skip in 0u32..(1 << n) {
+        if (n as u32).saturating_sub(skip.count_ones()) != 5 {
+            continue;
+        }
+        let five = CardSet::of(&all.iter().enumerate().filter(|(i, _)| skip & (1 << i) == 0).map(|(_, &c)| c).collect::<alloc::vec::Vec<_>>());
+        let r = rank(five);
+        if r > best.0 || best.1.is_empty() {
+            best = (r, five);
+        }
+    }
+    best.1
+}
+
 /// Strength in lexicographic order: category then five rank kickers.
 /// Accepts five to seven distinct cards; suits never break a tie.
 pub fn rank(cards: CardSet) -> u32 {

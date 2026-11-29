@@ -166,3 +166,13 @@ fn a_short_all_in_does_not_use_up_a_bet_of_the_cap() {
     // That was the fourth full bet: now only calls.
     assert!(!t.can_raise(1));
 }
+
+#[test]
+fn best_five_keeps_the_cards_that_make_the_hand() {
+    let cards = CardSet::parse("Ah Kh Qh Jh Th 2c 3d").unwrap();
+    assert_eq!(best_five(cards), CardSet::parse("Ah Kh Qh Jh Th").unwrap());
+    let pair = CardSet::parse("9s 9d 2c 4h 7s Kd Qc").unwrap();
+    let five = best_five(pair);
+    assert_eq!(five.len(), 5);
+    assert_eq!(rank(five), rank(pair));
+}

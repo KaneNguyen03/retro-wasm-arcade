@@ -132,6 +132,17 @@ strings! {
     MusicNeedsSound => "Needs sound effects on", "Cần bật hiệu ứng âm thanh";
     English => "English", "English";
     Vietnamese => "Tiếng Việt", "Tiếng Việt";
+    PkPeekHint => "Drag up to peek, tap to turn", "Vuốt lên để hé, chạm để lật";
+    AutoFlip => "Turn my cards at once", "Tự lật bài của tôi";
+    PkHigh => "High card", "Mậu thầu";
+    PkPair => "Pair of {}", "Đôi {}";
+    PkTwoPair => "Two pair", "Hai đôi";
+    PkTrips => "Three {}s", "Sám {}";
+    PkStraight => "Straight", "Sảnh";
+    PkFlush => "Flush", "Thùng";
+    PkFullHouse => "Full house", "Cù lũ";
+    PkQuads => "Four {}s", "Tứ quý {}";
+    PkStraightFlush => "Straight flush", "Thùng phá sảnh";
     TlSort => "SORT", "Xếp";
     CardStyle => "Cards", "Lá bài";
     CardsClassic => "Classic", "Cổ điển";

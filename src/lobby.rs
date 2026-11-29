@@ -192,9 +192,9 @@ const AUTO_KEY: &str = "tl.auto";
 pub fn auto_finish_on() -> bool {
     store_get(AUTO_KEY) != 2
 }
-/// Sound, music, glow, motion, auto-finish, language, card style, felt
-/// and four-colour.
-const SETTINGS_ROWS: f32 = 9.0;
+/// Sound, music, glow, motion, auto-finish, language, card style, felt,
+/// four-colour and auto-flip.
+const SETTINGS_ROWS: f32 = 10.0;
 
 /// Reads the reduced-motion choice: the stored one, else the system's.
 pub fn init_motion() {
@@ -1133,6 +1133,19 @@ impl Lobby {
             cards.four_colour = !cards.four_colour;
             changed = true;
         }
+        art::rect(r.x, r.bottom() + 2.0, r.w, 1.0, alpha(ink::LINE, 0.7));
+        y += row_h;
+        // Poker: the player's own cards turn over by themselves.
+        let r = Rect::new(left, y, right - left, row_h - 6.0);
+        ui::draw_icon(Icon::Cards, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
+        ui::text_fit(tr(S::AutoFlip), r.x + 44.0, r.center().y + 6.0, 18.0, r.w - 44.0 - 70.0, pal::WHITE);
+        if visible(r) {
+            harness::target("cards_flip", r, cx.ui.scale);
+        }
+        if ui::switch(&t, r, cards.auto_flip, pal::CYAN, true) {
+            cards.auto_flip = !cards.auto_flip;
+            changed = true;
+        }
         if changed {
             deck::set(cards);
             sound::play(Sfx::Select);
@@ -1152,7 +1165,7 @@ impl Lobby {
 
 /// The settings sheet at rest: the panel, whether it rises from the bottom
 /// (phones held upright) rather than sitting in the middle, the row height,
-/// and the region under the title where the rows scroll. Nine rows of 60,
+/// and the region under the title where the rows scroll. Ten rows of 60,
 /// closer together on a short window, within the safe area; on a window too
 /// short even for rows of 50 (a phone on its side under the browser's bar)
 /// the rows scroll inside the region.

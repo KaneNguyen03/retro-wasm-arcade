@@ -85,10 +85,12 @@ fn room_rects(portrait: bool) -> [Rect; ROOM_CARDS] {
 // --- Timing ----------------------------------------------------------------
 
 /// Between two dealt cards, and the flight of one.
-const DEAL_STEP: f32 = 0.032;
+const DEAL_STEP: f32 = 0.02;
 const FLY: f32 = 0.3;
 /// How long the deal lasts, the last card's flight included.
-const DEAL_TIME: f32 = DEAL_STEP * 52.0 + FLY;
+const DEAL_TIME: f32 = DEAL_STEP * 52.0 + FLY + TURN;
+/// A dealt card of the player's turning face up once it has landed.
+const TURN: f32 = 0.18;
 /// A bot's pause before it passes, and before it plays.
 const THINK_PASS: f32 = 0.4;
 const THINK: f32 = 0.62;
@@ -1263,16 +1265,17 @@ impl TienLen {
         for (i, &card) in hand.iter().enumerate() {
             let up = self.lifted[card.0 as usize];
             let mut p = slots[i] - vec2(0.0, g.card_w * LIFT * up);
-            let mut a = 1.0;
+            let mut turned = 1.0;
             if deal {
-                // The player gets every fourth card of the deal.
+                // The player gets every fourth card of the deal: it flies
+                // face down, lands, then turns face up.
                 let arrive = (deal_order(card, self.runs) * 4) as f32 * DEAL_STEP;
                 let k = (self.phase_age - arrive) / FLY;
                 if k <= 0.0 {
                     continue;
                 }
-                p = g.pile.lerp(p, ease_out(k.min(1.0)));
-                a = k.min(1.0);
+                p = deck::flight(g.pile, p, k, 36.0);
+                turned = (k - 1.0) * FLY / TURN;
             }
             if !calm() && self.selected.contains(card) && self.wobble > 0.0 {
                 p.x += (self.wobble * 70.0).sin() * 9.0 * self.wobble;
@@ -1288,10 +1291,9 @@ impl TienLen {
                 dim: if mine && !self.playable.contains(card) && !self.selected.contains(card) { 0.6 } else { 0.0 },
                 mark: required == Some(card),
                 cursor: self.keyboard && self.cursor == i && self.phase == Phase::Play,
-                alpha: a,
                 ..PLAIN
             };
-            deck::face(p, g.card_w, card, look, t);
+            deck::flip(p, g.card_w, card, turned, look, t);
             if let Some(k) = bomb {
                 let (w, h) = (g.card_w, g.card_w * CARD_RATIO);
                 let e = 3.0;
@@ -1322,7 +1324,7 @@ impl TienLen {
             if seat == 0 || u <= 0.0 || u >= 1.0 {
                 continue;
             }
-            let p = g.pile.lerp(g.fan[seat], ease_out(u));
+            let p = deck::flight(g.pile, g.fan[seat], u, 30.0);
             deck::back(p, mix_f(g.pile_w, g.back_w, u), u * 6.0);
         }
     }
@@ -1634,6 +1636,9 @@ impl ArcadeGame for TienLen {
             }
             Phase::Rooms => self.rooms_input(input),
             Phase::Deal => {
+                if calm() {
+                    self.phase_age = self.phase_age.max(DEAL_TIME);
+                }
                 // A soft tick as each of the player's cards lands.
                 let landed = |age: f32| ((age - FLY) / DEAL_STEP).floor() as i32 / 4;
                 if landed(self.phase_age) > landed(self.phase_age - dt) && self.phase_age < DEAL_TIME {

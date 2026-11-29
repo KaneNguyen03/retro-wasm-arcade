@@ -136,6 +136,16 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
     plate
 }
 
+/// A poker hand's name from five to seven cards ("Pair of K", "Đôi K"):
+/// drawn from the player's own cards and the board only.
+pub fn hand_name(cards: cards::CardSet) -> String {
+    use crate::i18n::{tr, S};
+    let r = cards::poker::rank(cards);
+    let high = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"][((r >> 16) & 15).clamp(2, 14) as usize - 2];
+    let s = [S::PkHigh, S::PkPair, S::PkTwoPair, S::PkTrips, S::PkStraight, S::PkFlush, S::PkFullHouse, S::PkQuads, S::PkStraightFlush][(r >> 20).min(8) as usize];
+    tr(s).replace("{}", high)
+}
+
 /// The dealer button: a plain disc with a D.
 pub fn dealer_mark(c: Vec2) {
     art::disc(c + vec2(0.0, 1.5), 11.0, alpha(hex(0x000000), 0.5));
@@ -250,3 +260,17 @@ pub fn human(c: Vec2, r: f32, col: Color, name: &str, t: f32, lit: bool, here: b
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hand_names_say_the_hand_and_its_rank() {
+        let name = |s: &str| hand_name(cards::CardSet::parse(s).unwrap());
+        assert_eq!(name("Kh Kd 2c 7s 9h"), "Pair of K");
+        assert_eq!(name("Ah Kh Qh Jh Th 2c"), "Straight flush");
+        assert_eq!(name("9s 9d 9h 4c 4d"), "Full house");
+        assert_eq!(name("2c 3d 4h 5s 6c Kd"), "Straight");
+    }
+}

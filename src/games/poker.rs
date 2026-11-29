@@ -1,5 +1,5 @@
 //! Original neon Hold'em practice table, offline or in the shared online rooms.
-use crate::cards_art::{self as deck, PLAIN};
+use crate::cards_art::{self as deck, Look, PLAIN};
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::{
     art::{self, hex},
@@ -171,7 +171,24 @@ pub struct Poker {
     /// When the hand's end (and the shown cards) came.
     over_at: f32,
     was_over: bool,
+    /// How far the player has squeezed their hole cards open (0 to 1), and
+    /// the press doing it: where it started and the squeeze then.
+    peek: f32,
+    peek_drag: Option<(Vec2, f32)>,
+    /// Each seat's bet as last seen and when it last grew (it slides out).
+    bets_seen: [u32; 6],
+    bet_at: [f32; 6],
+    /// Bets gathered into the pot at the end of a round, and when.
+    swept: ([u32; 6], f32),
+    /// Stacks with bets at the start of the hand, to find who won.
+    start_stacks: [u32; 6],
+    /// The board in the order it was dealt (flop, turn, river).
+    board_order: Vec<Card>,
 }
+
+/// The deal: between two cards, and the flight of one.
+const DEAL_GAP: f32 = 0.09;
+const DEAL_FLY: f32 = 0.26;
 impl Default for Poker {
     fn default() -> Self {
         Self::new()
@@ -210,6 +227,13 @@ impl Poker {
             hole_at: 0.0,
             over_at: 0.0,
             was_over: false,
+            peek: 0.0,
+            peek_drag: None,
+            bets_seen: [0; 6],
+            bet_at: [0.0; 6],
+            swept: ([0; 6], -9.0),
+            start_stacks: [0; 6],
+            board_order: Vec::new(),
         }
     }
     fn size(&self) -> Vec2 {
@@ -282,6 +306,9 @@ impl Poker {
         if n < self.board_seen {
             self.board_seen = 0;
         }
+        self.board_order.retain(|&c| v.board.contains(c));
+        let new: Vec<Card> = v.board.iter().filter(|c| !self.board_order.contains(c)).collect();
+        self.board_order.extend(new);
         if n > self.board_seen {
             self.board_from = self.board_seen;
             self.board_seen = n;
@@ -291,12 +318,98 @@ impl Poker {
         if v.mine != self.hole_seen {
             self.hole_seen = v.mine;
             self.hole_at = self.clock;
+            self.peek = 0.0;
+            self.peek_drag = None;
+            self.bets_seen = [0; 6];
+            for (i, s) in self.start_stacks.iter_mut().enumerate() {
+                *s = v.stacks.get(i).copied().unwrap_or(0) + v.bets.get(i).copied().unwrap_or(0);
+            }
+        }
+        // Bets slide out when they grow, and into the pot when a round ends.
+        let total: u32 = v.bets.iter().sum();
+        if total < self.bets_seen.iter().sum() {
+            self.swept = (self.bets_seen, self.clock);
+        }
+        for (i, &b) in v.bets.iter().enumerate().take(6) {
+            if b > self.bets_seen[i] {
+                self.bet_at[i] = self.clock;
+            }
+            self.bets_seen[i] = b;
         }
         if v.over && !self.was_over {
             self.over_at = self.clock;
         }
         self.was_over = v.over;
     }
+    /// Seconds the deal of this hand takes (none under reduced motion).
+    fn deal_time(&self) -> f32 {
+        let n = self.view.as_ref().map_or(2, |v| v.stacks.len()) as f32;
+        if calm() {
+            0.0
+        } else {
+            2.0 * n * DEAL_GAP + DEAL_FLY
+        }
+    }
+
+    /// The player's hole cards: centre and card width.
+    fn hole(&self) -> (Vec2, f32) {
+        if self.portrait {
+            (vec2(PORT.x / 2.0, 520.0), 76.0)
+        } else {
+            (vec2(300.0, 356.0), 62.0)
+        }
+    }
+
+    /// Where a seat's cards and bets come from: its place at the table.
+    fn seat_at(&self, seat: usize) -> Vec2 {
+        let n = self.view.as_ref().map_or(2, |v| v.stacks.len()).max(2);
+        let k = (seat + n - self.me()) % n;
+        if k == 0 {
+            self.hole().0
+        } else {
+            seat_spots(self.portrait, n)[k - 1]
+        }
+    }
+
+    /// The bet marker in front of a seat.
+    fn marker(&self, seat: usize) -> Vec2 {
+        let (centre, _, _) = table_oval(self.portrait);
+        if (seat + 6 - self.me()) % self.view.as_ref().map_or(2, |v| v.stacks.len()).max(2) == 0 {
+            let (h, w) = self.hole();
+            return h + vec2(w + 28.0, -24.0);
+        }
+        self.seat_at(seat).lerp(centre, if self.portrait { 0.36 } else { 0.4 }) + vec2(0.0, 30.0)
+    }
+
+    /// The dealer's spot and the pot: over the board.
+    fn pot_at(&self) -> Vec2 {
+        if self.portrait {
+            vec2(PORT.x / 2.0, 264.0)
+        } else {
+            vec2(LAND.x / 2.0, 160.0)
+        }
+    }
+
+    /// Pressing on the face-down hole cards: a drag up squeezes them open,
+    /// a tap turns both over; letting go leaves them open.
+    fn peek_input(&mut self, input: &Input) {
+        let dealt = self.clock - self.hole_at >= self.deal_time();
+        let (c, w) = self.hole();
+        let area = Rect::new(c.x - w - 4.0, c.y - w * 0.75, 2.0 * w + 8.0, w * 1.5);
+        if input.pointer_pressed && dealt && self.peek < 1.0 && area.contains(input.pointer) {
+            self.peek_drag = Some((input.pointer, self.peek));
+        }
+        if let Some((from, k0)) = self.peek_drag {
+            if input.pointer_down {
+                self.peek = (k0 + (from.y - input.pointer.y) / (w * 1.7)).clamp(0.0, 1.0);
+            } else {
+                self.peek_drag = None;
+                self.peek = 1.0;
+                crate::sound::play_with(crate::sound::Sfx::Move, 0.5, 1.1);
+            }
+        }
+    }
+
     fn act(&mut self, mv: Move) {
         if !self.ready() {
             return;
@@ -758,19 +871,26 @@ fn panel(r: Rect, c: Color) {
 }
 /// A row of cards; from the `from`th on they turn over one after another,
 /// starting at clock time `at`.
-fn cards_row(hand: CardSet, center: Vec2, width: f32, clock: f32, from: usize, at: f32) {
+fn cards_row(hand: &[Card], center: Vec2, width: f32, clock: f32, from: usize, at: f32, lit: CardSet) {
     let count = hand.len();
-    for (i, c) in hand.iter().enumerate() {
+    for (i, &c) in hand.iter().enumerate() {
         let k = if i < from { 1.0 } else { (clock - at - (i - from) as f32 * 0.12) / 0.28 };
         deck::flip(
             center + vec2((i as f32 - (count as f32 - 1.0) / 2.0) * (width + 7.0), 0.0),
             width,
             c,
             k,
-            PLAIN,
+            Look { lit: lit.contains(c) as u8 as f32, ..PLAIN },
             clock,
         );
     }
+}
+
+/// Hole cards in poker order: the higher (ace high) on the right.
+fn by_rank(cards: CardSet) -> Vec<Card> {
+    let mut v: Vec<Card> = cards.iter().collect();
+    v.sort_by_key(|c| (c.rank().ace_high(), c.suit().index()));
+    v
 }
 
 /// The felt: centre and radii, per orientation.
@@ -817,6 +937,7 @@ impl Poker {
         let me = self.me();
         let spots = seat_spots(p, n);
         let online = self.net.is_some();
+        let win = self.winning_cards();
         for (k, &spot) in spots.iter().enumerate() {
             let seat = (me + k + 1) % n;
             let v = self.view.as_ref();
@@ -835,13 +956,18 @@ impl Poker {
             let k = if p { 1.0 } else { 1.25 };
             table_ui::seat(&table_ui::Seat { pos: spot, r: 22.0, accent: col, face, name, tag, turn, timer, out: folded, dealer: v.is_some_and(|v| v.button as usize == seat), text: k, field_w: sz.x }, t);
             if let Some(v) = v {
-                // The bet in front of the seat, towards the middle.
-                if v.bets[seat] > 0 && !v.over {
-                    let b = spot.lerp(centre, if p { 0.36 } else { 0.4 }) + vec2(0.0, 30.0);
-                    table_ui::chip(b, v.bets[seat], if p { 1.0 } else { 1.3 });
-                }
                 if v.over && !v.shown[seat].is_empty() {
-                    cards_row(v.shown[seat], spot + vec2(0.0, if p { -6.0 } else { -4.0 }), 36.0, t, 0, self.over_at);
+                    let at = spot + vec2(0.0, if p { -6.0 } else { -4.0 });
+                    cards_row(&by_rank(v.shown[seat]), at, 36.0, t, 0, self.over_at, win);
+                    let name = table_ui::hand_name(v.shown[seat].union(v.board));
+                    let w = text_width(&name, 12.0) * k + 14.0;
+                    art::rrect(Rect::new(at.x - w / 2.0, at.y - 46.0, w, 20.0), 10.0, alpha(hex(0x000000), 0.65));
+                    in_face_of(&name, || text(&name, at.x, at.y - 31.0, 12.0, AMBER));
+                } else if !folded && self.dealt(seat, 1) {
+                    // Their two cards, face down, until a showdown.
+                    for j in 0..2 {
+                        deck::back(spot + vec2(22.0 + j as f32 * 9.0, 8.0), 24.0, -0.2 + j as f32 * 0.3);
+                    }
                 }
             }
         }
@@ -864,12 +990,32 @@ impl Poker {
                 art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 6.0, alpha(hex(0x000000), 0.2));
             }
         } else {
-            cards_row(v.board, vec2(sz.x / 2.0, by), bw, t, self.board_from, self.board_at);
+            cards_row(&self.board_order, vec2(sz.x / 2.0, by), bw, t, self.board_from, self.board_at, win);
         }
         // The player's cards, large, and their stack and bet.
         let i = me.min(v.stacks.len() - 1);
-        let (hx, hy, hw) = if p { (sz.x / 2.0, 520.0, 76.0) } else { (300.0, 356.0, 62.0) };
-        cards_row(v.mine, vec2(hx, hy), hw, t, 0, self.hole_at);
+        let ((hc, hw), (hx, hy)) = (self.hole(), (self.hole().0.x, self.hole().0.y));
+        let open = if v.over || deck::settings().auto_flip { 1.0 } else { self.peek };
+        for (j, &c) in by_rank(v.mine).iter().enumerate() {
+            if !self.dealt(i, j) {
+                continue;
+            }
+            let at = hc + vec2((j as f32 - 0.5) * (hw + 7.0), 0.0);
+            if deck::settings().auto_flip && !v.over {
+                let landed = self.hole_at + self.deal_time();
+                deck::flip(at, hw, c, (t - landed) / 0.2 - j as f32 * 0.4, Look { lit: win.contains(c) as u8 as f32, ..PLAIN }, t);
+            } else if open >= 1.0 {
+                deck::face(at, hw, c, Look { lit: win.contains(c) as u8 as f32, dim: v.folded[i] as u8 as f32 * 0.5, ..PLAIN }, t);
+            } else {
+                deck::peek(at, hw, c, open, t);
+            }
+        }
+        if open < 1.0 && !v.folded[i] && self.dealt(i, 1) {
+            let s = tr(S::PkPeekHint);
+            let w = text_width(s, 13.0) * if p { 1.15 } else { 1.5 } + 18.0;
+            art::rrect(Rect::new(hx - w / 2.0, hy + hw * 0.72 - 30.0, w, 24.0), 12.0, alpha(hex(0x000000), 0.6));
+            text(s, hx, hy + hw * 0.72 - 13.0, 13.0, pal::WHITE);
+        }
         if v.folded[i] {
             text(tr(S::PkFolded), hx, hy + 6.0, 16.0, alpha(pal::WHITE, 0.9));
         }
@@ -878,9 +1024,14 @@ impl Poker {
         }
         let info_y = if p { hy + hw * 0.72 + 22.0 } else { hy - hw * 0.72 - 10.0 };
         label(format_args!("{}  {}", tr(S::You), v.stacks[i]), |s| text(s, hx, info_y, 14.0, pal::WHITE));
-        if v.bets[i] > 0 && !v.over {
-            table_ui::chip(vec2(hx + hw + 28.0, hy - 24.0), v.bets[i], if p { 1.0 } else { 1.3 });
+        // The player's hand by name, once the flop is out and the cards open.
+        if v.board.len() >= 3 && open >= 1.0 && !v.folded[i] {
+            let name = table_ui::hand_name(v.mine.union(v.board));
+            let y = if p { hy - hw * 0.72 - 14.0 } else { hy + hw * 0.72 + 22.0 };
+            in_face_of(&name, || text(&name, hx, y, 15.0, AMBER));
         }
+        self.draw_chips(v, t);
+        self.draw_deal(t);
         // Whose turn, or the end of the hand.
         let line_y = if p { by + bw * 0.72 + 26.0 } else { by + bw * 0.72 + 22.0 };
         let mut line = if v.over {
@@ -894,6 +1045,87 @@ impl Poker {
             let _ = write!(line, "  {:.0}s", nt.turn_left.ceil());
         }
         text(&line, sz.x / 2.0, line_y, 15.0, if self.ready() { TEAL } else { alpha(pal::WHITE, 0.8) });
+    }
+}
+
+impl Poker {
+    /// Whether the `j`th card (0 or 1) of `seat` has landed in this deal.
+    fn dealt(&self, seat: usize, j: usize) -> bool {
+        let v = match &self.view {
+            Some(v) => v,
+            None => return false,
+        };
+        let n = v.stacks.len().max(2);
+        let order = (seat + n - (v.button as usize + 1) % n) % n + j * n;
+        calm() || self.clock - self.hole_at >= order as f32 * DEAL_GAP + DEAL_FLY
+    }
+
+    /// Cards flying from the dealer to each seat, face down, two rounds.
+    fn draw_deal(&self, t: f32) {
+        let Some(v) = &self.view else { return };
+        let age = t - self.hole_at;
+        if age >= self.deal_time() {
+            return;
+        }
+        let n = v.stacks.len().max(2);
+        let (_, hw) = self.hole();
+        for k in 0..2 * n {
+            let seat = (v.button as usize + 1 + k) % n;
+            let u = (age - k as f32 * DEAL_GAP) / DEAL_FLY;
+            if (0.0..1.0).contains(&u) {
+                let mine = seat == self.me();
+                let to = self.seat_at(seat) + if mine { vec2(((k / n) as f32 - 0.5) * (hw + 7.0), 0.0) } else { vec2(22.0, 8.0) };
+                let w = if mine { hw } else { 24.0 };
+                deck::back(deck::flight(self.pot_at(), to, u, 40.0), 30.0 + (w - 30.0) * u, u * 5.0);
+            }
+        }
+    }
+
+    /// Bets sliding out to their markers, gathered into the pot at the end
+    /// of a round, and the pot sliding to the winner.
+    fn draw_chips(&self, v: &cards::poker::SeatView, t: f32) {
+        let k = if self.portrait { 1.0 } else { 1.3 };
+        let ease = |u: f32| if calm() { 1.0 } else { crate::art::ease_out(u.clamp(0.0, 1.0)) };
+        if !v.over {
+            for (s, &b) in v.bets.iter().enumerate() {
+                if b > 0 {
+                    let p = self.seat_at(s).lerp(self.marker(s), ease((t - self.bet_at[s]) / 0.3));
+                    table_ui::chip(p, b, k);
+                }
+            }
+        }
+        let u = (t - self.swept.1) / 0.4;
+        if (0.0..1.0).contains(&u) && !calm() {
+            for (s, &b) in self.swept.0.iter().enumerate() {
+                if b > 0 {
+                    table_ui::chip(self.marker(s).lerp(self.pot_at(), ease(u)), b, k);
+                }
+            }
+        }
+        if v.over {
+            if let Some((w, gain)) = self.winner() {
+                let u = (t - self.over_at - 0.3) / 0.5;
+                if u < 1.6 {
+                    table_ui::chip(self.pot_at().lerp(self.seat_at(w), ease(u)), gain, k);
+                }
+            }
+        }
+    }
+
+    /// The seat that won the most this hand, and how much, once it is over.
+    fn winner(&self) -> Option<(usize, u32)> {
+        let v = self.view.as_ref().filter(|v| v.over)?;
+        v.stacks.iter().enumerate().map(|(i, &s)| (i, s.saturating_sub(self.start_stacks[i]))).filter(|&(_, g)| g > 0).max_by_key(|&(_, g)| g)
+    }
+
+    /// At a showdown: the winner's best five cards (hole and board).
+    fn winning_cards(&self) -> CardSet {
+        let (Some(v), Some((w, _))) = (self.view.as_ref(), self.winner()) else { return CardSet::EMPTY };
+        let hole = if w == self.me() { v.mine } else { v.shown.get(w).copied().unwrap_or(CardSet::EMPTY) };
+        if hole.is_empty() || v.board.len() < 3 {
+            return CardSet::EMPTY;
+        }
+        cards::poker::best_five(hole.union(v.board))
     }
 }
 
@@ -946,7 +1178,13 @@ impl ArcadeGame for Poker {
         self.reaction = (self.reaction - dt).max(0.0);
         self.leave_armed = (self.leave_armed - dt).max(0.0);
         self.receive(dt);
+        let landed = |age: f32| ((age - DEAL_FLY) / DEAL_GAP).floor() as i32;
+        let age = self.clock - self.hole_at;
         self.watch_cards();
+        if self.screen == Screen::Table && age < self.deal_time() && landed(age) > landed(age - dt) {
+            crate::sound::play_with(crate::sound::Sfx::Move, 0.3, 1.5);
+        }
+        self.peek_input(input);
         if self.status != Status::Running {
             return;
         }
@@ -1166,6 +1404,9 @@ impl ArcadeGame for Poker {
                 ",\"street\":{},\"over\":{},\"mine\":{}",
                 v.street, v.over, v.mine.0
             );
+            let (h, _) = self.hole();
+            let sz = self.size();
+            let _ = write!(out, ",\"hole\":[{:.4},{:.4}],\"peek\":{:.2},\"dealing\":{}", h.x / sz.x, h.y / sz.y, self.peek, self.clock - self.hole_at < self.deal_time());
         }
         out.push('}');
     }
@@ -1174,6 +1415,24 @@ impl ArcadeGame for Poker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hole_cards_squeeze_open_with_a_drag_and_stay_open() {
+        let mut g = Poker::new();
+        g.layout(true);
+        g.click(Action::Easy);
+        for _ in 0..60 {
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        assert_eq!(g.peek, 0.0, "the hole cards land face down");
+        let (c, w) = g.hole();
+        let press = |p: Vec2, pressed: bool, down: bool| Input { pointer: p, pointer_pressed: pressed, pointer_down: down, ..Default::default() };
+        g.update(0.0, &press(c, true, true));
+        g.update(0.0, &press(c - vec2(0.0, w * 0.6), false, true));
+        assert!(g.peek > 0.2 && g.peek < 0.6, "half squeezed: {}", g.peek);
+        g.update(0.0, &press(c - vec2(0.0, w * 0.6), false, false));
+        assert_eq!(g.peek, 1.0, "letting go leaves them open");
+    }
+
     #[test]
     fn controls_fire_on_release_and_picker_bounds_hold() {
         let mut g = Poker::new();

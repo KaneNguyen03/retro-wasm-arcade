@@ -385,7 +385,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("the gear opens the settings sheet", open, "no sheet");
     // On a short window the rows scroll inside the sheet: every one must
     // come wholly into view, big enough and inside the window.
-    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "cards_classic", "cards_neon", "felt_green", "felt_red", "cards_four", "settings_close"];
+    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "cards_classic", "cards_neon", "felt_green", "felt_red", "cards_four", "cards_flip", "settings_close"];
     const unreachable = [];
     const problems = new Set();
     for (const name of rows) {
@@ -553,10 +553,40 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         let p = JSON.parse((await d.state()).probe);
         const b = id === "tien_len" ? p.rooms[0] : p.buttons.Easy;
         await d.point(b[0], b[1], 1);
+        if (style === "classic") {
+          // Cards in the air: the deal, face down along an arc.
+          await d.frames(id === "poker" ? 8 : 16);
+          await shot("deal", `${id}, mid-deal`);
+        }
         await d.speed(16);
         await d.frames(5);
         await d.speed(1);
         await d.frames(12);
+        if (id === "poker" && style === "classic") {
+          // Squeeze the hole cards halfway open, photograph, let go.
+          const v = JSON.parse((await d.state()).probe);
+          const f = (await d.state()).targets.field;
+          const a = { x: f.x + f.w * v.hole[0], y: f.y + f.h * v.hole[1] };
+          const to = { x: a.x, y: a.y - f.h * (viewport.width < viewport.height ? 0.06 : 0.09) };
+          if (viewport.touch) {
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...a, id: 0 }] });
+            await d.frames(2);
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...to, id: 0 }] });
+          } else {
+            await page.mouse.move(a.x, a.y);
+            await page.mouse.down();
+            await d.frames(2);
+            await page.mouse.move(to.x, to.y, { steps: 3 });
+          }
+          await d.frames(3);
+          const half = JSON.parse((await d.state()).probe).peek;
+          check("dragging up squeezes the hole cards part way", half > 0.05 && half < 1, `peek ${half}`);
+          await shot("peek", "poker, hole cards half squeezed");
+          if (viewport.touch) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          else await page.mouse.up();
+          await d.frames(2);
+          check("letting go leaves them open", JSON.parse((await d.state()).probe).peek === 1);
+        }
         check("hand started", JSON.parse((await d.state()).probe).phase !== "rooms");
         rec.frameMs = await d.frameTime(8);
         await shot("", `${id}, ${style} deck`);
