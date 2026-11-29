@@ -1374,7 +1374,7 @@ impl TienLen {
             let r = bubble_rect(p, reaction_text(id).map_or(52.0, |s| text_width(s, 16.0) + 26.0), 1.0, g.size.x);
             let _ = write!(out, "{}[{:.4},{:.4},{:.4},{:.4},{seat}]", if i > 0 { "," } else { "" }, r.x / g.size.x, r.y / g.size.y, r.w / g.size.x, r.h / g.size.y);
         }
-        out.push_str("]");
+        out.push(']');
         let _ = write!(out, ",\"rules\":{},\"rules_open\":{},\"rule_rows\":[", v.map_or(0, |v| v.rules), o.rules_open);
         for (i, r) in card_ui::option_rects(l.sheet, RULE_ROWS).iter().enumerate() {
             let (x, y) = frac(r.center());

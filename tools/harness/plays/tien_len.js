@@ -117,7 +117,7 @@ async function extra({ d, viewport, check, shot, open }) {
   p = probe(await d.state());
   check("a tap on any card of the bomb picks the whole bomb", p && picked(p) === "9c 9d 9h 9s" && p.legal_sel, p ? picked(p) : "no probe");
 
-  // 3. The player goes out on a 2 and two aces: the others are cóng, the
+  // 3. The player leads a pair of aces, its whole hand (auto-finish): the others are cóng, the
   // hand ends, every hand is shown with the settlement.
   await open({ tlrig: 3 });
   p = await ready((x) => x.phase === "over", 1500);
