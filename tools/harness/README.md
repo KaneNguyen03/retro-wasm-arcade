@@ -262,6 +262,15 @@ the `offline` screen. Report: `harness-out/online/index.html`. Google
 sign-in itself is not driven (it needs Google); its server side is tested
 with locally made keys in `server/test/google.test.ts`.
 
+The table part (`--table-only` runs it alone) also drives chat in a private
+Tiến lên room through the page's own text field (`#arcade-chat-input`,
+`page.fill` then Enter): a message across with its bubble at the sender's
+seat, a long one cut at 250, the host's CHAT OFF and ON, stickers and a
+tomato thrown at the other page's seat, and a muted player's message not
+shown. The Poker table sends one chat line across. Chat tap targets are in
+the probe (`chat_open`, `fun_open`, `seat_<n>`, `react_<k>`, `throw_<k>`, `sticker_<k>`, `mute`,
+`chat_send`, `chat_close`, `chat_toggle`).
+
 ## Files
 
 ```

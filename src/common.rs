@@ -51,6 +51,11 @@ pub fn view_scale() -> f32 {
     VIEW_SCALE.with(|s| s.get())
 }
 
+/// Where a point of the current view is on the screen (the hub's units).
+pub fn to_screen(p: Vec2) -> Vec2 {
+    VIEW_OFFSET.with(|o| o.get()) + p * view_scale()
+}
+
 /// Restricts drawing to `area` (in the current view's coordinates), or lifts
 /// the restriction with `None`.
 pub fn clip(area: Option<Rect>) {
@@ -283,12 +288,35 @@ fn font_of(face: usize) -> Option<&'static Font> {
 }
 
 thread_local! {
-    /// Letters beyond ASCII that every ready size of the fallback font holds,
-    /// and letters seen since that are added at the start of the next frame.
-    /// Only letters in use are rasterised: all of `EXTRA_CHARS` at every
-    /// size overflowed the atlas texture on a phone at 2x.
     static EXTRA_READY: RefCell<String> = const { RefCell::new(String::new()) };
-    static EXTRA_WANTED: RefCell<String> = const { RefCell::new(String::new()) };
+    static EXTRA_AT: RefCell<Letters> = RefCell::new(Letters::default());
+    static EXTRA_WANTED: RefCell<Vec<(u16, char)>> = const { RefCell::new(Vec::new()) };
+}
+
+#[derive(Default)]
+struct Letters(Vec<(u16, String)>);
+
+impl Letters {
+    fn has(&self, size: u16, c: char) -> bool {
+        self.0.iter().any(|(s, l)| *s == size && l.contains(c))
+    }
+    fn add(&mut self, size: u16, c: char) {
+        match self.0.iter_mut().find(|(s, _)| *s == size) {
+            Some((_, l)) if !l.contains(c) => l.push(c),
+            Some(_) => {}
+            None => self.0.push((size, c.to_string())),
+        }
+    }
+}
+
+fn letters_to_add(wanted: Vec<(u16, char)>, ready: &Letters) -> Vec<(u16, char)> {
+    let mut out: Vec<(u16, char)> = Vec::new();
+    for (size, c) in wanted {
+        if EXTRA_CHARS.contains(c) && !ready.has(size, c) && !out.contains(&(size, c)) {
+            out.push((size, c));
+        }
+    }
+    out
 }
 
 /// Makes the letters of `s` beyond ASCII ready before the first frame (the UI
@@ -304,10 +332,7 @@ pub fn preload_letters(s: &str) {
     });
 }
 
-/// Whether every letter of `s` is in the fallback font's atlas. If not, the
-/// missing ones are queued for the next frame and the text waits a frame:
-/// growing the atlas mid-frame would break text already drawn.
-fn letters_ready(face: usize, s: &str) -> bool {
+fn letters_ready(face: usize, s: &str, font_size: u16) -> bool {
     if face == 0 || s.is_ascii() {
         return true;
     }
@@ -315,11 +340,14 @@ fn letters_ready(face: usize, s: &str) -> bool {
         let ready = ready.borrow();
         let mut ok = true;
         for c in s.chars().filter(|c| !c.is_ascii() && !ready.contains(*c)) {
+            if EXTRA_AT.with(|a| a.borrow().has(font_size, c)) {
+                continue;
+            }
             ok = false;
             EXTRA_WANTED.with(|w| {
                 let mut w = w.borrow_mut();
-                if !w.contains(c) {
-                    w.push(c);
+                if !w.contains(&(font_size, c)) {
+                    w.push((font_size, c));
                 }
             });
         }
@@ -338,16 +366,14 @@ fn rasterise(face: usize, font_size: u16) {
 /// Rasterises the glyph sizes and letters requested during the previous
 /// frame. Call once per frame before drawing.
 pub fn prepare_fonts() {
-    // New letters for the fallback font, at every size it already holds.
-    let new: String = EXTRA_WANTED.with(|w| std::mem::take(&mut *w.borrow_mut()));
-    if !new.is_empty() {
-        let new: String = new.chars().filter(|&c| EXTRA_CHARS.contains(c)).collect();
-        FONT_SIZES.with(|sizes| {
-            for &size in &sizes.borrow()[1].ready {
-                measure_text(&new, font_of(1), size, 1.0);
-            }
-        });
-        preload_letters(&new);
+    let wanted = EXTRA_WANTED.with(|w| std::mem::take(&mut *w.borrow_mut()));
+    if !wanted.is_empty() {
+        let new = EXTRA_AT.with(|a| letters_to_add(wanted, &a.borrow()));
+        let ready = FONT_SIZES.with(|sizes| sizes.borrow()[1].ready.clone());
+        for (size, c) in new.into_iter().filter(|(size, _)| ready.contains(size)) {
+            measure_text(c.encode_utf8(&mut [0; 4]), font_of(1), size, 1.0);
+            EXTRA_AT.with(|a| a.borrow_mut().add(size, c));
+        }
     }
     FONT_SIZES.with(|sizes| {
         for (face, sizes) in sizes.borrow_mut().iter_mut().enumerate() {
@@ -400,21 +426,31 @@ fn text_params(face: usize, size: f32, raster: f32, color: Color) -> TextParams<
     }
 }
 
+/// Whether every letter of `s` is in the atlas at `size` (so `text_width`
+/// measures rather than guesses). Missing letters are queued for the next
+/// frame, as drawing would.
+pub fn text_ready(s: &str, size: f32) -> bool {
+    let f = face(s);
+    let p = text_params(f, size, size, pal::WHITE);
+    letters_ready(f, s, p.font_size)
+}
+
 pub fn text_width(s: &str, size: f32) -> f32 {
     let f = face(s);
-    if !letters_ready(f, s) {
+    let p = text_params(f, size, size, pal::WHITE);
+    if !letters_ready(f, s, p.font_size) {
         // A guess for the one frame until the letters are in.
         return s.chars().count() as f32 * size * TEXT_SCALE * 0.55;
     }
-    let p = text_params(f, size, size, pal::WHITE);
     measure_text(s, p.font, p.font_size, p.font_scale).width
 }
 
 /// Draws text with its baseline at `y`, starting at `x`.
 pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
     let f = face(s);
-    if letters_ready(f, s) {
-        draw_text_ex(s, x, y, text_params(f, size, size, color));
+    let p = text_params(f, size, size, color);
+    if letters_ready(f, s, p.font_size) {
+        draw_text_ex(s, x, y, p);
     }
 }
 
@@ -499,10 +535,10 @@ pub fn label<R>(args: std::fmt::Arguments, f: impl FnOnce(&str) -> R) -> R {
 /// Centred text drawn at `size` but rasterised for `rest`, its resting size.
 pub fn text_scaled(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
     let f = face(s);
-    if !letters_ready(f, s) {
+    let p = text_params(f, size, rest, color);
+    if !letters_ready(f, s, p.font_size) {
         return;
     }
-    let p = text_params(f, size, rest, color);
     let w = measure_text(s, p.font, p.font_size, p.font_scale).width;
     draw_text_ex(s, cx - w / 2.0, y, p);
 }
@@ -913,6 +949,15 @@ mod tests {
         let len = js[start..].find('"').expect("closing quote");
         assert_eq!(&js[start..start + len], NAME_LETTERS);
         assert!(js.contains(&format!("var MAX_CHARS = {NICKNAME_MAX};")));
+    }
+
+    #[test]
+    fn free_text_letters_are_added_once_and_only_at_the_size_drawn() {
+        let mut ready = Letters::default();
+        ready.add(16, 'ệ');
+        let add = letters_to_add(vec![(16, 'ệ'), (16, 'ầ'), (16, 'ầ'), (22, 'ệ'), (16, '你')], &ready);
+        assert_eq!(add, vec![(16, 'ầ'), (22, 'ệ')]);
+        assert!(ready.has(16, 'ệ') && !ready.has(22, 'ệ'));
     }
 
     #[test]

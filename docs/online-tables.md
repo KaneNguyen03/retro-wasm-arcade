@@ -365,13 +365,19 @@ CORS). A second connection for the same account closes the first (code
 | `{"t":"rules","rules":0..95}` | the host of a private Tiến lên room, between hands: the rule options; see "Rule options" |
 | `{"t":"again"}` | after a hand: play again (also sits you down again if your seat was given up) |
 | `{"t":"auto","on":true\|false}` | Tiến lên: auto-finish on or off for this connection (kept with the socket, never in storage: no write; the page sends its setting when it differs from `autoFinish`) |
-| `{"t":"react","id":0..7}` | a preset reaction: four drawn emotes, four short phrases. No free text: nothing to moderate |
+| `{"t":"react","id":0..7}` | a preset reaction: four drawn emotes, four short phrases |
+| `{"t":"chat","text":"…"}` | a private room only: a line of text, at most 250 characters ("Chat" below) |
+| `{"t":"chatcfg","on":bool}` | the host of a private room: chat on or off |
+| `{"t":"sticker","id":0..13}` | any table: a sticker at your seat ("Stickers and throwables" below) |
+| `{"t":"throw","item":0..6,"to":s}` | any table: throw something at seat `s` (a person or a bot, not yourself) |
+| `{"t":"funcfg","on":bool}` | the host of a private room: stickers and throwables on or off |
 | `{"t":"leave"}` | leave for good (during a hand a bot plays it out for you) |
 | `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room |
 | `{"t":"setup"}` | the host of a private room, on the results: back to the waiting room, to change the setup before START (charged as a setup change) |
 | `{"t":"ping"}` | keep-alive: answered `{"t":"pong"}`; counts toward the limits below like any message |
 
-At most 12 messages per 10 seconds per connection and 512 bytes each, and
+At most 12 messages per 10 seconds per connection and 1,100 characters each
+(room for a chat line of 250 characters with every one escaped), and
 at most 5 refused ones (more closes it, code 4008), one reaction per 2.5 s.
 Actions other than moves (play again, start, remove, leave) are also capped
 per table at 30 a minute, from all its sockets together (then `busy`).
@@ -426,6 +432,125 @@ flight: a newer one supersedes it, and an older socket is closed.
   `not_host`, `too_soon`, …
   Nothing changed; a fresh state follows.
 - `{"t":"react","seat":s,"id":k}` to everyone.
+- `{"t":"chat","seat":s,"name":…,"text":…,"at":ms}` to everyone (private
+  rooms); `seat` is -1 for a player waiting for a seat. `name` is the
+  table's own name for that seat, never one the page sent.
+- `{"t":"chatlog","lines":[…]}` to a player whose socket opens in a private
+  room with chat on: the last 20 lines, oldest first.
+- `{"t":"sticker","seat":s,"id":k}` and `{"t":"throw","seat":s,"to":t,"item":k}`
+  to everyone.
+- The state also says `chat` ("on", "off", or "none" at a public table) and
+  `fun` ("on" or "off").
+
+## Chat
+
+Private rooms only (the owner's decision, 2026-11-29): friends who opened a
+room together can type to each other. Public tables keep the preset
+reactions, stickers and throwables: strangers get nothing typed. Code:
+`server/src/tables/chat.ts` and the `chat` and `chatcfg` cases in `table.ts`;
+`src/chat.rs` (panel, bubbles, mute) and `web/arcade_chat.js` (the text
+field) on the page.
+
+- **What may be sent:** after NFC, every kind of whitespace becomes one
+  space; letters the game's fonts draw (ASCII, Latin-1 and every Vietnamese
+  letter: `NAME_LETTERS`), digits, ASCII punctuation and `· • … –`; curly
+  quotes and dashes become ASCII; a few emoji become text emoticons (😂 `xD`,
+  👍 `(y)`, ❤️ `<3`, ...) because the fonts cannot draw emoji, and every other
+  one is dropped, as are control, format and bidi characters and any other
+  script. A run of one character is kept to six. Then trimmed; empty is
+  refused (`empty`), and more than 250 characters (code points, after
+  cleaning) is refused (`too_long`; the page's field stops at 250, so this
+  only happens to a crafted message). A test keeps the server's set inside
+  what `common::EXTRA_CHARS` rasterises.
+- **The word filter** (`maskChat`) replaces each blocked word's letters with
+  `*`, same length. Words are compared lower-case in two forms: *plain*
+  (tones and marks removed, đ as d, 0 1 3 4 5 7 @ $ ! read as o i e a s t a
+  s i) and *exact* (tones kept, for Vietnamese words that are harmless
+  without them: lồn/lớn, cặc/các, buồi/buổi). Separators inside a word
+  (`f.u.c.k`, `đ-m`) are ignored, a whole run of single letters (`f u c k`,
+  `d m`; but not part of one: `t d m`, `a d m i n` pass) is read as one
+  word, repeated letters match whole words (`fuuuck`, `dmmm`), and some
+  parts are found inside longer words after runs of three or more letters
+  are squeezed (`motherfucker`, `fuuucking`, `ditmemay`; `shiitake` passes).
+  The work is linear in the message: one check per word and per run, and
+  word patterns that cannot backtrack (a test bounds worst-case lines at
+  a few milliseconds; the security review's H1). English
+  and Vietnamese (with and without tones, teen code such as `dm`, `vcl`,
+  `clgt`, `loz`).
+- **The filter is a speed bump, not a guard:** spaced-out (`fu ck`) and
+  unaccented variants (`lon`, `cac`, `dit`) of blocked words are not masked.
+- **What the filter does not catch:** words split into multi-letter pieces
+  (`fu ck`), letters swapped for other letters or look-alikes beyond the
+  digits above, new teen code, insults made of ordinary words, and
+  anything said in another way. Vietnamese words that are only rude with
+  tones are not caught when typed without them (`lon`, `cac`: they are
+  everyday words), nor is `dit` without tones (it would mask đít and the
+  name Dịt). It can mask a harmless word that contains a blocked part. It is a speed bump for friends' rooms; the host's tools
+  (chat off, remove a player) and mute are the real answer.
+- **Rate limits:** one message per 3 s and 15 a minute per account; 60 a
+  minute for the whole table. Counted by account (one socket per account:
+  a second tab closes the first) and also kept in the socket's attachment,
+  which survives hibernation without a storage write, so a table that slept
+  still remembers; a new socket for the same player takes over the old
+  one's times. What is left (a reconnect after the table was evicted from
+  memory starts afresh) needs a new join through the Worker each time (300
+  an hour per address). The page mirrors the limits (gap and per minute)
+  and puts a refused line back in its field. Refusals say which message
+  they answer (`"for":"chat"`), so the page never mistakes a chat refusal
+  for a move's, and count toward the socket's 5 a 10 s.
+- **Who hears it:** chat and its history go only to players seated or
+  waiting at the table. A removed player's tickets are voided and their
+  account cannot open a socket there again (the security review's M1).
+- **No storage:** a message is never written to storage and never logged.
+  The last 20 are kept in memory for a player who joins or reconnects; a
+  table that is evicted from memory (idle for a while) forgets them, which
+  is fine for chat. A message costs no storage write (a test counts); only
+  the host's switch saves the state (once, counted as an action).
+- **Host:** CHAT OFF / CHAT ON in the panel (`chatcfg`; turning it off also
+  forgets the history); REMOVE between hands is the existing kick.
+- **Mute** is the page's own: a tap on a seat opens its sheet with MUTE.
+  The muted player's lines, bubbles, stickers and throws are not shown on
+  this page; nobody else learns of it. It lasts while the page is open.
+- **The page:** canvas text only, filtered again to the fonts' letters; no
+  message is ever HTML. The text field is a plain `<input>` laid over the
+  panel, at its top so an on-screen keyboard does not cover it (16 px, so
+  iOS does not zoom; Enter sends; the viewport asks Android to resize for
+  the keyboard, `interactive-widget=resizes-content`); on a phone a tap on
+  it brings up the keyboard. What is typed is sent as NFC and cleaned by
+  the server only (so emoji and typographic quotes are mapped, not
+  dropped). Each message also shows for 4.5 s as a bubble at the sender's
+  seat (not at one's own: the panel shows it); seats along the top edge get
+  theirs underneath.
+- **Font:** the Vietnamese fallback (Chakra Petch subset) already holds
+  every Vietnamese letter; letters of free text are rasterised only at the
+  glyph sizes they are drawn at (`EXTRA_AT` in `src/common.rs`), so a chat
+  full of different letters does not fill the atlas at every size.
+
+## Stickers and throwables
+
+Presets by number, so at every table, public ones included (`src/fun.rs`).
+Both games share one module for all of it (`src/chat.rs` with `src/fun.rs`):
+the game hands it a `chat::Ctx` (its field size, the two buttons, and each
+seat's anchor and tap area by the server's seat number) and passes it the
+table's messages and the frame's input first. One sheet, behind the star
+button, holds the preset reactions (`react`, the four drawn emotes and four
+phrases, as before), the stickers and the phrases; Tiến lên's own reaction
+picker and Poker's NICE button are gone.
+
+- **Stickers:** ten original faces drawn in code (laughing, smug, crying
+  "lost again", shocked, sleepy "hurry up", angry, cool, a kiss, party, a
+  wink) and four friendly teasing phrases, played for 3 s at the sender's
+  seat with a synth sound.
+- **Throwables:** a tap on another seat (a person or a bot) opens its sheet:
+  tomato, egg, slipper, water balloon, flower, heart, little bomb. The item
+  flies on an arc to that seat and leaves its hit (splat, bonk stars,
+  splash, petals, hearts, a puff of smoke), each with its sound.
+- **Limits:** one per 2 s and 15 a minute per account (stickers and throws
+  together; the socket attachment again), 60 a minute per table; never
+  stored; the host of a private room turns them off for the room (`funcfg`;
+  one save). Mute per player as for chat.
+- **Reduced motion:** stickers are drawn still, and throws show their hit at
+  the target at once, without the flight.
 
 ## The state machine
 
@@ -541,7 +666,9 @@ between people who talk; the caps above bound what collusion can move.
 | Tables at once | an account sits at most at 2 tables (the lobby tracks every table's players) |
 | Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |
 | Room codes | 8 characters from 31 (no 0 O 1 I L), about 2^39.6; one address finding one of a hundred open rooms takes millions of years |
-| WebSocket | 12 messages per 10 s, 5 refused, 512 bytes each; one reaction per 2.5 s |
+| WebSocket | 12 messages per 10 s, 5 refused, 1,100 characters each; one reaction per 2.5 s |
+| Chat (private rooms) | 1 message per 3 s and 15 a minute per account, 60 a minute per table; 250 characters; never stored |
+| Stickers and throws | 1 per 2 s and 15 a minute per account, 60 a minute per table; never stored |
 | Storage writes | only when the state changed; runs of up to 6 bot moves go by short timers, outside the event queue, with a save when a run starts and one fallback alarm per run (a hand of about 55 moves costs about 80 writes, 116 before); non-move actions 30 a minute per table; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no seat (429 `daily_hands`) and is closed out at the deal (4005) |
@@ -596,7 +723,10 @@ between people who talk; the caps above bound what collusion can move.
   `--table-only`): a desktop and a phone against a local `wrangler dev`: the
   online room from the room picker, CREATE ROOM (bots in every seat), the
   share link on the phone (seated across the table: a third player from
-  Node takes seat 1 and the host removes it), the host takes the last bot away, adds one, makes it
+  Node takes seat 1 and the host removes it), chat across (filtered, a long
+  one cut at 250, the host's switch, a muted player's line and bubble not
+  shown), a tomato thrown from one page landing at the other's seat on
+  both, a sticker across, the host takes the last bot away, adds one, makes it
   Hard, START deals a three-player hand, played to the end on both, a
   reaction each way with its bubble at the seat across inside the field, PLAY AGAIN deals hand 2; a host on a phone (its setup, and
   alone with START off); Poker the same at three of four seats, and a phone
@@ -688,3 +818,6 @@ Worker.
   not built).
 - Spectators: a player who joins during a hand waits for a seat; there is no
   watching without a seat.
+- Chat on real phones: the on-screen keyboard over the panel, Vietnamese
+  input methods (Telex/VNI composition) and iOS Safari's handling of a
+  field over a canvas were tested only in headless Chromium.

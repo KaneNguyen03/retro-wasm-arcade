@@ -41,14 +41,13 @@ pub(super) struct Online {
     starts_in: Option<f32>,
     /// The auto-finish choice last sent to the table.
     auto_sent: Option<bool>,
-    /// Reactions on screen: (local seat, which, age).
-    reactions: Vec<(u8, u8, f32)>,
-    picker: bool,
     /// A move was sent at this ply; nothing more is sent until the table answers.
     sent: Option<u32>,
     /// Since the results came.
     result_age: f32,
     age: f32,
+    /// Text chat in a private room (src/chat.rs).
+    pub(super) chat: crate::chat::Chat,
     /// The rules sheet is open (anyone may read it; the host changes it).
     rules_open: bool,
     rules_sent: Option<u32>,
@@ -108,16 +107,6 @@ pub(crate) fn error_text(code: &str) -> &'static str {
     })
 }
 
-fn reaction_text(id: u8) -> Option<&'static str> {
-    match id {
-        4 => Some(tr(S::TlReactNice)),
-        5 => Some(tr(S::TlReactHurry)),
-        6 => Some(tr(S::TlReactGg)),
-        7 => Some(tr(S::TlReactOops)),
-        _ => None,
-    }
-}
-
 // --- Layout --------------------------------------------------------------------
 
 struct Lay {
@@ -135,8 +124,6 @@ struct Lay {
     share: Rect,
     start: Rect,
     leave: Rect,
-    react: Rect,
-    chips: [Rect; tables::REACTIONS],
     /// The host's practice points stepper in the waiting room: - and +.
     less: Rect,
     more: Rect,
@@ -158,8 +145,6 @@ fn lay(portrait: bool) -> Lay {
             share: Rect::new(44.0, 460.0, 160.0, 58.0),
             start: Rect::new(216.0, 460.0, 160.0, 58.0),
             leave: Rect::new(20.0, 790.0, 150.0, 56.0),
-            react: Rect::new(352.0, 470.0, 56.0, 56.0),
-            chips: std::array::from_fn(|i| Rect::new(14.0 + (i % 4) as f32 * 100.0, 330.0 + (i / 4) as f32 * 66.0, 92.0, 56.0)),
             less: Rect::new(70.0, 592.0, 48.0, 48.0),
             more: Rect::new(302.0, 592.0, 48.0, 48.0),
         }
@@ -178,8 +163,6 @@ fn lay(portrait: bool) -> Lay {
             share: Rect::new(316.0, 296.0, 176.0, 58.0),
             start: Rect::new(508.0, 296.0, 176.0, 58.0),
             leave: Rect::new(30.0, 444.0, 160.0, 56.0),
-            react: Rect::new(884.0, 296.0, 96.0, 60.0),
-            chips: std::array::from_fn(|i| Rect::new(270.0 + (i % 4) as f32 * 118.0, 150.0 + (i / 4) as f32 * 68.0, 110.0, 58.0)),
             less: Rect::new(22.0, 316.0, 48.0, 48.0),
             more: Rect::new(222.0, 316.0, 48.0, 48.0),
         }
@@ -198,8 +181,6 @@ impl Online {
             timer_total: 0.0,
             starts_in: None,
             auto_sent: None,
-            reactions: Vec::new(),
-            picker: false,
             sent: None,
             result_age: 0.0,
             age: 0.0,
@@ -208,6 +189,7 @@ impl Online {
             again_at: None,
             setup_sent: false,
             landed: false,
+            chat: crate::chat::Chat::default(),
         }
     }
 
@@ -430,11 +412,7 @@ impl TienLen {
         loop {
             let Some(o) = self.online.as_mut() else { return };
             let Some(text) = o.conn.next() else { break };
-            if let Some((seat, id)) = tables::parse_reaction(&text) {
-                let l = o.rot(seat);
-                o.reactions.retain(|r| r.0 != l);
-                o.reactions.push((l, id, 0.0));
-                sound::play_with(Sfx::Select, 0.5, 1.4);
+            if o.chat.receive(&text) {
                 continue;
             }
             if let Some(reason) = tables::parse_refusal(&text) {
@@ -717,10 +695,6 @@ impl TienLen {
         if let Some(s) = &mut o.starts_in {
             *s = (*s - dt).max(0.0);
         }
-        for r in &mut o.reactions {
-            r.2 += dt;
-        }
-        o.reactions.retain(|r| r.2 < 3.0);
         let status = o.conn.status();
         if status.down() {
             o.again_at = None;
@@ -782,13 +756,46 @@ impl TienLen {
         }
     }
 
+    fn chat_ctx(&self) -> crate::chat::Ctx {
+        let g = self.geo();
+        let o = self.online.as_ref().expect("online");
+        let v = o.view.as_ref();
+        let mine = if v.is_some_and(|v| v.phase == TPhase::Waiting) {
+            if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) }
+        } else {
+            vec2(if self.portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y + 10.0)
+        };
+        let mut seats = vec![crate::chat::Spot::new(o.server_seat(0), mine, Rect::new(0.0, 0.0, 0.0, 0.0), false)];
+        for local in 1..SEATS as u8 {
+            let at = g.avatar[local as usize] + if local == 2 { vec2(0.0, 42.0) } else { Vec2::ZERO };
+            seats.push(crate::chat::Spot::new(o.server_seat(local), at, Rect::new(at.x - 44.0, at.y - 44.0, 88.0, 88.0), local == 2));
+        }
+        let host_kicks = v.is_some_and(|v| v.host && v.private && v.phase == TPhase::Waiting);
+        crate::chat::Ctx {
+            size: g.size,
+            portrait: self.portrait,
+            button: if self.portrait { Rect::new(352.0, 10.0, 58.0, 58.0) } else { Rect::new(900.0, 10.0, 88.0, 60.0) },
+            fun_button: if self.portrait { Rect::new(286.0, 10.0, 58.0, 58.0) } else { Rect::new(804.0, 10.0, 88.0, 60.0) },
+            seats,
+            keep: if host_kicks {
+                (1..SEATS).flat_map(|s| {
+                    let av = g.avatar[s];
+                    let [lvl, off] = bot_controls(av, self.portrait);
+                    [kick_rect(av), lvl, off, add_rect(av, self.portrait)]
+                }).collect()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
     fn online_table_input(&mut self, dt: f32, input: &Input, l: &Lay) {
         let tap = input.pointer_pressed.then_some(input.pointer);
         let hit = |r: Rect| tap.is_some_and(|p| r.contains(p));
         let g = self.geo();
+        let cx = self.chat_ctx();
         let o = self.online.as_mut().expect("online");
         let Some(v) = o.view.clone() else { return };
-        let seated = v.you.is_some();
         // The rules sheet: the host taps a row to change it; a tap on CLOSE
         // or outside it closes it.
         let up = !o.conn.status().down();
@@ -836,23 +843,11 @@ impl TienLen {
             sound::play(Sfx::Move);
             return;
         }
-        // Reactions: the button opens the chips; a chip sends one.
-        if o.picker {
-            if let Some(i) = l.chips.iter().position(|r| hit(*r)) {
-                o.send(&tables::react_json(i as u8));
-                o.picker = false;
-                sound::play(Sfx::Select);
-                return;
-            }
-            if tap.is_some() {
-                o.picker = false;
-                return;
-            }
-        } else if seated && hit(l.react) {
-            o.picker = true;
-            sound::play(Sfx::Move);
+        let Online { chat, conn, .. } = o;
+        if chat.update(dt, input, &cx, &mut |json| conn.send(json)) {
             return;
         }
+        let seated = v.you.is_some();
         match v.phase {
             TPhase::Waiting if v.host && v.private && (1..SEATS as u8).any(|s| hit(kick_rect(g.avatar[s as usize])) && v.seats[o.server_seat(s) as usize].kind == SeatKind::Human) => {
                 // The host removes a player (between hands).
@@ -1035,7 +1030,6 @@ impl TienLen {
 
     fn draw_online_table(&self, o: &Online, l: &Lay, t: f32) {
         let Some(v) = &o.view else { return };
-        let g = self.geo();
         let playing = v.phase == TPhase::Playing && v.hand.is_some();
         let showing_hand = playing || v.phase == TPhase::Results;
         for local in 1..SEATS as u8 {
@@ -1050,7 +1044,7 @@ impl TienLen {
             self.draw_pile(t);
             self.draw_hand(t);
             if playing {
-                self.draw_online_controls(o, v, l, t);
+                self.draw_online_controls(o, v, t);
             }
             self.draw_banner();
         }
@@ -1058,28 +1052,9 @@ impl TienLen {
             self.draw_seat_end(0, t);
             self.draw_online_results(o, v, t);
         }
+        o.chat.draw(&self.chat_ctx(), t);
         if o.rules_open {
             self.draw_rules_sheet(o, v, l);
-        }
-        // Reactions over the seats.
-        for &(seat, id, age) in &o.reactions {
-            let (p, below) = bubble_spot(&g, self.portrait, seat);
-            let k = ease_back((age / 0.25).min(1.0));
-            let a = (3.0 - age).min(1.0);
-            bubble(p, below, id, k, a, t, g.size.x);
-        }
-        if o.picker {
-            art::rect(0.0, 0.0, g.size.x, g.size.y, alpha(INK, 0.55));
-            for (i, r) in l.chips.iter().enumerate() {
-                card_panel(*r, mix(INK, RAIL, 0.6));
-                match reaction_text(i as u8) {
-                    Some(s) => {
-                        let size = 18.0f32.min(18.0 * (r.w - 14.0) / text_width(s, 18.0).max(1.0));
-                        text_center(s, r.center().x, r.center().y + 6.0, size, pal::WHITE);
-                    }
-                    None => emote(r.center(), 18.0, i as u8, t),
-                }
-            }
         }
     }
 
@@ -1217,7 +1192,7 @@ impl TienLen {
         }
     }
 
-    fn draw_online_controls(&self, o: &Online, v: &TableView, l: &Lay, t: f32) {
+    fn draw_online_controls(&self, o: &Online, v: &TableView, t: f32) {
         let g = self.geo();
         let mine = self.your_turn();
         let leading = self.table.trick.is_none();
@@ -1229,9 +1204,6 @@ impl TienLen {
         draw_button(g.hint, tr(S::TlHint), GOLD, mine, false);
         draw_button(g.sort, tr(S::TlSort), pal::WHITE, self.phase == Phase::Play, false);
         draw_button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty(), true);
-        // Reactions.
-        draw_button(l.react, "", RAIL, true, false);
-        emote(l.react.center(), (l.react.h * 0.3).min(16.0), 0, t);
         let cx = if self.portrait { g.size.x / 2.0 } else { 390.0 };
         let room = if self.portrait { g.size.x - 24.0 } else { 700.0 };
         let line = |s: &str, size: f32, color: Color| {
@@ -1433,8 +1405,6 @@ impl TienLen {
         button("share", l.share);
         button("start", l.start);
         button("leave", l.leave);
-        button("react", l.react);
-        button("chip", l.chips[4]);
         button("kick", kick_rect(g.avatar[1]));
         button("again", g.play);
         button("points_less", l.less);
@@ -1443,6 +1413,12 @@ impl TienLen {
         let setup = o.view.as_ref().is_some_and(host_setup);
         button("rules_close", sheet_close(&l, setup));
         button("setup_button", sheet_setup(&l));
+        if o.screen == Screen::Table {
+            let cx = self.chat_ctx();
+            for (name, r) in o.chat.probe_buttons(&cx) {
+                button(&name, r);
+            }
+        }
         // The host's seat setup in the waiting room: per other seat (by its
         // server number), what is there and where its buttons are.
         out.push_str(",\"setup\":[");
@@ -1468,13 +1444,13 @@ impl TienLen {
         }
         let _ = write!(out, "],\"players\":{},\"points\":{}", v.map_or(0, |v| v.players()), v.map_or(0, |v| v.points));
         let place = v.and_then(|v| Some((v.result.as_ref()?, v.you?))).and_then(|(r, y)| r.finish.iter().position(|&s| s == y)).map_or(0, |p| p + 1);
-        let reactions = o.reactions.len();
+        let reactions = o.chat.fun.reactions.len();
         let _ = write!(out, ",\"place\":{place},\"reactions\":{reactions},\"bubbles\":[");
-        // Each reaction's bubble at full size, as fractions of the field: [x, y, w, h, seat].
-        for (i, &(seat, id, _)) in o.reactions.iter().enumerate() {
-            let (p, _) = bubble_spot(&g, self.portrait, seat);
-            let r = bubble_rect(p, reaction_text(id).map_or(52.0, |s| text_width(s, 16.0) + 26.0), 1.0, g.size.x);
-            let _ = write!(out, "{}[{:.4},{:.4},{:.4},{:.4},{seat}]", if i > 0 { "," } else { "" }, r.x / g.size.x, r.y / g.size.y, r.w / g.size.x, r.h / g.size.y);
+        let cx = self.chat_ctx();
+        for (i, &(seat, id, _)) in o.chat.fun.reactions.iter().enumerate() {
+            let Some(spot) = cx.seats.iter().find(|s| s.seat == seat) else { continue };
+            let r = crate::fun::reaction_rect(spot.at, spot.below, crate::fun::reaction_width(id), 1.0, g.size);
+            let _ = write!(out, "{}[{:.4},{:.4},{:.4},{:.4},{}]", if i > 0 { "," } else { "" }, r.x / g.size.x, r.y / g.size.y, r.w / g.size.x, r.h / g.size.y, o.rot(seat));
         }
         out.push(']');
         let _ = write!(out, ",\"rules\":{},\"rules_open\":{},\"rule_rows\":[", v.map_or(0, |v| v.rules), o.rules_open);
@@ -1497,7 +1473,9 @@ impl TienLen {
             None => out.push_str("null"),
         }
         let tally = v.map_or(0, |v| v.tally.len());
-        let _ = write!(out, ",\"tally\":{tally}}}");
+        let _ = write!(out, ",\"tally\":{tally}");
+        o.chat.probe(out);
+        out.push('}');
     }
 }
 
@@ -1537,79 +1515,6 @@ fn spinner(c: Vec2, t: f32) {
         let a = i as f32 / 8.0 * std::f32::consts::TAU + t * 3.0;
         let k = (i as f32 / 8.0 + t * 0.8).fract();
         art::disc(c + vec2(a.cos(), a.sin()) * 18.0, 2.0 + 2.5 * k, alpha(RAIL, 0.3 + 0.7 * k));
-    }
-}
-
-/// The drawn emotes (reactions 0 to 3): a grin, a laugh, surprise, a frown.
-fn emote(c: Vec2, r: f32, id: u8, t: f32) {
-    let f = Frame::new(c, 0.0, r / 20.0);
-    f.disc(0.0, 0.0, 20.0, INK);
-    f.disc_grad(0.0, 0.0, 18.5, hex(0xffe066), hex(0xffb230));
-    let blink = if (t * 0.7).fract() > 0.95 { 0.2 } else { 1.0 };
-    match id {
-        1 => {
-            // Laughing: eyes shut, mouth wide open.
-            f.arc(-7.0, -3.0, 4.0, 2.0, std::f32::consts::PI, std::f32::consts::TAU, INK);
-            f.arc(7.0, -3.0, 4.0, 2.0, std::f32::consts::PI, std::f32::consts::TAU, INK);
-            f.half(0.0, 4.0, 10.0, 9.0, false, INK);
-            f.half(0.0, 6.0, 6.0, 4.0, false, hex(0xff5aa5));
-        }
-        2 => {
-            // Surprised.
-            f.ellipse(-7.0, -5.0, 2.8, 3.8 * blink, INK);
-            f.ellipse(7.0, -5.0, 2.8, 3.8 * blink, INK);
-            f.ellipse(0.0, 8.0, 4.5, 5.5, INK);
-        }
-        3 => {
-            // A frown.
-            f.ellipse(-7.0, -4.0, 2.5, 3.2 * blink, INK);
-            f.ellipse(7.0, -4.0, 2.5, 3.2 * blink, INK);
-            f.arc(0.0, 13.0, 7.0, 2.2, std::f32::consts::PI * 1.15, std::f32::consts::PI * 1.85, INK);
-        }
-        _ => {
-            // A grin.
-            f.ellipse(-7.0, -4.0, 2.5, 3.2 * blink, INK);
-            f.ellipse(7.0, -4.0, 2.5, 3.2 * blink, INK);
-            f.arc(0.0, 1.0, 9.0, 2.4, std::f32::consts::PI * 0.15, std::f32::consts::PI * 0.85, INK);
-        }
-    }
-}
-
-/// Where a reaction shows for a local seat: the bubble's centre, and whether
-/// it hangs below the seat (its tail pointing up) rather than over its head.
-fn bubble_spot(g: &Geo, portrait: bool, seat: u8) -> (Vec2, bool) {
-    match seat {
-        0 => (vec2(if portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y - 40.0), false),
-        // Across the table, at the top edge: under the name and its tag.
-        2 => (g.avatar[2] + vec2(0.0, 98.0), true),
-        s => (g.avatar[s as usize] + vec2(0.0, -56.0), false),
-    }
-}
-
-/// A reaction's bubble, `w` wide at full size, around its centre `p` at
-/// scale `k`, moved sideways if need be to stay within a field `field_w` wide.
-fn bubble_rect(p: Vec2, w: f32, k: f32, field_w: f32) -> Rect {
-    let x = (p.x - w / 2.0 * k).min(field_w - 4.0 - w * k).max(4.0);
-    Rect::new(x, p.y - 22.0 * k, w * k, 44.0 * k)
-}
-
-/// A reaction at a seat: a speech bubble with an emote or a short phrase.
-fn bubble(p: Vec2, below: bool, id: u8, k: f32, a: f32, t: f32, field_w: f32) {
-    let text_s = reaction_text(id);
-    let r = bubble_rect(p, text_s.map_or(52.0, |s| text_width(s, 16.0) + 26.0), k, field_w);
-    if k < 0.05 {
-        return;
-    }
-    art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h), 18.0 * k, alpha(INK, 0.6 * a));
-    art::rrect(r, 18.0 * k, alpha(pal::WHITE, 0.95 * a));
-    if below {
-        art::WORLD.tri((p.x - 6.0, r.y + 1.0), (p.x + 6.0, r.y + 1.0), (p.x, r.y - 9.0 * k), alpha(pal::WHITE, 0.95 * a));
-    } else {
-        art::WORLD.tri((p.x - 6.0, r.bottom() - 1.0), (p.x + 6.0, r.bottom() - 1.0), (p.x, r.bottom() + 9.0 * k), alpha(pal::WHITE, 0.95 * a));
-    }
-    match text_s {
-        Some(s) => text_scaled(s, r.center().x, p.y + 6.0 * k, 16.0 * k, 16.0, alpha(INK, a)),
-        None => emote(vec2(r.center().x, p.y), 16.0 * k, id, t),
     }
 }
 
@@ -1779,14 +1684,16 @@ mod tests {
         let (mut g, conn) = online_game();
         conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""));
         frames(&mut g, 1);
-        let l = lay(false);
-        tap(&mut g, l.react.center());
-        assert!(g.online.as_ref().unwrap().picker);
-        tap(&mut g, l.chips[5].center());
+        let cx = g.chat_ctx();
+        tap(&mut g, cx.fun_button.center());
+        assert!(g.online.as_ref().unwrap().chat.fun.sheet);
+        let s = crate::chat::sheet_lay(cx.size, cx.portrait);
+        tap(&mut g, s.reacts[5].center());
         assert_eq!(conn.borrow().sent.last().unwrap(), &tables::react_json(5));
         conn.borrow_mut().inbox.push("t=react\nseat=2\nid=1".to_string());
         frames(&mut g, 1);
-        assert_eq!(g.online.as_ref().unwrap().reactions, vec![(2, 1, 1.0 / 30.0)]);
+        assert_eq!(g.online.as_ref().unwrap().chat.fun.reactions.len(), 1);
+        assert_eq!(g.online.as_ref().unwrap().chat.fun.reactions[0].0, 2);
     }
 
     #[test]
@@ -2247,16 +2154,19 @@ mod tests {
         for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
             crate::i18n::set_lang(lang);
             for portrait in [false, true] {
-                let g = geo(portrait);
-                for seat in 0..SEATS as u8 {
-                    let (p, below) = bubble_spot(&g, portrait, seat);
+                let (mut g, conn) = online_game();
+                g.layout(portrait);
+                conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""));
+                frames(&mut g, 1);
+                let cx = g.chat_ctx();
+                for spot in &cx.seats {
                     for id in 0..tables::REACTIONS as u8 {
                         // Measured on the page; here a generous 0.7 em per letter.
-                        let w = reaction_text(id).map_or(52.0, |s| s.chars().count() as f32 * 16.0 * 0.7 + 26.0);
-                        let r = bubble_rect(p, w, 1.0, g.size.x);
+                        let w = crate::fun::reaction_text(id).map_or(52.0, |s| s.chars().count() as f32 * 16.0 * 0.7 + 26.0);
+                        let r = crate::fun::reaction_rect(spot.at, spot.below, w, 1.0, cx.size);
                         // With the tail, 9 more on the side it points to.
-                        let (top, bottom) = if below { (r.y - 9.0, r.bottom()) } else { (r.y, r.bottom() + 9.0) };
-                        assert!(r.x >= 0.0 && top >= 0.0 && r.right() <= g.size.x && bottom <= g.size.y, "{lang:?} portrait={portrait} seat {seat} reaction {id}: {r:?}");
+                        let (top, bottom) = (r.y - 9.0, r.bottom() + 9.0);
+                        assert!(r.x >= 0.0 && top >= 0.0 && r.right() <= cx.size.x && bottom <= cx.size.y, "{lang:?} portrait={portrait} seat {} reaction {id}: {r:?}", spot.seat);
                     }
                 }
             }
@@ -2265,11 +2175,15 @@ mod tests {
     }
 
     #[test]
-    fn the_hand_controls_and_the_reaction_button_never_overlap() {
+    fn the_hand_controls_and_the_chat_buttons_never_overlap() {
         for portrait in [false, true] {
-            let g = geo(portrait);
-            let l = lay(portrait);
-            let all = [g.play, g.pass, g.hint, g.sort, l.react];
+            let (mut g, conn) = online_game();
+            g.layout(portrait);
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""));
+            frames(&mut g, 1);
+            let geo = geo(portrait);
+            let cx = g.chat_ctx();
+            let all = [geo.play, geo.pass, geo.hint, geo.sort, cx.button, cx.fun_button];
             for (i, a) in all.iter().enumerate() {
                 for b in &all[i + 1..] {
                     assert!(a.intersect(*b).is_none(), "portrait {portrait}: {a:?} overlaps {b:?}");
@@ -2307,7 +2221,7 @@ mod tests {
                     }
                 }
             }
-            let all = [l.quick, l.create, l.code, l.back, l.share, l.start, l.leave, l.react, l.less, l.more].into_iter().chain(l.rooms).chain(l.chips).chain(kicks);
+            let all = [l.quick, l.create, l.code, l.back, l.share, l.start, l.leave, l.less, l.more].into_iter().chain(l.rooms).chain(kicks);
             for r in all {
                 assert!(r.w >= 44.0 && r.h >= 44.0, "{r:?}");
                 assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= size.x && r.bottom() <= size.y, "{portrait}: {r:?}");

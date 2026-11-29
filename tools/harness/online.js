@@ -532,6 +532,95 @@ async function tableMove(d) {
   return true;
 }
 
+async function chatStep(a, b, { check, shot, until, rec }) {
+  const type = async (p, text) => {
+    await p.page.waitForSelector("#arcade-chat-input", { state: "visible", timeout: 10000 });
+    await p.page.fill("#arcade-chat-input", text);
+    await p.page.press("#arcade-chat-input", "Enter");
+  };
+  const tap = async (p, name) => {
+    const pr = probeOf(await p.d.state());
+    if (!pr || !pr[name]) throw new Error(`no ${name} on ${p.viewport.name}`);
+    await p.d.point(pr[name][0], pr[name][1], 1);
+    await p.d.frames(2);
+  };
+  const gap = () => a.page.waitForTimeout(3200);
+  let pa = await until(a, (x) => x.chat && x.chat.mode === "on", 120);
+  check("chat is on in a private room", pa && pa.chat && pa.chat.mode === "on", JSON.stringify(pa && pa.chat));
+  const seatA = pa.chat.you;
+  await tap(a, "chat_open");
+  await a.d.frames(2);
+  await type(a, "Chào cả nhà! Ván này ai thắng? đm");
+  let pb = await until(b, (x) => x.chat && x.chat.lines.length > 0, 300);
+  const first = pb && pb.chat.lines[pb.chat.lines.length - 1];
+  check("a message typed on one page reaches the other, filtered", first === "Chào cả nhà! Ván này ai thắng? **", first);
+  check("the message shows as a bubble at the sender's seat", pb && pb.chat.bubbles.includes(seatA), JSON.stringify(pb && pb.chat.bubbles));
+  await b.d.frames(4);
+  await shot(b, "chat-bubble", "a chat message as a bubble at the sender's seat (phone)");
+  await gap();
+  const long = "Tiến lên miền Nam: ".repeat(20);
+  await type(a, long);
+  const cut = Array.from(long).slice(0, 250).join("").trim();
+  pb = await until(b, (x) => x.chat && x.chat.lines.length > 1, 300);
+  const second = pb && pb.chat.lines[pb.chat.lines.length - 1];
+  check("a message past 250 characters arrives cut to 250", second && Array.from(second).length <= 250 && second === cut, second && Array.from(second).length);
+  pa = await until(a, (x) => x.chat && x.chat.lines.length > 1, 60);
+  await a.d.frames(4);
+  await shot(a, "chat-panel", "the chat panel: messages with names and times, the field, its counter, SEND, CHAT OFF");
+  await tap(b, "chat_open");
+  await b.d.frames(4);
+  await shot(b, "chat-panel", "the chat panel on a phone");
+  pb = probeOf(await b.d.state());
+  check("B's panel opens and the field is up", pb.chat.open && (await b.page.evaluate(() => window.arcadeChat.shown())), JSON.stringify(pb.chat.open));
+  await tap(b, "chat_close");
+  await tap(a, "chat_toggle");
+  pb = await until(b, (x) => x.chat && x.chat.mode === "off", 300);
+  check("the host turns chat off for the room", pb.chat.mode === "off", pb.chat.mode);
+  await tap(a, "chat_toggle");
+  pb = await until(b, (x) => x.chat && x.chat.mode === "on", 300);
+  check("and on again", pb.chat.mode === "on", pb.chat.mode);
+  await tap(a, "chat_close");
+  const seatB = probeOf(await b.d.state()).chat.you;
+  await tap(a, `seat_${seatB}`);
+  await a.d.frames(3);
+  await shot(a, "throw-sheet", "a seat's sheet: things to throw at that player, and MUTE");
+  await tap(a, "throw_0");
+  pb = await until(b, (x) => x.fun && x.fun.hit, 300);
+  check("a tomato thrown on one page lands at the target's seat on the other", pb.fun.hit && pb.fun.hit[0] === seatB && pb.fun.hit[1] === 0, JSON.stringify(pb.fun));
+  pa = await until(a, (x) => x.fun && x.fun.hit, 300);
+  check("and on the thrower's page, at the same seat", pa.fun.hit && pa.fun.hit[0] === seatB, JSON.stringify(pa.fun));
+  await b.d.frames(2);
+  await shot(b, "throw-hit", "the tomato's splat at this player's seat (phone)");
+  await tap(b, "fun_open");
+  await b.d.frames(3);
+  await shot(b, "sticker-sheet", "the sticker sheet: ten drawn faces and four teasing phrases (phone)");
+  await tap(b, "sticker_2");
+  pa = await until(a, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 2), 300);
+  check("a sticker from one page plays at the sender's seat on the other", pa.fun.stickers.some((st) => st[0] === seatB), JSON.stringify(pa.fun));
+  await a.d.frames(12);
+  await shot(a, "sticker", "the crying sticker at the friend's seat");
+  await tap(b, `seat_${seatA}`);
+  await tap(b, "mute");
+  pb = probeOf(await b.d.state());
+  check("a player is muted from their seat", pb.chat.muted === 1, JSON.stringify(pb.chat));
+  await gap();
+  await tap(a, "chat_open");
+  await type(a, "this one is muted");
+  pa = await until(a, (x) => x.chat && x.chat.lines.includes("this one is muted"), 300);
+  await b.d.frames(30);
+  pb = probeOf(await b.d.state());
+  check(
+    "a muted player's messages do not show (no line, no bubble)",
+    pa.chat.lines.includes("this one is muted") && !pb.chat.lines.includes("this one is muted") && !pb.chat.bubbles.includes(seatA),
+    JSON.stringify(pb.chat),
+  );
+  await tap(a, "chat_close");
+  await shot(b, "chat-muted", "the muted player's seat carries a crossed bubble (phone)");
+  await tap(b, `seat_${seatA}`);
+  await tap(b, "mute");
+  rec.notes.push("chat: sent, filtered, cut at 250, host off and on, muted");
+}
+
 // Two players from their own devices (a desktop and a phone): one opens a
 // private room, the other follows the share link, sitting across the table
 // (seats 0 and 2: a third player takes seat 1 first and the host removes it),
@@ -630,6 +719,7 @@ async function runTable(browser, site, api, opts) {
     filler.close();
     check("REMOVE takes the third player off; the two players sit across the table (seats 0 and 2)", pa.humans === 2 && pa.you === 0 && pb.you === 2, `you ${pa.you} / ${pb.you}, humans ${pa.humans}`);
     await b.d.frames(6);
+    await chatStep(a, b, { check, shot, until, rec });
     // The host sets up the seats: the friend took a bot's seat and the third
     // player's seat is empty; the host takes the last bot away, then adds one
     // back (three players).
@@ -701,9 +791,10 @@ async function runTable(browser, site, api, opts) {
         shotPlaying = true;
       }
       if (!reacted && sb && sb.screen === "playing" && sb.phase === "play") {
-        await b.d.point(sb.react[0], sb.react[1], 1);
+        await b.d.point(sb.fun_open[0], sb.fun_open[1], 1);
         await b.d.frames(2);
-        await b.d.point(sb.chip[0], sb.chip[1], 1);
+        const sheet = probeOf(await b.d.state());
+        await b.d.point(sheet.react_4[0], sheet.react_4[1], 1);
         reacted = true;
         const seen = await until(a, (x) => x.reactions > 0, 60);
         check("a reaction from one page shows on the other", seen && seen.reactions > 0, JSON.stringify(seen && seen.reactions));
@@ -715,9 +806,10 @@ async function runTable(browser, site, api, opts) {
         check("the reaction of the player across the table is drawn at their seat, inside the field", inField(bub), JSON.stringify(seen && seen.bubbles));
         // And the other way: the host reacts, seen on the phone.
         const sa2 = probeOf(await a.d.state());
-        await a.d.point(sa2.react[0], sa2.react[1], 1);
+        await a.d.point(sa2.fun_open[0], sa2.fun_open[1], 1);
         await a.d.frames(2);
-        await a.d.point(sa2.chip[0], sa2.chip[1], 1);
+        const sheetA = probeOf(await a.d.state());
+        await a.d.point(sheetA.react_4[0], sheetA.react_4[1], 1);
         const seenB = await until(b, (x) => (x.bubbles || []).some((r) => r[4] === 2), 60);
         await b.d.frames(8);
         await shot(b, "reaction", "the host's reaction on the phone, under the host's seat");
@@ -773,7 +865,7 @@ async function runTable(browser, site, api, opts) {
       return out;
     };
     const leaks = [];
-    const TOP = "autoFinish,practice,code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand,rules,handRules,tally".split(",");
+    const TOP = "chat,fun,autoFinish,practice,code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand,rules,handRules,tally".split(",");
     const HAND = "auto,seated,finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal,cong,stuck".split(",");
     for (const [p, q] of [
       [a, b],

@@ -20,6 +20,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
 import { AWAY_AFTER, BOT_NAMES, CLOCK, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
+import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES } from "./chat";
 import { dayOf } from "../time";
 
 /** Bot moves played one after another by timer before the table saves and sets an alarm. */
@@ -146,6 +147,8 @@ export interface TableState {
   reported: string;
   /** Poker: the seat of the button for the next hand. */
   button?: number;
+  chatOff?: boolean;
+  funOff?: boolean;
   /** Seat changes the host made since the last deal (TABLE_LIMITS.seatChangesPerHand). */
   seatChanges?: number;
   /** Practice amounts the host chose (see PRACTICE); absent: the room's. */
@@ -285,6 +288,8 @@ interface SocketMeta {
   name?: string;
   keyHash?: string;
   ipKey?: string;
+  chat?: number[];
+  fun?: number[];
   /** Tiến lên: this connection turned auto-finish off. Kept with the socket,
    *  never in storage: a setting must cost no write (security review H1). */
   noAuto?: boolean;
@@ -313,6 +318,9 @@ export class CardTable extends DurableObject<Env> {
   private actions = { minute: 0, n: 0 };
   /** When each account last reacted (memory only). */
   private reacted = new Map<string, number>();
+  private chatLimits = new ChatLimiter();
+  private chatLog: ChatLine[] = [];
+  private funLimits = new ChatLimiter(FUN_LIMITS);
   /** Every event runs alone, start to end, even across its awaits on D1. */
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -522,13 +530,19 @@ export class CardTable extends DurableObject<Env> {
     const t = s?.tickets[ticket];
     if (!s || !t || t.exp < this.now()) return json({ error: "bad_ticket" }, 403);
     delete s.tickets[ticket];
+    if ((s.kicked ?? []).includes(t.account)) {
+      await this.save();
+      return json({ error: "removed" }, 403);
+    }
     // A key revoked since the join (signed out, a new recovery code) opens nothing.
     if ((await this.revoked([t.keyHash])).size > 0) {
       await this.save();
       return json({ error: "key_revoked" }, 401);
     }
-    // One connection per player: a new tab replaces the old one.
+    let carried: Pick<SocketMeta, "chat" | "fun"> = {};
     for (const old of this.ctx.getWebSockets(t.account)) {
+      const m = old.deserializeAttachment() as SocketMeta | null;
+      if (m) carried = { chat: [...(carried.chat ?? []), ...(m.chat ?? [])].slice(-30), fun: [...(carried.fun ?? []), ...(m.fun ?? [])].slice(-30) };
       try {
         old.close(4001, "replaced");
       } catch {
@@ -538,7 +552,7 @@ export class CardTable extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server, [t.account]);
-    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey } satisfies SocketMeta);
+    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey, ...carried } satisfies SocketMeta);
     const seat = s.seats.find((x) => x.kind === "human" && x.account === t.account);
     if (seat) {
       seat.offlineSince = null;
@@ -551,6 +565,7 @@ export class CardTable extends DurableObject<Env> {
     if (s.phase === "waiting" && s.startRequested) await this.tick();
     else await this.commit();
     this.send(server, t.account);
+    if (s.kind === "private" && !s.chatOff && this.chatLog.length > 0 && this.inRoom(t.account)) this.reply(server, { t: "chatlog", lines: this.chatLog });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -573,9 +588,10 @@ export class CardTable extends DurableObject<Env> {
     }
     if (++tr.n > SOCKET_LIMITS.messagesPer10s) return ws.close(4008, "too many messages");
     const traffic = tr;
+    let kind: string | null = null;
     // A refusal answers; too many in a row close the socket.
     const refuse = (reason: string) => {
-      this.reply(ws, { t: "refused", reason });
+      this.reply(ws, kind ? { t: "refused", reason, for: kind } : { t: "refused", reason });
       if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(4008, "too many refused messages");
     };
     const already = () => this.reply(ws, { t: "refused", reason: "already" });
@@ -600,6 +616,7 @@ export class CardTable extends DurableObject<Env> {
       return this.reply(ws, { t: "error", code: "bad_message" });
     }
     const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
+    if (typeof msg.t === "string" && msg.t.length <= 16) kind = msg.t;
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
     switch (msg.t) {
@@ -748,6 +765,7 @@ export class CardTable extends DurableObject<Env> {
         if (!action()) return;
         const gone = target.account;
         s.kicked = [...(s.kicked ?? []), gone].slice(-500);
+        for (const [k, tk] of Object.entries(s.tickets)) if (tk.account === gone) delete s.tickets[k];
         await this.leave(gone);
         for (const w of this.ctx.getWebSockets(gone)) {
           try {
@@ -791,6 +809,77 @@ export class CardTable extends DurableObject<Env> {
           }
         }
         return;
+      }
+      case "chat": {
+        if (s.kind !== "private") return refuse("chat_private_only");
+        if (s.chatOff) return refuse("chat_off");
+        const waitingAt = s.seats.findIndex((x) => x.next?.account === meta.account);
+        if (seatIndex < 0 && waitingAt < 0) return refuse("not_seated");
+        if (typeof msg.text !== "string") return refuse("bad_input");
+        const clean = cleanChat(msg.text);
+        if (clean.length === 0) return refuse("empty");
+        if (chatLength(clean) > CHAT_LIMITS.maxChars) return refuse("too_long");
+        const took = this.chatLimits.take(meta.account, now, meta.chat);
+        if (!took.ok) return refuse(took.reason);
+        try {
+          ws.serializeAttachment({ ...meta, chat: took.times });
+        } catch {
+        }
+        const name = seatIndex >= 0 ? s.seats[seatIndex].name : s.seats[waitingAt].next!.name;
+        const line: ChatLine = { seat: seatIndex, name, text: maskChat(clean), at: now };
+        this.chatLog = [...this.chatLog, line].slice(-CHAT_LIMITS.history);
+        const out = JSON.stringify({ t: "chat", ...line });
+        for (const w of this.roomSockets()) {
+          try {
+            w.send(out);
+          } catch {
+          }
+        }
+        return;
+      }
+      case "sticker":
+      case "throw": {
+        if (s.funOff) return refuse("fun_off");
+        if (seatIndex < 0) return refuse("not_seated");
+        const id = msg.t === "sticker" ? msg.id : msg.item;
+        const count = msg.t === "sticker" ? STICKERS : THROWABLES;
+        if (!Number.isInteger(id) || (id as number) < 0 || (id as number) >= count) return refuse("bad_input");
+        let to = -1;
+        if (msg.t === "throw") {
+          to = msg.to as number;
+          if (!Number.isInteger(to) || to < 0 || to >= s.seats.length || to === seatIndex || s.seats[to].kind === "empty") return refuse("bad_seat");
+        }
+        const took = this.funLimits.take(meta.account, now, meta.fun);
+        if (!took.ok) return refuse(took.reason);
+        try {
+          ws.serializeAttachment({ ...meta, fun: took.times });
+        } catch {
+        }
+        const out = JSON.stringify(msg.t === "sticker" ? { t: "sticker", seat: seatIndex, id } : { t: "throw", seat: seatIndex, to, item: id });
+        for (const w of this.ctx.getWebSockets()) {
+          try {
+            w.send(out);
+          } catch {
+          }
+        }
+        return;
+      }
+      case "funcfg": {
+        if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (typeof msg.on !== "boolean") return refuse("bad_input");
+        if (!s.funOff === msg.on) return refuse("not_now");
+        if (!action()) return;
+        s.funOff = !msg.on;
+        return this.commit();
+      }
+      case "chatcfg": {
+        if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
+        if (typeof msg.on !== "boolean") return refuse("bad_input");
+        if (!s.chatOff === msg.on) return refuse("not_now");
+        if (!action()) return;
+        s.chatOff = !msg.on;
+        if (s.chatOff) this.chatLog = [];
+        return this.commit();
       }
       case "again": {
         // "Play again": the same table and seats. Also how someone whose seat
@@ -1417,6 +1506,7 @@ export class CardTable extends DurableObject<Env> {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.state = null;
+    this.chatLog = [];
     this.lastSaved = "";
     this.lastAlarm = undefined;
   }
@@ -1582,6 +1672,17 @@ export class CardTable extends DurableObject<Env> {
     return new Set(want.filter((h) => !live.has(h)));
   }
 
+  private inRoom(account: string): boolean {
+    return (this.state?.seats ?? []).some((x) => (x.kind === "human" && x.account === account) || x.next?.account === account);
+  }
+
+  private roomSockets(): WebSocket[] {
+    return this.ctx.getWebSockets().filter((w) => {
+      const m = w.deserializeAttachment() as SocketMeta | null;
+      return !!m && this.inRoom(m.account);
+    });
+  }
+
   private reply(ws: WebSocket, msg: unknown): void {
     try {
       ws.send(JSON.stringify(msg));
@@ -1604,6 +1705,13 @@ export class CardTable extends DurableObject<Env> {
 
   /** What one player may see: never another player's hand, never the seed. */
   viewFor(account: string): Record<string, unknown> {
+    const s = this.state!;
+    const chat = s.kind !== "private" ? "none" : s.chatOff ? "off" : "on";
+    const fun = s.funOff ? "off" : "on";
+    return { ...this.gameViewFor(account), chat, fun };
+  }
+
+  private gameViewFor(account: string): Record<string, unknown> {
     if (gameOf(this.state!) === "poker") return this.pokerViewFor(account);
     const s = this.state!;
     const now = this.now();

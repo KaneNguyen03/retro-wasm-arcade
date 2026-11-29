@@ -67,11 +67,22 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     check("the host's setup reaches the friend: one Easy bot, one empty seat",JSON.stringify(vb0.levels)==="[-1,-1,-2,0]"&&!Object.keys(vb0.buttons).some(k=>k.startsWith("Seat")),JSON.stringify(vb0.levels));
     await a.d.frames(6); await b.d.frames(6);
     await shot(a,"waiting"); await shot(b,"waiting");
+    const cb=(await until(b,v=>v.chat&&v.chat.mode==="on")).chatButtons;
+    await b.d.point(cb.chat_open[0],cb.chat_open[1],1); await b.d.frames(3);
+    await b.page.waitForSelector("#arcade-chat-input",{state:"visible",timeout:10000});
+    await b.page.fill("#arcade-chat-input","All in? Không dám đâu :)");
+    await b.page.press("#arcade-chat-input","Enter");
+    const seen=await until(a,v=>v.chat&&v.chat.lines.length>0);
+    check("Poker: a chat message crosses the private room",seen.chat.lines.at(-1)==="All in? Không dám đâu :)",seen.chat.lines.at(-1));
+    await b.d.frames(4); await shot(b,"chat-panel");
+    await a.d.frames(4); await shot(a,"chat-bubble");
+    const cl=(await probe(b)).chatButtons; await b.d.point(cl.chat_close[0],cl.chat_close[1],1); await b.d.frames(2);
     await click(a,"Start");
     await until(a,v=>v.tablePhase==="playing"); await until(b,v=>v.tablePhase==="playing");
     check("two pages share the same Poker table", await a.page.evaluate(()=>window.arcadeTables.table()) === await b.page.evaluate(()=>window.arcadeTables.table()));
     await shot(a,"playing"); await shot(b,"playing");
-    await click(b,"React");
+    {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
+     const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
     let guard=0;
     while (++guard<300) {
       const va=await probe(a),vb=await probe(b);
@@ -129,6 +140,6 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
   rec.seconds=(Date.now()-started)/1000;
   // Passes only when every check ran and passed, and nothing else went wrong
   // (a harness exception or page error is an issue).
-  rec.ok=rec.checks.length>=9&&rec.checks.every(c=>c.ok)&&rec.issues.length===0;
+  rec.ok=rec.checks.length>=10&&rec.checks.every(c=>c.ok)&&rec.issues.length===0;
   return [rec];
 };
