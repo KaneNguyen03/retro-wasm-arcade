@@ -77,8 +77,8 @@ flowchart LR
     jobs["lint, security, tests,<br/>build, browser check"]
   end
   gh["GitHub"] -- "polls main" --> jobs
-  jobs -- "deploy dist/" --> pages
-  jobs -- "verify live wasm,<br/>commit status" --> gh
+  jobs -- "deploy dist/,<br/>verify live wasm" --> pages
+  jobs -- "commit status" --> gh
 ```
 
 - **One rules engine, two runtimes.** The card rules live in `crates/cards`, a
@@ -155,7 +155,7 @@ Counts from `origin/main` at `ca86e9a`, run on 2026-11-29:
 | Suite | Command | Result |
 | --- | --- | --- |
 | Rust workspace (game, `cards`, `cards-wasm`) | `cargo test --workspace` | 241 passed, 0 failed (166 game, 70 `cards`, 5 `cards-wasm`) |
-| Server (Worker, Durable Objects, D1 in Miniflare) | `cd server && npm test` | VITEST_RESULT |
+| Server (Worker, Durable Objects, D1 in Miniflare) | `cd server && npm test` | 192 passed in 14 files, 0 failed |
 
 `scripts/check.sh` runs the full gate: clippy, guardrails, the security step, both test
 suites, the release build with its size budget, the browser check at every viewport
