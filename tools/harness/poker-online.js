@@ -20,6 +20,13 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await p.page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
     rec.shots.push({ file, label: `${p.viewport.name}: Poker ${label}` });
   };
+  // The name sheet a player with no nickname sees before a first table.
+  const nameFirst = async (p, name) => {
+    await p.page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
+    if (name) await p.page.fill("#arcade-name-sheet input", name);
+    await p.page.click("#arcade-name-ok");
+    await p.page.waitForSelector("#arcade-name-sheet", { state: "detached", timeout: 60000 });
+  };
   const open = async (viewport) => {
     const context = await browser.newContext({ viewport: {width: viewport.width,height:viewport.height}, deviceScaleFactor:viewport.dpr,hasTouch:viewport.touch,isMobile:viewport.touch });
     const page = await context.newPage(); const cdp = await context.newCDPSession(page);
@@ -37,12 +44,12 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await until(a,v=>v.phase==="online");
     // A room of four seats: it opens with three bots.
     for(let i=0;i<2;i++) await click(a,"Fewer");
-    await click(a,"Create"); await until(a,v=>v.tablePhase==="waiting");
+    await click(a,"Create"); await nameFirst(a,"Lan"); await until(a,v=>v.tablePhase==="waiting");
     const link = await a.page.evaluate(()=>window.arcadeTables.link());
     const url = new URL(link);
     check("Poker room link selects Poker",url.searchParams.get("g")==="poker");
     await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker"});
-    await until(b,v=>v.tablePhase==="waiting");
+    await nameFirst(b,"Bảo"); await until(b,v=>v.tablePhase==="waiting");
     // The friend took a bot's seat; the host takes the other two bots away
     // and adds one back: three at the table, one seat empty.
     let va = await until(a,v=>v.levels&&v.levels.length===4&&v.levels.filter(l=>l===-1).length===2);
@@ -105,7 +112,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await c.d.open(site.url,{...query,game:"poker"});
     await until(c,v=>v.phase==="rooms"); await click(c,"Online");
     await until(c,v=>v.phase==="online");
-    await click(c,"Create"); await until(c,v=>v.tablePhase==="waiting"&&v.levels&&v.levels.length===6);
+    await click(c,"Create"); await nameFirst(c); await until(c,v=>v.tablePhase==="waiting"&&v.levels&&v.levels.length===6);
     await click(c,"SeatOff(2)"); await until(c,v=>v.levels[2]===-2);
     await c.d.frames(6);
     await shot(c,"host-setup");

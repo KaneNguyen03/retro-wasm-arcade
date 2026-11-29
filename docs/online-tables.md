@@ -210,6 +210,25 @@ quick-join tables are unchanged: bots fill their empty seats at the deal.
   other, IDLE_HANDS still gives up idle seats, and no hand is dealt without
   a person. The write metering per hand is unchanged.
 
+### A name first
+
+A player with no nickname would sit at a table as "Guest 1". So before a new
+table (CREATE ROOM, quick join, a room code or a `?room=` link; not a
+reconnect), `web/arcade_tables.js` checks the device's nickname and, when
+there is none, shows a small sheet: a text field (16 characters, the phone's
+own keyboard) filled with a suggestion of our own making (an animal, a
+colour and a number: "Mèo Xanh 27", "Blue Fox 27"), ANOTHER NAME for a new
+one, and OK. OK cleans the name like Profile does (`arcade_device.js`),
+saves it on the device and sends it through the existing nickname route
+(`PUT /v1/me/nickname`: the server cleans and filters it, 16 characters,
+ten changes a day), then the join goes on. A name the server refuses (its
+filter) asks again; past the day's changes or offline the name stays on the
+device and is sent later, and the join goes on. Once a nickname exists the
+sheet never shows; Profile still changes it. English or Vietnamese by the
+arcade's language. The `online` harness step drives it: the desktop keeps a
+suggestion (after asking for another), the phone types "Minh Châu", which
+must reach the table's messages, and nobody who has a name is asked again.
+
 ### Practice amounts (private rooms)
 
 Before a hand the host may also pick the room's practice amounts, shown to

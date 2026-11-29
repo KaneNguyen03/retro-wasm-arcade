@@ -471,6 +471,25 @@ async function runViewport(browser, site, api, viewport, opts) {
 
 // --- Online Tiến lên: two pages at one private table ----------------------------
 
+// The name sheet a player with no nickname sees before a first table
+// (web/arcade_tables.js): waits for it, then types `name` (or keeps the
+// suggestion) and presses OK. Returns what it saw.
+async function nameFirst(p, { name = null, reroll = false, shot = null } = {}) {
+  const page = p.page;
+  await page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
+  const first = await page.inputValue("#arcade-name-sheet input");
+  let second = first;
+  if (reroll) {
+    await page.click("#arcade-name-again");
+    second = await page.inputValue("#arcade-name-sheet input");
+  }
+  if (shot) await shot();
+  if (name) await page.fill("#arcade-name-sheet input", name);
+  await page.click("#arcade-name-ok");
+  await page.waitForSelector("#arcade-name-sheet", { state: "detached", timeout: 60000 });
+  return { first, second };
+}
+
 function probeOf(st) {
   try {
     return st.probe ? JSON.parse(st.probe) : null;
@@ -551,6 +570,10 @@ async function runTable(browser, site, api, opts) {
     await a.d.frames(10);
     await shot(a, "lobby", "online lobby: quick join by room, create a room, enter a code");
     await a.d.point(pa.create[0], pa.create[1], 1);
+    // No nickname yet: the name sheet first, with a suggestion and another.
+    const named = await nameFirst(a, { reroll: true, shot: () => shot(a, "name", "a name before the first table: a suggestion, another, OK") });
+    const NAME_RE = /^\S+ \S+ \d{2}$/u;
+    check("a player with no name is asked for one first, with a suggestion and another", NAME_RE.test(named.first) && NAME_RE.test(named.second), JSON.stringify(named));
     pa = await until(a, (x) => x.screen === "waiting" && x.code, 600);
     const code = pa && pa.code;
     check("CREATE ROOM opens a private room with an 8-letter code", /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/.test(code || ""), code);
@@ -558,7 +581,10 @@ async function runTable(browser, site, api, opts) {
     await shot(a, "waiting", `waiting room, code ${code}`);
     // B: the share link.
     await b.d.open(site.url, query({ room: code }));
+    // The friend types a name of their own on the phone (Vietnamese letters).
+    await nameFirst(b, { name: "Minh Châu", shot: () => shot(b, "name", "the name sheet on the phone, from the share link") });
     let pb = await until(b, (x) => x.online && x.screen === "waiting" && x.humans === 2, 600);
+    check("the friend's name reaches the table", b.frames.some((f) => f.includes("Minh Châu")), "name not seen in the table's messages");
     check("the share link (?room=CODE) seats the second player at the same table", pb && pb.screen === "waiting" && pb.code === code && pb.humans === 2, JSON.stringify(pb && { screen: pb.screen, humans: pb.humans }));
     await b.d.frames(6);
     // The host sets up the seats: the friend took a bot's seat; the host
@@ -635,6 +661,7 @@ async function runTable(browser, site, api, opts) {
     await shot(b, "results", "end of the hand on the phone (PLAY AGAIN pressed)");
     pa = await until(a, (x) => x.screen === "playing" && x.hand === 2, 600);
     pb = await until(b, (x) => x.screen === "playing" && x.hand === 2, 600);
+    check("a player who has a name is not asked again", (await a.page.$("#arcade-name-sheet")) === null && (await b.page.$("#arcade-name-sheet")) === null, "a name sheet is open");
     check("PLAY AGAIN on both deals hand 2 at the same table", pa.hand === 2 && pb.hand === 2 && pa.code === code, `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}`);
     // What each page was sent.
     const mines = (p) => {
@@ -685,6 +712,7 @@ async function runTable(browser, site, api, opts) {
     await c.d.point(pc.rooms[3][0], pc.rooms[3][1], 1);
     pc = await until(c, (x) => x.online && x.screen === "lobby", 60);
     await c.d.point(pc.create[0], pc.create[1], 1);
+    await nameFirst(c);
     pc = await until(c, (x) => x.screen === "waiting" && x.players === 4, 600);
     await c.d.frames(6);
     await shot(c, "setup", "a host on a phone: three bots, each with its level and X");
