@@ -330,6 +330,7 @@ pub struct TienLen {
     /// The end-of-hand sheet's rows and footnote, worked out once when the
     /// hand ends (offline in `check_end`, online when the results come).
     reveal: Option<(Vec<SheetRow>, Option<String>)>,
+    out_with: [CardSet; SEATS],
 }
 
 impl Default for TienLen {
@@ -384,6 +385,7 @@ impl TienLen {
             tally: [0; SEATS],
             tally_hands: 0,
             reveal: None,
+            out_with: [CardSet::EMPTY; SEATS],
         };
         g.start(0);
         g
@@ -434,6 +436,7 @@ impl TienLen {
         self.bomb_glow = None;
         self.fast = false;
         self.reveal = None;
+        self.out_with = [CardSet::EMPTY; SEATS];
     }
 
     fn geo(&self) -> Geo {
@@ -786,6 +789,7 @@ impl TienLen {
             };
             self.reveal = Some((self.sheet_rows(&self.table.finish, &b, 1, Some(self.tally)), Some(foot)));
         }
+        self.out_with = out_with(&self.table.history, &self.table.hands);
         self.phase = Phase::Over;
         self.phase_age = 0.0;
         self.fast = false;
@@ -1136,6 +1140,16 @@ fn sorted(hand: CardSet, mode: u8) -> Vec<Card> {
     cards
 }
 
+fn out_with(history: &[(u8, Move)], hands: &[CardSet; SEATS]) -> [CardSet; SEATS] {
+    let mut out = [CardSet::EMPTY; SEATS];
+    for &(seat, mv) in history {
+        if let (Move::Play(cards), true) = (mv, hands[seat as usize].is_empty()) {
+            out[seat as usize] = cards;
+        }
+    }
+    out
+}
+
 /// The order (0 to 12) in which the player's card `c` arrives in the deal:
 /// a fixed shuffle per run, so the cards drop in all over the hand.
 fn deal_order(c: Card, run: u64) -> usize {
@@ -1159,9 +1173,12 @@ impl TienLen {
         // the reveal, the cards themselves.
         let fan = g.fan[s];
         let n = self.visible_count(seat);
-        if self.phase == Phase::Over && n > 0 {
-            self.draw_revealed(seat, self.table.hands[s], t);
-        } else if let Some(place) = self.table.place(seat).filter(|_| self.phase != Phase::Deal) {
+        let ended = self.draw_seat_end(seat, t);
+        if ended {
+            self.draw_markers(seat, av);
+            return;
+        }
+        if let Some(place) = self.table.place(seat).filter(|_| self.phase != Phase::Deal) {
             let age = self.clock - self.out_at[s];
             draw_medal(fan, 22.0 * drop_in((age / 0.4).min(1.0)), place, t);
         } else if n > 0 {
@@ -1194,27 +1211,63 @@ impl TienLen {
     /// A seat's cards left, face up, beside it (the end-of-hand reveal):
     /// up to seven a row, two rows at most.
     fn draw_revealed(&self, seat: u8, cards: CardSet, t: f32) {
-        let n = cards.len();
-        if n == 0 || seat == 0 {
-            return;
-        }
-        let (w, step, center) = match (self.portrait, seat) {
+        self.draw_end_cards(seat, cards, 0.0, t);
+    }
+
+    fn end_spot(&self, seat: u8) -> (f32, f32, Vec2) {
+        match (self.portrait, seat) {
+            (true, 0) => (40.0, 30.0, vec2(210.0, 744.0)),
             (true, 2) => (26.0, 11.0, vec2(272.0, 60.0)),
             (true, 1) => (26.0, 10.0, vec2(366.0, 296.0)),
             (true, _) => (26.0, 10.0, vec2(54.0, 296.0)),
+            (false, 0) => (48.0, 34.0, vec2(390.0, 452.0)),
             (false, 2) => (34.0, 15.0, vec2(640.0, 48.0)),
             (false, 1) => (34.0, 14.0, vec2(905.0, 262.0)),
             (false, _) => (34.0, 14.0, vec2(95.0, 262.0)),
-        };
+        }
+    }
+
+    fn draw_end_cards(&self, seat: u8, cards: CardSet, lit: f32, t: f32) {
+        let n = cards.len();
+        if n == 0 || (seat == 0 && lit == 0.0) {
+            return;
+        }
+        let (w, step, center) = self.end_spot(seat);
         let per = if seat == 2 { 13 } else { 7 };
         let k = ease_out((self.phase_age / 0.4).min(1.0));
+        if lit > 0.0 && !deck::classic() {
+            let col = if self.table.place(seat) == Some(1) { GOLD } else { BOT_COLORS[seat as usize] };
+            art::glow(center, w * 0.9 + n.min(per) as f32 * step * 0.5, alpha(col, 0.22 * k));
+        }
         for (i, c) in cards.iter().enumerate() {
             let (row, col) = (i / per, i % per);
             let in_row = (n - row * per).min(per);
             let x = center.x + (col as f32 - (in_row - 1) as f32 / 2.0) * step;
             let y = center.y + row as f32 * w * 1.15;
-            deck::face(vec2(x, y + (1.0 - k) * 12.0), w, c, Look { alpha: k, ..PLAIN }, t);
+            deck::face(vec2(x, y + (1.0 - k) * 12.0), w, c, Look { alpha: k, lit, ..PLAIN }, t);
         }
+    }
+
+    fn draw_seat_end(&self, seat: u8, t: f32) -> bool {
+        if self.phase != Phase::Over {
+            return false;
+        }
+        let s = seat as usize;
+        let left = self.table.hands[s];
+        if !left.is_empty() {
+            self.draw_revealed(seat, left, t);
+            return seat != 0;
+        }
+        let out = self.out_with[s];
+        let Some(place) = self.table.place(seat).filter(|_| !out.is_empty()) else { return false };
+        self.draw_end_cards(seat, out, 1.0, t);
+        let (w, step, center) = self.end_spot(seat);
+        let side = if seat == 3 { 1.0 } else { -1.0 };
+        let r = if seat == 0 { 26.0 } else { 18.0 };
+        let per = if seat == 2 { 13 } else { 7 };
+        let dx = (out.len().min(per) as f32 - 1.0) * step / 2.0 + w / 2.0 + r + 6.0;
+        draw_medal(center + vec2(side * dx, 0.0), r * drop_in((self.phase_age / 0.4).min(1.0)), place, t);
+        true
     }
 
     /// Cards a seat seems to hold: during the deal, those dealt so far.
@@ -1709,7 +1762,8 @@ impl ArcadeGame for TienLen {
         self.draw_pile(t);
         self.draw_controls(t);
         self.draw_hand(t);
-        if let Some(place) = self.table.place(0).filter(|_| self.phase == Phase::Over) {
+        let ended = self.draw_seat_end(0, t);
+        if let Some(place) = self.table.place(0).filter(|_| self.phase == Phase::Over && !ended) {
             let p = if self.portrait { vec2(g.size.x / 2.0, 700.0) } else { vec2(390.0, 420.0) };
             draw_medal(p, 30.0 * drop_in((self.phase_age / 0.4).min(1.0)), place, t);
         }
@@ -2383,6 +2437,7 @@ mod tests {
         // The bots play the hand out; the reveal; CONTINUE ends the run.
         play_out(&mut g, passive);
         assert_eq!(g.status, Status::Won);
+        assert_eq!(g.out_with[0], set("2h"));
         // The 2 nobody beat also won its round, now played to its end.
         assert_eq!(g.rounds, 1);
         assert_eq!(g.score, (PLACE_POINTS[0] + ROUND_POINTS) * g.mult());
@@ -2392,6 +2447,14 @@ mod tests {
         assert_eq!(g.status, Status::Lost);
         assert_eq!(g.table.place(0), Some(4));
         assert_eq!(g.score, PLACE_POINTS[3]);
+    }
+
+    #[test]
+    fn each_seat_shows_the_play_it_went_out_with() {
+        let history = vec![(0, Move::Play(set("3s"))), (1, Move::Pass), (1, Move::Play(set("4h 4d"))), (2, Move::Play(set("Kc"))), (0, Move::Play(set("9s")))];
+        let hands = [set("5c"), CardSet::EMPTY, CardSet::EMPTY, set("6d")];
+        assert_eq!(out_with(&history, &hands), [CardSet::EMPTY, set("4h 4d"), set("Kc"), CardSet::EMPTY]);
+        assert_eq!(out_with(&[], &[CardSet::EMPTY; SEATS]), [CardSet::EMPTY; SEATS]);
     }
 
     #[test]

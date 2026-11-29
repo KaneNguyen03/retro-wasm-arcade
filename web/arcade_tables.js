@@ -55,6 +55,11 @@
   var retries = 0;
   var retryTimer = 0;
   var pingTimer = 0;
+  var heardAt = 0;
+  var pingAt = 0;
+  var BEAT_MS = 5000;
+  var QUIET_MS = 20000;
+  var ANSWER_MS = 10000;
   var startRoom = null;
   var game = "tien_len";
 
@@ -107,6 +112,69 @@
     if (queue.length > 200) {
       queue.splice(0, queue.length - 200);
     }
+  }
+
+  function heartbeat(now, heard, pinged) {
+    if (pinged > 0 && heard < pinged) {
+      return now - pinged > ANSWER_MS ? "dead" : null;
+    }
+    return now - heard > QUIET_MS ? "ping" : null;
+  }
+
+  function beat() {
+    if (!ws || ws.readyState !== 1) {
+      return;
+    }
+    var what = heartbeat(Date.now(), heardAt, pingAt);
+    if (what === "ping") {
+      ping();
+    } else if (what === "dead") {
+      var socket = ws;
+      ws = null;
+      window.clearInterval(pingTimer);
+      try {
+        socket.close(1000, "no answer");
+      } catch (e) {
+        socket = null;
+      }
+      retries = 0;
+      retry();
+    }
+  }
+
+  function ping() {
+    pingAt = Date.now();
+    send({ t: "ping" });
+  }
+
+  function wake() {
+    if (leaving || !table) {
+      return;
+    }
+    if (ws && ws.readyState === 1) {
+      if (!(pingAt > 0 && heardAt < pingAt)) {
+        ping();
+      }
+      return;
+    }
+    if (status === 4 || (status === 5 && error === "unreachable")) {
+      window.clearTimeout(retryTimer);
+      retries = 0;
+      status = 4;
+      join(4, table);
+    }
+  }
+
+  try {
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") {
+        wake();
+      }
+    });
+    window.addEventListener("pageshow", wake);
+    window.addEventListener("online", wake);
+  } catch (e) {
+    return;
   }
 
   function socketUrl(path, ticket) {
@@ -347,17 +415,16 @@
       }
       status = 3;
       retries = 0;
+      heardAt = Date.now();
+      pingAt = 0;
       window.clearInterval(pingTimer);
-      // Keeps mobile networks from dropping a quiet connection; the
-      // server answers "pong" (an incoming message costs 1/20 of a request).
-      pingTimer = window.setInterval(function () {
-        send({ t: "ping" });
-      }, 45000);
+      pingTimer = window.setInterval(beat, BEAT_MS);
     };
     socket.onmessage = function (e) {
       if (ws !== socket || typeof e.data !== "string") {
         return;
       }
+      heardAt = Date.now();
       var msg;
       try {
         msg = JSON.parse(e.data);
@@ -386,7 +453,7 @@
         return;
       }
       // Closed by the table for good: no retry.
-      var final = { 4001: "replaced", 4002: "table_closed", 4003: "signed_out", 4004: "removed", 4005: "daily_hands", 4008: "too_many_messages", 4009: "too_many_messages" }[e.code];
+      var final = { 4001: "replaced", 4002: "table_closed", 4003: "signed_out", 4004: "removed", 4005: "daily_hands" }[e.code];
       if (final) {
         if (e.code !== 4001) {
           store(null);
@@ -394,11 +461,11 @@
         fail(final);
         return;
       }
-      retry();
+      retry(e.code === 4008 || e.code === 4009 ? 10000 : 0);
     };
   }
 
-  function retry() {
+  function retry(least) {
     if (leaving || !table) {
       fail("unreachable");
       return;
@@ -407,7 +474,7 @@
     retries += 1;
     window.clearTimeout(retryTimer);
     // 1, 2, 4, 8 s, then every 10 s while the seat may still be held.
-    var wait = Math.min(10000, 1000 * Math.pow(2, Math.min(retries - 1, 3)));
+    var wait = Math.max(least || 0, Math.min(10000, 1000 * Math.pow(2, Math.min(retries - 1, 3))));
     if (retries > 20) {
       fail("unreachable");
       return;
@@ -574,6 +641,7 @@
     table: function () {
       return table;
     },
+    heartbeat: heartbeat,
   };
   miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_tables", version: 1 });
 })();

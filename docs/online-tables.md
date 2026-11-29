@@ -280,9 +280,12 @@ place, nhất ăn tất, by cards left).
   dealt; in the waiting room and on the results, the next hand's, which is
   what the host's sheet edits) and `handRules` (those the last hand was
   played by, for its results). The waiting room
-  has a line of them and a RULES button opening the sheet; the results have
-  RULES too (the host may change them between hands); only the host's taps
-  send anything.
+  has a line of them and a RULES button opening the sheet; on the results
+  the others have RULES (read only) and the host has SETUP, which takes the
+  room back to the waiting room (`{"t":"setup"}`) where the rules, the bots
+  and the points can all be changed before START deals the next hand; only
+  the host's taps send anything. Quick taps on the sheet go on from the
+  options just sent, so none is lost or sent twice.
 - **Settled on the server:** the units are the rules crate's own
   `settlement` (computed in the wasm, never by the page); with
   `TABLE_STAKES = "on"` the coins follow from them through `payouts`
@@ -300,9 +303,16 @@ place, nhất ăn tất, by cards left).
 
 Once a Tiến lên hand is over (and only then: no state before it carries
 another seat's cards), `result` adds `hands` (every seat's cards left, as
-masks) and `breakdown` (`places`, `chops`, `leftovers` per seat, `cong`,
-`stuck`, `doubled`). The page shows the cards face up at each seat and the
-breakdown on a sheet. `tally` is the session scoreboard: per player (a
+masks), `outWith` (the play each seat went out with: its last play, for a
+seat with no cards left; 0 otherwise; every play was public) and
+`breakdown` (`places`, `chops`, `leftovers` per seat, `cong`, `stuck`,
+`doubled`). The play that ends a hand is never in a "playing" state (the
+hand ends in the same step): the page lands it on the pile from the
+results' `last`. Every page shows each seat's cards left face up, or the
+play it went out with (lit, gold for the winner, its medal beside it), and
+the breakdown on a sheet. A private room's results stay up for a minute
+(`CLOCK.resultsPrivate`) unless everyone presses PLAY AGAIN; a public
+table's for 15 s. `tally` is the session scoreboard: per player (a
 person by account, a bot by name; names and units only, never an account)
 the units summed over this table's hands, at most 8 lines (those still
 seated kept first), in storage with the table and forgotten when it closes.
@@ -350,20 +360,30 @@ CORS). A second connection for the same account closes the first (code
 | `{"t":"react","id":0..7}` | a preset reaction: four drawn emotes, four short phrases. No free text: nothing to moderate |
 | `{"t":"leave"}` | leave for good (during a hand a bot plays it out for you) |
 | `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room |
-| `{"t":"ping"}` | keep-alive (every 45 s); answered `{"t":"pong"}` |
+| `{"t":"setup"}` | the host of a private room, on the results: back to the waiting room, to change the setup before START |
+| `{"t":"ping"}` | keep-alive, exactly this text: answered `{"t":"pong"}` by the runtime (`setWebSocketAutoResponse`), which neither wakes the table nor counts against the limits below |
 
 At most 12 messages per 10 seconds per connection and 512 bytes each, and
 at most 5 refused ones (more closes it, code 4008), one reaction per 2.5 s.
 Actions other than moves (play again, start, remove, leave) are also capped
 per table at 30 a minute, from all its sockets together (then `busy`).
-Messages that change nothing (a second play again, a start that is not due)
-are refused without touching storage.
+Messages that change nothing are refused without touching storage; a
+repeat of what is already done (a second PLAY AGAIN or START, the same
+option, bot level or amount again) is answered `not_now` but not counted
+as a refusal, so a double tap never closes the socket.
 
 The table closes a socket for good with: 4001 another tab took the seat,
 4002 the table closed, 4003 the device key was revoked, 4004 the host removed
-the player, 4005 the daily number of hands was reached, 4008/4009 too many
-or too large messages. The page does not
-retry these.
+the player, 4005 the daily number of hands was reached. The page does not
+retry these. 4008/4009 (too many or too large messages) close only the
+connection: the seat is kept and the page comes back after 10 s.
+
+**The page's keep-alive** (`web/arcade_tables.js`): after 20 s without a
+word from the table it pings; a ping unanswered for 10 s means the
+connection died without closing (a phone that slept or changed network),
+and the page opens a new one to the same seat. Back on screen
+(`visibilitychange`, `pageshow`) or back online, it pings at once, or makes
+a waiting reconnect go now.
 
 ### Messages from the table
 
@@ -393,7 +413,8 @@ retry these.
 
 ```
 waiting ──(public: 8 s after the first player sits │ private: host START or 3 min)──> playing
-playing ──(the last card)──> results ──(everyone at the table pressed PLAY AGAIN, or 15 s)──> playing (next hand)
+playing ──(the last card)──> results ──(everyone at the table pressed PLAY AGAIN, or 15 s; a private room 60 s)──> playing (next hand)
+results ──(private room: the host's SETUP)──> waiting ──(START)──> playing
 playing ──(20 minutes and not over)──> results (aborted, stakes refunded)
 results ──(no one left)──> waiting ──(10 min empty)──> closed (storage deleted; a private code is free again)
 ```

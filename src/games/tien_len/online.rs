@@ -51,6 +51,8 @@ pub(super) struct Online {
     age: f32,
     /// The rules sheet is open (anyone may read it; the host changes it).
     rules_open: bool,
+    rules_sent: Option<u32>,
+    again_sent: bool,
 }
 
 thread_local! {
@@ -200,6 +202,8 @@ impl Online {
             result_age: 0.0,
             age: 0.0,
             rules_open: false,
+            rules_sent: None,
+            again_sent: false,
         }
     }
 
@@ -304,6 +308,10 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
     }
 }
 
+fn host_setup(v: &TableView) -> bool {
+    v.host && v.private && v.phase == TPhase::Results
+}
+
 /// The online table's rules: `Rules::default()` with the host's options.
 fn rules_of(bits: u32) -> Rules {
     Rules::default().with_bits(bits).unwrap_or_default()
@@ -399,6 +407,7 @@ impl TienLen {
             }
             if let Some(reason) = tables::parse_refusal(&text) {
                 o.sent = None;
+                o.rules_sent = None;
                 let r = match reason.as_str() {
                     "does_not_beat" => Some(Refusal::DoesNotBeat),
                     "not_a_combination" => Some(Refusal::NotACombination),
@@ -427,6 +436,12 @@ impl TienLen {
         let o = self.online.as_mut().expect("online");
         o.screen = Screen::Table;
         o.sent = None;
+        if o.rules_sent == Some(v.rules) || !v.host {
+            o.rules_sent = None;
+        }
+        if v.phase != TPhase::Results {
+            o.again_sent = false;
+        }
         o.starts_in = v.starts_in;
         let was_results = o.view.as_ref().is_some_and(|p| p.phase == TPhase::Results);
         if v.phase == TPhase::Results && !was_results {
@@ -447,6 +462,9 @@ impl TienLen {
         let me = v.me();
         let Some(h) = v.hand.clone() else {
             if v.phase == TPhase::Results && !was_results {
+                if let (Some(m), Some(_)) = (v.last.filter(|m| m.cards.is_some()), before) {
+                    self.online_animate(m, old_hand);
+                }
                 self.online_results_moment();
             }
             return;
@@ -556,6 +574,7 @@ impl TienLen {
         // The hand is over: every seat's cards left, turned to this seat.
         for s in 0..SEATS as u8 {
             self.table.hands[o.rot(s) as usize] = r.hands[s as usize];
+            self.out_with[o.rot(s) as usize] = r.out_with[s as usize];
         }
         self.table.finish = r.finish.iter().map(|&s| o.rot(s)).collect();
         // The breakdown and the session, turned to local seats.
@@ -716,8 +735,9 @@ impl TienLen {
                 match rows.iter().position(|r| r.contains(p)) {
                     // Played for coins, the payout is always by place (the server's rule).
                     Some(i) if editable && !(i == RULE_ROWS - 1 && v.stakes_on) => {
-                        let next = rules_after_tap(rules_of(v.rules), i);
-                        o.send(&tables::rules_json(next.bits()));
+                        let next = rules_after_tap(rules_of(o.rules_sent.unwrap_or(v.rules)), i).bits();
+                        o.send(&tables::rules_json(next));
+                        o.rules_sent = (next != v.rules).then_some(next);
                         sound::play(Sfx::Select);
                     }
                     Some(_) => {}
@@ -735,7 +755,7 @@ impl TienLen {
         }
         let rules_button = match v.phase {
             TPhase::Waiting => Some(l.rules),
-            TPhase::Results => Some(g.hint),
+            TPhase::Results if !host_setup(&v) => Some(g.hint),
             _ => None,
         };
         if rules_button.is_some_and(hit) {
@@ -810,11 +830,18 @@ impl TienLen {
                 }
             }
             TPhase::Results | TPhase::Closed => {
+                let ready = o.again_sent || v.you.is_some_and(|y| v.seats[y as usize].ready);
                 if hit(g.play) || input.action_pressed {
-                    o.send("{\"t\":\"again\"}");
-                    sound::play(Sfx::Select);
+                    if !ready {
+                        o.send("{\"t\":\"again\"}");
+                        o.again_sent = true;
+                        sound::play(Sfx::Select);
+                    }
                 } else if hit(g.pass) {
                     self.online_leave();
+                } else if host_setup(&v) && hit(g.hint) {
+                    o.send("{\"t\":\"setup\"}");
+                    sound::play(Sfx::Select);
                 }
             }
             TPhase::Playing => {
@@ -940,7 +967,7 @@ impl TienLen {
         let Some(v) = &o.view else { return };
         let g = self.geo();
         let playing = v.phase == TPhase::Playing && v.hand.is_some();
-        let showing_hand = playing || (v.phase == TPhase::Results && !self.table.hands[0].is_empty());
+        let showing_hand = playing || v.phase == TPhase::Results;
         for local in 1..SEATS as u8 {
             self.draw_online_seat(o, v, local, t, playing);
         }
@@ -958,10 +985,11 @@ impl TienLen {
             self.draw_banner();
         }
         if v.phase == TPhase::Results {
+            self.draw_seat_end(0, t);
             self.draw_online_results(o, v, t);
         }
         if o.rules_open {
-            self.draw_rules_sheet(v, l);
+            self.draw_rules_sheet(o, v, l);
         }
         // Reactions over the seats.
         for &(seat, id, age) in &o.reactions {
@@ -1029,9 +1057,11 @@ impl TienLen {
         }
         // Cards left, or the medal; passed.
         let fan = g.fan[local as usize];
-        if v.phase == TPhase::Results && !self.table.hands[local as usize].is_empty() {
-            self.draw_revealed(local, self.table.hands[local as usize], t);
-        } else if let Some(place) = self.table.place(local).filter(|_| self.phase != Phase::Deal) {
+        if v.phase == TPhase::Results && self.draw_seat_end(local, t) {
+            self.draw_markers(local, av);
+            return;
+        }
+        if let Some(place) = self.table.place(local).filter(|_| self.phase != Phase::Deal) {
             let age = self.clock - self.out_at[local as usize];
             draw_medal(fan, 22.0 * drop_in((age / 0.4).min(1.0)), place, t);
         } else {
@@ -1216,19 +1246,19 @@ impl TienLen {
             let y = if self.portrait { g.play.bottom() + 22.0 } else { g.play.y - 14.0 };
             label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| text_center(l, g.play.center().x, y, 13.0, alpha(pal::DIM, k)));
         }
-        let me_ready = v.you.is_some_and(|y| v.seats[y as usize].ready);
+        let me_ready = o.again_sent || v.you.is_some_and(|y| v.seats[y as usize].ready);
         draw_button(g.play, tr(S::TlAgain), RAIL, !me_ready, true);
         draw_button(g.pass, tr(S::TlLeave), pal::WHITE, true, false);
-        draw_button(g.hint, tr(S::TlRules), GOLD, true, false);
+        draw_button(g.hint, tr(if host_setup(v) { S::TlSetup } else { S::TlRules }), GOLD, true, false);
         let _ = t;
     }
 
     /// The rules sheet over the table: every option and its value; the host
     /// changes them before a hand (each tap is sent; the table answers).
-    fn draw_rules_sheet(&self, v: &TableView, l: &Lay) {
+    fn draw_rules_sheet(&self, o: &Online, v: &TableView, l: &Lay) {
         let g = self.geo();
         art::rect(0.0, 0.0, g.size.x, g.size.y, alpha(INK, 0.6));
-        let r = rules_of(v.rules);
+        let r = rules_of(o.rules_sent.unwrap_or(v.rules));
         let editable = v.host && v.private && matches!(v.phase, TPhase::Waiting | TPhase::Results);
         let pay = tr(match r.payout {
             Payout::ByPlace => S::TlPayPlace,
@@ -1337,6 +1367,7 @@ impl TienLen {
         button("points_more", l.more);
         button("rules_button", if o.view.as_ref().is_some_and(|v| v.phase == TPhase::Results) { g.hint } else { l.rules });
         button("rules_close", l.close);
+        button("setup", g.hint);
         // The host's seat setup in the waiting room: per other seat (by its
         // server number), what is there and where its buttons are.
         out.push_str(",\"setup\":[");
@@ -1380,8 +1411,9 @@ impl TienLen {
         out.push_str("],\"reveal\":");
         match v.and_then(|v| v.result.as_ref()).filter(|r| !r.aborted) {
             Some(r) => {
-                let _ = write!(out, "{{\"hands\":[{}],\"units\":[{}],\"places\":[{}],\"cong\":[{}],\"doubled\":{}}}",
+                let _ = write!(out, "{{\"hands\":[{}],\"out\":[{}],\"units\":[{}],\"places\":[{}],\"cong\":[{}],\"doubled\":{}}}",
                     r.hands.iter().map(|h| h.len().to_string()).collect::<Vec<_>>().join(","),
+                    r.out_with.iter().map(|h| h.len().to_string()).collect::<Vec<_>>().join(","),
                     r.units.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(","),
                     r.places.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(","),
                     r.cong.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(","),
@@ -1820,7 +1852,7 @@ mod tests {
         tap(&mut g, rows[1].center());
         assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json(23 & !2));
         tap(&mut g, rows[5].center());
-        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json(23 | 32));
+        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json((23 & !2) | 32));
         tap(&mut g, l.close.center());
         assert!(!g.online.as_ref().unwrap().rules_open);
         // Another player reads them and cannot change them.
@@ -1864,6 +1896,131 @@ mod tests {
         let mut probe = String::new();
         g.probe(&mut probe);
         assert!(probe.contains("\"reveal\":{\"hands\":[2,0,2,13]"), "{probe}");
+    }
+
+    #[test]
+    fn the_last_play_lands_and_each_seat_shows_the_play_it_went_out_with() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(2, "playing", Some((1, 30, 3, set("4h 5d"), None)), ""));
+        frames(&mut g, 120);
+        let piles = g.pile.len();
+        let extra = format!(
+            "last.seat=3\nlast.move={}\nlast.chop=false\nlast.round=-1\nlast.finished=2\nlast.bot=true\n\
+             result.units.0=4\nresult.units.1=-4\nresult.units.2=-2\nresult.units.3=2\n\
+             result.finish.0=0\nresult.finish.1=3\nresult.finish.2=2\nresult.finish.3=1\n\
+             result.hands.0=0\nresult.hands.1={}\nresult.hands.2={}\nresult.hands.3=0\n\
+             result.outWith.0={}\nresult.outWith.1=0\nresult.outWith.2=0\nresult.outWith.3={}\n",
+            set("Kh").0,
+            set("6c 7c 8c").0,
+            set("4h 5d").0,
+            set("2s 2h").0,
+            set("Kh").0,
+        );
+        conn.borrow_mut().inbox.push(state(2, "results", None, &extra));
+        frames(&mut g, 2);
+        assert_eq!(g.pile.len(), piles + 1);
+        let last = g.pile.last().unwrap();
+        assert_eq!(last.seat, 1);
+        assert_eq!(last.cards.iter().map(|c| c.0).collect::<Vec<_>>(), vec![Card::parse("Kh").unwrap()]);
+        assert_eq!(g.out_with[2], set("2s 2h"));
+        assert_eq!(g.out_with[1], set("Kh"));
+        assert!(g.out_with[0].is_empty() && g.out_with[3].is_empty());
+        assert_eq!(g.table.hands[3], set("6c 7c 8c"));
+        assert_eq!(g.phase, Phase::Over);
+        let mut probe = String::new();
+        g.probe(&mut probe);
+        assert!(probe.contains("\"out\":[2,0,0,1]"), "{probe}");
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(2, "results", None, &extra));
+        frames(&mut g, 2);
+        assert_eq!(g.out_with[2], set("2s 2h"));
+        assert!(g.pile.is_empty(), "no play to land: the page did not watch the hand");
+    }
+
+    #[test]
+    fn play_again_is_sent_once() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "results", None, "result.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nstartsIn=60000\n"));
+        frames(&mut g, 2);
+        let geo = g.geo();
+        for _ in 0..4 {
+            tap(&mut g, geo.play.center());
+        }
+        g.update(1.0 / 30.0, &Input { action_pressed: true, ..Input::default() });
+        let again = conn.borrow().sent.iter().filter(|m| m.contains("again")).count();
+        assert_eq!(again, 1, "{:?}", conn.borrow().sent);
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((2, 0, 1, set("4h 5d"), None)), ""));
+        frames(&mut g, 2);
+        conn.borrow_mut().inbox.push(state(0, "results", None, "result.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\n"));
+        frames(&mut g, 2);
+        tap(&mut g, geo.play.center());
+        assert_eq!(conn.borrow().sent.iter().filter(|m| m.contains("again")).count(), 2);
+    }
+
+    #[test]
+    fn quick_rule_taps_go_on_from_the_options_just_sent() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "rules=23\n"));
+        frames(&mut g, 1);
+        let l = lay(false);
+        tap(&mut g, l.rules.center());
+        let rows = card_ui::option_rects(l.sheet, RULE_ROWS);
+        tap(&mut g, rows[1].center());
+        tap(&mut g, rows[3].center());
+        let sent: Vec<String> = conn.borrow().sent.iter().filter(|m| m.contains("rules")).cloned().collect();
+        assert_eq!(sent, vec![tables::rules_json(23 & !2), tables::rules_json((23 & !2) | 8)]);
+        assert_eq!(g.online.as_ref().unwrap().rules_sent, Some((23 & !2) | 8));
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, &format!("rules={}\n", (23 & !2) | 8)));
+        frames(&mut g, 1);
+        assert_eq!(g.online.as_ref().unwrap().rules_sent, None);
+        tap(&mut g, rows[0].center());
+        conn.borrow_mut().inbox.push("t=refused\nreason=busy\n".to_string());
+        frames(&mut g, 1);
+        assert_eq!(g.online.as_ref().unwrap().rules_sent, None);
+    }
+
+    #[test]
+    fn the_host_goes_back_to_the_setup_from_the_results() {
+        let results = "result.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nrules=23\n";
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "results", None, results));
+        frames(&mut g, 2);
+        let geo = g.geo();
+        tap(&mut g, geo.hint.center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"setup\"}");
+        assert!(!g.online.as_ref().unwrap().rules_open);
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "rules=23\npractice.points=10\n"));
+        frames(&mut g, 2);
+        let l = lay(false);
+        tap(&mut g, l.more.center());
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"practice\",\"points\":20}");
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(2, "results", None, results));
+        frames(&mut g, 2);
+        tap(&mut g, geo.hint.center());
+        assert!(g.online.as_ref().unwrap().rules_open);
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("setup")));
+    }
+
+    #[test]
+    fn setup_and_the_end_of_hand_work_in_both_looks() {
+        for neon in [false, true] {
+            crate::cards_art::set(crate::cards_art::Settings { neon, red_felt: false, four_colour: false, auto_flip: false });
+            assert_eq!(crate::cards_art::classic(), !neon);
+            let (mut g, conn) = online_game();
+            let extra = format!(
+                "result.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nresult.hands.1={}\nresult.outWith.0={}\n",
+                set("6c 7c").0,
+                set("2s").0
+            );
+            conn.borrow_mut().inbox.push(state(0, "results", None, &extra));
+            frames(&mut g, 2);
+            assert_eq!(g.out_with[0], set("2s"));
+            assert_eq!(g.table.hands[1], set("6c 7c"));
+            let geo = g.geo();
+            tap(&mut g, geo.hint.center());
+            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"setup\"}");
+        }
     }
 
     #[test]

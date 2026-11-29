@@ -193,7 +193,7 @@ describe("host bot controls (Tiến lên)", () => {
     await playOut(host.table, [host, friend]);
     friend.send({ t: "leave" });
     await settle();
-    await advance(host.table, CLOCK.results + 1);
+    await advance(host.table, CLOCK.resultsPrivate + 1);
     const s = await host.latest();
     expect(s.phase).toBe("waiting");
     expect(kinds(s)).toEqual(["human", "empty", "empty", "empty"]);
@@ -371,7 +371,7 @@ describe("auto-finish (Tiến lên)", () => {
         // No PLAY AGAIN: the results run out. One missed hand never costs the
         // seat (two in a row do), so both keep it; but only the player at
         // the table had a move of their own: the away one has an idle hand.
-        await advance(host.table, CLOCK.results + 1);
+        await advance(host.table, CLOCK.resultsPrivate + 1);
         const s = await host.latest();
         expect(s.you).toBe(0);
         const idle = await inside(host.table, (t) => t.state!.seats[0].idleHands);

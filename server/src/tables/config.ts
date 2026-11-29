@@ -74,6 +74,8 @@ export const CLOCK = {
   privateFill: 180_000,
   /** The results stay up until every connected player presses "play again", or this long. */
   results: 15_000,
+  /** The results' wait in a private room. */
+  resultsPrivate: 60_000,
   /** An offline player keeps their seat this long. */
   seatHold: 120_000,
   /** A join ticket must open its socket within this. */

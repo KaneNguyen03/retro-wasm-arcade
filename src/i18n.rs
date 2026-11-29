@@ -370,6 +370,7 @@ strings! {
     TlErrDailyHands => "That is all the hands for today: come back tomorrow", "Hôm nay bạn đã chơi đủ số ván: mai quay lại nhé";
     // Tiến lên rule options, the end-of-hand reveal, play conveniences.
     TlRules => "RULES", "LUẬT";
+    TlSetup => "SETUP", "THIẾT LẬP";
     TlRulesTitle => "Table rules", "Luật bàn chơi";
     TlRuleSpade => "Out on the 3 of spades: double", "Về 3 bích: nhân đôi";
     TlRuleCong => "Cóng (no card played): pays double", "Cóng: chịu gấp đôi";

@@ -352,6 +352,8 @@ pub struct ResultView {
     pub aborted: bool,
     /// Every seat's cards left, shown once the hand is over (empty for an aborted hand).
     pub hands: [CardSet; SEATS],
+    /// The play each seat went out with (empty for a seat that did not go out).
+    pub out_with: [CardSet; SEATS],
     /// The settlement piece by piece: places (or the payout mode's own
     /// payments), chops, left-overs; who was cóng or stuck; 1st's take
     /// doubled for going out on the 3 of spades.
@@ -488,6 +490,7 @@ impl TableView {
             instant: seat_of(f.int("result.instant.seat")),
             aborted: f.str("result.aborted").is_some(),
             hands: std::array::from_fn(|i| f.cards(&format!("result.hands.{i}"))),
+            out_with: std::array::from_fn(|i| f.cards(&format!("result.outWith.{i}"))),
             places: std::array::from_fn(|i| f.int(&format!("result.breakdown.places.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
             chops: std::array::from_fn(|i| f.int(&format!("result.breakdown.chops.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
             leftovers: std::array::from_fn(|i| f.int(&format!("result.breakdown.leftovers.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
