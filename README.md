@@ -221,6 +221,14 @@ deploys the arcade server (`scripts/deploy-api.sh`); it is skipped unless
 the job's environment has `DEPLOY_API=true`, which the owner sets after
 provisioning the server (`docs/backend.md`).
 
+The pipeline reports each build to GitHub as a commit status on the commit
+it built, context `jenkins/retro-wasm-arcade`: `pending` when the build
+starts, then `success`, or `failure` (failed, aborted or unstable) with the
+stage it stopped in. So a red build shows on the commit and GitHub's "CI
+failed" event fires. The status has no link, as Jenkins listens on localhost
+only. A status that cannot be posted prints one line and never fails the
+build.
+
 The lint and browser stages skip with a message, and the build carries on,
 when the agent lacks clippy or Chromium. To switch them on, run once as the
 account Jenkins runs as: `rustup component add clippy` and, in a checkout,
@@ -231,12 +239,14 @@ The `Security` stage likewise skips its cargo-deny and gitleaks checks until
 and the other checks run regardless, and any finding fails the build before
 Deploy.
 
-Credentials, both of kind "Secret text" (Manage Jenkins > Credentials):
+Credentials (Manage Jenkins > Credentials), the first two of kind "Secret
+text", the third "Username with password":
 
 | ID | Value |
 | --- | --- |
 | `cloudflare-api-token` | API token with Account > Cloudflare Pages > Edit |
 | `cloudflare-account-id` | The Cloudflare account ID |
+| `github-kanenguyen03` | GitHub user name and, as the password, a token that may write commit statuses on this repository (classic: `repo:status` or `repo`; fine-grained: Commit statuses, read and write). Used for the commit status only |
 
 Plugins: Pipeline (`workflow-aggregator`, which includes Declarative
 Pipeline), Git, Credentials and Credentials Binding. Add Multibranch Pipeline
@@ -260,8 +270,9 @@ The agent that runs the job needs:
 - Trunk 0.21 or newer in `PATH`
 - Node.js 20 or newer with `npx`
 - a C compiler (`cc`), which `cargo test` needs to link the native tests
-- `curl`, for the check of the live site after a deploy
-- outbound HTTPS to crates.io, registry.npmjs.org and api.cloudflare.com
+- `curl`, for the check of the live site after a deploy and the commit status
+- outbound HTTPS to crates.io, registry.npmjs.org, api.cloudflare.com and
+  api.github.com
 
 ### Vercel
 
