@@ -13,10 +13,9 @@ game's side), `web/arcade_tables.js` (the WebSocket plugin). It builds on
 the arcade server (`docs/backend.md`: accounts, coins, escrow) and on the
 cards crate (`docs/cards.md`).
 
-**Status:** the PoC is deployed (Worker
-`https://neon-arcade-api-poc.nguyenxuankha5371.workers.dev`, page
-`https://poc.neon-arcade-f2w.pages.dev`, D1 `neon-arcade-poc`); production
-tables are not deployed yet. Coins are off (`TABLE_STAKES = "off"`): tables are practice
+**Status:** deployed with the arcade server: the live site's tables run on
+the production Worker's `CardTable` and `TableLobby` objects. A separate
+PoC environment exists as well (below). Coins are off (`TABLE_STAKES = "off"`): tables are practice
 tables until the owner turns stakes on after the security review.
 
 ## What Cloudflare's free plan allows
@@ -80,8 +79,9 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
   eviction it rebuilds the hand in the wasm module by dealing from the seed
   and replaying the moves (same seed, same moves, same table).
 - **What a client sees:** its own hand, every seat's card count, the cards
-  on the table and played, whose turn and the time left, names. Never
-  another hand, the seed or the deck order; not even at the end of the hand.
+  on the table and played, whose turn and the time left, names. Another
+  seat's cards only when the rules show them (the end of a Tiến lên hand, a
+  contested Poker showdown); never the seed or the deck order.
   `viewFor` in `table.ts` is the only thing that writes a state message,
   and its hand part is the crate's own `SeatView` (`Table::view(seat)`,
   exported as `tl_seat_view`); the parity test checks it byte for byte
@@ -571,9 +571,8 @@ delete it after the demo (below), or give it its own Cloudflare account.
 
 ## The PoC environment
 
-An isolated copy for showing friends before production: its own Worker
-(`neon-arcade-api-poc`), its own D1 database (`neon-arcade-poc`), its own
-Durable Objects, reachable only from the Pages preview
+An isolated copy for showing friends before production: its own Worker,
+its own D1 database and its own Durable Objects, reachable only from the Pages preview
 `https://poc.neon-arcade-f2w.pages.dev` (`[env.poc]` in
 `server/wrangler.toml`). Practice tables only. It shares nothing with
 production, and nothing touches `tropicalphim.com` or its DNS (the Worker
@@ -590,8 +589,7 @@ cd server && npm ci
 
 # 2. The PoC's database.
 npx wrangler login                                  # or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID in the environment
-# (done once: neon-arcade-poc, id 839de117-4d97-4582-8dda-9686c3588a28, already in
-#  server/wrangler.toml under [[env.poc.d1_databases]])
+# (done once; its id is in server/wrangler.toml under [[env.poc.d1_databases]])
 npx wrangler d1 migrations apply DB --remote --env poc
 
 # 3. The PoC's Worker (and its two Durable Object classes).
@@ -610,7 +608,7 @@ npx --prefix server wrangler pages deploy dist --project-name neon-arcade --bran
 Then open `https://poc.neon-arcade-f2w.pages.dev`, Tiến lên, the Online
 room, CREATE ROOM, SHARE LINK. The share links point at the PoC page
 (`SHARE_BASE` in `[env.poc.vars]`). To take it down:
-`npx wrangler delete --env poc` (and `npx wrangler d1 delete neon-arcade-poc`).
+`npx wrangler delete --env poc` (and `npx wrangler d1 delete` with the PoC database's name).
 
 ## Production deploy
 

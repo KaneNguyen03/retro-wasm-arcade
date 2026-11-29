@@ -112,16 +112,13 @@ flowchart LR
   TypeScript copy of any rule.
 - **Server-authoritative tables.** Each table is a Durable Object that holds its seats,
   a secret seed and the moves so far. After an eviction it rebuilds the hand by
-  replaying the moves from the seed. A single function, `viewFor`, writes everything a
-  client sees, so no other hand, the seed or the deck order can reach a client.
+  replaying the moves from the seed. A single function, `viewFor`, writes every state
+  message, so a client sees another seat's cards only when the rules show them (the
+  end of a Tiến lên hand, a contested Poker showdown), and never the seed or the deck
+  order.
 - **Static front end.** The site has no server-side rendering: Pages serves `dist/`
   as it is. When no server is configured, the game keeps points on the device and the
   UI says so.
-
-More detail: [docs/backend.md](docs/backend.md) covers the API, accounts, caps and the
-data model. [docs/online-tables.md](docs/online-tables.md) covers the protocol, the
-state machine and the free-plan budget. [docs/cards.md](docs/cards.md) covers the
-rules crate and the bots.
 
 ## Tech stack
 
@@ -147,10 +144,8 @@ rules crate and the bots.
 - **Anti-abuse on a free plan.** The server recomputes points and caps each game's
   score and score per second, so a forged run cannot pass those caps. Tables
   rate-limit joins, messages and wrong room codes, and cap hands per account, per
-  address and overall. A hand that costs more than 80 storage writes is charged as one
-  hand per 80 writes, rounded up, so the global cap of 1,100 hands a day keeps the
-  tables under the free plan's 100,000 Durable Object writes a day. A test measures one
-  player against bots at 59 writes a hand for Tiến lên and 21 for six-seat Poker
+  address and overall. The caps count hands in units of 80 storage writes, so 1,100
+  hands a day stays under the free plan's 100,000 Durable Object writes
   ([abuse limits](docs/online-tables.md#abuse-limits),
   [what is and is not protected](docs/backend.md#what-is-and-is-not-protected)).
 - **A browser harness with deterministic runs.** `tools/harness` drives the lobby and
@@ -184,8 +179,10 @@ Counts at commit [`ca86e9a`](https://github.com/KaneNguyen03/retro-wasm-arcade/c
 
 `scripts/check.sh` runs the full gate: clippy, guardrails, the security step, both test
 suites, the release build with its size budget, the browser check at every viewport
-and the online check. Jenkins polls `main` every five minutes and runs the same gate on
-each new commit; branches are checked locally before a pull request is opened.
+and the online check. Jenkins polls `main` every five minutes and runs the same steps on
+each new commit (a step whose tool is missing on the build agent is skipped with a
+message; [details](docs/build-and-deploy.md#cicd-with-jenkins)).
+Branches are checked locally before a pull request is opened.
 
 ### How the code is written and reviewed
 
@@ -200,8 +197,9 @@ A coordinating agent, the owner's project bot, runs each change through these st
 3. Any change to the server, accounts, points, coins or tables also gets an independent
    AI security review ([process](docs/security.md)). Critical and high findings block
    the merge.
-4. The coordinating agent looks at the screenshots in the harness report and then
-   merges to `main` itself, under the owner's standing process, without waiting for
+4. The coordinating agent runs the full `scripts/check.sh` itself on the exact head
+   of the pull request, browser and online checks included, looks at the screenshots
+   in the harness report, and then merges to `main` itself, under the owner's standing process, without waiting for
    the owner.
 5. The owner and a small group of friends play-test the live site and report bugs.
 
@@ -216,8 +214,9 @@ rules and procedures (verify a change, fix a bug, add a game, security review).
 
 ## Run locally
 
-You need Rust with the `wasm32-unknown-unknown` target and
-[Trunk](https://trunkrs.dev) 0.21 or newer.
+You need Rust with the `wasm32-unknown-unknown` target,
+[Trunk](https://trunkrs.dev) 0.21 or newer and, for `scripts/check.sh` (even
+`--quick`, whose lint step needs it), Node.js 20 or newer.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -227,13 +226,13 @@ cargo test --workspace       # native tests, a few seconds once built
 scripts/check.sh --quick --skip-missing  # the gate at desktop size; steps whose tools are missing show SKIPPED
 ```
 
-The full gate also needs Node.js 20 or newer, Chromium for the browser and online
+The full gate also needs Chromium for the browser and online
 checks (`(cd tools/harness && npm ci && npx playwright install chromium)`), clippy, and
 cargo-deny and gitleaks (`scripts/install-security-tools.sh`); see
 [docs/build-and-deploy.md](docs/build-and-deploy.md#check-everything).
 
-`cargo` must come from rustup, because Homebrew's `rust` has no wasm32 standard
-library. To run the server locally, see
+`cargo` must come from rustup
+([requirements](docs/build-and-deploy.md#requirements)). To run the server locally, see
 [docs/backend.md](docs/backend.md#local-development-and-tests).
 [docs/build-and-deploy.md](docs/build-and-deploy.md) covers the build pipeline,
 deploying to Pages and the Jenkins setup.
