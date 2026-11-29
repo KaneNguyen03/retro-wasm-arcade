@@ -25,7 +25,7 @@
 #            (vitest inside workerd through Miniflare, a local D1 database; no
 #            Cloudflare account, no network). SKIPPED with a message when
 #            Node.js is not installed
-#   build    trunk build --release, into dist/, and the wasm size budget
+#   build    trunk build --release, into dist/, and the wasm size budget (compressed)
 #   browser  tools/harness/check.js: menu and every game in headless Chromium
 #            at four screen sizes; report in harness-out/index.html. No
 #            server is set in web/arcade_net.js, so this is the arcade as it
@@ -116,11 +116,14 @@ fi
 MISSING=77
 SKIPPED=78
 
-# The wasm may not grow past this many bytes without someone deciding so:
-# it is what every player downloads. 721,765 bytes when the budget was set
-# (2026-11-27), so about a quarter of headroom. Raise it on purpose, in its
-# own commit, when a game is added.
+# The wasm may not grow past these without someone deciding so: it is what
+# every player downloads. The budget that matters is the compressed size
+# (gzip -9), close to what Cloudflare Pages sends: 369,615 bytes on
+# 2026-11-29 (891,216 raw) when the owner moved the budget to it, about 14%
+# headroom. The raw size keeps a hard ceiling of 1,000,000 bytes, the most
+# the owner allowed for it. Raise either on purpose, in its own commit.
 WASM=dist/retro-wasm-arcade.wasm
+export WASM_GZIP_BUDGET_BYTES=420000
 export WASM_BUDGET_BYTES=1000000
 
 say() { printf '%s\n' "$*"; }
@@ -208,16 +211,21 @@ step_server() {
 step_build() {
   trunk build --release || return 1
   local file
-  for file in index.html gl.js arcade_storage.js arcade_hooks.js arcade_audio.js arcade_device.js arcade_net.js arcade_tables.js retro-wasm-arcade.wasm; do
+  for file in index.html gl.js arcade_storage.js arcade_hooks.js arcade_audio.js arcade_device.js arcade_net.js arcade_tables.js retro-wasm-arcade.wasm fonts/Oxanium-Bold.ttf fonts/ChakraPetch-Bold.ttf fonts/OFL.txt fonts/OFL-ChakraPetch.txt; do
     [[ -s "dist/$file" ]] || { fail "dist/$file is missing or empty after the build"; return 1; }
   done
-  local size
+  local size gz
   size="$(wc -c <"$WASM" | tr -d ' ')"
-  if [[ $size -gt $WASM_BUDGET_BYTES ]]; then
-    fail "$WASM is $size bytes, over the budget of $WASM_BUDGET_BYTES (WASM_BUDGET_BYTES in scripts/check.sh)"
+  gz="$(gzip -9 -c "$WASM" | wc -c | tr -d ' ')"
+  if [[ $gz -gt $WASM_GZIP_BUDGET_BYTES ]]; then
+    fail "$WASM is $gz bytes compressed, over the budget of $WASM_GZIP_BUDGET_BYTES (WASM_GZIP_BUDGET_BYTES in scripts/check.sh)"
     return 1
   fi
-  say "wasm size: $size bytes, $((size * 100 / WASM_BUDGET_BYTES))% of the $WASM_BUDGET_BYTES byte budget"
+  if [[ $size -gt $WASM_BUDGET_BYTES ]]; then
+    fail "$WASM is $size bytes, over the raw ceiling of $WASM_BUDGET_BYTES (WASM_BUDGET_BYTES in scripts/check.sh)"
+    return 1
+  fi
+  say "wasm size: $gz bytes compressed (gzip -9), $((gz * 100 / WASM_GZIP_BUDGET_BYTES))% of the $WASM_GZIP_BUDGET_BYTES byte budget; $size bytes raw, ceiling $WASM_BUDGET_BYTES"
 }
 
 step_browser() {

@@ -156,8 +156,9 @@ thread_local! {
 
 /// Chakra Petch Bold (SIL Open Font License, `assets/fonts/OFL-ChakraPetch.txt`):
 /// Oxanium has no glyphs for most Vietnamese letters (no ơ, ư, ạ...ỹ), so any
-/// string that is not plain ASCII is drawn in this face instead.
-const FALLBACK_BYTES: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-Bold.ttf");
+/// string that is not plain ASCII is drawn in this face instead. Served next
+/// to the page (`web/index.html` copies `assets/fonts/` to `fonts/`).
+const FALLBACK_FILE: &str = "fonts/ChakraPetch-Bold.ttf";
 
 /// Letters beyond ASCII that names and UI strings may use: Latin-1 (é, ë,
 /// ü, ñ, ...) and Vietnamese, in both cases. `web/arcade_device.js` holds the
@@ -202,8 +203,10 @@ pub fn clean_nickname(raw: &str) -> String {
 }
 
 /// The display font, Oxanium Bold (SIL Open Font License, see
-/// `assets/fonts/OFL.txt`). Built into the wasm, so there is no extra request.
-const FONT_BYTES: &[u8] = include_bytes!("../assets/fonts/Oxanium-Bold.ttf");
+/// `assets/fonts/OFL.txt`). Fetched at start rather than built into the
+/// wasm: 46 KB less code, and the browser caches the fonts apart from it,
+/// so a new build does not download them again.
+const FONT_FILE: &str = "fonts/Oxanium-Bold.ttf";
 
 /// Oxanium is wider than macroquad's built-in font that the layouts were made
 /// for; every text size is scaled by this so that they still fit.
@@ -231,16 +234,19 @@ fn glyph_size(px: f32) -> u16 {
         .unwrap_or(16)
 }
 
-/// Loads the display font. Call once, before the first frame; until then (and
-/// in native tests) text uses macroquad's built-in font.
-pub fn load_font() {
-    if let Ok(font) = load_ttf_font_from_bytes(FONT_BYTES) {
+/// Loads the two fonts, one request after the other. Call once, before the first
+/// frame; a font that fails to load leaves macroquad's built-in font (and in
+/// native tests text always uses it).
+pub async fn load_font() {
+    for (file, slot) in [(FONT_FILE, 0), (FALLBACK_FILE, 1)] {
+        let Ok(bytes) = macroquad::file::load_file(file).await else { continue };
+        let Ok(font) = load_ttf_font_from_bytes(&bytes) else { continue };
         let font: &'static Font = Box::leak(Box::new(font));
-        FONT.with(|f| f.set(Some(font)));
-    }
-    if let Ok(font) = load_ttf_font_from_bytes(FALLBACK_BYTES) {
-        let font: &'static Font = Box::leak(Box::new(font));
-        FALLBACK.with(|f| f.set(Some(font)));
+        if slot == 0 {
+            FONT.with(|f| f.set(Some(font)));
+        } else {
+            FALLBACK.with(|f| f.set(Some(font)));
+        }
     }
 }
 

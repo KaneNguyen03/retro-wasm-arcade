@@ -9,6 +9,7 @@
 
 use crate::art::{self, ease_out, hash, hex, mix, tint, Frame};
 use crate::common::*;
+use crate::cards_art as deck;
 use crate::games::ArcadeGame;
 use crate::i18n::{self, tr, Lang, S};
 use crate::online;
@@ -191,6 +192,9 @@ const AUTO_KEY: &str = "tl.auto";
 pub fn auto_finish_on() -> bool {
     store_get(AUTO_KEY) != 2
 }
+/// Sound, music, glow, motion, auto-finish, language, card style, felt,
+/// four-colour and auto-flip.
+const SETTINGS_ROWS: f32 = 10.0;
 
 /// Reads the reduced-motion choice: the stored one, else the system's.
 pub fn init_motion() {
@@ -976,7 +980,7 @@ impl Lobby {
         // title; only presses that start and stay there reach them.
         // The region slides with the panel.
         let region = Rect::new(region.x, region.y + slide, region.w, region.h);
-        self.sheet_scroll.update(&t, region, 6.0 * row_h, cx.dt, reduced);
+        self.sheet_scroll.update(&t, region, SETTINGS_ROWS * row_h, cx.dt, reduced);
         let off = self.sheet_scroll.offset;
         let outside = !region.contains(t.pos) || t.start.is_some_and(|s| !region.contains(s));
         let close_t = t;
@@ -1075,6 +1079,78 @@ impl Lobby {
             }
         }
 
+        y += row_h;
+        let mut cards = deck::settings();
+        let mut changed = false;
+        // Card and table styles, then the colour-blind-friendly deck.
+        // These are presentation settings only, used by every card draw.
+        for (icon, name, names, targets, on, enabled) in [
+            (Icon::Cards, S::CardStyle, [S::CardsClassic, S::CardsNeon], ["cards_classic", "cards_neon"], cards.neon, true),
+            (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltRed], ["felt_green", "felt_red"], cards.red_felt, !cards.neon),
+        ] {
+            let r = Rect::new(left, y, right - left, row_h - 6.0);
+            let c = if enabled { pal::CYAN } else { pal::DIM };
+            ui::draw_icon(icon, vec2(r.x + 18.0, r.center().y), 20.0, c, cx.clock);
+            let seg_w = ((r.w - 44.0) * 0.62).min(250.0);
+            let room = r.w - 44.0 - seg_w - 10.0;
+            ui::text_fit(tr(name), r.x + 44.0, r.center().y + 6.0, 18.0, room, if enabled { pal::WHITE } else { pal::DIM });
+            let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
+            art::rrect(seg, 22.0, ink::LINE);
+            for (i, label) in names.into_iter().enumerate() {
+                let half = Rect::new(seg.x + i as f32 * seg.w / 2.0, seg.y, seg.w / 2.0, seg.h);
+                let picked = on == (i == 1);
+                if picked {
+                    art::rrect(Rect::new(half.x + 3.0, half.y + 3.0, half.w - 6.0, half.h - 6.0), 19.0, if t.held(half) && enabled { shade(c, 0.8) } else { c });
+                } else if t.held(half) && enabled {
+                    art::rrect(Rect::new(half.x + 3.0, half.y + 3.0, half.w - 6.0, half.h - 6.0), 19.0, alpha(pal::WHITE, 0.12));
+                }
+                ui::center_fit(tr(label), half.center().x, half.center().y + 5.0, 15.0, half.w - 14.0, if picked { pal::INK } else { ink::SOFT });
+                if visible(half) {
+                    harness::target(targets[i], half, cx.ui.scale);
+                }
+                if t.tapped(half) && !picked && enabled {
+                    if name == S::CardStyle { cards.neon = i == 1; } else { cards.red_felt = i == 1; }
+                    changed = true;
+                }
+            }
+            art::rect(r.x, r.bottom() + 2.0, r.w, 1.0, alpha(ink::LINE, 0.7));
+            y += row_h;
+        }
+        let r = Rect::new(left, y, right - left, row_h - 6.0);
+        let enabled = !cards.neon;
+        ui::draw_icon(Icon::Cards, vec2(r.x + 18.0, r.center().y), 20.0, if enabled { pal::CYAN } else { pal::DIM }, cx.clock);
+        let room = r.w - 44.0 - 70.0;
+        if enabled {
+            ui::text_fit(tr(S::FourColour), r.x + 44.0, r.center().y + 6.0, 18.0, room, pal::WHITE);
+        } else {
+            ui::text_fit(tr(S::FourColour), r.x + 44.0, r.center().y - 2.0, 18.0, room, pal::DIM);
+            ui::text_fit(tr(S::ClassicOnly), r.x + 44.0, r.center().y + 15.0, 12.0, room, pal::DIM);
+        }
+        if visible(r) {
+            harness::target("cards_four", r, cx.ui.scale);
+        }
+        if ui::switch(&t, r, cards.four_colour, pal::CYAN, enabled) {
+            cards.four_colour = !cards.four_colour;
+            changed = true;
+        }
+        art::rect(r.x, r.bottom() + 2.0, r.w, 1.0, alpha(ink::LINE, 0.7));
+        y += row_h;
+        // Poker: the player's own cards turn over by themselves.
+        let r = Rect::new(left, y, right - left, row_h - 6.0);
+        ui::draw_icon(Icon::Cards, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
+        ui::text_fit(tr(S::AutoFlip), r.x + 44.0, r.center().y + 6.0, 18.0, r.w - 44.0 - 70.0, pal::WHITE);
+        if visible(r) {
+            harness::target("cards_flip", r, cx.ui.scale);
+        }
+        if ui::switch(&t, r, cards.auto_flip, pal::CYAN, true) {
+            cards.auto_flip = !cards.auto_flip;
+            changed = true;
+        }
+        if changed {
+            deck::set(cards);
+            sound::play(Sfx::Select);
+        }
+
         clip(None);
         self.sheet_scroll.draw_bar(region);
 
@@ -1089,15 +1165,15 @@ impl Lobby {
 
 /// The settings sheet at rest: the panel, whether it rises from the bottom
 /// (phones held upright) rather than sitting in the middle, the row height,
-/// and the region under the title where the rows scroll. Five rows of 60,
+/// and the region under the title where the rows scroll. Ten rows of 60,
 /// closer together on a short window, within the safe area; on a window too
 /// short even for rows of 50 (a phone on its side under the browser's bar)
 /// the rows scroll inside the region.
 fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32, Rect) {
     let (top_room, bottom_room) = (inset.top + 8.0, inset.bottom + 8.0);
     let room = h - top_room - bottom_room;
-    let row_h: f32 = ((room - 86.0) / 6.0).clamp(50.0, 60.0);
-    let sheet_h: f32 = (70.0 + 6.0 * row_h + 16.0).min(room);
+    let row_h: f32 = ((room - 86.0) / SETTINGS_ROWS).clamp(50.0, 60.0);
+    let sheet_h: f32 = (70.0 + SETTINGS_ROWS * row_h + 16.0).min(room);
     let (panel, from_below) = if rail {
         let pw = 460.0f32.min(w - 32.0 - inset.left - inset.right);
         (Rect::new((w - pw) / 2.0, top_room + (room - sheet_h) / 2.0, pw, sheet_h), false)
@@ -1429,8 +1505,8 @@ mod tests {
                 // Each row fits in the region, so scrolling brings it wholly into view.
                 assert!(region.h >= row_h, "{sw}x{sh}: region {region:?}");
                 // At full size nothing needs scrolling.
-                if h >= 420.0 {
-                    assert!(region.h + 0.01 >= 6.0 * row_h, "{sw}x{sh}: a tall window should not scroll");
+                if h - inset.top - inset.bottom >= 70.0 + SETTINGS_ROWS * row_h + 32.0 {
+                    assert!(region.h + 0.01 >= SETTINGS_ROWS * row_h, "{sw}x{sh}: a tall window should not scroll");
                 }
             }
         }

@@ -467,6 +467,44 @@ strings were reworded to use only letters already in the table ("Qua"
 rather than "Bỏ", "Mách nước" rather than "Gợi ý"). Check new strings
 the same way before adding them.
 
+## Poker offline: a run of hands
+
+An offline run is `poker::HANDS` (5) hands against the five bots, the
+stacks carried from hand to hand (a busted bot sits down again with 1000),
+the button moving with `Table::next_button`. Between hands NEXT HAND deals
+the next one; after the last hand, or when the player is out of chips, the
+result stays up for 2.5 s before the run ends: won with more chips than
+the 1000 it started with. Score: 10 for each hand the player chose to play
+(anything but a fold), plus the chips won over the run at the end (0 to
+500); at most 550, inside the server's 610 for Poker. Folding every hand
+scores 0.
+
+## How cards look (`src/cards_art.rs`)
+
+- **Classic** (default): white cards, grey edge, soft shadow; rank (drawn as
+  strokes, about 28% of the card's width, crisp at any pixel ratio and
+  using no font atlas) and suit top left and turned bottom right; the usual
+  pip layouts for 2 to 10, a large centre suit on aces; J, Q and K are our
+  own design (a framed cream panel, a crown, an arched tiara or a plumed
+  cap at both ends, the letter between two suit marks). Red and black, or
+  the 4-colour deck (diamonds blue, clubs green). The back is a brass
+  lattice and medallion, deep red on the green felt and navy on the red.
+  The table is green or deep red felt in a wood rim; seats have a brass
+  frame and a name plate. At a classic table the glow pass keeps only
+  near-white light (`post::soften`), so cards do not bloom.
+- **Neon**: the first dark glass cards and the night table.
+- **Settings**: Cards (Classic, Neon), Table (Green, Red), 4-colour deck;
+  stored as `cards.neon`, `cards.red_felt`, `cards.four`. Test runs can pin
+  them with `?cards=1`, `?felt=1`, `?four=1`.
+- **Feel**: picked cards glide up with a bright edge; in Tiến lên the cards
+  in no legal play dim on your turn; Poker cards turn over as they come;
+  stars on a win. Reduced motion snaps flights, flips and lifts.
+- **Arranging the hand** (Tiến lên): hold or drag a card to move it; SORT
+  cycles suit, combinations and rank. The order lives only in the client;
+  online the move still sends just the chosen cards.
+- Browser screens: `tien_len-classic`, `tien_len-four` (red felt) and
+  `tien_len-neon`, the same for `poker`, at every size; `settings-cards`.
+
 ## Screenshots
 
 From the browser check on 07733c8 (headless Chromium, SwiftShader):

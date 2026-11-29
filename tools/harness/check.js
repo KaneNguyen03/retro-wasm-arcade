@@ -385,7 +385,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("the gear opens the settings sheet", open, "no sheet");
     // On a short window the rows scroll inside the sheet: every one must
     // come wholly into view, big enough and inside the window.
-    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "settings_close"];
+    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "cards_classic", "cards_neon", "felt_green", "felt_red", "cards_four", "cards_flip", "settings_close"];
     const unreachable = [];
     const problems = new Set();
     for (const name of rows) {
@@ -418,6 +418,19 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const glowOff = await stored("fx.glow_off");
     await d.press("glow", 2);
     check("the glow switch is stored", glowOff === "1" && (await stored("fx.glow_off")) === "0", `stored ${glowOff}`);
+    await d.reveal("cards_neon", 8);
+    await d.press("cards_neon", 2);
+    check("neon card style is persisted", (await stored("cards.neon")) === "1");
+    await d.press("cards_classic", 2);
+    await d.reveal("felt_red", 8);
+    await d.press("felt_red", 2);
+    check("red felt is persisted", (await stored("cards.red_felt")) === "1");
+    await d.press("felt_green", 2);
+    await d.reveal("cards_four", 8);
+    await d.press("cards_four", 2);
+    check("four-colour deck is persisted", (await stored("cards.four")) === "1");
+    await shot("cards", "classic card settings, four colours");
+    await d.press("cards_four", 2);
     await d.reveal("lang_vi", 6);
     await d.press("lang_vi", 2);
     check("Tiếng Việt is chosen and stored", (await stored("ui.lang")) === "2", `stored ${await stored("ui.lang")}`);
@@ -528,6 +541,113 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     if (games.length > 0 && !games.some((g) => g.id === id)) {
       await record(id, async ({ check }) => check("game exists", false, `no game with id ${id}; the wasm lists ${games.map((g) => g.id).join(", ")}`));
     }
+  }
+
+  // Card looks: the same deterministic hands in each style, all four sizes.
+  // This goes through the actual game draw calls (also used online).
+  for (const id of ["tien_len", "poker"].filter(id => wanted.some(g => g.id === id))) {
+    for (const [style, optsCard] of [["classic", {cards:0,four:0,felt:0}], ["four", {cards:0,four:1,felt:1}], ["neon", {cards:1,four:0,felt:0}]]) {
+      await record(`${id}-${style}`, async ({check, shot}) => {
+        await d.open(baseUrl, query({game:id, ...optsCard}));
+        // Poker's first tap is the room button itself: the usual wake tap in
+        // the middle of the field would pick a room in landscape.
+        if (id !== "poker") await d.wake();
+        let p = JSON.parse((await d.state()).probe);
+        const b = id === "tien_len" ? p.rooms[0] : p.buttons.Easy;
+        await d.point(b[0], b[1], 1);
+        if (style === "classic") {
+          // Cards in the air: the deal, face down along an arc.
+          await d.frames(id === "poker" ? 8 : 16);
+          await shot("deal", `${id}, mid-deal`);
+        }
+        await d.speed(16);
+        await d.frames(5);
+        await d.speed(1);
+        await d.frames(12);
+        if (id === "poker" && style === "classic") {
+          // Squeeze the hole cards halfway open, photograph, let go.
+          const v = JSON.parse((await d.state()).probe);
+          const f = (await d.state()).targets.field;
+          const a = { x: f.x + f.w * v.hole[0], y: f.y + f.h * v.hole[1] };
+          const to = { x: a.x, y: a.y - f.h * (viewport.width < viewport.height ? 0.06 : 0.09) };
+          if (viewport.touch) {
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...a, id: 0 }] });
+            await d.frames(2);
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...to, id: 0 }] });
+          } else {
+            await page.mouse.move(a.x, a.y);
+            await page.mouse.down();
+            await d.frames(2);
+            await page.mouse.move(to.x, to.y, { steps: 3 });
+          }
+          await d.frames(3);
+          const half = JSON.parse((await d.state()).probe).peek;
+          check("dragging up squeezes the hole cards part way", half > 0.05 && half < 1, `peek ${half}`);
+          await shot("peek", "poker, hole cards half squeezed");
+          if (viewport.touch) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          else await page.mouse.up();
+          await d.frames(2);
+          check("letting go leaves them open", JSON.parse((await d.state()).probe).peek === 1);
+        }
+        check("hand started", JSON.parse((await d.state()).probe).phase !== "rooms");
+        rec.frameMs = await d.frameTime(8);
+        await shot("", `${id}, ${style} deck`);
+        if (id === "poker") {
+          // Call down to the showdown and photograph it before the results card.
+          for (let i = 0; i < 400; i++) {
+            const v = JSON.parse((await d.state()).probe);
+            if (v.over) break;
+            if (v.ready && v.buttons.Call && v.buttons.Call[2]) await d.point(v.buttons.Call[0], v.buttons.Call[1], 1);
+            else { await d.speed(8); await d.frames(1); await d.speed(1); }
+          }
+          check("the hand reaches its end", JSON.parse((await d.state()).probe).over);
+          await d.frames(10);
+          await shot("showdown", `${id}, ${style} deck, end of the hand`);
+        }
+      });
+    }
+  }
+
+  // Poker all in: the player shoves every turn (seed 0 gets a call), and
+  // the runout is photographed after the turn, before the river.
+  if (wanted.some((g) => g.id === "poker")) {
+    await record("poker-allin", async ({ check, shot }) => {
+      await d.open(baseUrl, { ...query({ game: "poker" }), seed: 0 });
+      await d.frames(4);
+      const probe = async () => JSON.parse((await d.state()).probe);
+      let v = await probe();
+      // A tap whose press and release fall in one frame must still count
+      // (Playwright's tap and click are instant).
+      const f = (await d.state()).targets.field;
+      const at = { x: f.x + f.w * v.buttons.Easy[0], y: f.y + f.h * v.buttons.Easy[1] };
+      if (viewport.touch) await page.touchscreen.tap(at.x, at.y);
+      else await page.mouse.click(at.x, at.y);
+      await d.frames(3);
+      check("an instant tap picks the room", (await probe()).phase === "play", (await probe()).phase);
+      for (let i = 0; i < 300; i++) {
+        v = await probe();
+        if (v.runout) break;
+        if (v.ready && v.buttons.Max && v.buttons.Max[2]) {
+          await d.point(v.buttons.Max[0], v.buttons.Max[1], 1);
+          const w = await probe();
+          await d.point(w.buttons.Raise[0], w.buttons.Raise[1], 1);
+        } else await d.frames(2);
+      }
+      check("going all in and being called starts a runout", v.runout, JSON.stringify(v).slice(0, 200));
+      const turned = await d.until((a) => { try { const p = JSON.parse(a.probe); return p.shown >= 4; } catch (e) { return false; } }, 200);
+      v = await probe();
+      check("the turn is out and the river still to come", turned && v.shown === 4 && v.runout, `shown ${v.shown}`);
+      check("no result before the river", (await d.state()).status === "running");
+      await shot("", "poker all in, after the turn, before the river");
+      // Then the hand is settled: NEXT HAND (the run goes on), or the run's
+      // end if the player went bust.
+      const end = await d.until((a) => {
+        if (a.status !== "running") return true;
+        try { const p = JSON.parse(a.probe); return !p.runout && p.shown === 5 && p.buttons.Again && p.buttons.Again[2]; } catch (e) { return false; }
+      }, 400);
+      check("the result comes after the runout", end);
+      await shot("settled", "poker all in, settled: the winner and the pot");
+    });
   }
 
   // --- Each game ----------------------------------------------------------

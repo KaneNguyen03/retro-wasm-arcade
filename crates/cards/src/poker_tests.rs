@@ -166,3 +166,24 @@ fn a_short_all_in_does_not_use_up_a_bet_of_the_cap() {
     // That was the fourth full bet: now only calls.
     assert!(!t.can_raise(1));
 }
+
+#[test]
+fn best_five_keeps_the_cards_that_make_the_hand() {
+    let cards = CardSet::parse("Ah Kh Qh Jh Th 2c 3d").unwrap();
+    assert_eq!(best_five(cards), CardSet::parse("Ah Kh Qh Jh Th").unwrap());
+    let pair = CardSet::parse("9s 9d 2c 4h 7s Kd Qc").unwrap();
+    let five = best_five(pair);
+    assert_eq!(five.len(), 5);
+    assert_eq!(rank(five), rank(pair));
+}
+
+#[test]
+fn equity_counts_the_cards_to_come() {
+    // Aces against kings on a dry flop: the aces are far ahead.
+    let e = equity(&[set("As Ad"), set("Ks Kd")], set("2c 7h 9d")).unwrap();
+    assert!(e[0] > 0.85 && (e[0] + e[1] - 1.0).abs() < 1e-4, "{e:?}");
+    // On the river it is decided.
+    let e = equity(&[set("As Ad"), set("Ks Kd")], set("2c 7h 9d Kc 3s")).unwrap();
+    assert_eq!(e, vec![0.0, 1.0]);
+    assert!(equity(&[set("As Ad"), set("Ks Kd")], CardSet::EMPTY).is_none());
+}

@@ -492,6 +492,10 @@ pub enum Icon {
     Pencil,
     Lock,
     Close,
+    /// Two playing cards, fanned.
+    Cards,
+    /// A card table seen from above.
+    Table,
 }
 
 /// Draws `icon` centred on `c`, about `s` units across.
@@ -606,6 +610,19 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color, clock: f32) {
         Icon::Close => {
             art::capsule(f.p(-0.6, -0.6), f.p(0.6, 0.6), line * 1.2, color);
             art::capsule(f.p(-0.6, 0.6), f.p(0.6, -0.6), line * 1.2, color);
+        }
+        Icon::Cards => {
+            let back = f.sub(-0.22, 0.05, -0.3, 1.0, 1.0);
+            back.rrect(-0.42, -0.6, 0.84, 1.2, 0.14, color);
+            let front = f.sub(0.2, 0.0, 0.18, 1.0, 1.0);
+            front.rrect(-0.48, -0.66, 0.96, 1.32, 0.16, pal::INK);
+            front.rrect(-0.42, -0.6, 0.84, 1.2, 0.12, color);
+            crate::cards_art::suit_mark(&front, 0.0, 0.02, 0.22, cards::Suit::Spades, pal::INK);
+        }
+        Icon::Table => {
+            f.ellipse(0.0, 0.0, 0.95, 0.62, color);
+            f.ellipse(0.0, 0.0, 0.95 - lw * 1.6, 0.62 - lw * 1.6, mix(pal::INK, color, 0.2));
+            f.ellipse(0.0, 0.0, 0.5, 0.28, alpha(color, 0.45));
         }
     }
 }

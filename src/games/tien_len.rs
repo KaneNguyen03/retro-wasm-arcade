@@ -20,18 +20,21 @@
 use crate::card_ui::{self, SheetRow};
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash, hex, mix, smooth, tint, Frame};
+use crate::cards_art::{self as deck, Look, PLAIN};
 use crate::common::*;
+use crate::table_ui;
 use crate::i18n::{tr, S};
 use crate::sound::{self, Sfx};
 use cards::bot::{self, HardSearch, Level};
 use cards::tien_len::{classify, plays, Breakdown, Move, Payout, Refusal, Rules, Table, SEATS};
-use cards::{Card, CardSet, Rng, Suit};
+use cards::{Card, CardSet, Rng};
 use macroquad::prelude::*;
 use std::fmt::Write;
 
 mod online;
 pub use online::open_online;
 pub(crate) use online::error_text;
+pub(crate) use table_ui::button as draw_button;
 
 // --- Rules of this game in the arcade --------------------------------------
 
@@ -82,10 +85,12 @@ fn room_rects(portrait: bool) -> [Rect; ROOM_CARDS] {
 // --- Timing ----------------------------------------------------------------
 
 /// Between two dealt cards, and the flight of one.
-const DEAL_STEP: f32 = 0.032;
+const DEAL_STEP: f32 = 0.02;
 const FLY: f32 = 0.3;
 /// How long the deal lasts, the last card's flight included.
-const DEAL_TIME: f32 = DEAL_STEP * 52.0 + FLY;
+const DEAL_TIME: f32 = DEAL_STEP * 52.0 + FLY + TURN;
+/// A dealt card of the player's turning face up once it has landed.
+const TURN: f32 = 0.18;
 /// A bot's pause before it passes, and before it plays.
 const THINK_PASS: f32 = 0.4;
 const THINK: f32 = 0.62;
@@ -105,32 +110,12 @@ const LIFT: f32 = 0.26;
 
 // --- Palette ---------------------------------------------------------------
 
-const FELT_TOP: Color = hex(0x0b1733);
-const FELT_BOTTOM: Color = hex(0x050817);
 /// The hub's teal, which the reserved card used before the game came.
 const RAIL: Color = crate::ui::ink::TEAL;
 const FACE_TOP: Color = hex(0x1d2554);
-const FACE_BOTTOM: Color = hex(0x0c1030);
-const BACK_TOP: Color = hex(0x2c1060);
-const BACK_BOTTOM: Color = hex(0x13072b);
-const BACK_LINE: Color = hex(0x2de2c8);
-const BACK_STAR: Color = hex(0xff4fd8);
-const SPADE: Color = hex(0x45d8ff);
-const CLUB: Color = hex(0x8dff62);
-const DIAMOND: Color = hex(0xffb230);
-const HEART: Color = hex(0xff5aa5);
 const GOLD: Color = hex(0xffd23f);
 const INK: Color = hex(0x07061a);
 const BOT_COLORS: [Color; SEATS] = [hex(0x2de2c8), hex(0xff9a3c), hex(0xc06bff), hex(0x7dff7a)];
-
-fn suit_color(s: Suit) -> Color {
-    match s {
-        Suit::Spades => SPADE,
-        Suit::Clubs => CLUB,
-        Suit::Diamonds => DIAMOND,
-        Suit::Hearts => HEART,
-    }
-}
 
 fn level_name(l: Level) -> &'static str {
     tr(match l {
@@ -150,35 +135,9 @@ fn mix_f(a: f32, b: f32, t: f32) -> f32 {
 
 // --- Text --------------------------------------------------------------------
 
-/// The only sizes this game rasterises text at, in field units. Every size
-/// rasterised fills the shared font atlas with a whole alphabet (and
-/// `text_width` rasterises too), and at a phone's small field scale a
-/// dozen sizes overflowed the GPU's texture limit; so all text is drawn
-/// from the nearest of these and scaled.
-const RASTER: [f32; 4] = [12.0, 16.0, 22.0, 32.0];
-
-fn rest_of(size: f32) -> f32 {
-    RASTER.iter().copied().min_by(|a, b| (size / a).ln().abs().total_cmp(&(size / b).ln().abs())).unwrap_or(16.0)
-}
-
-fn width(s: &str, size: f32) -> f32 {
-    let r = rest_of(size);
-    text_width(s, r) * size / r
-}
-
-fn put_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
-    text_scaled(s, cx, y, size, rest_of(size), color);
-}
-
-/// Centred text whose size changes from frame to frame (a pop, a card in
-/// flight): rasterised at the one size `rest`, whatever its size now.
-fn put_moving(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
-    text_scaled(s, cx, y, size, rest_of(rest), color);
-}
-
-fn put(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    put_center(s, x + width(s, size) / 2.0, y, size, color);
-}
+// Text goes through the shared table helpers (`table_ui`): a few raster
+// sizes, scaled, so the font atlas stays small.
+use table_ui::{put as put_center, put_left as put, put_moving, width};
 
 /// Centred, with a dark drop shadow.
 fn put_pop(s: &str, cx: f32, y: f32, size: f32, color: Color) {
@@ -225,6 +184,8 @@ enum Banner {
 pub(super) const AUTO_BEAT: f32 = 0.8;
 /// How long a card is held before its combinations are offered (seconds).
 const LONG_PRESS: f32 = 0.45;
+/// How far (screen pixels) a press moves before it is a drag of a card.
+const DRAG_SLOP: f32 = 14.0;
 /// How long a bomb that can chop a 2 glows (seconds).
 const BOMB_GLOW: f32 = 1.8;
 /// Time runs this many times faster while fast-forwarding the bots.
@@ -255,6 +216,7 @@ struct Geo {
     play: Rect,
     pass: Rect,
     hint: Rect,
+    sort: Rect,
 }
 
 fn geo(portrait: bool) -> Geo {
@@ -268,9 +230,10 @@ fn geo(portrait: bool) -> Geo {
             avatar: [vec2(210.0, 744.0), vec2(368.0, 210.0), vec2(150.0, 62.0), vec2(52.0, 210.0)],
             fan: [vec2(210.0, 744.0), vec2(368.0, 312.0), vec2(266.0, 60.0), vec2(52.0, 312.0)],
             note_y: 540.0,
-            pass: Rect::new(14.0, 560.0, 122.0, 58.0),
-            hint: Rect::new(149.0, 560.0, 122.0, 58.0),
-            play: Rect::new(284.0, 560.0, 122.0, 58.0),
+            pass: Rect::new(14.0, 560.0, 94.0, 58.0),
+            hint: Rect::new(111.0, 560.0, 94.0, 58.0),
+            sort: Rect::new(208.0, 560.0, 94.0, 58.0),
+            play: Rect::new(305.0, 560.0, 101.0, 58.0),
         }
     } else {
         Geo {
@@ -285,6 +248,8 @@ fn geo(portrait: bool) -> Geo {
             play: Rect::new(780.0, 364.0, 200.0, 70.0),
             pass: Rect::new(780.0, 442.0, 96.0, 70.0),
             hint: Rect::new(884.0, 442.0, 96.0, 70.0),
+            // Left half only: online, the reaction button takes the right.
+            sort: Rect::new(780.0, 296.0, 96.0, 60.0),
         }
     }
 }
@@ -329,12 +294,30 @@ pub struct TienLen {
     last_dy: i32,
     /// When each seat ran out of cards (clock time), for the medal's pop.
     out_at: [f32; SEATS],
+    /// How far each card (by `Card.0`) has risen, 0 to 1: picked cards
+    /// glide up and back.
+    lifted: [f32; 52],
+    /// The player's cards that are in some legal play now (the rest are
+    /// dimmed), and the state they were worked out for.
+    playable: CardSet,
+    playable_key: Option<(u32, u8, CardSet)>,
+    /// The player's own order of their hand, on this device only.
+    order: Vec<Card>,
+    /// The next sort mode: 0 rank, 1 suit, 2 combinations.
+    sort_mode: u8,
+    /// A card under a press: where it started, how long, and if it moves.
+    drag: Option<(Card, Vec2, f32, bool)>,
+    /// SORT is pressed (it fires on release).
+    sort_armed: bool,
     fx: Fx,
     /// At an online table (or in its lobby); `None` for the offline game.
     online: Option<online::Online>,
     /// A card held down: its index in the hand, how long, and whether its
     /// combinations were already offered (long press).
     press: Option<(usize, f32, bool)>,
+    /// Screen pixels per field unit in the last frame drawn (for the drag
+    /// slop); 1 until a frame is drawn.
+    unit_px: std::cell::Cell<f32>,
     /// A 2 on the table and a bomb in hand that chops it: the move count it
     /// was found at, the bomb's cards, how long they have glowed.
     bomb_glow: Option<(usize, CardSet, f32)>,
@@ -385,9 +368,17 @@ impl TienLen {
             last_dx: 0,
             last_dy: 0,
             out_at: [0.0; SEATS],
+            lifted: [0.0; 52],
+            playable: CardSet::EMPTY,
+            playable_key: None,
+            order: Vec::new(),
+            sort_mode: 1,
+            drag: None,
+            sort_armed: false,
             fx: Fx::default(),
             online: None,
             press: None,
+            unit_px: std::cell::Cell::new(1.0),
             bomb_glow: None,
             fast: false,
             tally: [0; SEATS],
@@ -433,6 +424,11 @@ impl TienLen {
         self.auto = None;
         self.keyboard = false;
         self.out_at = [0.0; SEATS];
+        self.lifted = [0.0; 52];
+        self.playable_key = None;
+        self.order.clear();
+        self.sort_mode = 1;
+        self.drag = None;
         self.fx.clear();
         self.press = None;
         self.bomb_glow = None;
@@ -517,6 +513,88 @@ impl TienLen {
         self.table.hands[0]
     }
 
+    /// The player's hand in their own order: cards they arranged first, then
+    /// new ones in rank order. The server never sees this order.
+    fn hand_cards(&self) -> Vec<Card> {
+        let hand = self.hand();
+        let mut out: Vec<Card> = self.order.iter().copied().filter(|&c| hand.contains(c)).collect();
+        let rest: Vec<Card> = hand.iter().filter(|c| !out.contains(c)).collect();
+        out.extend(rest);
+        out
+    }
+
+    /// Sorts the hand (the `Sort` button), cycling rank, suit, combinations.
+    fn sort_hand(&mut self) {
+        self.order = sorted(self.hand(), self.sort_mode);
+        self.sort_mode = (self.sort_mode + 1) % 3;
+        sound::play(Sfx::Move);
+    }
+
+    /// Presses on cards: a tap picks (at once, as before); holding or moving
+    /// the press drags the card along the hand, and then leaves it unpicked.
+    fn hand_drag(&mut self, dt: f32, input: &Input) {
+        if self.phase != Phase::Play || self.hand().is_empty() {
+            self.drag = None;
+            return;
+        }
+        // SORT fires on release over itself, like every other button.
+        let sort = self.geo().sort;
+        if input.pointer_pressed && sort.contains(input.pointer) {
+            self.sort_armed = true;
+            return;
+        }
+        if self.sort_armed && !input.pointer_down {
+            self.sort_armed = false;
+            if sort.contains(input.pointer) {
+                self.sort_hand();
+            }
+            return;
+        }
+        if input.pointer_pressed {
+            self.drag = self.card_at(input.pointer).map(|i| (self.hand_cards()[i], input.pointer, 0.0, false));
+            return;
+        }
+        let Some((card, start, held, moving)) = self.drag else { return };
+        if !input.pointer_down {
+            self.drag = None;
+            return;
+        }
+        // Once a long press has offered its combinations, this press is done:
+        // moving the finger afterwards changes nothing.
+        if !moving && self.press.is_some_and(|p| p.2) {
+            self.drag = None;
+            return;
+        }
+        // A drag starts only past a finger's wobble (DRAG_SLOP screen pixels,
+        // in field units) and mostly sideways, along the hand; until then a
+        // tap is a tap and a long press can still fire.
+        let held = held + dt;
+        let d = input.pointer - start;
+        let slop = DRAG_SLOP / self.unit_px.get().max(0.1);
+        let moving = moving || (d.length() > slop && d.x.abs() >= d.y.abs());
+        if moving {
+            // A drag is not a long press.
+            self.press = None;
+        }
+        if moving && !self.drag.is_some_and(|d| d.3) && self.selected.contains(card) {
+            self.selected = self.selected.without(card);
+        }
+        if moving {
+            let mut cards = self.hand_cards();
+            let slots = self.slots(cards.len());
+            let to = (0..slots.len()).min_by(|&a, &b| slots[a].distance(input.pointer).total_cmp(&slots[b].distance(input.pointer))).unwrap_or(0);
+            if let Some(from) = cards.iter().position(|&c| c == card) {
+                if from != to {
+                    let c = cards.remove(from);
+                    cards.insert(to, c);
+                    self.cursor = to;
+                }
+            }
+            self.order = cards;
+        }
+        self.drag = Some((card, start, held, moving));
+    }
+
     /// Centres of the player's cards, lowest first: one row, or two rows in
     /// portrait when there are more than seven.
     fn slots(&self, n: usize) -> Vec<Vec2> {
@@ -557,7 +635,7 @@ impl TienLen {
 
     /// The card under a point in the field, by index into the hand.
     fn card_at(&self, p: Vec2) -> Option<usize> {
-        let hand: Vec<Card> = self.hand().iter().collect();
+        let hand = self.hand_cards();
         let slots = self.slots(hand.len());
         let w = self.geo().card_w;
         let h = w * CARD_RATIO;
@@ -576,6 +654,28 @@ impl TienLen {
         }
     }
 
+    /// Presentation: picked cards glide up (at once under reduced motion),
+    /// and the cards that can be played now are worked out once a turn.
+    fn animate_hand(&mut self, dt: f32) {
+        let step = if calm() { 1.0 } else { dt / 0.1 };
+        for (i, v) in self.lifted.iter_mut().enumerate() {
+            let want = if self.selected.contains(Card(i as u8)) { 1.0 } else { 0.0 };
+            *v = if want > *v { (*v + step).min(want) } else { (*v - step).max(want) };
+        }
+        let key = (self.table.plays, self.table.turn, self.hand());
+        if self.playable_key != Some(key) {
+            self.playable_key = Some(key);
+            self.playable = if self.table.turn == 0 && self.table.trick.is_some() && !self.table.is_over() {
+                self.table.legal_moves(0).iter().fold(CardSet::EMPTY, |all, m| match m {
+                    Move::Play(p) => all.union(*p),
+                    Move::Pass => all,
+                })
+            } else {
+                self.hand()
+            };
+        }
+    }
+
     /// True while cards are still flying or the pile is being swept.
     fn busy(&self) -> bool {
         self.sweep.is_some() || self.pile.last().is_some_and(|p| p.age < FLY)
@@ -591,7 +691,7 @@ impl TienLen {
     fn act(&mut self, seat: u8, mv: Move) {
         let froms: Vec<(Card, Vec2)> = match mv {
             Move::Play(cards) if seat == 0 => {
-                let hand: Vec<Card> = self.hand().iter().collect();
+                let hand = self.hand_cards();
                 let slots = self.slots(hand.len());
                 cards
                     .iter()
@@ -692,6 +792,10 @@ impl TienLen {
         self.selected = CardSet::EMPTY;
         if place == 1 {
             self.fx.flash(GOLD, 0.5);
+            if !calm() {
+                let p = if self.portrait { vec2(PORT.x / 2.0, 700.0) } else { vec2(390.0, 420.0) };
+                self.fx.stars(p, GOLD, 26, 220.0);
+            }
         }
         if self.table.spade_out && self.table.rules.spade_three && self.table.instant.is_none() {
             self.banner = Some((Banner::Spade(self.table.finish[0]), 0.0));
@@ -801,7 +905,7 @@ impl TienLen {
     /// comes whole. Otherwise (leading, or no play holds the card) it picks
     /// or drops the one card.
     fn tap_card(&mut self, i: usize) {
-        let Some(c) = self.hand().iter().nth(i) else { return };
+        let Some(&c) = self.hand_cards().get(i) else { return };
         if self.your_turn() && self.table.trick.is_some() {
             let list = self.table.completions(0, c);
             if !list.is_empty() {
@@ -817,7 +921,7 @@ impl TienLen {
     /// A long press on the card at `i` while leading: the next play of two
     /// or more cards holding it (after the last, the card alone).
     fn long_press(&mut self, i: usize) {
-        let Some(c) = self.hand().iter().nth(i) else { return };
+        let Some(&c) = self.hand_cards().get(i) else { return };
         if !self.your_turn() || self.table.trick.is_some() {
             return;
         }
@@ -881,7 +985,7 @@ impl TienLen {
     }
 
     fn toggle(&mut self, i: usize) {
-        if let Some(c) = self.hand().iter().nth(i) {
+        if let Some(&c) = self.hand_cards().get(i) {
             self.selected = if self.selected.contains(c) { self.selected.without(c) } else { self.selected.with(c) };
             sound::play_with(Sfx::Move, 0.7, if self.selected.contains(c) { 1.3 } else { 1.0 });
         }
@@ -961,242 +1065,12 @@ impl TienLen {
 // Drawing: cards, robots, the table
 // ---------------------------------------------------------------------------
 
-/// A suit mark centred at (x, y), `s` about half its height, in a frame.
-fn suit_mark(f: &Frame, x: f32, y: f32, s: f32, suit: Suit, c: Color) {
-    match suit {
-        Suit::Hearts => {
-            f.disc(x - 0.5 * s, y - 0.3 * s, 0.56 * s, c);
-            f.disc(x + 0.5 * s, y - 0.3 * s, 0.56 * s, c);
-            f.tri((x - 1.04 * s, y - 0.12 * s), (x + 1.04 * s, y - 0.12 * s), (x, y + 1.0 * s), c);
-        }
-        Suit::Diamonds => {
-            f.quad((x, y - 1.1 * s), (x + 0.78 * s, y), (x, y + 1.1 * s), (x - 0.78 * s, y), c);
-        }
-        Suit::Spades => {
-            f.tri((x - 1.02 * s, y + 0.22 * s), (x + 1.02 * s, y + 0.22 * s), (x, y - 1.05 * s), c);
-            f.disc(x - 0.5 * s, y + 0.25 * s, 0.53 * s, c);
-            f.disc(x + 0.5 * s, y + 0.25 * s, 0.53 * s, c);
-            f.tri((x, y + 0.3 * s), (x + 0.42 * s, y + 1.05 * s), (x - 0.42 * s, y + 1.05 * s), c);
-        }
-        Suit::Clubs => {
-            f.disc(x, y - 0.48 * s, 0.47 * s, c);
-            f.disc(x - 0.52 * s, y + 0.2 * s, 0.47 * s, c);
-            f.disc(x + 0.52 * s, y + 0.2 * s, 0.47 * s, c);
-            f.tri((x, y + 0.05 * s), (x + 0.42 * s, y + 1.05 * s), (x - 0.42 * s, y + 1.05 * s), c);
-        }
-    }
-}
-
-/// How a card is drawn.
-#[derive(Clone, Copy)]
-struct Look {
-    /// 0 plain, 1 picked: a bright rim and a glow.
-    lit: f32,
-    /// 0 bright, 1 sunk into the table.
-    dim: f32,
-    /// A gold ring: this card must be in the play.
-    mark: bool,
-    /// The keyboard cursor points at it.
-    cursor: bool,
-    alpha: f32,
-}
-
-const PLAIN: Look = Look {
-    lit: 0.0,
-    dim: 0.0,
-    mark: false,
-    cursor: false,
-    alpha: 1.0,
-};
-
-/// A card face, upright, centred at `c`, `w` wide. Local units are a card
-/// 64 wide and 92 tall.
-fn draw_face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
-    let k = w / 64.0;
-    let f = Frame::new(c, 0.0, k);
-    let a = look.alpha;
-    let fade = |col: Color| alpha(col, col.a * a);
-    let suit = card.suit();
-    let sc = mix(suit_color(suit), FACE_BOTTOM, look.dim * 0.55);
-    if look.lit > 0.0 {
-        f.glow(0.0, 0.0, 62.0, fade(alpha(sc, 0.3 * look.lit)));
-    }
-    if look.mark {
-        let pulse = 0.6 + 0.4 * (t * 6.0).sin();
-        f.rrect(-36.0, -50.0, 72.0, 100.0, 11.0, fade(alpha(GOLD, 0.7 * pulse)));
-    }
-    f.rrect(-32.0, -43.0, 64.0, 92.0, 8.0, fade(alpha(INK, 0.55)));
-    let rim = mix(mix(sc, INK, 0.5), tint(sc, 0.3), look.lit);
-    f.rrect(-32.0, -46.0, 64.0, 92.0, 8.0, fade(rim));
-    let top = mix(mix(FACE_TOP, sc, 0.05 + 0.1 * look.lit), INK, look.dim * 0.5);
-    let bottom = mix(FACE_BOTTOM, INK, look.dim * 0.5);
-    f.rrect_v(-30.0, -44.0, 60.0, 88.0, 6.5, fade(top), fade(bottom));
-    // A thin inner line in the suit's colour.
-    f.rrect(-26.0, -40.0, 52.0, 80.0, 4.0, fade(alpha(sc, 0.22)));
-    f.rrect_v(-25.0, -39.0, 50.0, 78.0, 3.5, fade(mix(top, INK, 0.1)), fade(bottom));
-    f.rect(-22.0, -42.5, 44.0, 1.2, fade(alpha(pal::WHITE, 0.16)));
-
-    // Corner: rank, and the suit under it; the suit again bottom right.
-    let rank = card.rank();
-    let label = rank.label();
-    let em = if label.len() > 1 { 19.0 } else { 22.0 };
-    let corner = f.p(-18.5, -24.5);
-    put_moving(label, corner.x, corner.y, em * k, 22.0, fade(tint(sc, 0.15)));
-    suit_mark(&f, -21.0, -12.0, 5.2, suit, fade(sc));
-    suit_mark(&f, 21.0, 34.0, 4.6, suit, fade(alpha(sc, 0.8)));
-
-    // Centre: a large mark for 3 to 10, an emblem for J, Q, K, A and 2.
-    let (cx, cy) = (5.0, 10.0);
-    match rank.0 {
-        8 => {
-            // J: a lightning bolt.
-            f.quad((cx - 4.0, cy - 20.0), (cx + 9.0, cy - 20.0), (cx + 1.0, cy - 2.0), (cx - 9.0, cy - 2.0), fade(sc));
-            f.quad((cx - 1.0, cy - 4.0), (cx + 10.0, cy - 4.0), (cx - 6.0, cy + 20.0), (cx - 3.0, cy + 2.0), fade(sc));
-            suit_mark(&f, cx + 11.0, cy + 15.0, 4.5, suit, fade(tint(sc, 0.4)));
-        }
-        9 => {
-            // Q: a crescent moon holding a star.
-            f.disc(cx, cy, 15.0, fade(sc));
-            f.disc(cx + 6.5, cy - 4.0, 13.0, fade(mix(top, INK, 0.1)));
-            f.star(cx + 7.0, cy - 3.0, 6.5, 2.6, 5, t * 0.5, fade(tint(sc, 0.5)));
-            suit_mark(&f, cx - 7.0, cy + 19.0, 4.0, suit, fade(tint(sc, 0.4)));
-        }
-        10 => {
-            // K: a crown of three points.
-            f.rect(cx - 15.0, cy + 2.0, 30.0, 8.0, fade(sc));
-            f.tri((cx - 15.0, cy + 3.0), (cx - 7.0, cy + 3.0), (cx - 15.0, cy - 13.0), fade(sc));
-            f.tri((cx - 8.0, cy + 3.0), (cx + 8.0, cy + 3.0), (cx, cy - 17.0), fade(sc));
-            f.tri((cx + 7.0, cy + 3.0), (cx + 15.0, cy + 3.0), (cx + 15.0, cy - 13.0), fade(sc));
-            f.disc(cx, cy - 18.0, 2.4, fade(tint(sc, 0.6)));
-            suit_mark(&f, cx, cy + 20.0, 4.5, suit, fade(tint(sc, 0.4)));
-        }
-        11 => {
-            // A: the mark inside an orbit, a moon going round.
-            f.ring(cx, cy, 17.0, 1.6, fade(alpha(sc, 0.7)));
-            suit_mark(&f, cx, cy, 10.0, suit, fade(sc));
-            let a0 = t * 1.2;
-            f.disc(cx + 17.0 * a0.cos(), cy + 17.0 * a0.sin(), 2.6, fade(tint(sc, 0.6)));
-        }
-        12 => {
-            // 2, the strongest card: the mark in two golden rings, a chevron.
-            f.ring(cx, cy + 2.0, 17.5, 1.4, fade(alpha(GOLD, 0.8)));
-            f.ring(cx, cy + 2.0, 13.5, 1.0, fade(alpha(GOLD, 0.45)));
-            suit_mark(&f, cx, cy + 3.0, 8.5, suit, fade(sc));
-            f.tri((cx - 9.0, cy - 13.0), (cx + 9.0, cy - 13.0), (cx, cy - 21.0), fade(GOLD));
-        }
-        _ => {
-            suit_mark(&f, cx, cy, 13.0, suit, fade(sc));
-            suit_mark(&f, cx - 3.0, cy - 4.0, 4.0, suit, fade(alpha(tint(sc, 0.6), 0.5)));
-        }
-    }
-    if look.cursor {
-        f.tri((-8.0, 56.0), (8.0, 56.0), (0.0, 48.0), fade(pal::WHITE));
-    }
-}
-
-/// A card back, `w` wide, turned by `angle`: a lattice of neon diamonds
-/// round a four-point star in a ring.
-fn draw_back(c: Vec2, w: f32, angle: f32) {
-    let f = Frame::new(c, angle, w / 64.0);
-    f.rrect(-32.0, -43.0, 64.0, 92.0, 8.0, alpha(INK, 0.5));
-    f.rrect(-32.0, -46.0, 64.0, 92.0, 8.0, mix(BACK_LINE, INK, 0.45));
-    f.rrect_v(-30.0, -44.0, 60.0, 88.0, 6.5, BACK_TOP, BACK_BOTTOM);
-    for row in 0..7 {
-        for col in 0..5 {
-            let x = -20.0 + col as f32 * 10.0 + if row % 2 == 1 { 5.0 } else { 0.0 };
-            if x > 24.0 {
-                continue;
-            }
-            let y = -33.0 + row as f32 * 11.0;
-            f.quad((x, y - 3.5), (x + 3.0, y), (x, y + 3.5), (x - 3.0, y), alpha(BACK_LINE, 0.22));
-        }
-    }
-    f.disc(0.0, 0.0, 14.0, BACK_BOTTOM);
-    f.ring(0.0, 0.0, 14.0, 1.6, alpha(BACK_LINE, 0.8));
-    f.star(0.0, 0.0, 9.0, 3.0, 4, 0.0, BACK_STAR);
-    f.rect(-24.0, -41.0, 48.0, 1.5, alpha(pal::WHITE, 0.12));
-}
-
-/// A robot face for a bot seat, `r` about its radius.
-fn draw_avatar(c: Vec2, r: f32, seat: u8, t: f32, lit: bool) {
-    let col = BOT_COLORS[seat as usize];
-    let f = Frame::new(c + vec2(0.0, (t * 2.2 + seat as f32).sin() * 1.5), 0.0, r / 30.0);
-    if lit {
-        art::glow(c, r * 2.1, alpha(col, 0.35));
-    }
-    let open = 1.0 - 0.85 * ((t * 0.9 + seat as f32 * 1.7).fract() > 0.95) as u8 as f32;
-    match seat {
-        1 => {
-            // ECHO: a round head with two dish ears.
-            f.disc(-27.0, 0.0, 8.0, INK);
-            f.disc(27.0, 0.0, 8.0, INK);
-            f.disc(-27.0, 0.0, 6.5, shade(col, 0.7));
-            f.disc(27.0, 0.0, 6.5, shade(col, 0.7));
-            f.disc(0.0, 0.0, 26.0, INK);
-            f.disc(0.0, 0.0, 24.0, mix(col, INK, 0.35));
-            f.disc(-6.0, -8.0, 9.0, alpha(tint(col, 0.5), 0.4));
-            f.rrect(-17.0, -9.0, 34.0, 15.0, 7.0, INK);
-            f.ellipse(-7.0, -1.5, 3.5, 4.5 * open, col);
-            f.ellipse(7.0, -1.5, 3.5, 4.5 * open, col);
-            f.rect(-6.0, 12.0, 12.0, 2.5, INK);
-        }
-        2 => {
-            // VOLT: a square head with a bolt for an antenna and a scanning eye.
-            f.quad((-3.0, -40.0), (5.0, -40.0), (0.0, -31.0), (-6.0, -31.0), col);
-            f.quad((-1.0, -33.0), (6.0, -33.0), (-3.0, -24.0), (-2.0, -30.0), col);
-            f.rrect(-25.0, -24.0, 50.0, 48.0, 9.0, INK);
-            f.rrect_v(-23.0, -22.0, 46.0, 44.0, 8.0, mix(col, INK, 0.3), mix(col, INK, 0.55));
-            f.rrect(-18.0, -10.0, 36.0, 12.0, 4.0, INK);
-            f.rect(-5.0 + (t * 1.8).sin() * 9.0, -7.0, 10.0, 6.0 * open, tint(col, 0.5));
-            f.rect(-12.0, 10.0, 24.0, 3.0, INK);
-            f.rect(-12.0, 10.0, 8.0, 3.0, alpha(col, 0.8));
-        }
-        _ => {
-            // BIT: a small cube with one big eye.
-            f.seg(0.0, -22.0, 0.0, -30.0, 2.0, INK);
-            f.disc(0.0, -31.0, 3.5, tint(col, 0.4));
-            f.rrect(-22.0, -22.0, 44.0, 44.0, 12.0, INK);
-            f.rrect_v(-20.0, -20.0, 40.0, 40.0, 11.0, mix(col, INK, 0.25), mix(col, INK, 0.55));
-            f.disc(0.0, -2.0, 11.0, INK);
-            f.ellipse(0.0, -2.0, 9.0, 9.0 * open, pal::WHITE);
-            f.ellipse(2.0 * (t * 0.7).sin(), -2.0, 4.5, 4.5 * open, INK);
-            f.rect(-5.0, 12.0, 10.0, 2.5, INK);
-        }
-    }
-}
-
-/// The table: dark felt, a neon rail and a slow ring of diamonds.
+/// The table: classic felt in a wood rim, or the neon night table.
 fn draw_felt(size: Vec2, t: f32, portrait: bool) {
-    art::vgrad(0.0, 0.0, size.x, size.y, FELT_TOP, FELT_BOTTOM);
     let c = if portrait { vec2(size.x / 2.0, 330.0) } else { vec2(size.x / 2.0, size.y * 0.42) };
     let (rx, ry) = if portrait { (size.x * 0.6, 280.0) } else { (size.x * 0.43, size.y * 0.42) };
-    art::WORLD.ellipse(c.x, c.y, rx + 6.0, ry + 6.0, alpha(RAIL, 0.16));
-    art::WORLD.ellipse(c.x, c.y, rx, ry, mix(FELT_TOP, RAIL, 0.06));
-    art::WORLD.ellipse(c.x, c.y, rx - 10.0, ry - 10.0, mix(FELT_TOP, INK, 0.25));
-    for i in 0..26u32 {
-        let a = i as f32 / 26.0 * std::f32::consts::TAU + t * 0.03;
-        let p = c + vec2(a.cos() * (rx - 24.0), a.sin() * (ry - 22.0));
-        let s = 2.0 + hash(i) * 1.5;
-        art::WORLD.quad((p.x, p.y - s), (p.x + s, p.y), (p.x, p.y + s), (p.x - s, p.y), alpha(RAIL, 0.12 + 0.08 * (t * 1.5 + i as f32).sin()));
-    }
-}
-
-pub(super) fn draw_button(r: Rect, label: &str, color: Color, enabled: bool, primary: bool) {
-    let c = if enabled { color } else { mix(color, pal::DIM, 0.7) };
-    let radius = (r.h * 0.4).min(16.0);
-    art::rrect(Rect::new(r.x, r.y + 4.0, r.w, r.h - 2.0), radius, alpha(INK, 0.6));
-    if primary && enabled {
-        art::rrect_v(r, radius, tint(c, 0.2), shade(c, 0.75));
-        art::rect(r.x + radius, r.y + 3.0, r.w - radius * 2.0, 1.5, alpha(pal::WHITE, 0.35));
-    } else {
-        art::rrect(r, radius, alpha(c, if enabled { 0.8 } else { 0.35 }));
-        let inner = Rect::new(r.x + 2.5, r.y + 2.5, r.w - 5.0, r.h - 5.0);
-        art::rrect_v(inner, radius - 2.5, mix(INK, c, 0.18), INK);
-    }
-    let ink = if primary && enabled { INK } else { tint(c, 0.35) };
-    let base = (r.h * 0.38).min(24.0);
-    let size = base.min(base * (r.w - 16.0) / width(label, base).max(1.0));
-    put_center(label, r.center().x, r.center().y + size * 0.36, size, alpha(ink, if enabled { 1.0 } else { 0.6 }));
+    deck::in_game();
+    deck::table(size, c, rx, ry, t);
 }
 
 /// A finishing medal: gold, silver, bronze, or a plain disc for 4th.
@@ -1224,6 +1098,44 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
     }
 }
 
+/// A hand in a sort mode: 0 rank, 1 suit then rank, 2 combinations
+/// (pairs and larger sets, then straights, then the rest).
+fn sorted(hand: CardSet, mode: u8) -> Vec<Card> {
+    let mut cards: Vec<Card> = hand.iter().collect();
+    match mode {
+        1 => cards.sort_by_key(|c| (c.suit().index(), c.0)),
+        2 => {
+            let mut out: Vec<Card> = Vec::new();
+            for r in 0..13 {
+                let same: Vec<Card> = cards.iter().copied().filter(|c| c.rank().0 == r).collect();
+                if same.len() >= 2 {
+                    out.extend(same);
+                }
+            }
+            let mut run: Vec<Card> = Vec::new();
+            for r in 0..12 {
+                match cards.iter().copied().find(|c| c.rank().0 == r && !out.contains(c)) {
+                    Some(c) => run.push(c),
+                    None => {
+                        if run.len() >= 3 {
+                            out.append(&mut run);
+                        }
+                        run.clear();
+                    }
+                }
+            }
+            if run.len() >= 3 {
+                out.extend(run);
+            }
+            let rest: Vec<Card> = cards.iter().copied().filter(|c| !out.contains(c)).collect();
+            out.extend(rest);
+            cards = out;
+        }
+        _ => {}
+    }
+    cards
+}
+
 /// The order (0 to 12) in which the player's card `c` arrives in the deal:
 /// a fixed shuffle per run, so the cards drop in all over the hand.
 fn deal_order(c: Card, run: u64) -> usize {
@@ -1240,18 +1152,8 @@ impl TienLen {
         let col = BOT_COLORS[s];
         let turn = self.phase == Phase::Play && self.table.turn == seat && !self.table.is_over();
         let av = g.avatar[s];
-        if turn {
-            let pulse = 0.5 + 0.5 * (t * 5.0).sin();
-            art::ring(av, 36.0 + pulse * 3.0, 2.5, alpha(col, 0.5 + 0.4 * pulse));
-        }
-        draw_avatar(av, 26.0, seat, t, turn);
-        // Name and level under the face.
-        let ny = av.y + 46.0;
-        put_center(name, av.x, ny, 17.0, tint(col, 0.3));
         let lv = level_name(level);
-        let lw = width(lv, 11.0) + 12.0;
-        art::rrect(Rect::new(av.x - lw / 2.0, ny + 5.0, lw, 16.0), 8.0, alpha(col, 0.25));
-        put_center(lv, av.x, ny + 17.0, 11.0, tint(col, 0.5));
+        table_ui::seat(&table_ui::Seat { pos: av, accent: col, face: table_ui::Face::Bot(seat), name, tag: Some((lv, col)), turn, field_w: g.size.x, ..Default::default() }, t);
 
         // Cards left: a small fan of backs and the count; or the medal; at
         // the reveal, the cards themselves.
@@ -1261,17 +1163,16 @@ impl TienLen {
             self.draw_revealed(seat, self.table.hands[s], t);
         } else if let Some(place) = self.table.place(seat).filter(|_| self.phase != Phase::Deal) {
             let age = self.clock - self.out_at[s];
-            draw_medal(fan, 22.0 * ease_back((age / 0.4).min(1.0)), place, t);
+            draw_medal(fan, 22.0 * drop_in((age / 0.4).min(1.0)), place, t);
         } else if n > 0 {
             let shown = n.min(7);
             for i in 0..shown {
                 let k = i as f32 - (shown - 1) as f32 / 2.0;
-                draw_back(fan + vec2(k * 6.0, k.abs() * 0.8), g.back_w, k * 0.09);
+                deck::back(fan + vec2(k * 6.0, k.abs() * 0.8), g.back_w, k * 0.09);
             }
             let badge = fan + vec2(g.back_w * 0.5 + 14.0, g.back_w * 0.55);
-            art::disc(badge, 13.0, INK);
-            art::ring(badge, 13.0, 2.0, col);
-            label(format_args!("{n}"), |s| put_center(s, badge.x, badge.y + 5.5, 15.0, pal::WHITE));
+            let ink = deck::count_badge(badge, col);
+            label(format_args!("{n}"), |s| put_center(s, badge.x, badge.y + 5.5, 15.0, ink));
         }
         self.draw_markers(seat, av);
     }
@@ -1312,7 +1213,7 @@ impl TienLen {
             let in_row = (n - row * per).min(per);
             let x = center.x + (col as f32 - (in_row - 1) as f32 / 2.0) * step;
             let y = center.y + row as f32 * w * 1.15;
-            draw_face(vec2(x, y + (1.0 - k) * 12.0), w, c, Look { alpha: k, ..PLAIN }, t);
+            deck::face(vec2(x, y + (1.0 - k) * 12.0), w, c, Look { alpha: k, ..PLAIN }, t);
         }
     }
 
@@ -1330,14 +1231,14 @@ impl TienLen {
         let g = self.geo();
         let n = self.pile.len();
         let (sweep_k, to) = match self.sweep {
-            Some((w, age)) if age > 0.0 => (smooth(age / SWEEP), g.fan[w as usize]),
+            Some((w, age)) if age > 0.0 && !calm() => (smooth(age / SWEEP), g.fan[w as usize]),
             _ => (0.0, g.pile),
         };
         // The older plays of the round sit under the last, smaller and dimmer.
         for (j, played) in self.pile.iter().enumerate().skip(n.saturating_sub(3)) {
             let depth = (n - 1 - j) as f32;
             let slots = self.pile_slots(played.cards.len());
-            let k = ease_out((played.age / FLY).min(1.0));
+            let k = if calm() { 1.0 } else { ease_out((played.age / FLY).min(1.0)) };
             if depth == 0.0 && sweep_k == 0.0 && k >= 1.0 {
                 // The last play: lit in its player's colour, with their name.
                 let col = BOT_COLORS[played.seat as usize];
@@ -1357,31 +1258,34 @@ impl TienLen {
                     alpha: 1.0 - sweep_k,
                     ..PLAIN
                 };
-                draw_face(p, mix_f(from_w, w, k) * (1.0 - 0.4 * sweep_k), card, look, t);
+                deck::face(p, mix_f(from_w, w, k) * (1.0 - 0.4 * sweep_k), card, look, t);
             }
         }
     }
 
     fn draw_hand(&self, t: f32) {
         let g = self.geo();
-        let hand: Vec<Card> = self.hand().iter().collect();
+        let hand = self.hand_cards();
         let slots = self.slots(hand.len());
-        let deal = self.phase == Phase::Deal;
+        let deal = self.phase == Phase::Deal && !calm();
         let required = self.table.must_include.filter(|_| self.table.turn == 0 && self.phase == Phase::Play);
+        let mine = self.phase == Phase::Play && self.table.turn == 0 && !self.table.is_over();
         for (i, &card) in hand.iter().enumerate() {
-            let mut p = slots[i] - vec2(0.0, self.lift(card));
-            let mut a = 1.0;
+            let up = self.lifted[card.0 as usize];
+            let mut p = slots[i] - vec2(0.0, g.card_w * LIFT * up);
+            let mut turned = 1.0;
             if deal {
-                // The player gets every fourth card of the deal.
+                // The player gets every fourth card of the deal: it flies
+                // face down, lands, then turns face up.
                 let arrive = (deal_order(card, self.runs) * 4) as f32 * DEAL_STEP;
                 let k = (self.phase_age - arrive) / FLY;
                 if k <= 0.0 {
                     continue;
                 }
-                p = g.pile.lerp(p, ease_out(k.min(1.0)));
-                a = k.min(1.0);
+                p = deck::flight(g.pile, p, k, 36.0);
+                turned = (k - 1.0) * FLY / TURN;
             }
-            if self.selected.contains(card) && self.wobble > 0.0 {
+            if !calm() && self.selected.contains(card) && self.wobble > 0.0 {
                 p.x += (self.wobble * 70.0).sin() * 9.0 * self.wobble;
             }
             // A bomb that can chop the 2: a glow round it and a gold edge on
@@ -1391,13 +1295,13 @@ impl TienLen {
                 art::glow(p, g.card_w * 1.1, alpha(GOLD, 0.5 * k));
             }
             let look = Look {
-                lit: if self.selected.contains(card) { 1.0 } else { 0.0 },
-                dim: 0.0,
+                lit: up,
+                dim: if mine && !self.playable.contains(card) && !self.selected.contains(card) { 0.6 } else { 0.0 },
                 mark: required == Some(card),
                 cursor: self.keyboard && self.cursor == i && self.phase == Phase::Play,
-                alpha: a,
+                ..PLAIN
             };
-            draw_face(p, g.card_w, card, look, t);
+            deck::flip(p, g.card_w, card, turned, look, t);
             if let Some(k) = bomb {
                 let (w, h) = (g.card_w, g.card_w * CARD_RATIO);
                 let e = 3.0;
@@ -1411,7 +1315,7 @@ impl TienLen {
     }
 
     fn draw_deal(&self) {
-        if self.phase != Phase::Deal {
+        if self.phase != Phase::Deal || calm() {
             return;
         }
         let g = self.geo();
@@ -1419,7 +1323,7 @@ impl TienLen {
         let left = 52 - ((self.phase_age / DEAL_STEP) as usize).min(52);
         if left > 0 {
             for i in 0..(left / 6 + 1).min(9) {
-                draw_back(g.pile + vec2(i as f32 * 0.6, -(i as f32) * 1.4), g.pile_w, 0.0);
+                deck::back(g.pile + vec2(i as f32 * 0.6, -(i as f32) * 1.4), g.pile_w, 0.0);
             }
         }
         for k in 0..52usize {
@@ -1428,8 +1332,8 @@ impl TienLen {
             if seat == 0 || u <= 0.0 || u >= 1.0 {
                 continue;
             }
-            let p = g.pile.lerp(g.fan[seat], ease_out(u));
-            draw_back(p, mix_f(g.pile_w, g.back_w, u), u * 6.0);
+            let p = deck::flight(g.pile, g.fan[seat], u, 30.0);
+            deck::back(p, mix_f(g.pile_w, g.back_w, u), u * 6.0);
         }
     }
 
@@ -1438,16 +1342,17 @@ impl TienLen {
         let mine = self.your_turn();
         let leading = self.table.trick.is_none();
         if self.phase == Phase::Over {
-            draw_button(g.play, tr(S::TlContinue), RAIL, self.phase_age > 0.6, true);
+            table_ui::button(g.play, tr(S::TlContinue), RAIL, self.phase_age > 0.6, true);
             return;
         }
-        draw_button(g.pass, tr(S::TlPass), pal::WHITE, mine && !leading, false);
+        table_ui::button(g.pass, tr(S::TlPass), pal::WHITE, mine && !leading, false);
         if self.player_out() {
-            draw_button(g.hint, if self.fast { ">>>" } else { tr(S::TlFast) }, GOLD, true, self.fast);
+            table_ui::button(g.hint, if self.fast { ">>>" } else { tr(S::TlFast) }, GOLD, true, self.fast);
         } else {
-            draw_button(g.hint, tr(S::TlHint), GOLD, mine, false);
+            table_ui::button(g.hint, tr(S::TlHint), GOLD, mine, false);
         }
-        draw_button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(), true);
+        table_ui::button(g.sort, tr(S::TlSort), pal::WHITE, self.phase == Phase::Play, false);
+        table_ui::button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(), true);
 
         // The line under the pile: a refusal, or whose turn it is.
         let cx = if self.portrait { g.size.x / 2.0 } else { 390.0 };
@@ -1502,7 +1407,7 @@ impl TienLen {
             return;
         }
         let g = self.geo();
-        let k = ease_back((age / 0.3).min(1.0));
+        let k = drop_in((age / 0.3).min(1.0));
         let a = (1.6 - age).min(1.0);
         let (word, col) = match b {
             Banner::Chop(s) => (tr(S::TlChop), BOT_COLORS[s as usize]),
@@ -1552,7 +1457,7 @@ impl TienLen {
             for seat in 1..SEATS as u8 {
                 let j = seat as f32 - 1.0;
                 let p = if self.portrait { vec2(r.x + 40.0 + j * 70.0, r.y + 88.0) } else { vec2(r.x + 42.0 + j * 68.0, r.y + 130.0) };
-                draw_avatar(p, 20.0, seat, t + i as f32, false);
+                table_ui::robot(p, 20.0, seat, t + i as f32, false);
                 let lv = level_name(ROOMS[i].levels[seat as usize]);
                 put_center(lv, p.x, p.y + 42.0, 12.0, tint(BOT_COLORS[seat as usize], 0.4));
             }
@@ -1705,6 +1610,8 @@ impl ArcadeGame for TienLen {
         self.phase_age += dt;
         self.fx.update(dt);
         self.wobble = (self.wobble - dt).max(0.0);
+        self.animate_hand(dt);
+        self.hand_drag(dt, input);
         if let Some((_, age)) = &mut self.note {
             *age += dt;
         }
@@ -1737,6 +1644,14 @@ impl ArcadeGame for TienLen {
             }
             Phase::Rooms => self.rooms_input(input),
             Phase::Deal => {
+                if calm() {
+                    self.phase_age = self.phase_age.max(DEAL_TIME);
+                }
+                // A soft tick as each of the player's cards lands.
+                let landed = |age: f32| ((age - FLY) / DEAL_STEP).floor() as i32 / 4;
+                if landed(self.phase_age) > landed(self.phase_age - dt) && self.phase_age < DEAL_TIME {
+                    sound::play_with(Sfx::Move, 0.3, 1.5);
+                }
                 if self.phase_age >= DEAL_TIME {
                     self.phase = Phase::Play;
                     self.phase_age = 0.0;
@@ -1776,10 +1691,11 @@ impl ArcadeGame for TienLen {
     }
 
     fn draw(&self) {
+        self.unit_px.set(view_scale());
         if self.online.is_some() {
             return self.online_draw();
         }
-        let t = self.clock;
+        let t = if calm() { 0.0 } else { self.clock };
         let g = self.geo();
         draw_felt(g.size, t, self.portrait);
         if self.phase == Phase::Rooms {
@@ -1795,7 +1711,7 @@ impl ArcadeGame for TienLen {
         self.draw_hand(t);
         if let Some(place) = self.table.place(0).filter(|_| self.phase == Phase::Over) {
             let p = if self.portrait { vec2(g.size.x / 2.0, 700.0) } else { vec2(390.0, 420.0) };
-            draw_medal(p, 30.0 * ease_back((self.phase_age / 0.4).min(1.0)), place, t);
+            draw_medal(p, 30.0 * drop_in((self.phase_age / 0.4).min(1.0)), place, t);
         }
         self.draw_reveal();
         self.draw_banner();
@@ -1817,24 +1733,22 @@ impl ArcadeGame for TienLen {
         // from a fan of five... and the twos come down with a chop word.
         const LOOP: f32 = 6.0;
         let tau = t % LOOP;
-        art::vgrad(0.0, 0.0, w, 200.0, FELT_TOP, FELT_BOTTOM);
-        art::WORLD.ellipse(w / 2.0, 92.0, w * 0.46, 80.0, alpha(RAIL, 0.14));
-        art::WORLD.ellipse(w / 2.0, 92.0, w * 0.45, 77.0, mix(FELT_TOP, INK, 0.2));
+        deck::table(vec2(w, 200.0), vec2(w / 2.0, 92.0), w * 0.45, 77.0, t);
         let card = |s: &str| Card::parse(s).expect("a card");
         let pile = vec2(w / 2.0, 82.0);
         let cw = 46.0;
         let fade = if tau > LOOP - 0.4 { (LOOP - tau) / 0.4 } else { 1.0 };
         // The seats round the table.
-        draw_avatar(vec2(36.0, 50.0), 15.0, 3, t, false);
-        draw_avatar(vec2(w - 36.0, 50.0), 15.0, 1, t, tau < 0.8);
-        draw_avatar(vec2(w / 2.0 - 80.0, 24.0), 13.0, 2, t, false);
+        table_ui::robot(vec2(36.0, 50.0), 15.0, 3, t, false);
+        table_ui::robot(vec2(w - 36.0, 50.0), 15.0, 1, t, tau < 0.8);
+        table_ui::robot(vec2(w / 2.0 - 80.0, 24.0), 13.0, 2, t, false);
         // The bot's pair lands first and dims when beaten.
         let land = ease_out(((tau - 0.3) / 0.35).clamp(0.0, 1.0));
         for (i, c) in ["9d", "9s"].into_iter().enumerate() {
             let from = vec2(w - 40.0, 40.0);
             let to = pile + vec2(-14.0 + i as f32 * 28.0, -10.0);
             let look = Look { dim: if tau > 2.2 { 0.45 } else { 0.0 }, alpha: fade, ..PLAIN };
-            draw_face(from.lerp(to, land), cw * (0.6 + 0.4 * land), card(c), look, t);
+            deck::face(from.lerp(to, land), cw * (0.6 + 0.4 * land), card(c), look, t);
         }
         // The player picks the jacks and plays them.
         let pick = ((tau - 1.0) / 0.3).clamp(0.0, 1.0);
@@ -1849,7 +1763,7 @@ impl ArcadeGame for TienLen {
                 p = p.lerp(pile + vec2(-14.0 + (i - 1) as f32 * 28.0, 8.0), fly);
             }
             let look = Look { lit: if chosen && fly < 1.0 { pick } else { 0.0 }, alpha: fade, ..PLAIN };
-            draw_face(p, cw, card(c), look, t);
+            deck::face(p, cw, card(c), look, t);
         }
         // A finger taps the two cards.
         if (0.6..1.9).contains(&tau) {
@@ -1898,7 +1812,7 @@ impl ArcadeGame for TienLen {
         }
         let g = self.geo();
         let frac = |p: Vec2| (p.x / g.size.x, p.y / g.size.y);
-        let hand: Vec<Card> = self.hand().iter().collect();
+        let hand = self.hand_cards();
         let slots = self.slots(hand.len());
         let phase = match self.phase {
             Phase::Rooms => "rooms",
@@ -1948,10 +1862,6 @@ impl ArcadeGame for TienLen {
 }
 
 /// Shared original card art for Poker, kept in one drawing implementation.
-pub(super) fn shared_card(center: Vec2, width: f32, card: Card, clock: f32) {
-    draw_face(center, width, card, PLAIN, clock);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2097,6 +2007,49 @@ mod tests {
         step(&mut g, &Input { action_pressed: true, dy: -1, ..Input::default() });
         assert!(g.selected.is_empty());
         assert_eq!(g.table.plays, 0);
+    }
+
+    #[test]
+    fn holding_a_card_drags_it_into_a_new_place_without_picking_it() {
+        let mut g = game(11);
+        until_turn(&mut g);
+        let before = g.hand_cards();
+        let slots = g.slots(before.len());
+        step(&mut g, &Input { pointer: slots[0], pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for _ in 0..10 {
+            step(&mut g, &Input { pointer: slots[3], pointer_down: true, ..Input::default() });
+        }
+        step(&mut g, &Input::default());
+        let after = g.hand_cards();
+        assert_eq!(after[3], before[0]);
+        assert_eq!(CardSet::of(&after), g.hand(), "only the order changes");
+        assert!(g.selected.is_empty());
+    }
+
+    #[test]
+    fn a_slow_tap_that_stays_put_still_picks_the_card() {
+        let mut g = game(11);
+        until_turn(&mut g);
+        let hand = g.hand_cards();
+        let p = g.slots(hand.len())[2];
+        step(&mut g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for _ in 0..20 {
+            step(&mut g, &Input { pointer: p + vec2(2.0, 1.0), pointer_down: true, ..Input::default() });
+        }
+        step(&mut g, &Input { pointer: p, ..Input::default() });
+        assert!(g.selected.contains(hand[2]), "held 0.67 s without moving: still picked");
+        assert_eq!(g.hand_cards(), hand, "and nothing moved");
+    }
+
+    #[test]
+    fn sort_cycles_suit_combinations_and_rank() {
+        let hand = set("3s 4h 5d 9s 9h Kc 2d");
+        assert_eq!(sorted(hand, 0), hand.iter().collect::<Vec<_>>());
+        let by_suit = sorted(hand, 1);
+        assert!(by_suit.windows(2).all(|w| w[0].suit().index() <= w[1].suit().index()));
+        let combos = sorted(hand, 2);
+        assert_eq!(&combos[..2], &[Card::parse("9s").unwrap(), Card::parse("9h").unwrap()]);
+        assert_eq!(combos[2..5].iter().map(|c| c.rank().0).collect::<Vec<_>>(), vec![0, 1, 2]);
     }
 
     #[test]
@@ -2310,6 +2263,45 @@ mod tests {
         let p = g.slots(hand.len())[i];
         tap(&mut g, p);
         assert_eq!(g.selected, set("9s 9h 9d 9c"));
+    }
+
+    #[test]
+    fn a_finger_wobbling_under_the_slop_still_gets_its_long_press() {
+        let mut g = rigged(["5s 5h 6d 7c", "3s", "4s", "8s"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        let hand = g.hand_cards();
+        let p = g.slots(hand.len())[1];
+        step(&mut g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for k in 0..20 {
+            // About 8 units of sideways roll, inside the 14 px slop.
+            let wobble = vec2(if k % 2 == 0 { 8.0 } else { -6.0 }, 1.0);
+            let at = p - vec2(0.0, g.lift(hand[1])) + wobble;
+            step(&mut g, &Input { pointer: at, pointer_down: true, ..Input::default() });
+        }
+        assert_eq!(g.selected, set("5s 5h"), "the long press offered the pair");
+        assert_eq!(g.hand_cards(), hand, "and nothing moved");
+    }
+
+    #[test]
+    fn moving_after_a_long_press_changes_nothing() {
+        let mut g = rigged(["5s 5h 6d 7c", "3s", "4s", "8s"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        let hand = g.hand_cards();
+        let p = g.slots(hand.len())[1];
+        step(&mut g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for _ in 0..20 {
+            let at = p - vec2(0.0, g.lift(hand[1]));
+            step(&mut g, &Input { pointer: at, pointer_down: true, ..Input::default() });
+        }
+        assert_eq!(g.selected, set("5s 5h"));
+        // Then the finger slides along the hand: no drag, no half a pair.
+        for k in 1..=10 {
+            let at = p - vec2(0.0, g.lift(hand[1])) + vec2(k as f32 * 8.0, 0.0);
+            step(&mut g, &Input { pointer: at, pointer_down: true, ..Input::default() });
+        }
+        step(&mut g, &Input::default());
+        assert_eq!(g.selected, set("5s 5h"), "the pair stays whole");
+        assert_eq!(g.hand_cards(), hand, "and no card moved");
     }
 
     #[test]

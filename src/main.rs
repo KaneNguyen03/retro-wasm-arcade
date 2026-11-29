@@ -6,6 +6,7 @@
 
 mod art;
 mod card_ui;
+mod cards_art;
 mod common;
 mod device;
 mod games;
@@ -17,6 +18,7 @@ mod online;
 mod points;
 mod post;
 mod sound;
+mod table_ui;
 mod tables;
 mod ui;
 
@@ -412,7 +414,7 @@ impl Hub {
             action_down,
             pointer: field_view.to_world(ui.offset + taps.pos * ui.scale),
             pointer_pressed: taps.pressed && on_field,
-            pointer_down: taps.down && on_field,
+            pointer_down: held_this_frame(taps.down, taps.pressed) && on_field,
         };
 
         // Either the game runs, or a sheet is up and takes the input.
@@ -879,6 +881,13 @@ impl ResultCard<'_> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_tap_inside_one_frame_is_down_for_that_frame() {
+        assert!(super::held_this_frame(false, true));
+        assert!(super::held_this_frame(true, false));
+        assert!(!super::held_this_frame(false, false));
+    }
+
     use super::*;
 
     #[test]
@@ -910,12 +919,19 @@ mod tests {
     }
 }
 
+/// Whether the pointer counts as down for the games this frame: a tap whose
+/// press and release fall in the same frame (a slow frame, a quick tap) is
+/// down for that one frame, so games that act on release still see it.
+fn held_this_frame(down: bool, pressed: bool) -> bool {
+    down || pressed
+}
+
 #[macroquad::main(conf)]
 async fn main() {
     // Test hooks: `?seed=` fixes the random sequence, `?game=` skips the menu.
     let seed = harness::param("seed").map_or(macroquad::miniquad::date::now() as u64, u64::from);
     macroquad::rand::srand(seed);
-    load_font();
+    load_font().await;
     // `?glow=0` or `?glow=1` pins glow off or on for tests; otherwise it
     // follows the player's setting and the frame rate.
     post::init(harness::param("glow").map(|g| g != 0));

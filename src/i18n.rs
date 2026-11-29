@@ -132,6 +132,34 @@ strings! {
     MusicNeedsSound => "Needs sound effects on", "Cần bật hiệu ứng âm thanh";
     English => "English", "English";
     Vietnamese => "Tiếng Việt", "Tiếng Việt";
+    PkPeekHint => "Drag up to peek, tap to turn", "Vuốt lên để hé, chạm để lật";
+    AutoFlip => "Turn my cards at once", "Tự lật bài của tôi";
+    PkAllIn => "All in!", "Tất tay!";
+    PkPreCheckFold => "Check/Fold", "Xem/Bỏ";
+    PkPreCallAny => "Check/Call", "Xem/Theo";
+    PkCapReached => "No raise", "Không tố được";
+    PkNextHand => "NEXT HAND", "VÁN TIẾP";
+    PkHandNo => "Hand", "Ván";
+    PkWaitOthers => "Waiting for others…", "Chờ người khác…";
+    PkStartsIn => "Starts in {}s", "Bắt đầu sau {}s";
+    PkHigh => "High card", "Mậu thầu";
+    PkPair => "Pair of {}", "Đôi {}";
+    PkTwoPair => "Two pair", "Hai đôi";
+    PkTrips => "Three {}s", "Sám {}";
+    PkStraight => "Straight", "Sảnh";
+    PkFlush => "Flush", "Thùng";
+    PkFullHouse => "Full house", "Cù lũ";
+    PkQuads => "Four {}s", "Tứ quý {}";
+    PkStraightFlush => "Straight flush", "Thùng phá sảnh";
+    TlSort => "SORT", "Xếp";
+    CardStyle => "Cards", "Lá bài";
+    CardsClassic => "Classic", "Cổ điển";
+    CardsNeon => "Neon", "Neon";
+    TableFelt => "Table", "Mặt bàn";
+    FeltGreen => "Green", "Xanh";
+    FeltRed => "Red", "Đỏ";
+    FourColour => "4-colour deck", "Bài 4 màu";
+    ClassicOnly => "With classic cards", "Khi dùng bài cổ điển";
 
     // Online: the server ledger, the live board, the account (src/online.rs)
     OnlineCaption => "online", "trực tuyến";
@@ -267,7 +295,7 @@ strings! {
     PkSeats => "Seats", "Ghế";
     PkFolded => "Folded", "Đã úp";
     PkWhyWin => "You finished with more practice chips", "Bạn kết thúc với nhiều chip tập hơn";
-    PkWhyLoss => "Hand finished: try another deal", "Hết ván: thử ván mới";
+    PkWhyLoss => "You finished with fewer chips than you started with", "Bạn kết thúc với ít chip hơn lúc đầu";
     PkRules => "Best five cards from your two and the shared five", "Chọn năm bài tốt nhất từ bài riêng và bài chung";
     PkPractice => "Free practice chips, no coins", "Chip tập miễn phí, không tính xu";
     PkHalf => "HALF", "NỬA";

@@ -91,7 +91,7 @@ source. What is missing is verification and review, not code.
   little faster there); on a real GPU it is one full-size and five
   sixteenth-size passes, not yet measured.
 - **Font**: Oxanium Bold (`assets/fonts/`, SIL OFL, credited in the README),
-  built into the wasm and loaded by `common::load_font` before the first
+  fetched as a file (`fonts/`) by `common::load_font` before the first
   frame. Every text size is multiplied by `TEXT_SCALE` (0.86) so it takes
   about the room the old built-in font took. Glyphs are rasterised by
   `prepare_fonts` at the start of a frame, as before, at the rung of
