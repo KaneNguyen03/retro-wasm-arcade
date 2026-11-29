@@ -478,7 +478,7 @@ impl TienLen {
     fn rig(&mut self, rig: u32) {
         let set = |s: &str| CardSet::parse(s).unwrap_or(CardSet::EMPTY);
         let (hands, starter, lead) = match rig {
-            1 => (["4h 5d 6c 7c 9s Jd Qd Kh 2c 10s 8d 3d 3c", "3h 5s 6h 7s 8c 9d 10h Js Qc Kd 4c 6d Ah", "4d 5c 6s 7d 8h 9h 10d Jc Qh Ks 2d Ac As", "3s 4s 5h 8s 9c 10c Jh Qs Kc Ad 2s 2h 7h"], 3, "3s 4s 5h"),
+            1 => (["4h 5d 6c 7c 9s Jd Qd Kh 2c 10s 8d 3d 3c", "3h 5s 6h 7s 8c 9d 10h Js Qc Kd 4c 6d 4d", "Ah 5c 6s 7d 8h 9h 10d Jc Qh Ks 2d Ac As", "3s 4s 5h 8s 9c 10c Jh Qs Kc Ad 2s 2h 7h"], 3, "3s 4s 5h"),
             2 => (["9s 9h 9d 9c 4s 6d 8h Jd Qc Kh 3d 5c 7s", "3h 5s 6h 7c 8c 10d 10h Js Qd Kd 4c 6c Ah", "4d 5h 6s 7d 8d 2c 10s Jc Qh Ks 2d Ac As", "2h 3s 4h 5d 7h 8s 10c Jh Qs Kc Ad 2s 3c"], 3, "2h"),
             _ => (["Ad Ah", "3s 4c 5d 6h 7s 8c 9d 10h Js Qc Kd 3h 5s", "3c 4d 5h 6s 7c 8d 9h 10s Jc Qd Kh 4h 6c", "3d 4s 5c 6d 7h 8s 9c 10d Jh Qs Ks 7d 9s"], 0, ""),
         };
@@ -2362,6 +2362,23 @@ mod tests {
         }
         g.update(1.0 / 30.0, &Input { action_pressed: true, ..Input::default() });
         assert_eq!(g.status, Status::Won);
+    }
+
+    #[test]
+    fn the_rigged_deals_for_the_pictures_are_whole_and_win_nothing_outright() {
+        for rig in 1..=3 {
+            let mut g = TienLen::new();
+            g.rig(rig);
+            assert!(g.table.instant.is_none(), "rig {rig}: an outright win would cover the picture");
+            let all = g.table.hands.iter().fold(g.table.played, |u, h| {
+                assert!(u.intersect(*h).is_empty(), "rig {rig}: a card dealt twice");
+                u.union(*h)
+            });
+            if rig < 3 {
+                assert_eq!(all.len(), 52, "rig {rig}");
+                assert!(g.your_turn() || g.table.turn == 0, "rig {rig}: the player answers");
+            }
+        }
     }
 
     #[test]
