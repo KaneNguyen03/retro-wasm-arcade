@@ -467,6 +467,18 @@ strings were reworded to use only letters already in the table ("Qua"
 rather than "Bỏ", "Mách nước" rather than "Gợi ý"). Check new strings
 the same way before adding them.
 
+## Poker offline: a run of hands
+
+An offline run is `poker::HANDS` (5) hands against the five bots, the
+stacks carried from hand to hand (a busted bot sits down again with 1000),
+the button moving with `Table::next_button`. Between hands NEXT HAND deals
+the next one; after the last hand, or when the player is out of chips, the
+result stays up for 2.5 s before the run ends: won with more chips than
+the 1000 it started with. Score: 10 for each hand the player chose to play
+(anything but a fold), plus the chips won over the run at the end (0 to
+500); at most 550, inside the server's 610 for Poker. Folding every hand
+scores 0.
+
 ## How cards look (`src/cards_art.rs`)
 
 - **Classic** (default): white cards, grey edge, soft shadow; rank (drawn as

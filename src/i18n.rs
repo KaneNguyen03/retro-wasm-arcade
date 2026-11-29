@@ -138,6 +138,10 @@ strings! {
     PkPreCheckFold => "Check/Fold", "Xem/Bỏ";
     PkPreCallAny => "Call any", "Theo hết";
     PkCapReached => "Raise cap", "Hết lượt tố";
+    PkNextHand => "NEXT HAND", "VÁN TIẾP";
+    PkHandNo => "Hand", "Ván";
+    PkWaitOthers => "Waiting for others…", "Chờ người khác…";
+    PkStartsIn => "Starts in {}s", "Bắt đầu sau {}s";
     PkHigh => "High card", "Mậu thầu";
     PkPair => "Pair of {}", "Đôi {}";
     PkTwoPair => "Two pair", "Hai đôi";
@@ -291,7 +295,7 @@ strings! {
     PkSeats => "Seats", "Ghế";
     PkFolded => "Folded", "Đã úp";
     PkWhyWin => "You finished with more practice chips", "Bạn kết thúc với nhiều chip tập hơn";
-    PkWhyLoss => "Hand finished: try another deal", "Hết ván: thử ván mới";
+    PkWhyLoss => "You finished with fewer chips than you started with", "Bạn kết thúc với ít chip hơn lúc đầu";
     PkRules => "Best five cards from your two and the shared five", "Chọn năm bài tốt nhất từ bài riêng và bài chung";
     PkPractice => "Free practice chips, no coins", "Chip tập miễn phí, không tính xu";
     PkHalf => "HALF", "NỬA";

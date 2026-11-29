@@ -614,7 +614,14 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await d.wake();
       const probe = async () => JSON.parse((await d.state()).probe);
       let v = await probe();
-      await d.point(v.buttons.Easy[0], v.buttons.Easy[1], 1);
+      // A tap whose press and release fall in one frame must still count
+      // (Playwright's tap and click are instant).
+      const f = (await d.state()).targets.field;
+      const at = { x: f.x + f.w * v.buttons.Easy[0], y: f.y + f.h * v.buttons.Easy[1] };
+      if (viewport.touch) await page.touchscreen.tap(at.x, at.y);
+      else await page.mouse.click(at.x, at.y);
+      await d.frames(3);
+      check("an instant tap picks the room", (await probe()).phase === "play", (await probe()).phase);
       for (let i = 0; i < 300; i++) {
         v = await probe();
         if (v.runout) break;

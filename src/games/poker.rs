@@ -22,8 +22,6 @@ const AMBER: Color = hex(0xffc475);
 const PORT: Vec2 = Vec2::new(420.0, 760.0);
 const LAND: Vec2 = Vec2::new(940.0, 520.0);
 const NAMES: [&str; 6] = ["", "ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
-/// What one tap of - or + moves the raise amount by (half the big blind).
-const STEP: u32 = 10;
 /// The online rooms, as the server names them.
 const ROOM_IDS: [&str; 3] = ["beginner", "standard", "masters"];
 /// Seconds a first tap of LEAVE during a hand waits for the second.
@@ -100,6 +98,12 @@ struct Net {
     turn_left: f32,
     /// Seconds the current turn started with, for the timer ring.
     turn_total: f32,
+    /// Seconds until the table starts (waiting) or deals again (results).
+    starts_in: f32,
+    /// Per seat: the host, ready to play again.
+    marks: Vec<(bool, bool)>,
+    /// The hand this player asked to play again after (button greyed).
+    again_for: Option<u32>,
     status: String,
 }
 impl Net {
@@ -124,10 +128,13 @@ impl Net {
             names: Vec::new(),
             levels: Vec::new(),
             chips: 0,
-            blind: 0,
+            blind: 20,
             sent: None,
             turn_left: 0.0,
             turn_total: 1.0,
+            starts_in: 0.0,
+            marks: Vec::new(),
+            again_for: None,
             status: String::new(),
         }
     }
@@ -158,6 +165,8 @@ pub struct Poker {
     room: usize,
     /// Seconds left on a first tap of LEAVE during a hand (0: not armed).
     leave_armed: f32,
+    /// The seat whose reaction is up.
+    react_seat: Option<usize>,
     /// The online turn (hand, ply) the raise amount was last reset for.
     my_turn: Option<(u32, u32)>,
     // Presentation only.
@@ -206,7 +215,21 @@ pub struct Poker {
     pre: Option<(Action, u32)>,
     /// The five-second warning has sounded this turn.
     warned: bool,
+    /// Offline run: the hand number (1 to HANDS), the stacks it carries,
+    /// whether the player chose to play this hand (anything but fold),
+    /// and when the run's last hand was settled.
+    hand_no: u32,
+    stacks: [u32; 6],
+    played: bool,
+    ended_at: Option<f32>,
 }
+
+/// Hands in an offline run; stacks carry over from one to the next.
+pub const HANDS: u32 = 5;
+/// Chips each seat starts a run (and a busted bot is given again) with.
+const STACK: u32 = 1000;
+/// Seconds the last hand's result stays up before the run ends.
+const HOLD: f32 = 2.5;
 
 /// The deal: between two cards, and the flight of one.
 const DEAL_GAP: f32 = 0.09;
@@ -241,6 +264,7 @@ impl Poker {
             moves: 0,
             room: 0,
             leave_armed: 0.0,
+            react_seat: None,
             my_turn: None,
             board_seen: 0,
             board_from: 0,
@@ -267,6 +291,10 @@ impl Poker {
             before: None,
             pre: None,
             warned: false,
+            hand_no: 0,
+            stacks: [STACK; 6],
+            played: false,
+            ended_at: None,
         }
     }
     fn size(&self) -> Vec2 {
@@ -285,6 +313,14 @@ impl Poker {
     fn seatless(&self) -> bool {
         self.net.as_ref().is_some_and(|n| n.you.is_none() && n.waiting.is_none())
     }
+    /// Sitting at the table (always, offline).
+    fn seated(&self) -> bool {
+        self.net.as_ref().is_none_or(|n| n.you.is_some())
+    }
+    /// The big blind; raises move by it.
+    fn blind(&self) -> u32 {
+        self.net.as_ref().map_or(20, |n| n.blind)
+    }
     fn ready(&self) -> bool {
         self.status == Status::Running
             && self
@@ -297,24 +333,61 @@ impl Poker {
                     && n.conn.status() == tables::Status::Connected
             })
     }
+    /// Starts an offline run: fresh stacks, the first hand.
     fn start(&mut self, seed: u64, level: Level) {
+        self.level = level;
+        self.stacks = [STACK; 6];
+        self.hand_no = 0;
+        self.ended_at = None;
+        self.deal_next(seed, (seed % 6) as u8);
+    }
+
+    /// Deals the next hand of the run with the stacks carried over; a bot
+    /// that went bust sits down again with a fresh stack.
+    fn deal_next(&mut self, seed: u64, button: u8) {
+        for s in &mut self.stacks[1..] {
+            if *s == 0 {
+                *s = STACK;
+            }
+        }
         self.seed = seed;
         self.moves = 0;
-        self.level = level;
+        self.played = false;
         self.pending_gain = None;
         self.runout = None;
-        self.table = Some(Table::deal(seed, &[1000; 6], (seed % 6) as u8, 20).unwrap());
+        self.hand_no += 1;
+        self.table = Some(Table::deal(seed, &self.stacks, button, 20).expect("two seats with chips"));
         self.screen = Screen::Table;
         self.sync();
+    }
+
+    /// Offline, between hands: the next hand, if the run goes on.
+    fn next_hand(&mut self) {
+        let Some(t) = &self.table else { return };
+        if !t.is_over() || !self.settled() || self.run_over() {
+            return;
+        }
+        let button = t.next_button();
+        self.deal_next(self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407), button);
+    }
+
+    /// The run ends after HANDS hands, or when the player is out of chips.
+    fn run_over(&self) -> bool {
+        self.hand_no >= HANDS || self.stacks[0] == 0
     }
     fn sync(&mut self) {
         if let Some(t) = &self.table {
             self.view = Some(t.view(0));
             if t.is_over() && self.status == Status::Running && self.pending_gain.is_none() {
                 let gain = t.settlement().unwrap().units[0];
-                // A hand folded without a chip at risk earns only the first decision's 10.
-                let played = t.contributed[0] > 0;
-                self.score += if played { 100 } else { 0 } + gain.clamp(0, 500) as u32;
+                for (s, &c) in self.stacks.iter_mut().zip(&t.stacks) {
+                    *s = c;
+                }
+                // 10 for each hand the player chose to play; the chips won
+                // over the run are added when it ends.
+                if self.played {
+                    self.score += 10;
+                }
                 // The outcome shows once any all-in runout has played out.
                 self.pending_gain = Some(gain as i64);
             }
@@ -422,17 +495,27 @@ impl Poker {
         }
         self.was_over = v.over;
     }
-    /// Ends the offline hand once the board has been shown in full.
+    /// Once an offline hand is settled (any runout shown): stars for a won
+    /// hand; after the run's last hand, its result held up for HOLD seconds,
+    /// then the run's outcome: won with more chips than it started with.
+    /// The score then gains the chips won over the run (at most 500).
     fn finish(&mut self) {
         if !self.settled() || self.status != Status::Running {
             return;
         }
         if let Some(gain) = self.pending_gain.take() {
-            self.status = if gain > 0 { Status::Won } else { Status::Lost };
             if gain > 0 && !calm() {
                 let c = if self.portrait { vec2(PORT.x / 2.0, 380.0) } else { vec2(LAND.x / 2.0, 300.0) };
                 self.fx.stars(c, AMBER, 26, 220.0);
             }
+            if self.run_over() {
+                self.ended_at = Some(self.clock);
+            }
+        }
+        if self.ended_at.is_some_and(|at| self.clock - at >= HOLD) {
+            let net = self.stacks[0] as i64 - STACK as i64;
+            self.score += net.clamp(0, 500) as u32;
+            self.status = if net > 0 { Status::Won } else { Status::Lost };
         }
     }
 
@@ -574,20 +657,20 @@ impl Poker {
             n.sent = Some((n.n, n.ply));
         } else if self.table.as_mut().unwrap().apply(0, mv).is_ok() {
             self.moves += 1;
-            if self.score == 0 {
-                self.score = 10;
-            }
+            self.played |= mv != Move::Fold;
             self.sync();
         }
     }
     fn receive(&mut self, dt: f32) {
         let Some(n) = &mut self.net else { return };
         n.turn_left = (n.turn_left - dt).max(0.0);
+        n.starts_in = (n.starts_in - dt).max(0.0);
         for _ in 0..32 {
             let Some(text) = n.conn.next() else { break };
             let f = Fields::parse(&text);
             if f.str("t") == Some("react") {
                 self.reaction = 2.5;
+                self.react_seat = f.int("seat").filter(|i| (0..6).contains(i)).map(|i| i as usize);
                 continue;
             }
             if f.str("t") == Some("refused") {
@@ -617,7 +700,7 @@ impl Poker {
                     let name = clean_nickname(f.str(&format!("seats.{i}.name")).unwrap_or(""));
                     Some(match kind {
                         "empty" => tr(S::TlEmptySeat).to_string(),
-                        _ if name.is_empty() => tr(S::TlGuest).to_string(),
+                        _ if name.is_empty() => format!("{} {}", tr(S::TlGuest), i + 1),
                         _ => name,
                     })
                 })
@@ -630,9 +713,14 @@ impl Poker {
                 })
                 .collect();
             n.chips = f.int("chips").unwrap_or(0).clamp(0, 60000) as u32;
-            n.blind = f.int("blind").unwrap_or(0).clamp(0, 60000) as u32;
+            n.blind = f.int("blind").filter(|&b| b > 0).unwrap_or(20).min(60000) as u32;
+            n.marks = (0..n.names.len()).map(|i| (f.flag(&format!("seats.{i}.host")), f.flag(&format!("seats.{i}.ready")))).collect();
+            n.starts_in = f.num("startsIn").unwrap_or(0.0) as f32 / 1000.0;
             let left = f.num("hand.turnLeft").unwrap_or(0.0) as f32 / 1000.0;
-            if left > n.turn_left + 0.5 {
+            let total = f.num("hand.turnTotal").unwrap_or(0.0) as f32 / 1000.0;
+            if total > 0.0 {
+                n.turn_total = total;
+            } else if left > n.turn_left + 0.5 {
                 n.turn_total = left;
             }
             n.turn_left = left;
@@ -696,10 +784,11 @@ impl Poker {
         let after = v.pot + v.to_call;
         // Preflop in big blinds (3 and 4); later half the pot and the pot.
         let to = match a {
-            Action::Half if v.street == 0 => STEP * 6,
-            Action::PotSize if v.street == 0 => STEP * 8,
-            Action::Half => current + after / 2,
-            Action::PotSize => current + after,
+            Action::Half if v.street == 0 => self.blind() * 3,
+            Action::PotSize if v.street == 0 => self.blind() * 4,
+            // Rounded to the blind.
+            Action::Half => (current + after / 2 + self.blind() / 2) / self.blind() * self.blind(),
+            Action::PotSize => (current + after + self.blind() / 2) / self.blind() * self.blind(),
             Action::Max => v.max_raise,
             _ => return None,
         };
@@ -816,9 +905,16 @@ impl Poker {
                 } else {
                     Rect::new(sz.x * 0.55, sz.y - 80.0, sz.x * 0.4, 66.0)
                 };
-                add(a, r, tr(s).into(), seatless || n.phase == "results" || (n.host && (n.code.is_empty() || n.players() >= 2)));
+                let asked = a == Action::Again && n.again_for == Some(n.n);
+                let label = if asked { tr(S::PkWaitOthers) } else { tr(s) };
+                add(a, r, label.into(), seatless || (n.phase == "results" && !asked) || (a == Action::Start && n.host && (n.code.is_empty() || n.players() >= 2)));
                 return out;
             }
+        }
+        // Offline, a hand over and the run going on: the next hand.
+        if self.net.is_none() && self.table.as_ref().is_some_and(|t| t.is_over()) && self.settled() && !self.run_over() {
+            add(Action::Again, Rect::new(sz.x * 0.2, sz.y - 84.0, sz.x * 0.6, 70.0), tr(S::PkNextHand).into(), true);
+            return out;
         }
         // A compact action bar at the bottom, in thumb reach.
         let bottom = sz.y - 76.0;
@@ -843,7 +939,9 @@ impl Poker {
         add(
             Action::Raise,
             Rect::new(32.0 + 2.0 * w, bottom, w, 64.0),
-            if can_raise {
+            if can_raise && self.view.as_ref().is_some_and(|v| self.raise >= v.max_raise) {
+                tr(S::PkAllIn).trim_end_matches('!').to_uppercase()
+            } else if can_raise {
                 format!("{} {}", tr(S::PkRaise), self.raise)
             } else if capped {
                 tr(S::PkCapReached).into()
@@ -925,8 +1023,12 @@ impl Poker {
                 self.view = None;
                 self.screen = Screen::Rooms;
             }
+            Action::Again if self.net.is_none() => self.next_hand(),
             Action::Start | Action::Again | Action::React => {
                 if let Some(n) = &mut self.net {
+                    if a == Action::Again {
+                        n.again_for = Some(n.n);
+                    }
                     n.conn.send(match a {
                         Action::Start => "{\"t\":\"start\"}",
                         Action::Again => "{\"t\":\"again\"}",
@@ -958,9 +1060,9 @@ impl Poker {
             Action::Less | Action::More => {
                 if let Some(v) = &self.view {
                     self.raise = if a == Action::Less {
-                        self.raise.saturating_sub(STEP)
+                        self.raise.saturating_sub(self.blind())
                     } else {
-                        self.raise + STEP
+                        self.raise + self.blind()
                     };
                     self.raise = self
                         .raise
@@ -1107,11 +1209,22 @@ impl Poker {
             let turn = v.is_some_and(|v| !v.over && v.turn as usize == seat);
             let col = SEAT_COLORS[seat % 6];
             let name = self.seat_name(seat);
-            let stack = v.map(|v| v.stacks[seat].to_string());
-            let tag = match (v, &stack) {
-                (Some(_), _) if folded => Some((tr(S::PkFolded), pal::DIM)),
-                (Some(_), Some(st)) => Some((st.as_str(), AMBER)),
-                _ => None,
+            // Under the name: after the hand what the seat won or lost,
+            // folded, or the stack; waiting, the host and who is ready.
+            let delta = v.filter(|v| v.over && self.settled()).map(|v| v.stacks[seat] as i64 - self.start_stacks[seat] as i64);
+            let stack = match delta {
+                Some(d) if d > 0 => format!("+{d}"),
+                Some(d) if d < 0 => format!("-{}", -d),
+                _ => v.map_or(String::new(), |v| v.stacks[seat].to_string()),
+            };
+            let marks = self.net.as_ref().and_then(|n| n.marks.get(seat).copied()).unwrap_or_default();
+            let tag = match v {
+                Some(_) if delta.is_some_and(|d| d != 0) => Some((stack.as_str(), if delta > Some(0) { TEAL } else { pal::RED })),
+                Some(_) if folded => Some((tr(S::PkFolded), pal::DIM)),
+                Some(_) => Some((stack.as_str(), AMBER)),
+                None if marks.0 => Some((tr(S::TlHostTag), AMBER)),
+                None if marks.1 => Some((tr(S::TlReadyTag), TEAL)),
+                None => None,
             };
             let face = if online { table_ui::Face::Human { name, here: true } } else { table_ui::Face::Bot((seat as u8 + 2) % 3 + 1) };
             let timer = self.net.as_ref().filter(|n| turn && n.turn_left > 0.0).map(|n| n.turn_left / n.turn_total.max(1.0));
@@ -1144,8 +1257,12 @@ impl Poker {
                 }
             }
         }
+        let starts = self.net.as_ref().filter(|n| n.starts_in > 0.5).map(|n| tr(S::PkStartsIn).replace("{}", &format!("{:.0}", n.starts_in.ceil())));
         let Some(v) = &self.view else {
             text(tr(S::TlWaitingHost), sz.x / 2.0, centre.y, 18.0, pal::WHITE);
+            if let Some(st) = &starts {
+                in_face_of(st, || text(st, sz.x / 2.0, centre.y + 60.0, 15.0, TEAL));
+            }
             if let Some(nt) = self.net.as_ref().filter(|n| !n.code.is_empty()) {
                 text(&format!("{} {}", tr(S::TlRoomCode), nt.code), sz.x / 2.0, centre.y + 34.0, 14.0, AMBER);
             }
@@ -1188,6 +1305,14 @@ impl Poker {
                 }
             }
         }
+        // Not seated (watching until a seat frees): the seat at the bottom
+        // is drawn like any other, with no cards of "yours".
+        if !self.seated() {
+            let s = me.min(v.stacks.len() - 1);
+            let st = v.stacks[s].to_string();
+            let face = table_ui::Face::Human { name: self.seat_name(s), here: true };
+            table_ui::seat(&table_ui::Seat { pos: self.hole().0, r: 22.0, accent: SEAT_COLORS[s % 6], face, name: self.seat_name(s), tag: Some((st.as_str(), AMBER)), turn: !v.over && v.turn as usize == s, text: if p { 1.0 } else { 1.25 }, field_w: sz.x, ..Default::default() }, t);
+        }
         // The player's cards, large, and their stack and bet.
         let i = me.min(v.stacks.len() - 1);
         let ((hc, hw), (hx, hy)) = (self.hole(), (self.hole().0.x, self.hole().0.y));
@@ -1219,7 +1344,11 @@ impl Poker {
             table_ui::dealer_mark(vec2(hx - hw - 22.0, hy - 30.0));
         }
         let info_y = if p { hy + hw * 0.72 + 22.0 } else { hy - hw * 0.72 - 10.0 };
-        label(format_args!("{}  {}", tr(S::You), v.stacks[i]), |s| text(s, hx, info_y, 14.0, pal::WHITE));
+        if self.seated() {
+            let all_in = v.stacks[i] == 0 && !v.over && !v.folded[i];
+            let tag = if all_in { tr(S::PkAllIn) } else { "" };
+            label(format_args!("{}  {}  {tag}", tr(S::You), v.stacks[i]), |s| in_face_of(s, || text(s, hx, info_y, 14.0, if all_in { pal::RED } else { pal::WHITE })));
+        }
         // The player's hand by name, once the flop is out and the cards open.
         if let Some(name) = self.hand_label(i, v.mine).filter(|_| open >= 1.0 && !v.folded[i]) {
             let y = if p { hy - hw * 0.72 - 14.0 } else { hy + hw * 0.72 + 22.0 };
@@ -1249,6 +1378,9 @@ impl Poker {
         };
         if let Some(nt) = self.net.as_ref().filter(|n| n.turn_left > 0.0 && self.ready()) {
             let _ = write!(line, "  {:.0}s", nt.turn_left.ceil());
+        }
+        if let (true, Some(st)) = (v.over && self.settled(), &starts) {
+            let _ = write!(line, "  ·  {st}");
         }
         let hurry = self.net.as_ref().is_some_and(|n| self.ready() && n.turn_left > 0.0 && n.turn_left < 5.0);
         in_face_of(&line, || text(&line, sz.x / 2.0, line_y, 15.0, if hurry { pal::RED } else if self.ready() { TEAL } else { alpha(pal::WHITE, 0.8) }));
@@ -1538,8 +1670,10 @@ impl ArcadeGame for Poker {
             );
         }
         if self.reaction > 0.0 {
+            let who = self.react_seat.map(|s| if s == self.me() && self.seated() { tr(S::You).to_string() } else { self.seat_name(s).to_string() });
+            let msg = who.map_or_else(|| tr(S::TlReactNice).to_string(), |w| format!("{w}: {}", tr(S::TlReactNice)));
             banner(
-                tr(S::TlReactNice),
+                &msg,
                 None,
                 sz.x / 2.0,
                 200.0,
@@ -1585,12 +1719,14 @@ impl ArcadeGame for Poker {
         self.status
     }
     fn hud_stats(&self, out: &mut Vec<Stat>) {
-        out.push(Stat::Time {
-            secs: self.clock,
-            down: false,
-        });
+        if self.net.is_none() && self.hand_no > 0 {
+            out.push(Stat::Count(S::PkHandNo, self.hand_no));
+        } else {
+            out.push(Stat::Time { secs: self.clock, down: false });
+        }
+        // The same pot as on the table: after the hand, what was in it.
         if let Some(v) = &self.view {
-            out.push(Stat::Count(S::PkPot, v.pot));
+            out.push(Stat::Count(S::PkPot, if v.over { v.contributed.iter().sum() } else { v.pot }));
         }
     }
     fn end_reason(&self, out: &mut String) {
@@ -1674,11 +1810,16 @@ mod tests {
             seen = true;
             assert_eq!(g.status, Status::Running, "no result before the board is shown");
             let mut counts = vec![g.board_shown()];
-            while g.status == Status::Running {
+            for _ in 0..2000 {
+                if g.settled() {
+                    break;
+                }
+                assert!(g.winner().is_none(), "no winner shown mid-runout");
+                assert!(!g.buttons().iter().any(|b| b.action == Action::Again), "no next hand mid-runout");
                 step(&mut g);
                 counts.push(g.board_shown());
-                assert!(g.winner().is_none() || g.settled(), "no winner shown mid-runout");
             }
+            assert!(g.settled(), "the runout ends");
             assert!(counts.windows(2).all(|w| w[1] >= w[0]) && *counts.last().unwrap() == 5);
             let distinct: std::collections::BTreeSet<_> = counts.iter().collect();
             assert!(distinct.len() >= 5 - r.from, "one card at a time: {distinct:?}");
@@ -1761,17 +1902,25 @@ mod tests {
         for seed in 0..30 {
             let mut g = Poker::new();
             g.start(seed, Level::Easy);
-            for _ in 0..10000 {
+            let mut hands = 1;
+            for _ in 0..40000 {
                 if g.status() != Status::Running {
                     break;
                 }
                 if g.ready() {
                     g.click(Action::Call);
                 }
+                if g.buttons().iter().any(|b| b.action == Action::Again && b.enabled) {
+                    g.click(Action::Again);
+                    hands += 1;
+                }
                 g.update(0.1, &Input::default());
             }
             assert_ne!(g.status(), Status::Running);
-            assert!((100..=610).contains(&g.score()));
+            // A run is several hands with the chips carried over; the score
+            // stays inside what the server accepts for Poker (610).
+            assert!(hands > 1 || g.stacks[0] == 0, "seed {seed}: one hand only");
+            assert!(g.score() <= 610 && g.score() >= 10, "seed {seed}: {}", g.score());
             won |= g.status() == Status::Won;
             lost |= g.status() == Status::Lost;
         }
@@ -1797,7 +1946,8 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
         );
         g.update(0.0, &Input::default());
         let n = g.net.as_ref().unwrap();
-        assert_eq!(n.names, vec![tr(S::TlGuest).to_string(), "Lan".into(), tr(S::TlEmptySeat).to_string()]);
+        // A guest with no nickname is told apart by seat number.
+        assert_eq!(n.names, vec![format!("{} 1", tr(S::TlGuest)), "Lan".into(), tr(S::TlEmptySeat).to_string()]);
         let v = g.view.as_ref().unwrap();
         assert_eq!((v.mine, v.to_call, v.stacks.len()), (CardSet(3), 10, 3));
         assert!(g.ready());
@@ -1827,16 +1977,17 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
         let current = v.bets[0] + v.to_call;
         g.click(Action::Max);
         assert_eq!(g.raise, v.max_raise);
-        // Preflop the presets are 3 and 4 big blinds (a big blind is 2 STEPs).
+        // Preflop the presets are 3 and 4 big blinds.
         assert_eq!(v.street, 0);
+        let bb = g.blind();
         g.click(Action::PotSize);
-        assert_eq!(g.raise, (STEP * 8).clamp(v.min_raise, v.max_raise));
+        assert_eq!(g.raise, (bb * 4).clamp(v.min_raise, v.max_raise));
         g.click(Action::Half);
-        assert_eq!(g.raise, (STEP * 6).clamp(v.min_raise, v.max_raise));
+        assert_eq!(g.raise, (bb * 3).clamp(v.min_raise, v.max_raise));
         let _ = current;
         let at = g.raise;
         g.click(Action::More);
-        assert_eq!(g.raise, (at + STEP).min(v.max_raise));
+        assert_eq!(g.raise, (at + bb).min(v.max_raise));
         for _ in 0..1000 {
             g.click(Action::Less);
         }
@@ -1853,15 +2004,17 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
             g.update(0.1, &Input::default());
         }
         let v = g.view.clone().filter(|v| v.street > 0 && g.ready()).expect("the hand reaches the flop with the player to act");
+        // Rounded to the big blind.
+        let round = |x: u32| (x + bb / 2) / bb * bb;
         let current = v.bets[0] + v.to_call;
         g.click(Action::PotSize);
-        assert_eq!(g.raise, (current + v.pot + v.to_call).clamp(v.min_raise, v.max_raise));
+        assert_eq!(g.raise, round(current + v.pot + v.to_call).clamp(v.min_raise, v.max_raise));
         g.click(Action::Half);
-        assert_eq!(g.raise, (current + (v.pot + v.to_call) / 2).clamp(v.min_raise, v.max_raise));
+        assert_eq!(g.raise, round(current + (v.pot + v.to_call) / 2).clamp(v.min_raise, v.max_raise));
     }
 
     #[test]
-    fn the_button_moves_and_a_hand_folded_without_chips_earns_only_ten() {
+    fn the_button_moves_and_folding_every_hand_earns_nothing() {
         let buttons: std::collections::HashSet<u8> = (0..6)
             .map(|seed| {
                 let mut g = Poker::new();
@@ -1879,15 +2032,25 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
             }
             g.update(0.1, &Input::default());
         }
-        g.click(Action::Fold);
-        for _ in 0..10_000 {
+        let first = g.table.as_ref().unwrap().button;
+        let mut buttons = vec![first];
+        for _ in 0..40_000 {
             if g.status() != Status::Running {
                 break;
             }
+            if g.ready() {
+                g.click(Action::Fold);
+            }
+            if g.buttons().iter().any(|b| b.action == Action::Again && b.enabled) {
+                g.click(Action::Again);
+                buttons.push(g.table.as_ref().unwrap().button);
+            }
             g.update(0.1, &Input::default());
         }
-        assert_eq!(g.status(), Status::Lost);
-        assert_eq!(g.score(), 10);
+        assert_eq!(g.status(), Status::Lost, "fewer chips than at the start");
+        assert_eq!(g.score(), 0, "folding is not play");
+        assert_eq!(buttons.len() as u32, HANDS);
+        assert!(buttons.windows(2).all(|w| w[0] != w[1]), "the button moves each hand: {buttons:?}");
     }
 
     #[test]
