@@ -387,9 +387,12 @@ pub struct TableView {
     pub auto_finish: bool,
     /// Practice points per settlement unit the host chose (0: not said).
     pub points: u32,
-    /// Tiến lên rule options (`cards::tien_len::Rules::bits`): the hand's,
-    /// or the next hand's in the waiting room.
+    /// Tiến lên rule options (`cards::tien_len::Rules::bits`): the hand's
+    /// while it is dealt; otherwise (waiting, results) the next hand's, which
+    /// the host's rules sheet edits.
     pub rules: u32,
+    /// The options the last hand was played by (for its results).
+    pub hand_rules: u32,
     /// The session scoreboard.
     pub tally: Vec<TallyLine>,
     /// Seconds until the next hand starts, when the table says.
@@ -519,6 +522,7 @@ impl TableView {
             auto_finish: f.flag("autoFinish"),
             points: f.int("practice.points").unwrap_or(0).clamp(0, 1000) as u32,
             rules: f.int("rules").filter(|r| (0..96).contains(r)).unwrap_or(cards::tien_len::Rules::default().bits() as i64) as u32,
+            hand_rules: f.int("handRules").filter(|r| (0..96).contains(r)).or(f.int("rules").filter(|r| (0..96).contains(r))).unwrap_or(cards::tien_len::Rules::default().bits() as i64) as u32,
             tally,
             starts_in: f.num("startsIn").map(|ms| (ms / 1000.0) as f32),
             seats,
@@ -570,13 +574,13 @@ pub fn react_json(id: u8) -> String {
     format!("{{\"t\":\"react\",\"id\":{id}}}")
 }
 
-/// The host sets up a seat of a private room: a bot of `level` (0 easy,
-/// 1 normal, 2 hard), or none (`None`: the seat is left empty).
 /// The host's Tiến lên rule options (`Rules::bits`).
 pub fn rules_json(bits: u32) -> String {
     format!("{{\"t\":\"rules\",\"rules\":{bits}}}")
 }
 
+/// The host sets up a seat of a private room: a bot of `level` (0 easy,
+/// 1 normal, 2 hard), or none (`None`: the seat is left empty).
 pub fn seat_json(seat: u8, level: Option<u8>) -> String {
     format!("{{\"t\":\"seat\",\"seat\":{seat},\"bot\":{}}}", level.map_or(-1, i32::from))
 }

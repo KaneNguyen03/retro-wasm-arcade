@@ -344,6 +344,9 @@ pub struct TienLen {
     /// the hands played in this room, and how many.
     tally: [i32; SEATS],
     tally_hands: u32,
+    /// The end-of-hand sheet's rows and footnote, worked out once when the
+    /// hand ends (offline in `check_end`, online when the results come).
+    reveal: Option<(Vec<SheetRow>, Option<String>)>,
 }
 
 impl Default for TienLen {
@@ -389,6 +392,7 @@ impl TienLen {
             fast: false,
             tally: [0; SEATS],
             tally_hands: 0,
+            reveal: None,
         };
         g.start(0);
         g
@@ -433,6 +437,7 @@ impl TienLen {
         self.press = None;
         self.bomb_glow = None;
         self.fast = false;
+        self.reveal = None;
     }
 
     fn geo(&self) -> Geo {
@@ -673,6 +678,13 @@ impl TienLen {
                 self.tally[s] += b.total(s);
             }
             self.tally_hands += 1;
+            // The sheet, worked out once.
+            let foot = if b.doubled {
+                tr(S::TlSpadeDouble).to_string()
+            } else {
+                format!("{} · {}", rules_line(self.table.rules), tr(S::TlUnits))
+            };
+            self.reveal = Some((self.sheet_rows(&self.table.finish, &b, 1, Some(self.tally)), Some(foot)));
         }
         self.phase = Phase::Over;
         self.phase_age = 0.0;
@@ -839,8 +851,10 @@ impl TienLen {
 
     /// When a 2 (or a pair of 2s) is on the table on the player's turn and
     /// a bomb in hand chops it: the bomb's cards glow for a moment.
+    /// Worked out once per move (`bomb_glow` keeps the answer, an empty set
+    /// for none); online the move count is the table's ply.
     fn watch_bombs(&mut self, dt: f32) {
-        let key = self.table.history.len();
+        let key = self.online.as_ref().and_then(|o| o.view.as_ref()).and_then(|v| v.hand.as_ref()).map_or(self.table.history.len(), |h| h.ply as usize);
         if let Some((k, _, age)) = &mut self.bomb_glow {
             if *k == key {
                 *age += dt;
@@ -848,17 +862,22 @@ impl TienLen {
             }
         }
         self.bomb_glow = None;
-        let Some(t) = self.table.trick.filter(|t| t.combo.is_twos()) else { return };
         if !self.your_turn() {
             return;
         }
-        let bombs = plays(self.hand())
-            .into_iter()
-            .filter(|&p| classify(p).is_some_and(|c| c.is_bomb() && cards::tien_len::beats(c, t.combo)))
-            .fold(CardSet::EMPTY, CardSet::union);
-        if !bombs.is_empty() {
-            self.bomb_glow = Some((key, bombs, 0.0));
-        }
+        let bombs = match self.table.trick.filter(|t| t.combo.is_twos()) {
+            Some(t) => plays(self.hand())
+                .into_iter()
+                .filter(|&p| classify(p).is_some_and(|c| c.is_bomb() && cards::tien_len::beats(c, t.combo)))
+                .fold(CardSet::EMPTY, CardSet::union),
+            None => CardSet::EMPTY,
+        };
+        self.bomb_glow = Some((key, bombs, 0.0));
+    }
+
+    /// The bomb hint is showing: a bomb that chops the 2 on the table.
+    fn bomb_hinting(&self) -> bool {
+        self.bomb_glow.is_some_and(|b| !b.1.is_empty() && b.2 < BOMB_GLOW * 1.5)
     }
 
     fn toggle(&mut self, i: usize) {
@@ -1443,7 +1462,7 @@ impl TienLen {
             let size = size.min(size * room / width(s, size).max(1.0));
             put_pop(s, cx, g.note_y, size, color);
         };
-        let bomb = self.bomb_glow.is_some_and(|b| b.2 < BOMB_GLOW * 1.5);
+        let bomb = self.bomb_hinting();
         if let Some(s) = note {
             line(s, 18.0, pal::RED);
         } else if bomb && self.table.turn == 0 {
@@ -1596,17 +1615,11 @@ impl TienLen {
         if self.phase != Phase::Over {
             return;
         }
-        let Some(b) = self.table.breakdown() else { return };
+        let Some((rows, foot)) = &self.reveal else { return };
         let k = ease_out((self.phase_age / 0.5).min(1.0));
-        let rows = self.sheet_rows(&self.table.finish, &b, 1, (self.tally_hands > 1).then_some(self.tally));
         let won = self.table.place(0) == Some(1);
-        let foot = if b.doubled {
-            Some(tr(S::TlSpadeDouble).to_string())
-        } else {
-            Some(format!("{} · {}", rules_line(self.table.rules), tr(S::TlUnits)))
-        };
         let heads = [tr(S::TlPlaces), tr(S::TlChopsCol), tr(S::TlLeftovers)];
-        card_ui::draw_sheet(self.sheet_rect(), tr(if won { S::TlYouWon } else { S::TlRanking }), if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), &rows, foot.as_deref(), k);
+        card_ui::draw_sheet(self.sheet_rect(), tr(if won { S::TlYouWon } else { S::TlRanking }), if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot.as_deref(), k);
     }
 }
 

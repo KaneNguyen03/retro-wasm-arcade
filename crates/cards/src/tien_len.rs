@@ -752,15 +752,19 @@ impl Table {
     }
 
     /// Ends the hand when at most one player is still in: that one is
-    /// placed, then the bottom (the last sent highest). True if it ended.
+    /// placed, then the seats stuck on a 2 (the last stuck highest), then
+    /// the cóng seats (the first in turn order after 1st highest): cóng is
+    /// always the bottom, whenever a seat got stuck. True if it ended.
     fn end_if_done(&mut self) -> bool {
         let left: Vec<u8> = (0..SEATS as u8).filter(|&s| !self.is_out(s)).collect();
         if left.len() > 1 {
             return false;
         }
         self.finish.extend(left);
-        let bottom: Vec<u8> = self.bottom.iter().rev().copied().collect();
-        self.finish.extend(bottom);
+        let stuck: Vec<u8> = self.bottom.iter().rev().copied().filter(|&s| self.stuck[s as usize]).collect();
+        let cong: Vec<u8> = self.bottom.iter().rev().copied().filter(|&s| self.cong[s as usize]).collect();
+        self.finish.extend(stuck);
+        self.finish.extend(cong);
         self.trick = None;
         self.settle_chain();
         true
@@ -947,8 +951,10 @@ impl Table {
     /// holds what.
     pub fn unseen(&self, seat: u8) -> CardSet {
         if self.players() == SEATS {
+            // Every other hand not shown (a cóng or stuck seat's cards are
+            // out of play but still unknown: no bot may tell them apart).
             return (0..SEATS as u8)
-                .filter(|&s| s != seat && !self.is_out(s))
+                .filter(|&s| s != seat && !self.finish.contains(&s))
                 .fold(CardSet::EMPTY, |u, s| u.union(self.hands[s as usize]));
         }
         let seen = (0..SEATS as u8)
@@ -1615,6 +1621,26 @@ mod tests {
         assert_eq!(t.auto_finish(0), None, "nothing to finish with but 2s");
         let t = with(["2h 2d", "3s 4s 5c", "Kd Kh", "6h 7h"], Some(0), Rules::BARE);
         assert_eq!(t.auto_finish(0), Some(set("2h 2d")), "allowed without the rule");
+    }
+
+    #[test]
+    fn a_seat_stuck_before_anyone_is_out_still_ranks_above_cong() {
+        // Code review of PR #17: seat 0 is stuck on its 2 first; seat 3
+        // never plays and is cóng when seat 2 goes out. Cóng is the bottom.
+        let rules = Rules { no_two_finish: true, cong: true, ..Rules::BARE };
+        let mut t = with(["4s 2h", "5c 6c", "8s 9s", "3s Kd Ks Ah"], Some(0), rules);
+        for (s, c) in [(0, "4s"), (1, ""), (2, ""), (3, "")] {
+            play(&mut t, s, c);
+        }
+        assert!(t.stuck[0]);
+        for (s, c) in [(1, "5c"), (2, "8s"), (3, ""), (1, ""), (2, "9s")] {
+            play(&mut t, s, c);
+        }
+        assert!(t.is_over());
+        assert!(t.cong[3]);
+        assert_eq!(t.finish, [2, 1, 0, 3]);
+        // Cóng pays 1st 4; the stuck seat, 3rd, pays 2nd 1; no left-overs.
+        assert_eq!(t.settlement().unwrap().units, alloc::vec![-1, 1, 4, -4]);
     }
 
     #[test]

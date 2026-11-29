@@ -511,10 +511,12 @@ fn every_rule_option_combination_settles_to_a_balanced_end() {
             let mut f = t.finish.clone();
             f.sort();
             assert_eq!(f, (0..4u8).filter(|&s| seated[s as usize]).collect::<Vec<_>>(), "bits {bits} seed {seed}");
-            // Cóng and stuck seats are the last places, cóng below stuck.
+            // Cóng and stuck seats are the last places, cóng below stuck
+            // whatever happened first (docs/cards.md).
             let n = t.finish.len();
             let tail: Vec<u8> = t.finish[n - t.bottom.len()..].to_vec();
-            assert_eq!(tail, t.bottom.iter().rev().copied().collect::<Vec<_>>(), "bits {bits} seed {seed}");
+            let cong_at = tail.iter().position(|&s| t.cong[s as usize]).unwrap_or(tail.len());
+            assert!(tail[..cong_at].iter().all(|&s| t.stuck[s as usize]) && tail[cong_at..].iter().all(|&s| t.cong[s as usize]), "bits {bits} seed {seed}: {tail:?}");
             for s in 0..SEATS {
                 if t.cong[s] {
                     congs += 1;

@@ -157,6 +157,19 @@ const TALLY_MAX = 8;
 /** The rule options of a hand dealt before they existed: what the rules did then. */
 const LEGACY_RULES = RULES.leftoverBombs;
 
+/**
+ * The rule options a Tiến lên hand is dealt with: the host's in a private
+ * room, the defaults at a public table. While the server plays for coins
+ * (TABLE_STAKES "on"), the payout is always by place, whatever the host
+ * chose: nhất ăn tất and by cards make a loser owe many more units (a cóng
+ * player up to 26 x 2), so a colluding pair could move a whole hold every
+ * hand (security review of PR #17). Practice rooms keep the host's choice.
+ */
+export function dealtRules(s: TableState, stakes: boolean): number {
+  const chosen = s.kind === "private" ? (s.tlRules ?? RULES.defaults) : RULES.defaults;
+  return stakes ? chosen & ((1 << RULES.payoutShift) - 1) : chosen;
+}
+
 /** What the Worker sends to admit a player. */
 export interface AdmitRequest {
   account: string;
@@ -1192,7 +1205,7 @@ export class CardTable extends DurableObject<Env> {
       keys,
       ...(poker
         ? { ...poker, owners: s.seats.map((x) => x.account) }
-        : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: s.kind === "private" ? (s.tlRules ?? RULES.defaults) : RULES.defaults }),
+        : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: dealtRules(s, this.env.TABLE_STAKES === "on") }),
     };
     s.phase = "playing";
     s.since = now;
@@ -1598,9 +1611,11 @@ export class CardTable extends DurableObject<Env> {
       autoFinish: !this.autoOff(account),
       // Practice points per unit on the results (never coins, never the board).
       practice: { points: practicePoints(s) },
-      // The rule options: the hand's while it is dealt and its results show;
-      // otherwise those the next hand will be dealt with (the host's choice).
-      rules: h && s.phase !== "waiting" ? (h.rules ?? LEGACY_RULES) : s.kind === "private" ? (s.tlRules ?? RULES.defaults) : RULES.defaults,
+      // The rule options: the hand's while it is dealt; otherwise (waiting,
+      // results) those the next hand will be dealt with, which the host may
+      // change; `handRules`, those the last hand was played by (the results).
+      rules: h && s.phase === "playing" ? (h.rules ?? LEGACY_RULES) : dealtRules(s, this.env.TABLE_STAKES === "on"),
+      handRules: h ? (h.rules ?? LEGACY_RULES) : null,
       // The session scoreboard: names and units only (never an account).
       tally: (s.tally ?? []).map((t) => ({ name: t.name, units: t.units, seat: s.seats.findIndex((x) => (x.kind === "human" ? x.account : `bot:${x.name}`) === t.key) })),
       startsIn,

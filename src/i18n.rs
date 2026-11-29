@@ -362,11 +362,11 @@ strings! {
     TlLeftovers => "Left-overs", "Thối";
     TlTotal => "Total", "Tổng";
     TlCongTag => "CÓNG", "CÓNG";
-    TlStuckTag => "STUCK ON A 2", "Mắc heo";
+    TlStuckTag => "STUCK ON A 2", "MẮC HEO";
     TlSpadeDouble => "Out on the 3 of spades: x2", "Về 3 bích: x2";
     TlSpadeShort => "3 of spades x2", "3 bích x2";
-    TlFast => "FAST", "Tua nhanh";
-    TlContinue => "CONTINUE", "Tiếp tục";
+    TlFast => "FAST", "TUA NHANH";
+    TlContinue => "CONTINUE", "TIẾP TỤC";
     TlSession => "All hands at this table", "Tổng các ván";
     TlUnits => "units", "đơn vị";
     TlNoTwoFinish => "No finishing on a 2", "Không được về bằng heo";

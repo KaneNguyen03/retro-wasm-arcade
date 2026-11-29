@@ -236,6 +236,13 @@ Examples (unit tests in `crates/cards/src/tien_len.rs`):
   −4 (2nd neither pays nor takes).
 - `no_finish_on_twos_refuses_the_play_and_a_lone_two_is_stuck`: holding
   only 2♥ when leading, seat 0 is stuck and placed last.
+- `a_seat_stuck_before_anyone_is_out_still_ranks_above_cong`: seat 0 is
+  stuck before anyone goes out, seat 3 is cóng when seat 2 goes out: the
+  order is 2, 1, 0, 3 (cóng is always the bottom), units −1, +1, +4, −4.
+
+Bots count cards only from what a player could know: a cóng or stuck
+seat's cards are out of play but stay among the unseen cards
+(`Table::unseen`).
 
 Tests: a unit test per option (above, plus `leftover_bombs_are_a_host_option`,
 `twelve_cards_of_one_colour_win_outright_when_on`,

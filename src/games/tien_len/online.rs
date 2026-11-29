@@ -376,6 +376,8 @@ impl TienLen {
         self.out_at = [0.0; SEATS];
         self.banner = None;
         self.note = None;
+        self.reveal = None;
+        self.bomb_glow = None;
     }
 
     /// Reads what the table sent and shows it.
@@ -533,26 +535,59 @@ impl TienLen {
 
     /// The end of a hand: who won, with a burst of light at their seat.
     fn online_results_moment(&mut self) {
+        // The other seats' cards in the local table are stand-ins (only
+        // their number was known): never shown. They are replaced by the
+        // real cards left only when the server reveals them (a hand that
+        // ended, not one aborted).
+        for l in 1..SEATS {
+            self.table.hands[l] = CardSet::EMPTY;
+        }
+        self.reveal = None;
         let o = self.online.as_ref().expect("online");
         let Some(v) = &o.view else { return };
         let Some(r) = &v.result else { return };
-        let Some(&w) = r.finish.first() else { return };
+        let Some(&w) = r.finish.first().filter(|_| !r.aborted) else { return };
         let l = o.rot(w);
-        // The hand is over: the server shows every seat's cards left. The
-        // local table takes them (turned to this seat) for the reveal.
-        if !r.aborted {
-            for s in 0..SEATS as u8 {
-                self.table.hands[o.rot(s) as usize] = r.hands[s as usize];
+        // The hand is over: every seat's cards left, turned to this seat.
+        for s in 0..SEATS as u8 {
+            self.table.hands[o.rot(s) as usize] = r.hands[s as usize];
+        }
+        self.table.finish = r.finish.iter().map(|&s| o.rot(s)).collect();
+        // The breakdown and the session, turned to local seats.
+        let mut b = Breakdown::default();
+        let mut session = [0i32; SEATS];
+        for s in 0..SEATS {
+            let ls = o.rot(s as u8) as usize;
+            self.table.cong[ls] = r.cong[s];
+            self.table.stuck[ls] = r.stuck[s];
+            // An older server sends no breakdown: everything under places.
+            let parts = r.places[s] != 0 || r.chops[s] != 0 || r.leftovers[s] != 0;
+            b.places[ls] = if parts { r.places[s] } else { r.units[s] };
+            b.chops[ls] = r.chops[s];
+            b.leftovers[ls] = r.leftovers[s];
+            b.cong[ls] = r.cong[s];
+            b.stuck[ls] = r.stuck[s];
+        }
+        for line in &v.tally {
+            if let Some(seat) = line.seat {
+                session[o.rot(seat) as usize] = line.units;
             }
-            self.table.finish = r.finish.iter().map(|&s| o.rot(s)).collect();
-            for s in 0..SEATS {
-                self.table.cong[o.rot(s as u8) as usize] = r.cong[s];
-                self.table.stuck[o.rot(s as u8) as usize] = r.stuck[s];
-            }
-            self.table.trick = None;
-            if r.doubled {
-                self.banner = Some((Banner::Spade(l), 0.0));
-            }
+        }
+        self.table.trick = None;
+        let scale = if v.points > 0 { v.points as i32 } else { 1 };
+        let foot = if r.coins.iter().any(|c| c.is_some()) {
+            format!("{}: {}", tr(S::TlStakeThisHand), r.coins.iter().flatten().map(|c| format!("{c:+}")).collect::<Vec<_>>().join(" "))
+        } else if r.doubled {
+            tr(S::TlSpadeDouble).to_string()
+        } else {
+            format!("{} · {}", rules_line(rules_of(v.hand_rules)), if v.points > 0 { tr(S::TlPointsShort) } else { tr(S::TlUnits) })
+        };
+        let finish = self.table.finish.clone();
+        let doubled = r.doubled;
+        let rows = self.sheet_rows(&finish, &b, scale, Some(session));
+        self.reveal = Some((rows, Some(foot)));
+        if doubled {
+            self.banner = Some((Banner::Spade(l), 0.0));
         }
         let p = if l == 0 { vec2(self.geo().pile.x, self.geo().note_y) } else { self.geo().avatar[l as usize] };
         self.fx.flash(GOLD, if l == 0 { 0.5 } else { 0.25 });
@@ -787,8 +822,10 @@ impl TienLen {
                 if !seated {
                     return;
                 }
+                self.watch_bombs(dt);
                 if self.table.turn == 0 {
                     self.player_input(input);
+                    self.track_press(dt, input);
                 } else {
                     self.last_dx = input.dx;
                     self.last_dy = input.dy;
@@ -798,7 +835,6 @@ impl TienLen {
                         }
                     }
                 }
-                let _ = dt;
             }
         }
     }
@@ -1121,6 +1157,8 @@ impl TienLen {
         });
         if let Some(s) = note {
             line(s, 18.0, pal::RED);
+        } else if self.bomb_hinting() && self.table.turn == 0 {
+            line(tr(S::TlBombHint), 18.0, GOLD);
         } else if self.phase == Phase::Play && self.table.turn == 0 {
             let s = tr(if self.table.must_include.is_some() {
                 S::TlStartLow
@@ -1170,38 +1208,13 @@ impl TienLen {
         } else {
             S::TlHandOver
         });
-        // The breakdown and the session, turned to local seats.
-        let mut b = Breakdown::default();
-        let mut session = [0i32; SEATS];
-        for s in 0..SEATS {
-            let l = o.rot(s as u8) as usize;
-            // An older server sends no breakdown: everything under places.
-            let parts = r.places[s] != 0 || r.chops[s] != 0 || r.leftovers[s] != 0;
-            b.places[l] = if parts { r.places[s] } else { r.units[s] };
-            b.chops[l] = r.chops[s];
-            b.leftovers[l] = r.leftovers[s];
-            b.cong[l] = r.cong[s];
-            b.stuck[l] = r.stuck[s];
-        }
-        for line in &v.tally {
-            if let Some(seat) = line.seat {
-                session[o.rot(seat) as usize] = line.units;
-            }
-        }
-        let finish: Vec<u8> = r.finish.iter().map(|&s| o.rot(s)).collect();
-        let scale = if v.points > 0 { v.points as i32 } else { 1 };
-        let hands_played = !v.tally.is_empty();
-        let rows = self.sheet_rows(&finish, &b, scale, hands_played.then_some(session));
-        let coins = r.coins.iter().any(|c| c.is_some());
-        let foot = if coins {
-            Some(format!("{}: {}", tr(S::TlStakeThisHand), r.coins.iter().flatten().map(|c| format!("{c:+}")).collect::<Vec<_>>().join(" ")))
-        } else if r.doubled {
-            Some(tr(S::TlSpadeDouble).to_string())
-        } else {
-            Some(format!("{} · {}", rules_line(rules_of(v.rules)), if v.points > 0 { tr(S::TlPointsShort) } else { tr(S::TlUnits) }))
+        let empty = Vec::new();
+        let (rows, foot) = match &self.reveal {
+            Some((rows, foot)) => (rows, foot.as_deref()),
+            None => (&empty, None),
         };
         let heads = [tr(S::TlPlaces), tr(S::TlChopsCol), tr(S::TlLeftovers)];
-        card_ui::draw_sheet(self.sheet_rect(), title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), &rows, foot.as_deref(), k);
+        card_ui::draw_sheet(self.sheet_rect(), title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot, k);
         if let Some(s) = o.starts_in {
             let y = if self.portrait { g.play.bottom() + 22.0 } else { g.play.y - 14.0 };
             label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| text_center(l, g.play.center().x, y, 13.0, alpha(pal::DIM, k)));
@@ -1870,6 +1883,34 @@ mod tests {
         let mut probe = String::new();
         g.probe(&mut probe);
         assert!(probe.contains("\"reveal\":{\"hands\":[2,0,2,13]"), "{probe}");
+    }
+
+    #[test]
+    fn an_aborted_hand_reveals_nothing() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 3, 1, set("3s 4s"), None)), ""));
+        frames(&mut g, 120);
+        assert!(!g.table.hands[1].is_empty(), "stand-ins for the count while playing");
+        conn.borrow_mut().inbox.push(state(0, "results", None, "result.units.0=0\nresult.units.1=0\nresult.units.2=0\nresult.units.3=0\nresult.aborted=too_long\n"));
+        frames(&mut g, 2);
+        for l in 1..SEATS {
+            assert!(g.table.hands[l].is_empty(), "seat {l}: stand-in cards would be drawn face up");
+        }
+        assert!(g.reveal.is_none());
+    }
+
+    #[test]
+    fn online_the_bomb_glows_on_a_two_and_a_tap_picks_it() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 3, 0, set("9s 9h 9d 9c 4s"), Some((set("2h"), 3)))), ""));
+        frames(&mut g, 120);
+        assert!(g.your_turn());
+        assert_eq!(g.bomb_glow.map(|b| b.1), Some(set("9s 9h 9d 9c")));
+        let hand: Vec<Card> = g.hand().iter().collect();
+        let i = hand.iter().position(|&c| c == Card::parse("9d").unwrap()).unwrap();
+        let p = g.slots(hand.len())[i];
+        tap(&mut g, p);
+        assert_eq!(g.selected, set("9s 9h 9d 9c"));
     }
 
     #[test]

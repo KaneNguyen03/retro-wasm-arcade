@@ -277,15 +277,24 @@ place, nhất ăn tất, by cards left).
   Public tables always deal `Rules::default()`. A hand stored before the
   options existed replays with what the rules did then (`LEGACY_RULES`).
 - **Shown to everyone:** every state carries `rules` (the hand's while it is
-  dealt and its results show, otherwise the next hand's). The waiting room
+  dealt; in the waiting room and on the results, the next hand's, which is
+  what the host's sheet edits) and `handRules` (those the last hand was
+  played by, for its results). The waiting room
   has a line of them and a RULES button opening the sheet; the results have
   RULES too (the host may change them between hands); only the host's taps
   send anything.
 - **Settled on the server:** the units are the rules crate's own
   `settlement` (computed in the wasm, never by the page); with
   `TABLE_STAKES = "on"` the coins follow from them through `payouts`
-  exactly as before (the room's tier caps, hold, pair and daily caps), so a
-  bigger settlement mode cannot move more than the stake held.
+  exactly as before (the room's tier caps, hold, pair and daily caps).
+- **Coins and the payout:** while the server plays for coins
+  (`TABLE_STAKES = "on"`), every hand is dealt paying by place whatever
+  payout the host chose (`dealtRules` in `table.ts`; the states show what is
+  dealt). Nhất ăn tất and by cards make a loser owe far more units (a cóng
+  player up to 26 x 2), which would let a colluding pair move a whole hold
+  every hand; by place it stays a few units, and every coin flow still
+  counts against the same pair, daily win and loss caps (security review of
+  PR #17). Practice rooms keep the host's payout.
 
 ### The end of a hand and the session scoreboard
 
