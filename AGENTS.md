@@ -37,7 +37,7 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 | Build quirks, deploy, what was verified at handoff | `docs/project-notes.md` |
 | The arcade server: API, accounts, caps, board, provisioning, the card-game plan | `docs/backend.md` |
 | Online Tiến lên and Poker tables: protocol, state machine, coins and chip dumping, free-plan limits, PoC and deploy steps | `docs/online-tables.md` |
-| Build, deploy and Jenkins setup | `README.md` |
+| Build, deploy and Jenkins setup | `docs/build-and-deploy.md` |
 
 Things that trip agents up:
 - `games::all()` in `src/games/mod.rs` is the only list of games. The lobby, `src/games/contract.rs` and the browser check all read it.
