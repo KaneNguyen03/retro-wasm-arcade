@@ -611,9 +611,12 @@ export class CardTable extends DurableObject<Env> {
         if (!needed && (s.seatChanges ?? 0) >= TABLE_LIMITS.seatChangesPerHand) return refuse("busy");
         if (!action()) return;
         s.seatChanges = (s.seatChanges ?? 0) + 1;
+        const before = players(s);
         if (level < 0) s.seats[i] = emptySeat();
         else if (target.kind === "bot") target.level = level;
         else s.seats[i] = newBot(s, i, level);
+        // The room can no longer deal: its 30 minutes to close count from now.
+        if (s.phase === "waiting" && before >= 2 && players(s) < 2) s.since = now;
         s.touched = now;
         await this.commit();
         return;
@@ -680,6 +683,9 @@ export class CardTable extends DurableObject<Env> {
         if (!meta.noAuto === msg.on) return refuse("not_now");
         ws.serializeAttachment({ ...meta, noAuto: !msg.on } satisfies SocketMeta);
         this.autoKey = "";
+        // Turned on during the player's own turn: the alarm comes forward to
+        // the short beat (an alarm write, charged to the hand in play).
+        if (s.phase === "playing") await this.schedule();
         return this.send(ws, meta.account);
       }
       case "react": {
