@@ -536,10 +536,11 @@ async function runTable(browser, site, api, opts) {
     const frames = [];
     page.on("websocket", (ws) => ws.on("framereceived", (f) => frames.push(String(f.payload))));
     page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: String(e) }));
+    const p = { viewport, context, page, d: new Driver(page, cdp, viewport), frames, expect422: false };
     page.on("console", (m) => {
-      if (m.type() === "error") rec.issues.push({ kind: "console error", text: m.text() });
+      // The refused-name step expects the server's 422 (the browser logs it).
+      if (m.type() === "error" && !(p.expect422 && /status of 422/.test(m.text()))) rec.issues.push({ kind: "console error", text: m.text() });
     });
-    const p = { viewport, context, page, d: new Driver(page, cdp, viewport), frames };
     players.push(p);
     return p;
   };
@@ -585,11 +586,13 @@ async function runTable(browser, site, api, opts) {
     // stays open with the reason, and the device keeps no name.
     await b.page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
     await b.page.fill("#arcade-name-sheet input", "Admin");
+    b.expect422 = true;
     await b.page.click("#arcade-name-ok");
     await b.page.waitForFunction(() => {
       const el = document.querySelector("#arcade-name-sheet [role=alert]");
       return el && el.textContent.length > 0;
     }, null, { timeout: 60000 });
+    b.expect422 = false;
     const refusedName = await b.page.evaluate(() => window.arcadeDevice.nickname());
     check("a name the server refuses keeps the sheet open, with the reason, and is not kept", (await b.page.$("#arcade-name-sheet")) !== null && refusedName === "", JSON.stringify(refusedName));
     await shot(b, "name", "the name sheet on the phone, from the share link: a refused name");
