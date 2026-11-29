@@ -606,6 +606,35 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     }
   }
 
+  // Poker all in: the player shoves every turn (seed 0 gets a call), and
+  // the runout is photographed after the turn, before the river.
+  if (wanted.some((g) => g.id === "poker")) {
+    await record("poker-allin", async ({ check, shot }) => {
+      await d.open(baseUrl, { ...query({ game: "poker" }), seed: 0 });
+      await d.wake();
+      const probe = async () => JSON.parse((await d.state()).probe);
+      let v = await probe();
+      await d.point(v.buttons.Easy[0], v.buttons.Easy[1], 1);
+      for (let i = 0; i < 300; i++) {
+        v = await probe();
+        if (v.runout) break;
+        if (v.ready && v.buttons.Max && v.buttons.Max[2]) {
+          await d.point(v.buttons.Max[0], v.buttons.Max[1], 1);
+          const w = await probe();
+          await d.point(w.buttons.Raise[0], w.buttons.Raise[1], 1);
+        } else await d.frames(2);
+      }
+      check("going all in and being called starts a runout", v.runout, JSON.stringify(v).slice(0, 200));
+      const turned = await d.until((a) => { try { const p = JSON.parse(a.probe); return p.shown >= 4; } catch (e) { return false; } }, 200);
+      v = await probe();
+      check("the turn is out and the river still to come", turned && v.shown === 4 && v.runout, `shown ${v.shown}`);
+      check("no result before the river", (await d.state()).status === "running");
+      await shot("", "poker all in, after the turn, before the river");
+      const end = await d.until((a) => a.status !== "running", 400);
+      check("the result comes after the runout", end);
+    });
+  }
+
   // --- Each game ----------------------------------------------------------
   const bests = {};
   const saved = (id) => page.evaluate((key) => Number(window.localStorage.getItem(key) || 0), STORAGE_PREFIX + id);

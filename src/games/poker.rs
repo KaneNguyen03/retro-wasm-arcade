@@ -184,6 +184,18 @@ pub struct Poker {
     start_stacks: [u32; 6],
     /// The board in the order it was dealt (flop, turn, river).
     board_order: Vec<Card>,
+    /// An all-in runout in progress: the board revealed at a pace.
+    runout: Option<table_ui::Runout>,
+    /// Each shown hand's chance to win from the cards in view, by seat,
+    /// the seat ahead, and when the lead last changed.
+    odds: Vec<(usize, f32)>,
+    leader: Option<usize>,
+    lead_at: f32,
+    /// Board cards in view when the odds were worked out; the last beat.
+    odds_for: usize,
+    beat_at: f32,
+    /// Offline: the hand's outcome, held back until a runout has finished.
+    pending_gain: Option<i64>,
 }
 
 /// The deal: between two cards, and the flight of one.
@@ -234,6 +246,13 @@ impl Poker {
             swept: ([0; 6], -9.0),
             start_stacks: [0; 6],
             board_order: Vec::new(),
+            runout: None,
+            odds: Vec::new(),
+            leader: None,
+            lead_at: -9.0,
+            odds_for: 9,
+            beat_at: 0.0,
+            pending_gain: None,
         }
     }
     fn size(&self) -> Vec2 {
@@ -268,6 +287,8 @@ impl Poker {
         self.seed = seed;
         self.moves = 0;
         self.level = level;
+        self.pending_gain = None;
+        self.runout = None;
         self.table = Some(Table::deal(seed, &[1000; 6], (seed % 6) as u8, 20).unwrap());
         self.screen = Screen::Table;
         self.sync();
@@ -275,16 +296,13 @@ impl Poker {
     fn sync(&mut self) {
         if let Some(t) = &self.table {
             self.view = Some(t.view(0));
-            if t.is_over() && self.status == Status::Running {
+            if t.is_over() && self.status == Status::Running && self.pending_gain.is_none() {
                 let gain = t.settlement().unwrap().units[0];
                 // A hand folded without a chip at risk earns only the first decision's 10.
                 let played = t.contributed[0] > 0;
                 self.score += if played { 100 } else { 0 } + gain.clamp(0, 500) as u32;
-                self.status = if gain > 0 { Status::Won } else { Status::Lost };
-                if gain > 0 && !calm() {
-                    let c = if self.portrait { vec2(PORT.x / 2.0, 380.0) } else { vec2(LAND.x / 2.0, 300.0) };
-                    self.fx.stars(c, AMBER, 26, 220.0);
-                }
+                // The outcome shows once any all-in runout has played out.
+                self.pending_gain = Some(gain as i64);
             }
         }
         if let Some(v) = &self.view {
@@ -309,6 +327,15 @@ impl Poker {
         self.board_order.retain(|&c| v.board.contains(c));
         let new: Vec<Card> = v.board.iter().filter(|c| !self.board_order.contains(c)).collect();
         self.board_order.extend(new);
+        // No more betting and hands face up with board still to come (the
+        // server may send it all at once): reveal it at a pace.
+        let open = v.shown.iter().filter(|h| !h.is_empty()).count();
+        if v.over && !self.was_over && open >= 2 && n > self.board_seen && self.board_seen < 5 {
+            self.runout = Some(table_ui::Runout { from: self.board_seen, start: self.clock });
+            self.odds_for = 9;
+            self.leader = None;
+            self.board_seen = n;
+        }
         if n > self.board_seen {
             self.board_from = self.board_seen;
             self.board_seen = n;
@@ -316,6 +343,8 @@ impl Poker {
             crate::sound::play_with(crate::sound::Sfx::Move, 0.4, 1.25);
         }
         if v.mine != self.hole_seen {
+            self.runout = None;
+            self.odds.clear();
             self.hole_seen = v.mine;
             self.hole_at = self.clock;
             self.peek = 0.0;
@@ -341,6 +370,73 @@ impl Poker {
         }
         self.was_over = v.over;
     }
+    /// Ends the offline hand once the board has been shown in full.
+    fn finish(&mut self) {
+        if !self.settled() || self.status != Status::Running {
+            return;
+        }
+        if let Some(gain) = self.pending_gain.take() {
+            self.status = if gain > 0 { Status::Won } else { Status::Lost };
+            if gain > 0 && !calm() {
+                let c = if self.portrait { vec2(PORT.x / 2.0, 380.0) } else { vec2(LAND.x / 2.0, 300.0) };
+                self.fx.stars(c, AMBER, 26, 220.0);
+            }
+        }
+    }
+
+    /// False while an all-in runout is still revealing the board: the
+    /// winner, the pot and the result wait for it.
+    fn settled(&self) -> bool {
+        self.runout.is_none_or(|r| r.done(self.clock))
+    }
+
+    /// Board cards in view now.
+    fn board_shown(&self) -> usize {
+        self.runout.map_or(self.board_order.len(), |r| r.shown(self.clock).min(self.board_order.len()))
+    }
+
+    /// The hands face up (the player's, and others' at a showdown), by seat.
+    fn open_hands(&self) -> Vec<(usize, CardSet)> {
+        let Some(v) = &self.view else { return Vec::new() };
+        (0..v.stacks.len())
+            .filter_map(|s| {
+                let h = if s == self.me() && !v.folded[s] { v.mine } else { v.shown.get(s).copied().unwrap_or(CardSet::EMPTY) };
+                (!h.is_empty()).then_some((s, h))
+            })
+            .collect()
+    }
+
+    /// During a runout: the heartbeat, and each hand's odds as cards land;
+    /// a lead that changes hands is marked.
+    fn pace_runout(&mut self) {
+        let Some(r) = self.runout else { return };
+        if r.done(self.clock) {
+            return;
+        }
+        if self.clock - self.beat_at > if calm() { 9.0 } else { 0.8 } {
+            self.beat_at = self.clock;
+            crate::sound::play_with(crate::sound::Sfx::Beat, 0.7, 1.0);
+        }
+        let shown = self.board_shown();
+        if shown == self.odds_for {
+            return;
+        }
+        self.odds_for = shown;
+        let hands = self.open_hands();
+        let board = CardSet::of(&self.board_order[..shown]);
+        let held: Vec<CardSet> = hands.iter().map(|h| h.1).collect();
+        self.odds = table_ui::equity(&held, board).map_or_else(Vec::new, |e| hands.iter().map(|h| h.0).zip(e).collect());
+        let ahead = self.odds.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0);
+        if ahead.is_some() && self.leader.is_some() && ahead != self.leader {
+            self.lead_at = self.clock;
+            self.fx.flash(AMBER, 0.25);
+            crate::sound::play_with(crate::sound::Sfx::Score, 0.6, 1.2);
+        }
+        if ahead.is_some() {
+            self.leader = ahead;
+        }
+    }
+
     /// Seconds the deal of this hand takes (none under reduced motion).
     fn deal_time(&self) -> f32 {
         let n = self.view.as_ref().map_or(2, |v| v.stacks.len()) as f32;
@@ -959,10 +1055,12 @@ impl Poker {
                 if v.over && !v.shown[seat].is_empty() {
                     let at = spot + vec2(0.0, if p { -6.0 } else { -4.0 });
                     cards_row(&by_rank(v.shown[seat]), at, 36.0, t, 0, self.over_at, win);
-                    let name = table_ui::hand_name(v.shown[seat].union(v.board));
-                    let w = text_width(&name, 12.0) * k + 14.0;
-                    art::rrect(Rect::new(at.x - w / 2.0, at.y - 46.0, w, 20.0), 10.0, alpha(hex(0x000000), 0.65));
-                    in_face_of(&name, || text(&name, at.x, at.y - 31.0, 12.0, AMBER));
+                    if let Some(name) = self.hand_label(seat, v.shown[seat]) {
+                        let w = text_width(&name, 12.0) * k + 14.0;
+                        let lead = self.leader == Some(seat) && !self.settled();
+                        art::rrect(Rect::new(at.x - w / 2.0, at.y - 46.0, w, 20.0), 10.0, if lead { alpha(AMBER, 0.85) } else { alpha(hex(0x000000), 0.65) });
+                        in_face_of(&name, || text(&name, at.x, at.y - 31.0, 12.0, if lead { INK } else { AMBER }));
+                    }
                 } else if !folded && self.dealt(seat, 1) {
                     // Their two cards, face down, until a showdown.
                     for j in 0..2 {
@@ -983,14 +1081,37 @@ impl Poker {
         let by = if p { 318.0 } else { 214.0 };
         let pot = if v.over { v.contributed.iter().sum() } else { v.pot };
         label(format_args!("{} {pot}", tr(S::PkPot)), |s| text(s, sz.x / 2.0, by - 54.0, 17.0, AMBER));
-        if v.board.is_empty() {
-            for i in 0..5 {
-                let r = Rect::new(sz.x / 2.0 + (i as f32 - 2.5) * (bw + 7.0) + 3.5, by - bw * 0.72, bw, bw * 1.44);
-                art::rrect(r, 7.0, alpha(pal::WHITE, 0.14));
-                art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 6.0, alpha(hex(0x000000), 0.2));
+        // Five fixed places: empty ones are outlined; a runout turns its
+        // cards at its own pace, the river squeezed slowly.
+        let shown = self.board_shown();
+        for i in 0..5 {
+            let c = vec2(sz.x / 2.0 + (i as f32 - 2.0) * (bw + 7.0), by);
+            match (self.board_order.get(i), self.runout) {
+                (Some(&card), Some(r)) if i >= r.from => {
+                    let k = (t - r.time(i)) / table_ui::Runout::turn(i);
+                    let look = Look { lit: win.contains(card) as u8 as f32, ..PLAIN };
+                    if i == 4 && k < 1.0 && !calm() {
+                        if k > 0.0 {
+                            deck::peek(c, bw, card, k, t);
+                        } else {
+                            deck::back(c, bw, 0.0);
+                        }
+                    } else if i < shown || k > 0.0 {
+                        deck::flip(c, bw, card, k, look, t);
+                    } else {
+                        deck::back(c, bw, 0.0);
+                    }
+                }
+                (Some(&card), _) => {
+                    let k = if i < self.board_from { 1.0 } else { (t - self.board_at - (i - self.board_from) as f32 * 0.12) / 0.28 };
+                    deck::flip(c, bw, card, k, Look { lit: win.contains(card) as u8 as f32, ..PLAIN }, t);
+                }
+                _ => {
+                    let r = Rect::new(c.x - bw / 2.0, by - bw * 0.72, bw, bw * 1.44);
+                    art::rrect(r, 7.0, alpha(pal::WHITE, 0.14));
+                    art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 6.0, alpha(hex(0x000000), 0.2));
+                }
             }
-        } else {
-            cards_row(&self.board_order, vec2(sz.x / 2.0, by), bw, t, self.board_from, self.board_at, win);
         }
         // The player's cards, large, and their stack and bet.
         let i = me.min(v.stacks.len() - 1);
@@ -1025,16 +1146,18 @@ impl Poker {
         let info_y = if p { hy + hw * 0.72 + 22.0 } else { hy - hw * 0.72 - 10.0 };
         label(format_args!("{}  {}", tr(S::You), v.stacks[i]), |s| text(s, hx, info_y, 14.0, pal::WHITE));
         // The player's hand by name, once the flop is out and the cards open.
-        if v.board.len() >= 3 && open >= 1.0 && !v.folded[i] {
-            let name = table_ui::hand_name(v.mine.union(v.board));
+        if let Some(name) = self.hand_label(i, v.mine).filter(|_| open >= 1.0 && !v.folded[i]) {
             let y = if p { hy - hw * 0.72 - 14.0 } else { hy + hw * 0.72 + 22.0 };
-            in_face_of(&name, || text(&name, hx, y, 15.0, AMBER));
+            let lead = self.leader == Some(i) && !self.settled();
+            in_face_of(&name, || text(&name, hx, y, 15.0, if lead { pal::WHITE } else { AMBER }));
         }
         self.draw_chips(v, t);
         self.draw_deal(t);
         // Whose turn, or the end of the hand.
         let line_y = if p { by + bw * 0.72 + 26.0 } else { by + bw * 0.72 + 22.0 };
-        let mut line = if v.over {
+        let mut line = if v.over && !self.settled() {
+            tr(S::PkAllIn).to_string()
+        } else if v.over {
             tr(S::TlHandOver).to_string()
         } else if self.ready() {
             tr(S::PkYourTurn).to_string()
@@ -1049,6 +1172,19 @@ impl Poker {
 }
 
 impl Poker {
+    /// A hand's name from the board in view, with its odds during a runout.
+    fn hand_label(&self, seat: usize, hole: CardSet) -> Option<String> {
+        let shown = self.board_shown();
+        if shown < 3 {
+            return None;
+        }
+        let mut name = table_ui::hand_name(hole.union(CardSet::of(&self.board_order[..shown])));
+        if let Some(&(_, e)) = self.odds.iter().find(|o| o.0 == seat).filter(|_| !self.settled()) {
+            let _ = write!(name, "  {:.0}%", e * 100.0);
+        }
+        Some(name)
+    }
+
     /// Whether the `j`th card (0 or 1) of `seat` has landed in this deal.
     fn dealt(&self, seat: usize, j: usize) -> bool {
         let v = match &self.view {
@@ -1114,7 +1250,7 @@ impl Poker {
 
     /// The seat that won the most this hand, and how much, once it is over.
     fn winner(&self) -> Option<(usize, u32)> {
-        let v = self.view.as_ref().filter(|v| v.over)?;
+        let v = self.view.as_ref().filter(|v| v.over && self.settled())?;
         v.stacks.iter().enumerate().map(|(i, &s)| (i, s.saturating_sub(self.start_stacks[i]))).filter(|&(_, g)| g > 0).max_by_key(|&(_, g)| g)
     }
 
@@ -1185,6 +1321,8 @@ impl ArcadeGame for Poker {
             crate::sound::play_with(crate::sound::Sfx::Move, 0.3, 1.5);
         }
         self.peek_input(input);
+        self.pace_runout();
+        self.finish();
         if self.status != Status::Running {
             return;
         }
@@ -1406,7 +1544,7 @@ impl ArcadeGame for Poker {
             );
             let (h, _) = self.hole();
             let sz = self.size();
-            let _ = write!(out, ",\"hole\":[{:.4},{:.4}],\"peek\":{:.2},\"dealing\":{}", h.x / sz.x, h.y / sz.y, self.peek, self.clock - self.hole_at < self.deal_time());
+            let _ = write!(out, ",\"hole\":[{:.4},{:.4}],\"peek\":{:.2},\"dealing\":{},\"runout\":{},\"shown\":{}", h.x / sz.x, h.y / sz.y, self.peek, self.clock - self.hole_at < self.deal_time(), self.runout.is_some() && !self.settled(), self.board_shown());
         }
         out.push('}');
     }
@@ -1415,6 +1553,41 @@ impl ArcadeGame for Poker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_all_in_runout_shows_the_board_card_by_card_before_the_result() {
+        let mut seen = false;
+        for seed in 0..60u64 {
+            let mut g = Poker::new();
+            g.layout(true);
+            g.start(seed, Level::Easy);
+            let step = |g: &mut Poker| g.update(1.0 / 30.0, &Input::default());
+            for _ in 0..600 {
+                if g.ready() {
+                    g.click(Action::Max);
+                    g.click(Action::Raise);
+                }
+                step(&mut g);
+                if g.runout.is_some() || g.status != Status::Running {
+                    break;
+                }
+            }
+            let Some(r) = g.runout else { continue };
+            seen = true;
+            assert_eq!(g.status, Status::Running, "no result before the board is shown");
+            let mut counts = vec![g.board_shown()];
+            while g.status == Status::Running {
+                step(&mut g);
+                counts.push(g.board_shown());
+                assert!(g.winner().is_none() || g.settled(), "no winner shown mid-runout");
+            }
+            assert!(counts.windows(2).all(|w| w[1] >= w[0]) && *counts.last().unwrap() == 5);
+            let distinct: std::collections::BTreeSet<_> = counts.iter().collect();
+            assert!(distinct.len() >= 5 - r.from, "one card at a time: {distinct:?}");
+            break;
+        }
+        assert!(seen, "some seed ends in an all-in runout");
+    }
+
     #[test]
     fn hole_cards_squeeze_open_with_a_drag_and_stay_open() {
         let mut g = Poker::new();

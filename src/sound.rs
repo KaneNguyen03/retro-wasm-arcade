@@ -43,9 +43,11 @@ pub enum Sfx {
     Explosion,
     Win,
     Lose,
+    /// A soft heartbeat: suspense while cards are still to come.
+    Beat,
 }
 
-const ALL: [Sfx; 10] = [
+const ALL: [Sfx; 11] = [
     Sfx::Move,
     Sfx::Select,
     Sfx::Back,
@@ -56,6 +58,7 @@ const ALL: [Sfx; 10] = [
     Sfx::Explosion,
     Sfx::Win,
     Sfx::Lose,
+    Sfx::Beat,
 ];
 /// Clip id of the music loop; effects use their index in `ALL`.
 const MUSIC: u32 = ALL.len() as u32;
@@ -328,6 +331,14 @@ fn effect(sfx: Sfx) -> Vec<f32> {
             tones.push(Tone::new(Triangle, note(-9), note(-9), 0.33, 0.7, 0.4).curve(1.2));
             render(1.1, 6500.0, &tones)
         }
+        Sfx::Beat => render(
+            0.4,
+            900.0,
+            &[
+                Tone::new(Sine, 95.0, 48.0, 0.0, 0.13, 0.9).curve(1.4),
+                Tone::new(Sine, 82.0, 44.0, 0.17, 0.14, 0.65).curve(1.4),
+            ],
+        ),
         Sfx::Lose => {
             // Three falling notes, the last sagging away with a wobble.
             let mut tones = Vec::new();

@@ -146,6 +146,95 @@ pub fn hand_name(cards: cards::CardSet) -> String {
     tr(s).replace("{}", high)
 }
 
+/// An all-in runout: once no more betting can happen, the rest of the
+/// board comes one card at a time with growing pauses, the river slowest,
+/// and only then the winner. Plain timing, so any card game can pace a
+/// reveal with it; `from` cards were on the board before it began.
+#[derive(Clone, Copy, Debug)]
+pub struct Runout {
+    pub from: usize,
+    pub start: f32,
+}
+
+impl Runout {
+    /// The pause before each board card (by index) after the previous one;
+    /// shorter under reduced motion.
+    fn gap(i: usize) -> f32 {
+        let g = match i {
+            0 => 0.7,
+            1 | 2 => 0.4,
+            3 => 1.2,
+            _ => 1.8,
+        };
+        if calm() {
+            g * 0.35
+        } else {
+            g
+        }
+    }
+
+    /// When board card `i` starts to turn, in clock time.
+    pub fn time(&self, i: usize) -> f32 {
+        self.start + (self.from..=i.max(self.from)).map(Self::gap).sum::<f32>()
+    }
+
+    /// How long card `i` takes to turn: the river is squeezed slowly.
+    pub fn turn(i: usize) -> f32 {
+        if i == 4 && !calm() {
+            0.9
+        } else {
+            0.28
+        }
+    }
+
+    /// Board cards face up at `now`.
+    pub fn shown(&self, now: f32) -> usize {
+        (self.from..5).take_while(|&i| now >= self.time(i)).count() + self.from
+    }
+
+    /// True once the river has turned and a beat has passed.
+    pub fn done(&self, now: f32) -> bool {
+        now >= self.time(4) + Self::turn(4) + 0.4
+    }
+}
+
+/// Each hand's chance to win (ties split) from the cards in view: every
+/// way the rest of the board can fall, from the cards nobody has shown.
+/// `None` with more than two board cards to come (too many to count here).
+pub fn equity(hands: &[cards::CardSet], board: cards::CardSet) -> Option<Vec<f32>> {
+    let to_come = 5usize.checked_sub(board.len())?;
+    if to_come > 2 || hands.len() < 2 {
+        return None;
+    }
+    let seen = hands.iter().fold(board, |a, h| a.union(*h));
+    let rest: Vec<cards::Card> = (0..52).map(cards::Card).filter(|c| !seen.contains(*c)).collect();
+    let mut wins = vec![0.0f32; hands.len()];
+    let mut deal = |extra: cards::CardSet| {
+        let full = board.union(extra);
+        let ranks: Vec<u32> = hands.iter().map(|h| cards::poker::rank(h.union(full))).collect();
+        let best = ranks.iter().copied().max().unwrap_or(0);
+        let ties = ranks.iter().filter(|&&r| r == best).count() as f32;
+        for (w, r) in wins.iter_mut().zip(&ranks) {
+            if *r == best {
+                *w += 1.0 / ties;
+            }
+        }
+    };
+    match to_come {
+        0 => deal(cards::CardSet::EMPTY),
+        1 => rest.iter().for_each(|&c| deal(cards::CardSet::EMPTY.with(c))),
+        _ => {
+            for (i, &a) in rest.iter().enumerate() {
+                for &b in &rest[i + 1..] {
+                    deal(cards::CardSet::EMPTY.with(a).with(b));
+                }
+            }
+        }
+    }
+    let total: f32 = wins.iter().sum();
+    Some(wins.iter().map(|w| w / total.max(1.0)).collect())
+}
+
 /// The dealer button: a plain disc with a D.
 pub fn dealer_mark(c: Vec2) {
     art::disc(c + vec2(0.0, 1.5), 11.0, alpha(hex(0x000000), 0.5));
@@ -272,5 +361,29 @@ mod tests {
         assert_eq!(name("Ah Kh Qh Jh Th 2c"), "Straight flush");
         assert_eq!(name("9s 9d 9h 4c 4d"), "Full house");
         assert_eq!(name("2c 3d 4h 5s 6c Kd"), "Straight");
+    }
+
+    #[test]
+    fn equity_counts_the_cards_to_come() {
+        let set = |s: &str| cards::CardSet::parse(s).unwrap();
+        // Aces against kings on a dry flop: the aces are far ahead.
+        let e = equity(&[set("As Ad"), set("Ks Kd")], set("2c 7h 9d")).unwrap();
+        assert!(e[0] > 0.85 && (e[0] + e[1] - 1.0).abs() < 1e-4, "{e:?}");
+        // On the river it is decided.
+        let e = equity(&[set("As Ad"), set("Ks Kd")], set("2c 7h 9d Kc 3s")).unwrap();
+        assert_eq!(e, vec![0.0, 1.0]);
+        assert!(equity(&[set("As Ad"), set("Ks Kd")], cards::CardSet::EMPTY).is_none());
+    }
+
+    #[test]
+    fn a_runout_slows_down_towards_the_river() {
+        let r = Runout { from: 0, start: 0.0 };
+        assert_eq!(r.shown(0.0), 0);
+        assert_eq!(r.shown(r.time(2)), 3);
+        assert!(r.time(4) - r.time(3) > r.time(3) - r.time(2));
+        assert!(r.time(3) - r.time(2) > r.time(2) - r.time(1));
+        assert_eq!(r.shown(r.time(4)), 5);
+        assert!(!r.done(r.time(4)) && r.done(r.time(4) + 2.0));
+        assert_eq!(Runout { from: 3, start: 0.0 }.shown(0.0), 3);
     }
 }
