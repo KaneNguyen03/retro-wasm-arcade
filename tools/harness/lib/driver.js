@@ -114,9 +114,11 @@ class Driver {
       await this.frames(4);
       return;
     }
-    // A drag longer than most of the window would start or end off it (the
-    // browser then scrolls the page instead): do it in pieces.
-    const most = this.viewport.height * 0.7;
+    // A long drag would start off the window (the browser then scrolls the
+    // page) or above the sheet's scrolling rows (they only take presses that
+    // start on them): do it in pieces of at most 40% of the window, which
+    // start and end near the middle.
+    const most = this.viewport.height * 0.4;
     if (Math.abs(dy) > most) {
       const piece = Math.sign(dy) * most;
       await this.scrollBy(piece);
