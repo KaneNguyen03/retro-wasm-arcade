@@ -1,4 +1,3 @@
-
 use crate::art;
 use crate::common::{alpha, clean_nickname, pal, text_scaled, text_width, EXTRA_CHARS};
 use crate::games::Input;
@@ -349,7 +348,9 @@ impl Chat {
                 true
             }
             Some("react") => {
-                if let Some((seat, id)) = crate::tables::parse_reaction(text) {
+                let seat = f.int("seat").filter(|s| (0..6).contains(s)).map(|s| s as u8);
+                let id = f.int("id").filter(|i| (0..crate::tables::REACTIONS as i64).contains(i)).map(|i| i as u8);
+                if let (Some(seat), Some(id)) = (seat, id) {
                     if !self.muted_seat(seat) {
                         self.fun.reaction(seat, id);
                     }
@@ -426,7 +427,13 @@ impl Chat {
 
     /// One frame: timers, the text field, taps. `send` takes the JSON for
     /// the table. `true` when the tap (or the frame's input) was the chat's.
-    pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(&str)) -> bool {
+    /// Whether the panel, a sheet or a seat's menu is up: every tap is the chat's.
+    pub fn modal(&self) -> bool {
+        self.open || self.fun.sheet || self.menu.is_some()
+    }
+
+    /// The clocks alone (bubbles, stickers, limits), for frames the game keeps the input.
+    pub fn tick(&mut self, dt: f32) {
         self.cooldown = (self.cooldown - dt).max(0.0);
         self.clock += dt;
         let now = self.clock;
@@ -444,6 +451,11 @@ impl Chat {
                 self.note = None;
             }
         }
+    }
+
+    pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(&str)) -> bool {
+        self.tick(dt);
+        let now = self.clock;
         if self.mode == Mode::None {
             self.open = false;
         }
@@ -1164,6 +1176,11 @@ mod tests {
         assert_eq!(sent[3], crate::tables::react_json(5));
         assert!(c.receive("t=react\nseat=1\nid=1"));
         assert_eq!(c.fun.reactions, vec![(1, 1, 0.0)]);
+        // Poker has six seats: seats 4 and 5 react too.
+        assert!(c.receive("t=react\nseat=5\nid=4"));
+        assert!(c.fun.reactions.contains(&(5, 4, 0.0)));
+        assert!(c.receive("t=react\nseat=6\nid=4"));
+        assert!(!c.fun.reactions.iter().any(|r| r.0 == 6));
     }
 
     #[test]

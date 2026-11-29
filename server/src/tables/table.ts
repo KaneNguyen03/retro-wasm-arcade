@@ -539,6 +539,7 @@ export class CardTable extends DurableObject<Env> {
       await this.save();
       return json({ error: "key_revoked" }, 401);
     }
+    // One connection per player: a new tab replaces the old one.
     let carried: Pick<SocketMeta, "chat" | "fun"> = {};
     for (const old of this.ctx.getWebSockets(t.account)) {
       const m = old.deserializeAttachment() as SocketMeta | null;
@@ -868,7 +869,9 @@ export class CardTable extends DurableObject<Env> {
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
         if (typeof msg.on !== "boolean") return refuse("bad_input");
         if (!s.funOff === msg.on) return refuse("not_now");
+        if ((s.seatChanges ?? 0) >= TABLE_LIMITS.seatChangesPerHand) return refuse("busy");
         if (!action()) return;
+        s.seatChanges = (s.seatChanges ?? 0) + 1;
         s.funOff = !msg.on;
         return this.commit();
       }
@@ -876,7 +879,9 @@ export class CardTable extends DurableObject<Env> {
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
         if (typeof msg.on !== "boolean") return refuse("bad_input");
         if (!s.chatOff === msg.on) return refuse("not_now");
+        if ((s.seatChanges ?? 0) >= TABLE_LIMITS.seatChangesPerHand) return refuse("busy");
         if (!action()) return;
+        s.seatChanges = (s.seatChanges ?? 0) + 1;
         s.chatOff = !msg.on;
         if (s.chatOff) this.chatLog = [];
         return this.commit();

@@ -800,6 +800,7 @@ impl TienLen {
         // or outside it closes it.
         let up = !o.conn.status().down();
         if o.rules_open {
+            o.chat.tick(dt);
             if let Some(p) = tap {
                 let rows = card_ui::option_rects(l.sheet, RULE_ROWS);
                 let editable = v.host && v.private && v.phase == TPhase::Waiting;
@@ -833,6 +834,10 @@ impl TienLen {
             }
             return;
         }
+        let Online { chat, conn, .. } = o;
+        if chat.update(dt, input, &cx, &mut |json| conn.send(json)) {
+            return;
+        }
         let rules_button = match v.phase {
             TPhase::Waiting => Some(l.rules),
             TPhase::Results => Some(g.hint),
@@ -841,10 +846,6 @@ impl TienLen {
         if rules_button.is_some_and(hit) {
             o.rules_open = true;
             sound::play(Sfx::Move);
-            return;
-        }
-        let Online { chat, conn, .. } = o;
-        if chat.update(dt, input, &cx, &mut |json| conn.send(json)) {
             return;
         }
         let seated = v.you.is_some();
@@ -2190,6 +2191,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_open_chat_keeps_the_taps_from_the_table() {
+        for portrait in [false, true] {
+            let (mut g, conn) = online_game();
+            g.layout(portrait);
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""));
+            frames(&mut g, 1);
+            g.phase = Phase::Play;
+            g.online.as_mut().unwrap().chat.open = true;
+            let mode = g.sort_mode;
+            let sort = geo(portrait).sort.center();
+            let press = |p: Vec2, pressed: bool, down: bool| Input { pointer: p, pointer_pressed: pressed, pointer_down: down, ..Input::default() };
+            g.update(1.0 / 30.0, &press(sort, true, true));
+            g.update(1.0 / 30.0, &press(sort, false, false));
+            frames(&mut g, 2);
+            assert_eq!(g.sort_mode, mode, "portrait {portrait}: SORT under the chat panel");
+            // With the chat closed the same press sorts (the test can tell).
+            g.online.as_mut().unwrap().chat.open = false;
+            g.update(1.0 / 30.0, &press(sort, true, true));
+            g.update(1.0 / 30.0, &press(sort, false, false));
+            assert_ne!(g.sort_mode, mode, "portrait {portrait}: SORT with the chat closed");
+            assert!(!g.online.as_ref().unwrap().rules_open);
+        }
+    }
+
+    #[test]
+    fn the_chat_takes_its_taps_before_the_rules_button_and_ticks_under_the_rules_sheet() {
+        let (mut g, conn) = online_game();
+        g.layout(false);
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "chat=on\nstartsIn=0\n"));
+        frames(&mut g, 1);
+        g.online.as_mut().unwrap().chat.open = true;
+        tap(&mut g, lay(false).rules.center());
+        assert!(!g.online.as_ref().unwrap().rules_open, "the rules button is under the chat panel");
+        let o = g.online.as_mut().unwrap();
+        o.chat.open = false;
+        o.rules_open = true;
+        o.chat.fun.reaction(1, 4);
+        frames(&mut g, 120);
+        assert!(g.online.as_ref().unwrap().chat.fun.reactions.is_empty(), "the chat's clocks run under the rules sheet");
     }
 
     #[test]

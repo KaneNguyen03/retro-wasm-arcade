@@ -1,4 +1,3 @@
-
 import { NAME_LETTERS } from "../names";
 
 export const CHAT_LIMITS = {
@@ -107,12 +106,8 @@ function wordChar(c: string): boolean {
   return /[\p{L}\p{N}]/u.test(c) || c in LEET;
 }
 
-/** Words checked by the filter, for the test that bounds its work. */
-export const filterWork = { checks: 0 };
-
 function blocked(core: string): boolean {
   if (core.length === 0) return false;
-  filterWork.checks += 1;
   const exact = core.toLowerCase().normalize("NFC");
   const p = plain(core);
   const [ps, es] = [squeeze(p), squeeze(exact)];
@@ -126,6 +121,20 @@ function blocked(core: string): boolean {
 
 /** The text with every blocked word's letters replaced by `*` (same length). */
 export function maskChat(text: string): string {
+  return mask(text).text;
+}
+
+/** How many words `maskChat` checks for `text`: its work, bounded per message. */
+export function maskWork(text: string): number {
+  return mask(text).checks;
+}
+
+function mask(text: string): { text: string; checks: number } {
+  let checks = 0;
+  const check = (core: string) => {
+    if (core.length > 0) checks += 1;
+    return blocked(core);
+  };
   const chars = [...text];
   const tokens: { idx: number[]; core: string }[] = [];
   let cur: number[] = [];
@@ -142,18 +151,18 @@ export function maskChat(text: string): string {
   flush();
   const hide = new Set<number>();
   tokens.forEach((t) => {
-    if (blocked(t.core)) t.idx.forEach((i) => hide.add(i));
+    if (check(t.core)) t.idx.forEach((i) => hide.add(i));
   });
   for (let a = 0; a < tokens.length; ) {
     let b = a;
     while (b < tokens.length && [...tokens[b].core].length === 1) b++;
     if (b - a >= 2) {
       const run = tokens.slice(a, b);
-      if (blocked(run.map((t) => t.core).join(""))) run.forEach((t) => t.idx.forEach((k) => hide.add(k)));
+      if (check(run.map((t) => t.core).join(""))) run.forEach((t) => t.idx.forEach((k) => hide.add(k)));
     }
     a = Math.max(b, a + 1);
   }
-  return chars.map((c, i) => (hide.has(i) ? "*" : c)).join("");
+  return { text: chars.map((c, i) => (hide.has(i) ? "*" : c)).join(""), checks };
 }
 
 

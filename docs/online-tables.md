@@ -505,7 +505,10 @@ field) on the page.
   The last 20 are kept in memory for a player who joins or reconnects; a
   table that is evicted from memory (idle for a while) forgets them, which
   is fine for chat. A message costs no storage write (a test counts); only
-  the host's switch saves the state (once, counted as an action).
+  the host's switch saves the state, and each flip shares the host's setup
+  budget with seat, practice and rules changes
+  (`TABLE_LIMITS.seatChangesPerHand`, then `busy`), so a room that never
+  deals cannot turn the switches into a stream of writes (a test counts).
 - **Host:** CHAT OFF / CHAT ON in the panel (`chatcfg`; turning it off also
   forgets the history); REMOVE between hands is the existing kick.
 - **Mute** is the page's own: a tap on a seat opens its sheet with MUTE.
@@ -548,7 +551,7 @@ picker and Poker's NICE button are gone.
 - **Limits:** one per 2 s and 15 a minute per account (stickers and throws
   together; the socket attachment again), 60 a minute per table; never
   stored; the host of a private room turns them off for the room (`funcfg`;
-  one save). Mute per player as for chat.
+  one save, in the same setup budget as `chatcfg`). Mute per player as for chat.
 - **Reduced motion:** stickers are drawn still, and throws show their hit at
   the target at once, without the flight.
 

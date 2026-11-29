@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_LIMITS, ChatLimiter, chatLength, cleanChat, filterWork, maskChat } from "../src/tables/chat";
+import { CHAT_LIMITS, ChatLimiter, chatLength, cleanChat, maskChat, maskWork } from "../src/tables/chat";
 import { call } from "./helpers";
 import { inside, NOW, Player, settle, skew } from "./tables-helpers";
+import { TABLE_LIMITS } from "../src/tables/config";
 
 async function room(): Promise<[Player, Player]> {
   const [a, b] = [await Player.make(), await Player.make()];
@@ -251,7 +252,7 @@ describe("stickers and throwables", () => {
     expect(fun(b).length).toBe(15);
   });
 
-  it("the host turns them off for a private room; they cost no storage write", async () => {
+  it("the host turns them off for a private room; a sticker costs no storage write", async () => {
     const [a, b] = await room();
     const before = await inside(a.table, (t) => t.writes);
     b.send({ t: "sticker", id: 2 });
@@ -270,6 +271,23 @@ describe("stickers and throwables", () => {
 });
 
 describe("review fixes", () => {
+  it("the host's chat and sticker switches share the setup write budget, even in a room that never deals", async () => {
+    const a = await Player.make();
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    const before = await inside(a.table, (t) => t.writes);
+    let on = false;
+    for (let i = 0; i < TABLE_LIMITS.seatChangesPerHand + 10; i++) {
+      a.send({ t: i % 2 ? "funcfg" : "chatcfg", on });
+      if (i % 2) on = !on;
+      await settle(5);
+      await skew(a.table, 2_100);
+    }
+    await settle();
+    const used = (await inside(a.table, (t) => t.writes)) - before;
+    expect(used).toBeLessThanOrEqual(TABLE_LIMITS.seatChangesPerHand + 2);
+    expect(refusals(a)).toContain("busy");
+  });
+
   it("the filter's work is bounded: worst-case lines take milliseconds, not seconds", () => {
     const worst = [
       "a b ".repeat(62) + "a",
@@ -282,9 +300,7 @@ describe("review fixes", () => {
       Array.from({ length: 125 }, (_, i) => String.fromCharCode(97 + (i % 26))).join(" "),
     ];
     for (const raw of worst) {
-      filterWork.checks = 0;
-      maskChat(raw);
-      expect(filterWork.checks, raw.slice(0, 20)).toBeLessThanOrEqual(2 * 125);
+      expect(maskWork(raw), raw.slice(0, 20)).toBeLessThanOrEqual(2 * 125);
       const started = performance.now();
       for (let i = 0; i < 20; i++) maskChat(raw);
       expect((performance.now() - started) / 20, raw.slice(0, 20)).toBeLessThan(100);

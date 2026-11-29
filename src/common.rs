@@ -288,6 +288,10 @@ fn font_of(face: usize) -> Option<&'static Font> {
 }
 
 thread_local! {
+    /// Letters beyond ASCII that every ready size of the fallback font holds,
+    /// and other letters, each at the sizes it was drawn at, added at the
+    /// start of the next frame. Only letters in use are rasterised: all of
+    /// `EXTRA_CHARS` at every size overflowed the atlas texture on a phone at 2x.
     static EXTRA_READY: RefCell<String> = const { RefCell::new(String::new()) };
     static EXTRA_AT: RefCell<Letters> = RefCell::new(Letters::default());
     static EXTRA_WANTED: RefCell<Vec<(u16, char)>> = const { RefCell::new(Vec::new()) };
@@ -332,6 +336,10 @@ pub fn preload_letters(s: &str) {
     });
 }
 
+/// Whether every letter of `s` is in the fallback font's atlas at
+/// `font_size`. If not, the missing ones are queued for the next frame and
+/// the text waits a frame: growing the atlas mid-frame would break text
+/// already drawn.
 fn letters_ready(face: usize, s: &str, font_size: u16) -> bool {
     if face == 0 || s.is_ascii() {
         return true;
@@ -366,6 +374,7 @@ fn rasterise(face: usize, font_size: u16) {
 /// Rasterises the glyph sizes and letters requested during the previous
 /// frame. Call once per frame before drawing.
 pub fn prepare_fonts() {
+    // New letters for the fallback font, each at the size it was drawn at.
     let wanted = EXTRA_WANTED.with(|w| std::mem::take(&mut *w.borrow_mut()));
     if !wanted.is_empty() {
         let new = EXTRA_AT.with(|a| letters_to_add(wanted, &a.borrow()));

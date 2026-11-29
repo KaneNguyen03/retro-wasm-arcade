@@ -1,4 +1,3 @@
-
 use crate::art::{self, WORLD};
 use crate::common::{alpha, pal};
 use crate::i18n::S;
