@@ -8,32 +8,43 @@
 // The token is the password of the credential "github-kanenguyen03" (it
 // needs commit statuses: write on the repository). It reaches curl on
 // stdin, never in the URL, the arguments or the log. A post that fails,
-// times out or finds no credential prints one line and the build goes on.
+// times out, is refused by GitHub or finds no credential prints one WARNING
+// line and the build goes on. An abort is not caught (catchInterruptions:
+// false): an aborted build must stop here, not carry on to Deploy.
+// state is one of pending, success, failure, error: pass literals only, it
+// goes into the JSON as it is.
 def githubStatus(String state, String description) {
   // Only plain characters, so the JSON below needs no escaping.
   def text = description.replaceAll('[^A-Za-z0-9 .,:#()_-]', '')
   def body = '{"state":"' + state + '","context":"jenkins/retro-wasm-arcade","description":"' + text + '"}'
-  catchError(buildResult: 'SUCCESS', stageResult: 'SUCCESS', message: 'GitHub commit status not posted') {
+  catchError(buildResult: 'SUCCESS', stageResult: 'SUCCESS', catchInterruptions: false, message: 'GitHub commit status not posted') {
     withCredentials([usernamePassword(credentialsId: 'github-kanenguyen03',
                                       usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
       withEnv(["GH_STATUS_BODY=${body}"]) {
         sh label: "GitHub commit status: ${state}", script: '''
           set +x
           set +e
-          if ! printf '%s' "${GIT_COMMIT:-}" | grep -Eqx '[0-9a-f]{40}'; then
+          sha="${GIT_COMMIT:-}"
+          case "$sha" in *[!0-9a-f]*) sha= ;; esac
+          if [ "${#sha}" -ne 40 ]; then
             echo "GitHub commit status: skipped, GIT_COMMIT is not a commit id"
             exit 0
           fi
-          curl --config - --silent --show-error --max-time 15 \
-            --output /dev/null --write-out 'GitHub commit status: HTTP %{http_code}' \
+          code=$(curl --silent --show-error --config - --max-time 15 \
+            --output /dev/null --write-out '%{http_code}' \
             --request POST \
             --header 'Accept: application/vnd.github+json' \
             --header 'Content-Type: application/json' \
             --data "$GH_STATUS_BODY" \
-            "https://api.github.com/repos/KaneNguyen03/retro-wasm-arcade/statuses/$GIT_COMMIT" <<EOF || echo "GitHub commit status: not posted (curl exit $?)"
+            "https://api.github.com/repos/KaneNguyen03/retro-wasm-arcade/statuses/$sha" <<EOF
 header = "Authorization: Bearer $GH_TOKEN"
 EOF
-          echo
+          )
+          rc=$?
+          case "$rc:$code" in
+            0:2[0-9][0-9]) echo "GitHub commit status: posted (HTTP $code)" ;;
+            *) echo "WARNING: GitHub commit status NOT posted (HTTP $code, curl exit $rc): check the token of credential github-kanenguyen03" ;;
+          esac
           exit 0
         '''
       }
@@ -251,8 +262,10 @@ pipeline {
         if (result == 'SUCCESS') {
           githubStatus('success', "Build #${env.BUILD_NUMBER} passed")
         } else {
+          // Stopped rather than broken (aborted, timed out) is GitHub's "error".
+          def state = (result == 'ABORTED' || result == 'NOT_BUILT') ? 'error' : 'failure'
           def where = env.CI_STAGE ? " in stage ${env.CI_STAGE}" : ''
-          githubStatus('failure', "Build #${env.BUILD_NUMBER} ${result.toLowerCase()}${where}")
+          githubStatus(state, "Build #${env.BUILD_NUMBER} ${result.toLowerCase()}${where}")
         }
       }
     }

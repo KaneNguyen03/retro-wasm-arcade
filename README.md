@@ -223,11 +223,15 @@ provisioning the server (`docs/backend.md`).
 
 The pipeline reports each build to GitHub as a commit status on the commit
 it built, context `jenkins/retro-wasm-arcade`: `pending` when the build
-starts, then `success`, or `failure` (failed, aborted or unstable) with the
-stage it stopped in. So a red build shows on the commit and GitHub's "CI
-failed" event fires. The status has no link, as Jenkins listens on localhost
-only. A status that cannot be posted prints one line and never fails the
-build.
+starts, then `success`, `failure` (failed or unstable) or `error` (aborted,
+timed out), with the stage it stopped in. So a red build shows on the commit
+and GitHub's "CI failed" event fires. The status has no link, as Jenkins
+listens on localhost only. A status that cannot be posted (no network, a
+token GitHub refuses) prints one `WARNING: GitHub commit status NOT posted`
+line with the HTTP code and never fails the build: look for it in the log of
+the first run. Two outcomes post nothing: a build that fails before or in
+the checkout has no commit to report on, and a build killed with Jenkins
+itself leaves `pending` on the commit.
 
 The lint and browser stages skip with a message, and the build carries on,
 when the agent lacks clippy or Chromium. To switch them on, run once as the
