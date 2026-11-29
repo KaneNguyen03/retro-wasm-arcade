@@ -619,15 +619,18 @@ async function runTable(browser, site, api, opts) {
     pb = probeOf(await b.d.state());
     check("the three-player hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place <= 3 && pb.place <= 3 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);
     rec.notes.push(`places: desktop ${pa.place}, phone ${pb.place}`);
-    await a.d.frames(20);
-    await shot(a, "results", "end of the hand: who won, units (practice: no coins)");
-    await shot(b, "results", "end of the hand on the phone");
-    // PLAY AGAIN on both: the next hand at the same table.
-    await a.d.point(pa.again[0], pa.again[1], 1);
+    // The results stay 15 s (real time) unless everyone presses PLAY AGAIN,
+    // and a slow software-rendered page may need most of that for its
+    // screenshots: the phone presses first (its seat is kept), then the
+    // desktop is shot and presses, then the phone is shot.
     await b.d.point(pb.again[0], pb.again[1], 1);
+    await a.d.frames(4);
+    await shot(a, "results", "end of the hand: who won, units (practice: no coins)");
+    await a.d.point(pa.again[0], pa.again[1], 1);
+    await shot(b, "results", "end of the hand on the phone (PLAY AGAIN pressed)");
     pa = await until(a, (x) => x.screen === "playing" && x.hand === 2, 600);
     pb = await until(b, (x) => x.screen === "playing" && x.hand === 2, 600);
-    check("PLAY AGAIN on both deals hand 2 at the same table", pa.hand === 2 && pb.hand === 2 && pa.code === code, `hands ${pa.hand} / ${pb.hand}`);
+    check("PLAY AGAIN on both deals hand 2 at the same table", pa.hand === 2 && pb.hand === 2 && pa.code === code, `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}`);
     // What each page was sent.
     const mines = (p) => {
       const out = new Set();
