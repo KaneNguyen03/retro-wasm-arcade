@@ -17,7 +17,7 @@
 //! four colours, a lattice back, and three robot players of our own. Card
 //! games here are for fun: nothing is wagered, no chips.
 
-use super::card_ui::{self, SheetRow};
+use crate::card_ui::{self, SheetRow};
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash, hex, mix, smooth, tint, Frame};
 use crate::common::*;

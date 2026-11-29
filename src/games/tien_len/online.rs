@@ -1190,7 +1190,7 @@ impl TienLen {
         }
         let finish: Vec<u8> = r.finish.iter().map(|&s| o.rot(s)).collect();
         let scale = if v.points > 0 { v.points as i32 } else { 1 };
-        let hands_played = v.tally.iter().any(|l| l.units != 0) && v.hand.as_ref().map_or(true, |h| h.n > 1);
+        let hands_played = !v.tally.is_empty();
         let rows = self.sheet_rows(&finish, &b, scale, hands_played.then_some(session));
         let coins = r.coins.iter().any(|c| c.is_some());
         let foot = if coins {

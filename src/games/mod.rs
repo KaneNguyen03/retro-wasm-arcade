@@ -10,7 +10,6 @@ pub mod star_flock;
 pub mod tank_siege;
 pub mod tien_len;
 pub mod poker;
-pub(crate) mod card_ui;
 
 #[cfg(test)]
 mod contract;

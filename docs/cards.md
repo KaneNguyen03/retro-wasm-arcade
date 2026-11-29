@@ -442,7 +442,7 @@ checks inspect online messages for privacy.
 card crate, kept at `"s"` because it is hot code (the bots search, ranking
 runs thousands of times a decision): at `"z"` it ran about twice as slow (code
 review), at 3 the arcade went over its budget (902,742 bytes). With Poker the
-arcade is 862,535 bytes, 95.8% of the unchanged 900,000 budget. The server's
+arcade is 862,535 bytes, 95.8% of the unchanged 900,000 budget. With the Tiến lên rule options, the reveal and tap to complete it is 918,163 bytes; the budget (`WASM_BUDGET_BYTES` in `scripts/check.sh`) is now 1,000,000, the ceiling agreed for the card-game work. The server's
 rules wasm (`scripts/build-rules-wasm.sh`) uses its own `rules` profile with
 the card code at `opt-level = 3` (about 176 KB): every server bot move is
 Durable Object CPU time. `cargo run --release -p cards --example speed`
