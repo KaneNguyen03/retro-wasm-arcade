@@ -460,6 +460,28 @@ impl TienLen {
         self.phase = Phase::Deal;
         self.phase_age = 0.0;
         sound::play(Sfx::Select);
+        if let Some(rig) = crate::harness::param("tlrig").filter(|_| crate::harness::testing()) {
+            self.rig(rig);
+        }
+    }
+
+    /// Test hook (`?seed=…&tlrig=n`, the browser check only): a set deal
+    /// for the pictures of the play conveniences. 1: BIT has led 3-4-5 and
+    /// the player holds 4-5-6-7 (tap to complete); 2: BIT has led a 2 and the
+    /// player holds four 9s (the bomb hint); 3: the player leads a 2 and two
+    /// aces nobody beats, so the others are cóng (the end-of-hand reveal).
+    fn rig(&mut self, rig: u32) {
+        let set = |s: &str| CardSet::parse(s).unwrap_or(CardSet::EMPTY);
+        let (hands, starter, lead) = match rig {
+            1 => (["4h 5d 6c 7c 9s Jd Qd Kh 2c 10s 8d 3d 3c", "3h 5s 6h 7s 8c 9d 10h Js Qc Kd 4c 6d Ah", "4d 5h 6s 7d 8h 9h 10d Jc Qh Ks 2d Ac As", "3s 4s 5c 8s 9c 10c Jh Qs Kc Ad 2s 2h 7h"], 3, "3s 4s 5c"),
+            2 => (["9s 9h 9d 9c 4s 6d 8h Jd Qc Kh 3d 5c 7s", "3h 5s 6h 7c 8c 10d 10h Js Qd Kd 4c 6c Ah", "4d 5h 6s 7d 8d 2c 10s Jc Qh Ks 2d Ac As", "2h 3s 4h 5d 7h 8s 10c Jh Qs Kc Ad 2s 3c"], 3, "2h"),
+            _ => (["Ad Ah 2h", "3s 4c 5d 6h 7s 8c 9d 10h Js Qc Kd 3h 5s", "3c 4d 5h 6s 7c 8d 9h 10s Jc Qd Kh 4h 6c", "3d 4s 5c 6d 7h 8s 9c 10d Jh Qs Ks 7d 9s"], 0, ""),
+        };
+        self.table = Table::new(hands.map(set), Some(starter), Rules::PRACTICE);
+        if !lead.is_empty() {
+            let _ = self.table.apply(starter, Move::Play(set(lead)));
+            self.pile.push(Played { cards: set(lead).iter().map(|c| (c, self.geo().fan[starter as usize])).collect(), seat: starter, age: FLY });
+        }
     }
 
     fn rooms_input(&mut self, input: &Input) {
@@ -1888,7 +1910,18 @@ impl ArcadeGame for TienLen {
             let (x, y) = frac(r.center());
             let _ = write!(out, "{}[{x:.4},{y:.4}]", if i > 0 { "," } else { "" });
         }
-        let _ = write!(out, "],\"room\":{},\"place\":{}}}", self.room, self.table.place(0).unwrap_or(0));
+        let glow = self.bomb_glow.map_or(0, |b| b.1.len());
+        let cong = self.table.cong.iter().filter(|&&c| c).count();
+        let _ = write!(
+            out,
+            "],\"room\":{},\"place\":{},\"glow\":{glow},\"out\":{},\"fast\":{},\"cong\":{cong},\"tally\":{},\"legal_sel\":{}}}",
+            self.room,
+            self.table.place(0).unwrap_or(0),
+            self.player_out(),
+            self.fast,
+            self.tally_hands,
+            !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok()
+        );
     }
 }
 

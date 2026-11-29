@@ -76,7 +76,65 @@ async function move(d, i, st) {
   await d.point(x, y, 1);
 }
 
+// The play conveniences, from set deals (?tlrig=n, test only; see `rig` in
+// src/games/tien_len.rs): tap to complete a straight, the bomb hint on a 2,
+// and the end-of-hand reveal with every hand face up and cóng players.
+async function extra({ d, viewport, check, shot, open }) {
+  const ready = async (test, frames = 900) => {
+    for (let i = 0; i < frames; i++) {
+      const p = probe(await d.state());
+      if (p && p.phase === "rooms") await d.point(p.rooms[0][0], p.rooms[0][1], 1);
+      else if (p && test(p)) return p;
+      else await d.frames(1);
+    }
+    return probe(await d.state());
+  };
+  const cardAt = (p, name) => p.cards.find((c) => c.card === name);
+  const picked = (p) => p.cards.filter((c) => c.sel).map((c) => c.card).sort().join(" ");
+
+  // 1. BIT led 3-4-5; one tap on the 5 picks 4-5-6.
+  await open({ tlrig: 1 });
+  let p = await ready((x) => x.phase === "play" && x.ready);
+  const five = p && cardAt(p, "5d");
+  if (five) await d.point(five.x, five.y, 1);
+  await d.frames(3);
+  p = probe(await d.state());
+  check("tap to complete: one tap on the 5 picks the straight 4-5-6 that beats 3-4-5", p && picked(p) === "4h 5d 6c" && p.legal_sel, p ? picked(p) : "no probe");
+  await shot("tap-complete", "tap to complete: one tap on the 5 picked 4-5-6 to beat 3-4-5");
+  if (p) await d.point(p.cards.find((c) => c.card === "6c").x, p.cards.find((c) => c.card === "6c").y, 1);
+  await d.frames(2);
+  p = probe(await d.state());
+  check("tapped again, the next play holding the card (5-6-7)", p && picked(p) === "5d 6c 7c", p ? picked(p) : "no probe");
+
+  // 2. BIT led the 2 of hearts; the four 9s glow; a tap on one picks all four.
+  await open({ tlrig: 2 });
+  p = await ready((x) => x.phase === "play" && x.ready && x.glow > 0, 300);
+  check("a bomb that chops the 2 glows", p && p.glow === 4, p ? `glow ${p.glow}` : "no probe");
+  await shot("bomb-hint", "bomb suggestion: a 2 on the table, the four 9s glow");
+  const nine = p && cardAt(p, "9d");
+  if (nine) await d.point(nine.x, nine.y, 1);
+  await d.frames(2);
+  p = probe(await d.state());
+  check("a tap on any card of the bomb picks the whole bomb", p && picked(p) === "9c 9d 9h 9s" && p.legal_sel, p ? picked(p) : "no probe");
+
+  // 3. The player goes out on a 2 and two aces: the others are cóng, the
+  // hand ends, every hand is shown with the settlement.
+  await open({ tlrig: 3 });
+  p = await ready((x) => x.phase === "over", 1500);
+  await d.frames(20);
+  p = probe(await d.state());
+  check("the hand is played to its end and revealed (1st, three cóng)", p && p.phase === "over" && p.place === 1 && p.cong === 3, p ? `phase ${p.phase}, place ${p.place}, cóng ${p.cong}` : "no probe");
+  await shot("reveal", "end of the hand: every hand face up, places, chops, left-overs, cóng (offline, units)");
+  const st = await d.state();
+  check("the run waits on the reveal until CONTINUE", st.status === "running", st.status);
+  if (p) await d.point(p.play[0], p.play[1], 1);
+  await d.frames(4);
+  check("CONTINUE ends the run (won)", (await d.state()).status === "won", (await d.state()).status);
+  void viewport;
+}
+
 module.exports = {
+  extra,
   score: { frames: 900, step: move },
   endings: [{ expect: "lost", frames: 2400, step: move }],
   unreached: "a win depends on the deal (seed 1 ends in 3rd place for the hint player); covered by the unit tests going_out_first_wins_and_last_loses and a_full_hand_ends_with_a_ranking_and_the_place_scores",

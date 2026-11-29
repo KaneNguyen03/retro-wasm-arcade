@@ -679,6 +679,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           }
         }
       }
+      // A game's own extra steps (plays/<id>.js `extra`), at every size.
+      if (play.extra) {
+        await play.extra({ d, viewport, check, shot, note, open: (extra) => d.open(baseUrl, query({ game: game.id, ...extra })) });
+      }
       if (!viewport.touch && play.unreached) {
         note(`not played in the browser: ${play.unreached}`);
       }

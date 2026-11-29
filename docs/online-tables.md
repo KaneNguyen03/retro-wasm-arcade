@@ -258,6 +258,46 @@ everyone and locked from START to the end of the hand:
   board, and with `TABLE_STAKES = "on"` stakes keep the room's tier caps
   (`ROOMS`), whatever the practice amounts say.
 
+### Rule options (private Tiến lên rooms)
+
+The host also picks the Tiến lên rule options for the next hand
+(`docs/cards.md`, "Host rule options"): về 3 bích doubling, cóng, bombs in
+left-overs, no finish on 2s, the one-colour outright win, and the payout (by
+place, nhất ăn tất, by cards left).
+
+- **The message:** `{"t":"rules","rules":bits}`, `bits` being
+  `Rules::bits` of the rules crate (`RULES` in `server/src/tables/rules.ts`):
+  an integer 0 to 95; anything else is `bad_input`. Host only, private
+  Tiến lên rooms only (a Poker room answers `bad_input`, a public table
+  `not_host`); refused (`not_now`) during a hand, once START was pressed,
+  or when it changes nothing; it shares the 40 changes a hand with seat
+  changes (each is one storage write).
+- **Locked at the deal:** the hand stores its options (`hand.rules`) and is
+  replayed with them after an eviction; a change waits for the next hand.
+  Public tables always deal `Rules::default()`. A hand stored before the
+  options existed replays with what the rules did then (`LEGACY_RULES`).
+- **Shown to everyone:** every state carries `rules` (the hand's while it is
+  dealt and its results show, otherwise the next hand's). The waiting room
+  has a line of them and a RULES button opening the sheet; the results have
+  RULES too (the host may change them between hands); only the host's taps
+  send anything.
+- **Settled on the server:** the units are the rules crate's own
+  `settlement` (computed in the wasm, never by the page); with
+  `TABLE_STAKES = "on"` the coins follow from them through `payouts`
+  exactly as before (the room's tier caps, hold, pair and daily caps), so a
+  bigger settlement mode cannot move more than the stake held.
+
+### The end of a hand and the session scoreboard
+
+Once a Tiến lên hand is over (and only then: no state before it carries
+another seat's cards), `result` adds `hands` (every seat's cards left, as
+masks) and `breakdown` (`places`, `chops`, `leftovers` per seat, `cong`,
+`stuck`, `doubled`). The page shows the cards face up at each seat and the
+breakdown on a sheet. `tally` is the session scoreboard: per player (a
+person by account, a bot by name; names and units only, never an account)
+the units summed over this table's hands, at most 8 lines (those still
+seated kept first), in storage with the table and forgotten when it closes.
+
 On the page (Tiến lên): under each other seat, the host sees `+ BOT` (an
 empty seat), or the bot's level (tap for the next) and `X`, or `REMOVE` (a
 person). Poker: one row per other seat in the middle of the table, `+ BOT`
@@ -295,6 +335,7 @@ CORS). A second connection for the same account closes the first (code
 | `{"t":"start"}` | the host of a private room, while waiting, with two or more at the table |
 | `{"t":"practice","points":n}` or `{"t":"practice","chips":c,"blind":b}` | the host of a private room, between hands: practice amounts; see "Practice amounts" |
 | `{"t":"seat","seat":s,"bot":-1..2}` | the host of a private room, between hands: a bot of that level on seat `s`, or none (-1); see "Host bot controls" |
+| `{"t":"rules","rules":0..95}` | the host of a private Tiến lên room, between hands: the rule options; see "Rule options" |
 | `{"t":"again"}` | after a hand: play again (also sits you down again if your seat was given up) |
 | `{"t":"auto","on":true\|false}` | Tiến lên: auto-finish on or off for this connection (kept with the socket, never in storage: no write; the page sends its setting when it differs from `autoFinish`) |
 | `{"t":"react","id":0..7}` | a preset reaction: four drawn emotes, four short phrases. No free text: nothing to moderate |
@@ -321,16 +362,21 @@ retry these.
   view: `table`, `kind` (public or private), `room`, `code`, `link`,
   `phase` (waiting, playing, results), `you` (your seat or -1), `waiting`,
   `host`, `autoFinish` (your seat's auto-finish), `practice` (`points` per
-  unit; Poker states carry `chips` and `blind` instead), `startsIn` (ms), `seats` (kind human/bot/empty, name, connected,
+  unit; Poker states carry `chips` and `blind` instead), `rules` (Tiến lên
+  rule options, `Rules::bits`), `tally` (the session scoreboard: name,
+  units, seat or -1), `startsIn` (ms), `seats` (kind human/bot/empty, name, connected,
   away, cards, staked, host, ready, level: a bot's level or -1), `hand` (n, ply, turn, turnLeft, turnTotal,
   trick, passed, finish, mustInclude, played, **mine**, auto: true only in
-  the mover's own state while the server is about to finish their hand),
+  the mover's own state while the server is about to finish their hand;
+  cong, stuck: seats already sent to the bottom),
   `last` (the move just made: seat, move, chop, round won by, finished
   place, whether a bot made it, `auto` for an auto-finish play), `result` (units per seat, coins per seat or null, finish order,
-  outright win, aborted), `stake` (on, unit, hold, your stake, why none).
+  outright win, aborted; Tiến lên, once the hand is over: `hands`, every
+  seat's cards left, and `breakdown`), `stake` (on, unit, hold, your stake, why none).
 - `{"t":"refused","reason":…}`: `not_your_turn`, `not_in_hand`,
   `not_a_combination`, `must_include_lowest`, `does_not_beat`,
-  `cannot_pass_lead`, `stale`, `bad_input`, `not_host`, `too_soon`, …
+  `cannot_pass_lead`, `no_finish_on_twos`, `stale`, `bad_input`,
+  `not_host`, `too_soon`, …
   Nothing changed; a fresh state follows.
 - `{"t":"react","seat":s,"id":k}` to everyone.
 
