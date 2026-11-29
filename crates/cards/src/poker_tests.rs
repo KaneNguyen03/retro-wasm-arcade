@@ -123,8 +123,9 @@ fn a_betting_round_allows_one_bet_and_three_raises() {
 #[test]
 fn every_hand_ends_within_a_bounded_number_of_moves() {
     // The online tables pay storage writes per move: whatever the stacks, a
-    // hand of n seats takes at most 4 rounds x (4 bets + 1) x n moves, even
-    // when every player keeps raising the minimum.
+    // hand of n seats takes at most 4 rounds x (4 bets + 1) x n moves, plus
+    // n x n for short all ins (one per seat a hand), even when every player
+    // keeps raising the minimum or going all in.
     let mut rng = Rng::new(77);
     for seed in 0..3000 {
         let n = 2 + rng.below(5);
@@ -134,10 +135,34 @@ fn every_hand_ends_within_a_bounded_number_of_moves() {
         while !t.is_over() {
             let seat = t.turn;
             let v = t.view(seat);
-            let mv = if v.can_raise && rng.below(4) != 0 { Move::RaiseTo(v.min_raise.min(v.max_raise)) } else if v.to_call > 0 { Move::Call } else { Move::Check };
+            let mv = if v.can_raise && rng.below(4) != 0 {
+                // Mostly the minimum, sometimes everything (often a short all in).
+                Move::RaiseTo(if rng.below(5) == 0 { v.max_raise } else { v.min_raise.min(v.max_raise) })
+            } else if v.to_call > 0 { Move::Call } else { Move::Check };
             t.apply(seat, mv).unwrap();
             moves += 1;
         }
-        assert!(moves <= 4 * 5 * n, "seed {seed}: {moves} moves at {n} seats");
+        // Plus each seat's one short all in a hand, each answered by the others.
+        assert!(moves <= 4 * 5 * n + n * n, "seed {seed}: {moves} moves at {n} seats");
     }
+}
+
+#[test]
+fn a_short_all_in_does_not_use_up_a_bet_of_the_cap() {
+    // The re-check's case: big blind 20, four seats. Seat 3 (125 chips) calls,
+    // seat 0 raises to 60, seat 1 makes a full raise to 120, the big blind
+    // folds, seat 3 goes all in for 125 (5 more: short). Seat 1's full raise
+    // reopened raising for seat 0, and the short all in must not take it away.
+    let mut t = Table::deal(1, &[1000, 1000, 1000, 125], 0, 20).unwrap();
+    assert_eq!(t.turn, 3);
+    t.apply(3, Move::Call).unwrap();
+    t.apply(0, Move::RaiseTo(60)).unwrap();
+    t.apply(1, Move::RaiseTo(120)).unwrap();
+    t.apply(2, Move::Fold).unwrap();
+    t.apply(3, Move::RaiseTo(125)).unwrap();
+    assert_eq!(t.bets_made, 3, "the blind, 60 and 120; not the short 125");
+    assert!(t.can_raise(0));
+    t.apply(0, Move::RaiseTo(200)).unwrap();
+    // That was the fourth full bet: now only calls.
+    assert!(!t.can_raise(1));
 }

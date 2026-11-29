@@ -9,10 +9,10 @@ use crate::card::shuffled_deck;
 /// for the next hand and settlement arithmetic cannot overflow.
 pub const MAX_STACK: u32 = 60_000;
 
-/// Bets in one betting round: one bet and three raises (before the flop the
-/// big blind is the bet). After that, only fold, check or call. Bounds the
-/// moves in a hand (a cost the online tables pay in storage writes) whatever
-/// the stacks.
+/// Full bets in one betting round: one bet and three raises (before the flop
+/// the big blind is the bet); a short all in does not count. After that, only
+/// fold, check or call. Bounds the moves in a hand (a cost the online tables
+/// pay in storage writes) whatever the stacks.
 pub const MAX_BETS_PER_ROUND: u8 = 4;
 
 #[cfg(test)]
@@ -287,8 +287,10 @@ impl Game for Table {
             Move::RaiseTo(amount) => {
                 let raise = amount - self.current;
                 self.pay(seat, amount - self.bets[i]);
-                if raise >= self.last_raise { self.last_raise = raise; }
-                self.bets_made += 1;
+                // Only a full raise takes one of the round's bets: a short all in
+                // neither reopens raising nor uses up the cap (each seat can go
+                // all in once a hand, so the moves stay bounded).
+                if raise >= self.last_raise { self.last_raise = raise; self.bets_made += 1; }
                 self.current = amount;
             }
         }

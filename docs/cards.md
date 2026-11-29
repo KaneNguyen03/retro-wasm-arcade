@@ -250,9 +250,10 @@ tables use the same crate through `crates/cards-wasm`.
   the cumulative increase a previously acting seat faces reaches a full
   raise. No raising into an uncontested side pot. **At most one bet and
   three raises a betting round** (`MAX_BETS_PER_ROUND` = 4; before the flop
-  the big blind is the bet): after that only fold, check or call, all in
-  included. This bounds a hand of n seats to 4 x 5 x n moves whatever the
-  stacks (property test `every_hand_ends_within_a_bounded_number_of_moves`),
+  the big blind is the bet; a short all in does not count): after that only
+  fold, check or call, all in included. This bounds a hand of n seats to
+  4 x 5 x n moves, plus n x n for short all ins (one per seat a hand),
+  whatever the stacks (property test `every_hand_ends_within_a_bounded_number_of_moves`),
   which bounds what a hand costs the online tables in storage writes
   (security review H1). All-in hands run out the remaining board
   automatically when no further decision is possible.

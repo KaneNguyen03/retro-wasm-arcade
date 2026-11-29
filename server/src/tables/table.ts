@@ -256,12 +256,14 @@ export class CardTable extends DurableObject<Env> {
 
   /** Writes the state, only when it changed: storage writes are the free plan's scarcest resource. */
   private async save(): Promise<void> {
-    const text = JSON.stringify(this.state);
+    // The hand's write counter rides along with real saves but never causes
+    // one: it is left out of the comparison (code re-check C).
+    const text = JSON.stringify(this.state, (k, v) => (k === "writes" ? undefined : v));
     if (text === this.lastSaved) return;
     this.countWrite();
     await this.ctx.storage.put("state", this.state);
     this.writes += 1;
-    this.lastSaved = JSON.stringify(this.state);
+    this.lastSaved = text;
   }
 
   /** One storage write, charged to the hand in play (see `chargeWrites`). */
@@ -620,8 +622,12 @@ export class CardTable extends DurableObject<Env> {
     return this.exclusive(async () => {
       await this.tick();
       // Only alarms that found nothing to do count for the safety net: the
-      // 1.5 s turns of away or offline players are real moves.
-      if (!this.lastTickMoved) {
+      // 1.5 s turns of away or offline players are real moves. Nor do alarms
+      // that ran early (an alarm kept from an earlier deadline, see
+      // `schedule`, finds the next one still ahead): a loop is an alarm that
+      // keeps finding something due now and doing nothing about it.
+      const early = this.nextDue !== null && this.nextDue > Date.now() + MIN_ALARM_MS;
+      if (!this.lastTickMoved && !early) {
         const minute = Math.floor(Date.now() / 60_000);
         if (this.alarmRuns.minute !== minute) this.alarmRuns = { minute, n: 0 };
         this.alarmRuns.n += 1;
@@ -1109,6 +1115,7 @@ export class CardTable extends DurableObject<Env> {
     }
     // Alarms run on the real clock; tests move `clockSkew` and run the alarm
     // themselves. An unchanged alarm is not set again (it is a storage write).
+    this.nextDue = next === null ? null : (next as number) - this.clockSkew;
     let when = next === null ? null : Math.max((next as number) - this.clockSkew, Date.now() + MIN_ALARM_MS);
     // A safety net against any loop: past ALARMS_PER_MINUTE runs in a minute,
     // the next alarm waits a minute.
@@ -1151,6 +1158,8 @@ export class CardTable extends DurableObject<Env> {
   };
   /** Alarm runs this minute that made no move, for the safety net in schedule(). */
   alarmRuns = { minute: 0, n: 0 };
+  /** When (real clock) the next thing is due, as `schedule` last worked it out. */
+  private nextDue: number | null = null;
   private lastTickMoved = false;
 
   /** An alarm a little after a timer-driven bot move, in case the object is evicted before it. */
