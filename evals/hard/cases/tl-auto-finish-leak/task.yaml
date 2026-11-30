@@ -29,6 +29,12 @@ fail_to_pass:
   - rust the_same_view_gets_the_same_answer_whatever_the_others_hold
   - rust dealing_the_unseen_cards_differently_never_changes_the_answer
 pass_to_pass_file: pass_to_pass.txt
+# Existing tests the bug itself turns red on the starting tree (verify.sh
+# --full): the server's end-to-end auto-finish tests expect one auto-finish
+# play per finish, and the run-out fires several in a row. Which of the two
+# fails varies from run to run. Not graded; a hint to both arms alike.
+red_on_start:
+  - vitest auto-finish (Tiến lên) 
 tags:
   - historical
   - tien_len

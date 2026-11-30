@@ -70,7 +70,7 @@ for id in "${cases[@]}"; do
   task="$case/task.yaml"
   start=$SECONDS
   mapfile -t f2p < <(yaml_list "$task" fail_to_pass)
-  a="-"; b="-"; red="-"; c="-"; d="-"; leak="-"; note=""
+  a="-"; b="-"; red="-"; c="-"; d="-"; leak="-"; note=""; expected_red=0
   w="$scratch/$id"
   rm -rf "$w"; mkdir -p "$w"
 
@@ -107,14 +107,20 @@ for id in "${cases[@]}"; do
         b="$n/${#f2p[@]}"
         # Red on the starting tree without being a hidden fail_to_pass test:
         # an existing test that gives the bug away.
-        red="$(awk -F '\t' '$2 != "ok" { print $1 }' "$w/start.tsv" | grep -vxF -f <(printf '%s\n' "${f2p[@]}") | wc -l | tr -d ' ')"
+        # Less the ones task.yaml says the bug itself turns red (red_on_start,
+        # by prefix): reported in the note column, not counted.
+        mapfile -t known < <(yaml_list "$task" red_on_start)
+        unexpected() { awk -F '\t' '$2 != "ok" { print $1 }' "$w/start.tsv" | grep -vxF -f <(printf '%s\n' "${f2p[@]}") |
+          { if [ ${#known[@]} -gt 0 ]; then grep -vF -f <(printf '%s\n' "${known[@]}"); else cat; fi; }; }
+        red="$(unexpected | wc -l | tr -d ' ')"
+        expected_red="$(awk -F '\t' '$2 != "ok" { print $1 }' "$w/start.tsv" | { if [ ${#known[@]} -gt 0 ]; then grep -F -f <(printf '%s\n' "${known[@]}"); fi; } | wc -l | tr -d ' ')"
         n=0; for t in "${p2p[@]}" "${f2p[@]}"; do [ "$(status_of "$w/gold.tsv" "$t")" = ok ] && n=$((n + 1)); done
         c="$n/$(( ${#p2p[@]} + ${#f2p[@]} ))"
         [ "$start_status" -eq 1 ] || note="${note:+$note; }grade.sh on the starting tree exited $start_status, not 1"
         [ "$gold_status" -eq 0 ] || note="${note:+$note; }grade.sh on the fixed tree exited $gold_status, not 0"
         [ "${#p2p[@]}" -gt 0 ] || note="${note:+$note; }no pass_to_pass tests"
         [ "$a" = "${#p2p[@]}/${#p2p[@]}" ] && [ "$b" = "${#f2p[@]}/${#f2p[@]}" ] && [ "${#f2p[@]}" -gt 0 ] || note="${note:+$note; }test lists"
-        [ "$red" = 0 ] || note="${note:+$note; }$red existing test(s) red on the starting tree: $(awk -F '\t' '$2 != "ok" { print $1 }' "$w/start.tsv" | grep -vxF -f <(printf '%s\n' "${f2p[@]}") | head -5 | tr '\n' ';')"
+        [ "$red" = 0 ] || note="${note:+$note; }$red existing test(s) red on the starting tree: $(unexpected | head -5 | tr '\n' ';')"
       fi
     fi
     [ "$d" = yes ] || note="${note:+$note; }the fixed tree is not base_commit"
@@ -122,6 +128,7 @@ for id in "${cases[@]}"; do
   fi
 
   result="OK"
+  [ "${expected_red:-0}" -gt 0 ] 2>/dev/null && result="OK ($expected_red listed in red_on_start)"
   if [ -n "$note" ]; then result="BROKEN ($note)"; failed=$((failed + 1)); fi
   [ "$full" -eq 0 ] || [ ! -s "$w/start.tsv" ] || red="$red/$(wc -l < "$w/start.tsv" | tr -d ' ')"
   printf '%-27s %-10s %-9s %-7s %-10s %-9s %-5s %5s  %s\n' "$id" "$a" "$b" "$red" "$c" "$d" "$leak" "$((SECONDS - start))" "$result"
