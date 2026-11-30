@@ -45,9 +45,28 @@ pub enum Sfx {
     Lose,
     /// A soft heartbeat: suspense while cards are still to come.
     Beat,
+    /// A card dealt onto the felt.
+    CardDeal,
+    /// Cards played onto the pile: one slap per card, 1 to `SLAPS`.
+    Slap(u8),
+    /// A knuckle on the table: a pass or a check.
+    Knock,
+    /// Chips pushed out: one click per chip, 1 to `CHIPS`.
+    Chips(u8),
+    /// A hand folded away.
+    Fold,
+    /// A card turned over.
+    Flip,
+    /// A move the rules refuse.
+    Invalid,
 }
 
-const ALL: [Sfx; 11] = [
+/// Most cards one `Sfx::Slap` sounds.
+pub const SLAPS: u8 = 5;
+/// Most clicks one `Sfx::Chips` sounds.
+pub const CHIPS: u8 = 6;
+
+const ALL: [Sfx; 27] = [
     Sfx::Move,
     Sfx::Select,
     Sfx::Back,
@@ -59,6 +78,22 @@ const ALL: [Sfx; 11] = [
     Sfx::Win,
     Sfx::Lose,
     Sfx::Beat,
+    Sfx::CardDeal,
+    Sfx::Slap(1),
+    Sfx::Slap(2),
+    Sfx::Slap(3),
+    Sfx::Slap(4),
+    Sfx::Slap(5),
+    Sfx::Knock,
+    Sfx::Chips(1),
+    Sfx::Chips(2),
+    Sfx::Chips(3),
+    Sfx::Chips(4),
+    Sfx::Chips(5),
+    Sfx::Chips(6),
+    Sfx::Fold,
+    Sfx::Flip,
+    Sfx::Invalid,
 ];
 /// Clip id of the music loop; effects use their index in `ALL`.
 const MUSIC: u32 = ALL.len() as u32;
@@ -349,7 +384,69 @@ fn effect(sfx: Sfx) -> Vec<f32> {
             tones.push(Tone::new(Triangle, note(-20), note(-27), 0.54, 0.6, 0.35).curve(1.0));
             render(1.2, 4000.0, &tones)
         }
+        Sfx::CardDeal | Sfx::Slap(_) | Sfx::Knock | Sfx::Chips(_) | Sfx::Fold | Sfx::Flip | Sfx::Invalid => card_effect(sfx),
     }
+}
+
+/// Synthesises one card-table effect.
+fn card_effect(sfx: Sfx) -> Vec<f32> {
+    card_recipe(sfx).map_or_else(Vec::new, |(len, cutoff, tones)| render(len, cutoff, &tones))
+}
+
+/// One tone of a card sound: wave, start and end Hz, start and length in
+/// seconds, volume, attack in seconds and envelope curve.
+type Part = (Wave, f32, f32, f32, f32, f32, f32, f32);
+
+/// The card-table effects as tones: a clip length, a low-pass and the
+/// tones. Kept apart from `effect` so a test can check each recipe.
+///
+/// Each recipe is a list of parts played `count` times in turn; every pass
+/// through the list starts `gap` seconds later and `fall` quieter.
+fn card_recipe(sfx: Sfx) -> Option<(f32, f32, Vec<Tone>)> {
+    use Wave::*;
+    let (parts, cutoff, count, gap, fall): (&[Part], f32, u8, f32, f32) = match sfx {
+        Sfx::CardDeal => (&[(Noise, 5200.0, 2600.0, 0.0, 0.03, 0.2, 0.002, 2.0)], 7000.0, 1, 0.0, 0.0),
+        Sfx::Slap(n) => (
+            &[(Noise, 3200.0, 1300.0, 0.0, 0.05, 0.3, 0.002, 2.2), (Sine, 160.0, 90.0, 0.0, 0.07, 0.14, 0.004, 1.8)],
+            5000.0,
+            2 * n.clamp(1, SLAPS),
+            0.035,
+            0.07,
+        ),
+        Sfx::Knock => (
+            &[(Sine, 210.0, 150.0, 0.0, 0.08, 0.22, 0.003, 2.0), (Sine, 180.0, 140.0, 0.07, 0.06, 0.14, 0.003, 2.0)],
+            2500.0,
+            2,
+            0.0,
+            0.0,
+        ),
+        Sfx::Chips(n) => (
+            &[(Triangle, 4100.0, 4100.0, 0.0, 0.014, 0.26, 0.001, 2.4), (Triangle, 3300.0, 3300.0, 0.028, 0.014, 0.25, 0.001, 2.4)],
+            9000.0,
+            n.clamp(1, CHIPS),
+            0.056,
+            0.12,
+        ),
+        Sfx::Fold => (
+            &[(Triangle, 240.0, 110.0, 0.0, 0.12, 0.2, 0.004, 1.8), (Noise, 1800.0, 900.0, 0.0, 0.05, 0.06, 0.002, 1.6)],
+            2200.0,
+            2,
+            0.0,
+            0.0,
+        ),
+        Sfx::Flip => (&[(Noise, 3000.0, 2400.0, 0.0, 0.02, 0.16, 0.002, 2.0)], 6000.0, 1, 0.0, 0.0),
+        Sfx::Invalid => (&[(Pulse(0.5), 200.0, 170.0, 0.0, 0.08, 0.12, 0.004, 1.4)], 1500.0, 1, 0.0, 0.0),
+        _ => return None,
+    };
+    let tones: Vec<Tone> = (0..count as usize)
+        .map(|i| {
+            let (wave, from, to, start, len, volume, attack, curve) = parts[i % parts.len()];
+            let pass = (i / parts.len()) as f32;
+            Tone::new(wave, from, to, start + pass * gap, len, volume * (1.0 - fall * pass)).attack(attack).curve(curve)
+        })
+        .collect();
+    let end = tones.iter().fold(0.0f32, |e, t| e.max(t.start + t.len));
+    Some((end + 0.02, cutoff, tones))
 }
 
 /// Beats per minute of the music loop.
@@ -458,7 +555,7 @@ mod js {
     /// `web/arcade_audio.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_audio_crate_version() -> u32 {
-        1
+        2
     }
 
     #[link(wasm_import_module = "env")]
@@ -467,6 +564,7 @@ mod js {
         pub fn arcade_audio_play(id: u32, volume: f32, rate: f32);
         pub fn arcade_audio_setting(effects: u32, music: u32, music_id: u32);
         pub fn arcade_audio_unlocked() -> u32;
+        pub fn arcade_audio_hush(on: u32);
     }
 }
 
@@ -478,6 +576,12 @@ thread_local! {
     static PLAYED: Cell<u32> = const { Cell::new(0) };
     /// The music loop while it is being built, `None` once it is loaded.
     static MUSIC_BUILD: RefCell<Option<MusicBuild>> = RefCell::new(Some(MusicBuild::default()));
+    /// Frames left before the music comes back up (see `hush_music`), and
+    /// whether it is down now.
+    static HUSH: Cell<u8> = const { Cell::new(0) };
+    static HUSHED: Cell<bool> = const { Cell::new(false) };
+    /// State of the generator that varies the rate of card sounds.
+    static JITTER: Cell<u32> = const { Cell::new(0x2545_f491) };
 }
 
 /// Shortest gap between two plays of the same effect, in seconds.
@@ -523,6 +627,14 @@ fn unlocked() -> bool {
 /// Call once a frame: once audio is unlocked and music is wanted, builds
 /// the music loop one bar a frame and hands it to the page when complete.
 pub fn update() {
+    let hushed = HUSH.with(|h| h.replace(h.get().saturating_sub(1))) > 0;
+    if HUSHED.with(|h| h.replace(hushed)) != hushed {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: a plain number only.
+        unsafe {
+            js::arcade_audio_hush(hushed as u32)
+        }
+    }
     if setting() != Setting::All || !unlocked() {
         return;
     }
@@ -592,6 +704,35 @@ pub fn play_with(sfx: Sfx, volume: f32, pitch: f32) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = (volume, pitch);
+}
+
+/// Plays a card-table effect at `volume`, its rate moved by up to 4% each
+/// time, so a run of the same sound does not repeat exactly.
+pub fn play_card(sfx: Sfx, volume: f32) {
+    let k = JITTER.with(|j| {
+        let mut n = Noise(j.get());
+        let k = n.next();
+        j.set(n.0);
+        k
+    });
+    play_with(sfx, volume, 1.0 + 0.04 * k);
+}
+
+/// Cards landing on the pile: one slap for each, up to `SLAPS`.
+pub fn slap(cards: usize, volume: f32) {
+    play_card(Sfx::Slap(cards.clamp(1, SLAPS as usize) as u8), volume);
+}
+
+/// Chips pushed out: `count` clicks, 1 to `CHIPS`.
+pub fn chips(count: u32, volume: f32) {
+    play_card(Sfx::Chips(count.clamp(1, CHIPS as u32) as u8), volume);
+}
+
+/// Keeps the music down while a card table is on screen. Call it every
+/// frame the table is drawn; the music comes back two frames after the
+/// calls stop.
+pub fn hush_music() {
+    HUSH.with(|h| h.set(2));
 }
 
 /// Effects asked for so far (after the rate limit), for tests.
@@ -679,5 +820,78 @@ mod tests {
             play(Sfx::Score);
         }
         assert_eq!(played(), before + 1);
+    }
+
+    /// Tones from the open-source card games studied for the card rooms, as
+    /// (start Hz, end Hz, seconds): newHoldem's soundFx, DeskPark's sound,
+    /// taiwan-big-two-ai's audio and pokerth-web-client's sounds. Ours must
+    /// differ from each by more than 10% in at least one of the three.
+    const STUDIED: &[(f32, f32, f32)] = &[
+        (145.0, 52.0, 0.055), (160.0, 58.0, 0.055), (128.0, 46.0, 0.055), (118.0, 40.0, 0.055),
+        (165.0, 58.0, 0.055), (180.0, 68.0, 0.055), (190.0, 75.0, 0.09), (112.0, 38.0, 0.11),
+        (587.33, 587.33, 0.22), (1650.0, 1650.0, 0.06), (2150.0, 2150.0, 0.06), (1420.0, 1420.0, 0.06),
+        (1950.0, 1950.0, 0.06), (4180.0, 3720.0, 0.042), (3480.0, 3097.0, 0.05), (2740.0, 2439.0, 0.06),
+        (2080.0, 1851.0, 0.072), (1580.0, 1406.0, 0.088), (6390.0, 5879.0, 0.03), (5340.0, 4913.0, 0.036),
+        (4220.0, 3882.0, 0.043), (3260.0, 2999.0, 0.052), (2490.0, 2291.0, 0.063), (225.0, 96.0, 0.042),
+        (188.0, 78.0, 0.05), (152.0, 62.0, 0.06), (120.0, 46.0, 0.072), (94.0, 36.0, 0.088),
+        (4600.0, 4600.0, 0.019), (3900.0, 3900.0, 0.019), (3200.0, 3200.0, 0.019), (2550.0, 2550.0, 0.019),
+        (2050.0, 2050.0, 0.019), (1500.0, 1500.0, 0.032), (1820.0, 1820.0, 0.032), (2140.0, 2140.0, 0.032),
+        (2460.0, 2460.0, 0.032), (2780.0, 2780.0, 0.032), (920.0, 340.0, 0.14), (4800.0, 4800.0, 0.07),
+        (880.0, 880.0, 0.15), (1174.66, 1174.66, 0.15), (523.25, 523.25, 0.24), (659.25, 659.25, 0.24),
+        (783.99, 783.99, 0.24), (2800.0, 2800.0, 0.07), (520.0, 380.0, 0.08), (900.0, 900.0, 0.04),
+        (3600.0, 3600.0, 0.05), (330.0, 260.0, 0.12), (880.0, 880.0, 0.16), (1320.0, 1320.0, 0.22),
+        (2200.0, 2200.0, 0.05), (2900.0, 2900.0, 0.05), (140.0, 50.0, 0.45), (400.0, 400.0, 0.3),
+        (800.0, 800.0, 0.05), (400.0, 400.0, 0.1), (600.0, 600.0, 0.1), (200.0, 200.0, 0.2),
+        (400.0, 400.0, 0.2), (1200.0, 1200.0, 0.04), (520.0, 520.0, 0.08), (392.0, 392.0, 0.08),
+        (294.0, 294.0, 0.12), (440.0, 440.0, 0.06), (660.0, 660.0, 0.1), (440.0, 880.0, 0.18),
+        (880.0, 880.0, 0.07), (660.0, 660.0, 0.07), (880.0, 880.0, 0.09), (900.0, 900.0, 0.03),
+        (1397.0, 1397.0, 0.14), (660.0, 660.0, 0.08), (880.0, 880.0, 0.08), (1175.0, 1175.0, 0.16),
+        (440.0, 440.0, 0.15), (349.0, 349.0, 0.2),
+    ];
+
+    #[test]
+    fn every_card_sound_differs_from_the_studied_games_by_more_than_ten_percent() {
+        let near = |a: f32, b: f32| (a - b).abs() <= 0.1 * b;
+        let mut checked = 0;
+        for sfx in ALL {
+            let Some((_, _, tones)) = card_recipe(sfx) else { continue };
+            for t in tones {
+                checked += 1;
+                for &(from, to, len) in STUDIED {
+                    assert!(!(near(t.from, from) && near(t.to, to) && near(t.len, len)), "{sfx:?}: {} to {} Hz over {} s is within 10% of {from} to {to} Hz over {len} s", t.from, t.to, t.len);
+                }
+            }
+        }
+        assert!(checked >= 10, "only {checked} card tones checked");
+    }
+
+    #[test]
+    fn card_sounds_scale_with_the_cards_and_chips() {
+        let len = |sfx| effect(sfx).len();
+        assert!(len(Sfx::Slap(1)) < len(Sfx::Slap(SLAPS)));
+        assert!(len(Sfx::Chips(1)) < len(Sfx::Chips(CHIPS)));
+        assert!(ALL.contains(&Sfx::Slap(SLAPS)) && ALL.contains(&Sfx::Chips(CHIPS)));
+        assert!(!ALL.contains(&Sfx::Slap(SLAPS + 1)) && !ALL.contains(&Sfx::Chips(CHIPS + 1)));
+        SETTING.with(|s| s.set(Setting::All));
+        let before = played();
+        slap(13, 1.0);
+        chips(40, 1.0);
+        assert_eq!(played(), before + 2, "counts past the top play the biggest clip");
+    }
+
+    #[test]
+    fn the_music_stays_down_only_while_a_table_keeps_asking() {
+        HUSH.with(|h| h.set(0));
+        update();
+        assert!(!HUSHED.with(|h| h.get()));
+        for _ in 0..5 {
+            hush_music();
+            update();
+            assert!(HUSHED.with(|h| h.get()));
+        }
+        update();
+        assert!(HUSHED.with(|h| h.get()), "one frame without a call keeps it down");
+        update();
+        assert!(!HUSHED.with(|h| h.get()), "back up once the table is gone");
     }
 }
