@@ -17,14 +17,17 @@
 //   effects  effects are on
 //   music    the music loop is on (it plays once the context runs)
 //   playing  the music loop is playing now (built, unlocked and switched on)
+//   hushed   the music is faded down because a card table is on screen
 (function () {
   "use strict";
   // Effects at once; more are dropped. Keeps a burst from clipping.
   var MAX_VOICES = 10;
   var EFFECTS_GAIN = 0.55;
   var MUSIC_GAIN = 0.32;
+  // Seconds the music takes to fade down at a card table, or back up.
+  var HUSH_FADE = 0.15;
 
-  var status = { state: "locked", played: 0, effects: true, music: false, playing: false };
+  var status = { state: "locked", played: 0, effects: true, music: false, playing: false, hushed: false };
   var ctx = null;
   var effectsBus = null;
   var musicBus = null;
@@ -96,7 +99,7 @@
       effectsBus.gain.value = EFFECTS_GAIN;
       effectsBus.connect(ctx.destination);
       musicBus = ctx.createGain();
-      musicBus.gain.value = MUSIC_GAIN;
+      musicBus.gain.value = status.hushed ? 0 : MUSIC_GAIN;
       musicBus.connect(ctx.destination);
       ctx.onstatechange = refresh;
     }
@@ -166,6 +169,12 @@
       source.start(0);
       status.played += 1;
     };
+    importObject.env.arcade_audio_hush = function (on) {
+      status.hushed = on !== 0;
+      if (musicBus) {
+        musicBus.gain.setTargetAtTime(status.hushed ? 0 : MUSIC_GAIN, ctx.currentTime, HUSH_FADE);
+      }
+    };
     importObject.env.arcade_audio_setting = function (effects, music, id) {
       status.effects = effects !== 0;
       status.music = music !== 0;
@@ -179,5 +188,5 @@
   window.arcadeAudio = status;
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_audio_crate_version` (src/sound.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_audio", version: 1 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_audio", version: 2 });
 })();
