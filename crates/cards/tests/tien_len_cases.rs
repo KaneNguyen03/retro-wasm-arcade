@@ -55,6 +55,10 @@ fn bits(b: u32) -> Rules {
     Rules::BARE.with_bits(b).unwrap()
 }
 
+fn default_bits(b: u32) -> Rules {
+    Rules::default().with_bits(b).unwrap()
+}
+
 fn no_two_finish() -> Rules {
     Rules { no_two_finish: true, ..Rules::BARE }
 }
@@ -66,12 +70,15 @@ fn a_three_link_chop_chain_is_paid_whole_by_the_last_one_chopped() {
     let o2 = play(&mut t, 1, "4s 4h 5d 5c 6s 6h");
     assert!(o2.chop);
     assert_eq!(t.chain, Some((1, 0, 2)));
+    assert_eq!(t.chops, [0; 4]);
     let o3 = play(&mut t, 2, "9s 9h 9d 9c");
     assert!(o3.chop);
     assert_eq!(t.chain, Some((2, 1, 5)));
+    assert_eq!(t.chops, [0; 4]);
     let o4 = play(&mut t, 3, "10s 10h Js Jh Qs Qh Ks Kh");
     assert!(o4.chop);
     assert_eq!(t.chain, Some((3, 2, 9)));
+    assert_eq!(t.chops, [0; 4]);
     play(&mut t, 0, "");
     play(&mut t, 1, "");
     assert_eq!(t.chops, [0; 4]);
@@ -210,19 +217,21 @@ fn two_seat_chop_at_the_end() -> (Table, Outcome) {
 
 #[test]
 fn after_the_hand_is_over_nothing_is_offered_and_nothing_changes() {
-    let (mut t, _) = two_seat_chop_at_the_end();
-    assert_eq!(t.finish, [1, 0]);
-    assert_eq!(t.hands[0], set("5d"));
+    let dragon = "3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks As 2h";
+    let mut t = with(["5d 6d", dragon, "7c", "9c 9d"], Some(0), Rules::default());
+    assert!(t.is_over());
+    assert_eq!(t.turn, 2);
+    assert_eq!(t.hands[2], set("7c"));
     for s in 0..4 {
         assert!(t.legal_moves(s).is_empty(), "{s}");
         assert_eq!(t.auto_finish(s), None, "{s}");
         assert!(!Game::may_act(&t, s), "{s}");
     }
-    assert!(t.completions(0, card("5d")).is_empty());
-    assert_eq!(t.check(0, Move::Pass), Err(Refusal::HandOver));
-    assert_eq!(t.check(0, Move::Play(set("5d"))), Err(Refusal::HandOver));
+    assert!(t.completions(2, card("7c")).is_empty());
+    assert_eq!(t.check(2, Move::Pass), Err(Refusal::HandOver));
+    assert_eq!(t.check(2, Move::Play(set("7c"))), Err(Refusal::HandOver));
     let before = format!("{t:?}");
-    assert!(t.apply(0, Move::Play(set("5d"))).is_err());
+    assert!(t.apply(2, Move::Play(set("7c"))).is_err());
     assert_eq!(format!("{t:?}"), before);
 }
 
@@ -352,14 +361,13 @@ fn a_chop_that_empties_the_hand_makes_the_untouched_seats_cong_and_settles_the_c
 
 #[test]
 fn cong_spade_three_payout_and_bomb_leftovers_compose_to_exact_units() {
-    type Row = (u32, Option<[i32; 4]>, Option<[i32; 4]>, [i32; 4], bool);
-    let rows: [Row; 6] = [
-        (7, Some([24, -8, -8, -8]), Some([10, -2, 0, -8]), [34, -10, -8, -16], true),
-        (39, None, None, [34, -10, -8, -16], true),
-        (71, Some([44, -12, -12, -20]), None, [54, -14, -12, -28], true),
-        (6, Some([12, -4, -4, -4]), Some([5, -1, 0, -4]), [17, -5, -4, -8], false),
-        (3, None, Some([2, -2, 0, 0]), [26, -10, -8, -8], true),
-        (66, Some([22, -6, -6, -10]), Some([1, -1, 0, 0]), [23, -7, -6, -10], false),
+    let rows = [
+        (7, [24, -8, -8, -8], [10, -2, 0, -8], [34, -10, -8, -16], true),
+        (39, [24, -8, -8, -8], [10, -2, 0, -8], [34, -10, -8, -16], true),
+        (71, [44, -12, -12, -20], [10, -2, 0, -8], [54, -14, -12, -28], true),
+        (6, [12, -4, -4, -4], [5, -1, 0, -4], [17, -5, -4, -8], false),
+        (3, [24, -8, -8, -8], [2, -2, 0, 0], [26, -10, -8, -8], true),
+        (66, [22, -6, -6, -10], [1, -1, 0, 0], [23, -7, -6, -10], false),
     ];
     for (b, places, leftovers, want, doubled) in rows {
         let mut t = with(["2h 3s", "4s 5s 2c", "6s 7s 8d", "9s 9h 9d 9c Js"], Some(0), bits(b));
@@ -369,12 +377,7 @@ fn cong_spade_three_payout_and_bomb_leftovers_compose_to_exact_units() {
         assert_eq!(t.cong, [false, true, true, true], "{b}");
         assert!(t.spade_out, "{b}");
         let bd = breakdown(&t);
-        if let Some(p) = places {
-            assert_eq!(bd.places, p, "{b}");
-        }
-        if let Some(l) = leftovers {
-            assert_eq!(bd.leftovers, l, "{b}");
-        }
+        assert_eq!((bd.places, bd.leftovers, bd.chops), (places, leftovers, [0; 4]), "{b}");
         assert_eq!(bd.doubled, doubled, "{b}");
         assert_eq!(units(&t), want, "{b}");
     }
@@ -463,7 +466,7 @@ fn no_finish_on_2s_a_stuck_last_seat_pays_its_2() {
 fn no_finish_on_2s_a_stuck_seat_ends_a_two_player_hand_on_a_pass() {
     let mut t = Table::new_seated([set("4s 2h"), set("3s Ks"), EMPTY, EMPTY], [true, true, false, false], Some(1), no_two_finish());
     run(&mut t, &[(1, "3s"), (0, "4s")]);
-    let out = t.apply(1, Move::Pass).unwrap();
+    let out = play(&mut t, 1, "");
     assert_eq!(out, Outcome { chop: false, finished: None, round_won_by: Some(0), hand_over: true });
     assert!(t.stuck[0]);
     assert_eq!(t.finish, [1, 0]);
@@ -480,6 +483,7 @@ fn no_finish_on_2s_a_triple_of_2s_cannot_finish() {
     let t = with(["2s 2c 2d", "3s", "4s", "5s"], Some(0), no_two_finish());
     assert_eq!(t.check(0, Move::Play(set("2s 2c 2d"))), Err(Refusal::NoFinishOnTwos));
     assert_eq!(t.check(0, Move::Play(set("2s 2c"))), Ok(()));
+    assert!(t.legal_moves(0).contains(&Move::Play(set("2s 2c"))));
     assert!(!t.legal_moves(0).contains(&Move::Play(set("2s 2c 2d"))));
 }
 
@@ -487,9 +491,8 @@ fn no_finish_on_2s_a_triple_of_2s_cannot_finish() {
 fn an_outright_win_pays_by_payout_and_seat_count_never_doubled_nor_left_overs() {
     let dragon = "3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks As 2h";
     let hands = ["2c 3c 4c", dragon, "2d 3d 4d", "2s 3h 4h"].map(set);
-    let rules = |b| Rules::default().with_bits(b).unwrap();
     for (b, want) in [(23, [-2, 6, -2, -2]), (55, [-2, 6, -2, -2]), (87, [-13, 39, -13, -13])] {
-        let t = Table::new(hands, Some(0), rules(b));
+        let t = Table::new(hands, Some(0), default_bits(b));
         assert_eq!(t.instant, Some((1, Instant::Dragon)), "{b}");
         assert!(t.is_over());
         assert_eq!(t.finish, [1, 2, 3, 0]);
@@ -499,7 +502,7 @@ fn an_outright_win_pays_by_payout_and_seat_count_never_doubled_nor_left_overs() 
         assert_eq!((bd.leftovers, bd.chops, bd.doubled), ([0; 4], [0; 4], false), "{b}");
         assert_eq!(units(&t), want, "{b}");
     }
-    let three = Table::new_seated(hands, [true, true, false, true], Some(0), rules(87));
+    let three = Table::new_seated(hands, [true, true, false, true], Some(0), default_bits(87));
     assert_eq!(three.finish, [1, 3, 0]);
     assert_eq!(units(&three), [-13, 26, 0, -13]);
 }
@@ -526,7 +529,7 @@ fn of_two_outright_wins_the_better_kind_wins_and_a_tie_goes_first_from_the_start
 
     let colour = |r| with(["5c 6d", S1, "7c 8d", C3], Some(0), r);
     assert_eq!(colour(rules).instant, Some((3, Instant::OneColour)));
-    assert_eq!(colour(Rules::default().with_bits(7).unwrap()).instant, Some((1, Instant::SixPairs)));
+    assert_eq!(colour(default_bits(7)).instant, Some((1, Instant::SixPairs)));
 
     let d = Table::new_seated([EMPTY, set(S1), EMPTY, set(D3)], [false, true, false, true], Some(1), rules);
     assert_eq!(d.instant, Some((3, Instant::Dragon)));
@@ -555,7 +558,7 @@ fn one_colour_ranks_above_six_pairs_and_below_the_dragon() {
     assert_eq!(t.instant, Some((0, Instant::OneColour)));
     assert_eq!(t.finish, [0, 1]);
     assert_eq!(units(&t), [2, -2, 0, 0]);
-    let off = seat(Rules::default().with_bits(0b00111).unwrap());
+    let off = seat(default_bits(0b00111));
     assert_eq!(off.instant, None);
     assert_eq!(off.turn, 0);
     assert!(!off.is_over());
@@ -611,12 +614,6 @@ fn left_overs_count_quads_before_runs_separate_runs_and_runs_up_to_the_ace() {
     }
     assert_eq!(leftover_with(set("4s 4h 5d 5c 6s 6h 7s 7h 8s 8h"), true), 6);
     assert_eq!(leftover_with(set("4s 4h 5d 5c 6s 6h 7s 7h 8s 8h"), false), 0);
-}
-
-#[test]
-#[ignore = "owner decision U-TL-1: four 2s left in hand are worth 6 (as 2s), not 4 as a quad"]
-fn four_2s_left_in_hand_count_as_2s() {
-    assert_eq!(leftover(set("2s 2c 2d 2h")), 6);
 }
 
 #[test]
@@ -791,26 +788,4 @@ fn no_finish_on_2s_a_four_of_2s_may_finish() {
     assert_eq!(o.finished, Some(1));
     assert!(!o.hand_over);
     assert_eq!(t.place(0), Some(1));
-}
-
-#[test]
-#[ignore = "owner decision U-TL-2: four pairs on a led four of 2s is not a chop, on a led pair of 2s it is"]
-fn four_pairs_chop_a_pair_of_2s_but_not_a_led_four_of_2s() {
-    let pairs = "3s 3h 4s 4h 5s 5h 6s 6h";
-    let mut a = table(["2s 2c 2d 2h 5c", "3s 3h 4s 4h 5s 5h 6s 6h 7d", "Js", "Qs"], Some(0));
-    play(&mut a, 0, "2s 2c 2d 2h");
-    let o = play(&mut a, 1, pairs);
-    assert!(!o.chop);
-    assert_eq!(a.chain, None);
-    let r = run(&mut a, &[(2, ""), (3, ""), (0, "")]);
-    assert_eq!(r.round_won_by, Some(1));
-    assert_eq!(a.chops, [0; 4]);
-
-    let mut b = table(["2s 2c 5c", "3s 3h 4s 4h 5s 5h 6s 6h 7d", "Js", "Qs"], Some(0));
-    play(&mut b, 0, "2s 2c");
-    let p = play(&mut b, 1, pairs);
-    assert!(p.chop);
-    assert_eq!(b.chain, Some((1, 0, 2)));
-    run(&mut b, &[(2, ""), (3, ""), (0, "")]);
-    assert_eq!(b.chops, [-2, 2, 0, 0]);
 }
