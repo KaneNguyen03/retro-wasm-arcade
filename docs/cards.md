@@ -395,7 +395,8 @@ tables use the same crate through `crates/cards-wasm`.
   units); the small blind is half the big blind rounded down. Heads-up,
   the button posts the small blind and acts first before the flop, last
   afterwards. Zero-stack seats sit out and are not dealt cards; a button on
-  an inactive seat advances. `next_button` advances to a surviving stack.
+  an inactive seat advances. `next_button` advances to the next seat dealt
+  into the hand, a busted one included (callers refill it before the deal).
 - Four streets, one burn before each community-card deal, no ante or rake.
   `RaiseTo` is a total street contribution, not an increment. Full raises
   increase the minimum increment; short all-ins do not reopen raising until

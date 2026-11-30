@@ -5,7 +5,6 @@ import { count, Hand, RULES } from "../src/tables/rules";
 import { advance, coins, inside, Msg, Player, playOut, plainDeals, privateRoom, refusal, settle, skew, stubOf } from "./tables-helpers";
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-const kinds = (s: Msg) => s.seats.map((x: Msg) => x.kind);
 const states = (p: Player, from = 0) => p.inbox.slice(from).filter((m) => m.t === "state");
 const firstResults = (p: Player, from = 0) => states(p, from).find((m) => m.phase === "results")!;
 
@@ -207,7 +206,7 @@ describe("a two-player hand's final play reaches every page (SV-T-06)", () => {
     const { host, late } = await duel(true);
     const a = firstResults(host).last;
     expect(firstResults(late).last).toEqual(a);
-    if (a.seat === 0 && !a.bot) expect(a.auto).toBe(true);
+    expect(a).toMatchObject({ seat: 0, bot: false, auto: true, finished: 1 });
   });
 });
 
@@ -242,6 +241,7 @@ describe("no playing state leaks another seat's cards (SV-T-11)", () => {
     const played = new Set(moves.map((m) => m[1]));
     for (const p of [host, guest, late, late2]) {
       const you = p === host ? 0 : p === guest ? 1 : -1;
+      expect(p.log.some((t) => t.includes('"phase":"playing"'))).toBe(true);
       for (const text of p.log) {
         expect(text).not.toContain(seed);
         if (!text.includes('"phase":"playing"')) continue;
@@ -252,7 +252,8 @@ describe("no playing state leaks another seat's cards (SV-T-11)", () => {
           expect(nums.filter((n) => n >= 32768 && masks[s].has(n) && !played.has(n))).toEqual([]);
         }
         if (you >= 0) expect(nums.some((n) => masks[you].has(n))).toBe(true);
-        if (you < 0 && m.hand) {
+        if (you < 0) {
+          expect(m.hand).not.toBeNull();
           expect(m.hand.mine).toBe(0);
           expect(m.hand.mustInclude).toBeNull();
         }
@@ -341,7 +342,7 @@ describe("outright wins at the deal (TL-S-16, TL-S-M3)", () => {
     const from = host.inbox.length;
     guest.send({ t: "again" });
     host.send({ t: "again" });
-    await settle();
+    for (let i = 0; i < 20 && (await host.latest()).result?.n !== 2; i++) await settle();
     const s = await host.latest();
     const gs = await guest.latest();
     const h = await inside(host.table, (t) => t.state!.hand!);

@@ -114,7 +114,7 @@ old stored tables with no field remain Tiến lên.
   hands and fold wins reveal none.
 - Chips are practice chips: each seat gets 1,000 at sit-down; empty stacks are
   refilled between hands, with no purchase, and the button moves to the next
-  seated player, a refilled one included. Carried stacks cap at 10,000 so a
+  seat dealt into the last hand, a refilled one included (`next_button`). Carried stacks cap at 10,000 so a
   six-seat table stays within the rules limit. Poker never holds or settles coins
   in this release, even when `TABLE_STAKES` is set: no stake is held for Poker,
   and should one ever be, `endHand` refunds it and settles nothing (fails

@@ -504,8 +504,7 @@ export class CardTable extends DurableObject<Env> {
       if (s.phase === "playing") {
         // Between hands only: wait for an empty seat (a private room's host
         // may leave some), or else a bot's.
-        waiting = s.seats.findIndex((x) => x.kind === "empty" && !x.next);
-        if (waiting < 0) waiting = s.seats.findIndex((x) => x.kind === "bot" && !x.next);
+        waiting = freeSeat(s);
         if (waiting < 0) return json({ error: "table_full" }, 409);
         s.seats[waiting].next = { account: a.account, name: a.name, keyHash: a.keyHash, ipKey: a.ipKey ?? null };
       } else {
@@ -661,22 +660,14 @@ export class CardTable extends DurableObject<Env> {
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
         if (s.phase === "waiting" && s.startRequested) {
           already();
-          return this.tick();
+          return this.startNow();
         }
         if (s.phase !== "waiting") return refuse("not_now");
         // The host's own setup is dealt: at least two at the table.
         if (players(s) < 2) return refuse("too_few");
         if (!action()) return;
         s.startRequested = true;
-        try {
-          await this.tick();
-        } catch (e) {
-          if (s.phase !== "waiting") throw e;
-          console.error("start failed", e instanceof Error ? e.message : String(e));
-          s.startRequested = false;
-          await this.commit();
-        }
-        return;
+        return this.startNow();
       case "seat": {
         // The host of a private room sets up a seat before a hand: a bot of
         // a level ({"bot":0..2}; Poker 0..1) on an empty or bot seat, or no
@@ -785,7 +776,6 @@ export class CardTable extends DurableObject<Env> {
         const gone = target.account;
         s.kicked = [...(s.kicked ?? []), gone].slice(-500);
         for (const [k, tk] of Object.entries(s.tickets)) if (tk.account === gone) delete s.tickets[k];
-        await this.leave(gone);
         for (const w of this.ctx.getWebSockets(gone)) {
           try {
             w.close(4004, "removed");
@@ -793,6 +783,7 @@ export class CardTable extends DurableObject<Env> {
             /* closed */
           }
         }
+        await this.leave(gone);
         return;
       }
       case "auto": {
@@ -945,6 +936,18 @@ export class CardTable extends DurableObject<Env> {
         this.reply(ws, { t: "error", code: "unknown_message" });
         if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(4008, "too many refused messages");
         return;
+    }
+  }
+
+  private async startNow(): Promise<void> {
+    const s = this.state!;
+    try {
+      await this.tick();
+    } catch (e) {
+      if (s.phase !== "waiting") throw e;
+      console.error("start failed", e instanceof Error ? e.message : String(e));
+      s.startRequested = false;
+      await this.commit();
     }
   }
 
@@ -1427,7 +1430,7 @@ export class CardTable extends DurableObject<Env> {
       pv.stacks.forEach((c, i) => {
         s.seats[i].chips = c;
       });
-      s.button = (pv.button + 1) % s.seats.length;
+      s.button = pv.nextButton;
       // Who won: the seats that gained, biggest first.
       const finish = units.map((u, i) => [u, i]).filter(([u]) => u > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, i]) => i);
       h.result = { n: h.n, plies: h.moves.length, units, coins, finish, instant: null, aborted: null };

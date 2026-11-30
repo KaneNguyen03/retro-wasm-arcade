@@ -157,7 +157,7 @@ describe("kicking a player (SV-T-24)", () => {
     expect(guest.closedWith).toBe(4004);
     const tab = new Player(guest.id, guest.key);
     tab.table = host.table;
-    await expect(tab.connect(t2.data.ticket)).rejects.toThrow(/403/);
+    await expect(tab.connect(t2.data.ticket)).rejects.toThrow(/403.*removed/);
   });
 });
 
@@ -197,7 +197,7 @@ describe("a D1 failure while START deals (SV-C-06, B-SV-3)", () => {
     h.inbox = [];
     h.send({ t: "start" });
     await settle(60);
-    expect(h.inbox.length).toBeGreaterThan(0);
+    expect(h.inbox.some((m) => m.t === "refused" || m.t === "error" || (m.t === "state" && m.phase === "waiting"))).toBe(true);
     const st = await inside(h.table, (t) => ({ phase: t.state!.phase, req: t.state!.startRequested }));
     expect(st).toEqual({ phase: "waiting", req: false });
     expect(await refusal(h, { t: "seat", seat: 3, bot: -1 })).toBeNull();

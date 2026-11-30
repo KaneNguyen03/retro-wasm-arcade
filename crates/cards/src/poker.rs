@@ -228,7 +228,7 @@ impl Table {
     }
     pub fn next_button(&self) -> u8 {
         let n = self.stacks.len();
-        (1..=n).map(|d| (self.button as usize + d) % n).find(|&i| self.stacks[i] > 0).unwrap_or(self.button as usize) as u8
+        (1..=n).map(|d| (self.button as usize + d) % n).find(|&i| self.initial[i] > 0).unwrap_or(self.button as usize) as u8
     }
     pub fn pot(&self) -> u32 { if self.over { 0 } else { self.contributed.iter().sum() } }
     pub fn to_call(&self, seat: u8) -> u32 { self.current.saturating_sub(self.bets.get(seat as usize).copied().unwrap_or(0)) }

@@ -12,7 +12,15 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const total = (h: Msg) => h.stacks.map((x: number, i: number) => x + h.contributed[i]);
 const states = (p: Player, from = 0) => p.inbox.slice(from).filter((m) => m.t === "state");
 const moves = (table: string) => inside(table, (t) => t.state!.hand!.moves);
-const resume = (p: Player, table: string) => p.join(`/v1/tables/${table}/resume`);
+
+async function reconnect(p: Player, table: string): Promise<Msg> {
+  const from = p.inbox.length;
+  expect((await p.join(`/v1/tables/${table}/resume`)).status).toBe(200);
+  for (let i = 0; i < 20 && states(p, from).length === 0; i++) await settle();
+  const first = states(p, from)[0];
+  expect(first).toBeDefined();
+  return first;
+}
 
 async function room(size = 2, prep: (t: CardTable) => void = () => {}): Promise<Player[]> {
   const a = await Player.make({ aged: true });
@@ -184,8 +192,7 @@ describe("Poker: the end of a hand on every page", () => {
     const sb = await b.latest();
     b.close();
     await settle();
-    expect((await resume(b, a.table)).status).toBe(200);
-    const sb2 = b.state;
+    const sb2 = await reconnect(b, a.table);
     for (const [s, own] of [[sa, mineA], [sb, mineB], [sb2, mineB]] as const) {
       expect(s.phase).toBe("results");
       expect(s.last).toEqual({ seat: 0, move: CALL, bot: false });
@@ -247,15 +254,17 @@ describe("Poker: the end of a hand on every page", () => {
       if (p === late) expect(r.hand).toMatchObject({ mine: 0, toCall: 0, maxRaise: 0, canRaise: false });
       else expect(r.hand.mine).toBe(mines[p === a ? 0 : 1]);
     }
-    for (const m of states(late).filter((m) => m.phase === "playing" && m.hand)) {
+    const watched = states(late).filter((m) => m.phase === "playing" && m.hand);
+    expect(watched.length).toBeGreaterThan(0);
+    for (const m of watched) {
       expect(m.hand.mine).toBe(0);
       expect(m.hand.shown.every((x: number) => x === 0)).toBe(true);
     }
     a.close();
     await settle();
-    expect((await resume(a, a.table)).status).toBe(200);
-    expect(a.state.phase).toBe("results");
-    expect(a.state.hand.shown).toEqual(shown[0]);
+    const back = await reconnect(a, a.table);
+    expect(back.phase).toBe("results");
+    expect(back.hand.shown).toEqual(shown[0]);
   });
 
   it("SV-C-18: a page that reconnects during the results after an eviction sees the same showdown, its cards and the winners", async () => {
@@ -265,9 +274,7 @@ describe("Poker: the end of a hand on every page", () => {
     b.close();
     await settle();
     await evictKeepingClock(a.table);
-    const from = b.inbox.length;
-    expect((await resume(b, a.table)).status).toBe(200);
-    const first = states(b, from)[0];
+    const first = await reconnect(b, a.table);
     expect(first.phase).toBe("results");
     expect(first.game).toBe("poker");
     expect(first.hand).not.toBeNull();
@@ -289,7 +296,7 @@ describe("Poker: moves across a reconnect", () => {
     await settle();
     a.close();
     await settle();
-    expect((await resume(a, a.table)).status).toBe(200);
+    await reconnect(a, a.table);
     const from = a.inbox.length;
     a.send({ t: "act", move: CALL, ply });
     await settle();
@@ -324,8 +331,7 @@ describe("Poker: moves across a reconnect", () => {
     b.close();
     await settle();
     await evictDurableObject(stubOf(a.table));
-    expect((await resume(b, a.table)).status).toBe(200);
-    const s = b.state;
+    const s = await reconnect(b, a.table);
     expect(s.phase).toBe("playing");
     expect(s.you).toBe(1);
     expect(s.hand).toMatchObject({ ply: 1, turn: 1, bets: [60, 20], toCall: 40, minRaise: 100, maxRaise: 1000, canRaise: true, mine: SEVEN_TWO });
