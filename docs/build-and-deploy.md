@@ -321,6 +321,10 @@ crates/cards-wasm/       the same rules as a small wasm interface for the server
 tools/harness/           browser check and online check (Node + Playwright), see its README
 server/                  the arcade server: Cloudflare Worker + D1, TypeScript, vitest; docs/backend.md
 tools/templates/         what scripts/new-game.sh copies
+tools/architecture/      the architecture check (lint step) and its self-test; docs/architecture.md
+.coderabbit.yaml         CodeRabbit review settings (advisory, not a required check)
+docs/architecture.md     layers, allowed dependencies, side effects, known debts
+docs/adr/                architecture decision records
 docs/adding-a-game.md    how to add a game
 docs/assets.md           which asset files are allowed (fonts, sounds) and where
 ```

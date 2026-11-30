@@ -10,7 +10,9 @@
 # Steps, in order:
 #   lint     shell and JavaScript syntax, the guardrails (no images, fonts and
 #            sounds only in assets/ with a licence, no secret-looking strings)
-#            and their self-test, every game has tests and is registered,
+#            and their self-test, the architecture check (tools/architecture:
+#            forbidden dependencies between layers) and its self-test,
+#            every game has tests and is registered,
 #            clippy for the native and wasm targets
 #   security scripts/security.sh: Rust crates against the RustSec advisories,
 #            npm audit of every package-lock.json, lockfiles committed,
@@ -136,9 +138,11 @@ step_lint() {
     bash -n "$file" || { fail "$file: shell syntax"; bad=1; }
   done
   if command -v node >/dev/null 2>&1; then
-    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js; do
+    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js; do
       node --check "$file" || { fail "$file: JavaScript syntax"; bad=1; }
     done
+    node tools/architecture/check.js || { fail "architecture check (above)"; bad=1; }
+    node tools/architecture/test.js || { fail "architecture self-test (above)"; bad=1; }
   else
     fail "node is not installed"
     bad=1
