@@ -973,7 +973,7 @@ impl Poker {
                 let label = if asked { tr(S::PkWaitOthers) } else { tr(s) };
                 let r = if n.phase == "results" && n.host && !n.code.is_empty() && !seatless {
                     let w = r.w * 0.36;
-                    add(Action::Setup, Rect::new(r.x, r.y, w, r.h), tr(S::TlSetup).into(), n.setup_for != Some(n.n));
+                    add(Action::Setup, Rect::new(r.x, r.y, w, r.h), tr(S::TlSetup).into(), n.setup_for != Some(n.n) && !n.conn.status().down());
                     Rect::new(r.x + w + 8.0, r.y, r.w - w - 8.0, r.h)
                 } else {
                     r
@@ -1116,7 +1116,7 @@ impl Poker {
                 }
             }
             Action::Setup => {
-                if let Some(n) = self.net.as_mut().filter(|n| n.host && !n.code.is_empty() && n.phase == "results" && n.setup_for != Some(n.n)) {
+                if let Some(n) = self.net.as_mut().filter(|n| n.host && !n.code.is_empty() && n.phase == "results" && n.setup_for != Some(n.n) && !n.conn.status().down()) {
                     n.setup_for = Some(n.n);
                     n.conn.send("{\"t\":\"setup\"}");
                 }

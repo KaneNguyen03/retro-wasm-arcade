@@ -761,3 +761,41 @@ fn sv_c_19_reactions_wait_for_the_gap_on_the_page() {
     react(&mut g, 3);
     assert_eq!(sent(&conn, "react"), [tables::react_json(5), tables::react_json(3)]);
 }
+
+#[test]
+fn tl_s_m1_results_of_another_hand_ended_on_a_pass_drop_the_old_pile() {
+    let (mut g, conn) = online_game();
+    push(&mut g, &conn, state(0, "playing", Some((1, 3, 1, set("3s 4s"), Some((set("Qd"), 1)))), ""), 120);
+    push(&mut g, &conn, state(0, "results", None, &results_a()), 2);
+    let extra_b = format!("result.n=2\nresult.plies=9\n{}{}{}", last_move(1, None, 2, 0, false), units([-2, -2, 6, -2]), finish(&[2, 3, 0, 1]));
+    push(&mut g, &conn, state(0, "results", None, &extra_b), 2);
+    assert!(g.pile.is_empty(), "{:?}", pile_cards(&g));
+}
+
+#[test]
+fn tl_f_m11_long_names_keep_the_coin_line_short_on_a_phone() {
+    let long = "ABCDEFGHIJKLMNOP";
+    let mut r = format!("stake.on=true\nresult.n=1\n{}{}", lines("result.units", &[2, 1, -1, -2]), finish(&[0, 1, 2, 3]));
+    for s in 0..4 {
+        r += &format!("seats.{s}.kind=human\nseats.{s}.name={long}{s}\nresult.coins.{s}={}\n", [-100, 100, -100, 100][s]);
+    }
+    for portrait in [false, true] {
+        let (mut g, conn) = online_game();
+        g.layout(portrait);
+        push(&mut g, &conn, state(1, "results", None, &format!("you=-1\nwaiting=-1\nhost=false\n{r}")), 1);
+        let foot = footer(&g);
+        assert_eq!(foot.matches("ABCDEF ").count(), 4, "{foot}");
+        assert_eq!(foot.contains(tr(S::TlStakeThisHand)), !portrait, "{foot}");
+        if portrait {
+            assert!(foot.chars().count() <= 55, "{} characters: {foot}", foot.chars().count());
+        }
+    }
+}
+
+#[test]
+fn tl_f_m3_the_probe_lists_the_out_with_plays_drawn_by_server_seat() {
+    let (mut g, conn) = online_game();
+    push(&mut g, &conn, state(2, "results", None, &end_of_hand(1, 31, "")), 2);
+    let p = probe(&g);
+    assert!(p.contains(&format!("\"out_with\":[{},0,0,{}]", set("2s 2h").0, set("Kh").0)), "{p}");
+}

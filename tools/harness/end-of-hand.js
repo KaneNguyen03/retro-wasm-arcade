@@ -13,8 +13,6 @@ const STEP_MS = 33;
 const DESKTOP = { name: "desktop-1280", width: 1280, height: 720, dpr: 1, touch: false };
 const PHONE = { name: "phone-portrait", width: 390, height: 844, dpr: 2, touch: true };
 
-const bits = (mask) => (mask ? BigInt(mask).toString(2).split("").filter((c) => c === "1").length : 0);
-
 async function runEndOfHand(browser, site, api, opts) {
   const rec = { viewport: "desktop+phone", screen: "online-end-of-hand", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
   const check = (name, ok, detail = "") => rec.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
@@ -110,7 +108,7 @@ async function runEndOfHand(browser, site, api, opts) {
       const hands = end.result.hands || [];
       check(`TL-F-M3 ${who}: every remaining hand is face up at its seat`, [0, 1, 2, 3].every((s) => pr.shown[s] === (hands[s] || 0)), JSON.stringify({ shown: pr.shown, hands }));
       const out = end.result.outWith || [];
-      check(`TL-F-M3 ${who}: each seat that went out shows the play it went out with`, pr.reveal && [0, 1, 2, 3].every((s) => pr.reveal.out[s] === bits(out[s])), JSON.stringify({ out: pr.reveal && pr.reveal.out, outWith: out }));
+      check(`TL-F-M3 ${who}: each seat that went out shows the play it went out with`, pr.out_with && [0, 1, 2, 3].every((s) => pr.out_with[s] === (out[s] || 0)), JSON.stringify({ drawn: pr.out_with, outWith: out }));
       await shot(p, "results", "the end of a three-player hand: the last play, every hand left, the sheet");
     }
     check("TL-F-M3: both pages show the same cards face up", shown.length === 2 && JSON.stringify(shown[0]) === JSON.stringify(shown[1]), JSON.stringify(shown));
