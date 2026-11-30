@@ -85,10 +85,12 @@ impl Card {
         Suit::from_index(self.0 % 4)
     }
 
-    /// Parses "3s", "10h", "Td", "Ac", "2h" (rank, then suit letter).
+    /// Parses "3s", "10h", "Td", "Ac", "2h" (rank, then suit letter);
+    /// `None` for anything else.
     pub fn parse(s: &str) -> Option<Card> {
-        let s = s.trim();
-        let (r, su) = s.split_at(s.len().checked_sub(1)?);
+        let mut chars = s.trim().chars();
+        let su = chars.next_back()?;
+        let r = chars.as_str();
         let rank = match r {
             "A" | "a" => 11,
             "2" => 12,
@@ -96,13 +98,16 @@ impl Card {
             "Q" | "q" => 9,
             "K" | "k" => 10,
             "T" | "t" | "10" => 7,
-            _ => r.parse::<u8>().ok().filter(|v| (3..=9).contains(v))? - 3,
+            _ => match r.as_bytes() {
+                &[d @ b'3'..=b'9'] => d - b'3',
+                _ => return None,
+            },
         };
         let suit = match su {
-            "s" | "S" => Suit::Spades,
-            "c" | "C" => Suit::Clubs,
-            "d" | "D" => Suit::Diamonds,
-            "h" | "H" => Suit::Hearts,
+            's' | 'S' => Suit::Spades,
+            'c' | 'C' => Suit::Clubs,
+            'd' | 'D' => Suit::Diamonds,
+            'h' | 'H' => Suit::Hearts,
             _ => return None,
         };
         Some(Card::new(Rank(rank), suit))
@@ -286,6 +291,14 @@ mod tests {
         assert_eq!(Card::parse("1s"), None);
         assert_eq!(Card::parse("3x"), None);
         assert_eq!(Card::parse(""), None);
+    }
+
+    #[test]
+    fn bad_card_names_parse_to_none_without_a_panic() {
+        for bad in ["3♠", "♠", "10♥", "+5s", "05s"] {
+            assert_eq!(Card::parse(bad), None, "{bad}");
+        }
+        assert_eq!(CardSet::parse("3s 4♦"), None);
     }
 
     #[test]
