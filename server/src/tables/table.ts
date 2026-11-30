@@ -268,6 +268,15 @@ function players(s: TableState): number {
   return s.seats.filter((x) => x.kind !== "empty").length;
 }
 
+function waitAfresh(s: TableState, before: number, now: number): void {
+  if (s.phase === "waiting" && s.kind === "private" && before < 2 && players(s) >= 2) s.since = now;
+}
+
+function freeSeat(s: TableState): number {
+  const i = s.seats.findIndex((x) => x.kind === "empty" && !x.next);
+  return i >= 0 ? i : s.seats.findIndex((x) => x.kind === "bot" && !x.next);
+}
+
 /** A Poker seat's starting chips (practice chips, handed out at sit-down). */
 function freshChips(s: TableState): number | undefined {
   return gameOf(s) === "poker" ? (s.practice?.chips ?? POKER_ROOMS[s.room].chips) : undefined;
@@ -500,14 +509,15 @@ export class CardTable extends DurableObject<Env> {
         if (waiting < 0) return json({ error: "table_full" }, 409);
         s.seats[waiting].next = { account: a.account, name: a.name, keyHash: a.keyHash, ipKey: a.ipKey ?? null };
       } else {
-        seat = s.seats.findIndex((x) => x.kind === "empty");
-        if (seat < 0) seat = s.seats.findIndex((x) => x.kind === "bot");
+        seat = freeSeat(s);
         if (seat < 0) return json({ error: "table_full" }, 409);
         const first = !s.seats.some((x) => x.kind === "human");
+        const before = players(s);
         // A seat taken while the results show counts as "play again" pressed:
         // the friend who just arrived is not dealt out for being slow.
         s.seats[seat] = { ...emptySeat(), kind: "human", account: a.account, name: a.name, offlineSince: now, keyHash: a.keyHash, ipKey: a.ipKey ?? null, ready: s.phase === "results", chips: freshChips(s) };
         if (s.phase === "waiting" && first) s.since = now;
+        waitAfresh(s, before, now);
       }
     } else if (seat >= 0) {
       s.seats[seat].name = a.name || s.seats[seat].name;
@@ -658,7 +668,14 @@ export class CardTable extends DurableObject<Env> {
         if (players(s) < 2) return refuse("too_few");
         if (!action()) return;
         s.startRequested = true;
-        await this.tick();
+        try {
+          await this.tick();
+        } catch (e) {
+          if (s.phase !== "waiting") throw e;
+          console.error("start failed", e instanceof Error ? e.message : String(e));
+          s.startRequested = false;
+          await this.commit();
+        }
         return;
       case "seat": {
         // The host of a private room sets up a seat before a hand: a bot of
@@ -687,6 +704,7 @@ export class CardTable extends DurableObject<Env> {
         else s.seats[i] = newBot(s, i, level);
         // The room can no longer deal: its 30 minutes to close count from now.
         if (s.phase === "waiting" && before >= 2 && players(s) < 2) s.since = now;
+        waitAfresh(s, before, now);
         s.touched = now;
         await this.commit();
         return;
@@ -899,14 +917,15 @@ export class CardTable extends DurableObject<Env> {
           s.seats[seatIndex].timeouts = 0;
         } else if (!s.seats.some((x) => x.next?.account === meta.account)) {
           if ((s.kicked ?? []).includes(meta.account)) return refuse("removed");
-          let free = s.seats.findIndex((x) => x.kind === "empty");
-          if (free < 0) free = s.seats.findIndex((x) => x.kind === "bot");
+          const free = freeSeat(s);
           if (free < 0) return refuse("table_full");
           if (!action()) return;
           // The same cap on tables per account as a join through the Worker.
           if (!(await this.lobbyAllows(meta.account))) return refuse("too_many_tables");
+          const before = players(s);
           s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true, connectedOnce: true, keyHash: meta.keyHash ?? null, ipKey: meta.ipKey ?? null, chips: freshChips(s) };
           if (s.phase === "waiting" && !s.seats.some((x, i) => i !== free && x.kind === "human")) s.since = now;
+          waitAfresh(s, before, now);
           // A private room whose host is gone gets one again: never a room
           // with nobody who can START.
           if (s.kind === "private" && !s.host) s.host = meta.account;
@@ -1336,6 +1355,7 @@ export class CardTable extends DurableObject<Env> {
     s.phase = "playing";
     s.since = now;
     s.startRequested = false;
+    for (const x of s.seats) x.ready = false;
     // Coins: only when the server plays for stakes (TABLE_STAKES = "on"), and
     // only when two or more players can stake (bots never stake).
     const humans = s.seats.map((x, seat) => ({ x, seat })).filter((h) => h.x.kind === "human" && h.x.account);
@@ -1407,7 +1427,7 @@ export class CardTable extends DurableObject<Env> {
       pv.stacks.forEach((c, i) => {
         s.seats[i].chips = c;
       });
-      s.button = pv.nextButton;
+      s.button = (pv.button + 1) % s.seats.length;
       // Who won: the seats that gained, biggest first.
       const finish = units.map((u, i) => [u, i]).filter(([u]) => u > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, i]) => i);
       h.result = { n: h.n, plies: h.moves.length, units, coins, finish, instant: null, aborted: null };
