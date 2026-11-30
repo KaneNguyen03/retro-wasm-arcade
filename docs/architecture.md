@@ -32,12 +32,12 @@ in the `lint` step, so Jenkins runs it on every build.
 
 | Group | Modules | Role |
 | --- | --- | --- |
-| Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), pause sheet, results card. |
+| Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), pause sheet, results card; the frame round the field by the game's `Chrome` (the arcade bezel and status panel, or a card table's one background). |
 | Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel). |
 | Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
 | Card UI | `card_ui.rs`, `table_ui.rs`, `cards_art.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the online table frame, cards and felt drawing. |
 | Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`, `TableView`, the JSON reader). |
-| Shared | `common.rs`, `art.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese; device facts (language, insets, reduced motion, local clock); test hooks. |
+| Shared | `common.rs`, `art.rs`, `theme.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the card rooms' design tokens (colours, type sizes, motion times; constants only); the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese; device facts (language, insets, reduced motion, local clock); test hooks. |
 
 What each group uses today (from the `crate::` paths in the code):
 
@@ -81,7 +81,7 @@ flowchart TD
       cardui["Card UI: card_ui, table_ui, cards_art"]
       online["Online: online.rs, points.rs"]
       tables["Online: tables.rs"]
-      shared["Shared: common, art, post, sound,<br/>ui, i18n, device, harness"]
+      shared["Shared: common, art, theme, post, sound,<br/>ui, i18n, device, harness"]
     end
     mq["macroquad 0.4"]
   end

@@ -22,11 +22,12 @@ mod post;
 mod sound;
 mod table_ui;
 mod tables;
+mod theme;
 mod ui;
 
 use art::{ease_back, ease_out, hex, mix, tint};
 use common::*;
-use games::{ArcadeGame, Input, Stat, Status, TouchControls};
+use games::{ArcadeGame, Chrome, Input, Stat, Status, TouchControls};
 use hud::{Layout, GAP};
 use i18n::{tr, S};
 use lobby::Lobby;
@@ -127,6 +128,8 @@ struct Hub {
     hud: String,
     stats: Vec<Stat>,
     reason: String,
+    /// Reused buffer for the game's harness targets.
+    targets: Vec<(&'static str, Rect)>,
     /// Back presses (browser Back, Android's back gesture) seen so far,
     /// and one that came during a transition, still to handle.
     backs: u32,
@@ -162,6 +165,7 @@ impl Hub {
             hud: String::with_capacity(64),
             stats: Vec::with_capacity(4),
             reason: String::with_capacity(64),
+            targets: Vec::new(),
             backs: device::back_presses(),
             back_queued: false,
             confetti: Fx::default(),
@@ -229,8 +233,10 @@ impl Hub {
     fn frame(&mut self) {
         let dt = harness::frame_time(get_frame_time().min(1.0 / 30.0));
         self.clock += dt;
-        // Glow: draw this frame into the scene target, or straight out.
-        post::begin(get_frame_time());
+        // Glow: draw this frame into the scene target, or straight out,
+        // unless the running game holds it off.
+        let hold = matches!(&self.screen, Screen::Playing(s) if !self.games[s.game].glow());
+        post::begin(get_frame_time(), hold);
         // Builds the music loop a bar a frame once audio is unlocked.
         sound::update();
         // Collects answers about submitted runs (at once, while local).
@@ -329,7 +335,7 @@ impl Hub {
             Screen::Menu => {
                 let (scroll, max) = self.lobby.scroll_state();
                 harness::ui(self.lobby.section as u32, self.lobby.sheet_open(), scroll, max);
-                harness::state(None, 0, 0, false, moving, post::active());
+                harness::state(None, 0, 0, false, moving, post::active(), false);
             }
             Screen::Playing(session) => {
                 let game = &self.games[session.game];
@@ -344,7 +350,8 @@ impl Hub {
                     harness::probe(&self.hud);
                 }
                 harness::ui(0, false, 0.0, 0.0);
-                harness::state(Some(session.game), game.score(), status, session.paused, moving, post::active());
+                let table = game.chrome() == Chrome::Table;
+                harness::state(Some(session.game), game.score(), status, session.paused, moving, post::active(), table);
             }
         }
     }
@@ -361,6 +368,7 @@ impl Hub {
         let accent = game.accent();
         let portrait = h > w;
         let reduced = lobby::reduced_motion();
+        let table = game.chrome() == Chrome::Table;
 
         // Layout (`hud.rs`): HUD bar or side columns, optional touch pad, the
         // field in what is left, the status panel beside or under it.
@@ -368,11 +376,11 @@ impl Hub {
         let hud_h = lay.hud_h;
         let pad = &lay.pad;
         let layout = game.layout(portrait);
-        let field = lay.field(layout);
+        let field = lay.field_with(layout, !table);
         let field_view = ui.fit(field, layout);
         self.stats.clear();
         game.hud_stats(&mut self.stats);
-        let status = lay.status(field, self.stats.len());
+        let status = if table { None } else { lay.status(field, self.stats.len()) };
         let over = session.outcome.is_some();
         let (menu_rect, restart_rect, pause_rect) = (lay.menu, lay.restart, lay.pause);
         harness::target("field", field, ui.scale);
@@ -473,13 +481,18 @@ impl Hub {
             }
         }
 
-        // Backdrop: a dim surround lit by the game's colour, and a bezel.
-        art::vgrad(0.0, 0.0, w, h, mix(ink::NIGHT, accent, 0.05), mix(ink::DUSK, accent, 0.03));
-        art::glow(field.center(), field.w.max(field.h) * 0.9, alpha(accent, 0.12));
-        let bezel = Rect::new(field.x - 6.0, field.y - 6.0, field.w + 12.0, field.h + 12.0);
-        art::rrect(Rect::new(bezel.x + 1.0, bezel.y + 4.0, bezel.w, bezel.h), 10.0, alpha(pal::INK, 0.6));
-        art::rrect_v(bezel, 10.0, mix(ink::LINE, accent, 0.4), shade(ink::LINE, 0.6));
-        art::rect(field.x - 2.0, field.y - 2.0, field.w + 4.0, field.h + 4.0, shade(accent, 0.5));
+        // Backdrop: one calm surface at a card table; otherwise a dim
+        // surround lit by the game's colour, and a bezel.
+        if table {
+            art::rect(0.0, 0.0, w, h, theme::BG);
+        } else {
+            art::vgrad(0.0, 0.0, w, h, mix(ink::NIGHT, accent, 0.05), mix(ink::DUSK, accent, 0.03));
+            art::glow(field.center(), field.w.max(field.h) * 0.9, alpha(accent, 0.12));
+            let bezel = Rect::new(field.x - 6.0, field.y - 6.0, field.w + 12.0, field.h + 12.0);
+            art::rrect(Rect::new(bezel.x + 1.0, bezel.y + 4.0, bezel.w, bezel.h), 10.0, alpha(pal::INK, 0.6));
+            art::rrect_v(bezel, 10.0, mix(ink::LINE, accent, 0.4), shade(ink::LINE, 0.6));
+            art::rect(field.x - 2.0, field.y - 2.0, field.w + 4.0, field.h + 4.0, shade(accent, 0.5));
+        }
 
         // The field itself, clipped to its glass and shaken by the game.
         let shake = if session.paused || reduced { Vec2::ZERO } else { game.shake() };
@@ -491,13 +504,28 @@ impl Hub {
         shaken.apply();
         game.draw();
         ui.apply();
-        art::vgrad(field.x, field.y, field.w, 12.0, alpha(pal::INK, 0.3), alpha(pal::INK, 0.0));
-        art::vgrad(field.x, field.bottom() - 12.0, field.w, 12.0, alpha(pal::INK, 0.0), alpha(pal::INK, 0.3));
+        if !table {
+            art::vgrad(field.x, field.y, field.w, 12.0, alpha(pal::INK, 0.3), alpha(pal::INK, 0.0));
+            art::vgrad(field.x, field.bottom() - 12.0, field.w, 12.0, alpha(pal::INK, 0.0), alpha(pal::INK, 0.3));
+        }
         clip(None);
+        if harness::testing() {
+            self.targets.clear();
+            game.targets(&mut self.targets);
+            let k = field.w / layout.x;
+            for &(name, r) in &self.targets {
+                harness::target(name, Rect::new(field.x + r.x * k, field.y + r.y * k, r.w * k, r.h * k), ui.scale);
+            }
+        }
 
         // HUD: back, title (and the status line when the panel has no
         // room), score, restart, pause; across the top, or in side columns.
         match lay.columns {
+            Some((left, right)) if table => {
+                art::rect(left.right() - 1.0, 0.0, 1.0, h, theme::LINE);
+                art::rect(right.x, 0.0, 1.0, h, theme::LINE);
+            }
+            None if table => art::rect(0.0, hud_h - 1.0, w, 1.0, theme::LINE),
             Some((left, right)) => {
                 for col in [left, right] {
                     art::rect(col.x, 0.0, col.w, h, alpha(ink::NIGHT, 0.55));

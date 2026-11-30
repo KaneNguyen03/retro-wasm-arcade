@@ -1372,6 +1372,11 @@ impl TienLen {
         }
     }
 
+    /// Baseline of the online screens' status line.
+    pub(super) fn online_status_y(&self) -> f32 {
+        lay(self.portrait).note_y
+    }
+
     /// JSON for the browser check's scripted player (tools/harness/plays/tien_len_online.js).
     pub(super) fn online_probe(&self, out: &mut String) {
         let g = self.geo();

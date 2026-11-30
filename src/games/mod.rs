@@ -23,6 +23,17 @@ pub enum TouchControls {
     Pad,
 }
 
+/// What the hub draws round a game's field.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Chrome {
+    /// The arcade frame: a surround lit by the accent, a bezel, and the
+    /// status panel beside or under the field.
+    Arcade,
+    /// A card table: one calm background, no bezel and no status panel; the
+    /// field takes the room the panel would have kept.
+    Table,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Running,
@@ -125,6 +136,21 @@ pub trait ArcadeGame {
     /// score and status, such as the board. Shown as `window.arcade.probe`
     /// in test runs only.
     fn probe(&self, _out: &mut String) {}
+
+    /// The frame the hub draws round the field.
+    fn chrome(&self) -> Chrome {
+        Chrome::Arcade
+    }
+
+    /// Whether the glow pass may run while the game is on screen.
+    fn glow(&self) -> bool {
+        true
+    }
+
+    /// Test hook: named rectangles, in field units, that the browser check
+    /// finds as `window.arcade.targets` (the hub maps them to the page).
+    /// Names are unique and every rectangle lies inside the field.
+    fn targets(&self, _out: &mut Vec<(&'static str, Rect)>) {}
 }
 
 /// The stats as one line of text, in the current language: the HUD bar

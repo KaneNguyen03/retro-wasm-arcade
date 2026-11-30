@@ -78,7 +78,11 @@ source. What is missing is verification and review, not code.
   for the session when, after 2 s of warm-up, a 2 s window averages under
   40 fps (a frame longer than 0.25 s counts as 0.25 s, so a tab coming back
   does not trip it and a 4 fps device still does); key **G** or the Glow switch in settings toggles it (kept in
-  localStorage as `fx.glow_off`); `?glow=0|1` pins it for tests. With glow
+  localStorage as `fx.glow`: 0 never set, 1 off, 2 on; an old `fx.glow_off`
+  of 1 still counts as off); `?glow=0|1` pins it for tests. Card tables
+  (`Chrome::Table`) hold it off: in the Classic look always, in the Neon
+  look unless the player switched it on (`ArcadeGame::glow`,
+  `cards_art::glow`). With glow
   on, `common::clip` flips its scissor rectangle, because a render target's
   first row is at the top and the canvas's at the bottom.
 - **Cost**, measured 2026-11-27 on the 2-core build server, headless

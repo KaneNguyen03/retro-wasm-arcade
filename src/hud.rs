@@ -206,12 +206,13 @@ impl Layout {
     }
 
     /// The field's rectangle for a field of `size` units: as large as fits,
-    /// at the top of the area on an upright screen (the status panel goes
-    /// under it), centred otherwise.
-    pub fn field(&self, size: Vec2) -> Rect {
+    /// at the top of the area on an upright screen, centred otherwise.
+    /// `reserve_status` keeps a band for the status panel under an upright
+    /// field; a card table (`Chrome::Table`) has no panel and takes it.
+    pub fn field_with(&self, size: Vec2, reserve_status: bool) -> Rect {
         let a = self.area;
         let mut k = (a.w / size.x).min(a.h / size.y);
-        if self.portrait {
+        if self.portrait && reserve_status {
             // Keep a band for the status panel under the field (and clear of
             // the pad's reach), if that costs the field at most a fifth of
             // its size.
@@ -225,7 +226,7 @@ impl Layout {
         // A phone on its side too short for the status in the column above
         // the stick: leave a strip beside the field for it instead.
         let (fw, fh) = match (self.columns, &self.pad) {
-            (Some(_), Some(pad)) if pad.top() - 8.0 - (self.menu.bottom() + 12.0) < 3.0 * COMPACT_ROW + 12.0 => {
+            (Some(_), Some(pad)) if reserve_status && pad.top() - 8.0 - (self.menu.bottom() + 12.0) < 3.0 * COMPACT_ROW + 12.0 => {
                 let k = k.min((a.w - 2.0 * (SIDE_PANEL + 16.0)) / size.x);
                 (size.x * k, size.y * k)
             }
@@ -445,7 +446,7 @@ mod tests {
                     assert!(c.x - r >= inset.left - 0.01 && c.x + r <= w - inset.right + 0.01, "{w}x{h}: pad off the side");
                     assert!(c.y + r <= h - inset.bottom + 0.01 && c.y - r >= lay.hud_h, "{w}x{h}: pad off the bottom");
                     // The pad never sits under the field.
-                    assert!(!lay.field(vec2(100.0, 100.0)).overlaps(&Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0)), "{w}x{h}: pad over the field");
+                    assert!(!lay.field_with(vec2(100.0, 100.0), true).overlaps(&Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0)), "{w}x{h}: pad over the field");
                 }
                 assert!(pad.stick.distance(pad.action) > pad.stick_radius * 1.5 + pad.action_radius * 1.25, "{w}x{h}: stick and button overlap");
             }
@@ -458,7 +459,7 @@ mod tests {
             for inset in insets(w, h) {
                 for with_pad in [false, true] {
                     let lay = Layout::new(w, h, inset, with_pad);
-                    let field = lay.field(vec2(600.0, 600.0));
+                    let field = lay.field_with(vec2(600.0, 600.0), true);
                     let buttons = [lay.menu, lay.restart, lay.pause];
                     for (i, b) in buttons.iter().enumerate() {
                         assert!(b.w >= ui::MIN_TARGET && b.h >= ui::MIN_TARGET);
@@ -498,7 +499,7 @@ mod tests {
                 for with_pad in [false, true] {
                     let lay = Layout::new(w, h, inset, with_pad);
                     for size in [vec2(520.0, 520.0), vec2(572.0, 484.0), vec2(600.0, 700.0), vec2(728.0, 520.0)] {
-                        let field = lay.field(size);
+                        let field = lay.field_with(size, true);
                         let panel = lay.status(field, 3);
                         assert!(panel.is_some(), "{w}x{h} {inset:?} pad {with_pad} field {size}: no status panel");
                         let (r, _) = panel.unwrap();
@@ -514,18 +515,43 @@ mod tests {
     fn phones_get_the_status_panel_and_a_bigger_field_on_their_side() {
         // Upright: the field at the top, the panel under it.
         let lay = Layout::new(390.0, 844.0, Insets::default(), true);
-        let field = lay.field(vec2(520.0, 520.0));
+        let field = lay.field_with(vec2(520.0, 520.0), true);
         assert!((field.y - lay.area.y).abs() < 0.01, "the field is not at the top: {field:?}");
         assert!(lay.status(field, 3).is_some_and(|(r, column)| !column && r.y > field.bottom()));
         // On its side: no bar, the field as tall as the window allows.
         let before = 390.0 - HUD_BAR - GAP * 2.0;
         let lay = Layout::new(844.0, 390.0, Insets::default(), true);
-        let field = lay.field(vec2(520.0, 520.0));
+        let field = lay.field_with(vec2(520.0, 520.0), true);
         assert!(lay.columns.is_some() && field.h >= before + 40.0, "field {field:?}");
         assert!(lay.status(field, 3).is_some_and(|(_, column)| column));
         // A laptop: the panel beside the field.
         let lay = Layout::new(1100.0, 700.0, Insets::default(), false);
-        let field = lay.field(vec2(720.0, 640.0));
+        let field = lay.field_with(vec2(720.0, 640.0), true);
         assert!(lay.status(field, 3).is_some_and(|(r, column)| column && r.right() < field.x));
+    }
+
+    #[test]
+    fn a_card_table_takes_the_band_the_status_panel_would_keep() {
+        // Tiến lên upright on a 390x844 phone: 0.749 of its units with the
+        // band, 0.881 without (the field is as wide as the screen allows).
+        let lay = Layout::new(390.0, 844.0, Insets::default(), false);
+        let size = vec2(420.0, 860.0);
+        let arcade = lay.field_with(size, true);
+        let table = lay.field_with(size, false);
+        assert!((arcade.w / size.x - 0.749).abs() < 0.002, "{arcade:?}");
+        assert!((table.w / size.x - 0.881).abs() < 0.002, "{table:?}");
+        for (w, h) in SHAPES {
+            for inset in insets(w, h) {
+                for with_pad in [false, true] {
+                    let lay = Layout::new(w, h, inset, with_pad);
+                    for size in [vec2(420.0, 860.0), vec2(420.0, 760.0), vec2(1000.0, 520.0)] {
+                        let (arcade, table) = (lay.field_with(size, true), lay.field_with(size, false));
+                        assert!(table.w >= arcade.w - 0.01, "{w}x{h}: {table:?} smaller than {arcade:?}");
+                        let a = lay.area;
+                        assert!(table.x >= a.x - 0.01 && table.right() <= a.right() + 0.01 && table.y >= a.y - 0.01 && table.bottom() <= a.bottom() + 0.01, "{w}x{h}: {table:?} outside {a:?}");
+                    }
+                }
+            }
+        }
     }
 }

@@ -2,7 +2,7 @@
 //! A new game is covered as soon as it is registered there; its own rules
 //! still need tests in its own file (see docs/adding-a-game.md).
 
-use super::{all, ArcadeGame, Input, Status};
+use super::{all, ArcadeGame, Chrome, Input, Status};
 use macroquad::prelude::vec2;
 
 /// A varied but repeatable stream of input: every direction, the action
@@ -78,7 +78,9 @@ fn reset_starts_a_running_game_with_no_score() {
         game.reset();
         assert_eq!(game.status(), Status::Running, "{}", game.id());
         assert_eq!(game.score(), 0, "{}", game.id());
-        assert!(!hud(game.as_ref()).is_empty(), "{}: empty HUD line", game.id());
+        if game.chrome() == Chrome::Arcade {
+            assert!(!hud(game.as_ref()).is_empty(), "{}: empty HUD line", game.id());
+        }
     }
 }
 
@@ -146,7 +148,8 @@ fn status_and_end_reason_read_in_both_languages() {
             game.reset();
             let mut stats = Vec::new();
             game.hud_stats(&mut stats);
-            assert!((1..=4).contains(&stats.len()), "{}: {} stats", game.id(), stats.len());
+            let least = if game.chrome() == Chrome::Arcade { 1 } else { 0 };
+            assert!((least..=4).contains(&stats.len()), "{}: {} stats", game.id(), stats.len());
             let mut reason = String::new();
             game.end_reason(&mut reason);
             assert!(reason.is_empty(), "{}: a reason before the end", game.id());
@@ -167,4 +170,28 @@ fn status_and_end_reason_read_in_both_languages() {
         }
     }
     set_lang(Lang::En);
+}
+
+/// The harness targets a game names itself: unique names, each wholly
+/// inside the field, through a minute of play in both orientations.
+#[test]
+fn targets_are_unique_and_inside_the_field() {
+    for mut game in all() {
+        for portrait in [false, true] {
+            let field = game.layout(portrait);
+            game.reset();
+            let mut out = Vec::new();
+            for step in 0..1800 {
+                game.layout(portrait);
+                game.update(1.0 / 30.0, &input(step, field));
+                out.clear();
+                game.targets(&mut out);
+                for (i, (name, r)) in out.iter().enumerate() {
+                    assert!(out[..i].iter().all(|(n, _)| n != name), "{}: target {name:?} twice", game.id());
+                    let inside = r.w > 0.0 && r.h > 0.0 && r.x >= -0.01 && r.y >= -0.01 && r.right() <= field.x + 0.01 && r.bottom() <= field.y + 0.01;
+                    assert!(inside, "{}: target {name:?} {r:?} outside the field {field}", game.id());
+                }
+            }
+        }
+    }
 }

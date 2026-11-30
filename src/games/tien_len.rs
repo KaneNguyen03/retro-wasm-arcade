@@ -18,7 +18,7 @@
 //! games here are for fun: nothing is wagered, no chips.
 
 use crate::card_ui::{self, SheetRow};
-use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use super::{ArcadeGame, Chrome, Input, Stat, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash, hex, mix, smooth, tint, Frame};
 use crate::cards_art::{self as deck, Look, PLAIN};
 use crate::common::*;
@@ -1077,8 +1077,7 @@ impl TienLen {
 fn draw_felt(size: Vec2, t: f32, portrait: bool) {
     let c = if portrait { vec2(size.x / 2.0, 330.0) } else { vec2(size.x / 2.0, size.y * 0.42) };
     let (rx, ry) = if portrait { (size.x * 0.6, 280.0) } else { (size.x * 0.43, size.y * 0.42) };
-    deck::in_game();
-    deck::table(size, c, rx, ry, t);
+    deck::table(None, c, rx, ry, t);
 }
 
 /// A finishing medal: gold, silver, bronze, or a plain disc for 4th.
@@ -1827,7 +1826,7 @@ impl ArcadeGame for TienLen {
         // from a fan of five... and the twos come down with a chop word.
         const LOOP: f32 = 6.0;
         let tau = t % LOOP;
-        deck::table(vec2(w, 200.0), vec2(w / 2.0, 92.0), w * 0.45, 77.0, t);
+        deck::table(Some(vec2(w, 200.0)), vec2(w / 2.0, 92.0), w * 0.45, 77.0, t);
         let card = |s: &str| Card::parse(s).expect("a card");
         let pile = vec2(w / 2.0, 82.0);
         let cw = 46.0;
@@ -1900,6 +1899,24 @@ impl ArcadeGame for TienLen {
     /// the hand's cards with their centres as fractions of the field, the
     /// buttons likewise, and the cards the hint would pick (by index into
     /// the hand; `null` for a pass or when it is not the player's turn).
+    fn chrome(&self) -> Chrome {
+        Chrome::Table
+    }
+
+    fn glow(&self) -> bool {
+        deck::glow()
+    }
+
+    fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
+        let g = self.geo();
+        let y = match (self.online.is_some(), self.phase) {
+            (true, _) => self.online_status_y(),
+            (false, Phase::Rooms) => 76.0,
+            (false, _) => g.note_y,
+        };
+        out.push(("status", card_ui::status_band(g.size, y)));
+    }
+
     fn probe(&self, out: &mut String) {
         if self.online.is_some() {
             return self.online_probe(out);

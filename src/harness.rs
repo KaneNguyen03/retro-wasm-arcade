@@ -138,8 +138,9 @@ pub fn ui(section: u32, sheet: bool, scroll: f32, scroll_max: f32) {
 
 /// Ends a frame's report. `game` is the running game's index, `None` on the
 /// menu; `status` is 0 running, 1 won, 2 lost; `moving` is the shutter;
-/// `glow` says whether the frame was drawn with the glow pass.
-pub fn state(game: Option<usize>, score: u32, status: u32, paused: bool, moving: bool, glow: bool) {
+/// `glow` says whether the frame was drawn with the glow pass; `table` that
+/// the game runs under `Chrome::Table`.
+pub fn state(game: Option<usize>, score: u32, status: u32, paused: bool, moving: bool, glow: bool, table: bool) {
     #[cfg(target_arch = "wasm32")]
     // SAFETY: plain numbers only.
     unsafe {
@@ -147,9 +148,9 @@ pub fn state(game: Option<usize>, score: u32, status: u32, paused: bool, moving:
             game.map_or(-1, |g| g as i32),
             score,
             status,
-            paused as u32 | (moving as u32) << 1 | (glow as u32) << 2,
+            paused as u32 | (moving as u32) << 1 | (glow as u32) << 2 | (table as u32) << 3,
         )
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (game, score, status, paused, moving, glow);
+    let _ = (game, score, status, paused, moving, glow, table);
 }
