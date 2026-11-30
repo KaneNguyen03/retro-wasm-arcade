@@ -291,7 +291,8 @@ place, nhất ăn tất, by cards left).
   can all be changed before START deals the next hand. Quick taps on the
   sheet go on from the options just sent (the sheet shows them until the
   table does), so none is lost or sent twice; nothing is sent while the
-  page is reconnecting.
+  page is reconnecting (no play or pass either: PLAY waits for the
+  connection, and the auto-finish choice is sent again on the new socket).
 - **Settled on the server:** the units are the rules crate's own
   `settlement` (computed in the wasm, never by the page); with
   `TABLE_STAKES = "on"` the coins follow from them through `payouts`
@@ -320,7 +321,10 @@ that saw the move before it lands it on the pile from the results' `last`,
 and the settlement sheet waits until it has landed; any other page shows it
 on the pile at rest. Every page shows each seat's cards left face up, or
 the play it went out with (gold glow for the winner, its medal beside it),
-and the breakdown on a sheet. A private room's results stay up for a minute
+and the breakdown on a sheet; a seat emptied during the results (its
+player left or was removed) keeps its cards face up under its name until
+the next deal. A result of another hand with no `last` (an outright win
+at the deal) clears the pile. A private room's results stay up for a minute
 (`CLOCK.resultsPrivate`, Poker's too) unless everyone presses PLAY AGAIN; a
 public table's for 15 s. When the last player not ready leaves, is removed
 or drops off, the others are dealt at once; a start kept while everyone was
@@ -333,7 +337,8 @@ On the page (Tiến lên): under each other seat, the host sees `+ BOT` (an
 empty seat), or the bot's level (tap for the next) and `X`, or `REMOVE` (a
 person). Poker: one row per other seat in the middle of the table, `+ BOT`
 or the level and `X`, every button 60 field units across (phone landscape
-shrinks the field).
+shrinks the field). On the results the Poker host of a private room has
+SETUP beside PLAY AGAIN (`{"t":"setup"}`, sent once), back to that setup.
 
 ## The protocol
 
