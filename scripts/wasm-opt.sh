@@ -10,8 +10,9 @@
 #
 # wasm-opt comes from Binaryen's prebuilt release at a pinned version, checked
 # against the SHA-256 below before it is unpacked, and kept in
-# $ARCADE_TOOLS_DIR (default ~/.cache/neon-arcade). No sudo, no compile; one
-# download per machine. To move to a newer version: change the version and
+# $ARCADE_TOOLS_DIR (default ~/.cache/neon-arcade) with the checksum it was
+# verified against; a cache with another checksum is fetched again. No sudo,
+# no compile; one download per machine. To move to a newer version: change the version and
 # every checksum in one commit, copied from the release's .sha256 files
 # (https://github.com/WebAssembly/binaryen/releases).
 set -euo pipefail
@@ -41,9 +42,9 @@ sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
-if [[ "$("$WASM_OPT" --version 2>/dev/null || true)" != *"version $BINARYEN_VERSION"* ]]; then
+if [[ "$(cat "$HOME_DIR/.sha256" 2>/dev/null || true)" != "$sha" || ! -x "$WASM_OPT" ]]; then
   mkdir -p "$TOOLS"
-  work="$(mktemp -d "${TMPDIR:-/tmp}/binaryen.XXXXXX")"
+  work="$(mktemp -d "$TOOLS/.binaryen.XXXXXX")"
   trap 'rm -rf "$work"' EXIT
   url="https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/binaryen-version_$BINARYEN_VERSION-$target.tar.gz"
   echo "wasm-opt.sh: fetching Binaryen version_$BINARYEN_VERSION ($target)"
@@ -56,13 +57,16 @@ if [[ "$("$WASM_OPT" --version 2>/dev/null || true)" != *"version $BINARYEN_VERS
     exit 1
   fi
   tar -xzf "$work/b.tgz" -C "$work"
-  rm -rf "$HOME_DIR"
+  printf '%s\n' "$sha" >"$work/binaryen-version_$BINARYEN_VERSION/.sha256"
+  rm -rf "$HOME_DIR.old"
+  if [[ -e "$HOME_DIR" ]]; then mv "$HOME_DIR" "$HOME_DIR.old"; fi
   mv "$work/binaryen-version_$BINARYEN_VERSION" "$HOME_DIR"
+  rm -rf "$HOME_DIR.old"
 fi
 
 # The features are rustc's defaults for wasm32-unknown-unknown
-# (rustc --print cfg --target wasm32-unknown-unknown); the stripped wasm has no
-# target_features section for wasm-opt to read them from.
+# (https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html);
+# the stripped wasm has no target_features section for wasm-opt to read them from.
 before="$(wc -c <"$file" | tr -d ' ')"
 "$WASM_OPT" -Oz \
   --enable-bulk-memory --enable-multivalue --enable-mutable-globals \

@@ -284,7 +284,11 @@ impl Table {
         }
         let live: Vec<usize> = (0..n).filter(|&i| !self.folded[i]).collect();
         let mut caps: Vec<u32> = Vec::new();
-        while let Some(c) = live.iter().map(|&i| paid[i]).filter(|&c| caps.last().is_none_or(|&l| c > l)).min() { caps.push(c); }
+        loop {
+            let next = live.iter().map(|&i| paid[i]).filter(|&c| caps.last().is_none_or(|&l| c > l)).min();
+            let Some(c) = next else { break };
+            caps.push(c);
+        }
         let highest = caps.last().copied().unwrap_or(0);
         debug_assert!(!live.is_empty() && paid.iter().all(|&c| c <= highest), "chips above every live contribution");
         let strength = |i: usize| rank(self.holes[i].union(self.board));

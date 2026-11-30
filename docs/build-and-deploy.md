@@ -238,7 +238,8 @@ The agent that runs the job needs:
 - `curl`, for the check of the live site after a deploy, the commit status
   and the one-time Binaryen download of `scripts/wasm-opt.sh`
 - outbound HTTPS to crates.io, registry.npmjs.org, api.cloudflare.com,
-  api.github.com and github.com (the Binaryen release, once per agent)
+  api.github.com, github.com and release-assets.githubusercontent.com (the
+  Binaryen release, once per agent)
 
 ### Vercel
 

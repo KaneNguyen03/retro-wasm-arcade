@@ -66,6 +66,11 @@ unpacked; no sudo, no compile. Linux x86_64 and arm64, macOS arm64.
 the account Jenkins runs as (`~/.local/bin` is on the Jenkinsfile's PATH).
 cargo-deny rather than cargo-audit: both read RustSec, but cargo-audit
 publishes no checksums for its binaries.
+`scripts/wasm-opt.sh` (the build's `post_build` hook) fetches Binaryen
+version_123 the same way on the first build: a pinned SHA-256 per platform
+(Linux x86_64 and arm64, macOS arm64 and x86_64), checked before it is
+unpacked, and a cached copy is used only while its recorded checksum
+equals the pinned one.
 
 ### Exceptions
 
