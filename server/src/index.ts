@@ -65,8 +65,12 @@ export const LIMITS = {
   boardSize: 50,
   /** Largest request body, in bytes. */
   maxBody: 2_048,
-  /** Table joins (quick join, private rooms, resume) per address and hour. */
+  /** Table joins (quick join, private rooms, a room code) per address and hour. */
   tableJoinsPerIpHour: 300,
+  /** Comebacks to a seat already held (resume) per address and hour, counted
+   *  apart from joins: a class on one address never loses its reconnects to
+   *  its own joins. */
+  tableResumesPerIpHour: 300,
   /** Private rooms opened per address and hour (an account also hosts at most two at once). */
   roomsPerIpHour: 10,
   /** Wrong private room codes per address and hour (code guessing). */
@@ -810,6 +814,22 @@ async function tableAddressKey(env: Env, req: Request, now: number): Promise<str
   return (await sha256((row ? row.value : "") + tableAddress(req))).slice(0, 32);
 }
 
+/** The daily hands cap this account or address has reached (all tables first), or null. */
+async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
+  const hands = (
+    await env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?, ?)")
+      .bind(dayOf(now), account, `ip:${ipKey}`, ALL_TABLES)
+      .all<{ account_id: string; hands: number }>()
+  ).results;
+  if (hands.some((h) => h.account_id === ALL_TABLES && h.hands >= TABLE_LIMITS.handsAllTablesDay)) {
+    return new HttpError(429, "tables_full", "the tables are full for today");
+  }
+  if (hands.some((h) => h.account_id !== ALL_TABLES && h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
+    return new HttpError(429, "daily_hands", "that is all the hands for today");
+  }
+  return null;
+}
+
 /** Asks a table to seat (or re-seat) the account; the answer carries a one-use socket ticket. */
 async function admit(env: Env, a: AdmitRequest): Promise<{ status: number; data: Record<string, unknown> }> {
   const stub = env.TABLES.get(env.TABLES.idFromName(a.table));
@@ -840,7 +860,8 @@ function joined(env: Env, data: Record<string, unknown>): Response {
  */
 async function tables(env: Env, req: Request, path: string, now: number): Promise<Response> {
   const account = await requireAccount(env, req);
-  await limitIp(env, req, "table", LIMITS.tableJoinsPerIpHour, now);
+  const resume = /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
+  await limitIp(env, req, resume ? "resume" : "table", resume ? LIMITS.tableResumesPerIpHour : LIMITS.tableJoinsPerIpHour, now);
   const b = await body(req);
   const name = account.nickname;
   if (b.game !== undefined && !isGame(b.game)) throw new HttpError(400, "bad_game");
@@ -852,17 +873,9 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   const keyHash = await sha256(bearer(req));
   const ipKey = await tableAddressKey(env, req, now);
   // Past the day's hands (account, address, or all tables): no new seat today.
-  const hands = (
-    await env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?, ?)")
-      .bind(dayOf(now), account.id, `ip:${ipKey}`, ALL_TABLES)
-      .all<{ account_id: string; hands: number }>()
-  ).results;
-  if (hands.some((h) => h.account_id === ALL_TABLES && h.hands >= TABLE_LIMITS.handsAllTablesDay)) {
-    throw new HttpError(429, "tables_full", "the tables are full for today");
-  }
-  if (hands.some((h) => h.account_id !== ALL_TABLES && h.hands >= (h.account_id === account.id ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
-    throw new HttpError(429, "daily_hands", "that is all the hands for today");
-  }
+  const room = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
+  const capped = resume ? null : await dailyCap(env, account.id, ipKey, now);
+  if (capped && !room) throw capped;
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
   // One account, at most two tables at once and two private rooms hosted.
   const allowed = async (table: string, creating = false) => {
@@ -893,7 +906,6 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     }
     throw new HttpError(503, "no_code", "try again");
   }
-  const room = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
   if (room) {
     const code = room[1].toUpperCase();
     // Past the wrong-code limit, every code is refused, so guessing learns nothing.
@@ -905,6 +917,11 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
       throw new HttpError(404, "unknown_room", "no room has this code");
     }
     await allowed(`r-${code}`);
+    if (capped) {
+      const back = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code, resumeOnly: true, keyHash, ipKey });
+      if (back.status === 200) return joined(env, back.data);
+      throw capped;
+    }
     // The room's tier is the host's choice; the table keeps it, so any value does here.
     const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey });
     if (r.status === 200) return joined(env, r.data);
@@ -912,7 +929,6 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     const err = String(r.data.error ?? "table_error");
     throw new HttpError(r.status, err, r.status === 404 ? "no room has this code" : err === "removed" ? "the host removed you from this room" : err === "wrong_game" ? "this code is for another game" : "this room is full");
   }
-  const resume = /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
   if (resume && isTableId(resume[1])) {
     const id = resume[1];
     const kind = id.startsWith("r-") ? "private" : "public";

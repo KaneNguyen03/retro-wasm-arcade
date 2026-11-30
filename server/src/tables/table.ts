@@ -48,7 +48,7 @@ export interface Seat {
   /** The human left during the hand: a bot plays it out, then the seat is freed. */
   left: boolean;
   /** A human waiting to take this bot's seat when the hand ends. */
-  next: { account: string; name: string; keyHash: string | null; ipKey: string | null } | null;
+  next: { account: string; name: string; keyHash: string | null; ipKey: string | null; connected?: boolean } | null;
   /** The human made a move of their own in this hand. */
   acted: boolean;
   /** The human had a turn in this hand (a walk in Poker gives none). */
@@ -319,6 +319,7 @@ export class CardTable extends DurableObject<Env> {
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.queue.then(async () => {
       await this.recover();
+      await this.replayable();
       return fn();
     });
     this.queue = run.catch(() => {});
@@ -502,6 +503,8 @@ export class CardTable extends DurableObject<Env> {
         if (s.phase === "waiting" && first) s.since = now;
       }
     } else if (seat >= 0) {
+      const x = s.seats[seat];
+      if (x.offlineSince !== null) x.offlineSince = Math.max(x.offlineSince, now + CLOCK.ticket - (x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket));
       s.seats[seat].name = a.name || s.seats[seat].name;
       s.seats[seat].left = false;
       s.seats[seat].keyHash = a.keyHash;
@@ -547,6 +550,7 @@ export class CardTable extends DurableObject<Env> {
       seat.keyHash = t.keyHash;
       if (t.ipKey) seat.ipKey = t.ipKey;
     }
+    for (const x of s.seats) if (x.next?.account === t.account) x.next.connected = true;
     s.touched = this.now();
     if (s.phase === "waiting" && s.startRequested) await this.tick();
     else await this.commit();
@@ -894,9 +898,22 @@ export class CardTable extends DurableObject<Env> {
       await this.save();
     } else if (h && h.escrow === "settling") {
       await this.endHand();
+      await this.commit();
     }
     // Only once it all went through: a failure is tried again on the next event.
     this.recovered = true;
+  }
+
+  private async replayable(): Promise<void> {
+    const s = this.state;
+    if (s?.phase !== "playing" || !s.hand) return;
+    try {
+      this.live();
+    } catch (e) {
+      console.error("hand replay failed", e instanceof Error ? e.message : String(e));
+      await this.abort("rules_error");
+      await this.commit();
+    }
   }
 
   /** Runs everything that is due, then sets the alarm for what comes next. */
@@ -994,12 +1011,17 @@ export class CardTable extends DurableObject<Env> {
         if (seat.kind === "human" && seat.offlineSince === null && !seat.left && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
         const level = seat.kind === "bot" ? seat.level : 1;
         let move: number;
-        if (gameOf(s) === "poker") {
+        try {
           // A player who does not act in time checks when they can and folds
           // otherwise: a stand-in never bets a person's chips.
-          move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : standIn(this.poker().view(turn), turn);
-        } else {
-          move = this.table().bot(level, botSeed(h.seed, h.moves.length));
+          if (gameOf(s) === "poker") move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : standIn(this.poker().view(turn), turn);
+          else move = this.table().bot(level, botSeed(h.seed, h.moves.length));
+        } catch (e) {
+          console.error("bot move failed", e instanceof Error ? e.message : String(e));
+          await this.abort("rules_error");
+          moved = true;
+          this.lastTickMoved = true;
+          continue;
         }
         const refused = this.move(turn, move, true);
         if (refused) {
@@ -1129,7 +1151,7 @@ export class CardTable extends DurableObject<Env> {
       const y = s.seats[i];
       if (y.next && (y.kind === "bot" || y.kind === "empty")) {
         const connected = this.ctx.getWebSockets(y.next.account).length > 0;
-        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now, connectedOnce: connected, keyHash: y.next.keyHash, ipKey: y.next.ipKey, chips: freshChips(s) };
+        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now, connectedOnce: connected || !!y.next.connected, keyHash: y.next.keyHash, ipKey: y.next.ipKey, chips: freshChips(s) };
       }
       if (s.seats[i].kind === "human") {
         s.seats[i].acted = false;
@@ -1484,12 +1506,18 @@ export class CardTable extends DurableObject<Env> {
     const accounts = s.phase === "closed" ? [] : s.seats.flatMap((x) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter((a): a is string => !!a);
     const key = `${s.phase === "closed"}|${s.host}|${accounts.join(",")}`;
     if (key === s.reported) return;
+    try {
+      const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+      const res = await lobby.fetch("https://lobby/report", {
+        method: "POST",
+        body: JSON.stringify({ table: s.id, room: s.room, kind: s.kind, game: gameOf(s), seats: s.seats.length, host: s.host, accounts, closed: s.phase === "closed" }),
+      });
+      if (!res.ok) throw new Error(`lobby answered ${res.status}`);
+    } catch (e) {
+      console.error("lobby report failed", e instanceof Error ? e.message : String(e));
+      return;
+    }
     s.reported = key;
-    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
-    await lobby.fetch("https://lobby/report", {
-      method: "POST",
-      body: JSON.stringify({ table: s.id, room: s.room, kind: s.kind, game: gameOf(s), seats: s.seats.length, host: s.host, accounts, closed: s.phase === "closed" }),
-    });
     if (s.phase !== "closed") await this.save();
   }
 
