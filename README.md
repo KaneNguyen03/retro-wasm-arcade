@@ -241,6 +241,7 @@ deploying to Pages and the Jenkins setup.
 
 | Topic | Where |
 | --- | --- |
+| Architecture: layers, allowed dependencies, known debts | [docs/architecture.md](docs/architecture.md), decisions in [docs/adr/](docs/adr/README.md) |
 | Build, deploy, Jenkins, repository layout | [docs/build-and-deploy.md](docs/build-and-deploy.md) |
 | Arcade server: API, accounts, points, coins | [docs/backend.md](docs/backend.md) |
 | Online tables: protocol, limits, deploy | [docs/online-tables.md](docs/online-tables.md) |

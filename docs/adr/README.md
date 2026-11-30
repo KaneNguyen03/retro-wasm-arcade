@@ -1,0 +1,18 @@
+# Architecture decision records
+
+Short records of decisions that shape the code, so a later change can see why
+a boundary is where it is. Copy [0000-template.md](0000-template.md) to the
+next number. A decision visible in the code but never written down when it
+was made says "inferred from the code" in its Source line.
+
+A PR that changes one of these decisions adds a new record that supersedes
+the old one and updates [../architecture.md](../architecture.md).
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-shared-no-std-rules-crate.md) | One no_std rules crate for client and server, compiled to wasm for the server | Accepted |
+| [0002](0002-server-authoritative-tables-on-durable-objects.md) | Server-authoritative card tables on Durable Objects | Accepted |
+| [0003](0003-everything-drawn-in-code.md) | No image assets: everything drawn in code | Accepted |
+| [0004](0004-cloudflare-free-plan-with-budgets.md) | Cloudflare free plan, with write budgets and daily caps | Accepted |
+| [0005](0005-self-hosted-jenkins.md) | Self-hosted Jenkins that polls GitHub and deploys main | Accepted |
+| [0006](0006-coins-are-free-never-bought-or-sold.md) | Coins are earned free, never bought, sold or transferred | Accepted |

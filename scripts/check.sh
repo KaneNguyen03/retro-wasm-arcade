@@ -10,7 +10,9 @@
 # Steps, in order:
 #   lint     shell and JavaScript syntax, the guardrails (no images, fonts and
 #            sounds only in assets/ with a licence, no secret-looking strings)
-#            and their self-test, every game has tests and is registered,
+#            and their self-test, the architecture check (tools/architecture:
+#            forbidden dependencies between layers) and its self-test,
+#            every game has tests and is registered,
 #            clippy for the native and wasm targets
 #   security scripts/security.sh: Rust crates against the RustSec advisories,
 #            npm audit of every package-lock.json, lockfiles committed,
@@ -136,7 +138,7 @@ step_lint() {
     bash -n "$file" || { fail "$file: shell syntax"; bad=1; }
   done
   if command -v node >/dev/null 2>&1; then
-    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js; do
+    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js; do
       node --check "$file" || { fail "$file: JavaScript syntax"; bad=1; }
     done
   else
@@ -148,6 +150,11 @@ step_lint() {
   # guardrail's own tests (odd file names, include_bytes!, licences).
   scripts/guardrails.sh || bad=1
   scripts/test-guardrails.sh || bad=1
+
+  if command -v node >/dev/null 2>&1; then
+    node tools/architecture/check.js || { fail "architecture: forbidden dependency"; bad=1; }
+    node tools/architecture/test.js || { fail "architecture self-test"; bad=1; }
+  fi
 
   # Every game file has its own tests and is in the list the hub reads.
   local id
