@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28 (`60aafd7`)
-- Source: `docs/backend.md` "Coins are not money", `server/src/coins.ts`, `server/migrations/0002_coins.sql`, AGENTS.md
+- Source: `docs/backend.md` "Coins are not money", `server/src/coins.ts`, `server/migrations/0002_coins.sql`, AGENTS.md; the legal and abuse reasoning in Context is inferred
 
 ## Context
 
@@ -13,7 +13,8 @@ market, with legal and abuse consequences the owner does not want.
 ## Decision
 
 Coins are a free in-game currency, separate from points. They are only
-earned by playing, the daily bonus and the daily top-up; never sold, bought,
+earned by playing, the daily bonus, the daily top-up and (future)
+challenges; never sold, bought,
 exchanged or cashed out; never transferable between players; and wagered only
 at server-run tables, whose settlement is zero-sum over the hand's stakes.
 Stakes stay behind `TABLE_STAKES`, which is off.

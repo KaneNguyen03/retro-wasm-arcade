@@ -6,7 +6,9 @@ next number. A decision visible in the code but never written down when it
 was made says "inferred from the code" in its Source line.
 
 A PR that changes one of these decisions adds a new record that supersedes
-the old one and updates [../architecture.md](../architecture.md).
+the old one, and updates [../architecture.md](../architecture.md),
+`tools/architecture/check.js` and the `path_instructions` in
+`.coderabbit.yaml` where they describe it.
 
 | ADR | Decision | Status |
 | --- | --- | --- |

@@ -5,12 +5,13 @@ early_access: false
 
 reviews:
   profile: assertive
-  request_changes_workflow: false
   high_level_summary: true
   high_level_summary_instructions: "At most three bullet points: what changed and which layer (docs/architecture.md) it touches."
   high_level_summary_in_walkthrough: true
   review_status: true
+  review_info: false
   review_details: false
+  review_progress: false
   commit_status: false
   fail_commit_status: false
   collapse_walkthrough: true
@@ -28,6 +29,9 @@ reviews:
   poem: false
   enable_prompt_for_ai_agents: true
   abort_on_close: true
+
+  auto_approvals:
+    enabled: false
 
   auto_review:
     enabled: true
@@ -63,9 +67,10 @@ reviews:
     - "!**/node_modules/**"
     - "!harness-out/**"
     - "!.wrangler/**"
-    - "!server/src/tables/cards.wasm"
     - "!**/*.wasm"
+    - "!web/gl.js"
     - "!server/test/fixtures/*.json"
+    - "!evals/runs/**/results.*"
     - "!**/package-lock.json"
     - "!**/Cargo.lock"
     - "!assets/fonts/**"
@@ -77,83 +82,88 @@ reviews:
   path_instructions:
     - path: "**/*"
       instructions: |
-        Read AGENTS.md and docs/architecture.md first; they are the rules of this repository.
-        Comments: the owner allows no new code comments except licence headers, a dependency, platform,
-        vendor or protocol rule with its link, a justified lint suppression (#[allow], eslint-disable,
-        @ts-expect-error) with its reason, doc comments on public API (/// and //! in Rust, JSDoc/TSDoc on
-        exported items), and links to an issue or RFC. Flag every other added comment (explanations of
-        what the code does, commented-out code, section banners, notes to self, TODO/FIXME/XXX without an
-        issue link) as a finding, quoting the line.
+        AGENTS.md and docs/architecture.md are the rules of this repository (both are loaded as guidelines).
+        Comments: the owner allows no new code comments except: licence headers; a library/platform/protocol
+        constraint, with its link; a justified lint suppression; doc comments on public API only; an
+        issue/RFC link for a constraint the code cannot express. Comments the repository's own docs require
+        are also kept: the `// Presentation only.` marker above drawing-only fields (docs/adding-a-game.md)
+        and a `// SAFETY:` line stating the invariant of an `unsafe` block. A doc comment on a private item
+        counts as a comment. Flag every other added comment (what the code does, commented-out code, section
+        banners, notes to self, TODO/FIXME/XXX without an issue link), quoting file:line.
         Tech debt to flag anywhere: workarounds without a linked reason, logic duplicated between games or
         between client and server, dead code, swallowed errors (empty catch, `let _ =` on a Result that
-        matters, `.ok()` that hides a failure), unexplained magic numbers that are not in a named constant,
-        and TODOs without an issue.
-        Boundaries: a PR that changes a dependency direction or adds a layer must update docs/architecture.md,
-        tools/architecture/check.js and, for a decision, an ADR in docs/adr/. Say so when it does not.
+        matters, `.ok()` that hides a failure), magic numbers that are not in a named constant, and TODOs
+        without an issue.
+        Boundaries: a PR that changes a layer, a dependency direction or a decision must update, in the same
+        PR, docs/architecture.md, tools/architecture/check.js, these path_instructions and, for a decision, an
+        ADR in docs/adr/. Say so when it does not.
 
     - path: "src/**"
       instructions: |
-        The client crate (retro-wasm-arcade): Rust 2021 on macroquad 0.4, compiled to wasm32-unknown-unknown.
-        Layers: main.rs (hub state machine, pause sheet, results card), lobby.rs and ui.rs (lobby, widgets,
-        taps, scrolling in CSS pixels), hud.rs (in-game layout), games/*.rs (one module per game behind the
-        ArcadeGame trait; games::all() is the only list), card_ui.rs, table_ui.rs and cards_art.rs (the card
-        widgets and drawing both card games share), tables.rs (online table client over web/arcade_tables.js),
-        online.rs and points.rs (the Ledger: server-backed OnlineLedger, LocalLedger fallback), i18n.rs (every
-        UI string, English and Vietnamese), common.rs, art.rs, post.rs, sound.rs, device.rs, harness.rs.
-        May depend on: macroquad and the cards crate only. Card rules come from crates/cards; flag any rule,
-        scoring or legality logic re-implemented here. Never depends on cards-wasm or server code.
+        The client crate (Rust on macroquad 0.4, wasm32-unknown-unknown). Module map, allowed directions and
+        known cycles: docs/architecture.md ("Client modules", "Allowed dependencies", "Known debts"). Flag a new
+        edge that makes a listed debt worse (a game using the Lobby or another game, Shared using a group
+        above it) and any new cycle.
+        May depend on: the cards crate and third-party crates (today only macroquad); a new crate needs a
+        reason in the PR. Never cards-wasm or server code.
+        Flag card-game rule, settlement or move-legality logic re-implemented here (it belongs in
+        crates/cards). The arcade games' own scoring and src/points.rs are client code and fine.
         I/O lives only in the extern "C" bridges (common.rs storage, sound.rs, device.rs, online.rs, tables.rs,
-        harness.rs); a game module must not call them directly except through those modules.
-        Rules: no image files and no data: URIs; draw with art.rs primitives, never draw_circle/draw_poly.
-        Every player-visible string goes through i18n.rs. Randomness from common::rnd*, time from dt.
-        Hub targets at least ui::MIN_TARGET (44 CSS px). Do not rename Enemy, Bullet, Bomb, Monster or Item or
-        add fields to them (tests build them by name).
+        harness.rs); flag an extern block or a JS call anywhere else, including in games/.
+        Randomness from common::rnd*; the wall clock only through device::local_now; game time from dt.
+        Drawing, strings, hub targets and the structs tests build by name: the rules in AGENTS.md
+        ("Things that trip agents up").
         Debt here: a widget drawn again per game instead of in card_ui.rs or table_ui.rs, per-game copies of
-        online-table plumbing (src/games/tien_len/online.rs vs src/games/poker.rs), hard-coded layout numbers
-        that should come from ui::size or a named constant, strings outside i18n.rs.
+        online-table plumbing (src/games/tien_len/online.rs vs src/games/poker.rs), layout numbers that should
+        come from ui::size or a named constant, strings outside i18n.rs.
 
     - path: "crates/cards/**"
       instructions: |
         The rules engine (Tiến lên, Texas Hold'em, bots), shared by the client and, through cards-wasm, the
         server. It must stay pure: #![no_std] with alloc only, no dependencies at all (no third-party crate,
         no other workspace crate), no I/O, no clock, no global state, no randomness except the seeded Rng in
-        rng.rs. Same seed and same moves must give the same game.
-        Flag: std use outside #[cfg(test)], any new [dependencies] entry, panics reachable from a move a client
-        can send (the server runs this in a Durable Object; a trap wedges a table), floating point in
-        settlement, and any rule change without a matching property test in tests/properties.rs and an update
-        to docs/cards.md. After a rules change `cargo run -p cards-wasm --example parity` must be re-run.
-        Debt here: rules duplicated between tien_len.rs and poker.rs that belong in card.rs or game.rs, bot
-        heuristics with unnamed constants, rule variants not covered by Rules::bits.
+        rng.rs. Same seed and same moves must give the same game. tools/architecture/check.js enforces the
+        dependency and no_std parts.
+        Flag: panics reachable from a move a client can send (the server runs this in a Durable Object; a trap
+        wedges a table), floating point in settlement, and a rule change without a matching test (Tiến lên:
+        tests/properties.rs; Poker: tests/poker.rs or src/poker_tests.rs) and an update to docs/cards.md.
+        After a rules change `cargo run -p cards-wasm --example parity` must be re-run.
+        Debt here: logic duplicated between tien_len.rs and poker.rs that belongs in card.rs or game.rs, bot
+        heuristics with unnamed constants, Tiến lên rule variants not covered by tien_len::Rules::bits.
 
     - path: "crates/cards-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/tables/rules.ts). It may depend on
         the cards crate only. It translates numbers and JSON in and out; it holds no game rule of its own.
-        Flag: any rule logic here (it belongs in crates/cards), a change to an exported function or refusal
-        code without the matching change in server/src/tables/rules.ts and the parity fixtures, unsafe without
-        a stated invariant, and output that could expose a hidden hand, the seed or the deck.
+        Flag: rule logic here (it belongs in crates/cards); a change to an exported function or refusal code
+        without the matching change in server/src/tables/rules.ts, or without re-running
+        `cargo run -p cards-wasm --example parity` (the fixtures are filtered from this review; say so if the
+        PR description does not mention it); unsafe without a stated invariant; output that could expose a
+        hidden hand, the seed or the deck.
 
     - path: "server/src/**"
       instructions: |
-        The arcade server: a Cloudflare Worker (TypeScript) with D1 and two Durable Objects. index.ts is the
-        router (accounts, Google sign-in, runs and points, the weekly board, coins); coins.ts, games.ts,
-        crypto.ts, google.ts, names.ts and time.ts are its modules. tables/ is the online-table framework:
-        table.ts (the CardTable Durable Object, both games), lobby.ts (TableLobby), rules.ts (the only loader
-        of cards.wasm), escrow.ts and settle.ts (stakes), config.ts (limits and clocks).
-        Allowed imports: within server/src, cloudflare:* modules and server/package.json dependencies only.
-        Never import from src/, web/, crates/ or tools/. Only index.ts reaches into tables/. tables/ imports
-        only types from index.ts. config.ts and settle.ts import nothing. Game-specific adapters must not
-        import each other. tools/architecture/check.js enforces these.
-        Security (docs/security.md, docs/backend.md): trust nothing from the client; points are recomputed
-        (games.ts, kept equal to points_for in Rust) and capped per game and per second; only viewFor in
-        table.ts writes what a client sees, never another hand, the seed or the deck; coins are never sold,
-        bought, sent or cashed out, and wagered only at server-run tables behind TABLE_STAKES; every write
-        counts against the free-plan budgets (daily caps in config.ts and index.ts). Flag any new route,
-        unbounded loop or write per message, missing rate limit, missing input validation, or secret in code.
-        A PR here also needs the security-review skill.
-        Debt here: table.ts mixes the framework and both games (branches on game id); duplicated logic between
-        TypeScript and the Rust rules (the server must call the wasm, never copy a rule); swallowed errors in
-        alarms, commit or report paths; magic numbers outside config.ts.
+        The arcade server: a Cloudflare Worker (TypeScript) with D1 and two Durable Objects. Module map and
+        import rules: docs/architecture.md ("Server modules", "Allowed dependencies"); tools/architecture/check.js
+        enforces them.
+        Security (docs/security.md, docs/backend.md): trust nothing from the client; points are recomputed and
+        capped per game and per second; only viewFor in tables/table.ts writes what a client sees, never
+        another hand, the seed or the deck; coins are never sold, bought, sent or cashed out, and wagered only
+        at server-run tables behind TABLE_STAKES; every write counts against the free-plan budgets (daily caps
+        in tables/config.ts and index.ts). Flag any new route, unbounded loop or write per message, missing
+        rate limit, missing input validation, or secret in code. A PR here also needs the security-review skill.
+        Never copy a card rule into TypeScript: the server calls the wasm. games.ts pointsFor is the one
+        sanctioned copy of src/points.rs points_for; flag a change to one without the other.
+        Debt here: tables/table.ts mixes the framework and both games (branches on game id); game logic in
+        TypeScript (standIn); swallowed errors in alarms, commit or report paths; magic numbers outside
+        tables/config.ts.
+
+    - path: "server/migrations/**"
+      instructions: |
+        The D1 schema, applied in order by scripts/deploy-api.sh. Add a new numbered file; never edit an
+        applied one. Keep the coin CHECK constraints and triggers (balance never negative, the daily loss cap
+        equal to COINS.maxLossPerDay in server/src/coins.ts, a hand settled once). State each new table or
+        index's write cost (docs/backend.md "Budget"). Needs the security-review skill.
 
     - path: "server/test/**"
       instructions: |
@@ -162,14 +172,19 @@ reviews:
 
     - path: "web/**"
       instructions: |
-        Plain JavaScript plugins loaded by web/index.html next to macroquad's gl.js: storage, audio, device,
-        hooks (test only), net (HTTPS to the server), tables (WebSocket). Each registers functions the Rust
-        side imports through extern "C" and checks a crate version. No bundler, no npm packages, no imports
-        outside web/, scripts from our own origin only, hosts only from the allow-list in scripts/security.sh.
-        gl.js is macroquad's vendored loader: review only deliberate edits.
+        Plain JavaScript plugins loaded by web/index.html next to macroquad's loader (web/gl.js, vendored and
+        filtered from review): storage, audio, device, hooks (test only), net (HTTPS to the server), tables
+        (WebSocket). Each registers functions the Rust side imports through extern "C" and checks a crate
+        version. No bundler, no npm packages, no imports outside web/, scripts from our own origin only, hosts
+        only from the allow-list in scripts/security.sh.
         Flag: a change to an import name or signature without the matching Rust extern block, a secret or
         token stored outside the documented storage, errors swallowed without reporting a status to Rust,
         and test hooks (arcade_hooks.js) that change behaviour without a query string.
+
+    - path: "cloudflare/_headers"
+      instructions: |
+        Cloudflare Pages headers, copied into dist/ by scripts/deploy.sh. Flag any loosening of nosniff or
+        Referrer-Policy, and any Cache-Control on the .wasm or .js files (their names are not content-hashed).
 
     - path: "tools/harness/**"
       instructions: |
@@ -182,22 +197,46 @@ reviews:
       instructions: |
         The architecture check run in the lint step. A rule here must match docs/architecture.md; a relaxed
         rule needs the doc and, for a decision, an ADR in the same PR. Every rule needs a self-test case in
-        test.js that fails without it.
+        test.js that fails without it. The import scanner must fail closed on syntax it cannot read.
+
+    - path: "tools/templates/**"
+      instructions: |
+        What scripts/new-game.sh copies for a new game. Keep it in step with the ArcadeGame trait in
+        src/games/mod.rs, docs/adding-a-game.md and the add-a-game skill; the `// Presentation only.` marker
+        here is required.
 
     - path: "scripts/**"
       instructions: |
         Bash (macOS bash 3.2 compatible: no associative arrays, no ${var,,}) behind set -uo pipefail.
         check.sh is the one command; guardrails.sh and security.sh have self-tests (test-*.sh) that must grow
         with every new rule. Deploy scripts never print a secret and are tested against a fake wrangler.
+        Network only in security.sh, install-security-tools.sh, the deploy scripts and check-live.sh; never in
+        check.sh's lint, test, build or browser steps.
         Flag: unquoted expansions, a step that can pass without running, a skipped check reported as PASS,
-        network use outside the security step, and anything that writes a credential to disk or the log.
+        and anything that writes a credential to disk or the log.
 
     - path: "Jenkinsfile"
       instructions: |
         Declarative pipeline on a self-hosted Jenkins that listens on localhost and polls GitHub. Credentials
-        only through withCredentials (cloudflare-api-token, cloudflare-account-id, github-kanenguyen03), never
-        echoed, never in a URL or argument. Deploy runs on main only. Flag any stage that bypasses
-        scripts/check.sh, any set -x near a secret, and any new paid service.
+        (the ones listed under "Secrets" in AGENTS.md) only through Jenkins credential bindings (withCredentials,
+        or credentials() in a stage's environment block), never echoed, never in a URL or argument. Deploy,
+        Verify live and Deploy API run on main only. Flag a check stage that runs its own commands instead of
+        scripts/check.sh --only <step>, any set -x near a secret, and any new paid service.
+
+    - path: "evals/golden/cases/**"
+      instructions: |
+        Each case's bug.patch puts a bug back on purpose: do not report the bug it introduces. Check only that
+        task.yaml, gold.patch and the hidden tests agree, and that gold.patch fixes what the task describes.
+
+    - path: "evals/**"
+      instructions: |
+        Agent evaluation tooling and results, not shipped. Flag scripts that touch the network or the main
+        checkout, and results committed without the run that produced them.
+
+    - path: ".claude/skills/**"
+      instructions: |
+        Agent procedures. Flag steps that contradict AGENTS.md, scripts/check.sh or the docs they cite, and
+        commands that no longer exist.
 
     - path: "docs/**"
       instructions: |

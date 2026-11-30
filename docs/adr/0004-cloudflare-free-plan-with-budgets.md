@@ -24,7 +24,7 @@ so no client can spend the day's budget. The table limits are in
 
 - An abusive client is refused before it exhausts the shared budget, at the
   cost of honest players being refused once a cap is reached (and today also
-  on `/resume`, a known bug, B-SV-6 in `docs/architecture.md`).
+  when they try to rejoin a table they dropped from, which is a known bug).
 - New routes and table messages must state their write cost.
 - The step up, if ever needed, is the Workers Paid plan; that is the owner's
   call.

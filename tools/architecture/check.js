@@ -5,23 +5,24 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const CRATES = {
-  "retro-wasm-arcade": { dir: ".", workspace: ["cards"] },
-  cards: { dir: "crates/cards", workspace: [], external: false },
-  "cards-wasm": { dir: "crates/cards-wasm", workspace: ["cards"], external: false },
+  "retro-wasm-arcade": { workspace: ["cards"] },
+  cards: { workspace: [], external: false },
+  "cards-wasm": { workspace: ["cards"], external: false },
 };
 
 const SERVER = "server/src";
 const SERVER_LEAVES = ["tables/config.ts", "tables/settle.ts"];
 const WASM_IMPORTER = "tables/rules.ts";
+const CARDS_SRC = "crates/cards/src";
+const SOURCE = /\.[cm]?[jt]sx?$/;
+const LOCAL_SPEC = /^(file|link|portal|workspace|git\+file):|^\.{0,2}\//;
 
-function shipped(kinds) {
-  return kinds.some((k) => k.kind === null || k.kind === "build");
-}
+const posix = (p) => p.split(path.sep).join("/");
 
 function checkCrates(meta) {
   const errors = [];
   const byId = new Map(meta.packages.map((p) => [p.id, p]));
-  const members = meta.workspace_members.map((id) => byId.get(id));
+  const members = meta.workspace_members.map((id) => byId.get(id)).filter(Boolean);
   const memberNames = new Set(members.map((p) => p.name));
 
   for (const p of members) {
@@ -39,83 +40,274 @@ function checkCrates(meta) {
     for (const d of p.dependencies) {
       if (d.kind === "dev") continue;
       const internal = memberNames.has(d.name) || d.path !== undefined;
+      const where = d.target ? ` (target ${d.target})` : "";
       if (internal && !rule.workspace.includes(d.name)) {
-        errors.push(`crate ${p.name} depends on workspace crate ${d.name}: allowed ${rule.workspace.join(", ") || "none"}`);
+        errors.push(`crate ${p.name} depends on workspace crate ${d.name}${where}: allowed ${rule.workspace.join(", ") || "none"}`);
       }
       if (!internal && rule.external === false) {
-        errors.push(`crate ${p.name} depends on ${d.name}: it may have no third-party dependencies`);
+        errors.push(`crate ${p.name} depends on ${d.name}${where}: it may have no third-party dependencies`);
       }
     }
   }
 
-  const nodes = new Map((meta.resolve ? meta.resolve.nodes : []).map((n) => [n.id, n]));
-  const closure = (id) => {
-    const seen = new Set();
-    const stack = [id];
-    while (stack.length) {
-      const cur = stack.pop();
-      if (seen.has(cur)) continue;
-      seen.add(cur);
-      const node = nodes.get(cur);
-      if (!node) continue;
-      for (const d of node.deps) if (shipped(d.dep_kinds)) stack.push(d.pkg);
-    }
-    return seen;
-  };
-  const idOf = (name) => members.find((p) => p.name === name)?.id;
-  const client = idOf("retro-wasm-arcade");
-  const rules = idOf("cards");
-  const serverWasm = idOf("cards-wasm");
-  if (client && rules && serverWasm && nodes.size) {
-    const rulesTree = closure(rules);
-    const clientOnly = [...closure(client)].filter((id) => !rulesTree.has(id));
-    const wasmTree = closure(serverWasm);
-    const names = (ids) => {
-      const list = [...new Set(ids.map((id) => byId.get(id)?.name ?? id))].sort();
-      return list.slice(0, 6).join(", ") + (list.length > 6 ? ` and ${list.length - 6} more` : "");
-    };
-    const leaked = clientOnly.filter((id) => wasmTree.has(id));
-    if (leaked.length) errors.push(`crate cards-wasm pulls in client-only crates (${names(leaked)}): the server's rules wasm may build from cards alone`);
-    const extra = [...rulesTree].filter((id) => id !== rules);
-    if (extra.length) errors.push(`crate cards pulls in ${names(extra)}: it must stay dependency-free`);
+  const cards = members.find((p) => p.name === "cards");
+  if (cards) {
+    const lib = (cards.targets || []).find((t) => t.kind.includes("lib"));
+    const rel = lib ? posix(path.relative(path.dirname(cards.manifest_path), lib.src_path)) : null;
+    if (rel !== "src/lib.rs") errors.push(`crate cards: its library root is ${rel ?? "missing"}, expected src/lib.rs`);
   }
   return errors;
 }
 
-function checkNoStd(root) {
-  const errors = [];
-  const lib = path.join(root, "crates/cards/src/lib.rs");
-  if (!fs.existsSync(lib)) return [`crates/cards/src/lib.rs is missing`];
-  const lines = fs.readFileSync(lib, "utf8").split("\n");
-  if (!lines.some((l) => l.trim() === "#![no_std]")) errors.push("crates/cards/src/lib.rs: #![no_std] is missing");
-  lines.forEach((l, i) => {
-    if (/^\s*extern\s+crate\s+std\b/.test(l) && !/^\s*#\[cfg\(test\)\]\s*$/.test(lines[i - 1] || "")) {
-      errors.push(`crates/cards/src/lib.rs:${i + 1}: extern crate std outside #[cfg(test)]`);
+function blankComments(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    const n = text[i + 1];
+    if (c === "/" && n === "/") {
+      while (i < text.length && text[i] !== "\n") {
+        out += " ";
+        i += 1;
+      }
+    } else if (c === "/" && n === "*") {
+      let depth = 0;
+      do {
+        if (text[i] === "/" && text[i + 1] === "*") {
+          depth += 1;
+          out += "  ";
+          i += 2;
+        } else if (text[i] === "*" && text[i + 1] === "/") {
+          depth -= 1;
+          out += "  ";
+          i += 2;
+        } else {
+          out += text[i] === "\n" ? "\n" : " ";
+          i += 1;
+        }
+      } while (depth > 0 && i < text.length);
+    } else if (c === '"') {
+      out += c;
+      i += 1;
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === "\\") {
+          out += text[i];
+          i += 1;
+        }
+        out += text[i] ?? "";
+        i += 1;
+      }
+      out += text[i] ?? "";
+      i += 1;
+    } else {
+      out += c;
+      i += 1;
     }
-  });
-  return errors;
-}
-
-function walk(dir, out = []) {
-  if (!fs.existsSync(dir)) return out;
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) walk(p, out);
-    else if (/\.(ts|mts|js|mjs)$/.test(e.name)) out.push(p);
   }
   return out;
 }
 
+function rustFiles(dir, out = [], symlinks = []) {
+  if (!fs.existsSync(dir)) return { files: out, symlinks };
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isSymbolicLink()) symlinks.push(p);
+    else if (e.isDirectory()) rustFiles(p, out, symlinks);
+    else if (e.name.endsWith(".rs")) out.push(p);
+  }
+  return { files: out, symlinks };
+}
+
+function checkRulesSource(root) {
+  const errors = [];
+  const src = path.join(root, CARDS_SRC);
+  const libFile = path.join(src, "lib.rs");
+  if (!fs.existsSync(libFile)) return [`${CARDS_SRC}/lib.rs is missing`];
+  if (!/^[ \t]*#!\[no_std\][ \t]*$/m.test(blankComments(fs.readFileSync(libFile, "utf8")))) {
+    errors.push(`${CARDS_SRC}/lib.rs: #![no_std] is missing`);
+  }
+  const { files, symlinks } = rustFiles(src);
+  for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; ${CARDS_SRC} holds real files only`);
+  for (const file of files) {
+    const rel = posix(path.relative(root, file));
+    const code = blankComments(fs.readFileSync(file, "utf8"));
+    const lineOf = (i) => code.slice(0, i).split("\n").length;
+    for (const m of code.matchAll(/\bextern\s+crate\s+std\b/g)) {
+      const before = code.slice(0, m.index);
+      const ok = rel === `${CARDS_SRC}/lib.rs` && /(^|\n)[ \t]*#\[cfg\(test\)\]\s*$/.test(before);
+      if (!ok) errors.push(`${rel}:${lineOf(m.index)}: extern crate std outside a lone #[cfg(test)] in lib.rs`);
+    }
+    for (const m of code.matchAll(/#\[path\s*=\s*"([^"]*)"\s*\]|\binclude(?:_str|_bytes)?!\s*\(\s*(?:"([^"]*)")?/g)) {
+      const target = m[1] ?? m[2];
+      const inside = target !== undefined && !posix(path.relative(src, path.resolve(path.dirname(file), target))).startsWith("..");
+      if (!inside) errors.push(`${rel}:${lineOf(m.index)}: pulls in source from outside ${CARDS_SRC} (or by a computed path)`);
+    }
+    for (const m of code.matchAll(/\bextern\s*(?:"[^"]*"\s*)?\{|#\[link\b|#!\[feature\b/g)) {
+      errors.push(`${rel}:${lineOf(m.index)}: host imports or nightly features have no place in the rules engine (no I/O)`);
+    }
+  }
+  return errors;
+}
+
+function tokenize(text) {
+  const tokens = [];
+  let i = 0;
+  let line = 1;
+  const regexAfter = new Set(["(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "<", ">", "~", "^", "return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
+  const last = () => (tokens.length ? tokens[tokens.length - 1] : null);
+  const push = (type, value, extra = {}) => tokens.push({ type, value, line, ...extra });
+  const braces = [];
+  while (i < text.length) {
+    const c = text[i];
+    const n = text[i + 1];
+    if (c === "\n") {
+      line += 1;
+      i += 1;
+    } else if (/\s/.test(c)) {
+      i += 1;
+    } else if (c === "/" && n === "/") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+    } else if (c === "/" && n === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      line += (text.slice(i, stop).match(/\n/g) || []).length;
+      i = stop;
+    } else if (c === '"' || c === "'") {
+      const start = line;
+      let v = "";
+      i += 1;
+      while (i < text.length && text[i] !== c && text[i] !== "\n") {
+        if (text[i] === "\\") i += 1;
+        v += text[i] ?? "";
+        i += 1;
+      }
+      i += 1;
+      tokens.push({ type: "string", value: v, line: start });
+    } else if (c === "`" || (c === "}" && braces.length && braces[braces.length - 1] === "template")) {
+      const start = line;
+      if (c === "}") braces.pop();
+      let v = "";
+      let expr = c === "}";
+      i += 1;
+      while (i < text.length && text[i] !== "`") {
+        if (text[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (text[i] === "$" && text[i + 1] === "{") {
+          expr = true;
+          braces.push("template");
+          i += 2;
+          break;
+        }
+        if (text[i] === "\n") line += 1;
+        v += text[i];
+        i += 1;
+      }
+      if (text[i] === "`") i += 1;
+      tokens.push({ type: "string", value: v, line: start, computed: expr || braces[braces.length - 1] === "template" });
+    } else if (c === "/" && (!last() || (last().type !== "name" && last().type !== "string" && last().type !== "number" && !(last().type === "punct" && (last().value === ")" || last().value === "]"))) || (last().type === "name" && regexAfter.has(last().value)) || (last().type === "punct" && regexAfter.has(last().value)))) {
+      let inClass = false;
+      i += 1;
+      while (i < text.length && text[i] !== "\n") {
+        if (text[i] === "\\") i += 1;
+        else if (text[i] === "[") inClass = true;
+        else if (text[i] === "]") inClass = false;
+        else if (text[i] === "/" && !inClass) break;
+        i += 1;
+      }
+      i += 1;
+      while (/[a-z]/i.test(text[i] || "")) i += 1;
+      push("regex", "");
+    } else if (/[A-Za-z_$]/.test(c)) {
+      let v = "";
+      while (i < text.length && /[\w$]/.test(text[i])) v += text[i++];
+      push("name", v);
+    } else if (/[0-9]/.test(c)) {
+      while (i < text.length && /[\w.]/.test(text[i])) i += 1;
+      push("number", "");
+    } else {
+      if (c === "{") braces.push("{");
+      if (c === "}") braces.pop();
+      push("punct", c);
+      i += 1;
+    }
+  }
+  return tokens;
+}
+
 function imports(text) {
   const found = [];
-  const re = /(?:^|[\s;])(?:import|export)\s+(type\s+)?(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)/g;
-  let m;
-  while ((m = re.exec(text))) {
-    const spec = m[2] || m[3] || m[4];
-    const line = text.slice(0, m.index + m[0].lastIndexOf(spec)).split("\n").length;
-    found.push({ spec, typeOnly: Boolean(m[1]), line });
+  const t = tokenize(text);
+  const literal = (tok) => tok && tok.type === "string" && !tok.computed;
+  const afterDot = (k) => k > 0 && t[k - 1].type === "punct" && t[k - 1].value === ".";
+  const call = (k, kind) => {
+    const open = t[k + 1];
+    const arg = t[k + 2];
+    const close = t[k + 3];
+    if (literal(arg) && close && close.type === "punct" && (close.value === ")" || close.value === ",")) {
+      found.push({ spec: arg.value, typeOnly: false, line: t[k].line, kind });
+    } else {
+      found.push({ spec: null, line: t[k].line, kind, raw: `${t[k].value}${open.value}${arg ? arg.value || arg.type : ""}...` });
+    }
+  };
+  const fromClause = (k) => {
+    for (let j = k + 1; j < t.length && j < k + 400; j += 1) {
+      const tok = t[j];
+      if (tok.type === "punct" && tok.value === ";") return null;
+      if (tok.type === "name" && tok.value === "from" && t[j + 1] && t[j + 1].type === "string") return t[j + 1];
+      if (tok.type === "name" && (tok.value === "import" || tok.value === "export") && j > k + 1 && !afterDot(j)) return null;
+    }
+    return null;
+  };
+  for (let k = 0; k < t.length; k += 1) {
+    const tok = t[k];
+    if (tok.type !== "name" || afterDot(k)) continue;
+    const next = t[k + 1];
+    if (tok.value === "require" && next && next.type === "punct" && next.value === "(") {
+      call(k, "require");
+    } else if (tok.value === "import") {
+      if (!next) continue;
+      if (next.type === "punct" && next.value === ".") continue;
+      if (next.type === "punct" && next.value === "(") {
+        call(k, "import()");
+        continue;
+      }
+      if (next.type === "string") {
+        found.push({ spec: next.computed ? null : next.value, typeOnly: false, line: tok.line, kind: "import", raw: "import `...`" });
+        continue;
+      }
+      const typeOnly = next.type === "name" && next.value === "type" && t[k + 2] && !(t[k + 2].type === "name" && t[k + 2].value === "from") && !(t[k + 2].type === "punct" && (t[k + 2].value === "," || t[k + 2].value === "="));
+      const eq = t.slice(k + 1, k + 5).findIndex((x) => x.type === "punct" && x.value === "=");
+      if (eq >= 0) continue;
+      const src = fromClause(k);
+      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "import" });
+      else found.push({ spec: null, line: tok.line, kind: "import", raw: "an import this check cannot read" });
+    } else if (tok.value === "export") {
+      let j = k + 1;
+      let typeOnly = false;
+      if (t[j] && t[j].type === "name" && t[j].value === "type") {
+        typeOnly = true;
+        j += 1;
+      }
+      if (!t[j] || t[j].type !== "punct" || (t[j].value !== "*" && t[j].value !== "{")) continue;
+      const src = fromClause(k);
+      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "export" });
+      else if (t[j].value === "*") found.push({ spec: null, line: tok.line, kind: "export", raw: "export * without a readable source" });
+    }
   }
   return found;
+}
+
+function walk(dir, out = [], symlinks = []) {
+  if (!fs.existsSync(dir)) return { files: out, symlinks };
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isSymbolicLink()) symlinks.push(p);
+    else if (e.isDirectory()) walk(p, out, symlinks);
+    else if (SOURCE.test(e.name)) out.push(p);
+  }
+  return { files: out, symlinks };
 }
 
 function gameIds(root) {
@@ -128,8 +320,26 @@ function gameIds(root) {
 function gameOf(rel, games) {
   if (!rel.startsWith("tables/")) return null;
   const parts = rel.slice("tables/".length).split("/");
-  const name = parts[0] === "games" && parts.length > 1 ? parts[1] : parts.length === 1 ? parts[0] : "";
-  return games.find((g) => name === g || name.startsWith(g + ".") || name.startsWith(g + "_") || name.startsWith(g + "-")) || null;
+  const name = (parts[0] === "games" ? parts[1] || "" : parts[0]).replace(SOURCE, "");
+  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return [...games].sort((a, b) => b.length - a.length).find((g) => norm(name).startsWith(norm(g))) || null;
+}
+
+function resolveFile(src, from, spec) {
+  const clean = spec.replace(/[?#].*$/, "");
+  const target = path.resolve(path.dirname(from), clean);
+  const rel = posix(path.relative(src, target));
+  if (rel.startsWith("..") || path.isAbsolute(rel)) return { outside: true, rel };
+  if (/\.wasm$/.test(clean)) return { rel, wasm: true };
+  const stems = [target, target.replace(/\.[cm]?js$/, "")];
+  const candidates = [];
+  for (const s of stems) {
+    candidates.push(s);
+    for (const ext of [".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"]) candidates.push(s + ext);
+    for (const ext of ["/index.ts", "/index.js"]) candidates.push(s + ext);
+  }
+  const hit = candidates.find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+  return hit ? { rel: posix(path.relative(src, hit)) } : { rel, missing: true };
 }
 
 function checkServer(root) {
@@ -137,42 +347,80 @@ function checkServer(root) {
   const src = path.join(root, SERVER);
   const pkgFile = path.join(root, "server/package.json");
   const pkg = fs.existsSync(pkgFile) ? JSON.parse(fs.readFileSync(pkgFile, "utf8")) : {};
-  const allowedPackages = new Set(Object.keys(pkg.dependencies || {}));
+  const deps = pkg.dependencies || {};
+  for (const [n, v] of Object.entries(deps)) {
+    if (LOCAL_SPEC.test(String(v))) errors.push(`server/package.json: dependency ${n} (${v}) points at local code; the server may not depend on code outside server/src`);
+  }
+  const allowedPackages = new Set(Object.keys(deps));
   const games = gameIds(root);
+  if (!games.length) errors.push(`${SERVER}/tables/config.ts: GameId not found as a union of string literals; the adapter rule cannot run`);
 
-  for (const file of walk(src)) {
-    const rel = path.relative(src, file).split(path.sep).join("/");
+  const edges = new Map();
+  const { files, symlinks } = walk(src);
+  for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; ${SERVER} holds real files only`);
+  for (const file of files) {
+    const rel = posix(path.relative(src, file));
     const shown = `${SERVER}/${rel}`;
+    const out = [];
+    edges.set(rel, out);
     for (const imp of imports(fs.readFileSync(file, "utf8"))) {
+      if (imp.spec === null) {
+        errors.push(`${shown}:${imp.line}: ${imp.kind} with a computed or unreadable source (${imp.raw}); use a plain string literal`);
+        continue;
+      }
       const at = `${shown}:${imp.line} imports "${imp.spec}"`;
-      if (!imp.spec.startsWith(".")) {
-        if (!imp.spec.startsWith("cloudflare:") && !allowedPackages.has(imp.spec.split("/").slice(0, imp.spec.startsWith("@") ? 2 : 1).join("/"))) {
+      if (SERVER_LEAVES.includes(rel)) {
+        errors.push(`${at}: ${rel} is a leaf (pure constants and arithmetic) and imports nothing`);
+        continue;
+      }
+      if (!/^\.\.?(\/|$)/.test(imp.spec)) {
+        const name = imp.spec.split("/").slice(0, imp.spec.startsWith("@") ? 2 : 1).join("/");
+        if (!imp.spec.startsWith("cloudflare:") && !allowedPackages.has(name)) {
           errors.push(`${at}: only cloudflare: modules and server/package.json dependencies`);
         }
         continue;
       }
-      const target = path.resolve(path.dirname(file), imp.spec);
-      const tRel = path.relative(src, target).split(path.sep).join("/");
-      if (tRel.startsWith("..") || path.isAbsolute(tRel)) {
+      const r = resolveFile(src, file, imp.spec);
+      if (r.outside) {
         errors.push(`${at}: the server may not import from outside server/src (client src/, web/, crates/ ...)`);
         continue;
       }
-      if (/\.wasm$/.test(tRel) && rel !== WASM_IMPORTER) {
+      if (r.missing) {
+        errors.push(`${at}: does not resolve to a file in server/src`);
+        continue;
+      }
+      if (r.wasm && rel !== WASM_IMPORTER) {
         errors.push(`${at}: only ${SERVER}/${WASM_IMPORTER} loads the rules wasm`);
       }
-      if (!rel.includes("/") && rel !== "index.ts" && tRel.startsWith("tables/")) {
+      if (r.rel === "index.ts" && !imp.typeOnly) {
+        errors.push(`${at}: only types may be imported from index.ts (use import type), so the router has no runtime cycle`);
+      }
+      if (!rel.startsWith("tables/") && rel !== "index.ts" && r.rel.startsWith("tables/")) {
         errors.push(`${at}: only index.ts (the router) reaches into tables/`);
       }
-      if (SERVER_LEAVES.includes(rel)) {
-        errors.push(`${at}: ${rel} is a leaf (pure constants and arithmetic) and imports nothing from the server`);
-      }
-      if (rel.startsWith("tables/") && tRel.replace(/\.(ts|js)$/, "") === "index" && !imp.typeOnly) {
-        errors.push(`${at}: tables/ may import only types from index.ts (use import type)`);
-      }
-      const from = gameOf(rel, games);
-      const to = gameOf(tRel, games);
-      if (from && to && from !== to) {
-        errors.push(`${at}: the ${from} adapter may not import the ${to} adapter; share code through the tables framework`);
+      if (!imp.typeOnly && !r.wasm) out.push(r.rel);
+    }
+  }
+
+  const gameTargets = (f) => new Set((edges.get(f) || []).map((x) => gameOf(x, games)).filter(Boolean));
+  const registry = (f) => !gameOf(f, games) && gameTargets(f).size > 1;
+  for (const startFile of edges.keys()) {
+    const g = gameOf(startFile, games);
+    if (!g) continue;
+    const seen = new Map([[startFile, [startFile]]]);
+    const queue = [startFile];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const next of edges.get(cur) || []) {
+        if (seen.has(next) || registry(next)) continue;
+        const trail = [...seen.get(cur), next];
+        seen.set(next, trail);
+        const h = gameOf(next, games);
+        if (h && h !== g) {
+          errors.push(`${SERVER}/${startFile}: the ${g} adapter reaches the ${h} adapter (${trail.join(" -> ")}); share code through the tables framework`);
+          continue;
+        }
+        queue.push(next);
       }
     }
   }
@@ -182,20 +430,25 @@ function checkServer(root) {
 function checkWeb(root) {
   const errors = [];
   const web = path.join(root, "web");
-  for (const file of walk(web)) {
+  const { files, symlinks } = walk(web);
+  for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; web/ holds real files only`);
+  for (const file of files) {
+    const shown = `web/${posix(path.relative(web, file))}`;
     for (const imp of imports(fs.readFileSync(file, "utf8"))) {
-      if (!imp.spec.startsWith(".")) continue;
-      const tRel = path.relative(web, path.resolve(path.dirname(file), imp.spec));
-      if (tRel.startsWith("..")) {
-        errors.push(`web/${path.relative(web, file)}:${imp.line} imports "${imp.spec}": web/ plugins stand alone and import nothing outside web/`);
+      if (imp.spec === null) {
+        errors.push(`${shown}:${imp.line}: ${imp.kind} with a computed or unreadable source (${imp.raw}); use a plain string literal`);
+        continue;
       }
+      const inside = /^\.\.?\//.test(imp.spec) && !posix(path.relative(web, path.resolve(path.dirname(file), imp.spec))).startsWith("..");
+      if (!inside) errors.push(`${shown}:${imp.line} imports "${imp.spec}": web/ plugins import only ./ and ../ paths inside web/`);
     }
   }
   return errors;
 }
 
+/** Returns every architecture violation in the tree at `root`, given `cargo metadata --format-version 1 --no-deps` output; an empty list means the layers hold. */
 function check({ root, metadata }) {
-  return [...checkCrates(metadata), ...checkNoStd(root), ...checkServer(root), ...checkWeb(root)];
+  return [...checkCrates(metadata), ...checkRulesSource(root), ...checkServer(root), ...checkWeb(root)];
 }
 
 function main() {
@@ -206,17 +459,23 @@ function main() {
   };
   const root = path.resolve(opt("--root") || path.join(__dirname, "../.."));
   const metaFile = opt("--metadata");
-  const metadata = metaFile
-    ? JSON.parse(fs.readFileSync(metaFile, "utf8"))
-    : JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1"], { cwd: root, maxBuffer: 64 << 20, encoding: "utf8" }));
+  let metadata;
+  try {
+    metadata = metaFile
+      ? JSON.parse(fs.readFileSync(metaFile, "utf8"))
+      : JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps", "--offline"], { cwd: root, maxBuffer: 64 << 20, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+  } catch (e) {
+    console.log(`architecture: could not read cargo metadata: ${String(e.message).split("\n")[0]}`);
+    process.exit(2);
+  }
   const errors = check({ root, metadata });
   if (errors.length) {
     for (const e of errors) console.log(`  x architecture: ${e}`);
-    console.log(`architecture: ${errors.length} forbidden dependenc${errors.length === 1 ? "y" : "ies"} (docs/architecture.md, "Allowed dependencies")`);
+    console.log(`architecture: ${errors.length} violation${errors.length === 1 ? "" : "s"} (docs/architecture.md, "Allowed dependencies")`);
     process.exit(1);
   }
-  console.log("architecture: crate layers, no_std rules crate, server and web imports ok");
+  console.log("architecture: crate layers, the rules crate's sources, server and web imports ok");
 }
 
-module.exports = { check };
+module.exports = { check, imports };
 if (require.main === module) main();

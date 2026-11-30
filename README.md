@@ -120,6 +120,9 @@ flowchart LR
   as it is. When no server is configured, the game keeps points on the device and the
   UI says so.
 
+Layers, allowed dependencies and known debts: [docs/architecture.md](docs/architecture.md);
+decisions: [docs/adr/](docs/adr/README.md).
+
 ## Tech stack
 
 | Area | Tools |

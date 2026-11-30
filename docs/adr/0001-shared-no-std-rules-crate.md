@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28 (wasm boundary, `f4077d3`); the crate itself is older
-- Source: `crates/cards/src/lib.rs`, `crates/cards-wasm/src/lib.rs`, `server/src/tables/rules.ts`, README "Architecture", `docs/cards.md`
+- Source: `crates/cards/src/lib.rs`, `crates/cards-wasm/src/lib.rs`, `server/src/tables/rules.ts`, README "Architecture", `docs/cards.md`; the drift reasoning in Context is inferred from the code
 
 ## Context
 
@@ -17,7 +17,9 @@ The rules live once, in `crates/cards`: `no_std` with `alloc`, no
 dependencies, every random choice from a seeded `Rng`. The client links it
 directly. `crates/cards-wasm` wraps it in a small C-like interface compiled
 to `wasm32-unknown-unknown` (`scripts/build-rules-wasm.sh`), which
-`server/src/tables/rules.ts` loads. There is no TypeScript copy of a rule.
+`server/src/tables/rules.ts` loads. There is no TypeScript copy of a card rule. The one piece of card-game logic
+written in TypeScript is the Poker stand-in policy (`standIn` in
+`server/src/tables/table.ts`), listed as a debt in `docs/architecture.md`.
 
 ## Consequences
 

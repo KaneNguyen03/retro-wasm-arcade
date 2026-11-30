@@ -2,8 +2,10 @@
 
 How the code is split today, which way dependencies may point, where side
 effects live, and the debts we know about. It describes the code on `main` as
-of 2026-11-30 (`c6b5657`); a pull request that moves a boundary updates this
-file and, for a decision, adds an ADR in [adr/](adr/).
+of 2026-11-30. A pull request that moves a boundary updates, in the same PR:
+this file, `tools/architecture/check.js`, the `path_instructions` in
+`.coderabbit.yaml`, and an ADR in [adr/](adr/README.md) when it records a
+decision.
 
 `tools/architecture/check.js` enforces the rules marked **(checked)** below.
 `scripts/check.sh` runs it, with its self-test (`tools/architecture/test.js`),
@@ -16,67 +18,86 @@ in the `lint` step, so Jenkins runs it on every build.
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
 | Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle) that the server loads. No rule of its own. |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
-| JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket). |
+| JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket). |
+| Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
 | Server | `server/src` | TypeScript, Cloudflare Worker, D1, Durable Objects | Accounts, Google sign-in, server-recorded points, the weekly board, coins (`index.ts` and its modules) and the online card tables (`tables/`). |
+| Server data | `server/migrations` | SQL for D1, applied in order | The schema, including the coin `CHECK` constraints and triggers that `server/src/coins.ts` relies on (balance never negative, the daily loss cap, a hand settled once). |
 | Server tests | `server/test` | vitest in workerd (Miniflare), local D1 | May import anything in `server/src`. |
-| Checks and tooling | `scripts/`, `tools/harness`, `tools/architecture`, `Jenkinsfile` | Bash, Node, Groovy | The one check command and its steps, the browser check (Playwright), this architecture check, CI and deploy. |
+| Checks and tooling | `scripts/`, `tools/harness`, `tools/architecture`, `tools/templates`, `Jenkinsfile` | Bash, Node, Groovy | The one check command and its steps, the browser check (Playwright), this architecture check, the new-game templates, CI and deploy. |
+| Assets | `assets/fonts`, `assets/sounds` | Font and sound files with their licences | The only non-code files the game loads ([assets.md](assets.md)). |
+| Evals | `evals/` | Bash, Python, patches | Golden bug cases for coding agents (`evals/golden`; each `bug.patch` puts a bug back on purpose) and A/B run results (`evals/runs`). Not shipped. |
+| Agent procedures | `AGENTS.md`, `.claude/skills/`, `.coderabbit.yaml` | Markdown, YAML | The working rules, the skills (verify a change, fix a bug, add a game, security review) and the automated reviewer's settings. |
 
 ### Client modules (`src/`)
 
 | Group | Modules | Role |
 | --- | --- | --- |
 | Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), pause sheet, results card. |
-| Lobby and UI | `lobby.rs`, `ui.rs`, `hud.rs`, `i18n.rs` | Lobby tabs and settings sheet; widgets, taps (fire on release), scrolling in CSS pixels; the in-game layout; every UI string in English and Vietnamese. |
+| Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel). |
 | Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
 | Card UI | `card_ui.rs`, `table_ui.rs`, `cards_art.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the online table frame, cards and felt drawing. |
 | Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`, `TableView`, the JSON reader). |
-| Shared | `common.rs`, `art.rs`, `post.rs`, `sound.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the glow pass; synthesised sound; device facts (language, insets, reduced motion); test hooks. |
+| Shared | `common.rs`, `art.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese; device facts (language, insets, reduced motion, local clock); test hooks. |
+
+What each group uses today (from the `crate::` paths in the code):
+
+| From | Uses |
+| --- | --- |
+| Hub | every group |
+| Lobby | Games, Card UI (`cards_art`), Online, Shared |
+| Games | Shared, Card UI, `tables.rs`, `cards`; and, as debts, Lobby (`tien_len`) and another game (`poker` → `tien_len`) |
+| Card UI | Shared (`art`, `common`, `ui`, `i18n`, `post`, `harness`), `cards` |
+| Online | Shared, Games (`all()` for the board), `cards` (`tables.rs`); and, as a debt, Lobby (`online.rs`) |
+| Shared | itself; and, as debts, Lobby (`common.rs`) and Card UI (`ui.rs`) |
 
 ### Server modules (`server/src`)
 
 | Module | Role |
 | --- | --- |
 | `index.ts` | The Worker's router: every HTTP route, CORS, auth, rate counters, daily caps; hands `/v1/tables/*` to the Durable Objects. Exports the `Env` type and the two Durable Object classes. |
-| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps (kept equal to Rust `points_for` by a Rust test), key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks. |
+| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks. `games.ts` `pointsFor` is a copy of `points_for` in `src/points.rs`; a Rust test in `src/online.rs` keeps its constants and game ids equal. |
+| `wasm.d.ts` | The type of a `.wasm` import. |
 | `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |
 | `tables/lobby.ts` | `TableLobby` Durable Object: quick join, which account sits where. |
 | `tables/rules.ts` | The only loader of `cards.wasm`; `Hand` and `PokerHand` wrap the wasm exports. |
-| `tables/escrow.ts`, `tables/settle.ts` | Stakes held and paid through `coins.ts` (behind `TABLE_STAKES`, off); integer payout arithmetic. |
+| `tables/escrow.ts`, `tables/settle.ts` | Stakes: eligibility, pair caps, holds and settlement through `coins.ts` (behind `TABLE_STAKES`, off); integer payout arithmetic. |
 | `tables/config.ts` | Rooms, seats, clocks, socket and table limits, write budgets. Constants only. |
 
 ## Dependency diagram
 
-Arrows point from the importer to what it imports. Dashed arrows are runtime
-links (wasm imports, HTTP, WebSocket), not compile-time imports.
+Solid arrows point from the importer to what it imports. Dashed arrows are
+runtime links (wasm imports, `extern "C"`, HTTP, WebSocket, Durable Object
+fetches). Arrows labelled "debt" are listed under Known debts.
 
 ```mermaid
 flowchart TD
-  subgraph Rust workspace
+  subgraph ws["Rust workspace"]
     cards["crates/cards<br/>no_std rules engine"]
     cw["crates/cards-wasm<br/>C-like wasm boundary"]
     subgraph client["src/ (retro-wasm-arcade)"]
-      main["main.rs hub"]
-      lobby["lobby.rs, ui.rs, hud.rs"]
-      games["games/*"]
-      cardui["card_ui, table_ui, cards_art"]
-      online["online.rs, points.rs"]
-      tables["tables.rs"]
-      shared["common, art, post, sound,<br/>i18n, device, harness"]
+      main["Hub: main.rs"]
+      lobby["Lobby: lobby.rs, hud.rs"]
+      games["Games: games/*"]
+      cardui["Card UI: card_ui, table_ui, cards_art"]
+      online["Online: online.rs, points.rs"]
+      tables["Online: tables.rs"]
+      shared["Shared: common, art, post, sound,<br/>ui, i18n, device, harness"]
     end
     mq["macroquad 0.4"]
   end
 
-  main --> lobby & games & online & shared
+  main --> lobby & games & online & tables & shared
   lobby --> games & online & cardui & shared
-  games --> cardui & tables & shared
-  cardui --> shared
-  online --> shared
-  tables --> shared
-  client --> mq
-  games --> cards
-  cardui --> cards
-  tables --> cards
+  games --> cardui & tables & shared & cards
+  cardui --> shared & cards
+  online --> games & shared
+  tables --> shared & cards
   cw --> cards
+  client --> mq
+  games -- "debt" --> lobby
+  online -- "debt" --> lobby
+  shared -- "debt" --> lobby
+  shared -- "debt" --> cardui
 
   subgraph web["web/ plugins"]
     js["arcade_storage, audio, device,<br/>hooks, net, tables (+ gl.js)"]
@@ -100,54 +121,77 @@ flowchart TD
   money --> mods & config
   table -. "type Env" .-> index
   tlobby -. "type Env" .-> index
+  index -. "fetch: admit, socket" .-> table
+  index -. "fetch: check, assign" .-> tlobby
+  table -. "fetch: report, check" .-> tlobby
   rules -. "loads cards.wasm" .-> cw
 
   js -. "HTTPS" .-> index
   js -. "WebSocket" .-> table
-  index --> d1[("D1")]
+  d1[("D1")]
+  index --> d1
+  mods --> d1
+  money --> d1
   table --> d1
+  mig["server/migrations"] -. "schema" .-> d1
 ```
 
 ## Allowed dependencies
 
-Rust (from `cargo metadata`):
+Rust (from `cargo metadata --no-deps`, offline):
 
 - `crates/cards` has no dependencies: no third-party crate and no other
-  workspace crate (dev-dependencies for tests are allowed). **(checked)**
-- `crates/cards/src/lib.rs` keeps `#![no_std]`, and `extern crate std` appears
-  only under `#[cfg(test)]`. **(checked)**
-- `crates/cards-wasm` depends on `cards` only, and nothing the client alone
-  needs (macroquad and its tree) reaches the rules wasm, directly or
-  transitively. **(checked)**
-- The client may depend on `cards` and third-party crates; it never depends on
+  workspace crate, for any target and optional or not (dev-dependencies for
+  tests are allowed). **(checked)**
+- Its library root is `crates/cards/src/lib.rs`, which keeps `#![no_std]`
+  (outside comments). In every `.rs` file under `crates/cards/src`,
+  `extern crate std` appears only in `lib.rs`, alone, under a
+  `#[cfg(test)]`; there is no `extern` block, `#[link]`, `#![feature]`, and
+  no `#[path]` or `include!` that reaches outside `crates/cards/src`.
+  **(checked)**
+- `crates/cards-wasm` depends on `cards` only, so nothing the client needs
+  (macroquad and its tree) reaches the rules wasm. **(checked)**
+- The client may depend on `cards` and third-party crates (today only
+  macroquad); a new crate needs a reason in its PR. It never depends on
   `cards-wasm`. **(checked)**
 - A new workspace crate fails the check until it has a layer here and in
-  `tools/architecture/check.js`. **(checked)**
-- Inside the client: games use the shared modules and the card UI; they do
-  not use each other (one known exception below). Every game reaches the
-  browser only through the bridge modules. Not checked yet: the client has
-  cycles today (see debts), so a module-level rule would fail on `main`.
+  `tools/architecture/check.js`; a layered crate that leaves the workspace
+  fails too. **(checked)**
+- Inside the client: games use Shared, the Card UI and `tables.rs`, not each
+  other and not the Lobby; Shared uses nothing above it. The code breaks
+  this in the places listed under debts, so it is not checked yet.
 
-TypeScript (`server/src`):
+TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
+`.cjs` and `.jsx` file):
 
 - Imports stay inside `server/src`: nothing from `src/`, `web/`, `crates/` or
-  `tools/`. **(checked)**
+  `tools/`, whether by `import`, `export ... from`, `import()` or
+  `require()`. An import whose source is not a plain string literal, a
+  relative import that resolves to no file, and a symlink in `server/src`
+  all fail the check. **(checked)**
 - Non-relative imports: only `cloudflare:*` modules and packages in
-  `server/package.json` `dependencies` (there are none today). **(checked)**
-- Only `index.ts` reaches into `tables/` from the top-level modules. **(checked)**
-- `tables/` imports only types from `index.ts` (`import type { Env }`), so the
+  `server/package.json` `dependencies` (there are none today); a dependency
+  that points at local code (`file:`, `link:`, a path) fails. **(checked)**
+- Only `index.ts` reaches into `tables/`; no other module outside `tables/`
+  imports anything under it. **(checked)**
+- Only types are imported from `index.ts` (`import type { Env }`), so the
   router and the Durable Objects have no runtime cycle. **(checked)**
-- Only `tables/rules.ts` loads a `.wasm` module. **(checked)**
-- `tables/config.ts` and `tables/settle.ts` are leaves: they import nothing
-  from the server. **(checked)**
-- Game adapters do not import each other: a file in `tables/` named after a
-  game id from `GameId` in `tables/config.ts` (`tien_len*`, `poker*`), or
-  under `tables/games/<id>/`, may not import another game's files. There are
-  no such files yet (both games live in `table.ts` and `rules.ts`); the rule
-  guards the split listed under debts. **(checked)**
+- Only `tables/rules.ts` loads a `.wasm` module (with or without a query such
+  as `?module`). **(checked)**
+- `tables/config.ts` and `tables/settle.ts` are leaves: they import nothing,
+  not even the platform. **(checked)**
+- Game adapters do not reach each other, directly or through other modules.
+  A game's files are those in `tables/` whose name starts with a game id from
+  `GameId` in `tables/config.ts` (`tien_len*`, `tienLen*`, `poker*`, as files
+  or directories, or under `tables/games/<id>/`). Only a registry that
+  imports several games is exempt as a waypoint. There are no adapter files
+  yet (both games live in `table.ts` and `rules.ts`); the rule guards the
+  split listed under debts. If `GameId` stops being a union of string
+  literals the check fails rather than skip the rule. **(checked)**
 
-`web/`: plugins stand alone and import nothing outside `web/` **(checked)**;
-they load scripts only from our own origin and name only allow-listed hosts
+`web/`: plugins import only `./` and `../` paths inside `web/` (no absolute
+paths, URLs or computed sources) and hold no symlinks **(checked)**; they
+load scripts only from our own origin and name only allow-listed hosts
 (`scripts/security.sh`, `origins` check).
 
 ## Side effects and I/O
@@ -160,73 +204,85 @@ they load scripts only from our own origin and name only allow-listed hosts
   `device.rs` (`arcade_device.js`), `online.rs` (`arcade_net.js`, HTTPS),
   `tables.rs` (`arcade_tables.js`, WebSocket), `harness.rs`
   (`arcade_hooks.js`, inert without a query string). Drawing and input go
-  through macroquad. Randomness comes from `common::rnd*`, seeded in
-  `main.rs` from `?seed=` or the clock; time comes from `dt`.
-- **Server:** D1 from `index.ts`, `coins.ts` (through the router's handle) and
-  `tables/table.ts` (`DB.batch`); Durable Object storage and alarms in
-  `table.ts` and `lobby.ts`; outbound fetch to Google in `google.ts` and from
-  a table to the lobby (`report()` in `table.ts`). `config.ts` and
-  `settle.ts` are pure.
-- **Tooling:** network only in the security step (`scripts/security.sh`) and
-  the deploy scripts; the browser check runs against local files and a local
-  `wrangler dev`.
+  through macroquad.
+- **Randomness:** `common::rnd*`, over macroquad's generator, seeded once in
+  `main.rs` from `?seed=` or the clock. `src/games/tien_len.rs` draws its
+  deal seed from the same generator directly (`macroquad::rand::rand`).
+- **Wall clock:** `main.rs` (the seed), `device::local_now` (the ledger's
+  days and weeks), `sound.rs` (the gap between effects) and `lobby.rs` (the
+  featured game of the day). Game time comes from `dt`.
+- **Server:** D1 from `index.ts`, from `coins.ts` and `tables/escrow.ts`
+  (the handle is passed in by `index.ts`, or by `table.ts` through
+  `escrow.ts` for eligibility, pair caps, holds and settlement), and from
+  `tables/table.ts` (hand counters with `DB.batch`). Durable Object storage
+  in `table.ts` and `lobby.ts`; alarms in `table.ts`. Fetches: to Google in
+  `google.ts`; from `index.ts` to both Durable Objects; from a table to the
+  lobby in `report()` and `lobbyAllows()`. `config.ts` and `settle.ts` are
+  pure.
+- **Tooling:** network only in `scripts/security.sh`,
+  `scripts/install-security-tools.sh`, the deploy scripts (`deploy.sh`,
+  `deploy-api.sh`, `deploy-api-poc.sh`) and `scripts/check-live.sh`; never in
+  `check.sh`'s lint, test, build or browser steps. The browser check runs
+  against local files and a local `wrangler dev`.
 
 ## Known debts
 
-Not fixed here; each needs its own pull request. Bug ids are from the test
-catalogue of 2026-11-30 (the Tiến lên, Poker and online-tables cases).
+Not fixed here; each needs its own pull request. Behaviour bugs are tracked
+in [GitHub issues](https://github.com/KaneNguyen03/retro-wasm-arcade/issues)
+and fixed in their own PRs; only the ones that touch a boundary are named
+here.
 
 Structure:
 
-- **One Durable Object for two games.** `server/src/tables/table.ts` (1,772
-  lines) holds the table framework and both games, branching on `GameId`;
+- **One Durable Object for two games.** `server/src/tables/table.ts` holds
+  the table framework and both games, branching on `GameId`;
   `server/src/tables/rules.ts` wraps both games' wasm exports. Splitting per
   game adapter is what the adapter rule above prepares for.
-- **Client cycles.** `common.rs` calls `lobby::reduced_motion()` while
-  `lobby.rs` uses `common`; `online.rs` calls `lobby::ranking_layout()` while
-  `lobby.rs` uses `online`. Settings state belongs in a module below both.
+- **Game logic in TypeScript.** The Poker stand-in policy (`standIn` in
+  `server/src/tables/table.ts`) decides moves for absent players on the
+  server; it belongs in `crates/cards/src/poker_bot.rs` behind an export of
+  `crates/cards-wasm`.
+- **Copied point formula.** `server/src/games.ts` `pointsFor` copies
+  `src/points.rs` `points_for`; the Rust test in `src/online.rs` compares
+  the constants and game ids, not the formula.
+- **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
+  `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
+  `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls
+  `cards_art::suit_mark`, `cards_art.rs` reads `ui::ink`); and inside
+  Shared, `common.rs` ↔ `post.rs`, `common.rs` ↔ `sound.rs` and `common.rs`
+  ↔ `art.rs` (`common.rs` calls `post` and `sound`; `post`, `sound` and
+  `art` use `common`). Settings state and the palette belong in a module
+  below both sides of each cycle (for example `suit_mark` or `ink` in
+  `art.rs`).
 - **Game reads lobby settings.** `src/games/tien_len.rs` and
   `src/games/tien_len/online.rs` call `crate::lobby::auto_finish_on()`.
 - **Cross-game import.** `src/games/poker.rs` uses
   `super::tien_len::error_text` for connection errors; it belongs in
   `tables.rs` or `table_ui.rs`.
-- **Duplicated online-table plumbing.** `src/games/tien_len/online.rs` (2,317
-  lines) and the online half of `src/games/poker.rs` (2,383 lines) each
-  handle connection status, reconnects, refusals and pending sends. Poker
-  checks the connection status before sending a move, Tiến lên does not
-  (B-TF-11).
-- **Clock read outside `dt`.** `src/lobby.rs` reads
-  `miniquad::date::now()` for the featured game of the day.
-- **Swallowed errors.** `server/src/tables/table.ts` has empty `catch` blocks
-  around socket sends (`/* closed */`); the commit path awaits `report()`
-  before `broadcast()`, so a failing lobby report loses the broadcast
-  (B-SV-11), and a throwing bot or a replay refusal is not caught and wedges
-  the table (B-SV-14).
-- **Large files.** `src/games/tien_len.rs` (2,624 lines), `src/lobby.rs`
-  (1,534), `crates/cards/src/tien_len.rs` (1,729).
+- **Duplicated online-table plumbing.** `src/games/tien_len/online.rs` and
+  the online half of `src/games/poker.rs` each handle connection status,
+  reconnects, refusals and pending sends, and they already differ: Poker
+  checks the connection status before sending a move, Tiến lên does not.
+- **Clock and randomness outside the shared helpers.** `src/lobby.rs` reads
+  `miniquad::date::now()` instead of `device::local_now()`;
+  `src/games/tien_len.rs` calls `macroquad::rand::rand()` instead of
+  `common::rnd*`.
+- **Swallowed errors and ordering in the table.** `server/src/tables/table.ts`
+  has empty `catch` blocks around socket `send()` and `close()`
+  (`/* closed */`). Its commit path awaits the lobby `report()` before the
+  broadcast, so a failing report loses that broadcast, and a bot or a
+  replay that throws inside an alarm is not caught (fixes proposed in
+  [#28](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/28); the lobby
+  side is [#29](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/29)).
+- **Large files.** `src/games/tien_len.rs`, `src/games/tien_len/online.rs`,
+  `src/games/poker.rs`, `src/lobby.rs`, `crates/cards/src/tien_len.rs` and
+  `server/src/tables/table.ts`.
 - **Clippy allow-list.** Seven style lints are switched off in `Cargo.toml`
-  for code written before the check; the comment there asks to fix the code
-  and delete the line.
+  for code written before the check; the note there asks to fix the code and
+  delete the line.
 - **Upstream patch.** macroquad is patched to a git revision for a font
   atlas bug (`Cargo.toml`, `[patch.crates-io]`); drop it once a release has
   the fix.
-
-Open bugs worth knowing when working near these boundaries:
-
-- Rules engine: `crates/cards/src/bot.rs` Hard and Normal bots strand
-  themselves on a lone 2 under "no finish on 2s" (B-TL-1, B-TL-2);
-  `crates/cards/src/card.rs` `Card::parse` panics on non-ASCII input
-  (B-TL-3); `crates/cards/src/poker.rs` splits odd chips per contribution
-  layer (B-PK-1).
-- Server: the daily hand caps also refuse `/resume` (`server/src/index.ts`,
-  B-SV-6); the lobby forgets a table after 30 minutes with the same players
-  (`tables/lobby.ts`, B-SV-8); `since` not reset when a lone private room
-  becomes dealable (`tables/table.ts`, B-SV-1); a leaving loser's cards
-  vanish on the results (`tables/table.ts` and
-  `src/games/tien_len/online.rs`, B-TF-4).
-- Docs out of step with code: `docs/online-tables.md` on refusals (D-1),
-  `docs/cards.md` on the outright-win amount (D-2), the `Hand.auto()` comment
-  in `server/src/tables/rules.ts` (D-3).
 
 ## Decisions
 

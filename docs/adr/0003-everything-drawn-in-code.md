@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-27 (guardrail in `d2927df`)
-- Source: AGENTS.md "The owner's rules", `docs/assets.md`, `scripts/guardrails.sh`
+- Source: AGENTS.md "The owner's rules", `docs/assets.md`, `scripts/guardrails.sh`; the size and copied-art reasoning in Context is inferred
 
 ## Context
 
@@ -25,4 +25,5 @@ synthesised in `src/sound.rs`.
   `src/` or `web/`, and `include_bytes!` outside the asset folders.
 - Art costs code and review time; the wasm size budget in `scripts/check.sh`
   covers it.
-- Screenshots in `docs/images/` are the only images, for the README.
+- Images exist only under `docs/`: `docs/images/` for the README and
+  `docs/screenshots/` for the docs.

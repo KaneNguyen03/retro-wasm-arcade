@@ -141,6 +141,8 @@ step_lint() {
     for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js; do
       node --check "$file" || { fail "$file: JavaScript syntax"; bad=1; }
     done
+    node tools/architecture/check.js || { fail "architecture check (above)"; bad=1; }
+    node tools/architecture/test.js || { fail "architecture self-test (above)"; bad=1; }
   else
     fail "node is not installed"
     bad=1
@@ -150,11 +152,6 @@ step_lint() {
   # guardrail's own tests (odd file names, include_bytes!, licences).
   scripts/guardrails.sh || bad=1
   scripts/test-guardrails.sh || bad=1
-
-  if command -v node >/dev/null 2>&1; then
-    node tools/architecture/check.js || { fail "architecture: forbidden dependency"; bad=1; }
-    node tools/architecture/test.js || { fail "architecture self-test"; bad=1; }
-  fi
 
   # Every game file has its own tests and is in the list the hub reads.
   local id

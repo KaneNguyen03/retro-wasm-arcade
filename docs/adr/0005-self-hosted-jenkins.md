@@ -23,7 +23,9 @@ machine Jenkins runs on is not recorded in the repository.
 ## Consequences
 
 - Pull requests are checked by the agents running `scripts/check.sh`; Jenkins
-  is the gate on `main` and the only deploy path.
+  is the gate on `main` and the only deploy path for the site. The Worker is
+  deployed by the owner with `scripts/deploy-api.sh` until `DEPLOY_API=true`
+  turns on the `Deploy API` stage.
 - No public CI service and no secrets in GitHub (inferred from the code: the
   repository has no GitHub Actions workflow).
 - A five-minute polling delay before a merge is built.
