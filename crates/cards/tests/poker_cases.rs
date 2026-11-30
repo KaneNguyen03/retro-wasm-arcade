@@ -1,7 +1,3 @@
-//! Poker cases through the public API: blinds and turn order, raise sizes,
-//! fold wins, offered actions, the hand ranking against an independent
-//! evaluator, and multi-hand runs.
-
 use cards::card::shuffled_deck;
 use cards::poker::{rank, Move, Refusal, Table};
 use cards::{Card, CardSet, Game, Rng};
@@ -52,7 +48,7 @@ fn blinds_and_first_to_act_by_seats_button_dead_seats_and_short_blinds() {
     let mut t = Table::deal(1, &[100, 1, 100], 0, 4).unwrap();
     assert_eq!((t.bets.as_slice(), t.stacks.as_slice(), t.turn), (&[0, 1, 4][..], &[100, 0, 96][..], 0));
     to_flop(&mut t);
-    assert_eq!(t.turn, 2);
+    assert_eq!((t.street, t.turn), (1, 2));
     let t = Table::deal(3, &[1, 100], 0, 4).unwrap();
     assert!(t.is_over());
     assert_eq!(t.board.len(), 5);
@@ -105,7 +101,7 @@ fn a_multi_hand_run_conserves_chips_moves_the_button_and_posts_the_right_blinds(
                 let k = r.below(20);
                 let mv = if k < 4 && v.can_raise {
                     RaiseTo(v.max_raise)
-                } else if k < 7 && v.to_call > 0 {
+                } else if k < 7 && (v.to_call > 0 || k == 4) {
                     Fold
                 } else if k < 10 && v.can_raise {
                     RaiseTo((v.min_raise + r.below(7) as u32).min(v.max_raise))
@@ -185,7 +181,9 @@ fn fold_wins_show_nothing_and_return_the_uncalled_bet() {
     assert_eq!(t.stacks, [102, 98]);
     assert!(t.board.is_empty());
     assert_eq!(t.street, 0);
-    assert!(t.view(0).shown.iter().all(|h| h.is_empty()));
+    for s in 0..2 {
+        assert!(t.view(s).shown.iter().all(|h| h.is_empty()));
+    }
     assert_eq!(t.settlement().unwrap().units, [2, -2]);
     assert_eq!(t.pot(), 0);
 

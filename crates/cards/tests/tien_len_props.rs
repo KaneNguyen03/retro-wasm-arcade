@@ -1,7 +1,3 @@
-//! Property tests of Tiến lên against oracles written apart from the
-//! engine: chops and chains, turns and rounds, settlement options, seat
-//! numbering, and hints that must not see hidden hands.
-
 use cards::bot::{self, Level};
 use cards::card::shuffled_deck;
 use cards::tien_len::{leftover_with, Kind, Move, Outcome, Payout, Rules, Table, SEATS};
@@ -9,6 +5,8 @@ use cards::{Card, CardSet, Game, Rng};
 
 type Shape = (Kind, u8, Card);
 type Script<'a> = (&'a str, [&'a str; SEATS], [bool; SEATS], &'a [(u8, &'a str)]);
+
+const COMPARED_FLOOR: u32 = 2994;
 
 fn set(s: &str) -> CardSet {
     CardSet::parse(s).unwrap()
@@ -139,6 +137,7 @@ struct ChopOracle {
     chops: [i32; SEATS],
     chop_moves: u32,
     long_chains: u32,
+    links: u32,
 }
 
 impl ChopOracle {
@@ -153,10 +152,10 @@ impl ChopOracle {
         if let Move::Play(p) = mv {
             if chop {
                 let (old, cards, by, _) = self.trick.unwrap();
-                let links = self.chain.map_or(0, |_| 1) + 1;
+                self.links += 1;
                 self.chain = Some((seat, by, self.chain.map_or(0, |c| c.2) + oracle_penalty(cards, old)));
                 self.chop_moves += 1;
-                if links == 2 {
+                if self.links == 2 {
                     self.long_chains += 1;
                 }
             }
@@ -164,6 +163,7 @@ impl ChopOracle {
         }
         assert_eq!(out.chop, chop, "{at}: chop flag of {mv:?} by {seat}");
         if out.round_won_by.is_some() || t.is_over() {
+            self.links = 0;
             if let Some((a, b, v)) = self.chain.take() {
                 self.chops[b as usize] -= v;
                 self.chops[a as usize] += v;
@@ -244,7 +244,7 @@ fn chops_and_chains_match_an_independent_replay() {
             assert_eq!(t.chops, oracle.chops, "{name}");
         }
     }
-    assert!(scripted_long >= 3, "scripted multi-link chains: {scripted_long}");
+    assert_eq!(scripted_long, 3, "scripted multi-link chains");
 
     let masks = [[true; SEATS], [true; SEATS], [true, true, true, false], [true, false, true, false]];
     let (mut chop_moves, mut long_chains) = (0, 0);
@@ -389,7 +389,7 @@ fn options_that_only_pay_change_only_the_pay() {
             let at = format!("seed {seed} bits {bits} variant {i}");
             let mut u = Table::deal_seated(seed, starter, seated, v);
             for &(s, m) in &t.history {
-                u.apply(s, m).expect("legality must not depend on the option");
+                u.apply(s, m).unwrap_or_else(|r| panic!("{at}: {m:?} by {s} refused: {r:?}"));
             }
             assert!(u.is_over(), "{at}");
             assert_eq!((&u.finish, u.cong, u.stuck, u.chops, u.spade_out, u.instant), (&t.finish, t.cong, t.stuck, t.chops, t.spade_out, t.instant), "{at}");
@@ -579,5 +579,5 @@ fn hints_and_auto_finish_do_not_depend_on_hidden_hands() {
             t.apply(t.turn, offered[rng.below(offered.len())]).unwrap();
         }
     }
-    assert!(compared > 1000, "{compared}");
+    assert!(compared >= COMPARED_FLOOR, "{compared}");
 }
