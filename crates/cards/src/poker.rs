@@ -267,27 +267,34 @@ impl Table {
     }
     fn finish(&mut self, showdown: bool) {
         self.showdown = showdown;
-        let mut levels = self.contributed.clone(); levels.sort_unstable(); levels.dedup();
-        let mut previous = 0;
+        self.over = true;
         let n = self.stacks.len();
-        for level in levels {
-            if level == 0 { continue; }
-            let payers: Vec<usize> = (0..n).filter(|&i| self.contributed[i] >= level).collect();
-            let amount = (level - previous) * payers.len() as u32;
-            previous = level;
-            let eligible: Vec<usize> = payers.iter().copied().filter(|&i| !self.folded[i]).collect();
-            // A single excess contribution is uncalled and returned. There
-            // cannot be a contested layer with no eligible player in legal play.
-            if payers.len() == 1 { self.stacks[payers[0]] += amount; continue; }
-            let best = eligible.iter().map(|&i| rank(self.holes[i].union(self.board))).max().unwrap_or(0);
+        let mut paid = self.contributed.clone();
+        let top = paid.iter().copied().max().unwrap_or(0);
+        if let [x] = (0..n).filter(|&i| paid[i] == top).collect::<Vec<_>>()[..] {
+            let second = (0..n).filter(|&i| i != x).map(|i| paid[i]).max().unwrap_or(0);
+            self.stacks[x] += top - second;
+            paid[x] = second;
+        }
+        let live: Vec<usize> = (0..n).filter(|&i| !self.folded[i]).collect();
+        let mut caps: Vec<u32> = live.iter().map(|&i| paid[i]).collect();
+        caps.sort_unstable(); caps.dedup();
+        let highest = caps.last().copied().unwrap_or(0);
+        let strength = |i: usize| rank(self.holes[i].union(self.board));
+        let mut previous = 0;
+        for cap in caps {
+            let upto = if cap == highest { u32::MAX } else { cap };
+            let pot: u32 = paid.iter().map(|&c| c.min(upto) - c.min(previous)).sum();
+            let eligible: Vec<usize> = live.iter().copied().filter(|&i| paid[i] >= cap).collect();
+            previous = cap;
+            if pot == 0 { continue; }
+            let best = eligible.iter().map(|&i| strength(i)).max().unwrap_or(0);
             let winners: Vec<usize> = (1..=n).map(|d| (self.button as usize + d) % n)
-                .filter(|i| eligible.contains(i) && (!showdown || rank(self.holes[*i].union(self.board)) == best)).collect();
-            assert!(!winners.is_empty(), "side pot has an eligible seat");
-            let each = amount / winners.len() as u32;
-            let odd = amount % winners.len() as u32;
+                .filter(|i| eligible.contains(i) && (!showdown || strength(*i) == best)).collect();
+            let each = pot / winners.len() as u32;
+            let odd = pot % winners.len() as u32;
             for (j, &i) in winners.iter().enumerate() { self.stacks[i] += each + u32::from((j as u32) < odd); }
         }
-        self.over = true;
     }
     pub fn view(&self, seat: u8) -> SeatView {
         let i = seat as usize;
