@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";
-import { evict, ignoreStaleCloses, Inner, resume, start } from "./connection-helpers";
+import { evict, Inner, resume, start } from "./connection-helpers";
 import { advance, inside, Player, playOut, privateRoom, settle, skew } from "./tables-helpers";
 
 function mulberry32(seed: number): () => number {
@@ -73,8 +73,6 @@ async function fuzz(seed: number): Promise<void> {
   const table = h0.table;
   await start(h0);
   const handles = { H: h0, G: g0 };
-  ignoreStaleCloses(h0);
-  ignoreStaleCloses(g0);
   const gone = new Set<string>();
   const rnd = mulberry32(seed);
   const nearHold = () =>
@@ -112,7 +110,6 @@ async function fuzz(seed: number): Promise<void> {
         if (gone.has("G")) break;
         const tab = new Player(g0.id, g0.key);
         tab.table = table;
-        ignoreStaleCloses(tab);
         if (await comeBack("G", tab)) handles.G = tab;
         break;
       }

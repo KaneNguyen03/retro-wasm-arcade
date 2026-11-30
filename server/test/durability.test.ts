@@ -2,7 +2,7 @@ import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test"
 import { describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
 import { dayOf } from "../src/time";
-import { alarmOf, evict, freeze, handsOn, ignoreStaleCloses, inLobby, Inner, movesOf, resume, solo, start, storedOf, untilTurn, writes } from "./connection-helpers";
+import { alarmOf, evict, freeze, handsOn, inLobby, Inner, movesOf, resume, solo, start, storedOf, untilTurn, writes } from "./connection-helpers";
 import { call } from "./helpers";
 import { advance, coins, inside, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stubOf } from "./tables-helpers";
 
@@ -203,7 +203,6 @@ describe("hands that cannot go on", () => {
     expect(st.hand!.result!.units).toEqual([0, 0, 0, 0]);
     expect(s.phase).toBe("results");
     expect(s.result.aborted).toBe("rules_error");
-    ignoreStaleCloses(p);
     p.close();
     await settle(60);
     const r = await resume(p);

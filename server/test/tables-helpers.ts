@@ -60,7 +60,7 @@ export class Player {
       this.inbox.push(JSON.parse(text));
     });
     ws.addEventListener("close", (e) => {
-      this.closedWith = e.code;
+      if (this.ws === ws) this.closedWith = e.code;
     });
     this.ws = ws;
     this.closedWith = null;
@@ -114,6 +114,16 @@ export async function settle(ms = 30): Promise<void> {
 
 export function stubOf(table: string): DurableObjectStub<CardTable> {
   return env.TABLES.get(env.TABLES.idFromName(table));
+}
+
+export async function stateWhere(p: Player, test: (s: Msg) => boolean, from = 0): Promise<Msg> {
+  for (let i = 0; i < 400; i++) {
+    for (let j = p.inbox.length - 1; j >= from; j--) {
+      if (p.inbox[j].t === "state" && test(p.inbox[j])) return p.inbox[j];
+    }
+    await settle(25);
+  }
+  throw new Error(`no such state; last: ${JSON.stringify(p.inbox.slice(-2))}`);
 }
 
 /** Moves the table's clock on by `ms`, without running its alarm. */
