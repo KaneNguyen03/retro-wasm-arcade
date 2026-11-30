@@ -229,10 +229,13 @@ load scripts only from our own origin and name only allow-listed hosts
   pure.
 - **Tooling:** the network is used by `scripts/security.sh` (the advisory
   database, `npm audit`), `scripts/install-security-tools.sh`, the deploy
-  scripts (`deploy.sh`, `deploy-api.sh`, `deploy-api-poc.sh`) and
-  `scripts/check-live.sh`. In `check.sh`, the `server`, `browser` and
-  `online` steps run `npm ci` when their packages are missing or the
-  lockfile moved, and cargo fetches crates on a cold cache; the checks
+  scripts (`deploy.sh`, `deploy-api.sh`, `deploy-api-poc.sh`),
+  `scripts/check-live.sh` and `scripts/wasm-opt.sh` (the Trunk `post_build`
+  hook: Binaryen once per machine, pinned and checksum-verified). In
+  `check.sh`, the `server`, `browser` and `online` steps run `npm ci` when
+  their packages are missing or the lockfile moved, the `build` step
+  downloads Binaryen on a cold cache, and cargo fetches crates on a cold
+  cache; the checks
   themselves (the architecture check included) run offline, the browser
   check against local files and a local `wrangler dev`.
 

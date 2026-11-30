@@ -20,3 +20,9 @@ watch = ["src", "web", "Cargo.toml"]
 stage = "pre_build"
 command = "cargo"
 command_arguments = ["build", "--release", "--target", "wasm32-unknown-unknown"]
+
+# Binaryen's wasm-opt -Oz on the staged copy (scripts/wasm-opt.sh fetches a
+# pinned, checksum-verified Binaryen once per machine).
+[[hooks]]
+stage = "post_build"
+command = "scripts/wasm-opt.sh"

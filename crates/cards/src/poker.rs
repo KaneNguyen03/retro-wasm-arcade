@@ -104,8 +104,14 @@ pub fn rank(cards: CardSet) -> u32 {
         let high = straight(s);
         if high > 0 { return value(8, &[high]); }
     }
-    let mut groups: Vec<(u8, u8)> = (2..=14).filter(|&r| counts[r] > 0).map(|r| (counts[r], r as u8)).collect();
-    groups.sort_unstable_by(|a, b| b.cmp(a));
+    let mut buf = [(0u8, 0u8); 13];
+    let mut len = 0;
+    for n in (1..=4).rev() {
+        for r in (2..=14).rev() {
+            if counts[r] == n { buf[len] = (n, r as u8); len += 1; }
+        }
+    }
+    let groups = &buf[..len];
     if groups.is_empty() { return 0; }
     if groups[0].0 == 4 {
         let kicker = groups.iter().skip(1).map(|g| g.1).max().unwrap_or(0);
@@ -277,8 +283,12 @@ impl Table {
             paid[x] = second;
         }
         let live: Vec<usize> = (0..n).filter(|&i| !self.folded[i]).collect();
-        let mut caps: Vec<u32> = live.iter().map(|&i| paid[i]).collect();
-        caps.sort_unstable(); caps.dedup();
+        let mut caps: Vec<u32> = Vec::new();
+        loop {
+            let next = live.iter().map(|&i| paid[i]).filter(|&c| caps.last().is_none_or(|&l| c > l)).min();
+            let Some(c) = next else { break };
+            caps.push(c);
+        }
         let highest = caps.last().copied().unwrap_or(0);
         debug_assert!(!live.is_empty() && paid.iter().all(|&c| c <= highest), "chips above every live contribution");
         let strength = |i: usize| rank(self.holes[i].union(self.board));
