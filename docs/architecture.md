@@ -43,7 +43,7 @@ What each group uses today (from the `crate::` paths in the code):
 
 | From | Uses |
 | --- | --- |
-| Hub | every group |
+| Hub | Lobby, Games, Online (`online`, `points`, `tables`), Shared; not the Card UI |
 | Lobby | Games, Card UI (`cards_art`), Online, Shared |
 | Games | Shared, Card UI, `tables.rs`, `cards`; and, as debts, Lobby (`tien_len`) and another game (`poker` → `tien_len`) |
 | Card UI | Shared (`art`, `common`, `ui`, `i18n`, `post`, `harness`), `cards` |
@@ -95,6 +95,7 @@ flowchart TD
   cw --> cards
   client --> mq
   games -- "debt" --> lobby
+  games -- "debt: poker uses tien_len" --> games
   online -- "debt" --> lobby
   shared -- "debt" --> lobby
   shared -- "debt" --> cardui
@@ -143,12 +144,14 @@ Rust (from `cargo metadata --no-deps`, offline):
 - `crates/cards` has no dependencies: no third-party crate and no other
   workspace crate, for any target and optional or not (dev-dependencies for
   tests are allowed). **(checked)**
-- Its library root is `crates/cards/src/lib.rs`, which keeps `#![no_std]`
-  (outside comments). In every `.rs` file under `crates/cards/src`,
-  `extern crate std` appears only in `lib.rs`, alone, under a
-  `#[cfg(test)]`; there is no `extern` block, `#[link]`, `#![feature]`, and
-  no `#[path]` or `include!` that reaches outside `crates/cards/src`.
-  **(checked)**
+- Its library root is `crates/cards/src/lib.rs`, whose first item (comments
+  and strings aside) is `#![no_std]`, and it has no build script. In every
+  `.rs` file under `crates/cards/src`, the only `extern` is `extern crate
+  alloc` and an `extern crate std` alone under `#[cfg(test)]`, both in
+  `lib.rs`: no `extern` block or ABI, also none made by a macro. There is no
+  `include!` of any kind, no `#[link]` or `#![feature]` (also not behind
+  `cfg_attr`), and every `#[path]` is a plain string to a file inside
+  `crates/cards/src`. **(checked)**
 - `crates/cards-wasm` depends on `cards` only, so nothing the client needs
   (macroquad and its tree) reaches the rules wasm. **(checked)**
 - The client may depend on `cards` and third-party crates (today only
@@ -168,7 +171,9 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   `tools/`, whether by `import`, `export ... from`, `import()` or
   `require()`. An import whose source is not a plain string literal, a
   relative import that resolves to no file, and a symlink in `server/src`
-  all fail the check. **(checked)**
+  all fail the check. As a backstop that does not rely on the import scanner,
+  any quoted string that starts with `./` or `../` and leaves `server/src`,
+  or that holds a backslash escape, fails too, even in a comment. **(checked)**
 - Non-relative imports: only `cloudflare:*` modules and packages in
   `server/package.json` `dependencies` (there are none today); a dependency
   that points at local code (`file:`, `link:`, a path) fails. **(checked)**
@@ -182,15 +187,18 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   not even the platform. **(checked)**
 - Game adapters do not reach each other, directly or through other modules.
   A game's files are those in `tables/` whose name starts with a game id from
-  `GameId` in `tables/config.ts` (`tien_len*`, `tienLen*`, `poker*`, as files
-  or directories, or under `tables/games/<id>/`). Only a registry that
-  imports several games is exempt as a waypoint. There are no adapter files
+  `GameId` in `tables/config.ts` in any path segment under `tables/`
+  (`tables/poker.ts`, `tables/tienLenView.ts`, `tables/poker/…`,
+  `tables/games/<id>/…`, `tables/adapters/<id>.ts`). A registry (a module
+  outside every game that imports several games) is exempt as a waypoint,
+  and only `tables/table.ts` and `index.ts` may import it. There are no adapter files
   yet (both games live in `table.ts` and `rules.ts`); the rule guards the
   split listed under debts. If `GameId` stops being a union of string
   literals the check fails rather than skip the rule. **(checked)**
 
 `web/`: plugins import only `./` and `../` paths inside `web/` (no absolute
-paths, URLs or computed sources) and hold no symlinks **(checked)**; they
+paths, URLs or computed sources), quote no relative path that leaves `web/`,
+and hold no symlinks **(checked)**; they
 load scripts only from our own origin and name only allow-listed hosts
 (`scripts/security.sh`, `origins` check).
 
@@ -219,18 +227,21 @@ load scripts only from our own origin and name only allow-listed hosts
   `google.ts`; from `index.ts` to both Durable Objects; from a table to the
   lobby in `report()` and `lobbyAllows()`. `config.ts` and `settle.ts` are
   pure.
-- **Tooling:** network only in `scripts/security.sh`,
-  `scripts/install-security-tools.sh`, the deploy scripts (`deploy.sh`,
-  `deploy-api.sh`, `deploy-api-poc.sh`) and `scripts/check-live.sh`; never in
-  `check.sh`'s lint, test, build or browser steps. The browser check runs
-  against local files and a local `wrangler dev`.
+- **Tooling:** the network is used by `scripts/security.sh` (the advisory
+  database, `npm audit`), `scripts/install-security-tools.sh`, the deploy
+  scripts (`deploy.sh`, `deploy-api.sh`, `deploy-api-poc.sh`) and
+  `scripts/check-live.sh`. In `check.sh`, the `server`, `browser` and
+  `online` steps run `npm ci` when their packages are missing or the
+  lockfile moved, and cargo fetches crates on a cold cache; the checks
+  themselves (the architecture check included) run offline, the browser
+  check against local files and a local `wrangler dev`.
 
 ## Known debts
 
-Not fixed here; each needs its own pull request. Behaviour bugs are tracked
-in [GitHub issues](https://github.com/KaneNguyen03/retro-wasm-arcade/issues)
-and fixed in their own PRs; only the ones that touch a boundary are named
-here.
+Not fixed here; each needs its own pull request. Behaviour bugs belong in
+[GitHub issues](https://github.com/KaneNguyen03/retro-wasm-arcade/issues),
+not in this list; a bug is mentioned below only where it shows a structural
+debt.
 
 Structure:
 

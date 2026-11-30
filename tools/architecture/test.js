@@ -91,6 +91,34 @@ try {
   run("fail", "an extern block in the rules engine", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('extern "C" { fn now() -> f64; }')));
   run("fail", "a wasm link attribute", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('#[link(wasm_import_module = "env")]\nextern {}')));
 
+  run("fail", "#![no_std] only inside a string", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]\n", "") + '\npub const NOTE: &str = "\n#![no_std]\n";\n'));
+  run("fail", "#![no_std] only in a disabled inline module", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]\n", "") + "\n#[cfg(any())]\nmod off {\n#![no_std]\n}\n"));
+  run("fail", "#![no_std] in a comment behind a quote char literal", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]\n", "const Q: char = '\"';\n/*\n#![no_std]\n*/\nconst R: char = '\"';\n")));
+  run("fail", "no_std only under a feature", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]", '#![cfg_attr(not(feature = "std"), no_std)]')));
+  run("fail", "extern crate std made by a macro", ({ edit }) => edit("crates/cards/src/rng.rs", prepend("macro_rules! ext { ($c:ident) => { extern crate $c; }; }\next!(std);")));
+  run("fail", "extern crate r#std", ({ edit }) => edit("crates/cards/src/rng.rs", prepend("extern crate r#std;")));
+  run("fail", "extern crate std in a new file", ({ write, edit }) => {
+    write("crates/cards/src/extra.rs", "extern crate std;\n");
+    edit("crates/cards/src/lib.rs", (t) => t + "\nmod extra;\n");
+  });
+  run("fail", "extern crate std split by a comment", ({ edit }) => edit("crates/cards/src/rng.rs", prepend("extern /* x */ crate\n std;")));
+  run("fail", "#[cfg(test)] inside a string before extern crate std", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#[cfg(test)]\nextern crate std;", 'const S: &str = "\n#[cfg(test)]\n";extern crate std;')));
+  run("fail", "a path attribute behind cfg_attr", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('#[cfg_attr(all(), path = "../../../src/common.rs")]\nmod common;')));
+  run("fail", "a path attribute with a raw string", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('#[path = r"../../../src/common.rs"]\nmod common;')));
+  run("fail", "a path attribute with spaces", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('# [ path = "../../../src/common.rs" ]\nmod common;')));
+  run("fail", "a path attribute from a macro", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('macro_rules! m { ($p:literal) => { #[path = $p] mod common; }; }\nm!("../../../src/common.rs");')));
+  run("fail", "include with a space before the bang", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('include !("../../../src/common.rs");')));
+  run("fail", "include of a computed path", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('include!(concat!("../../../", "src/common.rs"));')));
+  run("fail", "include_str with a raw string", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('const X: &str = include_str!(r"../../../src/common.rs");')));
+  run("fail", "an extern block made by a macro", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('macro_rules! host { ($a:literal) => { extern $a { pub fn now() -> f64; } }; }\nhost!("C");')));
+  run("fail", "an unsafe extern block", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('unsafe extern "C" { fn now() -> f64; }')));
+  run("fail", "a link attribute behind cfg_attr", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('#[cfg_attr(all(), link(wasm_import_module = "env"))]\nextern "C" {}')));
+  run("fail", "a nightly feature", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]", "#![no_std]\n#![feature(never_type)]")));
+  run("fail", "a build script for cards", ({ meta }) => {
+    const p = member(meta, "cards");
+    p.targets.push({ ...p.targets[0], kind: ["custom-build"], crate_types: ["bin"], name: "build-script-build", src_path: p.targets[0].src_path.replace("src/lib.rs", "build.rs") });
+  });
+  run("pass", "ordinary Rust that mentions path, link and features", ({ edit }) => edit("crates/cards/src/rng.rs", (t) => t + '\n#[allow(dead_code)]\nfn link(path: u8) -> u8 { let path = path; path }\n#[cfg_attr(feature = "x", derive(Debug))]\n#[allow(dead_code)]\nstruct S;\n'));
   run("fail", "the server imports the client", ({ write }) => write("server/src/extra.ts", 'import { x } from "../../src/main";\n'));
   run("fail", "import with no spaces", ({ write }) => write("server/src/extra.ts", 'import{x}from"../../src/main";\n'));
   run("fail", "export * with no spaces", ({ write }) => write("server/src/extra.ts", 'export*from"../../web/arcade_net.js";\n'));
@@ -108,8 +136,26 @@ try {
   run("fail", "a .cjs file in server/src", ({ write }) => write("server/src/extra.cjs", 'module.exports = require("../../web/arcade_net.js");\n'));
   run("fail", "a symlinked directory in server/src", ({ root }) => fs.symlinkSync(path.join(root, "web"), path.join(root, "server/src/vendor")));
   run("fail", "a relative import that resolves to nothing", ({ write }) => write("server/src/extra.ts", 'import { x } from "./nowhere";\n'));
-  run("pass", "a regex with a quote does not confuse the scanner", ({ write }) => write("server/src/extra.ts", 'export const re = /["\']/g;\nexport const s = "import x from \'../../src\'";\n'));
+  run("pass", "a regex with a quote does not confuse the scanner", ({ write }) => write("server/src/extra.ts", 'export const re = /["\']/g;\nexport const s = "import x from \'./nowhere\'";\n'));
 
+  run("fail", "a postfix ++ before a division hides an import", ({ write }) => write("server/src/extra.ts", 'let a = 1; export const b = a++ / 2; import { x } from "../../web/arcade_net.js"; export const y = x;\n'));
+  run("fail", "a regex with a quote after if (...) hides an import", ({ write }) => write("server/src/extra.ts", 'const q = 1; if (q) /"/.test(""); import { x } from "../../web/arcade_net.js"; export const y = x;\n'));
+  run("fail", "a regex with a backtick after if (...) hides the next lines", ({ write }) => write("server/src/extra.ts", 'const s = "a";\nif (s) /`/.test(s);\nimport { x } from "../../web/arcade_net.js";\nexport const y = x; export const z = `x`;\n'));
+  run("fail", "JSX text with an apostrophe hides an import", ({ write }) => write("server/src/extra.tsx", 'export const Tip = () => <p>Don\'t</p>; import { x } from "../../web/arcade_net.js"; export const y = x;\n'));
+  run("fail", "a division after an object literal hides an import", ({ write }) => write("server/src/extra.ts", 'const o = {} as any; export const d = o.x + {} / 2; import { x } from "../../web/arcade_net.js"; export const y = x;\n'));
+  run("fail", "an escaped require in a .cjs file", ({ write }) => write("server/src/extra.cjs", 'module.exports = \\u0072equire("../../web/arcade_net.js");\n'));
+  run("fail", "escapes in an import path with a decoy file", ({ write }) => {
+    write("server/src/extra.ts", 'import { x } from "./\\x2e\\x2e/\\x2e\\x2e/web/arcade_net.js";\nexport const y = x;\n');
+    write("server/src/x2ex2e/x2ex2e/web/arcade_net.js", "export const x = 0;\n");
+  });
+  run("fail", "import X = require(...) from outside", ({ write }) => write("server/src/extra.ts", 'import X = require("../../web/arcade_net.js");\n'));
+  run("fail", "an unterminated block comment hiding an import", ({ write }) => write("server/src/extra.ts", 'export const k = 1;\n/* import { x } from "../../web/arcade_net.js";\n'));
+  run("fail", "a postfix ++ before a division, then an import into tables/", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nlet a = 1; export const b = a++ / 2; import { SEATS } from "./tables/config"; export const c = SEATS;\n'));
+  run("fail", "a regex with a quote after if (...), then an import into tables/", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nconst q = 1; if (q) /"/.test(""); import { SEATS } from "./tables/config"; export const c = SEATS;\n'));
+  run("fail", "a regex with a backtick after while (...), then an import into tables/", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nlet n = 0;\nwhile (n++ < 1) /`/.test("");\nimport { SEATS } from "./tables/config";\nexport const c = SEATS;\n'));
+  run("pass", "a division after a call is not a regex", ({ write }) => write("server/src/extra.ts", 'const f = (x: number) => x;\nexport const d = f(4) / 2 / f(1);\nexport const s = "it\'s";\n'));
+  run("pass", "a comment that names a path inside server/src", ({ write }) => write("server/src/extra.ts", '// see "./tables/config"\nexport const k = 1;\n'));
+  run("pass", "nested templates with a brace string", ({ write }) => write("server/src/extra.ts", 'export const t = `${"}"}${`${1}`}`;\nexport const k = 1;\n'));
   run("fail", "a bare package not in server/package.json", ({ write }) => write("server/src/extra.ts", 'import _ from "lodash";\n'));
   run("fail", "a scoped package not in server/package.json", ({ write }) => write("server/src/extra.ts", 'import x from "@scope/pkg/sub";\n'));
   run("pass", "a scoped package that is a dependency", ({ write, edit }) => {
@@ -151,6 +197,39 @@ try {
     write("server/src/tables/tien_len.ts", 'import { SEATS } from "./config";\nimport { CardTable } from "./table";\nexport const A = [SEATS, CardTable];\n');
     write("server/src/tables/poker.ts", 'import { SEATS } from "./config";\nimport type { Env } from "../index";\nexport const B = SEATS;\n');
     write("server/src/tables/games.ts", 'import { A } from "./tien_len";\nimport { B } from "./poker";\nexport const GAMES = [A, B];\n');
+  });
+  run("fail", "an adapter imports a registry that re-exports every game", ({ write }) => {
+    write("server/src/tables/tien_len.ts", "export const A = 1;\n");
+    write("server/src/tables/games.ts", 'export * from "./tien_len";\nexport * from "./poker";\n');
+    write("server/src/tables/poker.ts", 'import { A } from "./games";\nexport const B = A;\n');
+  });
+  run("fail", "an adapter helper imports a registry", ({ write }) => {
+    write("server/src/tables/tien_len.ts", "export const TL = 1;\n");
+    write("server/src/tables/poker.ts", "export const P = 2;\n");
+    write("server/src/tables/registry.ts", 'export * as tl from "./tien_len";\nexport * as pk from "./poker";\n');
+    write("server/src/tables/poker_bots.ts", 'import { tl } from "./registry";\nexport const B = tl.TL;\n');
+  });
+  run("fail", "a neutral module imports a registry", ({ write }) => {
+    write("server/src/tables/tien_len.ts", "export const TL = 1;\n");
+    write("server/src/tables/poker.ts", "export const P = 2;\n");
+    write("server/src/tables/games.ts", 'export * from "./tien_len";\nexport * from "./poker";\n');
+    write("server/src/tables/helper.ts", 'import { TL } from "./games";\nexport const H = TL;\n');
+  });
+  run("fail", "adapters under tables/adapters/<id>.ts", ({ write }) => {
+    write("server/src/tables/adapters/tien_len.ts", "export const TL = 1;\n");
+    write("server/src/tables/adapters/poker.ts", 'import { TL } from "./tien_len";\nexport const P = TL;\n');
+  });
+  run("fail", "flat files under tables/games/", ({ write }) => {
+    write("server/src/tables/games/tien_len.ts", "export const TL = 1;\n");
+    write("server/src/tables/games/poker.ts", 'import { TL } from "./tien_len";\nexport const P = TL;\n');
+  });
+  run("fail", "a dynamic import between adapters", ({ write }) => {
+    write("server/src/tables/tien_len.ts", "export const TL = 1;\n");
+    write("server/src/tables/poker.ts", 'export const P = () => import("./tien_len");\n');
+  });
+  run("fail", "an inline type modifier is still a value import", ({ write }) => {
+    write("server/src/tables/tien_len.ts", "export type TL = 1;\n");
+    write("server/src/tables/poker.ts", 'import { type TL } from "./tien_len";\nexport const P: TL = 1;\n');
   });
   run("fail", "GameId changes shape and the adapter rule cannot run", ({ edit }) => edit("server/src/tables/config.ts", (t) => t.replace(/export type GameId = [^;]+;/, 'export const GAME_IDS = ["tien_len", "poker"] as const;\nexport type GameId = (typeof GAME_IDS)[number];')));
 

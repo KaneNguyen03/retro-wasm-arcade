@@ -13,6 +13,7 @@ const CRATES = {
 const SERVER = "server/src";
 const SERVER_LEAVES = ["tables/config.ts", "tables/settle.ts"];
 const WASM_IMPORTER = "tables/rules.ts";
+const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
 const CARDS_SRC = "crates/cards/src";
 const SOURCE = /\.[cm]?[jt]sx?$/;
 const LOCAL_SPEC = /^(file|link|portal|workspace|git\+file):|^\.{0,2}\//;
@@ -55,56 +56,26 @@ function checkCrates(meta) {
     const lib = (cards.targets || []).find((t) => t.kind.includes("lib"));
     const rel = lib ? posix(path.relative(path.dirname(cards.manifest_path), lib.src_path)) : null;
     if (rel !== "src/lib.rs") errors.push(`crate cards: its library root is ${rel ?? "missing"}, expected src/lib.rs`);
+    if ((cards.targets || []).some((t) => t.kind.includes("custom-build"))) errors.push("crate cards: a build script; the rules engine has none");
   }
   return errors;
 }
 
-function blankComments(text) {
-  let out = "";
+function blankRust(text) {
+  const out = text.split("");
+  const blank = (a, b) => { for (let k = a; k < b; k += 1) if (out[k] !== "\n") out[k] = " "; };
   let i = 0;
   while (i < text.length) {
-    const c = text[i];
-    const n = text[i + 1];
-    if (c === "/" && n === "/") {
-      while (i < text.length && text[i] !== "\n") {
-        out += " ";
-        i += 1;
-      }
-    } else if (c === "/" && n === "*") {
-      let depth = 0;
-      do {
-        if (text[i] === "/" && text[i + 1] === "*") {
-          depth += 1;
-          out += "  ";
-          i += 2;
-        } else if (text[i] === "*" && text[i + 1] === "/") {
-          depth -= 1;
-          out += "  ";
-          i += 2;
-        } else {
-          out += text[i] === "\n" ? "\n" : " ";
-          i += 1;
-        }
-      } while (depth > 0 && i < text.length);
-    } else if (c === '"') {
-      out += c;
-      i += 1;
-      while (i < text.length && text[i] !== '"') {
-        if (text[i] === "\\") {
-          out += text[i];
-          i += 1;
-        }
-        out += text[i] ?? "";
-        i += 1;
-      }
-      out += text[i] ?? "";
-      i += 1;
-    } else {
-      out += c;
-      i += 1;
-    }
+    const rest = text.slice(i, i + 12);
+    let m;
+    if (text.startsWith("//", i)) { const e = text.indexOf("\n", i); const end = e < 0 ? text.length : e; blank(i, end); i = end; }
+    else if (text.startsWith("/*", i)) { let d = 0, j = i; do { if (text.startsWith("/*", j)) { d += 1; j += 2; } else if (text.startsWith("*/", j)) { d -= 1; j += 2; } else j += 1; } while (d > 0 && j < text.length); blank(i, j); i = j; }
+    else if ((m = /^b?r(#*)"/.exec(rest)) && !/[\w]/.test(text[i - 1] || "")) { const close = '"' + m[1]; const e = text.indexOf(close, i + m[0].length); const end = e < 0 ? text.length : e; blank(i + m[0].length, end); i = end + close.length; }
+    else if (text[i] === '"') { let j = i + 1; while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1; blank(i + 1, j); i = j + 1; }
+    else if ((m = /^b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]{1,6}\}|.)|[^\\'\n])'/.exec(text.slice(i, i + 14)))) { blank(i + 1, i + m[0].length - 1); i += m[0].length; }
+    else i += 1;
   }
-  return out;
+  return out.join("");
 }
 
 function rustFiles(dir, out = [], symlinks = []) {
@@ -123,27 +94,30 @@ function checkRulesSource(root) {
   const src = path.join(root, CARDS_SRC);
   const libFile = path.join(src, "lib.rs");
   if (!fs.existsSync(libFile)) return [`${CARDS_SRC}/lib.rs is missing`];
-  if (!/^[ \t]*#!\[no_std\][ \t]*$/m.test(blankComments(fs.readFileSync(libFile, "utf8")))) {
-    errors.push(`${CARDS_SRC}/lib.rs: #![no_std] is missing`);
+  if (!/^\s*#!\[no_std\]/.test(blankRust(fs.readFileSync(libFile, "utf8")))) {
+    errors.push(`${CARDS_SRC}/lib.rs: #![no_std] is not the first item of the crate root`);
   }
   const { files, symlinks } = rustFiles(src);
   for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; ${CARDS_SRC} holds real files only`);
   for (const file of files) {
     const rel = posix(path.relative(root, file));
-    const code = blankComments(fs.readFileSync(file, "utf8"));
+    const raw = fs.readFileSync(file, "utf8");
+    const code = blankRust(raw);
     const lineOf = (i) => code.slice(0, i).split("\n").length;
-    for (const m of code.matchAll(/\bextern\s+crate\s+std\b/g)) {
+    const isLib = rel === `${CARDS_SRC}/lib.rs`;
+    for (const m of code.matchAll(/\bextern\b/g)) {
+      const after = code.slice(m.index);
       const before = code.slice(0, m.index);
-      const ok = rel === `${CARDS_SRC}/lib.rs` && /(^|\n)[ \t]*#\[cfg\(test\)\]\s*$/.test(before);
-      if (!ok) errors.push(`${rel}:${lineOf(m.index)}: extern crate std outside a lone #[cfg(test)] in lib.rs`);
+      const ok = isLib && (/^extern\s+crate\s+alloc\s*;/.test(after) || (/^extern\s+crate\s+std\s*;/.test(after) && /(^|\n)[ \t]*#\[cfg\(test\)\]\s*$/.test(before)));
+      if (!ok) errors.push(`${rel}:${lineOf(m.index)}: extern (crate, block or ABI) in the rules engine; only extern crate alloc and a #[cfg(test)] extern crate std in lib.rs`);
     }
-    for (const m of code.matchAll(/#\[path\s*=\s*"([^"]*)"\s*\]|\binclude(?:_str|_bytes)?!\s*\(\s*(?:"([^"]*)")?/g)) {
-      const target = m[1] ?? m[2];
-      const inside = target !== undefined && !posix(path.relative(src, path.resolve(path.dirname(file), target))).startsWith("..");
-      if (!inside) errors.push(`${rel}:${lineOf(m.index)}: pulls in source from outside ${CARDS_SRC} (or by a computed path)`);
+    for (const m of code.matchAll(/#\s*!?\s*\[\s*path\b/g)) {
+      const exact = /^#\[path = "([^"\\]*)"\]/.exec(raw.slice(m.index));
+      const inside = exact && !posix(path.relative(src, path.resolve(path.dirname(file), exact[1]))).startsWith("..");
+      if (!inside) errors.push(`${rel}:${lineOf(m.index)}: a path attribute that is not #[path = "<file inside ${CARDS_SRC}>"]`);
     }
-    for (const m of code.matchAll(/\bextern\s*(?:"[^"]*"\s*)?\{|#\[link\b|#!\[feature\b/g)) {
-      errors.push(`${rel}:${lineOf(m.index)}: host imports or nightly features have no place in the rules engine (no I/O)`);
+    for (const m of code.matchAll(/\binclude(?:_str|_bytes)?\s*!|#\s*!?\s*\[\s*(?:link|feature)\b|\bcfg_attr\b[^\]]*\b(?:path\s*=|link\s*\(|feature\s*\()/g)) {
+      errors.push(`${rel}:${lineOf(m.index)}: include!, #[link], #![feature] or a cfg_attr hiding one has no place in the rules engine`);
     }
   }
   return errors;
@@ -155,8 +129,14 @@ function tokenize(text) {
   let line = 1;
   const regexAfter = new Set(["(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "<", ">", "~", "^", "return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
   const last = () => (tokens.length ? tokens[tokens.length - 1] : null);
+  const postfix = () => {
+    const [a, b] = tokens.slice(-2);
+    return a && b && a.type === "punct" && b.type === "punct" && a.value === b.value && (a.value === "+" || a.value === "-") && tokens.length > 2 && ["name", "number"].includes(tokens[tokens.length - 3].type);
+  };
   const push = (type, value, extra = {}) => tokens.push({ type, value, line, ...extra });
   const braces = [];
+  const parens = [];
+  const condition = new Set(["if", "while", "for", "with"]);
   while (i < text.length) {
     const c = text[i];
     const n = text[i + 1];
@@ -206,7 +186,7 @@ function tokenize(text) {
       }
       if (text[i] === "`") i += 1;
       tokens.push({ type: "string", value: v, line: start, computed: expr || braces[braces.length - 1] === "template" });
-    } else if (c === "/" && (!last() || (last().type !== "name" && last().type !== "string" && last().type !== "number" && !(last().type === "punct" && (last().value === ")" || last().value === "]"))) || (last().type === "name" && regexAfter.has(last().value)) || (last().type === "punct" && regexAfter.has(last().value)))) {
+    } else if (c === "/" && !postfix() && (!last() || (last().type !== "name" && last().type !== "string" && last().type !== "number" && !(last().type === "punct" && (last().value === ")" || last().value === "]"))) || (last().type === "punct" && last().value === ")" && last().afterCondition) || (last().type === "name" && regexAfter.has(last().value)) || (last().type === "punct" && regexAfter.has(last().value)))) {
       let inClass = false;
       i += 1;
       while (i < text.length && text[i] !== "\n") {
@@ -227,6 +207,12 @@ function tokenize(text) {
       while (i < text.length && /[\w.]/.test(text[i])) i += 1;
       push("number", "");
     } else {
+      if (c === "(") parens.push(Boolean(last() && last().type === "name" && condition.has(last().value)));
+      if (c === ")") {
+        push("punct", c, { afterCondition: parens.pop() === true });
+        i += 1;
+        continue;
+      }
       if (c === "{") braces.push("{");
       if (c === "}") braces.pop();
       push("punct", c);
@@ -319,10 +305,13 @@ function gameIds(root) {
 
 function gameOf(rel, games) {
   if (!rel.startsWith("tables/")) return null;
-  const parts = rel.slice("tables/".length).split("/");
-  const name = (parts[0] === "games" ? parts[1] || "" : parts[0]).replace(SOURCE, "");
   const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return [...games].sort((a, b) => b.length - a.length).find((g) => norm(name).startsWith(norm(g))) || null;
+  const ids = [...games].sort((a, b) => b.length - a.length);
+  for (const seg of rel.slice("tables/".length).split("/")) {
+    const hit = ids.find((g) => norm(seg.replace(SOURCE, "")).startsWith(norm(g)));
+    if (hit) return hit;
+  }
+  return null;
 }
 
 function resolveFile(src, from, spec) {
@@ -340,6 +329,15 @@ function resolveFile(src, from, spec) {
   }
   const hit = candidates.find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
   return hit ? { rel: posix(path.relative(src, hit)) } : { rel, missing: true };
+}
+
+function rawPaths(dir, file, text) {
+  const bad = [];
+  for (const m of text.matchAll(/(["'`])(\.{1,2}(?:\/|\\)[^"'`\n]*)\1/g)) {
+    const rel = posix(path.relative(dir, path.resolve(path.dirname(file), m[2].replace(/[?#].*$/, ""))));
+    if (m[2].includes("\\") || rel.startsWith("..")) bad.push({ spec: m[2], line: text.slice(0, m.index).split("\n").length });
+  }
+  return bad;
 }
 
 function checkServer(root) {
@@ -363,7 +361,9 @@ function checkServer(root) {
     const shown = `${SERVER}/${rel}`;
     const out = [];
     edges.set(rel, out);
-    for (const imp of imports(fs.readFileSync(file, "utf8"))) {
+    const text = fs.readFileSync(file, "utf8");
+    for (const b of rawPaths(src, file, text)) errors.push(`${shown}:${b.line}: the string "${b.spec}" leaves server/src or has an escape (a backstop for imports the scanner may have misread)`);
+    for (const imp of imports(text)) {
       if (imp.spec === null) {
         errors.push(`${shown}:${imp.line}: ${imp.kind} with a computed or unreadable source (${imp.raw}); use a plain string literal`);
         continue;
@@ -404,6 +404,13 @@ function checkServer(root) {
 
   const gameTargets = (f) => new Set((edges.get(f) || []).map((x) => gameOf(x, games)).filter(Boolean));
   const registry = (f) => !gameOf(f, games) && gameTargets(f).size > 1;
+  for (const [from, outs] of edges) {
+    for (const to of outs) {
+      if (registry(to) && !REGISTRY_IMPORTERS.includes(from)) {
+        errors.push(`${SERVER}/${from}: imports the games registry ${to}; only ${REGISTRY_IMPORTERS.join(" and ")} may (an adapter would reach every other adapter through it)`);
+      }
+    }
+  }
   for (const startFile of edges.keys()) {
     const g = gameOf(startFile, games);
     if (!g) continue;
@@ -412,7 +419,8 @@ function checkServer(root) {
     while (queue.length) {
       const cur = queue.shift();
       for (const next of edges.get(cur) || []) {
-        if (seen.has(next) || registry(next)) continue;
+        if (seen.has(next)) continue;
+        if (registry(next)) continue;
         const trail = [...seen.get(cur), next];
         seen.set(next, trail);
         const h = gameOf(next, games);
@@ -434,7 +442,9 @@ function checkWeb(root) {
   for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; web/ holds real files only`);
   for (const file of files) {
     const shown = `web/${posix(path.relative(web, file))}`;
-    for (const imp of imports(fs.readFileSync(file, "utf8"))) {
+    const text = fs.readFileSync(file, "utf8");
+    for (const b of rawPaths(web, file, text)) errors.push(`${shown}:${b.line}: the string "${b.spec}" leaves web/ or has an escape`);
+    for (const imp of imports(text)) {
       if (imp.spec === null) {
         errors.push(`${shown}:${imp.line}: ${imp.kind} with a computed or unreadable source (${imp.raw}); use a plain string literal`);
         continue;

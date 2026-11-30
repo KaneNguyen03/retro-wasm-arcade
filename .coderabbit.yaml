@@ -210,8 +210,8 @@ reviews:
         Bash (macOS bash 3.2 compatible: no associative arrays, no ${var,,}) behind set -uo pipefail.
         check.sh is the one command; guardrails.sh and security.sh have self-tests (test-*.sh) that must grow
         with every new rule. Deploy scripts never print a secret and are tested against a fake wrangler.
-        Network only in security.sh, install-security-tools.sh, the deploy scripts and check-live.sh; never in
-        check.sh's lint, test, build or browser steps.
+        Network only in security.sh, install-security-tools.sh, the deploy scripts, check-live.sh and the
+        npm ci installs in check.sh's server, browser and online steps; flag any other new network use.
         Flag: unquoted expansions, a step that can pass without running, a skipped check reported as PASS,
         and anything that writes a credential to disk or the log.
 
