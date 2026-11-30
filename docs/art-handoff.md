@@ -118,7 +118,24 @@ source. What is missing is verification and review, not code.
   **M** cycles music and effects, effects only, silent; kept in localStorage
   as `audio.mode`. The hub plays menu move/select/back, score and bonus (from
   the score going up), win and lose; `Fx::explosion` plays a bang sized to
-  it; the games add their own shoot and hit.
+  it; the games add their own shoot and hit. The card tables have their
+  own sounds instead (`card_recipe`): a deal flick, a slap per card played
+  (`sound::slap`), a knock for a pass or a check, chip clicks per big blind
+  (`sound::chips`), a fold, a flip and a refused move, each played with up
+  to 4% of rate variation (`sound::play_card`). Every card recipe differs
+  by more than 10% in start pitch, end pitch or length from every effect
+  tone of the open-source card games studied for the redesign: newHoldem
+  (`soundFx.ts`), DeskPark (`sound.ts`), taiwan-big-two-ai (`audio.js`) and
+  pokerth-web-client (`sounds.mjs`), written down as (start Hz, end Hz,
+  seconds) in `STUDIED` in the tests. A noise tone's pitch there is its
+  re-draw rate, compared with the studied band-pass centre: a tripwire, not
+  proof. The volumes follow the Bàn Êm spec (section 5), which keeps the
+  card sounds below the arcade effects. The 5-second turn warning keeps
+  the old Hit until the spec's TimerTick exists, so it never sounds like a
+  check. Each recipe is a list of `Tone`s played `count` times in turn,
+  every pass `gap` seconds later and `fall` quieter (`card_recipe`). While a card game is drawn (`sound::hush_music`, every frame) the
+  music fades down, and it comes back two frames after the game leaves the
+  screen (`window.arcadeAudio.hushed`).
 
 ## Review defects
 

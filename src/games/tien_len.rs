@@ -713,7 +713,7 @@ impl TienLen {
                 if seat == 0 {
                     self.note = Some((Note::Refused(r), 0.0));
                     self.wobble = 0.45;
-                    sound::play(Sfx::Hit);
+                    sound::play_card(Sfx::Invalid, 1.0);
                 }
                 return;
             }
@@ -726,16 +726,14 @@ impl TienLen {
             self.note = None;
         }
         match mv {
-            Move::Play(_) => {
+            Move::Play(cards) => {
                 self.pile.push(Played { cards: froms, seat, age: 0.0 });
                 if seat == 0 {
                     self.cursor = self.cursor.min(self.hand().len().saturating_sub(1));
-                    sound::play(Sfx::Shoot);
-                } else {
-                    sound::play_with(Sfx::Shoot, 0.55, 1.35);
                 }
+                sound::slap(cards.len(), if seat == 0 { 1.0 } else { 0.7 });
             }
-            Move::Pass => sound::play_with(Sfx::Move, 0.6, 0.8),
+            Move::Pass => sound::play_card(Sfx::Knock, if seat == 0 { 1.0 } else { 0.7 }),
         }
         let pile = self.geo().pile;
         if out.chop {
@@ -861,7 +859,7 @@ impl TienLen {
         if self.selected.is_empty() {
             self.note = Some((Note::PickFirst, 0.0));
             self.wobble = 0.3;
-            sound::play(Sfx::Hit);
+            sound::play_card(Sfx::Invalid, 1.0);
             return;
         }
         if self.online.is_some() {
@@ -1742,7 +1740,7 @@ impl ArcadeGame for TienLen {
                 // A soft tick as each of the player's cards lands.
                 let landed = |age: f32| ((age - FLY) / DEAL_STEP).floor() as i32 / 4;
                 if landed(self.phase_age) > landed(self.phase_age - dt) && self.phase_age < DEAL_TIME {
-                    sound::play_with(Sfx::Move, 0.3, 1.5);
+                    sound::play_card(Sfx::CardDeal, 0.8);
                 }
                 if self.phase_age >= DEAL_TIME {
                     self.phase = Phase::Play;
@@ -1783,6 +1781,7 @@ impl ArcadeGame for TienLen {
     }
 
     fn draw(&self) {
+        sound::hush_music();
         self.unit_px.set(view_scale());
         if self.online.is_some() {
             return self.online_draw();

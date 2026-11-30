@@ -399,6 +399,7 @@ impl Poker {
     /// Presentation: notes when board cards, hole cards and shown hands
     /// arrive, so they turn over as they come.
     fn watch_cards(&mut self) {
+        let (me, blind) = (self.me(), self.blind().max(1));
         let Some(v) = &self.view else {
             self.board_seen = 0;
             self.hole_seen = CardSet::EMPTY;
@@ -425,7 +426,7 @@ impl Poker {
             self.board_from = self.board_seen;
             self.board_seen = n;
             self.board_at = self.clock;
-            crate::sound::play_with(crate::sound::Sfx::Move, 0.4, 1.25);
+            crate::sound::play_card(crate::sound::Sfx::Flip, 0.8);
         }
         // Who acted since the last view, and how: for the seat badges.
         let mut bets = [0u32; 6];
@@ -444,7 +445,7 @@ impl Poker {
             if turn < 6 && (turn != v.turn as usize || v.over || n != old_board) {
                 let top = old_bets.iter().copied().max().unwrap_or(0);
                 let b = if n != old_board { old_bets[turn] } else { bets[turn] };
-                self.acts[turn] = if folds[turn] && !old_folds[turn] {
+                let act = if folds[turn] && !old_folds[turn] {
                     (4, 0)
                 } else if v.stacks.get(turn) == Some(&0) && b > old_bets[turn] {
                     (5, b)
@@ -457,6 +458,14 @@ impl Poker {
                 } else {
                     self.acts[turn]
                 };
+                let volume = if turn == me { 1.0 } else { 0.7 };
+                if n != old_board && !folds[turn] && old_bets[turn] < top {
+                    let all_in = v.stacks.get(turn) == Some(&0);
+                    act_sound(if all_in { 5 } else { 2 }, (top - old_bets[turn]) / blind, volume);
+                } else if act != self.acts[turn] {
+                    act_sound(act.0, act.1.saturating_sub(old_bets[turn]) / blind, volume);
+                }
+                self.acts[turn] = act;
             }
         }
         self.before = Some((v.turn as usize, bets, folds, n));
@@ -675,7 +684,7 @@ impl Poker {
             } else {
                 self.peek_drag = None;
                 self.peek = 1.0;
-                crate::sound::play_with(crate::sound::Sfx::Move, 0.5, 1.1);
+                crate::sound::play_card(crate::sound::Sfx::Flip, 1.0);
             }
         }
     }
@@ -1691,7 +1700,7 @@ impl ArcadeGame for Poker {
         let age = self.clock - self.hole_at;
         self.watch_cards();
         if self.screen == Screen::Table && age < self.deal_time() && landed(age) > landed(age - dt) {
-            crate::sound::play_with(crate::sound::Sfx::Move, 0.3, 1.5);
+            crate::sound::play_card(crate::sound::Sfx::CardDeal, 0.8);
         }
         if !self.net.as_ref().is_some_and(|n| n.chat.modal()) {
             self.peek_input(input);
@@ -1783,6 +1792,7 @@ impl ArcadeGame for Poker {
         }
     }
     fn draw(&self) {
+        crate::sound::hush_music();
         // Portrait: the 420-wide field is a little smaller than a 390-wide
         // phone, so text is drawn 15% larger to stay at 13 px or more.
         TEXT_SCALE.with(|t| t.set(if self.portrait { 1.15 } else { 1.5 }));
@@ -1961,12 +1971,78 @@ impl ArcadeGame for Poker {
     }
 }
 
+fn act_sound(kind: u8, blinds: u32, volume: f32) {
+    use crate::sound::{self, Sfx, CHIPS};
+    match kind {
+        1 => sound::play_card(Sfx::Knock, volume),
+        2 | 3 => sound::chips(blinds, volume),
+        4 => sound::play_card(Sfx::Fold, volume),
+        5 => sound::chips(CHIPS as u32, volume),
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod cases;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn seat_view(board: &str, bets: [u32; 2], turn: u8, over: bool) -> SeatView {
+        SeatView {
+            mine: CardSet::parse("As Kd").unwrap(),
+            board: CardSet::parse(board).unwrap(),
+            shown: vec![CardSet::EMPTY; 2],
+            stacks: vec![900, 900],
+            bets: bets.to_vec(),
+            contributed: vec![100, 100],
+            folded: vec![false; 2],
+            turn,
+            button: 0,
+            street: 1,
+            pot: 200,
+            to_call: 0,
+            min_raise: 20,
+            max_raise: 900,
+            can_raise: true,
+            over,
+        }
+    }
+
+    #[test]
+    fn a_call_that_closes_the_betting_makes_a_sound() {
+        let mut g = Poker::new();
+        g.view = Some(seat_view("2c 7d 9h", [40, 0], 1, false));
+        g.watch_cards();
+        g.board_seen = 4;
+        let before = crate::sound::played();
+        g.view = Some(seat_view("2c 7d 9h Js", [0, 0], 1, false));
+        g.watch_cards();
+        assert_eq!(crate::sound::played(), before + 1, "the call that dealt the turn clicks");
+        assert_eq!(g.acts[1], (0, 0), "no call badge carried onto the new street");
+
+        let mut g = Poker::new();
+        g.view = Some(seat_view("2c 7d 9h Js Qh", [60, 0], 1, false));
+        g.watch_cards();
+        let before = crate::sound::played();
+        g.view = Some(seat_view("2c 7d 9h Js Qh", [60, 60], 1, true));
+        g.watch_cards();
+        assert_eq!(crate::sound::played(), before + 1, "the river call that ends the hand clicks");
+        assert_eq!(g.acts[1].0, 2);
+    }
+
+    #[test]
+    fn check_call_raise_fold_and_all_in_each_make_a_sound() {
+        for kind in 1..=5 {
+            let before = crate::sound::played();
+            act_sound(kind, kind as u32, 1.0);
+            assert_eq!(crate::sound::played(), before + 1, "kind {kind}");
+        }
+        let before = crate::sound::played();
+        act_sound(0, 1, 1.0);
+        assert_eq!(crate::sound::played(), before, "no action, no sound");
+    }
     #[test]
     fn an_all_in_runout_shows_the_board_card_by_card_before_the_result() {
         let mut seen = false;

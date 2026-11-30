@@ -177,6 +177,9 @@ moments, with `crate::sound::{self, Sfx}`:
 - `sound::play(Sfx::Hit)` when the player is hit, or something bounces off;
 - `sound::play_with(sfx, volume, pitch)` to vary one (pitch 2.0 is an octave
   up and half as long).
+- card games use the card sounds instead (`Sfx::CardDeal`, `sound::slap`,
+  `Sfx::Knock`, `sound::chips`, `Sfx::Fold`, `Sfx::Flip`, `Sfx::Invalid`,
+  through `sound::play_card`) and call `sound::hush_music()` from `draw`.
 
 Repeats of one effect within 50 ms play once, so calling it per enemy is
 fine. New kinds of sound go in `effect()` in `src/sound.rs`, synthesised;

@@ -553,13 +553,9 @@ impl TienLen {
                     cards.iter().map(|c| (c, g.fan[seat as usize])).collect()
                 };
                 self.pile.push(Played { cards: froms, seat, age: 0.0 });
-                if seat == 0 {
-                    sound::play(Sfx::Shoot);
-                } else {
-                    sound::play_with(Sfx::Shoot, 0.55, 1.35);
-                }
+                sound::slap(cards.len(), if seat == 0 { 1.0 } else { 0.7 });
             }
-            None => sound::play_with(Sfx::Move, 0.6, 0.8),
+            None => sound::play_card(Sfx::Knock, if seat == 0 { 1.0 } else { 0.7 }),
         }
         if seat == 0 && m.bot && seated {
             self.note = Some((Note::PlayedForYou, 0.0));
@@ -682,7 +678,7 @@ impl TienLen {
         if let Err(r) = self.table.check(0, mv) {
             self.note = Some((Note::Refused(r), 0.0));
             self.wobble = 0.45;
-            sound::play(Sfx::Hit);
+            sound::play_card(Sfx::Invalid, 1.0);
             return;
         }
         let Some(o) = self.online.as_mut() else { return };
