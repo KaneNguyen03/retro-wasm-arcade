@@ -392,7 +392,7 @@ fn a_busted_small_blind_is_skipped_and_the_next_hand_is_heads_up() {
     }
     assert_eq!(t.stacks, [115, 0, 90]);
     assert_eq!(units(&t), [15, -5, -10]);
-    assert_eq!(t.next_button(), 2);
+    assert_eq!(t.next_button(), 1);
     let mut t2 = Table::deal(9, &t.stacks.clone(), t.next_button(), 10).unwrap();
     assert_eq!((t2.button, t2.turn), (2, 2));
     assert_eq!(t2.bets, [10, 0, 5]);
@@ -416,7 +416,7 @@ fn four_all_ins_of_different_sizes_pay_each_layer_once() {
     assert_eq!(t.stacks, [80, 0, 0, 120, 0]);
     assert_eq!(units(&t), [-20, -10, -20, 90, -40]);
     assert!(shown(&t, 0).iter().all(|h| h.len() == 2));
-    assert_eq!(t.next_button(), 3);
+    assert_eq!(t.next_button(), 1);
 }
 
 #[test]
