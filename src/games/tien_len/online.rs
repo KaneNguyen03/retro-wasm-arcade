@@ -468,7 +468,6 @@ impl TienLen {
             o.landed = false;
         }
         let before = o.shown;
-        let old_hand = self.table.hands[0];
         // Auto-finish is the player's setting: the seat follows it.
         let want = crate::lobby::auto_finish_on();
         if v.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) {
@@ -482,7 +481,7 @@ impl TienLen {
         let me = v.me();
         let Some(h) = v.hand.clone() else {
             if v.phase == TPhase::Results && !was_results {
-                self.online_land(old_hand, before);
+                self.online_land(before);
                 self.online_results_moment();
             }
             return;
@@ -493,6 +492,7 @@ impl TienLen {
         let last = v.last;
         let new_hand = before.is_none_or(|(n, _)| n != h.n);
         let next_move = !new_hand && before.is_some_and(|(_, p)| p + 1 == h.ply);
+        let same_move = before == Some((h.n, h.ply));
         let table = mirror(v, &h);
         if new_hand {
             self.online_reset_hand();
@@ -517,9 +517,9 @@ impl TienLen {
                     let local = (m.seat + SEATS as u8 - me) % SEATS as u8;
                     self.banner = Some((Banner::Home(local), 0.0));
                 }
-                self.online_animate(m, old_hand);
+                self.online_animate(m);
             }
-        } else if !new_hand || h.ply > 0 {
+        } else if (!new_hand || h.ply > 0) && !same_move {
             // A jump (back after a reconnect): the pile is what is on the table now.
             self.pile.clear();
             self.sweep = None;
@@ -533,14 +533,15 @@ impl TienLen {
     }
 
     /// One move just made at the table, shown as the offline game shows it.
-    fn online_animate(&mut self, m: LastMove, old_hand: CardSet) {
+    fn online_animate(&mut self, m: LastMove) {
         let o = self.online.as_ref().expect("online");
         let seat = o.rot(m.seat);
+        let seated = o.view.as_ref().is_some_and(|v| v.you.is_some());
         let g = self.geo();
         match m.cards {
             Some(cards) => {
                 let froms: Vec<(Card, Vec2)> = if seat == 0 {
-                    let hand: Vec<Card> = old_hand.iter().collect();
+                    let hand = self.hand_cards();
                     let slots = self.slots(hand.len());
                     cards.iter().map(|c| (c, hand.iter().position(|&x| x == c).map_or(g.pile, |i| slots[i] - vec2(0.0, self.lift(c))))).collect()
                 } else {
@@ -555,7 +556,7 @@ impl TienLen {
             }
             None => sound::play_with(Sfx::Move, 0.6, 0.8),
         }
-        if seat == 0 && m.bot {
+        if seat == 0 && m.bot && seated {
             self.note = Some((Note::PlayedForYou, 0.0));
         }
         if m.chop {
@@ -574,14 +575,23 @@ impl TienLen {
         }
     }
 
-    fn online_land(&mut self, old_hand: CardSet, before: Option<(u32, u32)>) {
+    fn online_land(&mut self, before: Option<(u32, u32)>) {
         let o = self.online.as_mut().expect("online");
         let Some(v) = &o.view else { return };
         let Some(r) = v.result.as_ref().filter(|r| !r.aborted && !r.finish.is_empty()) else { return };
-        let Some(m) = v.last.filter(|m| m.cards.is_some()) else { return };
+        let Some(m) = v.last else {
+            if before.is_some_and(|(n, _)| n != r.n) {
+                self.pile.clear();
+                self.sweep = None;
+            }
+            return;
+        };
+        if m.cards.is_none() {
+            return;
+        }
         if before == Some((r.n, r.plies.wrapping_sub(1))) && r.plies > 0 {
             o.landed = true;
-            self.online_animate(m, old_hand);
+            self.online_animate(m);
             return;
         }
         let seat = o.rot(m.seat);
@@ -603,6 +613,9 @@ impl TienLen {
             self.table.hands[l] = CardSet::EMPTY;
         }
         self.reveal = None;
+        self.table.trick = None;
+        self.phase = Phase::Over;
+        self.phase_age = 0.0;
         let o = self.online.as_ref().expect("online");
         let Some(v) = &o.view else { return };
         let Some(r) = &v.result else { return };
@@ -634,10 +647,10 @@ impl TienLen {
                 session[o.rot(seat) as usize] = line.units;
             }
         }
-        self.table.trick = None;
         let scale = if v.points > 0 { v.points as i32 } else { 1 };
         let foot = if r.coins.iter().any(|c| c.is_some()) {
-            format!("{}: {}", tr(S::TlStakeThisHand), r.coins.iter().flatten().map(|c| format!("{c:+}")).collect::<Vec<_>>().join(" "))
+            let paid: Vec<String> = r.finish.iter().filter_map(|&s| r.coins[s as usize].map(|c| format!("{} {c:+}", self.seat_label(o.rot(s))))).collect();
+            format!("{}: {}", tr(S::TlStakeThisHand), paid.join(" · "))
         } else if r.doubled {
             tr(S::TlSpadeDouble).to_string()
         } else {
@@ -655,8 +668,6 @@ impl TienLen {
         self.fx.stars(p, GOLD, 26, 220.0);
         self.fx.ring(p, GOLD, 60.0);
         sound::play(if l == 0 { Sfx::Bonus } else { Sfx::Select });
-        self.phase = Phase::Over;
-        self.phase_age = 0.0;
     }
 
     /// A play or pass from this player: checked here (to explain a refusal
@@ -679,9 +690,9 @@ impl TienLen {
         self.note = None;
     }
 
-    /// True while a move is on its way to the table.
+    /// True while a move is on its way to the table, or nothing sent now would reach it.
     pub(super) fn online_waiting(&self) -> bool {
-        self.online.as_ref().is_some_and(|o| o.sent.is_some())
+        self.online.as_ref().is_some_and(|o| o.sent.is_some() || o.conn.status().down())
     }
 
     pub(super) fn online_update(&mut self, dt: f32, input: &Input) {
@@ -699,6 +710,7 @@ impl TienLen {
         if status.down() {
             o.again_at = None;
             o.rules_sent = None;
+            o.auto_sent = None;
         }
         if matches!(o.screen, Screen::Joining | Screen::Table) && status == CStatus::Failed {
             o.screen = Screen::Error(o.conn.error());
@@ -1066,7 +1078,6 @@ impl TienLen {
         let col = BOT_COLORS[local as usize];
         let av = if local == 0 { if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) } } else { g.avatar[local as usize] };
         let turn = playing && self.phase == Phase::Play && self.table.turn == local && !self.table.is_over();
-        let name = if local == 0 && v.you.is_some() { tr(S::You).to_string() } else { self.seat_name(v, s) };
         let human_name = self.seat_name(v, s);
         let level_tag;
         let tag = match seat.kind {
@@ -1088,14 +1099,13 @@ impl TienLen {
             SeatKind::Bot => table_ui::Face::Bot(bot_style(&seat.name)),
             SeatKind::Human => table_ui::Face::Human { name: &human_name, here: seat.connected && !seat.away },
         };
-        let empty = seat.kind == SeatKind::Empty;
-        let shown = if empty { tr(S::TlEmptySeat).to_string() } else { name };
+        let shown = self.seat_caption(v, local);
         table_ui::seat(&table_ui::Seat { pos: av, accent: col, face, name: &shown, tag, turn, field_w: g.size.x, ..Default::default() }, t);
         if turn && local != 0 {
             // The turn timer: a bar under the seat (shared with every table).
             card_ui::turn_bar(av + vec2(0.0, 30.0), 64.0, o.timer / o.timer_total, col);
         }
-        if empty {
+        if !self.shows_seat(v, local) {
             return;
         }
         if local == 0 || !playing && v.phase != TPhase::Results {
@@ -1124,6 +1134,31 @@ impl TienLen {
             }
         }
         self.draw_markers(local, av);
+    }
+
+    fn shows_seat(&self, v: &TableView, local: u8) -> bool {
+        let o = self.online.as_ref().expect("online");
+        v.seats[o.server_seat(local) as usize].kind != SeatKind::Empty || v.phase == TPhase::Results && self.table.finish.contains(&local)
+    }
+
+    fn revealed_at(&self, v: &TableView, local: u8) -> CardSet {
+        if v.phase == TPhase::Results && self.phase == Phase::Over && self.shows_seat(v, local) {
+            self.table.hands[local as usize]
+        } else {
+            CardSet::EMPTY
+        }
+    }
+
+    fn seat_caption(&self, v: &TableView, local: u8) -> String {
+        let o = self.online.as_ref().expect("online");
+        if v.seats[o.server_seat(local) as usize].kind != SeatKind::Empty {
+            return self.seat_label(local);
+        }
+        let row = self.table.finish.iter().position(|&l| l == local).filter(|_| v.phase == TPhase::Results);
+        match (row, &self.reveal) {
+            (Some(i), Some((rows, _))) if i < rows.len() => rows[i].name.clone(),
+            _ => tr(S::TlEmptySeat).to_string(),
+        }
     }
 
     fn draw_waiting(&self, o: &Online, v: &TableView, l: &Lay, t: f32) {
@@ -1474,7 +1509,25 @@ impl TienLen {
             None => out.push_str("null"),
         }
         let tally = v.map_or(0, |v| v.tally.len());
-        let _ = write!(out, ",\"tally\":{tally}");
+        let _ = write!(out, ",\"tally\":{tally},\"last_play\":");
+        match self.pile.last() {
+            Some(p) => {
+                let cards = p.cards.iter().fold(CardSet::EMPTY, |m, c| m.with(c.0));
+                let _ = write!(out, "{{\"seat\":{},\"cards\":{},\"tag\":{}}}", o.server_seat(p.seat), cards.0, self.last_tagged());
+            }
+            None => out.push_str("null"),
+        }
+        out.push_str(",\"shown\":[");
+        for s in 0..SEATS as u8 {
+            let l = o.rot(s);
+            let shown = match v {
+                Some(v) if l > 0 => self.revealed_at(v, l),
+                _ if l == 0 => self.table.hands[0],
+                _ => CardSet::EMPTY,
+            };
+            let _ = write!(out, "{}{}", if s > 0 { "," } else { "" }, shown.0);
+        }
+        out.push(']');
         o.chat.probe(out);
         out.push('}');
     }
@@ -1520,13 +1573,16 @@ fn spinner(c: Vec2, t: f32) {
 }
 
 #[cfg(test)]
+mod cases;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::tables::fake::FakeConn;
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    fn online_game() -> (TienLen, Rc<RefCell<FakeConn>>) {
+    pub(super) fn online_game() -> (TienLen, Rc<RefCell<FakeConn>>) {
         let mut g = TienLen::new();
         g.layout(false);
         let conn = Rc::new(RefCell::new(FakeConn::default()));
@@ -1534,12 +1590,12 @@ mod tests {
         (g, conn)
     }
 
-    fn tap(g: &mut TienLen, p: Vec2) {
+    pub(super) fn tap(g: &mut TienLen, p: Vec2) {
         g.update(1.0 / 30.0, &Input { pointer: p, pointer_pressed: true, ..Input::default() });
         g.update(1.0 / 30.0, &Input::default());
     }
 
-    fn frames(g: &mut TienLen, n: usize) {
+    pub(super) fn frames(g: &mut TienLen, n: usize) {
         for _ in 0..n {
             g.update(1.0 / 30.0, &Input::default());
         }
@@ -1548,9 +1604,9 @@ mod tests {
     /// A "state" message as the page delivers it: this player at seat `you`,
     /// two humans and two bots, the hand given.
     /// A hand in a test message: number, ply, turn, this player's cards, the trick and who played it.
-    type TestHand = (u32, u32, u8, CardSet, Option<(CardSet, u8)>);
+    pub(super) type TestHand = (u32, u32, u8, CardSet, Option<(CardSet, u8)>);
 
-    fn state(you: u8, phase: &str, hand: Option<TestHand>, extra: &str) -> String {
+    pub(super) fn state(you: u8, phase: &str, hand: Option<TestHand>, extra: &str) -> String {
         let mut s = format!("t=state\ntable=r-ABCDEFGH\nkind=private\nroom=beginner\ncode=ABCDEFGH\nphase={phase}\nyou={you}\nwaiting=-1\nhost={}\nautoFinish=true\n", you == 0);
         for i in 0..4 {
             let human = i == 0 || i == 2;
@@ -1565,7 +1621,7 @@ mod tests {
         s + extra
     }
 
-    fn set(s: &str) -> CardSet {
+    pub(super) fn set(s: &str) -> CardSet {
         CardSet::parse(s).unwrap()
     }
 
@@ -1881,7 +1937,7 @@ mod tests {
         assert!(probe.contains("\"reveal\":{\"hands\":[2,0,2,13]"), "{probe}");
     }
 
-    fn end_of_hand(n: u32, plies: u32, extra: &str) -> String {
+    pub(super) fn end_of_hand(n: u32, plies: u32, extra: &str) -> String {
         format!(
             "last.seat=3\nlast.move={}\nlast.chop=false\nlast.round=-1\nlast.finished=2\nlast.bot=true\n\
              result.n={n}\nresult.plies={plies}\n\
@@ -1897,7 +1953,7 @@ mod tests {
         )
     }
 
-    fn pile_cards(g: &TienLen) -> Vec<Vec<Card>> {
+    pub(super) fn pile_cards(g: &TienLen) -> Vec<Vec<Card>> {
         g.pile.iter().map(|p| p.cards.iter().map(|c| c.0).collect()).collect()
     }
 

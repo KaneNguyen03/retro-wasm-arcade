@@ -271,14 +271,30 @@ shown. The Poker table sends one chat line across. Chat tap targets are in
 the probe (`chat_open`, `fun_open`, `seat_<n>`, `react_<k>`, `throw_<k>`, `sticker_<k>`, `mute`,
 `chat_send`, `chat_close`, `chat_toggle`).
 
+## Table scripts against a running server
+
+`reconnect.js` (a half-open socket and a flapping network, SV-C-07 and
+SV-C-M8) and `end-of-hand.js` (TL-F-M3: a three-player private Tiến lên
+hand played to its results on a 1280×720 page and a 390×844 phone; on both,
+the pile's last play and its name tag are the server's `last`, every hand
+left drawn face up equals `result.hands`, each seat's out-with play equals
+`result.outWith`, and both pages show the same cards) run alone against a
+local `wrangler dev --local` with `ALLOW_LOCALHOST=true`:
+`node tools/harness/end-of-hand.js --api <url>` after a build. They share
+`lib/table.js` (probe parsing, the scripted table move, the name sheet).
+Reports: `harness-out/reconnect/` and `harness-out/end-of-hand/`.
+
 ## Files
 
 ```
 check.js          the run: viewports, checks, report
 online.js         the online check against a local wrangler dev
+reconnect.js      reconnects against a running local server (--api)
+end-of-hand.js    the end of a hand on two pages, against a running local server (--api)
 lib/driver.js     page driver: frames, targets, keys, mouse, touch, scrolling
 lib/server.js     static file server for dist/
 lib/image.js      PNG reader and the blank measure
 lib/report.js     contact sheet
+lib/table.js      online table helpers: probe, scripted move, name sheet
 plays/<id>.js     per-game play scripts
 ```

@@ -327,6 +327,7 @@ pub struct TienLen {
     /// the hands played in this room, and how many.
     tally: [i32; SEATS],
     tally_hands: u32,
+    tally_room: usize,
     /// The end-of-hand sheet's rows and footnote, worked out once when the
     /// hand ends (offline in `check_end`, online when the results come).
     reveal: Option<(Vec<SheetRow>, Option<String>)>,
@@ -384,6 +385,7 @@ impl TienLen {
             fast: false,
             tally: [0; SEATS],
             tally_hands: 0,
+            tally_room: 0,
             reveal: None,
             out_with: [CardSet::EMPTY; SEATS],
         };
@@ -455,11 +457,12 @@ impl TienLen {
     /// Sits down in a room and deals.
     fn enter(&mut self, room: usize) {
         // Another room is another table: its scoreboard starts afresh.
-        if room.min(ROOMS.len() - 1) != self.room || self.tally_hands == 0 {
+        self.room = room.min(ROOMS.len() - 1);
+        if self.room != self.tally_room || self.tally_hands == 0 {
             self.tally = [0; SEATS];
             self.tally_hands = 0;
+            self.tally_room = self.room;
         }
-        self.room = room.min(ROOMS.len() - 1);
         store_set(ROOM_KEY, self.room as i32);
         self.phase = Phase::Deal;
         self.phase_age = 0.0;
@@ -933,7 +936,8 @@ impl TienLen {
         if list.is_empty() {
             return;
         }
-        let next = list.iter().position(|&p| p == self.selected).map_or(0, |k| k + 1);
+        let before_tap = if self.selected.contains(c) { self.selected.without(c) } else { self.selected.with(c) };
+        let next = list.iter().position(|&p| p == before_tap).map_or(0, |k| k + 1);
         self.selected = list.get(next).copied().unwrap_or(CardSet::EMPTY.with(c));
         sound::play_with(Sfx::Select, 0.6, 1.2);
     }
@@ -1102,6 +1106,12 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
     }
 }
 
+#[cfg(test)]
+fn card_rect(c: Vec2, w: f32) -> Rect {
+    let h = w * CARD_RATIO;
+    Rect::new(c.x - w / 2.0, c.y - h / 2.0, w, h)
+}
+
 /// A hand in a sort mode: 0 rank, 1 suit then rank, 2 combinations
 /// (pairs and larger sets, then straights, then the rest).
 fn sorted(hand: CardSet, mode: u8) -> Vec<Card> {
@@ -1211,11 +1221,35 @@ impl TienLen {
         }
     }
 
+    fn end_card_at(&self, seat: u8, i: usize, n: usize) -> Vec2 {
+        let (w, step, center, per) = self.end_spot(seat);
+        let (row, col) = (i / per, i % per);
+        let in_row = (n - row * per).min(per);
+        vec2(center.x + (col as f32 - (in_row - 1) as f32 / 2.0) * step, center.y + row as f32 * w * 1.15)
+    }
+
+    fn end_medal(&self, seat: u8, n: usize) -> (Vec2, f32) {
+        let (w, step, center, per) = self.end_spot(seat);
+        let side = if seat == 2 || seat == 3 { 1.0 } else { -1.0 };
+        let r = if seat == 0 { 26.0 } else { 18.0 };
+        let dx = (n.min(per) as f32 - 1.0) * step / 2.0 + w / 2.0 + r + 6.0;
+        (center + vec2(side * dx, 0.0), r)
+    }
+
+    fn end_cards(&self, seat: u8) -> Option<(CardSet, bool)> {
+        if self.phase != Phase::Over {
+            return None;
+        }
+        let left = self.table.hands[seat as usize];
+        if !left.is_empty() {
+            return (seat != 0).then_some((left, false));
+        }
+        let out = self.out_with[seat as usize];
+        (!out.is_empty() && self.table.place(seat).is_some()).then_some((out, true))
+    }
+
     fn draw_end_cards(&self, seat: u8, cards: CardSet, out: bool, t: f32) {
         let n = cards.len();
-        if n == 0 || (seat == 0 && !out) {
-            return;
-        }
         let (w, step, center, per) = self.end_spot(seat);
         let k = ease_out((self.phase_age / 0.4).min(1.0));
         if out {
@@ -1223,33 +1257,55 @@ impl TienLen {
             art::glow(center, w * 0.9 + n.min(per) as f32 * step * 0.5, alpha(col, 0.22 * k));
         }
         for (i, c) in cards.iter().enumerate() {
-            let (row, col) = (i / per, i % per);
-            let in_row = (n - row * per).min(per);
-            let x = center.x + (col as f32 - (in_row - 1) as f32 / 2.0) * step;
-            let y = center.y + row as f32 * w * 1.15;
-            deck::face(vec2(x, y + (1.0 - k) * 12.0), w, c, Look { alpha: k, ..PLAIN }, t);
+            let p = self.end_card_at(seat, i, n);
+            deck::face(p + vec2(0.0, (1.0 - k) * 12.0), w, c, Look { alpha: k, ..PLAIN }, t);
         }
     }
 
     fn draw_seat_end(&self, seat: u8, t: f32) -> bool {
-        if self.phase != Phase::Over {
-            return false;
+        let Some((cards, out)) = self.end_cards(seat) else { return false };
+        self.draw_end_cards(seat, cards, out, t);
+        if out {
+            let (c, r) = self.end_medal(seat, cards.len());
+            draw_medal(c, r * drop_in((self.phase_age / 0.4).min(1.0)), self.table.place(seat).unwrap_or(4), t);
         }
-        let s = seat as usize;
-        let left = self.table.hands[s];
-        if !left.is_empty() {
-            self.draw_end_cards(seat, left, false, t);
-            return seat != 0;
-        }
-        let out = self.out_with[s];
-        let Some(place) = self.table.place(seat).filter(|_| !out.is_empty()) else { return false };
-        self.draw_end_cards(seat, out, true, t);
-        let (w, step, center, per) = self.end_spot(seat);
-        let side = if seat == 2 || seat == 3 { 1.0 } else { -1.0 };
-        let r = if seat == 0 { 26.0 } else { 18.0 };
-        let dx = (out.len().min(per) as f32 - 1.0) * step / 2.0 + w / 2.0 + r + 6.0;
-        draw_medal(center + vec2(side * dx, 0.0), r * drop_in((self.phase_age / 0.4).min(1.0)), place, t);
         true
+    }
+
+    #[cfg(test)]
+    fn end_rects(&self) -> Vec<(u8, Rect)> {
+        let mut out = Vec::new();
+        for seat in 0..SEATS as u8 {
+            let Some((cards, went_out)) = self.end_cards(seat) else { continue };
+            let (w, ..) = self.end_spot(seat);
+            let n = cards.len();
+            let mut r = (0..n).map(|i| card_rect(self.end_card_at(seat, i, n), w)).reduce(|a, b| a.combine_with(b)).unwrap_or_default();
+            if went_out {
+                let (c, m) = self.end_medal(seat, n);
+                r = r.combine_with(Rect::new(c.x - m, c.y - m, m * 2.0, m * 2.0));
+            }
+            out.push((seat, r));
+        }
+        out
+    }
+
+    #[cfg(test)]
+    fn pile_rect(&self) -> Option<(u8, Rect)> {
+        let p = self.pile.last().filter(|_| self.last_tagged())?;
+        let g = self.geo();
+        let r = self.pile_slots(p.cards.len()).into_iter().map(|c| card_rect(c, g.pile_w)).reduce(|a, b| a.combine_with(b)).unwrap_or_default();
+        let (tag, w) = (self.pile_tag_at(), self.seat_label(p.seat).chars().count() as f32 * 9.0 + 16.0);
+        Some((p.seat, r.combine_with(Rect::new(tag.x - w / 2.0, tag.y - 11.0, w, 22.0))))
+    }
+
+    fn last_tagged(&self) -> bool {
+        let swept = !calm() && self.sweep.is_some_and(|(_, age)| age > 0.0);
+        !swept && self.pile.last().is_some_and(|p| calm() || p.age >= FLY)
+    }
+
+    fn pile_tag_at(&self) -> Vec2 {
+        let g = self.geo();
+        vec2(g.pile.x, g.pile.y + g.pile_w * CARD_RATIO * 0.5 + 18.0)
     }
 
     /// Cards a seat seems to hold: during the deal, those dealt so far.
@@ -1274,14 +1330,13 @@ impl TienLen {
             let depth = (n - 1 - j) as f32;
             let slots = self.pile_slots(played.cards.len());
             let k = if calm() { 1.0 } else { ease_out((played.age / FLY).min(1.0)) };
-            if depth == 0.0 && sweep_k == 0.0 && k >= 1.0 {
+            if depth == 0.0 && self.last_tagged() {
                 // The last play: lit in its player's colour, with their name.
                 let col = BOT_COLORS[played.seat as usize];
                 let span = slots.last().map_or(0.0, |l| l.x - slots[0].x);
                 art::glow(g.pile, g.pile_w * 0.9 + span * 0.5, alpha(col, 0.16 + 0.04 * (t * 3.0).sin()));
                 let name = self.seat_label(played.seat);
-                let y = g.pile.y + g.pile_w * CARD_RATIO * 0.5 + 18.0;
-                card_ui::marker(vec2(g.pile.x, y), &name, alpha(mix(INK, col, 0.55), 0.95), pal::WHITE);
+                card_ui::marker(self.pile_tag_at(), &name, alpha(mix(INK, col, 0.55), 0.95), pal::WHITE);
             }
             let w = g.pile_w * (1.0 - depth * 0.1);
             let from_w = if played.seat == 0 { g.card_w } else { g.back_w };
@@ -1512,12 +1567,10 @@ impl TienLen {
     /// A seat's name as the table shows it: "You", a bot's name, or (online)
     /// the player's.
     fn seat_label(&self, local: u8) -> String {
-        if local == 0 {
-            return tr(S::You).to_string();
-        }
         match &self.online {
-            Some(o) => o.label_of(local),
-            None => NAMES[local as usize].to_string(),
+            Some(o) if local > 0 || o.view.as_ref().is_some_and(|v| v.you.is_none()) => o.label_of(local),
+            _ if local == 0 => tr(S::You).to_string(),
+            _ => NAMES[local as usize].to_string(),
         }
     }
 
@@ -1902,18 +1955,21 @@ impl ArcadeGame for TienLen {
     }
 }
 
+#[cfg(test)]
+mod cases;
+
 /// Shared original card art for Poker, kept in one drawing implementation.
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn set(s: &str) -> CardSet {
+    pub(super) fn set(s: &str) -> CardSet {
         CardSet::parse(s).unwrap()
     }
 
     /// A game dealt from `seed` in the standard room (the bots the browser
     /// check meets).
-    fn game(seed: u64) -> TienLen {
+    pub(super) fn game(seed: u64) -> TienLen {
         let mut g = TienLen::new();
         g.start(seed);
         g.enter(1);
@@ -1922,7 +1978,7 @@ mod tests {
 
     /// One frame. At the end-of-hand reveal the player goes on (CONTINUE),
     /// as a player would, so a run ends.
-    fn step(g: &mut TienLen, input: &Input) {
+    pub(super) fn step(g: &mut TienLen, input: &Input) {
         let mut input = *input;
         if g.phase == Phase::Over && g.online.is_none() && g.phase_age > 0.7 {
             input.action_pressed = true;
@@ -1930,18 +1986,18 @@ mod tests {
         g.update(1.0 / 30.0, &input);
     }
 
-    fn idle(g: &mut TienLen, frames: usize) {
+    pub(super) fn idle(g: &mut TienLen, frames: usize) {
         for _ in 0..frames {
             step(g, &Input::default());
         }
     }
 
-    fn after_deal(g: &mut TienLen) {
+    pub(super) fn after_deal(g: &mut TienLen) {
         idle(g, (DEAL_TIME * 30.0) as usize + 2);
     }
 
     /// A game past its deal, with the given hands and starter.
-    fn rigged(hands: [&str; 4], starter: Option<u8>, rules: Rules) -> TienLen {
+    pub(super) fn rigged(hands: [&str; 4], starter: Option<u8>, rules: Rules) -> TienLen {
         let mut g = game(1);
         after_deal(&mut g);
         g.table = Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, rules);
@@ -1951,7 +2007,7 @@ mod tests {
 
     /// Runs frames until it is the player's turn and nothing is moving, or
     /// the game is over. Returns whether it is the player's turn.
-    fn until_turn(g: &mut TienLen) -> bool {
+    pub(super) fn until_turn(g: &mut TienLen) -> bool {
         for _ in 0..20_000 {
             if g.your_turn() || g.status != Status::Running {
                 return g.your_turn();
@@ -1961,7 +2017,7 @@ mod tests {
         panic!("the player's turn never came");
     }
 
-    fn tap(g: &mut TienLen, p: Vec2) {
+    pub(super) fn tap(g: &mut TienLen, p: Vec2) {
         step(g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
     }
 
@@ -1969,7 +2025,7 @@ mod tests {
     /// On a turn to beat a play, a tap picks a whole play holding the card
     /// (tap to complete) and taps again go through the others: the first
     /// card is tapped until the wanted play is up.
-    fn tap_cards(g: &mut TienLen, cards: CardSet) {
+    pub(super) fn tap_cards(g: &mut TienLen, cards: CardSet) {
         let at = |g: &TienLen, c: Card| {
             let hand: Vec<Card> = g.hand().iter().collect();
             let i = hand.iter().position(|&h| h == c).expect("card in hand");
@@ -1998,7 +2054,7 @@ mod tests {
     }
 
     /// Plays a whole hand for the player with `policy`, by taps.
-    fn play_out(g: &mut TienLen, policy: impl Fn(&Table) -> Move) {
+    pub(super) fn play_out(g: &mut TienLen, policy: impl Fn(&Table) -> Move) {
         while g.status == Status::Running {
             if !until_turn(g) {
                 break;
@@ -2015,7 +2071,7 @@ mod tests {
     }
 
     /// What the hint button picks; the browser's scripted player plays it.
-    fn hinted(t: &Table) -> Move {
+    pub(super) fn hinted(t: &Table) -> Move {
         bot::choose(t, 0, Level::Normal, &mut Rng::new(t.plays as u64))
     }
 

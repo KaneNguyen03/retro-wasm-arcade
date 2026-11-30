@@ -69,6 +69,7 @@ enum Action {
     /// The host's practice chips and blind: the previous or next choice.
     ChipsLess,
     ChipsMore,
+    Setup,
 }
 #[derive(Clone)]
 struct Button {
@@ -103,6 +104,7 @@ struct Net {
     marks: Vec<(bool, bool)>,
     /// The hand this player asked to play again after (button greyed).
     again_for: Option<u32>,
+    setup_for: Option<u32>,
     status: String,
     chat: crate::chat::Chat,
 }
@@ -135,6 +137,7 @@ impl Net {
             starts_in: 0.0,
             marks: Vec::new(),
             again_for: None,
+            setup_for: None,
             status: String::new(),
             chat: crate::chat::Chat::default(),
         }
@@ -712,6 +715,7 @@ impl Poker {
                 // A tap that changes nothing (a second PLAY AGAIN) is not an error (Poker bug 12).
                 if !tables::harmless_refusal(f.str("reason").unwrap_or("")) {
                     n.status = tr(S::TlErrOther).into();
+                    n.setup_for = None;
                 }
                 continue;
             }
@@ -967,6 +971,13 @@ impl Poker {
                 };
                 let asked = a == Action::Again && n.again_for == Some(n.n);
                 let label = if asked { tr(S::PkWaitOthers) } else { tr(s) };
+                let r = if n.phase == "results" && n.host && !n.code.is_empty() && !seatless {
+                    let w = r.w * 0.36;
+                    add(Action::Setup, Rect::new(r.x, r.y, w, r.h), tr(S::TlSetup).into(), n.setup_for != Some(n.n));
+                    Rect::new(r.x + w + 8.0, r.y, r.w - w - 8.0, r.h)
+                } else {
+                    r
+                };
                 add(a, r, label.into(), seatless || (n.phase == "results" && !asked) || (a == Action::Start && n.host && (n.code.is_empty() || n.players() >= 2)));
                 return out;
             }
@@ -1102,6 +1113,12 @@ impl Poker {
             Action::Share => {
                 if let Some(n) = &mut self.net {
                     n.conn.share();
+                }
+            }
+            Action::Setup => {
+                if let Some(n) = self.net.as_mut().filter(|n| n.host && !n.code.is_empty() && n.phase == "results" && n.setup_for != Some(n.n)) {
+                    n.setup_for = Some(n.n);
+                    n.conn.send("{\"t\":\"setup\"}");
                 }
             }
             Action::Fold | Action::Call if !self.ready() => {
@@ -1912,6 +1929,9 @@ impl ArcadeGame for Poker {
         out.push('}');
     }
 }
+
+#[cfg(test)]
+mod cases;
 
 #[cfg(test)]
 mod tests {
