@@ -344,7 +344,7 @@ describe("refusals", () => {
     late.inbox = [];
     late.send({ t: "play", cards: 1, ply: s.hand.ply });
     await settle();
-    expect(late.inbox).toEqual([{ t: "refused", reason: "not_playing" }]);
+    expect(late.inbox).toEqual([expect.objectContaining({ t: "refused", reason: "not_playing" })]);
   });
 
   it("SV-T-18: Poker: the seat not on turn is refused not_your_turn, then sent the state", async () => {

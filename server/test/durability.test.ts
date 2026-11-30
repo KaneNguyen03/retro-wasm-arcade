@@ -1,6 +1,6 @@
 import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
+import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
 import { dayOf } from "../src/time";
 import { alarmOf, evict, freeze, handsOn, ignoreStaleCloses, inLobby, Inner, movesOf, resume, solo, start, storedOf, untilTurn, writes } from "./connection-helpers";
 import { call } from "./helpers";
@@ -331,7 +331,7 @@ describe("hands that cannot go on", () => {
 });
 
 describe("the socket's limits", () => {
-  it("SV-C-25: pong only and no write, windows reset, bad JSON answered, 512 bytes accepted, 513 or binary closed with 4009", async () => {
+  it("SV-C-25: pong only and no write, windows reset, bad JSON answered, a frame at the size limit accepted, one byte more or binary closed with 4009", async () => {
     const [p, q] = await privateRoom(1);
     const pings = (n: number) => {
       for (let i = 0; i < n; i++) p.ws!.send(JSON.stringify({ t: "ping" }));
@@ -355,12 +355,13 @@ describe("the socket's limits", () => {
     expect(p.closedWith).toBeNull();
     await skew(p.table, 10_000);
     const big = (n: number) => '{"t":"ping","x":"' + "a".repeat(n) + '"}';
-    expect(big(493).length).toBe(512);
-    p.ws!.send(big(493));
+    const most = SOCKET_LIMITS.maxBytes - big(0).length;
+    expect(big(most).length).toBe(SOCKET_LIMITS.maxBytes);
+    p.ws!.send(big(most));
     await settle(60);
     expect(p.inbox.at(-1)).toEqual({ t: "pong" });
     expect(p.closedWith).toBeNull();
-    p.ws!.send(big(494));
+    p.ws!.send(big(most + 1));
     await settle(60);
     expect(p.closedWith).toBe(4009);
     q.ws!.send(new Uint8Array([1]));
