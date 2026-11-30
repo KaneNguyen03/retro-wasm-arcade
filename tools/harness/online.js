@@ -719,7 +719,6 @@ async function runTable(browser, site, api, opts) {
     filler.close();
     check("REMOVE takes the third player off; the two players sit across the table (seats 0 and 2)", pa.humans === 2 && pa.you === 0 && pb.you === 2, `you ${pa.you} / ${pb.you}, humans ${pa.humans}`);
     await b.d.frames(6);
-    await chatStep(a, b, { check, shot, until, rec });
     // The host sets up the seats: the friend took a bot's seat and the third
     // player's seat is empty; the host takes the last bot away, then adds one
     // back (three players).
@@ -850,7 +849,8 @@ async function runTable(browser, site, api, opts) {
     pa = await until(a, (x) => x.screen === "playing" && x.hand === 2, 600);
     pb = await until(b, (x) => x.screen === "playing" && x.hand === 2, 600);
     check("a player who has a name is not asked again", (await a.page.$("#arcade-name-sheet")) === null && (await b.page.$("#arcade-name-sheet")) === null, "a name sheet is open");
-    check("PLAY AGAIN on both deals hand 2 at the same table", pa.hand === 2 && pb.hand === 2 && pa.code === code, `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}`);
+    check("PLAY AGAIN on both deals hand 2 at the same table", pa.hand === 2 && pb.hand === 2 && pa.code === code, `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}, errors ${pa.error} / ${pb.error}`);
+    await chatStep(a, b, { check, shot, until, rec });
     // What each page was sent.
     const mines = (p) => {
       const out = new Set();

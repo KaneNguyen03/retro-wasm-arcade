@@ -117,7 +117,12 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
         if(m.phase==="playing"){
           if(m.hand.shown.some(Boolean))leaks.push("premature showdown cards");
           const other=holes.get(m.hand.n);
-          if(other&&text.includes(String(other)))leaks.push("other hole cards before showdown");
+          if(other&&text.includes(String(other))){
+            const where=[];
+            const walk=(v,path)=>{if(v&&typeof v==="object"){for(const k of Object.keys(v))walk(v[k],path?path+"."+k:k);}else if(String(v).includes(String(other)))where.push(path+"="+v);};
+            walk(m,"");
+            leaks.push("other hole cards before showdown ("+other+" in "+where.join(", ")+")");
+          }
         }
       }
     }
