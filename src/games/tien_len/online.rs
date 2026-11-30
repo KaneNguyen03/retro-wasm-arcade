@@ -555,7 +555,7 @@ impl TienLen {
                 self.pile.push(Played { cards: froms, seat, age: 0.0 });
                 sound::slap(cards.len(), if seat == 0 { 1.0 } else { 0.7 });
             }
-            None => sound::play_card(Sfx::Knock, 1.0),
+            None => sound::play_card(Sfx::Knock, if seat == 0 { 1.0 } else { 0.7 }),
         }
         if seat == 0 && m.bot && seated {
             self.note = Some((Note::PlayedForYou, 0.0));

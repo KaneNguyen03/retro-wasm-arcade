@@ -458,8 +458,12 @@ impl Poker {
                 } else {
                     self.acts[turn]
                 };
-                if act != self.acts[turn] {
-                    act_sound(act.0, act.1.saturating_sub(old_bets[turn]) / blind, if turn == me { 1.0 } else { 0.7 });
+                let volume = if turn == me { 1.0 } else { 0.7 };
+                if n != old_board && !folds[turn] && old_bets[turn] < top {
+                    let all_in = v.stacks.get(turn) == Some(&0);
+                    act_sound(if all_in { 5 } else { 2 }, (top - old_bets[turn]) / blind, volume);
+                } else if act != self.acts[turn] {
+                    act_sound(act.0, act.1.saturating_sub(old_bets[turn]) / blind, volume);
                 }
                 self.acts[turn] = act;
             }
@@ -1713,7 +1717,7 @@ impl ArcadeGame for Poker {
         if let Some(n) = self.net.as_ref().filter(|_| self.ready()) {
             if n.turn_left > 0.0 && n.turn_left < 5.0 && !self.warned {
                 self.warned = true;
-                crate::sound::play_with(crate::sound::Sfx::Knock, 0.9, 1.5);
+                crate::sound::play_with(crate::sound::Sfx::Hit, 0.5, 1.6);
             }
         } else {
             self.warned = false;
@@ -1967,8 +1971,6 @@ impl ArcadeGame for Poker {
     }
 }
 
-/// The sound of a seat's action, by its badge kind (1 check, 2 call,
-/// 3 raise, 4 fold, 5 all in) and the chips it put in, in big blinds.
 fn act_sound(kind: u8, blinds: u32, volume: f32) {
     use crate::sound::{self, Sfx, CHIPS};
     match kind {
@@ -1986,6 +1988,49 @@ mod cases;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn seat_view(board: &str, bets: [u32; 2], turn: u8, over: bool) -> SeatView {
+        SeatView {
+            mine: CardSet::parse("As Kd").unwrap(),
+            board: CardSet::parse(board).unwrap(),
+            shown: vec![CardSet::EMPTY; 2],
+            stacks: vec![900, 900],
+            bets: bets.to_vec(),
+            contributed: vec![100, 100],
+            folded: vec![false; 2],
+            turn,
+            button: 0,
+            street: 1,
+            pot: 200,
+            to_call: 0,
+            min_raise: 20,
+            max_raise: 900,
+            can_raise: true,
+            over,
+        }
+    }
+
+    #[test]
+    fn a_call_that_closes_the_betting_makes_a_sound() {
+        let mut g = Poker::new();
+        g.view = Some(seat_view("2c 7d 9h", [40, 0], 1, false));
+        g.watch_cards();
+        g.board_seen = 4;
+        let before = crate::sound::played();
+        g.view = Some(seat_view("2c 7d 9h Js", [0, 0], 1, false));
+        g.watch_cards();
+        assert_eq!(crate::sound::played(), before + 1, "the call that dealt the turn clicks");
+        assert_eq!(g.acts[1], (0, 0), "no call badge carried onto the new street");
+
+        let mut g = Poker::new();
+        g.view = Some(seat_view("2c 7d 9h Js Qh", [60, 0], 1, false));
+        g.watch_cards();
+        let before = crate::sound::played();
+        g.view = Some(seat_view("2c 7d 9h Js Qh", [60, 60], 1, true));
+        g.watch_cards();
+        assert_eq!(crate::sound::played(), before + 1, "the river call that ends the hand clicks");
+        assert_eq!(g.acts[1].0, 2);
+    }
 
     #[test]
     fn check_call_raise_fold_and_all_in_each_make_a_sound() {

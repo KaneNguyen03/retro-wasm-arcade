@@ -24,8 +24,7 @@
   var MAX_VOICES = 10;
   var EFFECTS_GAIN = 0.55;
   var MUSIC_GAIN = 0.32;
-  // Seconds the music takes to fade down at a card table, or back up.
-  var HUSH_FADE = 0.15;
+  var HUSH_TAU = 0.05;
 
   var status = { state: "locked", played: 0, effects: true, music: false, playing: false, hushed: false };
   var ctx = null;
@@ -172,7 +171,8 @@
     importObject.env.arcade_audio_hush = function (on) {
       status.hushed = on !== 0;
       if (musicBus) {
-        musicBus.gain.setTargetAtTime(status.hushed ? 0 : MUSIC_GAIN, ctx.currentTime, HUSH_FADE);
+        musicBus.gain.cancelScheduledValues(ctx.currentTime);
+        musicBus.gain.setTargetAtTime(status.hushed ? 0 : MUSIC_GAIN, ctx.currentTime, HUSH_TAU);
       }
     };
     importObject.env.arcade_audio_setting = function (effects, music, id) {
