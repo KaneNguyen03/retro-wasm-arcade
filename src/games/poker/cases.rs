@@ -84,3 +84,17 @@ fn sv_t_m4_a_refused_setup_can_be_asked_again() {
     g.click(Action::Setup);
     assert_eq!(setups(&conn), 2);
 }
+
+#[test]
+fn sv_t_m4_setup_waits_for_the_connection() {
+    let (mut g, conn) = net_game(true);
+    push(&mut g, &conn, six("results", KINDS, true, "ABCDEFGH"));
+    conn.borrow_mut().status = Some(tables::Status::Reconnecting);
+    assert!(!has(&g, Action::Setup), "greyed while the connection is down");
+    g.click(Action::Setup);
+    assert_eq!(setups(&conn), 0);
+    conn.borrow_mut().status = Some(tables::Status::Connected);
+    assert!(has(&g, Action::Setup));
+    g.click(Action::Setup);
+    assert_eq!(setups(&conn), 1);
+}

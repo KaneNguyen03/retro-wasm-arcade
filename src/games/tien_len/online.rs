@@ -579,16 +579,13 @@ impl TienLen {
         let o = self.online.as_mut().expect("online");
         let Some(v) = &o.view else { return };
         let Some(r) = v.result.as_ref().filter(|r| !r.aborted && !r.finish.is_empty()) else { return };
-        let Some(m) = v.last else {
+        let Some(m) = v.last.filter(|m| m.cards.is_some()) else {
             if before.is_some_and(|(n, _)| n != r.n) {
                 self.pile.clear();
                 self.sweep = None;
             }
             return;
         };
-        if m.cards.is_none() {
-            return;
-        }
         if before == Some((r.n, r.plies.wrapping_sub(1))) && r.plies > 0 {
             o.landed = true;
             self.online_animate(m);
@@ -649,8 +646,12 @@ impl TienLen {
         }
         let scale = if v.points > 0 { v.points as i32 } else { 1 };
         let foot = if r.coins.iter().any(|c| c.is_some()) {
-            let paid: Vec<String> = r.finish.iter().filter_map(|&s| r.coins[s as usize].map(|c| format!("{} {c:+}", self.seat_label(o.rot(s))))).collect();
-            format!("{}: {}", tr(S::TlStakeThisHand), paid.join(" · "))
+            let paid: Vec<String> = r.finish.iter().filter_map(|&s| r.coins[s as usize].map(|c| format!("{} {c:+}", self.seat_label(o.rot(s)).chars().take(6).collect::<String>()))).collect();
+            if self.portrait {
+                paid.join(" · ")
+            } else {
+                format!("{}: {}", tr(S::TlStakeThisHand), paid.join(" · "))
+            }
         } else if r.doubled {
             tr(S::TlSpadeDouble).to_string()
         } else {
@@ -1526,6 +1527,10 @@ impl TienLen {
                 _ => CardSet::EMPTY,
             };
             let _ = write!(out, "{}{}", if s > 0 { "," } else { "" }, shown.0);
+        }
+        out.push_str("],\"out_with\":[");
+        for s in 0..SEATS as u8 {
+            let _ = write!(out, "{}{}", if s > 0 { "," } else { "" }, self.out_with[o.rot(s) as usize].0);
         }
         out.push(']');
         o.chat.probe(out);
