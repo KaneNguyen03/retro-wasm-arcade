@@ -163,7 +163,7 @@ struct Tone {
 }
 
 impl Tone {
-    fn new(wave: Wave, from: f32, to: f32, start: f32, len: f32, volume: f32) -> Self {
+    const fn new(wave: Wave, from: f32, to: f32, start: f32, len: f32, volume: f32) -> Self {
         Tone {
             wave,
             from,
@@ -177,11 +177,11 @@ impl Tone {
         }
     }
 
-    fn curve(self, curve: f32) -> Self {
+    const fn curve(self, curve: f32) -> Self {
         Self { curve, ..self }
     }
 
-    fn attack(self, attack: f32) -> Self {
+    const fn attack(self, attack: f32) -> Self {
         Self { attack, ..self }
     }
 
@@ -388,61 +388,50 @@ fn effect(sfx: Sfx) -> Vec<f32> {
     }
 }
 
-/// Synthesises one card-table effect.
 fn card_effect(sfx: Sfx) -> Vec<f32> {
     card_recipe(sfx).map_or_else(Vec::new, |(len, cutoff, tones)| render(len, cutoff, &tones))
 }
 
-/// One tone of a card sound: wave, start and end Hz, start and length in
-/// seconds, volume, attack in seconds and envelope curve.
-type Part = (Wave, f32, f32, f32, f32, f32, f32, f32);
+const DEAL: [Tone; 1] = [Tone::new(Wave::Noise, 5200.0, 2600.0, 0.0, 0.03, 0.14).attack(0.002).curve(2.0)];
+const SLAP: [Tone; 2] = [
+    Tone::new(Wave::Noise, 3200.0, 1300.0, 0.0, 0.05, 0.22).attack(0.002).curve(2.2),
+    Tone::new(Wave::Sine, 160.0, 90.0, 0.0, 0.07, 0.10).curve(1.8),
+];
+const KNOCK: [Tone; 2] = [
+    Tone::new(Wave::Sine, 210.0, 150.0, 0.0, 0.08, 0.08).attack(0.003).curve(2.0),
+    Tone::new(Wave::Sine, 180.0, 140.0, 0.07, 0.06, 0.05).attack(0.003).curve(2.0),
+];
+const CHIP: [Tone; 2] = [
+    Tone::new(Wave::Triangle, 4100.0, 4100.0, 0.0, 0.014, 0.12).attack(0.001).curve(2.4),
+    Tone::new(Wave::Triangle, 3300.0, 3300.0, 0.028, 0.014, 0.12).attack(0.001).curve(2.4),
+];
+const FOLD: [Tone; 2] = [
+    Tone::new(Wave::Triangle, 240.0, 110.0, 0.0, 0.12, 0.07).curve(1.8),
+    Tone::new(Wave::Noise, 1800.0, 900.0, 0.0, 0.05, 0.03).attack(0.002),
+];
+const FLIP: [Tone; 1] = [Tone::new(Wave::Noise, 3000.0, 2400.0, 0.0, 0.02, 0.06).attack(0.002).curve(2.0)];
+const INVALID: [Tone; 1] = [Tone::new(Wave::Pulse(0.5), 200.0, 170.0, 0.0, 0.08, 0.09).curve(1.4)];
 
-/// The card-table effects as tones: a clip length, a low-pass and the
-/// tones. Kept apart from `effect` so a test can check each recipe.
-///
-/// Each recipe is a list of parts played `count` times in turn; every pass
-/// through the list starts `gap` seconds later and `fall` quieter.
 fn card_recipe(sfx: Sfx) -> Option<(f32, f32, Vec<Tone>)> {
-    use Wave::*;
-    let (parts, cutoff, count, gap, fall): (&[Part], f32, u8, f32, f32) = match sfx {
-        Sfx::CardDeal => (&[(Noise, 5200.0, 2600.0, 0.0, 0.03, 0.2, 0.002, 2.0)], 7000.0, 1, 0.0, 0.0),
-        Sfx::Slap(n) => (
-            &[(Noise, 3200.0, 1300.0, 0.0, 0.05, 0.3, 0.002, 2.2), (Sine, 160.0, 90.0, 0.0, 0.07, 0.14, 0.004, 1.8)],
-            5000.0,
-            2 * n.clamp(1, SLAPS),
-            0.035,
-            0.07,
-        ),
-        Sfx::Knock => (
-            &[(Sine, 210.0, 150.0, 0.0, 0.08, 0.22, 0.003, 2.0), (Sine, 180.0, 140.0, 0.07, 0.06, 0.14, 0.003, 2.0)],
-            2500.0,
-            2,
-            0.0,
-            0.0,
-        ),
-        Sfx::Chips(n) => (
-            &[(Triangle, 4100.0, 4100.0, 0.0, 0.014, 0.26, 0.001, 2.4), (Triangle, 3300.0, 3300.0, 0.028, 0.014, 0.25, 0.001, 2.4)],
-            9000.0,
-            n.clamp(1, CHIPS),
-            0.056,
-            0.12,
-        ),
-        Sfx::Fold => (
-            &[(Triangle, 240.0, 110.0, 0.0, 0.12, 0.2, 0.004, 1.8), (Noise, 1800.0, 900.0, 0.0, 0.05, 0.06, 0.002, 1.6)],
-            2200.0,
-            2,
-            0.0,
-            0.0,
-        ),
-        Sfx::Flip => (&[(Noise, 3000.0, 2400.0, 0.0, 0.02, 0.16, 0.002, 2.0)], 6000.0, 1, 0.0, 0.0),
-        Sfx::Invalid => (&[(Pulse(0.5), 200.0, 170.0, 0.0, 0.08, 0.12, 0.004, 1.4)], 1500.0, 1, 0.0, 0.0),
+    let (parts, cutoff, count, gap, fall): (&[Tone], f32, u8, f32, f32) = match sfx {
+        Sfx::CardDeal => (&DEAL, 7000.0, 1, 0.0, 0.0),
+        Sfx::Slap(n) => (&SLAP, 5000.0, 2 * n.clamp(1, SLAPS), 0.035, 0.07),
+        Sfx::Knock => (&KNOCK, 2500.0, 2, 0.0, 0.0),
+        Sfx::Chips(n) => (&CHIP, 9000.0, n.clamp(1, CHIPS), 0.056, 0.12),
+        Sfx::Fold => (&FOLD, 2200.0, 2, 0.0, 0.0),
+        Sfx::Flip => (&FLIP, 6000.0, 1, 0.0, 0.0),
+        Sfx::Invalid => (&INVALID, 1500.0, 1, 0.0, 0.0),
         _ => return None,
     };
     let tones: Vec<Tone> = (0..count as usize)
         .map(|i| {
-            let (wave, from, to, start, len, volume, attack, curve) = parts[i % parts.len()];
+            let t = parts[i % parts.len()];
             let pass = (i / parts.len()) as f32;
-            Tone::new(wave, from, to, start + pass * gap, len, volume * (1.0 - fall * pass)).attack(attack).curve(curve)
+            Tone {
+                start: t.start + pass * gap,
+                volume: t.volume * (1.0 - fall * pass),
+                ..t
+            }
         })
         .collect();
     let end = tones.iter().fold(0.0f32, |e, t| e.max(t.start + t.len));
@@ -576,11 +565,8 @@ thread_local! {
     static PLAYED: Cell<u32> = const { Cell::new(0) };
     /// The music loop while it is being built, `None` once it is loaded.
     static MUSIC_BUILD: RefCell<Option<MusicBuild>> = RefCell::new(Some(MusicBuild::default()));
-    /// Frames left before the music comes back up (see `hush_music`), and
-    /// whether it is down now.
     static HUSH: Cell<u8> = const { Cell::new(0) };
     static HUSHED: Cell<bool> = const { Cell::new(false) };
-    /// State of the generator that varies the rate of card sounds.
     static JITTER: Cell<u32> = const { Cell::new(0x2545_f491) };
 }
 
@@ -822,10 +808,6 @@ mod tests {
         assert_eq!(played(), before + 1);
     }
 
-    /// Tones from the open-source card games studied for the card rooms, as
-    /// (start Hz, end Hz, seconds): newHoldem's soundFx, DeskPark's sound,
-    /// taiwan-big-two-ai's audio and pokerth-web-client's sounds. Ours must
-    /// differ from each by more than 10% in at least one of the three.
     const STUDIED: &[(f32, f32, f32)] = &[
         (145.0, 52.0, 0.055), (160.0, 58.0, 0.055), (128.0, 46.0, 0.055), (118.0, 40.0, 0.055),
         (165.0, 58.0, 0.055), (180.0, 68.0, 0.055), (190.0, 75.0, 0.09), (112.0, 38.0, 0.11),
@@ -847,6 +829,19 @@ mod tests {
         (880.0, 880.0, 0.07), (660.0, 660.0, 0.07), (880.0, 880.0, 0.09), (900.0, 900.0, 0.03),
         (1397.0, 1397.0, 0.14), (660.0, 660.0, 0.08), (880.0, 880.0, 0.08), (1175.0, 1175.0, 0.16),
         (440.0, 440.0, 0.15), (349.0, 349.0, 0.2),
+        (1568.0, 1568.0, 0.5), (2093.0, 2093.0, 0.4), (1047.0, 1047.0, 0.45), (1319.0, 1319.0, 0.45),
+        (1568.0, 1568.0, 0.45), (392.0, 392.0, 0.07), (466.0, 466.0, 0.07), (554.0, 554.0, 0.07),
+        (659.0, 659.0, 0.07), (784.0, 784.0, 0.07), (932.0, 932.0, 0.07), (523.0, 523.0, 0.1),
+        (659.0, 659.0, 0.1), (784.0, 784.0, 0.1), (1047.0, 1047.0, 0.1), (1319.0, 1319.0, 0.1),
+        (1568.0, 1568.0, 0.18), (1865.0, 1865.0, 0.18), (2093.0, 2093.0, 0.18), (2349.0, 2349.0, 0.18),
+        (523.0, 523.0, 0.15), (659.0, 659.0, 0.15), (784.0, 784.0, 0.15), (1047.0, 1047.0, 0.15),
+        (1046.5, 1046.5, 0.42), (523.25, 523.25, 0.42), (523.25, 523.25, 0.4), (659.25, 659.25, 0.4),
+        (783.99, 783.99, 0.4), (1046.5, 1046.5, 0.4), (523.25, 523.25, 0.34), (659.25, 659.25, 0.34),
+        (783.99, 783.99, 0.34), (659.25, 659.25, 0.56), (783.99, 783.99, 0.56), (587.33, 587.33, 0.34),
+        (739.99, 739.99, 0.34), (880.0, 880.0, 0.34), (1174.66, 1174.66, 0.56), (987.77, 987.77, 0.34),
+        (1318.51, 1318.51, 0.56), (1046.5, 1046.5, 0.34), (1174.66, 1174.66, 0.34), (1479.98, 1479.98, 0.34),
+        (1760.0, 1760.0, 0.34), (2348.32, 2348.32, 0.56), (1567.98, 1567.98, 0.34), (1975.54, 1975.54, 0.34),
+        (2637.02, 2637.02, 0.56), (4800.0, 4800.0, 0.055),
     ];
 
     #[test]

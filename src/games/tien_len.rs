@@ -733,7 +733,7 @@ impl TienLen {
                 }
                 sound::slap(cards.len(), if seat == 0 { 1.0 } else { 0.7 });
             }
-            Move::Pass => sound::play_card(Sfx::Knock, 1.0),
+            Move::Pass => sound::play_card(Sfx::Knock, if seat == 0 { 1.0 } else { 0.7 }),
         }
         let pile = self.geo().pile;
         if out.chop {

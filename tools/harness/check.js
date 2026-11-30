@@ -738,7 +738,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("audio unlocked by the first input and playing effects", heard && heard.state === "running" && heard.played > 0, JSON.stringify(heard));
       // The music loop is built a bar a frame after the unlock, then plays.
       check("the music loop is built after the unlock and plays", heard && heard.playing, JSON.stringify(heard));
-      // Card tables fade the music down (sound::hush_music); other games keep it.
       const table = ["tien_len", "poker"].includes(game.id);
       check(table ? "the music is faded down at the card table" : "the music is not faded down", heard && heard.hushed === table, JSON.stringify(heard));
       const timing = [`${played.used} frames to ${st.score > 0 ? "score" : "stop"}`];
