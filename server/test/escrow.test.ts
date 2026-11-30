@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { CoinError, holdStakes, settleHand } from "../src/coins";
 import { eligibility, settle, STAKE_RULES } from "../src/tables/escrow";
 import { ROOMS } from "../src/tables/config";
-import { dayOf } from "../src/time";
-import { newAccount, MONDAY, HOUR } from "./helpers";
+import { dayOf, weekOf } from "../src/time";
+import { newAccount, MONDAY, HOUR, DAY } from "./helpers";
 
 const NOW = MONDAY + 10 * HOUR;
 
@@ -120,5 +120,96 @@ describe("a retried settlement", () => {
     const again = await settle(env.DB, "retry-1", [2, 1, -1, -2], rules, staked, NOW);
     expect(again.status).toBe("already");
     expect(new Map(again.payouts.map((p) => [p.account, p.amount]))).toEqual(new Map(first.payouts.map((p) => [p.account, p.amount])));
+  });
+});
+
+const pairRows = async (x: string, y: string) =>
+  new Map(
+    (await env.DB.prepare("SELECT period, net FROM coin_pairs WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)").bind(x, y).all<{ period: string; net: number }>()).results.map((r) => [r.period, Math.abs(r.net)]),
+  );
+
+const flags = async (where: string, ...binds: string[]) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM coin_flags WHERE ${where}`).bind(...binds).first<{ n: number }>())!.n;
+
+describe("SV-T-20: the weekly pair cap", () => {
+  it("coins between one pair stop at 200 a day and 600 a week, and start again the next Monday", async () => {
+    const [main, puppet] = [await staker(), await staker()];
+    const rules = ROOMS.masters;
+    const staked = [
+      { seat: 0, account: main, hold: 150 },
+      { seat: 3, account: puppet, hold: 150 },
+    ];
+    const gains: number[] = [];
+    const balances: Record<number, [number, number]> = {};
+    for (const d of [0, 1, 2, 3, 7]) {
+      const start = await balance(main);
+      for (const k of [0, 1]) {
+        const now = NOW + d * DAY;
+        const ref = `wk-${d}-${k}`;
+        await holdStakes(env.DB, ref, rules.coinTier, [{ account: main, amount: 150 }, { account: puppet, amount: 150 }], now);
+        await settle(env.DB, ref, [12, 0, 0, -12], rules, staked, now);
+      }
+      gains.push((await balance(main)) - start);
+      balances[d] = [await balance(main), await balance(puppet)];
+    }
+    expect(gains).toEqual([200, 200, 200, 0, 200]);
+    expect(balances[3]).toEqual([1600, 400]);
+    expect(balances[7]).toEqual([1800, 200]);
+    const rows = await pairRows(main, puppet);
+    for (const d of [0, 1, 2, 7]) expect(rows.get(`d:${dayOf(NOW + d * DAY)}`)).toBe(200);
+    expect(rows.has(`d:${dayOf(NOW + 3 * DAY)}`)).toBe(false);
+    expect(rows.get(`w:${weekOf(NOW)}`)).toBe(600);
+    expect(rows.get(`w:${weekOf(NOW + 7 * DAY)}`)).toBe(200);
+    expect(await flags("winner = ? AND loser = ?", main, puppet)).toBe(6);
+  });
+});
+
+describe("SV-T-M5: a pair cap conflict with another table", () => {
+  async function capped() {
+    const [main, puppet] = [await staker(), await staker()];
+    const [a, b] = [main, puppet].sort();
+    const net = a === puppet ? 200 : -200;
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO coin_pairs (period, a, b, net, cap) VALUES (?, ?, ?, ?, 200)").bind(`d:${dayOf(NOW)}`, a, b, net),
+      env.DB.prepare("INSERT INTO coin_pairs (period, a, b, net, cap) VALUES (?, ?, ?, ?, 600)").bind(`w:${weekOf(NOW)}`, a, b, net),
+    ]);
+    return { main, puppet };
+  }
+
+  function staleLimits(stale: (n: number) => boolean) {
+    const seen = { n: 0 };
+    const db = new Proxy(env.DB, {
+      get(t, k) {
+        if (k === "prepare")
+          return (sql: string) => (sql.startsWith("SELECT period, a, b, net FROM coin_pairs") && stale(seen.n++) ? { bind: () => ({ all: async () => ({ results: [] }) }) } : t.prepare(sql));
+        const v = (t as any)[k];
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    });
+    return { db, seen };
+  }
+
+  it("is retried with fresh counters and moves nothing past the cap", async () => {
+    const { main, puppet } = await capped();
+    await holdStakes(env.DB, "cc-1", "gold", [{ account: main, amount: 150 }, { account: puppet, amount: 150 }], NOW);
+    const { db, seen } = staleLimits((n) => n === 0);
+    const r = await settle(db, "cc-1", [12, 0, 0, -12], ROOMS.masters, [{ seat: 0, account: main, hold: 150 }, { seat: 3, account: puppet, hold: 150 }], NOW);
+    expect(r.status).toBe("settled");
+    expect(new Map(r.payouts.map((p) => [p.account, p.amount]))).toEqual(new Map([[main, 150], [puppet, 150]]));
+    expect([await balance(main), await balance(puppet)]).toEqual([1000, 1000]);
+    expect(await pairRows(main, puppet)).toEqual(new Map([[`d:${dayOf(NOW)}`, 200], [`w:${weekOf(NOW)}`, 200]]));
+    expect(seen.n).toBe(2);
+    expect(await flags("ref = ?", "cc-1")).toBe(1);
+  });
+
+  it("after three conflicts every stake is paid back and nothing else changes", async () => {
+    const { main, puppet } = await capped();
+    await holdStakes(env.DB, "cc-2", "gold", [{ account: main, amount: 150 }, { account: puppet, amount: 150 }], NOW);
+    const { db, seen } = staleLimits(() => true);
+    const r = await settle(db, "cc-2", [12, 0, 0, -12], ROOMS.masters, [{ seat: 0, account: main, hold: 150 }, { seat: 3, account: puppet, hold: 150 }], NOW);
+    expect(r.status).toBe("settled");
+    expect(seen.n).toBe(3);
+    expect([await balance(main), await balance(puppet)]).toEqual([1000, 1000]);
+    expect(await pairRows(main, puppet)).toEqual(new Map([[`d:${dayOf(NOW)}`, 200], [`w:${weekOf(NOW)}`, 200]]));
+    expect(await flags("ref = ?", "cc-2")).toBe(0);
   });
 });
