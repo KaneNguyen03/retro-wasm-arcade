@@ -89,4 +89,44 @@ mod tests {
             assert!(t.settlement().unwrap().is_balanced());
         }
     }
+
+    #[test]
+    fn bots_stay_legal_with_uneven_tiny_and_sitting_out_stacks() {
+        let sets: [(&[u32], u8, u32); 6] = [
+            (&[1000, 3, 0, 57], 3, 20),
+            (&[5, 1000, 1000, 0, 7, 400], 0, 10),
+            (&[60; 6], 2, 50),
+            (&[2, 3], 1, 2),
+            (&[20, 20], 0, 20),
+            (&[10, 20], 0, 20),
+        ];
+        for (stacks, button, bb) in sets {
+            for seed in 0..100u64 {
+                let mut t = Table::deal(seed, stacks, button, bb).unwrap();
+                let at = |ply: u64| alloc::format!("{stacks:?} seed {seed} ply {ply}");
+                if stacks == [10, 20] {
+                    assert!(t.is_over() && t.settlement().unwrap().is_balanced(), "{}", at(0));
+                }
+                let mut ply = 0u64;
+                while !t.is_over() {
+                    let s = t.turn;
+                    let v = t.view(s);
+                    if stacks == [20, 20] && ply == 0 {
+                        assert!(!v.can_raise && v.to_call == 10, "{}", at(ply));
+                    }
+                    let level = if (seed + s as u64).is_multiple_of(2) { Level::Easy } else { Level::Normal };
+                    let mv = choose(v.clone(), s, level, seed ^ ply);
+                    assert_eq!(t.check(s, mv), Ok(()), "{}: {mv:?}", at(ply));
+                    assert!(!(mv == Move::Fold && v.to_call == 0), "{}: folded a free check", at(ply));
+                    let mut search = Search::new(v.clone(), s, seed ^ ply);
+                    let mut stepped = None;
+                    for _ in 0..24 { stepped = search.step(2); }
+                    assert_eq!(stepped, Some(choose(v, s, Level::Normal, seed ^ ply)), "{}", at(ply));
+                    t.apply(s, mv).unwrap();
+                    ply += 1;
+                }
+                assert!(t.settlement().unwrap().is_balanced(), "{}", at(ply));
+            }
+        }
+    }
 }
