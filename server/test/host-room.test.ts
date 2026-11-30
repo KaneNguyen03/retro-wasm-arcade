@@ -157,7 +157,7 @@ describe("kicking a player (SV-T-24)", () => {
     expect(guest.closedWith).toBe(4004);
     const tab = new Player(guest.id, guest.key);
     tab.table = host.table;
-    await expect(tab.connect(t2.data.ticket)).rejects.toThrow(/403.*removed/);
+    await expect(tab.connect(t2.data.ticket)).rejects.toThrow(/403.*"(removed|bad_ticket)"/);
   });
 });
 

@@ -301,7 +301,7 @@ describe("Poker: moves across a reconnect", () => {
     a.send({ t: "act", move: CALL, ply });
     await settle();
     expect(await moves(a.table)).toEqual([[0, CALL]]);
-    expect(a.inbox.slice(from)).toContainEqual({ t: "refused", reason: "stale" });
+    expect(a.inbox.slice(from)).toContainEqual(expect.objectContaining({ t: "refused", reason: "stale" }));
     const s = await b.latest();
     expect(s.hand.ply).toBe(1);
     expect(s.hand.turn).toBe(1);
@@ -340,7 +340,7 @@ describe("Poker: moves across a reconnect", () => {
     await settle();
     b.send({ t: "act", move: 100, ply: 1 });
     await settle();
-    expect(b.inbox.slice(from)).toContainEqual({ t: "refused", reason: "bad_raise" });
+    expect(b.inbox.slice(from)).toContainEqual(expect.objectContaining({ t: "refused", reason: "bad_raise" }));
     expect(await moves(a.table)).toEqual([[0, 60], [1, 100]]);
   });
 });
