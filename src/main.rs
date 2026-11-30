@@ -521,11 +521,7 @@ impl Hub {
         // HUD: back, title (and the status line when the panel has no
         // room), score, restart, pause; across the top, or in side columns.
         match lay.columns {
-            Some((left, right)) if table => {
-                art::rect(left.right() - 1.0, 0.0, 1.0, h, theme::LINE);
-                art::rect(right.x, 0.0, 1.0, h, theme::LINE);
-            }
-            None if table => art::rect(0.0, hud_h - 1.0, w, 1.0, theme::LINE),
+            _ if table => {}
             Some((left, right)) => {
                 for col in [left, right] {
                     art::rect(col.x, 0.0, col.w, h, alpha(ink::NIGHT, 0.55));

@@ -1372,9 +1372,12 @@ impl TienLen {
         }
     }
 
-    /// Baseline of the online screens' status line.
+    /// Baseline of the line the current online screen writes its status on.
     pub(super) fn online_status_y(&self) -> f32 {
-        lay(self.portrait).note_y
+        match self.online.as_ref().map(|o| &o.screen) {
+            Some(Screen::Table) => self.geo().note_y,
+            _ => lay(self.portrait).note_y,
+        }
     }
 
     /// JSON for the browser check's scripted player (tools/harness/plays/tien_len_online.js).

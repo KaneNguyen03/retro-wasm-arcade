@@ -1890,7 +1890,11 @@ impl ArcadeGame for Poker {
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
-        let y = if self.screen == Screen::Table { turn_line_y(self.portrait) } else { 64.0 };
+        let y = match (self.screen, &self.view) {
+            (Screen::Table, Some(_)) => turn_line_y(self.portrait),
+            (Screen::Table, None) => table_oval(self.portrait).0.y,
+            _ => 64.0,
+        };
         out.push(("status", crate::card_ui::status_band(self.size(), y)));
     }
 
