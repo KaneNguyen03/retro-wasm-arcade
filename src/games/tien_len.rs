@@ -1117,7 +1117,7 @@ fn card_rect(c: Vec2, w: f32) -> Rect {
 fn sorted(hand: CardSet, mode: u8) -> Vec<Card> {
     let mut cards: Vec<Card> = hand.iter().collect();
     match mode {
-        1 => cards.sort_by_key(|c| (c.suit().index(), c.0)),
+        1 => cards = (0..4).flat_map(|s| hand.iter().filter(move |c| c.suit().index() == s)).collect(),
         2 => {
             let mut out: Vec<Card> = Vec::new();
             for r in 0..13 {

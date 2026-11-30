@@ -1232,9 +1232,7 @@ fn cards_row(hand: &[Card], center: Vec2, width: f32, clock: f32, from: usize, a
 
 /// Hole cards in poker order: the higher (ace high) on the right.
 fn by_rank(cards: CardSet) -> Vec<Card> {
-    let mut v: Vec<Card> = cards.iter().collect();
-    v.sort_by_key(|c| (c.rank().ace_high(), c.suit().index()));
-    v
+    (0..13).flat_map(|r| cards.iter().filter(move |c| c.rank().ace_high() == r)).collect()
 }
 
 /// The felt: centre and radii, per orientation.

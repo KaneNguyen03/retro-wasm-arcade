@@ -80,6 +80,13 @@ dev server and bundler, and cargo does the compiling:
 3. `web/index.html` uses `copy-file` links to put the `.wasm`, `web/gl.js`
    and the `web/arcade_*.js` plugins into `dist/`, and a `copy-dir` link
    copies `assets/fonts/` to `dist/fonts/`.
+4. A `post_build` hook runs `scripts/wasm-opt.sh`: Binaryen's `wasm-opt -Oz`
+   on the staged wasm (about 100 KB raw and 12 KB gzip smaller; Trunk's own
+   `data-wasm-opt` is part of the Rust pipeline that is not used). The script
+   downloads Binaryen at a pinned version once per machine into
+   `~/.cache/neon-arcade` (`ARCADE_TOOLS_DIR`) and refuses it unless its
+   SHA-256 matches the one written in the script. `target/` keeps cargo's
+   unoptimised wasm; only `dist/` has the optimised one.
 
 Consequences worth knowing:
 
@@ -228,9 +235,10 @@ The agent that runs the job needs:
 - Trunk 0.21 or newer in `PATH`
 - Node.js 20 or newer with `npx`
 - a C compiler (`cc`), which `cargo test` needs to link the native tests
-- `curl`, for the check of the live site after a deploy and the commit status
-- outbound HTTPS to crates.io, registry.npmjs.org, api.cloudflare.com and
-  api.github.com
+- `curl`, for the check of the live site after a deploy, the commit status
+  and the one-time Binaryen download of `scripts/wasm-opt.sh`
+- outbound HTTPS to crates.io, registry.npmjs.org, api.cloudflare.com,
+  api.github.com and github.com (the Binaryen release, once per agent)
 
 ### Vercel
 

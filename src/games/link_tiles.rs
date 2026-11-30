@@ -163,12 +163,12 @@ pub fn reshuffle(grid: &mut Grid) {
 
     // No two positions can be joined at all: pack the tiles into a block,
     // sorted so that equal symbols sit side by side.
-    symbols.sort_unstable();
     for &(r, c) in &cells {
         grid[r][c] = 0;
     }
     let inner_cols = grid[0].len() - 2;
-    for (i, &sym) in symbols.iter().enumerate() {
+    let sorted = (0..=u8::MAX).flat_map(|s| symbols.iter().copied().filter(move |&x| x == s));
+    for (i, sym) in sorted.enumerate() {
         grid[1 + i / inner_cols][1 + i % inner_cols] = sym;
     }
 }
