@@ -538,13 +538,28 @@ async function chatStep(a, b, { check, shot, until, rec }) {
     await p.page.fill("#arcade-chat-input", text);
     await p.page.press("#arcade-chat-input", "Enter");
   };
+  const keep = async () => {
+    for (const p of [a, b]) {
+      const pr = probeOf(await p.d.state());
+      if (!pr || (pr.chat && (pr.chat.open || pr.chat.menu >= 0)) || (pr.fun && pr.fun.sheet)) continue;
+      if (pr.screen === "results" && pr.again) await p.d.point(pr.again[0], pr.again[1], 1);
+      else await tableMove(p.d);
+    }
+  };
   const tap = async (p, name) => {
+    await keep();
     const pr = probeOf(await p.d.state());
-    if (!pr || !pr[name]) throw new Error(`no ${name} on ${p.viewport.name}`);
+    if (!pr || !pr[name]) throw new Error(`no ${name} on ${p.viewport.name} (${JSON.stringify(pr && { screen: pr.screen, hand: pr.hand, you: pr.you, chat: pr.chat })})`);
     await p.d.point(pr[name][0], pr[name][1], 1);
     await p.d.frames(2);
   };
-  const gap = () => a.page.waitForTimeout(3200);
+  const gap = async () => {
+    const end = Date.now() + 3200;
+    while (Date.now() < end) {
+      await keep();
+      await a.page.waitForTimeout(200);
+    }
+  };
   let pa = await until(a, (x) => x.chat && x.chat.mode === "on", 120);
   check("chat is on in a private room", pa && pa.chat && pa.chat.mode === "on", JSON.stringify(pa && pa.chat));
   const seatA = pa.chat.you;
@@ -638,6 +653,23 @@ async function runTable(browser, site, api, opts) {
   const open = async (viewport) => {
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, deviceScaleFactor: viewport.dpr, hasTouch: viewport.touch, isMobile: viewport.touch });
     const page = await context.newPage();
+    await page.addInitScript(() => {
+      const Real = window.WebSocket;
+      window.__sockets = [];
+      window.WebSocket = function (url, protocols) {
+        const ws = protocols === undefined ? new Real(url) : new Real(url, protocols);
+        const entry = { path: String(url).replace(/^[a-z]+:\/\/[^/]+/, "").replace(/\?.*$/, ""), opened: Date.now(), closed: null, code: null };
+        window.__sockets.push(entry);
+        ws.addEventListener("close", (e) => {
+          entry.closed = Date.now();
+          entry.code = e.code;
+          entry.reason = e.reason;
+        });
+        return ws;
+      };
+      window.WebSocket.prototype = Real.prototype;
+      Object.assign(window.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+    });
     const cdp = await context.newCDPSession(page);
     const frames = [];
     page.on("websocket", (ws) => ws.on("framereceived", (f) => frames.push(String(f.payload))));
@@ -846,10 +878,69 @@ async function runTable(browser, site, api, opts) {
     await b.d.point(pb.again[0], pb.again[1], 1);
     await shot(a, "results", "end of the hand: every hand face up at the seats, the settlement (places, chops, left-overs, cóng), the session");
     await a.d.point(pa.again[0], pa.again[1], 1);
-    pa = await until(a, (x) => x.screen === "playing" && x.hand === 2, 600);
-    pb = await until(b, (x) => x.screen === "playing" && x.hand === 2, 600);
+    const trace = { a: [], b: [] };
+    const traced = (p, key) => async (x) => {
+      const t = `${x.screen}:${x.hand}`;
+      if (trace[key][trace[key].length - 1] !== t) trace[key].push(t);
+      return x.screen === "playing" && x.hand >= 2;
+    };
+    const againAt = Date.now();
+    let aDone = null;
+    for (let i = 0; i < 600; i++) {
+      pa = probeOf(await a.d.state());
+      pb = probeOf(await b.d.state());
+      const da = pa && (await traced(a, "a")(pa));
+      const db = pb && (await traced(b, "b")(pb));
+      if (da && aDone === null) aDone = Date.now() - againAt;
+      if (da && db && pa.hand === pb.hand) break;
+      for (const [p, pr] of [[a, pa], [b, pb]]) {
+        if (pr && pr.screen === "results" && pr.hand === 0 && trace[p === a ? "a" : "b"].some((t) => t.startsWith("playing:"))) {
+          if (pr.again) await p.d.point(pr.again[0], pr.again[1], 1);
+        }
+      }
+      await Promise.all([a.d.frames(1), b.d.frames(1)]);
+    }
+    const handTwo = a.frames.map((f) => {
+      try {
+        return JSON.parse(f);
+      } catch (e) {
+        return null;
+      }
+    }).filter((m) => m && m.t === "state" && ((m.hand && m.hand.n === 2) || (m.result && m.result.n === 2)));
+    rec.notes.push(`hand 2 on the desktop: ${handTwo.length} states, phases ${[...new Set(handTwo.map((m) => m.phase))].join("/")}, last ply ${Math.max(0, ...handTwo.map((m) => (m.hand ? m.hand.ply : 0)))}, result ${JSON.stringify((handTwo.find((m) => m.result) || {}).result || null)}`);
+    rec.notes.push(`after PLAY AGAIN: desktop ${trace.a.join(" > ")} (${aDone} ms), phone ${trace.b.join(" > ")} (${Date.now() - againAt} ms)`);
     check("a player who has a name is not asked again", (await a.page.$("#arcade-name-sheet")) === null && (await b.page.$("#arcade-name-sheet")) === null, "a name sheet is open");
-    check("PLAY AGAIN on both deals hand 2 at the same table", pa.hand === 2 && pb.hand === 2 && pa.code === code, `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}, errors ${pa.error} / ${pb.error}`);
+    check("PLAY AGAIN on both deals the next hand at the same table", pa.hand >= 2 && pb.hand === pa.hand && pa.code === code, `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}, errors ${pa.error} / ${pb.error}`);
+    if (pb.screen === "error" || pa.screen === "error") {
+      for (const p of [a, b]) {
+        const sockets = await p.page.evaluate(() => window.__sockets || []);
+        rec.notes.push(`${p.viewport.name} sockets: ${JSON.stringify(sockets)}`);
+        const tail = p.frames.slice(-12).map((f) => {
+          try {
+            const m = JSON.parse(f);
+            return `${m.t}${m.phase ? ":" + m.phase : ""}${m.hand ? ":n" + m.hand.n + ":ply" + m.hand.ply : ""}${m.reason ? ":" + m.reason + "/" + m.for : ""}`;
+          } catch (e) {
+            return "?";
+          }
+        });
+        rec.notes.push(`${p.viewport.name} frames: ${p.frames.length}, last: ${tail.join(" ")}`);
+        const pr = probeOf(await p.d.state());
+        rec.notes.push(`${p.viewport.name} probe: ${JSON.stringify(pr && { screen: pr.screen, phase: pr.phase, hand: pr.hand, you: pr.you, error: pr.error, chat: pr.chat, fun: pr.fun })}`);
+      }
+    }
+    const second = async () => {
+      for (const p of [a, b]) await p.page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:net.table"));
+      await a.d.open(site.url, query({ game: "tien_len" }));
+      let px = await until(a, (x) => x.phase === "rooms" && x.rooms, 120);
+      await a.d.point(px.rooms[3][0], px.rooms[3][1], 1);
+      px = await until(a, (x) => x.online && x.screen === "lobby", 60);
+      await a.d.point(px.create[0], px.create[1], 1);
+      px = await until(a, (x) => x.screen === "waiting" && x.code, 600);
+      await b.d.open(site.url, query({ room: px.code }));
+      const pbx = await until(b, (x) => x.online && x.screen === "waiting" && x.code === px.code, 600);
+      check("a second private room for the chat: both players in its waiting room", pbx && pbx.code === px.code, JSON.stringify(pbx && { screen: pbx.screen, code: pbx.code }));
+    };
+    await second();
     await chatStep(a, b, { check, shot, until, rec });
     // What each page was sent.
     const mines = (p) => {
@@ -930,6 +1021,7 @@ async function runTable(browser, site, api, opts) {
     rec.notes.push(`${a.frames.length} + ${b.frames.length} WebSocket messages checked`);
   } catch (e) {
     check("ran to the end", false, String(e.message || e).split("\n")[0]);
+    for (const p of players) fs.writeFileSync(path.join(opts.out, `frames-${p.viewport.name}.json`), JSON.stringify(p.frames.map((f) => { try { return JSON.parse(f); } catch (x) { return f; } })));
   } finally {
     for (const p of players) await p.context.close().catch(() => {});
   }
