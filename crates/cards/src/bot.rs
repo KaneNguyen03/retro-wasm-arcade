@@ -64,8 +64,6 @@ fn sensible_moves(t: &Table, seat: u8) -> Vec<Move> {
     moves
 }
 
-/// Under "no finish on 2s", whether playing `p` leaves `seat` only a
-/// single, pair or triple of 2s, with which it could never go out.
 fn strands(t: &Table, seat: u8, p: CardSet) -> bool {
     let rest = t.hands[seat as usize].minus(p);
     t.rules.no_two_finish && !rest.is_empty() && rest.len() <= 3 && rest.of_rank(Rank::TWO) == rest
@@ -603,6 +601,7 @@ mod tests {
     #[test]
     fn bots_at_every_level_and_option_set_play_legally_and_never_strand_themselves() {
         let masks = [[true; 4], [true, true, true, false], [true, false, true, false]];
+        let mut exposed = [0u32; 3];
         for seed in 0..48u64 {
             let seated = masks[seed as usize % 3];
             let bits = 0b0001000 | (seed % 8) as u32 | ((seed / 8 % 3) as u32) << 5;
@@ -615,9 +614,20 @@ mod tests {
                 assert!(n < 400, "seed {seed}: the hand does not end");
                 let s = t.turn;
                 let level = Level::ALL[(s as usize + seed as usize) % 3];
+                if t.legal_moves(s).iter().any(|&x| matches!(x, Move::Play(q) if strands(&t, s, q))) {
+                    exposed[level as usize] += 1;
+                }
                 let m = choose(&t, s, level, &mut rng);
                 assert_eq!(t.check(s, m), Ok(()), "seed {seed} move {n}: {m:?}");
-                assert!(sensible_moves(&t, s).contains(&m), "seed {seed} move {n}: {m:?} leaves only 2s");
+                if let Move::Play(p) = m {
+                    let h = t.hands[s as usize];
+                    let bad = |q: CardSet| {
+                        let r = h.minus(q);
+                        !r.is_empty() && r.len() <= 3 && r.iter().all(|c| c.rank() == Rank::TWO)
+                    };
+                    let other = t.legal_moves(s).iter().any(|&x| !matches!(x, Move::Play(q) if bad(q)));
+                    assert!(!(bad(p) && other), "seed {seed} move {n}: {m:?} leaves only 2s");
+                }
                 t.apply(s, m).unwrap();
                 n += 1;
             }
@@ -626,6 +636,20 @@ mod tests {
             assert_eq!(finish, (0..4u8).filter(|&s| seated[s as usize]).collect::<Vec<_>>(), "seed {seed}");
             assert!(t.settlement().unwrap().is_balanced(), "seed {seed}");
         }
+        assert!(exposed[0] >= 22 && exposed[1] >= 10 && exposed[2] >= 4, "turns with a stranding play on offer, by level: {exposed:?}");
+    }
+
+    #[test]
+    fn under_no_finish_on_twos_four_twos_left_is_fine_and_hard_leads_a_pair_of_twos_first() {
+        let rules = Rules { no_two_finish: true, ..Rules::BARE };
+        let quad = Table::new([set("3c 2s 2c 2d 2h"), set("4c 5c"), set("6c 7c"), set("8c 9c")], Some(0), rules);
+        assert!(sensible_moves(&quad, 0).contains(&Move::Play(set("3c"))));
+        assert_eq!(choose(&quad, 0, Level::Easy, &mut Rng::new(1)), Move::Play(set("3c")));
+        let three = Table::new([set("3c 2s 2c 2d"), set("4c 5c"), set("6c 7c"), set("8c 9c")], Some(0), rules);
+        assert!(!sensible_moves(&three, 0).contains(&Move::Play(set("3c"))));
+        let pair = Table::new([set("Ah 2s 2h"), set("3c 4c"), set("5c 6c"), set("7c 8c")], Some(0), rules);
+        assert!(!sensible_moves(&pair, 0).contains(&Move::Play(set("Ah"))));
+        assert_eq!(choose(&pair, 0, Level::Hard, &mut Rng::new(1)), Move::Play(set("2s 2h")));
     }
 
     #[test]

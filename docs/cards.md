@@ -209,7 +209,7 @@ server (the rules wasm) and in the tests.
 | `spade_three` | về 3 bích | on | 1st goes out with a play holding the 3♠: everything 1st collects for places (or the payout mode's payments), cóng and left-overs is doubled; chops are not (they are settled as they happen). "The 3♠ as the very last card played" is read as: the play that empties 1st's hand holds the 3♠ (a single 3♠, or a pair, straight... with it). In a first hand the 3♠ is in the first play, so it only happens in a later hand (online) |
 | `cong` | cóng | on | when 1st goes out, every player who has not played a single card is sent to the bottom at once (the first in turn order after 1st highest), takes no more turns, pays double (by place: 4 units to 1st instead of a place payment; nhất ăn tất and by cards: twice that mode's payment) and pays left-overs on their 2s and bombs; the others play on for the places above |
 | `leftover_bombs` | thối hàng | on | left-overs count bombs (four of a kind, runs of pairs) as well as 2s; off: 2s only |
-| `no_two_finish` | cấm về bằng heo | off | a play of 2s (a single, pair or triple of 2s) that would empty the hand is refused (`NoFinishOnTwos`, wasm code 8); legal moves, the hint, tap to complete, the bots and auto-finish never offer it. A player who leads holding only one 2 (nothing they may play) is stuck: sent to the bottom above any cóng, the lead passing on |
+| `no_two_finish` | cấm về bằng heo | off | a play of 2s (a single, pair or triple of 2s) that would empty the hand is refused (`NoFinishOnTwos`, wasm code 8); legal moves, the hint, tap to complete, the bots and auto-finish never offer it. The bots (and the hint) also never play down to only a single, pair or triple of 2s while any other move, a pass included, is open; four 2s may still go out. A player who leads holding only one 2 (nothing they may play) is stuck: sent to the bottom above any cóng, the lead passing on |
 | `one_colour` | đồng màu tới trắng | on | the one-colour outright win above |
 | `payout` | cách tính | by place | `ByPlace` (as before), `WinnerTakesAll` (nhất ăn tất: 1st takes 2 units from every other player, 4 from a cóng player; places 2 to 4 pay each other nothing), `ByCards` (đếm lá: every other player pays 1st one unit per card left, a cóng player 13 x 2 = 26) |
 
@@ -410,9 +410,12 @@ tables use the same crate through `crates/cards-wasm`.
   which bounds what a hand costs the online tables in storage writes
   (security review H1). All-in hands run out the remaining board
   automatically when no further decision is possible.
-- Side pots are contribution layers. Folded seats cannot win; unmatched
-  excess is returned. Ties split exactly, with odd units assigned in seat
-  order starting left of the button. Suits never break a tie. Settlement is
+- First, any unmatched excess (the largest contribution above the second
+  largest) is returned, even to a folded seat. Then there is one pot per
+  distinct contribution of a seat still in the hand; folded chips stay in
+  the pots they reach and never cut a pot, and folded seats cannot win.
+  Each pot is split among its best hands, with that pot's odd units
+  assigned in seat order starting left of the button. Suits never break a tie. Settlement is
   the final stack minus the starting stack, in whole units summing to zero.
 - `Table::view` contains only the viewer's hole cards and public data until
   showdown. Contested showdown reveals non-folded hands only; a fold win

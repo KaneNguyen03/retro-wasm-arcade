@@ -280,6 +280,7 @@ impl Table {
         let mut caps: Vec<u32> = live.iter().map(|&i| paid[i]).collect();
         caps.sort_unstable(); caps.dedup();
         let highest = caps.last().copied().unwrap_or(0);
+        debug_assert!(!live.is_empty() && paid.iter().all(|&c| c <= highest), "chips above every live contribution");
         let strength = |i: usize| rank(self.holes[i].union(self.board));
         let mut previous = 0;
         for cap in caps {

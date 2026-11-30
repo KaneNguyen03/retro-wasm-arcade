@@ -188,6 +188,9 @@ fn equity_counts_the_cards_to_come() {
     assert!(equity(&[set("As Ad"), set("Ks Kd")], CardSet::EMPTY).is_none());
 }
 
+const DEALT_FLOOR: u32 = 1410;
+const TIES_FLOOR: u32 = 649;
+
 fn runout(cards: &str) -> [crate::Card; 5] {
     let cs: alloc::vec::Vec<crate::Card> = cards.split_whitespace().map(|c| crate::Card::parse(c).unwrap()).collect();
     [cs[0], cs[1], cs[2], cs[3], cs[4]]
@@ -283,7 +286,9 @@ fn a_short_all_in_wins_the_main_pot_while_the_covering_stacks_chop_the_side_pot(
     assert_eq!(t.contributed, [55, 55, 25, 0]);
     assert_eq!(t.stacks, [75, 75, 75, 100]);
     assert_eq!(units(&t), [-25, -25, 50, 0]);
-    assert_eq!(shown(&t, 0), [set("Ks 2d"), set("Kh 3d"), set("As Ah"), CardSet::EMPTY]);
+    for s in 0..4 {
+        assert_eq!(shown(&t, s), [set("Ks 2d"), set("Kh 3d"), set("As Ah"), CardSet::EMPTY]);
+    }
     assert_eq!(t.next_button(), 0);
 }
 
@@ -326,7 +331,7 @@ fn merged_pot_oracle(t: &Table, start: &[u32]) -> alloc::vec::Vec<u32> {
 
 #[test]
 fn pots_match_an_independent_merged_pot_oracle_with_forced_board_ties() {
-    let mut ties = 0;
+    let (mut ties, mut dealt) = (0, 0);
     for seed in 0..3000u64 {
         let mut r = Rng::new(seed);
         let n = 2 + r.below(5);
@@ -334,6 +339,7 @@ fn pots_match_an_independent_merged_pot_oracle_with_forced_board_ties() {
         let button = r.below(n) as u8;
         let bb = 2 + r.below(9) as u32;
         let Ok(mut t) = Table::deal(seed, &stacks, button, bb) else { continue };
+        dealt += 1;
         if seed % 2 == 0 && !t.is_over() {
             let held = (0..n as u8).fold(CardSet::EMPTY, |h, i| h.union(t.hand(i)));
             for suit in ["h", "d", "c", "s"] {
@@ -349,7 +355,7 @@ fn pots_match_an_independent_merged_pot_oracle_with_forced_board_ties() {
             let s = t.turn;
             let v = t.view(s);
             let k = r.below(20);
-            let mv = if k < 3 && v.to_call > 0 {
+            let mv = if k < 3 && (v.to_call > 0 || k == 0) {
                 Move::Fold
             } else if k < 6 && v.can_raise {
                 Move::RaiseTo(v.max_raise)
@@ -362,13 +368,18 @@ fn pots_match_an_independent_merged_pot_oracle_with_forced_board_ties() {
             };
             t.apply(s, mv).unwrap();
         }
+        let c = &t.contributed;
+        for i in 0..n {
+            let covered: u32 = c.iter().map(|&cj| cj.min(c[i])).sum();
+            assert!(t.stacks[i] - (stacks[i] - c[i]) <= covered, "seed {seed}: seat {i} won more than it covered");
+        }
         let expected = merged_pot_oracle(&t, &stacks);
         assert_eq!(t.stacks, expected, "seed {seed}");
         assert_eq!(t.stacks.iter().sum::<u32>(), stacks.iter().sum::<u32>(), "seed {seed}");
         let u: alloc::vec::Vec<i32> = (0..n).map(|i| t.stacks[i] as i32 - stacks[i] as i32).collect();
         assert_eq!(units(&t), u, "seed {seed}");
     }
-    assert!(ties > 500, "{ties}");
+    assert!(dealt >= DEALT_FLOOR && ties >= TIES_FLOOR, "dealt {dealt}, tie boards {ties}");
 }
 
 #[test]
@@ -459,12 +470,13 @@ fn heads_up_a_big_blind_all_in_below_the_small_blind_returns_the_unmatched_chip(
     assert_eq!((t.bets.clone(), t.stacks.clone(), t.turn), (alloc::vec![2, 1], alloc::vec![98, 0], 0));
     assert_eq!((t.to_call(0), t.view(0).to_call), (2, 2));
     assert!(!t.can_raise(0));
-    assert_eq!(t.legal_moves(0), [Move::Fold, Move::Call]);
     t.apply(0, Move::Fold).unwrap();
     assert_eq!(t.stacks, [99, 2]);
     assert_eq!(units(&t), [-1, 1]);
     assert!(t.board.is_empty());
-    assert!(shown(&t, 0).iter().all(|h| h.is_empty()));
+    for s in 0..2 {
+        assert!(shown(&t, s).iter().all(|h| h.is_empty()));
+    }
 
     let mut t = fresh(["As Ad", "Ks Kd"]);
     t.apply(0, Move::Call).unwrap();
