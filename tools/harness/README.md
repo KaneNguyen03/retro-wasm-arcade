@@ -68,7 +68,11 @@ pixels on both sides and inside the window.
 **Every game**, opened with `?game=<id>`: it starts in the `running` state;
 the field is not blank; on the phones the status panel (`status`
 target) is shown and clear of the field (at other sizes a missing panel is
-a note: the status is then in the HUD line); its scripted player (below) plays until the score
+a note: the status is then in the HUD line); at a card table
+(`window.arcade.chrome` is `"table"`, from `ArcadeGame::chrome`) there is
+no panel, and the `status` target is the game's own status line
+(`ArcadeGame::targets`), which must be shown and inside the field at every
+size; its scripted player (below) plays until the score
 leaves 0; pause and resume work; it returns to the menu (Esc, a click on
 MENU, or a tap on MENU); the score reached is in localStorage after leaving. While paused the sheet
 must offer resume, lobby, sound and music (one game per viewport is

@@ -1235,7 +1235,6 @@ fn by_rank(cards: CardSet) -> Vec<Card> {
     (0..13).flat_map(|r| cards.iter().filter(move |c| c.rank().ace_high() == r)).collect()
 }
 
-/// The felt: centre and radii, per orientation.
 /// The board's card width, and the height of its middle.
 fn board_card(portrait: bool) -> (f32, f32) {
     if portrait {
@@ -1251,6 +1250,16 @@ fn turn_line_y(portrait: bool) -> f32 {
     by + bw * 0.72 + if portrait { 26.0 } else { 22.0 }
 }
 
+/// Baseline of the hint under a private room's setup rows.
+fn setup_hint_y(portrait: bool) -> f32 {
+    if portrait {
+        588.0
+    } else {
+        400.0
+    }
+}
+
+/// The felt: centre and radii, per orientation.
 fn table_oval(portrait: bool) -> (Vec2, f32, f32) {
     if portrait {
         (vec2(210.0, 330.0), 196.0, 250.0)
@@ -1623,8 +1632,7 @@ impl Poker {
         panel(row, alpha(AMBER, 0.2));
         text(&practice_line(n), row.center().x, row.y + 36.0, 15.0, AMBER);
         let hint = tr(if n.players() >= 2 { S::TlSetupHint } else { S::TlNeedTwo });
-        let y = if self.portrait { 588.0 } else { 400.0 };
-        text(hint, sz.x / 2.0, y, 13.0, AMBER);
+        text(hint, sz.x / 2.0, setup_hint_y(self.portrait), 13.0, AMBER);
         if !n.code.is_empty() {
             text(&format!("{} {}", tr(S::TlRoomCode), n.code), sz.x / 2.0, 84.0, 13.0, TEAL);
         }
@@ -1892,6 +1900,7 @@ impl ArcadeGame for Poker {
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
         let y = match (self.screen, &self.view) {
             (Screen::Table, Some(_)) => turn_line_y(self.portrait),
+            (Screen::Table, None) if self.net.as_ref().is_some_and(|n| n.setup()) => setup_hint_y(self.portrait),
             (Screen::Table, None) => table_oval(self.portrait).0.y,
             _ => 64.0,
         };

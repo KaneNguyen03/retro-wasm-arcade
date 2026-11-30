@@ -1895,10 +1895,6 @@ impl ArcadeGame for TienLen {
         }
     }
 
-    /// JSON for the scripted player: the phase, whether the player may act,
-    /// the hand's cards with their centres as fractions of the field, the
-    /// buttons likewise, and the cards the hint would pick (by index into
-    /// the hand; `null` for a pass or when it is not the player's turn).
     fn chrome(&self) -> Chrome {
         Chrome::Table
     }
@@ -1917,6 +1913,10 @@ impl ArcadeGame for TienLen {
         out.push(("status", card_ui::status_band(g.size, y)));
     }
 
+    /// JSON for the scripted player: the phase, whether the player may act,
+    /// the hand's cards with their centres as fractions of the field, the
+    /// buttons likewise, and the cards the hint would pick (by index into
+    /// the hand; `null` for a pass or when it is not the player's turn).
     fn probe(&self, out: &mut String) {
         if self.online.is_some() {
             return self.online_probe(out);

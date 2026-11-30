@@ -129,6 +129,11 @@ struct Lay {
     more: Rect,
 }
 
+/// Baseline of the waiting room's status line, near the panel's foot.
+fn waiting_status_y(l: &Lay) -> f32 {
+    l.panel.bottom() - 16.0
+}
+
 fn lay(portrait: bool) -> Lay {
     if portrait {
         Lay {
@@ -1189,7 +1194,7 @@ impl TienLen {
                 None => tr(S::TlConnecting).to_string(),
             }
         };
-        let sy = r.bottom() - 16.0;
+        let sy = waiting_status_y(l);
         let size = 15.0f32.min(15.0 * (r.w - 24.0) / text_width(&status, 15.0).max(1.0));
         text_center(&status, r.center().x, sy, size, alpha(pal::WHITE, 0.75 + 0.25 * (t * 3.0).sin()));
         // The rules every player will be dealt with, in a line; RULES opens them all.
@@ -1374,8 +1379,10 @@ impl TienLen {
 
     /// Baseline of the line the current online screen writes its status on.
     pub(super) fn online_status_y(&self) -> f32 {
-        match self.online.as_ref().map(|o| &o.screen) {
-            Some(Screen::Table) => self.geo().note_y,
+        let waiting = |o: &Online| o.view.as_ref().is_some_and(|v| v.phase == TPhase::Waiting);
+        match self.online.as_ref() {
+            Some(o) if o.screen == Screen::Table && waiting(o) => waiting_status_y(&lay(self.portrait)),
+            Some(o) if o.screen == Screen::Table => self.geo().note_y,
             _ => lay(self.portrait).note_y,
         }
     }
