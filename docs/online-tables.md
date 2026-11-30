@@ -113,7 +113,8 @@ old stored tables with no field remain Tiến lên.
   previous occupant's hand. A contested showdown reveals non-folded hands; folded
   hands and fold wins reveal none.
 - Chips are practice chips: each seat gets 1,000 at sit-down; empty stacks are
-  refilled between hands, with no purchase. Carried stacks cap at 10,000 so a
+  refilled between hands, with no purchase, and the button moves to the next
+  seat dealt into the last hand, a refilled one included (`next_button`). Carried stacks cap at 10,000 so a
   six-seat table stays within the rules limit. Poker never holds or settles coins
   in this release, even when `TABLE_STAKES` is set: no stake is held for Poker,
   and should one ever be, `endHand` refunds it and settles nothing (fails
@@ -199,15 +200,18 @@ quick-join tables are unchanged: bots fill their empty seats at the deal.
 - **START** deals exactly the setup: empty seats stay empty. It needs two at
   the table (people and bots); with one it is refused (`too_few`), the page
   greys it out and says so, and the 3-minute auto-start waits too (no alarm
-  is set for it). Tiến lên is then played by two, three or four
-  (`docs/cards.md`, "Tiến lên for two or three"; the hand stores the mask of
-  seats dealt in, `HandState.seated`, to rebuild after an eviction). Poker
-  deals the seats with chips.
+  is set for it). A room that becomes able to deal (a bot or a friend
+  joins a host who waited alone) waits the full 3 minutes from then.
+  Tiến lên is then played by two, three or four (`docs/cards.md`,
+  "Tiến lên for two or three"; the hand stores the mask of seats dealt in,
+  `HandState.seated`, to rebuild after an eviction). Poker deals the seats
+  with chips.
 - **People who join** take an empty seat at once (or a bot's seat when there
   is none) while the room waits; during a hand they wait for an empty seat
-  (or a bot's) and sit when it ends. Between hands, a player who leaves or
-  gives up the seat leaves it empty (not a bot); a host left alone goes back
-  to the waiting room.
+  (or a bot's) and sit when it ends. A seat promised to such a player is
+  never taken by someone who joins or sits down during the results.
+  Between hands, a player who leaves or gives up the seat leaves it empty
+  (not a bot); a host left alone goes back to the waiting room.
 - **What everyone sees:** every seat, with each bot's `level` in the state
   (-1 for other seats); the buttons are drawn for the host only.
 - **Coins and farming:** unchanged. Bots never stake, earn or hold coins
@@ -372,7 +376,7 @@ CORS). A second connection for the same account closes the first (code
 | `{"t":"throw","item":0..6,"to":s}` | any table: throw something at seat `s` (a person or a bot, not yourself) |
 | `{"t":"funcfg","on":bool}` | the host of a private room: stickers and throwables on or off |
 | `{"t":"leave"}` | leave for good (during a hand a bot plays it out for you) |
-| `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room |
+| `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room (a ticket fetched before the kick opens no socket) |
 | `{"t":"setup"}` | the host of a private room, on the results: back to the waiting room, to change the setup before START (charged as a setup change) |
 | `{"t":"ping"}` | keep-alive: answered `{"t":"pong"}`; counts toward the limits below like any message |
 
