@@ -160,7 +160,7 @@ pub fn pal() -> &'static Palette {
 
 fn say(s: &str, x: f32, y: f32, dp: f32, room: f32, c: Color, align: f32) -> f32 {
     let k = 1.0 / view_scale().max(0.1);
-    let size = table_ui::fit(s, dp * k, room).max(12.0 * k);
+    let size = table_ui::fit(s, dp * k, room).max(13.0 * k);
     let w = width(s, size);
     table_ui::put(s, x + (0.5 - align) * w, y, size, c);
     w
@@ -222,7 +222,7 @@ pub fn room_card(p: &Palette, r: Rect, spec: &RoomSpec, focus: bool, last: bool)
     let (x, room, y) = if tall {
         (r.x + 18.0, r.w - 36.0, top + 54.0 + 14.0 * k)
     } else {
-        (r.x + 30.0 + heads as f32 * 26.0, play.x - 56.0 - heads as f32 * 26.0, r.center().y - 15.0 * k)
+        (r.x + 30.0 + heads as f32 * 26.0, play.x - 36.0 - (r.x + 30.0 + heads as f32 * 26.0), r.center().y - 15.0 * k)
     };
     let nw = say(tr(spec.name), x, y, ty::HEAD, room, p.text_hi, 0.0);
     if last {

@@ -342,7 +342,7 @@ impl TienLen {
             portrait: false,
             table: Table::new([CardSet::EMPTY; SEATS], Some(0), Rules::BARE),
             rng: Rng::new(0),
-            room: (store_get(ROOM_KEY) - 1).clamp(0, ROOMS.len() as i32 - 1) as usize,
+            room: store_get(ROOM_KEY).saturating_sub(1).clamp(0, ROOMS.len() as i32 - 1) as usize,
             runs: 0,
             phase: Phase::Rooms,
             selected: CardSet::EMPTY,
