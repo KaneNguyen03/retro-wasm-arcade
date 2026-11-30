@@ -336,3 +336,30 @@ describe("review fixes", () => {
     expect(refusals(again)).toEqual(["too_soon"]);
   });
 });
+
+describe("chat across a reconnect", () => {
+  it("a player who resumes gets the history, and the limits carry over", async () => {
+    const [a, b] = await room();
+    a.send({ t: "chat", text: "before the drop" });
+    await settle();
+    b.close();
+    await settle();
+    const back = new Player(b.id, b.key);
+    const r = await back.join(`/v1/tables/${a.table}/resume`);
+    expect(r.status).toBe(200);
+    const log = back.inbox.find((m) => m.t === "chatlog");
+    expect(log!.lines.map((l: any) => l.text)).toEqual(["before the drop"]);
+    const again = new Player(a.id, a.key);
+    await again.join(`/v1/tables/${a.table}/resume`);
+    again.send({ t: "chat", text: "too soon" });
+    await settle();
+    expect(refusals(again)).toEqual(["too_soon"]);
+  });
+
+  it("chat lines count toward the socket's message limit", async () => {
+    const [a] = await room();
+    for (let i = 0; i < 14; i++) a.ws!.send(JSON.stringify({ t: "chat", text: `line ${i}` }));
+    await settle(60);
+    expect(a.closedWith).toBe(4008);
+  });
+});
