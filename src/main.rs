@@ -5,10 +5,12 @@
 //! when it is entered.
 
 mod art;
+mod chat;
 mod card_ui;
 mod cards_art;
 mod common;
 mod device;
+mod fun;
 mod games;
 mod harness;
 mod hud;
@@ -307,6 +309,8 @@ impl Hub {
             }
         }
         post::end();
+        let live = matches!(&self.screen, Screen::Playing(s) if !s.paused && s.outcome.is_none()) && self.transition.is_none();
+        chat::end_frame(live);
 
         // History entries stand between a run (or the open settings sheet)
         // and the page before, so Back comes to us instead of leaving: two

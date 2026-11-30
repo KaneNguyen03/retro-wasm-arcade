@@ -50,7 +50,6 @@ enum Action {
     Share,
     Leave,
     Again,
-    React,
     Fold,
     Call,
     Raise,
@@ -105,6 +104,7 @@ struct Net {
     /// The hand this player asked to play again after (button greyed).
     again_for: Option<u32>,
     status: String,
+    chat: crate::chat::Chat,
 }
 impl Net {
     /// Seats with a player or a bot (a private room starts with two or more).
@@ -136,6 +136,7 @@ impl Net {
             marks: Vec::new(),
             again_for: None,
             status: String::new(),
+            chat: crate::chat::Chat::default(),
         }
     }
 }
@@ -157,7 +158,6 @@ pub struct Poker {
     pointer_was_down: bool,
     seats: usize,
     fx: Fx,
-    reaction: f32,
     run: u64,
     seed: u64,
     moves: u64,
@@ -165,8 +165,6 @@ pub struct Poker {
     room: usize,
     /// Seconds left on a first tap of LEAVE during a hand (0: not armed).
     leave_armed: f32,
-    /// The seat whose reaction is up.
-    react_seat: Option<usize>,
     /// The online turn (hand, ply) the raise amount was last reset for.
     my_turn: Option<(u32, u32)>,
     // Presentation only.
@@ -261,13 +259,11 @@ impl Poker {
             pointer_was_down: false,
             seats: 6,
             fx: Fx::default(),
-            reaction: 0.0,
             run: 0,
             seed: 0,
             moves: 0,
             room: 0,
             leave_armed: 0.0,
-            react_seat: None,
             my_turn: None,
             hand_key: None,
             board_seen: 0,
@@ -707,12 +703,10 @@ impl Poker {
         n.starts_in = (n.starts_in - dt).max(0.0);
         for _ in 0..32 {
             let Some(text) = n.conn.next() else { break };
-            let f = Fields::parse(&text);
-            if f.str("t") == Some("react") {
-                self.reaction = 2.5;
-                self.react_seat = f.int("seat").filter(|i| (0..6).contains(i)).map(|i| i as usize);
+            if n.chat.receive(&text) {
                 continue;
             }
+            let f = Fields::parse(&text);
             if f.str("t") == Some("refused") {
                 n.sent = None;
                 // A tap that changes nothing (a second PLAY AGAIN) is not an error (Poker bug 12).
@@ -834,6 +828,32 @@ impl Poker {
         };
         Some(to.max(v.min_raise.min(v.max_raise)).min(v.max_raise))
     }
+    fn chat_ctx(&self) -> crate::chat::Ctx {
+        let sz = self.size();
+        let p = self.portrait;
+        let n = self.view.as_ref().map_or_else(|| self.net.as_ref().map_or(6, |n| n.names.len()), |v| v.stacks.len()).max(2);
+        let me = self.me() % n;
+        let (hole, hw) = self.hole();
+        let own = hole + vec2(hw + 40.0, -20.0);
+        let setup = self.net.as_ref().is_some_and(|n| n.setup() && self.view.is_none());
+        let mut seats = vec![crate::chat::Spot::new(me as u8, own, Rect::new(0.0, 0.0, 0.0, 0.0), false)];
+        for (k, &spot) in seat_spots(p, n).iter().enumerate() {
+            let seat = ((me + k + 1) % n) as u8;
+            let area = if setup { Rect::new(0.0, 0.0, 0.0, 0.0) } else { Rect::new(spot.x - 36.0, spot.y - 36.0, 72.0, 72.0) };
+            seats.push(crate::chat::Spot::new(seat, spot, area, spot.y < 150.0));
+        }
+        let w = if p { (sz.x - 40.0) / 3.0 } else { 130.0 };
+        let (fun_button, button) = if p {
+            let x = 12.0 + 2.0 * (w + 8.0);
+            let half = (w - 8.0) / 2.0;
+            (Rect::new(x, 6.0, half, 60.0), Rect::new(x + half + 8.0, 6.0, half, 60.0))
+        } else {
+            let x = sz.x - 12.0 - 2.0 * (w + 8.0) + 8.0;
+            let half = (w - 8.0) / 2.0;
+            (Rect::new(x, 8.0, half, 56.0), Rect::new(x + half + 8.0, 8.0, half, 56.0))
+        };
+        crate::chat::Ctx { size: sz, portrait: p, button, fun_button, seats, keep: Vec::new() }
+    }
     fn buttons(&self) -> Vec<Button> {
         let sz = self.size();
         let p = self.portrait;
@@ -890,10 +910,10 @@ impl Poker {
             // under FOLD, away from RAISE); in landscape small ones in the header.
             let w = if p { (sz.x - 40.0) / 3.0 } else { 130.0 };
             let leave = if self.leave_armed > 0.0 { S::PkLeaveSure } else { S::TlLeave };
-            let row: [(Action, S); 3] = if p {
-                [(Action::Leave, leave), (Action::Share, S::TlShare), (Action::React, S::TlReactNice)]
+            let row: [(Action, S); 2] = if p {
+                [(Action::Leave, leave), (Action::Share, S::TlShare)]
             } else {
-                [(Action::Share, S::TlShare), (Action::React, S::TlReactNice), (Action::Leave, leave)]
+                [(Action::Share, S::TlShare), (Action::Leave, leave)]
             };
             for (i, (a, s)) in row.iter().enumerate() {
                 let r = if p {
@@ -901,7 +921,7 @@ impl Poker {
                 } else if i == 0 {
                     Rect::new(12.0, 8.0, w, 56.0)
                 } else {
-                    Rect::new(sz.x - 12.0 - (3 - i) as f32 * (w + 8.0) + 8.0, 8.0, w, 56.0)
+                    Rect::new(sz.x - 12.0 - w, 8.0, w, 56.0)
                 };
                 add(*a, r, tr(*s).into(), *a != Action::Share || !n.code.is_empty());
             }
@@ -1071,16 +1091,12 @@ impl Poker {
                 self.screen = Screen::Rooms;
             }
             Action::Again if self.net.is_none() => self.next_hand(),
-            Action::Start | Action::Again | Action::React => {
+            Action::Start | Action::Again => {
                 if let Some(n) = &mut self.net {
                     if a == Action::Again {
                         n.again_for = Some(n.n);
                     }
-                    n.conn.send(match a {
-                        Action::Start => "{\"t\":\"start\"}",
-                        Action::Again => "{\"t\":\"again\"}",
-                        _ => "{\"t\":\"react\",\"id\":4}",
-                    });
+                    n.conn.send(if a == Action::Start { "{\"t\":\"start\"}" } else { "{\"t\":\"again\"}" });
                 }
             }
             Action::Share => {
@@ -1632,7 +1648,6 @@ impl ArcadeGame for Poker {
     fn update(&mut self, dt: f32, input: &Input) {
         self.clock += dt;
         self.fx.update(dt);
-        self.reaction = (self.reaction - dt).max(0.0);
         self.leave_armed = (self.leave_armed - dt).max(0.0);
         self.receive(dt);
         let landed = |age: f32| ((age - DEAL_FLY) / DEAL_GAP).floor() as i32;
@@ -1641,7 +1656,9 @@ impl ArcadeGame for Poker {
         if self.screen == Screen::Table && age < self.deal_time() && landed(age) > landed(age - dt) {
             crate::sound::play_with(crate::sound::Sfx::Move, 0.3, 1.5);
         }
-        self.peek_input(input);
+        if !self.net.as_ref().is_some_and(|n| n.chat.modal()) {
+            self.peek_input(input);
+        }
         self.pace_runout();
         self.finish();
         if self.ready() {
@@ -1661,6 +1678,15 @@ impl ArcadeGame for Poker {
         }
         if self.status != Status::Running {
             return;
+        }
+        let cx = (self.screen == Screen::Table).then(|| self.chat_ctx());
+        if let (Some(cx), Some(n)) = (cx, self.net.as_mut()) {
+            let Net { chat, conn, .. } = n;
+            if chat.update(dt, input, &cx, &mut |json| conn.send(json)) {
+                self.armed = None;
+                self.pointer_was_down = input.pointer_down;
+                return;
+            }
         }
         let buttons = self.buttons();
         if input.pointer_pressed {
@@ -1774,22 +1800,11 @@ impl ArcadeGame for Poker {
                 b.action == Action::Call && self.pre.is_none() || self.pre.is_some_and(|p| p.0 == b.action),
             );
         }
-        if self.reaction > 0.0 {
-            let who = self.react_seat.map(|s| if s == self.me() && self.seated() { tr(S::You).to_string() } else { self.seat_name(s).to_string() });
-            let msg = who.map_or_else(|| tr(S::TlReactNice).to_string(), |w| format!("{w}: {}", tr(S::TlReactNice)));
-            banner(
-                &msg,
-                None,
-                sz.x / 2.0,
-                200.0,
-                180.0,
-                24.0,
-                TEAL,
-                1.0,
-            );
-        }
         self.fx.draw();
         self.fx.draw_flash(sz);
+        if let (Some(n), Screen::Table) = (&self.net, self.screen) {
+            n.chat.draw(&self.chat_ctx(), self.clock);
+        }
     }
     fn shake(&self) -> Vec2 {
         Vec2::ZERO
@@ -1876,6 +1891,13 @@ impl ArcadeGame for Poker {
                 ",\"online\":true,\"tablePhase\":\"{}\",\"ply\":{},\"hand\":{},\"you\":{},\"levels\":{:?},\"chips\":{},\"blind\":{}",
                 n.phase, n.ply, n.n, n.you.map_or(-1, i32::from), n.levels, n.chips, n.blind
             );
+            if self.screen == Screen::Table {
+                let cx = self.chat_ctx();
+                let at = |r: Rect| format!("[{:.4},{:.4}]", r.center().x / sz.x, r.center().y / sz.y);
+                let named: Vec<String> = n.chat.probe_buttons(&cx).into_iter().map(|(k, r)| format!("\"{k}\":{}", at(r))).collect();
+                let _ = write!(out, ",\"chatButtons\":{{{}}}", named.join(","));
+                n.chat.probe(out);
+            }
         }
         if let Some(v) = &self.view {
             let _ = write!(
@@ -1978,6 +2000,38 @@ mod tests {
         assert!(g.peek > 0.2 && g.peek < 0.6, "half squeezed: {}", g.peek);
         g.update(0.0, &press(c - vec2(0.0, w * 0.6), false, false));
         assert_eq!(g.peek, 1.0, "letting go leaves them open");
+    }
+
+    #[test]
+    fn an_open_chat_keeps_the_taps_from_the_hole_cards() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let mut g = Poker::new();
+        g.layout(true);
+        g.click(Action::Easy);
+        for _ in 0..60 {
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        let mut net = Net::new();
+        net.conn = Box::new(Rc::new(RefCell::new(FakeConn::default())));
+        net.chat.open = true;
+        net.chat.mode = crate::chat::Mode::On;
+        g.net = Some(net);
+        for _ in 0..60 {
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        let (c, w) = g.hole();
+        let press = |p: Vec2, pressed: bool, down: bool| Input { pointer: p, pointer_pressed: pressed, pointer_down: down, ..Default::default() };
+        g.update(0.0, &press(c, true, true));
+        g.update(0.0, &press(c - vec2(0.0, w * 0.6), false, true));
+        g.update(0.0, &press(c - vec2(0.0, w * 0.6), false, false));
+        assert_eq!(g.peek, 0.0, "the hole cards stay face down under the chat");
+        // With the chat closed the same drag opens them (the test can tell).
+        g.net.as_mut().unwrap().chat.open = false;
+        g.update(0.0, &press(c, true, true));
+        g.update(0.0, &press(c - vec2(0.0, w * 0.6), false, true));
+        g.update(0.0, &press(c - vec2(0.0, w * 0.6), false, false));
+        assert_eq!(g.peek, 1.0);
     }
 
     #[test]
@@ -2298,6 +2352,12 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
             conn.borrow_mut().inbox.push(six(["human", "empty", "bot", "empty", "empty", "bot"], true));
             g.update(0.0, &Input::default());
             let b = g.buttons();
+            // The chat's seat taps and buttons leave every setup button alone.
+            let cx = g.chat_ctx();
+            for x in &b {
+                assert!(!cx.seats.iter().any(|s| s.area.contains(x.rect.center())), "{portrait}: a chat seat over {:?}", x.action);
+                assert!(!x.rect.overlaps(&cx.button) && !x.rect.overlaps(&cx.fun_button), "{portrait}: a chat button over {:?}", x.action);
+            }
             let has = |a: Action| b.iter().any(|x| x.action == a && x.enabled);
             assert!(has(Action::SeatAdd(1)) && has(Action::SeatLevel(2)) && has(Action::SeatOff(5)) && has(Action::Start));
             assert!(has(Action::ChipsLess) && has(Action::ChipsMore));

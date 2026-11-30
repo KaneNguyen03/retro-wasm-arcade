@@ -58,7 +58,10 @@ Vietnamese letters and a few marks) for it. UI strings may only use those
 characters, which a test in `src/i18n.rs` checks, and nicknames are
 filtered to them. A character outside that set would be rasterised mid-frame
 and hit the atlas bug described in `docs/project-notes.md`; add it to
-`EXTRA_CHARS` instead. The file is a subset of the upstream font (Latin and Vietnamese
+`EXTRA_CHARS` instead. Free text (table chat, `src/chat.rs`) is filtered to
+the same set by the server and again by the page; its letters are
+rasterised lazily and only at the glyph sizes they are drawn at
+(`EXTRA_AT`), while the UI strings' letters are ready at every size. The file is a subset of the upstream font (Latin and Vietnamese
 only, no hinting or layout tables; the original has Thai too and is 78 KB),
 made with fontTools `pyftsubset`:
 `--unicodes=U+0020-007E,U+00A0-00FF,U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9,U+2013,U+2022,U+2026 --layout-features= --no-hinting --desubroutinize --name-IDs=* --name-languages=* --notdef-outline`.

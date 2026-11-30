@@ -556,6 +556,7 @@ impl TableView {
 }
 
 /// A reaction from the table: `(seat, which)`.
+#[cfg(test)]
 pub fn parse_reaction(text: &str) -> Option<(u8, u8)> {
     let f = Fields::parse(text);
     if f.str("t") != Some("react") {

@@ -98,9 +98,10 @@ export const BOT_NAMES = ["ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
 /**
  * The most a socket may send: messages per 10 seconds (a hand needs far
  * fewer: a move per turn, a reaction per 2.5 s), refused messages per 10
- * seconds before it is closed, and bytes per message.
+ * seconds before it is closed, and characters per message (room for a chat
+ * line of 250 characters with every one escaped in JSON).
  */
-export const SOCKET_LIMITS = { messagesPer10s: 12, refusalsPer10s: 5, maxBytes: 512 };
+export const SOCKET_LIMITS = { messagesPer10s: 12, refusalsPer10s: 5, maxBytes: 1_100 };
 
 /**
  * Per table: actions other than moves (play again, start, remove, leave) per

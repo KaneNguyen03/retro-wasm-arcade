@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Neon Arcade</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#07060f">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -46,6 +46,7 @@
   <link data-trunk rel="copy-file" href="arcade_device.js">
   <link data-trunk rel="copy-file" href="arcade_net.js">
   <link data-trunk rel="copy-file" href="arcade_tables.js">
+  <link data-trunk rel="copy-file" href="arcade_chat.js">
   <!-- The fonts and their licences, fetched by the wasm at start (src/common.rs). -->
   <link data-trunk rel="copy-dir" href="../assets/fonts">
 </head>
@@ -58,13 +59,14 @@
   <script src="arcade_device.js"></script>
   <script src="arcade_net.js"></script>
   <script src="arcade_tables.js"></script>
+  <script src="arcade_chat.js"></script>
   <script>
     // Relative URL, so the site works from any base path.
     load("retro-wasm-arcade.wasm");
     var arcadeCanvas = document.getElementById("glcanvas");
     arcadeCanvas.focus();
     // Keep keyboard focus on the canvas and stop page gestures (pinch, double-tap zoom, context menu).
-    window.addEventListener("pointerdown", function () { arcadeCanvas.focus(); });
+    window.addEventListener("pointerdown", function (e) { if (!(e.target && e.target.id === "arcade-chat-input")) arcadeCanvas.focus(); });
     document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
     document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
     document.addEventListener("dblclick", function (e) { e.preventDefault(); });

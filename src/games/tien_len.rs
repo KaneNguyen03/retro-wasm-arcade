@@ -1649,7 +1649,9 @@ impl ArcadeGame for TienLen {
         self.fx.update(dt);
         self.wobble = (self.wobble - dt).max(0.0);
         self.animate_hand(dt);
-        self.hand_drag(dt, input);
+        if !self.online.as_ref().is_some_and(|o| o.chat.modal()) {
+            self.hand_drag(dt, input);
+        }
         if let Some((_, age)) = &mut self.note {
             *age += dt;
         }
