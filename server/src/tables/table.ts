@@ -63,7 +63,7 @@ export interface Seat {
   idleHands: number;
   /** SHA-256 of the device key the human joined with, to notice its revocation (never the key). */
   keyHash: string | null;
-  /** The salted hash of the player's address (IPv6 by /64), for the daily hands cap per address. */
+  /** The salted hash of the player's address (IPv6 by /56), for the daily hands cap per address. */
   ipKey: string | null;
   /** Poker: this seat's practice chips between hands (handed out at sit-down; never coins). */
   chips?: number;
@@ -496,7 +496,7 @@ export class CardTable extends DurableObject<Env> {
     let waiting = s.seats.findIndex((x) => x.next?.account === a.account);
     if (!freed && (seat >= 0 || waiting >= 0) && !(seat >= 0 && s.seats[seat].left)) {
       const held = Object.entries(s.tickets).find(([, v]) => v.account === a.account && v.keyHash === a.keyHash && v.ipKey === a.ipKey && v.exp - now >= CLOCK.ticket / 2);
-      if (held) return json({ ticket: held[0], seat, waiting, table: s.id, code: s.code, game: gameOf(s) });
+      if (held) return json({ ticket: held[0], seat, waiting, table: s.id, code: s.code, game: gameOf(s), reused: true });
     }
     if (seat < 0 && waiting < 0) {
       if (a.resumeOnly) return json({ error: "not_seated" }, 404);
@@ -1019,7 +1019,13 @@ export class CardTable extends DurableObject<Env> {
           // keep a seat with it, a watching winner does (code review #4).
           const present = seat.offlineSince === null && seat.timeouts < AWAY_AFTER;
           const acted = seat.acted;
-          const refused = this.move(turn, auto, false);
+          let refused: string | null;
+          try {
+            refused = this.move(turn, auto, false);
+          } catch (e) {
+            console.error("auto-finish move failed", e instanceof Error ? e.message : String(e));
+            refused = "rules_error";
+          }
           seat.acted = acted || present;
           if (refused) await this.abort("rules_error");
           else s.hand!.last!.auto = true;

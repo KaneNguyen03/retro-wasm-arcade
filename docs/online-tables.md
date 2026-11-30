@@ -550,7 +550,7 @@ between people who talk; the caps above bound what collusion can move.
 | Limit | Value |
 | --- | --- |
 | Table joins (quick join, a new room, a room code) | 300 per address an hour |
-| Resumes (back to a seat already held) | 300 per address an hour, counted apart from joins; once the joins are used up, a room code counts as a resume and only goes back to a seat already held |
+| Resumes (back to a seat already held) | 300 per address an hour, counted apart from joins and never refused because of them; a resume that needs a new ticket (not the one it already holds) also counts as a join; once the joins are used up, a room code counts as a resume and only goes back to a seat already held |
 | Private rooms opened | 10 per address an hour; an account hosts at most 2 open rooms |
 | Tables at once | an account sits at most at 2 tables (the lobby tracks every table's players) |
 | Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |

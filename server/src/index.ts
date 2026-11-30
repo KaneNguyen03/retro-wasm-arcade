@@ -212,6 +212,12 @@ async function overIpLimit(env: Env, req: Request, kind: string, max: number, no
 
 /** Counts one request against a per-IP limit (hourly, or per `windowMs`); throws 429 past it. */
 async function limitIp(env: Env, req: Request, kind: string, max: number, now: number, windowMs = HOUR_MS): Promise<void> {
+  if ((await countIp(env, req, kind, now, windowMs)) > max) {
+    throw new HttpError(429, "rate_limited", `too many ${kind} requests from this address; try again later`);
+  }
+}
+
+async function countIp(env: Env, req: Request, kind: string, now: number, windowMs = HOUR_MS): Promise<number> {
   const ipHash = (await sha256((await ipSalt(env.DB)) + clientIp(req))).slice(0, 32);
   // Windows are numbered in hours (a day's window is the hour it starts),
   // so the daily clean-up keeps any window less than a day old.
@@ -225,9 +231,7 @@ async function limitIp(env: Env, req: Request, kind: string, max: number, now: n
   )
     .bind(`${kind}:${ipHash}`, window)
     .first<{ count: number }>();
-  if (row && row.count > max) {
-    throw new HttpError(429, "rate_limited", `too many ${kind} requests from this address; try again later`);
-  }
+  return row ? row.count : 0;
 }
 
 // Reads are limited per Worker instance, in memory: best effort, no writes.
@@ -921,7 +925,10 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     await allowed(`r-${code}`);
     if (capped) {
       const back = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code, resumeOnly: true, keyHash, ipKey });
-      if (back.status === 200) return joined(env, back.data);
+      if (back.status === 200) {
+        if (joinsSpent && !back.data.reused) await countIp(env, req, "table", now);
+        return joined(env, back.data);
+      }
       if (back.status === 404 && back.data.error === "unknown_room") await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
       throw capped;
     }
@@ -938,7 +945,10 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     const roomId = kind === "public" ? id.split("-")[1] : "standard";
     if (!isRoom(roomId)) throw new HttpError(404, "not_seated");
     const r = await admit(env, { account: account.id, name, kind, game: gameOfId(id) ?? undefined, room: roomId, table: id, code: kind === "private" ? id.slice(2) : null, resumeOnly: true, keyHash, ipKey });
-    if (r.status === 200) return joined(env, r.data);
+    if (r.status === 200) {
+      if (!r.data.reused) await countIp(env, req, "table", now);
+      return joined(env, r.data);
+    }
     throw new HttpError(404, "not_seated", "you no longer have a seat at this table");
   }
   throw new HttpError(404, "not_found");

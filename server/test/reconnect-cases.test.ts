@@ -433,6 +433,23 @@ describe("tickets, origins and the join limit", () => {
     expect((await seatOf(h.table, 1)).account).toBe(g.id);
   });
 
+  it("a comeback that needs a new ticket also counts as a join, without ever being refused for it", async () => {
+    const [h, g] = await privateRoom(1);
+    const ip = "203.0.113.163";
+    for (let i = 0; i < 150; i++) expect((await call("POST", "/v1/tables/quick", { key: g.key, body: { room: "casino" }, now: NOW, ip })).status).toBe(400);
+    for (let i = 0; i < 150; i++) {
+      await drop(g);
+      const r = await resumeCall(g, ip);
+      expect(r.status).toBe(200);
+      await g.connect(r.data.ticket);
+    }
+    const join = await call("POST", "/v1/tables/quick", { key: g.key, body: { room: "casino" }, now: NOW, ip });
+    expect([join.status, join.data.error]).toEqual([429, "rate_limited"]);
+    await drop(g);
+    expect((await resumeCall(g, ip)).status).toBe(200);
+    expect((await seatOf(h.table, 1)).account).toBe(g.id);
+  });
+
   it("B-SV-6: once an address has used its joins, a room code still takes a player back to a held seat, and only that", async () => {
     const [h, g] = await privateRoom(1);
     const code = h.state.code;
