@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";
 import { call } from "./helpers";
-import { advance, inside, Msg, NOW, Player, playOut, plainDeals, privateRoom, refusal, settle, skew } from "./tables-helpers";
+import { drop } from "./connection-helpers";
+import { advance, inside, Msg, NOW, Player, playOut, plainDeals, privateRoom, refusal, settle, skew, stateWhere } from "./tables-helpers";
 
 const kinds = (s: Msg) => s.seats.map((x: Msg) => x.kind);
 
@@ -230,22 +231,24 @@ describe("the host's room across a reconnect", () => {
 
   it("SV-C-28: the waiting room comes back exactly as the host set it", async () => {
     const h = await hostRoom("standard");
-    await inside(h.table, (t: any) => { t.env = { ...t.env, TABLE_STAKES: "off" }; });
+    await inside(h.table, (t: any) => {
+      t.env = { ...t.env, TABLE_STAKES: "off" };
+      const base = Math.ceil(t.now() / 10_000) * 10_000 + 1;
+      t.now = () => base + t.clockSkew;
+    });
     const g = await Player.make();
     expect((await g.join(`/v1/tables/rooms/${h.state.code}`)).data.seat).toBe(1);
     expect(await refusal(h, { t: "seat", seat: 2, bot: -1 })).toBeNull();
     expect(await refusal(h, { t: "seat", seat: 3, bot: 2 })).toBeNull();
     expect(await refusal(h, { t: "rules", rules: 39 })).toBeNull();
     expect(await refusal(h, { t: "practice", points: 50 })).toBeNull();
-    h.close();
-    await settle();
-    const gs = await g.latest();
-    expect(gs.seats[0].connected).toBe(false);
+    await drop(h);
+    const gs = await stateWhere(g, (x) => x.seats[0].connected === false);
     expect(gs.seats[0].host).toBe(true);
     await skew(h.table, 30_000);
     const from = h.inbox.length;
     expect((await h.join(`/v1/tables/${h.table}/resume`)).status).toBe(200);
-    const s = h.inbox.slice(from).find((m) => m.t === "state")!;
+    const s = await stateWhere(h, () => true, from);
     expect(s.phase).toBe("waiting");
     expect(s.host).toBe(true);
     expect(kinds(s)).toEqual(["human", "human", "empty", "bot"]);
@@ -256,9 +259,18 @@ describe("the host's room across a reconnect", () => {
     const due = await inside(h.table, (t) => t.state!.since + CLOCK.privateFill - t.now());
     expect(Math.abs(s.startsIn - due)).toBeLessThanOrEqual(1_000);
     h.send({ t: "start" });
-    await settle(60);
-    expect((await h.latest()).phase).toBe("playing");
+    await stateWhere(h, (x) => x.phase === "playing", from);
     expect(await inside(h.table, (t) => [t.state!.hand!.seated, t.state!.hand!.rules])).toEqual([11, 39]);
+  });
+
+  it("SV-C-28: the old socket's late 1006 close never marks the resumed socket closed", async () => {
+    const h = await hostRoom("standard");
+    const old = h.ws!;
+    await drop(h);
+    expect((await h.join(`/v1/tables/${h.table}/resume`)).status).toBe(200);
+    old.dispatchEvent(new CloseEvent("close", { code: 1006 }));
+    expect(h.closedWith).toBeNull();
+    expect(await refusal(h, { t: "rules", rules: 39 })).toBeNull();
   });
 
   it("SV-C-M6: a host who stays offline in the waiting room hands the room over after the hold", async () => {

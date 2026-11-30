@@ -36,21 +36,8 @@ export async function start(host: Player): Promise<Msg> {
   return s;
 }
 
-export function ignoreStaleCloses(p: Player): void {
-  if (Object.getOwnPropertyDescriptor(p, "closedWith")?.set) return;
-  let code = p.closedWith;
-  Object.defineProperty(p, "closedWith", {
-    get: () => code,
-    set: (v: number | null) => {
-      if (v !== null && p.ws && p.ws.readyState === WebSocket.OPEN) return;
-      code = v;
-    },
-  });
-}
-
 export async function drop(p: Player): Promise<void> {
   const table = p.table;
-  ignoreStaleCloses(p);
   p.close();
   for (let i = 0; i < 40; i++) {
     await settle(25);

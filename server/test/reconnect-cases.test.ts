@@ -4,7 +4,7 @@ import { handle } from "../src/index";
 import { CLOCK } from "../src/tables/config";
 import { CHECK } from "../src/tables/rules";
 import { dayOf } from "../src/time";
-import { againAll, drop, freeze, ignoreStaleCloses, Inner, movesOf, resume, resumeCall, seatOf, setHands, solo, start, untilTurn, writes } from "./connection-helpers";
+import { againAll, drop, freeze, Inner, movesOf, resume, resumeCall, seatOf, setHands, solo, start, untilTurn, writes } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
 import { advance, inside, NOW, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stubOf } from "./tables-helpers";
 
@@ -250,7 +250,6 @@ describe("seats held and given up", () => {
     expect(j.data.seat).toBe(-1);
     const w = j.data.waiting;
     expect(w).toBeGreaterThan(0);
-    ignoreStaleCloses(late);
     late.close();
     await settle(60);
     const r = await resume(late);
@@ -304,7 +303,6 @@ describe("seats held and given up", () => {
     const late = await Player.make();
     const j = await late.join(`/v1/tables/rooms/${host.state.code}`);
     expect([j.data.seat, j.data.waiting]).toEqual([-1, 3]);
-    ignoreStaleCloses(late);
     late.close();
     await settle(60);
     await playOut(host.table, [host]);
