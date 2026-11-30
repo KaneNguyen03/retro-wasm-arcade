@@ -53,24 +53,20 @@ pub fn choose(t: &Table, seat: u8, level: Level, rng: &mut Rng) -> Move {
 }
 
 /// The legal moves a bot considers: all of them, except that under "no
-/// finish on 2s" a play that leaves only 2s in hand (the seat could never
-/// go out) is dropped while some other play exists.
+/// finish on 2s" a play that strands the seat (see [`strands`]) is dropped
+/// while some other move, a pass included, exists.
 fn sensible_moves(t: &Table, seat: u8) -> Vec<Move> {
     let mut moves = t.legal_moves(seat);
-    if t.rules.no_two_finish {
-        let hand = t.hands[seat as usize];
-        let keeps = |m: &Move| match *m {
-            Move::Play(p) => {
-                let rest = hand.minus(p);
-                rest.is_empty() || rest.of_rank(Rank::TWO) != rest
-            }
-            Move::Pass => true,
-        };
-        if moves.iter().any(|m| matches!(m, Move::Play(_)) && keeps(m)) {
-            moves.retain(keeps);
-        }
+    let keeps = |m: &Move| !matches!(*m, Move::Play(p) if strands(t, seat, p));
+    if moves.iter().any(keeps) {
+        moves.retain(keeps);
     }
     moves
+}
+
+fn strands(t: &Table, seat: u8, p: CardSet) -> bool {
+    let rest = t.hands[seat as usize].minus(p);
+    t.rules.no_two_finish && !rest.is_empty() && rest.len() <= 3 && rest.of_rank(Rank::TWO) == rest
 }
 
 fn combo(p: CardSet) -> Combo {
@@ -403,7 +399,7 @@ fn scored_moves(t: &Table, seat: u8, moves: &[Move], threats: Option<&Threats>, 
     if let (Some(th), true) = (threats, leading) {
         let weak: Vec<&CardSet> = my_plan.iter().filter(|g| !th.boss(combo(**g))).collect();
         if weak.len() <= 1 && my_plan.len() > 1 {
-            if let Some(g) = my_plan.iter().find(|g| th.boss(combo(**g))) {
+            if let Some(g) = my_plan.iter().find(|g| th.boss(combo(**g)) && !strands(t, seat, **g)) {
                 if t.check(seat, Move::Play(*g)).is_ok() {
                     return Some(Move::Play(*g));
                 }
@@ -462,6 +458,7 @@ fn scored_moves(t: &Table, seat: u8, moves: &[Move], threats: Option<&Threats>, 
 mod tests {
     use super::*;
     use crate::tien_len::Rules;
+    use crate::Game;
 
     fn set(s: &str) -> CardSet {
         CardSet::parse(s).unwrap()
@@ -550,6 +547,143 @@ mod tests {
             };
             assert_eq!(whole, split, "seed {seed}");
             assert!(steps <= HARD_CANDIDATES * HARD_ROLLOUTS + 1);
+        }
+    }
+
+    #[test]
+    fn under_no_finish_on_twos_hard_leads_the_lone_two_before_its_last_card() {
+        let rules = Rules { no_two_finish: true, ..Rules::BARE };
+        let mut t = Table::new([set("Ah 2s"), set("3c 4c"), set("5c 6c"), set("7c 8c")], Some(0), rules);
+        for level in Level::ALL {
+            assert_eq!(choose(&t, 0, level, &mut Rng::new(1)), Move::Play(set("2s")), "{level:?}");
+        }
+        t.apply(0, Move::Play(set("2s"))).unwrap();
+        for s in 1..4 {
+            assert_eq!(t.legal_moves(s), [Move::Pass]);
+            t.apply(s, Move::Pass).unwrap();
+        }
+        assert_eq!((t.trick, t.turn, t.stuck), (None, 0, [false; 4]));
+        let m2 = choose(&t, 0, Level::Hard, &mut Rng::new(1));
+        assert_eq!(m2, Move::Play(set("Ah")));
+        t.apply(0, m2).unwrap();
+        assert_eq!(t.place(0), Some(1));
+    }
+
+    #[test]
+    fn under_no_finish_on_twos_a_following_bot_passes_rather_than_keep_a_lone_two() {
+        let rules = Rules { no_two_finish: true, ..Rules::BARE };
+        let mut t = Table::new([set("Qs Qh 3c"), set("Kd Kh 2s"), set("4c 6d"), set("5c 8d")], Some(0), rules);
+        t.apply(0, Move::Play(set("Qs Qh"))).unwrap();
+        assert_eq!(t.legal_moves(1), [Move::Play(set("Kd Kh")), Move::Pass]);
+        for level in Level::ALL {
+            assert_eq!(choose(&t, 1, level, &mut Rng::new(1)), Move::Pass, "{level:?}");
+        }
+        let mut played = t.clone();
+        for (s, m) in [(1, Move::Play(set("Kd Kh"))), (2, Move::Pass), (3, Move::Pass), (0, Move::Pass)] {
+            played.apply(s, m).unwrap();
+        }
+        assert!(played.stuck[1]);
+        while !played.is_over() {
+            let s = played.turn;
+            let m = played.legal_moves(s)[0];
+            played.apply(s, m).unwrap();
+        }
+        assert_eq!(played.place(1), Some(4));
+        let mut passed = t.clone();
+        let script = [(1, ""), (2, ""), (3, ""), (0, "3c"), (1, "2s"), (2, ""), (3, ""), (1, "Kd Kh")];
+        for (s, cards) in script {
+            let m = if cards.is_empty() { Move::Pass } else { Move::Play(set(cards)) };
+            passed.apply(s, m).unwrap();
+        }
+        assert_eq!(passed.place(1), Some(2));
+    }
+
+    #[test]
+    fn bots_at_every_level_and_option_set_play_legally_and_never_strand_themselves() {
+        let masks = [[true; 4], [true, true, true, false], [true, false, true, false]];
+        let mut exposed = [0u32; 3];
+        for seed in 0..48u64 {
+            let seated = masks[seed as usize % 3];
+            let bits = 0b0001000 | (seed % 8) as u32 | ((seed / 8 % 3) as u32) << 5;
+            let rules = Rules::default().with_bits(bits).unwrap();
+            let starter = if seed % 2 == 0 { None } else { Some((seed % 4) as u8) };
+            let mut t = Table::deal_seated(seed, starter, seated, rules);
+            let mut rng = Rng::new(seed ^ 0x5717);
+            let mut n = 0;
+            while !t.is_over() {
+                assert!(n < 400, "seed {seed}: the hand does not end");
+                let s = t.turn;
+                let level = Level::ALL[(s as usize + seed as usize) % 3];
+                if t.legal_moves(s).iter().any(|&x| matches!(x, Move::Play(q) if strands(&t, s, q))) {
+                    exposed[level as usize] += 1;
+                }
+                let m = choose(&t, s, level, &mut rng);
+                assert_eq!(t.check(s, m), Ok(()), "seed {seed} move {n}: {m:?}");
+                if let Move::Play(p) = m {
+                    let h = t.hands[s as usize];
+                    let bad = |q: CardSet| {
+                        let r = h.minus(q);
+                        !r.is_empty() && r.len() <= 3 && r.iter().all(|c| c.rank() == Rank::TWO)
+                    };
+                    let other = t.legal_moves(s).iter().any(|&x| !matches!(x, Move::Play(q) if bad(q)));
+                    assert!(!(bad(p) && other), "seed {seed} move {n}: {m:?} leaves only 2s");
+                }
+                t.apply(s, m).unwrap();
+                n += 1;
+            }
+            let mut finish = t.finish.clone();
+            finish.sort();
+            assert_eq!(finish, (0..4u8).filter(|&s| seated[s as usize]).collect::<Vec<_>>(), "seed {seed}");
+            assert!(t.settlement().unwrap().is_balanced(), "seed {seed}");
+        }
+        assert!(exposed[0] >= 22 && exposed[1] >= 10 && exposed[2] >= 4, "turns with a stranding play on offer, by level: {exposed:?}");
+    }
+
+    #[test]
+    fn under_no_finish_on_twos_four_twos_left_is_fine_and_hard_leads_a_pair_of_twos_first() {
+        let rules = Rules { no_two_finish: true, ..Rules::BARE };
+        let quad = Table::new([set("3c 2s 2c 2d 2h"), set("4c 5c"), set("6c 7c"), set("8c 9c")], Some(0), rules);
+        assert!(sensible_moves(&quad, 0).contains(&Move::Play(set("3c"))));
+        assert_eq!(choose(&quad, 0, Level::Easy, &mut Rng::new(1)), Move::Play(set("3c")));
+        let three = Table::new([set("3c 2s 2c 2d"), set("4c 5c"), set("6c 7c"), set("8c 9c")], Some(0), rules);
+        assert!(!sensible_moves(&three, 0).contains(&Move::Play(set("3c"))));
+        let pair = Table::new([set("Ah 2s 2h"), set("3c 4c"), set("5c 6c"), set("7c 8c")], Some(0), rules);
+        assert!(!sensible_moves(&pair, 0).contains(&Move::Play(set("Ah"))));
+        assert_eq!(choose(&pair, 0, Level::Hard, &mut Rng::new(1)), Move::Play(set("2s 2h")));
+    }
+
+    #[test]
+    fn a_choice_depends_only_on_what_the_seat_can_see() {
+        let mine = "3s 5d 9h Kd 2c Ac";
+        let four = |h1: &str, h2: &str, h3: &str| {
+            let mut t = table([mine, h1, h2, h3], Some(3));
+            t.apply(3, Move::Play(set("Qs"))).unwrap();
+            t
+        };
+        let a = four("4s 6s 7c 8d", "10c Jh 9s 4h", "Qs 5s 6h");
+        let b = four("10c Jh 9s 4h", "4s 6s 7c 8d", "Qs 5s 6h");
+        let a2 = four("4s 6s 7c 8d", "10c Jh 9s 4h", "Qs 5s 6h Js");
+        let b2 = four("Js 6h 9s 8d", "10c Jh 5s 4h", "Qs 4s 6s 7c");
+        let three = |h1: &str| {
+            let hands = [set(mine), set(h1), CardSet::EMPTY, set("Qs 5s 6h")];
+            let mut t = Table::new_seated(hands, [true, true, false, true], Some(3), Rules::BARE);
+            t.apply(3, Move::Play(set("Qs"))).unwrap();
+            t
+        };
+        let a3 = three("4s 6s 7c 8d");
+        let b3 = three("10c Jh 9s 4h");
+        assert_eq!(a3.view(0).cards_left, [6, 4, 0, 2]);
+        assert_eq!(a3.view(0).turn, 0);
+        assert_eq!(a3.view(0).trick.map(|tr| (tr.cards, tr.by)), Some((set("Qs"), 3)));
+        let unseen = crate::card::FULL_DECK.minus(set("3s 5d 9h Kd 2c Ac Qs"));
+        assert_eq!((a3.unseen(0), b3.unseen(0)), (unseen, unseen));
+        for (x, y) in [(&a, &b), (&a2, &b2), (&a3, &b3)] {
+            assert_eq!(x.view(0), y.view(0));
+            for level in Level::ALL {
+                for s in 0..8 {
+                    assert_eq!(choose(x, 0, level, &mut Rng::new(s)), choose(y, 0, level, &mut Rng::new(s)), "{level:?} {s}");
+                }
+            }
         }
     }
 
