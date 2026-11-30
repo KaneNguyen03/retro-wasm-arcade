@@ -2,7 +2,7 @@ import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test"
 import { describe, expect, it } from "vitest";
 import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { dayOf } from "../src/time";
-import { alarmOf, evict, handsOn, inLobby, Inner, movesOf, resume, solo, start, storedOf, untilTurn, writes } from "./connection-helpers";
+import { alarmOf, evict, freeze, handsOn, ignoreStaleCloses, inLobby, Inner, movesOf, resume, solo, start, storedOf, untilTurn, writes } from "./connection-helpers";
 import { call } from "./helpers";
 import { advance, coins, inside, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stubOf } from "./tables-helpers";
 
@@ -69,6 +69,7 @@ describe("evictions and hibernation", () => {
 
   it("SV-C-13: an eviction in the middle of a run of bot moves: the fallback alarm picks the run up and the hand ends normally", async () => {
     const p = await liveRoom();
+    await freeze(p.table);
     let pending: (() => void) | null = null;
     await inside(p.table, (t: Inner) => {
       t.later = (ms: number, f: () => void) => {
@@ -98,6 +99,7 @@ describe("evictions and hibernation", () => {
 
   it("SV-C-14: the chain timer and the alarm firing for the same bot turn make exactly one move", async () => {
     const p = await liveRoom();
+    await freeze(p.table);
     const pendings: (() => void)[] = [];
     await inside(p.table, (t: Inner) => {
       t.later = (_ms: number, f: () => void) => {
@@ -170,6 +172,7 @@ describe("evictions and hibernation", () => {
     const alarm = await alarmOf(a.table);
     expect(alarm).not.toBeNull();
     expect(alarm!).toBeLessThanOrEqual(Date.now() + CLOCK.resultsPrivate + 1_000);
+    expect(alarm!).toBeGreaterThanOrEqual(Date.now() + CLOCK.resultsPrivate - 5_000);
   });
 });
 
@@ -200,6 +203,7 @@ describe("hands that cannot go on", () => {
     expect(st.hand!.result!.units).toEqual([0, 0, 0, 0]);
     expect(s.phase).toBe("results");
     expect(s.result.aborted).toBe("rules_error");
+    ignoreStaleCloses(p);
     p.close();
     await settle(60);
     const r = await resume(p);
@@ -208,6 +212,45 @@ describe("hands that cannot go on", () => {
     const next = await p.latest();
     expect(next.phase).toBe("playing");
     expect(next.hand.n).toBe(2);
+  });
+
+  it("SV-C-M3: a hand cut short in settlement that no longer replays is aborted and every stake given back", async () => {
+    const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await start(a);
+    expect([await coins(a.id), await coins(b.id)]).toEqual([950, 950]);
+    await inside(a.table, async (t: Inner) => {
+      const h = t.state.hand;
+      h.moves.push([(t.table().view().turn + 1) % 4, -1]);
+      h.escrow = "settling";
+      await t.ctx.storage.put("state", t.state);
+    });
+    await evict(a.table);
+    let threw = false;
+    try {
+      await advance(a.table, 1_000);
+    } catch {
+      threw = true;
+    }
+    expect(threw).toBe(false);
+    const st = await inside(a.table, (t) => t.state!);
+    expect([st.phase, st.hand!.result!.aborted, st.hand!.escrow]).toEqual(["results", "rules_error", "refunded"]);
+    expect([await coins(a.id), await coins(b.id)]).toEqual([1000, 1000]);
+  });
+
+  it("SV-C-M4: an auto-finish that throws is skipped, and the hand plays on to its end", async () => {
+    const p = await Player.make();
+    await solo(p, "beginner");
+    await inside(p.table, (t: Inner) => {
+      t.table().auto = () => {
+        throw new Error("unreachable executed");
+      };
+    });
+    const end = await playOut(p.table, [p]);
+    expect(end.phase).toBe("results");
+    expect(end.result.aborted).toBeNull();
   });
 
   it("SV-C-M4: a bot move that throws aborts the hand instead of failing every alarm", async () => {
@@ -248,7 +291,8 @@ describe("hands that cannot go on", () => {
     await advance(a.table, CLOCK.handMax + 10);
     expect((await a.latest()).result.aborted).toBe("too_long");
     const after = await handsOn(day);
-    const extra = Math.ceil(200 / TABLE_LIMITS.writesPerHand) - 1;
+    expect(TABLE_LIMITS.writesPerHand).toBe(80);
+    const extra = 2;
     for (const k of exact) expect((after.get(k) ?? 0) - (before.get(k) ?? 0)).toBe(extra);
     expect((after.get("all") ?? 0) - (before.get("all") ?? 0)).toBeGreaterThanOrEqual(extra);
     expect(await inside(a.table, (t) => t.state!.hand!.keys)).toEqual([]);
@@ -322,7 +366,9 @@ describe("the socket's limits", () => {
     q.ws!.send(new Uint8Array([1]));
     await settle(60);
     expect(q.closedWith).toBe(4009);
-    expect(await inside(p.table, (t) => t.state!.seats.slice(0, 2).map((x) => x.kind))).toEqual(["human", "human"]);
+    const seats = async () => inside(p.table, (t) => t.state!.seats.slice(0, 2).map((x) => [x.kind, x.offlineSince !== null]));
+    for (let i = 0; i < 40 && JSON.stringify(await seats()) !== JSON.stringify([["human", true], ["human", true]]); i++) await settle(25);
+    expect(await seats()).toEqual([["human", true], ["human", true]]);
   });
 });
 

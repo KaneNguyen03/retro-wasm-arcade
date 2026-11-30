@@ -83,9 +83,12 @@ async function fuzz(seed: number): Promise<void> {
       return offs.length > 0 && t.now() - Math.min(...offs) > CLOCK.seatHold - 20_000;
     });
   const comeBack = async (who: "H" | "G", p: Player) => {
+    const held = await inside(table, (t) => !!t.state?.seats.some((x) => (x.kind === "human" && x.account === p.id) || x.next?.account === p.id));
     const r = await resume(p);
-    if (r.status === 404) gone.add(who);
-    else expect(r.status).toBe(200);
+    if (r.status === 404) {
+      expect(held, `${who} still held a seat but the resume was refused`).toBe(false);
+      gone.add(who);
+    } else expect(r.status).toBe(200);
     return r.status === 200;
   };
   for (let i = 0; i < 80; i++) {
@@ -153,6 +156,8 @@ async function fuzz(seed: number): Promise<void> {
     const live = async () => ["playing", "results"].includes((await inside(table, (t) => t.state?.phase)) ?? "");
     for (let i = 0; i < 100 && (await live()); i++) await advance(table, 2_000);
     expect([null, "waiting"]).toContain(await inside(table, (t) => t.state?.phase ?? null));
+  } else {
+    expect(["results", "waiting"]).toContain(s!.phase);
   }
 }
 

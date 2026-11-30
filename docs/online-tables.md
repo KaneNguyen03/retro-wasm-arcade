@@ -424,7 +424,10 @@ flight: a newer one supersedes it, and an older socket is closed.
   `not_a_combination`, `must_include_lowest`, `does_not_beat`,
   `cannot_pass_lead`, `no_finish_on_twos`, `stale`, `bad_input`,
   `not_host`, `too_soon`, …
-  Nothing changed; a fresh state follows.
+  Nothing changed. A move the rules refuse (`not_your_turn`,
+  `not_a_combination`, `must_include_lowest`, `does_not_beat`,
+  `cannot_pass_lead`, `no_finish_on_twos`) is followed by a fresh state;
+  other refusals send none.
 - `{"t":"react","seat":s,"id":k}` to everyone.
 
 ## The state machine
@@ -451,9 +454,13 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   move brings the seat back. Bots move after 0.9 s.
 - **Reconnect:** an offline player keeps the seat for 2 minutes (and always
   until the end of a hand they are in), counted from the last time their
-  socket closed, also for a player seated from the waiting list whose socket
-  had opened before. A resume always leaves the ticket's minute to open its
-  socket, even in the last second of the hold. The daily hands caps never
+  socket closed; a player seated from the waiting list while offline gets
+  the hold from the moment they are seated (2 minutes if their socket opened
+  while they waited, else the ticket's minute). A resume by a player whose
+  socket had opened leaves the ticket's minute to open its socket, even in
+  the last second of the hold, once per disconnect: the seat goes at most a
+  minute after the hold, however often they resume. A join whose socket
+  never opens still frees the seat after 60 s. The daily hands caps never
   refuse a comeback: a resume skips them, and a room code goes back to a seat
   already held. The page remembers the table
   (`net.table` in localStorage) and retries with backoff (1, 2, 4, 8, then
@@ -543,13 +550,13 @@ between people who talk; the caps above bound what collusion can move.
 | Limit | Value |
 | --- | --- |
 | Table joins (quick join, a new room, a room code) | 300 per address an hour |
-| Resumes (back to a seat already held) | 300 per address an hour, counted apart from joins |
+| Resumes (back to a seat already held) | 300 per address an hour, counted apart from joins; once the joins are used up, a room code counts as a resume and only goes back to a seat already held |
 | Private rooms opened | 10 per address an hour; an account hosts at most 2 open rooms |
 | Tables at once | an account sits at most at 2 tables (the lobby tracks every table's players) |
 | Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |
 | Room codes | 8 characters from 31 (no 0 O 1 I L), about 2^39.6; one address finding one of a hundred open rooms takes millions of years |
 | WebSocket | 12 messages per 10 s, 5 refused, 512 bytes each; one reaction per 2.5 s |
-| Storage writes | only when the state changed; runs of up to 6 bot moves go by short timers, outside the event queue, with a save when a run starts and one fallback alarm per run (a hand of about 55 moves costs about 80 writes, 116 before); non-move actions 30 a minute per table; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |
+| Storage writes | only when the state changed; runs of up to 6 bot moves go by short timers, outside the event queue, with a save when a run starts and one fallback alarm per run (a hand of about 55 moves costs about 80 writes, 116 before); non-move actions 30 a minute per table; a comeback while its last ticket has 30 s left gets that ticket again, at no write; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |

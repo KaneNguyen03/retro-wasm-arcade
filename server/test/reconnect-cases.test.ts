@@ -4,7 +4,7 @@ import { handle } from "../src/index";
 import { CLOCK } from "../src/tables/config";
 import { CHECK } from "../src/tables/rules";
 import { dayOf } from "../src/time";
-import { againAll, drop, freeze, Inner, movesOf, resume, resumeCall, seatOf, setHands, solo, start, untilTurn } from "./connection-helpers";
+import { againAll, drop, freeze, ignoreStaleCloses, Inner, movesOf, resume, resumeCall, seatOf, setHands, solo, start, untilTurn, writes } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
 import { advance, inside, NOW, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stubOf } from "./tables-helpers";
 
@@ -26,6 +26,7 @@ describe("SV-C-03: daily caps never block the hand a player is in", () => {
     const code = p.state.code;
     const seat = p.state.you;
     const day = dayOf(NOW);
+    const other = await Player.make();
     const check = async () => {
       const s = await p.latest();
       expect(s.phase).toBe("playing");
@@ -50,8 +51,14 @@ describe("SV-C-03: daily caps never block the hand a player is in", () => {
       await check();
       const r3 = await call("POST", "/v1/tables/rooms", { key: p.key, body: { room: "beginner" }, now: NOW });
       expect([r3.status, r3.data.error]).toEqual([429, "tables_full"]);
+      const r4 = await call("POST", `/v1/tables/rooms/${code}`, { key: other.key, body: {}, now: NOW });
+      expect([r4.status, r4.data.error]).toEqual([429, "tables_full"]);
+      await setHands("all", day, 0);
+      await setHands(other.id, day, 150);
+      const r5 = await call("POST", `/v1/tables/rooms/${code}`, { key: other.key, body: {}, now: NOW });
+      expect([r5.status, r5.data.error]).toEqual([429, "daily_hands"]);
     } finally {
-      await env.DB.prepare("DELETE FROM table_hands WHERE account_id IN ('all', ?)").bind(p.id).run();
+      await env.DB.prepare("DELETE FROM table_hands WHERE account_id IN ('all', ?, ?)").bind(p.id, other.id).run();
     }
   });
 });
@@ -210,6 +217,31 @@ describe("seats held and given up", () => {
     expect(s.seats[1].connected).toBe(true);
   });
 
+  it("SV-C-21: the grace a resume gives ends one ticket after the seat hold, however often it is asked for", async () => {
+    const [h, g] = await privateRoom(1);
+    await drop(g);
+    await skew(h.table, CLOCK.seatHold - 500);
+    expect((await resumeCall(g)).status).toBe(200);
+    await skew(h.table, CLOCK.ticket - 500);
+    expect((await resumeCall(g)).status).toBe(200);
+    await advance(h.table, 1_500);
+    expect((await seatOf(h.table, 1)).kind).toBe("empty");
+    expect((await resumeCall(g)).status).toBe(404);
+  });
+
+  it("SV-C-21: a join whose socket never opens frees the seat after the ticket's minute, joined again or not", async () => {
+    const host = await beginnerRoom();
+    const code = host.state.code;
+    const squatter = await Player.make();
+    const j = await call("POST", `/v1/tables/rooms/${code}`, { key: squatter.key, body: {}, now: NOW });
+    expect(j.status).toBe(200);
+    await skew(host.table, CLOCK.ticket - 10_000);
+    const again = await call("POST", `/v1/tables/rooms/${code}`, { key: squatter.key, body: {}, now: NOW });
+    expect([again.status, again.data.seat]).toEqual([200, j.data.seat]);
+    await advance(host.table, 11_000);
+    expect((await seatOf(host.table, j.data.seat)).kind).toBe("empty");
+  });
+
   it("SV-C-23: a player on the waiting list reconnects to it, and leaving clears it", async () => {
     const host = await beginnerRoom();
     await start(host);
@@ -218,6 +250,7 @@ describe("seats held and given up", () => {
     expect(j.data.seat).toBe(-1);
     const w = j.data.waiting;
     expect(w).toBeGreaterThan(0);
+    ignoreStaleCloses(late);
     late.close();
     await settle(60);
     const r = await resume(late);
@@ -271,6 +304,7 @@ describe("seats held and given up", () => {
     const late = await Player.make();
     const j = await late.join(`/v1/tables/rooms/${host.state.code}`);
     expect([j.data.seat, j.data.waiting]).toEqual([-1, 3]);
+    ignoreStaleCloses(late);
     late.close();
     await settle(60);
     await playOut(host.table, [host]);
@@ -371,6 +405,45 @@ describe("tickets, origins and the join limit", () => {
     expect(res2.status).toBe(101);
     res2.webSocket!.accept();
     res2.webSocket!.close(1000, "bye");
+  });
+
+  it("comebacks while the last ticket is fresh get that ticket again, with no storage write", async () => {
+    const [h, g] = await privateRoom(1);
+    await drop(g);
+    const ip = "203.0.113.160";
+    const tickets = new Set<string>();
+    const n = await writes(h.table, async () => {
+      for (let i = 0; i < 50; i++) {
+        const r = await resumeCall(g, ip);
+        expect(r.status).toBe(200);
+        tickets.add(r.data.ticket);
+      }
+    });
+    expect(tickets.size).toBe(1);
+    expect(n).toBeLessThanOrEqual(2);
+  });
+
+  it("the resume bucket refuses the 301st resume from one address in an hour", async () => {
+    const [h, g] = await privateRoom(1);
+    await drop(g);
+    const ip = "203.0.113.161";
+    for (let i = 0; i < 300; i++) expect((await resumeCall(g, ip)).status).toBe(200);
+    const r = await resumeCall(g, ip);
+    expect([r.status, r.data.error]).toEqual([429, "rate_limited"]);
+    expect((await seatOf(h.table, 1)).account).toBe(g.id);
+  });
+
+  it("B-SV-6: once an address has used its joins, a room code still takes a player back to a held seat, and only that", async () => {
+    const [h, g] = await privateRoom(1);
+    const code = h.state.code;
+    await drop(g);
+    const ip = "203.0.113.162";
+    for (let i = 0; i < 300; i++) expect((await call("POST", "/v1/tables/quick", { key: g.key, body: { room: "casino" }, now: NOW, ip })).status).toBe(400);
+    const back = await call("POST", `/v1/tables/rooms/${code}`, { key: g.key, body: {}, now: NOW, ip });
+    expect([back.status, back.data.seat]).toEqual([200, 1]);
+    const other = await Player.make();
+    const r = await call("POST", `/v1/tables/rooms/${code}`, { key: other.key, body: {}, now: NOW, ip });
+    expect([r.status, r.data.error]).toEqual([429, "rate_limited"]);
   });
 
   it("SV-T-M2: a resume to a held seat is not refused by the per-address join limit", async () => {

@@ -814,7 +814,6 @@ async function tableAddressKey(env: Env, req: Request, now: number): Promise<str
   return (await sha256((row ? row.value : "") + tableAddress(req))).slice(0, 32);
 }
 
-/** The daily hands cap this account or address has reached (all tables first), or null. */
 async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
   const hands = (
     await env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?, ?)")
@@ -860,21 +859,24 @@ function joined(env: Env, data: Record<string, unknown>): Response {
  */
 async function tables(env: Env, req: Request, path: string, now: number): Promise<Response> {
   const account = await requireAccount(env, req);
-  const resume = /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
-  await limitIp(env, req, resume ? "resume" : "table", resume ? LIMITS.tableResumesPerIpHour : LIMITS.tableJoinsPerIpHour, now);
+  const room = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
+  const resumeMatch = room ? null : /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
+  const resume = resumeMatch && isTableId(resumeMatch[1]) ? resumeMatch : null;
+  const joinsSpent = !!room && (await overIpLimit(env, req, "table", LIMITS.tableJoinsPerIpHour, now));
+  const comeback = !!resume || joinsSpent;
+  await limitIp(env, req, comeback ? "resume" : "table", comeback ? LIMITS.tableResumesPerIpHour : LIMITS.tableJoinsPerIpHour, now);
   const b = await body(req);
   const name = account.nickname;
   if (b.game !== undefined && !isGame(b.game)) throw new HttpError(400, "bad_game");
   const game = b.game === "poker" ? "poker" : "tien_len";
   if (b.seats !== undefined && (!Number.isInteger(b.seats) || Number(b.seats) < 2 || Number(b.seats) > 6)) throw new HttpError(400, "bad_seats");
   // The table keeps the key's hash (never the key) to notice a revocation,
-  // and the address's salted hash (IPv6 by /64; never the address) for the
+  // and the address's salted hash (IPv6 by /56; never the address) for the
   // daily hands cap per address.
   const keyHash = await sha256(bearer(req));
   const ipKey = await tableAddressKey(env, req, now);
   // Past the day's hands (account, address, or all tables): no new seat today.
-  const room = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
-  const capped = resume ? null : await dailyCap(env, account.id, ipKey, now);
+  const capped = resume ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, ipKey, now);
   if (capped && !room) throw capped;
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
   // One account, at most two tables at once and two private rooms hosted.
@@ -920,6 +922,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     if (capped) {
       const back = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code, resumeOnly: true, keyHash, ipKey });
       if (back.status === 200) return joined(env, back.data);
+      if (back.status === 404 && back.data.error === "unknown_room") await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
       throw capped;
     }
     // The room's tier is the host's choice; the table keeps it, so any value does here.
@@ -929,7 +932,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     const err = String(r.data.error ?? "table_error");
     throw new HttpError(r.status, err, r.status === 404 ? "no room has this code" : err === "removed" ? "the host removed you from this room" : err === "wrong_game" ? "this code is for another game" : "this room is full");
   }
-  if (resume && isTableId(resume[1])) {
+  if (resume) {
     const id = resume[1];
     const kind = id.startsWith("r-") ? "private" : "public";
     const roomId = kind === "public" ? id.split("-")[1] : "standard";

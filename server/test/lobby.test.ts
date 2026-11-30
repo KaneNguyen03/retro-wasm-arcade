@@ -67,7 +67,7 @@ describe("SV-T-26: the lobby on its own", () => {
 });
 
 describe("SV-T-19: the lobby keeps a stable public table", () => {
-  it.fails("bug B-SV-8: quick join still finds a table dealing for more than 30 minutes with the same players", async () => {
+  it.fails("bug B-SV-8 (https://github.com/KaneNguyen03/retro-wasm-arcade/issues/29): quick join still finds a table dealing for more than 30 minutes with the same players", async () => {
     const p1 = await Player.make();
     await p1.join("/v1/tables/quick", { room: "standard" });
     await plainDeals(p1.table);
