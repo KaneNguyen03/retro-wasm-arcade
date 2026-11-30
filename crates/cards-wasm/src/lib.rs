@@ -220,6 +220,8 @@ pub fn view_json(t: &Table) -> String {
     list(&mut o, t.cong);
     o.push_str(",\"stuck\":");
     list(&mut o, t.stuck);
+    o.push_str(",\"outWith\":");
+    list(&mut o, t.out_with().iter().map(|h| h.0));
     let _ = write!(o, ",\"spadeOut\":{},\"breakdown\":", t.spade_out);
     match t.breakdown() {
         Some(b) => {

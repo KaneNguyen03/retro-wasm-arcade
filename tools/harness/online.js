@@ -745,12 +745,12 @@ async function runTable(browser, site, api, opts) {
       rec.notes.push(`settlement ${JSON.stringify(ra.units)} (places ${JSON.stringify(ra.places)}, cóng ${JSON.stringify(ra.cong)}, doubled ${ra.doubled})`);
     }
     check("the session scoreboard is sent with the results", pa.tally >= 3, String(pa.tally));
-    // The results stay 15 s (real time) unless everyone presses PLAY AGAIN,
-    // and a slow software-rendered page may need most of that for its
-    // screenshots: the phone presses first (its seat is kept), then the
-    // desktop is shot and presses, then the phone is shot.
-    // Both reveals first (the results stay 15 s unless both press PLAY AGAIN).
+    check("each seat's last play (the winner's too) is the same on both pages", ra && rb && JSON.stringify(ra.out) === JSON.stringify(rb.out) && ra.out.reduce((x, y) => x + y, 0) > 0, JSON.stringify({ a: ra && ra.out, b: rb && rb.out }));
+    // A private room's results stay 60 s (real time) unless everyone presses
+    // PLAY AGAIN; the sheet waits while the last play lands on the pile.
     await Promise.all([a.d.frames(4), b.d.frames(4)]);
+    await shot(b, "landing", "end of the hand on the phone: the last play lands on the pile, each seat's last play and cards left");
+    await Promise.all([a.d.frames(56), b.d.frames(56)]);
     await shot(b, "results", "end of the hand on the phone: every hand face up, the settlement, the session");
     await b.d.point(pb.again[0], pb.again[1], 1);
     await shot(a, "results", "end of the hand: every hand face up at the seats, the settlement (places, chops, left-overs, cóng), the session");

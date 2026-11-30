@@ -637,6 +637,18 @@ impl Table {
         self.hands[seat as usize].len()
     }
 
+    /// The play each seat went out with: its last play, for a seat with no
+    /// cards left; empty for a seat still holding cards.
+    pub fn out_with(&self) -> [CardSet; SEATS] {
+        let mut out = [CardSet::EMPTY; SEATS];
+        for &(seat, mv) in &self.history {
+            if let (Move::Play(cards), true) = (mv, self.hands[seat as usize].is_empty()) {
+                out[seat as usize] = cards;
+            }
+        }
+        out
+    }
+
     /// The place (1 to 4) a seat finished in, once it has.
     pub fn place(&self, seat: u8) -> Option<u8> {
         self.finish.iter().position(|&s| s == seat).map(|i| i as u8 + 1)
@@ -1105,6 +1117,16 @@ mod tests {
 
     fn combo(s: &str) -> Combo {
         classify(set(s)).unwrap_or_else(|| panic!("{s} is not a combination"))
+    }
+
+    #[test]
+    fn each_seat_s_last_play_is_what_it_went_out_with() {
+        let mut t = Table::new([set("3s 9s"), set("4h 4d 5c"), set("Kc"), set("6d 7d")], Some(0), Rules::BARE);
+        t.history = alloc::vec![(0, Move::Play(set("3s"))), (1, Move::Pass), (1, Move::Play(set("4h 4d"))), (2, Move::Play(set("Kc"))), (0, Move::Play(set("9s")))];
+        t.hands = [CardSet::EMPTY, set("5c"), CardSet::EMPTY, set("6d 7d")];
+        assert_eq!(t.out_with(), [set("9s"), CardSet::EMPTY, set("Kc"), CardSet::EMPTY]);
+        let fresh = Table::new([set("3s"), set("4h"), set("5c"), set("6d")], Some(0), Rules::BARE);
+        assert_eq!(fresh.out_with(), [CardSet::EMPTY; SEATS]);
     }
 
     #[test]

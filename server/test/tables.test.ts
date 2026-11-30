@@ -216,7 +216,7 @@ describe("private rooms", () => {
     expect(s.hand.mine).toBe(0);
     const seat = s.waiting;
     await playOut(host.table, [host]);
-    await advance(host.table, CLOCK.results + 1);
+    await advance(host.table, CLOCK.resultsPrivate + 1);
     const next = await late.latest();
     expect(next.phase).toBe("playing");
     expect(next.you).toBe(seat);
@@ -277,7 +277,7 @@ describe("reconnect", () => {
     await settle();
     await advance(a.table, CLOCK.seatHold + 1);
     await playOut(a.table, [a]);
-    await advance(a.table, CLOCK.results + 1);
+    await advance(a.table, CLOCK.resultsPrivate + 1);
     const s = await a.latest();
     // A private room keeps its host's setup: the seat is left empty, not filled with a bot.
     expect(s.seats[seatB].kind).toBe("empty");
@@ -437,12 +437,12 @@ describe("between hands", () => {
     // b's turns time out and b does not press PLAY AGAIN: still seated.
     await playOut(a.table, [a], { idle: [b] });
     a.send({ t: "again" });
-    await advance(a.table, CLOCK.results + 1);
+    await advance(a.table, CLOCK.resultsPrivate + 1);
     expect((await b.latest()).you).toBeGreaterThanOrEqual(0);
     // A second hand in a row without a move of their own: the seat goes.
     await playOut(a.table, [a], { idle: [b] });
     a.send({ t: "again" });
-    await advance(a.table, CLOCK.results + 1);
+    await advance(a.table, CLOCK.resultsPrivate + 1);
     expect((await b.latest()).you).toBe(-1);
     // Play again: b sits down (at a free seat) for the next hand.
     await playOut(a.table, [a]);
@@ -479,7 +479,7 @@ describe("between hands", () => {
     let gone: Player | null = null;
     for (let hand = 0; hand < 8 && !gone; hand++) {
       for (let i = 0; i < 200 && (await a.latest()).phase === "playing"; i++) await advance(a.table, 2_000);
-      await advance(a.table, CLOCK.results + 1);
+      await advance(a.table, CLOCK.resultsPrivate + 1);
       for (const p of [a, b]) if ((await p.latest()).you === -1) gone = p;
     }
     expect(gone).not.toBeNull();

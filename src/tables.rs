@@ -42,6 +42,11 @@ pub enum Status {
 
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 impl Status {
+    /// Not connected to the table now: anything sent is lost.
+    pub fn down(self) -> bool {
+        matches!(self, Status::Connecting | Status::Reconnecting | Status::Failed)
+    }
+
     pub fn from_code(c: i32) -> Status {
         match c {
             1 => Status::Joining,
@@ -352,6 +357,11 @@ pub struct ResultView {
     pub aborted: bool,
     /// Every seat's cards left, shown once the hand is over (empty for an aborted hand).
     pub hands: [CardSet; SEATS],
+    /// The play each seat went out with (empty for a seat that did not go out).
+    pub out_with: [CardSet; SEATS],
+    /// The hand's number and how many moves it took (0: not said).
+    pub n: u32,
+    pub plies: u32,
     /// The settlement piece by piece: places (or the payout mode's own
     /// payments), chops, left-overs; who was cóng or stuck; 1st's take
     /// doubled for going out on the 3 of spades.
@@ -488,6 +498,9 @@ impl TableView {
             instant: seat_of(f.int("result.instant.seat")),
             aborted: f.str("result.aborted").is_some(),
             hands: std::array::from_fn(|i| f.cards(&format!("result.hands.{i}"))),
+            out_with: std::array::from_fn(|i| f.cards(&format!("result.outWith.{i}"))),
+            n: f.int("result.n").unwrap_or(0).clamp(0, u32::MAX as i64) as u32,
+            plies: f.int("result.plies").unwrap_or(0).clamp(0, 10_000) as u32,
             places: std::array::from_fn(|i| f.int(&format!("result.breakdown.places.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
             chops: std::array::from_fn(|i| f.int(&format!("result.breakdown.chops.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
             leftovers: std::array::from_fn(|i| f.int(&format!("result.breakdown.leftovers.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
@@ -556,6 +569,12 @@ pub fn parse_reaction(text: &str) -> Option<(u8, u8)> {
 pub fn parse_refusal(text: &str) -> Option<String> {
     let f = Fields::parse(text);
     (f.str("t") == Some("refused")).then(|| f.str("reason").unwrap_or("").to_string())
+}
+
+/// A refusal that is no error to show: the table already did it, or it is
+/// not the moment (a second PLAY AGAIN, the same option sent again).
+pub fn harmless_refusal(reason: &str) -> bool {
+    matches!(reason, "already" | "not_now")
 }
 
 /// Preset reactions: their number (keep equal to REACTIONS in server/src/tables/config.ts).

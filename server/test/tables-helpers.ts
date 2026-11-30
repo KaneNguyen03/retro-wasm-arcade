@@ -178,3 +178,36 @@ export async function plainDeals(table: string): Promise<void> {
     };
   });
 }
+
+/** Sends a message and returns the refusal, or null; then moves the table's clock on by `skew` (a person's pace). */
+export async function refusal(p: Player, msg: unknown, opts: { skew?: number } = {}): Promise<string | null> {
+  const from = p.inbox.length;
+  p.send(msg);
+  await settle();
+  const skewBy = opts.skew ?? 2_500;
+  if (skewBy > 0) await skew(p.table, skewBy);
+  return p.inbox.slice(from).find((m) => m.t === "refused")?.reason ?? null;
+}
+
+/**
+ * A private practice room: the host and `guests` more people (seats 0, 1...),
+ * bots in the rest, deals without an outright win, and the table's clock
+ * held at the start of a 10-second socket window (it moves only by skew).
+ */
+export async function privateRoom(guests = 1): Promise<Player[]> {
+  const host = await Player.make();
+  await host.join("/v1/tables/rooms", { room: "beginner" });
+  await plainDeals(host.table);
+  await inside(host.table, (t: any) => {
+    t.env = { ...t.env, TABLE_STAKES: "off" };
+    const base = Math.ceil(t.now() / 10_000) * 10_000 + 1;
+    t.now = () => base + t.clockSkew;
+  });
+  const players = [host];
+  for (let i = 0; i < guests; i++) {
+    const p = await Player.make();
+    await p.join(`/v1/tables/rooms/${host.state.code}`);
+    players.push(p);
+  }
+  return players;
+}

@@ -716,7 +716,7 @@ impl Poker {
             if f.str("t") == Some("refused") {
                 n.sent = None;
                 // A tap that changes nothing (a second PLAY AGAIN) is not an error (Poker bug 12).
-                if f.str("reason") != Some("not_now") {
+                if !tables::harmless_refusal(f.str("reason").unwrap_or("")) {
                     n.status = tr(S::TlErrOther).into();
                 }
                 continue;
