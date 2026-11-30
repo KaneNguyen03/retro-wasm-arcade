@@ -270,15 +270,28 @@ strings! {
     TlNormal => "NORMAL", "VỪA";
     TlHard => "HARD", "CAO";
     TlRanking => "Hand ranking", "Xếp hạng ván";
-    TlChooseRoom => "Choose a room", "Chọn phòng chơi";
-    TlRoomBeginner => "Beginner room", "Phòng Tập Sự";
-    TlRoomStandard => "Standard room", "Phòng Thường";
-    TlRoomMasters => "Masters room", "Phòng Cao Cấp";
-    TlRoomOnline => "Online room", "Phòng Online";
-    TlOnlineSoon => "ONLINE SOON", "ONLINE SẮP RA MẮT";
+    TlRoomBeginner => "Beginner table", "Bàn tập";
+    TlRoomStandard => "Standard table", "Bàn thường";
+    TlRoomMasters => "Masters table", "Bàn cao thủ";
     TlOnlineSoonNote => "Online tables are coming soon", "Bàn chơi online sắp ra mắt";
-    TlPointsTimes => "points", "điểm";
-    TlPracticeNote => "Practice against bots: for fun, nothing is wagered", "Luyện tập với máy: chơi cho vui, không cá cược";
+    LbPick => "Pick a table", "Chọn bàn";
+    LbTlTagline => "Play all 13 cards first to win · 2s are highest", "Đánh hết 13 lá trước là thắng · Heo (2) lớn nhất";
+    LbPkTagline => "Make the best 5 cards to win · free practice chips", "Ghép 5 lá đẹp nhất để thắng · chip tập miễn phí";
+    LbFriends => "Play with friends", "Chơi với bạn bè";
+    LbFriendsBody => "Make a private room, send the link to friends.", "Tạo phòng riêng, gửi link cho bạn bè.";
+    LbFriendsBots => "Bots fill empty seats.", "Ghế trống có máy chơi thay.";
+    LbOffline => "Online play needs a connection", "Cần mạng để chơi trực tuyến";
+    LbCreate => "Create room", "Tạo phòng";
+    LbCode => "Enter code", "Nhập mã";
+    LbPractice => "Practice with bots", "Luyện với máy";
+    LbNoCoins => "Bots only: no coins", "Chơi với máy: không tính xu";
+    LbLast => "Last played", "Lần trước";
+    LbBots => "{} bots", "{} máy";
+    LbEasy => "Easy", "Dễ";
+    LbNormal => "Normal", "Vừa";
+    LbHard => "Hard", "Khó";
+    LbReward => "Reward points x{}", "Điểm thưởng x{}";
+    LbBlinds => "Blinds {}/{} · {} chips", "Mù {}/{} · {} chip";
     PkFold => "FOLD", "ÚP BÀI";
     PkCheck => "CHECK", "XEM";
     PkCall => "CALL", "THEO";
@@ -296,7 +309,6 @@ strings! {
     PkFolded => "Folded", "Đã úp";
     PkWhyWin => "You finished with more practice chips", "Bạn kết thúc với nhiều chip tập hơn";
     PkWhyLoss => "You finished with fewer chips than you started with", "Bạn kết thúc với ít chip hơn lúc đầu";
-    PkRules => "Best five cards from your two and the shared five", "Chọn năm bài tốt nhất từ bài riêng và bài chung";
     PkPractice => "Free practice chips, no coins", "Chip tập miễn phí, không tính xu";
     PkHalf => "HALF", "NỬA";
     PkPotSize => "POT", "TỔNG";
@@ -304,7 +316,6 @@ strings! {
     PkLeaveSure => "LEAVE?", "RỜI BÀN?";
     // Online tables (src/games/tien_len/online.rs).
     TlOnlineTitle => "Online tables", "Bàn chơi online";
-    TlOnlineOpen => "PLAY WITH FRIENDS", "CHƠI VỚI BẠN BÈ";
     TlOnlineNote => "Real players; bots fill empty seats", "Người thật chơi cùng; máy vào ghế trống";
     TlQuickJoin => "QUICK JOIN", "VÀO NHANH";
     TlCreateRoom => "CREATE ROOM", "TẠO PHÒNG";
@@ -435,7 +446,7 @@ strings! {
 }
 
 /// Writes `template` to `out` with each `{}` replaced by the next of `args`.
-pub fn fill(out: &mut String, template: &str, args: &[u32]) {
+pub fn fill<T: std::fmt::Display>(out: &mut String, template: &str, args: &[T]) {
     use std::fmt::Write;
     let mut parts = template.split("{}");
     if let Some(first) = parts.next() {

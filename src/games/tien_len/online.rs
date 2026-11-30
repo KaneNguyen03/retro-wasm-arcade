@@ -372,9 +372,15 @@ fn rules_after_tap(r: Rules, i: usize) -> Rules {
 }
 
 impl TienLen {
-    /// Opens the online lobby (from the room picker).
-    pub(super) fn enter_online(&mut self) {
-        self.online = Some(Online::new(Box::new(JsConn), self.room));
+    /// Opens the online lobby (from the room picker), asking for a room's
+    /// code at once when `code`.
+    pub(super) fn enter_online(&mut self, code: bool) {
+        let mut o = Online::new(Box::new(JsConn), self.room);
+        if code {
+            o.conn.enter_code(false);
+            o.screen = Screen::Joining;
+        }
+        self.online = Some(o);
         self.phase = Phase::Rooms;
         self.phase_age = 0.0;
         sound::play(Sfx::Select);

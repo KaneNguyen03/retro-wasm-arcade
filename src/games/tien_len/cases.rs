@@ -89,7 +89,7 @@ fn tl_f_03_the_last_play_on_the_pile_is_clear_of_the_sheet() {
 fn played_one_hand_in_room(room: usize) -> TienLen {
     let mut g = TienLen::new();
     g.reset();
-    tap(&mut g, room_rects(false)[room].center());
+    tap(&mut g, picker(false).rooms()[room].center());
     assert_eq!(g.room, room);
     after_deal(&mut g);
     play_out(&mut g, hinted);

@@ -3,6 +3,7 @@ use crate::cards_art::{self as deck, Look, PLAIN};
 use super::{ArcadeGame, Chrome, Input, Stat, Status, TouchControls};
 use crate::{
     art::{self, hex},
+    card_lobby as lobby,
     common::*,
     i18n::{tr, S},
     tables::{self, Conn, Fields, Join, JsConn},
@@ -24,6 +25,10 @@ const LAND: Vec2 = Vec2::new(940.0, 520.0);
 const NAMES: [&str; 6] = ["", "ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
 /// The online rooms, as the server names them.
 const ROOM_IDS: [&str; 3] = ["beginner", "standard", "masters"];
+const ROOM_KEY: &str = "pk.room";
+fn picker(portrait: bool) -> lobby::Picker {
+    lobby::Picker::new(if portrait { PORT } else { LAND }, 2, portrait)
+}
 /// Seconds a first tap of LEAVE during a hand waits for the second.
 const LEAVE_CONFIRM: f32 = 3.0;
 thread_local! { static START: std::cell::RefCell<Option<tables::Start>> = const { std::cell::RefCell::new(None) }; }
@@ -880,21 +885,12 @@ impl Poker {
             })
         };
         if self.screen == Screen::Rooms {
-            for (i, (a, s)) in [
-                (Action::Easy, S::TlRoomBeginner),
-                (Action::Normal, S::TlRoomStandard),
-                (Action::Online, S::TlOnlineTitle),
-            ]
-            .iter()
-            .enumerate()
-            {
-                add(
-                    *a,
-                    Rect::new(sz.x * 0.15, 150.0 + i as f32 * 86.0, sz.x * 0.7, 72.0),
-                    tr(*s).into(),
-                    *a != Action::Online || JsConn.available(),
-                );
-            }
+            let pk = picker(p);
+            let online = JsConn.available();
+            add(Action::Easy, pk.rooms()[0], String::new(), true);
+            add(Action::Normal, pk.rooms()[1], String::new(), true);
+            add(Action::Online, pk.create, String::new(), online);
+            add(Action::Code, pk.code, String::new(), online);
             return out;
         }
         if self.screen == Screen::Online {
@@ -1059,6 +1055,7 @@ impl Poker {
     fn click(&mut self, a: Action) {
         match a {
             Action::Easy | Action::Normal => {
+                store_set(ROOM_KEY, if a == Action::Easy { 1 } else { 2 });
                 self.run += 1;
                 let seed = crate::harness::param("seed")
                     .map_or_else(|| rnd_index(1_000_000) as u64, u64::from)
@@ -1090,6 +1087,9 @@ impl Poker {
             }
             Action::Room => self.room = (self.room + 1) % ROOM_IDS.len(),
             Action::Code => {
+                if self.screen == Screen::Rooms {
+                    self.click(Action::Online);
+                }
                 if let Some(n) = &mut self.net {
                     n.conn.enter_code(true);
                 }
@@ -1797,6 +1797,18 @@ impl ArcadeGame for Poker {
         // phone, so text is drawn 15% larger to stay at 13 px or more.
         TEXT_SCALE.with(|t| t.set(if self.portrait { 1.15 } else { 1.5 }));
         let sz = self.size();
+        if self.screen == Screen::Rooms {
+            let last = (store_get(ROOM_KEY) > 0).then(|| (store_get(ROOM_KEY) - 1) as usize);
+            let bots = [[lobby::Bot::Easy; 5], [lobby::Bot::Normal; 5]];
+            let specs: [lobby::RoomSpec; 2] = std::array::from_fn(|i| lobby::RoomSpec {
+                name: [S::TlRoomBeginner, S::TlRoomStandard][i],
+                bots: &bots[i],
+                level: i as u8 + 1,
+                reward: lobby::Reward::Blinds { small: self.blind() / 2, big: self.blind(), chips: STACK },
+            });
+            picker(self.portrait).draw(S::LbPkTagline, &specs, last, last, JsConn.available(), None);
+            return;
+        }
         if deck::classic() {
             let (c, rx, ry) = table_oval(self.portrait);
             deck::table(None, c, rx, ry, self.clock);
@@ -1805,15 +1817,7 @@ impl ArcadeGame for Poker {
             text("POKER", sz.x / 2.0, 38.0, 28.0, TEAL);
             text(tr(S::PkPractice), sz.x / 2.0, 64.0, 14.0, pal::WHITE);
         }
-        if self.screen == Screen::Rooms {
-            text(
-                tr(S::PkRules),
-                sz.x / 2.0,
-                112.0,
-                if self.portrait { 14.0 } else { 20.0 },
-                pal::WHITE,
-            );
-        } else if self.screen == Screen::Table {
+        if self.screen == Screen::Table {
             self.draw_table(sz);
         }
         if let Some(n) = &self.net {
@@ -1912,6 +1916,7 @@ impl ArcadeGame for Poker {
             (Screen::Table, Some(_)) => turn_line_y(self.portrait),
             (Screen::Table, None) if self.net.as_ref().is_some_and(|n| n.setup()) => setup_hint_y(self.portrait),
             (Screen::Table, None) => table_oval(self.portrait).0.y,
+            (Screen::Rooms, _) => picker(self.portrait).tagline_y,
             _ => 64.0,
         };
         out.push(("status", crate::card_ui::status_band(self.size(), y)));

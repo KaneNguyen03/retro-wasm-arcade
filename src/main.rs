@@ -6,6 +6,7 @@
 
 mod art;
 mod chat;
+mod card_lobby;
 mod card_ui;
 mod cards_art;
 mod common;
