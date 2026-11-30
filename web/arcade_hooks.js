@@ -15,6 +15,7 @@
 //   paused   pause panel is up
 //   moving   the shutter transition is running, input is ignored
 //   glow     the frame was drawn with the glow pass (src/post.rs)
+//   chrome   in a game, "table" for a card table (Chrome::Table), else "arcade"
 //   frameMs  time the last frame took, in ms
 //   at       performance.now() at the end of the last frame
 //   probe    in test runs (?seed=), the game's own state text, e.g. the
@@ -26,7 +27,8 @@
 //            "nickname"; with the settings sheet open "sound", "music",
 //            "glow", "motion", "lang_en", "lang_vi", "settings_close". In a
 //            game "field", "menu", "restart", "pause" (not while the results
-//            card is up), "status" (the status panel, when it has room), plus
+//            card is up), "status" (the status panel, when it has room; at a
+//            card table the game's own status line, inside the field), plus
 //            "stick" and "action" when the touch pad is shown; paused
 //            "resume", "lobby", "sound", "music"; on the results card
 //            "again", "lobby" and "reason" (the line saying why it ended)
@@ -61,6 +63,7 @@
     paused: false,
     moving: false,
     glow: false,
+    chrome: "arcade",
     frameMs: 0,
     at: 0,
     probe: "",
@@ -126,6 +129,7 @@
       state.paused = (flags & 1) !== 0;
       state.moving = (flags & 2) !== 0;
       state.glow = (flags & 4) !== 0;
+      state.chrome = (flags & 8) !== 0 ? "table" : "arcade";
       state.section = lobby.section;
       state.sheet = lobby.sheet;
       state.scroll = lobby.scroll;

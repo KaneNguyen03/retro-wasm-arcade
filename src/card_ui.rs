@@ -20,6 +20,12 @@ fn fit(s: &str, size: f32, room: f32) -> f32 {
     size.min(size * room / text_width(s, size).max(1.0)).max(12.0)
 }
 
+/// Where a table's status line sits, for the browser check: a band across
+/// a field `size` wide with its text's baseline at `y`.
+pub fn status_band(size: Vec2, y: f32) -> Rect {
+    Rect::new(16.0, (y - 26.0).max(0.0), size.x - 32.0, 36.0)
+}
+
 /// A panel: a shadow, an edge of `edge` and a dark glass face.
 pub fn panel(r: Rect, edge: Color, k: f32) {
     art::rrect(Rect::new(r.x, r.y + 5.0, r.w, r.h), 16.0, alpha(INK, 0.6 * k));

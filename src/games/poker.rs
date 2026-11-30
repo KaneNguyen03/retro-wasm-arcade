@@ -1,6 +1,6 @@
 //! Original neon Hold'em practice table, offline or in the shared online rooms.
 use crate::cards_art::{self as deck, Look, PLAIN};
-use super::{ArcadeGame, Input, Stat, Status, TouchControls};
+use super::{ArcadeGame, Chrome, Input, Stat, Status, TouchControls};
 use crate::{
     art::{self, hex},
     common::*,
@@ -1235,6 +1235,30 @@ fn by_rank(cards: CardSet) -> Vec<Card> {
     (0..13).flat_map(|r| cards.iter().filter(move |c| c.rank().ace_high() == r)).collect()
 }
 
+/// The board's card width, and the height of its middle.
+fn board_card(portrait: bool) -> (f32, f32) {
+    if portrait {
+        (58.0, 318.0)
+    } else {
+        (64.0, 214.0)
+    }
+}
+
+/// Baseline of the line under the board: whose turn, or how the hand ended.
+fn turn_line_y(portrait: bool) -> f32 {
+    let (bw, by) = board_card(portrait);
+    by + bw * 0.72 + if portrait { 26.0 } else { 22.0 }
+}
+
+/// Baseline of the hint under a private room's setup rows.
+fn setup_hint_y(portrait: bool) -> f32 {
+    if portrait {
+        588.0
+    } else {
+        400.0
+    }
+}
+
 /// The felt: centre and radii, per orientation.
 fn table_oval(portrait: bool) -> (Vec2, f32, f32) {
     if portrait {
@@ -1365,8 +1389,7 @@ impl Poker {
             return;
         };
         // The pot over the board, the board large in the middle.
-        let bw = if p { 58.0 } else { 64.0 };
-        let by = if p { 318.0 } else { 214.0 };
+        let (bw, by) = board_card(p);
         let pot = if v.over { v.contributed.iter().sum() } else { v.pot };
         label(format_args!("{} {pot}", tr(S::PkPot)), |s| text(s, sz.x / 2.0, by - 54.0, 17.0, AMBER));
         // Five fixed places: empty ones are outlined; a runout turns its
@@ -1458,7 +1481,7 @@ impl Poker {
         self.draw_chips(v, t);
         self.draw_deal(t);
         // Whose turn, or the end of the hand.
-        let line_y = if p { by + bw * 0.72 + 26.0 } else { by + bw * 0.72 + 22.0 };
+        let line_y = turn_line_y(p);
         let mut line = if v.over && !self.settled() {
             tr(S::PkAllIn).to_string()
         } else if let Some((w, gain)) = self.winner() {
@@ -1609,8 +1632,7 @@ impl Poker {
         panel(row, alpha(AMBER, 0.2));
         text(&practice_line(n), row.center().x, row.y + 36.0, 15.0, AMBER);
         let hint = tr(if n.players() >= 2 { S::TlSetupHint } else { S::TlNeedTwo });
-        let y = if self.portrait { 588.0 } else { 400.0 };
-        text(hint, sz.x / 2.0, y, 13.0, AMBER);
+        text(hint, sz.x / 2.0, setup_hint_y(self.portrait), 13.0, AMBER);
         if !n.code.is_empty() {
             text(&format!("{} {}", tr(S::TlRoomCode), n.code), sz.x / 2.0, 84.0, 13.0, TEAL);
         }
@@ -1767,14 +1789,7 @@ impl ArcadeGame for Poker {
         let sz = self.size();
         if deck::classic() {
             let (c, rx, ry) = table_oval(self.portrait);
-            deck::in_game();
-            deck::table(sz, c, rx, ry, self.clock);
-        } else {
-            art::vgrad(0.0, 0.0, sz.x, sz.y, INK, hex(0x142b42));
-            for i in 0..16 {
-                let x = art::hash(i) * sz.x;
-                art::rect(x, 50.0, 1.0, sz.y - 100.0, alpha(TEAL, 0.04));
-            }
+            deck::table(None, c, rx, ry, self.clock);
         }
         if self.screen != Screen::Table {
             text("POKER", sz.x / 2.0, 38.0, 28.0, TEAL);
@@ -1830,7 +1845,7 @@ impl ArcadeGame for Poker {
     fn preview(&self, t: f32, w: f32) {
         TEXT_SCALE.with(|s| s.set(1.0));
         if deck::classic() {
-            deck::table(vec2(w, 200.0), vec2(w / 2.0, 96.0), w * 0.45, 78.0, t);
+            deck::table(Some(vec2(w, 200.0)), vec2(w / 2.0, 96.0), w * 0.45, 78.0, t);
         } else {
             art::vgrad(0.0, 0.0, w, 200.0, INK, PANEL);
         }
@@ -1874,6 +1889,24 @@ impl ArcadeGame for Poker {
             }));
         }
     }
+    fn chrome(&self) -> Chrome {
+        Chrome::Table
+    }
+
+    fn glow(&self) -> bool {
+        deck::glow()
+    }
+
+    fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
+        let y = match (self.screen, &self.view) {
+            (Screen::Table, Some(_)) => turn_line_y(self.portrait),
+            (Screen::Table, None) if self.net.as_ref().is_some_and(|n| n.setup()) => setup_hint_y(self.portrait),
+            (Screen::Table, None) => table_oval(self.portrait).0.y,
+            _ => 64.0,
+        };
+        out.push(("status", crate::card_ui::status_band(self.size(), y)));
+    }
+
     fn probe(&self, out: &mut String) {
         let sz = self.size();
         let phase = match self.screen {

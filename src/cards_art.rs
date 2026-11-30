@@ -678,13 +678,17 @@ fn felt_colours() -> (Color, Color) {
     }
 }
 
-/// A card table filling `size`: the room, then an oval table centred at
-/// `c` with radii `rx` and `ry` (the felt; the rim goes round it).
-pub fn table(size: Vec2, c: Vec2, rx: f32, ry: f32, t: f32) {
+/// An oval table centred at `c` with radii `rx` and `ry` (the felt; the rim
+/// goes round it). `room`: the size of a scene to fill with the room first
+/// (a preview); `None` at a card table, which stands on the hub's
+/// background.
+pub fn table(room: Option<Vec2>, c: Vec2, rx: f32, ry: f32, t: f32) {
     if settings().neon {
-        return neon_table(size, c, rx, ry, t);
+        return neon_table(room, c, rx, ry, t);
     }
-    crate::art::vgrad(0.0, 0.0, size.x, size.y, ROOM_TOP, ROOM_BOTTOM);
+    if let Some(size) = room {
+        crate::art::vgrad(0.0, 0.0, size.x, size.y, ROOM_TOP, ROOM_BOTTOM);
+    }
     let oval = |grow: f32| Frame::stretched(c, 0.0, rx + grow, ry + grow);
     // Shadow under the table, then the wood rim, then the felt.
     oval(20.0).sub(0.0, 0.04, 0.0, 1.0, 1.0).disc(0.0, 0.0, 1.0, alpha(SHADOW, 0.55));
@@ -704,19 +708,18 @@ pub fn table(size: Vec2, c: Vec2, rx: f32, ry: f32, t: f32) {
     line.ring(0.0, 0.0, 1.0, 1.4 / (rx * 0.8), alpha(hex(0xf3e6b8), 0.13));
 }
 
-/// Call while a card game's screen is drawn: at a classic table only the
-/// brightest light glows, so the white cards do not bloom. (Not for the
-/// lobby's previews, which share the frame with the neon lobby.)
-pub fn in_game() {
-    if !settings().neon {
-        crate::post::soften();
-    }
+/// Whether a card table may glow: in the Neon look, once the player
+/// switched glow on; never in the Classic look.
+pub fn glow() -> bool {
+    settings().neon && crate::post::chosen()
 }
 
 /// The neon night table: dark felt, a neon rail and a slow ring of diamonds.
-fn neon_table(size: Vec2, c: Vec2, rx: f32, ry: f32, t: f32) {
+fn neon_table(room: Option<Vec2>, c: Vec2, rx: f32, ry: f32, t: f32) {
     use crate::art::WORLD;
-    crate::art::vgrad(0.0, 0.0, size.x, size.y, NEON_FELT_TOP, NEON_FELT_BOTTOM);
+    if let Some(size) = room {
+        crate::art::vgrad(0.0, 0.0, size.x, size.y, NEON_FELT_TOP, NEON_FELT_BOTTOM);
+    }
     WORLD.ellipse(c.x, c.y, rx + 6.0, ry + 6.0, alpha(NEON_RAIL, 0.16));
     WORLD.ellipse(c.x, c.y, rx, ry, mix(NEON_FELT_TOP, NEON_RAIL, 0.06));
     WORLD.ellipse(c.x, c.y, rx - 10.0, ry - 10.0, mix(NEON_FELT_TOP, NEON_INK, 0.25));

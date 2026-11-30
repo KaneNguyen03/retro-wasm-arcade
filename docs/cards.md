@@ -494,8 +494,9 @@ scores 0.
   the 4-colour deck (diamonds blue, clubs green). The back is a brass
   lattice and medallion, deep red on the green felt and navy on the red.
   The table is green or deep red felt in a wood rim; seats have a brass
-  frame and a name plate. At a classic table the glow pass keeps only
-  near-white light (`post::soften`), so cards do not bloom.
+  frame and a name plate. A classic table never runs the glow pass; it
+  stands on the hub's one background (`theme::BG`), with no room colour
+  round it.
 - **Neon**: the first dark glass cards and the night table.
 - **Settings**: Cards (Classic, Neon), Table (Green, Red), 4-colour deck;
   stored as `cards.neon`, `cards.red_felt`, `cards.four`. Test runs can pin

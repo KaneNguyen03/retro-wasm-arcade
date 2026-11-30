@@ -14,6 +14,7 @@
 //! pass. When frames are slow anyway (`AutoTune`), or the player switches it
 //! off (key G, remembered in localStorage), or the test hook `?glow=0` asks,
 //! the hub draws straight to the canvas as it did before this pass existed.
+//! Card tables hold it off unless the player chose it (`begin`, `chosen`).
 
 use crate::common::{store_get, store_set};
 use macroquad::miniquad::{ShaderSource, UniformType};
@@ -22,9 +23,6 @@ use std::cell::RefCell;
 
 /// Brightness (of the brightest channel) above which a pixel glows.
 const THRESHOLD: f32 = 0.55;
-/// The threshold while a classic card table is up (`soften`): white cards
-/// stay crisp, only the brightest highlights glow.
-const SOFT_THRESHOLD: f32 = 0.97;
 /// How much of the blurred light is added back.
 const STRENGTH: f32 = 1.15;
 /// How dark the corners get, 0 to 1.
@@ -34,8 +32,10 @@ const DOWNSCALE: u32 = 4;
 /// Blur passes (each one across and one down).
 const BLUR_ROUNDS: usize = 2;
 
-/// localStorage key: 1 when the player switched glow off with G.
-const OFF_KEY: &str = "fx.glow_off";
+/// localStorage key: 0 never set, 1 the player switched glow off, 2 on.
+const GLOW_KEY: &str = "fx.glow";
+/// The key it replaces: 1 when the player switched glow off.
+const OLD_OFF_KEY: &str = "fx.glow_off";
 
 const VERTEX: &str = r#"#version 100
 attribute vec3 position;
@@ -191,10 +191,12 @@ struct Post {
     targets: Option<Targets>,
     /// Whether this frame is being drawn into the scene target.
     active: bool,
+    /// Whether the player (or `?glow=1`) asked for glow, as opposed to
+    /// glow by default.
+    chosen: bool,
 }
 
 thread_local! {
-    static SOFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static POST: RefCell<Option<Post>> = const { RefCell::new(None) };
     static TARGET: RefCell<Option<RenderTarget>> = const { RefCell::new(None) };
 }
@@ -202,12 +204,14 @@ thread_local! {
 /// Loads the shaders. `forced` is the `?glow=` test hook: `Some(true)` keeps
 /// glow on whatever the frame rate, `Some(false)` switches it off.
 pub fn init(forced: Option<bool>) {
+    let stored = store_get(GLOW_KEY);
     let mode = match forced {
         Some(true) => Mode::Forced,
         Some(false) => Mode::Off,
-        None if store_get(OFF_KEY) == 1 => Mode::Off,
+        None if stored == 1 || (stored == 0 && store_get(OLD_OFF_KEY) == 1) => Mode::Off,
         None => Mode::Auto,
     };
+    let chosen = mode == Mode::Forced || (forced.is_none() && stored == 2);
     let bright = material(BRIGHT, &[("Texel", UniformType::Float2), ("Threshold", UniformType::Float1)], &[]);
     let blur = material(BLUR, &[("Step", UniformType::Float2)], &[]);
     let composite = material(
@@ -224,6 +228,7 @@ pub fn init(forced: Option<bool>) {
             composite,
             targets: None,
             active: false,
+            chosen,
         }),
         // A GPU that rejects the shaders simply gets no glow.
         _ => None,
@@ -245,7 +250,8 @@ pub fn toggle() {
                 Mode::Off | Mode::TooSlow => Mode::Auto,
             };
             post.tune = AutoTune::default();
-            store_set(OFF_KEY, (post.mode == Mode::Off) as i32);
+            post.chosen = post.mode != Mode::Off;
+            store_set(GLOW_KEY, if post.chosen { 2 } else { 1 });
         }
     });
 }
@@ -256,16 +262,23 @@ pub fn target() -> Option<RenderTarget> {
     TARGET.with(|t| t.borrow().clone())
 }
 
+/// Whether the player switched glow on (or `?glow=1` pins it), rather than
+/// leaving it at its default.
+pub fn chosen() -> bool {
+    POST.with(|p| p.borrow().as_ref().is_some_and(|p| p.chosen))
+}
+
 /// Starts a frame: picks the canvas or the scene target. `real_dt` is the
-/// real duration of the last frame, for the frame-rate watch.
-pub fn begin(real_dt: f32) {
+/// real duration of the last frame, for the frame-rate watch; `hold` keeps
+/// this frame without glow whatever the mode.
+pub fn begin(real_dt: f32, hold: bool) {
     POST.with(|p| {
         let mut p = p.borrow_mut();
         let Some(post) = p.as_mut() else { return };
         if post.mode == Mode::Auto && post.active && post.tune.too_slow(real_dt) {
             post.mode = Mode::TooSlow;
         }
-        post.active = matches!(post.mode, Mode::Auto | Mode::Forced);
+        post.active = !hold && matches!(post.mode, Mode::Auto | Mode::Forced);
         if !post.active {
             // Free the targets' memory; they are rebuilt if glow comes back.
             post.targets = None;
@@ -319,15 +332,8 @@ fn pass(src: &Texture2D, dst: Option<&RenderTarget>, material: &Material) {
     gl_use_default_material();
 }
 
-/// Asks for a softer glow this frame: only near-white light blooms. A
-/// screen of white playing cards calls it while it draws.
-pub fn soften() {
-    SOFT.with(|s| s.set(true));
-}
-
 /// Ends a frame: blooms the scene onto the canvas, when glow is on.
 pub fn end() {
-    let soft = SOFT.with(|s| s.replace(false));
     POST.with(|p| {
         let p = p.borrow();
         let Some(post) = p.as_ref() else { return };
@@ -341,7 +347,7 @@ pub fn end() {
         let quarter = vec2(t.a.texture.width(), t.a.texture.height());
 
         post.bright.set_uniform("Texel", vec2(1.0 / w as f32, 1.0 / h as f32));
-        post.bright.set_uniform("Threshold", if soft { SOFT_THRESHOLD } else { THRESHOLD });
+        post.bright.set_uniform("Threshold", THRESHOLD);
         pass(&t.scene.texture, Some(&t.a), &post.bright);
         for _ in 0..BLUR_ROUNDS {
             post.blur.set_uniform("Step", vec2(1.0 / quarter.x, 0.0));

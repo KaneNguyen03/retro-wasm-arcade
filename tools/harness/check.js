@@ -185,6 +185,10 @@ function overlaps(a, b) {
   return a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
 }
 
+function inside(a, b) {
+  return a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.w <= b.x + b.w + 0.5 && a.y + a.h <= b.y + b.h + 0.5;
+}
+
 // Runs every check for one viewport and returns its records.
 async function runViewport(browser, baseUrl, viewport, index, opts) {
   const records = [];
@@ -415,9 +419,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.reveal("glow", 6);
     await d.press("glow", 2);
     st = await d.state();
-    const glowOff = await stored("fx.glow_off");
+    const glowOff = await stored("fx.glow");
     await d.press("glow", 2);
-    check("the glow switch is stored", glowOff === "1" && (await stored("fx.glow_off")) === "0", `stored ${glowOff}`);
+    const glowOn = await stored("fx.glow");
+    check("the glow switch is stored", glowOff === "1" && glowOn === "2", `stored ${glowOff} then ${glowOn}`);
     await d.reveal("cards_neon", 8);
     await d.press("cards_neon", 2);
     check("neon card style is persisted", (await stored("cards.neon")) === "1");
@@ -685,14 +690,21 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
       check("field is not blank", field && !isBlank(m), `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges`);
       // Phones show the status (lives, time, goal) large, beside or under
-      // the field; the other sizes do when there is room.
-      const panel = (await d.state()).targets.status;
-      if (viewport.name.startsWith("phone")) {
+      // the field; the other sizes do when there is room. A card table
+      // (chrome "table") has no panel: its status line is in the field.
+      const shown = await d.state();
+      const panel = shown.targets.status;
+      const table = shown.chrome === "table";
+      if (table) {
+        check("the table's status line is shown", Boolean(panel), "no status target from the game's targets()");
+      } else if (viewport.name.startsWith("phone")) {
         check("the status panel is shown", Boolean(panel), "no status target: the status is only in the HUD line");
       } else if (!panel) {
         note("no room for the status panel at this size: the status is in the HUD line");
       }
-      if (panel && field) {
+      if (panel && field && table) {
+        check("the table's status line is inside the field", inside(panel, field), JSON.stringify({ panel, field }));
+      } else if (panel && field) {
         check("the status panel is clear of the field", !overlaps(panel, field), JSON.stringify({ panel, field }));
       }
       rec.frameMs = await d.frameTime(8);
