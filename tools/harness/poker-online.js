@@ -40,11 +40,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const b = await open({name:"phone-portrait",width:390,height:844,dpr:2,touch:true});
     const query = {seed:1,step:33,glow:1,api:api.url};
     await a.d.open(site.url,{...query,game:"poker"});
-    await until(a,v=>v.phase==="rooms"); await click(a,"Online");
-    await until(a,v=>v.phase==="online");
-    // A room of four seats: it opens with three bots.
-    for(let i=0;i<2;i++) await click(a,"Fewer");
-    await click(a,"Create"); await nameFirst(a,"Lan"); await until(a,v=>v.tablePhase==="waiting");
+    await until(a,v=>v.phase==="rooms"); await click(a,"Create"); await nameFirst(a,"Lan"); await until(a,v=>v.tablePhase==="waiting");
     const link = await a.page.evaluate(()=>window.arcadeTables.link());
     const url = new URL(link);
     check("Poker room link selects Poker",url.searchParams.get("g")==="poker");
@@ -52,8 +48,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await nameFirst(b,"Bảo"); await until(b,v=>v.tablePhase==="waiting");
     // The friend took a bot's seat; the host takes the other two bots away
     // and adds one back: three at the table, one seat empty.
-    let va = await until(a,v=>v.levels&&v.levels.length===4&&v.levels.filter(l=>l===-1).length===2);
-    check("a Poker room opens with bots; the friend takes one's seat",JSON.stringify(va.levels)==="[-1,-1,0,1]",JSON.stringify(va.levels));
+    let va = await until(a,v=>v.levels&&v.levels.length===6&&v.levels.filter(l=>l===-1).length===2);
+    check("a Poker room opens with bots; the friend takes one's seat",va.levels[0]===-1&&va.levels[1]===-1&&va.levels.slice(2).every(l=>l>=0),JSON.stringify(va.levels));
+    await click(a,"SeatOff(4)"); await until(a,v=>v.levels[4]===-2);
+    await click(a,"SeatOff(5)"); await until(a,v=>v.levels[5]===-2);
     await click(a,"SeatOff(2)"); await until(a,v=>v.levels[2]===-2);
     await click(a,"SeatOff(3)"); await until(a,v=>v.levels[3]===-2);
     va = await probe(a);
@@ -64,7 +62,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await click(a,"ChipsMore"); await until(a,v=>v.chips===2000);
     const vb1 = await until(b,v=>v.chips===2000&&v.blind===20);
     check("the host's practice chips reach the friend (2000, blinds 10/20)",vb1.chips===2000&&!vb1.buttons.ChipsMore,JSON.stringify([vb1.chips,vb1.blind]));
-    check("the host's setup reaches the friend: one Easy bot, one empty seat",JSON.stringify(vb0.levels)==="[-1,-1,-2,0]"&&!Object.keys(vb0.buttons).some(k=>k.startsWith("Seat")),JSON.stringify(vb0.levels));
+    check("the host's setup reaches the friend: one Easy bot, three empty seats",JSON.stringify(vb0.levels)==="[-1,-1,-2,0,-2,-2]"&&!Object.keys(vb0.buttons).some(k=>k.startsWith("Seat")),JSON.stringify(vb0.levels));
     await a.d.frames(6); await b.d.frames(6);
     await shot(a,"waiting"); await shot(b,"waiting");
     const cb=(await until(b,v=>v.chat&&v.chat.mode==="on")).chatButtons;
@@ -130,9 +128,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     // A host on a phone: a six-seat room, the seat setup.
     const c = await open({name:"phone-portrait",width:390,height:844,dpr:2,touch:true});
     await c.d.open(site.url,{...query,game:"poker"});
-    await until(c,v=>v.phase==="rooms"); await click(c,"Online");
-    await until(c,v=>v.phase==="online");
-    await click(c,"Create"); await nameFirst(c); await until(c,v=>v.tablePhase==="waiting"&&v.levels&&v.levels.length===6);
+    await until(c,v=>v.phase==="rooms"); await click(c,"Create"); await nameFirst(c); await until(c,v=>v.tablePhase==="waiting"&&v.levels&&v.levels.length===6);
     await click(c,"SeatOff(2)"); await until(c,v=>v.levels[2]===-2);
     await c.d.frames(6);
     await shot(c,"host-setup");

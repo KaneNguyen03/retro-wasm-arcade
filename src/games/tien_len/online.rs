@@ -1260,7 +1260,7 @@ impl TienLen {
                 Note::NothingBeats => S::TlNothingBeats,
                 Note::KeepCards => S::TlKeepCards,
                 Note::PlayedForYou => S::TlPlayedForYou,
-                Note::OnlineSoon => S::TlOnlineSoonNote,
+                Note::OnlineSoon => S::LbOffline,
                 Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
                 Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
                 Note::Refused(Refusal::MustInclude(_)) => S::TlStartLow,

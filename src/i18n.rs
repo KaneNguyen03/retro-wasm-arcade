@@ -273,10 +273,13 @@ strings! {
     TlRoomBeginner => "Beginner table", "Bàn tập";
     TlRoomStandard => "Standard table", "Bàn thường";
     TlRoomMasters => "Masters table", "Bàn cao thủ";
-    TlOnlineSoonNote => "Online tables are coming soon", "Bàn chơi online sắp ra mắt";
     LbPick => "Pick a table", "Chọn bàn";
     LbTlTagline => "Play all 13 cards first to win · 2s are highest", "Đánh hết 13 lá trước là thắng · Heo (2) lớn nhất";
-    LbPkTagline => "Make the best 5 cards to win · free practice chips", "Ghép 5 lá đẹp nhất để thắng · chip tập miễn phí";
+    LbPkLine => "Free practice chips · no coins", "Chip tập miễn phí · không tính xu";
+    LbPkPractice => "Practice with bots", "Chơi thử với máy";
+    LbPkPracticeLine => "5 bots · Blinds 10/20 · 1,000 chips", "5 máy · Mù 10/20 · 1.000 chip";
+    LbQuick => "Quick table", "Vào bàn nhanh";
+    LbQuickLine => "Real players + bots · practice chips", "Người thật + máy · chip tập";
     LbFriends => "Play with friends", "Chơi với bạn bè";
     LbFriendsBody => "Make a private room, send the link to friends.", "Tạo phòng riêng, gửi link cho bạn bè.";
     LbFriendsBots => "Bots fill empty seats.", "Ghế trống có máy chơi thay.";
@@ -291,7 +294,6 @@ strings! {
     LbNormal => "Normal", "Vừa";
     LbHard => "Hard", "Khó";
     LbReward => "Reward points x{}", "Điểm thưởng x{}";
-    LbBlinds => "Blinds {}/{} · {} chips", "Mù {}/{} · {} chip";
     PkFold => "FOLD", "ÚP BÀI";
     PkCheck => "CHECK", "XEM";
     PkCall => "CALL", "THEO";
@@ -446,7 +448,7 @@ strings! {
 }
 
 /// Writes `template` to `out` with each `{}` replaced by the next of `args`.
-pub fn fill<T: std::fmt::Display>(out: &mut String, template: &str, args: &[T]) {
+pub fn fill(out: &mut String, template: &str, args: &[u32]) {
     use std::fmt::Write;
     let mut parts = template.split("{}");
     if let Some(first) = parts.next() {

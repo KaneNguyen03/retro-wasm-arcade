@@ -70,6 +70,10 @@ fn picker(portrait: bool) -> Picker {
     Picker::new(geo(portrait).size, ROOMS.len(), portrait)
 }
 
+fn saved_room(saved: i32, legacy: i32) -> usize {
+    (if saved > 0 { saved - 1 } else { legacy }).clamp(0, ROOMS.len() as i32 - 1) as usize
+}
+
 fn room_bots(room: &Room) -> [lobby::Bot; SEATS - 1] {
     std::array::from_fn(|i| match room.levels[i + 1] {
         Level::Easy => lobby::Bot::Easy,
@@ -338,11 +342,14 @@ impl Default for TienLen {
 
 impl TienLen {
     pub fn new() -> Self {
+        let saved = store_get(ROOM_KEY);
+        let legacy = if saved > 0 { 0 } else { store_get("tien_len.room") };
+        let room = saved_room(saved, legacy);
         let mut g = TienLen {
             portrait: false,
             table: Table::new([CardSet::EMPTY; SEATS], Some(0), Rules::BARE),
             rng: Rng::new(0),
-            room: store_get(ROOM_KEY).saturating_sub(1).clamp(0, ROOMS.len() as i32 - 1) as usize,
+            room,
             runs: 0,
             phase: Phase::Rooms,
             selected: CardSet::EMPTY,
@@ -1447,7 +1454,7 @@ impl TienLen {
                 Note::PickFirst => S::TlPickFirst,
                 Note::NothingBeats => S::TlNothingBeats,
                 Note::KeepCards => S::TlKeepCards,
-                Note::OnlineSoon => S::TlOnlineSoonNote,
+                Note::OnlineSoon => S::LbOffline,
                 Note::PlayedForYou => S::TlPlayedForYou,
                 Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
                 Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
@@ -1512,11 +1519,11 @@ impl TienLen {
             name: ROOMS[i].name,
             bots: &bots[i],
             level: i as u8 + 1,
-            reward: lobby::Reward::Points(ROOMS[i].mult),
+            mult: ROOMS[i].mult,
         });
         let last = (store_get(ROOM_KEY) > 0).then(|| (store_get(ROOM_KEY) - 1) as usize);
         let note = match self.note {
-            Some((Note::OnlineSoon, age)) if age < 2.6 => Some((tr(S::TlOnlineSoonNote), true)),
+            Some((Note::OnlineSoon, age)) if age < 2.6 => Some((tr(S::LbOffline), true)),
             _ => None,
         };
         picker(self.portrait).draw(S::LbTlTagline, &specs, Some(self.room), last, online::available(), note);
@@ -1865,6 +1872,9 @@ impl ArcadeGame for TienLen {
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
         let g = self.geo();
+        if self.online.is_none() && self.phase == Phase::Rooms {
+            picker(self.portrait).register(out);
+        }
         let y = match (self.online.is_some(), self.phase) {
             (true, _) => self.online_status_y(),
             (false, Phase::Rooms) => picker(self.portrait).tagline_y,
@@ -2615,6 +2625,14 @@ mod tests {
             assert!(p.targets().all(|r| !r.contains(size / 2.0)), "the middle is between cards");
             assert!(p.targets().all(|r| r.x >= 0.0 && r.right() <= size.x && r.bottom() <= size.y - 40.0));
         }
+    }
+
+    #[test]
+    fn saved_room_migrates_and_bounds_old_and_new_values() {
+        assert_eq!(saved_room(0, 2), 2);
+        assert_eq!(saved_room(2, 2), 1);
+        assert_eq!(saved_room(i32::MIN, i32::MIN), 0);
+        assert_eq!(saved_room(i32::MAX, 0), 2);
     }
 
     #[test]

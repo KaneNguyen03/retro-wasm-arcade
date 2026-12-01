@@ -18,15 +18,6 @@ pub enum Bot {
     Hard,
 }
 
-/// What a practice room plays for.
-#[derive(Clone, Copy, Debug)]
-pub enum Reward {
-    /// Reward points multiplied by this.
-    Points(u32),
-    /// Practice chips: the blinds and the stack each player starts with.
-    Blinds { small: u32, big: u32, chips: u32 },
-}
-
 /// A practice room as its card shows it.
 #[derive(Clone, Copy, Debug)]
 pub struct RoomSpec<'a> {
@@ -35,15 +26,16 @@ pub struct RoomSpec<'a> {
     pub bots: &'a [Bot],
     /// How hard the room is, 1 to 3 (the level dots).
     pub level: u8,
-    pub reward: Reward,
+    /// Reward points multiplied by this.
+    pub mult: u32,
 }
 
 /// The most room cards a picker has.
 pub const MAX_ROOMS: usize = 3;
 const GAP: f32 = 10.0;
-const ROOM_H: f32 = 92.0;
-const TALL_ROOM_H: f32 = 160.0;
-const BUTTON_H: f32 = 60.0;
+const ROOM_H: f32 = 110.0;
+const TALL_ROOM_H: f32 = 178.0;
+const BUTTON_H: f32 = 82.0;
 
 /// Where the picker's parts sit in a field.
 #[derive(Clone, Copy, Debug)]
@@ -80,13 +72,14 @@ impl Picker {
         }
     }
 
+    #[inline(never)]
     fn at(size: Vec2, n: usize, portrait: bool, dy: f32) -> Picker {
         let n = n.clamp(1, MAX_ROOMS);
         let m = if portrait { 20.0 } else { 30.0 };
         let w = size.x - 2.0 * m;
         let (friends, create, code, rooms);
         if portrait {
-            friends = Rect::new(m, dy + 80.0, w, 162.0);
+            friends = Rect::new(m, dy + 80.0, w, 102.0 + BUTTON_H);
             let bw = (w - 40.0) / 2.0;
             let by = friends.bottom() - 14.0 - BUTTON_H;
             create = Rect::new(m + 16.0, by, bw, BUTTON_H);
@@ -94,7 +87,7 @@ impl Picker {
             let top = friends.bottom() + 44.0;
             rooms = std::array::from_fn(|i| Rect::new(m, top + i as f32 * (ROOM_H + GAP), w, ROOM_H));
         } else {
-            friends = Rect::new(m, dy + 84.0, w, 100.0);
+            friends = Rect::new(m, dy + 84.0, w, BUTTON_H + 40.0);
             let by = friends.y + 20.0;
             code = Rect::new(friends.right() - 186.0, by, 170.0, BUTTON_H);
             create = Rect::new(code.x - 212.0, by, 200.0, BUTTON_H);
@@ -124,6 +117,14 @@ impl Picker {
     /// Everything a tap picks: the room cards and the friends card's buttons.
     pub fn targets(&self) -> impl Iterator<Item = Rect> + '_ {
         self.rooms().iter().copied().chain([self.create, self.code])
+    }
+
+    /// Registers all picker controls in field units for touch-target checks.
+    pub fn register(&self, out: &mut Vec<(&'static str, Rect)>) {
+        for (name, r) in ["room0", "room1", "room2"].into_iter().zip(self.rooms()) {
+            out.push((name, *r));
+        }
+        out.extend([("create", self.create), ("code", self.code)]);
     }
 
     /// The room card under `p`, if any.
@@ -161,8 +162,25 @@ pub fn pal() -> &'static Palette {
 fn say(s: &str, x: f32, y: f32, dp: f32, room: f32, c: Color, align: f32) -> f32 {
     let k = 1.0 / view_scale().max(0.1);
     let size = table_ui::fit(s, dp * k, room).max(13.0 * k);
-    let w = width(s, size);
-    table_ui::put(s, x + (0.5 - align) * w, y, size, c);
+    let mut w = width(s, size);
+    if w <= room {
+        table_ui::put(s, x + (0.5 - align) * w, y, size, c);
+        return w;
+    }
+    let mut cut = String::with_capacity(s.len());
+    for ch in s.chars() {
+        cut.push(ch);
+        cut.push('…');
+        if width(&cut, size) > room {
+            cut.pop();
+            cut.pop();
+            break;
+        }
+        cut.pop();
+    }
+    cut.push('…');
+    w = width(&cut, size);
+    table_ui::put(&cut, x + (0.5 - align) * w, y, size, c);
     w
 }
 
@@ -187,21 +205,7 @@ fn who(spec: &RoomSpec) -> String {
     out
 }
 
-fn grouped(n: u32) -> String {
-    match n {
-        0..1000 => n.to_string(),
-        _ => format!("{}{}{:03}", n / 1000, if i18n::lang() == i18n::Lang::Vi { '.' } else { ',' }, n % 1000),
-    }
-}
 
-fn reward(r: Reward) -> String {
-    let mut out = String::new();
-    match r {
-        Reward::Points(n) => i18n::fill(&mut out, tr(S::LbReward), &[n]),
-        Reward::Blinds { small, big, chips } => i18n::fill(&mut out, tr(S::LbBlinds), &[grouped(small), grouped(big), grouped(chips)]),
-    }
-    out
-}
 
 /// One practice room: who you play (the bots' heads and levels), how hard
 /// (the dots), what for, and a play disc. One tap deals.
@@ -211,7 +215,7 @@ pub fn room_card(p: &Palette, r: Rect, spec: &RoomSpec, focus: bool, last: bool)
     let tall = r.h >= TALL_ROOM_H;
     let top = r.y + ((r.h - 54.0 - 59.0 * k) / 2.0).max(8.0);
     let row = if tall { top + 19.0 } else { r.center().y };
-    let heads = spec.bots.len().clamp(1, 3);
+    let heads = if tall || k < 1.5 { spec.bots.len().clamp(1, 3) } else { 0 };
     for i in 0..heads {
         let c = vec2(r.x + 30.0 + i as f32 * 26.0, row);
         art::disc(c, 19.0, p.s1);
@@ -222,7 +226,8 @@ pub fn room_card(p: &Palette, r: Rect, spec: &RoomSpec, focus: bool, last: bool)
     let (x, room, y) = if tall {
         (r.x + 18.0, r.w - 36.0, top + 54.0 + 14.0 * k)
     } else {
-        (r.x + 30.0 + heads as f32 * 26.0, play.x - 36.0 - (r.x + 30.0 + heads as f32 * 26.0), r.center().y - 15.0 * k)
+        let x = if heads == 0 { r.x + 20.0 } else { r.x + 30.0 + heads as f32 * 26.0 };
+        (x, play.x - 30.0 - x, r.center().y - 15.0 * k)
     };
     let nw = say(tr(spec.name), x, y, ty::HEAD, room, p.text_hi, 0.0);
     if last {
@@ -236,7 +241,7 @@ pub fn room_card(p: &Palette, r: Rect, spec: &RoomSpec, focus: bool, last: bool)
         }
     }
     say(&who(spec), x, y + 22.0 * k, ty::LABEL, room, p.text_mid, 0.0);
-    say(&reward(spec.reward), x, y + 41.0 * k, ty::CAPTION, room, p.text_low, 0.0);
+    say(&i18n::filled(S::LbReward, &[spec.mult]), x, y + 41.0 * k, ty::CAPTION, room, p.text_low, 0.0);
     for d in 0..3u8 {
         let at = if tall { vec2(play.x - 66.0, row) } else { vec2(r.right() - 50.0, r.y + 16.0) };
         art::disc(at + vec2(d as f32 * 12.0, 0.0), 4.0, if d < spec.level { p.accent } else { p.s3 });
@@ -257,6 +262,27 @@ fn button(p: &Palette, r: Rect, label: &str, primary: bool, enabled: bool) {
     art::rrect(r, 14.0, fill);
     let k = 1.0 / view_scale().max(0.1);
     say(label, r.center().x, r.center().y + ty::BODY * k * 0.36, ty::BODY, r.w - 16.0, ink, 0.5);
+}
+
+/// A screen's title and one quiet line under it, centred on `cx`.
+pub fn header(p: &Palette, cx: f32, y: f32, title: &str, line: &str, w: f32) {
+    say(title, cx, y, ty::TITLE, w, p.text_hi, 0.5);
+    say(line, cx, y + 26.0, ty::META, w, p.text_mid, 0.5);
+}
+
+/// A secondary action as a whole tappable row: a title, a quiet line under
+/// it and a play disc. Grey while it cannot be used; `focus` draws the
+/// accent edge (what Space or Enter does).
+pub fn action_row(p: &Palette, r: Rect, title: &str, line: &str, enabled: bool, focus: bool) {
+    let k = 1.0 / view_scale().max(0.1);
+    tile(r, if focus { 1.5 } else { 1.0 }, if focus { p.accent } else { p.line }, p.s1);
+    let disc = vec2(r.right() - 34.0, r.center().y);
+    let room = disc.x - 30.0 - (r.x + 20.0);
+    let y = r.center().y - 4.0 * k;
+    say(title, r.x + 20.0, y, ty::BODY, room, if enabled { p.text_hi } else { p.text_off }, 0.0);
+    say(line, r.x + 20.0, y + 20.0 * k, ty::META, room, if enabled { p.text_mid } else { p.text_off }, 0.0);
+    art::disc(disc, 20.0, if enabled { p.accent } else { p.s2 });
+    Frame::at(disc).tri((-5.0, -8.0), (-5.0, 8.0), (9.0, 0.0), if enabled { p.accent_ink } else { p.text_off });
 }
 
 /// The way to play with friends: make a private room or enter a code.
@@ -290,8 +316,7 @@ pub fn friends_card(p: &Palette, r: Rect, create: Rect, code: Rect, online: bool
 mod tests {
     use super::*;
 
-    const FIELDS: [(Vec2, bool); 4] =
-        [(Vec2::new(420.0, 860.0), true), (Vec2::new(1000.0, 520.0), false), (Vec2::new(420.0, 760.0), true), (Vec2::new(940.0, 520.0), false)];
+    const FIELDS: [(Vec2, bool); 2] = [(Vec2::new(420.0, 860.0), true), (Vec2::new(1000.0, 520.0), false)];
 
     #[test]
     fn the_picker_fits_and_keeps_the_middle_clear() {
@@ -317,18 +342,26 @@ mod tests {
     }
 
     #[test]
+    fn picker_targets_are_at_least_44_css_pixels() {
+        for (size, portrait) in FIELDS {
+            for k in [0.56, 0.584, 0.62, 0.88] {
+                for r in Picker::new(size, 3, portrait).targets() {
+                    assert!(r.w * k >= 44.0 && r.h * k >= 44.0, "{size} {k}: {r:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn room_lines_say_who_and_what_for() {
         use Bot::*;
-        let mixed = RoomSpec { name: S::TlRoomBeginner, bots: &[Easy, Normal, Easy], level: 1, reward: Reward::Points(3) };
-        let same = RoomSpec { name: S::TlRoomStandard, bots: &[Normal; 5], level: 2, reward: Reward::Blinds { small: 10, big: 20, chips: 1000 } };
+        let mixed = RoomSpec { name: S::TlRoomBeginner, bots: &[Easy, Normal, Easy], level: 1, mult: 3 };
+        let same = RoomSpec { name: S::TlRoomStandard, bots: &[Normal; 5], level: 2, mult: 1 };
         crate::i18n::set_lang(crate::i18n::Lang::Vi);
         assert_eq!(who(&mixed), "3 máy · Dễ, Vừa, Dễ");
         assert_eq!(who(&same), "5 máy · Vừa");
-        assert_eq!(reward(mixed.reward), "Điểm thưởng x3");
-        assert_eq!(reward(same.reward), "Mù 10/20 · 1.000 chip");
+        assert_eq!(i18n::filled(S::LbReward, &[mixed.mult]), "Điểm thưởng x3");
         crate::i18n::set_lang(crate::i18n::Lang::En);
         assert_eq!(who(&mixed), "3 bots · Easy, Normal, Easy");
-        assert_eq!(reward(same.reward), "Blinds 10/20 · 1,000 chips");
-        assert_eq!(grouped(20_050), "20,050");
     }
 }

@@ -23,11 +23,58 @@ const AMBER: Color = hex(0xffc475);
 const PORT: Vec2 = Vec2::new(420.0, 760.0);
 const LAND: Vec2 = Vec2::new(940.0, 520.0);
 const NAMES: [&str; 6] = ["", "ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
-/// The online rooms, as the server names them.
-const ROOM_IDS: [&str; 3] = ["beginner", "standard", "masters"];
-const ROOM_KEY: &str = "pk.room";
-fn picker(portrait: bool) -> lobby::Picker {
-    lobby::Picker::new(if portrait { PORT } else { LAND }, 2, portrait)
+/// The online room every entry action uses, as the server names it.
+const ROOM_ID: &str = "beginner";
+/// Seats of a new private room; the host takes bots off in the waiting room.
+const ROOM_SEATS: usize = 6;
+/// Field units a button needs to stay 44 CSS px at the smallest field scale
+/// (about 0.56, a 320-wide phone).
+const ENTRY_H: f32 = 82.0;
+
+/// Where the entry screen's parts sit: the friends card with its two
+/// buttons, then the quick table and the practice rows.
+#[derive(Clone, Copy, Debug)]
+struct Entry {
+    title_y: f32,
+    friends: Rect,
+    create: Rect,
+    code: Rect,
+    quick: Rect,
+    practice: Rect,
+}
+
+fn entry(portrait: bool) -> Entry {
+    if portrait {
+        let w = PORT.x - 40.0;
+        let friends = Rect::new(20.0, 84.0, w, 102.0 + ENTRY_H);
+        let bw = (w - 40.0) / 2.0;
+        let by = friends.bottom() - 14.0 - ENTRY_H;
+        let practice = Rect::new(20.0, friends.bottom() + 16.0, w, ENTRY_H);
+        let quick = Rect::new(20.0, practice.bottom() + 16.0, w, ENTRY_H);
+        Entry {
+            title_y: 40.0,
+            friends,
+            create: Rect::new(36.0, by, bw, ENTRY_H),
+            code: Rect::new(44.0 + bw, by, bw, ENTRY_H),
+            quick,
+            practice,
+        }
+    } else {
+        let w = LAND.x - 60.0;
+        let friends = Rect::new(30.0, 86.0, w, ENTRY_H + 40.0);
+        let by = friends.y + 20.0;
+        let code = Rect::new(friends.right() - 186.0, by, 170.0, ENTRY_H);
+        let half = (w - 20.0) / 2.0;
+        let practice = Rect::new(30.0, friends.bottom() + 64.0, half, ENTRY_H + 14.0);
+        Entry {
+            title_y: 40.0,
+            friends,
+            create: Rect::new(code.x - 212.0, by, 200.0, ENTRY_H),
+            code,
+            quick: Rect::new(50.0 + half, practice.y, half, practice.h),
+            practice,
+        }
+    }
 }
 /// Seconds a first tap of LEAVE during a hand waits for the second.
 const LEAVE_CONFIRM: f32 = 3.0;
@@ -45,8 +92,6 @@ enum Screen {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Action {
     Easy,
-    Normal,
-    Online,
     Quick,
     Create,
     Code,
@@ -63,9 +108,6 @@ enum Action {
     Half,
     PotSize,
     Max,
-    Fewer,
-    Extra,
-    Room,
     /// The host of a private room, in the waiting room (by server seat):
     /// a bot on an empty seat, a bot's next level, no bot.
     SeatAdd(u8),
@@ -164,13 +206,12 @@ pub struct Poker {
     status: Status,
     armed: Option<Action>,
     pointer_was_down: bool,
-    seats: usize,
     fx: Fx,
     run: u64,
     seed: u64,
     moves: u64,
-    /// The online room picked (index in ROOM_IDS).
-    room: usize,
+    /// When the last online action began (a cancelled code prompt goes back).
+    online_at: f32,
     /// Seconds left on a first tap of LEAVE during a hand (0: not armed).
     leave_armed: f32,
     /// The online turn (hand, ply) the raise amount was last reset for.
@@ -265,12 +306,11 @@ impl Poker {
             status: Status::Running,
             armed: None,
             pointer_was_down: false,
-            seats: 6,
             fx: Fx::default(),
             run: 0,
             seed: 0,
             moves: 0,
-            room: 0,
+            online_at: 0.0,
             leave_armed: 0.0,
             my_turn: None,
             hand_key: None,
@@ -885,33 +925,17 @@ impl Poker {
             })
         };
         if self.screen == Screen::Rooms {
-            let pk = picker(p);
+            let e = entry(p);
             let online = JsConn.available();
-            add(Action::Easy, pk.rooms()[0], String::new(), true);
-            add(Action::Normal, pk.rooms()[1], String::new(), true);
-            add(Action::Online, pk.create, String::new(), online);
-            add(Action::Code, pk.code, String::new(), online);
+            add(Action::Create, e.create, tr(S::LbCreate).into(), online);
+            add(Action::Code, e.code, tr(S::LbCode).into(), online);
+            add(Action::Easy, e.practice, tr(S::LbPkPractice).into(), true);
+            add(Action::Quick, e.quick, tr(S::LbQuick).into(), online);
             return out;
         }
         if self.screen == Screen::Online {
-            // The room (for quick join and a new room), quick join, a new
-            // room with its number of seats beside it, a code, back.
-            let (top, gap, h) = if p { (110.0, 86.0, 72.0) } else { (96.0, 80.0, 64.0) };
-            let room = [S::TlRoomBeginner, S::TlRoomStandard, S::TlRoomMasters][self.room];
-            let row = |i: usize| top + i as f32 * gap;
-            let full = |i: usize| Rect::new(16.0, row(i), sz.x - 32.0, h);
-            add(Action::Room, full(0), format!("< {} >", tr(room)), true);
-            add(Action::Quick, full(1), tr(S::TlQuickJoin).into(), true);
-            add(Action::Fewer, Rect::new(16.0, row(2), 64.0, h), "-".into(), self.seats > 2);
-            add(
-                Action::Create,
-                Rect::new(88.0, row(2), sz.x - 176.0, h),
-                format!("{}  {} {}", tr(S::TlCreateRoom), self.seats, tr(S::PkSeats)),
-                true,
-            );
-            add(Action::Extra, Rect::new(sz.x - 80.0, row(2), 64.0, h), "+".into(), self.seats < 6);
-            add(Action::Code, full(3), tr(S::TlJoinCode).into(), true);
-            add(Action::Back, full(4), tr(S::TlBack).into(), true);
+            let e = entry(p);
+            add(Action::Back, Rect::new(e.friends.x, e.quick.y, e.friends.w, ENTRY_H), tr(S::TlBack).into(), true);
             return out;
         }
         if let Some(n) = &self.net {
@@ -1054,45 +1078,24 @@ impl Poker {
     }
     fn click(&mut self, a: Action) {
         match a {
-            Action::Easy | Action::Normal => {
-                store_set(ROOM_KEY, if a == Action::Easy { 1 } else { 2 });
+            Action::Easy => {
                 self.run += 1;
                 let seed = crate::harness::param("seed")
                     .map_or_else(|| rnd_index(1_000_000) as u64, u64::from)
                     + self.run
                     - 1;
-                self.start(
-                    seed,
-                    if a == Action::Easy {
-                        Level::Easy
-                    } else {
-                        Level::Normal
-                    },
-                );
+                self.start(seed, Level::Easy);
             }
-            Action::Online => {
-                self.net = Some(Net::new());
+            Action::Quick | Action::Create | Action::Code => {
+                let n = self.net.get_or_insert_with(Net::new);
+                match a {
+                    Action::Quick => n.conn.join(Join::Quick, &format!("poker:{ROOM_ID}")),
+                    Action::Create => n.conn.join(Join::Create, &format!("poker:{ROOM_ID}:{ROOM_SEATS}")),
+                    Action::Code => n.conn.enter_code(true),
+                    _ => {}
+                }
                 self.screen = Screen::Online;
-            }
-            Action::Quick | Action::Create => {
-                let room = ROOM_IDS[self.room];
-                if let Some(n) = &mut self.net {
-                    // Public tables always have six seats; only a new room takes a size.
-                    if a == Action::Quick {
-                        n.conn.join(Join::Quick, &format!("poker:{room}"));
-                    } else {
-                        n.conn.join(Join::Create, &format!("poker:{room}:{}", self.seats));
-                    }
-                }
-            }
-            Action::Room => self.room = (self.room + 1) % ROOM_IDS.len(),
-            Action::Code => {
-                if self.screen == Screen::Rooms {
-                    self.click(Action::Online);
-                }
-                if let Some(n) = &mut self.net {
-                    n.conn.enter_code(true);
-                }
+                self.online_at = self.clock;
             }
             Action::Leave
                 if self.leave_armed <= 0.0
@@ -1176,8 +1179,6 @@ impl Poker {
                     n.conn.send(&format!("{{\"t\":\"practice\",\"chips\":{chips},\"blind\":{blind}}}"));
                 }
             }
-            Action::Fewer => self.seats = self.seats.saturating_sub(1).max(2),
-            Action::Extra => self.seats = (self.seats + 1).min(6),
         }
     }
 }
@@ -1734,6 +1735,13 @@ impl ArcadeGame for Poker {
                 return;
             }
         }
+        if self.screen == Screen::Online
+            && self.clock - self.online_at > 0.5
+            && self.net.as_ref().is_some_and(|n| matches!(n.conn.status(), tables::Status::Idle | tables::Status::Left))
+        {
+            self.net = None;
+            self.screen = Screen::Rooms;
+        }
         let buttons = self.buttons();
         if input.pointer_pressed {
             self.armed = buttons
@@ -1797,25 +1805,8 @@ impl ArcadeGame for Poker {
         // phone, so text is drawn 15% larger to stay at 13 px or more.
         TEXT_SCALE.with(|t| t.set(if self.portrait { 1.15 } else { 1.5 }));
         let sz = self.size();
-        if self.screen == Screen::Rooms {
-            let last = (store_get(ROOM_KEY) > 0).then(|| (store_get(ROOM_KEY) - 1) as usize);
-            let bots = [[lobby::Bot::Easy; 5], [lobby::Bot::Normal; 5]];
-            let specs: [lobby::RoomSpec; 2] = std::array::from_fn(|i| lobby::RoomSpec {
-                name: [S::TlRoomBeginner, S::TlRoomStandard][i],
-                bots: &bots[i],
-                level: i as u8 + 1,
-                reward: lobby::Reward::Blinds { small: self.blind() / 2, big: self.blind(), chips: STACK },
-            });
-            picker(self.portrait).draw(S::LbPkTagline, &specs, last, last, JsConn.available(), None);
-            return;
-        }
-        if deck::classic() {
-            let (c, rx, ry) = table_oval(self.portrait);
-            deck::table(None, c, rx, ry, self.clock);
-        }
         if self.screen != Screen::Table {
-            text("POKER", sz.x / 2.0, 38.0, 28.0, TEAL);
-            text(tr(S::PkPractice), sz.x / 2.0, 64.0, 14.0, pal::WHITE);
+            return self.draw_entry();
         }
         if self.screen == Screen::Table {
             self.draw_table(sz);
@@ -1912,12 +1903,22 @@ impl ArcadeGame for Poker {
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
+        if self.screen != Screen::Table {
+            for b in self.buttons() {
+                out.push((["create", "code", "practice", "quick", "back"][match b.action {
+                    Action::Create => 0,
+                    Action::Code => 1,
+                    Action::Easy => 2,
+                    Action::Quick => 3,
+                    _ => 4,
+                }], b.rect));
+            }
+        }
         let y = match (self.screen, &self.view) {
             (Screen::Table, Some(_)) => turn_line_y(self.portrait),
             (Screen::Table, None) if self.net.as_ref().is_some_and(|n| n.setup()) => setup_hint_y(self.portrait),
             (Screen::Table, None) => table_oval(self.portrait).0.y,
-            (Screen::Rooms, _) => picker(self.portrait).tagline_y,
-            _ => 64.0,
+            (Screen::Rooms | Screen::Online, _) => entry(self.portrait).title_y + 26.0,
         };
         out.push(("status", crate::card_ui::status_band(self.size(), y)));
     }
@@ -1973,6 +1974,32 @@ impl ArcadeGame for Poker {
             let _ = write!(out, ",\"hole\":[{:.4},{:.4}],\"peek\":{:.2},\"dealing\":{},\"runout\":{},\"shown\":{}", h.x / sz.x, h.y / sz.y, self.peek, self.clock - self.hole_at < self.deal_time(), self.runout.is_some() && !self.settled(), self.board_shown());
         }
         out.push('}');
+    }
+}
+
+impl Poker {
+    fn draw_entry(&self) {
+        let p = lobby::pal();
+        let e = entry(self.portrait);
+        let online = JsConn.available();
+        let (cx, w) = (e.friends.center().x, e.friends.w);
+        lobby::header(p, cx, e.title_y, "Poker", tr(S::LbPkLine), w);
+        if self.screen == Screen::Rooms {
+            lobby::friends_card(p, e.friends, e.create, e.code, online, self.portrait);
+            lobby::action_row(p, e.practice, tr(S::LbPkPractice), tr(S::LbPkPracticeLine), true, true);
+            let quick_line = if online { tr(S::LbQuickLine) } else { tr(S::LbOffline) };
+            lobby::action_row(p, e.quick, tr(S::LbQuick), quick_line, online, false);
+            return;
+        }
+        let status = match self.net.as_ref().map(|n| n.conn.status()) {
+            Some(tables::Status::Failed) => self.net.as_ref().map_or("", |n| super::tien_len::error_text(&n.conn.error())),
+            Some(tables::Status::Reconnecting) => tr(S::TlReconnecting),
+            _ => tr(S::TlConnecting),
+        };
+        text(status, cx, e.friends.center().y, 16.0, AMBER);
+        for b in self.buttons() {
+            table_ui::button(b.rect, &b.label, TEAL, b.enabled, false);
+        }
     }
 }
 
@@ -2170,7 +2197,7 @@ mod tests {
     fn controls_fire_on_release_and_picker_bounds_hold() {
         let mut g = Poker::new();
         g.layout(true);
-        let b = g.buttons()[0].rect.center();
+        let b = g.buttons().iter().find(|b| b.action == Action::Easy).expect("practice").rect.center();
         g.update(
             0.0,
             &Input {
@@ -2443,7 +2470,7 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
     }
 
     #[test]
-    fn the_online_screen_picks_a_room_and_only_a_new_room_takes_seats() {
+    fn the_entry_creates_quick_joins_and_asks_for_a_code_without_a_menu_between() {
         use crate::tables::fake::FakeConn;
         use std::{cell::RefCell, rc::Rc};
         let conn = Rc::new(RefCell::new(FakeConn::default()));
@@ -2451,15 +2478,58 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         let mut net = Net::new();
         net.conn = Box::new(conn.clone());
         g.net = Some(net);
-        g.screen = Screen::Online;
-        g.click(Action::Room);
-        g.click(Action::Fewer);
-        g.click(Action::Quick);
         g.click(Action::Create);
+        assert_eq!(g.screen, Screen::Online);
+        g.click(Action::Back);
+        assert_eq!(g.screen, Screen::Rooms);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.click(Action::Quick);
+        g.click(Action::Code);
         assert_eq!(
             conn.borrow().joins,
-            vec![(Join::Quick, "poker:standard".to_string()), (Join::Create, "poker:standard:5".to_string())]
+            vec![(Join::Create, "poker:beginner:6".to_string()), (Join::Quick, "poker:beginner".to_string())]
         );
+        assert!(conn.borrow().codes_asked > 0, "Nhập mã opens the code prompt");
+    }
+
+    #[test]
+    fn a_cancelled_code_prompt_goes_back_to_the_entry() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Idle);
+        let mut g = Poker::new();
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.click(Action::Code);
+        assert_eq!(g.screen, Screen::Online);
+        g.update(0.6, &Input::default());
+        assert_eq!(g.screen, Screen::Rooms);
+        assert!(g.net.is_none());
+    }
+
+    #[test]
+    fn entry_targets_stay_44_px_and_apart_at_the_smallest_scales() {
+        for portrait in [true, false] {
+            let mut g = Poker::new();
+            let sz = g.layout(portrait);
+            let mut out = Vec::new();
+            g.targets(&mut out);
+            let rects: Vec<Rect> = out.iter().filter(|t| t.0 != "status").map(|t| t.1).collect();
+            assert_eq!(rects.len(), 4);
+            for k in [0.56, 0.584, 0.62, 0.634] {
+                for r in &rects {
+                    assert!(r.w * k >= 44.0 && r.h * k >= 44.0, "{portrait} {k}: {r:?}");
+                }
+            }
+            for (i, a) in rects.iter().enumerate() {
+                assert!(a.x >= 0.0 && a.right() <= sz.x && a.bottom() <= sz.y);
+                assert!(rects[i + 1..].iter().all(|b| !a.overlaps(b)), "{portrait}: {a:?}");
+            }
+        }
     }
 
     #[test]
