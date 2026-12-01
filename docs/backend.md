@@ -416,6 +416,19 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
 - `scripts/check.sh` runs the server tests as its `server` step (skipped with
   a message when Node.js is missing) and `tools/harness/online.js` as its
   `online` step: the arcade in Chromium against a local `wrangler dev`.
+- The tests never depend on the real date. They call the Worker at `NOW`
+  (Monday 30 November 2026, 10:00 in Vietnam: `server/test/helpers.ts`), and
+  every card table in a test starts its clock at `NOW` too
+  (`server/test/worker.ts`, the tests' entry module), so a table and the
+  accounts, days and caps the test set up agree. A test that needs the real
+  clock uses it only for real-clock things (alarms, elapsed time). To check
+  this, run the suite with the real clock moved: `TEST_CLOCK=+400d npx vitest
+  run` (400 days on), or `TEST_CLOCK=2035-01-07T16:59:40Z npx vitest run`
+  (every test file starts there: 20 s before Monday 00:00 in Vietnam; an
+  instant in the past is refused). It moves `Date.now()` inside workerd only
+  (libfaketime hangs workerd); alarms stay on the real clock, so none fires
+  by itself. `scripts/check.sh` does not run it: it would double the server
+  step.
 
 ## Provisioning and deploy
 

@@ -12,6 +12,7 @@ declare global {
       TABLES: DurableObjectNamespace<import("../src/tables/table").CardTable>;
       LOBBY: DurableObjectNamespace<import("../src/tables/lobby").TableLobby>;
       TEST_MIGRATIONS: D1Migration[];
+      TEST_CLOCK: string;
     }
     interface GlobalProps {
       mainModule: typeof import("../src/index");
