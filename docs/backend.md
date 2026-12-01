@@ -425,10 +425,10 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   this, run the suite with the real clock moved: `TEST_CLOCK=+400d npx vitest
   run` (400 days on), or `TEST_CLOCK=2035-01-07T16:59:40Z npx vitest run`
   (every test file starts there: 20 s before Monday 00:00 in Vietnam; an
-  instant in the past is refused). It moves `Date.now()` inside workerd only
-  (libfaketime hangs workerd); alarms stay on the real clock, so none fires
-  by itself. `scripts/check.sh` does not run it: it would double the server
-  step.
+  instant in the past is refused). It moves `Date.now()` inside workerd, and
+  the Durable Objects' alarms with it, so they still fire on time
+  (libfaketime hangs workerd). `scripts/check.sh` does not run it: it would
+  double the server step.
 
 ## Provisioning and deploy
 
