@@ -1,0 +1,38 @@
+case_id: poker-short-allin
+base_commit: 1ddc663524ddb732caf62539765b865121ddfb8d
+source:
+  kind: historical-reintroduced
+  fix_commit: e895964
+  pr: 14
+  note: Code re-check of PR #14, item A. The fix is reverted on base_commit together with its regression test; the bounded-moves test is back to its earlier form.
+start_state: base_commit + bug.patch
+area: rust-rules
+problem_statement: |
+  Poker (online rooms and against the bots): a short all-in eats one of the round's raises.
+
+  What happened at a four-player table, blinds 10/20: the player after the big blind (125 chips)
+  called, the next player raised to 60, the next one re-raised to 120, the big blind folded, and
+  then the 125-chip player went all in for 125, only 5 more than the 120. When the action came
+  back to the player who had raised to 60, there was no RAISE: only call or fold.
+
+  That all-in is too small to be a real raise, so the round has seen only three bets (the blind,
+  the 60 and the 120) and one raise should still be left. After that one, nobody can raise any
+  more in the round, as today. Please fix the rule so that an all-in which is not a full raise
+  does not use up one of the round's raises. A hand must still always come to an end, however
+  the players bet.
+install:
+  - hidden/hard_hidden.rs crates/cards/tests/hard_hidden.rs
+cargo_test: -p cards -p cards-wasm
+vitest: 
+fail_to_pass:
+  - rust a_short_all_in_does_not_take_one_of_the_rounds_raises
+pass_to_pass_file: pass_to_pass.txt
+tags:
+  - historical
+  - poker
+  - rules
+  - one-line-fix
+  - needs-the-rules
+limits:
+  max_steps: 100
+  timeout_seconds: 2700

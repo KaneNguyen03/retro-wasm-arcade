@@ -1,0 +1,21 @@
+# Tests that pass on the starting tree and with the reference fix (verify.sh --write-p2p).
+vitest auto-finish (Tiến lên) a player who turned it off is never finished for
+vitest auto-finish (Tiến lên) an auto-finish counts as the player's move only while they are at the table (#4)
+vitest auto-finish (Tiến lên) the server finishes a sure hand for the player after a short beat; only the mover is told first
+vitest code and security review fixes (PR #15) Poker's button never rests on an empty seat (#8)
+vitest code and security review fixes (PR #15) a private room that cannot deal closes after waiting half an hour (L2)
+vitest code and security review fixes (PR #15) auto-finish settings cost no storage write, however often they change (H1)
+vitest code and security review fixes (PR #15) setup changes are charged to the hand they lead to (M1)
+vitest code and security review fixes (PR #15) the change cap never keeps a lone host from a startable table (#2)
+vitest hard hidden: a room left during the results guard: when both come back in time, the next hand is dealt without anyone pressing START
+vitest host bot controls (Poker) three of six seats: two people and a bot; empty seats hold no chips and are not dealt
+vitest host bot controls (Tiến lên) START needs two at the table and deals exactly the setup: two players, then three
+vitest host bot controls (Tiến lên) a late joiner takes an empty seat at the next hand; the setup is never auto-filled
+vitest host bot controls (Tiến lên) a new room opens with bots in the other seats, at levels the host can see
+vitest host bot controls (Tiến lên) a three-player hand of two people and a bot plays to the end; nobody sees another hand
+vitest host bot controls (Tiến lên) alone again after the others leave, the room goes back to waiting for the host
+vitest host bot controls (Tiến lên) only the host changes seats, only bots and empty seats, only valid levels
+vitest host bot controls (Tiến lên) public tables keep filling with bots; they take no seat changes
+vitest host bot controls (Tiến lên) seat changes are capped between deals (each is a storage write)
+vitest practice amounts (host) Poker: starting chips and blind from the lists (blind at most a tenth); every seat starts from them
+vitest practice amounts (host) Tiến lên: points per unit from the list, host only, locked during a hand; coins untouched

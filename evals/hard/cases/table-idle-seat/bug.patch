@@ -1,0 +1,190 @@
+diff --git a/server/src/tables/table.ts b/server/src/tables/table.ts
+index 015c3e3..99af51f 100644
+--- a/server/src/tables/table.ts
++++ b/server/src/tables/table.ts
+@@ -51,8 +51,6 @@ export interface Seat {
+   next: { account: string; name: string; keyHash: string | null; ipKey: string | null } | null;
+   /** The human made a move of their own in this hand. */
+   acted: boolean;
+-  /** The human had a turn in this hand (a walk in Poker gives none). */
+-  offered?: boolean;
+   /** The human pressed "play again" after this hand. */
+   ready: boolean;
+   /** The human's socket has opened at least once (a seat never opened is released after CLOCK.ticket). */
+@@ -782,9 +780,6 @@ export class CardTable extends DurableObject<Env> {
+           if (!(await this.lobbyAllows(meta.account))) return refuse("too_many_tables");
+           s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true, connectedOnce: true, keyHash: meta.keyHash ?? null, ipKey: meta.ipKey ?? null, chips: freshChips(s) };
+           if (s.phase === "waiting" && !s.seats.some((x, i) => i !== free && x.kind === "human")) s.since = now;
+-          // A private room whose host is gone gets one again: never a room
+-          // with nobody who can START.
+-          if (s.kind === "private" && !s.host) s.host = meta.account;
+         }
+         return this.tick();
+       }
+@@ -916,8 +911,6 @@ export class CardTable extends DurableObject<Env> {
+           continue;
+         }
+         const turn = this.turnNow();
+-        // This player had a turn in this hand (for the idle rule).
+-        if (s.seats[turn].kind === "human") s.seats[turn].offered = true;
+         const due = this.dueAt(turn);
+         if (now < due) {
+           // A real bot moves within a second: run it from a short timer
+@@ -1073,23 +1066,22 @@ export class CardTable extends DurableObject<Env> {
+ 
+   /**
+    * Seat changes wait for the end of a hand: leavers go, waiting players sit.
+-   * A player who made no move of their own in IDLE_HANDS hands in a row gives
+-   * the seat up, so nobody stakes hand after hand without playing; one hand
+-   * missed (a timeout on a slow phone, PLAY AGAIN not pressed) keeps it, and
+-   * a hand with no turn for them (a Poker walk) does not count as missed.
++   * A player who neither moved in the hand nor pressed "play again" (asleep at
++   * the table, or gone) gives the seat up, so nobody stakes hand after hand
++   * without playing; one who went offline only a moment ago keeps it.
+    */
+   private betweenHands(now: number): void {
+     const s = this.state!;
+     for (let i = 0; i < s.seats.length; i++) {
+       const x = s.seats[i];
+       const offline = x.offlineSince !== null;
+-      if (x.kind === "human") x.idleHands = x.acted ? 0 : x.offered ? (x.idleHands ?? 0) + 1 : (x.idleHands ?? 0);
+-      // Gone: left; offline past the hold (or never connected); or IDLE_HANDS
+-      // hands in a row with a turn but no move of their own, "play again" or
+-      // not, so a script cannot keep bot hands running for ever. (One missed
+-      // hand used to cost the seat, and could strand a room: Poker bug 3.)
++      if (x.kind === "human") x.idleHands = x.acted ? 0 : (x.idleHands ?? 0) + 1;
++      // Gone: left; offline past the hold (or never connected); asleep (no
++      // move and no "play again"); or IDLE_HANDS hands without a move of
++      // their own, "play again" or not, so a script cannot keep bot hands
++      // running for ever.
+       const hold = x.connectedOnce ? CLOCK.seatHold : CLOCK.ticket;
+-      const gone = x.left || (offline && now - x.offlineSince! > hold) || x.idleHands >= IDLE_HANDS;
++      const gone = x.left || (offline && now - x.offlineSince! > hold) || (!x.acted && !x.ready && !offline) || x.idleHands >= IDLE_HANDS;
+       if (x.kind === "human" && gone) {
+         s.seats[i] = emptySeat();
+         if (s.host === x.account) s.host = null;
+@@ -1101,7 +1093,6 @@ export class CardTable extends DurableObject<Env> {
+       }
+       if (s.seats[i].kind === "human") {
+         s.seats[i].acted = false;
+-        s.seats[i].offered = false;
+         s.seats[i].ready = false;
+         // A new hand: nobody starts it "away" (code review: a player who
+         // looked away twice got 1.5 s turns for ever).
+diff --git a/server/test/host-bots.test.ts b/server/test/host-bots.test.ts
+index 0485f03..b53ea11 100644
+--- a/server/test/host-bots.test.ts
++++ b/server/test/host-bots.test.ts
+@@ -358,7 +358,7 @@ describe("auto-finish (Tiến lên)", () => {
+     }
+   });
+ 
+-  it("an auto-finish counts as the player's move only while they are at the table (#4)", async () => {
++  it("an auto-finished player at the table keeps the seat; one away does not (#4)", async () => {
+     for (const presence of ["present", "away"] as const) {
+       let seen = 0;
+       for (let i = 0; i < 6 && seen === 0; i++) {
+@@ -368,14 +368,11 @@ describe("auto-finish (Tiến lên)", () => {
+           host.close();
+           continue;
+         }
+-        // No PLAY AGAIN: the results run out. One missed hand never costs the
+-        // seat (two in a row do), so both keep it; but only the player at
+-        // the table had a move of their own: the away one has an idle hand.
++        // No PLAY AGAIN: the results run out.
+         await advance(host.table, CLOCK.results + 1);
+         const s = await host.latest();
+-        expect(s.you).toBe(0);
+-        const idle = await inside(host.table, (t) => t.state!.seats[0].idleHands);
+-        expect(idle).toBe(presence === "present" ? 0 : 1);
++        if (presence === "present") expect(s.you).toBe(0);
++        else expect(s.you).toBe(-1);
+         host.close();
+       }
+       expect(seen).toBeGreaterThan(0);
+diff --git a/server/test/tables.test.ts b/server/test/tables.test.ts
+index 5e58e00..b39ed4e 100644
+--- a/server/test/tables.test.ts
++++ b/server/test/tables.test.ts
+@@ -427,77 +427,24 @@ describe("between hands", () => {
+     expect(next.seats.map((x: any) => x.name)).toEqual(seats);
+   });
+ 
+-  it("one missed hand keeps the seat, two give it up; play again sits them back (Poker bug 3)", async () => {
++  it("a player who neither moved nor pressed play again gives the seat up; play again sits them back", async () => {
+     const [a, b] = [await Player.make(), await Player.make()];
+     await a.join("/v1/tables/rooms", { room: "beginner" });
+     await plainDeals(a.table);
+     await b.join(`/v1/tables/rooms/${a.state.code}`);
+     a.send({ t: "start" });
+     await settle();
+-    // b's turns time out and b does not press PLAY AGAIN: still seated.
+     await playOut(a.table, [a], { idle: [b] });
+     a.send({ t: "again" });
+     await advance(a.table, CLOCK.results + 1);
+-    expect((await b.latest()).you).toBeGreaterThanOrEqual(0);
+-    // A second hand in a row without a move of their own: the seat goes.
+-    await playOut(a.table, [a], { idle: [b] });
+-    a.send({ t: "again" });
+-    await advance(a.table, CLOCK.results + 1);
+-    expect((await b.latest()).you).toBe(-1);
+-    // Play again: b sits down (at a free seat) for the next hand.
++    const s = await b.latest();
++    expect(s.you).toBe(-1);
++    // Play again: b sits down (at a bot's seat) for the next hand.
+     await playOut(a.table, [a]);
+     b.send({ t: "again" });
+     await settle();
+     expect((await b.latest()).you).toBeGreaterThanOrEqual(0);
+   });
+-
+-  it("a room where everyone lost their seat: play again sits one, who becomes the host and can START (Poker bug 3)", async () => {
+-    const [a, b] = [await Player.make(), await Player.make()];
+-    await a.join("/v1/tables/rooms", { room: "beginner" });
+-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+-    // As after both missed their hands: every seat empty, no host, sockets still open.
+-    await inside(a.table, (t) => {
+-      const st = t.state!;
+-      st.seats = st.seats.map((x) => ({ ...x, kind: "empty", account: null, name: "" }) as any);
+-      st.host = null;
+-    });
+-    a.send({ t: "again" });
+-    await settle();
+-    const s = await a.latest();
+-    expect(s.you).toBeGreaterThanOrEqual(0);
+-    expect(s.host).toBe(true);
+-  });
+-
+-  it("a player who loses the seat for idling leaves the room in hand: the other is host, the first sits again (Poker bug 3)", async () => {
+-    const [a, b] = [await Player.make(), await Player.make()];
+-    await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
+-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+-    a.send({ t: "start" });
+-    await settle(60);
+-    // Hands with nobody moving (a walk for the big blind does not count):
+-    // a player who misses two hands in a row loses the seat.
+-    let gone: Player | null = null;
+-    for (let hand = 0; hand < 8 && !gone; hand++) {
+-      for (let i = 0; i < 200 && (await a.latest()).phase === "playing"; i++) await advance(a.table, 2_000);
+-      await advance(a.table, CLOCK.results + 1);
+-      for (const p of [a, b]) if ((await p.latest()).you === -1) gone = p;
+-    }
+-    expect(gone).not.toBeNull();
+-    const kept = gone === a ? b : a;
+-    // The one still seated holds the room (host), which waits; nobody is
+-    // stranded: the other sits again with PLAY AGAIN (SIT DOWN on the page).
+-    let s = await kept.latest();
+-    expect(s.you).toBeGreaterThanOrEqual(0);
+-    expect(s.host).toBe(true);
+-    expect(s.phase).toBe("waiting");
+-    gone!.send({ t: "again" });
+-    await settle();
+-    expect((await gone!.latest()).you).toBeGreaterThanOrEqual(0);
+-    kept.send({ t: "start" });
+-    await settle(60);
+-    s = await kept.latest();
+-    expect(s.phase).toBe("playing");
+-  });
+ });
+ 
+ describe("reactions", () => {

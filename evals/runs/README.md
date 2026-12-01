@@ -28,6 +28,48 @@ skipped, so a stopped run resumes where it stopped. Needs `claude`, `cargo`,
 `python3`, `git` and the API credentials in the environment
 (`ANTHROPIC_API_KEY`, or `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`).
 
+## The hard set (`SET=hard`)
+
+`evals/hard/` holds nine cases made from real bugs, put back on current
+`main` (read `evals/hard/README.md`). The same runner runs them:
+
+```sh
+# Nothing is spent: prepare every tree, grade it untouched, summarise.
+SET=hard DRY_RUN=1 STORE=~/hard-eval-store/dry evals/runs/run_eval.sh
+
+# The A/B run: every case, both arms, three times each (54 runs).
+SET=hard REPEATS=3 STORE=~/hard-eval-store/run1 evals/runs/run_eval.sh
+```
+
+**Not run yet.** The full run is estimated at about 115 USD and 17 hours one
+at a time (`evals/hard/README.md`, "Cost of the full run"); it waits for the
+owner's go-ahead. A dry run on the build server exercised everything but the
+agent.
+
+What changes with `SET=hard`:
+
+- Arm A is the starting tree without the harness (`AGENTS.md`, `.claude/`,
+  `docs/`, `scripts/check.sh`); arm B is the tree as it is. Nothing is
+  overlaid: the base commit is current `main`, so the guidance fits the code
+  and the stale-guidance confound of the golden run is gone.
+- The working directory is `~/arcade-run/neon-arcade`, not under `/tmp`: the
+  server's tests do not run from `/tmp` on this machine.
+- Both arms get the machine note after the bug report (no browser check;
+  `scripts/check.sh --skip-browser` only), and `PLAYWRIGHT_BROWSERS_PATH`
+  points nowhere, so a browser step started anyway fails in seconds.
+- Each tree gets a copy of the server's `node_modules` and of a
+  dependency-only `target/`, so no run installs packages or pays the cold
+  build, and none sees another run's code.
+- `REPEATS=N` runs every case N times per arm. The order is repeat by
+  repeat (all cases once, then all again), the first arm alternating from
+  case to case, so a run stopped early still has both arms on the same
+  cases. Run k is stored under `<arm>/<case>/r<k>` (for this set also with
+  `REPEATS=1`, so a store begun with one repeat can be continued with more); `results.csv` has one
+  row per run with a `rep` column, and `results.md` shows passes out of the
+  clean runs, medians and total cost per case and arm.
+- A run that already has a grade is skipped, as before: a stopped run
+  resumes.
+
 ## Design
 
 | | Arm A, baseline | Arm B, harness |

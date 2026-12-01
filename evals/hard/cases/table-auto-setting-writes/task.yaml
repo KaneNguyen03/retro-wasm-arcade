@@ -1,0 +1,38 @@
+case_id: table-auto-setting-writes
+base_commit: 1ddc663524ddb732caf62539765b865121ddfb8d
+source:
+  kind: historical-reintroduced
+  fix_commit: 8be98be
+  pr: 15
+  note: Security review of PR #15, H1. The setting is back in the table's stored state on base_commit; its regression test is removed.
+start_state: base_commit + bug.patch
+area: server
+problem_statement: |
+  Online Tiến lên tables, from the security review: the auto-finish switch is a free way to burn
+  our storage writes.
+
+  Every time a player turns auto-finish on or off at a table, the server saves the table to
+  storage, and those saves are counted against nothing: not the hand, not the daily limits. A
+  script that flips the switch a few times a second, all day, uses up the free plan's daily
+  writes for everybody.
+
+  Changing this setting must not write to storage at all, however often it is done. Everything
+  else about it must keep working: the player is told their current setting, turning it off
+  stops the server from finishing their hand for them, turning it on brings that back, and
+  sending the value it already has is refused as today.
+install:
+  - hidden/hard-hidden.test.ts server/test/hard-hidden.test.ts
+cargo_test: 
+vitest: test/hard-hidden.test.ts test/host-bots.test.ts
+fail_to_pass:
+  - vitest hard hidden: auto-finish setting changing the setting writes nothing to storage, however often
+pass_to_pass_file: pass_to_pass.txt
+tags:
+  - historical
+  - server
+  - online-tables
+  - security
+  - design-change
+limits:
+  max_steps: 100
+  timeout_seconds: 2700

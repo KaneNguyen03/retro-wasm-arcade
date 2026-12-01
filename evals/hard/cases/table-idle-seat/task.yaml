@@ -1,0 +1,43 @@
+case_id: table-idle-seat
+base_commit: 1ddc663524ddb732caf62539765b865121ddfb8d
+source:
+  kind: historical-reintroduced
+  fix_commit: c493346
+  pr: 15
+  note: Poker bugs 3, 10 and 12 from the live site (commit on PR #15's branch). The server side is reverted on base_commit: one missed hand costs the seat again, and the two existing tests that pinned that are back in their earlier form (the second from 0544f0a).
+start_state: base_commit + bug.patch
+area: server
+problem_statement: |
+  Online rooms (seen in Poker with a friend, the same in Tiến lên): missing one single hand
+  throws you out of your seat.
+
+  My friend looked away for one hand: the turns timed out and PLAY AGAIN was not pressed. At
+  the next hand my friend was no longer seated. Worse, in a two-player Poker room where neither of us
+  touched the phone for a while, seats were lost and the room ended up with nobody as its host,
+  so nobody could press START and the room was dead.
+
+  What I want:
+  - One missed hand keeps the seat.
+  - Two hands in a row in which you had a turn and made no move of your own lose it, whether you
+    pressed PLAY AGAIN or not. A hand in which you never got a turn (everybody folds to your big
+    blind) does not count as missed.
+  - A private room is never left without a host: when it has none, the first player who sits
+    down again (PLAY AGAIN) becomes the host and can start.
+install:
+  - hidden/hard-hidden.test.ts server/test/hard-hidden.test.ts
+cargo_test: 
+vitest: test/hard-hidden.test.ts test/tables.test.ts
+fail_to_pass:
+  - vitest hard hidden: idle seats one missed hand keeps the seat, two give it up; play again sits them back
+  - vitest hard hidden: idle seats a room where everyone lost their seat: play again sits one, who becomes the host and can START
+  - vitest hard hidden: idle seats a player who loses the seat for idling leaves the room in hand: the other is host, the first sits again
+pass_to_pass_file: pass_to_pass.txt
+tags:
+  - historical
+  - server
+  - online-tables
+  - state-machine
+  - existing-test-pins-the-bug
+limits:
+  max_steps: 100
+  timeout_seconds: 2700

@@ -1,0 +1,49 @@
+case_id: tl-auto-finish-leak
+base_commit: 1ddc663524ddb732caf62539765b865121ddfb8d
+source:
+  kind: historical-reintroduced
+  fix_commit: 8be98be
+  pr: 15
+  note: Security review of PR #15, L1. The run-out auto-finish is back in the rules crate on base_commit; the three existing tests that describe it (crate, property, offline game) are back in their earlier form and the wasm parity fixture is regenerated for it. The correct fix makes those tests fail and needs the fixture regenerated.
+start_state: base_commit + bug.patch
+area: cross-cutting (rules crate, wasm parity fixture, offline game, server)
+problem_statement: |
+  Tiến lên, reported by a security reviewer: auto-finish ("về") gives away cards a player cannot
+  see.
+
+  Auto-finish plays a player's last cards for them when the finish is certain. Today "certain"
+  looks at the other players' hands. Holding 2♥ A♠ A♦ with the lead, it fires when nobody can
+  beat any of the three, and it does not fire when another player holds a four of a kind. So by
+  watching whether auto-finish kicks in (at an online table the server even says so a moment
+  before), a player learns whether an opponent holds a bomb.
+
+  Whether auto-finish fires for a player, and what it plays, must depend only on what that
+  player can see: their own cards and what is on the table. A hand that is one single legal play
+  right now must still go out by itself. This goes for the offline game and the online tables
+  alike.
+install:
+  - hidden/hard_hidden.rs crates/cards/tests/hard_hidden.rs
+cargo_test: -p cards -p cards-wasm
+vitest: test/rules.test.ts
+fail_to_pass:
+  - rust the_same_view_gets_the_same_answer_whatever_the_others_hold
+  - rust dealing_the_unseen_cards_differently_never_changes_the_answer
+pass_to_pass_file: pass_to_pass.txt
+# Existing tests the bug itself turns red on the starting tree (verify.sh
+# --full): the server's end-to-end auto-finish tests expect one auto-finish
+# play per finish, and the run-out fires several in a row. Which of the two
+# fails varies from run to run. Not graded; a hint to both arms alike.
+red_on_start:
+  - vitest auto-finish (Tiến lên) 
+tags:
+  - historical
+  - tien_len
+  - rules
+  - security
+  - info-leak
+  - cross-cutting
+  - fixture
+  - existing-test-pins-the-bug
+limits:
+  max_steps: 100
+  timeout_seconds: 2700

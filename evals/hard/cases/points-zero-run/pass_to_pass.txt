@@ -1,0 +1,189 @@
+# Tests that pass on the starting tree and with the reference fix (verify.sh --write-p2p).
+rust common::tests::glyphs_come_from_a_short_ladder_within_seven_percent_of_the_wanted_size
+rust common::tests::nicknames_keep_latin_and_vietnamese_letters_and_count_characters
+rust common::tests::the_page_filters_nicknames_with_the_same_letters
+rust games::bomb_maze::tests::blast_destroys_the_first_crate_and_goes_no_further
+rust games::bomb_maze::tests::blast_is_a_cross_of_reach_two_stopped_by_pillars_and_the_edge
+rust games::bomb_maze::tests::blasting_every_monster_wins
+rust games::bomb_maze::tests::bomb_explodes_after_two_and_a_half_seconds
+rust games::bomb_maze::tests::maze_is_13_by_11_with_pillars_on_odd_cells_and_three_monsters
+rust games::bomb_maze::tests::own_blast_kills_the_player
+rust games::bomb_maze::tests::space_places_a_bomb_under_the_player_and_movement_follows_input
+rust games::bomb_maze::tests::touching_a_monster_kills_the_player
+rust games::contract::a_zero_length_frame_is_harmless
+rust games::contract::every_game_describes_itself
+rust games::contract::ids_are_unique_and_snake_case
+rust games::contract::layout_gives_a_usable_field_in_both_orientations
+rust games::contract::reset_after_play_gives_a_fresh_game
+rust games::contract::reset_starts_a_running_game_with_no_score
+rust games::contract::status_and_end_reason_read_in_both_languages
+rust games::contract::two_minutes_of_arbitrary_input_do_not_break_a_game
+rust games::hook_miner::tests::a_load_on_the_hook_at_time_up_is_scored_and_can_meet_the_goal
+rust games::hook_miner::tests::countdown_advances_the_level_only_when_the_goal_is_met
+rust games::hook_miner::tests::heavier_loads_reel_in_slower
+rust games::hook_miner::tests::hook_swings_until_fired_then_extends
+rust games::hook_miner::tests::landing_a_load_scores_its_value
+rust games::link_tiles::tests::adjacent_tiles_link
+rust games::link_tiles::tests::clicking_a_linkable_pair_clears_it_and_the_last_pair_wins
+rust games::link_tiles::tests::dealt_board_is_full_paired_and_playable
+rust games::link_tiles::tests::different_symbols_never_link
+rust games::link_tiles::tests::enclosed_tile_is_blocked
+rust games::link_tiles::tests::has_move_detects_stuck_and_playable_boards
+rust games::link_tiles::tests::one_turn_links
+rust games::link_tiles::tests::path_may_use_the_outer_ring
+rust games::link_tiles::tests::reshuffle_always_leaves_a_move
+rust games::link_tiles::tests::running_out_of_time_loses
+rust games::link_tiles::tests::straight_line_links_with_no_turn
+rust games::link_tiles::tests::three_turns_are_rejected
+rust games::link_tiles::tests::two_turns_link
+rust games::poker::tests::a_seatless_player_sits_down_and_a_waiting_one_sees_from_that_seat
+rust games::poker::tests::an_online_state_reads_into_the_table_and_a_move_is_sent_once
+rust games::poker::tests::buttons_fit_both_orientations
+rust games::poker::tests::controls_fire_on_release_and_picker_bounds_hold
+rust games::poker::tests::hands_finish_and_score_with_both_endings
+rust games::poker::tests::online_the_raise_resets_each_turn_and_leaving_mid_hand_asks_twice
+rust games::poker::tests::the_button_moves_and_a_hand_folded_without_chips_earns_only_ten
+rust games::poker::tests::the_host_sets_up_seats_and_starts_with_two
+rust games::poker::tests::the_online_screen_picks_a_room_and_only_a_new_room_takes_seats
+rust games::poker::tests::the_picker_presets_reach_half_pot_pot_and_everything
+rust games::star_flock::tests::a_beam_destroys_the_creature_it_hits
+rust games::star_flock::tests::a_flock_has_24_creatures
+rust games::star_flock::tests::pickups_upgrade_the_gun_then_pay_points
+rust games::star_flock::tests::ship_follows_keys_and_a_held_pointer_and_stays_in_the_field
+rust games::star_flock::tests::shot_grows_from_one_beam_to_three
+rust games::star_flock::tests::three_spore_hits_end_the_game
+rust games::tank_siege::tests::a_wave_spawns_four_enemies_from_the_top_row
+rust games::tank_siege::tests::bullets_break_brick_but_not_steel
+rust games::tank_siege::tests::bullets_fly_through_bush
+rust games::tank_siege::tests::enemy_fire_on_the_core_ends_the_game_but_friendly_fire_does_not
+rust games::tank_siege::tests::map_is_13_by_13_with_one_core_on_the_bottom_row
+rust games::tank_siege::tests::shooting_an_enemy_scores_and_removes_it
+rust games::tank_siege::tests::tanks_are_stopped_by_walls_and_the_arena_edge
+rust games::tank_siege::tests::three_hits_cost_all_lives
+rust games::tank_siege::tests::two_hits_in_one_frame_on_the_last_life_leave_zero_lives
+rust games::tien_len::online::tests::a_failed_join_shows_why_and_goes_back
+rust games::tien_len::online::tests::a_hand_is_shown_from_this_seat_and_moves_are_sent_not_applied
+rust games::tien_len::online::tests::a_player_whose_seat_was_given_up_can_sit_down_again
+rust games::tien_len::online::tests::a_reconnect_shows_the_table_as_it_is_and_results_offer_play_again
+rust games::tien_len::online::tests::an_aborted_hand_reveals_nothing
+rust games::tien_len::online::tests::every_seat_s_reaction_bubble_is_on_the_field
+rust games::tien_len::online::tests::online_buttons_and_chips_are_big_enough_and_on_the_field
+rust games::tien_len::online::tests::online_the_bomb_glows_on_a_two_and_a_tap_picks_it
+rust games::tien_len::online::tests::only_the_host_has_seat_controls
+rust games::tien_len::online::tests::played_for_coins_the_payout_row_is_locked
+rust games::tien_len::online::tests::reactions_are_sent_by_number_and_shown_over_the_seat
+rust games::tien_len::online::tests::the_hand_says_who_was_dealt_in_not_the_seats_now
+rust games::tien_len::online::tests::the_host_adds_removes_and_levels_bots_and_starts_only_with_two
+rust games::tien_len::online::tests::the_host_removes_a_player_from_the_waiting_room
+rust games::tien_len::online::tests::the_host_steps_practice_points_and_results_show_them
+rust games::tien_len::online::tests::the_lobby_joins_by_room_creates_rooms_and_asks_for_codes
+rust games::tien_len::online::tests::the_results_show_every_hand_the_breakdown_and_the_session
+rust games::tien_len::online::tests::the_rules_sheet_shows_the_options_and_only_the_host_changes_them
+rust games::tien_len::online::tests::waiting_room_shares_and_the_host_starts
+rust games::tien_len::tests::a_bomb_glows_on_a_two_and_a_tap_picks_it_whole
+rust games::tien_len::tests::a_chop_by_the_player_scores_fifty
+rust games::tien_len::tests::a_full_hand_ends_with_a_ranking_and_the_place_scores
+rust games::tien_len::tests::a_hand_starts_with_the_room_picker_and_a_tap_deals
+rust games::tien_len::tests::a_hard_bot_spreads_its_search_over_updates
+rust games::tien_len::tests::a_long_press_while_leading_offers_the_combinations
+rust games::tien_len::tests::a_probe_is_json_with_the_hand
+rust games::tien_len::tests::an_illegal_play_is_refused_with_a_note_and_changes_nothing
+rust games::tien_len::tests::an_instant_win_at_the_deal_ends_the_game_at_once
+rust games::tien_len::tests::auto_finish_plays_a_sure_hand_after_a_beat_and_can_be_turned_off
+rust games::tien_len::tests::cards_and_buttons_stay_on_the_field_in_both_orientations
+rust games::tien_len::tests::every_card_in_a_full_hand_can_be_tapped
+rust games::tien_len::tests::going_out_first_wins_and_last_loses
+rust games::tien_len::tests::input_during_the_deal_does_nothing
+rust games::tien_len::tests::play_with_nothing_picked_asks_for_cards_and_pass_on_a_lead_is_refused
+rust games::tien_len::tests::room_cards_fit_the_field
+rust games::tien_len::tests::tapping_a_card_completes_the_smallest_play_that_beats_the_table
+rust games::tien_len::tests::tapping_a_card_picks_it_and_tapping_again_drops_it
+rust games::tien_len::tests::the_browser_script_plays_the_seed_one_deal_to_a_loss
+rust games::tien_len::tests::the_deal_gives_thirteen_each_and_then_play_starts
+rust games::tien_len::tests::the_first_play_must_hold_the_three_of_spades
+rust games::tien_len::tests::the_hand_is_played_to_its_end_then_revealed_and_counted
+rust games::tien_len::tests::the_hint_picks_a_legal_play
+rust games::tien_len::tests::the_hint_says_keep_your_cards_when_it_passes_but_a_play_would_beat
+rust games::tien_len::tests::the_keyboard_moves_the_cursor_picks_plays_and_passes
+rust games::tien_len::tests::the_keyboard_picks_a_room
+rust games::tien_len::tests::the_rigged_deals_for_the_pictures_are_whole_and_win_nothing_outright
+rust games::tien_len::tests::the_same_seed_deals_and_plays_the_same
+rust games::tien_len::tests::winning_a_round_scores_twenty
+rust hud::tests::hud_buttons_are_targets_inside_the_safe_area_and_clear_of_each_other
+rust hud::tests::phones_get_the_status_panel_and_a_bigger_field_on_their_side
+rust hud::tests::the_pad_leaves_room_for_the_field_and_stays_on_screen
+rust hud::tests::the_status_always_has_a_panel_on_a_phone_on_its_side
+rust i18n::tests::every_string_has_both_languages_and_draws_with_the_fonts
+rust i18n::tests::fill_puts_numbers_in_order
+rust i18n::tests::switching_language_switches_every_lookup
+rust lobby::tests::every_section_uses_one_content_width
+rust lobby::tests::game_cards_never_overlap_and_fit_the_width
+rust lobby::tests::on_a_phone_on_its_side_the_first_row_of_cards_shows
+rust lobby::tests::phones_upright_get_a_tab_bar_and_wide_screens_a_rail
+rust lobby::tests::shop_and_ranking_fit_the_width
+rust lobby::tests::tabs_are_big_enough_to_touch_and_stay_on_screen
+rust lobby::tests::the_ranking_explains_itself_before_the_preview
+rust lobby::tests::the_settings_sheet_stays_on_screen_and_every_row_can_be_reached
+rust online::tests::a_refused_run_or_a_missing_ticket_says_failed
+rust online::tests::a_run_started_offline_and_ended_online_is_banked_on_the_device
+rust online::tests::a_server_that_drops_after_going_online_never_loses_the_run
+rust online::tests::another_account_on_the_device_reloads_everything
+rust online::tests::online_it_shows_the_servers_numbers_and_sends_runs_with_their_ticket
+rust online::tests::the_account_card_has_room_for_its_buttons
+rust online::tests::the_board_loads_when_asked_for_and_refreshes_after_a_run
+rust online::tests::the_live_board_fits_the_width_and_rows_never_overlap
+rust online::tests::the_page_and_the_server_name_the_same_google_client
+rust online::tests::the_server_and_the_game_round_points_the_same_way
+rust online::tests::the_server_cleans_nicknames_with_the_same_letters
+rust online::tests::when_the_server_cannot_be_reached_points_stay_on_the_device
+rust online::tests::without_a_server_it_is_the_local_ledger_and_sends_nothing
+rust points::hard_hidden::guard_a_round_that_scored_still_earns_at_least_one_point_and_the_bonuses
+rust points::tests::a_server_shaped_ledger_answers_later_through_the_same_interface
+rust points::tests::a_tab_left_open_over_sunday_night_starts_a_new_week
+rust points::tests::a_win_and_a_new_best_add_their_bonus
+rust points::tests::points_grow_with_score_and_stay_capped
+rust points::tests::the_local_ledger_banks_runs_and_survives_a_reload
+rust points::tests::tiers_follow_the_thresholds
+rust points::tests::weeks_start_on_monday
+rust post::tests::auto_tune_gives_up_on_a_device_slower_than_the_hitch_limit
+rust post::tests::auto_tune_gives_up_on_a_slow_device_after_the_warmup
+rust post::tests::auto_tune_ignores_a_slow_start
+rust post::tests::auto_tune_ignores_a_tab_coming_back_from_the_background
+rust post::tests::auto_tune_keeps_glow_at_sixty_frames_a_second
+rust sound::tests::a_burst_of_one_effect_plays_once
+rust sound::tests::every_effect_is_short_audible_and_in_range
+rust sound::tests::synthesis_is_the_same_on_every_start
+rust sound::tests::the_music_is_built_one_bar_a_step
+rust sound::tests::the_music_loop_is_quiet_and_seamless
+rust sound::tests::the_setting_cycles_through_three_states_and_is_stored
+rust tables::tests::a_state_message_reads_into_a_view
+rust tables::tests::moves_are_written_as_the_server_reads_them
+rust tables::tests::other_messages_and_bad_values_are_refused_or_cleaned
+rust tables::tests::the_reaction_count_matches_the_server
+rust tests::end_panel_ignores_input_until_it_has_dropped_in
+rust tests::sheets_fit_between_the_hud_and_the_bottom
+rust ui::tests::a_drag_or_a_press_from_elsewhere_does_not_fire
+rust ui::tests::a_tap_fires_on_release_over_the_control_it_started_on
+rust ui::tests::scrolling_follows_a_drag_and_settles_inside_its_range
+vitest hard hidden: a run that scored nothing guard: a run that scored still earns at least one point and the bonuses
+vitest results sent at the same moment cannot pass the daily cap together
+vitest results sent at the same moment cannot pass the daily coin cap together
+vitest results sent at the same moment give the new-best bonus once
+vitest results sent at the same moment refuse a declared body over the limit before reading it
+vitest results sent at the same moment stop reading a body without a declared length once it passes the limit
+vitest runs are limited per account and hour; abandoned tickets give way
+vitest runs are limited per address and hour
+vitest runs expire, and belong to one account
+vitest runs give the win bonus only in games that can be won
+vitest runs measure the run by the server's clock, never longer than claimed
+vitest runs need a ticket for a known game
+vitest runs refuse impossible results and record nothing for them
+vitest runs spend their ticket once
+vitest runs turn an accepted score into points, total, week and runs
+vitest runs validate the result's fields
+vitest spending a ticket gives way to a new run only among unexpired open tickets
+vitest spending a ticket happens with the credit or not at all
+vitest the daily cap clips points past the cap and starts again the next day in Vietnam
+vitest the points rule covers exactly the games in the hub
+vitest the points rule matches points_for in src/points.rs
+vitest the points rule refuses what no run can produce

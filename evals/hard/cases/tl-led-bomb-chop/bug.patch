@@ -1,0 +1,60 @@
+diff --git a/crates/cards/src/tien_len.rs b/crates/cards/src/tien_len.rs
+index dc5569f..986d5e5 100644
+--- a/crates/cards/src/tien_len.rs
++++ b/crates/cards/src/tien_len.rs
+@@ -63,10 +63,8 @@ impl Combo {
+     }
+ }
+ 
+-/// Whether `new` beats `old` as a bomb on 2s or on another bomb: the shape
+-/// of a chop. At the table a play on a bomb is a chop ("chặt") only when
+-/// that bomb was itself chopping (a chain); a higher bomb on a bomb that
+-/// was led is an ordinary play. [`Table::apply`] applies that rule.
++/// Whether playing `new` on `old` is a chop ("chặt"): a bomb beating 2s or
++/// another bomb. (A higher bomb of the same shape counts.)
+ pub fn is_chop(new: Combo, old: Combo) -> bool {
+     new.is_bomb() && (old.is_twos() || old.is_bomb()) && beats(new, old)
+ }
+@@ -406,8 +404,7 @@ pub struct Trick {
+ /// What a move did, for the table's display.
+ #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+ pub struct Outcome {
+-    /// The play chopped: a bomb on 2s, or a bomb on a bomb that was itself
+-    /// chopping. A bomb on a led bomb is not a chop.
++    /// The play beat 2s or a bomb with a bomb (see [`is_chop`]).
+     pub chop: bool,
+     /// The player ran out of cards and finished in this place (1 to 4).
+     pub finished: Option<u8>,
+@@ -695,9 +692,7 @@ impl Table {
+             }
+             Move::Play(cards) => {
+                 let combo = classify(cards).expect("checked");
+-                // A chop: a bomb on 2s, or on a bomb that was itself chopping.
+-                let chained = self.chain.is_some();
+-                if let Some(t) = self.trick.filter(|t| is_chop(combo, t.combo) && (t.combo.is_twos() || chained)) {
++                if let Some(t) = self.trick.filter(|t| is_chop(combo, t.combo)) {
+                     out.chop = true;
+                     let before = self.chain.map_or(0, |c| c.2);
+                     self.chain = Some((seat, t.by, before + penalty(t.cards, t.combo)));
+@@ -1386,21 +1381,6 @@ mod tests {
+         assert!(s.is_balanced());
+     }
+ 
+-    #[test]
+-    fn a_higher_bomb_on_a_led_bomb_is_not_a_chop() {
+-        let mut t = table(["3s 3h 4d 4c 5s 5h 9d", "6s 6h 7d 7c 8s 8h Kd", "Js", "Qs"], Some(0));
+-        t.apply(0, Move::Play(set("3s 3h 4d 4c 5s 5h"))).unwrap();
+-        let out = t.apply(1, Move::Play(set("6s 6h 7d 7c 8s 8h"))).unwrap();
+-        assert!(!out.chop, "three pairs over led three pairs is an ordinary play");
+-        assert_eq!(t.chain, None);
+-        // But on a bomb that chopped a 2, the same play is a chop.
+-        let mut t = table(["2h 9d", "3s 3h 4d 4c 5s 5h Kd", "6s 6h 7d 7c 8s 8h Js", "Qs"], Some(0));
+-        t.apply(0, Move::Play(set("2h"))).unwrap();
+-        assert!(t.apply(1, Move::Play(set("3s 3h 4d 4c 5s 5h"))).unwrap().chop);
+-        assert!(t.apply(2, Move::Play(set("6s 6h 7d 7c 8s 8h"))).unwrap().chop);
+-        assert_eq!(t.chain, Some((2, 1, 2 + 3)));
+-    }
+-
+     #[test]
+     fn a_seat_view_shows_its_own_hand_and_public_play_only() {
+         let mut t = table(["3s 2h 9d", "4s 5s", "6s 7s", "8s 10s"], None);

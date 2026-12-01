@@ -1,0 +1,236 @@
+diff --git a/crates/cards/src/poker.rs b/crates/cards/src/poker.rs
+index 257fe41..41b1dbd 100644
+--- a/crates/cards/src/poker.rs
++++ b/crates/cards/src/poker.rs
+@@ -9,12 +9,6 @@ use crate::card::shuffled_deck;
+ /// for the next hand and settlement arithmetic cannot overflow.
+ pub const MAX_STACK: u32 = 60_000;
+ 
+-/// Full bets in one betting round: one bet and three raises (before the flop
+-/// the big blind is the bet); a short all in does not count. After that, only
+-/// fold, check or call. Bounds the moves in a hand (a cost the online tables
+-/// pay in storage writes) whatever the stacks.
+-pub const MAX_BETS_PER_ROUND: u8 = 4;
+-
+ #[cfg(test)]
+ #[path = "poker_tests.rs"]
+ mod tests;
+@@ -125,8 +119,6 @@ pub struct Table {
+     pub big_blind: u32,
+     current: u32,
+     last_raise: u32,
+-    /// Bets and raises in this betting round (the big blind counts before the flop).
+-    bets_made: u8,
+     acted: Vec<bool>,
+     faced: Vec<u32>,
+     over: bool,
+@@ -141,7 +133,7 @@ impl Table {
+         let mut t = Self {
+             holes: vec![CardSet::EMPTY; n], runout: [crate::Card(0); 5], initial: stacks.to_vec(),
+             stacks: stacks.to_vec(), bets: vec![0; n], contributed: vec![0; n], folded: stacks.iter().map(|&s| s == 0).collect(),
+-            board: CardSet::EMPTY, turn: 0, button, street: 0, big_blind, current: big_blind, last_raise: big_blind, bets_made: 1,
++            board: CardSet::EMPTY, turn: 0, button, street: 0, big_blind, current: big_blind, last_raise: big_blind,
+             acted: vec![false; n], faced: vec![0; n], over: false, showdown: false,
+         };
+         if t.folded[button as usize] { t.button = t.next_live(button); }
+@@ -180,7 +172,6 @@ impl Table {
+     pub fn can_raise(&self, seat: u8) -> bool {
+         let i = seat as usize;
+         self.may_act(seat) && self.stacks.iter().enumerate().any(|(j, &s)| j != i && !self.folded[j] && s > 0)
+-            && self.bets_made < MAX_BETS_PER_ROUND
+             && (!self.acted[i] || self.current.saturating_sub(self.faced[i]) >= self.last_raise)
+             && self.bets[i] + self.stacks[i] > self.current
+     }
+@@ -206,7 +197,7 @@ impl Table {
+             let count = (self.street as usize + 2).min(5);
+             self.board = CardSet::of(&self.runout[..count]);
+             self.bets.fill(0); self.acted.fill(false); self.faced.fill(0);
+-            self.current = 0; self.last_raise = self.big_blind; self.bets_made = 0; self.turn = self.button;
++            self.current = 0; self.last_raise = self.big_blind; self.turn = self.button;
+         }
+     }
+     fn finish(&mut self, showdown: bool) {
+@@ -287,10 +278,7 @@ impl Game for Table {
+             Move::RaiseTo(amount) => {
+                 let raise = amount - self.current;
+                 self.pay(seat, amount - self.bets[i]);
+-                // Only a full raise takes one of the round's bets: a short all in
+-                // neither reopens raising nor uses up the cap (each seat can go
+-                // all in once a hand, so the moves stay bounded).
+-                if raise >= self.last_raise { self.last_raise = raise; self.bets_made += 1; }
++                if raise >= self.last_raise { self.last_raise = raise; }
+                 self.current = amount;
+             }
+         }
+diff --git a/crates/cards/src/poker_tests.rs b/crates/cards/src/poker_tests.rs
+index 350d036..0374a21 100644
+--- a/crates/cards/src/poker_tests.rs
++++ b/crates/cards/src/poker_tests.rs
+@@ -50,7 +50,7 @@ fn cumulative_short_raises_reopen_only_when_a_full_raise_is_faced() {
+     // First actor seat 2 is deliberately not the short stack here: build a
+     // postflop starting point with seat 0 first and no board dependence.
+     t.stacks = vec![100, 100, 8, 10]; t.initial = t.stacks.clone();
+-    t.bets.fill(0); t.contributed.fill(0); t.current = 0; t.bets_made = 0;
++    t.bets.fill(0); t.contributed.fill(0); t.current = 0;
+     t.turn = 0;
+     t.apply(0, Move::RaiseTo(6)).unwrap();
+     t.apply(1, Move::Call).unwrap();
+@@ -65,7 +65,7 @@ fn cumulative_short_raises_reopen_only_when_a_full_raise_is_faced() {
+ fn six_seat_short_raises_can_cumulatively_reopen() {
+     let mut t = Table::deal(1, &[100, 100, 8, 12, 100, 100], 3, 2).unwrap();
+     t.stacks = vec![100, 100, 8, 12, 100, 100]; t.initial = t.stacks.clone();
+-    t.bets.fill(0); t.contributed.fill(0); t.current = 0; t.bets_made = 0; t.turn = 0;
++    t.bets.fill(0); t.contributed.fill(0); t.current = 0; t.turn = 0;
+     t.apply(0, Move::RaiseTo(6)).unwrap();
+     t.apply(1, Move::Call).unwrap();
+     t.apply(2, Move::RaiseTo(8)).unwrap();
+@@ -94,75 +94,3 @@ fn five_card_category_frequencies_match_known_deck_counts() {
+     }
+     assert_eq!(frequencies, [1302540, 1098240, 123552, 54912, 10200, 5108, 3744, 624, 40]);
+ }
+-
+-#[test]
+-fn a_betting_round_allows_one_bet_and_three_raises() {
+-    // Before the flop the big blind is the bet: three raises, then only calls.
+-    let mut t = Table::deal(1, &[1000, 1000], 0, 20).unwrap();
+-    for (seat, to) in [(0u8, 40u32), (1, 60), (0, 80)] {
+-        t.apply(seat, Move::RaiseTo(to)).unwrap();
+-    }
+-    assert!(!t.can_raise(1));
+-    assert_eq!(t.check(1, Move::RaiseTo(100)), Err(Refusal::RaiseNotReopened));
+-    assert_eq!(t.check(1, Move::RaiseTo(1000)), Err(Refusal::RaiseNotReopened), "not even all in");
+-    assert!(!t.legal_moves(1).iter().any(|m| matches!(m, Move::RaiseTo(_))));
+-    t.apply(1, Move::Call).unwrap();
+-    // After the flop: a bet and three raises.
+-    assert_eq!(t.street, 1);
+-    let first = t.turn;
+-    let other = 1 - first;
+-    for (seat, to) in [(first, 20u32), (other, 40), (first, 60), (other, 80)] {
+-        t.apply(seat, Move::RaiseTo(to)).unwrap();
+-    }
+-    assert!(!t.can_raise(first));
+-    t.apply(first, Move::Call).unwrap();
+-    assert_eq!(t.street, 2);
+-    assert!(t.can_raise(t.turn), "a new round opens raising again");
+-}
+-
+-#[test]
+-fn every_hand_ends_within_a_bounded_number_of_moves() {
+-    // The online tables pay storage writes per move: whatever the stacks, a
+-    // hand of n seats takes at most 4 rounds x (4 bets + 1) x n moves, plus
+-    // n x n for short all ins (one per seat a hand), even when every player
+-    // keeps raising the minimum or going all in.
+-    let mut rng = Rng::new(77);
+-    for seed in 0..3000 {
+-        let n = 2 + rng.below(5);
+-        let stacks: Vec<u32> = (0..n).map(|_| 1 + rng.below(9_999) as u32).collect();
+-        let mut t = Table::deal(seed, &stacks, rng.below(n) as u8, 2).unwrap();
+-        let mut moves = 0usize;
+-        while !t.is_over() {
+-            let seat = t.turn;
+-            let v = t.view(seat);
+-            let mv = if v.can_raise && rng.below(4) != 0 {
+-                // Mostly the minimum, sometimes everything (often a short all in).
+-                Move::RaiseTo(if rng.below(5) == 0 { v.max_raise } else { v.min_raise.min(v.max_raise) })
+-            } else if v.to_call > 0 { Move::Call } else { Move::Check };
+-            t.apply(seat, mv).unwrap();
+-            moves += 1;
+-        }
+-        // Plus each seat's one short all in a hand, each answered by the others.
+-        assert!(moves <= 4 * 5 * n + n * n, "seed {seed}: {moves} moves at {n} seats");
+-    }
+-}
+-
+-#[test]
+-fn a_short_all_in_does_not_use_up_a_bet_of_the_cap() {
+-    // The re-check's case: big blind 20, four seats. Seat 3 (125 chips) calls,
+-    // seat 0 raises to 60, seat 1 makes a full raise to 120, the big blind
+-    // folds, seat 3 goes all in for 125 (5 more: short). Seat 1's full raise
+-    // reopened raising for seat 0, and the short all in must not take it away.
+-    let mut t = Table::deal(1, &[1000, 1000, 1000, 125], 0, 20).unwrap();
+-    assert_eq!(t.turn, 3);
+-    t.apply(3, Move::Call).unwrap();
+-    t.apply(0, Move::RaiseTo(60)).unwrap();
+-    t.apply(1, Move::RaiseTo(120)).unwrap();
+-    t.apply(2, Move::Fold).unwrap();
+-    t.apply(3, Move::RaiseTo(125)).unwrap();
+-    assert_eq!(t.bets_made, 3, "the blind, 60 and 120; not the short 125");
+-    assert!(t.can_raise(0));
+-    t.apply(0, Move::RaiseTo(200)).unwrap();
+-    // That was the fourth full bet: now only calls.
+-    assert!(!t.can_raise(1));
+-}
+diff --git a/server/test/fixtures/poker-parity.json b/server/test/fixtures/poker-parity.json
+index a81c4df..903f3a7 100644
+--- a/server/test/fixtures/poker-parity.json
++++ b/server/test/fixtures/poker-parity.json
+@@ -78,5 +78,5 @@
+ {"seed":"7524146161764849212","stacks":[557,648],"button":0,"blind":2,"start":939408460,"moves":[[0,-3,-1,0,0,3874082765],[1,-2,-1,0,1,2289047422],[1,-2,-1,0,1,91936637],[0,-2,-1,0,0,3050364634],[1,-2,1112,-23,1,535086341],[0,-2,-2,0,0,61635200],[1,-2,1577,-23,1,4228629807],[0,-2,1144,-23,0,3641580547]],"end":[{"seat":0,"mine":134217792,"board":17592207048736,"turn":0,"button":0,"street":3,"pot":0,"toCall":0,"minRaise":2,"maxRaise":559,"canRaise":false,"over":true,"stacks":[559,646],"bets":[0,0],"contributed":[2,2],"folded":[false,false],"shown":[134217792,1073742848],"settlement":[2,-2],"nextButton":1},{"seat":1,"mine":1073742848,"board":17592207048736,"turn":0,"button":0,"street":3,"pot":0,"toCall":0,"minRaise":2,"maxRaise":646,"canRaise":false,"over":true,"stacks":[559,646],"bets":[0,0],"contributed":[2,2],"folded":[false,false],"shown":[134217792,1073742848],"settlement":[2,-2],"nextButton":1}]},
+ {"seed":"485435256772973137","stacks":[1128,1073,1157],"button":2,"blind":20,"start":3263983942,"moves":[[2,40,1687,-23,1,18994893],[0,-3,-1,0,1,1947232724],[1,-3,-3,0,0,2768356993],[0,-2,-2,0,1,1182617829],[1,-2,973,0,0,4256463886],[2,-2,-3,-22,1,1909076541],[0,-2,-1,0,1,2148603665],[1,-2,-1,0,0,3742671274],[2,-2,323,0,1,3604217479],[0,-2,57,0,1,1047063327],[1,-2,-1,0,0,3170320580],[2,-2,-2,0,1,188796557]],"end":[{"seat":0,"mine":67371008,"board":2559663069462592,"turn":2,"button":2,"street":3,"pot":0,"toCall":0,"minRaise":20,"maxRaise":1088,"canRaise":false,"over":true,"stacks":[1088,1033,1237],"bets":[0,0,0],"contributed":[40,40,40],"folded":[false,false,false],"shown":[67371008,65792,38654705664],"settlement":[-40,-40,80],"nextButton":0},{"seat":1,"mine":65792,"board":2559663069462592,"turn":2,"button":2,"street":3,"pot":0,"toCall":0,"minRaise":20,"maxRaise":1033,"canRaise":false,"over":true,"stacks":[1088,1033,1237],"bets":[0,0,0],"contributed":[40,40,40],"folded":[false,false,false],"shown":[67371008,65792,38654705664],"settlement":[-40,-40,80],"nextButton":0},{"seat":2,"mine":38654705664,"board":2559663069462592,"turn":2,"button":2,"street":3,"pot":0,"toCall":0,"minRaise":20,"maxRaise":1237,"canRaise":false,"over":true,"stacks":[1088,1033,1237],"bets":[0,0,0],"contributed":[40,40,40],"folded":[false,false,false],"shown":[67371008,65792,38654705664],"settlement":[-40,-40,80],"nextButton":0}]},
+ {"seed":"11886150076096171622","stacks":[546,931,648],"button":1,"blind":2,"start":4203828735,"moves":[[1,-1,-3,0,1,914796179],[2,-3,-2,-21,0,2115796607],[0,-2,-1,0,0,84362357],[2,-2,-1,0,0,924904438],[0,-2,407,0,0,245157651],[2,-2,1798,-23,0,2341672432],[0,2,-3,-22,0,1194350199],[2,-3,-1,0,0,89882548],[2,-2,1940,-23,0,3245087505],[0,-2,81,0,0,2492494219]],"end":[{"seat":0,"mine":70368744179712,"board":140737538703488,"turn":0,"button":1,"street":3,"pot":0,"toCall":0,"minRaise":2,"maxRaise":550,"canRaise":false,"over":true,"stacks":[550,931,644],"bets":[0,0,0],"contributed":[4,0,4],"folded":[false,true,false],"shown":[70368744179712,0,68720001024],"settlement":[4,0,-4],"nextButton":2},{"seat":1,"mine":4398048608256,"board":140737538703488,"turn":0,"button":1,"street":3,"pot":0,"toCall":0,"minRaise":2,"maxRaise":931,"canRaise":false,"over":true,"stacks":[550,931,644],"bets":[0,0,0],"contributed":[4,0,4],"folded":[false,true,false],"shown":[70368744179712,0,68720001024],"settlement":[4,0,-4],"nextButton":2},{"seat":2,"mine":68720001024,"board":140737538703488,"turn":0,"button":1,"street":3,"pot":0,"toCall":0,"minRaise":2,"maxRaise":644,"canRaise":false,"over":true,"stacks":[550,931,644],"bets":[0,0,0],"contributed":[4,0,4],"folded":[false,true,false],"shown":[70368744179712,0,68720001024],"settlement":[4,0,-4],"nextButton":2}]},
+-{"seed":"4831676572408498811","stacks":[154,0,134,0,164],"button":3,"blind":2,"start":4085938571,"moves":[[4,-3,-3,0,1,4250520962],[0,-3,-3,0,1,1502805210],[2,-2,1522,-23,1,2509124683],[0,-2,-3,-22,1,2348601972],[2,-2,-1,0,1,2858364585],[4,-2,-2,0,1,2042223988],[0,-2,-3,-22,1,110487369],[2,-2,-3,-22,1,3734348824],[4,-2,1001,-23,1,3638319380],[0,3,998,-23,1,2154165838],[2,-1,-1,0,1,2141263926],[4,7,-2,-21,1,302346544],[0,15,-1,0,1,750934896],[4,29,742,-23,1,680207877],[0,-3,-2,-21,1,2958681668]],"end":[{"seat":0,"mine":33570816,"board":35192962286112,"turn":0,"button":4,"street":3,"pot":0,"toCall":0,"minRaise":43,"maxRaise":152,"canRaise":false,"over":true,"stacks":[123,0,132,0,197],"bets":[29,0,0,0,29],"contributed":[31,0,2,0,31],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-31,0,-2,0,33],"nextButton":0},{"seat":1,"mine":0,"board":35192962286112,"turn":0,"button":4,"street":3,"pot":0,"toCall":0,"minRaise":43,"maxRaise":0,"canRaise":false,"over":true,"stacks":[123,0,132,0,197],"bets":[29,0,0,0,29],"contributed":[31,0,2,0,31],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-31,0,-2,0,33],"nextButton":0},{"seat":2,"mine":34493956096,"board":35192962286112,"turn":0,"button":4,"street":3,"pot":0,"toCall":29,"minRaise":43,"maxRaise":132,"canRaise":false,"over":true,"stacks":[123,0,132,0,197],"bets":[29,0,0,0,29],"contributed":[31,0,2,0,31],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-31,0,-2,0,33],"nextButton":0},{"seat":3,"mine":0,"board":35192962286112,"turn":0,"button":4,"street":3,"pot":0,"toCall":0,"minRaise":43,"maxRaise":0,"canRaise":false,"over":true,"stacks":[123,0,132,0,197],"bets":[29,0,0,0,29],"contributed":[31,0,2,0,31],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-31,0,-2,0,33],"nextButton":0},{"seat":4,"mine":70369281048576,"board":35192962286112,"turn":0,"button":4,"street":3,"pot":0,"toCall":0,"minRaise":43,"maxRaise":226,"canRaise":false,"over":true,"stacks":[123,0,132,0,197],"bets":[29,0,0,0,29],"contributed":[31,0,2,0,31],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-31,0,-2,0,33],"nextButton":0}]}
++{"seed":"4831676572408498811","stacks":[154,0,134,0,164],"button":3,"blind":2,"start":4085938571,"moves":[[4,-3,-3,0,1,4250520962],[0,-3,-3,0,1,1502805210],[2,-2,1522,-23,1,2509124683],[0,-2,-3,-22,1,2348601972],[2,-2,-1,0,1,2858364585],[4,-2,-2,0,1,2042223988],[0,-2,-3,-22,1,110487369],[2,-2,-3,-22,1,3734348824],[4,-2,1001,-23,1,3638319380],[0,3,998,-23,1,2154165838],[2,-1,-1,0,1,2141263926],[4,7,-2,-21,1,302346544],[0,15,-1,0,1,750934896],[4,29,742,-23,1,680207877],[0,54,-2,-21,1,742801680],[4,98,-1,0,1,1278812241],[0,152,-1,0,1,249689601],[4,-3,1419,-24,1,2896540199]],"end":[{"seat":0,"mine":33570816,"board":35192962286112,"turn":4,"button":4,"street":3,"pot":0,"toCall":0,"minRaise":206,"maxRaise":152,"canRaise":false,"over":true,"stacks":[0,0,132,0,320],"bets":[152,0,0,0,152],"contributed":[154,0,2,0,154],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-154,0,-2,0,156],"nextButton":2},{"seat":1,"mine":0,"board":35192962286112,"turn":4,"button":4,"street":3,"pot":0,"toCall":0,"minRaise":206,"maxRaise":0,"canRaise":false,"over":true,"stacks":[0,0,132,0,320],"bets":[152,0,0,0,152],"contributed":[154,0,2,0,154],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-154,0,-2,0,156],"nextButton":2},{"seat":2,"mine":34493956096,"board":35192962286112,"turn":4,"button":4,"street":3,"pot":0,"toCall":132,"minRaise":206,"maxRaise":132,"canRaise":false,"over":true,"stacks":[0,0,132,0,320],"bets":[152,0,0,0,152],"contributed":[154,0,2,0,154],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-154,0,-2,0,156],"nextButton":2},{"seat":3,"mine":0,"board":35192962286112,"turn":4,"button":4,"street":3,"pot":0,"toCall":0,"minRaise":206,"maxRaise":0,"canRaise":false,"over":true,"stacks":[0,0,132,0,320],"bets":[152,0,0,0,152],"contributed":[154,0,2,0,154],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-154,0,-2,0,156],"nextButton":2},{"seat":4,"mine":70369281048576,"board":35192962286112,"turn":4,"button":4,"street":3,"pot":0,"toCall":0,"minRaise":206,"maxRaise":472,"canRaise":false,"over":true,"stacks":[0,0,132,0,320],"bets":[152,0,0,0,152],"contributed":[154,0,2,0,154],"folded":[false,true,true,true,false],"shown":[33570816,0,0,0,70369281048576],"settlement":[-154,0,-2,0,156],"nextButton":2}]}
+ ]
+diff --git a/server/test/poker-tables.test.ts b/server/test/poker-tables.test.ts
+index e75c0da..c705c70 100644
+--- a/server/test/poker-tables.test.ts
++++ b/server/test/poker-tables.test.ts
+@@ -143,55 +143,9 @@ describe("Poker uses the shared card table", () => {
+   });
+ });
+ 
+-// Security review H1: two accounts min-raising each other cost far more
+-// storage writes than the 80 a counted hand stands for. The rules now cap a
+-// betting round at a bet and three raises, alarms already set earlier are
+-// kept, and a hand that still costs more is charged as more hands.
+-describe("Poker write cost (security review H1)", () => {
+-  for (const stacks of [1000, 10_000]) {
+-    it(`a min-raise war (stacks ${stacks}) is bounded and charged by its real writes`, async () => {
+-      const a = await Player.make();
+-      const b = await Player.make();
+-      const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
+-      expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
+-      await inside(a.table, (t) => {
+-        t.makeSeed = () => 42n;
+-        for (const x of t.state!.seats) x.chips = stacks;
+-      });
+-      const counted = async () =>
+-        ((await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = 'all'").first<{ hands: number }>())?.hands ?? 0);
+-      const before = await counted();
+-      a.send({ t: "start" });
+-      await settle(80);
+-      let moves = 0;
+-      for (let i = 0; i < 3000; i++) {
+-        const s = await a.latest();
+-        if (s.phase !== "playing") break;
+-        const p = [a, b].find((x) => x.state.hand && x.state.hand.turn === x.state.you);
+-        if (!p) {
+-          await advance(a.table, 500);
+-          continue;
+-        }
+-        const h = p.state.hand;
+-        const move = h.canRaise && h.minRaise < h.maxRaise ? h.minRaise : h.toCall > 0 ? CALL : CHECK;
+-        p.send({ t: "act", move, ply: h.ply });
+-        await settle(5);
+-        await skew(p.table, 600);
+-        moves++;
+-      }
+-      expect((await a.latest()).phase).toBe("results");
+-      const writes = await inside(a.table, (t) => t.state!.hand!.writes!);
+-      const charged = (await counted()) - before;
+-      console.log(`min-raise war, stacks ${stacks}: ${moves} moves, ${writes} writes, counted as ${charged} hands`);
+-      // A bet and three raises a round: at most 4 rounds x 5 x 2 seats moves.
+-      expect(moves).toBeLessThanOrEqual(40);
+-      expect(charged).toBeGreaterThanOrEqual(Math.ceil(writes / 80));
+-      expect(writes / charged).toBeLessThanOrEqual(80);
+-      a.close();
+-      b.close();
+-    });
+-  }
+-
++// A hand that costs more storage writes than the 80 a counted hand stands
++// for is charged as more hands.
++describe("Poker write cost", () => {
+   it("a hand that costs more than 80 writes is charged as more hands, on every counter", async () => {
+     const [a, b] = await room();
+     const counts = async () =>

@@ -1,0 +1,38 @@
+case_id: table-room-stuck
+base_commit: 1ddc663524ddb732caf62539765b865121ddfb8d
+source:
+  kind: historical-reintroduced
+  fix_commit: 8be98be
+  pr: 15
+  note: Code review of PR #15, item 1 (a stuck room). The three places of the fix are reverted on base_commit and its regression test removed. No document describes this one.
+start_state: base_commit + bug.patch
+area: server
+problem_statement: |
+  A private Tiến lên room, two friends, no bots. We finished a hand. On the results screen my
+  friend's phone locked, then mine half a minute later. My friend never came back, and after a
+  while that seat was freed.
+
+  When I opened the game again I was back in the room, alone, waiting, and the room was stuck:
+  adding a bot, changing the practice points, START, everything was refused ("not now"). The
+  only way out was to leave and make a new room.
+
+  A host who comes back alone must be able to set the room up again (add a bot, change the
+  amounts) and start. If both of us had come back in time, the next hand should still start by
+  itself, as it does today.
+install:
+  - hidden/hard-hidden.test.ts server/test/hard-hidden.test.ts
+cargo_test: 
+vitest: test/hard-hidden.test.ts test/host-bots.test.ts
+fail_to_pass:
+  - vitest hard hidden: a room left during the results a room whose start was kept with everyone offline is not stuck when only the host comes back
+pass_to_pass_file: pass_to_pass.txt
+tags:
+  - historical
+  - server
+  - online-tables
+  - state-machine
+  - several-places
+  - undocumented
+limits:
+  max_steps: 100
+  timeout_seconds: 2700

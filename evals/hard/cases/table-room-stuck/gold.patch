@@ -1,0 +1,74 @@
+diff --git b/server/src/tables/table.ts a/server/src/tables/table.ts
+index 292beb3..015c3e3 100644
+--- b/server/src/tables/table.ts
++++ a/server/src/tables/table.ts
+@@ -587,6 +587,8 @@ export class CardTable extends DurableObject<Env> {
+       return this.reply(ws, { t: "error", code: "bad_message" });
+     }
+     const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
++    // A start that one player alone cannot use never locks the room's setup.
++    if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
+     switch (msg.t) {
+       case "ping":
+         return this.reply(ws, { t: "pong" });
+@@ -888,6 +890,10 @@ export class CardTable extends DurableObject<Env> {
+         const someoneHere = humans.some((x) => x.offlineSince === null);
+         // A private room deals its host's setup, so it needs two at the table.
+         const enough = s.kind === "public" || players(s) >= 2;
++        // A start asked for (or kept from results with everyone offline)
++        // cannot be honoured with one at the table: drop it, so the host can
++        // set up the room again (code review #1: a stuck room).
++        if (!enough && s.startRequested) s.startRequested = false;
+         // A room that cannot deal does not wait for ever (security review L2).
+         if (!enough && now - s.since > CLOCK.lonely) {
+           await this.close();
+@@ -992,7 +998,7 @@ export class CardTable extends DurableObject<Env> {
+           // Everyone is offline: wait for them (their seats are held).
+           s.phase = "waiting";
+           s.since = now;
+-          s.startRequested = true;
++          s.startRequested = s.kind === "public" || players(s) >= 2;
+           continue;
+         }
+         s.phase = "waiting";
+diff --git b/server/test/host-bots.test.ts a/server/test/host-bots.test.ts
+index be07749..0485f03 100644
+--- b/server/test/host-bots.test.ts
++++ a/server/test/host-bots.test.ts
+@@ -490,6 +490,36 @@ describe("code and security review fixes (PR #15)", () => {
+     expect(await inside(host.table, (t) => t.state!.seatChanges)).toBe(0);
+   });
+ 
++  it("a room whose start was kept with everyone offline is not stuck when only the host comes back (#1)", async () => {
++    const [host, friend] = [await Player.make(), await Player.make()];
++    await host.join("/v1/tables/rooms", { room: "beginner" });
++    await plainDeals(host.table);
++    for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
++    await friend.join(`/v1/tables/rooms/${host.state.code}`);
++    host.send({ t: "start" });
++    await settle(60);
++    await playOut(host.table, [host, friend]);
++    // The friend's phone locks, then the host's, 30 s later: the results
++    // end with everyone offline (the room waits for them, start kept)...
++    friend.close();
++    await settle();
++    await skew(host.table, 30_000);
++    host.close();
++    await settle();
++    await advance(host.table, CLOCK.results + 1);
++    // ...then the friend's hold runs out while the host's has not.
++    await advance(host.table, CLOCK.seatHold - 40_000);
++    expect(await inside(host.table, (t) => t.state!.seats.filter((x) => x.kind !== "empty").length)).toBe(1);
++    expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
++    expect((await host.latest()).phase).toBe("waiting");
++    // The host can set up again and start.
++    expect(await setSeat(host, 1, 1)).toBeNull();
++    expect(await send(host, { t: "practice", points: 20 })).toBeNull();
++    host.send({ t: "start" });
++    await settle(60);
++    expect((await host.latest()).phase).toBe("playing");
++  });
++
+   it("the change cap never keeps a lone host from a startable table (#2)", async () => {
+     const host = await Player.make();
+     await host.join("/v1/tables/rooms", { room: "beginner" });

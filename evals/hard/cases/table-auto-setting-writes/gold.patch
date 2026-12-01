@@ -1,0 +1,103 @@
+diff --git b/server/src/tables/table.ts a/server/src/tables/table.ts
+index 5013f8b..015c3e3 100644
+--- b/server/src/tables/table.ts
++++ a/server/src/tables/table.ts
+@@ -65,8 +65,6 @@ export interface Seat {
+   ipKey: string | null;
+   /** Poker: this seat's practice chips between hands (handed out at sit-down; never coins). */
+   chips?: number;
+-  /** Tiến lên: the player turned auto-finish off (absent: on). */
+-  noAuto?: boolean;
+ }
+ 
+ export interface Staked {
+@@ -276,6 +274,9 @@ interface SocketMeta {
+   name?: string;
+   keyHash?: string;
+   ipKey?: string;
++  /** Tiến lên: this connection turned auto-finish off. Kept with the socket,
++   *  never in storage: a setting must cost no write (security review H1). */
++  noAuto?: boolean;
+ }
+ 
+ export class CardTable extends DurableObject<Env> {
+@@ -380,7 +381,7 @@ export class CardTable extends DurableObject<Env> {
+     const s = this.state!;
+     if (gameOf(s) === "poker" || s.phase !== "playing" || !s.hand) return null;
+     const seat = s.seats[turn];
+-    if (seat.kind !== "human" || seat.noAuto || seat.left) return null;
++    if (seat.kind !== "human" || seat.left || this.autoOff(seat.account!)) return null;
+     const g = this.table();
+     if (this.autoKey !== this.gameKey) {
+       this.autoKey = this.gameKey;
+@@ -389,6 +390,11 @@ export class CardTable extends DurableObject<Env> {
+     return this.autoPlay;
+   }
+ 
++  /** Whether this player's open connection turned auto-finish off (no connection: on). */
++  private autoOff(account: string): boolean {
++    return this.ctx.getWebSockets(account).some((w) => (w.deserializeAttachment() as SocketMeta | null)?.noAuto === true);
++  }
++
+   private dropGame(): void {
+     this.game?.free();
+     this.game = null;
+@@ -723,16 +729,18 @@ export class CardTable extends DurableObject<Env> {
+         return;
+       }
+       case "auto": {
+-        // A player turns auto-finish (Tiến lên) on or off for their seat.
+-        if (seatIndex < 0 || typeof msg.on !== "boolean") return refuse("bad_input");
+-        const seat = s.seats[seatIndex];
+-        if (!seat.noAuto === msg.on) return refuse("not_now");
+-        if (!action()) return;
+-        if (msg.on) delete seat.noAuto;
+-        else seat.noAuto = true;
++        // A player turns auto-finish (Tiến lên) on or off for this
++        // connection. Kept with the socket, not in storage: no write, so no
++        // stream of writes (security review H1); the page sends it again on
++        // a new connection.
++        if (typeof msg.on !== "boolean") return refuse("bad_input");
++        if (!meta.noAuto === msg.on) return refuse("not_now");
++        ws.serializeAttachment({ ...meta, noAuto: !msg.on } satisfies SocketMeta);
+         this.autoKey = "";
+-        await this.commit();
+-        return;
++        // Turned on during the player's own turn: the alarm comes forward to
++        // the short beat (an alarm write, charged to the hand in play).
++        if (s.phase === "playing") await this.schedule();
++        return this.send(ws, meta.account);
+       }
+       case "react": {
+         // A preset reaction, by number: nothing typed, nothing to moderate.
+@@ -1600,7 +1608,7 @@ export class CardTable extends DurableObject<Env> {
+       you,
+       waiting,
+       host: s.kind === "private" && s.host === account,
+-      autoFinish: you >= 0 && !s.seats[you].noAuto,
++      autoFinish: !this.autoOff(account),
+       // Practice points per unit on the results (never coins, never the board).
+       practice: { points: practicePoints(s) },
+       // The rule options: the hand's while it is dealt; otherwise (waiting,
+diff --git b/server/test/host-bots.test.ts a/server/test/host-bots.test.ts
+index f399db4..0485f03 100644
+--- b/server/test/host-bots.test.ts
++++ a/server/test/host-bots.test.ts
+@@ -466,6 +466,17 @@ describe("code and security review fixes (PR #15)", () => {
+     return p.inbox.slice(from).find((m) => m.t === "refused")?.reason ?? null;
+   }
+ 
++  it("auto-finish settings cost no storage write, however often they change (H1)", async () => {
++    const host = await Player.make();
++    await host.join("/v1/tables/rooms", { room: "beginner" });
++    for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
++    const before = await inside(host.table, (t) => t.writes);
++    for (let i = 0; i < 20; i++) expect(await send(host, { t: "auto", on: i % 2 === 1 })).toBeNull();
++    expect(await inside(host.table, (t) => t.writes)).toBe(before);
++    expect((await host.latest()).autoFinish).toBe(true);
++    expect(await send(host, { t: "auto", on: true })).toBe("not_now");
++  });
++
+   it("setup changes are charged to the hand they lead to (M1)", async () => {
+     const host = await Player.make();
+     await host.join("/v1/tables/rooms", { room: "beginner" });

@@ -1,0 +1,38 @@
+case_id: tl-cong-bottom
+base_commit: 1ddc663524ddb732caf62539765b865121ddfb8d
+source:
+  kind: historical-reintroduced
+  fix_commit: 40f8e97
+  pr: 17
+  note: Code review of PR #17 (cóng is always the bottom). The ordering is reverted on base_commit with its regression test, and the property test is back to the form that pinned the old order: the correct fix makes that existing test fail.
+start_state: base_commit + bug.patch
+area: rust-rules
+problem_statement: |
+  Tiến lên with both "cóng" and "cấm về bằng heo" (no finish on 2s) switched on: the last places
+  come out in the wrong order when one player is stuck on a 2 and another is cóng.
+
+  In my hand one player was left holding nothing but a 2 early on (stuck: they may not go out
+  with it), before anyone had finished. Another player never played a single card and was cóng
+  when the winner went out. On the results the cóng player was placed above the stuck one, and
+  the payments followed that order.
+
+  Cóng must always be the very bottom. Every player stuck on a 2 ranks above every cóng player,
+  whichever of the two happened first; among several stuck players, and among several cóng
+  players, the order stays as it is today. The payments must follow the corrected places.
+install:
+  - hidden/hard_hidden.rs crates/cards/tests/hard_hidden.rs
+cargo_test: -p cards -p cards-wasm
+vitest: 
+fail_to_pass:
+  - rust a_seat_stuck_on_a_two_first_still_ranks_above_a_cong_seat
+  - rust in_every_hand_cong_seats_are_below_stuck_seats
+pass_to_pass_file: pass_to_pass.txt
+tags:
+  - historical
+  - tien_len
+  - rules
+  - settlement
+  - existing-test-pins-the-bug
+limits:
+  max_steps: 100
+  timeout_seconds: 2700
