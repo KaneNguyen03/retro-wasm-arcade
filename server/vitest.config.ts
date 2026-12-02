@@ -9,8 +9,9 @@ export default defineConfig(async () => {
   return {
     plugins: [
       cloudflareTest({
+        main: "./test/worker.ts",
         wrangler: { configPath: "./wrangler.toml" },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations, GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com", ALLOW_LOCALHOST: "true", TABLE_STAKES: "on" } },
+        miniflare: { bindings: { TEST_MIGRATIONS: migrations, TEST_CLOCK: process.env.TEST_CLOCK ?? "", GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com", ALLOW_LOCALHOST: "true", TABLE_STAKES: "on" } },
       }),
     ],
     test: {

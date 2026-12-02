@@ -233,7 +233,7 @@ describe("the host's room across a reconnect", () => {
     const h = await hostRoom("standard");
     await inside(h.table, (t: any) => {
       t.env = { ...t.env, TABLE_STAKES: "off" };
-      const base = Math.ceil(t.now() / 10_000) * 10_000 + 1;
+      const base = Math.ceil(t.now() / 10_000) * 10_000 + 1 - t.clockSkew;
       t.now = () => base + t.clockSkew;
     });
     const g = await Player.make();

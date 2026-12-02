@@ -7,6 +7,8 @@ export const MONDAY = Date.UTC(2026, 10, 29, 17, 0, 0);
 export const MINUTE = 60_000;
 export const HOUR = 3_600_000;
 export const DAY = 86_400_000;
+/** The tests' clock: Monday 10:00 in Vietnam. Card tables in tests start at it too (test/worker.ts). */
+export const NOW = MONDAY + 10 * HOUR;
 
 export interface CallOptions {
   key?: string;
@@ -30,7 +32,7 @@ export async function call(method: string, path: string, opts: CallOptions = {})
     headers,
     body: opts.body === undefined ? undefined : typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body),
   });
-  const res = await handle(req, { ...env, ...opts.env }, opts.now ?? MONDAY + 10 * HOUR, opts.deps);
+  const res = await handle(req, { ...env, ...opts.env }, opts.now ?? NOW, opts.deps);
   const text = await res.text();
   return { status: res.status, headers: res.headers, data: text ? JSON.parse(text) : null };
 }
@@ -42,7 +44,7 @@ export function freshIp(): string {
   return `198.51.100.${ipCounter}`;
 }
 
-export async function newAccount(now = MONDAY + 10 * HOUR, ip = freshIp()) {
+export async function newAccount(now = NOW, ip = freshIp()) {
   const res = await call("POST", "/v1/accounts", { now, ip });
   if (res.status !== 201) throw new Error(`account: ${res.status} ${JSON.stringify(res.data)}`);
   return res.data as { id: string; key: string; recovery: string; nickname: string };
@@ -50,7 +52,7 @@ export async function newAccount(now = MONDAY + 10 * HOUR, ip = freshIp()) {
 
 /** Starts a run at `start` and finishes it `seconds` later. */
 export async function play(key: string, game: string, score: number, opts: { start?: number; seconds?: number; won?: boolean; ip?: string } = {}) {
-  const start = opts.start ?? MONDAY + 10 * HOUR;
+  const start = opts.start ?? NOW;
   const seconds = opts.seconds ?? 60;
   const ip = opts.ip ?? freshIp();
   const t = await call("POST", "/v1/runs", { key, body: { game }, now: start, ip });

@@ -9,6 +9,7 @@ it (API, data model, caps, provisioning, deploy, the card-game plan) is in
 npm ci
 npx tsc --noEmit        # types
 npx vitest run          # tests, inside workerd through Miniflare; no account, no network
+TEST_CLOCK=+400d npx vitest run   # the same with the real clock 400 days on: no test may depend on the date
 npx wrangler d1 migrations apply DB --local && npx wrangler dev --local --var ALLOW_LOCALHOST:true
 ```
 

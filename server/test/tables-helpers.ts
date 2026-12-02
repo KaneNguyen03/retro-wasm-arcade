@@ -6,9 +6,9 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { handle } from "../src/index";
 import type { CardTable } from "../src/tables/table";
 import { Hand } from "../src/tables/rules";
-import { call, freshIp, MONDAY, HOUR, newAccount } from "./helpers";
+import { call, freshIp, newAccount, NOW } from "./helpers";
 
-export const NOW = MONDAY + 10 * HOUR;
+export { NOW };
 
 export interface Msg {
   t: string;
@@ -210,7 +210,7 @@ export async function privateRoom(guests = 1): Promise<Player[]> {
   await plainDeals(host.table);
   await inside(host.table, (t: any) => {
     t.env = { ...t.env, TABLE_STAKES: "off" };
-    const base = Math.ceil(t.now() / 10_000) * 10_000 + 1;
+    const base = Math.ceil(t.now() / 10_000) * 10_000 + 1 - t.clockSkew;
     t.now = () => base + t.clockSkew;
   });
   const players = [host];

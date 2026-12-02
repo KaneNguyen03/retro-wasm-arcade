@@ -7,6 +7,7 @@ import { call, HOUR } from "./helpers";
 import { cleanUp, tableAddress } from "../src/index";
 import { CLOCK } from "../src/tables/config";
 import { Hand } from "../src/tables/rules";
+import { dayOf } from "../src/time";
 import { advance, coins, inside, NOW, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 
 /** A private room with this one player, started: three bots. */
@@ -360,7 +361,7 @@ describe("coins at tables", () => {
   it("new accounts and accounts at the daily loss cap sit without a stake", async () => {
     const [a, b, c] = [await Player.make({ aged: true }), await Player.make(), await Player.make({ aged: true })];
     await env.DB.prepare("UPDATE accounts SET coin_day = ?, coin_day_loss = 1990 WHERE id = ?")
-      .bind(Math.floor((Date.now() + 7 * 3600_000) / 86_400_000), c.id)
+      .bind(dayOf(NOW), c.id)
       .run();
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
@@ -988,9 +989,7 @@ describe("re-check fixes", () => {
   it("one address past 1,000 hands today gets no new seat, and its players are not dealt in", async () => {
     const [a, b] = [await Player.make(), await Player.make()];
     const ip = "198.51.100.250";
-    // The real clock here: the table counts by the day of its own clock, and
-    // address keys are salted per day.
-    const r = await call("POST", "/v1/tables/rooms", { key: a.key, body: { room: "beginner" }, now: Date.now(), ip });
+    const r = await call("POST", "/v1/tables/rooms", { key: a.key, body: { room: "beginner" }, ip });
     expect(r.status).toBe(200);
     a.table = r.data.table;
     await a.connect(r.data.ticket);
@@ -998,7 +997,7 @@ describe("re-check fixes", () => {
     // The address's counter, as the table keeps it.
     const ipKey = await inside(a.table, (t) => t.state!.seats.find((x) => x.kind === "human")!.ipKey);
     expect(ipKey).toMatch(/^[0-9a-f]{32}$/);
-    const day = Math.floor((Date.now() + 7 * 3_600_000) / 86_400_000);
+    const day = dayOf(NOW);
     await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1000)").bind(`ip:${ipKey}`, day).run();
     a.send({ t: "start" });
     await settle(60);
@@ -1007,7 +1006,7 @@ describe("re-check fixes", () => {
     expect(await inside(a.table, (t) => t.state!.phase)).toBe("waiting");
     expect(await inside(a.table, (t) => t.state!.seats.every((x) => x.kind === "empty"))).toBe(true);
     // And another account from that address gets no seat today.
-    const join = await call("POST", `/v1/tables/rooms`, { key: b.key, body: { room: "beginner" }, now: Date.now(), ip });
+    const join = await call("POST", `/v1/tables/rooms`, { key: b.key, body: { room: "beginner" }, ip });
     expect(join.status).toBe(429);
     expect(join.data.error).toBe("daily_hands");
   });
