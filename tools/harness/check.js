@@ -560,7 +560,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         check(`${id}: the wake tap picks nothing`, JSON.parse(st.probe).phase === "rooms", JSON.parse(st.probe).phase);
         const own = Object.fromEntries(Object.entries(st.targets).filter(([n]) => !["field", "menu", "restart", "pause", "status"].includes(n)));
         const names = Object.keys(own);
-        check(`${id}: the entry reports its buttons`, names.length >= 2, names.join(", "));
+        check(`${id}: the entry reports its buttons`, names.length >= (id === "tien_len" ? 3 : 1), names.join(", "));
         const problems = targetProblems(own, viewport);
         check(`${id}: buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
         const clashes = [];

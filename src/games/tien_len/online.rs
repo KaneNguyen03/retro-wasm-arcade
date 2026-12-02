@@ -54,6 +54,7 @@ pub(super) struct Online {
     again_at: Option<f32>,
     setup_sent: bool,
     landed: bool,
+    asked: Option<tables::Asked>,
 }
 
 thread_local! {
@@ -194,6 +195,7 @@ impl Online {
             again_at: None,
             setup_sent: false,
             landed: false,
+            asked: None,
             chat: crate::chat::Chat::default(),
         }
     }
@@ -377,9 +379,7 @@ impl TienLen {
     pub(super) fn enter_online(&mut self, code: bool) {
         let mut o = Online::new(Box::new(JsConn), self.room);
         if code {
-            if !tables::ask_code(o.conn.as_mut(), false) {
-                return;
-            }
+            o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
             o.screen = Screen::Joining;
         }
         self.online = Some(o);
@@ -722,7 +722,16 @@ impl TienLen {
             o.rules_sent = None;
             o.auto_sent = None;
         }
-        if matches!(o.screen, Screen::Joining | Screen::Table) && status == CStatus::Failed {
+        if let Some(answer) = o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref(), o.age)) {
+            o.asked = None;
+            if !answer {
+                self.online = None;
+                self.phase = Phase::Rooms;
+                self.phase_age = 0.0;
+                return;
+            }
+        }
+        if o.asked.is_none() && matches!(o.screen, Screen::Joining | Screen::Table) && status == CStatus::Failed {
             o.screen = Screen::Error(o.conn.error());
         }
         let tap = input.pointer_pressed.then_some(input.pointer);

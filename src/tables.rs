@@ -60,13 +60,30 @@ impl Status {
     }
 }
 
-/// Asks for a room code and joins it (a room of Poker when `poker`). False
-/// when nothing came of it: the player cancelled the prompt, which the page
-/// answers by changing nothing.
-pub fn ask_code(conn: &mut dyn Conn, poker: bool) -> bool {
-    let before = (conn.status(), conn.error());
-    conn.enter_code(poker);
-    (conn.status(), conn.error()) != before
+/// A room code asked for: the page opens its prompt after this frame and,
+/// when the player answers, joins or fails at once. A cancelled prompt
+/// changes nothing, so the connection as it was when asked tells them apart.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Asked(Status, String);
+
+impl Asked {
+    /// Asks for a code (of a Poker room when `poker`).
+    pub fn new(conn: &mut dyn Conn, poker: bool) -> Asked {
+        let asked = Asked(conn.status(), conn.error());
+        conn.enter_code(poker);
+        asked
+    }
+
+    /// `Some(true)` once the page has joined or failed, `Some(false)` when
+    /// nothing has changed `age` seconds after asking (the prompt was
+    /// cancelled), `None` before that.
+    pub fn answer(&self, conn: &dyn Conn, age: f32) -> Option<bool> {
+        if conn.status() != self.0 || conn.error() != self.1 {
+            Some(true)
+        } else {
+            (age > 0.5).then_some(false)
+        }
+    }
 }
 
 /// The way to a table: the page's plugin, or a fake in tests.
@@ -709,6 +726,19 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_asked_code_is_answered_or_cancelled_after_the_prompt() {
+        use fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn { status: Some(Status::Failed), error: "table_full".into(), ..FakeConn::default() }));
+        let mut c: Box<dyn Conn> = Box::new(conn.clone());
+        let asked = Asked::new(c.as_mut(), true);
+        assert_eq!(asked.answer(c.as_ref(), 0.3), None, "an old error is no answer");
+        assert_eq!(asked.answer(c.as_ref(), 0.6), Some(false));
+        c.join(Join::Code, "poker:ABCDEFGH");
+        assert_eq!(asked.answer(c.as_ref(), 0.1), Some(true));
+    }
 
     const STATE: &str = "t=state\ntable=r-ABCDEFGH\nkind=private\nroom=standard\ncode=ABCDEFGH\nphase=playing\nyou=2\nwaiting=-1\nhost=true\n\
 seats.0.kind=bot\nseats.0.name=ECHO\nseats.0.connected=true\nseats.0.away=false\nseats.0.cards=12\n\

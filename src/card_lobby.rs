@@ -350,7 +350,7 @@ impl Picker {
             x = 14.0;
             y = if heads { 49.0 + (h - 104.0) / 2.0 + 14.0 } else { block };
             right = if heads || disc.is_none() { w - 14.0 } else { w - 48.0 };
-            dots = heads.then_some(vec2(w - 78.0, 30.0));
+            dots = (heads && w >= 188.0).then_some(vec2(w - 78.0, 30.0));
         }
         if heads {
             for i in 0..spec.bots.len().min(3) {
@@ -360,7 +360,7 @@ impl Picker {
                 table_ui::robot(c + vec2(0.0, self.k), 13.0 * self.k, i as u8 + 1, 0.0, false);
             }
         }
-        let inline = dots.is_none() && right - x >= 150.0;
+        let inline = dots.is_none() && right - x >= 140.0;
         let name_right = if inline { right - 36.0 } else { right };
         let dots = dots.or(inline.then_some(vec2(right - 24.0, y - 5.0)));
         for d in dots.iter().flat_map(|at| (0..3u8).map(move |d| (*at, d))) {
@@ -497,7 +497,7 @@ impl Pen<'_> {
     fn para(&self, parts: &[(&str, Color)], x: f32, y: f32, room: f32, max: usize, align: f32) {
         let mut row = 0;
         for &(s, c) in parts {
-            let starts = wrap(s, ty::LABEL * self.k, room * self.k);
+            let starts = wrap(s, 13.0 * self.k, room * self.k);
             for (i, &a) in starts.iter().enumerate() {
                 if row == max {
                     return;

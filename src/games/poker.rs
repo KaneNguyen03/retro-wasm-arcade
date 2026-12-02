@@ -160,6 +160,7 @@ pub struct Poker {
     seed: u64,
     moves: u64,
     online_at: f32,
+    asked: Option<tables::Asked>,
     /// Seconds left on a first tap of LEAVE during a hand (0: not armed).
     leave_armed: f32,
     /// The online turn (hand, ply) the raise amount was last reset for.
@@ -260,6 +261,7 @@ impl Poker {
             seed: 0,
             moves: 0,
             online_at: 0.0,
+            asked: None,
             leave_armed: 0.0,
             my_turn: None,
             hand_key: None,
@@ -1037,23 +1039,14 @@ impl Poker {
             }
             Action::Quick | Action::Create | Action::Code => {
                 let n = self.net.get_or_insert_with(Net::new);
-                let started = match a {
-                    Action::Quick => {
-                        n.conn.join(Join::Quick, &format!("poker:{ROOM_ID}"));
-                        true
-                    }
-                    Action::Create => {
-                        n.conn.join(Join::Create, &format!("poker:{ROOM_ID}:{ROOM_SEATS}"));
-                        true
-                    }
-                    _ => tables::ask_code(n.conn.as_mut(), true),
-                };
-                if started {
-                    self.screen = Screen::Online;
-                    self.online_at = self.clock;
-                } else {
-                    self.net = None;
+                self.asked = None;
+                match a {
+                    Action::Quick => n.conn.join(Join::Quick, &format!("poker:{ROOM_ID}")),
+                    Action::Create => n.conn.join(Join::Create, &format!("poker:{ROOM_ID}:{ROOM_SEATS}")),
+                    _ => self.asked = Some(tables::Asked::new(n.conn.as_mut(), true)),
                 }
+                self.screen = Screen::Online;
+                self.online_at = self.clock;
             }
             Action::Leave
                 if self.leave_armed <= 0.0
@@ -1693,12 +1686,20 @@ impl ArcadeGame for Poker {
                 return;
             }
         }
-        if self.screen == Screen::Online
-            && self.clock - self.online_at > 0.5
-            && self.net.as_ref().is_some_and(|n| matches!(n.conn.status(), tables::Status::Idle | tables::Status::Left))
-        {
-            self.net = None;
-            self.screen = Screen::Rooms;
+        if self.screen == Screen::Online {
+            let age = self.clock - self.online_at;
+            let answer = match (&self.asked, &self.net) {
+                (Some(a), Some(n)) => a.answer(n.conn.as_ref(), age),
+                _ => None,
+            };
+            if answer.is_some() {
+                self.asked = None;
+            }
+            let idle = self.net.as_ref().is_some_and(|n| matches!(n.conn.status(), tables::Status::Idle | tables::Status::Left));
+            if answer == Some(false) || (self.asked.is_none() && age > 0.5 && idle) {
+                self.net = None;
+                self.screen = Screen::Rooms;
+            }
         }
         let buttons = self.buttons();
         if input.pointer_pressed {
@@ -1952,7 +1953,7 @@ impl Poker {
             return;
         }
         let (text, warn) = match self.net.as_ref().map(|n| (n.conn.status(), n.conn.error())) {
-            Some((tables::Status::Failed, e)) => (super::tien_len::error_text(&e), true),
+            Some((tables::Status::Failed, e)) if self.asked.is_none() => (super::tien_len::error_text(&e), true),
             Some((tables::Status::Reconnecting, _)) => (tr(S::TlReconnecting), false),
             _ => (tr(S::TlConnecting), false),
         };
@@ -2449,6 +2450,8 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         conn.borrow_mut().code = Some("ABCDEFGH".into());
         g.click(Action::Code);
         assert_eq!(g.screen, Screen::Online);
+        g.update(0.6, &Input::default());
+        assert_eq!((g.screen, g.asked.is_none()), (Screen::Online, true), "an answered prompt stays joining");
         assert_eq!(conn.borrow().poker_code, Some(true), "a Poker room's code");
         assert_eq!(
             conn.borrow().joins,
@@ -2469,7 +2472,11 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         g.net = Some(net);
         g.click(Action::Code);
         assert_eq!(conn.borrow().codes_asked, 1);
-        assert_eq!((g.screen, g.net.is_none()), (Screen::Rooms, true));
+        assert_eq!(g.screen, Screen::Online, "the page opens its prompt after this frame");
+        g.update(0.3, &Input::default());
+        assert_eq!(g.screen, Screen::Online);
+        g.update(0.3, &Input::default());
+        assert_eq!((g.screen, g.net.is_none()), (Screen::Rooms, true), "nothing changed: cancelled, the old error is not shown");
     }
 
     #[test]
