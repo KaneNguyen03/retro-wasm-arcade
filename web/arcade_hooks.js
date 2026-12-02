@@ -31,7 +31,10 @@
 //            card table the game's own status line, inside the field), plus
 //            "stick" and "action" when the touch pad is shown; paused
 //            "resume", "lobby", "sound", "music"; on the results card
-//            "again", "lobby" and "reason" (the line saying why it ended)
+//            "again", "lobby" and "reason" (the line saying why it ended);
+//            on a card game's entry "room0" to "room2" (Tiến lên) or
+//            "practice" and "quick" (Poker), "create" and "code" (while a
+//            server is set), and "back" while Poker is joining
 //
 // In: URL query parameters, read once by the wasm at start:
 //   ?game=<id>   open that game instead of the menu

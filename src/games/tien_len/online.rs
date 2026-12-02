@@ -377,7 +377,9 @@ impl TienLen {
     pub(super) fn enter_online(&mut self, code: bool) {
         let mut o = Online::new(Box::new(JsConn), self.room);
         if code {
-            o.conn.enter_code(false);
+            if !tables::ask_code(o.conn.as_mut(), false) {
+                return;
+            }
             o.screen = Screen::Joining;
         }
         self.online = Some(o);
@@ -1260,7 +1262,6 @@ impl TienLen {
                 Note::NothingBeats => S::TlNothingBeats,
                 Note::KeepCards => S::TlKeepCards,
                 Note::PlayedForYou => S::TlPlayedForYou,
-                Note::OnlineSoon => S::LbOffline,
                 Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
                 Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
                 Note::Refused(Refusal::MustInclude(_)) => S::TlStartLow,

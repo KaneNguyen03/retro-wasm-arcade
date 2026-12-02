@@ -266,9 +266,9 @@ strings! {
     TlSecond => "2nd", "2";
     TlThird => "3rd", "3";
     TlFourth => "4th", "4";
-    TlEasy => "EASY", "THẤP";
+    TlEasy => "EASY", "DỄ";
     TlNormal => "NORMAL", "VỪA";
-    TlHard => "HARD", "CAO";
+    TlHard => "HARD", "KHÓ";
     TlRanking => "Hand ranking", "Xếp hạng ván";
     TlRoomBeginner => "Beginner table", "Bàn tập";
     TlRoomStandard => "Standard table", "Bàn thường";
@@ -286,6 +286,7 @@ strings! {
     LbOffline => "Online play needs a connection", "Cần mạng để chơi trực tuyến";
     LbCreate => "Create room", "Tạo phòng";
     LbCode => "Enter code", "Nhập mã";
+    LbBack => "Back", "Quay lại";
     LbPractice => "Practice with bots", "Luyện với máy";
     LbNoCoins => "Bots only: no coins", "Chơi với máy: không tính xu";
     LbLast => "Last played", "Lần trước";
@@ -307,11 +308,9 @@ strings! {
     PkRiver => "River", "Bài chung cuối";
     PkYourTurn => "Your turn", "Đến lượt bạn";
     PkWaiting => "Waiting for a move", "Đợi lượt chơi";
-    PkSeats => "Seats", "Ghế";
     PkFolded => "Folded", "Đã úp";
     PkWhyWin => "You finished with more practice chips", "Bạn kết thúc với nhiều chip tập hơn";
     PkWhyLoss => "You finished with fewer chips than you started with", "Bạn kết thúc với ít chip hơn lúc đầu";
-    PkPractice => "Free practice chips, no coins", "Chip tập miễn phí, không tính xu";
     PkHalf => "HALF", "NỬA";
     PkPotSize => "POT", "TỔNG";
     PkMax => "MAX", "TỐI ĐA";

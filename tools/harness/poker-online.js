@@ -46,10 +46,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     check("Poker room link selects Poker",url.searchParams.get("g")==="poker");
     await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker"});
     await nameFirst(b,"Bảo"); await until(b,v=>v.tablePhase==="waiting");
-    // The friend took a bot's seat; the host takes the other two bots away
-    // and adds one back: three at the table, one seat empty.
+    // The friend took a bot's seat; the host takes the other four bots away
+    // and adds one back: three at the table, three seats empty.
     let va = await until(a,v=>v.levels&&v.levels.length===6&&v.levels.filter(l=>l===-1).length===2);
-    check("a Poker room opens with bots; the friend takes one's seat",va.levels[0]===-1&&va.levels[1]===-1&&va.levels.slice(2).every(l=>l>=0),JSON.stringify(va.levels));
+    check("a Poker room opens with the beginner bots; the friend takes the first one's seat",JSON.stringify(va.levels)==="[-1,-1,0,1,0,0]",JSON.stringify(va.levels));
     await click(a,"SeatOff(4)"); await until(a,v=>v.levels[4]===-2);
     await click(a,"SeatOff(5)"); await until(a,v=>v.levels[5]===-2);
     await click(a,"SeatOff(2)"); await until(a,v=>v.levels[2]===-2);
@@ -136,6 +136,20 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const vc = await probe(c);
     check("alone in a Poker room, START is off",vc.buttons.Start&&!vc.buttons.Start[2],JSON.stringify(vc.buttons.Start));
     await shot(c,"host-alone");
+    const code = new URL(await c.page.evaluate(()=>window.arcadeTables.link())).searchParams.get("room");
+    const e = await open({name:"desktop",width:1100,height:700,dpr:1,touch:false});
+    await e.d.open(site.url,{...query,game:"poker"});
+    await until(e,v=>v.phase==="rooms");
+    e.page.once("dialog",dl=>dl.dismiss().catch(()=>{}));
+    await click(e,"Code"); await e.d.frames(6);
+    const ve = await probe(e);
+    check("Nhập mã: a cancelled prompt stays on the entry screen, nothing joined",ve.phase==="rooms"&&!ve.online,JSON.stringify([ve.phase,ve.online]));
+    e.page.once("dialog",dl=>dl.accept(code).catch(()=>{}));
+    await click(e,"Code"); await nameFirst(e,"Chi"); await until(e,v=>v.tablePhase==="waiting");
+    const vc2 = await until(c,v=>v.levels&&v.levels.filter(l=>l===-1).length===2);
+    const sameRoom = await e.page.evaluate(()=>window.arcadeTables.table()) === await c.page.evaluate(()=>window.arcadeTables.table());
+    check("Nhập mã joins the room by its code: two players in the host's room",sameRoom,JSON.stringify(vc2.levels));
+    await shot(e,"joined-by-code");
     check("every message respects Poker hole-card and deck privacy",leaks.length===0&&a.messages.length+b.messages.length>20,leaks.join(", ")||`${a.messages.length+b.messages.length} messages checked`);
   } catch(e) {rec.issues.push({kind:"harness",text:String(e.stack||e)});}
   finally {for(const p of players)await p.context.close().catch(()=>{});}

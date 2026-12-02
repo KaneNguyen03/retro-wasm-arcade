@@ -60,6 +60,15 @@ impl Status {
     }
 }
 
+/// Asks for a room code and joins it (a room of Poker when `poker`). False
+/// when nothing came of it: the player cancelled the prompt, which the page
+/// answers by changing nothing.
+pub fn ask_code(conn: &mut dyn Conn, poker: bool) -> bool {
+    let before = (conn.status(), conn.error());
+    conn.enter_code(poker);
+    (conn.status(), conn.error()) != before
+}
+
 /// The way to a table: the page's plugin, or a fake in tests.
 pub trait Conn {
     /// A server is set (else the online room stays locked).
@@ -650,6 +659,9 @@ pub mod fake {
         pub left: bool,
         pub shared: u32,
         pub codes_asked: u32,
+        /// What the player types at the code prompt: `None` cancels it.
+        pub code: Option<String>,
+        pub poker_code: Option<bool>,
     }
 
     impl Conn for std::rc::Rc<std::cell::RefCell<FakeConn>> {
@@ -682,8 +694,14 @@ pub mod fake {
         fn share(&mut self) {
             self.borrow_mut().shared += 1;
         }
-        fn enter_code(&mut self, _poker: bool) {
-            self.borrow_mut().codes_asked += 1;
+        fn enter_code(&mut self, poker: bool) {
+            let mut c = self.borrow_mut();
+            c.codes_asked += 1;
+            c.poker_code = Some(poker);
+            if let Some(code) = c.code.clone() {
+                c.joins.push((Join::Code, format!("{}{code}", if poker { "poker:" } else { "" })));
+                c.status = Some(Status::Joining);
+            }
         }
     }
 }

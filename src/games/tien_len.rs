@@ -66,9 +66,6 @@ const ROOMS: [Room; 3] = [
 ];
 const ROOM_KEY: &str = "tl.room";
 
-fn picker(portrait: bool) -> Picker {
-    Picker::new(geo(portrait).size, ROOMS.len(), portrait)
-}
 
 fn saved_room(saved: i32, legacy: i32) -> usize {
     (if saved > 0 { saved - 1 } else { legacy }).clamp(0, ROOMS.len() as i32 - 1) as usize
@@ -164,7 +161,6 @@ enum Note {
     PickFirst,
     NothingBeats,
     KeepCards,
-    OnlineSoon,
     /// Online: the turn timed out and a bot played for this player.
     PlayedForYou,
 }
@@ -318,6 +314,7 @@ pub struct TienLen {
     /// Screen pixels per field unit in the last frame drawn (for the drag
     /// slop); 1 until a frame is drawn.
     unit_px: std::cell::Cell<f32>,
+    last_room: Option<usize>,
     /// A 2 on the table and a bomb in hand that chops it: the move count it
     /// was found at, the bomb's cards, how long they have glowed.
     bomb_glow: Option<(usize, CardSet, f32)>,
@@ -384,6 +381,7 @@ impl TienLen {
             online: None,
             press: None,
             unit_px: std::cell::Cell::new(1.0),
+            last_room: (saved > 0).then_some(room),
             bomb_glow: None,
             fast: false,
             tally: [0; SEATS],
@@ -467,6 +465,7 @@ impl TienLen {
             self.tally_room = self.room;
         }
         store_set(ROOM_KEY, self.room as i32 + 1);
+        self.last_room = Some(self.room);
         self.phase = Phase::Deal;
         self.phase_age = 0.0;
         sound::play(Sfx::Select);
@@ -506,15 +505,12 @@ impl TienLen {
             return;
         }
         if input.pointer_pressed {
-            let p = picker(self.portrait);
+            let p = self.picker();
             let friends = [p.create, p.code].iter().position(|r| r.contains(input.pointer));
-            match (p.room_at(input.pointer), friends) {
+            match (p.tile_at(input.pointer), friends) {
                 (Some(i), _) => self.enter(i),
                 (None, Some(b)) if online::available() => self.enter_online(b == 1),
-                (None, Some(_)) => {
-                    self.note = Some((Note::OnlineSoon, 0.0));
-                    sound::play(Sfx::Back);
-                }
+                (None, Some(_)) => sound::play(Sfx::Back),
                 (None, None) => {}
             }
         }
@@ -1454,7 +1450,6 @@ impl TienLen {
                 Note::PickFirst => S::TlPickFirst,
                 Note::NothingBeats => S::TlNothingBeats,
                 Note::KeepCards => S::TlKeepCards,
-                Note::OnlineSoon => S::LbOffline,
                 Note::PlayedForYou => S::TlPlayedForYou,
                 Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
                 Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
@@ -1512,7 +1507,10 @@ impl TienLen {
         put_moving(word, g.pile.x, y, 46.0 * k, 32.0, alpha(tint(col, 0.3), a));
     }
 
-    /// The room picker: a card per room, the friends card above them.
+    fn picker(&self) -> Picker {
+        Picker::new(self.geo().size, self.unit_px.get(), self.portrait, lobby::Kind::Rooms, ROOMS.len())
+    }
+
     fn draw_rooms(&self) {
         let bots = ROOMS.each_ref().map(room_bots);
         let specs: [lobby::RoomSpec; 3] = std::array::from_fn(|i| lobby::RoomSpec {
@@ -1521,12 +1519,10 @@ impl TienLen {
             level: i as u8 + 1,
             mult: ROOMS[i].mult,
         });
-        let last = (store_get(ROOM_KEY) > 0).then(|| (store_get(ROOM_KEY) - 1) as usize);
-        let note = match self.note {
-            Some((Note::OnlineSoon, age)) if age < 2.6 => Some((tr(S::LbOffline), true)),
-            _ => None,
-        };
-        picker(self.portrait).draw(S::LbTlTagline, &specs, Some(self.room), last, online::available(), note);
+        let (p, pal) = (self.picker(), lobby::pal());
+        p.header(pal, tr(S::LbPick), tr(S::LbTlTagline));
+        p.friends(pal, online::available());
+        p.rooms(pal, &specs, Some(self.room), self.last_room);
     }
 
     /// A seat's name as the table shows it: "You", a bot's name, or (online)
@@ -1873,11 +1869,11 @@ impl ArcadeGame for TienLen {
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
         let g = self.geo();
         if self.online.is_none() && self.phase == Phase::Rooms {
-            picker(self.portrait).register(out);
+            self.picker().register(out, &["room0", "room1", "room2"], online::available());
         }
         let y = match (self.online.is_some(), self.phase) {
             (true, _) => self.online_status_y(),
-            (false, Phase::Rooms) => picker(self.portrait).tagline_y,
+            (false, Phase::Rooms) => self.picker().status_y(),
             (false, _) => g.note_y,
         };
         out.push(("status", card_ui::status_band(g.size, y)));
@@ -1923,8 +1919,8 @@ impl ArcadeGame for TienLen {
             _ => out.push_str("null"),
         }
         out.push_str(",\"rooms\":[");
-        let p = picker(self.portrait);
-        for (i, r) in p.rooms().iter().chain([&p.create]).enumerate() {
+        let p = self.picker();
+        for (i, r) in p.tiles().iter().chain([&p.create]).enumerate() {
             let (x, y) = frac(r.center());
             let _ = write!(out, "{}[{x:.4},{y:.4}]", if i > 0 { "," } else { "" });
         }
@@ -2590,13 +2586,13 @@ mod tests {
             assert_eq!(g.phase, Phase::Rooms);
             idle(&mut g, 60);
             assert_eq!(g.phase, Phase::Rooms, "nothing deals until a room is picked");
-            let p = picker(portrait);
+            let p = g.picker();
             for b in [p.create, p.code] {
                 tap(&mut g, b.center());
-                assert_eq!(g.phase, Phase::Rooms);
-                assert_eq!(g.note.map(|n| n.0), Some(Note::OnlineSoon));
+                assert_eq!(g.phase, Phase::Rooms, "without a server the friends card does nothing");
+                assert!(g.online.is_none());
             }
-            tap(&mut g, p.rooms()[2].center());
+            tap(&mut g, p.tiles()[2].center());
             assert_eq!((g.phase, g.room, g.mult()), (Phase::Deal, 2, 3));
             assert_eq!(g.level(1), Level::Hard);
         }
@@ -2617,14 +2613,29 @@ mod tests {
     }
 
     #[test]
-    fn room_cards_fit_the_field() {
-        for portrait in [false, true] {
-            let size = geo(portrait).size;
-            let p = picker(portrait);
-            assert_eq!(p.rooms().len(), ROOMS.len());
-            assert!(p.targets().all(|r| !r.contains(size / 2.0)), "the middle is between cards");
-            assert!(p.targets().all(|r| r.x >= 0.0 && r.right() <= size.x && r.bottom() <= size.y - 40.0));
+    fn room_cards_fit_every_window() {
+        for (size, u, up) in lobby::windows(geo(true).size, geo(false).size) {
+            let mut g = TienLen::new();
+            assert_eq!(g.layout(up), size);
+            g.unit_px.set(u);
+            let p = g.picker();
+            assert_eq!(p.tiles().len(), ROOMS.len());
+            lobby::check(&p, size, u);
+            let mut out = Vec::new();
+            g.targets(&mut out);
+            let named: Vec<&str> = out.iter().map(|t| t.0).collect();
+            assert_eq!(named, ["room0", "room1", "room2", "status"], "{size} at {u}: offline, the grey buttons are no targets");
         }
+    }
+
+    #[test]
+    fn the_last_room_is_marked_from_the_saved_key_and_after_a_deal() {
+        let mut g = TienLen::new();
+        g.reset();
+        let before = g.last_room;
+        let at = g.picker().tiles()[1].center();
+        tap(&mut g, at);
+        assert_eq!(g.last_room, Some(1), "was {before:?}");
     }
 
     #[test]

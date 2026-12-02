@@ -99,9 +99,10 @@ old stored tables with no field remain Tiến lên.
   lists per game. Private rooms remain `r-CODE`; joining a code from the wrong
   game returns 409 `wrong_game`. Share links append `&g=poker`.
 - Public Poker tables have six seats; bots fill empty seats at deal time. A
-  private Poker host chooses 2 to 6 seats, then sets up bots inside them
-  like Tiến lên (below); an empty seat gets 0 chips, which the rules treat
-  as sitting out.
+  private Poker room opens with six seats (Tạo phòng on the entry screen;
+  the server still takes 2 to 6), and the host takes bots off or puts them
+  back like Tiến lên (below); an empty seat gets 0 chips, which the rules
+  treat as sitting out.
 - Join bodies add `{"game":"poker"}` and private-room creation may add
   `{"seats":2..6}`. A Poker move is `{"t":"act","move":-1|-2|-3|n,"ply":p}`:
   fold, check, call, or raise to the whole street amount `n`.
@@ -776,7 +777,7 @@ between people who talk; the caps above bound what collusion can move.
   chips, no coins).
 - `tools/harness/online.js` (`scripts/check.sh` step `online`; alone with
   `--table-only`): a desktop and a phone against a local `wrangler dev`: the
-  online room from the room picker, CREATE ROOM (bots in every seat), the
+  online lobby from the picker's Tạo phòng, CREATE ROOM (bots in every seat), the
   share link on the phone (seated across the table: a third player from
   Node takes seat 1 and the host removes it), chat across (filtered, a long
   one cut at 250, the host's switch, a muted player's line and bubble not
@@ -784,7 +785,7 @@ between people who talk; the caps above bound what collusion can move.
   both, a sticker across, the host takes the last bot away, adds one, makes it
   Hard, START deals a three-player hand, played to the end on both, a
   reaction each way with its bubble at the seat across inside the field, PLAY AGAIN deals hand 2; a host on a phone (its setup, and
-  alone with START off); Poker the same at three of four seats, and a phone
+  alone with START off); Poker the same (Tạo phòng straight from its entry screen) at three of six seats, and a phone
   host of a six-seat room; every WebSocket message both pages received is checked
   for the other's hand, a seed or the deck. Screenshots in
   `harness-out/online/`.

@@ -479,7 +479,7 @@ Poker opens on one entry screen, not a room picker: "Chơi với bạn bè" with
 Tạo phòng (a private six-seat room at once; the host takes bots off in the
 waiting room) and Nhập mã (the code prompt), then "Chơi thử với máy" (one
 tap deals an offline run against five Easy bots, blinds 10/20, 1000 chips;
-Space and Enter do the same) and "Vào bàn nhanh" (a public table). Without
+Space does the same) and "Vào bàn nhanh" (a public table). Without
 an arcade server the three online actions are grey and say why. A room
 link still opens that room directly.
 
