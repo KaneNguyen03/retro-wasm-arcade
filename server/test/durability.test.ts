@@ -97,7 +97,8 @@ describe("evictions and hibernation", () => {
     expect(end.result.finish.length).toBe(4);
   });
 
-  it("a run's fallback alarm never waits past the hand's time limit", async () => {
+  for (const looping of [false, true])
+  it(`a run's fallback alarm never waits past the hand's time limit${looping ? ", with the alarm safety net engaged" : ""}`, async () => {
     const p = await liveRoom();
     await start(p);
     await untilTurn(p.table, p, p.state.you);
@@ -107,6 +108,7 @@ describe("evictions and hibernation", () => {
         held.push(f);
       };
       t.clockSkew += t.state.hand.startedAt + CLOCK.handMax - 3_000 - t.now();
+      if (looping) t.alarmRuns = { minute: Math.floor(Date.now() / 60_000), n: 31 };
     });
     const limit = await inside(p.table, (t: Inner) => t.state.hand.startedAt + CLOCK.handMax + 1 - t.clockSkew);
     await p.act();

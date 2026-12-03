@@ -1621,7 +1621,7 @@ export class CardTable extends DurableObject<Env> {
     let latest = fallback !== null ? (fallback as number) - this.clockSkew : this.nextDue;
     // A safety net against any loop: past ALARMS_PER_MINUTE runs in a minute,
     // the next alarm waits a minute.
-    if (latest !== null && this.alarmRuns.n > ALARMS_PER_MINUTE) latest = Math.max(latest, Date.now() + 60_000);
+    if (latest !== null && fallback === null && this.alarmRuns.n > ALARMS_PER_MINUTE) latest = Math.max(latest, Date.now() + 60_000);
     const when = latest === null ? null : Math.max(latest, Date.now() + MIN_ALARM_MS);
     if (when === this.lastAlarm) return;
     // An alarm already set for earlier is kept: it runs, finds nothing due and
