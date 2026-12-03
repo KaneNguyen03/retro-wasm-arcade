@@ -260,6 +260,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "proto"
+version = "0.1.0"
+
+[[package]]
 name = "quad-rand"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -271,6 +275,7 @@ version = "0.1.0"
 dependencies = [
  "cards",
  "macroquad",
+ "proto",
 ]
 
 [[package]]

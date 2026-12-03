@@ -12,6 +12,8 @@
 #            sounds only in assets/ with a licence, no secret-looking strings)
 #            and their self-test, the architecture check (tools/architecture:
 #            forbidden dependencies between layers) and its self-test,
+#            the files generated from crates/proto are up to date
+#            (scripts/gen-proto.sh --check),
 #            every game has tests and is registered,
 #            clippy for the native and wasm targets
 #   security scripts/security.sh: Rust crates against the RustSec advisories,
@@ -152,6 +154,8 @@ step_lint() {
   # guardrail's own tests (odd file names, include_bytes!, licences).
   scripts/guardrails.sh || bad=1
   scripts/test-guardrails.sh || bad=1
+
+  scripts/gen-proto.sh --check || { fail "a file generated from crates/proto is out of date (above)"; bad=1; }
 
   # Every game file has its own tests and is in the list the hub reads.
   local id
