@@ -144,6 +144,38 @@ describe("evictions and hibernation", () => {
     if (next === "bot") expect(held.length).toBe(1);
   });
 
+  it("a run timer that fires late, after another run started, does not let two runs go at once", async () => {
+    const p = await liveRoom();
+    const held: (() => void)[] = [];
+    await inside(p.table, (t: Inner) => {
+      t.later = (_ms: number, f: () => void) => {
+        held.push(f);
+      };
+    });
+    await start(p);
+    for (let i = 0; i < 40 && held.length === 0; i++) if (!(await p.act())) await advance(p.table, 1_000);
+    expect(held.length).toBe(1);
+    const late = held.shift()!;
+    const real = Date.now;
+    try {
+      Date.now = () => real() + 12_000;
+      expect(await runDurableObjectAlarm(stubOf(p.table))).toBe(true);
+      await settle(60);
+      if (held.length === 0) await p.act();
+      expect(held.length).toBe(1);
+      const runAt = await inside(p.table, (t: Inner) => t.runAt);
+      await inside(p.table, async (t: Inner) => {
+        late();
+        await t.queue;
+      });
+      await settle(60);
+      expect(held.length).toBe(1);
+      expect(await inside(p.table, (t: Inner) => ({ at: t.runAt, pending: t.runPending() }))).toEqual({ at: runAt, pending: true });
+    } finally {
+      Date.now = real;
+    }
+  });
+
   it("SV-C-14: the chain timer and the alarm firing for the same bot turn make exactly one move", async () => {
     const p = await liveRoom();
     await freeze(p.table);
