@@ -1,7 +1,9 @@
 // Storage writes per hand (state saves and alarms, `CardTable.writes`): the
 // free plan's scarcest resource (docs/online-tables.md). One player against
 // bots in a private room, from START to the results, for each game; Poker
-// must stay near Tiến lên.
+// must stay near Tiến lên. Bot timers here jump the table's clock and alarms
+// run only when the test says, so none runs early: a lower bound.
+// write-budget-clock.test.ts plays the same hands on a simulated real clock.
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";
@@ -56,6 +58,8 @@ describe("storage writes per hand", () => {
     }
     const avg = (x: number[]) => x.reduce((a, b) => a + b, 0) / x.length;
     console.log(`writes per hand (one player, bots): Tiến lên ${tl.join(", ")} (avg ${avg(tl).toFixed(0)}); Poker six seats ${pk.join(", ")} (avg ${avg(pk).toFixed(0)})`);
+    expect(avg(tl)).toBeLessThanOrEqual(20);
+    expect(avg(pk)).toBeLessThanOrEqual(15);
     expect(avg(pk)).toBeLessThanOrEqual(Math.max(80, avg(tl) * 1.25));
   });
 });

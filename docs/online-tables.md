@@ -46,7 +46,7 @@ Limits, "Use WebSockets"):
 | Resource | Per hand of four, about | So a day of the free plan holds about |
 | --- | --- | --- |
 | Rows written (table storage: a save per player move and per run of bot moves, and alarms) | about 80 | 1,200 hands |
-| Requests (joins, 1/20 per incoming move or reaction, one alarm per bot or timed-out move) | 40 to 60 | 1,700 hands |
+| Requests (joins, 1/20 per incoming move or reaction, an alarm per timed-out move and now and then one that runs early; bot moves go by timer) | 40 to 60 | 1,700 hands |
 | Duration (128 MB while awake; an object with a move due every second may stay awake for the whole hand) | up to 25 GB-s | 500 hands |
 
 So plan on **about 500 hands a day** on the free plan, worst case; a class
@@ -125,9 +125,14 @@ old stored tables with no field remain Tiến lên.
   in), otherwise folds (`standIn` in `table.ts`). Poker bots
   use the crate's Easy or Normal bot. Leave, reconnect, reactions, kick, start,
   play again, account/address/day caps and global cap are unchanged.
-- Storage cost is measured by `CardTable.writes` (state saves and alarms;
-  `server/test/write-budget.test.ts`): one player and bots, START to results,
-  three hands each, Tiến lên 59 writes a hand, Poker at six seats 21.
+- Storage cost is measured by `CardTable.writes` (state saves and alarms):
+  one player and bots, START to results, three hands each. On a simulated
+  real clock (`server/test/write-budget-clock.test.ts`: bot timers and
+  alarms fire when due, the player thinks 2 to 2.5 s) Tiến lên costs 41 to
+  56 writes a hand (49 on average) and Poker at six seats 14 to 16; four
+  people at Tiến lên about a write per move (82 for 68 moves). On the
+  clock of `write-budget.test.ts`, where bot timers jump the clock and no
+  alarm runs early, Tiến lên costs 15 and Poker 11: a lower bound.
 
 ### Writes per hand, in both games (security review H1)
 
@@ -142,6 +147,15 @@ move a lot cost more (each move of a person is a save), so:
 - **An alarm already set for earlier is kept** (`schedule`): it runs, finds
   nothing due and sets the next. While players move quickly this saves the
   alarm write per move (Tiến lên 66 -> 59 writes a hand, Poker 31 -> 21).
+- **A run of bot moves keeps the pending alarm** (`tick`, `schedule`): it
+  starts by timer from the move before it (a person's, the deal's), not from
+  an alarm set for the first bot move, and the alarm already pending is its
+  fallback should the object be evicted; it is set again only when it would
+  fire more than `FALLBACK_MS` (5 s) after the run could end, or after it
+  ran. One run at a time. On a simulated real clock, one player and three
+  bots at Tiến lên went from 83 writes a hand (68 to 98) and 19 alarm runs
+  to 49 (41 to 56) and 5, so no such hand is metered as two; Poker at six
+  seats from 25 to 15 writes and from 5 alarm runs to 1.
 - **Metering:** each hand counts its writes (`HandState.writes`) and the keys
   it was counted under at the deal (`HandState.keys`). At its end (or abort) a
   hand that cost more than 80 writes is charged `ceil(writes / 80) - 1` more
@@ -695,7 +709,7 @@ between people who talk; the caps above bound what collusion can move.
 | WebSocket | 12 messages per 10 s, 5 refused, 1,100 characters each; one reaction per 2.5 s |
 | Chat (private rooms) | 1 message per 3 s and 15 a minute per account, 60 a minute per table; 250 characters; never stored |
 | Stickers and throws | 1 per 2 s and 15 a minute per account, 60 a minute per table; never stored |
-| Storage writes | only when the state changed; runs of up to 6 bot moves go by short timers, outside the event queue, with a save when a run starts and one fallback alarm per run (a hand of about 55 moves costs about 80 writes, 116 before); non-move actions 30 a minute per table; a comeback while its last ticket has 30 s left gets that ticket again, at no write; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |
+| Storage writes | only when the state changed; bot moves go by short timers, outside the event queue, from the move before them, with a save when a run starts and every 6 bot moves, and the alarm already pending as the run's fallback (one player and three bots at Tiến lên: about 50 writes a hand, 83 before); non-move actions 30 a minute per table; a comeback while its last ticket has 30 s left gets that ticket again, at no write; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
