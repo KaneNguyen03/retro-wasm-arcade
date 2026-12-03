@@ -1051,7 +1051,7 @@ export class CardTable extends DurableObject<Env> {
   }
 
   /** Runs everything that is due, then sets the alarm for what comes next. */
-  async tick(chain = 0): Promise<void> {
+  async tick(chain = 0, hand = -1): Promise<void> {
     const s = this.state;
     if (!s) return;
     this.lastTickMoved = false;
@@ -1102,16 +1102,18 @@ export class CardTable extends DurableObject<Env> {
         const due = this.dueAt(turn);
         if (now < due) {
           if (s.seats[turn].kind === "bot" && !this.runPending()) {
-            const start = chain % CHAIN_MOVES === 0;
+            const n = s.hand!.n;
+            const start = chain % CHAIN_MOVES === 0 || n !== hand;
             if (start) await this.save();
             await this.schedule(true);
             if (start) await this.report();
             this.broadcast();
-            const runAt = Date.now() + (due - now);
+            const wait = Math.max(0, due - this.now());
+            const runAt = Date.now() + wait;
             this.runAt = runAt;
-            this.later(due - now, () => {
+            this.later(wait, () => {
               if (this.runAt === runAt) this.runAt = null;
-              this.exclusive(() => this.tick(chain + 1)).catch((e) => console.error("bot run failed", e instanceof Error ? e.message : String(e)));
+              this.exclusive(() => this.tick(chain + 1, n)).catch((e) => console.error("bot run failed", e instanceof Error ? e.message : String(e)));
             });
             return;
           }

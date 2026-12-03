@@ -4,6 +4,7 @@ import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
 import { dayOf } from "../src/time";
 import { alarmOf, evict, freeze, handsOn, inLobby, Inner, movesOf, resume, solo, start, storedOf, untilTurn, writes } from "./connection-helpers";
 import { call } from "./helpers";
+import { Hand } from "../src/tables/rules";
 import { advance, coins, inside, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stubOf } from "./tables-helpers";
 
 async function liveRoom(): Promise<Player> {
@@ -175,6 +176,57 @@ describe("evictions and hibernation", () => {
     } finally {
       Date.now = real;
     }
+  });
+
+  it("a slow lobby report as a run starts does not lengthen the bot's pause", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    const delays: number[] = [];
+    await inside(p.table, (t: Inner) => {
+      let next = 1000n;
+      t.makeSeed = () => {
+        for (;;) {
+          const seed = next++;
+          const h = new Hand(seed, -1);
+          const v = h.view();
+          h.free();
+          if (!v.over && v.turn !== 0) return seed;
+        }
+      };
+      t.later = (ms: number) => {
+        delays.push(ms);
+      };
+      const slow = async () => {
+        t.clockSkew += 700;
+        return new Response(JSON.stringify({ ok: true }));
+      };
+      t.env = { ...t.env, LOBBY: { idFromName: (name: string) => env.LOBBY.idFromName(name), get: () => ({ fetch: slow }) } };
+      t.state.reported = "";
+    });
+    p.send({ t: "start" });
+    await settle(60);
+    expect(delays.length).toBe(1);
+    expect(delays[0]).toBeLessThanOrEqual(CLOCK.bot - 600);
+  });
+
+  it("a run timer that reaches the next deal saves the new hand and tells the lobby", async () => {
+    const p = await liveRoom();
+    await start(p);
+    expect((await playOut(p.table, [p])).phase).toBe("results");
+    const n = await inside(p.table, (t: Inner) => {
+      t.later = () => {};
+      t.clockSkew += CLOCK.resultsPrivate + 1;
+      t.state.reported = "";
+      return t.state.hand.n;
+    });
+    await inside(p.table, (t: Inner) => t.exclusive(() => t.tick(3, n)));
+    const after = await inside(p.table, async (t: Inner) => ({
+      n: t.state.hand.n,
+      bot: t.state.seats[t.turnNow()].kind === "bot",
+      stored: (await t.ctx.storage.get("state")).hand.n,
+      reported: t.state.reported,
+    }));
+    expect(after).toEqual({ n: n + 1, bot: true, stored: n + 1, reported: expect.not.stringMatching(/^$/) });
   });
 
   it("SV-C-14: the chain timer and the alarm firing for the same bot turn make exactly one move", async () => {
