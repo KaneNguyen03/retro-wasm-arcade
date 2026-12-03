@@ -1691,7 +1691,7 @@ impl ArcadeGame for Poker {
         if self.screen == Screen::Online {
             let age = self.clock - self.online_at;
             let answer = match (&self.asked, &self.net) {
-                (Some(a), Some(n)) => a.answer(n.conn.as_ref(), age),
+                (Some(a), Some(n)) => a.answer(n.conn.as_ref()),
                 _ => None,
             };
             if answer.is_some() {
@@ -2480,10 +2480,9 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         g.click(Action::Code);
         assert_eq!(conn.borrow().codes_asked, 1);
         assert_eq!(g.screen, Screen::Online, "the page opens its prompt after this frame");
-        g.update(0.3, &Input::default());
-        assert_eq!(g.screen, Screen::Online);
-        g.update(0.3, &Input::default());
-        assert_eq!((g.screen, g.net.is_none()), (Screen::Rooms, true), "nothing changed: cancelled, the old error is not shown");
+        g.update(0.02, &Input::default());
+        assert_eq!((g.screen, g.net.is_none()), (Screen::Rooms, true), "cancelled: the old error is not shown");
+        assert!(!conn.borrow().left, "a cancelled prompt leaves what was going on alone");
     }
 
     #[test]

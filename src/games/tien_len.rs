@@ -2656,16 +2656,6 @@ mod tests {
         assert_eq!(g.phase, Phase::Rooms);
     }
 
-    #[test]
-    fn a_cancelled_code_prompt_goes_back_to_the_picker() {
-        let mut g = TienLen::new();
-        g.reset();
-        g.enter_online(true);
-        assert!(g.online.is_some(), "the page opens its prompt after this frame");
-        idle(&mut g, 40);
-        assert!(g.online.is_none());
-        assert_eq!(g.phase, Phase::Rooms);
-    }
 
     #[test]
     fn the_last_room_is_marked_from_the_saved_key_and_after_a_deal() {

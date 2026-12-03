@@ -379,7 +379,11 @@ impl TienLen {
     /// Opens the online lobby (from the room picker), asking for a room's
     /// code at once when `code`.
     pub(super) fn enter_online(&mut self, code: bool) {
-        let mut o = Online::new(Box::new(JsConn), self.room);
+        self.enter_online_with(Box::new(JsConn), code);
+    }
+
+    fn enter_online_with(&mut self, conn: Box<dyn Conn>, code: bool) {
+        let mut o = Online::new(conn, self.room);
         if code {
             o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
             o.screen = Screen::Joining;
@@ -742,7 +746,7 @@ impl TienLen {
             o.rules_sent = None;
             o.auto_sent = None;
         }
-        if let Some(answer) = o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref(), o.age)) {
+        if let Some(answer) = o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref())) {
             o.asked = None;
             if !answer {
                 self.online = None;
@@ -1673,6 +1677,22 @@ mod tests {
 
     pub(super) fn set(s: &str) -> CardSet {
         CardSet::parse(s).unwrap()
+    }
+
+    #[test]
+    fn a_cancelled_code_prompt_goes_back_to_the_picker() {
+        let mut g = TienLen::new();
+        g.reset();
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        g.enter_online_with(Box::new(conn.clone()), true);
+        assert!(g.online.is_some(), "the page opens its prompt after this frame");
+        frames(&mut g, 1);
+        assert!(g.online.is_none());
+        assert_eq!(g.phase, Phase::Rooms);
+        conn.borrow_mut().code = Some("ABCDEFGH".into());
+        g.enter_online_with(Box::new(conn.clone()), true);
+        frames(&mut g, 20);
+        assert_eq!(g.online.as_ref().map(|o| o.screen.clone()), Some(Screen::Joining), "answered: joining");
     }
 
     #[test]
