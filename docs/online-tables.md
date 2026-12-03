@@ -157,11 +157,13 @@ move a lot cost more (each move of a person is a save), so:
   handled at once, and the run waits for nothing else (not the lobby). A
   seat of a player (away, offline or auto-finishing) ends the run, so their
   own move is never kept waiting. The alarm already pending is the run's
-  fallback should the object be evicted: it is set again only when it would
-  fire more than `FALLBACK_MS` (5 s) after the run could end (never past the
-  hand's 20-minute limit), or after it ran; then it goes to that fallback
-  time, not to the next bot move, so an alarm that ran early does not start
-  a chain of alarms. An alarm that runs while a run is under way counts as
+  fallback should the object be evicted: it is kept while it fires no later
+  than `RUN_FALLBACK_MS` (10.4 s: `CHAIN_MOVES` bot pauses and `FALLBACK_MS`)
+  after the next bot move is due, worked out again at every bot move, and
+  never past the hand's 20-minute limit. Otherwise, or after it ran, it goes
+  to that fallback time, not to the next bot move, so an alarm that ran
+  early does not start a chain of alarms. An eviction in the middle of a run
+  stalls the table at most about 11 s, as before. An alarm that runs while a run is under way counts as
   early for the safety net below. On a simulated real clock, one player and
   three bots at Tiến lên went from 83 writes a hand (68 to 98) and 19 alarm
   runs to 49 (41 to 56) and 5, so no such hand is metered as two; Poker at

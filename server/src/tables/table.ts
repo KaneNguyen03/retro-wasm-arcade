@@ -29,6 +29,7 @@ const MIN_ALARM_MS = 500;
 /** Alarm runs per minute before the safety net spaces them a minute apart. */
 const ALARMS_PER_MINUTE = 30;
 const FALLBACK_MS = 5_000;
+const RUN_FALLBACK_MS = CHAIN_MOVES * CLOCK.bot + FALLBACK_MS;
 import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, rulesGeneration, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
@@ -1606,7 +1607,7 @@ export class CardTable extends DurableObject<Env> {
       const due = this.dueAt(turn);
       const limit = s.hand.startedAt + CLOCK.handMax + 1;
       at(Math.min(due, limit));
-      if (run && s.seats[turn].kind === "bot") fallback = Math.min(due + CHAIN_MOVES * CLOCK.bot + FALLBACK_MS, limit);
+      if (run && s.seats[turn].kind === "bot") fallback = Math.min(due + RUN_FALLBACK_MS, limit);
     } else if (s.phase === "results") {
       at(s.since + resultsTime(s));
     }

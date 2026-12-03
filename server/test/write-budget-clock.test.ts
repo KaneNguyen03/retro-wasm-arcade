@@ -1,11 +1,19 @@
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
+import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK } from "../src/tables/rules";
 import { inside, Msg, plainDeals, Player, settle, stubOf } from "./tables-helpers";
 
 const THINK_MS = 2_000;
 const AGAIN_MS = 3_000;
+const ALARM_FLOOR_MS = 500;
+
+interface Wait {
+  kind: "bot" | "stand-in" | "auto" | "person";
+  seat: number;
+  hand: number;
+  waited: number;
+}
 
 interface HandCost {
   rows: number;
@@ -64,6 +72,8 @@ class ClockedTable {
   readonly count = { alarmsSet: 0, alarmRuns: 0, messages: 0 };
   readonly unguarded: string[] = [];
   readonly hands: HandCost[] = [];
+  readonly waits: Wait[] = [];
+  readonly idle = new Set<Player>();
   farthestInPlay = 0;
   seated = true;
   private planned = new Map<Player, { key: string; at: number }>();
@@ -76,7 +86,7 @@ class ClockedTable {
     readonly clock: Clock,
   ) {}
 
-  static async open(game: "tien_len" | "poker", people: number, clock: Clock): Promise<ClockedTable> {
+  static async open(game: "tien_len" | "poker", people: number, clock: Clock, idle = 0): Promise<ClockedTable> {
     const ps = [await Player.make()];
     await ps[0].join("/v1/tables/rooms", { room: "standard", game });
     for (let i = 1; i < people; i++) {
@@ -86,8 +96,18 @@ class ClockedTable {
     }
     await plainDeals(ps[0].table);
     const sim = new ClockedTable(ps, clock);
-    const { timers, count } = sim;
+    for (const p of ps.slice(people - idle)) sim.idle.add(p);
+    const { timers, count, waits } = sim;
     await inside(sim.table, (t: any) => {
+      const move = t.move.bind(t);
+      t.move = (seat: number, m: number, bot: boolean) => {
+        const h = t.state.hand;
+        const kind: Wait["kind"] = t.state.seats[seat].kind === "bot" ? "bot" : bot ? "stand-in" : t.autoKey === t.gameKey && t.autoPlay === m ? "auto" : "person";
+        const wait = { kind, seat, hand: h.n, waited: t.now() - h.turnSince };
+        const refused = move(seat, m, bot);
+        if (!refused) waits.push(wait);
+        return refused;
+      };
       t.env = { ...t.env, TABLE_STAKES: "off" };
       t.later = (ms: number, f: () => void) => {
         timers.push({ at: Date.now() + ms, f });
@@ -161,7 +181,7 @@ class ClockedTable {
         key = `${s.hand.n}:${s.hand.ply}`;
         wait = THINK_MS + ((s.hand.ply * 7_919) % 500);
       }
-      if (!this.seated || key === null || this.done.has(key + p.id)) this.planned.delete(p);
+      if (!this.seated || this.idle.has(p) || key === null || this.done.has(key + p.id)) this.planned.delete(p);
       else if (this.planned.get(p)?.key !== key) this.planned.set(p, { key, at: this.clock.at + wait });
     }
   }
@@ -242,6 +262,25 @@ function summary(label: string, hands: HandCost[]): string {
 
 const average = (hands: HandCost[], k: keyof HandCost) => hands.reduce((a, h) => a + h[k], 0) / hands.length;
 
+function onTime(sim: ClockedTable): Record<Wait["kind"], number> {
+  const seen = { bot: 0, "stand-in": 0, auto: 0, person: 0 };
+  const standIns = new Map<string, number>();
+  for (const w of sim.waits) {
+    seen[w.kind] += 1;
+    let due: number;
+    if (w.kind === "bot") due = CLOCK.bot;
+    else if (w.kind === "auto") due = CLOCK.auto;
+    else if (w.kind === "stand-in") {
+      const k = standIns.get(`${w.hand}:${w.seat}`) ?? 0;
+      standIns.set(`${w.hand}:${w.seat}`, k + 1);
+      due = k < AWAY_AFTER ? CLOCK.turn : CLOCK.away;
+    } else continue;
+    expect(w.waited, `${w.kind} at seat ${w.seat} in hand ${w.hand}`).toBeGreaterThanOrEqual(due);
+    expect(w.waited, `${w.kind} at seat ${w.seat} in hand ${w.hand}`).toBeLessThan(due + ALARM_FLOOR_MS);
+  }
+  return seen;
+}
+
 describe("storage writes per hand on a simulated real clock: bot timers and alarms fire when due, people think 2 to 2.5 s", () => {
   it("one player and three bots at Tiến lên: no hand is metered as two, few alarm runs", async () => {
     const sim = await onTheClock(async (clock) => {
@@ -250,7 +289,7 @@ describe("storage writes per hand on a simulated real clock: bot timers and alar
       await t.play(3);
       return t;
     });
-    console.log(summary("Tiến lên, one player and three bots", sim.hands));
+    console.log(summary("Tiến lên, one player and three bots", sim.hands), onTime(sim));
     expect(sim.unguarded).toEqual([]);
     expect(average(sim.hands, "rows")).toBeLessThanOrEqual(60);
     for (const h of sim.hands) {
@@ -266,7 +305,7 @@ describe("storage writes per hand on a simulated real clock: bot timers and alar
       await t.play(3);
       return t;
     });
-    console.log(summary("Poker, one player and five bots", sim.hands));
+    console.log(summary("Poker, one player and five bots", sim.hands), onTime(sim));
     expect(sim.unguarded).toEqual([]);
     expect(average(sim.hands, "rows")).toBeLessThanOrEqual(20);
     for (const h of sim.hands) expect(h.alarmRuns).toBeLessThanOrEqual(3);
@@ -279,7 +318,7 @@ describe("storage writes per hand on a simulated real clock: bot timers and alar
       await t.play(1);
       return t;
     });
-    console.log(summary("Tiến lên, four people", sim.hands));
+    console.log(summary("Tiến lên, four people", sim.hands), onTime(sim));
     expect(sim.unguarded).toEqual([]);
     const [h] = sim.hands;
     expect(h.rows).toBeLessThanOrEqual(h.moves + 20);
@@ -298,10 +337,33 @@ describe("the alarm on a simulated real clock", () => {
         return t;
       });
       expect(sim.unguarded).toEqual([]);
+      onTime(sim);
       expect(sim.farthestInPlay).toBeGreaterThan(0);
       expect(sim.farthestInPlay).toBeLessThanOrEqual(CLOCK.turn);
       expect(await sim.live()).toBe(false);
       expect(await sim.alarm()).toBeNull();
+    });
+  }
+});
+
+describe("turns on a simulated real clock keep their times: a bot's pause, a person's turn, away, auto-finish", () => {
+  for (const game of ["tien_len", "poker"] as const) {
+    it(`${game}: two people and bots, one of them never moves`, async () => {
+      const sim = await onTheClock(async (clock) => {
+        const t = await ClockedTable.open(game, 2, clock, 1);
+        await t.start();
+        await t.play(2);
+        return t;
+      });
+      const seen = onTime(sim);
+      console.log(`${game}, one person idle:`, seen);
+      expect(sim.unguarded).toEqual([]);
+      expect(seen.bot).toBeGreaterThan(0);
+      if (game === "poker") expect(seen["stand-in"]).toBeGreaterThan(0);
+      else {
+        expect(seen["stand-in"]).toBeGreaterThan(AWAY_AFTER);
+        expect(seen.auto).toBeGreaterThan(0);
+      }
     });
   }
 });
