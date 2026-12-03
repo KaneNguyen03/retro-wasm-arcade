@@ -23,13 +23,11 @@ import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES } from "./chat";
 import { dayOf } from "../time";
 
-/** Bot moves played one after another by timer between two saves. */
 const CHAIN_MOVES = 6;
 /** No alarm sooner than this from now: an alarm is never set in the past. */
 const MIN_ALARM_MS = 500;
 /** Alarm runs per minute before the safety net spaces them a minute apart. */
 const ALARMS_PER_MINUTE = 30;
-/** While a run of bot moves goes on by timer, the alarm is only its fallback: any pending alarm is kept until this long after the run could end. */
 const FALLBACK_MS = 5_000;
 import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, rulesGeneration, View } from "./rules";
 
@@ -1004,11 +1002,10 @@ export class CardTable extends DurableObject<Env> {
       // Only alarms that found nothing to do count for the safety net: the
       // 1.5 s turns of away or offline players are real moves. Nor do alarms
       // that ran early (an alarm kept from an earlier deadline, see
-      // `schedule`, finds the next one still ahead, or a run of bot moves
-      // under way): a loop is an alarm that keeps finding something due now
-      // and doing nothing about it.
-      const early = this.runPending || (this.nextDue !== null && this.nextDue > Date.now() + MIN_ALARM_MS);
-      if (!this.lastTickMoved && !early) {
+      // `schedule`, finds the next one still ahead): a loop is an alarm that
+      // keeps finding something due now and doing nothing about it.
+      const earlyAlarm = this.runPending() || (this.nextDue !== null && this.nextDue > Date.now() + MIN_ALARM_MS);
+      if (!this.lastTickMoved && !earlyAlarm) {
         const minute = Math.floor(Date.now() / 60_000);
         if (this.alarmRuns.minute !== minute) this.alarmRuns = { minute, n: 0 };
         this.alarmRuns.n += 1;
@@ -1103,23 +1100,13 @@ export class CardTable extends DurableObject<Env> {
         if (s.seats[turn].kind === "human") s.seats[turn].offered = true;
         const due = this.dueAt(turn);
         if (now < due) {
-          // A real bot moves within a second: run it from a short timer
-          // instead of saving and setting an alarm for each bot move. The
-          // event queue is free meanwhile (reactions, leaving, a player's
-          // own move are handled at once); the pending alarm is the run's
-          // fallback should the object be evicted in between. Seats of
-          // players (away or offline) end the run, so their own move is
-          // never kept waiting. One run at a time.
-          if (s.seats[turn].kind === "bot" && !this.runPending) {
-            // The move before the run (a player's, the deal's) must survive
-            // an eviction, and so must every CHAIN_MOVES bot moves.
+          if (s.seats[turn].kind === "bot" && !this.runPending()) {
             if (chain % CHAIN_MOVES === 0) await this.save();
             await this.schedule(true);
-            await this.report();
             this.broadcast();
-            this.runPending = true;
+            this.runAt = Date.now() + (due - now);
             this.later(due - now, () => {
-              this.runPending = false;
+              this.runAt = null;
               this.exclusive(() => this.tick(chain + 1)).catch((e) => console.error("bot run failed", e instanceof Error ? e.message : String(e)));
             });
             return;
@@ -1597,10 +1584,10 @@ export class CardTable extends DurableObject<Env> {
     if (broadcast) this.broadcast();
   }
 
-  private async schedule(run = this.runPending): Promise<void> {
+  private async schedule(run = this.runPending()): Promise<void> {
     const s = this.state!;
     let next: number | null = null;
-    let slack = 0;
+    let fallback: number | null = null;
     const at = (t: number) => {
       next = next === null ? t : Math.min(next, t);
     };
@@ -1616,15 +1603,17 @@ export class CardTable extends DurableObject<Env> {
       }
     } else if (s.phase === "playing" && s.hand) {
       const turn = this.turnNow();
-      if (run && s.seats[turn].kind === "bot") slack = CHAIN_MOVES * CLOCK.bot + FALLBACK_MS;
-      at(Math.min(this.dueAt(turn), s.hand.startedAt + CLOCK.handMax + 1));
+      const due = this.dueAt(turn);
+      const limit = s.hand.startedAt + CLOCK.handMax + 1;
+      at(Math.min(due, limit));
+      if (run && s.seats[turn].kind === "bot") fallback = Math.min(due + CHAIN_MOVES * CLOCK.bot + FALLBACK_MS, limit);
     } else if (s.phase === "results") {
       at(s.since + resultsTime(s));
     }
     // Alarms run on the real clock; tests move `clockSkew` and run the alarm
     // themselves. An unchanged alarm is not set again (it is a storage write).
     this.nextDue = next === null ? null : (next as number) - this.clockSkew;
-    let latest = this.nextDue === null ? null : this.nextDue + slack;
+    let latest = fallback !== null ? (fallback as number) - this.clockSkew : this.nextDue;
     // A safety net against any loop: past ALARMS_PER_MINUTE runs in a minute,
     // the next alarm waits a minute.
     if (latest !== null && this.alarmRuns.n > ALARMS_PER_MINUTE) latest = Math.max(latest, Date.now() + 60_000);
@@ -1676,7 +1665,11 @@ export class CardTable extends DurableObject<Env> {
   /** When (real clock) the next thing is due, as `schedule` last worked it out. */
   private nextDue: number | null = null;
   private lastTickMoved = false;
-  private runPending = false;
+  private runAt: number | null = null;
+
+  private runPending(): boolean {
+    return this.runAt !== null && this.runAt + FALLBACK_MS > Date.now();
+  }
 
   /** The lobby's cap on tables per account, for a seat taken without the Worker (play again). */
   private async lobbyAllows(account: string): Promise<boolean> {

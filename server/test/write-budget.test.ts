@@ -1,9 +1,7 @@
 // Storage writes per hand (state saves and alarms, `CardTable.writes`): the
 // free plan's scarcest resource (docs/online-tables.md). One player against
 // bots in a private room, from START to the results, for each game; Poker
-// must stay near Tiến lên. Bot timers here jump the table's clock and alarms
-// run only when the test says, so none runs early: a lower bound.
-// write-budget-clock.test.ts plays the same hands on a simulated real clock.
+// must stay near Tiến lên.
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";

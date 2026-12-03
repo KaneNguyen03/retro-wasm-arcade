@@ -97,6 +97,53 @@ describe("evictions and hibernation", () => {
     expect(end.result.finish.length).toBe(4);
   });
 
+  it("a run's fallback alarm never waits past the hand's time limit", async () => {
+    const p = await liveRoom();
+    await start(p);
+    await untilTurn(p.table, p, p.state.you);
+    const held: (() => void)[] = [];
+    await inside(p.table, (t: Inner) => {
+      t.later = (_ms: number, f: () => void) => {
+        held.push(f);
+      };
+      t.clockSkew += t.state.hand.startedAt + CLOCK.handMax - 3_000 - t.now();
+    });
+    const limit = await inside(p.table, (t: Inner) => t.state.hand.startedAt + CLOCK.handMax + 1 - t.clockSkew);
+    await p.act();
+    expect(await inside(p.table, (t: Inner) => t.state.seats[t.turnNow()].kind)).toBe("bot");
+    expect(held.length).toBe(1);
+    const at = await alarmOf(p.table);
+    expect(at).not.toBeNull();
+    expect(at!).toBeLessThanOrEqual(limit);
+  });
+
+  it("a run whose timer was lost does not stop later runs, nor exempt alarms from the safety net", async () => {
+    const p = await liveRoom();
+    await freeze(p.table);
+    const held: (() => void)[] = [];
+    await inside(p.table, (t: Inner) => {
+      t.later = (ms: number, f: () => void) => {
+        t.clockSkew += ms;
+        held.push(f);
+      };
+    });
+    await start(p);
+    for (let i = 0; i < 40 && held.length === 0; i++) if (!(await p.act())) await advance(p.table, 1_000);
+    expect(held.length).toBe(1);
+    held.length = 0;
+    const m = (await movesOf(p.table)).length;
+    await inside(p.table, (t: Inner) => {
+      t.runAt = Date.now() - 6_000;
+      expect(t.runPending()).toBe(false);
+    });
+    await skew(p.table, CLOCK.bot + 1);
+    expect(await runDurableObjectAlarm(stubOf(p.table))).toBe(true);
+    await settle(60);
+    expect((await movesOf(p.table)).length).toBeGreaterThan(m);
+    const next = await inside(p.table, (t: Inner) => t.state!.seats[t.turnNow()].kind);
+    if (next === "bot") expect(held.length).toBe(1);
+  });
+
   it("SV-C-14: the chain timer and the alarm firing for the same bot turn make exactly one move", async () => {
     const p = await liveRoom();
     await freeze(p.table);
