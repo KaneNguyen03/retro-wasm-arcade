@@ -83,6 +83,7 @@ statements in `server/src/index.ts`, including index rows:
 | A run: ticket | 3 (ticket and its index, rate counter) |
 | A run: result | 8 to 10 (ticket, account, weekly row and its index, best score when beaten, the coin ledger row and its index, rate counter) |
 | Nickname change | 2 |
+| A hand at an online table | about 5 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the table's bills of its storage writes); at most 4,000 hands a UTC day at all tables (`handsAllTablesDay`), so about 20,000 at most (`docs/online-tables.md`) |
 
 So about **12 rows per run**: some 7,500 runs a day, plus new accounts, fit
 in the free plan. Requests: each run is 2 to 4 requests (with the CORS

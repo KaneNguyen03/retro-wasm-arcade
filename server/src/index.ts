@@ -818,11 +818,11 @@ async function tableAddressKey(env: Env, req: Request, now: number): Promise<str
 async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
   const [counts, all] = await env.DB.batch<Record<string, number | string>>([
     env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, `ip:${ipKey}`),
-    env.DB.prepare("SELECT writes FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
+    env.DB.prepare("SELECT writes, hands FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
   ]);
   const hands = counts.results as { account_id: string; hands: number }[];
-  const writes = (all.results as { writes: number }[])[0]?.writes ?? 0;
-  if (writes >= TABLE_LIMITS.writesAllTablesDay) {
+  const day = (all.results as { writes: number; hands: number }[])[0] ?? { writes: 0, hands: 0 };
+  if (day.writes + TABLE_LIMITS.writesPerHand > TABLE_LIMITS.writesAllTablesDay || day.hands >= TABLE_LIMITS.handsAllTablesDay) {
     return new HttpError(429, "tables_full", "the tables are full until 00:00 UTC");
   }
   if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
@@ -877,7 +877,6 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   // daily hands cap per address.
   const keyHash = await sha256(bearer(req));
   const ipKey = await tableAddressKey(env, req, now);
-  // Past the day's hands (account, address, or all tables): no new seat today.
   const capped = resume ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, ipKey, now);
   if (capped && !room) throw capped;
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));

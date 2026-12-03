@@ -6,7 +6,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { utcDayOf } from "../src/time";
-import { tableWritesSentBy } from "./connection-helpers";
+import { billed, meterOf, tableWritesSentBy } from "./connection-helpers";
 import { advance, inside, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 import { CALL, CHECK } from "../src/tables/rules";
 
@@ -100,6 +100,7 @@ describe("four people at one Tiến lên table (code re-check B and D)", () => {
     const day = await inside(table, (t) => utcDayOf(t.now()));
     const before = await counted();
     const sent = await tableWritesSentBy(table);
+    const start = await meterOf(table);
     const end = await playOut(table, ps);
     expect(end.phase).toBe("results");
     const { writes, runs, moves } = await inside(table, (t: any) => ({ writes: t.state.hand.writes, runs: t.alarmRuns.n, moves: t.state.hand.moves.length }));
@@ -108,7 +109,10 @@ describe("four people at one Tiến lên table (code re-check B and D)", () => {
     expect(runs).toBeLessThan(5);
     // One hand counted at the deal (before `before`), the rest at its end.
     expect(after - before).toBe(Math.max(1, Math.ceil(writes / 80)) - 1);
-    expect(sent).toEqual([{ day, delta: writes - TABLE_LIMITS.writesPerHand }]);
+    const meter = await meterOf(table);
+    expect(sent.every((x) => x.day === day)).toBe(true);
+    expect(billed(sent) + meter.unbilled - start.unbilled).toBe(meter.written - start.written);
+    expect(billed(sent)).toBeGreaterThanOrEqual(writes - TABLE_LIMITS.writesBilledEvery);
     for (const p of ps) p.close();
   });
 });

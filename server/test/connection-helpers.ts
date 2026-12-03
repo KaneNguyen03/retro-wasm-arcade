@@ -88,13 +88,23 @@ export async function setHands(account: string, day: number, hands: number): Pro
   await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, ?) ON CONFLICT(account_id, day) DO UPDATE SET hands = excluded.hands").bind(account, day, hands).run();
 }
 
-export async function setTableWrites(day: number, writes: number): Promise<void> {
-  await env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = excluded.writes").bind(day, writes).run();
+export async function setTableWrites(day: number, writes: number, hands = 0): Promise<void> {
+  await env.DB.prepare("INSERT INTO table_writes (day, writes, hands) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = excluded.writes, hands = excluded.hands").bind(day, writes, hands).run();
 }
 
 export async function tableWrites(day: number): Promise<number> {
   return (await env.DB.prepare("SELECT writes FROM table_writes WHERE day = ?").bind(day).first<{ writes: number }>())?.writes ?? 0;
 }
+
+export async function tableHands(day: number): Promise<number> {
+  return (await env.DB.prepare("SELECT hands FROM table_writes WHERE day = ?").bind(day).first<{ hands: number }>())?.hands ?? 0;
+}
+
+export async function meterOf(table: string): Promise<{ written: number; unbilled: number }> {
+  return inside(table, (t: Inner) => ({ written: t.writes, unbilled: Object.values((t.state?.unbilled ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0) }));
+}
+
+export const billed = (sent: { delta: number }[]) => sent.reduce((n, x) => n + x.delta, 0);
 
 export async function tableWritesSentBy(table: string): Promise<{ day: number; delta: number }[]> {
   const sent: { day: number; delta: number }[] = [];
@@ -102,10 +112,10 @@ export async function tableWritesSentBy(table: string): Promise<{ day: number; d
     const db: D1Database = t.env.DB;
     const prepare = (sql: string) => {
       const statement = db.prepare(sql);
-      if (!sql.includes("table_writes")) return statement;
+      if (!sql.startsWith("INSERT INTO table_writes (day, writes) VALUES")) return statement;
       const bind = statement.bind.bind(statement);
       statement.bind = (...values: unknown[]) => {
-        sent.push(sql.startsWith("INSERT") ? { day: values[0] as number, delta: values[1] as number } : { day: values[1] as number, delta: values[0] as number });
+        sent.push({ day: values[0] as number, delta: values[1] as number });
         return bind(...values);
       };
       return statement;

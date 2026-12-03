@@ -4,7 +4,7 @@ import { Player, inside, settle, advance, skew, coins, stubOf } from "./tables-h
 import { CALL, CHECK, FOLD, PokerHand, PokerView } from "../src/tables/rules";
 import { standIn } from "../src/tables/table";
 import { utcDayOf } from "../src/time";
-import { tableWritesSentBy } from "./connection-helpers";
+import { billed, meterOf, tableWritesSentBy } from "./connection-helpers";
 
 async function room(size = 2) {
   const a = await Player.make({ aged: true });
@@ -165,6 +165,7 @@ describe("Poker write cost (security review H1)", () => {
       const day = await inside(a.table, (t) => utcDayOf(t.now()));
       const before = await counted();
       const sent = await tableWritesSentBy(a.table);
+      const start = await meterOf(a.table);
       a.send({ t: "start" });
       await settle(80);
       let moves = 0;
@@ -191,8 +192,9 @@ describe("Poker write cost (security review H1)", () => {
       expect(moves).toBeLessThanOrEqual(40);
       expect(charged).toBeGreaterThanOrEqual(Math.ceil(writes / 80));
       expect(writes / charged).toBeLessThanOrEqual(80);
+      const end = await meterOf(a.table);
       expect(sent.every((x) => x.day === day)).toBe(true);
-      expect(sent.reduce((n, x) => n + x.delta, 0)).toBe(writes);
+      expect(billed(sent) + end.unbilled - start.unbilled).toBe(end.written - start.written);
       a.close();
       b.close();
     });
@@ -205,8 +207,8 @@ describe("Poker write cost (security review H1)", () => {
         (await env.DB.prepare("SELECT account_id, hands FROM table_hands").all<{ account_id: string; hands: number }>()).results.map((r) => [r.account_id, r.hands]),
       );
     const before = await counts();
-    const day = await inside(a.table, (t) => utcDayOf(t.now()));
     const sent = await tableWritesSentBy(a.table);
+    const start = await meterOf(a.table);
     // As if the players had moved a great deal (any game: the metering is the table's).
     await inside(a.table, (t) => {
       t.state!.hand!.writes = 200;
@@ -224,7 +226,8 @@ describe("Poker write cost (security review H1)", () => {
     expect(extra).toBe(2);
     for (const k of [a.id, b.id]) expect(after[k] - (before[k] ?? 0)).toBe(extra);
     expect(after.all).toBeUndefined();
-    expect(sent).toEqual([{ day, delta: writes - 80 }]);
+    const end = await meterOf(a.table);
+    expect(billed(sent) + end.unbilled - start.unbilled).toBe(end.written - start.written);
     expect(Object.keys(after).some((k) => k.startsWith("ip:") && after[k] - (before[k] ?? 0) === extra)).toBe(true);
     a.close();
     b.close();

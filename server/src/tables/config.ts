@@ -121,20 +121,29 @@ export const TABLE_LIMITS = {
    *  one mobile carrier address (CGNAT, common in Vietnam), have room. */
   handsPerAddressDay: 1_000,
   /** Storage writes at all tables together in a UTC day (Cloudflare's day:
-   *  the free plan's limits reset at 00:00 UTC, 07:00 in Vietnam): the sum
-   *  of every hand's own writes (`HandState.writes`), each hand holding
-   *  `writesPerHand` from its deal until its end counts what it wrote. That
-   *  leaves 20,000 of the free plan's 100,000 rows a day for what no hand is
-   *  charged (joins, the results, tables closing, the lobby). One player and
-   *  bots at Tiến lên write about 50 a hand, so about 1,600 such hands a
-   *  day; four people about 80; Poker with bots about 15. Past it, "the
-   *  tables are full" until 07:00 in Vietnam. */
+   *  the free plan's limits reset at 00:00 UTC, 07:00 in Vietnam): every
+   *  write a table makes, in every phase, counted on the UTC day it was
+   *  made (`TableState.unbilled`, `table_writes`). That leaves 20,000 of
+   *  the free plan's 100,000 rows a day for the lobby and for what tables
+   *  have not billed yet. A deal needs `writesPerHand` of room under it,
+   *  and a join is refused when a deal would be. Past it, "the tables are
+   *  full" until 07:00 in Vietnam. */
   writesAllTablesDay: 80_000,
+  /** Hands dealt at all tables together in a UTC day: a backstop for the D1
+   *  rows each hand writes whatever its storage writes (its players' and
+   *  address's counters, the deal's count and its bills: about 5 for one
+   *  player), so cheap hands (a fold) cannot use up D1 either. 4,000 hands
+   *  are about 20,000 of D1's 100,000 rows written a day. */
+  handsAllTablesDay: 4_000,
   /** The storage writes one counted hand stands for: a hand that costs more
    *  is charged as ceil(writes / this) hands on its players' and addresses'
-   *  daily counters (both games). Also what a hand holds against
-   *  `writesAllTablesDay` while it is played. */
+   *  daily counters (both games). Also the room a deal needs under
+   *  `writesAllTablesDay`. */
   writesPerHand: 80,
+  /** A table adds its storage writes to `table_writes` at every deal, at
+   *  the end of every hand, when it closes, and whenever this many are
+   *  waiting, so the count at all tables is never far behind. */
+  writesBilledEvery: 40,
   /** Seat changes a private room's host may make (add, remove or change a
    *  bot) between one deal and the next: each is a storage write, and a
    *  room whose host only shuffles bots deals no hand to count, so this is

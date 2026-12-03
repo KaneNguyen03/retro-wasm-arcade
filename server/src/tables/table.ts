@@ -112,8 +112,6 @@ export interface HandState {
   writes?: number;
   /** The table_hands keys this hand was counted under at the deal (accounts, addresses). */
   keys?: string[];
-  /** The UTC day (utcDayOf) whose writes at all tables hold this hand's TABLE_LIMITS.writesPerHand until its end counts what it wrote; absent once counted. */
-  writesDay?: number;
   /** Tiến lên: the seats dealt in, a mask (bit s for seat s); absent: all four. */
   seated?: number;
   /** Tiến lên: the rule options this hand is played by (RULES), fixed at the deal; absent: a hand dealt before options existed. */
@@ -160,6 +158,8 @@ export interface TableState {
   tlRules?: number;
   /** The session scoreboard: settlement units per player across this table's hands (by account, or "bot:" and a bot's name). Gone when the table closes. */
   tally?: { key: string; name: string; units: number }[];
+  /** Storage writes this table made and has not yet added to table_writes, by UTC day (utcDayOf). */
+  unbilled?: Record<string, number>;
 }
 
 /** Players the session scoreboard keeps (those seated now first). */
@@ -365,7 +365,7 @@ export class CardTable extends DurableObject<Env> {
   private async save(): Promise<void> {
     // The hand's write counter rides along with real saves but never causes
     // one: it is left out of the comparison (code re-check C).
-    const text = JSON.stringify(this.state, (k, v) => (k === "writes" ? undefined : v));
+    const text = JSON.stringify(this.state, (k, v) => (k === "writes" || k === "unbilled" ? undefined : v));
     if (text === this.lastSaved) return;
     this.countWrite();
     await this.ctx.storage.put("state", this.state);
@@ -374,9 +374,45 @@ export class CardTable extends DurableObject<Env> {
   }
 
   /** One storage write, charged to the hand in play (see `chargeWrites`). */
-  private countWrite(): void {
-    const h = this.state?.phase === "playing" ? this.state.hand : null;
-    if (h) h.writes = (h.writes ?? 0) + 1;
+  private countWrite(n = 1): void {
+    const s = this.state;
+    if (!s) return;
+    const h = s.phase === "playing" ? s.hand : null;
+    if (h) h.writes = (h.writes ?? 0) + n;
+    const day = String(utcDayOf(this.now()));
+    s.unbilled = { ...s.unbilled, [day]: (s.unbilled?.[day] ?? 0) + n };
+  }
+
+  private billing(): { statements: D1PreparedStatement[]; total: number; done: () => void } {
+    const s = this.state;
+    const due = Object.entries(s?.unbilled ?? {}).filter(([, n]) => n > 0);
+    return {
+      statements: due.map(([day, n]) => this.env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes").bind(Number(day), n)),
+      total: due.reduce((sum, [, n]) => sum + n, 0),
+      done: () => {
+        if (!s?.unbilled) return;
+        for (const [day, n] of due) s.unbilled[day] -= n;
+        s.unbilled = Object.fromEntries(Object.entries(s.unbilled).filter(([, n]) => n > 0));
+      },
+    };
+  }
+
+  private async bill(always: boolean): Promise<void> {
+    const waiting = Object.entries(this.state?.unbilled ?? {});
+    const total = waiting.reduce((sum, [, n]) => sum + n, 0);
+    const today = String(utcDayOf(this.now()));
+    if (total === 0 || (!always && total < TABLE_LIMITS.writesBilledEvery && waiting.every(([day]) => day === today))) return;
+    const b = this.billing();
+    await this.env.DB.batch(b.statements);
+    b.done();
+  }
+
+  private async billSoftly(always: boolean): Promise<void> {
+    try {
+      await this.bill(always);
+    } catch (e) {
+      console.error("billing table writes failed", e instanceof Error ? e.message : String(e));
+    }
   }
 
   // --- The hand in the wasm module ---------------------------------------
@@ -1108,7 +1144,10 @@ export class CardTable extends DurableObject<Env> {
             const start = chain % CHAIN_MOVES === 0 || n !== hand;
             if (start) await this.save();
             await this.schedule(true);
-            if (start) await this.report();
+            if (start) {
+              await this.report();
+              await this.billSoftly(false);
+            }
             this.broadcast();
             const wait = Math.max(0, due - this.now());
             const runAt = Date.now() + wait;
@@ -1309,7 +1348,7 @@ export class CardTable extends DurableObject<Env> {
     const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
     // And players past the daily number of hands (the free plan's storage
     // writes are shared by every table).
-    const { over, keys, full, writesDay } = await this.overDailyHands(
+    const { over, keys, full } = await this.overDailyHands(
       s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => ({ account: x.account!, ip: x.ipKey })),
       now,
     );
@@ -1392,7 +1431,6 @@ export class CardTable extends DurableObject<Env> {
       result: null,
       writes: setupWrites,
       keys,
-      writesDay,
       ...(poker
         ? { ...poker, owners: s.seats.map((x) => x.account) }
         : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: dealtRules(s, this.env.TABLE_STAKES === "on") }),
@@ -1494,8 +1532,8 @@ export class CardTable extends DurableObject<Env> {
       };
       s.lastWinner = v!.finish[0] ?? -1;
     }
+    await this.chargeHand(h);
     this.addTally(units);
-    await this.chargeWrites(h);
     s.hands = h.n;
     s.phase = "results";
     s.since = this.now();
@@ -1537,7 +1575,7 @@ export class CardTable extends DurableObject<Env> {
     // Nobody loses their seat over a hand that did not count.
     for (const x of s.seats) if (x.kind === "human") x.acted = true;
     this.dropGame();
-    await this.chargeWrites(h);
+    await this.chargeHand(h);
     s.hands = h.n;
     s.phase = "results";
     s.since = this.now();
@@ -1572,6 +1610,8 @@ export class CardTable extends DurableObject<Env> {
       }
     }
     await this.report();
+    this.countWrite(2);
+    await this.billSoftly(true);
     // Nothing is kept: a closed private room's code is free again.
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -1590,6 +1630,7 @@ export class CardTable extends DurableObject<Env> {
     await this.save();
     await this.schedule();
     await this.report();
+    await this.billSoftly(false);
     if (broadcast) this.broadcast();
   }
 
@@ -1691,64 +1732,73 @@ export class CardTable extends DurableObject<Env> {
   /**
    * Counts a hand for each player's account and address (one per address per
    * hand) and returns the accounts now past either day's cap. Guest accounts
-   * are free, so the cap per address is what bounds one address. The hand
-   * holds TABLE_LIMITS.writesPerHand of the UTC day's writes at all tables;
-   * past TABLE_LIMITS.writesAllTablesDay nobody is dealt in (`full`).
+   * are free, so the cap per address is what bounds one address.
    */
-  private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<{ over: Set<string>; keys: string[]; full: boolean; writesDay?: number }> {
+  private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<{ over: Set<string>; keys: string[]; full: boolean }> {
     if (players.length === 0) return { over: new Set(), keys: [], full: false };
     const day = dayOf(now);
-    const writesDay = utcDayOf(now);
+    const utc = utcDayOf(now);
     const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`))];
+    const bill = this.billing();
     const rows = await this.env.DB.batch<Record<string, number | string>>([
       ...keys.map((k) =>
         this.env.DB.prepare(
           "INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1) ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1 RETURNING account_id, hands",
         ).bind(k, day),
       ),
-      this.env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes RETURNING writes").bind(
-        writesDay,
+      this.env.DB.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands) VALUES (?, 0, 0)").bind(utc),
+      this.env.DB.prepare("UPDATE table_writes SET hands = hands + 1 WHERE day = ? AND hands < ? AND writes + ? <= ? RETURNING hands").bind(
+        utc,
+        TABLE_LIMITS.handsAllTablesDay,
         TABLE_LIMITS.writesPerHand,
+        TABLE_LIMITS.writesAllTablesDay,
       ),
+      ...bill.statements,
     ]);
+    bill.done();
     const count = new Map<string, number>();
     for (const r of rows.slice(0, keys.length)) {
       const row = (r.results as { account_id: string; hands: number }[])[0];
       if (row) count.set(row.account_id, row.hands);
     }
-    const writes = (rows[keys.length].results as { writes: number }[])[0]?.writes ?? 0;
     const over = new Set<string>();
     // Every table together: past the day's budget nobody is dealt in (the
     // free plan's storage writes are shared by the whole account).
-    if (writes > TABLE_LIMITS.writesAllTablesDay) {
+    if ((rows[keys.length + 1].results as unknown[]).length === 0) {
       for (const p of players) over.add(p.account);
-      return { over, keys, full: true, writesDay };
+      return { over, keys, full: true };
     }
     for (const p of players) {
       if ((count.get(p.account) ?? 0) > TABLE_LIMITS.handsPerAccountDay) over.add(p.account);
       if (p.ip && (count.get(`ip:${p.ip}`) ?? 0) > TABLE_LIMITS.handsPerAddressDay) over.add(p.account);
     }
-    return { over, keys, full: false, writesDay };
+    return { over, keys, full: false };
   }
 
   /**
-   * The players' and addresses' daily caps count hands, sized on
-   * TABLE_LIMITS.writesPerHand storage writes a hand. A hand that cost more
-   * (players who move a lot, in either game) is charged as that many more
-   * hands on every counter it was counted under at the deal, so the caps
-   * keep the free plan's writes true whatever the players do (security
-   * review H1). The writes at all tables count what the hand really wrote,
-   * in place of what it held from its deal.
+   * The daily caps count hands, sized on TABLE_LIMITS.writesPerHand storage
+   * writes a hand. A hand that cost more (players who move a lot, in either
+   * game) is charged as that many more hands on every counter it was counted
+   * under at the deal, so the caps keep the free plan's writes true whatever
+   * the players do (security review H1).
    */
   private async chargeWrites(h: HandState): Promise<void> {
     const extra = Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1;
+    if (extra <= 0 || !h.keys?.length) return;
     const day = dayOf(h.startedAt);
-    const updates = extra > 0 ? (h.keys ?? []).map((k) => this.env.DB.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(extra, k, day)) : [];
-    if (h.writesDay !== undefined) updates.push(this.env.DB.prepare("UPDATE table_writes SET writes = writes + ? WHERE day = ?").bind((h.writes ?? 0) - TABLE_LIMITS.writesPerHand, h.writesDay));
-    if (updates.length === 0) return;
-    await this.env.DB.batch(updates);
+    await this.env.DB.batch(
+      h.keys.map((k) => this.env.DB.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(extra, k, day)),
+    );
     h.keys = [];
-    delete h.writesDay;
+  }
+
+  private async chargeHand(h: HandState): Promise<void> {
+    try {
+      await this.chargeWrites(h);
+    } catch (e) {
+      console.error("charging a hand's writes failed", e instanceof Error ? e.message : String(e));
+    }
+    await this.billSoftly(true);
   }
 
   /** The key hashes among these that no device key matches any more. */

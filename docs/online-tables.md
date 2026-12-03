@@ -180,19 +180,45 @@ move a lot cost more (each move of a person is a save), so:
   free plan's 100,000 writes a day true whatever the players do. This also
   covers four people at a Tiến lên table (up to about 200 moves a hand, the
   review's L2), which before was counted as one hand.
-- **All tables together count writes, on Cloudflare's day:** the free plan's
-  limits reset at 00:00 UTC (07:00 in Vietnam), so the cap at all tables is
-  kept per UTC day (`table_writes`, `utcDayOf`), in storage writes, not
-  hands: a hand holds 80 at its deal (`HandState.writesDay`) and its end
-  puts what it really wrote in their place, so hands in play are counted
-  too. The cap is `writesAllTablesDay` = 80,000, leaving 20,000 of the
-  100,000 rows a day for what no hand is charged (joins, the results, tables
-  closing, the lobby). Before, the cap counted hands on the Vietnam day: a
-  night in Vietnam (17:00 to 24:00 UTC) counted against a new day of the app
-  but the same Cloudflare day, so up to twice the cap could land on one
-  Cloudflare day; and a hand of 81 writes counted as 160. The caps per
-  account and per address stay on the Vietnam day, the day players know:
-  "come back tomorrow" is right for them at midnight in Vietnam.
+- **All tables together count every write, on Cloudflare's day:** the free
+  plan's limits reset at 00:00 UTC (07:00 in Vietnam), so the caps at all
+  tables are kept per UTC day (`table_writes`, `utcDayOf`).
+  - **Every storage write a table makes is counted**, in every phase: the
+    deal, play, the results, PLAY AGAIN, joins in the waiting room, alarms
+    and the close. It is counted on the UTC day it is made
+    (`TableState.unbilled`), so a hand that crosses 00:00 UTC counts its
+    later writes on the new day.
+  - A table adds what it has counted to `table_writes` at every deal (in
+    the deal's own batch), at the end of every hand, when it closes, and
+    whenever `writesBilledEvery` (40) are waiting.
+  - The count only ever goes up: a bill that is sent again after a failure
+    counts twice, the safe side, and nothing is ever taken back. A bill
+    that fails is logged and stays waiting for the next one, so a D1 error
+    never stops a hand from ending.
+  - **Two caps.** `writesAllTablesDay` = 80,000 leaves 20,000 of the
+    100,000 rows a day for the lobby and for writes not yet added.
+    `handsAllTablesDay` = 4,000 is a backstop for the D1 rows each hand
+    writes (its players' and address's counters, its count, its bills:
+    about 5 for one player), so very cheap hands cannot use up D1 either.
+    A folded hand costs about 2.5 to 3 storage writes (the security review
+    measured 2.5; `table-writes-cap.test.ts` counts 17 in 6 hands).
+  - **The deploy day:** migration `0005` seeds today's row from the old
+    count at all tables (`table_hands`, key `"all"`: hands times 80, on both
+    Vietnam days the UTC day touches), so a deploy in the middle of a day
+    does not start from zero.
+  - **One threshold:** a deal is taken only while the day has had fewer
+    than 4,000 hands and room for `writesPerHand` (80) more writes, decided
+    in one D1 statement. A join is refused on exactly the same test, so a
+    player is never seated for a deal that would be refused.
+  - **Before:** the cap counted hands on the Vietnam day. A night in
+    Vietnam (17:00 to 24:00 UTC) counted against a new day of the app but
+    the same Cloudflare day, so up to twice the cap could land on one
+    Cloudflare day, and a hand of 81 writes counted as 160.
+  - The caps per account and per address stay on the Vietnam day, the day
+    players know: "come back tomorrow" is right for them at midnight in
+    Vietnam.
+  - The lobby's own writes are not counted yet: they are the margin above,
+    and a follow-up.
 - **Alarms that run early** (a kept alarm whose deadline moved on) do not
   count toward the alarm safety net (`ALARMS_PER_MINUTE`): only runs that
   find something due now and do nothing do. So a fast table of people is never
@@ -210,11 +236,13 @@ minutes a hand plays about 40 hands a table. Counted at 2 hands each, at worst:
 | --- | --- | --- |
 | Hands per account | 150 | 80 per player |
 | Hands per address (one school Wi-Fi) | 1,000 | 400 (one count per address per hand, five tables) |
-| Writes at all tables | 80,000 a UTC day | about 16,000 to 32,000 (200 hands of 80 to 160 writes), leaving 48,000 or more for everyone else that day |
+| Writes at all tables | 80,000 a UTC day | about 17,000 to 33,000 (200 hands of 80 to 160 writes, and what each table writes between hands), leaving 47,000 or more for everyone else that day |
+| Hands at all tables | 4,000 a UTC day | 200 |
 
 That is what the class really costs, which is why it is counted. One player
 and bots at Tiến lên writes about 50 a hand, so the tables hold about 1,600
-such hands a day; Poker with bots about 15 a hand.
+such hands a day; Poker with bots about 15 a hand, so the 4,000 hands come
+first for it.
 
 ## Host bot controls (private rooms)
 
@@ -746,7 +774,7 @@ between people who talk; the caps above bound what collusion can move.
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
-| Writes at all tables | 80,000 storage writes a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): each hand's own writes, 80 held from its deal until it ends; the other 20,000 of the free plan's 100,000 are room for joins, results, closes and the lobby, so the tables never run the account out of writes; past it, joins answer `tables_full` and a table closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time") |
+| Writes and hands at all tables | 80,000 storage writes and 4,000 hands a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; the other 20,000 of the free plan's 100,000 are room for the lobby and for writes not yet added; a deal needs room for 80 more writes and a hand under 4,000, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time") |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests

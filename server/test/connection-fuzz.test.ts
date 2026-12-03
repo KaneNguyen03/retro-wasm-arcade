@@ -17,7 +17,7 @@ function mulberry32(seed: number): () => number {
 const ACTIONS = ["actH", "actG", "closeH", "closeG", "resumeH", "resumeG", "tabG", "evict", "tick", "away", "window", "ping", "again"] as const;
 
 const open = (p: Player) => p.ws !== null && p.closedWith === null;
-const withoutWrites = (x: unknown) => JSON.stringify(x, (k, v) => (k === "writes" ? undefined : v));
+const withoutWrites = (x: unknown) => JSON.stringify(x, (k, v) => (k === "writes" || k === "unbilled" ? undefined : v));
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 async function presence(table: string): Promise<string[]> {
