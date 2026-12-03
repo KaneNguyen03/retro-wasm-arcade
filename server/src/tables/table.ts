@@ -23,6 +23,7 @@ import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES } from "./chat";
 import { dayOf, utcDayOf } from "../time";
 import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
+import { TimedOut, timedDb, within } from "./deadline";
 
 const CHAIN_MOVES = 6;
 /** No alarm sooner than this from now: an alarm is never set in the past. */
@@ -31,6 +32,8 @@ const MIN_ALARM_MS = 500;
 const ALARMS_PER_MINUTE = 30;
 const FALLBACK_MS = 5_000;
 const RUN_FALLBACK_MS = CHAIN_MOVES * CLOCK.bot + FALLBACK_MS;
+const IO_TIMEOUT_MS = 5_000;
+const RETRY_AFTER_TIMEOUT_MS = 30_000;
 import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, rulesGeneration, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
@@ -347,15 +350,44 @@ export class CardTable extends DurableObject<Env> {
   private funLimits = new ChatLimiter(FUN_LIMITS);
   /** Every event runs alone, start to end, even across its awaits on D1. */
   private queue: Promise<unknown> = Promise.resolve();
+  /** How long an awaited D1 or lobby call may go unanswered before its event gives up (milliseconds); tests shorten it. */
+  ioTimeoutMs = IO_TIMEOUT_MS;
 
-  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  private exclusive<T>(fn: () => Promise<T>, timedOut: () => T): Promise<T> {
     const run = this.queue.then(async () => {
-      await this.replayable();
-      await this.recover();
-      return fn();
+      try {
+        await this.replayable();
+        await this.recover();
+        return await fn();
+      } catch (e) {
+        if (!(e instanceof TimedOut)) throw e;
+        await this.restoreAfterTimeout(e);
+        return timedOut();
+      }
     });
     this.queue = run.catch(() => {});
     return run;
+  }
+
+  private get db(): D1Database {
+    return timedDb(this.env.DB, this.ioTimeoutMs);
+  }
+
+  private async restoreAfterTimeout(e: TimedOut): Promise<void> {
+    console.error("table event timed out", e.message);
+    this.state = (await this.ctx.storage.get<TableState>("state")) ?? null;
+    this.dropGame();
+    this.recovered = false;
+    this.lastSaved = "";
+    this.lastAlarm = undefined;
+    const s = this.state;
+    if (!s || s.phase === "closed") return;
+    const now = this.now();
+    for (const x of s.seats) {
+      if (x.kind === "human" && x.offlineSince === null && !this.ctx.getWebSockets(x.account!).some((w) => w.readyState === WebSocket.OPEN)) x.offlineSince = now;
+    }
+    await this.schedule(this.runPending(), Date.now() + RETRY_AFTER_TIMEOUT_MS);
+    this.broadcast();
   }
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -397,9 +429,9 @@ export class CardTable extends DurableObject<Env> {
     const charges = [...(s?.charges ?? [])];
     return {
       statements: [
-        ...bills.map(([day, n]) => this.env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes RETURNING day, writes").bind(Number(day), n)),
-        ...releases.map((ref) => this.env.DB.prepare("DELETE FROM table_holds WHERE ref = ?").bind(ref)),
-        ...charges.flatMap((c) => c.keys.map((k) => this.env.DB.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(c.hands, k, c.day))),
+        ...bills.map(([day, n]) => this.db.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes RETURNING day, writes").bind(Number(day), n)),
+        ...releases.map((ref) => this.db.prepare("DELETE FROM table_holds WHERE ref = ?").bind(ref)),
+        ...charges.flatMap((c) => c.keys.map((k) => this.db.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(c.hands, k, c.day))),
       ],
       done: (results) => {
         if (!s) return;
@@ -425,7 +457,7 @@ export class CardTable extends DurableObject<Env> {
     const pending = (this.state?.release ?? []).length + (this.state?.charges ?? []).length > 0;
     if (!pending && (total === 0 || (!always && total < TABLE_LIMITS.writesBilledEvery && waiting.every(([day]) => day === today)))) return;
     const b = this.billing();
-    b.done(await this.env.DB.batch(b.statements));
+    b.done(await this.db.batch(b.statements));
   }
 
   private async billSoftly(always: boolean): Promise<void> {
@@ -504,7 +536,7 @@ export class CardTable extends DurableObject<Env> {
   // --- HTTP from the Worker -----------------------------------------------
 
   async fetch(req: Request): Promise<Response> {
-    return this.exclusive(() => this.serve(req));
+    return this.exclusive(() => this.serve(req), () => json({ error: "busy" }, 503));
   }
 
   private async serve(req: Request): Promise<Response> {
@@ -660,7 +692,7 @@ export class CardTable extends DurableObject<Env> {
   // --- WebSocket events (hibernation API) ---------------------------------
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    return this.exclusive(() => this.message(ws, raw));
+    return this.exclusive(() => this.message(ws, raw), () => undefined);
   }
 
   private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
@@ -1030,11 +1062,11 @@ export class CardTable extends DurableObject<Env> {
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
-    return this.exclusive(() => this.closed(ws));
+    return this.exclusive(() => this.closed(ws), () => undefined);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
-    return this.exclusive(() => this.closed(ws));
+    return this.exclusive(() => this.closed(ws), () => undefined);
   }
 
   private async closed(ws: WebSocket): Promise<void> {
@@ -1070,7 +1102,7 @@ export class CardTable extends DurableObject<Env> {
         if (this.alarmRuns.minute !== minute) this.alarmRuns = { minute, n: 0 };
         this.alarmRuns.n += 1;
       }
-    });
+    }, () => undefined);
   }
 
   // --- The state machine ---------------------------------------------------
@@ -1085,7 +1117,7 @@ export class CardTable extends DurableObject<Env> {
     if (this.recovered) return;
     const h = this.state?.hand;
     if (h && h.escrow === "holding" && h.ref) {
-      await refund(this.env.DB, h.ref, this.now());
+      await refund(this.db, h.ref, this.now());
       h.escrow = "refunded";
       h.staked = [];
       await this.save();
@@ -1179,7 +1211,7 @@ export class CardTable extends DurableObject<Env> {
             this.runAt = runAt;
             this.later(wait, () => {
               if (this.runAt === runAt) this.runAt = null;
-              this.exclusive(() => this.tick(chain + 1, n)).catch((e) => console.error("bot run failed", e instanceof Error ? e.message : String(e)));
+              this.exclusive(() => this.tick(chain + 1, n), () => undefined).catch((e) => console.error("bot run failed", e instanceof Error ? e.message : String(e)));
             });
             return;
           }
@@ -1477,7 +1509,7 @@ export class CardTable extends DurableObject<Env> {
     const humans = s.seats.map((x, seat) => ({ x, seat })).filter((h) => h.x.kind === "human" && h.x.account);
     if (gameOf(s) !== "poker" && this.env.TABLE_STAKES === "on" && humans.length >= 2) {
       const { stakes, refused } = await eligibility(
-        this.env.DB,
+        this.db,
         humans.map((h) => h.x.account!),
         rules,
         now,
@@ -1489,7 +1521,7 @@ export class CardTable extends DurableObject<Env> {
         s.hand.escrow = "holding";
         s.hand.staked = stakes.map((st) => ({ seat: humans.find((h) => h.x.account === st.account)!.seat, account: st.account, hold: st.amount }));
         await this.save();
-        const ok = await hold(this.env.DB, ref, rules, stakes, now);
+        const ok = await hold(this.db, ref, rules, stakes, now);
         s.hand.escrow = ok ? "held" : "none";
         if (!ok) {
           s.hand.staked = [];
@@ -1516,7 +1548,7 @@ export class CardTable extends DurableObject<Env> {
     const coins: (number | null)[] = s.seats.map(() => null);
     if (h.escrow === "holding" && h.ref) {
       // Holding never finished (D1 failed in the middle): give it back.
-      await refund(this.env.DB, h.ref, this.now());
+      await refund(this.db, h.ref, this.now());
       h.escrow = "refunded";
       h.staked = [];
     }
@@ -1524,14 +1556,14 @@ export class CardTable extends DurableObject<Env> {
       // Poker plays for practice chips only; coin stakes for Poker are not
       // designed or reviewed. Should stakes ever be held at a Poker table,
       // give them back and settle nothing (fail closed).
-      await refund(this.env.DB, h.ref, this.now());
+      await refund(this.db, h.ref, this.now());
       h.escrow = "refunded";
       h.staked = [];
     }
     if (!poker && (h.escrow === "held" || h.escrow === "settling") && h.ref) {
       h.escrow = "settling";
       await this.save();
-      const r = await settle(this.env.DB, h.ref, units, ROOMS[s.room], h.staked, this.now());
+      const r = await settle(this.db, h.ref, units, ROOMS[s.room], h.staked, this.now());
       for (const st of h.staked) {
         const p = r.payouts.find((x) => x.account === st.account);
         coins[st.seat] = p ? p.amount - st.hold : 0;
@@ -1601,7 +1633,7 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     const h = s.hand!;
     if (h.ref && (h.escrow === "held" || h.escrow === "holding" || h.escrow === "settling")) {
-      await refund(this.env.DB, h.ref, this.now());
+      await refund(this.db, h.ref, this.now());
       h.escrow = "refunded";
     }
     h.result = { n: h.n, plies: h.moves.length, units: s.seats.map(() => 0), coins: s.seats.map(() => (h.staked.length ? 0 : null)), finish: [], instant: null, aborted: reason };
@@ -1667,7 +1699,7 @@ export class CardTable extends DurableObject<Env> {
     if (broadcast) this.broadcast();
   }
 
-  private async schedule(run = this.runPending()): Promise<void> {
+  private async schedule(run = this.runPending(), notBefore = 0): Promise<void> {
     const s = this.state!;
     let next: number | null = null;
     let fallback: number | null = null;
@@ -1697,6 +1729,7 @@ export class CardTable extends DurableObject<Env> {
     // themselves. An unchanged alarm is not set again (it is a storage write).
     this.nextDue = next === null ? null : (next as number) - this.clockSkew;
     let latest = fallback !== null ? (fallback as number) - this.clockSkew : this.nextDue;
+    if (latest !== null) latest = Math.max(latest, notBefore);
     // A safety net against any loop: past ALARMS_PER_MINUTE runs in a minute,
     // the next alarm waits a minute.
     if (latest !== null && fallback === null && this.alarmRuns.n > ALARMS_PER_MINUTE) latest = Math.max(latest, Date.now() + 60_000);
@@ -1726,10 +1759,14 @@ export class CardTable extends DurableObject<Env> {
     if (key === s.reported) return;
     try {
       const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
-      const res = await lobby.fetch("https://lobby/report", {
-        method: "POST",
-        body: JSON.stringify({ table: s.id, room: s.room, kind: s.kind, game: gameOf(s), seats: s.seats.length, host: s.host, accounts, closed: s.phase === "closed" }),
-      });
+      const res = await within(
+        lobby.fetch("https://lobby/report", {
+          method: "POST",
+          body: JSON.stringify({ table: s.id, room: s.room, kind: s.kind, game: gameOf(s), seats: s.seats.length, host: s.host, accounts, closed: s.phase === "closed" }),
+        }),
+        this.ioTimeoutMs,
+        "lobby report",
+      );
       if (!res.ok) throw new Error(`lobby answered ${res.status}`);
     } catch (e) {
       console.error("lobby report failed", e instanceof Error ? e.message : String(e));
@@ -1758,7 +1795,11 @@ export class CardTable extends DurableObject<Env> {
   private async lobbyAllows(account: string): Promise<boolean> {
     if (!this.env.LOBBY) return true;
     const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
-    const r = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account, table: this.state!.id }) })).json()) as { ok: boolean };
+    const r = (await within(
+      lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account, table: this.state!.id }) }).then((res) => res.json()),
+      this.ioTimeoutMs,
+      "lobby check",
+    )) as { ok: boolean };
     return r.ok;
   }
 
@@ -1773,18 +1814,18 @@ export class CardTable extends DurableObject<Env> {
     const utc = utcDayOf(now);
     const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`))];
     const bill = this.billing();
-    const rows = await this.env.DB.batch<Record<string, number | string>>([
+    const rows = await this.db.batch<Record<string, number | string>>([
       ...keys.map((k) =>
-        this.env.DB.prepare(
+        this.db.prepare(
           "INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1) ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1 RETURNING account_id, hands",
         ).bind(k, day),
       ),
-      this.env.DB.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands) VALUES (?, 0, 0)").bind(utc),
-      this.env.DB.prepare(
+      this.db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands) VALUES (?, 0, 0)").bind(utc),
+      this.db.prepare(
         "UPDATE table_writes SET hands = hands + 1 WHERE day = ? AND hands < ? AND writes + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?)",
       ).bind(utc, TABLE_LIMITS.handsAllTablesDay, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, TABLE_LIMITS.writesAllTablesDay, hold),
-      this.env.DB.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
-      this.env.DB.prepare("SELECT ref FROM table_holds WHERE ref = ?").bind(hold),
+      this.db.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
+      this.db.prepare("SELECT ref FROM table_holds WHERE ref = ?").bind(hold),
       ...bill.statements,
     ]);
     bill.done(rows.slice(keys.length + 4));
@@ -1834,7 +1875,7 @@ export class CardTable extends DurableObject<Env> {
   private async revoked(hashes: string[]): Promise<Set<string>> {
     const want = [...new Set(hashes.filter((h) => /^[0-9a-f]{64}$/.test(h)))];
     if (want.length === 0) return new Set();
-    const rows = (await this.env.DB.prepare(`SELECT hash FROM device_keys WHERE hash IN (${want.map(() => "?").join(",")})`).bind(...want).all<{ hash: string }>()).results;
+    const rows = (await this.db.prepare(`SELECT hash FROM device_keys WHERE hash IN (${want.map(() => "?").join(",")})`).bind(...want).all<{ hash: string }>()).results;
     const live = new Set(rows.map((r) => r.hash));
     return new Set(want.filter((h) => !live.has(h)));
   }

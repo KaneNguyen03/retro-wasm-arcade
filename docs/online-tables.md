@@ -732,6 +732,22 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   freed.
 - **Every event runs alone** (a queue in the object), including its awaits on
   D1, so a move cannot slip in while stakes are being held.
+- **No awaited call holds the queue for long** (`tables/deadline.ts`): every
+  D1 statement and batch of the table, and every call to the lobby, gives up
+  after 5 s (`CardTable.ioTimeoutMs`). On 2026-11-29 one table stayed awake
+  15 minutes, every event waiting behind a call that never came back, and
+  used 73% of that day's Durable Object duration. An event that gives up
+  leaves nothing half done: the table goes back to what it last saved, as
+  after an eviction (stakes held then are refunded and a settlement cut short
+  is sent again, see Coins), marks offline any player whose socket closed
+  meanwhile, sends every page the state, and tries again by alarm no sooner
+  than 30 s later; a socket that could not open is answered 503 and its
+  ticket still works. A lobby report that gives up is only logged, as
+  before; the lobby hears at the next change. A bill of the table's writes
+  that gives up is treated like one that failed: it is logged, the writes
+  wait for the next bill, and the event goes on (a hand still ends). If D1
+  applied that bill late after all, the next one counts those writes
+  again, the safe side.
 
 ## Coins
 
