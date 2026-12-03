@@ -1,8 +1,3 @@
-//! Writes what the server and the page read from this crate:
-//! `server/src/gen/proto.ts`, `web/arcade_proto.js`, and
-//! `server/test/fixtures/points.json` (points for a grid of scores, which the
-//! server's tests hold `pointsFor` to). With `--check` it writes nothing and
-//! fails when a file on disk differs. Run it through `scripts/gen-proto.sh`.
 use proto::*;
 
 const POINTS_FOR_TS: &str = r#"
