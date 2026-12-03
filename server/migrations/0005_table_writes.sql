@@ -1,0 +1,4 @@
+CREATE TABLE table_writes (
+  day INTEGER PRIMARY KEY,
+  writes INTEGER NOT NULL DEFAULT 0
+);

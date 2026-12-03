@@ -378,7 +378,7 @@ strings! {
     TlErrTooManyRooms => "You already have two open rooms", "Bạn đã mở hai phòng rồi";
     TlErrWrongGame => "This code is for another game", "Mã này dành cho trò khác";
     TlErrClosed => "This table has closed", "Bàn này đã đóng";
-    TlErrTablesFull => "The tables are full for today: come back tomorrow", "Hôm nay các bàn đã kín: mai quay lại nhé";
+    TlErrTablesFull => "The tables are full until 7:00 Vietnam time", "Các bàn đã kín đến 7 giờ sáng";
     TlErrDailyHands => "That is all the hands for today: come back tomorrow", "Hôm nay bạn đã chơi đủ số ván: mai quay lại nhé";
     ChatTitle => "CHAT", "TRÒ CHUYỆN";
     ChatSend => "SEND", "GỬI";

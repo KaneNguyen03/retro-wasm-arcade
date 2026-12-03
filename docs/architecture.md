@@ -58,7 +58,7 @@ Every group may use `proto`.
 | Module | Role |
 | --- | --- |
 | `index.ts` | The Worker's router: every HTTP route, CORS, auth, rate counters, daily caps; hands `/v1/tables/*` to the Durable Objects. Exports the `Env` type and the two Durable Object classes. |
-| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks. `games.ts` takes `pointsFor` and the bonuses from `gen/proto.ts`; a server test holds its limits to the games of `proto::GAME_IDS`. |
+| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` takes `pointsFor` and the bonuses from `gen/proto.ts`; a server test holds its limits to the games of `proto::GAME_IDS`. |
 | `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants and `pointsFor`. Never edited by hand. |
 | `wasm.d.ts` | The type of a `.wasm` import. |
 | `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |

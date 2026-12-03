@@ -4,7 +4,9 @@
 // must stay near Tiến lên.
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { CLOCK } from "../src/tables/config";
+import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
+import { utcDayOf } from "../src/time";
+import { tableWritesSentBy } from "./connection-helpers";
 import { advance, inside, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 import { CALL, CHECK } from "../src/tables/rules";
 
@@ -94,15 +96,19 @@ describe("four people at one Tiến lên table (code re-check B and D)", () => {
   it("a fast hand of four people plays through without a stall and is metered", async () => {
     const ps = await fourHumans();
     const table = ps[0].table;
-    const before = ((await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = 'all'").first<{ hands: number }>())?.hands ?? 0);
+    const counted = async () => ((await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = ?").bind(ps[0].id).first<{ hands: number }>())?.hands ?? 0);
+    const day = await inside(table, (t) => utcDayOf(t.now()));
+    const before = await counted();
+    const sent = await tableWritesSentBy(table);
     const end = await playOut(table, ps);
     expect(end.phase).toBe("results");
     const { writes, runs, moves } = await inside(table, (t: any) => ({ writes: t.state.hand.writes, runs: t.alarmRuns.n, moves: t.state.hand.moves.length }));
-    const after = ((await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = 'all'").first<{ hands: number }>())?.hands ?? 0);
-    console.log(`four people at Tiến lên: ${moves} moves, ${writes} writes, counted as ${after - before} hands; empty alarm runs ${runs}`);
+    const after = await counted();
+    console.log(`four people at Tiến lên: ${moves} moves, ${writes} writes, counted as ${after - before + 1} hands; empty alarm runs ${runs}`);
     expect(runs).toBeLessThan(5);
     // One hand counted at the deal (before `before`), the rest at its end.
     expect(after - before).toBe(Math.max(1, Math.ceil(writes / 80)) - 1);
+    expect(sent).toEqual([{ day, delta: writes - TABLE_LIMITS.writesPerHand }]);
     for (const p of ps) p.close();
   });
 });

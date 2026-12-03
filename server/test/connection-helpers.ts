@@ -88,6 +88,38 @@ export async function setHands(account: string, day: number, hands: number): Pro
   await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, ?) ON CONFLICT(account_id, day) DO UPDATE SET hands = excluded.hands").bind(account, day, hands).run();
 }
 
+export async function setTableWrites(day: number, writes: number): Promise<void> {
+  await env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = excluded.writes").bind(day, writes).run();
+}
+
+export async function tableWrites(day: number): Promise<number> {
+  return (await env.DB.prepare("SELECT writes FROM table_writes WHERE day = ?").bind(day).first<{ writes: number }>())?.writes ?? 0;
+}
+
+export async function tableWritesSentBy(table: string): Promise<{ day: number; delta: number }[]> {
+  const sent: { day: number; delta: number }[] = [];
+  await inside(table, (t: Inner) => {
+    const db: D1Database = t.env.DB;
+    const prepare = (sql: string) => {
+      const statement = db.prepare(sql);
+      if (!sql.includes("table_writes")) return statement;
+      const bind = statement.bind.bind(statement);
+      statement.bind = (...values: unknown[]) => {
+        sent.push(sql.startsWith("INSERT") ? { day: values[0] as number, delta: values[1] as number } : { day: values[1] as number, delta: values[0] as number });
+        return bind(...values);
+      };
+      return statement;
+    };
+    const get = (target: D1Database, prop: string | symbol) => {
+      if (prop === "prepare") return prepare;
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    };
+    t.env = { ...t.env, DB: new Proxy(db, { get }) };
+  });
+  return sent;
+}
+
 export async function writes(table: string, f: () => Promise<void>): Promise<number> {
   await inside(table, (t: Inner) => {
     const st = t.ctx.storage as any;

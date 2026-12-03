@@ -1,10 +1,10 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { handle } from "../src/index";
-import { CLOCK } from "../src/tables/config";
+import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CHECK } from "../src/tables/rules";
-import { dayOf } from "../src/time";
-import { againAll, drop, freeze, Inner, movesOf, resume, resumeCall, seatOf, setHands, solo, start, untilTurn, writes } from "./connection-helpers";
+import { dayOf, utcDayOf } from "../src/time";
+import { againAll, drop, freeze, Inner, movesOf, resume, resumeCall, seatOf, setHands, setTableWrites, solo, start, untilTurn, writes } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
 import { advance, inside, NOW, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stubOf } from "./tables-helpers";
 
@@ -41,7 +41,7 @@ describe("SV-C-03: daily caps never block the hand a player is in", () => {
       expect([r1.status, r1.data.seat]).toEqual([200, seat]);
       await check();
       await setHands(p.id, day, 0);
-      await setHands("all", day, 1_100);
+      await setTableWrites(utcDayOf(NOW), TABLE_LIMITS.writesAllTablesDay);
       await drop(p);
       const r2 = await resume(p);
       expect([r2.status, r2.data.seat]).toEqual([200, seat]);
@@ -53,12 +53,13 @@ describe("SV-C-03: daily caps never block the hand a player is in", () => {
       expect([r3.status, r3.data.error]).toEqual([429, "tables_full"]);
       const r4 = await call("POST", `/v1/tables/rooms/${code}`, { key: other.key, body: {}, now: NOW });
       expect([r4.status, r4.data.error]).toEqual([429, "tables_full"]);
-      await setHands("all", day, 0);
+      await setTableWrites(utcDayOf(NOW), 0);
       await setHands(other.id, day, 150);
       const r5 = await call("POST", `/v1/tables/rooms/${code}`, { key: other.key, body: {}, now: NOW });
       expect([r5.status, r5.data.error]).toEqual([429, "daily_hands"]);
     } finally {
-      await env.DB.prepare("DELETE FROM table_hands WHERE account_id IN ('all', ?, ?)").bind(p.id, other.id).run();
+      await env.DB.prepare("DELETE FROM table_hands WHERE account_id IN (?, ?)").bind(p.id, other.id).run();
+      await env.DB.prepare("DELETE FROM table_writes").run();
     }
   });
 });

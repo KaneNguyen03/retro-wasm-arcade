@@ -120,13 +120,20 @@ export const TABLE_LIMITS = {
    *  in a day: a whole school on one Wi-Fi address, or many players behind
    *  one mobile carrier address (CGNAT, common in Vietnam), have room. */
   handsPerAddressDay: 1_000,
-  /** Hands at all tables together in a day: at about 80 storage writes a
-   *  hand, 1,100 hands keep the tables within the free plan's 100,000
-   *  writes a day (88,000), whatever the addresses. Past it, "the tables
-   *  are full for today". */
-  handsAllTablesDay: 1_100,
+  /** Storage writes at all tables together in a UTC day (Cloudflare's day:
+   *  the free plan's limits reset at 00:00 UTC, 07:00 in Vietnam): the sum
+   *  of every hand's own writes (`HandState.writes`), each hand holding
+   *  `writesPerHand` from its deal until its end counts what it wrote. That
+   *  leaves 20,000 of the free plan's 100,000 rows a day for what no hand is
+   *  charged (joins, the results, tables closing, the lobby). One player and
+   *  bots at Tiến lên write about 50 a hand, so about 1,600 such hands a
+   *  day; four people about 80; Poker with bots about 15. Past it, "the
+   *  tables are full" until 07:00 in Vietnam. */
+  writesAllTablesDay: 80_000,
   /** The storage writes one counted hand stands for: a hand that costs more
-   *  is charged as ceil(writes / this) hands on every daily counter (both games). */
+   *  is charged as ceil(writes / this) hands on its players' and addresses'
+   *  daily counters (both games). Also what a hand holds against
+   *  `writesAllTablesDay` while it is played. */
   writesPerHand: 80,
   /** Seat changes a private room's host may make (add, remove or change a
    *  bot) between one deal and the next: each is a storage write, and a

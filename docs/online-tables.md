@@ -137,8 +137,9 @@ old stored tables with no field remain Tiến lên.
 
 ### Writes per hand, in both games (security review H1)
 
-The daily caps (`TABLE_LIMITS`: hands per account, per address, at all tables)
-count hands, sized on `writesPerHand` = 80 storage writes a hand. Players who
+The daily caps per account and per address (`TABLE_LIMITS`, Vietnam day)
+count hands, sized on `writesPerHand` = 80 storage writes a hand; the cap at
+all tables counts the writes themselves, per UTC day (below). Players who
 move a lot cost more (each move of a person is a save), so:
 
 - **Poker's rules bound a hand:** one bet and three raises a betting round
@@ -179,6 +180,19 @@ move a lot cost more (each move of a person is a save), so:
   free plan's 100,000 writes a day true whatever the players do. This also
   covers four people at a Tiến lên table (up to about 200 moves a hand, the
   review's L2), which before was counted as one hand.
+- **All tables together count writes, on Cloudflare's day:** the free plan's
+  limits reset at 00:00 UTC (07:00 in Vietnam), so the cap at all tables is
+  kept per UTC day (`table_writes`, `utcDayOf`), in storage writes, not
+  hands: a hand holds 80 at its deal (`HandState.writesDay`) and its end
+  puts what it really wrote in their place, so hands in play are counted
+  too. The cap is `writesAllTablesDay` = 80,000, leaving 20,000 of the
+  100,000 rows a day for what no hand is charged (joins, the results, tables
+  closing, the lobby). Before, the cap counted hands on the Vietnam day: a
+  night in Vietnam (17:00 to 24:00 UTC) counted against a new day of the app
+  but the same Cloudflare day, so up to twice the cap could land on one
+  Cloudflare day; and a hand of 81 writes counted as 160. The caps per
+  account and per address stay on the Vietnam day, the day players know:
+  "come back tomorrow" is right for them at midnight in Vietnam.
 - **Alarms that run early** (a kept alarm whose deadline moved on) do not
   count toward the alarm safety net (`ALARMS_PER_MINUTE`): only runs that
   find something due now and do nothing do. So a fast table of people is never
@@ -188,7 +202,7 @@ move a lot cost more (each move of a person is a save), so:
 
 **What the metering means for a class.** Four people at one Tiến lên table,
 playing a slow hand (116 moves, every move a person's): 117 writes, counted
-as 2 hands; a usual hand of about 55 moves stays near 60 writes and 1 hand.
+as 2 hands; a usual hand of about 70 moves stays near 80 writes and 1 hand.
 A class of 20 (five tables of four) playing for three hours at about 4 to 5
 minutes a hand plays about 40 hands a table. Counted at 2 hands each, at worst:
 
@@ -196,10 +210,11 @@ minutes a hand plays about 40 hands a table. Counted at 2 hands each, at worst:
 | --- | --- | --- |
 | Hands per account | 150 | 80 per player |
 | Hands per address (one school Wi-Fi) | 1,000 | 400 (one count per address per hand, five tables) |
-| Hands at all tables | 1,100 | 400, leaving 700 for everyone else that day |
+| Writes at all tables | 80,000 a UTC day | about 16,000 to 32,000 (200 hands of 80 to 160 writes), leaving 48,000 or more for everyone else that day |
 
-Those 400 counted hands are about 32,000 of the free plan's 100,000 writes a
-day: what the class really costs, which is why it is counted.
+That is what the class really costs, which is why it is counted. One player
+and bots at Tiến lên writes about 50 a hand, so the tables hold about 1,600
+such hands a day; Poker with bots about 15 a hand.
 
 ## Host bot controls (private rooms)
 
@@ -428,10 +443,12 @@ counts as a message).
 
 The table closes a socket for good with: 4001 another tab took the seat,
 4002 the table closed, 4003 the device key was revoked, 4004 the host removed
-the player, 4005 the daily number of hands was reached. The page does not
-retry these. 4008/4009 (too many or too large messages) close only the
-connection and the seat is kept: the page comes back once, after 10 s; a
-second such close within two minutes is final.
+the player, 4005 the player's or the address's daily number of hands was
+reached, 4006 the writes at all tables were (the tables are full until
+07:00 in Vietnam). The page does not retry these. 4008/4009 (too many or
+too large messages) close only the connection and the seat is kept: the
+page comes back once, after 10 s; a second such close within two minutes
+is final.
 
 **The page's keep-alive** (`web/arcade_tables.js`, on the monotonic
 `performance.now()` clock): after 20 s without a word from the table it
@@ -729,7 +746,7 @@ between people who talk; the caps above bound what collusion can move.
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
-| Hands at all tables | 1,100 a day together: at about 80 storage writes a hand that is 88,000 of the free plan's 100,000 a day, so the tables never run the account out of writes; past it, joins answer `tables_full` ("the tables are full for today") |
+| Writes at all tables | 80,000 storage writes a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): each hand's own writes, 80 held from its deal until it ends; the other 20,000 of the free plan's 100,000 are room for joins, results, closes and the lobby, so the tables never run the account out of writes; past it, joins answer `tables_full` and a table closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time") |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests

@@ -21,7 +21,7 @@ import type { Env } from "../index";
 import { AWAY_AFTER, BOT_NAMES, CLOCK, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES } from "./chat";
-import { dayOf } from "../time";
+import { dayOf, utcDayOf } from "../time";
 
 const CHAIN_MOVES = 6;
 /** No alarm sooner than this from now: an alarm is never set in the past. */
@@ -110,8 +110,10 @@ export interface HandState {
   stacks?: number[];
   /** Storage writes (saves and alarms) made while this hand was in play. */
   writes?: number;
-  /** The table_hands keys this hand was counted under at the deal (accounts, addresses, "all"). */
+  /** The table_hands keys this hand was counted under at the deal (accounts, addresses). */
   keys?: string[];
+  /** The UTC day (utcDayOf) whose writes at all tables hold this hand's TABLE_LIMITS.writesPerHand until its end counts what it wrote; absent once counted. */
+  writesDay?: number;
   /** Tiến lên: the seats dealt in, a mask (bit s for seat s); absent: all four. */
   seated?: number;
   /** Tiến lên: the rule options this hand is played by (RULES), fixed at the deal; absent: a hand dealt before options existed. */
@@ -1307,7 +1309,7 @@ export class CardTable extends DurableObject<Env> {
     const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
     // And players past the daily number of hands (the free plan's storage
     // writes are shared by every table).
-    const { over, keys } = await this.overDailyHands(
+    const { over, keys, full, writesDay } = await this.overDailyHands(
       s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => ({ account: x.account!, ip: x.ipKey })),
       now,
     );
@@ -1318,7 +1320,7 @@ export class CardTable extends DurableObject<Env> {
       if (revoked || tired) {
         for (const w of this.ctx.getWebSockets(x.account!)) {
           try {
-            w.close(revoked ? 4003 : 4005, revoked ? "signed out" : "daily hands");
+            w.close(revoked ? 4003 : full ? 4006 : 4005, revoked ? "signed out" : full ? "tables full" : "daily hands");
           } catch {
             /* closed */
           }
@@ -1390,6 +1392,7 @@ export class CardTable extends DurableObject<Env> {
       result: null,
       writes: setupWrites,
       keys,
+      writesDay,
       ...(poker
         ? { ...poker, owners: s.seats.map((x) => x.account) }
         : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: dealtRules(s, this.env.TABLE_STAKES === "on") }),
@@ -1688,53 +1691,64 @@ export class CardTable extends DurableObject<Env> {
   /**
    * Counts a hand for each player's account and address (one per address per
    * hand) and returns the accounts now past either day's cap. Guest accounts
-   * are free, so the cap per address is what bounds one address.
+   * are free, so the cap per address is what bounds one address. The hand
+   * holds TABLE_LIMITS.writesPerHand of the UTC day's writes at all tables;
+   * past TABLE_LIMITS.writesAllTablesDay nobody is dealt in (`full`).
    */
-  private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<{ over: Set<string>; keys: string[] }> {
-    if (players.length === 0) return { over: new Set(), keys: [] };
+  private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<{ over: Set<string>; keys: string[]; full: boolean; writesDay?: number }> {
+    if (players.length === 0) return { over: new Set(), keys: [], full: false };
     const day = dayOf(now);
-    const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`)), "all"];
-    const rows = await this.env.DB.batch(
-      keys.map((k) =>
+    const writesDay = utcDayOf(now);
+    const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`))];
+    const rows = await this.env.DB.batch<Record<string, number | string>>([
+      ...keys.map((k) =>
         this.env.DB.prepare(
           "INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1) ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1 RETURNING account_id, hands",
         ).bind(k, day),
       ),
-    );
+      this.env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes RETURNING writes").bind(
+        writesDay,
+        TABLE_LIMITS.writesPerHand,
+      ),
+    ]);
     const count = new Map<string, number>();
-    for (const r of rows) {
+    for (const r of rows.slice(0, keys.length)) {
       const row = (r.results as { account_id: string; hands: number }[])[0];
       if (row) count.set(row.account_id, row.hands);
     }
+    const writes = (rows[keys.length].results as { writes: number }[])[0]?.writes ?? 0;
     const over = new Set<string>();
     // Every table together: past the day's budget nobody is dealt in (the
     // free plan's storage writes are shared by the whole account).
-    if ((count.get("all") ?? 0) > TABLE_LIMITS.handsAllTablesDay) {
+    if (writes > TABLE_LIMITS.writesAllTablesDay) {
       for (const p of players) over.add(p.account);
-      return { over, keys };
+      return { over, keys, full: true, writesDay };
     }
     for (const p of players) {
       if ((count.get(p.account) ?? 0) > TABLE_LIMITS.handsPerAccountDay) over.add(p.account);
       if (p.ip && (count.get(`ip:${p.ip}`) ?? 0) > TABLE_LIMITS.handsPerAddressDay) over.add(p.account);
     }
-    return { over, keys };
+    return { over, keys, full: false, writesDay };
   }
 
   /**
-   * The daily caps count hands, sized on TABLE_LIMITS.writesPerHand storage
-   * writes a hand. A hand that cost more (players who move a lot, in either
-   * game) is charged as that many more hands on every counter it was counted
-   * under at the deal, so the caps keep the free plan's writes true whatever
-   * the players do (security review H1).
+   * The players' and addresses' daily caps count hands, sized on
+   * TABLE_LIMITS.writesPerHand storage writes a hand. A hand that cost more
+   * (players who move a lot, in either game) is charged as that many more
+   * hands on every counter it was counted under at the deal, so the caps
+   * keep the free plan's writes true whatever the players do (security
+   * review H1). The writes at all tables count what the hand really wrote,
+   * in place of what it held from its deal.
    */
   private async chargeWrites(h: HandState): Promise<void> {
     const extra = Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1;
-    if (extra <= 0 || !h.keys?.length) return;
     const day = dayOf(h.startedAt);
-    await this.env.DB.batch(
-      h.keys.map((k) => this.env.DB.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(extra, k, day)),
-    );
+    const updates = extra > 0 ? (h.keys ?? []).map((k) => this.env.DB.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(extra, k, day)) : [];
+    if (h.writesDay !== undefined) updates.push(this.env.DB.prepare("UPDATE table_writes SET writes = writes + ? WHERE day = ?").bind((h.writes ?? 0) - TABLE_LIMITS.writesPerHand, h.writesDay));
+    if (updates.length === 0) return;
+    await this.env.DB.batch(updates);
     h.keys = [];
+    delete h.writesDay;
   }
 
   /** The key hashes among these that no device key matches any more. */

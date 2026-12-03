@@ -5,7 +5,7 @@
 import { BEST_BONUS, GAMES, judge, pointsFor } from "./games";
 import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
-import { dayOf, weekOf, weekStart } from "./time";
+import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
 import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
 import { gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS } from "./tables/config";
@@ -792,9 +792,6 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
 
 // --- Online tables -------------------------------------------------------------
 
-/** The table_hands key counting every hand dealt at every table. */
-const ALL_TABLES = "all";
-
 /**
  * The address key the tables count hands by: the IPv4 address, or the /56 of
  * an IPv6 address (a home or phone usually holds a /56 or a /64), hashed with
@@ -819,15 +816,16 @@ async function tableAddressKey(env: Env, req: Request, now: number): Promise<str
 }
 
 async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
-  const hands = (
-    await env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?, ?)")
-      .bind(dayOf(now), account, `ip:${ipKey}`, ALL_TABLES)
-      .all<{ account_id: string; hands: number }>()
-  ).results;
-  if (hands.some((h) => h.account_id === ALL_TABLES && h.hands >= TABLE_LIMITS.handsAllTablesDay)) {
-    return new HttpError(429, "tables_full", "the tables are full for today");
+  const [counts, all] = await env.DB.batch<Record<string, number | string>>([
+    env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, `ip:${ipKey}`),
+    env.DB.prepare("SELECT writes FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
+  ]);
+  const hands = counts.results as { account_id: string; hands: number }[];
+  const writes = (all.results as { writes: number }[])[0]?.writes ?? 0;
+  if (writes >= TABLE_LIMITS.writesAllTablesDay) {
+    return new HttpError(429, "tables_full", "the tables are full until 00:00 UTC");
   }
-  if (hands.some((h) => h.account_id !== ALL_TABLES && h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
+  if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
     return new HttpError(429, "daily_hands", "that is all the hands for today");
   }
   return null;
@@ -968,6 +966,7 @@ export async function cleanUp(env: Env, now: number): Promise<void> {
     // The tables' daily counts and the salts of their address keys, past a
     // day: an old address key can then never be matched to an address.
     env.DB.prepare("DELETE FROM table_hands WHERE day < ?").bind(dayOf(now) - 1),
+    env.DB.prepare("DELETE FROM table_writes WHERE day < ?").bind(utcDayOf(now) - 1),
     env.DB.prepare("DELETE FROM meta WHERE key LIKE 'tables_salt:%' AND CAST(substr(key, 13) AS INTEGER) < ?").bind(dayOf(now) - 1),
   ]);
 }

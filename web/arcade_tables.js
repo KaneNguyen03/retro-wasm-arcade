@@ -498,7 +498,7 @@
         return;
       }
       // Closed by the table for good: no retry.
-      var final = { 4001: "replaced", 4002: "table_closed", 4003: "signed_out", 4004: "removed", 4005: "daily_hands" }[e.code];
+      var final = { 4001: "replaced", 4002: "table_closed", 4003: "signed_out", 4004: "removed", 4005: "daily_hands", 4006: "tables_full" }[e.code];
       if (final) {
         if (e.code !== 4001) {
           store(null);
