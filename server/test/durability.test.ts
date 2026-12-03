@@ -4,6 +4,7 @@ import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
 import { dayOf } from "../src/time";
 import { alarmOf, evict, freeze, handsOn, inLobby, Inner, movesOf, resume, solo, start, storedOf, untilTurn, writes } from "./connection-helpers";
 import { call } from "./helpers";
+import { Hand } from "../src/tables/rules";
 import { advance, coins, inside, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stubOf } from "./tables-helpers";
 
 async function liveRoom(): Promise<Player> {
@@ -95,6 +96,137 @@ describe("evictions and hibernation", () => {
     const end = await playOut(p.table, [p]);
     expect(end.result.aborted).toBeNull();
     expect(end.result.finish.length).toBe(4);
+  });
+
+  for (const looping of [false, true])
+  it(`a run's fallback alarm never waits past the hand's time limit${looping ? ", with the alarm safety net engaged" : ""}`, async () => {
+    const p = await liveRoom();
+    await start(p);
+    await untilTurn(p.table, p, p.state.you);
+    const held: (() => void)[] = [];
+    await inside(p.table, (t: Inner) => {
+      t.later = (_ms: number, f: () => void) => {
+        held.push(f);
+      };
+      t.clockSkew += t.state.hand.startedAt + CLOCK.handMax - 3_000 - t.now();
+      if (looping) t.alarmRuns = { minute: Math.floor(Date.now() / 60_000), n: 31 };
+    });
+    const limit = await inside(p.table, (t: Inner) => t.state.hand.startedAt + CLOCK.handMax + 1 - t.clockSkew);
+    await p.act();
+    expect(await inside(p.table, (t: Inner) => t.state.seats[t.turnNow()].kind)).toBe("bot");
+    expect(held.length).toBe(1);
+    const at = await alarmOf(p.table);
+    expect(at).not.toBeNull();
+    expect(at!).toBeLessThanOrEqual(limit);
+  });
+
+  it("a run whose timer was lost does not stop later runs, nor exempt alarms from the safety net", async () => {
+    const p = await liveRoom();
+    await freeze(p.table);
+    const held: (() => void)[] = [];
+    await inside(p.table, (t: Inner) => {
+      t.later = (ms: number, f: () => void) => {
+        t.clockSkew += ms;
+        held.push(f);
+      };
+    });
+    await start(p);
+    for (let i = 0; i < 40 && held.length === 0; i++) if (!(await p.act())) await advance(p.table, 1_000);
+    expect(held.length).toBe(1);
+    held.length = 0;
+    const m = (await movesOf(p.table)).length;
+    await inside(p.table, (t: Inner) => {
+      t.runAt = Date.now() - 6_000;
+      expect(t.runPending()).toBe(false);
+    });
+    await skew(p.table, CLOCK.bot + 1);
+    expect(await runDurableObjectAlarm(stubOf(p.table))).toBe(true);
+    await settle(60);
+    expect((await movesOf(p.table)).length).toBeGreaterThan(m);
+    const next = await inside(p.table, (t: Inner) => t.state!.seats[t.turnNow()].kind);
+    if (next === "bot") expect(held.length).toBe(1);
+  });
+
+  it("a run timer that fires late, after another run started, does not let two runs go at once", async () => {
+    const p = await liveRoom();
+    const held: (() => void)[] = [];
+    await inside(p.table, (t: Inner) => {
+      t.later = (_ms: number, f: () => void) => {
+        held.push(f);
+      };
+    });
+    await start(p);
+    for (let i = 0; i < 40 && held.length === 0; i++) if (!(await p.act())) await advance(p.table, 1_000);
+    expect(held.length).toBe(1);
+    const late = held.shift()!;
+    const real = Date.now;
+    try {
+      Date.now = () => real() + 12_000;
+      expect(await runDurableObjectAlarm(stubOf(p.table))).toBe(true);
+      await inside(p.table, (t: Inner) => t.queue);
+      if (held.length === 0) await p.act();
+      expect(held.length).toBe(1);
+      const runAt = await inside(p.table, (t: Inner) => t.runAt);
+      await inside(p.table, async (t: Inner) => {
+        late();
+        await t.queue;
+      });
+      expect(held.length).toBe(1);
+      expect(await inside(p.table, (t: Inner) => ({ at: t.runAt, pending: t.runPending() }))).toEqual({ at: runAt, pending: true });
+    } finally {
+      Date.now = real;
+    }
+  });
+
+  it("a slow lobby report as a run starts does not lengthen the bot's pause", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    const delays: number[] = [];
+    await inside(p.table, (t: Inner) => {
+      let next = 1000n;
+      t.makeSeed = () => {
+        for (;;) {
+          const seed = next++;
+          const h = new Hand(seed, -1);
+          const v = h.view();
+          h.free();
+          if (!v.over && v.turn !== 0) return seed;
+        }
+      };
+      t.later = (ms: number) => {
+        delays.push(ms);
+      };
+      const slow = async () => {
+        t.clockSkew += 700;
+        return new Response(JSON.stringify({ ok: true }));
+      };
+      t.env = { ...t.env, LOBBY: { idFromName: (name: string) => env.LOBBY.idFromName(name), get: () => ({ fetch: slow }) } };
+      t.state.reported = "";
+    });
+    p.send({ t: "start" });
+    await settle(60);
+    expect(delays.length).toBe(1);
+    expect(delays[0]).toBeLessThanOrEqual(CLOCK.bot - 600);
+  });
+
+  it("a run timer that reaches the next deal saves the new hand and tells the lobby", async () => {
+    const p = await liveRoom();
+    await start(p);
+    expect((await playOut(p.table, [p])).phase).toBe("results");
+    const n = await inside(p.table, (t: Inner) => {
+      t.later = () => {};
+      t.clockSkew += CLOCK.resultsPrivate + 1;
+      t.state.reported = "";
+      return t.state.hand.n;
+    });
+    await inside(p.table, (t: Inner) => t.exclusive(() => t.tick(3, n)));
+    const after = await inside(p.table, async (t: Inner) => ({
+      n: t.state.hand.n,
+      bot: t.state.seats[t.turnNow()].kind === "bot",
+      stored: (await t.ctx.storage.get("state")).hand.n,
+      reported: t.state.reported,
+    }));
+    expect(after).toEqual({ n: n + 1, bot: true, stored: n + 1, reported: expect.not.stringMatching(/^$/) });
   });
 
   it("SV-C-14: the chain timer and the alarm firing for the same bot turn make exactly one move", async () => {

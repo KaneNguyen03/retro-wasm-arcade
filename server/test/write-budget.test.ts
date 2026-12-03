@@ -56,6 +56,8 @@ describe("storage writes per hand", () => {
     }
     const avg = (x: number[]) => x.reduce((a, b) => a + b, 0) / x.length;
     console.log(`writes per hand (one player, bots): Tiến lên ${tl.join(", ")} (avg ${avg(tl).toFixed(0)}); Poker six seats ${pk.join(", ")} (avg ${avg(pk).toFixed(0)})`);
+    expect(avg(tl)).toBeLessThanOrEqual(20);
+    expect(avg(pk)).toBeLessThanOrEqual(15);
     expect(avg(pk)).toBeLessThanOrEqual(Math.max(80, avg(tl) * 1.25));
   });
 });

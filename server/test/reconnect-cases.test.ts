@@ -86,7 +86,7 @@ describe("turns across a reconnect", () => {
     await b.act();
     const moves = await movesOf(a.table);
     expect(moves[ply][0]).toBe(1);
-    expect((await inside(a.table, (t) => t.state!.hand!.last!)).bot).toBe(false);
+    expect(b.inbox.find((m) => m.t === "state" && m.hand?.ply === ply + 1)?.last).toMatchObject({ seat: 1, bot: false });
   });
 
   it("SV-C-09: a tab closed on your turn shows offline and away, and the stand-in plays after 1.5 s", async () => {
@@ -287,7 +287,7 @@ describe("seats held and given up", () => {
     const s = await untilTurn(h.table, h, 1, [h]);
     await g.act();
     expect((await movesOf(h.table))[s.hand.ply][0]).toBe(1);
-    expect((await inside(h.table, (t) => t.state!.hand!.last!)).bot).toBe(false);
+    expect(g.inbox.find((m) => m.t === "state" && m.hand?.ply === s.hand.ply + 1)?.last).toMatchObject({ seat: 1, bot: false });
     await playOut(h.table, [h, g]);
     await againAll([h, g]);
     const after = await g.latest();
