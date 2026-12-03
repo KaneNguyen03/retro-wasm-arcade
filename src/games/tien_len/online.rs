@@ -730,7 +730,9 @@ impl TienLen {
     }
 
     pub(super) fn online_update(&mut self, dt: f32, input: &Input) {
-        self.online_receive();
+        if self.online.as_ref().is_some_and(|o| o.asked.is_none()) {
+            self.online_receive();
+        }
         let portrait = self.portrait;
         let l = lay(portrait);
         let Some(o) = self.online.as_mut() else { return };
@@ -1689,6 +1691,12 @@ mod tests {
         frames(&mut g, 1);
         assert!(g.online.is_none());
         assert_eq!(g.phase, Phase::Rooms);
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "startsIn=0\n"));
+        g.enter_online_with(Box::new(conn.clone()), true);
+        frames(&mut g, 1);
+        assert!(g.online.is_none(), "a message left from before is not read while the prompt is open");
+        assert!(!conn.borrow().left);
+        conn.borrow_mut().inbox.clear();
         conn.borrow_mut().code = Some("ABCDEFGH".into());
         g.enter_online_with(Box::new(conn.clone()), true);
         frames(&mut g, 20);

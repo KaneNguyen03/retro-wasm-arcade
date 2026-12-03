@@ -1649,7 +1649,9 @@ impl ArcadeGame for Poker {
         self.clock += dt;
         self.fx.update(dt);
         self.leave_armed = (self.leave_armed - dt).max(0.0);
-        self.receive(dt);
+        if self.asked.is_none() {
+            self.receive(dt);
+        }
         let landed = |age: f32| ((age - DEAL_FLY) / DEAL_GAP).floor() as i32;
         let age = self.clock - self.hole_at;
         self.watch_cards();
@@ -2483,6 +2485,22 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         g.update(0.02, &Input::default());
         assert_eq!((g.screen, g.net.is_none()), (Screen::Rooms, true), "cancelled: the old error is not shown");
         assert!(!conn.borrow().left, "a cancelled prompt leaves what was going on alone");
+    }
+
+    #[test]
+    fn a_message_left_by_another_game_is_not_read_while_the_prompt_is_open() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().inbox.push("t=state\ngame=tien_len\nphase=playing".into());
+        let mut g = Poker::new();
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.click(Action::Code);
+        g.update(0.02, &Input::default());
+        assert_eq!(g.screen, Screen::Rooms);
+        assert!(!conn.borrow().left, "the other game's seat is kept");
     }
 
     #[test]
