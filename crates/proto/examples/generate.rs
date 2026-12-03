@@ -122,4 +122,7 @@ fn main() {
     if stale {
         std::process::exit(1);
     }
+    if check {
+        println!("proto: the files generated from crates/proto are up to date");
+    }
 }

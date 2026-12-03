@@ -257,6 +257,13 @@ try {
   run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "./cards.wasm?module";')));
   run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { SEATS } from "./config";')));
   run("fail", "a leaf module imports the platform", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { DurableObject } from "cloudflare:workers";')));
+  run("pass", "a leaf module imports the generated constants", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { REACTIONS } from "../gen/proto";')));
+  run("fail", "a leaf module imports a neighbour of the generated constants", ({ write, edit }) => {
+    write("server/src/gen/extra.ts", "export const X = 1;\n");
+    edit("server/src/tables/settle.ts", prepend('import { X } from "../gen/extra";'));
+  });
+  run("fail", "the generated constants import a module", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { SEATS } from "../tables/config";')));
+  run("fail", "the generated constants import themselves", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { REACTIONS as R } from "./proto";')));
 
   run("fail", "a web plugin imports from outside web/", ({ write }) => write("web/extra.js", 'import { x } from "../server/src/index";\n'));
   run("fail", "a web plugin imports an absolute path", ({ write }) => write("web/extra.js", 'import { x } from "/server/src/index.ts";\n'));

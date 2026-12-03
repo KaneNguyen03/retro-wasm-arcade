@@ -642,8 +642,7 @@ pub fn harmless_refusal(reason: &str) -> bool {
     matches!(reason, "already" | "not_now")
 }
 
-/// Preset reactions: their number (keep equal to REACTIONS in server/src/tables/config.ts).
-pub const REACTIONS: usize = 8;
+pub use proto::{PRACTICE_POINTS, PRACTICE_POKER, REACTIONS};
 
 /// The JSON for a play, a pass, a reaction...
 pub fn play_json(cards: CardSet, ply: u32) -> String {
@@ -668,11 +667,6 @@ pub fn rules_json(bits: u32) -> String {
 pub fn seat_json(seat: u8, level: Option<u8>) -> String {
     format!("{{\"t\":\"seat\",\"seat\":{seat},\"bot\":{}}}", level.map_or(-1, i32::from))
 }
-
-/// The host's practice choices (the server takes only these): Tiến lên
-/// points per unit, and Poker's starting chips with their big blind.
-pub const PRACTICE_POINTS: [u32; 7] = [1, 2, 5, 10, 20, 50, 100];
-pub const PRACTICE_POKER: [(u32, u32); 5] = [(500, 10), (1000, 20), (2000, 20), (5000, 50), (10000, 100)];
 
 /// The next (`up`) or previous choice in `list` after `now` (the nearest
 /// when `now` is not in it), kept within the list.
@@ -857,9 +851,7 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
     }
 
     #[test]
-    fn the_reaction_count_matches_the_server() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/server/src/tables/config.ts");
-        let config = std::fs::read_to_string(path).expect("server/src/tables/config.ts");
-        assert!(config.contains(&format!("export const REACTIONS = {REACTIONS};")));
+    fn the_wire_carries_every_chip_the_poker_rules_allow() {
+        assert_eq!(proto::POKER_MAX_CHIPS, cards::poker::MAX_STACK);
     }
 }

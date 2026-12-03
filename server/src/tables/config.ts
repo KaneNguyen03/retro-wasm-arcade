@@ -1,6 +1,8 @@
 // The rooms and the clocks of the online tables, in one place.
 // docs/online-tables.md says why each value.
 
+import { PRACTICE_BLINDS, PRACTICE_CHIPS, PRACTICE_DEFAULT_POINTS, PRACTICE_POINTS, REACTIONS, ROOM_CODE_ALPHABET as CODE_ALPHABET, ROOM_CODE_LENGTH as CODE_LENGTH } from "../gen/proto";
+
 export type RoomId = "beginner" | "standard" | "masters";
 
 export interface RoomRules {
@@ -142,10 +144,10 @@ export const TABLE_LIMITS = {
  * 60,000 a table).
  */
 export const PRACTICE = {
-  points: [1, 2, 5, 10, 20, 50, 100],
-  defaultPoints: 10,
-  chips: [500, 1000, 2000, 5000, 10000],
-  blinds: [10, 20, 50, 100, 200],
+  points: PRACTICE_POINTS,
+  defaultPoints: PRACTICE_DEFAULT_POINTS,
+  chips: PRACTICE_CHIPS,
+  blinds: PRACTICE_BLINDS,
 };
 
 /** The highest bot level a host may choose, by game: Tiến lên Easy, Normal,
@@ -164,9 +166,6 @@ export const ACCOUNT_LIMITS = { tables: 2, rooms: 2 };
  * codes per address an hour, finding one of a hundred open rooms takes a
  * single address millions of years.
  */
-export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-export const CODE_LENGTH = 8;
-
 export function newRoomCode(): string {
   const bytes = new Uint8Array(CODE_LENGTH);
   // Rejection sampling: only bytes below 248 (8 x 31), so every letter is equally likely.
@@ -185,7 +184,7 @@ export function isRoomCode(x: unknown): x is string {
 /** Table ids: "p-<room>-<10 random>" for public Tiến lên tables, "h-<room>-<10
  *  random>" for public Poker tables, "r-<CODE>" for private rooms of either game. */
 export function isTableId(x: string): boolean {
-  return /^[ph]-(beginner|standard|masters)-[A-Za-z0-9_-]{10}$/.test(x) || /^r-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/.test(x);
+  return /^[ph]-(beginner|standard|masters)-[A-Za-z0-9_-]{10}$/.test(x) || (x.startsWith("r-") && isRoomCode(x.slice(2)));
 }
 
 /** The game of a public table, from its id; null for a private room (the table knows). */
@@ -198,8 +197,7 @@ export function shareLink(base: string, code: string, game: GameId): string {
   return base + code + (game === "poker" ? "&g=poker" : "");
 }
 
-/** Preset reactions (emotes and short phrases, drawn and worded by the game): their number. No free text. */
-export const REACTIONS = 8;
+export { REACTIONS };
 /** A player may send one reaction per this many milliseconds. */
 export const REACTION_GAP_MS = 2_500;
 

@@ -5,10 +5,8 @@ use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 
-/// Stickers: ten faces, then four teasing phrases (STICKERS on the server).
-pub const STICKERS: usize = 14;
-/// Things to throw (THROWABLES on the server).
-pub const THROWABLES: usize = 7;
+pub use proto::{STICKERS, THROWABLES};
+
 /// The phrases, stickers 10 to 13. Friendly teasing, no insults.
 pub const PHRASES: [S; 4] = [S::FunEasy, S::FunIsThatAll, S::FunLucky, S::FunWatch];
 /// What each throwable is called.
@@ -523,13 +521,6 @@ pub fn draw_hit(p: Vec2, r: f32, item: u8, k: f32, t: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_counts_match_the_server() {
-        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/server/src/tables/chat.ts")).expect("chat.ts");
-        assert!(ts.contains(&format!("export const STICKERS = {STICKERS};")));
-        assert!(ts.contains(&format!("export const THROWABLES = {THROWABLES};")));
-    }
 
     #[test]
     fn a_throw_flies_then_lands_at_its_target_then_goes() {

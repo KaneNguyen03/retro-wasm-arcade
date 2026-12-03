@@ -12,7 +12,8 @@ const CRATES = {
 };
 
 const SERVER = "server/src";
-const SERVER_LEAVES = ["tables/config.ts", "tables/settle.ts"];
+const GENERATED = "gen/proto.ts";
+const SERVER_LEAVES = [GENERATED, "tables/config.ts", "tables/settle.ts"];
 const WASM_IMPORTER = "tables/rules.ts";
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
 const PURE_CRATES = { cards: "crates/cards/src", proto: "crates/proto/src" };
@@ -369,8 +370,9 @@ function checkServer(root) {
         continue;
       }
       const at = `${shown}:${imp.line} imports "${imp.spec}"`;
-      if (SERVER_LEAVES.includes(rel)) {
-        errors.push(`${at}: ${rel} is a leaf (pure constants and arithmetic) and imports nothing`);
+      const generated = rel !== GENERATED && /^\.\.?\//.test(imp.spec) && resolveFile(src, file, imp.spec).rel === GENERATED;
+      if (SERVER_LEAVES.includes(rel) && !generated) {
+        errors.push(`${at}: ${rel} is a leaf (pure constants and arithmetic) and imports nothing but ${GENERATED}`);
         continue;
       }
       if (!/^\.\.?(\/|$)/.test(imp.spec)) {

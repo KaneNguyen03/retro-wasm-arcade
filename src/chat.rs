@@ -9,8 +9,7 @@ use macroquad::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
-/// The longest message, in characters (CHAT_LIMITS.maxChars on the server).
-pub const MAX_CHARS: usize = 250;
+pub use proto::CHAT_MAX_CHARS as MAX_CHARS;
 const GAP: f32 = 3.0;
 const CHAT_PER_MINUTE: usize = 15;
 const KEEP: usize = 40;
@@ -1205,17 +1204,6 @@ mod tests {
             assert!(s.panel.bottom() <= size.y, "{:?}", s.panel);
             assert!(l.list.h > 150.0);
         }
-    }
-
-    #[test]
-    fn the_server_lets_through_only_letters_the_fonts_draw() {
-        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/server/src/tables/chat.ts")).expect("chat.ts");
-        let start = ts.find("const MARKS = \"").expect("MARKS") + "const MARKS = \"".len();
-        let marks = &ts[start..start + ts[start..].find('"').unwrap()];
-        assert!(!marks.is_empty() && marks.chars().all(|c| EXTRA_CHARS.contains(c)), "{marks}");
-        assert!(crate::common::NAME_LETTERS.chars().all(|c| EXTRA_CHARS.contains(c)));
-        let limit = ts.find("maxChars: ").map(|i| &ts[i + 10..]).and_then(|r| r.split(',').next()).unwrap();
-        assert_eq!(limit.trim(), MAX_CHARS.to_string());
     }
 
     #[test]

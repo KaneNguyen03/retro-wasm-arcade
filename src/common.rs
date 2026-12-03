@@ -165,15 +165,7 @@ thread_local! {
 /// to the page (`web/index.html` copies `assets/fonts/` to `fonts/`).
 const FALLBACK_FILE: &str = "fonts/ChakraPetch-Bold.ttf";
 
-/// Letters beyond ASCII that names and UI strings may use: Latin-1 (é, ë,
-/// ü, ñ, ...) and Vietnamese, in both cases. `web/arcade_device.js` holds the
-/// same list for its nickname filter; a test keeps the two equal.
-#[rustfmt::skip]
-pub const NAME_LETTERS: &str = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ";
-
-/// What the fallback font rasterises besides printable ASCII:
-/// `NAME_LETTERS` and a few typographic marks.
-pub const EXTRA_CHARS: &str = concat!("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ", "·•…–");
+pub use proto::{EXTRA_CHARS, NAME_LETTERS, NICKNAME_MAX};
 
 /// Whether `c` can be drawn: printable ASCII or one of `EXTRA_CHARS`.
 /// Tests use it to check UI strings and nicknames.
@@ -181,9 +173,6 @@ pub const EXTRA_CHARS: &str = concat!("ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓ�
 pub fn drawable(c: char) -> bool {
     (' '..='~').contains(&c) || EXTRA_CHARS.contains(c)
 }
-
-/// Longest nickname, in characters.
-pub const NICKNAME_MAX: usize = 16;
 
 /// A nickname as the player may have it: NFC letters from ASCII and
 /// `NAME_LETTERS`, digits, space, dot, dash and underscore; runs of spaces
@@ -947,17 +936,6 @@ mod tests {
         assert_eq!(clean_nickname(long).chars().count(), NICKNAME_MAX);
         assert!(clean_nickname(long).len() > NICKNAME_MAX);
         assert!(clean_nickname("Tiến Lê").chars().all(drawable));
-    }
-
-    #[test]
-    fn the_page_filters_nicknames_with_the_same_letters() {
-        // web/arcade_device.js keeps its own copy of NAME_LETTERS.
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/web/arcade_device.js");
-        let js = std::fs::read_to_string(path).expect("web/arcade_device.js");
-        let start = js.find("var NAME_LETTERS = \"").expect("NAME_LETTERS in arcade_device.js") + "var NAME_LETTERS = \"".len();
-        let len = js[start..].find('"').expect("closing quote");
-        assert_eq!(&js[start..start + len], NAME_LETTERS);
-        assert!(js.contains(&format!("var MAX_CHARS = {NICKNAME_MAX};")));
     }
 
     #[test]

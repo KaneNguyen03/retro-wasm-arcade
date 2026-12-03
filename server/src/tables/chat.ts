@@ -1,14 +1,12 @@
-import { NAME_LETTERS } from "../names";
+import { CHAT_MARKS, CHAT_MAX_CHARS, NAME_LETTERS } from "../gen/proto";
 
 export const CHAT_LIMITS = {
-  maxChars: 250,
+  maxChars: CHAT_MAX_CHARS,
   gapMs: 3_000,
   perMinute: 15,
   tablePerMinute: 60,
   history: 20,
 };
-
-const MARKS = "·•…–";
 
 const MAPPED: Record<string, string> = {
   "🙂": ":)", "😊": ":)", "☺": ":)", "😀": ":D", "😃": ":D", "😄": ":D", "😁": ":D", "😆": "xD",
@@ -25,7 +23,7 @@ function allowed(ch: string): boolean {
     const c = ch.charCodeAt(0);
     if (c >= 0x20 && c <= 0x7e) return true;
   }
-  return NAME_LETTERS.includes(ch) || MARKS.includes(ch);
+  return NAME_LETTERS.includes(ch) || CHAT_MARKS.includes(ch);
 }
 
 /**
@@ -203,10 +201,7 @@ export class ChatLimiter {
 }
 
 
-/** Stickers (drawn faces, then teasing phrases); keep equal to STICKERS in src/fun.rs. */
-export const STICKERS = 14;
-/** Things to throw; keep equal to THROWABLES in src/fun.rs. */
-export const THROWABLES = 7;
+export { STICKERS, THROWABLES } from "../gen/proto";
 
 export const FUN_LIMITS = {
   gapMs: 2_000,

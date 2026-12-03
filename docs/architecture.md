@@ -17,8 +17,9 @@ in the `lint` step, so Jenkins runs it on every build.
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
 | Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle) that the server loads. No rule of its own. |
+| Shared constants | `crates/proto` | Rust, `no_std`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the ids of the games that earn points and the points rule (`points_for`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
-| JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket). |
+| JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
 | Server | `server/src` | TypeScript, Cloudflare Worker, D1, Durable Objects | Accounts, Google sign-in, server-recorded points, the weekly board, coins (`index.ts` and its modules) and the online card tables (`tables/`). |
 | Server data | `server/migrations` | SQL for D1, applied in order | The schema, including the coin `CHECK` constraints and triggers that `server/src/coins.ts` relies on (balance never negative, the daily loss cap, a hand settled once). |
@@ -50,12 +51,15 @@ What each group uses today (from the `crate::` paths in the code):
 | Online | Shared, Games (`all()` for the board), `cards` (`tables.rs`); and, as a debt, Lobby (`online.rs`) |
 | Shared | itself; and, as debts, Lobby (`common.rs`) and Card UI (`ui.rs`) |
 
+Every group may use `proto`.
+
 ### Server modules (`server/src`)
 
 | Module | Role |
 | --- | --- |
 | `index.ts` | The Worker's router: every HTTP route, CORS, auth, rate counters, daily caps; hands `/v1/tables/*` to the Durable Objects. Exports the `Env` type and the two Durable Object classes. |
-| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks. `games.ts` `pointsFor` is a copy of `points_for` in `src/points.rs`; a Rust test in `src/online.rs` keeps its constants and game ids equal. |
+| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks. `games.ts` takes `pointsFor` and the bonuses from `gen/proto.ts`; a server test holds its limits to the games of `proto::GAME_IDS`. |
+| `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants and `pointsFor`. Never edited by hand. |
 | `wasm.d.ts` | The type of a `.wasm` import. |
 | `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |
 | `tables/lobby.ts` | `TableLobby` Durable Object: quick join, which account sits where. |
@@ -74,6 +78,7 @@ flowchart TD
   subgraph ws["Rust workspace"]
     cards["crates/cards<br/>no_std rules engine"]
     cw["crates/cards-wasm<br/>C-like wasm boundary"]
+    proto["crates/proto<br/>shared constants"]
     subgraph client["src/ (retro-wasm-arcade)"]
       main["Hub: main.rs"]
       lobby["Lobby: lobby.rs, hud.rs"]
@@ -93,7 +98,7 @@ flowchart TD
   online --> games & shared
   tables --> shared & cards
   cw --> cards
-  client --> mq
+  client --> mq & proto
   games -- "debt" --> lobby
   games -- "debt: poker uses tien_len" --> games
   online -- "debt" --> lobby
@@ -104,6 +109,7 @@ flowchart TD
     js["arcade_storage, audio, device,<br/>hooks, net, tables (+ gl.js)"]
   end
   shared -. "extern C" .-> js
+  proto -. "generates arcade_proto.js" .-> js
   online -. "extern C" .-> js
   tables -. "extern C" .-> js
 
@@ -115,7 +121,10 @@ flowchart TD
     rules["tables/rules.ts"]
     money["tables/escrow.ts, settle.ts"]
     config["tables/config.ts"]
+    gen["gen/proto.ts<br/>generated"]
   end
+  mods & rules & config --> gen
+  proto -. "generates" .-> gen
   index --> mods & table & tlobby & config
   table --> rules & money & config & mods
   tlobby --> config
@@ -154,8 +163,13 @@ Rust (from `cargo metadata --no-deps`, offline):
   `crates/cards/src`. **(checked)**
 - `crates/cards-wasm` depends on `cards` only, so nothing the client needs
   (macroquad and its tree) reaches the rules wasm. **(checked)**
-- The client may depend on `cards` and third-party crates (today only
-  macroquad); a new crate needs a reason in its PR. It never depends on
+- `crates/proto` has no dependencies either (no third-party crate, no other
+  workspace crate), and `crates/proto/src` obeys every source rule of
+  `crates/cards/src` above: the library root, `#![no_std]` first, no build
+  script, the same limits on `extern`, `include!`, `#[link]`, `#![feature]`
+  and `#[path]`. **(checked)**
+- The client may depend on `cards`, `proto` and third-party crates (today
+  only macroquad); a new crate needs a reason in its PR. It never depends on
   `cards-wasm`. **(checked)**
 - A new workspace crate fails the check until it has a layer here and in
   `tools/architecture/check.js`; a layered crate that leaves the workspace
@@ -183,8 +197,9 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   router and the Durable Objects have no runtime cycle. **(checked)**
 - Only `tables/rules.ts` loads a `.wasm` module (with or without a query such
   as `?module`). **(checked)**
-- `tables/config.ts` and `tables/settle.ts` are leaves: they import nothing,
-  not even the platform. **(checked)**
+- `gen/proto.ts`, `tables/config.ts` and `tables/settle.ts` are leaves:
+  `gen/proto.ts` imports nothing, and the other two import nothing but
+  `gen/proto.ts`, not even the platform. **(checked)**
 - Game adapters do not reach each other, directly or through other modules.
   A game's files are those in `tables/` whose name starts with a game id from
   `GameId` in `tables/config.ts` in any path segment under `tables/`
@@ -201,6 +216,25 @@ paths, URLs or computed sources), quote no relative path that leaves `web/`,
 and hold no symlinks **(checked)**; they
 load scripts only from our own origin and name only allow-listed hosts
 (`scripts/security.sh`, `origins` check).
+
+## Generated files
+
+`scripts/gen-proto.sh` (the example `generate` of `crates/proto`) writes
+three committed files from the crate:
+
+- `server/src/gen/proto.ts`: the constants, and `pointsFor`;
+- `web/arcade_proto.js`: the constants as `ARCADE_PROTO`, loaded by
+  `web/index.html` before the plugins that read it;
+- `server/test/fixtures/points.json`: `proto::points_for` at a grid of
+  scores, with and without each bonus.
+
+`scripts/gen-proto.sh --check` writes nothing and fails when one of them
+differs from what the crate generates; the `lint` step runs it. A shared
+value is changed in `crates/proto`, then generated again, never in a
+generated file and never by a second definition in `src/`, `server/src` or
+`web/`. `server/src` modules that already exported such a value (`games.ts`,
+`tables/config.ts`, `tables/chat.ts`, `tables/rules.ts`) pass the generated
+one on under the old name.
 
 ## Side effects and I/O
 
@@ -256,9 +290,19 @@ Structure:
   `server/src/tables/table.ts`) decides moves for absent players on the
   server; it belongs in `crates/cards/src/poker_bot.rs` behind an export of
   `crates/cards-wasm`.
-- **Copied point formula.** `server/src/games.ts` `pointsFor` copies
-  `src/points.rs` `points_for`; the Rust test in `src/online.rs` compares
-  the constants and game ids, not the formula.
+- **Point formula written twice.** `pointsFor` in `server/src/gen/proto.ts`
+  is TypeScript text kept in `crates/proto/examples/generate.rs`, not
+  compiled from `proto::points_for`. `server/test/proto.test.ts` holds the
+  two equal at every score of the generated grid
+  (`server/test/fixtures/points.json`). It goes away when the server calls
+  the rule in Rust.
+- **Values still kept equal by hand.** The Google client id is in
+  `server/wrangler.toml` and `web/arcade_net.js` (a Rust test in
+  `src/online.rs` compares them). `crates/cards-wasm/src/poker.rs` decodes
+  Poker moves with its own numbers (-1, -2, -3, at most 60,000); the
+  server's Poker tests send the generated codes through that wasm, so a
+  difference fails them. `proto::POKER_MAX_CHIPS` repeats
+  `cards::poker::MAX_STACK` (a test in `src/tables.rs` compares them).
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls

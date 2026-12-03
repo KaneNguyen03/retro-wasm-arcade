@@ -1,12 +1,8 @@
 // Nicknames: the same rule as the game (`clean_nickname` in src/common.rs and
 // `clean` in web/arcade_device.js), applied again here because the server
-// trusts no client. A test keeps NAME_LETTERS equal to the Rust copy.
+// trusts no client.
 
-export const NICKNAME_MAX = 16;
-
-// Letters beyond ASCII a name may use: the ones the game's fonts draw.
-export const NAME_LETTERS =
-  "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ";
+import { NAME_LETTERS, NICKNAME_MAX } from "./gen/proto";
 
 /**
  * NFC, ASCII letters and digits, NAME_LETTERS, space, dot, dash, underscore;
