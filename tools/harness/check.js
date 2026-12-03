@@ -40,8 +40,9 @@ const STEP_MS = 33;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
 // about 6 times slower at pixel ratio 2 than at 1), so only the phone in
-// portrait, the commonest real case, runs at a high pixel ratio. --dpr 3
-// forces one for every viewport.
+// portrait, the commonest real case, and the small phone (the card games'
+// entry screens only) run at a high pixel ratio. --dpr 3 forces one for
+// every viewport.
 const VIEWPORTS = [
   { name: "desktop", width: 1100, height: 700, dpr: 1, touch: false },
   { name: "phone-portrait", width: 390, height: 844, dpr: 2, touch: true },
@@ -54,7 +55,8 @@ const VIEWPORTS = [
   // Phones on their side as they really are: an iPhone with its notch and
   // home bar (insets through ?inset_*=, which headless Chromium cannot
   // show), and a small one (iPhone SE). The pad games, whose status shares
-  // the side column with the stick, and one without the pad.
+  // the side column with the stick, one without the pad, and the card
+  // games' entry screens.
   { name: "phone-landscape-notch", width: 844, height: 390, dpr: 1, touch: true, query: { inset_l: 47, inset_r: 47, inset_b: 21 }, only: ["tank_siege", "bomb_maze", "hook_miner", "pickers"] },
   { name: "phone-landscape-small", width: 667, height: 375, dpr: 1, touch: true, only: ["tank_siege", "bomb_maze", "hook_miner", "pickers"] },
   { name: "phone-small", width: 320, height: 568, dpr: 2, touch: true, only: ["pickers"] },

@@ -785,8 +785,10 @@ between people who talk; the caps above bound what collusion can move.
   both, a sticker across, the host takes the last bot away, adds one, makes it
   Hard, START deals a three-player hand, played to the end on both, a
   reaction each way with its bubble at the seat across inside the field, PLAY AGAIN deals hand 2; a host on a phone (its setup, and
-  alone with START off); Poker the same (Tạo phòng straight from its entry screen) at three of six seats, and a phone
-  host of a six-seat room; every WebSocket message both pages received is checked
+  alone with START off); Poker the same (Tạo phòng straight from its entry screen) at three of six seats, a phone
+  host of a six-seat room, and a third page whose Nhập mã prompt is cancelled
+  once (it stays on the entry screen) and then answered with that host's code
+  (both at the same table); every WebSocket message both pages received is checked
   for the other's hand, a seed or the deck. Screenshots in
   `harness-out/online/`.
 

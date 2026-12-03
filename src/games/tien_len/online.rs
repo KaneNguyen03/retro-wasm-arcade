@@ -55,6 +55,7 @@ pub(super) struct Online {
     setup_sent: bool,
     landed: bool,
     asked: Option<tables::Asked>,
+    from_picker: bool,
 }
 
 thread_local! {
@@ -196,6 +197,7 @@ impl Online {
             setup_sent: false,
             landed: false,
             asked: None,
+            from_picker: false,
             chat: crate::chat::Chat::default(),
         }
     }
@@ -381,11 +383,29 @@ impl TienLen {
         if code {
             o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
             o.screen = Screen::Joining;
+            o.from_picker = true;
         }
         self.online = Some(o);
         self.phase = Phase::Rooms;
         self.phase_age = 0.0;
         sound::play(Sfx::Select);
+    }
+
+    fn online_back(&mut self, leave: bool) {
+        let Some(o) = self.online.as_mut() else { return };
+        o.asked = None;
+        if leave {
+            o.conn.leave();
+            sound::play(Sfx::Back);
+        }
+        if o.from_picker {
+            self.online = None;
+            self.phase = Phase::Rooms;
+            self.phase_age = 0.0;
+        } else {
+            o.screen = Screen::Lobby;
+            o.view = None;
+        }
     }
 
     /// At the game's start: an online table to open, if the page asked for one.
@@ -768,20 +788,14 @@ impl TienLen {
             Screen::Joining => {
                 // After ENTER CODE, a cancelled prompt leaves nothing going on.
                 if o.asked.is_none() && tables::came_to_nothing(o.conn.as_ref(), o.age) {
-                    o.screen = Screen::Lobby;
+                    self.online_back(false);
                 } else if hit(l.back) {
-                    o.asked = None;
-                    o.conn.leave();
-                    o.screen = Screen::Lobby;
-                    sound::play(Sfx::Back);
+                    self.online_back(true);
                 }
             }
             Screen::Error(_) => {
                 if hit(l.back) || input.action_pressed {
-                    o.conn.leave();
-                    o.screen = Screen::Lobby;
-                    o.view = None;
-                    sound::play(Sfx::Back);
+                    self.online_back(true);
                 }
             }
             Screen::Table => self.online_table_input(dt, input, &l),

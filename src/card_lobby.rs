@@ -78,9 +78,11 @@ pub struct Picker {
 impl Picker {
     /// The picker for a field `size` drawn at `unit_px` CSS pixels per field
     /// unit, with `tiles` tiles of `kind` (at most `MAX_TILES`). Buttons are
-    /// 46 to 52 px tall and tiles at least 52 px at any scale. The stack is
-    /// then moved, or the tiles pushed down, until the middle of the field
-    /// lies on no target (the browser check's first tap lands there).
+    /// 46 to 52 px tall and tiles at least 52 px. The stack is then moved, or
+    /// the tiles pushed down, until the middle of the field lies on no target
+    /// (the browser check's first tap lands there). A field too small for
+    /// that (a phone under its browser's bars) gets the same screen shrunk to
+    /// fit, smaller than a fingertip rather than cut off.
     pub fn new(size: Vec2, unit_px: f32, portrait: bool, kind: Kind, tiles: usize) -> Picker {
         let key = (size.x, size.y, unit_px, portrait, kind, tiles);
         if let Some((k, p)) = LAST.with(|c| c.get()) {
@@ -94,22 +96,17 @@ impl Picker {
     }
 
     fn search(size: Vec2, unit_px: f32, portrait: bool, kind: Kind, tiles: usize) -> Picker {
-        let u = unit_px.max(0.05);
-        let (w, h) = (size.x * u, size.y * u);
         let n = tiles.clamp(1, MAX_TILES);
-        let mid = vec2(w, h) / 2.0;
-        let mut found = None;
-        'search: for push in 0..48 {
-            for step in 0..40 {
-                let shift = if step % 2 == 0 { step / 2 } else { -(step / 2 + 1) };
-                let (p, fits) = Self::lay(w, h, portrait, kind, n, shift as f32 * 2.0, push as f32 * 2.0);
-                if fits && !p.targets().any(|r| grown(r, CLEAR).contains(mid)) {
-                    found = Some(p);
-                    break 'search;
-                }
+        let mut u = unit_px.max(0.05);
+        let p = loop {
+            if let Some(p) = Self::place(size * u, portrait, kind, n) {
+                break p;
             }
-        }
-        let p = found.unwrap_or_else(|| Self::lay(w, h, portrait, kind, n, 0.0, 0.0).0);
+            if u >= 4.0 {
+                break Self::lay(size.x * u, size.y * u, portrait, kind, n, 0.0, 0.0).0;
+            }
+            u += 0.02;
+        };
         let k = 1.0 / u;
         let unit = |r: Rect| Rect::new(r.x * k, r.y * k, r.w * k, r.h * k);
         Picker {
@@ -124,6 +121,23 @@ impl Picker {
             tiles: p.tiles.map(unit),
             ..p
         }
+    }
+
+    fn place(field: Vec2, portrait: bool, kind: Kind, n: usize) -> Option<Picker> {
+        if !Self::lay(field.x, field.y, portrait, kind, n, 0.0, 0.0).1 {
+            return None;
+        }
+        let mid = field / 2.0;
+        for push in 0..48 {
+            for step in 0..40 {
+                let shift = if step % 2 == 0 { step / 2 } else { -(step / 2 + 1) };
+                let (p, fits) = Self::lay(field.x, field.y, portrait, kind, n, shift as f32 * 2.0, push as f32 * 2.0);
+                if fits && !p.targets().any(|r| grown(r, CLEAR).contains(mid)) {
+                    return Some(p);
+                }
+            }
+        }
+        None
     }
 
     #[inline(never)]
@@ -193,7 +207,7 @@ impl Picker {
             friends: Rect::new(x0, fy, cw, fh),
             create: create.offset(vec2(x0, fy)),
             code: code.offset(vec2(x0, fy)),
-            label_y: fy + fh + label - 8.0,
+            label_y: fy + fh + label - 8.0 + push,
             tiles,
             count: n,
         };
@@ -547,6 +561,9 @@ fn who(spec: &RoomSpec) -> String {
 pub const SCALES: [(bool, f32, f32); 2] = [(true, 0.57, 1.3), (false, 0.4, 2.6)];
 
 #[cfg(test)]
+pub const SMALLEST: f32 = 0.3;
+
+#[cfg(test)]
 pub fn scales(portrait: bool) -> impl Iterator<Item = f32> {
     let (_, lo, hi) = SCALES[if portrait { 0 } else { 1 }];
     (0..).map(move |i| lo + i as f32 * 0.01).take_while(move |&u| u <= hi + 1e-4)
@@ -554,10 +571,16 @@ pub fn scales(portrait: bool) -> impl Iterator<Item = f32> {
 
 #[cfg(test)]
 pub fn check(p: &Picker, size: Vec2, unit_px: f32) {
+    within(p, size, &format!("{size} at {unit_px}"));
+    for r in p.targets() {
+        assert!(r.w * unit_px >= 44.0 && r.h * unit_px >= 44.0, "{size} at {unit_px}: {r:?} is under 44 px");
+    }
+}
+
+#[cfg(test)]
+fn within(p: &Picker, size: Vec2, what: &str) {
     let all: Vec<Rect> = p.targets().collect();
-    let what = format!("{size} at {unit_px}");
     for (i, r) in all.iter().enumerate() {
-        assert!(r.w * unit_px >= 44.0 && r.h * unit_px >= 44.0, "{what}: {r:?} is under 44 px");
         assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= size.x + 0.01 && r.bottom() <= size.y + 0.01, "{what}: {r:?} leaves the field");
         assert!(!r.contains(size / 2.0), "{what}: the middle is on {r:?}");
         assert!(all[i + 1..].iter().all(|b| r.intersect(*b).is_none()), "{what}: {r:?} overlaps another target");
@@ -583,6 +606,22 @@ mod tests {
                     check(&p, size, u);
                     let (_, fits) = Picker::lay(size.x * u, size.y * u, up, kind, n, 0.0, 0.0);
                     assert!(fits, "{kind:?} {size} at {u}: the tiles do not fit");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_field_too_small_for_fingertips_still_shows_everything() {
+        for (kind, n, portrait, landscape) in
+            [(Kind::Rooms, 3, vec2(420.0, 860.0), vec2(1000.0, 520.0)), (Kind::Actions, 2, vec2(420.0, 760.0), vec2(940.0, 520.0))]
+        {
+            for (up, size) in [(true, portrait), (false, landscape)] {
+                let lo = SCALES[if up { 0 } else { 1 }].1;
+                for u in (0..).map(|i| SMALLEST + i as f32 * 0.02).take_while(|&u| u < lo) {
+                    let p = Picker::new(size, u, up, kind, n);
+                    within(&p, size, &format!("{kind:?} {size} at {u}"));
+                    assert!(p.tiles().last().is_some_and(|r| r.bottom() <= size.y), "{kind:?} {size} at {u}");
                 }
             }
         }

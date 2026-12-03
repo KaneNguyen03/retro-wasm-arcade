@@ -1645,6 +1645,7 @@ impl ArcadeGame for Poker {
         }
     }
     fn update(&mut self, dt: f32, input: &Input) {
+        let shown = self.screen;
         self.clock += dt;
         self.fx.update(dt);
         self.leave_armed = (self.leave_armed - dt).max(0.0);
@@ -1701,6 +1702,11 @@ impl ArcadeGame for Poker {
                 self.net = None;
                 self.screen = Screen::Rooms;
             }
+        }
+        if self.screen != shown {
+            self.armed = None;
+            self.pointer_was_down = input.pointer_down;
+            return;
         }
         let buttons = self.buttons();
         if input.pointer_pressed {
@@ -2478,6 +2484,24 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         assert_eq!(g.screen, Screen::Online);
         g.update(0.3, &Input::default());
         assert_eq!((g.screen, g.net.is_none()), (Screen::Rooms, true), "nothing changed: cancelled, the old error is not shown");
+    }
+
+    #[test]
+    fn a_tap_on_back_as_the_cancel_resolves_deals_nothing() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.click(Action::Code);
+        let back = g.buttons()[0].rect.center();
+        g.update(0.6, &Input { pointer: back, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        assert_eq!(g.screen, Screen::Rooms);
+        g.update(0.02, &Input { pointer: back, ..Input::default() });
+        assert!(g.table.is_none(), "the press was on Back, not on practice");
     }
 
     #[test]
