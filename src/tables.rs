@@ -71,10 +71,11 @@ impl Asked {
     /// as nothing having come of it.
     pub const SETTLE: f32 = 0.5;
 
-    /// Asks for a code (of a Poker room when `poker`). A failed connection
-    /// is left first, so that the same failure again is an answer too.
+    /// Asks for a code (of a Poker room when `poker`). A failed connection,
+    /// or a join another screen left behind, is left first, so that the same
+    /// failure or a new join is an answer too.
     pub fn new(conn: &mut dyn Conn, poker: bool) -> Asked {
-        if conn.status() == Status::Failed {
+        if matches!(conn.status(), Status::Failed | Status::Joining) {
             conn.leave();
         }
         let asked = Asked(conn.status(), conn.error());
@@ -752,6 +753,10 @@ mod tests {
         assert_eq!(asked.answer(c.as_ref(), 0.6), Some(false));
         conn.borrow_mut().status = Some(Status::Failed);
         assert_eq!(asked.answer(c.as_ref(), 0.1), Some(true), "the same failure again is an answer");
+        conn.borrow_mut().status = Some(Status::Joining);
+        let asked = Asked::new(c.as_mut(), false);
+        c.join(Join::Code, "ABCDEFGH");
+        assert_eq!(asked.answer(c.as_ref(), 0.6), Some(true), "a join left behind does not hide a new one");
         c.join(Join::Code, "poker:ABCDEFGH");
         assert_eq!(asked.answer(c.as_ref(), 0.1), Some(true));
     }

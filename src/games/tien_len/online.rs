@@ -990,6 +990,9 @@ impl TienLen {
             o.screen = Screen::Lobby;
             o.view = None;
             o.shown = None;
+            if o.from_picker {
+                self.online = None;
+            }
         }
         self.online_reset_hand();
         self.phase = Phase::Rooms;
@@ -1670,6 +1673,19 @@ mod tests {
 
     pub(super) fn set(s: &str) -> CardSet {
         CardSet::parse(s).unwrap()
+    }
+
+    #[test]
+    fn a_table_joined_from_the_picker_goes_back_to_the_picker() {
+        let (mut g, conn) = online_game();
+        g.online.as_mut().unwrap().from_picker = true;
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "startsIn=0\n"));
+        frames(&mut g, 1);
+        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Table);
+        g.online_leave();
+        assert!(conn.borrow().left);
+        assert!(g.online.is_none(), "not the online lobby the player never opened");
+        assert_eq!(g.phase, Phase::Rooms);
     }
 
     #[test]
