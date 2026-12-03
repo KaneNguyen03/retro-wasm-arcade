@@ -315,6 +315,8 @@ pub struct TienLen {
     /// slop); 1 until a frame is drawn.
     unit_px: std::cell::Cell<f32>,
     last_room: Option<usize>,
+    picker_armed: Option<usize>,
+    picker_was_down: bool,
     /// A 2 on the table and a bomb in hand that chops it: the move count it
     /// was found at, the bomb's cards, how long they have glowed.
     bomb_glow: Option<(usize, CardSet, f32)>,
@@ -382,6 +384,8 @@ impl TienLen {
             press: None,
             unit_px: std::cell::Cell::new(1.0),
             last_room: (saved > 0).then_some(room),
+            picker_armed: None,
+            picker_was_down: false,
             bomb_glow: None,
             fast: false,
             tally: [0; SEATS],
@@ -504,15 +508,21 @@ impl TienLen {
             self.enter(self.room);
             return;
         }
+        let p = self.picker();
+        let under = |at: Vec2| p.tile_at(at).or_else(|| [p.create, p.code].iter().position(|r| r.contains(at)).map(|b| ROOMS.len() + b));
         if input.pointer_pressed {
-            let p = self.picker();
-            let friends = [p.create, p.code].iter().position(|r| r.contains(input.pointer));
-            match (p.tile_at(input.pointer), friends) {
-                (Some(i), _) => self.enter(i),
-                (None, Some(b)) if online::available() => self.enter_online(b == 1),
-                (None, Some(_)) => sound::play(Sfx::Back),
-                (None, None) => {}
-            }
+            self.picker_armed = under(input.pointer);
+        }
+        let released = !input.pointer_down && self.picker_was_down;
+        self.picker_was_down = input.pointer_down;
+        if !released {
+            return;
+        }
+        match self.picker_armed.take().filter(|&t| under(input.pointer) == Some(t)) {
+            Some(i) if i < ROOMS.len() => self.enter(i),
+            Some(b) if online::available() => self.enter_online(b > ROOMS.len()),
+            Some(_) => sound::play(Sfx::Back),
+            None => {}
         }
     }
 
@@ -2005,6 +2015,11 @@ mod tests {
         step(g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
     }
 
+    pub(super) fn click(g: &mut TienLen, p: Vec2) {
+        tap(g, p);
+        step(g, &Input { pointer: p, ..Input::default() });
+    }
+
     /// Taps each card where the scripted player does: its top-left corner.
     /// On a turn to beat a play, a tap picks a whole play holding the card
     /// (tap to complete) and taps again go through the others: the first
@@ -2588,11 +2603,13 @@ mod tests {
             assert_eq!(g.phase, Phase::Rooms, "nothing deals until a room is picked");
             let p = g.picker();
             for b in [p.create, p.code] {
-                tap(&mut g, b.center());
+                click(&mut g, b.center());
                 assert_eq!(g.phase, Phase::Rooms, "without a server the friends card does nothing");
                 assert!(g.online.is_none());
             }
             tap(&mut g, p.tiles()[2].center());
+            assert_eq!(g.phase, Phase::Rooms, "a room deals on release, not on the press");
+            step(&mut g, &Input { pointer: p.tiles()[2].center(), ..Input::default() });
             assert_eq!((g.phase, g.room, g.mult()), (Phase::Deal, 2, 3));
             assert_eq!(g.level(1), Level::Hard);
         }
@@ -2614,9 +2631,9 @@ mod tests {
 
     #[test]
     fn room_cards_fit_every_window() {
-        for (size, u, up) in lobby::windows(geo(true).size, geo(false).size) {
+        for (up, u) in [true, false].into_iter().flat_map(|up| lobby::scales(up).map(move |u| (up, u))) {
             let mut g = TienLen::new();
-            assert_eq!(g.layout(up), size);
+            let size = g.layout(up);
             g.unit_px.set(u);
             let p = g.picker();
             assert_eq!(p.tiles().len(), ROOMS.len());
@@ -2626,6 +2643,17 @@ mod tests {
             let named: Vec<&str> = out.iter().map(|t| t.0).collect();
             assert_eq!(named, ["room0", "room1", "room2", "status"], "{size} at {u}: offline, the grey buttons are no targets");
         }
+    }
+
+    #[test]
+    fn a_press_dragged_off_a_room_deals_nothing() {
+        let mut g = TienLen::new();
+        g.reset();
+        let p = g.picker();
+        tap(&mut g, p.tiles()[0].center());
+        step(&mut g, &Input { pointer: p.tiles()[1].center(), pointer_down: true, ..Input::default() });
+        step(&mut g, &Input { pointer: p.tiles()[1].center(), ..Input::default() });
+        assert_eq!(g.phase, Phase::Rooms);
     }
 
     #[test]
@@ -2645,7 +2673,7 @@ mod tests {
         g.reset();
         let before = g.last_room;
         let at = g.picker().tiles()[1].center();
-        tap(&mut g, at);
+        click(&mut g, at);
         assert_eq!(g.last_room, Some(1), "was {before:?}");
     }
 

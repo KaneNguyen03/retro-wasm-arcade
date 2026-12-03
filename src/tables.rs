@@ -67,6 +67,10 @@ impl Status {
 pub struct Asked(Status, String);
 
 impl Asked {
+    /// Seconds after an online action before an unchanged connection counts
+    /// as nothing having come of it.
+    pub const SETTLE: f32 = 0.5;
+
     /// Asks for a code (of a Poker room when `poker`).
     pub fn new(conn: &mut dyn Conn, poker: bool) -> Asked {
         let asked = Asked(conn.status(), conn.error());
@@ -81,9 +85,15 @@ impl Asked {
         if conn.status() != self.0 || conn.error() != self.1 {
             Some(true)
         } else {
-            (age > 0.5).then_some(false)
+            (age > Self::SETTLE).then_some(false)
         }
     }
+}
+
+/// Whether an online action `age` seconds old came to nothing: the page is
+/// idle or has left, and has been for the settle time.
+pub fn came_to_nothing(conn: &dyn Conn, age: f32) -> bool {
+    age > Asked::SETTLE && matches!(conn.status(), Status::Idle | Status::Left)
 }
 
 /// The way to a table: the page's plugin, or a fake in tests.

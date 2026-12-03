@@ -1,4 +1,4 @@
-use super::tests::{after_deal, game, hinted, idle, play_out, rigged, set, step, tap, tap_cards, until_turn};
+use super::tests::{after_deal, click, game, hinted, idle, play_out, rigged, set, step, tap, tap_cards, until_turn};
 use super::*;
 
 const DT: f32 = 1.0 / 30.0;
@@ -90,7 +90,7 @@ fn played_one_hand_in_room(room: usize) -> TienLen {
     let mut g = TienLen::new();
     g.reset();
     let at = g.picker().tiles()[room].center();
-    tap(&mut g, at);
+    click(&mut g, at);
     assert_eq!(g.room, room);
     after_deal(&mut g);
     play_out(&mut g, hinted);

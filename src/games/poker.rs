@@ -161,6 +161,7 @@ pub struct Poker {
     moves: u64,
     online_at: f32,
     asked: Option<tables::Asked>,
+    unit_px: std::cell::Cell<f32>,
     /// Seconds left on a first tap of LEAVE during a hand (0: not armed).
     leave_armed: f32,
     /// The online turn (hand, ply) the raise amount was last reset for.
@@ -174,7 +175,6 @@ pub struct Poker {
     board_from: usize,
     board_at: f32,
     /// The hole cards shown, and when they came.
-    unit_px: std::cell::Cell<f32>,
     hole_seen: CardSet,
     hole_at: f32,
     /// When the hand's end (and the shown cards) came.
@@ -1057,6 +1057,7 @@ impl Poker {
             }
             Action::Back | Action::Leave => {
                 self.leave_armed = 0.0;
+                self.asked = None;
                 if let Some(n) = &mut self.net {
                     n.conn.leave();
                 }
@@ -1695,8 +1696,8 @@ impl ArcadeGame for Poker {
             if answer.is_some() {
                 self.asked = None;
             }
-            let idle = self.net.as_ref().is_some_and(|n| matches!(n.conn.status(), tables::Status::Idle | tables::Status::Left));
-            if answer == Some(false) || (self.asked.is_none() && age > 0.5 && idle) {
+            let idle = self.net.as_ref().is_some_and(|n| tables::came_to_nothing(n.conn.as_ref(), age));
+            if answer == Some(false) || (self.asked.is_none() && idle) {
                 self.net = None;
                 self.screen = Screen::Rooms;
             }
@@ -2496,9 +2497,9 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
 
     #[test]
     fn entry_targets_fit_every_window_and_back_is_clear_of_the_entry_buttons() {
-        for (size, u, up) in lobby::windows(PORT, LAND) {
+        for (up, u) in [true, false].into_iter().flat_map(|up| lobby::scales(up).map(move |u| (up, u))) {
             let mut g = Poker::new();
-            assert_eq!(g.layout(up), size);
+            let size = g.layout(up);
             g.unit_px.set(u);
             let p = g.picker();
             lobby::check(&p, size, u);

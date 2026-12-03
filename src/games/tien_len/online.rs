@@ -767,9 +767,10 @@ impl TienLen {
             }
             Screen::Joining => {
                 // After ENTER CODE, a cancelled prompt leaves nothing going on.
-                if matches!(status, CStatus::Idle | CStatus::Left) && o.age > 0.5 {
+                if o.asked.is_none() && tables::came_to_nothing(o.conn.as_ref(), o.age) {
                     o.screen = Screen::Lobby;
                 } else if hit(l.back) {
+                    o.asked = None;
                     o.conn.leave();
                     o.screen = Screen::Lobby;
                     sound::play(Sfx::Back);

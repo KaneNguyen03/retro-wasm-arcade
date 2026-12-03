@@ -46,8 +46,6 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     check("Poker room link selects Poker",url.searchParams.get("g")==="poker");
     await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker"});
     await nameFirst(b,"Bảo"); await until(b,v=>v.tablePhase==="waiting");
-    // The friend took a bot's seat; the host takes the other four bots away
-    // and adds one back: three at the table, three seats empty.
     let va = await until(a,v=>v.levels&&v.levels.length===6&&v.levels.filter(l=>l===-1).length===2);
     check("a Poker room opens with the beginner bots; the friend takes the first one's seat",JSON.stringify(va.levels)==="[-1,-1,0,1,0,0]",JSON.stringify(va.levels));
     await click(a,"SeatOff(4)"); await until(a,v=>v.levels[4]===-2);
@@ -141,8 +139,8 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await e.d.open(site.url,{...query,game:"poker"});
     await until(e,v=>v.phase==="rooms");
     e.page.once("dialog",dl=>dl.dismiss().catch(()=>{}));
-    await click(e,"Code"); await e.d.frames(6);
-    const ve = await probe(e);
+    await click(e,"Code");
+    const ve = await until(e,v=>v.phase==="rooms"&&!v.online);
     check("Nhập mã: a cancelled prompt stays on the entry screen, nothing joined",ve.phase==="rooms"&&!ve.online,JSON.stringify([ve.phase,ve.online]));
     e.page.once("dialog",dl=>dl.accept(code).catch(()=>{}));
     await click(e,"Code"); await nameFirst(e,"Chi"); await until(e,v=>v.tablePhase==="waiting");

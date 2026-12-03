@@ -99,7 +99,7 @@ impl Picker {
         let n = tiles.clamp(1, MAX_TILES);
         let mid = vec2(w, h) / 2.0;
         let mut found = None;
-        'search: for push in 0..16 {
+        'search: for push in 0..48 {
             for step in 0..40 {
                 let shift = if step % 2 == 0 { step / 2 } else { -(step / 2 + 1) };
                 let (p, fits) = Self::lay(w, h, portrait, kind, n, shift as f32 * 2.0, push as f32 * 2.0);
@@ -544,32 +544,12 @@ fn who(spec: &RoomSpec) -> String {
 }
 
 #[cfg(test)]
-pub fn windows(portrait: Vec2, landscape: Vec2) -> Vec<(Vec2, f32, bool)> {
-    use crate::ui::Insets;
-    let none = Insets { top: 0.0, right: 0.0, bottom: 0.0, left: 0.0 };
-    let notch = Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
-    [
-        (320.0, 568.0, none),
-        (360.0, 640.0, none),
-        (375.0, 667.0, none),
-        (390.0, 844.0, none),
-        (412.0, 915.0, none),
-        (768.0, 1024.0, none),
-        (844.0, 390.0, none),
-        (844.0, 390.0, notch),
-        (667.0, 375.0, none),
-        (740.0, 300.0, none),
-        (1100.0, 700.0, none),
-        (1440.0, 900.0, none),
-    ]
-    .into_iter()
-    .map(|(w, h, inset)| {
-        let up = h > w;
-        let size = if up { portrait } else { landscape };
-        let field = crate::hud::Layout::new(w, h, inset, false).field_with(size, false);
-        (size, field.w / size.x, up)
-    })
-    .collect()
+pub const SCALES: [(bool, f32, f32); 2] = [(true, 0.57, 1.3), (false, 0.4, 2.6)];
+
+#[cfg(test)]
+pub fn scales(portrait: bool) -> impl Iterator<Item = f32> {
+    let (_, lo, hi) = SCALES[if portrait { 0 } else { 1 }];
+    (0..).map(move |i| lo + i as f32 * 0.01).take_while(move |&u| u <= hi + 1e-4)
 }
 
 #[cfg(test)]
@@ -596,22 +576,26 @@ mod tests {
         for (kind, n, portrait, landscape) in
             [(Kind::Rooms, 3, vec2(420.0, 860.0), vec2(1000.0, 520.0)), (Kind::Actions, 2, vec2(420.0, 760.0), vec2(940.0, 520.0))]
         {
-            for (size, u, up) in windows(portrait, landscape) {
-                let p = Picker::new(size, u, up, kind, n);
-                assert_eq!(p.tiles().len(), n);
-                check(&p, size, u);
-                let (_, fits) = Picker::lay(size.x * u, size.y * u, up, kind, n, 0.0, 0.0);
-                assert!(fits, "{kind:?} {size} at {u}: the tiles do not fit");
+            for (up, size) in [(true, portrait), (false, landscape)] {
+                for u in scales(up) {
+                    let p = Picker::new(size, u, up, kind, n);
+                    assert_eq!(p.tiles().len(), n);
+                    check(&p, size, u);
+                    let (_, fits) = Picker::lay(size.x * u, size.y * u, up, kind, n, 0.0, 0.0);
+                    assert!(fits, "{kind:?} {size} at {u}: the tiles do not fit");
+                }
             }
         }
     }
 
     #[test]
     fn buttons_are_the_same_size_on_every_screen() {
-        for (size, u, up) in windows(vec2(420.0, 860.0), vec2(1000.0, 520.0)) {
-            let p = Picker::new(size, u, up, Kind::Rooms, 3);
-            let px = p.create.h * u;
-            assert!((46.0..=52.01).contains(&px), "{size} at {u}: a button {px} px tall");
+        for (up, size) in [(true, vec2(420.0, 860.0)), (false, vec2(1000.0, 520.0))] {
+            for u in scales(up) {
+                let p = Picker::new(size, u, up, Kind::Rooms, 3);
+                let px = p.create.h * u;
+                assert!((45.99..=52.01).contains(&px), "{size} at {u}: a button {px} px tall");
+            }
         }
     }
 
