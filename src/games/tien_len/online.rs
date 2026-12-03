@@ -748,14 +748,16 @@ impl TienLen {
             o.rules_sent = None;
             o.auto_sent = None;
         }
-        if let Some(answer) = o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref())) {
-            o.asked = None;
-            if !answer {
+        match o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref())) {
+            Some(tables::Answer::Joined) => o.asked = None,
+            Some(tables::Answer::Cancelled) => {
                 self.online = None;
                 self.phase = Phase::Rooms;
                 self.phase_age = 0.0;
                 return;
             }
+            Some(tables::Answer::Invalid) => o.screen = Screen::Error(o.conn.error()),
+            None => {}
         }
         if o.asked.is_none() && matches!(o.screen, Screen::Joining | Screen::Table) && status == CStatus::Failed {
             o.screen = Screen::Error(o.conn.error());
@@ -796,12 +798,14 @@ impl TienLen {
                 if o.asked.is_none() && tables::came_to_nothing(o.conn.as_ref(), o.age) {
                     self.online_back(false);
                 } else if hit(l.back) {
-                    self.online_back(true);
+                    let ours = o.asked.is_none();
+                    self.online_back(ours);
                 }
             }
             Screen::Error(_) => {
                 if hit(l.back) || input.action_pressed {
-                    self.online_back(true);
+                    let ours = o.asked.is_none();
+                    self.online_back(ours);
                 }
             }
             Screen::Table => self.online_table_input(dt, input, &l),
@@ -1696,6 +1700,13 @@ mod tests {
         frames(&mut g, 1);
         assert!(g.online.is_none(), "a message left from before is not read while the prompt is open");
         assert!(!conn.borrow().left);
+        conn.borrow_mut().code = Some("nope".into());
+        g.enter_online_with(Box::new(conn.clone()), true);
+        frames(&mut g, 20);
+        assert!(matches!(g.online.as_ref().map(|o| o.screen.clone()), Some(Screen::Error(_))), "not a room code: the error is shown");
+        assert_eq!(conn.borrow().inbox.len(), 1, "and the queue is not read");
+        g.online_back(false);
+        assert!(g.online.is_none() && !conn.borrow().left);
         conn.borrow_mut().inbox.clear();
         conn.borrow_mut().code = Some("ABCDEFGH".into());
         g.enter_online_with(Box::new(conn.clone()), true);

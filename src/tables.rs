@@ -70,6 +70,17 @@ pub const SETTLE: f32 = 0.5;
 #[derive(Clone, PartialEq, Debug)]
 pub struct Asked(u32);
 
+/// How a code prompt ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Answer {
+    /// Closed without a code: nothing was started.
+    Cancelled,
+    /// A code: the page began joining its room (and cleared its queue).
+    Joined,
+    /// Not a room code: nothing was started; the page's error says so.
+    Invalid,
+}
+
 impl Asked {
     /// Asks for a code (of a Poker room when `poker`).
     pub fn new(conn: &mut dyn Conn, poker: bool) -> Asked {
@@ -78,12 +89,15 @@ impl Asked {
         asked
     }
 
-    /// `Some(true)` once the player answered the prompt (the page then joins
-    /// or fails), `Some(false)` once they cancelled it, `None` while it is
-    /// still open or not yet opened.
-    pub fn answer(&self, conn: &dyn Conn) -> Option<bool> {
+    /// How the prompt ended, or `None` while it is still open or not yet
+    /// opened.
+    pub fn answer(&self, conn: &dyn Conn) -> Option<Answer> {
         let now = conn.prompt();
-        (now >> 1 != self.0 >> 1).then_some(now & 1 == 1)
+        (now >> 2 != self.0 >> 2).then_some(match now & 3 {
+            1 => Answer::Joined,
+            2 => Answer::Invalid,
+            _ => Answer::Cancelled,
+        })
     }
 }
 
@@ -110,7 +124,8 @@ pub trait Conn {
     fn share(&mut self);
     /// Asks for a room code, then joins it (a room of Poker when `poker`).
     fn enter_code(&mut self, poker: bool);
-    /// Code prompts closed so far, times 2, plus 1 when the last was answered.
+    /// Code prompts closed so far, times 4, plus how the last ended (0
+    /// cancelled, 1 a join began, 2 not a room code).
     fn prompt(&self) -> u32;
 }
 
@@ -737,10 +752,20 @@ pub mod fake {
             let mut c = self.borrow_mut();
             c.codes_asked += 1;
             c.poker_code = Some(poker);
-            c.prompts = ((c.prompts >> 1) + 1) * 2 + c.code.is_some() as u32;
-            if let Some(code) = c.code.clone() {
-                c.joins.push((Join::Code, format!("{}{code}", if poker { "poker:" } else { "" })));
-                c.status = Some(Status::Joining);
+            let closed = ((c.prompts >> 2) + 1) * 4;
+            c.prompts = closed;
+            match c.code.clone() {
+                Some(code) if code.len() == 8 => {
+                    c.prompts = closed + 1;
+                    c.joins.push((Join::Code, format!("{}{code}", if poker { "poker:" } else { "" })));
+                    c.status = Some(Status::Joining);
+                }
+                Some(_) => {
+                    c.prompts = closed + 2;
+                    c.status = Some(Status::Failed);
+                    c.error = "unknown_room".into();
+                }
+                None => {}
             }
         }
     }
@@ -771,12 +796,15 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         conn.borrow_mut().status = Some(Status::Connected);
         assert_eq!(waiting.answer(c.as_ref()), None, "another table's progress is no answer");
         let cancelled = Asked::new(c.as_mut(), true);
-        assert_eq!(cancelled.answer(c.as_ref()), Some(false));
+        assert_eq!(cancelled.answer(c.as_ref()), Some(Answer::Cancelled));
         assert_eq!(conn.borrow().status, Some(Status::Connected), "asking and cancelling leave what was going on alone");
         assert!(!conn.borrow().left);
+        conn.borrow_mut().code = Some("nope".into());
+        let invalid = Asked::new(c.as_mut(), true);
+        assert_eq!(invalid.answer(c.as_ref()), Some(Answer::Invalid));
         conn.borrow_mut().code = Some("ABCDEFGH".into());
         let answered = Asked::new(c.as_mut(), true);
-        assert_eq!(answered.answer(c.as_ref()), Some(true));
+        assert_eq!(answered.answer(c.as_ref()), Some(Answer::Joined));
     }
 
     #[test]

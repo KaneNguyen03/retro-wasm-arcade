@@ -1057,10 +1057,10 @@ impl Poker {
             }
             Action::Back | Action::Leave => {
                 self.leave_armed = 0.0;
-                self.asked = None;
-                if let Some(n) = &mut self.net {
+                if let Some(n) = self.net.as_mut().filter(|_| self.asked.is_none()) {
                     n.conn.leave();
                 }
+                self.asked = None;
                 self.net = None;
                 self.view = None;
                 self.screen = Screen::Rooms;
@@ -1696,11 +1696,11 @@ impl ArcadeGame for Poker {
                 (Some(a), Some(n)) => a.answer(n.conn.as_ref()),
                 _ => None,
             };
-            if answer.is_some() {
+            if answer == Some(tables::Answer::Joined) || answer == Some(tables::Answer::Cancelled) {
                 self.asked = None;
             }
             let idle = self.net.as_ref().is_some_and(|n| tables::came_to_nothing(n.conn.as_ref(), age));
-            if answer == Some(false) || (self.asked.is_none() && idle) {
+            if answer == Some(tables::Answer::Cancelled) || (self.asked.is_none() && idle) {
                 self.net = None;
                 self.screen = Screen::Rooms;
             }
@@ -1961,8 +1961,9 @@ impl Poker {
             p.action(pal, 1, tr(S::LbQuick), tr(if online { S::LbQuickLine } else { S::LbOffline }), online, false);
             return;
         }
+        let invalid = self.asked.as_ref().zip(self.net.as_ref()).and_then(|(a, n)| a.answer(n.conn.as_ref())) == Some(tables::Answer::Invalid);
         let (text, warn) = match self.net.as_ref().map(|n| (n.conn.status(), n.conn.error())) {
-            Some((tables::Status::Failed, e)) if self.asked.is_none() => (super::tien_len::error_text(&e), true),
+            Some((tables::Status::Failed, e)) if self.asked.is_none() || invalid => (super::tien_len::error_text(&e), true),
             Some((tables::Status::Reconnecting, _)) => (tr(S::TlReconnecting), false),
             _ => (tr(S::TlConnecting), false),
         };
@@ -2501,6 +2502,27 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         g.update(0.02, &Input::default());
         assert_eq!(g.screen, Screen::Rooms);
         assert!(!conn.borrow().left, "the other game's seat is kept");
+    }
+
+    #[test]
+    fn a_code_that_is_no_room_code_says_so_and_leaves_the_other_game_alone() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn { code: Some("nope".into()), ..FakeConn::default() }));
+        conn.borrow_mut().inbox.push("t=state\ngame=tien_len\nphase=playing".into());
+        let mut g = Poker::new();
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.click(Action::Code);
+        for _ in 0..40 {
+            g.update(0.02, &Input::default());
+        }
+        assert_eq!(g.screen, Screen::Online, "the error stays up");
+        assert_eq!(conn.borrow().inbox.len(), 1, "the other game's message is not read");
+        g.click(Action::Back);
+        assert_eq!(g.screen, Screen::Rooms);
+        assert!(!conn.borrow().left, "Back leaves nothing: no join of Poker's began");
     }
 
     #[test]

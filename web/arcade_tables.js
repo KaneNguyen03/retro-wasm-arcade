@@ -28,8 +28,9 @@
 //                                        phone's share sheet, else copy it)
 //   arcade_tables_enter_code(lang)       ask for a room code, then join it
 //   arcade_tables_prompt() -> u32        code prompts closed so far (times
-//                                        2), plus 1 when the last one was
-//                                        answered rather than cancelled
+//                                        4), plus how the last one ended:
+//                                        0 cancelled, 1 a join began,
+//                                        2 not a room code
 //   arcade_tables_start_room(ptr, cap) -> u32
 //                                        the room code this page was opened
 //                                        with (?room=CODE), once; or a table
@@ -601,7 +602,8 @@
     var lang = flags & 1;
     var poker = (flags & 2) !== 0;
     var raw = window.prompt(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "");
-    prompted = ((prompted >> 1) + 1) * 2 + (raw === null ? 0 : 1);
+    var closed = ((prompted >> 2) + 1) * 4;
+    prompted = closed;
     if (raw === null) {
       return;
     }
@@ -613,9 +615,11 @@
       code = m[1];
     }
     if (!CODE_RE.test(code)) {
+      prompted = closed + 2;
       fail("unknown_room");
       return;
     }
+    prompted = closed + 1;
     join(3, (poker ? "poker:" : "") + code);
   }
 
