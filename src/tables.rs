@@ -90,10 +90,15 @@ impl Asked {
     }
 
     /// How the prompt ended, or `None` while it is still open or not yet
-    /// opened.
-    pub fn answer(&self, conn: &dyn Conn) -> Option<Answer> {
+    /// opened. `age`: seconds since asking. A page older than bridge 2
+    /// reports no prompts; after the settle time this answers `Joined`, so
+    /// the game reads the connection's status again, as before bridge 2.
+    pub fn answer(&self, conn: &dyn Conn, age: f32) -> Option<Answer> {
         let now = conn.prompt();
-        (now >> 2 != self.0 >> 2).then_some(match now & 3 {
+        if now >> 2 == self.0 >> 2 {
+            return (age > SETTLE).then_some(Answer::Joined);
+        }
+        Some(match now & 3 {
             1 => Answer::Joined,
             2 => Answer::Invalid,
             _ => Answer::Cancelled,
@@ -788,20 +793,21 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         let conn = Rc::new(RefCell::new(FakeConn { status: Some(Status::Joining), ..FakeConn::default() }));
         let mut c: Box<dyn Conn> = Box::new(conn.clone());
         let waiting = Asked(conn.borrow().prompts);
-        assert_eq!(waiting.answer(c.as_ref()), None, "no prompt closed yet");
+        assert_eq!(waiting.answer(c.as_ref(), 0.0), None, "no prompt closed yet");
+        assert_eq!(waiting.answer(c.as_ref(), SETTLE + 0.1), Some(Answer::Joined), "an older page: back to the connection's status");
         conn.borrow_mut().status = Some(Status::Connected);
-        assert_eq!(waiting.answer(c.as_ref()), None, "another table's progress is no answer");
+        assert_eq!(waiting.answer(c.as_ref(), 0.0), None, "another table's progress is no answer");
         let cancelled = Asked::new(c.as_mut(), true);
-        assert_eq!(cancelled.answer(c.as_ref()), Some(Answer::Cancelled));
+        assert_eq!(cancelled.answer(c.as_ref(), 0.0), Some(Answer::Cancelled));
         assert_eq!(conn.borrow().status, Some(Status::Connected), "asking and cancelling leave what was going on alone");
         assert!(!conn.borrow().left);
         conn.borrow_mut().code = Some("nope".into());
         let invalid = Asked::new(c.as_mut(), true);
-        assert_eq!(invalid.answer(c.as_ref()), Some(Answer::Invalid));
+        assert_eq!(invalid.answer(c.as_ref(), 0.0), Some(Answer::Invalid));
         assert_eq!((conn.borrow().status, conn.borrow().error.as_str()), (Some(Status::Connected), ""), "a bad code touches no one's connection");
         conn.borrow_mut().code = Some("ABCDEFGH".into());
         let answered = Asked::new(c.as_mut(), true);
-        assert_eq!(answered.answer(c.as_ref()), Some(Answer::Joined));
+        assert_eq!(answered.answer(c.as_ref(), 0.0), Some(Answer::Joined));
     }
 
     #[test]

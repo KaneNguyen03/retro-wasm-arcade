@@ -279,7 +279,7 @@ strings! {
     LbPkPractice => "Practice with bots", "Chơi thử với máy";
     LbPkPracticeLine => "5 bots · Blinds 10/20 · 1,000 chips", "5 máy · Mù 10/20 · 1.000 chip";
     LbQuick => "Quick table", "Vào bàn nhanh";
-    LbQuickLine => "Real players + bots · practice chips", "Người thật + máy · chip tập";
+    LbQuickLine => "Real players + bots", "Người thật + máy";
     LbFriends => "Play with friends", "Chơi với bạn bè";
     LbFriendsBody => "Make a private room, send the link to friends.", "Tạo phòng riêng, gửi link cho bạn bè.";
     LbFriendsBots => "Bots fill empty seats.", "Ghế trống có máy chơi thay.";

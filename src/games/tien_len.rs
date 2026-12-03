@@ -66,7 +66,6 @@ const ROOMS: [Room; 3] = [
 ];
 const ROOM_KEY: &str = "tl.room";
 
-
 fn saved_room(saved: i32, legacy: i32) -> usize {
     (if saved > 0 { saved - 1 } else { legacy }).clamp(0, ROOMS.len() as i32 - 1) as usize
 }
@@ -1881,6 +1880,9 @@ impl ArcadeGame for TienLen {
         if self.online.is_none() && self.phase == Phase::Rooms {
             self.picker().register(out, &["room0", "room1", "room2"], online::available());
         }
+        if let Some(back) = self.online_back_target() {
+            out.push(("back", back));
+        }
         let y = match (self.online.is_some(), self.phase) {
             (true, _) => self.online_status_y(),
             (false, Phase::Rooms) => self.picker().status_y(),
@@ -2655,7 +2657,6 @@ mod tests {
         step(&mut g, &Input { pointer: p.tiles()[1].center(), ..Input::default() });
         assert_eq!(g.phase, Phase::Rooms);
     }
-
 
     #[test]
     fn the_last_room_is_marked_from_the_saved_key_and_after_a_deal() {

@@ -1628,7 +1628,7 @@ impl ArcadeGame for Poker {
         self.size()
     }
     fn reset(&mut self) {
-        if let Some(n) = &mut self.net {
+        if let Some(n) = self.net.as_mut().filter(|_| self.asked.is_none()) {
             n.conn.leave();
         }
         let p = self.portrait;
@@ -1693,7 +1693,7 @@ impl ArcadeGame for Poker {
         if self.screen == Screen::Online {
             let age = self.clock - self.online_at;
             let answer = match (&self.asked, &self.net) {
-                (Some(a), Some(n)) => a.answer(n.conn.as_ref()),
+                (Some(a), Some(n)) => a.answer(n.conn.as_ref(), age),
                 _ => None,
             };
             if answer == Some(tables::Answer::Joined) || answer == Some(tables::Answer::Cancelled) {
@@ -1961,7 +1961,8 @@ impl Poker {
             p.action(pal, 1, tr(S::LbQuick), tr(if online { S::LbQuickLine } else { S::LbOffline }), online, false);
             return;
         }
-        let invalid = self.asked.as_ref().zip(self.net.as_ref()).and_then(|(a, n)| a.answer(n.conn.as_ref())) == Some(tables::Answer::Invalid);
+        let age = self.clock - self.online_at;
+        let invalid = self.asked.as_ref().zip(self.net.as_ref()).and_then(|(a, n)| a.answer(n.conn.as_ref(), age)) == Some(tables::Answer::Invalid);
         let (text, warn) = match self.net.as_ref().map(|n| (n.conn.status(), n.conn.error())) {
             _ if invalid => (super::tien_len::error_text("unknown_room"), true),
             Some((tables::Status::Failed, e)) if self.asked.is_none() => (super::tien_len::error_text(&e), true),
@@ -2525,6 +2526,23 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         g.click(Action::Back);
         assert_eq!(g.screen, Screen::Rooms);
         assert!(!conn.borrow().left, "Back leaves nothing: no join of Poker's began");
+    }
+
+    #[test]
+    fn coming_back_after_a_bad_code_leaves_the_other_games_table_alone() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn { code: Some("nope".into()), status: Some(tables::Status::Connected), ..FakeConn::default() }));
+        let mut g = Poker::new();
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.click(Action::Code);
+        for _ in 0..10 {
+            g.update(0.02, &Input::default());
+        }
+        g.reset();
+        assert!(!conn.borrow().left, "Poker never joined anything");
     }
 
     #[test]

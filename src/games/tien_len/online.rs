@@ -748,7 +748,7 @@ impl TienLen {
             o.rules_sent = None;
             o.auto_sent = None;
         }
-        match o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref())) {
+        match o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref(), o.age)) {
             Some(tables::Answer::Joined) => o.asked = None,
             Some(tables::Answer::Cancelled) => {
                 self.online_back(false);
@@ -1416,6 +1416,11 @@ impl TienLen {
     }
 
     /// Baseline of the line the current online screen writes its status on.
+    pub(super) fn online_back_target(&self) -> Option<Rect> {
+        let o = self.online.as_ref()?;
+        matches!(o.screen, Screen::Joining | Screen::Error(_)).then(|| lay(self.portrait).back)
+    }
+
     pub(super) fn online_status_y(&self) -> f32 {
         let waiting = |o: &Online| o.view.as_ref().is_some_and(|v| v.phase == TPhase::Waiting);
         match self.online.as_ref() {
@@ -1702,6 +1707,9 @@ mod tests {
         g.enter_online_with(Box::new(conn.clone()), true);
         frames(&mut g, 20);
         assert_eq!(g.online.as_ref().map(|o| o.screen.clone()), Some(Screen::Error("unknown_room".into())), "not a room code: the error is shown");
+        let mut out = Vec::new();
+        g.targets(&mut out);
+        assert!(out.iter().any(|t| t.0 == "back"), "its Back is a target");
         assert_eq!(conn.borrow().error, "", "from the prompt's answer, not the shared connection");
         assert_eq!(conn.borrow().inbox.len(), 1, "and the queue is not read");
         g.online_back(false);
