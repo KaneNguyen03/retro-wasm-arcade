@@ -1963,7 +1963,8 @@ impl Poker {
         }
         let invalid = self.asked.as_ref().zip(self.net.as_ref()).and_then(|(a, n)| a.answer(n.conn.as_ref())) == Some(tables::Answer::Invalid);
         let (text, warn) = match self.net.as_ref().map(|n| (n.conn.status(), n.conn.error())) {
-            Some((tables::Status::Failed, e)) if self.asked.is_none() || invalid => (super::tien_len::error_text(&e), true),
+            _ if invalid => (super::tien_len::error_text("unknown_room"), true),
+            Some((tables::Status::Failed, e)) if self.asked.is_none() => (super::tien_len::error_text(&e), true),
             Some((tables::Status::Reconnecting, _)) => (tr(S::TlReconnecting), false),
             _ => (tr(S::TlConnecting), false),
         };
@@ -2520,6 +2521,7 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         }
         assert_eq!(g.screen, Screen::Online, "the error stays up");
         assert_eq!(conn.borrow().inbox.len(), 1, "the other game's message is not read");
+        assert_eq!((conn.borrow().status, conn.borrow().error.as_str()), (None, ""), "nor its connection's state");
         g.click(Action::Back);
         assert_eq!(g.screen, Screen::Rooms);
         assert!(!conn.borrow().left, "Back leaves nothing: no join of Poker's began");

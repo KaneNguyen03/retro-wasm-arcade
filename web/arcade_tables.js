@@ -616,7 +616,6 @@
     }
     if (!CODE_RE.test(code)) {
       prompted = closed + 2;
-      fail("unknown_room");
       return;
     }
     prompted = closed + 1;

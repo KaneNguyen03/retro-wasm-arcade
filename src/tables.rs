@@ -77,7 +77,7 @@ pub enum Answer {
     Cancelled,
     /// A code: the page began joining its room (and cleared its queue).
     Joined,
-    /// Not a room code: nothing was started; the page's error says so.
+    /// Not a room code: nothing was started, and the connection is as it was.
     Invalid,
 }
 
@@ -760,11 +760,7 @@ pub mod fake {
                     c.joins.push((Join::Code, format!("{}{code}", if poker { "poker:" } else { "" })));
                     c.status = Some(Status::Joining);
                 }
-                Some(_) => {
-                    c.prompts = closed + 2;
-                    c.status = Some(Status::Failed);
-                    c.error = "unknown_room".into();
-                }
+                Some(_) => c.prompts = closed + 2,
                 None => {}
             }
         }
@@ -802,6 +798,7 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         conn.borrow_mut().code = Some("nope".into());
         let invalid = Asked::new(c.as_mut(), true);
         assert_eq!(invalid.answer(c.as_ref()), Some(Answer::Invalid));
+        assert_eq!((conn.borrow().status, conn.borrow().error.as_str()), (Some(Status::Connected), ""), "a bad code touches no one's connection");
         conn.borrow_mut().code = Some("ABCDEFGH".into());
         let answered = Asked::new(c.as_mut(), true);
         assert_eq!(answered.answer(c.as_ref()), Some(Answer::Joined));

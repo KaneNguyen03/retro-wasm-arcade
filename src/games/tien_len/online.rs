@@ -751,12 +751,10 @@ impl TienLen {
         match o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref())) {
             Some(tables::Answer::Joined) => o.asked = None,
             Some(tables::Answer::Cancelled) => {
-                self.online = None;
-                self.phase = Phase::Rooms;
-                self.phase_age = 0.0;
+                self.online_back(false);
                 return;
             }
-            Some(tables::Answer::Invalid) => o.screen = Screen::Error(o.conn.error()),
+            Some(tables::Answer::Invalid) => o.screen = Screen::Error("unknown_room".into()),
             None => {}
         }
         if o.asked.is_none() && matches!(o.screen, Screen::Joining | Screen::Table) && status == CStatus::Failed {
@@ -783,7 +781,7 @@ impl TienLen {
                     o.join(Join::Create, room);
                     sound::play(Sfx::Select);
                 } else if hit(l.code) {
-                    o.conn.enter_code(false);
+                    o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
                     o.screen = Screen::Joining;
                     o.age = 0.0;
                 } else if hit(l.back) {
@@ -1703,7 +1701,8 @@ mod tests {
         conn.borrow_mut().code = Some("nope".into());
         g.enter_online_with(Box::new(conn.clone()), true);
         frames(&mut g, 20);
-        assert!(matches!(g.online.as_ref().map(|o| o.screen.clone()), Some(Screen::Error(_))), "not a room code: the error is shown");
+        assert_eq!(g.online.as_ref().map(|o| o.screen.clone()), Some(Screen::Error("unknown_room".into())), "not a room code: the error is shown");
+        assert_eq!(conn.borrow().error, "", "from the prompt's answer, not the shared connection");
         assert_eq!(conn.borrow().inbox.len(), 1, "and the queue is not read");
         g.online_back(false);
         assert!(g.online.is_none() && !conn.borrow().left);
