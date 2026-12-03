@@ -162,7 +162,7 @@ describe("evictions and hibernation", () => {
     try {
       Date.now = () => real() + 12_000;
       expect(await runDurableObjectAlarm(stubOf(p.table))).toBe(true);
-      await settle(60);
+      await inside(p.table, (t: Inner) => t.queue);
       if (held.length === 0) await p.act();
       expect(held.length).toBe(1);
       const runAt = await inside(p.table, (t: Inner) => t.runAt);
@@ -170,7 +170,6 @@ describe("evictions and hibernation", () => {
         late();
         await t.queue;
       });
-      await settle(60);
       expect(held.length).toBe(1);
       expect(await inside(p.table, (t: Inner) => ({ at: t.runAt, pending: t.runPending() }))).toEqual({ at: runAt, pending: true });
     } finally {

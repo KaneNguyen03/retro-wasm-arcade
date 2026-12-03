@@ -147,27 +147,30 @@ move a lot cost more (each move of a person is a save), so:
 - **An alarm already set for earlier is kept** (`schedule`): it runs, finds
   nothing due and sets the next. While players move quickly this saves the
   alarm write per move (Tiến lên 66 -> 59 writes a hand, Poker 31 -> 21).
-- **A run of bot moves keeps the pending alarm** (`tick`, `schedule`): a
-  bot moves within a second, so its move comes from a short timer (`later`),
-  not from an alarm (a write and a request each). The run starts by timer
-  from the move before it (a person's, the deal's, an alarm's), one run at a
-  time (`runPending`), and saves when it starts (the move before it must
-  survive an eviction) and every `CHAIN_MOVES` (6) bot moves. The event
-  queue is free meanwhile: reactions, leaving and a player's own move are
-  handled at once, and the run waits for nothing else (not the lobby). A
-  seat of a player (away, offline or auto-finishing) ends the run, so their
-  own move is never kept waiting. The alarm already pending is the run's
-  fallback should the object be evicted: it is kept while it fires no later
-  than `RUN_FALLBACK_MS` (10.4 s: `CHAIN_MOVES` bot pauses and `FALLBACK_MS`)
-  after the next bot move is due, worked out again at every bot move, and
-  never past the hand's 20-minute limit. Otherwise, or after it ran, it goes
-  to that fallback time, not to the next bot move, so an alarm that ran
-  early does not start a chain of alarms. An eviction in the middle of a run
-  stalls the table at most about 11 s, as before. An alarm that runs while a run is under way counts as
-  early for the safety net below. On a simulated real clock, one player and
-  three bots at Tiến lên went from 83 writes a hand (68 to 98) and 19 alarm
-  runs to 49 (41 to 56) and 5, so no such hand is metered as two; Poker at
-  six seats from 25 to 15 writes and from 5 alarm runs to 1.
+- **A run of bot moves keeps the pending alarm** (`tick`, `schedule`): a bot
+  moves within a second, so its move comes from a short timer (`later`), not
+  from an alarm (a write and a request each). The run starts by timer from the
+  move before it (a person's, the deal's, an alarm's), one run at a time
+  (`runPending`), and saves when it starts (the move before it must survive an
+  eviction) and every `CHAIN_MOVES` (6) bot moves. The event queue is free
+  meanwhile: reactions, leaving and a player's own move are handled at once.
+  Between its bot moves a run waits for nothing else; when it starts (as a
+  commit does) it saves, sets its alarm, and then tells the lobby if the seats
+  changed (a bot-first deal), so the lobby is never told of seats the table
+  has not saved. A seat of a player (away, offline or auto-finishing) ends the
+  run, so their own move is never kept waiting. The alarm already pending is
+  the run's fallback should the object be evicted: it is kept while it fires
+  no later than `RUN_FALLBACK_MS` (10.4 s: `CHAIN_MOVES` bot pauses and
+  `FALLBACK_MS`) after the next bot move is due, worked out again at every bot
+  move, and never past the hand's 20-minute limit. Otherwise, or after it ran,
+  it goes to that fallback time, not to the next bot move, so an alarm that
+  ran early does not start a chain of alarms. An eviction in the middle of a
+  run stalls the table at most about 11 s, as before. An alarm that runs while
+  a run is under way counts as early for the safety net below. On a simulated
+  real clock, one player and three bots at Tiến lên went from 83 writes a hand
+  (68 to 98) and 19 alarm runs to 49 (41 to 56) and 5, so no such hand is
+  metered as two; Poker at six seats from 25 to 15 writes and from 5 alarm
+  runs to 1.
 - **Metering:** each hand counts its writes (`HandState.writes`) and the keys
   it was counted under at the deal (`HandState.keys`). At its end (or abort) a
   hand that cost more than 80 writes is charged `ceil(writes / 80) - 1` more

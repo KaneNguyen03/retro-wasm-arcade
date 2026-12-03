@@ -1102,11 +1102,10 @@ export class CardTable extends DurableObject<Env> {
         const due = this.dueAt(turn);
         if (now < due) {
           if (s.seats[turn].kind === "bot" && !this.runPending()) {
-            if (chain % CHAIN_MOVES === 0) {
-              await this.report();
-              await this.save();
-            }
+            const start = chain % CHAIN_MOVES === 0;
+            if (start) await this.save();
             await this.schedule(true);
+            if (start) await this.report();
             this.broadcast();
             const runAt = Date.now() + (due - now);
             this.runAt = runAt;
