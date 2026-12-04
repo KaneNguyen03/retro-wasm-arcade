@@ -3,7 +3,7 @@
 const path = require("path");
 const { pathToFileURL } = require("url");
 
-const ON = process.env.WIRE === "record";
+let on = process.env.WIRE === "record";
 const REPO = path.resolve(__dirname, "../../..");
 const OUT = path.join(REPO, "harness-out", "wire", "harness");
 const recordings = [];
@@ -53,9 +53,10 @@ function record(page, api) {
 
 /** With WIRE=record: every page opened from now on records what it says to the server at `api`. */
 function watch(browser, api) {
-  if (!ON) return browser;
+  if (!on) return browser;
   if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(api)) {
     console.error("wire: not recording: WIRE=record records only against a server on 127.0.0.1 or localhost");
+    on = false;
     return browser;
   }
   const newContext = browser.newContext.bind(browser);
@@ -69,14 +70,14 @@ function watch(browser, api) {
 
 /** Pages opened from now on belong to the recording `name`. */
 function scenario(name) {
-  if (!ON) return;
+  if (!on) return;
   current = { name, lines: [], step: 0, pages: 0, sockets: 0, pending: [] };
   recordings.push(current);
 }
 
 /** Writes the recordings to harness-out/wire/harness/<name>.jsonl (not goldens: docs/backend.md, "Wire fixtures"). */
 async function save() {
-  if (!ON) return;
+  if (!on) return;
   const { writeWire } = await import(pathToFileURL(path.join(REPO, "server", "test", "wire-fixtures.mjs")).href);
   let written = 0;
   for (const rec of recordings) {

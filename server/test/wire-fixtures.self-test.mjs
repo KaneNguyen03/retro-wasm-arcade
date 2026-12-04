@@ -51,6 +51,26 @@ test("ids and tickets are replaced wherever they appear, whatever their letters 
   }
 });
 
+test("a whole id or ticket is replaced before any rule can match a part of it", () => {
+  const values = {
+    id: "abcdefghijklr-ABCDEFGH",
+    run: "xyzr-ABCD2345-qrstuvwr-ZZZZZZZZ".slice(0, 22),
+    socket: "abcdefghABCD-EFGH-JKMN-PQRS-TVWX",
+    table: "xxxxxxxxxxxp-beginner-ABCDEFGHIJ",
+  };
+  const out = text([
+    { dir: "res", step: 1, route: "POST /v1/accounts", status: 201, payload: JSON.stringify({ id: values.id }) },
+    { dir: "res", step: 2, route: "POST /v1/runs", status: 201, payload: JSON.stringify({ ticket: values.run }) },
+    { dir: "res", step: 3, route: "POST /v1/tables/quick", status: 200, payload: JSON.stringify({ ticket: values.socket }) },
+    { dir: "open", step: 4, sock: 1, route: `GET /v1/tables/x/socket?ticket=${values.table}`, status: 101 },
+  ]);
+  assert.match(out, /"id":"<id:1>"/);
+  assert.match(out, /"ticket":"<ticket:1>"/);
+  assert.match(out, /"ticket":"<ticket:2>"/);
+  assert.match(out, /\?ticket=<ticket:3>"/);
+  assert.deepEqual(wireProblems(out), []);
+});
+
 test("the scan catches every kind of value that must not be published, planted in a golden, and names only its kind", () => {
   const [live] = liveHosts();
   const probes = {

@@ -11,13 +11,13 @@ const QUOTE = String.raw`\\?"`;
 const field = (...keys) => `${QUOTE}(?:${keys.join("|")})${QUOTE}:${QUOTE}`;
 const SITE = { kind: "site", re: /https?:\/\/(?!localhost[:/\\"]|127\.0\.0\.1[:/\\"])[^/"\\\s?#]+/g };
 const RULES = [
+  { kind: "id", re: new RegExp(`(?<=${field("id")})[${B64}]+(?=${QUOTE})`, "g") },
+  { kind: "ticket", re: new RegExp(`(?<=${field("ticket")}|/runs/|[?&]ticket=)[${B64}]+(?=${QUOTE}|/finish|[&"\\\\]|$)`, "gm") },
   { kind: "key", re: /nak_[A-Za-z0-9_-]{43}/g },
   { kind: "jwt", re: /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g },
   { kind: "recovery", re: /(?<![0-9A-Z])[0-9A-Z]{4}(?:-[0-9A-Z]{4}){4}(?![0-9A-Z])/g, typed: typedCode },
   { kind: "table", re: new RegExp(`(?<=[ph]-(?:beginner|standard|masters)-)[${B64}]{10}(?![${B64}])`, "g") },
   { kind: "room", re: new RegExp(`(?<=r-|[?&](?:room|code)=|/rooms/|${field("code")})[0-9A-Z]{8}(?![${B64}])`, "g"), typed: (code) => new RegExp(`(?<=/rooms/)${code.toLowerCase()}(?![${B64}])`, "g") },
-  { kind: "id", re: new RegExp(`(?<=${field("id")})[${B64}]+(?=${QUOTE})`, "g") },
-  { kind: "ticket", re: new RegExp(`(?<=${field("ticket")}|/runs/|[?&]ticket=)[${B64}]+(?=${QUOTE}|/finish|[&"\\\\]|$)`, "gm") },
   { kind: "hash", re: /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g },
 ];
 
