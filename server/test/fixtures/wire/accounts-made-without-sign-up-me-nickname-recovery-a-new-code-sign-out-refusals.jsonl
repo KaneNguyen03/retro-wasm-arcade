@@ -1,5 +1,5 @@
 {"scenario":"accounts > made without sign-up; me, nickname, recovery, a new code, sign-out; refusals"}
-{"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step"}
+{"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step","shareBase":"https://share.test/?room="}
 {"dir":"req","step":2,"route":"GET /v1/health","at":0,"ip":"<ip:1>","auth":null,"origin":null,"payload":null}
 {"dir":"res","step":2,"route":"GET /v1/health","status":200,"frame":{"ok":true}}
 {"dir":"req","step":3,"route":"POST /v1/accounts","at":0,"ip":"<ip:2>","auth":null,"origin":null,"payload":null}

@@ -82,7 +82,7 @@ async function save() {
   for (const rec of recordings) {
     await Promise.all(rec.pending);
     try {
-      writeWire(path.join(OUT, `${rec.name}.jsonl`), rec.name, rec.lines, { clock: true });
+      writeWire(path.join(OUT, `${rec.name}.jsonl`), rec.name, rec.lines, { sample: true });
       written += 1;
     } catch (e) {
       console.error(e.message);

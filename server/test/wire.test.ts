@@ -2,29 +2,36 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, RULES } from "../src/tables/rules";
-import { call, DAY, newAccount, NOW } from "./helpers";
+import { call, newAccount, NOW } from "./helpers";
 import { advance, inside, Msg, plainDeals, Player, privateRoom, settle, skew } from "./tables-helpers";
 import { wireControl } from "./wire";
 
-const HOLD = 3650 * DAY;
+const SHARE_BASE = "https://share.test/?room=";
 const realNow = Date.now;
 let release = () => {};
 beforeAll(async () => {
+  env.SHARE_BASE = SHARE_BASE;
   const proto = await runInDurableObject(env.LOBBY.get(env.LOBBY.idFromName("wire")), (_l, state) => Object.getPrototypeOf(state.storage));
-  const { setAlarm, getAlarm } = proto;
-  proto.setAlarm = function (at: number | Date, options?: unknown) {
-    return setAlarm.call(this, Number(at) + HOLD, options);
+  const { setAlarm, getAlarm, deleteAlarm } = proto;
+  const held = new WeakMap<object, number>();
+  proto.setAlarm = async function (at: number | Date) {
+    held.set(this, Number(at));
   };
-  proto.getAlarm = async function (options?: unknown) {
-    const at = await getAlarm.call(this, options);
-    return at === null ? null : at - HOLD;
+  proto.getAlarm = async function () {
+    return held.get(this) ?? null;
   };
-  release = () => Object.assign(proto, { setAlarm, getAlarm });
+  proto.deleteAlarm = async function () {
+    held.delete(this);
+  };
+  release = () => {
+    Object.assign(proto, { setAlarm, getAlarm, deleteAlarm });
+    delete env.SHARE_BASE;
+  };
 });
 afterAll(() => release());
 beforeEach(() => {
   Date.now = () => NOW;
-  wireControl({ clock: NOW, alarms: "run only by a step" });
+  wireControl({ clock: NOW, alarms: "run only by a step", shareBase: SHARE_BASE });
 });
 afterEach(() => {
   Date.now = realNow;

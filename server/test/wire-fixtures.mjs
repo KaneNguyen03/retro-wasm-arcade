@@ -7,30 +7,31 @@ export const WIRE_DIR = path.join(HERE, "fixtures", "wire");
 export const WIRE_OUT = path.join(HERE, "..", "..", "harness-out", "wire");
 
 const B64 = "A-Za-z0-9_-";
-const token = (n) => new RegExp(`(?<![${B64}])[${B64}]{${n}}(?![${B64}])`, "g");
-const mixedCase = (m) => /[A-Z]/.test(m) && /[a-z]/.test(m);
+const QUOTE = String.raw`\\?"`;
+const field = (...keys) => `${QUOTE}(?:${keys.join("|")})${QUOTE}:${QUOTE}`;
+const SITE = { kind: "site", re: /https?:\/\/(?!localhost[:/\\"]|127\.0\.0\.1[:/\\"])[^/"\\\s?#]+/g };
 const RULES = [
   { kind: "key", re: /nak_[A-Za-z0-9_-]{43}/g },
   { kind: "jwt", re: /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g },
   { kind: "recovery", re: /(?<![0-9A-Z])[0-9A-Z]{4}(?:-[0-9A-Z]{4}){4}(?![0-9A-Z])/g, typed: typedCode },
   { kind: "table", re: new RegExp(`(?<=[ph]-(?:beginner|standard|masters)-)[${B64}]{10}(?![${B64}])`, "g") },
-  { kind: "room", re: new RegExp(`(?<=r-|room=|/rooms/|"code\\\\?":\\\\?")[0-9A-Z]{8}(?![${B64}])`, "g"), typed: (code) => new RegExp(`(?<=/rooms/)${code.toLowerCase()}(?![${B64}])`, "g") },
-  { kind: "id", re: token(22), only: mixedCase },
-  { kind: "token", re: token(32), only: mixedCase },
+  { kind: "room", re: new RegExp(`(?<=r-|[?&](?:room|code)=|/rooms/|${field("code")})[0-9A-Z]{8}(?![${B64}])`, "g"), typed: (code) => new RegExp(`(?<=/rooms/)${code.toLowerCase()}(?![${B64}])`, "g") },
+  { kind: "id", re: new RegExp(`(?<=${field("id")})[${B64}]+(?=${QUOTE})`, "g") },
+  { kind: "ticket", re: new RegExp(`(?<=${field("ticket")}|/runs/|[?&]ticket=)[${B64}]+(?=${QUOTE}|/finish|[&"\\\\]|$)`, "gm") },
   { kind: "hash", re: /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g },
-  { kind: "site", re: /https?:\/\/(?!localhost[:/\\"]|127\.0\.0\.1[:/\\"])[^/"\\\s?#]+/g },
 ];
 
 /**
  * One recording as JSON lines: a header; what the client side did, in order
  * (`step`); then what the server sent on each socket, in order, socket after
  * socket. A body or frame is `frame` when it is JSON that gives back the
- * same bytes, `payload` (the text as sent) otherwise; values made at random
- * or naming a real host become numbered placeholders in order of first use.
- * `clock`: readings of a table clock that runs in real time become "<ms>"
- * (for a recording that is not a golden). See docs/backend.md, "Wire fixtures".
+ * same bytes, `payload` (the text as sent) otherwise; values made at random,
+ * found by where they appear, become numbered placeholders in order of first use.
+ * `sample` (a recording that is not a golden): readings of a table clock that
+ * runs in real time become "<ms>", and any origin but loopback `<site:N>`.
+ * See docs/backend.md, "Wire fixtures".
  */
-export function wireText(scenario, lines, { clock = false } = {}) {
+export function wireText(scenario, lines, { sample = false } = {}) {
   const ips = new Map();
   const server = (l) => (l.step === undefined ? 1 : 0);
   const ordered = lines.map((l, i) => [l, i]).sort(([a, i], [b, j]) => server(a) - server(b) || (a.page ?? 0) - (b.page ?? 0) || server(a) * ((a.sock ?? 0) - (b.sock ?? 0)) || i - j);
@@ -38,10 +39,10 @@ export function wireText(scenario, lines, { clock = false } = {}) {
     .map((l) => {
       if (typeof l.ip === "string") l = { ...l, ip: ips.get(l.ip) ?? ips.set(l.ip, `<ip:${ips.size + 1}>`).get(l.ip) };
       const line = JSON.stringify(exact(l));
-      return clock && l.dir === "down" ? line.replace(/"(startsIn|turnLeft|at)":\d+/g, '"$1":"<ms>"') : line;
+      return sample && l.dir === "down" ? line.replace(/"(startsIn|turnLeft|at)":\d+/g, '"$1":"<ms>"') : line;
     })
     .join("\n");
-  for (const { kind, re, only, typed } of RULES) {
+  for (const { kind, re, only, typed } of sample ? [...RULES, SITE] : RULES) {
     const seen = new Map();
     text = text.replace(re, (m) => (only && !only(m) ? m : (seen.get(m) ?? seen.set(m, `<${kind}:${seen.size + 1}>`).get(m))));
     if (typed) for (const [value, p] of seen) text = text.replace(typed(value), `${p.slice(0, -1)}:typed>`);
@@ -66,28 +67,40 @@ function typedCode(code) {
   return new RegExp(`(?<![0-9A-Za-z])${[...code.replace(/-/g, "")].map(char).join("[\\s-]*")}(?![0-9A-Za-z])`, "g");
 }
 
-function liveHosts() {
-  const root = path.join(HERE, "..");
-  const text = ["wrangler.toml", "src/tables/config.ts"].map((f) => fs.readFileSync(path.join(root, f), "utf8")).join("\n");
+/** The live site and API hosts (and their parent domains), from the files that configure them. */
+let hostsCache = null;
+export function liveHosts() {
+  if (hostsCache) return hostsCache;
+  const root = path.join(HERE, "..", "..");
+  const files = ["server/wrangler.toml", "server/src/tables/config.ts", "web/arcade_net.js"];
   const hosts = new Set();
-  for (const [, host] of text.matchAll(/https:\/\/([a-z0-9.-]+\.[a-z]+)/g)) {
-    hosts.add(host);
-    const labels = host.split(".");
-    if (labels.length > 2) hosts.add(labels.slice(1).join("."));
+  for (const f of files) {
+    for (const [, host] of fs.readFileSync(path.join(root, f), "utf8").matchAll(/https:\/\/([a-z0-9.-]+\.[a-z]+)/g)) {
+      hosts.add(host);
+      const labels = host.split(".");
+      if (labels.length > 2) hosts.add(labels.slice(1).join("."));
+    }
   }
-  return [...hosts];
+  hostsCache = [...hosts];
+  return hostsCache;
 }
 
+const TEST_HOST = String.raw`(?:localhost|127\.0\.0\.1|[a-z0-9.-]*\.(?:test|example|invalid)|(?:www\.)?example\.(?:com|net|org))(?=[:/"?#\\]|$)`;
 const SCAN = [
   ["a device key", /nak_/],
   ["a JSON Web Token", /eyJ[A-Za-z0-9_-]{8,}/],
   ["a recovery code", /(?<![0-9A-Za-z])([0-9A-Z]{4}(-[0-9A-Z]{4}){4}|(?=[a-z ]*[0-9])[0-9a-z]{4}( [0-9a-z]{4}){4})(?![0-9A-Za-z])/],
   ["a table id", new RegExp(`[ph]-(beginner|standard|masters)-[${B64}]{10}`)],
-  ["a room code", /(r-|room=|\/rooms\/|"code":")[0-9A-Za-z]{8}(?![<A-Za-z0-9])/],
-  ["a random-looking token", /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{16,}/],
-  ["a hex digest or account id", /(?<![0-9a-f])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{32,}(?![0-9a-f])/],
+  ["a room code", /(r-|[?&](room|code)=|\/rooms\/|"code":")[0-9A-Za-z]{8}(?![<A-Za-z0-9])/],
+  ["an account id or ticket", /"(id|ticket)":"(?!<)|\/runs\/(?!<)|[?&]ticket=(?!<)/],
+  ["a random-looking token", { test: (line) => [...line.matchAll(/(?<![A-Za-z0-9_+/=-])[A-Za-z0-9_+/=-]{16,}/g)].some(([t]) => /[a-z]/.test(t) && /[A-Z]/.test(t) && !/^[a-z]+(?:[A-Z][a-z]+)*$|^(?:[A-Z][a-z]+)+$/.test(t)) }],
+  ["a hex digest", /(?<![0-9a-f])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{32,}(?![0-9a-f])/i],
+  ["a UUID", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i],
+  ["an email address", /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/],
+  ["a long number (a Google account id)", /"\d{15,}"|(?<![\d.])\d{17,}/],
   ["an address", /(?<![\d.])(?!127\.)\d{1,3}(\.\d{1,3}){3}(?![\d.])|[0-9a-f]{1,4}(:[0-9a-f]{0,4}){3,7}/i],
-  ["a host other than loopback", /https?:\/\/(?!localhost[:/"]|127\.0\.0\.1[:/"])[^<]/],
+  ["a host other than loopback or a test name", new RegExp(String.raw`[a-z][a-z0-9+.-]*://(?!${TEST_HOST})[^<\s]`, "i")],
+  ["a Cloudflare host", /[a-z0-9-]+\.(workers|pages)\.dev/i],
 ];
 
 /**
@@ -129,7 +142,7 @@ export async function wireFixtures(request) {
   const [file, slug] = name.split("/");
   try {
     if (file !== "wire") {
-      if (process.env.WIRE === "all") writeWire(path.join(WIRE_OUT, "tests", file, `${slug}.jsonl`), scenario, lines, { clock: true });
+      if (process.env.WIRE === "all") writeWire(path.join(WIRE_OUT, "tests", file, `${slug}.jsonl`), scenario, lines, { sample: true });
       return new Response("not a golden");
     }
     const golden = path.join(WIRE_DIR, `${slug}.jsonl`);

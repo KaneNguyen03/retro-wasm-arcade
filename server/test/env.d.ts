@@ -9,6 +9,7 @@ declare global {
       ALLOWED_ORIGINS?: string;
       GOOGLE_CLIENT_ID?: string;
       ALLOW_LOCALHOST?: string;
+      SHARE_BASE?: string;
       TABLES: DurableObjectNamespace<import("../src/tables/table").CardTable>;
       LOBBY: DurableObjectNamespace<import("../src/tables/lobby").TableLobby>;
       TEST_MIGRATIONS: D1Migration[];

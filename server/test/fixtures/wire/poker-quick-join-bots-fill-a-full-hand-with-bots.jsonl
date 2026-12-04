@@ -1,10 +1,10 @@
 {"scenario":"poker > quick join, bots fill, a full hand with bots"}
-{"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step"}
+{"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step","shareBase":"https://share.test/?room="}
 {"dir":"req","step":2,"route":"POST /v1/accounts","at":0,"ip":"<ip:1>","auth":null,"origin":null,"payload":null}
 {"dir":"res","step":2,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:1>","key":"<key:1>","recovery":"<recovery:1>","nickname":""}}
 {"dir":"req","step":3,"route":"POST /v1/tables/quick","at":0,"ip":"<ip:2>","auth":"<key:1>","origin":null,"frame":{"room":"standard","game":"poker"}}
-{"dir":"res","step":3,"route":"POST /v1/tables/quick","status":200,"frame":{"table":"h-standard-<table:1>","ticket":"<token:1>","game":"poker","seat":0,"waiting":-1,"code":null,"link":null,"socket":"/v1/tables/h-standard-<table:1>/socket"}}
-{"dir":"open","step":4,"sock":1,"route":"GET /v1/tables/h-standard-<table:1>/socket?ticket=<token:1>","status":101}
+{"dir":"res","step":3,"route":"POST /v1/tables/quick","status":200,"frame":{"table":"h-standard-<table:1>","ticket":"<ticket:1>","game":"poker","seat":0,"waiting":-1,"code":null,"link":null,"socket":"/v1/tables/h-standard-<table:1>/socket"}}
+{"dir":"open","step":4,"sock":1,"route":"GET /v1/tables/h-standard-<table:1>/socket?ticket=<ticket:1>","status":101}
 {"dir":"control","step":5,"table":"h-standard-<table:1>","deals":"plain"}
 {"dir":"control","step":6,"table":"h-standard-<table:1>","skew":8001,"alarm":true}
 {"dir":"control","step":7,"table":"h-standard-<table:1>","skew":1000}

@@ -6,7 +6,8 @@ let tape: { lines: Line[]; step: number; sockets: number } | null = null;
 
 function payload(data: unknown): unknown {
   if (typeof data === "string") return data;
-  return { binary: Array.from(data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array((data as ArrayBufferView).buffer)) };
+  const view = data as ArrayBufferView;
+  return { binary: Array.from(data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(view.buffer, view.byteOffset, view.byteLength)) };
 }
 
 /** Starts a recording: every call, socket and test step until `endWire`. */
