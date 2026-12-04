@@ -177,7 +177,10 @@ move a lot cost more (each move of a person is a save), so:
   it was counted under at the deal (`HandState.keys`). At its end (or abort) a
   hand that cost more than 80 writes is charged `ceil(writes / 80) - 1` more
   hands on every one of those counters (`chargeWrites`), so the caps keep the
-  free plan's 100,000 writes a day true whatever the players do. This also
+  free plan's 100,000 writes a day true whatever the players do. The charge
+  waits in the table's state (`TableState.charges`) and goes with its next
+  bill, in the same D1 batch; a bill that fails keeps it for the next one,
+  and the save after a bill that went records it as sent. This also
   covers four people at a Tiến lên table (up to about 200 moves a hand, the
   review's L2), which before was counted as one hand.
 - **All tables together count every write, on Cloudflare's day:** the free

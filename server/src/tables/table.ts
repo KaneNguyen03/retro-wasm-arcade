@@ -165,6 +165,8 @@ export interface TableState {
   unbilled?: Record<string, number>;
   /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
   release?: string[];
+  /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), to add with the next bill. */
+  charges?: { keys: string[]; hands: number; day: number }[];
 }
 
 /** Players the session scoreboard keeps (those seated now first). */
@@ -388,16 +390,17 @@ export class CardTable extends DurableObject<Env> {
     s.unbilled = { ...s.unbilled, [day]: (s.unbilled?.[day] ?? 0) + n };
   }
 
-  private billing(): { statements: D1PreparedStatement[]; due: boolean; done: (results: D1Result[]) => void } {
+  private billing(): { statements: D1PreparedStatement[]; done: (results: D1Result[]) => void } {
     const s = this.state;
     const bills = Object.entries(s?.unbilled ?? {}).filter(([, n]) => n > 0);
     const releases = [...(s?.release ?? [])];
+    const charges = [...(s?.charges ?? [])];
     return {
       statements: [
         ...bills.map(([day, n]) => this.env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes RETURNING day, writes").bind(Number(day), n)),
         ...releases.map((ref) => this.env.DB.prepare("DELETE FROM table_holds WHERE ref = ?").bind(ref)),
+        ...charges.flatMap((c) => c.keys.map((k) => this.env.DB.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(c.hands, k, c.day))),
       ],
-      due: bills.length > 0 || releases.length > 0,
       done: (results) => {
         if (!s) return;
         const today = utcDayOf(this.now());
@@ -409,6 +412,7 @@ export class CardTable extends DurableObject<Env> {
         for (const [day, n] of bills) left[day] -= n;
         s.unbilled = Object.fromEntries(Object.entries(left).filter(([, n]) => n > 0));
         s.release = (s.release ?? []).filter((ref) => !releases.includes(ref));
+        s.charges = (s.charges ?? []).filter((c) => !charges.includes(c));
         this.lastSaved = "";
       },
     };
@@ -418,8 +422,8 @@ export class CardTable extends DurableObject<Env> {
     const waiting = Object.entries(this.state?.unbilled ?? {});
     const total = waiting.reduce((sum, [, n]) => sum + n, 0);
     const today = String(utcDayOf(this.now()));
-    const releasing = (this.state?.release ?? []).length > 0;
-    if (!releasing && (total === 0 || (!always && total < TABLE_LIMITS.writesBilledEvery && waiting.every(([day]) => day === today)))) return;
+    const pending = (this.state?.release ?? []).length + (this.state?.charges ?? []).length > 0;
+    if (!pending && (total === 0 || (!always && total < TABLE_LIMITS.writesBilledEvery && waiting.every(([day]) => day === today)))) return;
     const b = this.billing();
     b.done(await this.env.DB.batch(b.statements));
   }
@@ -1810,22 +1814,15 @@ export class CardTable extends DurableObject<Env> {
    * under at the deal, so the caps keep the free plan's writes true whatever
    * the players do (security review H1).
    */
-  private async chargeWrites(h: HandState): Promise<void> {
+  private chargeWrites(h: HandState): void {
     const extra = Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1;
     if (extra <= 0 || !h.keys?.length) return;
-    const day = dayOf(h.startedAt);
-    await this.env.DB.batch(
-      h.keys.map((k) => this.env.DB.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(extra, k, day)),
-    );
+    this.state!.charges = [...(this.state!.charges ?? []), { keys: h.keys, hands: extra, day: dayOf(h.startedAt) }];
     h.keys = [];
   }
 
   private async chargeHand(h: HandState): Promise<void> {
-    try {
-      await this.chargeWrites(h);
-    } catch (e) {
-      console.error("charging a hand's writes failed", e instanceof Error ? e.message : String(e));
-    }
+    this.chargeWrites(h);
     if (h.hold) {
       this.state!.release = [...(this.state!.release ?? []), h.hold];
       delete h.hold;

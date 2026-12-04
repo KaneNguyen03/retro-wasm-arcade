@@ -4,7 +4,7 @@ import { cleanUp } from "../src/index";
 import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { FOLD } from "../src/tables/rules";
 import { dayOf, utcDayOf, VN_OFFSET_MS } from "../src/time";
-import { billed, Inner, meterOf, setHands, setTableWrites, tableHands, tableWrites, tableWritesSentBy } from "./connection-helpers";
+import { billed, drop, evict, handsOn, Inner, meterOf, resume, setHands, setTableWrites, tableHands, tableWrites, tableWritesSentBy } from "./connection-helpers";
 import { call, DAY, MINUTE, NOW } from "./helpers";
 import { advance, inside, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 
@@ -274,6 +274,38 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     p.close();
   });
 
+  it("a hand that cost more than writesPerHand charges its extra hands once: kept through a D1 error, sent with the next bill, never again after a restore", async () => {
+    const p = await room();
+    const fail = { left: 0 };
+    const sent: { day: number; delta: number }[] = [];
+    await inside(p.table, (t: Inner) => {
+      t.env = { ...t.env, DB: failingBills(t.env.DB, fail, sent) };
+    });
+    p.send({ t: "start" });
+    await settle(60);
+    const day = await inside(p.table, (t) => dayOf(t.now()));
+    expect((await handsOn(day)).get(p.id)).toBe(1);
+    await inside(p.table, (t: Inner) => {
+      t.state.hand.writes = 2 * TABLE_LIMITS.writesPerHand + 1;
+    });
+    fail.left = 100;
+    expect((await playOut(p.table, [p])).phase).toBe("results");
+    expect(fail.left).toBeLessThan(100);
+    expect((await handsOn(day)).get(p.id)).toBe(1);
+    const charges = await inside(p.table, (t: Inner) => t.state.charges);
+    expect(charges).toEqual([{ keys: expect.arrayContaining([p.id]), hands: 2, day }]);
+    fail.left = 0;
+    p.send({ t: "again" });
+    await settle(60);
+    expect((await handsOn(day)).get(p.id)).toBe(1 + 2 + 1);
+    await evict(p.table);
+    expect(await inside(p.table, (t: Inner) => t.state.charges ?? [])).toEqual([]);
+    expect(await inside(p.table, (t: Inner) => t.state.hand.keys)).toEqual(charges[0].keys);
+    await advance(p.table, 1_000);
+    expect((await handsOn(day)).get(p.id)).toBe(1 + 2 + 1);
+    p.close();
+  });
+
   it("a table bills once writesBilledEvery writes are waiting, without waiting for a deal", async () => {
     const p = await room();
     const sent = await tableWritesSentBy(p.table);
@@ -315,6 +347,36 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     const rebilled = later.reduce((n, x) => n + billed(x), 0);
     expect(rebilled).toBeLessThanOrEqual(storage.count() + 1);
     expect(after.unbilled).toBeLessThan(TABLE_LIMITS.writesBilledEvery);
+  });
+
+  it("the reviews' resume-and-evict cycles: an eviction after any event neither bills a write twice nor loses one", async () => {
+    const p = await room();
+    p.send({ t: "start" });
+    await settle(60);
+    const start = await meterOf(p.table);
+    const storage = await storageCounter(p.table);
+    const sent = [await tableWritesSentBy(p.table)];
+    try {
+      for (let i = 0; i < 30; i++) {
+        await drop(p);
+        await evict(p.table);
+        await storage.track();
+        sent.push(await tableWritesSentBy(p.table));
+        expect((await resume(p)).status).toBe(200);
+        await settle(30);
+      }
+      expect((await playOut(p.table, [p])).phase).toBe("results");
+      p.send({ t: "leave" });
+      await settle(60);
+      await advance(p.table, CLOCK.idleClose + 1);
+    } finally {
+      storage.stop();
+    }
+    expect(await inside(p.table, (t) => t.state)).toBeNull();
+    const total = sent.reduce((n, x) => n + billed(x), 0);
+    console.log(`resume and evict: ${storage.count()} storage writes, ${total} billed (${start.unbilled} waiting before)`);
+    expect(total).toBeGreaterThanOrEqual(storage.count());
+    expect(total).toBeLessThanOrEqual(start.unbilled + storage.count());
   });
 
   it("hands in play hold their writes: tables dealt together near the cap stop when their holds fill it", async () => {
