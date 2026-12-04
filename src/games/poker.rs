@@ -1788,7 +1788,7 @@ impl ArcadeGame for Poker {
                 a if a == Action::Call && self.pre.is_none() || self.pre.is_some_and(|p| p.0 == a) => Kind::Primary,
                 _ => Kind::Secondary,
             };
-            kit::button(b.rect, &b.label, kind, b.enabled, self.taps.depth(b.rect), 1.0 / view_scale());
+            kit::button(b.rect, &b.label, kind, b.enabled, self.taps.depth(b.rect), kit::field_k());
         }
         self.fx.draw();
         self.fx.draw_flash(sz);

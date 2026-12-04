@@ -1422,7 +1422,7 @@ impl TienLen {
     }
 
     fn button(&self, r: Rect, label: &str, kind: Kind, enabled: bool) {
-        kit::button(r, label, kind, enabled, self.taps.depth(r), 1.0 / self.unit_px.get());
+        kit::button(r, label, kind, enabled, self.taps.depth(r), kit::field_k());
     }
 
     fn draw_controls(&self, t: f32) {

@@ -4,6 +4,7 @@
 //! on; while held, its face sinks and shrinks a little, and springs back.
 
 use crate::art::{self, ease_out};
+use crate::common::view_scale;
 use crate::table_ui::{self, width};
 use crate::theme::ty;
 use macroquad::prelude::*;
@@ -110,8 +111,13 @@ pub fn button(r: Rect, text: &str, kind: Kind, enabled: bool, depth: f32, k: f32
     };
     art::rrect(face, radius * s, fill);
     let size = ty::BODY * k * s;
-    let floor = (0.85 * ty::BODY).max(12.0) * k * s;
-    label(text, face.center().x, face.center().y + size * 0.36, size, face.w - 12.0 * k, floor, ink, 0.5);
+    label(text, face.center().x, face.center().y + size * 0.36, size, face.w - 12.0 * k, 12.0 * k * s, ink, 0.5);
+}
+
+/// Drawing units to the dp at a card table on a fixed field: a field
+/// unit, but never less than a CSS pixel.
+pub fn field_k() -> f32 {
+    (1.0 / view_scale()).max(1.0)
 }
 
 /// Text at `size` with its baseline at `y`, smaller to fit `room` but never
