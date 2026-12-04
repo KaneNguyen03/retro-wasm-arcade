@@ -478,6 +478,7 @@ impl TienLen {
             }
             if let Some(v) = TableView::parse(&text) {
                 self.online_apply(v);
+                self.taps.guard(self.press_context());
             }
         }
     }
@@ -1892,6 +1893,26 @@ mod tests {
         assert_eq!(g.online.as_ref().unwrap().screen, Screen::Error("table_full".into()));
         tap(&mut g, l.back.center());
         assert_eq!(g.online.as_ref().unwrap().screen, Screen::Lobby);
+    }
+
+    #[test]
+    fn a_held_remove_is_dropped_when_its_player_leaves_and_a_namesake_sits_in_one_batch() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, ""));
+        frames(&mut g, 1);
+        let at = kick_rect(geo(false).avatar[2]).center();
+        g.update(1.0 / 30.0, &Input { pointer: at, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        {
+            let mut c = conn.borrow_mut();
+            c.inbox.push(state(0, "waiting", None, "seats.2.kind=empty\nseats.2.name=\n"));
+            c.inbox.push(state(0, "waiting", None, ""));
+        }
+        let sent = conn.borrow().sent.len();
+        g.update(1.0 / 30.0, &Input { pointer: at, pointer_down: true, ..Input::default() });
+        g.update(1.0 / 30.0, &Input { pointer: at, ..Input::default() });
+        assert_eq!(conn.borrow().sent.len(), sent, "no kick for the newcomer: {:?}", conn.borrow().sent);
+        tap(&mut g, at);
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"kick\",\"seat\":2}", "a fresh tap removes them");
     }
 
     #[test]
