@@ -13,6 +13,11 @@ export function dayOf(nowMs: number): number {
   return Math.floor((nowMs + VN_OFFSET_MS) / DAY_MS);
 }
 
+/** Day number since 1970 on the UTC clock: Cloudflare's day, whose free-plan limits reset at 00:00 UTC (07:00 in Vietnam). */
+export function utcDayOf(nowMs: number): number {
+  return Math.floor(nowMs / DAY_MS);
+}
+
 /** Monday-based week number on the Vietnam clock. */
 export function weekOf(nowMs: number): number {
   return Math.floor((dayOf(nowMs) + 3) / 7);

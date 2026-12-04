@@ -49,6 +49,13 @@
   var SEAT_MS = 30 * 60000;
   var CODE = "[" + ARCADE_PROTO.ROOM_CODE_ALPHABET + "]{" + ARCADE_PROTO.ROOM_CODE_LENGTH + "}";
   var CODE_RE = new RegExp("^" + CODE + "$");
+  var FINAL = {};
+  FINAL[ARCADE_PROTO.CLOSE_REPLACED] = "replaced";
+  FINAL[ARCADE_PROTO.CLOSE_TABLE_CLOSED] = "table_closed";
+  FINAL[ARCADE_PROTO.CLOSE_SIGNED_OUT] = "signed_out";
+  FINAL[ARCADE_PROTO.CLOSE_REMOVED] = "removed";
+  FINAL[ARCADE_PROTO.CLOSE_DAILY_HANDS] = "daily_hands";
+  FINAL[ARCADE_PROTO.CLOSE_TABLES_FULL] = "tables_full";
 
   var status = 0;
   var prompted = 0;
@@ -498,16 +505,16 @@
         return;
       }
       // Closed by the table for good: no retry.
-      var final = { 4001: "replaced", 4002: "table_closed", 4003: "signed_out", 4004: "removed", 4005: "daily_hands" }[e.code];
+      var final = FINAL[e.code];
       if (final) {
-        if (e.code !== 4001) {
+        if (e.code !== ARCADE_PROTO.CLOSE_REPLACED) {
           store(null);
           table = null;
         }
         fail(final);
         return;
       }
-      if (e.code === 4008 || e.code === 4009) {
+      if (e.code === ARCADE_PROTO.CLOSE_TOO_MANY || e.code === ARCADE_PROTO.CLOSE_TOO_LARGE) {
         if (limitedAt > 0 && clock() - limitedAt < LIMITED_MS) {
           fail("too_many_messages");
           return;

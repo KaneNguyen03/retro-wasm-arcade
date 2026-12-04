@@ -1088,14 +1088,14 @@ describe("last lows and privacy (re-checks at 5c40c5b)", () => {
     expect((await call("POST", "/v1/accounts", { now: base + 3 * HOUR, ip })).status).toBe(429);
   });
 
-  it("past the day's hands at all tables, nobody gets a seat (the free plan's writes are shared)", async () => {
+  it("past the day's writes at all tables, nobody gets a seat (the free plan's writes are shared)", async () => {
     const p = await Player.make();
-    const day = Math.floor((NOW + 7 * 3_600_000) / 86_400_000);
-    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES ('all', ?, 1100) ON CONFLICT(account_id, day) DO UPDATE SET hands = 1100").bind(day).run();
+    const day = Math.floor(NOW / 86_400_000);
+    await env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, 80000) ON CONFLICT(day) DO UPDATE SET writes = 80000").bind(day).run();
     const r = await p.join("/v1/tables/rooms", { room: "beginner" });
     expect(r.status).toBe(429);
     expect(r.data.error).toBe("tables_full");
-    await env.DB.prepare("DELETE FROM table_hands WHERE account_id = 'all'").run();
+    await env.DB.prepare("DELETE FROM table_writes").run();
   });
 
   it("address keys use a salt of the day; the clean-up deletes old counts and salts (privacy)", async () => {

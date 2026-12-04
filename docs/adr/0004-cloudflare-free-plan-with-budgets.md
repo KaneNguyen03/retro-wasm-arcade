@@ -15,10 +15,24 @@ fails rather than bills.
 
 Stay on the free plan and design to its limits: rows written are treated as
 the scarcest resource, every route's writes are counted (`docs/backend.md`
-"Budget"), and the server enforces daily caps (points per account, hands per
-account, per address and in total) and per-socket and per-table rate limits
-so no client can spend the day's budget. The table limits are in
-`server/src/tables/config.ts` (`writesPerHand` and the daily hand caps).
+"Budget"), and the server enforces daily caps and per-socket and per-table
+rate limits so no client can spend the day's budget:
+- points per account;
+- hands per account and per address (on the Vietnam day, the day players
+  see as "today");
+- at all tables together, on Cloudflare's own day (UTC, when its limits
+  reset), every storage write the tables make (`writesAllTablesDay`) and the
+  hands they deal (`handsAllTablesDay`, a backstop for the D1 rows each hand
+  writes).
+
+The table limits are in `server/src/tables/config.ts`. The count at all
+tables only ever goes up, so a retried bill over-counts, never under-counts.
+Each deal holds room for its hand (`table_holds`) in the same D1 batch that
+takes it, so tables dealt together cannot pass the cap together, and a hard
+stop (`writesStopDay`, 90,000) ends hands in play that write more than their
+hold, leaving 10,000 rows for the lobby and for writes not yet billed.
+Amended 2026-12-03 (PR #41): before, the total was 1,100 hands on the
+Vietnam day, sized at 80 writes a hand.
 
 ## Consequences
 

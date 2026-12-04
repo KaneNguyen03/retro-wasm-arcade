@@ -1,8 +1,8 @@
 import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
-import { dayOf } from "../src/time";
-import { alarmOf, evict, freeze, handsOn, inLobby, Inner, movesOf, resume, solo, start, storedOf, untilTurn, writes } from "./connection-helpers";
+import { dayOf, utcDayOf } from "../src/time";
+import { alarmOf, evict, freeze, handsOn, inLobby, Inner, movesOf, resume, solo, start, storedOf, billed, meterOf, tableWritesSentBy, untilTurn, writes } from "./connection-helpers";
 import { call } from "./helpers";
 import { Hand } from "../src/tables/rules";
 import { advance, coins, inside, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stubOf } from "./tables-helpers";
@@ -416,6 +416,8 @@ describe("hands that cannot go on", () => {
     const day = dayOf(startedAt);
     const exact = [a.id, b.id, ...ips.map((ip) => `ip:${ip}`)];
     const before = await handsOn(day);
+    const sent = await tableWritesSentBy(a.table);
+    const meter = await meterOf(a.table);
     await inside(a.table, (t) => {
       t.state!.hand!.writes = 200;
     });
@@ -425,7 +427,9 @@ describe("hands that cannot go on", () => {
     expect(TABLE_LIMITS.writesPerHand).toBe(80);
     const extra = 2;
     for (const k of exact) expect((after.get(k) ?? 0) - (before.get(k) ?? 0)).toBe(extra);
-    expect((after.get("all") ?? 0) - (before.get("all") ?? 0)).toBeGreaterThanOrEqual(extra);
+    const ended = await meterOf(a.table);
+    expect(sent.every((x) => x.day === utcDayOf(startedAt))).toBe(true);
+    expect(billed(sent) + ended.unbilled - meter.unbilled).toBe(ended.written - meter.written);
     expect(await inside(a.table, (t) => t.state!.hand!.keys)).toEqual([]);
     await advance(a.table, 1_000);
     const again = await handsOn(day);

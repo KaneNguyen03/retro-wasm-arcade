@@ -97,6 +97,25 @@ pub const ROOM_CODE_ALPHABET: &str = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 /// Characters in a private room's code.
 pub const ROOM_CODE_LENGTH: usize = 8;
 
+/// Close codes of a card table's socket, in the range RFC 6455 leaves to
+/// applications (<https://www.rfc-editor.org/rfc/rfc6455#section-7.4.2>).
+/// This one: the socket has no seat at a live table, and the page tries
+/// again.
+pub const CLOSE_NO_TABLE: u16 = 4000;
+/// These end the connection for good, and the page says why: another tab
+/// took the seat, the table closed, the key was signed out, the host removed
+/// the player, the player's hands for the day are used up, all tables are
+/// full for Cloudflare's day.
+pub const CLOSE_REPLACED: u16 = 4001;
+pub const CLOSE_TABLE_CLOSED: u16 = 4002;
+pub const CLOSE_SIGNED_OUT: u16 = 4003;
+pub const CLOSE_REMOVED: u16 = 4004;
+pub const CLOSE_DAILY_HANDS: u16 = 4005;
+pub const CLOSE_TABLES_FULL: u16 = 4006;
+/// Too many messages, or one too large: the page waits, then reconnects.
+pub const CLOSE_TOO_MANY: u16 = 4008;
+pub const CLOSE_TOO_LARGE: u16 = 4009;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +210,14 @@ mod tests {
         let moves = [POKER_FOLD, POKER_CHECK, POKER_CALL];
         for (i, m) in moves.iter().enumerate() {
             assert!(*m < 0 && !moves[..i].contains(m), "{m}");
+        }
+    }
+
+    #[test]
+    fn table_close_codes_are_distinct_and_left_to_applications() {
+        let codes = [CLOSE_NO_TABLE, CLOSE_REPLACED, CLOSE_TABLE_CLOSED, CLOSE_SIGNED_OUT, CLOSE_REMOVED, CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, CLOSE_TOO_MANY, CLOSE_TOO_LARGE];
+        for (i, c) in codes.iter().enumerate() {
+            assert!((4000..5000).contains(c) && !codes[..i].contains(c), "{c}");
         }
     }
 }

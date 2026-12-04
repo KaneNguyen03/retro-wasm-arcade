@@ -147,8 +147,10 @@ decisions: [docs/adr/](docs/adr/README.md).
 - **Anti-abuse on a free plan.** The server recomputes points and caps each game's
   score and score per second, so a forged run cannot pass those caps. Tables
   rate-limit joins, messages and wrong room codes, and cap hands per account, per
-  address and overall. The caps count hands in units of 80 storage writes, so 1,100
-  hands a day stays under the free plan's 100,000 Durable Object writes
+  address and overall. The overall caps count every storage write the tables make and every
+  hand they deal per UTC day, Cloudflare's day. They stop deals at 80,000 of the free plan's
+  100,000 Durable Object writes (each hand in play holds its writes), end hands in play at
+  90,000, and stop at 4,000 hands
   ([abuse limits](docs/online-tables.md#abuse-limits),
   [what is and is not protected](docs/backend.md#what-is-and-is-not-protected)).
 - **A browser harness with deterministic runs.** `tools/harness` drives the lobby and

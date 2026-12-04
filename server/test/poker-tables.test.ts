@@ -3,6 +3,8 @@ import { env, evictDurableObject } from "cloudflare:test";
 import { Player, inside, settle, advance, skew, coins, stubOf } from "./tables-helpers";
 import { CALL, CHECK, FOLD, PokerHand, PokerView } from "../src/tables/rules";
 import { standIn } from "../src/tables/table";
+import { utcDayOf } from "../src/time";
+import { billed, meterOf, tableWritesSentBy } from "./connection-helpers";
 
 async function room(size = 2) {
   const a = await Player.make({ aged: true });
@@ -159,8 +161,11 @@ describe("Poker write cost (security review H1)", () => {
         for (const x of t.state!.seats) x.chips = stacks;
       });
       const counted = async () =>
-        ((await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = 'all'").first<{ hands: number }>())?.hands ?? 0);
+        ((await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = ?").bind(a.id).first<{ hands: number }>())?.hands ?? 0);
+      const day = await inside(a.table, (t) => utcDayOf(t.now()));
       const before = await counted();
+      const sent = await tableWritesSentBy(a.table);
+      const start = await meterOf(a.table);
       a.send({ t: "start" });
       await settle(80);
       let moves = 0;
@@ -187,6 +192,9 @@ describe("Poker write cost (security review H1)", () => {
       expect(moves).toBeLessThanOrEqual(40);
       expect(charged).toBeGreaterThanOrEqual(Math.ceil(writes / 80));
       expect(writes / charged).toBeLessThanOrEqual(80);
+      const end = await meterOf(a.table);
+      expect(sent.every((x) => x.day === day)).toBe(true);
+      expect(billed(sent) + end.unbilled - start.unbilled).toBe(end.written - start.written);
       a.close();
       b.close();
     });
@@ -199,6 +207,8 @@ describe("Poker write cost (security review H1)", () => {
         (await env.DB.prepare("SELECT account_id, hands FROM table_hands").all<{ account_id: string; hands: number }>()).results.map((r) => [r.account_id, r.hands]),
       );
     const before = await counts();
+    const sent = await tableWritesSentBy(a.table);
+    const start = await meterOf(a.table);
     // As if the players had moved a great deal (any game: the metering is the table's).
     await inside(a.table, (t) => {
       t.state!.hand!.writes = 200;
@@ -214,7 +224,10 @@ describe("Poker write cost (security review H1)", () => {
     // ceil(writes / 80) hands in all: 1 at the deal (before `before`), the rest now.
     const extra = Math.ceil(writes / 80) - 1;
     expect(extra).toBe(2);
-    for (const k of ["all", a.id, b.id]) expect(after[k] - (before[k] ?? 0)).toBe(extra);
+    for (const k of [a.id, b.id]) expect(after[k] - (before[k] ?? 0)).toBe(extra);
+    expect(after.all).toBeUndefined();
+    const end = await meterOf(a.table);
+    expect(billed(sent) + end.unbilled - start.unbilled).toBe(end.written - start.written);
     expect(Object.keys(after).some((k) => k.startsWith("ip:") && after[k] - (before[k] ?? 0) === extra)).toBe(true);
     a.close();
     b.close();
