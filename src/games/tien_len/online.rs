@@ -206,6 +206,10 @@ impl Online {
         self.conn.leave();
     }
 
+    pub(super) fn asking(&self) -> bool {
+        self.asked.is_some()
+    }
+
     fn ready(&self, v: &TableView) -> bool {
         v.you.is_some_and(|y| v.seats[y as usize].ready) || self.again_at.is_some_and(|a| self.age - a < AGAIN_WAIT)
     }
@@ -1719,6 +1723,21 @@ mod tests {
         g.enter_online_with(Box::new(conn.clone()), true);
         frames(&mut g, 20);
         assert_eq!(g.online.as_ref().map(|o| o.screen.clone()), Some(Screen::Joining), "answered: joining");
+    }
+
+    #[test]
+    fn a_bad_code_record_is_not_kept_for_another_games_join() {
+        let mut g = TienLen::new();
+        g.reset();
+        let conn = Rc::new(RefCell::new(FakeConn { code: Some("nope".into()), ..FakeConn::default() }));
+        g.enter_online_with(Box::new(conn.clone()), true);
+        frames(&mut g, 2);
+        assert!(g.online.as_ref().is_some_and(|o| o.asking()));
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        conn.borrow_mut().prompts += 4 + 1;
+        g.reset();
+        assert!(g.online.is_none(), "the other game's connection is not taken for this table");
+        assert!(!conn.borrow().left, "nor left");
     }
 
     #[test]
