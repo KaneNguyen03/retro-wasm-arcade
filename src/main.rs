@@ -438,6 +438,7 @@ impl Hub {
         let shown = session.outcome.as_ref().map_or(0.0, |o| panel_shown(o.status, o.age));
         if session.paused {
             session.pause_age += dt;
+            game.interrupted();
         }
         if session.paused || session.outcome.is_some() {
             if let (Some(outcome), false) = (&mut session.outcome, session.paused) {

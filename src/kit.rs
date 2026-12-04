@@ -28,36 +28,58 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Press {
     from: Option<Vec2>,
+    on: Option<bool>,
     at: Vec2,
     up: Option<(Vec2, Vec2)>,
     fired: bool,
-    age: f32,
+    down_age: f32,
+    up_age: f32,
     ctx: Option<u64>,
 }
 
 impl Press {
     /// Takes one frame of pointer input.
     pub fn feed(&mut self, dt: f32, pointer: Vec2, pressed: bool, down: bool) {
-        self.age += dt;
+        self.down_age += dt;
+        self.up_age += dt;
         self.fired = false;
         self.at = pointer;
         if pressed {
             self.from = Some(pointer);
-            self.age = 0.0;
+            self.on = None;
+            self.down_age = 0.0;
         }
         if !down {
             if let Some(from) = self.from.take() {
                 self.up = Some((from, pointer));
                 self.fired = true;
-                self.age = 0.0;
+                self.up_age = 0.0;
             }
         }
     }
 
-    /// Forgets the press under way (the screen under it changed).
+    /// Forgets the press under way (the screen under it changed). A release
+    /// it cancels does not spring back as if it had fired.
     pub fn cancel(&mut self) {
+        if self.fired {
+            self.up = None;
+        }
         self.from = None;
         self.fired = false;
+    }
+
+    /// Ties the press to whether the button it went down on is on (`on`
+    /// says which points are): a press whose button turns on or off before
+    /// it is let go is dropped, so a grey button never fires because it
+    /// turned on under the finger, and a tap on a grey button still reaches
+    /// the game, to say why it is grey. Called like `guard`.
+    pub fn track(&mut self, on: impl Fn(Vec2) -> bool) {
+        let Some(from) = self.from.or(self.up.filter(|_| self.fired).map(|(a, _)| a)) else { return };
+        match self.on {
+            None => self.on = Some(on(from)),
+            Some(was) if was != on(from) => self.cancel(),
+            _ => {}
+        }
     }
 
     /// Forgets the press under way when `ctx` (what the buttons stand for:
@@ -91,9 +113,9 @@ impl Press {
     /// 0 as it springs back.
     pub fn depth(&self, r: Rect) -> f32 {
         if self.held(r) {
-            ease_out(self.age / SINK)
-        } else if self.age < SPRING && self.up.is_some_and(|(a, b)| r.contains(a) && r.contains(b)) {
-            let u = self.age / SPRING - 1.0;
+            ease_out(self.down_age / SINK)
+        } else if self.up_age < SPRING && self.up.is_some_and(|(a, b)| r.contains(a) && r.contains(b)) {
+            let u = self.up_age / SPRING - 1.0;
             -u * u * (2.6 * u + 1.6)
         } else {
             0.0
@@ -103,7 +125,8 @@ impl Press {
 
 /// Draws a button in `r` (`k` drawing units to the dp), pushed in by
 /// `depth` (`Press::depth`). A disabled button is flat and grey and does
-/// not move.
+/// not move. `text` may hold shorter forms after a `\n`, tried in order
+/// where the first does not fit (`label`).
 pub fn button(r: Rect, text: &str, kind: Kind, enabled: bool, depth: f32, k: f32) {
     let p = crate::cards_art::pal();
     let depth = if enabled { depth } else { 0.0 };
@@ -124,7 +147,19 @@ pub fn button(r: Rect, text: &str, kind: Kind, enabled: bool, depth: f32, k: f32
     };
     art::rrect(face, radius * s, fill);
     let size = ty::BODY * k * s;
-    label(text, face.center().x, face.center().y + size * 0.36, size, face.w - 12.0 * k, 12.0 * k * s, ink, 0.5);
+    label(text, face.center().x, face.center().y + size * 0.36, size, face.w - 12.0 * k, FLOOR * k * s, ink, 0.5);
+}
+
+/// The smallest a button's label may be fitted to, in dp: 0.85 of the
+/// label's size, never under 12.
+pub const FLOOR: f32 = 0.85 * ty::BODY;
+
+/// A ring round the button `r` (`k` drawing units to the dp): an action
+/// chosen ahead, waiting for its turn. Drawn before the button.
+pub fn armed(r: Rect, k: f32) {
+    let p = crate::cards_art::pal();
+    let g = 2.0 * k;
+    art::rrect(Rect::new(r.x - g, r.y - g, r.w + 2.0 * g, r.h + 2.0 * k + 2.0 * g), (14.0 * k).min(r.h / 2.0) + g, p.accent);
 }
 
 /// Drawing units to the dp at a card table on a fixed field: a field
@@ -134,10 +169,12 @@ pub fn field_k() -> f32 {
 }
 
 /// Text at `size` with its baseline at `y`, smaller to fit `room` but never
-/// under `floor`, then cut with an ellipsis. `align` 0 puts its left edge
-/// at `x`, 0.5 its middle, 1 its right edge. Returns the width drawn.
-#[allow(clippy::too_many_arguments)]
+/// under `floor`, then cut with an ellipsis. `s` may hold shorter forms
+/// after a `\n` (a bet's words dropped before its amount): the first that
+/// fits at `floor` is drawn, else the last. `align` 0 puts its left edge at
+/// `x`, 0.5 its middle, 1 its right edge. Returns the width drawn.
 pub fn label(s: &str, x: f32, y: f32, size: f32, room: f32, floor: f32, c: Color, align: f32) -> f32 {
+    let s = pick(s, room, floor, width);
     let size = table_ui::fit(s, size, room).max(floor);
     let cut;
     let text = if width(s, size) <= room + 0.5 {
@@ -161,6 +198,14 @@ pub fn label(s: &str, x: f32, y: f32, size: f32, room: f32, floor: f32, c: Color
     let w = width(text, size);
     table_ui::put(text, x + (0.5 - align) * w, y, size, c);
     w
+}
+
+/// The first form of `s` (forms after a `\n`) that fits `room` at `floor`
+/// by `measure`, else the last.
+pub fn pick(s: &str, room: f32, floor: f32, measure: impl Fn(&str, f32) -> f32) -> &str {
+    let mut forms = s.split('\n');
+    let first = forms.next().unwrap_or("");
+    std::iter::once(first).chain(forms).reduce(|fit, next| if measure(fit, floor) <= room + 0.5 { fit } else { next }).unwrap_or(first)
 }
 
 #[cfg(test)]
@@ -218,5 +263,41 @@ mod tests {
         p.feed(0.016, vec2(10.0, 10.0), true, false);
         p.guard(3);
         assert!(!p.tapped(b), "the state changed in the frame of the press");
+        assert_eq!(p.depth(b), 0.0, "a cancelled release does not spring");
+    }
+
+    #[test]
+    fn a_grey_button_that_turns_on_under_the_finger_does_not_fire() {
+        let b = Rect::new(0.0, 0.0, 100.0, 50.0);
+        let mut p = Press::default();
+        p.feed(0.016, vec2(10.0, 10.0), true, true);
+        p.track(|_| false);
+        p.feed(0.016, vec2(10.0, 10.0), false, true);
+        p.track(|_| true);
+        p.feed(0.016, vec2(10.0, 10.0), false, false);
+        p.track(|_| true);
+        assert!(!p.tapped(b) && p.depth(b) == 0.0, "the button came on before the release");
+        p.feed(0.016, vec2(10.0, 10.0), true, true);
+        p.track(|_| false);
+        p.feed(0.016, vec2(10.0, 10.0), false, false);
+        p.track(|_| false);
+        assert!(p.tapped(b), "a tap on a button that stays grey reaches the game");
+        p.feed(0.016, vec2(10.0, 10.0), true, false);
+        p.track(|_| true);
+        assert!(p.tapped(b), "so does a tap on one that is on");
+        p.feed(0.05, vec2(300.0, 10.0), true, true);
+        p.track(|_| true);
+        p.cancel();
+        assert!(p.depth(b) != 0.0, "dropping a new press elsewhere leaves the last spring alone");
+    }
+
+    #[test]
+    fn a_label_drops_its_words_before_its_number() {
+        let em = |s: &str, size: f32| s.chars().count() as f32 * size * 0.62;
+        assert_eq!(pick("THEO 20 · 22%\nTHEO 20\n20", 200.0, 13.6, em), "THEO 20 · 22%");
+        assert_eq!(pick("THEO 20 · 22%\nTHEO 20\n20", 68.0, 13.6, em), "THEO 20");
+        assert_eq!(pick("TĂNG ĐẾN 10000\nTĂNG 10000\n10000", 68.0, 13.6, em), "10000");
+        assert_eq!(pick("Mách nước", 40.0, 13.6, em), "Mách nước");
+        assert!(FLOOR >= 12.0 && (FLOOR - 13.6).abs() < 1e-4);
     }
 }

@@ -1503,17 +1503,49 @@ impl TienLen {
                 self.bot_turn(dt);
             }
         }
-    
+
     }
 
     fn press_context(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (self.phase as u8, self.table.turn, self.table.is_over()).hash(&mut h);
+        (self.phase as u8, self.portrait, self.table.turn, self.table.is_over()).hash(&mut h);
         if let Some(o) = &self.online {
             o.context(&mut h);
         }
         h.finish()
+    }
+
+    fn controls(&self) -> Vec<(Rect, &'static str, Kind, bool)> {
+        let g = self.geo();
+        let shown = match &self.online {
+            None => self.phase != Phase::Rooms,
+            Some(o) => o.seated_at_play(),
+        };
+        if !shown {
+            return Vec::new();
+        }
+        if self.phase == Phase::Over && self.online.is_none() {
+            return vec![(g.play, tr(S::TlContinue), Kind::Primary, self.phase_age > 0.6)];
+        }
+        let (mine, leading) = (self.your_turn(), self.table.trick.is_none());
+        let hint = if self.player_out() && self.online.is_none() {
+            (if self.fast { ">>>" } else { tr(S::TlFast) }, if self.fast { Kind::Primary } else { Kind::Secondary }, true)
+        } else {
+            (tr(S::TlHint), Kind::Secondary, mine)
+        };
+        let legal = self.online.is_some() || self.table.check(0, Move::Play(self.selected)).is_ok();
+        vec![
+            (g.pass, tr(S::TlPass), Kind::Secondary, mine && !leading),
+            (g.hint, hint.0, hint.1, hint.2),
+            (g.sort, tr(S::TlSort), Kind::Secondary, self.phase == Phase::Play),
+            (g.play, tr(S::TlPlay), Kind::Primary, mine && !self.selected.is_empty() && legal),
+        ]
+    }
+
+    fn track_controls(&mut self) {
+        let controls = self.controls();
+        self.taps.track(|p| controls.iter().any(|c| c.3 && c.0.contains(p)));
     }
 
     fn button(&self, r: Rect, label: &str, kind: Kind, enabled: bool) {
@@ -1522,20 +1554,13 @@ impl TienLen {
 
     fn draw_controls(&self, t: f32) {
         let g = self.geo();
-        let mine = self.your_turn();
         let leading = self.table.trick.is_none();
+        for (r, label, kind, on) in self.controls() {
+            self.button(r, label, kind, on);
+        }
         if self.phase == Phase::Over {
-            self.button(g.play, tr(S::TlContinue), Kind::Primary, self.phase_age > 0.6);
             return;
         }
-        self.button(g.pass, tr(S::TlPass), Kind::Secondary, mine && !leading);
-        if self.player_out() {
-            self.button(g.hint, if self.fast { ">>>" } else { tr(S::TlFast) }, if self.fast { Kind::Primary } else { Kind::Secondary }, true);
-        } else {
-            self.button(g.hint, tr(S::TlHint), Kind::Secondary, mine);
-        }
-        self.button(g.sort, tr(S::TlSort), Kind::Secondary, self.phase == Phase::Play);
-        self.button(g.play, tr(S::TlPlay), Kind::Primary, mine && !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok());
 
         // The line under the pile: a refusal, or whose turn it is.
         let cx = if self.portrait { g.size.x / 2.0 } else { 390.0 };
@@ -1752,8 +1777,10 @@ impl ArcadeGame for TienLen {
 
     fn update(&mut self, dt: f32, input: &Input) {
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
+        self.track_controls();
         self.advance(dt, input);
         self.taps.guard(self.press_context());
+        self.track_controls();
     }
 
     fn draw(&self) {
@@ -1877,6 +1904,10 @@ impl ArcadeGame for TienLen {
 
     fn glow(&self) -> bool {
         deck::glow()
+    }
+
+    fn interrupted(&mut self) {
+        self.taps.cancel();
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
@@ -2687,6 +2718,80 @@ mod tests {
         use lobby::Bot;
         assert_eq!(room_bots(&ROOMS[0]), [Bot::Easy, Bot::Normal, Bot::Easy]);
         assert_eq!(room_bots(&ROOMS[2]), [Bot::Hard, Bot::Hard, Bot::Normal]);
+    }
+
+    fn beaten_five(starter_plays: bool) -> TienLen {
+        let mut g = rigged(["9s 9h 3c 4c Jd Js 10c 10h", "3s 5d Qs Kd 4h 6h 7h 8h", "3d 4d 6d 7d", "3h 4s 6s 7s"], Some(1), Rules::BARE);
+        if starter_plays {
+            g.act(1, Move::Play(set("5d")));
+            g.act(2, Move::Pass);
+            g.act(3, Move::Pass);
+        } else {
+            g.table.apply(1, Move::Play(set("5d"))).unwrap();
+            g.table.apply(2, Move::Pass).unwrap();
+            g.table.apply(3, Move::Pass).unwrap();
+            until_turn(&mut g);
+        }
+        g
+    }
+
+    fn hold(g: &mut TienLen, p: Vec2, pressed: bool) {
+        g.update(1.0 / 30.0, &Input { pointer: p, pointer_pressed: pressed, pointer_down: true, ..Input::default() });
+    }
+
+    #[test]
+    fn pass_pressed_while_the_last_card_lands_does_not_pass() {
+        let mut g = beaten_five(true);
+        assert!(g.busy() && g.table.turn == 0, "the bot's card is still in the air");
+        let p = g.geo().pass.center();
+        hold(&mut g, p, true);
+        for _ in 0..30 {
+            hold(&mut g, p, false);
+        }
+        assert!(g.your_turn(), "the card landed under the finger");
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        assert_eq!(g.table.turn, 0, "the release did not pass");
+        tap(&mut g, p);
+        assert_ne!(g.table.turn, 0, "a fresh tap passes");
+    }
+
+    #[test]
+    fn continue_pressed_before_the_reveal_settles_does_not_end_it() {
+        let mut g = beaten_five(false);
+        g.phase = Phase::Over;
+        g.phase_age = 0.0;
+        g.update(1.0 / 30.0, &Input::default());
+        let p = g.geo().play.center();
+        hold(&mut g, p, true);
+        for _ in 0..30 {
+            hold(&mut g, p, false);
+        }
+        assert!(g.phase_age > 0.6);
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        assert_eq!(g.status, Status::Running, "the release did not end the hand");
+        tap(&mut g, p);
+        assert_ne!(g.status, Status::Running, "a fresh tap does");
+    }
+
+    #[test]
+    fn a_press_held_through_the_pause_or_a_turn_of_the_phone_does_not_pass() {
+        for turn_phone in [false, true] {
+            let mut g = beaten_five(false);
+            let p = g.geo().pass.center();
+            hold(&mut g, p, true);
+            if turn_phone {
+                let portrait = g.portrait;
+                g.layout(!portrait);
+                hold(&mut g, p, false);
+                g.layout(portrait);
+            } else {
+                g.interrupted();
+            }
+            g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+            assert_eq!(g.table.turn, 0, "turned {turn_phone}: the release did not pass");
+            tap(&mut g, p);
+            assert_ne!(g.table.turn, 0, "turned {turn_phone}: a fresh tap passes");
+        }
     }
 
     #[test]

@@ -988,7 +988,7 @@ impl Poker {
         } else {
             // The share of the pot the call is: the odds a call needs.
             let pot = self.view.as_ref().map_or(0, |v| v.pot);
-            (tr(S::PkFold).to_string(), format!("{} {call} · {}%", tr(S::PkCall), call * 100 / (pot + call).max(1)))
+            (tr(S::PkFold).to_string(), call_label(call, pot))
         };
         add(Action::Fold, Rect::new(16.0, bottom, w, 64.0), fold, self.ready() || ahead);
         add(Action::Call, Rect::new(24.0 + w, bottom, w, 64.0), call_label, self.ready() || ahead);
@@ -1000,7 +1000,7 @@ impl Poker {
             if can_raise && self.view.as_ref().is_some_and(|v| self.raise >= v.max_raise) {
                 tr(S::PkAllIn).trim_end_matches('!').to_uppercase()
             } else if can_raise {
-                format!("{} {}", tr(S::PkRaise), self.raise)
+                raise_label(self.raise)
             } else if capped {
                 tr(S::PkCapReached).into()
             } else {
@@ -1219,6 +1219,15 @@ fn setup_hint_y(portrait: bool) -> f32 {
     } else {
         400.0
     }
+}
+
+fn call_label(call: u32, pot: u32) -> String {
+    format!("{w} {call} · {}%\n{w} {call}\n{call}", call * 100 / (pot + call).max(1), w = tr(S::PkCall))
+}
+
+fn raise_label(raise: u32) -> String {
+    let word = tr(S::PkRaise).split(' ').next().unwrap_or_default();
+    format!("{} {raise}\n{word} {raise}\n{raise}", tr(S::PkRaise))
 }
 
 const FELT_PORT: Rect = Rect::new(8.0, 72.0, PORT.x - 16.0, 512.0);
@@ -1651,6 +1660,8 @@ impl ArcadeGame for Poker {
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
         self.advance(dt, input);
         self.taps.guard(self.press_context());
+        let buttons = self.buttons();
+        self.taps.track(|p| buttons.iter().any(|b| b.enabled && b.rect.contains(p)));
     }
     fn draw(&self) {
         crate::sound::hush_music();
@@ -1676,11 +1687,10 @@ impl ArcadeGame for Poker {
             }
         }
         for b in self.buttons() {
-            let kind = match b.action {
-                Action::Fold | Action::Leave | Action::SeatOff(_) => Kind::Danger,
-                a if a == Action::Call && self.pre.is_none() || self.pre.is_some_and(|p| p.0 == a) => Kind::Primary,
-                _ => Kind::Secondary,
-            };
+            let (kind, queued) = self.look(b.action);
+            if queued && b.enabled {
+                kit::armed(b.rect, kit::field_k());
+            }
             kit::button(b.rect, &b.label, kind, b.enabled, self.taps.depth(b.rect), kit::field_k());
         }
         self.fx.draw();
@@ -1745,6 +1755,10 @@ impl ArcadeGame for Poker {
 
     fn glow(&self) -> bool {
         deck::glow()
+    }
+
+    fn interrupted(&mut self) {
+        self.taps.cancel();
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
@@ -1825,8 +1839,19 @@ impl Poker {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         let online = self.net.as_ref().map(|n| (n.n, n.ply, &n.names, &n.levels));
-        (self.screen as u8, self.hand_no, online, self.ready(), self.view.as_ref().map(|v| (v.turn, v.over))).hash(&mut h);
+        (self.screen as u8, self.portrait, self.hand_no, online, self.ready(), self.view.as_ref().map(|v| (v.turn, v.over))).hash(&mut h);
         h.finish()
+    }
+
+    fn look(&self, a: Action) -> (Kind, bool) {
+        let queued = self.pre.is_some_and(|p| p.0 == a);
+        let kind = match a {
+            Action::Fold | Action::Leave | Action::SeatOff(_) => Kind::Danger,
+            Action::Call if self.pre.is_none() => Kind::Primary,
+            _ if queued => Kind::Primary,
+            _ => Kind::Secondary,
+        };
+        (kind, queued)
     }
 
     fn advance(&mut self, dt: f32, input: &Input) {
@@ -1895,9 +1920,7 @@ impl Poker {
         }
         self.taps.guard(self.press_context());
         let buttons = self.buttons();
-        if input.pointer_pressed && !buttons.iter().any(|b| b.enabled && b.rect.contains(input.pointer)) {
-            self.taps.cancel();
-        }
+        self.taps.track(|p| buttons.iter().any(|b| b.enabled && b.rect.contains(p)));
         if let Some(b) = buttons.into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
             self.click(b.action);
         }
@@ -1939,7 +1962,7 @@ impl Poker {
                 }
             }
         }
-    
+
     }
 
     fn picker(&self) -> lobby::Picker {
@@ -2188,6 +2211,64 @@ mod tests {
         }
         assert!(g.raise <= g.view.as_ref().unwrap().max_raise);
     }
+    #[test]
+    fn a_queued_check_fold_held_into_the_turn_does_nothing() {
+        let mut g = Poker::new();
+        g.layout(true);
+        g.click(Action::Easy);
+        for _ in 0..3000 {
+            if g.view.as_ref().is_some_and(|v| !v.over) && !g.ready() && g.clock - g.hole_at > g.deal_time() {
+                break;
+            }
+            if g.ready() {
+                g.click(Action::Call);
+            }
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        let b = g.buttons().into_iter().find(|b| b.action == Action::Fold).expect("check/fold");
+        assert!(!g.ready() && b.enabled, "Xem/Bỏ is offered ahead of the turn");
+        let at = b.rect.center();
+        let hold = |pressed| Input { pointer: at, pointer_pressed: pressed, pointer_down: true, ..Default::default() };
+        g.update(1.0 / 30.0, &hold(true));
+        for _ in 0..3000 {
+            if g.ready() {
+                break;
+            }
+            g.update(1.0 / 30.0, &hold(false));
+        }
+        assert!(g.ready(), "the player's turn came");
+        let moves = g.moves;
+        g.update(1.0 / 30.0, &Input { pointer: at, ..Default::default() });
+        assert_eq!((g.moves, g.pre), (moves, None), "the release neither folds nor queues");
+    }
+
+    #[test]
+    fn a_queued_check_fold_looks_chosen_and_keeps_its_warning_label() {
+        let mut g = Poker::new();
+        assert_eq!((g.look(Action::Fold), g.look(Action::Call)), ((Kind::Danger, false), (Kind::Primary, false)));
+        g.pre = Some((Action::Fold, 0));
+        assert_eq!((g.look(Action::Fold), g.look(Action::Call)), ((Kind::Danger, true), (Kind::Secondary, false)));
+        g.pre = Some((Action::Call, 20));
+        assert_eq!(g.look(Action::Call), (Kind::Primary, true));
+    }
+
+    #[test]
+    fn bet_labels_keep_their_amount_on_the_smallest_phone() {
+        let em = |s: &str, size: f32| s.chars().count() as f32 * size * 0.7;
+        let mut g = Poker::new();
+        let size = g.layout(true);
+        let field = crate::hud::Layout::new(320.0, 568.0, crate::ui::Insets::default(), false).field_with(size, false);
+        let k = (size.x / field.w).max(1.0);
+        let w = (size.x - 48.0) / 3.0;
+        for amount in [20, 980, 10_000] {
+            for label in [call_label(amount, 70), raise_label(amount)] {
+                let shown = kit::pick(&label, w - 12.0 * k, kit::FLOOR * k, em);
+                assert!(shown.contains(&amount.to_string()), "{label:?} shows {shown:?}");
+                assert!(em(shown, kit::FLOOR * k) <= w - 12.0 * k, "{shown:?} fits at {} dp", kit::FLOOR);
+            }
+        }
+    }
+
     #[test]
     fn a_press_held_on_a_grey_button_until_the_turn_comes_does_nothing() {
         let mut g = Poker::new();

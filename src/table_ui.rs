@@ -222,7 +222,7 @@ pub fn dealer_mark(c: Vec2) {
     let p = theme::pal(false, false);
     art::disc(c + vec2(0.0, 1.5), 10.5, alpha(hex(0x000000), 0.3));
     art::disc(c, 10.0, p.face);
-    put("D", c.x, c.y + 4.5, 13.0, p.black);
+    put("D", c.x, c.y + 4.5, 12.0, p.black);
 }
 
 /// A bet in front of a seat: a small stack of chips and the amount.

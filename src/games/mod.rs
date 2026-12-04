@@ -147,6 +147,10 @@ pub trait ArcadeGame {
         true
     }
 
+    /// The hub skipped this frame's update for the pause sheet: a press under
+    /// way must not act once play resumes.
+    fn interrupted(&mut self) {}
+
     /// Test hook: named rectangles, in field units, that the browser check
     /// finds as `window.arcade.targets` (the hub maps them to the page).
     /// Names are unique and every rectangle lies inside the field.

@@ -156,6 +156,10 @@ fn lay(portrait: bool) -> Lay {
 }
 
 impl Online {
+    pub(super) fn seated_at_play(&self) -> bool {
+        self.screen == Screen::Table && self.view.as_ref().is_some_and(|v| v.phase == TPhase::Playing && v.hand.is_some() && v.you.is_some())
+    }
+
     pub(super) fn context(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
         std::mem::discriminant(&self.screen).hash(h);
@@ -1273,16 +1277,14 @@ impl TienLen {
 
     fn draw_online_controls(&self, o: &Online, v: &TableView, t: f32) {
         let g = self.geo();
-        let mine = self.your_turn();
         let leading = self.table.trick.is_none();
         if v.you.is_none() {
             put_pop(tr(S::TlNextSeat), if self.portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y, 17.0, GOLD);
             return;
         }
-        self.button(g.pass, tr(S::TlPass), Kind::Secondary, mine && !leading);
-        self.button(g.hint, tr(S::TlHint), Kind::Secondary, mine);
-        self.button(g.sort, tr(S::TlSort), Kind::Secondary, self.phase == Phase::Play);
-        self.button(g.play, tr(S::TlPlay), Kind::Primary, mine && !self.selected.is_empty());
+        for (r, label, kind, on) in self.controls() {
+            self.button(r, label, kind, on);
+        }
         let cx = if self.portrait { g.size.x / 2.0 } else { 390.0 };
         let room = if self.portrait { g.size.x - 24.0 } else { 700.0 };
         let line = |s: &str, size: f32, color: Color| {
