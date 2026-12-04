@@ -1660,8 +1660,7 @@ impl ArcadeGame for Poker {
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
         self.advance(dt, input);
         self.taps.guard(self.press_context());
-        let buttons = self.buttons();
-        self.taps.track(|p| buttons.iter().any(|b| b.enabled && b.rect.contains(p)));
+        self.track_buttons();
     }
     fn draw(&self) {
         crate::sound::hush_music();
@@ -1843,6 +1842,11 @@ impl Poker {
         h.finish()
     }
 
+    fn track_buttons(&mut self) {
+        let buttons = self.buttons();
+        self.taps.track(|p| buttons.iter().any(|b| b.enabled && b.rect.contains(p)));
+    }
+
     fn look(&self, a: Action) -> (Kind, bool) {
         let queued = self.pre.is_some_and(|p| p.0 == a);
         let kind = match a {
@@ -1919,9 +1923,8 @@ impl Poker {
             return;
         }
         self.taps.guard(self.press_context());
-        let buttons = self.buttons();
-        self.taps.track(|p| buttons.iter().any(|b| b.enabled && b.rect.contains(p)));
-        if let Some(b) = buttons.into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
+        self.track_buttons();
+        if let Some(b) = self.buttons().into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
             self.click(b.action);
         }
         if input.action_pressed {
