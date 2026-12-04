@@ -135,10 +135,10 @@ The server stores only SHA-256 hashes of keys and codes (both long random
 values, so a plain hash is enough and costs no CPU).
 
 **Nicknames** use the game's own rule, applied again on the server
-(`server/src/names.ts`, kept equal to `clean_nickname` in `src/common.rs` by
-a Rust test): NFC, ASCII letters and digits, the Vietnamese and Latin-1
-letters the fonts draw, space, dot, dash, underscore, at most 16
-characters. A short abuse filter (English and Vietnamese written without
+(`server/src/names.ts`, as `clean_nickname` in `src/common.rs`; both take
+the letters and the length from `crates/proto`): NFC, ASCII letters and
+digits, the Vietnamese and Latin-1 letters the fonts draw, space, dot, dash,
+underscore, at most 16 characters. A short abuse filter (English and Vietnamese written without
 tones, matched on a folded form) refuses the obvious; it leaves alone
 ordinary words that fold to something rude (các, lớn, buổi). Up to 10
 changes a day. The page syncs it (`web/arcade_net.js`) and remembers the
@@ -221,8 +221,9 @@ sends `score`, `won` and its length in seconds when it ends. The server:
 | `win_too_fast` | a win quicker than the game's shortest possible win |
 | `scored_too_fast` | score above `burst + perSecond × seconds` |
 
-4. computes points with the game's rule, `points_for` in `src/points.rs`
-   (copied in `server/src/games.ts`; a Rust test keeps the constants equal):
+4. computes points with the game's rule, `points_for` in `crates/proto`
+   (`pointsFor` in `server/src/gen/proto.ts` is generated from that crate,
+   and `server/test/proto.test.ts` holds the two equal):
    0 for a score of 0, else half the square root of the score, 1 to 50, plus
    15 for a win and 5 for a new best. The new best is the server's own
    record per account and game, not the client's;

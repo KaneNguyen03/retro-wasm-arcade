@@ -1,7 +1,7 @@
 //! Poker ABI. Numeric moves: -1 fold, -2 check, -3 call, positive raise-to.
 //! One output buffer, shared with Tiến lên, keeps the host interface small.
 use super::{list, seed_of, set_out, BAD_INPUT, NO_TABLE};
-use cards::{Game, poker::{Move, Refusal, Table}, poker_bot::{self, Level}};
+use cards::{Game, poker::{Move, Refusal, Table, MAX_STACK}, poker_bot::{self, Level}};
 /// Refusal codes (negative returns): 1 hand over, 2 not your turn, 21 cannot
 /// check, 22 nothing to call, 23 bad raise amount, 24 raising is not open.
 pub fn refusal_code(r: Refusal) -> i32 {
@@ -15,7 +15,7 @@ fn with<R>(h: u32, f: impl FnOnce(&mut Table) -> R) -> Option<R> {
 pub fn move_of(v: f64) -> Option<Move> {
     match v {
         -1.0 => Some(Move::Fold), -2.0 => Some(Move::Check), -3.0 => Some(Move::Call),
-        x if x.is_finite() && x.fract() == 0.0 && (1.0..=60_000.0).contains(&x) => Some(Move::RaiseTo(x as u32)),
+        x if x.is_finite() && x.fract() == 0.0 && (1.0..=MAX_STACK as f64).contains(&x) => Some(Move::RaiseTo(x as u32)),
         _ => None,
     }
 }

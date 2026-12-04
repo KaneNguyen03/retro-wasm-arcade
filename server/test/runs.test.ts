@@ -1,11 +1,12 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { GAMES, judge, pointsFor, WIN_BONUS, BEST_BONUS } from "../src/games";
+import { GAME_IDS } from "../src/gen/proto";
 import { LIMITS } from "../src/index";
 import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
 
 describe("the points rule", () => {
-  it("matches points_for in src/points.rs", () => {
+  it("matches points_for in crates/proto", () => {
     // The values the Rust tests assert.
     expect(pointsFor(0, false, false)).toBe(0);
     expect(pointsFor(0, true, true)).toBe(0);
@@ -22,7 +23,7 @@ describe("the points rule", () => {
   });
 
   it("covers exactly the games in the hub", () => {
-    expect(Object.keys(GAMES).sort()).toEqual(["bomb_maze", "hook_miner", "link_tiles", "poker", "star_flock", "tank_siege", "tien_len"]);
+    expect(Object.keys(GAMES).sort()).toEqual([...GAME_IDS].sort());
   });
 
   it("refuses what no run can produce", () => {

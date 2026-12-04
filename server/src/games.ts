@@ -51,22 +51,7 @@ export const GAMES: Record<string, GameRules> = {
   tien_len: { maxScore: 3_000, perSecond: 60, burst: 1_000, minSeconds: 2, minWinSeconds: 15 },
 };
 
-// The rule of `points_for` in src/points.rs; a test keeps them equal.
-export const MAX_FROM_SCORE = 50;
-export const WIN_BONUS = 15;
-export const BEST_BONUS = 5;
-
-/**
- * Points for a run: nothing for a score of 0, otherwise half the square root
- * of the score, at least 1 and at most MAX_FROM_SCORE, plus the bonuses.
- */
-export function pointsFor(score: number, won: boolean, newBest: boolean): number {
-  if (score <= 0) {
-    return 0;
-  }
-  const fromScore = Math.min(MAX_FROM_SCORE, Math.max(1, Math.floor(Math.sqrt(score) / 2)));
-  return fromScore + (won ? WIN_BONUS : 0) + (newBest ? BEST_BONUS : 0);
-}
+export { BEST_BONUS, WIN_BONUS, pointsFor } from "./gen/proto";
 
 /** Why a result is refused, or null when it is possible. */
 export function judge(rules: GameRules, score: number, won: boolean, seconds: number): string | null {

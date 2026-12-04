@@ -104,8 +104,9 @@ reviews:
         known cycles: docs/architecture.md ("Client modules", "Allowed dependencies", "Known debts"). Flag a new
         edge that makes a listed debt worse (a game using the Lobby or another game, Shared using a group
         above it) and any new cycle.
-        May depend on: the cards crate and third-party crates (today only macroquad); a new crate needs a
-        reason in the PR. Never cards-wasm or server code.
+        May depend on: the cards and proto crates and third-party crates (today only macroquad); a new crate
+        needs a reason in the PR. Never cards-wasm or server code.
+        Flag a value the server or the page also needs that is defined here instead of in crates/proto.
         Flag card-game rule, settlement or move-legality logic re-implemented here (it belongs in
         crates/cards). The arcade games' own scoring and src/points.rs are client code and fine.
         I/O lives only in the extern "C" bridges (common.rs storage, sound.rs, device.rs, online.rs, tables.rs,
@@ -141,6 +142,23 @@ reviews:
         PR description does not mention it); unsafe without a stated invariant; output that could expose a
         hidden hand, the seed or the deck.
 
+    - path: "crates/proto/**"
+      instructions: |
+        What the client, the server and the page must agree on, defined once: shared constants and the points
+        rule. #![no_std], no dependencies (tools/architecture/check.js enforces both); no generics and no
+        formatting in src/, since the client's wasm size budget is tight. examples/generate.rs, run by
+        scripts/gen-proto.sh, writes server/src/gen/proto.ts, web/arcade_proto.js and
+        server/test/fixtures/points.json; the lint step fails when one is out of date.
+        Flag: a changed value without the regenerated files in the same PR; a change to points_for without
+        the matching change to the pointsFor text in examples/generate.rs; a constant here that only one
+        side uses, unless a crate test ties it to a shared value (EXTRA_CHARS, PRACTICE_POKER); a change to
+        a limit (points, chat, practice amounts, room codes) that the PR description does not state.
+
+    - path: "server/src/gen/**"
+      instructions: |
+        Generated from crates/proto by scripts/gen-proto.sh. Flag any change here that does not come with
+        the matching change in crates/proto: the file is never edited by hand.
+
     - path: "server/src/**"
       instructions: |
         The arcade server: a Cloudflare Worker (TypeScript) with D1 and two Durable Objects. Module map and
@@ -152,8 +170,9 @@ reviews:
         at server-run tables behind TABLE_STAKES; every write counts against the free-plan budgets (daily caps
         in tables/config.ts and index.ts). Flag any new route, unbounded loop or write per message, missing
         rate limit, missing input validation, or secret in code. A PR here also needs the security-review skill.
-        Never copy a card rule into TypeScript: the server calls the wasm. games.ts pointsFor is the one
-        sanctioned copy of src/points.rs points_for; flag a change to one without the other.
+        Never copy a card rule into TypeScript: the server calls the wasm. Values the client or the page
+        share come from gen/proto.ts (generated from crates/proto), pointsFor included: flag one defined
+        again here, and any import in gen/proto.ts.
         Debt here: tables/table.ts mixes the framework and both games (branches on game id); game logic in
         TypeScript (standIn); swallowed errors in alarms, commit or report paths; magic numbers outside
         tables/config.ts.
@@ -176,7 +195,9 @@ reviews:
         filtered from review): storage, audio, device, hooks (test only), net (HTTPS to the server), tables
         (WebSocket). Each registers functions the Rust side imports through extern "C" and checks a crate
         version. No bundler, no npm packages, no imports outside web/, scripts from our own origin only, hosts
-        only from the allow-list in scripts/security.sh.
+        only from the allow-list in scripts/security.sh. arcade_proto.js is generated from crates/proto by
+        scripts/gen-proto.sh (the shared constants, as ARCADE_PROTO): flag a hand edit of it, and a shared
+        value written again in a plugin.
         Flag: a change to an import name or signature without the matching Rust extern block, a secret or
         token stored outside the documented storage, errors swallowed without reporting a status to Rust,
         and test hooks (arcade_hooks.js) that change behaviour without a query string.

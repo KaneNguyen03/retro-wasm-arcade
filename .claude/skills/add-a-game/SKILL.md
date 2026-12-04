@@ -33,8 +33,10 @@ scripts/check.sh --quick
 
 This creates `src/games/<id>.rs` (a playable placeholder),
 `tools/harness/plays/<id>.js`, and registers the game in `all()` in
-`src/games/mod.rs`, the only list of games. The check is green from the
-start; keep it green as you replace the placeholder.
+`src/games/mod.rs`, the only list of games. The check turns green after the
+three steps in `docs/adding-a-game.md` ("Quick start": the id in
+`proto::GAME_IDS`, `scripts/gen-proto.sh`, limits in `server/src/games.ts`);
+keep it green as you replace the placeholder.
 
 ## 3. Rules, with tests as you go
 

@@ -35,7 +35,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "web", "crates/cards/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "web", "crates/cards/src", "crates/proto/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -65,6 +65,14 @@ try {
   run("fail", "cards-wasm depends on the client crate", ({ meta }) => addDep(meta, "cards-wasm", "retro-wasm-arcade"));
   run("fail", "cards-wasm pulls macroquad", ({ meta }) => addDep(meta, "cards-wasm", "macroquad"));
   run("fail", "the client depends on cards-wasm", ({ meta }) => addDep(meta, "retro-wasm-arcade", "cards-wasm"));
+  run("fail", "proto gains a third-party crate", ({ meta }) => addDep(meta, "proto", "serde", { optional: true }));
+  run("fail", "proto depends on a workspace crate", ({ meta }) => addDep(meta, "proto", "cards"));
+  run("fail", "cards depends on proto", ({ meta }) => addDep(meta, "cards", "proto"));
+  run("fail", "cards-wasm depends on proto", ({ meta }) => addDep(meta, "cards-wasm", "proto"));
+  run("fail", "the proto library root moves", ({ meta }) => {
+    const lib = member(meta, "proto").targets.find((t) => t.kind.includes("lib"));
+    lib.src_path = lib.src_path.replace("src/lib.rs", "src/other.rs");
+  });
   run("fail", "a new workspace crate without a layer", ({ meta }) => {
     const p = structuredClone(member(meta, "cards"));
     p.name = "extra";
@@ -81,6 +89,9 @@ try {
   });
 
   run("fail", "cards loses #![no_std]", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]", "")));
+  run("fail", "proto loses #![no_std]", ({ edit }) => edit("crates/proto/src/lib.rs", (t) => t.replace("#![no_std]", "")));
+  run("fail", "proto links std outside tests", ({ edit }) => edit("crates/proto/src/lib.rs", (t) => t.replace("#[cfg(test)]\nextern crate std;", "extern crate std;")));
+  run("fail", "proto includes source from outside the crate", ({ write }) => write("crates/proto/src/extra.rs", 'include!("../../../src/common.rs");\n'));
   run("fail", "#![no_std] only inside a comment", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]", "/*\n#![no_std]\n*/")));
   run("fail", "cards links std outside tests", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#[cfg(test)]\nextern crate std;", "extern crate std;")));
   run("fail", "pub extern crate std after cfg(test)", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#[cfg(test)]\nextern crate std;", "#[cfg(test)]\npub extern crate std;\npub extern crate std as s;")));
@@ -246,6 +257,13 @@ try {
   run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "./cards.wasm?module";')));
   run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { SEATS } from "./config";')));
   run("fail", "a leaf module imports the platform", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { DurableObject } from "cloudflare:workers";')));
+  run("pass", "a leaf module imports the generated constants", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { REACTIONS } from "../gen/proto";')));
+  run("fail", "a leaf module imports a neighbour of the generated constants", ({ write, edit }) => {
+    write("server/src/gen/extra.ts", "export const X = 1;\n");
+    edit("server/src/tables/settle.ts", prepend('import { X } from "../gen/extra";'));
+  });
+  run("fail", "the generated constants import a module", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { SEATS } from "../tables/config";')));
+  run("fail", "the generated constants import themselves", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { REACTIONS as R } from "./proto";')));
 
   run("fail", "a web plugin imports from outside web/", ({ write }) => write("web/extra.js", 'import { x } from "../server/src/index";\n'));
   run("fail", "a web plugin imports an absolute path", ({ write }) => write("web/extra.js", 'import { x } from "/server/src/index.ts";\n'));

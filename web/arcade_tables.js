@@ -47,7 +47,8 @@
   // a phone that comes back later still tries, and the server says if the
   // seat is gone.
   var SEAT_MS = 30 * 60000;
-  var CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
+  var CODE = "[" + ARCADE_PROTO.ROOM_CODE_ALPHABET + "]{" + ARCADE_PROTO.ROOM_CODE_LENGTH + "}";
+  var CODE_RE = new RegExp("^" + CODE + "$");
 
   var status = 0;
   var prompted = 0;
@@ -609,7 +610,7 @@
     }
     var code = raw.toUpperCase().replace(/[^0-9A-Z]/g, "");
     // Also accept a pasted link.
-    var m = /[?&]room=([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8})/i.exec(raw);
+    var m = new RegExp("[?&]room=(" + CODE + ")", "i").exec(raw);
     if (m) m[1] = m[1].toUpperCase();
     if (m) {
       code = m[1];

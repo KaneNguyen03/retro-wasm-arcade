@@ -75,8 +75,10 @@ Registered $id in $mod (last in the menu)
 
 Next:
   1. Read docs/adding-a-game.md: the design must be original, with no asset files.
-  2. Replace the placeholder rules and art in $game, with tests for your rules.
-  3. Teach the browser check to score in $play.
-  4. Run scripts/check.sh and look at harness-out/index.html.
+  2. Add $id to GAME_IDS in crates/proto/src/lib.rs, run scripts/gen-proto.sh,
+     and give it limits in server/src/games.ts: the check fails until then.
+  3. Replace the placeholder rules and art in $game, with tests for your rules.
+  4. Teach the browser check to score in $play.
+  5. Run scripts/check.sh and look at harness-out/index.html.
 The menu's number keys cover the first five games; a sixth is opened by click or tap.
 DONE

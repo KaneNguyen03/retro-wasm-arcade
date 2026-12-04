@@ -1,0 +1,8 @@
+[package]
+name = "proto"
+version = "0.1.0"
+edition = "2021"
+description = "What the Neon Arcade client, server and page glue must agree on: shared constants and the points rule. no_std, no dependencies."
+publish = false
+
+[dependencies]

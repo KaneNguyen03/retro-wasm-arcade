@@ -28,8 +28,17 @@ scripts/check.sh --quick
 
 The script writes `src/games/ember_run.rs` (a small playable placeholder: a
 net that chases a spark), writes `tools/harness/plays/ember_run.js`, and adds
-the game to `src/games/mod.rs`. The check passes straight away, so you start
-from green and replace the placeholder with your design.
+the game to `src/games/mod.rs`. Three more steps let the game earn points,
+and the check fails until they are done:
+
+1. Add the id to `GAME_IDS` in `crates/proto/src/lib.rs`, in the order of
+   `all()`.
+2. Run `scripts/gen-proto.sh` and commit the files it writes.
+3. Give the game its limits in `GAMES` in `server/src/games.ts`
+   (`docs/backend.md` says how each number is chosen), or the server refuses
+   its runs.
+
+Then the check passes, and you replace the placeholder with your design.
 
 Doing it by hand is the same three things: the game file, a `pub mod` line
 and a `Box::new(...)` entry in `all()` in `src/games/mod.rs`. `all()` is the

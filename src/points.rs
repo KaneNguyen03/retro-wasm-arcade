@@ -17,26 +17,11 @@
 //! (server/, docs/backend.md) and falls back to a `LocalLedger` when no
 //! server is set or it cannot be reached. The server does not trust the
 //! client's arithmetic: it recomputes points from what it can check, with the
-//! same rule ([`points_for`], copied in server/src/games.ts).
+//! same rule (`proto::points_for`; a server test holds the server's
+//! `pointsFor` to it).
 
 use crate::common::{store_get, store_set};
-
-/// The rule for points: nothing for a run that scored nothing (so starting
-/// and ending rounds cannot be farmed), otherwise half the square root of
-/// the score (so the games' different score scales stay close), at least 1
-/// and at most `MAX_FROM_SCORE`, plus a bonus for a win and for a new best.
-pub fn points_for(score: u32, won: bool, new_best: bool) -> u32 {
-    if score == 0 {
-        return 0;
-    }
-    let from_score = ((score as f64).sqrt() / 2.0).floor().clamp(1.0, MAX_FROM_SCORE as f64) as u32;
-    from_score + if won { WIN_BONUS } else { 0 } + if new_best { BEST_BONUS } else { 0 }
-}
-
-/// Most points a score alone can give.
-pub const MAX_FROM_SCORE: u32 = 50;
-pub const WIN_BONUS: u32 = 15;
-pub const BEST_BONUS: u32 = 5;
+use proto::points_for;
 
 /// A player's rank by total points: the badge in the top bar and profile.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -280,35 +265,7 @@ impl Ledger for LocalLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn points_grow_with_score_and_stay_capped() {
-        let mut last = 0;
-        for score in [0, 1, 4, 100, 900, 2_500, 10_000, 1_000_000, u32::MAX] {
-            let p = points_for(score, false, false);
-            assert!(p >= last, "{score}: {p} < {last}");
-            last = p;
-        }
-        assert_eq!(points_for(1, false, false), 1);
-        assert_eq!(points_for(u32::MAX, false, false), MAX_FROM_SCORE);
-        assert_eq!(points_for(400, false, false), 10);
-    }
-
-    #[test]
-    fn a_round_that_scores_nothing_earns_nothing() {
-        // Not even with a win or a "best" of 0: starting and ending empty
-        // rounds cannot be farmed.
-        assert_eq!(points_for(0, false, false), 0);
-        assert_eq!(points_for(0, true, true), 0);
-        // Ten empty rounds earn less than one round that scored.
-        assert!((0..10).map(|_| points_for(0, false, false)).sum::<u32>() < points_for(1, false, false));
-    }
-
-    #[test]
-    fn a_win_and_a_new_best_add_their_bonus() {
-        assert_eq!(points_for(400, true, false), points_for(400, false, false) + WIN_BONUS);
-        assert_eq!(points_for(400, false, true), points_for(400, false, false) + BEST_BONUS);
-    }
+    use proto::{BEST_BONUS, WIN_BONUS};
 
     #[test]
     fn tiers_follow_the_thresholds() {

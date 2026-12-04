@@ -1082,17 +1082,9 @@ mod tests {
     }
 
     #[test]
-    fn the_server_and_the_game_round_points_the_same_way() {
-        // server/src/games.ts keeps its own copy of the rule.
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/server/src/games.ts");
-        let ts = std::fs::read_to_string(path).expect("server/src/games.ts");
-        for (name, value) in [("MAX_FROM_SCORE", points::MAX_FROM_SCORE), ("WIN_BONUS", points::WIN_BONUS), ("BEST_BONUS", points::BEST_BONUS)] {
-            assert!(ts.contains(&format!("export const {name} = {value};")), "{name} differs in server/src/games.ts");
-        }
-        // Every game in the hub has its limits on the server.
-        for game in crate::games::all() {
-            assert!(ts.contains(&format!("  {}: {{", game.id())), "{} has no limits in server/src/games.ts", game.id());
-        }
+    fn the_games_that_earn_points_are_the_games_in_the_hub() {
+        let hub: Vec<&str> = crate::games::all().iter().map(|g| g.id()).collect();
+        assert_eq!(hub, proto::GAME_IDS);
     }
 
     #[test]
@@ -1106,15 +1098,5 @@ mod tests {
         let page = pick(&js, "var GOOGLE_CLIENT_ID = \"");
         assert_eq!(page, pick(&toml, "GOOGLE_CLIENT_ID = \""));
         assert!(page.is_empty() || page.ends_with(".apps.googleusercontent.com"), "{page}");
-    }
-
-    #[test]
-    fn the_server_cleans_nicknames_with_the_same_letters() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/server/src/names.ts");
-        let ts = std::fs::read_to_string(path).expect("server/src/names.ts");
-        let start = ts.find("export const NAME_LETTERS =\n  \"").expect("NAME_LETTERS in names.ts") + "export const NAME_LETTERS =\n  \"".len();
-        let len = ts[start..].find('"').expect("closing quote");
-        assert_eq!(&ts[start..start + len], crate::common::NAME_LETTERS);
-        assert!(ts.contains(&format!("export const NICKNAME_MAX = {};", crate::common::NICKNAME_MAX)));
     }
 }

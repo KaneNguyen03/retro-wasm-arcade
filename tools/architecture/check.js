@@ -5,16 +5,18 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const CRATES = {
-  "retro-wasm-arcade": { workspace: ["cards"] },
+  "retro-wasm-arcade": { workspace: ["cards", "proto"] },
   cards: { workspace: [], external: false },
   "cards-wasm": { workspace: ["cards"], external: false },
+  proto: { workspace: [], external: false },
 };
 
 const SERVER = "server/src";
-const SERVER_LEAVES = ["tables/config.ts", "tables/settle.ts"];
+const GENERATED = "gen/proto.ts";
+const SERVER_LEAVES = [GENERATED, "tables/config.ts", "tables/settle.ts"];
 const WASM_IMPORTER = "tables/rules.ts";
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
-const CARDS_SRC = "crates/cards/src";
+const PURE_CRATES = { cards: "crates/cards/src", proto: "crates/proto/src" };
 const SOURCE = /\.[cm]?[jt]sx?$/;
 const LOCAL_SPEC = /^(file|link|portal|workspace|git\+file):|^\.{0,2}\//;
 
@@ -51,12 +53,11 @@ function checkCrates(meta) {
     }
   }
 
-  const cards = members.find((p) => p.name === "cards");
-  if (cards) {
-    const lib = (cards.targets || []).find((t) => t.kind.includes("lib"));
-    const rel = lib ? posix(path.relative(path.dirname(cards.manifest_path), lib.src_path)) : null;
-    if (rel !== "src/lib.rs") errors.push(`crate cards: its library root is ${rel ?? "missing"}, expected src/lib.rs`);
-    if ((cards.targets || []).some((t) => t.kind.includes("custom-build"))) errors.push("crate cards: a build script; the rules engine has none");
+  for (const pure of members.filter((p) => PURE_CRATES[p.name])) {
+    const lib = (pure.targets || []).find((t) => t.kind.includes("lib"));
+    const rel = lib ? posix(path.relative(path.dirname(pure.manifest_path), lib.src_path)) : null;
+    if (rel !== "src/lib.rs") errors.push(`crate ${pure.name}: its library root is ${rel ?? "missing"}, expected src/lib.rs`);
+    if ((pure.targets || []).some((t) => t.kind.includes("custom-build"))) errors.push(`crate ${pure.name}: a build script; a pure crate has none`);
   }
   return errors;
 }
@@ -89,35 +90,35 @@ function rustFiles(dir, out = [], symlinks = []) {
   return { files: out, symlinks };
 }
 
-function checkRulesSource(root) {
+function checkPureSource(root, dir) {
   const errors = [];
-  const src = path.join(root, CARDS_SRC);
+  const src = path.join(root, dir);
   const libFile = path.join(src, "lib.rs");
-  if (!fs.existsSync(libFile)) return [`${CARDS_SRC}/lib.rs is missing`];
+  if (!fs.existsSync(libFile)) return [`${dir}/lib.rs is missing`];
   if (!/^\s*#!\[no_std\]/.test(blankRust(fs.readFileSync(libFile, "utf8")))) {
-    errors.push(`${CARDS_SRC}/lib.rs: #![no_std] is not the first item of the crate root`);
+    errors.push(`${dir}/lib.rs: #![no_std] is not the first item of the crate root`);
   }
   const { files, symlinks } = rustFiles(src);
-  for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; ${CARDS_SRC} holds real files only`);
+  for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; ${dir} holds real files only`);
   for (const file of files) {
     const rel = posix(path.relative(root, file));
     const raw = fs.readFileSync(file, "utf8");
     const code = blankRust(raw);
     const lineOf = (i) => code.slice(0, i).split("\n").length;
-    const isLib = rel === `${CARDS_SRC}/lib.rs`;
+    const isLib = rel === `${dir}/lib.rs`;
     for (const m of code.matchAll(/\bextern\b/g)) {
       const after = code.slice(m.index);
       const before = code.slice(0, m.index);
       const ok = isLib && (/^extern\s+crate\s+alloc\s*;/.test(after) || (/^extern\s+crate\s+std\s*;/.test(after) && /(^|\n)[ \t]*#\[cfg\(test\)\]\s*$/.test(before)));
-      if (!ok) errors.push(`${rel}:${lineOf(m.index)}: extern (crate, block or ABI) in the rules engine; only extern crate alloc and a #[cfg(test)] extern crate std in lib.rs`);
+      if (!ok) errors.push(`${rel}:${lineOf(m.index)}: extern (crate, block or ABI) in a pure crate; only extern crate alloc and a #[cfg(test)] extern crate std in lib.rs`);
     }
     for (const m of code.matchAll(/#\s*!?\s*\[\s*path\b/g)) {
       const exact = /^#\[path = "([^"\\]*)"\]/.exec(raw.slice(m.index));
       const inside = exact && !posix(path.relative(src, path.resolve(path.dirname(file), exact[1]))).startsWith("..");
-      if (!inside) errors.push(`${rel}:${lineOf(m.index)}: a path attribute that is not #[path = "<file inside ${CARDS_SRC}>"]`);
+      if (!inside) errors.push(`${rel}:${lineOf(m.index)}: a path attribute that is not #[path = "<file inside ${dir}>"]`);
     }
     for (const m of code.matchAll(/\binclude(?:_str|_bytes)?\s*!|#\s*!?\s*\[\s*(?:link|feature)\b|\bcfg_attr\b[^\]]*\b(?:path\s*=|link\s*\(|feature\s*\()/g)) {
-      errors.push(`${rel}:${lineOf(m.index)}: include!, #[link], #![feature] or a cfg_attr hiding one has no place in the rules engine`);
+      errors.push(`${rel}:${lineOf(m.index)}: include!, #[link], #![feature] or a cfg_attr hiding one has no place in a pure crate`);
     }
   }
   return errors;
@@ -369,8 +370,9 @@ function checkServer(root) {
         continue;
       }
       const at = `${shown}:${imp.line} imports "${imp.spec}"`;
-      if (SERVER_LEAVES.includes(rel)) {
-        errors.push(`${at}: ${rel} is a leaf (pure constants and arithmetic) and imports nothing`);
+      const generated = rel !== GENERATED && /^\.\.?\//.test(imp.spec) && resolveFile(src, file, imp.spec).rel === GENERATED;
+      if (SERVER_LEAVES.includes(rel) && !generated) {
+        errors.push(`${at}: ${rel} is a leaf (pure constants and arithmetic) and imports nothing but ${GENERATED}`);
         continue;
       }
       if (!/^\.\.?(\/|$)/.test(imp.spec)) {
@@ -458,7 +460,7 @@ function checkWeb(root) {
 
 /** Returns every architecture violation in the tree at `root`, given `cargo metadata --format-version 1 --no-deps` output; an empty list means the layers hold. */
 function check({ root, metadata }) {
-  return [...checkCrates(metadata), ...checkRulesSource(root), ...checkServer(root), ...checkWeb(root)];
+  return [...checkCrates(metadata), ...Object.values(PURE_CRATES).flatMap((dir) => checkPureSource(root, dir)), ...checkServer(root), ...checkWeb(root)];
 }
 
 function main() {
@@ -484,7 +486,7 @@ function main() {
     console.log(`architecture: ${errors.length} violation${errors.length === 1 ? "" : "s"} (docs/architecture.md, "Allowed dependencies")`);
     process.exit(1);
   }
-  console.log("architecture: crate layers, the rules crate's sources, server and web imports ok");
+  console.log("architecture: crate layers, the pure crates' sources, server and web imports ok");
 }
 
 module.exports = { check, imports };

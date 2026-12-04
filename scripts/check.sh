@@ -12,6 +12,8 @@
 #            sounds only in assets/ with a licence, no secret-looking strings)
 #            and their self-test, the architecture check (tools/architecture:
 #            forbidden dependencies between layers) and its self-test,
+#            the files generated from crates/proto are up to date
+#            (scripts/gen-proto.sh --check),
 #            every game has tests and is registered,
 #            clippy for the native and wasm targets
 #   security scripts/security.sh: Rust crates against the RustSec advisories,
@@ -153,6 +155,8 @@ step_lint() {
   scripts/guardrails.sh || bad=1
   scripts/test-guardrails.sh || bad=1
 
+  scripts/gen-proto.sh --check || { fail "a file generated from crates/proto is out of date (above)"; bad=1; }
+
   # Every game file has its own tests and is in the list the hub reads.
   local id
   for file in src/games/*.rs; do
@@ -215,7 +219,7 @@ step_server() {
 step_build() {
   trunk build --release || return 1
   local file
-  for file in index.html gl.js arcade_storage.js arcade_hooks.js arcade_audio.js arcade_device.js arcade_net.js arcade_tables.js arcade_chat.js retro-wasm-arcade.wasm fonts/Oxanium-Bold.ttf fonts/ChakraPetch-Bold.ttf fonts/OFL.txt fonts/OFL-ChakraPetch.txt; do
+  for file in index.html gl.js arcade_proto.js arcade_storage.js arcade_hooks.js arcade_audio.js arcade_device.js arcade_net.js arcade_tables.js arcade_chat.js retro-wasm-arcade.wasm fonts/Oxanium-Bold.ttf fonts/ChakraPetch-Bold.ttf fonts/OFL.txt fonts/OFL-ChakraPetch.txt; do
     [[ -s "dist/$file" ]] || { fail "dist/$file is missing or empty after the build"; return 1; }
   done
   local size gz

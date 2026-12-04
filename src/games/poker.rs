@@ -692,9 +692,9 @@ impl Poker {
         }
         if let Some(n) = &mut self.net {
             let m = match mv {
-                Move::Fold => -1,
-                Move::Check => -2,
-                Move::Call => -3,
+                Move::Fold => proto::POKER_FOLD,
+                Move::Check => proto::POKER_CHECK,
+                Move::Call => proto::POKER_CALL,
                 Move::RaiseTo(a) => a as i32,
             };
             n.conn
@@ -756,8 +756,8 @@ impl Poker {
                     _ => -2,
                 })
                 .collect();
-            n.chips = f.int("chips").unwrap_or(0).clamp(0, 60000) as u32;
-            n.blind = f.int("blind").filter(|&b| b > 0).unwrap_or(20).min(60000) as u32;
+            n.chips = f.int("chips").unwrap_or(0).clamp(0, proto::POKER_MAX_CHIPS as i64) as u32;
+            n.blind = f.int("blind").filter(|&b| b > 0).unwrap_or(20).min(proto::POKER_MAX_CHIPS as i64) as u32;
             n.marks = (0..n.names.len()).map(|i| (f.flag(&format!("seats.{i}.host")), f.flag(&format!("seats.{i}.ready")))).collect();
             n.starts_in = f.num("startsIn").unwrap_or(0.0) as f32 / 1000.0;
             let left = f.num("hand.turnLeft").unwrap_or(0.0) as f32 / 1000.0;
@@ -779,12 +779,12 @@ impl Poker {
                         .map(|i| {
                             f.int(&format!("hand.{key}.{i}"))
                                 .unwrap_or(0)
-                                .clamp(0, 60000) as u32
+                                .clamp(0, proto::POKER_MAX_CHIPS as i64) as u32
                         })
                         .collect()
                 };
                 let num =
-                    |key: &str| f.int(&format!("hand.{key}")).unwrap_or(0).clamp(0, 60000) as u32;
+                    |key: &str| f.int(&format!("hand.{key}")).unwrap_or(0).clamp(0, proto::POKER_MAX_CHIPS as i64) as u32;
                 let v = SeatView {
                     mine: f.cards("hand.mine"),
                     board: f.cards("hand.board"),

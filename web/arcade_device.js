@@ -34,10 +34,8 @@
 (function () {
   "use strict";
   var KEY = "retro-wasm-arcade:profile.nickname";
-  var MAX_CHARS = 16;
-  // Letters beyond ASCII a name may use; the same list as NAME_LETTERS in
-  // src/common.rs (a Rust test keeps them equal): the fonts draw these.
-  var NAME_LETTERS = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ";
+  var MAX_CHARS = ARCADE_PROTO.NICKNAME_MAX;
+  var NAME_LETTERS = ARCADE_PROTO.NAME_LETTERS;
   var changes = 0;
   var memoryName = "";
   var insets = [0, 0, 0, 0];

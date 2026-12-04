@@ -7,6 +7,7 @@
 // A set of cards is its 52-bit mask as a number (exact in a double). A move
 // is a mask, or PASS.
 
+import { POKER_CALL as CALL, POKER_CHECK as CHECK, POKER_FOLD as FOLD, POKER_MAX_CHIPS } from "../gen/proto";
 import cardsWasm from "./cards.wasm";
 
 export const PASS = -1;
@@ -283,12 +284,7 @@ export class Hand {
 
 // --- Poker (Texas Hold'em) ----------------------------------------------------
 
-/** Poker moves as numbers: fold, check, call, or a positive "raise to" total. */
-export const FOLD = -1;
-export const CHECK = -2;
-export const CALL = -3;
-/** The most chips at one Poker table (crates/cards poker::MAX_STACK). */
-export const POKER_MAX_CHIPS = 60_000;
+export { CALL, CHECK, FOLD };
 
 export function isPokerMove(x: unknown): x is number {
   return typeof x === "number" && Number.isInteger(x) && (x === FOLD || x === CHECK || x === CALL || (x >= 1 && x <= POKER_MAX_CHIPS));

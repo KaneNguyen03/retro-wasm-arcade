@@ -12,11 +12,12 @@ macroquad = { version = "0.4", default-features = false }
 # The card rules (Tiến lên) and bots, with no rendering, so a server can run
 # the same rules; see crates/cards and docs/cards.md.
 cards = { path = "crates/cards" }
+proto = { path = "crates/proto" }
 
 # `cargo test` and `cargo clippy` at the root cover the card crate too.
 [workspace]
-members = [".", "crates/cards", "crates/cards-wasm"]
-default-members = [".", "crates/cards", "crates/cards-wasm"]
+members = [".", "crates/cards", "crates/cards-wasm", "crates/proto"]
+default-members = [".", "crates/cards", "crates/cards-wasm", "crates/proto"]
 
 # scripts/check.sh runs clippy with -D warnings. These style lints fire on
 # code written before the check existed; fix the code and delete the line
