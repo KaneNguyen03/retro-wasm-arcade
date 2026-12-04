@@ -213,7 +213,8 @@ step_server() {
   # The card rules as WebAssembly, which the tables' Durable Object loads.
   scripts/build-rules-wasm.sh || { fail "server: building the rules wasm"; return 1; }
   (cd server && npx tsc --noEmit) || { fail "server: TypeScript check"; return 1; }
-  (cd server && npx vitest run) || { fail "server: tests"; return 1; }
+  (cd server && WIRE= npx vitest run) || { fail "server: tests"; return 1; }
+  scripts/wire-fixtures.sh --check || { fail "server: the wire goldens (above; docs/backend.md, \"Wire fixtures\")"; return 1; }
 }
 
 step_build() {

@@ -300,6 +300,17 @@ local `wrangler dev --local` with `ALLOW_LOCALHOST=true`:
 `lib/table.js` (probe parsing, the scripted table move, the name sheet).
 Reports: `harness-out/reconnect/` and `harness-out/end-of-hand/`.
 
+## Recording the wire
+
+With `WIRE=record`, `online.js`, `reconnect.js` and `end-of-hand.js` (and
+Poker through `online.js`) also record every HTTP request and WebSocket frame
+each page exchanges with the local server, in the format of the server's wire
+goldens, to `harness-out/wire/harness/<run>.jsonl` (`lib/wire.js`; one file
+per viewport run and per table script). Without it they record nothing. These
+are the real client's frames, but not goldens: the local server deals from
+random seeds and runs on the real clock ([backend.md](../../docs/backend.md),
+"Wire fixtures").
+
 ## Files
 
 ```
@@ -312,5 +323,6 @@ lib/server.js     static file server for dist/
 lib/image.js      PNG reader and the blank measure
 lib/report.js     contact sheet
 lib/table.js      online table helpers: probe, scripted move, name sheet
+lib/wire.js       WIRE=record: what each page says to the server, as JSON lines
 plays/<id>.js     per-game play scripts
 ```

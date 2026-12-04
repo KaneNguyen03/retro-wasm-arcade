@@ -1,0 +1,30 @@
+{"scenario":"accounts > made without sign-up; me, nickname, recovery, a new code, sign-out; refusals"}
+{"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step","shareBase":"https://share.test/?room="}
+{"dir":"req","step":2,"route":"GET /v1/health","at":0,"ip":"<ip:1>","auth":null,"origin":null,"payload":null}
+{"dir":"res","step":2,"route":"GET /v1/health","status":200,"frame":{"ok":true}}
+{"dir":"req","step":3,"route":"POST /v1/accounts","at":0,"ip":"<ip:2>","auth":null,"origin":null,"payload":null}
+{"dir":"res","step":3,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:1>","key":"<key:1>","recovery":"<recovery:1>","nickname":""}}
+{"dir":"req","step":4,"route":"GET /v1/me","at":0,"ip":"<ip:3>","auth":"<key:1>","origin":null,"payload":null}
+{"dir":"res","step":4,"route":"GET /v1/me","status":200,"frame":{"id":"<id:1>","nickname":"","total":0,"week":0,"runs":0,"today":0,"dailyCap":1000,"weekId":2970,"weekEndsAt":1796576400000,"google":false,"coins":0}}
+{"dir":"req","step":5,"route":"PUT /v1/me/nickname","at":0,"ip":"<ip:4>","auth":"<key:1>","origin":null,"frame":{"nickname":"  Minh  Châu "}}
+{"dir":"res","step":5,"route":"PUT /v1/me/nickname","status":200,"frame":{"nickname":"Minh Châu"}}
+{"dir":"req","step":6,"route":"PUT /v1/me/nickname","at":0,"ip":"<ip:5>","auth":"<key:1>","origin":null,"frame":{"nickname":"   "}}
+{"dir":"res","step":6,"route":"PUT /v1/me/nickname","status":400,"frame":{"error":"bad_nickname","message":"nickname is empty after cleaning"}}
+{"dir":"req","step":7,"route":"PUT /v1/me/nickname","at":0,"ip":"<ip:6>","auth":"<key:1>","origin":null,"frame":{"nickname":5}}
+{"dir":"res","step":7,"route":"PUT /v1/me/nickname","status":400,"frame":{"error":"bad_nickname","message":"nickname must be a string"}}
+{"dir":"req","step":8,"route":"POST /v1/recover","at":0,"ip":"<ip:7>","auth":null,"origin":null,"frame":{"code":"<recovery:1:typed>"}}
+{"dir":"res","step":8,"route":"POST /v1/recover","status":200,"frame":{"id":"<id:1>","key":"<key:2>","recovery":"<recovery:1>","nickname":"Minh Châu"}}
+{"dir":"req","step":9,"route":"POST /v1/recover","at":0,"ip":"<ip:8>","auth":null,"origin":null,"frame":{"code":"short"}}
+{"dir":"res","step":9,"route":"POST /v1/recover","status":404,"frame":{"error":"unknown_code","message":"no account has this recovery code"}}
+{"dir":"req","step":10,"route":"POST /v1/me/recovery","at":0,"ip":"<ip:9>","auth":"<key:2>","origin":null,"payload":null}
+{"dir":"res","step":10,"route":"POST /v1/me/recovery","status":200,"frame":{"recovery":"<recovery:2>","otherDevicesSignedOut":true}}
+{"dir":"req","step":11,"route":"POST /v1/recover","at":0,"ip":"<ip:10>","auth":null,"origin":null,"frame":{"code":"<recovery:1>"}}
+{"dir":"res","step":11,"route":"POST /v1/recover","status":404,"frame":{"error":"unknown_code","message":"no account has this recovery code"}}
+{"dir":"req","step":12,"route":"POST /v1/signout","at":0,"ip":"<ip:11>","auth":"<key:2>","origin":null,"payload":null}
+{"dir":"res","step":12,"route":"POST /v1/signout","status":409,"frame":{"error":"not_signed_in","message":"only a Google-linked account can sign out"}}
+{"dir":"req","step":13,"route":"GET /v1/me","at":0,"ip":"<ip:12>","auth":null,"origin":null,"payload":null}
+{"dir":"res","step":13,"route":"GET /v1/me","status":401,"frame":{"error":"unauthorized","message":"missing device key"}}
+{"dir":"req","step":14,"route":"GET /v1/me","at":0,"ip":"<ip:13>","auth":"<key:1>","origin":null,"payload":null}
+{"dir":"res","step":14,"route":"GET /v1/me","status":401,"frame":{"error":"key_revoked","message":"this device key is not valid any more"}}
+{"dir":"req","step":15,"route":"GET /v1/me","at":0,"ip":"<ip:14>","auth":"<key:3>","origin":null,"payload":null}
+{"dir":"res","step":15,"route":"GET /v1/me","status":401,"frame":{"error":"key_revoked","message":"this device key is not valid any more"}}

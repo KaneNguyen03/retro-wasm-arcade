@@ -1,0 +1,22 @@
+{"scenario":"runs > a ticket and a finish, refused finishes, the weekly board"}
+{"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step","shareBase":"https://share.test/?room="}
+{"dir":"req","step":2,"route":"POST /v1/accounts","at":0,"ip":"<ip:1>","auth":null,"origin":null,"payload":null}
+{"dir":"res","step":2,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:1>","key":"<key:1>","recovery":"<recovery:1>","nickname":""}}
+{"dir":"req","step":3,"route":"PUT /v1/me/nickname","at":0,"ip":"<ip:2>","auth":"<key:1>","origin":null,"frame":{"nickname":"Lan"}}
+{"dir":"res","step":3,"route":"PUT /v1/me/nickname","status":200,"frame":{"nickname":"Lan"}}
+{"dir":"req","step":4,"route":"POST /v1/runs","at":0,"ip":"<ip:3>","auth":"<key:1>","origin":null,"frame":{"game":"hook_miner"}}
+{"dir":"res","step":4,"route":"POST /v1/runs","status":201,"frame":{"ticket":"<ticket:1>","game":"hook_miner","expiresAt":1796014800000}}
+{"dir":"req","step":5,"route":"POST /v1/runs/<ticket:1>/finish","at":90000,"ip":"<ip:4>","auth":"<key:1>","origin":null,"frame":{"score":1200,"won":false,"seconds":90}}
+{"dir":"res","step":5,"route":"POST /v1/runs/<ticket:1>/finish","status":200,"frame":{"points":22,"earned":22,"capped":false,"newBest":true,"coinsEarned":22,"id":"<id:1>","nickname":"Lan","total":22,"week":22,"runs":1,"today":22,"dailyCap":1000,"weekId":2970,"weekEndsAt":1796576400000,"google":false,"coins":22}}
+{"dir":"req","step":6,"route":"POST /v1/runs/<ticket:1>/finish","at":91000,"ip":"<ip:5>","auth":"<key:1>","origin":null,"frame":{"score":1200,"won":false,"seconds":90}}
+{"dir":"res","step":6,"route":"POST /v1/runs/<ticket:1>/finish","status":409,"frame":{"error":"ticket_used","message":"ticket_used"}}
+{"dir":"req","step":7,"route":"POST /v1/runs","at":0,"ip":"<ip:6>","auth":"<key:1>","origin":null,"frame":{"game":"chess"}}
+{"dir":"res","step":7,"route":"POST /v1/runs","status":400,"frame":{"error":"unknown_game","message":"unknown_game"}}
+{"dir":"req","step":8,"route":"POST /v1/runs","at":100000,"ip":"<ip:7>","auth":"<key:1>","origin":null,"frame":{"game":"bomb_maze"}}
+{"dir":"res","step":8,"route":"POST /v1/runs","status":201,"frame":{"ticket":"<ticket:2>","game":"bomb_maze","expiresAt":1796014900000}}
+{"dir":"req","step":9,"route":"POST /v1/runs/<ticket:2>/finish","at":102000,"ip":"<ip:8>","auth":"<key:1>","origin":null,"frame":{"score":999999,"won":false,"seconds":2}}
+{"dir":"res","step":9,"route":"POST /v1/runs/<ticket:2>/finish","status":422,"frame":{"error":"score_out_of_range","message":"this result is not possible for the game"}}
+{"dir":"req","step":10,"route":"GET /v1/leaderboard","at":200000,"ip":"<ip:9>","auth":null,"origin":null,"payload":null}
+{"dir":"res","step":10,"route":"GET /v1/leaderboard","status":200,"frame":{"week":2970,"startsAt":1795971600000,"endsAt":1796576400000,"top":[{"rank":1,"nickname":"Lan","points":22,"total":22,"me":false}],"me":null}}
+{"dir":"req","step":11,"route":"GET /v1/leaderboard","at":200000,"ip":"<ip:10>","auth":"<key:1>","origin":null,"payload":null}
+{"dir":"res","step":11,"route":"GET /v1/leaderboard","status":200,"frame":{"week":2970,"startsAt":1795971600000,"endsAt":1796576400000,"top":[{"rank":1,"nickname":"Lan","points":22,"total":22,"me":true}],"me":{"rank":1,"points":22}}}

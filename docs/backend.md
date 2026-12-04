@@ -432,6 +432,121 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   (libfaketime hangs workerd). `scripts/check.sh` does not run it: it would
   double the server step.
 
+### Wire fixtures
+
+A recorded copy of what a page and the server say to each other, so that a
+change meant to keep the wire as it is (typed messages, the table engine in
+Rust: [ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)) can prove it.
+
+**The goldens.** `server/test/wire.test.ts` plays ten scenarios through the
+same helpers as every other test, and each is kept as
+`server/test/fixtures/wire/<scenario>.jsonl`:
+
+| Scenario | Covers |
+| --- | --- |
+| accounts | a guest account, `/v1/me`, nickname (kept, refused), recovery as typed (spaces, lower case), a wrong code, a new code that signs out the old key, sign-out refused to a guest, no key, an unknown key, `/v1/health` |
+| runs | a ticket, a finish, the same ticket again, an unknown game, a score no run can make, the board with and without a key |
+| Tiến lên quick join | the wait, bots fill, a full hand against bots, PLAY AGAIN |
+| Tiến lên private room | a wrong code, a code in lower case, auto-finish off, practice points, rule options, a bot seat, a guest's START, rules and kick refused, the host's kick (close 4004, no way back: 403), a full hand with two people, setup, START again |
+| Tiến lên chat | chat (cleaned), too soon, too long, not text, reactions (and a bad one), a sticker, a throw, the chat log on coming back, chat and fun turned off, a guest's `chatcfg` refused, leaving (close 1000) |
+| Tiến lên refusals and closes | a frame that is not JSON, an unknown message, out of turn, a stale ply, bad cards, a second tab (4001), a used ticket (403), too many refusals (4008), too large (4009) |
+| Tiến lên reconnect | the socket closes mid-hand, the seat goes offline, its turn is played for it, resume brings back the same seat and hand |
+| Poker quick join | the wait, bots fill, a full hand against five bots |
+| Poker private room | join by code, practice chips and blind, a bot seat, rule options refused, a full hand with two people and a bot, a sticker, PLAY AGAIN from both |
+| Poker reconnect | the socket closes mid-hand, resume brings back the same seat and cards |
+
+Not covered by a golden yet:
+
+- close codes 4000 (no table), 4002 (table closed), 4003 (signed out), 4005
+  (daily hands), and 4006 (tables full) once it exists;
+- frames a client sends: a Poker fold or raise, a Tiến lên play of more than
+  one card, auto-finish turned on, chat or fun turned on by the host;
+- Poker: refusals from the rules, close codes, chat, reactions, throws,
+  setup and kick;
+- Tiến lên refusals from the rules (the only one recorded is out of turn) and
+  the table's other refusals (`table_full`, `not_seated`, `not_playing`,
+  `not_now`, `too_few`, `too_many_tables`, `chat_private_only`, `busy`,
+  `bad_seat`, `empty`);
+- views with coins, an aborted result, a seat on the waiting list, a win
+  dealt outright, an all-in or a side pot;
+- HTTP: an unknown route (404), a body too large (413), a rate limit (429),
+  resuming a public table, and every response header;
+- Google sign-in (its tokens are signed with a key made fresh each run), the
+  coins routes, and the lobby's Durable Object calls (not on the wire).
+
+**Format.** One JSON object per line. The first line names the scenario.
+Then what the client side did, in order, each with its `step`:
+
+- `control`: what a replay needs besides the wire: the clock held at the
+  tests' `NOW`, table alarms run only by a step, the share links' base
+  (`https://share.test/?room=`, set for these scenarios, so a change of a
+  link's scheme or host fails), a table's clock moved (`skew`, with `alarm`
+  when its alarm then ran), deals from fixed seeds (`deals: "plain"`:
+  `plainDeals` in `server/test/tables-helpers.ts`), stakes off;
+- `req` and `res`: an HTTP exchange (`route`; `at`, the request's clock less
+  `NOW`; the address, the bearer key, the origin; `status`);
+- `open`: a socket opened with its ticket; `up`: a frame the client sent;
+  `close` with `by: "client"`.
+
+Then, socket after socket, what the server sent on it, in order: `down`
+frames, and `close` with `by: "server"`, its code and reason. A body or frame
+is `frame` when it is JSON that gives back the same bytes when written again
+(`JSON.stringify`), and `payload` (the text as sent) otherwise. The order
+between two sockets is not kept: it is not part of the protocol. A golden is
+therefore what running its scenario again must give, not a tape that stands
+on its own: the seeds are named, not written, and a server frame does not say
+which step caused it.
+
+Values made at random are replaced by numbered placeholders in order of first
+use, found by where they appear, never by what they look like, so the
+replacement cannot depend on the value drawn: `<key:N>` device keys,
+`<recovery:N>` recovery codes (`<recovery:N:typed>` when typed another way),
+`<id:N>` the value of an `"id"`, `<ticket:N>` the value of a `"ticket"`, a run
+ticket in `/v1/runs/…/finish` and a socket's `?ticket=`, `<table:N>` the
+random part of a public table id, `<room:N>` a room code (`:typed` in lower
+case), `<hash:N>` a 64-hex hash, `<ip:N>` addresses. Nothing else is
+replaced: hosts and schemes are kept as sent.
+
+**Same bytes every run.** `Date.now()` is held at `NOW` in the scenarios, so
+every table clock reading is exact; alarms are held in memory instead of set,
+and run only when a step runs them (`advance`); deals come from fixed seeds and bots move at
+once on the table's clock; a socket's messages are known to be handled (a
+`ping` and its `pong`) before another socket or a step acts; a scenario ends
+with the table waiting for a person. The recordings were byte-identical over
+repeated runs, alone (`-t`), in the whole suite and on a loaded machine.
+
+**Commands.** `scripts/wire-fixtures.sh` records the goldens again over the
+old ones, then removes any no scenario wrote (review the diff before
+committing it). `scripts/wire-fixtures.sh --check` (the
+`server` step of `scripts/check.sh`) runs the scenarios against the goldens,
+fails on one no scenario wrote (or a file that is not `.jsonl`), and scans
+them for anything that must not be published: a device key, a JSON Web
+Token, a recovery code, a table id, a room code, an id or ticket left as it
+was, a random-looking token, a hex digest, a UUID, an email address, a long
+number (a Google account id), an address, a host other than loopback or a
+reserved test name (`.test`, `.example`, `.invalid`), a `workers.dev` or
+`pages.dev` host, or a live host name (from `server/wrangler.toml`,
+`server/src/tables/config.ts` and `web/arcade_net.js`); it names the kind and
+the line, never the value. A golden that differs fails its scenario, with the
+first line that differs (once what the server says now has passed the same
+scan). Both modes first run `server/test/wire-fixtures.self-test.mjs`
+(`node --test`): a share link keeps its scheme and host, ids and tickets are
+replaced whatever their letters (a seeded loop of 20,000), and the scan
+catches a planted value of every kind above.
+
+**Other recordings, not goldens.** `WIRE=all npx vitest run` also writes what
+every other test says to `harness-out/wire/tests/` (git-ignored), with the
+real-time readings of the table clock (`startsIn`, `turnLeft`, a chat's
+`at`) as `"<ms>"` and any origin but loopback as `<site:N>` (their share
+links use the live site's base). These do not repeat byte for byte: some tests deal from
+random seeds, let bots move on real timers or let alarms fire on their own,
+or end while a frame is in flight. `WIRE=record` with
+`tools/harness/online.js`, `reconnect.js` or `end-of-hand.js` writes what each
+page says, from the real client, to `harness-out/wire/harness/` (only
+against a server on loopback); a local
+`wrangler dev` deals from random seeds and runs on the real clock, so these
+are samples of the real client's frames, not goldens.
+
 ## Provisioning and deploy
 
 For the owner, once. Nothing here touches `tropicalphim.com` or its DNS:

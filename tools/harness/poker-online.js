@@ -1,6 +1,8 @@
 "use strict";
 const path = require("path");
+const wire = require("./lib/wire");
 module.exports = async function runPoker(browser, site, api, opts, Driver) {
+  wire.scenario("poker-online");
   const rec = { viewport: "desktop+phone", screen: "online-poker", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
   const players = [];
   const started = Date.now();

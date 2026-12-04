@@ -6,6 +6,7 @@ const path = require("path");
 const { serve } = require("./lib/server");
 const { Driver } = require("./lib/driver");
 const { writeReport } = require("./lib/report");
+const wire = require("./lib/wire");
 const { probeOf, tableMove, nameFirst } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
@@ -38,6 +39,7 @@ const SOCKETS = `(() => {
 })();`;
 
 async function runReconnect(browser, site, api, opts) {
+  wire.scenario("reconnect");
   const rec = { viewport: "desktop+phone", screen: "online-reconnect", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
   const check = (name, ok, detail = "") => rec.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
   const started = Date.now();
@@ -196,7 +198,7 @@ async function main() {
   }
   const custom = process.env.HARNESS_CHROMIUM_ARGS;
   const args = custom !== undefined ? custom.split(/\s+/).filter(Boolean) : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
-  const browser = await chromium.launch({ args });
+  const browser = wire.watch(await chromium.launch({ args }), opts.api);
   fs.rmSync(opts.out, { recursive: true, force: true });
   fs.mkdirSync(opts.out, { recursive: true });
   const site = await serve(opts.dist);
@@ -205,6 +207,7 @@ async function main() {
   try {
     records = await runReconnect(browser, site, { url: opts.api }, opts);
   } finally {
+    await wire.save();
     await browser.close().catch(() => {});
     await site.close();
   }
