@@ -73,6 +73,7 @@ migrations_dir = "migrations"
 
 [env.poc.vars]
 ALLOWED_ORIGINS = "https://poc.neon-arcade-f2w.pages.dev"
+TABLE_D1_ROWS_DAY = "2000"
 GOOGLE_CLIENT_ID = ""
 TABLE_STAKES = "off"
 SHARE_BASE = "https://poc.neon-arcade-f2w.pages.dev/?room="

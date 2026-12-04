@@ -8,7 +8,7 @@ import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } f
 import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
 import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
-import { dealRows, gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS } from "./tables/config";
+import { d1RowsBudget, dealRows, gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS } from "./tables/config";
 import type { AdmitRequest } from "./tables/table";
 
 // The Durable Objects of the online tables (docs/online-tables.md).
@@ -31,6 +31,8 @@ export interface Env {
   TABLE_STAKES?: string;
   /** Where a private room's share link opens, up to the code (default: the live arcade's "?room="). */
   SHARE_BASE?: string;
+  /** The D1 rows tables may write in a UTC day, when not TABLE_LIMITS.d1RowsAllTablesDay (a small budget for the PoC, whose database shares the account's quota). */
+  TABLE_D1_ROWS_DAY?: string;
 }
 
 /** What `handle` may be given instead of the real thing, in tests. */
@@ -824,7 +826,7 @@ async function dailyCap(env: Env, account: string, ipKey: string, now: number): 
   const hands = counts.results as { account_id: string; hands: number }[];
   const day = (all.results as { writes: number; d1_rows: number }[])[0] ?? { writes: 0, d1_rows: 0 };
   const held = (open.results as { holds: number }[])[0]?.holds ?? 0;
-  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > TABLE_LIMITS.writesAllTablesDay || day.d1_rows + dealRows(2) > TABLE_LIMITS.d1RowsAllTablesDay) {
+  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > TABLE_LIMITS.writesAllTablesDay || day.d1_rows + dealRows(2) > d1RowsBudget(env.TABLE_D1_ROWS_DAY)) {
     return tablesFull();
   }
   if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {

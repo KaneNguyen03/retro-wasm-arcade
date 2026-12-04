@@ -1,13 +1,29 @@
 import { env } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { handle } from "../src/index";
 import { TimedOut, timedDb, within } from "../src/tables/deadline";
 import { dayOf, utcDayOf } from "../src/time";
 import { alarmOf, drop, meterOf, storedOf, tableWrites } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
-import { advance, inside, NOW, plainDeals, Player, playOut, settle } from "./tables-helpers";
+import { advance, inside, joinedTables, NOW, plainDeals, Player, playOut, settle } from "./tables-helpers";
 
 const never = () => new Promise<never>(() => {});
+
+afterEach(async () => {
+  for (const table of joinedTables) {
+    await inside(table, async (t: any) => {
+      t.later = () => {};
+      t.ioTimeoutMs = 5_000;
+      t.env = { ...t.env, DB: env.DB, LOBBY: env.LOBBY };
+      await t.queue;
+      t.state = null;
+      await t.ctx.storage.deleteAlarm();
+      await t.ctx.storage.deleteAll();
+      for (const w of t.ctx.getWebSockets()) w.close(1000, "test over");
+    });
+  }
+  joinedTables.clear();
+});
 const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state, (k, v) => (k === "writes" || k === "unbilled" ? undefined : v)));
 
 function stalling(db: D1Database, stalls: (sql: string) => boolean): D1Database {

@@ -194,8 +194,9 @@ move a lot cost more (each move of a person is a save), so:
   - A table adds what it has counted to `table_writes` at every deal (in
     the deal's own batch), at the end of every hand, when it closes, and
     whenever `writesBilledEvery` (40) are waiting. Once a bill finds
-    80,000 billed that day, the table bills its writes at every event
-    (`TableState.near`), so it is never more than an event behind.
+    80,000 billed that day, the table bills at every event what the event
+    before it wrote (`TableState.near`), so it is never more than an event
+    behind.
   - A bill goes to D1 before the table saves, and the save right after it
     records what was billed, so a table restored after an eviction or
     hibernation never bills the same writes again. Only a crash between
@@ -232,13 +233,26 @@ move a lot cost more (each move of a person is a save), so:
       ([#43](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/43)),
       and for the writes each table had waiting when the count passed
       80,000 (fewer than 40; after that it bills at every event).
-    - `d1RowsAllTablesDay` = 30,000: the D1 rows the tables write. Each
+    - `d1RowsAllTablesDay` = 25,000: the D1 rows the tables write. Each
       deal counts the rows of its own batch (`dealRows`: one per account
       and per address counted, the count at all tables, the hold) and each
       bill its own (the bill, the holds it releases, the extra hands it
       charges). That is about 7 rows a hand for one player and 17 for six
-      people at six addresses, and either way leaves 70,000 of D1's
-      100,000 for runs and accounts. A folded hand costs about 2.5 to 3
+      people at six addresses. Deals and joins stop at 25,000, on one
+      test: what is counted before the deal, plus room for a deal of one
+      player. The hands still in play and the bills still come after it:
+      a few rows a hand (about 3,000 at most), and past 80,000 storage
+      writes one bill a table event (at most 10,000). At worst the tables
+      write about 38,000. The PoC Worker's database shares the account's
+      quota, so its tables get 2,000 (`TABLE_D1_ROWS_DAY` in its
+      `wrangler.toml` vars). That leaves about 60,000 of D1's 100,000 for
+      runs (about 12 rows each, their rate counters included), new
+      accounts (5 each) and the one rate-limit row of each table join; the
+      PoC's own runs and accounts come out of the same rows, which is the
+      owner's to watch. Stake holds and settlements (behind
+      `TABLE_STAKES`, off) are not counted here. A refused deal writes no
+      player's count: a deal counts its players only once it holds its
+      hand. A folded hand costs about 2.5 to 3
       storage writes (the security review measured 2.5;
       `table-writes-cap.test.ts` counts 17 in 6 hands) but still about 7
       D1 rows, so a few accounts can fill this budget in minutes and close
@@ -249,13 +263,15 @@ move a lot cost more (each move of a person is a save), so:
     Vietnam days the UTC day touches), so a deploy in the middle of a day
     does not start from zero.
   - **One threshold:** a deal is taken only while the day has room for
-    its own D1 rows and for `writesPerHand` (80) more writes beside the
-    billed ones and the open holds, decided in one D1 statement. All the
-    table still has to bill, release or charge goes first in the same
-    batch, so its own waiting writes count, and a hold it has not released
-    yet never passes for the new hand's. A join is refused on the same
-    test for a deal of one player; only a table's own waiting writes
-    (fewer than 40) count against its deal and not against the join.
+    `writesPerHand` (80) more writes beside the billed ones and the open
+    holds, and for the D1 rows of a deal of one player, decided in one D1
+    statement. A join is refused on exactly the same test, so a player is
+    never seated for a deal that would be refused. All the table still has
+    to bill, release or charge goes first in the same batch, so a hold it
+    has not released yet never passes for the new hand's; the test leaves
+    out what that batch bills, so the deal sees the totals a join sees.
+    What a deal really writes (its players' rows, and a hand that writes
+    more than 80) comes out of the margins above.
   - **Before:** the cap counted hands on the Vietnam day. A night in
     Vietnam (17:00 to 24:00 UTC) counted against a new day of the app but
     the same Cloudflare day, so up to twice the cap could land on one
@@ -284,12 +300,12 @@ minutes a hand plays about 40 hands a table. Counted at 2 hands each, at worst:
 | Hands per account | 150 | 80 per player |
 | Hands per address (one school Wi-Fi) | 1,000 | 400 (one count per address per hand, five tables) |
 | Writes at all tables | 80,000 a UTC day | about 17,000 to 33,000 (200 hands of 80 to 160 writes, and what each table writes between hands), leaving 47,000 or more for everyone else that day |
-| D1 rows at all tables | 30,000 a UTC day | about 2,400 (200 hands of four people at one address: 7 rows at the deal, about 5 in bills) |
+| D1 rows at all tables | 25,000 a UTC day | about 3,400 (200 hands of four people at one address: 7 rows at the deal, about 10 in bills, the hold's release and the extra hand charged to each of the 5 keys) |
 
 That is what the class really costs, which is why it is counted. One player
 and bots at Tiến lên writes about 50 a hand, so the tables hold about 1,600
 such hands a day; Poker with bots about 15 a hand, so the D1 rows come
-first for it (about 4,300 such hands).
+first for it (about 3,600 such hands).
 
 ## Host bot controls (private rooms)
 
@@ -776,6 +792,8 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   - A deal batch applied late counts the hand once: the counts at all
     tables, and each player's and address's, are added only while the
     hand's hold is new.
+  - Extra hands charged in a bill D1 applies late are charged again, the
+    safe side.
   - A stake hold applied late holds nothing: a refund of a hand that holds
     nothing yet closes the hand for good (`refundHand`), and the late hold
     is refused.
@@ -862,7 +880,7 @@ between people who talk; the caps above bound what collusion can move.
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
-| Writes and D1 rows at all tables | 80,000 storage writes and 30,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for its own D1 rows, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
+| Writes and D1 rows at all tables | 80,000 storage writes and 25,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for its own D1 rows, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests
