@@ -61,6 +61,15 @@ fn constants() -> Vec<(&'static str, String)> {
         number(POKER_MAX_CHIPS),
         text(ROOM_CODE_ALPHABET),
         number(ROOM_CODE_LENGTH),
+        number(CLOSE_NO_TABLE),
+        number(CLOSE_REPLACED),
+        number(CLOSE_TABLE_CLOSED),
+        number(CLOSE_SIGNED_OUT),
+        number(CLOSE_REMOVED),
+        number(CLOSE_DAILY_HANDS),
+        number(CLOSE_TABLES_FULL),
+        number(CLOSE_TOO_MANY),
+        number(CLOSE_TOO_LARGE),
     ]
     .into()
 }

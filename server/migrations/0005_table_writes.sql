@@ -4,6 +4,11 @@ CREATE TABLE table_writes (
   hands INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE table_holds (
+  ref TEXT PRIMARY KEY,
+  at INTEGER NOT NULL
+) WITHOUT ROWID;
+
 INSERT INTO table_writes (day, writes, hands)
 SELECT CAST(unixepoch() / 86400 AS INTEGER), SUM(hands) * 80, SUM(hands)
 FROM table_hands

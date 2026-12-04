@@ -191,25 +191,52 @@ move a lot cost more (each move of a person is a save), so:
   - A table adds what it has counted to `table_writes` at every deal (in
     the deal's own batch), at the end of every hand, when it closes, and
     whenever `writesBilledEvery` (40) are waiting.
+  - A bill goes to D1 before the table saves, and the save right after it
+    records what was billed, so a table restored after an eviction or
+    hibernation never bills the same writes again. Only a crash between
+    the two could; that counts them twice, the safe side.
   - The count only ever goes up: a bill that is sent again after a failure
     counts twice, the safe side, and nothing is ever taken back. A bill
     that fails is logged and stays waiting for the next one, so a D1 error
-    never stops a hand from ending.
-  - **Two caps.** `writesAllTablesDay` = 80,000 leaves 20,000 of the
-    100,000 rows a day for the lobby and for writes not yet added.
-    `handsAllTablesDay` = 4,000 is a backstop for the D1 rows each hand
-    writes (its players' and address's counters, its count, its bills:
-    about 5 for one player), so very cheap hands cannot use up D1 either.
-    A folded hand costs about 2.5 to 3 storage writes (the security review
-    measured 2.5; `table-writes-cap.test.ts` counts 17 in 6 hands).
+    never stops a hand from ending. A table that closes sends its last bill
+    first; when that fails, the table stays and closes on a later alarm.
+  - **Hands in play hold their writes.** A deal adds a hold for its hand
+    (`table_holds`, one row keyed by table and hand) in the same D1 batch
+    that takes the deal, so a deal sent again after a lost answer holds
+    once. Each hold stands for `writesPerHand` (80) writes until the hand
+    ends or is aborted (the table's next bill deletes it), or until
+    `holdLastsMs` (21 minutes, just past the longest hand) when its table
+    is gone. So tables dealt together near the cap cannot all pass: each
+    deal sees the others' holds.
+  - **Three lines.**
+    - `writesAllTablesDay` = 80,000: a deal (and a join) needs room for
+      its own 80 writes on top of what is billed and every open hold.
+    - `writesStopDay` = 90,000, the hard stop: once a table's bill finds
+      the day's billed total there, the table aborts its hand in play
+      (nothing settles, stakes go back) and its next deal closes it with
+      4006. Holds cover a usual hand (Tiến lên with bots about 50 writes);
+      this ends the long ones (a Poker hand of many small raises), within
+      40 writes of each table's next bill. The 10,000 rows left below
+      Cloudflare's 100,000 are for the lobby, not metered yet
+      ([#43](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/43)),
+      and for writes tables have not billed (fewer than 40 each).
+    - `handsAllTablesDay` = 4,000 is a backstop for the D1 rows each hand
+      writes (its players' and address's counters, its count, its hold,
+      its bills: about 7 for one player), so very cheap hands cannot use up
+      D1 either. A folded hand costs about 2.5 to 3 storage writes (the
+      security review measured 2.5; `table-writes-cap.test.ts` counts 17 in
+      6 hands), so a few accounts can fill this backstop in minutes and
+      close the tables for the rest of the UTC day, though not the quota
+      ([#45](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/45)).
   - **The deploy day:** migration `0005` seeds today's row from the old
     count at all tables (`table_hands`, key `"all"`: hands times 80, on both
     Vietnam days the UTC day touches), so a deploy in the middle of a day
     does not start from zero.
   - **One threshold:** a deal is taken only while the day has had fewer
-    than 4,000 hands and room for `writesPerHand` (80) more writes, decided
-    in one D1 statement. A join is refused on exactly the same test, so a
-    player is never seated for a deal that would be refused.
+    than 4,000 hands and room for `writesPerHand` (80) more writes beside
+    the billed ones and the open holds, decided in one D1 statement. A join
+    is refused on exactly the same test, so a player is never seated for a
+    deal that would be refused.
   - **Before:** the cap counted hands on the Vietnam day. A night in
     Vietnam (17:00 to 24:00 UTC) counted against a new day of the app but
     the same Cloudflare day, so up to twice the cap could land on one
@@ -218,7 +245,8 @@ move a lot cost more (each move of a person is a save), so:
     players know: "come back tomorrow" is right for them at midnight in
     Vietnam.
   - The lobby's own writes are not counted yet: they are the margin above,
-    and a follow-up.
+    and a follow-up
+    ([#43](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/43)).
 - **Alarms that run early** (a kept alarm whose deadline moved on) do not
   count toward the alarm safety net (`ALARMS_PER_MINUTE`): only runs that
   find something due now and do nothing do. So a fast table of people is never
@@ -476,7 +504,8 @@ reached, 4006 the writes at all tables were (the tables are full until
 07:00 in Vietnam). The page does not retry these. 4008/4009 (too many or
 too large messages) close only the connection and the seat is kept: the
 page comes back once, after 10 s; a second such close within two minutes
-is final.
+is final. The codes are the `CLOSE_*` constants of `crates/proto`, which
+the table and the page both read.
 
 **The page's keep-alive** (`web/arcade_tables.js`, on the monotonic
 `performance.now()` clock): after 20 s without a word from the table it
@@ -774,7 +803,7 @@ between people who talk; the caps above bound what collusion can move.
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
-| Writes and hands at all tables | 80,000 storage writes and 4,000 hands a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; the other 20,000 of the free plan's 100,000 are room for the lobby and for writes not yet added; a deal needs room for 80 more writes and a hand under 4,000, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time") |
+| Writes and hands at all tables | 80,000 storage writes and 4,000 hands a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; the other 20,000 of the free plan's 100,000 are room for the lobby and for writes not yet added; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and a hand under 4,000, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 90,000 billed (the hard stop) a table also aborts its hand in play at its next bill |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests

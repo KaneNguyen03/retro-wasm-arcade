@@ -19,6 +19,15 @@ export const POKER_CALL = -3;
 export const POKER_MAX_CHIPS = 60000;
 export const ROOM_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 export const ROOM_CODE_LENGTH = 8;
+export const CLOSE_NO_TABLE = 4000;
+export const CLOSE_REPLACED = 4001;
+export const CLOSE_TABLE_CLOSED = 4002;
+export const CLOSE_SIGNED_OUT = 4003;
+export const CLOSE_REMOVED = 4004;
+export const CLOSE_DAILY_HANDS = 4005;
+export const CLOSE_TABLES_FULL = 4006;
+export const CLOSE_TOO_MANY = 4008;
+export const CLOSE_TOO_LARGE = 4009;
 
 /** Points for a run: `points_for` in crates/proto, which test/proto.test.ts holds this to. */
 export function pointsFor(score: number, won: boolean, newBest: boolean): number {

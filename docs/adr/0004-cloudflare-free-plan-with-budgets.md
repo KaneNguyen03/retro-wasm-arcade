@@ -27,6 +27,10 @@ rate limits so no client can spend the day's budget:
 
 The table limits are in `server/src/tables/config.ts`. The count at all
 tables only ever goes up, so a retried bill over-counts, never under-counts.
+Each deal holds room for its hand (`table_holds`) in the same D1 batch that
+takes it, so tables dealt together cannot pass the cap together, and a hard
+stop (`writesStopDay`, 90,000) ends hands in play that write more than their
+hold, leaving 10,000 rows for the lobby and for writes not yet billed.
 Amended 2026-12-03 (PR #41): before, the total was 1,100 hands on the
 Vietnam day, sized at 80 writes a hand.
 

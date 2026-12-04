@@ -22,6 +22,7 @@ import { AWAY_AFTER, BOT_NAMES, CLOCK, GameId, IDLE_HANDS, isGame, isRoom, MAX_B
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES } from "./chat";
 import { dayOf, utcDayOf } from "../time";
+import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
 
 const CHAIN_MOVES = 6;
 /** No alarm sooner than this from now: an alarm is never set in the past. */
@@ -112,6 +113,8 @@ export interface HandState {
   writes?: number;
   /** The table_hands keys this hand was counted under at the deal (accounts, addresses). */
   keys?: string[];
+  /** The hand's hold at all tables (a table_holds ref): TABLE_LIMITS.writesPerHand reserved from its deal until it ends. */
+  hold?: string;
   /** Tiến lên: the seats dealt in, a mask (bit s for seat s); absent: all four. */
   seated?: number;
   /** Tiến lên: the rule options this hand is played by (RULES), fixed at the deal; absent: a hand dealt before options existed. */
@@ -160,6 +163,8 @@ export interface TableState {
   tally?: { key: string; name: string; units: number }[];
   /** Storage writes this table made and has not yet added to table_writes, by UTC day (utcDayOf). */
   unbilled?: Record<string, number>;
+  /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
+  release?: string[];
 }
 
 /** Players the session scoreboard keeps (those seated now first). */
@@ -330,6 +335,7 @@ export class CardTable extends DurableObject<Env> {
   /** What storage holds now, and the alarm set, so unchanged state costs no write. */
   private lastSaved = "";
   private lastAlarm: number | null | undefined = undefined;
+  private stopDay: number | null = null;
   /** Actions other than moves (play again, start, remove, leave) this minute, for the whole table. */
   private actions = { minute: 0, n: 0 };
   /** When each account last reacted (memory only). */
@@ -373,7 +379,6 @@ export class CardTable extends DurableObject<Env> {
     this.lastSaved = text;
   }
 
-  /** One storage write, charged to the hand in play (see `chargeWrites`). */
   private countWrite(n = 1): void {
     const s = this.state;
     if (!s) return;
@@ -383,16 +388,28 @@ export class CardTable extends DurableObject<Env> {
     s.unbilled = { ...s.unbilled, [day]: (s.unbilled?.[day] ?? 0) + n };
   }
 
-  private billing(): { statements: D1PreparedStatement[]; total: number; done: () => void } {
+  private billing(): { statements: D1PreparedStatement[]; due: boolean; done: (results: D1Result[]) => void } {
     const s = this.state;
-    const due = Object.entries(s?.unbilled ?? {}).filter(([, n]) => n > 0);
+    const bills = Object.entries(s?.unbilled ?? {}).filter(([, n]) => n > 0);
+    const releases = [...(s?.release ?? [])];
     return {
-      statements: due.map(([day, n]) => this.env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes").bind(Number(day), n)),
-      total: due.reduce((sum, [, n]) => sum + n, 0),
-      done: () => {
-        if (!s?.unbilled) return;
-        for (const [day, n] of due) s.unbilled[day] -= n;
-        s.unbilled = Object.fromEntries(Object.entries(s.unbilled).filter(([, n]) => n > 0));
+      statements: [
+        ...bills.map(([day, n]) => this.env.DB.prepare("INSERT INTO table_writes (day, writes) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes RETURNING day, writes").bind(Number(day), n)),
+        ...releases.map((ref) => this.env.DB.prepare("DELETE FROM table_holds WHERE ref = ?").bind(ref)),
+      ],
+      due: bills.length > 0 || releases.length > 0,
+      done: (results) => {
+        if (!s) return;
+        const today = utcDayOf(this.now());
+        for (const r of results.slice(0, bills.length)) {
+          const row = (r.results as { day: number; writes: number }[])[0];
+          if (row?.day === today && row.writes >= TABLE_LIMITS.writesStopDay) this.stopDay = today;
+        }
+        const left = { ...s.unbilled };
+        for (const [day, n] of bills) left[day] -= n;
+        s.unbilled = Object.fromEntries(Object.entries(left).filter(([, n]) => n > 0));
+        s.release = (s.release ?? []).filter((ref) => !releases.includes(ref));
+        this.lastSaved = "";
       },
     };
   }
@@ -401,10 +418,10 @@ export class CardTable extends DurableObject<Env> {
     const waiting = Object.entries(this.state?.unbilled ?? {});
     const total = waiting.reduce((sum, [, n]) => sum + n, 0);
     const today = String(utcDayOf(this.now()));
-    if (total === 0 || (!always && total < TABLE_LIMITS.writesBilledEvery && waiting.every(([day]) => day === today))) return;
+    const releasing = (this.state?.release ?? []).length > 0;
+    if (!releasing && (total === 0 || (!always && total < TABLE_LIMITS.writesBilledEvery && waiting.every(([day]) => day === today)))) return;
     const b = this.billing();
-    await this.env.DB.batch(b.statements);
-    b.done();
+    b.done(await this.env.DB.batch(b.statements));
   }
 
   private async billSoftly(always: boolean): Promise<void> {
@@ -609,7 +626,7 @@ export class CardTable extends DurableObject<Env> {
       const m = old.deserializeAttachment() as SocketMeta | null;
       if (m) carried = { chat: [...(carried.chat ?? []), ...(m.chat ?? [])].slice(-30), fun: [...(carried.fun ?? []), ...(m.fun ?? [])].slice(-30) };
       try {
-        old.close(4001, "replaced");
+        old.close(CLOSE_REPLACED, "replaced");
       } catch {
         /* already closed */
       }
@@ -645,7 +662,7 @@ export class CardTable extends DurableObject<Env> {
   private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
-    if (!meta || !s) return ws.close(4000, "no table");
+    if (!meta || !s) return ws.close(CLOSE_NO_TABLE, "no table");
     const now = this.now();
     const window = Math.floor(now / 10_000);
     let tr = this.traffic.get(ws);
@@ -653,13 +670,13 @@ export class CardTable extends DurableObject<Env> {
       tr = { window, n: 0, refused: 0 };
       this.traffic.set(ws, tr);
     }
-    if (++tr.n > SOCKET_LIMITS.messagesPer10s) return ws.close(4008, "too many messages");
+    if (++tr.n > SOCKET_LIMITS.messagesPer10s) return ws.close(CLOSE_TOO_MANY, "too many messages");
     const traffic = tr;
     let kind: string | null = null;
     // A refusal answers; too many in a row close the socket.
     const refuse = (reason: string) => {
       this.reply(ws, kind ? { t: "refused", reason, for: kind } : { t: "refused", reason });
-      if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(4008, "too many refused messages");
+      if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(CLOSE_TOO_MANY, "too many refused messages");
     };
     const already = () => this.reply(ws, { t: "refused", reason: "already" });
     // Actions other than moves are counted for the whole table, so no set of
@@ -674,7 +691,7 @@ export class CardTable extends DurableObject<Env> {
       return true;
     };
     const size = typeof raw === "string" ? raw.length : raw.byteLength;
-    if (size > SOCKET_LIMITS.maxBytes || typeof raw !== "string") return ws.close(4009, "message too large");
+    if (size > SOCKET_LIMITS.maxBytes || typeof raw !== "string") return ws.close(CLOSE_TOO_LARGE, "message too large");
     let msg: Record<string, unknown>;
     try {
       msg = JSON.parse(raw);
@@ -835,7 +852,7 @@ export class CardTable extends DurableObject<Env> {
         for (const [k, tk] of Object.entries(s.tickets)) if (tk.account === gone) delete s.tickets[k];
         for (const w of this.ctx.getWebSockets(gone)) {
           try {
-            w.close(4004, "removed");
+            w.close(CLOSE_REMOVED, "removed");
           } catch {
             /* closed */
           }
@@ -991,7 +1008,7 @@ export class CardTable extends DurableObject<Env> {
         return;
       default:
         this.reply(ws, { t: "error", code: "unknown_message" });
-        if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(4008, "too many refused messages");
+        if (++traffic.refused > SOCKET_LIMITS.refusalsPer10s) ws.close(CLOSE_TOO_MANY, "too many refused messages");
         return;
     }
   }
@@ -1134,6 +1151,10 @@ export class CardTable extends DurableObject<Env> {
           await this.abort("too_long");
           continue;
         }
+        if (this.stopDay === utcDayOf(now)) {
+          await this.abort("tables_full");
+          continue;
+        }
         const turn = this.turnNow();
         // This player had a turn in this hand (for the idle rule).
         if (s.seats[turn].kind === "human") s.seats[turn].offered = true;
@@ -1142,11 +1163,11 @@ export class CardTable extends DurableObject<Env> {
           if (s.seats[turn].kind === "bot" && !this.runPending()) {
             const n = s.hand!.n;
             const start = chain % CHAIN_MOVES === 0 || n !== hand;
-            if (start) await this.save();
+            if (start) await this.billSoftly(false);
             await this.schedule(true);
             if (start) {
+              await this.save();
               await this.report();
-              await this.billSoftly(false);
             }
             this.broadcast();
             const wait = Math.max(0, due - this.now());
@@ -1348,10 +1369,15 @@ export class CardTable extends DurableObject<Env> {
     const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
     // And players past the daily number of hands (the free plan's storage
     // writes are shared by every table).
-    const { over, keys, full } = await this.overDailyHands(
+    const holdRef = `${s.id}:${s.createdAt}:${s.hands + 1}`;
+    const { over, keys, full, held } = await this.overDailyHands(
       s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => ({ account: x.account!, ip: x.ipKey })),
       now,
+      holdRef,
     );
+    const release = () => {
+      if (held) s.release = [...(s.release ?? []), holdRef];
+    };
     for (let i = 0; i < s.seats.length; i++) {
       const x = s.seats[i];
       const revoked = x.kind === "human" && (!x.keyHash || gone.has(x.keyHash));
@@ -1359,7 +1385,7 @@ export class CardTable extends DurableObject<Env> {
       if (revoked || tired) {
         for (const w of this.ctx.getWebSockets(x.account!)) {
           try {
-            w.close(revoked ? 4003 : full ? 4006 : 4005, revoked ? "signed out" : full ? "tables full" : "daily hands");
+            w.close(revoked ? CLOSE_SIGNED_OUT : full ? CLOSE_TABLES_FULL : CLOSE_DAILY_HANDS, revoked ? "signed out" : full ? "tables full" : "daily hands");
           } catch {
             /* closed */
           }
@@ -1377,6 +1403,7 @@ export class CardTable extends DurableObject<Env> {
       s.since = now;
       s.startRequested = false;
       s.touched = now;
+      release();
       return;
     }
     if (s.kind === "public") {
@@ -1395,6 +1422,7 @@ export class CardTable extends DurableObject<Env> {
       s.since = now;
       s.startRequested = false;
       s.touched = now;
+      release();
       return;
     }
     // The host's setup changes since the last deal were storage writes made
@@ -1431,6 +1459,7 @@ export class CardTable extends DurableObject<Env> {
       result: null,
       writes: setupWrites,
       keys,
+      hold: held ? holdRef : undefined,
       ...(poker
         ? { ...poker, owners: s.seats.map((x) => x.account) }
         : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: dealtRules(s, this.env.TABLE_STAKES === "on") }),
@@ -1600,18 +1629,18 @@ export class CardTable extends DurableObject<Env> {
 
   private async close(): Promise<void> {
     const s = this.state!;
+    this.countWrite(2);
+    await this.bill(true);
     s.phase = "closed";
     this.dropGame();
     for (const w of this.ctx.getWebSockets()) {
       try {
-        w.close(4002, "table closed");
+        w.close(CLOSE_TABLE_CLOSED, "table closed");
       } catch {
         /* closed */
       }
     }
     await this.report();
-    this.countWrite(2);
-    await this.billSoftly(true);
     // Nothing is kept: a closed private room's code is free again.
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -1627,10 +1656,10 @@ export class CardTable extends DurableObject<Env> {
   private async commit(broadcast = true): Promise<void> {
     const s = this.state;
     if (!s) return;
-    await this.save();
-    await this.schedule();
-    await this.report();
     await this.billSoftly(false);
+    await this.schedule();
+    await this.save();
+    await this.report();
     if (broadcast) this.broadcast();
   }
 
@@ -1734,8 +1763,8 @@ export class CardTable extends DurableObject<Env> {
    * hand) and returns the accounts now past either day's cap. Guest accounts
    * are free, so the cap per address is what bounds one address.
    */
-  private async overDailyHands(players: { account: string; ip: string | null }[], now: number): Promise<{ over: Set<string>; keys: string[]; full: boolean }> {
-    if (players.length === 0) return { over: new Set(), keys: [], full: false };
+  private async overDailyHands(players: { account: string; ip: string | null }[], now: number, hold: string): Promise<{ over: Set<string>; keys: string[]; full: boolean; held: boolean }> {
+    if (players.length === 0) return { over: new Set(), keys: [], full: false, held: false };
     const day = dayOf(now);
     const utc = utcDayOf(now);
     const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`))];
@@ -1747,15 +1776,14 @@ export class CardTable extends DurableObject<Env> {
         ).bind(k, day),
       ),
       this.env.DB.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands) VALUES (?, 0, 0)").bind(utc),
-      this.env.DB.prepare("UPDATE table_writes SET hands = hands + 1 WHERE day = ? AND hands < ? AND writes + ? <= ? RETURNING hands").bind(
-        utc,
-        TABLE_LIMITS.handsAllTablesDay,
-        TABLE_LIMITS.writesPerHand,
-        TABLE_LIMITS.writesAllTablesDay,
-      ),
+      this.env.DB.prepare(
+        "UPDATE table_writes SET hands = hands + 1 WHERE day = ? AND hands < ? AND writes + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?)",
+      ).bind(utc, TABLE_LIMITS.handsAllTablesDay, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, TABLE_LIMITS.writesAllTablesDay, hold),
+      this.env.DB.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
+      this.env.DB.prepare("SELECT ref FROM table_holds WHERE ref = ?").bind(hold),
       ...bill.statements,
     ]);
-    bill.done();
+    bill.done(rows.slice(keys.length + 4));
     const count = new Map<string, number>();
     for (const r of rows.slice(0, keys.length)) {
       const row = (r.results as { account_id: string; hands: number }[])[0];
@@ -1764,15 +1792,15 @@ export class CardTable extends DurableObject<Env> {
     const over = new Set<string>();
     // Every table together: past the day's budget nobody is dealt in (the
     // free plan's storage writes are shared by the whole account).
-    if ((rows[keys.length + 1].results as unknown[]).length === 0) {
+    if ((rows[keys.length + 3].results as unknown[]).length === 0) {
       for (const p of players) over.add(p.account);
-      return { over, keys, full: true };
+      return { over, keys, full: true, held: false };
     }
     for (const p of players) {
       if ((count.get(p.account) ?? 0) > TABLE_LIMITS.handsPerAccountDay) over.add(p.account);
       if (p.ip && (count.get(`ip:${p.ip}`) ?? 0) > TABLE_LIMITS.handsPerAddressDay) over.add(p.account);
     }
-    return { over, keys, full: false };
+    return { over, keys, full: false, held: true };
   }
 
   /**
@@ -1797,6 +1825,10 @@ export class CardTable extends DurableObject<Env> {
       await this.chargeWrites(h);
     } catch (e) {
       console.error("charging a hand's writes failed", e instanceof Error ? e.message : String(e));
+    }
+    if (h.hold) {
+      this.state!.release = [...(this.state!.release ?? []), h.hold];
+      delete h.hold;
     }
     await this.billSoftly(true);
   }

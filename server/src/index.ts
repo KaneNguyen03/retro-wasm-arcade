@@ -816,13 +816,15 @@ async function tableAddressKey(env: Env, req: Request, now: number): Promise<str
 }
 
 async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
-  const [counts, all] = await env.DB.batch<Record<string, number | string>>([
+  const [counts, all, open] = await env.DB.batch<Record<string, number | string>>([
     env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, `ip:${ipKey}`),
     env.DB.prepare("SELECT writes, hands FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
+    env.DB.prepare("SELECT COUNT(*) AS holds FROM table_holds WHERE at > ?").bind(now - TABLE_LIMITS.holdLastsMs),
   ]);
   const hands = counts.results as { account_id: string; hands: number }[];
   const day = (all.results as { writes: number; hands: number }[])[0] ?? { writes: 0, hands: 0 };
-  if (day.writes + TABLE_LIMITS.writesPerHand > TABLE_LIMITS.writesAllTablesDay || day.hands >= TABLE_LIMITS.handsAllTablesDay) {
+  const held = (open.results as { holds: number }[])[0]?.holds ?? 0;
+  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > TABLE_LIMITS.writesAllTablesDay || day.hands >= TABLE_LIMITS.handsAllTablesDay) {
     return new HttpError(429, "tables_full", "the tables are full until 00:00 UTC");
   }
   if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
@@ -966,6 +968,7 @@ export async function cleanUp(env: Env, now: number): Promise<void> {
     // day: an old address key can then never be matched to an address.
     env.DB.prepare("DELETE FROM table_hands WHERE day < ?").bind(dayOf(now) - 1),
     env.DB.prepare("DELETE FROM table_writes WHERE day < ?").bind(utcDayOf(now) - 1),
+    env.DB.prepare("DELETE FROM table_holds WHERE at < ?").bind(now - TABLE_LIMITS.holdLastsMs),
     env.DB.prepare("DELETE FROM meta WHERE key LIKE 'tables_salt:%' AND CAST(substr(key, 13) AS INTEGER) < ?").bind(dayOf(now) - 1),
   ]);
 }

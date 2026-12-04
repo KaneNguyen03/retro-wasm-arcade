@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanUp } from "../src/index";
 import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
@@ -6,15 +6,44 @@ import { FOLD } from "../src/tables/rules";
 import { dayOf, utcDayOf, VN_OFFSET_MS } from "../src/time";
 import { billed, Inner, meterOf, setHands, setTableWrites, tableHands, tableWrites, tableWritesSentBy } from "./connection-helpers";
 import { call, DAY, MINUTE, NOW } from "./helpers";
-import { advance, inside, plainDeals, Player, playOut, settle, skew } from "./tables-helpers";
+import { advance, inside, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 
 const nextVietnamMidnight = (dayOf(NOW) + 1) * DAY - VN_OFFSET_MS;
 const nextUtcMidnight = (utcDayOf(NOW) + 1) * DAY;
 const CAP = TABLE_LIMITS.writesAllTablesDay;
+const STORAGE_WRITES = ["put", "setAlarm", "deleteAlarm", "deleteAll", "delete"];
 
 afterEach(async () => {
-  await env.DB.prepare("DELETE FROM table_writes").run();
+  await env.DB.batch([env.DB.prepare("DELETE FROM table_writes"), env.DB.prepare("DELETE FROM table_holds")]);
 });
+
+const openHolds = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM table_holds").first<{ n: number }>())!.n;
+
+async function storageCounter(table: string): Promise<{ count: () => number; track: () => Promise<void>; stop: () => void }> {
+  const proto = await inside(table, (t: Inner) => Object.getPrototypeOf(t.ctx.storage));
+  const mine = new Set<unknown>();
+  const track = async () => {
+    mine.add(await inside(table, (t: Inner) => t.ctx.storage));
+  };
+  await track();
+  const originals = new Map<string, unknown>();
+  let n = 0;
+  for (const name of STORAGE_WRITES) {
+    const original = proto[name];
+    originals.set(name, original);
+    proto[name] = function (this: unknown, ...args: unknown[]) {
+      if (mine.has(this)) n += 1;
+      return (original as (...a: unknown[]) => unknown).apply(this, args);
+    };
+  }
+  return {
+    count: () => n,
+    track,
+    stop: () => {
+      for (const [name, original] of originals) proto[name] = original;
+    },
+  };
+}
 
 async function room(): Promise<Player> {
   const p = await Player.make();
@@ -100,21 +129,31 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     const day = await inside(p.table, (t) => utcDayOf(t.now()));
     const sent = await tableWritesSentBy(p.table);
     const start = await meterOf(p.table);
-    p.send({ t: "start" });
-    await settle(60);
-    expect((await playOut(p.table, [p])).phase).toBe("results");
-    p.send({ t: "again" });
-    await settle(60);
-    expect((await p.latest()).hand.n).toBe(2);
-    expect((await playOut(p.table, [p])).phase).toBe("results");
-    p.send({ t: "leave" });
-    await settle(60);
-    await advance(p.table, CLOCK.idleClose + 1);
+    const storage = await storageCounter(p.table);
+    try {
+      p.send({ t: "start" });
+      await settle(60);
+      expect(await openHolds()).toBe(1);
+      expect((await playOut(p.table, [p])).phase).toBe("results");
+      expect(await openHolds()).toBe(0);
+      p.send({ t: "again" });
+      await settle(60);
+      expect((await p.latest()).hand.n).toBe(2);
+      expect((await playOut(p.table, [p])).phase).toBe("results");
+      p.send({ t: "leave" });
+      await settle(60);
+      await advance(p.table, CLOCK.idleClose + 1);
+    } finally {
+      storage.stop();
+    }
     const end = await inside(p.table, (t: Inner) => ({ state: t.state, written: t.writes }));
     expect(end.state).toBeNull();
     expect(sent.every((x) => x.day === day && x.delta > 0)).toBe(true);
     expect(billed(sent)).toBe(start.unbilled + (end.written - start.written) + 2);
+    expect(billed(sent)).toBeGreaterThanOrEqual(storage.count());
+    expect(billed(sent)).toBeLessThanOrEqual(start.unbilled + storage.count());
     expect(await tableHands(day)).toBe(2);
+    expect(await openHolds()).toBe(0);
   });
 
   it("the fold cycle of the reviews: every hand's writes are billed, and the backstop on hands stops the deals", async () => {
@@ -156,13 +195,15 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     await settle(60);
     expect((await p.latest()).phase).toBe("playing");
     p.close();
-    await setTableWrites(day, CAP - TABLE_LIMITS.writesPerHand + 1);
+    expect(await openHolds()).toBe(1);
+    const room2 = CAP - 2 * TABLE_LIMITS.writesPerHand;
+    await setTableWrites(day, room2 + 1);
     const q = await Player.make();
     const refused = await q.join("/v1/tables/rooms", { room: "beginner" });
     expect([refused.status, refused.data.error]).toEqual([429, "tables_full"]);
-    await setTableWrites(day, CAP - TABLE_LIMITS.writesPerHand);
+    await setTableWrites(day, room2);
     const r = await room();
-    await setTableWrites(day, CAP - TABLE_LIMITS.writesPerHand + 1);
+    await setTableWrites(day, room2 + 1);
     r.send({ t: "start" });
     await settle(60);
     expect(r.closedWith).toBe(4006);
@@ -225,11 +266,11 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
       you: t.state.seats.findIndex((x: { account: string | null }) => x.account === p.id),
     }));
     expect(tally.find((x) => x.key === p.id)!.units).toBe(units[you]);
-    expect((await meterOf(p.table)).unbilled).toBeGreaterThan(start.unbilled);
     p.send({ t: "again" });
     await settle(60);
     const after = await meterOf(p.table);
     expect(billed(sent) + after.unbilled - start.unbilled).toBe(after.written - start.written);
+    expect(await openHolds()).toBe(1);
     p.close();
   });
 
@@ -238,16 +279,109 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     const sent = await tableWritesSentBy(p.table);
     const day = await inside(p.table, (t: Inner) => {
       const d = utcDayOf(t.now());
-      t.state.unbilled = { [String(d)]: TABLE_LIMITS.writesBilledEvery - 1 };
+      t.state.unbilled = { [String(d)]: TABLE_LIMITS.writesBilledEvery };
       return d;
     });
     p.send({ t: "seat", seat: 3, bot: -1 });
     await settle(60);
-    expect(sent.length).toBe(1);
-    expect(sent[0].day).toBe(day);
-    expect(sent[0].delta).toBeGreaterThanOrEqual(TABLE_LIMITS.writesBilledEvery);
-    expect((await meterOf(p.table)).unbilled).toBe(0);
+    expect(sent).toEqual([{ day, delta: TABLE_LIMITS.writesBilledEvery }]);
+    expect((await meterOf(p.table)).unbilled).toBeLessThanOrEqual(2);
     p.close();
+  });
+
+  it("a bill reaches storage before anything else can happen: an eviction or hibernation after it never bills the same writes again", async () => {
+    const p = await room();
+    const sent = await tableWritesSentBy(p.table);
+    await inside(p.table, (t: Inner) => {
+      t.state.unbilled = { [String(utcDayOf(t.now()))]: TABLE_LIMITS.writesBilledEvery };
+    });
+    p.send({ t: "seat", seat: 3, bot: -1 });
+    await settle(60);
+    expect(billed(sent)).toBe(TABLE_LIMITS.writesBilledEvery);
+    const storage = await storageCounter(p.table);
+    const later: { day: number; delta: number }[][] = [];
+    try {
+      for (let i = 0; i < 3; i++) {
+        await evictDurableObject(stubOf(p.table));
+        await storage.track();
+        later.push(await tableWritesSentBy(p.table));
+        await runDurableObjectAlarm(stubOf(p.table));
+        await settle(30);
+      }
+    } finally {
+      storage.stop();
+    }
+    const after = await meterOf(p.table);
+    const rebilled = later.reduce((n, x) => n + billed(x), 0);
+    expect(rebilled).toBeLessThanOrEqual(storage.count() + 1);
+    expect(after.unbilled).toBeLessThan(TABLE_LIMITS.writesBilledEvery);
+  });
+
+  it("hands in play hold their writes: tables dealt together near the cap stop when their holds fill it", async () => {
+    const day = utcDayOf(NOW);
+    await setTableWrites(day, CAP - 3 * TABLE_LIMITS.writesPerHand - 20);
+    const rooms = [await room(), await room(), await room(), await room()];
+    for (const r of rooms) {
+      r.send({ t: "start" });
+      await settle(60);
+    }
+    const dealt = [];
+    for (const r of rooms) dealt.push(await inside(r.table, (t) => t.state!.phase === "playing"));
+    expect(dealt).toEqual([true, true, true, false]);
+    expect(rooms[3].closedWith).toBe(4006);
+    expect(await openHolds()).toBe(3);
+    expect((await tableWrites(day)) + TABLE_LIMITS.writesPerHand * (await openHolds())).toBeLessThanOrEqual(CAP);
+    const q = await Player.make();
+    const refused = await q.join("/v1/tables/rooms", { room: "beginner" });
+    expect([refused.status, refused.data.error]).toEqual([429, "tables_full"]);
+    for (const r of rooms) r.close();
+  });
+
+  it("a deal sent again after a lost answer holds and counts its hand once", async () => {
+    const p = await room();
+    const day = await inside(p.table, (t) => utcDayOf(t.now()));
+    const twice = await inside(p.table, async (t: Inner) => {
+      const players = [{ account: p.id, ip: null }];
+      const ref = `${t.state.id}:${t.state.createdAt}:1`;
+      return [await t.overDailyHands(players, t.now(), ref), await t.overDailyHands(players, t.now(), ref)];
+    });
+    expect(twice.map((x: { full: boolean; held: boolean }) => [x.full, x.held])).toEqual([
+      [false, true],
+      [false, true],
+    ]);
+    expect(await tableHands(day)).toBe(1);
+    expect(await openHolds()).toBe(1);
+  });
+
+  it("a hold its table never released stops counting after holdLastsMs", async () => {
+    const day = utcDayOf(NOW);
+    await setTableWrites(day, CAP - 2 * TABLE_LIMITS.writesPerHand + 1);
+    await env.DB.prepare("INSERT INTO table_holds (ref, at) VALUES ('gone', ?)").bind(NOW).run();
+    const q = await Player.make();
+    const refused = await call("POST", "/v1/tables/rooms", { key: q.key, body: { room: "beginner" }, now: NOW });
+    expect([refused.status, refused.data.error]).toEqual([429, "tables_full"]);
+    const later = await call("POST", "/v1/tables/rooms", { key: q.key, body: { room: "beginner" }, now: NOW + TABLE_LIMITS.holdLastsMs + MINUTE });
+    expect(later.status).toBe(200);
+  });
+
+  it("a D1 error when a table closes keeps the table until its last bill goes", async () => {
+    const p = await room();
+    const fail = { left: 0 };
+    const sent: { day: number; delta: number }[] = [];
+    await inside(p.table, (t: Inner) => {
+      t.env = { ...t.env, DB: failingBills(t.env.DB, fail, sent) };
+    });
+    p.send({ t: "leave" });
+    await settle(60);
+    fail.left = 1;
+    await skew(p.table, CLOCK.idleClose + 1);
+    await inside(p.table, (t: Inner) => t.exclusive(() => t.tick())).catch(() => {});
+    expect(fail.left).toBe(0);
+    expect(await inside(p.table, (t) => t.state !== null)).toBe(true);
+    expect(sent).toEqual([]);
+    await inside(p.table, (t: Inner) => t.exclusive(() => t.tick()));
+    expect(await inside(p.table, (t) => t.state)).toBeNull();
+    expect(billed(sent)).toBeGreaterThan(2);
   });
 
   it("past the cap, a seated player is closed at the next deal with 4006 (the tables are full), and no hand is dealt", async () => {
@@ -259,6 +393,42 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     expect(p.closedWith).toBe(4006);
     expect(await inside(p.table, (t) => t.state!.phase)).toBe("waiting");
     expect(await inside(p.table, (t) => t.state!.seats.every((x) => x.kind !== "human"))).toBe(true);
+  });
+
+  it("past the hard stop, a table that bills ends its hand in play, and its next deal closes it as full (4006)", async () => {
+    const p = await room();
+    p.send({ t: "start" });
+    await settle(60);
+    expect(await inside(p.table, (t) => t.state!.phase)).toBe("playing");
+    expect(await openHolds()).toBe(1);
+    const day = await inside(p.table, (t) => utcDayOf(t.now()));
+    await setTableWrites(day, TABLE_LIMITS.writesStopDay);
+    await inside(p.table, (t: Inner) => {
+      t.state.unbilled = { ...t.state.unbilled, [String(day)]: TABLE_LIMITS.writesBilledEvery };
+    });
+    for (let i = 0; i < 2; i++) await inside(p.table, (t: Inner) => t.exclusive(() => t.tick()));
+    expect(await inside(p.table, (t) => [t.state!.phase, t.state!.hand?.result?.aborted])).toEqual(["results", "tables_full"]);
+    expect(await openHolds()).toBe(0);
+    expect(p.closedWith ?? null).toBeNull();
+    for (let i = 0; i < 5 && !p.closedWith; i++) await advance(p.table, CLOCK.results);
+    expect(p.closedWith).toBe(4006);
+    expect(await inside(p.table, (t) => t.state!.seats.every((x) => x.kind !== "human"))).toBe(true);
+  });
+
+  it("the hard stop is for the UTC day it was found on: the next day deals again", async () => {
+    const p = await room();
+    const day = await inside(p.table, (t) => utcDayOf(t.now()));
+    await setTableWrites(day, TABLE_LIMITS.writesStopDay);
+    await inside(p.table, (t: Inner) => {
+      t.state.unbilled = { [String(day)]: TABLE_LIMITS.writesBilledEvery };
+    });
+    await inside(p.table, (t: Inner) => t.exclusive(() => t.bill(true)));
+    expect(await inside(p.table, (t: Inner) => t.stopDay)).toBe(day);
+    await skew(p.table, nextUtcMidnight - (await inside(p.table, (t) => t.now())) + MINUTE);
+    p.send({ t: "start" });
+    await settle(60);
+    expect(await inside(p.table, (t) => t.state!.phase)).toBe("playing");
+    p.close();
   });
 
   it("the caps per account and per address stay on the Vietnam day: a new day there after midnight in Vietnam", async () => {
