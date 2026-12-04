@@ -335,14 +335,16 @@ imagined deals is at most about 2 to 3 ms natively).
   ring. The three bots are robots drawn in code: ECHO (round, dish ears),
   VOLT (square, bolt antenna, scanning eye), BIT (a cube with one eye). No
   image files; nothing copies a commercial deck or card app.
-- **Rooms:** every hand starts with a room picker. Beginner room (ECHO
-  Easy, VOLT Normal, BIT Easy; points x1), Standard room (ECHO Normal,
-  VOLT Hard, BIT Easy; x2), Masters room (ECHO Hard, VOLT Hard, BIT
-  Normal; x3), and an Online room, shown locked ("online soon") while
-  no arcade server is set; with one it opens the online tables
-  (`docs/online-tables.md`). The last room picked is remembered
-  (`tien_len.room` in localStorage). Keyboard: left and right pick, space
-  sits down.
+- **Rooms:** every hand starts with the room picker (`src/card_lobby.rs`):
+  "Chơi với bạn bè" on top (Tạo phòng and Nhập mã open the online tables,
+  `docs/online-tables.md`; without an arcade server both are grey and the
+  card says it needs a connection), then a card per practice room: Bàn tập
+  (ECHO Easy, VOLT Normal, BIT Easy; points x1), Bàn thường (ECHO Normal,
+  VOLT Hard, BIT Easy; x2), Bàn cao thủ (ECHO Hard, VOLT Hard, BIT Normal;
+  x3). The last room played is remembered (`tl.room` in localStorage: 1 =
+  first room, 0 = none yet; the old `tien_len.room` is read when there is
+  no `tl.room`) and marked "Lần trước". Keyboard: left and right pick,
+  space sits down.
 - **Controls:** tap or click cards to pick them (they rise), then PLAY;
   PASS; HINT picks what a Normal bot would play. Keyboard: left and right
   move a cursor, up picks, space plays, down passes. A refused play stays
@@ -472,6 +474,14 @@ rather than "Bỏ", "Mách nước" rather than "Gợi ý"). Check new strings
 the same way before adding them.
 
 ## Poker offline: a run of hands
+
+Poker opens on one entry screen, not a room picker: "Chơi với bạn bè" with
+Tạo phòng (a private six-seat room at once; the host takes bots off in the
+waiting room) and Nhập mã (the code prompt), then "Chơi thử với máy" (one
+tap deals an offline run against five Easy bots, blinds 10/20, 1000 chips;
+Space does the same) and "Vào bàn nhanh" (a public table). Without
+an arcade server the three online actions are grey and say why. A room
+link still opens that room directly.
 
 An offline run is `poker::HANDS` (5) hands against the five bots, the
 stacks carried from hand to hand (a busted bot sits down again with 1000),

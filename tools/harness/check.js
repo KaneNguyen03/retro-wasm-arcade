@@ -40,8 +40,9 @@ const STEP_MS = 33;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
 // about 6 times slower at pixel ratio 2 than at 1), so only the phone in
-// portrait, the commonest real case, runs at a high pixel ratio. --dpr 3
-// forces one for every viewport.
+// portrait, the commonest real case, and the small phone (the card games'
+// entry screens only) run at a high pixel ratio. --dpr 3 forces one for
+// every viewport.
 const VIEWPORTS = [
   { name: "desktop", width: 1100, height: 700, dpr: 1, touch: false },
   { name: "phone-portrait", width: 390, height: 844, dpr: 2, touch: true },
@@ -54,9 +55,11 @@ const VIEWPORTS = [
   // Phones on their side as they really are: an iPhone with its notch and
   // home bar (insets through ?inset_*=, which headless Chromium cannot
   // show), and a small one (iPhone SE). The pad games, whose status shares
-  // the side column with the stick, and one without the pad.
-  { name: "phone-landscape-notch", width: 844, height: 390, dpr: 1, touch: true, query: { inset_l: 47, inset_r: 47, inset_b: 21 }, only: ["tank_siege", "bomb_maze", "hook_miner"] },
-  { name: "phone-landscape-small", width: 667, height: 375, dpr: 1, touch: true, only: ["tank_siege", "bomb_maze", "hook_miner"] },
+  // the side column with the stick, one without the pad, and the card
+  // games' entry screens.
+  { name: "phone-landscape-notch", width: 844, height: 390, dpr: 1, touch: true, query: { inset_l: 47, inset_r: 47, inset_b: 21 }, only: ["tank_siege", "bomb_maze", "hook_miner", "pickers"] },
+  { name: "phone-landscape-small", width: 667, height: 375, dpr: 1, touch: true, only: ["tank_siege", "bomb_maze", "hook_miner", "pickers"] },
+  { name: "phone-small", width: 320, height: 568, dpr: 2, touch: true, only: ["pickers"] },
 ];
 
 // Console output that is about headless Chromium, not about the arcade.
@@ -548,14 +551,40 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     }
   }
 
+  const cardGames = ["tien_len", "poker"].filter((id) => wanted.some((g) => g.id === id));
+  if (cardGames.length) {
+    await record("pickers", async ({ check, shot }) => {
+      for (const id of cardGames) {
+        await d.open(baseUrl, query({ game: id }));
+        await d.wake();
+        await d.frames(4);
+        const st = await d.state();
+        check(`${id}: the wake tap picks nothing`, JSON.parse(st.probe).phase === "rooms", JSON.parse(st.probe).phase);
+        const own = Object.fromEntries(Object.entries(st.targets).filter(([n]) => !["field", "menu", "restart", "pause", "status"].includes(n)));
+        const names = Object.keys(own);
+        check(`${id}: the entry reports its buttons`, names.length >= (id === "tien_len" ? 3 : 1), names.join(", "));
+        const problems = targetProblems(own, viewport);
+        check(`${id}: buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
+        const clashes = [];
+        for (let i = 0; i < names.length; i++) {
+          for (let j = i + 1; j < names.length; j++) {
+            if (overlaps(own[names[i]], own[names[j]])) clashes.push(`${names[i]}+${names[j]}`);
+          }
+        }
+        check(`${id}: no two buttons overlap`, clashes.length === 0, clashes.join(", "));
+        await shot(id, `${id} entry`);
+      }
+    });
+  }
+
   // Card looks: the same deterministic hands in each style, all four sizes.
   // This goes through the actual game draw calls (also used online).
   for (const id of ["tien_len", "poker"].filter(id => wanted.some(g => g.id === id))) {
     for (const [style, optsCard] of [["classic", {cards:0,four:0,felt:0}], ["four", {cards:0,four:1,felt:1}], ["neon", {cards:1,four:0,felt:0}]]) {
       await record(`${id}-${style}`, async ({check, shot}) => {
         await d.open(baseUrl, query({game:id, ...optsCard}));
-        // Poker's first tap is the room button itself: the usual wake tap in
-        // the middle of the field would pick a room in landscape.
+        // Poker's first tap is its practice row itself: it must start the
+        // audio as well as the hand.
         if (id !== "poker") await d.wake();
         let p = JSON.parse((await d.state()).probe);
         const b = id === "tien_len" ? p.rooms[0] : p.buttons.Easy;
@@ -628,7 +657,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       if (viewport.touch) await page.touchscreen.tap(at.x, at.y);
       else await page.mouse.click(at.x, at.y);
       await d.frames(3);
-      check("an instant tap picks the room", (await probe()).phase === "play", (await probe()).phase);
+      check("an instant tap on practice deals", (await probe()).phase === "play", (await probe()).phase);
       for (let i = 0; i < 300; i++) {
         v = await probe();
         if (v.runout) break;

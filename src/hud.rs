@@ -420,6 +420,45 @@ fn heart(c: Vec2, r: f32, color: Color) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn card_games_entry_screens_are_tested_at_every_real_window_scale() {
+        let notch = Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
+        let none = Insets { top: 0.0, right: 0.0, bottom: 0.0, left: 0.0 };
+        let windows = [
+            (320.0, 568.0, none, true),
+            (360.0, 640.0, none, true),
+            (375.0, 667.0, none, true),
+            (390.0, 844.0, none, true),
+            (412.0, 915.0, none, true),
+            (768.0, 1024.0, none, true),
+            (844.0, 390.0, none, true),
+            (844.0, 390.0, notch, true),
+            (667.0, 375.0, none, true),
+            (740.0, 300.0, none, true),
+            (1100.0, 700.0, none, true),
+            (1440.0, 900.0, none, true),
+            (1920.0, 1080.0, none, true),
+            (2560.0, 1440.0, none, true),
+            (320.0, 460.0, none, false),
+            (360.0, 512.0, none, false),
+            (568.0, 320.0, none, false),
+            (592.0, 360.0, none, false),
+        ];
+        for mut game in crate::games::all().into_iter().filter(|g| ["tien_len", "poker"].contains(&g.id())) {
+            for (w, h, inset, fingertips) in windows {
+                let (w, h): (f32, f32) = (w, h);
+                let up = h > w;
+                let hub = (w.min(h) / 820.0).max(1.0);
+                let size = game.layout(up);
+                let field = Layout::new(w / hub, h / hub, inset, false).field_with(size, false);
+                let u = field.w / size.x * hub;
+                let (_, lo, hi) = crate::card_lobby::SCALES[if up { 0 } else { 1 }];
+                let lo = if fingertips { lo } else { crate::card_lobby::SMALLEST };
+                assert!((lo..=hi).contains(&u), "{} at {w}x{h}: {u} CSS px per unit, outside {lo}..{hi}", game.id());
+            }
+        }
+    }
+
     const SHAPES: [(f32, f32); 7] = [(390.0, 844.0), (844.0, 390.0), (768.0, 1024.0), (1100.0, 700.0), (667.0, 375.0), (320.0, 568.0), (740.0, 300.0)];
 
     fn insets(w: f32, h: f32) -> [Insets; 2] {

@@ -40,11 +40,6 @@ pub fn put(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     in_face_of(s, || text_scaled(s, cx, y, size, rest_of(size), color));
 }
 
-/// Text starting at `x`.
-pub fn put_left(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    put(s, x + width(s, size) / 2.0, y, size, color);
-}
-
 /// Centred text whose size changes from frame to frame (a pop, a card in
 /// flight): rasterised at the one size nearest `rest`, whatever its size now.
 pub fn put_moving(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {

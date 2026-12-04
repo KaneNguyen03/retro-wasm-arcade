@@ -29,12 +29,21 @@ For each viewport, in a fresh browser profile:
 | `phone-landscape` | 844x390 | 1 | touch |
 | `tablet-portrait` | 768x1024 | 1 | touch |
 | `phone-landscape-short` | 740x300 | 1 | touch; only `menu` and `settings` (a phone on its side under the browser's bar, where the settings sheet scrolls) |
-| `phone-landscape-notch` | 844x390 | 1 | touch, safe-area insets 47 left and right, 21 bottom (`?inset_l=` …); only Tank Siege, Bomb Maze, Hook Miner |
-| `phone-landscape-small` | 667x375 | 1 | touch; only Tank Siege, Bomb Maze, Hook Miner (iPhone SE on its side) |
+| `phone-landscape-notch` | 844x390 | 1 | touch, safe-area insets 47 left and right, 21 bottom (`?inset_l=` …); only Tank Siege, Bomb Maze, Hook Miner and `pickers` |
+| `phone-landscape-small` | 667x375 | 1 | touch; only Tank Siege, Bomb Maze, Hook Miner and `pickers` (iPhone SE on its side) |
+| `phone-small` | 320x568 | 2 | touch; only `pickers`: the card games' entry screens on the smallest phone |
 
 Software rendering time grows with the pixel count (the menu at 390x844 draws
 about 6 times slower at pixel ratio 2 than at 1), so only the phone in
-portrait runs at a high ratio. `--dpr 3` forces one ratio everywhere.
+portrait and `phone-small` (the card games' entry screens only) run at a
+high ratio. `--dpr 3` forces one ratio everywhere.
+
+**Card games' entry screens (`pickers`).** Tiến lên and Poker are each
+opened with `?game=`; the wake tap in the middle of the field must leave
+the entry screen up, and every button the game reports must be at least
+44 px, inside the window and clear of the others. Offline, Tiến lên reports
+its three rooms and Poker its practice row (the online buttons are grey and
+not targets). Pictures: one per game.
 
 **Lobby (`menu`).** The page loads the wasm with HTTP 200 and
 `application/wasm`; the lobby is up on Games with the four tabs, the gear
@@ -271,7 +280,10 @@ Tiến lên room through the page's own text field (`#arcade-chat-input`,
 `page.fill` then Enter): a message across with its bubble at the sender's
 seat, a long one cut at 250, the host's CHAT OFF and ON, stickers and a
 tomato thrown at the other page's seat, and a muted player's message not
-shown. The Poker table sends one chat line across. Chat tap targets are in
+shown. The Poker table sends one chat line across. Poker's Nhập mã is
+driven from a fresh page: the prompt dismissed (the page stays on the
+entry screen, nothing joined), then answered with the phone host's code
+(both pages at the same table). Chat tap targets are in
 the probe (`chat_open`, `fun_open`, `seat_<n>`, `react_<k>`, `throw_<k>`, `sticker_<k>`, `mute`,
 `chat_send`, `chat_close`, `chat_toggle`).
 

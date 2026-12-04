@@ -27,6 +27,10 @@
 //   arcade_tables_share(lang)            share the private room's link (the
 //                                        phone's share sheet, else copy it)
 //   arcade_tables_enter_code(lang)       ask for a room code, then join it
+//   arcade_tables_prompt() -> u32        code prompts closed so far (times
+//                                        4), plus how the last one ended:
+//                                        0 cancelled, 1 a join began,
+//                                        2 not a room code
 //   arcade_tables_start_room(ptr, cap) -> u32
 //                                        the room code this page was opened
 //                                        with (?room=CODE), once; or a table
@@ -46,6 +50,7 @@
   var CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
   var status = 0;
+  var prompted = 0;
   var error = "";
   var queue = [];
   var ws = null;
@@ -597,6 +602,8 @@
     var lang = flags & 1;
     var poker = (flags & 2) !== 0;
     var raw = window.prompt(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "");
+    var closed = ((prompted >> 2) + 1) * 4;
+    prompted = closed;
     if (raw === null) {
       return;
     }
@@ -608,9 +615,10 @@
       code = m[1];
     }
     if (!CODE_RE.test(code)) {
-      fail("unknown_room");
+      prompted = closed + 2;
       return;
     }
+    prompted = closed + 1;
     join(3, (poker ? "poker:" : "") + code);
   }
 
@@ -665,6 +673,9 @@
         share(lang);
       }, 0);
     };
+    importObject.env.arcade_tables_prompt = function () {
+      return prompted;
+    };
     importObject.env.arcade_tables_enter_code = function (lang) {
       window.setTimeout(function () {
         enterCode(lang);
@@ -701,5 +712,5 @@
       return table;
     },
   };
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_tables", version: 1 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_tables", version: 2 });
 })();

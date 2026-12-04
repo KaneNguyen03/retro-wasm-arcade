@@ -113,7 +113,7 @@ reviews:
         Randomness from common::rnd*; the wall clock only through device::local_now; game time from dt.
         Drawing, strings, hub targets and the structs tests build by name: the rules in AGENTS.md
         ("Things that trip agents up").
-        Debt here: a widget drawn again per game instead of in card_ui.rs or table_ui.rs, per-game copies of
+        Debt here: a widget drawn again per game instead of in card_ui.rs, card_lobby.rs or table_ui.rs, per-game copies of
         online-table plumbing (src/games/tien_len/online.rs vs src/games/poker.rs), layout numbers that should
         come from ui::size or a named constant, strings outside i18n.rs.
 

@@ -60,6 +60,58 @@ impl Status {
     }
 }
 
+/// Seconds after an online action before an idle connection counts as
+/// nothing having come of it.
+pub const SETTLE: f32 = 0.5;
+
+/// A room code asked for. The page opens its prompt after this frame and
+/// counts the prompts it closes, so the count when asking tells this
+/// prompt's answer from anything else the connection is doing.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Asked(u32);
+
+/// How a code prompt ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Answer {
+    /// Closed without a code: nothing was started.
+    Cancelled,
+    /// A code: the page began joining its room (and cleared its queue).
+    Joined,
+    /// Not a room code: nothing was started, and the connection is as it was.
+    Invalid,
+}
+
+impl Asked {
+    /// Asks for a code (of a Poker room when `poker`).
+    pub fn new(conn: &mut dyn Conn, poker: bool) -> Asked {
+        let asked = Asked(conn.prompt());
+        conn.enter_code(poker);
+        asked
+    }
+
+    /// How the prompt ended, or `None` while it is still open or not yet
+    /// opened. `age`: seconds since asking. A page older than bridge 2
+    /// reports no prompts; after the settle time this answers `Joined`, so
+    /// the game reads the connection's status again, as before bridge 2.
+    pub fn answer(&self, conn: &dyn Conn, age: f32) -> Option<Answer> {
+        let now = conn.prompt();
+        if now >> 2 == self.0 >> 2 {
+            return (age > SETTLE).then_some(Answer::Joined);
+        }
+        Some(match now & 3 {
+            1 => Answer::Joined,
+            2 => Answer::Invalid,
+            _ => Answer::Cancelled,
+        })
+    }
+}
+
+/// Whether an online action `age` seconds old came to nothing: the page is
+/// idle or has left, and has been for the settle time.
+pub fn came_to_nothing(conn: &dyn Conn, age: f32) -> bool {
+    age > SETTLE && matches!(conn.status(), Status::Idle | Status::Left)
+}
+
 /// The way to a table: the page's plugin, or a fake in tests.
 pub trait Conn {
     /// A server is set (else the online room stays locked).
@@ -77,6 +129,9 @@ pub trait Conn {
     fn share(&mut self);
     /// Asks for a room code, then joins it (a room of Poker when `poker`).
     fn enter_code(&mut self, poker: bool);
+    /// Code prompts closed so far, times 4, plus how the last ended (0
+    /// cancelled, 1 a join began, 2 not a room code).
+    fn prompt(&self) -> u32;
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -85,7 +140,7 @@ mod js {
     /// `web/arcade_tables.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_tables_crate_version() -> u32 {
-        1
+        2
     }
 
     #[link(wasm_import_module = "env")]
@@ -99,6 +154,7 @@ mod js {
         pub fn arcade_tables_leave();
         pub fn arcade_tables_share(lang: u32);
         pub fn arcade_tables_enter_code(lang: u32);
+        pub fn arcade_tables_prompt() -> u32;
         pub fn arcade_tables_start_room(ptr: *mut u8, cap: u32) -> u32;
     }
 
@@ -215,6 +271,14 @@ impl Conn for JsConn {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let _ = poker;
+    }
+
+    fn prompt(&self) -> u32 {
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: no arguments; the JS side returns a number.
+        return unsafe { js::arcade_tables_prompt() };
+        #[cfg(not(target_arch = "wasm32"))]
+        0
     }
 }
 
@@ -650,6 +714,10 @@ pub mod fake {
         pub left: bool,
         pub shared: u32,
         pub codes_asked: u32,
+        /// What the player types at the code prompt: `None` cancels it.
+        pub code: Option<String>,
+        pub poker_code: Option<bool>,
+        pub prompts: u32,
     }
 
     impl Conn for std::rc::Rc<std::cell::RefCell<FakeConn>> {
@@ -682,8 +750,24 @@ pub mod fake {
         fn share(&mut self) {
             self.borrow_mut().shared += 1;
         }
-        fn enter_code(&mut self, _poker: bool) {
-            self.borrow_mut().codes_asked += 1;
+        fn prompt(&self) -> u32 {
+            self.borrow().prompts
+        }
+        fn enter_code(&mut self, poker: bool) {
+            let mut c = self.borrow_mut();
+            c.codes_asked += 1;
+            c.poker_code = Some(poker);
+            let closed = ((c.prompts >> 2) + 1) * 4;
+            c.prompts = closed;
+            match c.code.clone() {
+                Some(code) if code.len() == 8 => {
+                    c.prompts = closed + 1;
+                    c.joins.push((Join::Code, format!("{}{code}", if poker { "poker:" } else { "" })));
+                    c.status = Some(Status::Joining);
+                }
+                Some(_) => c.prompts = closed + 2,
+                None => {}
+            }
         }
     }
 }
@@ -701,6 +785,30 @@ hand.n=1\nhand.ply=1\nhand.turn=1\nhand.turnLeft=1500\nhand.turnTotal=1500\nhand
 hand.passed.0=false\nhand.passed.1=false\nhand.passed.2=false\nhand.passed.3=false\nhand.played=1\nhand.mine=4503599627370494\n\
 last.seat=0\nlast.move=1\nlast.chop=false\nlast.round=-1\nlast.finished=0\nlast.bot=true\n\
 stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
+
+    #[test]
+    fn an_asked_code_is_answered_or_cancelled_by_the_prompt_alone() {
+        use fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn { status: Some(Status::Joining), ..FakeConn::default() }));
+        let mut c: Box<dyn Conn> = Box::new(conn.clone());
+        let waiting = Asked(conn.borrow().prompts);
+        assert_eq!(waiting.answer(c.as_ref(), 0.0), None, "no prompt closed yet");
+        assert_eq!(waiting.answer(c.as_ref(), SETTLE + 0.1), Some(Answer::Joined), "an older page: back to the connection's status");
+        conn.borrow_mut().status = Some(Status::Connected);
+        assert_eq!(waiting.answer(c.as_ref(), 0.0), None, "another table's progress is no answer");
+        let cancelled = Asked::new(c.as_mut(), true);
+        assert_eq!(cancelled.answer(c.as_ref(), 0.0), Some(Answer::Cancelled));
+        assert_eq!(conn.borrow().status, Some(Status::Connected), "asking and cancelling leave what was going on alone");
+        assert!(!conn.borrow().left);
+        conn.borrow_mut().code = Some("nope".into());
+        let invalid = Asked::new(c.as_mut(), true);
+        assert_eq!(invalid.answer(c.as_ref(), 0.0), Some(Answer::Invalid));
+        assert_eq!((conn.borrow().status, conn.borrow().error.as_str()), (Some(Status::Connected), ""), "a bad code touches no one's connection");
+        conn.borrow_mut().code = Some("ABCDEFGH".into());
+        let answered = Asked::new(c.as_mut(), true);
+        assert_eq!(answered.answer(c.as_ref(), 0.0), Some(Answer::Joined));
+    }
 
     #[test]
     fn a_state_message_reads_into_a_view() {

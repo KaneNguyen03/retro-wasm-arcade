@@ -54,6 +54,8 @@ pub(super) struct Online {
     again_at: Option<f32>,
     setup_sent: bool,
     landed: bool,
+    asked: Option<tables::Asked>,
+    from_picker: bool,
 }
 
 thread_local! {
@@ -194,12 +196,18 @@ impl Online {
             again_at: None,
             setup_sent: false,
             landed: false,
+            asked: None,
+            from_picker: false,
             chat: crate::chat::Chat::default(),
         }
     }
 
     pub(super) fn drop_table(&mut self) {
         self.conn.leave();
+    }
+
+    pub(super) fn asking(&self) -> bool {
+        self.asked.is_some()
     }
 
     fn ready(&self, v: &TableView) -> bool {
@@ -372,12 +380,40 @@ fn rules_after_tap(r: Rules, i: usize) -> Rules {
 }
 
 impl TienLen {
-    /// Opens the online lobby (from the room picker).
-    pub(super) fn enter_online(&mut self) {
-        self.online = Some(Online::new(Box::new(JsConn), self.room));
+    /// Opens the online lobby (from the room picker), asking for a room's
+    /// code at once when `code`.
+    pub(super) fn enter_online(&mut self, code: bool) {
+        self.enter_online_with(Box::new(JsConn), code);
+    }
+
+    fn enter_online_with(&mut self, conn: Box<dyn Conn>, code: bool) {
+        let mut o = Online::new(conn, self.room);
+        if code {
+            o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
+            o.screen = Screen::Joining;
+            o.from_picker = true;
+        }
+        self.online = Some(o);
         self.phase = Phase::Rooms;
         self.phase_age = 0.0;
         sound::play(Sfx::Select);
+    }
+
+    fn online_back(&mut self, leave: bool) {
+        let Some(o) = self.online.as_mut() else { return };
+        o.asked = None;
+        if leave {
+            o.conn.leave();
+            sound::play(Sfx::Back);
+        }
+        if o.from_picker {
+            self.online = None;
+            self.phase = Phase::Rooms;
+            self.phase_age = 0.0;
+        } else {
+            o.screen = Screen::Lobby;
+            o.view = None;
+        }
     }
 
     /// At the game's start: an online table to open, if the page asked for one.
@@ -698,7 +734,9 @@ impl TienLen {
     }
 
     pub(super) fn online_update(&mut self, dt: f32, input: &Input) {
-        self.online_receive();
+        if self.online.as_ref().is_some_and(|o| o.asked.is_none()) {
+            self.online_receive();
+        }
         let portrait = self.portrait;
         let l = lay(portrait);
         let Some(o) = self.online.as_mut() else { return };
@@ -714,7 +752,16 @@ impl TienLen {
             o.rules_sent = None;
             o.auto_sent = None;
         }
-        if matches!(o.screen, Screen::Joining | Screen::Table) && status == CStatus::Failed {
+        match o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref(), o.age)) {
+            Some(tables::Answer::Joined) => o.asked = None,
+            Some(tables::Answer::Cancelled) => {
+                self.online_back(false);
+                return;
+            }
+            Some(tables::Answer::Invalid) => o.screen = Screen::Error("unknown_room".into()),
+            None => {}
+        }
+        if o.asked.is_none() && matches!(o.screen, Screen::Joining | Screen::Table) && status == CStatus::Failed {
             o.screen = Screen::Error(o.conn.error());
         }
         let tap = input.pointer_pressed.then_some(input.pointer);
@@ -738,7 +785,7 @@ impl TienLen {
                     o.join(Join::Create, room);
                     sound::play(Sfx::Select);
                 } else if hit(l.code) {
-                    o.conn.enter_code(false);
+                    o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
                     o.screen = Screen::Joining;
                     o.age = 0.0;
                 } else if hit(l.back) {
@@ -750,20 +797,17 @@ impl TienLen {
             }
             Screen::Joining => {
                 // After ENTER CODE, a cancelled prompt leaves nothing going on.
-                if matches!(status, CStatus::Idle | CStatus::Left) && o.age > 0.5 {
-                    o.screen = Screen::Lobby;
+                if o.asked.is_none() && tables::came_to_nothing(o.conn.as_ref(), o.age) {
+                    self.online_back(false);
                 } else if hit(l.back) {
-                    o.conn.leave();
-                    o.screen = Screen::Lobby;
-                    sound::play(Sfx::Back);
+                    let ours = o.asked.is_none();
+                    self.online_back(ours);
                 }
             }
             Screen::Error(_) => {
                 if hit(l.back) || input.action_pressed {
-                    o.conn.leave();
-                    o.screen = Screen::Lobby;
-                    o.view = None;
-                    sound::play(Sfx::Back);
+                    let ours = o.asked.is_none();
+                    self.online_back(ours);
                 }
             }
             Screen::Table => self.online_table_input(dt, input, &l),
@@ -958,6 +1002,9 @@ impl TienLen {
             o.screen = Screen::Lobby;
             o.view = None;
             o.shown = None;
+            if o.from_picker {
+                self.online = None;
+            }
         }
         self.online_reset_hand();
         self.phase = Phase::Rooms;
@@ -1254,7 +1301,6 @@ impl TienLen {
                 Note::NothingBeats => S::TlNothingBeats,
                 Note::KeepCards => S::TlKeepCards,
                 Note::PlayedForYou => S::TlPlayedForYou,
-                Note::OnlineSoon => S::TlOnlineSoonNote,
                 Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
                 Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
                 Note::Refused(Refusal::MustInclude(_)) => S::TlStartLow,
@@ -1374,6 +1420,11 @@ impl TienLen {
     }
 
     /// Baseline of the line the current online screen writes its status on.
+    pub(super) fn online_back_target(&self) -> Option<Rect> {
+        let o = self.online.as_ref()?;
+        matches!(o.screen, Screen::Joining | Screen::Error(_)).then(|| lay(self.portrait).back)
+    }
+
     pub(super) fn online_status_y(&self) -> f32 {
         let waiting = |o: &Online| o.view.as_ref().is_some_and(|v| v.phase == TPhase::Waiting);
         match self.online.as_ref() {
@@ -1639,6 +1690,67 @@ mod tests {
 
     pub(super) fn set(s: &str) -> CardSet {
         CardSet::parse(s).unwrap()
+    }
+
+    #[test]
+    fn a_cancelled_code_prompt_goes_back_to_the_picker() {
+        let mut g = TienLen::new();
+        g.reset();
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        g.enter_online_with(Box::new(conn.clone()), true);
+        assert!(g.online.is_some(), "the page opens its prompt after this frame");
+        frames(&mut g, 1);
+        assert!(g.online.is_none());
+        assert_eq!(g.phase, Phase::Rooms);
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "startsIn=0\n"));
+        g.enter_online_with(Box::new(conn.clone()), true);
+        frames(&mut g, 1);
+        assert!(g.online.is_none(), "a message left from before is not read while the prompt is open");
+        assert!(!conn.borrow().left);
+        conn.borrow_mut().code = Some("nope".into());
+        g.enter_online_with(Box::new(conn.clone()), true);
+        frames(&mut g, 20);
+        assert_eq!(g.online.as_ref().map(|o| o.screen.clone()), Some(Screen::Error("unknown_room".into())), "not a room code: the error is shown");
+        let mut out = Vec::new();
+        g.targets(&mut out);
+        assert!(out.iter().any(|t| t.0 == "back"), "its Back is a target");
+        assert_eq!(conn.borrow().error, "", "from the prompt's answer, not the shared connection");
+        assert_eq!(conn.borrow().inbox.len(), 1, "and the queue is not read");
+        g.online_back(false);
+        assert!(g.online.is_none() && !conn.borrow().left);
+        conn.borrow_mut().inbox.clear();
+        conn.borrow_mut().code = Some("ABCDEFGH".into());
+        g.enter_online_with(Box::new(conn.clone()), true);
+        frames(&mut g, 20);
+        assert_eq!(g.online.as_ref().map(|o| o.screen.clone()), Some(Screen::Joining), "answered: joining");
+    }
+
+    #[test]
+    fn a_bad_code_record_is_not_kept_for_another_games_join() {
+        let mut g = TienLen::new();
+        g.reset();
+        let conn = Rc::new(RefCell::new(FakeConn { code: Some("nope".into()), ..FakeConn::default() }));
+        g.enter_online_with(Box::new(conn.clone()), true);
+        frames(&mut g, 2);
+        assert!(g.online.as_ref().is_some_and(|o| o.asking()));
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        conn.borrow_mut().prompts += 4 + 1;
+        g.reset();
+        assert!(g.online.is_none(), "the other game's connection is not taken for this table");
+        assert!(!conn.borrow().left, "nor left");
+    }
+
+    #[test]
+    fn a_table_joined_from_the_picker_goes_back_to_the_picker() {
+        let (mut g, conn) = online_game();
+        g.online.as_mut().unwrap().from_picker = true;
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "startsIn=0\n"));
+        frames(&mut g, 1);
+        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Table);
+        g.online_leave();
+        assert!(conn.borrow().left);
+        assert!(g.online.is_none(), "not the online lobby the player never opened");
+        assert_eq!(g.phase, Phase::Rooms);
     }
 
     #[test]
