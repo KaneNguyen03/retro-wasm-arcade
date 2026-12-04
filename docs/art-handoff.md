@@ -277,7 +277,8 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
 - **Pressed states**: every control sinks or darkens while held and fires
   on release over itself; a drag of more than 10 px cancels it (so
   scrolling over a card does not start the game).
-- **Points** (`src/points.rs`): a run that scores 0 earns 0; otherwise
+- **Points** (the rule is `points_for` in `crates/proto`, the ledger
+  `src/points.rs`): a run that scores 0 earns 0; otherwise
   half the square root of the score (1 to 50), +15 for a win, +5 for a new
   best. The `Ledger` trait is shaped for a server: `submit` a run, read
   `earned(id)` (`Pending`, `Done`, `Failed`), balances are `Option` (shown as

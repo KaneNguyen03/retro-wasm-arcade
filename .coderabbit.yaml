@@ -151,8 +151,8 @@ reviews:
         server/test/fixtures/points.json; the lint step fails when one is out of date.
         Flag: a changed value without the regenerated files in the same PR; a change to points_for without
         the matching change to the pointsFor text in examples/generate.rs; a constant here that only one
-        side uses; a change to a limit (points, chat, practice amounts, room codes) that the PR description
-        does not state.
+        side uses, unless a crate test ties it to a shared value (EXTRA_CHARS, PRACTICE_POKER); a change to
+        a limit (points, chat, practice amounts, room codes) that the PR description does not state.
 
     - path: "server/src/gen/**"
       instructions: |

@@ -220,7 +220,8 @@ load scripts only from our own origin and name only allow-listed hosts
 ## Generated files
 
 `scripts/gen-proto.sh` (the example `generate` of `crates/proto`) writes
-three committed files from the crate:
+three committed files from the crate
+([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)):
 
 - `server/src/gen/proto.ts`: the constants, and `pointsFor`;
 - `web/arcade_proto.js`: the constants as `ARCADE_PROTO`, loaded by
@@ -299,10 +300,10 @@ Structure:
 - **Values still kept equal by hand.** The Google client id is in
   `server/wrangler.toml` and `web/arcade_net.js` (a Rust test in
   `src/online.rs` compares them). `crates/cards-wasm/src/poker.rs` decodes
-  Poker moves with its own numbers (-1, -2, -3, at most 60,000); the
-  server's Poker tests send the generated codes through that wasm, so a
-  difference fails them. `proto::POKER_MAX_CHIPS` repeats
-  `cards::poker::MAX_STACK` (a test in `src/tables.rs` compares them).
+  Poker moves with its own numbers (-1, -2, -3); the server's Poker tests
+  send the generated codes through that wasm, so a difference fails them.
+  `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK` (a test in
+  `src/tables.rs` compares them).
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls

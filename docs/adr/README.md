@@ -18,3 +18,4 @@ the old one, and updates [../architecture.md](../architecture.md),
 | [0004](0004-cloudflare-free-plan-with-budgets.md) | Cloudflare free plan, with write budgets and daily caps | Accepted |
 | [0005](0005-self-hosted-jenkins.md) | Self-hosted Jenkins that polls GitHub and deploys main | Accepted |
 | [0006](0006-coins-are-free-never-bought-or-sold.md) | Coins are earned free, never bought, sold or transferred | Accepted |
+| [0007](0007-rust-core-thin-typescript-shell.md) | A Rust core behind a thin TypeScript shell; shared values in `crates/proto`, generated for the server and the page | Accepted |
