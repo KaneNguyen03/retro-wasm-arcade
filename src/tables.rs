@@ -650,28 +650,31 @@ pub fn harmless_refusal(reason: proto::Refusal) -> bool {
 pub fn error_text(code: &str) -> &'static str {
     use crate::i18n::{tr, S};
     use proto::{CloseCode as C, Refusal as R};
-    tr(match code.parse::<u16>().map(C::from) {
-        Ok(C::Replaced) => S::TlErrReplaced,
-        Ok(C::SignedOut) => S::TlErrSeatLost,
-        Ok(C::Removed) => S::TlErrRemoved,
-        Ok(C::DailyHands) => S::TlErrDailyHands,
-        Ok(C::TablesFull) => S::TlErrTablesFull,
-        Ok(C::TableClosed | C::TooMany | C::TooLarge) => S::TlErrClosed,
-        Ok(C::NoTable | C::Unknown(_)) => S::TlErrOther,
-        Err(_) => match R::from(code) {
-            R::UnknownRoom | R::NotFound => S::TlErrUnknownRoom,
-            R::TableFull => S::TlErrFull,
-            R::RateLimited => S::TlErrBusy,
-            R::NotSeated | R::KeyRevoked | R::Unknown("seat_lost") => S::TlErrSeatLost,
-            R::Removed => S::TlErrRemoved,
-            R::WrongGame => S::TlErrWrongGame,
-            R::TooManyTables => S::TlErrTooManyTables,
-            R::TooManyRooms => S::TlErrTooManyRooms,
-            R::DailyHands => S::TlErrDailyHands,
-            R::TablesFull => S::TlErrTablesFull,
-            R::Unknown("unreachable" | "no_server") => S::TlErrUnreachable,
-            R::Unknown("no_name") => S::TlErrNoName,
-            _ => S::TlErrOther,
+    tr(match code {
+        "unreachable" | "no_server" => S::TlErrUnreachable,
+        "seat_lost" => S::TlErrSeatLost,
+        "no_name" => S::TlErrNoName,
+        _ => match code.parse::<u16>().map(C::from) {
+            Ok(C::Replaced) => S::TlErrReplaced,
+            Ok(C::SignedOut) => S::TlErrSeatLost,
+            Ok(C::Removed) => S::TlErrRemoved,
+            Ok(C::DailyHands) => S::TlErrDailyHands,
+            Ok(C::TablesFull) => S::TlErrTablesFull,
+            Ok(C::TableClosed | C::TooMany | C::TooLarge) => S::TlErrClosed,
+            Ok(C::NoTable | C::Unknown(_)) => S::TlErrOther,
+            Err(_) => match R::from(code) {
+                R::UnknownRoom | R::NotFound => S::TlErrUnknownRoom,
+                R::TableFull => S::TlErrFull,
+                R::RateLimited => S::TlErrBusy,
+                R::NotSeated | R::KeyRevoked => S::TlErrSeatLost,
+                R::Removed => S::TlErrRemoved,
+                R::WrongGame => S::TlErrWrongGame,
+                R::TooManyTables => S::TlErrTooManyTables,
+                R::TooManyRooms => S::TlErrTooManyRooms,
+                R::DailyHands => S::TlErrDailyHands,
+                R::TablesFull => S::TlErrTablesFull,
+                _ => S::TlErrOther,
+            },
         },
     })
 }
@@ -937,13 +940,15 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
             for (code, s) in codes {
                 assert_eq!(error_text(code), tr(s), "{code:?}");
             }
-            for c in CloseCode::KNOWN {
-                assert!(!error_text(&u16::from(c).to_string()).trim().is_empty(), "{c:?}");
-            }
             for &r in Refusal::KNOWN {
-                assert!(!error_text(r.into()).trim().is_empty(), "{r:?}");
+                let wire: &str = r.into();
+                let s = codes.iter().find(|&&(code, _)| code == wire).map_or(S::TlErrOther, |&(_, s)| s);
+                assert_eq!(error_text(wire), tr(s), "{wire}: a refusal with its own text needs a row above");
             }
         }
         set_lang(Lang::En);
+        for c in CloseCode::KNOWN {
+            assert!(closes.iter().any(|&(code, _)| code == u16::from(c)), "{c:?} needs a row above");
+        }
     }
 }

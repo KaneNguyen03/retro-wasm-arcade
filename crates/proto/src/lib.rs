@@ -184,10 +184,13 @@ impl From<CloseCode> for u16 {
 
 macro_rules! refusals {
     ($($variant:ident = $wire:literal,)*) => {
-        /// Why the server said no: the `reason` of a refused table message
-        /// (the card rules of both games, then the table), or the `error` of
-        /// a refused join (the table, the lobby, the join route). Any other
-        /// text is `Unknown`, as it came.
+        /// Why the server said no: every `reason` of a refused table message
+        /// (the card rules of both games, then the table), and the `error`s
+        /// of a refused join that the client tells apart. The join route's
+        /// other errors (`bad_room`, `bad_json`, `no_code`, ...) and any
+        /// other text are `Unknown`, as they came. `bad_request`,
+        /// `room_exists`, `bad_ticket` and `expected_websocket` never reach
+        /// the page; they stay for the server's side.
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub enum Refusal<'a> {
             $($variant,)*
@@ -375,9 +378,12 @@ mod tests {
     }
 
     #[test]
-    fn close_codes_round_trip_and_unknown_ones_are_kept() {
-        for known in CloseCode::KNOWN {
-            assert_eq!(CloseCode::from(u16::from(known)), known);
+    fn close_codes_keep_their_numbers_and_unknown_ones_are_kept() {
+        use CloseCode::*;
+        let known = [(NoTable, 4000), (Replaced, 4001), (TableClosed, 4002), (SignedOut, 4003), (Removed, 4004), (DailyHands, 4005), (TablesFull, 4006), (TooMany, 4008), (TooLarge, 4009)];
+        assert_eq!(CloseCode::KNOWN.map(|c| (c, u16::from(c))), known);
+        for (code, number) in known {
+            assert_eq!(CloseCode::from(number), code);
         }
         for code in [0, 1000, 1006, 3999, 4007, 4010, 4999, u16::MAX] {
             assert_eq!(CloseCode::from(code), CloseCode::Unknown(code));
@@ -386,11 +392,25 @@ mod tests {
     }
 
     #[test]
-    fn refusals_round_trip_and_unknown_ones_are_kept() {
-        for &known in Refusal::KNOWN {
-            let wire: &str = known.into();
-            assert!(!wire.is_empty() && wire.bytes().all(|b| b == b'_' || b.is_ascii_lowercase()), "{wire}");
-            assert_eq!(Refusal::from(wire), known, "{wire}");
+    fn refusals_keep_their_wire_text_and_unknown_ones_are_kept() {
+        use Refusal::*;
+        let known = [
+            (HandOver, "hand_over"), (NotYourTurn, "not_your_turn"), (NotInHand, "not_in_hand"), (NotACombination, "not_a_combination"),
+            (MustIncludeLowest, "must_include_lowest"), (DoesNotBeat, "does_not_beat"), (CannotPassLead, "cannot_pass_lead"),
+            (NoFinishOnTwos, "no_finish_on_twos"), (NoTable, "no_table"), (BadInput, "bad_input"), (CannotCheck, "cannot_check"),
+            (NothingToCall, "nothing_to_call"), (BadRaise, "bad_raise"), (RaiseNotOpen, "raise_not_open"), (Refused, "refused"),
+            (Already, "already"), (Busy, "busy"), (NotPlaying, "not_playing"), (Stale, "stale"), (NotHost, "not_host"), (NotNow, "not_now"),
+            (TooFew, "too_few"), (BadSeat, "bad_seat"), (BadReaction, "bad_reaction"), (TooSoon, "too_soon"),
+            (ChatPrivateOnly, "chat_private_only"), (ChatOff, "chat_off"), (NotSeated, "not_seated"), (Empty, "empty"), (TooLong, "too_long"),
+            (FunOff, "fun_off"), (TableFull, "table_full"), (TooManyTables, "too_many_tables"), (TooManyRooms, "too_many_rooms"),
+            (NotFound, "not_found"), (BadRequest, "bad_request"), (UnknownRoom, "unknown_room"), (RoomExists, "room_exists"),
+            (WrongGame, "wrong_game"), (Removed, "removed"), (BadTicket, "bad_ticket"), (KeyRevoked, "key_revoked"),
+            (ExpectedWebsocket, "expected_websocket"), (RateLimited, "rate_limited"), (DailyHands, "daily_hands"), (TablesFull, "tables_full"),
+        ];
+        let listed: Vec<(Refusal, &str)> = Refusal::KNOWN.iter().map(|&r| (r, r.into())).collect();
+        assert_eq!(listed, known);
+        for (refusal, wire) in known {
+            assert_eq!(Refusal::from(wire), refusal, "{wire}");
         }
         for wire in ["", "4001", "Busy", "busy ", "no_name", "unreachable"] {
             assert_eq!(Refusal::from(wire), Refusal::Unknown(wire));
