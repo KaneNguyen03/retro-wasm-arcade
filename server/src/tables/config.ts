@@ -151,10 +151,12 @@ export const TABLE_LIMITS = {
    *  room for its rows under this, and a join for a deal of one player.
    *  A hand of one player costs about 7 rows, six people at six addresses
    *  about 17. Deals stop here; the hands still in play and the bills
-   *  still come (a few rows a hand, about 3,000 at most, and past
-   *  `writesAllTablesDay` one a table event, at most 10,000), so at worst
-   *  about 38,000. With the PoC's tables at their 2,000
-   *  (TABLE_D1_ROWS_DAY), that leaves about 60,000 of D1's 100,000 for
+   *  still come: a few rows a hand (typically about 3,000; more when many
+   *  hands over `writesPerHand` are in play, a charge row per key each),
+   *  a bill every `writesBilledEvery` writes up to `writesAllTablesDay`
+   *  (about 2,000), and past it one a table event (at most 10,000). So at
+   *  worst about 40,000. With the PoC's tables at their 2,000
+   *  (TABLE_D1_ROWS_DAY), that leaves about 58,000 of D1's 100,000 for
    *  runs (about 12 each, their rate counters included), new accounts
    *  (5 each) and the one rate-limit row of each table join. Stake holds
    *  and settlements (TABLE_STAKES, off) are not in it. */
@@ -185,10 +187,25 @@ export function dealRows(keys: number): number {
   return keys + 2;
 }
 
-/** The D1 rows budget at all tables: `value` (the Worker's TABLE_D1_ROWS_DAY) when it is a positive whole number, otherwise TABLE_LIMITS.d1RowsAllTablesDay. */
-export function d1RowsBudget(value: string | undefined): number {
-  const n = Number(value);
-  return value && Number.isInteger(n) && n > 0 ? n : TABLE_LIMITS.d1RowsAllTablesDay;
+/**
+ * One deployment's budgets at all tables, from its TABLE_WRITES_DAY,
+ * TABLE_WRITES_STOP_DAY and TABLE_D1_ROWS_DAY vars (the PoC sets them
+ * small: its quota is the account's). A var left out gives production's
+ * limit; one set to anything but a positive whole number gives 0, so a
+ * typo stops the tables rather than lift their budget; none goes above
+ * production's limit.
+ */
+export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STOP_DAY?: string; TABLE_D1_ROWS_DAY?: string }): { writes: number; stop: number; d1Rows: number } {
+  return {
+    writes: budget(vars.TABLE_WRITES_DAY, TABLE_LIMITS.writesAllTablesDay),
+    stop: budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay),
+    d1Rows: budget(vars.TABLE_D1_ROWS_DAY, TABLE_LIMITS.d1RowsAllTablesDay),
+  };
+}
+
+function budget(value: string | undefined, production: number): number {
+  if (value === undefined) return production;
+  return /^[1-9][0-9]*$/.test(value) ? Math.min(Number(value), production) : 0;
 }
 
 /**

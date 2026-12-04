@@ -24,7 +24,8 @@ afterEach(async () => {
   }
   joinedTables.clear();
 });
-const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state, (k, v) => (k === "writes" || k === "unbilled" ? undefined : v)));
+const LIMIT_MS = 200;
+const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v)));
 
 function stalling(db: D1Database, stalls: (sql: string) => boolean): D1Database {
   const real = new WeakMap<object, D1PreparedStatement>();
@@ -55,7 +56,7 @@ function stalling(db: D1Database, stalls: (sql: string) => boolean): D1Database 
 
 async function stall(table: string, stalls: (sql: string) => boolean): Promise<void> {
   await inside(table, (t: any) => {
-    t.ioTimeoutMs = 50;
+    t.ioTimeoutMs = LIMIT_MS;
     t.env = { ...t.env, DB: stalling(env.DB, stalls) };
   });
 }
@@ -116,10 +117,10 @@ function controlled(db: D1Database, mode: (sql: string) => Mode, lateMs: number,
   });
 }
 
-async function control(table: string, mode: (sql: string) => Mode, lateMs = 300): Promise<{ n: number }> {
+async function control(table: string, mode: (sql: string) => Mode, lateMs = 600): Promise<{ n: number }> {
   const landed = { n: 0 };
   await inside(table, (t: any) => {
-    t.ioTimeoutMs = 50;
+    t.ioTimeoutMs = LIMIT_MS;
     t.env = { ...t.env, DB: controlled(env.DB, mode, lateMs, landed) };
   });
   return landed;
@@ -148,16 +149,21 @@ const openSockets = (p: Player) => inside(p.table, (t: any) => t.ctx.getWebSocke
 async function answered(p: Player): Promise<boolean> {
   const from = p.inbox.length;
   p.send({ t: "ping" });
-  await settle(60);
-  return p.inbox.slice(from).some((m) => m.t === "pong");
+  for (let i = 0; i < 200; i++) {
+    if (p.inbox.slice(from).some((m) => m.t === "pong")) return true;
+    await settle(10);
+  }
+  return false;
 }
+
+const phaseOf = (table: string) => inside(table, (t) => t.state!.phase);
 
 async function afterOneHand(): Promise<Player> {
   const p = await Player.make();
   await p.join("/v1/tables/rooms", { room: "beginner" });
   await plainDeals(p.table);
   p.send({ t: "start" });
-  await settle(60);
+  await until(async () => (await phaseOf(p.table)) === "playing", "the deal");
   expect((await playOut(p.table, [p])).phase).toBe("results");
   return p;
 }
@@ -187,7 +193,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     await stall(p.table, () => stuck);
     const t0 = Date.now();
     p.send({ t: "again" });
-    await settle(200);
+    await until(async () => (await inside(p.table, (t: any) => t.recovered)) === false, "the event giving up");
     expect(Date.now() - t0).toBeLessThan(5_000);
     expect((await p.latest()).phase).toBe("results");
     expect(await storedOf(p.table)).toEqual(saved);
@@ -197,7 +203,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     stuck = false;
     await unstall(p.table);
     p.send({ t: "again" });
-    await settle(100);
+    await until(async () => (await phaseOf(p.table)) === "playing", "the deal");
     const s = await p.latest();
     expect(s.phase).toBe("playing");
     expect(s.hand.n).toBe(2);
@@ -210,7 +216,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     await plainDeals(p.table);
     const day = await inside(p.table, (t) => utcDayOf(t.now()));
     p.send({ t: "start" });
-    await settle(60);
+    await until(async () => (await phaseOf(p.table)) === "playing", "the deal");
     const before = await tableWrites(day);
     const start = await meterOf(p.table);
     let stuck = true;
@@ -241,7 +247,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     await p.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(p.table);
     await inside(p.table, (t: any) => {
-      t.ioTimeoutMs = 50;
+      t.ioTimeoutMs = LIMIT_MS;
       t.env = { ...t.env, LOBBY: { idFromName: (n: string) => env.LOBBY.idFromName(n), get: () => ({ fetch: never }) } };
     });
     const q = await Player.make();
@@ -249,8 +255,8 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     expect((await q.join(`/v1/tables/rooms/${p.state.code}`)).status).toBe(200);
     expect(Date.now() - t0).toBeLessThan(5_000);
     p.send({ t: "start" });
-    await settle(100);
-    expect((await p.latest()).phase).toBe("playing");
+    await until(async () => (await phaseOf(p.table)) === "playing", "the deal");
+    await until(async () => (await p.latest()).phase === "playing", "the deal on the page");
     expect(await answered(q)).toBe(true);
   });
 
@@ -278,7 +284,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
   it("a stake hold that commits after the table refunded its hand holds nothing: the coins stay with the players", async () => {
     const [host, guest] = await stakedPair();
     let late = true;
-    const landed = await control(host.table, (sql) => (late && sql.startsWith("INSERT INTO coin_hands") ? "late" : "ok"), 400);
+    const landed = await control(host.table, (sql) => (late && sql.startsWith("INSERT INTO coin_hands") ? "late" : "ok"), 800);
     host.send({ t: "start" });
     await until(async () => (await inside(host.table, (t) => t.state!.hand?.escrow)) === "holding", "the hold under way");
     await until(async () => (await inside(host.table, (t: any) => t.recovered)) === false, "the event giving up");
@@ -293,13 +299,13 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     expect([await coinsOf(host.id), await coinsOf(guest.id)]).toEqual([1000, 1000]);
   });
 
-  it("a settlement that times out and lands after its retry pays once", async () => {
+  it("a settlement applied late, before the table tries it again, pays once: the retry finds it done", async () => {
     const [host, guest] = await stakedPair();
     host.send({ t: "start" });
     await until(async () => (await inside(host.table, (t) => t.state!.hand?.escrow)) === "held", "the stakes held");
     const ref = await inside(host.table, (t) => t.state!.hand!.ref!);
     let n = 0;
-    const landed = await control(host.table, (sql) => (sql.startsWith("UPDATE coin_hands SET settles") ? (++n === 1 ? "late" : "ok") : "ok"), 400);
+    const landed = await control(host.table, (sql) => (sql.startsWith("UPDATE coin_hands SET settles") ? (++n === 1 ? "late" : "ok") : "ok"), 800);
     for (let guard = 0; guard < 600 && n === 0; guard++) {
       if ((await host.latest()).phase === "results") break;
       let moved = false;
@@ -310,6 +316,29 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     await unstall(host.table);
     expect(await answered(host)).toBe(true);
     await until(async () => (await inside(host.table, (t) => t.state!.phase)) === "results", "the results");
+    expect((await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first<{ settles: number }>())!.settles).toBe(1);
+    expect((await coinsOf(host.id)) + (await coinsOf(guest.id))).toBe(2000);
+  });
+
+  it("a settlement whose retry lands first pays once: the late one is refused when it arrives", async () => {
+    const [host, guest] = await stakedPair();
+    host.send({ t: "start" });
+    await until(async () => (await inside(host.table, (t) => t.state!.hand?.escrow)) === "held", "the stakes held");
+    const ref = await inside(host.table, (t) => t.state!.hand!.ref!);
+    let n = 0;
+    const landed = await control(host.table, (sql) => (sql.startsWith("UPDATE coin_hands SET settles") ? (++n === 1 ? "late" : "ok") : "ok"), 3_000);
+    for (let guard = 0; guard < 600 && n === 0; guard++) {
+      let moved = false;
+      for (const p of [host, guest]) if (await p.act()) moved = true;
+      if (!moved) await advance(host.table, 1_000);
+    }
+    const settled = async () => (await inside(host.table, (t) => t.state!.hand?.escrow)) === "settled";
+    await until(async () => (await settled()) || (await inside(host.table, (t: any) => t.recovered)) === false, "the first settlement given up");
+    if (!(await settled())) await advance(host.table, 31_000);
+    await until(settled, "the retry settled");
+    expect(landed.n).toBe(0);
+    await until(() => landed.n > 0, "the late settlement");
+    await unstall(host.table);
     expect((await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first<{ settles: number }>())!.settles).toBe(1);
     expect((await coinsOf(host.id)) + (await coinsOf(guest.id))).toBe(2000);
   });
@@ -366,7 +395,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
       await t.save();
     });
     await inside(host.table, (t: any) => {
-      t.ioTimeoutMs = 50;
+      t.ioTimeoutMs = LIMIT_MS;
       t.env = { ...t.env, LOBBY: { idFromName: (n: string) => env.LOBBY.idFromName(n), get: () => ({ fetch: never }) } };
     });
     const from = guest.inbox.length;

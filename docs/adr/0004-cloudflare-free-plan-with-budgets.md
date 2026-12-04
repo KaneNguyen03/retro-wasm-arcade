@@ -33,8 +33,8 @@ ends every hand at a table that bills, sends its players away and refuses
 comebacks for the rest of the UTC day, leaving 10,000 rows for the lobby and
 for writes not yet billed. Deals stop when the tables' D1 rows reach 25,000
 a day; with the hands still in play and the bills that follow, the tables
-write about 38,000 at worst, the PoC's tables 2,000, so runs and accounts
-keep about 60,000.
+write about 40,000 at worst, the PoC's tables 2,000 (with their own small
+lines for storage writes too), so runs and accounts keep about 58,000.
 Amended 2026-12-03 (PR #41): before, the total was 1,100 hands on the
 Vietnam day, sized at 80 writes a hand.
 Amended 2026-12-05 (PR #51): the stop is kept in each table's state and

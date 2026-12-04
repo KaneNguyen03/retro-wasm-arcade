@@ -8,7 +8,7 @@ import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } f
 import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
 import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
-import { d1RowsBudget, dealRows, gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS } from "./tables/config";
+import { dealRows, gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS, tableBudgets } from "./tables/config";
 import type { AdmitRequest } from "./tables/table";
 
 // The Durable Objects of the online tables (docs/online-tables.md).
@@ -31,8 +31,12 @@ export interface Env {
   TABLE_STAKES?: string;
   /** Where a private room's share link opens, up to the code (default: the live arcade's "?room="). */
   SHARE_BASE?: string;
-  /** The D1 rows tables may write in a UTC day, when not TABLE_LIMITS.d1RowsAllTablesDay (a small budget for the PoC, whose database shares the account's quota). */
+  /** The D1 rows tables may write in a UTC day, when not TABLE_LIMITS.d1RowsAllTablesDay (a small budget for the PoC, whose database shares the account's quota; see tableBudgets). */
   TABLE_D1_ROWS_DAY?: string;
+  /** The storage writes at all tables past which deals and joins stop, when not TABLE_LIMITS.writesAllTablesDay (see tableBudgets). */
+  TABLE_WRITES_DAY?: string;
+  /** The hard stop, when not TABLE_LIMITS.writesStopDay (see tableBudgets). */
+  TABLE_WRITES_STOP_DAY?: string;
 }
 
 /** What `handle` may be given instead of the real thing, in tests. */
@@ -826,7 +830,8 @@ async function dailyCap(env: Env, account: string, ipKey: string, now: number): 
   const hands = counts.results as { account_id: string; hands: number }[];
   const day = (all.results as { writes: number; d1_rows: number }[])[0] ?? { writes: 0, d1_rows: 0 };
   const held = (open.results as { holds: number }[])[0]?.holds ?? 0;
-  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > TABLE_LIMITS.writesAllTablesDay || day.d1_rows + dealRows(2) > d1RowsBudget(env.TABLE_D1_ROWS_DAY)) {
+  const budgets = tableBudgets(env);
+  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > budgets.writes || day.d1_rows + dealRows(2) > budgets.d1Rows) {
     return tablesFull();
   }
   if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
@@ -841,7 +846,7 @@ function tablesFull(): HttpError {
 
 async function tablesStopped(env: Env, now: number): Promise<boolean> {
   const row = await env.DB.prepare("SELECT writes FROM table_writes WHERE day = ?").bind(utcDayOf(now)).first<{ writes: number }>();
-  return (row?.writes ?? 0) >= TABLE_LIMITS.writesStopDay;
+  return (row?.writes ?? 0) >= tableBudgets(env).stop;
 }
 
 /** Asks a table to seat (or re-seat) the account; the answer carries a one-use socket ticket. */
