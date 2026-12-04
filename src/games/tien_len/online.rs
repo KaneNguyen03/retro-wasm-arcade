@@ -160,7 +160,7 @@ impl Online {
         use std::hash::Hash;
         std::mem::discriminant(&self.screen).hash(h);
         if let Some(v) = &self.view {
-            (v.phase as u8, v.you, v.result.as_ref().map(|r| r.n), v.hand.as_ref().map(|x| (x.n, x.turn))).hash(h);
+            (v.phase as u8, v.you, v.result.as_ref().map(|r| r.n), v.hand.as_ref().map(|x| (x.n, x.ply, x.turn))).hash(h);
             for s in &v.seats {
                 (s.kind as u8, &s.name).hash(h);
             }

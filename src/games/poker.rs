@@ -1715,7 +1715,8 @@ impl ArcadeGame for Poker {
         let ctx = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (self.screen as u8, self.hand_no, self.ready(), self.view.as_ref().map(|v| (v.turn, v.over))).hash(&mut h);
+            let online = self.net.as_ref().map(|n| (n.n, n.ply));
+            (self.screen as u8, self.hand_no, online, self.ready(), self.view.as_ref().map(|v| (v.turn, v.over))).hash(&mut h);
             h.finish()
         };
         self.taps.guard(ctx);
