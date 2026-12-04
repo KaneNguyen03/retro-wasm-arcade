@@ -106,7 +106,6 @@ const LIFT: f32 = 0.26;
 
 // --- Palette ---------------------------------------------------------------
 
-/// The card rooms' one accent.
 const RAIL: Color = crate::theme::ACCENT;
 const FACE_TOP: Color = hex(0x1d2554);
 const GOLD: Color = crate::theme::GOLD;
@@ -135,7 +134,6 @@ fn mix_f(a: f32, b: f32, t: f32) -> f32 {
 // sizes, scaled, so the font atlas stays small.
 use table_ui::{put as put_center, put_moving, width};
 
-/// Centred, with a soft shadow under it.
 fn put_pop(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     put_center(s, cx, y + 1.0, size, alpha(INK, color.a * 0.35));
     put_center(s, cx, y, size, color);
@@ -1063,16 +1061,11 @@ impl TienLen {
 // Drawing: cards, robots, the table
 // ---------------------------------------------------------------------------
 
-fn felt_rect(portrait: bool) -> Rect {
-    if portrait {
-        Rect::new(8.0, 24.0, PORT.x - 16.0, 532.0)
-    } else {
-        Rect::new(70.0, 8.0, 860.0, 428.0)
-    }
-}
+const FELT_PORT: Rect = Rect::new(8.0, 24.0, PORT.x - 16.0, 532.0);
+const FELT_LAND: Rect = Rect::new(70.0, 8.0, 860.0, 428.0);
 
 fn draw_felt(portrait: bool) {
-    table::felt(felt_rect(portrait), portrait, deck::pal());
+    table::felt(if portrait { FELT_PORT } else { FELT_LAND }, portrait, deck::pal());
 }
 
 /// A finishing medal: gold, silver, bronze, or a plain disc for 4th.
@@ -1421,6 +1414,16 @@ impl TienLen {
         }
     }
 
+    fn press_context(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.phase as u8, self.table.turn, self.table.is_over()).hash(&mut h);
+        if let Some(o) = &self.online {
+            o.context(&mut h);
+        }
+        h.finish()
+    }
+
     fn button(&self, r: Rect, label: &str, kind: Kind, enabled: bool) {
         kit::button(r, label, kind, enabled, self.taps.depth(r), kit::field_k());
     }
@@ -1657,6 +1660,7 @@ impl ArcadeGame for TienLen {
 
     fn update(&mut self, dt: f32, input: &Input) {
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
+        self.taps.guard(self.press_context());
         // Fast-forward: the bots' hand runs on at several times the pace.
         let dt = if self.fast && self.online.is_none() { dt * FAST } else { dt };
         self.clock += dt;

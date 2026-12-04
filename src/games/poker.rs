@@ -1221,13 +1221,8 @@ fn setup_hint_y(portrait: bool) -> f32 {
     }
 }
 
-fn felt_rect(portrait: bool) -> Rect {
-    if portrait {
-        Rect::new(8.0, 72.0, PORT.x - 16.0, 512.0)
-    } else {
-        Rect::new(60.0, 60.0, 820.0, 352.0)
-    }
-}
+const FELT_PORT: Rect = Rect::new(8.0, 72.0, PORT.x - 16.0, 512.0);
+const FELT_LAND: Rect = Rect::new(60.0, 60.0, 820.0, 352.0);
 
 /// The felt: centre and radii, per orientation.
 fn table_oval(portrait: bool) -> (Vec2, f32, f32) {
@@ -1717,7 +1712,18 @@ impl ArcadeGame for Poker {
             self.taps.cancel();
             return;
         }
-        if let Some(b) = self.buttons().into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
+        let ctx = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (self.screen as u8, self.hand_no, self.ready(), self.view.as_ref().map(|v| (v.turn, v.over))).hash(&mut h);
+            h.finish()
+        };
+        self.taps.guard(ctx);
+        let buttons = self.buttons();
+        if input.pointer_pressed && !buttons.iter().any(|b| b.enabled && b.rect.contains(input.pointer)) {
+            self.taps.cancel();
+        }
+        if let Some(b) = buttons.into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
             self.click(b.action);
         }
         if input.action_pressed {
@@ -1769,7 +1775,7 @@ impl ArcadeGame for Poker {
         if self.screen != Screen::Table {
             return self.draw_entry();
         }
-        table::felt(felt_rect(self.portrait), self.portrait, deck::pal());
+        table::felt(if self.portrait { FELT_PORT } else { FELT_LAND }, self.portrait, deck::pal());
         self.draw_table(sz);
         if let Some(n) = &self.net {
             let status = match n.conn.status() {
@@ -2174,6 +2180,39 @@ mod tests {
         }
         assert!(g.raise <= g.view.as_ref().unwrap().max_raise);
     }
+    #[test]
+    fn a_press_held_on_a_grey_button_until_the_turn_comes_does_nothing() {
+        let mut g = Poker::new();
+        g.layout(true);
+        g.click(Action::Easy);
+        for _ in 0..3000 {
+            if g.view.as_ref().is_some_and(|v| !v.over) && !g.ready() && g.clock - g.hole_at > g.deal_time() {
+                break;
+            }
+            if g.ready() {
+                g.click(Action::Call);
+            }
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        assert!(!g.ready(), "a bot's turn");
+        let b = g.buttons().into_iter().find(|b| b.action == Action::Raise).expect("raise");
+        assert!(!b.enabled);
+        let at = b.rect.center();
+        let hold = |pressed| Input { pointer: at, pointer_pressed: pressed, pointer_down: true, ..Default::default() };
+        g.update(1.0 / 30.0, &hold(true));
+        for _ in 0..3000 {
+            if g.ready() {
+                break;
+            }
+            g.update(1.0 / 30.0, &hold(false));
+        }
+        assert!(g.ready(), "the player's turn came");
+        let moves = g.moves;
+        g.update(1.0 / 30.0, &Input { pointer: at, ..Default::default() });
+        assert_eq!(g.moves, moves, "the release made no move");
+        assert!(g.ready());
+    }
+
     #[test]
     fn hands_finish_and_score_with_both_endings() {
         let mut won = false;

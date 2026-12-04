@@ -31,7 +31,9 @@ pub struct Press {
     at: Vec2,
     up: Option<(Vec2, Vec2)>,
     fired: bool,
+    fresh: bool,
     age: f32,
+    ctx: u64,
 }
 
 impl Press {
@@ -39,6 +41,7 @@ impl Press {
     pub fn feed(&mut self, dt: f32, pointer: Vec2, pressed: bool, down: bool) {
         self.age += dt;
         self.fired = false;
+        self.fresh = pressed;
         self.at = pointer;
         if pressed {
             self.from = Some(pointer);
@@ -57,6 +60,17 @@ impl Press {
     pub fn cancel(&mut self) {
         self.from = None;
         self.fired = false;
+    }
+
+    /// Forgets a press that went down before `ctx` (what the buttons stand
+    /// for: the screen, whose turn it is, who sits where) changed, so a
+    /// press held across a change never acts on the new state. A press that
+    /// goes down this frame takes `ctx` as its own.
+    pub fn guard(&mut self, ctx: u64) {
+        if ctx != self.ctx && !self.fresh {
+            self.cancel();
+        }
+        self.ctx = ctx;
     }
 
     /// True on the frame a press that went down in `r` is let go in `r`.
@@ -186,5 +200,21 @@ mod tests {
         p.cancel();
         p.feed(0.016, vec2(10.0, 10.0), false, false);
         assert!(!p.tapped(b));
+    }
+
+    #[test]
+    fn a_press_held_across_a_change_does_not_fire() {
+        let b = Rect::new(0.0, 0.0, 100.0, 50.0);
+        let mut p = Press::default();
+        p.feed(0.016, vec2(10.0, 10.0), true, true);
+        p.guard(1);
+        p.feed(0.016, vec2(10.0, 10.0), false, false);
+        p.guard(1);
+        assert!(p.tapped(b), "the same context, from the first frame");
+        p.feed(0.016, vec2(10.0, 10.0), true, true);
+        p.guard(1);
+        p.feed(0.016, vec2(10.0, 10.0), false, false);
+        p.guard(2);
+        assert!(!p.tapped(b), "the turn changed under the finger");
     }
 }

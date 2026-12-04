@@ -156,6 +156,17 @@ fn lay(portrait: bool) -> Lay {
 }
 
 impl Online {
+    pub(super) fn context(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        std::mem::discriminant(&self.screen).hash(h);
+        if let Some(v) = &self.view {
+            (v.phase as u8, v.you, v.result.as_ref().map(|r| r.n), v.hand.as_ref().map(|x| (x.n, x.turn))).hash(h);
+            for s in &v.seats {
+                (s.kind as u8, &s.name).hash(h);
+            }
+        }
+    }
+
     pub(super) fn new(conn: Box<dyn Conn>, pick: usize) -> Online {
         Online {
             conn,
@@ -717,6 +728,7 @@ impl TienLen {
         if self.online.as_ref().is_some_and(|o| o.asked.is_none()) {
             self.online_receive();
         }
+        self.taps.guard(self.press_context());
         let portrait = self.portrait;
         let l = lay(portrait);
         let Some(o) = self.online.as_mut() else { return };
@@ -2201,6 +2213,29 @@ mod tests {
         tap(&mut g, rows[0].center());
         assert_eq!(conn.borrow().sent.len(), before);
         assert_eq!(g.online.as_ref().unwrap().rules_sent, None);
+    }
+
+    #[test]
+    fn a_press_held_from_the_results_into_the_next_hand_neither_leaves_nor_passes() {
+        let (mut g, conn) = online_game();
+        let results = "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nrules=23\n";
+        conn.borrow_mut().inbox.push(state(0, "results", None, results));
+        frames(&mut g, 2);
+        let at = g.geo().pass.center();
+        let hold = |g: &mut TienLen, pressed| g.update(1.0 / 30.0, &Input { pointer: at, pointer_pressed: pressed, pointer_down: true, ..Input::default() });
+        hold(&mut g, true);
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((2, 5, 0, set("4h 5d"), Some((set("3s"), 1)))), ""));
+        for _ in 0..90 {
+            hold(&mut g, false);
+        }
+        assert!(g.your_turn(), "the next hand reached the player's turn");
+        let sent = conn.borrow().sent.len();
+        g.update(1.0 / 30.0, &Input { pointer: at, ..Input::default() });
+        frames(&mut g, 2);
+        assert!(!conn.borrow().left, "the release did not leave");
+        assert_eq!(conn.borrow().sent.len(), sent, "nor pass: {:?}", conn.borrow().sent);
+        tap(&mut g, at);
+        assert_eq!(conn.borrow().sent.len(), sent + 1, "a fresh tap passes");
     }
 
     #[test]
