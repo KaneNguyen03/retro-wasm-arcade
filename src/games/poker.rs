@@ -6,6 +6,8 @@ use crate::{
     card_lobby as lobby,
     common::*,
     i18n::{tr, S},
+    kit::{self, Kind, Press},
+    table,
     tables::{self, Conn, Fields, Join, JsConn},
 };
 use cards::{
@@ -16,10 +18,10 @@ use cards::{
 use macroquad::prelude::*;
 use std::fmt::Write;
 
-const TEAL: Color = hex(0x45e0ce);
+const TEAL: Color = crate::theme::ACCENT;
 const INK: Color = hex(0x071526);
 const PANEL: Color = hex(0x14243e);
-const AMBER: Color = hex(0xffc475);
+const AMBER: Color = crate::theme::GOLD;
 const PORT: Vec2 = Vec2::new(420.0, 760.0);
 const LAND: Vec2 = Vec2::new(940.0, 520.0);
 const NAMES: [&str; 6] = ["", "ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
@@ -153,8 +155,7 @@ pub struct Poker {
     raise: u32,
     score: u32,
     status: Status,
-    armed: Option<Action>,
-    pointer_was_down: bool,
+    taps: Press,
     fx: Fx,
     run: u64,
     seed: u64,
@@ -254,8 +255,7 @@ impl Poker {
             raise: 40,
             score: 0,
             status: Status::Running,
-            armed: None,
-            pointer_was_down: false,
+            taps: Press::default(),
             fx: Fx::default(),
             run: 0,
             seed: 0,
@@ -672,7 +672,7 @@ impl Poker {
         let dealt = self.clock - self.hole_at >= self.deal_time();
         let (c, w) = self.hole();
         let area = Rect::new(c.x - w - 4.0, c.y - w * 0.75, 2.0 * w + 8.0, w * 1.5);
-        if input.pointer_pressed && dealt && self.peek < 1.0 && area.contains(input.pointer) {
+        if input.pointer_pressed && dealt && self.peek < 1.0 && !deck::settings().auto_flip && area.contains(input.pointer) {
             self.peek_drag = Some((input.pointer, self.peek));
         }
         if let Some((from, k0)) = self.peek_drag {
@@ -1221,6 +1221,14 @@ fn setup_hint_y(portrait: bool) -> f32 {
     }
 }
 
+fn felt_rect(portrait: bool) -> Rect {
+    if portrait {
+        Rect::new(8.0, 72.0, PORT.x - 16.0, 512.0)
+    } else {
+        Rect::new(60.0, 60.0, 820.0, 352.0)
+    }
+}
+
 /// The felt: centre and radii, per orientation.
 fn table_oval(portrait: bool) -> (Vec2, f32, f32) {
     if portrait {
@@ -1289,8 +1297,8 @@ impl Poker {
             // Before a hand: a bot and its level.
             let level = self.net.as_ref().and_then(|n| n.levels.get(seat)).filter(|&&l| l >= 0).map(|&l| format!("{} · {}", tr(S::TlBotTag), tables::level_name(l as u8)));
             let tag = match v {
-                Some(_) if delta.is_some_and(|d| d != 0) => Some((stack.as_str(), if delta > Some(0) { TEAL } else { pal::RED })),
-                Some(_) if folded => Some((tr(S::PkFolded), pal::DIM)),
+                Some(_) if delta.is_some_and(|d| d != 0) => Some((stack.as_str(), if delta > Some(0) { deck::pal().pos } else { deck::pal().neg })),
+                Some(_) if folded => Some((tr(S::PkFolded), deck::pal().text_mid)),
                 Some(_) => Some((stack.as_str(), AMBER)),
                 None if level.is_some() => Some((level.as_deref().unwrap_or(""), AMBER)),
                 None if marks.0 => Some((tr(S::TlHostTag), AMBER)),
@@ -1645,6 +1653,7 @@ impl ArcadeGame for Poker {
         }
     }
     fn update(&mut self, dt: f32, input: &Input) {
+        self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
         let shown = self.screen;
         self.clock += dt;
         self.fx.update(dt);
@@ -1685,8 +1694,7 @@ impl ArcadeGame for Poker {
         if let (Some(cx), Some(n)) = (cx, self.net.as_mut()) {
             let Net { chat, conn, .. } = n;
             if chat.update(dt, input, &cx, &mut |json| conn.send(json)) {
-                self.armed = None;
-                self.pointer_was_down = input.pointer_down;
+                self.taps.cancel();
                 return;
             }
         }
@@ -1706,28 +1714,12 @@ impl ArcadeGame for Poker {
             }
         }
         if self.screen != shown {
-            self.armed = None;
-            self.pointer_was_down = input.pointer_down;
+            self.taps.cancel();
             return;
         }
-        let buttons = self.buttons();
-        if input.pointer_pressed {
-            self.armed = buttons
-                .iter()
-                .find(|b| b.enabled && b.rect.contains(input.pointer))
-                .map(|b| b.action);
+        if let Some(b) = self.buttons().into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
+            self.click(b.action);
         }
-        if !input.pointer_down && self.pointer_was_down {
-            if let Some(a) = self.armed.take() {
-                if buttons
-                    .iter()
-                    .any(|b| b.action == a && b.enabled && b.rect.contains(input.pointer))
-                {
-                    self.click(a);
-                }
-            }
-        }
-        self.pointer_was_down = input.pointer_down;
         if input.action_pressed {
             match self.screen {
                 Screen::Rooms => self.click(Action::Easy),
@@ -1777,10 +1769,7 @@ impl ArcadeGame for Poker {
         if self.screen != Screen::Table {
             return self.draw_entry();
         }
-        if deck::classic() {
-            let (c, rx, ry) = table_oval(self.portrait);
-            deck::table(None, c, rx, ry, self.clock);
-        }
+        table::felt(felt_rect(self.portrait), self.portrait, deck::pal());
         self.draw_table(sz);
         if let Some(n) = &self.net {
             let status = match n.conn.status() {
@@ -1794,17 +1783,12 @@ impl ArcadeGame for Poker {
             }
         }
         for b in self.buttons() {
-            table_ui::button(
-                b.rect,
-                &b.label,
-                if b.action == Action::Fold {
-                    AMBER
-                } else {
-                    TEAL
-                },
-                b.enabled,
-                b.action == Action::Call && self.pre.is_none() || self.pre.is_some_and(|p| p.0 == b.action),
-            );
+            let kind = match b.action {
+                Action::Fold | Action::Leave | Action::SeatOff(_) => Kind::Danger,
+                a if a == Action::Call && self.pre.is_none() || self.pre.is_some_and(|p| p.0 == a) => Kind::Primary,
+                _ => Kind::Secondary,
+            };
+            kit::button(b.rect, &b.label, kind, b.enabled, self.taps.depth(b.rect), 1.0 / view_scale());
         }
         self.fx.draw();
         self.fx.draw_flash(sz);
@@ -1820,11 +1804,8 @@ impl ArcadeGame for Poker {
     }
     fn preview(&self, t: f32, w: f32) {
         TEXT_SCALE.with(|s| s.set(1.0));
-        if deck::classic() {
-            deck::table(Some(vec2(w, 200.0)), vec2(w / 2.0, 96.0), w * 0.45, 78.0, t);
-        } else {
-            art::vgrad(0.0, 0.0, w, 200.0, INK, PANEL);
-        }
+        art::rect(0.0, 0.0, w, 200.0, crate::theme::BG);
+        table::felt(Rect::new(w * 0.05, 18.0, w * 0.9, 156.0), false, deck::pal());
         for (i, c) in [Card(44), Card(29), Card(10)].iter().enumerate() {
             deck::face(
                 vec2(
@@ -1956,7 +1937,7 @@ impl Poker {
         let online = JsConn.available();
         p.header(pal, "Poker", tr(S::LbPkLine));
         if self.screen == Screen::Rooms {
-            p.friends(pal, online);
+            p.friends(pal, online, &self.taps);
             p.action(pal, 0, tr(S::LbPkPractice), tr(S::LbPkPracticeLine), true, true);
             p.action(pal, 1, tr(S::LbQuick), tr(if online { S::LbQuickLine } else { S::LbOffline }), online, false);
             return;
@@ -1969,7 +1950,7 @@ impl Poker {
             Some((tables::Status::Reconnecting, _)) => (tr(S::TlReconnecting), false),
             _ => (tr(S::TlConnecting), false),
         };
-        p.waiting(pal, text, warn, tr(S::LbBack));
+        p.waiting(pal, text, warn, tr(S::LbBack), &self.taps);
     }
 }
 
@@ -2115,6 +2096,7 @@ mod tests {
 
     #[test]
     fn hole_cards_squeeze_open_with_a_drag_and_stay_open() {
+        deck::set(deck::Settings { auto_flip: false, ..deck::settings() });
         let mut g = Poker::new();
         g.layout(true);
         g.click(Action::Easy);
@@ -2135,6 +2117,7 @@ mod tests {
     fn an_open_chat_keeps_the_taps_from_the_hole_cards() {
         use crate::tables::fake::FakeConn;
         use std::{cell::RefCell, rc::Rc};
+        deck::set(deck::Settings { auto_flip: false, ..deck::settings() });
         let mut g = Poker::new();
         g.layout(true);
         g.click(Action::Easy);

@@ -16,11 +16,13 @@ mod games;
 mod harness;
 mod hud;
 mod i18n;
+mod kit;
 mod lobby;
 mod online;
 mod points;
 mod post;
 mod sound;
+mod table;
 mod table_ui;
 mod tables;
 mod theme;
@@ -503,7 +505,9 @@ impl Hub {
         };
         clip(Some(field));
         shaken.apply();
+        art::Frame::smooth(table);
         game.draw();
+        art::Frame::smooth(false);
         ui.apply();
         if !table {
             art::vgrad(field.x, field.y, field.w, 12.0, alpha(pal::INK, 0.3), alpha(pal::INK, 0.0));

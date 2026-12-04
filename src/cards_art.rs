@@ -8,17 +8,21 @@
 //!   aces, and court cards (J, Q, K) with motifs of our own: a framed panel,
 //!   a crown, a tiara or a plumed cap, and the letter. Hearts and diamonds
 //!   red, spades and clubs black; or the 4-colour deck (diamonds blue, clubs
-//!   green). A green or deep red felt table with a wood rim.
-//! - **Neon**: the dark glass faces, four suit colours and lattice backs the
-//!   card games had first, on the night table.
+//!   green). A green or blue felt (`table`).
+//! - **Neon**: the dark glass faces and four suit colours the card games had
+//!   first, on the night-violet felt.
+//!
+//! Both looks share one back: our spark in a gold ring on a field of small
+//! diamonds, framed in the face's colour.
 //!
 //! Ranks are drawn as strokes, not with the font: no glyph atlas to fill,
 //! crisp at any size and pixel ratio, and a card can be squeezed for a flip.
 //! Cards are described in local units, 64 wide and 92 tall, centred on the
 //! card, and drawn through an `art::Frame`.
 
-use crate::art::{hash, hex, mix, tint, Frame};
+use crate::art::{hex, mix, tint, Frame};
 use crate::common::*;
+use crate::theme::{self, Palette};
 use cards::{Card, Suit};
 use macroquad::prelude::*;
 use std::cell::Cell;
@@ -31,41 +35,42 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 pub struct Settings {
     /// The neon cards and table instead of the classic ones.
     pub neon: bool,
-    /// A deep red felt instead of green (classic style).
+    /// The blue felt ("Xanh biển") instead of the green one (classic style).
+    /// Stored under its first name, when the second felt was red.
     pub red_felt: bool,
     /// Diamonds blue and clubs green (classic style).
     pub four_colour: bool,
     /// Poker: turn the player's hole cards over as soon as they land,
-    /// instead of waiting for a tap or a squeeze.
+    /// instead of waiting for a tap or a squeeze. On unless switched off.
     pub auto_flip: bool,
 }
 
 const NEON_KEY: &str = "cards.neon";
 const FELT_KEY: &str = "cards.red_felt";
 const FOUR_KEY: &str = "cards.four";
-const FLIP_KEY: &str = "cards.auto_flip";
+const FLIP_KEY: &str = "cards.flip2";
 
 thread_local! {
     static SETTINGS: Cell<Option<Settings>> = const { Cell::new(None) };
 }
 
 /// The settings, read from localStorage the first time. In a test run
-/// (`?seed=`) the query can pick them: `?cards=1` neon, `?felt=1` red,
-/// `?four=1` the 4-colour deck.
+/// (`?seed=`) the query can pick them: `?cards=1` neon, `?felt=1` blue,
+/// `?four=1` the 4-colour deck, `?flip=0` hole cards left face down.
 pub fn settings() -> Settings {
     SETTINGS.with(|s| {
         if let Some(v) = s.get() {
             return v;
         }
-        let pick = |key: &str, query: &str| match crate::harness::param(query).filter(|_| crate::harness::testing()) {
+        let pick = |key: &str, query: &str, on: fn(i32) -> bool| match crate::harness::param(query).filter(|_| crate::harness::testing()) {
             Some(v) => v == 1,
-            None => store_get(key) == 1,
+            None => on(store_get(key)),
         };
         let v = Settings {
-            neon: pick(NEON_KEY, "cards"),
-            red_felt: pick(FELT_KEY, "felt"),
-            four_colour: pick(FOUR_KEY, "four"),
-            auto_flip: pick(FLIP_KEY, "flip"),
+            neon: pick(NEON_KEY, "cards", |v| v == 1),
+            red_felt: pick(FELT_KEY, "felt", |v| v == 1),
+            four_colour: pick(FOUR_KEY, "four", |v| v == 1),
+            auto_flip: pick(FLIP_KEY, "flip", |v| v != 2),
         };
         s.set(Some(v));
         v
@@ -78,12 +83,13 @@ pub fn set(v: Settings) {
     store_set(NEON_KEY, v.neon as i32);
     store_set(FELT_KEY, v.red_felt as i32);
     store_set(FOUR_KEY, v.four_colour as i32);
-    store_set(FLIP_KEY, v.auto_flip as i32);
+    store_set(FLIP_KEY, if v.auto_flip { 1 } else { 2 });
 }
 
-/// True when the classic cards and table are drawn.
-pub fn classic() -> bool {
-    !settings().neon
+/// The palette of the card look and felt in the settings.
+pub fn pal() -> &'static Palette {
+    let s = settings();
+    theme::pal(s.neon, s.red_felt)
 }
 
 // --- How a card is drawn -------------------------------------------------------
@@ -154,12 +160,7 @@ pub fn peek(c: Vec2, w: f32, card: Card, k: f32, t: f32) {
         let top = c.y - h / 2.0;
         let sy = 1.0 - k;
         let fold = vec2(c.x, top + h * sy / 2.0);
-        let f = Frame::stretched(fold, 0.0, w / 64.0, w / 64.0 * sy);
-        if settings().neon {
-            neon_back(&f, 1.0);
-        } else {
-            classic_back(&f, 1.0);
-        }
+        back_art(&Frame::stretched(fold, 0.0, w / 64.0, w / 64.0 * sy), 1.0);
         if k > 0.02 {
             // The lifted edge catches the light.
             crate::art::rect(c.x - w / 2.0 + 2.0, top + h * sy - 1.5, w - 4.0, 3.0, alpha(pal::WHITE, 0.55));
@@ -233,6 +234,7 @@ const BRASS: Color = hex(0xc9a24a);
 /// The bright edge of a picked card.
 const PICKED: Color = hex(0xffd54f);
 const SHADOW: Color = hex(0x050806);
+const BACK_DIAMOND: Color = hex(0x44509a);
 
 /// Pip spots for 2 to 10 (index = count), as (x, y) in card units, the
 /// lower half printed upside down as on a real card.
@@ -380,55 +382,31 @@ fn motif(f: &Frame, rank: u8, col: Color, a: f32) {
     }
 }
 
-/// The classic back's colour follows the table: deep red on the green felt,
-/// navy on the red one.
-fn back_colour() -> Color {
-    if settings().red_felt {
-        hex(0x1f3a78)
-    } else {
-        hex(0x8a1f2e)
-    }
-}
-
 fn back_squeezed(c: Vec2, w: f32, angle: f32, squeeze: f32, a: f32) {
     let k = w / 64.0;
-    let f = Frame::stretched(c, angle, k * squeeze.max(0.02), k);
-    if settings().neon {
-        neon_back(&f, a)
-    } else {
-        classic_back(&f, a)
-    }
+    back_art(&Frame::stretched(c, angle, k * squeeze.max(0.02), k), a);
 }
 
-fn classic_back(f: &Frame, a: f32) {
+fn back_art(f: &Frame, a: f32) {
+    let p = pal();
     let fade = |col: Color| alpha(col, col.a * a);
+    let (field, mark) = (p.back_field, if p.neon { p.accent } else { p.gold });
     f.rrect(-31.5, -44.5, 64.0, 92.5, 7.5, fade(alpha(SHADOW, 0.3)));
-    f.rrect(-32.0, -46.0, 64.0, 92.0, 7.0, fade(EDGE));
-    f.rrect(-31.2, -45.2, 62.4, 90.4, 6.3, fade(PAPER));
-    let base = back_colour();
-    f.rrect_v(-27.0, -41.0, 54.0, 82.0, 4.0, fade(tint(base, 0.08)), fade(shade(base, 0.8)));
-    // A lattice of small diamonds, then a medallion.
-    let line = fade(alpha(BRASS, 0.45));
-    for row in 0..9 {
-        for col in 0..6 {
-            let x = -21.0 + col as f32 * 8.4 + if row % 2 == 1 { 4.2 } else { 0.0 };
-            if x > 22.5 {
-                continue;
-            }
-            let y = -34.0 + row as f32 * 8.5;
-            f.quad((x, y - 3.4), (x + 3.4, y), (x, y + 3.4), (x - 3.4, y), line);
-            f.quad((x, y - 2.0), (x + 2.0, y), (x, y + 2.0), (x - 2.0, y), fade(base));
+    let rim = if p.neon { 1.6 } else { 0.8 };
+    f.rrect(-32.0, -46.0, 64.0, 92.0, 7.0, fade(p.face_edge));
+    f.rrect(-32.0 + rim, -46.0 + rim, 64.0 - 2.0 * rim, 92.0 - 2.0 * rim, 7.0 - rim, fade(p.face));
+    f.rrect(-29.0, -43.0, 58.0, 86.0, 4.5, fade(field));
+    let d = 0.06 * 64.0 / 2.0;
+    for row in 0..6 {
+        for col in 0..4 {
+            let (x, y) = (-29.0 + 58.0 * (col as f32 + 0.5) / 4.0, -43.0 + 86.0 * (row as f32 + 0.5) / 6.0);
+            f.quad((x, y - d), (x + d, y), (x, y + d), (x - d, y), fade(BACK_DIAMOND));
         }
     }
-    f.ring(0.0, 0.0, 13.5, 3.0, fade(base));
-    f.disc(0.0, 0.0, 12.0, fade(shade(base, 0.85)));
-    f.ring(0.0, 0.0, 12.0, 1.4, fade(BRASS));
-    f.star(0.0, 0.0, 8.5, 2.6, 4, 0.0, fade(BRASS));
-    f.star(0.0, 0.0, 5.0, 1.6, 4, PI / 4.0, fade(alpha(CREAM, 0.8)));
-    // Inner border, in brass.
-    for (x, y, w, h) in [(-25.0, -39.0, 50.0, 1.0), (-25.0, 38.0, 50.0, 1.0), (-25.0, -39.0, 1.0, 78.0), (24.0, -39.0, 1.0, 78.0)] {
-        f.rect(x, y, w, h, fade(alpha(BRASS, 0.7)));
-    }
+    let r = 0.17 * 64.0;
+    f.disc(0.0, 0.0, r + 1.5, fade(field));
+    f.ring(0.0, 0.0, r, 1.5, fade(mark));
+    f.star(0.0, 0.0, 0.13 * 64.0, 0.05 * 64.0, 4, 0.0, fade(alpha(mark, 0.85)));
 }
 
 // --- Ranks, drawn as strokes ---------------------------------------------------
@@ -542,10 +520,6 @@ fn glyph(g: &Frame, ch: char, c: Color) {
 
 const NEON_FACE_TOP: Color = hex(0x1d2554);
 const NEON_FACE_BOTTOM: Color = hex(0x0c1030);
-const NEON_BACK_TOP: Color = hex(0x2c1060);
-const NEON_BACK_BOTTOM: Color = hex(0x13072b);
-const NEON_BACK_LINE: Color = hex(0x2de2c8);
-const NEON_BACK_STAR: Color = hex(0xff4fd8);
 const NEON_SPADE: Color = hex(0x45d8ff);
 const NEON_CLUB: Color = hex(0x8dff62);
 const NEON_DIAMOND: Color = hex(0xffb230);
@@ -635,78 +609,7 @@ fn neon_face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
     }
 }
 
-/// The neon back: a lattice of neon diamonds round a four-point star in a ring.
-fn neon_back(f: &Frame, a: f32) {
-    let fade = |col: Color| alpha(col, col.a * a);
-    f.rrect(-32.0, -43.0, 64.0, 92.0, 8.0, fade(alpha(NEON_INK, 0.5)));
-    f.rrect(-32.0, -46.0, 64.0, 92.0, 8.0, fade(mix(NEON_BACK_LINE, NEON_INK, 0.45)));
-    f.rrect_v(-30.0, -44.0, 60.0, 88.0, 6.5, fade(NEON_BACK_TOP), fade(NEON_BACK_BOTTOM));
-    for row in 0..7 {
-        for col in 0..5 {
-            let x = -20.0 + col as f32 * 10.0 + if row % 2 == 1 { 5.0 } else { 0.0 };
-            if x > 24.0 {
-                continue;
-            }
-            let y = -33.0 + row as f32 * 11.0;
-            f.quad((x, y - 3.5), (x + 3.0, y), (x, y + 3.5), (x - 3.0, y), fade(alpha(NEON_BACK_LINE, 0.22)));
-        }
-    }
-    f.disc(0.0, 0.0, 14.0, fade(NEON_BACK_BOTTOM));
-    f.ring(0.0, 0.0, 14.0, 1.6, fade(alpha(NEON_BACK_LINE, 0.8)));
-    f.star(0.0, 0.0, 9.0, 3.0, 4, 0.0, fade(NEON_BACK_STAR));
-    f.rect(-24.0, -41.0, 48.0, 1.5, fade(alpha(pal::WHITE, 0.12)));
-}
-
 // --- Tables -------------------------------------------------------------------
-
-const NEON_FELT_TOP: Color = hex(0x0b1733);
-const NEON_FELT_BOTTOM: Color = hex(0x050817);
-const NEON_RAIL: Color = crate::ui::ink::TEAL;
-
-/// The room round the classic table: a dark, warm wall.
-const ROOM_TOP: Color = hex(0x1d1713);
-const ROOM_BOTTOM: Color = hex(0x0b0907);
-const WOOD_LIGHT: Color = hex(0x9b6a3f);
-const WOOD_DARK: Color = hex(0x452815);
-
-/// The felt's colours: centre and rim.
-fn felt_colours() -> (Color, Color) {
-    if settings().red_felt {
-        (hex(0x8c1d2a), hex(0x3d0a12))
-    } else {
-        (hex(0x1f7a55), hex(0x0c3a28))
-    }
-}
-
-/// An oval table centred at `c` with radii `rx` and `ry` (the felt; the rim
-/// goes round it). `room`: the size of a scene to fill with the room first
-/// (a preview); `None` at a card table, which stands on the hub's
-/// background.
-pub fn table(room: Option<Vec2>, c: Vec2, rx: f32, ry: f32, t: f32) {
-    if settings().neon {
-        return neon_table(room, c, rx, ry, t);
-    }
-    if let Some(size) = room {
-        crate::art::vgrad(0.0, 0.0, size.x, size.y, ROOM_TOP, ROOM_BOTTOM);
-    }
-    let oval = |grow: f32| Frame::stretched(c, 0.0, rx + grow, ry + grow);
-    // Shadow under the table, then the wood rim, then the felt.
-    oval(20.0).sub(0.0, 0.04, 0.0, 1.0, 1.0).disc(0.0, 0.0, 1.0, alpha(SHADOW, 0.55));
-    oval(16.0).disc(0.0, 0.0, 1.0, WOOD_DARK);
-    oval(14.0).disc_grad(0.0, 0.0, 1.0, WOOD_LIGHT, mix(WOOD_LIGHT, WOOD_DARK, 0.35));
-    // Grain: a few thin darker rings, then a highlight along the top.
-    for (i, g) in [11.0f32, 8.0, 5.0].into_iter().enumerate() {
-        oval(g).ring(0.0, 0.0, 1.0, 0.6 / (rx + g), alpha(WOOD_DARK, 0.25 + 0.1 * hash(i as u32)));
-    }
-    oval(12.0).arc(0.0, 0.0, 1.0, 3.0 / (rx + 12.0), PI * 1.1, PI * 1.9, alpha(pal::WHITE, 0.12));
-    oval(1.5).disc(0.0, 0.0, 1.0, WOOD_DARK);
-    oval(0.5).ring(0.0, 0.0, 1.0, 1.2 / rx, alpha(BRASS, 0.8));
-    let (centre, rim) = felt_colours();
-    oval(0.0).disc_grad(0.0, 0.0, 1.0, centre, rim);
-    // A printed line round the middle of the felt.
-    let line = Frame::stretched(c, 0.0, rx * 0.8, ry * 0.76);
-    line.ring(0.0, 0.0, 1.0, 1.4 / (rx * 0.8), alpha(hex(0xf3e6b8), 0.13));
-}
 
 /// Whether a card table may glow: in the Neon look, once the player
 /// switched glow on; never in the Classic look.
@@ -714,64 +617,41 @@ pub fn glow() -> bool {
     settings().neon && crate::post::chosen()
 }
 
-/// The neon night table: dark felt, a neon rail and a slow ring of diamonds.
-fn neon_table(room: Option<Vec2>, c: Vec2, rx: f32, ry: f32, t: f32) {
-    use crate::art::WORLD;
-    if let Some(size) = room {
-        crate::art::vgrad(0.0, 0.0, size.x, size.y, NEON_FELT_TOP, NEON_FELT_BOTTOM);
-    }
-    WORLD.ellipse(c.x, c.y, rx + 6.0, ry + 6.0, alpha(NEON_RAIL, 0.16));
-    WORLD.ellipse(c.x, c.y, rx, ry, mix(NEON_FELT_TOP, NEON_RAIL, 0.06));
-    WORLD.ellipse(c.x, c.y, rx - 10.0, ry - 10.0, mix(NEON_FELT_TOP, NEON_INK, 0.25));
-    for i in 0..26u32 {
-        let a = i as f32 / 26.0 * TAU + t * 0.03;
-        let p = c + vec2(a.cos() * (rx - 24.0), a.sin() * (ry - 22.0));
-        let s = 2.0 + hash(i) * 1.5;
-        WORLD.quad((p.x, p.y - s), (p.x + s, p.y), (p.x, p.y + s), (p.x - s, p.y), alpha(NEON_RAIL, 0.12 + 0.08 * (t * 1.5 + i as f32).sin()));
-    }
-}
-
 // --- Seats -------------------------------------------------------------------
 
-/// The frame behind a player's avatar at a classic table: a dark disc in a
-/// brass ring, brighter (and pulsing) on the player whose turn it is.
-/// Nothing in neon style, which has its own turn ring.
-pub fn avatar_frame(c: Vec2, r: f32, accent: Color, turn: bool, t: f32) {
-    if settings().neon {
-        return;
-    }
-    crate::art::disc(c + vec2(0.0, 2.5), r + 4.0, alpha(SHADOW, 0.5));
-    crate::art::disc(c, r + 3.5, if turn { PICKED } else { BRASS });
-    crate::art::disc(c, r + 1.0, hex(0x1a1410));
-    crate::art::WORLD.disc_grad(c.x, c.y, r, mix(accent, hex(0x1a1410), 0.55), hex(0x1a1410));
+/// The porthole behind a player's face: a quiet disc in a ring of their
+/// colour; on their turn an accent ring round it that breathes slowly.
+pub fn avatar_frame(c: Vec2, r: f32, hue: Color, turn: bool, t: f32) {
+    let p = pal();
+    crate::art::disc(c, r, p.s1);
+    crate::art::ring(c, r - 1.5, 3.0, alpha(hue, 0.55));
     if turn {
-        let pulse = 0.5 + 0.5 * (t * 5.0).sin();
-        crate::art::ring(c, r + 7.0 + pulse * 2.0, 2.0, alpha(PICKED, 0.4 + 0.5 * pulse));
+        let breath = 0.875 + 0.125 * (t * TAU / 1.6).sin();
+        crate::art::ring(c, r + 5.0, 3.0, alpha(p.accent, breath));
     }
 }
 
-/// The plate under a seat's name (classic style): `r` round the text.
+/// The plate under a seat's name: `r` round the text; edged in the accent
+/// on the seat whose turn it is.
 pub fn name_plate(r: Rect, lit: bool) {
-    if settings().neon {
-        return;
+    let p = pal();
+    let radius = 12.0f32.min(r.h / 2.0);
+    crate::art::rrect(Rect::new(r.x, r.y + 1.0, r.w, r.h), radius, alpha(SHADOW, 0.25));
+    crate::art::rrect(Rect::new(r.x - 2.0, r.y + 1.0, r.w + 4.0, r.h + 4.0), radius + 2.0, alpha(SHADOW, 0.12));
+    if lit {
+        crate::art::rrect(Rect::new(r.x - 1.5, r.y - 1.5, r.w + 3.0, r.h + 3.0), radius + 1.5, p.accent);
     }
-    crate::art::rrect(Rect::new(r.x, r.y + 2.0, r.w, r.h), r.h * 0.3, alpha(SHADOW, 0.45));
-    crate::art::rrect(r, r.h * 0.3, if lit { PICKED } else { alpha(BRASS, 0.7) });
-    crate::art::rrect_v(Rect::new(r.x + 1.2, r.y + 1.2, r.w - 2.4, r.h - 2.4), r.h * 0.3 - 1.2, hex(0x2a211a), hex(0x15100c));
+    crate::art::rrect(r, radius, p.s1);
 }
 
-/// A count badge (cards left) beside a seat's fan of backs.
-pub fn count_badge(p: Vec2, accent: Color) -> Color {
-    if settings().neon {
-        crate::art::disc(p, 13.0, NEON_INK);
-        crate::art::ring(p, 13.0, 2.0, accent);
-        pal::WHITE
-    } else {
-        crate::art::disc(p + vec2(0.0, 1.5), 13.5, alpha(SHADOW, 0.5));
-        crate::art::disc(p, 13.0, PAPER);
-        crate::art::ring(p, 12.0, 1.5, BRASS);
-        BLACK
-    }
+/// A count badge (cards left) beside a seat's fan of backs: a disc in the
+/// cards' face colour. Returns the colour for the number.
+pub fn count_badge(c: Vec2) -> Color {
+    let p = pal();
+    crate::art::disc(c + vec2(0.0, 1.5), 13.5, alpha(SHADOW, 0.3));
+    crate::art::disc(c, 13.0, p.face_edge);
+    crate::art::disc(c, 12.0, p.face);
+    p.black
 }
 
 #[cfg(test)]
@@ -810,6 +690,20 @@ mod tests {
             let limit = if rank == 7 { 16.0 } else { 12.5 };
             assert!(rank_width(rank, 18.0) <= limit, "rank {rank}: {}", rank_width(rank, 18.0));
         }
+    }
+
+    #[test]
+    fn hole_cards_flip_at_once_unless_switched_off() {
+        SETTINGS.with(|s| s.set(None));
+        store_set(FLIP_KEY, 0);
+        assert!(settings().auto_flip, "on before anyone chose");
+        set(Settings { auto_flip: false, ..settings() });
+        assert_eq!(store_get(FLIP_KEY), 2);
+        SETTINGS.with(|s| s.set(None));
+        assert!(!settings().auto_flip, "off once switched off");
+        set(Settings { auto_flip: true, ..settings() });
+        assert_eq!(store_get(FLIP_KEY), 1);
+        SETTINGS.with(|s| s.set(None));
     }
 
     #[test]
