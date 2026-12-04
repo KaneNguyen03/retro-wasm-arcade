@@ -55,7 +55,7 @@ function record(page, api) {
 function watch(browser, api) {
   if (!ON) return browser;
   if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(api)) {
-    console.error(`wire: records only against a local server, not ${api}`);
+    console.error("wire: not recording: WIRE=record records only against a server on 127.0.0.1 or localhost");
     return browser;
   }
   const newContext = browser.newContext.bind(browser);
