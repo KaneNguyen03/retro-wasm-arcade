@@ -15,6 +15,8 @@ export interface Msg {
   [k: string]: any;
 }
 
+export const joinedTables = new Set<string>();
+
 export class Player {
   ws: WebSocket | null = null;
   inbox: Msg[] = [];
@@ -47,6 +49,7 @@ export class Player {
   }
 
   async connect(ticket: string): Promise<void> {
+    joinedTables.add(this.table);
     const req = new Request(`http://api.test/v1/tables/${this.table}/socket?ticket=${ticket}`, {
       headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() },
     });

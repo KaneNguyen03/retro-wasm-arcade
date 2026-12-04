@@ -6,7 +6,7 @@ import { FOLD } from "../src/tables/rules";
 import { dayOf, utcDayOf, VN_OFFSET_MS } from "../src/time";
 import { billed, drop, evict, handsOn, Inner, meterOf, resume, setHands, setTableWrites, tableHands, tableWrites, tableWritesSentBy } from "./connection-helpers";
 import { call, DAY, MINUTE, NOW } from "./helpers";
-import { advance, inside, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
+import { advance, inside, joinedTables, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 
 const nextVietnamMidnight = (dayOf(NOW) + 1) * DAY - VN_OFFSET_MS;
 const nextUtcMidnight = (utcDayOf(NOW) + 1) * DAY;
@@ -14,6 +14,16 @@ const CAP = TABLE_LIMITS.writesAllTablesDay;
 const STORAGE_WRITES = ["put", "setAlarm", "deleteAlarm", "deleteAll", "delete"];
 
 afterEach(async () => {
+  for (const table of joinedTables) {
+    await inside(table, async (t: Inner) => {
+      t.later = () => {};
+      for (const w of t.ctx.getWebSockets()) w.close(1000, "test over");
+      t.state = null;
+      await t.ctx.storage.deleteAlarm();
+      await t.ctx.storage.deleteAll();
+    });
+  }
+  joinedTables.clear();
   await env.DB.batch([env.DB.prepare("DELETE FROM table_writes"), env.DB.prepare("DELETE FROM table_holds")]);
 });
 
