@@ -494,15 +494,17 @@ once on the table's clock; a socket's messages are known to be handled (a
 with the table waiting for a person. The recordings were byte-identical over
 repeated runs, alone (`-t`), in the whole suite and on a loaded machine.
 
-**Commands.** `scripts/wire-fixtures.sh` records the goldens again (review
-the diff before committing it). `scripts/wire-fixtures.sh --check` (the
+**Commands.** `scripts/wire-fixtures.sh` records the goldens again over the
+old ones, then removes any no scenario wrote (review the diff before
+committing it). `scripts/wire-fixtures.sh --check` (the
 `server` step of `scripts/check.sh`) runs the scenarios against the goldens,
 fails on one no scenario wrote, and scans them for anything that must not be
 published: a device key, a JSON Web Token, a recovery code, a table id or
 room code, a random-looking token, a hex digest, an address, a host other
 than loopback, or a live host name (from `server/wrangler.toml` and
-`server/src/tables/config.ts`). A golden that differs fails its scenario,
-with the first line that differs.
+`server/src/tables/config.ts`); it names the kind and the line, never the
+value. A golden that differs fails its scenario, with the first line that
+differs (once what the server says now has passed the same scan).
 
 **Other recordings, not goldens.** `WIRE=all npx vitest run` also writes what
 every other test says to `harness-out/wire/tests/` (git-ignored), with the
@@ -511,7 +513,8 @@ real-time readings of the table clock (`startsIn`, `turnLeft`, a chat's
 random seeds, let bots move on real timers or let alarms fire on their own,
 or end while a frame is in flight. `WIRE=record` with
 `tools/harness/online.js`, `reconnect.js` or `end-of-hand.js` writes what each
-page says, from the real client, to `harness-out/wire/harness/`; a local
+page says, from the real client, to `harness-out/wire/harness/` (only
+against a server on loopback); a local
 `wrangler dev` deals from random seeds and runs on the real clock, so these
 are samples of the real client's frames, not goldens.
 

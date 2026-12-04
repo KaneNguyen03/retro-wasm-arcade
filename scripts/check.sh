@@ -27,8 +27,7 @@
 #            scripts against a fake wrangler)
 #   server   the arcade server in server/: TypeScript check and its tests
 #            (vitest inside workerd through Miniflare, a local D1 database; no
-#            Cloudflare account, no network), then the wire goldens
-#            (scripts/wire-fixtures.sh --check). SKIPPED with a message when
+#            Cloudflare account, no network). SKIPPED with a message when
 #            Node.js is not installed
 #   build    trunk build --release, into dist/, and the wasm size budget (compressed)
 #   browser  tools/harness/check.js: menu and every game in headless Chromium
@@ -214,7 +213,7 @@ step_server() {
   # The card rules as WebAssembly, which the tables' Durable Object loads.
   scripts/build-rules-wasm.sh || { fail "server: building the rules wasm"; return 1; }
   (cd server && npx tsc --noEmit) || { fail "server: TypeScript check"; return 1; }
-  (cd server && npx vitest run) || { fail "server: tests"; return 1; }
+  (cd server && WIRE= npx vitest run) || { fail "server: tests"; return 1; }
   scripts/wire-fixtures.sh --check || { fail "server: the wire goldens (above; docs/backend.md, \"Wire fixtures\")"; return 1; }
 }
 

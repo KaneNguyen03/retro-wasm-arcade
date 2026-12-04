@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-export const WIRE_DIR = path.join(import.meta.dirname, "fixtures", "wire");
-export const WIRE_OUT = path.join(import.meta.dirname, "..", "..", "harness-out", "wire");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const WIRE_DIR = path.join(HERE, "fixtures", "wire");
+export const WIRE_OUT = path.join(HERE, "..", "..", "harness-out", "wire");
 
 const B64 = "A-Za-z0-9_-";
 const token = (n) => new RegExp(`(?<![${B64}])[${B64}]{${n}}(?![${B64}])`, "g");
@@ -65,7 +67,7 @@ function typedCode(code) {
 }
 
 function liveHosts() {
-  const root = path.join(import.meta.dirname, "..");
+  const root = path.join(HERE, "..");
   const text = ["wrangler.toml", "src/tables/config.ts"].map((f) => fs.readFileSync(path.join(root, f), "utf8")).join("\n");
   const hosts = new Set();
   for (const [, host] of text.matchAll(/https:\/\/([a-z0-9.-]+\.[a-z]+)/g)) {
@@ -88,15 +90,18 @@ const SCAN = [
   ["a host other than loopback", /https?:\/\/(?!localhost[:/"]|127\.0\.0\.1[:/"])[^<]/],
 ];
 
-/** What in a fixture must not be committed to a public repository: secrets, ids, addresses, real hosts. */
+/**
+ * What in a recording must not be committed to a public repository (secrets,
+ * ids, addresses, real hosts), by kind and line; never the value itself.
+ */
 export function wireProblems(text) {
-  const plain = text.replace(/\\"/g, '"');
+  const hosts = liveHosts();
   const out = [];
-  for (const [what, re] of SCAN) {
-    const m = re.exec(plain);
-    if (m) out.push(`${what}: ${m[0]}`);
-  }
-  for (const host of liveHosts()) if (plain.includes(host)) out.push(`a live host name: ${host}`);
+  text.split("\n").forEach((line, i) => {
+    const plain = line.replace(/\\"/g, '"');
+    for (const [what, re] of SCAN) if (re.test(plain)) out.push(`${what} on line ${i + 1}`);
+    if (hosts.some((h) => plain.includes(h))) out.push(`a live host name on line ${i + 1}`);
+  });
   return out;
 }
 
@@ -112,7 +117,8 @@ export function writeWire(file, scenario, lines, opts) {
 /**
  * The `WIRE` service binding of the tests (vitest.config.ts), run by Node.
  * A scenario of test/wire.test.ts is compared with its golden under
- * fixtures/wire/, or written there with `WIRE=record`. Any other test's
+ * fixtures/wire/, or written there with `WIRE=record`, and its name added to
+ * the file `WIRE_SEEN` names, if any. Any other test's
  * recording is written to harness-out/wire/tests/ with `WIRE=all`, and
  * dropped otherwise.
  */
@@ -127,18 +133,22 @@ export async function wireFixtures(request) {
       return new Response("not a golden");
     }
     const golden = path.join(WIRE_DIR, `${slug}.jsonl`);
+    if (process.env.WIRE_SEEN) fs.appendFileSync(process.env.WIRE_SEEN, `${slug}.jsonl\n`);
     if (process.env.WIRE === "record") {
       writeWire(golden, scenario, lines);
       return new Response("recorded");
     }
-    if (process.env.WIRE_SEEN) fs.appendFileSync(process.env.WIRE_SEEN, `${slug}.jsonl\n`);
     if (!fs.existsSync(golden)) return new Response(`wire: no golden ${slug}.jsonl; record it with scripts/wire-fixtures.sh`, { status: 404 });
+    const text = wireText(scenario, lines);
+    const problems = wireProblems(text);
+    if (problems.length > 0) return new Response(`wire: what the server says now in ${slug}.jsonl holds ${problems.join("; ")}`, { status: 422 });
     const want = fs.readFileSync(golden, "utf8").split("\n");
-    const got = wireText(scenario, lines).split("\n");
+    const got = text.split("\n");
     const at = want.findIndex((l, i) => l !== got[i]);
     if (at < 0 && want.length === got.length) return new Response("same");
     const line = at < 0 ? Math.min(want.length, got.length) : at;
-    return new Response(`wire: ${slug}.jsonl differs from what the server says now, at line ${line + 1}\n  golden: ${want[line] ?? "(end)"}\n  now:    ${got[line] ?? "(end)"}\nIf the change is meant, record again with scripts/wire-fixtures.sh and review the diff.`, { status: 409 });
+    const shown = (l) => (l === undefined ? "(end)" : wireProblems(l).length > 0 ? "(not shown: it fails the scan)" : l);
+    return new Response(`wire: ${slug}.jsonl differs from what the server says now, at line ${line + 1}\n  golden: ${shown(want[line])}\n  now:    ${shown(got[line])}\nIf the change is meant, record again with scripts/wire-fixtures.sh and review the diff.`, { status: 409 });
   } catch (e) {
     return new Response(e.message, { status: 422 });
   }

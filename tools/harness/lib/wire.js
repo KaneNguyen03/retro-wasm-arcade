@@ -54,6 +54,10 @@ function record(page, api) {
 /** With WIRE=record: every page opened from now on records what it says to the server at `api`. */
 function watch(browser, api) {
   if (!ON) return browser;
+  if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(api)) {
+    console.error(`wire: records only against a local server, not ${api}`);
+    return browser;
+  }
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (...args) => {
     const context = await newContext(...args);
@@ -74,15 +78,17 @@ function scenario(name) {
 async function save() {
   if (!ON) return;
   const { writeWire } = await import(pathToFileURL(path.join(REPO, "server", "test", "wire-fixtures.mjs")).href);
+  let written = 0;
   for (const rec of recordings) {
     await Promise.all(rec.pending);
     try {
       writeWire(path.join(OUT, `${rec.name}.jsonl`), rec.name, rec.lines, { clock: true });
+      written += 1;
     } catch (e) {
       console.error(e.message);
     }
   }
-  console.log(`wire: ${recordings.length} recordings in ${OUT}`);
+  console.log(`wire: ${written} of ${recordings.length} recordings written to ${OUT}`);
 }
 
 module.exports = { watch, scenario, save };
