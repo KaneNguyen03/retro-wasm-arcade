@@ -386,12 +386,13 @@ impl Chat {
                 true
             }
             Some("refused") if matches!(f.str("for"), Some("chat" | "chatcfg")) => {
-                let note = match f.str("reason") {
-                    Some("too_soon" | "busy") => Some(S::ChatSlow),
-                    Some("too_long") => Some(S::ChatTooLong),
-                    Some("empty") => Some(S::ChatEmpty),
-                    Some("chat_off" | "chat_private_only") => Some(S::ChatIsOff),
-                    Some("not_seated") => Some(S::ChatNotSeated),
+                use proto::Refusal as R;
+                let note = match f.str("reason").map(R::from) {
+                    Some(R::TooSoon | R::Busy) => Some(S::ChatSlow),
+                    Some(R::TooLong) => Some(S::ChatTooLong),
+                    Some(R::Empty) => Some(S::ChatEmpty),
+                    Some(R::ChatOff | R::ChatPrivateOnly) => Some(S::ChatIsOff),
+                    Some(R::NotSeated) => Some(S::ChatNotSeated),
                     _ => None,
                 };
                 self.note = note.map(|n| (n, 0.0));

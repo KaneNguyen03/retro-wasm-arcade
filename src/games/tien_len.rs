@@ -34,7 +34,6 @@ use std::fmt::Write;
 
 mod online;
 pub use online::open_online;
-pub(crate) use online::error_text;
 pub(crate) use table_ui::button as draw_button;
 
 // --- Rules of this game in the arcade --------------------------------------

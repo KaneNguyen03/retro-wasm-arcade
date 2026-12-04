@@ -508,7 +508,10 @@ reached, 4006 the writes at all tables were (the tables are full until
 too large messages) close only the connection and the seat is kept: the
 page comes back once, after 10 s; a second such close within two minutes
 is final. The codes are the `CLOSE_*` constants of `crates/proto`, which
-the table and the page both read.
+the table and the page both read. The page hands a final code's number to
+the game, and `tables::error_text` (`src/tables.rs`) says why to the
+player, through `proto::CloseCode`; refused joins and messages go through
+`proto::Refusal` the same way.
 
 **The page's keep-alive** (`web/arcade_tables.js`, on the monotonic
 `performance.now()` clock): after 20 s without a word from the table it

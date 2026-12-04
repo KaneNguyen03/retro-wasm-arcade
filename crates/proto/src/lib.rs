@@ -1,5 +1,6 @@
 //! What the arcade's client (`src/`), server (`server/src`) and page glue
-//! (`web/`) must agree on: shared constants and the points rule.
+//! (`web/`) must agree on: shared constants, the points rule, and why a card
+//! table closes a socket or refuses ([`CloseCode`], [`Refusal`]).
 //!
 //! The client uses this crate. `scripts/gen-proto.sh` writes the same values
 //! to `server/src/gen/proto.ts` and `web/arcade_proto.js` (the example
@@ -116,6 +117,157 @@ pub const CLOSE_TABLES_FULL: u16 = 4006;
 pub const CLOSE_TOO_MANY: u16 = 4008;
 pub const CLOSE_TOO_LARGE: u16 = 4009;
 
+/// Why a card table closed its socket: one of the `CLOSE_*` codes, or
+/// `Unknown` with the number as it came.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CloseCode {
+    NoTable,
+    Replaced,
+    TableClosed,
+    SignedOut,
+    Removed,
+    DailyHands,
+    TablesFull,
+    TooMany,
+    TooLarge,
+    Unknown(u16),
+}
+
+impl CloseCode {
+    /// Every code this crate knows, in the order of their numbers.
+    pub const KNOWN: [CloseCode; 9] = [
+        CloseCode::NoTable,
+        CloseCode::Replaced,
+        CloseCode::TableClosed,
+        CloseCode::SignedOut,
+        CloseCode::Removed,
+        CloseCode::DailyHands,
+        CloseCode::TablesFull,
+        CloseCode::TooMany,
+        CloseCode::TooLarge,
+    ];
+}
+
+impl From<u16> for CloseCode {
+    fn from(code: u16) -> CloseCode {
+        match code {
+            CLOSE_NO_TABLE => CloseCode::NoTable,
+            CLOSE_REPLACED => CloseCode::Replaced,
+            CLOSE_TABLE_CLOSED => CloseCode::TableClosed,
+            CLOSE_SIGNED_OUT => CloseCode::SignedOut,
+            CLOSE_REMOVED => CloseCode::Removed,
+            CLOSE_DAILY_HANDS => CloseCode::DailyHands,
+            CLOSE_TABLES_FULL => CloseCode::TablesFull,
+            CLOSE_TOO_MANY => CloseCode::TooMany,
+            CLOSE_TOO_LARGE => CloseCode::TooLarge,
+            other => CloseCode::Unknown(other),
+        }
+    }
+}
+
+impl From<CloseCode> for u16 {
+    fn from(code: CloseCode) -> u16 {
+        match code {
+            CloseCode::NoTable => CLOSE_NO_TABLE,
+            CloseCode::Replaced => CLOSE_REPLACED,
+            CloseCode::TableClosed => CLOSE_TABLE_CLOSED,
+            CloseCode::SignedOut => CLOSE_SIGNED_OUT,
+            CloseCode::Removed => CLOSE_REMOVED,
+            CloseCode::DailyHands => CLOSE_DAILY_HANDS,
+            CloseCode::TablesFull => CLOSE_TABLES_FULL,
+            CloseCode::TooMany => CLOSE_TOO_MANY,
+            CloseCode::TooLarge => CLOSE_TOO_LARGE,
+            CloseCode::Unknown(other) => other,
+        }
+    }
+}
+
+macro_rules! refusals {
+    ($($variant:ident = $wire:literal,)*) => {
+        /// Why the server said no: the `reason` of a refused table message
+        /// (the card rules of both games, then the table), or the `error` of
+        /// a refused join (the table, the lobby, the join route). Any other
+        /// text is `Unknown`, as it came.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub enum Refusal<'a> {
+            $($variant,)*
+            Unknown(&'a str),
+        }
+
+        impl Refusal<'static> {
+            /// Every reason this crate knows.
+            pub const KNOWN: &'static [Refusal<'static>] = &[$(Refusal::$variant),*];
+        }
+
+        impl<'a> From<&'a str> for Refusal<'a> {
+            fn from(wire: &'a str) -> Refusal<'a> {
+                match wire {
+                    $($wire => Refusal::$variant,)*
+                    other => Refusal::Unknown(other),
+                }
+            }
+        }
+
+        impl<'a> From<Refusal<'a>> for &'a str {
+            fn from(refusal: Refusal<'a>) -> &'a str {
+                match refusal {
+                    $(Refusal::$variant => $wire,)*
+                    Refusal::Unknown(other) => other,
+                }
+            }
+        }
+    };
+}
+
+refusals! {
+    HandOver = "hand_over",
+    NotYourTurn = "not_your_turn",
+    NotInHand = "not_in_hand",
+    NotACombination = "not_a_combination",
+    MustIncludeLowest = "must_include_lowest",
+    DoesNotBeat = "does_not_beat",
+    CannotPassLead = "cannot_pass_lead",
+    NoFinishOnTwos = "no_finish_on_twos",
+    NoTable = "no_table",
+    BadInput = "bad_input",
+    CannotCheck = "cannot_check",
+    NothingToCall = "nothing_to_call",
+    BadRaise = "bad_raise",
+    RaiseNotOpen = "raise_not_open",
+    Refused = "refused",
+    Already = "already",
+    Busy = "busy",
+    NotPlaying = "not_playing",
+    Stale = "stale",
+    NotHost = "not_host",
+    NotNow = "not_now",
+    TooFew = "too_few",
+    BadSeat = "bad_seat",
+    BadReaction = "bad_reaction",
+    TooSoon = "too_soon",
+    ChatPrivateOnly = "chat_private_only",
+    ChatOff = "chat_off",
+    NotSeated = "not_seated",
+    Empty = "empty",
+    TooLong = "too_long",
+    FunOff = "fun_off",
+    TableFull = "table_full",
+    TooManyTables = "too_many_tables",
+    TooManyRooms = "too_many_rooms",
+    NotFound = "not_found",
+    BadRequest = "bad_request",
+    UnknownRoom = "unknown_room",
+    RoomExists = "room_exists",
+    WrongGame = "wrong_game",
+    Removed = "removed",
+    BadTicket = "bad_ticket",
+    KeyRevoked = "key_revoked",
+    ExpectedWebsocket = "expected_websocket",
+    RateLimited = "rate_limited",
+    DailyHands = "daily_hands",
+    TablesFull = "tables_full",
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +370,31 @@ mod tests {
         let codes = [CLOSE_NO_TABLE, CLOSE_REPLACED, CLOSE_TABLE_CLOSED, CLOSE_SIGNED_OUT, CLOSE_REMOVED, CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, CLOSE_TOO_MANY, CLOSE_TOO_LARGE];
         for (i, c) in codes.iter().enumerate() {
             assert!((4000..5000).contains(c) && !codes[..i].contains(c), "{c}");
+        }
+        assert_eq!(CloseCode::KNOWN.map(u16::from), codes);
+    }
+
+    #[test]
+    fn close_codes_round_trip_and_unknown_ones_are_kept() {
+        for known in CloseCode::KNOWN {
+            assert_eq!(CloseCode::from(u16::from(known)), known);
+        }
+        for code in [0, 1000, 1006, 3999, 4007, 4010, 4999, u16::MAX] {
+            assert_eq!(CloseCode::from(code), CloseCode::Unknown(code));
+            assert_eq!(u16::from(CloseCode::from(code)), code);
+        }
+    }
+
+    #[test]
+    fn refusals_round_trip_and_unknown_ones_are_kept() {
+        for &known in Refusal::KNOWN {
+            let wire: &str = known.into();
+            assert!(!wire.is_empty() && wire.bytes().all(|b| b == b'_' || b.is_ascii_lowercase()), "{wire}");
+            assert_eq!(Refusal::from(wire), known, "{wire}");
+        }
+        for wire in ["", "4001", "Busy", "busy ", "no_name", "unreachable"] {
+            assert_eq!(Refusal::from(wire), Refusal::Unknown(wire));
+            assert_eq!(<&str>::from(Refusal::from(wire)), wire);
         }
     }
 }

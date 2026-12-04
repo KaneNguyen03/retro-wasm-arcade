@@ -719,7 +719,7 @@ impl Poker {
             if f.str("t") == Some("refused") {
                 n.sent = None;
                 // A tap that changes nothing (a second PLAY AGAIN) is not an error (Poker bug 12).
-                if !tables::harmless_refusal(f.str("reason").unwrap_or("")) {
+                if !tables::harmless_refusal(f.str("reason").unwrap_or("").into()) {
                     n.status = tr(S::TlErrOther).into();
                     n.setup_for = None;
                 }
@@ -1786,7 +1786,7 @@ impl ArcadeGame for Poker {
             let status = match n.conn.status() {
                 tables::Status::Joining | tables::Status::Connecting => tr(S::TlConnecting),
                 tables::Status::Reconnecting => tr(S::TlReconnecting),
-                tables::Status::Failed => super::tien_len::error_text(&n.conn.error()),
+                tables::Status::Failed => tables::error_text(&n.conn.error()),
                 _ => &n.status,
             };
             if !status.is_empty() {
@@ -1964,8 +1964,8 @@ impl Poker {
         let age = self.clock - self.online_at;
         let invalid = self.asked.as_ref().zip(self.net.as_ref()).and_then(|(a, n)| a.answer(n.conn.as_ref(), age)) == Some(tables::Answer::Invalid);
         let (text, warn) = match self.net.as_ref().map(|n| (n.conn.status(), n.conn.error())) {
-            _ if invalid => (super::tien_len::error_text("unknown_room"), true),
-            Some((tables::Status::Failed, e)) if self.asked.is_none() => (super::tien_len::error_text(&e), true),
+            _ if invalid => (tables::error_text("unknown_room"), true),
+            Some((tables::Status::Failed, e)) if self.asked.is_none() => (tables::error_text(&e), true),
             Some((tables::Status::Reconnecting, _)) => (tr(S::TlReconnecting), false),
             _ => (tr(S::TlConnecting), false),
         };

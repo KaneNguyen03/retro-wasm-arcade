@@ -19,7 +19,10 @@
 //                                        6 left
 //   arcade_tables_error(ptr, cap) -> u32 the last error code ("unknown_room",
 //                                        "table_full", "rate_limited",
-//                                        "unreachable", "seat_lost", ...)
+//                                        "unreachable", "seat_lost", ...), or
+//                                        the number of the close code that
+//                                        ended the table ("4001", ...); the
+//                                        wasm says it to the player
 //   arcade_tables_next(ptr, cap) -> u32  the oldest queued message, removed
 //                                        when it fits; 0 when none
 //   arcade_tables_send(ptr, len)         a message for the table (JSON)
@@ -49,13 +52,14 @@
   var SEAT_MS = 30 * 60000;
   var CODE = "[" + ARCADE_PROTO.ROOM_CODE_ALPHABET + "]{" + ARCADE_PROTO.ROOM_CODE_LENGTH + "}";
   var CODE_RE = new RegExp("^" + CODE + "$");
-  var FINAL = {};
-  FINAL[ARCADE_PROTO.CLOSE_REPLACED] = "replaced";
-  FINAL[ARCADE_PROTO.CLOSE_TABLE_CLOSED] = "table_closed";
-  FINAL[ARCADE_PROTO.CLOSE_SIGNED_OUT] = "signed_out";
-  FINAL[ARCADE_PROTO.CLOSE_REMOVED] = "removed";
-  FINAL[ARCADE_PROTO.CLOSE_DAILY_HANDS] = "daily_hands";
-  FINAL[ARCADE_PROTO.CLOSE_TABLES_FULL] = "tables_full";
+  var FINAL = [
+    ARCADE_PROTO.CLOSE_REPLACED,
+    ARCADE_PROTO.CLOSE_TABLE_CLOSED,
+    ARCADE_PROTO.CLOSE_SIGNED_OUT,
+    ARCADE_PROTO.CLOSE_REMOVED,
+    ARCADE_PROTO.CLOSE_DAILY_HANDS,
+    ARCADE_PROTO.CLOSE_TABLES_FULL,
+  ];
 
   var status = 0;
   var prompted = 0;
@@ -505,18 +509,17 @@
         return;
       }
       // Closed by the table for good: no retry.
-      var final = FINAL[e.code];
-      if (final) {
+      if (FINAL.indexOf(e.code) >= 0) {
         if (e.code !== ARCADE_PROTO.CLOSE_REPLACED) {
           store(null);
           table = null;
         }
-        fail(final);
+        fail(String(e.code));
         return;
       }
       if (e.code === ARCADE_PROTO.CLOSE_TOO_MANY || e.code === ARCADE_PROTO.CLOSE_TOO_LARGE) {
         if (limitedAt > 0 && clock() - limitedAt < LIMITED_MS) {
-          fail("too_many_messages");
+          fail(String(e.code));
           return;
         }
         limitedAt = clock();
