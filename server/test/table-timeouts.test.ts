@@ -360,6 +360,39 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     expect(await inside(host.table, (t) => t.state!.seats.some((x) => x.account === guest.id))).toBe(false);
   });
 
+  it("a deal after one that dealt nothing and could not release its hold counts the new hand and holds it afresh", async () => {
+    const a = await Player.make();
+    await a.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(a.table);
+    const day = await inside(a.table, (t) => dayOf(t.now()));
+    const utc = await inside(a.table, (t) => utcDayOf(t.now()));
+    const handsOf = async (id: string) => (await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = ? AND day = ?").bind(id, day).first<{ hands: number }>())?.hands ?? 0;
+    const all = async () => (await env.DB.prepare("SELECT hands FROM table_writes WHERE day = ?").bind(utc).first<{ hands: number }>())?.hands ?? 0;
+    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 150) ON CONFLICT(account_id, day) DO UPDATE SET hands = 150").bind(a.id, day).run();
+    let stallRelease = true;
+    await control(a.table, (sql) => (stallRelease && sql.startsWith("DELETE FROM table_holds") ? "never" : "ok"));
+    const all0 = await all();
+    a.send({ t: "start" });
+    await until(() => a.closedWith !== null, "the player past the cap closed out");
+    await until(async () => ((await inside(a.table, (t) => t.state!.release ?? [])) as string[]).length === 1, "the release waiting");
+    expect(await inside(a.table, (t) => [t.state!.phase, t.state!.seats.filter((x) => x.kind === "human").length])).toEqual(["waiting", 0]);
+    expect((await all()) - all0).toBe(1);
+    const code = await inside(a.table, (t) => t.state!.code);
+    const b = await Player.make();
+    expect((await b.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    b.send({ t: "seat", seat: 1, bot: 0 });
+    await until(async () => (await inside(a.table, (t) => t.state!.seats[1].kind)) === "bot", "the bot seated");
+    stallRelease = false;
+    await unstall(a.table);
+    const b0 = await handsOf(b.id);
+    b.send({ t: "start" });
+    await until(async () => (await inside(a.table, (t) => t.state!.phase)) === "playing", "the deal");
+    const hold = await inside(a.table, (t) => t.state!.hand!.hold);
+    expect((await handsOf(b.id)) - b0).toBe(1);
+    expect((await all()) - all0).toBe(2);
+    expect(await env.DB.prepare("SELECT ref FROM table_holds WHERE ref = ?").bind(hold ?? "").first()).not.toBeNull();
+  });
+
   it("D1 never answers when a socket opens: 503 at once, and the same ticket opens it once D1 answers", async () => {
     const p = await Player.make();
     const r = await call("POST", "/v1/tables/rooms", { key: p.key, body: { room: "beginner" }, now: NOW });

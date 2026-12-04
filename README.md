@@ -150,7 +150,7 @@ decisions: [docs/adr/](docs/adr/README.md).
   address and overall. The overall caps count every storage write the tables make and every
   hand they deal per UTC day, Cloudflare's day. They stop deals at 80,000 of the free plan's
   100,000 Durable Object writes (each hand in play holds its writes), end hands in play at
-  90,000, and stop at 4,000 hands
+  90,000, and stop at 30,000 of D1's 100,000 rows
   ([abuse limits](docs/online-tables.md#abuse-limits),
   [what is and is not protected](docs/backend.md#what-is-and-is-not-protected)).
 - **A browser harness with deterministic runs.** `tools/harness` drives the lobby and

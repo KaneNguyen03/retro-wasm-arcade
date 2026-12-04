@@ -8,7 +8,7 @@ import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } f
 import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
 import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
-import { gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS } from "./tables/config";
+import { dealRows, gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS } from "./tables/config";
 import type { AdmitRequest } from "./tables/table";
 
 // The Durable Objects of the online tables (docs/online-tables.md).
@@ -818,19 +818,28 @@ async function tableAddressKey(env: Env, req: Request, now: number): Promise<str
 async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
   const [counts, all, open] = await env.DB.batch<Record<string, number | string>>([
     env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, `ip:${ipKey}`),
-    env.DB.prepare("SELECT writes, hands FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
+    env.DB.prepare("SELECT writes, d1_rows FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
     env.DB.prepare("SELECT COUNT(*) AS holds FROM table_holds WHERE at > ?").bind(now - TABLE_LIMITS.holdLastsMs),
   ]);
   const hands = counts.results as { account_id: string; hands: number }[];
-  const day = (all.results as { writes: number; hands: number }[])[0] ?? { writes: 0, hands: 0 };
+  const day = (all.results as { writes: number; d1_rows: number }[])[0] ?? { writes: 0, d1_rows: 0 };
   const held = (open.results as { holds: number }[])[0]?.holds ?? 0;
-  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > TABLE_LIMITS.writesAllTablesDay || day.hands >= TABLE_LIMITS.handsAllTablesDay) {
-    return new HttpError(429, "tables_full", "the tables are full until 00:00 UTC");
+  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > TABLE_LIMITS.writesAllTablesDay || day.d1_rows + dealRows(2) > TABLE_LIMITS.d1RowsAllTablesDay) {
+    return tablesFull();
   }
   if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
     return new HttpError(429, "daily_hands", "that is all the hands for today");
   }
   return null;
+}
+
+function tablesFull(): HttpError {
+  return new HttpError(429, "tables_full", "the tables are full until 00:00 UTC");
+}
+
+async function tablesStopped(env: Env, now: number): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT writes FROM table_writes WHERE day = ?").bind(utcDayOf(now)).first<{ writes: number }>();
+  return (row?.writes ?? 0) >= TABLE_LIMITS.writesStopDay;
 }
 
 /** Asks a table to seat (or re-seat) the account; the answer carries a one-use socket ticket. */
@@ -881,6 +890,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   const ipKey = await tableAddressKey(env, req, now);
   const capped = resume ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, ipKey, now);
   if (capped && !room) throw capped;
+  if ((resume || capped) && (await tablesStopped(env, now))) throw tablesFull();
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
   // One account, at most two tables at once and two private rooms hosted.
   const allowed = async (table: string, creating = false) => {
@@ -934,6 +944,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     // The room's tier is the host's choice; the table keeps it, so any value does here.
     const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey });
     if (r.status === 200) return joined(env, r.data);
+    if (r.status === 429) throw tablesFull();
     if (r.status === 404) await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     const err = String(r.data.error ?? "table_error");
     throw new HttpError(r.status, err, r.status === 404 ? "no room has this code" : err === "removed" ? "the host removed you from this room" : err === "wrong_game" ? "this code is for another game" : "this room is full");
@@ -948,6 +959,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
       if (!r.data.reused) await countIp(env, req, "table", now);
       return joined(env, r.data);
     }
+    if (r.status === 429) throw tablesFull();
     throw new HttpError(404, "not_seated", "you no longer have a seat at this table");
   }
   throw new HttpError(404, "not_found");
