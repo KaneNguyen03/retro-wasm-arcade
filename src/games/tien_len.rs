@@ -1414,6 +1414,98 @@ impl TienLen {
         }
     }
 
+    fn advance(&mut self, dt: f32, input: &Input) {
+        // Fast-forward: the bots' hand runs on at several times the pace.
+        let dt = if self.fast && self.online.is_none() { dt * FAST } else { dt };
+        self.clock += dt;
+        self.phase_age += dt;
+        self.fx.update(dt);
+        self.wobble = (self.wobble - dt).max(0.0);
+        self.animate_hand(dt);
+        if self.online.as_ref().is_some_and(|o| o.chat.modal()) {
+            self.taps.cancel();
+        } else {
+            self.hand_drag(dt, input);
+        }
+        if let Some((_, age)) = &mut self.note {
+            *age += dt;
+        }
+        if let Some((_, age)) = &mut self.banner {
+            *age += dt;
+        }
+        for p in &mut self.pile {
+            p.age += dt;
+        }
+        if let Some((_, age)) = &mut self.sweep {
+            *age += dt;
+            if *age >= SWEEP {
+                self.sweep = None;
+                self.pile.clear();
+            }
+        }
+        if self.online.is_some() {
+            self.online_update(dt, input);
+            return;
+        }
+        if self.phase == Phase::Play {
+            self.watch_bombs(dt);
+        }
+        match self.phase {
+            Phase::Over => {
+                // The reveal stays until the player goes on.
+                if self.phase_age > 0.6 && (input.action_pressed || self.taps.tapped(self.geo().play)) {
+                    self.finish_run();
+                }
+            }
+            Phase::Rooms => self.rooms_input(input),
+            Phase::Deal => {
+                if calm() {
+                    self.phase_age = self.phase_age.max(DEAL_TIME);
+                }
+                // A soft tick as each of the player's cards lands.
+                let landed = |age: f32| ((age - FLY) / DEAL_STEP).floor() as i32 / 4;
+                if landed(self.phase_age) > landed(self.phase_age - dt) && self.phase_age < DEAL_TIME {
+                    sound::play_card(Sfx::CardDeal, 0.8);
+                }
+                if self.phase_age >= DEAL_TIME {
+                    self.phase = Phase::Play;
+                    self.phase_age = 0.0;
+                    if let Some((s, _)) = self.table.instant {
+                        self.banner = Some((Banner::Instant(s), 0.0));
+                        self.out_at[s as usize] = self.clock;
+                        self.fx.flash(BOT_COLORS[s as usize], 0.4);
+                        sound::play(Sfx::Bonus);
+                    }
+                    self.check_end();
+                }
+            }
+            Phase::Play if self.table.turn == 0 => {
+                if !self.auto_finish(dt, input) {
+                    self.player_input(input);
+                    self.track_press(dt, input);
+                }
+            }
+            Phase::Play => {
+                self.last_dx = input.dx;
+                self.last_dy = input.dy;
+                if self.player_out() {
+                    // Out: the bots finish the hand, fast on request.
+                    if self.taps.tapped(self.geo().hint) || input.action_pressed {
+                        self.fast = !self.fast;
+                        sound::play(Sfx::Select);
+                    }
+                } else if input.pointer_pressed {
+                    // Cards may be picked ahead of the player's turn.
+                    if let Some(i) = self.card_at(input.pointer) {
+                        self.toggle(i);
+                    }
+                }
+                self.bot_turn(dt);
+            }
+        }
+    
+    }
+
     fn press_context(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1660,95 +1752,8 @@ impl ArcadeGame for TienLen {
 
     fn update(&mut self, dt: f32, input: &Input) {
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
+        self.advance(dt, input);
         self.taps.guard(self.press_context());
-        // Fast-forward: the bots' hand runs on at several times the pace.
-        let dt = if self.fast && self.online.is_none() { dt * FAST } else { dt };
-        self.clock += dt;
-        self.phase_age += dt;
-        self.fx.update(dt);
-        self.wobble = (self.wobble - dt).max(0.0);
-        self.animate_hand(dt);
-        if self.online.as_ref().is_some_and(|o| o.chat.modal()) {
-            self.taps.cancel();
-        } else {
-            self.hand_drag(dt, input);
-        }
-        if let Some((_, age)) = &mut self.note {
-            *age += dt;
-        }
-        if let Some((_, age)) = &mut self.banner {
-            *age += dt;
-        }
-        for p in &mut self.pile {
-            p.age += dt;
-        }
-        if let Some((_, age)) = &mut self.sweep {
-            *age += dt;
-            if *age >= SWEEP {
-                self.sweep = None;
-                self.pile.clear();
-            }
-        }
-        if self.online.is_some() {
-            self.online_update(dt, input);
-            return;
-        }
-        if self.phase == Phase::Play {
-            self.watch_bombs(dt);
-        }
-        match self.phase {
-            Phase::Over => {
-                // The reveal stays until the player goes on.
-                if self.phase_age > 0.6 && (input.action_pressed || self.taps.tapped(self.geo().play)) {
-                    self.finish_run();
-                }
-            }
-            Phase::Rooms => self.rooms_input(input),
-            Phase::Deal => {
-                if calm() {
-                    self.phase_age = self.phase_age.max(DEAL_TIME);
-                }
-                // A soft tick as each of the player's cards lands.
-                let landed = |age: f32| ((age - FLY) / DEAL_STEP).floor() as i32 / 4;
-                if landed(self.phase_age) > landed(self.phase_age - dt) && self.phase_age < DEAL_TIME {
-                    sound::play_card(Sfx::CardDeal, 0.8);
-                }
-                if self.phase_age >= DEAL_TIME {
-                    self.phase = Phase::Play;
-                    self.phase_age = 0.0;
-                    if let Some((s, _)) = self.table.instant {
-                        self.banner = Some((Banner::Instant(s), 0.0));
-                        self.out_at[s as usize] = self.clock;
-                        self.fx.flash(BOT_COLORS[s as usize], 0.4);
-                        sound::play(Sfx::Bonus);
-                    }
-                    self.check_end();
-                }
-            }
-            Phase::Play if self.table.turn == 0 => {
-                if !self.auto_finish(dt, input) {
-                    self.player_input(input);
-                    self.track_press(dt, input);
-                }
-            }
-            Phase::Play => {
-                self.last_dx = input.dx;
-                self.last_dy = input.dy;
-                if self.player_out() {
-                    // Out: the bots finish the hand, fast on request.
-                    if self.taps.tapped(self.geo().hint) || input.action_pressed {
-                        self.fast = !self.fast;
-                        sound::play(Sfx::Select);
-                    }
-                } else if input.pointer_pressed {
-                    // Cards may be picked ahead of the player's turn.
-                    if let Some(i) = self.card_at(input.pointer) {
-                        self.toggle(i);
-                    }
-                }
-                self.bot_turn(dt);
-            }
-        }
     }
 
     fn draw(&self) {
@@ -1997,6 +2002,7 @@ mod tests {
         after_deal(&mut g);
         g.table = Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, rules);
         g.phase = Phase::Play;
+        g.taps = Press::default();
         g
     }
 
