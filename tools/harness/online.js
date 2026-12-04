@@ -28,6 +28,7 @@ const { Driver } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
 const runPoker = require("./poker-online");
+const wire = require("./lib/wire");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -200,6 +201,7 @@ function targetProblems(targets, viewport) {
 }
 
 async function runViewport(browser, site, api, viewport, opts) {
+  wire.scenario(`online-${viewport.name}`);
   const records = [];
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
@@ -644,6 +646,7 @@ async function chatStep(a, b, { check, shot, until, rec }) {
 // at the same table. Every WebSocket message each page receives is kept and
 // checked: never the other player's hand, never a seed or the deck.
 async function runTable(browser, site, api, opts) {
+  wire.scenario("online-table");
   const records = [];
   const rec = { viewport: "desktop+phone", screen: "online-table", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
   records.push(rec);
@@ -1073,6 +1076,7 @@ async function main() {
     return 1;
   }
   console.log(`Local arcade server: ${api.url} (wrangler dev --local)`);
+  wire.watch(browser, api.url);
   const site = await serve(opts.dist);
   const records = [];
   const viewports = VIEWPORTS.filter((v) => !opts.viewports || opts.viewports.includes(v.name));
@@ -1093,6 +1097,7 @@ async function main() {
     records.push(...(await runTable(browser, site, api, opts)));
     records.push(...(await runPoker(browser, site, api, opts, Driver)));
   } finally {
+    await wire.save();
     await browser.close().catch(() => {});
     await site.close();
     await api.close();

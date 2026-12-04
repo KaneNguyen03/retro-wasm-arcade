@@ -1,7 +1,16 @@
 // Applies the schema to the test database before each test file.
 import { applyD1Migrations, env, runInDurableObject } from "cloudflare:test";
+import { afterEach, beforeEach } from "vitest";
+import { beginWire, endWire } from "./wire";
 
 await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+
+beforeEach(() => beginWire());
+afterEach(async ({ task }) => {
+  const names: string[] = [];
+  for (let s: { name: string; suite?: unknown } | undefined = task; s && s !== task.file; s = s.suite as typeof s) names.unshift(s.name);
+  await endWire(task.file.name.split("/").pop()!, names, task.result?.state === "fail");
+});
 
 const clock: { now: () => number; shift: number } = ((globalThis as any).__testClock ??= { now: Date.now, shift: 0 });
 const shift = clockShift(env.TEST_CLOCK);

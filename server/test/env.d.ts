@@ -13,6 +13,8 @@ declare global {
       LOBBY: DurableObjectNamespace<import("../src/tables/lobby").TableLobby>;
       TEST_MIGRATIONS: D1Migration[];
       TEST_CLOCK: string;
+      WIRE: Fetcher;
+      WIRE_ALL: string;
     }
     interface GlobalProps {
       mainModule: typeof import("../src/index");

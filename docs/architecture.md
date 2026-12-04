@@ -237,6 +237,13 @@ generated file and never by a second definition in `src/`, `server/src` or
 `tables/config.ts`, `tables/chat.ts`, `tables/rules.ts`) pass the generated
 one on under the old name.
 
+The wire goldens in `server/test/fixtures/wire/` are generated too, by
+`scripts/wire-fixtures.sh` from the scenarios in `server/test/wire.test.ts`:
+what a page and the server say to each other, kept so a change can prove the
+wire stays the same. `scripts/wire-fixtures.sh --check` (the `server` step)
+fails when the server no longer says what a golden holds. They are recorded,
+never edited by hand ([backend.md](backend.md), "Wire fixtures").
+
 ## Side effects and I/O
 
 - **Rules engine:** none. No clock, no I/O, no global state; randomness only

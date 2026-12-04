@@ -1,6 +1,7 @@
 // Calls the API in-process with a chosen clock, address and origin.
 import { env } from "cloudflare:test";
 import { Deps, Env, handle } from "../src/index";
+import { wireHttp } from "./wire";
 
 /** Monday 30 November 2026, 00:00 in Vietnam (Sunday 17:00 UTC). */
 export const MONDAY = Date.UTC(2026, 10, 29, 17, 0, 0);
@@ -34,6 +35,7 @@ export async function call(method: string, path: string, opts: CallOptions = {})
   });
   const res = await handle(req, { ...env, ...opts.env }, opts.now ?? NOW, opts.deps);
   const text = await res.text();
+  wireHttp(`${method} ${path}`, { at: (opts.now ?? NOW) - NOW, ip: headers["cf-connecting-ip"], key: opts.key, origin: opts.origin, body: opts.body }, { status: res.status, text });
   return { status: res.status, headers: res.headers, data: text ? JSON.parse(text) : null };
 }
 

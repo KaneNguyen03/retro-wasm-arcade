@@ -7,6 +7,7 @@ import { handle } from "../src/index";
 import type { CardTable } from "../src/tables/table";
 import { Hand } from "../src/tables/rules";
 import { call, freshIp, newAccount, NOW } from "./helpers";
+import { wireControl, wireHttp, wireSocket } from "./wire";
 
 export { NOW };
 
@@ -50,19 +51,40 @@ export class Player {
 
   async connect(ticket: string): Promise<void> {
     joinedTables.add(this.table);
+    const ip = freshIp();
+    const route = `GET /v1/tables/${this.table}/socket?ticket=${ticket}`;
     const req = new Request(`http://api.test/v1/tables/${this.table}/socket?ticket=${ticket}`, {
-      headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() },
+      headers: { upgrade: "websocket", "cf-connecting-ip": ip },
     });
     const res = await handle(req, env, NOW);
-    if (res.status !== 101 || !res.webSocket) throw new Error(`socket: ${res.status} ${await res.text()}`);
+    if (res.status !== 101 || !res.webSocket) {
+      const text = await res.text();
+      wireHttp(route, { at: 0, ip }, { status: res.status, text });
+      throw new Error(`socket: ${res.status} ${text}`);
+    }
     const ws = res.webSocket;
     ws.accept();
+    const wire = wireSocket(route, res.status);
+    const send = ws.send.bind(ws);
+    const close = ws.close.bind(ws);
+    let closedHere = false;
+    ws.send = (data) => {
+      wire.up(data);
+      send(data);
+    };
+    ws.close = (code, reason) => {
+      closedHere = true;
+      wire.close("client", code ?? 1005, reason ?? "");
+      close(code, reason);
+    };
     ws.addEventListener("message", (e) => {
       const text = String(e.data);
+      wire.down(text);
       this.log.push(text);
       this.inbox.push(JSON.parse(text));
     });
     ws.addEventListener("close", (e) => {
+      if (!closedHere) wire.close("server", e.code, e.reason);
       if (this.ws === ws) this.closedWith = e.code;
     });
     this.ws = ws;
@@ -131,6 +153,7 @@ export async function stateWhere(p: Player, test: (s: Msg) => boolean, from = 0)
 
 /** Moves the table's clock on by `ms`, without running its alarm. */
 export async function skew(table: string, ms: number): Promise<void> {
+  wireControl({ table, skew: ms });
   await runInDurableObject(stubOf(table), (t: CardTable) => {
     t.clockSkew += ms;
   });
@@ -138,6 +161,7 @@ export async function skew(table: string, ms: number): Promise<void> {
 
 /** Moves the table's clock on by `ms` and runs its alarm. */
 export async function advance(table: string, ms: number): Promise<void> {
+  wireControl({ table, skew: ms, alarm: true });
   const stub = stubOf(table);
   await runInDurableObject(stub, (t: CardTable) => {
     t.clockSkew += ms;
@@ -173,6 +197,7 @@ export async function coins(id: string): Promise<number> {
 
 /** Deals at this table from seeds without an outright win (which would end a hand at the deal). */
 export async function plainDeals(table: string): Promise<void> {
+  wireControl({ table, deals: "plain" });
   await inside(table, (t) => {
     // Bot moves come on the table's clock, not the real one.
     t.later = (ms: number, f: () => void) => {
@@ -211,6 +236,7 @@ export async function privateRoom(guests = 1): Promise<Player[]> {
   const host = await Player.make();
   await host.join("/v1/tables/rooms", { room: "beginner" });
   await plainDeals(host.table);
+  wireControl({ table: host.table, stakes: "off", clock: "held at the next 10 s, +1 ms" });
   await inside(host.table, (t: any) => {
     t.env = { ...t.env, TABLE_STAKES: "off" };
     const base = Math.ceil(t.now() / 10_000) * 10_000 + 1 - t.clockSkew;
