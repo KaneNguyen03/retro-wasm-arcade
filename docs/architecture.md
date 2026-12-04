@@ -17,7 +17,7 @@ in the `lint` step, so Jenkins runs it on every build.
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
 | Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle) that the server loads. No rule of its own. |
-| Shared constants | `crates/proto` | Rust, `no_std`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket, the ids of the games that earn points and the points rule (`points_for`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
+| Shared constants | `crates/proto` | Rust, `no_std`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), the ids of the games that earn points and the points rule (`points_for`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
@@ -46,7 +46,7 @@ What each group uses today (from the `crate::` paths in the code):
 | --- | --- |
 | Hub | Lobby, Games, Online (`online`, `points`, `tables`), Shared; not the Card UI |
 | Lobby | Games, Card UI (`cards_art`), Online, Shared |
-| Games | Shared, Card UI, `tables.rs`, `cards`; and, as debts, Lobby (`tien_len`) and another game (`poker` → `tien_len`) |
+| Games | Shared, Card UI, `tables.rs`, `cards`; and, as a debt, Lobby (`tien_len`) |
 | Card UI | Shared (`art`, `common`, `ui`, `i18n`, `post`, `harness`, `theme`), `cards` |
 | Online | Shared, Games (`all()` for the board), `cards` (`tables.rs`); and, as a debt, Lobby (`online.rs`) |
 | Shared | itself; and, as debts, Lobby (`common.rs`) and Card UI (`ui.rs`) |
@@ -100,7 +100,6 @@ flowchart TD
   cw --> cards
   client --> mq & proto
   games -- "debt" --> lobby
-  games -- "debt: poker uses tien_len" --> games
   online -- "debt" --> lobby
   shared -- "debt" --> lobby
   shared -- "debt" --> cardui
@@ -310,7 +309,12 @@ Structure:
   Poker moves with its own numbers (-1, -2, -3); the server's Poker tests
   send the generated codes through that wasm, so a difference fails them.
   `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK` (a test in
-  `src/tables.rs` compares them).
+  `src/tables.rs` compares them). The server writes its refusals as string
+  literals (`server/src/tables/table.ts`, `rules.ts`, `lobby.ts`,
+  `index.ts`). `proto::Refusal` repeats every reason a table refuses a
+  message with and the join errors the client tells apart; the join route's
+  other errors are not in it yet, and a reason it does not know reaches the
+  player as the generic error.
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls
@@ -322,9 +326,6 @@ Structure:
   `art.rs`).
 - **Game reads lobby settings.** `src/games/tien_len.rs` and
   `src/games/tien_len/online.rs` call `crate::lobby::auto_finish_on()`.
-- **Cross-game import.** `src/games/poker.rs` uses
-  `super::tien_len::error_text` for connection errors; it belongs in
-  `tables.rs` or `table_ui.rs`.
 - **Duplicated online-table plumbing.** `src/games/tien_len/online.rs` and
   the online half of `src/games/poker.rs` each handle connection status,
   reconnects, refusals and pending sends, and they already differ: Poker

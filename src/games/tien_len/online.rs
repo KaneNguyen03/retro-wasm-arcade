@@ -15,7 +15,7 @@
 
 use super::*;
 use crate::table_ui;
-use crate::tables::{self, Conn, Join, JsConn, LastMove, Phase as TPhase, SeatKind, Status as CStatus, TableView};
+use crate::tables::{self, error_text, Conn, Join, JsConn, LastMove, Phase as TPhase, SeatKind, Status as CStatus, TableView};
 use cards::card::FULL_DECK;
 use cards::tien_len::{classify, Breakdown, Trick};
 
@@ -86,27 +86,6 @@ fn bot_style(name: &str) -> u8 {
         "VOLT" => 2,
         _ => 3,
     }
-}
-
-pub(crate) fn error_text(code: &str) -> &'static str {
-    tr(match code {
-        "unknown_room" | "not_found" => S::TlErrUnknownRoom,
-        "table_full" => S::TlErrFull,
-        "rate_limited" => S::TlErrBusy,
-        "unreachable" | "no_server" => S::TlErrUnreachable,
-        "seat_lost" | "not_seated" => S::TlErrSeatLost,
-        "replaced" => S::TlErrReplaced,
-        "removed" => S::TlErrRemoved,
-        "no_name" => S::TlErrNoName,
-        "wrong_game" => S::TlErrWrongGame,
-        "too_many_tables" => S::TlErrTooManyTables,
-        "too_many_rooms" => S::TlErrTooManyRooms,
-        "table_closed" | "too_many_messages" => S::TlErrClosed,
-        "daily_hands" => S::TlErrDailyHands,
-        "tables_full" => S::TlErrTablesFull,
-        "signed_out" | "key_revoked" => S::TlErrSeatLost,
-        _ => S::TlErrOther,
-    })
 }
 
 // --- Layout --------------------------------------------------------------------
@@ -457,21 +436,22 @@ impl TienLen {
                 continue;
             }
             if let Some(reason) = tables::parse_refusal(&text) {
+                use proto::Refusal as R;
                 o.sent = None;
-                if matches!(reason.as_str(), "busy" | "not_now" | "bad_input" | "not_host") {
+                if matches!(reason, R::Busy | R::NotNow | R::BadInput | R::NotHost) {
                     o.rules_sent = None;
                 }
-                if reason != "already" {
+                if reason != R::Already {
                     o.again_at = None;
                     o.setup_sent = false;
                 }
-                let r = match reason.as_str() {
-                    "does_not_beat" => Some(Refusal::DoesNotBeat),
-                    "not_a_combination" => Some(Refusal::NotACombination),
-                    "cannot_pass_lead" => Some(Refusal::CannotPassLead),
-                    "no_finish_on_twos" => Some(Refusal::NoFinishOnTwos),
-                    "must_include_lowest" => self.table.must_include.map(Refusal::MustInclude),
-                    "too_soon" | "bad_reaction" => None,
+                let r = match reason {
+                    R::DoesNotBeat => Some(Refusal::DoesNotBeat),
+                    R::NotACombination => Some(Refusal::NotACombination),
+                    R::CannotPassLead => Some(Refusal::CannotPassLead),
+                    R::NoFinishOnTwos => Some(Refusal::NoFinishOnTwos),
+                    R::MustIncludeLowest => self.table.must_include.map(Refusal::MustInclude),
+                    R::TooSoon | R::BadReaction => None,
                     x if tables::harmless_refusal(x) => None,
                     _ => Some(Refusal::NotYourTurn),
                 };
@@ -1914,13 +1894,11 @@ mod tests {
         {
             let mut c = conn.borrow_mut();
             c.status = Some(CStatus::Failed);
-            c.error = "removed".into();
+            c.error = proto::CLOSE_REMOVED.to_string();
         }
         frames(&mut g, 1);
-        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Error("removed".into()));
-        assert_eq!(error_text("removed"), tr(S::TlErrRemoved));
-        assert_eq!(error_text("no_name"), tr(S::TlErrNoName));
-        assert_eq!(error_text("too_many_tables"), tr(S::TlErrTooManyTables));
+        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Error(proto::CLOSE_REMOVED.to_string()));
+        assert_eq!(error_text(&proto::CLOSE_REMOVED.to_string()), tr(S::TlErrRemoved));
     }
 
     #[test]

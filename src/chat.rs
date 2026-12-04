@@ -386,12 +386,13 @@ impl Chat {
                 true
             }
             Some("refused") if matches!(f.str("for"), Some("chat" | "chatcfg")) => {
-                let note = match f.str("reason") {
-                    Some("too_soon" | "busy") => Some(S::ChatSlow),
-                    Some("too_long") => Some(S::ChatTooLong),
-                    Some("empty") => Some(S::ChatEmpty),
-                    Some("chat_off" | "chat_private_only") => Some(S::ChatIsOff),
-                    Some("not_seated") => Some(S::ChatNotSeated),
+                use proto::Refusal as R;
+                let note = match f.str("reason").map(R::from) {
+                    Some(R::TooSoon | R::Busy) => Some(S::ChatSlow),
+                    Some(R::TooLong) => Some(S::ChatTooLong),
+                    Some(R::Empty) => Some(S::ChatEmpty),
+                    Some(R::ChatOff | R::ChatPrivateOnly) => Some(S::ChatIsOff),
+                    Some(R::NotSeated) => Some(S::ChatNotSeated),
                     _ => None,
                 };
                 self.note = note.map(|n| (n, 0.0));
@@ -1111,6 +1112,10 @@ mod tests {
         assert!(c.receive("t=refused\nreason=too_soon\nfor=chat"));
         assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow));
         assert_eq!(RESTORED.with(|r| r.borrow_mut().take()).as_deref(), Some("again"));
+        for (reason, note) in [("busy", S::ChatSlow), ("too_long", S::ChatTooLong), ("empty", S::ChatEmpty), ("chat_off", S::ChatIsOff), ("chat_private_only", S::ChatIsOff), ("not_seated", S::ChatNotSeated)] {
+            assert!(c.receive(&format!("t=refused\nreason={reason}\nfor=chat")));
+            assert_eq!(c.note.map(|n| n.0), Some(note), "{reason}");
+        }
         let l = lay(cx.size, cx.portrait);
         c.update(0.1, &tap(l.toggle.center()), &cx, &mut |j| sent.push(j.to_string()));
         assert_eq!(sent.last().unwrap(), r#"{"t":"chatcfg","on":false}"#);
