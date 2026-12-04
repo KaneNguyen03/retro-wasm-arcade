@@ -110,7 +110,8 @@ pub fn button(r: Rect, text: &str, kind: Kind, enabled: bool, depth: f32, k: f32
     };
     art::rrect(face, radius * s, fill);
     let size = ty::BODY * k * s;
-    label(text, face.center().x, face.center().y + size * 0.36, size, face.w - 16.0 * k, 12.0 * k, ink, 0.5);
+    let floor = (0.85 * ty::BODY).max(12.0) * k * s;
+    label(text, face.center().x, face.center().y + size * 0.36, size, face.w - 12.0 * k, floor, ink, 0.5);
 }
 
 /// Text at `size` with its baseline at `y`, smaller to fit `room` but never
