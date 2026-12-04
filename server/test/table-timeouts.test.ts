@@ -1,0 +1,381 @@
+import { env } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { handle } from "../src/index";
+import { TimedOut, timedDb, within } from "../src/tables/deadline";
+import { dayOf, utcDayOf } from "../src/time";
+import { alarmOf, drop, meterOf, storedOf, tableWrites } from "./connection-helpers";
+import { call, freshIp } from "./helpers";
+import { advance, inside, NOW, plainDeals, Player, playOut, settle } from "./tables-helpers";
+
+const never = () => new Promise<never>(() => {});
+const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state, (k, v) => (k === "writes" || k === "unbilled" ? undefined : v)));
+
+function stalling(db: D1Database, stalls: (sql: string) => boolean): D1Database {
+  const real = new WeakMap<object, D1PreparedStatement>();
+  const sqlOf = new WeakMap<object, string>();
+  const wrap = (statement: D1PreparedStatement, sql: string): D1PreparedStatement => {
+    const p = new Proxy(statement, {
+      get(target, prop) {
+        if (prop === "bind") return (...values: unknown[]) => wrap(target.bind(...values), sql);
+        const value = Reflect.get(target, prop, target);
+        if (typeof value !== "function") return value;
+        if (prop === "first" || prop === "run" || prop === "all" || prop === "raw") return (...args: unknown[]) => (stalls(sql) ? never() : value.apply(target, args));
+        return value.bind(target);
+      },
+    });
+    real.set(p, statement);
+    sqlOf.set(p, sql);
+    return p;
+  };
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === "prepare") return (sql: string) => wrap(target.prepare(sql), sql);
+      if (prop === "batch") return (list: D1PreparedStatement[]) => (list.some((s) => stalls(sqlOf.get(s) ?? "")) ? never() : target.batch(list.map((s) => real.get(s) ?? s)));
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+async function stall(table: string, stalls: (sql: string) => boolean): Promise<void> {
+  await inside(table, (t: any) => {
+    t.ioTimeoutMs = 50;
+    t.env = { ...t.env, DB: stalling(env.DB, stalls) };
+  });
+}
+
+async function unstall(table: string): Promise<void> {
+  await inside(table, (t: any) => {
+    t.ioTimeoutMs = 5_000;
+    t.env = { ...t.env, DB: env.DB };
+  });
+}
+
+type Mode = "ok" | "never" | "late";
+
+function controlled(db: D1Database, mode: (sql: string) => Mode, lateMs: number, landed: { n: number }): D1Database {
+  const real = new WeakMap<object, D1PreparedStatement>();
+  const sqlOf = new WeakMap<object, string>();
+  const later = <T>(run: () => Promise<T>) =>
+    new Promise<T>((resolve, reject) =>
+      setTimeout(() => {
+        run().then(resolve, reject).finally(() => (landed.n += 1));
+      }, lateMs),
+    );
+  const wrap = (statement: D1PreparedStatement, sql: string): D1PreparedStatement => {
+    const p = new Proxy(statement, {
+      get(target, prop) {
+        if (prop === "bind") return (...values: unknown[]) => wrap(target.bind(...values), sql);
+        const value = Reflect.get(target, prop, target);
+        if (typeof value !== "function") return value;
+        if (prop === "first" || prop === "run" || prop === "all" || prop === "raw") {
+          return (...args: unknown[]) => {
+            const m = mode(sql);
+            if (m === "never") return never();
+            if (m === "late") return later(() => value.apply(target, args));
+            return value.apply(target, args);
+          };
+        }
+        return value.bind(target);
+      },
+    });
+    real.set(p, statement);
+    sqlOf.set(p, sql);
+    return p;
+  };
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === "prepare") return (sql: string) => wrap(target.prepare(sql), sql);
+      if (prop === "batch")
+        return (list: D1PreparedStatement[]) => {
+          const modes = list.map((st) => mode(sqlOf.get(st) ?? ""));
+          const run = () => target.batch(list.map((st) => real.get(st) ?? st));
+          if (modes.includes("never")) return never();
+          if (modes.includes("late")) return later(run);
+          return run();
+        };
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+async function control(table: string, mode: (sql: string) => Mode, lateMs = 300): Promise<{ n: number }> {
+  const landed = { n: 0 };
+  await inside(table, (t: any) => {
+    t.ioTimeoutMs = 50;
+    t.env = { ...t.env, DB: controlled(env.DB, mode, lateMs, landed) };
+  });
+  return landed;
+}
+
+async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  for (let i = 0; i < 500; i++) {
+    if (await check()) return;
+    await settle(10);
+  }
+  throw new Error(`waited in vain for ${what}`);
+}
+
+async function stakedPair(): Promise<[Player, Player]> {
+  const host = await Player.make({ aged: true });
+  await host.join("/v1/tables/rooms", { room: "beginner" });
+  await plainDeals(host.table);
+  const guest = await Player.make({ aged: true });
+  expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+  return [host, guest];
+}
+
+const coinsOf = async (id: string) => (await env.DB.prepare("SELECT coins FROM accounts WHERE id = ?").bind(id).first<{ coins: number }>())!.coins;
+const openSockets = (p: Player) => inside(p.table, (t: any) => t.ctx.getWebSockets(p.id).filter((w: WebSocket) => w.readyState === WebSocket.OPEN).length);
+
+async function answered(p: Player): Promise<boolean> {
+  const from = p.inbox.length;
+  p.send({ t: "ping" });
+  await settle(60);
+  return p.inbox.slice(from).some((m) => m.t === "pong");
+}
+
+async function afterOneHand(): Promise<Player> {
+  const p = await Player.make();
+  await p.join("/v1/tables/rooms", { room: "beginner" });
+  await plainDeals(p.table);
+  p.send({ t: "start" });
+  await settle(60);
+  expect((await playOut(p.table, [p])).phase).toBe("results");
+  return p;
+}
+
+describe("awaited I/O in the table's event queue gives up in time", () => {
+  it("within: the work's own outcome when it comes in time, TimedOut when it does not", async () => {
+    expect(await within(Promise.resolve(3), 50, "x")).toBe(3);
+    await expect(within(Promise.reject(new Error("no")), 50, "x")).rejects.toThrow("no");
+    await expect(within(never(), 20, "the lobby")).rejects.toBeInstanceOf(TimedOut);
+  });
+
+  it("timedDb: statements and batches that answer are unchanged; one that never answers gives up", async () => {
+    let stuck = false;
+    const db = timedDb(stalling(env.DB, () => stuck), 30);
+    expect(await db.prepare("SELECT 1 AS one").first("one")).toBe(1);
+    expect((await db.batch([db.prepare("SELECT ? AS v").bind(2)]))[0].results).toEqual([{ v: 2 }]);
+    stuck = true;
+    await expect(db.prepare("SELECT 1").first()).rejects.toBeInstanceOf(TimedOut);
+    await expect(db.prepare("SELECT ?").bind(1).all()).rejects.toBeInstanceOf(TimedOut);
+    await expect(db.batch([db.prepare("SELECT 1")])).rejects.toBeInstanceOf(TimedOut);
+  });
+
+  it("D1 never answers at the next deal: the event gives up, the table keeps what it saved, answers at once, retries by alarm, and deals once D1 answers", async () => {
+    const p = await afterOneHand();
+    const saved = await storedOf(p.table);
+    let stuck = true;
+    await stall(p.table, () => stuck);
+    const t0 = Date.now();
+    p.send({ t: "again" });
+    await settle(200);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect((await p.latest()).phase).toBe("results");
+    expect(await storedOf(p.table)).toEqual(saved);
+    expect(withoutCounts(await inside(p.table, (t) => t.state))).toEqual(withoutCounts(saved));
+    expect(await alarmOf(p.table)).toBeGreaterThanOrEqual(Date.now() + 25_000);
+    expect(await answered(p)).toBe(true);
+    stuck = false;
+    await unstall(p.table);
+    p.send({ t: "again" });
+    await settle(100);
+    const s = await p.latest();
+    expect(s.phase).toBe("playing");
+    expect(s.hand.n).toBe(2);
+    expect(s.you).toBeGreaterThanOrEqual(0);
+  });
+
+  it("D1 never answers when a hand ends: the hand still ends after the time-out, and its writes are billed once when D1 answers", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(p.table);
+    const day = await inside(p.table, (t) => utcDayOf(t.now()));
+    p.send({ t: "start" });
+    await settle(60);
+    const before = await tableWrites(day);
+    const start = await meterOf(p.table);
+    let stuck = true;
+    await stall(p.table, (sql) => stuck && sql.startsWith("INSERT INTO table_writes"));
+    const timeouts = { n: 0 };
+    await inside(p.table, (t: any) => {
+      const restore = t.restoreAfterTimeout.bind(t);
+      t.restoreAfterTimeout = (e: unknown) => {
+        timeouts.n += 1;
+        return restore(e);
+      };
+    });
+    expect((await playOut(p.table, [p])).phase).toBe("results");
+    expect(timeouts.n).toBe(0);
+    expect(await tableWrites(day)).toBe(before);
+    expect(await answered(p)).toBe(true);
+    stuck = false;
+    await unstall(p.table);
+    await inside(p.table, (t: any) => t.exclusive(() => t.bill(true), () => undefined));
+    const end = await meterOf(p.table);
+    expect((await tableWrites(day)) - before + end.unbilled - start.unbilled).toBe(end.written - start.written);
+    expect(end.unbilled).toBe(0);
+  });
+
+
+  it("the lobby never answers: a join still gets its seat, and the table plays on", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(p.table);
+    await inside(p.table, (t: any) => {
+      t.ioTimeoutMs = 50;
+      t.env = { ...t.env, LOBBY: { idFromName: (n: string) => env.LOBBY.idFromName(n), get: () => ({ fetch: never }) } };
+    });
+    const q = await Player.make();
+    const t0 = Date.now();
+    expect((await q.join(`/v1/tables/rooms/${p.state.code}`)).status).toBe(200);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    p.send({ t: "start" });
+    await settle(100);
+    expect((await p.latest()).phase).toBe("playing");
+    expect(await answered(q)).toBe(true);
+  });
+
+  it("a deal batch that commits after its time-out counts the hand once for each player, as it does at all tables", async () => {
+    const p = await afterOneHand();
+    const day = await inside(p.table, (t) => dayOf(t.now()));
+    const utc = await inside(p.table, (t) => utcDayOf(t.now()));
+    const mine = async () => (await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = ? AND day = ?").bind(p.id, day).first<{ hands: number }>())?.hands ?? 0;
+    const all = async () => (await env.DB.prepare("SELECT hands FROM table_writes WHERE day = ?").bind(utc).first<{ hands: number }>())?.hands ?? 0;
+    const [mine0, all0] = [await mine(), await all()];
+    let late = true;
+    const landed = await control(p.table, (sql) => (late && sql.includes("INSERT INTO table_hands") ? "late" : "ok"));
+    p.send({ t: "again" });
+    await until(() => landed.n > 0, "the late deal batch");
+    expect((await p.latest()).phase).toBe("results");
+    expect((await all()) - all0).toBe(1);
+    late = false;
+    await unstall(p.table);
+    p.send({ t: "again" });
+    await until(async () => (await inside(p.table, (t) => t.state!.phase)) === "playing", "the deal");
+    expect((await all()) - all0).toBe(1);
+    expect((await mine()) - mine0).toBe(1);
+  });
+
+  it("a stake hold that commits after the table refunded its hand holds nothing: the coins stay with the players", async () => {
+    const [host, guest] = await stakedPair();
+    let late = true;
+    const landed = await control(host.table, (sql) => (late && sql.startsWith("INSERT INTO coin_hands") ? "late" : "ok"), 400);
+    host.send({ t: "start" });
+    await until(async () => (await inside(host.table, (t) => t.state!.hand?.escrow)) === "holding", "the hold under way");
+    await until(async () => (await inside(host.table, (t: any) => t.recovered)) === false, "the event giving up");
+    expect(await answered(host)).toBe(true);
+    await until(() => landed.n > 0, "the late hold");
+    late = false;
+    await unstall(host.table);
+    const ref = await inside(host.table, (t) => t.state!.hand!.ref!);
+    expect(await inside(host.table, (t) => t.state!.hand!.escrow)).toBe("refunded");
+    const holds = (await env.DB.prepare("SELECT COUNT(*) AS n FROM coin_holds WHERE ref = ?").bind(ref).first<{ n: number }>())!.n;
+    expect(holds).toBe(0);
+    expect([await coinsOf(host.id), await coinsOf(guest.id)]).toEqual([1000, 1000]);
+  });
+
+  it("a settlement that times out and lands after its retry pays once", async () => {
+    const [host, guest] = await stakedPair();
+    host.send({ t: "start" });
+    await until(async () => (await inside(host.table, (t) => t.state!.hand?.escrow)) === "held", "the stakes held");
+    const ref = await inside(host.table, (t) => t.state!.hand!.ref!);
+    let n = 0;
+    const landed = await control(host.table, (sql) => (sql.startsWith("UPDATE coin_hands SET settles") ? (++n === 1 ? "late" : "ok") : "ok"), 400);
+    for (let guard = 0; guard < 600 && n === 0; guard++) {
+      if ((await host.latest()).phase === "results") break;
+      let moved = false;
+      for (const p of [host, guest]) if (await p.act()) moved = true;
+      if (!moved) await advance(host.table, 1_000);
+    }
+    await until(() => landed.n > 0, "the late settlement");
+    await unstall(host.table);
+    expect(await answered(host)).toBe(true);
+    await until(async () => (await inside(host.table, (t) => t.state!.phase)) === "results", "the results");
+    expect((await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first<{ settles: number }>())!.settles).toBe(1);
+    expect((await coinsOf(host.id)) + (await coinsOf(guest.id))).toBe(2000);
+  });
+
+  it("a time-out after the socket was accepted closes that socket: the 503 leaves nothing open", async () => {
+    const p = await afterOneHand();
+    await drop(p);
+    await advance(p.table, 70_000);
+    expect(await inside(p.table, (t) => [t.state!.phase, t.state!.startRequested])).toEqual(["waiting", true]);
+    const r = await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW });
+    expect(r.status).toBe(200);
+    await control(p.table, (sql) => (sql.includes("INSERT INTO table_hands") ? "never" : "ok"));
+    const res = await handle(new Request(`http://api.test/v1/tables/${p.table}/socket?ticket=${r.data.ticket}`, { headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() } }), env, NOW);
+    expect(res.status).toBe(503);
+    expect(await openSockets(p)).toBe(0);
+  });
+
+  it("while D1 stays stuck, every retry alarm is still counted: a time-out keeps the counts only memory had", async () => {
+    const p = await afterOneHand();
+    const utc = await inside(p.table, (t) => utcDayOf(t.now()));
+    const before = await tableWrites(utc);
+    const start = await meterOf(p.table);
+    await control(p.table, () => "never");
+    for (let i = 0; i < 5; i++) await advance(p.table, 61_000);
+    await unstall(p.table);
+    await inside(p.table, (t: any) => t.exclusive(() => t.bill(true), () => undefined));
+    const end = await meterOf(p.table);
+    expect(end.written - start.written).toBe(5);
+    expect((await tableWrites(utc)) - before + end.unbilled - start.unbilled).toBe(5);
+  });
+
+  it("a START while D1 is stuck gives up like any event: the table goes back to what it saved and answers", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(p.table);
+    expect(await inside(p.table, (t: any) => t.recovered)).toBe(true);
+    await stall(p.table, () => true);
+    p.send({ t: "start" });
+    await until(async () => (await inside(p.table, (t: any) => t.recovered)) === false, "the event giving up");
+    expect(await inside(p.table, (t) => [t.state!.phase, t.state!.startRequested])).toEqual(["waiting", false]);
+    expect(await answered(p)).toBe(true);
+  });
+
+
+  it("PLAY AGAIN for a free seat (a connected player whose seat was given up) while the lobby is stuck is refused as busy, not left unanswered", async () => {
+    const [host, guest] = await stakedPair();
+    host.send({ t: "start" });
+    await until(async () => (await inside(host.table, (t) => t.state!.phase)) === "playing", "the deal");
+    expect((await playOut(host.table, [host, guest])).phase).toBe("results");
+    await inside(host.table, async (t: any) => {
+      const i = t.state.seats.findIndex((x: { account: string | null }) => x.account === guest.id);
+      t.state.seats[i] = { ...t.state.seats[i], kind: "empty", account: null, name: "", ready: false };
+      t.lastSaved = "";
+      await t.save();
+    });
+    await inside(host.table, (t: any) => {
+      t.ioTimeoutMs = 50;
+      t.env = { ...t.env, LOBBY: { idFromName: (n: string) => env.LOBBY.idFromName(n), get: () => ({ fetch: never }) } };
+    });
+    const from = guest.inbox.length;
+    guest.send({ t: "again" });
+    await until(() => guest.inbox.slice(from).some((m) => m.t === "refused"), "a refusal");
+    expect(guest.inbox.slice(from).find((m) => m.t === "refused")).toMatchObject({ reason: "busy", for: "again" });
+    expect(await inside(host.table, (t) => t.state!.seats.some((x) => x.account === guest.id))).toBe(false);
+  });
+
+  it("D1 never answers when a socket opens: 503 at once, and the same ticket opens it once D1 answers", async () => {
+    const p = await Player.make();
+    const r = await call("POST", "/v1/tables/rooms", { key: p.key, body: { room: "beginner" }, now: NOW });
+    expect(r.status).toBe(200);
+    let stuck = true;
+    await stall(r.data.table, () => stuck);
+    const open = () =>
+      handle(new Request(`http://api.test/v1/tables/${r.data.table}/socket?ticket=${r.data.ticket}`, { headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() } }), env, NOW);
+    const t0 = Date.now();
+    expect((await open()).status).toBe(503);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    stuck = false;
+    await unstall(r.data.table);
+    const res = await open();
+    expect(res.status).toBe(101);
+    res.webSocket!.accept();
+    res.webSocket!.close(1000, "bye");
+  });
+});

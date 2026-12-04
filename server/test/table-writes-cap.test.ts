@@ -303,7 +303,7 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     expect(fail.left).toBeLessThan(100);
     expect((await handsOn(day)).get(p.id)).toBe(1);
     const charges = await inside(p.table, (t: Inner) => t.state.charges);
-    expect(charges).toEqual([{ keys: expect.arrayContaining([p.id]), hands: 2, day }]);
+    expect(charges).toEqual([{ keys: expect.arrayContaining([p.id]), hands: 2, day, hand: 1 }]);
     fail.left = 0;
     p.send({ t: "again" });
     await settle(60);

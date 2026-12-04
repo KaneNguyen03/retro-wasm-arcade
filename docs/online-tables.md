@@ -734,7 +734,44 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   every deal players whose key is gone are closed out (4003) and their seat
   freed.
 - **Every event runs alone** (a queue in the object), including its awaits on
-  D1, so a move cannot slip in while stakes are being held.
+  D1, so a move cannot slip in while stakes are being held. A call the table
+  stopped waiting for (below) can still reach D1 later; what such a late
+  call can do is listed there.
+- **No awaited call holds the queue for long** (`tables/deadline.ts`): every
+  D1 statement and batch of the table, and every call to the lobby, gives up
+  after 5 s (`CardTable.ioTimeoutMs`). On 2026-11-29 one table stayed awake
+  15 minutes, every event waiting behind a call that never came back, and
+  used 73% of that day's Durable Object duration. An event that gives up,
+  START included, goes back to what the table last saved, as after an
+  eviction:
+  - Stakes held then are refunded, and a settlement cut short is sent again
+    (see Coins).
+  - It keeps what only its memory knew: the writes counted but not yet
+    billed, the holds to release and the extra hands to charge (a bill
+    clears them only once D1 has applied it).
+  - It marks offline any player whose socket closed meanwhile, sends every
+    page the state, and tries again by alarm no sooner than 30 s later.
+  - A socket that could not open is answered 503 (one accepted already is
+    closed) and its ticket still works.
+  - A PLAY AGAIN that cannot ask the lobby is refused as `busy`.
+
+  A call the table gave up on is not cancelled, and D1 may still apply it
+  late:
+  - A deal batch applied late counts the hand once: the counts at all
+    tables, and each player's and address's, are added only while the
+    hand's hold is new.
+  - A stake hold applied late holds nothing: a refund of a hand that holds
+    nothing yet closes the hand for good (`refundHand`), and the late hold
+    is refused.
+  - A settlement applied late still pays once (`settles` is at most 1).
+
+  A lobby report that gives up is only logged, as before; the lobby hears
+  at the next change. A late one can still arrive after a newer one
+  ([#50](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/50)). A bill of the table's writes
+  that gives up is treated like one that failed: it is logged, the writes
+  wait for the next bill, and the event goes on (a hand still ends). If D1
+  applied that bill late after all, the next one counts those writes
+  again, the safe side.
 
 ## Coins
 
