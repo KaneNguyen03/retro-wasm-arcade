@@ -169,7 +169,7 @@ export interface TableState {
   /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
   release?: string[];
   /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), to add with the next bill. */
-  charges?: { keys: string[]; hands: number; day: number }[];
+  charges?: { keys: string[]; hands: number; day: number; hand?: number }[];
 }
 
 /** Players the session scoreboard keeps (those seated now first). */
@@ -375,7 +375,13 @@ export class CardTable extends DurableObject<Env> {
 
   private async restoreAfterTimeout(e: TimedOut): Promise<void> {
     console.error("table event timed out", e.message);
+    const kept = this.state;
     this.state = (await this.ctx.storage.get<TableState>("state")) ?? null;
+    if (this.state && kept) {
+      this.state.unbilled = kept.unbilled;
+      this.state.release = kept.release;
+      this.state.charges = kept.charges;
+    }
     this.dropGame();
     this.recovered = false;
     this.lastSaved = "";
@@ -682,8 +688,13 @@ export class CardTable extends DurableObject<Env> {
     }
     for (const x of s.seats) if (x.next?.account === t.account) x.next.connected = true;
     s.touched = this.now();
-    if (s.phase === "waiting" && s.startRequested) await this.tick();
-    else await this.commit();
+    try {
+      if (s.phase === "waiting" && s.startRequested) await this.tick();
+      else await this.commit();
+    } catch (e) {
+      if (e instanceof TimedOut) server.close(1013, "busy");
+      throw e;
+    }
     this.send(server, t.account);
     if (s.kind === "private" && !s.chatOff && this.chatLog.length > 0 && this.inRoom(t.account)) this.reply(server, { t: "chatlog", lines: this.chatLog });
     return new Response(null, { status: 101, webSocket: client });
@@ -1022,7 +1033,14 @@ export class CardTable extends DurableObject<Env> {
           if (free < 0) return refuse("table_full");
           if (!action()) return;
           // The same cap on tables per account as a join through the Worker.
-          if (!(await this.lobbyAllows(meta.account))) return refuse("too_many_tables");
+          let allowed: boolean;
+          try {
+            allowed = await this.lobbyAllows(meta.account);
+          } catch (e) {
+            if (e instanceof TimedOut) refuse("busy");
+            throw e;
+          }
+          if (!allowed) return refuse("too_many_tables");
           const before = players(s);
           s.seats[free] = { ...emptySeat(), kind: "human", account: meta.account, name: meta.name ?? "", ready: true, connectedOnce: true, keyHash: meta.keyHash ?? null, ipKey: meta.ipKey ?? null, chips: freshChips(s) };
           if (s.phase === "waiting" && !s.seats.some((x, i) => i !== free && x.kind === "human")) s.since = now;
@@ -1054,7 +1072,7 @@ export class CardTable extends DurableObject<Env> {
     try {
       await this.tick();
     } catch (e) {
-      if (s.phase !== "waiting") throw e;
+      if (e instanceof TimedOut || s.phase !== "waiting") throw e;
       console.error("start failed", e instanceof Error ? e.message : String(e));
       s.startRequested = false;
       await this.commit();
@@ -1817,8 +1835,8 @@ export class CardTable extends DurableObject<Env> {
     const rows = await this.db.batch<Record<string, number | string>>([
       ...keys.map((k) =>
         this.db.prepare(
-          "INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1) ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1 RETURNING account_id, hands",
-        ).bind(k, day),
+          "INSERT INTO table_hands (account_id, day, hands) SELECT ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1",
+        ).bind(k, day, hold),
       ),
       this.db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands) VALUES (?, 0, 0)").bind(utc),
       this.db.prepare(
@@ -1826,14 +1844,12 @@ export class CardTable extends DurableObject<Env> {
       ).bind(utc, TABLE_LIMITS.handsAllTablesDay, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, TABLE_LIMITS.writesAllTablesDay, hold),
       this.db.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
       this.db.prepare("SELECT ref FROM table_holds WHERE ref = ?").bind(hold),
+      this.db.prepare(`SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (${keys.map(() => "?").join(", ")})`).bind(day, ...keys),
       ...bill.statements,
     ]);
-    bill.done(rows.slice(keys.length + 4));
+    bill.done(rows.slice(keys.length + 5));
     const count = new Map<string, number>();
-    for (const r of rows.slice(0, keys.length)) {
-      const row = (r.results as { account_id: string; hands: number }[])[0];
-      if (row) count.set(row.account_id, row.hands);
-    }
+    for (const row of rows[keys.length + 4].results as { account_id: string; hands: number }[]) count.set(row.account_id, row.hands);
     const over = new Set<string>();
     // Every table together: past the day's budget nobody is dealt in (the
     // free plan's storage writes are shared by the whole account).
@@ -1857,8 +1873,8 @@ export class CardTable extends DurableObject<Env> {
    */
   private chargeWrites(h: HandState): void {
     const extra = Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1;
-    if (extra <= 0 || !h.keys?.length) return;
-    this.state!.charges = [...(this.state!.charges ?? []), { keys: h.keys, hands: extra, day: dayOf(h.startedAt) }];
+    if (extra <= 0 || !h.keys?.length || this.state!.charges?.some((c) => c.hand === h.n)) return;
+    this.state!.charges = [...(this.state!.charges ?? []), { keys: h.keys, hands: extra, day: dayOf(h.startedAt), hand: h.n }];
     h.keys = [];
   }
 

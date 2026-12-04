@@ -263,8 +263,13 @@ export async function settleHand(db: D1Database, ref: string, payouts: Stake[], 
   await finish(db, ref, map, "settled", now, extra);
 }
 
-/** Gives every stake of a hand back (an aborted hand). */
+/**
+ * Gives every stake of a hand back (an aborted hand). A hand that holds
+ * nothing yet is closed for good first, so a hold that arrives later (one
+ * its table gave up waiting for) is refused and takes nothing.
+ */
 export async function refundHand(db: D1Database, ref: string, now: number): Promise<void> {
+  await db.prepare("INSERT OR IGNORE INTO coin_hands (ref, tier, created_at, settles, outcome) VALUES (?, 'none', ?, 1, 'refund')").bind(ref, now).run();
   const holds = (await db.prepare("SELECT account_id, stake FROM coin_holds WHERE ref = ?").bind(ref).all<{ account_id: string; stake: number }>()).results;
   await finish(db, ref, new Map(holds.map((h) => [h.account_id, h.stake])), "refund", now);
 }
