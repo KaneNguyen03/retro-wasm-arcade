@@ -79,9 +79,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const acted=new Map(),calls=[],steps=[];
     const step=label=>steps.push([label,Date.now()]);
     const during=t=>steps.reduce((l,[n,at])=>at<=t?n:l,"the start");
-    const serve=async()=>{
+    const serve=async(skip)=>{
       let pending=false;
       for(const p of [a,b]) {
+        if(p===skip)continue;
         const i=p.messages.findLastIndex(m=>m.t==="state");
         const s=i<0?null:p.messages[i];
         if(!s||s.phase!=="playing"||!s.hand||s.hand.turn!==s.you||acted.get(p)===s.hand.ply)continue;
@@ -94,11 +95,11 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
       }
       return pending;
     };
-    const meanwhile=async(work)=>{
+    const meanwhile=async(work,skip)=>{
       let done=false;
       const w=work();
       w.then(()=>{done=true;},()=>{done=true;});
-      while(!done)if(!await serve())await new Promise(r=>setTimeout(r,100));
+      while(!done)if(!await serve(skip))await new Promise(r=>setTimeout(r,100));
       return w;
     };
     const playing=async(p)=>{
@@ -111,9 +112,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     check("two pages share the same Poker table", await a.page.evaluate(()=>window.arcadeTables.table()) === await b.page.evaluate(()=>window.arcadeTables.table()));
     step("the desktop screenshot"); await meanwhile(()=>shot(a,"playing"));
     step("the phone screenshot"); await meanwhile(()=>shot(b,"playing"));
-    step("the reaction"); await serve();
-    {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
-     const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
+    step("the reaction"); await meanwhile(async()=>{
+      const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
+      const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);
+    },b);
     step("the betting loop");
     for (const end=Date.now()+360000;Date.now()<end;) {
       const va=await probe(a),vb=await probe(b);
