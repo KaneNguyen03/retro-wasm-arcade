@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, Hand, PASS, RULES } from "../src/tables/rules";
-import { internals, patch, seeds, snapshot } from "./seams";
+import { dropAlarm, patch, seeds, snapshot } from "./seams";
 import { advance, coins, inside, Msg, plainDeals, Player, playOut, privateRoom, refusal as send, settle, skew } from "./tables-helpers";
 
 /** The seat kinds of a state, in order. */
@@ -479,7 +479,7 @@ describe("auto-pass (Tiến lên)", () => {
     const { players, seat } = await facingPair(1);
     const mover = players[seat];
     const ply = (await mover.latest()).hand.ply;
-    await internals(mover.table, (t) => t.ctx.storage.deleteAlarm());
+    await dropAlarm(mover.table);
     await skew(mover.table, CLOCK.auto + 200);
     await patch(mover.table, (st) => {
       st.seats[seat].acted = false;

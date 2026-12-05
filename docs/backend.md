@@ -434,8 +434,9 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
 - Tests reach a card table through `server/test/seams.ts`: `snapshot` (a
   copy of its state, with its clock, write count, alarm, storage, the hand
   and what a player sees), `patch` (edit the state, saved or not), `seeds`
-  (the deals), `timers` (bot moves), `clock` (skew, hold, release), `vars`
-  (bindings), `writes` (storage writes while something runs) and
+  (the deals), `timers` (bot moves), `clock` (skew, hold, release),
+  `dropAlarm` (the pending alarm removed), `vars` (bindings), `writes`
+  (storage writes while something runs) and
   `internals`, which marks a test that still reads or replaces the engine's
   own fields: each such call needs a test hook in the engine's test build
   when the table moves to Rust
