@@ -83,10 +83,10 @@ statements in `server/src/index.ts`, including index rows:
 | A run: ticket | 3 (ticket and its index, rate counter) |
 | A run: result | 8 to 10 (ticket, account, weekly row and its index, best score when beaten, the coin ledger row and its index, rate counter) |
 | Nickname change | 2 |
-| A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); every table counts the D1 rows of its deals and bills, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player or 1,500 of six people at six addresses; the hands still in play and the bills still come, so at worst about 38,000, and the PoC's tables get 2,000 (`docs/online-tables.md`) |
+| A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); every table counts the D1 rows of its deals and bills, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player or 1,500 of six people at six addresses; the hands still in play and the bills still come, so at worst about 40,000, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
 
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
-60,000 hold about 4,000 runs and 2,000 new accounts a day. Requests: each run is 2 to 4 requests (with the CORS
+57,000 hold about 4,000 runs and 1,700 new accounts a day. Requests: each run is 2 to 4 requests (with the CORS
 preflights), each lobby visit 1 to 3, so the 100,000 requests a day are not
 the first limit. Reads: the board is one indexed query of 50 rows plus a
 count for the player's own rank (it reads the rows ahead of the player), well

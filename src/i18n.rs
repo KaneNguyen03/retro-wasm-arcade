@@ -354,6 +354,7 @@ strings! {
     TlErrUnknownRoom => "No room has this code", "Không có phòng với mã này";
     TlErrFull => "This table is full", "Bàn đã đủ người";
     TlErrBusy => "Too many tries: wait a while", "Thử quá nhiều lần: đợi một lát";
+    TlErrTableBusy => "The table is busy: try again", "Bàn đang bận: thử lại nhé";
     TlErrUnreachable => "The server cannot be reached", "Không kết nối được máy chủ";
     TlErrSeatLost => "Your seat was given up", "Ghế của bạn đã được nhường";
     TlErrReplaced => "This table is open in another tab", "Bàn đang mở ở thẻ khác";

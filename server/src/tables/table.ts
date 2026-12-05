@@ -18,7 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOT_NAMES, CLOCK, d1RowsBudget, dealRows, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS } from "./config";
+import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES } from "./chat";
 import { dayOf, utcDayOf } from "../time";
@@ -28,6 +28,7 @@ import { TimedOut, timedDb, within } from "./deadline";
 const CHAIN_MOVES = 6;
 /** No alarm sooner than this from now: an alarm is never set in the past. */
 const MIN_ALARM_MS = 500;
+const ALARM_LATE_MS = 5_000;
 /** Alarm runs per minute before the safety net spaces them a minute apart. */
 const ALARMS_PER_MINUTE = 30;
 const FALLBACK_MS = 5_000;
@@ -170,16 +171,18 @@ export interface TableState {
   release?: string[];
   /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), to add with the next bill. */
   charges?: { keys: string[]; hands: number; day: number; hand?: number }[];
-  /** The UTC day on which a bill found TABLE_LIMITS.writesAllTablesDay billed at all tables: for the rest of it, the table bills at every event. */
+  /** The UTC day on which a bill found this deployment's writes line (tableBudgets) billed at all tables: for the rest of it, the table bills at every event. */
   near?: number;
-  /** The UTC day on which a bill found TABLE_LIMITS.writesStopDay billed: for the rest of it, the table plays no hand and seats nobody. */
+  /** The UTC day on which a bill found this deployment's hard stop (tableBudgets) billed: for the rest of it, the table plays no hand and seats nobody. */
   stop?: number;
   /** A close whose last bill failed tries again from this time. */
   closeAt?: number;
   /** Closes tried and failed so far: each next try waits twice as long. */
   closeTries?: number;
-  /** Deals since the last hand that took a hold and then dealt nothing: the next deal's hold gets a ref of its own. */
+  /** Deals in this table's life that took a hold and then dealt nothing (it only goes up): each next deal's hold gets a ref of its own. */
   dealTries?: number;
+  /** The alarm (real time; null: none) whose write the saved counts include: a table that wakes to another one stored counts the write that set it. */
+  alarmAt?: number | null;
 }
 
 /** Players the session scoreboard keeps (those seated now first). */
@@ -350,6 +353,8 @@ export class CardTable extends DurableObject<Env> {
   /** What storage holds now, and the alarm set, so unchanged state costs no write. */
   private lastSaved = "";
   private lastAlarm: number | null | undefined = undefined;
+  private wake: { saved: number | null; stored: number | null } | null = null;
+  private byAlarm = false;
   /** Actions other than moves (play again, start, remove, leave) this minute, for the whole table. */
   private actions = { minute: 0, n: 0 };
   /** When each account last reacted (memory only). */
@@ -414,6 +419,8 @@ export class CardTable extends DurableObject<Env> {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get<TableState>("state")) ?? null;
+      const saved = this.state?.alarmAt;
+      if (saved !== undefined) this.wake = { saved, stored: await ctx.storage.getAlarm() };
     });
   }
 
@@ -425,7 +432,7 @@ export class CardTable extends DurableObject<Env> {
   private async save(): Promise<void> {
     // The hand's write counter rides along with real saves but never causes
     // one: it is left out of the comparison (code re-check C).
-    const text = JSON.stringify(this.state, (k, v) => (k === "writes" || k === "unbilled" ? undefined : v));
+    const text = JSON.stringify(this.state, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v));
     if (text === this.lastSaved) return;
     this.countWrite();
     await this.ctx.storage.put("state", this.state);
@@ -451,6 +458,7 @@ export class CardTable extends DurableObject<Env> {
     const others = releases.length + charges.reduce((n, c) => n + c.keys.length, 0) + bills.filter(([day]) => Number(day) !== today).length;
     if ((others > 0 || extra > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
     const mine = bills.find(([day]) => Number(day) === today);
+    const budgets = tableBudgets(this.env);
     const first = [
       ...releases.map((ref) => this.db.prepare("DELETE FROM table_holds WHERE ref = ?").bind(ref)),
       ...charges.flatMap((c) => c.keys.map((k) => this.db.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(c.hands, k, c.day))),
@@ -470,14 +478,14 @@ export class CardTable extends DurableObject<Env> {
         for (const r of results.slice(first.length)) {
           const row = (r.results as { day: number; writes: number }[])[0];
           if (row?.day !== today) continue;
-          if (row.writes >= TABLE_LIMITS.writesAllTablesDay) s.near = today;
-          if (row.writes >= TABLE_LIMITS.writesStopDay) s.stop = today;
+          if (row.writes >= budgets.writes) s.near = today;
+          if (row.writes >= budgets.stop) s.stop = today;
         }
         const left = { ...s.unbilled };
         for (const [day, n] of bills) left[day] -= n;
         s.unbilled = Object.fromEntries(Object.entries(left).filter(([, n]) => n > 0));
-        s.release = (s.release ?? []).filter((ref) => !releases.includes(ref));
-        s.charges = (s.charges ?? []).filter((c) => !charges.includes(c));
+        if (releases.length > 0) s.release = (s.release ?? []).filter((ref) => !releases.includes(ref));
+        if (charges.length > 0) s.charges = (s.charges ?? []).filter((c) => !charges.includes(c));
         this.lastSaved = "";
       },
     };
@@ -696,8 +704,11 @@ export class CardTable extends DurableObject<Env> {
     for (const [t, v] of Object.entries(s.tickets)) if (v.exp < now) delete s.tickets[t];
     const ticket = token();
     s.tickets[ticket] = { account: a.account, name: a.name, exp: now + CLOCK.ticket, keyHash: a.keyHash, ipKey: a.ipKey };
+    delete s.closeAt;
+    delete s.closeTries;
     s.touched = now;
     await this.commit();
+    if (this.stopped()) return json({ error: "tables_full" }, 429);
     return json({ ticket, seat, waiting, table: s.id, code: s.code, game: gameOf(s) });
   }
 
@@ -1161,6 +1172,7 @@ export class CardTable extends DurableObject<Env> {
     // The alarm that just ran is gone: the next one must be set even if it is
     // at the same time as before.
     this.lastAlarm = undefined;
+    this.byAlarm = true;
     return this.exclusive(async () => {
       await this.tick();
       // Only alarms that found nothing to do count for the safety net: the
@@ -1187,6 +1199,16 @@ export class CardTable extends DurableObject<Env> {
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
+    if (this.wake && this.state) {
+      const { saved, stored } = this.wake;
+      this.wake = null;
+      const firing = this.byAlarm && stored === null;
+      const lost = firing ? saved === null || saved > Date.now() || Date.now() - saved > ALARM_LATE_MS : stored !== saved && !(stored === null && saved !== null && saved <= Date.now());
+      if (lost) {
+        this.countWrite(1);
+        this.state.alarmAt = stored;
+      }
+    }
     const h = this.state?.hand;
     if (h && h.escrow === "holding" && h.ref) {
       await refund(this.db, h.ref, this.now());
@@ -1823,6 +1845,7 @@ export class CardTable extends DurableObject<Env> {
     this.writes += 1;
     this.countWrite();
     this.lastAlarm = when;
+    s.alarmAt = when;
   }
 
   /**
@@ -1895,12 +1918,13 @@ export class CardTable extends DurableObject<Env> {
     const bill = this.billing();
     const cost = dealRows(keys.length);
     const mine = bill.today.day === utc ? bill.today : { writes: 0, rows: 0 };
+    const budgets = tableBudgets(this.env);
     const rows = await this.db.batch<Record<string, number | string>>([
       ...bill.statements,
       this.db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands, d1_rows) VALUES (?, 0, 0, 1)").bind(utc),
       this.db.prepare(
         "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?)",
-      ).bind(cost, utc, mine.rows, dealRows(2), d1RowsBudget(this.env.TABLE_D1_ROWS_DAY), mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, TABLE_LIMITS.writesAllTablesDay, hold),
+      ).bind(cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold),
       this.db.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
       ...keys.map((k) =>
         this.db.prepare(

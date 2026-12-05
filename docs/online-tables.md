@@ -201,6 +201,15 @@ move a lot cost more (each move of a person is a save), so:
     records what was billed, so a table restored after an eviction or
     hibernation never bills the same writes again. Only a crash between
     the two could; that counts them twice, the safe side.
+  - An alarm set in an event that changes nothing else is a write the
+    table counts in memory, with no save to keep the count. So the saved
+    state says which alarm its counts include (`TableState.alarmAt`). A
+    table that wakes to another alarm stored, other than one that has run,
+    counts the write that set it at its first event. A table woken by that
+    alarm itself sees none stored (it is running), so it counts the write
+    unless the saved alarm is the one firing (due within 5 s); one
+    delivered later than that is counted once more, the safe side. Two or
+    more such alarm writes between two saves still lose all but one.
   - The count only ever goes up: a bill that is sent again after a failure
     counts twice, the safe side, and nothing is ever taken back. A bill
     that fails is logged and stays waiting for the next one, so a D1 error
@@ -228,11 +237,14 @@ move a lot cost more (each move of a person is a save), so:
       resumes and room codes. This ends every hand at a table that bills,
       a usual one too (holds only reserve room for new deals), so long
       hands (a Poker hand of many small raises) cannot run past it. The
-      10,000 rows left below Cloudflare's 100,000 are for the lobby, not
-      metered yet
+      10,000 rows left below Cloudflare's 100,000 are shared with the PoC
+      (below), whose tables stop at 3,000: that leaves about 7,000 for
+      both deployments' lobbies, not metered yet
       ([#43](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/43)),
-      and for the writes each table had waiting when the count passed
-      80,000 (fewer than 40; after that it bills at every event).
+      and for the writes tables have not billed. These lines count billed
+      writes: a table waiting for players can hold up to 39 more it has
+      not billed, which no join test sees, so many open rooms can pass
+      them ([#55](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/55)).
     - `d1RowsAllTablesDay` = 25,000: the D1 rows the tables write. Each
       deal counts the rows of its own batch (`dealRows`: one per account
       and per address counted, the count at all tables, the hold) and each
@@ -241,11 +253,14 @@ move a lot cost more (each move of a person is a save), so:
       people at six addresses. Deals and joins stop at 25,000, on one
       test: what is counted before the deal, plus room for a deal of one
       player. The hands still in play and the bills still come after it:
-      a few rows a hand (about 3,000 at most), and past 80,000 storage
-      writes one bill a table event (at most 10,000). At worst the tables
-      write about 38,000. The PoC Worker's database shares the account's
-      quota, so its tables get 2,000 (`TABLE_D1_ROWS_DAY` in its
-      `wrangler.toml` vars). That leaves about 60,000 of D1's 100,000 for
+      a few rows a hand (typically about 3,000 in all; more when many
+      hands of over 80 writes are in play, each charging a row per key),
+      a bill every 40 writes up to 80,000 storage writes (about 2,000),
+      and past 80,000 one bill a table event (at most 10,000). At worst the
+      tables write about 40,000. The PoC Worker's database shares the
+      account's quota, so its deals stop at 1,500 (`TABLE_D1_ROWS_DAY` in
+      its `wrangler.toml` vars) and its tables write about 2,500 at worst
+      by the same count. That leaves about 57,000 of D1's 100,000 for
       runs (about 12 rows each, their rate counters included), new
       accounts (5 each) and the one rate-limit row of each table join; the
       PoC's own runs and accounts come out of the same rows, which is the
@@ -484,8 +499,8 @@ SETUP beside PLAY AGAIN (`{"t":"setup"}`, sent once), back to that setup.
 | --- | --- | --- |
 | `POST /v1/tables/quick` | `{"room": "beginner" \| "standard" \| "masters"}` | a seat at a public table of that room (the lobby picks it) |
 | `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host |
-| `POST /v1/tables/rooms/<CODE>` | `{}` | a seat in that private room, or yours again |
-| `POST /v1/tables/<id>/resume` | `{}` | back to the seat you hold; 404 `not_seated` when it was given up |
+| `POST /v1/tables/rooms/<CODE>` | `{}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
+| `POST /v1/tables/<id>/resume` | `{}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
 
 Each answers `{"table", "ticket", "seat", "waiting", "code", "link", "socket"}`.
 `seat` is -1 and `waiting` a seat number when the hand is already going: you
@@ -785,13 +800,19 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     page the state, and tries again by alarm no sooner than 30 s later.
   - A socket that could not open is answered 503 (one accepted already is
     closed) and its ticket still works.
+  - A join by code or a resume whose table call gave up is answered 503
+    `busy`: the page tries a resume again and keeps the seat, and shows
+    "The table is busy: try again" for a join.
   - A PLAY AGAIN that cannot ask the lobby is refused as `busy`.
 
   A call the table gave up on is not cancelled, and D1 may still apply it
   late:
   - A deal batch applied late counts the hand once: the counts at all
     tables, and each player's and address's, are added only while the
-    hand's hold is new.
+    hand's hold is new. That goes by the hand, not by the player, so one
+    who sits down between the late batch and the table's next try plays
+    that one hand uncounted (the security review of #42, N2): one hand,
+    and only when D1 commits a write after the 5 s limit.
   - Extra hands charged in a bill D1 applies late are charged again, the
     safe side.
   - A stake hold applied late holds nothing: a refund of a hand that holds
@@ -880,7 +901,7 @@ between people who talk; the caps above bound what collusion can move.
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
-| Writes and D1 rows at all tables | 80,000 storage writes and 25,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for its own D1 rows, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
+| Writes and D1 rows at all tables | 80,000 storage writes and 25,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for the D1 rows of a deal of one player, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests
@@ -944,7 +965,21 @@ between people who talk; the caps above bound what collusion can move.
   `harness-out/online/`.
 
 Free-plan quotas are per Cloudflare account: the PoC's traffic counts
-against the same daily limits as production. Keep the PoC short-lived and
+against the same daily limits as production. The PoC's tables therefore
+have lines of their own, set in its `wrangler.toml` vars and read by
+`tableBudgets`: deals stop at 2,500 storage writes (`TABLE_WRITES_DAY`),
+the hard stop is at 3,000 (`TABLE_WRITES_STOP_DAY`) and deals stop at
+1,500 D1 rows (`TABLE_D1_ROWS_DAY`). A var set to anything but a positive
+whole number stops the PoC's tables instead of lifting their budget, no
+var goes above production's line, and the deal line never sits above the
+stop. A var left out would give the PoC production's lines, so
+`scripts/deploy-api-poc.sh` refuses to deploy unless all three are in
+`[env.poc.vars]`. So the PoC's tables bill at most about 3,000 of the
+account's 100,000 storage writes, out of production's 10,000 margin (above),
+and write about 2,500 D1 rows a day at worst; open rooms can hold more
+they have not billed
+([#55](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/55)).
+Its runs and accounts are not capped this way: keep the PoC short-lived and
 delete it after the demo (below), or give it its own Cloudflare account.
 
 ## The PoC environment
