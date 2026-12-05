@@ -1,6 +1,7 @@
 "use strict";
 const path = require("path");
 const wire = require("./lib/wire");
+const { printRecord } = require("./lib/report");
 module.exports = async function runPoker(browser, site, api, opts, Driver) {
   wire.scenario("poker-online");
   const rec = { viewport: "desktop+phone", screen: "online-poker", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
@@ -32,9 +33,9 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
   const open = async (viewport) => {
     const context = await browser.newContext({ viewport: {width: viewport.width,height:viewport.height}, deviceScaleFactor:viewport.dpr,hasTouch:viewport.touch,isMobile:viewport.touch });
     const page = await context.newPage(); const cdp = await context.newCDPSession(page);
-    const p = {context,page,viewport,d:new Driver(page,cdp,viewport),messages:[]}; players.push(p);
+    const p = {context,page,viewport,d:new Driver(page,cdp,viewport),messages:[],seen:[]}; players.push(p);
     page.on("pageerror", e => rec.issues.push({kind:"page error",text:String(e)}));
-    page.on("websocket", ws => ws.on("framereceived", f => { try {p.messages.push(JSON.parse(String(f.payload)));}catch (_) {rec.issues.push({kind:"protocol",text:"non-JSON websocket message"});} }));
+    page.on("websocket", ws => ws.on("framereceived", f => { try {p.messages.push(JSON.parse(String(f.payload)));p.seen.push(Date.now());}catch (_) {rec.issues.push({kind:"protocol",text:"non-JSON websocket message"});} }));
     return p;
   };
   try {
@@ -75,20 +76,61 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await b.d.frames(4); await shot(b,"chat-panel");
     await a.d.frames(4); await shot(a,"chat-bubble");
     const cl=(await probe(b)).chatButtons; await b.d.point(cl.chat_close[0],cl.chat_close[1],1); await b.d.frames(2);
+    const acted=new Map(),calls=[],steps=[];
+    const step=label=>steps.push([label,Date.now()]);
+    const during=t=>steps.reduce((l,[n,at])=>at<=t?n:l,"the start");
+    const serve=async(skip)=>{
+      let pending=false;
+      for(const p of [a,b]) {
+        if(p===skip)continue;
+        const i=p.messages.findLastIndex(m=>m.t==="state");
+        const s=i<0?null:p.messages[i];
+        if(!s||s.phase!=="playing"||!s.hand||s.hand.turn!==s.you||acted.get(p)===s.hand.ply)continue;
+        pending=true;
+        const v=await probe(p);
+        const call=v&&v.buttons.Call;
+        if(!v||!v.ready||v.ply!==s.hand.ply||!call||!call[2]){await p.d.frames(1);continue;}
+        await p.d.point(call[0],call[1],1);acted.set(p,s.hand.ply);
+        calls.push({page:p===a?"desktop":"phone",ply:s.hand.ply,left:s.hand.turnLeft-(Date.now()-p.seen[i]),total:s.hand.turnTotal,began:during(p.seen[i])});
+      }
+      return pending;
+    };
+    const meanwhile=async(work,skip)=>{
+      let done=false;
+      const w=work();
+      w.then(()=>{done=true;},()=>{done=true;});
+      while(!done)if(!await serve(skip))await new Promise(r=>setTimeout(r,100));
+      return w;
+    };
+    const playing=async(p)=>{
+      for (let i=0;i<600;i++) {await serve();const v=await probe(p);if(v&&v.tablePhase==="playing")return;await p.d.frames(1);}
+      throw new Error("Poker state did not arrive: "+JSON.stringify(await probe(p)));
+    };
+    step("the start");
     await click(a,"Start");
-    await until(a,v=>v.tablePhase==="playing"); await until(b,v=>v.tablePhase==="playing");
+    await playing(a); await playing(b);
     check("two pages share the same Poker table", await a.page.evaluate(()=>window.arcadeTables.table()) === await b.page.evaluate(()=>window.arcadeTables.table()));
-    await shot(a,"playing"); await shot(b,"playing");
-    {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
-     const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
-    let guard=0;
-    while (++guard<300) {
+    step("the desktop screenshot"); await meanwhile(()=>shot(a,"playing"));
+    step("the phone screenshot"); await meanwhile(()=>shot(b,"playing"));
+    step("the reaction"); await meanwhile(async()=>{
+      const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
+      const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);
+    },b);
+    step("the betting loop");
+    for (const end=Date.now()+360000;Date.now()<end;) {
       const va=await probe(a),vb=await probe(b);
-      if(va.tablePhase==="results"&&vb.tablePhase==="results")break;
-      let moved=false;
-      for(const p of [a,b]) {const v=await probe(p);if(v.ready){await click(p,"Call");moved=true;}}
-      if(!moved){await a.d.frames(2);await b.d.frames(2);}
+      if(va&&vb&&va.tablePhase==="results"&&vb.tablePhase==="results")break;
+      if(!await serve())await new Promise(r=>setTimeout(r,100));
     }
+    step("the results");
+    const ranOut=p=>new Set(p.messages.filter(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&m.last.bot&&m.last.seat===m.you).map(m=>m.hand.ply)).size;
+    const sec=ms=>(ms/1000).toFixed(1);
+    const slow=calls.reduce((x,c)=>!x||c.left/c.total<x.left/x.total?c:x,null);
+    rec.notes.push(`${slow?`the slowest Call was sent with ${sec(slow.left)} s of its ${sec(slow.total)} s turn left (${slow.page}, ply ${slow.ply}, its turn began during ${slow.began})`:"no Call was sent"}; turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
+    rec.notes.push(`steps of the hand: ${steps.slice(0,-1).map(([n,at],k)=>`${n} ${sec(steps[k+1][1]-at)} s`).join(", ")}`);
+    rec.notes.push(`Calls, time left of the turn: ${calls.map(c=>`${c.page} ply ${c.ply} ${sec(c.left)}/${sec(c.total)} s (began during ${c.began})`).join("; ")}`);
+    const own=p=>p.messages.some(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&!m.last.bot&&m.last.seat===m.you);
+    check("each page's own Call reached the table",own(a)&&own(b),`turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
     const pa=await probe(a),pb=await probe(b);
     check("both pages reach showdown",pa.tablePhase==="results"&&pb.tablePhase==="results");
     const states=p=>p.messages.filter(m=>m.t==="state");
@@ -125,9 +167,12 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
         }
       }
     }
+    for(const p of [a,b])await p.context.close().catch(()=>{});
     // A host on a phone: a six-seat room, the seat setup.
     const c = await open({name:"phone-portrait",width:390,height:844,dpr:2,touch:true});
-    await c.d.open(site.url,{...query,game:"poker"});
+    let t0=Date.now();
+    await c.d.open(site.url,{...query,game:"poker"},180000);
+    rec.notes.push(`the phone host's page: load and first frames in ${Math.round((Date.now()-t0)/1000)} s (first-frame wait 180 s)`);
     await until(c,v=>v.phase==="rooms"); await click(c,"Create"); await nameFirst(c); await until(c,v=>v.tablePhase==="waiting"&&v.levels&&v.levels.length===6);
     await click(c,"SeatOff(2)"); await until(c,v=>v.levels[2]===-2);
     await c.d.frames(6);
@@ -138,7 +183,9 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await shot(c,"host-alone");
     const code = new URL(await c.page.evaluate(()=>window.arcadeTables.link())).searchParams.get("room");
     const e = await open({name:"desktop",width:1100,height:700,dpr:1,touch:false});
-    await e.d.open(site.url,{...query,game:"poker"});
+    t0=Date.now();
+    await e.d.open(site.url,{...query,game:"poker"},180000);
+    rec.notes.push(`the page joining by code: load and first frames in ${Math.round((Date.now()-t0)/1000)} s (first-frame wait 180 s)`);
     await until(e,v=>v.phase==="rooms");
     e.page.once("dialog",dl=>dl.dismiss().catch(()=>{}));
     await click(e,"Code");
@@ -154,8 +201,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
   } catch(e) {rec.issues.push({kind:"harness",text:String(e.stack||e)});}
   finally {for(const p of players)await p.context.close().catch(()=>{});}
   rec.seconds=(Date.now()-started)/1000;
+  check("no page errors or harness issues",rec.issues.length===0,rec.issues.map(i=>`${i.kind}: ${String(i.text).split("\n").slice(0,3).join(" ")}`).join(" | "));
   // Passes only when every check ran and passed, and nothing else went wrong
   // (a harness exception or page error is an issue).
   rec.ok=rec.checks.length>=10&&rec.checks.every(c=>c.ok)&&rec.issues.length===0;
+  printRecord(rec);
   return [rec];
 };
