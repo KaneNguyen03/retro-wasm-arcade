@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { TABLE_LIMITS } from "../src/tables/config";
 import { RULES } from "../src/tables/rules";
-import { advance, coins, inside, Msg, plainDeals, Player, playOut, refusal as send, settle, skew } from "./tables-helpers";
+import { patch, snapshot, vars } from "./seams";
+import { advance, coins, Msg, plainDeals, Player, playOut, refusal as send, settle, skew } from "./tables-helpers";
 import { CLOCK } from "../src/tables/config";
 
 const ALL = RULES.spadeThree | RULES.cong | RULES.leftoverBombs | (1 << RULES.payoutShift);
@@ -18,9 +19,7 @@ describe("Tiến lên host rule options", () => {
     await plainDeals(host.table);
     await guest.join(`/v1/tables/rooms/${host.state.code}`);
     // A practice table (the tests' server plays for stakes otherwise).
-    await inside(host.table, (t: any) => {
-      t.env = { ...t.env, TABLE_STAKES: "off" };
-    });
+    await vars(host.table, { TABLE_STAKES: "off" });
     expect((await guest.latest()).rules).toBe(RULES.defaults);
     expect(await send(guest, { t: "rules", rules: ALL })).toBe("not_host");
     for (const bad of [96, 127, 128, -1, 1.5, "3", null, 2 ** 40]) expect(await send(host, { t: "rules", rules: bad })).toBe("bad_input");
@@ -30,11 +29,11 @@ describe("Tiến lên host rule options", () => {
     host.send({ t: "start" });
     await settle(60);
     expect(await send(host, { t: "rules", rules: RULES.defaults })).toBe("not_now");
-    expect(await inside(host.table, (t) => t.state!.hand!.rules)).toBe(ALL);
+    expect(await snapshot(host.table, (v) => v.state!.hand!.rules)).toBe(ALL);
     // The hand is played and settled by the chosen rules: nhất ăn tất pays
     // only 1st, and the units are the crate's own settlement.
     const end = await playOut(host.table, [host, guest]);
-    const view = await inside(host.table, (t) => (t as any).table().view());
+    const view = await snapshot(host.table, (v) => v.hand());
     expect(view.rules).toBe(ALL);
     expect(end.result.units).toEqual(view.settlement);
     const first = end.result.finish[0];
@@ -61,7 +60,7 @@ describe("Tiến lên host rule options", () => {
     await settle();
     await advance(host.table, CLOCK.results + 1);
     expect((await host.latest()).phase).toBe("playing");
-    expect(await inside(host.table, (t) => t.state!.hand!.rules)).toBe(RULES.defaults | (2 << RULES.payoutShift));
+    expect(await snapshot(host.table, (v) => v.state!.hand!.rules)).toBe(RULES.defaults | (2 << RULES.payoutShift));
   });
 
   it("while playing for coins, a hand is paid by place whatever payout the host chose", async () => {
@@ -77,7 +76,7 @@ describe("Tiến lên host rule options", () => {
     expect(await send(host, { t: "rules", rules: ALL })).toBeNull();
     host.send({ t: "start" });
     await settle(60);
-    const dealt = await inside(host.table, (t) => t.state!.hand!);
+    const dealt = await snapshot(host.table, (v) => v.state!.hand!);
     expect(dealt.rules).toBe(ALL & 31);
     expect(dealt.staked.length).toBe(2);
     const end = await playOut(host.table, [host, guest]);
@@ -98,8 +97,8 @@ describe("Tiến lên host rule options", () => {
   it("option changes share the seat changes' write budget", async () => {
     const host = await Player.make({ aged: true });
     await host.join("/v1/tables/rooms", { room: "beginner" });
-    await inside(host.table, (t) => {
-      t.state!.seatChanges = TABLE_LIMITS.seatChangesPerHand;
+    await patch(host.table, (st) => {
+      st.seatChanges = TABLE_LIMITS.seatChangesPerHand;
     });
     expect(await send(host, { t: "rules", rules: ALL })).toBe("busy");
   });
