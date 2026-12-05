@@ -22,6 +22,11 @@ describe("a deployment's budgets at all tables (tableBudgets)", () => {
     expect(tableBudgets({ TABLE_WRITES_DAY: "99999999", TABLE_WRITES_STOP_DAY: "99999999", TABLE_D1_ROWS_DAY: "99999999" })).toEqual(production);
   });
 
+  it("the deal line never sits above the stop", () => {
+    expect(tableBudgets({ TABLE_WRITES_STOP_DAY: "6000" })).toEqual({ ...production, writes: 6_000, stop: 6_000 });
+    expect(tableBudgets({ TABLE_WRITES_DAY: "5000", TABLE_WRITES_STOP_DAY: "oops" })).toEqual({ ...production, writes: 0, stop: 0 });
+  });
+
   it("each var stands alone", () => {
     expect(tableBudgets({ TABLE_D1_ROWS_DAY: "2000" })).toEqual({ ...production, d1Rows: 2_000 });
     expect(tableBudgets({ TABLE_WRITES_DAY: "oops" })).toEqual({ ...production, writes: 0 });

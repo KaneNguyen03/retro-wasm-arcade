@@ -205,8 +205,11 @@ move a lot cost more (each move of a person is a save), so:
     table counts in memory, with no save to keep the count. So the saved
     state says which alarm its counts include (`TableState.alarmAt`). A
     table that wakes to another alarm stored, other than one that has run,
-    counts the write that set it at its first event. Two or more such
-    alarm writes between two saves still lose all but one.
+    counts the write that set it at its first event. A table woken by that
+    alarm itself sees none stored (it is running), so it counts the write
+    unless the saved alarm is the one firing (due within 5 s); one
+    delivered later than that is counted once more, the safe side. Two or
+    more such alarm writes between two saves still lose all but one.
   - The count only ever goes up: a bill that is sent again after a failure
     counts twice, the safe side, and nothing is ever taken back. A bill
     that fails is logged and stays waiting for the next one, so a D1 error
@@ -234,11 +237,14 @@ move a lot cost more (each move of a person is a save), so:
       resumes and room codes. This ends every hand at a table that bills,
       a usual one too (holds only reserve room for new deals), so long
       hands (a Poker hand of many small raises) cannot run past it. The
-      10,000 rows left below Cloudflare's 100,000 are for the lobby, not
-      metered yet
+      10,000 rows left below Cloudflare's 100,000 are shared with the PoC
+      (below), whose tables stop at 3,000: that leaves about 7,000 for
+      both deployments' lobbies, not metered yet
       ([#43](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/43)),
-      and for the writes each table had waiting when the count passed
-      80,000 (fewer than 40; after that it bills at every event).
+      and for the writes tables have not billed. These lines count billed
+      writes: a table waiting for players can hold up to 39 more it has
+      not billed, which no join test sees, so many open rooms can pass
+      them ([#55](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/55)).
     - `d1RowsAllTablesDay` = 25,000: the D1 rows the tables write. Each
       deal counts the rows of its own batch (`dealRows`: one per account
       and per address counted, the count at all tables, the hold) and each
@@ -252,8 +258,9 @@ move a lot cost more (each move of a person is a save), so:
       a bill every 40 writes up to 80,000 storage writes (about 2,000),
       and past 80,000 one bill a table event (at most 10,000). At worst the
       tables write about 40,000. The PoC Worker's database shares the
-      account's quota, so its tables get 2,000 (`TABLE_D1_ROWS_DAY` in its
-      `wrangler.toml` vars). That leaves about 58,000 of D1's 100,000 for
+      account's quota, so its deals stop at 1,500 (`TABLE_D1_ROWS_DAY` in
+      its `wrangler.toml` vars) and its tables write about 2,500 at worst
+      by the same count. That leaves about 57,000 of D1's 100,000 for
       runs (about 12 rows each, their rate counters included), new
       accounts (5 each) and the one rate-limit row of each table join; the
       PoC's own runs and accounts come out of the same rows, which is the
@@ -957,15 +964,20 @@ between people who talk; the caps above bound what collusion can move.
 Free-plan quotas are per Cloudflare account: the PoC's traffic counts
 against the same daily limits as production. The PoC's tables therefore
 have lines of their own, set in its `wrangler.toml` vars and read by
-`tableBudgets`: deals stop at 5,000 storage writes (`TABLE_WRITES_DAY`),
-the hard stop is at 6,000 (`TABLE_WRITES_STOP_DAY`) and deals stop at
-2,000 D1 rows (`TABLE_D1_ROWS_DAY`). A var set to anything but a positive
-whole number stops the PoC's tables instead of lifting their budget, and
-no var goes above production's line. So the PoC's tables take at most
-about 6,000 of the account's 100,000 storage writes and about 2,000 D1
-rows a day. Its runs and accounts are not capped this way: keep the PoC
-short-lived and delete it after the demo (below), or give it its own
-Cloudflare account.
+`tableBudgets`: deals stop at 2,500 storage writes (`TABLE_WRITES_DAY`),
+the hard stop is at 3,000 (`TABLE_WRITES_STOP_DAY`) and deals stop at
+1,500 D1 rows (`TABLE_D1_ROWS_DAY`). A var set to anything but a positive
+whole number stops the PoC's tables instead of lifting their budget, no
+var goes above production's line, and the deal line never sits above the
+stop. A var left out would give the PoC production's lines, so
+`scripts/deploy-api-poc.sh` refuses to deploy unless all three are in
+`[env.poc.vars]`. So the PoC's tables bill at most about 3,000 of the
+account's 100,000 storage writes, out of production's 10,000 margin (above),
+and write about 2,500 D1 rows a day at worst; open rooms can hold more
+they have not billed
+([#55](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/55)).
+Its runs and accounts are not capped this way: keep the PoC short-lived and
+delete it after the demo (below), or give it its own Cloudflare account.
 
 ## The PoC environment
 

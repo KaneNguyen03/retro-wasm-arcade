@@ -844,6 +844,10 @@ function tablesFull(): HttpError {
   return new HttpError(429, "tables_full", "the tables are full until 00:00 UTC");
 }
 
+function tableBusy(): HttpError {
+  return new HttpError(503, "busy", "the table is busy; try again");
+}
+
 async function tablesStopped(env: Env, now: number): Promise<boolean> {
   const row = await env.DB.prepare("SELECT writes FROM table_writes WHERE day = ?").bind(utcDayOf(now)).first<{ writes: number }>();
   return (row?.writes ?? 0) >= tableBudgets(env).stop;
@@ -912,6 +916,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
       await allowed(pick.table);
       const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey });
       if (r.status === 200) return joined(env, r.data);
+      if (r.status === 429) throw tablesFull();
       exclude.push(pick.table);
     }
     throw new HttpError(503, "no_table", "no table could take you; try again");
@@ -945,6 +950,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
         if (joinsSpent && !back.data.reused) await countIp(env, req, "table", now);
         return joined(env, back.data);
       }
+      if (back.status === 503) throw tableBusy();
       if (back.status === 404 && back.data.error === "unknown_room") await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
       throw capped;
     }
@@ -952,6 +958,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey });
     if (r.status === 200) return joined(env, r.data);
     if (r.status === 429) throw tablesFull();
+    if (r.status === 503) throw tableBusy();
     if (r.status === 404) await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     const err = String(r.data.error ?? "table_error");
     throw new HttpError(r.status, err, r.status === 404 ? "no room has this code" : err === "removed" ? "the host removed you from this room" : err === "wrong_game" ? "this code is for another game" : "this room is full");
@@ -967,6 +974,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
       return joined(env, r.data);
     }
     if (r.status === 429) throw tablesFull();
+    if (r.status === 503) throw tableBusy();
     throw new HttpError(404, "not_seated", "you no longer have a seat at this table");
   }
   throw new HttpError(404, "not_found");

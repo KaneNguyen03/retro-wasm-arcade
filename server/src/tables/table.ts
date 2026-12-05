@@ -28,6 +28,7 @@ import { TimedOut, timedDb, within } from "./deadline";
 const CHAIN_MOVES = 6;
 /** No alarm sooner than this from now: an alarm is never set in the past. */
 const MIN_ALARM_MS = 500;
+const ALARM_LATE_MS = 5_000;
 /** Alarm runs per minute before the safety net spaces them a minute apart. */
 const ALARMS_PER_MINUTE = 30;
 const FALLBACK_MS = 5_000;
@@ -352,7 +353,8 @@ export class CardTable extends DurableObject<Env> {
   /** What storage holds now, and the alarm set, so unchanged state costs no write. */
   private lastSaved = "";
   private lastAlarm: number | null | undefined = undefined;
-  private lostWrites = 0;
+  private wake: { saved: number | null; stored: number | null } | null = null;
+  private byAlarm = false;
   /** Actions other than moves (play again, start, remove, leave) this minute, for the whole table. */
   private actions = { minute: 0, n: 0 };
   /** When each account last reacted (memory only). */
@@ -418,12 +420,7 @@ export class CardTable extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get<TableState>("state")) ?? null;
       const saved = this.state?.alarmAt;
-      if (saved === undefined) return;
-      const stored = await ctx.storage.getAlarm();
-      const ran = stored === null && saved !== null && saved <= Date.now();
-      if (stored === saved || ran) return;
-      this.lostWrites = 1;
-      this.state!.alarmAt = stored;
+      if (saved !== undefined) this.wake = { saved, stored: await ctx.storage.getAlarm() };
     });
   }
 
@@ -1175,6 +1172,7 @@ export class CardTable extends DurableObject<Env> {
     // The alarm that just ran is gone: the next one must be set even if it is
     // at the same time as before.
     this.lastAlarm = undefined;
+    this.byAlarm = true;
     return this.exclusive(async () => {
       await this.tick();
       // Only alarms that found nothing to do count for the safety net: the
@@ -1201,9 +1199,15 @@ export class CardTable extends DurableObject<Env> {
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
-    if (this.lostWrites > 0 && this.state) {
-      this.countWrite(this.lostWrites);
-      this.lostWrites = 0;
+    if (this.wake && this.state) {
+      const { saved, stored } = this.wake;
+      this.wake = null;
+      const firing = this.byAlarm && stored === null;
+      const lost = firing ? saved === null || saved > Date.now() || Date.now() - saved > ALARM_LATE_MS : stored !== saved && !(stored === null && saved !== null && saved <= Date.now());
+      if (lost) {
+        this.countWrite(1);
+        this.state.alarmAt = stored;
+      }
     }
     const h = this.state?.hand;
     if (h && h.escrow === "holding" && h.ref) {

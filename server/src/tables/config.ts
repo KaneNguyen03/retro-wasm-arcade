@@ -140,10 +140,10 @@ export const TABLE_LIMITS = {
    *  settles, stakes go back), closes every socket with 4006 and seats
    *  nobody, and the Worker refuses comebacks, until 00:00 UTC
    *  (`TableState.stop`). The 10,000 rows left below the free plan's
-   *  100,000 are for the lobby (not metered yet) and for writes a table
-   *  had waiting when the count passed `writesAllTablesDay` (fewer than
-   *  `writesBilledEvery` each; after that, a table is at most an event
-   *  behind). */
+   *  100,000, less the PoC's stop (3,000) on the same account, are for
+   *  both lobbies (not metered yet) and for writes tables have not billed
+   *  (fewer than `writesBilledEvery` each; past `writesAllTablesDay` at
+   *  most an event's). */
   writesStopDay: 90_000,
   /** D1 rows the tables write in a UTC day, of D1's 100,000 for everything:
    *  each deal counts the rows of its own batch (`dealRows`) and each bill
@@ -155,8 +155,9 @@ export const TABLE_LIMITS = {
    *  hands over `writesPerHand` are in play, a charge row per key each),
    *  a bill every `writesBilledEvery` writes up to `writesAllTablesDay`
    *  (about 2,000), and past it one a table event (at most 10,000). So at
-   *  worst about 40,000. With the PoC's tables at their 2,000
-   *  (TABLE_D1_ROWS_DAY), that leaves about 58,000 of D1's 100,000 for
+   *  worst about 40,000. With the PoC's tables at their worst (about
+   *  2,500, TABLE_D1_ROWS_DAY 1,500), that leaves about 57,000 of D1's
+   *  100,000 for
    *  runs (about 12 each, their rate counters included), new accounts
    *  (5 each) and the one rate-limit row of each table join. Stake holds
    *  and settlements (TABLE_STAKES, off) are not in it. */
@@ -193,12 +194,13 @@ export function dealRows(keys: number): number {
  * small: its quota is the account's). A var left out gives production's
  * limit; one set to anything but a positive whole number gives 0, so a
  * typo stops the tables rather than lift their budget; none goes above
- * production's limit.
+ * production's limit; and the deal line never sits above the stop.
  */
 export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STOP_DAY?: string; TABLE_D1_ROWS_DAY?: string }): { writes: number; stop: number; d1Rows: number } {
+  const stop = budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay);
   return {
-    writes: budget(vars.TABLE_WRITES_DAY, TABLE_LIMITS.writesAllTablesDay),
-    stop: budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay),
+    writes: Math.min(budget(vars.TABLE_WRITES_DAY, TABLE_LIMITS.writesAllTablesDay), stop),
+    stop,
     d1Rows: budget(vars.TABLE_D1_ROWS_DAY, TABLE_LIMITS.d1RowsAllTablesDay),
   };
 }

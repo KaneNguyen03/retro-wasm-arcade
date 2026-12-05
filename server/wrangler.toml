@@ -58,7 +58,8 @@ new_sqlite_classes = ["CardTable", "TableLobby"]
 # The proof-of-concept environment (docs/online-tables.md, "PoC"): its own
 # Worker (neon-arcade-api-poc), its own D1 database, its own Durable Objects,
 # reachable only from the Pages preview https://poc.neon-arcade-f2w.pages.dev.
-# It shares nothing with production. Deploy with `--env poc`. Practice tables
+# It shares no data with production, but the daily quotas are the account's.
+# Deploy with `--env poc`. Practice tables
 # only: TABLE_STAKES stays "off" here.
 [env.poc]
 name = "neon-arcade-api-poc"
@@ -73,9 +74,9 @@ migrations_dir = "migrations"
 
 [env.poc.vars]
 ALLOWED_ORIGINS = "https://poc.neon-arcade-f2w.pages.dev"
-TABLE_D1_ROWS_DAY = "2000"
-TABLE_WRITES_DAY = "5000"
-TABLE_WRITES_STOP_DAY = "6000"
+TABLE_D1_ROWS_DAY = "1500"
+TABLE_WRITES_DAY = "2500"
+TABLE_WRITES_STOP_DAY = "3000"
 GOOGLE_CLIENT_ID = ""
 TABLE_STAKES = "off"
 SHARE_BASE = "https://poc.neon-arcade-f2w.pages.dev/?room="

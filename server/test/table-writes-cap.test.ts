@@ -6,7 +6,7 @@ import { FOLD } from "../src/tables/rules";
 import { dayOf, utcDayOf, VN_OFFSET_MS } from "../src/time";
 import { alarmOf, billed, drop, evict, handsOn, Inner, meterOf, resume, resumeCall, setHands, setTableWrites, storedOf, tableHands, tableRows, tableWrites, tableWritesSentBy } from "./connection-helpers";
 import { call, DAY, MINUTE, NOW } from "./helpers";
-import { advance, deal, drained, inside, joinedTables, plainDeals, Player, playOut, settle, skew, stubOf, until } from "./tables-helpers";
+import { advance, deal, drained, inside, joinedTables, plainDeals, Player, playOut, settle, skew, stubOf, until, withoutCounts } from "./tables-helpers";
 
 const nextVietnamMidnight = (dayOf(NOW) + 1) * DAY - VN_OFFSET_MS;
 const nextUtcMidnight = (utcDayOf(NOW) + 1) * DAY;
@@ -28,7 +28,6 @@ afterEach(async () => {
   await env.DB.batch([env.DB.prepare("DELETE FROM table_writes"), env.DB.prepare("DELETE FROM table_holds")]);
 });
 
-const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v)));
 
 const openHolds = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM table_holds").first<{ n: number }>())!.n;
 
@@ -387,6 +386,28 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     p.close();
   });
 
+  it("a table woken by its own alarm, set in an event that saved nothing, counts the write that set it", async () => {
+    const p = await room();
+    p.close();
+    await until(async () => (await inside(p.table, (t) => t.state!.seats[0].offlineSince)) !== null, "the seat offline");
+    await drained(p.table);
+    const before = await inside(p.table, async (t: Inner) => {
+      t.state.alarmAt = Date.now() - MINUTE;
+      t.lastSaved = "";
+      await t.save();
+      const saved = Object.values(t.state.unbilled as Record<string, number>).reduce((a, b) => a + b, 0);
+      const when = Date.now() + 1_500;
+      await t.ctx.storage.setAlarm(when);
+      t.lastAlarm = when;
+      t.state.alarmAt = when;
+      return saved;
+    });
+    await evictDurableObject(stubOf(p.table));
+    await settle(3_500);
+    const after = await inside(p.table, (t: Inner) => ({ unbilled: Object.values(t.state.unbilled as Record<string, number>).reduce((a, b) => a + b, 0), writes: t.writes }));
+    expect(after.unbilled - before - after.writes).toBe(1);
+  });
+
   it("an alarm set in an event that saves nothing is still counted after the table hibernates", async () => {
     const p = await room();
     await runDurableObjectAlarm(stubOf(p.table));
@@ -596,6 +617,39 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     const back = await resumeCall(p);
     expect([back.status, back.data.error]).toEqual([429, "tables_full"]);
     expect(await inside(p.table, (t: Inner) => [t.state.stop, Object.keys(t.state.tickets).length])).toEqual([day, 0]);
+  });
+
+  it("a table used again forgets its failed closes", async () => {
+    const p = await room();
+    const code = await inside(p.table, (t) => t.state!.code);
+    const fail = { left: 0 };
+    await inside(p.table, (t: Inner) => {
+      t.env = { ...t.env, DB: failingBills(t.env.DB, fail, []) };
+    });
+    await leave(p);
+    fail.left = 1;
+    await skew(p.table, CLOCK.idleClose + 1);
+    await inside(p.table, (t: Inner) => t.exclusive(() => t.tick()));
+    expect(await inside(p.table, (t: Inner) => t.state.closeTries)).toBe(1);
+    const q = await Player.make();
+    expect((await q.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    expect(await inside(p.table, (t: Inner) => [t.state.closeAt, t.state.closeTries])).toEqual([undefined, undefined]);
+    q.close();
+  });
+
+  it("the Worker reads a deployment's own lines too: a join refused past its deal line, a resume refused at its stop", async () => {
+    const day = utcDayOf(NOW);
+    const poc = { TABLE_WRITES_DAY: "500", TABLE_WRITES_STOP_DAY: "600", TABLE_D1_ROWS_DAY: "2000" };
+    const p = await room();
+    await setTableWrites(day, 500 - TABLE_LIMITS.writesPerHand + 1);
+    const q = await Player.make();
+    const refused = await call("POST", "/v1/tables/rooms", { key: q.key, body: { room: "beginner" }, now: NOW, env: poc });
+    expect([refused.status, refused.data.error]).toEqual([429, "tables_full"]);
+    expect((await call("POST", "/v1/tables/rooms", { key: q.key, body: { room: "beginner" }, now: NOW })).status).toBe(200);
+    await setTableWrites(day, 600);
+    const back = await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW, env: poc });
+    expect([back.status, back.data.error]).toEqual([429, "tables_full"]);
+    expect((await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW })).status).toBe(200);
   });
 
   it("past the cap, a seated player is closed at the next deal with 4006 (the tables are full), and no hand is dealt", async () => {

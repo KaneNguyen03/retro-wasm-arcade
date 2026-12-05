@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";
 import { evict, Inner, resume, start } from "./connection-helpers";
-import { advance, inside, Player, playOut, privateRoom, settle, skew } from "./tables-helpers";
+import { advance, inside, Player, playOut, privateRoom, settle, skew, withoutCounts } from "./tables-helpers";
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -17,7 +17,6 @@ function mulberry32(seed: number): () => number {
 const ACTIONS = ["actH", "actG", "closeH", "closeG", "resumeH", "resumeG", "tabG", "evict", "tick", "away", "window", "ping", "again"] as const;
 
 const open = (p: Player) => p.ws !== null && p.closedWith === null;
-const withoutWrites = (x: unknown) => JSON.stringify(x, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v));
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 async function presence(table: string): Promise<string[]> {
@@ -50,7 +49,7 @@ async function invariants(table: string, step: string): Promise<void> {
   const { s, stored, alarm, replay } = r;
   const where = `after ${step}`;
   if (s && s.phase !== "closed") expect(alarm, `I1 ${where}`).not.toBeNull();
-  expect(withoutWrites(stored ?? null), `I2 ${where}`).toBe(withoutWrites(s));
+  expect(withoutCounts(stored ?? null), `I2 ${where}`).toEqual(withoutCounts(s));
   if (!s) return;
   let off: string[] = [];
   for (let i = 0; i < 20; i++) {
