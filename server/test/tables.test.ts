@@ -8,7 +8,8 @@ import { cleanUp, tableAddress } from "../src/index";
 import { CLOCK } from "../src/tables/config";
 import { Hand } from "../src/tables/rules";
 import { dayOf } from "../src/time";
-import { advance, coins, inside, NOW, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
+import { internals, patch, seeds, snapshot, timers, vars, writes } from "./seams";
+import { advance, coins, NOW, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 
 /** A private room with this one player, started: three bots. */
 async function solo(p: Player, room: string) {
@@ -75,7 +76,7 @@ describe("playing", () => {
     for (let i = 0; i < 20 && (await p.latest()).hand.turn !== p.state.you; i++) await advance(p.table, 1_000);
     const s = await p.latest();
     expect(s.hand.turn).toBe(s.you);
-    const before = await inside(p.table, (t) => JSON.stringify(t.state!.hand!.moves));
+    const before = await snapshot(p.table, (v) => JSON.stringify(v.state!.hand!.moves));
     const mine = BigInt(s.hand.mine);
     const notMine = Number(((1n << 52n) - 1n) & ~mine & -(((1n << 52n) - 1n) & ~mine));
     const tries: [unknown, string][] = [
@@ -92,7 +93,7 @@ describe("playing", () => {
       await settle();
       expect(p.inbox.find((m) => m.t === "refused")?.reason).toBe(reason);
     }
-    expect(await inside(p.table, (t) => JSON.stringify(t.state!.hand!.moves))).toBe(before);
+    expect(await snapshot(p.table, (v) => JSON.stringify(v.state!.hand!.moves))).toBe(before);
     // A new 10-second window, so the refusals above do not close the socket.
     await skew(p.table, 10_000);
     p.inbox = [];
@@ -102,7 +103,7 @@ describe("playing", () => {
     expect(p.inbox.map((m) => m.code)).toEqual(["bad_message", "unknown_message"]);
   });
 
-  it("a player who does not act is timed out: a bot plays for them, then they are away", async () => {
+  it("a player who does not act is timed out after 20 s: a bot plays for them, then they are away", async () => {
     const p = await Player.make();
     await solo(p, "beginner");
     let timeouts = 0;
@@ -111,7 +112,8 @@ describe("playing", () => {
       if (s.phase !== "playing") break;
       if (s.hand.turn === s.you) {
         const ply = s.hand.ply;
-        await advance(p.table, CLOCK.turn - 2_000);
+        expect(s.hand.turnTotal).toBe(20_000);
+        await advance(p.table, 18_000);
         expect((await p.latest()).hand.ply).toBe(ply); // not yet
         await advance(p.table, 2_001);
         const after = await p.latest();
@@ -142,7 +144,7 @@ describe("playing", () => {
     await b.join(`/v1/tables/rooms/${code}`);
     a.send({ t: "start" });
     await settle();
-    const hands = await inside(a.table, (t) => ({ seed: t.state!.hand!.seed, view: (t as any).table().view() }));
+    const hands = await snapshot(a.table, (v) => ({ seed: v.state!.hand!.seed, view: v.hand() }));
     await playOut(a.table, [a, b]);
     const youA = a.state.you;
     const youB = b.state.you;
@@ -164,7 +166,7 @@ describe("playing", () => {
       expect(all).toContain(String(hands.view.hands[you]));
     }
     // The end-of-hand reveal: every seat's cards left, exactly the table's.
-    const end = await inside(a.table, (t) => (t as any).table().view());
+    const end = await snapshot(a.table, (v) => v.hand());
     const results = (await a.latest()).result;
     expect(results.hands).toEqual(end.hands);
     expect(results.breakdown.places.map((x: number, i: number) => x + results.breakdown.chops[i] + results.breakdown.leftovers[i])).toEqual(results.units);
@@ -234,7 +236,7 @@ describe("reconnect", () => {
     const before = await p.latest();
     p.close();
     await settle();
-    const offline = await inside(p.table, (t) => t.state!.seats[before.you]);
+    const offline = await snapshot(p.table, (v) => v.state!.seats[before.you]);
     expect(offline.kind).toBe("human");
     expect(offline.offlineSince).not.toBeNull();
     // Bots play for the seat while away, quickly.
@@ -312,7 +314,7 @@ describe("coins at tables", () => {
     expect(s.stake).toMatchObject({ unit: 5, hold: 50, mine: 50 });
     expect(await coins(a.id)).toBe(950);
     expect(await coins(b.id)).toBe(950);
-    const ref = await inside(a.table, (t) => t.state!.hand!.ref!);
+    const ref = await snapshot(a.table, (v) => v.state!.hand!.ref!);
     const held = await env.DB.prepare("SELECT COUNT(*) AS n FROM coin_holds WHERE ref = ?").bind(ref).first<{ n: number }>();
     expect(held!.n).toBe(2);
     const end = await playOut(a.table, [a, b]);
@@ -341,15 +343,14 @@ describe("coins at tables", () => {
   it("an eviction while stakes were being held refunds them; settling is never done twice", async () => {
     const [a, b] = await twoStaked();
     // Pretend the object stopped between "holding" and "held".
-    await inside(a.table, async (t) => {
-      t.state!.hand!.escrow = "holding";
-      await (t as any).ctx.storage.put("state", t.state);
-    });
+    await patch(a.table, (st) => {
+      st.hand!.escrow = "holding";
+    }, true);
     await evictDurableObject(stubOf(a.table));
     await advance(a.table, 0);
     expect(await coins(a.id)).toBe(1000);
     expect(await coins(b.id)).toBe(1000);
-    const h = await inside(a.table, (t) => t.state!.hand!);
+    const h = await snapshot(a.table, (v) => v.state!.hand!);
     expect(h.escrow).toBe("refunded");
     expect(h.staked).toEqual([]);
     // The hand plays on without stakes.
@@ -457,8 +458,7 @@ describe("between hands", () => {
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await b.join(`/v1/tables/rooms/${a.state.code}`);
     // As after both missed their hands: every seat empty, no host, sockets still open.
-    await inside(a.table, (t) => {
-      const st = t.state!;
+    await patch(a.table, (st) => {
       st.seats = st.seats.map((x) => ({ ...x, kind: "empty", account: null, name: "" }) as any);
       st.host = null;
     });
@@ -523,9 +523,7 @@ describe("practice tables", () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "masters" });
     await plainDeals(a.table);
-    await inside(a.table, (t: any) => {
-      t.env = { ...t.env, TABLE_STAKES: "off" };
-    });
+    await vars(a.table, { TABLE_STAKES: "off" });
     await b.join(`/v1/tables/rooms/${a.state.code}`);
     a.send({ t: "start" });
     await settle();
@@ -553,38 +551,6 @@ describe("room codes", () => {
 });
 
 // --- The security check of the PoC: M1, M2, L1, L2 -----------------------------
-
-/** Counts the table's storage writes (puts and alarms) while `f` runs. */
-async function writes(table: string, f: () => Promise<void>): Promise<number> {
-  let n = 0;
-  await inside(table, (t: any) => {
-    const st = t.ctx.storage;
-    if (!st.__counting) {
-      const put = st.put.bind(st);
-      const setAlarm = st.setAlarm.bind(st);
-      st.put = (...args: unknown[]) => {
-        st.__n = (st.__n ?? 0) + 1;
-        st.__puts = (st.__puts ?? 0) + 1;
-        return put(...args);
-      };
-      st.setAlarm = (...args: unknown[]) => {
-        st.__n = (st.__n ?? 0) + 1;
-        st.__alarms = (st.__alarms ?? 0) + 1;
-        return setAlarm(...args);
-      };
-      st.__counting = true;
-    }
-    st.__n = 0;
-  });
-  await f();
-  await settle(60);
-  await inside(table, (t: any) => {
-    n = t.ctx.storage.__n ?? 0;
-    t.ctx.storage.__puts = 0;
-    t.ctx.storage.__alarms = 0;
-  });
-  return n;
-}
 
 describe("storage writes and message limits (M1)", () => {
   it("messages that change nothing write nothing: a second play again, a start that is not due", async () => {
@@ -633,14 +599,14 @@ describe("storage writes and message limits (M1)", () => {
     a.send({ t: "start" });
     await settle();
     await playOut(a.table, [a, b]);
-    await inside(a.table, (t: any) => {
+    await internals(a.table, (t: any) => {
       t.actions = { minute: Math.floor(t.now() / 60_000), n: 30 };
     });
     a.inbox = [];
     a.send({ t: "again" });
     await settle();
     expect(a.inbox.find((m) => m.t === "refused")?.reason).toBe("busy");
-    expect(await inside(a.table, (t) => t.state!.seats.some((x) => x.ready))).toBe(false);
+    expect(await snapshot(a.table, (v) => v.state!.seats.some((x) => x.ready))).toBe(false);
   });
 });
 
@@ -694,7 +660,7 @@ describe("tables per account, idle seats and idle tables (M2)", () => {
     w.send({ t: "leave" });
     await settle();
     await advance(table, CLOCK.idleClose + 1);
-    expect(await inside(table, (t) => t.state)).toBeNull();
+    expect(await snapshot(table, (v) => v.state)).toBeNull();
     expect((await w.join(`/v1/tables/${table}/resume`)).status).toBe(404);
   });
 });
@@ -767,8 +733,8 @@ describe("review fixes", () => {
     await b.join(`/v1/tables/rooms/${a.state.code}`);
     a.send({ t: "start" });
     await settle();
-    await inside(a.table, (t) => {
-      t.state!.seats[b.state.you].timeouts = 2;
+    await patch(a.table, (st) => {
+      st.seats[b.state.you].timeouts = 2;
     });
     expect((await a.latest()).seats[b.state.you].away).toBe(false); // not sent yet
     await playOut(a.table, [a, b]);
@@ -778,7 +744,7 @@ describe("review fixes", () => {
     const s = await b.latest();
     expect(s.hand.n).toBe(2);
     expect(s.seats[s.you].away).toBe(false);
-    expect(await inside(a.table, (t) => t.state!.seats[s.you].timeouts)).toBe(0);
+    expect(await snapshot(a.table, (v) => v.state!.seats[s.you].timeouts)).toBe(0);
   });
 
   it("a friend who joins during the results is dealt into the next hand without pressing anything", async () => {
@@ -805,13 +771,13 @@ describe("review fixes", () => {
     p.close();
     await settle();
     await advance(table, CLOCK.publicFill + 1);
-    expect((await inside(table, (t) => t.state!.phase))).toBe("waiting");
+    expect((await snapshot(table, (v) => v.state!.phase))).toBe("waiting");
     // The alarm is still set after the fill time passed with nobody here.
-    expect(await inside(table, (t: any) => t.ctx.storage.getAlarm())).not.toBeNull();
+    expect(await snapshot(table, (v) => v.alarm())).not.toBeNull();
     await advance(table, CLOCK.seatHold + 1);
-    expect(await inside(table, (t) => t.state!.seats.some((x) => x.kind === "human"))).toBe(false);
+    expect(await snapshot(table, (v) => v.state!.seats.some((x) => x.kind === "human"))).toBe(false);
     await advance(table, CLOCK.idleClose + 1);
-    expect(await inside(table, (t) => t.state)).toBeNull();
+    expect(await snapshot(table, (v) => v.state)).toBeNull();
   });
 
   it("stakes left holding (D1 failed mid-way) are refunded when the hand ends", async () => {
@@ -822,8 +788,8 @@ describe("review fixes", () => {
     a.send({ t: "start" });
     await settle(60);
     expect(await coins(a.id)).toBe(950);
-    await inside(a.table, (t) => {
-      t.state!.hand!.escrow = "holding";
+    await patch(a.table, (st) => {
+      st.hand!.escrow = "holding";
     });
     const end = await playOut(a.table, [a, b]);
     expect(end.result.coins).toEqual([null, null, null, null]);
@@ -848,22 +814,20 @@ describe("review fixes", () => {
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
     await b.join(`/v1/tables/rooms/${a.state.code}`);
-    await inside(a.table, (t) => {
-      let next = 1n;
-      t.makeSeed = () => {
-        for (;;) {
-          const seed = next++;
-          const h = new Hand(seed, -1);
-          const over = h.view().over;
-          h.free();
-          if (over) return seed;
-        }
-      };
+    let next = 1n;
+    await seeds(a.table, () => {
+      for (;;) {
+        const seed = next++;
+        const h = new Hand(seed, -1);
+        const over = h.view().over;
+        h.free();
+        if (over) return seed;
+      }
     });
     a.send({ t: "start" });
     await settle();
     expect((await a.latest()).phase).toBe("results");
-    expect(await inside(a.table, (t) => t.state!.seats.filter((x) => x.kind === "human").every((x) => x.acted))).toBe(true);
+    expect(await snapshot(a.table, (v) => v.state!.seats.filter((x) => x.kind === "human").every((x) => x.acted))).toBe(true);
   });
 
   it("quick join keeps joins from one address a moment apart at different tables (H1)", async () => {
@@ -896,7 +860,7 @@ describe("review fixes", () => {
     await settle();
     const seat = (await late.latest()).you;
     expect(seat).toBeGreaterThanOrEqual(0);
-    expect(await inside(host.table, (t) => t.state!.seats[seat].keyHash)).toMatch(/^[0-9a-f]{64}$/);
+    expect(await snapshot(host.table, (v) => v.state!.seats[seat].keyHash)).toMatch(/^[0-9a-f]{64}$/);
     await env.DB.prepare("DELETE FROM device_keys WHERE account_id = ?").bind(late.id).run();
     await playOut(host.table, [host], { idle: [late] });
     host.send({ t: "again" });
@@ -949,13 +913,13 @@ describe("re-check fixes", () => {
     // bot alarms were counted).
     for (let i = 0; i < 100; i++) {
       await settle();
-      if (await inside(table, (t) => t.state!.seats.every((x) => x.kind !== "human" || x.offlineSince !== null))) break;
+      if (await snapshot(table, (v) => v.state!.seats.every((x) => x.kind !== "human" || x.offlineSince !== null))) break;
     }
     // Past the fill time with nobody connected.
     await advance(table, CLOCK.publicFill + 1);
-    expect(await inside(table, (t) => t.state!.phase)).toBe("waiting");
+    expect(await snapshot(table, (v) => v.state!.phase)).toBe("waiting");
     let runs = 0;
-    await inside(table, (t: any) => {
+    await internals(table, (t: any) => {
       const orig = t.alarm.bind(t);
       t.alarm = async () => {
         runs += 1;
@@ -964,7 +928,7 @@ describe("re-check fixes", () => {
     });
     await new Promise((r) => setTimeout(r, 2_000));
     expect(runs).toBeLessThanOrEqual(1);
-    const at = await inside(table, (t: any) => t.ctx.storage.getAlarm());
+    const at = await snapshot(table, (v) => v.alarm());
     expect(at === null || at >= Date.now()).toBe(true);
   });
 
@@ -973,9 +937,7 @@ describe("re-check fixes", () => {
     await p.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(p.table);
     // Real timers for bot moves here: the queue must stay free between them.
-    await inside(p.table, (t: any) => {
-      t.later = (ms: number, f: () => void) => setTimeout(f, ms);
-    });
+    await timers(p.table, (ms, f) => setTimeout(f, ms));
     p.send({ t: "start" });
     await settle(60);
     const started = Date.now();
@@ -995,7 +957,7 @@ describe("re-check fixes", () => {
     await a.connect(r.data.ticket);
     await plainDeals(a.table);
     // The address's counter, as the table keeps it.
-    const ipKey = await inside(a.table, (t) => t.state!.seats.find((x) => x.kind === "human")!.ipKey);
+    const ipKey = await snapshot(a.table, (v) => v.state!.seats.find((x) => x.kind === "human")!.ipKey);
     expect(ipKey).toMatch(/^[0-9a-f]{32}$/);
     const day = dayOf(NOW);
     await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1000)").bind(`ip:${ipKey}`, day).run();
@@ -1003,8 +965,8 @@ describe("re-check fixes", () => {
     await settle(60);
     expect(a.closedWith).toBe(4005);
     // No hand of bots alone was dealt.
-    expect(await inside(a.table, (t) => t.state!.phase)).toBe("waiting");
-    expect(await inside(a.table, (t) => t.state!.seats.every((x) => x.kind === "empty"))).toBe(true);
+    expect(await snapshot(a.table, (v) => v.state!.phase)).toBe("waiting");
+    expect(await snapshot(a.table, (v) => v.state!.seats.every((x) => x.kind === "empty"))).toBe(true);
     // And another account from that address gets no seat today.
     const join = await call("POST", `/v1/tables/rooms`, { key: b.key, body: { room: "beginner" }, ip });
     expect(join.status).toBe(429);
@@ -1018,11 +980,9 @@ describe("last lows and privacy (re-checks at 5c40c5b)", () => {
     await p.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(p.table);
     let pending: (() => void) | null = null;
-    await inside(p.table, (t: any) => {
-      t.later = (ms: number, f: () => void) => {
-        t.clockSkew += ms;
-        pending = f;
-      };
+    await timers(p.table, (ms, f, c) => {
+      c.skew += ms;
+      pending = f;
     });
     p.send({ t: "start" });
     await settle();
@@ -1030,7 +990,7 @@ describe("last lows and privacy (re-checks at 5c40c5b)", () => {
       if (!(await p.act())) await advance(p.table, 1_000);
     }
     expect(pending).not.toBeNull();
-    const [mem, stored] = await inside(p.table, async (t: any) => [t.state.hand.moves.length, (await t.ctx.storage.get("state")).hand.moves.length]);
+    const [mem, stored] = await snapshot(p.table, async (v) => [v.state!.hand!.moves.length, (await v.stored()).state.hand.moves.length]);
     expect(stored).toBe(mem);
   });
 
@@ -1041,21 +1001,21 @@ describe("last lows and privacy (re-checks at 5c40c5b)", () => {
     p.send({ t: "start" });
     await settle();
     // Away: every turn of this player is a 1.5 s alarm with a move.
-    await inside(p.table, (t: any) => {
+    await internals(p.table, (t: any) => {
       t.state.seats[p.state.you].timeouts = 2;
       t.alarmRuns = { minute: Math.floor(Date.now() / 60_000), n: 0 };
     });
     for (let i = 0; i < 40; i++) await advance(p.table, 2_000);
-    const n = await inside(p.table, (t: any) => t.alarmRuns.n);
+    const n = await internals(p.table, (t: any) => t.alarmRuns.n);
     expect(n).toBeLessThan(30);
     // An alarm with nothing to do, past the limit: the next one waits a minute.
-    await inside(p.table, (t: any) => {
+    await internals(p.table, (t: any) => {
       t.alarmRuns = { minute: Math.floor(Date.now() / 60_000), n: 31 };
       t.lastAlarm = undefined;
     });
     p.close();
     await settle();
-    const at = await inside(p.table, (t: any) => t.ctx.storage.getAlarm());
+    const at = await snapshot(p.table, (v) => v.alarm());
     expect(at === null || at >= Date.now() + 55_000).toBe(true);
   });
 
@@ -1063,7 +1023,7 @@ describe("last lows and privacy (re-checks at 5c40c5b)", () => {
     const p = await Player.make();
     await p.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(p.table);
-    await inside(p.table, (t: any) => {
+    await internals(p.table, (t: any) => {
       const tick = t.tick.bind(t);
       t.tick = (chain = 0) => (chain > 0 ? Promise.reject(new Error("boom")) : tick(chain));
     });

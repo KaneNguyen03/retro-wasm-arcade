@@ -82,6 +82,7 @@ class ClockedTable {
   private last = { rows: 0, alarmsSet: 0, alarmRuns: 0, messages: 0 };
 
   private constructor(
+    readonly game: "tien_len" | "poker",
     readonly ps: Player[],
     readonly clock: Clock,
   ) {}
@@ -95,7 +96,7 @@ class ClockedTable {
       ps.push(p);
     }
     await plainDeals(ps[0].table);
-    const sim = new ClockedTable(ps, clock);
+    const sim = new ClockedTable(game, ps, clock);
     for (const p of ps.slice(people - idle)) sim.idle.add(p);
     const { timers, count, waits } = sim;
     await inside(sim.table, (t: any) => {
@@ -273,7 +274,7 @@ function onTime(sim: ClockedTable): Record<Wait["kind"], number> {
     else if (w.kind === "stand-in") {
       const k = standIns.get(`${w.hand}:${w.seat}`) ?? 0;
       standIns.set(`${w.hand}:${w.seat}`, k + 1);
-      due = k < AWAY_AFTER ? CLOCK.turn : CLOCK.away;
+      due = k < AWAY_AFTER ? CLOCK.turn[sim.game] : CLOCK.away;
     } else continue;
     expect(w.waited, `${w.kind} at seat ${w.seat} in hand ${w.hand}`).toBeGreaterThanOrEqual(due);
     expect(w.waited, `${w.kind} at seat ${w.seat} in hand ${w.hand}`).toBeLessThan(due + ALARM_FLOOR_MS);
@@ -339,7 +340,7 @@ describe("the alarm on a simulated real clock", () => {
       expect(sim.unguarded).toEqual([]);
       onTime(sim);
       expect(sim.farthestInPlay).toBeGreaterThan(0);
-      expect(sim.farthestInPlay).toBeLessThanOrEqual(CLOCK.turn);
+      expect(sim.farthestInPlay).toBeLessThanOrEqual(CLOCK.turn[game]);
       expect(await sim.live()).toBe(false);
       expect(await sim.alarm()).toBeNull();
     });

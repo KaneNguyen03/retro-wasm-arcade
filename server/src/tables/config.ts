@@ -62,8 +62,8 @@ export function isRoom(x: unknown): x is RoomId {
 
 /** Timers, in milliseconds. */
 export const CLOCK = {
-  /** A connected player's time to move; then a bot plays for them. */
-  turn: 20_000,
+  /** A connected player's time to move, by game; then a bot plays for them. */
+  turn: { tien_len: 20_000, poker: 15_000 } satisfies Record<GameId, number>,
   /** A seat that timed out twice in a row, or whose player is offline, moves after this. */
   away: 1_500,
   /** A bot's pause before its move. */

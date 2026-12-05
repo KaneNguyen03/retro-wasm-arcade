@@ -1,0 +1,126 @@
+import type { Env } from "../src/index";
+import type { TableState } from "../src/tables/table";
+import { inside, settle } from "./tables-helpers";
+
+interface Snapshot {
+  state: TableState | null;
+  now: number;
+  written: number;
+  alarm: () => Promise<number | null>;
+  stored: () => Promise<Record<string, any>>;
+  hand: (seat?: number) => any;
+  viewFor: (account: string) => any;
+  openSockets: (account: string) => number;
+}
+
+interface Clock {
+  skew: number;
+  readonly held: boolean;
+  now(): number;
+  hold(base: number): void;
+  release(): void;
+}
+
+function clockOf(t: any): Clock {
+  return {
+    get skew() {
+      return t.clockSkew;
+    },
+    set skew(ms: number) {
+      t.clockSkew = ms;
+    },
+    get held() {
+      return Object.hasOwn(t, "now");
+    },
+    now: () => t.now(),
+    hold: (base) => {
+      t.now = () => base + t.clockSkew;
+    },
+    release: () => {
+      delete t.now;
+    },
+  };
+}
+
+/** Runs `f` on a copy of the table's state, its clock and write count; `alarm`, `stored`, `hand`, `viewFor` and `openSockets` work only while `f` runs. */
+export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): Promise<R> {
+  return inside(table, (t: any) =>
+    f({
+      state: structuredClone(t.state),
+      now: t.now(),
+      written: t.writes,
+      alarm: () => t.ctx.storage.getAlarm(),
+      stored: async () => Object.fromEntries(await t.ctx.storage.list()),
+      hand: (seat = 0) => t.live().view(seat),
+      viewFor: (account) => t.viewFor(account),
+      openSockets: (account) => t.ctx.getWebSockets(account).filter((w: WebSocket) => w.readyState === WebSocket.OPEN).length,
+    }),
+  );
+}
+
+/** Edits the table's live state; with `save`, also writes it to storage. */
+export function patch(table: string, f: (st: TableState) => void, save = false): Promise<void> {
+  return inside(table, async (t: any) => {
+    f(t.state!);
+    if (save) await t.ctx.storage.put("state", t.state);
+  });
+}
+
+/** Where the table's deal seeds come from (memory only, until an eviction). */
+export function seeds(table: string, next: () => bigint): Promise<void> {
+  return inside(table, (t) => {
+    t.makeSeed = next;
+  });
+}
+
+/** Runs the table's bot moves through `f`: the wait, the move, and the table's clock to move on. */
+export function timers(table: string, f: (ms: number, run: () => void, c: Clock) => void): Promise<void> {
+  return inside(table, (t) => {
+    t.later = (ms, run) => f(ms, run, clockOf(t));
+  });
+}
+
+/** Runs `f` with the table's clock: its skew, whether it is held, and holding or releasing it. */
+export function clock<R>(table: string, f: (c: Clock) => R): Promise<R> {
+  return inside(table, (t) => f(clockOf(t)));
+}
+
+/** Changes this table's bindings and variables (memory only, until an eviction). */
+export function vars(table: string, change: Partial<Env> | ((e: Env) => Partial<Env>)): Promise<void> {
+  return inside(table, (t: any) => {
+    t.env = { ...t.env, ...(typeof change === "function" ? change(t.env) : change) };
+  });
+}
+
+/** Storage writes (`put` and `setAlarm`) the table makes while `f` runs and its messages settle. */
+export async function writes(table: string, f: () => Promise<void>): Promise<number> {
+  await inside(table, (t: any) => {
+    const st = t.ctx.storage as any;
+    if (st.__counting) return;
+    const put = st.put.bind(st);
+    const setAlarm = st.setAlarm.bind(st);
+    st.put = (...args: unknown[]) => {
+      st.__n = (st.__n ?? 0) + 1;
+      return put(...args);
+    };
+    st.setAlarm = (...args: unknown[]) => {
+      st.__n = (st.__n ?? 0) + 1;
+      return setAlarm(...args);
+    };
+    st.__counting = true;
+  });
+  const count = () => inside(table, (t: any) => (t.ctx.storage as any).__n ?? 0);
+  const before = await count();
+  await f();
+  await settle(60);
+  return (await count()) - before;
+}
+
+/**
+ * Reaches the engine's own fields and methods. When the table engine moves
+ * to Rust (docs/adr/0007-rust-core-thin-typescript-shell.md) each call needs
+ * a test hook in the engine's test build, or is rewritten.
+ */
+export function internals<R>(table: string, f: (t: any) => R | Promise<R>): Promise<R> {
+  return inside(table, f);
+}
