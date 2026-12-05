@@ -66,6 +66,10 @@ pub const CHAT_MARKS: &str = chat_marks!();
 /// Everything drawn besides printable ASCII: [`NAME_LETTERS`], then
 /// [`CHAT_MARKS`].
 pub const EXTRA_CHARS: &str = concat!(name_letters!(), chat_marks!());
+/// The emoji a chat line may hold, then the card suits besides the heart:
+/// one code point each, kept as they are by the server. The fonts cannot
+/// draw them; the client shows each its own way.
+pub const CHAT_EMOJI: &str = "🙂😊☺😀😃😄😁😆😂🤣😉😛😜😝😮😲😢😭🙁☹😞😡😠😐😎❤♥💕💖😍👍👎👏🎉🔥♠♣♦♤♡♢♧";
 /// Longest chat line, in characters.
 pub const CHAT_MAX_CHARS: usize = 250;
 
@@ -258,6 +262,7 @@ refusals! {
     NotSeated = "not_seated",
     Empty = "empty",
     TooLong = "too_long",
+    EmojiUnsupported = "emoji_unsupported",
     FunOff = "fun_off",
     TableFull = "table_full",
     TooManyTables = "too_many_tables",
@@ -344,6 +349,17 @@ mod tests {
     }
 
     #[test]
+    fn chat_emoji_are_single_code_points_apart_from_the_drawn_letters() {
+        let emoji: Vec<char> = CHAT_EMOJI.chars().collect();
+        assert_eq!(emoji.len(), 42);
+        for (i, c) in emoji.iter().enumerate() {
+            let n = *c as u32;
+            let joiner = matches!(n, 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF | 0x200D | 0x1F1E6..=0x1F1FF | 0x20E3 | 0xE0000..=0xE007F);
+            assert!(!c.is_ascii() && !EXTRA_CHARS.contains(*c) && !joiner && !emoji[..i].contains(c), "{c}");
+        }
+    }
+
+    #[test]
     fn a_room_code_has_no_look_alike_letters() {
         let letters: Vec<char> = ROOM_CODE_ALPHABET.chars().collect();
         assert_eq!(letters.len(), 31);
@@ -407,7 +423,7 @@ mod tests {
             (Already, "already"), (Busy, "busy"), (NotPlaying, "not_playing"), (Stale, "stale"), (NotHost, "not_host"), (NotNow, "not_now"),
             (TooFew, "too_few"), (BadSeat, "bad_seat"), (BadReaction, "bad_reaction"), (TooSoon, "too_soon"),
             (ChatPrivateOnly, "chat_private_only"), (ChatOff, "chat_off"), (NotSeated, "not_seated"), (Empty, "empty"), (TooLong, "too_long"),
-            (FunOff, "fun_off"), (TableFull, "table_full"), (TooManyTables, "too_many_tables"), (TooManyRooms, "too_many_rooms"),
+            (EmojiUnsupported, "emoji_unsupported"), (FunOff, "fun_off"), (TableFull, "table_full"), (TooManyTables, "too_many_tables"), (TooManyRooms, "too_many_rooms"),
             (NotFound, "not_found"), (BadRequest, "bad_request"), (UnknownRoom, "unknown_room"), (RoomExists, "room_exists"),
             (WrongGame, "wrong_game"), (Removed, "removed"), (BadTicket, "bad_ticket"), (KeyRevoked, "key_revoked"),
             (ExpectedWebsocket, "expected_websocket"), (RateLimited, "rate_limited"), (DailyHands, "daily_hands"), (TablesFull, "tables_full"),

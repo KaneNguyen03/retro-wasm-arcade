@@ -10,7 +10,7 @@
 //                        own units (sw x sh is the whole canvas in them)
 //   arcade_chat_hide()   removes it from view (keeps what was typed)
 //   arcade_chat_length() -> u32
-//                        characters typed so far (code points)
+//                        characters typed so far (code points, NFC)
 //   arcade_chat_submit() sends what is typed (as Enter does)
 //   arcade_chat_restore(ptr, len)
 //                        puts a refused line back (if the field is empty)
@@ -26,7 +26,24 @@
   var focusedOnce = false;
 
   function chars(s) {
-    return Array.from(s).length;
+    return Array.from(s.normalize("NFC")).length;
+  }
+
+  function cut(text) {
+    if (!window.Intl || !Intl.Segmenter) {
+      return Array.from(text).slice(0, max).join("");
+    }
+    var parts = Array.from(new Intl.Segmenter().segment(text));
+    var out = "";
+    var n = 0;
+    for (var i = 0; i < parts.length; i++) {
+      n += Array.from(parts[i].segment).length;
+      if (n > max) {
+        break;
+      }
+      out += parts[i].segment;
+    }
+    return out;
   }
 
   function make() {
@@ -54,7 +71,7 @@
     st.display = "none";
     input.addEventListener("input", function () {
       if (chars(input.value) > max) {
-        input.value = Array.from(input.value).slice(0, max).join("");
+        input.value = cut(input.value.normalize("NFC"));
       }
     });
     input.addEventListener("keydown", function (e) {
@@ -77,7 +94,7 @@
     if (text.trim() === "") {
       return;
     }
-    sent.push(Array.from(text).slice(0, max).join(""));
+    sent.push(cut(text));
     if (sent.length > 4) {
       sent.shift();
     }
