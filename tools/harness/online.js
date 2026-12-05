@@ -34,7 +34,6 @@ const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
 const WRANGLER = path.join(SERVER_DIR, "node_modules", ".bin", "wrangler");
 const STEP_MS = 33;
-// Bomb Maze's minSeconds in server/src/games.ts, plus a second: the server refuses a shorter scoring run, timed on the clock.
 const MIN_RUN_MS = 3000;
 const MIN_TARGET = 44;
 const NOT_BUTTONS = new Set(["field", "stick", "action"]);
