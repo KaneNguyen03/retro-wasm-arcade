@@ -53,7 +53,6 @@ pub(super) struct Online {
     rules_sent: Option<u32>,
     again_at: Option<f32>,
     setup_sent: bool,
-    landed: bool,
     asked: Option<tables::Asked>,
     from_picker: bool,
 }
@@ -190,7 +189,6 @@ impl Online {
             rules_sent: None,
             again_at: None,
             setup_sent: false,
-            landed: false,
             asked: None,
             from_picker: false,
             chat: crate::chat::Chat::default(),
@@ -207,11 +205,6 @@ impl Online {
 
     fn ready(&self, v: &TableView) -> bool {
         v.you.is_some_and(|y| v.seats[y as usize].ready) || self.again_at.is_some_and(|a| self.age - a < AGAIN_WAIT)
-    }
-
-    fn sheet_k(&self) -> f32 {
-        let delay = if self.landed { LANDING } else { 0.0 };
-        ease_out(((self.result_age - delay) / 0.5).clamp(0.0, 1.0))
     }
 
     /// A seat's name, by local seat (turned so this player is 0).
@@ -316,7 +309,6 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
 }
 
 const AGAIN_WAIT: f32 = 3.0;
-const LANDING: f32 = 1.2;
 
 fn sheet_close(l: &Lay, setup: bool) -> Rect {
     if setup {
@@ -503,7 +495,6 @@ impl TienLen {
         }
         if v.phase == TPhase::Results && !was_results {
             o.result_age = 0.0;
-            o.landed = false;
         }
         let before = o.shown;
         // Auto-finish is the player's setting: the seat follows it.
@@ -516,7 +507,6 @@ impl TienLen {
         let home = v.hand.as_ref().is_some_and(|h| h.auto) && !o.view.as_ref().and_then(|p| p.hand.as_ref()).is_some_and(|h| h.auto);
         o.view = Some(v);
         let v = o.view.as_ref().expect("just set");
-        let me = v.me();
         let Some(h) = v.hand.clone() else {
             if v.phase == TPhase::Results && !was_results {
                 self.online_land(before);
@@ -551,10 +541,6 @@ impl TienLen {
         }
         if next_move {
             if let Some(m) = last {
-                if m.auto && m.seat != me {
-                    let local = (m.seat + SEATS as u8 - me) % SEATS as u8;
-                    self.banner = Some((Banner::Home(local), 0.0));
-                }
                 self.online_animate(m);
             }
         } else if (!new_hand || h.ply > 0) && !same_move {
@@ -585,6 +571,9 @@ impl TienLen {
                 } else {
                     cards.iter().map(|c| (c, g.fan[seat as usize])).collect()
                 };
+                if self.sweep.take().is_some() {
+                    self.pile.clear();
+                }
                 self.pile.push(Played { cards: froms, seat, age: 0.0 });
                 sound::slap(cards.len(), if seat == 0 { 1.0 } else { 0.7 });
             }
@@ -592,6 +581,9 @@ impl TienLen {
         }
         if seat == 0 && m.bot && seated {
             self.note = Some((Note::PlayedForYou, 0.0));
+        }
+        if m.auto && seat != 0 {
+            self.banner = Some((Banner::Home(seat), 0.0));
         }
         if m.chop {
             let col = BOT_COLORS[seat as usize];
@@ -621,7 +613,6 @@ impl TienLen {
             return;
         };
         if before == Some((r.n, r.plies.wrapping_sub(1))) && r.plies > 0 {
-            o.landed = true;
             self.online_animate(m);
             return;
         }
@@ -1351,7 +1342,7 @@ impl TienLen {
     fn draw_online_results(&self, o: &Online, v: &TableView, t: f32) {
         let Some(r) = &v.result else { return };
         let g = self.geo();
-        let k = o.sheet_k();
+        let k = self.sheet_k(o.result_age);
         let won = r.finish.first().is_some_and(|&s| Some(s) == v.you);
         let title = tr(if r.aborted {
             S::TlAborted
@@ -1571,7 +1562,8 @@ impl TienLen {
             None => out.push_str("null"),
         }
         let tally = v.map_or(0, |v| v.tally.len());
-        let _ = write!(out, ",\"tally\":{tally},\"last_play\":");
+        let sheet = if v.is_some_and(|v| v.phase == TPhase::Results) { self.sheet_k(o.result_age) } else { 0.0 };
+        let _ = write!(out, ",\"tally\":{tally},\"sheet\":{sheet:.2},\"last_play\":");
         match self.pile.last() {
             Some(p) => {
                 let cards = p.cards.iter().fold(CardSet::EMPTY, |m, c| m.with(c.0));
@@ -2175,6 +2167,10 @@ mod tests {
         g.pile.iter().map(|p| p.cards.iter().map(|c| c.0).collect()).collect()
     }
 
+    pub(super) fn sheet(g: &TienLen) -> f32 {
+        g.sheet_k(g.online.as_ref().unwrap().result_age)
+    }
+
     #[test]
     fn the_last_play_lands_and_each_seat_shows_the_play_it_went_out_with() {
         let (mut g, conn) = online_game();
@@ -2191,10 +2187,9 @@ mod tests {
         assert!(g.out_with[0].is_empty() && g.out_with[3].is_empty());
         assert_eq!(g.table.hands[3], set("6c 7c 8c"));
         assert_eq!(g.phase, Phase::Over);
-        let o = g.online.as_ref().unwrap();
-        assert!(o.landed && o.sheet_k() == 0.0, "the sheet waits while the play lands");
-        frames(&mut g, 60);
-        assert!(g.online.as_ref().unwrap().sheet_k() > 0.99);
+        assert_eq!(sheet(&g), 0.0, "the sheet waits while the play lands");
+        frames(&mut g, 70);
+        assert!(sheet(&g) > 0.99);
         let mut probe = String::new();
         g.probe(&mut probe);
         assert!(probe.contains("\"out\":[2,0,0,1]"), "{probe}");
@@ -2203,7 +2198,15 @@ mod tests {
         frames(&mut g, 2);
         assert_eq!(g.out_with[2], set("2s 2h"));
         assert_eq!(pile_cards(&g), vec![vec![Card::parse("Kh").unwrap()]]);
-        assert!(!g.online.as_ref().unwrap().landed);
+        held_at_rest(&mut g);
+    }
+
+    fn held_at_rest(g: &mut TienLen) {
+        assert_eq!(sheet(g), 0.0, "the play shows at rest");
+        frames(g, 37);
+        assert_eq!(sheet(g), 0.0, "and stays in view at 1.3 s");
+        frames(g, 21);
+        assert!(sheet(g) > 0.99);
     }
 
     #[test]
@@ -2214,7 +2217,7 @@ mod tests {
         conn.borrow_mut().inbox.push(state(2, "results", None, &end_of_hand(1, 31, "")));
         frames(&mut g, 2);
         assert_eq!(pile_cards(&g), vec![vec![Card::parse("Kh").unwrap()]]);
-        assert!(!g.online.as_ref().unwrap().landed);
+        held_at_rest(&mut g);
     }
 
     #[test]
