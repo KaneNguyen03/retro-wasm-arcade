@@ -165,6 +165,7 @@ impl Online {
         std::mem::discriminant(&self.screen).hash(h);
         if let Some(v) = &self.view {
             (v.phase as u8, v.you, v.result.as_ref().map(|r| r.n), v.hand.as_ref().map(|x| (x.n, x.ply, x.turn))).hash(h);
+            (v.points, self.rules_sent.unwrap_or(v.rules)).hash(h);
             for s in &v.seats {
                 (s.kind as u8, s.level, &s.name).hash(h);
             }
@@ -2034,6 +2035,40 @@ mod tests {
         frames(&mut g, 1);
         tap(&mut g, l.more.center());
         assert!(conn.borrow().sent.iter().all(|m| !m.contains("practice")));
+    }
+
+    #[test]
+    fn a_held_stepper_is_dropped_when_the_points_change_under_it() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "practice.points=10\n"));
+        frames(&mut g, 1);
+        let at = lay(false).less.center();
+        g.update(1.0 / 30.0, &Input { pointer: at, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "practice.points=20\n"));
+        let sent = conn.borrow().sent.len();
+        g.update(1.0 / 30.0, &Input { pointer: at, ..Input::default() });
+        assert_eq!(conn.borrow().sent.len(), sent, "no step from a value the host never saw");
+        tap(&mut g, at);
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"practice\",\"points\":10}", "a fresh tap steps from 20");
+    }
+
+    #[test]
+    fn a_held_rule_row_is_dropped_when_a_refusal_puts_the_rule_back() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "rules=23\n"));
+        frames(&mut g, 1);
+        let l = lay(false);
+        tap(&mut g, l.rules.center());
+        let row = card_ui::option_rects(l.sheet, RULE_ROWS)[1].center();
+        tap(&mut g, row);
+        assert_eq!(g.online.as_ref().unwrap().rules_sent, Some(23 & !2));
+        g.update(1.0 / 30.0, &Input { pointer: row, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        conn.borrow_mut().inbox.push("t=refused\nreason=busy\n".to_string());
+        let sent = conn.borrow().sent.len();
+        g.update(1.0 / 30.0, &Input { pointer: row, ..Input::default() });
+        assert_eq!(conn.borrow().sent.len(), sent, "no toggle from a value the host no longer sees");
+        tap(&mut g, row);
+        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json(23 & !2), "a fresh tap toggles what is shown");
     }
 
     #[test]
