@@ -75,31 +75,40 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await b.d.frames(4); await shot(b,"chat-panel");
     await a.d.frames(4); await shot(a,"chat-bubble");
     const cl=(await probe(b)).chatButtons; await b.d.point(cl.chat_close[0],cl.chat_close[1],1); await b.d.frames(2);
-    await click(a,"Start");
-    await until(a,v=>v.tablePhase==="playing"); await until(b,v=>v.tablePhase==="playing");
-    check("two pages share the same Poker table", await a.page.evaluate(()=>window.arcadeTables.table()) === await b.page.evaluate(()=>window.arcadeTables.table()));
-    await shot(a,"playing"); await shot(b,"playing");
-    {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
-     const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
     const acted=new Map();
     let closest=Infinity;
-    for (let guard=0;guard<3000;guard++) {
-      const va=await probe(a),vb=await probe(b);
-      if(va&&vb&&va.tablePhase==="results"&&vb.tablePhase==="results")break;
-      let busy=false;
+    const serve=async()=>{
+      let pending=false;
       for(const p of [a,b]) {
         const i=p.messages.findLastIndex(m=>m.t==="state");
         const s=i<0?null:p.messages[i];
         if(!s||s.phase!=="playing"||!s.hand||s.hand.turn!==s.you||acted.get(p)===s.hand.ply)continue;
-        busy=true;
+        pending=true;
         const v=await probe(p);
-        if(!v||!v.ready||v.ply!==s.hand.ply){await p.d.frames(1);continue;}
+        const call=v&&v.buttons.Call;
+        if(!v||!v.ready||v.ply!==s.hand.ply||!call||!call[2]){await p.d.frames(1);continue;}
+        await p.d.point(call[0],call[1],1);acted.set(p,s.hand.ply);
         closest=Math.min(closest,s.hand.turnLeft-(Date.now()-p.seen[i]));
-        await click(p,"Call");acted.set(p,s.hand.ply);
       }
-      if(!busy)await new Promise(r=>setTimeout(r,100));
+      return pending;
+    };
+    const playing=async(p)=>{
+      for (let i=0;i<600;i++) {await serve();const v=await probe(p);if(v&&v.tablePhase==="playing")return;await p.d.frames(1);}
+      throw new Error("Poker state did not arrive: "+JSON.stringify(await probe(p)));
+    };
+    await click(a,"Start");
+    await playing(a); await playing(b);
+    check("two pages share the same Poker table", await a.page.evaluate(()=>window.arcadeTables.table()) === await b.page.evaluate(()=>window.arcadeTables.table()));
+    await serve(); await shot(a,"playing"); await serve(); await shot(b,"playing"); await serve();
+    {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
+     const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
+    for (let guard=0;guard<3000;guard++) {
+      const va=await probe(a),vb=await probe(b);
+      if(va&&vb&&va.tablePhase==="results"&&vb.tablePhase==="results")break;
+      if(!await serve())await new Promise(r=>setTimeout(r,100));
     }
-    if(closest<Infinity)rec.notes.push(`the slowest Call came ${Math.round(closest/1000)} s before its turn ran out`);
+    const ranOut=p=>new Set(p.messages.filter(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&m.last.bot&&m.last.seat===m.you).map(m=>m.hand.ply)).size;
+    rec.notes.push(`${closest<Infinity?`the slowest Call was sent with ${Math.round(closest/1000)} s left on its turn`:"no Call was sent"}; turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
     const pa=await probe(a),pb=await probe(b);
     check("both pages reach showdown",pa.tablePhase==="results"&&pb.tablePhase==="results");
     const states=p=>p.messages.filter(m=>m.t==="state");
@@ -141,7 +150,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const c = await open({name:"phone-portrait",width:390,height:844,dpr:2,touch:true});
     let t0=Date.now();
     await c.d.open(site.url,{...query,game:"poker"},180000);
-    const hostFirst=Date.now()-t0;
+    rec.notes.push(`the phone host's page: load and first frames in ${Math.round((Date.now()-t0)/1000)} s (first-frame wait 180 s)`);
     await until(c,v=>v.phase==="rooms"); await click(c,"Create"); await nameFirst(c); await until(c,v=>v.tablePhase==="waiting"&&v.levels&&v.levels.length===6);
     await click(c,"SeatOff(2)"); await until(c,v=>v.levels[2]===-2);
     await c.d.frames(6);
@@ -154,7 +163,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const e = await open({name:"desktop",width:1100,height:700,dpr:1,touch:false});
     t0=Date.now();
     await e.d.open(site.url,{...query,game:"poker"},180000);
-    rec.notes.push(`first frames: the phone host's page in ${Math.round(hostFirst/1000)} s, the page joining by code in ${Math.round((Date.now()-t0)/1000)} s (limit 180 s)`);
+    rec.notes.push(`the page joining by code: load and first frames in ${Math.round((Date.now()-t0)/1000)} s (first-frame wait 180 s)`);
     await until(e,v=>v.phase==="rooms");
     e.page.once("dialog",dl=>dl.dismiss().catch(()=>{}));
     await click(e,"Code");
@@ -173,5 +182,9 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
   // Passes only when every check ran and passed, and nothing else went wrong
   // (a harness exception or page error is an issue).
   rec.ok=rec.checks.length>=10&&rec.checks.every(c=>c.ok)&&rec.issues.length===0;
+  console.log(`${rec.ok?"PASS":"FAIL"}  desktop+phone / online-poker  (${rec.seconds.toFixed(0)} s)`);
+  for (const n of rec.notes) console.log(`      - ${n}`);
+  for (const c of rec.checks.filter(c=>!c.ok)) console.log(`      x ${c.name}${c.detail?": "+c.detail:""}`);
+  for (const i of rec.issues) console.log(`      x ${i.kind}: ${String(i.text).split("\n").slice(0,3).join(" | ")}`);
   return [rec];
 };
