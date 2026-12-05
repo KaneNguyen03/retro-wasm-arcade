@@ -17,7 +17,7 @@ in the `lint` step, so Jenkins runs it on every build.
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
 | Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle) that the server loads. No rule of its own. |
-| Shared constants | `crates/proto` | Rust, `no_std`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), the ids of the games that earn points and the points rule (`points_for`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
+| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`), the ids of the games that earn points and the points rule (`points_for`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
@@ -315,7 +315,10 @@ Structure:
   `index.ts`). `proto::Refusal` repeats every reason a table refuses a
   message with and the join errors the client tells apart; the join route's
   other errors are not in it yet, and a reason it does not know reaches the
-  player as the generic error.
+  player as the generic error. `proto::ClientMsg` repeats the message kinds
+  the server still reads by hand (`msg.t` in `server/src/tables/table.ts`)
+  and `ping` and `leave`, which the page writes itself
+  (`web/arcade_tables.js`); the client still writes its frames by hand.
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls

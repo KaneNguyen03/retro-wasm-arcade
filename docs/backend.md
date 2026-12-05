@@ -532,7 +532,10 @@ first line that differs (once what the server says now has passed the same
 scan). Both modes first run `server/test/wire-fixtures.self-test.mjs`
 (`node --test`): a share link keeps its scheme and host, ids and tickets are
 replaced whatever their letters (a seeded loop of 20,000), and the scan
-catches a planted value of every kind above.
+catches a planted value of every kind above. `cargo test -p proto` reads
+every `up` frame of the goldens: `proto::ClientMsg` must write each one back
+byte for byte, and a frame that is malformed on purpose needs a line in that
+test's list (`MALFORMED` in `crates/proto/tests/client_msg.rs`).
 
 **Other recordings, not goldens.** `WIRE=all npx vitest run` also writes what
 every other test says to `harness-out/wire/tests/` (git-ignored), with the
