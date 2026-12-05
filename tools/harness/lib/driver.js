@@ -6,6 +6,9 @@
 // Wall-clock allowance per frame before the page is declared stuck.
 const MS_PER_FRAME = 6000;
 const MS_BASE = 30000;
+// Frames a page draws before `open` returns; a page in lockstep is opened
+// with ?hold=OPEN_FRAMES.
+const OPEN_FRAMES = 3;
 
 class Driver {
   // `viewport` is an entry of VIEWPORTS in check.js.
@@ -21,17 +24,38 @@ class Driver {
     return this.page.evaluate(() => JSON.parse(JSON.stringify(window.arcade)));
   }
 
-  // Waits until `n` more frames have been drawn.
-  async frames(n) {
-    const start = await this.page.evaluate(() => window.arcade.frame);
-    await this.page.waitForFunction((target) => window.arcade.frame >= target, start + n, {
+  // On a page opened with ?hold= (lockstep), lets it draw `n` more frames.
+  // Returns the frames drawn so far.
+  grant(n) {
+    return this.page.evaluate((k) => {
+      const a = window.arcade;
+      if (a.hold !== null) a.hold += k;
+      return a.frame;
+    }, n);
+  }
+
+  async reach(frame, n) {
+    await this.page.waitForFunction((target) => window.arcade.frame >= target, frame, {
       timeout: MS_BASE + n * MS_PER_FRAME,
     });
   }
 
+  // Waits until `n` more frames have been drawn.
+  async frames(n) {
+    await this.reach((await this.grant(n)) + n, n);
+  }
+
   // Waits until `test(window.arcade)` holds, for at most `maxFrames` frames.
-  // `test` runs in the page. Returns whether it came true.
+  // `test` runs in the page. Returns whether it came true. In lockstep the
+  // test runs after every frame.
   async until(test, maxFrames) {
+    if (await this.page.evaluate(() => window.arcade.hold !== null)) {
+      const met = () => this.page.evaluate(`Boolean((${test.toString()})(window.arcade))`);
+      for (let i = 0; i < maxFrames && !(await met()); i++) {
+        await this.frames(1);
+      }
+      return met();
+    }
     const start = await this.page.evaluate(() => window.arcade.frame);
     const source = `(${test.toString()})(window.arcade) || window.arcade.frame >= ${start + maxFrames}`;
     await this.page.waitForFunction(source, null, { timeout: MS_BASE + maxFrames * MS_PER_FRAME });
@@ -44,14 +68,31 @@ class Driver {
     await this.page.evaluate((value) => (window.arcade.speed = value), n);
   }
 
+  // Frames the page draws while the browser draws `ticks` animation frames:
+  // 0 in lockstep.
+  idleFrames(ticks) {
+    return this.page.evaluate(
+      (n) =>
+        new Promise((resolve) => {
+          const from = window.arcade.frame;
+          let left = n;
+          const tick = () => (--left > 0 ? requestAnimationFrame(tick) : resolve(window.arcade.frame - from));
+          requestAnimationFrame(tick);
+        }),
+      ticks
+    );
+  }
+
   // Mean wall-clock time per frame, in ms, over the next `n` frames.
   // Single frame gaps are bursty under software rendering, so this measures
-  // the whole span.
+  // the whole span. In lockstep the frames are granted together, so they
+  // run back to back.
   async frameTime(n) {
-    const read = () => this.page.evaluate(() => [window.arcade.frame, window.arcade.at]);
-    await this.frames(1);
-    const [f0, t0] = await read();
-    await this.frames(n);
+    const read = () => this.page.evaluate(() => [window.arcade.frame, window.arcade.at, window.arcade.hold !== null]);
+    const start = await this.grant(n + 1);
+    await this.reach(start + 1, 1);
+    const [f0, t0, held] = await read();
+    await this.reach(held ? start + n + 1 : f0 + n, n);
     const [f1, t1] = await read();
     return (t1 - t0) / (f1 - f0);
   }
@@ -64,7 +105,7 @@ class Driver {
       url.searchParams.set(key, String(value));
     }
     await this.page.goto(url.toString(), { waitUntil: "load" });
-    await this.page.waitForFunction(() => window.arcade && window.arcade.frame >= 3, null, { timeout: 60000 });
+    await this.page.waitForFunction((n) => window.arcade && window.arcade.frame >= n, OPEN_FRAMES, { timeout: 60000 });
   }
 
   async target(name) {
@@ -263,4 +304,4 @@ async function mash(d, step) {
   }
 }
 
-module.exports = { Driver, mash };
+module.exports = { Driver, mash, OPEN_FRAMES };

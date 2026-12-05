@@ -119,6 +119,10 @@ size without any edit to the harness. What it cannot guess is how to score.
 
 ```js
 module.exports = {
+  // Optional: the page draws only the frames the driver grants, so input
+  // lands on the same frame and the run repeats on any machine. For a game
+  // whose enemies fight back (tools/harness/README.md, "Lockstep").
+  lockstep: true,
   // Every screen size: fail unless the score leaves 0 within `frames` frames.
   score: {
     frames: 120,

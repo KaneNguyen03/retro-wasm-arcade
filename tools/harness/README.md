@@ -118,11 +118,13 @@ setting must survive another reload. Nothing checks what it sounds like.
 **Wasm size.** Shown in the contact sheet. `scripts/check.sh` fails its
 build step when the wasm passes `WASM_BUDGET_BYTES` (900,000 bytes).
 
-If a game ends before its scripted player has scored (Tank Siege's drones
-move at random, and input lands on slightly different frames from run to
-run), the game is started again, up to three tries in all. Each retry is
-printed and written on the contact sheet, so a player that needs retries
-often is visible.
+If a game ends before its scripted player has scored (input lands on
+slightly different frames from run to run), the game is started again, up
+to three tries in all. Each retry is printed and written on the contact
+sheet, so a player that needs retries often is visible. A play in lockstep
+(below) is never retried: it would play the same game again. Its page must
+draw no frame it was not granted: none of its own while the browser draws
+ten.
 
 **Reload.** The page is loaded again and the best scores the wasm reports
 must equal the saved ones, with at least one above zero. Then a game is
@@ -196,6 +198,7 @@ frame the hub reports what is on screen, and the page exposes it as
   at: 81234.5,          // performance.now() at the end of the last frame
   probe: "",            // the game's own state text, test runs only
   speed: 1,             // writable: game updates per frame, 1 to 64
+  hold: null,           // writable with ?hold=: frames the page may still draw
   targets: { field: { x, y, w, h }, menu: {...}, restart: {...}, pause: {...} }
 }
 ```
@@ -206,12 +209,13 @@ card only while it is wholly in view, so a script scrolls to it first with
 `d.reveal(name)` (or `d.scrollBy(dy)`). The harness clicks targets by name,
 so it does not break when the layout changes.
 
-Four URL parameters go the other way, read once at start:
+Five URL parameters go the other way, read once at start:
 
 - `?game=<id>` opens that game instead of the menu,
 - `?seed=<n>` seeds the random generator instead of the clock,
 - `?step=<ms>` advances every frame by a fixed time (the check uses 33),
-- `?glow=0|1` pins the glow pass off or on (the check uses 1).
+- `?glow=0|1` pins the glow pass off or on (the check uses 1),
+- `?hold=<n>` runs the page in lockstep (below), drawing `n` frames first.
 
 `window.arcade.speed` can be written while the game runs: that many game
 updates happen per frame, each of the fixed step, so a script can
@@ -227,6 +231,17 @@ between frames, so on a fast machine it can land a frame earlier or later.
 Play scripts therefore wait for a result (`score > 0`) and never count on an
 exact frame.
 
+**Lockstep.** A play with `lockstep: true` has its pages opened with
+`?hold=3`: the page draws three frames, then calls the wasm only for frames
+a test adds to `window.arcade.hold` (each frame takes one; the browser keeps
+showing the last one meanwhile). Input sent while it waits lands on the
+next granted frame, so the run repeats frame for frame on any machine,
+however fast it draws. The driver grants the frames itself: `d.frames(n)`
+grants `n`, `d.until` one at a time, so a script needs no other change.
+Tank Siege plays this way: its drones fight back, and on a runner drawing
+60 frames a second its input landed a few frames late, so every run was a
+different game and some were lost before it scored (#62).
+
 ## Scripted players
 
 `plays/<id>.js` is the scripted player of one game: how to score, and how to
@@ -238,7 +253,7 @@ What the players reach, all asserted through `window.arcade`:
 | Game | Scores by | Lost | Won |
 | --- | --- | --- | --- |
 | Hook Miner | dropping the hook until it lands ore | time-up below the goal (fast-forwarded) | the game has no win |
-| Tank Siege | lining up with the nearest drone, from the probed positions, and firing (retried up to three times if the tank is shot out first) | core wrecked when left alone (fast-forwarded) | the game has no win |
+| Tank Siege | lining up with the nearest drone, from the probed positions, and firing, in lockstep (the same game on every run) | core wrecked when left alone (fast-forwarded) | the game has no win |
 | Link Tiles | solving a pair from the probed board | time-up (fast-forwarded) | solving all 48 pairs |
 | Star Flock | sliding under the flock | worn down when parked (fast-forwarded) | the game has no win |
 | Bomb Maze | blasting a crate from round the corner | standing on a charge | **not played**: needs a path-finding player; unit test `blasting_every_monster_wins` |

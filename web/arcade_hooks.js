@@ -43,8 +43,12 @@
 //   ?glow=<0|1>  glow off, or on whatever the frame rate
 //   ?inset_t= ?inset_r= ?inset_b= ?inset_l=  safe-area insets in CSS px,
 //                in place of the page's (a notch on a real phone)
-// and one writable field, `speed`: game updates per frame, 1 to 64, for
-// fast-forwarding through a wait in a test.
+//   ?hold=<n>    lockstep: draw n frames, then only the frames a test grants
+// and two writable fields: `speed`, game updates per frame, 1 to 64, for
+// fast-forwarding through a wait in a test; and `hold`, on a page opened with
+// ?hold=, the frames it may still draw (null otherwise): a test adds to it,
+// each frame takes one, and at 0 the wasm is not called, so input sent
+// meanwhile lands on the next granted frame on any machine.
 // Without a query string, and with speed left at 1, the game plays exactly as
 // it does without this file.
 (function () {
@@ -71,6 +75,7 @@
     at: 0,
     probe: "",
     speed: 1,
+    hold: null,
     targets: {},
   };
   var pending = {};
@@ -81,6 +86,27 @@
     query = new URLSearchParams(window.location.search);
   } catch (e) {
     query = null;
+  }
+  var hold = query && query.get("hold");
+  if (hold && /^[0-9]{1,4}$/.test(hold)) {
+    state.hold = parseInt(hold, 10);
+  }
+
+  function on_init() {
+    if (state.hold === null) {
+      return;
+    }
+    // gl.js's loop calls wasm_exports.frame(), and an instance's exports
+    // object is frozen (https://webassembly.github.io/spec/js-api/#create-an-exports-object),
+    // so a copy with a gated frame stands in for it.
+    var exports = wasm_exports;
+    wasm_exports = Object.assign({}, exports, {
+      frame: function () {
+        if (state.hold > 0) {
+          exports.frame();
+        }
+      },
+    });
   }
 
   function register_plugin(importObject) {
@@ -125,6 +151,9 @@
       state.probe = probe;
       probe = "";
       state.frame += 1;
+      if (state.hold > 0) {
+        state.hold -= 1;
+      }
       state.screen = game < 0 ? "menu" : "game";
       state.game = game < 0 ? null : state.games[game].id;
       state.score = score >>> 0;
@@ -145,5 +174,5 @@
   window.arcade = state;
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_hooks_crate_version` (src/harness.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_hooks", version: 2 });
+  miniquad_add_plugin({ register_plugin: register_plugin, on_init: on_init, name: "arcade_hooks", version: 2 });
 })();
