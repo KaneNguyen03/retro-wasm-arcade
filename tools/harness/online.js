@@ -806,6 +806,8 @@ async function runTable(browser, site, api, opts) {
     await shot(a, "setup", "the host's waiting room: two players, one Hard bot, an empty seat (+ BOT), the rules line");
     await shot(b, "waiting", "the friend's phone, seated, waiting for the host: bot levels shown");
     // A starts: exactly that setup, three players.
+    pa = await until(a, (x) => !x.rules_open, 60);
+    await a.d.point(pa.start[0], pa.start[1], 1);
     pa = await until(a, (x) => x.screen === "playing", 600);
     pb = await until(b, (x) => x.screen === "playing", 600);
     check("START deals a hand on both pages", pa.screen === "playing" && pb.screen === "playing", `${pa.screen} / ${pb.screen}`);
