@@ -151,6 +151,27 @@ export async function stateWhere(p: Player, test: (s: Msg) => boolean, from = 0)
   throw new Error(`no such state; last: ${JSON.stringify(p.inbox.slice(-2))}`);
 }
 
+export const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state ?? null, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v)));
+
+export async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  for (let i = 0; i < 500; i++) {
+    if (await check()) return;
+    await settle(10);
+  }
+  throw new Error(`waited in vain for ${what}`);
+}
+
+export async function deal(p: Player, msg: { t: "start" | "again" }): Promise<void> {
+  const n = (await inside(p.table, (t) => t.state?.hands ?? 0)) + 1;
+  p.send(msg);
+  await until(async () => p.closedWith !== null || (await inside(p.table, (t) => t.state?.phase === "playing" && t.state.hand?.n === n)), `hand ${n} or a close`);
+  await drained(p.table);
+}
+
+export async function drained(table: string): Promise<void> {
+  await inside(table, (t) => (t as unknown as { queue: Promise<unknown> }).queue);
+}
+
 /** Moves the table's clock on by `ms`, without running its alarm. */
 export async function skew(table: string, ms: number): Promise<void> {
   wireControl({ table, skew: ms });

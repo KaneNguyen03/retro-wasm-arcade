@@ -133,7 +133,7 @@ decisions: [docs/adr/](docs/adr/README.md).
 | Hosting | Cloudflare Pages and Workers, on the free plan |
 | Testing | `cargo test`, property tests against an independent oracle, vitest in Miniflare (`@cloudflare/vitest-plugin`), Playwright with headless Chromium |
 | Security | cargo-deny (RustSec), `npm audit`, gitleaks, guardrail scripts |
-| CI/CD | Jenkins (declarative `Jenkinsfile`), GitHub commit statuses |
+| CI/CD | Jenkins (declarative `Jenkinsfile`), GitHub commit statuses; GitHub Actions for the pull request check (no secrets, no deploy) |
 
 ## Engineering highlights
 
@@ -146,11 +146,11 @@ decisions: [docs/adr/](docs/adr/README.md).
   the known category counts.
 - **Anti-abuse on a free plan.** The server recomputes points and caps each game's
   score and score per second, so a forged run cannot pass those caps. Tables
-  rate-limit joins, messages and wrong room codes, and cap hands per account, per
-  address and overall. The overall caps count every storage write the tables make and every
-  hand they deal per UTC day, Cloudflare's day. They stop deals at 80,000 of the free plan's
-  100,000 Durable Object writes (each hand in play holds its writes), end hands in play at
-  90,000, and stop at 4,000 hands
+  rate-limit joins, messages and wrong room codes, and cap hands per account and per
+  address, and overall. The overall caps count every storage write the tables make and every
+  D1 row of their deals and bills per UTC day, Cloudflare's day. They stop deals at 80,000 of
+  the free plan's 100,000 Durable Object writes (each hand in play holds its writes), end
+  hands in play at 90,000, and stop deals at 25,000 of D1's 100,000 rows
   ([abuse limits](docs/online-tables.md#abuse-limits),
   [what is and is not protected](docs/backend.md#what-is-and-is-not-protected)).
 - **A browser harness with deterministic runs.** `tools/harness` drives the lobby and
@@ -187,7 +187,8 @@ suites, the release build with its size budget, the browser check at every viewp
 and the online check. Jenkins polls `main` every five minutes and runs the same steps on
 each new commit (a step whose tool is missing on the build agent is skipped with a
 message; [details](docs/build-and-deploy.md#cicd-with-jenkins)).
-Branches are checked locally before a pull request is opened.
+Every pull request runs the full `scripts/check.sh` on GitHub Actions, with no secrets and
+no deploy ([details](docs/build-and-deploy.md#pull-request-check-on-github-actions)).
 
 ### How the code is written and reviewed
 
@@ -202,9 +203,10 @@ A coordinating agent, the owner's project bot, runs each change through these st
 3. Any change to the server, accounts, points, coins or tables also gets an independent
    AI security review ([process](docs/security.md)). Critical and high findings block
    the merge.
-4. The coordinating agent runs the full `scripts/check.sh` itself on the exact head
-   of the pull request, browser and online checks included, looks at the screenshots
-   in the harness report, and then merges to `main` itself, under the owner's standing process, without waiting for
+4. GitHub Actions runs the full `scripts/check.sh` on the pull request, browser and
+   online checks included. The coordinating agent merges only when the run for the pull
+   request's current head commit passed, after looking at the screenshots in the harness
+   report that run uploads. It merges to `main` itself, under the owner's standing process, without waiting for
    the owner.
 5. The owner and a small group of friends play-test the live site and report bugs.
 

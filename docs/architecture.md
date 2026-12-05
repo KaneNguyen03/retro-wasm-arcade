@@ -9,7 +9,8 @@ decision.
 
 `tools/architecture/check.js` enforces the rules marked **(checked)** below.
 `scripts/check.sh` runs it, with its self-test (`tools/architecture/test.js`),
-in the `lint` step, so Jenkins runs it on every build.
+in the `lint` step, so it runs on every pull request (GitHub Actions) and
+every Jenkins build.
 
 ## Layers
 
@@ -24,7 +25,7 @@ in the `lint` step, so Jenkins runs it on every build.
 | Server | `server/src` | TypeScript, Cloudflare Worker, D1, Durable Objects | Accounts, Google sign-in, server-recorded points, the weekly board, coins (`index.ts` and its modules) and the online card tables (`tables/`). |
 | Server data | `server/migrations` | SQL for D1, applied in order | The schema, including the coin `CHECK` constraints and triggers that `server/src/coins.ts` relies on (balance never negative, the daily loss cap, a hand settled once). |
 | Server tests | `server/test` | vitest in workerd (Miniflare), local D1 | May import anything in `server/src`. |
-| Checks and tooling | `scripts/`, `tools/harness`, `tools/architecture`, `tools/templates`, `Jenkinsfile` | Bash, Node, Groovy | The one check command and its steps, the browser check (Playwright), this architecture check, the new-game templates, CI and deploy. |
+| Checks and tooling | `scripts/`, `tools/harness`, `tools/architecture`, `tools/templates`, `Jenkinsfile`, `.github/workflows` | Bash, Node, Groovy, GitHub Actions YAML | The one check command and its steps, the browser check (Playwright), this architecture check, the new-game templates, CI and deploy (Jenkins for `main`; the pull request check on GitHub Actions, no secrets, no deploy). |
 | Assets | `assets/fonts`, `assets/sounds` | Font and sound files with their licences | The only non-code files the game loads ([assets.md](assets.md)). |
 | Evals | `evals/` | Bash, Python, patches | Golden bug cases for coding agents (`evals/golden`; each `bug.patch` puts a bug back on purpose) and A/B run results (`evals/runs`). Not shipped. |
 | Agent procedures | `AGENTS.md`, `.claude/skills/`, `.coderabbit.yaml` | Markdown, YAML | The working rules, the skills (verify a change, fix a bug, add a game, security review) and the automated reviewer's settings. |
