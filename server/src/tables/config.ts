@@ -89,6 +89,12 @@ export const CLOCK = {
   /** A private room that cannot deal (fewer than two at the table) closes
    *  after waiting this long, so a lone host never holds it for ever. */
   lonely: 30 * 60_000,
+  /** A table whose last bill failed as it closed (D1 not answering) stays
+   *  open and tries again after this, then after twice as long each time,
+   *  up to `closeRetryMax`. */
+  closeRetry: 15 * 60_000,
+  /** The longest wait between two tries to close (see `closeRetry`). */
+  closeRetryMax: 6 * 60 * 60_000,
 };
 
 /** Consecutive timeouts after which a seat is "away" (a bot moves quickly for it). */
@@ -126,22 +132,33 @@ export const TABLE_LIMITS = {
    *  made (`TableState.unbilled`, `table_writes`). A deal needs room under
    *  it for its own hand and for every hand in play (`writesPerHand` each,
    *  `table_holds`), and a join is refused when a deal would be: "the
-   *  tables are full" until 07:00 in Vietnam. */
+   *  tables are full" until 07:00 in Vietnam. Past it, a table bills at
+   *  every event what the event before it wrote (`TableState.near`). */
   writesAllTablesDay: 80_000,
   /** The hard stop: once a table's bill finds this many writes billed at
-   *  all tables in the UTC day, it ends its hand in play (aborted: nothing
-   *  settles, stakes go back) and its next deal closes it as full. Holds
-   *  cover hands of up to `writesPerHand`; this ends the ones that write
-   *  more. The 10,000 rows left below the free plan's 100,000 are for the
-   *  lobby (not metered yet) and for writes tables have not billed (fewer
-   *  than `writesBilledEvery` each). */
+   *  all tables in the UTC day, the table aborts any hand in play (nothing
+   *  settles, stakes go back), closes every socket with 4006 and seats
+   *  nobody, and the Worker refuses comebacks, until 00:00 UTC
+   *  (`TableState.stop`). The 10,000 rows left below the free plan's
+   *  100,000 are for the lobby (not metered yet) and for writes a table
+   *  had waiting when the count passed `writesAllTablesDay` (fewer than
+   *  `writesBilledEvery` each; after that, a table is at most an event
+   *  behind). */
   writesStopDay: 90_000,
-  /** Hands dealt at all tables together in a UTC day: a backstop for the D1
-   *  rows each hand writes whatever its storage writes (its players' and
-   *  address's counters, the deal's count, its hold and its bills: about 7
-   *  for one player), so cheap hands (a fold) cannot use up D1 either.
-   *  4,000 hands are about 28,000 of D1's 100,000 rows written a day. */
-  handsAllTablesDay: 4_000,
+  /** D1 rows the tables write in a UTC day, of D1's 100,000 for everything:
+   *  each deal counts the rows of its own batch (`dealRows`) and each bill
+   *  the rows of its own (the bill, released holds, charges). A deal needs
+   *  room for its rows under this, and a join for a deal of one player.
+   *  A hand of one player costs about 7 rows, six people at six addresses
+   *  about 17. Deals stop here; the hands still in play and the bills
+   *  still come (a few rows a hand, about 3,000 at most, and past
+   *  `writesAllTablesDay` one a table event, at most 10,000), so at worst
+   *  about 38,000. With the PoC's tables at their 2,000
+   *  (TABLE_D1_ROWS_DAY), that leaves about 60,000 of D1's 100,000 for
+   *  runs (about 12 each, their rate counters included), new accounts
+   *  (5 each) and the one rate-limit row of each table join. Stake holds
+   *  and settlements (TABLE_STAKES, off) are not in it. */
+  d1RowsAllTablesDay: 25_000,
   /** The storage writes one counted hand stands for: a hand that costs more
    *  is charged as ceil(writes / this) hands on its players' and addresses'
    *  daily counters (both games). Also the room a deal needs under
@@ -149,7 +166,8 @@ export const TABLE_LIMITS = {
   writesPerHand: 80,
   /** A table adds its storage writes to `table_writes` at every deal, at
    *  the end of every hand, when it closes, and whenever this many are
-   *  waiting, so the count at all tables is never far behind. */
+   *  waiting (one, once the count passed `writesAllTablesDay`), so the
+   *  count at all tables is never far behind. */
   writesBilledEvery: 40,
   /** A hand in play holds `writesPerHand` at all tables (`table_holds`)
    *  from its deal until it ends; a hold whose table never ended its hand
@@ -161,6 +179,17 @@ export const TABLE_LIMITS = {
    *  what bounds them (40 writes per hand at most). */
   seatChangesPerHand: 40,
 };
+
+/** The D1 rows a deal's batch writes for a hand counted under `keys` accounts and addresses: their counters, the count at all tables and the hand's hold. */
+export function dealRows(keys: number): number {
+  return keys + 2;
+}
+
+/** The D1 rows budget at all tables: `value` (the Worker's TABLE_D1_ROWS_DAY) when it is a positive whole number, otherwise TABLE_LIMITS.d1RowsAllTablesDay. */
+export function d1RowsBudget(value: string | undefined): number {
+  const n = Number(value);
+  return value && Number.isInteger(n) && n > 0 ? n : TABLE_LIMITS.d1RowsAllTablesDay;
+}
 
 /**
  * Practice amounts a private room's host may pick before a hand (never

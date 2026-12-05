@@ -21,18 +21,24 @@ rate limits so no client can spend the day's budget:
 - hands per account and per address (on the Vietnam day, the day players
   see as "today");
 - at all tables together, on Cloudflare's own day (UTC, when its limits
-  reset), every storage write the tables make (`writesAllTablesDay`) and the
-  hands they deal (`handsAllTablesDay`, a backstop for the D1 rows each hand
-  writes).
+  reset), every storage write the tables make (`writesAllTablesDay`) and
+  the D1 rows of their deals and bills (`d1RowsAllTablesDay`).
 
 The table limits are in `server/src/tables/config.ts`. The count at all
 tables only ever goes up, so a retried bill over-counts, never under-counts.
 Each deal holds room for its hand (`table_holds`) in the same D1 batch that
-takes it, so tables dealt together cannot pass the cap together, and a hard
-stop (`writesStopDay`, 90,000) ends hands in play that write more than their
-hold, leaving 10,000 rows for the lobby and for writes not yet billed.
+takes it, so tables dealt together cannot pass the cap together. Past the
+cap tables bill at every event, and a hard stop (`writesStopDay`, 90,000)
+ends every hand at a table that bills, sends its players away and refuses
+comebacks for the rest of the UTC day, leaving 10,000 rows for the lobby and
+for writes not yet billed. Deals stop when the tables' D1 rows reach 25,000
+a day; with the hands still in play and the bills that follow, the tables
+write about 38,000 at worst, the PoC's tables 2,000, so runs and accounts
+keep about 60,000.
 Amended 2026-12-03 (PR #41): before, the total was 1,100 hands on the
 Vietnam day, sized at 80 writes a hand.
+Amended 2026-12-05 (PR #51): the stop is kept in each table's state and
+acts at once; deals count D1 rows (25,000 a day) in place of 4,000 hands.
 
 ## Consequences
 
