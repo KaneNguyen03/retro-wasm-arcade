@@ -236,9 +236,12 @@ says so, since it is public); bots pass at their usual 0.9 s, as they
 always did with nothing to play. On the wire it is an ordinary pass:
 `last` with the seat, move -1, `bot: false` and no `auto`; it is not a
 timeout (no "away" strike) and not the person's own move for the idle
-rule. A pass the player sends at the same moment is applied once: whichever
-of the two reaches the table first is made (the player's own pass counts
-as theirs), and the other is refused as `stale` by the ply check.
+rule. A pass is made once: if the player's own pass reaches the table first
+it is theirs, and auto-pass no longer fires (the turn has moved on); if
+auto-pass comes first, the player's late message is refused as `stale` by
+the ply check. The table's own pass is never refused. The page sends no pass
+of its own while auto-pass fires for its seat (`Table::auto_pass` on the
+page's copy of the table), so a tap during the beat is quiet.
 Tests: `the_fewest_cards_that_beat_a_trick_follow_the_chop_table` and
 `a_hand_smaller_than_any_beating_play_passes_whatever_its_size` (unit,
 hands of 1 to 13 cards on 25 tricks),
@@ -247,7 +250,8 @@ shape, against the oracle's chop table), `auto_pass_never_passes_a_seat_with_a_l
 (property, 768 hands over all 96 host options: whenever it fires, no set of
 the seat's cards is legal by the oracle), the parity fixture (the answer
 before each move), `server/test/host-bots.test.ts` ("auto-pass") and the
-client test `a_hand_too_small_to_beat_the_play_passes_after_a_beat`.
+client tests `a_hand_too_small_to_beat_the_play_passes_after_a_beat` and
+`a_pass_is_not_sent_while_the_table_passes_for_this_seat` (online).
 
 **Not implemented:** playing a bomb out of turn, the northern rules (same
 suit or colour to follow). Cóng and no finish on 2s are host options now
