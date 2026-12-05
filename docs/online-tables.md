@@ -743,6 +743,14 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   one play accepted now (`docs/cards.md`, "auto-finish"), the server plays
   it for them 0.8 s into the turn (`CLOCK.auto`), as their own move, unless
   they turned it off. It depends only on what that player sees.
+- **Auto-pass (Tiến lên):** when the person to move holds fewer cards than
+  any play that could beat the one on the table (`docs/cards.md`,
+  "auto-pass"), the server passes for them 0.8 s into the turn
+  (`CLOCK.auto`), connected, away or offline, whatever their auto-finish
+  setting. It reads only card counts and the trick, so every player sees
+  the short turn. It is an ordinary pass on the wire (`last.bot` false, no
+  `last.auto`), not a timeout, and not the person's own move for the idle
+  rule; their own pass sent at the same moment is refused as `stale`.
 - **Turn timer:** 20 s for a connected player at Tiến lên, 15 s at Poker
   (`CLOCK.turn`, by game; the page shows the `turnTotal` the table sends);
   then a bot (Normal) moves for them. After two timeouts in a row the seat

@@ -97,7 +97,9 @@ who passes is out of the round** until it ends, even if they could chop
 later. The round ends when play comes back to the player who made the last
 play (everyone else passed, or is out): that player clears the table and
 leads anything. If they went out with that play, the lead goes to the next
-player still holding cards. You cannot pass when you lead.
+player still holding cards. You cannot pass when you lead. A player who
+holds fewer cards than any play that could beat the table's passes by
+themselves ("auto-pass", below).
 
 **Who starts.** In the first hand of a game, the holder of the lowest card
 (the 3♠) leads, and the first play must include that card (a single 3♠, a
@@ -191,6 +193,59 @@ storage. Tests: `auto_finish_plays_only_a_whole_hand_accepted_now` and
 security review's case), `auto_finish_is_the_whole_hand_when_legal`
 (property, 1,500 hands), the parity fixture (the answer before each move),
 `server/test/host-bots.test.ts` ("auto-finish") and the client tests.
+
+### Tiến lên: auto-pass ("tự qua lượt")
+
+`min_beat_len(trick)` is the fewest cards of a play that beats the trick,
+made from the cards not in it (`plays` of the rest of the deck, kept when
+`beats` says so); `None` when nothing can. `Table::auto_pass(seat)` is true
+when it is that seat's turn, there is a trick, and the seat holds fewer
+cards than that (or nothing can beat it): a pass is then its only move. It
+reads the trick and the seat's card count, which every player sees, so
+whether it fires tells nobody anything about a hand. A seat that holds
+enough cards but none that beat is not passed for: that would tell the
+table about its hand.
+
+Who is passed for, by the trick on the table:
+
+| On the table | Fewest cards that beat it | Passed for |
+| --- | --- | --- |
+| a single (but the 2♥) | 1 | nobody |
+| a single 2♥ | 4 (four of a kind) | 1 to 3 cards |
+| a pair (but a pair holding the 2♥) | 2 | 1 card |
+| a pair holding the 2♥ | 4 (four of a kind) | 1 to 3 cards |
+| a triple (not of 2s) | 3 | 1 or 2 cards |
+| a triple of 2s | none | everyone |
+| four of a kind (not of 2s) | 4 | 1 to 3 cards |
+| four 2s | 8 (four consecutive pairs) | 1 to 7 cards |
+| a straight of n (top below the A♥) | n | fewer than n cards |
+| a straight up to the A♥ | none | everyone |
+| three consecutive pairs | 4 (four of a kind chops them) | 1 to 3 cards |
+| n ≥ 4 consecutive pairs (top below the A♥) | 2n | fewer than 2n cards |
+| n ≥ 4 consecutive pairs up to the A♥ | 2n + 2 | fewer than 2n + 2 cards |
+
+Three consecutive pairs are the only play beaten by fewer cards than its
+own (four of a kind on six cards): passing whoever holds fewer cards than
+the play would have passed a seat of four or five cards that could chop.
+No host option changes `beats`; "no finish on 2s" only removes moves.
+
+Offline, the player's pass is made after 0.8 s (the auto-finish beat) and
+shows as any pass. Online, the server passes for a person (connected, away
+or offline) 0.8 s into the turn (`CLOCK.auto`; every player's `turnTotal`
+says so, since it is public); bots pass at their usual 0.9 s, as they
+always did with nothing to play. On the wire it is an ordinary pass:
+`last` with the seat, move -1, `bot: false` and no `auto`; it is not a
+timeout (no "away" strike) and not the person's own move for the idle
+rule. A pass the player sends at the same moment is refused as `stale`.
+Tests: `the_fewest_cards_that_beat_a_trick_follow_the_chop_table` and
+`a_hand_smaller_than_any_beating_play_passes_whatever_its_size` (unit,
+hands of 1 to 13 cards on 25 tricks),
+`the_fewest_cards_that_beat_any_trick_agree_with_the_oracle` (every trick
+shape, against the oracle's chop table), `auto_pass_never_passes_a_seat_with_a_legal_play`
+(property, 768 hands over all 96 host options: whenever it fires, no set of
+the seat's cards is legal by the oracle), the parity fixture (the answer
+before each move), `server/test/host-bots.test.ts` ("auto-pass") and the
+client test `a_hand_too_small_to_beat_the_play_passes_after_a_beat`.
 
 **Not implemented:** playing a bomb out of turn, the northern rules (same
 suit or colour to follow). Cóng and no finish on 2s are host options now

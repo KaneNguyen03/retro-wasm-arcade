@@ -4,8 +4,8 @@
 // fill with bots.
 import { describe, expect, it } from "vitest";
 import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
-import { CALL, CHECK } from "../src/tables/rules";
-import { advance, coins, inside, Msg, plainDeals, Player, playOut, refusal as send, settle, skew } from "./tables-helpers";
+import { CALL, CHECK, Hand, PASS, RULES } from "../src/tables/rules";
+import { advance, coins, inside, Msg, plainDeals, Player, playOut, privateRoom, refusal as send, settle, skew } from "./tables-helpers";
 
 /** The seat kinds of a state, in order. */
 const kinds = (s: Msg) => s.seats.map((x: any) => x.kind);
@@ -392,6 +392,96 @@ describe("auto-finish (Tiến lên)", () => {
     expect(host.inbox.slice(from).find((m) => m.t === "refused")?.reason).toBe("not_now");
     expect(await watch(host)).toBe(0);
     expect(host.log.some((t) => JSON.parse(t).last?.auto)).toBe(false);
+  });
+});
+
+describe("auto-pass (Tiến lên)", () => {
+  const count = (mask: number) => {
+    let n = 0;
+    for (let b = BigInt(mask); b; b &= b - 1n) n++;
+    return n;
+  };
+  const lowest = (mask: number) => Number(BigInt(mask) & -BigInt(mask));
+
+  function toPair(h: Hand, left: number): { moves: [number, number][]; seat: number } | null {
+    if (h.view().over) return null;
+    const x = h.view().turn;
+    const y = 1 - x;
+    const moves: [number, number][] = [];
+    const play = (seat: number, move: number) => {
+      if (h.autoPass() || h.auto() !== null || !h.apply(seat, move).ok) return false;
+      moves.push([seat, move]);
+      return true;
+    };
+    while (count(h.view().hands[x]) > left + 1) if (!play(x, lowest(h.view().hands[x])) || !play(y, PASS)) return null;
+    if (!play(x, lowest(h.view().hands[x]))) return null;
+    const beat = h.legal(y).filter((m) => m !== PASS && count(m) === 1).sort((a, b) => a - b)[0];
+    if (beat === undefined || !play(y, beat) || !play(x, PASS)) return null;
+    const pair = h.legal(y).find((m) => m !== PASS && count(m) === 2);
+    if (pair === undefined || !play(y, pair)) return null;
+    const v = h.view();
+    return v.turn === x && v.trick?.kind === "pair" && count(v.hands[x]) === left && h.autoPass() === (left < 2) && h.auto() === null ? { moves, seat: x } : null;
+  }
+
+  async function facingPair(left: number): Promise<{ players: Player[]; seat: number }> {
+    let found: { seed: bigint; moves: [number, number][]; seat: number } | null = null;
+    for (let seed = 5000n; !found; seed++) {
+      const h = new Hand(seed, -1, 0b0011, RULES.defaults);
+      const f = toPair(h, left);
+      h.free();
+      if (f) found = { seed, ...f };
+    }
+    const { seed, moves, seat } = found;
+    const players = await privateRoom(1);
+    const [host] = players;
+    for (const i of [2, 3]) expect(await setSeat(host, i, -1)).toBeNull();
+    await inside(host.table, (t) => {
+      t.makeSeed = () => seed;
+    });
+    host.send({ t: "start" });
+    await settle(60);
+    expect(await inside(host.table, (t) => ({ seed: t.state!.hand!.seed, starter: t.state!.hand!.starter, seated: t.state!.hand!.seated, rules: t.state!.hand!.rules }))).toEqual({ seed: String(seed), starter: -1, seated: 0b0011, rules: RULES.defaults });
+    for (const [i, p] of players.entries()) expect((await p.latest()).you).toBe(i);
+    for (const [i, move] of moves) {
+      await skew(host.table, 1_000);
+      const ply = (await players[i].latest()).hand.ply;
+      players[i].send(move === PASS ? { t: "pass", ply } : { t: "play", cards: move, ply });
+      await settle();
+    }
+    return { players, seat };
+  }
+
+  it("a seat with one card facing a pair passes after the short beat, as an ordinary pass and never a timeout", async () => {
+    const { players, seat } = await facingPair(1);
+    const mover = players[seat];
+    const s = await mover.latest();
+    expect(s.hand.turn).toBe(seat);
+    expect(s.hand.trick.kind).toBe("pair");
+    expect(s.hand.auto).toBe(false);
+    for (const p of players) expect((await p.latest()).hand.turnTotal).toBe(CLOCK.auto);
+    const ply = s.hand.ply;
+    await advance(mover.table, CLOCK.auto - 200);
+    expect((await mover.latest()).hand.ply).toBe(ply);
+    await advance(mover.table, 400);
+    const after = await mover.latest();
+    expect(after.hand.ply).toBe(ply + 1);
+    expect(after.hand.history.at(-1)).toEqual([seat, PASS]);
+    expect(after.last).toEqual({ seat, move: PASS, chop: false, round: 1 - seat, finished: 0, bot: false });
+    expect(after.seats[seat].away).toBe(false);
+    expect(await inside(mover.table, (t) => t.state!.seats[seat].timeouts)).toBe(0);
+    expect(await send(mover, { t: "pass", ply })).toBe("stale");
+    expect((await mover.latest()).hand.ply).toBe(ply + 1);
+  });
+
+  it("a seat with two cards facing a pair is not passed for: it waits for the player", async () => {
+    const { players, seat } = await facingPair(2);
+    const mover = players[seat];
+    const s = await mover.latest();
+    expect(s.hand.turn).toBe(seat);
+    expect(s.hand.trick.kind).toBe("pair");
+    expect(s.hand.turnTotal).toBe(CLOCK.turn.tien_len);
+    await advance(mover.table, CLOCK.auto + 400);
+    expect((await mover.latest()).hand.ply).toBe(s.hand.ply);
   });
 });
 
