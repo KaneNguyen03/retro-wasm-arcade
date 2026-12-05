@@ -1,0 +1,40 @@
+{"scenario":"tiến lên > alone in a private room: the host's refusals, an already, empty seats, too few, the room closes (4002)"}
+{"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step","shareBase":"https://share.test/?room="}
+{"dir":"req","step":2,"route":"POST /v1/accounts","at":0,"ip":"<ip:1>","auth":null,"origin":null,"payload":null}
+{"dir":"res","step":2,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:1>","key":"<key:1>","recovery":"<recovery:1>","nickname":""}}
+{"dir":"req","step":3,"route":"POST /v1/tables/rooms","at":0,"ip":"<ip:2>","auth":"<key:1>","origin":null,"frame":{"room":"beginner"}}
+{"dir":"res","step":3,"route":"POST /v1/tables/rooms","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:1>","game":"tien_len","seat":0,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
+{"dir":"open","step":4,"sock":1,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:1>","status":101}
+{"dir":"control","step":5,"table":"r-<room:1>","deals":"plain"}
+{"dir":"control","step":6,"table":"r-<room:1>","stakes":"off","clock":"held at the next 10 s, +1 ms"}
+{"dir":"up","step":7,"sock":1,"frame":{"t":"pass","ply":0}}
+{"dir":"up","step":8,"sock":1,"frame":{"t":"auto","on":true}}
+{"dir":"up","step":9,"sock":1,"frame":{"t":"chatcfg","on":true}}
+{"dir":"up","step":10,"sock":1,"frame":{"t":"funcfg","on":true}}
+{"dir":"up","step":11,"sock":1,"frame":{"t":"practice","points":10}}
+{"dir":"up","step":12,"sock":1,"frame":{"t":"ping"}}
+{"dir":"control","step":13,"table":"r-<room:1>","skew":10000}
+{"dir":"up","step":14,"sock":1,"frame":{"t":"seat","seat":4,"bot":0}}
+{"dir":"up","step":15,"sock":1,"frame":{"t":"chat","text":"   "}}
+{"dir":"up","step":16,"sock":1,"frame":{"t":"seat","seat":1,"bot":-1}}
+{"dir":"up","step":17,"sock":1,"frame":{"t":"seat","seat":2,"bot":-1}}
+{"dir":"up","step":18,"sock":1,"frame":{"t":"seat","seat":3,"bot":-1}}
+{"dir":"up","step":19,"sock":1,"frame":{"t":"start"}}
+{"dir":"up","step":20,"sock":1,"frame":{"t":"ping"}}
+{"dir":"control","step":21,"table":"r-<room:1>","skew":1800001,"alarm":true}
+{"dir":"down","sock":1,"frame":{"t":"state","table":"r-<room:1>","kind":"private","room":"beginner","code":"<room:1>","link":"https://share.test/?room=<room:1>","phase":"waiting","you":0,"waiting":-1,"host":true,"autoFinish":true,"practice":{"points":10},"rules":23,"handRules":null,"tally":[],"startsIn":180000,"seats":[{"kind":"human","name":"","connected":true,"away":false,"cards":0,"staked":false,"host":true,"next":null,"ready":false,"level":-1},{"kind":"bot","name":"ECHO","connected":true,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":0},{"kind":"bot","name":"VOLT","connected":true,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":1},{"kind":"bot","name":"BIT","connected":true,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":0}],"hand":null,"last":null,"result":null,"stake":{"on":true,"unit":5,"hold":50,"mine":0,"reason":null},"chat":"on","fun":"on"}}
+{"dir":"down","sock":1,"frame":{"t":"state","table":"r-<room:1>","kind":"private","room":"beginner","code":"<room:1>","link":"https://share.test/?room=<room:1>","phase":"waiting","you":0,"waiting":-1,"host":true,"autoFinish":true,"practice":{"points":10},"rules":23,"handRules":null,"tally":[],"startsIn":180000,"seats":[{"kind":"human","name":"","connected":true,"away":false,"cards":0,"staked":false,"host":true,"next":null,"ready":false,"level":-1},{"kind":"bot","name":"ECHO","connected":true,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":0},{"kind":"bot","name":"VOLT","connected":true,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":1},{"kind":"bot","name":"BIT","connected":true,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":0}],"hand":null,"last":null,"result":null,"stake":{"on":true,"unit":5,"hold":50,"mine":0,"reason":null},"chat":"on","fun":"on"}}
+{"dir":"down","sock":1,"frame":{"t":"refused","reason":"not_playing","for":"pass"}}
+{"dir":"down","sock":1,"frame":{"t":"refused","reason":"not_now","for":"auto"}}
+{"dir":"down","sock":1,"frame":{"t":"refused","reason":"not_now","for":"chatcfg"}}
+{"dir":"down","sock":1,"frame":{"t":"refused","reason":"not_now","for":"funcfg"}}
+{"dir":"down","sock":1,"frame":{"t":"refused","reason":"already"}}
+{"dir":"down","sock":1,"frame":{"t":"pong"}}
+{"dir":"down","sock":1,"frame":{"t":"refused","reason":"bad_seat","for":"seat"}}
+{"dir":"down","sock":1,"frame":{"t":"refused","reason":"empty","for":"chat"}}
+{"dir":"down","sock":1,"frame":{"t":"state","table":"r-<room:1>","kind":"private","room":"beginner","code":"<room:1>","link":"https://share.test/?room=<room:1>","phase":"waiting","you":0,"waiting":-1,"host":true,"autoFinish":true,"practice":{"points":10},"rules":23,"handRules":null,"tally":[],"startsIn":169999,"seats":[{"kind":"human","name":"","connected":true,"away":false,"cards":0,"staked":false,"host":true,"next":null,"ready":false,"level":-1},{"kind":"empty","name":"","connected":false,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":-1},{"kind":"bot","name":"VOLT","connected":true,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":1},{"kind":"bot","name":"BIT","connected":true,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":0}],"hand":null,"last":null,"result":null,"stake":{"on":false,"unit":5,"hold":50,"mine":0,"reason":null},"chat":"on","fun":"on"}}
+{"dir":"down","sock":1,"frame":{"t":"state","table":"r-<room:1>","kind":"private","room":"beginner","code":"<room:1>","link":"https://share.test/?room=<room:1>","phase":"waiting","you":0,"waiting":-1,"host":true,"autoFinish":true,"practice":{"points":10},"rules":23,"handRules":null,"tally":[],"startsIn":169999,"seats":[{"kind":"human","name":"","connected":true,"away":false,"cards":0,"staked":false,"host":true,"next":null,"ready":false,"level":-1},{"kind":"empty","name":"","connected":false,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":-1},{"kind":"empty","name":"","connected":false,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":-1},{"kind":"bot","name":"BIT","connected":true,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":0}],"hand":null,"last":null,"result":null,"stake":{"on":false,"unit":5,"hold":50,"mine":0,"reason":null},"chat":"on","fun":"on"}}
+{"dir":"down","sock":1,"frame":{"t":"state","table":"r-<room:1>","kind":"private","room":"beginner","code":"<room:1>","link":"https://share.test/?room=<room:1>","phase":"waiting","you":0,"waiting":-1,"host":true,"autoFinish":true,"practice":{"points":10},"rules":23,"handRules":null,"tally":[],"startsIn":180000,"seats":[{"kind":"human","name":"","connected":true,"away":false,"cards":0,"staked":false,"host":true,"next":null,"ready":false,"level":-1},{"kind":"empty","name":"","connected":false,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":-1},{"kind":"empty","name":"","connected":false,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":-1},{"kind":"empty","name":"","connected":false,"away":false,"cards":0,"staked":false,"host":false,"next":null,"ready":false,"level":-1}],"hand":null,"last":null,"result":null,"stake":{"on":false,"unit":5,"hold":50,"mine":0,"reason":null},"chat":"on","fun":"on"}}
+{"dir":"down","sock":1,"frame":{"t":"refused","reason":"too_few","for":"start"}}
+{"dir":"down","sock":1,"frame":{"t":"pong"}}
+{"dir":"close","sock":1,"by":"server","code":4002,"reason":"table closed"}
