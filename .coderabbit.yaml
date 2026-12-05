@@ -252,8 +252,12 @@ reviews:
         The pull request check on GitHub Actions (ADR 0005, docs/build-and-deploy.md): scripts/check.sh with no
         step skipped, no secrets. Flag pull_request_target or workflow_run triggers, any permission beyond
         contents: read, any secrets.* or credential, ${{ github.event.* }} or other untrusted text inside a run:
-        script (pass it through env:), an action not pinned to a full commit SHA, a download not pinned by version
-        and checksum, a --skip-* or --skip-missing flag, and anything that deploys, publishes, comments or pushes.
+        script (pass it through env:), an action not pinned to a full commit SHA, a new download not pinned by version
+        and checksum (ADR 0005 lists what is pinned how), and anything that deploys, publishes, comments or pushes.
+        Flag any weakening of the check: a --skip-*, --skip-missing, --only or --quick flag, harness arguments after
+        --, running only some steps or something other than scripts/check.sh, continue-on-error, a condition that
+        can skip the check step, a cache that lets a step skip its work (node_modules, dist/, harness-out/), or a
+        shorter timeout that cuts it off.
 
     - path: "evals/golden/cases/**"
       instructions: |

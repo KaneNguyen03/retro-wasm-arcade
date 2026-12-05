@@ -46,7 +46,15 @@ pull request, and its load made the browser step flaky (issue #47).
   Code in a pull request, a fork's included, can read the public repository
   and the caches of `main` (written only by a run started by hand there),
   and write only its own run's artifact and its own pull request's caches;
-  the workflow does not deploy, publish, comment or push. Actions are pinned
-  to a commit; downloaded tools are pinned by version and SHA-256.
+  the workflow does not deploy, publish, comment or push.
+- What is pinned how: actions to a full commit SHA; Trunk by version and
+  SHA-256 in the workflow; cargo-deny, gitleaks and Binaryen by version and
+  SHA-256 in `scripts/install-security-tools.sh` and `scripts/wasm-opt.sh`;
+  npm packages by `package-lock.json` and crates by `Cargo.lock`. Not pinned
+  by checksum: Rust is rustup's `stable` channel, as on Jenkins (the
+  repository pins no toolchain; rustup checks what it downloads against the
+  channel manifest); Node.js is an exact version installed by
+  `actions/setup-node`; Chromium is the build that the locked Playwright
+  version names, downloaded by Playwright.
 - Jenkins is unchanged: it builds `main`, is the gate there and the only
   deploy path. The workflow does not run on pushes to `main`.
