@@ -230,12 +230,36 @@ pub struct Chat {
     note: Option<(S, f32)>,
 }
 
+const STAND_INS: [(char, &str); 35] = [
+    ('\u{1F642}', ":)"), ('\u{1F60A}', ":)"), ('\u{263A}', ":)"), ('\u{1F600}', ":D"), ('\u{1F603}', ":D"),
+    ('\u{1F604}', ":D"), ('\u{1F601}', ":D"), ('\u{1F606}', "xD"), ('\u{1F602}', "xD"), ('\u{1F923}', "xD"),
+    ('\u{1F609}', ";)"), ('\u{1F61B}', ":P"), ('\u{1F61C}', ";P"), ('\u{1F61D}', "xP"), ('\u{1F62E}', ":O"),
+    ('\u{1F632}', ":O"), ('\u{1F622}', ":("), ('\u{1F62D}', ":'("), ('\u{1F641}', ":("), ('\u{2639}', ":("),
+    ('\u{1F61E}', ":("), ('\u{1F621}', ">:("), ('\u{1F620}', ">:("), ('\u{1F610}', ":|"), ('\u{1F60E}', "B)"),
+    ('\u{2764}', "<3"), ('\u{2665}', "<3"), ('\u{1F495}', "<3"), ('\u{1F496}', "<3"), ('\u{1F60D}', "<3"),
+    ('\u{1F44D}', "(y)"), ('\u{1F44E}', "(n)"), ('\u{1F44F}', "(clap)"), ('\u{1F389}', "(yay)"), ('\u{1F525}', "(fire)"),
+];
+
 fn drawable(s: &str) -> String {
-    s.chars()
+    let kept = s
+        .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .filter(|&c| (' '..='~').contains(&c) || EXTRA_CHARS.contains(c))
-        .take(MAX_CHARS)
-        .collect()
+        .filter(|&c| (' '..='~').contains(&c) || EXTRA_CHARS.contains(c) || proto::CHAT_EMOJI.contains(c))
+        .take(MAX_CHARS);
+    let mut out = String::new();
+    let mut after_face = false;
+    for c in kept {
+        let face = STAND_INS.iter().find(|f| f.0 == c).map(|f| f.1);
+        if (face.is_some() || after_face) && c != ' ' && !out.is_empty() && !out.ends_with(' ') {
+            out.push(' ');
+        }
+        match face {
+            Some(f) => out.push_str(f),
+            None => out.push(c),
+        }
+        after_face = face.is_some();
+    }
+    out
 }
 
 fn stamp(at_ms: f64) -> String {
@@ -391,6 +415,7 @@ impl Chat {
                     Some(R::TooSoon | R::Busy) => Some(S::ChatSlow),
                     Some(R::TooLong) => Some(S::ChatTooLong),
                     Some(R::Empty) => Some(S::ChatEmpty),
+                    Some(R::EmojiUnsupported) => Some(S::ChatEmoji),
                     Some(R::ChatOff | R::ChatPrivateOnly) => Some(S::ChatIsOff),
                     Some(R::NotSeated) => Some(S::ChatNotSeated),
                     _ => None,
@@ -467,12 +492,15 @@ impl Chat {
         }
         if self.chat_ready() {
             if let Some(text) = self.queued.take() {
-                let text: String = text.trim().chars().take(MAX_CHARS).collect();
-                if !text.is_empty() {
-                    send(&chat_json(&text));
+                let text = text.trim();
+                if text.chars().count() > MAX_CHARS {
+                    self.note = Some((S::ChatTooLong, 0.0));
+                    restore_typed(text);
+                } else if !text.is_empty() {
+                    send(&chat_json(text));
                     self.cooldown = GAP;
                     self.chat_times.push(now);
-                    self.last_sent = Some(text);
+                    self.last_sent = Some(text.to_string());
                 }
             }
         } else if self.queued.is_some() && self.cooldown <= 0.0 {
@@ -1083,6 +1111,40 @@ mod tests {
     }
 
     #[test]
+    fn chat_emoji_arrive_as_spaced_text_stand_ins() {
+        for (sent, shown) in [
+            ("nice \u{1F602}\u{1F44D}\u{2764}", "nice xD (y) <3"),
+            ("\u{1F44F}\u{1F44F}", "(clap) (clap)"),
+            ("hay\u{1F602}qu\u{E1}", "hay xD qu\u{E1}"),
+            ("\u{1F600} ok \u{1F525}", ":D ok (fire)"),
+        ] {
+            assert_eq!(drawable(sent), shown);
+        }
+        assert!(STAND_INS.iter().map(|f| f.0).eq(proto::CHAT_EMOJI.chars()));
+        assert!(STAND_INS.iter().all(|f| !f.1.contains('*') && f.1.chars().all(|c| c.is_ascii_graphic())));
+    }
+
+    #[test]
+    fn a_line_the_table_cannot_take_goes_back_to_the_field_with_its_reason() {
+        let mut c = Chat::default();
+        c.receive(STATE);
+        let cx = ctx(true);
+        c.update(0.1, &tap(cx.button.center()), &cx, &mut |_| {});
+        let long: String = ('a'..='z').cycle().take(MAX_CHARS + 1).collect();
+        type_and_send(&long);
+        c.update(0.1, &Input::default(), &cx, &mut |_| panic!("nothing is sent"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatTooLong));
+        assert_eq!(RESTORED.with(|r| r.borrow_mut().take()), Some(long));
+        let mut sent = Vec::new();
+        type_and_send("ok \u{1F984}");
+        c.update(0.1, &Input::default(), &cx, &mut |j| sent.push(j.to_string()));
+        assert_eq!(sent.len(), 1);
+        assert!(c.receive("t=refused\nreason=emoji_unsupported\nfor=chat"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatEmoji));
+        assert_eq!(RESTORED.with(|r| r.borrow_mut().take()).as_deref(), Some("ok \u{1F984}"));
+    }
+
+    #[test]
     fn a_public_table_has_no_chat() {
         let mut c = Chat::default();
         c.receive("t=state\nchat=none\nyou=0");
@@ -1112,7 +1174,7 @@ mod tests {
         assert!(c.receive("t=refused\nreason=too_soon\nfor=chat"));
         assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow));
         assert_eq!(RESTORED.with(|r| r.borrow_mut().take()).as_deref(), Some("again"));
-        for (reason, note) in [("busy", S::ChatSlow), ("too_long", S::ChatTooLong), ("empty", S::ChatEmpty), ("chat_off", S::ChatIsOff), ("chat_private_only", S::ChatIsOff), ("not_seated", S::ChatNotSeated)] {
+        for (reason, note) in [("busy", S::ChatSlow), ("too_long", S::ChatTooLong), ("empty", S::ChatEmpty), ("emoji_unsupported", S::ChatEmoji), ("chat_off", S::ChatIsOff), ("chat_private_only", S::ChatIsOff), ("not_seated", S::ChatNotSeated)] {
             assert!(c.receive(&format!("t=refused\nreason={reason}\nfor=chat")));
             assert_eq!(c.note.map(|n| n.0), Some(note), "{reason}");
         }

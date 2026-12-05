@@ -390,6 +390,7 @@ strings! {
     ChatSlow => "Wait a moment", "Chờ một chút";
     ChatTooLong => "Too long", "Quá dài";
     ChatEmpty => "Nothing to send", "Chưa có gì để gửi";
+    ChatEmoji => "That emoji can't be sent", "Emoji này không gửi được";
     ChatNotSeated => "Take a seat to chat", "Ngồi vào bàn để trò chuyện";
     ChatMute => "MUTE", "TẮT TIẾNG";
     ChatUnmute => "UNMUTE", "BẬT TIẾNG";

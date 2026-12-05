@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_LIMITS, ChatLimiter, chatLength, cleanChat, maskChat, maskWork } from "../src/tables/chat";
+import { CHAT_LIMITS, ChatLimiter, chatLength, cleanChat, maskChat, maskWork, unsupportedEmoji } from "../src/tables/chat";
+import { CHAT_EMOJI } from "../src/gen/proto";
 import { call } from "./helpers";
 import { inside, NOW, Player, settle, skew } from "./tables-helpers";
 import { TABLE_LIMITS } from "../src/tables/config";
@@ -13,6 +14,31 @@ async function room(): Promise<[Player, Player]> {
 
 const chats = (p: Player) => p.inbox.filter((m) => m.t === "chat");
 const refusals = (p: Player) => p.inbox.filter((m) => m.t === "refused").map((m) => m.reason);
+const letters = (n: number) => Array.from({ length: n }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
+const UNKNOWN = ["\u{1F929}", "ok \u{1F984}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "\u{1F1FB}\u{1F1F3}", "\u{1F984}\u{1F6F8} ok"];
+const KEYCAPS = ["\u{002A}\u{FE0F}\u{20E3}\u{002A}\u{FE0F}\u{20E3}", "\u{0023}\u{FE0F}\u{20E3}", "\u{0031}\u{FE0F}\u{20E3}"];
+const KEPT: [string, string][] = [
+  ["nice \u{1F602}\u{1F44D}\u{2764}\u{FE0F}", "nice \u{1F602}\u{1F44D}\u{2764}"],
+  ["\u{2764}\u{FE0F}\u{200D}\u{1F525}", "\u{2764}\u{1F525}"],
+  ["\u{1F44D}\u{1F3FD}", "\u{1F44D}"],
+  ["\u{1F44F}\u{1F44F}", "\u{1F44F}\u{1F44F}"],
+  ["\u{1F389}\u{1F525}", "\u{1F389}\u{1F525}"],
+  ["xxxxxx\u{1F602}", "xxxxxx\u{1F602}"],
+  ["a\uD83D", "a"],
+];
+const MASKED: [string, string][] = [
+  ["đm\u{1F600}", "**\u{1F600}"],
+  ["\u{1F600}đm", "\u{1F600}**"],
+  ["đ\u{1F600}m", "*\u{1F600}*"],
+  ["ĐM\u{1F60E}", "**\u{1F60E}"],
+  ["fuck\u{1F44D}", "****\u{1F44D}"],
+  ["\u{1F44D}fuck", "\u{1F44D}****"],
+  ["fu\u{1F600}ck", "**\u{1F600}**"],
+  ["đ \u{1F600} m", "* \u{1F600} *"],
+  ["d \u{1F44D} m", "* \u{1F44D} *"],
+  ["đm \u{1F600}", "** \u{1F600}"],
+  ["\u{1F600} m thua rồi", "\u{1F600} m thua rồi"],
+];
 
 describe("cleaning", () => {
   it("keeps letters (Vietnamese too), digits and punctuation; drops the rest", () => {
@@ -26,10 +52,22 @@ describe("cleaning", () => {
     expect(cleanChat("wooooooooow")).toBe("woooooow");
   });
 
-  it("maps a few emoji to text emoticons and drops the others", () => {
-    expect(cleanChat("nice 😂👍❤️")).toBe("nice xD(y)<3");
-    expect(cleanChat("🦄🛸 ok")).toBe("ok");
-    expect(cleanChat("👨‍👩‍👧")).toBe("");
+  it("keeps the chat emoji as they are; drops selectors, skin tones, joiners and lone surrogates", () => {
+    for (const [sent, kept] of KEPT) expect(cleanChat(sent), sent).toBe(kept);
+    expect(cleanChat("\u{1F984}\u{1F6F8} ok")).toBe("ok");
+    expect(cleanChat("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}")).toBe("");
+  });
+
+  it("finds every emoji it would drop: unknown ones, families, flags and keycaps", () => {
+    for (const s of [...UNKNOWN, ...KEYCAPS]) expect(unsupportedEmoji(s), s).toBe(true);
+    for (const s of [...KEPT.map(([sent]) => sent), CHAT_EMOJI, "Chào cả nhà! · • … – “x” <3 :) *#1", "\uD83D"]) expect(unsupportedEmoji(s), s).toBe(false);
+  });
+
+  it("never makes the text longer than it was sent", () => {
+    const singles = Array.from({ length: 0x10000 }, (_, c) => String.fromCharCode(c));
+    const lines = [...KEPT.map(([sent]) => sent), ...MASKED.map(([sent]) => sent), ...UNKNOWN, ...KEYCAPS, letters(250), "ệ".repeat(250), "Tiến lên".normalize("NFD")];
+    const longer = [...singles, ...CHAT_EMOJI, ...lines].filter((s) => chatLength(cleanChat(s)) > chatLength(s.normalize("NFC")));
+    expect(longer).toEqual([]);
   });
 
   it("counts characters, not bytes", () => {
@@ -71,6 +109,10 @@ describe("the word filter", () => {
     ]) {
       expect(maskChat(cleanChat(ok)), ok).toBe(cleanChat(ok));
     }
+  });
+
+  it("reads a line as if its emoji were not there, and never stars one", () => {
+    for (const [sent, shown] of MASKED) expect(maskChat(cleanChat(sent)), sent).toBe(shown);
   });
 });
 
@@ -123,6 +165,31 @@ describe("chat at a table", () => {
     a.send({ t: "chat", text: "again" });
     await settle();
     expect(chats(b).length).toBe(2);
+  });
+
+  it("counts the limit on the text as sent, so emoji arrive whole up to 250 code points", async () => {
+    const [a, b] = await room();
+    a.send({ t: "chat", text: letters(249) + "\u{1F600}" });
+    a.send({ t: "chat", text: letters(251) });
+    a.send({ t: "chat", text: "a\u0000".repeat(126) });
+    a.send({ t: "chat", text: "\uD83D" });
+    await settle();
+    await skew(a.table, 3_000);
+    const faces = "\u{1F602}\u{1F44D}\u{2764}".repeat(83) + "\u{1F602}";
+    a.send({ t: "chat", text: faces });
+    await settle();
+    expect(refusals(a)).toEqual(["too_long", "too_long", "empty"]);
+    expect(chats(b).map((m) => m.text)).toEqual([letters(249) + "\u{1F600}", faces]);
+    expect(chatLength(chats(b)[1].text)).toBe(250);
+  });
+
+  it("refuses an emoji it cannot keep, with its reason, and sends nothing", async () => {
+    const [a, b] = await room();
+    for (const text of UNKNOWN.slice(0, 4)) a.send({ t: "chat", text });
+    a.send({ t: "chat", text: "\u{1F602}" });
+    await settle();
+    expect(a.inbox.filter((m) => m.t === "refused").map((m) => [m.reason, m.for])).toEqual(Array(4).fill(["emoji_unsupported", "chat"]));
+    expect(chats(b).map((m) => m.text)).toEqual(["\u{1F602}"]);
   });
 
   it("a second socket for the same seat does not get a second allowance", async () => {

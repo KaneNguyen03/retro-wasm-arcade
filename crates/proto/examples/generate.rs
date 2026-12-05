@@ -47,6 +47,7 @@ fn constants() -> Vec<(&'static str, String)> {
         number(NICKNAME_MAX),
         text(NAME_LETTERS),
         text(CHAT_MARKS),
+        text(CHAT_EMOJI),
         number(CHAT_MAX_CHARS),
         number(REACTIONS),
         number(STICKERS),
