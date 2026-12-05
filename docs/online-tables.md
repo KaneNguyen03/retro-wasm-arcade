@@ -623,20 +623,23 @@ field) on the page.
 
 - **What may be sent:** more than 250 characters (code points of the NFC
   text as sent, before any cleaning) is refused (`too_long`; the page's
-  field stops at 250, cutting between whole graphemes, so this only happens
-  to a crafted message). Then, after NFC, every kind of whitespace becomes
-  one space; letters the game's fonts draw (ASCII, Latin-1 and every
-  Vietnamese letter: `NAME_LETTERS`), digits, ASCII punctuation and
-  `· • … –`; curly quotes and dashes become ASCII; the 35 chat emoji
-  (`CHAT_EMOJI` in `crates/proto`: 🙂 😂 👍 ❤ 🔥 ...) travel as themselves.
-  Any other emoji (Unicode counts © ® ™ among them), flag or keycap
-  refuses the whole message (`emoji_unsupported`); variation selectors, skin tones, joiners and tags
-  are dropped, so 👍🏽 arrives as 👍 and the two parts of a joined emoji
-  (❤️‍🔥) arrive as two emoji (❤🔥). Control, format and bidi characters and
-  any other script are dropped. A run of one character is kept to six. Then
-  trimmed; empty is refused (`empty`). Cleaning never makes the text longer
-  (a test holds it). A test keeps the server's set, emoji aside, inside
-  what `common::EXTRA_CHARS` rasterises.
+  field stops at 250, so this only happens to a crafted message). The field
+  cuts between whole graphemes with `Intl.Segmenter`; a browser without it
+  cuts at 250 code points, which can split a joined emoji or a flag (the
+  half flag left is refused, `emoji_unsupported`). Then, after NFC, every
+  kind of whitespace becomes one space; letters the game's fonts draw
+  (ASCII, Latin-1 and every Vietnamese letter: `NAME_LETTERS`), digits,
+  ASCII punctuation and `· • … –`; curly quotes and dashes become ASCII; the
+  35 chat emoji (`CHAT_EMOJI` in `crates/proto`: 🙂 😂 👍 ❤ 🔥 ...) travel as
+  themselves. Any other emoji (Unicode counts © ® ™ among them), flag or
+  keycap refuses the whole message (`emoji_unsupported`); variation
+  selectors, skin tones, joiners and tags are dropped, so 👍🏽 arrives as 👍
+  and the two parts of a joined emoji (❤️‍🔥) arrive as two emoji (❤🔥).
+  Control, format and bidi characters and any other script are dropped. A
+  run of one character is kept to six. Then trimmed; empty is refused
+  (`empty`). Cleaning never makes the text longer (a test holds it). A test
+  keeps the server's set, emoji aside, inside what `common::EXTRA_CHARS`
+  rasterises.
 - **The word filter** (`maskChat`) replaces each blocked word's letters with
   `*`, same length. Words are compared lower-case in two forms: *plain*
   (tones and marks removed, đ as d, 0 1 3 4 5 7 @ $ ! read as o i e a s t a
