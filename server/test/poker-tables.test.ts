@@ -122,9 +122,32 @@ describe("Poker uses the shared card table", () => {
     host.close();
   });
 
+  it("a connected player has 15 s to act, not Tiến lên's 20; then the stand-in moves and the timeout counts", async () => {
+    const [a, b] = await room();
+    const s = await a.latest();
+    const mover = s.hand.turn;
+    for (const p of [a, b]) {
+      const v = await p.latest();
+      expect(v.hand.turnTotal).toBe(15_000);
+      expect(v.hand.turnLeft).toBeGreaterThan(14_000);
+      expect(v.hand.turnLeft).toBeLessThanOrEqual(15_000);
+    }
+    const since = await inside(a.table, (t) => t.state!.hand!.turnSince);
+    await advance(a.table, 13_000);
+    expect(await inside(a.table, (t) => t.state!.hand!.moves)).toEqual([]);
+    await advance(a.table, 2_001);
+    const after = await inside(a.table, (t) => ({ moves: t.state!.hand!.moves, last: t.state!.hand!.last, timeouts: t.state!.seats[mover].timeouts, now: t.now() }));
+    expect(after.moves.length).toBe(1);
+    expect(after.moves[0][0]).toBe(mover);
+    expect(after.last).toMatchObject({ seat: mover, bot: true });
+    expect(after.timeouts).toBe(1);
+    expect(after.now - since).toBeLessThan(20_000);
+    a.close(); b.close();
+  });
+
   it("a human timeout checks or folds rather than betting their practice chips", async () => {
     const [a, b] = await room();
-    await advance(a.table, 21000);
+    await advance(a.table, 16_000);
     const moves = await inside(a.table, (t) => t.state!.hand!.moves);
     expect(moves[0][1]).toBe(-1);
     expect(a.state.phase).toBe("results");

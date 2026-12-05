@@ -102,7 +102,7 @@ describe("playing", () => {
     expect(p.inbox.map((m) => m.code)).toEqual(["bad_message", "unknown_message"]);
   });
 
-  it("a player who does not act is timed out: a bot plays for them, then they are away", async () => {
+  it("a player who does not act is timed out after 20 s: a bot plays for them, then they are away", async () => {
     const p = await Player.make();
     await solo(p, "beginner");
     let timeouts = 0;
@@ -111,7 +111,8 @@ describe("playing", () => {
       if (s.phase !== "playing") break;
       if (s.hand.turn === s.you) {
         const ply = s.hand.ply;
-        await advance(p.table, CLOCK.turn - 2_000);
+        expect(s.hand.turnTotal).toBe(20_000);
+        await advance(p.table, 18_000);
         expect((await p.latest()).hand.ply).toBe(ply); // not yet
         await advance(p.table, 2_001);
         const after = await p.latest();

@@ -1396,7 +1396,7 @@ export class CardTable extends DurableObject<Env> {
     if (seat.kind === "bot") return since + CLOCK.bot;
     if (auto && this.autoMove(turn) !== null) return since + CLOCK.auto;
     if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
-    return since + CLOCK.turn;
+    return since + CLOCK.turn[gameOf(s)];
   }
 
   private handOver(): boolean {
