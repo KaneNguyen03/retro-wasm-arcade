@@ -12,6 +12,13 @@ for arg in "$@"; do
   exit 2
 done
 cd "$(dirname "$0")/.."
+for var in TABLE_WRITES_DAY TABLE_WRITES_STOP_DAY TABLE_D1_ROWS_DAY; do
+  value="$(awk -v name="$var" '/^\[/ { in_poc = ($0 == "[env.poc.vars]") } in_poc && $1 == name && $2 == "=" { gsub(/"/, "", $3); print $3 }' server/wrangler.toml)"
+  if [[ ! "$value" =~ ^[1-9][0-9]*$ ]]; then
+    echo "deploy-api-poc: [env.poc.vars] in server/wrangler.toml needs $var, a positive whole number: the PoC's tables share the account's quotas" >&2
+    exit 1
+  fi
+done
 scripts/build-rules-wasm.sh
 cd server
 [[ -x node_modules/.bin/wrangler ]] || npm ci --no-audit --no-fund
