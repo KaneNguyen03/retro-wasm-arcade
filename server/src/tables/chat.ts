@@ -133,19 +133,12 @@ export function maskWork(text: string): number {
 }
 
 function mask(text: string): { text: string; checks: number } {
-  const chars = [...text];
-  const hide = new Set<number>();
-  let checks = hideWords(chars, false, hide);
-  if (chars.some((c) => EMOJI.has(c))) checks += hideWords(chars, true, hide);
-  return { text: chars.map((c, i) => (hide.has(i) ? "*" : c)).join(""), checks };
-}
-
-function hideWords(chars: string[], emojiSplits: boolean, hide: Set<number>): number {
   let checks = 0;
   const check = (core: string) => {
     if (core.length > 0) checks += 1;
     return blocked(core);
   };
+  const chars = [...text];
   const tokens: { idx: number[]; core: string }[] = [];
   let cur: number[] = [];
   const flush = () => {
@@ -157,8 +150,9 @@ function hideWords(chars: string[], emojiSplits: boolean, hide: Set<number>): nu
     }
     cur = [];
   };
-  chars.forEach((c, i) => (c === " " || (emojiSplits && EMOJI.has(c)) ? flush() : EMOJI.has(c) ? undefined : cur.push(i)));
+  chars.forEach((c, i) => (c === " " || EMOJI.has(c) ? flush() : cur.push(i)));
   flush();
+  const hide = new Set<number>();
   tokens.forEach((t) => {
     if (check(t.core)) t.idx.forEach((i) => hide.add(i));
   });
@@ -171,7 +165,7 @@ function hideWords(chars: string[], emojiSplits: boolean, hide: Set<number>): nu
     }
     a = Math.max(b, a + 1);
   }
-  return checks;
+  return { text: chars.map((c, i) => (hide.has(i) ? "*" : c)).join(""), checks };
 }
 
 

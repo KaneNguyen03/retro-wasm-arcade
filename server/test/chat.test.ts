@@ -34,13 +34,13 @@ const MASKED: [string, string][] = [
   ["ĐM\u{1F60E}", "**\u{1F60E}"],
   ["fuck\u{1F44D}", "****\u{1F44D}"],
   ["\u{1F44D}fuck", "\u{1F44D}****"],
-  ["fu\u{1F600}ck", "**\u{1F600}**"],
+  ["fu\u{1F600}ck", "fu\u{1F600}ck"],
   ["đ \u{1F600} m", "* \u{1F600} *"],
   ["d \u{1F44D} m", "* \u{1F44D} *"],
   ["đm \u{1F600}", "** \u{1F600}"],
   ["\u{1F600} m thua rồi", "\u{1F600} m thua rồi"],
   ["đm\u{1F600}a", "**\u{1F600}a"],
-  ["vl\u{1F602}hay", "**\u{1F602}hay"],
+  ["vl\u{1F600}hay", "**\u{1F600}hay"],
   ["đéo\u{1F602}chơi nữa", "***\u{1F602}chơi nữa"],
   ["cunt\u{1F44E}lol", "****\u{1F44E}lol"],
   ["hay\u{1F602}quá", "hay\u{1F602}quá"],
@@ -112,12 +112,13 @@ describe("the word filter", () => {
       "các bạn ơi", "lớn lên", "buổi tối", "đeo kính", "dẻo dai", "con cá", "cứu", "lon bia", "đi đâu",
       "Scunthorpe? no", "shiitake", "đít đau", "Anh Dịt", "t d m", "a d m i n", "class assignment", "Hitchcock", "night", "Niger", "dimension", "admin",
       "ván này hay quá", "GG WP", "<3 :)",
+      "đc\u{1F602}mà", "được\u{1F602}chơi", "vk\u{1F602}luôn", "đủ\u{1F602}mà", "cái\u{1F602}lớn", "dc\u{1F602}mình",
     ]) {
       expect(maskChat(cleanChat(ok)), ok).toBe(cleanChat(ok));
     }
   });
 
-  it("reads a line as if its emoji were not there, and never stars one", () => {
+  it("reads each emoji as a word break, and never stars one", () => {
     for (const [sent, shown] of MASKED) expect(maskChat(cleanChat(sent)), sent).toBe(shown);
   });
 });
@@ -379,6 +380,7 @@ describe("review fixes", () => {
       "fu".repeat(124) + "ck",
       "ệ".repeat(250),
       Array.from({ length: 125 }, (_, i) => String.fromCharCode(97 + (i % 26))).join(" "),
+      "a ".repeat(124) + "a\u{1F602}",
     ];
     for (const raw of worst) {
       expect(maskWork(raw), raw.slice(0, 20)).toBeLessThanOrEqual(2 * 125);
