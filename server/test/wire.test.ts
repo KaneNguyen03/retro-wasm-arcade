@@ -1,7 +1,10 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
-import { CALL, CHECK, RULES } from "../src/tables/rules";
+import { CLOSE_DAILY_HANDS, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_MANY } from "../src/gen/proto";
+import { CLOCK, PRACTICE, ROOMS, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
+import { CALL, CHECK, FOLD, RULES } from "../src/tables/rules";
+import { dayOf, utcDayOf } from "../src/time";
+import { setHands, setTableWrites, tableRows, tableWrites } from "./connection-helpers";
 import { call, newAccount, NOW } from "./helpers";
 import { advance, inside, Msg, plainDeals, Player, privateRoom, settle, skew } from "./tables-helpers";
 import { wireControl } from "./wire";
@@ -40,6 +43,9 @@ afterEach(() => {
 const tienLen = (s: Msg) => (s.hand.trick === null ? { t: "play", cards: Number(BigInt(s.hand.mine) & -BigInt(s.hand.mine)), ply: s.hand.ply } : { t: "pass", ply: s.hand.ply });
 const poker = (s: Msg) => ({ t: "act", move: s.hand.toCall > 0 ? CALL : CHECK, ply: s.hand.ply });
 const dealt = (n: number) => (s: Msg) => s.phase === "playing" && s.hand.n === n;
+const cardsOf = (mask: number) => [...BigInt(mask).toString(2)].reverse().flatMap((bit, i) => (bit === "1" ? [i] : []));
+const rank = (card: number) => Math.floor(card / 4);
+const refused = (p: Player, from = 0) => p.inbox.slice(from).flatMap((m) => (m.t !== "refused" ? [] : [m.for === undefined ? m.reason : `${m.for}: ${m.reason}`]));
 
 async function until(test: () => boolean | Promise<boolean>): Promise<void> {
   for (let i = 0; i < 400; i++) {
@@ -73,17 +79,21 @@ async function handOut(players: Player[], move: (s: Msg) => unknown, n = 1): Pro
   for (let guard = 0; guard < 300 && s.phase !== "results"; guard++) {
     const p = players.find((x) => x.state.you === s.hand.turn)!;
     const ply = s.hand.ply;
-    await skew(p.table, 1_000);
-    p.send(move(p.state));
+    const m = move(p.state);
+    if (m === null) await advance(p.table, CLOCK.auto);
+    else {
+      await skew(p.table, 1_000);
+      p.send(m);
+    }
     s = await quiet(players, (x) => x.phase === "results" || x.hand.ply > ply);
   }
   expect(s.phase).toBe("results");
   return s;
 }
 
-async function pokerRoom(): Promise<Player[]> {
+async function pokerRoom(seats = 4): Promise<Player[]> {
   const host = await Player.make();
-  expect((await host.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 4 })).status).toBe(200);
+  expect((await host.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats })).status).toBe(200);
   await plainDeals(host.table);
   wireControl({ table: host.table, stakes: "off" });
   await inside(host.table, (t: any) => {
@@ -257,6 +267,154 @@ describe("tiến lên", () => {
     const after = await quiet([p], dealt(before.hand.n));
     expect(after.you).toBe(before.you);
   });
+
+  it("alone in a private room: the host's refusals, an already, empty seats, too few, the room closes (4002)", async () => {
+    const [host] = await privateRoom(0);
+    host.send({ t: "pass", ply: 0 });
+    host.send({ t: "auto", on: true });
+    host.send({ t: "chatcfg", on: true });
+    host.send({ t: "funcfg", on: true });
+    host.send({ t: "practice", points: PRACTICE.defaultPoints });
+    await synced(host);
+    await skew(host.table, 10_000);
+    host.send({ t: "seat", seat: host.state.seats.length, bot: 0 });
+    host.send({ t: "chat", text: "   " });
+    for (let seat = 1; seat < host.state.seats.length; seat++) host.send({ t: "seat", seat, bot: -1 });
+    host.send({ t: "start" });
+    await synced(host);
+    expect(refused(host)).toEqual(["pass: not_playing", "auto: not_now", "chatcfg: not_now", "funcfg: not_now", "already", "seat: bad_seat", "chat: empty", "start: too_few"]);
+    await advance(host.table, CLOCK.lonely + 1);
+    await until(() => host.closedWith === CLOSE_TABLE_CLOSED);
+  });
+
+  it("two people, no bots: rule refusals, a third waits, the leader keeps the lead, auto-finish, PLAY AGAIN from one", async () => {
+    const [host, guest] = await privateRoom(1);
+    for (let seat = 2; seat < host.state.seats.length; seat++) host.send({ t: "seat", seat, bot: -1 });
+    await synced(host);
+    await skew(host.table, 10_000);
+    host.send({ t: "start" });
+    const s = await quiet([host, guest], dealt(1));
+    expect(s.hand.seated).toBe(0b11);
+    const leader = s.hand.turn === host.state.you ? host : guest;
+    const other = leader === host ? guest : host;
+    expect(leader.state.hand.mustInclude).not.toBeNull();
+    const held = cardsOf(leader.state.hand.mine);
+    const gap = held.findIndex((card, i) => card !== i);
+    const from = leader.inbox.length;
+    leader.send({ t: "pass", ply: s.hand.ply });
+    leader.send({ t: "play", cards: 2 ** (gap < 0 ? held.length : gap), ply: s.hand.ply });
+    leader.send({ t: "play", cards: 2 ** held[0] + 2 ** held[held.length - 1], ply: s.hand.ply });
+    leader.send({ t: "play", cards: 2 ** held[1], ply: s.hand.ply });
+    await synced(leader);
+    expect(refused(leader, from)).toEqual(["pass: cannot_pass_lead", "play: not_in_hand", "play: not_a_combination", "play: must_include_lowest"]);
+    await skew(host.table, 10_000);
+    const third = await Player.make();
+    expect((await call("PUT", "/v1/me/nickname", { key: third.key, body: { nickname: "Mai" } })).status).toBe(200);
+    expect(await third.join(`/v1/tables/rooms/${host.state.code}`)).toMatchObject({ status: 200, data: { seat: -1, waiting: 2 } });
+    expect([third.state.you, third.state.waiting, third.state.seats[2].next]).toEqual([-1, 2, "Mai"]);
+    third.send({ t: "sticker", id: 0 });
+    third.send({ t: "leave" });
+    await until(() => third.closedWith === 1000);
+    expect(refused(third)).toEqual(["sticker: not_seated"]);
+    leader.send({ t: "play", cards: 2 ** held[0], ply: s.hand.ply });
+    const led = await quiet([host, guest], (x) => x.phase === "playing" && x.hand.ply > s.hand.ply);
+    const theirs = cardsOf(other.state.hand.mine);
+    const pair = theirs.findIndex((card, i) => i > 0 && rank(card) === rank(theirs[i - 1]));
+    expect(pair).toBeGreaterThan(0);
+    const at = other.inbox.length;
+    other.send({ t: "play", cards: 2 ** theirs[pair - 1] + 2 ** theirs[pair], ply: led.hand.ply });
+    await synced(other);
+    expect(refused(other, at)).toEqual(["play: does_not_beat"]);
+    const end = await handOut([host, guest], (x) => (x.hand.auto ? null : tienLen(x)));
+    expect(leader.inbox.some((m) => m.t === "state" && m.hand?.auto === true)).toBe(true);
+    expect(end.last).toMatchObject({ seat: leader.state.you, auto: true });
+    host.send({ t: "again" });
+    await synced(host);
+    await synced(guest);
+    expect(host.state.seats[host.state.you].ready).toBe(true);
+  });
+
+  it("a deal won outright with stakes: coins held and settled, a new account that cannot stake", async () => {
+    const host = await Player.make({ aged: true });
+    expect((await host.join("/v1/tables/rooms", { room: "beginner" })).status).toBe(200);
+    await plainDeals(host.table, true);
+    const guest = await Player.make({ aged: true });
+    const fresh = await Player.make();
+    for (const p of [guest, fresh]) expect((await p.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    const all = [host, guest, fresh];
+    expect(all.map((p) => p.state.you)).toEqual([0, 1, 2]);
+    host.send({ t: "start" });
+    const end = await quiet(all, (x) => x.phase === "results");
+    expect(end.result.instant).not.toBeNull();
+    expect(end.result.plies).toBe(0);
+    expect(end.result.coins.map((c: number | null) => (c === null ? null : typeof c))).toEqual(["number", "number", null, null]);
+    expect(end.seats.map((x: Msg) => x.staked)).toEqual([true, true, false, false]);
+    expect(all.map((p) => p.state.stake.mine)).toEqual([ROOMS.beginner.hold, ROOMS.beginner.hold, 0]);
+    expect(all.map((p) => p.state.stake.reason)).toEqual([null, null, "new_account"]);
+    for (const p of all) await synced(p);
+  });
+
+  it("a public table: chat is for private rooms, not playing yet, a hand cut short, resume, too many messages (4008)", async () => {
+    const p = await Player.make();
+    expect((await p.join("/v1/tables/quick", { room: "masters" })).status).toBe(200);
+    await plainDeals(p.table);
+    p.send({ t: "chat", text: "hi" });
+    p.send({ t: "play", cards: 1, ply: 0 });
+    await synced(p);
+    expect(refused(p)).toEqual(["chat: chat_private_only", "play: not_playing"]);
+    await advance(p.table, CLOCK.publicFill + 1);
+    await quiet([p], dealt(1));
+    await advance(p.table, CLOCK.handMax + 1);
+    const end = await quiet([p], (x) => x.phase === "results");
+    expect(end.result.aborted).toBe("too_long");
+    expect(Object.keys(end.result)).toEqual(["n", "plies", "units", "coins", "finish", "instant", "aborted"]);
+    p.close();
+    await offline(p);
+    expect((await p.join(`/v1/tables/${p.table}/resume`)).status).toBe(200);
+    const from = p.inbox.length;
+    for (let i = 0; i <= SOCKET_LIMITS.messagesPer10s; i++) p.send({ t: "ping" });
+    await until(() => p.closedWith === CLOSE_TOO_MANY);
+    expect(p.inbox.slice(from).filter((m) => m.t === "pong").length).toBe(SOCKET_LIMITS.messagesPer10s);
+  });
+
+  it("closed at the deal: signed out (4003), a revoked key's socket (401), the day's hands (4005, 429), the tables full (4006, 429)", async () => {
+    const room = async (p: Player) => expect((await p.join("/v1/tables/rooms", { room: "beginner" })).status).toBe(200);
+    const startClosedWith = async (p: Player, code: number) => {
+      p.send({ t: "start" });
+      await until(() => p.closedWith === code);
+    };
+    const a = await newAccount();
+    const out = new Player(a.id, a.key);
+    await room(out);
+    const back = await call("POST", `/v1/tables/${out.table}/resume`, { key: a.key, body: {} });
+    expect(back.status).toBe(200);
+    const other = await call("POST", "/v1/recover", { body: { code: a.recovery } });
+    expect((await call("POST", "/v1/me/recovery", { key: other.data.key })).status).toBe(200);
+    await expect(out.connect(back.data.ticket)).rejects.toThrow(/401 \{"error":"key_revoked"\}/);
+    await startClosedWith(out, CLOSE_SIGNED_OUT);
+
+    const tired = await Player.make();
+    await room(tired);
+    wireControl({ handsToday: TABLE_LIMITS.handsPerAccountDay });
+    await setHands(tired.id, dayOf(NOW), TABLE_LIMITS.handsPerAccountDay);
+    await startClosedWith(tired, CLOSE_DAILY_HANDS);
+    expect(await tired.join("/v1/tables/rooms", { room: "beginner" })).toMatchObject({ status: 429, data: { error: "daily_hands" } });
+
+    const late = await Player.make();
+    await room(late);
+    const day = utcDayOf(NOW);
+    const writes = await tableWrites(day);
+    const rows = await tableRows(day);
+    try {
+      wireControl({ tableWritesToday: TABLE_LIMITS.writesAllTablesDay });
+      await setTableWrites(day, TABLE_LIMITS.writesAllTablesDay, rows);
+      await startClosedWith(late, CLOSE_TABLES_FULL);
+      expect(await late.join("/v1/tables/quick", { room: "beginner" })).toMatchObject({ status: 429, data: { error: "tables_full" } });
+    } finally {
+      wireControl({ tableWritesToday: "put back" });
+      await setTableWrites(day, writes, rows);
+    }
+  });
 });
 
 describe("poker", () => {
@@ -295,5 +453,48 @@ describe("poker", () => {
     expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
     const back = await quiet([host, guest], dealt(1));
     expect(back.hand.ply).toBe(s.hand.ply);
+  });
+
+  it("heads-up: rule refusals, a raise, an all-in, a fold; a full room, the other game's code, no seat; a hand cut short", async () => {
+    const both = await pokerRoom(2);
+    const [host, guest] = both;
+    host.send({ t: "start" });
+    const pre = await quiet(both, dealt(1));
+    const first = both.find((p) => p.state.you === pre.hand.turn)!;
+    expect(first.state.hand.toCall).toBeGreaterThan(0);
+    const from = first.inbox.length;
+    first.send({ t: "act", move: CHECK, ply: pre.hand.ply });
+    first.send({ t: "play", cards: 1, ply: pre.hand.ply });
+    first.send({ t: "act", move: 1, ply: pre.hand.ply });
+    first.send({ t: "act", move: pre.hand.minRaise, ply: pre.hand.ply });
+    const raised = await quiet(both, (x) => x.phase === "playing" && x.hand.ply > pre.hand.ply);
+    expect(refused(first, from)).toEqual(["act: cannot_check", "play: bad_input", "act: bad_raise"]);
+    expect(raised.last).toEqual({ seat: first.state.you, move: pre.hand.minRaise, bot: false });
+    const second = first === host ? guest : host;
+    second.send({ t: "act", move: CALL, ply: raised.hand.ply });
+    const flop = await quiet(both, (x) => x.phase === "playing" && x.hand.ply > raised.hand.ply);
+    await skew(host.table, 10_000);
+    const opener = both.find((p) => p.state.you === flop.hand.turn)!;
+    expect(opener.state.hand.toCall).toBe(0);
+    const at = opener.inbox.length;
+    opener.send({ t: "act", move: CALL, ply: flop.hand.ply });
+    opener.send({ t: "act", move: opener.state.hand.maxRaise, ply: flop.hand.ply });
+    const allIn = await quiet(both, (x) => x.phase === "playing" && x.hand.ply > flop.hand.ply);
+    expect(refused(opener, at)).toEqual(["act: nothing_to_call"]);
+    expect(allIn.hand.stacks[opener.state.you]).toBe(0);
+    both.find((p) => p !== opener)!.send({ t: "act", move: FOLD, ply: allIn.hand.ply });
+    await quiet(both, (x) => x.phase === "results");
+    const third = await Player.make();
+    expect(await third.join(`/v1/tables/rooms/${host.state.code}`)).toMatchObject({ status: 409, data: { error: "table_full", message: "this room is full" } });
+    expect(await third.join(`/v1/tables/rooms/${host.state.code}`, { game: "tien_len" })).toMatchObject({ status: 409, data: { error: "wrong_game" } });
+    expect(await third.join(`/v1/tables/${host.table}/resume`)).toMatchObject({ status: 404, data: { error: "not_seated" } });
+    host.send({ t: "again" });
+    await synced(host);
+    guest.send({ t: "again" });
+    await quiet(both, dealt(2));
+    await advance(host.table, CLOCK.handMax + 1);
+    const cut = await quiet(both, (x) => x.phase === "results" && x.result.aborted !== null);
+    expect([cut.hand, cut.result.aborted]).toEqual([null, "too_long"]);
+    for (const p of both) await synced(p);
   });
 });
