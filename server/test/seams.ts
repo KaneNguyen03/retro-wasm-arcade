@@ -85,6 +85,11 @@ export function clock<R>(table: string, f: (c: Clock) => R): Promise<R> {
   return inside(table, (t) => f(clockOf(t)));
 }
 
+/** Removes the table's pending alarm: nothing it scheduled runs until a step runs the alarm. */
+export function dropAlarm(table: string): Promise<void> {
+  return inside(table, (t: any) => t.ctx.storage.deleteAlarm());
+}
+
 /** Changes this table's bindings and variables (memory only, until an eviction). */
 export function vars(table: string, change: Partial<Env> | ((e: Env) => Partial<Env>)): Promise<void> {
   return inside(table, (t: any) => {
