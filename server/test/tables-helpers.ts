@@ -34,8 +34,10 @@ export class Player {
   static async make(opts: { aged?: boolean; coins?: number } = {}): Promise<Player> {
     const a = await newAccount(NOW);
     if (opts.aged) {
+      const aged = { runs: 10, coins: opts.coins ?? 1000 };
+      wireControl({ account: "aged", ...aged });
       // Old enough, with runs and coins, to stake at a table.
-      await env.DB.prepare("UPDATE accounts SET created_at = 0, runs = 10, coins = ? WHERE id = ?").bind(opts.coins ?? 1000, a.id).run();
+      await env.DB.prepare("UPDATE accounts SET created_at = 0, runs = ?, coins = ? WHERE id = ?").bind(aged.runs, aged.coins, a.id).run();
     }
     return new Player(a.id, a.key);
   }
@@ -216,9 +218,11 @@ export async function coins(id: string): Promise<number> {
   return row!.coins;
 }
 
-/** Deals at this table from seeds without an outright win (which would end a hand at the deal). */
-export async function plainDeals(table: string): Promise<void> {
-  wireControl({ table, deals: "plain" });
+const SEED_TRIES = 100_000;
+
+/** Deals at this table from seeds without an outright win (which would end a hand at the deal), or with `outright` only from seeds with one (four seats, the default rules). */
+export async function plainDeals(table: string, outright = false): Promise<void> {
+  wireControl({ table, deals: outright ? "outright" : "plain" });
   await inside(table, (t) => {
     // Bot moves come on the table's clock, not the real one.
     t.later = (ms: number, f: () => void) => {
@@ -227,13 +231,14 @@ export async function plainDeals(table: string): Promise<void> {
     };
     let next = 1000n;
     t.makeSeed = () => {
-      for (;;) {
+      for (let tried = 0; tried < SEED_TRIES; tried++) {
         const seed = next++;
         const h = new Hand(seed, -1);
         const over = h.view().over;
         h.free();
-        if (!over) return seed;
+        if (over === outright) return seed;
       }
+      throw new Error(`plainDeals: none of ${SEED_TRIES} seeds deals ${outright ? "an" : "no"} outright win`);
     };
   });
 }
