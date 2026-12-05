@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { utcDayOf } from "../src/time";
 import { billed, meterOf, tableWritesSentBy } from "./connection-helpers";
-import { advance, inside, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
+import { internals, snapshot, timers } from "./seams";
+import { advance, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 import { CALL, CHECK } from "../src/tables/rules";
 
 async function started(game: "tien_len" | "poker"): Promise<Player> {
@@ -15,13 +16,11 @@ async function started(game: "tien_len" | "poker"): Promise<Player> {
   await p.join("/v1/tables/rooms", { room: "standard", game });
   if (game === "tien_len") await plainDeals(p.table);
   else
-    await inside(p.table, (t) => {
-      t.later = (ms: number, f: () => void) => {
-        t.clockSkew += ms;
-        setTimeout(f, 0);
-      };
+    await timers(p.table, (ms, f, c) => {
+      c.skew += ms;
+      setTimeout(f, 0);
     });
-  await inside(p.table, (t) => {
+  await internals(p.table, (t) => {
     t.writes = 0;
   });
   p.send({ t: "start" });
@@ -49,11 +48,11 @@ describe("storage writes per hand", () => {
     for (let k = 0; k < 3; k++) {
       const a = await started("tien_len");
       await playOut(a.table, [a]);
-      tl.push(await inside(a.table, (t) => t.writes));
+      tl.push(await snapshot(a.table, (v) => v.written));
       a.close();
       const b = await started("poker");
       await pokerOut(b);
-      pk.push(await inside(b.table, (t) => t.writes));
+      pk.push(await snapshot(b.table, (v) => v.written));
       b.close();
     }
     const avg = (x: number[]) => x.reduce((a, b) => a + b, 0) / x.length;
@@ -70,7 +69,7 @@ describe("four people at one Tiến lên table (code re-check B and D)", () => {
     const r = await ps[0].join("/v1/tables/rooms", { room: "standard" });
     for (const p of ps.slice(1)) expect((await p.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
     await plainDeals(ps[0].table);
-    await inside(ps[0].table, (t) => {
+    await internals(ps[0].table, (t) => {
       t.writes = 0;
     });
     ps[0].send({ t: "start" });
@@ -85,7 +84,7 @@ describe("four people at one Tiến lên table (code re-check B and D)", () => {
     expect(s.phase).toBe("playing");
     // Forty alarm runs in a row during a person's 20 s turn: each finds nothing due.
     for (let i = 0; i < 40; i++) await runDurableObjectAlarm(stubOf(table));
-    const { runs, at } = await inside(table, async (t: any) => ({ runs: t.alarmRuns.n, at: await t.ctx.storage.getAlarm() }));
+    const { runs, at } = await internals(table, async (t: any) => ({ runs: t.alarmRuns.n, at: await t.ctx.storage.getAlarm() }));
     expect(runs).toBe(0);
     // The alarm is still the turn's deadline, not pushed a minute away.
     expect(at).not.toBeNull();
@@ -97,13 +96,13 @@ describe("four people at one Tiến lên table (code re-check B and D)", () => {
     const ps = await fourHumans();
     const table = ps[0].table;
     const counted = async () => ((await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = ?").bind(ps[0].id).first<{ hands: number }>())?.hands ?? 0);
-    const day = await inside(table, (t) => utcDayOf(t.now()));
+    const day = await snapshot(table, (v) => utcDayOf(v.now));
     const before = await counted();
     const sent = await tableWritesSentBy(table);
     const start = await meterOf(table);
     const end = await playOut(table, ps);
     expect(end.phase).toBe("results");
-    const { writes, runs, moves } = await inside(table, (t: any) => ({ writes: t.state.hand.writes, runs: t.alarmRuns.n, moves: t.state.hand.moves.length }));
+    const { writes, runs, moves } = await internals(table, (t: any) => ({ writes: t.state.hand.writes, runs: t.alarmRuns.n, moves: t.state.hand.moves.length }));
     const after = await counted();
     console.log(`four people at Tiến lên: ${moves} moves, ${writes} writes, counted as ${after - before + 1} hands; empty alarm runs ${runs}`);
     expect(runs).toBeLessThan(5);
