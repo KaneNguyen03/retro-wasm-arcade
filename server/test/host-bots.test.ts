@@ -473,6 +473,20 @@ describe("auto-pass (Tiến lên)", () => {
     expect((await mover.latest()).hand.ply).toBe(ply + 1);
   });
 
+  it("a pass the player sends after the beat, before the table passes for them, is theirs and is made once", async () => {
+    const { players, seat } = await facingPair(1);
+    const mover = players[seat];
+    const ply = (await mover.latest()).hand.ply;
+    await inside(mover.table, (t: any) => t.ctx.storage.deleteAlarm());
+    await skew(mover.table, CLOCK.auto + 200);
+    expect(await send(mover, { t: "pass", ply }, { skew: 0 })).toBeNull();
+    await advance(mover.table, 1_000);
+    const after = await mover.latest();
+    expect(after.hand.ply).toBe(ply + 1);
+    expect(after.hand.history.at(-1)).toEqual([seat, PASS]);
+    expect(after.last).toEqual({ seat, move: PASS, chop: false, round: 1 - seat, finished: 0, bot: false });
+  });
+
   it("a seat with two cards facing a pair is not passed for: it waits for the player", async () => {
     const { players, seat } = await facingPair(2);
     const mover = players[seat];

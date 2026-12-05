@@ -750,7 +750,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   setting. It reads only card counts and the trick, so every player sees
   the short turn. It is an ordinary pass on the wire (`last.bot` false, no
   `last.auto`), not a timeout, and not the person's own move for the idle
-  rule; their own pass sent at the same moment is refused as `stale`.
+  rule. If their own pass reaches the table first it is theirs, and the
+  table's then finds the turn gone; if the table's comes first, theirs is
+  refused as `stale`: a pass is never made twice.
 - **Turn timer:** 20 s for a connected player at Tiến lên, 15 s at Poker
   (`CLOCK.turn`, by game; the page shows the `turnTotal` the table sends);
   then a bot (Normal) moves for them. After two timeouts in a row the seat

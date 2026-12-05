@@ -236,7 +236,9 @@ says so, since it is public); bots pass at their usual 0.9 s, as they
 always did with nothing to play. On the wire it is an ordinary pass:
 `last` with the seat, move -1, `bot: false` and no `auto`; it is not a
 timeout (no "away" strike) and not the person's own move for the idle
-rule. A pass the player sends at the same moment is refused as `stale`.
+rule. A pass the player sends at the same moment is applied once: whichever
+of the two reaches the table first is made (the player's own pass counts
+as theirs), and the other is refused as `stale` by the ply check.
 Tests: `the_fewest_cards_that_beat_a_trick_follow_the_chop_table` and
 `a_hand_smaller_than_any_beating_play_passes_whatever_its_size` (unit,
 hands of 1 to 13 cards on 25 tricks),
