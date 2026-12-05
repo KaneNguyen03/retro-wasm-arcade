@@ -208,10 +208,13 @@ every pull request can start from.
 The run's result shows on the pull request (check `PR check / check`).
 Only a run for the pull request's current head commit, started by
 `pull_request`, says anything about it: one for an earlier push, or one
-started by hand, does not. Its report, `harness-out/` (the contact sheets
-with every screenshot, the online report in `online/`, `results.json`), is
-uploaded as the artifact `harness-out` of that same run, kept 7 days, also
-when the check fails:
+started by hand, does not. A pull request is ready to merge only when that
+run passed; a failed run uploads its screenshots too. The report,
+`harness-out/` (the contact sheets with every screenshot, the online report
+in `online/`, `results.json`), is uploaded as the artifact `harness-out` of
+that same run, kept 7 days, whether the check passed or failed. It exists
+only once the browser or online step has run: a run that stopped before
+(during setup, or with a failed build) has no artifact, and its log says why.
 
 ```sh
 head=$(gh pr view <number> --json headRefOid -q .headRefOid)
