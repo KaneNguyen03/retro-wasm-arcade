@@ -614,13 +614,18 @@ npx wrangler login                      # or export CLOUDFLARE_API_TOKEN and CLO
 npx wrangler d1 create neon-arcade      # prints database_id = "<uuid>"
 # put that id in server/wrangler.toml, replacing 00000000-0000-0000-0000-000000000000
 npx wrangler d1 migrations apply DB --remote
+../scripts/build-rules-wasm.sh          # src/tables/cards.wasm, the card rules the tables load
 npx wrangler deploy                     # prints https://neon-arcade-api.<your-subdomain>.workers.dev
 curl https://neon-arcade-api.<your-subdomain>.workers.dev/v1/health   # {"ok":true}
 ```
 
-The first `wrangler deploy` on an account without a `workers.dev`
-subdomain asks you to pick one. No secret needs to be set: the salt for
-address hashes is made by the Worker on first use and kept in D1.
+Build `cards.wasm` again before every deploy by hand (`scripts/deploy-api.sh`
+does): a Worker bundled with one built before a change to the rules
+interface refuses it (`cards.wasm speaks interface …`) at the first card
+table, while `/v1/health` still answers. The first `wrangler deploy` on an
+account without a `workers.dev` subdomain asks you to pick one. No secret
+needs to be set: the salt for address hashes is made by the Worker on first
+use and kept in D1.
 
 ### 2. Turn it on in the game
 
