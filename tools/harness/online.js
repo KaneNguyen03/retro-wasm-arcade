@@ -34,6 +34,8 @@ const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
 const WRANGLER = path.join(SERVER_DIR, "node_modules", ".bin", "wrangler");
 const STEP_MS = 33;
+// Bomb Maze's minSeconds in server/src/games.ts, plus a second: the server refuses a shorter scoring run, timed on the clock.
+const MIN_RUN_MS = 3000;
 const MIN_TARGET = 44;
 const NOT_BUTTONS = new Set(["field", "stick", "action"]);
 const ACCOUNT_KEY = "retro-wasm-arcade:net.account";
@@ -336,7 +338,15 @@ async function runViewport(browser, site, api, viewport, opts) {
   await record("online-run", async ({ check, shot }) => {
     await d.open(site.url, query({ game: "bomb_maze" }));
     const ticket = await waitCall((c) => c.path === "/v1/runs" && c.method === "POST");
+    const taken = Date.now();
     check("a run ticket is taken when the game starts", ticket && ticket.status === 201 && ticket.body && ticket.body.game === "bomb_maze", ticket ? `HTTP ${ticket.status}` : "no request");
+    const pause = () => (d.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
+    await d.wake();
+    await pause();
+    await d.until((a) => a.paused, 30);
+    while (Date.now() - taken < MIN_RUN_MS) await d.frames(1);
+    await pause();
+    await d.until((a) => !a.paused, 30);
     const st = await playToLoss();
     check("the run scores and ends", st.score > 0 && st.status === "lost", `score ${st.score}, ${st.status}`);
     finished = await waitCall((c) => /^\/v1\/runs\/[^/]+\/finish$/.test(c.path) && c.method === "POST");
