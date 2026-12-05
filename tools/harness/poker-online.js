@@ -32,9 +32,9 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
   const open = async (viewport) => {
     const context = await browser.newContext({ viewport: {width: viewport.width,height:viewport.height}, deviceScaleFactor:viewport.dpr,hasTouch:viewport.touch,isMobile:viewport.touch });
     const page = await context.newPage(); const cdp = await context.newCDPSession(page);
-    const p = {context,page,viewport,d:new Driver(page,cdp,viewport),messages:[]}; players.push(p);
+    const p = {context,page,viewport,d:new Driver(page,cdp,viewport),messages:[],seen:[]}; players.push(p);
     page.on("pageerror", e => rec.issues.push({kind:"page error",text:String(e)}));
-    page.on("websocket", ws => ws.on("framereceived", f => { try {p.messages.push(JSON.parse(String(f.payload)));}catch (_) {rec.issues.push({kind:"protocol",text:"non-JSON websocket message"});} }));
+    page.on("websocket", ws => ws.on("framereceived", f => { try {p.messages.push(JSON.parse(String(f.payload)));p.seen.push(Date.now());}catch (_) {rec.issues.push({kind:"protocol",text:"non-JSON websocket message"});} }));
     return p;
   };
   try {
@@ -81,14 +81,25 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await shot(a,"playing"); await shot(b,"playing");
     {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
      const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
-    let guard=0;
-    while (++guard<300) {
+    const acted=new Map();
+    let closest=Infinity;
+    for (let guard=0;guard<3000;guard++) {
       const va=await probe(a),vb=await probe(b);
-      if(va.tablePhase==="results"&&vb.tablePhase==="results")break;
-      let moved=false;
-      for(const p of [a,b]) {const v=await probe(p);if(v.ready){await click(p,"Call");moved=true;}}
-      if(!moved){await a.d.frames(2);await b.d.frames(2);}
+      if(va&&vb&&va.tablePhase==="results"&&vb.tablePhase==="results")break;
+      let busy=false;
+      for(const p of [a,b]) {
+        const i=p.messages.findLastIndex(m=>m.t==="state");
+        const s=i<0?null:p.messages[i];
+        if(!s||s.phase!=="playing"||!s.hand||s.hand.turn!==s.you||acted.get(p)===s.hand.ply)continue;
+        busy=true;
+        const v=await probe(p);
+        if(!v||!v.ready||v.ply!==s.hand.ply){await p.d.frames(1);continue;}
+        closest=Math.min(closest,s.hand.turnLeft-(Date.now()-p.seen[i]));
+        await click(p,"Call");acted.set(p,s.hand.ply);
+      }
+      if(!busy)await new Promise(r=>setTimeout(r,100));
     }
+    if(closest<Infinity)rec.notes.push(`the slowest Call came ${Math.round(closest/1000)} s before its turn ran out`);
     const pa=await probe(a),pb=await probe(b);
     check("both pages reach showdown",pa.tablePhase==="results"&&pb.tablePhase==="results");
     const states=p=>p.messages.filter(m=>m.t==="state");
@@ -125,9 +136,12 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
         }
       }
     }
+    for(const p of [a,b])await p.context.close().catch(()=>{});
     // A host on a phone: a six-seat room, the seat setup.
     const c = await open({name:"phone-portrait",width:390,height:844,dpr:2,touch:true});
-    await c.d.open(site.url,{...query,game:"poker"});
+    let t0=Date.now();
+    await c.d.open(site.url,{...query,game:"poker"},180000);
+    const hostFirst=Date.now()-t0;
     await until(c,v=>v.phase==="rooms"); await click(c,"Create"); await nameFirst(c); await until(c,v=>v.tablePhase==="waiting"&&v.levels&&v.levels.length===6);
     await click(c,"SeatOff(2)"); await until(c,v=>v.levels[2]===-2);
     await c.d.frames(6);
@@ -138,7 +152,9 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await shot(c,"host-alone");
     const code = new URL(await c.page.evaluate(()=>window.arcadeTables.link())).searchParams.get("room");
     const e = await open({name:"desktop",width:1100,height:700,dpr:1,touch:false});
-    await e.d.open(site.url,{...query,game:"poker"});
+    t0=Date.now();
+    await e.d.open(site.url,{...query,game:"poker"},180000);
+    rec.notes.push(`first frames: the phone host's page in ${Math.round(hostFirst/1000)} s, the page joining by code in ${Math.round((Date.now()-t0)/1000)} s (limit 180 s)`);
     await until(e,v=>v.phase==="rooms");
     e.page.once("dialog",dl=>dl.dismiss().catch(()=>{}));
     await click(e,"Code");
