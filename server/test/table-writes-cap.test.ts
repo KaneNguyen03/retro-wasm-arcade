@@ -1,6 +1,7 @@
 import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanUp } from "../src/index";
+import { TimedOut } from "../src/tables/deadline";
 import { CLOCK, dealRows, TABLE_LIMITS } from "../src/tables/config";
 import { FOLD } from "../src/tables/rules";
 import { dayOf, utcDayOf, VN_OFFSET_MS } from "../src/time";
@@ -650,6 +651,30 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     const back = await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW, env: poc });
     expect([back.status, back.data.error]).toEqual([429, "tables_full"]);
     expect((await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW })).status).toBe(200);
+  });
+
+  it("a quick join stops at a table's own tables_full instead of trying the next table", async () => {
+    const p = await Player.make();
+    expect((await p.join("/v1/tables/quick", { room: "beginner" })).status).toBe(200);
+    await inside(p.table, (t: Inner) => {
+      t.state.stop = utcDayOf(t.now());
+    });
+    const q = await Player.make();
+    const r = await call("POST", "/v1/tables/quick", { key: q.key, body: { room: "beginner" }, now: NOW });
+    expect([r.status, r.data.error]).toEqual([429, "tables_full"]);
+  });
+
+  it("a join by code past the cap whose table call times out is told the table is busy, not that the tables are full", async () => {
+    const host = await room();
+    const code = await inside(host.table, (t) => t.state!.code);
+    await setTableWrites(utcDayOf(NOW), CAP);
+    await inside(host.table, (t: Inner) => {
+      t.admit = async () => {
+        throw new TimedOut("a table call: no answer in time");
+      };
+    });
+    const back = await call("POST", `/v1/tables/rooms/${code}`, { key: host.key, body: {}, now: NOW });
+    expect([back.status, back.data.error]).toEqual([503, "busy"]);
   });
 
   it("past the cap, a seated player is closed at the next deal with 4006 (the tables are full), and no hand is dealt", async () => {
