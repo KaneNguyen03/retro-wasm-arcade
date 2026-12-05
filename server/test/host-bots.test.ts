@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, Hand, PASS, RULES } from "../src/tables/rules";
-import { internals, seeds, snapshot } from "./seams";
+import { internals, patch, seeds, snapshot } from "./seams";
 import { advance, coins, inside, Msg, plainDeals, Player, playOut, privateRoom, refusal as send, settle, skew } from "./tables-helpers";
 
 /** The seat kinds of a state, in order. */
@@ -461,13 +461,16 @@ describe("auto-pass (Tiến lên)", () => {
     const ply = s.hand.ply;
     await advance(mover.table, CLOCK.auto - 200);
     expect((await mover.latest()).hand.ply).toBe(ply);
+    await patch(mover.table, (st) => {
+      st.seats[seat].acted = false;
+    });
     await advance(mover.table, 400);
     const after = await mover.latest();
     expect(after.hand.ply).toBe(ply + 1);
     expect(after.hand.history.at(-1)).toEqual([seat, PASS]);
     expect(after.last).toEqual({ seat, move: PASS, chop: false, round: 1 - seat, finished: 0, bot: false });
     expect(after.seats[seat].away).toBe(false);
-    expect(await snapshot(mover.table, ({ state }) => state!.seats[seat].timeouts)).toBe(0);
+    expect(await snapshot(mover.table, ({ state }) => [state!.seats[seat].timeouts, state!.seats[seat].acted])).toEqual([0, false]);
     expect(await send(mover, { t: "pass", ply })).toBe("stale");
     expect((await mover.latest()).hand.ply).toBe(ply + 1);
   });
@@ -478,7 +481,11 @@ describe("auto-pass (Tiến lên)", () => {
     const ply = (await mover.latest()).hand.ply;
     await internals(mover.table, (t) => t.ctx.storage.deleteAlarm());
     await skew(mover.table, CLOCK.auto + 200);
+    await patch(mover.table, (st) => {
+      st.seats[seat].acted = false;
+    });
     expect(await send(mover, { t: "pass", ply }, { skew: 0 })).toBeNull();
+    expect(await snapshot(mover.table, ({ state }) => state!.seats[seat].acted)).toBe(true);
     await advance(mover.table, 1_000);
     const after = await mover.latest();
     expect(after.hand.ply).toBe(ply + 1);
