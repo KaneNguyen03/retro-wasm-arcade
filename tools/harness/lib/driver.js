@@ -38,15 +38,13 @@ class Driver {
     return this.page.evaluate(() => typeof window.arcade.hold === "number");
   }
 
-  async reach(frame, n) {
-    await this.page.waitForFunction((target) => window.arcade.frame >= target, frame, {
-      timeout: MS_BASE + n * MS_PER_FRAME,
-    });
+  async reach(frame, timeout) {
+    await this.page.waitForFunction((target) => window.arcade.frame >= target, frame, { timeout });
   }
 
   // Waits until `n` more frames have been drawn.
   async frames(n) {
-    await this.reach((await this.grant(n)) + n, n);
+    await this.reach((await this.grant(n)) + n, MS_BASE + n * MS_PER_FRAME);
   }
 
   // Waits until `test(window.arcade)` holds, for at most `maxFrames` frames.
@@ -54,9 +52,10 @@ class Driver {
   // test runs after every frame.
   async until(test, maxFrames) {
     if (await this.held()) {
+      const by = Date.now() + MS_BASE + maxFrames * MS_PER_FRAME;
       const met = () => this.page.evaluate(`Boolean((${test.toString()})(window.arcade))`);
       for (let i = 0; i < maxFrames && !(await met()); i++) {
-        await this.frames(1);
+        await this.reach((await this.grant(1)) + 1, Math.max(1, by - Date.now()));
       }
       return met();
     }
