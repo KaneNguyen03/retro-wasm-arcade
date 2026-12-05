@@ -30,8 +30,10 @@ Each deal holds room for its hand (`table_holds`) in the same D1 batch that
 takes it, so tables dealt together cannot pass the cap together. Past the
 cap tables bill at every event, and a hard stop (`writesStopDay`, 90,000)
 ends every hand at a table that bills, sends its players away and refuses
-comebacks for the rest of the UTC day, leaving 10,000 rows for the lobby and
-for writes not yet billed. Deals stop when the tables' D1 rows reach 25,000
+comebacks for the rest of the UTC day, leaving 10,000 rows below the
+account's 100,000: about 7,000 once the PoC's tables reach their 3,000 stop,
+for both lobbies and for writes not yet billed. Deals stop when the tables'
+D1 rows reach 25,000
 a day; with the hands still in play and the bills that follow, the tables
 write about 40,000 at worst, the PoC's tables about 2,500 (with their own
 small lines for storage writes too, 3,000 at most of the account's 100,000),
@@ -40,6 +42,9 @@ Amended 2026-12-03 (PR #41): before, the total was 1,100 hands on the
 Vietnam day, sized at 80 writes a hand.
 Amended 2026-12-05 (PR #51): the stop is kept in each table's state and
 acts at once; deals count D1 rows (25,000 a day) in place of 4,000 hands.
+Amended 2026-12-05 (PR #54): the PoC's tables have lines of their own
+(`TABLE_*` vars, 2,500 and 3,000 storage writes and 1,500 D1 rows), out of
+production's margin, so both deployments fit the account's quotas.
 
 ## Consequences
 

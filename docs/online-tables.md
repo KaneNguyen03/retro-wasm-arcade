@@ -499,8 +499,8 @@ SETUP beside PLAY AGAIN (`{"t":"setup"}`, sent once), back to that setup.
 | --- | --- | --- |
 | `POST /v1/tables/quick` | `{"room": "beginner" \| "standard" \| "masters"}` | a seat at a public table of that room (the lobby picks it) |
 | `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host |
-| `POST /v1/tables/rooms/<CODE>` | `{}` | a seat in that private room, or yours again |
-| `POST /v1/tables/<id>/resume` | `{}` | back to the seat you hold; 404 `not_seated` when it was given up |
+| `POST /v1/tables/rooms/<CODE>` | `{}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
+| `POST /v1/tables/<id>/resume` | `{}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
 
 Each answers `{"table", "ticket", "seat", "waiting", "code", "link", "socket"}`.
 `seat` is -1 and `waiting` a seat number when the hand is already going: you
@@ -800,6 +800,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     page the state, and tries again by alarm no sooner than 30 s later.
   - A socket that could not open is answered 503 (one accepted already is
     closed) and its ticket still works.
+  - A join by code or a resume whose table call gave up is answered 503
+    `busy`: the page tries a resume again and keeps the seat, and shows
+    "The table is busy: try again" for a join.
   - A PLAY AGAIN that cannot ask the lobby is refused as `busy`.
 
   A call the table gave up on is not cancelled, and D1 may still apply it
