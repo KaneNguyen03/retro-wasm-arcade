@@ -652,6 +652,15 @@ fn a_play_made_while_a_won_round_slides_away_stays_on_the_pile() {
 }
 
 #[test]
+fn a_hand_ended_by_a_play_that_also_wins_the_round_keeps_it_on_the_pile() {
+    let (mut g, conn) = online_game();
+    push(&mut g, &conn, state(2, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), ""), 2);
+    push(&mut g, &conn, state(2, "results", None, &end_of_hand(1, 31, "last.round=3\n")), 60);
+    assert_eq!(pile_cards(&g).last(), Some(&vec![card("Kh")]));
+    assert!(g.last_tagged());
+}
+
+#[test]
 fn tl_f_m6_a_hand_ended_on_a_pass_keeps_the_final_trick() {
     let rules = rules_of(31);
     let mut t = cards::tien_len::Table::new_seated([set("Qd 5c"), CardSet::EMPTY, set("Ks 2h"), CardSet::EMPTY], [true, false, true, false], Some(2), rules);

@@ -614,6 +614,7 @@ impl TienLen {
         };
         if before == Some((r.n, r.plies.wrapping_sub(1))) && r.plies > 0 {
             self.online_animate(m);
+            self.sweep = None;
             return;
         }
         let seat = o.rot(m.seat);
