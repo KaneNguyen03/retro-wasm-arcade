@@ -119,9 +119,6 @@ size without any edit to the harness. What it cannot guess is how to score.
 
 ```js
 module.exports = {
-  // Optional: the page draws only the frames the driver grants, so input
-  // lands on the same frame and the run repeats on any machine. For a game
-  // whose enemies fight back (tools/harness/README.md, "Lockstep").
   lockstep: true,
   // Every screen size: fail unless the score leaves 0 within `frames` frames.
   score: {
@@ -147,6 +144,11 @@ never in seconds: under software rendering a frame can take a second.
 `d.speed(n)` runs `n` game updates per frame, to fast-forward through a wait
 (a fuse, a timer); steer at speed 1 or 2, wait at 8 or more. `state` is
 `window.arcade`: score, status, and `probe`.
+
+`lockstep: true` is optional. The game's pages then draw only the frames the
+driver grants, so input lands on the same frame and the run repeats on any
+machine; it suits a game whose enemies fight back
+(`tools/harness/README.md`, "Lockstep"). Such a play is never retried.
 
 A script that has to see the board implements the optional
 `ArcadeGame::probe`, which writes a compact text picture of the state; it

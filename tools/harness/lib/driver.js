@@ -29,9 +29,13 @@ class Driver {
   grant(n) {
     return this.page.evaluate((k) => {
       const a = window.arcade;
-      if (a.hold !== null) a.hold += k;
+      if (typeof a.hold === "number") a.hold += k;
       return a.frame;
     }, n);
+  }
+
+  held() {
+    return this.page.evaluate(() => typeof window.arcade.hold === "number");
   }
 
   async reach(frame, n) {
@@ -49,7 +53,7 @@ class Driver {
   // `test` runs in the page. Returns whether it came true. In lockstep the
   // test runs after every frame.
   async until(test, maxFrames) {
-    if (await this.page.evaluate(() => window.arcade.hold !== null)) {
+    if (await this.held()) {
       const met = () => this.page.evaluate(`Boolean((${test.toString()})(window.arcade))`);
       for (let i = 0; i < maxFrames && !(await met()); i++) {
         await this.frames(1);
@@ -72,27 +76,46 @@ class Driver {
   // 0 in lockstep.
   idleFrames(ticks) {
     return this.page.evaluate(
-      (n) =>
-        new Promise((resolve) => {
+      ([n, ms]) =>
+        new Promise((resolve, reject) => {
           const from = window.arcade.frame;
           let left = n;
           const tick = () => (--left > 0 ? requestAnimationFrame(tick) : resolve(window.arcade.frame - from));
           requestAnimationFrame(tick);
+          setTimeout(() => reject(new Error(`${n} browser frames took over ${ms} ms`)), ms);
         }),
-      ticks
+      [ticks, MS_BASE + ticks * MS_PER_FRAME]
     );
   }
 
   // Mean wall-clock time per frame, in ms, over the next `n` frames.
   // Single frame gaps are bursty under software rendering, so this measures
   // the whole span. In lockstep the frames are granted together, so they
-  // run back to back.
+  // run back to back, and the page times them; null if it saw too few.
   async frameTime(n) {
-    const read = () => this.page.evaluate(() => [window.arcade.frame, window.arcade.at, window.arcade.hold !== null]);
-    const start = await this.grant(n + 1);
-    await this.reach(start + 1, 1);
-    const [f0, t0, held] = await read();
-    await this.reach(held ? start + n + 1 : f0 + n, n);
+    if (await this.held()) {
+      return this.page.evaluate(
+        ([k, ms]) =>
+          new Promise((resolve, reject) => {
+            const a = window.arcade;
+            const end = a.frame + k + 1;
+            let first = null;
+            a.hold += k + 1;
+            const tick = () => {
+              if (first === null && a.frame > end - k - 1 && a.frame < end) first = [a.frame, a.at];
+              if (a.frame < end) return requestAnimationFrame(tick);
+              resolve(first && (a.at - first[1]) / (a.frame - first[0]));
+            };
+            requestAnimationFrame(tick);
+            setTimeout(() => reject(new Error(`${k + 1} frames took over ${ms} ms`)), ms);
+          }),
+        [n, MS_BASE + (n + 1) * MS_PER_FRAME]
+      );
+    }
+    const read = () => this.page.evaluate(() => [window.arcade.frame, window.arcade.at]);
+    await this.frames(1);
+    const [f0, t0] = await read();
+    await this.frames(n);
     const [f1, t1] = await read();
     return (t1 - t0) / (f1 - f0);
   }
