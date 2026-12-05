@@ -4,11 +4,12 @@ import { handle } from "../src/index";
 import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CHECK } from "../src/tables/rules";
 import { dayOf, utcDayOf } from "../src/time";
-import { againAll, drop, freeze, Inner, movesOf, resume, resumeCall, seatOf, setHands, setTableWrites, solo, start, untilTurn, writes } from "./connection-helpers";
+import { againAll, drop, freeze, movesOf, resume, resumeCall, seatOf, setHands, setTableWrites, solo, start, untilTurn, writes } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
-import { advance, inside, NOW, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stubOf } from "./tables-helpers";
+import { clock, seeds, snapshot } from "./seams";
+import { advance, NOW, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stubOf } from "./tables-helpers";
 
-const turnClock = (table: string) => inside(table, (t: Inner) => ({ since: t.state!.hand!.turnSince, now: t.now() }));
+const turnClock = (table: string) => snapshot(table, (v) => ({ since: v.state!.hand!.turnSince, now: v.now }));
 
 async function beginnerRoom(): Promise<Player> {
   const host = await Player.make();
@@ -118,9 +119,7 @@ describe("turns across a reconnect", () => {
 
   it("SV-C-10: a second tab takes the seat over without it ever looking offline", async () => {
     const [a, b] = await privateRoom(1);
-    await inside(a.table, (t: Inner) => {
-      delete t.now;
-    });
+    await clock(a.table, (c) => c.release());
     await start(a);
     await untilTurn(a.table, a, a.state.you, [b]);
     const from = b.inbox.length;
@@ -131,7 +130,7 @@ describe("turns across a reconnect", () => {
     expect([r.status, r.data.seat]).toEqual([200, a.state.you]);
     expect(a.closedWith).toBe(4001);
     expect((await seatOf(a.table, a.state.you)).offlineSince).toBeNull();
-    expect(await inside(a.table, (t: Inner) => t.ctx.getWebSockets(a.id).filter((w: WebSocket) => w.readyState === WebSocket.OPEN).length)).toBe(1);
+    expect(await snapshot(a.table, (v) => v.openSockets(a.id))).toBe(1);
     const s = await tab.latest();
     expect(s.you).toBe(a.state.you);
     expect(s.seats[s.you].connected).toBe(true);
@@ -142,7 +141,7 @@ describe("turns across a reconnect", () => {
     const ply = s.hand.ply;
     await tab.act();
     expect((await movesOf(a.table))[ply][0]).toBe(s.you);
-    expect((await inside(a.table, (t) => t.state!.hand!.last!)).bot).toBe(false);
+    expect((await snapshot(a.table, (v) => v.state!.hand!.last!)).bot).toBe(false);
   });
 
   it("SV-C-11: a hand dealt while a player is offline: dealt in, stand-in after 1.5 s, back into the same hand with their own cards", async () => {
@@ -157,7 +156,7 @@ describe("turns across a reconnect", () => {
     expect(s.hand.n).toBe(2);
     expect(s.hand.seated).toBe(15);
     expect(s.seats[1]).toMatchObject({ kind: "human", connected: false, away: true });
-    const dealt = await inside(h.table, (t: Inner) => t.table().view().hands[1]);
+    const dealt = await snapshot(h.table, (v) => v.hand().hands[1]);
     expect(await seatOf(h.table, 1)).toMatchObject({ acted: false, idleHands: 0, timeouts: 0, connectedOnce: true });
     const turn = await untilTurn(h.table, h, 1, [h]);
     const ply = turn.hand.ply;
@@ -187,7 +186,7 @@ describe("turns across a reconnect", () => {
     const before = await guest.latest();
     await drop(guest);
     await advance(host.table, CLOCK.seatHold + 30_000);
-    expect(await inside(host.table, (t) => t.state!.phase)).toBe("playing");
+    expect(await snapshot(host.table, (v) => v.state!.phase)).toBe("playing");
     const r = await resume(guest);
     expect([r.status, r.data.seat]).toEqual([200, before.you]);
     const s = await guest.latest();
@@ -351,9 +350,7 @@ describe("refusals", () => {
     const b = await Player.make({ aged: true });
     const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
     await b.join(`/v1/tables/rooms/${r.data.code}`);
-    await inside(a.table, (t) => {
-      t.makeSeed = () => 42n;
-    });
+    await seeds(a.table, () => 42n);
     await start(a);
     const s = await a.latest();
     const off = [a, b].find((p) => p.state.you !== s.hand.turn)!;

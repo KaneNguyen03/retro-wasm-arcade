@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CHAT_LIMITS, ChatLimiter, chatLength, cleanChat, maskChat, maskWork } from "../src/tables/chat";
 import { call } from "./helpers";
-import { inside, NOW, Player, settle, skew } from "./tables-helpers";
+import { internals, snapshot } from "./seams";
+import { NOW, Player, settle, skew } from "./tables-helpers";
 import { TABLE_LIMITS } from "../src/tables/config";
 
 async function room(): Promise<[Player, Player]> {
@@ -172,7 +173,7 @@ describe("chat at a table", () => {
 
   it("sends the last 20 messages to a player who joins or comes back, and keeps none in storage", async () => {
     const [a, b] = await room();
-    const before = await inside(a.table, (t) => t.writes);
+    const before = await snapshot(a.table, (v) => v.written);
     for (let i = 0; i < 22; i++) {
       (i % 2 ? b : a).send({ t: "chat", text: `message ${i}` });
       await settle(5);
@@ -180,8 +181,8 @@ describe("chat at a table", () => {
     }
     await settle();
     expect(chats(a).length).toBe(22);
-    expect(await inside(a.table, (t) => t.writes)).toBe(before);
-    const stored = await inside(a.table, async (t) => JSON.stringify(await (t as any).ctx.storage.list()));
+    expect(await snapshot(a.table, (v) => v.written)).toBe(before);
+    const stored = await snapshot(a.table, async (v) => JSON.stringify(await v.stored()));
     expect(stored).not.toContain("message 1");
     const c = await Player.make();
     await c.join(`/v1/tables/rooms/${a.state.code}`);
@@ -254,10 +255,10 @@ describe("stickers and throwables", () => {
 
   it("the host turns them off for a private room; a sticker costs no storage write", async () => {
     const [a, b] = await room();
-    const before = await inside(a.table, (t) => t.writes);
+    const before = await snapshot(a.table, (v) => v.written);
     b.send({ t: "sticker", id: 2 });
     await settle();
-    expect(await inside(a.table, (t) => t.writes)).toBe(before);
+    expect(await snapshot(a.table, (v) => v.written)).toBe(before);
     b.send({ t: "funcfg", on: false });
     a.send({ t: "funcfg", on: false });
     await settle();
@@ -274,7 +275,7 @@ describe("review fixes", () => {
   it("the host's chat and sticker switches share the setup write budget, even in a room that never deals", async () => {
     const a = await Player.make();
     await a.join("/v1/tables/rooms", { room: "beginner" });
-    const before = await inside(a.table, (t) => t.writes);
+    const before = await snapshot(a.table, (v) => v.written);
     let on = false;
     for (let i = 0; i < TABLE_LIMITS.seatChangesPerHand + 10; i++) {
       a.send({ t: i % 2 ? "funcfg" : "chatcfg", on });
@@ -283,7 +284,7 @@ describe("review fixes", () => {
       await skew(a.table, 2_100);
     }
     await settle();
-    const used = (await inside(a.table, (t) => t.writes)) - before;
+    const used = (await snapshot(a.table, (v) => v.written)) - before;
     expect(used).toBeLessThanOrEqual(TABLE_LIMITS.seatChangesPerHand + 2);
     expect(refusals(a)).toContain("busy");
   });
@@ -326,7 +327,7 @@ describe("review fixes", () => {
     const [a] = await room();
     a.send({ t: "chat", text: "one" });
     await settle();
-    await inside(a.table, (t) => {
+    await internals(a.table, (t) => {
       (t as any).chatLimits = new (Object.getPrototypeOf((t as any).chatLimits).constructor)();
     });
     const again = new Player(a.id, a.key);

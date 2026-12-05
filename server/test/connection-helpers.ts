@@ -73,6 +73,15 @@ export async function evict(table: string, extraSkew = 0): Promise<void> {
   await plainDeals(table);
 }
 
+/** Evicts the table and puts its clock back where it was, as a skew (a held clock is not kept). */
+export async function evictKeepingClock(table: string): Promise<void> {
+  const at = await clock(table, (c) => c.now());
+  await evictDurableObject(stubOf(table));
+  await clock(table, (c) => {
+    c.skew = at - Date.now();
+  });
+}
+
 export const seatOf = (table: string, i: number) => snapshot(table, (v) => v.state!.seats[i]);
 export const movesOf = (table: string) => snapshot(table, (v) => v.state!.hand!.moves);
 export const alarmOf = (table: string) => snapshot(table, (v) => v.alarm());
