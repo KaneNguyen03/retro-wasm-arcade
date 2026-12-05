@@ -1443,6 +1443,7 @@ impl TienLen {
                 self.pile.clear();
             }
         }
+        self.track_controls();
         if self.online.is_some() {
             self.online_update(dt, input);
             return;
@@ -2771,6 +2772,36 @@ mod tests {
         assert_eq!(g.status, Status::Running, "the release did not end the hand");
         tap(&mut g, p);
         assert_ne!(g.status, Status::Running, "a fresh tap does");
+    }
+
+    #[test]
+    fn qua_released_in_the_frame_it_turns_on_does_not_pass() {
+        let mut g = beaten_five(true);
+        let p = g.geo().pass.center();
+        hold(&mut g, p, true);
+        while g.pile.last().is_some_and(|x| x.age + 1.0 / 30.0 < FLY) {
+            hold(&mut g, p, false);
+        }
+        assert!(g.busy(), "Qua is grey as the release frame starts");
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        assert!(g.your_turn(), "the card landed in that frame");
+        assert_eq!(g.table.turn, 0, "and the release did not pass");
+    }
+
+    #[test]
+    fn continue_released_in_the_frame_it_turns_on_does_not_end_the_hand() {
+        let mut g = beaten_five(false);
+        g.phase = Phase::Over;
+        g.phase_age = 0.0;
+        g.update(1.0 / 30.0, &Input::default());
+        let c = g.geo().play.center();
+        hold(&mut g, c, true);
+        while g.phase_age + 1.0 / 30.0 <= 0.6 {
+            hold(&mut g, c, false);
+        }
+        g.update(1.0 / 30.0, &Input { pointer: c, ..Input::default() });
+        assert!(g.phase_age > 0.6, "CONTINUE turned on in that frame");
+        assert_eq!(g.status, Status::Running, "and the release did not end the hand");
     }
 
     #[test]

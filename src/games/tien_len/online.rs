@@ -1896,6 +1896,28 @@ mod tests {
     }
 
     #[test]
+    fn a_grey_pass_released_in_the_frame_the_card_lands_sends_nothing() {
+        let (mut g, conn) = online_game();
+        let mine = set("4h 5d 6c");
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 4, 3, mine, Some((set("3s"), 2)))), ""));
+        frames(&mut g, 1);
+        let last = format!("last.seat=3\nlast.move={}\nlast.chop=false\nlast.round=-1\nlast.finished=0\nlast.bot=true\n", set("4s").0);
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 0, mine, Some((set("4s"), 3)))), &last));
+        frames(&mut g, 1);
+        assert!(g.busy() && g.table.turn == 0, "the bot's card is in the air");
+        let p = g.geo().pass.center();
+        let hold = |g: &mut TienLen, pressed| g.update(1.0 / 30.0, &Input { pointer: p, pointer_pressed: pressed, pointer_down: true, ..Input::default() });
+        hold(&mut g, true);
+        while g.pile.last().is_some_and(|x| x.age + 1.0 / 30.0 < FLY) {
+            hold(&mut g, false);
+        }
+        let sent = conn.borrow().sent.len();
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        assert!(g.your_turn(), "the card landed in that frame");
+        assert_eq!(conn.borrow().sent.len(), sent, "and nothing was sent: {:?}", conn.borrow().sent);
+    }
+
+    #[test]
     fn a_held_remove_is_dropped_when_its_player_leaves_and_a_namesake_sits_in_one_batch() {
         let (mut g, conn) = online_game();
         conn.borrow_mut().inbox.push(state(0, "waiting", None, ""));
