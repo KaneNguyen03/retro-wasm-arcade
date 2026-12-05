@@ -48,9 +48,10 @@ Amended 2026-12-05 (PR #51): the stop is kept in each table's state and
 acts at once; deals count D1 rows (25,000 a day) in place of 4,000 hands.
 Amended 2026-12-05 (PR #54): the PoC's tables have lines of their own
 (`TABLE_*` vars, 2,500 and 3,000 storage writes and 1,500 D1 rows), out of
-production's margin. Both deployments fit the account's quotas as long as
-the unmetered rest (the lobbies and the unbilled writes) stays within
-about 7,000.
+production's margin, so both deployments fit the account's quotas.
+Clarified 2026-12-05 (PR #60): the 7,000 left is a margin nothing meters,
+not a limit; both deployments fit the quotas only while the lobbies and the
+unbilled writes stay within it.
 
 ## Consequences
 

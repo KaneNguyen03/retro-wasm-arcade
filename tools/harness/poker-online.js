@@ -1,6 +1,7 @@
 "use strict";
 const path = require("path");
 const wire = require("./lib/wire");
+const { printRecord } = require("./lib/report");
 module.exports = async function runPoker(browser, site, api, opts, Driver) {
   wire.scenario("poker-online");
   const rec = { viewport: "desktop+phone", screen: "online-poker", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
@@ -76,7 +77,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await a.d.frames(4); await shot(a,"chat-bubble");
     const cl=(await probe(b)).chatButtons; await b.d.point(cl.chat_close[0],cl.chat_close[1],1); await b.d.frames(2);
     const acted=new Map();
-    let closest=Infinity;
+    let closest=Infinity,closestAt="";
     const serve=async()=>{
       let pending=false;
       for(const p of [a,b]) {
@@ -88,7 +89,8 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
         const call=v&&v.buttons.Call;
         if(!v||!v.ready||v.ply!==s.hand.ply||!call||!call[2]){await p.d.frames(1);continue;}
         await p.d.point(call[0],call[1],1);acted.set(p,s.hand.ply);
-        closest=Math.min(closest,s.hand.turnLeft-(Date.now()-p.seen[i]));
+        const left=s.hand.turnLeft-(Date.now()-p.seen[i]);
+        if(left<closest){closest=left;closestAt=`${p===a?"desktop":"phone"}, ply ${s.hand.ply}`;}
       }
       return pending;
     };
@@ -102,13 +104,15 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await serve(); await shot(a,"playing"); await serve(); await shot(b,"playing"); await serve();
     {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
      const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
-    for (let guard=0;guard<3000;guard++) {
+    for (const end=Date.now()+360000;Date.now()<end;) {
       const va=await probe(a),vb=await probe(b);
       if(va&&vb&&va.tablePhase==="results"&&vb.tablePhase==="results")break;
       if(!await serve())await new Promise(r=>setTimeout(r,100));
     }
     const ranOut=p=>new Set(p.messages.filter(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&m.last.bot&&m.last.seat===m.you).map(m=>m.hand.ply)).size;
-    rec.notes.push(`${closest<Infinity?`the slowest Call was sent with ${Math.round(closest/1000)} s left on its turn`:"no Call was sent"}; turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
+    rec.notes.push(`${closest<Infinity?`the slowest Call was sent with ${Math.round(closest/1000)} s left on its turn (${closestAt})`:"no Call was sent"}; turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
+    const own=p=>p.messages.some(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&!m.last.bot&&m.last.seat===m.you);
+    check("each page's own Call reached the table",own(a)&&own(b),`turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
     const pa=await probe(a),pb=await probe(b);
     check("both pages reach showdown",pa.tablePhase==="results"&&pb.tablePhase==="results");
     const states=p=>p.messages.filter(m=>m.t==="state");
@@ -179,12 +183,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
   } catch(e) {rec.issues.push({kind:"harness",text:String(e.stack||e)});}
   finally {for(const p of players)await p.context.close().catch(()=>{});}
   rec.seconds=(Date.now()-started)/1000;
+  check("no page errors or harness issues",rec.issues.length===0,rec.issues.map(i=>`${i.kind}: ${String(i.text).split("\n").slice(0,3).join(" ")}`).join(" | "));
   // Passes only when every check ran and passed, and nothing else went wrong
   // (a harness exception or page error is an issue).
   rec.ok=rec.checks.length>=10&&rec.checks.every(c=>c.ok)&&rec.issues.length===0;
-  console.log(`${rec.ok?"PASS":"FAIL"}  desktop+phone / online-poker  (${rec.seconds.toFixed(0)} s)`);
-  for (const n of rec.notes) console.log(`      - ${n}`);
-  for (const c of rec.checks.filter(c=>!c.ok)) console.log(`      x ${c.name}${c.detail?": "+c.detail:""}`);
-  for (const i of rec.issues) console.log(`      x ${i.kind}: ${String(i.text).split("\n").slice(0,3).join(" | ")}`);
+  printRecord(rec);
   return [rec];
 };

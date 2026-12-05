@@ -282,10 +282,12 @@ seat, a long one cut at 250, the host's CHAT OFF and ON, stickers and a
 tomato thrown at the other page's seat, and a muted player's message not
 shown. The Poker table sends one chat line across, then plays a hand to
 showdown. The script calls on whichever page has the turn as soon as that
-page shows it, also between the screenshots and taps it makes during the
-hand, so on a slow machine no turn clock (20 s) runs out and folds a seat.
-Its notes give the turn time the slowest call had left and any turn that ran
-out anyway. The two pages close before the next ones open. Those later pages
+page shows it, also between the screenshots it takes during the hand, so on
+a slow machine a turn clock (20 s) rarely runs out. A seat whose turn runs
+out checks when it can and folds otherwise; the record fails unless each
+page's own Call reached the table. Its notes give the turn time the slowest
+call had left and any turn that ran out. The hand has 6 minutes to reach
+its results. The two pages close before the next ones open. Those later pages
 get 180 s to draw their first frames, instead of 60, and a note gives how
 long each took to load and draw. The record's line and notes are printed
 with the others. Poker's

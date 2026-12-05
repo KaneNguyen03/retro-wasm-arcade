@@ -504,10 +504,12 @@ SETUP beside PLAY AGAIN (`{"t":"setup"}`, sent once), back to that setup.
 
 Each answers `{"table", "ticket", "seat", "waiting", "code", "link", "socket"}`.
 `seat` is -1 and `waiting` a seat number when the hand is already going: you
-take that bot's seat when it ends. Errors: 400 `bad_room`, 404
-`unknown_room`, 409 `table_full`, 429 `rate_limited` or `tables_full`, 503
-`busy` (the table gave up on a call), `no_table` or `no_code` (no table took
-the join, or no room code was free, after a few tries).
+take that bot's seat when it ends. Errors: 400 `bad_room`, `bad_game` or
+`bad_seats`; 403 `removed` (the host removed you); 404 `unknown_room`; 409
+`table_full`, `wrong_game`, `too_many_tables` or `too_many_rooms`; 429
+`rate_limited`, `tables_full` or `daily_hands`; 503 `busy` (the table gave up
+on a call), `no_table` or `no_code` (no table took the join, or no room code
+was free, after a few tries).
 
 The page then opens `GET <socket>?ticket=<ticket>` as a WebSocket. A ticket
 is 32 random characters, works once and for 60 seconds, and is checked by the
