@@ -887,9 +887,11 @@ async function runTable(browser, site, api, opts) {
     // PLAY AGAIN; the sheet waits while the last play lands on the pile.
     const sheets = async () => `desktop ${(probeOf(await a.d.state()) || {}).sheet}, phone ${(probeOf(await b.d.state()) || {}).sheet}`;
     await Promise.all([a.d.frames(15), b.d.frames(15)]);
-    rec.notes.push(`sheet while the last play shows: ${await sheets()}`);
-    await shot(b, "landing", "end of the hand on the phone: the last play lands on the pile, each seat's last play and cards left");
-    await shot(a, "landing", "end of the hand: the last play on the pile with its name, before the settlement");
+    await Promise.all([
+      shot(b, "landing", "end of the hand on the phone: the last play lands on the pile, each seat's last play and cards left"),
+      shot(a, "landing", "end of the hand: the last play on the pile with its name, before the settlement"),
+    ]);
+    rec.notes.push(`sheet once the landing shots were taken: ${await sheets()}`);
     await Promise.all([a.d.frames(70), b.d.frames(70)]);
     rec.notes.push(`sheet at the results: ${await sheets()}`);
     await shot(b, "results", "end of the hand on the phone: every hand face up, the settlement, the session");
