@@ -7,12 +7,14 @@
 use crate::art::{self, hex, mix, tint, Frame};
 use crate::cards_art as deck;
 use crate::common::*;
+use crate::theme;
 use macroquad::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 const INK: Color = hex(0x07061a);
-/// A colour per seat, the player's first.
-pub const SEAT_COLORS: [Color; 6] = [hex(0x2de2c8), hex(0xff9a3c), hex(0xc06bff), hex(0x7dff7a), hex(0xffc475), hex(0xff5aa5)];
+/// A colour per seat, the player's first: the accent, then the robots' muted
+/// hues (ECHO, VOLT, BIT, NOVA, ZIP).
+pub const SEAT_COLORS: [Color; 6] = [theme::ACCENT, theme::SEAT_HUES[0], theme::SEAT_HUES[1], theme::SEAT_HUES[2], theme::SEAT_HUES[3], theme::SEAT_HUES[4]];
 const AMBER: Color = hex(0xffc475);
 
 /// The only sizes table text is rasterised at, in field units: every size
@@ -115,18 +117,15 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
     if let Face::Empty = s.face {
         art::ring(av, r, 2.0, alpha(pal::DIM, 0.5 + 0.2 * (t * 2.0).sin()));
     } else {
-        if s.turn && !deck::classic() && s.timer.is_none() {
-            let pulse = 0.5 + 0.5 * (t * 5.0).sin();
-            art::ring(av, r * 1.38 + pulse * 3.0, 2.5, alpha(col, 0.5 + 0.4 * pulse));
-        }
-        deck::avatar_frame(av, r * 1.15, col, s.turn, t);
+        deck::avatar_frame(av, r * 1.15, col, s.turn && s.timer.is_none(), t);
         match s.face {
-            Face::Bot(style) => robot(av, r, style, t, s.turn),
-            Face::Human { name, here } => human(av, r, col, name, t, s.turn, here),
+            Face::Bot(style) => robot(av, r, style, t),
+            Face::Human { name, here } => human(av, r, col, name, t, here),
             Face::Empty => {}
         }
         if let Some(left) = s.timer {
-            let c = if left < 0.25 { pal::RED } else { col };
+            let p = deck::pal();
+            let c = if left < 0.25 { p.neg } else { p.accent };
             art::ring(av, r * 1.46, 4.0, alpha(INK, 0.6));
             art::WORLD.arc(av.x, av.y, r * 1.46, 4.0, -FRAC_PI_2, -FRAC_PI_2 + left.clamp(0.0, 1.0) * TAU, c);
         }
@@ -136,14 +135,13 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
     }
     let ny = av.y + r * 1.77;
     let size = (17.0 * k).min(17.0 * k * 130.0 / width(s.name, 17.0 * k).max(1.0));
-    let tag_w = s.tag.map_or(0.0, |(tag, _)| width(tag, 11.0 * k) + 12.0);
+    let tag_w = s.tag.map_or(0.0, |(tag, _)| width(tag, 13.0 * k));
     let plate = plate_rect(av.x, ny, width(s.name, size).max(tag_w).max(40.0), s.field_w, k);
     let a = if s.out { 0.5 } else { 1.0 };
     deck::name_plate(plate, s.turn);
-    put(s.name, av.x, ny, size, alpha(tint(col, 0.3), a));
+    put(s.name, av.x, ny, size, alpha(deck::pal().text_hi, a));
     if let Some((tag, c)) = s.tag {
-        art::rrect(Rect::new(av.x - tag_w / 2.0, ny + 5.0 * k, tag_w, 16.0 * k), 8.0 * k, alpha(c, 0.25 * a));
-        put(tag, av.x, ny + 17.0 * k, 11.0 * k, alpha(tint(c, 0.5), a));
+        put(tag, av.x, ny + 18.0 * k, 13.0 * k, alpha(c, a));
     }
     if s.dealer {
         dealer_mark(av + vec2(r * 1.2, -r * 0.8));
@@ -219,12 +217,12 @@ impl Runout {
     }
 }
 
-/// The dealer button: a plain disc with a D.
+/// The dealer button: a cream disc with a D.
 pub fn dealer_mark(c: Vec2) {
-    art::disc(c + vec2(0.0, 1.5), 11.0, alpha(hex(0x000000), 0.5));
-    art::disc(c, 11.0, INK);
-    art::disc(c, 9.5, if deck::classic() { hex(0xf6f4ef) } else { AMBER });
-    put("D", c.x, c.y + 5.0, 13.0, INK);
+    let p = theme::pal(false, false);
+    art::disc(c + vec2(0.0, 1.5), 10.5, alpha(hex(0x000000), 0.3));
+    art::disc(c, 10.0, p.face);
+    put("D", c.x, c.y + 4.5, 12.0, p.black);
 }
 
 /// A bet in front of a seat: a small stack of chips and the amount.
@@ -242,13 +240,10 @@ pub fn chip(c: Vec2, amount: u32, k: f32) {
 }
 
 /// A robot face for a bot seat, `r` about its radius.
-pub fn robot(c: Vec2, r: f32, seat: u8, t: f32, lit: bool) {
+pub fn robot(c: Vec2, r: f32, seat: u8, t: f32) {
     let seat = (seat.max(1) - 1) % 3 + 1;
     let col = SEAT_COLORS[seat as usize];
     let f = Frame::new(c + vec2(0.0, (t * 2.2 + seat as f32).sin() * 1.5), 0.0, r / 30.0);
-    if lit {
-        art::glow(c, r * 2.1, alpha(col, 0.35));
-    }
     let open = 1.0 - 0.85 * ((t * 0.9 + seat as f32 * 1.7).fract() > 0.95) as u8 as f32;
     match seat {
         1 => {
@@ -291,34 +286,12 @@ pub fn robot(c: Vec2, r: f32, seat: u8, t: f32, lit: bool) {
 }
 
 
-pub fn button(r: Rect, label: &str, color: Color, enabled: bool, primary: bool) {
-    let c = if enabled { color } else { mix(color, pal::DIM, 0.7) };
-    let radius = (r.h * 0.4).min(16.0);
-    art::rrect(Rect::new(r.x, r.y + 4.0, r.w, r.h - 2.0), radius, alpha(INK, 0.6));
-    if primary && enabled {
-        art::rrect_v(r, radius, tint(c, 0.2), shade(c, 0.75));
-        art::rect(r.x + radius, r.y + 3.0, r.w - radius * 2.0, 1.5, alpha(pal::WHITE, 0.35));
-    } else {
-        art::rrect(r, radius, alpha(c, if enabled { 0.8 } else { 0.35 }));
-        let inner = Rect::new(r.x + 2.5, r.y + 2.5, r.w - 5.0, r.h - 5.0);
-        art::rrect_v(inner, radius - 2.5, mix(INK, c, 0.18), INK);
-    }
-    let ink = if primary && enabled { INK } else { tint(c, 0.35) };
-    let base = (r.h * 0.38).min(24.0);
-    let size = fit(label, base, r.w - 16.0);
-    text_scaled(label, r.center().x, r.center().y + size * 0.36, size, rest_of(size), alpha(ink, if enabled { 1.0 } else { 0.6 }));
-}
-
-
 /// A player at the table: a rounded visor helmet in the seat's colour with
 /// the first letter of their name, drawn in code like the robots but plainly
 /// a person's seat.
-pub fn human(c: Vec2, r: f32, col: Color, name: &str, t: f32, lit: bool, here: bool) {
+pub fn human(c: Vec2, r: f32, col: Color, name: &str, t: f32, here: bool) {
     let col = if here { col } else { mix(col, pal::DIM, 0.7) };
     let f = Frame::new(c + vec2(0.0, (t * 1.7).sin() * 1.2), 0.0, r / 30.0);
-    if lit {
-        art::glow(c, r * 2.1, alpha(col, 0.35));
-    }
     // Shoulders, head, visor.
     f.half(0.0, 30.0, 26.0, 14.0, true, INK);
     f.half(0.0, 30.0, 24.0, 12.0, true, mix(col, INK, 0.45));

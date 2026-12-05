@@ -300,7 +300,8 @@ In the arcade nothing is wagered; the score is: 1st 300, 2nd 150, 3rd 60,
 4th 0, plus 20 for each round you win and 50 for each chop you make, all
 multiplied by the room's multiplier (see "Rooms" below). Once your place is
 known the bots play the hand to its end in view (FAST runs them five times
-quicker); then every hand left is shown face up at its seat with the
+quicker). The hand's last play stays on the pile, with its player's name,
+for about 1.4 s; then every hand left is shown face up at its seat with the
 settlement in units (places, chops, left-overs, cóng, về 3 bích) and the
 session's totals for the room (reset when you sit in another room), and the
 run ends when you press CONTINUE; 1st is a win, any other place a loss. The
@@ -326,13 +327,12 @@ imagined deals is at most about 2 to 3 ms natively).
 
 ## Tiến lên in the arcade
 
-- **Look:** a dark felt table under a teal neon rail. Card faces are dark
+- **Look (Neon):** the night-violet felt (`table.rs`). Card faces are dark
   glass with the suit in four colours (♠ cyan, ♣ lime, ♦ amber, ♥ pink),
   the rank top left, the suit under it and again bottom right; 3 to 10 have
   one large mark, J a lightning bolt, Q a crescent with a star, K a crown,
   A the mark in an orbit and 2 the mark in two gold rings under a chevron.
-  The back is a violet lattice of teal diamonds round a pink star in a
-  ring. The three bots are robots drawn in code: ECHO (round, dish ears),
+  The back is the one both looks share (below). The three bots are robots drawn in code: ECHO (round, dish ears),
   VOLT (square, bolt antenna, scanning eye), BIT (a cube with one eye). No
   image files; nothing copies a commercial deck or card app.
 - **Rooms:** every hand starts with the room picker (`src/card_lobby.rs`):
@@ -501,23 +501,37 @@ scores 0.
   pip layouts for 2 to 10, a large centre suit on aces; J, Q and K are our
   own design (a framed cream panel, a crown, an arched tiara or a plumed
   cap at both ends, the letter between two suit marks). Red and black, or
-  the 4-colour deck (diamonds blue, clubs green). The back is a brass
-  lattice and medallion, deep red on the green felt and navy on the red.
-  The table is green or deep red felt in a wood rim; seats have a brass
-  frame and a name plate. A classic table never runs the glow pass; it
-  stands on the hub's one background (`theme::BG`), with no room colour
-  round it.
-- **Neon**: the first dark glass cards and the night table.
-- **Settings**: Cards (Classic, Neon), Table (Green, Red), 4-colour deck;
-  stored as `cards.neon`, `cards.red_felt`, `cards.four`. Test runs can pin
-  them with `?cards=1`, `?felt=1`, `?four=1`.
+  the 4-colour deck (diamonds blue, clubs green).
+- **The back** (both looks, every felt): a field of small diamonds framed
+  in the face's colour, and in the middle our four-point spark in a ring,
+  gold on classic cards and the accent on neon ones.
+- **The table** (`src/table.rs`, both games, offline and online): a felt
+  with rounded corners (in portrait the far corners round, the near ones
+  tight), lit from a little above its middle, a quiet 6-unit bumper round
+  its edge and a soft three-layer shadow; one mesh per size and colour,
+  built once and kept. Felts: Xanh lá (green, default), Xanh biển (blue)
+  and, in the Neon look, Tím đêm (night violet). Seats sit in a quiet
+  porthole ringed in their own muted hue, names on a plain plate; whose
+  turn it is gets the accent ring. A card table never runs the glow pass in
+  the Classic look; it stands on the hub's one background (`theme::BG`).
+- **Buttons** (`src/kit.rs`): one style at every card table and entry
+  screen: the main action on the accent with a lip under it, everything
+  else quiet, a step that gives something up with its label in the warning
+  colour. They fire on release over the button they went down on and sink
+  a little while held.
+- **Neon**: the first dark glass cards on the night-violet felt.
+- **Settings**: Cards (Classic, Neon), Felt (Green, Blue), 4-colour deck,
+  flip my cards at once; stored as `cards.neon`, `cards.red_felt` (1: blue;
+  the key keeps the name of the felt it replaced), `cards.four`,
+  `cards.flip2` (0 never set and 1 on, 2 off). Test runs can pin them with
+  `?cards=1`, `?felt=1`, `?four=1`, `?flip=0`.
 - **Feel**: picked cards glide up with a bright edge; in Tiến lên the cards
   in no legal play dim on your turn; Poker cards turn over as they come;
   stars on a win. Reduced motion snaps flights, flips and lifts.
 - **Arranging the hand** (Tiến lên): hold or drag a card to move it; SORT
   cycles suit, combinations and rank. The order lives only in the client;
   online the move still sends just the chosen cards.
-- Browser screens: `tien_len-classic`, `tien_len-four` (red felt) and
+- Browser screens: `tien_len-classic`, `tien_len-four` (blue felt) and
   `tien_len-neon`, the same for `poker`, at every size; `settings-cards`.
 
 ## Screenshots

@@ -155,9 +155,9 @@ strings! {
     CardStyle => "Cards", "Lá bài";
     CardsClassic => "Classic", "Cổ điển";
     CardsNeon => "Neon", "Neon";
-    TableFelt => "Table", "Mặt bàn";
-    FeltGreen => "Green", "Xanh";
-    FeltRed => "Red", "Đỏ";
+    TableFelt => "Felt", "Màu bàn";
+    FeltGreen => "Green", "Xanh lá";
+    FeltBlue => "Blue", "Xanh biển";
     FourColour => "4-colour deck", "Bài 4 màu";
     ClassicOnly => "With classic cards", "Khi dùng bài cổ điển";
 

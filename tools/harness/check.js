@@ -580,7 +580,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   // Card looks: the same deterministic hands in each style, all four sizes.
   // This goes through the actual game draw calls (also used online).
   for (const id of ["tien_len", "poker"].filter(id => wanted.some(g => g.id === id))) {
-    for (const [style, optsCard] of [["classic", {cards:0,four:0,felt:0}], ["four", {cards:0,four:1,felt:1}], ["neon", {cards:1,four:0,felt:0}]]) {
+    for (const [style, optsCard] of [["classic", {cards:0,four:0,felt:0,flip:0}], ["four", {cards:0,four:1,felt:1}], ["neon", {cards:1,four:0,felt:0}]]) {
       await record(`${id}-${style}`, async ({check, shot}) => {
         await d.open(baseUrl, query({game:id, ...optsCard}));
         // Poker's first tap is its practice row itself: it must start the

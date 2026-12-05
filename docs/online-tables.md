@@ -470,8 +470,9 @@ aborted ones too) carries `n` (the hand's number) and `plies` (its moves),
 so a page tells a new result from the one it shows. The play that ends a
 hand is never in a "playing" state (the hand ends in the same step): a page
 that saw the move before it lands it on the pile from the results' `last`,
-and the settlement sheet waits until it has landed; any other page shows it
-on the pile at rest. Every page shows each seat's cards left face up, or
+and the settlement sheet waits until it has landed and been on the pile for
+1.4 s; any other page shows it on the pile at rest and waits the same 1.4 s.
+Every page shows each seat's cards left face up, or
 the play it went out with (gold glow for the winner, its medal beside it),
 and the breakdown on a sheet; a seat emptied during the results (its
 player left or was removed) keeps its cards face up under its name until
