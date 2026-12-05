@@ -630,8 +630,8 @@ field) on the page.
   kind of whitespace becomes one space; letters the game's fonts draw
   (ASCII, Latin-1 and every Vietnamese letter: `NAME_LETTERS`), digits,
   ASCII punctuation and `· • … –`; curly quotes and dashes become ASCII; the
-  35 chat emoji (`CHAT_EMOJI` in `crates/proto`: 🙂 😂 👍 ❤ 🔥 ...) travel as
-  themselves. Any other emoji (Unicode counts © ® ™ among them), flag or
+  35 chat emoji and the card suits (`CHAT_EMOJI` in `crates/proto`: 🙂 😂 👍
+  ❤ 🔥 ... and ♠ ♥ ♦ ♣ ♤ ♡ ♢ ♧) travel as themselves. Any other emoji (Unicode counts © ® ™ among them), flag or
   keycap refuses the whole message (`emoji_unsupported`); variation
   selectors, skin tones, joiners and tags are dropped, so 👍🏽 arrives as 👍
   and the two parts of a joined emoji (❤️‍🔥) arrive as two emoji (❤🔥).
@@ -645,8 +645,10 @@ field) on the page.
   (tones and marks removed, đ as d, 0 1 3 4 5 7 @ $ ! read as o i e a s t a
   s i) and *exact* (tones kept, for Vietnamese words that are harmless
   without them: lồn/lớn, cặc/các, buồi/buổi). Separators inside a word
-  (`f.u.c.k`, `đ-m`) and emoji anywhere (`đ😀m`) are ignored, and an emoji
-  is never starred; a whole run of single letters (`f u c k`,
+  (`f.u.c.k`, `đ-m`) are ignored. A line with emoji is read twice, once
+  without its emoji (`đ😀m` is `đm`) and once with each emoji as a space
+  (`đm😀a` is `đm` and `a`), and what either reading blocks is starred; an
+  emoji is never starred; a whole run of single letters (`f u c k`,
   `d m`; but not part of one: `t d m`, `a d m i n` pass) is read as one
   word, repeated letters match whole words (`fuuuck`, `dmmm`), and some
   parts are found inside longer words after runs of three or more letters
@@ -700,9 +702,10 @@ field) on the page.
   the keyboard, `interactive-widget=resizes-content`); on a phone a tap on
   it brings up the keyboard. What is typed is sent as NFC and cleaned by
   the server only (emoji are kept or refused, never mapped). The fonts
-  cannot draw emoji, so until they are drawn the client shows each of the
-  35 as a short text stand-in (`xD`, `(y)`, `<3`, `(fire)`), spaced from
-  its neighbours. Each message also shows for 4.5 s as a bubble at the
+  cannot draw emoji, so until they are drawn the client shows each as a
+  short text stand-in (`xD`, `(y)`, `<3`, `(fire)`, `(spade)`), spaced from
+  its neighbours; one message takes at most 8 rows of the panel, cut with
+  `…`. Each message also shows for 4.5 s as a bubble at the
   sender's seat (not at one's own: the panel shows it); seats along the
   top edge get theirs underneath.
 - **Font:** the Vietnamese fallback (Chakra Petch subset) already holds

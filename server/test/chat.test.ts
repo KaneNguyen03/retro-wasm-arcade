@@ -25,6 +25,7 @@ const KEPT: [string, string][] = [
   ["\u{1F389}\u{1F525}", "\u{1F389}\u{1F525}"],
   ["xxxxxx\u{1F602}", "xxxxxx\u{1F602}"],
   ["a\uD83D", "a"],
+  ["A\u{2660}\u{FE0F} K\u{2666} \u{2663}\u{2665}\u{2664}\u{2661}\u{2662}\u{2667} đẹp", "A\u{2660} K\u{2666} \u{2663}\u{2665}\u{2664}\u{2661}\u{2662}\u{2667} đẹp"],
 ];
 const MASKED: [string, string][] = [
   ["đm\u{1F600}", "**\u{1F600}"],
@@ -38,6 +39,11 @@ const MASKED: [string, string][] = [
   ["d \u{1F44D} m", "* \u{1F44D} *"],
   ["đm \u{1F600}", "** \u{1F600}"],
   ["\u{1F600} m thua rồi", "\u{1F600} m thua rồi"],
+  ["đm\u{1F600}a", "**\u{1F600}a"],
+  ["vl\u{1F602}hay", "**\u{1F602}hay"],
+  ["đéo\u{1F602}chơi nữa", "***\u{1F602}chơi nữa"],
+  ["cunt\u{1F44E}lol", "****\u{1F44E}lol"],
+  ["hay\u{1F602}quá", "hay\u{1F602}quá"],
 ];
 
 describe("cleaning", () => {
@@ -178,8 +184,13 @@ describe("chat at a table", () => {
     const faces = "\u{1F602}\u{1F44D}\u{2764}".repeat(83) + "\u{1F602}";
     a.send({ t: "chat", text: faces });
     await settle();
+    await skew(a.table, 3_000);
+    const nfd = "Tiến lên miền Nam ".repeat(13).trim().normalize("NFD");
+    expect([chatLength(nfd) > 250, chatLength(nfd.normalize("NFC")) <= 250]).toEqual([true, true]);
+    a.send({ t: "chat", text: nfd });
+    await settle();
     expect(refusals(a)).toEqual(["too_long", "too_long", "empty"]);
-    expect(chats(b).map((m) => m.text)).toEqual([letters(249) + "\u{1F600}", faces]);
+    expect(chats(b).map((m) => m.text)).toEqual([letters(249) + "\u{1F600}", faces, nfd.normalize("NFC")]);
     expect(chatLength(chats(b)[1].text)).toBe(250);
   });
 
@@ -188,8 +199,11 @@ describe("chat at a table", () => {
     for (const text of UNKNOWN.slice(0, 4)) a.send({ t: "chat", text });
     a.send({ t: "chat", text: "\u{1F602}" });
     await settle();
+    await skew(a.table, 3_000);
+    a.send({ t: "chat", text: "A\u{2660} K\u{2666} đẹp" });
+    await settle();
     expect(a.inbox.filter((m) => m.t === "refused").map((m) => [m.reason, m.for])).toEqual(Array(4).fill(["emoji_unsupported", "chat"]));
-    expect(chats(b).map((m) => m.text)).toEqual(["\u{1F602}"]);
+    expect(chats(b).map((m) => m.text)).toEqual(["\u{1F602}", "A\u{2660} K\u{2666} đẹp"]);
   });
 
   it("a second socket for the same seat does not get a second allowance", async () => {
