@@ -18,7 +18,7 @@ code review:
 - coins, the coin ledger, stakes and wagers, card tables that play for coins;
 - the client side of these: `web/arcade_net.js`, `src/online.rs`, `src/points.rs`;
 - dependencies (`Cargo.toml`, any `package.json`), the `Jenkinsfile`,
-  `scripts/deploy*.sh`, `.gitleaks.toml`, `deny.toml`.
+  `.github/workflows/`, `scripts/deploy*.sh`, `.gitleaks.toml`, `deny.toml`.
 
 "Independent" means someone other than the author: another agent session
 started for the review alone, or a person. The reviewer posts the report on
@@ -28,8 +28,10 @@ with a follow-up issue, which the report names.
 
 ## The automated half
 
-`scripts/check.sh` runs `scripts/security.sh` as its `security` step, and
-Jenkins runs that step (stage `Security`) before anything is deployed:
+`scripts/check.sh` runs `scripts/security.sh` as its `security` step. The
+pull request check on GitHub Actions runs it on every pull request (no
+secrets there; `docs/build-and-deploy.md`), and Jenkins runs that step
+(stage `Security`) before anything is deployed:
 
 | Check | Tool | Fails on |
 | --- | --- | --- |

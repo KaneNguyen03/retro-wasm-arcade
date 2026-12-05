@@ -169,6 +169,50 @@ and Direct Upload does not use the 500 builds per month that Git-connected
 projects get. The site has no Pages Functions, so the
 Workers request quota does not apply.
 
+### Pull request check on GitHub Actions
+
+`.github/workflows/check.yml` runs the full `scripts/check.sh` (lint,
+security, test, server, build, browser, online; no step skipped) on every
+pull request to `main`: when it is opened, reopened, marked ready for review
+and on each push to it. It can also be started by hand on any branch
+(Actions > PR check > Run workflow, or `gh workflow run check.yml --ref
+<branch>`). A newer push to the same pull request cancels the run still going.
+It is a check only: it uses no secrets, its token may only read the
+repository, it runs for `pull_request` (never `pull_request_target`, so code
+from a fork reaches nothing), and it never deploys, publishes, comments or
+pushes. Jenkins stays the build and the only deploy of `main`.
+
+The runner is a fresh GitHub-hosted Ubuntu 24.04 (x86-64). The workflow
+installs, before the check:
+
+| Tool | Version | Where the version comes from |
+| --- | --- | --- |
+| Rust, clippy, `wasm32-unknown-unknown` | stable | rustup, as on Jenkins; the repository pins no toolchain |
+| Node.js | 26.13.1 | `NODE_VERSION` in the workflow; the projects need 20 or newer |
+| Trunk | 0.22.2 | `TRUNK_VERSION` and its SHA-256 in the workflow, from the release's `.sha256` file |
+| cargo-deny, gitleaks | 0.22.2, 8.30.1 | `scripts/install-security-tools.sh` (checksum-verified) |
+| Playwright and its Chromium | 1.65.1 | `tools/harness/package-lock.json`, then `npx playwright install --with-deps chromium` |
+| Binaryen | version_123 | `scripts/wasm-opt.sh` fetches it during the build |
+
+Actions are pinned to a commit with the version in a comment; to move one,
+change the commit and the comment together. The cargo registry and `target/`
+are cached by the hash of `Cargo.lock` and the Rust version, and npm's
+download cache by the two `package-lock.json` files; `npm ci` and cargo still
+run every time, so a cache only saves downloads and compiling. A pull
+request's cache is its own; a run started by hand on `main` writes a cache
+every pull request can start from.
+
+The run's result shows on the pull request (check `PR check / check`). Its
+report, `harness-out/` (the contact sheets with every screenshot, the online
+report in `online/`, `results.json`), is uploaded as the artifact
+`harness-out`, kept 7 days, also when the check fails:
+
+```sh
+gh run list --workflow check.yml --branch <branch>     # find the run
+gh run download <run-id> -n harness-out -D harness-out  # then open harness-out/index.html
+gh run view <run-id> --log-failed                       # the failing step's log
+```
+
 ### CI/CD with Jenkins
 
 The `Jenkinsfile` checks the toolchain, then runs the steps of
@@ -283,6 +327,7 @@ empty `dist/.nojekyll` file if you publish from a branch.
 Cargo.toml
 Trunk.toml
 Jenkinsfile              CI: lint, security, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
+.github/workflows/check.yml  the pull request check: scripts/check.sh on GitHub Actions, no secrets, no deploy
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker)
 scripts/deploy-api-poc.sh  deploy the online tables' PoC server (--env poc; docs/online-tables.md)

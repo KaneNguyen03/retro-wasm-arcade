@@ -247,6 +247,14 @@ reviews:
         Verify live and Deploy API run on main only. Flag a check stage that runs its own commands instead of
         scripts/check.sh --only <step>, any set -x near a secret, and any new paid service.
 
+    - path: ".github/workflows/**"
+      instructions: |
+        The pull request check on GitHub Actions (ADR 0005, docs/build-and-deploy.md): scripts/check.sh with no
+        step skipped, no secrets. Flag pull_request_target or workflow_run triggers, any permission beyond
+        contents: read, any secrets.* or credential, ${{ github.event.* }} or other untrusted text inside a run:
+        script (pass it through env:), an action not pinned to a full commit SHA, a download not pinned by version
+        and checksum, a --skip-* or --skip-missing flag, and anything that deploys, publishes, comments or pushes.
+
     - path: "evals/golden/cases/**"
       instructions: |
         Each case's bug.patch puts a bug back on purpose: do not report the bug it introduces. Check only that

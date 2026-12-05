@@ -1,0 +1,94 @@
+name: PR check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      NODE_VERSION: "26.13.1"
+      TRUNK_VERSION: "0.22.2"
+      TRUNK_SHA256: 26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            tools/harness/package-lock.json
+
+      - name: Rust
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+          cargo clippy --version
+          echo "version=$(rustc --version | cut -d' ' -f2)" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-
+
+      - name: Trunk
+        run: |
+          work="$(mktemp -d)"
+          curl -fsSL --retry 3 -o "$work/trunk.tgz" \
+            "https://github.com/trunk-rs/trunk/releases/download/v$TRUNK_VERSION/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$TRUNK_SHA256  $work/trunk.tgz" | sha256sum -c -
+          tar -xzf "$work/trunk.tgz" -C "$work" trunk
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 "$work/trunk" "$HOME/.local/bin/trunk"
+          rm -rf "$work"
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+          "$HOME/.local/bin/trunk" --version
+
+      - name: Security tools
+        run: scripts/install-security-tools.sh
+
+      - name: Chromium
+        run: |
+          npm ci --prefix tools/harness --no-audit --no-fund
+          cd tools/harness && npx playwright install --with-deps chromium
+
+      - name: scripts/check.sh
+        run: scripts/check.sh
+
+      - name: Upload harness-out
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: harness-out
+          path: harness-out/
+          retention-days: 7
+          if-no-files-found: warn
+          overwrite: true
