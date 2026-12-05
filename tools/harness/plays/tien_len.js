@@ -134,6 +134,11 @@ async function extra({ d, viewport, check, shot, open }) {
   await d.frames(20);
   p = probe(await d.state());
   check("the hand is played to its end and revealed (1st, three cóng)", p && p.phase === "over" && p.place === 1 && p.cong === 3, p ? `phase ${p.phase}, place ${p.place}, cóng ${p.cong}` : "no probe");
+  check("the hand's last play is on the pile before the results", p && p.sheet === 0, p ? `sheet ${p.sheet}` : "no probe");
+  await shot("last-play", "the hand's last play on the pile with its name, before the results");
+  await d.frames(60);
+  p = probe(await d.state());
+  check("then the results come up over it", p && p.sheet === 1, p ? `sheet ${p.sheet}` : "no probe");
   await shot("reveal", "end of the hand: every hand face up, places, chops, left-overs, cóng (offline, units)");
   const st = await d.state();
   check("the run waits on the reveal until CONTINUE", st.status === "running", st.status);

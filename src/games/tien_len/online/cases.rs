@@ -1,4 +1,4 @@
-use super::tests::{end_of_hand, frames, online_game, pile_cards, set, state, tap};
+use super::tests::{end_of_hand, frames, online_game, pile_cards, set, sheet, state, tap};
 use super::*;
 use crate::tables::fake::FakeConn;
 use std::cell::RefCell;
@@ -170,8 +170,8 @@ fn tl_f_02_this_page_goes_out_and_sees_its_own_last_play_once() {
 fn tl_f_03_online_end_cards_and_medals_are_clear_of_the_sheet() {
     for portrait in [false, true] {
         let (mut g, _conn, _) = two_seat_end(portrait);
-        frames(&mut g, 60);
-        assert!(g.online.as_ref().unwrap().sheet_k() > 0.99);
+        frames(&mut g, 75);
+        assert!(sheet(&g) > 0.99);
         crate::games::tien_len::cases::assert_end_clear(&g, &format!("two seats, portrait={portrait}"));
 
         let (mut g, conn) = online_game();
@@ -183,13 +183,17 @@ fn tl_f_03_online_end_cards_and_medals_are_clear_of_the_sheet() {
 }
 
 #[test]
-#[ignore = "bug B-TF-6: the settlement sheet covers the pile (and so the last play and its tag) in both orientations; moving it needs a layout decision"]
-fn tl_f_03_online_the_last_play_on_the_pile_is_clear_of_the_sheet() {
+fn tl_f_03_online_the_last_play_is_seen_on_the_pile_before_the_sheet() {
     for portrait in [false, true] {
         let (mut g, _conn, _) = two_seat_end(portrait);
-        frames(&mut g, 60);
-        let (_, r) = g.pile_rect().expect("the last play is up and labelled");
-        assert!(!r.overlaps(&g.sheet_rect()), "portrait={portrait}");
+        frames(&mut g, 12);
+        assert_eq!((g.pile.last().unwrap().seat, pile_cards(&g).last().unwrap().clone()), (0, vec![card("2h")]));
+        assert!(g.last_tagged(), "portrait={portrait}: at rest, with its name");
+        assert_eq!(sheet(&g), 0.0, "portrait={portrait}");
+        frames(&mut g, 36);
+        assert_eq!(sheet(&g), 0.0, "portrait={portrait}: still in view at 1.6 s");
+        frames(&mut g, 24);
+        assert!(sheet(&g) > 0.99, "portrait={portrait}: the sheet is up at 2.4 s");
     }
 }
 
@@ -617,6 +621,34 @@ fn tl_f_m5_the_home_banner_and_played_for_you() {
         push(&mut g, &conn, state(0, "playing", Some((1, 6, 1, set("3c 4c"), Some((set("9d"), 0)))), &last_move(0, Some(set("9d")), -1, 0, bot)), 1);
         assert_eq!(g.note.map(|n| n.0), note, "bot={bot}");
     }
+}
+
+#[test]
+fn tl_f_m5_another_seat_s_auto_finish_that_ends_the_hand_shows_home() {
+    let (mut g, conn) = online_game();
+    push(&mut g, &conn, state(2, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), ""), 2);
+    assert_eq!(g.banner, None);
+    push(&mut g, &conn, state(2, "results", None, &end_of_hand(1, 31, "last.auto=true\n")), 2);
+    assert_eq!(g.banner.map(|b| b.0), Some(Banner::Home(1)));
+}
+
+#[test]
+fn a_play_made_while_a_won_round_slides_away_stays_on_the_pile() {
+    let won = |g: &mut TienLen, conn: &Fake| {
+        push(g, conn, state(2, "playing", Some((1, 29, 0, set("4h 5d"), Some((set("Qs"), 3)))), ""), 30);
+        push(g, conn, state(2, "playing", Some((1, 30, 3, set("4h 5d"), None)), &last_move(0, None, 3, 0, false)), 24);
+    };
+    let (mut g, conn) = online_game();
+    won(&mut g, &conn);
+    push(&mut g, &conn, state(2, "results", None, &end_of_hand(1, 31, "")), 30);
+    assert_eq!(pile_cards(&g), vec![vec![card("Kh")]]);
+    assert_eq!(g.pile.last().unwrap().seat, 1);
+    assert!(g.last_tagged());
+
+    let (mut g, conn) = online_game();
+    won(&mut g, &conn);
+    push(&mut g, &conn, state(2, "playing", Some((1, 31, 0, set("4h 5d"), Some((set("Kh"), 3)))), &last_move(3, Some(set("Kh")), -1, 1, false)), 30);
+    assert_eq!(pile_cards(&g), vec![vec![card("Kh")]], "mid-hand");
 }
 
 #[test]

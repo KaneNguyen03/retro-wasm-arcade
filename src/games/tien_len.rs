@@ -92,6 +92,7 @@ const THINK_PASS: f32 = 0.4;
 const THINK: f32 = 0.62;
 /// The pile sliding to the winner of a round.
 const SWEEP: f32 = 0.55;
+const LAST_LOOK: f32 = 1.4;
 /// Imagined deals a Hard bot plays per update (one is up to 21 bot choices).
 const HARD_STEP: usize = 2;
 
@@ -1232,7 +1233,7 @@ impl TienLen {
         }
         let left = self.table.hands[seat as usize];
         if !left.is_empty() {
-            return (seat != 0).then_some((left, false));
+            return (seat != 0).then_some((left, self.table.instant.is_some_and(|(w, _)| w == seat)));
         }
         let out = self.out_with[seat as usize];
         (!out.is_empty() && self.table.place(seat).is_some()).then_some((out, true))
@@ -1457,7 +1458,7 @@ impl TienLen {
         match self.phase {
             Phase::Over => {
                 // The reveal stays until the player goes on.
-                if self.phase_age > 0.6 && (input.action_pressed || self.taps.tapped(self.geo().play)) {
+                if self.sheet_age(self.phase_age) > 0.6 && (input.action_pressed || self.taps.tapped(self.geo().play)) {
                     self.finish_run();
                 }
             }
@@ -1535,7 +1536,7 @@ impl TienLen {
             return Vec::new();
         }
         if self.phase == Phase::Over && self.online.is_none() {
-            return vec![(g.play, tr(S::TlContinue), Kind::Primary, self.phase_age > 0.6)];
+            return vec![(g.play, tr(S::TlContinue), Kind::Primary, self.sheet_age(self.phase_age) > 0.6)];
         }
         let (mine, leading) = (self.your_turn(), self.table.trick.is_none());
         let hint = if self.player_out() && self.online.is_none() {
@@ -1701,6 +1702,14 @@ impl TienLen {
         }
     }
 
+    fn sheet_age(&self, age: f32) -> f32 {
+        self.pile.last().map_or(age, |p| age.min(p.age - FLY - LAST_LOOK))
+    }
+
+    fn sheet_k(&self, age: f32) -> f32 {
+        ease_out((self.sheet_age(age) / 0.5).clamp(0.0, 1.0))
+    }
+
     /// The end of the hand, offline: every hand face up (drawn at the
     /// seats) and the settlement in units, with the session's totals.
     fn draw_reveal(&self) {
@@ -1708,7 +1717,7 @@ impl TienLen {
             return;
         }
         let Some((rows, foot)) = &self.reveal else { return };
-        let k = ease_out((self.phase_age / 0.5).min(1.0));
+        let k = self.sheet_k(self.phase_age);
         let won = self.table.place(0) == Some(1);
         let heads = [tr(S::TlPlaces), tr(S::TlChopsCol), tr(S::TlLeftovers)];
         card_ui::draw_sheet(self.sheet_rect(), tr(if won { S::TlYouWon } else { S::TlRanking }), if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot.as_deref(), k);
@@ -1817,8 +1826,8 @@ impl ArcadeGame for TienLen {
             let p = if self.portrait { vec2(g.size.x / 2.0, 700.0) } else { vec2(390.0, 420.0) };
             draw_medal(p, 30.0 * drop_in((self.phase_age / 0.4).min(1.0)), place, t);
         }
-        self.draw_reveal();
         self.draw_banner();
+        self.draw_reveal();
         self.fx.draw();
         self.fx.draw_popups(26.0);
         self.fx.draw_flash(g.size);
@@ -1984,13 +1993,14 @@ impl ArcadeGame for TienLen {
         let cong = self.table.cong.iter().filter(|&&c| c).count();
         let _ = write!(
             out,
-            "],\"room\":{},\"place\":{},\"glow\":{glow},\"out\":{},\"fast\":{},\"cong\":{cong},\"tally\":{},\"legal_sel\":{}}}",
+            "],\"room\":{},\"place\":{},\"glow\":{glow},\"out\":{},\"fast\":{},\"cong\":{cong},\"tally\":{},\"legal_sel\":{},\"sheet\":{:.2}}}",
             self.room,
             self.table.place(0).unwrap_or(0),
             self.player_out(),
             self.fast,
             self.tally_hands,
-            !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok()
+            !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(),
+            if self.phase == Phase::Over { self.sheet_k(self.phase_age) } else { 0.0 }
         );
     }
 }
@@ -2515,11 +2525,30 @@ mod tests {
         assert_eq!(g.tally_hands, 1);
         assert_eq!(g.tally.iter().sum::<i32>(), 0);
         assert_eq!(g.tally[0], g.table.breakdown().unwrap().total(0));
-        for _ in 0..30 {
+        for _ in 0..((FLY + LAST_LOOK + 0.6) * 30.0) as usize + 2 {
             g.update(1.0 / 30.0, &Input::default());
         }
         g.update(1.0 / 30.0, &Input { action_pressed: true, ..Input::default() });
         assert_eq!(g.status, Status::Won);
+    }
+
+    #[test]
+    fn a_bot_that_wins_at_the_deal_ends_with_its_hand_lit_and_the_first_medal() {
+        let dragon = "3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks As 2h";
+        for portrait in [false, true] {
+            let mut g = rigged(["3c", dragon, "4c", "5c"], None, Rules::PRACTICE);
+            g.layout(portrait);
+            assert_eq!(g.table.instant.map(|w| w.0), Some(1));
+            for _ in 0..600 {
+                if g.phase == Phase::Over {
+                    break;
+                }
+                g.update(1.0 / 30.0, &Input::default());
+            }
+            assert_eq!(g.phase, Phase::Over);
+            assert_eq!(g.end_cards(1), Some((set(dragon), true)), "portrait={portrait}");
+            super::cases::assert_end_clear(&g, &format!("instant win, portrait={portrait}"));
+        }
     }
 
     #[test]
