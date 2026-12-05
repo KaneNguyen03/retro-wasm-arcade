@@ -734,6 +734,7 @@ impl TienLen {
             self.online_receive();
         }
         self.taps.guard(self.press_context());
+        self.track_controls();
         let portrait = self.portrait;
         let l = lay(portrait);
         let Some(o) = self.online.as_mut() else { return };
@@ -1915,6 +1916,23 @@ mod tests {
         g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
         assert!(g.your_turn(), "the card landed in that frame");
         assert_eq!(conn.borrow().sent.len(), sent, "and nothing was sent: {:?}", conn.borrow().sent);
+    }
+
+    #[test]
+    fn a_grey_pass_released_as_a_refusal_frees_the_turn_sends_nothing() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 4, 0, set("4h 5d 6c"), Some((set("3s"), 2)))), ""));
+        frames(&mut g, 10);
+        assert!(g.your_turn());
+        let p = g.geo().pass.center();
+        tap(&mut g, p);
+        let sent = conn.borrow().sent.len();
+        assert!(sent > 0 && !g.your_turn(), "the pass is sent and Qua waits for the table");
+        g.update(1.0 / 30.0, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        conn.borrow_mut().inbox.push("t=refused\nreason=busy\n".to_string());
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        assert!(g.your_turn(), "the refusal gave the turn back in that frame");
+        assert_eq!(conn.borrow().sent.len(), sent, "and the release sent nothing: {:?}", conn.borrow().sent);
     }
 
     #[test]
