@@ -204,8 +204,9 @@ A coordinating agent, the owner's project bot, runs each change through these st
    AI security review ([process](docs/security.md)). Critical and high findings block
    the merge.
 4. GitHub Actions runs the full `scripts/check.sh` on the pull request, browser and
-   online checks included. The coordinating agent reads its result, looks at the
-   screenshots in the harness report it uploads, and then merges to `main` itself, under the owner's standing process, without waiting for
+   online checks included. The coordinating agent reads the result of the run for the
+   pull request's current head commit, looks at the screenshots in the harness report
+   that run uploads, and then merges to `main` itself, under the owner's standing process, without waiting for
    the owner.
 5. The owner and a small group of friends play-test the live site and report bugs.
 

@@ -177,10 +177,13 @@ pull request to `main`: when it is opened, reopened, marked ready for review
 and on each push to it. It can also be started by hand on any branch
 (Actions > PR check > Run workflow, or `gh workflow run check.yml --ref
 <branch>`). A newer push to the same pull request cancels the run still going.
-It is a check only: it uses no secrets, its token may only read the
-repository, it runs for `pull_request` (never `pull_request_target`, so code
-from a fork reaches nothing), and it never deploys, publishes, comments or
-pushes. Jenkins stays the build and the only deploy of `main`.
+It checks GitHub's merge of the pull request into `main` as `main` was at
+that push. It is a check only: it uses no secrets, its token may only read
+the repository, it runs for `pull_request` (never `pull_request_target`),
+and it never deploys, publishes, comments or pushes. Code in a pull request,
+a fork's included, can read the public repository and the caches of `main`,
+and write only its run's artifact and its own pull request's caches.
+Jenkins stays the build and the only deploy of `main`.
 
 The runner is a fresh GitHub-hosted Ubuntu 24.04 (x86-64). The workflow
 installs, before the check:
@@ -202,16 +205,24 @@ run every time, so a cache only saves downloads and compiling. A pull
 request's cache is its own; a run started by hand on `main` writes a cache
 every pull request can start from.
 
-The run's result shows on the pull request (check `PR check / check`). Its
-report, `harness-out/` (the contact sheets with every screenshot, the online
-report in `online/`, `results.json`), is uploaded as the artifact
-`harness-out`, kept 7 days, also when the check fails:
+The run's result shows on the pull request (check `PR check / check`).
+Only a run for the pull request's current head commit, started by
+`pull_request`, says anything about it: one for an earlier push, or one
+started by hand, does not. Its report, `harness-out/` (the contact sheets
+with every screenshot, the online report in `online/`, `results.json`), is
+uploaded as the artifact `harness-out` of that same run, kept 7 days, also
+when the check fails:
 
 ```sh
-gh run list --workflow check.yml --branch <branch>     # find the run
-gh run download <run-id> -n harness-out -D harness-out  # then open harness-out/index.html
-gh run view <run-id> --log-failed                       # the failing step's log
+head=$(gh pr view <number> --json headRefOid -q .headRefOid)
+gh run list --workflow check.yml --event pull_request --commit "$head"   # the run for that commit
+gh run download <run-id> -n harness-out -D harness-out                   # its report
+gh run view <run-id> --log-failed                                        # the failing step's log
 ```
+
+The report is written by the pull request's own code. For a pull request
+from someone outside the project, look at the PNG files and
+`results.json` rather than opening `index.html` in a browser with scripts on.
 
 ### CI/CD with Jenkins
 

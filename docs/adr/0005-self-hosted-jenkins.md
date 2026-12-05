@@ -42,9 +42,11 @@ pull request, and its load made the browser step flaky (issue #47).
   each pull request to `main` (and by hand, `workflow_dispatch`), and
   uploads `harness-out/` as the artifact `harness-out` for 7 days.
 - No secrets: the workflow uses none, its token may only read the
-  repository, it runs on `pull_request` (never `pull_request_target`), so a
-  pull request from a fork reaches nothing, and it does not deploy, publish,
-  comment or push. Actions are pinned to a commit; downloaded tools are
-  pinned by version and SHA-256.
+  repository, and it runs on `pull_request` (never `pull_request_target`).
+  Code in a pull request, a fork's included, can read the public repository
+  and the caches of `main` (written only by a run started by hand there),
+  and write only its own run's artifact and its own pull request's caches;
+  the workflow does not deploy, publish, comment or push. Actions are pinned
+  to a commit; downloaded tools are pinned by version and SHA-256.
 - Jenkins is unchanged: it builds `main`, is the gate there and the only
   deploy path. The workflow does not run on pushes to `main`.
