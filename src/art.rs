@@ -7,13 +7,19 @@
 
 use crate::common::view_scale;
 use macroquad::prelude::*;
+use std::cell::Cell;
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
 /// Segments in a full circle at the largest size.
-const SEG: usize = 24;
-/// Points on each corner of a rounded rectangle.
-const CORNER: usize = SEG / 4;
+const SEG: usize = 96;
+const SEG_PLAIN: usize = 24;
+const CORNER_MAX: usize = 16;
+const CORNER_PLAIN: usize = SEG_PLAIN / 4;
+
+thread_local! {
+    static SMOOTH: Cell<bool> = const { Cell::new(false) };
+}
 
 const fn fan_indices() -> [u16; SEG * 3] {
     let mut out = [0u16; SEG * 3];
@@ -55,15 +61,31 @@ fn unit() -> &'static [Vec2; SEG + 1] {
     })
 }
 
-/// Directions of a quarter turn, from +x to +y.
-fn quarter() -> &'static [Vec2; CORNER] {
-    static QUARTER: OnceLock<[Vec2; CORNER]> = OnceLock::new();
-    QUARTER.get_or_init(|| {
-        std::array::from_fn(|i| {
-            let a = i as f32 / (CORNER - 1) as f32 * TAU / 4.0;
-            vec2(a.cos(), a.sin())
-        })
-    })
+fn circle_step(px: f32, dpr: f32, smooth: bool) -> usize {
+    let plain = SEG / SEG_PLAIN;
+    if px < 3.0 {
+        plain * 4
+    } else if px < 9.0 {
+        plain * 2
+    } else if !smooth {
+        plain
+    } else {
+        let want = 4 * corner_points(px, dpr, true);
+        [96, 48, 32, 24].into_iter().rev().find(|&n| n >= want).map_or(1, |n| SEG / n)
+    }
+}
+
+fn corner_points(px: f32, dpr: f32, smooth: bool) -> usize {
+    if smooth {
+        ((px * dpr / 3.0).ceil() as usize).clamp(CORNER_PLAIN, CORNER_MAX)
+    } else {
+        CORNER_PLAIN
+    }
+}
+
+/// Emits triangles in the current coordinates: a mesh built once and kept.
+pub fn mesh(vertices: &[Vertex], indices: &[u16]) {
+    emit(vertices, indices);
 }
 
 fn vert(p: Vec2, c: Color) -> Vertex {
@@ -202,20 +224,29 @@ impl Frame {
         }
     }
 
+    /// Card screens draw round shapes with more segments the larger they
+    /// are on screen; everything else keeps 24 at most.
+    pub fn smooth(on: bool) {
+        SMOOTH.with(|s| s.set(on));
+    }
+
     fn scale(&self) -> f32 {
         (self.ax.length() + self.ay.length()) * 0.5
     }
 
+    fn px(&self, r: f32) -> f32 {
+        r * self.scale() * view_scale()
+    }
+
+    fn smooth_now() -> (bool, f32) {
+        let on = SMOOTH.with(|s| s.get());
+        (on, if on { screen_dpi_scale() } else { 1.0 })
+    }
+
     /// Step through the unit-circle table, coarser for small shapes.
     fn step_for(&self, r: f32) -> usize {
-        let px = r * self.scale() * view_scale();
-        if px < 3.0 {
-            4
-        } else if px < 9.0 {
-            2
-        } else {
-            1
-        }
+        let (on, dpr) = Self::smooth_now();
+        circle_step(self.px(r), dpr, on)
     }
 
     fn fan(&self, x: f32, y: f32, rx: f32, ry: f32, inner: Color, outer: Color) {
@@ -325,31 +356,30 @@ impl Frame {
             vec2(x + w - r, y + r),
         ];
         let at = |local: Vec2| vert(self.p(local.x, local.y), mix(top, bottom, (local.y - y) / h.max(0.001)));
-        let mut vs = [at(vec2(x + w / 2.0, y + h / 2.0)); SEG + 2];
+        let (on, dpr) = Self::smooth_now();
+        let n = corner_points(self.px(r), dpr, on);
+        let mut vs = [at(vec2(x + w / 2.0, y + h / 2.0)); CORNER_MAX * 4 + 2];
         for (q, centre) in centres.iter().enumerate() {
-            for (k, d) in quarter().iter().enumerate() {
-                let mut d = *d;
-                for _ in 0..q {
-                    d = vec2(-d.y, d.x);
-                }
-                vs[1 + q * CORNER + k] = at(*centre + d * r);
+            for k in 0..n {
+                let (s, c) = ((q as f32 + k as f32 / (n - 1) as f32) * TAU / 4.0).sin_cos();
+                vs[1 + q * n + k] = at(*centre + vec2(c, s) * r);
             }
         }
-        vs[SEG + 1] = vs[1];
-        emit(&vs, &FAN);
+        vs[n * 4 + 1] = vs[1];
+        emit(&vs[..n * 4 + 2], &FAN[..n * 4 * 3]);
     }
 
     pub fn rrect(&self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Color) {
         self.rrect_v(x, y, w, h, r, c, c);
     }
 
-    /// A convex polygon of up to `SEG + 1` points.
+    /// A convex polygon of up to 25 points.
     pub fn poly(&self, pts: &[(f32, f32)], c: Color) {
-        let n = pts.len().min(SEG + 1);
+        let n = pts.len().min(SEG_PLAIN + 1);
         if n < 3 {
             return;
         }
-        let mut vs = [vert(self.o, c); SEG + 2];
+        let mut vs = [vert(self.o, c); SEG_PLAIN + 2];
         for (v, p) in vs.iter_mut().zip(&pts[..n]) {
             *v = vert(self.p(p.0, p.1), c);
         }
@@ -357,13 +387,13 @@ impl Frame {
     }
 
     /// A shape that is star-convex about `(cx, cy)`: lumps and blobs of up
-    /// to `SEG` points.
+    /// to 24 points.
     pub fn blob(&self, cx: f32, cy: f32, pts: &[(f32, f32)], c: Color) {
-        let n = pts.len().min(SEG);
+        let n = pts.len().min(SEG_PLAIN);
         if n < 3 {
             return;
         }
-        let mut vs = [vert(self.p(cx, cy), c); SEG + 2];
+        let mut vs = [vert(self.p(cx, cy), c); SEG_PLAIN + 2];
         for (v, p) in vs[1..].iter_mut().zip(&pts[..n]) {
             *v = vert(self.p(p.0, p.1), c);
         }
@@ -374,9 +404,9 @@ impl Frame {
     /// A star with `points` tips (at most 12); `rot` in radians.
     #[allow(clippy::too_many_arguments)]
     pub fn star(&self, x: f32, y: f32, outer: f32, inner: f32, points: usize, rot: f32, c: Color) {
-        let n = points.clamp(2, SEG / 2) * 2;
+        let n = points.clamp(2, SEG_PLAIN / 2) * 2;
         let centre = self.p(x, y);
-        let mut vs = [vert(centre, c); SEG + 2];
+        let mut vs = [vert(centre, c); SEG_PLAIN + 2];
         for i in 0..=n {
             let (s, co) = (rot + i as f32 / n as f32 * TAU).sin_cos();
             let r = if i % 2 == 0 { outer } else { inner };
@@ -453,4 +483,26 @@ pub fn frame_lines(r: Rect, thickness: f32, c: Color) {
     rect(r.x, r.bottom() - thickness, r.w, thickness, c);
     rect(r.x, r.y + thickness, thickness, r.h - thickness * 2.0, c);
     rect(r.right() - thickness, r.y + thickness, thickness, r.h - thickness * 2.0, c);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_smooth_screens_draw_more_segments() {
+        for i in 0..400 {
+            let px = i as f32 * 0.75;
+            for dpr in [1.0, 2.0, 3.5] {
+                let old = if px < 3.0 { 6 } else if px < 9.0 { 12 } else { 24 };
+                assert_eq!(SEG / circle_step(px, dpr, false), old, "{px} px");
+                assert_eq!(corner_points(px, dpr, false), 6);
+                assert!(SEG / circle_step(px, dpr, true) >= old);
+                assert!((6..=CORNER_MAX).contains(&corner_points(px, dpr, true)));
+            }
+        }
+        assert_eq!(SEG / circle_step(150.0, 2.0, true), 96);
+        assert_eq!(corner_points(96.0, 2.0, true), CORNER_MAX);
+        assert_eq!(SEG % SEG_PLAIN, 0);
+    }
 }

@@ -51,6 +51,12 @@ pub struct Palette {
 pub const BG: Color = hex(0x121628);
 /// 1 dp decorative hairlines.
 pub const LINE: Color = hex(0x343b5a);
+/// The one accent: act here, selected, your turn.
+pub const ACCENT: Color = hex(0x4ec5d4);
+/// Pot and stack amounts, 1st place.
+pub const GOLD: Color = hex(0xeeb24d);
+/// The 1 dp outer edge of the table's bumper.
+pub const BUMPER_EDGE: Color = hex(0x0c0e1a);
 
 const CLASSIC_GREEN: Palette = Palette {
     bg: BG,
@@ -62,13 +68,13 @@ const CLASSIC_GREEN: Palette = Palette {
     text_mid: hex(0xa9afc8),
     text_low: hex(0x8189a6),
     text_off: hex(0x727a96),
-    accent: hex(0x4ec5d4),
+    accent: ACCENT,
     accent_ink: hex(0x06242a),
     accent_press: hex(0x3aaaba),
     accent_lip: hex(0x2a8796),
     accent_soft: hex(0x21364b),
     accent_deep: hex(0x1f7e8c),
-    gold: hex(0xeeb24d),
+    gold: GOLD,
     gold_ink: hex(0x2a1d05),
     gold_soft: hex(0x3c3739),
     pos: hex(0x6cd39c),

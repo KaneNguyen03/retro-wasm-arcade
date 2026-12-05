@@ -6,6 +6,8 @@ use crate::{
     card_lobby as lobby,
     common::*,
     i18n::{tr, S},
+    kit::{self, Kind, Press},
+    table,
     tables::{self, Conn, Fields, Join, JsConn},
 };
 use cards::{
@@ -16,10 +18,10 @@ use cards::{
 use macroquad::prelude::*;
 use std::fmt::Write;
 
-const TEAL: Color = hex(0x45e0ce);
+const TEAL: Color = crate::theme::ACCENT;
 const INK: Color = hex(0x071526);
 const PANEL: Color = hex(0x14243e);
-const AMBER: Color = hex(0xffc475);
+const AMBER: Color = crate::theme::GOLD;
 const PORT: Vec2 = Vec2::new(420.0, 760.0);
 const LAND: Vec2 = Vec2::new(940.0, 520.0);
 const NAMES: [&str; 6] = ["", "ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
@@ -153,8 +155,7 @@ pub struct Poker {
     raise: u32,
     score: u32,
     status: Status,
-    armed: Option<Action>,
-    pointer_was_down: bool,
+    taps: Press,
     fx: Fx,
     run: u64,
     seed: u64,
@@ -254,8 +255,7 @@ impl Poker {
             raise: 40,
             score: 0,
             status: Status::Running,
-            armed: None,
-            pointer_was_down: false,
+            taps: Press::default(),
             fx: Fx::default(),
             run: 0,
             seed: 0,
@@ -672,7 +672,7 @@ impl Poker {
         let dealt = self.clock - self.hole_at >= self.deal_time();
         let (c, w) = self.hole();
         let area = Rect::new(c.x - w - 4.0, c.y - w * 0.75, 2.0 * w + 8.0, w * 1.5);
-        if input.pointer_pressed && dealt && self.peek < 1.0 && area.contains(input.pointer) {
+        if input.pointer_pressed && dealt && self.peek < 1.0 && !deck::settings().auto_flip && area.contains(input.pointer) {
             self.peek_drag = Some((input.pointer, self.peek));
         }
         if let Some((from, k0)) = self.peek_drag {
@@ -988,7 +988,7 @@ impl Poker {
         } else {
             // The share of the pot the call is: the odds a call needs.
             let pot = self.view.as_ref().map_or(0, |v| v.pot);
-            (tr(S::PkFold).to_string(), format!("{} {call} · {}%", tr(S::PkCall), call * 100 / (pot + call).max(1)))
+            (tr(S::PkFold).to_string(), call_label(call, pot))
         };
         add(Action::Fold, Rect::new(16.0, bottom, w, 64.0), fold, self.ready() || ahead);
         add(Action::Call, Rect::new(24.0 + w, bottom, w, 64.0), call_label, self.ready() || ahead);
@@ -1000,7 +1000,7 @@ impl Poker {
             if can_raise && self.view.as_ref().is_some_and(|v| self.raise >= v.max_raise) {
                 tr(S::PkAllIn).trim_end_matches('!').to_uppercase()
             } else if can_raise {
-                format!("{} {}", tr(S::PkRaise), self.raise)
+                raise_label(self.raise)
             } else if capped {
                 tr(S::PkCapReached).into()
             } else {
@@ -1221,6 +1221,18 @@ fn setup_hint_y(portrait: bool) -> f32 {
     }
 }
 
+fn call_label(call: u32, pot: u32) -> String {
+    format!("{w} {call} · {}%\n{w} {call}\n{call}", call * 100 / (pot + call).max(1), w = tr(S::PkCall))
+}
+
+fn raise_label(raise: u32) -> String {
+    let word = tr(S::PkRaise).split(' ').next().unwrap_or_default();
+    format!("{} {raise}\n{word} {raise}\n{raise}", tr(S::PkRaise))
+}
+
+const FELT_PORT: Rect = Rect::new(8.0, 72.0, PORT.x - 16.0, 512.0);
+const FELT_LAND: Rect = Rect::new(60.0, 60.0, 820.0, 352.0);
+
 /// The felt: centre and radii, per orientation.
 fn table_oval(portrait: bool) -> (Vec2, f32, f32) {
     if portrait {
@@ -1289,8 +1301,8 @@ impl Poker {
             // Before a hand: a bot and its level.
             let level = self.net.as_ref().and_then(|n| n.levels.get(seat)).filter(|&&l| l >= 0).map(|&l| format!("{} · {}", tr(S::TlBotTag), tables::level_name(l as u8)));
             let tag = match v {
-                Some(_) if delta.is_some_and(|d| d != 0) => Some((stack.as_str(), if delta > Some(0) { TEAL } else { pal::RED })),
-                Some(_) if folded => Some((tr(S::PkFolded), pal::DIM)),
+                Some(_) if delta.is_some_and(|d| d != 0) => Some((stack.as_str(), if delta > Some(0) { deck::pal().pos } else { deck::pal().neg })),
+                Some(_) if folded => Some((tr(S::PkFolded), deck::pal().text_mid)),
                 Some(_) => Some((stack.as_str(), AMBER)),
                 None if level.is_some() => Some((level.as_deref().unwrap_or(""), AMBER)),
                 None if marks.0 => Some((tr(S::TlHostTag), AMBER)),
@@ -1645,127 +1657,10 @@ impl ArcadeGame for Poker {
         }
     }
     fn update(&mut self, dt: f32, input: &Input) {
-        let shown = self.screen;
-        self.clock += dt;
-        self.fx.update(dt);
-        self.leave_armed = (self.leave_armed - dt).max(0.0);
-        if self.asked.is_none() {
-            self.receive(dt);
-        }
-        let landed = |age: f32| ((age - DEAL_FLY) / DEAL_GAP).floor() as i32;
-        let age = self.clock - self.hole_at;
-        self.watch_cards();
-        if self.screen == Screen::Table && age < self.deal_time() && landed(age) > landed(age - dt) {
-            crate::sound::play_card(crate::sound::Sfx::CardDeal, 0.8);
-        }
-        if !self.net.as_ref().is_some_and(|n| n.chat.modal()) {
-            self.peek_input(input);
-        }
-        self.pace_runout();
-        self.finish();
-        if self.ready() {
-            match self.pre.take() {
-                Some((Action::Fold, _)) => self.act(if self.view.as_ref().is_some_and(|v| v.to_call > 0) { Move::Fold } else { Move::Check }),
-                Some(_) => self.click(Action::Call),
-                None => {}
-            }
-        }
-        if let Some(n) = self.net.as_ref().filter(|_| self.ready()) {
-            if n.turn_left > 0.0 && n.turn_left < 5.0 && !self.warned {
-                self.warned = true;
-                crate::sound::play_with(crate::sound::Sfx::Hit, 0.5, 1.6);
-            }
-        } else {
-            self.warned = false;
-        }
-        if self.status != Status::Running {
-            return;
-        }
-        let cx = (self.screen == Screen::Table).then(|| self.chat_ctx());
-        if let (Some(cx), Some(n)) = (cx, self.net.as_mut()) {
-            let Net { chat, conn, .. } = n;
-            if chat.update(dt, input, &cx, &mut |json| conn.send(json)) {
-                self.armed = None;
-                self.pointer_was_down = input.pointer_down;
-                return;
-            }
-        }
-        if self.screen == Screen::Online {
-            let age = self.clock - self.online_at;
-            let answer = match (&self.asked, &self.net) {
-                (Some(a), Some(n)) => a.answer(n.conn.as_ref(), age),
-                _ => None,
-            };
-            if answer == Some(tables::Answer::Joined) || answer == Some(tables::Answer::Cancelled) {
-                self.asked = None;
-            }
-            let idle = self.net.as_ref().is_some_and(|n| tables::came_to_nothing(n.conn.as_ref(), age));
-            if answer == Some(tables::Answer::Cancelled) || (self.asked.is_none() && idle) {
-                self.net = None;
-                self.screen = Screen::Rooms;
-            }
-        }
-        if self.screen != shown {
-            self.armed = None;
-            self.pointer_was_down = input.pointer_down;
-            return;
-        }
-        let buttons = self.buttons();
-        if input.pointer_pressed {
-            self.armed = buttons
-                .iter()
-                .find(|b| b.enabled && b.rect.contains(input.pointer))
-                .map(|b| b.action);
-        }
-        if !input.pointer_down && self.pointer_was_down {
-            if let Some(a) = self.armed.take() {
-                if buttons
-                    .iter()
-                    .any(|b| b.action == a && b.enabled && b.rect.contains(input.pointer))
-                {
-                    self.click(a);
-                }
-            }
-        }
-        self.pointer_was_down = input.pointer_down;
-        if input.action_pressed {
-            match self.screen {
-                Screen::Rooms => self.click(Action::Easy),
-                Screen::Table => self.click(Action::Call),
-                _ => {}
-            }
-        }
-        if self.net.is_none()
-            && self
-                .table
-                .as_ref()
-                .is_some_and(|t| !t.is_over() && t.turn != 0)
-        {
-            self.delay += dt;
-            let t = self.table.as_ref().unwrap();
-            let seed = self.seed ^ self.moves.wrapping_mul(0x9e3779b97f4a7c15);
-            if self.search.is_none() {
-                self.search = Some(Search::new(t.view(t.turn), t.turn, seed));
-            }
-            let mv = if self.level == Level::Easy {
-                Some(cards::poker_bot::choose(
-                    t.view(t.turn),
-                    t.turn,
-                    Level::Easy,
-                    seed,
-                ))
-            } else {
-                self.search.as_mut().unwrap().step(2)
-            };
-            if self.delay > 0.48 {
-                if let Some(mv) = mv {
-                    let t = self.table.as_mut().unwrap();
-                    t.apply(t.turn, mv).expect("legal bot");
-                    self.moves += 1;
-                    self.sync();
-                }
-            }
-        }
+        self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
+        self.advance(dt, input);
+        self.taps.guard(self.press_context());
+        self.track_buttons();
     }
     fn draw(&self) {
         crate::sound::hush_music();
@@ -1777,10 +1672,7 @@ impl ArcadeGame for Poker {
         if self.screen != Screen::Table {
             return self.draw_entry();
         }
-        if deck::classic() {
-            let (c, rx, ry) = table_oval(self.portrait);
-            deck::table(None, c, rx, ry, self.clock);
-        }
+        table::felt(if self.portrait { FELT_PORT } else { FELT_LAND }, self.portrait, deck::pal());
         self.draw_table(sz);
         if let Some(n) = &self.net {
             let status = match n.conn.status() {
@@ -1794,17 +1686,11 @@ impl ArcadeGame for Poker {
             }
         }
         for b in self.buttons() {
-            table_ui::button(
-                b.rect,
-                &b.label,
-                if b.action == Action::Fold {
-                    AMBER
-                } else {
-                    TEAL
-                },
-                b.enabled,
-                b.action == Action::Call && self.pre.is_none() || self.pre.is_some_and(|p| p.0 == b.action),
-            );
+            let (kind, queued) = self.look(b.action);
+            if queued && b.enabled {
+                kit::armed(b.rect, kit::field_k());
+            }
+            kit::button(b.rect, &b.label, kind, b.enabled, self.taps.depth(b.rect), kit::field_k());
         }
         self.fx.draw();
         self.fx.draw_flash(sz);
@@ -1820,11 +1706,8 @@ impl ArcadeGame for Poker {
     }
     fn preview(&self, t: f32, w: f32) {
         TEXT_SCALE.with(|s| s.set(1.0));
-        if deck::classic() {
-            deck::table(Some(vec2(w, 200.0)), vec2(w / 2.0, 96.0), w * 0.45, 78.0, t);
-        } else {
-            art::vgrad(0.0, 0.0, w, 200.0, INK, PANEL);
-        }
+        art::rect(0.0, 0.0, w, 200.0, crate::theme::BG);
+        table::felt(Rect::new(w * 0.05, 18.0, w * 0.9, 156.0), false, deck::pal());
         for (i, c) in [Card(44), Card(29), Card(10)].iter().enumerate() {
             deck::face(
                 vec2(
@@ -1871,6 +1754,10 @@ impl ArcadeGame for Poker {
 
     fn glow(&self) -> bool {
         deck::glow()
+    }
+
+    fn interrupted(&mut self) {
+        self.taps.cancel();
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
@@ -1947,6 +1834,140 @@ impl ArcadeGame for Poker {
 }
 
 impl Poker {
+    fn press_context(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let online = self.net.as_ref().map(|n| (n.n, n.ply, &n.names, &n.levels));
+        (self.screen as u8, self.portrait, self.hand_no, online, self.ready(), self.view.as_ref().map(|v| (v.turn, v.over))).hash(&mut h);
+        h.finish()
+    }
+
+    fn track_buttons(&mut self) {
+        let buttons = self.buttons();
+        self.taps.track(|p| buttons.iter().any(|b| b.enabled && b.rect.contains(p)));
+    }
+
+    fn look(&self, a: Action) -> (Kind, bool) {
+        let queued = self.pre.is_some_and(|p| p.0 == a);
+        let kind = match a {
+            Action::Fold | Action::Leave | Action::SeatOff(_) => Kind::Danger,
+            Action::Call if self.pre.is_none() => Kind::Primary,
+            _ if queued => Kind::Primary,
+            _ => Kind::Secondary,
+        };
+        (kind, queued)
+    }
+
+    fn advance(&mut self, dt: f32, input: &Input) {
+        let shown = self.screen;
+        self.clock += dt;
+        self.fx.update(dt);
+        self.leave_armed = (self.leave_armed - dt).max(0.0);
+        if self.asked.is_none() {
+            self.receive(dt);
+        }
+        let landed = |age: f32| ((age - DEAL_FLY) / DEAL_GAP).floor() as i32;
+        let age = self.clock - self.hole_at;
+        self.watch_cards();
+        if self.screen == Screen::Table && age < self.deal_time() && landed(age) > landed(age - dt) {
+            crate::sound::play_card(crate::sound::Sfx::CardDeal, 0.8);
+        }
+        if !self.net.as_ref().is_some_and(|n| n.chat.modal()) {
+            self.peek_input(input);
+        }
+        self.pace_runout();
+        self.finish();
+        if self.ready() {
+            match self.pre.take() {
+                Some((Action::Fold, _)) => self.act(if self.view.as_ref().is_some_and(|v| v.to_call > 0) { Move::Fold } else { Move::Check }),
+                Some(_) => self.click(Action::Call),
+                None => {}
+            }
+        }
+        if let Some(n) = self.net.as_ref().filter(|_| self.ready()) {
+            if n.turn_left > 0.0 && n.turn_left < 5.0 && !self.warned {
+                self.warned = true;
+                crate::sound::play_with(crate::sound::Sfx::Hit, 0.5, 1.6);
+            }
+        } else {
+            self.warned = false;
+        }
+        if self.status != Status::Running {
+            return;
+        }
+        let cx = (self.screen == Screen::Table).then(|| self.chat_ctx());
+        if let (Some(cx), Some(n)) = (cx, self.net.as_mut()) {
+            let Net { chat, conn, .. } = n;
+            if chat.update(dt, input, &cx, &mut |json| conn.send(json)) {
+                self.taps.cancel();
+                return;
+            }
+        }
+        if self.screen == Screen::Online {
+            let age = self.clock - self.online_at;
+            let answer = match (&self.asked, &self.net) {
+                (Some(a), Some(n)) => a.answer(n.conn.as_ref(), age),
+                _ => None,
+            };
+            if answer == Some(tables::Answer::Joined) || answer == Some(tables::Answer::Cancelled) {
+                self.asked = None;
+            }
+            let idle = self.net.as_ref().is_some_and(|n| tables::came_to_nothing(n.conn.as_ref(), age));
+            if answer == Some(tables::Answer::Cancelled) || (self.asked.is_none() && idle) {
+                self.net = None;
+                self.screen = Screen::Rooms;
+            }
+        }
+        if self.screen != shown {
+            self.taps.cancel();
+            return;
+        }
+        self.taps.guard(self.press_context());
+        self.track_buttons();
+        if let Some(b) = self.buttons().into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
+            self.click(b.action);
+        }
+        if input.action_pressed {
+            match self.screen {
+                Screen::Rooms => self.click(Action::Easy),
+                Screen::Table => self.click(Action::Call),
+                _ => {}
+            }
+        }
+        if self.net.is_none()
+            && self
+                .table
+                .as_ref()
+                .is_some_and(|t| !t.is_over() && t.turn != 0)
+        {
+            self.delay += dt;
+            let t = self.table.as_ref().unwrap();
+            let seed = self.seed ^ self.moves.wrapping_mul(0x9e3779b97f4a7c15);
+            if self.search.is_none() {
+                self.search = Some(Search::new(t.view(t.turn), t.turn, seed));
+            }
+            let mv = if self.level == Level::Easy {
+                Some(cards::poker_bot::choose(
+                    t.view(t.turn),
+                    t.turn,
+                    Level::Easy,
+                    seed,
+                ))
+            } else {
+                self.search.as_mut().unwrap().step(2)
+            };
+            if self.delay > 0.48 {
+                if let Some(mv) = mv {
+                    let t = self.table.as_mut().unwrap();
+                    t.apply(t.turn, mv).expect("legal bot");
+                    self.moves += 1;
+                    self.sync();
+                }
+            }
+        }
+
+    }
+
     fn picker(&self) -> lobby::Picker {
         lobby::Picker::new(self.size(), self.unit_px.get(), self.portrait, lobby::Kind::Actions, 2)
     }
@@ -1956,7 +1977,7 @@ impl Poker {
         let online = JsConn.available();
         p.header(pal, "Poker", tr(S::LbPkLine));
         if self.screen == Screen::Rooms {
-            p.friends(pal, online);
+            p.friends(pal, online, &self.taps);
             p.action(pal, 0, tr(S::LbPkPractice), tr(S::LbPkPracticeLine), true, true);
             p.action(pal, 1, tr(S::LbQuick), tr(if online { S::LbQuickLine } else { S::LbOffline }), online, false);
             return;
@@ -1969,7 +1990,7 @@ impl Poker {
             Some((tables::Status::Reconnecting, _)) => (tr(S::TlReconnecting), false),
             _ => (tr(S::TlConnecting), false),
         };
-        p.waiting(pal, text, warn, tr(S::LbBack));
+        p.waiting(pal, text, warn, tr(S::LbBack), &self.taps);
     }
 }
 
@@ -2115,6 +2136,7 @@ mod tests {
 
     #[test]
     fn hole_cards_squeeze_open_with_a_drag_and_stay_open() {
+        deck::set(deck::Settings { auto_flip: false, ..deck::settings() });
         let mut g = Poker::new();
         g.layout(true);
         g.click(Action::Easy);
@@ -2135,6 +2157,7 @@ mod tests {
     fn an_open_chat_keeps_the_taps_from_the_hole_cards() {
         use crate::tables::fake::FakeConn;
         use std::{cell::RefCell, rc::Rc};
+        deck::set(deck::Settings { auto_flip: false, ..deck::settings() });
         let mut g = Poker::new();
         g.layout(true);
         g.click(Action::Easy);
@@ -2191,6 +2214,97 @@ mod tests {
         }
         assert!(g.raise <= g.view.as_ref().unwrap().max_raise);
     }
+    #[test]
+    fn a_queued_check_fold_held_into_the_turn_does_nothing() {
+        let mut g = Poker::new();
+        g.layout(true);
+        g.click(Action::Easy);
+        for _ in 0..3000 {
+            if g.view.as_ref().is_some_and(|v| !v.over) && !g.ready() && g.clock - g.hole_at > g.deal_time() {
+                break;
+            }
+            if g.ready() {
+                g.click(Action::Call);
+            }
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        let b = g.buttons().into_iter().find(|b| b.action == Action::Fold).expect("check/fold");
+        assert!(!g.ready() && b.enabled, "Xem/Bỏ is offered ahead of the turn");
+        let at = b.rect.center();
+        let hold = |pressed| Input { pointer: at, pointer_pressed: pressed, pointer_down: true, ..Default::default() };
+        g.update(1.0 / 30.0, &hold(true));
+        for _ in 0..3000 {
+            if g.ready() {
+                break;
+            }
+            g.update(1.0 / 30.0, &hold(false));
+        }
+        assert!(g.ready(), "the player's turn came");
+        let moves = g.moves;
+        g.update(1.0 / 30.0, &Input { pointer: at, ..Default::default() });
+        assert_eq!((g.moves, g.pre), (moves, None), "the release neither folds nor queues");
+    }
+
+    #[test]
+    fn a_queued_check_fold_looks_chosen_and_keeps_its_warning_label() {
+        let mut g = Poker::new();
+        assert_eq!((g.look(Action::Fold), g.look(Action::Call)), ((Kind::Danger, false), (Kind::Primary, false)));
+        g.pre = Some((Action::Fold, 0));
+        assert_eq!((g.look(Action::Fold), g.look(Action::Call)), ((Kind::Danger, true), (Kind::Secondary, false)));
+        g.pre = Some((Action::Call, 20));
+        assert_eq!(g.look(Action::Call), (Kind::Primary, true));
+    }
+
+    #[test]
+    fn bet_labels_keep_their_amount_on_the_smallest_phone() {
+        let em = |s: &str, size: f32| s.chars().count() as f32 * size * 0.7;
+        let mut g = Poker::new();
+        let size = g.layout(true);
+        let field = crate::hud::Layout::new(320.0, 568.0, crate::ui::Insets::default(), false).field_with(size, false);
+        let k = (size.x / field.w).max(1.0);
+        let w = (size.x - 48.0) / 3.0;
+        for amount in [20, 980, 10_000] {
+            for label in [call_label(amount, 70), raise_label(amount)] {
+                let shown = kit::pick(&label, w - 12.0 * k, kit::FLOOR * k, em);
+                assert!(shown.contains(&amount.to_string()), "{label:?} shows {shown:?}");
+                assert!(em(shown, kit::FLOOR * k) <= w - 12.0 * k, "{shown:?} fits at {} dp", kit::FLOOR);
+            }
+        }
+    }
+
+    #[test]
+    fn a_press_held_on_a_grey_button_until_the_turn_comes_does_nothing() {
+        let mut g = Poker::new();
+        g.layout(true);
+        g.click(Action::Easy);
+        for _ in 0..3000 {
+            if g.view.as_ref().is_some_and(|v| !v.over) && !g.ready() && g.clock - g.hole_at > g.deal_time() {
+                break;
+            }
+            if g.ready() {
+                g.click(Action::Call);
+            }
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        assert!(!g.ready(), "a bot's turn");
+        let b = g.buttons().into_iter().find(|b| b.action == Action::Raise).expect("raise");
+        assert!(!b.enabled);
+        let at = b.rect.center();
+        let hold = |pressed| Input { pointer: at, pointer_pressed: pressed, pointer_down: true, ..Default::default() };
+        g.update(1.0 / 30.0, &hold(true));
+        for _ in 0..3000 {
+            if g.ready() {
+                break;
+            }
+            g.update(1.0 / 30.0, &hold(false));
+        }
+        assert!(g.ready(), "the player's turn came");
+        let moves = g.moves;
+        g.update(1.0 / 30.0, &Input { pointer: at, ..Default::default() });
+        assert_eq!(g.moves, moves, "the release made no move");
+        assert!(g.ready());
+    }
+
     #[test]
     fn hands_finish_and_score_with_both_endings() {
         let mut won = false;

@@ -1086,7 +1086,7 @@ impl Lobby {
         // These are presentation settings only, used by every card draw.
         for (icon, name, names, targets, on, enabled) in [
             (Icon::Cards, S::CardStyle, [S::CardsClassic, S::CardsNeon], ["cards_classic", "cards_neon"], cards.neon, true),
-            (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltRed], ["felt_green", "felt_red"], cards.red_felt, !cards.neon),
+            (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltBlue], ["felt_green", "felt_red"], cards.red_felt, !cards.neon),
         ] {
             let r = Rect::new(left, y, right - left, row_h - 6.0);
             let c = if enabled { pal::CYAN } else { pal::DIM };
