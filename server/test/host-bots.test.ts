@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, Hand, PASS, RULES } from "../src/tables/rules";
+import { internals, seeds, snapshot } from "./seams";
 import { advance, coins, inside, Msg, plainDeals, Player, playOut, privateRoom, refusal as send, settle, skew } from "./tables-helpers";
 
 /** The seat kinds of a state, in order. */
@@ -435,12 +436,10 @@ describe("auto-pass (Tiến lên)", () => {
     const players = await privateRoom(1);
     const [host] = players;
     for (const i of [2, 3]) expect(await setSeat(host, i, -1)).toBeNull();
-    await inside(host.table, (t) => {
-      t.makeSeed = () => seed;
-    });
+    await seeds(host.table, () => seed);
     host.send({ t: "start" });
     await settle(60);
-    expect(await inside(host.table, (t) => ({ seed: t.state!.hand!.seed, starter: t.state!.hand!.starter, seated: t.state!.hand!.seated, rules: t.state!.hand!.rules }))).toEqual({ seed: String(seed), starter: -1, seated: 0b0011, rules: RULES.defaults });
+    expect(await snapshot(host.table, ({ state }) => ({ seed: state!.hand!.seed, starter: state!.hand!.starter, seated: state!.hand!.seated, rules: state!.hand!.rules }))).toEqual({ seed: String(seed), starter: -1, seated: 0b0011, rules: RULES.defaults });
     for (const [i, p] of players.entries()) expect((await p.latest()).you).toBe(i);
     for (const [i, move] of moves) {
       await skew(host.table, 1_000);
@@ -468,7 +467,7 @@ describe("auto-pass (Tiến lên)", () => {
     expect(after.hand.history.at(-1)).toEqual([seat, PASS]);
     expect(after.last).toEqual({ seat, move: PASS, chop: false, round: 1 - seat, finished: 0, bot: false });
     expect(after.seats[seat].away).toBe(false);
-    expect(await inside(mover.table, (t) => t.state!.seats[seat].timeouts)).toBe(0);
+    expect(await snapshot(mover.table, ({ state }) => state!.seats[seat].timeouts)).toBe(0);
     expect(await send(mover, { t: "pass", ply })).toBe("stale");
     expect((await mover.latest()).hand.ply).toBe(ply + 1);
   });
@@ -477,7 +476,7 @@ describe("auto-pass (Tiến lên)", () => {
     const { players, seat } = await facingPair(1);
     const mover = players[seat];
     const ply = (await mover.latest()).hand.ply;
-    await inside(mover.table, (t: any) => t.ctx.storage.deleteAlarm());
+    await internals(mover.table, (t) => t.ctx.storage.deleteAlarm());
     await skew(mover.table, CLOCK.auto + 200);
     expect(await send(mover, { t: "pass", ply }, { skew: 0 })).toBeNull();
     await advance(mover.table, 1_000);
