@@ -197,6 +197,8 @@ export async function coins(id: string): Promise<number> {
   return row!.coins;
 }
 
+const SEED_TRIES = 100_000;
+
 /** Deals at this table from seeds without an outright win (which would end a hand at the deal), or with `outright` only from seeds with one (four seats, the default rules). */
 export async function plainDeals(table: string, outright = false): Promise<void> {
   wireControl({ table, deals: outright ? "outright" : "plain" });
@@ -208,13 +210,14 @@ export async function plainDeals(table: string, outright = false): Promise<void>
     };
     let next = 1000n;
     t.makeSeed = () => {
-      for (;;) {
+      for (let tried = 0; tried < SEED_TRIES; tried++) {
         const seed = next++;
         const h = new Hand(seed, -1);
         const over = h.view().over;
         h.free();
         if (over === outright) return seed;
       }
+      throw new Error(`plainDeals: none of ${SEED_TRIES} seeds deals ${outright ? "an" : "no"} outright win`);
     };
   });
 }
