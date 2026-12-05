@@ -313,7 +313,7 @@ describe("Poker: moves across a reconnect", () => {
     });
     expect(a.state.hand.toCall).toBe(10);
     expect(a.state.hand.canRaise).toBe(false);
-    await advance(a.table, 21_000);
+    await advance(a.table, 16_000);
     expect(await moves(a.table)).toEqual([[0, CALL]]);
     const s = await a.latest();
     expect(s.phase).toBe("results");

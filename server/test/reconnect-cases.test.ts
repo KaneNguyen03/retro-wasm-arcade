@@ -78,7 +78,7 @@ describe("turns across a reconnect", () => {
     const sB = await b.latest();
     expect((await movesOf(a.table)).length).toBe(ply);
     expect(sB.hand.turn).toBe(1);
-    expect(sB.hand.turnTotal).toBe(CLOCK.turn);
+    expect(sB.hand.turnTotal).toBe(CLOCK.turn.tien_len);
     expect(sB.hand.turnLeft).toBeGreaterThan(16_000);
     expect(sB.hand.turnLeft).toBeLessThanOrEqual(18_000);
     expect(sB.seats[1].connected).toBe(true);
@@ -137,7 +137,7 @@ describe("turns across a reconnect", () => {
     expect(s.seats[s.you].connected).toBe(true);
     expect(s.seats[s.you].away).toBe(false);
     expect(s.hand.turn).toBe(s.you);
-    expect(s.hand.turnTotal).toBe(CLOCK.turn);
+    expect(s.hand.turnTotal).toBe(CLOCK.turn.tien_len);
     expect(b.inbox.slice(from).filter((m) => m.t === "state" && m.seats[s.you].connected === false)).toEqual([]);
     const ply = s.hand.ply;
     await tab.act();
@@ -173,7 +173,7 @@ describe("turns across a reconnect", () => {
     expect(BigInt(sG.hand.mine) & ~BigInt(dealt)).toBe(0n);
     expect(sG.seats[1].connected).toBe(true);
     const next = await untilTurn(h.table, g, 1, [h]);
-    expect(next.hand.turnTotal).toBe(CLOCK.turn);
+    expect(next.hand.turnTotal).toBe(CLOCK.turn.tien_len);
     await playOut(h.table, [h, g]);
     await againAll([h, g]);
     const after = await g.latest();
