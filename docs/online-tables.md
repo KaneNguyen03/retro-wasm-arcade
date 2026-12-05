@@ -121,9 +121,10 @@ old stored tables with no field remain Tiến lên.
   and should one ever be, `endHand` refunds it and settles nothing (fails
   closed; review L1). Enabling Poker stakes later needs another review and
   must use the existing escrow, caps and settlement.
-- Turn timer: an idle human checks when possible, calls when calling cannot
-  cost chips (every other live seat is all in for no more than this seat has
-  in), otherwise folds (`standIn` in `table.ts`). Poker bots
+- Turn timer: 15 s (Tiến lên's is 20 s). An idle human checks when
+  possible, calls when calling cannot cost chips (every other live seat is
+  all in for no more than this seat has in), otherwise folds (`standIn` in
+  `table.ts`). Poker bots
   use the crate's Easy or Normal bot. Leave, reconnect, reactions, kick, start,
   play again, account/address/day caps and global cap are unchanged.
 - Storage cost is measured by `CardTable.writes` (state saves and alarms):
@@ -742,10 +743,12 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   one play accepted now (`docs/cards.md`, "auto-finish"), the server plays
   it for them 0.8 s into the turn (`CLOCK.auto`), as their own move, unless
   they turned it off. It depends only on what that player sees.
-- **Turn timer:** 20 s for a connected player; then a bot (Normal) moves for
-  them. After two timeouts in a row the seat is "away" and the bot moves
-  after 1.5 s, as for a player who is offline or left; the player's own next
-  move brings the seat back. Bots move after 0.9 s.
+- **Turn timer:** 20 s for a connected player at Tiến lên, 15 s at Poker
+  (`CLOCK.turn`, by game; the page shows the `turnTotal` the table sends);
+  then a bot (Normal) moves for them. After two timeouts in a row the seat
+  is "away" and the bot moves after 1.5 s, as for a player who is offline or
+  left; the player's own next move brings the seat back. Bots move after
+  0.9 s.
 - **Reconnect:** an offline player keeps the seat for 2 minutes (and always
   until the end of a hand they are in), counted from the last time their
   socket closed; a player seated from the waiting list while offline gets

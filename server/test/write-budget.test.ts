@@ -89,7 +89,7 @@ describe("four people at one Tiến lên table (code re-check B and D)", () => {
     expect(runs).toBe(0);
     // The alarm is still the turn's deadline, not pushed a minute away.
     expect(at).not.toBeNull();
-    expect(at - Date.now()).toBeLessThan(CLOCK.turn + 2_000);
+    expect(at - Date.now()).toBeLessThan(CLOCK.turn.tien_len + 2_000);
     for (const p of ps) p.close();
   });
 
