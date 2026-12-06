@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
+import { evict } from "./connection-helpers";
 import { snapshot, writes } from "./seams";
 import { advance, Msg, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stateWhere, until } from "./tables-helpers";
 
@@ -21,6 +22,15 @@ async function answers(p: Player, from: number, n: number): Promise<Msg[]> {
   await until(() => p.inbox.length - from >= n || p.closedWith !== null, `${n} answers`);
   await settle(60);
   return p.inbox.slice(from);
+}
+
+async function pings(p: Player, n: number): Promise<number> {
+  const from = p.inbox.length;
+  for (let i = 0; i < n; i++) frame(p, { t: "ping" });
+  const pongs = () => p.inbox.slice(from).filter((m) => m.t === "pong").length;
+  await until(() => pongs() >= n || p.closedWith !== null, `${n} pongs`);
+  await settle(60);
+  return pongs();
 }
 
 const tooFast = (got: Msg[]) => got.filter((m) => m.t === "refused" && m.reason === "too_fast").map((m) => m.for);
@@ -249,7 +259,7 @@ describe("repeats and the socket limits", () => {
     expect((await answers(host, from, 1)).map((m) => m.t)).toEqual(["state"]);
   });
 
-  it("moves are never dropped, and accepted moves give back their count", async () => {
+  it("moves are never dropped, and accepted moves give back their count: 12 messages and a move do not put a window past 12", async () => {
     const players = await headsUp();
     const [a] = players;
     let from = a.inbox.length;
@@ -266,6 +276,7 @@ describe("repeats and the socket limits", () => {
     frame(a, { t: "auto", on: false });
     expect(tooFast(await answers(a, from, 1))).toEqual(["auto"]);
     expect(await snapshot(a.table, (v) => v.traffic(a.id))).toMatchObject({ n: 17, moves: 4 });
+    expect(a.closedWith).toBeNull();
   });
 
   it("dropped messages never count as refusals, and real refusals still close the socket", async () => {
@@ -287,19 +298,14 @@ describe("repeats and the socket limits", () => {
     expect(guest.closedWith).toBe(4008);
   });
 
-  it("going past 12 in two windows less than a minute apart closes the socket", async () => {
-    const pings = async (p: Player, n: number) => {
-      const from = p.inbox.length;
-      for (let i = 0; i < n; i++) frame(p, { t: "ping" });
-      return (await answers(p, from, n)).filter((m) => m.t === "pong").length;
-    };
+  it("going past 12 in two windows less than a minute apart closes the socket at once, after answering the message that did it", async () => {
     const [soon] = await privateRoom(0);
     expect(await pings(soon, 13)).toBe(13);
     await skew(soon.table, 50_000);
-    expect(await pings(soon, 13)).toBe(13);
+    expect(await pings(soon, 12)).toBe(12);
     expect(soon.closedWith).toBeNull();
-    await skew(soon.table, 10_000);
-    expect(await pings(soon, 1)).toBe(0);
+    expect(await pings(soon, 1)).toBe(1);
+    await until(() => soon.closedWith !== null, "the close");
     expect(soon.closedWith).toBe(4008);
 
     const [later] = await privateRoom(0);
@@ -309,6 +315,26 @@ describe("repeats and the socket limits", () => {
     await skew(later.table, 10_000);
     expect(await pings(later, 1)).toBe(1);
     expect(later.closedWith).toBeNull();
+  });
+
+  it("a window past 12 is remembered when the table is evicted from memory", async () => {
+    const [p] = await privateRoom(0);
+    expect(await pings(p, 13)).toBe(13);
+    await evict(p.table);
+    await skew(p.table, 10_000);
+    expect(await pings(p, 13)).toBe(13);
+    await until(() => p.closedWith !== null, "the close");
+    expect(p.closedWith).toBe(4008);
+  });
+
+  it("a window past 12 is remembered by the socket that replaces it", async () => {
+    const [host, guest] = await privateRoom(1);
+    expect(await pings(guest, 13)).toBe(13);
+    expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    await skew(host.table, 10_000);
+    expect(await pings(guest, 13)).toBe(13);
+    await until(() => guest.closedWith !== null, "the close");
+    expect(guest.closedWith).toBe(4008);
   });
 
   it("past 12, only the first leave is handled", async () => {

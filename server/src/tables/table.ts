@@ -332,6 +332,7 @@ interface SocketMeta {
   /** Tiến lên: this connection turned auto-finish off. Kept with the socket,
    *  never in storage: a setting must cost no write (security review H1). */
   noAuto?: boolean;
+  over?: number;
 }
 
 export class CardTable extends DurableObject<Env> {
@@ -350,8 +351,7 @@ export class CardTable extends DurableObject<Env> {
   clockSkew = 0;
   /** Where deal seeds come from; tests replace it (memory only) to choose deals. */
   makeSeed: () => bigint = randomSeed;
-  /** Per socket in the current 10-second window: messages, refusals, accepted moves, whether a leave was handled, and the last window it went past 12 (memory only). */
-  private traffic = new Map<WebSocket, { window: number; n: number; refused: number; moves: number; left: boolean; over: number }>();
+  private traffic = new Map<WebSocket, { window: number; n: number; refused: number; moves: number; left: boolean }>();
   /** What storage holds now, and the alarm set, so unchanged state costs no write. */
   private lastSaved = "";
   private lastAlarm: number | null | undefined = undefined;
@@ -747,10 +747,10 @@ export class CardTable extends DurableObject<Env> {
       return json({ error: "key_revoked" }, 401);
     }
     // One connection per player: a new tab replaces the old one.
-    let carried: Pick<SocketMeta, "chat" | "fun"> = {};
+    let carried: Pick<SocketMeta, "chat" | "fun" | "over"> = {};
     for (const old of this.ctx.getWebSockets(t.account)) {
       const m = old.deserializeAttachment() as SocketMeta | null;
-      if (m) carried = { chat: [...(carried.chat ?? []), ...(m.chat ?? [])].slice(-30), fun: [...(carried.fun ?? []), ...(m.fun ?? [])].slice(-30) };
+      if (m) carried = { chat: [...(carried.chat ?? []), ...(m.chat ?? [])].slice(-30), fun: [...(carried.fun ?? []), ...(m.fun ?? [])].slice(-30), over: Math.max(carried.over ?? 0, m.over ?? 0) };
       try {
         old.close(CLOSE_REPLACED, "replaced");
       } catch {
@@ -787,7 +787,22 @@ export class CardTable extends DurableObject<Env> {
   // --- WebSocket events (hibernation API) ---------------------------------
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    return this.exclusive(() => this.message(ws, raw), () => undefined);
+    return this.exclusive(async () => {
+      try {
+        await this.message(ws, raw);
+      } finally {
+        this.overrun(ws);
+      }
+    }, () => undefined);
+  }
+
+  private overrun(ws: WebSocket): void {
+    const tr = this.traffic.get(ws);
+    if (!tr || tr.n - tr.moves <= SOCKET_LIMITS.messagesPer10s || ws.readyState !== WebSocket.OPEN) return;
+    const meta = ws.deserializeAttachment() as SocketMeta | null;
+    if (!meta || meta.over === tr.window) return;
+    if (tr.window - (meta.over ?? 0) < SOCKET_LIMITS.softGapWindows) return ws.close(CLOSE_TOO_MANY, "too many messages");
+    ws.serializeAttachment({ ...meta, over: tr.window } satisfies SocketMeta);
   }
 
   private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
@@ -798,12 +813,7 @@ export class CardTable extends DurableObject<Env> {
     const window = Math.floor(now / 10_000);
     let tr = this.traffic.get(ws);
     if (!tr || tr.window !== window) {
-      let over = tr?.over ?? 0;
-      if (tr && tr.n - tr.moves > SOCKET_LIMITS.messagesPer10s) {
-        if (tr.window - over < SOCKET_LIMITS.softGapWindows) return ws.close(CLOSE_TOO_MANY, "too many messages");
-        over = tr.window;
-      }
-      tr = { window, n: 0, refused: 0, moves: 0, left: false, over };
+      tr = { window, n: 0, refused: 0, moves: 0, left: false };
       this.traffic.set(ws, tr);
     }
     if (++tr.n > SOCKET_LIMITS.hardPer10s) return ws.close(CLOSE_TOO_MANY, "too many messages");

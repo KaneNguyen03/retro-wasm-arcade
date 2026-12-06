@@ -502,6 +502,11 @@ Not covered by a golden, and why:
   `server/test/table-timeouts.test.ts`.
 - The hard stop in the middle of a hand (`aborted: "tables_full"`, then 4006
   in the same event): it belongs in a scenario of its own.
+- `too_fast` (a message dropped past a socket's 12 in 10 s) and the close
+  for a second window past 12: they need bursts of more than 12 messages in
+  a window, which no recorded scenario sends;
+  `server/test/between-hands.test.ts` ("repeats and the socket limits")
+  checks each case.
 - Poker's chat, reactions, throws, setup, kick and closes: the same code as
   the recorded Tiến lên ones; only the view differs, and every Poker phase
   is recorded.

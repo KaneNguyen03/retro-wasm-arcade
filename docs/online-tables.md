@@ -505,8 +505,9 @@ SETUP beside PLAY AGAIN (`{"t":"setup"}`, sent once), back to that setup.
 Every message counts toward the socket's 12 per 10 seconds (past 12, a
 message is dropped and answered `too_fast`, and the socket stays open),
 every refusal toward its 5, and every change toward the table's 30 actions
-a minute, so the page never sends one message per tap. 36 messages, going
-past 12 twice within a minute, or a 6th refusal close the socket (4008).
+a minute, so the page never sends one message per tap. More than 36
+messages, a 6th refusal, or a second window past 12 within a minute close
+the socket (4008).
 Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
 
 - **A tap shows at once,** on the button, the points line or the rules
@@ -598,14 +599,21 @@ The game builds each one as a `proto::ClientMsg` and writes it with
 | `{"t":"setup"}` | the host of a private room, on the results: back to the waiting room, to change the setup before START (charged as a setup change) |
 | `{"t":"ping"}` | keep-alive: always answered `{"t":"pong"}`; counts toward both limits below |
 
-12 messages are handled per 10 seconds per connection, and accepted moves
-are given back. Past that, every message except pings, moves and a first
-leave is dropped, and each one is answered `too_fast` (with `for`, the
-message's `t`), which is not counted as a refusal. 36 messages of any kind,
-going past 12 in two windows less than a minute apart, or more than 5
-refusals close the socket (code 4008). A message holds at most 1,100
-characters (room for a chat line of 250 characters with every one escaped);
-one reaction per 2.5 s.
+12 messages are handled per 10 seconds per connection. An accepted move is
+given back once its event completes; a move whose event fails or times out
+is not, even when it was saved. Past 12, every message except pings, moves
+and a first leave is dropped, and each one is answered `too_fast` (with
+`for`, the message's `t`), which is not counted as a refusal. The socket is
+closed (code 4008) at more than 36 messages of any kind in a window, at more
+than 5 refusals, or as soon as a window less than a minute after another
+one goes past 12, once the message that took it past 12 is answered. The
+last window past 12 is kept with the socket (its attachment: no storage
+write), so it survives hibernation and passes to a socket that replaces it.
+The counts are per connection: a new connection starts its own count, and
+connections are bounded only by the per-address limits on joins and
+resumes (300 of each an hour). A message holds at most 1,100 characters
+(room for a chat line of 250 characters with every one escaped); one
+reaction per 2.5 s.
 Actions other than moves (play again, start, remove, leave) are also capped
 per table at 30 a minute, from all its sockets together (then `busy`).
 Messages that change nothing are refused without touching storage; a
@@ -1000,7 +1008,7 @@ between people who talk; the caps above bound what collusion can move.
 | Tables at once | an account sits at most at 2 tables (the lobby tracks every table's players) |
 | Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |
 | Room codes | 8 characters from 31 (no 0 O 1 I L), about 2^39.6; one address finding one of a hundred open rooms takes millions of years |
-| WebSocket | 12 messages per 10 s (more are dropped; 36, or going past 12 twice in a minute, close it), 5 refused, 1,100 characters each; one reaction per 2.5 s |
+| WebSocket | per connection, 12 messages per 10 s (past 12, all but pings, moves and a first leave are dropped and answered `too_fast`; more than 36, or a second window past 12 within a minute, close it), 5 refused, 1,100 characters each; one reaction per 2.5 s |
 | Chat (private rooms) | 1 message per 3 s and 15 a minute per account, 60 a minute per table; 250 characters; never stored |
 | Stickers and throws | 1 per 2 s and 15 a minute per account, 60 a minute per table; never stored |
 | Storage writes | only when the state changed; bot moves go by short timers, outside the event queue, from the move before them, with a save when a run starts and every 6 bot moves, and the alarm already pending as the run's fallback (one player and three bots at Tiến lên: about 50 writes a hand, 83 before); non-move actions 30 a minute per table; a comeback while its last ticket has 30 s left gets that ticket again, at no write; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |

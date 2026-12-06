@@ -104,12 +104,13 @@ export const AWAY_AFTER = 2;
 export const BOT_NAMES = ["ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
 
 /**
- * Per socket and 10-second window: 12 messages are handled, accepted moves
- * given back; past that, all but pings, moves and a first leave are dropped
- * and answered `too_fast`, not counted as refusals. 36 messages, going past
- * 12 in two windows less than a minute (`softGapWindows`) apart, or more than
- * 5 refusals close the socket (4008). At most 1,100 characters a message (a
- * chat line of 250, every one escaped in JSON).
+ * Per connection and 10-second window: 12 messages are handled, and an
+ * accepted move is given back once its event completes. Past that, all but
+ * pings, moves and a first leave are dropped and answered `too_fast`, not
+ * counted as refusals. The socket is closed (4008) at more than 36 messages,
+ * at more than 5 refusals, or as soon as a window less than a minute
+ * (`softGapWindows`) after another goes past 12. At most 1,100 characters a
+ * message (a chat line of 250, every one escaped in JSON).
  */
 export const SOCKET_LIMITS = { messagesPer10s: 12, hardPer10s: 36, softGapWindows: 6, refusalsPer10s: 5, maxBytes: 1_100 };
 
