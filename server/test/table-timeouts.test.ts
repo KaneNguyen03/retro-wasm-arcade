@@ -6,7 +6,7 @@ import { dayOf, utcDayOf } from "../src/time";
 import { alarmOf, drop, meterOf, storedOf, tableWrites } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
 import { internals, snapshot } from "./seams";
-import { advance, joinedTables, NOW, plainDeals, Player, playOut, settle, until, withoutCounts } from "./tables-helpers";
+import { advance, joinedTables, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stateWhere, until, withoutCounts } from "./tables-helpers";
 
 const never = () => new Promise<never>(() => {});
 
@@ -468,5 +468,31 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     expect(res.status).toBe(101);
     res.webSocket!.accept();
     res.webSocket!.close(1000, "bye");
+  });
+
+  it("a move whose event times out is rolled back and gives back nothing toward the socket's message limit", async () => {
+    const [host, guest] = await privateRoom(1);
+    for (const seat of [2, 3]) host.send({ t: "seat", seat, bot: -1 });
+    await settle();
+    host.send({ t: "start" });
+    const s = await stateWhere(host, (x) => x.phase === "playing");
+    await skew(host.table, 10_000);
+    const a = s.hand.turn === s.you ? host : guest;
+    const ply = (await storedOf(a.table)).hand.moves.length;
+    await internals(a.table, (t: any) => {
+      t.tick = () => {
+        delete t.tick;
+        return Promise.reject(new TimedOut("test"));
+      };
+    });
+    const mine = BigInt((await a.latest()).hand.mine);
+    a.send({ t: "play", cards: Number(mine & -mine), ply });
+    await until(async () => (await internals(a.table, (t: any) => t.recovered)) === false, "the event giving up");
+    const record = await internals(a.table, (t: any) => {
+      const [ws] = t.ctx.getWebSockets(a.id);
+      return { ...t.traffic.get(ws) };
+    });
+    expect(record).toMatchObject({ n: 1, moves: 0 });
+    expect((await storedOf(a.table)).hand.moves.length).toBe(ply);
   });
 });

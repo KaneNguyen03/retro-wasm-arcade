@@ -104,18 +104,20 @@ export const AWAY_AFTER = 2;
 export const BOT_NAMES = ["ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
 
 /**
- * The most a socket may send: messages per 10 seconds (a hand needs far
- * fewer: a move per turn, a reaction per 2.5 s), refused messages per 10
- * seconds before it is closed, and characters per message (room for a chat
- * line of 250 characters with every one escaped in JSON).
+ * Per socket and 10-second window: 12 messages are handled, accepted moves
+ * given back; past that, all but pings, moves and a first leave are dropped
+ * and answered `too_fast`, not counted as refusals. 36 messages, going past
+ * 12 in two windows less than a minute (`softGapWindows`) apart, or more than
+ * 5 refusals close the socket (4008). At most 1,100 characters a message (a
+ * chat line of 250, every one escaped in JSON).
  */
-export const SOCKET_LIMITS = { messagesPer10s: 12, refusalsPer10s: 5, maxBytes: 1_100 };
+export const SOCKET_LIMITS = { messagesPer10s: 12, hardPer10s: 36, softGapWindows: 6, refusalsPer10s: 5, maxBytes: 1_100 };
 
 /**
  * Per table: actions other than moves (play again, start, remove, leave) per
  * minute, from all its sockets together. Each may cost a storage write; this
  * caps them at 30 a minute whatever the clients do (moves are paced by the
- * turns themselves).
+ * turns, and by `SOCKET_LIMITS.hardPer10s`).
  */
 export const TABLE_LIMITS = {
   actionsPerMinute: 30,

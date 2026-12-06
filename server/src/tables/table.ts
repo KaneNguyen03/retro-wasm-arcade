@@ -350,8 +350,8 @@ export class CardTable extends DurableObject<Env> {
   clockSkew = 0;
   /** Where deal seeds come from; tests replace it (memory only) to choose deals. */
   makeSeed: () => bigint = randomSeed;
-  /** Messages and refusals per socket in the current 10-second window (memory only). */
-  private traffic = new Map<WebSocket, { window: number; n: number; refused: number }>();
+  /** Per socket in the current 10-second window: messages, refusals, accepted moves, whether a leave was handled, and the last window it went past 12 (memory only). */
+  private traffic = new Map<WebSocket, { window: number; n: number; refused: number; moves: number; left: boolean; over: number }>();
   /** What storage holds now, and the alarm set, so unchanged state costs no write. */
   private lastSaved = "";
   private lastAlarm: number | null | undefined = undefined;
@@ -798,10 +798,15 @@ export class CardTable extends DurableObject<Env> {
     const window = Math.floor(now / 10_000);
     let tr = this.traffic.get(ws);
     if (!tr || tr.window !== window) {
-      tr = { window, n: 0, refused: 0 };
+      let over = tr?.over ?? 0;
+      if (tr && tr.n - tr.moves > SOCKET_LIMITS.messagesPer10s) {
+        if (tr.window - over < SOCKET_LIMITS.softGapWindows) return ws.close(CLOSE_TOO_MANY, "too many messages");
+        over = tr.window;
+      }
+      tr = { window, n: 0, refused: 0, moves: 0, left: false, over };
       this.traffic.set(ws, tr);
     }
-    if (++tr.n > SOCKET_LIMITS.messagesPer10s) return ws.close(CLOSE_TOO_MANY, "too many messages");
+    if (++tr.n > SOCKET_LIMITS.hardPer10s) return ws.close(CLOSE_TOO_MANY, "too many messages");
     const traffic = tr;
     let kind: string | null = null;
     // A refusal answers; too many in a row close the socket.
@@ -832,6 +837,8 @@ export class CardTable extends DurableObject<Env> {
     }
     const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
     if (typeof msg.t === "string" && msg.t.length <= 16) kind = msg.t;
+    const exempt = ["ping", "play", "pass", "act"].includes(kind ?? "") || (kind === "leave" && !traffic.left);
+    if (traffic.n - traffic.moves > SOCKET_LIMITS.messagesPer10s && !exempt) return this.reply(ws, kind ? { t: "refused", reason: "too_fast", for: kind } : { t: "refused", reason: "too_fast" });
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
     switch (msg.t) {
@@ -859,7 +866,9 @@ export class CardTable extends DurableObject<Env> {
           refuse(r);
           return this.send(ws, meta.account);
         }
-        return this.tick();
+        await this.tick();
+        traffic.moves += 1;
+        return;
       }
       case "start":
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
@@ -1137,6 +1146,7 @@ export class CardTable extends DurableObject<Env> {
         return this.tick();
       }
       case "leave":
+        traffic.left = true;
         if (!action()) return;
         await this.leave(meta.account);
         try {

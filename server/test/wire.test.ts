@@ -371,9 +371,9 @@ describe("tiến lên", () => {
     await offline(p);
     expect((await p.join(`/v1/tables/${p.table}/resume`)).status).toBe(200);
     const from = p.inbox.length;
-    for (let i = 0; i <= SOCKET_LIMITS.messagesPer10s; i++) p.send({ t: "ping" });
+    for (let i = 0; i <= SOCKET_LIMITS.hardPer10s; i++) p.send({ t: "ping" });
     await until(() => p.closedWith === CLOSE_TOO_MANY);
-    expect(p.inbox.slice(from).filter((m) => m.t === "pong").length).toBe(SOCKET_LIMITS.messagesPer10s);
+    expect(p.inbox.slice(from).filter((m) => m.t === "pong").length).toBe(SOCKET_LIMITS.hardPer10s);
   });
 
   it("closed at the deal: signed out (4003), a revoked key's socket (401), the day's hands (4005, 429), the tables full (4006, 429)", async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
-import { snapshot } from "./seams";
-import { advance, Msg, plainDeals, Player, playOut, privateRoom, refusal, settle, skew } from "./tables-helpers";
+import { internals, snapshot, writes } from "./seams";
+import { advance, Msg, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stateWhere, until } from "./tables-helpers";
 
 async function toResults(players: Player[]): Promise<Msg> {
   players[0].send({ t: "start" });
@@ -10,6 +10,47 @@ async function toResults(players: Player[]): Promise<Msg> {
 }
 
 const quick = (p: Player, msg: unknown) => refusal(p, msg, { skew: 0 });
+
+const frame = (p: Player, msg: unknown) => p.ws!.send(JSON.stringify(msg));
+
+function toggles(p: Player, n: number, first = false): void {
+  for (let i = 0; i < n; i++) frame(p, { t: "auto", on: i % 2 === 0 ? first : !first });
+}
+
+async function answers(p: Player, from: number, n: number): Promise<Msg[]> {
+  await until(() => p.inbox.length - from >= n || p.closedWith !== null, `${n} answers`);
+  await settle(60);
+  return p.inbox.slice(from);
+}
+
+const tooFast = (got: Msg[]) => got.filter((m) => m.t === "refused" && m.reason === "too_fast").map((m) => m.for);
+
+const moveFor = (s: Msg) => (s.hand.trick === null ? { t: "play", cards: Number(BigInt(s.hand.mine) & -BigInt(s.hand.mine)), ply: s.hand.ply } : { t: "pass", ply: s.hand.ply });
+
+const recordOf = (p: Player) =>
+  internals(p.table, (t: any) => {
+    const [ws] = t.ctx.getWebSockets(p.id);
+    return { ...t.traffic.get(ws) };
+  });
+
+async function headsUp(): Promise<Player[]> {
+  const [host, guest] = await privateRoom(1);
+  for (const seat of [2, 3]) expect(await quick(host, { t: "seat", seat, bot: -1 })).toBeNull();
+  host.send({ t: "start" });
+  const s = await stateWhere(host, (x) => x.phase === "playing");
+  await skew(host.table, 10_000);
+  return s.hand.turn === s.you ? [host, guest] : [guest, host];
+}
+
+async function step(players: Player[]): Promise<Player> {
+  const s = await players[0].latest();
+  const mover = players.find((p) => p.state.you === s.hand.turn)!;
+  const from = mover.inbox.length;
+  frame(mover, moveFor(mover.state));
+  for (const p of players) await stateWhere(p, (x) => x.hand?.ply === s.hand.ply + 1);
+  expect(tooFast(mover.inbox.slice(from))).toEqual([]);
+  return mover;
+}
 
 describe("the end of a hand", () => {
   it("every page's results hold every hand left and the play each seat went out with, from the rules crate", async () => {
@@ -148,25 +189,145 @@ describe("repeats and the socket limits", () => {
     expect(guest.closedWith).toBe(4008);
   });
 
-  it("pings count: the page's keep-alive is answered, and a flood of them closes the socket", async () => {
+  it("pings count: the page's keep-alive is always answered, and a flood of them closes the socket", async () => {
     const [host] = await privateRoom(0);
     const from = host.inbox.length;
-    for (let i = 0; i < SOCKET_LIMITS.messagesPer10s; i++) host.ws!.send(JSON.stringify({ t: "ping" }));
-    await settle(60);
-    expect(host.inbox.slice(from).filter((m) => m.t === "pong")).toHaveLength(SOCKET_LIMITS.messagesPer10s);
+    for (let i = 0; i < SOCKET_LIMITS.hardPer10s; i++) frame(host, { t: "ping" });
+    const got = await answers(host, from, SOCKET_LIMITS.hardPer10s);
+    expect(got.filter((m) => m.t === "pong")).toHaveLength(SOCKET_LIMITS.hardPer10s);
+    expect(got.filter((m) => m.reason === "too_fast")).toHaveLength(0);
     expect(host.closedWith).toBeNull();
-    host.ws!.send(JSON.stringify({ t: "ping" }));
-    await settle(60);
+    frame(host, { t: "ping" });
+    await until(() => host.closedWith !== null, "the close");
     expect(host.closedWith).toBe(4008);
   });
 
   it("a socket closed for too many messages keeps its seat: the page comes back to it", async () => {
     const [host, guest] = await privateRoom();
     const seat = (await guest.latest()).you;
-    for (let i = 0; i <= SOCKET_LIMITS.messagesPer10s; i++) guest.ws!.send(JSON.stringify({ t: "ping" }));
-    await settle(60);
+    for (let i = 0; i <= SOCKET_LIMITS.hardPer10s; i++) frame(guest, { t: "ping" });
+    await until(() => guest.closedWith !== null, "the close");
     expect(guest.closedWith).toBe(4008);
     expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
     expect((await guest.latest()).you).toBe(seat);
+  });
+
+  it("a flood closes at the hard ceiling: past 12 every message is dropped and answered, and the 37th closes the socket", async () => {
+    const [host] = await privateRoom(0);
+    const from = host.inbox.length;
+    toggles(host, SOCKET_LIMITS.hardPer10s);
+    const got = await answers(host, from, SOCKET_LIMITS.hardPer10s);
+    expect(got.filter((m) => m.t === "state")).toHaveLength(SOCKET_LIMITS.messagesPer10s);
+    expect(tooFast(got)).toEqual(Array(SOCKET_LIMITS.hardPer10s - SOCKET_LIMITS.messagesPer10s).fill("auto"));
+    expect(got).toHaveLength(SOCKET_LIMITS.hardPer10s);
+    expect(host.closedWith).toBeNull();
+    frame(host, { t: "auto", on: false });
+    await until(() => host.closedWith !== null, "the close");
+    expect(host.closedWith).toBe(4008);
+  });
+
+  it("legitimate overload never closes the socket: what is dropped is answered and changes nothing", async () => {
+    const [host] = await privateRoom(1);
+    let from = host.inbox.length;
+    toggles(host, 12);
+    expect((await answers(host, from, 12)).filter((m) => m.t === "state")).toHaveLength(12);
+    from = host.inbox.length;
+    let got: Msg[] = [];
+    const written = await writes(host.table, async () => {
+      frame(host, { t: "chat", text: "hi" });
+      frame(host, { t: "chat", text: "again" });
+      frame(host, { t: "sticker", id: 0 });
+      frame(host, { t: "start" });
+      toggles(host, 6);
+      frame(host, { t: "ping" });
+      got = await answers(host, from, 11);
+    });
+    expect(tooFast(got)).toEqual(["chat", "chat", "sticker", "start", ...Array(6).fill("auto")]);
+    expect(got.filter((m) => m.t === "pong")).toHaveLength(1);
+    expect(got).toHaveLength(11);
+    expect(written).toBe(0);
+    expect(await snapshot(host.table, (v) => v.state!.startRequested)).toBe(false);
+    expect(host.closedWith).toBeNull();
+    await skew(host.table, 10_000);
+    from = host.inbox.length;
+    frame(host, { t: "auto", on: false });
+    expect((await answers(host, from, 1)).map((m) => m.t)).toEqual(["state"]);
+  });
+
+  it("moves are never dropped, and accepted moves give back their count", async () => {
+    const players = await headsUp();
+    const [a] = players;
+    let from = a.inbox.length;
+    toggles(a, 12);
+    expect((await answers(a, from, 12)).filter((m) => m.t === "state")).toHaveLength(12);
+    expect(await step(players)).toBe(a);
+    await skew(a.table, 10_000);
+    let moves = 0;
+    while (moves < 4) if ((await step(players)) === a) moves++;
+    from = a.inbox.length;
+    toggles(a, 12);
+    expect((await answers(a, from, 12)).filter((m) => m.t === "state")).toHaveLength(12);
+    from = a.inbox.length;
+    frame(a, { t: "auto", on: false });
+    expect(tooFast(await answers(a, from, 1))).toEqual(["auto"]);
+    expect(await recordOf(a)).toMatchObject({ n: 17, moves: 4 });
+  });
+
+  it("dropped messages never count as refusals, and real refusals still close the socket", async () => {
+    const [, guest] = await privateRoom(1);
+    let from = guest.inbox.length;
+    const seat = { t: "seat", seat: 2, bot: 1 };
+    for (let i = 0; i < SOCKET_LIMITS.refusalsPer10s; i++) frame(guest, seat);
+    toggles(guest, 7);
+    const got = await answers(guest, from, 12);
+    expect(got.filter((m) => m.reason === "not_host")).toHaveLength(SOCKET_LIMITS.refusalsPer10s);
+    from = guest.inbox.length;
+    for (let i = 0; i < 20; i++) frame(guest, seat);
+    expect(tooFast(await answers(guest, from, 20))).toEqual(Array(20).fill("seat"));
+    expect(guest.closedWith).toBeNull();
+    from = guest.inbox.length;
+    frame(guest, { t: "play", cards: 1, ply: 0 });
+    await until(() => guest.closedWith !== null, "the close");
+    expect(guest.inbox.slice(from).map((m) => m.reason)).toEqual(["not_playing"]);
+    expect(guest.closedWith).toBe(4008);
+  });
+
+  it("going past 12 in two windows less than a minute apart closes the socket", async () => {
+    const pings = async (p: Player, n: number) => {
+      const from = p.inbox.length;
+      for (let i = 0; i < n; i++) frame(p, { t: "ping" });
+      return (await answers(p, from, n)).filter((m) => m.t === "pong").length;
+    };
+    const [soon] = await privateRoom(0);
+    expect(await pings(soon, 13)).toBe(13);
+    await skew(soon.table, 50_000);
+    expect(await pings(soon, 13)).toBe(13);
+    expect(soon.closedWith).toBeNull();
+    await skew(soon.table, 10_000);
+    expect(await pings(soon, 1)).toBe(0);
+    expect(soon.closedWith).toBe(4008);
+
+    const [later] = await privateRoom(0);
+    expect(await pings(later, 13)).toBe(13);
+    await skew(later.table, 60_000);
+    expect(await pings(later, 13)).toBe(13);
+    await skew(later.table, 10_000);
+    expect(await pings(later, 1)).toBe(1);
+    expect(later.closedWith).toBeNull();
+  });
+
+  it("past 12, only the first leave is handled", async () => {
+    const [host, guest] = await privateRoom(1);
+    const actions = () => internals(host.table, (t: any) => (t.actions.minute === Math.floor(t.now() / 60_000) ? t.actions.n : 0));
+    const from = guest.inbox.length;
+    toggles(guest, 12);
+    expect((await answers(guest, from, 12)).filter((m) => m.t === "state")).toHaveLength(12);
+    const before = await actions();
+    for (let i = 0; i < 10; i++) frame(guest, { t: "leave" });
+    await until(() => guest.closedWith !== null, "the close");
+    await settle(60);
+    expect(guest.closedWith).toBe(1000);
+    expect((await actions()) - before).toBe(1);
+    expect(await quick(host, { t: "start" })).toBeNull();
   });
 });
