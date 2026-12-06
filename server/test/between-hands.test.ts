@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
-import { internals, snapshot, writes } from "./seams";
+import { snapshot, writes } from "./seams";
 import { advance, Msg, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stateWhere, until } from "./tables-helpers";
 
 async function toResults(players: Player[]): Promise<Msg> {
@@ -27,11 +27,6 @@ const tooFast = (got: Msg[]) => got.filter((m) => m.t === "refused" && m.reason 
 
 const moveFor = (s: Msg) => (s.hand.trick === null ? { t: "play", cards: Number(BigInt(s.hand.mine) & -BigInt(s.hand.mine)), ply: s.hand.ply } : { t: "pass", ply: s.hand.ply });
 
-const recordOf = (p: Player) =>
-  internals(p.table, (t: any) => {
-    const [ws] = t.ctx.getWebSockets(p.id);
-    return { ...t.traffic.get(ws) };
-  });
 
 async function headsUp(): Promise<Player[]> {
   const [host, guest] = await privateRoom(1);
@@ -270,7 +265,7 @@ describe("repeats and the socket limits", () => {
     from = a.inbox.length;
     frame(a, { t: "auto", on: false });
     expect(tooFast(await answers(a, from, 1))).toEqual(["auto"]);
-    expect(await recordOf(a)).toMatchObject({ n: 17, moves: 4 });
+    expect(await snapshot(a.table, (v) => v.traffic(a.id))).toMatchObject({ n: 17, moves: 4 });
   });
 
   it("dropped messages never count as refusals, and real refusals still close the socket", async () => {
@@ -318,7 +313,7 @@ describe("repeats and the socket limits", () => {
 
   it("past 12, only the first leave is handled", async () => {
     const [host, guest] = await privateRoom(1);
-    const actions = () => internals(host.table, (t: any) => (t.actions.minute === Math.floor(t.now() / 60_000) ? t.actions.n : 0));
+    const actions = () => snapshot(host.table, (v) => v.actions);
     const from = guest.inbox.length;
     toggles(guest, 12);
     expect((await answers(guest, from, 12)).filter((m) => m.t === "state")).toHaveLength(12);

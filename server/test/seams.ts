@@ -24,6 +24,8 @@ interface Snapshot {
   hand: (seat?: number) => any;
   viewFor: (account: string) => any;
   openSockets: (account: string) => number;
+  traffic: (account: string) => Record<string, number | boolean> | null;
+  actions: number;
 }
 
 interface Clock {
@@ -55,7 +57,7 @@ function clockOf(t: any): Clock {
   };
 }
 
-/** Runs `f` on a copy of the table's state, its clock and write count; `alarm`, `stored`, `hand`, `viewFor` and `openSockets` work only while `f` runs. */
+/** Runs `f` on a copy of the table's state, its clock, write count and actions this minute; `alarm`, `stored`, `hand`, `viewFor`, `openSockets` and `traffic` (an account's first socket's message counts this window) work only while `f` runs. */
 export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): Promise<R> {
   return inside(table, (t: any) =>
     f({
@@ -67,6 +69,11 @@ export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): 
       hand: (seat = 0) => t.live().view(seat),
       viewFor: (account) => t.viewFor(account),
       openSockets: (account) => t.ctx.getWebSockets(account).filter((w: WebSocket) => w.readyState === WebSocket.OPEN).length,
+      traffic: (account) => {
+        const record = t.traffic.get(t.ctx.getWebSockets(account)[0]);
+        return record ? { ...record } : null;
+      },
+      actions: t.actions.minute === Math.floor(t.now() / 60_000) ? t.actions.n : 0,
     }),
   );
 }

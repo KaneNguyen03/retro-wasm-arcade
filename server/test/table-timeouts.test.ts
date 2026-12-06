@@ -488,11 +488,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     const mine = BigInt((await a.latest()).hand.mine);
     a.send({ t: "play", cards: Number(mine & -mine), ply });
     await until(async () => (await internals(a.table, (t: any) => t.recovered)) === false, "the event giving up");
-    const record = await internals(a.table, (t: any) => {
-      const [ws] = t.ctx.getWebSockets(a.id);
-      return { ...t.traffic.get(ws) };
-    });
-    expect(record).toMatchObject({ n: 1, moves: 0 });
+    expect(await snapshot(a.table, (v) => v.traffic(a.id))).toMatchObject({ n: 1, moves: 0 });
     expect((await storedOf(a.table)).hand.moves.length).toBe(ply);
   });
 });
