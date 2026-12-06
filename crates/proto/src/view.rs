@@ -68,12 +68,14 @@ pub struct TableView {
 
 impl TableView {
     /// Reads what every game's `state` message shares, for a game of `seats`
-    /// seats; `None` for any other message.
+    /// seats (at most 255, so that every seat is a `u8`); `None` for any
+    /// other message.
     #[inline]
-    pub fn from_fields(f: &Fields, seats: usize) -> Option<TableView> {
+    pub fn from_fields(f: &Fields, seats: u8) -> Option<TableView> {
         if f.str("t") != Some("state") {
             return None;
         }
+        let seats = usize::from(seats);
         let seat = |i: usize, field: &str| key("seats.", i, field);
         Some(TableView {
             id: String::from(f.str("table").unwrap_or("")),

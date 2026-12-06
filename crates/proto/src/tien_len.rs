@@ -114,7 +114,7 @@ impl TienLenView {
     /// for any other message.
     #[inline]
     pub fn from_fields(f: &Fields) -> Option<TienLenView> {
-        let table = TableView::from_fields(f, SEATS)?;
+        let table = TableView::from_fields(f, SEATS as u8)?;
         let seat = |k: &str| seat_of(f.int(k), SEATS);
         let int = |prefix: &str, i: usize, field: &str| f.int(&key(prefix, i, field));
         let each = |prefix: &str| -> [bool; SEATS] { core::array::from_fn(|i| f.flag(&key(prefix, i, ""))) };
