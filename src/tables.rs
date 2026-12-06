@@ -772,10 +772,15 @@ impl HostSetup {
 
     /// What the table's waiting room shows now, by control (`None`: the
     /// table no longer offers it, a person took the seat): a value sent is
-    /// done once shown, a control gone drops its taps, and SETUP was answered.
+    /// done once shown, a control gone drops its taps and a waiting START
+    /// (the host confirms the new table), and SETUP was answered.
     pub fn shown(&mut self, table: impl Fn(SetupKey) -> Option<i64>) {
+        let starting = &mut self.starting;
         self.taps.retain_mut(|t| match table(t.key) {
-            None => false,
+            None => {
+                *starting = false;
+                false
+            }
             Some(now) => {
                 if t.flying.is_some_and(|f| f.0 == now) {
                     t.flying = None;
@@ -1142,8 +1147,11 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         h.tick(0.1, c.as_mut());
         assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: 2 }.to_json(), "the next once the table shows the last");
         h.tap(SetupKey::Seat(1), -2, 1, ClientMsg::Seat { seat: 1, bot: Some(1) });
+        h.start(c.as_mut());
         h.shown(|_| None);
         assert_eq!(h.value(SetupKey::Seat(1), -1), -1, "a person took the seat: the bot tap is dropped");
+        h.tick(0.1, c.as_mut());
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("start")), "and START waits for the host again: {:?}", conn.borrow().sent);
         assert!(h.reopen(c.as_mut()));
         assert!(!h.can_reopen() && !h.reopen(c.as_mut()), "SETUP is sent once");
         h.shown(|_| Some(0));

@@ -510,9 +510,10 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
 - **A tap shows at once,** on the button, the points line or the rules
   sheet, and the next tap goes on from it: two quick taps on `+`, or on a
   bot's level, are two steps. The value stays shown until the table's state
-  shows it, 3 seconds at most (a message lost with a socket the page never
-  saw drop, a hidden tab: the table's value shows again). A person taking
-  the seat drops the host's taps on it.
+  shows it, 3 seconds at most (of game time, so longer when frames are
+  slow; a message lost with a socket the page never saw drop, a hidden tab:
+  the table's value shows again). A person taking the seat drops the host's
+  taps on it.
 - **One message per control, with its latest value,** 0.4 s after the
   control's last tap (the rules, the points or chips, each seat), one at a
   time per control (the next waits for the table to show the last), and at
@@ -522,7 +523,8 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
 - **START** sends the values waiting at once (within the same budget), then
   goes when the table's state shows every one of them, so the hand is dealt
   with what the host sees. A refusal, a value the table does not show within
-  3 seconds, or the link going down drops it: the host presses START again.
+  3 seconds, a person taking a seat the host was setting up, or the link
+  going down drops it: the host presses START again.
 - **Refused** (`busy`, `not_now`, `bad_input`, `not_host`, `bad_seat`), or
   the link down: every waiting value is dropped and the table's show again;
   nothing tapped while the page is reconnecting is sent later.
