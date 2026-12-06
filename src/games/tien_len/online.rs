@@ -459,7 +459,7 @@ impl TienLen {
             if let Some(reason) = tables::parse_refusal(&text) {
                 use proto::Refusal as R;
                 o.sent = None;
-                o.host_setup.refused(reason, tables::Fields::parse(&text).str("for"));
+                o.host_setup.refused(reason, proto::Fields::parse(&text).str("for"));
                 if reason != R::Already {
                     o.again_at = None;
                 }

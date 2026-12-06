@@ -22,7 +22,8 @@
 #            branch's commits; then its self-test (scripts/test-security.sh).
 #            Needs the network. A check whose tool is not installed says so
 #            (scripts/install-security-tools.sh installs them)
-#   test     cargo test (game rules, plus the contract every game must meet)
+#   test     cargo test (game rules, plus the contract every game must meet;
+#            Node.js too, for crates/proto's test of the page's flatten)
 #            and scripts/test-deploy.sh, scripts/test-deploy-api.sh (the deploy
 #            scripts against a fake wrangler)
 #   server   the arcade server in server/: TypeScript check and its tests

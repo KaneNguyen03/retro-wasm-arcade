@@ -8,6 +8,7 @@ Jenkins. The arcade server's own provisioning is in [backend.md](backend.md) and
 
 - Rust with the `wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`
 - [Trunk](https://trunkrs.dev) 0.21 or newer: `brew install trunk` or `cargo install trunk --locked`
+- Node.js 20 or newer: `cargo test` runs the page's `flatten` (`web/arcade_net.js`) in it, and `scripts/check.sh` needs it
 
 `cargo` must be the rustup-managed one, because a Homebrew `rust` install has
 no wasm32 standard library. If `which cargo` prints `/opt/homebrew/bin/cargo`,
