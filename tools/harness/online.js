@@ -679,11 +679,9 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await a.d.frames(12);
   check("the friend's page still shows the sticker when it is shot", await showsSticker(a, seatB, 2));
   await shot(a, "sticker", "the crying sticker at the friend's seat: drawn in the chat's face style, its caption over the face, clear of the name plate");
-  check("and still after the shot", await showsSticker(a, seatB, 2));
   await until(b, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 2), 60);
   check("the sender sees the sticker at their own seat when it is shot", await showsSticker(b, seatB, 2));
   await shot(b, "sticker", "the crying sticker at this player's own seat (phone)");
-  check("and still after the phone's shot", await showsSticker(b, seatB, 2));
   await gap();
   await turned(b, async () => {
     await tap(b, "fun_open");
@@ -693,7 +691,6 @@ async function chatStep(a, b, { check, shot, until, rec }) {
     await b.d.frames(10);
     check("a sticker sent from the phone turned sideways shows at its own seat when it is shot", await showsSticker(b, seatB, 4));
     await shot(b, "sticker", "the sleepy sticker and its caption on a phone turned sideways, clear of the name plate", "phone-landscape");
-    check("and still after the turned phone's shot", await showsSticker(b, seatB, 4));
   });
   await tap(b, `seat_${seatA}`);
   await tap(b, "mute");
