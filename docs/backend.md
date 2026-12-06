@@ -503,8 +503,9 @@ Not covered by a golden, and why:
 - The hard stop in the middle of a hand (`aborted: "tables_full"`, then 4006
   in the same event): it belongs in a scenario of its own.
 - `too_fast` (a message dropped past a socket's 12 in 10 s) and the close
-  for a second window past 12: they need bursts of more than 12 messages in
-  a window, which no recorded scenario sends;
+  for a second window past 12 within a minute. The one recorded burst, 37
+  pings at a public table, never gets `too_fast` (pings are always
+  answered) and stays in one window, so it is closed only at the 37th;
   `server/test/between-hands.test.ts` ("repeats and the socket limits")
   checks each case.
 - Poker's chat, reactions, throws, setup, kick and closes: the same code as

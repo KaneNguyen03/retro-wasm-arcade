@@ -801,8 +801,8 @@ export class CardTable extends DurableObject<Env> {
     if (!tr || tr.n - tr.moves <= SOCKET_LIMITS.messagesPer10s || ws.readyState !== WebSocket.OPEN) return;
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     if (!meta || meta.over === tr.window) return;
-    if (tr.window - (meta.over ?? 0) < SOCKET_LIMITS.softGapWindows) return ws.close(CLOSE_TOO_MANY, "too many messages");
     ws.serializeAttachment({ ...meta, over: tr.window } satisfies SocketMeta);
+    if (tr.window - (meta.over ?? 0) < SOCKET_LIMITS.softGapWindows) ws.close(CLOSE_TOO_MANY, "too many messages");
   }
 
   private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
