@@ -292,6 +292,28 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     guest.close();
   });
 
+  it("a refresh that falls due while a change of seats is unreported: two tries while the lobby is down, then one report with both", async () => {
+    const host = await quietRoom();
+    const t0 = await now(host.table);
+    await alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS - MINUTE);
+    await skew(host.table, t0 + LOBBY_REFRESH_MS - MINUTE - (await now(host.table)));
+    const tries = await lobbyAnswering(host.table, () => Promise.reject(new Error("lobby down")));
+    const guest = await Player.make();
+    expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    await settle();
+    const n = tries.length;
+    expect(n).toBeGreaterThan(0);
+    await alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS);
+    expect(tries).toHaveLength(n + 2);
+    await vars(host.table, { LOBBY: env.LOBBY });
+    const sent = await reportsOf(host.table);
+    await alarmsUntil(host.table, (await now(host.table)) + 31_000);
+    expect(sent).toEqual([expect.objectContaining({ accounts: [host.id, guest.id], closed: false })]);
+    expect((await inLobby((l) => l.live?.[host.table])).accounts).toEqual([host.id, guest.id]);
+    host.close();
+    guest.close();
+  });
+
   it("comes at least five minutes before the lobby forgets: room for a late alarm and for tries again", () => {
     expect(STALE_MS - LOBBY_REFRESH_MS).toBeGreaterThanOrEqual(5 * MINUTE);
   });
