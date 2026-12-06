@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
-import { advance, inside, Msg, Player, playOut, privateRoom, refusal, settle, skew } from "./tables-helpers";
+import { advance, inside, Msg, plainDeals, Player, playOut, privateRoom, refusal, settle, skew } from "./tables-helpers";
 
 async function toResults(players: Player[]): Promise<Msg> {
   players[0].send({ t: "start" });
@@ -54,6 +54,7 @@ describe("the end of a hand", () => {
   it("a public table's results stay up 15 s", async () => {
     const p = await Player.make();
     await p.join("/v1/tables/quick", { room: "beginner" });
+    await plainDeals(p.table);
     await advance(p.table, CLOCK.publicFill + 1);
     await playOut(p.table, [p]);
     const s = await p.latest();

@@ -590,6 +590,12 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   pb = await until(b, (x) => x.chat && x.chat.lines.length > 1, 300);
   const second = pb && pb.chat.lines[pb.chat.lines.length - 1];
   check("a message past 250 characters arrives cut to 250", second && Array.from(second).length <= 250 && second === cut, second && Array.from(second).length);
+  await gap();
+  const head = Array.from(long).slice(0, 249).join("");
+  await type(a, head + "\u{1F1FB}\u{1F1F3}");
+  pb = await until(b, (x) => x.chat && x.chat.lines.length > 2, 300);
+  const third = pb && pb.chat.lines[pb.chat.lines.length - 1];
+  check("the field cuts at 250 between whole emoji: a flag that does not fit is left out", third === head.trim(), third && Array.from(third).length);
   pa = await until(a, (x) => x.chat && x.chat.lines.length > 1, 60);
   await a.d.frames(4);
   await shot(a, "chat-panel", "the chat panel: messages with names and times, the field, its counter, SEND, CHAT OFF");
