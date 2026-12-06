@@ -369,7 +369,7 @@ fn tl_f_12_nothing_is_sent_while_reconnecting_and_the_play_goes_once_after() {
     push(&mut g, &conn, msg, 1);
     tap_play(&mut g);
     tap_play(&mut g);
-    assert_eq!(sent(&conn, "play"), [tables::play_json(set("9d"), 4)]);
+    assert_eq!(sent(&conn, "play"), [ClientMsg::Play { cards: set("9d").0, ply: 4 }.to_json()]);
 }
 
 #[test]
@@ -397,7 +397,7 @@ fn tl_f_13_a_reconnect_jump_shows_the_current_trick_and_plays_at_the_new_ply() {
     tap(&mut g, p);
     assert_eq!(g.selected, set("9c 9d"));
     tap_play(&mut g);
-    assert_eq!(conn.borrow().sent.last().unwrap(), &tables::play_json(set("9c 9d"), 9));
+    assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Play { cards: set("9c 9d").0, ply: 9 }.to_json());
 }
 
 fn seat_ring(mask: u8, me: u8) -> (u8, u8, Vec<u8>) {
@@ -594,7 +594,7 @@ fn tl_f_m4_this_page_s_own_play_flies_from_where_it_is_drawn() {
     assert_eq!(g.selected, set("Jc"));
     let from = g.slots(5)[0] - vec2(0.0, g.lift(card("Jc")));
     tap_play(&mut g);
-    assert_eq!(conn.borrow().sent, [tables::play_json(set("Jc"), 5)]);
+    assert_eq!(conn.borrow().sent, [ClientMsg::Play { cards: set("Jc").0, ply: 5 }.to_json()]);
     let mine = set("3c 5h 7s 9d");
     push(&mut g, &conn, state(0, "playing", Some((1, 6, 1, mine, Some((set("Jc"), 0)))), &last_move(0, Some(set("Jc")), -1, 0, false)), 1);
     assert_eq!(g.pile.last().unwrap().seat, 0);
@@ -691,7 +691,7 @@ fn tl_f_m6_a_hand_ended_on_a_pass_keeps_the_final_trick() {
     push(&mut g, &conn, state(0, "playing", Some((1, 20, 0, set("Qd 5c"), Some((set("Ks"), 2)))), &format!("{two}seats.0.cards=2\nseats.2.cards=1\n")), 2);
     let pass = g.geo().pass.center();
     tap(&mut g, pass);
-    assert_eq!(conn.borrow().sent.last().unwrap(), &tables::pass_json(20));
+    assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Pass { ply: 20 }.to_json());
     let r = format!(
         "{two}handRules=31\nresult.n=1\nresult.plies=21\n{}result.units.0=4\nresult.units.1=0\nresult.units.2=-4\nresult.units.3=0\nresult.finish.0=0\nresult.finish.1=2\n\
          result.hands.0={}\nresult.hands.2={}\nresult.breakdown.places.0=2\nresult.breakdown.places.2=-2\nresult.breakdown.leftovers.0=2\nresult.breakdown.leftovers.2=-2\nresult.breakdown.stuck.2=true\n",
@@ -814,12 +814,12 @@ fn sv_c_19_reactions_wait_for_the_gap_on_the_page() {
     let (mut g, conn) = online_game();
     push(&mut g, &conn, state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""), 1);
     react(&mut g, 5);
-    assert_eq!(conn.borrow().sent.last().unwrap(), &tables::react_json(5));
+    assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::React { id: 5 }.to_json());
     react(&mut g, 3);
     assert_eq!(sent(&conn, "react").len(), 1, "{:?}", conn.borrow().sent);
     frames(&mut g, 76);
     react(&mut g, 3);
-    assert_eq!(sent(&conn, "react"), [tables::react_json(5), tables::react_json(3)]);
+    assert_eq!(sent(&conn, "react"), [ClientMsg::React { id: 5 }.to_json(), ClientMsg::React { id: 3 }.to_json()]);
 }
 
 #[test]

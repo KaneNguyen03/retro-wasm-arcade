@@ -18,6 +18,7 @@ use crate::table_ui;
 use crate::tables::{self, error_text, Conn, Join, JsConn, LastMove, Phase as TPhase, SeatKind, Status as CStatus, TableView};
 use cards::card::FULL_DECK;
 use cards::tien_len::{classify, Breakdown, Trick};
+use proto::ClientMsg;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Screen {
@@ -233,8 +234,8 @@ impl Online {
         self.age = 0.0;
     }
 
-    fn send(&mut self, json: &str) {
-        self.conn.send(json);
+    fn send(&mut self, msg: ClientMsg) {
+        self.conn.send(msg);
     }
 
     fn rot(&self, server_seat: u8) -> u8 {
@@ -501,7 +502,7 @@ impl TienLen {
         let want = crate::lobby::auto_finish_on();
         if v.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) {
             o.auto_sent = Some(want);
-            o.conn.send(&format!("{{\"t\":\"auto\",\"on\":{want}}}"));
+            o.conn.send(ClientMsg::Auto { on: want });
         }
         if v.auto_finish == want { o.auto_sent = None; }
         let home = v.hand.as_ref().is_some_and(|h| h.auto) && !o.view.as_ref().and_then(|p| p.hand.as_ref()).is_some_and(|h| h.auto);
@@ -711,11 +712,11 @@ impl TienLen {
         }
         let Some(o) = self.online.as_mut() else { return };
         let Some(ply) = o.view.as_ref().and_then(|v| v.hand.as_ref()).map(|h| h.ply) else { return };
-        let json = match mv {
-            Move::Play(c) => tables::play_json(c, ply),
-            Move::Pass => tables::pass_json(ply),
+        let msg = match mv {
+            Move::Play(c) => ClientMsg::Play { cards: c.0, ply },
+            Move::Pass => ClientMsg::Pass { ply },
         };
-        o.send(&json);
+        o.send(msg);
         o.sent = Some(ply);
         self.note = None;
     }
@@ -861,14 +862,14 @@ impl TienLen {
                     // Played for coins, the payout is always by place (the server's rule).
                     Some(i) if editable && up && !(i == RULE_ROWS - 1 && v.stakes_on) => {
                         let next = rules_after_tap(rules_of(o.rules_sent.unwrap_or(v.rules)), i).bits();
-                        o.send(&tables::rules_json(next));
+                        o.send(ClientMsg::Rules { rules: next });
                         o.rules_sent = Some(next);
                         sound::play(Sfx::Select);
                     }
                     Some(_) => {}
                     None if setup && taps.tapped(sheet_setup(l)) => {
                         if up && !o.setup_sent {
-                            o.send("{\"t\":\"setup\"}");
+                            o.send(ClientMsg::Setup);
                             o.setup_sent = true;
                             o.rules_open = false;
                             sound::play(Sfx::Select);
@@ -887,7 +888,7 @@ impl TienLen {
             return;
         }
         let Online { chat, conn, .. } = o;
-        if chat.update(dt, input, &cx, &mut |json| conn.send(json)) {
+        if chat.update(dt, input, &cx, &mut |msg| conn.send(msg)) {
             return;
         }
         let rules_button = match v.phase {
@@ -906,7 +907,7 @@ impl TienLen {
                 // The host removes a player (between hands).
                 let local = (1..SEATS as u8).find(|&s| hit(kick_rect(g.avatar[s as usize]))).unwrap_or(1);
                 let seat = o.server_seat(local);
-                o.send(&format!("{{\"t\":\"kick\",\"seat\":{seat}}}"));
+                o.send(ClientMsg::Kick { seat });
                 sound::play(Sfx::Back);
             }
             TPhase::Waiting if v.host && v.private && (1..SEATS as u8).any(|s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))) => {
@@ -917,13 +918,13 @@ impl TienLen {
                 let x = &v.seats[seat as usize];
                 let [level, remove] = bot_controls(g.avatar[local as usize], self.portrait);
                 let msg = match x.kind {
-                    SeatKind::Empty if hit(add_rect(g.avatar[local as usize], self.portrait)) => Some(tables::seat_json(seat, Some(1))),
-                    SeatKind::Bot if hit(level) => Some(tables::seat_json(seat, Some(tables::next_level(x.level, 2)))),
-                    SeatKind::Bot if hit(remove) => Some(tables::seat_json(seat, None)),
+                    SeatKind::Empty if hit(add_rect(g.avatar[local as usize], self.portrait)) => Some(ClientMsg::Seat { seat, bot: Some(1) }),
+                    SeatKind::Bot if hit(level) => Some(ClientMsg::Seat { seat, bot: Some(tables::next_level(x.level, 2)) }),
+                    SeatKind::Bot if hit(remove) => Some(ClientMsg::Seat { seat, bot: None }),
                     _ => None,
                 };
                 if let Some(m) = msg {
-                    o.send(&m);
+                    o.send(m);
                     sound::play(Sfx::Select);
                 }
             }
@@ -931,7 +932,7 @@ impl TienLen {
                 // The host's practice points per unit.
                 let points = tables::step(&tables::PRACTICE_POINTS, v.points, hit(l.more));
                 if points != v.points {
-                    o.send(&format!("{{\"t\":\"practice\",\"points\":{points}}}"));
+                    o.send(ClientMsg::PracticePoints { points });
                     sound::play(Sfx::Select);
                 }
             }
@@ -941,10 +942,10 @@ impl TienLen {
                     sound::play(Sfx::Select);
                 } else if v.you.is_none() && v.waiting.is_none() && hit(l.start) {
                     // The seat was given up (idle hands): sit down again (Poker bug 3).
-                    o.send("{\"t\":\"again\"}");
+                    o.send(ClientMsg::Again);
                     sound::play(Sfx::Select);
                 } else if v.host && v.players() >= 2 && (hit(l.start) || input.action_pressed) {
-                    o.send("{\"t\":\"start\"}");
+                    o.send(ClientMsg::Start);
                     sound::play(Sfx::Select);
                 } else if hit(l.leave) {
                     self.online_leave();
@@ -954,7 +955,7 @@ impl TienLen {
                 let ready = o.ready(&v);
                 if hit(g.play) || input.action_pressed {
                     if !ready && up {
-                        o.send("{\"t\":\"again\"}");
+                        o.send(ClientMsg::Again);
                         o.again_at = Some(o.age);
                         sound::play(Sfx::Select);
                     }
@@ -1810,7 +1811,7 @@ mod tests {
         tap(&mut g, card_at(1));
         tap(&mut g, card_at(0));
         tap(&mut g, vec2(880.0, 399.0));
-        assert_eq!(conn.borrow().sent, vec![tables::play_json(set("3s"), 0)]);
+        assert_eq!(conn.borrow().sent, vec![ClientMsg::Play { cards: set("3s").0, ply: 0 }.to_json()]);
         assert_eq!(g.table.hands[0], mine);
         assert!(!g.your_turn(), "waiting for the table's answer");
         tap(&mut g, vec2(880.0, 399.0));
@@ -1868,7 +1869,7 @@ mod tests {
             assert!(g.your_turn(), "{mine}");
             let geo = g.geo();
             tap(&mut g, geo.pass.center());
-            assert_eq!(conn.borrow().sent.contains(&tables::pass_json(5)), sent, "{mine}");
+            assert_eq!(conn.borrow().sent.contains(&ClientMsg::Pass { ply: 5 }.to_json()), sent, "{mine}");
             assert!(g.note.is_none() && g.wobble == 0.0, "{mine}");
         }
     }
@@ -1883,7 +1884,7 @@ mod tests {
         assert!(g.online.as_ref().unwrap().chat.fun.sheet);
         let s = crate::chat::sheet_lay(cx.size, cx.portrait);
         tap(&mut g, s.reacts[5].center());
-        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::react_json(5));
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::React { id: 5 }.to_json());
         conn.borrow_mut().inbox.push("t=react\nseat=2\nid=1".to_string());
         frames(&mut g, 1);
         assert_eq!(g.online.as_ref().unwrap().chat.fun.reactions.len(), 1);
@@ -2078,7 +2079,7 @@ mod tests {
         g.update(1.0 / 30.0, &Input { pointer: row, ..Input::default() });
         assert_eq!(conn.borrow().sent.len(), sent, "no toggle from a value the host no longer sees");
         tap(&mut g, row);
-        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json(23 & !2), "a fresh tap toggles what is shown");
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: 23 & !2 }.to_json(), "a fresh tap toggles what is shown");
     }
 
     #[test]
@@ -2117,9 +2118,9 @@ mod tests {
         let rows = card_ui::option_rects(l.sheet, RULE_ROWS);
         // Cóng off; then the payout from by place to nhất ăn tất.
         tap(&mut g, rows[1].center());
-        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json(23 & !2));
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: 23 & !2 }.to_json());
         tap(&mut g, rows[5].center());
-        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json((23 & !2) | 32));
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: (23 & !2) | 32 }.to_json());
         tap(&mut g, l.close.center());
         assert!(!g.online.as_ref().unwrap().rules_open);
         // Another player reads them and cannot change them.
@@ -2312,7 +2313,7 @@ mod tests {
         tap(&mut g, rows[1].center());
         tap(&mut g, rows[3].center());
         let sent: Vec<String> = conn.borrow().sent.iter().filter(|m| m.contains("rules")).cloned().collect();
-        assert_eq!(sent, vec![tables::rules_json(23 & !2), tables::rules_json((23 & !2) | 8)]);
+        assert_eq!(sent, vec![ClientMsg::Rules { rules: 23 & !2 }.to_json(), ClientMsg::Rules { rules: (23 & !2) | 8 }.to_json()]);
         assert_eq!(g.online.as_ref().unwrap().rules_sent, Some((23 & !2) | 8));
         conn.borrow_mut().inbox.push(state(0, "waiting", None, &format!("rules={}\n", (23 & !2) | 8)));
         frames(&mut g, 1);
@@ -2419,7 +2420,7 @@ mod tests {
         tap(&mut g, rows[RULE_ROWS - 1].center());
         assert!(conn.borrow().sent.iter().all(|m| !m.contains("rules")), "{:?}", conn.borrow().sent);
         tap(&mut g, rows[0].center());
-        assert_eq!(conn.borrow().sent.last().unwrap(), &tables::rules_json(23 & !1));
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: 23 & !1 }.to_json());
     }
 
     #[test]

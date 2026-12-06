@@ -11,6 +11,7 @@
 
 use cards::tien_len::SEATS;
 use cards::{Card, CardSet};
+use proto::ClientMsg;
 use std::collections::HashMap;
 
 /// How a page joins a table.
@@ -124,8 +125,8 @@ pub trait Conn {
     fn error(&self) -> String;
     /// The oldest message from the table, as `key=value` lines.
     fn next(&mut self) -> Option<String>;
-    /// A message to the table (JSON).
-    fn send(&mut self, json: &str);
+    /// A message to the table.
+    fn send(&mut self, msg: ClientMsg);
     fn leave(&mut self);
     /// Shares the private room's link (the phone's share sheet, or a copy).
     fn share(&mut self);
@@ -236,7 +237,8 @@ impl Conn for JsConn {
         None
     }
 
-    fn send(&mut self, json: &str) {
+    fn send(&mut self, msg: ClientMsg) {
+        let json = msg.to_json();
         #[cfg(target_arch = "wasm32")]
         // SAFETY: the pointer/length pair describes `json`; copied at once.
         unsafe {
@@ -682,30 +684,6 @@ pub fn error_text(code: &str) -> &'static str {
 
 pub use proto::{PRACTICE_POINTS, PRACTICE_POKER, REACTIONS};
 
-/// The JSON for a play, a pass, a reaction...
-pub fn play_json(cards: CardSet, ply: u32) -> String {
-    format!("{{\"t\":\"play\",\"cards\":{},\"ply\":{ply}}}", cards.0)
-}
-
-pub fn pass_json(ply: u32) -> String {
-    format!("{{\"t\":\"pass\",\"ply\":{ply}}}")
-}
-
-pub fn react_json(id: u8) -> String {
-    format!("{{\"t\":\"react\",\"id\":{id}}}")
-}
-
-/// The host's Tiến lên rule options (`Rules::bits`).
-pub fn rules_json(bits: u32) -> String {
-    format!("{{\"t\":\"rules\",\"rules\":{bits}}}")
-}
-
-/// The host sets up a seat of a private room: a bot of `level` (0 easy,
-/// 1 normal, 2 hard), or none (`None`: the seat is left empty).
-pub fn seat_json(seat: u8, level: Option<u8>) -> String {
-    format!("{{\"t\":\"seat\",\"seat\":{seat},\"bot\":{}}}", level.map_or(-1, i32::from))
-}
-
 /// The next (`up`) or previous choice in `list` after `now` (the nearest
 /// when `now` is not in it), kept within the list.
 pub fn step<T: Copy + PartialOrd>(list: &[T], now: T, up: bool) -> T {
@@ -771,8 +749,8 @@ pub mod fake {
             let mut c = self.borrow_mut();
             (!c.inbox.is_empty()).then(|| c.inbox.remove(0))
         }
-        fn send(&mut self, json: &str) {
-            self.borrow_mut().sent.push(json.to_string());
+        fn send(&mut self, msg: ClientMsg) {
+            self.borrow_mut().sent.push(msg.to_json());
         }
         fn leave(&mut self) {
             let mut c = self.borrow_mut();
@@ -880,13 +858,6 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         assert_eq!(h.mine, CardSet::EMPTY);
         assert_eq!(h.turn, 0);
         assert_eq!(v.seats[0].cards, 13);
-    }
-
-    #[test]
-    fn moves_are_written_as_the_server_reads_them() {
-        assert_eq!(play_json(CardSet(5), 3), "{\"t\":\"play\",\"cards\":5,\"ply\":3}");
-        assert_eq!(pass_json(4), "{\"t\":\"pass\",\"ply\":4}");
-        assert_eq!(react_json(7), "{\"t\":\"react\",\"id\":7}");
     }
 
     #[test]
