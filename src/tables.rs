@@ -869,10 +869,7 @@ impl HostSetup {
     /// SETUP can be pressed again; other refusals change nothing.
     pub fn refused(&mut self, reason: proto::Refusal, about: Option<&str>) {
         use proto::Refusal as R;
-        let refused = |k: SetupKey| match (about, k) {
-            (None, _) | (Some("seat"), SetupKey::Seat(_)) | (Some("practice"), SetupKey::Practice) | (Some("rules"), SetupKey::Rules) => true,
-            _ => false,
-        };
+        let refused = |k: SetupKey| matches!((about, k), (None, _) | (Some("seat"), SetupKey::Seat(_)) | (Some("practice"), SetupKey::Practice) | (Some("rules"), SetupKey::Rules));
         let setup = about.is_none_or(|k| matches!(k, "seat" | "practice" | "rules"));
         if setup && matches!(reason, R::Busy | R::NotNow | R::BadInput | R::NotHost | R::BadSeat) {
             self.taps.retain(|t| !refused(t.key));
