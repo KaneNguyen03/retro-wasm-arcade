@@ -528,7 +528,9 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   nothing tapped while the page is reconnecting is sent later.
 - **SETUP** on the results is sent once and greyed until the table's
   waiting room comes back, for 3 seconds at most (lost on the way); a
-  refusal or the link going down lights it again.
+  refusal lights it again, and so does a dropped link once it is back
+  (greyed while the page is reconnecting, as nothing could be sent).
+- **Leaving** the table drops everything the host had waiting there.
 
 ## The protocol
 

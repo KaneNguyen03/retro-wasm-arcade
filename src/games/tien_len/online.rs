@@ -227,6 +227,7 @@ impl Online {
         self.conn.join(how, arg);
         self.screen = Screen::Joining;
         self.view = None;
+        self.host_setup = tables::HostSetup::default();
         self.shown = None;
         self.sent = None;
         self.age = 0.0;
@@ -411,6 +412,7 @@ impl TienLen {
         } else {
             o.screen = Screen::Lobby;
             o.view = None;
+            o.host_setup = tables::HostSetup::default();
         }
     }
 
@@ -1007,6 +1009,7 @@ impl TienLen {
             o.conn.leave();
             o.screen = Screen::Lobby;
             o.view = None;
+            o.host_setup = tables::HostSetup::default();
             o.shown = None;
             if o.from_picker {
                 self.online = None;
@@ -2433,6 +2436,26 @@ mod tests {
         let sent = conn.borrow().sent.clone();
         assert_eq!(sent.iter().filter(|m| m.contains("practice")).collect::<Vec<_>>(), ["{\"t\":\"practice\",\"points\":50}"], "10, 20, 50");
         assert_eq!(sent.iter().filter(|m| m.contains("seat")).collect::<Vec<_>>(), ["{\"t\":\"seat\",\"seat\":1,\"bot\":2}"], "Easy, Normal, Hard");
+    }
+
+    #[test]
+    fn a_setup_tap_waiting_at_one_table_never_reaches_the_next() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "practice.points=10\n"));
+        frames(&mut g, 1);
+        let l = lay(false);
+        tap(&mut g, l.more.center());
+        frames(&mut g, 15);
+        tap(&mut g, l.more.center());
+        frames(&mut g, 15);
+        assert_eq!(conn.borrow().sent.iter().filter(|m| m.contains("practice")).count(), 1, "20 on its way, 50 waits for it");
+        g.online_leave();
+        tap(&mut g, l.create.center());
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "practice.points=10\n"));
+        frames(&mut g, 5 * 30);
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("\"points\":50")), "{:?}", conn.borrow().sent);
     }
 
     #[test]
