@@ -5,7 +5,6 @@ import { clock, snapshot, vars } from "./seams";
 import { advance, Msg, NOW, plainDeals, Player, settle, stubOf } from "./tables-helpers";
 
 export { writes } from "./seams";
-export type Inner = any;
 
 export async function solo(p: Player, room = "beginner"): Promise<void> {
   await p.join("/v1/tables/rooms", { room });
