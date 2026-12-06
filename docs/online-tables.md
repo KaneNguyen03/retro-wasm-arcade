@@ -502,27 +502,29 @@ SETUP beside PLAY AGAIN (`{"t":"setup"}`, sent once), back to that setup.
 
 ### Host setup taps
 
-Every message counts toward the socket's 12 per 10 seconds (more closes
-it, 4008) and every change toward the table's 30 actions a minute, so the
-page never sends one message per tap. Both games keep the host's setup in
-`tables::HostSetup` (`src/tables.rs`):
+Every message counts toward the socket's 12 per 10 seconds, every refusal
+toward its 5 (more of either closes it, 4008), and every change toward the
+table's 30 actions a minute, so the page never sends one message per tap.
+Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
 
 - **A tap shows at once,** on the button, the points line or the rules
   sheet, and the next tap goes on from it: two quick taps on `+`, or on a
   bot's level, are two steps. The value stays shown until the table's state
   shows it, 3 seconds at most (a message lost with a socket the page never
-  saw drop, a hidden tab: the table's value shows again).
+  saw drop, a hidden tab: the table's value shows again). A person taking
+  the seat drops the host's taps on it.
 - **One message per control, with its latest value,** 0.4 s after the
   control's last tap (the rules, the points or chips, each seat), and at
-  most 5 setup messages in any 12 seconds; a value waiting longer goes when
-  the budget allows. START goes after what is waiting, so the hand is
-  dealt with it: at once when that fits in 10 setup messages in those 12
-  seconds, else as soon as the last of it has gone. Taps that come back to
-  what the table shows send nothing.
+  most 5 setup messages in any 12 seconds, so even if the table refuses
+  every one the socket stays open; a value waiting longer goes when the
+  budget allows. Taps that come back to what the table shows send nothing.
+- **START** sends the values waiting at once (within the same budget), then
+  goes when the table's state shows every one of them, so the hand is dealt
+  with what the host sees. A refusal, a value the table does not show within
+  3 seconds, or the link going down drops it: the host presses START again.
 - **Refused** (`busy`, `not_now`, `bad_input`, `not_host`, `bad_seat`), or
-  the link down: every waiting value, and a START waiting for them, is
-  dropped and the table's show again; nothing tapped while the page is
-  reconnecting is sent later.
+  the link down: every waiting value is dropped and the table's show again;
+  nothing tapped while the page is reconnecting is sent later.
 - **SETUP** on the results is sent once and greyed until the table's
   waiting room comes back, for 3 seconds at most (lost on the way); a
   refusal or the link going down lights it again.

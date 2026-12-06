@@ -716,7 +716,6 @@ impl Poker {
         let Some(n) = &mut self.net else { return };
         n.turn_left = (n.turn_left - dt).max(0.0);
         n.starts_in = (n.starts_in - dt).max(0.0);
-        n.host_setup.tick(dt, n.conn.as_mut());
         for _ in 0..32 {
             let Some(text) = n.conn.next() else { break };
             if n.chat.receive(&text) {
@@ -769,9 +768,9 @@ impl Poker {
             if n.setup() {
                 let practice = chips_value((n.chips, n.blind));
                 n.host_setup.shown(|k| match k {
-                    SetupKey::Seat(s) => n.levels.get(s as usize).map_or(-1, |&l| l.into()),
-                    SetupKey::Practice => practice,
-                    SetupKey::Rules => 0,
+                    SetupKey::Seat(s) => n.levels.get(s as usize).filter(|&&l| l != -1).map(|&l| l.into()),
+                    SetupKey::Practice => Some(practice),
+                    SetupKey::Rules => None,
                 });
             } else {
                 n.host_setup.clear();
@@ -836,6 +835,7 @@ impl Poker {
                 self.view = None;
             }
         }
+        n.host_setup.tick(dt, n.conn.as_mut());
     }
     /// The raise picker's targets: half the pot, the pot, everything.
     fn preset(&self, a: Action) -> Option<u32> {
@@ -2887,6 +2887,21 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         }
         let sent: Vec<String> = conn.borrow().sent.iter().filter(|m| m.contains("practice")).cloned().collect();
         assert_eq!(sent, ["{\"t\":\"practice\",\"chips\":5000,\"blind\":50}"], "1000, 2000, then 5000");
+    }
+
+    #[test]
+    fn a_waiting_start_is_dropped_by_a_refusal_read_in_the_same_frame() {
+        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, 0, 0, 0, 0]));
+        for seat in 1..6 {
+            g.click(Action::SeatLevel(seat));
+        }
+        g.click(Action::ChipsMore);
+        g.click(Action::Start);
+        assert_eq!(conn.borrow().sent.len(), 5, "the budget: {:?}", conn.borrow().sent);
+        conn.borrow_mut().inbox.push("t=refused\nreason=bad_seat".into());
+        g.update(13.0, &Input::default());
+        g.update(1.0 / 30.0, &Input::default());
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("start") && !m.contains("practice")), "{:?}", conn.borrow().sent);
     }
 
     #[test]

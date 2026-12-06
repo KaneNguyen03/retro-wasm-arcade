@@ -493,9 +493,9 @@ impl TienLen {
         o.sent = None;
         if host_edits(&v) {
             o.host_setup.shown(|k| match k {
-                SetupKey::Rules => v.rules.into(),
-                SetupKey::Practice => v.points.into(),
-                SetupKey::Seat(s) => v.seats.get(s as usize).map_or(-1, seat_value),
+                SetupKey::Rules => Some(v.rules.into()),
+                SetupKey::Practice => Some(v.points.into()),
+                SetupKey::Seat(s) => v.seats.get(s as usize).filter(|x| x.kind != SeatKind::Human).map(seat_value),
             });
         } else {
             o.host_setup.clear();
@@ -742,6 +742,9 @@ impl TienLen {
         if self.online.as_ref().is_some_and(|o| o.asked.is_none()) {
             self.online_receive();
         }
+        if let Some(o) = self.online.as_mut() {
+            o.host_setup.tick(dt, o.conn.as_mut());
+        }
         self.taps.guard(self.press_context());
         self.track_controls();
         let portrait = self.portrait;
@@ -754,7 +757,6 @@ impl TienLen {
             *s = (*s - dt).max(0.0);
         }
         let status = o.conn.status();
-        o.host_setup.tick(dt, o.conn.as_mut());
         if status.down() {
             o.again_at = None;
             o.auto_sent = None;
@@ -2021,6 +2023,8 @@ mod tests {
             tap(&mut g, bot_controls(geo.avatar[3], portrait)[0].center());
             frames(&mut g, 15);
             assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":3,\"bot\":0}");
+            conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=empty\nseats.3.level=0\n"));
+            frames(&mut g, 1);
             // Alone: + BOT on the empty seats; START does nothing until two are at the table.
             conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=empty\nseats.2.kind=empty\nseats.3.kind=empty\n"));
             frames(&mut g, 1);
@@ -2034,10 +2038,13 @@ mod tests {
             let r = add_rect(geo.avatar[1], portrait);
             tap(&mut g, vec2(geo.avatar[1].x + 16.0, r.center().y));
             assert_eq!(g.online.as_ref().unwrap().host_setup.value(SetupKey::Seat(1), -2), 1, "{portrait}: + BOT has no dead strip");
-            conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=empty\nseats.2.kind=bot\nseats.3.kind=empty\n"));
+            conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=empty\nseats.2.kind=bot\nseats.2.level=1\nseats.3.kind=empty\n"));
             frames(&mut g, 1);
             tap(&mut g, lay(portrait).start.center());
-            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"start\"}");
+            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":1,\"bot\":1}", "{portrait}: START sends the bot the host sees first");
+            conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=bot\nseats.1.level=1\nseats.2.kind=bot\nseats.2.level=1\nseats.3.kind=empty\n"));
+            frames(&mut g, 2);
+            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"start\"}", "{portrait}: then START, once the table shows it");
         }
     }
 

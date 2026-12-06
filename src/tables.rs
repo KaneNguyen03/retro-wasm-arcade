@@ -722,17 +722,16 @@ pub enum SetupKey {
 /// Seconds after a control's last tap before its value goes to the table.
 pub const SETUP_QUIET: f32 = 0.4;
 const SETUP_BUDGET: usize = 5;
-const SETUP_CAP: usize = 10;
 const SETUP_WINDOW: f32 = 12.0;
 const ANSWER_WAIT: f32 = 3.0;
 
 /// The host's setup on its way to the table, for both card games. A tap
 /// shows at once ([`HostSetup::value`]) and the next tap goes on from it;
 /// each control sends only its latest value, once its taps pause, and shows
-/// it until the table does. A host's socket stays under the table's 12
-/// messages per 10 s (`docs/online-tables.md`): at most 5 setup messages in
-/// any 12 s as taps pause, 10 with what START takes along
-/// ([`HostSetup::start`]). Also SETUP on the results ([`HostSetup::reopen`]).
+/// it until the table does. At most 5 setup messages go in any 12 s, START's
+/// included ([`HostSetup::start`]), so a host's socket stays under the
+/// table's 12 messages and 5 refusals per 10 s (`docs/online-tables.md`).
+/// Also SETUP on the results ([`HostSetup::reopen`]).
 #[derive(Default)]
 pub struct HostSetup {
     taps: Vec<SetupTap>,
@@ -770,22 +769,27 @@ impl HostSetup {
         self.taps.retain(|t| t.want.is_some() || t.flying.is_some());
     }
 
-    /// What the table's waiting room shows now, by control: a value sent is
-    /// done once shown, and SETUP was answered.
-    pub fn shown(&mut self, table: impl Fn(SetupKey) -> i64) {
-        for t in &mut self.taps {
-            if t.flying.is_some_and(|f| f.0 == table(t.key)) {
-                t.flying = None;
+    /// What the table's waiting room shows now, by control (`None`: the
+    /// table no longer offers it, a person took the seat): a value sent is
+    /// done once shown, a control gone drops its taps, and SETUP was answered.
+    pub fn shown(&mut self, table: impl Fn(SetupKey) -> Option<i64>) {
+        self.taps.retain_mut(|t| match table(t.key) {
+            None => false,
+            Some(now) => {
+                if t.flying.is_some_and(|f| f.0 == now) {
+                    t.flying = None;
+                }
+                t.want.is_some() || t.flying.is_some()
             }
-        }
-        self.taps.retain(|t| t.want.is_some() || t.flying.is_some());
+        });
         self.reopened = None;
     }
 
     /// Time passes: each control whose taps paused sends its value, within
     /// the budget; a value sent and not shown within 3 s counts as lost
-    /// (with a socket the page never saw drop). When the link is down
-    /// nothing goes and everything is forgotten, SETUP and START included.
+    /// (with a socket the page never saw drop) and drops a waiting START.
+    /// When the link is down nothing goes and everything is forgotten,
+    /// SETUP and START included.
     pub fn tick(&mut self, dt: f32, conn: &mut dyn Conn) {
         self.clock += dt;
         self.down = conn.status().down();
@@ -798,35 +802,38 @@ impl HostSetup {
         for t in &mut self.taps {
             if t.flying.is_some_and(|f| now - f.1 >= ANSWER_WAIT) {
                 t.flying = None;
+                self.starting = false;
             }
         }
         self.taps.retain(|t| t.want.is_some() || t.flying.is_some());
-        if self.starting {
-            self.start(conn);
-        } else {
-            self.send(conn, SETUP_QUIET, SETUP_BUDGET);
-        }
+        self.send(conn, if self.starting { 0.0 } else { SETUP_QUIET });
+        self.go(conn);
     }
 
-    /// START: the values waiting go first, so the hand is dealt with them;
-    /// START follows at once, or as soon as the last of them could go.
+    /// START: the values waiting go first, without waiting for the taps to
+    /// pause; START follows once the table shows every one of them, so the
+    /// hand is dealt with what the host sees.
     pub fn start(&mut self, conn: &mut dyn Conn) {
         self.starting = true;
-        self.send(conn, 0.0, SETUP_CAP);
-        if self.taps.iter().all(|t| t.want.is_none()) {
+        self.send(conn, 0.0);
+        self.go(conn);
+    }
+
+    fn go(&mut self, conn: &mut dyn Conn) {
+        if self.starting && self.taps.is_empty() {
             conn.send(ClientMsg::Start);
             self.starting = false;
         }
     }
 
-    fn send(&mut self, conn: &mut dyn Conn, quiet: f32, budget: usize) {
+    fn send(&mut self, conn: &mut dyn Conn, quiet: f32) {
         let now = self.clock;
         self.sent.retain(|&at| now - at < SETUP_WINDOW);
         for t in &mut self.taps {
             if !t.want.as_ref().is_some_and(|w| now - w.1 >= quiet) {
                 continue;
             }
-            if self.sent.len() >= budget {
+            if self.sent.len() >= SETUP_BUDGET {
                 break;
             }
             let Some((value, _, msg)) = t.want.take() else { continue };
@@ -1056,7 +1063,7 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
                 table[(n / 100_000) as usize] = n % 100_000;
                 at.push(frame);
             }
-            h.shown(|key| table[keys.iter().position(|&x| x == key).unwrap()]);
+            h.shown(|key| Some(table[keys.iter().position(|&x| x == key).unwrap()]));
         }
         assert_eq!(table, last, "every control ends on its last tap");
         assert_eq!(h.value(SetupKey::Rules, -9), -9, "and nothing is left waiting");
@@ -1066,8 +1073,10 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         }
         h.tap(SetupKey::Practice, 0, 5, ClientMsg::PracticePoints { points: 5 });
         h.start(c.as_mut());
-        let n = conn.borrow().sent.len();
-        assert_eq!(conn.borrow().sent[n - 2..], [ClientMsg::PracticePoints { points: 5 }.to_json(), ClientMsg::Start.to_json()], "START takes what is waiting with it");
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::PracticePoints { points: 5 }.to_json(), "START takes what is waiting with it");
+        h.shown(|key| Some(if key == SetupKey::Practice { 5 } else { 0 }));
+        h.tick(0.1, c.as_mut());
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Start.to_json(), "and goes once the table shows it");
         h.tap(SetupKey::Seat(1), 0, 1, ClientMsg::Seat { seat: 9, bot: Some(1) });
         conn.borrow_mut().status = Some(Status::Reconnecting);
         h.tick(1.0, c.as_mut());
@@ -1084,31 +1093,50 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         use std::{cell::RefCell, rc::Rc};
         let conn = Rc::new(RefCell::new(FakeConn { status: Some(Status::Connected), ..FakeConn::default() }));
         let mut c: Box<dyn Conn> = Box::new(conn.clone());
+        let seat_of = |m: &str| m.strip_prefix("{\"t\":\"seat\",\"seat\":").and_then(|r| r.split_once(',')).map(|(s, _)| s.parse::<usize>().unwrap());
         let mut h = HostSetup::default();
         for seat in 0..12 {
             h.tap(SetupKey::Seat(seat), 0, 1, ClientMsg::Seat { seat, bot: Some(1) });
         }
         h.start(c.as_mut());
-        assert_eq!(conn.borrow().sent.len(), 10, "the cap: {:?}", conn.borrow().sent);
-        for _ in 0..16 * 30 {
+        assert_eq!(conn.borrow().sent.len(), 5, "START sends within the budget: {:?}", conn.borrow().sent);
+        let mut table = [0i64; 12];
+        for _ in 0..30 * 30 {
             h.tick(1.0 / 30.0, c.as_mut());
+            for m in conn.borrow().sent.iter() {
+                if let Some(s) = seat_of(m) {
+                    table[s] = 1;
+                }
+            }
+            h.shown(|k| match k {
+                SetupKey::Seat(s) => Some(table[s as usize]),
+                _ => None,
+            });
         }
         let sent = conn.borrow().sent.clone();
         assert_eq!(sent.len(), 13, "{sent:?}");
-        assert_eq!(sent[12], "{\"t\":\"start\"}", "START once, after the last value: {sent:?}");
-        assert_eq!(h.value(SetupKey::Seat(11), 0), 0, "sent, never shown by the table: its value shows again");
+        assert_eq!(sent[12], "{\"t\":\"start\"}", "START once, after the table showed every value: {sent:?}");
         conn.borrow_mut().sent.clear();
         let mut h = HostSetup::default();
-        for seat in 0..11 {
-            h.tap(SetupKey::Seat(seat), 0, 1, ClientMsg::Seat { seat, bot: Some(1) });
-        }
+        h.tap(SetupKey::Practice, 0, 5, ClientMsg::PracticePoints { points: 5 });
+        h.start(c.as_mut());
+        assert_eq!(conn.borrow().sent.len(), 1, "the value goes; START waits for the table to show it");
+        h.tick(4.0, c.as_mut());
+        assert_eq!(h.value(SetupKey::Practice, 0), 0, "sent, never shown by the table: its value shows again");
+        h.tick(1.0, c.as_mut());
+        assert_eq!(conn.borrow().sent.len(), 1, "and START is dropped: {:?}", conn.borrow().sent);
+        let mut h = HostSetup::default();
+        h.tap(SetupKey::Practice, 0, 5, ClientMsg::PracticePoints { points: 5 });
         h.start(c.as_mut());
         h.refused(proto::Refusal::Busy);
-        h.tick(13.0, c.as_mut());
+        h.tick(1.0, c.as_mut());
         assert!(conn.borrow().sent.iter().all(|m| !m.contains("start")), "refused: START waits for the host again: {:?}", conn.borrow().sent);
+        h.tap(SetupKey::Seat(1), -2, 1, ClientMsg::Seat { seat: 1, bot: Some(1) });
+        h.shown(|_| None);
+        assert_eq!(h.value(SetupKey::Seat(1), -1), -1, "a person took the seat: the bot tap is dropped");
         assert!(h.reopen(c.as_mut()));
         assert!(!h.can_reopen() && !h.reopen(c.as_mut()), "SETUP is sent once");
-        h.shown(|_| 0);
+        h.shown(|_| Some(0));
         assert!(h.can_reopen(), "the waiting room came back: SETUP answered");
     }
 
