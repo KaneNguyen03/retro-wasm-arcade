@@ -135,7 +135,7 @@ impl TableView {
 
 #[inline]
 pub(crate) fn seat_of(v: Option<i64>, seats: usize) -> Option<u8> {
-    v.filter(|s| (0..seats as i64).contains(s)).map(|s| s as u8)
+    v.and_then(|s| u8::try_from(s).ok()).filter(|&s| usize::from(s) < seats)
 }
 
 #[inline]
@@ -156,7 +156,14 @@ fn push_index(k: &mut String, i: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::key;
+    use super::{key, seat_of};
+
+    #[test]
+    fn a_seat_is_one_of_the_game_s_and_fits_a_u8() {
+        assert_eq!([-1, 0, 3, 4].map(|s| seat_of(Some(s), 4)), [None, Some(0), Some(3), None]);
+        assert_eq!([255, 256, 299].map(|s| seat_of(Some(s), 300)), [Some(255), None, None]);
+        assert_eq!(seat_of(None, 4), None);
+    }
 
     #[test]
     fn keys_write_every_index() {
