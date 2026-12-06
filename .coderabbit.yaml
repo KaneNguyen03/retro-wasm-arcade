@@ -195,7 +195,7 @@ reviews:
       instructions: |
         vitest inside workerd through Miniflare, a local D1. Tests may import anything from server/src.
         Flag tests that sleep on wall time instead of advancing alarms, assert on log text, or need the network.
-        Tests reach a card table through server/test/seams.ts: flag every new `internals(` call, and a new `inside(` call in a test file that has none left.
+        Every test reaches a card table only through server/test/seams.ts, where `inside` is private: flag every new `internals(` call, and any test outside seams.ts that runs code in a table (`runInDurableObject` on `env.TABLES` or `stubOf`).
 
     - path: "web/**"
       instructions: |

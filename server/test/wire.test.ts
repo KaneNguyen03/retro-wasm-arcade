@@ -6,7 +6,8 @@ import { CALL, CHECK, FOLD, RULES } from "../src/tables/rules";
 import { dayOf, utcDayOf } from "../src/time";
 import { setHands, setTableWrites, tableRows, tableWrites } from "./connection-helpers";
 import { call, newAccount, NOW } from "./helpers";
-import { advance, inside, Msg, plainDeals, Player, privateRoom, settle, skew } from "./tables-helpers";
+import { internals, snapshot, vars } from "./seams";
+import { advance, Msg, plainDeals, Player, privateRoom, settle, skew } from "./tables-helpers";
 import { wireControl } from "./wire";
 
 const SHARE_BASE = "https://share.test/?room=";
@@ -61,7 +62,7 @@ async function synced(p: Player): Promise<void> {
   await until(() => p.inbox.slice(from).some((m) => m.t === "pong"));
 }
 
-const offline = (p: Player) => until(() => inside(p.table, (t) => t.state!.seats.some((x) => x.account === p.id && x.offlineSince !== null)));
+const offline = (p: Player) => until(() => snapshot(p.table, (v) => v.state!.seats.some((x) => x.account === p.id && x.offlineSince !== null)));
 
 async function quiet(players: Player[], past: (s: Msg) => boolean): Promise<Msg> {
   let s = players[0].state;
@@ -96,9 +97,7 @@ async function pokerRoom(seats = 4): Promise<Player[]> {
   expect((await host.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats })).status).toBe(200);
   await plainDeals(host.table);
   wireControl({ table: host.table, stakes: "off" });
-  await inside(host.table, (t: any) => {
-    t.env = { ...t.env, TABLE_STAKES: "off" };
-  });
+  await vars(host.table, { TABLE_STAKES: "off" });
   const guest = await Player.make();
   expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
   return [host, guest];
@@ -262,7 +261,7 @@ describe("tiến lên", () => {
     p.close();
     await offline(p);
     await advance(p.table, CLOCK.away + 1);
-    await until(() => inside(p.table, (t: any) => t.runAt === null && t.state.hand.moves.length > before.hand.ply && t.turnNow() === before.you));
+    await until(() => internals(p.table, (t: any) => t.runAt === null && t.state.hand.moves.length > before.hand.ply && t.turnNow() === before.you));
     expect((await p.join(`/v1/tables/${p.table}/resume`)).status).toBe(200);
     const after = await quiet([p], dealt(before.hand.n));
     expect(after.you).toBe(before.you);
