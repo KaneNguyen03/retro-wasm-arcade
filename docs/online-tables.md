@@ -448,10 +448,10 @@ place, nhất ăn tất, by cards left).
   room the host's sheet also has SETUP, which takes the room back to the
   waiting room (`{"t":"setup"}`) where the rules, the bots and the points
   can all be changed before START deals the next hand. Quick taps on the
-  sheet go on from the options just sent (the sheet shows them until the
-  table does), so none is lost or sent twice; nothing is sent while the
-  page is reconnecting (no play or pass either: PLAY waits for the
-  connection, and the auto-finish choice is sent again on the new socket).
+  sheet go on from the options last tapped, sent as one message (see "Host
+  setup taps" below); nothing is sent while the page is reconnecting (no
+  play or pass either: PLAY waits for the connection, and the auto-finish
+  choice is sent again on the new socket).
 - **Settled on the server:** the units are the rules crate's own
   `settlement` (computed in the wasm, never by the page); with
   `TABLE_STAKES = "on"` the coins follow from them through `payouts`
@@ -499,6 +499,33 @@ person). Poker: one row per other seat in the middle of the table, `+ BOT`
 or the level and `X`, every button 60 field units across (phone landscape
 shrinks the field). On the results the Poker host of a private room has
 SETUP beside PLAY AGAIN (`{"t":"setup"}`, sent once), back to that setup.
+
+### Host setup taps
+
+Every message counts toward the socket's 12 per 10 seconds (more closes
+it, 4008) and every change toward the table's 30 actions a minute, so the
+page never sends one message per tap. Both games keep the host's setup in
+`tables::HostSetup` (`src/tables.rs`):
+
+- **A tap shows at once,** on the button, the points line or the rules
+  sheet, and the next tap goes on from it: two quick taps on `+`, or on a
+  bot's level, are two steps. The value stays shown until the table's state
+  shows it, 3 seconds at most (a message lost with a socket the page never
+  saw drop, a hidden tab: the table's value shows again).
+- **One message per control, with its latest value,** 0.4 s after the
+  control's last tap (the rules, the points or chips, each seat), and at
+  most 5 setup messages in any 12 seconds; a value waiting longer goes when
+  the budget allows. START goes after what is waiting, so the hand is
+  dealt with it: at once when that fits in 10 setup messages in those 12
+  seconds, else as soon as the last of it has gone. Taps that come back to
+  what the table shows send nothing.
+- **Refused** (`busy`, `not_now`, `bad_input`, `not_host`, `bad_seat`), or
+  the link down: every waiting value, and a START waiting for them, is
+  dropped and the table's show again; nothing tapped while the page is
+  reconnecting is sent later.
+- **SETUP** on the results is sent once and greyed until the table's
+  waiting room comes back, for 3 seconds at most (lost on the way); a
+  refusal or the link going down lights it again.
 
 ## The protocol
 
@@ -566,7 +593,8 @@ reached, 4006 the writes or the D1 rows at all tables were, or the hard
 stop (the tables are full until 07:00 in Vietnam). The page does not retry these. 4008/4009 (too many or
 too large messages) close only the connection and the seat is kept: the
 page comes back once, after 10 s; a second such close within two minutes
-is final. The codes are the `CLOSE_*` constants of `crates/proto`, which
+is final (the game says "Too many taps: wait a moment" for 4008, not that
+the table closed). The codes are the `CLOSE_*` constants of `crates/proto`, which
 the table and the page both read. The page hands a final code's number to
 the game, and `tables::error_text` (`src/tables.rs`) says why to the
 player, through `proto::CloseCode`; refused joins and messages go through
