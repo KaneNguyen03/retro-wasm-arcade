@@ -54,6 +54,7 @@ pub enum ClientMsg<'a> {
 impl ClientMsg<'_> {
     /// Appends the message as JSON to `out`, with the values it holds as
     /// they are.
+    #[inline]
     pub fn write_json(&self, out: &mut String) {
         use ClientMsg::*;
         out.push_str("{\"t\":\"");
@@ -119,6 +120,7 @@ impl ClientMsg<'_> {
     }
 
     /// The message as JSON.
+    #[inline]
     pub fn to_json(&self) -> String {
         let mut out = String::new();
         self.write_json(&mut out);
@@ -126,17 +128,20 @@ impl ClientMsg<'_> {
     }
 }
 
+#[inline]
 fn key(out: &mut String, name: &str) {
     out.push_str(",\"");
     out.push_str(name);
     out.push_str("\":");
 }
 
+#[inline]
 fn number(out: &mut String, name: &str, n: u64) {
     key(out, name);
     digits(out, n);
 }
 
+#[inline]
 fn signed(out: &mut String, name: &str, n: i32) {
     key(out, name);
     if n < 0 {
@@ -145,6 +150,7 @@ fn signed(out: &mut String, name: &str, n: i32) {
     digits(out, n.unsigned_abs().into());
 }
 
+#[inline]
 fn digits(out: &mut String, mut n: u64) {
     let mut buf = [0u8; 20];
     let mut i = buf.len();
@@ -163,6 +169,7 @@ fn digits(out: &mut String, mut n: u64) {
 
 /// A JSON string literal: `"` and `\` escaped, a character below U+0020 as
 /// `\u00xx` in lower-case hex, every other character as it is.
+#[inline]
 pub fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
