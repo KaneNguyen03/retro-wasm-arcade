@@ -554,6 +554,8 @@ async function turned(p, act) {
 
 // Whether the page's probe shows a throw still flying or hitting.
 const showsThrow = async (p) => (probeOf(await p.d.state()).fun.throws || []).length > 0;
+// Whether the page's probe shows sticker `id` at `seat`.
+const showsSticker = async (p, seat, id) => (probeOf(await p.d.state()).fun.stickers || []).some((st) => st[0] === seat && st[1] === id);
 
 async function chatStep(a, b, { check, shot, until, rec }) {
   const type = async (p, text) => {
@@ -678,18 +680,19 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   pa = await until(a, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 2), 300);
   check("a sticker from one page plays at the sender's seat on the other", pa.fun.stickers.some((st) => st[0] === seatB), JSON.stringify(pa.fun));
   await a.d.frames(12);
+  check("the friend's page still shows the sticker when it is shot", await showsSticker(a, seatB, 2));
   await shot(a, "sticker", "the crying sticker at the friend's seat: drawn in the chat's face style, its caption over the face, clear of the name plate");
-  pb = await until(b, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 2), 60);
-  check("the sender sees the sticker at their own seat", pb.fun.stickers.some((st) => st[0] === seatB && st[1] === 2), JSON.stringify(pb.fun));
+  await until(b, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 2), 60);
+  check("the sender sees the sticker at their own seat when it is shot", await showsSticker(b, seatB, 2));
   await shot(b, "sticker", "the crying sticker at this player's own seat (phone)");
   await gap();
   await turned(b, async () => {
     await tap(b, "fun_open");
     await b.d.frames(3);
     await tap(b, "sticker_4");
-    const sleepy = await until(b, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 4), 300);
-    check("a sticker sent from the phone turned sideways plays at its own seat", sleepy.fun.stickers.some((st) => st[0] === seatB && st[1] === 4), JSON.stringify(sleepy.fun));
+    await until(b, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 4), 300);
     await b.d.frames(10);
+    check("a sticker sent from the phone turned sideways shows at its own seat when it is shot", await showsSticker(b, seatB, 4));
     await shot(b, "sticker", "the sleepy sticker and its caption on a phone turned sideways, clear of the name plate", "phone-landscape");
   });
   await tap(b, `seat_${seatA}`);

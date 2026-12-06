@@ -5,6 +5,7 @@ use crate::games::Input;
 use crate::i18n::{tr, S};
 use crate::sound::{self, Sfx};
 use crate::fun::{self, Fun};
+pub use crate::fun::Spot;
 use crate::tables::Fields;
 use macroquad::prelude::*;
 use proto::ClientMsg;
@@ -68,27 +69,6 @@ impl Line {
         }
         *cache = ready.then(|| (w, size, rows.clone()));
         rows
-    }
-}
-
-/// One seat, as the chat sees it.
-#[derive(Clone, Copy, Debug)]
-pub struct Spot {
-    /// The server's seat number.
-    pub seat: u8,
-    /// Where bubbles, stickers and throws point.
-    pub at: Vec2,
-    /// What a tap opens the seat's sheet from (empty for one's own seat).
-    pub area: Rect,
-    /// Bubbles go under this seat (seats along the top edge), not over it.
-    pub below: bool,
-    /// The seat's name plate, which nothing at the seat covers.
-    pub plate: Option<Rect>,
-}
-
-impl Spot {
-    pub fn new(seat: u8, at: Vec2, area: Rect, below: bool, plate: Option<Rect>) -> Spot {
-        Spot { seat, at, area, below, plate }
     }
 }
 

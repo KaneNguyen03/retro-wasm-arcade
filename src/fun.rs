@@ -1,5 +1,4 @@
 use crate::art::{self, WORLD};
-use crate::chat::Spot;
 use crate::common::{alpha, calm, pal};
 use crate::emoji;
 use crate::i18n::S;
@@ -34,6 +33,27 @@ pub const HIT: f32 = 1.4;
 pub const GAP: f32 = 2.0;
 /// Stickers and throws a minute (FUN_LIMITS.perMinute).
 pub const PER_MINUTE: usize = 15;
+
+/// One seat, as the chat and these effects see it.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    /// The server's seat number.
+    pub seat: u8,
+    /// Where bubbles, stickers and throws point.
+    pub at: Vec2,
+    /// What a tap opens the seat's sheet from (empty for one's own seat).
+    pub area: Rect,
+    /// Bubbles go under this seat (seats along the top edge), not over it.
+    pub below: bool,
+    /// The seat's name plate, which nothing at the seat covers.
+    pub plate: Option<Rect>,
+}
+
+impl Spot {
+    pub fn new(seat: u8, at: Vec2, area: Rect, below: bool, plate: Option<Rect>) -> Spot {
+        Spot { seat, at, area, below, plate }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Throw {
