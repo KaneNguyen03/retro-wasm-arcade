@@ -121,9 +121,10 @@ old stored tables with no field remain Tiến lên.
   and should one ever be, `endHand` refunds it and settles nothing (fails
   closed; review L1). Enabling Poker stakes later needs another review and
   must use the existing escrow, caps and settlement.
-- Turn timer: an idle human checks when possible, calls when calling cannot
-  cost chips (every other live seat is all in for no more than this seat has
-  in), otherwise folds (`standIn` in `table.ts`). Poker bots
+- Turn timer: 15 s (Tiến lên's is 20 s). An idle human checks when
+  possible, calls when calling cannot cost chips (every other live seat is
+  all in for no more than this seat has in), otherwise folds (`standIn` in
+  `table.ts`). Poker bots
   use the crate's Easy or Normal bot. Leave, reconnect, reactions, kick, start,
   play again, account/address/day caps and global cap are unchanged.
 - Storage cost is measured by `CardTable.writes` (state saves and alarms):
@@ -149,6 +150,13 @@ move a lot cost more (each move of a person is a save), so:
 - **An alarm already set for earlier is kept** (`schedule`): it runs, finds
   nothing due and sets the next. While players move quickly this saves the
   alarm write per move (Tiến lên 66 -> 59 writes a hand, Poker 31 -> 21).
+- **Auto-pass (Tiến lên) adds about 1 to 3 writes a hand:** each time it
+  fires for a person, their turn is due 0.8 s ahead (`CLOCK.auto`), sooner
+  than the alarm kept from earlier, so the alarm is set again (a `setAlarm`
+  write) and runs (a request); the pass is then saved as their own pass
+  would have been. Over all seats it fires about 1.3 times a hand (129 times
+  in the parity fixture's 96 hands); for a bot it costs nothing more (bots
+  move by timer). Well within the 80 writes a hand the caps are sized on.
 - **A run of bot moves keeps the pending alarm** (`tick`, `schedule`): a bot
   moves within a second, so its move comes from a short timer (`later`), not
   from an alarm (a write and a request each). The run starts by timer from the
@@ -742,10 +750,23 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   one play accepted now (`docs/cards.md`, "auto-finish"), the server plays
   it for them 0.8 s into the turn (`CLOCK.auto`), as their own move, unless
   they turned it off. It depends only on what that player sees.
-- **Turn timer:** 20 s for a connected player; then a bot (Normal) moves for
-  them. After two timeouts in a row the seat is "away" and the bot moves
-  after 1.5 s, as for a player who is offline or left; the player's own next
-  move brings the seat back. Bots move after 0.9 s.
+- **Auto-pass (Tiến lên):** when the person to move holds fewer cards than
+  any play that could beat the one on the table (`docs/cards.md`,
+  "auto-pass"), the server passes for them 0.8 s into the turn
+  (`CLOCK.auto`), connected, away or offline, whatever their auto-finish
+  setting. It reads only card counts and the trick, so every player sees
+  the short turn. It is an ordinary pass on the wire (`last.bot` false, no
+  `last.auto`), not a timeout, and not the person's own move for the idle
+  rule. If their own pass reaches the table first it is theirs, and the
+  table's then finds the turn gone; if the table's comes first, theirs is
+  refused as `stale`: a pass is never made twice. The page sends no pass
+  while auto-pass fires for its seat, so a tap during the beat is quiet.
+- **Turn timer:** 20 s for a connected player at Tiến lên, 15 s at Poker
+  (`CLOCK.turn`, by game; the page shows the `turnTotal` the table sends);
+  then a bot (Normal) moves for them. After two timeouts in a row the seat
+  is "away" and the bot moves after 1.5 s, as for a player who is offline or
+  left; the player's own next move brings the seat back. Bots move after
+  0.9 s.
 - **Reconnect:** an offline player keeps the seat for 2 minutes (and always
   until the end of a hand they are in), counted from the last time their
   socket closed; a player seated from the waiting list while offline gets

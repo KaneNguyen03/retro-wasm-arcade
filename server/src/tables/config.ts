@@ -62,13 +62,13 @@ export function isRoom(x: unknown): x is RoomId {
 
 /** Timers, in milliseconds. */
 export const CLOCK = {
-  /** A connected player's time to move; then a bot plays for them. */
-  turn: 20_000,
+  /** A connected player's time to move, by game; then a bot plays for them. */
+  turn: { tien_len: 20_000, poker: 15_000 } satisfies Record<GameId, number>,
   /** A seat that timed out twice in a row, or whose player is offline, moves after this. */
   away: 1_500,
   /** A bot's pause before its move. */
   bot: 900,
-  /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish. */
+  /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish; and auto-pass: the pause, seen by all, before it passes for a person holding fewer cards than any play that could beat the table's. */
   auto: 800,
   /** A public table starts this long after its first player sits (bots fill the rest). */
   publicFill: 8_000,

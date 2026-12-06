@@ -14,7 +14,7 @@
 
 use cards::bot::{self, Level};
 use cards::card::FULL_DECK;
-use cards::tien_len::{leftover_with, Kind, Move, Payout, Refusal, Rules, Table, SEATS};
+use cards::tien_len::{classify, leftover_with, min_beat_len, plays, Kind, Move, Payout, Refusal, Rules, Table, Trick, SEATS};
 use cards::{Card, CardSet, Game, Rng};
 
 /// (kind, number of ranks, top card) by the oracle.
@@ -544,4 +544,54 @@ fn every_rule_option_combination_settles_to_a_balanced_end() {
     }
     // Every rule was seen at work.
     assert!(congs > 3 && stucks > 0 && doubled > 5, "cóng {congs}, stuck {stucks}, 3s doubled {doubled}");
+}
+
+#[test]
+fn the_fewest_cards_that_beat_any_trick_agree_with_the_oracle() {
+    let mut unbeatable = 0;
+    for cards in plays(FULL_DECK) {
+        let shape = oracle_shape(cards).expect("a combination");
+        let trick = Trick { combo: classify(cards).unwrap(), cards, by: 0 };
+        let shortest = plays(FULL_DECK.minus(cards)).into_iter().filter(|&p| oracle_beats(oracle_shape(p).unwrap(), shape)).map(|p| p.len()).min();
+        assert_eq!(min_beat_len(trick), shortest, "{cards:?}");
+        unbeatable += shortest.is_none() as u32;
+        if shortest.is_some_and(|n| n < cards.len()) {
+            assert_eq!((shape.0, shape.1), (Kind::Pairs, 3), "{cards:?}: only three pairs fall to fewer cards");
+        }
+    }
+    assert!(unbeatable > 0);
+}
+
+#[test]
+fn auto_pass_never_passes_a_seat_with_a_legal_play() {
+    let masks: [[bool; SEATS]; 3] = [[true; SEATS], [true, true, true, false], [false, true, false, true]];
+    let mut fired = 0;
+    for bits in 0..96u32 {
+        for k in 0..8u64 {
+            let seed = bits as u64 * 977 + k;
+            let mut t = Table::deal_seated(seed, None, masks[k as usize % masks.len()], Rules::default().with_bits(bits).unwrap());
+            let mut rng = Rng::new(seed ^ 0x9A55);
+            let mut moves = 0;
+            while !t.is_over() {
+                let seat = t.turn;
+                assert!((0..SEATS as u8).filter(|&s| s != seat).all(|s| !t.auto_pass(s)), "bits {bits} seed {seed}");
+                if t.auto_pass(seat) {
+                    fired += 1;
+                    let hand: Vec<Card> = t.hands[seat as usize].iter().collect();
+                    for mask in 1u32..1 << hand.len() {
+                        let p = (0..hand.len()).filter(|i| mask >> i & 1 == 1).fold(CardSet::EMPTY, |s, i| s.with(hand[i]));
+                        assert!(!oracle_legal(&t, seat, Move::Play(p)), "bits {bits} seed {seed}: {p:?} beats {:?}", t.trick);
+                    }
+                    assert_eq!(t.legal_moves(seat), [Move::Pass], "bits {bits} seed {seed}");
+                    assert_eq!(bot::choose(&t, seat, Level::Normal, &mut rng), Move::Pass, "bits {bits} seed {seed}");
+                }
+                let offered = t.legal_moves(seat);
+                let mv = if rng.chance(0.3) { offered[rng.below(offered.len())] } else { bot::choose(&t, seat, Level::ALL[rng.below(2)], &mut rng) };
+                t.apply(seat, mv).unwrap();
+                moves += 1;
+                assert!(moves < 400, "bits {bits} seed {seed}: the hand does not end");
+            }
+        }
+    }
+    assert!(fired > 300, "auto-pass fired {fired} times");
 }

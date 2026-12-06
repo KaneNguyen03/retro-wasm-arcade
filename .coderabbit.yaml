@@ -145,10 +145,11 @@ reviews:
     - path: "crates/proto/**"
       instructions: |
         What the client, the server and the page must agree on, defined once: shared constants, the points
-        rule, and a table's close codes and refusals as enums (CloseCode, Refusal; the server still writes its
-        refusals as literals, a debt in docs/architecture.md). #![no_std], no dependencies
-        (tools/architecture/check.js enforces both); no generics and no formatting in src/, since the client's
-        wasm size budget is tight. examples/generate.rs, run by
+        rule, a table's close codes and refusals as enums (CloseCode, Refusal; the server still writes its
+        refusals as literals, a debt in docs/architecture.md), and every message the client sends to a table
+        (ClientMsg) with its one hand-written JSON writer. #![no_std], no dependencies
+        (tools/architecture/check.js enforces both); no type parameters and no formatting in src/, since the
+        client's wasm size budget is tight. examples/generate.rs, run by
         scripts/gen-proto.sh, writes server/src/gen/proto.ts, web/arcade_proto.js and
         server/test/fixtures/points.json; the lint step fails when one is out of date.
         Flag: a changed value without the regenerated files in the same PR; a change to points_for without
@@ -190,6 +191,7 @@ reviews:
       instructions: |
         vitest inside workerd through Miniflare, a local D1. Tests may import anything from server/src.
         Flag tests that sleep on wall time instead of advancing alarms, assert on log text, or need the network.
+        Tests reach a card table through server/test/seams.ts: flag every new `internals(` call, and a new `inside(` call in a test file that has none left.
 
     - path: "web/**"
       instructions: |

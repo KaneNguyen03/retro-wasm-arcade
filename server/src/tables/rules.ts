@@ -13,7 +13,7 @@ import cardsWasm from "./cards.wasm";
 export const PASS = -1;
 
 /** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
-const ABI = 6;
+const ABI = 7;
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -25,6 +25,7 @@ interface Exports {
   tl_apply(h: number, seat: number, cards: number): number;
   tl_bot(h: number, level: number, seedHi: number, seedLo: number): number;
   tl_auto(h: number): number;
+  tl_auto_pass(h: number): number;
   tl_view(h: number): number;
   tl_legal(h: number, seat: number): number;
   tl_seat_view(h: number, seat: number): number;
@@ -247,6 +248,17 @@ export class Hand {
   auto(): number | null {
     const m = guarded(() => rules().tl_auto(this.h));
     return m >= 0 ? m : null;
+  }
+
+  /**
+   * Auto-pass: the seat to move holds fewer cards than any play that could
+   * beat the one on the table, so a pass is its only move. Card counts and
+   * the trick only, which every player sees.
+   */
+  autoPass(): boolean {
+    const r = guarded(() => rules().tl_auto_pass(this.h));
+    if (r < 0) throw new Error("no table");
+    return r === 1;
   }
 
   view(): View {

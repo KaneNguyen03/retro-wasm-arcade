@@ -750,6 +750,9 @@ impl TienLen {
             }
         }
         self.check_end();
+        if self.table.auto_pass(0) {
+            self.pending = Some(Move::Pass);
+        }
     }
 
     /// The player is out (or sent to the bottom) while the bots play on.
@@ -1481,7 +1484,12 @@ impl TienLen {
                 }
             }
             Phase::Play if self.table.turn == 0 => {
-                if !self.auto_finish(dt, input) {
+                if self.pending == Some(Move::Pass) && self.your_turn() {
+                    self.think += dt;
+                    if self.think >= AUTO_BEAT {
+                        self.act(0, Move::Pass);
+                    }
+                } else if !self.auto_finish(dt, input) {
                     self.player_input(input);
                     self.track_press(dt, input);
                 }
@@ -2340,6 +2348,28 @@ mod tests {
         crate::common::store_set("tl.auto", 1);
         assert!(g.table.history.is_empty());
         assert!(g.your_turn());
+    }
+
+    #[test]
+    fn a_hand_too_small_to_beat_the_play_passes_after_a_beat() {
+        for (mine, forced) in [("4s 4c 9s", true), ("4s 4c 9s Kd", false)] {
+            let mut g = rigged([mine, "3c", "5s 5c", "6d"], Some(0), Rules::BARE);
+            tap_cards(&mut g, set("4s 4c"));
+            let p = g.geo().play.center();
+            tap(&mut g, p);
+            assert!(until_turn(&mut g));
+            assert_eq!(g.table.trick.map(|t| t.cards), Some(set("5s 5c")), "{mine}");
+            let n = g.table.history.len();
+            idle(&mut g, (AUTO_BEAT * 30.0) as usize - 4);
+            assert_eq!(g.table.history.len(), n, "{mine}: nothing before the beat");
+            idle(&mut g, 8);
+            if forced {
+                assert_eq!(g.table.history[n], (0, Move::Pass), "one card cannot beat a pair");
+            } else {
+                assert_eq!(g.table.history.len(), n, "two cards might: the player decides");
+                assert!(g.your_turn());
+            }
+        }
     }
 
     #[test]

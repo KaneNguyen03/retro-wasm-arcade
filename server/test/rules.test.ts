@@ -19,7 +19,7 @@ interface Recorded {
   rules: number;
   levels: number[];
   start: number;
-  moves: [number, number, number, number, number, number, number, number][];
+  moves: [number, number, number, number, number, number, number, number, number][];
   end: Record<string, unknown>;
 }
 
@@ -54,12 +54,15 @@ describe("rules in wasm", () => {
   it("replays every recorded hand move for move", () => {
     let moves = 0;
     let refusals = 0;
+    let autoPasses = 0;
     for (const rec of hands) {
       const seed = BigInt(rec.seed);
       const hand = new Hand(seed, rec.starter, rec.seated, rec.rules);
       expect(fnv(hand.viewText())).toBe(rec.start);
-      rec.moves.forEach(([seat, move, out, probe, verdict, after, seen, auto], ply) => {
+      rec.moves.forEach(([seat, move, out, probe, verdict, after, seen, auto, pass], ply) => {
         expect(hand.auto() ?? -2).toBe(auto);
+        expect(hand.autoPass()).toBe(pass === 1);
+        if (pass === 1) autoPasses += 1;
         const got = hand.check(seat, probe);
         expect(got === null ? 0 : REFUSAL_CODES[got]).toBe(verdict);
         if (got !== null) refusals += 1;
@@ -81,6 +84,7 @@ describe("rules in wasm", () => {
     }
     expect(moves).toBeGreaterThan(2500);
     expect(refusals).toBeGreaterThan(100);
+    expect(autoPasses).toBeGreaterThan(0);
   });
 
   it("refuses rule options that mean nothing", () => {

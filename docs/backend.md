@@ -431,6 +431,19 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   the Durable Objects' alarms with it, so they still fire on time
   (libfaketime hangs workerd). `scripts/check.sh` does not run it: it would
   double the server step.
+- Tests reach a card table through `server/test/seams.ts`: `snapshot` (a
+  copy of its state, with its clock, write count, alarm, storage, the hand
+  and what a player sees), `patch` (edit the state, saved or not), `seeds`
+  (the deals), `timers` (bot moves), `clock` (skew, hold, release),
+  `dropAlarm` (the pending alarm removed), `vars` (bindings), `writes`
+  (storage writes while something runs) and
+  `internals`, which marks a test that still reads or replaces the engine's
+  own fields: each such call needs a test hook in the engine's test build
+  when the table moves to Rust
+  ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)). `advance`,
+  `runDurableObjectAlarm` and `evictDurableObject` stay as they are. The
+  files `git grep -l 'inside(' server/test` lists still reach into the
+  table directly until they move to the seams.
 
 ### Wire fixtures
 
@@ -438,7 +451,7 @@ A recorded copy of what a page and the server say to each other, so that a
 change meant to keep the wire as it is (typed messages, the table engine in
 Rust: [ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)) can prove it.
 
-**The goldens.** `server/test/wire.test.ts` plays ten scenarios through the
+**The goldens.** `server/test/wire.test.ts` plays sixteen scenarios through the
 same helpers as every other test, and each is kept as
 `server/test/fixtures/wire/<scenario>.jsonl`:
 
@@ -454,25 +467,51 @@ same helpers as every other test, and each is kept as
 | Poker quick join | the wait, bots fill, a full hand against five bots |
 | Poker private room | join by code, practice chips and blind, a bot seat, rule options refused, a full hand with two people and a bot, a sticker, PLAY AGAIN from both |
 | Poker reconnect | the socket closes mid-hand, resume brings back the same seat and cards |
+| Tiến lên alone in a room | the host's refusals before a hand (`not_playing`; `not_now` for auto-finish, chat and fun turned on; `already`, the one refusal with no `for`), a seat that does not exist, an empty chat line, every bot seat emptied, START with one at the table (`too_few`), the room closes (4002) |
+| Tiến lên two people | no bots (`seated` 3); the rules' refusals (`cannot_pass_lead`, `not_in_hand`, `not_a_combination`, `must_include_lowest`, `does_not_beat`, with two cards sent up); a third on the waiting list (`"seat":-1` and `waiting` in the join, `you` -1, `seats[].next`, a sticker refused `not_seated`, leaving); the leader keeps the lead; auto-finish (`hand.auto`, `last.auto`: three pairs in a row); PLAY AGAIN from one (`ready`) |
+| Tiến lên won outright | coins at stake (`TABLE_STAKES` on): two stakes held, a new account that cannot stake (`stake.reason`), a deal won outright (`result.instant`, no play) and settled in the same event (`result.coins`, `staked`, `stake.mine`) |
+| Tiến lên public table | chat refused at a public table, a move before the deal, a hand cut short (`aborted: "too_long"`: the seven keys of an aborted result), resuming a public table, too many messages (4008) |
+| Tiến lên closed at the deal | signed out (4003) after a new recovery code, whose old key's socket is refused (401), the day's hands (4005, then 429 `daily_hands` on a join), the tables full (4006, then 429 `tables_full`) |
+| Poker heads-up | two people, no bots; the rules' refusals (`cannot_check`, `nothing_to_call`, `bad_raise`) and a `play` at a Poker table; a raise, an all-in (a stack of 0) and a fold; in the results a full room (409 `table_full`), a code joined as Tiến lên (409 `wrong_game`) and a resume with no seat (404 `not_seated`); a hand cut short (`hand: null`) |
 
-Not covered by a golden yet:
+Not covered by a golden, and why:
 
-- close codes 4000 (no table), 4002 (table closed), 4003 (signed out), 4005
-  (daily hands), and 4006 (tables full) once it exists;
-- frames a client sends: a Poker fold or raise, a Tiến lên play of more than
-  one card, auto-finish turned on, chat or fun turned on by the host;
-- Poker: refusals from the rules, close codes, chat, reactions, throws,
-  setup and kick;
-- Tiến lên refusals from the rules (the only one recorded is out of turn) and
-  the table's other refusals (`table_full`, `not_seated`, `not_playing`,
-  `not_now`, `too_few`, `too_many_tables`, `chat_private_only`, `busy`,
-  `bad_seat`, `empty`);
-- views with coins, an aborted result, a seat on the waiting list, a win
-  dealt outright, an all-in or a side pot;
-- HTTP: an unknown route (404), a body too large (413), a rate limit (429),
-  resuming a public table, and every response header;
-- Google sign-in (its tokens are signed with a key made fresh each run), the
-  coins routes, and the lobby's Durable Object calls (not on the wire).
+- Not reachable over the wire: close 4000 (every socket gets its attachment
+  as it is accepted, and a table closes its sockets before it drops its
+  state); the refusal `hand_over` (a finished hand goes to the results in
+  the same event); `no_table` and `refused` (fallbacks for an answer of the
+  rules with no name); the socket's 403 `removed` (a kick deletes the
+  account's tickets, and a join refuses the account first); the table's 426
+  (the Worker checks the upgrade first).
+- Reachable only at a cost no step needs, more hands or tens of KB of state
+  for one value: `busy` (31 actions in a minute, 41 seat changes, or the
+  room's chat cap); `table_full`, `too_many_tables` and `removed` for PLAY
+  AGAIN (a connected player who lost the seat, two hands without a move);
+  `raise_not_open` (a short all-in that does not reopen betting);
+  `no_finish_on_twos`, and a bomb (`last.chop`), which need a seed that
+  deals one; `rate_limited` on any route.
+- Kept in the TypeScript shell
+  ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)): a table's queue
+  and its time limits. Its 503 `busy` on the socket route, and the 1013
+  close, which never reaches a client, are checked by
+  `server/test/table-timeouts.test.ts`.
+- The hard stop in the middle of a hand (`aborted: "tables_full"`, then 4006
+  in the same event): it belongs in a scenario of its own.
+- Poker's chat, reactions, throws, setup, kick and closes: the same code as
+  the recorded Tiến lên ones; only the view differs, and every Poker phase
+  is recorded.
+- Side pots: the Poker view has one `pot`, and `contributed` per seat.
+- A play of more than one card that a person sends and the table accepts:
+  bots' pairs, runs and straights, and auto-finish's three pairs in a row,
+  are recorded.
+- What only the Worker answers: OPTIONS (204), a foreign origin (403), the
+  socket route's own 400 and 403, an unknown route (404), a body too large
+  (413), `bad_json`, `bad_game`, `bad_seats`, `bad_room`,
+  `nickname_refused`, `too_many_tables` and `too_many_rooms` on a join,
+  `no_table` and `no_code` (503), a 500, the runs' other refusals, Google
+  sign-in (its tokens are signed with a key made fresh each run), the coins
+  routes, and every response header (none is recorded; no client reads
+  one); and the lobby's Durable Object calls (not on the wire).
 
 **Format.** One JSON object per line. The first line names the scenario.
 Then what the client side did, in order, each with its `step`:
@@ -482,7 +521,11 @@ Then what the client side did, in order, each with its `step`:
   (`https://share.test/?room=`, set for these scenarios, so a change of a
   link's scheme or host fails), a table's clock moved (`skew`, with `alarm`
   when its alarm then ran), deals from fixed seeds (`deals: "plain"`:
-  `plainDeals` in `server/test/tables-helpers.ts`), stakes off;
+  `plainDeals` in `server/test/tables-helpers.ts`; `deals: "outright"`, the
+  first seeds that deal an outright win), stakes off, an account made old
+  enough to stake (`account: "aged"`), the day's hands of a fresh account set
+  (`handsToday`), the day's writes at all tables set and put back
+  (`tableWritesToday`);
 - `req` and `res`: an HTTP exchange (`route`; `at`, the request's clock less
   `NOW`; the address, the bearer key, the origin; `status`);
 - `open`: a socket opened with its ticket; `up`: a frame the client sent;
@@ -511,8 +554,13 @@ replaced: hosts and schemes are kept as sent.
 every table clock reading is exact; alarms are held in memory instead of set,
 and run only when a step runs them (`advance`); deals come from fixed seeds and bots move at
 once on the table's clock; a socket's messages are known to be handled (a
-`ping` and its `pong`) before another socket or a step acts; a scenario ends
-with the table waiting for a person. The recordings were byte-identical over
+`ping` and its `pong`), and a close the server sends known to have arrived,
+before another socket or a step acts; a scenario ends with the table waiting
+for a person, or with every socket closed. Every scenario uses fresh
+accounts, so a counter of one account is set and left; a scenario that moves
+a counter every table shares (the day's writes) puts it back. A control line
+names the value set, never one found, which would depend on the order of the
+tests. The recordings were byte-identical over
 repeated runs, alone (`-t`), in the whole suite and on a loaded machine.
 
 **Commands.** `scripts/wire-fixtures.sh` records the goldens again over the
@@ -532,7 +580,12 @@ first line that differs (once what the server says now has passed the same
 scan). Both modes first run `server/test/wire-fixtures.self-test.mjs`
 (`node --test`): a share link keeps its scheme and host, ids and tickets are
 replaced whatever their letters (a seeded loop of 20,000), and the scan
-catches a planted value of every kind above.
+catches a planted value of every kind above. `cargo test -p proto` reads
+every `up` frame of the goldens: `proto::ClientMsg` must write each one back
+byte for byte. A frame that is malformed on purpose needs a line in that
+test's list (`MALFORMED` in `crates/proto/tests/client_msg.rs`), and so does
+a chat text that `JSON.stringify` escapes differently: a tab or a line break
+is `\t` or `\n` in a golden, `\u0009` or `\u000a` from `ClientMsg`.
 
 **Other recordings, not goldens.** `WIRE=all npx vitest run` also writes what
 every other test says to `harness-out/wire/tests/` (git-ignored), with the
@@ -561,13 +614,18 @@ npx wrangler login                      # or export CLOUDFLARE_API_TOKEN and CLO
 npx wrangler d1 create neon-arcade      # prints database_id = "<uuid>"
 # put that id in server/wrangler.toml, replacing 00000000-0000-0000-0000-000000000000
 npx wrangler d1 migrations apply DB --remote
+../scripts/build-rules-wasm.sh          # src/tables/cards.wasm, the card rules the tables load
 npx wrangler deploy                     # prints https://neon-arcade-api.<your-subdomain>.workers.dev
 curl https://neon-arcade-api.<your-subdomain>.workers.dev/v1/health   # {"ok":true}
 ```
 
-The first `wrangler deploy` on an account without a `workers.dev`
-subdomain asks you to pick one. No secret needs to be set: the salt for
-address hashes is made by the Worker on first use and kept in D1.
+Build `cards.wasm` again before every deploy by hand (`scripts/deploy-api.sh`
+does): a Worker bundled with one built before a change to the rules
+interface refuses it (`cards.wasm speaks interface …`) at the first card
+table, while `/v1/health` still answers. The first `wrangler deploy` on an
+account without a `workers.dev` subdomain asks you to pick one. No secret
+needs to be set: the salt for address hashes is made by the Worker on first
+use and kept in D1.
 
 ### 2. Turn it on in the game
 

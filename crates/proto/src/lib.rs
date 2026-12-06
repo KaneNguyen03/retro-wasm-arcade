@@ -1,6 +1,7 @@
 //! What the arcade's client (`src/`), server (`server/src`) and page glue
-//! (`web/`) must agree on: shared constants, the points rule, and why a card
-//! table closes a socket or refuses ([`CloseCode`], [`Refusal`]).
+//! (`web/`) must agree on: shared constants, the points rule, why a card
+//! table closes a socket or refuses ([`CloseCode`], [`Refusal`]), and every
+//! message the client sends to a table ([`ClientMsg`]) with its one writer.
 //!
 //! The client uses this crate. `scripts/gen-proto.sh` writes the same values
 //! to `server/src/gen/proto.ts` and `web/arcade_proto.js` (the example
@@ -8,8 +9,12 @@
 //! files differ from what this crate generates.
 #![no_std]
 
+extern crate alloc;
 #[cfg(test)]
 extern crate std;
+
+mod client_msg;
+pub use client_msg::{json_string, ClientMsg};
 
 /// Most points a score alone can give.
 pub const MAX_FROM_SCORE: u32 = 50;
