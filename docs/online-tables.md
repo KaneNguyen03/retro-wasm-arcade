@@ -638,9 +638,10 @@ flight: a newer one supersedes it, and an older socket is closed.
 
 ### Messages from the table
 
-The page parses each one and hands it to the game as `key=value` lines
-(`flatten` in `web/arcade_net.js`: `seats.2.name=Lan`, `null` left out); the
-game reads them through `proto::Fields`.
+The page parses each one, keeps `pong` to itself (`web/arcade_tables.js`),
+and hands the rest to the game as `key=value` lines (`flatten` in
+`web/arcade_net.js`: `seats.2.name=Lan`, `null` left out); the game reads
+them through `proto::Fields`.
 
 - `{"t":"state", …}` after every change, to every player, each with their own
   view: `table`, `kind` (public or private), `room`, `code`, `link`,
