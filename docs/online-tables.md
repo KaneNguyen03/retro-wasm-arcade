@@ -871,6 +871,35 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   next. Nobody starts a hand "away". A friend who joins during the results
   counts as having pressed PLAY AGAIN. A table with nobody seated closes
   after 10 minutes, closing any socket still open on it.
+- **The lobby hears again** from a table where anyone sits (or waits for a
+  seat) at least every 20 minutes (`LOBBY_REFRESH_MS`), even when nothing
+  changed. The lobby forgets a table it has not heard from in 30 minutes
+  (`STALE_MS`, both in `config.ts`); then quick join would seat the table's
+  own players at a second table, and the cap of two tables would stop
+  counting it
+  ([#29](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/29)).
+  The 10 minutes between them are room for a late alarm and for tries again.
+  - **On the alarm:** the table's alarm comes no later than 20 minutes after
+    the last report while anyone sits there. In a hand and its results the
+    turns' and the results' alarms come sooner anyway; a quiet waiting room
+    (a host alone in a private room) gets one of its own. An alarm that finds
+    the report due sends it before it runs the table.
+  - **It stops** once nobody sits there: an empty table waiting to close has
+    no alarm for it, and a closed one has none at all.
+  - **No write of its own:** the time of the last report
+    (`TableState.reportedAt`) rides along with the table's next save and
+    never causes one. After an eviction the stored time can only be older,
+    so the lobby may hear early, never late.
+  - **A report that fails,** gives up or finds the lobby busy is logged and
+    tried again 30 seconds later, not sooner; the game goes on.
+  - **Cost:** about 3 reports an hour per table with players. Each report is
+    2 lobby writes for a public table (who sits where, and its quick-join
+    list) and 1 for a private room: at most 6 lobby writes an hour, 144 a
+    day for a public table in play around the clock. The table itself
+    writes at most one more alarm per report (the alarm set for it, when it
+    comes before the next turn's): at most 3 an hour, billed like its other
+    writes. Reporting at every deal instead would cost about 2 lobby writes
+    a hand.
 - **Seats reserved by a join** count only once their socket opens: a join
   whose socket never opens frees the seat after 60 s (no squatting a room
   with joins). The host of a private room can remove a player between hands.
@@ -920,7 +949,8 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   - A settlement applied late still pays once (`settles` is at most 1).
 
   A lobby report that gives up is only logged, as before; the lobby hears
-  at the next change. A late one can still arrive after a newer one
+  at the next change, or when the table tries again 30 s later (see "The
+  lobby hears again" above). A late one can still arrive after a newer one
   ([#50](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/50)). A bill of the table's writes
   that gives up is treated like one that failed: it is logged, the writes
   wait for the next bill, and the event goes on (a hand still ends). If D1

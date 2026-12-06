@@ -145,7 +145,7 @@ export async function stateWhere(p: Player, test: (s: Msg) => boolean, from = 0)
   throw new Error(`no such state; last: ${JSON.stringify(p.inbox.slice(-2))}`);
 }
 
-export const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state ?? null, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v)));
+export const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state ?? null, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" || k === "reportedAt" ? undefined : v)));
 
 export async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
   for (let i = 0; i < 500; i++) {

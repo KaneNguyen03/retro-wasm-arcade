@@ -18,7 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
+import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, LOBBY_REFRESH_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../time";
@@ -153,6 +153,8 @@ export interface TableState {
   touched: number;
   /** Humans last reported to the lobby (public tables). */
   reported: string;
+  /** When the lobby last heard from this table: kept with the next save, never the cause of one (absent: `createdAt`). */
+  reportedAt?: number;
   /** Poker: the seat of the button for the next hand. */
   button?: number;
   chatOff?: boolean;
@@ -434,7 +436,7 @@ export class CardTable extends DurableObject<Env> {
   private async save(): Promise<void> {
     // The hand's write counter rides along with real saves but never causes
     // one: it is left out of the comparison (code re-check C).
-    const text = JSON.stringify(this.state, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v));
+    const text = JSON.stringify(this.state, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" || k === "reportedAt" ? undefined : v));
     if (text === this.lastSaved) return;
     this.countWrite();
     await this.ctx.storage.put("state", this.state);
@@ -1194,6 +1196,7 @@ export class CardTable extends DurableObject<Env> {
     this.lastAlarm = undefined;
     this.byAlarm = true;
     return this.exclusive(async () => {
+      if (this.state) await this.report();
       await this.tick();
       // Only alarms that found nothing to do count for the safety net: the
       // 1.5 s turns of away or offline players are real moves. Nor do alarms
@@ -1860,6 +1863,8 @@ export class CardTable extends DurableObject<Env> {
     } else if (s.phase === "results") {
       at(s.since + resultsTime(s));
     }
+    const refresh = this.refreshAt();
+    if (refresh !== null) at(refresh);
     // Alarms run on the real clock; tests move `clockSkew` and run the alarm
     // themselves. An unchanged alarm is not set again (it is a storage write).
     this.nextDue = next === null ? null : (next as number) - this.clockSkew;
@@ -1892,7 +1897,8 @@ export class CardTable extends DurableObject<Env> {
     if (!this.env.LOBBY) return;
     const accounts = s.phase === "closed" ? [] : s.seats.flatMap((x) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter((a): a is string => !!a);
     const key = `${s.phase === "closed"}|${s.host}|${accounts.join(",")}`;
-    if (key === s.reported) return;
+    const refresh = this.refreshAt();
+    if (key === s.reported && (refresh === null || this.now() < refresh)) return;
     try {
       const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
       const res = await within(
@@ -1906,11 +1912,21 @@ export class CardTable extends DurableObject<Env> {
       if (!res.ok) throw new Error(`lobby answered ${res.status}`);
     } catch (e) {
       console.error("lobby report failed", e instanceof Error ? e.message : String(e));
+      this.lobbyRetry = this.now() + RETRY_AFTER_TIMEOUT_MS;
       return;
     }
     s.reported = key;
+    s.reportedAt = this.now();
     if (s.phase !== "closed") await this.save();
   }
+
+  private refreshAt(): number | null {
+    const s = this.state!;
+    if (!this.env.LOBBY || s.phase === "closed" || !s.seats.some((x) => x.kind === "human" || x.next)) return null;
+    return Math.max((s.reportedAt ?? s.createdAt) + LOBBY_REFRESH_MS, this.lobbyRetry);
+  }
+
+  private lobbyRetry = 0;
 
   /** Runs `f` after `ms` (the next bot move); tests replace it with a jump of the table's clock. */
   later: (ms: number, f: () => void) => void = (ms, f) => {

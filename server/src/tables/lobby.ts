@@ -4,13 +4,14 @@
 // them at the open table with the most players, or opens a new one.
 //
 // Tables report who sits there (tables/table.ts, report()) whenever that
-// changes; the lobby keeps one storage key per room. Its knowledge can lag a
+// changes, and at least every LOBBY_REFRESH_MS while anyone sits there
+// (config.ts); the lobby keeps one storage key per room. Its knowledge can lag a
 // moment behind the tables: a table that turns out full answers 409 and the
 // Worker asks again, leaving that table out.
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { ACCOUNT_LIMITS, GameId, isGame, isRoom, RoomId, SEATS } from "./config";
+import { ACCOUNT_LIMITS, GameId, isGame, isRoom, RoomId, SEATS, STALE_MS } from "./config";
 
 interface Listed {
   accounts: string[];
@@ -29,8 +30,6 @@ type Rooms = Record<string, Record<string, Listed>>;
 /** Every live table (public and private): who sits there, who hosts it. */
 type Live = Record<string, { accounts: string[]; host: string | null; at: number }>;
 
-/** A table not heard from in this long is forgotten. */
-const STALE_MS = 30 * 60_000;
 const PENDING_MS = 30_000;
 
 function tableId(room: RoomId, game: GameId): string {
