@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
-import { advance, inside, Msg, plainDeals, Player, playOut, privateRoom, refusal, settle, skew } from "./tables-helpers";
+import { snapshot } from "./seams";
+import { advance, Msg, plainDeals, Player, playOut, privateRoom, refusal, settle, skew } from "./tables-helpers";
 
 async function toResults(players: Player[]): Promise<Msg> {
   players[0].send({ t: "start" });
@@ -14,8 +15,8 @@ describe("the end of a hand", () => {
   it("every page's results hold every hand left and the play each seat went out with, from the rules crate", async () => {
     const [host, guest] = await privateRoom();
     const end = await toResults([host, guest]);
-    const view = await inside(host.table, (t: any) => t.table().view());
-    const moves = await inside(host.table, (t) => t.state!.hand!.moves);
+    const view = await snapshot(host.table, (v) => v.hand());
+    const moves = await snapshot(host.table, (v) => v.state!.hand!.moves);
     expect(end.result.n).toBe(1);
     expect(end.result.plies).toBe(moves.length);
     for (const p of [host, guest]) {
@@ -86,7 +87,7 @@ describe("the end of a hand", () => {
     guest.close();
     await settle();
     await advance(host.table, CLOCK.resultsPrivate + 1);
-    expect(await inside(host.table, (t) => [t.state!.phase, t.state!.startRequested])).toEqual(["waiting", true]);
+    expect(await snapshot(host.table, (v) => [v.state!.phase, v.state!.startRequested])).toEqual(["waiting", true]);
     expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
     expect((await host.latest()).phase).toBe("playing");
   });
@@ -101,10 +102,10 @@ describe("the host's setup between hands", () => {
     expect(await refusal(host, { t: "setup" })).toBe("not_now");
     await playOut(host.table, [host, guest]);
     expect(await refusal(guest, { t: "setup" })).toBe("not_host");
-    const changes = await inside(host.table, (t) => t.state!.seatChanges ?? 0);
+    const changes = await snapshot(host.table, (v) => v.state!.seatChanges ?? 0);
     expect(await refusal(host, { t: "setup" })).toBeNull();
     expect((await guest.latest()).phase).toBe("waiting");
-    expect(await inside(host.table, (t) => t.state!.seatChanges ?? 0)).toBe(changes + 1);
+    expect(await snapshot(host.table, (v) => v.state!.seatChanges ?? 0)).toBe(changes + 1);
     expect(await refusal(host, { t: "setup" })).toBe("already");
     expect(await refusal(host, { t: "seat", seat: 2, bot: 2 })).toBeNull();
     expect(await refusal(host, { t: "practice", points: 50 })).toBeNull();
@@ -116,7 +117,7 @@ describe("the host's setup between hands", () => {
     host.send({ t: "start" });
     await settle(60);
     expect((await guest.latest()).phase).toBe("playing");
-    expect(await inside(host.table, (t) => t.state!.hand!.rules)).toBe(31);
+    expect(await snapshot(host.table, (v) => v.state!.hand!.rules)).toBe(31);
   });
 
   it("a public table has no host to send it", async () => {

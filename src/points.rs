@@ -58,10 +58,10 @@ impl Tier {
 }
 
 /// Monday-based week number since 1970 for a time in seconds since 1970 on
-/// the player's local clock (1 January 1970 was a Thursday).
+/// the player's local clock: `proto::week_of_day` of the local day.
 pub fn week_of(local_seconds: f64) -> u32 {
     let days = (local_seconds.max(0.0) / 86_400.0).floor() as u32;
-    (days + 3) / 7
+    proto::week_of_day(days.into()) as u32
 }
 
 /// A finished run, as submitted.

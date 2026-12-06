@@ -18,7 +18,7 @@ every Jenkins build.
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
 | Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle) that the server loads. No rule of its own. |
-| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the ids of the games that earn points and the points rule (`points_for`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
+| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the ids of the games that earn points, the points rule (`points_for`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
@@ -59,8 +59,8 @@ Every group may use `proto`.
 | Module | Role |
 | --- | --- |
 | `index.ts` | The Worker's router: every HTTP route, CORS, auth, rate counters, daily caps; hands `/v1/tables/*` to the Durable Objects. Exports the `Env` type and the two Durable Object classes. |
-| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` takes `pointsFor` and the bonuses from `gen/proto.ts`; a server test holds its limits to the games of `proto::GAME_IDS`. |
-| `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants and `pointsFor`. Never edited by hand. |
+| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` takes `pointsFor` and the bonuses from `gen/proto.ts`; a server test holds its limits to the games of `proto::GAME_IDS`. `time.ts` takes `dayOf`, `weekOf`, `weekStart` and `VN_OFFSET_MS` from `gen/proto.ts` and keeps `utcDayOf`. |
+| `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants, `pointsFor`, `dayOf`, `weekOf` and `weekStart`. Never edited by hand. |
 | `wasm.d.ts` | The type of a `.wasm` import. |
 | `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |
 | `tables/lobby.ts` | `TableLobby` Durable Object: quick join, which account sits where. |
@@ -221,22 +221,26 @@ load scripts only from our own origin and name only allow-listed hosts
 ## Generated files
 
 `scripts/gen-proto.sh` (the example `generate` of `crates/proto`) writes
-three committed files from the crate
+four committed files from the crate
 ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)):
 
-- `server/src/gen/proto.ts`: the constants, and `pointsFor`;
+- `server/src/gen/proto.ts`: the constants, `pointsFor`, `dayOf`, `weekOf`
+  and `weekStart`;
 - `web/arcade_proto.js`: the constants as `ARCADE_PROTO`, loaded by
   `web/index.html` before the plugins that read it;
 - `server/test/fixtures/points.json`: `proto::points_for` at a grid of
-  scores, with and without each bonus.
+  scores, with and without each bonus;
+- `server/test/fixtures/time.json`: `proto::day_of`, `proto::week_of` and
+  `proto::week_start` at a grid of times (around Vietnam midnights, spread
+  over the years, and at the edges of their domain, |ms| < 2^43).
 
 `scripts/gen-proto.sh --check` writes nothing and fails when one of them
 differs from what the crate generates; the `lint` step runs it. A shared
 value is changed in `crates/proto`, then generated again, never in a
 generated file and never by a second definition in `src/`, `server/src` or
 `web/`. `server/src` modules that already exported such a value (`games.ts`,
-`tables/config.ts`, `tables/chat.ts`, `tables/rules.ts`) pass the generated
-one on under the old name.
+`time.ts`, `tables/config.ts`, `tables/chat.ts`, `tables/rules.ts`) pass the
+generated one on under the old name.
 
 The wire goldens in `server/test/fixtures/wire/` are generated too, by
 `scripts/wire-fixtures.sh` from the scenarios in `server/test/wire.test.ts`:
@@ -299,12 +303,14 @@ Structure:
   `server/src/tables/table.ts`) decides moves for absent players on the
   server; it belongs in `crates/cards/src/poker_bot.rs` behind an export of
   `crates/cards-wasm`.
-- **Point formula written twice.** `pointsFor` in `server/src/gen/proto.ts`
-  is TypeScript text kept in `crates/proto/examples/generate.rs`, not
-  compiled from `proto::points_for`. `server/test/proto.test.ts` holds the
-  two equal at every score of the generated grid
-  (`server/test/fixtures/points.json`). It goes away when the server calls
-  the rule in Rust.
+- **Point formula and Vietnam day and week written twice.** `pointsFor`,
+  `dayOf`, `weekOf` and `weekStart` in `server/src/gen/proto.ts` are
+  TypeScript text kept in `crates/proto/examples/generate.rs`, not compiled
+  from `proto::points_for`, `proto::day_of`, `proto::week_of` and
+  `proto::week_start`. `server/test/proto.test.ts` holds each pair equal at
+  every point of the generated grids (`server/test/fixtures/points.json`,
+  `server/test/fixtures/time.json`). It goes away when the server calls the
+  rules in Rust.
 - **Values still kept equal by hand.** The Google client id is in
   `server/wrangler.toml` and `web/arcade_net.js` (a Rust test in
   `src/online.rs` compares them). `crates/cards-wasm/src/poker.rs` decodes

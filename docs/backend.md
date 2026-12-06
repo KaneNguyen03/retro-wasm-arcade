@@ -325,8 +325,10 @@ and the database's CHECK constraints roll it back when a rule is broken):
 ## Weekly leaderboard
 
 Weeks start **Monday 00:00 in Vietnam (Asia/Ho_Chi_Minh, UTC+7, no daylight
-saving), which is Sunday 17:00 UTC.** The week number is the same formula as
-`week_of` in `src/points.rs`. The board is the top 50 by points earned that
+saving), which is Sunday 17:00 UTC.** The week number is `proto::week_of`;
+the server's `weekOf` is generated from the crate and held to it by
+`server/test/proto.test.ts`, and the client's offline count uses
+`proto::week_of_day` on the device's own clock. The board is the top 50 by points earned that
 week; ties go to whoever reached the total first. The player's own rank is
 included even outside the top 50. All-time totals stay on the account.
 

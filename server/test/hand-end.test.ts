@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { evictDurableObject } from "cloudflare:test";
 import { CLOCK } from "../src/tables/config";
 import { count, Hand, RULES } from "../src/tables/rules";
-import { advance, coins, inside, Msg, Player, playOut, plainDeals, privateRoom, refusal, settle, skew, stubOf } from "./tables-helpers";
+import { evictKeepingClock } from "./connection-helpers";
+import { patch, seeds, snapshot, vars } from "./seams";
+import { advance, coins, Msg, Player, playOut, plainDeals, privateRoom, refusal, settle, skew } from "./tables-helpers";
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const states = (p: Player, from = 0) => p.inbox.slice(from).filter((m) => m.t === "state");
@@ -27,14 +28,6 @@ function seedSearch(from: bigint, wanted: (h: Hand) => boolean, deal: (seed: big
 
 const outright = (h: Hand) => h.view().over;
 const plain = (h: Hand) => !h.view().over;
-
-async function evictKeepingClock(table: string): Promise<void> {
-  const at = await inside(table, (t) => t.now());
-  await evictDurableObject(stubOf(table));
-  await inside(table, (t) => {
-    t.clockSkew = at - Date.now();
-  });
-}
 
 function checkReveal(s: Msg, ref: { hands: number[]; outWith: number[]; moves: [number, number][] }) {
   expect(s.phase).toBe("results");
@@ -61,7 +54,7 @@ describe("every page sees the end of the hand (SV-C-04)", () => {
     const l = await Player.make();
     expect((await l.join(`/v1/tables/rooms/${h.state.code}`)).data).toMatchObject({ seat: -1, waiting: 3 });
     await playOut(h.table, [h, g1, g2]);
-    const ref = await inside(h.table, (t: any) => ({ hands: t.table().view().hands as number[], outWith: t.table().view().outWith as number[], moves: t.state!.hand!.moves as [number, number][] }));
+    const ref = await snapshot(h.table, (v) => ({ hands: v.hand().hands as number[], outWith: v.hand().outWith as number[], moves: v.state!.hand!.moves as [number, number][] }));
     const resume = `/v1/tables/${h.table}/resume`;
 
     g2.close();
@@ -115,9 +108,9 @@ describe("SIT DOWN in the waiting room does not skip the results (SV-T-05, B-SV-
   async function seatedBySitDown(): Promise<Player> {
     const host = await Player.make();
     await host.join("/v1/tables/rooms", { room: "beginner" });
-    await inside(host.table, (t) => {
-      t.state!.seats[0] = emptySeat() as any;
-      t.state!.host = null;
+    await patch(host.table, (st) => {
+      st.seats[0] = emptySeat() as any;
+      st.host = null;
     });
     host.send({ t: "again" });
     await settle(60);
@@ -130,13 +123,11 @@ describe("SIT DOWN in the waiting room does not skip the results (SV-T-05, B-SV-
 
   it("a hand won outright at the deal shows its results", async () => {
     const host = await seatedBySitDown();
-    await inside(host.table, (t) => {
-      t.makeSeed = seedSearch(1n, outright, (seed) => new Hand(seed, -1));
-    });
+    await seeds(host.table, seedSearch(1n, outright, (seed) => new Hand(seed, -1)));
     host.inbox = [];
     host.send({ t: "start" });
     await settle(60);
-    const st = await inside(host.table, (t) => ({ phase: t.state!.phase, n: t.state!.hand!.n }));
+    const st = await snapshot(host.table, (v) => ({ phase: v.state!.phase, n: v.state!.hand!.n }));
     expect(st).toEqual({ phase: "results", n: 1 });
     const results = states(host).filter((m) => m.phase === "results");
     expect(results.length).toBeGreaterThanOrEqual(1);
@@ -153,7 +144,7 @@ describe("SIT DOWN in the waiting room does not skip the results (SV-T-05, B-SV-
     host.inbox = [];
     host.send({ t: "start" });
     await settle(60);
-    for (let guard = 0; guard < 600 && (await inside(host.table, (t) => t.state!.hands)) < 1; guard++) {
+    for (let guard = 0; guard < 600 && (await snapshot(host.table, (v) => v.state!.hands)) < 1; guard++) {
       if (!(await host.act())) await advance(host.table, 1_000);
     }
     const seen = states(host);
@@ -173,16 +164,14 @@ describe("a two-player hand's final play reaches every page (SV-T-06)", () => {
     expect(await refusal(host, { t: "seat", seat: 1, bot: -1 })).toBeNull();
     expect(await refusal(host, { t: "seat", seat: 3, bot: -1 })).toBeNull();
     expect(await refusal(host, { t: "seat", seat: 2, bot: 0 })).toBeNull();
-    await inside(host.table, (t) => {
-      t.makeSeed = seedSearch(1000n, plain, (seed) => new Hand(seed, -1, 0b0101));
-    });
+    await seeds(host.table, seedSearch(1000n, plain, (seed) => new Hand(seed, -1, 0b0101)));
     if (!auto) host.send({ t: "auto", on: false });
     host.send({ t: "start" });
     await settle(60);
     const late = await Player.make();
     expect((await late.join(`/v1/tables/rooms/${host.state.code}`)).data).toMatchObject({ seat: -1, waiting: 1 });
     await playOut(host.table, [host], { idle: auto ? [host] : [] });
-    const moves = await inside(host.table, (t) => t.state!.hand!.moves);
+    const moves = await snapshot(host.table, (v) => v.state!.hand!.moves);
     return { host, late, moves };
   }
 
@@ -213,22 +202,20 @@ describe("a two-player hand's final play reaches every page (SV-T-06)", () => {
 describe("no playing state leaks another seat's cards (SV-T-11)", () => {
   it.each([0, 1, 2])("room %i: seated, waiting and seatless pages", async (k) => {
     const [host, guest] = await privateRoom(1);
-    await inside(host.table, (t) => {
-      t.makeSeed = seedSearch(0x9e3779b97f4a7c15n + BigInt(k * 1000), plain, (seed) => new Hand(seed, -1));
-    });
+    await seeds(host.table, seedSearch(0x9e3779b97f4a7c15n + BigInt(k * 1000), plain, (seed) => new Hand(seed, -1)));
     host.send({ t: "start" });
     await settle(60);
     const code = host.state.code;
     const late = await Player.make();
     expect((await late.join(`/v1/tables/rooms/${code}`)).data.waiting).toBe(2);
-    await inside(host.table, (t) => {
-      t.state!.seats[2].next = null;
+    await patch(host.table, (st) => {
+      st.seats[2].next = null;
     });
     const late2 = await Player.make();
     expect((await late2.join(`/v1/tables/rooms/${code}`)).data.waiting).toBe(2);
     expect((await late.latest()).waiting).toBe(-1);
     await playOut(host.table, [host, guest]);
-    const { seed, starter, seated, rules, moves } = await inside(host.table, (t) => t.state!.hand!);
+    const { seed, starter, seated, rules, moves } = await snapshot(host.table, (v) => v.state!.hand!);
     const replay = new Hand(BigInt(seed), starter, seated ?? 15, rules);
     const masks = [0, 1, 2, 3].map(() => new Set<number>());
     const note = () => replay.view().hands.forEach((m, s) => masks[s].add(m));
@@ -278,7 +265,7 @@ describe("a replacement seat during the results (SV-T-12)", () => {
     expect(s.phase).toBe("results");
     expect(s.you).toBe(1);
     expect(s.seats[1].ready).toBe(true);
-    expect(s.result.hands).toEqual(await inside(host.table, (t: any) => t.table().view().hands));
+    expect(s.result.hands).toEqual(await snapshot(host.table, (v) => v.hand().hands));
     host.send({ t: "again" });
     await settle(60);
     for (const m of states(x).filter((m) => m.phase === "results")) expect(m.hand === null || m.hand.mine === 0).toBe(true);
@@ -295,12 +282,10 @@ describe("outright wins at the deal (TL-S-16, TL-S-M3)", () => {
     expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).data.seat).toBe(1);
     expect(await refusal(host, { t: "seat", seat: 2, bot: -1 })).toBeNull();
     expect(await refusal(host, { t: "seat", seat: 3, bot: -1 })).toBeNull();
-    if (!stakes) await inside(host.table, (t: any) => { t.env = { ...t.env, TABLE_STAKES: "off" }; });
+    if (!stakes) await vars(host.table, { TABLE_STAKES: "off" });
     expect(await refusal(host, { t: "rules", rules: 87 })).toBeNull();
     const dealt = stakes ? 87 & 31 : 87;
-    await inside(host.table, (t) => {
-      t.makeSeed = seedSearch(1n, outright, (seed) => new Hand(seed, -1, 0b0011, dealt));
-    });
+    await seeds(host.table, seedSearch(1n, outright, (seed) => new Hand(seed, -1, 0b0011, dealt)));
     host.send({ t: "start" });
     await settle(60);
     return { host, guest, end: await host.latest() };
@@ -336,16 +321,15 @@ describe("outright wins at the deal (TL-S-16, TL-S-M3)", () => {
     host.send({ t: "start" });
     await settle(60);
     const one = await playOut(host.table, [host, guest]);
-    await inside(host.table, (t) => {
-      t.makeSeed = seedSearch(5000n, outright, (seed) => new Hand(seed, t.state!.lastWinner, 15, RULES.defaults));
-    });
+    const lastWinner = await snapshot(host.table, (v) => v.state!.lastWinner);
+    await seeds(host.table, seedSearch(5000n, outright, (seed) => new Hand(seed, lastWinner, 15, RULES.defaults)));
     const from = host.inbox.length;
     guest.send({ t: "again" });
     host.send({ t: "again" });
     for (let i = 0; i < 20 && (await host.latest()).result?.n !== 2; i++) await settle();
     const s = await host.latest();
     const gs = await guest.latest();
-    const h = await inside(host.table, (t) => t.state!.hand!);
+    const h = await snapshot(host.table, (v) => v.state!.hand!);
     expect(h.n).toBe(2);
     expect(h.moves).toEqual([]);
     expect(s.phase).toBe("results");
