@@ -1342,6 +1342,14 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_line_ends_in_a_mark_both_faces_hold_at_every_size() {
+        let mut rows = vec!["x".repeat(30), "y".repeat(30)];
+        clip(&mut rows, 1, |s| s.chars().collect::<Vec<_>>().chunks(20).map(|c| c.iter().collect()).collect());
+        let mark = rows[0].chars().last().unwrap();
+        assert!(crate::common::DISPLAY_MARKS.contains(mark) && EXTRA_CHARS.contains(mark), "{mark}");
+    }
+
+    #[test]
     fn one_message_takes_at_most_eight_rows_of_the_panel() {
         let line = |text: String| Line { seat: 0, name: String::new(), text, stamp: String::new(), rows: RefCell::new(None) };
         let cut = |s: &str| s.chars().collect::<Vec<_>>().chunks(20).map(|c| c.iter().collect()).collect::<Vec<String>>();

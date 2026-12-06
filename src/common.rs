@@ -352,10 +352,17 @@ fn letters_ready(face: usize, s: &str, font_size: u16) -> bool {
     })
 }
 
+/// Letters beyond ASCII that the display font holds at every ready size, so
+/// that text in its face never adds a glyph mid-frame: the `…` a cut chat
+/// line ends with.
+pub const DISPLAY_MARKS: &str = "…";
+
 fn rasterise(face: usize, font_size: u16) {
     let mut chars: String = (32u8..127).map(char::from).collect();
     if face == 1 {
         EXTRA_READY.with(|r| chars.push_str(&r.borrow()));
+    } else {
+        chars.push_str(DISPLAY_MARKS);
     }
     measure_text(&chars, font_of(face), font_size, 1.0);
 }
