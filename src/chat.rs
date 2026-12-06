@@ -6,6 +6,7 @@ use crate::sound::{self, Sfx};
 use crate::fun::{self, Fun};
 use crate::tables::Fields;
 use macroquad::prelude::*;
+use proto::ClientMsg;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
@@ -274,26 +275,6 @@ fn stamp(at_ms: f64) -> String {
     format!("{:02}:{:02}", secs / 3600 % 24, secs / 60 % 60)
 }
 
-/// A JSON string literal.
-pub fn json_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-pub fn chat_json(text: &str) -> String {
-    format!("{{\"t\":\"chat\",\"text\":{}}}", json_string(text))
-}
-
 impl Chat {
     fn key(seat: i8, name: &str) -> String {
         format!("{seat}:{name}")
@@ -484,7 +465,7 @@ impl Chat {
         }
     }
 
-    pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(&str)) -> bool {
+    pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(ClientMsg)) -> bool {
         self.tick(dt);
         let now = self.clock;
         if self.mode == Mode::None {
@@ -503,7 +484,7 @@ impl Chat {
                     self.note = Some((S::ChatTooLong, 0.0));
                     restore_typed(text);
                 } else if !text.is_empty() {
-                    send(&chat_json(text));
+                    send(ClientMsg::Chat { text });
                     self.cooldown = GAP;
                     self.chat_times.push(now);
                     self.last_sent = Some(text.to_string());
@@ -521,7 +502,7 @@ impl Chat {
                 self.open = false;
                 sound::play(Sfx::Back);
             } else if self.host && hit(l.toggle) {
-                send(&format!("{{\"t\":\"chatcfg\",\"on\":{}}}", self.mode != Mode::On));
+                send(ClientMsg::ChatCfg { on: self.mode != Mode::On });
                 sound::play(Sfx::Select);
             } else if self.mode == Mode::On && hit(l.send) {
                 submit_typed();
@@ -535,13 +516,13 @@ impl Chat {
             let s = sheet_lay(cx.size, cx.portrait);
             if let Some(i) = s.reacts.iter().position(|r| hit(*r)) {
                 if self.react_cooldown <= 0.0 && self.you.is_some() {
-                    send(&crate::tables::react_json(i as u8));
+                    send(ClientMsg::React { id: i as u8 });
                     self.react_cooldown = fun::REACT_GAP;
                     self.fun.sheet = false;
                 }
             } else if let Some(i) = s.cells.iter().position(|r| hit(*r)) {
                 if ready {
-                    send(&format!("{{\"t\":\"sticker\",\"id\":{i}}}"));
+                    send(ClientMsg::Sticker { id: i as u8 });
                     self.fun.cooldown = fun::GAP;
                     self.fun_times.push(now);
                     self.fun.sheet = false;
@@ -550,7 +531,7 @@ impl Chat {
                 self.fun.sheet = false;
                 sound::play(Sfx::Back);
             } else if self.host && self.mode != Mode::None && hit(s.toggle) {
-                send(&format!("{{\"t\":\"funcfg\",\"on\":{}}}", !self.fun.on));
+                send(ClientMsg::FunCfg { on: !self.fun.on });
                 sound::play(Sfx::Select);
             }
             return true;
@@ -559,7 +540,7 @@ impl Chat {
             let m = menu_lay(cx.size, cx.portrait);
             if let Some(i) = m.items.iter().position(|r| hit(*r)) {
                 if ready {
-                    send(&format!("{{\"t\":\"throw\",\"item\":{i},\"to\":{seat}}}"));
+                    send(ClientMsg::Throw { item: i as u8, to: seat });
                     self.fun.cooldown = fun::GAP;
                     self.fun_times.push(now);
                     self.menu = None;
@@ -612,7 +593,7 @@ impl Chat {
             Mode::On => "on",
             Mode::Off => "off",
         };
-        let lines: Vec<String> = self.lines.iter().filter(|l| !self.is_muted(l.seat, &l.name)).map(|l| json_string(&l.text)).collect();
+        let lines: Vec<String> = self.lines.iter().filter(|l| !self.is_muted(l.seat, &l.name)).map(|l| proto::json_string(&l.text)).collect();
         let bubbles: Vec<String> = self.bubbles.iter().map(|b| b.0.to_string()).collect();
         let _ = write!(
             out,
@@ -1149,7 +1130,7 @@ mod tests {
         assert_eq!(RESTORED.with(|r| r.borrow_mut().take()), Some(long));
         let mut sent = Vec::new();
         type_and_send("ok \u{1F984}");
-        c.update(0.1, &Input::default(), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &Input::default(), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent.len(), 1);
         assert!(c.receive("t=refused\nreason=emoji_unsupported\nfor=chat"));
         assert_eq!(c.note.map(|n| n.0), Some(S::ChatEmoji));
@@ -1172,15 +1153,15 @@ mod tests {
         c.receive(STATE);
         let cx = ctx(true);
         let mut sent = Vec::new();
-        assert!(c.update(0.1, &tap(cx.button.center()), &cx, &mut |j| sent.push(j.to_string())));
+        assert!(c.update(0.1, &tap(cx.button.center()), &cx, &mut |msg| sent.push(msg.to_json())));
         assert!(c.open);
         type_and_send("xin chào \"bạn\"");
-        c.update(0.1, &Input::default(), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &Input::default(), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent, [r#"{"t":"chat","text":"xin chào \"bạn\""}"#]);
         type_and_send("again");
-        c.update(1.0, &Input::default(), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(1.0, &Input::default(), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent.len(), 1);
-        c.update(2.5, &Input::default(), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(2.5, &Input::default(), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent.len(), 2);
         assert!(!c.receive("t=refused\nreason=too_soon\nfor=play"));
         assert!(c.receive("t=refused\nreason=too_soon\nfor=chat"));
@@ -1191,7 +1172,7 @@ mod tests {
             assert_eq!(c.note.map(|n| n.0), Some(note), "{reason}");
         }
         let l = lay(cx.size, cx.portrait);
-        c.update(0.1, &tap(l.toggle.center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &tap(l.toggle.center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent.last().unwrap(), r#"{"t":"chatcfg","on":false}"#);
         c.update(0.1, &tap(vec2(2.0, 2.0)), &cx, &mut |_| {});
         assert!(!c.open);
@@ -1231,27 +1212,27 @@ mod tests {
         c.receive(&format!("{STATE}\nfun=on"));
         let cx = ctx(true);
         let mut sent = Vec::new();
-        assert!(c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |j| sent.push(j.to_string())));
+        assert!(c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |msg| sent.push(msg.to_json())));
         let s = sheet_lay(cx.size, cx.portrait);
-        c.update(0.1, &tap(s.cells[6].center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &tap(s.cells[6].center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent, [r#"{"t":"sticker","id":6}"#]);
         assert!(!c.fun.sheet);
         let m = menu_lay(cx.size, cx.portrait);
         c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| {});
-        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent.len(), 1);
         c.update(2.0, &Input::default(), &cx, &mut |_| {});
-        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent[1], r#"{"t":"throw","item":0,"to":1}"#);
         c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| {});
-        c.update(0.1, &tap(s.toggle.center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &tap(s.toggle.center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent[2], r#"{"t":"funcfg","on":false}"#);
         c.receive(STATE);
-        c.update(3.0, &tap(s.cells[0].center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(3.0, &tap(s.cells[0].center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent.len(), 3);
         c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| {});
-        c.update(0.1, &tap(s.reacts[5].center()), &cx, &mut |j| sent.push(j.to_string()));
-        assert_eq!(sent[3], crate::tables::react_json(5));
+        c.update(0.1, &tap(s.reacts[5].center()), &cx, &mut |msg| sent.push(msg.to_json()));
+        assert_eq!(sent[3], ClientMsg::React { id: 5 }.to_json());
         assert!(c.receive("t=react\nseat=1\nid=1"));
         assert_eq!(c.fun.reactions, vec![(1, 1, 0.0)]);
         // Poker has six seats: seats 4 and 5 react too.
@@ -1313,10 +1294,5 @@ mod tests {
         assert!(rows[PANEL_ROWS - 1].ends_with('\u{2026}') && rows[PANEL_ROWS - 1].chars().count() <= 40);
         let full = line("x".repeat(40 * PANEL_ROWS)).rows_by(100.0, 16.0, true, cut);
         assert_eq!(full, vec!["x".repeat(40); PANEL_ROWS]);
-    }
-
-    #[test]
-    fn json_strings_are_escaped() {
-        assert_eq!(json_string("a\"b\\c\u{1}"), r#""a\"b\\c\u0001""#);
     }
 }

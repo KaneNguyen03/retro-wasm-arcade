@@ -16,6 +16,7 @@ use cards::{
     Card, CardSet, Game,
 };
 use macroquad::prelude::*;
+use proto::ClientMsg;
 use std::fmt::Write;
 
 const TEAL: Color = crate::theme::ACCENT;
@@ -697,8 +698,7 @@ impl Poker {
                 Move::Call => proto::POKER_CALL,
                 Move::RaiseTo(a) => a as i32,
             };
-            n.conn
-                .send(&format!("{{\"t\":\"act\",\"move\":{m},\"ply\":{}}}", n.ply));
+            n.conn.send(ClientMsg::Act { mv: m, ply: n.ply });
             n.sent = Some((n.n, n.ply));
         } else if self.table.as_mut().unwrap().apply(0, mv).is_ok() {
             self.moves += 1;
@@ -1071,7 +1071,7 @@ impl Poker {
                     if a == Action::Again {
                         n.again_for = Some(n.n);
                     }
-                    n.conn.send(if a == Action::Start { "{\"t\":\"start\"}" } else { "{\"t\":\"again\"}" });
+                    n.conn.send(if a == Action::Start { ClientMsg::Start } else { ClientMsg::Again });
                 }
             }
             Action::Share => {
@@ -1082,7 +1082,7 @@ impl Poker {
             Action::Setup => {
                 if let Some(n) = self.net.as_mut().filter(|n| n.host && !n.code.is_empty() && n.phase == "results" && n.setup_for != Some(n.n) && !n.conn.status().down()) {
                     n.setup_for = Some(n.n);
-                    n.conn.send("{\"t\":\"setup\"}");
+                    n.conn.send(ClientMsg::Setup);
                 }
             }
             Action::Fold | Action::Call if !self.ready() => {
@@ -1122,13 +1122,13 @@ impl Poker {
                         Action::SeatLevel(_) => Some(tables::next_level(now.max(0) as u8, 1)),
                         _ => None,
                     };
-                    n.conn.send(&tables::seat_json(seat, level));
+                    n.conn.send(ClientMsg::Seat { seat, bot: level });
                 }
             }
             Action::ChipsLess | Action::ChipsMore => {
                 if let Some(n) = &mut self.net {
                     let (chips, blind) = tables::step(&tables::PRACTICE_POKER, (n.chips, n.blind), a == Action::ChipsMore);
-                    n.conn.send(&format!("{{\"t\":\"practice\",\"chips\":{chips},\"blind\":{blind}}}"));
+                    n.conn.send(ClientMsg::PracticeChips { chips, blind });
                 }
             }
         }
@@ -1898,7 +1898,7 @@ impl Poker {
         let cx = (self.screen == Screen::Table).then(|| self.chat_ctx());
         if let (Some(cx), Some(n)) = (cx, self.net.as_mut()) {
             let Net { chat, conn, .. } = n;
-            if chat.update(dt, input, &cx, &mut |json| conn.send(json)) {
+            if chat.update(dt, input, &cx, &mut |msg| conn.send(msg)) {
                 self.taps.cancel();
                 return;
             }
