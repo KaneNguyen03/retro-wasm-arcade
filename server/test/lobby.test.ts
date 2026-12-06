@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CLOCK, LOBBY_REFRESH_MS, STALE_MS } from "../src/tables/config";
 import { alarmOf, evictKeepingClock, inLobby } from "./connection-helpers";
 import { MINUTE } from "./helpers";
-import { clock, drained, internals, snapshot, vars, writes } from "./seams";
+import { clock, drained, snapshot, vars, writes } from "./seams";
 import { advance, plainDeals, Player, playOut, settle, skew, until } from "./tables-helpers";
 
 let lobbies = 0;
@@ -95,6 +95,22 @@ async function reportsOf(table: string): Promise<{ accounts: string[]; closed: b
     } as any,
   }));
   return sent;
+}
+
+async function lobbyAnswering(table: string, answer: () => Promise<Response>): Promise<number[]> {
+  const tries: number[] = [];
+  await vars(table, (e) => ({
+    LOBBY: {
+      idFromName: (n: string) => e.LOBBY.idFromName(n),
+      get: () => ({
+        fetch: () => {
+          tries.push(Date.now());
+          return answer();
+        },
+      }),
+    } as any,
+  }));
+  return tries;
 }
 
 async function quietRoom(): Promise<Player> {
@@ -241,29 +257,12 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     ["silent", () => new Promise<Response>(() => {})],
   ] as const)("a lobby that is %s: the table tries again 30 s later, not sooner, and still deals; the next try tells the lobby", async (_, answer) => {
     const host = await quietRoom();
-    const tries: number[] = [];
-    await internals(host.table, (t) => {
-      t.ioTimeoutMs = 300;
-    });
-    await vars(host.table, (e) => ({
-      LOBBY: {
-        idFromName: (n: string) => e.LOBBY.idFromName(n),
-        get: () => ({
-          fetch: () => {
-            tries.push(Date.now());
-            return answer();
-          },
-        }),
-      } as any,
-    }));
+    const tries = await lobbyAnswering(host.table, answer);
     await alarmsUntil(host.table, (await now(host.table)) + LOBBY_REFRESH_MS);
     expect(tries).toHaveLength(1);
     const wait = (await alarmAt(host.table))! - (await now(host.table));
     expect(wait).toBeGreaterThan(20_000);
     expect(wait).toBeLessThanOrEqual(30_000);
-    await internals(host.table, (t) => {
-      t.ioTimeoutMs = 5_000;
-    });
     host.send({ t: "seat", seat: 1, bot: 0 });
     await settle();
     await skew(host.table, 2_500);
@@ -277,6 +276,20 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     expect(live.accounts).toEqual([host.id]);
     expect(live.at).toBeGreaterThanOrEqual(before);
     host.close();
+  });
+
+  it("while a change of seats fails to reach the lobby, an alarm tries it once, as any other event does", async () => {
+    const host = await quietRoom();
+    const tries = await lobbyAnswering(host.table, () => Promise.reject(new Error("lobby down")));
+    const guest = await Player.make();
+    expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    await settle();
+    const n = tries.length;
+    expect(n).toBeGreaterThan(0);
+    await advance(host.table, 0);
+    expect(tries).toHaveLength(n + 1);
+    host.close();
+    guest.close();
   });
 
   it("comes at least five minutes before the lobby forgets: room for a late alarm and for tries again", () => {

@@ -1196,7 +1196,7 @@ export class CardTable extends DurableObject<Env> {
     this.lastAlarm = undefined;
     this.byAlarm = true;
     return this.exclusive(async () => {
-      if (this.state) await this.report();
+      if (this.state && this.refreshDue()) await this.report();
       await this.tick();
       // Only alarms that found nothing to do count for the safety net: the
       // 1.5 s turns of away or offline players are real moves. Nor do alarms
@@ -1897,8 +1897,7 @@ export class CardTable extends DurableObject<Env> {
     if (!this.env.LOBBY) return;
     const accounts = s.phase === "closed" ? [] : s.seats.flatMap((x) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter((a): a is string => !!a);
     const key = `${s.phase === "closed"}|${s.host}|${accounts.join(",")}`;
-    const refresh = this.refreshAt();
-    if (key === s.reported && (refresh === null || this.now() < refresh)) return;
+    if (key === s.reported && !this.refreshDue()) return;
     try {
       const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
       const res = await within(
@@ -1924,6 +1923,11 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     if (!this.env.LOBBY || s.phase === "closed" || !s.seats.some((x) => x.kind === "human" || x.next)) return null;
     return Math.max((s.reportedAt ?? s.createdAt) + LOBBY_REFRESH_MS, this.lobbyRetry);
+  }
+
+  private refreshDue(): boolean {
+    const at = this.refreshAt();
+    return at !== null && this.now() >= at;
   }
 
   private lobbyRetry = 0;

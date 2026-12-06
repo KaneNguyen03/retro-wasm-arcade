@@ -890,8 +890,13 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     (`TableState.reportedAt`) rides along with the table's next save and
     never causes one. After an eviction the stored time can only be older,
     so the lobby may hear early, never late.
-  - **A report that fails,** gives up or finds the lobby busy is logged and
-    tried again 30 seconds later, not sooner; the game goes on.
+  - **A report that fails,** gives up or finds the lobby busy is logged, and
+    the game goes on. A refresh that failed is tried again by the alarm 30
+    seconds later, not sooner. A change of seats that failed is tried again
+    at the table's next event, as before (an alarm tries it once, like any
+    event), and at the latest with the next refresh while anyone sits there;
+    a table nobody sits at any more tries again at its next event or when it
+    closes.
   - **Cost:** about 3 reports an hour per table with players. Each report is
     2 lobby writes for a public table (who sits where, and its quick-join
     list) and 1 for a private room: at most 6 lobby writes an hour, 144 a
@@ -948,9 +953,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     is refused.
   - A settlement applied late still pays once (`settles` is at most 1).
 
-  A lobby report that gives up is only logged, as before; the lobby hears
-  at the next change, or when the table tries again 30 s later (see "The
-  lobby hears again" above). A late one can still arrive after a newer one
+  A lobby report that gives up is only logged, as before; the table tries
+  again at its next event and, while anyone sits there, with its next
+  refresh (see "The lobby hears again" above). A late one can still arrive after a newer one
   ([#50](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/50)). A bill of the table's writes
   that gives up is treated like one that failed: it is logged, the writes
   wait for the next bill, and the event goes on (a hand still ends). If D1
