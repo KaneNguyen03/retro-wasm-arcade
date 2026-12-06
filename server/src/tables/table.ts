@@ -20,7 +20,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
 import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
-import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES } from "./chat";
+import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../time";
 import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
 import { TimedOut, timedDb, within } from "./deadline";
@@ -1031,9 +1031,10 @@ export class CardTable extends DurableObject<Env> {
         const waitingAt = s.seats.findIndex((x) => x.next?.account === meta.account);
         if (seatIndex < 0 && waitingAt < 0) return refuse("not_seated");
         if (typeof msg.text !== "string") return refuse("bad_input");
+        if (chatLength(msg.text.normalize("NFC")) > CHAT_LIMITS.maxChars) return refuse("too_long");
+        if (unsupportedEmoji(msg.text)) return refuse("emoji_unsupported");
         const clean = cleanChat(msg.text);
         if (clean.length === 0) return refuse("empty");
-        if (chatLength(clean) > CHAT_LIMITS.maxChars) return refuse("too_long");
         const took = this.chatLimits.take(meta.account, now, meta.chat);
         if (!took.ok) return refuse(took.reason);
         try {

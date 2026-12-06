@@ -628,23 +628,39 @@ reactions, stickers and throwables: strangers get nothing typed. Code:
 `src/chat.rs` (panel, bubbles, mute) and `web/arcade_chat.js` (the text
 field) on the page.
 
-- **What may be sent:** after NFC, every kind of whitespace becomes one
-  space; letters the game's fonts draw (ASCII, Latin-1 and every Vietnamese
-  letter: `NAME_LETTERS`), digits, ASCII punctuation and `· • … –`; curly
-  quotes and dashes become ASCII; a few emoji become text emoticons (😂 `xD`,
-  👍 `(y)`, ❤️ `<3`, ...) because the fonts cannot draw emoji, and every other
-  one is dropped, as are control, format and bidi characters and any other
-  script. A run of one character is kept to six. Then trimmed; empty is
-  refused (`empty`), and more than 250 characters (code points, after
-  cleaning) is refused (`too_long`; the page's field stops at 250, so this
-  only happens to a crafted message). A test keeps the server's set inside
-  what `common::EXTRA_CHARS` rasterises.
+- **What may be sent:** more than 250 characters (code points of the NFC
+  text as sent, before any cleaning) is refused (`too_long`; the page's
+  field stops at 250, so this only happens to a crafted message). The field
+  cuts between whole graphemes with `Intl.Segmenter`; a browser without it
+  cuts at 250 code points, which can split a joined emoji or a flag (the
+  half flag left is refused, `emoji_unsupported`). Then, after NFC, every
+  kind of whitespace becomes one space; letters the game's fonts draw
+  (ASCII, Latin-1 and every Vietnamese letter: `NAME_LETTERS`), digits,
+  ASCII punctuation and `· • … –`; curly quotes and dashes become ASCII; the
+  35 chat emoji and the card suits (`CHAT_EMOJI` in `crates/proto`: 🙂 😂 👍
+  ❤ 🔥 ... and ♠ ♥ ♦ ♣ ♤ ♡ ♢ ♧) travel as themselves. Any other emoji (Unicode counts © ® ™ among them), flag or
+  keycap refuses the whole message (`emoji_unsupported`); variation
+  selectors, skin tones, joiners and tags are dropped, so 👍🏽 arrives as 👍
+  and the two parts of a joined emoji (❤️‍🔥) arrive as two emoji (❤🔥).
+  Control, format and bidi characters and any other script are dropped. A
+  run of one character is kept to six. Then trimmed; empty is refused
+  (`empty`). Cleaning never makes the text longer (a test holds it). A test
+  keeps the server's set, emoji aside, inside what `common::EXTRA_CHARS`
+  rasterises.
 - **The word filter** (`maskChat`) replaces each blocked word's letters with
   `*`, same length. Words are compared lower-case in two forms: *plain*
   (tones and marks removed, đ as d, 0 1 3 4 5 7 @ $ ! read as o i e a s t a
   s i) and *exact* (tones kept, for Vietnamese words that are harmless
   without them: lồn/lớn, cặc/các, buồi/buổi). Separators inside a word
-  (`f.u.c.k`, `đ-m`) are ignored, a whole run of single letters (`f u c k`,
+  (`f.u.c.k`, `đ-m`) are ignored. A line with emoji is read twice, and
+  what either reading blocks is starred: once with each emoji as the text
+  the server used to send in its place (`:)`, `xD`, `(y)`; a suit as
+  nothing), so nothing the filter stopped before gets through (`fu🙂ck`,
+  `fu♠ck`, `d😀ick`; its old false stars stay too: `đc🙂mà`, `😀 m`), and
+  once with each emoji as a word break (`đm😀a` is `đm` and `a`). That text
+  is the filter's own table (`EMOJI_AS_TEXT`), separate on purpose from the
+  stand-ins players see. No emoji is ever starred; a whole run of single
+  letters (`f u c k`,
   `d m`; but not part of one: `t d m`, `a d m i n` pass) is read as one
   word, repeated letters match whole words (`fuuuck`, `dmmm`), and some
   parts are found inside longer words after runs of three or more letters
@@ -697,10 +713,13 @@ field) on the page.
   iOS does not zoom; Enter sends; the viewport asks Android to resize for
   the keyboard, `interactive-widget=resizes-content`); on a phone a tap on
   it brings up the keyboard. What is typed is sent as NFC and cleaned by
-  the server only (so emoji and typographic quotes are mapped, not
-  dropped). Each message also shows for 4.5 s as a bubble at the sender's
-  seat (not at one's own: the panel shows it); seats along the top edge get
-  theirs underneath.
+  the server only (emoji are kept or refused, never mapped). The fonts
+  cannot draw emoji, so until they are drawn the client shows each as a
+  short text stand-in (`xD`, `(y)`, `<3`, `(fire)`, `(spade)`), spaced from
+  its neighbours; one message takes at most 8 rows of the panel, cut with
+  `…`. Each message also shows for 4.5 s as a bubble at the
+  sender's seat (not at one's own: the panel shows it); seats along the
+  top edge get theirs underneath.
 - **Font:** the Vietnamese fallback (Chakra Petch subset) already holds
   every Vietnamese letter; letters of free text are rasterised only at the
   glyph sizes they are drawn at (`EXTRA_AT` in `src/common.rs`), so a chat

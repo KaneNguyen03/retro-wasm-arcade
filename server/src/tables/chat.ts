@@ -1,4 +1,4 @@
-import { CHAT_MARKS, CHAT_MAX_CHARS, NAME_LETTERS } from "../gen/proto";
+import { CHAT_EMOJI, CHAT_MARKS, CHAT_MAX_CHARS, NAME_LETTERS } from "../gen/proto";
 
 export const CHAT_LIMITS = {
   maxChars: CHAT_MAX_CHARS,
@@ -9,28 +9,33 @@ export const CHAT_LIMITS = {
 };
 
 const MAPPED: Record<string, string> = {
-  "🙂": ":)", "😊": ":)", "☺": ":)", "😀": ":D", "😃": ":D", "😄": ":D", "😁": ":D", "😆": "xD",
-  "😂": "xD", "🤣": "xD", "😉": ";)", "😛": ":P", "😜": ";P", "😝": "xP", "😮": ":O", "😲": ":O",
-  "😢": ":(", "😭": ":'(", "🙁": ":(", "☹": ":(", "😞": ":(", "😡": ">:(", "😠": ">:(", "😐": ":|",
-  "😎": "B)", "❤": "<3", "♥": "<3", "💕": "<3", "💖": "<3", "😍": "<3", "👍": "(y)", "👎": "(n)",
-  "👏": "*clap*", "🎉": "*yay*", "🔥": "*fire*",
   "‘": "'", "’": "'", "‚": "'", "“": '"', "”": '"', "„": '"', "«": '"', "»": '"', "—": "-", "―": "-",
   "−": "-", "‐": "-", "‑": "-",
 };
+
+const EMOJI = new Set(CHAT_EMOJI);
+const PICTOGRAPH = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{20E3}]/u;
 
 function allowed(ch: string): boolean {
   if (ch.length === 1) {
     const c = ch.charCodeAt(0);
     if (c >= 0x20 && c <= 0x7e) return true;
   }
-  return NAME_LETTERS.includes(ch) || CHAT_MARKS.includes(ch);
+  return NAME_LETTERS.includes(ch) || CHAT_MARKS.includes(ch) || EMOJI.has(ch);
+}
+
+/** Whether the NFC text holds an emoji, a flag or a keycap other than `CHAT_EMOJI`: the table refuses it. */
+export function unsupportedEmoji(raw: string): boolean {
+  return [...raw.normalize("NFC")].some((ch) => !allowed(ch) && PICTOGRAPH.test(ch));
 }
 
 /**
- * The text as the table may send it: NFC; emoji mapped or dropped; any
- * whitespace a single space; control, format, bidi and every character
- * outside the safe set dropped; a run of one character kept to six; trimmed.
- * The length limit is applied by the caller on the result.
+ * The text as the table may send it: NFC; curly quotes and dashes made
+ * ASCII; the chat emoji (`CHAT_EMOJI`) kept as they are; any whitespace a
+ * single space; every other emoji and every control, format, bidi or other
+ * character outside the safe set dropped; a run of one character kept to
+ * six; trimmed. It never makes the text longer, so the caller checks the
+ * limit on the text as sent.
  */
 export function cleanChat(raw: string): string {
   let out = "";
@@ -127,13 +132,38 @@ export function maskWork(text: string): number {
   return mask(text).checks;
 }
 
+const EMOJI_AS_TEXT: Record<string, string> = {
+  "🙂": ":)", "😊": ":)", "☺": ":)", "😀": ":D", "😃": ":D", "😄": ":D", "😁": ":D", "😆": "xD",
+  "😂": "xD", "🤣": "xD", "😉": ";)", "😛": ":P", "😜": ";P", "😝": "xP", "😮": ":O", "😲": ":O",
+  "😢": ":(", "😭": ":'(", "🙁": ":(", "☹": ":(", "😞": ":(", "😡": ">:(", "😠": ">:(", "😐": ":|",
+  "😎": "B)", "❤": "<3", "♥": "<3", "💕": "<3", "💖": "<3", "😍": "<3", "👍": "(y)", "👎": "(n)",
+  "👏": "*clap*", "🎉": "*yay*", "🔥": "*fire*",
+};
+
 function mask(text: string): { text: string; checks: number } {
+  const chars = [...text];
+  const hide = new Set<number>();
+  let checks = hideWords(chars, (c) => c === " " || EMOJI.has(c), (i) => hide.add(i));
+  if (chars.some((c) => EMOJI.has(c))) {
+    const read: string[] = [];
+    const from: number[] = [];
+    chars.forEach((c, i) => {
+      for (const r of EMOJI.has(c) ? EMOJI_AS_TEXT[c] ?? "" : c) {
+        read.push(r);
+        from.push(EMOJI.has(c) ? -1 : i);
+      }
+    });
+    checks += hideWords(read, (c) => c === " ", (k) => from[k] >= 0 && hide.add(from[k]));
+  }
+  return { text: chars.map((c, i) => (hide.has(i) ? "*" : c)).join(""), checks };
+}
+
+function hideWords(chars: string[], ends: (c: string) => boolean, hide: (i: number) => unknown): number {
   let checks = 0;
   const check = (core: string) => {
     if (core.length > 0) checks += 1;
     return blocked(core);
   };
-  const chars = [...text];
   const tokens: { idx: number[]; core: string }[] = [];
   let cur: number[] = [];
   const flush = () => {
@@ -145,22 +175,21 @@ function mask(text: string): { text: string; checks: number } {
     }
     cur = [];
   };
-  chars.forEach((c, i) => (c === " " ? flush() : cur.push(i)));
+  chars.forEach((c, i) => (ends(c) ? flush() : cur.push(i)));
   flush();
-  const hide = new Set<number>();
   tokens.forEach((t) => {
-    if (check(t.core)) t.idx.forEach((i) => hide.add(i));
+    if (check(t.core)) t.idx.forEach((i) => hide(i));
   });
   for (let a = 0; a < tokens.length; ) {
     let b = a;
     while (b < tokens.length && [...tokens[b].core].length === 1) b++;
     if (b - a >= 2) {
       const run = tokens.slice(a, b);
-      if (check(run.map((t) => t.core).join(""))) run.forEach((t) => t.idx.forEach((k) => hide.add(k)));
+      if (check(run.map((t) => t.core).join(""))) run.forEach((t) => t.idx.forEach((k) => hide(k)));
     }
     a = Math.max(b, a + 1);
   }
-  return { text: chars.map((c, i) => (hide.has(i) ? "*" : c)).join(""), checks };
+  return checks;
 }
 
 
