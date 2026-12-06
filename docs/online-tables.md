@@ -519,10 +519,12 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   time per control (the next waits for the table to show the last). Setup
   alone stays under the socket's limits: at most 7 setup messages in any 12
   seconds (12 of 10 s, less START, REMOVE, the auto-finish choice and two
-  keep-alive pings), at most 4 of them unanswered, and none for 12 seconds
-  after the table refuses one or leaves one unanswered for 3 seconds (its
-  refusal may still come), so the table refuses at most 4 setup messages
-  in a window, one fewer than closes the socket. A normal setup (5
+  keep-alive pings), at most 4 of them unanswered, none for 12 seconds
+  after the table refuses one, and none after a value left unanswered for
+  3 seconds until 30 seconds after it went (its refusal may still come; by
+  then the page has replaced a stalled socket, and a new socket starts the
+  table's counts again), so the table refuses at most 4 setup messages in
+  a window, one fewer than closes the socket. A normal setup (5
   bots and the chips, or 3 seats, the points and the rules) fits, so it
   reaches the table within a round trip or two of the last tap. A value
   waiting longer goes when the budget allows. Taps that come back to what

@@ -724,6 +724,7 @@ const SETUP_BUDGET: usize = 7;
 const SETUP_IN_FLIGHT: usize = 4;
 const SETUP_WINDOW: f32 = 12.0;
 const ANSWER_WAIT: f32 = 3.0;
+const STALL_WAIT: f32 = 30.0;
 
 /// The host's setup on its way to the table, for both card games. A tap
 /// shows at once ([`HostSetup::value`]) and the next tap goes on from it;
@@ -731,7 +732,9 @@ const ANSWER_WAIT: f32 = 3.0;
 /// it until the table does, with one message per control on its way at a
 /// time. Setup alone stays under the table's 12 messages and 5 refusals per
 /// 10 s (`docs/online-tables.md`): at most 7 setup messages in any 12 s, 4
-/// of them unanswered, and none for 12 s after a setup refusal. Also START
+/// of them unanswered, none for 12 s after a setup refusal, and none after a
+/// value left unanswered until 30 s after it went (by then the page has
+/// replaced a stalled socket, which resets the table's counts). Also START
 /// ([`HostSetup::start`]) and SETUP on the results ([`HostSetup::reopen`]).
 #[derive(Default)]
 pub struct HostSetup {
@@ -795,7 +798,7 @@ impl HostSetup {
     /// Time passes: each control whose taps paused sends its value, within
     /// the budget; a value sent and not shown within 3 s counts as lost
     /// (with a socket the page never saw drop), drops a waiting START and
-    /// holds setup for 12 s, as its refusal may still come.
+    /// holds setup until 30 s after it went, as its refusal may still come.
     /// When the link is down nothing goes and everything is forgotten,
     /// SETUP and START included.
     pub fn tick(&mut self, dt: f32, conn: &mut dyn Conn) {
@@ -804,14 +807,15 @@ impl HostSetup {
         if self.down {
             self.clear();
             self.reopened = None;
+            self.held = 0.0;
             return;
         }
         let now = self.clock;
         for t in &mut self.taps {
-            if t.flying.is_some_and(|f| now - f.1 >= ANSWER_WAIT) {
+            if let Some((_, at)) = t.flying.filter(|f| now - f.1 >= ANSWER_WAIT) {
                 t.flying = None;
                 self.starting = false;
-                self.held = now + SETUP_WINDOW;
+                self.held = self.held.max(at + STALL_WAIT);
             }
         }
         self.taps.retain(|t| t.want.is_some() || t.flying.is_some());
@@ -874,7 +878,7 @@ impl HostSetup {
         if setup && matches!(reason, R::Busy | R::NotNow | R::BadInput | R::NotHost | R::BadSeat) {
             self.taps.retain(|t| !refused(t.key));
             self.starting = false;
-            self.held = self.clock + SETUP_WINDOW;
+            self.held = self.held.max(self.clock + SETUP_WINDOW);
         }
         if reason != R::Already && about.is_none_or(|k| k == "setup") {
             self.reopened = None;
@@ -1151,8 +1155,21 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         assert_eq!(conn.borrow().sent.len(), 1, "and START is dropped: {:?}", conn.borrow().sent);
         assert!(!h.starting(), "START lights again: the host sees it was dropped");
         h.tap(SetupKey::Practice, 0, 6, ClientMsg::PracticePoints { points: 6 });
+        h.tick(20.0, c.as_mut());
+        assert_eq!(conn.borrow().sent.len(), 1, "a value never answered holds setup while its refusal may still come, even 25 s on");
+        h.tick(6.0, c.as_mut());
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::PracticePoints { points: 6 }.to_json(), "30 s after it went, a stalled socket would have been replaced");
+        let mut h = HostSetup::default();
+        h.tap(SetupKey::Practice, 0, 7, ClientMsg::PracticePoints { points: 7 });
         h.tick(1.0, c.as_mut());
-        assert_eq!(conn.borrow().sent.len(), 1, "a value never answered holds setup, as its refusal may still come");
+        h.tick(3.0, c.as_mut());
+        conn.borrow_mut().status = Some(Status::Reconnecting);
+        h.tick(0.1, c.as_mut());
+        conn.borrow_mut().status = Some(Status::Connected);
+        h.tick(0.1, c.as_mut());
+        h.tap(SetupKey::Practice, 0, 8, ClientMsg::PracticePoints { points: 8 });
+        h.tick(1.0, c.as_mut());
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::PracticePoints { points: 8 }.to_json(), "a new socket starts the table's counts again: no hold");
         let mut h = HostSetup::default();
         h.tap(SetupKey::Practice, 0, 5, ClientMsg::PracticePoints { points: 5 });
         h.start(c.as_mut());
