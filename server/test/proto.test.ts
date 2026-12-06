@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { pointsFor } from "../src/games";
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../src/gen/proto";
 import { isRoomCode, isTableId } from "../src/tables/config";
+import { dayOf, weekOf, weekStart } from "../src/time";
 import grid from "./fixtures/points.json";
+import times from "./fixtures/time.json";
 
 describe("what crates/proto generates for the server", () => {
   it("pointsFor gives the points of the crate's points_for at every score of the grid", () => {
@@ -10,6 +12,13 @@ describe("what crates/proto generates for the server", () => {
     for (const [score, plain, won, best, both] of grid) {
       const got = [pointsFor(score, false, false), pointsFor(score, true, false), pointsFor(score, false, true), pointsFor(score, true, true)];
       expect([score, ...got]).toEqual([score, plain, won, best, both]);
+    }
+  });
+
+  it("dayOf, weekOf and weekStart give the crate's day_of, week_of and week_start at every time of the grid", () => {
+    expect(times.length).toBeGreaterThan(300);
+    for (const [ms, day, week, start] of times) {
+      expect([ms, dayOf(ms), weekOf(ms), weekStart(weekOf(ms))]).toEqual([ms, day, week, start]);
     }
   });
 
