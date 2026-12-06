@@ -343,6 +343,8 @@ export class CardTable extends DurableObject<Env> {
   /** Auto-finish for the position `autoKey` (a gameKey): the play, or null. Memory only. */
   private autoKey = "";
   private autoPlay: number | null = null;
+  private passKey = "";
+  private passNow = false;
   private recovered = false;
   /** Tests move the table's clock with this (milliseconds). */
   clockSkew = 0;
@@ -587,6 +589,22 @@ export class CardTable extends DurableObject<Env> {
     return this.autoPlay;
   }
 
+  private autoPass(): boolean {
+    const s = this.state!;
+    if (gameOf(s) === "poker" || s.phase !== "playing" || !s.hand) return false;
+    const g = this.table();
+    if (this.passKey !== this.gameKey) {
+      this.passKey = this.gameKey;
+      try {
+        this.passNow = g.autoPass();
+      } catch (e) {
+        console.error("auto-pass failed", e instanceof Error ? e.message : String(e));
+        this.passNow = false;
+      }
+    }
+    return this.passNow;
+  }
+
   /** Whether this player's open connection turned auto-finish off (no connection: on). */
   private autoOff(account: string): boolean {
     return this.ctx.getWebSockets(account).some((w) => (w.deserializeAttachment() as SocketMeta | null)?.noAuto === true);
@@ -598,6 +616,7 @@ export class CardTable extends DurableObject<Env> {
     this.gameKey = "";
     this.autoKey = "";
     this.autoPlay = null;
+    this.passKey = "";
   }
 
   // --- HTTP from the Worker -----------------------------------------------
@@ -1311,6 +1330,20 @@ export class CardTable extends DurableObject<Env> {
           break;
         }
         const seat = s.seats[turn];
+        if (this.autoPass()) {
+          const acted = seat.acted;
+          let refused: string | null;
+          try {
+            refused = this.move(turn, PASS, seat.kind === "bot");
+          } catch (e) {
+            console.error("auto-pass move failed", e instanceof Error ? e.message : String(e));
+            refused = "rules_error";
+          }
+          seat.acted = acted;
+          if (refused) await this.abort("rules_error");
+          this.lastTickMoved = true;
+          continue;
+        }
         const auto = this.autoMove(turn);
         if (auto !== null) {
           // Auto-finish: the player's own play, made for them (not a timeout).
@@ -1395,7 +1428,7 @@ export class CardTable extends DurableObject<Env> {
     const seat = s.seats[turn];
     const since = s.hand!.turnSince;
     if (seat.kind === "bot") return since + CLOCK.bot;
-    if (auto && this.autoMove(turn) !== null) return since + CLOCK.auto;
+    if (this.autoPass() || (auto && this.autoMove(turn) !== null)) return since + CLOCK.auto;
     if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
     return since + CLOCK.turn[gameOf(s)];
   }

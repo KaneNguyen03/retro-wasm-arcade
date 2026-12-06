@@ -68,7 +68,7 @@ export const CLOCK = {
   away: 1_500,
   /** A bot's pause before its move. */
   bot: 900,
-  /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish. */
+  /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish; and auto-pass: the pause, seen by all, before it passes for a person holding fewer cards than any play that could beat the table's. */
   auto: 800,
   /** A public table starts this long after its first player sits (bots fill the rest). */
   publicFill: 8_000,

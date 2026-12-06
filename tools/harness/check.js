@@ -28,7 +28,7 @@
 const fs = require("fs");
 const path = require("path");
 const { serve } = require("./lib/server");
-const { Driver, mash } = require("./lib/driver");
+const { Driver, mash, OPEN_FRAMES } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
 
@@ -78,6 +78,8 @@ const SCORE_ATTEMPTS = 3;
 
 // Frames of generic input for a game without a scoring script.
 const DEFAULT_FRAMES = 24;
+
+const HELD_TICKS = 10;
 
 function parseArgs(argv) {
   const opts = {
@@ -707,11 +709,16 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   for (const game of wanted) {
     const play = loadPlay(game.id);
     const gameIndex = games.indexOf(game);
+    const opened = (extra) => query({ game: game.id, ...(play.lockstep ? { hold: OPEN_FRAMES } : {}), ...extra });
     const current = await record(game.id, async ({ check, shot, note }) => {
-      await d.open(baseUrl, query({ game: game.id }));
+      await d.open(baseUrl, opened());
       let st = await d.state();
       check("opens from ?game=", st.screen === "game" && st.game === game.id, `screen ${st.screen}, game ${st.game}`);
       check("starts running", st.status === "running", `status ${st.status}`);
+      if (play.lockstep) {
+        const drawn = await d.idleFrames(HELD_TICKS);
+        check("in lockstep, draws only the frames it is granted", st.hold === 0 && drawn === 0, `hold ${st.hold}; ${drawn} frames drawn over ${HELD_TICKS} browser frames`);
+      }
       await d.wake();
       await d.frames(6);
       const field = (await d.state()).targets.field;
@@ -744,12 +751,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const scoring = play.score || { frames: DEFAULT_FRAMES, step: mash };
       let played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
       const firstTry = played.st;
-      // A game whose enemies move at random can end a scripted player before
-      // it scores, since input lands on slightly different frames each run.
-      // Start over, at most SCORE_ATTEMPTS times in all, and say so.
-      for (let attempt = 2; play.score && played.st.score === 0 && played.st.status !== "running" && attempt <= SCORE_ATTEMPTS; attempt++) {
+      // A free-running play can end before it scores, since input lands on
+      // slightly different frames each run. Start over, at most
+      // SCORE_ATTEMPTS times in all, and say so; a lockstep play would only
+      // replay the same game.
+      for (let attempt = 2; play.score && !play.lockstep && played.st.score === 0 && played.st.status !== "running" && attempt <= SCORE_ATTEMPTS; attempt++) {
         note(`attempt ${attempt - 1} to score ended "${played.st.status}" after ${played.used} frames; started the game again`);
-        await d.open(baseUrl, query({ game: game.id }));
+        await d.open(baseUrl, opened());
         await d.wake();
         played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
       }
@@ -801,7 +809,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       // Endings, on the desktop only: each from a fresh start of the game.
       const reached = [];
       for (const ending of (play.endings || []).filter((e) => !viewport.touch || e.everywhere)) {
-        await d.open(baseUrl, query({ game: game.id }));
+        await d.open(baseUrl, opened());
         const pointsBefore = Number((await stored("points.total")) || 0);
         const run = await runPhase(ending, (a) => a.status !== "running");
         const ok = run.st.status === ending.expect;
@@ -844,7 +852,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       }
       // A game's own extra steps (plays/<id>.js `extra`), at every size.
       if (play.extra) {
-        await play.extra({ d, viewport, check, shot, note, open: (extra) => d.open(baseUrl, query({ game: game.id, ...extra })) });
+        await play.extra({ d, viewport, check, shot, note, open: (extra) => d.open(baseUrl, opened(extra)) });
         // Its runs may have set a new best score.
         bests[game.id] = await saved(game.id);
       }

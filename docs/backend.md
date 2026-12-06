@@ -434,8 +434,9 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
 - Tests reach a card table through `server/test/seams.ts`: `snapshot` (a
   copy of its state, with its clock, write count, alarm, storage, the hand
   and what a player sees), `patch` (edit the state, saved or not), `seeds`
-  (the deals), `timers` (bot moves), `clock` (skew, hold, release), `vars`
-  (bindings), `writes` (storage writes while something runs) and
+  (the deals), `timers` (bot moves), `clock` (skew, hold, release),
+  `dropAlarm` (the pending alarm removed), `vars` (bindings), `writes`
+  (storage writes while something runs) and
   `internals`, which marks a test that still reads or replaces the engine's
   own fields: each such call needs a test hook in the engine's test build
   when the table moves to Rust
@@ -613,13 +614,18 @@ npx wrangler login                      # or export CLOUDFLARE_API_TOKEN and CLO
 npx wrangler d1 create neon-arcade      # prints database_id = "<uuid>"
 # put that id in server/wrangler.toml, replacing 00000000-0000-0000-0000-000000000000
 npx wrangler d1 migrations apply DB --remote
+../scripts/build-rules-wasm.sh          # src/tables/cards.wasm, the card rules the tables load
 npx wrangler deploy                     # prints https://neon-arcade-api.<your-subdomain>.workers.dev
 curl https://neon-arcade-api.<your-subdomain>.workers.dev/v1/health   # {"ok":true}
 ```
 
-The first `wrangler deploy` on an account without a `workers.dev`
-subdomain asks you to pick one. No secret needs to be set: the salt for
-address hashes is made by the Worker on first use and kept in D1.
+Build `cards.wasm` again before every deploy by hand (`scripts/deploy-api.sh`
+does): a Worker bundled with one built before a change to the rules
+interface refuses it (`cards.wasm speaks interface …`) at the first card
+table, while `/v1/health` still answers. The first `wrangler deploy` on an
+account without a `workers.dev` subdomain asks you to pick one. No secret
+needs to be set: the salt for address hashes is made by the Worker on first
+use and kept in D1.
 
 ### 2. Turn it on in the game
 

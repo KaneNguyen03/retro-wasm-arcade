@@ -24,6 +24,7 @@ function parse(probe) {
 }
 
 module.exports = {
+  lockstep: true,
   score: {
     frames: 420,
     async step(d, i, st) {
