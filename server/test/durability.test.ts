@@ -2,10 +2,11 @@ import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test"
 import { describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
 import { dayOf, utcDayOf } from "../src/time";
-import { alarmOf, evict, freeze, handsOn, inLobby, Inner, movesOf, resume, solo, start, storedOf, billed, meterOf, tableWritesSentBy, untilTurn, writes } from "./connection-helpers";
+import { alarmOf, evict, freeze, handsOn, inLobby, movesOf, resume, solo, start, storedOf, billed, meterOf, tableWritesSentBy, untilTurn, writes } from "./connection-helpers";
 import { call } from "./helpers";
 import { Hand } from "../src/tables/rules";
-import { advance, coins, inside, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stubOf } from "./tables-helpers";
+import { clock, drained, internals, patch, snapshot, timers, vars } from "./seams";
+import { advance, coins, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stubOf } from "./tables-helpers";
 
 async function liveRoom(): Promise<Player> {
   const p = await Player.make();
@@ -15,7 +16,7 @@ async function liveRoom(): Promise<Player> {
 }
 
 const replayed = (table: string) =>
-  inside(table, (t: Inner) => {
+  internals(table, (t) => {
     t.dropGame();
     return t.table().seatView(0).history.length;
   });
@@ -51,7 +52,7 @@ describe("evictions and hibernation", () => {
     await evict(h.table);
     const after = await alarmOf(h.table);
     const stored = (await storedOf(h.table)).hand.moves.length;
-    const noAuto = await inside(h.table, (t: Inner) => t.ctx.getWebSockets(h.id)[0].deserializeAttachment().noAuto);
+    const noAuto = await internals(h.table, (t) => t.ctx.getWebSockets(h.id)[0].deserializeAttachment().noAuto);
     expect(after).not.toBeNull();
     expect(after!).toBeGreaterThanOrEqual(Date.now() - 1_000);
     expect(stored).toBe(ply);
@@ -72,11 +73,9 @@ describe("evictions and hibernation", () => {
     const p = await liveRoom();
     await freeze(p.table);
     let pending: (() => void) | null = null;
-    await inside(p.table, (t: Inner) => {
-      t.later = (ms: number, f: () => void) => {
-        t.clockSkew += ms;
-        pending = f;
-      };
+    await timers(p.table, (ms, run, c) => {
+      c.skew += ms;
+      pending = run;
     });
     await start(p);
     for (let i = 0; i < 40 && !pending; i++) if (!(await p.act())) await advance(p.table, 1_000);
@@ -104,16 +103,16 @@ describe("evictions and hibernation", () => {
     await start(p);
     await untilTurn(p.table, p, p.state.you);
     const held: (() => void)[] = [];
-    await inside(p.table, (t: Inner) => {
+    await internals(p.table, (t) => {
       t.later = (_ms: number, f: () => void) => {
         held.push(f);
       };
       t.clockSkew += t.state.hand.startedAt + CLOCK.handMax - 3_000 - t.now();
       if (looping) t.alarmRuns = { minute: Math.floor(Date.now() / 60_000), n: 31 };
     });
-    const limit = await inside(p.table, (t: Inner) => t.state.hand.startedAt + CLOCK.handMax + 1 - t.clockSkew);
+    const limit = (await snapshot(p.table, (v) => v.state!.hand!.startedAt)) + CLOCK.handMax + 1 - (await clock(p.table, (c) => c.skew));
     await p.act();
-    expect(await inside(p.table, (t: Inner) => t.state.seats[t.turnNow()].kind)).toBe("bot");
+    expect(await snapshot(p.table, (v) => v.state!.seats[v.hand().turn].kind)).toBe("bot");
     expect(held.length).toBe(1);
     const at = await alarmOf(p.table);
     expect(at).not.toBeNull();
@@ -124,18 +123,16 @@ describe("evictions and hibernation", () => {
     const p = await liveRoom();
     await freeze(p.table);
     const held: (() => void)[] = [];
-    await inside(p.table, (t: Inner) => {
-      t.later = (ms: number, f: () => void) => {
-        t.clockSkew += ms;
-        held.push(f);
-      };
+    await timers(p.table, (ms, run, c) => {
+      c.skew += ms;
+      held.push(run);
     });
     await start(p);
     for (let i = 0; i < 40 && held.length === 0; i++) if (!(await p.act())) await advance(p.table, 1_000);
     expect(held.length).toBe(1);
     held.length = 0;
     const m = (await movesOf(p.table)).length;
-    await inside(p.table, (t: Inner) => {
+    await internals(p.table, (t) => {
       t.runAt = Date.now() - 6_000;
       expect(t.runPending()).toBe(false);
     });
@@ -143,17 +140,15 @@ describe("evictions and hibernation", () => {
     expect(await runDurableObjectAlarm(stubOf(p.table))).toBe(true);
     await settle(60);
     expect((await movesOf(p.table)).length).toBeGreaterThan(m);
-    const next = await inside(p.table, (t: Inner) => t.state!.seats[t.turnNow()].kind);
+    const next = await snapshot(p.table, (v) => v.state!.seats[v.hand().turn].kind);
     if (next === "bot") expect(held.length).toBe(1);
   });
 
   it("a run timer that fires late, after another run started, does not let two runs go at once", async () => {
     const p = await liveRoom();
     const held: (() => void)[] = [];
-    await inside(p.table, (t: Inner) => {
-      t.later = (_ms: number, f: () => void) => {
-        held.push(f);
-      };
+    await timers(p.table, (_ms, run) => {
+      held.push(run);
     });
     await start(p);
     for (let i = 0; i < 40 && held.length === 0; i++) if (!(await p.act())) await advance(p.table, 1_000);
@@ -163,16 +158,16 @@ describe("evictions and hibernation", () => {
     try {
       Date.now = () => real() + 12_000;
       expect(await runDurableObjectAlarm(stubOf(p.table))).toBe(true);
-      await inside(p.table, (t: Inner) => t.queue);
+      await drained(p.table);
       if (held.length === 0) await p.act();
       expect(held.length).toBe(1);
-      const runAt = await inside(p.table, (t: Inner) => t.runAt);
-      await inside(p.table, async (t: Inner) => {
+      const runAt = await internals(p.table, (t) => t.runAt);
+      await internals(p.table, async (t) => {
         late();
         await t.queue;
       });
       expect(held.length).toBe(1);
-      expect(await inside(p.table, (t: Inner) => ({ at: t.runAt, pending: t.runPending() }))).toEqual({ at: runAt, pending: true });
+      expect(await internals(p.table, (t) => ({ at: t.runAt, pending: t.runPending() }))).toEqual({ at: runAt, pending: true });
     } finally {
       Date.now = real;
     }
@@ -182,7 +177,7 @@ describe("evictions and hibernation", () => {
     const p = await Player.make();
     await p.join("/v1/tables/rooms", { room: "beginner" });
     const delays: number[] = [];
-    await inside(p.table, (t: Inner) => {
+    await internals(p.table, (t) => {
       let next = 1000n;
       t.makeSeed = () => {
         for (;;) {
@@ -213,18 +208,20 @@ describe("evictions and hibernation", () => {
     const p = await liveRoom();
     await start(p);
     expect((await playOut(p.table, [p])).phase).toBe("results");
-    const n = await inside(p.table, (t: Inner) => {
-      t.later = () => {};
-      t.clockSkew += CLOCK.resultsPrivate + 1;
-      t.state.reported = "";
-      return t.state.hand.n;
+    await timers(p.table, () => {});
+    await clock(p.table, (c) => {
+      c.skew += CLOCK.resultsPrivate + 1;
     });
-    await inside(p.table, (t: Inner) => t.exclusive(() => t.tick(3, n)));
-    const after = await inside(p.table, async (t: Inner) => ({
-      n: t.state.hand.n,
-      bot: t.state.seats[t.turnNow()].kind === "bot",
-      stored: (await t.ctx.storage.get("state")).hand.n,
-      reported: t.state.reported,
+    await patch(p.table, (st) => {
+      st.reported = "";
+    });
+    const n = await snapshot(p.table, (v) => v.state!.hand!.n);
+    await internals(p.table, (t) => t.exclusive(() => t.tick(3, n)));
+    const after = await snapshot(p.table, async (v) => ({
+      n: v.state!.hand!.n,
+      bot: v.state!.seats[v.hand().turn].kind === "bot",
+      stored: (await v.stored()).state.hand.n,
+      reported: v.state!.reported,
     }));
     expect(after).toEqual({ n: n + 1, bot: true, stored: n + 1, reported: expect.not.stringMatching(/^$/) });
   });
@@ -233,10 +230,8 @@ describe("evictions and hibernation", () => {
     const p = await liveRoom();
     await freeze(p.table);
     const pendings: (() => void)[] = [];
-    await inside(p.table, (t: Inner) => {
-      t.later = (_ms: number, f: () => void) => {
-        pendings.push(f);
-      };
+    await timers(p.table, (_ms, run) => {
+      pendings.push(run);
     });
     await start(p);
     for (let i = 0; i < 40 && pendings.length === 0; i++) if (!(await p.act())) await advance(p.table, 1_000);
@@ -247,7 +242,7 @@ describe("evictions and hibernation", () => {
       return n;
     };
     const run = async (f: () => void) => {
-      await inside(p.table, () => f());
+      await internals(p.table, () => f());
       await settle(60);
     };
     const n0 = await count();
@@ -259,7 +254,7 @@ describe("evictions and hibernation", () => {
     const n2 = await count();
     await run(pendings.at(-1)!);
     const n3 = await count();
-    const botNext = await inside(p.table, (t: Inner) => t.state!.seats[t.turnNow()].kind === "bot");
+    const botNext = await snapshot(p.table, (v) => v.state!.seats[v.hand().turn].kind === "bot");
     await skew(p.table, CLOCK.bot + 1);
     await run(pendings.at(-1)!);
     const n4 = await count();
@@ -273,7 +268,7 @@ describe("evictions and hibernation", () => {
     await plainDeals(a.table);
     await b.join(`/v1/tables/rooms/${a.state.code}`);
     await start(a);
-    await inside(a.table, (t: Inner) => {
+    await internals(a.table, (t) => {
       const orig = t.endHand.bind(t);
       let n = 0;
       t.endHand = async () => {
@@ -285,10 +280,10 @@ describe("evictions and hibernation", () => {
         return orig();
       };
     });
-    const escrow = () => inside(a.table, (t) => t.state!.hand!.escrow);
+    const escrow = () => snapshot(a.table, (v) => v.state!.hand!.escrow);
     await playUntil([a, b], async () => (await escrow()) === "settling");
     expect(await escrow()).toBe("settling");
-    const ref = await inside(a.table, (t) => t.state!.hand!.ref!);
+    const ref = await snapshot(a.table, (v) => v.state!.hand!.ref!);
     await evictDurableObject(stubOf(a.table));
     a.inbox = [];
     b.inbox = [];
@@ -314,7 +309,7 @@ describe("hands that cannot go on", () => {
     await solo(p, "beginner");
     for (let i = 0; i < 60 && (await movesOf(p.table)).length < 4; i++) if (!(await p.act())) await advance(p.table, 1_000);
     const seat = p.state.you;
-    await inside(p.table, async (t: Inner) => {
+    await internals(p.table, async (t) => {
       const h = t.state.hand;
       const turn = t.table().view().turn;
       h.moves.push([(turn + 1) % 4, -1]);
@@ -328,7 +323,7 @@ describe("hands that cannot go on", () => {
       threw = true;
     }
     const s = await p.latest();
-    const st = await inside(p.table, (t) => t.state!);
+    const st = await snapshot(p.table, (v) => v.state!);
     expect(threw).toBe(false);
     expect(st.phase).toBe("results");
     expect(st.hand!.result!.aborted).toBe("rules_error");
@@ -352,7 +347,7 @@ describe("hands that cannot go on", () => {
     await b.join(`/v1/tables/rooms/${a.state.code}`);
     await start(a);
     expect([await coins(a.id), await coins(b.id)]).toEqual([950, 950]);
-    await inside(a.table, async (t: Inner) => {
+    await internals(a.table, async (t) => {
       const h = t.state.hand;
       h.moves.push([(t.table().view().turn + 1) % 4, -1]);
       h.escrow = "settling";
@@ -366,7 +361,7 @@ describe("hands that cannot go on", () => {
       threw = true;
     }
     expect(threw).toBe(false);
-    const st = await inside(a.table, (t) => t.state!);
+    const st = await snapshot(a.table, (v) => v.state!);
     expect([st.phase, st.hand!.result!.aborted, st.hand!.escrow]).toEqual(["results", "rules_error", "refunded"]);
     expect([await coins(a.id), await coins(b.id)]).toEqual([1000, 1000]);
   });
@@ -374,7 +369,7 @@ describe("hands that cannot go on", () => {
   it("SV-C-M4: an auto-finish that throws is skipped, and the hand plays on to its end", async () => {
     const p = await Player.make();
     await solo(p, "beginner");
-    await inside(p.table, (t: Inner) => {
+    await internals(p.table, (t) => {
       t.table().auto = () => {
         throw new Error("unreachable executed");
       };
@@ -387,7 +382,7 @@ describe("hands that cannot go on", () => {
   it("SV-C-M4: a bot move that throws aborts the hand instead of failing every alarm", async () => {
     const p = await Player.make();
     await solo(p, "beginner");
-    await inside(p.table, (t: Inner) => {
+    await internals(p.table, (t) => {
       const g = t.table();
       g.bot = () => {
         throw new Error("unreachable executed");
@@ -406,20 +401,20 @@ describe("hands that cannot go on", () => {
     expect(s.phase).toBe("results");
     expect(s.result.aborted).toBe("rules_error");
     expect(s.result.units).toEqual([0, 0, 0, 0]);
-    expect((await inside(p.table, (t) => t.state!.seats.filter((x) => x.kind === "human").map((x) => x.acted)))).toEqual([true]);
+    expect((await snapshot(p.table, (v) => v.state!.seats.filter((x) => x.kind === "human").map((x) => x.acted)))).toEqual([true]);
   });
 
   it("SV-T-22: an aborted hand that cost more than its write budget is charged as more hands on every counter, once", async () => {
     const [a, b] = await privateRoom(1);
     await start(a);
-    const { startedAt, ips } = await inside(a.table, (t) => ({ startedAt: t.state!.hand!.startedAt, ips: [0, 1].map((i) => t.state!.seats[i].ipKey) }));
+    const { startedAt, ips } = await snapshot(a.table, (v) => ({ startedAt: v.state!.hand!.startedAt, ips: [0, 1].map((i) => v.state!.seats[i].ipKey) }));
     const day = dayOf(startedAt);
     const exact = [a.id, b.id, ...ips.map((ip) => `ip:${ip}`)];
     const before = await handsOn(day);
     const sent = await tableWritesSentBy(a.table);
     const meter = await meterOf(a.table);
-    await inside(a.table, (t) => {
-      t.state!.hand!.writes = 200;
+    await patch(a.table, (st) => {
+      st.hand!.writes = 200;
     });
     await advance(a.table, CLOCK.handMax + 10);
     expect((await a.latest()).result.aborted).toBe("too_long");
@@ -430,7 +425,7 @@ describe("hands that cannot go on", () => {
     const ended = await meterOf(a.table);
     expect(sent.every((x) => x.day === utcDayOf(startedAt))).toBe(true);
     expect(billed(sent) + ended.unbilled - meter.unbilled).toBe(ended.written - meter.written);
-    expect(await inside(a.table, (t) => t.state!.hand!.keys)).toEqual([]);
+    expect(await snapshot(a.table, (v) => v.state!.hand!.keys)).toEqual([]);
     await advance(a.table, 1_000);
     const again = await handsOn(day);
     for (const k of exact) expect(again.get(k)).toBe(after.get(k));
@@ -442,17 +437,17 @@ describe("hands that cannot go on", () => {
     p.send({ t: "leave" });
     await settle(60);
     await advance(p.table, CLOCK.idleClose + 1);
-    expect(await inside(p.table, (t) => t.state)).toBeNull();
+    expect(await snapshot(p.table, (v) => v.state)).toBeNull();
     const codes: number[] = [];
     const ws = { deserializeAttachment: () => ({ account: p.id }), close: (c: number) => {
         codes.push(c);
       }, send: () => {}, readyState: 1 };
-    await inside(p.table, (t: Inner) => t.message(ws, JSON.stringify({ t: "ping" })));
+    await internals(p.table, (t) => t.message(ws, JSON.stringify({ t: "ping" })));
     expect(codes).toEqual([4000]);
-    await inside(p.table, (t: Inner) => t.closed(ws));
-    await inside(p.table, (t) => t.tick());
-    await inside(p.table, (t) => t.alarm());
-    expect(await inside(p.table, (t) => t.state)).toBeNull();
+    await internals(p.table, (t) => t.closed(ws));
+    await internals(p.table, (t) => t.tick());
+    await internals(p.table, (t) => t.alarm());
+    expect(await snapshot(p.table, (v) => v.state)).toBeNull();
     expect(await storedOf(p.table)).toBeUndefined();
     expect(await alarmOf(p.table)).toBeNull();
     const r1 = await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW });
@@ -502,7 +497,7 @@ describe("the socket's limits", () => {
     q.ws!.send(new Uint8Array([1]));
     await settle(60);
     expect(q.closedWith).toBe(4009);
-    const seats = async () => inside(p.table, (t) => t.state!.seats.slice(0, 2).map((x) => [x.kind, x.offlineSince !== null]));
+    const seats = async () => snapshot(p.table, (v) => v.state!.seats.slice(0, 2).map((x) => [x.kind, x.offlineSince !== null]));
     for (let i = 0; i < 40 && JSON.stringify(await seats()) !== JSON.stringify([["human", true], ["human", true]]); i++) await settle(25);
     expect(await seats()).toEqual([["human", true], ["human", true]]);
   });
@@ -512,9 +507,10 @@ describe("the lobby going wrong", () => {
   it("SV-T-M7: a failing lobby report neither swallows the table's broadcast nor leaves the lobby stale", async () => {
     const host = await liveRoom();
     const guest = await Player.make();
-    await inside(host.table, (t: Inner) => {
-      t.realLobby = t.env.LOBBY;
-      t.env = { ...t.env, LOBBY: { idFromName: () => ({}), get: () => ({ fetch: () => Promise.reject(new Error("lobby down")) }) } };
+    let realLobby: typeof env.LOBBY | undefined;
+    await vars(host.table, (e) => {
+      realLobby = e.LOBBY;
+      return { LOBBY: { idFromName: () => ({}), get: () => ({ fetch: () => Promise.reject(new Error("lobby down")) }) } as any };
     });
     const code = host.state.code;
     host.inbox = [];
@@ -522,10 +518,8 @@ describe("the lobby going wrong", () => {
     await settle();
     expect(r.status).toBe(200);
     expect(host.inbox.some((m) => m.t === "state" && m.seats[1].kind === "human")).toBe(true);
-    expect(await inside(host.table, (t) => t.state!.seats.map((x) => x.kind))).toEqual(["human", "human", "bot", "bot"]);
-    await inside(host.table, (t: Inner) => {
-      t.env = { ...t.env, LOBBY: t.realLobby };
-    });
+    expect(await snapshot(host.table, (v) => v.state!.seats.map((x) => x.kind))).toEqual(["human", "human", "bot", "bot"]);
+    await vars(host.table, { LOBBY: realLobby });
     const level = (await host.latest()).seats[2].level;
     host.send({ t: "seat", seat: 2, bot: (level + 1) % 3 });
     await settle(60);

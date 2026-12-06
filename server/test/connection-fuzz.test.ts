@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";
-import { evict, Inner, resume, start } from "./connection-helpers";
-import { advance, inside, Player, playOut, privateRoom, settle, skew, withoutCounts } from "./tables-helpers";
+import { evict, resume, start } from "./connection-helpers";
+import { internals, snapshot } from "./seams";
+import { advance, Player, playOut, privateRoom, settle, skew, withoutCounts } from "./tables-helpers";
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -20,18 +21,18 @@ const open = (p: Player) => p.ws !== null && p.closedWith === null;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 async function presence(table: string): Promise<string[]> {
-  return inside(table, (t: Inner) => {
-    const s = t.state;
+  return snapshot(table, (v) => {
+    const s = v.state;
     if (!s) return [];
     return s.seats
       .filter((x: any) => x.kind === "human")
-      .filter((x: any) => (x.offlineSince === null) !== t.ctx.getWebSockets(x.account).some((w: WebSocket) => w.readyState === WebSocket.OPEN))
+      .filter((x: any) => (x.offlineSince === null) !== v.openSockets(x.account) > 0)
       .map((x: any) => x.account);
   });
 }
 
 async function invariants(table: string, step: string): Promise<void> {
-  const r = await inside(table, async (t: Inner) => {
+  const r = await internals(table, async (t) => {
     const s = t.state;
     const stored = await t.ctx.storage.get("state");
     const alarm = await t.ctx.storage.getAlarm();
@@ -75,12 +76,12 @@ async function fuzz(seed: number): Promise<void> {
   const gone = new Set<string>();
   const rnd = mulberry32(seed);
   const nearHold = () =>
-    inside(table, (t: Inner) => {
-      const offs = (t.state?.seats ?? []).filter((x: any) => x.kind === "human" && x.offlineSince !== null).map((x: any) => x.offlineSince);
-      return offs.length > 0 && t.now() - Math.min(...offs) > CLOCK.seatHold - 20_000;
+    snapshot(table, (v) => {
+      const offs = (v.state?.seats ?? []).filter((x: any) => x.kind === "human" && x.offlineSince !== null).map((x: any) => x.offlineSince);
+      return offs.length > 0 && v.now - Math.min(...offs) > CLOCK.seatHold - 20_000;
     });
   const comeBack = async (who: "H" | "G", p: Player) => {
-    const held = await inside(table, (t) => !!t.state?.seats.some((x) => (x.kind === "human" && x.account === p.id) || x.next?.account === p.id));
+    const held = await snapshot(table, (v) => !!v.state?.seats.some((x) => (x.kind === "human" && x.account === p.id) || x.next?.account === p.id));
     const r = await resume(p);
     if (r.status === 404) {
       expect(held, `${who} still held a seat but the resume was refused`).toBe(false);
@@ -131,7 +132,7 @@ async function fuzz(seed: number): Promise<void> {
         break;
       }
       case "again": {
-        const s = await inside(table, (t) => t.state);
+        const s = await snapshot(table, (v) => v.state);
         if (s?.phase !== "results") break;
         const q = [handles.H, handles.G].find((x) => open(x) && s.seats.some((y) => y.kind === "human" && y.account === x.id && !y.ready));
         q?.send({ t: "again" });
@@ -142,16 +143,16 @@ async function fuzz(seed: number): Promise<void> {
     await invariants(table, `step ${i} (${action})`);
   }
   const connected = [handles.H, handles.G].filter(open);
-  const s = await inside(table, (t) => t.state);
+  const s = await snapshot(table, (v) => v.state);
   const seated = (p: Player) => !!s?.seats.some((x) => x.kind === "human" && x.account === p.id);
   const players = connected.filter(seated);
   if (players.length > 0 && s?.phase === "playing") {
     const end = await playOut(table, players);
     expect(sum(end.result.units)).toBe(0);
   } else if (players.length === 0) {
-    const live = async () => ["playing", "results"].includes((await inside(table, (t) => t.state?.phase)) ?? "");
+    const live = async () => ["playing", "results"].includes((await snapshot(table, (v) => v.state?.phase)) ?? "");
     for (let i = 0; i < 100 && (await live()); i++) await advance(table, 2_000);
-    expect([null, "waiting"]).toContain(await inside(table, (t) => t.state?.phase ?? null));
+    expect([null, "waiting"]).toContain(await snapshot(table, (v) => v.state?.phase ?? null));
   } else {
     expect(["results", "waiting"]).toContain(s!.phase);
   }

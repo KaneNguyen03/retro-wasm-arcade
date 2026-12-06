@@ -1,6 +1,19 @@
+import { env, runInDurableObject } from "cloudflare:test";
 import type { Env } from "../src/index";
-import type { TableState } from "../src/tables/table";
-import { inside, settle } from "./tables-helpers";
+import type { CardTable, TableState } from "../src/tables/table";
+
+/** Lets the table's messages arrive. */
+export async function settle(ms = 30): Promise<void> {
+  await new Promise((r) => setTimeout(r, ms));
+}
+
+export function stubOf(table: string): DurableObjectStub<CardTable> {
+  return env.TABLES.get(env.TABLES.idFromName(table));
+}
+
+function inside<R>(table: string, f: (t: CardTable) => R | Promise<R>): Promise<R> {
+  return runInDurableObject(stubOf(table), f);
+}
 
 interface Snapshot {
   state: TableState | null;
@@ -88,6 +101,11 @@ export function clock<R>(table: string, f: (c: Clock) => R): Promise<R> {
 /** Removes the table's pending alarm: nothing it scheduled runs until a step runs the alarm. */
 export function dropAlarm(table: string): Promise<void> {
   return inside(table, (t: any) => t.ctx.storage.deleteAlarm());
+}
+
+/** Waits until the table has handled every event it has taken in. */
+export async function drained(table: string): Promise<void> {
+  await inside(table, (t: any) => t.queue);
 }
 
 /** Changes this table's bindings and variables (memory only, until an eviction). */
