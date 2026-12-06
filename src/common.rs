@@ -165,35 +165,13 @@ thread_local! {
 /// to the page (`web/index.html` copies `assets/fonts/` to `fonts/`).
 const FALLBACK_FILE: &str = "fonts/ChakraPetch-Bold.ttf";
 
-pub use proto::{EXTRA_CHARS, NAME_LETTERS, NICKNAME_MAX};
+pub use proto::{clean_nickname, EXTRA_CHARS};
 
 /// Whether `c` can be drawn: printable ASCII or one of `EXTRA_CHARS`.
 /// Tests use it to check UI strings and nicknames.
 #[cfg(test)]
 pub fn drawable(c: char) -> bool {
     (' '..='~').contains(&c) || EXTRA_CHARS.contains(c)
-}
-
-/// A nickname as the player may have it: NFC letters from ASCII and
-/// `NAME_LETTERS`, digits, space, dot, dash and underscore; runs of spaces
-/// squeezed, trimmed, at most `NICKNAME_MAX` characters. The page applies the
-/// same rule (`clean` in `web/arcade_device.js`).
-pub fn clean_nickname(raw: &str) -> String {
-    let mut out = String::new();
-    let mut count = 0;
-    for c in raw.chars() {
-        let c = if c.is_whitespace() { ' ' } else { c };
-        let ok = c.is_ascii_alphanumeric() || " ._-".contains(c) || NAME_LETTERS.contains(c);
-        if !ok || (c == ' ' && (out.is_empty() || out.ends_with(' '))) {
-            continue;
-        }
-        out.push(c);
-        count += 1;
-        if count >= NICKNAME_MAX {
-            break;
-        }
-    }
-    out.trim_end().to_owned()
 }
 
 /// The display font, Oxanium Bold (SIL Open Font License, see
@@ -931,6 +909,7 @@ impl HighScore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proto::NICKNAME_MAX;
 
     #[test]
     fn nicknames_keep_latin_and_vietnamese_letters_and_count_characters() {

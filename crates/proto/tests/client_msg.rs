@@ -1,3 +1,5 @@
+mod wire;
+
 use proto::{json_string, ClientMsg};
 use std::collections::BTreeSet;
 
@@ -230,33 +232,26 @@ const MALFORMED: [&str; 3] = ["{\"t\":\"dance\"}", "{\"t\":\"chat\",\"text\":42}
 
 #[test]
 fn every_frame_the_goldens_send_up_is_written_back_byte_for_byte() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/test/fixtures/wire");
-    let mut files: Vec<_> = std::fs::read_dir(dir).expect(dir).map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect();
-    files.sort();
-    assert!(!files.is_empty(), "no wire goldens in {dir}");
     let (mut up, mut frames, mut back, mut skipped) = (0, 0, 0, 0);
     let mut shapes = BTreeSet::new();
-    for file in &files {
-        let name = file.file_name().unwrap().to_string_lossy();
-        for (n, line) in std::fs::read_to_string(file).unwrap().lines().enumerate() {
-            if !line.starts_with("{\"dir\":\"up\",") {
-                continue;
+    for (name, line) in wire::lines() {
+        if !line.starts_with("{\"dir\":\"up\",") {
+            continue;
+        }
+        up += 1;
+        let Some(at) = line.find("\"frame\":") else { continue };
+        frames += 1;
+        let frame = line[at + "\"frame\":".len()..].strip_suffix('}').unwrap_or_else(|| panic!("{name}: no closing brace"));
+        let parsed = fields(frame);
+        match parsed.as_deref().and_then(message) {
+            Some(msg) => {
+                assert_eq!(msg.to_json(), frame, "{name}");
+                shapes.insert(shape(&msg));
+                back += 1;
             }
-            up += 1;
-            let Some(at) = line.find("\"frame\":") else { continue };
-            frames += 1;
-            let frame = line[at + "\"frame\":".len()..].strip_suffix('}').unwrap_or_else(|| panic!("{name}:{}: no closing brace", n + 1));
-            let parsed = fields(frame);
-            match parsed.as_deref().and_then(message) {
-                Some(msg) => {
-                    assert_eq!(msg.to_json(), frame, "{name}:{}", n + 1);
-                    shapes.insert(shape(&msg));
-                    back += 1;
-                }
-                None => {
-                    assert!(MALFORMED.contains(&frame), "{name}:{}: not a client message: {frame}", n + 1);
-                    skipped += 1;
-                }
+            None => {
+                assert!(MALFORMED.contains(&frame), "{name}: not a client message: {frame}");
+                skipped += 1;
             }
         }
     }
