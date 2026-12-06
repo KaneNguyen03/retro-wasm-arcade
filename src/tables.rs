@@ -728,8 +728,9 @@ const ANSWER_WAIT: f32 = 3.0;
 /// The host's setup on its way to the table, for both card games. A tap
 /// shows at once ([`HostSetup::value`]) and the next tap goes on from it;
 /// each control sends only its latest value, once its taps pause, and shows
-/// it until the table does. At most 5 setup messages go in any 12 s, START's
-/// included ([`HostSetup::start`]), so a host's socket stays under the
+/// it until the table does, with one message per control on its way at a
+/// time. At most 5 setup messages go in any 12 s, the values START takes
+/// along included ([`HostSetup::start`]), so a host's socket stays under the
 /// table's 12 messages and 5 refusals per 10 s (`docs/online-tables.md`).
 /// Also SETUP on the results ([`HostSetup::reopen`]).
 #[derive(Default)]
@@ -830,7 +831,7 @@ impl HostSetup {
         let now = self.clock;
         self.sent.retain(|&at| now - at < SETUP_WINDOW);
         for t in &mut self.taps {
-            if !t.want.as_ref().is_some_and(|w| now - w.1 >= quiet) {
+            if t.flying.is_some() || !t.want.as_ref().is_some_and(|w| now - w.1 >= quiet) {
                 continue;
             }
             if self.sent.len() >= SETUP_BUDGET {
@@ -1131,6 +1132,15 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         h.refused(proto::Refusal::Busy);
         h.tick(1.0, c.as_mut());
         assert!(conn.borrow().sent.iter().all(|m| !m.contains("start")), "refused: START waits for the host again: {:?}", conn.borrow().sent);
+        let before = conn.borrow().sent.len();
+        h.tap(SetupKey::Rules, 0, 1, ClientMsg::Rules { rules: 1 });
+        h.tick(1.0, c.as_mut());
+        h.tap(SetupKey::Rules, 0, 2, ClientMsg::Rules { rules: 2 });
+        h.tick(1.0, c.as_mut());
+        assert_eq!(conn.borrow().sent.len(), before + 1, "one message per control on its way at a time");
+        h.shown(|_| Some(1));
+        h.tick(0.1, c.as_mut());
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: 2 }.to_json(), "the next once the table shows the last");
         h.tap(SetupKey::Seat(1), -2, 1, ClientMsg::Seat { seat: 1, bot: Some(1) });
         h.shown(|_| None);
         assert_eq!(h.value(SetupKey::Seat(1), -1), -1, "a person took the seat: the bot tap is dropped");

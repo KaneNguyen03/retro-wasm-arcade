@@ -514,7 +514,8 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   saw drop, a hidden tab: the table's value shows again). A person taking
   the seat drops the host's taps on it.
 - **One message per control, with its latest value,** 0.4 s after the
-  control's last tap (the rules, the points or chips, each seat), and at
+  control's last tap (the rules, the points or chips, each seat), one at a
+  time per control (the next waits for the table to show the last), and at
   most 5 setup messages in any 12 seconds, so even if the table refuses
   every one the socket stays open; a value waiting longer goes when the
   budget allows. Taps that come back to what the table shows send nothing.

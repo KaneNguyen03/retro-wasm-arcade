@@ -2016,6 +2016,8 @@ mod tests {
             tap(&mut g, level.center());
             frames(&mut g, 15);
             assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":1,\"bot\":1}");
+            conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.level=1\nseats.3.level=2\n"));
+            frames(&mut g, 1);
             tap(&mut g, off.center());
             frames(&mut g, 15);
             assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":1,\"bot\":-1}");
@@ -2148,6 +2150,8 @@ mod tests {
         tap(&mut g, rows[1].center());
         frames(&mut g, 15);
         assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: 23 & !2 }.to_json());
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, &format!("rules={}\n", 23 & !2)));
+        frames(&mut g, 1);
         tap(&mut g, rows[5].center());
         frames(&mut g, 15);
         assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: (23 & !2) | 32 }.to_json());
