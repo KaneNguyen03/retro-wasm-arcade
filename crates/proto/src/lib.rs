@@ -1,8 +1,9 @@
 //! What the arcade's client (`src/`), server (`server/src`) and page glue
 //! (`web/`) must agree on: shared constants, the points rule, the Vietnam
 //! day and week ([`day_of`], [`week_of`], [`week_start`]), why a card
-//! table closes a socket or refuses ([`CloseCode`], [`Refusal`]), and every
-//! message the client sends to a table ([`ClientMsg`]) with its one writer.
+//! table closes a socket or refuses ([`CloseCode`], [`Refusal`]), every
+//! message the client sends to a table ([`ClientMsg`]) with its one writer,
+//! and the one reader of what the page hands over from a table ([`Fields`]).
 //!
 //! The client uses this crate. `scripts/gen-proto.sh` writes the same values
 //! to `server/src/gen/proto.ts` and `web/arcade_proto.js` (the example
@@ -16,6 +17,8 @@ extern crate std;
 
 mod client_msg;
 pub use client_msg::{json_string, ClientMsg};
+mod fields;
+pub use fields::Fields;
 mod time;
 pub use time::{day_of, week_of, week_of_day, week_start, DAY_MS, VN_OFFSET_MS};
 

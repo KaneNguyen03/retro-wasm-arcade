@@ -8,7 +8,7 @@ use crate::{
     i18n::{tr, S},
     kit::{self, Kind, Press},
     table,
-    tables::{self, Conn, Fields, Join, JsConn},
+    tables::{self, Conn, Join, JsConn},
 };
 use cards::{
     poker::{Move, SeatView, Table},
@@ -16,7 +16,7 @@ use cards::{
     Card, CardSet, Game,
 };
 use macroquad::prelude::*;
-use proto::ClientMsg;
+use proto::{ClientMsg, Fields};
 use std::fmt::Write;
 
 const TEAL: Color = crate::theme::ACCENT;
@@ -786,10 +786,10 @@ impl Poker {
                 let num =
                     |key: &str| f.int(&format!("hand.{key}")).unwrap_or(0).clamp(0, proto::POKER_MAX_CHIPS as i64) as u32;
                 let v = SeatView {
-                    mine: f.cards("hand.mine"),
-                    board: f.cards("hand.board"),
+                    mine: CardSet(f.mask("hand.mine")),
+                    board: CardSet(f.mask("hand.board")),
                     shown: (0..count)
-                        .map(|i| f.cards(&format!("hand.shown.{i}")))
+                        .map(|i| CardSet(f.mask(&format!("hand.shown.{i}"))))
                         .collect(),
                     stacks: numbers("stacks"),
                     bets: numbers("bets"),

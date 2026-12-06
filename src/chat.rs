@@ -5,9 +5,8 @@ use crate::games::Input;
 use crate::i18n::{tr, S};
 use crate::sound::{self, Sfx};
 use crate::fun::{self, Fun};
-use crate::tables::Fields;
 use macroquad::prelude::*;
-use proto::ClientMsg;
+use proto::{ClientMsg, Fields};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 

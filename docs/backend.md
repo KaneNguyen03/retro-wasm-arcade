@@ -587,7 +587,11 @@ every `up` frame of the goldens: `proto::ClientMsg` must write each one back
 byte for byte. A frame that is malformed on purpose needs a line in that
 test's list (`MALFORMED` in `crates/proto/tests/client_msg.rs`), and so does
 a chat text that `JSON.stringify` escapes differently: a tab or a line break
-is `\t` or `\n` in a golden, `\u0009` or `\u000a` from `ClientMsg`.
+is `\t` or `\n` in a golden, `\u0009` or `\u000a` from `ClientMsg`. It also
+flattens every `down` frame and `res` body into `key=value` lines as
+`web/arcade_net.js` does, checks the text against that file's own `flatten`
+(run in Node, which the test needs), and reads it with `proto::Fields` as the
+client's old reader did.
 
 **Other recordings, not goldens.** `WIRE=all npx vitest run` also writes what
 every other test says to `harness-out/wire/tests/` (git-ignored), with the

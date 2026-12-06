@@ -11,8 +11,7 @@
 
 use cards::tien_len::SEATS;
 use cards::{Card, CardSet};
-use proto::ClientMsg;
-use std::collections::HashMap;
+use proto::{ClientMsg, Fields};
 
 /// How a page joins a table.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -311,41 +310,6 @@ pub fn take_start() -> Option<Start> {
 
 // --- What a table sends --------------------------------------------------------
 
-/// A message as `key=value` lines (JSON flattened by the page).
-pub struct Fields<'a> {
-    map: HashMap<&'a str, &'a str>,
-}
-
-impl<'a> Fields<'a> {
-    pub fn parse(text: &'a str) -> Fields<'a> {
-        Fields { map: text.lines().filter_map(|l| l.split_once('=')).collect() }
-    }
-
-    pub fn str(&self, key: &str) -> Option<&'a str> {
-        self.map.get(key).copied()
-    }
-
-    pub fn num(&self, key: &str) -> Option<f64> {
-        self.str(key)?.parse().ok().filter(|v: &f64| v.is_finite())
-    }
-
-    pub fn int(&self, key: &str) -> Option<i64> {
-        self.num(key).map(|v| v as i64)
-    }
-
-    pub fn flag(&self, key: &str) -> bool {
-        self.str(key) == Some("true")
-    }
-
-    /// A card mask: a whole number below 2^52.
-    pub fn cards(&self, key: &str) -> CardSet {
-        match self.num(key) {
-            Some(v) if v >= 0.0 && v < (1u64 << 52) as f64 && v.fract() == 0.0 => CardSet(v as u64),
-            _ => CardSet::EMPTY,
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum SeatKind {
     #[default]
@@ -536,12 +500,12 @@ impl TableView {
             turn: seat_of(f.int("hand.turn")).unwrap_or(0),
             turn_left: (f.num("hand.turnLeft").unwrap_or(0.0) / 1000.0) as f32,
             turn_total: (f.num("hand.turnTotal").unwrap_or(0.0) / 1000.0) as f32,
-            trick: seat_of(f.int("hand.trick.by")).map(|by| (f.cards("hand.trick.cards"), by)),
+            trick: seat_of(f.int("hand.trick.by")).map(|by| (CardSet(f.mask("hand.trick.cards")), by)),
             passed: std::array::from_fn(|i| f.flag(&format!("hand.passed.{i}"))),
             finish: (0..SEATS).filter_map(|i| seat_of(f.int(&format!("hand.finish.{i}")))).collect(),
             must_include: f.int("hand.mustInclude").filter(|c| (0..52).contains(c)).map(|c| Card(c as u8)),
-            played: f.cards("hand.played"),
-            mine: f.cards("hand.mine"),
+            played: CardSet(f.mask("hand.played")),
+            mine: CardSet(f.mask("hand.mine")),
             auto: f.flag("hand.auto"),
             seated: f.int("hand.seated").unwrap_or(0).clamp(0, 15) as u8,
             cong: std::array::from_fn(|i| f.flag(&format!("hand.cong.{i}"))),
@@ -551,7 +515,7 @@ impl TableView {
             let mv = f.num("last.move").unwrap_or(-1.0);
             LastMove {
                 seat,
-                cards: (mv >= 0.0).then(|| f.cards("last.move")),
+                cards: (mv >= 0.0).then(|| CardSet(f.mask("last.move"))),
                 chop: f.flag("last.chop"),
                 round_won_by: seat_of(f.int("last.round")),
                 finished: f.int("last.finished").unwrap_or(0).clamp(0, 4) as u8,
@@ -565,8 +529,8 @@ impl TableView {
             finish: (0..SEATS).filter_map(|i| seat_of(f.int(&format!("result.finish.{i}")))).collect(),
             instant: seat_of(f.int("result.instant.seat")),
             aborted: f.str("result.aborted").is_some(),
-            hands: std::array::from_fn(|i| f.cards(&format!("result.hands.{i}"))),
-            out_with: std::array::from_fn(|i| f.cards(&format!("result.outWith.{i}"))),
+            hands: std::array::from_fn(|i| CardSet(f.mask(&format!("result.hands.{i}")))),
+            out_with: std::array::from_fn(|i| CardSet(f.mask(&format!("result.outWith.{i}")))),
             n: f.int("result.n").unwrap_or(0).clamp(0, u32::MAX as i64) as u32,
             plies: f.int("result.plies").unwrap_or(0).clamp(0, 10_000) as u32,
             places: std::array::from_fn(|i| f.int(&format!("result.breakdown.places.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
