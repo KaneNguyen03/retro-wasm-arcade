@@ -107,12 +107,16 @@ const TWO_HEARTS: Part = &[Heart(5.0, -5.0, 5.0, Ink), Heart(5.0, -5.0, 4.0, Red
 const SPARKLING: Part = &[
     Heart(-1.5, 1.5, 8.0, Ink),
     Heart(-1.5, 1.5, 7.0, Red),
-    Pill(3.0, -7.0, 3.5, -9.5, 2.0, Ink),
-    Pill(6.5, -5.0, 8.5, -7.0, 2.0, Ink),
-    Pill(8.5, -1.5, 10.5, -2.0, 2.0, Ink),
+    Pill(3.0, -7.0, 3.5, -9.5, 4.0, Ink),
+    Pill(3.0, -7.0, 3.5, -9.5, 2.0, Head),
+    Pill(6.5, -5.0, 8.5, -7.0, 4.0, Ink),
+    Pill(6.5, -5.0, 8.5, -7.0, 2.0, Head),
+    Pill(8.5, -1.5, 10.0, -2.0, 4.0, Ink),
+    Pill(8.5, -1.5, 10.0, -2.0, 2.0, Head),
 ];
 const THUMB: Part = &[
-    Rrect(-10.0, -1.0, 4.0, 11.0, 1.5, Ink),
+    Rrect(-10.5, -1.5, 5.0, 12.0, 2.0, Ink),
+    Rrect(-9.5, -0.5, 3.0, 10.0, 1.0, Blue),
     Rrect(-7.0, -2.5, 15.5, 13.0, 4.5, Ink),
     Pill(-2.5, -2.0, -1.5, -8.0, 7.0, Ink),
     Rrect(-6.0, -1.5, 13.5, 11.0, 3.5, Head),
@@ -121,13 +125,20 @@ const THUMB: Part = &[
     Pill(3.0, 6.0, 7.5, 6.0, 2.0, Ink),
 ];
 const CLAP: Part = &[
-    Pill(-5.5, 7.5, -2.0, -2.0, 8.0, Ink),
-    Pill(-5.5, 7.5, -2.0, -2.0, 6.0, Head),
-    Pill(5.5, 7.5, 2.0, -2.0, 8.0, Ink),
-    Pill(5.5, 7.5, 2.0, -2.0, 6.0, Head),
-    Pill(0.0, -8.5, 0.0, -10.5, 2.0, Ink),
-    Pill(-4.0, -8.0, -5.5, -10.0, 2.0, Ink),
-    Pill(4.0, -8.0, 5.5, -10.0, 2.0, Ink),
+    Pill(-6.5, 6.5, -2.0, -5.5, 8.0, Ink),
+    Pill(-6.0, 2.0, -9.0, -0.5, 5.5, Ink),
+    Pill(-6.5, 6.5, -2.0, -5.5, 6.0, Head),
+    Pill(-6.0, 2.0, -9.0, -0.5, 3.5, Head),
+    Pill(-1.5, 7.5, 3.5, -2.5, 8.0, Ink),
+    Pill(2.5, 3.5, 6.0, 2.0, 5.5, Ink),
+    Pill(-1.5, 7.5, 3.5, -2.5, 6.0, Head),
+    Pill(2.5, 3.5, 6.0, 2.0, 3.5, Head),
+    Pill(5.5, -7.5, 6.5, -10.0, 4.0, Ink),
+    Pill(5.5, -7.5, 6.5, -10.0, 2.0, Flame),
+    Pill(7.5, -5.0, 9.5, -6.5, 4.0, Ink),
+    Pill(7.5, -5.0, 9.5, -6.5, 2.0, Flame),
+    Pill(8.0, -2.0, 9.5, -2.0, 4.0, Ink),
+    Pill(8.0, -2.0, 9.5, -2.0, 2.0, Flame),
 ];
 const POPPER: Part = &[
     Tri([(-10.5, 10.5), (-5.0, -4.0), (4.0, 5.0)], Ink),
@@ -290,7 +301,7 @@ mod tests {
         assert_eq!(GLYPHS.len(), 42);
         assert!(GLYPHS.iter().map(|g| g.0).eq(proto::CHAT_EMOJI.chars()));
         for c in proto::CHAT_EMOJI.chars() {
-            assert!(glyph(c).is_some(), "{c}");
+            assert_eq!(glyph(c).map(|g| GLYPHS[g.0 as usize].0), Some(c));
         }
         for (i, a) in GLYPHS.iter().enumerate() {
             for b in &GLYPHS[..i] {

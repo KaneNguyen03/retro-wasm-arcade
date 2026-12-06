@@ -352,19 +352,22 @@ fn letters_ready(face: usize, s: &str, font_size: u16) -> bool {
     })
 }
 
-/// Letters beyond ASCII that the display font holds at every ready size, so
-/// that text in its face never adds a glyph mid-frame: the `…` a cut chat
-/// line ends with.
-pub const DISPLAY_MARKS: &str = "…";
-
-fn rasterise(face: usize, font_size: u16) {
+/// The letters `face` is rasterised with at every ready size: printable
+/// ASCII, then the fallback's letters in use (face 1), or the `…` a cut chat
+/// line ends with (face 0), so that text in that face never adds a glyph
+/// mid-frame.
+pub fn atlas_letters(face: usize) -> String {
     let mut chars: String = (32u8..127).map(char::from).collect();
     if face == 1 {
         EXTRA_READY.with(|r| chars.push_str(&r.borrow()));
     } else {
-        chars.push_str(DISPLAY_MARKS);
+        chars.push('…');
     }
-    measure_text(&chars, font_of(face), font_size, 1.0);
+    chars
+}
+
+fn rasterise(face: usize, font_size: u16) {
+    measure_text(atlas_letters(face), font_of(face), font_size, 1.0);
 }
 
 /// Rasterises the glyph sizes and letters requested during the previous

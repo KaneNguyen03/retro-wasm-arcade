@@ -1,5 +1,5 @@
 use crate::art;
-use crate::common::{alpha, clean_nickname, in_face_of, pal, text_scaled, text_width, EXTRA_CHARS};
+use crate::common::{alpha, clean_nickname, in_face_of, pal, text_ready, text_scaled, text_width, EXTRA_CHARS};
 use crate::emoji;
 use crate::games::Input;
 use crate::i18n::{tr, S};
@@ -51,7 +51,7 @@ pub struct Line {
 
 impl Line {
     fn rows(&self, w: f32, size: f32) -> Vec<String> {
-        let ready = crate::common::text_ready(&without_emoji(&self.text), rest_of(size));
+        let ready = text_ready(&without_emoji(&self.text), rest_of(size));
         self.rows_by(w, size, ready, |s| wrap(s, w, size))
     }
 
@@ -930,8 +930,12 @@ fn measure(s: &str, size: f32) -> f32 {
     text_width(s, r) * size / r
 }
 
+fn pieces(s: &str, size: f32, measure: impl Fn(&str) -> f32) -> Vec<(&str, Option<emoji::Glyph>, f32)> {
+    runs(s).into_iter().map(|(w, g)| (w, g, if g.is_some() { emoji::ADVANCE * size } else { measure(w) })).collect()
+}
+
 fn width_by(s: &str, size: f32, measure: impl Fn(&str) -> f32) -> f32 {
-    runs(s).iter().map(|&(w, g)| if g.is_some() { emoji::ADVANCE * size } else { measure(w) }).sum()
+    pieces(s, size, measure).iter().map(|p| p.2).sum()
 }
 
 fn width(s: &str, size: f32) -> f32 {
@@ -943,18 +947,15 @@ fn put_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
 }
 
 fn put(s: &str, mut x: f32, y: f32, size: f32, color: Color) {
-    for (w, g) in runs(s) {
-        let step = match g {
-            Some(g) => {
-                emoji::draw(g, vec2(x + emoji::ADVANCE * size / 2.0, y - emoji::LIFT * size), emoji::CELL * size, color.a);
-                emoji::ADVANCE * size
-            }
-            None => {
-                let step = measure(w, size);
-                put_center(w, x + step / 2.0, y, size, color);
-                step
-            }
-        };
+    let parts = pieces(s, size, |w| measure(w, size));
+    if parts.iter().any(|&(w, g, _)| g.is_none() && !text_ready(w, rest_of(size))) {
+        return;
+    }
+    for (w, g, step) in parts {
+        match g {
+            Some(g) => emoji::draw(g, vec2(x + step / 2.0, y - emoji::LIFT * size), emoji::CELL * size, color.a),
+            None => put_center(w, x + step / 2.0, y, size, color),
+        }
         x += step;
     }
 }
@@ -1134,6 +1135,7 @@ mod tests {
         for sent in ["nice \u{1F602}\u{1F44D}\u{2764}", "hay\u{1F602}qu\u{E1}", "A\u{2660} K\u{2666} \u{2663}\u{2661} \u{110}\u{1EB9}p"] {
             assert_eq!(drawable(sent), sent);
         }
+        assert_eq!(drawable("\u{2764}\u{FE0F} \u{1F44D}\u{1F3FD} \u{1F984}\u{200D}ok"), "\u{2764} \u{1F44D} ok");
     }
 
     #[test]
@@ -1346,7 +1348,7 @@ mod tests {
         let mut rows = vec!["x".repeat(30), "y".repeat(30)];
         clip(&mut rows, 1, |s| s.chars().collect::<Vec<_>>().chunks(20).map(|c| c.iter().collect()).collect());
         let mark = rows[0].chars().last().unwrap();
-        assert!(crate::common::DISPLAY_MARKS.contains(mark) && EXTRA_CHARS.contains(mark), "{mark}");
+        assert!(crate::common::atlas_letters(0).contains(mark) && EXTRA_CHARS.contains(mark), "{mark}");
     }
 
     #[test]
