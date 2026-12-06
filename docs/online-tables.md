@@ -659,8 +659,8 @@ field) on the page.
   nothing), so nothing the filter stopped before gets through (`fu🙂ck`,
   `fu♠ck`, `d😀ick`; its old false stars stay too: `đc🙂mà`, `😀 m`), and
   once with each emoji as a word break (`đm😀a` is `đm` and `a`). That text
-  is the filter's own table (`EMOJI_AS_TEXT`), separate on purpose from the
-  stand-ins players see. No emoji is ever starred; a whole run of single
+  is the filter's own table (`EMOJI_AS_TEXT`), separate on purpose from how the
+  client draws them. No emoji is ever starred; a whole run of single
   letters (`f u c k`,
   `d m`; but not part of one: `t d m`, `a d m i n` pass) is read as one
   word, repeated letters match whole words (`fuuuck`, `dmmm`), and some
@@ -715,10 +715,11 @@ field) on the page.
   the keyboard, `interactive-widget=resizes-content`); on a phone a tap on
   it brings up the keyboard. What is typed is sent as NFC and cleaned by
   the server only (emoji are kept or refused, never mapped). The fonts
-  cannot draw emoji, so until they are drawn the client shows each as a
-  short text stand-in (`xD`, `(y)`, `<3`, `(fire)`, `(spade)`), spaced from
-  its neighbours; one message takes at most 8 rows of the panel, cut with
-  `…`. Each message also shows for 4.5 s as a bubble at the
+  cannot draw emoji, so the client draws each `CHAT_EMOJI` in code
+  (`src/emoji.rs`): one face style on a rounded-square head, hearts and
+  suits from the card art (a suit on a small card chip). The words of a
+  line keep one typeface whatever emoji it holds; one message takes at
+  most 8 rows of the panel, cut with `…`. Each message also shows for 4.5 s as a bubble at the
   sender's seat (not at one's own: the panel shows it); seats along the
   top edge get theirs underneath.
 - **Font:** the Vietnamese fallback (Chakra Petch subset) already holds

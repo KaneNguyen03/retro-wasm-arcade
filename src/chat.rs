@@ -1,5 +1,6 @@
 use crate::art;
-use crate::common::{alpha, clean_nickname, pal, text_scaled, text_width, EXTRA_CHARS};
+use crate::common::{alpha, clean_nickname, in_face_of, pal, text_scaled, text_width, EXTRA_CHARS};
+use crate::emoji;
 use crate::games::Input;
 use crate::i18n::{tr, S};
 use crate::sound::{self, Sfx};
@@ -49,7 +50,7 @@ pub struct Line {
 
 impl Line {
     fn rows(&self, w: f32, size: f32) -> Vec<String> {
-        let ready = crate::common::text_ready(&self.text, rest_of(size));
+        let ready = crate::common::text_ready(&without_emoji(&self.text), rest_of(size));
         self.rows_by(w, size, ready, |s| wrap(s, w, size))
     }
 
@@ -234,38 +235,12 @@ pub struct Chat {
     note: Option<(S, f32)>,
 }
 
-const STAND_INS: [(char, &str); 42] = [
-    ('\u{1F642}', ":)"), ('\u{1F60A}', ":)"), ('\u{263A}', ":)"), ('\u{1F600}', ":D"), ('\u{1F603}', ":D"),
-    ('\u{1F604}', ":D"), ('\u{1F601}', ":D"), ('\u{1F606}', "xD"), ('\u{1F602}', "xD"), ('\u{1F923}', "xD"),
-    ('\u{1F609}', ";)"), ('\u{1F61B}', ":P"), ('\u{1F61C}', ";P"), ('\u{1F61D}', "xP"), ('\u{1F62E}', ":O"),
-    ('\u{1F632}', ":O"), ('\u{1F622}', ":("), ('\u{1F62D}', ":'("), ('\u{1F641}', ":("), ('\u{2639}', ":("),
-    ('\u{1F61E}', ":("), ('\u{1F621}', ">:("), ('\u{1F620}', ">:("), ('\u{1F610}', ":|"), ('\u{1F60E}', "B)"),
-    ('\u{2764}', "<3"), ('\u{2665}', "<3"), ('\u{1F495}', "<3"), ('\u{1F496}', "<3"), ('\u{1F60D}', "<3"),
-    ('\u{1F44D}', "(y)"), ('\u{1F44E}', "(n)"), ('\u{1F44F}', "(clap)"), ('\u{1F389}', "(yay)"), ('\u{1F525}', "(fire)"),
-    ('\u{2660}', "(spade)"), ('\u{2663}', "(club)"), ('\u{2666}', "(diamond)"), ('\u{2664}', "(spade)"), ('\u{2661}', "<3"),
-    ('\u{2662}', "(diamond)"), ('\u{2667}', "(club)"),
-];
-
 fn drawable(s: &str) -> String {
-    let kept = s
-        .chars()
+    s.chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .filter(|&c| (' '..='~').contains(&c) || EXTRA_CHARS.contains(c) || proto::CHAT_EMOJI.contains(c))
-        .take(MAX_CHARS);
-    let mut out = String::new();
-    let mut after_face = false;
-    for c in kept {
-        let face = STAND_INS.iter().find(|f| f.0 == c).map(|f| f.1);
-        if (face.is_some() || after_face) && c != ' ' && !out.is_empty() && !out.ends_with(' ') {
-            out.push(' ');
-        }
-        match face {
-            Some(f) => out.push_str(f),
-            None => out.push(c),
-        }
-        after_face = face.is_some();
-    }
-    out
+        .take(MAX_CHARS)
+        .collect()
 }
 
 fn stamp(at_ms: f64) -> String {
@@ -787,7 +762,8 @@ impl Chat {
             let step = text * 1.3;
             let mut y = r.bottom() - 6.0;
             'lines: for line in shown.iter().rev() {
-                let rows = line.rows(r.w - 8.0, text);
+                let words = without_emoji(&line.text);
+                let rows = in_face_of(&words, || line.rows(r.w - 8.0, text));
                 let need = rows.len() as f32 * step + small * 1.3;
                 if y - need < r.y && y < r.bottom() - 6.0 {
                     break;
@@ -796,7 +772,7 @@ impl Chat {
                     if y - step * 0.25 < r.y + text {
                         break 'lines;
                     }
-                    put(row, r.x + 4.0, y, text, pal::WHITE);
+                    in_face_of(&words, || put(row, r.x + 4.0, y, text, pal::WHITE));
                     y -= step;
                 }
                 let who = if line.name.is_empty() { tr(S::TlGuest) } else { &line.name };
@@ -946,25 +922,72 @@ fn rest_of(size: f32) -> f32 {
     RASTER.iter().copied().min_by(|a, b| (size / a).ln().abs().total_cmp(&(size / b).ln().abs())).unwrap_or(16.0)
 }
 
-fn width(s: &str, size: f32) -> f32 {
+fn runs(s: &str) -> Vec<(&str, Option<emoji::Glyph>)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, c) in s.char_indices() {
+        if let Some(g) = emoji::glyph(c) {
+            if start < i {
+                out.push((&s[start..i], None));
+            }
+            start = i + c.len_utf8();
+            out.push((&s[i..start], Some(g)));
+        }
+    }
+    if start < s.len() {
+        out.push((&s[start..], None));
+    }
+    out
+}
+
+fn without_emoji(s: &str) -> String {
+    s.chars().filter(|&c| emoji::glyph(c).is_none()).collect()
+}
+
+fn measure(s: &str, size: f32) -> f32 {
     let r = rest_of(size);
     text_width(s, r) * size / r
+}
+
+fn width_by(s: &str, size: f32, measure: impl Fn(&str) -> f32) -> f32 {
+    runs(s).iter().map(|&(w, g)| if g.is_some() { emoji::ADVANCE * size } else { measure(w) }).sum()
+}
+
+fn width(s: &str, size: f32) -> f32 {
+    width_by(s, size, |w| measure(w, size))
 }
 
 fn put_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     text_scaled(s, cx, y, size, rest_of(size), color);
 }
 
-fn put(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    put_center(s, x + width(s, size) / 2.0, y, size, color);
+fn put(s: &str, mut x: f32, y: f32, size: f32, color: Color) {
+    for (w, g) in runs(s) {
+        let step = match g {
+            Some(g) => {
+                emoji::draw(g, vec2(x + emoji::ADVANCE * size / 2.0, y - emoji::LIFT * size), emoji::CELL * size, color.a);
+                emoji::ADVANCE * size
+            }
+            None => {
+                let step = measure(w, size);
+                put_center(w, x + step / 2.0, y, size, color);
+                step
+            }
+        };
+        x += step;
+    }
 }
 
 fn wrap(s: &str, w: f32, size: f32) -> Vec<String> {
+    wrap_by(s, w, |row| width(row, size))
+}
+
+fn wrap_by(s: &str, w: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
     let mut rows = Vec::new();
     let mut row = String::new();
     for word in s.split(' ').filter(|x| !x.is_empty()) {
         let joined = if row.is_empty() { word.to_string() } else { format!("{row} {word}") };
-        if width(&joined, size) <= w {
+        if width(&joined) <= w {
             row = joined;
             continue;
         }
@@ -973,7 +996,7 @@ fn wrap(s: &str, w: f32, size: f32) -> Vec<String> {
         }
         for c in word.chars() {
             row.push(c);
-            if width(&row, size) > w {
+            if width(&row) > w {
                 row.pop();
                 rows.push(std::mem::take(&mut row));
                 row.push(c);
@@ -1063,11 +1086,15 @@ fn bubble(spot: &Spot, words: &str, cx: &Ctx, size: f32, a: f32) {
     }
     let max_w = if cx.portrait { 190.0 } else { 260.0 };
     let start: String = words.chars().take(64).collect();
-    let mut rows = wrap(&start, max_w - 20.0, size);
-    if rows.len() > 2 || words.chars().nth(64).is_some() {
-        clip(&mut rows, 2, |s| wrap(s, max_w - 20.0, size));
-    }
-    let w = rows.iter().map(|r| width(r, size)).fold(0.0, f32::max) + 20.0;
+    let plain = without_emoji(words);
+    let (rows, w) = in_face_of(&plain, || {
+        let mut rows = wrap(&start, max_w - 20.0, size);
+        if rows.len() > 2 || words.chars().nth(64).is_some() {
+            clip(&mut rows, 2, |s| wrap(s, max_w - 20.0, size));
+        }
+        let w = rows.iter().map(|r| width(r, size)).fold(0.0, f32::max) + 20.0;
+        (rows, w)
+    });
     let h = rows.len() as f32 * size * 1.25 + 14.0;
     let x = (at.x - w / 2.0).clamp(6.0, cx.size.x - w - 6.0);
     let above = !spot.below && at.y - 46.0 - h >= 6.0;
@@ -1079,7 +1106,7 @@ fn bubble(spot: &Spot, words: &str, cx: &Ctx, size: f32, a: f32) {
     let (base, point) = if above { (vec2(tip_x - 6.0, r.bottom() - 2.0), vec2(tip_x, r.bottom() + 9.0)) } else { (vec2(tip_x - 6.0, r.y + 2.0), vec2(tip_x, r.y - 9.0)) };
     art::seg(base, point, 6.0, alpha(pal::WHITE, 0.96 * a));
     for (i, row) in rows.iter().enumerate() {
-        put(row, r.x + 10.0, r.y + 7.0 + size * (0.95 + 1.25 * i as f32), size, alpha(pal::INK, a));
+        in_face_of(&plain, || put(row, r.x + 10.0, r.y + 7.0 + size * (0.95 + 1.25 * i as f32), size, alpha(pal::INK, a)));
     }
 }
 
@@ -1122,18 +1149,48 @@ mod tests {
     }
 
     #[test]
-    fn chat_emoji_arrive_as_spaced_text_stand_ins() {
-        for (sent, shown) in [
-            ("nice \u{1F602}\u{1F44D}\u{2764}", "nice xD (y) <3"),
-            ("\u{1F44F}\u{1F44F}", "(clap) (clap)"),
-            ("hay\u{1F602}qu\u{E1}", "hay xD qu\u{E1}"),
-            ("\u{1F600} ok \u{1F525}", ":D ok (fire)"),
-            ("A\u{2660} K\u{2666} \u{2663}\u{2661} \u{110}\u{1EB9}p", "A (spade) K (diamond) (club) <3 \u{110}\u{1EB9}p"),
-        ] {
-            assert_eq!(drawable(sent), shown);
+    fn chat_emoji_arrive_as_themselves() {
+        for sent in ["nice \u{1F602}\u{1F44D}\u{2764}", "hay\u{1F602}qu\u{E1}", "A\u{2660} K\u{2666} \u{2663}\u{2661} \u{110}\u{1EB9}p"] {
+            assert_eq!(drawable(sent), sent);
         }
-        assert!(STAND_INS.iter().map(|f| f.0).eq(proto::CHAT_EMOJI.chars()));
-        assert!(STAND_INS.iter().all(|f| !f.1.contains('*') && f.1.chars().all(|c| c.is_ascii_graphic())));
+    }
+
+    #[test]
+    fn a_row_splits_into_words_and_emoji() {
+        let long: String = "Chào \u{1F642} gg \u{1F44F}\u{1F44F} A\u{2660} ".chars().cycle().take(MAX_CHARS).collect();
+        for s in ["Tiến lên miền Nam", "\u{1F602}\u{1F44D}\u{2764}", "gg \u{1F44F}\u{1F44F} ok\u{1F525}", &long, proto::CHAT_EMOJI] {
+            let parts = runs(s);
+            assert_eq!(parts.iter().map(|p| p.0).collect::<String>(), s);
+            for (w, g) in &parts {
+                match g {
+                    Some(_) => assert_eq!(w.chars().count(), 1, "{w}"),
+                    None => assert!(w.chars().all(|c| emoji::glyph(c).is_none()), "{w}"),
+                }
+            }
+        }
+        assert_eq!(runs(proto::CHAT_EMOJI).iter().filter(|p| p.1.is_some()).count(), 42);
+    }
+
+    #[test]
+    fn emoji_take_their_own_width() {
+        let one = |s: &str| s.chars().count() as f32;
+        let size = 16.0;
+        assert!((width_by("ab\u{1F602}", size, one) - (2.0 + emoji::ADVANCE * size)).abs() < 1e-3);
+        assert!((width_by(&"\u{1F602}".repeat(3), size, one) - 3.0 * emoji::ADVANCE * size).abs() < 1e-3);
+        let (top, bottom) = (-emoji::LIFT - emoji::CELL / 2.0, -emoji::LIFT + emoji::CELL / 2.0);
+        assert!(top >= -1.0 && bottom <= 0.25, "{top}..{bottom}");
+    }
+
+    #[test]
+    fn a_run_of_emoji_wraps_between_emoji() {
+        let size = 10.0;
+        let measure = |s: &str| width_by(s, size, |w| w.chars().count() as f32 * size * 0.5);
+        let joy = "\u{1F602}".repeat(30);
+        let rows = wrap_by(&joy, 5.5 * emoji::ADVANCE * size, measure);
+        assert_eq!(rows.len(), 6);
+        assert!(rows.iter().all(|r| r.chars().count() == 5));
+        assert_eq!(rows.concat(), joy);
+        assert_eq!(wrap_by("gg \u{1F44F}\u{1F44F} ok", 3.0 * emoji::ADVANCE * size, measure), ["gg", "\u{1F44F}\u{1F44F}", "ok"]);
     }
 
     #[test]
@@ -1306,13 +1363,13 @@ mod tests {
     #[test]
     fn one_message_takes_at_most_eight_rows_of_the_panel() {
         let line = |text: String| Line { seat: 0, name: String::new(), text, stamp: String::new(), rows: RefCell::new(None) };
-        let cut = |s: &str| s.chars().collect::<Vec<_>>().chunks(40).map(|c| c.iter().collect()).collect::<Vec<String>>();
+        let cut = |s: &str| s.chars().collect::<Vec<_>>().chunks(20).map(|c| c.iter().collect()).collect::<Vec<String>>();
         let rows = line(drawable(&"\u{1F44F}\u{1F525}".repeat(125))).rows_by(100.0, 16.0, true, cut);
         assert_eq!(rows.len(), PANEL_ROWS);
-        assert!(rows[..PANEL_ROWS - 1].iter().all(|r| r.chars().count() == 40));
-        assert!(rows[PANEL_ROWS - 1].ends_with('\u{2026}') && rows[PANEL_ROWS - 1].chars().count() <= 40);
-        let full = line("x".repeat(40 * PANEL_ROWS)).rows_by(100.0, 16.0, true, cut);
-        assert_eq!(full, vec!["x".repeat(40); PANEL_ROWS]);
+        assert!(rows[..PANEL_ROWS - 1].iter().all(|r| r.chars().count() == 20));
+        assert!(rows[PANEL_ROWS - 1].ends_with('\u{2026}') && rows[PANEL_ROWS - 1].chars().count() <= 20);
+        let full = line("x".repeat(20 * PANEL_ROWS)).rows_by(100.0, 16.0, true, cut);
+        assert_eq!(full, vec!["x".repeat(20); PANEL_ROWS]);
     }
 
     #[test]
