@@ -309,14 +309,12 @@ describe("hands that cannot go on", () => {
     await solo(p, "beginner");
     for (let i = 0; i < 60 && (await movesOf(p.table)).length < 4; i++) if (!(await p.act())) await advance(p.table, 1_000);
     const seat = p.state.you;
-    const turn = await snapshot(p.table, (v) => v.hand().turn);
-    await patch(
-      p.table,
-      (st) => {
-        st.hand!.moves.push([(turn + 1) % 4, -1]);
-      },
-      true,
-    );
+    await internals(p.table, async (t) => {
+      const h = t.state.hand;
+      const turn = t.table().view().turn;
+      h.moves.push([(turn + 1) % 4, -1]);
+      await t.ctx.storage.put("state", t.state);
+    });
     await evict(p.table);
     let threw = false;
     try {
@@ -349,16 +347,12 @@ describe("hands that cannot go on", () => {
     await b.join(`/v1/tables/rooms/${a.state.code}`);
     await start(a);
     expect([await coins(a.id), await coins(b.id)]).toEqual([950, 950]);
-    const turn = await snapshot(a.table, (v) => v.hand().turn);
-    await patch(
-      a.table,
-      (st) => {
-        const h = st.hand!;
-        h.moves.push([(turn + 1) % 4, -1]);
-        h.escrow = "settling";
-      },
-      true,
-    );
+    await internals(a.table, async (t) => {
+      const h = t.state.hand;
+      h.moves.push([(t.table().view().turn + 1) % 4, -1]);
+      h.escrow = "settling";
+      await t.ctx.storage.put("state", t.state);
+    });
     await evict(a.table);
     let threw = false;
     try {
