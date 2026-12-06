@@ -1233,7 +1233,7 @@ impl TienLen {
         }
         let left = self.table.hands[seat as usize];
         if !left.is_empty() {
-            return (seat != 0).then_some((left, self.table.instant.is_some_and(|(w, _)| w == seat)));
+            return (seat != 0).then_some((left, self.table.place(seat) == Some(1)));
         }
         let out = self.out_with[seat as usize];
         (!out.is_empty() && self.table.place(seat).is_some()).then_some((out, true))

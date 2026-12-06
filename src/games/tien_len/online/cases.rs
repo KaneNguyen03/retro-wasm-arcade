@@ -183,6 +183,21 @@ fn tl_f_03_online_end_cards_and_medals_are_clear_of_the_sheet() {
 }
 
 #[test]
+fn tl_f_03_online_a_seat_that_wins_at_the_deal_ends_lit_with_the_first_medal() {
+    let d = set("3s 4c 5d 6h 7s 8c 9d 10h Js Qc Kd Ah 2s");
+    let rest: Vec<Card> = FULL_DECK.minus(d).iter().collect();
+    let chunk = |k: usize| CardSet::of(&rest[k * 13..k * 13 + 13]);
+    let r = format!("result.n=1\nresult.plies=0\n{}{}result.instant.seat=2\n{}", units([-2, -2, 6, -2]), finish(&[2, 3, 0, 1]), hands_lines([chunk(0), chunk(1), d, chunk(2)]));
+    for portrait in [false, true] {
+        let (mut g, conn) = online_game();
+        g.layout(portrait);
+        push(&mut g, &conn, state(0, "results", None, &r), 2);
+        assert_eq!(g.end_cards(2), Some((d, true)), "portrait={portrait}");
+        crate::games::tien_len::cases::assert_end_clear(&g, &format!("won at the deal, portrait={portrait}"));
+    }
+}
+
+#[test]
 fn tl_f_03_online_the_last_play_is_seen_on_the_pile_before_the_sheet() {
     for portrait in [false, true] {
         let (mut g, _conn, _) = two_seat_end(portrait);
