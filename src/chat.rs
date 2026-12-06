@@ -82,11 +82,13 @@ pub struct Spot {
     pub area: Rect,
     /// Bubbles go under this seat (seats along the top edge), not over it.
     pub below: bool,
+    /// The seat's name plate, which nothing at the seat covers.
+    pub plate: Option<Rect>,
 }
 
 impl Spot {
-    pub fn new(seat: u8, at: Vec2, area: Rect, below: bool) -> Spot {
-        Spot { seat, at, area, below }
+    pub fn new(seat: u8, at: Vec2, area: Rect, below: bool, plate: Option<Rect>) -> Spot {
+        Spot { seat, at, area, below, plate }
     }
 }
 
@@ -640,8 +642,7 @@ impl Chat {
                 }
             }
         }
-        let anchor = |seat: u8| cx.seats.iter().find(|s| s.seat == seat).map(|s| (s.at, s.below));
-        self.fun.draw(&anchor, cx.size, if cx.portrait { 1.0 } else { 1.15 }, t);
+        self.fun.draw(&cx.seats, cx.size, if cx.portrait { 1.0 } else { 1.15 });
         draw_fun_button(cx.fun_button, self.fun.on, t);
         if self.mode != Mode::None {
             draw_chat_button(cx.button, self.mode == Mode::On, self.unread, t);
@@ -650,7 +651,7 @@ impl Chat {
             self.draw_menu(cx, seat, text, small);
         }
         if self.fun.sheet {
-            self.draw_sheet(cx, text, small, t);
+            self.draw_sheet(cx, text, small);
         }
         if self.open {
             self.draw_panel(cx, text, small, t);
@@ -681,7 +682,7 @@ impl Chat {
         }
     }
 
-    fn draw_sheet(&self, cx: &Ctx, text: f32, small: f32, t: f32) {
+    fn draw_sheet(&self, cx: &Ctx, text: f32, small: f32) {
         let s = sheet_lay(cx.size, cx.portrait);
         sheet_back(cx, s.panel);
         put(tr(S::FunTitle), s.panel.x + 18.0, s.close.center().y + text * 0.36, text * 1.1, TEAL);
@@ -691,7 +692,6 @@ impl Chat {
             small_button(s.toggle, label, if self.fun.on { Color::new(1.0, 0.77, 0.46, 1.0) } else { TEAL }, true, small);
         }
         let ready = self.fun_ready();
-        let still = crate::lobby::reduced_motion();
         let react_ready = self.react_cooldown <= 0.0 && self.you.is_some();
         for (i, r) in s.reacts.iter().enumerate() {
             cell(*r, react_ready);
@@ -700,13 +700,17 @@ impl Chat {
                     let size = small.min(small * (r.w - 10.0) / width(label, small).max(1.0));
                     put_center(label, r.center().x, r.center().y + size * 0.35, size, if react_ready { pal::WHITE } else { pal::DIM });
                 }
-                None => fun::draw_emote(r.center(), (r.h * 0.32).min(20.0), i as u8, if still { 0.0 } else { t }),
+                None => {
+                    if let Some(g) = emoji::glyph(fun::REACT_FACES[i]) {
+                        emoji::draw(g, r.center(), (r.h * 0.64).min(40.0), 1.0);
+                    }
+                }
             }
         }
         for (i, r) in s.cells.iter().enumerate() {
             cell(*r, ready);
             if i < 10 {
-                fun::draw_sticker(vec2(r.center().x, r.center().y - if i == 2 || i == 4 { 6.0 } else { 0.0 }), r.h * 0.3, i as u8, if still { 0.4 } else { t + i as f32 * 0.37 }, 1.0, 0.0);
+                fun::face_sticker(r.center(), r.h * 0.66, i as u8, 1.0);
             } else {
                 let label = tr(fun::PHRASES[i - 10]);
                 let size = small.min(small * (r.w - 12.0) / width(label, small).max(1.0));
@@ -1061,6 +1065,52 @@ fn muted_mark(p: Vec2, s: f32) {
     art::seg(vec2(p.x - s * 0.9, p.y + s * 0.8), vec2(p.x + s * 0.9, p.y - s * 0.8), 2.5, pal::RED);
 }
 
+/// Tests: every sticker, caption, throw's hit and reaction, and a two-row
+/// chat bubble, at every seat of `cx`, keeps clear of that seat's plate
+/// (text widths a generous 0.7 em a letter).
+#[cfg(test)]
+pub fn assert_clear_of_plates(cx: &Ctx, what: &str) {
+    let scale = if cx.portrait { 1.0 } else { 1.15 };
+    let est = |s: &str, size: f32| s.chars().count() as f32 * size * 0.7;
+    let grow = |r: Rect, d: f32| Rect::new(r.x, r.y - d, r.w, r.h + 2.0 * d);
+    for spot in &cx.seats {
+        let Some(plate) = spot.plate else { continue };
+        let mut boxes = vec![("the throws' hit".to_string(), fun::hit_rect(spot.at, spot.plate, 16.0 * scale))];
+        for id in 0..fun::STICKERS as u8 {
+            let wh = match fun::PHRASES.get((id as usize).wrapping_sub(10)) {
+                Some(&s) => vec2(est(tr(s), 18.0 * scale) + 24.0, 44.0 * scale),
+                None => Vec2::splat(fun::FACE * scale),
+            };
+            let r = fun::sticker_rect(spot.at, spot.plate, wh.x, wh.y, cx.size);
+            boxes.push((format!("sticker {id}"), r));
+            for (caption, s) in [(2, S::FunLost), (4, S::FunHurry)] {
+                if id == caption {
+                    let t = 15.0 * scale;
+                    boxes.push((format!("sticker {id}'s caption"), fun::caption_rect(r, spot.plate, est(tr(s), t) + 14.0, t * 1.5, cx.size)));
+                }
+            }
+        }
+        for id in 0..crate::tables::REACTIONS as u8 {
+            let w = fun::reaction_text(id).map_or(32.0, |s| est(s, 14.0) + 24.0);
+            boxes.push((format!("reaction {id}"), grow(fun::reaction_rect(spot.at, spot.plate, spot.below, w, 1.0, cx.size), 8.0)));
+        }
+        let text = if cx.portrait { 17.0 } else { 20.0 };
+        let (chat, _) = bubble_rect(spot, if cx.portrait { 190.0 } else { 260.0 }, 2.0 * text * 1.25 + 14.0, cx.size);
+        boxes.push(("a two-row chat bubble".into(), grow(chat, 9.0)));
+        for (name, r) in boxes {
+            assert!(!r.overlaps(&plate), "{what}: seat {} {name} {r:?} covers its plate {plate:?}", spot.seat);
+        }
+    }
+}
+
+fn bubble_rect(spot: &Spot, w: f32, h: f32, size: Vec2) -> (Rect, bool) {
+    let at = spot.at;
+    let x = (at.x - w / 2.0).clamp(6.0, size.x - w - 6.0);
+    let above = !spot.below && at.y - 46.0 - h >= 6.0;
+    let under = spot.plate.map_or(at.y + 40.0, |p| p.bottom() + 13.0);
+    (Rect::new(x, if above { at.y - 46.0 - h } else { under.min(size.y - h - 6.0) }, w, h), above)
+}
+
 fn bubble(spot: &Spot, words: &str, cx: &Ctx, size: f32, a: f32) {
     let at = spot.at;
     if a <= 0.01 {
@@ -1078,10 +1128,7 @@ fn bubble(spot: &Spot, words: &str, cx: &Ctx, size: f32, a: f32) {
         (rows, w)
     });
     let h = rows.len() as f32 * size * 1.25 + 14.0;
-    let x = (at.x - w / 2.0).clamp(6.0, cx.size.x - w - 6.0);
-    let above = !spot.below && at.y - 46.0 - h >= 6.0;
-    let y = if above { at.y - 46.0 - h } else { (at.y + 40.0).min(cx.size.y - h - 6.0) };
-    let r = Rect::new(x, y, w, h);
+    let (r, above) = bubble_rect(spot, w, h, cx.size);
     art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h), 12.0, alpha(pal::INK, 0.5 * a));
     art::rrect(r, 12.0, alpha(pal::WHITE, 0.96 * a));
     let tip_x = at.x.clamp(r.x + 14.0, r.right() - 14.0);
@@ -1103,7 +1150,7 @@ mod tests {
             portrait,
             button: Rect::new(300.0, 300.0, 60.0, 60.0),
             fun_button: Rect::new(220.0, 300.0, 60.0, 60.0),
-            seats: vec![Spot::new(1, vec2(100.0, 100.0), Rect::new(60.0, 60.0, 80.0, 80.0), false), Spot::new(2, vec2(200.0, 100.0), Rect::new(160.0, 60.0, 80.0, 80.0), false)],
+            seats: vec![Spot::new(1, vec2(100.0, 100.0), Rect::new(60.0, 60.0, 80.0, 80.0), false, None), Spot::new(2, vec2(200.0, 100.0), Rect::new(160.0, 60.0, 80.0, 80.0), false, None)],
             keep: vec![],
         }
     }

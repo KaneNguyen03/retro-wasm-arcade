@@ -543,6 +543,15 @@ async function tableMove(d) {
   return true;
 }
 
+// Shoots `p` turned to a phone's landscape (844x390), then turns it back.
+async function turned(p, shot, name, label) {
+  await p.page.setViewportSize({ width: 844, height: 390 });
+  await p.d.frames(6);
+  await shot(p, name, label, "phone-landscape");
+  await p.page.setViewportSize({ width: 390, height: 844 });
+  await p.d.frames(6);
+}
+
 async function chatStep(a, b, { check, shot, until, rec }) {
   const type = async (p, text) => {
     await p.page.waitForSelector("#arcade-chat-input", { state: "visible", timeout: 10000 });
@@ -642,8 +651,12 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   check("a tomato thrown on one page lands at the target's seat on the other", pb.fun.hit && pb.fun.hit[0] === seatB && pb.fun.hit[1] === 0, JSON.stringify(pb.fun));
   pa = await until(a, (x) => x.fun && x.fun.hit, 300);
   check("and on the thrower's page, at the same seat", pa.fun.hit && pa.fun.hit[0] === seatB, JSON.stringify(pa.fun));
-  await b.d.frames(2);
-  await shot(b, "throw-hit", "the tomato's splat at this player's seat (phone)");
+  await Promise.all([a.d.frames(2), b.d.frames(2)]);
+  await Promise.all([
+    shot(b, "throw-hit", "the tomato's splat at this player's seat, over the face and clear of the name plate (phone)"),
+    shot(a, "throw-hit", "the same splat at the friend's seat, clear of the name plate"),
+  ]);
+  await turned(b, shot, "throw-hit", "the splat on a phone turned sideways, clear of the name plate");
   await tap(b, "fun_open");
   await b.d.frames(3);
   await shot(b, "sticker-sheet", "the sticker sheet: ten drawn faces and four teasing phrases (phone)");
@@ -651,7 +664,9 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   pa = await until(a, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 2), 300);
   check("a sticker from one page plays at the sender's seat on the other", pa.fun.stickers.some((st) => st[0] === seatB), JSON.stringify(pa.fun));
   await a.d.frames(12);
-  await shot(a, "sticker", "the crying sticker at the friend's seat");
+  await shot(a, "sticker", "the crying sticker at the friend's seat: drawn in the chat's face style, its caption over the face, clear of the name plate");
+  await shot(b, "sticker", "the crying sticker at this player's own seat (phone)");
+  await turned(b, shot, "sticker", "the crying sticker on a phone turned sideways");
   await tap(b, `seat_${seatA}`);
   await tap(b, "mute");
   pb = probeOf(await b.d.state());
@@ -872,7 +887,7 @@ async function runTable(browser, site, api, opts) {
         check("a reaction from one page shows on the other", seen && seen.reactions > 0, JSON.stringify(seen && seen.reactions));
         // Across the table, the player is at the top edge: the bubble stays on the field.
         await a.d.frames(8);
-        await shot(a, "reaction", "a reaction from the player across the table, under their seat");
+        await shot(a, "reaction", "a phrase reaction from the player across the table: a cream bubble under their name plate");
         const inField = (r) => r && r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= 1 && r[1] + r[3] <= 1;
         const bub = seen && (seen.bubbles || []).find((r) => r[4] === 2);
         check("the reaction of the player across the table is drawn at their seat, inside the field", inField(bub), JSON.stringify(seen && seen.bubbles));
@@ -881,10 +896,11 @@ async function runTable(browser, site, api, opts) {
         await a.d.point(sa2.fun_open[0], sa2.fun_open[1], 1);
         await a.d.frames(2);
         const sheetA = probeOf(await a.d.state());
-        await a.d.point(sheetA.react_4[0], sheetA.react_4[1], 1);
+        await a.d.point(sheetA.react_1[0], sheetA.react_1[1], 1);
         const seenB = await until(b, (x) => (x.bubbles || []).some((r) => r[4] === 2), 60);
         await b.d.frames(8);
-        await shot(b, "reaction", "the host's reaction on the phone, under the host's seat");
+        await shot(b, "reaction", "the host's reaction, a drawn laughing face, on the phone under the host's name plate");
+        await turned(b, shot, "reaction", "the host's drawn face on a phone turned sideways, under the host's name plate");
         check("the host's reaction shows on the phone at the seat across, inside the field", inField(seenB && (seenB.bubbles || []).find((r) => r[4] === 2)), JSON.stringify(seenB && seenB.bubbles));
       }
       const moved = (await tableMove(a.d)) | (await tableMove(b.d));

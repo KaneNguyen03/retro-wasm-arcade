@@ -735,16 +735,29 @@ field) on the page.
 Presets by number, so at every table, public ones included (`src/fun.rs`).
 Both games share one module for all of it (`src/chat.rs` with `src/fun.rs`):
 the game hands it a `chat::Ctx` (its field size, the two buttons, and each
-seat's anchor and tap area by the server's seat number) and passes it the
-table's messages and the frame's input first. One sheet, behind the star
-button, holds the preset reactions (`react`, the four drawn emotes and four
-phrases, as before), the stickers and the phrases; Tiến lên's own reaction
+seat's face centre, tap area and name plate by the server's seat number)
+and passes it the table's messages and the frame's input first. One sheet,
+behind the star button, holds the preset reactions (`react`: four faces
+and four phrases), the stickers and the phrases; Tiến lên's own reaction
 picker and Poker's NICE button are gone.
 
-- **Stickers:** ten original faces drawn in code (laughing, smug, crying
-  "lost again", shocked, sleepy "hurry up", angry, cool, a kiss, party, a
-  wink) and four friendly teasing phrases, played for 3 s at the sender's
-  seat with a synth sound.
+- **One face style:** the reaction faces (a smile, a laugh, surprise, a
+  frown) and the ten sticker faces are drawn by `src/emoji.rs` from the
+  chat emoji's parts, plus a few kept for stickers (lidded and shut eyes,
+  a smirk, a kiss, gritted teeth, a "!", a "z", a party hat). A reaction
+  face is a bare 32 dp drawing; a phrase sits in a cream bubble with a
+  tail. Each pops from 0.6 past 1.06 to 1 over 0.26 s, holds, and fades
+  over 0.2 s; nothing loops; under reduced motion there is no pop.
+- **Clear of the name plates:** a seat's sticker and its caption, a throw's
+  hit, its reactions and its chat bubble never cover its name plate
+  (`table_ui::plate_area`). One box function per kind (`fun::sticker_rect`,
+  `caption_rect`, `hit_rect`, `reaction_rect`, the chat's bubble) places
+  the drawing, and the test `nothing_at_a_seat_covers_its_name_plate`
+  checks both games, portrait and landscape, with the same functions.
+- **Stickers:** ten original faces (laughing, smug, crying "lost again",
+  shocked, sleepy "hurry up", angry, cool, a kiss, party, a wink) and four
+  friendly teasing phrases, played for 3 s at the sender's seat with a
+  synth sound.
 - **Throwables:** a tap on another seat (a person or a bot) opens its sheet:
   tomato, egg, slipper, water balloon, flower, heart, little bomb. The item
   flies on an arc to that seat and leaves its hit (splat, bonk stars,
@@ -753,8 +766,8 @@ picker and Poker's NICE button are gone.
   together; the socket attachment again), 60 a minute per table; never
   stored; the host of a private room turns them off for the room (`funcfg`;
   one save, in the same setup budget as `chatcfg`). Mute per player as for chat.
-- **Reduced motion:** stickers are drawn still, and throws show their hit at
-  the target at once, without the flight.
+- **Reduced motion:** stickers and reactions show at once, without the pop,
+  and throws show their hit at the target at once, without the flight.
 
 ## The state machine
 
