@@ -43,7 +43,8 @@
 //   ?glow=<0|1>  glow off, or on whatever the frame rate
 //   ?inset_t= ?inset_r= ?inset_b= ?inset_l=  safe-area insets in CSS px,
 //                in place of the page's (a notch on a real phone)
-//   ?hold=<n>    lockstep: draw n frames, then only the frames a test grants
+//   ?hold=<n>    lockstep, on a local page (127.0.0.1, localhost) only: draw
+//                n frames, then only the frames a test grants
 // and two writable fields: `speed`, game updates per frame, 1 to 64, for
 // fast-forwarding through a wait in a test; and `hold`, on a page opened with
 // ?hold=, the frames it may still draw (null otherwise): a test adds to it,
@@ -88,7 +89,7 @@
     query = null;
   }
   var hold = query && query.get("hold");
-  if (hold && /^[0-9]{1,4}$/.test(hold)) {
+  if (hold && /^[0-9]{1,4}$/.test(hold) && /^(127\.0\.0\.1|localhost)$/.test(window.location.hostname)) {
     state.hold = parseInt(hold, 10);
   }
 

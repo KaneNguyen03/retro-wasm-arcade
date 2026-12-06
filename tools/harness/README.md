@@ -215,7 +215,8 @@ Five URL parameters go the other way, read once at start:
 - `?seed=<n>` seeds the random generator instead of the clock,
 - `?step=<ms>` advances every frame by a fixed time (the check uses 33),
 - `?glow=0|1` pins the glow pass off or on (the check uses 1),
-- `?hold=<n>` runs the page in lockstep (below), drawing `n` frames first.
+- `?hold=<n>` runs the page in lockstep (below), drawing `n` frames first;
+  only on a local page (127.0.0.1, localhost), like `?api=`.
 
 `window.arcade.speed` can be written while the game runs: that many game
 updates happen per frame, each of the fixed step, so a script can

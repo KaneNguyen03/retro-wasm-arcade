@@ -751,9 +751,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const scoring = play.score || { frames: DEFAULT_FRAMES, step: mash };
       let played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
       const firstTry = played.st;
-      // A game whose enemies move at random can end a scripted player before
-      // it scores, since input lands on slightly different frames each run.
-      // Start over, at most SCORE_ATTEMPTS times in all, and say so.
+      // A free-running play can end before it scores, since input lands on
+      // slightly different frames each run. Start over, at most
+      // SCORE_ATTEMPTS times in all, and say so; a lockstep play would only
+      // replay the same game.
       for (let attempt = 2; play.score && !play.lockstep && played.st.score === 0 && played.st.status !== "running" && attempt <= SCORE_ATTEMPTS; attempt++) {
         note(`attempt ${attempt - 1} to score ended "${played.st.status}" after ${played.used} frames; started the game again`);
         await d.open(baseUrl, opened());
