@@ -27,6 +27,32 @@ const KEPT: [string, string][] = [
   ["a\uD83D", "a"],
   ["A\u{2660}\u{FE0F} K\u{2666} \u{2663}\u{2665}\u{2664}\u{2661}\u{2662}\u{2667} đẹp", "A\u{2660} K\u{2666} \u{2663}\u{2665}\u{2664}\u{2661}\u{2662}\u{2667} đẹp"],
 ];
+const MAIN_FACES: Record<string, string> = {
+  "\u{1F642}": ":)", "\u{1F60A}": ":)", "\u{263A}": ":)", "\u{1F600}": ":D", "\u{1F603}": ":D", "\u{1F604}": ":D",
+  "\u{1F601}": ":D", "\u{1F606}": "xD", "\u{1F602}": "xD", "\u{1F923}": "xD", "\u{1F609}": ";)", "\u{1F61B}": ":P",
+  "\u{1F61C}": ";P", "\u{1F61D}": "xP", "\u{1F62E}": ":O", "\u{1F632}": ":O", "\u{1F622}": ":(", "\u{1F62D}": ":'(",
+  "\u{1F641}": ":(", "\u{2639}": ":(", "\u{1F61E}": ":(", "\u{1F621}": ">:(", "\u{1F620}": ">:(", "\u{1F610}": ":|",
+  "\u{1F60E}": "B)", "\u{2764}": "<3", "\u{2665}": "<3", "\u{1F495}": "<3", "\u{1F496}": "<3", "\u{1F60D}": "<3",
+  "\u{1F44D}": "(y)", "\u{1F44E}": "(n)", "\u{1F44F}": "*clap*", "\u{1F389}": "*yay*", "\u{1F525}": "*fire*",
+};
+const EMOJI_SET = new Set(CHAT_EMOJI);
+const BLOCKED = ["fuck", "shit", "bitch", "cunt", "dick", "dm", "dcm", "vcl", "vkl", "clgt", "loz", "cak", "ditme", "đéo", "lồn", "cặc", "buồi", "địt", "đụ", "vl", "đm"];
+const EVERYDAY = [
+  "đc", "được", "chơi", "mà", "vk", "luôn", "đủ", "cái", "lớn", "dc", "mình", "hay", "quá", "ván", "này", "thua", "rồi", "đi", "đâu", "con", "cá",
+  "các", "bạn", "ơi", "lên", "lon", "bia", "ok", "gg", "nice", "the", "cool", "đẹp", "ca", "chồn", "occ", "ho", "du", "ma", "cai", "vc",
+];
+const starsNow = (line: string) => new Set([...maskChat(line)].flatMap((c, i) => (c === "*" && [...line][i] !== "*" ? [i] : [])));
+const starsOnMain = (line: string) => {
+  const read: string[] = [];
+  const from: number[] = [];
+  [...line].forEach((c, i) => {
+    for (const r of EMOJI_SET.has(c) ? MAIN_FACES[c] ?? "" : c) {
+      read.push(r);
+      from.push(EMOJI_SET.has(c) ? -1 : i);
+    }
+  });
+  return new Set([...maskChat(read.join(""))].flatMap((c, k) => (c === "*" && read[k] !== "*" && from[k] >= 0 ? [from[k]] : [])));
+};
 const MASKED: [string, string][] = [
   ["đm\u{1F600}", "**\u{1F600}"],
   ["\u{1F600}đm", "\u{1F600}**"],
@@ -38,10 +64,12 @@ const MASKED: [string, string][] = [
   ["fu\u{1F642}ck", "**\u{1F642}**"],
   ["fu\u{2660}ck", "**\u{2660}**"],
   ["đc\u{1F642}mà", "**\u{1F642}**"],
+  ["d m \u{1F642} x", "* * \u{1F642} x"],
+  ["d\u{1F600}ick", "*\u{1F600}***"],
   ["đ \u{1F600} m", "* \u{1F600} *"],
   ["d \u{1F44D} m", "* \u{1F44D} *"],
   ["đm \u{1F600}", "** \u{1F600}"],
-  ["\u{1F600} m thua rồi", "\u{1F600} m thua rồi"],
+  ["\u{1F600} m thua rồi", "\u{1F600} * thua rồi"],
   ["đm\u{1F600}a", "**\u{1F600}a"],
   ["vl\u{1F600}hay", "**\u{1F600}hay"],
   ["đéo\u{1F602}chơi nữa", "***\u{1F602}chơi nữa"],
@@ -121,8 +149,34 @@ describe("the word filter", () => {
     }
   });
 
-  it("reads a word through the faces and suits it once read through, ends it at the other emoji, and never stars one", () => {
+  it("reads each emoji both as the text main sent for it and as a word break, and never stars one", () => {
     for (const [sent, shown] of MASKED) expect(maskChat(cleanChat(sent)), sent).toBe(shown);
+  });
+
+  it("stars at least what main starred around every chat emoji, and no letter of everyday words that main left alone", () => {
+    const weaker: string[] = [];
+    const extra: string[] = [];
+    for (const e of CHAT_EMOJI) {
+      for (const w of BLOCKED) {
+        const cs = [...w];
+        const lines = [w + e + "a", "a" + e + w, w + e, e + w, `${w} ${e} x`, `x ${e} ${w}`, `${cs.join(" ")} ${e} x`, `x ${e} ${cs.join(" ")}`];
+        for (let k = 1; k < cs.length; k++) lines.push(cs.slice(0, k).join("") + e + cs.slice(k).join(""), `${cs.slice(0, k).join(" ")} ${e} ${cs.slice(k).join(" ")}`);
+        for (const line of lines) {
+          const now = starsNow(line);
+          if ([...starsOnMain(line)].some((i) => !now.has(i))) weaker.push(line);
+        }
+      }
+      for (const a of EVERYDAY) {
+        for (const b of EVERYDAY) {
+          for (const line of [a + e + b, `${a} ${e} ${b}`]) {
+            const main = starsOnMain(line);
+            if ([...starsNow(line)].some((i) => !main.has(i))) extra.push(line);
+          }
+        }
+      }
+    }
+    expect(weaker).toEqual([]);
+    expect(extra).toEqual([]);
   });
 });
 
@@ -386,7 +440,7 @@ describe("review fixes", () => {
       "a ".repeat(124) + "a\u{1F602}",
     ];
     for (const raw of worst) {
-      expect(maskWork(raw), raw.slice(0, 20)).toBeLessThanOrEqual(2 * 125);
+      expect(maskWork(raw), raw.slice(0, 20)).toBeLessThanOrEqual(([...raw].some((c) => EMOJI_SET.has(c)) ? 4 : 2) * 125);
       const started = performance.now();
       for (let i = 0; i < 20; i++) maskChat(raw);
       expect((performance.now() - started) / 20, raw.slice(0, 20)).toBeLessThan(100);
