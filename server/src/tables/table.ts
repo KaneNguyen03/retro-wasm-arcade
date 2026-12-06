@@ -1156,9 +1156,9 @@ export class CardTable extends DurableObject<Env> {
         return this.tick();
       }
       case "leave":
-        traffic.left = true;
         if (!action()) return;
         await this.leave(meta.account);
+        traffic.left = true;
         try {
           ws.close(1000, "left");
         } catch {

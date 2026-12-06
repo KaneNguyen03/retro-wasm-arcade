@@ -610,9 +610,9 @@ one goes past 12, once the message that took it past 12 is answered. The
 last window past 12 is kept with the socket (its attachment: no storage
 write), so it survives hibernation and passes to a socket that replaces an
 open one. The counts are per connection: a new connection starts its own
-count (and, after a 4008, with no window past 12), and connections are
-bounded only by the per-address limits on joins and resumes (300 of each an
-hour). A message holds at most 1,100 characters
+count (and, once a socket closed with 4008 is gone, with no window past 12),
+and connections are bounded only by the per-address limits on joins and
+resumes (300 of each an hour). A message holds at most 1,100 characters
 (room for a chat line of 250 characters with every one escaped); one
 reaction per 2.5 s.
 Actions other than moves (play again, start, remove, leave) are also capped
