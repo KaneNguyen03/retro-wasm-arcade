@@ -208,10 +208,15 @@ fn draw_reaction(s: &Spot, id: u8, k: f32, a: f32, size: Vec2) {
     }
 }
 
+fn tail_x(r: Rect, tip_x: f32) -> f32 {
+    let inset = 12.0f32.min(r.w / 2.0);
+    tip_x.clamp(r.x + inset, r.right() - inset)
+}
+
 fn cream(r: Rect, tip_x: f32, down: bool, text: &str, size: f32, rest: f32, a: f32) {
     let c = alpha(CREAM, a);
     art::rrect(r, 14.0f32.min(r.h / 2.0), c);
-    let x = tip_x.clamp(r.x + 12.0, r.right() - 12.0);
+    let x = tail_x(r, tip_x);
     let t = TAIL * size / rest;
     let (edge, tip) = if down { (r.bottom() - 1.0, r.bottom() + t) } else { (r.y + 1.0, r.y - t) };
     WORLD.tri((x - t, edge), (x + t, edge), (x, tip), c);
@@ -415,6 +420,17 @@ mod tests {
         assert!((peak - 1.06).abs() < 1e-3, "{peak}");
         assert!((pop(motion::CARD) - 1.0).abs() < 1e-5 && (pop(STICK) - 1.0).abs() < 1e-5);
         assert!(fade(1.0, STICK) == 1.0 && (fade(STICK - 0.1, STICK) - 0.5).abs() < 1e-4 && fade(STICK, STICK) == 0.0);
+    }
+
+    #[test]
+    fn a_bubble_s_tail_stays_on_a_bubble_of_any_width() {
+        for w in [0.0, 10.0, 23.7, 24.0, 80.0] {
+            let r = Rect::new(100.0, 50.0, w, 20.0);
+            for tip in [0.0, 105.0, 400.0] {
+                let x = tail_x(r, tip);
+                assert!(x >= r.x && x <= r.right(), "{w} {tip} {x}");
+            }
+        }
     }
 
     #[test]

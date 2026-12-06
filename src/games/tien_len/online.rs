@@ -823,7 +823,8 @@ impl TienLen {
         let mut seats = vec![crate::chat::Spot::new(o.server_seat(0), mine, Rect::new(0.0, 0.0, 0.0, 0.0), false, if waiting { plate(mine) } else { None })];
         for local in 1..SEATS as u8 {
             let at = g.avatar[local as usize];
-            seats.push(crate::chat::Spot::new(o.server_seat(local), at, Rect::new(at.x - 44.0, at.y - 44.0, 88.0, 88.0), local == 2, plate(at)));
+            let area = Rect::new(at.x - 44.0, at.y - 44.0, 88.0, plate(at).map_or(88.0, |p| p.bottom() - at.y + 44.0));
+            seats.push(crate::chat::Spot::new(o.server_seat(local), at, area, local == 2, plate(at)));
         }
         let host_kicks = v.is_some_and(|v| v.host && v.private && v.phase == TPhase::Waiting);
         crate::chat::Ctx {
@@ -2477,7 +2478,10 @@ mod tests {
                 g.layout(portrait);
                 conn.borrow_mut().inbox.push(state(you, phase, hand, ""));
                 frames(&mut g, 1);
-                crate::chat::assert_clear_of_plates(&g.chat_ctx(), &format!("{phase}, portrait {portrait}"));
+                let cx = g.chat_ctx();
+                assert_eq!(cx.seats.iter().map(|s| s.plate.is_some()).collect::<Vec<_>>(), [phase == "waiting", true, true, true]);
+                assert!(cx.seats[1..].iter().all(|s| s.plate.is_some_and(|p| s.area.contains(p.center()))), "a tap on a name plate opens the seat's sheet");
+                crate::chat::assert_clear_of_plates(&cx, &format!("{phase}, portrait {portrait}"));
             }
         }
     }

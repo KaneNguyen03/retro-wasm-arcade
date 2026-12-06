@@ -847,7 +847,8 @@ impl Poker {
         let own = hole + vec2(hw + 40.0, -20.0);
         let setup = self.net.as_ref().is_some_and(|n| n.setup() && self.view.is_none());
         let plate = |at: Vec2| (!setup).then(|| table_ui::plate_area(at, 22.0, if p { 1.0 } else { 1.25 }, sz.x));
-        let mut seats = vec![crate::chat::Spot::new(me as u8, own, Rect::new(0.0, 0.0, 0.0, 0.0), false, plate(hole))];
+        let own_plate = if self.view.is_some() && !self.seated() { plate(hole) } else { None };
+        let mut seats = vec![crate::chat::Spot::new(me as u8, own, Rect::new(0.0, 0.0, 0.0, 0.0), false, own_plate)];
         for (k, &spot) in seat_spots(p, n).iter().enumerate() {
             let seat = ((me + k + 1) % n) as u8;
             let area = if setup { Rect::new(0.0, 0.0, 0.0, 0.0) } else { Rect::new(spot.x - 36.0, spot.y - 36.0, 72.0, 72.0) };
@@ -2409,7 +2410,9 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
             conn.borrow_mut().inbox.push(s);
             g.update(0.0, &Input::default());
             assert_eq!(g.view.as_ref().map(|v| v.stacks.len()), Some(6));
-            crate::chat::assert_clear_of_plates(&g.chat_ctx(), &format!("poker, portrait {portrait}"));
+            let cx = g.chat_ctx();
+            assert!(g.seated() && cx.seats[0].plate.is_none() && cx.seats.len() == 6 && cx.seats[1..].iter().all(|s| s.plate.is_some()));
+            crate::chat::assert_clear_of_plates(&cx, &format!("poker, portrait {portrait}"));
         }
     }
 
