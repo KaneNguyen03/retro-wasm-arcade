@@ -596,14 +596,35 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   pb = await until(b, (x) => x.chat && x.chat.lines.length > 2, 300);
   const third = pb && pb.chat.lines[pb.chat.lines.length - 1];
   check("the field cuts at 250 between whole emoji: a flag that does not fit is left out", third === head.trim(), third && Array.from(third).length);
-  pa = await until(a, (x) => x.chat && x.chat.lines.length > 1, 60);
+  await gap();
+  const mixed = "Chào \u{1F642} gg \u{1F44F}\u{1F44F} \u{2764}\u{FE0F} A\u{2660} K\u{2666}";
+  await type(a, mixed);
+  pb = await until(b, (x) => x.chat && x.chat.lines.length > 3, 300);
+  const fourth = pb && pb.chat.lines[pb.chat.lines.length - 1];
+  check("chat emoji arrive and show as themselves", fourth === mixed.replace("\u{FE0F}", ""), fourth);
+  await b.d.frames(4);
+  await shot(b, "chat-emoji-bubble", "a chat bubble with drawn emoji and card suits (phone)");
+  await gap();
+  const every = Array.from(await a.page.evaluate(() => ARCADE_PROTO.CHAT_EMOJI)).join(" ");
+  await type(a, every);
+  pb = await until(b, (x) => x.chat && x.chat.lines.length > 4, 300);
+  const fifth = pb && pb.chat.lines[pb.chat.lines.length - 1];
+  check("every chat emoji arrives as itself", fifth === every, fifth);
+  pa = await until(a, (x) => x.chat && x.chat.lines.length > 4, 60);
   await a.d.frames(4);
-  await shot(a, "chat-panel", "the chat panel: messages with names and times, the field, its counter, SEND, CHAT OFF");
+  await shot(a, "chat-panel", "the chat panel: names and times, a line with drawn emoji and card suits, then every chat emoji; the field, its counter, SEND, CHAT OFF");
   await tap(b, "chat_open");
   await b.d.frames(4);
-  await shot(b, "chat-panel", "the chat panel on a phone");
+  await shot(b, "chat-panel", "the chat panel on a phone: drawn emoji and card suits in the lines");
   pb = probeOf(await b.d.state());
   check("B's panel opens and the field is up", pb.chat.open && (await b.page.evaluate(() => window.arcadeChat.shown())), JSON.stringify(pb.chat.open));
+  await b.page.setViewportSize({ width: 844, height: 390 });
+  await b.d.frames(6);
+  pb = probeOf(await b.d.state());
+  check("B's panel stays open when the phone turns", pb.chat.open, JSON.stringify(pb.chat.open));
+  await shot(b, "chat-panel", "the chat panel on a phone turned sideways: drawn emoji and card suits in the lines", "phone-landscape");
+  await b.page.setViewportSize({ width: 390, height: 844 });
+  await b.d.frames(6);
   await tap(b, "chat_close");
   await tap(a, "chat_toggle");
   pb = await until(b, (x) => x.chat && x.chat.mode === "off", 300);
@@ -700,10 +721,10 @@ async function runTable(browser, site, api, opts) {
     players.push(p);
     return p;
   };
-  const shot = async (p, name, label) => {
-    const file = `${p.viewport.name}--online-table-${name}.png`;
+  const shot = async (p, name, label, as = p.viewport.name) => {
+    const file = `${as}--online-table-${name}.png`;
     await p.page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
-    rec.shots.push({ file, label: `${p.viewport.name}: ${label}` });
+    rec.shots.push({ file, label: `${as}: ${label}` });
   };
   const until = async (p, test, maxFrames = 600) => {
     for (let i = 0; i < maxFrames; i++) {
