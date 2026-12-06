@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { evictDurableObject } from "cloudflare:test";
 import { CALL, CHECK, FOLD, PokerHand } from "../src/tables/rules";
-import type { CardTable } from "../src/tables/table";
-import { advance, inside, Msg, Player, refusal, settle, skew, stubOf } from "./tables-helpers";
+import type { TableState } from "../src/tables/table";
+import { evictKeepingClock, movesOf } from "./connection-helpers";
+import { patch, seeds, snapshot } from "./seams";
+import { advance, Msg, Player, refusal, settle, skew, stubOf } from "./tables-helpers";
 
 const BOARD = 13469285875713;
 const ACE_FOUR = 70368744177696;
@@ -11,7 +13,6 @@ const SEVEN_TWO = 1125899907366912;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const total = (h: Msg) => h.stacks.map((x: number, i: number) => x + h.contributed[i]);
 const states = (p: Player, from = 0) => p.inbox.slice(from).filter((m) => m.t === "state");
-const moves = (table: string) => inside(table, (t) => t.state!.hand!.moves);
 
 async function reconnect(p: Player, table: string): Promise<Msg> {
   const from = p.inbox.length;
@@ -22,16 +23,14 @@ async function reconnect(p: Player, table: string): Promise<Msg> {
   return first;
 }
 
-async function room(size = 2, prep: (t: CardTable) => void = () => {}): Promise<Player[]> {
+async function room(size = 2, prep: (st: TableState) => void = () => {}, next: () => bigint = () => 42n): Promise<Player[]> {
   const a = await Player.make({ aged: true });
   const b = await Player.make({ aged: true });
   const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: size });
   expect(r.status).toBe(200);
   expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
-  await inside(a.table, (t) => {
-    t.makeSeed = () => 42n;
-    prep(t);
-  });
+  await seeds(a.table, next);
+  await patch(a.table, prep);
   a.send({ t: "start" });
   await settle(80);
   return [a, b];
@@ -61,14 +60,6 @@ async function again(players: Player[]): Promise<void> {
   await settle(80);
 }
 
-async function evictKeepingClock(table: string): Promise<void> {
-  const at = await inside(table, (t) => t.now());
-  await evictDurableObject(stubOf(table));
-  await inside(table, (t) => {
-    t.clockSkew = at - Date.now();
-  });
-}
-
 describe("Poker: the button, carried chips and practice amounts", () => {
   it("PK-R-06: after a heads-up bust and refill, the button still alternates (B-PK-2)", async () => {
     let seed = 1n;
@@ -79,10 +70,9 @@ describe("Poker: the button, carried chips and practice amounts", () => {
       h.free();
       if (v.settlement?.[1] === -20) break;
     }
-    const [a, b] = await room(2, (t) => {
-      t.makeSeed = () => seed;
-      t.state!.seats[1].chips = 20;
-    });
+    const [a, b] = await room(2, (st) => {
+      st.seats[1].chips = 20;
+    }, () => seed);
     expect(a.state.hand.button).toBe(0);
     expect(a.state.hand.bets).toEqual([10, 20]);
     a.send({ t: "act", move: CALL, ply: a.state.hand.ply });
@@ -117,7 +107,7 @@ describe("Poker: the button, carried chips and practice amounts", () => {
     host.send({ t: "act", move: FOLD, ply: 0 });
     await settle(80);
     expect(await refusal(host, { t: "practice", chips: 2000, blind: 20 })).toBeNull();
-    expect(await inside(host.table, (t) => t.state!.seats.map((x) => x.chips))).toEqual([2000, 2000]);
+    expect(await snapshot(host.table, (v) => v.state!.seats.map((x) => x.chips))).toEqual([2000, 2000]);
     const f = await friend.latest();
     expect(f.chips).toBe(2000);
     expect(f.blind).toBe(20);
@@ -135,7 +125,7 @@ describe("Poker: the button, carried chips and practice amounts", () => {
     host.send({ t: "act", move: FOLD, ply: 0 });
     await settle(80);
     expect(await refusal(host, { t: "practice", chips: 1000, blind: 50 })).toBeNull();
-    expect(await inside(host.table, (t) => t.state!.seats.map((x) => x.chips))).toEqual([990, 1010]);
+    expect(await snapshot(host.table, (v) => v.state!.seats.map((x) => x.chips))).toEqual([990, 1010]);
     expect(await refusal(host, { t: "practice", chips: 1000, blind: 50 })).toBe("already");
     await again([host, friend]);
     const s2 = await host.latest();
@@ -150,11 +140,11 @@ describe("Poker: the button, carried chips and practice amounts", () => {
     const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 3 });
     expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).data.seat).toBe(1);
     expect((await a.latest()).seats.map((x: Msg) => x.kind)).toEqual(["human", "human", "bot"]);
-    await inside(a.table, (t) => {
-      t.state!.seats[0].chips = 1800;
-      t.state!.seats[1].chips = 200;
+    await patch(a.table, (st) => {
+      st.seats[0].chips = 1800;
+      st.seats[1].chips = 200;
     });
-    const chips = () => inside(a.table, (t) => t.state!.seats.map((x) => x.chips));
+    const chips = () => snapshot(a.table, (v) => v.state!.seats.map((x) => x.chips));
     expect(await refusal(a, { t: "practice", chips: 1000, blind: 50 })).toBeNull();
     expect(await chips()).toEqual([1800, 200, 1000]);
     const s1 = await b.latest();
@@ -163,11 +153,11 @@ describe("Poker: the button, carried chips and practice amounts", () => {
     expect(await refusal(a, { t: "practice", chips: 2000, blind: 50 })).toBeNull();
     expect(await chips()).toEqual([2000, 2000, 2000]);
     expect(await refusal(a, { t: "practice", chips: 2000, blind: 50 })).toBe("already");
-    await inside(a.table, (t) => {
-      t.state!.seats[0].chips = 25_000;
-      t.state!.seats[1].chips = 0;
-      t.makeSeed = () => 42n;
+    await patch(a.table, (st) => {
+      st.seats[0].chips = 25_000;
+      st.seats[1].chips = 0;
     });
+    await seeds(a.table, () => 42n);
     a.send({ t: "start" });
     await settle(80);
     const s = await a.latest();
@@ -178,8 +168,8 @@ describe("Poker: the button, carried chips and practice amounts", () => {
 
 describe("Poker: the end of a hand on every page", () => {
   it("PK-R-M6: after an all-in call, every page (and a reconnected one) gets the last move, the board and both hands", async () => {
-    const [a, b] = await room(2, (t) => {
-      t.state!.seats[1].chips = 20;
+    const [a, b] = await room(2, (st) => {
+      st.seats[1].chips = 20;
     });
     const mineA = a.state.hand.mine;
     const mineB = b.state.hand.mine;
@@ -209,9 +199,9 @@ describe("Poker: the end of a hand on every page", () => {
   });
 
   it("PK-R-24: hands decided by the blinds go straight to results with both hands shown and nobody idle", async () => {
-    const [a, b] = await room(2, (t) => {
-      t.state!.seats[0].chips = 10;
-      t.state!.seats[1].chips = 20;
+    const [a, b] = await room(2, (st) => {
+      st.seats[0].chips = 10;
+      st.seats[1].chips = 20;
     });
     const s = await a.latest();
     expect(s.phase).toBe("results");
@@ -220,8 +210,8 @@ describe("Poker: the end of a hand on every page", () => {
     expect(s.hand.mine).toBe(ACE_FOUR);
     expect(b.state.hand.mine).toBe(SEVEN_TWO);
     expect(s.result.units).toEqual([10, -10]);
-    expect(await moves(a.table)).toEqual([]);
-    expect(await inside(a.table, (t) => t.state!.seats.map((x) => x.acted))).toEqual([true, true]);
+    expect(await movesOf(a.table)).toEqual([]);
+    expect(await snapshot(a.table, (v) => v.state!.seats.map((x) => x.acted))).toEqual([true, true]);
     await again([a, b]);
     const s2 = await a.latest();
     expect(s2.phase).toBe("results");
@@ -239,7 +229,7 @@ describe("Poker: the end of a hand on every page", () => {
     const late = await Player.make();
     expect((await late.join(`/v1/tables/rooms/${a.state.code}`)).data).toMatchObject({ seat: -1, waiting: 2 });
     await play([a, b]);
-    const mines = await inside(a.table, (t: any) => [0, 1, 2].map((s) => t.poker().view(s).mine as number));
+    const mines = await snapshot(a.table, (v) => [0, 1, 2].map((s) => v.hand(s).mine as number));
     const shown: number[][] = [];
     for (const p of [a, b, late]) {
       const r = states(p).find((m) => m.phase === "results")!;
@@ -300,7 +290,7 @@ describe("Poker: moves across a reconnect", () => {
     const from = a.inbox.length;
     a.send({ t: "act", move: CALL, ply });
     await settle();
-    expect(await moves(a.table)).toEqual([[0, CALL]]);
+    expect(await movesOf(a.table)).toEqual([[0, CALL]]);
     expect(a.inbox.slice(from)).toContainEqual(expect.objectContaining({ t: "refused", reason: "stale" }));
     const s = await b.latest();
     expect(s.hand.ply).toBe(1);
@@ -308,13 +298,13 @@ describe("Poker: moves across a reconnect", () => {
   });
 
   it("PK-R-M7: an idle button facing a short all-in big blind is called for, not folded", async () => {
-    const [a] = await room(2, (t) => {
-      t.state!.seats[1].chips = 8;
+    const [a] = await room(2, (st) => {
+      st.seats[1].chips = 8;
     });
     expect(a.state.hand.toCall).toBe(10);
     expect(a.state.hand.canRaise).toBe(false);
     await advance(a.table, 16_000);
-    expect(await moves(a.table)).toEqual([[0, CALL]]);
+    expect(await movesOf(a.table)).toEqual([[0, CALL]]);
     const s = await a.latest();
     expect(s.phase).toBe("results");
     expect(s.hand.board).toBe(BOARD);
@@ -341,6 +331,6 @@ describe("Poker: moves across a reconnect", () => {
     b.send({ t: "act", move: 100, ply: 1 });
     await settle();
     expect(b.inbox.slice(from)).toContainEqual(expect.objectContaining({ t: "refused", reason: "bad_raise" }));
-    expect(await moves(a.table)).toEqual([[0, 60], [1, 100]]);
+    expect(await movesOf(a.table)).toEqual([[0, 60], [1, 100]]);
   });
 });
