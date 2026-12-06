@@ -152,3 +152,22 @@ pub mod motion {
     pub const SHEET_OUT: f32 = 0.20;
     pub const SWEEP: f32 = 0.38;
 }
+
+/// The colours of the emoji drawn in code (`src/emoji.rs`), the same in both looks.
+pub mod emoji {
+    use super::{hex, Color, CLASSIC_GREEN, SEAT_HUES};
+    /// Every head: a pale butter, apart from the gold kept for amounts.
+    pub const HEAD: Color = hex(0xf4d58a);
+    /// Contours and features.
+    pub const INK: Color = CLASSIC_GREEN.black;
+    /// Hearts and the pouting head.
+    pub const RED: Color = CLASSIC_GREEN.neg;
+    /// Tears and a streamer.
+    pub const BLUE: Color = SEAT_HUES[4];
+    /// Tongues, cheeks and a streamer.
+    pub const PINK: Color = SEAT_HUES[3];
+    /// Eye whites and teeth.
+    pub const WHITE: Color = CLASSIC_GREEN.text_hi;
+    /// Fire and a streamer.
+    pub const FLAME: Color = CLASSIC_GREEN.amber;
+}

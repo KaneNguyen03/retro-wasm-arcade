@@ -46,7 +46,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const link = await a.page.evaluate(()=>window.arcadeTables.link());
     const url = new URL(link);
     check("Poker room link selects Poker",url.searchParams.get("g")==="poker");
-    await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker"});
+    await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker",cards:1,glow:0});
     await nameFirst(b,"Bảo"); await until(b,v=>v.tablePhase==="waiting");
     let va = await until(a,v=>v.levels&&v.levels.length===6&&v.levels.filter(l=>l===-1).length===2);
     check("a Poker room opens with the beginner bots; the friend takes the first one's seat",JSON.stringify(va.levels)==="[-1,-1,0,1,0,0]",JSON.stringify(va.levels));
@@ -68,10 +68,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const cb=(await until(b,v=>v.chat&&v.chat.mode==="on")).chatButtons;
     await b.d.point(cb.chat_open[0],cb.chat_open[1],1); await b.d.frames(3);
     await b.page.waitForSelector("#arcade-chat-input",{state:"visible",timeout:10000});
-    await b.page.fill("#arcade-chat-input","All in? Không dám đâu :)");
+    await b.page.fill("#arcade-chat-input","All in? Không dám đâu :) \u{1F642} A\u{2660} K\u{2666}");
     await b.page.press("#arcade-chat-input","Enter");
     const seen=await until(a,v=>v.chat&&v.chat.lines.length>0);
-    check("Poker: a chat message crosses the private room",seen.chat.lines.at(-1)==="All in? Không dám đâu :)",seen.chat.lines.at(-1));
+    check("Poker: a chat message crosses the private room",seen.chat.lines.at(-1)==="All in? Không dám đâu :) \u{1F642} A\u{2660} K\u{2666}",seen.chat.lines.at(-1));
     await b.d.frames(4); await shot(b,"chat-panel");
     await a.d.frames(4); await shot(a,"chat-bubble");
     const cl=(await probe(b)).chatButtons; await b.d.point(cl.chat_close[0],cl.chat_close[1],1); await b.d.frames(2);
