@@ -794,7 +794,8 @@ impl HostSetup {
 
     /// Time passes: each control whose taps paused sends its value, within
     /// the budget; a value sent and not shown within 3 s counts as lost
-    /// (with a socket the page never saw drop) and drops a waiting START.
+    /// (with a socket the page never saw drop), drops a waiting START and
+    /// holds setup for 12 s, as its refusal may still come.
     /// When the link is down nothing goes and everything is forgotten,
     /// SETUP and START included.
     pub fn tick(&mut self, dt: f32, conn: &mut dyn Conn) {
@@ -810,6 +811,7 @@ impl HostSetup {
             if t.flying.is_some_and(|f| now - f.1 >= ANSWER_WAIT) {
                 t.flying = None;
                 self.starting = false;
+                self.held = now + SETUP_WINDOW;
             }
         }
         self.taps.retain(|t| t.want.is_some() || t.flying.is_some());
@@ -862,13 +864,19 @@ impl HostSetup {
 
     /// The table refused a message (`about`: the refusal's `for`, the kind
     /// of message it answers). A refused setup change shows the table's
-    /// values again, drops a waiting START and holds setup for 12 s; a
-    /// refused SETUP can be pressed again; other refusals change nothing.
+    /// values again for that kind (every seat, the points or chips, or the
+    /// rules), drops a waiting START and holds setup for 12 s; a refused
+    /// SETUP can be pressed again; other refusals change nothing.
     pub fn refused(&mut self, reason: proto::Refusal, about: Option<&str>) {
         use proto::Refusal as R;
+        let refused = |k: SetupKey| match (about, k) {
+            (None, _) | (Some("seat"), SetupKey::Seat(_)) | (Some("practice"), SetupKey::Practice) | (Some("rules"), SetupKey::Rules) => true,
+            _ => false,
+        };
         let setup = about.is_none_or(|k| matches!(k, "seat" | "practice" | "rules"));
         if setup && matches!(reason, R::Busy | R::NotNow | R::BadInput | R::NotHost | R::BadSeat) {
-            self.clear();
+            self.taps.retain(|t| !refused(t.key));
+            self.starting = false;
             self.held = self.clock + SETUP_WINDOW;
         }
         if reason != R::Already && about.is_none_or(|k| k == "setup") {
@@ -1145,6 +1153,9 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         h.tick(1.0, c.as_mut());
         assert_eq!(conn.borrow().sent.len(), 1, "and START is dropped: {:?}", conn.borrow().sent);
         assert!(!h.starting(), "START lights again: the host sees it was dropped");
+        h.tap(SetupKey::Practice, 0, 6, ClientMsg::PracticePoints { points: 6 });
+        h.tick(1.0, c.as_mut());
+        assert_eq!(conn.borrow().sent.len(), 1, "a value never answered holds setup, as its refusal may still come");
         let mut h = HostSetup::default();
         h.tap(SetupKey::Practice, 0, 5, ClientMsg::PracticePoints { points: 5 });
         h.start(c.as_mut());
@@ -1162,6 +1173,9 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         h.refused(proto::Refusal::BadSeat, Some("kick"));
         h.refused(proto::Refusal::NotNow, Some("auto"));
         assert!(h.starting() && h.value(SetupKey::Practice, 0) == 3, "a refused REMOVE or auto-finish leaves the setup and START alone");
+        h.tap(SetupKey::Seat(2), -2, 1, ClientMsg::Seat { seat: 2, bot: Some(1) });
+        h.refused(proto::Refusal::BadSeat, Some("seat"));
+        assert_eq!((h.value(SetupKey::Seat(2), -2), h.value(SetupKey::Practice, 0)), (-2, 3), "a refused seat drops the seats, not the chips the table may take");
         let mut h = HostSetup::default();
         let before = conn.borrow().sent.len();
         h.tap(SetupKey::Rules, 0, 1, ClientMsg::Rules { rules: 1 });

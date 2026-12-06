@@ -520,8 +520,9 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   alone stays under the socket's limits: at most 7 setup messages in any 12
   seconds (12 of 10 s, less START, REMOVE, the auto-finish choice and two
   keep-alive pings), at most 4 of them unanswered, and none for 12 seconds
-  after the table refuses one, so the table refuses at most 4 setup
-  messages in a window, one fewer than closes the socket. A normal setup (5
+  after the table refuses one or leaves one unanswered for 3 seconds (its
+  refusal may still come), so the table refuses at most 4 setup messages
+  in a window, one fewer than closes the socket. A normal setup (5
   bots and the chips, or 3 seats, the points and the rules) fits, so it
   reaches the table within a round trip or two of the last tap. A value
   waiting longer goes when the budget allows. Taps that come back to what
@@ -533,10 +534,12 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   taking a seat the host was setting up, or the link going down drops it:
   START lights again and the host presses it again.
 - **Refused** setup (`busy`, `not_now`, `bad_input`, `not_host`, `bad_seat`
-  for a `seat`, `practice` or `rules` message, by the refusal's `for`), or
-  the link down: every waiting value is dropped and the table's show again;
-  nothing tapped while the page is reconnecting is sent later. A refused
-  REMOVE, START or auto-finish choice leaves the setup alone.
+  for a `seat`, `practice` or `rules` message, by the refusal's `for`): the
+  values of that kind are dropped (every seat, the points or chips, or the
+  rules) and the table's show again; values of other kinds wait for the
+  table, as the table takes each message on its own. The link down drops
+  everything; nothing tapped while the page is reconnecting is sent later.
+  A refused REMOVE, START or auto-finish choice leaves the setup alone.
 - **SETUP** on the results is sent once and greyed until the table's
   waiting room comes back, for 3 seconds at most (lost on the way); a
   refusal lights it again, and so does a dropped link once it is back
