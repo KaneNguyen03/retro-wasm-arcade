@@ -1,5 +1,6 @@
 //! What the arcade's client (`src/`), server (`server/src`) and page glue
-//! (`web/`) must agree on: shared constants, the points rule, why a card
+//! (`web/`) must agree on: shared constants, the points rule, the Vietnam
+//! day and week ([`day_of`], [`week_of`], [`week_start`]), why a card
 //! table closes a socket or refuses ([`CloseCode`], [`Refusal`]), and every
 //! message the client sends to a table ([`ClientMsg`]) with its one writer.
 //!
@@ -15,6 +16,8 @@ extern crate std;
 
 mod client_msg;
 pub use client_msg::{json_string, ClientMsg};
+mod time;
+pub use time::{day_of, week_of, week_of_day, week_start, DAY_MS, VN_OFFSET_MS};
 
 /// Most points a score alone can give.
 pub const MAX_FROM_SCORE: u32 = 50;

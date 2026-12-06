@@ -11,6 +11,23 @@ export function pointsFor(score: number, won: boolean, newBest: boolean): number
 }
 "#;
 
+const TIME_TS: &str = r#"
+/** Day number since 1970 on the Vietnam clock: `day_of` in crates/proto, which test/proto.test.ts holds this to. */
+export function dayOf(nowMs: number): number {
+  return Math.floor((nowMs + VN_OFFSET_MS) / DAY_MS);
+}
+
+/** Monday-based week number on the Vietnam clock: `week_of` in crates/proto, which test/proto.test.ts holds this to. */
+export function weekOf(nowMs: number): number {
+  return Math.floor((dayOf(nowMs) + 3) / 7);
+}
+
+/** When week `week` starts (Monday 00:00 in Vietnam), in ms since 1970 UTC: `week_start` in crates/proto, which test/proto.test.ts holds this to. */
+export function weekStart(week: number): number {
+  return (week * 7 - 3) * DAY_MS - VN_OFFSET_MS;
+}
+"#;
+
 fn number(n: &impl ToString) -> String {
     n.to_string()
 }
@@ -71,18 +88,29 @@ fn constants() -> Vec<(&'static str, String)> {
         number(CLOSE_TABLES_FULL),
         number(CLOSE_TOO_MANY),
         number(CLOSE_TOO_LARGE),
+        number(VN_OFFSET_MS),
+        number(DAY_MS),
     ]
     .into()
 }
 
 fn ts() -> String {
     let lines: String = constants().iter().map(|(name, value)| format!("export const {name} = {value};\n")).collect();
-    lines + POINTS_FOR_TS
+    lines + POINTS_FOR_TS + TIME_TS
 }
 
 fn js() -> String {
     let lines: String = constants().iter().map(|(name, value)| format!("  {name}: {value},\n")).collect();
     format!("\"use strict\";\nvar ARCADE_PROTO = Object.freeze({{\n{lines}}});\n")
+}
+
+fn spread() -> impl Iterator<Item = u32> {
+    let mut spread = 1u32;
+    std::iter::repeat_with(move || {
+        spread = spread.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        spread
+    })
+    .take(200)
 }
 
 fn grid() -> String {
@@ -95,10 +123,8 @@ fn grid() -> String {
         let power = 1u32 << bit;
         scores.extend([power - 1, power, power + 1]);
     }
-    let mut spread = 1u32;
-    for _ in 0..200 {
-        spread = spread.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        scores.extend([spread, spread % 20_000]);
+    for s in spread() {
+        scores.extend([s, s % 20_000]);
     }
     scores.push(u32::MAX);
     scores.sort_unstable();
@@ -110,10 +136,28 @@ fn grid() -> String {
     format!("[\n{}\n]\n", rows.join(",\n"))
 }
 
+fn time_grid() -> String {
+    let mut times: Vec<i64> = vec![-1, 0, 1];
+    for day in (-7..=7).chain(20_787..20_787 + 28) {
+        let midnight = day * DAY_MS - VN_OFFSET_MS;
+        times.extend([midnight - 1, midnight, midnight + 1]);
+    }
+    times.extend(spread().map(|s| i64::from(s) << 10));
+    let edge = (1i64 << 43) - 1;
+    times.extend([-edge, edge]);
+    times.sort_unstable();
+    times.dedup();
+    let rows: Vec<String> = times
+        .iter()
+        .map(|&ms| list(vec![number(&ms), number(&day_of(ms)), number(&week_of(ms)), number(&week_start(week_of(ms)))]))
+        .collect();
+    format!("[\n{}\n]\n", rows.join(",\n"))
+}
+
 fn main() {
     let check = std::env::args().any(|a| a == "--check");
     let mut stale = false;
-    for (path, fresh) in [("server/src/gen/proto.ts", ts()), ("web/arcade_proto.js", js()), ("server/test/fixtures/points.json", grid())] {
+    for (path, fresh) in [("server/src/gen/proto.ts", ts()), ("web/arcade_proto.js", js()), ("server/test/fixtures/points.json", grid()), ("server/test/fixtures/time.json", time_grid())] {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(path);
         if !check {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
