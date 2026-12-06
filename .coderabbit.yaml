@@ -149,13 +149,16 @@ reviews:
         refusals as literals, a debt in docs/architecture.md), and every message the client sends to a table
         (ClientMsg) with its one hand-written JSON writer. #![no_std], no dependencies
         (tools/architecture/check.js enforces both); no type parameters and no formatting in src/, since the
-        client's wasm size budget is tight. examples/generate.rs, run by
+        client's wasm size budget is tight. Every function of src/client_msg.rs is #[inline], so the String
+        code it uses is built once, in the client, not again inside proto (about 400 bytes of gzip).
+        examples/generate.rs, run by
         scripts/gen-proto.sh, writes server/src/gen/proto.ts, web/arcade_proto.js and
         server/test/fixtures/points.json; the lint step fails when one is out of date.
         Flag: a changed value without the regenerated files in the same PR; a change to points_for without
         the matching change to the pointsFor text in examples/generate.rs; a constant here that only one
         side uses, unless a crate test ties it to a shared value (EXTRA_CHARS, PRACTICE_POKER); a change to
-        a limit (points, chat, practice amounts, room codes) that the PR description does not state.
+        a limit (points, chat, practice amounts, room codes) that the PR description does not state; a
+        function in src/client_msg.rs without #[inline].
 
     - path: "server/src/gen/**"
       instructions: |

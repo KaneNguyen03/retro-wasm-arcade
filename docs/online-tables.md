@@ -524,6 +524,9 @@ CORS). A second connection for the same account closes the first (code
 
 ### Messages from the page
 
+The game builds each one as a `proto::ClientMsg` and writes it with
+`ClientMsg::write_json`; the page writes `ping` and `leave` itself.
+
 | Message | When |
 | --- | --- |
 | `{"t":"play","cards":<mask>,"ply":<n>}` | your turn; `ply` is the move count you saw (a stale move is refused) |
