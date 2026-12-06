@@ -222,8 +222,8 @@ rules and procedures (verify a change, fix a bug, add a game, security review).
 ## Run locally
 
 You need Rust with the `wasm32-unknown-unknown` target,
-[Trunk](https://trunkrs.dev) 0.21 or newer and, for `scripts/check.sh` (even
-`--quick`, whose lint step needs it), Node.js 20 or newer.
+[Trunk](https://trunkrs.dev) 0.21 or newer and Node.js 20 or newer: `cargo test`
+runs the page's `flatten` in it, and `scripts/check.sh` (even `--quick`) needs it.
 
 ```sh
 rustup target add wasm32-unknown-unknown

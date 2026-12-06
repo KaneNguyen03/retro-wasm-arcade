@@ -328,8 +328,9 @@ Structure:
   (`web/arcade_tables.js`).
 - **Two readers of the page's lines.** `Reply` in `src/online.rs` reads
   the server's HTTP answers with its own `get` (a key's first value), not
-  through `proto::Fields` (its last); a JSON object never gives a key twice,
-  so they read alike.
+  through `proto::Fields` (its last). The server's replies use no key with
+  `.`, `=` or a line break, so no flattened key repeats and they read alike.
+  It goes away in step 1.6b, when `Reply` reads through `proto::Fields`.
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls

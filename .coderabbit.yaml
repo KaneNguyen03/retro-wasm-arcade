@@ -151,7 +151,8 @@ reviews:
         page flattens a table's messages into (src/fields.rs). #![no_std], no dependencies
         (tools/architecture/check.js enforces both); no type parameters and no formatting in src/, since the
         client's wasm size budget is tight. Every function of src/client_msg.rs and src/fields.rs is #[inline], so
-        the String and Vec code they use is built once, in the client, not again inside proto (about 400 bytes of gzip).
+        the String and Vec code they use is built once, in the client, not again inside proto (for client_msg.rs
+        about 400 bytes of gzip).
         examples/generate.rs, run by
         scripts/gen-proto.sh, writes server/src/gen/proto.ts, web/arcade_proto.js,
         server/test/fixtures/points.json and server/test/fixtures/time.json; the lint step fails when one is
@@ -160,7 +161,7 @@ reviews:
         day and week without the matching TypeScript text in examples/generate.rs; a constant here that only one
         side uses, unless a crate test ties it to a shared value (EXTRA_CHARS, PRACTICE_POKER); a change to
         a limit (points, chat, practice amounts, room codes) that the PR description does not state; a
-        function in src/client_msg.rs without #[inline].
+        function in src/client_msg.rs or src/fields.rs without #[inline].
 
     - path: "server/src/gen/**"
       instructions: |

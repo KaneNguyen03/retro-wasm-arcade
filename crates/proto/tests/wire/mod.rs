@@ -10,15 +10,6 @@ pub enum Json {
     Obj(Vec<(String, Json)>),
 }
 
-impl Json {
-    pub fn get(&self, key: &str) -> Option<&Json> {
-        match self {
-            Json::Obj(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
-            _ => None,
-        }
-    }
-}
-
 fn space(s: &mut &str) {
     *s = s.trim_start_matches([' ', '\t', '\n', '\r']);
 }
@@ -186,14 +177,10 @@ pub fn goldens(dirs: &[&str]) -> Vec<Golden> {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
         for (n, line) in std::fs::read_to_string(file).unwrap().lines().enumerate() {
             let json = parse(line).unwrap_or_else(|| panic!("{name}:{}: not JSON", n + 1));
-            let dir = match json.get("dir") {
-                Some(Json::Str(d)) => d.clone(),
-                _ => continue,
-            };
-            if !dirs.contains(&dir.as_str()) {
+            let Json::Obj(fields) = json else { continue };
+            if !fields.iter().any(|(k, v)| k == "dir" && matches!(v, Json::Str(d) if dirs.contains(&d.as_str()))) {
                 continue;
             }
-            let Json::Obj(fields) = json else { unreachable!() };
             let Some((_, frame)) = fields.into_iter().find(|(k, _)| k == "frame") else { continue };
             out.push(Golden { at: format!("{name}:{}", n + 1), line: line.to_string(), frame });
         }
@@ -205,7 +192,7 @@ pub fn page_flatten(lines: &[&str]) -> Vec<String> {
     const SCRIPT: &str = r#"
 const fs = require("fs"), vm = require("vm");
 const page = { window: { location: { hostname: "", search: "" } }, miniquad_add_plugin() {}, URLSearchParams };
-vm.runInNewContext(fs.readFileSync(process.env.ARCADE_NET, "utf8"), page);
+vm.runInNewContext(fs.readFileSync(process.env.ARCADE_NET, "utf8"), page, { filename: process.env.ARCADE_NET });
 const flatten = page.window.arcadeNet.flatten;
 for (const line of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {
   const text = Buffer.from(flatten(JSON.parse(line).frame, "", []).join("\n"));
@@ -219,14 +206,15 @@ for (const line of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {
         .env("ARCADE_NET", root().join("web/arcade_net.js"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap_or_else(|e| panic!("Node.js is required: this test runs the page's flatten (web/arcade_net.js) in it ({e})"));
     let input = lines.join("\n");
     let mut stdin = node.stdin.take().unwrap();
     let writer = std::thread::spawn(move || std::io::Write::write_all(&mut stdin, input.as_bytes()));
     let done = node.wait_with_output().expect("node");
+    assert!(done.status.success(), "node failed ({}): {}", done.status, String::from_utf8_lossy(&done.stderr));
     writer.join().unwrap().expect("the frames to node");
-    assert!(done.status.success(), "node failed: {}", done.status);
     let mut bytes = &done.stdout[..];
     let mut out = Vec::new();
     while !bytes.is_empty() {
