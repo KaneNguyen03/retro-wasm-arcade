@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";
 import { call } from "./helpers";
 import { drop } from "./connection-helpers";
-import { clock, internals, patch, snapshot, vars } from "./seams";
-import { advance, Msg, NOW, Player, playOut, plainDeals, privateRoom, refusal, settle, skew, stateWhere } from "./tables-helpers";
+import { internals, patch, snapshot } from "./seams";
+import { advance, heldPractice, Msg, NOW, Player, playOut, plainDeals, privateRoom, refusal, settle, skew, stateWhere } from "./tables-helpers";
 
 const kinds = (s: Msg) => s.seats.map((x: Msg) => x.kind);
 
@@ -232,8 +232,7 @@ describe("the host's room across a reconnect", () => {
 
   it("SV-C-28: the waiting room comes back exactly as the host set it", async () => {
     const h = await hostRoom("standard");
-    await vars(h.table, { TABLE_STAKES: "off" });
-    await clock(h.table, (c) => c.hold(Math.ceil(c.now() / 10_000) * 10_000 + 1 - c.skew));
+    await heldPractice(h.table);
     const g = await Player.make();
     expect((await g.join(`/v1/tables/rooms/${h.state.code}`)).data.seat).toBe(1);
     expect(await refusal(h, { t: "seat", seat: 2, bot: -1 })).toBeNull();

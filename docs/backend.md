@@ -433,19 +433,21 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   the Durable Objects' alarms with it, so they still fire on time
   (libfaketime hangs workerd). `scripts/check.sh` does not run it: it would
   double the server step.
-- Tests reach a card table through `server/test/seams.ts`: `snapshot` (a
-  copy of its state, with its clock, write count, alarm, storage, the hand
-  and what a player sees), `patch` (edit the state, saved or not), `seeds`
-  (the deals), `timers` (bot moves), `clock` (skew, hold, release),
-  `dropAlarm` (the pending alarm removed), `vars` (bindings), `writes`
-  (storage writes while something runs) and
+- Every test reaches a card table only through `server/test/seams.ts`:
+  `snapshot` (a copy of its state, with its clock, write count, alarm,
+  storage, the hand and what a player sees), `patch` (edit the state, saved
+  or not), `seeds` (the deals), `timers` (bot moves), `clock` (skew, hold,
+  release), `dropAlarm` (the pending alarm removed), `drained` (the events
+  it took in, handled), `vars` (bindings), `writes` (storage writes while
+  something runs) and
   `internals`, which marks a test that still reads or replaces the engine's
   own fields: each such call needs a test hook in the engine's test build
   when the table moves to Rust
-  ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)). `advance`,
-  `runDurableObjectAlarm` and `evictDurableObject` stay as they are. The
-  files `git grep -l 'inside(' server/test` lists still reach into the
-  table directly until they move to the seams.
+  ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)). The helpers
+  in `server/test/tables-helpers.ts` (`skew`, `advance`, `plainDeals`,
+  `privateRoom`, `deal`) are built on the seams, and `inside`, the one call
+  into a table, is private to `seams.ts`. `runDurableObjectAlarm` and
+  `evictDurableObject` stay as they are.
 
 ### Wire fixtures
 

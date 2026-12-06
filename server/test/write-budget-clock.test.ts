@@ -2,7 +2,8 @@ import { runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK } from "../src/tables/rules";
-import { inside, Msg, plainDeals, Player, settle, stubOf } from "./tables-helpers";
+import { drained, internals, snapshot } from "./seams";
+import { Msg, plainDeals, Player, settle, stubOf } from "./tables-helpers";
 
 const THINK_MS = 2_000;
 const AGAIN_MS = 3_000;
@@ -99,7 +100,7 @@ class ClockedTable {
     const sim = new ClockedTable(game, ps, clock);
     for (const p of ps.slice(people - idle)) sim.idle.add(p);
     const { timers, count, waits } = sim;
-    await inside(sim.table, (t: any) => {
+    await internals(sim.table, (t: any) => {
       const move = t.move.bind(t);
       t.move = (seat: number, m: number, bot: boolean) => {
         const h = t.state.hand;
@@ -135,18 +136,18 @@ class ClockedTable {
   }
 
   async live(): Promise<boolean> {
-    return inside(this.table, (t: any) => t.state !== null && t.state.phase !== "closed");
+    return snapshot(this.table, (v) => v.state !== null && v.state.phase !== "closed");
   }
 
   async alarm(): Promise<number | null> {
-    return inside(this.table, (t: any) => t.ctx.storage.getAlarm());
+    return snapshot(this.table, (v) => v.alarm());
   }
 
   private async guarded(): Promise<number | null> {
-    const { alarm, live, playing } = await inside(this.table, async (t: any) => ({
-      alarm: (await t.ctx.storage.getAlarm()) as number | null,
-      live: t.state !== null && t.state.phase !== "closed",
-      playing: t.state?.phase === "playing",
+    const { alarm, live, playing } = await snapshot(this.table, async (v) => ({
+      alarm: (await v.alarm()) as number | null,
+      live: v.state !== null && v.state.phase !== "closed",
+      playing: v.state?.phase === "playing",
     }));
     if (live && alarm === null) this.unguarded.push(`no alarm at +${this.clock.at} (${this.seated ? seen(this.ps[0].state) : "nobody seated"})`);
     if (playing && alarm !== null) this.farthestInPlay = Math.max(this.farthestInPlay, alarm - this.clock.at);
@@ -155,14 +156,14 @@ class ClockedTable {
 
   private async synced(): Promise<void> {
     await settle();
-    await inside(this.table, (t: any) => t.queue);
+    await drained(this.table);
     if (!this.seated) return;
     for (let i = 0; i < 200; i++) {
-      const want = await inside(this.table, (t: any) => {
-        const s = t.state;
+      const want = await snapshot(this.table, (v) => {
+        const s = v.state;
         if (!s) return null;
         const dealt = s.phase === "playing" || s.phase === "results";
-        return `${s.phase}:${dealt ? s.hand.moves.length : "-"}`;
+        return `${s.phase}:${dealt ? s.hand!.moves.length : "-"}`;
       });
       if (want === null || this.ps.every((p) => seen(p.state) === want)) return;
       await settle(10);
@@ -202,7 +203,7 @@ class ClockedTable {
     this.clock.at = Math.max(this.clock.at, next);
     if (this.timers.length > 0 && this.timers[0].at === next) {
       const timer = this.timers.shift()!;
-      await inside(this.table, async (t: any) => {
+      await internals(this.table, async (t: any) => {
         timer.f();
         await t.queue;
       });
@@ -225,7 +226,7 @@ class ClockedTable {
     const n = handNumber(s);
     if (s.phase !== "results" || n === undefined || this.counted.has(n)) return;
     this.counted.add(n);
-    const { rows, metered, moves } = await inside(this.table, (t: any) => ({ rows: t.writes, metered: t.state.hand.writes ?? 0, moves: t.state.hand.moves.length }));
+    const { rows, metered, moves } = await snapshot(this.table, (v) => ({ rows: v.written, metered: v.state!.hand!.writes ?? 0, moves: v.state!.hand!.moves.length }));
     this.hands.push({
       rows: rows - this.last.rows,
       alarmsSet: this.count.alarmsSet - this.last.alarmsSet,
