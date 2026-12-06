@@ -691,6 +691,9 @@ impl TienLen {
     /// A play or pass from this player: checked here (to explain a refusal
     /// at once), then sent; the table decides.
     pub(super) fn online_move(&mut self, mv: Move) {
+        if mv == Move::Pass && self.table.auto_pass(0) {
+            return;
+        }
         if let Err(r) = self.table.check(0, mv) {
             self.note = Some((Note::Refused(r), 0.0));
             self.wobble = 0.45;
@@ -1842,6 +1845,20 @@ mod tests {
         assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"again\"}");
         tap(&mut g, geo.pass.center());
         assert!(conn.borrow().left);
+    }
+
+    #[test]
+    fn a_pass_is_not_sent_while_the_table_passes_for_this_seat() {
+        for (mine, sent) in [("9d", false), ("9d Kh", true)] {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 0, set(mine), Some((set("5s 5c"), 3)))), ""));
+            frames(&mut g, 2);
+            assert!(g.your_turn(), "{mine}");
+            let geo = g.geo();
+            tap(&mut g, geo.pass.center());
+            assert_eq!(conn.borrow().sent.contains(&tables::pass_json(5)), sent, "{mine}");
+            assert!(g.note.is_none() && g.wobble == 0.0, "{mine}");
+        }
     }
 
     #[test]

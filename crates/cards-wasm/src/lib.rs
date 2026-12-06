@@ -29,7 +29,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `rules.ts` checks it.
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
@@ -301,6 +301,14 @@ pub extern "C" fn tl_auto(h: u32) -> f64 {
     with_table(h, |t| t.auto_finish(t.turn).map_or(-2.0, |c| c.0 as f64)).unwrap_or(-9.0)
 }
 
+/// Auto-pass: 1 when the seat to move holds fewer cards than any play that
+/// could beat the one on the table (`Table::auto_pass`), else 0; -9 for no
+/// such table. Card counts and the trick only: public.
+#[no_mangle]
+pub extern "C" fn tl_auto_pass(h: u32) -> i32 {
+    with_table(h, |t| t.auto_pass(t.turn) as i32).unwrap_or(NO_TABLE)
+}
+
 /// Deals a hand (see [`new_table`]) and returns its handle, or
 /// `u32::MAX` for rule options that mean nothing.
 #[no_mangle]
@@ -425,6 +433,7 @@ mod tests {
         assert_eq!(tl_apply(h, seat as u32, (1u64 << 53) as f64), BAD_INPUT);
         assert_eq!(tl_apply(h, 7, -1.0), BAD_INPUT);
         assert_eq!(view(h), view_json(&t), "refused moves change nothing");
+        assert_eq!(tl_auto_pass(h), 0, "the lead never passes");
         // The bot's move is legal and applies.
         let m = tl_bot(h, 1, 0, 9);
         assert!(m >= 0.0);
@@ -432,6 +441,7 @@ mod tests {
         assert!(tl_apply(h, seat as u32, m) > 0);
         tl_free(h);
         assert_eq!(tl_apply(h, seat as u32, m), NO_TABLE);
+        assert_eq!(tl_auto_pass(h), NO_TABLE);
         assert_eq!(tl_view(h), 0);
     }
 
@@ -481,7 +491,8 @@ pub mod parity {
     /// the host's rule options (`Rules::bits`), the bot levels by
     /// seat, and per move `[seat, move, outcome, probe, probe's verdict,
     /// fnv of the state after, fnv of a seat's view, the auto-finish play
-    /// (mask, or -2) before the move]`, where the probe is a random subset of the
+    /// (mask, or -2) before the move, 1 if auto-pass fired before it, else
+    /// 0]`, where the probe is a random subset of the
     /// mover's hand checked before the move, then the fnv of what seat
     /// `ply % 4` (or the next seat dealt in after it) may see after it;
     /// then the final state in full. Some hands seat only two or three
@@ -518,13 +529,14 @@ pub mod parity {
                     Err(r) => -refusal_code(r),
                 };
                 let auto = t.auto_finish(seat).map_or(-2.0, |c| c.0 as f64);
+                let pass = t.auto_pass(seat) as u8;
                 let mv = bot_move(&t, seat, levels[seat as usize], seed ^ ply);
                 let out = outcome_code(t.apply(seat, mv).expect("bots play legal moves"));
                 if ply > 0 {
                     o.push(',');
                 }
                 let watcher = (0..SEATS as u8).cycle().skip((ply % SEATS as u64) as usize).find(|&s| seated & (1 << s) != 0).unwrap();
-                let _ = write!(o, "[{},{},{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)), fnv(&seat_view_json(&t.view(watcher))), auto);
+                let _ = write!(o, "[{},{},{},{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)), fnv(&seat_view_json(&t.view(watcher))), auto, pass);
                 ply += 1;
             }
             let _ = writeln!(o, "],\"end\":{}}}{}", view_json(&t), if k + 1 < hands { "," } else { "" });
