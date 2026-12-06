@@ -56,6 +56,18 @@ macro_rules! chat_marks {
     };
 }
 
+macro_rules! chat_emoji_ending_words {
+    () => {
+        "😀😃😄😁😆😂🤣😛😜😝😮😲😎❤♥💕💖😍👍👎👏🎉🔥"
+    };
+}
+
+macro_rules! chat_emoji_in_words {
+    () => {
+        "🙂😊☺😉😢😭🙁☹😞😡😠😐♠♣♦♤♡♢♧"
+    };
+}
+
 /// Longest nickname, in characters.
 pub const NICKNAME_MAX: usize = 16;
 /// Letters beyond ASCII that names, chat and UI strings may use: Latin-1 (é,
@@ -66,10 +78,15 @@ pub const CHAT_MARKS: &str = chat_marks!();
 /// Everything drawn besides printable ASCII: [`NAME_LETTERS`], then
 /// [`CHAT_MARKS`].
 pub const EXTRA_CHARS: &str = concat!(name_letters!(), chat_marks!());
-/// The emoji a chat line may hold, then the card suits besides the heart:
-/// one code point each, kept as they are by the server. The fonts cannot
-/// draw them; the client shows each its own way.
-pub const CHAT_EMOJI: &str = "🙂😊☺😀😃😄😁😆😂🤣😉😛😜😝😮😲😢😭🙁☹😞😡😠😐😎❤♥💕💖😍👍👎👏🎉🔥♠♣♦♤♡♢♧";
+/// The emoji a chat line may hold, the card suits among them: one code
+/// point each, kept as they are by the server. The fonts cannot draw them;
+/// the client shows each its own way. Those the word filter reads a word
+/// through come last, [`CHAT_EMOJI_IN_WORDS`]; the others end a word.
+pub const CHAT_EMOJI: &str = concat!(chat_emoji_ending_words!(), chat_emoji_in_words!());
+/// The chat emoji the word filter reads a word through, as it did when the
+/// server sent these faces as text with no letter or digit (`:)`) and
+/// dropped these suits (all but the heart).
+pub const CHAT_EMOJI_IN_WORDS: &str = chat_emoji_in_words!();
 /// Longest chat line, in characters.
 pub const CHAT_MAX_CHARS: usize = 250;
 
@@ -352,6 +369,7 @@ mod tests {
     fn chat_emoji_are_single_code_points_apart_from_the_drawn_letters() {
         let emoji: Vec<char> = CHAT_EMOJI.chars().collect();
         assert_eq!(emoji.len(), 42);
+        assert_eq!(CHAT_EMOJI.strip_suffix(CHAT_EMOJI_IN_WORDS).map(|s| s.chars().count()), Some(23));
         for (i, c) in emoji.iter().enumerate() {
             let n = *c as u32;
             let joiner = matches!(n, 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF | 0x200D | 0x1F1E6..=0x1F1FF | 0x20E3 | 0xE0000..=0xE007F);

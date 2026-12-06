@@ -645,9 +645,12 @@ field) on the page.
   (tones and marks removed, đ as d, 0 1 3 4 5 7 @ $ ! read as o i e a s t a
   s i) and *exact* (tones kept, for Vietnamese words that are harmless
   without them: lồn/lớn, cặc/các, buồi/buổi). Separators inside a word
-  (`f.u.c.k`, `đ-m`) are ignored. An emoji ends a word as a space does
-  (`đm😀a` is `đm` and `a`, so a word split by one, `fu😀ck`, passes as
-  `fu ck` does) and is never starred; a whole run of single letters (`f u c k`,
+  (`f.u.c.k`, `đ-m`) are ignored. Most emoji end a word as a space does
+  (`đm😀a` is `đm` and `a`; `fu😀ck` passes as `fu ck` does), but a word is
+  read through the faces once sent as text with no letter (`:)`) and the
+  suits once dropped (`CHAT_EMOJI_IN_WORDS`: `fu🙂ck` and `fu♠ck` are
+  starred, and so is `đc🙂mà`, as before). No emoji is ever starred; a
+  whole run of single letters (`f u c k`,
   `d m`; but not part of one: `t d m`, `a d m i n` pass) is read as one
   word, repeated letters match whole words (`fuuuck`, `dmmm`), and some
   parts are found inside longer words after runs of three or more letters

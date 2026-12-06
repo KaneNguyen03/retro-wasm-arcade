@@ -1,4 +1,4 @@
-import { CHAT_EMOJI, CHAT_MARKS, CHAT_MAX_CHARS, NAME_LETTERS } from "../gen/proto";
+import { CHAT_EMOJI, CHAT_EMOJI_IN_WORDS, CHAT_MARKS, CHAT_MAX_CHARS, NAME_LETTERS } from "../gen/proto";
 
 export const CHAT_LIMITS = {
   maxChars: CHAT_MAX_CHARS,
@@ -14,6 +14,7 @@ const MAPPED: Record<string, string> = {
 };
 
 const EMOJI = new Set(CHAT_EMOJI);
+const IN_WORDS = new Set(CHAT_EMOJI_IN_WORDS);
 const PICTOGRAPH = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{20E3}]/u;
 
 function allowed(ch: string): boolean {
@@ -150,7 +151,7 @@ function mask(text: string): { text: string; checks: number } {
     }
     cur = [];
   };
-  chars.forEach((c, i) => (c === " " || EMOJI.has(c) ? flush() : cur.push(i)));
+  chars.forEach((c, i) => (IN_WORDS.has(c) ? undefined : c === " " || EMOJI.has(c) ? flush() : cur.push(i)));
   flush();
   const hide = new Set<number>();
   tokens.forEach((t) => {

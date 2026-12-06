@@ -35,6 +35,9 @@ const MASKED: [string, string][] = [
   ["fuck\u{1F44D}", "****\u{1F44D}"],
   ["\u{1F44D}fuck", "\u{1F44D}****"],
   ["fu\u{1F600}ck", "fu\u{1F600}ck"],
+  ["fu\u{1F642}ck", "**\u{1F642}**"],
+  ["fu\u{2660}ck", "**\u{2660}**"],
+  ["đc\u{1F642}mà", "**\u{1F642}**"],
   ["đ \u{1F600} m", "* \u{1F600} *"],
   ["d \u{1F44D} m", "* \u{1F44D} *"],
   ["đm \u{1F600}", "** \u{1F600}"],
@@ -118,7 +121,7 @@ describe("the word filter", () => {
     }
   });
 
-  it("reads each emoji as a word break, and never stars one", () => {
+  it("reads a word through the faces and suits it once read through, ends it at the other emoji, and never stars one", () => {
     for (const [sent, shown] of MASKED) expect(maskChat(cleanChat(sent)), sent).toBe(shown);
   });
 });
