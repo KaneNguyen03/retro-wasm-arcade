@@ -223,7 +223,7 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
 - **Profile**: badge (`ui::badge`, one per tier in `points::TIERS`),
   nickname with EDIT (the browser's `prompt`, so phones get their own
   keyboard; `common::clean_nickname` and `clean` in `web/arcade_device.js`
-  apply one rule: ASCII letters and digits, `common::NAME_LETTERS` (Latin-1
+  apply one rule: ASCII letters and digits, `proto::NAME_LETTERS` (Latin-1
   and Vietnamese), space, dot, dash, underscore, 16 characters at most), rank progress,
   points, this week, runs, best score and plays per game.
 - **Settings sheet** (gear, or `,`): sound effects, music, glow, reduce

@@ -1,3 +1,6 @@
+// Each test crate that includes this module uses only part of it.
+#![allow(dead_code)]
+
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -167,7 +170,7 @@ pub fn root() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
 }
 
-pub fn goldens(dirs: &[&str]) -> Vec<Golden> {
+pub fn lines() -> Vec<(String, String)> {
     let dir = root().join("server/test/fixtures/wire");
     let mut files: Vec<_> = std::fs::read_dir(&dir).expect("the wire goldens").map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect();
     files.sort();
@@ -176,14 +179,22 @@ pub fn goldens(dirs: &[&str]) -> Vec<Golden> {
     for file in &files {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
         for (n, line) in std::fs::read_to_string(file).unwrap().lines().enumerate() {
-            let json = parse(line).unwrap_or_else(|| panic!("{name}:{}: not JSON", n + 1));
-            let Json::Obj(fields) = json else { continue };
-            if !fields.iter().any(|(k, v)| k == "dir" && matches!(v, Json::Str(d) if dirs.contains(&d.as_str()))) {
-                continue;
-            }
-            let Some((_, frame)) = fields.into_iter().find(|(k, _)| k == "frame") else { continue };
-            out.push(Golden { at: format!("{name}:{}", n + 1), line: line.to_string(), frame });
+            out.push((format!("{name}:{}", n + 1), line.to_string()));
         }
+    }
+    out
+}
+
+pub fn goldens(dirs: &[&str]) -> Vec<Golden> {
+    let mut out = Vec::new();
+    for (at, line) in lines() {
+        let json = parse(&line).unwrap_or_else(|| panic!("{at}: not JSON"));
+        let Json::Obj(fields) = json else { continue };
+        if !fields.iter().any(|(k, v)| k == "dir" && matches!(v, Json::Str(d) if dirs.contains(&d.as_str()))) {
+            continue;
+        }
+        let Some((_, frame)) = fields.into_iter().find(|(k, _)| k == "frame") else { continue };
+        out.push(Golden { at, line, frame });
     }
     out
 }
