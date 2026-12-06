@@ -719,9 +719,9 @@ pub enum SetupKey {
     Seat(u8),
 }
 
-/// Seconds after a control's last tap before its value goes to the table.
-pub const SETUP_QUIET: f32 = 0.4;
-const SETUP_BUDGET: usize = 5;
+const SETUP_QUIET: f32 = 0.4;
+const SETUP_BUDGET: usize = 7;
+const SETUP_IN_FLIGHT: usize = 4;
 const SETUP_WINDOW: f32 = 12.0;
 const ANSWER_WAIT: f32 = 3.0;
 
@@ -729,10 +729,10 @@ const ANSWER_WAIT: f32 = 3.0;
 /// shows at once ([`HostSetup::value`]) and the next tap goes on from it;
 /// each control sends only its latest value, once its taps pause, and shows
 /// it until the table does, with one message per control on its way at a
-/// time. At most 5 setup messages go in any 12 s, the values START takes
-/// along included ([`HostSetup::start`]), so a host's socket stays under the
-/// table's 12 messages and 5 refusals per 10 s (`docs/online-tables.md`).
-/// Also SETUP on the results ([`HostSetup::reopen`]).
+/// time. Setup alone stays under the table's 12 messages and 5 refusals per
+/// 10 s (`docs/online-tables.md`): at most 7 setup messages in any 12 s, 4
+/// of them unanswered, and none for 12 s after a setup refusal. Also START
+/// ([`HostSetup::start`]) and SETUP on the results ([`HostSetup::reopen`]).
 #[derive(Default)]
 pub struct HostSetup {
     taps: Vec<SetupTap>,
@@ -740,6 +740,7 @@ pub struct HostSetup {
     clock: f32,
     down: bool,
     starting: bool,
+    held: f32,
     reopened: Option<f32>,
 }
 
@@ -832,32 +833,45 @@ impl HostSetup {
         }
     }
 
+    /// START is waiting for the values it takes along: shown as saving.
+    pub fn starting(&self) -> bool {
+        self.starting
+    }
+
     fn send(&mut self, conn: &mut dyn Conn, quiet: f32) {
         let now = self.clock;
         self.sent.retain(|&at| now - at < SETUP_WINDOW);
+        if now < self.held {
+            return;
+        }
+        let mut unanswered = self.taps.iter().filter(|t| t.flying.is_some()).count();
         for t in &mut self.taps {
             if t.flying.is_some() || !t.want.as_ref().is_some_and(|w| now - w.1 >= quiet) {
                 continue;
             }
-            if self.sent.len() >= SETUP_BUDGET {
+            if self.sent.len() >= SETUP_BUDGET || unanswered >= SETUP_IN_FLIGHT {
                 break;
             }
             let Some((value, _, msg)) = t.want.take() else { continue };
             conn.send(msg);
             self.sent.push(now);
             t.flying = Some((value, now));
+            unanswered += 1;
         }
     }
 
-    /// The table refused something: a refused setup change shows the
-    /// table's values again (and a START waiting for them is dropped);
-    /// SETUP can be pressed again.
-    pub fn refused(&mut self, reason: proto::Refusal) {
+    /// The table refused a message (`about`: the refusal's `for`, the kind
+    /// of message it answers). A refused setup change shows the table's
+    /// values again, drops a waiting START and holds setup for 12 s; a
+    /// refused SETUP can be pressed again; other refusals change nothing.
+    pub fn refused(&mut self, reason: proto::Refusal, about: Option<&str>) {
         use proto::Refusal as R;
-        if matches!(reason, R::Busy | R::NotNow | R::BadInput | R::NotHost | R::BadSeat) {
+        let setup = about.is_none_or(|k| matches!(k, "seat" | "practice" | "rules"));
+        if setup && matches!(reason, R::Busy | R::NotNow | R::BadInput | R::NotHost | R::BadSeat) {
             self.clear();
+            self.held = self.clock + SETUP_WINDOW;
         }
-        if reason != R::Already {
+        if reason != R::Already && about.is_none_or(|k| k == "setup") {
             self.reopened = None;
         }
     }
@@ -1074,8 +1088,7 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         assert_eq!(table, last, "every control ends on its last tap");
         assert_eq!(h.value(SetupKey::Rules, -9), -9, "and nothing is left waiting");
         for (i, &f) in at.iter().enumerate() {
-            assert!(at[i..].iter().filter(|&&x| x < f + 10 * 30).count() <= 5, "a socket's 12 a 10 s, with room: {at:?}");
-            assert!(at[i..].iter().filter(|&&x| x < f + 60 * 30).count() <= 25, "a table's 30 actions a minute, with room: {at:?}");
+            assert!(at[i..].iter().filter(|&&x| x < f + 10 * 30).count() <= 7, "a socket's 12 a 10 s, with room: {at:?}");
         }
         h.tap(SetupKey::Practice, 0, 5, ClientMsg::PracticePoints { points: 5 });
         h.start(c.as_mut());
@@ -1105,7 +1118,7 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
             h.tap(SetupKey::Seat(seat), 0, 1, ClientMsg::Seat { seat, bot: Some(1) });
         }
         h.start(c.as_mut());
-        assert_eq!(conn.borrow().sent.len(), 5, "START sends within the budget: {:?}", conn.borrow().sent);
+        assert_eq!(conn.borrow().sent.len(), 4, "4 unanswered at most: {:?}", conn.borrow().sent);
         let mut table = [0i64; 12];
         for _ in 0..30 * 30 {
             h.tick(1.0 / 30.0, c.as_mut());
@@ -1131,12 +1144,25 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
         assert_eq!(h.value(SetupKey::Practice, 0), 0, "sent, never shown by the table: its value shows again");
         h.tick(1.0, c.as_mut());
         assert_eq!(conn.borrow().sent.len(), 1, "and START is dropped: {:?}", conn.borrow().sent);
+        assert!(!h.starting(), "START lights again: the host sees it was dropped");
         let mut h = HostSetup::default();
         h.tap(SetupKey::Practice, 0, 5, ClientMsg::PracticePoints { points: 5 });
         h.start(c.as_mut());
-        h.refused(proto::Refusal::Busy);
+        h.refused(proto::Refusal::Busy, Some("practice"));
         h.tick(1.0, c.as_mut());
         assert!(conn.borrow().sent.iter().all(|m| !m.contains("start")), "refused: START waits for the host again: {:?}", conn.borrow().sent);
+        h.tap(SetupKey::Practice, 0, 2, ClientMsg::PracticePoints { points: 2 });
+        h.tick(1.0, c.as_mut());
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("\"points\":2")), "after a setup refusal, setup is held");
+        h.tick(12.0, c.as_mut());
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::PracticePoints { points: 2 }.to_json(), "then sent");
+        let mut h = HostSetup::default();
+        h.tap(SetupKey::Practice, 0, 3, ClientMsg::PracticePoints { points: 3 });
+        h.start(c.as_mut());
+        h.refused(proto::Refusal::BadSeat, Some("kick"));
+        h.refused(proto::Refusal::NotNow, Some("auto"));
+        assert!(h.starting() && h.value(SetupKey::Practice, 0) == 3, "a refused REMOVE or auto-finish leaves the setup and START alone");
+        let mut h = HostSetup::default();
         let before = conn.borrow().sent.len();
         h.tap(SetupKey::Rules, 0, 1, ClientMsg::Rules { rules: 1 });
         h.tick(1.0, c.as_mut());

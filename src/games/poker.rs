@@ -725,7 +725,7 @@ impl Poker {
             if f.str("t") == Some("refused") {
                 n.sent = None;
                 let reason = f.str("reason").unwrap_or("").into();
-                n.host_setup.refused(reason);
+                n.host_setup.refused(reason, f.str("for"));
                 // A tap that changes nothing (a second PLAY AGAIN) is not an error (Poker bug 12).
                 if !tables::harmless_refusal(reason) {
                     n.status = tr(S::TlErrOther).into();
@@ -968,7 +968,8 @@ impl Poker {
                     Rect::new(sz.x * 0.55, sz.y - 80.0, sz.x * 0.4, 66.0)
                 };
                 let asked = a == Action::Again && n.again_for == Some(n.n);
-                let label = if asked { tr(S::PkWaitOthers) } else { tr(s) };
+                let saving = a == Action::Start && n.host_setup.starting();
+                let label = if asked { tr(S::PkWaitOthers) } else if saving { tr(S::Saving) } else { tr(s) };
                 let r = if n.phase == "results" && n.host && !n.code.is_empty() && !seatless {
                     let w = r.w * 0.36;
                     add(Action::Setup, Rect::new(r.x, r.y, w, r.h), tr(S::TlSetup).into(), n.host_setup.can_reopen() && !n.conn.status().down());
@@ -976,7 +977,7 @@ impl Poker {
                 } else {
                     r
                 };
-                add(a, r, label.into(), seatless || (n.phase == "results" && !asked) || (a == Action::Start && n.host && (n.code.is_empty() || n.players() >= 2)));
+                add(a, r, label.into(), seatless || (n.phase == "results" && !asked) || (a == Action::Start && n.host && !saving && (n.code.is_empty() || n.players() >= 2)));
                 return out;
             }
         }
@@ -2872,7 +2873,7 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         assert_eq!((table.0, table.1, table.2[1], table.2[5]), (10000, 100, 0, 0), "the table ends where the host's clicks did");
         for (i, &f) in at.iter().enumerate() {
             let within = at[i..].iter().filter(|&&x| x < f + 10 * 30).count();
-            assert!(within <= 5, "{within} setup messages in 10 s from frame {f}: {at:?}");
+            assert!(within <= 7, "{within} setup messages in 10 s from frame {f}: {at:?}");
         }
     }
 
@@ -2890,6 +2891,44 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
     }
 
     #[test]
+    fn a_normal_setup_starts_within_a_second_and_start_says_it_is_saving() {
+        let mut table = (1000u32, 20u32, [-1i64, -2, -2, -2, -2, -2]);
+        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, table.2));
+        let start = |g: &Poker| g.buttons().into_iter().find(|b| b.action == Action::Start).expect("START");
+        let (mut read, mut pressed, mut started) = (0, None, None);
+        for frame in 0..15 * 30 {
+            match frame {
+                f if f % 15 == 0 && f / 15 < 5 => g.click(Action::SeatAdd(f as u8 / 15 + 1)),
+                75 => g.click(Action::ChipsMore),
+                81 => {
+                    g.click(Action::Start);
+                    pressed = Some(frame);
+                    let b = start(&g);
+                    assert!(!b.enabled && b.label == tr(S::Saving), "START waits for the chips, and says so: {}", b.label);
+                }
+                _ => {}
+            }
+            g.update(1.0 / 30.0, &Input::default());
+            let new: Vec<String> = conn.borrow().sent[read..].to_vec();
+            read += new.len();
+            for m in new {
+                if m == "{\"t\":\"start\"}" {
+                    started.get_or_insert(frame);
+                } else if let Some((c, b)) = m.strip_prefix("{\"t\":\"practice\",\"chips\":").and_then(|r| r.strip_suffix('}')).and_then(|r| r.split_once(",\"blind\":")) {
+                    (table.0, table.1) = (c.parse().unwrap(), b.parse().unwrap());
+                    conn.borrow_mut().inbox.push(host_table("waiting", table.0, table.1, table.2));
+                } else if let Some((s, _)) = m.strip_prefix("{\"t\":\"seat\",\"seat\":").and_then(|r| r.split_once(',')) {
+                    table.2[s.parse::<usize>().unwrap()] = 1;
+                    conn.borrow_mut().inbox.push(host_table("waiting", table.0, table.1, table.2));
+                }
+            }
+        }
+        let (pressed, started) = (pressed.unwrap(), started.expect("START went"));
+        assert!(started - pressed <= 30, "START {} frames after the press", started - pressed);
+        assert_eq!((table.0, table.2), (2000, [-1, 1, 1, 1, 1, 1]), "dealt with the setup the host sees");
+    }
+
+    #[test]
     fn a_waiting_start_is_dropped_by_a_refusal_read_in_the_same_frame() {
         let (mut g, conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, 0, 0, 0, 0]));
         for seat in 1..6 {
@@ -2897,7 +2936,7 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         }
         g.click(Action::ChipsMore);
         g.click(Action::Start);
-        assert_eq!(conn.borrow().sent.len(), 5, "the budget: {:?}", conn.borrow().sent);
+        assert_eq!(conn.borrow().sent.len(), 4, "4 unanswered at most: {:?}", conn.borrow().sent);
         conn.borrow_mut().inbox.push("t=refused\nreason=bad_seat".into());
         g.update(13.0, &Input::default());
         g.update(1.0 / 30.0, &Input::default());

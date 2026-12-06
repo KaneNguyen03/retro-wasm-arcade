@@ -459,7 +459,7 @@ impl TienLen {
             if let Some(reason) = tables::parse_refusal(&text) {
                 use proto::Refusal as R;
                 o.sent = None;
-                o.host_setup.refused(reason);
+                o.host_setup.refused(reason, tables::Fields::parse(&text).str("for"));
                 if reason != R::Already {
                     o.again_at = None;
                 }
@@ -1238,7 +1238,8 @@ impl TienLen {
             tr(S::TlErrSeatLost).to_string()
         } else if v.host {
             let ready = !v.private || v.players() >= 2;
-            self.button(l.start, tr(S::TlStart), Kind::Primary, ready);
+            let saving = o.host_setup.starting();
+            self.button(l.start, tr(if saving { S::Saving } else { S::TlStart }), Kind::Primary, ready && !saving);
             tr(if !ready { S::TlNeedTwo } else if v.private { S::TlSetupHint } else { S::TlShareHint }).to_string()
         } else if v.private {
             tr(S::TlWaitingHost).to_string()
@@ -2111,8 +2112,11 @@ mod tests {
         g.update(1.0 / 30.0, &Input { pointer: row, ..Input::default() });
         assert_eq!(conn.borrow().sent.len(), sent, "no toggle from a value the host no longer sees");
         tap(&mut g, row);
+        assert_eq!(g.online.as_ref().unwrap().host_setup.value(SetupKey::Rules, 23), 23 & !2, "a fresh tap toggles what is shown");
         frames(&mut g, 15);
-        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: 23 & !2 }.to_json(), "a fresh tap toggles what is shown");
+        assert!(conn.borrow().sent.is_empty(), "the table said busy: setup is held a moment");
+        frames(&mut g, 12 * 30);
+        assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Rules { rules: 23 & !2 }.to_json(), "then sent");
     }
 
     #[test]
@@ -2419,7 +2423,7 @@ mod tests {
         assert_eq!((table.0, table.1[1], table.1[3]), (100, 1, 0), "the table ends where the host's taps did");
         for (i, &f) in at.iter().enumerate() {
             let within = at[i..].iter().filter(|&&x| x < f + 10 * 30).count();
-            assert!(within <= 5, "{within} setup messages in 10 s from frame {f}: {at:?}");
+            assert!(within <= 7, "{within} setup messages in 10 s from frame {f}: {at:?}");
         }
     }
 

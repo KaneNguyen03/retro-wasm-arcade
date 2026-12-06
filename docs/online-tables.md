@@ -516,18 +516,27 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   taps on it.
 - **One message per control, with its latest value,** 0.4 s after the
   control's last tap (the rules, the points or chips, each seat), one at a
-  time per control (the next waits for the table to show the last), and at
-  most 5 setup messages in any 12 seconds, so even if the table refuses
-  every one the socket stays open; a value waiting longer goes when the
-  budget allows. Taps that come back to what the table shows send nothing.
+  time per control (the next waits for the table to show the last). Setup
+  alone stays under the socket's limits: at most 7 setup messages in any 12
+  seconds (12 of 10 s, less START, REMOVE, the auto-finish choice and two
+  keep-alive pings), at most 4 of them unanswered, and none for 12 seconds
+  after the table refuses one, so the table refuses at most 4 setup
+  messages in a window, one fewer than closes the socket. A normal setup (5
+  bots and the chips, or 3 seats, the points and the rules) fits, so it
+  reaches the table within a round trip or two of the last tap. A value
+  waiting longer goes when the budget allows. Taps that come back to what
+  the table shows send nothing.
 - **START** sends the values waiting at once (within the same budget), then
   goes when the table's state shows every one of them, so the hand is dealt
-  with what the host sees. A refusal, a value the table does not show within
-  3 seconds, a person taking a seat the host was setting up, or the link
-  going down drops it: the host presses START again.
-- **Refused** (`busy`, `not_now`, `bad_input`, `not_host`, `bad_seat`), or
+  with what the host sees; meanwhile it is greyed and says "Saving…". A
+  refusal, a value the table does not show within 3 seconds, a person
+  taking a seat the host was setting up, or the link going down drops it:
+  START lights again and the host presses it again.
+- **Refused** setup (`busy`, `not_now`, `bad_input`, `not_host`, `bad_seat`
+  for a `seat`, `practice` or `rules` message, by the refusal's `for`), or
   the link down: every waiting value is dropped and the table's show again;
-  nothing tapped while the page is reconnecting is sent later.
+  nothing tapped while the page is reconnecting is sent later. A refused
+  REMOVE, START or auto-finish choice leaves the setup alone.
 - **SETUP** on the results is sent once and greyed until the table's
   waiting room comes back, for 3 seconds at most (lost on the way); a
   refusal lights it again, and so does a dropped link once it is back
