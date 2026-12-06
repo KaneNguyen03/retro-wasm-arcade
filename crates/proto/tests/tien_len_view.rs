@@ -146,7 +146,6 @@ fn old_parse(text: &str) -> Option<TienLenView> {
     })
 }
 
-
 fn same_as_old(text: &str, at: &str) -> bool {
     let (new, old) = (TienLenView::from_fields(&Fields::parse(text)), old_parse(text));
     assert_eq!(new, old, "{at}: {text}");
@@ -186,6 +185,21 @@ fn every_frame_the_goldens_send_down_reads_as_the_old_parser_read_it() {
     assert!(states > 250 && views > states, "the goldens lost their frames");
 }
 
+const READ: [&str; 69] = [
+    "t", "table", "kind", "room", "code", "phase", "you", "waiting", "host", "autoFinish", "practice.points", "rules", "handRules", "startsIn",
+    "stake.on", "stake.unit", "stake.mine", "stake.reason", "seats.N.kind", "seats.N.name", "seats.N.connected", "seats.N.away", "seats.N.cards",
+    "seats.N.staked", "seats.N.host", "seats.N.next", "seats.N.ready", "seats.N.level", "hand.n", "hand.ply", "hand.turn", "hand.turnLeft",
+    "hand.turnTotal", "hand.trick.by", "hand.trick.cards", "hand.passed.N", "hand.finish.N", "hand.mustInclude", "hand.played", "hand.mine",
+    "hand.auto", "hand.seated", "hand.cong.N", "hand.stuck.N", "last.seat", "last.move", "last.chop", "last.round", "last.finished", "last.bot",
+    "last.auto", "result.units.N", "result.coins.N", "result.finish.N", "result.instant.seat", "result.aborted", "result.hands.N",
+    "result.outWith.N", "result.n", "result.plies", "result.breakdown.places.N", "result.breakdown.chops.N", "result.breakdown.leftovers.N",
+    "result.breakdown.cong.N", "result.breakdown.stuck.N", "result.breakdown.doubled", "tally.N.name", "tally.N.units", "tally.N.seat",
+];
+
+fn shape(key: &str) -> String {
+    key.split('.').map(|p| if p.bytes().all(|b| b.is_ascii_digit()) { "N" } else { p }).collect::<Vec<_>>().join(".")
+}
+
 const EXTRA_KEYS: [&str; 6] = ["game", "seats.4.kind", "hand.finish.3", "result.finish.3", "result.units.4", "tally.8.name"];
 
 const VALUES: [&str; 45] = [
@@ -200,10 +214,13 @@ fn one_key_dropped_or_changed_reads_as_the_old_parser_read_it() {
     let mut shapes = BTreeMap::new();
     for (_, t) in &states {
         for (k, _) in t.lines().filter_map(|l| l.split_once('=')) {
-            shapes.entry(k.split('.').map(|p| if p.bytes().all(|b| b.is_ascii_digit()) { "N" } else { p }).collect::<Vec<_>>().join(".")).or_insert(k);
+            shapes.entry(shape(k)).or_insert(k);
         }
     }
     let keys: Vec<&str> = shapes.into_values().chain(EXTRA_KEYS).collect();
+    let covered: BTreeSet<String> = keys.iter().map(|k| shape(k)).collect();
+    let lost: Vec<&str> = READ.into_iter().filter(|s| !covered.contains(*s)).collect();
+    assert!(lost.is_empty(), "keys the decoders read that the grid no longer changes: {lost:?}");
     let marks = ["result.coins.0=", "tally.0.name=", "result.breakdown.places.0="];
     let mut decodes = 0;
     for phase in ["waiting", "playing", "results"] {

@@ -3,16 +3,15 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 /// Who sits in a seat.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SeatKind {
-    #[default]
     Empty,
     Human,
     Bot,
 }
 
 /// A seat as a table's `state` message shows it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SeatView {
     pub kind: SeatKind,
     pub name: String,
