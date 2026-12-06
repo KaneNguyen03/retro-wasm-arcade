@@ -12,6 +12,8 @@
 // can be won depends on the deal, so "won" is left to the unit tests.
 "use strict";
 
+const { OPEN_FRAMES } = require("../lib/driver");
+
 function probe(st) {
   try {
     return st.probe ? JSON.parse(st.probe) : null;
@@ -129,7 +131,7 @@ async function extra({ d, viewport, check, shot, open }) {
 
   // 3. The player leads a pair of aces, its whole hand (auto-finish): the others are cóng, the
   // hand ends, every hand is shown with the settlement.
-  await open({ tlrig: 3 });
+  await open({ tlrig: 3, hold: OPEN_FRAMES });
   p = await ready((x) => x.phase === "over", 1500);
   await d.frames(20);
   p = probe(await d.state());

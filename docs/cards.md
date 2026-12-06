@@ -361,9 +361,10 @@ In the arcade nothing is wagered; the score is: 1st 300, 2nd 150, 3rd 60,
 4th 0, plus 20 for each round you win and 50 for each chop you make, all
 multiplied by the room's multiplier (see "Rooms" below). Once your place is
 known the bots play the hand to its end in view (FAST runs them five times
-quicker). The hand's last play stays on the pile, with its player's name,
-for about 1.4 s; then every hand left is shown face up at its seat with the
-settlement in units (places, chops, left-overs, cóng, về 3 bích) and the
+quicker); then every hand left is shown face up at its seat. The hand's
+last play stays on the pile, with its player's name, for about 1.4 s after
+it lands (with no play on the pile, at once); then the sheet comes up with
+the settlement in units (places, chops, left-overs, cóng, về 3 bích) and the
 session's totals for the room (reset when you sit in another room), and the
 run ends when you press CONTINUE; 1st is a win, any other place a loss. The
 offline table plays the options at their defaults (`Rules::PRACTICE`).
