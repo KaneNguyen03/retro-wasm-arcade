@@ -146,11 +146,13 @@ reviews:
       instructions: |
         What the client, the server and the page must agree on, defined once: shared constants, the points
         rule, the Vietnam day and week (src/time.rs), a table's close codes and refusals as enums (CloseCode, Refusal; the server still writes its
-        refusals as literals, a debt in docs/architecture.md), and every message the client sends to a table
-        (ClientMsg) with its one hand-written JSON writer. #![no_std], no dependencies
+        refusals as literals, a debt in docs/architecture.md), every message the client sends to a table
+        (ClientMsg) with its one hand-written JSON writer, and Fields, the one reader of the key=value lines the
+        page flattens a table's messages into (src/fields.rs). #![no_std], no dependencies
         (tools/architecture/check.js enforces both); no type parameters and no formatting in src/, since the
-        client's wasm size budget is tight. Every function of src/client_msg.rs is #[inline], so the String
-        code it uses is built once, in the client, not again inside proto (about 400 bytes of gzip).
+        client's wasm size budget is tight. Every function of src/client_msg.rs and src/fields.rs is #[inline], so
+        the String and Vec code they use is built once, in the client, not again inside proto (for client_msg.rs
+        about 400 bytes of gzip).
         examples/generate.rs, run by
         scripts/gen-proto.sh, writes server/src/gen/proto.ts, web/arcade_proto.js,
         server/test/fixtures/points.json and server/test/fixtures/time.json; the lint step fails when one is
@@ -159,7 +161,7 @@ reviews:
         day and week without the matching TypeScript text in examples/generate.rs; a constant here that only one
         side uses, unless a crate test ties it to a shared value (EXTRA_CHARS, PRACTICE_POKER); a change to
         a limit (points, chat, practice amounts, room codes) that the PR description does not state; a
-        function in src/client_msg.rs without #[inline].
+        function in src/client_msg.rs or src/fields.rs without #[inline].
 
     - path: "server/src/gen/**"
       instructions: |
