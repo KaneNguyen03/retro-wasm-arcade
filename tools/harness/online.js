@@ -815,6 +815,16 @@ async function runTable(browser, site, api, opts) {
     await a.d.point(pa.points_more[0], pa.points_more[1], 1);
     pb = await until(b, (x) => x.points === 20, 300);
     check("the host's + makes it 20 for everyone", pb.points === 20, String(pb.points));
+    const linked = () => a.page.evaluate(() => window.arcadeTables.status());
+    let dropped = false;
+    for (let i = 0; i < 13; i++) {
+      const at = i % 2 === 0 ? pa.points_less : pa.points_more;
+      await a.d.point(at[0], at[1], 1);
+      dropped = dropped || (await linked()) !== 3;
+    }
+    pb = await until(b, (x) => x.points === 10, 600);
+    dropped = dropped || (await linked()) !== 3;
+    check("13 quick taps on - and + reach the table as one change (10), and the host stays connected", pb.points === 10 && !dropped, `${pb.points}${dropped ? ", the host's socket dropped" : ""}`);
     // Rule options: về 3 bích and cóng are on by default; the host makes the
     // payout "nhất ăn tất" (winner takes all) in the RULES sheet; the friend
     // reads the same rules (and cannot change them).
