@@ -8,7 +8,7 @@ use crate::{
     i18n::{tr, S},
     kit::{self, Kind, Press},
     table,
-    tables::{self, Conn, Join, JsConn},
+    tables::{self, Conn, Join, JsConn, SetupKey},
 };
 use cards::{
     poker::{Move, SeatView, Table},
@@ -103,7 +103,7 @@ struct Net {
     marks: Vec<(bool, bool)>,
     /// The hand this player asked to play again after (button greyed).
     again_for: Option<u32>,
-    setup_for: Option<u32>,
+    host_setup: tables::HostSetup,
     status: String,
     chat: crate::chat::Chat,
 }
@@ -115,6 +115,12 @@ impl Net {
     /// The host's seat setup is shown: a private room, before a hand.
     fn setup(&self) -> bool {
         self.host && !self.code.is_empty() && self.phase == "waiting"
+    }
+    fn level(&self, seat: usize) -> i64 {
+        self.host_setup.value(SetupKey::Seat(seat as u8), self.levels.get(seat).map_or(-2, |&l| l.into()))
+    }
+    fn practice(&self) -> (u32, u32) {
+        chips_of(self.host_setup.value(SetupKey::Practice, chips_value((self.chips, self.blind))))
     }
     fn new() -> Self {
         Self {
@@ -136,7 +142,7 @@ impl Net {
             starts_in: 0.0,
             marks: Vec::new(),
             again_for: None,
-            setup_for: None,
+            host_setup: tables::HostSetup::default(),
             status: String::new(),
             chat: crate::chat::Chat::default(),
         }
@@ -718,10 +724,11 @@ impl Poker {
             let f = Fields::parse(&text);
             if f.str("t") == Some("refused") {
                 n.sent = None;
+                let reason = f.str("reason").unwrap_or("").into();
+                n.host_setup.refused(reason, f.str("for"));
                 // A tap that changes nothing (a second PLAY AGAIN) is not an error (Poker bug 12).
-                if !tables::harmless_refusal(f.str("reason").unwrap_or("").into()) {
+                if !tables::harmless_refusal(reason) {
                     n.status = tr(S::TlErrOther).into();
-                    n.setup_for = None;
                 }
                 continue;
             }
@@ -758,6 +765,16 @@ impl Poker {
                 .collect();
             n.chips = f.int("chips").unwrap_or(0).clamp(0, proto::POKER_MAX_CHIPS as i64) as u32;
             n.blind = f.int("blind").filter(|&b| b > 0).unwrap_or(20).min(proto::POKER_MAX_CHIPS as i64) as u32;
+            if n.setup() {
+                let practice = chips_value((n.chips, n.blind));
+                n.host_setup.shown(|k| match k {
+                    SetupKey::Seat(s) => n.levels.get(s as usize).filter(|&&l| l != -1).map(|&l| l.into()),
+                    SetupKey::Practice => Some(practice),
+                    SetupKey::Rules => None,
+                });
+            } else {
+                n.host_setup.clear();
+            }
             n.marks = (0..n.names.len()).map(|i| (f.flag(&format!("seats.{i}.host")), f.flag(&format!("seats.{i}.ready")))).collect();
             n.starts_in = f.num("startsIn").unwrap_or(0.0) as f32 / 1000.0;
             let left = f.num("hand.turnLeft").unwrap_or(0.0) as f32 / 1000.0;
@@ -818,6 +835,7 @@ impl Poker {
                 self.view = None;
             }
         }
+        n.host_setup.tick(dt, n.conn.as_mut());
     }
     /// The raise picker's targets: half the pot, the pot, everything.
     fn preset(&self, a: Action) -> Option<u32> {
@@ -916,7 +934,7 @@ impl Poker {
                 for local in 1..count {
                     let seat = (me + local) % count;
                     let [_, plus, lvl, off] = setup_row(p, sz, local);
-                    match n.levels[seat] {
+                    match n.level(seat) {
                         -2 => add(Action::SeatAdd(seat as u8), plus, tr(S::TlAddBot).into(), true),
                         l if l >= 0 => {
                             add(Action::SeatLevel(seat as u8), lvl, tables::level_name(l as u8).into(), true);
@@ -927,7 +945,7 @@ impl Poker {
                 }
                 // The practice chips and blind: - and + at the ends of the last row.
                 let [row, ..] = setup_row(p, sz, 6);
-                let now = (n.chips, n.blind);
+                let now = n.practice();
                 let first = tables::PRACTICE_POKER[0];
                 let last = tables::PRACTICE_POKER[tables::PRACTICE_POKER.len() - 1];
                 add(Action::ChipsLess, Rect::new(row.x, row.y, 60.0, 60.0), "-".into(), now > first);
@@ -950,15 +968,16 @@ impl Poker {
                     Rect::new(sz.x * 0.55, sz.y - 80.0, sz.x * 0.4, 66.0)
                 };
                 let asked = a == Action::Again && n.again_for == Some(n.n);
-                let label = if asked { tr(S::PkWaitOthers) } else { tr(s) };
+                let saving = a == Action::Start && n.host_setup.starting();
+                let label = if asked { tr(S::PkWaitOthers) } else if saving { tr(S::Saving) } else { tr(s) };
                 let r = if n.phase == "results" && n.host && !n.code.is_empty() && !seatless {
                     let w = r.w * 0.36;
-                    add(Action::Setup, Rect::new(r.x, r.y, w, r.h), tr(S::TlSetup).into(), n.setup_for != Some(n.n) && !n.conn.status().down());
+                    add(Action::Setup, Rect::new(r.x, r.y, w, r.h), tr(S::TlSetup).into(), n.host_setup.can_reopen() && !n.conn.status().down());
                     Rect::new(r.x + w + 8.0, r.y, r.w - w - 8.0, r.h)
                 } else {
                     r
                 };
-                add(a, r, label.into(), seatless || (n.phase == "results" && !asked) || (a == Action::Start && n.host && (n.code.is_empty() || n.players() >= 2)));
+                add(a, r, label.into(), seatless || (n.phase == "results" && !asked) || (a == Action::Start && n.host && !saving && (n.code.is_empty() || n.players() >= 2)));
                 return out;
             }
         }
@@ -1068,10 +1087,12 @@ impl Poker {
             Action::Again if self.net.is_none() => self.next_hand(),
             Action::Start | Action::Again => {
                 if let Some(n) = &mut self.net {
-                    if a == Action::Again {
+                    if a == Action::Start {
+                        n.host_setup.start(n.conn.as_mut());
+                    } else {
                         n.again_for = Some(n.n);
+                        n.conn.send(ClientMsg::Again);
                     }
-                    n.conn.send(if a == Action::Start { ClientMsg::Start } else { ClientMsg::Again });
                 }
             }
             Action::Share => {
@@ -1080,9 +1101,8 @@ impl Poker {
                 }
             }
             Action::Setup => {
-                if let Some(n) = self.net.as_mut().filter(|n| n.host && !n.code.is_empty() && n.phase == "results" && n.setup_for != Some(n.n) && !n.conn.status().down()) {
-                    n.setup_for = Some(n.n);
-                    n.conn.send(ClientMsg::Setup);
+                if let Some(n) = self.net.as_mut().filter(|n| n.host && !n.code.is_empty() && n.phase == "results") {
+                    n.host_setup.reopen(n.conn.as_mut());
                 }
             }
             Action::Fold | Action::Call if !self.ready() => {
@@ -1116,19 +1136,19 @@ impl Poker {
             }
             Action::SeatAdd(seat) | Action::SeatLevel(seat) | Action::SeatOff(seat) => {
                 if let Some(n) = &mut self.net {
-                    let now = n.levels.get(seat as usize).copied().unwrap_or(-2);
                     let level = match a {
                         Action::SeatAdd(_) => Some(1),
-                        Action::SeatLevel(_) => Some(tables::next_level(now.max(0) as u8, 1)),
+                        Action::SeatLevel(_) => Some(tables::next_level(n.level(seat as usize).max(0) as u8, 1)),
                         _ => None,
                     };
-                    n.conn.send(ClientMsg::Seat { seat, bot: level });
+                    let table = n.levels.get(seat as usize).map_or(-2, |&l| l.into());
+                    n.host_setup.tap(SetupKey::Seat(seat), table, level.map_or(-2, i64::from), ClientMsg::Seat { seat, bot: level });
                 }
             }
             Action::ChipsLess | Action::ChipsMore => {
                 if let Some(n) = &mut self.net {
-                    let (chips, blind) = tables::step(&tables::PRACTICE_POKER, (n.chips, n.blind), a == Action::ChipsMore);
-                    n.conn.send(ClientMsg::PracticeChips { chips, blind });
+                    let (chips, blind) = tables::step(&tables::PRACTICE_POKER, n.practice(), a == Action::ChipsMore);
+                    n.host_setup.tap(SetupKey::Practice, chips_value((n.chips, n.blind)), chips_value((chips, blind)), ClientMsg::PracticeChips { chips, blind });
                 }
             }
         }
@@ -1145,7 +1165,16 @@ fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
 }
 /// "1000 chips · blinds 10/20": the table's practice amounts.
 fn practice_line(n: &Net) -> String {
-    format!("{} {} · {} {}/{}", n.chips, tr(S::PkStartChips), tr(S::PkBlinds), n.blind / 2, n.blind)
+    let (chips, blind) = n.practice();
+    format!("{chips} {} · {} {}/{blind}", tr(S::PkStartChips), tr(S::PkBlinds), blind / 2)
+}
+
+fn chips_value((chips, blind): (u32, u32)) -> i64 {
+    i64::from(chips) << 32 | i64::from(blind)
+}
+
+fn chips_of(value: i64) -> (u32, u32) {
+    ((value >> 32) as u32, value as u32)
 }
 
 /// A row of the host's seat setup (the waiting room of a private room):
@@ -1837,7 +1866,7 @@ impl Poker {
     fn press_context(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        let online = self.net.as_ref().map(|n| (n.n, n.ply, &n.names, &n.levels));
+        let online = self.net.as_ref().map(|n| (n.n, n.ply, &n.names, (0..n.levels.len()).map(|s| n.level(s)).collect::<Vec<_>>(), n.practice()));
         (self.screen as u8, self.portrait, self.hand_no, online, self.ready(), self.view.as_ref().map(|v| (v.turn, v.over))).hash(&mut h);
         h.finish()
     }
@@ -2764,10 +2793,14 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
             g.click(Action::SeatLevel(5));
             g.click(Action::SeatOff(5));
             g.click(Action::ChipsMore);
+            for _ in 0..15 {
+                g.update(1.0 / 30.0, &Input::default());
+            }
             assert_eq!(conn.borrow_mut().sent.pop().unwrap(), "{\"t\":\"practice\",\"chips\":2000,\"blind\":20}");
             assert_eq!(
                 conn.borrow().sent,
-                ["{\"t\":\"seat\",\"seat\":1,\"bot\":1}", "{\"t\":\"seat\",\"seat\":2,\"bot\":1}", "{\"t\":\"seat\",\"seat\":5,\"bot\":0}", "{\"t\":\"seat\",\"seat\":5,\"bot\":-1}"]
+                ["{\"t\":\"seat\",\"seat\":1,\"bot\":1}", "{\"t\":\"seat\",\"seat\":2,\"bot\":1}", "{\"t\":\"seat\",\"seat\":5,\"bot\":-1}"],
+                "seat 5's level then X: one message"
             );
             // Alone: START is off. Not the host: no seat buttons.
             conn.borrow_mut().inbox.push(six(["human", "empty", "empty", "empty", "empty", "empty"], true));
@@ -2778,6 +2811,159 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
             assert!(!g.buttons().iter().any(|x| matches!(x.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_) | Action::ChipsLess | Action::ChipsMore)));
         }
     }
+    fn host_table(phase: &str, chips: u32, blind: u32, levels: [i64; 6]) -> String {
+        let mut s = format!("t=state\ngame=poker\nphase={phase}\nyou=0\ncode=ABCDEFGH\nhost=true\nchips={chips}\nblind={blind}\n");
+        for (i, l) in levels.iter().enumerate() {
+            let kind = match l {
+                -2 => "empty",
+                -1 => "human",
+                _ => "bot",
+            };
+            s += &format!("seats.{i}.kind={kind}\nseats.{i}.name=\nseats.{i}.level={}\n", l.max(&0));
+        }
+        s
+    }
+
+    fn online_host(first: String) -> (Poker, std::rc::Rc<std::cell::RefCell<crate::tables::fake::FakeConn>>) {
+        let conn = std::rc::Rc::new(std::cell::RefCell::new(crate::tables::fake::FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(false);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        conn.borrow_mut().inbox.push(first);
+        g.update(1.0 / 30.0, &Input::default());
+        (g, conn)
+    }
+
+    #[test]
+    fn thirteen_setup_clicks_in_nine_seconds_stay_within_the_tables_limit_and_end_where_clicked() {
+        let mut table = (1000u32, 20u32, [-1i64, -2, 0, 1, -1, 1]);
+        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, table.2));
+        let clicks = [Action::ChipsMore, Action::ChipsMore, Action::ChipsLess, Action::ChipsMore, Action::ChipsMore]
+            .into_iter()
+            .chain([Action::SeatAdd(1), Action::SeatLevel(1), Action::SeatLevel(1), Action::SeatLevel(1)])
+            .chain([Action::SeatLevel(5), Action::SeatOff(5), Action::SeatAdd(5), Action::SeatLevel(5)])
+            .collect::<Vec<_>>();
+        assert_eq!(clicks.len(), 13);
+        let (mut read, mut at) = (0, Vec::new());
+        for frame in 0..30 * 30 {
+            if frame % 20 == 0 && frame / 20 < clicks.len() {
+                g.click(clicks[frame / 20]);
+            }
+            g.update(1.0 / 30.0, &Input::default());
+            let new: Vec<String> = conn.borrow().sent[read..].to_vec();
+            read += new.len();
+            for m in new {
+                if let Some((c, b)) = m.strip_prefix("{\"t\":\"practice\",\"chips\":").and_then(|r| r.strip_suffix('}')).and_then(|r| r.split_once(",\"blind\":")) {
+                    (table.0, table.1) = (c.parse().unwrap(), b.parse().unwrap());
+                } else if let Some((s, b)) = m.strip_prefix("{\"t\":\"seat\",\"seat\":").and_then(|r| r.strip_suffix('}')).and_then(|r| r.split_once(",\"bot\":")) {
+                    table.2[s.parse::<usize>().unwrap()] = match b.parse::<i64>().unwrap() {
+                        -1 => -2,
+                        l => l,
+                    };
+                } else {
+                    continue;
+                }
+                at.push(frame);
+                conn.borrow_mut().inbox.push(host_table("waiting", table.0, table.1, table.2));
+            }
+        }
+        assert_eq!((table.0, table.1, table.2[1], table.2[5]), (10000, 100, 0, 0), "the table ends where the host's clicks did");
+        for (i, &f) in at.iter().enumerate() {
+            let within = at[i..].iter().filter(|&&x| x < f + 10 * 30).count();
+            assert!(within <= 7, "{within} setup messages in 10 s from frame {f}: {at:?}");
+        }
+    }
+
+    #[test]
+    fn a_double_tap_on_the_chips_steps_twice() {
+        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, -2, -2, -2, -2]));
+        g.click(Action::ChipsMore);
+        g.update(1.0 / 30.0, &Input::default());
+        g.click(Action::ChipsMore);
+        for _ in 0..30 {
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        let sent: Vec<String> = conn.borrow().sent.iter().filter(|m| m.contains("practice")).cloned().collect();
+        assert_eq!(sent, ["{\"t\":\"practice\",\"chips\":5000,\"blind\":50}"], "1000, 2000, then 5000");
+    }
+
+    #[test]
+    fn a_normal_setup_starts_within_a_second_and_start_says_it_is_saving() {
+        let mut table = (1000u32, 20u32, [-1i64, -2, -2, -2, -2, -2]);
+        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, table.2));
+        let start = |g: &Poker| g.buttons().into_iter().find(|b| b.action == Action::Start).expect("START");
+        let (mut read, mut pressed, mut started) = (0, None, None);
+        for frame in 0..15 * 30 {
+            match frame {
+                f if f % 15 == 0 && f / 15 < 5 => g.click(Action::SeatAdd(f as u8 / 15 + 1)),
+                75 => g.click(Action::ChipsMore),
+                81 => {
+                    g.click(Action::Start);
+                    pressed = Some(frame);
+                    let b = start(&g);
+                    assert!(!b.enabled && b.label == tr(S::Saving), "START waits for the chips, and says so: {}", b.label);
+                }
+                _ => {}
+            }
+            g.update(1.0 / 30.0, &Input::default());
+            let new: Vec<String> = conn.borrow().sent[read..].to_vec();
+            read += new.len();
+            for m in new {
+                if m == "{\"t\":\"start\"}" {
+                    started.get_or_insert(frame);
+                } else if let Some((c, b)) = m.strip_prefix("{\"t\":\"practice\",\"chips\":").and_then(|r| r.strip_suffix('}')).and_then(|r| r.split_once(",\"blind\":")) {
+                    (table.0, table.1) = (c.parse().unwrap(), b.parse().unwrap());
+                    conn.borrow_mut().inbox.push(host_table("waiting", table.0, table.1, table.2));
+                } else if let Some((s, _)) = m.strip_prefix("{\"t\":\"seat\",\"seat\":").and_then(|r| r.split_once(',')) {
+                    table.2[s.parse::<usize>().unwrap()] = 1;
+                    conn.borrow_mut().inbox.push(host_table("waiting", table.0, table.1, table.2));
+                }
+            }
+        }
+        let (pressed, started) = (pressed.unwrap(), started.expect("START went"));
+        assert!(started - pressed <= 30, "START {} frames after the press", started - pressed);
+        assert_eq!((table.0, table.2), (2000, [-1, 1, 1, 1, 1, 1]), "dealt with the setup the host sees");
+    }
+
+    #[test]
+    fn a_waiting_start_is_dropped_by_a_refusal_read_in_the_same_frame() {
+        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, 0, 0, 0, 0]));
+        for seat in 1..6 {
+            g.click(Action::SeatLevel(seat));
+        }
+        g.click(Action::ChipsMore);
+        g.click(Action::Start);
+        assert_eq!(conn.borrow().sent.len(), 4, "4 unanswered at most: {:?}", conn.borrow().sent);
+        conn.borrow_mut().inbox.push("t=refused\nreason=bad_seat".into());
+        g.update(13.0, &Input::default());
+        g.update(1.0 / 30.0, &Input::default());
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("start") && !m.contains("practice")), "{:?}", conn.borrow().sent);
+    }
+
+    #[test]
+    fn setup_lights_again_after_the_link_drops_on_the_results() {
+        let results = host_table("results", 1000, 20, [-1, 0, -2, -2, -2, -2]);
+        let (mut g, conn) = online_host(results.clone());
+        let setups = |c: &std::rc::Rc<std::cell::RefCell<crate::tables::fake::FakeConn>>| c.borrow().sent.iter().filter(|m| m.contains("setup")).count();
+        let lit = |g: &Poker| g.buttons().iter().any(|b| b.action == Action::Setup && b.enabled);
+        assert!(lit(&g));
+        g.click(Action::Setup);
+        g.click(Action::Setup);
+        assert_eq!(setups(&conn), 1);
+        assert!(!lit(&g), "greyed while it is on its way");
+        conn.borrow_mut().status = Some(tables::Status::Reconnecting);
+        g.update(1.0 / 30.0, &Input::default());
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        conn.borrow_mut().inbox.push(results);
+        g.update(1.0 / 30.0, &Input::default());
+        assert!(lit(&g), "back into the same results");
+        g.click(Action::Setup);
+        assert_eq!(setups(&conn), 2);
+    }
+
     #[test]
     fn a_seatless_player_sits_down_and_a_waiting_one_sees_from_that_seat() {
         use crate::tables::fake::FakeConn;
