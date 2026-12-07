@@ -280,6 +280,11 @@ impl Lobby {
         }
     }
 
+    /// Shows `s` for a moment over the lobby.
+    pub fn toast(&mut self, s: S) {
+        self.toast = Some((s, 0.0));
+    }
+
     pub fn sheet_open(&self) -> bool {
         self.sheet.is_some_and(|a| a >= 0.0)
     }
@@ -332,7 +337,7 @@ impl Lobby {
         if let Some((_, age)) = &mut self.toast {
             *age += cx.dt;
         }
-        if self.toast.is_some_and(|(_, a)| a > 2.4) {
+        if self.toast.is_some_and(|(_, a)| a > crate::kit::TOAST) {
             self.toast = None;
         }
         let changes = crate::device::nickname_changes();
@@ -432,11 +437,7 @@ impl Lobby {
         // Settings, then the points pill, from the right.
         let gear = Rect::new(right - 44.0, y - 22.0, 44.0, 44.0);
         harness::target("settings", gear, cx.ui.scale);
-        let held = taps.held(gear);
-        if held || taps.over(gear) {
-            art::rrect(gear, 14.0, if held { p.s2 } else { p.s1 });
-        }
-        ui::draw_icon(Icon::Gear, gear.center() + vec2(0.0, if held { 1.0 } else { 0.0 }), 20.0, p.text_mid, 0.0);
+        kit::icon_button(gear, Icon::Gear, taps.held(gear));
         if taps.tapped(gear) || (taps.enabled && self.sheet.is_none() && is_key_pressed(KeyCode::Comma)) {
             self.open_settings();
         }
@@ -514,16 +515,8 @@ impl Lobby {
 
     fn draw_toast(&self, cx: &Ctx, shell: &Shell) {
         let Some((s, age)) = self.toast else { return };
-        let p = theme::CHROME;
-        let k = ease_out((age / 0.25).min(1.0)) * ((2.4 - age) / 0.3).clamp(0.0, 1.0);
-        let msg = tr(s);
-        let size = 16.0;
-        let w = (text_width(msg, size) + 36.0).min(shell.content.w - 24.0);
-        let y = if shell.rail { cx.h - cx.inset.bottom - 70.0 } else { shell.nav.y - 62.0 } + (1.0 - k) * 16.0;
-        let r = Rect::new(shell.content.center().x - w / 2.0, y, w, 46.0);
-        kit::surface(r, 23.0, alpha(p.s2, k), alpha(p.line, k));
-        let size = ui::fit(msg, size, w - 24.0);
-        text_center(msg, r.center().x, r.y + 29.0, size, alpha(p.text_hi, k));
+        let y = if shell.rail { cx.h - cx.inset.bottom - 24.0 } else { shell.nav.y - 16.0 };
+        crate::kit::toast(shell.content.center().x, y, shell.content.w - 24.0, tr(s), age);
     }
 
     // --- Games -------------------------------------------------------------
@@ -573,11 +566,9 @@ impl Lobby {
         kit::surface(f, 16.0, if taps.held(f) && !held_play { p.s2 } else { p.s1 }, p.line);
         draw_preview(game.as_ref(), cx.ui, screen, area, preview_t(fi));
         let chip = tr(S::Featured);
-        let chip_r = Rect::new(screen.x + 8.0, screen.y + 8.0, text_width(chip, ty::CAPTION) + 16.0, 21.0);
-        art::rrect(chip_r, 10.5, alpha(p.bg, 0.8));
-        text_center(chip, chip_r.center().x, chip_r.y + 15.0, ty::CAPTION, p.text_hi);
+        let chip_r = kit::chip(screen.x + 8.0 + text_width(chip, ty::LABEL) + 24.0, screen.y + 22.0, chip, p.text_hi);
         if is_new(game.added(), today) {
-            kit::tag(chip_r.right() + 6.0, chip_r.y, tr(S::New));
+            kit::tag(chip_r.right() + 6.0, chip_r.center().y - 10.5, tr(S::New));
         }
         if !cx.touch {
             key_number(screen, fi + 1);

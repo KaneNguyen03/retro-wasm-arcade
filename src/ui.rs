@@ -473,6 +473,8 @@ pub enum Icon {
     Cards,
     /// A card table seen from above.
     Table,
+    /// Three dots in a row: more.
+    More,
 }
 
 /// Draws `icon` centred on `c`, about `s` units across.
@@ -586,6 +588,11 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color, clock: f32) {
             f.ellipse(0.0, 0.0, 0.95, 0.62, color);
             f.ellipse(0.0, 0.0, 0.95 - lw * 1.6, 0.62 - lw * 1.6, mix(pal::INK, color, 0.2));
             f.ellipse(0.0, 0.0, 0.5, 0.28, alpha(color, 0.45));
+        }
+        Icon::More => {
+            for x in [-0.7, 0.0, 0.7] {
+                f.disc(x, 0.0, 0.22, color);
+            }
         }
     }
 }

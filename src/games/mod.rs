@@ -150,6 +150,31 @@ pub trait ArcadeGame {
     /// way must not act once play resumes.
     fn interrupted(&mut self) {}
 
+    /// The hub keeps calling `update`, with no input, while its pause sheet
+    /// is up: an online table goes on being read.
+    fn live_while_paused(&self) -> bool {
+        false
+    }
+
+    /// Leaving now gives up a hand in play (a bot plays it on): the hub asks
+    /// first.
+    fn leave_asks(&self) -> bool {
+        false
+    }
+
+    /// The game's name as players write it, marks and all, for a card
+    /// table's app bar.
+    fn name(&self) -> &'static str {
+        self.title()
+    }
+
+    /// A card table's app bar: writes where the table is, under the name,
+    /// in the current language; returns the hand in play (0: none) and the
+    /// session's result once a hand has ended, for its chip.
+    fn bar_line(&self, _out: &mut String) -> (u32, Option<i32>) {
+        (0, None)
+    }
+
     /// Test hook: named rectangles, in field units, that the browser check
     /// finds as `window.arcade.targets` (the hub maps them to the page).
     /// Names are unique and every rectangle lies inside the field.

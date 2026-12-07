@@ -124,7 +124,7 @@ impl Net {
     }
     fn new() -> Self {
         Self {
-            conn: Box::new(JsConn),
+            conn: Box::new(JsConn::new()),
             phase: None,
             you: None,
             waiting: None,
@@ -881,7 +881,7 @@ impl Poker {
         };
         if self.screen == Screen::Rooms {
             let e = self.picker();
-            let online = JsConn.available();
+            let online = tables::available();
             add(Action::Create, e.create, tr(S::LbCreate).into(), online);
             add(Action::Code, e.code, tr(S::LbCode).into(), online);
             add(Action::Easy, e.tiles()[0], tr(S::LbPkPractice).into(), true);
@@ -1651,7 +1651,11 @@ impl ArcadeGame for Poker {
         self.size()
     }
     fn reset(&mut self) {
-        if let Some(n) = self.net.as_mut().filter(|_| self.asked.is_none()) {
+        let ours = self.asked.is_none() && self.net.as_ref().is_some_and(|n| n.conn.current());
+        if ours && self.net.as_ref().is_some_and(|n| n.conn.status().active()) {
+            return;
+        }
+        if let Some(n) = self.net.as_mut().filter(|_| ours) {
             n.conn.leave();
         }
         let p = self.portrait;
@@ -1683,7 +1687,9 @@ impl ArcadeGame for Poker {
         if self.screen != Screen::Table {
             return self.draw_entry();
         }
-        table::felt(if self.portrait { FELT_PORT } else { FELT_LAND }, self.portrait, deck::pal());
+        let felt = if self.portrait { FELT_PORT } else { FELT_LAND };
+        let felt = if self.net.is_some() { felt } else { Rect::new(felt.x, 8.0, felt.w, felt.bottom() - 8.0) };
+        table::felt(felt, self.portrait, deck::pal());
         self.draw_table(sz);
         if let Some(n) = &self.net {
             let status = match n.conn.status() {
@@ -1739,17 +1745,7 @@ impl ArcadeGame for Poker {
     fn status(&self) -> Status {
         self.status
     }
-    fn hud_stats(&self, out: &mut Vec<Stat>) {
-        if self.net.is_none() && self.hand_no > 0 {
-            out.push(Stat::Count(S::PkHandNo, self.hand_no));
-        } else {
-            out.push(Stat::Time { secs: self.clock, down: false });
-        }
-        // The same pot as on the table: after the hand, what was in it.
-        if let Some(v) = &self.view {
-            out.push(Stat::Count(S::PkPot, if v.over { v.contributed.iter().sum() } else { v.pot }));
-        }
-    }
+    fn hud_stats(&self, _out: &mut Vec<Stat>) {}
     fn end_reason(&self, out: &mut String) {
         if self.status != Status::Running {
             out.push_str(tr(if self.status == Status::Won {
@@ -1775,11 +1771,42 @@ impl ArcadeGame for Poker {
         self.taps.cancel();
     }
 
+    fn live_while_paused(&self) -> bool {
+        self.net.is_some()
+    }
+
+    fn leave_asks(&self) -> bool {
+        self.net.as_ref().is_some_and(|n| n.phase == Some(Phase::Playing) && n.you.is_some())
+    }
+
+    fn name(&self) -> &'static str {
+        "Poker"
+    }
+
+    fn bar_line(&self, out: &mut String) -> (u32, Option<i32>) {
+        if self.screen != Screen::Table {
+            return (0, None);
+        }
+        let Some(n) = &self.net else {
+            out.push_str(tr(S::LbPkPractice));
+            let over = self.table.as_ref().is_some_and(|t| t.is_over());
+            return (self.hand_no, (self.settled() && (over || self.hand_no > 1)).then(|| self.stacks[0] as i32 - STACK as i32));
+        };
+        if n.code.is_empty() {
+            out.push_str(tr(S::LbQuick));
+        } else {
+            out.push_str(tr(S::BarRoom));
+            out.push(' ');
+            out.push_str(&n.code);
+        }
+        (n.n, None)
+    }
+
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
         let p = self.picker();
         match self.screen {
             Screen::Rooms => {
-                let online = JsConn.available();
+                let online = tables::available();
                 p.register(out, if online { &["practice", "quick"] } else { &["practice"] }, online);
             }
             Screen::Online => out.push(("back", p.tiles()[0])),
@@ -2001,7 +2028,7 @@ impl Poker {
 
     fn draw_entry(&self) {
         let (p, pal) = (self.picker(), lobby::pal());
-        let online = JsConn.available();
+        let online = tables::available();
         p.header(pal, "Poker", tr(S::LbPkLine));
         if self.screen == Screen::Rooms {
             p.friends(pal, online, &self.taps);
@@ -2333,6 +2360,71 @@ mod tests {
     }
 
     #[test]
+    fn the_app_bar_says_practice_and_the_hand_and_the_chips_won_once_it_is_settled() {
+        let mut g = Poker::new();
+        let mut line = String::new();
+        assert_eq!((g.name(), g.bar_line(&mut line), line.as_str()), ("Poker", (0, None), ""), "the picker: the name alone");
+        assert!(!g.live_while_paused() && !g.leave_asks());
+        g.start(3, Level::Easy);
+        assert_eq!(g.bar_line(&mut line), (1, None), "hand 1, none ended yet");
+        assert_eq!(line, tr(S::LbPkPractice));
+        for _ in 0..40000 {
+            if g.table.as_ref().is_some_and(|t| t.is_over()) && g.settled() {
+                break;
+            }
+            if g.ready() {
+                g.click(Action::Call);
+            }
+            g.update(0.1, &Input::default());
+        }
+        assert_eq!(g.bar_line(&mut String::new()), (1, Some(g.stacks[0] as i32 - STACK as i32)));
+        assert!(!g.live_while_paused(), "offline, still paused by the hub");
+    }
+
+    #[test]
+    fn a_connected_table_is_read_under_the_hubs_sheet_and_kept_across_the_lobby() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.screen = Screen::Online;
+        assert!(g.live_while_paused(), "an online table is never frozen by the hub's sheet");
+        assert!(!g.leave_asks(), "no hand yet");
+        conn.borrow_mut().inbox.push(
+            "t=state\ngame=poker\nphase=playing\nyou=1\ncode=ABCDEFGH\n\
+seats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=human\nseats.1.name=Minh\n\
+hand.n=3\nhand.ply=0\nhand.turn=0\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n\
+hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown.0=0\nhand.shown.1=0"
+                .into(),
+        );
+        g.interrupted();
+        g.update(1.0 / 30.0, &Input::default());
+        assert!(conn.borrow().inbox.is_empty(), "the socket is read");
+        assert!(g.leave_asks(), "seated at a hand in play");
+        let mut line = String::new();
+        assert_eq!(g.bar_line(&mut line), (3, None));
+        assert_eq!(line, format!("{} ABCDEFGH", tr(S::BarRoom)));
+        g.reset();
+        assert!(g.net.is_some() && !conn.borrow().left, "a connected table is kept");
+        assert_eq!(g.screen, Screen::Table);
+        conn.borrow_mut().taken = true;
+        g.reset();
+        assert!(g.net.is_none() && g.screen == Screen::Rooms && !conn.borrow().left, "another game took the page's socket: forgotten, never left");
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        conn.borrow_mut().taken = false;
+        conn.borrow_mut().status = Some(tables::Status::Failed);
+        g.reset();
+        assert!(g.net.is_none() && g.screen == Screen::Rooms, "a lost one is not kept");
+    }
+
+    #[test]
     fn hands_finish_and_score_with_both_endings() {
         let mut won = false;
         let mut lost = false;
@@ -2462,16 +2554,23 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
         let mut net = Net::new();
         net.conn = Box::new(conn.clone());
         g.net = Some(net);
-        let state = "t=state\ngame=poker\nphase=playing\nyou=1\nwaiting=2\nhost=true\ncode=ABCDEFGH\nstartsIn=4500\nchips=2000\nblind=50\n\
+        let state = "t=state\ngame=poker\nphase=playing\nyou=0\nwaiting=2\nhost=true\ncode=ABCDEFGH\nstartsIn=4500\nchips=2000\nblind=50\n\
 seats.0.kind=bot\nseats.0.name=VOLT\nseats.0.level=2\nseats.0.ready=true\nseats.1.kind=human\nseats.1.name=Lan\nseats.1.host=true\nseats.2.kind=empty\n\
-hand.n=7\nhand.ply=3\nhand.turn=1\nhand.turnLeft=12000\nhand.turnTotal=15000\nhand.button=2\nhand.street=1\nhand.mine=3\nhand.board=28\n\
+hand.n=7\nhand.ply=3\nhand.turn=1\nhand.turnLeft=12000\nhand.turnTotal=15000\nhand.button=2\nhand.street=3\nhand.mine=3\nhand.board=28\n\
 hand.pot=150\nhand.toCall=40\nhand.minRaise=80\nhand.maxRaise=1900\nhand.canRaise=true\nhand.stacks.0=1000\nhand.stacks.1=1100\nhand.stacks.2=1200\n\
 hand.bets.0=10\nhand.bets.1=20\nhand.bets.2=30\nhand.contributed.0=11\nhand.contributed.1=21\nhand.contributed.2=31\nhand.folded.0=true\n\
 hand.shown.0=64\nhand.shown.2=128";
+        let table_phase = |g: &Poker| {
+            let mut probe = String::new();
+            g.probe(&mut probe);
+            probe.split("\"tablePhase\":\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("none").to_string()
+        };
+        assert_eq!(table_phase(&g), "");
         conn.borrow_mut().inbox.push(state.into());
         g.update(0.0, &Input::default());
+        assert_eq!(table_phase(&g), "playing");
         let n = g.net.as_ref().unwrap();
-        assert_eq!((n.phase, n.you, n.waiting, n.host, n.code.as_str()), (Some(Phase::Playing), Some(1), Some(2), true, "ABCDEFGH"));
+        assert_eq!((n.phase, n.you, n.waiting, n.host, n.code.as_str()), (Some(Phase::Playing), Some(0), Some(2), true, "ABCDEFGH"));
         assert_eq!((n.chips, n.blind, n.n, n.ply, n.starts_in, n.turn_left, n.turn_total), (2000, 50, 7, 3, 4.5, 12.0, 15.0));
         assert_eq!(n.names, vec!["VOLT".to_string(), "Lan".into(), tr(S::TlEmptySeat).to_string()]);
         assert_eq!((n.levels.clone(), n.marks.clone()), (vec![1, -1, -2], vec![(false, true), (true, false), (false, false)]));
@@ -2479,10 +2578,14 @@ hand.shown.0=64\nhand.shown.2=128";
         assert_eq!((v.mine, v.board, v.shown.clone()), (CardSet(3), CardSet(28), vec![CardSet(64), CardSet::EMPTY, CardSet(128)]));
         assert_eq!((v.stacks.clone(), v.bets.clone(), v.contributed.clone()), (vec![1000, 1100, 1200], vec![10, 20, 30], vec![11, 21, 31]));
         assert_eq!(v.folded, vec![true, false, false]);
-        assert_eq!((v.turn, v.button, v.street, v.pot, v.to_call, v.min_raise, v.max_raise, v.can_raise, v.over), (1, 2, 1, 150, 40, 80, 1900, true, false));
-        conn.borrow_mut().inbox.push(state.replace("phase=playing", "phase=results"));
+        assert_eq!((v.turn, v.button, v.street, v.pot, v.to_call, v.min_raise, v.max_raise, v.can_raise, v.over), (1, 2, 3, 150, 40, 80, 1900, true, false));
+        conn.borrow_mut().inbox.push(state.replace("phase=playing", "phase=results").replace("hand.canRaise=true", "hand.canRaise=false"));
         g.update(0.0, &Input::default());
-        assert_eq!((g.net.as_ref().unwrap().phase, g.view.as_ref().unwrap().over), (Some(Phase::Results), true));
+        let v = g.view.as_ref().unwrap();
+        assert_eq!((g.net.as_ref().unwrap().phase, v.over, v.can_raise, table_phase(&g)), (Some(Phase::Results), true, false, "results".to_string()));
+        conn.borrow_mut().inbox.push(state.replace("phase=playing", "phase=closed"));
+        g.update(0.0, &Input::default());
+        assert_eq!((g.net.as_ref().unwrap().phase, table_phase(&g)), (Some(Phase::Closed), "closed".to_string()));
     }
 
     #[test]

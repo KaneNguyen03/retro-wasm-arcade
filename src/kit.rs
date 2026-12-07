@@ -8,6 +8,7 @@ use crate::art::{self, ease_out};
 use crate::common::view_scale;
 use crate::table_ui::{self, width};
 use crate::theme::ty;
+use crate::ui::{self, Icon, Taps};
 use macroquad::prelude::*;
 
 const SINK: f32 = 0.08;
@@ -226,9 +227,142 @@ pub fn pick(s: &str, room: f32, floor: f32, measure: impl Fn(&str, f32) -> f32) 
     std::iter::once(first).chain(forms).reduce(|fit, next| if measure(fit, floor) <= room + 0.5 { fit } else { next }).unwrap_or(first)
 }
 
+/// A 44-unit icon button `r`: the icon on the background, on an s2 disc
+/// while `held`.
+pub fn icon_button(r: Rect, icon: Icon, held: bool) {
+    let p = crate::cards_art::pal();
+    if held {
+        art::disc(r.center(), 18.0, p.s2);
+    }
+    ui::draw_icon(icon, r.center(), 20.0, p.text_hi, 0.0);
+}
+
+/// A 28-tall pill of `text` in `ink`, its right edge at `right`, centred on
+/// `cy`. Returns where it is.
+pub fn chip(right: f32, cy: f32, text: &str, ink: Color) -> Rect {
+    let w = width(text, ty::LABEL) + 24.0;
+    let r = Rect::new(right - w, cy - 14.0, w, 28.0);
+    art::rrect(r, 14.0, crate::cards_art::pal().s2);
+    table_ui::put(text, r.center().x, cy + 5.0, ty::LABEL, ink);
+    r
+}
+
+/// A bottom sheet over the whole window: at most 480 wide and, while its
+/// rows can stay 44 tall, 85% of the window high; a `head` over rows of 44
+/// to 56, the whole width. It does not move as it opens (only its scrim
+/// fades in), so a row is always where it is drawn.
+pub struct Sheet {
+    pub panel: Rect,
+    head: f32,
+    row_h: f32,
+}
+
+impl Sheet {
+    /// A sheet of `rows` rows under `head` for a `w` x `h` window whose
+    /// bottom `bottom` is the safe area's.
+    pub fn new(w: f32, h: f32, bottom: f32, head: f32, rows: usize) -> Sheet {
+        let row_h = ((h * 0.85 - bottom - head - 8.0) / rows.max(1) as f32).clamp(44.0, 56.0);
+        let ph = head + rows as f32 * row_h + 8.0 + bottom;
+        let pw = w.min(480.0);
+        Sheet { panel: Rect::new((w - pw) / 2.0, h - ph, pw, ph), head, row_h }
+    }
+
+    /// Row `i`.
+    pub fn row(&self, i: usize) -> Rect {
+        Rect::new(self.panel.x, self.panel.y + self.head + i as f32 * self.row_h, self.panel.w, self.row_h)
+    }
+
+    /// The scrim over the `w` x `h` window, `rise` of the way in (0 to 1),
+    /// then the sheet.
+    pub fn draw(&self, w: f32, h: f32, rise: f32) {
+        let p = crate::cards_art::pal();
+        art::rect(0.0, 0.0, w, h, Color { a: p.scrim.a * rise, ..p.scrim });
+        let r = self.panel;
+        for (dy, grow, a) in [(-2.0, 4.0, 0.18), (-6.0, 10.0, 0.08)] {
+            art::rrect(Rect::new(r.x - grow, r.y + dy - grow, r.w + 2.0 * grow, r.h + 24.0 + grow), 24.0 + grow, Color { a: a * rise, ..BLACK });
+        }
+        art::rrect(Rect::new(r.x, r.y, r.w, r.h + 24.0), 24.0, p.s1);
+    }
+
+    /// A press that started and ended off the sheet: it closes.
+    pub fn outside(&self, taps: &Taps) -> bool {
+        taps.enabled && taps.released && !taps.dragged && taps.start.is_some_and(|s| !self.panel.contains(s)) && !self.panel.contains(taps.pos)
+    }
+}
+
+/// A sheet's row `r`: an icon and a label in `ink`; s2 while `held`.
+pub fn row(r: Rect, icon: Icon, text: &str, ink: Color, held: bool) {
+    if held {
+        art::rect(r.x, r.y, r.w, r.h, crate::cards_art::pal().s2);
+    }
+    ui::draw_icon(icon, vec2(r.x + 30.0, r.center().y), 20.0, ink, 0.0);
+    label(text, r.x + 56.0, r.center().y + 6.0, ty::BODY, r.w - 136.0, FLOOR, ink, 0.0);
+}
+
+/// An on/off switch at the right end of the row `r`.
+pub fn switch(r: Rect, on: bool) {
+    let p = crate::cards_art::pal();
+    let t = Rect::new(r.right() - 64.0, r.center().y - 12.0, 44.0, 24.0);
+    art::rrect(t, 12.0, if on { p.accent } else { p.s3 });
+    art::disc(vec2(if on { t.right() - 12.0 } else { t.x + 12.0 }, t.center().y), 9.0, p.text_hi);
+}
+
+/// Seconds a toast stays up.
+pub const TOAST: f32 = 2.4;
+
+/// How much of a toast shows `age` seconds after it came: in over a
+/// quarter second, out over the last 0.3.
+pub fn toast_fade(age: f32) -> f32 {
+    ease_out((age / 0.25).min(1.0)) * ((TOAST - age) / 0.3).clamp(0.0, 1.0)
+}
+
+/// A short message on an s2 plate, centred on `x` with its bottom at `y`, at
+/// most `room` wide, `age` seconds after it came.
+pub fn toast(x: f32, y: f32, room: f32, msg: &str, age: f32) {
+    let k = toast_fade(age);
+    if k <= 0.0 {
+        return;
+    }
+    let p = crate::cards_art::pal();
+    let w = (width(msg, ty::LABEL) + 32.0).min(room);
+    let r = Rect::new(x - w / 2.0, y - 44.0 + (1.0 - k) * 12.0, w, 44.0);
+    art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h), 22.0, Color { a: 0.25 * k, ..BLACK });
+    art::rrect(r, 22.0, Color { a: k, ..p.s2 });
+    label(msg, r.center().x, r.center().y + 5.0, ty::LABEL, r.w - 24.0, ty::CAPTION, Color { a: k, ..p.text_hi }, 0.5);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sheet_fits_every_window_and_its_rows_stay_targets() {
+        for (w, h) in [(320.0, 568.0), (360.0, 640.0), (390.0, 844.0), (412.0, 915.0), (844.0, 390.0), (740.0, 300.0), (1100.0, 700.0), (1440.0, 900.0)] {
+            for bottom in [0.0, 21.0, 34.0] {
+                for (head, rows) in [(36.0, 4), (0.0, 4), (84.0, 1)] {
+                    let s = Sheet::new(w, h, bottom, head, rows);
+                    let p = s.panel;
+                    assert!(p.x >= 0.0 && p.right() <= w + 0.01 && p.w <= 480.0 && p.w >= w.min(480.0) - 0.01, "{w}x{h}: {p:?}");
+                    assert!((p.bottom() - h).abs() < 0.01 && p.y >= h * 0.15 - 0.01, "{w}x{h}: {p:?} is not a bottom sheet in reach");
+                    for i in 0..rows {
+                        let r = s.row(i);
+                        assert!((44.0..=56.0).contains(&r.h) && r.w >= 200.0, "{w}x{h}: row {i} {r:?}");
+                        assert!(r.y >= p.y + head - 0.01 && r.bottom() <= h - bottom + 0.01, "{w}x{h}: row {i} {r:?} out of {p:?}");
+                        assert!(i == 0 || r.y >= s.row(i - 1).bottom() - 0.01);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_toast_fades_in_stays_and_fades_out() {
+        assert_eq!(toast_fade(0.0), 0.0);
+        assert!((toast_fade(1.0) - 1.0).abs() < 1e-6);
+        let late = toast_fade(TOAST - 0.15);
+        assert!(late > 0.0 && late < 1.0);
+        assert_eq!(toast_fade(TOAST), 0.0);
+    }
 
     #[test]
     fn a_button_fires_when_let_go_over_it() {

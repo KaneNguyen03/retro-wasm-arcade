@@ -264,6 +264,20 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   `LOSS_DELAY`, `WIN_DELAY` and `PANEL_GRACE` are unchanged. Behind the
   card the HUD's restart and pause are dimmed and off. The touch pad is
   sized in CSS pixels (`hud::Pad::place`) and keeps clear of the safe area.
+- **At a card table** (`Chrome::Table`, `hud::Layout::bar`): an app bar
+  instead of the HUD, 52 px tall (44 on an upright phone under 720 px, 40
+  on a phone on its side), with the field right under it: back, the game's
+  name (`ArcadeGame::name`) and a line under it (the room or room code and
+  the hand, `ArcadeGame::bar_line`), the session's result as a chip once a
+  hand has ended, and ⋯. No score, best, stats, timer, restart or pause.
+  ⋯, P and Back open the ⋯ sheet (back to the table, sound, music, leave);
+  over an online table it says the table does not stop, and the table is
+  still read under it (`ArcadeGame::live_while_paused`). R does nothing.
+  The back button, Esc and the sheet's leave row leave, but a hand in play
+  online asks first in a leave sheet (`ArcadeGame::leave_asks`). A second
+  Back (with a sheet up) leaves at once, without asking. Leaving an online
+  table keeps the seat, and the lobby says so in a toast. Sheets are `kit::Sheet`: a full-window scrim, a bottom sheet at
+  most 480 wide, rows of 44 to 56.
 - **Back** (browser button, Android's back gesture): `web/arcade_device.js`
   keeps history entries of its own on top (`device::guard_back(depth)`,
   every frame): two in a run, pushed right after the tap that started it,

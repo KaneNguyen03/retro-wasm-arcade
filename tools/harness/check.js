@@ -739,6 +739,11 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const table = shown.chrome === "table";
       if (table) {
         check("the table's status line is shown", Boolean(panel), "no status target from the game's targets()");
+        const { menu, pause, restart } = shown.targets;
+        check("a card table has its app bar: back and ⋯, no restart", menu && pause && !restart, Object.keys(shown.targets).join(", "));
+        if (menu && field && viewport.name.startsWith("phone")) {
+          check("the table starts right under the app bar", field.y - (menu.y + menu.h) <= 12, JSON.stringify({ menu, field }));
+        }
       } else if (viewport.name.startsWith("phone")) {
         check("the status panel is shown", Boolean(panel), "no status target: the status is only in the HUD line");
       } else if (!panel) {
