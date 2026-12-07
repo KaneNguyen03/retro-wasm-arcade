@@ -18,9 +18,12 @@ pub const ADVANCE: f32 = 1.1;
 /// How far above the baseline the cell's centre sits, in text sizes.
 pub const LIFT: f32 = 0.3;
 
-/// A character that has a drawing.
+/// A drawing: a chat emoji's or a sticker's.
 #[derive(Clone, Copy, Debug)]
-pub struct Glyph(u8);
+pub struct Glyph {
+    turn: f32,
+    parts: &'static [Part],
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Paint {
@@ -161,6 +164,58 @@ const FIRE: Part = &[
     Blob(0.0, 5.0, 2.4, DROP, Head),
 ];
 
+const LIDDED: Part = &[
+    Half(-4.5, -2.0, 2.2, 1.8, false, Ink),
+    Half(4.5, -2.0, 2.2, 1.8, false, Ink),
+    Pill(-7.0, -2.0, -2.0, -2.0, 2.0, Ink),
+    Pill(2.0, -2.0, 7.0, -2.0, 2.0, Ink),
+];
+const SHUT: Part = &[Arc(-4.5, -3.5, 2.4, 0.1, 0.9, 2.0, Ink), Arc(4.5, -3.5, 2.4, 0.1, 0.9, 2.0, Ink)];
+const RAISED: Part = &[Pill(2.5, -6.5, 6.0, -7.5, 2.0, Ink)];
+const SMIRK: Part = &[Pill(-3.5, 4.5, 1.0, 4.5, 2.0, Ink), Arc(1.0, 0.5, 4.0, 0.1, 0.5, 2.0, Ink)];
+const KISS: Part = &[Oval(1.0, 5.0, 2.6, 2.3, Ink), Oval(1.0, 5.0, 1.6, 1.3, Pink)];
+const TEETH: Part = &[
+    Rrect(-5.5, 2.5, 11.0, 6.0, 2.0, Ink),
+    Rrect(-4.5, 3.5, 9.0, 4.0, 1.0, White),
+    Pill(0.0, 3.5, 0.0, 7.5, 2.0, Ink),
+    Pill(-4.5, 5.5, 4.5, 5.5, 2.0, Ink),
+];
+const BANG: Part = &[
+    Pill(9.5, -9.5, 9.5, -5.5, 4.5, Ink),
+    Disc(9.5, -1.5, 2.3, Ink),
+    Pill(9.5, -9.5, 9.5, -5.5, 2.5, Red),
+    Disc(9.5, -1.5, 1.3, Red),
+];
+const ZED: Part = &[
+    Pill(5.0, -9.5, 9.5, -9.5, 4.0, Ink),
+    Pill(9.5, -9.5, 5.0, -5.5, 4.0, Ink),
+    Pill(5.0, -5.5, 9.5, -5.5, 4.0, Ink),
+    Pill(5.0, -9.5, 9.5, -9.5, 2.0, Blue),
+    Pill(9.5, -9.5, 5.0, -5.5, 2.0, Blue),
+    Pill(5.0, -5.5, 9.5, -5.5, 2.0, Blue),
+];
+const LOVE: Part = &[Heart(8.5, -8.5, 3.0, Ink), Heart(8.5, -8.5, 2.0, Red)];
+const HAT: Part = &[
+    Tri([(1.0, -8.5), (8.5, -1.0), (10.0, -10.0)], Ink),
+    Tri([(2.5, -8.0), (8.0, -2.5), (9.5, -9.5)], Flame),
+    Pill(5.5, -8.5, 8.5, -5.5, 2.0, Ink),
+    Disc(9.5, -9.5, 2.3, Ink),
+    Disc(9.5, -9.5, 1.3, Pink),
+];
+
+const STICKERS: &[&[Part]] = &[
+    &[FACE, SQUINT, LAUGH, JOY_TEARS],
+    &[FACE, LIDDED, RAISED, SMIRK],
+    &[FACE, DOWN, WORRIED, WAIL, STREAMS],
+    &[FACE, WIDE, O, BANG],
+    &[FACE, SHUT, O, ZED],
+    &[HOT_FACE, DOT, ANGRY, TEETH],
+    &[FACE, SHADES, SMIRK],
+    &[FACE, SHUT, BLUSH, KISS, LOVE],
+    &[FACE, HAT, DOT, LAUGH],
+    &[FACE, WINK, TONGUE],
+];
+
 const GLYPHS: &[(char, f32, &[Part])] = &[
     ('\u{1F642}', 0.0, &[FACE, DOT, SMILE]),
     ('\u{1F60A}', 0.0, &[FACE, SMILE_EYES, BLUSH, SMILE]),
@@ -211,14 +266,18 @@ pub fn glyph(c: char) -> Option<Glyph> {
     if c.is_ascii() {
         return None;
     }
-    GLYPHS.iter().position(|g| g.0 == c).map(|i| Glyph(i as u8))
+    GLYPHS.iter().find(|g| g.0 == c).map(|&(_, turn, parts)| Glyph { turn, parts })
+}
+
+/// The drawing of sticker `id`, if it is one of the ten faces.
+pub fn sticker(id: u8) -> Option<Glyph> {
+    STICKERS.get(id as usize).map(|&parts| Glyph { turn: 0.0, parts })
 }
 
 /// Draws `g` in a cell `side` across centred at `centre`, at alpha `a`.
 pub fn draw(g: Glyph, centre: Vec2, side: f32, a: f32) {
-    let (_, turn, parts) = GLYPHS[g.0 as usize];
-    let f = Frame::new(centre, turn, side / 24.0);
-    for s in parts.iter().copied().flatten() {
+    let f = Frame::new(centre, g.turn, side / 24.0);
+    for s in g.parts.iter().copied().flatten() {
         paint(&f, s, a);
     }
 }
@@ -272,6 +331,12 @@ mod tests {
         g.2.iter().copied().flatten().copied().collect()
     }
 
+    fn drawings() -> Vec<(String, f32, Vec<Shape>, bool)> {
+        let chat = GLYPHS.iter().enumerate().map(|(i, g)| (g.0.to_string(), g.1, shapes(g), i < 25 || i == 29));
+        let stickers = STICKERS.iter().enumerate().map(|(i, parts)| (format!("sticker {i}"), 0.0, parts.iter().copied().flatten().copied().collect(), true));
+        chat.chain(stickers).collect()
+    }
+
     fn outline(s: &Shape) -> Vec<Vec2> {
         let round = |x: f32, y: f32, rx: f32, ry: f32, from: f32, to: f32| {
             (0..=32).map(move |i| {
@@ -300,8 +365,8 @@ mod tests {
     fn every_chat_emoji_has_its_own_drawing() {
         assert_eq!(GLYPHS.len(), 42);
         assert!(GLYPHS.iter().map(|g| g.0).eq(proto::CHAT_EMOJI.chars()));
-        for c in proto::CHAT_EMOJI.chars() {
-            assert_eq!(glyph(c).map(|g| GLYPHS[g.0 as usize].0), Some(c));
+        for e in GLYPHS {
+            assert!(glyph(e.0).is_some_and(|g| g.turn == e.1 && g.parts.iter().copied().flatten().eq(e.2.iter().copied().flatten())), "{}", e.0);
         }
         for (i, a) in GLYPHS.iter().enumerate() {
             for b in &GLYPHS[..i] {
@@ -319,29 +384,41 @@ mod tests {
     }
 
     #[test]
+    fn every_sticker_face_has_its_own_drawing() {
+        assert_eq!(STICKERS.len(), 10);
+        for id in 0..proto::STICKERS as u8 {
+            assert_eq!(sticker(id).is_some(), id < 10, "sticker {id}");
+        }
+        let all = drawings();
+        for (i, a) in all.iter().enumerate().skip(GLYPHS.len()) {
+            for b in &all[GLYPHS.len()..i] {
+                assert!(a.2 != b.2, "{} is drawn as {}", a.0, b.0);
+            }
+        }
+    }
+
+    #[test]
     fn every_drawing_keeps_the_style() {
-        for g in GLYPHS {
-            let all = shapes(g);
-            assert!(all.len() <= 14, "{} has {} shapes", g.0, all.len());
-            let turn = Vec2::from_angle(g.1);
+        for (name, turn, all, face) in drawings() {
+            assert!(all.len() <= 14, "{name} has {} shapes", all.len());
+            let turn = Vec2::from_angle(turn);
             for s in &all {
                 for p in outline(s) {
                     let q = turn.rotate(p);
-                    assert!(q.x.abs() <= 12.001 && q.y.abs() <= 12.001, "{} {s:?} reaches {q}", g.0);
+                    assert!(q.x.abs() <= 12.001 && q.y.abs() <= 12.001, "{name} {s:?} reaches {q}");
                 }
                 match *s {
-                    Arc(.., w, _) | Pill(.., w, _) => assert!(w >= 2.0, "{} {s:?}", g.0),
-                    Disc(_, _, r, _) => assert!(r >= 1.3, "{} {s:?}", g.0),
-                    Oval(_, _, rx, ry, _) => assert!(rx.min(ry) >= 1.3, "{} {s:?}", g.0),
+                    Arc(.., w, _) | Pill(.., w, _) => assert!(w >= 2.0, "{name} {s:?}"),
+                    Disc(_, _, r, _) => assert!(r >= 1.3, "{name} {s:?}"),
+                    Oval(_, _, rx, ry, _) => assert!(rx.min(ry) >= 1.3, "{name} {s:?}"),
                     _ => {}
                 }
             }
-        }
-        for (i, g) in GLYPHS.iter().enumerate().filter(|(i, _)| *i < 25 || *i == 29) {
-            let head = &shapes(g)[..2];
-            for (s, (side, ink)) in head.iter().zip([(21.0, true), (19.0, false)]) {
-                let Rrect(_, _, w, h, r, p) = *s else { panic!("glyph {} starts with {s:?}", i + 1) };
-                assert!(w == side && h == side && r <= 0.4 * side && (p == Ink) == ink, "glyph {}: {s:?}", i + 1);
+            if face {
+                for (s, (side, ink)) in all[..2].iter().zip([(21.0, true), (19.0, false)]) {
+                    let Rrect(_, _, w, h, r, p) = *s else { panic!("{name} starts with {s:?}") };
+                    assert!(w == side && h == side && r <= 0.4 * side && (p == Ink) == ink, "{name}: {s:?}");
+                }
             }
         }
     }

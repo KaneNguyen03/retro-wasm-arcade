@@ -170,4 +170,6 @@ pub mod emoji {
     pub const WHITE: Color = CLASSIC_GREEN.text_hi;
     /// Fire and a streamer.
     pub const FLAME: Color = CLASSIC_GREEN.amber;
+    /// Reaction and sticker phrase bubbles: the Classic card face.
+    pub const CREAM: Color = CLASSIC_GREEN.face;
 }
