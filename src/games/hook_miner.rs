@@ -509,7 +509,7 @@ impl ArcadeGame for HookMiner {
     }
 
     fn title(&self) -> &'static str {
-        "HOOK MINER"
+        "Hook Miner"
     }
 
     fn accent(&self) -> Color {
@@ -520,9 +520,6 @@ impl ArcadeGame for HookMiner {
         ["SPACE or CLICK: fire hook", "Hit the goal by time-up"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["TAP: fire the hook", "Hit the goal by time-up"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer

@@ -2,7 +2,7 @@
 // wasm. server/test/fixtures/poker-parity.json holds 80 whole hands of 2 to 6
 // seats (some sitting out) played natively by the crate's bots (written by
 // `cargo run -p cards-wasm --example parity`; `cargo test` fails when it is
-// stale). Each is replayed here through src/tables/cards.wasm: the same deal,
+// stale). Each is replayed here through src/cards.wasm: the same deal,
 // the same verdict on a random move before every move, the same bot choice,
 // the same seat view after every move, the same end.
 import { describe, expect, it } from "vitest";

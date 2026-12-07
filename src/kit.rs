@@ -1,5 +1,6 @@
-//! The card rooms' controls (Bàn Êm), drawn one way at every card table and
-//! entry screen: a button style and the press that drives it. A button
+//! The calm controls (Bàn Êm), drawn one way at every card table, entry
+//! screen and in the hub: a button style and the press that drives it, a
+//! flat surface for tiles and rows, and a small accent tag. A button
 //! fires when the finger or mouse is let go over the button it went down
 //! on; while held, its face sinks and shrinks a little, and springs back.
 
@@ -154,6 +155,23 @@ pub fn button(r: Rect, text: &str, kind: Kind, enabled: bool, depth: f32, k: f32
 /// The smallest a button's label may be fitted to, in dp: 0.85 of the
 /// label's size, never under 12.
 pub const FLOOR: f32 = 0.85 * ty::BODY;
+
+/// A flat surface (a tile, a card, a row): `fill` inside a 1 dp `edge`.
+pub fn surface(r: Rect, radius: f32, fill: Color, edge: Color) {
+    art::rrect(r, radius, edge);
+    art::rrect(Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0), (radius - 1.0).max(0.0), fill);
+}
+
+/// A small accent pill such as New, its top-left at `x`, `y` (in dp).
+/// Returns its width.
+pub fn tag(x: f32, y: f32, text: &str) -> f32 {
+    let p = crate::cards_art::pal();
+    let size = ty::CAPTION;
+    let (w, h) = (width(text, size) + 16.0, 21.0);
+    art::rrect(Rect::new(x, y, w, h), h / 2.0, p.accent);
+    table_ui::put(text, x + w / 2.0, y + h / 2.0 + size * 0.36, size, p.accent_ink);
+    w
+}
 
 /// A ring round the button `r` (`k` drawing units to the dp): an action
 /// chosen ahead, waiting for its turn. Drawn before the button.

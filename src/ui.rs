@@ -3,8 +3,9 @@
 //! safe-area insets, taps with pressed states, scrolling, and the drawn
 //! widgets and icons. Everything is drawn with `art` primitives; no images.
 
-use crate::art::{self, ease_out, hash, hex, mix, tint, Frame};
+use crate::art::{self, ease_out, mix, tint, Frame};
 use crate::common::*;
+use crate::theme;
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
@@ -38,7 +39,6 @@ pub mod ink {
     pub const LINE: Color = hex(0x2c2650);
     pub const SOFT: Color = hex(0xb4b2d8);
     pub const GOLD: Color = hex(0xffc93c);
-    pub const TEAL: Color = hex(0x2de2c8);
 }
 
 /// The hub's view of the window: one unit per CSS pixel, scaled up on large
@@ -227,54 +227,10 @@ impl Scroll {
 // Backdrop
 // ---------------------------------------------------------------------------
 
-/// The lobby's night: a deep sky, a far skyline with lit windows, a neon
-/// floor grid and a few slow glows. `motion` 0 holds it still.
-pub fn backdrop(w: f32, h: f32, clock: f32, motion: f32) {
-    let t = clock * motion;
-    art::vgrad(0.0, 0.0, w, h * 0.62, ink::NIGHT, ink::DUSK);
-    art::vgrad(0.0, h * 0.62, w, h * 0.38 + 1.0, ink::DUSK, hex(0x0a0718));
-    for (i, color) in [pal::MAGENTA, pal::CYAN, pal::PURPLE].into_iter().enumerate() {
-        let x = w * (0.2 + 0.32 * i as f32) + (t * 0.15 + i as f32 * 2.0).sin() * w * 0.06;
-        let y = h * (0.25 + 0.22 * i as f32) + (t * 0.11 + i as f32).cos() * h * 0.05;
-        art::glow(vec2(x, y), w.max(h) * 0.42, alpha(color, 0.09));
-    }
-    // Skyline: blocks of varying height along the horizon, a few windows lit.
-    let horizon = h * 0.62;
-    let mut x = -10.0;
-    let mut i = 0u32;
-    while x < w {
-        let bw = 28.0 + hash(i * 3 + 1) * 46.0;
-        let bh = 40.0 + hash(i * 3 + 2) * h * 0.2;
-        art::rect(x, horizon - bh, bw - 3.0, bh, hex(0x0d0a24));
-        let mut wy = horizon - bh + 8.0;
-        let mut j = 0u32;
-        while wy < horizon - 6.0 {
-            for k in 0..((bw - 10.0) / 9.0) as u32 {
-                let seed = i * 97 + j * 13 + k;
-                if hash(seed) > 0.72 {
-                    let on = 0.25 + 0.2 * ((t * 0.7 + hash(seed + 5) * 9.0).sin() * 0.5 + 0.5);
-                    let c = if hash(seed + 3) > 0.5 { pal::YELLOW } else { pal::CYAN };
-                    art::rect(x + 5.0 + k as f32 * 9.0, wy, 4.0, 3.0, alpha(c, on * 0.5));
-                }
-            }
-            wy += 9.0;
-            j += 1;
-        }
-        x += bw;
-        i += 1;
-    }
-    // Floor grid.
-    let drift = (t * 0.2).fract();
-    for n in 0..10 {
-        let u = (n as f32 + drift) / 10.0;
-        let y = horizon + (h - horizon) * u * u;
-        art::rect(0.0, y, w, 1.0 + u, alpha(pal::MAGENTA, 0.04 + 0.12 * u));
-    }
-    for n in -8..=8 {
-        let near = w / 2.0 + n as f32 * w * 0.14;
-        art::seg(vec2(w / 2.0 + n as f32 * w * 0.025, horizon), vec2(near, h), 1.2, alpha(pal::PURPLE, 0.12));
-    }
-    art::rect(0.0, horizon - 1.0, w, 2.0, alpha(pal::MAGENTA, 0.3));
+/// The lobby's background: one deep indigo, a soft light behind the header.
+pub fn backdrop(w: f32, h: f32) {
+    art::rect(0.0, 0.0, w, h, theme::BG);
+    art::glow(vec2(w / 2.0, 0.0), (w * 0.8).clamp(320.0, 720.0), theme::HEADER_GLOW);
 }
 
 // ---------------------------------------------------------------------------
@@ -437,6 +393,29 @@ pub fn coin(c: Vec2, r: f32) {
     art::disc(c + vec2(-r * 0.3, -r * 0.35), r * 0.22, alpha(pal::WHITE, 0.6));
 }
 
+/// A person's buddy hue: one name always gets the same one.
+pub fn buddy_hue(name: &str) -> Color {
+    let h = name.bytes().fold(2_166_136_261u32, |h, b| (h ^ b as u32).wrapping_mul(16_777_619));
+    theme::BUDDY_HUES[(h >> 29) as usize % theme::BUDDY_HUES.len()]
+}
+
+/// A person's buddy, about `r` round: a small robot head in the hue of
+/// `name`, with a visor and two eyes that blink now and then with `clock`
+/// (0 holds them open).
+pub fn buddy(c: Vec2, r: f32, name: &str, clock: f32) {
+    let hue = buddy_hue(name);
+    let f = Frame::new(c + vec2(0.0, r * 0.12), 0.0, r / 20.0);
+    f.seg(0.0, -14.0, 0.0, -19.0, 1.8, shade(hue, 0.7));
+    f.disc(0.0, -20.0, 2.6, hue);
+    f.rrect(-17.0, -14.0, 34.0, 29.0, 11.0, hue);
+    f.rrect(-13.0, -8.0, 26.0, 15.0, 7.0, theme::BG);
+    let open = if (clock * 0.25).fract() > 0.97 { 0.2 } else { 1.0 };
+    for x in [-5.5, 5.5] {
+        f.ellipse(x, -0.5, 2.6, 3.4 * open, tint(hue, 0.4));
+    }
+    f.rrect(-4.0, 10.0, 8.0, 2.0, 1.0, shade(hue, 0.6));
+}
+
 /// Colour of a points tier's badge.
 pub fn tier_color(index: usize) -> Color {
     [pal::CYAN, pal::GREEN, pal::MAGENTA, ink::GOLD, pal::PURPLE][index.min(4)]
@@ -477,7 +456,6 @@ pub fn badge(c: Vec2, r: f32, tier: usize, clock: f32) {
 pub enum Icon {
     Games,
     Ranking,
-    Shop,
     Profile,
     Gear,
     Back,
@@ -490,7 +468,6 @@ pub enum Icon {
     Motion,
     Globe,
     Pencil,
-    Lock,
     Close,
     /// Two playing cards, fanned.
     Cards,
@@ -523,13 +500,6 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color, clock: f32) {
             f.rect(-0.1, 0.25, 0.2, 0.35, color);
             f.rrect(-0.45, 0.6, 0.9, 0.24, 0.08, color);
             f.star(0.0, -0.1, 0.22, 0.1, 5, -TAU / 4.0, mix(pal::INK, color, 0.2));
-        }
-        Icon::Shop => {
-            // A shopping bag with a handle.
-            f.arc(0.0, -0.4, 0.34, lw, TAU * 0.5, TAU, color);
-            f.quad((-0.72, -0.4), (0.72, -0.4), (0.82, 0.85), (-0.82, 0.85), color);
-            f.disc(-0.34, -0.15, 0.08, mix(pal::INK, color, 0.2));
-            f.disc(0.34, -0.15, 0.08, mix(pal::INK, color, 0.2));
         }
         Icon::Profile => {
             f.disc(0.0, -0.38, 0.38, color);
@@ -602,13 +572,6 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color, clock: f32) {
             g.tri((-0.2, 0.5), (0.2, 0.5), (0.0, 0.92), color);
             g.rect(-0.2, -0.85, 0.4, 0.22, mix(pal::INK, color, 0.4));
         }
-        Icon::Lock => {
-            f.arc(0.0, -0.2, 0.42, lw * 1.3, TAU * 0.5, TAU, color);
-            f.rect(-0.42, -0.22, lw * 1.3, 0.2, color);
-            f.rect(0.42 - lw * 1.3, -0.22, lw * 1.3, 0.2, color);
-            f.rrect(-0.68, -0.05, 1.36, 0.95, 0.15, color);
-            f.disc(0.0, 0.35, 0.12, mix(pal::INK, color, 0.2));
-        }
         Icon::Close => {
             art::capsule(f.p(-0.6, -0.6), f.p(0.6, 0.6), line * 1.2, color);
             art::capsule(f.p(-0.6, 0.6), f.p(0.6, -0.6), line * 1.2, color);
@@ -656,6 +619,14 @@ mod tests {
             t.update(p, down, pressed, released, 0.0, true);
         }
         t
+    }
+
+    #[test]
+    fn a_name_keeps_its_buddy_hue_and_names_spread_over_the_hues() {
+        assert_eq!(buddy_hue("Lan"), buddy_hue("Lan"));
+        let names = ["", "Lan", "Minh", "Kane", "An", "Bảo", "Player", "Thu", "Vy", "Hà", "Quân", "Tú"];
+        let hues: std::collections::HashSet<_> = names.iter().map(|n| crate::theme::BUDDY_HUES.iter().position(|&h| h == buddy_hue(n)).expect("one of the buddy hues")).collect();
+        assert!(hues.len() >= 5, "{} hues for {} names", hues.len(), names.len());
     }
 
     #[test]

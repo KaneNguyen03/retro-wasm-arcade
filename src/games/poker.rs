@@ -1677,7 +1677,7 @@ impl ArcadeGame for Poker {
         "poker"
     }
     fn title(&self) -> &'static str {
-        "POKER"
+        "Poker"
     }
     fn accent(&self) -> Color {
         TEAL
@@ -1687,9 +1687,6 @@ impl ArcadeGame for Poker {
             "CLICK an action to play Hold'em",
             "Your two cards + five shared",
         ]
-    }
-    fn touch_hint(&self) -> [&'static str; 2] {
-        self.controls_hint()
     }
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
@@ -1805,6 +1802,10 @@ impl ArcadeGame for Poker {
     }
     fn chrome(&self) -> Chrome {
         Chrome::Table
+    }
+
+    fn added(&self) -> u32 {
+        super::day(2026, 11, 28)
     }
 
     fn glow(&self) -> bool {

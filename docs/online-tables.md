@@ -79,7 +79,8 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
   through `crates/cards-wasm` (a C-like interface: deal, check, apply, bot
   move, state as JSON; card sets as 52-bit masks in doubles). No rule is
   written in TypeScript. `scripts/build-rules-wasm.sh` builds
-  `server/src/tables/cards.wasm` (about 93 KB, git-ignored); Wrangler bundles it.
+  `server/src/cards.wasm` (about 170 KB, git-ignored), which `server/src/core.ts`
+  loads; Wrangler bundles it.
 - **The table keeps:** seats, the hand's secret 64-bit seed (from
   `crypto.getRandomValues`), its starter and the moves so far. After an
   eviction it rebuilds the hand in the wasm module by dealing from the seed
@@ -1367,7 +1368,7 @@ or right after Jenkins deploys the site); until then the Online room answers
 
 ```sh
 scripts/deploy-api.sh
-#   builds server/src/tables/cards.wasm (scripts/build-rules-wasm.sh),
+#   builds server/src/cards.wasm (scripts/build-rules-wasm.sh),
 #   applies migrations/0003_tables.sql and 0004_table_limits.sql to the
 #   production D1 (--remote),
 #   and deploys the Worker, which creates the CardTable and TableLobby

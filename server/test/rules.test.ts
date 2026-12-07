@@ -2,7 +2,7 @@
 // must play exactly like the crate run natively. server/test/fixtures/
 // parity.json holds 96 whole hands, over a spread of the host's rule options, played natively by the crate's bots (made
 // by `cargo run -p cards-wasm --example parity`; `cargo test` fails when it
-// is stale); each is replayed here through src/tables/cards.wasm: the same
+// is stale); each is replayed here through src/cards.wasm: the same
 // deal, the same verdict on a random play before every move, the same bot
 // choice, the same outcome, the same state after every move, the same end
 // and settlement.
