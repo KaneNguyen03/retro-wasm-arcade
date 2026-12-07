@@ -394,8 +394,8 @@ strings! {
     ChatMute => "MUTE", "TẮT TIẾNG";
     ChatUnmute => "UNMUTE", "BẬT TIẾNG";
     FunTitle => "Stickers", "Nhãn dán";
-    FunTurnOff => "Stickers off", "Tắt nhãn dán";
-    FunTurnOn => "Stickers on", "Bật nhãn dán";
+    FunTurnOff => "Turn stickers off", "Tắt nhãn dán";
+    FunTurnOn => "Turn stickers on", "Bật nhãn dán";
     FunIsOff => "Stickers are off here", "Nhãn dán đang tắt";
     FunThrowAt => "throw something!", "ném gì đó!";
     FunLost => "lost again...", "thua rồi...";

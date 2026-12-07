@@ -1814,6 +1814,9 @@ impl ArcadeGame for Poker {
 
     fn interrupted(&mut self) {
         self.taps.cancel();
+        if let Some(n) = self.net.as_mut() {
+            n.chat.interrupted();
+        }
     }
 
     fn live_while_paused(&self) -> bool {

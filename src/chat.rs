@@ -140,6 +140,7 @@ const SHEET_GAP: f32 = 8.0;
 const SHEET_MAX_W: f32 = 908.0;
 const TILE_TALL: f32 = 66.0;
 const TILE_WIDE: f32 = 72.0;
+const TOGGLE_SPAN: f32 = 3.25;
 
 pub fn sheet_lay(size: Vec2, portrait: bool) -> SheetLay {
     let (w, h, cols) = if portrait { (size.x, TILE_TALL, [4, 2, 5, 2]) } else { ((size.x - 2.0 * SHEET_PAD).min(SHEET_MAX_W), TILE_WIDE, [4, 4, 10, 4]) };
@@ -159,7 +160,7 @@ pub fn sheet_lay(size: Vec2, portrait: bool) -> SheetLay {
     SheetLay {
         panel: Rect::new(x, top, w, ph),
         close,
-        toggle: Rect::new(close.x - SHEET_GAP - 3.0 * h, close.y, 3.0 * h, h),
+        toggle: Rect::new(close.x - SHEET_GAP - TOGGLE_SPAN * h, close.y, TOGGLE_SPAN * h, h),
         reacts: std::array::from_fn(at),
         cells: std::array::from_fn(|i| at(crate::tables::REACTIONS + i)),
     }
@@ -205,6 +206,7 @@ pub struct Chat {
     pub menu: Option<u8>,
     /// Stickers and throwables (src/fun.rs).
     pub fun: Fun,
+    press: kit::Press,
     clock: f32,
     chat_times: Vec<f32>,
     fun_times: Vec<f32>,
@@ -418,6 +420,14 @@ impl Chat {
         }
     }
 
+    /// The hub's pause sheet is up: the sticker and seat sheets close and a
+    /// press under way is dropped.
+    pub fn interrupted(&mut self) {
+        self.fun.sheet = false;
+        self.menu = None;
+        self.press.cancel();
+    }
+
     /// The clocks alone (bubbles, stickers, limits), for frames the game keeps the input.
     pub fn tick(&mut self, dt: f32) {
         self.cooldown = (self.cooldown - dt).max(0.0);
@@ -440,6 +450,7 @@ impl Chat {
 
     pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(ClientMsg) -> bool) -> bool {
         self.tick(dt);
+        self.press.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
         let now = self.clock;
         if self.mode == Mode::None {
             self.open = false;
@@ -493,22 +504,23 @@ impl Chat {
             return true;
         }
         if self.fun.sheet {
-            let s = sheet_lay(cx.size, cx.portrait);
-            if let Some(i) = s.reacts.iter().position(|r| hit(*r)) {
+            let (s, press) = (sheet_lay(cx.size, cx.portrait), self.press);
+            let up = |r: Rect| press.tapped(r);
+            if let Some(i) = s.reacts.iter().position(|r| up(*r)) {
                 if self.cooldown <= 0.0 && self.you.is_some() && send(ClientMsg::React { id: i as u8 }) {
                     self.cooldown = GAP;
                     self.fun.sheet = false;
                 }
-            } else if let Some(i) = s.cells.iter().position(|r| hit(*r)) {
+            } else if let Some(i) = s.cells.iter().position(|r| up(*r)) {
                 if ready && send(ClientMsg::Sticker { id: i as u8 }) {
                     self.cooldown = GAP;
                     self.fun_times.push(now);
                     self.fun.sheet = false;
                 }
-            } else if hit(s.close) || tap.is_some_and(|p| !s.panel.contains(p)) {
+            } else if up(s.close) || tap.is_some_and(|p| !s.panel.contains(p)) {
                 self.fun.sheet = false;
                 sound::play(Sfx::Back);
-            } else if self.host && self.mode != Mode::None && hit(s.toggle) {
+            } else if self.host && self.mode != Mode::None && up(s.toggle) {
                 if self.cooldown <= 0.0 && send(ClientMsg::FunCfg { on: !self.fun.on }) {
                     self.cooldown = GAP;
                     sound::play(Sfx::Select);
@@ -552,6 +564,7 @@ impl Chat {
         }
         if hit(cx.fun_button) {
             self.fun.sheet = true;
+            self.press.cancel();
             sound::play(Sfx::Move);
             return true;
         }
@@ -701,9 +714,9 @@ impl Chat {
         let host = self.host && self.mode != Mode::None;
         let (head, ink, end) = if self.fun.on || host { (S::FunTitle, p.text_hi, s.toggle.x) } else { (S::FunIsOff, p.amber, s.close.x) };
         kit::label(tr(head), s.panel.x + SHEET_PAD, s.close.center().y + 0.36 * ty::TITLE * k, ty::TITLE * k, end - s.panel.x - SHEET_PAD - SHEET_GAP, kit::FLOOR * k, ink, 0.0);
-        kit::button(s.close, "X", kit::Kind::Secondary, true, 0.0, k);
+        kit::button(s.close, "X", kit::Kind::Secondary, true, self.press.depth(s.close), k);
         if host {
-            kit::button(s.toggle, tr(if self.fun.on { S::FunTurnOff } else { S::FunTurnOn }), kit::Kind::Secondary, true, 0.0, k);
+            kit::button(s.toggle, tr(if self.fun.on { S::FunTurnOff } else { S::FunTurnOn }), kit::Kind::Secondary, true, self.press.depth(s.toggle), k);
         }
         let (react_ready, ready) = (self.cooldown <= 0.0 && self.you.is_some(), self.fun_ready());
         for (i, r) in s.reacts.into_iter().chain(s.cells).enumerate() {
@@ -711,7 +724,7 @@ impl Chat {
             let on = if sticker.is_some() { ready } else { react_ready };
             art::rrect(r, 18.0 * k, p.s2);
             let (face, text) = match sticker {
-                Some(j) => (emoji::sticker(j as u8), fun::PHRASES.get(j.wrapping_sub(fun::STICKERS - fun::PHRASES.len())).map(|s| tr(*s))),
+                Some(j) => (emoji::sticker(j as u8), j.checked_sub(fun::STICKERS - fun::PHRASES.len()).and_then(|i| fun::PHRASES.get(i)).map(|s| tr(*s))),
                 None => (fun::REACT_FACES.get(i).and_then(|&c| emoji::glyph(c)), fun::reaction_text(i as u8)),
             };
             if let Some(g) = face {
@@ -1294,6 +1307,11 @@ mod tests {
         Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Default::default() }
     }
 
+    fn click(c: &mut Chat, dt: f32, p: Vec2, cx: &Ctx, send: &mut dyn FnMut(ClientMsg) -> bool) {
+        c.update(dt, &tap(p), cx, send);
+        c.update(0.0, &Input { pointer: p, ..Default::default() }, cx, send);
+    }
+
     #[test]
     fn messages_are_read_shown_as_bubbles_and_kept_in_order() {
         let mut c = Chat::default();
@@ -1454,7 +1472,7 @@ mod tests {
         let mut sent = Vec::new();
         assert!(c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true }));
         let s = sheet_lay(cx.size, cx.portrait);
-        c.update(0.1, &tap(s.cells[6].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        click(&mut c, 0.1, s.cells[6].center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent, [r#"{"t":"sticker","id":6}"#]);
         assert!(!c.fun.sheet);
         let m = menu_lay(cx.size, cx.portrait);
@@ -1465,15 +1483,15 @@ mod tests {
         c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent[1], r#"{"t":"throw","item":0,"to":1}"#);
         c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
-        c.update(0.1, &tap(s.toggle.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        click(&mut c, 0.1, s.toggle.center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 2, "the switch waits out the social gap");
         c.update(3.0, &Input::default(), &cx, &mut |_| true);
-        c.update(0.1, &tap(s.toggle.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        click(&mut c, 0.1, s.toggle.center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent[2], r#"{"t":"funcfg","on":false}"#);
         c.receive(STATE);
-        c.update(3.0, &tap(s.cells[0].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        click(&mut c, 3.0, s.cells[0].center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert!(sent.len() == 3 && c.fun.sheet, "with stickers off a sticker is not sent and the sheet stays");
-        c.update(0.1, &tap(s.reacts[5].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        click(&mut c, 0.1, s.reacts[5].center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent[3], ClientMsg::React { id: 5 }.to_json());
         assert!(c.receive("t=react\nseat=1\nid=1"));
         assert_eq!(c.fun.reactions, vec![(1, 1, 0.0)]);
@@ -1523,14 +1541,42 @@ mod tests {
                 for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
                     crate::i18n::set_lang(lang);
                     let phrases = (0..crate::tables::REACTIONS).filter_map(|i| fun::reaction_text(i as u8).map(|t| (s.reacts[i], t)));
-                    for (r, text) in phrases.chain(fun::PHRASES.iter().zip(&s.cells[fun::STICKERS - fun::PHRASES.len()..]).map(|(p, r)| (*r, tr(*p)))) {
+                    let fits = |text: &str, room: f32| {
                         let need = text.chars().count() as f32 * 0.55 * kit::FLOOR;
-                        assert!(need <= r.w * k - 8.0, "{w}x{h}: \"{text}\" needs {need} dp in a {} dp tile", r.w * k);
+                        assert!(need <= room, "{w}x{h}: \"{text}\" needs {need} dp in {room} dp");
+                    };
+                    for (r, text) in phrases.chain(fun::PHRASES.iter().zip(&s.cells[fun::STICKERS - fun::PHRASES.len()..]).map(|(p, r)| (*r, tr(*p)))) {
+                        fits(text, r.w * k - 8.0);
                     }
+                    let head = |end: f32| (end - s.panel.x - SHEET_PAD - SHEET_GAP) * k;
+                    fits(tr(S::FunTurnOn), s.toggle.w * k - 12.0);
+                    fits(tr(S::FunTurnOff), s.toggle.w * k - 12.0);
+                    fits(tr(S::FunTitle), head(s.toggle.x));
+                    fits(tr(S::FunIsOff), head(s.close.x));
                 }
                 crate::i18n::set_lang(crate::i18n::Lang::En);
             }
         }
+    }
+
+    #[test]
+    fn a_sticker_goes_on_release_a_swipe_off_its_tile_sends_nothing_and_a_pause_closes_the_sheet() {
+        let mut c = Chat::default();
+        c.receive(&format!("{STATE}\nfun=on"));
+        let (cx, mut sent) = (ctx(true), Vec::new());
+        let s = sheet_lay(cx.size, cx.portrait);
+        let (r, off) = (s.cells[3], s.cells[3].center() - vec2(0.0, s.cells[3].h));
+        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        c.update(0.1, &tap(r.center()), &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert!(sent.is_empty() && c.fun.sheet, "nothing goes on the press");
+        c.update(0.1, &Input { pointer: off, pointer_down: true, ..Default::default() }, &cx, &mut |_| true);
+        c.update(0.0, &Input { pointer: off, ..Default::default() }, &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert!(sent.is_empty() && c.fun.sheet, "a swipe off the tile sends nothing and the sheet stays");
+        click(&mut c, 0.1, r.center(), &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert_eq!(sent, [ClientMsg::Sticker { id: 3 }.to_json()]);
+        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        c.interrupted();
+        assert!(!c.fun.sheet, "the hub's pause sheet closes the sticker sheet");
     }
 
     #[test]
