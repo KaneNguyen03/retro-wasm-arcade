@@ -17,8 +17,9 @@ every Jenkins build.
 | Layer | Where | Language, runtime | What it is |
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
-| Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle) that the server loads. No rule of its own. |
+| Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle), `proto`'s points rule and Vietnam day and week, and `arcade-core`'s judge, that the server loads. No rule of its own. |
 | Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, then `TienLenView`, Tiến lên's part, or `PokerView`, Poker's), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, the points rule (`points_for`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
+| Server decisions | `crates/core` (package `arcade-core`: a crate named `core` would hide Rust's own) | Rust, `no_std`, depends on `proto` only | What the server decides in Rust: each game's limits (`GAME_RULES`, in the order of `proto::GAME_IDS`, held to it by a test) and the judge of a run's result (`judge`, its refusals the enum `Refused`). Only the server uses it, through `crates/cards-wasm`. |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
@@ -59,7 +60,7 @@ Every group may use `proto`.
 | Module | Role |
 | --- | --- |
 | `index.ts` | The Worker's router: every HTTP route, CORS, auth, rate counters, daily caps; hands `/v1/tables/*` to the Durable Objects. Exports the `Env` type and the two Durable Object classes. |
-| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` computes `pointsFor` with `proto::points_for` in the server's wasm (through `core.ts`) and takes the bonuses from `gen/proto.ts`; a server test holds its limits to the games of `proto::GAME_IDS`. `time.ts` computes `dayOf`, `weekOf` and `weekStart` with `proto::day_of`, `week_of` and `week_start` in the wasm, refusing a time or week no caller passes before the call, and keeps `utcDayOf`. |
+| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` computes `pointsFor` with `proto::points_for` and `judge` with `arcade_core::judge` in the server's wasm (through `core.ts`), turns the judge's code into the reason the client gets, and takes the bonuses from `gen/proto.ts`; the limits are `GAME_RULES` in `crates/core`. `time.ts` computes `dayOf`, `weekOf` and `weekStart` with `proto::day_of`, `week_of` and `week_start` in the wasm, refusing a time or week no caller passes before the call, and keeps `utcDayOf`. |
 | `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants. Never edited by hand. |
 | `wasm.d.ts` | The type of a `.wasm` import. |
 | `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |
@@ -81,6 +82,7 @@ flowchart TD
   subgraph ws["Rust workspace"]
     cards["crates/cards<br/>no_std rules engine"]
     cw["crates/cards-wasm<br/>C-like wasm boundary"]
+    acore["crates/core (arcade-core)<br/>server decisions"]
     proto["crates/proto<br/>shared constants"]
     subgraph client["src/ (retro-wasm-arcade)"]
       main["Hub: main.rs"]
@@ -100,7 +102,8 @@ flowchart TD
   cardui --> shared & cards
   online --> games & shared
   tables --> shared & cards
-  cw --> cards
+  cw --> cards & acore & proto
+  acore --> proto
   client --> mq & proto
   games -- "debt" --> lobby
   online -- "debt" --> lobby
@@ -165,10 +168,12 @@ Rust (from `cargo metadata --no-deps`, offline):
   `include!` of any kind, no `#[link]` or `#![feature]` (also not behind
   `cfg_attr`), and every `#[path]` is a plain string to a file inside
   `crates/cards/src`. **(checked)**
-- `crates/cards-wasm` depends on `cards` and may depend on `proto`, so
-  nothing the client needs (macroquad and its tree) reaches the server's
-  wasm; `proto` is allowed for the server decisions that move into Rust
-  (plan step 2.3). **(checked)**
+- `crates/cards-wasm` depends on `cards`, `proto` and `arcade-core` only,
+  so nothing the client needs (macroquad and its tree) reaches the server's
+  wasm. **(checked)**
+- `crates/core` (package `arcade-core`) depends on `proto` only, and
+  `crates/core/src` obeys every source rule of `crates/cards/src` above.
+  **(checked)**
 - `crates/proto` has no dependencies either (no third-party crate, no other
   workspace crate), and `crates/proto/src` obeys every source rule of
   `crates/cards/src` above: the library root, `#![no_std]` first, no build
@@ -176,7 +181,7 @@ Rust (from `cargo metadata --no-deps`, offline):
   and `#[path]`. **(checked)**
 - The client may depend on `cards`, `proto` and third-party crates (today
   only macroquad); a new crate needs a reason in its PR. It never depends on
-  `cards-wasm`. **(checked)**
+  `cards-wasm` or `arcade-core`. **(checked)**
 - A new workspace crate fails the check until it has a layer here and in
   `tools/architecture/check.js`; a layered crate that leaves the workspace
   fails too. **(checked)**

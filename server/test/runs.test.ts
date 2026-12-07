@@ -2,10 +2,10 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import cardsWasm from "../src/cards.wasm";
 import { useModule } from "../src/core";
-import { GAMES, judge, pointsFor, WIN_BONUS, BEST_BONUS } from "../src/games";
-import { GAME_IDS } from "../src/gen/proto";
+import { judge, pointsFor, WIN_BONUS, BEST_BONUS } from "../src/games";
 import { LIMITS } from "../src/index";
 import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
+import echoWasm from "./echo.wasm";
 import trapWasm from "./trap.wasm";
 
 describe("the points rule", () => {
@@ -25,12 +25,8 @@ describe("the points rule", () => {
     }
   });
 
-  it("covers exactly the games in the hub", () => {
-    expect(Object.keys(GAMES).sort()).toEqual([...GAME_IDS].sort());
-  });
-
   it("refuses what no run can produce", () => {
-    const link = GAMES.link_tiles;
+    const link = "link_tiles";
     expect(judge(link, 300, false, 60)).toBeNull();
     expect(judge(link, 4_861, true, 300)).toBe("score_out_of_range");
     expect(judge(link, -1, false, 60)).toBe("score_out_of_range");
@@ -40,7 +36,8 @@ describe("the points rule", () => {
     expect(judge(link, 4_000, true, 10)).toBe("win_too_fast");
     expect(judge(link, 4_000, true, 40)).toBeNull();
     expect(judge(link, 1_600 + 100 * 10 + 1, false, 10)).toBe("scored_too_fast");
-    expect(judge(GAMES.star_flock, 500, true, 60)).toBe("game_has_no_win");
+    expect(judge("star_flock", 500, true, 60)).toBe("game_has_no_win");
+    expect(judge("hook-miner", 0, false, 60)).toBe("unknown_game");
   });
 });
 
@@ -197,23 +194,25 @@ describe("spending a ticket", () => {
     expect(retry.data).toMatchObject({ points: 15, total: 15 });
   });
 
-  it("loses nothing when the wasm traps: no write, and the ticket stays good for a retry", async () => {
-    const a = await newAccount();
-    const start = MONDAY + 4 * DAY;
-    const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: start });
-    useModule(trapWasm);
-    let failed;
-    try {
-      failed = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 60_000 });
-    } finally {
-      useModule(cardsWasm);
+  it("loses nothing when the wasm traps in the judge (trap.wasm) or after it (echo.wasm passes hook_miner, game 0): no write, and the ticket stays good for a retry", async () => {
+    for (const [i, broken] of [trapWasm, echoWasm].entries()) {
+      const a = await newAccount();
+      const start = MONDAY + 4 * DAY + i * HOUR;
+      const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: start });
+      useModule(broken);
+      let failed;
+      try {
+        failed = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 60_000 });
+      } finally {
+        useModule(cardsWasm);
+      }
+      expect(failed.status).toBe(500);
+      const row = await env.DB.prepare("SELECT spends, points, finished_at FROM tickets WHERE id = ?").bind(t.data.ticket).first();
+      expect(row).toEqual({ spends: 0, points: null, finished_at: null });
+      expect((await call("GET", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0 });
+      const retry = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 61_000 });
+      expect(retry.data).toMatchObject({ points: 15, total: 15 });
     }
-    expect(failed.status).toBe(500);
-    const row = await env.DB.prepare("SELECT spends, points, finished_at FROM tickets WHERE id = ?").bind(t.data.ticket).first();
-    expect(row).toEqual({ spends: 0, points: null, finished_at: null });
-    expect((await call("GET", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0 });
-    const retry = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 61_000 });
-    expect(retry.data).toMatchObject({ points: 15, total: 15 });
   });
 
   it("gives way to a new run only among unexpired open tickets", async () => {

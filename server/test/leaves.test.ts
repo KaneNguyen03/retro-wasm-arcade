@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import cardsWasm from "../src/cards.wasm";
 import { useModule } from "../src/core";
-import { pointsFor } from "../src/games";
-import { BEST_BONUS, DAY_MS, MAX_FROM_SCORE, VN_OFFSET_MS, WIN_BONUS } from "../src/gen/proto";
+import { judge, pointsFor } from "../src/games";
+import { BEST_BONUS, DAY_MS, GAME_IDS, MAX_FROM_SCORE, VN_OFFSET_MS, WIN_BONUS } from "../src/gen/proto";
 import { dayOf, weekOf, weekStart } from "../src/time";
+import echoWasm from "./echo.wasm";
 import trapWasm from "./trap.wasm";
 
 function oldPointsFor(score: number, won: boolean, newBest: boolean): number {
@@ -24,6 +25,48 @@ function oldWeekOf(nowMs: number): number {
 
 function oldWeekStart(week: number): number {
   return (week * 7 - 3) * DAY_MS - VN_OFFSET_MS;
+}
+
+interface GameRules {
+  maxScore: number;
+  perSecond: number;
+  burst: number;
+  minSeconds: number;
+  minWinSeconds: number | null;
+}
+
+const OLD_GAMES: Record<string, GameRules> = {
+  hook_miner: { maxScore: 200_000, perSecond: 400, burst: 1_200, minSeconds: 2, minWinSeconds: null },
+  tank_siege: { maxScore: 200_000, perSecond: 150, burst: 500, minSeconds: 2, minWinSeconds: null },
+  link_tiles: { maxScore: 4_860, perSecond: 100, burst: 1_600, minSeconds: 2, minWinSeconds: 20 },
+  star_flock: { maxScore: 500_000, perSecond: 400, burst: 600, minSeconds: 2, minWinSeconds: null },
+  bomb_maze: { maxScore: 4_000, perSecond: 150, burst: 1_000, minSeconds: 2, minWinSeconds: 8 },
+  poker: { maxScore: 610, perSecond: 60, burst: 610, minSeconds: 2, minWinSeconds: 2 },
+  tien_len: { maxScore: 3_000, perSecond: 60, burst: 1_000, minSeconds: 2, minWinSeconds: 15 },
+};
+
+function oldJudge(rules: GameRules, score: number, won: boolean, seconds: number): string | null {
+  if (!Number.isInteger(score) || score < 0 || score > rules.maxScore) {
+    return "score_out_of_range";
+  }
+  if (won && rules.minWinSeconds === null) {
+    return "game_has_no_win";
+  }
+  if (score > 0 && seconds < rules.minSeconds) {
+    return "too_short";
+  }
+  if (won && rules.minWinSeconds !== null && seconds < rules.minWinSeconds) {
+    return "win_too_fast";
+  }
+  if (score > rules.burst + rules.perSecond * seconds) {
+    return "scored_too_fast";
+  }
+  return null;
+}
+
+function oldFinishJudge(game: string, score: number, won: boolean, seconds: number): string | null {
+  const rules = OLD_GAMES[game];
+  return rules ? oldJudge(rules, score, won, seconds) : "unknown_game";
 }
 
 function mulberry32(seed: number): () => number {
@@ -87,12 +130,59 @@ describe("the points rule and the Vietnam day and week, in the server's wasm", (
   it("let a trap reach the caller, never a default", () => {
     useModule(trapWasm);
     try {
-      for (const f of [() => pointsFor(400, false, false), () => dayOf(0), () => weekOf(0), () => weekStart(0)]) {
+      for (const f of [() => pointsFor(400, false, false), () => dayOf(0), () => weekOf(0), () => weekStart(0), () => judge("hook_miner", 0, false, 60)]) {
         expect(f).toThrow(WebAssembly.RuntimeError);
       }
     } finally {
       useModule(cardsWasm);
     }
     expect(pointsFor(400, false, false)).toBe(10);
+  });
+});
+
+describe("the judge of a run's result, in the server's wasm", () => {
+  it("gives what the TypeScript it replaces gave, on 10,000 seeded inputs per game and every edge", () => {
+    let checks = 0;
+    const seen = new Set<string | null>();
+    const same = (game: string, score: number, won: boolean, seconds: number) => {
+      const old = oldFinishJudge(game, score, won, seconds);
+      expect(judge(game, score, won, seconds), `judge(${game}, ${score}, ${won}, ${seconds})`).toBe(old);
+      seen.add(old);
+      checks++;
+    };
+    for (const [i, game] of GAME_IDS.entries()) {
+      const rules = OLD_GAMES[game];
+      const r = mulberry32(10 + i);
+      for (let n = 0; n < RANDOM; n++) {
+        const seconds = n % 2 ? r() * 10_000 : r() * ((2 * rules.maxScore) / rules.perSecond);
+        same(game, Math.floor(r() * (rules.maxScore + 2)), r() < 0.5, seconds);
+      }
+      const times = [0, -0, -1, 1e-9, 10_000, Infinity, -Infinity, NaN];
+      for (const at of [rules.minSeconds, rules.minWinSeconds ?? 0]) times.push(at - 1e-9, at, at + 1e-9);
+      for (let k = 0; k <= 100; k++) times.push(k / 10);
+      for (let k = 0; k < 100; k++) times.push(r() * (rules.maxScore / rules.perSecond));
+      for (const seconds of times) {
+        const limit = rules.burst + rules.perSecond * seconds;
+        const scores = [0, -0, 1, -1, 0.5, rules.maxScore - 1, rules.maxScore, rules.maxScore + 1, 2 ** 53, 1e20, NaN, Infinity, -Infinity];
+        if (Number.isFinite(limit)) scores.push(Math.floor(limit), Math.floor(limit) + 1, Math.ceil(limit), limit);
+        for (const score of scores) for (const won of [false, true]) same(game, score, won, seconds);
+      }
+    }
+    for (const game of ["", "hook-miner", "HOOK_MINER", "pac_man", "hook_miner "]) {
+      for (const score of [0, 1, 400]) for (const won of [false, true]) same(game, score, won, 60);
+    }
+    expect([...seen].sort()).toEqual([null, "game_has_no_win", "score_out_of_range", "scored_too_fast", "too_short", "unknown_game", "win_too_fast"].sort());
+    expect(checks).toBe(121_032);
+  });
+
+  it("refuses to read a code it does not know: the run is not judged", () => {
+    useModule(echoWasm);
+    try {
+      expect(judge("hook_miner", 400, false, 60)).toBeNull();
+      expect(judge("link_tiles", 400, false, 60)).toBe("game_has_no_win");
+      expect(() => judge("pac_man", 400, false, 60)).toThrow("run_judge gave -1");
+    } finally {
+      useModule(cardsWasm);
+    }
   });
 });

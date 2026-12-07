@@ -212,7 +212,8 @@ sends `score`, `won` and its length in seconds when it ends. The server:
    leaves the ticket usable for a retry;
 2. measures the run as the time between ticket and result on its own clock,
    or the client's claim if shorter;
-3. refuses it (`422`, nothing recorded) when the score is impossible:
+3. refuses it (`422`, nothing recorded) when the score is impossible
+   (`judge` in `crates/core`, run in the server's wasm):
 
 | Reason | Rule |
 | --- | --- |
@@ -240,7 +241,7 @@ so results sent at the same moment cannot pass a cap or both get the
 new-best bonus. Every query is parameterised. Request bodies over 2 KB are
 refused, by their declared length before they are read.
 
-The caps per game (`server/src/games.ts`), from each game's scoring code,
+The caps per game (`GAME_RULES` in `crates/core`), from each game's scoring code,
 set at about twice the fastest play we could construct so a strong player
 is never refused:
 

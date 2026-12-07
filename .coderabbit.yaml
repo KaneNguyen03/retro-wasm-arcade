@@ -105,7 +105,7 @@ reviews:
         edge that makes a listed debt worse (a game using the Lobby or another game, Shared using a group
         above it) and any new cycle.
         May depend on: the cards and proto crates and third-party crates (today only macroquad); a new crate
-        needs a reason in the PR. Never cards-wasm or server code.
+        needs a reason in the PR. Never cards-wasm, arcade-core (crates/core) or server code.
         Flag a value the server or the page also needs that is defined here instead of in crates/proto.
         Flag card-game rule, settlement or move-legality logic re-implemented here (it belongs in
         crates/cards). The arcade games' own scoring and src/points.rs are client code and fine.
@@ -135,13 +135,26 @@ reviews:
     - path: "crates/cards-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
-        exports are wrapped in server/src/tables/rules.ts). It may depend on the cards and proto crates only.
-        It translates numbers and JSON in and out; it holds no game rule of its own.
-        Flag: rule logic here (it belongs in crates/cards); a change to an exported function or refusal code
+        exports are wrapped in server/src/tables/rules.ts). It may depend on the cards, proto and arcade-core
+        (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
+        decision of its own.
+        Flag: rule logic here (it belongs in crates/cards, a server decision in crates/core); a change to an exported function or refusal code
         without the matching change in server/src/core.ts (Exports, ABI) and server/src/tables/rules.ts, or without re-running
         `cargo run -p cards-wasm --example parity` (the fixtures are filtered from this review; say so if the
         PR description does not mention it); unsafe without a stated invariant; output that could expose a
         hidden hand, the seed or the deck.
+
+    - path: "crates/core/**"
+      instructions: |
+        The server's decisions in Rust (package arcade-core): each game's limits (GAME_RULES, in the order of
+        proto::GAME_IDS, held to it by a test) and the judge of a run's result (judge, refusals as the enum
+        Refused, whose numbers server/src/games.ts turns into the reasons the client gets). Only the server uses
+        it, through crates/cards-wasm (run_judge). #![no_std], depends on proto only, the source rules of
+        crates/cards (tools/architecture/check.js enforces them).
+        Security (docs/security.md): judge is the anti-cheat gate for single-player runs. Flag a relaxed limit or
+        a changed refusal that the PR description does not state; a new Refused variant without its reason in
+        REFUSALS in server/src/games.ts; a change to judge that server/test/leaves.test.ts (the TypeScript it
+        replaced, as its oracle) does not cover; a panic reachable from any f64 input.
 
     - path: "crates/proto/**"
       instructions: |
@@ -187,9 +200,9 @@ reviews:
         in tables/config.ts and index.ts). Flag any new route, unbounded loop or write per message, missing
         rate limit, missing input validation, or secret in code. A PR here also needs the security-review skill.
         Never copy a card rule into TypeScript: the server calls the wasm. Values the client or the page
-        share come from gen/proto.ts (generated from crates/proto), and the points rule and the Vietnam day and
-        week from the wasm through games.ts and time.ts: flag one defined
-        again here, and any import in gen/proto.ts.
+        share come from gen/proto.ts (generated from crates/proto), and the points rule, each game's limits and
+        the judge of a run, and the Vietnam day and week from the wasm through games.ts and time.ts: flag one
+        defined again here, and any import in gen/proto.ts.
         Debt here: tables/table.ts mixes the framework and both games (branches on game id); game logic in
         TypeScript (standIn); swallowed errors in alarms, commit or report paths; magic numbers outside
         tables/config.ts.

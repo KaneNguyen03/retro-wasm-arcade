@@ -77,10 +77,12 @@ and pass it only when you saw the code or a test refuse it.
 **Points and scores**
 - A run ticket is spent in one statement (`finished_at IS NULL`), belongs to
   the caller, expires in 2 h; replaying a finish is 409. Points are computed
-  on the server (`games.ts`), never taken from the request.
-- Per-game caps (max score, per second, burst, shortest win) and the 1,000
-  daily cap still apply on every path that adds points, including new games
-  and card tables. A new game without limits must be refused.
+  on the server (`proto::points_for` in its wasm, through `games.ts`), never
+  taken from the request.
+- Per-game caps (`GAME_RULES` and `judge` in `crates/core`: max score, per
+  second, burst, shortest win) and the 1,000 daily cap still apply on every
+  path that adds points, including new games and card tables. A new game
+  without limits must be refused.
 - Browser-run scores stay forgeable within the caps: that is known and
   documented, and so are the play coins they earn (one per point, at most
   200 a day, by the owner's design). A PR that lets stakes or prizes depend

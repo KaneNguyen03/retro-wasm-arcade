@@ -34,9 +34,9 @@ and show in the hub, and the check fails until they are done:
 1. Add the id to `GAME_IDS` in `crates/proto/src/lib.rs`, in the order of
    `all()`.
 2. Run `scripts/gen-proto.sh` and commit the files it writes.
-3. Give the game its limits in `GAMES` in `server/src/games.ts`
-   (`docs/backend.md` says how each number is chosen), or the server refuses
-   its runs.
+3. Give the game its limits in `GAME_RULES` in `crates/core/src/lib.rs`,
+   at its place in `GAME_IDS` (`docs/backend.md` says how each number is
+   chosen): `crates/core` does not build until then.
 4. Give it one line for the hub's featured card: an `S::Line…` key in
    English and Vietnamese in `src/i18n.rs`, returned by `i18n::game_line`.
 
