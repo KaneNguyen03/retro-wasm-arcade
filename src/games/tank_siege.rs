@@ -766,7 +766,7 @@ impl ArcadeGame for TankSiege {
     }
 
     fn title(&self) -> &'static str {
-        "TANK SIEGE"
+        "Tank Siege"
     }
 
     fn accent(&self) -> Color {
@@ -777,9 +777,6 @@ impl ArcadeGame for TankSiege {
         ["WASD / ARROWS: drive", "SPACE: fire, guard the core"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["D-PAD: drive", "FIRE button, guard the core"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pad

@@ -65,19 +65,25 @@ strings! {
     // Navigation
     Games => "Games", "Trò chơi";
     Ranking => "Ranking", "Xếp hạng";
-    Shop => "Shop", "Cửa hàng";
     Profile => "Profile", "Hồ sơ";
 
     // Top bar and lobby
     Player => "Player", "Người chơi";
     Pts => "pts", "điểm";
-    Featured => "FEATURED", "NỔI BẬT";
-    Play => "PLAY", "CHƠI";
-    AllGames => "All games", "Tất cả trò chơi";
+    Featured => "Featured", "Nổi bật";
+    Play => "Play", "Chơi";
+    MoreGames => "More games", "Trò chơi khác";
     Best => "BEST", "KỶ LỤC";
-    New => "NEW", "MỚI";
+    Record => "Best", "Kỷ lục";
+    New => "New", "Mới";
+    LineHookMiner => "Reel in gems before time runs out", "Kéo đá quý lên trước khi hết giờ";
+    LineTankSiege => "Drive your tank, guard the core", "Lái xe tăng, giữ vững lõi";
+    LineLinkTiles => "Link pairs, two turns at most", "Nối cặp ô, rẽ tối đa hai lần";
+    LineStarFlock => "Slide your glider, clear every flock", "Lướt tàu, hạ sạch từng đàn";
+    LineBombMaze => "Bomb your way to all three wisps", "Đặt bom mở đường, diệt cả ba con ma";
+    LineTienLen => "Play out all your cards first", "Đánh hết bài trước là thắng";
+    LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
     HintKeys => "Click a card or press 1-7", "Nhấn vào thẻ hoặc phím 1-7";
 
     // Ranking (no backend yet)
@@ -88,34 +94,20 @@ strings! {
     You => "You", "Bạn";
     ThisWeek => "This week", "Tuần này";
 
-    // Shop (no backend yet)
-    ShopTitle => "Item shop", "Cửa hàng vật phẩm";
-    ShopLine => "Trade points for skins, badges and titles.", "Đổi điểm lấy giao diện, huy hiệu, danh hiệu.";
-    Skins => "Skins", "Giao diện";
-    Badges => "Badges", "Huy hiệu";
-    Titles => "Titles", "Danh hiệu";
-    ItemEmber => "Ember glider", "Tàu Than Hồng";
-    ItemFrost => "Frost glider", "Tàu Băng Giá";
-    ItemJade => "Jade tank", "Xe tăng Ngọc";
-    ItemOrbit => "Orbit badge", "Huy hiệu Quỹ Đạo";
-    ItemCrown => "Crown badge", "Huy hiệu Vương Miện";
-    ItemOwl => "Night Owl", "Cú Đêm";
-    ItemChef => "Combo Chef", "Bếp Trưởng Combo";
-    YouHave => "You have", "Bạn có";
-
     // Honesty about local points, wherever points are shown
     LocalPoints => "Points are saved on this device only.", "Điểm chỉ được lưu trên máy này.";
     LocalReset => "They may reset when online accounts arrive.", "Có thể bị đặt lại khi có tài khoản trực tuyến.";
     OnDevice => "on this device", "trên máy này";
 
     // Profile
-    Edit => "EDIT", "SỬA";
+    Edit => "Edit", "Sửa";
     Points => "Points", "Điểm";
     Runs => "Runs", "Lượt chơi";
     NextRank => "Next rank", "Hạng tiếp theo";
     TopRank => "Top rank reached", "Đã đạt hạng cao nhất";
     BestScores => "Best scores", "Kỷ lục từng trò";
     Plays => "plays", "lượt";
+    NotPlayed => "Not played yet", "Chưa chơi";
     TierSpark => "Spark", "Tia Lửa";
     TierPulse => "Pulse", "Nhịp Sáng";
     TierNeon => "Neon", "Neon";
@@ -162,7 +154,6 @@ strings! {
     ClassicOnly => "With classic cards", "Khi dùng bài cổ điển";
 
     // Online: the server ledger, the live board, the account (src/online.rs)
-    OnlineCaption => "online", "trực tuyến";
     Live => "LIVE", "TRỰC TIẾP";
     Loading => "LOADING", "ĐANG TẢI";
     OfflineChip => "OFFLINE", "NGOẠI TUYẾN";
@@ -204,7 +195,6 @@ strings! {
     LeaveStay => "Stay", "Ở lại";
     LeaveGo => "Leave", "Rời bàn";
     SeatKept => "Seat kept: a bot plays for you", "Đã giữ ghế: máy đánh thay bạn";
-    Soon => "SOON", "SẮP CÓ";
     RankEmpty => "Play any game to earn points.", "Chơi bất kỳ trò nào để nhận điểm.";
     RankOpens => "The board opens with online accounts.", "Bảng mở khi có tài khoản trực tuyến.";
 
@@ -500,7 +490,7 @@ pub fn all_strings() -> impl Iterator<Item = &'static str> {
     TABLE.iter().flatten().copied().chain(
         ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"]
             .into_iter()
-            .flat_map(|id| [false, true].into_iter().filter_map(move |t| game_hint_vi(id, t)))
+            .filter_map(game_hint_vi)
             .flatten(),
     )
 }
@@ -515,31 +505,40 @@ pub fn tier_name(index: usize) -> &'static str {
     tr([S::TierSpark, S::TierPulse, S::TierNeon, S::TierNova, S::TierQuasar][index.min(4)])
 }
 
-/// The menu-card hint of a game in Vietnamese, by game id; `None` keeps the
+/// A game's controls hint in Vietnamese, by game id; `None` keeps the
 /// game's own English lines.
-fn game_hint_vi(id: &str, touch: bool) -> Option<[&'static str; 2]> {
-    Some(match (id, touch) {
-        ("hook_miner", false) => ["SPACE hoặc NHẤN: thả móc", "Đạt mục tiêu trước giờ"],
-        ("hook_miner", true) => ["CHẠM: thả móc", "Đạt mục tiêu trước giờ"],
-        ("tank_siege", false) => ["WASD / MŨI TÊN: lái", "SPACE: bắn, giữ lõi"],
-        ("tank_siege", true) => ["D-PAD: lái", "Nút BẮN: bắn, giữ lõi"],
-        ("link_tiles", false) => ["NHẤN hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
-        ("link_tiles", true) => ["CHẠM hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
-        ("star_flock", false) => ["A/D hoặc MŨI TÊN: lướt", "Tự bắn, nhặt pin năng lượng"],
-        ("star_flock", true) => ["KÉO: lướt tàu", "Tự bắn, nhặt pin năng lượng"],
-        ("bomb_maze", false) => ["WASD / MŨI TÊN: đi", "SPACE: đặt bom, diệt 3 ma"],
-        ("bomb_maze", true) => ["D-PAD: đi", "Nút BOM: diệt 3 ma"],
-        ("tien_len", false) => ["NHẤN chọn bài, rồi bấm Đánh", "MŨI TÊN+LÊN chọn, XUỐNG qua"],
-        ("tien_len", true) => ["CHẠM chọn bài, rồi bấm Đánh", "Chặn bài trên bàn hoặc Qua"],
-        ("poker", _) => ["Chạm nút để chơi Hold em", "Bài riêng và bài chung"],
+fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
+    Some(match id {
+        "hook_miner" => ["SPACE hoặc NHẤN: thả móc", "Đạt mục tiêu trước giờ"],
+        "tank_siege" => ["WASD / MŨI TÊN: lái", "SPACE: bắn, giữ lõi"],
+        "link_tiles" => ["NHẤN hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
+        "star_flock" => ["A/D hoặc MŨI TÊN: lướt", "Tự bắn, nhặt pin năng lượng"],
+        "bomb_maze" => ["WASD / MŨI TÊN: đi", "SPACE: đặt bom, diệt 3 ma"],
+        "tien_len" => ["NHẤN chọn bài, rồi bấm Đánh", "MŨI TÊN+LÊN chọn, XUỐNG qua"],
+        "poker" => ["NHẤN một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
         _ => return None,
     })
 }
 
-/// A game's two hint lines in the current language.
-pub fn game_hint(id: &str, touch: bool, own: [&'static str; 2]) -> [&'static str; 2] {
+/// The featured card's one line about a game, by game id.
+pub fn game_line(id: &str) -> Option<S> {
+    Some(match id {
+        "hook_miner" => S::LineHookMiner,
+        "tank_siege" => S::LineTankSiege,
+        "link_tiles" => S::LineLinkTiles,
+        "star_flock" => S::LineStarFlock,
+        "bomb_maze" => S::LineBombMaze,
+        "tien_len" => S::LineTienLen,
+        "poker" => S::LinePoker,
+        _ => return None,
+    })
+}
+
+/// A game's two controls lines (`ArcadeGame::controls_hint`) in the current
+/// language.
+pub fn game_hint(id: &str, own: [&'static str; 2]) -> [&'static str; 2] {
     match lang() {
-        Lang::Vi => game_hint_vi(id, touch).unwrap_or(own),
+        Lang::Vi => game_hint_vi(id).unwrap_or(own),
         Lang::En => own,
     }
 }
@@ -560,10 +559,8 @@ mod tests {
             }
         }
         for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"] {
-            for touch in [false, true] {
-                let lines = game_hint_vi(id, touch).expect("a Vietnamese hint for every game");
-                assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
-            }
+            let lines = game_hint_vi(id).expect("a Vietnamese hint for every game");
+            assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
         }
     }
 

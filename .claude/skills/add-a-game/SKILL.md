@@ -27,15 +27,16 @@ services only.
 ## 2. Scaffold
 
 ```sh
-scripts/new-game.sh <snake_id> "<TITLE IN CAPITALS>"
+scripts/new-game.sh <snake_id> "<Title In Title Case>"
 scripts/check.sh --quick
 ```
 
 This creates `src/games/<id>.rs` (a playable placeholder),
 `tools/harness/plays/<id>.js`, and registers the game in `all()` in
 `src/games/mod.rs`, the only list of games. The check turns green after the
-three steps in `docs/adding-a-game.md` ("Quick start": the id in
-`proto::GAME_IDS`, `scripts/gen-proto.sh`, limits in `server/src/games.ts`);
+four steps in `docs/adding-a-game.md` ("Quick start": the id in
+`proto::GAME_IDS`, `scripts/gen-proto.sh`, limits in `server/src/games.ts`,
+the featured card's line in `i18n::game_line`);
 keep it green as you replace the placeholder.
 
 ## 3. Rules, with tests as you go
@@ -83,7 +84,7 @@ test that covers it. Format and driver calls: `tools/harness/README.md`.
 ## 7. The places that say "five"
 
 The `keys` array in `Lobby::frame` (`src/lobby.rs`) and `S::HintKeys` in
-`src/i18n.rs`, the Vietnamese card lines in `game_hint_vi` (`src/i18n.rs`),
+`src/i18n.rs`, the Vietnamese controls lines in `game_hint_vi` (`src/i18n.rs`),
 the game table in `README.md`, and the wasm size budget in `scripts/check.sh`
 if the new game needs it raised (its own commit, with the new size).
 

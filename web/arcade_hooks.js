@@ -5,7 +5,7 @@
 //   games    [{ id, title, best }]  in menu order; `best` as loaded at start
 //   frame    frames drawn so far
 //   screen   "menu" (the lobby, any section) or "game"
-//   section  on the lobby: "games", "ranking", "shop" or "profile"
+//   section  on the lobby: "games", "ranking" or "profile"
 //   sheet    the settings sheet is open
 //   scroll   how far the lobby section is scrolled, in CSS px of the hub
 //   scrollMax  how far it can be scrolled
@@ -21,9 +21,10 @@
 //   probe    in test runs (?seed=), the game's own state text, e.g. the
 //            Link Tiles board; "" otherwise
 //   targets  { name: { x, y, w, h } } in CSS pixels, only for what can be
-//            pressed this frame. Lobby: "tab_games", "tab_ranking", "tab_shop",
-//            "tab_profile", "settings", "points", "me"; on Games "featured",
-//            a game id per card wholly in view and "tien_len"; on Profile
+//            pressed this frame. Lobby: "tab_games", "tab_ranking",
+//            "tab_profile", "settings", "points", "me"; on Games
+//            "featured_card" (the featured game), "featured" (its Play
+//            button) and a game id per grid card in view; on Profile
 //            "nickname"; with the settings sheet open "sound", "music",
 //            "glow", "motion", "lang_en", "lang_vi", "settings_close". In a
 //            game "field", "menu", "restart", "pause" (not while the results
@@ -55,7 +56,7 @@
 (function () {
   "use strict";
   var STATUS = ["running", "won", "lost"];
-  var SECTIONS = ["games", "ranking", "shop", "profile"];
+  var SECTIONS = ["games", "ranking", "profile"];
   var lobby = { section: "games", sheet: false, scroll: 0, scrollMax: 0 };
   var state = {
     games: [],

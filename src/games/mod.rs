@@ -90,10 +90,9 @@ pub trait ArcadeGame {
     fn id(&self) -> &'static str;
     fn title(&self) -> &'static str;
     fn accent(&self) -> Color;
-    /// Two short lines for the menu card: keyboard/mouse controls.
+    /// Two short lines on the keyboard and mouse controls, which the hub
+    /// shows on a desktop's wide featured card.
     fn controls_hint(&self) -> [&'static str; 2];
-    /// Two short lines for the menu card: touch controls.
-    fn touch_hint(&self) -> [&'static str; 2];
     fn touch_controls(&self) -> TouchControls;
     /// Caption of the on-screen action button, for games that use the pad,
     /// in the current language.
@@ -180,6 +179,24 @@ pub trait ArcadeGame {
     /// finds as `window.arcade.targets` (the hub maps them to the page).
     /// Names are unique and every rectangle lies inside the field.
     fn targets(&self, _out: &mut Vec<(&'static str, Rect)>) {}
+
+    /// The day the game joined the arcade (`day`): the hub tags it New for
+    /// `NEW_DAYS` days.
+    fn added(&self) -> u32 {
+        0
+    }
+}
+
+/// How long the hub tags a game New, in days.
+pub const NEW_DAYS: u32 = 14;
+
+/// Days from 1970-01-01 to the date `y`-`m`-`d`; the hub counts the
+/// player's own days (`device::local_now`).
+pub const fn day(y: u32, m: u32, d: u32) -> u32 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let (era, yoe) = (y / 400, y % 400);
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
 /// The stats as one line of text, in the current language: the HUD bar

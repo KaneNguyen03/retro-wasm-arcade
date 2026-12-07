@@ -123,8 +123,8 @@ pub fn target(name: &str, rect: Rect, scale: f32) {
     let _ = (name, rect, scale);
 }
 
-/// The lobby's state this frame: the section (0 games, 1 ranking, 2 shop,
-/// 3 profile), whether the settings sheet is open, and how far the section
+/// The lobby's state this frame: the section (0 games, 1 ranking, 2
+/// profile), whether the settings sheet is open, and how far the section
 /// is scrolled out of how far it can be. Call before `state`.
 pub fn ui(section: u32, sheet: bool, scroll: f32, scroll_max: f32) {
     #[cfg(target_arch = "wasm32")]
