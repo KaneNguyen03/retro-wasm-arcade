@@ -59,8 +59,8 @@ Every group may use `proto`.
 | Module | Role |
 | --- | --- |
 | `index.ts` | The Worker's router: every HTTP route, CORS, auth, rate counters, daily caps; hands `/v1/tables/*` to the Durable Objects. Exports the `Env` type and the two Durable Object classes. |
-| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` takes `pointsFor` and the bonuses from `gen/proto.ts`; a server test holds its limits to the games of `proto::GAME_IDS`. `time.ts` takes `dayOf`, `weekOf`, `weekStart` and `VN_OFFSET_MS` from `gen/proto.ts` and keeps `utcDayOf`. |
-| `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants, `pointsFor`, `dayOf`, `weekOf` and `weekStart`. Never edited by hand. |
+| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` computes `pointsFor` with `proto::points_for` in the server's wasm (through `core.ts`) and takes the bonuses from `gen/proto.ts`; a server test holds its limits to the games of `proto::GAME_IDS`. `time.ts` computes `dayOf`, `weekOf` and `weekStart` with `proto::day_of`, `week_of` and `week_start` in the wasm, refusing a time or week no caller passes before the call, and keeps `utcDayOf`. |
+| `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants. Never edited by hand. |
 | `wasm.d.ts` | The type of a `.wasm` import. |
 | `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |
 | `tables/lobby.ts` | `TableLobby` Durable Object: quick join, which account sits where. |
@@ -204,9 +204,10 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
 - Only `core.ts` loads a `.wasm` module (with or without a query such as
   `?module`). **(checked)**
 - Other modules import from `core.ts` only by name, and only `core`,
-  `coreGeneration` and `guarded` (`CORE_NAMES` in the check): no
-  namespace, default, `export *`, `import()` or `require`, so its test seam
-  `useModule` stays with `server/test`. **(checked)**
+  `coreGeneration` and `guarded` (`CORE_NAMES` in the check), or types: no
+  namespace, default, `export *`, `import()` or `require`. No other module
+  mentions `useModule`, its test seam, even in a string (checked on the raw
+  text), so it stays with `server/test`. **(checked)**
 - `gen/proto.ts`, `tables/config.ts` and `tables/settle.ts` are leaves:
   `gen/proto.ts` imports nothing, and the other two import nothing but
   `gen/proto.ts`, not even the platform. **(checked)**
@@ -233,8 +234,7 @@ load scripts only from our own origin and name only allow-listed hosts
 four committed files from the crate
 ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)):
 
-- `server/src/gen/proto.ts`: the constants, `pointsFor`, `dayOf`, `weekOf`
-  and `weekStart`;
+- `server/src/gen/proto.ts`: the constants;
 - `web/arcade_proto.js`: the constants as `ARCADE_PROTO`, loaded by
   `web/index.html` before the plugins that read it;
 - `server/test/fixtures/points.json`: `proto::points_for` at a grid of
@@ -313,14 +313,6 @@ Structure:
   `server/src/tables/table.ts`) decides moves for absent players on the
   server; it belongs in `crates/cards/src/poker_bot.rs` behind an export of
   `crates/cards-wasm`.
-- **Point formula and Vietnam day and week written twice.** `pointsFor`,
-  `dayOf`, `weekOf` and `weekStart` in `server/src/gen/proto.ts` are
-  TypeScript text kept in `crates/proto/examples/generate.rs`, not compiled
-  from `proto::points_for`, `proto::day_of`, `proto::week_of` and
-  `proto::week_start`. `server/test/proto.test.ts` holds each pair equal at
-  every point of the generated grids (`server/test/fixtures/points.json`,
-  `server/test/fixtures/time.json`). It goes away when the server calls the
-  rules in Rust.
 - **Values still kept equal by hand.** The Google client id is in
   `server/wrangler.toml` and `web/arcade_net.js` (a Rust test in
   `src/online.rs` compares them). `crates/cards-wasm/src/poker.rs` decodes
