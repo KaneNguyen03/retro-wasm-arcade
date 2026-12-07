@@ -253,7 +253,7 @@ is never refused:
 | Star Flock | 500,000 | 400 | 600 | no win | 40 to 120 a bird, 200 a spare power-up, 300 a flock; three beams every 0.27 s at full power |
 | Bomb Maze | 4,000 | 150 | 1,000 | 8 s | 300 for each of three wisps, 10 a crate, up to 900 time bonus at the win |
 | Tiến lên (vs bots) | 3,000 | 60 | 1,000 | 15 s | 300/150/60/0 for the place, 20 a round, 50 a chop, times the room (x1 to x3): about 2,580 at most, the place points at once at the end; a win plays out 13 cards against three bots; points only, never coins |
-| Poker (vs bots) | 610 | 60 | 610 | 2 s | 10 for the first decision, then 100 plus the chips won (at most 500) at once at the end; the quickest hand, every bot folding to the player, still takes five bot turns of 0.48 s; practice chips, points only, never coins |
+| Poker (vs bots) | 610 | 60 | 610 | 2 s | 10 for each hand the player plays (a run is at most 5 hands, `HANDS` in `src/games/poker.rs`), then the chips won over the run, at most 500, at its end: 550 at most; the quickest hand, every bot folding to the player, still takes five bot turns of 0.48 s; practice chips, points only, never coins |
 
 Why the daily cap is 1,000: an honest evening of play earns 200 to 400
 points (a run gives 5 to 30), so 1,000 is never reached by playing, and it
