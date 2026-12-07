@@ -262,7 +262,7 @@ pub struct Lobby {
 impl Lobby {
     pub fn new(games: usize) -> Self {
         // A different game each day; the first one in test runs.
-        let day = (macroquad::miniquad::date::now() / 86_400.0) as usize;
+        let day = (crate::device::local_now() / 86_400.0) as usize;
         let featured = if harness::testing() { 0 } else { day % games.max(1) };
         Self {
             section: Section::Games,
@@ -538,7 +538,7 @@ impl Lobby {
         let visible = |r: Rect| r.y >= area.y - 0.5 && r.bottom() <= area.bottom() + 0.5;
         let shown = |r: Rect| r.intersect(area).filter(|v| v.h >= ui::MIN_TARGET);
         let preview_t = |i: usize| if reduced { 2.0 + i as f32 * 1.7 } else { cx.clock + i as f32 * 1.7 };
-        let today = (macroquad::miniquad::date::now() / 86_400.0) as u32;
+        let today = (crate::device::local_now() / 86_400.0) as u32;
 
         // Featured.
         let (f, side) = featured(area.w, area.h);

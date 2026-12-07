@@ -264,8 +264,8 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
   `main.rs` from `?seed=` or the clock. `src/games/tien_len.rs` draws its
   deal seed from the same generator directly (`macroquad::rand::rand`).
 - **Wall clock:** `main.rs` (the seed), `device::local_now` (the ledger's
-  days and weeks), `sound.rs` (the gap between effects) and `lobby.rs` (the
-  featured game of the day). Game time comes from `dt`.
+  days and weeks, and the lobby's featured game of the day and New tags)
+  and `sound.rs` (the gap between effects). Game time comes from `dt`.
 - **Server:** D1 from `index.ts`, from `coins.ts` and `tables/escrow.ts`
   (the handle is passed in by `index.ts`, or by `table.ts` through
   `escrow.ts` for eligibility, pair caps, holds and settlement), and from
@@ -350,10 +350,8 @@ Structure:
   the online half of `src/games/poker.rs` each handle connection status,
   reconnects, refusals and pending sends, and they already differ: Poker
   checks the connection status before sending a move, Tiến lên does not.
-- **Clock and randomness outside the shared helpers.** `src/lobby.rs` reads
-  `miniquad::date::now()` instead of `device::local_now()`;
-  `src/games/tien_len.rs` calls `macroquad::rand::rand()` instead of
-  `common::rnd*`.
+- **Randomness outside the shared helpers.** `src/games/tien_len.rs` calls
+  `macroquad::rand::rand()` instead of `common::rnd*`.
 - **Swallowed errors and ordering in the table.** `server/src/tables/table.ts`
   has empty `catch` blocks around socket `send()` and `close()`
   (`/* closed */`). Its commit path awaits the lobby `report()` before the

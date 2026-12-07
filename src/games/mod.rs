@@ -166,7 +166,8 @@ pub trait ArcadeGame {
 /// How long the hub tags a game New, in days.
 pub const NEW_DAYS: u32 = 14;
 
-/// Days from 1970-01-01 (UTC) to the date `y`-`m`-`d`.
+/// Days from 1970-01-01 to the date `y`-`m`-`d`; the hub counts the
+/// player's own days (`device::local_now`).
 pub const fn day(y: u32, m: u32, d: u32) -> u32 {
     let y = if m <= 2 { y - 1 } else { y };
     let (era, yoe) = (y / 400, y % 400);
