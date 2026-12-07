@@ -48,6 +48,11 @@ impl Status {
         matches!(self, Status::Connecting | Status::Reconnecting | Status::Failed)
     }
 
+    /// Joining, at a table, or trying to get back to it.
+    pub fn active(self) -> bool {
+        matches!(self, Status::Joining | Status::Connecting | Status::Connected | Status::Reconnecting)
+    }
+
     pub fn from_code(c: i32) -> Status {
         match c {
             1 => Status::Joining,
@@ -135,6 +140,9 @@ pub trait Conn {
     /// Code prompts closed so far, times 4, plus how the last ended (0
     /// cancelled, 1 a join began, 2 not a room code).
     fn prompt(&self) -> u32;
+    /// Whether the page's one socket is still this connection's: no other
+    /// has joined a table since, nor begun one from the code prompt.
+    fn current(&self) -> bool;
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -184,8 +192,45 @@ fn lang_code() -> u32 {
     (crate::i18n::lang() == crate::i18n::Lang::Vi) as u32
 }
 
-/// The page's `web/arcade_tables.js`. Native builds have no server.
-pub struct JsConn;
+thread_local! {
+    static CONNS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static OWNER: std::cell::Cell<(u32, Option<(u32, u32)>)> = const { std::cell::Cell::new((0, None)) };
+}
+
+/// The page's `web/arcade_tables.js`, one for each game's table. Native
+/// builds have no server.
+pub struct JsConn(u32);
+
+impl JsConn {
+    pub fn new() -> JsConn {
+        JsConn(CONNS.with(|c| {
+            c.set(c.get() + 1);
+            c.get()
+        }))
+    }
+}
+
+impl Default for JsConn {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A server is set (else the online rooms stay locked).
+pub fn available() -> bool {
+    JsConn(0).available()
+}
+
+fn settle((owner, asking): (u32, Option<(u32, u32)>), prompts: u32) -> (u32, Option<(u32, u32)>) {
+    match asking {
+        Some((by, before)) if prompts >> 2 > before >> 2 => (if prompts & 3 == 1 { by } else { owner }, None),
+        _ => (owner, asking),
+    }
+}
+
+fn ask(state: (u32, Option<(u32, u32)>), by: u32, prompts: u32) -> (u32, Option<(u32, u32)>) {
+    (settle(state, prompts).0, Some((by, prompts)))
+}
 
 impl Conn for JsConn {
     fn available(&self) -> bool {
@@ -197,6 +242,7 @@ impl Conn for JsConn {
     }
 
     fn join(&mut self, how: Join, arg: &str) {
+        OWNER.with(|o| o.set((self.0, None)));
         #[cfg(target_arch = "wasm32")]
         // SAFETY: the pointer/length pair describes `arg`, which outlives the
         // call; the JS side copies it before returning.
@@ -267,6 +313,8 @@ impl Conn for JsConn {
     }
 
     fn enter_code(&mut self, poker: bool) {
+        let before = self.prompt();
+        OWNER.with(|o| o.set(ask(o.get(), self.0, before)));
         // Bit 1 of the number asks for a Poker room (bit 0 is the language).
         #[cfg(target_arch = "wasm32")]
         // SAFETY: a number only.
@@ -283,6 +331,14 @@ impl Conn for JsConn {
         return unsafe { js::arcade_tables_prompt() };
         #[cfg(not(target_arch = "wasm32"))]
         0
+    }
+
+    fn current(&self) -> bool {
+        let prompts = self.prompt();
+        OWNER.with(|o| {
+            o.set(settle(o.get(), prompts));
+            o.get().0 == self.0
+        })
     }
 }
 
@@ -617,6 +673,8 @@ pub mod fake {
         pub code: Option<String>,
         pub poker_code: Option<bool>,
         pub prompts: u32,
+        /// Another game's connection has taken the page's socket.
+        pub taken: bool,
     }
 
     impl Conn for std::rc::Rc<std::cell::RefCell<FakeConn>> {
@@ -652,6 +710,9 @@ pub mod fake {
         fn prompt(&self) -> u32 {
             self.borrow().prompts
         }
+        fn current(&self) -> bool {
+            !self.borrow().taken
+        }
         fn enter_code(&mut self, poker: bool) {
             let mut c = self.borrow_mut();
             c.codes_asked += 1;
@@ -674,6 +735,29 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_socket_is_the_last_connection_that_joined() {
+        let (mut a, mut b) = (JsConn::new(), JsConn::new());
+        assert!(!a.current() && !b.current(), "nothing joined yet");
+        a.join(Join::Quick, "beginner");
+        assert!(a.current() && !b.current());
+        b.enter_code(true);
+        assert!(a.current() && !b.current(), "while b's code prompt is open the socket is still a's");
+        b.join(Join::Quick, "poker:beginner");
+        assert!(!a.current() && b.current());
+        assert!(!available(), "no server in a native build");
+        // The code prompt (closed prompts times 4, plus how the last ended).
+        assert_eq!(settle((1, Some((2, 4))), 4), (1, Some((2, 4))), "still open");
+        assert_eq!(settle((1, Some((2, 4))), 9), (2, None), "a join began");
+        assert_eq!(settle((1, Some((2, 4))), 8), (1, None), "cancelled");
+        assert_eq!(settle((1, Some((2, 4))), 10), (1, None), "not a room code");
+        assert_eq!(settle((1, None), 9), (1, None), "nobody asked");
+        let poker_joined = ask((0, Some((1, 0))), 2, 5);
+        assert_eq!(poker_joined, (1, Some((2, 5))), "a prompt opened over one nobody settled: the earlier one's join counts first");
+        assert_eq!(settle(poker_joined, 8), (1, None), "the second prompt cancelled: still the first's");
+        assert_eq!(settle(ask((3, Some((1, 4))), 2, 8), 13), (2, None), "the first cancelled, the second joined");
+    }
 
     #[test]
     fn an_asked_code_is_answered_or_cancelled_by_the_prompt_alone() {

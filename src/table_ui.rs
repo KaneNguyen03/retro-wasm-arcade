@@ -110,6 +110,15 @@ pub fn plate_rect(cx: f32, ny: f32, text_w: f32, field_w: f32, k: f32) -> Rect {
     Rect::new(x, ny - 19.0 * k, w, 45.0 * k)
 }
 
+/// The widest plate a seat at `pos` (face radius `r`, text scale `k`) can
+/// draw: what bubbles, stickers and throws keep clear of.
+pub fn plate_area(pos: Vec2, r: f32, k: f32, field_w: f32) -> Rect {
+    plate_rect(pos.x, pos.y + r * NAME_DROP, NAME_MAX * k, field_w, k)
+}
+
+const NAME_DROP: f32 = 1.77;
+const NAME_MAX: f32 = 130.0;
+
 /// Draws a seat: frame, face, turn ring or timer, plate with name and tag,
 /// dealer mark; dim when out. Returns the plate.
 pub fn seat(s: &Seat, t: f32) -> Rect {
@@ -133,8 +142,8 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
             art::disc(av, r * 1.1, alpha(hex(0x000000), 0.5));
         }
     }
-    let ny = av.y + r * 1.77;
-    let size = (17.0 * k).min(17.0 * k * 130.0 / width(s.name, 17.0 * k).max(1.0));
+    let ny = av.y + r * NAME_DROP;
+    let size = (17.0 * k).min(17.0 * k * NAME_MAX / width(s.name, 17.0 * k).max(1.0));
     let tag_w = s.tag.map_or(0.0, |(tag, _)| width(tag, 13.0 * k));
     let plate = plate_rect(av.x, ny, width(s.name, size).max(tag_w).max(40.0), s.field_w, k);
     let a = if s.out { 0.5 } else { 1.0 };

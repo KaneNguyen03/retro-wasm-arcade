@@ -124,7 +124,7 @@ impl Net {
     }
     fn new() -> Self {
         Self {
-            conn: Box::new(JsConn),
+            conn: Box::new(JsConn::new()),
             phase: None,
             you: None,
             waiting: None,
@@ -847,13 +847,15 @@ impl Poker {
         let n = self.view.as_ref().map_or_else(|| self.net.as_ref().map_or(6, |n| n.names.len()), |v| v.stacks.len()).max(2);
         let me = self.me() % n;
         let (hole, hw) = self.hole();
-        let own = hole + vec2(hw + 40.0, -20.0);
+        let own = if p { hole - vec2(0.0, hw * 0.75 + 28.0) } else { hole + vec2(hw + 74.0, -20.0) };
         let setup = self.net.as_ref().is_some_and(|n| n.setup() && self.view.is_none());
-        let mut seats = vec![crate::chat::Spot::new(me as u8, own, Rect::new(0.0, 0.0, 0.0, 0.0), false)];
+        let plate = |at: Vec2| (!setup).then(|| table_ui::plate_area(at, 22.0, if p { 1.0 } else { 1.25 }, sz.x));
+        let own_plate = if self.view.is_some() && !self.seated() { plate(hole) } else { None };
+        let mut seats = vec![crate::chat::Spot::new(me as u8, own, Rect::new(0.0, 0.0, 0.0, 0.0), false, own_plate)];
         for (k, &spot) in seat_spots(p, n).iter().enumerate() {
             let seat = ((me + k + 1) % n) as u8;
             let area = if setup { Rect::new(0.0, 0.0, 0.0, 0.0) } else { Rect::new(spot.x - 36.0, spot.y - 36.0, 72.0, 72.0) };
-            seats.push(crate::chat::Spot::new(seat, spot, area, spot.y < 150.0));
+            seats.push(crate::chat::Spot::new(seat, spot, area, spot.y < 150.0, plate(spot)));
         }
         let w = if p { (sz.x - 40.0) / 3.0 } else { 130.0 };
         let (fun_button, button) = if p {
@@ -865,7 +867,38 @@ impl Poker {
             let half = (w - 8.0) / 2.0;
             (Rect::new(x, 8.0, half, 56.0), Rect::new(x + half + 8.0, 8.0, half, 56.0))
         };
-        crate::chat::Ctx { size: sz, portrait: p, button, fun_button, seats, keep: Vec::new() }
+        let mut busy = self.header_buttons().to_vec();
+        if let Some(v) = &self.view {
+            let (bw, by) = board_card(p);
+            let line = turn_line_y(p);
+            busy.extend([
+                pot_label(p, sz).1,
+                Rect::new(sz.x / 2.0 - 2.5 * bw - 16.0, by - bw * 0.72 - 2.0, 5.0 * bw + 32.0, bw * 1.44 + 4.0),
+                Rect::new(sz.x / 2.0 - 130.0, line - 16.0, 260.0, 22.0),
+            ]);
+            if self.seated() {
+                let label = if p { hole.y - hw * 0.72 - 14.0 } else { hole.y + hw * 0.72 + 22.0 };
+                busy.push(Rect::new(hole.x - hw - 4.0, hole.y - hw * 0.75, 2.0 * hw + 8.0, hw * 1.5));
+                busy.extend(self.hand_label(self.me().min(v.stacks.len().saturating_sub(1)), v.mine).map(|_| Rect::new(hole.x - 80.0, label - 15.0, 160.0, 20.0)));
+            }
+        } else if setup {
+            busy.push(Rect::new(16.0, setup_hint_y(p) - 16.0, sz.x - 32.0, 22.0));
+        }
+        let keep = if setup {
+            self.buttons().into_iter().filter(|b| matches!(b.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_) | Action::ChipsLess | Action::ChipsMore | Action::Start)).map(|b| b.rect).collect()
+        } else {
+            Vec::new()
+        };
+        crate::chat::Ctx { size: sz, portrait: p, button, fun_button, seats, keep, busy }
+    }
+    fn header_buttons(&self) -> [Rect; 2] {
+        let sz = self.size();
+        if self.portrait {
+            let w = (sz.x - 40.0) / 3.0;
+            [Rect::new(12.0, 6.0, w, 60.0), Rect::new(20.0 + w, 6.0, w, 60.0)]
+        } else {
+            [Rect::new(12.0, 8.0, 130.0, 56.0), Rect::new(sz.x - 142.0, 8.0, 130.0, 56.0)]
+        }
     }
     fn buttons(&self) -> Vec<Button> {
         let sz = self.size();
@@ -881,7 +914,7 @@ impl Poker {
         };
         if self.screen == Screen::Rooms {
             let e = self.picker();
-            let online = JsConn.available();
+            let online = tables::available();
             add(Action::Create, e.create, tr(S::LbCreate).into(), online);
             add(Action::Code, e.code, tr(S::LbCode).into(), online);
             add(Action::Easy, e.tiles()[0], tr(S::LbPkPractice).into(), true);
@@ -895,21 +928,13 @@ impl Poker {
         if let Some(n) = &self.net {
             // The table's own buttons: a row at the bottom in portrait (LEAVE
             // under FOLD, away from RAISE); in landscape small ones in the header.
-            let w = if p { (sz.x - 40.0) / 3.0 } else { 130.0 };
             let leave = if self.leave_armed > 0.0 { S::PkLeaveSure } else { S::TlLeave };
             let row: [(Action, S); 2] = if p {
                 [(Action::Leave, leave), (Action::Share, S::TlShare)]
             } else {
                 [(Action::Share, S::TlShare), (Action::Leave, leave)]
             };
-            for (i, (a, s)) in row.iter().enumerate() {
-                let r = if p {
-                    Rect::new(12.0 + i as f32 * (w + 8.0), 6.0, w, 60.0)
-                } else if i == 0 {
-                    Rect::new(12.0, 8.0, w, 56.0)
-                } else {
-                    Rect::new(sz.x - 12.0 - w, 8.0, w, 56.0)
-                };
+            for ((a, s), r) in row.iter().zip(self.header_buttons()) {
                 add(*a, r, tr(*s).into(), *a != Action::Share || !n.code.is_empty());
             }
             if n.setup() {
@@ -1220,6 +1245,11 @@ fn board_card(portrait: bool) -> (f32, f32) {
     }
 }
 
+fn pot_label(portrait: bool, sz: Vec2) -> (Vec2, Rect) {
+    let at = vec2(sz.x / 2.0, board_card(portrait).1 - 54.0);
+    (at, Rect::new(at.x - 45.0, at.y - 14.0, 90.0, 20.0))
+}
+
 /// Baseline of the line under the board: whose turn, or how the hand ended.
 fn turn_line_y(portrait: bool) -> f32 {
     let (bw, by) = board_card(portrait);
@@ -1379,7 +1409,8 @@ impl Poker {
         // The pot over the board, the board large in the middle.
         let (bw, by) = board_card(p);
         let pot = if v.over { v.contributed.iter().sum() } else { v.pot };
-        label(format_args!("{} {pot}", tr(S::PkPot)), |s| text(s, sz.x / 2.0, by - 54.0, 17.0, AMBER));
+        let at = pot_label(p, sz).0;
+        label(format_args!("{} {pot}", tr(S::PkPot)), |s| text(s, at.x, at.y, 17.0, AMBER));
         // Five fixed places: empty ones are outlined; a runout turns its
         // cards at its own pace, the river squeezed slowly.
         let shown = self.board_shown();
@@ -1654,7 +1685,11 @@ impl ArcadeGame for Poker {
         self.size()
     }
     fn reset(&mut self) {
-        if let Some(n) = self.net.as_mut().filter(|_| self.asked.is_none()) {
+        let ours = self.asked.is_none() && self.net.as_ref().is_some_and(|n| n.conn.current());
+        if ours && self.net.as_ref().is_some_and(|n| n.conn.status().active()) {
+            return;
+        }
+        if let Some(n) = self.net.as_mut().filter(|_| ours) {
             n.conn.leave();
         }
         let p = self.portrait;
@@ -1686,7 +1721,9 @@ impl ArcadeGame for Poker {
         if self.screen != Screen::Table {
             return self.draw_entry();
         }
-        table::felt(if self.portrait { FELT_PORT } else { FELT_LAND }, self.portrait, deck::pal());
+        let felt = if self.portrait { FELT_PORT } else { FELT_LAND };
+        let felt = if self.net.is_some() { felt } else { Rect::new(felt.x, 8.0, felt.w, felt.bottom() - 8.0) };
+        table::felt(felt, self.portrait, deck::pal());
         self.draw_table(sz);
         if let Some(n) = &self.net {
             let status = match n.conn.status() {
@@ -1742,17 +1779,7 @@ impl ArcadeGame for Poker {
     fn status(&self) -> Status {
         self.status
     }
-    fn hud_stats(&self, out: &mut Vec<Stat>) {
-        if self.net.is_none() && self.hand_no > 0 {
-            out.push(Stat::Count(S::PkHandNo, self.hand_no));
-        } else {
-            out.push(Stat::Time { secs: self.clock, down: false });
-        }
-        // The same pot as on the table: after the hand, what was in it.
-        if let Some(v) = &self.view {
-            out.push(Stat::Count(S::PkPot, if v.over { v.contributed.iter().sum() } else { v.pot }));
-        }
-    }
+    fn hud_stats(&self, _out: &mut Vec<Stat>) {}
     fn end_reason(&self, out: &mut String) {
         if self.status != Status::Running {
             out.push_str(tr(if self.status == Status::Won {
@@ -1774,11 +1801,42 @@ impl ArcadeGame for Poker {
         self.taps.cancel();
     }
 
+    fn live_while_paused(&self) -> bool {
+        self.net.is_some()
+    }
+
+    fn leave_asks(&self) -> bool {
+        self.net.as_ref().is_some_and(|n| n.phase == Some(Phase::Playing) && n.you.is_some())
+    }
+
+    fn name(&self) -> &'static str {
+        "Poker"
+    }
+
+    fn bar_line(&self, out: &mut String) -> (u32, Option<i32>) {
+        if self.screen != Screen::Table {
+            return (0, None);
+        }
+        let Some(n) = &self.net else {
+            out.push_str(tr(S::LbPkPractice));
+            let over = self.table.as_ref().is_some_and(|t| t.is_over());
+            return (self.hand_no, (self.settled() && (over || self.hand_no > 1)).then(|| self.stacks[0] as i32 - STACK as i32));
+        };
+        if n.code.is_empty() {
+            out.push_str(tr(S::LbQuick));
+        } else {
+            out.push_str(tr(S::BarRoom));
+            out.push(' ');
+            out.push_str(&n.code);
+        }
+        (n.n, None)
+    }
+
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
         let p = self.picker();
         match self.screen {
             Screen::Rooms => {
-                let online = JsConn.available();
+                let online = tables::available();
                 p.register(out, if online { &["practice", "quick"] } else { &["practice"] }, online);
             }
             Screen::Online => out.push(("back", p.tiles()[0])),
@@ -2000,7 +2058,7 @@ impl Poker {
 
     fn draw_entry(&self) {
         let (p, pal) = (self.picker(), lobby::pal());
-        let online = JsConn.available();
+        let online = tables::available();
         p.header(pal, "Poker", tr(S::LbPkLine));
         if self.screen == Screen::Rooms {
             p.friends(pal, online, &self.taps);
@@ -2332,6 +2390,71 @@ mod tests {
     }
 
     #[test]
+    fn the_app_bar_says_practice_and_the_hand_and_the_chips_won_once_it_is_settled() {
+        let mut g = Poker::new();
+        let mut line = String::new();
+        assert_eq!((g.name(), g.bar_line(&mut line), line.as_str()), ("Poker", (0, None), ""), "the picker: the name alone");
+        assert!(!g.live_while_paused() && !g.leave_asks());
+        g.start(3, Level::Easy);
+        assert_eq!(g.bar_line(&mut line), (1, None), "hand 1, none ended yet");
+        assert_eq!(line, tr(S::LbPkPractice));
+        for _ in 0..40000 {
+            if g.table.as_ref().is_some_and(|t| t.is_over()) && g.settled() {
+                break;
+            }
+            if g.ready() {
+                g.click(Action::Call);
+            }
+            g.update(0.1, &Input::default());
+        }
+        assert_eq!(g.bar_line(&mut String::new()), (1, Some(g.stacks[0] as i32 - STACK as i32)));
+        assert!(!g.live_while_paused(), "offline, still paused by the hub");
+    }
+
+    #[test]
+    fn a_connected_table_is_read_under_the_hubs_sheet_and_kept_across_the_lobby() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.screen = Screen::Online;
+        assert!(g.live_while_paused(), "an online table is never frozen by the hub's sheet");
+        assert!(!g.leave_asks(), "no hand yet");
+        conn.borrow_mut().inbox.push(
+            "t=state\ngame=poker\nphase=playing\nyou=1\ncode=ABCDEFGH\n\
+seats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=human\nseats.1.name=Minh\n\
+hand.n=3\nhand.ply=0\nhand.turn=0\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n\
+hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown.0=0\nhand.shown.1=0"
+                .into(),
+        );
+        g.interrupted();
+        g.update(1.0 / 30.0, &Input::default());
+        assert!(conn.borrow().inbox.is_empty(), "the socket is read");
+        assert!(g.leave_asks(), "seated at a hand in play");
+        let mut line = String::new();
+        assert_eq!(g.bar_line(&mut line), (3, None));
+        assert_eq!(line, format!("{} ABCDEFGH", tr(S::BarRoom)));
+        g.reset();
+        assert!(g.net.is_some() && !conn.borrow().left, "a connected table is kept");
+        assert_eq!(g.screen, Screen::Table);
+        conn.borrow_mut().taken = true;
+        g.reset();
+        assert!(g.net.is_none() && g.screen == Screen::Rooms && !conn.borrow().left, "another game took the page's socket: forgotten, never left");
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        conn.borrow_mut().taken = false;
+        conn.borrow_mut().status = Some(tables::Status::Failed);
+        g.reset();
+        assert!(g.net.is_none() && g.screen == Screen::Rooms, "a lost one is not kept");
+    }
+
+    #[test]
     fn hands_finish_and_score_with_both_endings() {
         let mut won = false;
         let mut lost = false;
@@ -2413,6 +2536,45 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
         conn2.borrow_mut().inbox.push(state(5, "results", [1300, 700], [300, 300], 3));
         late.update(0.0, &Input::default());
         assert_eq!(late.winner(), None);
+    }
+
+    #[test]
+    fn nothing_at_a_seat_covers_its_name_plate() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let cases = [("waiting", 6, true), ("playing", 2, true), ("playing", 3, true), ("playing", 6, true), ("playing", 6, false), ("results", 2, true), ("results", 6, true)];
+        for (portrait, (phase, n, seated)) in [true, false].into_iter().flat_map(|p| cases.map(|c| (p, c))) {
+            let conn = Rc::new(RefCell::new(FakeConn::default()));
+            conn.borrow_mut().status = Some(tables::Status::Connected);
+            let mut g = Poker::new();
+            g.layout(portrait);
+            let mut net = Net::new();
+            net.conn = Box::new(conn.clone());
+            g.net = Some(net);
+            let you = if seated { "you=0\n" } else { "" };
+            let mut s = format!("t=state\ngame=poker\nphase={phase}\n{you}code=ABCDEFGH\nhost=true\nchips=1000\nblind=20\n");
+            if phase != "waiting" {
+                s += "hand.n=1\nhand.ply=0\nhand.turn=1\nhand.mine=3\nhand.board=28\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n";
+            }
+            for i in 0..n {
+                let kind = if phase == "waiting" && i % 2 == 1 { "bot" } else { "human" };
+                s += &format!("seats.{i}.kind={kind}\nseats.{i}.name=Quỳnh Anh {i}\nseats.{i}.level=1\nhand.stacks.{i}=1000\nhand.bets.{i}=0\nhand.shown.{i}=0\nhand.contributed.{i}=0\n");
+            }
+            conn.borrow_mut().inbox.push(s);
+            g.update(0.0, &Input::default());
+            let cx = g.chat_ctx();
+            let what = format!("poker {phase}, {n} seats, seated {seated}, portrait {portrait}");
+            assert!(g.header_buttons().iter().all(|b| cx.busy.contains(b)), "{what}: SHARE LINK and LEAVE are kept clear");
+            if phase == "waiting" {
+                assert!(cx.seats.iter().all(|s| s.plate.is_none()) && cx.keep.len() >= 6, "{what}: the host's setup controls are kept clear");
+            } else {
+                assert_eq!(g.view.as_ref().map(|v| v.stacks.len()), Some(n));
+                assert!(g.seated() == seated && cx.seats[0].plate.is_some() != seated && cx.seats.len() == n && cx.seats[1..].iter().all(|s| s.plate.is_some()));
+                assert!(cx.busy.contains(&pot_label(portrait, cx.size).1) && cx.busy.len() >= if seated { 6 } else { 5 }, "{what}: the pot, the board, the turn line and the player's cards are kept clear");
+            }
+            let upper_sides: Vec<u8> = cx.seats.iter().filter(|s| portrait && n == 6 && s.at.y == 196.0 && s.plate.is_some()).map(|s| s.seat).collect();
+            crate::chat::assert_effects_keep_clear(&cx, seated.then_some(cx.seats[0].seat), &upper_sides, &what);
+        }
     }
 
     #[test]

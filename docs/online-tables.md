@@ -657,6 +657,15 @@ it pings at once, makes a waiting reconnect go now (never before a 4008
 pause ends), or tries again after it gave up. Only one join is ever in
 flight: a newer one supersedes it, and an older socket is closed.
 
+**One socket, two games.** The page has one socket, and each game holds a
+`JsConn`. The last `JsConn` to join a table, or to begin one from the code
+prompt, owns the socket (`Conn::current`). A game whose table is still the
+page's and still active (joining, connecting, connected or reconnecting)
+keeps it when the player goes to the lobby and comes back (both games'
+`reset`). A table of its own that failed or was left is forgotten after
+`leave()`. A table the other game has since taken over is forgotten, and it is
+never left or read.
+
 ### Messages from the table
 
 The page parses each one, keeps `pong` to itself (`web/arcade_tables.js`),
@@ -810,16 +819,61 @@ field) on the page.
 Presets by number, so at every table, public ones included (`src/fun.rs`).
 Both games share one module for all of it (`src/chat.rs` with `src/fun.rs`):
 the game hands it a `chat::Ctx` (its field size, the two buttons, and each
-seat's anchor and tap area by the server's seat number) and passes it the
-table's messages and the frame's input first. One sheet, behind the star
-button, holds the preset reactions (`react`, the four drawn emotes and four
-phrases, as before), the stickers and the phrases; Tiến lên's own reaction
+seat's face centre, tap area and name plate by the server's seat number)
+and passes it the table's messages and the frame's input first. One sheet,
+behind the star button, holds the preset reactions (`react`: four faces
+and four phrases), the stickers and the phrases; Tiến lên's own reaction
 picker and Poker's NICE button are gone.
 
-- **Stickers:** ten original faces drawn in code (laughing, smug, crying
-  "lost again", shocked, sleepy "hurry up", angry, cool, a kiss, party, a
-  wink) and four friendly teasing phrases, played for 3 s at the sender's
-  seat with a synth sound.
+- **One face style:** the reaction faces (a smile, a laugh, surprise, a
+  frown) and the ten sticker faces are drawn by `src/emoji.rs` from the
+  chat emoji's parts, plus a few kept for stickers (lidded and shut eyes,
+  a smirk, a kiss, gritted teeth, a "!", a "z", a party hat). A reaction
+  face is a bare 32 dp drawing; a phrase sits in a cream bubble with a
+  tail. Each pops from 0.6 past 1.06 to 1 over 0.26 s, holds, and fades
+  over 0.2 s; nothing loops; under reduced motion there is no pop.
+- **Clear of the name plates and the game's text:** a seat's sticker and
+  its caption, a throw's hit, its reactions and its chat bubble keep clear
+  of every seat's name plate (`table_ui::plate_area`), of the areas the
+  game declares busy in every phase (`chat::Ctx::busy`), of the host's
+  controls (`chat::Ctx::keep`) and of the star and chat buttons.
+  - Tiến lên: the waiting panel, points row, LEAVE and RULES and the
+    host's REMOVE buttons; during a hand the pile (as wide as the widest
+    play), the note line, PLAY, PASS, HINT and SORT, and the other seats'
+    cards and cards-left badges; at the end the results sheet, its buttons
+    and the cards each seat still holds.
+  - Poker: SHARE LINK and LEAVE always; during a hand the pot label, the
+    board, the turn line and the player's cards and hand name; in setup
+    the hint line, with +BOT, level, X, chips -/+ and START kept clear.
+    Setup still places effects at the table's seat positions, not at the
+    rows it draws (a follow-up issue).
+
+  One box function per kind (`fun::sticker_boxes`, `hit_box`,
+  `reaction_box`, the chat's bubble) places the drawing from one
+  `fun::Room`, built by `chat::room` for the drawing and the tests alike.
+  A sticker shrinks under what is above it and moves along its row to the
+  nearest free place; a caption goes over the face, else beside it, else
+  beside or under the plate; a reaction over the seat or under its plate,
+  else beside it, else along the face's row; a splat moves along its row
+  off anything there and rises to the top of the face before it shrinks.
+  A chat bubble is 200 dp wide in landscape where it fits and never under
+  150: over the seat, under its plate (and under the cards just below
+  it), beside the seat on one of two rows (centred on the face above the
+  seat's own plate, or ending at the face's centre), or under the game's
+  things below the seat, always next to the seat it belongs to. Where
+  none fits, a 150 dp bubble takes the first of those places clear of all
+  but the other seats' plates, and the test holds it to covering nothing
+  else. Only Poker's two upper side seats in portrait with six players,
+  and Tiến lên's top seat on the host's phone in the waiting room (its
+  REMOVE under the plate), do that. The test
+  `nothing_at_a_seat_covers_its_name_plate` checks every seat in both
+  games, portrait and landscape, in the waiting room or setup, during a
+  hand and at the results, the player's own seat and a spectator's view
+  included.
+- **Stickers:** ten original faces (laughing, smug, crying "lost again",
+  shocked, sleepy "hurry up", angry, cool, a kiss, party, a wink) and four
+  friendly teasing phrases, played for 3 s at the sender's seat with a
+  synth sound.
 - **Throwables:** a tap on another seat (a person or a bot) opens its sheet:
   tomato, egg, slipper, water balloon, flower, heart, little bomb. The item
   flies on an arc to that seat and leaves its hit (splat, bonk stars,
@@ -828,8 +882,8 @@ picker and Poker's NICE button are gone.
   together; the socket attachment again), 60 a minute per table; never
   stored; the host of a private room turns them off for the room (`funcfg`;
   one save, in the same setup budget as `chatcfg`). Mute per player as for chat.
-- **Reduced motion:** stickers are drawn still, and throws show their hit at
-  the target at once, without the flight.
+- **Reduced motion:** stickers and reactions show at once, without the pop,
+  and throws show their hit at the target at once, without the flight.
 
 ## The state machine
 
