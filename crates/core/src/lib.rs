@@ -30,34 +30,12 @@ pub struct GameRules {
 
 /// Every game's limits, in the order of `proto::GAME_IDS`.
 pub const GAME_RULES: [GameRules; GAME_IDS.len()] = [
-    // Loads of 20 to 600 (a gem); the quickest round trip for a gem is about
-    // 1.5 s, so even all gems stay under 400/s. A load on the hook at time-up
-    // counts (burst). Levels chain while the quota is met: no fixed maximum
-    // beyond a generous ceiling. No win: the run ends at a missed quota.
     GameRules { id: "hook_miner", max_score: 200_000, per_second: 400, burst: 1_200, min_seconds: 2, min_win_seconds: None },
-    // 100 a drone, 250 a cleared wave of four; one shot each 0.42 s. No win.
     GameRules { id: "tank_siege", max_score: 200_000, per_second: 150, burst: 500, min_seconds: 2, min_win_seconds: None },
-    // 48 pairs at 20 + up to 50 combo bonus (3,360), plus 5 a second left of
-    // 300 when the board is cleared (1,500): 4,860 at most.
     GameRules { id: "link_tiles", max_score: 4_860, per_second: 100, burst: 1_600, min_seconds: 2, min_win_seconds: Some(20) },
-    // 40 to 120 a bird, 200 a spare power-up, 300 a cleared flock; three beams
-    // every 0.27 s at full power. No win.
     GameRules { id: "star_flock", max_score: 500_000, per_second: 400, burst: 600, min_seconds: 2, min_win_seconds: None },
-    // 300 for each of the three wisps, 10 a crate, and 5 a second under the
-    // 180 s par at the win (900): about 3,000 at most.
     GameRules { id: "bomb_maze", max_score: 4_000, per_second: 150, burst: 1_000, min_seconds: 2, min_win_seconds: Some(8) },
-    // Tiến lên against bots (practice, offline rules from crates/cards): 300,
-    // 150, 60 or 0 for the place, 20 a round won and 50 a chop, all times the
-    // room (x1, x2, x3). At most about (300 + 13 x 20 + 6 x 50) x 3 = 2,580
-    // a hand; the place points land at once at the end (burst). A win means
-    // playing out 13 cards against three bots: not under 15 s. These are
-    // points only; offline card play never touches coins.
     GameRules { id: "tien_len", max_score: 3_000, per_second: 60, burst: 1_000, min_seconds: 2, min_win_seconds: Some(15) },
-    // Poker against five bots (practice chips, src/games/poker.rs): 10 for the
-    // first decision, then at the end 100 plus the chips won, at most 500: 610
-    // at most, all at once (burst). The quickest hand (every bot folds to the
-    // player) still takes five bot turns of 0.48 s: not under 2 s. Points only;
-    // offline Poker never touches coins.
     GameRules { id: "poker", max_score: 610, per_second: 60, burst: 610, min_seconds: 2, min_win_seconds: Some(2) },
 ];
 
