@@ -135,24 +135,31 @@ pub struct SheetLay {
     pub cells: [Rect; fun::STICKERS],
 }
 
+const SHEET_PAD: f32 = 16.0;
+const SHEET_GAP: f32 = 8.0;
+const SHEET_MAX_W: f32 = 908.0;
+const TILE_TALL: f32 = 66.0;
+const TILE_WIDE: f32 = 72.0;
+
 pub fn sheet_lay(size: Vec2, portrait: bool) -> SheetLay {
-    let (w, h, cols) = if portrait { (size.x, 66.0, [4, 2, 5, 2]) } else { ((size.x - 32.0).min(908.0), 72.0, [4, 4, 10, 4]) };
+    let (w, h, cols) = if portrait { (size.x, TILE_TALL, [4, 2, 5, 2]) } else { ((size.x - 2.0 * SHEET_PAD).min(SHEET_MAX_W), TILE_WIDE, [4, 4, 10, 4]) };
     let x = (size.x - w) / 2.0;
     let faces = fun::REACT_FACES.len();
     let groups = [faces, crate::tables::REACTIONS - faces, fun::STICKERS - fun::PHRASES.len(), fun::PHRASES.len()];
-    let (mut tiles, mut y) = (Vec::new(), h + 20.0);
+    let (mut tiles, mut y) = (Vec::new(), SHEET_PAD + h + SHEET_GAP);
     for (&n, &c) in groups.iter().zip(&cols) {
-        let tw = (w - 32.0 - (c - 1) as f32 * 8.0) / c as f32;
-        tiles.extend((0..n).map(|i| Rect::new(x + 16.0 + (i % c) as f32 * (tw + 8.0), y + (i / c) as f32 * (h + 8.0), tw, h)));
-        y = tiles.last().map_or(y, |t: &Rect| t.bottom() + 8.0);
+        let tw = (w - 2.0 * SHEET_PAD - (c - 1) as f32 * SHEET_GAP) / c as f32;
+        tiles.extend((0..n).map(|i| Rect::new(x + SHEET_PAD + (i % c) as f32 * (tw + SHEET_GAP), y + (i / c) as f32 * (h + SHEET_GAP), tw, h)));
+        y = tiles.last().map_or(y, |t: &Rect| t.bottom() + SHEET_GAP);
     }
-    let top = size.y - y - 8.0;
-    let close = Rect::new(x + w - 16.0 - h, top + 12.0, h, h);
+    let ph = y - SHEET_GAP + SHEET_PAD;
+    let top = size.y - ph;
+    let close = Rect::new(x + w - SHEET_PAD - h, top + SHEET_PAD, h, h);
     let at = |i: usize| tiles[i].offset(vec2(0.0, top));
     SheetLay {
-        panel: Rect::new(x, top, w, y + 8.0),
+        panel: Rect::new(x, top, w, ph),
         close,
-        toggle: Rect::new(close.x - 8.0 - 3.0 * h, close.y, 3.0 * h, h),
+        toggle: Rect::new(close.x - SHEET_GAP - 3.0 * h, close.y, 3.0 * h, h),
         reacts: std::array::from_fn(at),
         cells: std::array::from_fn(|i| at(crate::tables::REACTIONS + i)),
     }
@@ -693,7 +700,7 @@ impl Chat {
         sheet.draw(cx.size.x, cx.size.y, 1.0);
         let host = self.host && self.mode != Mode::None;
         let (head, ink, end) = if self.fun.on || host { (S::FunTitle, p.text_hi, s.toggle.x) } else { (S::FunIsOff, p.amber, s.close.x) };
-        kit::label(tr(head), s.panel.x + 16.0, s.close.center().y + 0.36 * ty::TITLE * k, ty::TITLE * k, end - s.panel.x - 24.0, kit::FLOOR * k, ink, 0.0);
+        kit::label(tr(head), s.panel.x + SHEET_PAD, s.close.center().y + 0.36 * ty::TITLE * k, ty::TITLE * k, end - s.panel.x - SHEET_PAD - SHEET_GAP, kit::FLOOR * k, ink, 0.0);
         kit::button(s.close, "X", kit::Kind::Secondary, true, 0.0, k);
         if host {
             kit::button(s.toggle, tr(if self.fun.on { S::FunTurnOff } else { S::FunTurnOn }), kit::Kind::Secondary, true, 0.0, k);
