@@ -203,6 +203,10 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   router and the Durable Objects have no runtime cycle. **(checked)**
 - Only `core.ts` loads a `.wasm` module (with or without a query such as
   `?module`). **(checked)**
+- Other modules import from `core.ts` only by name, and only `core`,
+  `coreGeneration` and `guarded` (`CORE_NAMES` in the check): no
+  namespace, default, `export *`, `import()` or `require`, so its test seam
+  `useModule` stays with `server/test`. **(checked)**
 - `gen/proto.ts`, `tables/config.ts` and `tables/settle.ts` are leaves:
   `gen/proto.ts` imports nothing, and the other two import nothing but
   `gen/proto.ts`, not even the platform. **(checked)**

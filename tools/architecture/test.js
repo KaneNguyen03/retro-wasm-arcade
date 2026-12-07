@@ -259,6 +259,11 @@ try {
   run("fail", "server code takes the loader as a namespace", ({ write }) => write("server/src/extra.ts", 'import * as loader from "./core";\nexport const swap = loader["useModule"];\n'));
   run("fail", "server code re-exports the whole loader", ({ write }) => write("server/src/extra.ts", 'export * from "./core";\n'));
   run("fail", "server code imports the loader dynamically", ({ write }) => write("server/src/extra.ts", 'export const load = () => import("./core");\n'));
+  run("fail", "server code requires the loader", ({ write }) => write("server/src/extra.ts", 'export const load = () => require("./core");\n'));
+  run("fail", "server code imports useModule by a quoted name", ({ write }) => write("server/src/extra.ts", 'import { "useModule" as swap } from "./core";\nexport const s = swap;\n'));
+  run("fail", "server code imports useModule by an escaped name", ({ write }) => write("server/src/extra.ts", 'import { use\\u004dodule as swap } from "./core";\nexport const s = swap;\n'));
+  run("fail", "server code re-exports useModule by name", ({ write }) => write("server/src/extra.ts", 'export { useModule } from "./core";\n'));
+  run("pass", "server code re-exports a loader name it may use", ({ write }) => write("server/src/extra.ts", 'export { core as loaderCore } from "./core";\n'));
   run("pass", "server code imports named parts of the loader", ({ write }) => write("server/src/extra.ts", 'import { core, guarded } from "./core";\nexport const n = () => guarded(() => core().tl_out_ptr());\n'));
   run("pass", "server code mentions useModule only in a string", ({ write }) => write("server/src/extra.ts", 'export const s = "useModule";\n'));
   run("fail", "the rules adapter loads the wasm again", ({ edit }) => edit("server/src/tables/rules.ts", prepend('import w from "../cards.wasm";')));
