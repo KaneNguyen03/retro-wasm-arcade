@@ -889,10 +889,7 @@ impl Table {
                 out.push(q);
             }
         }
-        out.sort_by_key(|&q| {
-            let c = classify(q).expect("checked");
-            (c.is_bomb(), q.len(), c.top)
-        });
+        crate::stable_sort(&mut out, |a, b| completion_key(a) < completion_key(b));
         out
     }
 
@@ -1045,6 +1042,11 @@ impl Game for Table {
     }
 }
 
+fn completion_key(q: &CardSet) -> (bool, usize, Card) {
+    let c = classify(*q).expect("checked");
+    (c.is_bomb(), q.len(), c.top)
+}
+
 /// The lowest `k` cards of a set.
 fn lowest_k(set: CardSet, k: usize) -> CardSet {
     set.iter().take(k).fold(CardSet::EMPTY, CardSet::with)
@@ -1136,6 +1138,23 @@ mod tests {
 
     fn combo(s: &str) -> Combo {
         classify(set(s)).unwrap_or_else(|| panic!("{s} is not a combination"))
+    }
+
+    #[test]
+    fn completions_sort_in_the_order_of_slice_sort_by_key() {
+        let mut rng = crate::Rng::new(11);
+        for round in 0..400 {
+            let n = 13 + rng.below(14);
+            let hand = crate::card::deal(&mut rng, 1, n)[0];
+            let mut v = plays(hand);
+            rng.shuffle(&mut v);
+            v.truncate(1 + rng.below(v.len()));
+            let mut old = v.clone();
+            old.sort_by_key(completion_key);
+            let mut new = v;
+            crate::stable_sort(&mut new, |a, b| completion_key(a) < completion_key(b));
+            assert_eq!(new, old, "round {round}");
+        }
     }
 
     #[test]
