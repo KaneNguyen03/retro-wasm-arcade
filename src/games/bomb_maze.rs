@@ -512,7 +512,7 @@ impl ArcadeGame for BombMaze {
     }
 
     fn title(&self) -> &'static str {
-        "BOMB MAZE"
+        "Bomb Maze"
     }
 
     fn accent(&self) -> Color {

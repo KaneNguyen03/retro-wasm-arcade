@@ -509,7 +509,7 @@ impl ArcadeGame for HookMiner {
     }
 
     fn title(&self) -> &'static str {
-        "HOOK MINER"
+        "Hook Miner"
     }
 
     fn accent(&self) -> Color {

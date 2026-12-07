@@ -1751,7 +1751,7 @@ impl ArcadeGame for TienLen {
     }
 
     fn title(&self) -> &'static str {
-        "TIEN LEN"
+        "Tien len"
     }
 
     fn accent(&self) -> Color {
@@ -1918,6 +1918,10 @@ impl ArcadeGame for TienLen {
 
     fn chrome(&self) -> Chrome {
         Chrome::Table
+    }
+
+    fn added(&self) -> u32 {
+        super::day(2026, 11, 28)
     }
 
     fn glow(&self) -> bool {

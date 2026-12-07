@@ -1632,7 +1632,7 @@ impl ArcadeGame for Poker {
         "poker"
     }
     fn title(&self) -> &'static str {
-        "POKER"
+        "Poker"
     }
     fn accent(&self) -> Color {
         TEAL
@@ -1764,6 +1764,10 @@ impl ArcadeGame for Poker {
     }
     fn chrome(&self) -> Chrome {
         Chrome::Table
+    }
+
+    fn added(&self) -> u32 {
+        super::day(2026, 11, 28)
     }
 
     fn glow(&self) -> bool {

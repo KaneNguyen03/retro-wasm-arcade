@@ -65,17 +65,24 @@ strings! {
     // Navigation
     Games => "Games", "Trò chơi";
     Ranking => "Ranking", "Xếp hạng";
-    Shop => "Shop", "Cửa hàng";
     Profile => "Profile", "Hồ sơ";
 
     // Top bar and lobby
     Player => "Player", "Người chơi";
     Pts => "pts", "điểm";
-    Featured => "FEATURED", "NỔI BẬT";
-    Play => "PLAY", "CHƠI";
-    AllGames => "All games", "Tất cả trò chơi";
+    Featured => "Featured", "Nổi bật";
+    Play => "Play", "Chơi";
+    MoreGames => "More games", "Trò chơi khác";
     Best => "BEST", "KỶ LỤC";
-    New => "NEW", "MỚI";
+    Record => "Best", "Kỷ lục";
+    New => "New", "Mới";
+    LineHookMiner => "Reel in gems before time runs out", "Kéo đá quý lên trước khi hết giờ";
+    LineTankSiege => "Drive your tank, guard the core", "Lái xe tăng, giữ vững lõi";
+    LineLinkTiles => "Link pairs, two turns at most", "Nối cặp ô, rẽ tối đa hai lần";
+    LineStarFlock => "Slide your glider, clear every flock", "Lướt tàu, hạ sạch từng đàn";
+    LineBombMaze => "Bomb your way to all three wisps", "Đặt bom mở đường, diệt cả ba con ma";
+    LineTienLen => "Play out all your cards first", "Đánh hết bài trước là thắng";
+    LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em với chip tập";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
     HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
     HintKeys => "Click a card or press 1-7", "Nhấn vào thẻ hoặc phím 1-7";
@@ -88,34 +95,20 @@ strings! {
     You => "You", "Bạn";
     ThisWeek => "This week", "Tuần này";
 
-    // Shop (no backend yet)
-    ShopTitle => "Item shop", "Cửa hàng vật phẩm";
-    ShopLine => "Trade points for skins, badges and titles.", "Đổi điểm lấy giao diện, huy hiệu, danh hiệu.";
-    Skins => "Skins", "Giao diện";
-    Badges => "Badges", "Huy hiệu";
-    Titles => "Titles", "Danh hiệu";
-    ItemEmber => "Ember glider", "Tàu Than Hồng";
-    ItemFrost => "Frost glider", "Tàu Băng Giá";
-    ItemJade => "Jade tank", "Xe tăng Ngọc";
-    ItemOrbit => "Orbit badge", "Huy hiệu Quỹ Đạo";
-    ItemCrown => "Crown badge", "Huy hiệu Vương Miện";
-    ItemOwl => "Night Owl", "Cú Đêm";
-    ItemChef => "Combo Chef", "Bếp Trưởng Combo";
-    YouHave => "You have", "Bạn có";
-
     // Honesty about local points, wherever points are shown
     LocalPoints => "Points are saved on this device only.", "Điểm chỉ được lưu trên máy này.";
     LocalReset => "They may reset when online accounts arrive.", "Có thể bị đặt lại khi có tài khoản trực tuyến.";
     OnDevice => "on this device", "trên máy này";
 
     // Profile
-    Edit => "EDIT", "SỬA";
+    Edit => "Edit", "Sửa";
     Points => "Points", "Điểm";
     Runs => "Runs", "Lượt chơi";
     NextRank => "Next rank", "Hạng tiếp theo";
     TopRank => "Top rank reached", "Đã đạt hạng cao nhất";
     BestScores => "Best scores", "Kỷ lục từng trò";
     Plays => "plays", "lượt";
+    NotPlayed => "Not played yet", "Chưa chơi";
     TierSpark => "Spark", "Tia Lửa";
     TierPulse => "Pulse", "Nhịp Sáng";
     TierNeon => "Neon", "Neon";
@@ -193,7 +186,6 @@ strings! {
     NotSaved => "Not saved", "Chưa lưu được";
     KeysResume => "P or Space: resume", "P hoặc Space: tiếp tục";
     KeysAgain => "Space: play again", "Space: chơi lại";
-    Soon => "SOON", "SẮP CÓ";
     RankEmpty => "Play any game to earn points.", "Chơi bất kỳ trò nào để nhận điểm.";
     RankOpens => "The board opens with online accounts.", "Bảng mở khi có tài khoản trực tuyến.";
 
@@ -524,6 +516,20 @@ fn game_hint_vi(id: &str, touch: bool) -> Option<[&'static str; 2]> {
         ("tien_len", false) => ["NHẤN chọn bài, rồi bấm Đánh", "MŨI TÊN+LÊN chọn, XUỐNG qua"],
         ("tien_len", true) => ["CHẠM chọn bài, rồi bấm Đánh", "Chặn bài trên bàn hoặc Qua"],
         ("poker", _) => ["Chạm nút để chơi Hold em", "Bài riêng và bài chung"],
+        _ => return None,
+    })
+}
+
+/// The featured card's one line about a game, by game id.
+pub fn game_line(id: &str) -> Option<S> {
+    Some(match id {
+        "hook_miner" => S::LineHookMiner,
+        "tank_siege" => S::LineTankSiege,
+        "link_tiles" => S::LineLinkTiles,
+        "star_flock" => S::LineStarFlock,
+        "bomb_maze" => S::LineBombMaze,
+        "tien_len" => S::LineTienLen,
+        "poker" => S::LinePoker,
         _ => return None,
     })
 }

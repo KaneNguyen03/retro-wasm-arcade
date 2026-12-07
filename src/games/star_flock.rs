@@ -416,7 +416,7 @@ impl ArcadeGame for StarFlock {
     }
 
     fn title(&self) -> &'static str {
-        "STAR FLOCK"
+        "Star Flock"
     }
 
     fn accent(&self) -> Color {

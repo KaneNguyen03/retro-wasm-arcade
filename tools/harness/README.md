@@ -46,14 +46,16 @@ its three rooms and Poker its practice row (the online buttons are grey and
 not targets). Pictures: one per game.
 
 **Lobby (`menu`).** The page loads the wasm with HTTP 200 and
-`application/wasm`; the lobby is up on Games with the four tabs, the gear
-and the featured card; the check then scrolls through (wheel on the desktop,
-a finger drag on touch screens) until every game card has been wholly in
-view, never overlapping, each drawn (not blank). Pictures: the top (`menu`) and the end
+`application/wasm`; the lobby is up on Games with the three tabs (no
+Shop), the gear and the featured card, whose Play button lies on the
+featured game's own card (the grid does not repeat it); the check then
+scrolls through (wheel on the desktop, a finger drag on touch screens)
+until every game card has been wholly in view, never overlapping, each
+drawn (not blank). Pictures: the top (`menu`) and the end
 (`menu-scrolled`).
 
-**Sections.** `ranking`, `shop` and `profile` are opened with their tab and
-photographed. On Profile, EDIT opens the browser's prompt, which the check
+**Sections.** `ranking` and `profile` are opened with their tab and
+photographed. On Profile, Edit opens the browser's prompt, which the check
 answers with the Vietnamese name `Tiến Lê`; it must be stored and drawn.
 `settings` opens the sheet with the gear, checks every row is there,
 scrolls each row into view (on a short window the rows scroll inside the
@@ -181,10 +183,10 @@ frame the hub reports what is on screen, and the page exposes it as
 
 ```js
 {
-  games: [{ id: "hook_miner", title: "HOOK MINER", best: 0 }, ...],  // menu order
+  games: [{ id: "hook_miner", title: "Hook Miner", best: 0 }, ...],  // menu order
   frame: 412,           // frames drawn
   screen: "game",       // or "menu" (the lobby)
-  section: "games",     // lobby section: "games", "ranking", "shop", "profile"
+  section: "games",     // lobby section: "games", "ranking", "profile"
   sheet: false,         // settings sheet open
   scroll: 0,            // lobby scroll, CSS px, and how far it can go:
   scrollMax: 640,

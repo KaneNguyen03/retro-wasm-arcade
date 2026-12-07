@@ -2,7 +2,7 @@
 //! A new game is covered as soon as it is registered there; its own rules
 //! still need tests in its own file (see docs/adding-a-game.md).
 
-use super::{all, ArcadeGame, Chrome, Input, Status};
+use super::{all, day, ArcadeGame, Chrome, Input, Status};
 use macroquad::prelude::vec2;
 
 /// A varied but repeatable stream of input: every direction, the action
@@ -57,6 +57,18 @@ fn every_game_describes_itself() {
         assert!(!game.action_label().is_empty(), "{id}: empty action label");
         assert!(game.accent().a == 1.0, "{id}: the accent colour must be opaque");
         assert!(game.preview_height() > 0.0, "{id}: preview_height must be positive");
+    }
+}
+
+#[test]
+fn every_game_has_a_line_for_the_featured_card_and_a_past_day_it_was_added() {
+    assert_eq!((day(1970, 1, 1), day(2000, 2, 29), day(2026, 11, 28)), (0, 11_016, 20_785));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock after 1970");
+    let today = (now.as_secs() / 86_400) as u32;
+    for game in all() {
+        let id = game.id();
+        assert!(crate::i18n::game_line(id).is_some(), "{id}: no line for the featured card in i18n::game_line");
+        assert!(game.added() <= today, "{id}: added in the future");
     }
 }
 

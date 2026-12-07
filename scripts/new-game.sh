@@ -2,15 +2,15 @@
 # Scaffold a new game: a small playable placeholder that already passes
 # scripts/check.sh, for you to turn into an original game.
 #
-#   scripts/new-game.sh <id> "<TITLE>"
-#   scripts/new-game.sh ember_run "EMBER RUN"
+#   scripts/new-game.sh <id> "<Title>"
+#   scripts/new-game.sh ember_run "Ember Run"
 #
 # Creates src/games/<id>.rs and tools/harness/plays/<id>.js and registers the
 # game in src/games/mod.rs. Read docs/adding-a-game.md before designing it.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-  echo "usage: scripts/new-game.sh <id> \"<TITLE>\"" >&2
+  echo "usage: scripts/new-game.sh <id> \"<Title>\"" >&2
   exit 2
 fi
 id="$1"
@@ -19,8 +19,8 @@ if [[ ! "$id" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ ]]; then
   echo "error: the id must be snake_case, for example ember_run" >&2
   exit 2
 fi
-if [[ ! "$title" =~ ^[A-Z0-9][A-Z0-9\ ]*$ ]]; then
-  echo "error: the title must be capitals, digits and spaces, for example \"EMBER RUN\"" >&2
+if [[ ! "$title" =~ ^[A-Z0-9][A-Za-z0-9\ ]*$ ]]; then
+  echo "error: the title must be letters, digits and spaces, starting with a capital or a digit, for example \"Ember Run\"" >&2
   exit 2
 fi
 
@@ -77,8 +77,11 @@ Next:
   1. Read docs/adding-a-game.md: the design must be original, with no asset files.
   2. Add $id to GAME_IDS in crates/proto/src/lib.rs, run scripts/gen-proto.sh,
      and give it limits in server/src/games.ts: the check fails until then.
-  3. Replace the placeholder rules and art in $game, with tests for your rules.
-  4. Teach the browser check to score in $play.
-  5. Run scripts/check.sh and look at harness-out/index.html.
+  3. Give it one line for the hub's featured card: an S::Line... key in English
+     and Vietnamese in src/i18n.rs, returned by i18n::game_line: the check
+     fails until then.
+  4. Replace the placeholder rules and art in $game, with tests for your rules.
+  5. Teach the browser check to score in $play.
+  6. Run scripts/check.sh and look at harness-out/index.html.
 The menu's number keys cover the first five games; a sixth is opened by click or tap.
 DONE

@@ -766,7 +766,7 @@ impl ArcadeGame for TankSiege {
     }
 
     fn title(&self) -> &'static str {
-        "TANK SIEGE"
+        "Tank Siege"
     }
 
     fn accent(&self) -> Color {

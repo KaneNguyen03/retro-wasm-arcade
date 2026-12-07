@@ -756,7 +756,7 @@ impl ArcadeGame for LinkTiles {
     }
 
     fn title(&self) -> &'static str {
-        "LINK TILES"
+        "Link Tiles"
     }
 
     fn accent(&self) -> Color {

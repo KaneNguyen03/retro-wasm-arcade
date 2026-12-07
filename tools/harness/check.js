@@ -305,8 +305,11 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const silent = await audio();
     check("audio waits for a gesture", silent && silent.state === "locked" && silent.played === 0, JSON.stringify(silent));
     check("lists at least one game", games.length > 0);
-    const nav = ["tab_games", "tab_ranking", "tab_shop", "tab_profile", "settings", "featured"].filter((n) => !st.targets[n]);
+    const nav = ["tab_games", "tab_ranking", "tab_profile", "settings", "featured"].filter((n) => !st.targets[n]);
     check("tabs, settings and the featured card are there", nav.length === 0, `missing ${nav.join(", ")}`);
+    check("the shop, not built yet, has no tab", !st.targets.tab_shop, "tab_shop is a target");
+    const featured = games.length > 0 && st.targets[games[0].id];
+    check("the featured game is its own card, not repeated in the grid", featured && inside(st.targets.featured, featured), `featured ${JSON.stringify(st.targets.featured)}, ${games[0] && games[0].id} ${JSON.stringify(featured)}`);
     const image = await shot("", "lobby");
     const whole = measure(image);
     check("not blank", !isBlank(whole), `${whole.colors} colours, ${(whole.edges * 100).toFixed(2)}% edges`);
@@ -348,7 +351,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await shot("scrolled", "lobby, scrolled to the end");
   });
 
-  // --- Lobby: Ranking, Shop, Profile, settings, Vietnamese -----------------
+  // --- Lobby: Ranking, Profile, settings, Vietnamese ----------------------
   const sectionShot = async (section, check, shot, label, suffix = "") => {
     await d.press(`tab_${section}`, 2);
     const ok = await d.until(`(a) => a.section === ${JSON.stringify(section)}`, 20);
@@ -362,14 +365,12 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
     return st;
   };
-  for (const section of ["ranking", "shop"]) {
-    await record(section, async ({ check, shot }) => {
-      await d.open(baseUrl, query({}));
-      await d.frames(4);
-      await sectionShot(section, check, shot, `${section} (coming soon)`);
-      rec.frameMs = await d.frameTime(8);
-    });
-  }
+  await record("ranking", async ({ check, shot }) => {
+    await d.open(baseUrl, query({}));
+    await d.frames(4);
+    await sectionShot("ranking", check, shot, "ranking (no server: the preview)");
+    rec.frameMs = await d.frameTime(8);
+  });
   await record("profile", async ({ check, shot }) => {
     await d.open(baseUrl, query({}));
     await d.frames(4);

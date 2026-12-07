@@ -22,14 +22,14 @@ These are not negotiable, and `scripts/check.sh` enforces the second one.
 ## Quick start
 
 ```sh
-scripts/new-game.sh ember_run "EMBER RUN"
+scripts/new-game.sh ember_run "Ember Run"
 scripts/check.sh --quick
 ```
 
 The script writes `src/games/ember_run.rs` (a small playable placeholder: a
 net that chases a spark), writes `tools/harness/plays/ember_run.js`, and adds
-the game to `src/games/mod.rs`. Three more steps let the game earn points,
-and the check fails until they are done:
+the game to `src/games/mod.rs`. Four more steps let the game earn points
+and show in the hub, and the check fails until they are done:
 
 1. Add the id to `GAME_IDS` in `crates/proto/src/lib.rs`, in the order of
    `all()`.
@@ -37,6 +37,8 @@ and the check fails until they are done:
 3. Give the game its limits in `GAMES` in `server/src/games.ts`
    (`docs/backend.md` says how each number is chosen), or the server refuses
    its runs.
+4. Give it one line for the hub's featured card: an `S::Line…` key in
+   English and Vietnamese in `src/i18n.rs`, returned by `i18n::game_line`.
 
 Then the check passes, and you replace the placeholder with your design.
 
@@ -51,7 +53,10 @@ places still assume six: the `keys` array in `Lobby::frame` (keys `1` to
 hint `S::HintKeys` in `src/i18n.rs`.
 Update both, and the table in `README.md`. Add the game's two card lines in
 Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the card shows
-the English lines in both languages.
+the English lines in both languages. Add its one line for the featured card
+(an `S::Line…` key in English and Vietnamese) to `i18n::game_line`, and
+return the day it joins from `added()` (`games::day(y, m, d)`) so the hub
+tags it New for two weeks; `contract.rs` fails without the line.
 
 ## Words inside the game
 
@@ -70,7 +75,7 @@ Defined in `src/games/mod.rs`.
 | Method | What the hub expects |
 | --- | --- |
 | `id()` | Stable snake_case name. It is the best-score storage key and the `?game=` URL parameter, so never rename it after release. |
-| `title()`, `accent()` | Capitals, ASCII (Oxanium draws ASCII; anything else falls back to Chakra Petch, see `docs/assets.md`). The accent colours the card, the HUD and the bezel. |
+| `title()`, `accent()` | Title case, ASCII (Oxanium draws ASCII; anything else falls back to Chakra Petch, see `docs/assets.md`). The accent colours the HUD and the bezel; the hub's cards stay calm. |
 | `controls_hint()`, `touch_hint()` | Two short lines each for the menu card. Keep them under about 28 characters or they are shrunk to fit. |
 | `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()` (default `tr(S::Fire)`; translated, like every word the game draws). |
 | `layout(portrait)` | Size of the field in the game's own units; called every frame before `update` and `draw`. The hub scales and centres it. Return a different size in portrait if the game should turn (see Link Tiles). |
@@ -83,6 +88,7 @@ Defined in `src/games/mod.rs`.
 | `hud_stats(out)` | One to four `Stat`s, most important first: `Lives(n)` (drawn as hearts), `Time { secs, down }` (a countdown turns red in its last 10 s), `Goal { score, target }` (a bar), `Stage(S::Wave, n)`, `Count(S::Foes, n)`. The hub draws them large in the status panel beside or under the field, or as one line in the HUD bar when there is no room (`games::write_line`, at most 48 characters). Names are `S::` keys from `src/i18n.rs`. |
 | `end_reason(out)` | Once the run is over, one line saying why, in the current language: `fill(out, tr(S::WhyTimeUp), &[score, target])`. Shown under the results headline. Nothing while running. |
 | `probe(out)` | Optional test hook: a compact text picture of the state for the game's scripted player. Default: nothing. |
+| `added()` | The day the game joined (`games::day(2026, 11, 28)`): the hub tags it New for `games::NEW_DAYS` days. Default 0: never New. |
 | `chrome()`, `glow()`, `targets(out)`, `interrupted()` | Card tables only; the defaults are right for an arcade game. `chrome()` returns `Chrome::Table` for a calm frame: one background (`theme::BG`), no bezel or status panel, and a field that takes the panel's room (`hud_stats` may then be empty). `glow()` says whether the glow pass may run over the game (card tables: `cards_art::glow()`). `targets(out)` names rectangles in field units for the browser check, such as a table's `status` line; names unique, each inside the field (`contract.rs`). `interrupted()` runs on each frame the pause sheet holds the game; a card table drops the press under way there (`kit::Press::cancel`), so a release after resume fires nothing. |
 
 ## Tests a game must have
