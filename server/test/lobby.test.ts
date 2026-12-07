@@ -152,7 +152,7 @@ async function alarmsUntil(table: string, end: number): Promise<void> {
   for (let i = 0; i < 100; i++) {
     const at = await alarmAt(table);
     if (at === null || at > end) return;
-    await advance(table, Math.max(0, at - (await now(table))));
+    await advance(table, Math.max(0, at - (await now(table))) + 1);
   }
   throw new Error("alarms without end");
 }
