@@ -926,9 +926,7 @@ impl TienLen {
         }
         let Online { chat, conn, flying, host_setup, .. } = o;
         chat.hold(host_setup.wait(), false);
-        if chat.update(dt, input, &cx, &mut |msg| {
-            host_setup.send_once(flying, conn.as_mut(), msg);
-        }) {
+        if chat.update(dt, input, &cx, &mut |msg| host_setup.send_once(flying, conn.as_mut(), msg)) {
             return;
         }
         let rules_button = match v.table.phase {

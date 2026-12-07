@@ -1939,9 +1939,7 @@ impl Poker {
         if let (Some(cx), Some(n)) = (cx, self.net.as_mut()) {
             let Net { chat, conn, flying, host_setup, .. } = n;
             chat.hold(host_setup.wait(), false);
-            if chat.update(dt, input, &cx, &mut |msg| {
-                host_setup.send_once(flying, conn.as_mut(), msg);
-            }) {
+            if chat.update(dt, input, &cx, &mut |msg| host_setup.send_once(flying, conn.as_mut(), msg)) {
                 self.taps.cancel();
                 return;
             }
