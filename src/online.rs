@@ -639,7 +639,7 @@ pub fn board_height(width: f32, rows: usize) -> f32 {
 }
 
 fn initial(name: &str) -> String {
-    name.chars().next().map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect())
+    name.chars().next().map_or_else(|| "?".to_owned(), |c| upper(&name[..c.len_utf8()]))
 }
 
 /// Draws the live board: podium, the player's row, then ranks 4 and down.

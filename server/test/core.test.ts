@@ -7,14 +7,11 @@ import trapWasm from "./trap.wasm";
 describe("the one wasm loader", () => {
   afterAll(() => useModule(cardsWasm));
 
-  it("tests with modules of two functions: the interface version, and a free that traps", () => {
-    for (const m of [trapWasm, abi6Wasm]) {
-      expect(WebAssembly.Module.imports(m)).toEqual([]);
-      expect(WebAssembly.Module.exports(m)).toEqual([
-        { name: "tl_abi_version", kind: "function" },
-        { name: "tl_free", kind: "function" },
-      ]);
-    }
+  it("tests with modules that name their interface version and trap in every other function", () => {
+    const fns = (...names: string[]) => names.map((name) => ({ name, kind: "function" }));
+    expect([WebAssembly.Module.imports(trapWasm), WebAssembly.Module.imports(abi6Wasm)]).toEqual([[], []]);
+    expect(WebAssembly.Module.exports(trapWasm)).toEqual(fns("tl_abi_version", "tl_free", "run_points", "vn_day", "vn_week", "vn_week_start"));
+    expect(WebAssembly.Module.exports(abi6Wasm)).toEqual(fns("tl_abi_version", "tl_free"));
   });
 
   it("throws the module away after a trap and makes it afresh on the next call", () => {

@@ -378,6 +378,9 @@ function checkServer(root) {
     const out = [];
     edges.set(rel, out);
     const text = fs.readFileSync(file, "utf8");
+    if (rel !== WASM_IMPORTER && /useModule/.test(text)) {
+      errors.push(`${shown}: mentions useModule, the loader's test seam, which only server/test may use`);
+    }
     for (const b of rawPaths(src, file, text)) errors.push(`${shown}:${b.line}: the string "${b.spec}" leaves server/src or has an escape (a backstop for imports the scanner may have misread)`);
     for (const imp of imports(text)) {
       if (imp.spec === null) {
@@ -406,7 +409,7 @@ function checkServer(root) {
         errors.push(`${at}: does not resolve to a file in server/src`);
         continue;
       }
-      if (r.rel === WASM_IMPORTER && !(imp.names && imp.names.every((n) => CORE_NAMES.includes(n)))) {
+      if (r.rel === WASM_IMPORTER && !imp.typeOnly && !(imp.names && imp.names.every((n) => CORE_NAMES.includes(n)))) {
         errors.push(`${at}: from ${WASM_IMPORTER}, import only { ${CORE_NAMES.join(", ")} } by name; its other exports (useModule) are for server/test`);
       }
       if (r.wasm && rel !== WASM_IMPORTER) {
