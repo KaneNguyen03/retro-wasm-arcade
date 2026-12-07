@@ -879,37 +879,58 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   counting it
   ([#29](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/29)).
   The 10 minutes between them are room for a late alarm and for tries again.
-  - **On the alarm:** the table's alarm comes no later than 20 minutes after
-    the last report while anyone sits there. In a hand and its results the
-    turns' and the results' alarms come sooner anyway; a quiet waiting room
-    (a host alone in a private room) gets one of its own. An alarm that finds
-    the report due sends it before it runs the table.
+  - **When it goes out:** a table's commit sends a refresh that is due
+    before it sets its alarm and saves, so the save stores the time of the
+    report (`TableState.reportedAt`) with the event's own change, and the
+    alarm counts from it. A refresh never carries seats the table has not
+    saved: a change of seats still goes after the save, as before, and
+    counts as the latest report while it is on its way.
+  - **On the alarm:** a waiting room with anyone in it (a host alone in a
+    private room, players whose seats are held) has an alarm for the
+    refresh, no later than 20 minutes after the last report. In a hand and
+    its results an alarm comes anyway (every turn, 20 s at most, and at the
+    end of the results, 60 s at most), and the refresh goes with the first
+    event or alarm after it falls due.
   - **It stops** once nobody sits there: an empty table waiting to close has
     no alarm for it, and a closed one has none at all.
-  - **No write of its own:** the time of the last report
-    (`TableState.reportedAt`) rides along with the table's next save and
-    never causes one. After an eviction the stored time can only be older,
-    so the lobby may hear early, never late.
+  - **After a hibernation** the table reads the time of its last report from
+    storage, so a woken table does not send the refresh again.
   - **A report that fails,** gives up or finds the lobby busy is logged, and
     the game goes on.
     - A change of seats that failed is tried again at the table's next
-      event or alarm, as before: once each, or twice at an alarm that also
-      finds a refresh due (the refresh, then the alarm's own commit).
-    - A refresh that failed is tried again 30 seconds later, not sooner:
-      events before then skip it, and while anyone sits there the alarm
-      comes then. The wait is kept in memory only, so a table back from an
-      eviction may try at once.
+      event or alarm, as before.
+    - A refresh that failed is tried again after 30 s, then 1, 2 and 4
+      minutes, then every 5 minutes (`LOBBY_RETRY_MAX_MS`), and after 30 s
+      again once a report goes through: at most 15 tries in the first hour
+      of an outage, then 12 an hour. Events before the next try skip it. The
+      wait is kept in memory only, so a table back from an eviction may try
+      at once.
     - A lobby that does not answer holds the event that asked for up to
-      5 s (`ioTimeoutMs`), as any report did before; a refresh adds at most
-      one such wait every 30 s per table with players.
-  - **Cost:** about 3 reports an hour per table with players. Each report is
-    2 lobby writes for a public table (who sits where, and its quick-join
-    list) and 1 for a private room: at most 6 lobby writes an hour, 144 a
-    day for a public table in play around the clock. The table itself
-    writes at most one more alarm per report (the alarm set for it, when it
-    comes before the next turn's): at most 3 an hour, billed like its other
-    writes. Reporting at every deal instead would cost about 2 lobby writes
-    a hand.
+      5 s (`ioTimeoutMs`), as any report did before; a refresh adds one such
+      wait per try.
+  - **Cost, with a lobby that answers:** a refresh every 20 minutes at most,
+    about 3 an hour per table with players.
+    - **The lobby:** 2 writes a refresh for a public table (who sits where,
+      and its quick-join list), 1 for a private room: at most 6 an hour, 144
+      a day for a public table in play around the clock. They are not on
+      the tables' meter yet
+      ([#43](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/43)).
+    - **The table, in a hand:** no alarm of its own. The time of the report
+      goes with the save of the event that sends it, which a move or a
+      timeout makes anyway; at most 1 state write a refresh when that event
+      changes nothing else: at most 3 an hour, 72 a day.
+    - **The table, in a quiet waiting room:** 2 writes a refresh, its save
+      and its next alarm. A room that hibernated (the usual case) writes its
+      whole state at its first save anyway. A host alone closes after 30
+      minutes, so such a room gets one refresh.
+    - The table's writes are billed like all its other writes.
+  - **Cost, with a lobby that fails:** in a quiet waiting room each try wakes
+    the table: up to 2 writes (a woken table's first save, and its next
+    alarm), at most 30 in the first hour, then 24 an hour. A lobby slower
+    than 5 s that still applies the reports writes for each try: at most 30
+    lobby writes in the first hour for a public table. In a hand the tries
+    go with events.
+  - Reporting at every deal instead would cost about 2 lobby writes a hand.
 - **Seats reserved by a join** count only once their socket opens: a join
   whose socket never opens frees the seat after 60 s (no squatting a room
   with joins). The host of a private room can remove a player between hands.
@@ -959,8 +980,8 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   - A settlement applied late still pays once (`settles` is at most 1).
 
   A lobby report that gives up is only logged, as before; the table tries
-  a change of seats again at its next event or alarm, and a refresh 30 s
-  later (see "The lobby hears again" above). A late one can still arrive after a newer one
+  a change of seats again at its next event or alarm, and a refresh after
+  30 s, then longer (see "The lobby hears again" above). A late one can still arrive after a newer one
   ([#50](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/50)). A bill of the table's writes
   that gives up is treated like one that failed: it is logged, the writes
   wait for the next bill, and the event goes on (a hand still ends). If D1

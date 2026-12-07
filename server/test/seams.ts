@@ -98,6 +98,13 @@ export function clock<R>(table: string, f: (c: Clock) => R): Promise<R> {
   return inside(table, (t) => f(clockOf(t)));
 }
 
+/** How long the table waits for an awaited D1 or lobby call before its event gives up (memory only, until an eviction). */
+export function ioTimeout(table: string, ms: number): Promise<void> {
+  return inside(table, (t) => {
+    t.ioTimeoutMs = ms;
+  });
+}
+
 /** Removes the table's pending alarm: nothing it scheduled runs until a step runs the alarm. */
 export function dropAlarm(table: string): Promise<void> {
   return inside(table, (t: any) => t.ctx.storage.deleteAlarm());

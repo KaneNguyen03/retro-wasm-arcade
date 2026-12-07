@@ -1,9 +1,9 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { CLOCK, LOBBY_REFRESH_MS, STALE_MS } from "../src/tables/config";
-import { alarmOf, evictKeepingClock, inLobby } from "./connection-helpers";
-import { MINUTE } from "./helpers";
-import { clock, drained, snapshot, vars, writes } from "./seams";
+import { CLOCK, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, STALE_MS } from "../src/tables/config";
+import { alarmOf, evict, inLobby } from "./connection-helpers";
+import { HOUR, MINUTE } from "./helpers";
+import { clock, drained, ioTimeout, patch, snapshot, vars, writes } from "./seams";
 import { advance, plainDeals, Player, playOut, settle, skew, until } from "./tables-helpers";
 
 let lobbies = 0;
@@ -97,15 +97,15 @@ async function reportsOf(table: string): Promise<{ accounts: string[]; closed: b
   return sent;
 }
 
-async function lobbyAnswering(table: string, answer: () => Promise<Response>): Promise<number[]> {
+async function lobbyAnswering(table: string, answer: (url: string, init: RequestInit) => Promise<Response>): Promise<number[]> {
   const tries: number[] = [];
   await vars(table, (e) => ({
     LOBBY: {
       idFromName: (n: string) => e.LOBBY.idFromName(n),
       get: () => ({
-        fetch: () => {
+        fetch: (url: string, init: RequestInit) => {
           tries.push(Date.now());
-          return answer();
+          return answer(url, init);
         },
       }),
     } as any,
@@ -144,6 +144,7 @@ async function alarmsUntil(table: string, end: number): Promise<void> {
 
 describe("SV-T-19: the lobby keeps a stable public table", () => {
   it("bug B-SV-8 (https://github.com/KaneNguyen03/retro-wasm-arcade/issues/29): after more than 30 minutes of hands with the same player, quick join still finds the table and the cap of two tables still counts it", async () => {
+    expect(LOBBY_REFRESH_MS + 5 * MINUTE).toBeLessThanOrEqual(STALE_MS);
     const p1 = await Player.make();
     await p1.join("/v1/tables/quick", { room: "standard" });
     await plainDeals(p1.table);
@@ -193,33 +194,36 @@ describe("SV-T-19: the lobby keeps a stable public table", () => {
 });
 
 describe("the table tells the lobby again while anyone sits there (#29)", () => {
-  it("a quiet room wakes on its own alarm to tell the lobby again, LOBBY_REFRESH_MS after it last did, and writes nothing for it but its next alarm", async () => {
+  it("a quiet room wakes on its own alarm to tell the lobby again, LOBBY_REFRESH_MS after it last did: two writes after a hibernation, the time of the report and the next alarm", async () => {
     const host = await quietRoom();
-    const sent = await reportsOf(host.table);
     const t0 = await now(host.table);
     await alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS - MINUTE);
-    expect(sent).toEqual([]);
+    await evict(host.table);
+    const sent = await reportsOf(host.table);
     const written = await writes(host.table, () => alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS));
     expect(sent).toEqual([expect.objectContaining({ accounts: [host.id], closed: false })]);
-    expect(written).toBe(1);
-    expect(await alarmAt(host.table)).not.toBeNull();
+    expect(written).toBe(2);
+    expect(await snapshot(host.table, async (v) => (await v.stored()).state.alarmAt)).toBe(await alarmOf(host.table));
+    const s = await snapshot(host.table, (v) => v.state!);
+    expect(await alarmAt(host.table)).toBe(Math.min(s.since + CLOCK.lonely + 1, s.reportedAt! + LOBBY_REFRESH_MS));
     host.close();
   });
 
-  it("keeps the time of its last report through an eviction: back in memory, it does not tell the lobby again early", async () => {
+  it("keeps the time of a refresh through a hibernation that comes before any other save: the woken room does not tell the lobby again, nor sets a 0.5 s alarm", async () => {
     const host = await quietRoom();
-    const before = await reportsOf(host.table);
+    const first = await reportsOf(host.table);
     await alarmsUntil(host.table, (await now(host.table)) + LOBBY_REFRESH_MS);
-    expect(before).toHaveLength(1);
-    host.send({ t: "funcfg", on: false });
-    await settle();
-    await skew(host.table, 2_500);
-    await evictKeepingClock(host.table);
-    const sent = await reportsOf(host.table);
-    host.send({ t: "funcfg", on: true });
-    await until(async () => (await snapshot(host.table, (v) => v.state!.funOff)) === false, "the change after the eviction");
-    await drained(host.table);
-    expect(sent).toEqual([]);
+    expect(first).toHaveLength(1);
+    for (const on of [false, true]) {
+      await evict(host.table);
+      const sent = await reportsOf(host.table);
+      host.send({ t: "funcfg", on });
+      await until(async () => (await snapshot(host.table, (v) => v.state!.funOff)) === !on, "the change after the hibernation");
+      await drained(host.table);
+      expect(sent).toEqual([]);
+      expect((await alarmAt(host.table))! - (await now(host.table))).toBeGreaterThan(MINUTE);
+      await skew(host.table, 2_500);
+    }
     host.close();
   });
 
@@ -240,9 +244,9 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
       }),
     }));
     const end = (await now(host.table)) + LOBBY_REFRESH_MS + MINUTE;
-    await alarmsUntil(host.table, end);
+    const written = await writes(host.table, () => alarmsUntil(host.table, end));
     expect(await snapshot(host.table, (v) => [v.state?.phase, v.state?.closeTries])).toEqual(["waiting", 1]);
-    expect(await alarmAt(host.table)).toBeGreaterThan(end);
+    expect(written).toBe(3);
     expect(sent).toHaveLength(1);
     bills.failing = false;
     await alarmsUntil(host.table, Infinity);
@@ -258,11 +262,13 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
   ] as const)("a lobby that is %s: the table tries again 30 s later, not sooner, and still deals; the next try tells the lobby", async (_, answer) => {
     const host = await quietRoom();
     const tries = await lobbyAnswering(host.table, answer);
+    await ioTimeout(host.table, 200);
     await alarmsUntil(host.table, (await now(host.table)) + LOBBY_REFRESH_MS);
     expect(tries).toHaveLength(1);
     const wait = (await alarmAt(host.table))! - (await now(host.table));
     expect(wait).toBeGreaterThan(20_000);
     expect(wait).toBeLessThanOrEqual(30_000);
+    await ioTimeout(host.table, 5_000);
     host.send({ t: "seat", seat: 1, bot: 0 });
     await settle();
     await skew(host.table, 2_500);
@@ -271,7 +277,7 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     expect(tries).toHaveLength(1);
     await vars(host.table, { LOBBY: env.LOBBY });
     const before = await inLobby((l) => Date.now() + l.clockSkew);
-    await alarmsUntil(host.table, (await now(host.table)) + 31_000);
+    await alarmsUntil(host.table, (await now(host.table)) + MINUTE);
     const live = await inLobby((l) => l.live?.[host.table]);
     expect(live.accounts).toEqual([host.id]);
     expect(live.at).toBeGreaterThanOrEqual(before);
@@ -292,29 +298,58 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     guest.close();
   });
 
-  it("a refresh that falls due while a change of seats is unreported: two tries while the lobby is down, then one report with both", async () => {
+  it("a change of seats the lobby missed, with a refresh overdue: no early send and no 0.5 s alarm; the next alarm sends both in one report, after its save", async () => {
     const host = await quietRoom();
     const t0 = await now(host.table);
     await alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS - MINUTE);
-    await skew(host.table, t0 + LOBBY_REFRESH_MS - MINUTE - (await now(host.table)));
+    await evict(host.table);
+    await skew(host.table, t0 + LOBBY_REFRESH_MS + 1_000 - (await now(host.table)));
     const tries = await lobbyAnswering(host.table, () => Promise.reject(new Error("lobby down")));
     const guest = await Player.make();
     expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
     await settle();
-    const n = tries.length;
-    expect(n).toBeGreaterThan(0);
-    await alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS);
-    expect(tries).toHaveLength(n + 2);
+    expect(tries).toHaveLength(2);
+    const next = (await alarmAt(host.table))! - (await now(host.table));
+    expect(next).toBeGreaterThan(10_000);
     await vars(host.table, { LOBBY: env.LOBBY });
     const sent = await reportsOf(host.table);
-    await alarmsUntil(host.table, (await now(host.table)) + 31_000);
+    await alarmsUntil(host.table, (await now(host.table)) + next);
     expect(sent).toEqual([expect.objectContaining({ accounts: [host.id, guest.id], closed: false })]);
+    expect(await snapshot(host.table, async (v) => (await v.stored()).state.reported)).toBe(await snapshot(host.table, (v) => v.state!.reported));
     expect((await inLobby((l) => l.live?.[host.table])).accounts).toEqual([host.id, guest.id]);
     host.close();
     guest.close();
   });
 
-  it("comes at least five minutes before the lobby forgets: room for a late alarm and for tries again", () => {
+  it("a lobby that stays down: tries 30 s, then 1, 2 and 4 minutes apart, then every LOBBY_RETRY_MAX_MS; once it answers, 30 s again", async () => {
+    const host = await quietRoom();
+    await patch(host.table, (st) => {
+      st.since += HOUR;
+    });
+    let up = false;
+    const tries = await lobbyAnswering(host.table, (url, init) => (up ? env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(url, init) : Promise.reject(new Error("lobby down"))));
+    const nextIn = async () => (await alarmAt(host.table))! - (await now(host.table));
+    await alarmsUntil(host.table, (await now(host.table)) + LOBBY_REFRESH_MS);
+    const waits: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      waits.push(Math.round((await nextIn()) / 1_000));
+      await advance(host.table, await nextIn());
+    }
+    expect(waits).toEqual([30, 60, 120, 240, LOBBY_RETRY_MAX_MS / 1_000, LOBBY_RETRY_MAX_MS / 1_000]);
+    expect(tries).toHaveLength(7);
+    up = true;
+    await advance(host.table, await nextIn());
+    expect(tries).toHaveLength(8);
+    expect(Math.round((await nextIn()) / 1_000)).toBe(LOBBY_REFRESH_MS / 1_000);
+    up = false;
+    await advance(host.table, await nextIn());
+    expect(tries).toHaveLength(9);
+    expect(Math.round((await nextIn()) / 1_000)).toBe(30);
+    host.close();
+  });
+
+  it("comes at least five minutes before the lobby forgets: room for a late alarm and for two tries again at the longest wait", () => {
     expect(STALE_MS - LOBBY_REFRESH_MS).toBeGreaterThanOrEqual(5 * MINUTE);
+    expect(STALE_MS - LOBBY_REFRESH_MS).toBeGreaterThanOrEqual(2 * LOBBY_RETRY_MAX_MS);
   });
 });

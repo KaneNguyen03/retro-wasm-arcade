@@ -4,8 +4,7 @@
 // them at the open table with the most players, or opens a new one.
 //
 // Tables report who sits there (tables/table.ts, report()) whenever that
-// changes, and at least every LOBBY_REFRESH_MS while anyone sits there
-// (config.ts); the lobby keeps one storage key per room. Its knowledge can lag a
+// changes; the lobby keeps one storage key per room. Its knowledge can lag a
 // moment behind the tables: a table that turns out full answers 409 and the
 // Worker asks again, leaving that table out.
 
