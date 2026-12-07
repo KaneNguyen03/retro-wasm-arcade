@@ -385,18 +385,13 @@ fn draw_sticker(room: &Room, spot: &Spot, id: u8, k: f32, a: f32) {
         cream(body, spot.at.x, Some(true), crate::i18n::tr(phrase), PHRASE * room.scale * fit * k, PHRASE, a);
         return;
     }
-    face_sticker(r.center(), r.w * k, id, a);
+    if let Some(g) = emoji::sticker(id) {
+        emoji::draw(g, r.center(), r.w * k, a);
+    }
     if let (Some(c), Some(text)) = (caption, caption_text(id)) {
         let t = 15.0 * room.scale;
         art::rrect(c, 8.0, alpha(INK, 0.85 * a));
         crate::common::text_center(text, c.center().x, c.y + t * 1.08, t, alpha(pal::WHITE, a));
-    }
-}
-
-/// Sticker face `id` (0 to 9) in a cell `side` across, at alpha `a`.
-pub fn face_sticker(c: Vec2, side: f32, id: u8, a: f32) {
-    if let Some(g) = emoji::sticker(id) {
-        emoji::draw(g, c, side, a);
     }
 }
 

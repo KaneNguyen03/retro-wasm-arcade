@@ -706,24 +706,19 @@ impl Chat {
             kit::button(s.toggle, tr(if self.fun.on { S::FunTurnOff } else { S::FunTurnOn }), kit::Kind::Secondary, true, 0.0, k);
         }
         let (react_ready, ready) = (self.cooldown <= 0.0 && self.you.is_some(), self.fun_ready());
-        let phrase = |r: Rect, text: &str, on: bool| {
-            kit::label(text, r.center().x, r.center().y + 0.36 * ty::BODY * k, ty::BODY * k, r.w - 8.0 * k, kit::FLOOR * k, if on { p.text_hi } else { p.text_off }, 0.5);
-        };
         for (i, r) in s.reacts.into_iter().chain(s.cells).enumerate() {
-            let on = if i < s.reacts.len() { react_ready } else { ready };
+            let sticker = i.checked_sub(s.reacts.len());
+            let on = if sticker.is_some() { ready } else { react_ready };
             art::rrect(r, 18.0 * k, p.s2);
-            let a = if on { 1.0 } else { 0.4 };
-            match i.checked_sub(s.reacts.len()) {
-                None => match fun::reaction_text(i as u8) {
-                    Some(text) => phrase(r, text, on),
-                    None => {
-                        if let Some(g) = emoji::glyph(fun::REACT_FACES[i]) {
-                            emoji::draw(g, r.center(), r.h * 0.64, a);
-                        }
-                    }
-                },
-                Some(j) if j < 10 => fun::face_sticker(r.center(), r.h * 0.72, j as u8, a),
-                Some(j) => phrase(r, tr(fun::PHRASES[j - 10]), on),
+            let (face, text) = match sticker {
+                Some(j) => (emoji::sticker(j as u8), fun::PHRASES.get(j.wrapping_sub(fun::STICKERS - fun::PHRASES.len())).map(|s| tr(*s))),
+                None => (fun::REACT_FACES.get(i).and_then(|&c| emoji::glyph(c)), fun::reaction_text(i as u8)),
+            };
+            if let Some(g) = face {
+                emoji::draw(g, r.center(), r.h * 0.68, if on { 1.0 } else { 0.4 });
+            }
+            if let Some(text) = text {
+                kit::label(text, r.center().x, r.center().y + 0.36 * ty::BODY * k, ty::BODY * k, r.w - 8.0 * k, kit::FLOOR * k, if on { p.text_hi } else { p.text_off }, 0.5);
             }
         }
     }
