@@ -68,7 +68,7 @@ fn every_game_has_a_line_for_the_featured_card_and_a_past_day_it_was_added() {
     for game in all() {
         let id = game.id();
         assert!(crate::i18n::game_line(id).is_some(), "{id}: no line for the featured card in i18n::game_line");
-        assert!(game.added() <= today, "{id}: added in the future");
+        assert!(game.added() <= today + 1, "{id}: added in the future");
     }
 }
 

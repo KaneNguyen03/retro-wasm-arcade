@@ -165,7 +165,7 @@ fn heading_gap(height: f32) -> f32 {
 }
 
 fn is_new(added: u32, today: u32) -> bool {
-    today < added + games::NEW_DAYS
+    added > 0 && (added..added + games::NEW_DAYS).contains(&today)
 }
 
 // ---------------------------------------------------------------------------
@@ -1294,6 +1294,7 @@ mod tests {
     fn a_game_is_new_for_fourteen_days_from_the_day_it_joined() {
         let joined = games::day(2026, 11, 28);
         assert!(is_new(joined, joined) && is_new(joined, games::day(2026, 12, 11)));
+        assert!(!is_new(joined, joined - 1), "not before it joined");
         assert!(!is_new(joined, games::day(2026, 12, 12)));
         assert!(!is_new(0, games::day(2026, 12, 7)), "a game with no day is not new");
         for game in games::all().iter().filter(|g| g.added() > 0) {
