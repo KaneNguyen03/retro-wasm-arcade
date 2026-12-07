@@ -1891,7 +1891,7 @@ export class CardTable extends DurableObject<Env> {
 
   private async close(): Promise<void> {
     const s = this.state!;
-    if (this.env.LOBBY) this.spend(REQUEST);
+    if (this.env.LOBBY && !s.closeTries) this.spend(REQUEST);
     try {
       await this.bill(true, 2);
     } catch (e) {
