@@ -121,7 +121,7 @@ impl Fun {
     pub fn throw(&mut self, from: u8, to: u8, item: u8) {
         if (item as usize) < THROWABLES && from != to {
             sound::play_with(Sfx::Shoot, 0.4, 1.4 + item as f32 * 0.05);
-            let age = if crate::lobby::reduced_motion() { FLIGHT } else { 0.0 };
+            let age = if calm() { FLIGHT } else { 0.0 };
             if age >= FLIGHT {
                 self.last_hit = Some((to, item));
                 hit_sound(item);
@@ -138,28 +138,29 @@ impl Fun {
     }
 
     /// Reactions, stickers and throws over the table, at the `seats` they
-    /// come from and go to, on a field of `size`.
-    pub fn draw(&self, seats: &[Spot], size: Vec2, scale: f32) {
+    /// come from and go to, kept clear of what `room` holds.
+    pub fn draw(&self, room: &Room, seats: &[Spot]) {
+        let still = calm();
         let spot = |seat: u8| seats.iter().find(|s| s.seat == seat);
         for &(seat, id, age) in &self.reactions {
             let Some(s) = spot(seat) else { continue };
-            draw_reaction(s, id, pop(age), fade(age, REACT), size);
+            draw_reaction(room, s, id, pop(age, still), fade(age, REACT));
         }
         for &(seat, id, age) in &self.stickers {
             let Some(s) = spot(seat) else { continue };
-            draw_sticker(s, id, pop(age), fade(age, STICK), size, scale);
+            draw_sticker(room, s, id, pop(age, still), fade(age, STICK));
         }
         for th in &self.throws {
             let (Some(a), Some(b)) = (spot(th.from), spot(th.to)) else { continue };
-            let r = 16.0 * scale;
-            let (c, s) = hit_at(hit_rect(b.at, b.plate, r));
+            let r = 16.0 * room.scale;
+            let (c, s) = hit_at(hit_box(room, b, th.item), th.item);
             if th.age < FLIGHT {
                 let k = th.age / FLIGHT;
                 let lift = (a.at.distance(c) * 0.35).max(80.0).min((a.at.y.min(c.y) - r - 6.0).max(0.0));
                 let p = a.at.lerp(c, k) - vec2(0.0, lift * 4.0 * k * (1.0 - k));
                 draw_item(p, r, th.item, th.age * 9.0);
             } else {
-                let k = if calm() { 0.45 } else { ((th.age - FLIGHT) / HIT).min(1.0) };
+                let k = if still { 0.45 } else { ((th.age - FLIGHT) / HIT).min(1.0) };
                 draw_hit(c, s, th.item, k, th.age);
             }
         }
@@ -175,11 +176,9 @@ fn hit_sound(item: u8) {
     }
 }
 
-/// How big a reaction or sticker is `age` seconds in: from 0.6 up to 1.06,
-/// then 1 after `motion::CARD`; 1 at once under reduced motion.
-pub fn pop(age: f32) -> f32 {
+fn pop(age: f32, still: bool) -> f32 {
     let k = (age / motion::CARD).min(1.0);
-    if calm() {
+    if still {
         1.0
     } else if k < 0.7 {
         0.6 + 0.46 * art::ease_out(k / 0.7)
@@ -192,34 +191,71 @@ fn fade(age: f32, life: f32) -> f32 {
     ((life - age) / 0.2).clamp(0.0, 1.0)
 }
 
+/// What the effects at a table keep clear of, on a field of `size`: the
+/// seats' plates, what the game draws that they must not cover, and the
+/// chat's buttons. `measure` gives a text's width at a size.
+pub struct Room<'a> {
+    pub size: Vec2,
+    pub scale: f32,
+    pub avoid: Vec<Rect>,
+    pub measure: &'a dyn Fn(&str, f32) -> f32,
+}
+
+impl Room<'_> {
+    /// Whether `r` is on the field and clear of everything to avoid.
+    pub fn clear(&self, r: Rect) -> bool {
+        r.x >= 0.0 && r.y >= 0.0 && r.right() <= self.size.x && r.bottom() <= self.size.y && !self.avoid.iter().any(|a| a.overlaps(&r))
+    }
+
+    fn pick(&self, options: &[Rect]) -> Rect {
+        options.iter().copied().find(|&r| self.clear(r)).unwrap_or(options[0])
+    }
+
+    fn span(&self, left: f32, right: f32, mid: f32) -> (f32, f32) {
+        let mut span = (0.0f32, self.size.y);
+        for a in self.avoid.iter().filter(|a| a.x < right && a.right() > left) {
+            if a.bottom() <= mid {
+                span.0 = span.0.max(a.bottom() + 4.0);
+            } else if a.y >= mid {
+                span.1 = span.1.min(a.y - 4.0);
+            }
+        }
+        span
+    }
+}
+
 /// A reaction's phrase (4 to 7), or `None` for a face.
 pub fn reaction_text(id: u8) -> Option<&'static str> {
     id.checked_sub(4).and_then(|i| REACT_PHRASES.get(i as usize)).map(|s| crate::i18n::tr(*s))
 }
 
-/// A reaction's width at full size: a 32 dp face, or a phrase's bubble.
-pub fn reaction_width(id: u8) -> f32 {
-    reaction_text(id).map_or(REACT_SIDE, |s| crate::common::text_width(s, ty::LABEL) + 24.0)
-}
-
 const REACT_SIDE: f32 = 32.0;
-const TAIL: f32 = 8.0;
+/// A bubble's tail.
+pub const TAIL: f32 = 8.0;
 
-/// A reaction, `w` wide at full size, at scale `k` for the seat at `at`:
-/// over the seat, or under its `plate` (seats along the top edge), on a
-/// field of `size`.
-pub fn reaction_rect(at: Vec2, plate: Option<Rect>, below: bool, w: f32, k: f32, size: Vec2) -> Rect {
-    let (w, h) = (w * k, REACT_SIDE * k);
-    let over = at.y - 34.0 * k - h;
-    let y = if below || over - TAIL * k < 4.0 { plate.map_or(at.y + 40.0 * k, |p| p.bottom()) + TAIL * k + 4.0 } else { over };
-    let x = (at.x - w / 2.0).min(size.x - 4.0 - w).max(4.0);
-    Rect::new(x, y, w, h)
+/// Where reaction `id` goes for `spot` at full size: over the seat, or under
+/// its plate (seats along the top edge), else the other one, else beside the
+/// plate; and its tail: down (over), up (under) or none (beside).
+pub fn reaction_box(room: &Room, spot: &Spot, id: u8) -> (Rect, Option<bool>) {
+    let w = reaction_text(id).map_or(REACT_SIDE, |s| (room.measure)(s, ty::LABEL) + 24.0);
+    let (at, h) = (spot.at, REACT_SIDE);
+    let x = (at.x - w / 2.0).min(room.size.x - 4.0 - w).max(4.0);
+    let over = Rect::new(x, at.y - 34.0 - h, w, h);
+    let under = Rect::new(x, spot.plate.map_or(at.y + 40.0, |p| p.bottom()) + TAIL + 4.0, w, h);
+    let side = spot.plate.unwrap_or(Rect::new(at.x - 30.0, at.y - 30.0, 60.0, 60.0));
+    let beside = [Rect::new(side.right() + 4.0, side.center().y - h / 2.0, w, h), Rect::new(side.x - 4.0 - w, side.center().y - h / 2.0, w, h)];
+    let tailed = |r: Rect| Rect::new(r.x, r.y - TAIL, r.w, r.h + 2.0 * TAIL);
+    let first = if spot.below || over.y - TAIL < 4.0 { [under, over] } else { [over, under] };
+    let pick = first.into_iter().find(|&r| room.clear(tailed(r))).or_else(|| beside.into_iter().find(|&r| room.clear(r))).unwrap_or(first[0]);
+    (pick, if pick == over { Some(true) } else if pick == under { Some(false) } else { None })
 }
 
-fn draw_reaction(s: &Spot, id: u8, k: f32, a: f32, size: Vec2) {
-    let r = reaction_rect(s.at, s.plate, s.below, reaction_width(id), k, size);
+fn draw_reaction(room: &Room, s: &Spot, id: u8, k: f32, a: f32) {
+    let (full, tail) = reaction_box(room, s, id);
+    let c = full.center();
+    let r = Rect::new(c.x - full.w * k / 2.0, c.y - full.h * k / 2.0, full.w * k, full.h * k);
     match reaction_text(id) {
-        Some(text) => cream(r, s.at.x, r.y < s.at.y, text, ty::LABEL * k, ty::LABEL, a),
+        Some(text) => cream(r, s.at.x, tail, text, ty::LABEL * k, ty::LABEL, a),
         None => {
             if let Some(g) = REACT_FACES.get(id as usize).and_then(|&c| emoji::glyph(c)) {
                 emoji::draw(g, r.center(), r.h, a);
@@ -233,46 +269,16 @@ fn tail_x(r: Rect, tip_x: f32) -> f32 {
     tip_x.clamp(r.x + inset, r.right() - inset)
 }
 
-fn cream(r: Rect, tip_x: f32, down: bool, text: &str, size: f32, rest: f32, a: f32) {
+fn cream(r: Rect, tip_x: f32, down: Option<bool>, text: &str, size: f32, rest: f32, a: f32) {
     let c = alpha(CREAM, a);
     art::rrect(r, 14.0f32.min(r.h / 2.0), c);
-    let x = tail_x(r, tip_x);
-    let t = TAIL * size / rest;
-    let (edge, tip) = if down { (r.bottom() - 1.0, r.bottom() + t) } else { (r.y + 1.0, r.y - t) };
-    WORLD.tri((x - t, edge), (x + t, edge), (x, tip), c);
+    if let Some(down) = down {
+        let x = tail_x(r, tip_x);
+        let t = TAIL * size / rest;
+        let (edge, tip) = if down { (r.bottom() - 1.0, r.bottom() + t) } else { (r.y + 1.0, r.y - t) };
+        WORLD.tri((x - t, edge), (x + t, edge), (x, tip), c);
+    }
     crate::common::text_scaled(text, r.center().x, r.center().y + size * 0.35, size, rest, alpha(INK, a));
-}
-
-/// A sticker's face, or a phrase's bubble with its tail (`w` by `h`), for
-/// the seat at `at`: over the face, above the seat's `plate`, smaller when
-/// the seat sits too near the top edge.
-pub fn sticker_rect(at: Vec2, plate: Option<Rect>, w: f32, h: f32, size: Vec2) -> Rect {
-    let bottom = (at.y - 10.0 + h / 2.0).min(plate.map_or(f32::MAX, |p| p.y - 4.0));
-    let k = ((bottom - 6.0) / h).clamp(0.0, 1.0);
-    let (w, h) = (w * k, h * k);
-    let x = (at.x - w / 2.0).clamp(6.0, size.x - w - 6.0);
-    Rect::new(x, bottom - h, w, h)
-}
-
-/// A sticker caption `w` by `h` over the `face`, or under the seat's
-/// `plate` when the face sits at the top edge.
-pub fn caption_rect(face: Rect, plate: Option<Rect>, w: f32, h: f32, size: Vec2) -> Rect {
-    let x = (face.center().x - w / 2.0).clamp(4.0, size.x - w - 4.0);
-    let y = face.y - 4.0 - h;
-    Rect::new(x, if y >= 4.0 { y } else { plate.map_or(face.bottom(), |p| p.bottom()) + 4.0 }, w, h)
-}
-
-/// What a throw's hit fills for the seat at `at` (`r` the thrown thing's
-/// size): over the face, above the seat's `plate`.
-pub fn hit_rect(at: Vec2, plate: Option<Rect>, r: f32) -> Rect {
-    let c = at - vec2(0.0, 10.0);
-    let s = plate.map_or(r, |p| r.min((p.y - 4.0 - c.y) / 3.6)).max(0.0);
-    Rect::new(c.x - 3.6 * s, c.y - 3.8 * s, 7.2 * s, 7.4 * s)
-}
-
-fn hit_at(r: Rect) -> (Vec2, f32) {
-    let s = r.w / 7.2;
-    (vec2(r.center().x, r.y + 3.8 * s), s)
 }
 
 /// A sticker face's cell side at scale 1.
@@ -280,36 +286,90 @@ pub const FACE: f32 = 66.0;
 
 const PHRASE: f32 = 18.0;
 
-fn sticker_size(id: u8, scale: f32) -> Vec2 {
-    match PHRASES.get((id as usize).wrapping_sub(10)) {
-        Some(&s) => vec2(crate::common::text_width(crate::i18n::tr(s), PHRASE * scale) + 24.0, (PHRASE * 2.0 + TAIL) * scale),
-        None => Vec2::splat(FACE * scale),
+fn caption_text(id: u8) -> Option<&'static str> {
+    match id {
+        2 => Some(crate::i18n::tr(S::FunLost)),
+        4 => Some(crate::i18n::tr(S::FunHurry)),
+        _ => None,
     }
 }
 
-fn draw_sticker(spot: &Spot, id: u8, k: f32, a: f32, size: Vec2, scale: f32) {
+/// Where sticker `id` goes for `spot`: its face's cell or its phrase's
+/// bubble (tail included), over the face and above the plate, smaller under
+/// anything above it; and its caption (stickers 2 and 4): over the face,
+/// else beside it, else under the plate.
+pub fn sticker_boxes(room: &Room, spot: &Spot, id: u8) -> (Rect, Option<Rect>) {
+    let wh = match PHRASES.get((id as usize).wrapping_sub(10)) {
+        Some(&s) => vec2((room.measure)(crate::i18n::tr(s), PHRASE * room.scale) + 24.0, (PHRASE * 2.0 + TAIL) * room.scale),
+        None => Vec2::splat(FACE * room.scale),
+    };
+    let at = spot.at;
+    let mid = at.y - 10.0;
+    let mut x = at.x - wh.x / 2.0;
+    for a in room.avoid.iter().filter(|a| a.y < mid && a.bottom() > mid) {
+        if a.x < x + wh.x && a.right() > x {
+            x = if a.center().x < at.x { x.max(a.right() + 4.0) } else { x.min(a.x - 4.0 - wh.x) };
+        }
+    }
+    let x = x.clamp(6.0, room.size.x - wh.x - 6.0);
+    let (top, floor) = room.span(x, x + wh.x, mid);
+    let bottom = (at.y - 10.0 + wh.y / 2.0).min(floor);
+    let k = ((bottom - top.max(6.0)) / wh.y).clamp(0.5, 1.0);
+    let (w, h) = (wh.x * k, wh.y * k);
+    let face = Rect::new(x + (wh.x - w) / 2.0, bottom - h, w, h);
+    let caption = caption_text(id).map(|text| {
+        let t = 15.0 * room.scale;
+        let (w, h) = ((room.measure)(text, t) + 14.0, t * 1.5);
+        let x = (face.center().x - w / 2.0).clamp(4.0, room.size.x - w - 4.0);
+        let mid = face.center().y - h / 2.0;
+        room.pick(&[
+            Rect::new(x, face.y - 4.0 - h, w, h),
+            Rect::new(face.right() + 4.0, mid, w, h),
+            Rect::new(face.x - 4.0 - w, mid, w, h),
+            Rect::new(x, spot.plate.map_or(face.bottom(), |p| p.bottom()) + 4.0, w, h),
+        ])
+    });
+    (face, caption)
+}
+
+const HIT_REACH: [(f32, f32); 7] = [(2.45, 3.25), (2.45, 3.25), (1.8, 1.6), (3.6, 3.6), (3.5, 0.5), (3.5, 0.5), (3.8, 3.0)];
+
+/// What a throw's hit (`item`) fills at `spot`: over the face, raised at
+/// most to the top of the face before it shrinks to stay clear of the plate
+/// and of what is above and below it.
+pub fn hit_box(room: &Room, spot: &Spot, item: u8) -> Rect {
+    let r = 16.0 * room.scale;
+    let (up, down) = HIT_REACH[item.min(6) as usize];
+    let at = spot.at;
+    let (ceiling, floor) = room.span(at.x - 3.6 * r, at.x + 3.6 * r, at.y - 10.0);
+    let s = r.min((floor - ceiling) / (up + down)).min((floor - at.y + 20.0) / down).max(0.0);
+    let c = (at.y - 10.0).clamp(ceiling + up * s, (floor - down * s).max(ceiling + up * s));
+    Rect::new(at.x - 3.6 * s, c - up * s, 7.2 * s, (up + down) * s)
+}
+
+fn hit_at(r: Rect, item: u8) -> (Vec2, f32) {
+    let s = r.w / 7.2;
+    (vec2(r.center().x, r.y + HIT_REACH[item.min(6) as usize].0 * s), s)
+}
+
+fn draw_sticker(room: &Room, spot: &Spot, id: u8, k: f32, a: f32) {
     if a <= 0.01 {
         return;
     }
-    let wh = sticker_size(id, scale);
-    let r = sticker_rect(spot.at, spot.plate, wh.x, wh.y, size);
+    let (r, caption) = sticker_boxes(room, spot, id);
     if let Some(&phrase) = PHRASES.get((id as usize).wrapping_sub(10)) {
-        let fit = r.h / wh.y;
-        let tail = TAIL * scale * fit;
+        let fit = r.h / ((PHRASE * 2.0 + TAIL) * room.scale);
+        let tail = TAIL * room.scale * fit;
         let body = Rect::new(r.center().x - r.w * k / 2.0, r.bottom() - tail - (r.h - tail) * k, r.w * k, (r.h - tail) * k);
-        cream(body, spot.at.x, true, crate::i18n::tr(phrase), PHRASE * scale * fit * k, PHRASE, a);
+        cream(body, spot.at.x, Some(true), crate::i18n::tr(phrase), PHRASE * room.scale * fit * k, PHRASE, a);
         return;
     }
     face_sticker(r.center(), r.w * k, id, a);
-    let text = match id {
-        2 => crate::i18n::tr(S::FunLost),
-        4 => crate::i18n::tr(S::FunHurry),
-        _ => return,
-    };
-    let t = 15.0 * scale;
-    let c = caption_rect(r, spot.plate, crate::common::text_width(text, t) + 14.0, t * 1.5, size);
-    art::rrect(c, 8.0, alpha(INK, 0.85 * a));
-    crate::common::text_center(text, c.center().x, c.y + t * 1.08, t, alpha(pal::WHITE, a));
+    if let (Some(c), Some(text)) = (caption, caption_text(id)) {
+        let t = 15.0 * room.scale;
+        art::rrect(c, 8.0, alpha(INK, 0.85 * a));
+        crate::common::text_center(text, c.center().x, c.y + t * 1.08, t, alpha(pal::WHITE, a));
+    }
 }
 
 /// Sticker face `id` (0 to 9) in a cell `side` across, at alpha `a`.
@@ -434,11 +494,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_sticker_pops_from_0_6_past_1_06_then_rests_and_fades_out() {
-        assert!((pop(0.0) - 0.6).abs() < 1e-4);
-        let peak = (0..=200).map(|i| pop(motion::CARD * i as f32 / 200.0)).fold(0.0, f32::max);
+    fn a_sticker_pops_from_0_6_past_1_06_then_rests_and_fades_out_and_never_pops_under_reduced_motion() {
+        assert!((pop(0.0, false) - 0.6).abs() < 1e-4);
+        let peak = (0..=200).map(|i| pop(motion::CARD * i as f32 / 200.0, false)).fold(0.0, f32::max);
         assert!((peak - 1.06).abs() < 1e-3, "{peak}");
-        assert!((pop(motion::CARD) - 1.0).abs() < 1e-5 && (pop(STICK) - 1.0).abs() < 1e-5);
+        assert!((pop(motion::CARD, false) - 1.0).abs() < 1e-5 && (pop(STICK, false) - 1.0).abs() < 1e-5);
+        assert_eq!((pop(0.0, true), pop(0.1, true)), (1.0, 1.0), "reduced motion: no pop");
         assert!(fade(1.0, STICK) == 1.0 && (fade(STICK - 0.1, STICK) - 0.5).abs() < 1e-4 && fade(STICK, STICK) == 0.0);
     }
 

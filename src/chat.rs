@@ -84,6 +84,9 @@ pub struct Ctx {
     pub seats: Vec<Spot>,
     /// Areas whose taps stay the game's (the host's remove buttons).
     pub keep: Vec<Rect>,
+    /// What bubbles, stickers, reactions and throws keep clear of besides
+    /// the plates: the game's text and buttons under them.
+    pub busy: Vec<Rect>,
 }
 
 /// Where the panel's pieces are.
@@ -608,6 +611,8 @@ impl Chat {
     /// seat sheet, the sticker sheet and the panel.
     pub fn draw(&self, cx: &Ctx, t: f32) {
         let (text, small) = if cx.portrait { (17.0, 15.0) } else { (20.0, 18.0) };
+        let measure = |s: &str, size: f32| text_width(s, size);
+        let room = room(cx, &measure);
         for s in &cx.seats {
             if self.muted_seat(s.seat) {
                 muted_mark(s.at + vec2(26.0, -26.0), if cx.portrait { 11.0 } else { 13.0 });
@@ -617,11 +622,11 @@ impl Chat {
             for (seat, words, age) in &self.bubbles {
                 if let Some(spot) = cx.seats.iter().find(|s| s.seat == *seat && Some(s.seat) != self.you) {
                     let a = (1.0 - (age - (BUBBLE - 0.5)).max(0.0) / 0.5).clamp(0.0, 1.0) * (age / 0.15).min(1.0);
-                    bubble(spot, words, cx, text, a);
+                    bubble(&room, spot, words, cx.portrait, text, a);
                 }
             }
         }
-        self.fun.draw(&cx.seats, cx.size, if cx.portrait { 1.0 } else { 1.15 });
+        self.fun.draw(&room, &cx.seats);
         draw_fun_button(cx.fun_button, self.fun.on, t);
         if self.mode != Mode::None {
             draw_chat_button(cx.button, self.mode == Mode::On, self.unread, t);
@@ -1044,86 +1049,155 @@ fn muted_mark(p: Vec2, s: f32) {
     art::seg(vec2(p.x - s * 0.9, p.y + s * 0.8), vec2(p.x + s * 0.9, p.y - s * 0.8), 2.5, pal::RED);
 }
 
-/// Tests: every sticker, caption, throw's hit and reaction, and a two-row
-/// chat bubble, at every seat of `cx`, keeps clear of that seat's plate
-/// (text widths a generous 0.7 em a letter).
+/// The effects' room at the table `cx` describes, texts measured by
+/// `measure`: every seat's plate, the game's busy areas and the chat's
+/// buttons to keep clear of.
+pub fn room<'a>(cx: &Ctx, measure: &'a dyn Fn(&str, f32) -> f32) -> fun::Room<'a> {
+    let avoid = cx.seats.iter().filter_map(|s| s.plate).chain(cx.busy.iter().copied()).chain([cx.button, cx.fun_button]).collect();
+    fun::Room { size: cx.size, scale: if cx.portrait { 1.0 } else { 1.15 }, avoid, measure }
+}
+
+/// Tests: at every seat of `cx`, every throw's hit, sticker, caption and
+/// reaction, and another seat's two-row chat bubble, is on the field and
+/// clear of every plate and of the game's busy areas; a bubble is readable,
+/// and covers another seat's plate only when no place is clear (text widths
+/// a generous 0.6 em a letter).
 #[cfg(test)]
-pub fn assert_clear_of_plates(cx: &Ctx, what: &str) {
-    let scale = if cx.portrait { 1.0 } else { 1.15 };
-    let est = |s: &str, size: f32| s.chars().count() as f32 * size * 0.7;
+pub fn assert_effects_keep_clear(cx: &Ctx, what: &str) {
+    let est = |s: &str, size: f32| s.chars().count() as f32 * size * 0.6;
+    let room = room(cx, &est);
+    let avoid: Vec<Rect> = cx.seats.iter().filter_map(|s| s.plate).chain(cx.busy.iter().copied()).chain([cx.button, cx.fun_button]).collect();
+    let field = Rect::new(0.0, 0.0, cx.size.x, cx.size.y);
+    let clear = |r: Rect| field.contains(r.point()) && field.contains(r.point() + r.size()) && !avoid.iter().any(|a| a.overlaps(&r));
     let grow = |r: Rect, d: f32| Rect::new(r.x, r.y - d, r.w, r.h + 2.0 * d);
-    for spot in &cx.seats {
-        let Some(plate) = spot.plate else { continue };
-        let mut boxes = vec![("the throws' hit".to_string(), fun::hit_rect(spot.at, spot.plate, 16.0 * scale))];
+    let text = if cx.portrait { 17.0 } else { 20.0 };
+    for (i, spot) in cx.seats.iter().enumerate() {
+        let on_field = |r: Rect| r.intersect(Rect::new(0.0, 0.0, cx.size.x, cx.size.y)).unwrap_or(r);
+        let mut boxes: Vec<(String, Rect)> = (0..fun::THROWABLES as u8).map(|item| (format!("throw {item}'s hit"), on_field(fun::hit_box(&room, spot, item)))).collect();
         for id in 0..fun::STICKERS as u8 {
-            let wh = match fun::PHRASES.get((id as usize).wrapping_sub(10)) {
-                Some(&s) => vec2(est(tr(s), 18.0 * scale) + 24.0, 44.0 * scale),
-                None => Vec2::splat(fun::FACE * scale),
-            };
-            let r = fun::sticker_rect(spot.at, spot.plate, wh.x, wh.y, cx.size);
+            let (r, caption) = fun::sticker_boxes(&room, spot, id);
             boxes.push((format!("sticker {id}"), r));
-            for (caption, s) in [(2, S::FunLost), (4, S::FunHurry)] {
-                if id == caption {
-                    let t = 15.0 * scale;
-                    boxes.push((format!("sticker {id}'s caption"), fun::caption_rect(r, spot.plate, est(tr(s), t) + 14.0, t * 1.5, cx.size)));
-                }
-            }
+            boxes.extend(caption.map(|c| (format!("sticker {id}'s caption"), c)));
         }
         for id in 0..crate::tables::REACTIONS as u8 {
-            let w = fun::reaction_text(id).map_or(32.0, |s| est(s, 14.0) + 24.0);
-            boxes.push((format!("reaction {id}"), grow(fun::reaction_rect(spot.at, spot.plate, spot.below, w, 1.0, cx.size), 8.0)));
+            let (r, tail) = fun::reaction_box(&room, spot, id);
+            boxes.push((format!("reaction {id}"), if tail.is_some() { grow(r, fun::TAIL) } else { r }));
+        }
+        if i > 0 {
+            let w = bubble_max(&room, spot, cx.portrait, text);
+            assert!(w >= bubble_min(cx.portrait), "{what}: seat {}'s chat bubble is {w} wide", spot.seat);
+            let (r, side) = bubble_rect(&room, spot, cx.portrait, text, w, 2.0 * text * 1.25 + 14.0);
+            let r = bubble_tail(r, side);
+            if bubble_fit(&room, spot, cx.portrait, text).2 {
+                boxes.push(("a two-row chat bubble".into(), r));
+            } else {
+                let others: Vec<Rect> = cx.seats.iter().filter(|s| s.seat != spot.seat).filter_map(|s| s.plate).collect();
+                let hit = avoid.iter().find(|a| !others.contains(a) && a.overlaps(&r));
+                assert!(hit.is_none() && r.x >= 0.0 && r.y >= 0.0 && r.right() <= cx.size.x && r.bottom() <= cx.size.y, "{what}: seat {}'s squeezed chat bubble {r:?} covers {hit:?}", spot.seat);
+            }
         }
         for (name, r) in boxes {
-            assert!(!r.overlaps(&plate), "{what}: seat {} {name} {r:?} covers its plate {plate:?}", spot.seat);
-        }
-    }
-    let text = if cx.portrait { 17.0 } else { 20.0 };
-    for spot in &cx.seats {
-        let (chat, _) = bubble_rect(spot, &cx.seats, bubble_max(spot, cx, text), 2.0 * text * 1.25 + 14.0, cx.size);
-        for (seat, plate) in cx.seats.iter().filter_map(|s| s.plate.map(|p| (s.seat, p))) {
-            assert!(!grow(chat, 9.0).overlaps(&plate), "{what}: seat {}'s two-row chat bubble {chat:?} covers seat {seat}'s plate {plate:?}", spot.seat);
+            assert!(clear(r), "{what}: seat {} {name} {r:?} is off the field or covers {:?}", spot.seat, avoid.iter().find(|a| a.overlaps(&r)));
         }
     }
 }
 
-fn bubble_y(spot: &Spot, h: f32, size: Vec2) -> (f32, bool) {
+fn bubble_min(portrait: bool) -> f32 {
+    if portrait {
+        150.0
+    } else {
+        200.0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Over,
+    Under,
+    Right,
+    Left,
+}
+
+fn bubble_frame(room: &fun::Room, spot: &Spot, side: Side, h: f32) -> Rect {
     let at = spot.at;
-    let above = !spot.below && at.y - 46.0 - h >= 6.0;
-    let under = spot.plate.map_or(at.y + 40.0, |p| p.bottom() + 13.0);
-    (if above { at.y - 46.0 - h } else { under.min(size.y - h - 6.0) }, above)
-}
-
-fn bubble_room(spot: &Spot, seats: &[Spot], y: f32, h: f32, size: Vec2) -> (f32, f32) {
-    let band = Rect::new(0.0, y - 9.0, size.x, h + 18.0);
-    let mut room = (6.0f32, size.x - 6.0);
-    for p in seats.iter().filter(|s| s.seat != spot.seat).filter_map(|s| s.plate).filter(|p| p.overlaps(&band)) {
-        if p.center().x < spot.at.x {
-            room.0 = room.0.max(p.right() + 4.0);
+    let seat = spot.plate.unwrap_or(Rect::new(at.x - 40.0, at.y - 40.0, 80.0, 80.0));
+    let (y, band) = match side {
+        Side::Over => (at.y - 46.0 - h, (at.y - 46.0 - h, h + 9.0)),
+        Side::Under => {
+            let y = spot.plate.map_or(at.y + 40.0, |p| p.bottom() + 13.0).min(room.size.y - h - 6.0);
+            (y, (y - 9.0, h + 9.0))
+        }
+        Side::Right | Side::Left => {
+            let y = (at.y - h / 2.0).clamp(6.0, (room.size.y - h - 6.0).max(6.0));
+            (y, (y, h))
+        }
+    };
+    let band = Rect::new(0.0, band.0, room.size.x, band.1);
+    let mut free = match side {
+        Side::Right => (seat.right() + 13.0, room.size.x - 6.0),
+        Side::Left => (6.0, seat.x - 13.0),
+        _ => (6.0f32, room.size.x - 6.0),
+    };
+    for a in room.avoid.iter().filter(|a| a.overlaps(&band) && **a != seat) {
+        if a.center().x < at.x {
+            free.0 = free.0.max(a.right() + 4.0);
         } else {
-            room.1 = room.1.min(p.x - 4.0);
+            free.1 = free.1.min(a.x - 4.0);
         }
     }
-    room
+    Rect::new(free.0, y, free.1 - free.0, h)
 }
 
-fn bubble_max(spot: &Spot, cx: &Ctx, size: f32) -> f32 {
-    let tall = 2.0 * size * 1.25 + 14.0;
-    let (left, right) = bubble_room(spot, &cx.seats, bubble_y(spot, tall, cx.size).0, tall, cx.size);
-    (if cx.portrait { 190.0f32 } else { 260.0 }).min(right - left)
+fn bubble_fit(room: &fun::Room, spot: &Spot, portrait: bool, size: f32) -> (Rect, Side, bool) {
+    let h = 2.0 * size * 1.25 + 14.0;
+    let first = if !spot.below && spot.at.y - 46.0 - h >= 6.0 { [Side::Over, Side::Under] } else { [Side::Under, Side::Over] };
+    for side in first.into_iter().chain([Side::Right, Side::Left]) {
+        let frame = bubble_frame(room, spot, side, h);
+        if frame.w >= bubble_min(portrait) && frame.y >= 6.0 {
+            return (frame, side, true);
+        }
+    }
+    let frame = bubble_frame(room, spot, first[0], h);
+    let left = (spot.at.x - bubble_min(portrait) / 2.0).clamp(6.0, room.size.x - 6.0 - bubble_min(portrait));
+    (Rect::new(left, frame.y, bubble_min(portrait), h), first[0], false)
 }
 
-fn bubble_rect(spot: &Spot, seats: &[Spot], w: f32, h: f32, size: Vec2) -> (Rect, bool) {
-    let (y, above) = bubble_y(spot, h, size);
-    let (left, right) = bubble_room(spot, seats, y, h, size);
-    (Rect::new((spot.at.x - w / 2.0).clamp(left, (right - w).max(left)), y, w, h), above)
+fn bubble_max(room: &fun::Room, spot: &Spot, portrait: bool, size: f32) -> f32 {
+    (if portrait { 190.0f32 } else { 260.0 }).min(bubble_fit(room, spot, portrait, size).0.w)
 }
 
-fn bubble(spot: &Spot, words: &str, cx: &Ctx, size: f32, a: f32) {
+fn bubble_rect(room: &fun::Room, spot: &Spot, portrait: bool, size: f32, w: f32, h: f32) -> (Rect, Side) {
+    let (frame, side, _) = bubble_fit(room, spot, portrait, size);
+    let at = spot.at;
+    let x = match side {
+        Side::Right => frame.x,
+        Side::Left => frame.right() - w,
+        _ => (at.x - w / 2.0).clamp(frame.x, (frame.right() - w).max(frame.x)),
+    };
+    let y = match side {
+        Side::Over => at.y - 46.0 - h,
+        Side::Under => frame.y,
+        _ => (at.y - h / 2.0).clamp(6.0, (room.size.y - h - 6.0).max(6.0)),
+    };
+    (Rect::new(x, y, w, h), side)
+}
+
+#[cfg(test)]
+fn bubble_tail(r: Rect, side: Side) -> Rect {
+    match side {
+        Side::Over => Rect::new(r.x, r.y, r.w, r.h + 9.0),
+        Side::Under => Rect::new(r.x, r.y - 9.0, r.w, r.h + 9.0),
+        Side::Right => Rect::new(r.x - 9.0, r.y, r.w + 9.0, r.h),
+        Side::Left => Rect::new(r.x, r.y, r.w + 9.0, r.h),
+    }
+}
+
+fn bubble(room: &fun::Room, spot: &Spot, words: &str, portrait: bool, size: f32, a: f32) {
     let at = spot.at;
     if a <= 0.01 {
         return;
     }
-    let max_w = bubble_max(spot, cx, size);
+    let max_w = bubble_max(room, spot, portrait, size);
     let start: String = words.chars().take(64).collect();
     let plain = without_emoji(words);
     let (rows, w) = in_face_of(&plain, || {
@@ -1135,11 +1209,17 @@ fn bubble(spot: &Spot, words: &str, cx: &Ctx, size: f32, a: f32) {
         (rows, w)
     });
     let h = rows.len() as f32 * size * 1.25 + 14.0;
-    let (r, above) = bubble_rect(spot, &cx.seats, w, h, cx.size);
+    let (r, side) = bubble_rect(room, spot, portrait, size, w, h);
     art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h), 12.0, alpha(pal::INK, 0.5 * a));
     art::rrect(r, 12.0, alpha(pal::WHITE, 0.96 * a));
     let tip_x = at.x.clamp(r.x + 14.0, r.right() - 14.0);
-    let (base, point) = if above { (vec2(tip_x - 6.0, r.bottom() - 2.0), vec2(tip_x, r.bottom() + 9.0)) } else { (vec2(tip_x - 6.0, r.y + 2.0), vec2(tip_x, r.y - 9.0)) };
+    let mid = at.y.clamp(r.y + 10.0, r.bottom() - 10.0);
+    let (base, point) = match side {
+        Side::Over => (vec2(tip_x - 6.0, r.bottom() - 2.0), vec2(tip_x, r.bottom() + 9.0)),
+        Side::Under => (vec2(tip_x - 6.0, r.y + 2.0), vec2(tip_x, r.y - 9.0)),
+        Side::Right => (vec2(r.x + 2.0, mid - 6.0), vec2(r.x - 9.0, mid)),
+        Side::Left => (vec2(r.right() - 2.0, mid - 6.0), vec2(r.right() + 9.0, mid)),
+    };
     art::seg(base, point, 6.0, alpha(pal::WHITE, 0.96 * a));
     for (i, row) in rows.iter().enumerate() {
         in_face_of(&plain, || put(row, r.x + 10.0, r.y + 7.0 + size * (0.95 + 1.25 * i as f32), size, alpha(pal::INK, a)));
@@ -1159,6 +1239,7 @@ mod tests {
             fun_button: Rect::new(220.0, 300.0, 60.0, 60.0),
             seats: vec![Spot::new(1, vec2(100.0, 100.0), Rect::new(60.0, 60.0, 80.0, 80.0), false, None), Spot::new(2, vec2(200.0, 100.0), Rect::new(160.0, 60.0, 80.0, 80.0), false, None)],
             keep: vec![],
+            busy: vec![],
         }
     }
 

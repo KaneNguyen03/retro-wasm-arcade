@@ -802,12 +802,22 @@ picker and Poker's NICE button are gone.
   face is a bare 32 dp drawing; a phrase sits in a cream bubble with a
   tail. Each pops from 0.6 past 1.06 to 1 over 0.26 s, holds, and fades
   over 0.2 s; nothing loops; under reduced motion there is no pop.
-- **Clear of the name plates:** a seat's sticker and its caption, a throw's
-  hit, its reactions and its chat bubble never cover its name plate
-  (`table_ui::plate_area`). One box function per kind (`fun::sticker_rect`,
-  `caption_rect`, `hit_rect`, `reaction_rect`, the chat's bubble) places
-  the drawing, and the test `nothing_at_a_seat_covers_its_name_plate`
-  checks both games, portrait and landscape, with the same functions.
+- **Clear of the name plates and the game's text:** a seat's sticker and
+  its caption, a throw's hit, its reactions and its chat bubble keep clear
+  of every seat's name plate (`table_ui::plate_area`), of the areas the
+  game declares busy (`chat::Ctx::busy`: Tiến lên's waiting panel, points
+  row, LEAVE and RULES; Poker's SHARE LINK, LEAVE, pot label and the
+  player's cards) and of the star and chat buttons. One box function per
+  kind (`fun::sticker_boxes`, `hit_box`, `reaction_box`, the chat's
+  bubble) places the drawing from one `fun::Room`, built by `chat::room`
+  for the drawing and the tests alike. A sticker shrinks under what is
+  above it; a caption goes over the face, else beside it, else under the
+  plate; a reaction over the seat or under its plate, else beside it; a
+  splat rises to the top of the face before it shrinks. A chat bubble is
+  at least 150 dp wide (200 in landscape): over the seat, under its plate,
+  or beside it, wherever it fits, else at that width over another seat's
+  plate. The test `nothing_at_a_seat_covers_its_name_plate` checks every
+  seat, the player's own included, in both games, portrait and landscape.
 - **Stickers:** ten original faces (laughing, smug, crying "lost again",
   shocked, sleepy "hurry up", angry, cool, a kiss, party, a wink) and four
   friendly teasing phrases, played for 3 s at the sender's seat with a

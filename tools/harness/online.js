@@ -645,6 +645,25 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   check("and on again", pb.chat.mode === "on", pb.chat.mode);
   await tap(a, "chat_close");
   const seatB = probeOf(await b.d.state()).chat.you;
+  const showsBubble = async (p, seat) => probeOf(await p.d.state()).chat.bubbles.includes(seat);
+  await gap();
+  await turned(b, async () => {
+    await tap(a, "chat_open");
+    await type(a, "Ván này hay quá, chơi tiếp nhé \u{1F44F}");
+    await tap(a, "chat_close");
+    await until(b, (x) => x.chat && x.chat.bubbles.includes(seatA), 300);
+    await b.d.frames(4);
+    check("a chat bubble shows on the phone turned sideways when it is shot", await showsBubble(b, seatA));
+    await shot(b, "chat-bubble", "a two-row chat bubble at the friend's seat on a phone turned sideways, readable and clear of the name plates", "phone-landscape");
+  });
+  await gap();
+  await tap(b, "chat_open");
+  await type(b, "Chơi tiếp đi, lần này mình thắng \u{1F525}");
+  await tap(b, "chat_close");
+  await until(a, (x) => x.chat && x.chat.bubbles.includes(seatB), 300);
+  await a.d.frames(4);
+  check("a chat bubble from the phone shows on the desktop when it is shot", await showsBubble(a, seatB));
+  await shot(a, "chat-bubble", "a chat bubble at the friend's seat, readable and clear of the name plates");
   await tap(a, `seat_${seatB}`);
   await a.d.frames(3);
   await shot(a, "throw-sheet", "a seat's sheet: things to throw at that player, and MUTE");

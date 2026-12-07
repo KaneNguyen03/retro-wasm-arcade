@@ -862,7 +862,7 @@ impl Poker {
         let n = self.view.as_ref().map_or_else(|| self.net.as_ref().map_or(6, |n| n.names.len()), |v| v.stacks.len()).max(2);
         let me = self.me() % n;
         let (hole, hw) = self.hole();
-        let own = hole + vec2(hw + 40.0, -20.0);
+        let own = if p { hole - vec2(0.0, hw * 0.75 + 28.0) } else { hole + vec2(hw + 74.0, -20.0) };
         let setup = self.net.as_ref().is_some_and(|n| n.setup() && self.view.is_none());
         let plate = |at: Vec2| (!setup).then(|| table_ui::plate_area(at, 22.0, if p { 1.0 } else { 1.25 }, sz.x));
         let own_plate = if self.view.is_some() && !self.seated() { plate(hole) } else { None };
@@ -882,7 +882,24 @@ impl Poker {
             let half = (w - 8.0) / 2.0;
             (Rect::new(x, 8.0, half, 56.0), Rect::new(x + half + 8.0, 8.0, half, 56.0))
         };
-        crate::chat::Ctx { size: sz, portrait: p, button, fun_button, seats, keep: Vec::new() }
+        let mut busy = self.header_buttons().to_vec();
+        if self.view.is_some() {
+            let (_, by) = board_card(p);
+            busy.push(Rect::new(sz.x / 2.0 - 60.0, by - 68.0, 120.0, 20.0));
+            if self.seated() {
+                busy.push(Rect::new(hole.x - hw - 4.0, hole.y - hw * 0.75, 2.0 * hw + 8.0, hw * 1.5));
+            }
+        }
+        crate::chat::Ctx { size: sz, portrait: p, button, fun_button, seats, keep: Vec::new(), busy }
+    }
+    fn header_buttons(&self) -> [Rect; 2] {
+        let sz = self.size();
+        if self.portrait {
+            let w = (sz.x - 40.0) / 3.0;
+            [Rect::new(12.0, 6.0, w, 60.0), Rect::new(20.0 + w, 6.0, w, 60.0)]
+        } else {
+            [Rect::new(12.0, 8.0, 130.0, 56.0), Rect::new(sz.x - 142.0, 8.0, 130.0, 56.0)]
+        }
     }
     fn buttons(&self) -> Vec<Button> {
         let sz = self.size();
@@ -912,21 +929,13 @@ impl Poker {
         if let Some(n) = &self.net {
             // The table's own buttons: a row at the bottom in portrait (LEAVE
             // under FOLD, away from RAISE); in landscape small ones in the header.
-            let w = if p { (sz.x - 40.0) / 3.0 } else { 130.0 };
             let leave = if self.leave_armed > 0.0 { S::PkLeaveSure } else { S::TlLeave };
             let row: [(Action, S); 2] = if p {
                 [(Action::Leave, leave), (Action::Share, S::TlShare)]
             } else {
                 [(Action::Share, S::TlShare), (Action::Leave, leave)]
             };
-            for (i, (a, s)) in row.iter().enumerate() {
-                let r = if p {
-                    Rect::new(12.0 + i as f32 * (w + 8.0), 6.0, w, 60.0)
-                } else if i == 0 {
-                    Rect::new(12.0, 8.0, w, 56.0)
-                } else {
-                    Rect::new(sz.x - 12.0 - w, 8.0, w, 56.0)
-                };
+            for ((a, s), r) in row.iter().zip(self.header_buttons()) {
                 add(*a, r, tr(*s).into(), *a != Action::Share || !n.code.is_empty());
             }
             if n.setup() {
@@ -2424,7 +2433,7 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
     fn nothing_at_a_seat_covers_its_name_plate() {
         use crate::tables::fake::FakeConn;
         use std::{cell::RefCell, rc::Rc};
-        for portrait in [true, false] {
+        for (portrait, n, seated) in [true, false].into_iter().flat_map(|p| [(p, 2, true), (p, 3, true), (p, 6, true), (p, 6, false)]) {
             let conn = Rc::new(RefCell::new(FakeConn::default()));
             conn.borrow_mut().status = Some(tables::Status::Connected);
             let mut g = Poker::new();
@@ -2432,16 +2441,18 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
             let mut net = Net::new();
             net.conn = Box::new(conn.clone());
             g.net = Some(net);
-            let mut s = "t=state\ngame=poker\nphase=playing\nyou=0\ncode=ABCDEFGH\nhand.n=1\nhand.ply=0\nhand.turn=1\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n".to_string();
-            for i in 0..6 {
+            let you = if seated { "you=0\n" } else { "" };
+            let mut s = format!("t=state\ngame=poker\nphase=playing\n{you}code=ABCDEFGH\nhand.n=1\nhand.ply=0\nhand.turn=1\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n");
+            for i in 0..n {
                 s += &format!("seats.{i}.kind=human\nseats.{i}.name=Quỳnh Anh {i}\nhand.stacks.{i}=1000\nhand.bets.{i}=0\nhand.shown.{i}=0\n");
             }
             conn.borrow_mut().inbox.push(s);
             g.update(0.0, &Input::default());
-            assert_eq!(g.view.as_ref().map(|v| v.stacks.len()), Some(6));
+            assert_eq!(g.view.as_ref().map(|v| v.stacks.len()), Some(n));
             let cx = g.chat_ctx();
-            assert!(g.seated() && cx.seats[0].plate.is_none() && cx.seats.len() == 6 && cx.seats[1..].iter().all(|s| s.plate.is_some()));
-            crate::chat::assert_clear_of_plates(&cx, &format!("poker, portrait {portrait}"));
+            assert!(g.seated() == seated && cx.seats[0].plate.is_some() != seated && cx.seats.len() == n && cx.seats[1..].iter().all(|s| s.plate.is_some()));
+            assert!(g.header_buttons().iter().all(|b| cx.busy.contains(b)) && cx.busy.len() == if seated { 4 } else { 3 }, "SHARE LINK, LEAVE, the pot and the player's cards are kept clear");
+            crate::chat::assert_effects_keep_clear(&cx, &format!("poker, {n} seats, seated {seated}, portrait {portrait}"));
         }
     }
 

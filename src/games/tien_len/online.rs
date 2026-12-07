@@ -829,20 +829,21 @@ impl TienLen {
         let g = self.geo();
         let o = self.online.as_ref().expect("online");
         let v = o.view.as_ref();
-        let mine = if v.is_some_and(|v| v.phase == TPhase::Waiting) {
+        let waiting = v.is_some_and(|v| v.phase == TPhase::Waiting);
+        let mine = if waiting {
             if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) }
         } else {
             vec2(if self.portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y + 10.0)
         };
-        let waiting = v.is_some_and(|v| v.phase == TPhase::Waiting);
-        let plate = |at: Vec2| Some(table_ui::plate_area(at, 26.0, 1.0, g.size.x));
-        let mut seats = vec![crate::chat::Spot::new(o.server_seat(0), mine, Rect::new(0.0, 0.0, 0.0, 0.0), false, if waiting { plate(mine) } else { None })];
+        let plate = |at: Vec2| table_ui::plate_area(at, 26.0, 1.0, g.size.x);
+        let mut seats = vec![crate::chat::Spot::new(o.server_seat(0), mine, Rect::new(0.0, 0.0, 0.0, 0.0), false, waiting.then(|| plate(mine)))];
         for local in 1..SEATS as u8 {
             let at = g.avatar[local as usize];
-            let area = Rect::new(at.x - 44.0, at.y - 44.0, 88.0, plate(at).map_or(88.0, |p| p.bottom() - at.y + 44.0));
-            seats.push(crate::chat::Spot::new(o.server_seat(local), at, area, local == 2, plate(at)));
+            let p = plate(at);
+            seats.push(crate::chat::Spot::new(o.server_seat(local), at, Rect::new(at.x - 44.0, at.y - 44.0, 88.0, p.bottom() - at.y + 44.0), local == 2, Some(p)));
         }
-        let host_kicks = v.is_some_and(|v| v.host && v.private && v.phase == TPhase::Waiting);
+        let host_kicks = waiting && v.is_some_and(|v| v.host && v.private);
+        let l = lay(self.portrait);
         crate::chat::Ctx {
             size: g.size,
             portrait: self.portrait,
@@ -858,6 +859,7 @@ impl TienLen {
             } else {
                 Vec::new()
             },
+            busy: if waiting { vec![l.panel, Rect::new(l.less.x, l.less.y, l.more.right() - l.less.x, l.less.h), l.leave, l.rules] } else { Vec::new() },
         }
     }
 
@@ -1560,9 +1562,11 @@ impl TienLen {
         let reactions = o.chat.fun.reactions.len();
         let _ = write!(out, ",\"place\":{place},\"reactions\":{reactions},\"bubbles\":[");
         let cx = self.chat_ctx();
+        let measure = |s: &str, size: f32| text_width(s, size);
+        let room = crate::chat::room(&cx, &measure);
         for (i, &(seat, id, _)) in o.chat.fun.reactions.iter().enumerate() {
             let Some(spot) = cx.seats.iter().find(|s| s.seat == seat) else { continue };
-            let r = crate::fun::reaction_rect(spot.at, spot.plate, spot.below, crate::fun::reaction_width(id), 1.0, g.size);
+            let (r, _) = crate::fun::reaction_box(&room, spot, id);
             let _ = write!(out, "{}[{:.4},{:.4},{:.4},{:.4},{}]", if i > 0 { "," } else { "" }, r.x / g.size.x, r.y / g.size.y, r.w / g.size.x, r.h / g.size.y, o.rot(seat));
         }
         out.push(']');
@@ -2627,18 +2631,26 @@ mod tests {
 
     #[test]
     fn nothing_at_a_seat_covers_its_name_plate() {
-        for portrait in [true, false] {
-            for (you, phase, hand) in [(0, "waiting", None), (0, "playing", Some((1, 5, 1, set("4h 5d"), None)))] {
-                let (mut g, conn) = online_game();
-                g.layout(portrait);
-                conn.borrow_mut().inbox.push(state(you, phase, hand, ""));
-                frames(&mut g, 1);
-                let cx = g.chat_ctx();
-                assert_eq!(cx.seats.iter().map(|s| s.plate.is_some()).collect::<Vec<_>>(), [phase == "waiting", true, true, true]);
-                assert!(cx.seats[1..].iter().all(|s| s.plate.is_some_and(|p| s.area.contains(p.center()))), "a tap on a name plate opens the seat's sheet");
-                crate::chat::assert_clear_of_plates(&cx, &format!("{phase}, portrait {portrait}"));
+        for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+            crate::i18n::set_lang(lang);
+            for portrait in [true, false] {
+                for (you, phase, hand) in [(0, "waiting", None), (0, "playing", Some((1, 5, 1, set("4h 5d"), None)))] {
+                    let (mut g, conn) = online_game();
+                    g.layout(portrait);
+                    conn.borrow_mut().inbox.push(state(you, phase, hand, ""));
+                    frames(&mut g, 1);
+                    let cx = g.chat_ctx();
+                    assert_eq!(cx.seats.iter().map(|s| s.plate.is_some()).collect::<Vec<_>>(), [phase == "waiting", true, true, true]);
+                    assert!(cx.seats[1..].iter().zip(1..).all(|(s, local)| s.at == g.geo().avatar[local]), "every seat's effects point at its face's centre");
+                    assert!(cx.seats[1..].iter().all(|s| s.plate.is_some_and(|p| s.area.contains(p.center()))), "a tap on a name plate opens the seat's sheet");
+                    let l = lay(portrait);
+                    let waiting_text = [l.panel, Rect::new(l.less.x, l.less.y, l.more.right() - l.less.x, l.less.h)];
+                    assert_eq!(waiting_text.iter().all(|r| cx.busy.contains(r)), phase == "waiting", "the waiting room's panel and points are kept clear");
+                    crate::chat::assert_effects_keep_clear(&cx, &format!("{lang:?} {phase}, portrait {portrait}"));
+                }
             }
         }
+        crate::i18n::set_lang(crate::i18n::Lang::En);
     }
 
     #[test]
@@ -2653,13 +2665,13 @@ mod tests {
                 conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""));
                 frames(&mut g, 1);
                 let cx = g.chat_ctx();
+                let est = |s: &str, size: f32| s.chars().count() as f32 * size * 0.7;
+                let room = crate::chat::room(&cx, &est);
                 for spot in &cx.seats {
                     for id in 0..tables::REACTIONS as u8 {
-                        // Measured on the page; here a generous 0.7 em per letter.
-                        let w = crate::fun::reaction_text(id).map_or(52.0, |s| s.chars().count() as f32 * 16.0 * 0.7 + 26.0);
-                        let r = crate::fun::reaction_rect(spot.at, spot.plate, spot.below, w, 1.0, cx.size);
-                        // With the tail, 9 more on the side it points to.
-                        let (top, bottom) = (r.y - 9.0, r.bottom() + 9.0);
+                        let (r, tail) = crate::fun::reaction_box(&room, spot, id);
+                        let pad = if tail.is_some() { crate::fun::TAIL } else { 0.0 };
+                        let (top, bottom) = (r.y - pad, r.bottom() + pad);
                         assert!(r.x >= 0.0 && top >= 0.0 && r.right() <= cx.size.x && bottom <= cx.size.y, "{lang:?} portrait={portrait} seat {} reaction {id}: {r:?}", spot.seat);
                     }
                 }
