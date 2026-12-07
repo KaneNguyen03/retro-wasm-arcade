@@ -383,6 +383,13 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     await drained(host.table);
     const held = (await snapshot(host.table, (v) => v.state!.seats[1].offlineSince!)) + CLOCK.seatHold + 1;
     await evict(host.table);
+    await patch(
+      host.table,
+      (st) => {
+        delete st.lobbyRetry;
+      },
+      true,
+    );
     let up = false;
     const tries = await lobbyAnswering(host.table, (url, init) => (up ? env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(url, init) : Promise.reject(new Error("lobby down"))));
     await alarmsUntil(host.table, held);
@@ -399,13 +406,26 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     host.close();
   });
 
-  it("a lobby that stays down: tries 30 s, then 1, 2 and 4 minutes apart, then every LOBBY_RETRY_MAX_MS; once it answers, 30 s again", async () => {
+  it("a lobby that stays down, with the table asleep between tries: 30 s, then 1, 2 and 4 minutes apart, then every LOBBY_RETRY_MAX_MS; once it answers, 30 s again", async () => {
     const host = await quietRoom();
-    await patch(host.table, (st) => {
-      st.since += HOUR;
-    });
+    await patch(
+      host.table,
+      (st) => {
+        st.since += HOUR;
+      },
+      true,
+    );
     let up = false;
-    const tries = await lobbyAnswering(host.table, (url, init) => (up ? env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(url, init) : Promise.reject(new Error("lobby down"))));
+    let tries = 0;
+    const lobby = (url: string, init: RequestInit) => {
+      tries += 1;
+      return up ? env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(url, init) : Promise.reject(new Error("lobby down"));
+    };
+    const asleep = async () => {
+      await evict(host.table);
+      await lobbyAnswering(host.table, lobby);
+    };
+    await lobbyAnswering(host.table, lobby);
     const nextIn = async () => (await alarmAt(host.table))! - (await now(host.table));
     const waitIs = async (ms: number) => {
       const wait = await nextIn();
@@ -415,16 +435,19 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     await alarmsUntil(host.table, (await now(host.table)) + LOBBY_REFRESH_MS);
     for (const ms of [30_000, 60_000, 120_000, 240_000, LOBBY_RETRY_MAX_MS, LOBBY_RETRY_MAX_MS]) {
       await waitIs(ms);
+      await asleep();
       await advance(host.table, await nextIn());
     }
-    expect(tries).toHaveLength(7);
+    expect(tries).toBe(7);
     up = true;
+    await asleep();
     await advance(host.table, await nextIn());
-    expect(tries).toHaveLength(8);
+    expect(tries).toBe(8);
     await waitIs(LOBBY_REFRESH_MS);
     up = false;
+    await asleep();
     await advance(host.table, await nextIn());
-    expect(tries).toHaveLength(9);
+    expect(tries).toBe(9);
     await waitIs(30_000);
     host.close();
   });

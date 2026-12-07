@@ -155,6 +155,8 @@ export interface TableState {
   reported: string;
   /** When the lobby last heard from this table (absent: `createdAt`). */
   reportedAt?: number;
+  /** Lobby reports failed in a row, and when (table clock) a refresh may be tried again; absent after a report goes through. */
+  lobbyRetry?: { fails: number; at: number };
   /** Poker: the seat of the button for the next hand. */
   button?: number;
   chatOff?: boolean;
@@ -405,6 +407,7 @@ export class CardTable extends DurableObject<Env> {
       this.state.dealTries = kept.dealTries;
       this.state.closeAt = kept.closeAt;
       this.state.closeTries = kept.closeTries;
+      this.state.lobbyRetry = kept.lobbyRetry;
     }
     this.dropGame();
     this.recovered = false;
@@ -1836,9 +1839,8 @@ export class CardTable extends DurableObject<Env> {
     if (this.refreshDue()) await this.report(false);
     await this.schedule();
     await this.save();
-    const retry = this.lobbyRetry;
     await this.report();
-    if (this.lobbyRetry !== retry) await this.schedule();
+    await this.schedule();
     if (broadcast) this.broadcast();
   }
 
@@ -1915,11 +1917,11 @@ export class CardTable extends DurableObject<Env> {
       if (!res.ok) throw new Error(`lobby answered ${res.status}`);
     } catch (e) {
       console.error("lobby report failed", e instanceof Error ? e.message : String(e));
-      this.lobbyFails += 1;
-      this.lobbyRetry = this.now() + Math.min(RETRY_AFTER_TIMEOUT_MS * 2 ** (this.lobbyFails - 1), LOBBY_RETRY_MAX_MS);
+      const fails = (s.lobbyRetry?.fails ?? 0) + 1;
+      s.lobbyRetry = { fails, at: this.now() + Math.min(RETRY_AFTER_TIMEOUT_MS * 2 ** (fails - 1), LOBBY_RETRY_MAX_MS) };
       return;
     }
-    this.lobbyFails = 0;
+    delete s.lobbyRetry;
     s.reported = key;
     s.reportedAt = this.now();
     if (save && s.phase !== "closed") await this.save();
@@ -1936,7 +1938,7 @@ export class CardTable extends DurableObject<Env> {
     const { accounts, key } = this.listing();
     if (!this.env.LOBBY || accounts.length === 0) return null;
     const last = key === s.reported && key === this.savedKey ? (s.reportedAt ?? s.createdAt) : this.now();
-    return Math.max(last + LOBBY_REFRESH_MS, this.lobbyRetry);
+    return Math.max(last + LOBBY_REFRESH_MS, s.lobbyRetry?.at ?? 0);
   }
 
   private refreshDue(): boolean {
@@ -1944,8 +1946,6 @@ export class CardTable extends DurableObject<Env> {
     return at !== null && this.now() >= at;
   }
 
-  private lobbyRetry = 0;
-  private lobbyFails = 0;
   private savedKey = "";
 
   /** Runs `f` after `ms` (the next bot move); tests replace it with a jump of the table's clock. */

@@ -905,8 +905,10 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
       minutes, then every 5 minutes (`LOBBY_RETRY_MAX_MS`), and after 30 s
       again once a report goes through: at most 15 tries in the first hour
       of an outage, then 12 an hour. Events before the next try skip it. The
-      wait is kept in memory only, so a table back from an eviction may try
-      at once.
+      back-off is part of the table's state (`TableState.lobbyRetry`) and is
+      saved with the event that records a failure (or the next save), so a
+      table that sleeps between tries keeps it, and a move made after a sleep
+      does not try early.
     - A lobby that does not answer holds the event that asked for up to
       5 s (`ioTimeoutMs`), as any report did before; a refresh adds one such
       wait per try.
@@ -927,8 +929,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
       minutes, so such a room gets one refresh.
     - The table's writes are billed like all its other writes.
   - **Cost, with a lobby that fails:** in a quiet waiting room each try wakes
-    the table: up to 2 writes (a woken table's first save, and its next
-    alarm), at most 30 in the first hour, then 24 an hour. A lobby slower
+    the table, asleep or not: up to 2 writes (the save that records the
+    failure, which a woken table makes anyway, and its next alarm), at most
+    30 in the first hour, then 24 an hour. A lobby slower
     than 5 s that still applies the reports writes for each try: at most 30
     lobby writes in the first hour for a public table. In a hand the tries
     go with events.
