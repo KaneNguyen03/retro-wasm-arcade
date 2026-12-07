@@ -1,7 +1,7 @@
 //! Tiến lên at an online table: the screens and the input, on top of the
 //! offline game's drawing. The table on the server is the authority
 //! (`server/src/tables/table.ts`); this page shows what it is told
-//! ([`TableView`], from `src/tables.rs`) and sends moves.
+//! ([`TienLenView`], read by `proto`) and sends moves.
 //!
 //! To draw a hand it builds a local copy of the table (`mirror`) from the
 //! view, turned so that this player sits at the bottom (seat 0), with
@@ -15,10 +15,10 @@
 
 use super::*;
 use crate::table_ui;
-use crate::tables::{self, error_text, Conn, Join, JsConn, LastMove, Phase as TPhase, SeatKind, SetupKey, Status as CStatus, TableView};
+use crate::tables::{self, error_text, Conn, Join, JsConn, SetupKey, Status as CStatus};
 use cards::card::FULL_DECK;
 use cards::tien_len::{classify, Breakdown, Trick};
-use proto::ClientMsg;
+use proto::{ClientMsg, Fields, HandView, LastMove, Phase as TPhase, SeatKind, SeatView, TienLenView};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Screen {
@@ -33,7 +33,7 @@ pub(super) struct Online {
     pub(super) screen: Screen,
     /// The room picked in the online lobby (0 beginner, 1 standard, 2 masters).
     pick: usize,
-    pub(super) view: Option<TableView>,
+    pub(super) view: Option<TienLenView>,
     /// The hand and move last shown: (hand number, plies).
     shown: Option<(u32, u32)>,
     /// Seconds left for the seat to move, counted down here between messages.
@@ -156,16 +156,16 @@ fn lay(portrait: bool) -> Lay {
 
 impl Online {
     pub(super) fn seated_at_play(&self) -> bool {
-        self.screen == Screen::Table && self.view.as_ref().is_some_and(|v| v.phase == TPhase::Playing && v.hand.is_some() && v.you.is_some())
+        self.screen == Screen::Table && self.view.as_ref().is_some_and(|v| v.table.phase == TPhase::Playing && v.hand.is_some() && v.table.you.is_some())
     }
 
     pub(super) fn context(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
         std::mem::discriminant(&self.screen).hash(h);
         if let Some(v) = &self.view {
-            (v.phase as u8, v.you, v.result.as_ref().map(|r| r.n), v.hand.as_ref().map(|x| (x.n, x.ply, x.turn))).hash(h);
+            (v.table.phase as u8, v.table.you, v.result.as_ref().map(|r| r.n), v.hand.as_ref().map(|x| (x.n, x.ply, x.turn))).hash(h);
             (self.host_setup.value(SetupKey::Practice, v.points.into()), self.host_setup.value(SetupKey::Rules, v.rules.into())).hash(h);
-            for (i, s) in v.seats.iter().enumerate() {
+            for (i, s) in v.table.seats.iter().enumerate() {
                 (s.kind as u8, self.host_setup.value(SetupKey::Seat(i as u8), seat_value(s)), &s.name).hash(h);
             }
         }
@@ -202,15 +202,15 @@ impl Online {
         self.asked.is_some()
     }
 
-    fn ready(&self, v: &TableView) -> bool {
-        v.you.is_some_and(|y| v.seats[y as usize].ready) || self.again_at.is_some_and(|a| self.age - a < AGAIN_WAIT)
+    fn ready(&self, v: &TienLenView) -> bool {
+        v.table.you.is_some_and(|y| v.table.seats[y as usize].ready) || self.again_at.is_some_and(|a| self.age - a < AGAIN_WAIT)
     }
 
     /// A seat's name, by local seat (turned so this player is 0).
     pub(super) fn label_of(&self, local: u8) -> String {
         let Some(v) = &self.view else { return String::new() };
         let s = self.server_seat(local) as usize;
-        let seat = &v.seats[s];
+        let seat = &v.table.seats[s];
         if seat.name.is_empty() {
             format!("{} {}", tr(S::TlGuest), s + 1)
         } else {
@@ -238,30 +238,30 @@ impl Online {
     }
 
     fn rot(&self, server_seat: u8) -> u8 {
-        let me = self.view.as_ref().map_or(0, |v| v.me());
+        let me = self.view.as_ref().map_or(0, |v| v.table.me());
         (server_seat + SEATS as u8 - me) % SEATS as u8
     }
 
     fn server_seat(&self, local: u8) -> u8 {
-        let me = self.view.as_ref().map_or(0, |v| v.me());
+        let me = self.view.as_ref().map_or(0, |v| v.table.me());
         (local + me) % SEATS as u8
     }
 }
 
 /// The local copy of the hand, turned so that `me` is seat 0, with stand-in
 /// cards for the others (their number is all that is known).
-fn mirror(v: &TableView, h: &tables::HandView) -> Table {
-    let me = v.me();
+fn mirror(v: &TienLenView, h: &HandView) -> Table {
+    let me = v.table.me();
     let rot = |s: u8| (s + SEATS as u8 - me) % SEATS as u8;
     let mut hands = [CardSet::EMPTY; SEATS];
-    hands[0] = h.mine;
-    let mut pool = FULL_DECK.minus(h.mine).minus(h.played).iter();
+    hands[0] = CardSet(h.mine);
+    let mut pool = FULL_DECK.minus(CardSet(h.mine)).minus(CardSet(h.played)).iter();
     for s in 0..SEATS as u8 {
         let l = rot(s) as usize;
         if l == 0 {
             continue;
         }
-        for _ in 0..v.seats[s as usize].cards {
+        for _ in 0..v.table.seats[s as usize].cards {
             if let Some(c) = pool.next() {
                 hands[l] = hands[l].with(c);
             }
@@ -278,7 +278,7 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
         if h.seated != 0 {
             h.seated & (1 << s) != 0
         } else {
-            v.seats[s].kind != tables::SeatKind::Empty
+            v.table.seats[s].kind != SeatKind::Empty
         }
     });
     let seated = if seated.iter().filter(|&&x| x).count() < 2 { [true; SEATS] } else { seated };
@@ -287,11 +287,11 @@ fn mirror(v: &TableView, h: &tables::HandView) -> Table {
     Table {
         hands,
         turn: rot(h.turn),
-        trick: h.trick.and_then(|(cards, by)| classify(cards).map(|combo| Trick { combo, cards, by: rot(by) })),
+        trick: h.trick.and_then(|(cards, by)| classify(CardSet(cards)).map(|combo| Trick { combo, cards: CardSet(cards), by: rot(by) })),
         passed,
         finish: h.finish.iter().map(|&s| rot(s)).collect(),
-        must_include: h.must_include,
-        played: h.played,
+        must_include: h.must_include.map(Card),
+        played: CardSet(h.played),
         instant: None,
         plays: h.ply,
         chain: None,
@@ -322,15 +322,15 @@ fn sheet_setup(l: &Lay) -> Rect {
     Rect::new(l.close.x + 80.0, l.close.y, l.close.w, l.close.h)
 }
 
-fn host_setup(v: &TableView) -> bool {
-    v.host && v.private && v.phase == TPhase::Results
+fn host_setup(v: &TienLenView) -> bool {
+    v.table.host && v.table.private && v.table.phase == TPhase::Results
 }
 
-fn host_edits(v: &TableView) -> bool {
-    v.host && v.private && v.phase == TPhase::Waiting
+fn host_edits(v: &TienLenView) -> bool {
+    v.table.host && v.table.private && v.table.phase == TPhase::Waiting
 }
 
-fn seat_value(x: &tables::SeatView) -> i64 {
+fn seat_value(x: &SeatView) -> i64 {
     match x.kind {
         SeatKind::Bot => x.level.into(),
         SeatKind::Human => -1,
@@ -479,15 +479,15 @@ impl TienLen {
                 }
                 continue;
             }
-            if let Some(v) = TableView::parse(&text) {
+            if let Some(v) = TienLenView::from_fields(&Fields::parse(&text)) {
                 self.online_apply(v);
                 self.taps.guard(self.press_context());
             }
         }
     }
 
-    fn online_apply(&mut self, v: TableView) {
-        for s in &v.seats {
+    fn online_apply(&mut self, v: TienLenView) {
+        for s in &v.table.seats {
             preload_letters(&s.name);
         }
         let o = self.online.as_mut().expect("online");
@@ -497,24 +497,24 @@ impl TienLen {
             o.host_setup.shown(|k| match k {
                 SetupKey::Rules => Some(v.rules.into()),
                 SetupKey::Practice => Some(v.points.into()),
-                SetupKey::Seat(s) => v.seats.get(s as usize).filter(|x| x.kind != SeatKind::Human).map(seat_value),
+                SetupKey::Seat(s) => v.table.seats.get(s as usize).filter(|x| x.kind != SeatKind::Human).map(seat_value),
             });
         } else {
             o.host_setup.clear();
         }
-        o.starts_in = v.starts_in;
-        let result_n = |x: &TableView| x.result.as_ref().map(|r| r.n);
-        let was_results = o.view.as_ref().is_some_and(|p| p.phase == TPhase::Results && result_n(p) == result_n(&v));
-        if v.phase != TPhase::Results || !was_results {
+        o.starts_in = v.table.starts_in;
+        let result_n = |x: &TienLenView| x.result.as_ref().map(|r| r.n);
+        let was_results = o.view.as_ref().is_some_and(|p| p.table.phase == TPhase::Results && result_n(p) == result_n(&v));
+        if v.table.phase != TPhase::Results || !was_results {
             o.again_at = None;
         }
-        if v.phase == TPhase::Results && !was_results {
+        if v.table.phase == TPhase::Results && !was_results {
             o.result_age = 0.0;
         }
         let before = o.shown;
         // Auto-finish is the player's setting: the seat follows it.
         let want = crate::lobby::auto_finish_on();
-        if v.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) {
+        if v.table.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) {
             o.auto_sent = Some(want);
             o.conn.send(ClientMsg::Auto { on: want });
         }
@@ -523,7 +523,7 @@ impl TienLen {
         o.view = Some(v);
         let v = o.view.as_ref().expect("just set");
         let Some(h) = v.hand.clone() else {
-            if v.phase == TPhase::Results && !was_results {
+            if v.table.phase == TPhase::Results && !was_results {
                 self.online_land(before);
                 self.online_results_moment();
             }
@@ -575,9 +575,9 @@ impl TienLen {
     fn online_animate(&mut self, m: LastMove) {
         let o = self.online.as_ref().expect("online");
         let seat = o.rot(m.seat);
-        let seated = o.view.as_ref().is_some_and(|v| v.you.is_some());
+        let seated = o.view.as_ref().is_some_and(|v| v.table.you.is_some());
         let g = self.geo();
-        match m.cards {
+        match m.cards.map(CardSet) {
             Some(cards) => {
                 let froms: Vec<(Card, Vec2)> = if seat == 0 {
                     let hand = self.hand_cards();
@@ -636,7 +636,7 @@ impl TienLen {
         let pile = self.geo().pile;
         self.pile.clear();
         self.sweep = None;
-        if let Some(cards) = m.cards {
+        if let Some(cards) = m.cards.map(CardSet) {
             self.pile.push(Played { cards: cards.iter().map(|c| (c, pile)).collect(), seat, age: FLY });
         }
     }
@@ -661,8 +661,8 @@ impl TienLen {
         let l = o.rot(w);
         // The hand is over: every seat's cards left, turned to this seat.
         for s in 0..SEATS as u8 {
-            self.table.hands[o.rot(s) as usize] = r.hands[s as usize];
-            self.out_with[o.rot(s) as usize] = r.out_with[s as usize];
+            self.table.hands[o.rot(s) as usize] = CardSet(r.hands[s as usize]);
+            self.out_with[o.rot(s) as usize] = CardSet(r.out_with[s as usize]);
         }
         self.table.finish = r.finish.iter().map(|&s| o.rot(s)).collect();
         // The breakdown and the session, turned to local seats.
@@ -829,7 +829,7 @@ impl TienLen {
         let g = self.geo();
         let o = self.online.as_ref().expect("online");
         let v = o.view.as_ref();
-        let waiting = v.is_some_and(|v| v.phase == TPhase::Waiting);
+        let waiting = v.is_some_and(|v| v.table.phase == TPhase::Waiting);
         let mine = if waiting {
             if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) }
         } else {
@@ -842,7 +842,7 @@ impl TienLen {
             let p = plate(at);
             seats.push(crate::chat::Spot::new(o.server_seat(local), at, Rect::new(at.x - 44.0, at.y - 44.0, 88.0, p.bottom() - at.y + 44.0), local == 2, Some(p)));
         }
-        let host_kicks = waiting && v.is_some_and(|v| v.host && v.private);
+        let host_kicks = waiting && v.is_some_and(|v| v.table.host && v.table.private);
         let l = lay(self.portrait);
         crate::chat::Ctx {
             size: g.size,
@@ -880,7 +880,7 @@ impl TienLen {
                 let setup = host_setup(&v);
                 match rows.iter().position(|&r| taps.tapped(r)) {
                     // Played for coins, the payout is always by place (the server's rule).
-                    Some(i) if host_edits(&v) && up && !(i == RULE_ROWS - 1 && v.stakes_on) => {
+                    Some(i) if host_edits(&v) && up && !(i == RULE_ROWS - 1 && v.table.stakes_on) => {
                         let next = rules_after_tap(rules_of(o.host_setup.value(SetupKey::Rules, v.rules.into()) as u32), i).bits();
                         o.host_setup.tap(SetupKey::Rules, v.rules.into(), next.into(), ClientMsg::Rules { rules: next });
                         sound::play(Sfx::Select);
@@ -899,7 +899,7 @@ impl TienLen {
                     }
                 }
             }
-            if v.phase == TPhase::Playing {
+            if v.table.phase == TPhase::Playing {
                 o.rules_open = false;
             }
             return;
@@ -908,7 +908,7 @@ impl TienLen {
         if chat.update(dt, input, &cx, &mut |msg| conn.send(msg)) {
             return;
         }
-        let rules_button = match v.phase {
+        let rules_button = match v.table.phase {
             TPhase::Waiting => Some(l.rules),
             TPhase::Results => Some(g.hint),
             _ => None,
@@ -918,21 +918,21 @@ impl TienLen {
             sound::play(Sfx::Move);
             return;
         }
-        let seated = v.you.is_some();
-        match v.phase {
-            TPhase::Waiting if v.host && v.private && (1..SEATS as u8).any(|s| hit(kick_rect(g.avatar[s as usize])) && v.seats[o.server_seat(s) as usize].kind == SeatKind::Human) => {
+        let seated = v.table.you.is_some();
+        match v.table.phase {
+            TPhase::Waiting if v.table.host && v.table.private && (1..SEATS as u8).any(|s| hit(kick_rect(g.avatar[s as usize])) && v.table.seats[o.server_seat(s) as usize].kind == SeatKind::Human) => {
                 // The host removes a player (between hands).
                 let local = (1..SEATS as u8).find(|&s| hit(kick_rect(g.avatar[s as usize]))).unwrap_or(1);
                 let seat = o.server_seat(local);
                 o.send(ClientMsg::Kick { seat });
                 sound::play(Sfx::Back);
             }
-            TPhase::Waiting if v.host && v.private && (1..SEATS as u8).any(|s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))) => {
+            TPhase::Waiting if v.table.host && v.table.private && (1..SEATS as u8).any(|s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))) => {
                 // The host sets up a seat: + BOT on an empty one; on a bot,
                 // its level (tap for the next) or X to take it away.
                 let local = (1..SEATS as u8).find(|&s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))).unwrap_or(1);
                 let seat = o.server_seat(local);
-                let table = seat_value(&v.seats[seat as usize]);
+                let table = seat_value(&v.table.seats[seat as usize]);
                 let [level, remove] = bot_controls(g.avatar[local as usize], self.portrait);
                 let next = match o.host_setup.value(SetupKey::Seat(seat), table) {
                     -2 if hit(add_rect(g.avatar[local as usize], self.portrait)) => Some(Some(1)),
@@ -945,7 +945,7 @@ impl TienLen {
                     sound::play(Sfx::Select);
                 }
             }
-            TPhase::Waiting if v.host && v.private && (hit(l.less) || hit(l.more)) => {
+            TPhase::Waiting if v.table.host && v.table.private && (hit(l.less) || hit(l.more)) => {
                 // The host's practice points per unit.
                 let now = o.host_setup.value(SetupKey::Practice, v.points.into()) as u32;
                 let points = tables::step(&tables::PRACTICE_POINTS, now, hit(l.more));
@@ -955,14 +955,14 @@ impl TienLen {
                 }
             }
             TPhase::Waiting => {
-                if v.private && hit(l.share) {
+                if v.table.private && hit(l.share) {
                     o.conn.share();
                     sound::play(Sfx::Select);
-                } else if v.you.is_none() && v.waiting.is_none() && hit(l.start) {
+                } else if v.table.you.is_none() && v.table.waiting.is_none() && hit(l.start) {
                     // The seat was given up (idle hands): sit down again (Poker bug 3).
                     o.send(ClientMsg::Again);
                     sound::play(Sfx::Select);
-                } else if v.host && v.players() >= 2 && (hit(l.start) || input.action_pressed) {
+                } else if v.table.host && v.table.players() >= 2 && (hit(l.start) || input.action_pressed) {
                     o.host_setup.start(o.conn.as_mut());
                     sound::play(Sfx::Select);
                 } else if hit(l.leave) {
@@ -1097,8 +1097,8 @@ impl TienLen {
         put_pop(tr(S::TlOnlineNote), g.size.x / 2.0, l.note_y, 16.0, alpha(pal::DIM, 0.95));
     }
 
-    fn seat_name(&self, v: &TableView, s: usize) -> String {
-        let seat = &v.seats[s];
+    fn seat_name(&self, v: &TienLenView, s: usize) -> String {
+        let seat = &v.table.seats[s];
         if seat.name.is_empty() {
             format!("{} {}", tr(S::TlGuest), s + 1)
         } else {
@@ -1108,12 +1108,12 @@ impl TienLen {
 
     fn draw_online_table(&self, o: &Online, l: &Lay, t: f32) {
         let Some(v) = &o.view else { return };
-        let playing = v.phase == TPhase::Playing && v.hand.is_some();
-        let showing_hand = playing || v.phase == TPhase::Results;
+        let playing = v.table.phase == TPhase::Playing && v.hand.is_some();
+        let showing_hand = playing || v.table.phase == TPhase::Results;
         for local in 1..SEATS as u8 {
             self.draw_online_seat(o, v, local, t, playing);
         }
-        if v.phase == TPhase::Waiting {
+        if v.table.phase == TPhase::Waiting {
             self.draw_online_seat(o, v, 0, t, false);
             self.draw_waiting(o, v, l, t);
         }
@@ -1126,7 +1126,7 @@ impl TienLen {
             }
             self.draw_banner();
         }
-        if v.phase == TPhase::Results {
+        if v.table.phase == TPhase::Results {
             self.draw_seat_end(0, t);
             self.draw_online_results(o, v, t);
         }
@@ -1136,10 +1136,10 @@ impl TienLen {
         }
     }
 
-    fn draw_online_seat(&self, o: &Online, v: &TableView, local: u8, t: f32, playing: bool) {
+    fn draw_online_seat(&self, o: &Online, v: &TienLenView, local: u8, t: f32, playing: bool) {
         let g = self.geo();
         let s = o.server_seat(local) as usize;
-        let seat = &v.seats[s];
+        let seat = &v.table.seats[s];
         let col = BOT_COLORS[local as usize];
         let av = if local == 0 { if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) } } else { g.avatar[local as usize] };
         let turn = playing && self.phase == Phase::Play && self.table.turn == local && !self.table.is_over();
@@ -1148,14 +1148,14 @@ impl TienLen {
         let tag = match seat.kind {
             SeatKind::Empty => None,
             // In the waiting room everyone sees each bot's level (the host also has the buttons).
-            SeatKind::Bot if v.phase == TPhase::Waiting && v.private && !v.host => {
+            SeatKind::Bot if v.table.phase == TPhase::Waiting && v.table.private && !v.table.host => {
                 level_tag = format!("{} · {}", tr(S::TlBotTag), tables::level_name(seat.level));
                 Some((level_tag.as_str(), deck::pal().text_mid))
             }
             SeatKind::Bot => Some((tr(S::TlBotTag), deck::pal().text_mid)),
             _ if !seat.connected => Some((tr(S::TlOfflineTag), deck::pal().neg)),
             _ if seat.away => Some((tr(S::TlAwayTag), GOLD)),
-            _ if v.phase == TPhase::Results && seat.ready => Some((tr(S::TlReadyTag), RAIL)),
+            _ if v.table.phase == TPhase::Results && seat.ready => Some((tr(S::TlReadyTag), RAIL)),
             _ if seat.host => Some((tr(S::TlHostTag), GOLD)),
             _ => None,
         };
@@ -1173,12 +1173,12 @@ impl TienLen {
         if !self.shows_seat(v, local) {
             return;
         }
-        if local == 0 || !playing && v.phase != TPhase::Results {
+        if local == 0 || !playing && v.table.phase != TPhase::Results {
             return;
         }
         // Cards left, or the medal; passed.
         let fan = g.fan[local as usize];
-        if v.phase == TPhase::Results && self.draw_seat_end(local, t) {
+        if v.table.phase == TPhase::Results && self.draw_seat_end(local, t) {
             self.draw_markers(local, av);
             return;
         }
@@ -1201,52 +1201,52 @@ impl TienLen {
         self.draw_markers(local, av);
     }
 
-    fn shows_seat(&self, v: &TableView, local: u8) -> bool {
+    fn shows_seat(&self, v: &TienLenView, local: u8) -> bool {
         let o = self.online.as_ref().expect("online");
-        v.seats[o.server_seat(local) as usize].kind != SeatKind::Empty || v.phase == TPhase::Results && self.table.finish.contains(&local)
+        v.table.seats[o.server_seat(local) as usize].kind != SeatKind::Empty || v.table.phase == TPhase::Results && self.table.finish.contains(&local)
     }
 
-    fn revealed_at(&self, v: &TableView, local: u8) -> CardSet {
-        if v.phase == TPhase::Results && self.phase == Phase::Over && self.shows_seat(v, local) {
+    fn revealed_at(&self, v: &TienLenView, local: u8) -> CardSet {
+        if v.table.phase == TPhase::Results && self.phase == Phase::Over && self.shows_seat(v, local) {
             self.table.hands[local as usize]
         } else {
             CardSet::EMPTY
         }
     }
 
-    fn seat_caption(&self, v: &TableView, local: u8) -> String {
+    fn seat_caption(&self, v: &TienLenView, local: u8) -> String {
         let o = self.online.as_ref().expect("online");
-        if v.seats[o.server_seat(local) as usize].kind != SeatKind::Empty {
+        if v.table.seats[o.server_seat(local) as usize].kind != SeatKind::Empty {
             return self.seat_label(local);
         }
-        let row = self.table.finish.iter().position(|&l| l == local).filter(|_| v.phase == TPhase::Results);
+        let row = self.table.finish.iter().position(|&l| l == local).filter(|_| v.table.phase == TPhase::Results);
         match (row, &self.reveal) {
             (Some(i), Some((rows, _))) if i < rows.len() => rows[i].name.clone(),
             _ => tr(S::TlEmptySeat).to_string(),
         }
     }
 
-    fn draw_waiting(&self, o: &Online, v: &TableView, l: &Lay, t: f32) {
+    fn draw_waiting(&self, o: &Online, v: &TienLenView, l: &Lay, t: f32) {
         let r = l.panel;
         card_panel(r, mix(INK, RAIL, 0.6));
-        let title = format!("{}  ·  {}", tr(if v.private { S::TlPrivateRoom } else { S::TlPublicTable }), tr(ROOMS[v.room.min(2)].name));
+        let title = format!("{}  ·  {}", tr(if v.table.private { S::TlPrivateRoom } else { S::TlPublicTable }), tr(ROOMS[v.table.room.min(2)].name));
         let size = 18.0f32.min(18.0 * (r.w - 30.0) / text_width(&title, 18.0).max(1.0));
         text_center(&title, r.center().x, r.y + 32.0, size, tint(RAIL, 0.4));
-        if let (true, Some(code)) = (v.private, &v.code) {
+        if let (true, Some(code)) = (v.table.private, &v.table.code) {
             text_center(tr(S::TlRoomCode), r.center().x, r.y + 62.0, 13.0, alpha(pal::DIM, 0.95));
             let shown = format!("{} {}", &code[..code.len().min(4)], &code[code.len().min(4)..]);
             put_pop(&shown, r.center().x, r.y + 100.0, 36.0, GOLD);
             self.button(l.share, tr(S::TlShare), Kind::Secondary, true);
         }
-        let status = if v.you.is_none() && v.waiting.is_none() {
+        let status = if v.table.you.is_none() && v.table.waiting.is_none() {
             self.button(l.start, tr(S::TlSitDown), Kind::Primary, true);
             tr(S::TlErrSeatLost).to_string()
-        } else if v.host {
-            let ready = !v.private || v.players() >= 2;
+        } else if v.table.host {
+            let ready = !v.table.private || v.table.players() >= 2;
             let saving = o.host_setup.starting();
             self.button(l.start, tr(if saving { S::Saving } else { S::TlStart }), Kind::Primary, ready && !saving);
-            tr(if !ready { S::TlNeedTwo } else if v.private { S::TlSetupHint } else { S::TlShareHint }).to_string()
-        } else if v.private {
+            tr(if !ready { S::TlNeedTwo } else if v.table.private { S::TlSetupHint } else { S::TlShareHint }).to_string()
+        } else if v.table.private {
             tr(S::TlWaitingHost).to_string()
         } else {
             match o.starts_in {
@@ -1264,25 +1264,25 @@ impl TienLen {
         self.button(l.rules, tr(S::TlRules), Kind::Secondary, true);
         self.button(l.leave, tr(S::TlLeave), Kind::Danger, true);
         // Practice points per unit: everyone sees them; the host steps them.
-        if v.private && v.points > 0 {
+        if v.table.private && v.points > 0 {
             let points = o.host_setup.value(SetupKey::Practice, v.points.into()) as u32;
             let words = format!("{points} {}", tr(S::TlPointsPerUnit));
             let (cx, cy) = (l.less.right() + (l.more.x - l.less.right()) / 2.0, l.less.center().y + 5.0);
             let room = l.more.x - l.less.right() - 8.0;
             text_center(&words, cx, cy, 15.0f32.min(15.0 * room / text_width(&words, 15.0).max(1.0)).max(12.0), GOLD);
-            if v.host {
+            if v.table.host {
                 self.button(l.less, "-", Kind::Secondary, points > tables::PRACTICE_POINTS[0]);
                 self.button(l.more, "+", Kind::Secondary, points < tables::PRACTICE_POINTS[6]);
             }
         }
         // The host may remove other players, and sets up the other seats:
         // a bot in, out, or its level.
-        if v.host && v.private {
+        if v.table.host && v.table.private {
             let g = self.geo();
             for local in 1..SEATS as u8 {
                 let av = g.avatar[local as usize];
                 let seat = o.server_seat(local);
-                match o.host_setup.value(SetupKey::Seat(seat), seat_value(&v.seats[seat as usize])) {
+                match o.host_setup.value(SetupKey::Seat(seat), seat_value(&v.table.seats[seat as usize])) {
                     -1 => self.button(kick_rect(av), tr(S::TlRemove), Kind::Danger, true),
                     -2 => self.button(add_rect(av, self.portrait), tr(S::TlAddBot), Kind::Secondary, true),
                     level => {
@@ -1295,10 +1295,10 @@ impl TienLen {
         }
     }
 
-    fn draw_online_controls(&self, o: &Online, v: &TableView, t: f32) {
+    fn draw_online_controls(&self, o: &Online, v: &TienLenView, t: f32) {
         let g = self.geo();
         let leading = self.table.trick.is_none();
-        if v.you.is_none() {
+        if v.table.you.is_none() {
             put_pop(tr(S::TlNextSeat), if self.portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y, 17.0, GOLD);
             return;
         }
@@ -1349,10 +1349,10 @@ impl TienLen {
             card_ui::turn_bar(vec2(cx, g.note_y + 13.0), w, o.timer / o.timer_total, RAIL);
         }
         // Coins at stake, in words; nothing that looks like chips.
-        let s = if !v.stakes_on {
+        let s = if !v.table.stakes_on {
             tr(S::TlPracticeTable).to_string()
-        } else if v.stake > 0 {
-            format!("{}: {} {}", tr(S::TlStakeThisHand), v.unit, tr(S::TlCoins))
+        } else if v.table.stake > 0 {
+            format!("{}: {} {}", tr(S::TlStakeThisHand), v.table.unit, tr(S::TlCoins))
         } else {
             tr(S::TlNoStake).to_string()
         };
@@ -1365,11 +1365,11 @@ impl TienLen {
     /// `draw_online_seat`), and the settlement sheet: places, chops,
     /// left-overs, cóng and stuck, in practice points (or units), with the
     /// session scoreboard; PLAY AGAIN, LEAVE and RULES.
-    fn draw_online_results(&self, o: &Online, v: &TableView, t: f32) {
+    fn draw_online_results(&self, o: &Online, v: &TienLenView, t: f32) {
         let Some(r) = &v.result else { return };
         let g = self.geo();
         let k = self.sheet_k(o.result_age);
-        let won = r.finish.first().is_some_and(|&s| Some(s) == v.you);
+        let won = r.finish.first().is_some_and(|&s| Some(s) == v.table.you);
         let title = tr(if r.aborted {
             S::TlAborted
         } else if won {
@@ -1397,7 +1397,7 @@ impl TienLen {
 
     /// The rules sheet over the table: every option and its value; the host
     /// changes them before a hand (each tap is sent; the table answers).
-    fn draw_rules_sheet(&self, o: &Online, v: &TableView, l: &Lay) {
+    fn draw_rules_sheet(&self, o: &Online, v: &TienLenView, l: &Lay) {
         let g = self.geo();
         art::rect(0.0, 0.0, g.size.x, g.size.y, alpha(INK, 0.6));
         let r = rules_of(o.host_setup.value(SetupKey::Rules, v.rules.into()) as u32);
@@ -1417,10 +1417,10 @@ impl TienLen {
                     None => pay,
                 },
                 // A payout the coins fix to "by place" shows dimmed (locked).
-                on: on.unwrap_or(!v.stakes_on),
+                on: on.unwrap_or(!v.table.stakes_on),
             })
             .collect();
-        let hint = tr(if v.stakes_on {
+        let hint = tr(if v.table.stakes_on {
             S::TlPayLocked
         } else if editable {
             S::TlRulesHostHint
@@ -1442,7 +1442,7 @@ impl TienLen {
     }
 
     pub(super) fn online_status_y(&self) -> f32 {
-        let waiting = |o: &Online| o.view.as_ref().is_some_and(|v| v.phase == TPhase::Waiting);
+        let waiting = |o: &Online| o.view.as_ref().is_some_and(|v| v.table.phase == TPhase::Waiting);
         match self.online.as_ref() {
             Some(o) if o.screen == Screen::Table && waiting(o) => waiting_status_y(&lay(self.portrait)),
             Some(o) if o.screen == Screen::Table => self.geo().note_y,
@@ -1460,7 +1460,7 @@ impl TienLen {
             Screen::Lobby => "lobby",
             Screen::Joining => "joining",
             Screen::Error(_) => "error",
-            Screen::Table => match o.view.as_ref().map(|v| v.phase) {
+            Screen::Table => match o.view.as_ref().map(|v| v.table.phase) {
                 Some(TPhase::Playing) => "playing",
                 Some(TPhase::Results) | Some(TPhase::Closed) => "results",
                 _ => "waiting",
@@ -1478,11 +1478,11 @@ impl TienLen {
             },
             self.your_turn() && screen == "playing",
             self.table.trick.is_none(),
-            v.and_then(|v| v.code.clone()).unwrap_or_default(),
-            v.and_then(|v| v.you).map_or(-1, |y| y as i32),
+            v.and_then(|v| v.table.code.clone()).unwrap_or_default(),
+            v.and_then(|v| v.table.you).map_or(-1, |y| y as i32),
             v.and_then(|v| v.hand.as_ref()).map_or(0, |h| h.n),
             v.and_then(|v| v.hand.as_ref()).map_or(0, |h| h.ply),
-            v.map_or(0, |v| v.seats.iter().filter(|s| s.kind == SeatKind::Human).count()),
+            v.map_or(0, |v| v.table.seats.iter().filter(|s| s.kind == SeatKind::Human).count()),
             match &o.screen {
                 Screen::Error(e) => e.as_str(),
                 _ => "",
@@ -1524,7 +1524,7 @@ impl TienLen {
         button("again", g.play);
         button("points_less", l.less);
         button("points_more", l.more);
-        button("rules_button", if o.view.as_ref().is_some_and(|v| v.phase == TPhase::Results) { g.hint } else { l.rules });
+        button("rules_button", if o.view.as_ref().is_some_and(|v| v.table.phase == TPhase::Results) { g.hint } else { l.rules });
         let setup = o.view.as_ref().is_some_and(host_setup);
         button("rules_close", sheet_close(&l, setup));
         button("setup_button", sheet_setup(&l));
@@ -1539,7 +1539,7 @@ impl TienLen {
         out.push_str(",\"setup\":[");
         for local in 1..SEATS as u8 {
             let seat = o.server_seat(local);
-            let x = v.map(|v| &v.seats[seat as usize]);
+            let x = v.map(|v| &v.table.seats[seat as usize]);
             let kind = match x.map(|x| x.kind) {
                 Some(SeatKind::Human) => "human",
                 Some(SeatKind::Bot) => "bot",
@@ -1557,8 +1557,8 @@ impl TienLen {
                 x.map_or(0, |x| x.level)
             );
         }
-        let _ = write!(out, "],\"players\":{},\"points\":{}", v.map_or(0, |v| v.players()), v.map_or(0, |v| v.points));
-        let place = v.and_then(|v| Some((v.result.as_ref()?, v.you?))).and_then(|(r, y)| r.finish.iter().position(|&s| s == y)).map_or(0, |p| p + 1);
+        let _ = write!(out, "],\"players\":{},\"points\":{}", v.map_or(0, |v| v.table.players()), v.map_or(0, |v| v.points));
+        let place = v.and_then(|v| Some((v.result.as_ref()?, v.table.you?))).and_then(|(r, y)| r.finish.iter().position(|&s| s == y)).map_or(0, |p| p + 1);
         let reactions = o.chat.fun.reactions.len();
         let _ = write!(out, ",\"place\":{place},\"reactions\":{reactions},\"bubbles\":[");
         let cx = self.chat_ctx();
@@ -1580,8 +1580,8 @@ impl TienLen {
         match v.and_then(|v| v.result.as_ref()).filter(|r| !r.aborted) {
             Some(r) => {
                 let _ = write!(out, "{{\"hands\":[{}],\"out\":[{}],\"units\":[{}],\"places\":[{}],\"cong\":[{}],\"doubled\":{}}}",
-                    r.hands.iter().map(|h| h.len().to_string()).collect::<Vec<_>>().join(","),
-                    r.out_with.iter().map(|h| h.len().to_string()).collect::<Vec<_>>().join(","),
+                    r.hands.iter().map(|&h| CardSet(h).len().to_string()).collect::<Vec<_>>().join(","),
+                    r.out_with.iter().map(|&h| CardSet(h).len().to_string()).collect::<Vec<_>>().join(","),
                     r.units.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(","),
                     r.places.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(","),
                     r.cong.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(","),
@@ -1590,7 +1590,7 @@ impl TienLen {
             None => out.push_str("null"),
         }
         let tally = v.map_or(0, |v| v.tally.len());
-        let sheet = if v.is_some_and(|v| v.phase == TPhase::Results) { self.sheet_k(o.result_age) } else { 0.0 };
+        let sheet = if v.is_some_and(|v| v.table.phase == TPhase::Results) { self.sheet_k(o.result_age) } else { 0.0 };
         let _ = write!(out, ",\"tally\":{tally},\"sheet\":{sheet:.2},\"last_play\":");
         match self.pile.last() {
             Some(p) => {
@@ -2203,7 +2203,7 @@ mod tests {
         let v = g.online.as_ref().unwrap().view.clone().unwrap();
         let r = v.result.unwrap();
         assert!(r.doubled && r.cong[3]);
-        assert_eq!(r.hands[3].len(), 13);
+        assert_eq!(CardSet(r.hands[3]).len(), 13);
         assert_eq!(v.tally.len(), 2);
         // The local table holds every seat's cards left, for the reveal.
         assert_eq!(g.table.hands[3], CardSet(hands[3]));

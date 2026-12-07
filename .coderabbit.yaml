@@ -155,7 +155,7 @@ reviews:
         client's wasm size budget is tight. Every function of src/client_msg.rs, src/fields.rs, src/view.rs and
         src/tien_len.rs, and clean_nickname, is #[inline], so
         the String and Vec code they use is built once, in the client, not again inside proto (for client_msg.rs
-        about 400 bytes of gzip). tests/tien_len_view.rs keeps the client's old TableView::parse as its oracle.
+        about 400 bytes of gzip). tests/tien_len_view.rs keeps the client's old TableView::parse (as of b4efb75) as its oracle.
         examples/generate.rs, run by
         scripts/gen-proto.sh, writes server/src/gen/proto.ts, web/arcade_proto.js,
         server/test/fixtures/points.json and server/test/fixtures/time.json; the lint step fails when one is
