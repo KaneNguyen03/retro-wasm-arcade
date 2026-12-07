@@ -326,9 +326,10 @@ move a lot cost more (each move of a person is a save), so:
     - Counted, but lost if the table is evicted before its next save or
       bill: events that change nothing at a table that holds state (a
       made-up ticket, a ticket handed back again, an alarm with nothing to
-      do), less than one bill period at a time. Saving each would cost a
-      storage write per request. With repeated evictions these add up, so
-      the margin below is an estimate, not a bound.
+      do): less than one bill period at a time while bills go through,
+      more while D1 refuses them. Saving each would cost a storage write
+      per request. With repeated evictions these add up, so the margin
+      below is an estimate, not a bound.
     - The PoC's tables have their own lines (`TABLE_REQUESTS_DAY` 2,500,
       `TABLE_REQUESTS_STOP_DAY` 3,000), so the 10,000 left below
       Cloudflare's 100,000 are about 7,000 for what no table counts, what
