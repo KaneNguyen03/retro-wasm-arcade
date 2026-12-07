@@ -1177,8 +1177,9 @@ fn bubble_fit(room: &fun::Room, spot: &Spot, seats: &[Spot], portrait: bool, siz
     let (h, min) = (2.0 * size * 1.25 + 14.0, bubble_min(portrait));
     let walls: Vec<Rect> = seats.iter().filter(|s| s.seat != spot.seat && s.area.w > 0.0).map(|s| s.area).collect();
     let first = if !spot.below && spot.at.y - 46.0 - h >= 6.0 { [Side::Over, Side::Under] } else { [Side::Under, Side::Over] };
-    let rows = first.into_iter().chain([Side::Right, Side::Left]).map(|s| (s, bubble_y(spot, s, h, room.size))).chain([Side::Right, Side::Left].map(|s| (s, spot.at.y - h)));
-    let frames: Vec<(Rect, Side)> = rows.map(|row| (bubble_frame(room, spot, &walls, row, h, min), row.0)).filter(|f| f.0.y >= 6.0).collect();
+    let (y, high) = (|s| (s, bubble_y(spot, s, h, room.size)), spot.at.y - h);
+    let rows = [y(first[0]), y(first[1]), y(Side::Right), y(Side::Left), (Side::Right, high), (Side::Left, high)];
+    let frames: Vec<(Rect, Side)> = rows.into_iter().map(|row| (bubble_frame(room, spot, &walls, row, h, min), row.0)).filter(|f| f.0.y >= 6.0).collect();
     let widest = frames.iter().copied().max_by(|a, b| a.0.w.total_cmp(&b.0.w)).unwrap_or((Rect::new(6.0, 6.0, 0.0, h), first[0]));
     let floor = bubble_min(true);
     if let Some(&(frame, side)) = frames.iter().find(|f| f.0.w >= min).or(Some(&widest).filter(|f| f.0.w >= floor)) {

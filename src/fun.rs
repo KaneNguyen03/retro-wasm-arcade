@@ -341,17 +341,13 @@ pub fn sticker_boxes(room: &Room, spot: &Spot, id: u8) -> (Rect, Option<Rect>) {
 /// The span of `(lo, hi)` free of every block crossing `band` (4 units
 /// apart): the one nearest `near` at least `min` wide, else the widest.
 pub fn free_span(blocks: &[Rect], band: Rect, (lo, hi): (f32, f32), near: f32, min: f32) -> (f32, f32) {
-    let mut cuts: Vec<(f32, f32)> = blocks.iter().filter(|b| b.overlaps(&band)).map(|b| (b.x - 4.0, b.right() + 4.0)).collect();
-    cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (mut spans, mut x) = (Vec::new(), lo);
-    for (from, to) in cuts {
-        if from > x {
-            spans.push((x, from.min(hi)));
-        }
-        x = x.max(to);
-    }
-    spans.push((x, hi));
-    spans.retain(|s| s.1 > s.0);
+    let cuts: Vec<(f32, f32)> = blocks.iter().filter(|b| b.overlaps(&band)).map(|b| (b.x - 4.0, b.right() + 4.0)).collect();
+    let spans: Vec<(f32, f32)> = std::iter::once(lo)
+        .chain(cuts.iter().map(|c| c.1))
+        .filter(|&x| x >= lo && !cuts.iter().any(|c| c.0 < x && x < c.1))
+        .map(|x| (x, cuts.iter().map(|c| c.0).filter(|&f| f >= x).fold(hi, f32::min)))
+        .filter(|s| s.1 > s.0)
+        .collect();
     let off = |s: &(f32, f32)| (s.0 - near).max(near - s.1).max(0.0);
     let widest = spans.iter().copied().max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)));
     spans.iter().copied().filter(|s| s.1 - s.0 >= min).min_by(|a, b| off(a).total_cmp(&off(b))).or(widest).unwrap_or((lo, lo))
@@ -517,6 +513,20 @@ pub fn draw_hit(p: Vec2, r: f32, item: u8, k: f32, t: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_free_span_is_found_among_blocks_in_any_order() {
+        let band = Rect::new(0.0, 0.0, 100.0, 10.0);
+        let b = |x: f32, w: f32| Rect::new(x, 0.0, w, 10.0);
+        let blocks = [b(60.0, 10.0), b(0.0, 10.0), b(30.0, 5.0), b(32.0, 10.0), b(50.0, 5.0), b(20.0, 5.0).offset(vec2(0.0, 30.0))];
+        let span = |near: f32, min: f32| free_span(&blocks, band, (0.0, 100.0), near, min);
+        assert_eq!(span(20.0, 0.0), (14.0, 26.0));
+        assert_eq!(span(20.0, 20.0), (74.0, 100.0));
+        assert_eq!(span(20.0, 40.0), (74.0, 100.0));
+        assert_eq!(span(52.0, 0.0), (74.0, 100.0));
+        assert_eq!(span(48.0, 0.0), (14.0, 26.0));
+        assert_eq!(free_span(&[], band, (0.0, 100.0), 20.0, 0.0), (0.0, 100.0));
+    }
 
     #[test]
     fn a_sticker_pops_from_0_6_past_1_06_then_rests_and_fades_out_and_never_pops_under_reduced_motion() {
