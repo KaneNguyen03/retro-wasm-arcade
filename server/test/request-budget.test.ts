@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
-import { SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
+import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
 import { utcDayOf } from "../src/time";
 import { drop, evict, resumeCall, setTableRequests, tableRequests } from "./connection-helpers";
 import { handle } from "../src/index";
@@ -58,6 +58,18 @@ function countingLobby(paths: string[]): typeof env.LOBBY {
             })
         : bound(ns, prop),
   });
+}
+
+async function halfOpen(p: Player): Promise<{ ws: WebSocket; closedWith: () => number }> {
+  const back = await resumeCall(p);
+  const res = await handle(new Request(`http://api.test/v1/tables/${p.table}/socket?ticket=${back.data.ticket}`, { headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() } }), env, NOW);
+  const ws = res.webSocket!;
+  ws.accept({ allowHalfOpen: true });
+  let code = 0;
+  ws.addEventListener("close", (e) => {
+    code = e.code;
+  });
+  return { ws, closedWith: () => code };
 }
 
 async function pings(p: Player, n: number): Promise<void> {
@@ -148,25 +160,33 @@ describe("what is spent before a table is asked", () => {
   it("messages from a peer that never answers the server's close still bill", async () => {
     const p = await room();
     const day = await tableDay(p.table);
-    const back = await resumeCall(p);
-    const res = await handle(new Request(`http://api.test/v1/tables/${p.table}/socket?ticket=${back.data.ticket}`, { headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() } }), env, NOW);
-    const ws = res.webSocket!;
-    ws.accept({ allowHalfOpen: true });
-    let closedWith = 0;
-    ws.addEventListener("close", (e) => {
-      closedWith = e.code;
-    });
+    const { ws, closedWith } = await halfOpen(p);
     ws.send("x".repeat(SOCKET_LIMITS.maxBytes + 1));
     for (let i = 0; i < 9; i++) ws.send(JSON.stringify({ t: "ping" }));
-    await until(() => closedWith !== 0, "the close");
+    await until(() => closedWith() !== 0, "the close");
     await settle(60);
     await drained(p.table);
-    expect(closedWith).toBe(4009);
+    expect(closedWith()).toBe(4009);
     await patch(p.table, (st) => {
       st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 10 - UNIT;
     });
     expect((await resumeCall(p)).status).toBe(200);
     expect(await tableRequests(day)).toBe(TABLE_LIMITS.requestsBilledEvery);
+    ws.close();
+  });
+
+  it("messages from a peer that never answers still bill after its table has closed", async () => {
+    const p = await room();
+    const day = await tableDay(p.table);
+    const { ws } = await halfOpen(p);
+    ws.send(JSON.stringify({ t: "leave" }));
+    await until(async () => !(await snapshot(p.table, (v) => v.state?.seats.some((x) => x.kind === "human") ?? false)), "the seat given up");
+    await advance(p.table, CLOCK.idleClose + 1);
+    await until(async () => (await snapshot(p.table, (v) => v.state)) === null, "the table closed");
+    const before = await tableRequests(day);
+    for (let i = 0; i < TABLE_LIMITS.requestsBilledEvery * UNIT; i++) ws.send("{}");
+    await until(async () => (await tableRequests(day)) > before, "the bill");
+    expect(await tableRequests(day)).toBe(before + TABLE_LIMITS.requestsBilledEvery);
     ws.close();
   });
 

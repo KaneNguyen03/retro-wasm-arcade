@@ -386,10 +386,10 @@ export class CardTable extends DurableObject<Env> {
         await this.replayable();
         await this.recover();
         const result = await fn();
-        if (this.state && this.requestsDue()) {
+        if (this.requestsDue()) {
           await this.billSoftly(false);
           if (this.stopped() && this.occupied()) await this.commit();
-          else await this.save();
+          else if (this.state) await this.save();
         }
         return result;
       } catch (e) {
@@ -496,7 +496,7 @@ export class CardTable extends DurableObject<Env> {
     const bills = Object.entries(s?.unbilled ?? {}).filter(([, n]) => n > 0);
     const releases = [...(s?.release ?? [])];
     const charges = [...(s?.charges ?? [])];
-    const sockets = s ? this.carrying() : [];
+    const sockets = this.carrying();
     const carried = sockets.reduce((n, x) => n + x.meta.units!, 0);
     const requests = Math.floor(((s?.requestUnits ?? 0) + carried) / REQUEST);
     const others = releases.length + charges.reduce((n, c) => n + c.keys.length, 0) + bills.filter(([day]) => Number(day) !== today).length;
@@ -518,6 +518,22 @@ export class CardTable extends DurableObject<Env> {
       ],
       today: { day: today, writes: mine ? mine[1] + extra : 0, rows: mine ? 1 + others : 0 },
       done: (results) => {
+        if (requests > 0) {
+          let taken = 0;
+          for (const { ws, meta } of sockets) {
+            try {
+              ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
+              taken += meta.units!;
+            } catch {}
+          }
+          const remainder = (s?.requestUnits ?? 0) + taken - requests * REQUEST;
+          if (s) s.requestUnits = remainder;
+          else if (sockets.length > 0) {
+            try {
+              sockets[0].ws.serializeAttachment({ ...sockets[0].meta, units: remainder } satisfies SocketMeta);
+            } catch {}
+          }
+        }
         if (!s) return;
         for (const r of results.slice(first.length)) {
           const row = (r.results as { day: number; writes: number; requests: number }[])[0];
@@ -531,16 +547,6 @@ export class CardTable extends DurableObject<Env> {
         if (releases.length > 0) s.release = (s.release ?? []).filter((ref) => !releases.includes(ref));
         if (charges.length > 0) s.charges = (s.charges ?? []).filter((c) => !charges.includes(c));
         this.lastSaved = "";
-        if (requests > 0) {
-          let taken = 0;
-          for (const { ws, meta } of sockets) {
-            try {
-              ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
-              taken += meta.units!;
-            } catch {}
-          }
-          s.requestUnits = (s.requestUnits ?? 0) + taken - requests * REQUEST;
-        }
       },
     };
   }
@@ -873,9 +879,10 @@ export class CardTable extends DurableObject<Env> {
   private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
-    if (!meta || !s) return ws.close(CLOSE_NO_TABLE, "no table");
+    if (!meta) return ws.close(CLOSE_NO_TABLE, "no table");
     meta.units = (meta.units ?? 0) + 1;
     ws.serializeAttachment(meta);
+    if (!s) return ws.close(CLOSE_NO_TABLE, "no table");
     const now = this.now();
     const window = Math.floor(now / 10_000);
     let tr = this.traffic.get(meta.account);

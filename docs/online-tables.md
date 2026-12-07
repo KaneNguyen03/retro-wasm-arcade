@@ -304,9 +304,10 @@ move a lot cost more (each move of a person is a save), so:
       kept through hibernation and evictions) until a bill takes them.
       When it closes, they go to another open socket at the table, or to
       the table's state, saved with the close. A socket the server has
-      closed is billed too until its close completes: a peer that never
-      answers the close can keep sending, and the table counts those
-      messages but cannot cut them off.
+      closed is billed too until its close completes, even after its table
+      has closed and holds nothing: a peer that never answers the close
+      can keep sending, and the table counts those messages but cannot cut
+      them off.
     - Whole requests go with the table's bills, in the same `table_writes`
       row (`requests`, migration `0007`), so they cost no extra row. A
       table whose requests come without writes bills them once 50 wait
