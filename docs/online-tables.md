@@ -307,9 +307,11 @@ move a lot cost more (each move of a person is a save), so:
     - Whole requests go with the table's bills, in the same `table_writes`
       row (`requests`, migration `0007`), so they cost no extra row. A
       table whose requests come without writes bills them once 50 wait
-      (`requestsBilledEvery`) and saves what it billed: at most 1,800
-      extra D1 rows and as many storage writes a day, only when sockets
-      send many messages and nothing else happens.
+      (`requestsBilledEvery`) and saves what it billed: one D1 row and one
+      storage write per 50 requests billed this way, about 1,800 of each
+      for the 90,000 up to the stop. Only calls and messages with nothing
+      else going on bill this way, and calls that keep coming to a stopped
+      table (made-up tickets) keep billing past it.
     - `requestsAllTablesDay` = 80,000: the Worker seats nobody new
       (`tables_full`: a quick join, a new room, a room code from someone
       without a seat there). A comeback to a seat still held goes on, and
@@ -321,10 +323,16 @@ move a lot cost more (each move of a person is a save), so:
       messages of a socket the server closed whose close never comes back.
       The first two cost the sender a Worker request each, and the Worker's
       own 100,000 a day run out with them; no table can guard those.
+    - Counted, but lost if the table is evicted before its next save or
+      bill: events that change nothing at a table that holds state (a
+      made-up ticket, a ticket handed back again, an alarm with nothing to
+      do), less than one bill period at a time. Saving each would cost a
+      storage write per request. With repeated evictions these add up, so
+      the margin below is an estimate, not a bound.
     - The PoC's tables have their own lines (`TABLE_REQUESTS_DAY` 2,500,
       `TABLE_REQUESTS_STOP_DAY` 3,000), so the 10,000 left below
-      Cloudflare's 100,000 are about 7,000 for what no table counts and
-      what tables have not billed yet.
+      Cloudflare's 100,000 are about 7,000 for what no table counts, what
+      it loses this way and what tables have not billed yet.
   - **The deploy day:** migration `0005` seeds today's row from the old
     count at all tables (`table_hands`, key `"all"`: hands times 80, on both
     Vietnam days the UTC day touches), so a deploy in the middle of a day
