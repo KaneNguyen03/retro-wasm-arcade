@@ -2857,4 +2857,18 @@ mod tests {
             assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Pass { ply }.to_json(), "each pass goes in its frame");
         }
     }
+
+    #[test]
+    fn the_too_fast_note_sits_inside_the_field_clear_of_the_buttons() {
+        for portrait in [false, true] {
+            let (mut g, conn) = online_game();
+            g.layout(portrait);
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 3, 1, set("4s 5s"), None)), "chat=on\nfun=on\n"));
+            frames(&mut g, 1);
+            let cx = g.chat_ctx();
+            let r = crate::chat::note_rect(&cx, 220.0, 32.0);
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= cx.size.x && r.bottom() <= cx.size.y, "{r:?} in {:?}", cx.size);
+            assert!(!r.overlaps(&cx.fun_button) && !r.overlaps(&cx.button), "{r:?}");
+        }
+    }
 }

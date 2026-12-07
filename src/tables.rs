@@ -656,6 +656,10 @@ impl HostSetup {
             }
             return;
         }
+        if about == Some("start") {
+            self.starting = false;
+            self.start_after = 0.0;
+        }
         if setup && matches!(reason, R::Busy | R::NotNow | R::BadInput | R::NotHost | R::BadSeat) {
             self.taps.retain(|t| !refused(t.key));
             self.starting = false;
@@ -1058,18 +1062,25 @@ mod tests {
         h.start(c.as_mut());
         assert_eq!(starts(), 4, "refused: START can be pressed again at once");
         h.refused(proto::Refusal::TooFast, Some("start"));
+        h.refused(proto::Refusal::TooFew, Some("start"));
+        assert!(!h.starting(), "a later refusal of START ends a retry a too_fast scheduled");
+        h.tick(10.5, c.as_mut());
+        assert_eq!(starts(), 4, "and nothing goes by itself");
+        h.start(c.as_mut());
+        assert_eq!(starts(), 5);
+        h.refused(proto::Refusal::TooFast, Some("start"));
         h.start(c.as_mut());
         h.tick(9.5, c.as_mut());
         assert!(h.starting(), "dropped as too fast: START stays saving");
-        assert_eq!(starts(), 4, "and waits for the table's window to turn");
+        assert_eq!(starts(), 5, "and waits for the table's window to turn");
         h.tick(0.6, c.as_mut());
-        assert_eq!(starts(), 5, "then goes again by itself");
+        assert_eq!(starts(), 6, "then goes again by itself");
         conn.borrow_mut().status = Some(Status::Reconnecting);
         h.tick(0.1, c.as_mut());
         conn.borrow_mut().status = Some(Status::Connected);
         h.tick(0.1, c.as_mut());
         h.start(c.as_mut());
-        assert_eq!(starts(), 6, "after the link dropped, START goes at once");
+        assert_eq!(starts(), 7, "after the link dropped, START goes at once");
         let mut h = HostSetup::default();
         h.tap(SetupKey::Seat(2), -2, 1, ClientMsg::Seat { seat: 2, bot: Some(1) });
         h.start(c.as_mut());

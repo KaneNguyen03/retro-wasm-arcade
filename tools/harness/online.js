@@ -568,7 +568,9 @@ async function chatStep(a, b, { check, shot, until, rec }) {
     const end = Date.now() + 3200;
     const frame = () => a.page.evaluate(() => window.arcade.frame);
     const after = (await frame()) + 95;
+    const limit = Date.now() + 30000;
     while (Date.now() < end || (await frame()) < after) {
+      if (Date.now() > limit) throw new Error(`the chat gap: page A drew ${await frame()} of ${after} frames in 30 s`);
       await keep();
       await a.page.waitForTimeout(200);
     }

@@ -3061,4 +3061,17 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         let b = g.buttons().into_iter().find(|b| b.action == Action::Again).expect("PLAY AGAIN");
         assert!(b.enabled && b.label == tr(S::TlAgain), "PLAY AGAIN lights again: {}", b.label);
     }
+
+    #[test]
+    fn the_too_fast_note_sits_inside_the_field_clear_of_the_buttons() {
+        for portrait in [false, true] {
+            let (mut g, _conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, -2, -2, -2, -2]));
+            g.layout(portrait);
+            g.update(1.0 / 30.0, &Input::default());
+            let cx = g.chat_ctx();
+            let r = crate::chat::note_rect(&cx, 220.0, 32.0);
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= cx.size.x && r.bottom() <= cx.size.y, "{r:?} in {:?}", cx.size);
+            assert!(!r.overlaps(&cx.fun_button) && !r.overlaps(&cx.button), "{r:?}");
+        }
+    }
 }
