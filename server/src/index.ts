@@ -917,9 +917,10 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
     const exclude: string[] = [];
     for (let attempt = 0; attempt < 4; attempt++) {
-      const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, game, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string };
-      await allowed(pick.table);
-      const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey, lobby: 2 });
+      const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, game, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string; error?: string; checked?: boolean };
+      if (pick.error) throw new HttpError(409, pick.error, "you are already at two tables");
+      if (!pick.checked) await allowed(pick.table);
+      const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey, lobby: pick.checked ? 1 : 2 });
       if (r.status === 200) return joined(env, r.data);
       if (r.status === 429) throw tablesFull();
       exclude.push(pick.table);

@@ -197,9 +197,8 @@ export const TABLE_LIMITS = {
   /** The hard stop for requests: a table whose bill finds this many acts
    *  as at `writesStopDay`, and the Worker refuses comebacks. The 10,000
    *  left, less the PoC's stop (3,000), are for what no table counts (a
-   *  call to a table that holds nothing; a lobby check refused before a
-   *  table is asked; a server-closed socket whose close never comes back)
-   *  and for what tables have not billed yet. */
+   *  call to a table that holds nothing; a lobby call refused before a
+   *  table is asked) and for what tables have not billed or have lost. */
   requestsStopDay: 90_000,
   /** A table bills the requests it counted on their own once this many
    *  wait, and saves (only a table whose requests come without writes gets

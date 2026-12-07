@@ -1,9 +1,10 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
-import { TABLE_LIMITS } from "../src/tables/config";
+import { SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
 import { utcDayOf } from "../src/time";
 import { drop, evict, resumeCall, setTableRequests, tableRequests } from "./connection-helpers";
-import { call, NOW } from "./helpers";
+import { handle } from "../src/index";
+import { call, freshIp, NOW } from "./helpers";
 import { drained, patch, snapshot } from "./seams";
 import { advance, deal, plainDeals, Player, settle, skew, until } from "./tables-helpers";
 
@@ -37,6 +38,28 @@ async function zeroed(table: string): Promise<void> {
   );
 }
 
+function countingLobby(paths: string[]): typeof env.LOBBY {
+  const bound = (target: object, prop: string | symbol) => {
+    const value = Reflect.get(target, prop, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  return new Proxy(env.LOBBY, {
+    get: (ns, prop) =>
+      prop === "get"
+        ? (id: DurableObjectId) =>
+            new Proxy(ns.get(id), {
+              get: (stub, p) =>
+                p === "fetch"
+                  ? (input: string, init?: RequestInit) => {
+                      paths.push(new URL(input).pathname);
+                      return stub.fetch(input, init);
+                    }
+                  : bound(stub, p),
+            })
+        : bound(ns, prop),
+  });
+}
+
 async function pings(p: Player, n: number): Promise<void> {
   const pongs = () => p.inbox.filter((m) => m.t === "pong").length;
   for (let sent = 0; sent < n; ) {
@@ -54,7 +77,7 @@ describe("what a table counts", () => {
     const host = await room();
     expect(await counted(host.table)).toBe(4 * UNIT);
     const q = await seated("/v1/tables/quick", { room: "beginner" });
-    expect(await counted(q.table)).toBe(5 * UNIT);
+    expect(await counted(q.table)).toBe(4 * UNIT);
     await drop(host);
     await zeroed(host.table);
     expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
@@ -118,6 +141,46 @@ describe("what a table counts", () => {
     await pings(p, 1);
     await until(async () => (await tableRequests(day)) > 0, "the bill");
     expect(await tableRequests(day)).toBe(TABLE_LIMITS.requestsBilledEvery);
+  });
+});
+
+describe("what is spent before a table is asked", () => {
+  it("messages from a peer that never answers the server's close still bill", async () => {
+    const p = await room();
+    const day = await tableDay(p.table);
+    const back = await resumeCall(p);
+    const res = await handle(new Request(`http://api.test/v1/tables/${p.table}/socket?ticket=${back.data.ticket}`, { headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() } }), env, NOW);
+    const ws = res.webSocket!;
+    ws.accept({ allowHalfOpen: true });
+    let closedWith = 0;
+    ws.addEventListener("close", (e) => {
+      closedWith = e.code;
+    });
+    ws.send("x".repeat(SOCKET_LIMITS.maxBytes + 1));
+    for (let i = 0; i < 9; i++) ws.send(JSON.stringify({ t: "ping" }));
+    await until(() => closedWith !== 0, "the close");
+    await settle(60);
+    await drained(p.table);
+    expect(closedWith).toBe(4009);
+    await patch(p.table, (st) => {
+      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 10 - UNIT;
+    });
+    expect((await resumeCall(p)).status).toBe(200);
+    expect(await tableRequests(day)).toBe(TABLE_LIMITS.requestsBilledEvery);
+    ws.close();
+  });
+
+  it("a quick join asks the lobby once, and an account already at two tables is refused at that one call", async () => {
+    const paths: string[] = [];
+    const lobby = countingLobby(paths);
+    const p = await Player.make();
+    for (let i = 0; i < 2; i++) expect((await call("POST", "/v1/tables/rooms", { key: p.key, body: { room: "beginner" }, now: NOW })).status).toBe(200);
+    const refused = await call("POST", "/v1/tables/quick", { key: p.key, body: { room: "standard" }, now: NOW, env: { LOBBY: lobby } });
+    expect([refused.status, refused.data.error, paths]).toEqual([409, "too_many_tables", ["/assign"]]);
+    paths.length = 0;
+    const q = await Player.make();
+    expect((await call("POST", "/v1/tables/quick", { key: q.key, body: { room: "standard" }, now: NOW, env: { LOBBY: lobby } })).status).toBe(200);
+    expect(paths).toEqual(["/assign"]);
   });
 });
 

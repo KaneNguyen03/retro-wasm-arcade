@@ -25,8 +25,9 @@ rate limits so no client can spend the day's budget:
   D1 rows of their deals and bills (`d1RowsAllTablesDay`) and the Durable
   Object requests they cause (`requestsAllTablesDay`).
 
-The table limits are in `server/src/tables/config.ts`. The count at all
-tables only ever goes up, so a retried bill over-counts, never under-counts.
+The table limits are in `server/src/tables/config.ts`. The write count at
+all tables only ever goes up, so a retried bill over-counts, never
+under-counts.
 Each deal holds room for its hand (`table_holds`) in the same D1 batch that
 takes it, so tables dealt together cannot pass the cap together. Past the
 cap tables bill at every event, and a hard stop (`writesStopDay`, 90,000)
@@ -51,12 +52,17 @@ Cloudflare account, the PoC's included) are counted by the tables and billed
 in the same `table_writes` row. A held socket spends them without any Worker
 request, so per-address limits alone let two addresses spend the day. Past
 80,000 the Worker seats nobody new; at 90,000 the hard stop above (the PoC:
-2,500 and 3,000).
+2,500 and 3,000). The request count is an estimate, not a bound: some paths
+are not counted, and units can be lost on an eviction (`docs/online-tables.md`,
+"Durable Object requests"). Two addresses of unused joins reach the 80,000
+line in about 19 hours and close new seats for the rest of the UTC day.
 
 ## Consequences
 
 - An abusive client is refused before it exhausts the shared budget, at the
-  cost of honest players being refused once a cap is reached.
+  cost of honest players being refused once a cap is reached. For Durable
+  Object requests this holds only on the paths the tables count; the others
+  cost the sender a Worker request each.
 - New routes and table messages must state their write cost.
 - The step up, if ever needed, is the Workers Paid plan; that is the owner's
   call.

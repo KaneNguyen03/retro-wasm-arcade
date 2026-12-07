@@ -480,7 +480,7 @@ export class CardTable extends DurableObject<Env> {
   private carrying(): { ws: WebSocket; meta: SocketMeta }[] {
     return this.ctx
       .getWebSockets()
-      .filter((ws) => ws.readyState === WebSocket.OPEN)
+      .filter((ws) => ws.readyState !== WebSocket.CLOSED)
       .map((ws) => ({ ws, meta: ws.deserializeAttachment() as SocketMeta }))
       .filter((x) => (x.meta?.units ?? 0) > 0);
   }
