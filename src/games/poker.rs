@@ -2461,16 +2461,23 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
         let mut net = Net::new();
         net.conn = Box::new(conn.clone());
         g.net = Some(net);
-        let state = "t=state\ngame=poker\nphase=playing\nyou=1\nwaiting=2\nhost=true\ncode=ABCDEFGH\nstartsIn=4500\nchips=2000\nblind=50\n\
+        let state = "t=state\ngame=poker\nphase=playing\nyou=0\nwaiting=2\nhost=true\ncode=ABCDEFGH\nstartsIn=4500\nchips=2000\nblind=50\n\
 seats.0.kind=bot\nseats.0.name=VOLT\nseats.0.level=2\nseats.0.ready=true\nseats.1.kind=human\nseats.1.name=Lan\nseats.1.host=true\nseats.2.kind=empty\n\
-hand.n=7\nhand.ply=3\nhand.turn=1\nhand.turnLeft=12000\nhand.turnTotal=15000\nhand.button=2\nhand.street=1\nhand.mine=3\nhand.board=28\n\
+hand.n=7\nhand.ply=3\nhand.turn=1\nhand.turnLeft=12000\nhand.turnTotal=15000\nhand.button=2\nhand.street=3\nhand.mine=3\nhand.board=28\n\
 hand.pot=150\nhand.toCall=40\nhand.minRaise=80\nhand.maxRaise=1900\nhand.canRaise=true\nhand.stacks.0=1000\nhand.stacks.1=1100\nhand.stacks.2=1200\n\
 hand.bets.0=10\nhand.bets.1=20\nhand.bets.2=30\nhand.contributed.0=11\nhand.contributed.1=21\nhand.contributed.2=31\nhand.folded.0=true\n\
 hand.shown.0=64\nhand.shown.2=128";
+        let table_phase = |g: &Poker| {
+            let mut probe = String::new();
+            g.probe(&mut probe);
+            probe.split("\"tablePhase\":\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("none").to_string()
+        };
+        assert_eq!(table_phase(&g), "");
         conn.borrow_mut().inbox.push(state.into());
         g.update(0.0, &Input::default());
+        assert_eq!(table_phase(&g), "playing");
         let n = g.net.as_ref().unwrap();
-        assert_eq!((n.phase, n.you, n.waiting, n.host, n.code.as_str()), (Some(Phase::Playing), Some(1), Some(2), true, "ABCDEFGH"));
+        assert_eq!((n.phase, n.you, n.waiting, n.host, n.code.as_str()), (Some(Phase::Playing), Some(0), Some(2), true, "ABCDEFGH"));
         assert_eq!((n.chips, n.blind, n.n, n.ply, n.starts_in, n.turn_left, n.turn_total), (2000, 50, 7, 3, 4.5, 12.0, 15.0));
         assert_eq!(n.names, vec!["VOLT".to_string(), "Lan".into(), tr(S::TlEmptySeat).to_string()]);
         assert_eq!((n.levels.clone(), n.marks.clone()), (vec![1, -1, -2], vec![(false, true), (true, false), (false, false)]));
@@ -2478,10 +2485,14 @@ hand.shown.0=64\nhand.shown.2=128";
         assert_eq!((v.mine, v.board, v.shown.clone()), (CardSet(3), CardSet(28), vec![CardSet(64), CardSet::EMPTY, CardSet(128)]));
         assert_eq!((v.stacks.clone(), v.bets.clone(), v.contributed.clone()), (vec![1000, 1100, 1200], vec![10, 20, 30], vec![11, 21, 31]));
         assert_eq!(v.folded, vec![true, false, false]);
-        assert_eq!((v.turn, v.button, v.street, v.pot, v.to_call, v.min_raise, v.max_raise, v.can_raise, v.over), (1, 2, 1, 150, 40, 80, 1900, true, false));
-        conn.borrow_mut().inbox.push(state.replace("phase=playing", "phase=results"));
+        assert_eq!((v.turn, v.button, v.street, v.pot, v.to_call, v.min_raise, v.max_raise, v.can_raise, v.over), (1, 2, 3, 150, 40, 80, 1900, true, false));
+        conn.borrow_mut().inbox.push(state.replace("phase=playing", "phase=results").replace("hand.canRaise=true", "hand.canRaise=false"));
         g.update(0.0, &Input::default());
-        assert_eq!((g.net.as_ref().unwrap().phase, g.view.as_ref().unwrap().over), (Some(Phase::Results), true));
+        let v = g.view.as_ref().unwrap();
+        assert_eq!((g.net.as_ref().unwrap().phase, v.over, v.can_raise, table_phase(&g)), (Some(Phase::Results), true, false, "results".to_string()));
+        conn.borrow_mut().inbox.push(state.replace("phase=playing", "phase=closed"));
+        g.update(0.0, &Input::default());
+        assert_eq!((g.net.as_ref().unwrap().phase, table_phase(&g)), (Some(Phase::Closed), "closed".to_string()));
     }
 
     #[test]
