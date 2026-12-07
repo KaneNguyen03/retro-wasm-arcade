@@ -309,7 +309,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("tabs, settings and the featured card are there", nav.length === 0, `missing ${nav.join(", ")}`);
     check("the shop, not built yet, has no tab", !st.targets.tab_shop, "tab_shop is a target");
     const featured = games.length > 0 && st.targets[games[0].id];
-    check("the featured game is its own card, not repeated in the grid", featured && inside(st.targets.featured, featured), `featured ${JSON.stringify(st.targets.featured)}, ${games[0] && games[0].id} ${JSON.stringify(featured)}`);
+    check("the featured Play button is on the featured game's own card", featured && inside(st.targets.featured, featured), `featured ${JSON.stringify(st.targets.featured)}, ${games[0] && games[0].id} ${JSON.stringify(featured)}`);
     const image = await shot("", "lobby");
     const whole = measure(image);
     check("not blank", !isBlank(whole), `${whole.colors} colours, ${(whole.edges * 100).toFixed(2)}% edges`);
@@ -321,10 +321,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const clashes = new Set();
     const small = new Set();
     const empty = new Set();
+    const repeated = [];
     for (let step = 0; step < 12; step++) {
       st = await d.state();
       for (const p of targetProblems(st.targets, viewport)) small.add(p);
       const here = games.map((g) => g.id).filter((id) => st.targets[id]);
+      const first = games.length > 0 && st.targets[games[0].id];
+      if (first && here.some((id) => id !== games[0].id && st.targets[id].y <= first.y + 0.5)) repeated.push(`at ${st.scroll.toFixed(0)} px`);
       for (let i = 0; i < here.length; i++) {
         seen[here[i]] = st.targets[here[i]];
         for (let j = i + 1; j < here.length; j++) {
@@ -344,6 +347,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const missing = games.map((g) => g.id).filter((id) => !seen[id]);
     check("every game card scrolls into view", missing.length === 0, `never in view: ${missing.join(", ")}`);
     check("cards do not overlap", clashes.size === 0, [...clashes].join(", "));
+    check("the featured game is not repeated in the grid", repeated.length === 0, `${games[0] && games[0].id} in the grid ${repeated.join(", ")}`);
     check("every card is drawn", empty.size === 0, `blank card: ${[...empty].join(", ")}`);
     check(`buttons at least ${MIN_TARGET} px and inside the window`, small.size === 0, [...small].join("; "));
     st = await d.state();

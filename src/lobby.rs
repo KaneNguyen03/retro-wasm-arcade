@@ -139,8 +139,8 @@ pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
 
 /// The featured card: its rectangle (relative to the content) and whether
 /// the preview sits beside the text rather than above it. On a short
-/// window (a phone on its side) it is one strip `FEATURED_STRIP` tall, so
-/// the first row of game cards shows.
+/// window (a phone on its side) it stays under half the height, so the
+/// first row of game cards shows.
 fn featured(width: f32, height: f32) -> (Rect, bool) {
     let (p, w) = column(width);
     let side = w >= 600.0 || (height < 500.0 && w >= 420.0);
@@ -156,8 +156,6 @@ fn featured(width: f32, height: f32) -> (Rect, bool) {
 
 const FEATURED_STRIP: f32 = 120.0;
 
-/// Room between the featured card and the grid, for the "More games"
-/// heading; less on a short window.
 fn heading_gap(height: f32) -> f32 {
     if height < 500.0 {
         44.0
@@ -259,14 +257,13 @@ pub struct Lobby {
     hover: Option<usize>,
     /// Which game the featured card shows.
     pub featured: usize,
-    today: u32,
 }
 
 impl Lobby {
     pub fn new(games: usize) -> Self {
         // A different game each day; the first one in test runs.
-        let today = (macroquad::miniquad::date::now() / 86_400.0) as u32;
-        let featured = if harness::testing() { 0 } else { today as usize % games.max(1) };
+        let day = (macroquad::miniquad::date::now() / 86_400.0) as usize;
+        let featured = if harness::testing() { 0 } else { day % games.max(1) };
         Self {
             section: Section::Games,
             switch_age: 10.0,
@@ -280,7 +277,6 @@ impl Lobby {
             music_wanted: sound::setting() != Setting::EffectsOnly,
             hover: None,
             featured,
-            today,
         }
     }
 
@@ -452,14 +448,12 @@ impl Lobby {
         art::sparkle(vec2(pill.x + 19.0, y), 7.0, 0.0, p.gold);
         label(format_args!("{total}"), |s| text(s, pill.x + 32.0, y + 6.5, 18.0, p.gold));
         if cx.ledger.busy() {
-            // A request on its way: a dot that pulses by the spark.
             let k = 0.5 + 0.5 * (cx.clock * 6.0).sin();
             art::disc(vec2(pill.x + 27.0, y - 9.0), 3.0, alpha(p.accent, 0.4 + 0.6 * k));
         }
         harness::target("points", hit, cx.ui.scale);
         let pill_tapped = taps.tapped(hit);
 
-        // The player's buddy and name: a shortcut to the profile.
         let tier = points::tier(total.0.unwrap_or(0));
         let who = Rect::new(left, y - 22.0, (hit.x - 10.0 - left).max(44.0), 44.0);
         harness::target("me", who, cx.ui.scale);
@@ -544,6 +538,7 @@ impl Lobby {
         let visible = |r: Rect| r.y >= area.y - 0.5 && r.bottom() <= area.bottom() + 0.5;
         let shown = |r: Rect| r.intersect(area).filter(|v| v.h >= ui::MIN_TARGET);
         let preview_t = |i: usize| if reduced { 2.0 + i as f32 * 1.7 } else { cx.clock + i as f32 * 1.7 };
+        let today = (macroquad::miniquad::date::now() / 86_400.0) as u32;
 
         // Featured.
         let (f, side) = featured(area.w, area.h);
@@ -581,7 +576,7 @@ impl Lobby {
         let chip_r = Rect::new(screen.x + 8.0, screen.y + 8.0, text_width(chip, ty::CAPTION) + 16.0, 21.0);
         art::rrect(chip_r, 10.5, alpha(p.bg, 0.8));
         text_center(chip, chip_r.center().x, chip_r.y + 15.0, ty::CAPTION, p.text_hi);
-        if is_new(game.added(), self.today) {
+        if is_new(game.added(), today) {
             kit::tag(chip_r.right() + 6.0, chip_r.y, tr(S::New));
         }
         ui::text_fit(game.title(), tx, title_y, title_size, room, p.text_hi);
@@ -619,7 +614,6 @@ impl Lobby {
             }
         }
 
-        // The grid: every other game.
         let listed: Vec<usize> = (0..cx.games.len()).filter(|&i| i != fi).collect();
         let cards = grid(listed.len(), area.w, f.bottom() - o.y + gap);
         let mut hover = None;
@@ -656,7 +650,7 @@ impl Lobby {
                     text_width(s, size) + 8.0
                 });
             }
-            if is_new(game.added(), self.today) && x + 48.0 < r.right() {
+            if is_new(game.added(), today) && x + 48.0 < r.right() {
                 kit::tag(x, row, tr(S::New));
             }
             if let Some(v) = shown(r) {
@@ -784,7 +778,6 @@ impl Lobby {
         let total = cx.ledger.total().unwrap_or(0);
         let tier = points::tier(total);
 
-        // Header: buddy, name and edit, rank and progress.
         let head = Rect::new(x, o.y + 16.0, w, 168.0);
         kit::surface(head, 16.0, p.s1, p.line);
         ui::buddy(vec2(head.x + 52.0, head.y + 60.0), 34.0, &self.nickname, t);
@@ -1295,8 +1288,9 @@ mod tests {
         assert!(is_new(joined, joined) && is_new(joined, games::day(2026, 12, 11)));
         assert!(!is_new(joined, games::day(2026, 12, 12)));
         assert!(!is_new(0, games::day(2026, 12, 7)), "a game with no day is not new");
-        for game in games::all() {
-            assert!(!is_new(game.added(), games::day(2027, 1, 1)), "{} is new for ever", game.id());
+        for game in games::all().iter().filter(|g| g.added() > 0) {
+            let joined = game.added();
+            assert!(is_new(joined, joined) && !is_new(joined, joined + games::NEW_DAYS), "{}", game.id());
         }
     }
 
