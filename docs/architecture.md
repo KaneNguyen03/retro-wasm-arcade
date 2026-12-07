@@ -18,7 +18,7 @@ every Jenkins build.
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
 | Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle) that the server loads. No rule of its own. |
-| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), the ids of the games that earn points, the points rule (`points_for`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
+| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, and `TienLenView`, Tiến lên's part), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, the points rule (`points_for`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
@@ -331,6 +331,17 @@ Structure:
   through `proto::Fields` (its last). The server's replies use no key with
   `.`, `=` or a line break, so no flattened key repeats and they read alike.
   It goes away in step 1.6b, when `Reply` reads through `proto::Fields`.
+- **Two readers of a Tiến lên table's state.** The client still reads it
+  with `TableView::parse` in `src/tables.rs`. `proto::TienLenView` reads it
+  alike: `crates/proto/tests/tien_len_view.rs` holds it equal to a copy of
+  that parser as of b4efb75, on every frame the goldens send down and on a
+  one-key mutation grid. Nothing ties the copy to `src/tables.rs`, so until
+  step 1.5a-ii-b a change to `TableView::parse` must also be made in proto
+  and in that copy. `proto::TIEN_LEN_SEATS` and
+  `proto::TIEN_LEN_RULES` repeat `cards::tien_len::SEATS` and
+  `Rules::default().bits()` (the same test holds them to what the goldens'
+  tables send). It goes away in step 1.5a-ii-b, when the client reads
+  through `proto::TienLenView` and a client test compares the constants.
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls

@@ -3,7 +3,9 @@
 //! day and week ([`day_of`], [`week_of`], [`week_start`]), why a card
 //! table closes a socket or refuses ([`CloseCode`], [`Refusal`]), every
 //! message the client sends to a table ([`ClientMsg`]) with its one writer,
-//! and the one reader of what the page hands over from a table ([`Fields`]).
+//! the one reader of what the page hands over from a table ([`Fields`]), and
+//! a table's `state` read from it: what every game says ([`TableView`]),
+//! then Tiến lên's part ([`TienLenView`]).
 //!
 //! The client uses this crate. `scripts/gen-proto.sh` writes the same values
 //! to `server/src/gen/proto.ts` and `web/arcade_proto.js` (the example
@@ -19,8 +21,15 @@ mod client_msg;
 pub use client_msg::{json_string, ClientMsg};
 mod fields;
 pub use fields::Fields;
+mod tien_len;
+pub use tien_len::{HandView, LastMove, ResultView, TallyLine, TienLenView, TIEN_LEN_RULES, TIEN_LEN_SEATS};
 mod time;
 pub use time::{day_of, week_of, week_of_day, week_start, DAY_MS, VN_OFFSET_MS};
+mod view;
+pub use view::{Phase, SeatKind, SeatView, TableView};
+
+use alloc::borrow::ToOwned;
+use alloc::string::String;
 
 /// Most points a score alone can give.
 pub const MAX_FROM_SCORE: u32 = 50;
@@ -67,6 +76,29 @@ pub const NICKNAME_MAX: usize = 16;
 /// Letters beyond ASCII that names, chat and UI strings may use: Latin-1 (é,
 /// ë, ü, ñ, ...) and Vietnamese, in both cases. The game's fonts draw these.
 pub const NAME_LETTERS: &str = name_letters!();
+
+/// A nickname as the player may have it: NFC letters from ASCII and
+/// `NAME_LETTERS`, digits, space, dot, dash and underscore; runs of spaces
+/// squeezed, trimmed, at most `NICKNAME_MAX` characters. The page applies the
+/// same rule (`clean` in `web/arcade_device.js`).
+#[inline]
+pub fn clean_nickname(raw: &str) -> String {
+    let mut out = String::new();
+    let mut count = 0;
+    for c in raw.chars() {
+        let c = if c.is_whitespace() { ' ' } else { c };
+        let ok = c.is_ascii_alphanumeric() || " ._-".contains(c) || NAME_LETTERS.contains(c);
+        if !ok || (c == ' ' && (out.is_empty() || out.ends_with(' '))) {
+            continue;
+        }
+        out.push(c);
+        count += 1;
+        if count >= NICKNAME_MAX {
+            break;
+        }
+    }
+    out.trim_end().to_owned()
+}
 /// Typographic marks a chat line may use besides [`NAME_LETTERS`].
 pub const CHAT_MARKS: &str = chat_marks!();
 /// Everything drawn besides printable ASCII: [`NAME_LETTERS`], then
