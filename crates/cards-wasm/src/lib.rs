@@ -32,7 +32,7 @@ use cards::{CardSet, Game, Rng};
 use std::cell::RefCell;
 use std::fmt::Write;
 
-/// Bumped when the interface changes; `rules.ts` checks it.
+/// Bumped when the interface changes; `server/src/core.ts` checks it.
 pub const ABI_VERSION: u32 = 9;
 
 const NO_TABLE: i32 = -9;

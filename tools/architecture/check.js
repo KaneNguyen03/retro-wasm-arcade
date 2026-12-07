@@ -382,6 +382,10 @@ function checkServer(root) {
     if (rel !== WASM_IMPORTER && /useModule/.test(text)) {
       errors.push(`${shown}: mentions useModule, the loader's test seam, which only server/test may use`);
     }
+    const toCore = [...text.matchAll(/(["'`])(\.{1,2}\/[^"'`\n]*)\1/g)].filter((m) => resolveFile(src, file, m[2]).rel === WASM_IMPORTER).length;
+    if (rel !== WASM_IMPORTER && toCore > imports(text).filter((i) => i.spec !== null && resolveFile(src, file, i.spec).rel === WASM_IMPORTER).length) {
+      errors.push(`${shown}: names ${WASM_IMPORTER} in a string the import scanner did not read as an import`);
+    }
     for (const b of rawPaths(src, file, text)) errors.push(`${shown}:${b.line}: the string "${b.spec}" leaves server/src or has an escape (a backstop for imports the scanner may have misread)`);
     for (const imp of imports(text)) {
       if (imp.spec === null) {

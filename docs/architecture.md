@@ -131,7 +131,7 @@ flowchart TD
   end
   mods & rules & config --> gen
   proto -. "generates" .-> gen
-  index --> mods & table & tlobby & config
+  index --> mods & table & tlobby & config & gen
   table --> rules & money & config & mods
   tlobby --> config
   money --> mods & config
@@ -140,7 +140,7 @@ flowchart TD
   index -. "fetch: admit, socket" .-> table
   index -. "fetch: check, assign" .-> tlobby
   table -. "fetch: report, check" .-> tlobby
-  rules --> core
+  mods & rules --> core
   core -. "loads cards.wasm" .-> cw
 
   js -. "HTTPS" .-> index
@@ -209,10 +209,12 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
 - Only `core.ts` loads a `.wasm` module (with or without a query such as
   `?module`). **(checked)**
 - Other modules import from `core.ts` only by name, and only `core`,
-  `coreGeneration` and `guarded` (`CORE_NAMES` in the check), or types: no
-  namespace, default, `export *`, `import()` or `require`. No other module
-  mentions `useModule`, its test seam, even in a string (checked on the raw
-  text), so it stays with `server/test`. **(checked)**
+  `coreGeneration` and `guarded` (`CORE_NAMES` in the check), or anything
+  with `import type`: no namespace, default, `export *`, `import()` or
+  `require`. No other module mentions `useModule`, its test seam, even in a
+  string (checked on the raw text), or names `core.ts` in a string the
+  import scanner did not read as an import, so it stays with `server/test`.
+  **(checked)**
 - `gen/proto.ts`, `tables/config.ts` and `tables/settle.ts` are leaves:
   `gen/proto.ts` imports nothing, and the other two import nothing but
   `gen/proto.ts`, not even the platform. **(checked)**

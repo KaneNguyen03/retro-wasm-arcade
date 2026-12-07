@@ -274,6 +274,8 @@ try {
   run("pass", "server code imports named parts of the loader", ({ write }) => write("server/src/extra.ts", 'import { core, guarded } from "./core";\nexport const n = () => guarded(() => core().tl_out_ptr());\n'));
   run("fail", "server code mentions useModule even in a string", ({ write }) => write("server/src/extra.ts", 'export const s = "useModule";\n'));
   run("fail", "a misread regex cannot hide useModule", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import { useModule } from "./core"; export const s = [n, useModule]; // /\n'));
+  run("fail", "a misread regex cannot hide an escaped useModule", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import { use\\u004dodule as u } from "./core"; export const s = [n, u]; // /\n'));
+  run("fail", "a misread regex cannot hide a namespace import of the loader", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import * as c from "./core"; export const s = [n, (c as any)["use" + "Module"]]; // /\n'));
   run("pass", "server code imports a type from the loader", ({ write }) => write("server/src/extra.ts", 'import type { Exports } from "./core";\nexport type E = Exports;\n'));
   run("fail", "the rules adapter loads the wasm again", ({ edit }) => edit("server/src/tables/rules.ts", prepend('import w from "../cards.wasm";')));
   run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { SEATS } from "./config";')));
