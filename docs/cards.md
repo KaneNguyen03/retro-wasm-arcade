@@ -581,6 +581,11 @@ scores 0.
   else quiet, a step that gives something up with its label in the warning
   colour. They fire on release over the button they went down on and sink
   a little while held.
+- **App bar** (`hud::app_bar`): the arcade HUD is gone from the tables and
+  their entry screens: back, "Tiến lên" or "Poker" with the room (or room
+  code) and the hand under it, the session as a chip, and ⋯ for back to
+  the table, sound, music and leave. An online table goes on under the ⋯
+  sheet; leaving a hand in play asks first, and the seat is kept.
 - **Neon**: the first dark glass cards on the night-violet felt.
 - **Settings**: Cards (Classic, Neon), Felt (Green, Blue), 4-colour deck,
   flip my cards at once; stored as `cards.neon`, `cards.red_felt` (1: blue;

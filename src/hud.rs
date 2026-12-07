@@ -10,12 +10,19 @@
 //! - **Columns**: a phone on its side (short and wide). The HUD moves into a
 //!   column on each side, above the stick and the action button, so the
 //!   field gets the full height.
+//!
+//! A card table (`Chrome::Table`) has neither: an app bar across the top
+//! (`Layout::bar`, `app_bar`) with its ⋯ and leave sheets, and the field
+//! right under it.
 
 use crate::art::{self, mix, tint};
 use crate::common::*;
 use crate::games::Stat;
 use crate::i18n::{tr, S};
-use crate::ui::{self, ink, size, Insets};
+use crate::kit;
+use crate::sound::{self, Setting};
+use crate::theme::ty;
+use crate::ui::{self, ink, size, Icon, Insets, Taps};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
@@ -202,6 +209,36 @@ impl Layout {
             area,
             pad,
             portrait,
+        }
+    }
+
+    /// A card table's (`Chrome::Table`): the app bar across the top, the
+    /// field right under it.
+    pub fn bar(w: f32, h: f32, inset: Insets) -> Layout {
+        let bar = if w > h && h < SHORT {
+            40.0
+        } else if h >= 1.15 * w && h < 720.0 {
+            44.0
+        } else {
+            52.0
+        };
+        let b = ui::MIN_TARGET;
+        let hud_h = inset.top + bar;
+        let y = inset.top + ((bar - b) / 2.0).max(0.0);
+        let menu = Rect::new(inset.left + 6.0, y, b, b);
+        let pause = Rect::new(w - inset.right - 6.0 - b, y, b, b);
+        Layout {
+            columns: None,
+            hud_h,
+            menu,
+            restart: Rect::new(0.0, 0.0, 0.0, 0.0),
+            pause,
+            pill: Rect::new(pause.x - 10.0, inset.top + (bar - 28.0) / 2.0, 0.0, 28.0),
+            title: vec2(menu.right() + 6.0, inset.top),
+            title_room: 1.0,
+            area: Rect::new(inset.left + 4.0, hud_h + 4.0, w - inset.left - inset.right - 8.0, h - hud_h - inset.bottom - 8.0),
+            pad: None,
+            portrait: h > w,
         }
     }
 
@@ -407,6 +444,109 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
     }
 }
 
+/// What a tap on a card table's sheet asks for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Asked {
+    Nothing,
+    Close,
+    Leave,
+}
+
+/// A card table's app bar (`Layout::bar`): back, the game's `name` with
+/// `line` under it, the session's `chip`, and ⋯. Returns whether back and
+/// ⋯ were tapped.
+pub fn app_bar(taps: &Taps, lay: &Layout, name: &str, line: &str, chip: Option<i32>) -> (bool, bool) {
+    let p = crate::cards_art::pal();
+    let (top, bar) = (lay.title.y, lay.hud_h - lay.title.y);
+    kit::icon_button(lay.menu, Icon::Back, taps.held(lay.menu));
+    kit::icon_button(lay.pause, Icon::More, taps.held(lay.pause));
+    let right = match chip {
+        Some(n) => {
+            let ink = match n.signum() {
+                1 => p.pos,
+                -1 => p.neg,
+                _ => p.text_mid,
+            };
+            let s = if n == 0 { "0".to_string() } else { format!("{n:+}") };
+            kit::chip(lay.pill.x, top + bar / 2.0, &s, ink).x - 8.0
+        }
+        None => lay.pill.x,
+    };
+    let (x, room) = (lay.title.x, right - lay.title.x);
+    if line.is_empty() {
+        kit::label(name, x, top + bar / 2.0 + 6.0, ty::BODY, room, kit::FLOOR, p.text_hi, 0.0);
+    } else {
+        let y = top + bar * 0.46;
+        kit::label(name, x, y, ty::BODY, room, kit::FLOOR, p.text_hi, 0.0);
+        kit::label(line, x, y + 15.0, ty::CAPTION, room, ty::CAPTION, p.text_mid, 0.0);
+    }
+    (taps.tapped(lay.menu), taps.tapped(lay.pause))
+}
+
+/// A card table's ⋯ sheet: back to the table, sound, music, leave; over a
+/// `live` (online) table, a line saying it does not stop.
+pub fn table_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, live: bool, scale: f32) -> Asked {
+    let p = crate::cards_art::pal();
+    let s = kit::Sheet::new(w, h, inset.bottom, if live { 40.0 } else { 16.0 }, 4, rise);
+    s.draw(w, h, rise);
+    if live {
+        kit::label(tr(S::SheetLive), s.panel.x + 20.0, s.panel.y + 30.0, ty::META, s.panel.w - 40.0, ty::CAPTION, p.amber, 0.0);
+    }
+    let setting = sound::setting();
+    let (silent, music) = (setting == Setting::Silent, setting == Setting::All);
+    let rows = [
+        ("resume", Icon::Table, S::SheetBack),
+        ("sound", if silent { Icon::SpeakerOff } else { Icon::Speaker }, S::SheetSound),
+        ("music", Icon::Music, S::SheetMusic),
+        ("lobby", Icon::Back, S::SheetLeave),
+    ];
+    for (i, (target, icon, label)) in rows.into_iter().enumerate() {
+        let r = s.row(i);
+        crate::harness::target(target, r, scale);
+        kit::row(r, icon, tr(label), if i == 3 { p.neg } else { p.text_hi }, taps.held(r));
+    }
+    kit::switch(s.row(1), !silent);
+    kit::switch(s.row(2), music);
+    if taps.tapped(s.row(1)) {
+        crate::lobby::set_audio(if silent { Setting::All } else { Setting::Silent });
+    }
+    if taps.tapped(s.row(2)) {
+        crate::lobby::set_audio(if music { Setting::EffectsOnly } else { Setting::All });
+    }
+    if taps.tapped(s.row(0)) || s.outside(taps) {
+        Asked::Close
+    } else if taps.tapped(s.row(3)) {
+        Asked::Leave
+    } else {
+        Asked::Nothing
+    }
+}
+
+/// Asks before a hand in play is left: stay, or leave.
+pub fn leave_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, scale: f32) -> Asked {
+    let p = crate::cards_art::pal();
+    let s = kit::Sheet::new(w, h, inset.bottom, 84.0, 1, rise);
+    s.draw(w, h, rise);
+    let (x, room) = (s.panel.x + 20.0, s.panel.w - 40.0);
+    kit::label(tr(S::LeaveAsk), x, s.panel.y + 44.0, ty::TITLE, room, kit::FLOOR, p.text_hi, 0.0);
+    kit::label(tr(S::LeaveBody), x, s.panel.y + 70.0, ty::LABEL, room, ty::CAPTION, p.text_mid, 0.0);
+    let r = s.row(0);
+    let half = (r.w - 40.0 - 12.0) / 2.0;
+    let stay = Rect::new(r.x + 20.0, r.y + 2.0, half, r.h - 4.0);
+    let go = Rect::new(stay.right() + 12.0, stay.y, half, stay.h);
+    crate::harness::target("stay", stay, scale);
+    crate::harness::target("lobby", go, scale);
+    kit::button(stay, tr(S::LeaveStay), kit::Kind::Secondary, true, taps.held(stay) as u8 as f32, 1.0);
+    kit::button(go, tr(S::LeaveGo), kit::Kind::Danger, true, taps.held(go) as u8 as f32, 1.0);
+    if taps.tapped(stay) || s.outside(taps) {
+        Asked::Close
+    } else if taps.tapped(go) {
+        Asked::Leave
+    } else {
+        Asked::Nothing
+    }
+}
+
 /// A heart: two lobes and a point.
 fn heart(c: Vec2, r: f32, color: Color) {
     let f = art::Frame::at(c);
@@ -450,7 +590,7 @@ mod tests {
                 let up = h > w;
                 let hub = (w.min(h) / 820.0).max(1.0);
                 let size = game.layout(up);
-                let field = Layout::new(w / hub, h / hub, inset, false).field_with(size, false);
+                let field = Layout::bar(w / hub, h / hub, inset).field_with(size, false);
                 let u = field.w / size.x * hub;
                 let (_, lo, hi) = crate::card_lobby::SCALES[if up { 0 } else { 1 }];
                 let lo = if fingertips { lo } else { crate::card_lobby::SMALLEST };
@@ -567,6 +707,51 @@ mod tests {
         let lay = Layout::new(1100.0, 700.0, Insets::default(), false);
         let field = lay.field_with(vec2(720.0, 640.0), true);
         assert!(lay.status(field, 3).is_some_and(|(r, column)| column && r.right() < field.x));
+    }
+
+    #[test]
+    fn a_card_table_gets_an_app_bar_and_the_field_right_under_it() {
+        let windows = [
+            (390.0, 844.0, 52.0),
+            (412.0, 915.0, 52.0),
+            (360.0, 640.0, 44.0),
+            (320.0, 568.0, 44.0),
+            (768.0, 1024.0, 52.0),
+            (844.0, 390.0, 40.0),
+            (667.0, 375.0, 40.0),
+            (740.0, 300.0, 40.0),
+            (1100.0, 700.0, 52.0),
+            (1440.0, 900.0, 52.0),
+        ];
+        for (w, h, bar) in windows {
+            for inset in insets(w, h) {
+                let lay = Layout::bar(w, h, inset);
+                assert!(lay.columns.is_none() && lay.pad.is_none(), "{w}x{h}: no side columns at a table");
+                assert!((lay.hud_h - inset.top - bar).abs() < 0.01, "{w}x{h}: bar {}", lay.hud_h - inset.top);
+                assert!(lay.area.y - lay.hud_h <= 4.01 && lay.area.y >= lay.hud_h, "{w}x{h}: the field starts right under the bar");
+                for b in [lay.menu, lay.pause] {
+                    assert!(b.w >= ui::MIN_TARGET && b.h >= ui::MIN_TARGET, "{w}x{h}: {b:?}");
+                    assert!(b.x >= inset.left - 0.01 && b.right() <= w - inset.right + 0.01 && b.y >= inset.top - 0.01, "{w}x{h}: {b:?} off the safe area");
+                    assert!(b.bottom() <= lay.area.y + 0.01, "{w}x{h}: {b:?} reaches the field");
+                }
+                assert!(lay.menu.right() < lay.pause.x);
+                for size in [vec2(420.0, 860.0), vec2(1000.0, 520.0), vec2(420.0, 760.0), vec2(940.0, 520.0)] {
+                    let f = lay.field_with(size, false);
+                    let a = lay.area;
+                    assert!(f.x >= a.x - 0.01 && f.right() <= a.right() + 0.01 && f.y >= a.y - 0.01 && f.bottom() <= a.bottom() + 0.01, "{w}x{h}: {f:?} outside {a:?}");
+                }
+            }
+        }
+        for (size, gain) in [(vec2(1000.0, 520.0), 1.12), (vec2(940.0, 520.0), 1.05)] {
+            let columns = Layout::new(844.0, 390.0, Insets::default(), false).field_with(size, false);
+            let lay = Layout::bar(844.0, 390.0, Insets::default());
+            let bar = lay.field_with(size, false);
+            assert!(bar.w >= columns.w * gain && (bar.h - lay.area.h).abs() < 0.01, "{size}: {bar:?} against {columns:?}");
+        }
+        let size = vec2(420.0, 860.0);
+        let hud = Layout::new(390.0, 844.0, Insets::default(), false).field_with(size, false);
+        let bar = Layout::bar(390.0, 844.0, Insets::default()).field_with(size, false);
+        assert!(bar.y < hud.y - 8.0 && bar.w >= hud.w, "{bar:?} against {hud:?}");
     }
 
     #[test]

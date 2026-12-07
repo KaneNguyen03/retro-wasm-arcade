@@ -861,6 +861,7 @@ async function runTable(browser, site, api, opts) {
     // Play the hand out; a reaction on the way.
     let reacted = false;
     let shotPlaying = false;
+    let sheetLive = false;
     const deadline = Date.now() + 8 * 60 * 1000;
     for (;;) {
       const sa = probeOf(await a.d.state());
@@ -871,6 +872,24 @@ async function runTable(browser, site, api, opts) {
         await shot(a, "playing", "the hand: seats with names, whose turn and its timer");
         await shot(b, "playing", "the same hand on the phone");
         shotPlaying = true;
+      }
+      if (shotPlaying && !sheetLive && sb && sb.screen === "playing" && sb.phase === "play" && !sb.ready) {
+        sheetLive = true;
+        await b.d.press("pause", 2);
+        const from = sb.ply;
+        check("⋯ in the app bar opens the table's sheet", (await b.d.state()).paused, "not paused");
+        await b.d.frames(10);
+        await shot(b, "more-sheet", "the ⋯ sheet over a live table on the phone: it says the table plays on");
+        let seen = null;
+        for (const end = Date.now() + 45000; Date.now() < end && !seen; ) {
+          const q = probeOf(await b.d.state());
+          if (q && (q.ply > from || q.screen !== "playing")) seen = q;
+          else if (!(await tableMove(a.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+        }
+        const paused = (await b.d.state()).paused;
+        check("the phone keeps reading its table while the ⋯ sheet is up", Boolean(seen) && paused, JSON.stringify({ from, now: seen && seen.ply, paused }));
+        await b.d.press("pause", 2);
+        check("a tap off the sheet closes it", !(await b.d.state()).paused, "still paused");
       }
       if (!reacted && sb && sb.screen === "playing" && sb.phase === "play") {
         await b.d.point(sb.fun_open[0], sb.fun_open[1], 1);

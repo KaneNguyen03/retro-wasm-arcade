@@ -48,6 +48,11 @@ impl Status {
         matches!(self, Status::Connecting | Status::Reconnecting | Status::Failed)
     }
 
+    /// Joining, at a table, or trying to get back to it.
+    pub fn active(self) -> bool {
+        matches!(self, Status::Joining | Status::Connecting | Status::Connected | Status::Reconnecting)
+    }
+
     pub fn from_code(c: i32) -> Status {
         match c {
             1 => Status::Joining,

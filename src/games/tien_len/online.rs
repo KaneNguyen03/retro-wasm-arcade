@@ -220,7 +220,7 @@ impl Online {
 
     /// Joining, at a table, or trying to get back to it.
     pub(super) fn active(&self) -> bool {
-        matches!(self.conn.status(), CStatus::Joining | CStatus::Connecting | CStatus::Connected | CStatus::Reconnecting)
+        self.conn.status().active()
     }
 
     fn join(&mut self, how: Join, arg: &str) {
@@ -733,6 +733,21 @@ impl TienLen {
         o.send(msg);
         o.sent = Some(ply);
         self.note = None;
+    }
+
+    pub(super) fn online_bar_line(&self, out: &mut String) -> (u32, Option<i32>) {
+        let Some(v) = self.online.as_ref().filter(|o| o.screen == Screen::Table).and_then(|o| o.view.as_ref()) else { return (0, None) };
+        match &v.table.code {
+            Some(code) if v.table.private => {
+                out.push_str(tr(S::BarRoom));
+                out.push(' ');
+                out.push_str(code);
+            }
+            _ => out.push_str(tr(ROOMS[v.table.room.min(ROOMS.len() - 1)].name)),
+        }
+        let scale = if v.points > 0 { v.points as i32 } else { 1 };
+        let hand = v.hand.as_ref().map(|h| h.n).or(v.result.as_ref().map(|r| r.n)).unwrap_or(0);
+        (hand, v.tally.iter().find(|l| l.seat.is_some() && l.seat == v.table.you).map(|l| l.units * scale))
     }
 
     /// True while a move is on its way to the table, or nothing sent now would reach it.
@@ -1750,6 +1765,28 @@ mod tests {
         g.reset();
         assert!(g.online.is_none(), "the other game's connection is not taken for this table");
         assert!(!conn.borrow().left, "nor left");
+    }
+
+    #[test]
+    fn the_table_is_read_under_the_hubs_sheet_and_leaving_a_hand_asks_first() {
+        let (mut g, conn) = online_game();
+        assert!(g.live_while_paused(), "an online table is never frozen by the hub's sheet");
+        assert!(!g.leave_asks(), "no hand yet");
+        let mine = set("3s 4h 5d 6c 7s 8h 9d Ts Jc Qd Kh As 2c");
+        conn.borrow_mut().inbox.push(state(2, "playing", Some((1, 0, 3, mine, None)), ""));
+        g.interrupted();
+        g.update(1.0 / 30.0, &Input::default());
+        assert!(conn.borrow().inbox.is_empty(), "the socket is read");
+        assert_eq!(g.online.as_ref().unwrap().screen, Screen::Table);
+        assert!(g.leave_asks(), "seated at a hand in play");
+        let mut line = String::new();
+        assert_eq!(g.bar_line(&mut line), (1, None), "hand 1, none ended yet");
+        assert_eq!(line, format!("{} ABCDEFGH", tr(S::BarRoom)));
+        let extra = "result.n=1\nresult.units.0=-2\nresult.units.1=2\nresult.finish.0=1\nresult.finish.1=0\nresult.finish.2=2\nresult.finish.3=3\npractice.points=10\ntally.0.name=Lan\ntally.0.units=3\ntally.0.seat=0\ntally.1.name=Minh\ntally.1.units=-3\ntally.1.seat=2\n";
+        conn.borrow_mut().inbox.push(state(2, "results", None, extra));
+        frames(&mut g, 2);
+        assert!(!g.leave_asks(), "between hands nothing is given up");
+        assert_eq!(g.bar_line(&mut String::new()), (1, Some(-30)), "this seat's session, in points");
     }
 
     #[test]

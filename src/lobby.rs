@@ -289,6 +289,11 @@ impl Lobby {
         }
     }
 
+    /// Shows `s` for a moment over the lobby.
+    pub fn toast(&mut self, s: S) {
+        self.toast = Some((s, 0.0));
+    }
+
     pub fn sheet_open(&self) -> bool {
         self.sheet.is_some_and(|a| a >= 0.0)
     }
@@ -342,7 +347,7 @@ impl Lobby {
         if let Some((_, age)) = &mut self.toast {
             *age += cx.dt;
         }
-        if self.toast.is_some_and(|(_, a)| a > 2.4) {
+        if self.toast.is_some_and(|(_, a)| a > crate::kit::TOAST) {
             self.toast = None;
         }
         let changes = crate::device::nickname_changes();
@@ -538,16 +543,8 @@ impl Lobby {
 
     fn draw_toast(&self, cx: &Ctx, shell: &Shell) {
         let Some((s, age)) = self.toast else { return };
-        let k = ease_out((age / 0.25).min(1.0)) * ((2.4 - age) / 0.3).clamp(0.0, 1.0);
-        let msg = tr(s);
-        let size = 16.0;
-        let w = (text_width(msg, size) + 36.0).min(shell.content.w - 24.0);
-        let y = if shell.rail { cx.h - cx.inset.bottom - 70.0 } else { shell.nav.y - 62.0 } + (1.0 - k) * 16.0;
-        let r = Rect::new(shell.content.center().x - w / 2.0, y, w, 46.0);
-        art::rrect(r, 23.0, alpha(pal::MAGENTA, 0.7 * k));
-        art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 21.5, alpha(ink::CARD, 0.96 * k));
-        let size = ui::fit(msg, size, w - 24.0);
-        text_center(msg, r.center().x, r.y + 29.0, size, alpha(pal::WHITE, k));
+        let y = if shell.rail { cx.h - cx.inset.bottom - 24.0 } else { shell.nav.y - 16.0 };
+        crate::kit::toast(shell.content.center().x, y, shell.content.w - 24.0, tr(s), age);
     }
 
     // --- Games -------------------------------------------------------------
