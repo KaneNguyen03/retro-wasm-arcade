@@ -656,8 +656,9 @@ impl Chat {
             self.draw_panel(cx, text, small, t);
         } else if let Some((note, _)) = self.note {
             let note = tr(note);
-            let w = width(note, small) + small;
-            let r = Rect::new((cx.fun_button.center().x - w / 2.0).clamp(8.0, (cx.size.x - w - 8.0).max(8.0)), cx.fun_button.y - small * 2.2, w, small * 1.8);
+            let (w, h) = (width(note, small) + small, small * 1.8);
+            let y = if cx.fun_button.y >= h + 12.0 { cx.fun_button.y - h - 4.0 } else { cx.fun_button.bottom() + 4.0 };
+            let r = Rect::new((cx.fun_button.center().x - w / 2.0).clamp(8.0, (cx.size.x - w - 8.0).max(8.0)), y, w, h);
             art::rrect(r, small * 0.6, DEEP);
             put(note, r.x + small / 2.0, r.y + small * 1.3, small, Color::new(1.0, 0.77, 0.46, 1.0));
         }

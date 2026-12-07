@@ -566,7 +566,9 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   };
   const gap = async () => {
     const end = Date.now() + 3200;
-    while (Date.now() < end) {
+    const frame = () => a.page.evaluate(() => window.arcade.frame);
+    const after = (await frame()) + 95;
+    while (Date.now() < end || (await frame()) < after) {
       await keep();
       await a.page.waitForTimeout(200);
     }

@@ -422,9 +422,9 @@ fn kind_of(json: &str) -> &str {
 /// Taps the table answers once: START, REMOVE, PLAY AGAIN and SIT DOWN,
 /// auto-finish, and the chat and fun switches. The same message is not sent
 /// again while it is on its way: until the table refuses its kind, the link
-/// drops, or 3 s pass (3 s from a `too_fast`, which drops it). Another
-/// message of the kind (the switch turned back) replaces it and goes. Every
-/// other message, a move above all, goes at once.
+/// drops, or 3 s pass (3 s from a `too_fast`, which drops it, even one that
+/// came later). Another message of the kind (the switch turned back)
+/// replaces it and goes. Every other message, a move above all, goes at once.
 #[derive(Default)]
 pub struct InFlight(Vec<(String, f32)>);
 
@@ -437,7 +437,7 @@ impl InFlight {
             return true;
         }
         let json = msg.to_json();
-        if self.0.iter().any(|(j, _)| *j == json) {
+        if self.has(&msg) {
             return false;
         }
         self.0.retain(|(j, _)| kind_of(j) != kind_of(&json));
@@ -449,7 +449,7 @@ impl InFlight {
     /// `msg` is on its way.
     pub fn has(&self, msg: &ClientMsg) -> bool {
         let json = msg.to_json();
-        self.0.iter().any(|(j, _)| *j == json)
+        self.0.iter().any(|(j, age)| *j == json && *age < ANSWER_WAIT)
     }
 
     /// Time passes; while the link is down everything is forgotten (a new
@@ -461,7 +461,6 @@ impl InFlight {
         for e in &mut self.0 {
             e.1 += dt;
         }
-        self.0.retain(|e| e.1 < ANSWER_WAIT);
     }
 
     /// The table refused a message of kind `about` (the refusal's `for`):
@@ -505,6 +504,7 @@ struct SetupTap {
     key: SetupKey,
     want: Option<(i64, f32, ClientMsg<'static>)>,
     flying: Option<(i64, f32, ClientMsg<'static>)>,
+    table: i64,
 }
 
 impl HostSetup {
@@ -520,10 +520,11 @@ impl HostSetup {
             return;
         }
         let i = self.taps.iter().position(|t| t.key == key).unwrap_or_else(|| {
-            self.taps.push(SetupTap { key, want: None, flying: None });
+            self.taps.push(SetupTap { key, want: None, flying: None, table });
             self.taps.len() - 1
         });
         let t = &mut self.taps[i];
+        t.table = table;
         t.want = (value != t.flying.as_ref().map_or(table, |f| f.0)).then_some((value, self.clock, msg));
         self.taps.retain(|t| t.want.is_some() || t.flying.is_some());
     }
@@ -540,6 +541,7 @@ impl HostSetup {
                 false
             }
             Some(now) => {
+                t.table = now;
                 if t.flying.as_ref().is_some_and(|f| f.0 == now) {
                     t.flying = None;
                 }
@@ -640,13 +642,17 @@ impl HostSetup {
                 if let Some((value, _, msg)) = t.flying.take() {
                     t.want = t.want.take().or(Some((value, clock, msg)));
                 }
+                if t.want.as_ref().is_some_and(|w| w.0 == t.table) {
+                    t.want = None;
+                }
             }
+            self.taps.retain(|t| t.want.is_some() || t.flying.is_some());
             if setup {
                 self.held = self.held.max(clock + TABLE_WINDOW);
             }
-            if about == Some("start") {
-                self.starting = true;
-                self.start_after = clock + TABLE_WINDOW;
+            if setup || about == Some("start") {
+                self.starting |= about == Some("start");
+                self.start_after = self.start_after.max(clock + TABLE_WINDOW);
             }
             return;
         }
@@ -1078,6 +1084,18 @@ mod tests {
         h.shown(|k| Some(if k == SetupKey::Seat(2) { 1 } else { 0 }));
         h.tick(0.1, c.as_mut());
         assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"start\"}", "then START, with the seat the host sees");
+        let mut h = HostSetup::default();
+        h.tap(SetupKey::Practice, 10, 20, ClientMsg::PracticePoints { points: 20 });
+        h.tick(1.0, c.as_mut());
+        h.tap(SetupKey::Practice, 10, 10, ClientMsg::PracticePoints { points: 10 });
+        h.start(c.as_mut());
+        let before = conn.borrow().sent.len();
+        h.refused(proto::Refusal::TooFast, Some("practice"));
+        assert_eq!(h.value(SetupKey::Practice, 10), 10, "tapped back to what the table shows: nothing is left to send");
+        h.tick(9.5, c.as_mut());
+        assert_eq!(conn.borrow().sent.len(), before, "and START waits for the window to turn");
+        h.tick(0.6, c.as_mut());
+        assert_eq!(conn.borrow().sent[before..], ["{\"t\":\"start\"}"], "then START alone goes");
     }
 
     #[test]
@@ -1103,6 +1121,10 @@ mod tests {
         assert!(!f.send(c.as_mut(), ClientMsg::Kick { seat: 2 }), "dropped as too fast: not for 3 s");
         f.tick(0.2, c.as_ref());
         assert!(f.send(c.as_mut(), ClientMsg::Kick { seat: 2 }));
+        f.tick(3.5, c.as_ref());
+        f.refused(proto::Refusal::TooFast, Some("kick"));
+        assert!(!f.send(c.as_mut(), ClientMsg::Kick { seat: 2 }), "a too_fast that came after the 3 s still holds it 3 s");
+        f.tick(3.0, c.as_ref());
         conn.borrow_mut().status = Some(Status::Reconnecting);
         f.tick(0.1, c.as_ref());
         conn.borrow_mut().status = Some(Status::Connected);

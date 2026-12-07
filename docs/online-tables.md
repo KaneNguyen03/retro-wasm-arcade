@@ -550,7 +550,8 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   everything; nothing tapped while the page is reconnecting is sent later.
   A refused REMOVE, START or auto-finish choice leaves the setup alone.
   Dropped as `too_fast`, a value stays shown and goes again once the
-  table's 10-second window has turned; setup waits until then.
+  table's 10-second window has turned (unless the host tapped it back to
+  what the table shows); setup, and a START waiting for it, wait until then.
 - **SETUP** on the results is sent once and greyed until the table's
   waiting room comes back, for 3 seconds at most (lost on the way); a
   refusal lights it again, and so does a dropped link once it is back
