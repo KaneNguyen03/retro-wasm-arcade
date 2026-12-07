@@ -451,6 +451,7 @@ impl Chat {
     pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(ClientMsg) -> bool) -> bool {
         self.tick(dt);
         self.press.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
+        self.press.guard((cx.size.x.to_bits() as u64) << 33 | (cx.size.y.to_bits() as u64) << 1 | cx.portrait as u64);
         let now = self.clock;
         if self.mode == Mode::None {
             self.open = false;
@@ -1574,7 +1575,13 @@ mod tests {
         assert!(sent.is_empty() && c.fun.sheet, "a swipe off the tile sends nothing and the sheet stays");
         click(&mut c, 0.1, r.center(), &cx, &mut |m| { sent.push(m.to_json()); true });
         assert_eq!(sent, [ClientMsg::Sticker { id: 3 }.to_json()]);
-        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        c.update(3.0, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        let wide = ctx(false);
+        let l = sheet_lay(wide.size, wide.portrait);
+        let p = s.reacts.iter().chain(&s.cells).map(|r| r.center()).find(|p| l.reacts.iter().chain(&l.cells).any(|r| r.contains(*p))).expect("a point on a tile both ways");
+        c.update(0.1, &tap(p), &cx, &mut |_| true);
+        c.update(0.0, &Input { pointer: p, ..Default::default() }, &wide, &mut |m| { sent.push(m.to_json()); true });
+        assert!(sent.len() == 1 && c.fun.sheet, "a press the screen turned under sends nothing");
         c.interrupted();
         assert!(!c.fun.sheet, "the hub's pause sheet closes the sticker sheet");
     }
