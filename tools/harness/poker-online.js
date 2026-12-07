@@ -1,6 +1,7 @@
 "use strict";
 const path = require("path");
 const wire = require("./lib/wire");
+const { MS_BASE, MS_PER_FRAME, SOCIAL_GAP_FRAMES } = require("./lib/driver");
 module.exports = async function runPoker(browser, site, api, opts, Driver) {
   wire.scenario("poker-online");
   const rec = { viewport: "desktop+phone", screen: "online-poker", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
@@ -70,11 +71,13 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await b.page.waitForSelector("#arcade-chat-input",{state:"visible",timeout:10000});
     await b.page.fill("#arcade-chat-input","All in? Không dám đâu :) \u{1F642} A\u{2660} K\u{2666}");
     await b.page.press("#arcade-chat-input","Enter");
+    const chatAt=await b.page.evaluate(()=>window.arcade.frame);
     const seen=await until(a,v=>v.chat&&v.chat.lines.length>0);
     check("Poker: a chat message crosses the private room",seen.chat.lines.at(-1)==="All in? Không dám đâu :) \u{1F642} A\u{2660} K\u{2666}",seen.chat.lines.at(-1));
     await b.d.frames(4); await shot(b,"chat-panel");
     await a.d.frames(4); await shot(a,"chat-bubble");
     const cl=(await probe(b)).chatButtons; await b.d.point(cl.chat_close[0],cl.chat_close[1],1); await b.d.frames(2);
+    await b.d.reach(chatAt+SOCIAL_GAP_FRAMES,MS_BASE+SOCIAL_GAP_FRAMES*MS_PER_FRAME);
     await click(a,"Start");
     await until(a,v=>v.tablePhase==="playing"); await until(b,v=>v.tablePhase==="playing");
     check("two pages share the same Poker table", await a.page.evaluate(()=>window.arcadeTables.table()) === await b.page.evaluate(()=>window.arcadeTables.table()));
