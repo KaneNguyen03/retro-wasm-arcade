@@ -5,7 +5,7 @@
 //! message the client sends to a table ([`ClientMsg`]) with its one writer,
 //! the one reader of what the page hands over from a table ([`Fields`]), and
 //! a table's `state` read from it: what every game says ([`TableView`]),
-//! then Tiến lên's part ([`TienLenView`]).
+//! then Tiến lên's part ([`TienLenView`]) or Poker's ([`PokerView`]).
 //!
 //! The client uses this crate. `scripts/gen-proto.sh` writes the same values
 //! to `server/src/gen/proto.ts` and `web/arcade_proto.js` (the example
@@ -21,6 +21,8 @@ mod client_msg;
 pub use client_msg::{json_string, ClientMsg};
 mod fields;
 pub use fields::Fields;
+mod poker;
+pub use poker::{PokerHand, PokerView, POKER_SEATS};
 mod tien_len;
 pub use tien_len::{HandView, LastMove, ResultView, TallyLine, TienLenView, TIEN_LEN_RULES, TIEN_LEN_SEATS};
 mod time;
@@ -317,6 +319,7 @@ refusals! {
     RateLimited = "rate_limited",
     DailyHands = "daily_hands",
     TablesFull = "tables_full",
+    TooFast = "too_fast",
 }
 
 #[cfg(test)]
@@ -465,6 +468,7 @@ mod tests {
             (NotFound, "not_found"), (BadRequest, "bad_request"), (UnknownRoom, "unknown_room"), (RoomExists, "room_exists"),
             (WrongGame, "wrong_game"), (Removed, "removed"), (BadTicket, "bad_ticket"), (KeyRevoked, "key_revoked"),
             (ExpectedWebsocket, "expected_websocket"), (RateLimited, "rate_limited"), (DailyHands, "daily_hands"), (TablesFull, "tables_full"),
+            (TooFast, "too_fast"),
         ];
         let listed: Vec<(Refusal, &str)> = Refusal::KNOWN.iter().map(|&r| (r, r.into())).collect();
         assert_eq!(listed, known);

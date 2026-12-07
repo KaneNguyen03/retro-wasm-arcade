@@ -149,13 +149,15 @@ reviews:
         refusals as literals, a debt in docs/architecture.md), every message the client sends to a table
         (ClientMsg) with its one hand-written JSON writer, Fields, the one reader of the key=value lines the
         page flattens a table's messages into (src/fields.rs), a table's state read from them (TableView in
-        src/view.rs, what every game says; TienLenView in src/tien_len.rs, Tiến lên's part, composed, not generic),
+        src/view.rs, what every game says; TienLenView in src/tien_len.rs or PokerView in src/poker.rs, a game's
+        part, composed, not generic),
         and clean_nickname. #![no_std], no dependencies
         (tools/architecture/check.js enforces both); no type parameters and no formatting in src/, since the
-        client's wasm size budget is tight. Every function of src/client_msg.rs, src/fields.rs, src/view.rs and
-        src/tien_len.rs, and clean_nickname, is #[inline], so
+        client's wasm size budget is tight. Every function of src/client_msg.rs, src/fields.rs, src/view.rs,
+        src/tien_len.rs and src/poker.rs, and clean_nickname, is #[inline], so
         the String and Vec code they use is built once, in the client, not again inside proto (for client_msg.rs
-        about 400 bytes of gzip). tests/tien_len_view.rs keeps the client's old TableView::parse (as of b4efb75) as its oracle.
+        about 400 bytes of gzip). tests/tien_len_view.rs keeps the client's old TableView::parse (as of b4efb75) as its oracle, and
+        tests/poker_view.rs the Poker client's parse (as of 338ed09), with the four readings it changed listed.
         examples/generate.rs, run by
         scripts/gen-proto.sh, writes server/src/gen/proto.ts, web/arcade_proto.js,
         server/test/fixtures/points.json and server/test/fixtures/time.json; the lint step fails when one is
@@ -164,8 +166,8 @@ reviews:
         day and week without the matching TypeScript text in examples/generate.rs; a constant here that only one
         side uses, unless a crate test ties it to a shared value (EXTRA_CHARS, PRACTICE_POKER); a change to
         a limit (points, chat, practice amounts, room codes) that the PR description does not state; a
-        function in src/client_msg.rs, src/fields.rs, src/view.rs or src/tien_len.rs without #[inline]; a change to a
-        view's decoder that tests/tien_len_view.rs does not compare with its oracle.
+        function in src/client_msg.rs, src/fields.rs, src/view.rs, src/tien_len.rs or src/poker.rs without #[inline]; a
+        change to a view's decoder that tests/tien_len_view.rs or tests/poker_view.rs does not compare with its oracle.
 
     - path: "server/src/gen/**"
       instructions: |

@@ -18,7 +18,7 @@ every Jenkins build.
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
 | Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle) that the server loads. No rule of its own. |
-| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, and `TienLenView`, Tiến lên's part), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, the points rule (`points_for`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
+| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, then `TienLenView`, Tiến lên's part, or `PokerView`, Poker's), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, the points rule (`points_for`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
@@ -316,7 +316,9 @@ Structure:
   `src/online.rs` compares them). `crates/cards-wasm/src/poker.rs` decodes
   Poker moves with its own numbers (-1, -2, -3); the server's Poker tests
   send the generated codes through that wasm, so a difference fails them.
-  `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK`, and
+  `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK`;
+  `proto::POKER_SEATS` repeats `SEATS.poker` in `server/src/tables/config.ts`
+  (`crates/proto/tests/poker_view.rs` holds it to the goldens); and
   `proto::TIEN_LEN_SEATS` and `proto::TIEN_LEN_RULES` repeat
   `cards::tien_len::SEATS` and `Rules::default().bits()` (tests in
   `src/tables.rs` compare them). The server writes its refusals as string
@@ -333,6 +335,16 @@ Structure:
   through `proto::Fields` (its last). The server's replies use no key with
   `.`, `=` or a line break, so no flattened key repeats and they read alike.
   It goes away in step 1.6b, when `Reply` reads through `proto::Fields`.
+- **Two readers of a Poker table's state.** The client still reads it in
+  `src/games/poker.rs` (`receive`). `proto::PokerView` reads it alike:
+  `crates/proto/tests/poker_view.rs` holds it equal to a copy of that parse
+  as of 338ed09, on every frame the goldens send down and on a one-key
+  mutation grid, but for four readings of frames the server never sends,
+  which that test lists and pins (a phase it does not know, a seat kind it
+  does not know, a gap in the seats, a start time that is not a whole ms
+  below 2^24). Until
+  step 1.5b-ii a change to Poker's parse must also be made in proto and in
+  that copy.
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls

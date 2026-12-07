@@ -236,3 +236,36 @@ for (const line of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {
     }
     out
 }
+
+pub const VALUES: [&str; 45] = [
+    "", "x", "true", "false", "-0", "0", "1", "-1", "1.5", "2", "3", "4", "5", "13", "14", "15", "16", "31", "51", "52", "95", "96", "1001",
+    "9999", "-10000", "100000", "2147483648", "4294967297", "-4294967297", "4503599627370496", "1e300", "1e400", "NaN", "  Tiến   Lê ",
+    "Ana🎮!", "ỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨ", "private", "public", "playing", "results", "closed", "standard", "masters", "human", "bot",
+];
+
+pub fn shape(key: &str) -> String {
+    key.split('.').map(|p| if p.bytes().all(|b| b.is_ascii_digit()) { "N" } else { p }).collect::<Vec<_>>().join(".")
+}
+
+pub fn grid_keys<'a>(texts: impl Iterator<Item = &'a str>, extra: &[&'a str], read: &[&str]) -> Vec<&'a str> {
+    let mut shapes = std::collections::BTreeMap::new();
+    for t in texts {
+        for (k, _) in t.lines().filter_map(|l| l.split_once('=')) {
+            shapes.entry(shape(k)).or_insert(k);
+        }
+    }
+    let keys: Vec<&str> = shapes.into_values().chain(extra.iter().copied()).collect();
+    let covered: std::collections::BTreeSet<String> = keys.iter().map(|k| shape(k)).collect();
+    let lost: Vec<&&str> = read.iter().filter(|s| !covered.contains(**s)).collect();
+    assert!(lost.is_empty(), "keys the decoders read that the grid no longer changes: {lost:?}");
+    keys
+}
+
+pub fn mutations<'a>(base: &str, key: &str, values: &[&'a str]) -> Vec<(Option<&'a str>, String)> {
+    let kept: Vec<&str> = base.lines().filter(|l| l.split_once('=').is_none_or(|(k, _)| k != key)).collect();
+    let mut out = vec![(None, kept.join("\n"))];
+    for &v in values {
+        out.push((Some(v), format!("{}\n{key}={v}", kept.join("\n"))));
+    }
+    out
+}

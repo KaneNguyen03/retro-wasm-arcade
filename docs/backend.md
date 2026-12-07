@@ -435,7 +435,8 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   double the server step.
 - Every test reaches a card table only through `server/test/seams.ts`:
   `snapshot` (a copy of its state, with its clock, write count, alarm,
-  storage, the hand and what a player sees), `patch` (edit the state, saved
+  storage, the hand, what a player sees, the table's actions this minute
+  and a player's message counts), `patch` (edit the state, saved
   or not), `seeds` (the deals), `timers` (bot moves), `clock` (skew, hold,
   release), `dropAlarm` (the pending alarm removed), `drained` (the events
   it took in, handled), `vars` (bindings), `writes` (storage writes while
@@ -501,6 +502,12 @@ Not covered by a golden, and why:
   `server/test/table-timeouts.test.ts`.
 - The hard stop in the middle of a hand (`aborted: "tables_full"`, then 4006
   in the same event): it belongs in a scenario of its own.
+- `too_fast` (a message dropped past a socket's 12 in 10 s) and the close
+  for a second window past 12 within a minute. The one recorded burst, 37
+  pings at a public table, never gets `too_fast` (pings are always
+  answered) and stays in one window, so it is closed only at the 37th;
+  `server/test/between-hands.test.ts` ("repeats and the socket limits")
+  checks each case.
 - Poker's chat, reactions, throws, setup, kick and closes: the same code as
   the recorded Tiến lên ones; only the view differs, and every Poker phase
   is recorded.

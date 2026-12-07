@@ -411,12 +411,12 @@ fn seat_ring(mask: u8, me: u8) -> (u8, u8, Vec<u8>) {
 
 #[test]
 fn tl_f_17_two_three_and_four_seated_tables_turn_round_each_page() {
-    let kh = set("Kh");
+    let played = set("6h");
     for mask in [15u8, 11, 5, 3] {
         for me in (0..4u8).filter(|s| mask >> s & 1 == 1) {
             let (turn, by, passed) = seat_ring(mask, me);
-            let mine = FULL_DECK.minus(kh).iter().take(10 - me as usize).fold(CardSet::EMPTY, CardSet::with);
-            let mut extra = format!("hand.seated={mask}\nhand.played={}\nseats.{me}.kind=human\n", kh.0);
+            let mine = FULL_DECK.minus(played).iter().take(10 - me as usize).fold(CardSet::EMPTY, CardSet::with);
+            let mut extra = format!("hand.seated={mask}\nhand.played={}\nseats.{me}.kind=human\n", played.0);
             for s in 0..4u8 {
                 if mask >> s & 1 == 0 {
                     extra += &format!("seats.{s}.kind=empty\nseats.{s}.cards=0\n");
@@ -427,7 +427,7 @@ fn tl_f_17_two_three_and_four_seated_tables_turn_round_each_page() {
             for s in &passed {
                 extra += &format!("hand.passed.{s}=true\n");
             }
-            let msg = state(me, "playing", Some((1, 7, turn, mine, Some((kh, by)))), &extra);
+            let msg = state(me, "playing", Some((1, 7, turn, mine, Some((played, by)))), &extra);
             let v = TienLenView::from_fields(&proto::Fields::parse(&msg)).unwrap();
             assert_eq!(v.table.players(), mask.count_ones() as usize);
             let (mut g, conn) = online_game();
@@ -436,9 +436,10 @@ fn tl_f_17_two_three_and_four_seated_tables_turn_round_each_page() {
             for t in [mirror(&v, v.hand.as_ref().unwrap()), g.table.clone()] {
                 let ctx = format!("mask {mask} me {me}");
                 assert_eq!(t.hands[0], mine, "{ctx}");
+                assert_eq!(t.played, played, "{ctx}");
                 assert_eq!(t.turn, rot(turn), "{ctx}");
                 assert_eq!(t.trick.unwrap().by, rot(by), "{ctx}");
-                let mut seen = mine.union(kh);
+                let mut seen = mine.union(played);
                 for l in 0..4u8 {
                     let s = (l + me) % 4;
                     let seated = mask >> s & 1 == 1;
