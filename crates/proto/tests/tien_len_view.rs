@@ -1,7 +1,7 @@
 mod wire;
 
 use proto::{Fields, HandView, LastMove, Phase, ResultView, SeatKind, SeatView, TableView, TallyLine, TienLenView, NAME_LETTERS, NICKNAME_MAX, TIEN_LEN_RULES, TIEN_LEN_SEATS as SEATS};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 fn clean_nickname(raw: &str) -> String {
     let mut out = String::new();
@@ -196,31 +196,12 @@ const READ: [&str; 69] = [
     "result.breakdown.cong.N", "result.breakdown.stuck.N", "result.breakdown.doubled", "tally.N.name", "tally.N.units", "tally.N.seat",
 ];
 
-fn shape(key: &str) -> String {
-    key.split('.').map(|p| if p.bytes().all(|b| b.is_ascii_digit()) { "N" } else { p }).collect::<Vec<_>>().join(".")
-}
-
 const EXTRA_KEYS: [&str; 6] = ["game", "seats.4.kind", "hand.finish.3", "result.finish.3", "result.units.4", "tally.8.name"];
-
-const VALUES: [&str; 45] = [
-    "", "x", "true", "false", "-0", "0", "1", "-1", "1.5", "2", "3", "4", "5", "13", "14", "15", "16", "31", "51", "52", "95", "96", "1001",
-    "9999", "-10000", "100000", "2147483648", "4294967297", "-4294967297", "4503599627370496", "1e300", "1e400", "NaN", "  Tiến   Lê ",
-    "Ana🎮!", "ỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨ", "private", "public", "playing", "results", "closed", "standard", "masters", "human", "bot",
-];
 
 #[test]
 fn one_key_dropped_or_changed_reads_as_the_old_parser_read_it() {
     let states = tien_len_states();
-    let mut shapes = BTreeMap::new();
-    for (_, t) in &states {
-        for (k, _) in t.lines().filter_map(|l| l.split_once('=')) {
-            shapes.entry(shape(k)).or_insert(k);
-        }
-    }
-    let keys: Vec<&str> = shapes.into_values().chain(EXTRA_KEYS).collect();
-    let covered: BTreeSet<String> = keys.iter().map(|k| shape(k)).collect();
-    let lost: Vec<&str> = READ.into_iter().filter(|s| !covered.contains(*s)).collect();
-    assert!(lost.is_empty(), "keys the decoders read that the grid no longer changes: {lost:?}");
+    let keys = wire::grid_keys(states.iter().map(|(_, t)| t.as_str()), &EXTRA_KEYS, &READ);
     let marks = ["result.coins.0=", "tally.0.name=", "result.breakdown.places.0="];
     let mut decodes = 0;
     for phase in ["waiting", "playing", "results"] {
@@ -228,14 +209,10 @@ fn one_key_dropped_or_changed_reads_as_the_old_parser_read_it() {
         let (at, base) = in_phase.max_by_key(|(_, t)| (marks.iter().filter(|m| t.contains(*m)).count(), t.lines().count())).expect(phase);
         assert!(phase != "results" || marks.iter().all(|m| base.contains(m)), "{at}: a results frame with coins, a tally and a breakdown");
         for key in &keys {
-            let keep = |l: &&str| l.split_once('=').is_none_or(|(k, _)| k != *key);
-            same_as_old(&base.lines().filter(keep).collect::<Vec<_>>().join("\n"), at);
-            for v in VALUES {
-                let mut text: Vec<String> = base.lines().filter(keep).map(String::from).collect();
-                text.push(format!("{key}={v}"));
-                same_as_old(&text.join("\n"), at);
+            for (_, text) in wire::mutations(base, key, &wire::VALUES) {
+                same_as_old(&text, at);
+                decodes += 1;
             }
-            decodes += 1 + VALUES.len();
         }
     }
     println!("views: {decodes} frames with one of {} keys dropped or changed read alike, one key of each shape", keys.len());
