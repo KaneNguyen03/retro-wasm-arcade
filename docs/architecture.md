@@ -332,7 +332,9 @@ Structure:
   `cards::tien_len::SEATS` and `Rules::default().bits()` (tests in
   `src/tables.rs` compare them). The server writes its refusals as string
   literals (`server/src/tables/table.ts`, `rules.ts`, `lobby.ts`,
-  `index.ts`). `proto::Refusal` repeats every reason a table refuses a
+  `index.ts`); `REFUSALS` in `server/src/games.ts` repeats the codes of
+  `arcade_core::Refused` (`server/test/leaves.test.ts` compares every
+  reason with the TypeScript `judge` it replaced). `proto::Refusal` repeats every reason a table refuses a
   message with and the join errors the client tells apart; the join route's
   other errors are not in it yet, and a reason it does not know reaches the
   player as the generic error. `proto::ClientMsg` repeats the message kinds
