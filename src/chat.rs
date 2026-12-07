@@ -451,7 +451,7 @@ impl Chat {
     pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(ClientMsg) -> bool) -> bool {
         self.tick(dt);
         self.press.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
-        self.press.guard((cx.size.x.to_bits() as u64) << 33 | (cx.size.y.to_bits() as u64) << 1 | cx.portrait as u64);
+        self.press.guard((cx.size.x.to_bits() as u64) << 34 | (cx.size.y.to_bits() as u64) << 2 | (cx.portrait as u64) << 1 | self.fun.on as u64);
         let now = self.clock;
         if self.mode == Mode::None {
             self.open = false;
@@ -1587,6 +1587,19 @@ mod tests {
     }
 
     #[test]
+    fn the_host_s_toggle_held_while_the_table_turns_stickers_off_sends_nothing() {
+        let mut c = Chat::default();
+        c.receive(&format!("{STATE}\nfun=on"));
+        let (cx, mut sent) = (ctx(true), Vec::new());
+        let t = sheet_lay(cx.size, cx.portrait).toggle.center();
+        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        c.update(3.0, &tap(t), &cx, &mut |_| true);
+        c.receive(STATE);
+        c.update(0.0, &Input { pointer: t, ..Default::default() }, &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert!(sent.is_empty(), "a press on the toggle is dropped when what it would do changes: {sent:?}");
+    }
+
+    #[test]
     fn every_reaction_and_sticker_on_the_sheet_has_a_drawing() {
         for id in 0..crate::tables::REACTIONS {
             let face = fun::REACT_FACES.get(id).and_then(|&c| emoji::glyph(c));
@@ -1642,31 +1655,40 @@ mod tests {
         c.receive(&format!("{STATE}\nfun=on"));
         let cx = ctx(true);
         let (s, m) = (sheet_lay(cx.size, cx.portrait), menu_lay(cx.size, cx.portrait));
-        let mut at: Vec<(f32, String)> = Vec::new();
+        let (mut at, mut next): (Vec<(f32, String)>, usize) = (Vec::new(), 0);
         for frame in 0..30 * 30 {
-            let input = match frame % 12 {
-                0 => {
+            let input = match (next % 4, frame % 2) {
+                (0, 0) => {
                     c.fun.sheet = true;
                     tap(s.reacts[0].center())
                 }
-                3 => {
+                (0, _) => Input { pointer: s.reacts[0].center(), ..Default::default() },
+                (1, 0) => {
                     c.fun.sheet = true;
                     tap(s.cells[1].center())
                 }
-                6 => {
+                (1, _) => Input { pointer: s.cells[1].center(), ..Default::default() },
+                (2, 0) => {
                     c.menu = Some(1);
                     tap(m.items[0].center())
                 }
-                9 => {
+                (3, 0) => {
                     c.queued = Some("hi".into());
                     Input::default()
                 }
                 _ => Input::default(),
             };
-            let now = frame as f32 / 30.0;
+            let (now, sent) = (frame as f32 / 30.0, at.len());
             c.update(1.0 / 30.0, &input, &cx, &mut |msg| { at.push((now, msg.to_json())); true });
-            c.fun.sheet = false;
+            next += (at.len() > sent) as usize;
+            if frame % 2 == 1 {
+                c.fun.sheet = false;
+            }
             c.menu = None;
+            c.queued = None;
+        }
+        for kind in ["react", "sticker", "throw", "chat"] {
+            assert!(at.iter().any(|x| x.1.contains(&format!("\"t\":\"{kind}\""))), "a {kind} among them: {at:?}");
         }
         for (i, &(t, _)) in at.iter().enumerate() {
             assert!(at[i..].iter().filter(|x| x.0 < t + 10.0).count() <= 4, "at most 4 social messages in any 10 s: {at:?}");
