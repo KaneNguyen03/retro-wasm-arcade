@@ -1097,7 +1097,6 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
     }
 }
 
-#[cfg(test)]
 fn card_rect(c: Vec2, w: f32) -> Rect {
     let h = w * CARD_RATIO;
     Rect::new(c.x - w / 2.0, c.y - h / 2.0, w, h)
@@ -1263,7 +1262,6 @@ impl TienLen {
         true
     }
 
-    #[cfg(test)]
     fn end_rects(&self) -> Vec<(u8, Rect)> {
         let mut out = Vec::new();
         for seat in 0..SEATS as u8 {
