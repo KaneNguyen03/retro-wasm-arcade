@@ -716,6 +716,8 @@ mod tests {
     #[test]
     fn the_tien_len_view_has_the_rules_seats_and_default_options() {
         assert_eq!((proto::TIEN_LEN_SEATS, proto::TIEN_LEN_RULES), (SEATS, cards::tien_len::Rules::default().bits()));
+        let read = |r: u32| proto::TienLenView::from_fields(&Fields::parse(&format!("t=state\nrules={r}"))).unwrap().rules;
+        assert!((0..128).all(|r| (read(r) == r) == cards::tien_len::Rules::default().with_bits(r).is_some()));
     }
 
     #[test]
