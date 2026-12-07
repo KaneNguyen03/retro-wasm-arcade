@@ -393,9 +393,9 @@ strings! {
     ChatNotSeated => "Take a seat to chat", "Ngồi vào bàn để trò chuyện";
     ChatMute => "MUTE", "TẮT TIẾNG";
     ChatUnmute => "UNMUTE", "BẬT TIẾNG";
-    FunTitle => "STICKERS", "NHÃN DÁN";
-    FunTurnOff => "STICKERS OFF", "TẮT NHÃN DÁN";
-    FunTurnOn => "STICKERS ON", "BẬT NHÃN DÁN";
+    FunTitle => "Stickers", "Nhãn dán";
+    FunTurnOff => "Turn stickers off", "Tắt nhãn dán";
+    FunTurnOn => "Turn stickers on", "Bật nhãn dán";
     FunIsOff => "Stickers are off here", "Nhãn dán đang tắt";
     FunThrowAt => "throw something!", "ném gì đó!";
     FunLost => "lost again...", "thua rồi...";

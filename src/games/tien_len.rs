@@ -1919,6 +1919,9 @@ impl ArcadeGame for TienLen {
 
     fn interrupted(&mut self) {
         self.taps.cancel();
+        if let Some(o) = self.online.as_mut() {
+            o.chat.interrupted();
+        }
     }
 
     fn live_while_paused(&self) -> bool {
