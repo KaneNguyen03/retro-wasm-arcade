@@ -1836,7 +1836,9 @@ export class CardTable extends DurableObject<Env> {
     if (this.refreshDue()) await this.report(false);
     await this.schedule();
     await this.save();
+    const retry = this.lobbyRetry;
     await this.report();
+    if (this.lobbyRetry !== retry) await this.schedule();
     if (broadcast) this.broadcast();
   }
 

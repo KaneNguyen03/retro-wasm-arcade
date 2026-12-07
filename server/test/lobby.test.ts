@@ -366,6 +366,39 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     guest.close();
   });
 
+  it("a refresh that goes out after the save and fails is tried again after its back-off, not at the alarm already chosen", async () => {
+    const host = await quietRoom();
+    const t0 = await now(host.table);
+    await alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS - MINUTE);
+    await skew(host.table, t0 + LOBBY_REFRESH_MS + 1_000 - (await now(host.table)));
+    await lobbyAnswering(host.table, async (url, init) => {
+      await env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(url, init);
+      throw new Error("the answer was lost");
+    });
+    const guest = await Player.make();
+    expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    await guestHere(host.table);
+    guest.close();
+    await until(async () => (await snapshot(host.table, (v) => v.state!.seats[1].offlineSince)) !== null, "the guest offline");
+    await drained(host.table);
+    const held = (await snapshot(host.table, (v) => v.state!.seats[1].offlineSince!)) + CLOCK.seatHold + 1;
+    await evict(host.table);
+    let up = false;
+    const tries = await lobbyAnswering(host.table, (url, init) => (up ? env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(url, init) : Promise.reject(new Error("lobby down"))));
+    await alarmsUntil(host.table, held);
+    expect(await snapshot(host.table, (v) => v.state!.seats[1].kind)).toBe("empty");
+    const n = tries.length;
+    expect(n).toBeGreaterThan(0);
+    const wait = (await alarmAt(host.table))! - (await now(host.table));
+    expect(wait).toBeGreaterThan(20_000);
+    expect(wait).toBeLessThanOrEqual(LOBBY_RETRY_MAX_MS);
+    up = true;
+    await advance(host.table, wait);
+    expect(tries).toHaveLength(n + 1);
+    expect((await inLobby((l) => l.live?.[host.table])).accounts).toEqual([host.id]);
+    host.close();
+  });
+
   it("a lobby that stays down: tries 30 s, then 1, 2 and 4 minutes apart, then every LOBBY_RETRY_MAX_MS; once it answers, 30 s again", async () => {
     const host = await quietRoom();
     await patch(host.table, (st) => {
@@ -374,22 +407,25 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     let up = false;
     const tries = await lobbyAnswering(host.table, (url, init) => (up ? env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(url, init) : Promise.reject(new Error("lobby down"))));
     const nextIn = async () => (await alarmAt(host.table))! - (await now(host.table));
+    const waitIs = async (ms: number) => {
+      const wait = await nextIn();
+      expect(wait).toBeLessThanOrEqual(ms);
+      expect(wait).toBeGreaterThan(ms - 5_000);
+    };
     await alarmsUntil(host.table, (await now(host.table)) + LOBBY_REFRESH_MS);
-    const waits: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      waits.push(Math.round((await nextIn()) / 1_000));
+    for (const ms of [30_000, 60_000, 120_000, 240_000, LOBBY_RETRY_MAX_MS, LOBBY_RETRY_MAX_MS]) {
+      await waitIs(ms);
       await advance(host.table, await nextIn());
     }
-    expect(waits).toEqual([30, 60, 120, 240, LOBBY_RETRY_MAX_MS / 1_000, LOBBY_RETRY_MAX_MS / 1_000]);
     expect(tries).toHaveLength(7);
     up = true;
     await advance(host.table, await nextIn());
     expect(tries).toHaveLength(8);
-    expect(Math.round((await nextIn()) / 1_000)).toBe(LOBBY_REFRESH_MS / 1_000);
+    await waitIs(LOBBY_REFRESH_MS);
     up = false;
     await advance(host.table, await nextIn());
     expect(tries).toHaveLength(9);
-    expect(Math.round((await nextIn()) / 1_000)).toBe(30);
+    await waitIs(30_000);
     host.close();
   });
 
