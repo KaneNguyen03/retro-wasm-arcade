@@ -1042,7 +1042,7 @@ impl Poker {
             Action::Raise,
             Rect::new(32.0 + 2.0 * w, bottom, w, 64.0),
             if can_raise && self.view.as_ref().is_some_and(|v| self.raise >= v.max_raise) {
-                tr(S::PkAllIn).trim_end_matches('!').to_uppercase()
+                upper(tr(S::PkAllIn).trim_end_matches('!'))
             } else if can_raise {
                 raise_label(self.raise)
             } else if capped {
