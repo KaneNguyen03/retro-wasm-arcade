@@ -84,7 +84,7 @@ test that covers it. Format and driver calls: `tools/harness/README.md`.
 ## 7. The places that say "five"
 
 The `keys` array in `Lobby::frame` (`src/lobby.rs`) and `S::HintKeys` in
-`src/i18n.rs`, the Vietnamese card lines in `game_hint_vi` (`src/i18n.rs`),
+`src/i18n.rs`, the Vietnamese controls lines in `game_hint_vi` (`src/i18n.rs`),
 the game table in `README.md`, and the wasm size budget in `scripts/check.sh`
 if the new game needs it raised (its own commit, with the new size).
 

@@ -396,7 +396,7 @@ pub fn coin(c: Vec2, r: f32) {
 /// A person's buddy hue: one name always gets the same one.
 pub fn buddy_hue(name: &str) -> Color {
     let h = name.bytes().fold(2_166_136_261u32, |h, b| (h ^ b as u32).wrapping_mul(16_777_619));
-    theme::BUDDY_HUES[h as usize % theme::BUDDY_HUES.len()]
+    theme::BUDDY_HUES[(h >> 29) as usize % theme::BUDDY_HUES.len()]
 }
 
 /// A person's buddy, about `r` round: a small robot head in the hue of
@@ -619,7 +619,7 @@ mod tests {
         assert_eq!(buddy_hue("Lan"), buddy_hue("Lan"));
         let names = ["", "Lan", "Minh", "Kane", "An", "Bảo", "Player", "Thu", "Vy", "Hà", "Quân", "Tú"];
         let hues: std::collections::HashSet<_> = names.iter().map(|n| crate::theme::BUDDY_HUES.iter().position(|&h| h == buddy_hue(n)).expect("one of the buddy hues")).collect();
-        assert!(hues.len() >= 4, "{} hues for {} names", hues.len(), names.len());
+        assert!(hues.len() >= 5, "{} hues for {} names", hues.len(), names.len());
     }
 
     #[test]

@@ -77,9 +77,10 @@ source. What is missing is verification and review, not code.
   Tunables are the constants at the top of the file. It switches itself off
   for the session when, after 2 s of warm-up, a 2 s window averages under
   40 fps (a frame longer than 0.25 s counts as 0.25 s, so a tab coming back
-  does not trip it and a 4 fps device still does); key **G** or the Glow switch in settings toggles it (kept in
-  localStorage as `fx.glow`: 0 never set, 1 off, 2 on; an old `fx.glow_off`
-  of 1 still counts as off); `?glow=0|1` pins it for tests. Card tables
+  does not trip it and a 4 fps device still does). It is off by default
+  (Bàn Êm): key **G** or the Glow switch in settings toggles it (kept in
+  localStorage as `fx.glow`: 0 never set, which is off, 1 off, 2 on);
+  `?glow=0|1` pins it for tests. Card tables
   (`Chrome::Table`) hold it off: in the Classic look always, in the Neon
   look unless the player switched it on (`ArcadeGame::glow`,
   `cards_art::glow`). With glow
@@ -194,7 +195,7 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   least `ui::MIN_TARGET` (44), body text 15 to 19, titles 22 to 34 (every
   size still goes through `TEXT_SCALE`). Safe-area insets come from
   `web/arcade_device.js` (`env(safe-area-inset-*)`) as `ui::Insets`.
-- **Calm hub** (Bàn Êm PR9, "Sảnh dịu"): one background, `theme::BG`
+- **Calm hub** (Bàn Êm PR9, "Sảnh dịu"): glow off by default (`post::init`); one background, `theme::BG`
   (#121628) with a soft light (`theme::HEADER_GLOW`) behind the header, no
   skyline or grid (`ui::backdrop`). Tiles, cards and rows are flat
   `kit::surface`s: `s1` inside a 1 px `line`, radius 16, no per-game colour
@@ -208,7 +209,7 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   upright) or a side rail (from 700 px wide, or any landscape phone).
   Three sections: Games, Ranking, Profile (the Shop, not built yet, has no
   tab). The open tab is in the accent with a 3 px bar on the edge that
-  faces the content (above it in the tab bar, left of it in the rail); the
+  faces the content (above it in the tab bar, on the rail's inner edge); the
   others `text_low`. Each section scrolls (`ui::Scroll`: drag with fling,
   wheel, soft ends); tab changes slide and fade in 0.28 s.
 - **Games**: a featured card (one game a day; the first in test runs): its
@@ -216,7 +217,7 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   best score once there is one ("Best {n}"), and a Play button
   (`kit::button`, primary); the whole card starts the game. Then "More
   games" and `lobby::grid` (two columns under 520 px of room, else three)
-  of every other game: preview, title in sentence case, "Best {n}" only
+  of every other game: preview, the game's `title()`, "Best {n}" only
   when above 0, a New tag (`kit::tag`) for `games::NEW_DAYS` days from
   `ArcadeGame::added`, the key number on desktop. The featured game is not
   repeated in the grid. On a phone on its side the featured card is one
@@ -301,5 +302,5 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   headline, letter by letter) goes through `common::in_face_of`, so a
   Vietnamese word does not mix Oxanium and Chakra Petch.
 - **Not translated**: game titles (names), and what each game writes itself
-  (its HUD status line, in-field banners). Card hints have Vietnamese
-  versions in `i18n::game_hint_vi`.
+  (its HUD status line, in-field banners). The keyboard hints a desktop's
+  featured card shows have Vietnamese versions in `i18n::game_hint_vi`.

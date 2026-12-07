@@ -51,9 +51,9 @@ The lobby lays the cards out for any number of games (`lobby::grid`). Two
 places still assume six: the `keys` array in `Lobby::frame` (keys `1` to
 `6`; a seventh game is opened by click or tap unless you add a key) and the
 hint `S::HintKeys` in `src/i18n.rs`.
-Update both, and the table in `README.md`. Add the game's two card lines in
-Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the card shows
-the English lines in both languages. Add its one line for the featured card
+Update both, and the table in `README.md`. Add the game's two controls
+lines in Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the
+desktop's featured card shows the English lines in both languages. Add its one line for the featured card
 (an `S::Line…` key in English and Vietnamese) to `i18n::game_line`, and
 return the day it joins from `added()` (`games::day(y, m, d)`) so the hub
 tags it New for two weeks; `contract.rs` fails without the line.
@@ -76,7 +76,7 @@ Defined in `src/games/mod.rs`.
 | --- | --- |
 | `id()` | Stable snake_case name. It is the best-score storage key and the `?game=` URL parameter, so never rename it after release. |
 | `title()`, `accent()` | Title case, ASCII (Oxanium draws ASCII; anything else falls back to Chakra Petch, see `docs/assets.md`). The accent colours the HUD and the bezel; the hub's cards stay calm. |
-| `controls_hint()`, `touch_hint()` | Two short lines each for the menu card. Keep them under about 28 characters or they are shrunk to fit. |
+| `controls_hint()` | Two short lines on the keyboard and mouse controls. The hub shows them, joined, only on a desktop's wide featured card; phones show the game's one line (`i18n::game_line`) and nothing about controls, so a touch game must make its controls plain on its own field. Keep each under about 28 characters. |
 | `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()` (default `tr(S::Fire)`; translated, like every word the game draws). |
 | `layout(portrait)` | Size of the field in the game's own units; called every frame before `update` and `draw`. The hub scales and centres it. Return a different size in portrait if the game should turn (see Link Tiles). |
 | `reset()` | Start a fresh run: status `Running`, score 0. Called every time the game is entered or restarted. |

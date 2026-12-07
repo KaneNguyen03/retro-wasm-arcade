@@ -90,10 +90,9 @@ pub trait ArcadeGame {
     fn id(&self) -> &'static str;
     fn title(&self) -> &'static str;
     fn accent(&self) -> Color;
-    /// Two short lines for the menu card: keyboard/mouse controls.
+    /// Two short lines on the keyboard and mouse controls, which the hub
+    /// shows on a desktop's wide featured card.
     fn controls_hint(&self) -> [&'static str; 2];
-    /// Two short lines for the menu card: touch controls.
-    fn touch_hint(&self) -> [&'static str; 2];
     fn touch_controls(&self) -> TouchControls;
     /// Caption of the on-screen action button, for games that use the pad,
     /// in the current language.

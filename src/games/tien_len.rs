@@ -1762,9 +1762,6 @@ impl ArcadeGame for TienLen {
         ["CLICK cards, then PLAY", "ARROWS+UP pick, DOWN pass"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["TAP cards, then PLAY", "Beat the table or PASS"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer

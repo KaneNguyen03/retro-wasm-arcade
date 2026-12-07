@@ -1643,9 +1643,6 @@ impl ArcadeGame for Poker {
             "Your two cards + five shared",
         ]
     }
-    fn touch_hint(&self) -> [&'static str; 2] {
-        self.controls_hint()
-    }
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
     }

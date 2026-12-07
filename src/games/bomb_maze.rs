@@ -523,9 +523,6 @@ impl ArcadeGame for BombMaze {
         ["WASD / ARROWS: move", "SPACE: bomb, blast 3 wisps"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["D-PAD: move", "BOMB button, blast 3 wisps"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pad

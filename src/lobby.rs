@@ -242,7 +242,7 @@ pub struct Lobby {
     /// Seconds since the section changed, and the one before.
     switch_age: f32,
     from: Section,
-    scroll: [Scroll; 4],
+    scroll: [Scroll; 3],
     /// The settings sheet: seconds since it opened, or since it started to
     /// close (negative), `None` when shut.
     sheet: Option<f32>,
@@ -268,7 +268,7 @@ impl Lobby {
             section: Section::Games,
             switch_age: 10.0,
             from: Section::Games,
-            scroll: [Scroll::default(); 4],
+            scroll: [Scroll::default(); 3],
             sheet: None,
             sheet_scroll: Scroll::default(),
             toast: None,
@@ -491,7 +491,7 @@ impl Lobby {
             }
             if on && shell.rail {
                 let bar_h = r.h * 0.5 * grow;
-                art::rrect(Rect::new(cx.inset.left, r.center().y - bar_h / 2.0, 3.0, bar_h), 1.5, p.accent);
+                art::rrect(Rect::new(nav.right() - 3.0, r.center().y - bar_h / 2.0, 3.0, bar_h), 1.5, p.accent);
             } else if on {
                 let bar_w = r.w * 0.5 * grow;
                 art::rrect(Rect::new(r.center().x - bar_w / 2.0, nav.y, bar_w, 3.0), 1.5, p.accent);
@@ -579,11 +579,14 @@ impl Lobby {
         if is_new(game.added(), today) {
             kit::tag(chip_r.right() + 6.0, chip_r.y, tr(S::New));
         }
+        if !cx.touch {
+            key_number(screen, fi + 1);
+        }
         ui::text_fit(game.title(), tx, title_y, title_size, room, p.text_hi);
         ui::text_fit(i18n::game_line(game.id()).map_or("", tr), tx, line_y, line_size, room, p.text_mid);
         if keys {
-            let hint = i18n::game_hint(game.id(), cx.touch, if cx.touch { game.touch_hint() } else { game.controls_hint() })[0];
-            ui::text_fit(hint, tx, line_y + 26.0, ty::LABEL, room, p.text_low);
+            let [keys, more] = i18n::game_hint(game.id(), game.controls_hint());
+            label(format_args!("{keys} · {more}"), |s| ui::text_fit(s, tx, line_y + 26.0, ty::LABEL, room, p.text_low));
         }
         let best = cx.best[fi].best();
         let (bx, best_room) = if side { (play.right() + 14.0, f.right() - play.right() - 30.0) } else { (tx, play.x - tx - 12.0) };
@@ -635,9 +638,7 @@ impl Lobby {
                 art::rect(screen.x, screen.y, screen.w, screen.h, alpha(p.bg, 0.3));
             }
             if !cx.touch {
-                let key = vec2(screen.right() - 15.0, screen.y + 15.0);
-                art::disc(key, 11.0, alpha(p.bg, 0.8));
-                label(format_args!("{}", i + 1), |s| text_center(s, key.x, key.y + 4.5, 13.0, p.text_mid));
+                key_number(screen, i + 1);
             }
             ui::text_fit(game.title(), r.x + 12.0, screen.bottom() + 26.0, ty::BODY, r.w - 24.0, p.text_hi);
             let row = screen.bottom() + 34.0;
@@ -1167,6 +1168,13 @@ pub fn draw_preview(game: &dyn ArcadeGame, ui: &View, screen: Rect, area: Rect, 
     game.preview(t, units * screen.w / screen.h);
     ui.apply();
     clip(Some(area));
+}
+
+fn key_number(screen: Rect, n: usize) {
+    let p = theme::CHROME;
+    let key = vec2(screen.right() - 15.0, screen.y + 15.0);
+    art::disc(key, 11.0, alpha(p.bg, 0.8));
+    label(format_args!("{n}"), |s| text_center(s, key.x, key.y + 4.5, 13.0, p.text_mid));
 }
 
 /// A small card of explanatory lines.

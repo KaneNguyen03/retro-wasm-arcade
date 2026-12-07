@@ -82,9 +82,8 @@ strings! {
     LineStarFlock => "Slide your glider, clear every flock", "Lướt tàu, hạ sạch từng đàn";
     LineBombMaze => "Bomb your way to all three wisps", "Đặt bom mở đường, diệt cả ba con ma";
     LineTienLen => "Play out all your cards first", "Đánh hết bài trước là thắng";
-    LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em với chip tập";
+    LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    HintTouch => "Tap a card to play", "Chạm vào thẻ để chơi";
     HintKeys => "Click a card or press 1-7", "Nhấn vào thẻ hoặc phím 1-7";
 
     // Ranking (no backend yet)
@@ -155,7 +154,6 @@ strings! {
     ClassicOnly => "With classic cards", "Khi dùng bài cổ điển";
 
     // Online: the server ledger, the live board, the account (src/online.rs)
-    OnlineCaption => "online", "trực tuyến";
     Live => "LIVE", "TRỰC TIẾP";
     Loading => "LOADING", "ĐANG TẢI";
     OfflineChip => "OFFLINE", "NGOẠI TUYẾN";
@@ -484,7 +482,7 @@ pub fn all_strings() -> impl Iterator<Item = &'static str> {
     TABLE.iter().flatten().copied().chain(
         ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"]
             .into_iter()
-            .flat_map(|id| [false, true].into_iter().filter_map(move |t| game_hint_vi(id, t)))
+            .filter_map(game_hint_vi)
             .flatten(),
     )
 }
@@ -499,23 +497,17 @@ pub fn tier_name(index: usize) -> &'static str {
     tr([S::TierSpark, S::TierPulse, S::TierNeon, S::TierNova, S::TierQuasar][index.min(4)])
 }
 
-/// The menu-card hint of a game in Vietnamese, by game id; `None` keeps the
+/// A game's controls hint in Vietnamese, by game id; `None` keeps the
 /// game's own English lines.
-fn game_hint_vi(id: &str, touch: bool) -> Option<[&'static str; 2]> {
-    Some(match (id, touch) {
-        ("hook_miner", false) => ["SPACE hoặc NHẤN: thả móc", "Đạt mục tiêu trước giờ"],
-        ("hook_miner", true) => ["CHẠM: thả móc", "Đạt mục tiêu trước giờ"],
-        ("tank_siege", false) => ["WASD / MŨI TÊN: lái", "SPACE: bắn, giữ lõi"],
-        ("tank_siege", true) => ["D-PAD: lái", "Nút BẮN: bắn, giữ lõi"],
-        ("link_tiles", false) => ["NHẤN hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
-        ("link_tiles", true) => ["CHẠM hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
-        ("star_flock", false) => ["A/D hoặc MŨI TÊN: lướt", "Tự bắn, nhặt pin năng lượng"],
-        ("star_flock", true) => ["KÉO: lướt tàu", "Tự bắn, nhặt pin năng lượng"],
-        ("bomb_maze", false) => ["WASD / MŨI TÊN: đi", "SPACE: đặt bom, diệt 3 ma"],
-        ("bomb_maze", true) => ["D-PAD: đi", "Nút BOM: diệt 3 ma"],
-        ("tien_len", false) => ["NHẤN chọn bài, rồi bấm Đánh", "MŨI TÊN+LÊN chọn, XUỐNG qua"],
-        ("tien_len", true) => ["CHẠM chọn bài, rồi bấm Đánh", "Chặn bài trên bàn hoặc Qua"],
-        ("poker", _) => ["Chạm nút để chơi Hold em", "Bài riêng và bài chung"],
+fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
+    Some(match id {
+        "hook_miner" => ["SPACE hoặc NHẤN: thả móc", "Đạt mục tiêu trước giờ"],
+        "tank_siege" => ["WASD / MŨI TÊN: lái", "SPACE: bắn, giữ lõi"],
+        "link_tiles" => ["NHẤN hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
+        "star_flock" => ["A/D hoặc MŨI TÊN: lướt", "Tự bắn, nhặt pin năng lượng"],
+        "bomb_maze" => ["WASD / MŨI TÊN: đi", "SPACE: đặt bom, diệt 3 ma"],
+        "tien_len" => ["NHẤN chọn bài, rồi bấm Đánh", "MŨI TÊN+LÊN chọn, XUỐNG qua"],
+        "poker" => ["NHẤN một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
         _ => return None,
     })
 }
@@ -534,10 +526,11 @@ pub fn game_line(id: &str) -> Option<S> {
     })
 }
 
-/// A game's two hint lines in the current language.
-pub fn game_hint(id: &str, touch: bool, own: [&'static str; 2]) -> [&'static str; 2] {
+/// A game's two controls lines (`ArcadeGame::controls_hint`) in the current
+/// language.
+pub fn game_hint(id: &str, own: [&'static str; 2]) -> [&'static str; 2] {
     match lang() {
-        Lang::Vi => game_hint_vi(id, touch).unwrap_or(own),
+        Lang::Vi => game_hint_vi(id).unwrap_or(own),
         Lang::En => own,
     }
 }
@@ -558,10 +551,8 @@ mod tests {
             }
         }
         for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"] {
-            for touch in [false, true] {
-                let lines = game_hint_vi(id, touch).expect("a Vietnamese hint for every game");
-                assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
-            }
+            let lines = game_hint_vi(id).expect("a Vietnamese hint for every game");
+            assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
         }
     }
 

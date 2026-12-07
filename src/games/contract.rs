@@ -51,7 +51,7 @@ fn every_game_describes_itself() {
         let id = game.id();
         assert!(!game.title().trim().is_empty(), "{id}: empty title");
         assert!(game.title().is_ascii(), "{id}: the built-in font only has ASCII");
-        for line in game.controls_hint().into_iter().chain(game.touch_hint()) {
+        for line in game.controls_hint() {
             assert!(!line.trim().is_empty() && line.is_ascii(), "{id}: hint lines must be non-empty ASCII");
         }
         assert!(!game.action_label().is_empty(), "{id}: empty action label");
