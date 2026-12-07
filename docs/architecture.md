@@ -369,8 +369,7 @@ Structure:
   (`/* closed */`). Its commit path awaits the lobby `report()` before the
   broadcast, so a failing report loses that broadcast, and a bot or a
   replay that throws inside an alarm is not caught (fixes proposed in
-  [#28](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/28); the lobby
-  side is [#29](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/29)).
+  [#28](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/28)).
 - **Large files.** `src/games/tien_len.rs`, `src/games/tien_len/online.rs`,
   `src/games/poker.rs`, `src/lobby.rs`, `crates/cards/src/tien_len.rs` and
   `server/src/tables/table.ts`.
