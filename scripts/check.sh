@@ -161,6 +161,14 @@ step_lint() {
 
   scripts/gen-proto.sh --check || { fail "a file generated from crates/proto is out of date (above)"; bad=1; }
 
+  local wasm want
+  for wasm in "server/test/trap.wasm 0061736d010000000109026000017f60017f000303020001071c020e746c5f6162695f76657273696f6e000007746c5f6672656500010a0a02040041070b0300000b" \
+    "server/test/abi6.wasm 0061736d010000000109026000017f60017f000303020001071c020e746c5f6162695f76657273696f6e000007746c5f6672656500010a0a02040041060b0300000b"; do
+    want="${wasm#* }"
+    wasm="${wasm%% *}"
+    [[ "$(od -An -v -tx1 "$wasm" | tr -d ' \n')" == "$want" ]] || { fail "$wasm is not the module its bytes in scripts/check.sh say (server/test/core.test.ts)"; bad=1; }
+  done
+
   # Every game file has its own tests and is in the list the hub reads.
   local id
   for file in src/games/*.rs; do

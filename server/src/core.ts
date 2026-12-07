@@ -61,8 +61,9 @@ export function core(): Exports {
   return instance;
 }
 
-/** Loads `m` in place of cards.wasm from the next call on (the trap test). */
+/** Loads `m` in place of cards.wasm from the next call on (tests only; the architecture check refuses it elsewhere). */
 export function useModule(m: WebAssembly.Module): void {
   module = m;
   instance = null;
+  generation += 1;
 }

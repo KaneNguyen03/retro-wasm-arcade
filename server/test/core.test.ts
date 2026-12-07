@@ -1,21 +1,26 @@
 import { afterAll, describe, expect, it } from "vitest";
 import cardsWasm from "../src/cards.wasm";
 import { ABI, core, coreGeneration, guarded, useModule } from "../src/core";
+import abi6Wasm from "./abi6.wasm";
 import trapWasm from "./trap.wasm";
 
 describe("the one wasm loader", () => {
   afterAll(() => useModule(cardsWasm));
 
-  it("tests with a module of two functions: the interface version, and a free that traps", () => {
-    expect(WebAssembly.Module.imports(trapWasm)).toEqual([]);
-    expect(WebAssembly.Module.exports(trapWasm)).toEqual([
-      { name: "tl_abi_version", kind: "function" },
-      { name: "tl_free", kind: "function" },
-    ]);
+  it("tests with modules of two functions: the interface version, and a free that traps", () => {
+    for (const m of [trapWasm, abi6Wasm]) {
+      expect(WebAssembly.Module.imports(m)).toEqual([]);
+      expect(WebAssembly.Module.exports(m)).toEqual([
+        { name: "tl_abi_version", kind: "function" },
+        { name: "tl_free", kind: "function" },
+      ]);
+    }
   });
 
   it("throws the module away after a trap and makes it afresh on the next call", () => {
+    const swapped = coreGeneration();
     useModule(trapWasm);
+    expect(coreGeneration()).toBe(swapped + 1);
     const before = coreGeneration();
     const first = core();
     expect(first.tl_abi_version()).toBe(ABI);
@@ -27,6 +32,12 @@ describe("the one wasm loader", () => {
     expect(() => guarded(() => { throw new Error("not a trap"); })).toThrow("not a trap");
     expect(core()).toBe(second);
     expect(coreGeneration()).toBe(before + 1);
+  });
+
+  it("refuses a module of another interface version, and keeps refusing", () => {
+    useModule(abi6Wasm);
+    expect(() => core()).toThrow(`cards.wasm speaks interface 6, this server ${ABI}`);
+    expect(() => core()).toThrow("interface 6");
   });
 
   it("loads the server's own module again after the test module", () => {

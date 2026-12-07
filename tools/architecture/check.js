@@ -363,6 +363,9 @@ function checkServer(root) {
     const out = [];
     edges.set(rel, out);
     const text = fs.readFileSync(file, "utf8");
+    if (rel !== WASM_IMPORTER && tokenize(text).some((t) => t.type === "name" && t.value === "useModule")) {
+      errors.push(`${shown}: names useModule, the loader's test seam; only server/test may swap the wasm module`);
+    }
     for (const b of rawPaths(src, file, text)) errors.push(`${shown}:${b.line}: the string "${b.spec}" leaves server/src or has an escape (a backstop for imports the scanner may have misread)`);
     for (const imp of imports(text)) {
       if (imp.spec === null) {

@@ -255,6 +255,8 @@ try {
   run("fail", "a top-level module imports a value from index.ts", ({ edit }) => edit("server/src/coins.ts", prepend('import { Env } from "./index";')));
   run("fail", "a second module loads the wasm", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "../cards.wasm";')));
   run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "../cards.wasm?module";')));
+  run("fail", "server code swaps the wasm module", ({ write }) => write("server/src/extra.ts", 'import { useModule } from "./core";\nexport const swap = useModule;\n'));
+  run("pass", "server code mentions useModule only in a string", ({ write }) => write("server/src/extra.ts", 'export const s = "useModule";\n'));
   run("fail", "the rules adapter loads the wasm again", ({ edit }) => edit("server/src/tables/rules.ts", prepend('import w from "../cards.wasm";')));
   run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { SEATS } from "./config";')));
   run("fail", "a leaf module imports the platform", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { DurableObject } from "cloudflare:workers";')));

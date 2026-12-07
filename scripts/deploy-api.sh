@@ -44,7 +44,8 @@ fi
 echo "deploy-api: applying D1 migrations"
 "${WRANGLER_CMD[@]}" d1 migrations apply DB --remote
 echo "deploy-api: publishing the Worker"
-out="$("${WRANGLER_CMD[@]}" deploy 2>&1)" || { echo "$out"; exit 1; }
-echo "$out"
-echo "deploy-api: $(grep -iE 'total upload|startup time' <<<"$out" | paste -sd ';' - || true)"
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs"' EXIT
+WRANGLER_LOG_PATH="$logs/wrangler.log" "${WRANGLER_CMD[@]}" deploy
+echo "deploy-api: $(grep -hiE 'total upload|startup time' "$logs/wrangler.log" 2>/dev/null | paste -sd ';' - | grep . || echo 'no upload size or startup time in the wrangler log')"
 echo "deploy-api: done"
