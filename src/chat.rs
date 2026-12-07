@@ -450,8 +450,8 @@ impl Chat {
 
     pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(ClientMsg) -> bool) -> bool {
         self.tick(dt);
+        self.press.guard((cx.size.x.to_bits() as u64) << 35 | (cx.size.y.to_bits() as u64) << 3 | (cx.portrait as u64) << 2 | (self.fun.on as u64) << 1 | self.host as u64);
         self.press.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
-        self.press.guard((cx.size.x.to_bits() as u64) << 34 | (cx.size.y.to_bits() as u64) << 2 | (cx.portrait as u64) << 1 | self.fun.on as u64);
         let now = self.clock;
         if self.mode == Mode::None {
             self.open = false;
@@ -1597,6 +1597,16 @@ mod tests {
         c.receive(STATE);
         c.update(0.0, &Input { pointer: t, ..Default::default() }, &cx, &mut |m| { sent.push(m.to_json()); true });
         assert!(sent.is_empty(), "a press on the toggle is dropped when what it would do changes: {sent:?}");
+        c.receive(&format!("{STATE}\nfun=on"));
+        click(&mut c, 0.1, t, &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert_eq!(sent, [r#"{"t":"funcfg","on":false}"#], "a tap right after the change goes through");
+        let mut g = Chat::default();
+        g.receive(&format!("{}\nfun=on", STATE.replace("host=true", "host=false")));
+        g.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        g.update(3.0, &tap(t), &cx, &mut |_| true);
+        g.receive(&format!("{STATE}\nfun=on"));
+        g.update(0.0, &Input { pointer: t, ..Default::default() }, &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert_eq!(sent.len(), 1, "a guest who becomes host mid-press does not switch stickers: {sent:?}");
     }
 
     #[test]
