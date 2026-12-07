@@ -787,13 +787,13 @@ export class CardTable extends DurableObject<Env> {
   // --- WebSocket events (hibernation API) ---------------------------------
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    return this.exclusive(async () => {
-      try {
+    return this.exclusive(
+      async () => {
         await this.message(ws, raw);
-      } finally {
         this.overrun(ws);
-      }
-    }, () => undefined);
+      },
+      () => this.overrun(ws),
+    );
   }
 
   private overrun(ws: WebSocket): void {
