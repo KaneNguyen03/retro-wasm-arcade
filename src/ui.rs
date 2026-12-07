@@ -198,13 +198,13 @@ impl Scroll {
                 self.vel = 0.0;
             }
             // Spring back from past either end.
-            let target = self.offset.clamp(0.0, self.max);
+            let target = clampf(self.offset, 0.0, self.max);
             self.offset += (target - self.offset) * (14.0 * dt).min(1.0);
             if (self.offset - target).abs() < 0.5 {
                 self.offset = target;
             }
         }
-        self.offset = self.offset.clamp(-80.0, self.max + 80.0);
+        self.offset = clampf(self.offset, -80.0, self.max + 80.0);
     }
 
     pub fn reset(&mut self) {
@@ -218,7 +218,7 @@ impl Scroll {
         }
         let k = area.h / (area.h + self.max);
         let bar = (area.h * k).max(36.0);
-        let y = area.y + (area.h - bar) * (self.offset / self.max).clamp(0.0, 1.0);
+        let y = area.y + (area.h - bar) * clampf(self.offset / self.max, 0.0, 1.0);
         art::rrect(Rect::new(area.right() - 5.0, y, 3.0, bar), 1.5, alpha(pal::WHITE, 0.22));
     }
 }
@@ -230,7 +230,7 @@ impl Scroll {
 /// The lobby's background: one deep indigo, a soft light behind the header.
 pub fn backdrop(w: f32, h: f32) {
     art::rect(0.0, 0.0, w, h, theme::BG);
-    art::glow(vec2(w / 2.0, 0.0), (w * 0.8).clamp(320.0, 720.0), theme::HEADER_GLOW);
+    art::glow(vec2(w / 2.0, 0.0), clampf(w * 0.8, 320.0, 720.0), theme::HEADER_GLOW);
 }
 
 // ---------------------------------------------------------------------------
@@ -606,7 +606,7 @@ pub fn veil(r: Rect, k: f32, color: Color) {
 
 /// Eased opening of a sheet or card over `secs`.
 pub fn opening(age: f32, secs: f32) -> f32 {
-    ease_out((age / secs).clamp(0.0, 1.0))
+    ease_out(clampf(age / secs, 0.0, 1.0))
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use crate::art;
-use crate::common::{alpha, clean_nickname, in_face_of, pal, text_ready, text_scaled, text_width, EXTRA_CHARS};
+use crate::common::{alpha, clampf, clean_nickname, in_face_of, pal, text_ready, text_scaled, text_width, EXTRA_CHARS};
 use crate::emoji;
 use crate::games::Input;
 use crate::i18n::{tr, S};
@@ -225,7 +225,7 @@ pub struct Chat {
 pub fn note_rect(cx: &Ctx, w: f32, h: f32) -> Rect {
     let b = cx.fun_button;
     let y = if b.y >= h + 12.0 { b.y - h - 4.0 } else { b.bottom() + 4.0 };
-    Rect::new((b.center().x - w / 2.0).clamp(8.0, (cx.size.x - w - 8.0).max(8.0)), y, w, h)
+    Rect::new(clampf(b.center().x - w / 2.0, 8.0, (cx.size.x - w - 8.0).max(8.0)), y, w, h)
 }
 
 fn drawable(s: &str) -> String {
@@ -649,7 +649,7 @@ impl Chat {
         if self.mode == Mode::On {
             for (seat, words, age) in &self.bubbles {
                 if let Some(spot) = cx.seats.iter().find(|s| s.seat == *seat && Some(s.seat) != self.you) {
-                    let a = (1.0 - (age - (BUBBLE - 0.5)).max(0.0) / 0.5).clamp(0.0, 1.0) * (age / 0.15).min(1.0);
+                    let a = clampf(1.0 - (age - (BUBBLE - 0.5)).max(0.0) / 0.5, 0.0, 1.0) * (age / 0.15).min(1.0);
                     bubble(&room, spot, &cx.seats, words, cx.portrait, text, a);
                 }
             }
@@ -1162,7 +1162,7 @@ enum Side {
 }
 
 fn side_y(spot: &Spot, h: f32, size: Vec2) -> f32 {
-    (spot.at.y - h / 2.0).min(spot.plate.map_or(f32::MAX, |p| p.y - 4.0 - h)).clamp(6.0, (size.y - h - 6.0).max(6.0))
+    clampf((spot.at.y - h / 2.0).min(spot.plate.map_or(f32::MAX, |p| p.y - 4.0 - h)), 6.0, (size.y - h - 6.0).max(6.0))
 }
 
 fn bubble_y(spot: &Spot, side: Side, h: f32, size: Vec2) -> f32 {
@@ -1212,7 +1212,7 @@ fn bubble_fit(room: &fun::Room, spot: &Spot, seats: &[Spot], portrait: bool, siz
     let (y, high) = (|s| (s, bubble_y(spot, s, h, room.size)), spot.at.y - h);
     let others: Vec<Rect> = seats.iter().filter(|s| s.seat != spot.seat).filter_map(|s| s.plate).collect();
     let under = bubble_y(spot, Side::Under, h, room.size);
-    let wx = (spot.at.x - min / 2.0).clamp(6.0, room.size.x - 6.0 - min);
+    let wx = clampf(spot.at.x - min / 2.0, 6.0, room.size.x - 6.0 - min);
     let deep = room.avoid.iter().filter(|a| !others.contains(a) && Some(**a) != spot.plate && a.x < wx + min && a.right() > wx && a.y < under + h && a.bottom() > under - 9.0).fold(under, |y, a| y.max(a.bottom() + 13.0));
     let rows = [y(first[0]), y(first[1]), y(Side::Right), y(Side::Left), (Side::Right, high), (Side::Left, high), (Side::Under, deep)];
     let frames_in = |room: &fun::Room| -> Vec<(Rect, Side)> { rows.into_iter().map(|row| (bubble_frame(room, spot, &walls, row, h, min), row.0)).filter(|f| f.0.y >= 6.0).collect() };
@@ -1225,7 +1225,7 @@ fn bubble_fit(room: &fun::Room, spot: &Spot, seats: &[Spot], portrait: bool, siz
     let loose = fun::Room { avoid: room.avoid.iter().filter(|a| !others.contains(a)).copied().collect(), ..*room };
     let (frame, side) = frames_in(&loose).into_iter().find(|f| f.0.w >= floor).unwrap_or(widest);
     let mid = frame.center().x - floor / 2.0;
-    let left = (spot.at.x - floor / 2.0).clamp(frame.x.min(mid), (frame.right() - floor).max(mid)).clamp(6.0, room.size.x - 6.0 - floor);
+    let left = clampf(clampf(spot.at.x - floor / 2.0, frame.x.min(mid), (frame.right() - floor).max(mid)), 6.0, room.size.x - 6.0 - floor);
     (Rect::new(left, frame.y, floor, h), side, false)
 }
 
@@ -1237,7 +1237,7 @@ fn bubble_rect(spot: &Spot, (frame, side, _): Fit, w: f32, h: f32) -> (Rect, Sid
     let x = match side {
         Side::Right => frame.x,
         Side::Left => frame.right() - w,
-        _ => (spot.at.x - w / 2.0).clamp(frame.x, (frame.right() - w).max(frame.x)),
+        _ => clampf(spot.at.x - w / 2.0, frame.x, (frame.right() - w).max(frame.x)),
     };
     (Rect::new(x, if side == Side::Under { frame.y } else { frame.bottom() - h }, w, h), side)
 }
@@ -1273,8 +1273,8 @@ fn bubble(room: &fun::Room, spot: &Spot, seats: &[Spot], words: &str, portrait: 
     let (r, side) = bubble_rect(spot, fit, w, h);
     art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h), 12.0, alpha(pal::INK, 0.5 * a));
     art::rrect(r, 12.0, alpha(pal::WHITE, 0.96 * a));
-    let tip_x = at.x.clamp(r.x + 14.0, r.right() - 14.0);
-    let mid = at.y.clamp(r.y + 10.0, r.bottom() - 10.0);
+    let tip_x = clampf(at.x, r.x + 14.0, r.right() - 14.0);
+    let mid = clampf(at.y, r.y + 10.0, r.bottom() - 10.0);
     let (base, point) = match side {
         Side::Over => (vec2(tip_x - 6.0, r.bottom() - 2.0), vec2(tip_x, r.bottom() + 9.0)),
         Side::Under => (vec2(tip_x - 6.0, r.y + 2.0), vec2(tip_x, r.y - 9.0)),

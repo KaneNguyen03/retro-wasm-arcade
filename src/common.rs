@@ -174,6 +174,20 @@ pub fn drawable(c: char) -> bool {
     (' '..='~').contains(&c) || EXTRA_CHARS.contains(c)
 }
 
+/// `x.clamp(lo, hi)` for `f32`: the same result, and the same panic when
+/// `lo > hi` or a bound is NaN, but with a message that does not print the
+/// bounds (std's links core's float printing into the wasm).
+pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 {
+    assert!(lo <= hi, "min > max, or either was NaN");
+    if x < lo {
+        lo
+    } else if x > hi {
+        hi
+    } else {
+        x
+    }
+}
+
 /// `s` in capitals, as `str::to_uppercase` writes them, for every
 /// character the fonts draw (`drawable`); any other character stays as it
 /// is. It spares the wasm std's Unicode case table.
@@ -932,6 +946,31 @@ impl HighScore {
 mod tests {
     use super::*;
     use proto::NICKNAME_MAX;
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "compares clampf with std's clamp")]
+    fn clampf_gives_what_std_s_clamp_gives() {
+        let xs = [f32::NEG_INFINITY, f32::MIN, -2.5, -1.0, -0.0, 0.0, f32::MIN_POSITIVE, 0.3, 1.0, 1.5, f32::MAX, f32::INFINITY, f32::NAN];
+        let bounds = [(0.0, 1.0), (-1.0, -1.0), (-0.0, 0.0), (0.0, -0.0), (f32::NEG_INFINITY, f32::INFINITY), (-3.0, 2.0), (1.5, 1.5)];
+        for x in xs {
+            for (lo, hi) in bounds {
+                let (ours, std) = (clampf(x, lo, hi), x.clamp(lo, hi));
+                assert!(ours.to_bits() == std.to_bits() || (ours.is_nan() && std.is_nan()), "{x} in {lo}..{hi}: {ours} vs {std}");
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "min > max, or either was NaN")]
+    fn clampf_panics_like_std_when_the_bounds_cross() {
+        clampf(0.5, 1.0, 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "min > max, or either was NaN")]
+    fn clampf_panics_like_std_on_a_nan_bound() {
+        clampf(0.5, 0.0, f32::NAN);
+    }
 
     #[test]
     fn upper_writes_what_to_uppercase_writes_for_every_drawable_character() {
