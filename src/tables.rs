@@ -228,6 +228,10 @@ fn settle((owner, asking): (u32, Option<(u32, u32)>), prompts: u32) -> (u32, Opt
     }
 }
 
+fn ask(state: (u32, Option<(u32, u32)>), by: u32, prompts: u32) -> (u32, Option<(u32, u32)>) {
+    (settle(state, prompts).0, Some((by, prompts)))
+}
+
 impl Conn for JsConn {
     fn available(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
@@ -310,7 +314,7 @@ impl Conn for JsConn {
 
     fn enter_code(&mut self, poker: bool) {
         let before = self.prompt();
-        OWNER.with(|o| o.set((o.get().0, Some((self.0, before)))));
+        OWNER.with(|o| o.set(ask(o.get(), self.0, before)));
         // Bit 1 of the number asks for a Poker room (bit 0 is the language).
         #[cfg(target_arch = "wasm32")]
         // SAFETY: a number only.
@@ -749,6 +753,10 @@ mod tests {
         assert_eq!(settle((1, Some((2, 4))), 8), (1, None), "cancelled");
         assert_eq!(settle((1, Some((2, 4))), 10), (1, None), "not a room code");
         assert_eq!(settle((1, None), 9), (1, None), "nobody asked");
+        let poker_joined = ask((0, Some((1, 0))), 2, 5);
+        assert_eq!(poker_joined, (1, Some((2, 5))), "a prompt opened over one nobody settled: the earlier one's join counts first");
+        assert_eq!(settle(poker_joined, 8), (1, None), "the second prompt cancelled: still the first's");
+        assert_eq!(settle(ask((3, Some((1, 4))), 2, 8), 13), (2, None), "the first cancelled, the second joined");
     }
 
     #[test]

@@ -878,16 +878,17 @@ async function runTable(browser, site, api, opts) {
         await b.d.press("pause", 2);
         check("⋯ in the app bar opens the table's sheet", (await b.d.state()).paused, "not paused");
         await b.d.frames(10);
-        const from = (probeOf(await b.d.state()) || sb).ply;
+        const base = probeOf(await b.d.state());
+        const from = base && base.screen === "playing" ? base.ply : null;
         await shot(b, "more-sheet", "the ⋯ sheet over a live table on the phone: it says the table plays on");
         let seen = null;
-        for (const end = Date.now() + 45000; Date.now() < end && !seen; ) {
+        for (const end = Date.now() + 45000; from !== null && Date.now() < end && !seen; ) {
           const q = probeOf(await b.d.state());
           if (q && (q.ply > from || q.screen !== "playing")) seen = q;
           else if (!(await tableMove(a.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
         }
         const paused = (await b.d.state()).paused;
-        check("the phone keeps reading its table while the ⋯ sheet is up", Boolean(seen) && paused, JSON.stringify({ from, now: seen && seen.ply, paused }));
+        check("the phone keeps reading its table while the ⋯ sheet is up: a move or the hand's end comes in", from !== null && Boolean(seen) && paused, JSON.stringify({ base: base && base.screen, from, now: seen && [seen.screen, seen.ply], paused }));
         await b.d.press("pause", 2);
         check("a tap off the sheet closes it", !(await b.d.state()).paused, "still paused");
       }

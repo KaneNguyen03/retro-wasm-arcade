@@ -231,28 +231,22 @@ pub fn chip(right: f32, cy: f32, text: &str, ink: Color) -> Rect {
 
 /// A bottom sheet over the whole window: at most 480 wide and, while its
 /// rows can stay 44 tall, 85% of the window high; a `head` over rows of 44
-/// to 56, the whole width. `panel` and the rows are where they come to
-/// rest: presses bind there while the sheet is still rising (`shown`).
+/// to 56, the whole width. It does not move as it opens (only its scrim
+/// fades in), so a row is always where it is drawn.
 pub struct Sheet {
     pub panel: Rect,
     head: f32,
     row_h: f32,
-    lift: f32,
 }
 
 impl Sheet {
     /// A sheet of `rows` rows under `head` for a `w` x `h` window whose
-    /// bottom `bottom` is the safe area's, `rise` of the way in (0 to 1).
-    pub fn new(w: f32, h: f32, bottom: f32, head: f32, rows: usize, rise: f32) -> Sheet {
+    /// bottom `bottom` is the safe area's.
+    pub fn new(w: f32, h: f32, bottom: f32, head: f32, rows: usize) -> Sheet {
         let row_h = ((h * 0.85 - bottom - head - 8.0) / rows.max(1) as f32).clamp(44.0, 56.0);
         let ph = head + rows as f32 * row_h + 8.0 + bottom;
         let pw = w.min(480.0);
-        Sheet { panel: Rect::new((w - pw) / 2.0, h - ph, pw, ph), head, row_h, lift: (1.0 - rise) * 32.0 }
-    }
-
-    /// Where `r` (the panel, a row) is drawn now.
-    pub fn shown(&self, r: Rect) -> Rect {
-        Rect::new(r.x, r.y + self.lift, r.w, r.h)
+        Sheet { panel: Rect::new((w - pw) / 2.0, h - ph, pw, ph), head, row_h }
     }
 
     /// Row `i`.
@@ -260,11 +254,12 @@ impl Sheet {
         Rect::new(self.panel.x, self.panel.y + self.head + i as f32 * self.row_h, self.panel.w, self.row_h)
     }
 
-    /// The scrim over the `w` x `h` window, then the sheet.
+    /// The scrim over the `w` x `h` window, `rise` of the way in (0 to 1),
+    /// then the sheet.
     pub fn draw(&self, w: f32, h: f32, rise: f32) {
         let p = crate::cards_art::pal();
         art::rect(0.0, 0.0, w, h, Color { a: p.scrim.a * rise, ..p.scrim });
-        let r = self.shown(self.panel);
+        let r = self.panel;
         for (dy, grow, a) in [(-2.0, 4.0, 0.18), (-6.0, 10.0, 0.08)] {
             art::rrect(Rect::new(r.x - grow, r.y + dy - grow, r.w + 2.0 * grow, r.h + 24.0 + grow), 24.0 + grow, Color { a: a * rise, ..BLACK });
         }
@@ -327,7 +322,7 @@ mod tests {
         for (w, h) in [(320.0, 568.0), (360.0, 640.0), (390.0, 844.0), (412.0, 915.0), (844.0, 390.0), (740.0, 300.0), (1100.0, 700.0), (1440.0, 900.0)] {
             for bottom in [0.0, 21.0, 34.0] {
                 for (head, rows) in [(36.0, 4), (0.0, 4), (84.0, 1)] {
-                    let s = Sheet::new(w, h, bottom, head, rows, 1.0);
+                    let s = Sheet::new(w, h, bottom, head, rows);
                     let p = s.panel;
                     assert!(p.x >= 0.0 && p.right() <= w + 0.01 && p.w <= 480.0 && p.w >= w.min(480.0) - 0.01, "{w}x{h}: {p:?}");
                     assert!((p.bottom() - h).abs() < 0.01 && p.y >= h * 0.15 - 0.01, "{w}x{h}: {p:?} is not a bottom sheet in reach");
@@ -339,10 +334,6 @@ mod tests {
                     }
                 }
             }
-            let (shut, open) = (Sheet::new(w, h, 0.0, 36.0, 4, 0.0), Sheet::new(w, h, 0.0, 36.0, 4, 1.0));
-            assert_eq!((shut.panel, shut.row(3)), (open.panel, open.row(3)), "{w}x{h}: a press binds to where its row comes to rest");
-            assert!((shut.shown(shut.row(3)).y - open.row(3).y - 32.0).abs() < 0.01, "{w}x{h}: it is drawn 32 lower as it starts to rise");
-            assert_eq!(open.shown(open.row(3)), open.row(3));
         }
     }
 
