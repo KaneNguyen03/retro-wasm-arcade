@@ -7,14 +7,14 @@ const { execFileSync } = require("child_process");
 const CRATES = {
   "retro-wasm-arcade": { workspace: ["cards", "proto"] },
   cards: { workspace: [], external: false },
-  "cards-wasm": { workspace: ["cards"], external: false },
+  "cards-wasm": { workspace: ["cards", "proto"], external: false },
   proto: { workspace: [], external: false },
 };
 
 const SERVER = "server/src";
 const GENERATED = "gen/proto.ts";
 const SERVER_LEAVES = [GENERATED, "tables/config.ts", "tables/settle.ts"];
-const WASM_IMPORTER = "tables/rules.ts";
+const WASM_IMPORTER = "core.ts";
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
 const PURE_CRATES = { cards: "crates/cards/src", proto: "crates/proto/src" };
 const SOURCE = /\.[cm]?[jt]sx?$/;
@@ -392,7 +392,7 @@ function checkServer(root) {
         continue;
       }
       if (r.wasm && rel !== WASM_IMPORTER) {
-        errors.push(`${at}: only ${SERVER}/${WASM_IMPORTER} loads the rules wasm`);
+        errors.push(`${at}: only ${SERVER}/${WASM_IMPORTER} loads the wasm`);
       }
       if (r.rel === "index.ts" && !imp.typeOnly) {
         errors.push(`${at}: only types may be imported from index.ts (use import type), so the router has no runtime cycle`);

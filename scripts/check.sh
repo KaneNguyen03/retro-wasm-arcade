@@ -130,6 +130,9 @@ SKIPPED=78
 WASM=dist/retro-wasm-arcade.wasm
 export WASM_GZIP_BUDGET_BYTES=420000
 export WASM_BUDGET_BYTES=1000000
+# The server's own wasm counts toward the Worker's size and startup limits
+# (https://developers.cloudflare.com/workers/platform/limits/).
+export SERVER_WASM_BUDGET_BYTES=262144
 
 say() { printf '%s\n' "$*"; }
 fail() { say "  x $*"; }
@@ -213,6 +216,13 @@ step_server() {
   fi
   # The card rules as WebAssembly, which the tables' Durable Object loads.
   scripts/build-rules-wasm.sh || { fail "server: building the rules wasm"; return 1; }
+  local size
+  size="$(wc -c <server/src/cards.wasm | tr -d ' ')"
+  if [[ $size -gt $SERVER_WASM_BUDGET_BYTES ]]; then
+    fail "server/src/cards.wasm is $size bytes, over the ceiling of $SERVER_WASM_BUDGET_BYTES (SERVER_WASM_BUDGET_BYTES in scripts/check.sh)"
+    return 1
+  fi
+  say "server wasm size: $size bytes, ceiling $SERVER_WASM_BUDGET_BYTES"
   (cd server && npx tsc --noEmit) || { fail "server: TypeScript check"; return 1; }
   (cd server && WIRE= npx vitest run) || { fail "server: tests"; return 1; }
   scripts/wire-fixtures.sh --check || { fail "server: the wire goldens (above; docs/backend.md, \"Wire fixtures\")"; return 1; }

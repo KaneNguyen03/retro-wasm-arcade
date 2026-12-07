@@ -68,7 +68,7 @@ try {
   run("fail", "proto gains a third-party crate", ({ meta }) => addDep(meta, "proto", "serde", { optional: true }));
   run("fail", "proto depends on a workspace crate", ({ meta }) => addDep(meta, "proto", "cards"));
   run("fail", "cards depends on proto", ({ meta }) => addDep(meta, "cards", "proto"));
-  run("fail", "cards-wasm depends on proto", ({ meta }) => addDep(meta, "cards-wasm", "proto"));
+  run("pass", "cards-wasm depends on proto", ({ meta }) => addDep(meta, "cards-wasm", "proto"));
   run("fail", "the proto library root moves", ({ meta }) => {
     const lib = member(meta, "proto").targets.find((t) => t.kind.includes("lib"));
     lib.src_path = lib.src_path.replace("src/lib.rs", "src/other.rs");
@@ -253,8 +253,9 @@ try {
   run("fail", "tables/ imports a value from index.ts", ({ edit }) => edit("server/src/tables/lobby.ts", (t) => t.replace('import type { Env } from "../index";', 'import { Env } from "../index";')));
   run("fail", "a value import of index.ts through \"../\"", ({ edit }) => edit("server/src/tables/lobby.ts", (t) => t.replace('import type { Env } from "../index";', 'import { Env } from "../";')));
   run("fail", "a top-level module imports a value from index.ts", ({ edit }) => edit("server/src/coins.ts", prepend('import { Env } from "./index";')));
-  run("fail", "a second module loads the rules wasm", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "./cards.wasm";')));
-  run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "./cards.wasm?module";')));
+  run("fail", "a second module loads the wasm", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "../cards.wasm";')));
+  run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "../cards.wasm?module";')));
+  run("fail", "the rules adapter loads the wasm again", ({ edit }) => edit("server/src/tables/rules.ts", prepend('import w from "../cards.wasm";')));
   run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { SEATS } from "./config";')));
   run("fail", "a leaf module imports the platform", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { DurableObject } from "cloudflare:workers";')));
   run("pass", "a leaf module imports the generated constants", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { REACTIONS } from "../gen/proto";')));

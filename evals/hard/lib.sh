@@ -3,7 +3,7 @@
 HARD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CASES_DIR="$HARD_DIR/cases"
 # Scratch trees and caches. NOT under /tmp: the server's tests (vitest in
-# workerd) cannot load src/tables/cards.wasm from a checkout under /tmp on
+# workerd) cannot load src/cards.wasm from a checkout under /tmp on
 # this machine ("No such module tmp/.../cards.wasm"); under $HOME they run.
 HARD_SCRATCH="${HARD_SCRATCH:-$HOME/.cache/arcade-hard-eval}"
 # One build cache for every case, so the dependencies are compiled once.
@@ -168,7 +168,7 @@ run_vitest() {
   case "$work" in /tmp/*) echo "the server's tests cannot run from a tree under /tmp on this machine: $work" > "$log"; return 3 ;; esac
   ensure_node_modules || { echo "npm ci failed" > "$log"; return 3; }
   ( cd "$work" && with_timeout "$GRADE_TIMEOUT" cargo build --quiet --locked -p cards-wasm --target wasm32-unknown-unknown --profile rules ) > "$log" 2>&1 || return 3
-  cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/rules/cards_wasm.wasm" "$work/server/src/tables/cards.wasm" || return 3
+  cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/rules/cards_wasm.wasm" "$work/server/src/cards.wasm" || return 3
   rm -rf "$work/server/node_modules" "$work/server/.wrangler"
   cp -al "$HARD_NODE_MODULES" "$work/server/node_modules" 2>/dev/null || cp -a "$HARD_NODE_MODULES" "$work/server/node_modules" || return 3
   rm -rf "$work/server/node_modules/.vite" "$work/server/node_modules/.vite-temp"

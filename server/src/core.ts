@@ -1,0 +1,68 @@
+import cardsWasm from "./cards.wasm";
+
+/** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
+export const ABI = 7;
+
+/** What the server's one WebAssembly module (crates/cards-wasm) exports. */
+export interface Exports {
+  memory: WebAssembly.Memory;
+  tl_abi_version(): number;
+  tl_out_ptr(): number;
+  tl_new(seedHi: number, seedLo: number, starter: number, seated: number, rules: number): number;
+  tl_free(h: number): void;
+  tl_check(h: number, seat: number, cards: number): number;
+  tl_apply(h: number, seat: number, cards: number): number;
+  tl_bot(h: number, level: number, seedHi: number, seedLo: number): number;
+  tl_auto(h: number): number;
+  tl_auto_pass(h: number): number;
+  tl_view(h: number): number;
+  tl_legal(h: number, seat: number): number;
+  tl_seat_view(h: number, seat: number): number;
+  pk_new(hi: number, lo: number, seats: number, button: number, blind: number, a: number, b: number, c: number, d: number, e: number, f: number): number;
+  pk_free(h: number): void;
+  pk_check(h: number, seat: number, move: number): number;
+  pk_apply(h: number, seat: number, move: number): number;
+  pk_bot(h: number, level: number, hi: number, lo: number): number;
+  pk_view(h: number, seat: number): number;
+}
+
+let module: WebAssembly.Module = cardsWasm;
+let instance: Exports | null = null;
+let generation = 0;
+
+/** Throws the module away after a trap (a panic in the rules), so one bad hand cannot break every table in this isolate. */
+export function guarded<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof WebAssembly.RuntimeError) {
+      instance = null;
+      generation += 1;
+    }
+    throw e;
+  }
+}
+
+/** Goes up each time the module is made afresh: hands from an older instance are gone. */
+export function coreGeneration(): number {
+  return generation;
+}
+
+/** The module's exports, made on first use and again after a trap. */
+export function core(): Exports {
+  if (!instance) {
+    const inst = new WebAssembly.Instance(module, {});
+    const ex = inst.exports as unknown as Exports;
+    if (ex.tl_abi_version() !== ABI) {
+      throw new Error(`cards.wasm speaks interface ${ex.tl_abi_version()}, this server ${ABI}`);
+    }
+    instance = ex;
+  }
+  return instance;
+}
+
+/** Loads `m` in place of cards.wasm from the next call on (the trap test). */
+export function useModule(m: WebAssembly.Module): void {
+  module = m;
+  instance = null;
+}

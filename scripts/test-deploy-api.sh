@@ -16,7 +16,7 @@ cat >"$work/wrangler" <<'FAKE'
 echo "$*" >>"$FAKE_CALLS"
 case "$1 $2" in
   "d1 migrations") [[ "$FAKE_MIGRATE" == ok ]] || { echo "migration failed" >&2; exit 1; } ;;
-  "deploy ") echo "Deployed" ;;
+  "deploy ") printf "Total Upload: 300.00 KiB / gzip: 100.00 KiB\nWorker Startup Time: 12 ms\nDeployed\n" ;;
   *) echo "fake wrangler: unexpected command: $*" >&2; exit 64 ;;
 esac
 FAKE
@@ -40,10 +40,15 @@ run() { # run <name> <database id> <migrate> <expected exit> <expected calls, jo
 
 run "placeholder database id" "00000000-0000-0000-0000-000000000000" ok 1 ""
 run "real id: migrations, then the Worker" "3f1c2d4e-1111-2222-3333-444455556666" ok 0 "d1 migrations apply DB --remote|deploy"
+if ! grep -qx "deploy-api: Total Upload: 300.00 KiB / gzip: 100.00 KiB;Worker Startup Time: 12 ms" "$work/out"; then
+  echo "FAIL the Worker's upload size and startup time are not reported"
+  sed 's/^/    /' "$work/out"
+  failures=$((failures + 1))
+fi
 run "a failed migration stops the deploy" "3f1c2d4e-1111-2222-3333-444455556666" fail 1 "d1 migrations apply DB --remote"
 
 if [[ $failures -gt 0 ]]; then
   echo "test-deploy-api: $failures case(s) failed"
   exit 1
 fi
-echo "test-deploy-api: 3 cases passed (fake wrangler, nothing deployed)"
+echo "test-deploy-api: 4 cases passed (fake wrangler, nothing deployed)"

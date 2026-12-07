@@ -346,7 +346,7 @@ Jenkinsfile              CI: lint, security, test, server tests, build, browser 
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker)
 scripts/deploy-api-poc.sh  deploy the online tables' PoC server (--env poc; docs/online-tables.md)
-scripts/build-rules-wasm.sh  build the card rules to server/src/tables/cards.wasm for the online tables
+scripts/build-rules-wasm.sh  build the card rules to server/src/cards.wasm for the online tables
 scripts/test-deploy-api.sh  tests deploy-api.sh against a fake wrangler
 scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
