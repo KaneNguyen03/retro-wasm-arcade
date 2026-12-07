@@ -22,9 +22,9 @@
 //            Link Tiles board; "" otherwise
 //   targets  { name: { x, y, w, h } } in CSS pixels, only for what can be
 //            pressed this frame. Lobby: "tab_games", "tab_ranking",
-//            "tab_profile", "settings", "points", "me"; on Games "featured"
-//            (its Play button), a game id per card in view (the featured
-//            game's is the featured card); on Profile
+//            "tab_profile", "settings", "points", "me"; on Games
+//            "featured_card" (the featured game), "featured" (its Play
+//            button) and a game id per grid card in view; on Profile
 //            "nickname"; with the settings sheet open "sound", "music",
 //            "glow", "motion", "lang_en", "lang_vi", "settings_close". In a
 //            game "field", "menu", "restart", "pause" (not while the results

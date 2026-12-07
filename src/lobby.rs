@@ -595,7 +595,7 @@ impl Lobby {
             harness::target("featured", play, cx.ui.scale);
         }
         if let Some(v) = shown(f) {
-            harness::target(game.id(), v, cx.ui.scale);
+            harness::target("featured_card", v, cx.ui.scale);
         }
         if taps.tapped(f) {
             chosen = Some(fi);

@@ -47,11 +47,12 @@ not targets). Pictures: one per game.
 
 **Lobby (`menu`).** The page loads the wasm with HTTP 200 and
 `application/wasm`; the lobby is up on Games with the three tabs (no
-Shop), the gear and the featured card, whose Play button lies on the
-featured game's own card (the grid does not repeat it); the check then
+Shop), the gear and the featured card (`featured_card`, the first game in
+test runs) with its Play button (`featured`) on it; the check then
 scrolls through (wheel on the desktop, a finger drag on touch screens)
 until every game card has been wholly in view, never overlapping, each
-drawn (not blank). Pictures: the top (`menu`) and the end
+drawn (not blank), and fails if the featured game's own id, which only a
+grid card reports, ever shows: the grid does not repeat it. Pictures: the top (`menu`) and the end
 (`menu-scrolled`).
 
 **Sections.** `ranking` and `profile` are opened with their tab and
