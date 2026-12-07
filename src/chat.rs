@@ -198,7 +198,6 @@ pub struct Chat {
     pub menu: Option<u8>,
     /// Stickers and throwables (src/fun.rs).
     pub fun: Fun,
-    react_cooldown: f32,
     clock: f32,
     chat_times: Vec<f32>,
     fun_times: Vec<f32>,
@@ -206,6 +205,14 @@ pub struct Chat {
     cooldown: f32,
     queued: Option<String>,
     note: Option<(S, f32)>,
+}
+
+/// Where a note of `w` by `h` goes while the panel is shut: by the fun
+/// button, above it when there is room, else below it, inside the field.
+pub fn note_rect(cx: &Ctx, w: f32, h: f32) -> Rect {
+    let b = cx.fun_button;
+    let y = if b.y >= h + 12.0 { b.y - h - 4.0 } else { b.bottom() + 4.0 };
+    Rect::new((b.center().x - w / 2.0).clamp(8.0, (cx.size.x - w - 8.0).max(8.0)), y, w, h)
 }
 
 fn drawable(s: &str) -> String {
@@ -268,6 +275,9 @@ impl Chat {
     /// game skips it); a state is read for the chat's part and left to the game.
     pub fn receive(&mut self, text: &str) -> bool {
         let f = Fields::parse(text);
+        if f.str("t") == Some("refused") && f.str("reason") == Some("too_fast") {
+            self.note = Some((S::ChatSlow, 0.0));
+        }
         match f.str("t") {
             Some("state") => {
                 self.mode = match f.str("chat") {
@@ -346,7 +356,7 @@ impl Chat {
             Some("refused") if matches!(f.str("for"), Some("chat" | "chatcfg")) => {
                 use proto::Refusal as R;
                 let note = match f.str("reason").map(R::from) {
-                    Some(R::TooSoon | R::Busy) => Some(S::ChatSlow),
+                    Some(R::TooSoon | R::Busy | R::TooFast) => Some(S::ChatSlow),
                     Some(R::TooLong) => Some(S::ChatTooLong),
                     Some(R::Empty) => Some(S::ChatEmpty),
                     Some(R::EmojiUnsupported) => Some(S::ChatEmoji),
@@ -369,7 +379,7 @@ impl Chat {
     }
 
     fn fun_ready(&self) -> bool {
-        self.fun.on && self.fun.cooldown <= 0.0 && self.you.is_some() && self.fun_times.len() < fun::PER_MINUTE
+        self.fun.on && self.cooldown <= 0.0 && self.you.is_some() && self.fun_times.len() < fun::PER_MINUTE
     }
 
     fn seat_name(&self, seat: u8) -> Option<&str> {
@@ -391,6 +401,16 @@ impl Chat {
         self.open || self.fun.sheet || self.menu.is_some()
     }
 
+    /// The page holds its messages for `secs` (its budget is spent, or the
+    /// table refused three in 10 s): chat, reactions, stickers, throws and
+    /// the switches wait; with `say`, "Wait a moment" shows.
+    pub fn hold(&mut self, secs: f32, say: bool) {
+        self.cooldown = self.cooldown.max(secs);
+        if say {
+            self.note = Some((S::ChatSlow, 0.0));
+        }
+    }
+
     /// The clocks alone (bubbles, stickers, limits), for frames the game keeps the input.
     pub fn tick(&mut self, dt: f32) {
         self.cooldown = (self.cooldown - dt).max(0.0);
@@ -398,7 +418,6 @@ impl Chat {
         let now = self.clock;
         self.chat_times.retain(|t| now - t < 60.0);
         self.fun_times.retain(|t| now - t < 60.0);
-        self.react_cooldown = (self.react_cooldown - dt).max(0.0);
         self.fun.update(dt);
         for b in &mut self.bubbles {
             b.2 += dt;
@@ -412,7 +431,7 @@ impl Chat {
         }
     }
 
-    pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(ClientMsg)) -> bool {
+    pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(ClientMsg) -> bool) -> bool {
         self.tick(dt);
         let now = self.clock;
         if self.mode == Mode::None {
@@ -431,10 +450,13 @@ impl Chat {
                     self.note = Some((S::ChatTooLong, 0.0));
                     restore_typed(text);
                 } else if !text.is_empty() {
-                    send(ClientMsg::Chat { text });
-                    self.cooldown = GAP;
-                    self.chat_times.push(now);
-                    self.last_sent = Some(text.to_string());
+                    if send(ClientMsg::Chat { text }) {
+                        self.cooldown = GAP;
+                        self.chat_times.push(now);
+                        self.last_sent = Some(text.to_string());
+                    } else {
+                        self.queued = Some(text.to_string());
+                    }
                 }
             }
         } else if self.queued.is_some() && self.cooldown <= 0.0 {
@@ -449,8 +471,12 @@ impl Chat {
                 self.open = false;
                 sound::play(Sfx::Back);
             } else if self.host && hit(l.toggle) {
-                send(ClientMsg::ChatCfg { on: self.mode != Mode::On });
-                sound::play(Sfx::Select);
+                if self.cooldown <= 0.0 && send(ClientMsg::ChatCfg { on: self.mode != Mode::On }) {
+                    self.cooldown = GAP;
+                    sound::play(Sfx::Select);
+                } else {
+                    self.note = Some((S::ChatSlow, 0.0));
+                }
             } else if self.mode == Mode::On && hit(l.send) {
                 submit_typed();
                 sound::play(Sfx::Select);
@@ -462,15 +488,13 @@ impl Chat {
         if self.fun.sheet {
             let s = sheet_lay(cx.size, cx.portrait);
             if let Some(i) = s.reacts.iter().position(|r| hit(*r)) {
-                if self.react_cooldown <= 0.0 && self.you.is_some() {
-                    send(ClientMsg::React { id: i as u8 });
-                    self.react_cooldown = fun::REACT_GAP;
+                if self.cooldown <= 0.0 && self.you.is_some() && send(ClientMsg::React { id: i as u8 }) {
+                    self.cooldown = GAP;
                     self.fun.sheet = false;
                 }
             } else if let Some(i) = s.cells.iter().position(|r| hit(*r)) {
-                if ready {
-                    send(ClientMsg::Sticker { id: i as u8 });
-                    self.fun.cooldown = fun::GAP;
+                if ready && send(ClientMsg::Sticker { id: i as u8 }) {
+                    self.cooldown = GAP;
                     self.fun_times.push(now);
                     self.fun.sheet = false;
                 }
@@ -478,17 +502,20 @@ impl Chat {
                 self.fun.sheet = false;
                 sound::play(Sfx::Back);
             } else if self.host && self.mode != Mode::None && hit(s.toggle) {
-                send(ClientMsg::FunCfg { on: !self.fun.on });
-                sound::play(Sfx::Select);
+                if self.cooldown <= 0.0 && send(ClientMsg::FunCfg { on: !self.fun.on }) {
+                    self.cooldown = GAP;
+                    sound::play(Sfx::Select);
+                } else {
+                    self.note = Some((S::ChatSlow, 0.0));
+                }
             }
             return true;
         }
         if let Some(seat) = self.menu {
             let m = menu_lay(cx.size, cx.portrait);
             if let Some(i) = m.items.iter().position(|r| hit(*r)) {
-                if ready {
-                    send(ClientMsg::Throw { item: i as u8, to: seat });
-                    self.fun.cooldown = fun::GAP;
+                if ready && send(ClientMsg::Throw { item: i as u8, to: seat }) {
+                    self.cooldown = GAP;
                     self.fun_times.push(now);
                     self.menu = None;
                 }
@@ -627,6 +654,11 @@ impl Chat {
         }
         if self.open {
             self.draw_panel(cx, text, small, t);
+        } else if let Some((note, _)) = self.note.filter(|_| !self.fun.sheet && self.menu.is_none()) {
+            let note = tr(note);
+            let r = note_rect(cx, width(note, small) + small, small * 1.8);
+            art::rrect(r, small * 0.6, DEEP);
+            put(note, r.x + small / 2.0, r.y + small * 1.3, small, Color::new(1.0, 0.77, 0.46, 1.0));
         }
     }
 
@@ -666,7 +698,7 @@ impl Chat {
         if host {
             kit::button(s.toggle, tr(if self.fun.on { S::FunTurnOff } else { S::FunTurnOn }), kit::Kind::Secondary, true, 0.0, k);
         }
-        let (react_ready, ready) = (self.react_cooldown <= 0.0 && self.you.is_some(), self.fun_ready());
+        let (react_ready, ready) = (self.cooldown <= 0.0 && self.you.is_some(), self.fun_ready());
         let phrase = |r: Rect, text: &str, on: bool| {
             kit::label(text, r.center().x, r.center().y + 0.36 * ty::BODY * k, ty::BODY * k, r.w - 8.0 * k, kit::FLOOR * k, if on { p.text_hi } else { p.text_off }, 0.5);
         };
@@ -1327,7 +1359,7 @@ mod tests {
         let mut c = Chat::default();
         c.receive(STATE);
         let cx = ctx(true);
-        c.update(0.1, &tap(cx.button.center()), &cx, &mut |_| {});
+        c.update(0.1, &tap(cx.button.center()), &cx, &mut |_| true);
         let long: String = ('a'..='z').cycle().take(MAX_CHARS + 1).collect();
         type_and_send(&long);
         c.update(0.1, &Input::default(), &cx, &mut |_| panic!("nothing is sent"));
@@ -1335,7 +1367,7 @@ mod tests {
         assert_eq!(RESTORED.with(|r| r.borrow_mut().take()), Some(long));
         let mut sent = Vec::new();
         type_and_send("ok \u{1F984}");
-        c.update(0.1, &Input::default(), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(0.1, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 1);
         assert!(c.receive("t=refused\nreason=emoji_unsupported\nfor=chat"));
         assert_eq!(c.note.map(|n| n.0), Some(S::ChatEmoji));
@@ -1358,15 +1390,15 @@ mod tests {
         c.receive(STATE);
         let cx = ctx(true);
         let mut sent = Vec::new();
-        assert!(c.update(0.1, &tap(cx.button.center()), &cx, &mut |msg| sent.push(msg.to_json())));
+        assert!(c.update(0.1, &tap(cx.button.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true }));
         assert!(c.open);
         type_and_send("xin chào \"bạn\"");
-        c.update(0.1, &Input::default(), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(0.1, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent, [r#"{"t":"chat","text":"xin chào \"bạn\""}"#]);
         type_and_send("again");
-        c.update(1.0, &Input::default(), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(1.0, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 1);
-        c.update(2.5, &Input::default(), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(2.5, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 2);
         assert!(!c.receive("t=refused\nreason=too_soon\nfor=play"));
         assert!(c.receive("t=refused\nreason=too_soon\nfor=chat"));
@@ -1377,9 +1409,10 @@ mod tests {
             assert_eq!(c.note.map(|n| n.0), Some(note), "{reason}");
         }
         let l = lay(cx.size, cx.portrait);
-        c.update(0.1, &tap(l.toggle.center()), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(3.0, &Input::default(), &cx, &mut |_| true);
+        c.update(0.1, &tap(l.toggle.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.last().unwrap(), r#"{"t":"chatcfg","on":false}"#);
-        c.update(0.1, &tap(vec2(2.0, 2.0)), &cx, &mut |_| {});
+        c.update(0.1, &tap(vec2(2.0, 2.0)), &cx, &mut |_| true);
         assert!(!c.open);
     }
 
@@ -1388,10 +1421,10 @@ mod tests {
         let mut c = Chat::default();
         c.receive(STATE);
         let cx = ctx(false);
-        assert!(c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| {}));
+        assert!(c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true));
         assert_eq!(c.menu, Some(1));
         let r = menu_lay(cx.size, cx.portrait).mute;
-        assert!(c.update(0.1, &tap(r.center()), &cx, &mut |_| {}));
+        assert!(c.update(0.1, &tap(r.center()), &cx, &mut |_| true));
         assert!(c.is_muted(1, "Minh"));
         c.receive("t=chat\nseat=1\nname=Minh\ntext=spam\nat=0");
         assert!(c.bubbles.is_empty());
@@ -1401,13 +1434,13 @@ mod tests {
         assert!(c.fun.stickers.is_empty() && c.fun.throws.is_empty());
         c.receive("t=throw\nseat=0\nto=1\nitem=1");
         assert_eq!(c.fun.throws.len(), 1);
-        assert!(c.update(0.1, &tap(vec2(200.0, 100.0)), &cx, &mut |_| {}));
+        assert!(c.update(0.1, &tap(vec2(200.0, 100.0)), &cx, &mut |_| true));
         assert_eq!(c.menu, Some(2));
-        c.update(0.1, &tap(r.center()), &cx, &mut |_| {});
+        c.update(0.1, &tap(r.center()), &cx, &mut |_| true);
         assert_eq!(c.muted.len(), 1);
         assert_eq!(c.menu, None);
-        c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| {});
-        c.update(0.1, &tap(r.center()), &cx, &mut |_| {});
+        c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true);
+        c.update(0.1, &tap(r.center()), &cx, &mut |_| true);
         assert!(!c.is_muted(1, "Minh"));
     }
 
@@ -1417,25 +1450,28 @@ mod tests {
         c.receive(&format!("{STATE}\nfun=on"));
         let cx = ctx(true);
         let mut sent = Vec::new();
-        assert!(c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |msg| sent.push(msg.to_json())));
+        assert!(c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true }));
         let s = sheet_lay(cx.size, cx.portrait);
-        c.update(0.1, &tap(s.cells[6].center()), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(0.1, &tap(s.cells[6].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent, [r#"{"t":"sticker","id":6}"#]);
         assert!(!c.fun.sheet);
         let m = menu_lay(cx.size, cx.portrait);
-        c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| {});
-        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true);
+        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 1);
-        c.update(2.0, &Input::default(), &cx, &mut |_| {});
-        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(3.0, &Input::default(), &cx, &mut |_| true);
+        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent[1], r#"{"t":"throw","item":0,"to":1}"#);
-        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| {});
-        c.update(0.1, &tap(s.toggle.center()), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        c.update(0.1, &tap(s.toggle.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        assert_eq!(sent.len(), 2, "the switch waits out the social gap");
+        c.update(3.0, &Input::default(), &cx, &mut |_| true);
+        c.update(0.1, &tap(s.toggle.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent[2], r#"{"t":"funcfg","on":false}"#);
         c.receive(STATE);
-        c.update(3.0, &tap(s.cells[0].center()), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(3.0, &tap(s.cells[0].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert!(sent.len() == 3 && c.fun.sheet, "with stickers off a sticker is not sent and the sheet stays");
-        c.update(0.1, &tap(s.reacts[5].center()), &cx, &mut |msg| sent.push(msg.to_json()));
+        c.update(0.1, &tap(s.reacts[5].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent[3], ClientMsg::React { id: 5 }.to_json());
         assert!(c.receive("t=react\nseat=1\nid=1"));
         assert_eq!(c.fun.reactions, vec![(1, 1, 0.0)]);
@@ -1543,5 +1579,80 @@ mod tests {
         assert!(rows[PANEL_ROWS - 1].ends_with('\u{2026}') && rows[PANEL_ROWS - 1].chars().count() <= 20);
         let full = line("x".repeat(20 * PANEL_ROWS)).rows_by(100.0, 16.0, true, cut);
         assert_eq!(full, vec!["x".repeat(20); PANEL_ROWS]);
+    }
+
+    #[test]
+    fn social_messages_share_one_gap() {
+        let mut c = Chat::default();
+        c.receive(&format!("{STATE}\nfun=on"));
+        let cx = ctx(true);
+        let (s, m) = (sheet_lay(cx.size, cx.portrait), menu_lay(cx.size, cx.portrait));
+        let mut at: Vec<(f32, String)> = Vec::new();
+        for frame in 0..30 * 30 {
+            let input = match frame % 12 {
+                0 => {
+                    c.fun.sheet = true;
+                    tap(s.reacts[0].center())
+                }
+                3 => {
+                    c.fun.sheet = true;
+                    tap(s.cells[1].center())
+                }
+                6 => {
+                    c.menu = Some(1);
+                    tap(m.items[0].center())
+                }
+                9 => {
+                    c.queued = Some("hi".into());
+                    Input::default()
+                }
+                _ => Input::default(),
+            };
+            let now = frame as f32 / 30.0;
+            c.update(1.0 / 30.0, &input, &cx, &mut |msg| { at.push((now, msg.to_json())); true });
+            c.fun.sheet = false;
+            c.menu = None;
+        }
+        for (i, &(t, _)) in at.iter().enumerate() {
+            assert!(at[i..].iter().filter(|x| x.0 < t + 10.0).count() <= 4, "at most 4 social messages in any 10 s: {at:?}");
+        }
+        assert!(at.len() >= 9 && at.iter().any(|x| x.1.contains("\"chat\"")), "one every 3 s, a typed line among them: {at:?}");
+    }
+
+    #[test]
+    fn a_message_dropped_too_fast_says_wait_and_gives_back_the_line() {
+        let mut c = Chat::default();
+        c.receive(STATE);
+        let cx = ctx(true);
+        c.update(0.1, &tap(cx.button.center()), &cx, &mut |_| true);
+        type_and_send("chào");
+        let mut sent = Vec::new();
+        c.update(0.1, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        assert_eq!(sent.len(), 1);
+        assert!(c.receive("t=refused\nreason=too_fast\nfor=chat"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow));
+        assert_eq!(RESTORED.with(|r| r.borrow_mut().take()).as_deref(), Some("chào"), "the line goes back to the field");
+        c.note = None;
+        assert!(c.receive("t=refused\nreason=too_fast\nfor=sticker"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow));
+        c.note = None;
+        assert!(!c.receive("t=refused\nreason=too_fast\nfor=start"), "the game reads the rest");
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow), "with the note, by the fun button while the panel is shut");
+    }
+
+    #[test]
+    fn a_line_the_page_cannot_send_yet_stays_queued() {
+        let mut c = Chat::default();
+        c.receive(STATE);
+        let cx = ctx(true);
+        c.update(0.1, &tap(cx.button.center()), &cx, &mut |_| true);
+        type_and_send("later");
+        c.update(0.1, &Input::default(), &cx, &mut |_| false);
+        let mut sent = Vec::new();
+        c.update(0.1, &Input::default(), &cx, &mut |msg| {
+            sent.push(msg.to_json());
+            true
+        });
+        assert_eq!(sent, [r#"{"t":"chat","text":"later"}"#], "held by the page's budget, not lost");
     }
 }
