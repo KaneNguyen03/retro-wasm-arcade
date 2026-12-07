@@ -35,7 +35,8 @@ const FALLBACK_MS = 5_000;
 const RUN_FALLBACK_MS = CHAIN_MOVES * CLOCK.bot + FALLBACK_MS;
 const IO_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_TIMEOUT_MS = 30_000;
-import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, rulesGeneration, View } from "./rules";
+import { coreGeneration } from "../core";
+import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
 
@@ -561,7 +562,7 @@ export class CardTable extends DurableObject<Env> {
   private live(): Hand | PokerHand {
     const h = this.state!.hand!;
     const key = `${h.n}:${h.seed}:${h.moves.length}`;
-    if (this.game && this.gameKey === key && this.game.generation === rulesGeneration()) return this.game;
+    if (this.game && this.gameKey === key && this.game.generation === coreGeneration()) return this.game;
     this.game?.free();
     const g = gameOf(this.state!) === "poker" ? new PokerHand(BigInt(h.seed), h.stacks!, h.button!, h.blind!) : new Hand(BigInt(h.seed), h.starter, h.seated ?? 15, h.rules ?? LEGACY_RULES);
     for (const [seat, move] of h.moves) {

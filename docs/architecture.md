@@ -64,7 +64,8 @@ Every group may use `proto`.
 | `wasm.d.ts` | The type of a `.wasm` import. |
 | `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |
 | `tables/lobby.ts` | `TableLobby` Durable Object: quick join, which account sits where. |
-| `tables/rules.ts` | The only loader of `cards.wasm`; `Hand` and `PokerHand` wrap the wasm exports. |
+| `core.ts` | The only loader of the server's wasm (`cards.wasm`): `core()` makes the instance, `guarded` throws it away after a trap, `coreGeneration()` counts the restarts. |
+| `tables/rules.ts` | `Hand` and `PokerHand` wrap the wasm's card exports, through `core.ts`. |
 | `tables/escrow.ts`, `tables/settle.ts` | Stakes: eligibility, pair caps, holds and settlement through `coins.ts` (behind `TABLE_STAKES`, off); integer payout arithmetic. |
 | `tables/config.ts` | Rooms, seats, clocks, socket and table limits, write budgets. Constants only. |
 | `tables/deadline.ts` | `within` (an awaited call, or `TimedOut` after a time) and `timedDb` (a D1 handle whose every statement gives up in time): the table's I/O limit. |
@@ -120,6 +121,7 @@ flowchart TD
     table["tables/table.ts<br/>CardTable DO"]
     tlobby["tables/lobby.ts<br/>TableLobby DO"]
     rules["tables/rules.ts"]
+    core["core.ts<br/>the one wasm loader"]
     money["tables/escrow.ts, settle.ts"]
     config["tables/config.ts"]
     gen["gen/proto.ts<br/>generated"]
@@ -135,7 +137,8 @@ flowchart TD
   index -. "fetch: admit, socket" .-> table
   index -. "fetch: check, assign" .-> tlobby
   table -. "fetch: report, check" .-> tlobby
-  rules -. "loads cards.wasm" .-> cw
+  rules --> core
+  core -. "loads cards.wasm" .-> cw
 
   js -. "HTTPS" .-> index
   js -. "WebSocket" .-> table
@@ -162,8 +165,10 @@ Rust (from `cargo metadata --no-deps`, offline):
   `include!` of any kind, no `#[link]` or `#![feature]` (also not behind
   `cfg_attr`), and every `#[path]` is a plain string to a file inside
   `crates/cards/src`. **(checked)**
-- `crates/cards-wasm` depends on `cards` only, so nothing the client needs
-  (macroquad and its tree) reaches the rules wasm. **(checked)**
+- `crates/cards-wasm` depends on `cards` and may depend on `proto`, so
+  nothing the client needs (macroquad and its tree) reaches the server's
+  wasm; `proto` is allowed for the server decisions that move into Rust
+  (plan step 2.3). **(checked)**
 - `crates/proto` has no dependencies either (no third-party crate, no other
   workspace crate), and `crates/proto/src` obeys every source rule of
   `crates/cards/src` above: the library root, `#![no_std]` first, no build
@@ -196,8 +201,12 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   imports anything under it. **(checked)**
 - Only types are imported from `index.ts` (`import type { Env }`), so the
   router and the Durable Objects have no runtime cycle. **(checked)**
-- Only `tables/rules.ts` loads a `.wasm` module (with or without a query such
-  as `?module`). **(checked)**
+- Only `core.ts` loads a `.wasm` module (with or without a query such as
+  `?module`). **(checked)**
+- Other modules import from `core.ts` only by name, and only `core`,
+  `coreGeneration` and `guarded` (`CORE_NAMES` in the check): no
+  namespace, default, `export *`, `import()` or `require`, so its test seam
+  `useModule` stays with `server/test`. **(checked)**
 - `gen/proto.ts`, `tables/config.ts` and `tables/settle.ts` are leaves:
   `gen/proto.ts` imports nothing, and the other two import nothing but
   `gen/proto.ts`, not even the platform. **(checked)**
@@ -297,7 +306,8 @@ Structure:
 
 - **One Durable Object for two games.** `server/src/tables/table.ts` holds
   the table framework and both games, branching on `GameId`;
-  `server/src/tables/rules.ts` wraps both games' wasm exports. Splitting per
+  `server/src/tables/rules.ts` wraps both games' wasm exports (loaded by
+  `server/src/core.ts`). Splitting per
   game adapter is what the adapter rule above prepares for.
 - **Game logic in TypeScript.** The Poker stand-in policy (`standIn` in
   `server/src/tables/table.ts`) decides moves for absent players on the

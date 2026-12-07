@@ -7,14 +7,15 @@ const { execFileSync } = require("child_process");
 const CRATES = {
   "retro-wasm-arcade": { workspace: ["cards", "proto"] },
   cards: { workspace: [], external: false },
-  "cards-wasm": { workspace: ["cards"], external: false },
+  "cards-wasm": { workspace: ["cards", "proto"], external: false },
   proto: { workspace: [], external: false },
 };
 
 const SERVER = "server/src";
 const GENERATED = "gen/proto.ts";
 const SERVER_LEAVES = [GENERATED, "tables/config.ts", "tables/settle.ts"];
-const WASM_IMPORTER = "tables/rules.ts";
+const WASM_IMPORTER = "core.ts";
+const CORE_NAMES = ["core", "coreGeneration", "guarded"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
 const PURE_CRATES = { cards: "crates/cards/src", proto: "crates/proto/src" };
 const SOURCE = /\.[cm]?[jt]sx?$/;
@@ -238,6 +239,19 @@ function imports(text) {
       found.push({ spec: null, line: t[k].line, kind, raw: `${t[k].value}${open.value}${arg ? arg.value || arg.type : ""}...` });
     }
   };
+  const braced = (j) => {
+    if (!t[j] || t[j].type !== "punct" || t[j].value !== "{") return null;
+    const names = [];
+    let first = true;
+    for (j += 1; j < t.length && !(t[j].type === "punct" && t[j].value === "}"); j += 1) {
+      if (t[j].type === "punct" && t[j].value === ",") first = true;
+      else if (first && !(t[j].type === "name" && t[j].value === "type" && t[j + 1] && !(t[j + 1].type === "punct" || (t[j + 1].type === "name" && t[j + 1].value === "as")))) {
+        names.push(t[j].value);
+        first = false;
+      }
+    }
+    return names;
+  };
   const fromClause = (k) => {
     for (let j = k + 1; j < t.length && j < k + 400; j += 1) {
       const tok = t[j];
@@ -268,7 +282,8 @@ function imports(text) {
       const eq = t.slice(k + 1, k + 5).findIndex((x) => x.type === "punct" && x.value === "=");
       if (eq >= 0) continue;
       const src = fromClause(k);
-      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "import" });
+      const names = braced(typeOnly ? k + 2 : k + 1);
+      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "import", names });
       else found.push({ spec: null, line: tok.line, kind: "import", raw: "an import this check cannot read" });
     } else if (tok.value === "export") {
       let j = k + 1;
@@ -279,7 +294,7 @@ function imports(text) {
       }
       if (!t[j] || t[j].type !== "punct" || (t[j].value !== "*" && t[j].value !== "{")) continue;
       const src = fromClause(k);
-      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "export" });
+      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "export", names: braced(j) });
       else if (t[j].value === "*") found.push({ spec: null, line: tok.line, kind: "export", raw: "export * without a readable source" });
     }
   }
@@ -391,8 +406,11 @@ function checkServer(root) {
         errors.push(`${at}: does not resolve to a file in server/src`);
         continue;
       }
+      if (r.rel === WASM_IMPORTER && !(imp.names && imp.names.every((n) => CORE_NAMES.includes(n)))) {
+        errors.push(`${at}: from ${WASM_IMPORTER}, import only { ${CORE_NAMES.join(", ")} } by name; its other exports (useModule) are for server/test`);
+      }
       if (r.wasm && rel !== WASM_IMPORTER) {
-        errors.push(`${at}: only ${SERVER}/${WASM_IMPORTER} loads the rules wasm`);
+        errors.push(`${at}: only ${SERVER}/${WASM_IMPORTER} loads the wasm`);
       }
       if (r.rel === "index.ts" && !imp.typeOnly) {
         errors.push(`${at}: only types may be imported from index.ts (use import type), so the router has no runtime cycle`);
