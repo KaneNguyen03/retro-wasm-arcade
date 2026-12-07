@@ -21,8 +21,9 @@ rate limits so no client can spend the day's budget:
 - hands per account and per address (on the Vietnam day, the day players
   see as "today");
 - at all tables together, on Cloudflare's own day (UTC, when its limits
-  reset), every storage write the tables make (`writesAllTablesDay`) and
-  the D1 rows of their deals and bills (`d1RowsAllTablesDay`).
+  reset), every storage write the tables make (`writesAllTablesDay`), the
+  D1 rows of their deals and bills (`d1RowsAllTablesDay`) and the Durable
+  Object requests they cause (`requestsAllTablesDay`).
 
 The table limits are in `server/src/tables/config.ts`. The count at all
 tables only ever goes up, so a retried bill over-counts, never under-counts.
@@ -45,6 +46,12 @@ acts at once; deals count D1 rows (25,000 a day) in place of 4,000 hands.
 Amended 2026-12-05 (PR #54): the PoC's tables have lines of their own
 (`TABLE_*` vars, 2,500 and 3,000 storage writes and 1,500 D1 rows), out of
 production's margin, so both deployments fit the account's quotas.
+Amended 2026-12-07: Durable Object requests (100,000 a day for the whole
+Cloudflare account, the PoC's included) are counted by the tables and billed
+in the same `table_writes` row. A held socket spends them without any Worker
+request, so per-address limits alone let two addresses spend the day. Past
+80,000 the Worker seats nobody new; at 90,000 the hard stop above (the PoC:
+2,500 and 3,000).
 
 ## Consequences
 

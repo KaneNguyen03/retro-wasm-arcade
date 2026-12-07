@@ -118,7 +118,7 @@ function failingBills(db: D1Database, fail: { left: number }, sent: { day: numbe
     return statement;
   };
   const batch = async (list: D1PreparedStatement[]) => {
-    const bills = list.filter((s) => (sqlOf.get(s) ?? "").startsWith("INSERT INTO table_writes (day, writes, d1_rows) VALUES"));
+    const bills = list.filter((s) => (sqlOf.get(s) ?? "").startsWith("INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES"));
     if (bills.length > 0 && fail.left > 0) {
       fail.left -= 1;
       throw new Error("D1_ERROR: simulated");

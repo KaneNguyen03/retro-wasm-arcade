@@ -185,6 +185,28 @@ export const TABLE_LIMITS = {
    *  room whose host only shuffles bots deals no hand to count, so this is
    *  what bounds them (40 writes per hand at most). */
   seatChangesPerHand: 40,
+  /** Durable Object requests at all tables and the lobby in a UTC day, as
+   *  the tables count and bill them (`TableState.requestUnits`, then
+   *  `table_writes.requests`): every request a table serves or alarm it
+   *  runs, every call to the lobby made for it or by it, and its incoming
+   *  socket messages at `messagesPerRequest` to a request. Past it the
+   *  Worker seats nobody new (`tables_full`); comebacks to a seat still
+   *  held go on, and tables already playing deal on. The free plan's
+   *  100,000 a day are the Cloudflare account's, the PoC's included. */
+  requestsAllTablesDay: 80_000,
+  /** The hard stop for requests: a table whose bill finds this many acts
+   *  as at `writesStopDay`, and the Worker refuses comebacks. The 10,000
+   *  left, less the PoC's stop (3,000), are for what no table counts (a
+   *  call to a table that holds nothing; a lobby check refused before a
+   *  table is asked; a server-closed socket whose close never comes back)
+   *  and for what tables have not billed yet. */
+  requestsStopDay: 90_000,
+  /** A table bills the requests it counted on their own once this many
+   *  wait (only a table whose requests come without writes gets there). */
+  requestsBilledEvery: 50,
+  /** Incoming WebSocket messages Cloudflare bills as one request
+   *  (https://developers.cloudflare.com/durable-objects/platform/pricing/). */
+  messagesPerRequest: 20,
 };
 
 /** The D1 rows a deal's batch writes for a hand counted under `keys` accounts and addresses: their counters, the count at all tables and the hand's hold. */
@@ -194,18 +216,28 @@ export function dealRows(keys: number): number {
 
 /**
  * One deployment's budgets at all tables, from its TABLE_WRITES_DAY,
- * TABLE_WRITES_STOP_DAY and TABLE_D1_ROWS_DAY vars (the PoC sets them
- * small: its quota is the account's). A var left out gives production's
- * limit; one set to anything but a positive whole number gives 0, so a
- * typo stops the tables rather than lift their budget; none goes above
- * production's limit; and the deal line never sits above the stop.
+ * TABLE_WRITES_STOP_DAY, TABLE_D1_ROWS_DAY, TABLE_REQUESTS_DAY and
+ * TABLE_REQUESTS_STOP_DAY vars (the PoC sets them small: its quota is the
+ * account's). A var left out gives production's limit; one set to anything
+ * but a positive whole number gives 0, so a typo stops the tables rather
+ * than lift their budget; none goes above production's limit; and a line
+ * never sits above its stop.
  */
-export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STOP_DAY?: string; TABLE_D1_ROWS_DAY?: string }): { writes: number; stop: number; d1Rows: number } {
+export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STOP_DAY?: string; TABLE_D1_ROWS_DAY?: string; TABLE_REQUESTS_DAY?: string; TABLE_REQUESTS_STOP_DAY?: string }): {
+  writes: number;
+  stop: number;
+  d1Rows: number;
+  requests: number;
+  requestsStop: number;
+} {
   const stop = budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay);
+  const requestsStop = budget(vars.TABLE_REQUESTS_STOP_DAY, TABLE_LIMITS.requestsStopDay);
   return {
     writes: Math.min(budget(vars.TABLE_WRITES_DAY, TABLE_LIMITS.writesAllTablesDay), stop),
     stop,
     d1Rows: budget(vars.TABLE_D1_ROWS_DAY, TABLE_LIMITS.d1RowsAllTablesDay),
+    requests: Math.min(budget(vars.TABLE_REQUESTS_DAY, TABLE_LIMITS.requestsAllTablesDay), requestsStop),
+    requestsStop,
   };
 }
 
