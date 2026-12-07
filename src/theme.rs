@@ -127,8 +127,27 @@ pub fn pal(neon: bool, blue: bool) -> &'static Palette {
     }
 }
 
+/// The surfaces, text and accent of the hub and every screen round the
+/// tables: the same in both card looks.
+pub const CHROME: &Palette = &CLASSIC_GREEN;
+
+/// The soft light behind the hub's header.
+pub const HEADER_GLOW: Color = hex(0x172033);
+
 /// Robot body hues: ECHO, VOLT, BIT, NOVA, ZIP.
 pub const SEAT_HUES: [Color; 5] = [hex(0xefa05e), hex(0xa98bf2), hex(0x86cf7f), hex(0xee8db6), hex(0x6fb6f0)];
+
+/// A person's buddy hue, picked by their name (`ui::buddy_hue`).
+pub const BUDDY_HUES: [Color; 8] = [
+    SEAT_HUES[0],
+    SEAT_HUES[1],
+    SEAT_HUES[2],
+    SEAT_HUES[3],
+    SEAT_HUES[4],
+    hex(0xd9b36a),
+    hex(0x8fc9c0),
+    hex(0xc79b8b),
+];
 
 /// Type sizes, in dp.
 pub mod ty {

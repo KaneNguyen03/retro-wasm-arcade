@@ -416,7 +416,7 @@ impl ArcadeGame for StarFlock {
     }
 
     fn title(&self) -> &'static str {
-        "STAR FLOCK"
+        "Star Flock"
     }
 
     fn accent(&self) -> Color {
@@ -427,9 +427,6 @@ impl ArcadeGame for StarFlock {
         ["A/D or ARROWS: slide", "Auto-fire, grab power cells"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["DRAG: slide the glider", "Auto-fire, grab power cells"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer

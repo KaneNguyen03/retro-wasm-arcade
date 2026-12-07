@@ -37,7 +37,7 @@ every Jenkins build.
 | Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), pause sheet, results card; the frame round the field by the game's `Chrome` (the arcade bezel and status panel, or a card table's one background and app bar); while the pause sheet is up, an online table (`ArcadeGame::live_while_paused`) is still updated, with no input. |
 | Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel), and a card table's app bar with its ⋯ and leave sheets, drawn with `kit.rs`. |
 | Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
-| Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow), the card rooms' controls (a button that fires on release and sinks while held, an icon button, a chip, a bottom sheet over a full-window scrim, a switch, a toast), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
+| Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow), the calm controls the card rooms and the hub share (a button that fires on release and sinks while held, an icon button, a chip, a bottom sheet over a full-window scrim, a switch, a toast, a flat surface, a tag), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
 | Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView` or `proto::PokerView`). |
 | Shared | `common.rs`, `art.rs`, `theme.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the card rooms' design tokens (colours, type sizes, motion times; constants only); the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese; device facts (language, insets, reduced motion, local clock); test hooks. |
 
@@ -264,8 +264,8 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
   `main.rs` from `?seed=` or the clock. `src/games/tien_len.rs` draws its
   deal seed from the same generator directly (`macroquad::rand::rand`).
 - **Wall clock:** `main.rs` (the seed), `device::local_now` (the ledger's
-  days and weeks), `sound.rs` (the gap between effects) and `lobby.rs` (the
-  featured game of the day). Game time comes from `dt`.
+  days and weeks, and the lobby's featured game of the day and New tags)
+  and `sound.rs` (the gap between effects). Game time comes from `dt`.
 - **Server:** D1 from `index.ts`, from `coins.ts` and `tables/escrow.ts`
   (the handle is passed in by `index.ts`, or by `table.ts` through
   `escrow.ts` for eligibility, pair caps, holds and settlement), and from
@@ -350,10 +350,8 @@ Structure:
   the online half of `src/games/poker.rs` each handle connection status,
   reconnects, refusals and pending sends, and they already differ: Poker
   checks the connection status before sending a move, Tiến lên does not.
-- **Clock and randomness outside the shared helpers.** `src/lobby.rs` reads
-  `miniquad::date::now()` instead of `device::local_now()`;
-  `src/games/tien_len.rs` calls `macroquad::rand::rand()` instead of
-  `common::rnd*`.
+- **Randomness outside the shared helpers.** `src/games/tien_len.rs` calls
+  `macroquad::rand::rand()` instead of `common::rnd*`.
 - **Swallowed errors and ordering in the table.** `server/src/tables/table.ts`
   has empty `catch` blocks around socket `send()` and `close()`
   (`/* closed */`). Its commit path awaits the lobby `report()` before the

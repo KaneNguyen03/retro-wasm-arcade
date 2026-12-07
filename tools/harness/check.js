@@ -284,6 +284,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     return current;
   };
 
+  const cardOf = (id) => (games.length > 0 && id === games[0].id ? "featured_card" : id);
+
   const scaled = (r, inset = 0) => ({
     x: (r.x + r.w * inset) * dpr,
     y: (r.y + r.h * inset) * dpr,
@@ -305,8 +307,11 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const silent = await audio();
     check("audio waits for a gesture", silent && silent.state === "locked" && silent.played === 0, JSON.stringify(silent));
     check("lists at least one game", games.length > 0);
-    const nav = ["tab_games", "tab_ranking", "tab_shop", "tab_profile", "settings", "featured"].filter((n) => !st.targets[n]);
+    const nav = ["tab_games", "tab_ranking", "tab_profile", "settings", "featured"].filter((n) => !st.targets[n]);
     check("tabs, settings and the featured card are there", nav.length === 0, `missing ${nav.join(", ")}`);
+    check("the shop, not built yet, has no tab", !st.targets.tab_shop, "tab_shop is a target");
+    const featured = st.targets.featured_card;
+    check("the featured Play button is on the featured card", featured && inside(st.targets.featured, featured), `featured ${JSON.stringify(st.targets.featured)}, featured_card ${JSON.stringify(featured)}`);
     const image = await shot("", "lobby");
     const whole = measure(image);
     check("not blank", !isBlank(whole), `${whole.colors} colours, ${(whole.edges * 100).toFixed(2)}% edges`);
@@ -318,10 +323,12 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const clashes = new Set();
     const small = new Set();
     const empty = new Set();
+    const repeated = [];
     for (let step = 0; step < 12; step++) {
       st = await d.state();
       for (const p of targetProblems(st.targets, viewport)) small.add(p);
-      const here = games.map((g) => g.id).filter((id) => st.targets[id]);
+      const here = games.map((g) => cardOf(g.id)).filter((id) => st.targets[id]);
+      if (games.length > 0 && st.targets[games[0].id]) repeated.push(`at ${st.scroll.toFixed(0)} px`);
       for (let i = 0; i < here.length; i++) {
         seen[here[i]] = st.targets[here[i]];
         for (let j = i + 1; j < here.length; j++) {
@@ -338,9 +345,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       if (st.scroll >= st.scrollMax - 1) break;
       await d.scrollBy(viewport.height * 0.6);
     }
-    const missing = games.map((g) => g.id).filter((id) => !seen[id]);
+    const missing = games.map((g) => cardOf(g.id)).filter((id) => !seen[id]);
     check("every game card scrolls into view", missing.length === 0, `never in view: ${missing.join(", ")}`);
     check("cards do not overlap", clashes.size === 0, [...clashes].join(", "));
+    check("the featured game is not repeated in the grid", repeated.length === 0, `${games[0] && games[0].id} in the grid ${repeated.join(", ")}`);
     check("every card is drawn", empty.size === 0, `blank card: ${[...empty].join(", ")}`);
     check(`buttons at least ${MIN_TARGET} px and inside the window`, small.size === 0, [...small].join("; "));
     st = await d.state();
@@ -348,7 +356,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await shot("scrolled", "lobby, scrolled to the end");
   });
 
-  // --- Lobby: Ranking, Shop, Profile, settings, Vietnamese -----------------
+  // --- Lobby: Ranking, Profile, settings, Vietnamese ----------------------
   const sectionShot = async (section, check, shot, label, suffix = "") => {
     await d.press(`tab_${section}`, 2);
     const ok = await d.until(`(a) => a.section === ${JSON.stringify(section)}`, 20);
@@ -362,14 +370,12 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
     return st;
   };
-  for (const section of ["ranking", "shop"]) {
-    await record(section, async ({ check, shot }) => {
-      await d.open(baseUrl, query({}));
-      await d.frames(4);
-      await sectionShot(section, check, shot, `${section} (coming soon)`);
-      rec.frameMs = await d.frameTime(8);
-    });
-  }
+  await record("ranking", async ({ check, shot }) => {
+    await d.open(baseUrl, query({}));
+    await d.frames(4);
+    await sectionShot("ranking", check, shot, "ranking (no server: the preview)");
+    rec.frameMs = await d.frameTime(8);
+  });
   await record("profile", async ({ check, shot }) => {
     await d.open(baseUrl, query({}));
     await d.frames(4);
@@ -500,8 +506,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.open(baseUrl, query({}));
     await d.frames(4);
     const home = page.url();
-    await d.reveal(game.id);
-    await d.press(game.id, 2);
+    await d.reveal(cardOf(game.id));
+    await d.press(cardOf(game.id), 2);
     const entered = await d.until(`(a) => a.screen === "game" && !a.moving`, 60);
     check(`a tap on the card starts ${game.id}`, entered, "not in the game");
     await d.wake();
@@ -529,8 +535,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("and stays on the lobby", st.screen === "menu" && page.url() === home, `screen ${st.screen}, at ${page.url()}`);
     // Leaving a run by tap takes our history entry away again: the next
     // Back is the browser's own (here, the previous page load).
-    await d.reveal(game.id);
-    await d.press(game.id, 2);
+    await d.reveal(cardOf(game.id));
+    await d.press(cardOf(game.id), 2);
     await d.until(`(a) => a.screen === "game" && !a.moving`, 60);
     await d.wake();
     await d.press("menu", 2);
@@ -905,8 +911,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       };
       if (viewport.touch) {
         const game = wanted[index % wanted.length];
-        check(`the ${game.id} card can be scrolled to`, await d.reveal(game.id), "never in view");
-        await enter(game, "tapping a card", () => d.press(game.id, 2));
+        check(`the ${game.id} card can be scrolled to`, await d.reveal(cardOf(game.id)), "never in view");
+        await enter(game, "tapping a card", () => d.press(cardOf(game.id), 2));
       } else {
         const first = games[0];
         if (await enter(first, "pressing 1", () => d.keys(["Digit1"], 2))) {
@@ -914,8 +920,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await d.until((a) => a.screen === "menu" && !a.moving, 60);
         }
         const game = wanted[1 % wanted.length];
-        check(`the ${game.id} card can be scrolled to`, await d.reveal(game.id), "never in view");
-        await enter(game, "clicking a card", () => d.press(game.id, 2));
+        check(`the ${game.id} card can be scrolled to`, await d.reveal(cardOf(game.id)), "never in view");
+        await enter(game, "clicking a card", () => d.press(cardOf(game.id), 2));
       }
       st = await d.state();
       await shot("entered", `entered ${st.game || "nothing"} from the menu`);

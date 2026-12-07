@@ -367,7 +367,7 @@ web/arcade_device.js     browser language, reduced motion, safe-area insets, nic
 web/arcade_net.js        the arcade server through fetch: API_BASE (the server; empty means points stay on the device) and GOOGLE_CLIENT_ID, the account and its key
 src/main.rs              hub: screens, transitions, compact HUD, pause sheet, results card, touch pad
 src/hud.rs               in-game screen layout: HUD, touch pad, field and status panel
-src/lobby.rs             lobby: top bar, tabs or rail, Games, Ranking, Shop, Profile, settings sheet
+src/lobby.rs             lobby: top bar, tabs or rail, Games, Ranking, Profile, settings sheet
 src/ui.rs                hub view in CSS px, taps with pressed states, scrolling, widgets, icons
 src/i18n.rs              every UI string in English and Vietnamese, one table
 src/points.rs            points: the Ledger interface and the local (this-device) ledger

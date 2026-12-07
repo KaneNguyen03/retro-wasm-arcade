@@ -756,7 +756,7 @@ impl ArcadeGame for LinkTiles {
     }
 
     fn title(&self) -> &'static str {
-        "LINK TILES"
+        "Link Tiles"
     }
 
     fn accent(&self) -> Color {
@@ -767,9 +767,6 @@ impl ArcadeGame for LinkTiles {
         ["CLICK two matching tiles", "Path may turn twice at most"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["TAP two matching tiles", "Path may turn twice at most"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
