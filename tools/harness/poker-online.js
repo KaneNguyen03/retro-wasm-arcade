@@ -70,6 +70,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await b.page.waitForSelector("#arcade-chat-input",{state:"visible",timeout:10000});
     await b.page.fill("#arcade-chat-input","All in? Không dám đâu :) \u{1F642} A\u{2660} K\u{2666}");
     await b.page.press("#arcade-chat-input","Enter");
+    const chatAt=await b.page.evaluate(()=>window.arcade.frame);
     const seen=await until(a,v=>v.chat&&v.chat.lines.length>0);
     check("Poker: a chat message crosses the private room",seen.chat.lines.at(-1)==="All in? Không dám đâu :) \u{1F642} A\u{2660} K\u{2666}",seen.chat.lines.at(-1));
     await b.d.frames(4); await shot(b,"chat-panel");
@@ -79,6 +80,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await until(a,v=>v.tablePhase==="playing"); await until(b,v=>v.tablePhase==="playing");
     check("two pages share the same Poker table", await a.page.evaluate(()=>window.arcadeTables.table()) === await b.page.evaluate(()=>window.arcadeTables.table()));
     await shot(a,"playing"); await shot(b,"playing");
+    await b.page.waitForFunction(f=>window.arcade.frame>=f,chatAt+95,{timeout:30000});
     {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
      const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
     let guard=0;
