@@ -1062,9 +1062,10 @@ pub fn room<'a>(cx: &Ctx, measure: &'a dyn Fn(&str, f32) -> f32) -> fun::Room<'a
 /// reaction, and the two-row chat bubble of every seat but the `viewer`'s,
 /// is on the field and clear of every plate, of the game's busy areas and
 /// host controls and of the chat's buttons, and a bubble is readable (text
-/// widths a generous 0.6 em a letter); hits only where a seat can be aimed
-/// at. The `cramped` seats have no clear place for a bubble: there it must
-/// find none, and may cover only another seat's plate.
+/// widths a generous 0.6 em a letter); a hit only where a seat can be aimed
+/// at, and only its part on the field. The `cramped` seats have no clear
+/// place for a bubble: there it must find none, and may cover only another
+/// seat's plate.
 #[cfg(test)]
 pub fn assert_effects_keep_clear(cx: &Ctx, viewer: Option<u8>, cramped: &[u8], what: &str) {
     let est = |s: &str, size: f32| s.chars().count() as f32 * size * 0.6;
