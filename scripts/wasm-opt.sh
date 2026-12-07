@@ -67,8 +67,11 @@ fi
 # The features are rustc's defaults for wasm32-unknown-unknown
 # (https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html);
 # the stripped wasm has no target_features section for wasm-opt to read them from.
+# --low-memory-unused: rust-lld puts the 1 MiB stack below the data, so the
+# first 1 KiB is reached only by a stack that has already overflowed
+# (https://github.com/WebAssembly/binaryen/blob/version_123/src/passes/OptimizeAddedConstants.cpp).
 before="$(wc -c <"$file" | tr -d ' ')"
-"$WASM_OPT" -Oz \
+"$WASM_OPT" -Oz --low-memory-unused --converge \
   --enable-bulk-memory --enable-multivalue --enable-mutable-globals \
   --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext \
   "$file" -o "$file.opt"
