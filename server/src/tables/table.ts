@@ -789,7 +789,12 @@ export class CardTable extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     return this.exclusive(
       async () => {
-        await this.message(ws, raw);
+        try {
+          await this.message(ws, raw);
+        } catch (e) {
+          if (!(e instanceof TimedOut)) this.overrun(ws);
+          throw e;
+        }
         this.overrun(ws);
       },
       () => this.overrun(ws),

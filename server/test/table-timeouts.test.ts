@@ -495,6 +495,28 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     expect(a.inbox.slice(from).map((m) => m.t)).toContain("state");
   });
 
+  it("a window taken past 12 by a frame whose event fails is still remembered", async () => {
+    const a = await headsUpMover();
+    await skew(a.table, 10_000);
+    await burst(a, { t: "ping" }, 12);
+    const raw = JSON.stringify(lowest(await a.latest()));
+    const failed = await internals(a.table, (t: any) => {
+      t.tick = () => {
+        delete t.tick;
+        return Promise.reject(new Error("test"));
+      };
+      return t.webSocketMessage(t.ctx.getWebSockets(a.id)[0], raw).then(
+        () => null,
+        (e: Error) => e.message,
+      );
+    });
+    expect(failed).toBe("test");
+    await skew(a.table, 10_000);
+    await burst(a, { t: "ping" }, 13);
+    await until(() => a.closedWith !== null, "the close");
+    expect(a.closedWith).toBe(4008);
+  });
+
   it("a leave whose event times out past 12 can be sent again in the same window", async () => {
     const [, guest] = await privateRoom(1);
     await burst(guest, { t: "ping" }, 12);
