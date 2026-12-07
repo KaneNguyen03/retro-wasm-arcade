@@ -388,6 +388,7 @@ export class CardTable extends DurableObject<Env> {
         if (this.state && this.requestsDue()) {
           await this.billSoftly(false);
           if (this.stopped() && this.occupied()) await this.commit();
+          else await this.save();
         }
         return result;
       } catch (e) {
@@ -530,12 +531,14 @@ export class CardTable extends DurableObject<Env> {
         if (charges.length > 0) s.charges = (s.charges ?? []).filter((c) => !charges.includes(c));
         this.lastSaved = "";
         if (requests > 0) {
-          s.requestUnits = (s.requestUnits ?? 0) + carried - requests * REQUEST;
+          let taken = 0;
           for (const { ws, meta } of sockets) {
             try {
               ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
+              taken += meta.units!;
             } catch {}
           }
+          s.requestUnits = (s.requestUnits ?? 0) + taken - requests * REQUEST;
         }
       },
     };
@@ -1260,7 +1263,13 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state;
     if (!meta || !s) return;
     if (meta.units) {
-      this.spend(meta.units);
+      const heir = this.ctx.getWebSockets().find((w) => w !== ws && w.readyState === WebSocket.OPEN);
+      const kept = heir?.deserializeAttachment() as SocketMeta | null | undefined;
+      if (heir && kept) heir.serializeAttachment({ ...kept, units: (kept.units ?? 0) + meta.units } satisfies SocketMeta);
+      else {
+        this.spend(meta.units);
+        this.lastSaved = "";
+      }
       try {
         ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
       } catch {}

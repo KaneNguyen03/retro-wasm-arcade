@@ -4,8 +4,8 @@ import { TABLE_LIMITS } from "../src/tables/config";
 import { utcDayOf } from "../src/time";
 import { drop, evict, resumeCall, setTableRequests, tableRequests } from "./connection-helpers";
 import { call, NOW } from "./helpers";
-import { patch, snapshot } from "./seams";
-import { advance, deal, plainDeals, Player, skew, until } from "./tables-helpers";
+import { drained, patch, snapshot } from "./seams";
+import { advance, deal, plainDeals, Player, settle, skew, until } from "./tables-helpers";
 
 const UNIT = TABLE_LIMITS.messagesPerRequest;
 const open: Player[] = [];
@@ -64,21 +64,27 @@ describe("what a table counts", () => {
     expect(await counted(host.table)).toBe(UNIT);
   });
 
-  it("a socket's messages are kept with the socket, so an eviction loses none, and enough of them bill on their own", async () => {
+  it("a socket's messages are kept with the socket, so an eviction loses none; enough of them bill on their own, and the bill is saved", async () => {
     const p = await room();
     const day = await tableDay(p.table);
     await zeroed(p.table);
     await pings(p, 200);
     await evict(p.table);
     await pings(p, 199);
-    await patch(p.table, (st) => {
-      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 401;
-    });
+    await patch(
+      p.table,
+      (st) => {
+        st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 401;
+      },
+      true,
+    );
     await pings(p, 1);
     expect(await tableRequests(day)).toBe(0);
     await pings(p, 1);
     await until(async () => (await tableRequests(day)) > 0, "the bill");
     expect(await tableRequests(day)).toBe(TABLE_LIMITS.requestsBilledEvery);
+    await drained(p.table);
+    await evict(p.table);
     expect(await counted(p.table)).toBe(0);
     await patch(p.table, (st) => {
       st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 2;
@@ -95,6 +101,23 @@ describe("what a table counts", () => {
     expect(await counted(p.table)).toBe(30);
     await evict(p.table);
     expect(await counted(p.table)).toBe(30);
+  });
+
+  it("a socket replaced by another hands its messages to it, so an eviction loses none", async () => {
+    const p = await room();
+    const day = await tableDay(p.table);
+    await zeroed(p.table);
+    await pings(p, 30);
+    expect((await p.join(`/v1/tables/${p.table}/resume`)).status).toBe(200);
+    await settle(60);
+    await drained(p.table);
+    await evict(p.table);
+    await patch(p.table, (st) => {
+      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 31;
+    });
+    await pings(p, 1);
+    await until(async () => (await tableRequests(day)) > 0, "the bill");
+    expect(await tableRequests(day)).toBe(TABLE_LIMITS.requestsBilledEvery);
   });
 });
 

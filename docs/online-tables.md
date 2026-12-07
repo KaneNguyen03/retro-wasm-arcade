@@ -300,13 +300,15 @@ move a lot cost more (each move of a person is a save), so:
       lobby made by it (report, check) or by the Worker for its admit (the
       admit's `lobby`), and 1 for each incoming message.
     - A socket keeps its own messages in its attachment (no storage write,
-      kept through hibernation and evictions) until a bill or its close
-      takes them.
+      kept through hibernation and evictions) until a bill takes them.
+      When it closes, they go to another open socket at the table, or to
+      the table's state, saved with the close.
     - Whole requests go with the table's bills, in the same `table_writes`
       row (`requests`, migration `0007`), so they cost no extra row. A
       table whose requests come without writes bills them once 50 wait
-      (`requestsBilledEvery`): at most 1,800 extra rows a day, only when
-      sockets send many messages and nothing else happens.
+      (`requestsBilledEvery`) and saves what it billed: at most 1,800
+      extra D1 rows and as many storage writes a day, only when sockets
+      send many messages and nothing else happens.
     - `requestsAllTablesDay` = 80,000: the Worker seats nobody new
       (`tables_full`: a quick join, a new room, a room code from someone
       without a seat there). A comeback to a seat still held goes on, and

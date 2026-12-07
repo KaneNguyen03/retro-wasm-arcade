@@ -202,7 +202,8 @@ export const TABLE_LIMITS = {
    *  and for what tables have not billed yet. */
   requestsStopDay: 90_000,
   /** A table bills the requests it counted on their own once this many
-   *  wait (only a table whose requests come without writes gets there). */
+   *  wait, and saves (only a table whose requests come without writes gets
+   *  there: at most a D1 row and a storage write per this many). */
   requestsBilledEvery: 50,
   /** Incoming WebSocket messages Cloudflare bills as one request
    *  (https://developers.cloudflare.com/durable-objects/platform/pricing/). */
