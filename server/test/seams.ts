@@ -112,7 +112,9 @@ export function dropAlarm(table: string): Promise<void> {
 
 /** Waits until the table has handled every event it has taken in. */
 export async function drained(table: string): Promise<void> {
-  await inside(table, (t: any) => t.queue);
+  await inside(table, async (t: any) => {
+    await t.queue;
+  });
 }
 
 /** Changes this table's bindings and variables (memory only, until an eviction). */

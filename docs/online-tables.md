@@ -882,9 +882,11 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   - **When it goes out:** a table's commit sends a refresh that is due
     before it sets its alarm and saves, so the save stores the time of the
     report (`TableState.reportedAt`) with the event's own change, and the
-    alarm counts from it. A refresh never carries seats the table has not
-    saved: a change of seats still goes after the save, as before, and
-    counts as the latest report while it is on its way.
+    alarm counts from it. It goes out early only when the seats are both
+    the ones in storage and the ones last reported, so the lobby is never
+    told of seats the table has not saved. Otherwise the report goes after
+    the save, as before, and a change of seats on its way counts as the
+    latest report.
   - **On the alarm:** a waiting room with anyone in it (a host alone in a
     private room, players whose seats are held) has an alarm for the
     refresh, no later than 20 minutes after the last report. In a hand and

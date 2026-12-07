@@ -395,6 +395,7 @@ export class CardTable extends DurableObject<Env> {
     console.error("table event timed out", e.message);
     const kept = this.state;
     this.state = (await this.ctx.storage.get<TableState>("state")) ?? null;
+    if (this.state) this.savedKey = this.listing().key;
     if (this.state && kept) {
       this.state.unbilled = kept.unbilled;
       this.state.release = kept.release;
@@ -423,6 +424,7 @@ export class CardTable extends DurableObject<Env> {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get<TableState>("state")) ?? null;
+      if (this.state) this.savedKey = this.listing().key;
       const saved = this.state?.alarmAt;
       if (saved !== undefined) this.wake = { saved, stored: await ctx.storage.getAlarm() };
     });
@@ -442,6 +444,7 @@ export class CardTable extends DurableObject<Env> {
     await this.ctx.storage.put("state", this.state);
     this.writes += 1;
     this.lastSaved = text;
+    this.savedKey = this.listing().key;
   }
 
   private countWrite(n = 1): void {
@@ -1930,7 +1933,7 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     const { accounts, key } = this.listing();
     if (!this.env.LOBBY || accounts.length === 0) return null;
-    const last = key === s.reported ? (s.reportedAt ?? s.createdAt) : this.now();
+    const last = key === s.reported && key === this.savedKey ? (s.reportedAt ?? s.createdAt) : this.now();
     return Math.max(last + LOBBY_REFRESH_MS, this.lobbyRetry);
   }
 
@@ -1941,6 +1944,7 @@ export class CardTable extends DurableObject<Env> {
 
   private lobbyRetry = 0;
   private lobbyFails = 0;
+  private savedKey = "";
 
   /** Runs `f` after `ms` (the next bot move); tests replace it with a jump of the table's clock. */
   later: (ms: number, f: () => void) => void = (ms, f) => {

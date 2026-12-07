@@ -4,7 +4,7 @@ import { CLOCK, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, STALE_MS } from "../src/ta
 import { alarmOf, evict, inLobby } from "./connection-helpers";
 import { HOUR, MINUTE } from "./helpers";
 import { clock, drained, ioTimeout, patch, snapshot, vars, writes } from "./seams";
-import { advance, plainDeals, Player, playOut, settle, skew, until } from "./tables-helpers";
+import { advance, deal, plainDeals, Player, playOut, skew, until } from "./tables-helpers";
 
 let lobbies = 0;
 
@@ -119,7 +119,8 @@ async function quietRoom(): Promise<Player> {
   await plainDeals(host.table);
   for (const seat of [1, 2, 3]) {
     host.send({ t: "seat", seat, bot: -1 });
-    await settle();
+    await until(async () => (await snapshot(host.table, (v) => v.state!.seats[seat].kind)) === "empty", `seat ${seat} empty`);
+    await drained(host.table);
     await skew(host.table, 2_500);
   }
   expect((await host.latest()).seats.map((x: { kind: string }) => x.kind)).toEqual(["human", "empty", "empty", "empty"]);
@@ -127,6 +128,13 @@ async function quietRoom(): Promise<Player> {
 }
 
 const now = (table: string) => snapshot(table, (v) => v.now);
+
+const seated = (st: any): string[] => (st?.seats ?? []).flatMap((x: any) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter(Boolean);
+
+async function guestHere(table: string): Promise<void> {
+  await until(async () => (await snapshot(table, (v) => v.state!.seats[1].offlineSince)) === null, "the guest connected");
+  await drained(table);
+}
 
 async function alarmAt(table: string): Promise<number | null> {
   const at = await alarmOf(table);
@@ -160,8 +168,7 @@ describe("SV-T-19: the lobby keeps a stable public table", () => {
       for (let i = 0; i < 4; i++) {
         await wait(8 * MINUTE);
         await playOut(p1.table, [p1]);
-        p1.send({ t: "again" });
-        await settle(60);
+        await deal(p1, { t: "again" });
       }
       await wait(0);
       expect((await now(p1.table)) - start).toBeGreaterThan(31 * MINUTE);
@@ -181,7 +188,7 @@ describe("SV-T-19: the lobby keeps a stable public table", () => {
       expect(r.data.waiting).toBeGreaterThanOrEqual(0);
       const seat = p1.state.you;
       p1.close();
-      await settle();
+      await until(async () => (await snapshot(p1.table, (v) => v.state!.seats[seat].offlineSince)) !== null, "p1 offline");
       const r1 = await p1.join("/v1/tables/quick", { room: "standard" });
       expect([r1.data.table, r1.data.seat]).toEqual([p1.table, seat]);
     } finally {
@@ -270,7 +277,8 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     expect(wait).toBeLessThanOrEqual(30_000);
     await ioTimeout(host.table, 5_000);
     host.send({ t: "seat", seat: 1, bot: 0 });
-    await settle();
+    await until(async () => (await snapshot(host.table, (v) => v.state!.seats[1].kind)) === "bot", "the bot seated");
+    await drained(host.table);
     await skew(host.table, 2_500);
     host.send({ t: "start" });
     await until(async () => (await snapshot(host.table, (v) => v.state!.phase)) === "playing", "the deal");
@@ -289,7 +297,7 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     const tries = await lobbyAnswering(host.table, () => Promise.reject(new Error("lobby down")));
     const guest = await Player.make();
     expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
-    await settle();
+    await guestHere(host.table);
     const n = tries.length;
     expect(n).toBeGreaterThan(0);
     await advance(host.table, 0);
@@ -307,7 +315,7 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     const tries = await lobbyAnswering(host.table, () => Promise.reject(new Error("lobby down")));
     const guest = await Player.make();
     expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
-    await settle();
+    await guestHere(host.table);
     expect(tries).toHaveLength(2);
     const next = (await alarmAt(host.table))! - (await now(host.table));
     expect(next).toBeGreaterThan(10_000);
@@ -317,6 +325,35 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     expect(sent).toEqual([expect.objectContaining({ accounts: [host.id, guest.id], closed: false })]);
     expect(await snapshot(host.table, async (v) => (await v.stored()).state.reported)).toBe(await snapshot(host.table, (v) => v.state!.reported));
     expect((await inLobby((l) => l.live?.[host.table])).accounts).toEqual([host.id, guest.id]);
+    host.close();
+    guest.close();
+  });
+
+  it("never tells the lobby of seats its storage does not hold: a change the lobby took without its answer coming back, then the seats as before, goes out after the save", async () => {
+    const host = await quietRoom();
+    const t0 = await now(host.table);
+    await alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS - MINUTE);
+    await skew(host.table, t0 + LOBBY_REFRESH_MS + 1_000 - (await now(host.table)));
+    const log: { sent: string[]; stored: string[] }[] = [];
+    let answers = false;
+    await lobbyAnswering(host.table, async (url, init) => {
+      const stored = await snapshot(host.table, async (v) => (await v.stored()).state);
+      log.push({ sent: JSON.parse(String(init.body)).accounts, stored: seated(stored) });
+      const res = await env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(url, init);
+      if (!answers) throw new Error("the answer was lost");
+      return res;
+    });
+    const guest = await Player.make();
+    expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    await guestHere(host.table);
+    await skew(host.table, 2 * MINUTE);
+    answers = true;
+    guest.send({ t: "leave" });
+    await until(async () => (await snapshot(host.table, (v) => v.state!.seats[1].kind)) === "empty", "the guest gone");
+    await drained(host.table);
+    expect(log.map((x) => x.sent)).toEqual([[host.id, guest.id], [host.id, guest.id], [host.id]]);
+    for (const x of log) expect(x.sent).toEqual(x.stored);
+    expect((await inLobby((l) => l.live?.[host.table])).accounts).toEqual([host.id]);
     host.close();
     guest.close();
   });
