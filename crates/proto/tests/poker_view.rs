@@ -227,7 +227,7 @@ const READ: [&str; 34] = [
 
 const EXTRA_KEYS: [&str; 4] = ["seats.5.kind", "seats.6.kind", "hand.bets.5", "hand.folded.6"];
 
-const POKER_VALUES: [&str; 10] = ["waiting", "empty", "poker", "60000", "60001", "255", "256", "6", "7", "0.1"];
+const POKER_VALUES: [&str; 12] = ["waiting", "empty", "poker", "60000", "60001", "255", "256", "6", "7", "0.1", "16777219", "1e39"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Change {
@@ -243,7 +243,7 @@ fn listed(key: &str, value: Option<&str>, text: &str) -> Option<Change> {
     let count = kinds.iter().flatten().count();
     match key {
         "phase" if !matches!(value, Some("waiting" | "playing" | "results" | "closed")) => Some(Change::Phase),
-        "startsIn" if value.and_then(|v| v.parse::<f64>().ok()).is_some_and(|ms| ms.fract() != 0.0) => Some(Change::StartsIn),
+        "startsIn" if value.and_then(|v| v.parse::<f64>().ok()).is_some_and(|ms| ms.fract() != 0.0 || ms.abs() > 16_777_216.0) => Some(Change::StartsIn),
         _ if kinds[..count].iter().any(Option::is_none) => Some(Change::Gap),
         _ if kinds.iter().flatten().any(|k| !matches!(*k, "human" | "bot" | "empty")) => Some(Change::Kind),
         _ => None,
@@ -276,12 +276,14 @@ fn one_key_dropped_or_changed_reads_as_the_old_parser_read_it_but_for_the_listed
                 let change = listed(key, value, &text).unwrap_or_else(|| panic!("{at}: {key}={value:?} reads differently: {old:?} {new:?}"));
                 match change {
                     Change::Phase => {
+                        assert!(!matches!(old.phase.as_str(), "waiting" | "playing" | "results" | "closed"), "{at}: {key}={value:?}");
                         assert_eq!(new.phase, "waiting", "{at}: {key}={value:?}");
                         old.phase = new.phase.clone();
                     }
                     Change::Kind | Change::Gap => old.names = new.names.clone(),
                     Change::StartsIn => {
-                        assert!(old.starts_in.to_bits().abs_diff(new.starts_in.to_bits()) <= 1, "{at}: {key}={value:?}");
+                        let ms: f64 = value.unwrap().parse().unwrap();
+                        assert_eq!((old.starts_in, new.starts_in), (ms as f32 / 1000.0, (ms / 1000.0) as f32), "{at}: {key}={value:?}");
                         old.starts_in = new.starts_in;
                     }
                 }
@@ -291,7 +293,7 @@ fn one_key_dropped_or_changed_reads_as_the_old_parser_read_it_but_for_the_listed
         }
     }
     println!("poker: {decodes} frames with one of {} keys dropped or changed read alike but for the listed changes {changed:?}", keys.len());
-    assert!(changed.contains_key(&Change::Phase) && changed.contains_key(&Change::Kind) && changed.contains_key(&Change::Gap), "{changed:?}");
+    assert_eq!(changed.keys().copied().collect::<Vec<_>>(), [Change::Phase, Change::Kind, Change::Gap, Change::StartsIn], "{changed:?}");
 }
 
 fn old(text: &str) -> Old {
@@ -331,12 +333,15 @@ fn a_gap_in_the_seats_the_server_never_sends_now_reads_seat_by_seat() {
 }
 
 #[test]
-fn a_fraction_of_a_millisecond_the_server_never_sends_may_now_round_once() {
-    let text = "t=state\ngame=poker\nstartsIn=0.1";
-    assert_eq!((old(text).starts_in, view(text).table.starts_in), (0.1f32 / 1000.0, Some((0.1f64 / 1000.0) as f32)));
+fn a_start_time_not_a_whole_ms_below_2_24_the_server_never_sends_may_now_round_differently() {
+    for (ms, old_secs, new_secs) in [("0.1", 0.1f32 / 1000.0, (0.1f64 / 1000.0) as f32), ("16777219", 16777.22, (16777219f64 / 1000.0) as f32), ("1e39", f32::INFINITY, (1e39f64 / 1000.0) as f32)] {
+        let text = format!("t=state\ngame=poker\nstartsIn={ms}");
+        assert_eq!((old(&text).starts_in, view(&text).table.starts_in), (old_secs, Some(new_secs)), "startsIn={ms}");
+        assert_ne!(old_secs, new_secs, "startsIn={ms}");
+    }
     assert!(
         (0..=1u32 << 24).all(|ms| (ms as f32 / 1000.0).to_bits() == ((ms as f64 / 1000.0) as f32).to_bits()),
-        "server/src/tables/table.ts:2177-2178 sends whole milliseconds (Date.now(), :430): they read alike"
+        "server/src/tables/table.ts:2177-2178 sends whole ms (Date.now(), :430) up to 180000 (config.ts:76, :80): they read alike"
     );
 }
 

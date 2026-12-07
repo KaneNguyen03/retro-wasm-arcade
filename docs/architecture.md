@@ -316,7 +316,9 @@ Structure:
   `src/online.rs` compares them). `crates/cards-wasm/src/poker.rs` decodes
   Poker moves with its own numbers (-1, -2, -3); the server's Poker tests
   send the generated codes through that wasm, so a difference fails them.
-  `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK`, and
+  `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK`;
+  `proto::POKER_SEATS` repeats `SEATS.poker` in `server/src/tables/config.ts`
+  (`crates/proto/tests/poker_view.rs` holds it to the goldens); and
   `proto::TIEN_LEN_SEATS` and `proto::TIEN_LEN_RULES` repeat
   `cards::tien_len::SEATS` and `Rules::default().bits()` (tests in
   `src/tables.rs` compare them). The server writes its refusals as string
@@ -339,7 +341,8 @@ Structure:
   as of 338ed09, on every frame the goldens send down and on a one-key
   mutation grid, but for four readings of frames the server never sends,
   which that test lists and pins (a phase it does not know, a seat kind it
-  does not know, a gap in the seats, a fraction of a millisecond). Until
+  does not know, a gap in the seats, a start time that is not a whole ms
+  below 2^24). Until
   step 1.5b-ii a change to Poker's parse must also be made in proto and in
   that copy.
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls

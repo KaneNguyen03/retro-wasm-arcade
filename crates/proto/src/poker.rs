@@ -18,7 +18,8 @@ pub struct PokerHand {
     pub bets: Vec<u32>,
     pub contributed: Vec<u32>,
     pub folded: Vec<bool>,
-    /// The seat to act (0 when not said).
+    /// The seat to act while playing (0 when not said, or when no seat acts:
+    /// the server sends -1).
     pub turn: u8,
     pub button: u8,
     /// 0 before the flop, then 1 to 3.
@@ -31,7 +32,8 @@ pub struct PokerHand {
 }
 
 /// A Poker table's `state` message: what every table says, its seats being
-/// the ones the table lists (at most [`POKER_SEATS`]), then Poker's part.
+/// the first n, n being how many the table lists (at most [`POKER_SEATS`]),
+/// then Poker's part.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PokerView {
     pub table: TableView,
@@ -79,7 +81,7 @@ impl PokerView {
                 contributed: each("hand.contributed."),
                 folded: (0..count).map(|i| f.flag(&key("hand.folded.", i, ""))).collect(),
                 turn: f.int("hand.turn").unwrap_or(-1).clamp(0, 255) as u8,
-                button: chips("hand.button").min(5) as u8,
+                button: chips("hand.button").min(u32::from(POKER_SEATS) - 1) as u8,
                 street: chips("hand.street").min(3) as u8,
                 pot: chips("hand.pot"),
                 to_call: chips("hand.toCall"),
