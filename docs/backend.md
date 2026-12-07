@@ -136,7 +136,7 @@ The server stores only SHA-256 hashes of keys and codes (both long random
 values, so a plain hash is enough and costs no CPU).
 
 **Nicknames** use the game's own rule, applied again on the server
-(`server/src/names.ts`, as `clean_nickname` in `src/common.rs`; both take
+(`server/src/names.ts`, as `clean_nickname` in `crates/proto`; both take
 the letters and the length from `crates/proto`): NFC, ASCII letters and
 digits, the Vietnamese and Latin-1 letters the fonts draw, space, dot, dash,
 underscore, at most 16 characters. A short abuse filter (English and Vietnamese written without
