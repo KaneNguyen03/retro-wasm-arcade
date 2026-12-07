@@ -81,9 +81,14 @@ dev server and bundler, and cargo does the compiling:
 3. `web/index.html` uses `copy-file` links to put the `.wasm`, `web/gl.js`
    and the `web/arcade_*.js` plugins into `dist/`, and a `copy-dir` link
    copies `assets/fonts/` to `dist/fonts/`.
-4. A `post_build` hook runs `scripts/wasm-opt.sh`: Binaryen's `wasm-opt -Oz`
-   on the staged wasm (about 100 KB raw and 12 KB gzip smaller; Trunk's own
-   `data-wasm-opt` is part of the Rust pipeline that is not used). The script
+4. A `post_build` hook runs `scripts/wasm-opt.sh`: Binaryen's `wasm-opt -Oz
+   --low-memory-unused --converge` on the staged wasm (about 100 KB raw and
+   15 KB gzip smaller; the two extra flags give about 3 KB of it, for about
+   4 more seconds; Trunk's own `data-wasm-opt` is part of the Rust pipeline
+   that is not used). `--low-memory-unused` goes only to the arcade's own
+   wasm, and only while its lowest data segment starts at 1 KiB or above
+   (`wasm-dis` reads it); `scripts/wasm-opt.sh <file.wasm>`, for a file
+   given by hand, runs without it. The script
    downloads Binaryen at a pinned version once per machine into
    `~/.cache/neon-arcade` (`ARCADE_TOOLS_DIR`) and refuses it unless its
    SHA-256 matches the one written in the script. `target/` keeps cargo's
