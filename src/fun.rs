@@ -196,7 +196,9 @@ fn fade(age: f32, life: f32) -> f32 {
 /// chat's buttons. `measure` gives a text's width at a size.
 pub struct Room<'a> {
     pub size: Vec2,
+    /// The effects' size: 1 in portrait, larger in landscape.
     pub scale: f32,
+    /// Every area the effects keep clear of.
     pub avoid: Vec<Rect>,
     pub measure: &'a dyn Fn(&str, f32) -> f32,
 }
@@ -235,15 +237,19 @@ pub const TAIL: f32 = 8.0;
 
 /// Where reaction `id` goes for `spot` at full size: over the seat, or under
 /// its plate (seats along the top edge), else the other one, else beside the
-/// plate; and its tail: down (over), up (under) or none (beside).
+/// plate or the face, else along the face's row; and its tail: down (over),
+/// up (under) or none (beside).
 pub fn reaction_box(room: &Room, spot: &Spot, id: u8) -> (Rect, Option<bool>) {
     let w = reaction_text(id).map_or(REACT_SIDE, |s| (room.measure)(s, ty::LABEL) + 24.0);
     let (at, h) = (spot.at, REACT_SIDE);
     let x = (at.x - w / 2.0).min(room.size.x - 4.0 - w).max(4.0);
     let over = Rect::new(x, at.y - 34.0 - h, w, h);
     let under = Rect::new(x, spot.plate.map_or(at.y + 40.0, |p| p.bottom()) + TAIL + 4.0, w, h);
-    let side = spot.plate.unwrap_or(Rect::new(at.x - 30.0, at.y - 30.0, 60.0, 60.0));
-    let beside = [Rect::new(side.right() + 4.0, side.center().y - h / 2.0, w, h), Rect::new(side.x - 4.0 - w, side.center().y - h / 2.0, w, h)];
+    let face = Rect::new(at.x - 30.0, at.y - 30.0, 60.0, 60.0);
+    let side = spot.plate.unwrap_or(face);
+    let (l, r) = free_span(&room.avoid, Rect::new(0.0, at.y - h / 2.0, room.size.x, h), (4.0, room.size.x - 4.0), at.x, w);
+    let slid = Rect::new((at.x - w / 2.0).clamp(l, (r - w).max(l)), at.y - h / 2.0, w, h);
+    let beside = [side, face].map(|s| [Rect::new(s.right() + 4.0, s.center().y - h / 2.0, w, h), Rect::new(s.x - 4.0 - w, s.center().y - h / 2.0, w, h)]).concat().into_iter().chain([slid]);
     let tailed = |r: Rect| Rect::new(r.x, r.y - TAIL, r.w, r.h + 2.0 * TAIL);
     let first = if spot.below || over.y - TAIL < 4.0 { [under, over] } else { [over, under] };
     let pick = first.into_iter().find(|&r| room.clear(tailed(r))).or_else(|| beside.into_iter().find(|&r| room.clear(r))).unwrap_or(first[0]);
@@ -305,31 +311,50 @@ pub fn sticker_boxes(room: &Room, spot: &Spot, id: u8) -> (Rect, Option<Rect>) {
     };
     let at = spot.at;
     let mid = at.y - 10.0;
-    let mut x = at.x - wh.x / 2.0;
-    for a in room.avoid.iter().filter(|a| a.y < mid && a.bottom() > mid) {
-        if a.x < x + wh.x && a.right() > x {
-            x = if a.center().x < at.x { x.max(a.right() + 4.0) } else { x.min(a.x - 4.0 - wh.x) };
-        }
-    }
-    let x = x.clamp(6.0, room.size.x - wh.x - 6.0);
-    let (top, floor) = room.span(x, x + wh.x, mid);
-    let bottom = (at.y - 10.0 + wh.y / 2.0).min(floor);
-    let k = ((bottom - top.max(6.0)) / wh.y).clamp(0.5, 1.0);
+    let (left, right) = free_span(&room.avoid, Rect::new(0.0, mid, room.size.x, 0.0), (6.0, room.size.x - 6.0), at.x, wh.x / 2.0);
+    let wide = wh.x.min(right - left);
+    let x = (at.x - wide / 2.0).clamp(left, (right - wide).max(left));
+    let (top, floor) = room.span(x, x + wide, mid);
+    let bottom = (mid + wh.y / 2.0).min(floor);
+    let k = ((bottom - top.max(6.0)) / wh.y).min(wide / wh.x).clamp(0.5, 1.0);
     let (w, h) = (wh.x * k, wh.y * k);
-    let face = Rect::new(x + (wh.x - w) / 2.0, bottom - h, w, h);
+    let face = Rect::new(x + (wide - w) / 2.0, bottom - h, w, h);
     let caption = caption_text(id).map(|text| {
         let t = 15.0 * room.scale;
         let (w, h) = ((room.measure)(text, t) + 14.0, t * 1.5);
         let x = (face.center().x - w / 2.0).clamp(4.0, room.size.x - w - 4.0);
-        let mid = face.center().y - h / 2.0;
+        let mid = face.bottom() - h;
+        let plate = spot.plate.unwrap_or(face);
+        let by_plate = plate.center().y - h / 2.0;
         room.pick(&[
             Rect::new(x, face.y - 4.0 - h, w, h),
             Rect::new(face.right() + 4.0, mid, w, h),
             Rect::new(face.x - 4.0 - w, mid, w, h),
-            Rect::new(x, spot.plate.map_or(face.bottom(), |p| p.bottom()) + 4.0, w, h),
+            Rect::new(plate.right() + 4.0, by_plate, w, h),
+            Rect::new(plate.x - 4.0 - w, by_plate, w, h),
+            Rect::new(x, plate.bottom() + 4.0, w, h),
         ])
     });
     (face, caption)
+}
+
+/// The span of `(lo, hi)` free of every block crossing `band` (4 units
+/// apart): the one nearest `near` at least `min` wide, else the widest.
+pub fn free_span(blocks: &[Rect], band: Rect, (lo, hi): (f32, f32), near: f32, min: f32) -> (f32, f32) {
+    let mut cuts: Vec<(f32, f32)> = blocks.iter().filter(|b| b.overlaps(&band)).map(|b| (b.x - 4.0, b.right() + 4.0)).collect();
+    cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut spans, mut x) = (Vec::new(), lo);
+    for (from, to) in cuts {
+        if from > x {
+            spans.push((x, from.min(hi)));
+        }
+        x = x.max(to);
+    }
+    spans.push((x, hi));
+    spans.retain(|s| s.1 > s.0);
+    let off = |s: &(f32, f32)| (s.0 - near).max(near - s.1).max(0.0);
+    let widest = spans.iter().copied().max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)));
+    spans.iter().copied().filter(|s| s.1 - s.0 >= min).min_by(|a, b| off(a).total_cmp(&off(b))).or(widest).unwrap_or((lo, lo))
 }
 
 const HIT_REACH: [(f32, f32); 7] = [(2.45, 3.25), (2.45, 3.25), (1.8, 1.6), (3.6, 3.6), (3.5, 0.5), (3.5, 0.5), (3.8, 3.0)];

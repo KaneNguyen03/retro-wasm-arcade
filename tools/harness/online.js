@@ -730,7 +730,29 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await shot(b, "chat-muted", "the muted player's seat carries a crossed bubble (phone)");
   await tap(b, `seat_${seatA}`);
   await tap(b, "mute");
-  rec.notes.push("chat: sent, filtered, cut at 250, host off and on, muted");
+  await gap();
+  const px = probeOf(await a.d.state());
+  if (px && px.screen === "waiting" && px.start) await a.d.point(px.start[0], px.start[1], 1);
+  const playing = (x) => x.screen === "playing" && x.phase === "play";
+  await until(a, playing, 600);
+  pb = await until(b, playing, 600);
+  check("the host deals a hand for the chat bubbles in play", pb && playing(pb), JSON.stringify(pb && { screen: pb.screen, phase: pb.phase }));
+  await tap(a, "chat_open");
+  await type(a, "Đánh nhanh lên nào, tới lượt bạn rồi đó");
+  await tap(a, "chat_close");
+  await until(b, (x) => playing(x) && x.chat.bubbles.includes(seatA), 300);
+  await b.d.frames(4);
+  check("during the hand, the friend's chat bubble shows on the phone when it is shot", await showsBubble(b, seatA));
+  await shot(b, "chat-bubble-play", "during a hand: the friend's two-row chat bubble at the left seat, clear of the cards, the pile, the badges and the buttons");
+  await gap();
+  await tap(b, "chat_open");
+  await type(b, "Bài xấu quá, ván sau gỡ lại nhé \u{1F525}");
+  await tap(b, "chat_close");
+  await until(a, (x) => playing(x) && x.chat.bubbles.includes(seatB), 300);
+  await a.d.frames(4);
+  check("during the hand, the friend's chat bubble shows on the desktop when it is shot", await showsBubble(a, seatB));
+  await shot(a, "chat-bubble-play", "during a hand: the friend's chat bubble at the right seat, clear of the cards, the pile, the badges and the buttons");
+  rec.notes.push("chat: sent, filtered, cut at 250, host off and on, muted, bubbles in play");
 }
 
 // Two players from their own devices (a desktop and a phone): one opens a

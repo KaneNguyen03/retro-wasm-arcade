@@ -829,11 +829,14 @@ impl TienLen {
         let g = self.geo();
         let o = self.online.as_ref().expect("online");
         let v = o.view.as_ref();
-        let waiting = v.is_some_and(|v| v.table.phase == TPhase::Waiting);
-        let mine = if waiting {
-            if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) }
-        } else {
-            vec2(if self.portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y + 10.0)
+        let phase = v.map(|v| v.table.phase);
+        let waiting = phase == Some(TPhase::Waiting);
+        let mine = match (phase, self.portrait) {
+            (Some(TPhase::Waiting), true) => vec2(210.0, 680.0),
+            (Some(TPhase::Waiting), false) => vec2(500.0, 440.0),
+            (Some(TPhase::Results), true) => vec2(210.0, 650.0),
+            (_, true) => vec2(210.0, 500.0),
+            (_, false) => vec2(120.0, 360.0),
         };
         let plate = |at: Vec2| table_ui::plate_area(at, 26.0, 1.0, g.size.x);
         let mut seats = vec![crate::chat::Spot::new(o.server_seat(0), mine, Rect::new(0.0, 0.0, 0.0, 0.0), false, waiting.then(|| plate(mine)))];
@@ -859,8 +862,34 @@ impl TienLen {
             } else {
                 Vec::new()
             },
-            busy: if waiting { vec![l.panel, Rect::new(l.less.x, l.less.y, l.more.right() - l.less.x, l.less.h), l.leave, l.rules] } else { Vec::new() },
+            busy: match phase {
+                Some(TPhase::Waiting) => vec![l.panel, Rect::new(l.less.x, l.less.y, l.more.right() - l.less.x, l.less.h), l.leave, l.rules],
+                Some(TPhase::Results) => [self.sheet_rect(), g.play, g.pass, g.hint].into_iter().chain(self.end_rects().into_iter().map(|e| e.1)).collect(),
+                _ => self.play_busy(),
+            },
         }
+    }
+
+    fn play_busy(&self) -> Vec<Rect> {
+        let g = self.geo();
+        let (bw, ph) = (g.back_w, g.pile_w * CARD_RATIO);
+        let ends = self.pile_slots(cards::tien_len::HAND);
+        let pile = ends[ends.len() - 1].x - ends[0].x + g.pile_w;
+        let (cx, bar) = if self.portrait { (g.size.x / 2.0, 300.0) } else { (390.0, 360.0) };
+        let mut busy = vec![
+            Rect::new(g.pile.x - pile / 2.0, g.pile.y - ph / 2.0 - 4.0, pile, ph + 34.0),
+            Rect::new(cx - bar / 2.0, g.note_y - 18.0, bar, 36.0),
+            g.play,
+            g.pass,
+            g.hint,
+            g.sort,
+        ];
+        for fan in &g.fan[1..] {
+            let badge = *fan + vec2(bw * 0.5 + 14.0, bw * 0.55);
+            busy.push(Rect::new(fan.x - bw / 2.0 - 22.0, fan.y - bw * 0.72 - 6.0, bw + 44.0, bw * 1.44 + 12.0));
+            busy.push(Rect::new(badge.x - 14.0, badge.y - 14.0, 28.0, 28.0));
+        }
+        busy
     }
 
     fn online_table_input(&mut self, dt: f32, input: &Input, l: &Lay) {
@@ -2634,19 +2663,29 @@ mod tests {
         for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
             crate::i18n::set_lang(lang);
             for portrait in [true, false] {
-                for (you, phase, hand) in [(0, "waiting", None), (0, "playing", Some((1, 5, 1, set("4h 5d"), None)))] {
+                let playing = state(0, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), "");
+                for (phase, msgs) in [
+                    ("waiting", vec![state(0, "waiting", None, "")]),
+                    ("playing", vec![playing.clone()]),
+                    ("results", vec![playing.clone(), state(0, "results", None, &end_of_hand(1, 31, ""))]),
+                ] {
                     let (mut g, conn) = online_game();
                     g.layout(portrait);
-                    conn.borrow_mut().inbox.push(state(you, phase, hand, ""));
-                    frames(&mut g, 1);
+                    for m in msgs {
+                        conn.borrow_mut().inbox.push(m);
+                        frames(&mut g, 90);
+                    }
                     let cx = g.chat_ctx();
                     assert_eq!(cx.seats.iter().map(|s| s.plate.is_some()).collect::<Vec<_>>(), [phase == "waiting", true, true, true]);
                     assert!(cx.seats[1..].iter().zip(1..).all(|(s, local)| s.at == g.geo().avatar[local]), "every seat's effects point at its face's centre");
                     assert!(cx.seats[1..].iter().all(|s| s.plate.is_some_and(|p| s.area.contains(p.center()))), "a tap on a name plate opens the seat's sheet");
                     let l = lay(portrait);
-                    let waiting_text = [l.panel, Rect::new(l.less.x, l.less.y, l.more.right() - l.less.x, l.less.h)];
-                    assert_eq!(waiting_text.iter().all(|r| cx.busy.contains(r)), phase == "waiting", "the waiting room's panel and points are kept clear");
-                    crate::chat::assert_effects_keep_clear(&cx, &format!("{lang:?} {phase}, portrait {portrait}"));
+                    let busy = |r: Rect| cx.busy.contains(&r);
+                    let g2 = g.geo();
+                    assert_eq!(busy(l.panel), phase == "waiting", "the waiting room's panel is kept clear");
+                    assert_eq!([g2.play, g2.pass, g2.hint].iter().all(|r| busy(*r)), phase != "waiting", "the table's buttons are kept clear");
+                    assert_eq!(busy(g.sheet_rect()), phase == "results", "the results sheet is kept clear");
+                    crate::chat::assert_effects_keep_clear(&cx, Some(cx.seats[0].seat), &[], &format!("{lang:?} {phase}, portrait {portrait}"));
                 }
             }
         }

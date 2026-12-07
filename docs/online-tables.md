@@ -805,19 +805,38 @@ picker and Poker's NICE button are gone.
 - **Clear of the name plates and the game's text:** a seat's sticker and
   its caption, a throw's hit, its reactions and its chat bubble keep clear
   of every seat's name plate (`table_ui::plate_area`), of the areas the
-  game declares busy (`chat::Ctx::busy`: Tiến lên's waiting panel, points
-  row, LEAVE and RULES; Poker's SHARE LINK, LEAVE, pot label and the
-  player's cards) and of the star and chat buttons. One box function per
-  kind (`fun::sticker_boxes`, `hit_box`, `reaction_box`, the chat's
-  bubble) places the drawing from one `fun::Room`, built by `chat::room`
-  for the drawing and the tests alike. A sticker shrinks under what is
-  above it; a caption goes over the face, else beside it, else under the
-  plate; a reaction over the seat or under its plate, else beside it; a
-  splat rises to the top of the face before it shrinks. A chat bubble is
-  at least 150 dp wide (200 in landscape): over the seat, under its plate,
-  or beside it, wherever it fits, else at that width over another seat's
-  plate. The test `nothing_at_a_seat_covers_its_name_plate` checks every
-  seat, the player's own included, in both games, portrait and landscape.
+  game declares busy in every phase (`chat::Ctx::busy`), of the host's
+  controls (`chat::Ctx::keep`) and of the star and chat buttons.
+  - Tiến lên: the waiting panel, points row, LEAVE and RULES and the
+    host's REMOVE buttons; during a hand the pile (as wide as the widest
+    play), the note line, PLAY, PASS, HINT and SORT, and the other seats'
+    cards and cards-left badges; at the end the results sheet, its buttons
+    and the cards each seat still holds.
+  - Poker: SHARE LINK and LEAVE always; during a hand the pot label, the
+    board, the turn line and the player's cards and hand name; in setup
+    the hint line, with +BOT, level, X, chips -/+ and START kept clear.
+    Setup still places effects at the table's seat positions, not at the
+    rows it draws (a follow-up issue).
+
+  One box function per kind (`fun::sticker_boxes`, `hit_box`,
+  `reaction_box`, the chat's bubble) places the drawing from one
+  `fun::Room`, built by `chat::room` for the drawing and the tests alike.
+  A sticker shrinks under what is above it and moves along its row to the
+  nearest free place; a caption goes over the face, else beside it, else
+  beside or under the plate; a reaction over the seat or under its plate,
+  else beside it, else along the face's row; a splat rises to the top of
+  the face before it shrinks. A chat bubble is 200 dp wide in landscape
+  where it fits and never under 150: over the seat, under its plate (and
+  under the cards just below it), or beside the seat on one of two rows
+  (centred on the face above the seat's own plate, or ending at the
+  face's centre), always next to the seat it belongs to. Where none fits,
+  the widest of those places takes a 150 dp bubble over another seat's
+  plate, never over the game's text or buttons; only Poker's two upper
+  side seats in portrait with six players do that. The test
+  `nothing_at_a_seat_covers_its_name_plate` checks every seat in both
+  games, portrait and landscape, in the waiting room or setup, during a
+  hand and at the results, the player's own seat and a spectator's view
+  included.
 - **Stickers:** ten original faces (laughing, smug, crying "lost again",
   shocked, sleepy "hurry up", angry, cool, a kiss, party, a wink) and four
   friendly teasing phrases, played for 3 s at the sender's seat with a
