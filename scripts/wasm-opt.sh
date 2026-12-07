@@ -6,7 +6,7 @@
 # which this project does not use (see Trunk.toml).
 #
 #   scripts/wasm-opt.sh                 the wasm in $TRUNK_STAGING_DIR
-#   scripts/wasm-opt.sh <file.wasm>     that file, in place
+#   scripts/wasm-opt.sh <file.wasm>     that file, in place (without --low-memory-unused)
 #
 # wasm-opt comes from Binaryen's prebuilt release at a pinned version, checked
 # against the SHA-256 below before it is unpacked, and kept in
@@ -69,14 +69,18 @@ fi
 # the stripped wasm has no target_features section for wasm-opt to read them from.
 # --low-memory-unused assumes nothing lives in the first 1 KiB
 # (https://github.com/WebAssembly/binaryen/blob/version_123/src/passes/OptimizeAddedConstants.cpp).
-# rust-lld puts the 1 MiB stack below the data, so only a stack that has
-# already overflowed reaches it; a module whose data starts lower goes
-# without the flag.
-low=--low-memory-unused
-lowest="$("$HOME_DIR/bin/wasm-dis" "$file" | grep -o '^ (data [^(]*(i32.const [0-9]*' | grep -o '[0-9]*$' | sort -n | sed -n 1p)"
-if [[ -z "$lowest" || "$lowest" -lt 1024 ]]; then
-  low=
-  echo "wasm-opt.sh: lowest data segment at ${lowest:-none}, not above the first 1 KiB: no --low-memory-unused"
+# Only the arcade's own wasm gets it: rust-lld puts the 1 MiB stack below
+# the data, so only a stack that has already overflowed reaches that range,
+# and the data is checked to start above it. A file given by hand goes
+# without.
+low=
+if [[ $# -eq 0 ]]; then
+  lowest="$("$HOME_DIR/bin/wasm-dis" "$file" | awk 'match($0, /^ \(data [^(]*\(i32\.const [0-9]+/) { v = substr($0, RSTART, RLENGTH); sub(/.*const /, "", v); if (m == "" || v + 0 < m) m = v + 0 } END { print m }')"
+  if [[ -n "$lowest" && "$lowest" -ge 1024 ]]; then
+    low=--low-memory-unused
+  else
+    echo "wasm-opt.sh: lowest data segment at ${lowest:-none}, not above the first 1 KiB: no --low-memory-unused"
+  fi
 fi
 before="$(wc -c <"$file" | tr -d ' ')"
 "$WASM_OPT" -Oz ${low:+"$low"} --converge \
