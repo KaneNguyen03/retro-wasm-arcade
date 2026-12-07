@@ -98,8 +98,7 @@ fn easy(t: &Table, seat: u8, moves: &[Move], rng: &mut Rng) -> Move {
     if ps.is_empty() || rng.chance(0.25) {
         return Move::Pass;
     }
-    ps.sort_by_key(|p| combo(*p).top);
-    Move::Play(ps[0])
+    Move::Play(*ps.iter().min_by_key(|p| combo(**p).top).expect("not empty"))
 }
 
 /// What the cards a player cannot see could still play, for card counting:
@@ -442,16 +441,18 @@ fn scored_moves(t: &Table, seat: u8, moves: &[Move], threats: Option<&Threats>, 
         };
         out.push((score, m));
     }
-    // Best score first; between equal scores, the lower top card.
+    crate::stable_sort(out, |a, b| best_first(a, b).is_lt());
+    None
+}
+
+// Best score first; between equal scores, the lower top card.
+fn best_first(a: &(f32, Move), b: &(f32, Move)) -> core::cmp::Ordering {
     let top = |m: &Move| match m {
         Move::Play(p) => combo(*p).top,
         Move::Pass => Card(254),
     };
-    out.sort_by(|a, b| {
-        let q = |x: f32| (x * 1000.0 + 0.5) as i64;
-        q(a.0).cmp(&q(b.0)).then(top(&a.1).cmp(&top(&b.1)))
-    });
-    None
+    let q = |x: f32| (x * 1000.0 + 0.5) as i64;
+    q(a.0).cmp(&q(b.0)).then(top(&a.1).cmp(&top(&b.1)))
 }
 
 #[cfg(test)]
@@ -466,6 +467,44 @@ mod tests {
 
     fn table(hands: [&str; 4], starter: Option<u8>) -> Table {
         Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, Rules::BARE)
+    }
+
+    fn random_plays(rng: &mut Rng) -> Vec<CardSet> {
+        let n = 13 + rng.below(14);
+        let hand = crate::card::deal(rng, 1, n)[0];
+        let mut v = crate::tien_len::plays(hand);
+        rng.shuffle(&mut v);
+        v
+    }
+
+    #[test]
+    fn scored_moves_sort_in_the_order_of_slice_sort_by() {
+        let mut rng = Rng::new(5);
+        for round in 0..400 {
+            let mut v: Vec<(f32, Move)> = Vec::new();
+            for p in random_plays(&mut rng) {
+                let step = rng.below(40) as f32 * 0.25 - 5.0;
+                let nudge = [0.0, 0.0004, 0.0005, -0.0004][rng.below(4)];
+                let m = if rng.chance(0.05) { Move::Pass } else { Move::Play(p) };
+                v.push((step + nudge, m));
+            }
+            let mut old = v.clone();
+            old.sort_by(best_first);
+            let mut new = v;
+            crate::stable_sort(&mut new, |a, b| best_first(a, b).is_lt());
+            assert_eq!(new, old, "round {round}");
+        }
+    }
+
+    #[test]
+    fn the_easy_bot_s_lowest_play_is_the_first_after_a_stable_sort() {
+        let mut rng = Rng::new(9);
+        for _ in 0..400 {
+            let ps = random_plays(&mut rng);
+            let mut sorted = ps.clone();
+            sorted.sort_by_key(|p| combo(*p).top);
+            assert_eq!(ps.iter().min_by_key(|p| combo(**p).top), sorted.first());
+        }
     }
 
     #[test]
