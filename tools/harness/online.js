@@ -24,7 +24,7 @@ const path = require("path");
 const net = require("net");
 const { spawn, spawnSync } = require("child_process");
 const { serve } = require("./lib/server");
-const { Driver } = require("./lib/driver");
+const { Driver, MS_BASE, MS_PER_FRAME, SOCIAL_GAP_FRAMES } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
 const runPoker = require("./poker-online");
@@ -577,7 +577,11 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   };
   const gap = async () => {
     const end = Date.now() + 3200;
-    while (Date.now() < end) {
+    const frame = () => a.page.evaluate(() => window.arcade.frame);
+    const after = (await frame()) + SOCIAL_GAP_FRAMES;
+    const limit = Date.now() + MS_BASE + SOCIAL_GAP_FRAMES * MS_PER_FRAME;
+    while (Date.now() < end || (await frame()) < after) {
+      if (Date.now() > limit) throw new Error(`the chat gap: page A drew ${await frame()} of ${after} frames in time`);
       await keep();
       await a.page.waitForTimeout(200);
     }
@@ -637,14 +641,17 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await b.page.setViewportSize({ width: 390, height: 844 });
   await b.d.frames(6);
   await tap(b, "chat_close");
+  await gap();
   await tap(a, "chat_toggle");
   pb = await until(b, (x) => x.chat && x.chat.mode === "off", 300);
   check("the host turns chat off for the room", pb.chat.mode === "off", pb.chat.mode);
+  await gap();
   await tap(a, "chat_toggle");
   pb = await until(b, (x) => x.chat && x.chat.mode === "on", 300);
   check("and on again", pb.chat.mode === "on", pb.chat.mode);
   await tap(a, "chat_close");
   const seatB = probeOf(await b.d.state()).chat.you;
+  await gap();
   await tap(a, `seat_${seatB}`);
   await a.d.frames(3);
   await shot(a, "throw-sheet", "a seat's sheet: things to throw at that player, and MUTE");

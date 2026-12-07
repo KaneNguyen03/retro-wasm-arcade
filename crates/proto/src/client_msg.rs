@@ -3,6 +3,7 @@ use alloc::string::String;
 /// A message to a card table's socket: one variant per shape the server
 /// reads. [`ClientMsg::write_json`] writes it as JSON with no spaces, `"t"`
 /// first and the other keys in the order of the fields.
+#[derive(Clone)]
 pub enum ClientMsg<'a> {
     /// Keep-alive. The page writes it itself.
     Ping,

@@ -818,7 +818,7 @@ fn sv_c_19_reactions_wait_for_the_gap_on_the_page() {
     assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::React { id: 5 }.to_json());
     react(&mut g, 3);
     assert_eq!(sent(&conn, "react").len(), 1, "{:?}", conn.borrow().sent);
-    frames(&mut g, 76);
+    frames(&mut g, 92);
     react(&mut g, 3);
     assert_eq!(sent(&conn, "react"), [ClientMsg::React { id: 5 }.to_json(), ClientMsg::React { id: 3 }.to_json()]);
 }
