@@ -67,11 +67,19 @@ fi
 # The features are rustc's defaults for wasm32-unknown-unknown
 # (https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html);
 # the stripped wasm has no target_features section for wasm-opt to read them from.
-# --low-memory-unused: rust-lld puts the 1 MiB stack below the data, so the
-# first 1 KiB is reached only by a stack that has already overflowed
+# --low-memory-unused assumes nothing lives in the first 1 KiB
 # (https://github.com/WebAssembly/binaryen/blob/version_123/src/passes/OptimizeAddedConstants.cpp).
+# rust-lld puts the 1 MiB stack below the data, so only a stack that has
+# already overflowed reaches it; a module whose data starts lower goes
+# without the flag.
+low=--low-memory-unused
+lowest="$("$HOME_DIR/bin/wasm-dis" "$file" | grep -o '^ (data [^(]*(i32.const [0-9]*' | grep -o '[0-9]*$' | sort -n | sed -n 1p)"
+if [[ -z "$lowest" || "$lowest" -lt 1024 ]]; then
+  low=
+  echo "wasm-opt.sh: lowest data segment at ${lowest:-none}, not above the first 1 KiB: no --low-memory-unused"
+fi
 before="$(wc -c <"$file" | tr -d ' ')"
-"$WASM_OPT" -Oz --low-memory-unused --converge \
+"$WASM_OPT" -Oz ${low:+"$low"} --converge \
   --enable-bulk-memory --enable-multivalue --enable-mutable-globals \
   --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext \
   "$file" -o "$file.opt"
