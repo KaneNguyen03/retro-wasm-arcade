@@ -78,9 +78,10 @@ Not scheduled, and reconsidered only on these conditions:
   kept in the generator (`crates/proto/examples/generate.rs`).
   `server/test/proto.test.ts` holds it to `proto::points_for` at every score
   of the generated grid.
-- `crates/cards-wasm` may depend on `cards` only, so it keeps its own Poker
+- `crates/cards-wasm` depended on `cards` only, so it keeps its own Poker
   move numbers (-1, -2, -3); the server's Poker tests send the generated
-  codes through it.
+  codes through it. Since plan step 2.1 it may also depend on `proto`, and
+  `server/src/core.ts` is the server's one loader of it.
 - The shell stays, so the move needs no Durable Object migration and no
   change to class names, stored state, the D1 schema or the wire format.
 - Two languages remain on the server until the shell is the only TypeScript

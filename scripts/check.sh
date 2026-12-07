@@ -130,6 +130,9 @@ SKIPPED=78
 WASM=dist/retro-wasm-arcade.wasm
 export WASM_GZIP_BUDGET_BYTES=420000
 export WASM_BUDGET_BYTES=1000000
+# The server's own wasm counts toward the Worker's size and startup limits
+# (https://developers.cloudflare.com/workers/platform/limits/).
+export SERVER_WASM_BUDGET_BYTES=262144
 
 say() { printf '%s\n' "$*"; }
 fail() { say "  x $*"; }
@@ -157,6 +160,14 @@ step_lint() {
   scripts/test-guardrails.sh || bad=1
 
   scripts/gen-proto.sh --check || { fail "a file generated from crates/proto is out of date (above)"; bad=1; }
+
+  local wasm want
+  for wasm in "server/test/trap.wasm 0061736d010000000109026000017f60017f000303020001071c020e746c5f6162695f76657273696f6e000007746c5f6672656500010a0a02040041070b0300000b" \
+    "server/test/abi6.wasm 0061736d010000000109026000017f60017f000303020001071c020e746c5f6162695f76657273696f6e000007746c5f6672656500010a0a02040041060b0300000b"; do
+    want="${wasm#* }"
+    wasm="${wasm%% *}"
+    [[ "$(od -An -v -tx1 "$wasm" | tr -d ' \n')" == "$want" ]] || { fail "$wasm is not the module its bytes in scripts/check.sh say (server/test/core.test.ts)"; bad=1; }
+  done
 
   # Every game file has its own tests and is in the list the hub reads.
   local id
@@ -213,6 +224,13 @@ step_server() {
   fi
   # The card rules as WebAssembly, which the tables' Durable Object loads.
   scripts/build-rules-wasm.sh || { fail "server: building the rules wasm"; return 1; }
+  local size
+  size="$(wc -c <server/src/cards.wasm | tr -d ' ')"
+  if [[ $size -gt $SERVER_WASM_BUDGET_BYTES ]]; then
+    fail "server/src/cards.wasm is $size bytes, over the ceiling of $SERVER_WASM_BUDGET_BYTES (SERVER_WASM_BUDGET_BYTES in scripts/check.sh)"
+    return 1
+  fi
+  say "server wasm size: $size bytes, ceiling $SERVER_WASM_BUDGET_BYTES"
   (cd server && npx tsc --noEmit) || { fail "server: TypeScript check"; return 1; }
   (cd server && WIRE= npx vitest run) || { fail "server: tests"; return 1; }
   scripts/wire-fixtures.sh --check || { fail "server: the wire goldens (above; docs/backend.md, \"Wire fixtures\")"; return 1; }

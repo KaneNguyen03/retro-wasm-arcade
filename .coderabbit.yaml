@@ -134,10 +134,11 @@ reviews:
 
     - path: "crates/cards-wasm/**"
       instructions: |
-        The thin C-like WebAssembly boundary the server loads (server/src/tables/rules.ts). It may depend on
-        the cards crate only. It translates numbers and JSON in and out; it holds no game rule of its own.
+        The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
+        exports are wrapped in server/src/tables/rules.ts). It may depend on the cards and proto crates only.
+        It translates numbers and JSON in and out; it holds no game rule of its own.
         Flag: rule logic here (it belongs in crates/cards); a change to an exported function or refusal code
-        without the matching change in server/src/tables/rules.ts, or without re-running
+        without the matching change in server/src/core.ts (Exports, ABI) and server/src/tables/rules.ts, or without re-running
         `cargo run -p cards-wasm --example parity` (the fixtures are filtered from this review; say so if the
         PR description does not mention it); unsafe without a stated invariant; output that could expose a
         hidden hand, the seed or the deck.

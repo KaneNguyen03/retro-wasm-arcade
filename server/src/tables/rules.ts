@@ -1,6 +1,6 @@
 // The Tiến lên rules from the game's own Rust crate (crates/cards), compiled
-// to WebAssembly (crates/cards-wasm, built into ./cards.wasm by
-// scripts/build-rules-wasm.sh) and called from here. No rule is written in
+// to WebAssembly (crates/cards-wasm, built into ../cards.wasm by
+// scripts/build-rules-wasm.sh, loaded by ../core.ts) and called from here. No rule is written in
 // TypeScript: dealing, checking, applying, the bots and the settlement are
 // the crate's.
 //
@@ -8,72 +8,14 @@
 // is a mask, or PASS.
 
 import { POKER_CALL as CALL, POKER_CHECK as CHECK, POKER_FOLD as FOLD, POKER_MAX_CHIPS } from "../gen/proto";
-import cardsWasm from "./cards.wasm";
+import { core, coreGeneration, guarded } from "../core";
 
 export const PASS = -1;
-
-/** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
-const ABI = 7;
-
-interface Exports {
-  memory: WebAssembly.Memory;
-  tl_abi_version(): number;
-  tl_out_ptr(): number;
-  tl_new(seedHi: number, seedLo: number, starter: number, seated: number, rules: number): number;
-  tl_free(h: number): void;
-  tl_check(h: number, seat: number, cards: number): number;
-  tl_apply(h: number, seat: number, cards: number): number;
-  tl_bot(h: number, level: number, seedHi: number, seedLo: number): number;
-  tl_auto(h: number): number;
-  tl_auto_pass(h: number): number;
-  tl_view(h: number): number;
-  tl_legal(h: number, seat: number): number;
-  tl_seat_view(h: number, seat: number): number;
-  pk_new(hi: number, lo: number, seats: number, button: number, blind: number, a: number, b: number, c: number, d: number, e: number, f: number): number;
-  pk_free(h: number): void;
-  pk_check(h: number, seat: number, move: number): number;
-  pk_apply(h: number, seat: number, move: number): number;
-  pk_bot(h: number, level: number, hi: number, lo: number): number;
-  pk_view(h: number, seat: number): number;
-}
-
-let instance: Exports | null = null;
-/** Goes up each time the module is made afresh: hands from an older instance are gone. */
-let generation = 0;
-
-/** Throws the module away after a trap (a panic in the rules), so one bad hand cannot break every table in this isolate. */
-function guarded<T>(f: () => T): T {
-  try {
-    return f();
-  } catch (e) {
-    if (e instanceof WebAssembly.RuntimeError) {
-      instance = null;
-      generation += 1;
-    }
-    throw e;
-  }
-}
-
-export function rulesGeneration(): number {
-  return generation;
-}
-
-function rules(): Exports {
-  if (!instance) {
-    const inst = new WebAssembly.Instance(cardsWasm, {});
-    const ex = inst.exports as unknown as Exports;
-    if (ex.tl_abi_version() !== ABI) {
-      throw new Error(`cards.wasm speaks interface ${ex.tl_abi_version()}, this server ${ABI}`);
-    }
-    instance = ex;
-  }
-  return instance;
-}
 
 const decoder = new TextDecoder();
 
 function readOut(len: number): string {
-  const ex = rules();
+  const ex = core();
   return decoder.decode(new Uint8Array(ex.memory.buffer, ex.tl_out_ptr(), len));
 }
 
@@ -213,28 +155,28 @@ export class Hand {
   constructor(seed: bigint, starter: number, seated = 15, options: number = RULES.defaults) {
     if (!isRuleBits(options)) throw new Error("bad rule options");
     const [hi, lo] = seedHalves(seed);
-    const h = guarded(() => rules().tl_new(hi, lo, starter, seated, options));
+    const h = guarded(() => core().tl_new(hi, lo, starter, seated, options));
     if (h === 0xffffffff || h === -1) throw new Error("bad rule options");
     this.h = h;
-    this.generation = generation;
+    this.generation = coreGeneration();
   }
 
   /** 0 when `seat` may make the move, else the refusal's name. */
   check(seat: number, move: number): string | null {
-    const r = guarded(() => rules().tl_check(this.h, seat, move));
+    const r = guarded(() => core().tl_check(this.h, seat, move));
     return r === 0 ? null : REFUSALS[-r] ?? "refused";
   }
 
   /** Applies the move, or refuses it and changes nothing. */
   apply(seat: number, move: number): { ok: true; outcome: Outcome } | { ok: false; refusal: string } {
-    const r = guarded(() => rules().tl_apply(this.h, seat, move));
+    const r = guarded(() => core().tl_apply(this.h, seat, move));
     return r > 0 ? { ok: true, outcome: decodeOutcome(r) } : { ok: false, refusal: REFUSALS[-r] ?? "refused" };
   }
 
   /** The move a bot of `level` makes for the seat to move, seeded. */
   bot(level: number, seed: bigint): number {
     const [hi, lo] = seedHalves(seed);
-    const m = guarded(() => rules().tl_bot(this.h, level, hi, lo));
+    const m = guarded(() => core().tl_bot(this.h, level, hi, lo));
     if (m === -2 || m === -9) throw new Error("no seat may move");
     return m;
   }
@@ -246,7 +188,7 @@ export class Hand {
    * is known; never by a client.
    */
   auto(): number | null {
-    const m = guarded(() => rules().tl_auto(this.h));
+    const m = guarded(() => core().tl_auto(this.h));
     return m >= 0 ? m : null;
   }
 
@@ -256,7 +198,7 @@ export class Hand {
    * the trick only, which every player sees.
    */
   autoPass(): boolean {
-    const r = guarded(() => rules().tl_auto_pass(this.h));
+    const r = guarded(() => core().tl_auto_pass(this.h));
     if (r < 0) throw new Error("no table");
     return r === 1;
   }
@@ -267,7 +209,7 @@ export class Hand {
 
   /** The state exactly as the crate wrote it (the parity test hashes it). */
   viewText(): string {
-    const n = guarded(() => rules().tl_view(this.h));
+    const n = guarded(() => core().tl_view(this.h));
     if (n === 0) throw new Error("no table");
     return readOut(n);
   }
@@ -278,18 +220,18 @@ export class Hand {
   }
 
   seatViewText(seat: number): string {
-    const n = guarded(() => rules().tl_seat_view(this.h, seat));
+    const n = guarded(() => core().tl_seat_view(this.h, seat));
     if (n === 0) throw new Error("no table or seat");
     return readOut(n);
   }
 
   legal(seat: number): number[] {
-    const n = guarded(() => rules().tl_legal(this.h, seat));
+    const n = guarded(() => core().tl_legal(this.h, seat));
     return n === 0 ? [] : (JSON.parse(readOut(n)) as number[]);
   }
 
   free(): void {
-    if (this.generation === generation) guarded(() => rules().tl_free(this.h));
+    if (this.generation === coreGeneration()) guarded(() => core().tl_free(this.h));
     this.h = -1;
   }
 }
@@ -348,33 +290,33 @@ export class PokerHand {
   constructor(seed: bigint, stacks: number[], button: number, blind: number) {
     const [hi, lo] = seedHalves(seed);
     const s = [0, 0, 0, 0, 0, 0].map((_, i) => stacks[i] ?? 0);
-    const h = guarded(() => rules().pk_new(hi, lo, stacks.length, button, blind, s[0], s[1], s[2], s[3], s[4], s[5]));
+    const h = guarded(() => core().pk_new(hi, lo, stacks.length, button, blind, s[0], s[1], s[2], s[3], s[4], s[5]));
     if (h < 0) throw new Error("bad poker deal");
     this.h = h;
     this.seats = stacks.length;
-    this.generation = generation;
+    this.generation = coreGeneration();
   }
 
   check(seat: number, move: number): string | null {
-    const r = guarded(() => rules().pk_check(this.h, seat, move));
+    const r = guarded(() => core().pk_check(this.h, seat, move));
     return r === 0 ? null : POKER_REFUSALS[-r] ?? "refused";
   }
 
   apply(seat: number, move: number): { ok: true; over: boolean } | { ok: false; refusal: string } {
-    const r = guarded(() => rules().pk_apply(this.h, seat, move));
+    const r = guarded(() => core().pk_apply(this.h, seat, move));
     if (r > 0) return { ok: true, over: (r & 4) !== 0 };
     return { ok: false, refusal: POKER_REFUSALS[-r] ?? "refused" };
   }
 
   bot(level: number, seed: bigint): number {
     const [hi, lo] = seedHalves(seed);
-    const m = guarded(() => rules().pk_bot(this.h, level, hi, lo));
+    const m = guarded(() => core().pk_bot(this.h, level, hi, lo));
     if (m === -9) throw new Error("no seat may move");
     return m;
   }
 
   viewText(seat: number): string {
-    const n = guarded(() => rules().pk_view(this.h, seat));
+    const n = guarded(() => core().pk_view(this.h, seat));
     if (n === 0) throw new Error("no table or seat");
     return readOut(n);
   }
@@ -388,7 +330,7 @@ export class PokerHand {
   }
 
   free(): void {
-    if (this.generation === generation) guarded(() => rules().pk_free(this.h));
+    if (this.generation === coreGeneration()) guarded(() => core().pk_free(this.h));
     this.h = -1;
   }
 }

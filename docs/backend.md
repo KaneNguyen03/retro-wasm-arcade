@@ -629,7 +629,7 @@ npx wrangler login                      # or export CLOUDFLARE_API_TOKEN and CLO
 npx wrangler d1 create neon-arcade      # prints database_id = "<uuid>"
 # put that id in server/wrangler.toml, replacing 00000000-0000-0000-0000-000000000000
 npx wrangler d1 migrations apply DB --remote
-../scripts/build-rules-wasm.sh          # src/tables/cards.wasm, the card rules the tables load
+../scripts/build-rules-wasm.sh          # src/cards.wasm, the card rules the tables load
 npx wrangler deploy                     # prints https://neon-arcade-api.<your-subdomain>.workers.dev
 curl https://neon-arcade-api.<your-subdomain>.workers.dev/v1/health   # {"ok":true}
 ```
