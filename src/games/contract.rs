@@ -122,6 +122,32 @@ fn reset_after_play_gives_a_fresh_game() {
     }
 }
 
+#[test]
+fn a_card_tables_app_bar_reads_in_both_languages() {
+    use crate::common::drawable;
+    use crate::i18n::{set_lang, Lang};
+    for lang in [Lang::En, Lang::Vi] {
+        set_lang(lang);
+        for mut game in all() {
+            let id = game.id();
+            let field = game.layout(true);
+            game.reset();
+            let table = game.chrome() == Chrome::Table;
+            assert!(!game.name().trim().is_empty() && game.name().chars().all(drawable), "{id}: name {:?}", game.name());
+            let mut line = String::new();
+            for step in 0..1800 {
+                assert!(table || !(game.live_while_paused() || game.leave_asks()), "{id}: only a card table goes on under the pause sheet");
+                line.clear();
+                let (hand, _) = game.bar_line(&mut line);
+                assert!(table || (line.is_empty() && hand == 0), "{id}: an arcade game has no app bar");
+                assert!(line.chars().all(drawable) && line.chars().count() <= 40, "{id}: line {line:?}");
+                game.update(1.0 / 30.0, &input(step, field));
+            }
+        }
+    }
+    set_lang(Lang::En);
+}
+
 /// A frame of zero length (a paused tab coming back) must be harmless.
 #[test]
 fn a_zero_length_frame_is_harmless() {

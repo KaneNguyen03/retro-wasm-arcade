@@ -108,6 +108,19 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     for (const p of [a,b]) { const v=await probe(p); if (v&&v.tablePhase==="results"&&v.buttons.Again&&v.buttons.Again[2]) await click(p,"Again"); }
     await until(a,v=>v.hand===2);await until(b,v=>v.hand===2);
     check("play again starts a second hand",true);
+    await until(b,v=>v.tablePhase==="playing");
+    await b.d.press("menu",2); await b.d.frames(2);
+    const asked=await b.d.state();
+    check("leaving a Poker hand from the app bar asks first",asked.paused&&asked.targets.stay&&asked.targets.lobby,JSON.stringify(Object.keys(asked.targets)));
+    await b.d.frames(10); await shot(b,"leave-sheet");
+    await b.d.press("lobby",2);
+    check("then it leaves for the lobby",await b.d.until(x=>x.screen==="menu"&&!x.moving,90));
+    await b.d.frames(8); await shot(b,"seat-kept");
+    await b.d.reveal("poker"); await b.d.press("poker",2);
+    await b.d.until(x=>x.screen==="game"&&!x.moving,90);
+    const back=await probe(b);
+    const same=await b.page.evaluate(()=>window.arcadeTables.table())===await a.page.evaluate(()=>window.arcadeTables.table());
+    check("back from the lobby, the friend is at the same Poker table",back&&back.phase==="play"&&same,JSON.stringify([back&&back.phase,same]));
     const leaks=[];
     for(const [p,q] of [[a,b],[b,a]]) {
       const holes=new Map(states(q).filter(m=>m.hand&&m.hand.mine).map(m=>[m.hand.n,m.hand.mine]));
