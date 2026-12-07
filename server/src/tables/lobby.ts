@@ -10,7 +10,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { ACCOUNT_LIMITS, GameId, isGame, isRoom, RoomId, SEATS } from "./config";
+import { ACCOUNT_LIMITS, GameId, isGame, isRoom, RoomId, SEATS, STALE_MS } from "./config";
 
 interface Listed {
   accounts: string[];
@@ -29,8 +29,6 @@ type Rooms = Record<string, Record<string, Listed>>;
 /** Every live table (public and private): who sits there, who hosts it. */
 type Live = Record<string, { accounts: string[]; host: string | null; at: number }>;
 
-/** A table not heard from in this long is forgotten. */
-const STALE_MS = 30 * 60_000;
 const PENDING_MS = 30_000;
 
 function tableId(room: RoomId, game: GameId): string {

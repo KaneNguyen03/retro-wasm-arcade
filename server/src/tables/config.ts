@@ -239,6 +239,15 @@ export const IDLE_HANDS = 2;
 /** Per account: tables sat at, and private rooms hosted, at once (tables/lobby.ts). */
 export const ACCOUNT_LIMITS = { tables: 2, rooms: 2 };
 
+/** The lobby forgets a table not heard from in this long (tables/lobby.ts). */
+export const STALE_MS = 30 * 60_000;
+
+/** A table where anyone sits tells the lobby again after this, even when nothing changed. */
+export const LOBBY_REFRESH_MS = 20 * 60_000;
+
+/** A failed lobby report is tried again after 30 s, then twice as long after each failure in a row, up to this. */
+export const LOBBY_RETRY_MAX_MS = 5 * 60_000;
+
 /**
  * Private room codes: 8 letters and digits without look-alikes (no 0 O 1 I
  * L), 31^8 (about 2^39.6) codes. With at most `codeGuessesPerIpHour` wrong

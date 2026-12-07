@@ -18,7 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
+import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../time";
@@ -153,6 +153,10 @@ export interface TableState {
   touched: number;
   /** Humans last reported to the lobby (public tables). */
   reported: string;
+  /** When the lobby last heard from this table (absent: `createdAt`). */
+  reportedAt?: number;
+  /** Lobby reports failed in a row, and when (table clock) a refresh may be tried again; absent after a report goes through. */
+  lobbyRetry?: { fails: number; at: number };
   /** Poker: the seat of the button for the next hand. */
   button?: number;
   chatOff?: boolean;
@@ -393,6 +397,7 @@ export class CardTable extends DurableObject<Env> {
     console.error("table event timed out", e.message);
     const kept = this.state;
     this.state = (await this.ctx.storage.get<TableState>("state")) ?? null;
+    if (this.state) this.savedKey = this.listing().key;
     if (this.state && kept) {
       this.state.unbilled = kept.unbilled;
       this.state.release = kept.release;
@@ -402,6 +407,7 @@ export class CardTable extends DurableObject<Env> {
       this.state.dealTries = kept.dealTries;
       this.state.closeAt = kept.closeAt;
       this.state.closeTries = kept.closeTries;
+      this.state.lobbyRetry = kept.lobbyRetry;
     }
     this.dropGame();
     this.recovered = false;
@@ -421,6 +427,7 @@ export class CardTable extends DurableObject<Env> {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get<TableState>("state")) ?? null;
+      if (this.state) this.savedKey = this.listing().key;
       const saved = this.state?.alarmAt;
       if (saved !== undefined) this.wake = { saved, stored: await ctx.storage.getAlarm() };
     });
@@ -440,6 +447,7 @@ export class CardTable extends DurableObject<Env> {
     await this.ctx.storage.put("state", this.state);
     this.writes += 1;
     this.lastSaved = text;
+    this.savedKey = this.listing().key;
   }
 
   private countWrite(n = 1): void {
@@ -1856,9 +1864,11 @@ export class CardTable extends DurableObject<Env> {
     if (!s) return;
     await this.billSoftly(false);
     if (this.stopped() && this.occupied()) await this.endAtStop();
+    if (this.refreshDue()) await this.report(false);
     await this.schedule();
     await this.save();
     await this.report();
+    await this.schedule();
     if (broadcast) this.broadcast();
   }
 
@@ -1878,6 +1888,8 @@ export class CardTable extends DurableObject<Env> {
         if (humans.some((x) => x.offlineSince === null) && (s.kind === "public" || players(s) >= 2)) at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
         for (const x of humans) if (x.offlineSince !== null) at(heldUntil(x) + 1);
         if (s.kind === "private" && players(s) < 2) at(Math.max(s.since + CLOCK.lonely + 1, s.closeAt ?? 0));
+        const refresh = this.refreshAt();
+        if (refresh !== null) at(refresh);
       }
     } else if (s.phase === "playing" && s.hand) {
       const turn = this.turnNow();
@@ -1915,12 +1927,11 @@ export class CardTable extends DurableObject<Env> {
    * can fill them, all of them so one account cannot hold seats at many
    * tables, and private rooms who hosts them (a cap on rooms per account).
    */
-  private async report(): Promise<void> {
+  private async report(save = true): Promise<void> {
     const s = this.state!;
     if (!this.env.LOBBY) return;
-    const accounts = s.phase === "closed" ? [] : s.seats.flatMap((x) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter((a): a is string => !!a);
-    const key = `${s.phase === "closed"}|${s.host}|${accounts.join(",")}`;
-    if (key === s.reported) return;
+    const { accounts, key } = this.listing();
+    if (key === s.reported && !this.refreshDue()) return;
     try {
       const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
       const res = await within(
@@ -1934,11 +1945,36 @@ export class CardTable extends DurableObject<Env> {
       if (!res.ok) throw new Error(`lobby answered ${res.status}`);
     } catch (e) {
       console.error("lobby report failed", e instanceof Error ? e.message : String(e));
+      const fails = (s.lobbyRetry?.fails ?? 0) + 1;
+      s.lobbyRetry = { fails, at: this.now() + Math.min(RETRY_AFTER_TIMEOUT_MS * 2 ** (fails - 1), LOBBY_RETRY_MAX_MS) };
       return;
     }
+    delete s.lobbyRetry;
     s.reported = key;
-    if (s.phase !== "closed") await this.save();
+    s.reportedAt = this.now();
+    if (save && s.phase !== "closed") await this.save();
   }
+
+  private listing(): { accounts: string[]; key: string } {
+    const s = this.state!;
+    const accounts = s.phase === "closed" ? [] : s.seats.flatMap((x) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter((a): a is string => !!a);
+    return { accounts, key: `${s.phase === "closed"}|${s.host}|${accounts.join(",")}` };
+  }
+
+  private refreshAt(): number | null {
+    const s = this.state!;
+    const { accounts, key } = this.listing();
+    if (!this.env.LOBBY || accounts.length === 0) return null;
+    const last = key === s.reported && key === this.savedKey ? (s.reportedAt ?? s.createdAt) : this.now();
+    return Math.max(last + LOBBY_REFRESH_MS, s.lobbyRetry?.at ?? 0);
+  }
+
+  private refreshDue(): boolean {
+    const at = this.refreshAt();
+    return at !== null && this.now() >= at;
+  }
+
+  private savedKey = "";
 
   /** Runs `f` after `ms` (the next bot move); tests replace it with a jump of the table's clock. */
   later: (ms: number, f: () => void) => void = (ms, f) => {
