@@ -351,7 +351,7 @@ export class CardTable extends DurableObject<Env> {
   clockSkew = 0;
   /** Where deal seeds come from; tests replace it (memory only) to choose deals. */
   makeSeed: () => bigint = randomSeed;
-  private traffic = new Map<WebSocket, { window: number; n: number; refused: number; moves: number; left: boolean }>();
+  private traffic = new Map<string, { window: number; n: number; refused: number; moves: number; left: boolean; over: number }>();
   /** What storage holds now, and the alarm set, so unchanged state costs no write. */
   private lastSaved = "";
   private lastAlarm: number | null | undefined = undefined;
@@ -760,6 +760,7 @@ export class CardTable extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server, [t.account]);
+    carried.over = Math.max(carried.over ?? 0, this.traffic.get(t.account)?.over ?? 0);
     server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey, ...carried } satisfies SocketMeta);
     const seat = s.seats.find((x) => x.kind === "human" && x.account === t.account);
     if (seat) {
@@ -802,12 +803,15 @@ export class CardTable extends DurableObject<Env> {
   }
 
   private overrun(ws: WebSocket): void {
-    const tr = this.traffic.get(ws);
-    if (!tr || tr.n - tr.moves <= SOCKET_LIMITS.messagesPer10s || ws.readyState !== WebSocket.OPEN) return;
     const meta = ws.deserializeAttachment() as SocketMeta | null;
-    if (!meta || meta.over === tr.window) return;
+    const tr = meta && this.traffic.get(meta.account);
+    if (!tr || tr.n - tr.moves <= SOCKET_LIMITS.messagesPer10s || tr.over === tr.window) return;
+    const again = tr.window - tr.over < SOCKET_LIMITS.softGapWindows;
+    tr.over = tr.window;
+    if (again) tr.n = SOCKET_LIMITS.hardPer10s;
+    if (ws.readyState !== WebSocket.OPEN) return;
     ws.serializeAttachment({ ...meta, over: tr.window } satisfies SocketMeta);
-    if (tr.window - (meta.over ?? 0) < SOCKET_LIMITS.softGapWindows) ws.close(CLOSE_TOO_MANY, "too many messages");
+    if (again) ws.close(CLOSE_TOO_MANY, "too many messages");
   }
 
   private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
@@ -816,10 +820,10 @@ export class CardTable extends DurableObject<Env> {
     if (!meta || !s) return ws.close(CLOSE_NO_TABLE, "no table");
     const now = this.now();
     const window = Math.floor(now / 10_000);
-    let tr = this.traffic.get(ws);
+    let tr = this.traffic.get(meta.account);
     if (!tr || tr.window !== window) {
-      tr = { window, n: 0, refused: 0, moves: 0, left: false };
-      this.traffic.set(ws, tr);
+      tr = { window, n: 0, refused: 0, moves: 0, left: false, over: Math.max(tr?.over ?? 0, meta.over ?? 0) };
+      this.traffic.set(meta.account, tr);
     }
     if (++tr.n > SOCKET_LIMITS.hardPer10s) return ws.close(CLOSE_TOO_MANY, "too many messages");
     const traffic = tr;
@@ -1198,7 +1202,6 @@ export class CardTable extends DurableObject<Env> {
   }
 
   private async closed(ws: WebSocket): Promise<void> {
-    this.traffic.delete(ws);
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
     if (!meta || !s) return;

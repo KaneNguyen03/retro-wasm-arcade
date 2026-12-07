@@ -57,7 +57,7 @@ function clockOf(t: any): Clock {
   };
 }
 
-/** Runs `f` on a copy of the table's state, its clock, write count and actions this minute; `alarm`, `stored`, `hand`, `viewFor`, `openSockets` and `traffic` (an account's first socket's message counts this window) work only while `f` runs. */
+/** Runs `f` on a copy of the table's state, its clock, write count and actions this minute; `alarm`, `stored`, `hand`, `viewFor`, `openSockets` and `traffic` (an account's message counts this window, across its sockets) work only while `f` runs. */
 export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): Promise<R> {
   return inside(table, (t: any) =>
     f({
@@ -70,7 +70,7 @@ export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): 
       viewFor: (account) => t.viewFor(account),
       openSockets: (account) => t.ctx.getWebSockets(account).filter((w: WebSocket) => w.readyState === WebSocket.OPEN).length,
       traffic: (account) => {
-        const record = t.traffic.get(t.ctx.getWebSockets(account)[0]);
+        const record = t.traffic.get(account);
         return record ? { ...record } : null;
       },
       actions: t.actions.minute === Math.floor(t.now() / 60_000) ? t.actions.n : 0,

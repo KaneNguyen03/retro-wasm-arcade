@@ -207,14 +207,17 @@ describe("repeats and the socket limits", () => {
     expect(host.closedWith).toBe(4008);
   });
 
-  it("a socket closed for too many messages keeps its seat: the page comes back to it", async () => {
+  it("a socket closed for too many messages keeps its seat: the page comes back to it, and is answered from the next window", async () => {
     const [host, guest] = await privateRoom();
     const seat = (await guest.latest()).you;
     for (let i = 0; i <= SOCKET_LIMITS.hardPer10s; i++) frame(guest, { t: "ping" });
     await until(() => guest.closedWith !== null, "the close");
     expect(guest.closedWith).toBe(4008);
+    await skew(host.table, 10_000);
     expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
     expect((await guest.latest()).you).toBe(seat);
+    expect(await pings(guest, 12)).toBe(12);
+    expect(guest.closedWith).toBeNull();
   });
 
   it("a flood closes at the hard ceiling: past 12 every message is dropped and answered, and the 37th closes the socket", async () => {
@@ -335,6 +338,39 @@ describe("repeats and the socket limits", () => {
     expect(await pings(guest, 13)).toBe(13);
     await until(() => guest.closedWith !== null, "the close");
     expect(guest.closedWith).toBe(4008);
+  });
+
+  it("a window past 12 is remembered after the page closes its own socket, comes back and the table is evicted", async () => {
+    const [host, guest] = await privateRoom(1);
+    expect(await pings(guest, 13)).toBe(13);
+    guest.close();
+    await settle();
+    expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    await evict(host.table);
+    await skew(host.table, 10_000);
+    expect(await pings(guest, 13)).toBe(13);
+    await until(() => guest.closedWith !== null, "the close");
+    expect(guest.closedWith).toBe(4008);
+  });
+
+  it("a reconnect gets no fresh count: the account's window and its last window past 12 go on to its next socket", async () => {
+    const [host, guest] = await privateRoom(1);
+    const back = async () => expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    const closed = async () => {
+      await until(() => guest.closedWith !== null, "the close");
+      expect(guest.closedWith).toBe(4008);
+    };
+    expect(await pings(guest, 13)).toBe(13);
+    await skew(host.table, 10_000);
+    expect(await pings(guest, 13)).toBe(13);
+    await closed();
+    await back();
+    expect(await pings(guest, 1)).toBe(0);
+    await closed();
+    await skew(host.table, 10_000);
+    await back();
+    expect(await pings(guest, 13)).toBe(13);
+    await closed();
   });
 
   it("past 12, only the first leave is handled", async () => {

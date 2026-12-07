@@ -436,7 +436,7 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
 - Every test reaches a card table only through `server/test/seams.ts`:
   `snapshot` (a copy of its state, with its clock, write count, alarm,
   storage, the hand, what a player sees, the table's actions this minute
-  and a socket's message counts), `patch` (edit the state, saved
+  and a player's message counts), `patch` (edit the state, saved
   or not), `seeds` (the deals), `timers` (bot moves), `clock` (skew, hold,
   release), `dropAlarm` (the pending alarm removed), `drained` (the events
   it took in, handled), `vars` (bindings), `writes` (storage writes while
