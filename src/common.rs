@@ -188,11 +188,16 @@ pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 {
     }
 }
 
+const FIXED_MAX_PLACES: u32 = u64::MAX.ilog10();
+const FIXED_LIMBS: usize = f64::MAX_EXP as usize / 32 + 2;
+const FIXED_LEN: usize = 1 + f64::MAX_10_EXP as usize + 1 + 1 + FIXED_MAX_PLACES as usize;
+const FIXED_TINY_SHIFT: u32 = f64::MANTISSA_DIGITS + u64::BITS + 1;
+
 /// `v` with `places` decimals (at most 19): the same text as
 /// `format!("{v:.places$}")` for every `f32` and `f64`, without linking
 /// core's float printing into the wasm.
 pub fn fixed(v: impl Into<f64>, places: u32) -> Fixed {
-    assert!(places <= 19, "fixed: at most 19 decimals");
+    assert!(places <= FIXED_MAX_PLACES, "fixed: at most 19 decimals");
     Fixed(v.into(), places)
 }
 
@@ -205,7 +210,7 @@ impl std::fmt::Display for Fixed {
         if v.is_nan() {
             return f.write_str("NaN");
         }
-        let mut out = [0u8; 352];
+        let mut out = [0u8; FIXED_LEN];
         let mut n = 0;
         if v.is_sign_negative() {
             out[0] = b'-';
@@ -219,7 +224,7 @@ impl std::fmt::Display for Fixed {
         let (exp, low) = ((bits >> 52) as i32, bits & ((1 << 52) - 1));
         let (m, e) = if exp == 0 { (low, -1074) } else { (low | 1 << 52, exp - 1075) };
         let scale = 10u64.pow(places);
-        let mut limbs = [0u32; 34];
+        let mut limbs = [0u32; FIXED_LIMBS];
         let mut frac = 0;
         if e >= 0 {
             let wide = (m as u128) << (e % 32);
@@ -230,7 +235,7 @@ impl std::fmt::Display for Fixed {
         } else {
             let shift = e.unsigned_abs();
             let (mut int, rest) = if shift < 64 { (m >> shift, m & ((1 << shift) - 1)) } else { (0, m) };
-            if shift < 120 {
+            if shift < FIXED_TINY_SHIFT {
                 let s = rest as u128 * scale as u128;
                 frac = (s >> shift) as u64;
                 let (rem, half) = (s & ((1u128 << shift) - 1), 1u128 << (shift - 1));
