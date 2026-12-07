@@ -539,9 +539,6 @@ impl TienLen {
         if v.table.you.is_some() {
             o.sit_refused = None;
         }
-        if v.table.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) && o.host_setup.send_once(&mut o.flying, o.conn.as_mut(), ClientMsg::Auto { on: want }) {
-            o.auto_sent = Some(want);
-        }
         if v.auto_finish == want { o.auto_sent = None; }
         let home = v.hand.as_ref().is_some_and(|h| h.auto) && !o.view.as_ref().and_then(|p| p.hand.as_ref()).is_some_and(|h| h.auto);
         o.view = Some(v);
@@ -771,6 +768,11 @@ impl TienLen {
         if let Some(o) = self.online.as_mut() {
             o.host_setup.tick(dt, o.conn.as_mut());
             o.flying.tick(dt, o.conn.as_ref());
+            let want = crate::lobby::auto_finish_on();
+            let differs = o.view.as_ref().is_some_and(|v| v.table.you.is_some() && v.auto_finish != want);
+            if differs && o.auto_sent != Some(want) && !o.conn.status().down() && o.host_setup.send_once(&mut o.flying, o.conn.as_mut(), ClientMsg::Auto { on: want }) {
+                o.auto_sent = Some(want);
+            }
         }
         self.taps.guard(self.press_context());
         self.track_controls();
@@ -2910,5 +2912,18 @@ mod tests {
         frames(&mut g, 10 * 30);
         tap(&mut g, lay(false).start.center());
         assert_eq!(sent_kind(&conn, "again"), 4, "10 s after the first refusal SIT DOWN goes again");
+    }
+
+    #[test]
+    fn auto_finish_goes_once_the_budget_has_room_without_another_state() {
+        let (mut g, conn) = online_game();
+        for _ in 0..7 {
+            assert!(g.online.as_mut().unwrap().host_setup.take());
+        }
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "").replace("autoFinish=true", "autoFinish=false"));
+        frames(&mut g, 1);
+        assert_eq!(sent_kind(&conn, "auto"), 0, "the page's budget is spent");
+        frames(&mut g, 12 * 30 + 1);
+        assert_eq!(sent_kind(&conn, "auto"), 1, "it goes once there is room, with no new state");
     }
 }
