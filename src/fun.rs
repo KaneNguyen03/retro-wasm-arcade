@@ -1,5 +1,5 @@
 use crate::art::{self, WORLD};
-use crate::common::{alpha, calm, pal};
+use crate::common::{alpha, calm, clampf, pal};
 use crate::emoji;
 use crate::i18n::S;
 use crate::sound::{self, Sfx};
@@ -182,7 +182,7 @@ fn pop(age: f32, still: bool) -> f32 {
 }
 
 fn fade(age: f32, life: f32) -> f32 {
-    ((life - age) / 0.2).clamp(0.0, 1.0)
+    clampf((life - age) / 0.2, 0.0, 1.0)
 }
 
 /// What the effects at a table keep clear of, on a field of `size`: the
@@ -242,7 +242,7 @@ pub fn reaction_box(room: &Room, spot: &Spot, id: u8) -> (Rect, Option<bool>) {
     let face = Rect::new(at.x - 30.0, at.y - 30.0, 60.0, 60.0);
     let side = spot.plate.unwrap_or(face);
     let (l, r) = free_span(&room.avoid, Rect::new(0.0, at.y - h / 2.0, room.size.x, h), (4.0, room.size.x - 4.0), at.x, w);
-    let slid = Rect::new((at.x - w / 2.0).clamp(l, (r - w).max(l)), at.y - h / 2.0, w, h);
+    let slid = Rect::new(clampf(at.x - w / 2.0, l, (r - w).max(l)), at.y - h / 2.0, w, h);
     let beside = [side, face].map(|s| [Rect::new(s.right() + 4.0, s.center().y - h / 2.0, w, h), Rect::new(s.x - 4.0 - w, s.center().y - h / 2.0, w, h)]).concat().into_iter().chain([slid]);
     let tailed = |r: Rect| Rect::new(r.x, r.y - TAIL, r.w, r.h + 2.0 * TAIL);
     let first = if spot.below || over.y - TAIL < 4.0 { [under, over] } else { [over, under] };
@@ -266,7 +266,7 @@ fn draw_reaction(room: &Room, s: &Spot, id: u8, k: f32, a: f32) {
 
 fn tail_x(r: Rect, tip_x: f32) -> f32 {
     let inset = 12.0f32.min(r.w / 2.0);
-    tip_x.clamp(r.x + inset, r.right() - inset)
+    clampf(tip_x, r.x + inset, r.right() - inset)
 }
 
 fn cream(r: Rect, tip_x: f32, down: Option<bool>, text: &str, size: f32, rest: f32, a: f32) {
@@ -307,16 +307,16 @@ pub fn sticker_boxes(room: &Room, spot: &Spot, id: u8) -> (Rect, Option<Rect>) {
     let mid = at.y - 10.0;
     let (left, right) = free_span(&room.avoid, Rect::new(0.0, mid, room.size.x, 0.0), (6.0, room.size.x - 6.0), at.x, wh.x / 2.0);
     let wide = wh.x.min(right - left);
-    let x = (at.x - wide / 2.0).clamp(left, (right - wide).max(left));
+    let x = clampf(at.x - wide / 2.0, left, (right - wide).max(left));
     let (top, floor) = room.span(x, x + wide, mid);
     let bottom = (mid + wh.y / 2.0).min(floor);
-    let k = ((bottom - top.max(6.0)) / wh.y).min(wide / wh.x).clamp(0.5, 1.0);
+    let k = clampf(((bottom - top.max(6.0)) / wh.y).min(wide / wh.x), 0.5, 1.0);
     let (w, h) = (wh.x * k, wh.y * k);
     let face = Rect::new(x + (wide - w) / 2.0, bottom - h, w, h);
     let caption = caption_text(id).map(|text| {
         let t = 15.0 * room.scale;
         let (w, h) = ((room.measure)(text, t) + 14.0, t * 1.5);
-        let x = (face.center().x - w / 2.0).clamp(4.0, room.size.x - w - 4.0);
+        let x = clampf(face.center().x - w / 2.0, 4.0, room.size.x - w - 4.0);
         let mid = face.bottom() - h;
         let plate = spot.plate.unwrap_or(face);
         let by_plate = plate.center().y - h / 2.0;
@@ -361,10 +361,10 @@ pub fn hit_box(room: &Room, spot: &Spot, item: u8) -> Rect {
     let (at, mid) = (spot.at, spot.at.y - 10.0);
     let (left, right) = free_span(&room.avoid, Rect::new(0.0, mid, room.size.x, 0.0), (0.0, room.size.x), at.x, 0.0);
     let half = (3.6 * r).min((right - left) / 2.0);
-    let x = at.x.clamp(left + half, right - half);
+    let x = clampf(at.x, left + half, right - half);
     let (ceiling, floor) = room.span(x - half, x + half, mid);
     let s = (half / 3.6).min((floor - ceiling) / (up + down)).min((floor - at.y + 20.0) / down).max(0.0);
-    let c = mid.clamp(ceiling + up * s, (floor - down * s).max(ceiling + up * s));
+    let c = clampf(mid, ceiling + up * s, (floor - down * s).max(ceiling + up * s));
     Rect::new(x - 3.6 * s, c - up * s, 7.2 * s, (up + down) * s)
 }
 
@@ -458,7 +458,7 @@ pub fn draw_item(p: Vec2, r: f32, item: u8, rot: f32) {
 
 /// What a throw leaves at the seat it hit, `k` (0 to 1) through it.
 pub fn draw_hit(p: Vec2, r: f32, item: u8, k: f32, t: f32) {
-    let fade = (1.0 - (k - 0.7).max(0.0) / 0.3).clamp(0.0, 1.0);
+    let fade = clampf(1.0 - (k - 0.7).max(0.0) / 0.3, 0.0, 1.0);
     let grow = crate::art::ease_out((k / 0.15).min(1.0));
     let f = WORLD.sub(p.x, p.y, 0.0, r, r);
     match item {

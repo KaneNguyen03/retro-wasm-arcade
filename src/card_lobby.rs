@@ -7,6 +7,7 @@
 //! taps.
 
 use crate::art::{self, Frame};
+use crate::common::clampf;
 use crate::i18n::{self, tr, S};
 use crate::kit::{self, Press};
 use crate::table_ui::width;
@@ -166,8 +167,8 @@ impl Picker {
         } else {
             let (bh, pv) = if short { (46.0, 7.0) } else { (52.0, 10.0) };
             fh = bh + 2.0 * pv;
-            let code_w = (cw * 0.2).clamp(96.0, 150.0);
-            let create_w = (cw * 0.26).clamp(110.0, 190.0);
+            let code_w = clampf(cw * 0.2, 96.0, 150.0);
+            let create_w = clampf(cw * 0.26, 110.0, 190.0);
             code = Rect::new(cw - 12.0 - code_w, pv, code_w, bh);
             create = Rect::new(code.x - 8.0 - create_w, pv, create_w, bh);
         }
@@ -183,11 +184,11 @@ impl Picker {
         let fixed = head + fh + label + push;
         let slack = (h - fixed - stacked * hi - (stacked - 1.0) * gap - 8.0).max(0.0);
         let rest = if portrait { (slack * 0.3).min(32.0) } else { slack / 2.0 };
-        let top = (rest.floor() + shift).clamp(0.0, slack);
+        let top = clampf(rest.floor() + shift, 0.0, slack);
         let fy = top + head;
         let ty = top + fixed;
         let room = (h - ty - 8.0 - (stacked - 1.0) * gap) / stacked;
-        let th = room.clamp(lo, hi);
+        let th = clampf(room, lo, hi);
         let tw = if portrait { cw } else { (cw - (nn - 1.0) * gap) / nn };
         let tiles = std::array::from_fn(|i| {
             let i = i.min(n - 1) as f32;

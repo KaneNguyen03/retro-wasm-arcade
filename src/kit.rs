@@ -5,7 +5,7 @@
 //! on; while held, its face sinks and shrinks a little, and springs back.
 
 use crate::art::{self, ease_out};
-use crate::common::view_scale;
+use crate::common::{clampf, view_scale};
 use crate::table_ui::{self, width};
 use crate::theme::ty;
 use crate::ui::{self, Icon, Taps};
@@ -261,7 +261,7 @@ impl Sheet {
     /// A sheet of `rows` rows under `head` for a `w` x `h` window whose
     /// bottom `bottom` is the safe area's.
     pub fn new(w: f32, h: f32, bottom: f32, head: f32, rows: usize) -> Sheet {
-        let row_h = ((h * 0.85 - bottom - head - 8.0) / rows.max(1) as f32).clamp(44.0, 56.0);
+        let row_h = clampf((h * 0.85 - bottom - head - 8.0) / rows.max(1) as f32, 44.0, 56.0);
         let ph = head + rows as f32 * row_h + 8.0 + bottom;
         let pw = w.min(480.0);
         Sheet { panel: Rect::new((w - pw) / 2.0, h - ph, pw, ph), head, row_h }
@@ -313,7 +313,7 @@ pub const TOAST: f32 = 2.4;
 /// How much of a toast shows `age` seconds after it came: in over a
 /// quarter second, out over the last 0.3.
 pub fn toast_fade(age: f32) -> f32 {
-    ease_out((age / 0.25).min(1.0)) * ((TOAST - age) / 0.3).clamp(0.0, 1.0)
+    ease_out((age / 0.25).min(1.0)) * clampf((TOAST - age) / 0.3, 0.0, 1.0)
 }
 
 /// A short message on an s2 plate, centred on `x` with its bottom at `y`, at

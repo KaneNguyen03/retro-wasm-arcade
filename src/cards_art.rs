@@ -136,7 +136,7 @@ pub fn back(c: Vec2, w: f32, angle: f32) {
 /// A card turning over: `k` from 0 (its back up) to 1 (its face up), in a
 /// flip about its upright axis. Snaps under reduced motion.
 pub fn flip(c: Vec2, w: f32, card: Card, k: f32, look: Look, t: f32) {
-    let k = if calm() { 1.0 } else { k.clamp(0.0, 1.0) };
+    let k = if calm() { 1.0 } else { clampf(k, 0.0, 1.0) };
     if k >= 1.0 {
         face(c, w, card, look, t);
     } else if k < 0.5 {
@@ -150,7 +150,7 @@ pub fn flip(c: Vec2, w: f32, card: Card, k: f32, look: Look, t: f32) {
 /// The back is lifted from the bottom, so the turned corner index shows
 /// first, as when a player peeks at a hole card.
 pub fn peek(c: Vec2, w: f32, card: Card, k: f32, t: f32) {
-    let k = k.clamp(0.0, 1.0);
+    let k = clampf(k, 0.0, 1.0);
     if k > 0.0 {
         face(c, w, card, PLAIN, t);
     }
@@ -171,7 +171,7 @@ pub fn peek(c: Vec2, w: f32, card: Card, k: f32, t: f32) {
 /// Where a dealt or played card is after `k` (0 to 1) of its flight from
 /// `from` to `to`: eased, along a short arc `lift` high.
 pub fn flight(from: Vec2, to: Vec2, k: f32, lift: f32) -> Vec2 {
-    let k = k.clamp(0.0, 1.0);
+    let k = clampf(k, 0.0, 1.0);
     from.lerp(to, crate::art::ease_out(k)) - vec2(0.0, lift * (k * PI).sin())
 }
 

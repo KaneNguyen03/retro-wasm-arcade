@@ -147,9 +147,9 @@ fn featured(width: f32, height: f32) -> (Rect, bool) {
     let h = if height < 500.0 && side {
         FEATURED_STRIP
     } else if side {
-        (w * 0.3).clamp(180.0, 260.0)
+        clampf(w * 0.3, 180.0, 260.0)
     } else {
-        (w * 0.42).clamp(130.0, 200.0) + 140.0
+        clampf(w * 0.42, 130.0, 200.0) + 140.0
     };
     (Rect::new(p, 16.0, w, h), side)
 }
@@ -1086,7 +1086,7 @@ impl Lobby {
 fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32, Rect) {
     let (top_room, bottom_room) = (inset.top + 8.0, inset.bottom + 8.0);
     let room = h - top_room - bottom_room;
-    let row_h: f32 = ((room - 86.0) / SETTINGS_ROWS).clamp(50.0, 60.0);
+    let row_h: f32 = clampf((room - 86.0) / SETTINGS_ROWS, 50.0, 60.0);
     let sheet_h: f32 = (70.0 + SETTINGS_ROWS * row_h + 16.0).min(room);
     let (panel, from_below) = if rail {
         let pw = 460.0f32.min(w - 32.0 - inset.left - inset.right);

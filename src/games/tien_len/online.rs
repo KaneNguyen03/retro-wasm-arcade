@@ -1706,14 +1706,14 @@ fn field_width(portrait: bool) -> f32 {
 
 /// The host's + BOT button under an empty seat in the waiting room.
 fn add_rect(avatar: Vec2, portrait: bool) -> Rect {
-    let x = (avatar.x - 60.0).clamp(8.0, field_width(portrait) - 128.0);
+    let x = clampf(avatar.x - 60.0, 8.0, field_width(portrait) - 128.0);
     Rect::new(x, avatar.y + 70.0, 120.0, 44.0)
 }
 
 /// The host's buttons under a bot's seat in the waiting room: its level
 /// (tap for the next) and X (no bot). Kept on the field at the edges.
 fn bot_controls(avatar: Vec2, portrait: bool) -> [Rect; 2] {
-    let x = (avatar.x - 64.0).clamp(8.0, field_width(portrait) - 136.0);
+    let x = clampf(avatar.x - 64.0, 8.0, field_width(portrait) - 136.0);
     [Rect::new(x, avatar.y + 70.0, 76.0, 44.0), Rect::new(x + 84.0, avatar.y + 70.0, 44.0, 44.0)]
 }
 

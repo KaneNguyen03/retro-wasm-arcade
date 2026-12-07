@@ -70,7 +70,7 @@ pub fn coarse_pointer() -> bool {
 pub fn insets() -> [f32; 4] {
     #[cfg(target_arch = "wasm32")]
     // SAFETY: plain numbers only.
-    return [0, 1, 2, 3].map(|side| unsafe { js::arcade_device_inset(side) }.clamp(0.0, 80.0));
+    return [0, 1, 2, 3].map(|side| crate::common::clampf(unsafe { js::arcade_device_inset(side) }, 0.0, 80.0));
     #[cfg(not(target_arch = "wasm32"))]
     [0.0; 4]
 }

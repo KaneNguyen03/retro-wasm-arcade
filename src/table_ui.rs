@@ -106,7 +106,7 @@ impl Default for Seat<'_> {
 /// whose name's baseline is at `ny`, kept inside a field `field_w` wide.
 pub fn plate_rect(cx: f32, ny: f32, text_w: f32, field_w: f32, k: f32) -> Rect {
     let w = text_w + 24.0;
-    let x = (cx - w / 2.0).clamp(2.0, (field_w - w - 2.0).max(2.0));
+    let x = clampf(cx - w / 2.0, 2.0, (field_w - w - 2.0).max(2.0));
     Rect::new(x, ny - 19.0 * k, w, 45.0 * k)
 }
 
@@ -136,7 +136,7 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
             let p = deck::pal();
             let c = if left < 0.25 { p.neg } else { p.accent };
             art::ring(av, r * 1.46, 4.0, alpha(INK, 0.6));
-            art::WORLD.arc(av.x, av.y, r * 1.46, 4.0, -FRAC_PI_2, -FRAC_PI_2 + left.clamp(0.0, 1.0) * TAU, c);
+            art::WORLD.arc(av.x, av.y, r * 1.46, 4.0, -FRAC_PI_2, -FRAC_PI_2 + clampf(left, 0.0, 1.0) * TAU, c);
         }
         if s.out {
             art::disc(av, r * 1.1, alpha(hex(0x000000), 0.5));

@@ -686,7 +686,7 @@ impl Poker {
         }
         if let Some((from, k0)) = self.peek_drag {
             if input.pointer_down {
-                self.peek = (k0 + (from.y - input.pointer.y) / (w * 1.7)).clamp(0.0, 1.0);
+                self.peek = clampf(k0 + (from.y - input.pointer.y) / (w * 1.7), 0.0, 1.0);
             } else {
                 self.peek_drag = None;
                 self.peek = 1.0;
@@ -1601,7 +1601,7 @@ impl Poker {
     /// of a round, and the pot sliding to the winner.
     fn draw_chips(&self, v: &cards::poker::SeatView, t: f32) {
         let k = if self.portrait { 1.0 } else { 1.3 };
-        let ease = |u: f32| if calm() { 1.0 } else { crate::art::ease_out(u.clamp(0.0, 1.0)) };
+        let ease = |u: f32| if calm() { 1.0 } else { crate::art::ease_out(clampf(u, 0.0, 1.0)) };
         if !v.over {
             for (s, &b) in v.bets.iter().enumerate() {
                 if b > 0 {
