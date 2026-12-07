@@ -175,7 +175,7 @@ describe("what is spent before a table is asked", () => {
     ws.close();
   });
 
-  it("messages from a peer that never answers still bill after its table has closed", async () => {
+  it("messages from a peer that never answers still bill after its table has closed, and so does what it carries when it finally goes", async () => {
     const p = await room();
     const day = await tableDay(p.table);
     const { ws } = await halfOpen(p);
@@ -187,7 +187,13 @@ describe("what is spent before a table is asked", () => {
     for (let i = 0; i < TABLE_LIMITS.requestsBilledEvery * UNIT; i++) ws.send("{}");
     await until(async () => (await tableRequests(day)) > before, "the bill");
     expect(await tableRequests(day)).toBe(before + TABLE_LIMITS.requestsBilledEvery);
+    for (let i = 0; i < (TABLE_LIMITS.requestsBilledEvery - 1) * UNIT; i++) ws.send("{}");
+    await settle(60);
+    await drained(p.table);
+    expect(await tableRequests(day)).toBe(before + TABLE_LIMITS.requestsBilledEvery);
     ws.close();
+    await until(async () => (await tableRequests(day)) > before + TABLE_LIMITS.requestsBilledEvery, "the departing socket's bill");
+    expect(await tableRequests(day)).toBe(before + 2 * TABLE_LIMITS.requestsBilledEvery - 1);
   });
 
   it("a quick join asks the lobby once, and an account already at two tables is refused at that one call", async () => {

@@ -305,9 +305,10 @@ move a lot cost more (each move of a person is a save), so:
       When it closes, they go to another open socket at the table, or to
       the table's state, saved with the close. A socket the server has
       closed is billed too until its close completes, even after its table
-      has closed and holds nothing: a peer that never answers the close
-      can keep sending, and the table counts those messages but cannot cut
-      them off.
+      has closed and holds nothing (such a table keeps its count in memory
+      and bills what a departing socket carried at once): a peer that never
+      answers the close can keep sending, and the table counts those
+      messages but cannot cut them off.
     - Whole requests go with the table's bills, in the same `table_writes`
       row (`requests`, migration `0007`), so they cost no extra row. A
       table whose requests come without writes bills them once 50 wait
@@ -322,8 +323,10 @@ move a lot cost more (each move of a person is a save), so:
       tables already playing deal on.
     - `requestsStopDay` = 90,000: the hard stop above, found the same way
       by a table's bill.
-    - Not counted: a call to a table that holds nothing (a made-up
-      ticket), and a lobby call refused before a table is asked (an account
+    - Not counted, in practice: a call to a table that holds nothing (a
+      made-up ticket; counted in that object's memory only, so calls spread
+      over many table names never reach a bill), and a lobby call refused
+      before a table is asked (an account
       already at two tables, or hosting two rooms: the lobby refuses at the
       first call, `/assign` for a quick join, `/check` for a room). Each
       costs the sender one Worker request per DO request, and the Worker's
@@ -345,7 +348,10 @@ move a lot cost more (each move of a person is a save), so:
       so two addresses reach the 80,000 line in about 19 hours, and N
       addresses in about 38/N. From then on nobody new is seated at any
       table until 00:00 UTC (07:00 in Vietnam); tables already playing go
-      on, and the Worker refuses joins before any lobby or table call.
+      on. The Worker then refuses a quick join or a new room before any
+      lobby or table call; a room code still asks the lobby and the table
+      whether the player holds a seat there (two requests) before it
+      answers `tables_full`.
   - **The deploy day:** migration `0005` seeds today's row from the old
     count at all tables (`table_hands`, key `"all"`: hands times 80, on both
     Vietnam days the UTC day touches), so a deploy in the middle of a day

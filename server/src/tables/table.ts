@@ -473,8 +473,11 @@ export class CardTable extends DurableObject<Env> {
     s.unbilled = { ...s.unbilled, [day]: (s.unbilled?.[day] ?? 0) + n };
   }
 
+  private unitsWithoutState = 0;
+
   private spend(units: number): void {
     if (this.state) this.state.requestUnits = (this.state.requestUnits ?? 0) + units;
+    else this.unitsWithoutState += units;
   }
 
   private carrying(): { ws: WebSocket; meta: SocketMeta }[] {
@@ -486,7 +489,7 @@ export class CardTable extends DurableObject<Env> {
   }
 
   private requestsDue(): boolean {
-    const units = (this.state?.requestUnits ?? 0) + this.carrying().reduce((n, x) => n + x.meta.units!, 0);
+    const units = (this.state?.requestUnits ?? 0) + this.unitsWithoutState + this.carrying().reduce((n, x) => n + x.meta.units!, 0);
     return units >= TABLE_LIMITS.requestsBilledEvery * REQUEST;
   }
 
@@ -498,7 +501,8 @@ export class CardTable extends DurableObject<Env> {
     const charges = [...(s?.charges ?? [])];
     const sockets = this.carrying();
     const carried = sockets.reduce((n, x) => n + x.meta.units!, 0);
-    const requests = Math.floor(((s?.requestUnits ?? 0) + carried) / REQUEST);
+    const loose = this.unitsWithoutState;
+    const requests = Math.floor(((s?.requestUnits ?? 0) + loose + carried) / REQUEST);
     const others = releases.length + charges.reduce((n, c) => n + c.keys.length, 0) + bills.filter(([day]) => Number(day) !== today).length;
     if ((others > 0 || extra > 0 || requests > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
     const mine = bills.find(([day]) => Number(day) === today);
@@ -526,13 +530,9 @@ export class CardTable extends DurableObject<Env> {
               taken += meta.units!;
             } catch {}
           }
-          const remainder = (s?.requestUnits ?? 0) + taken - requests * REQUEST;
+          const remainder = (s?.requestUnits ?? 0) + loose + taken - requests * REQUEST;
+          this.unitsWithoutState = s ? 0 : remainder;
           if (s) s.requestUnits = remainder;
-          else if (sockets.length > 0) {
-            try {
-              sockets[0].ws.serializeAttachment({ ...sockets[0].meta, units: remainder } satisfies SocketMeta);
-            } catch {}
-          }
         }
         if (!s) return;
         for (const r of results.slice(first.length)) {
@@ -1269,7 +1269,7 @@ export class CardTable extends DurableObject<Env> {
   private async closed(ws: WebSocket): Promise<void> {
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
-    if (!meta || !s) return;
+    if (!meta) return;
     if (meta.units) {
       const heir = this.ctx.getWebSockets().find((w) => w !== ws && w.readyState === WebSocket.OPEN);
       const kept = heir?.deserializeAttachment() as SocketMeta | null | undefined;
@@ -1281,6 +1281,15 @@ export class CardTable extends DurableObject<Env> {
       try {
         ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
       } catch {}
+    }
+    if (!s) {
+      const b = this.billing();
+      try {
+        if (b.statements.length > 0) b.done(await this.db.batch(b.statements));
+      } catch (e) {
+        console.error("billing table writes failed", e instanceof Error ? e.message : String(e));
+      }
+      return;
     }
     const open = this.ctx.getWebSockets(meta.account).filter((w) => w !== ws && w.readyState === WebSocket.OPEN);
     if (open.length > 0) return;
