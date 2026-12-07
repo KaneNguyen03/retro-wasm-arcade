@@ -17,7 +17,7 @@ fn push(g: &mut TienLen, conn: &Fake, msg: String, n: usize) {
     frames(g, n);
 }
 
-fn view(g: &TienLen) -> TableView {
+fn view(g: &TienLen) -> TienLenView {
     g.online.as_ref().unwrap().view.clone().unwrap()
 }
 
@@ -253,8 +253,8 @@ fn tl_f_06_a_loser_who_leaves_during_the_results_keeps_their_cards_face_up() {
     let volt = rows(&g).iter().find(|r| r.name == "VOLT").expect("VOLT's row");
     assert_eq!((volt.total, volt.tag), (-4, Some(tr(S::TlCongTag))));
     let v = view(&g);
-    assert_eq!(v.phase, TPhase::Results);
-    assert_eq!(v.seats[3].kind, SeatKind::Empty);
+    assert_eq!(v.table.phase, TPhase::Results);
+    assert_eq!(v.table.seats[3].kind, SeatKind::Empty);
     assert_eq!(g.revealed_at(&v, 3), h3);
     assert_eq!(g.seat_caption(&v, 3), "VOLT");
     assert_eq!(g.seat_caption(&v, 1), "ECHO");
@@ -428,8 +428,8 @@ fn tl_f_17_two_three_and_four_seated_tables_turn_round_each_page() {
                 extra += &format!("hand.passed.{s}=true\n");
             }
             let msg = state(me, "playing", Some((1, 7, turn, mine, Some((kh, by)))), &extra);
-            let v = TableView::parse(&msg).unwrap();
-            assert_eq!(v.players(), mask.count_ones() as usize);
+            let v = TienLenView::from_fields(&proto::Fields::parse(&msg)).unwrap();
+            assert_eq!(v.table.players(), mask.count_ones() as usize);
             let (mut g, conn) = online_game();
             push(&mut g, &conn, msg, 1);
             let rot = |s: u8| (s + 4 - me) % 4;
