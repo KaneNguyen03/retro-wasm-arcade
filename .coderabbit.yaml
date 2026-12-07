@@ -164,7 +164,7 @@ reviews:
         server/test/fixtures/points.json and server/test/fixtures/time.json; the lint step fails when one is
         out of date.
         Flag: a changed value without the regenerated files in the same PR; a change to points_for or to the
-        day and week without the matching TypeScript text in examples/generate.rs; a constant here that only one
+        day and week that server/test/leaves.test.ts (the server runs them in its wasm) does not cover; a constant here that only one
         side uses, unless a crate test ties it to a shared value (EXTRA_CHARS, PRACTICE_POKER); a change to
         a limit (points, chat, practice amounts, room codes) that the PR description does not state; a
         function in src/client_msg.rs, src/fields.rs, src/view.rs, src/tien_len.rs or src/poker.rs without #[inline]; a
@@ -187,7 +187,8 @@ reviews:
         in tables/config.ts and index.ts). Flag any new route, unbounded loop or write per message, missing
         rate limit, missing input validation, or secret in code. A PR here also needs the security-review skill.
         Never copy a card rule into TypeScript: the server calls the wasm. Values the client or the page
-        share come from gen/proto.ts (generated from crates/proto), pointsFor included: flag one defined
+        share come from gen/proto.ts (generated from crates/proto), and the points rule and the Vietnam day and
+        week from the wasm through games.ts and time.ts: flag one defined
         again here, and any import in gen/proto.ts.
         Debt here: tables/table.ts mixes the framework and both games (branches on game id); game logic in
         TypeScript (standIn); swallowed errors in alarms, commit or report paths; magic numbers outside

@@ -227,8 +227,8 @@ sends `score`, `won` and its length in seconds when it ends. The server:
 | `scored_too_fast` | score above `burst + perSecond × seconds` |
 
 4. computes points with the game's rule, `points_for` in `crates/proto`
-   (`pointsFor` in `server/src/gen/proto.ts` is generated from that crate,
-   and `server/test/proto.test.ts` holds the two equal):
+   (the server runs that function in its wasm, `pointsFor` in
+   `server/src/games.ts`):
    0 for a score of 0, else half the square root of the score, 1 to 50, plus
    15 for a win and 5 for a new best. The new best is the server's own
    record per account and game, not the client's;
@@ -330,8 +330,8 @@ and the database's CHECK constraints roll it back when a rule is broken):
 
 Weeks start **Monday 00:00 in Vietnam (Asia/Ho_Chi_Minh, UTC+7, no daylight
 saving), which is Sunday 17:00 UTC.** The week number is `proto::week_of`;
-the server's `weekOf` is generated from the crate and held to it by
-`server/test/proto.test.ts`, and the client's offline count uses
+the server runs it in its wasm (`weekOf` in `server/src/time.ts`), and the
+client's offline count uses
 `proto::week_of_day` on the device's own clock. The board is the top 50 by points earned that
 week; ties go to whoever reached the total first. The player's own rank is
 included even outside the top 50. All-time totals stay on the account.
