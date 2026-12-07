@@ -1,12 +1,16 @@
 import cardsWasm from "./cards.wasm";
 
 /** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
-export const ABI = 7;
+export const ABI = 8;
 
 /** What the server's one WebAssembly module (crates/cards-wasm) exports. */
 export interface Exports {
   memory: WebAssembly.Memory;
   tl_abi_version(): number;
+  run_points(score: number, won: number, best: number): number;
+  vn_day(ms: number): number;
+  vn_week(ms: number): number;
+  vn_week_start(week: number): number;
   tl_out_ptr(): number;
   tl_new(seedHi: number, seedLo: number, starter: number, seated: number, rules: number): number;
   tl_free(h: number): void;

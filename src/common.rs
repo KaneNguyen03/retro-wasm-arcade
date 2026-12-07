@@ -188,6 +188,28 @@ pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 {
     }
 }
 
+/// `s` in capitals, as `str::to_uppercase` writes them, for every
+/// character the fonts draw (`drawable`); any other character stays as it
+/// is. It spares the wasm std's Unicode case table.
+pub fn upper(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let u = match c as u32 {
+            0x61..=0x7a | 0xe0..=0xf6 | 0xf8..=0xfe => c as u32 - 0x20,
+            0xdf => {
+                out.push_str("SS");
+                continue;
+            }
+            0xff => 0x178,
+            0x103 | 0x111 | 0x129 | 0x169 | 0x1a1 | 0x1b0 => c as u32 - 1,
+            u @ 0x1ea1..=0x1ef9 if u % 2 == 1 => u - 1,
+            u => u,
+        };
+        out.push(char::from_u32(u).unwrap_or(c));
+    }
+    out
+}
+
 /// The display font, Oxanium Bold (SIL Open Font License, see
 /// `assets/fonts/OFL.txt`). Fetched at start rather than built into the
 /// wasm: 46 KB less code, and the browser caches the fonts apart from it,
@@ -948,6 +970,18 @@ mod tests {
     #[should_panic(expected = "min > max, or either was NaN")]
     fn clampf_panics_like_std_on_a_nan_bound() {
         clampf(0.5, 0.0, f32::NAN);
+    }
+
+    #[test]
+    fn upper_writes_what_to_uppercase_writes_for_every_drawable_character() {
+        let all: String = (' '..='~').chain(EXTRA_CHARS.chars()).collect();
+        for c in all.chars() {
+            assert!(drawable(c));
+            let s = c.to_string();
+            assert_eq!(upper(&s), s.to_uppercase(), "{c} U+{:04X}", c as u32);
+        }
+        assert_eq!(upper(&all), all.to_uppercase());
+        assert_eq!(upper("Tất tay đi, ông ơi"), "TẤT TAY ĐI, ÔNG ƠI");
     }
 
     #[test]
