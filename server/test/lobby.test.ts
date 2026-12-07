@@ -245,7 +245,8 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     const host = await quietRoom();
     const sent = await reportsOf(host.table);
     host.send({ t: "leave" });
-    await until(async () => sent.length === 1, "the report of the empty room");
+    await until(async () => sent.length === 1 && host.closedWith !== null, "the report of the empty room and the socket closed");
+    await drained(host.table);
     expect(sent[0]).toMatchObject({ accounts: [], closed: false });
     const bills = { failing: true };
     await vars(host.table, (e) => ({
