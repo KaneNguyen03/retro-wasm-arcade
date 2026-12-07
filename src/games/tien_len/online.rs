@@ -53,6 +53,7 @@ pub(super) struct Online {
     rules_open: bool,
     host_setup: tables::HostSetup,
     flying: tables::InFlight,
+    sit_refused: Option<&'static str>,
     again_at: Option<f32>,
     asked: Option<tables::Asked>,
     from_picker: bool,
@@ -189,6 +190,7 @@ impl Online {
             rules_open: false,
             host_setup: tables::HostSetup::default(),
             flying: tables::InFlight::default(),
+            sit_refused: None,
             again_at: None,
             asked: None,
             from_picker: false,
@@ -459,6 +461,10 @@ impl TienLen {
             let about = refusal.and_then(|_| proto::Fields::parse(&text).str("for").map(str::to_string));
             if let Some(reason) = refusal {
                 o.flying.refused(reason, about.as_deref());
+                o.host_setup.refused(reason, about.as_deref());
+                if o.host_setup.braked() {
+                    o.chat.hold(o.host_setup.wait(), true);
+                }
             }
             if o.chat.receive(&text) {
                 continue;
@@ -471,11 +477,15 @@ impl TienLen {
                 if reason == R::TooFast && about.as_deref() == Some("auto") {
                     o.auto_sent = None;
                 }
-                o.host_setup.refused(reason, about.as_deref());
                 if reason != R::Already {
                     o.again_at = None;
                 }
+                let sitting_down = about.as_deref() == Some("again") && o.view.as_ref().is_some_and(|v| v.table.you.is_none());
+                if sitting_down && !tables::harmless_refusal(reason) {
+                    o.sit_refused = Some(tables::error_text(reason.into()));
+                }
                 let r = match reason {
+                    _ if sitting_down => None,
                     R::DoesNotBeat => Some(Refusal::DoesNotBeat),
                     R::NotACombination => Some(Refusal::NotACombination),
                     R::CannotPassLead => Some(Refusal::CannotPassLead),
@@ -526,7 +536,10 @@ impl TienLen {
         let before = o.shown;
         // Auto-finish is the player's setting: the seat follows it.
         let want = crate::lobby::auto_finish_on();
-        if v.table.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) && o.flying.send(o.conn.as_mut(), ClientMsg::Auto { on: want }) {
+        if v.table.you.is_some() {
+            o.sit_refused = None;
+        }
+        if v.table.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) && o.host_setup.send_once(&mut o.flying, o.conn.as_mut(), ClientMsg::Auto { on: want }) {
             o.auto_sent = Some(want);
         }
         if v.auto_finish == want { o.auto_sent = None; }
@@ -911,9 +924,10 @@ impl TienLen {
             }
             return;
         }
-        let Online { chat, conn, flying, .. } = o;
+        let Online { chat, conn, flying, host_setup, .. } = o;
+        chat.hold(host_setup.wait(), false);
         if chat.update(dt, input, &cx, &mut |msg| {
-            flying.send(conn.as_mut(), msg);
+            host_setup.send_once(flying, conn.as_mut(), msg);
         }) {
             return;
         }
@@ -933,7 +947,7 @@ impl TienLen {
                 // The host removes a player (between hands).
                 let local = (1..SEATS as u8).find(|&s| hit(kick_rect(g.avatar[s as usize]))).unwrap_or(1);
                 let seat = o.server_seat(local);
-                o.flying.send(o.conn.as_mut(), ClientMsg::Kick { seat });
+                o.host_setup.send_once(&mut o.flying, o.conn.as_mut(), ClientMsg::Kick { seat });
                 sound::play(Sfx::Back);
             }
             TPhase::Waiting if v.table.host && v.table.private && (1..SEATS as u8).any(|s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))) => {
@@ -969,7 +983,7 @@ impl TienLen {
                     sound::play(Sfx::Select);
                 } else if v.table.you.is_none() && v.table.waiting.is_none() && hit(l.start) {
                     // The seat was given up (idle hands): sit down again (Poker bug 3).
-                    o.flying.send(o.conn.as_mut(), ClientMsg::Again);
+                    o.host_setup.send_once(&mut o.flying, o.conn.as_mut(), ClientMsg::Again);
                     sound::play(Sfx::Select);
                 } else if v.table.host && v.table.players() >= 2 && (hit(l.start) || input.action_pressed) {
                     o.host_setup.start(o.conn.as_mut());
@@ -981,7 +995,7 @@ impl TienLen {
             TPhase::Results | TPhase::Closed => {
                 let ready = o.ready(&v);
                 if hit(g.play) || input.action_pressed {
-                    if !ready && up {
+                    if !ready && up && o.host_setup.take() {
                         o.send(ClientMsg::Again);
                         o.again_at = Some(o.age);
                         sound::play(Sfx::Select);
@@ -1249,7 +1263,7 @@ impl TienLen {
         }
         let status = if v.table.you.is_none() && v.table.waiting.is_none() {
             self.button(l.start, tr(S::TlSitDown), Kind::Primary, true);
-            tr(S::TlErrSeatLost).to_string()
+            o.sit_refused.unwrap_or(tr(S::TlErrSeatLost)).to_string()
         } else if v.table.host {
             let ready = !v.table.private || v.table.players() >= 2;
             let saving = o.host_setup.starting();
@@ -2786,6 +2800,7 @@ mod tests {
         tap(&mut g, panel.toggle.center());
         assert_eq!(sent_kind(&conn, "chatcfg"), 1, "CHAT OFF");
         tap(&mut g, panel.close.center());
+        frames(&mut g, 91);
         let sheet = crate::chat::sheet_lay(cx.size, cx.portrait);
         tap(&mut g, cx.fun_button.center());
         tap(&mut g, sheet.toggle.center());
@@ -2870,5 +2885,32 @@ mod tests {
             assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= cx.size.x && r.bottom() <= cx.size.y, "{r:?} in {:?}", cx.size);
             assert!(!r.overlaps(&cx.fun_button) && !r.overlaps(&cx.button), "{r:?}");
         }
+    }
+
+    #[test]
+    fn sit_down_at_a_full_room_says_so_and_never_reaches_six_refusals() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "you=-1\nhost=false\nseats.0.kind=empty\nfun=on\n"));
+        frames(&mut g, 1);
+        for _ in 0..6 {
+            let before = sent_kind(&conn, "again");
+            tap(&mut g, lay(false).start.center());
+            tap(&mut g, lay(false).start.center());
+            if sent_kind(&conn, "again") > before {
+                conn.borrow_mut().inbox.push("t=refused\nreason=table_full\nfor=again".into());
+                frames(&mut g, 1);
+            }
+        }
+        assert_eq!(sent_kind(&conn, "again"), 3, "the third refusal holds the page: {:?}", conn.borrow().sent);
+        assert_eq!(g.online.as_ref().unwrap().sit_refused, Some(error_text("table_full")), "the room is full, said in the waiting room");
+        assert!(g.note.is_none() && g.wobble == 0.0, "not 'wait for your turn'");
+        let cx = g.chat_ctx();
+        tap(&mut g, cx.fun_button.center());
+        tap(&mut g, crate::chat::sheet_lay(cx.size, cx.portrait).cells[0].center());
+        assert_eq!(sent_kind(&conn, "sticker"), 0, "a sticker waits too");
+        g.online.as_mut().unwrap().chat.fun.sheet = false;
+        frames(&mut g, 10 * 30);
+        tap(&mut g, lay(false).start.center());
+        assert_eq!(sent_kind(&conn, "again"), 4, "10 s after the first refusal SIT DOWN goes again");
     }
 }

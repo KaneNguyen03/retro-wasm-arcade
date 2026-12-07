@@ -414,6 +414,7 @@ const SETUP_WINDOW: f32 = 12.0;
 const ANSWER_WAIT: f32 = 3.0;
 const STALL_WAIT: f32 = 30.0;
 const TABLE_WINDOW: f32 = 10.0;
+const BRAKE_AFTER: usize = 3;
 
 fn kind_of(json: &str) -> &str {
     json.split('"').nth(3).unwrap_or("")
@@ -475,18 +476,21 @@ impl InFlight {
     }
 }
 
-/// The host's setup on its way to the table, for both card games. A tap
-/// shows at once ([`HostSetup::value`]) and the next tap goes on from it;
-/// each control sends only its latest value, once its taps pause, and shows
-/// it until the table does, with one message per control on its way at a
-/// time. Setup alone stays under the table's 12 messages and 5 refusals per
-/// 10 s (`docs/online-tables.md`): at most 7 setup messages in any 12 s, 4
-/// of them unanswered, none for 12 s after a setup refusal, and none after a
-/// value left unanswered until 30 s after it went (by then the page has
-/// replaced a stalled socket, which resets the table's counts). Also START
-/// ([`HostSetup::start`]), sent once until the deal or 3 s, and SETUP on the
-/// results ([`HostSetup::reopen`]). A value or START the table dropped as
-/// `too_fast` goes again once its 10 s window has turned.
+/// The host's setup on its way to the table, for both card games, and the
+/// page's budget for every message other than a move. A tap shows at once
+/// ([`HostSetup::value`]) and the next tap goes on from it; each control
+/// sends only its latest value, once its taps pause, and shows it until the
+/// table does, with one message per control on its way at a time. The page
+/// stays under the table's 12 messages and 5 refusals per 10 s
+/// (`docs/online-tables.md`): at most 7 messages other than moves in any
+/// 12 s (setup values, START, SETUP and every tap sent through
+/// [`HostSetup::send_once`]), 4 setup values unanswered, none for 12 s after
+/// a setup refusal, none after a value left unanswered until 30 s after it
+/// went (by then the page has replaced a stalled socket), and none until 10 s
+/// after the first of 3 refusals in 10 s. Also START ([`HostSetup::start`]),
+/// sent once until the deal or 3 s, and SETUP on the results
+/// ([`HostSetup::reopen`]). A value or START the table dropped as `too_fast`
+/// goes again once its 10 s window has turned.
 #[derive(Default)]
 pub struct HostSetup {
     taps: Vec<SetupTap>,
@@ -498,6 +502,8 @@ pub struct HostSetup {
     start_after: f32,
     held: f32,
     reopened: Option<f32>,
+    refusals: Vec<f32>,
+    brake: f32,
 }
 
 struct SetupTap {
@@ -545,6 +551,9 @@ impl HostSetup {
                 if t.flying.as_ref().is_some_and(|f| f.0 == now) {
                     t.flying = None;
                 }
+                if t.flying.is_none() && t.want.as_ref().is_some_and(|w| w.0 == now) {
+                    t.want = None;
+                }
                 t.want.is_some() || t.flying.is_some()
             }
         });
@@ -590,10 +599,53 @@ impl HostSetup {
     }
 
     fn go(&mut self, conn: &mut dyn Conn) {
-        if self.starting && self.taps.is_empty() && self.clock >= self.start_after {
-            self.started.send(conn, ClientMsg::Start);
+        if self.starting && self.taps.is_empty() && self.clock >= self.start_after && self.room() {
+            if self.started.send(conn, ClientMsg::Start) {
+                self.sent.push(self.clock);
+            }
             self.starting = false;
         }
+    }
+
+    /// The page may send one more message other than a move now.
+    pub fn room(&self) -> bool {
+        self.wait() <= 0.0
+    }
+
+    /// Seconds until the page may send a message other than a move: the
+    /// budget of 7 in any 12 s is full, or 3 refusals in 10 s hold it.
+    pub fn wait(&self) -> f32 {
+        let now = self.clock;
+        let recent: Vec<f32> = self.sent.iter().copied().filter(|&at| now - at < SETUP_WINDOW).collect();
+        let full = recent.len().checked_sub(SETUP_BUDGET).map_or(0.0, |i| recent[i] + SETUP_WINDOW - now);
+        full.max(self.brake - now).max(0.0)
+    }
+
+    /// 3 refusals in 10 s: the page holds every message other than a move
+    /// for [`HostSetup::wait`].
+    pub fn braked(&self) -> bool {
+        self.clock < self.brake
+    }
+
+    /// Sends a message other than a move or setup (REMOVE, PLAY AGAIN and
+    /// SIT DOWN, auto-finish, chat, reactions, the switches) once
+    /// ([`InFlight`]) and within the page's budget: `true` when it went.
+    pub fn send_once(&mut self, flying: &mut InFlight, conn: &mut dyn Conn, msg: ClientMsg) -> bool {
+        let went = self.room() && flying.send(conn, msg);
+        if went {
+            self.sent.push(self.clock);
+        }
+        went
+    }
+
+    /// Counts in the budget a message other than a move sent some other
+    /// way: `false`, and nothing counted, when there is no room for it.
+    pub fn take(&mut self) -> bool {
+        let room = self.room();
+        if room {
+            self.sent.push(self.clock);
+        }
+        room
     }
 
     /// START is waiting for the values it takes along, or on its way: shown
@@ -609,11 +661,12 @@ impl HostSetup {
             return;
         }
         let mut unanswered = self.taps.iter().filter(|t| t.flying.is_some()).count();
+        let mut room = if self.braked() { 0 } else { SETUP_BUDGET.saturating_sub(self.sent.len()) };
         for t in &mut self.taps {
             if t.flying.is_some() || !t.want.as_ref().is_some_and(|w| now - w.1 >= quiet) {
                 continue;
             }
-            if self.sent.len() >= SETUP_BUDGET || unanswered >= SETUP_IN_FLIGHT {
+            if room == 0 || unanswered >= SETUP_IN_FLIGHT {
                 break;
             }
             let Some((value, _, msg)) = t.want.take() else { continue };
@@ -621,6 +674,7 @@ impl HostSetup {
             self.sent.push(now);
             t.flying = Some((value, now, msg));
             unanswered += 1;
+            room -= 1;
         }
     }
 
@@ -634,6 +688,14 @@ impl HostSetup {
     pub fn refused(&mut self, reason: proto::Refusal, about: Option<&str>) {
         use proto::Refusal as R;
         self.started.refused(reason, about);
+        if !matches!(reason, R::Already | R::TooFast) {
+            let now = self.clock;
+            self.refusals.retain(|&at| now - at < TABLE_WINDOW);
+            self.refusals.push(now);
+            if self.refusals.len() >= BRAKE_AFTER {
+                self.brake = self.brake.max(self.refusals[0] + TABLE_WINDOW);
+            }
+        }
         let refused = |k: SetupKey| matches!((about, k), (None, _) | (Some("seat"), SetupKey::Seat(_)) | (Some("practice"), SetupKey::Practice) | (Some("rules"), SetupKey::Rules));
         let setup = about.is_none_or(|k| matches!(k, "seat" | "practice" | "rules"));
         if reason == R::TooFast {
@@ -680,9 +742,9 @@ impl HostSetup {
     }
 
     /// SETUP on the results, back to the waiting room: sent unless it is on
-    /// its way already or the link is down.
+    /// its way already, the link is down or the page's budget is spent.
     pub fn reopen(&mut self, conn: &mut dyn Conn) -> bool {
-        if !self.can_reopen() || conn.status().down() {
+        if !self.can_reopen() || conn.status().down() || !self.take() {
             return false;
         }
         conn.send(ClientMsg::Setup);
@@ -691,9 +753,9 @@ impl HostSetup {
     }
 
     /// SETUP is lit: not on its way, or no answer came for 3 s (lost on a
-    /// link the page never saw drop).
+    /// link the page never saw drop), and not held by refusals.
     pub fn can_reopen(&self) -> bool {
-        !self.down && self.reopened.is_none_or(|at| self.clock - at >= ANSWER_WAIT)
+        !self.down && !self.braked() && self.reopened.is_none_or(|at| self.clock - at >= ANSWER_WAIT)
     }
 }
 
@@ -1143,5 +1205,74 @@ mod tests {
         conn.borrow_mut().status = Some(Status::Connected);
         assert!(f.send(c.as_mut(), ClientMsg::Kick { seat: 2 }), "a new socket lost what was on its way");
         assert_eq!(conn.borrow().sent.len(), 9, "{:?}", conn.borrow().sent);
+    }
+
+    #[test]
+    fn three_refusals_in_10_s_hold_every_message_but_moves() {
+        use fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn { status: Some(Status::Connected), ..FakeConn::default() }));
+        let mut c: Box<dyn Conn> = Box::new(conn.clone());
+        let mut h = HostSetup::default();
+        let mut f = InFlight::default();
+        for seat in 1..5 {
+            h.tap(SetupKey::Seat(seat), -2, 1, ClientMsg::Seat { seat, bot: Some(1) });
+        }
+        h.tick(1.0, c.as_mut());
+        assert_eq!(conn.borrow().sent.len(), 4);
+        for _ in 0..3 {
+            h.refused(proto::Refusal::Busy, Some("seat"));
+        }
+        assert!(h.braked() && !h.room());
+        h.start(c.as_mut());
+        assert!(!h.send_once(&mut f, c.as_mut(), ClientMsg::Kick { seat: 2 }) && !h.take() && !h.can_reopen(), "nothing else goes while held");
+        h.tick(9.0, c.as_mut());
+        assert_eq!(conn.borrow().sent.len(), 4, "START waits too: {:?}", conn.borrow().sent);
+        h.tick(1.1, c.as_mut());
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"start\"}", "then START goes");
+        for _ in 0..2 {
+            h.refused(proto::Refusal::Already, None);
+            h.refused(proto::Refusal::TooFast, Some("chat"));
+        }
+        assert!(!h.braked(), "already and too_fast are no refusals to the table");
+    }
+
+    #[test]
+    fn the_page_sends_at_most_7_messages_other_than_moves_in_12_s() {
+        use fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn { status: Some(Status::Connected), ..FakeConn::default() }));
+        let mut c: Box<dyn Conn> = Box::new(conn.clone());
+        let mut h = HostSetup::default();
+        let mut f = InFlight::default();
+        let mut at = Vec::new();
+        for frame in 0..30 * 30 {
+            let n = conn.borrow().sent.len();
+            match frame % 5 {
+                0 => h.tap(SetupKey::Practice, 0, frame as i64, ClientMsg::PracticePoints { points: frame }),
+                1 => h.start(c.as_mut()),
+                2 => drop(h.send_once(&mut f, c.as_mut(), ClientMsg::React { id: (frame % 8) as u8 })),
+                3 => drop(h.send_once(&mut f, c.as_mut(), ClientMsg::ChatCfg { on: frame % 2 == 0 })),
+                _ => drop(h.take()),
+            }
+            h.tick(1.0 / 30.0, c.as_mut());
+            f.tick(1.0 / 30.0, c.as_ref());
+            h.shown(|_| Some(frame as i64));
+            at.extend(std::iter::repeat_n(frame, conn.borrow().sent.len() - n));
+        }
+        for (i, &t) in at.iter().enumerate() {
+            assert!(at[i..].iter().filter(|&&x| x < t + 12 * 30).count() <= 7, "7 in any 12 s, so 2 pings leave room under 12: {at:?}");
+        }
+        assert!(at.len() >= 14, "{at:?}");
+        let mut h = HostSetup::default();
+        h.tap(SetupKey::Seat(2), -2, 1, ClientMsg::Seat { seat: 2, bot: Some(1) });
+        h.tap(SetupKey::Seat(3), -2, 1, ClientMsg::Seat { seat: 3, bot: Some(1) });
+        h.tick(1.0, c.as_mut());
+        h.start(c.as_mut());
+        h.refused(proto::Refusal::TooFast, Some("seat"));
+        h.shown(|k| Some(if k == SetupKey::Seat(3) { 1 } else { -2 }));
+        let before = conn.borrow().sent.len();
+        h.tick(10.5, c.as_mut());
+        assert_eq!(conn.borrow().sent[before..], [ClientMsg::Seat { seat: 2, bot: Some(1) }.to_json()], "a value the table took meanwhile is not sent again");
     }
 }

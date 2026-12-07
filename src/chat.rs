@@ -428,6 +428,16 @@ impl Chat {
         self.open || self.fun.sheet || self.menu.is_some()
     }
 
+    /// The page holds its messages for `secs` (its budget is spent, or the
+    /// table refused three in 10 s): chat, reactions, stickers, throws and
+    /// the switches wait; with `say`, "Wait a moment" shows.
+    pub fn hold(&mut self, secs: f32, say: bool) {
+        self.cooldown = self.cooldown.max(secs);
+        if say {
+            self.note = Some((S::ChatSlow, 0.0));
+        }
+    }
+
     /// The clocks alone (bubbles, stickers, limits), for frames the game keeps the input.
     pub fn tick(&mut self, dt: f32) {
         self.cooldown = (self.cooldown - dt).max(0.0);
@@ -485,8 +495,13 @@ impl Chat {
                 self.open = false;
                 sound::play(Sfx::Back);
             } else if self.host && hit(l.toggle) {
-                send(ClientMsg::ChatCfg { on: self.mode != Mode::On });
-                sound::play(Sfx::Select);
+                if self.cooldown <= 0.0 {
+                    send(ClientMsg::ChatCfg { on: self.mode != Mode::On });
+                    self.cooldown = GAP;
+                    sound::play(Sfx::Select);
+                } else {
+                    self.note = Some((S::ChatSlow, 0.0));
+                }
             } else if self.mode == Mode::On && hit(l.send) {
                 submit_typed();
                 sound::play(Sfx::Select);
@@ -514,8 +529,13 @@ impl Chat {
                 self.fun.sheet = false;
                 sound::play(Sfx::Back);
             } else if self.host && self.mode != Mode::None && hit(s.toggle) {
-                send(ClientMsg::FunCfg { on: !self.fun.on });
-                sound::play(Sfx::Select);
+                if self.cooldown <= 0.0 {
+                    send(ClientMsg::FunCfg { on: !self.fun.on });
+                    self.cooldown = GAP;
+                    sound::play(Sfx::Select);
+                } else {
+                    self.note = Some((S::ChatSlow, 0.0));
+                }
             }
             return true;
         }
@@ -662,7 +682,7 @@ impl Chat {
         }
         if self.open {
             self.draw_panel(cx, text, small, t);
-        } else if let Some((note, _)) = self.note {
+        } else if let Some((note, _)) = self.note.filter(|_| !self.fun.sheet && self.menu.is_none()) {
             let note = tr(note);
             let r = note_rect(cx, width(note, small) + small, small * 1.8);
             art::rrect(r, small * 0.6, DEEP);
@@ -1244,6 +1264,7 @@ mod tests {
             assert_eq!(c.note.map(|n| n.0), Some(note), "{reason}");
         }
         let l = lay(cx.size, cx.portrait);
+        c.update(3.0, &Input::default(), &cx, &mut |_| {});
         c.update(0.1, &tap(l.toggle.center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent.last().unwrap(), r#"{"t":"chatcfg","on":false}"#);
         c.update(0.1, &tap(vec2(2.0, 2.0)), &cx, &mut |_| {});
@@ -1297,6 +1318,9 @@ mod tests {
         c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent[1], r#"{"t":"throw","item":0,"to":1}"#);
         c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| {});
+        c.update(0.1, &tap(s.toggle.center()), &cx, &mut |msg| sent.push(msg.to_json()));
+        assert_eq!(sent.len(), 2, "the switch waits out the social gap");
+        c.update(3.0, &Input::default(), &cx, &mut |_| {});
         c.update(0.1, &tap(s.toggle.center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent[2], r#"{"t":"funcfg","on":false}"#);
         c.receive(STATE);

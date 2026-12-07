@@ -725,6 +725,10 @@ impl Poker {
             let reason: proto::Refusal = f.str("reason").unwrap_or("").into();
             if refused {
                 n.flying.refused(reason, f.str("for"));
+                n.host_setup.refused(reason, f.str("for"));
+                if n.host_setup.braked() {
+                    n.chat.hold(n.host_setup.wait(), true);
+                }
             }
             if n.chat.receive(&text) {
                 continue;
@@ -736,10 +740,9 @@ impl Poker {
                 if f.str("for") == Some("again") && reason != proto::Refusal::Already {
                     n.again_for = None;
                 }
-                n.host_setup.refused(reason, f.str("for"));
                 // A tap that changes nothing (a second PLAY AGAIN) is not an error (Poker bug 12).
                 if !tables::harmless_refusal(reason) {
-                    n.status = tr(S::TlErrOther).into();
+                    n.status = if f.str("for") == Some("again") { tables::error_text(reason.into()) } else { tr(S::TlErrOther) }.into();
                 }
                 continue;
             }
@@ -1086,7 +1089,7 @@ impl Poker {
                 if let Some(n) = &mut self.net {
                     if a == Action::Start {
                         n.host_setup.start(n.conn.as_mut());
-                    } else if n.flying.send(n.conn.as_mut(), ClientMsg::Again) {
+                    } else if n.host_setup.send_once(&mut n.flying, n.conn.as_mut(), ClientMsg::Again) {
                         n.again_for = Some(n.n);
                     }
                 }
@@ -1934,9 +1937,10 @@ impl Poker {
         }
         let cx = (self.screen == Screen::Table).then(|| self.chat_ctx());
         if let (Some(cx), Some(n)) = (cx, self.net.as_mut()) {
-            let Net { chat, conn, flying, .. } = n;
+            let Net { chat, conn, flying, host_setup, .. } = n;
+            chat.hold(host_setup.wait(), false);
             if chat.update(dt, input, &cx, &mut |msg| {
-                flying.send(conn.as_mut(), msg);
+                host_setup.send_once(flying, conn.as_mut(), msg);
             }) {
                 self.taps.cancel();
                 return;
@@ -3104,5 +3108,15 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
             assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= cx.size.x && r.bottom() <= cx.size.y, "{r:?} in {:?}", cx.size);
             assert!(!r.overlaps(&cx.fun_button) && !r.overlaps(&cx.button), "{r:?}");
         }
+    }
+
+    #[test]
+    fn a_refused_sit_down_says_why() {
+        let base = "t=state\ngame=poker\nphase=waiting\ncode=ABCDEFGH\nchips=1000\nblind=20\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=bot\nseats.1.name=ECHO\nseats.2.kind=empty\nseats.2.name=\n";
+        let (mut g, conn) = online_host(format!("{base}you=-1\nwaiting=-1\n"));
+        g.click(Action::Again);
+        conn.borrow_mut().inbox.push("t=refused\nreason=table_full\nfor=again".into());
+        g.update(1.0 / 30.0, &Input::default());
+        assert_eq!(g.net.as_ref().unwrap().status, tables::error_text("table_full"));
     }
 }

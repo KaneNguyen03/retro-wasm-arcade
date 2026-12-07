@@ -630,9 +630,11 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await b.page.setViewportSize({ width: 390, height: 844 });
   await b.d.frames(6);
   await tap(b, "chat_close");
+  await gap();
   await tap(a, "chat_toggle");
   pb = await until(b, (x) => x.chat && x.chat.mode === "off", 300);
   check("the host turns chat off for the room", pb.chat.mode === "off", pb.chat.mode);
+  await gap();
   await tap(a, "chat_toggle");
   pb = await until(b, (x) => x.chat && x.chat.mode === "on", 300);
   check("and on again", pb.chat.mode === "on", pb.chat.mode);

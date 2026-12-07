@@ -520,10 +520,11 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   taps on it.
 - **One message per control, with its latest value,** 0.4 s after the
   control's last tap (the rules, the points or chips, each seat), one at a
-  time per control (the next waits for the table to show the last). Setup
-  alone stays under the socket's limits: at most 7 setup messages in any 12
-  seconds (12 of 10 s, less START, REMOVE, the auto-finish choice and two
-  keep-alive pings), at most 4 of them unanswered, none for 12 seconds
+  time per control (the next waits for the table to show the last). The
+  page stays under the socket's limits: at most 7 of its messages other
+  than moves in any 12 seconds, setup values counted with START, SETUP and
+  every other tap ("Repeat taps and the soft limit"), at most 4 setup
+  values unanswered, none for 12 seconds
   after the table refuses one, and none after a value left unanswered for
   3 seconds until 30 seconds after it went (its refusal may still come; by
   then the page has replaced a stalled socket, and a new socket starts the
@@ -569,15 +570,26 @@ page keeps well under that, and makes good what was dropped:
   same message is not sent again until the table refuses its kind, the link
   drops, or 3 seconds pass (3 seconds from a `too_fast`); another message
   of the kind (a switch turned back) goes at once. SETUP and Tiến lên's
-  PLAY AGAIN on the results keep their own guards, and the host's setup
-  values `HostSetup`'s budget. Moves are never held.
-- **One social gap:** chat lines, reactions, stickers and throws share one
-  3-second gap, so the page sends at most 4 of them in any 10 seconds; a
-  line typed during the gap goes when it ends. The per-minute caps stay.
-- **The page's budget:** in a hand, at most 4 social messages, 2 keep-alive
-  pings, the auto-finish choice once per connection (again only after a
-  `too_fast` for it, 3 seconds on) and the host's switch taps, one each on
-  its way: about 7 messages other than moves per 10 seconds.
+  PLAY AGAIN on the results keep their own guards. Moves are never held.
+- **One social gap:** chat lines, reactions, stickers, throws and the chat
+  and fun switches share one 3-second gap, so the page sends at most 4 of
+  them in any 10 seconds; a line typed during the gap goes when it ends.
+  The per-minute caps stay.
+- **One budget for the page** (`tables::HostSetup`, `send_once`): every
+  message other than a move counts, setup values, START, SETUP, REMOVE,
+  PLAY AGAIN and SIT DOWN, the auto-finish choice, chat, reactions,
+  stickers, throws and the switches alike: at most 7 in any 12 seconds.
+  With at most 2 keep-alive pings (the page pings after 20 seconds without
+  a word from the table, or when the tab comes back, never twice within 5
+  seconds), that is at most 9 of the table's 12 in any 10 seconds, in the
+  waiting room as in a hand. A normal setup (6 values and START) fits in
+  it; what does not fit waits, a chat line included.
+- **Three refusals in 10 seconds** (the table closes the socket at the
+  6th): the page holds every message other than a move until 10 seconds
+  after the first, with "Wait a moment". `already` and `too_fast` are no
+  refusals to the table and do not count. A refused SIT DOWN says why (the
+  room is full, ...) in the waiting room, or in Poker's status line, rather
+  than "wait for your turn".
 - **`too_fast`, by its `for`:** "Wait a moment" shows by the fun button (in
   the chat panel when it is open); a chat line goes back into the field;
   START stays "Saving…" and a setup value stays shown, and both go again
