@@ -74,10 +74,10 @@ Not scheduled, and reconsidered only on these conditions:
 - `tools/architecture/check.js` fails if `proto` gains a dependency or loses
   `#![no_std]`, and if a server leaf module imports anything but
   `gen/proto.ts`.
-- Until the server calls the rule in Rust, `pointsFor` is TypeScript text
-  kept in the generator (`crates/proto/examples/generate.rs`).
-  `server/test/proto.test.ts` holds it to `proto::points_for` at every score
-  of the generated grid.
+- Since plan step 2.3a the server calls `proto::points_for`, `day_of`,
+  `week_of` and `week_start` in its wasm; `server/test/leaves.test.ts`
+  keeps the TypeScript they replaced as its oracle, and
+  `server/test/proto.test.ts` reads the generated grids through the wasm.
 - `crates/cards-wasm` depended on `cards` only, so it keeps its own Poker
   move numbers (-1, -2, -3); the server's Poker tests send the generated
   codes through it. Since plan step 2.1 it may also depend on `proto`, and

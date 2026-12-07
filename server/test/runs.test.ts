@@ -1,9 +1,12 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import cardsWasm from "../src/cards.wasm";
+import { useModule } from "../src/core";
 import { GAMES, judge, pointsFor, WIN_BONUS, BEST_BONUS } from "../src/games";
 import { GAME_IDS } from "../src/gen/proto";
 import { LIMITS } from "../src/index";
 import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
+import trapWasm from "./trap.wasm";
 
 describe("the points rule", () => {
   it("matches points_for in crates/proto", () => {
@@ -190,6 +193,25 @@ describe("spending a ticket", () => {
     expect(row).toEqual({ spends: 0, points: null });
     expect((await call("GET", "/v1/me", { key: a.key })).data.total).toBe(0);
     // The same result again goes through.
+    const retry = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 61_000 });
+    expect(retry.data).toMatchObject({ points: 15, total: 15 });
+  });
+
+  it("loses nothing when the wasm traps: no write, and the ticket stays good for a retry", async () => {
+    const a = await newAccount();
+    const start = MONDAY + 4 * DAY;
+    const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: start });
+    useModule(trapWasm);
+    let failed;
+    try {
+      failed = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 60_000 });
+    } finally {
+      useModule(cardsWasm);
+    }
+    expect(failed.status).toBe(500);
+    const row = await env.DB.prepare("SELECT spends, points, finished_at FROM tickets WHERE id = ?").bind(t.data.ticket).first();
+    expect(row).toEqual({ spends: 0, points: null, finished_at: null });
+    expect((await call("GET", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0 });
     const retry = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 61_000 });
     expect(retry.data).toMatchObject({ points: 15, total: 15 });
   });

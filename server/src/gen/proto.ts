@@ -31,27 +31,3 @@ export const CLOSE_TOO_MANY = 4008;
 export const CLOSE_TOO_LARGE = 4009;
 export const VN_OFFSET_MS = 25200000;
 export const DAY_MS = 86400000;
-
-/** Points for a run: `points_for` in crates/proto, which test/proto.test.ts holds this to. */
-export function pointsFor(score: number, won: boolean, newBest: boolean): number {
-  if (score <= 0) {
-    return 0;
-  }
-  const fromScore = Math.min(MAX_FROM_SCORE, Math.max(1, Math.floor(Math.sqrt(score) / 2)));
-  return fromScore + (won ? WIN_BONUS : 0) + (newBest ? BEST_BONUS : 0);
-}
-
-/** Day number since 1970 on the Vietnam clock: `day_of` in crates/proto, which test/proto.test.ts holds this to. */
-export function dayOf(nowMs: number): number {
-  return Math.floor((nowMs + VN_OFFSET_MS) / DAY_MS);
-}
-
-/** Monday-based week number on the Vietnam clock: `week_of` in crates/proto, which test/proto.test.ts holds this to. */
-export function weekOf(nowMs: number): number {
-  return Math.floor((dayOf(nowMs) + 3) / 7);
-}
-
-/** When week `week` starts (Monday 00:00 in Vietnam), in ms since 1970 UTC: `week_start` in crates/proto, which test/proto.test.ts holds this to. */
-export function weekStart(week: number): number {
-  return (week * 7 - 3) * DAY_MS - VN_OFFSET_MS;
-}
