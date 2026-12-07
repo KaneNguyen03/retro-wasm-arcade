@@ -332,6 +332,7 @@ interface SocketMeta {
   /** Tiến lên: this connection turned auto-finish off. Kept with the socket,
    *  never in storage: a setting must cost no write (security review H1). */
   noAuto?: boolean;
+  over?: number;
 }
 
 export class CardTable extends DurableObject<Env> {
@@ -350,8 +351,7 @@ export class CardTable extends DurableObject<Env> {
   clockSkew = 0;
   /** Where deal seeds come from; tests replace it (memory only) to choose deals. */
   makeSeed: () => bigint = randomSeed;
-  /** Messages and refusals per socket in the current 10-second window (memory only). */
-  private traffic = new Map<WebSocket, { window: number; n: number; refused: number }>();
+  private traffic = new Map<string, { window: number; n: number; refused: number; moves: number; left: boolean; over: number }>();
   /** What storage holds now, and the alarm set, so unchanged state costs no write. */
   private lastSaved = "";
   private lastAlarm: number | null | undefined = undefined;
@@ -747,10 +747,10 @@ export class CardTable extends DurableObject<Env> {
       return json({ error: "key_revoked" }, 401);
     }
     // One connection per player: a new tab replaces the old one.
-    let carried: Pick<SocketMeta, "chat" | "fun"> = {};
+    let carried: Pick<SocketMeta, "chat" | "fun" | "over"> = {};
     for (const old of this.ctx.getWebSockets(t.account)) {
       const m = old.deserializeAttachment() as SocketMeta | null;
-      if (m) carried = { chat: [...(carried.chat ?? []), ...(m.chat ?? [])].slice(-30), fun: [...(carried.fun ?? []), ...(m.fun ?? [])].slice(-30) };
+      if (m) carried = { chat: [...(carried.chat ?? []), ...(m.chat ?? [])].slice(-30), fun: [...(carried.fun ?? []), ...(m.fun ?? [])].slice(-30), over: Math.max(carried.over ?? 0, m.over ?? 0) };
       try {
         old.close(CLOSE_REPLACED, "replaced");
       } catch {
@@ -760,6 +760,7 @@ export class CardTable extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server, [t.account]);
+    carried.over = Math.max(carried.over ?? 0, this.traffic.get(t.account)?.over ?? 0);
     server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey, ...carried } satisfies SocketMeta);
     const seat = s.seats.find((x) => x.kind === "human" && x.account === t.account);
     if (seat) {
@@ -787,7 +788,30 @@ export class CardTable extends DurableObject<Env> {
   // --- WebSocket events (hibernation API) ---------------------------------
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    return this.exclusive(() => this.message(ws, raw), () => undefined);
+    return this.exclusive(
+      async () => {
+        try {
+          await this.message(ws, raw);
+        } catch (e) {
+          if (!(e instanceof TimedOut)) this.overrun(ws);
+          throw e;
+        }
+        this.overrun(ws);
+      },
+      () => this.overrun(ws),
+    );
+  }
+
+  private overrun(ws: WebSocket): void {
+    const meta = ws.deserializeAttachment() as SocketMeta | null;
+    const tr = meta && this.traffic.get(meta.account);
+    if (!tr || tr.n - tr.moves <= SOCKET_LIMITS.messagesPer10s || tr.over === tr.window) return;
+    const again = tr.window - tr.over < SOCKET_LIMITS.softGapWindows;
+    tr.over = tr.window;
+    if (again) tr.n = SOCKET_LIMITS.hardPer10s;
+    if (ws.readyState !== WebSocket.OPEN) return;
+    ws.serializeAttachment({ ...meta, over: tr.window } satisfies SocketMeta);
+    if (again) ws.close(CLOSE_TOO_MANY, "too many messages");
   }
 
   private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
@@ -796,12 +820,12 @@ export class CardTable extends DurableObject<Env> {
     if (!meta || !s) return ws.close(CLOSE_NO_TABLE, "no table");
     const now = this.now();
     const window = Math.floor(now / 10_000);
-    let tr = this.traffic.get(ws);
+    let tr = this.traffic.get(meta.account);
     if (!tr || tr.window !== window) {
-      tr = { window, n: 0, refused: 0 };
-      this.traffic.set(ws, tr);
+      tr = { window, n: 0, refused: 0, moves: 0, left: false, over: Math.max(tr?.over ?? 0, meta.over ?? 0) };
+      this.traffic.set(meta.account, tr);
     }
-    if (++tr.n > SOCKET_LIMITS.messagesPer10s) return ws.close(CLOSE_TOO_MANY, "too many messages");
+    if (++tr.n > SOCKET_LIMITS.hardPer10s) return ws.close(CLOSE_TOO_MANY, "too many messages");
     const traffic = tr;
     let kind: string | null = null;
     // A refusal answers; too many in a row close the socket.
@@ -832,6 +856,8 @@ export class CardTable extends DurableObject<Env> {
     }
     const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
     if (typeof msg.t === "string" && msg.t.length <= 16) kind = msg.t;
+    const exempt = ["ping", "play", "pass", "act"].includes(kind ?? "") || (kind === "leave" && !traffic.left);
+    if (traffic.n - traffic.moves > SOCKET_LIMITS.messagesPer10s && !exempt) return this.reply(ws, kind ? { t: "refused", reason: "too_fast", for: kind } : { t: "refused", reason: "too_fast" });
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
     switch (msg.t) {
@@ -859,7 +885,9 @@ export class CardTable extends DurableObject<Env> {
           refuse(r);
           return this.send(ws, meta.account);
         }
-        return this.tick();
+        await this.tick();
+        traffic.moves += 1;
+        return;
       }
       case "start":
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
@@ -1139,6 +1167,7 @@ export class CardTable extends DurableObject<Env> {
       case "leave":
         if (!action()) return;
         await this.leave(meta.account);
+        traffic.left = true;
         try {
           ws.close(1000, "left");
         } catch {
@@ -1173,7 +1202,6 @@ export class CardTable extends DurableObject<Env> {
   }
 
   private async closed(ws: WebSocket): Promise<void> {
-    this.traffic.delete(ws);
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
     if (!meta || !s) return;

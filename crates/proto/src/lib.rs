@@ -319,6 +319,7 @@ refusals! {
     RateLimited = "rate_limited",
     DailyHands = "daily_hands",
     TablesFull = "tables_full",
+    TooFast = "too_fast",
 }
 
 #[cfg(test)]
@@ -467,6 +468,7 @@ mod tests {
             (NotFound, "not_found"), (BadRequest, "bad_request"), (UnknownRoom, "unknown_room"), (RoomExists, "room_exists"),
             (WrongGame, "wrong_game"), (Removed, "removed"), (BadTicket, "bad_ticket"), (KeyRevoked, "key_revoked"),
             (ExpectedWebsocket, "expected_websocket"), (RateLimited, "rate_limited"), (DailyHands, "daily_hands"), (TablesFull, "tables_full"),
+            (TooFast, "too_fast"),
         ];
         let listed: Vec<(Refusal, &str)> = Refusal::KNOWN.iter().map(|&r| (r, r.into())).collect();
         assert_eq!(listed, known);
