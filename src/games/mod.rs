@@ -1,5 +1,6 @@
 //! The contract between the hub (`main.rs`) and each game.
 
+use crate::common::fixed;
 use crate::i18n::{tr, S};
 use macroquad::prelude::*;
 
@@ -64,7 +65,7 @@ impl Stat {
         let _ = match *self {
             Stat::Stage(s, n) | Stat::Count(s, n) => write!(out, "{} {n}", tr(s)),
             Stat::Lives(n) => write!(out, "{} {n}", tr(S::Lives)),
-            Stat::Time { secs, .. } => write!(out, "{:.0}s", secs.max(0.0).ceil()),
+            Stat::Time { secs, .. } => write!(out, "{}s", fixed(secs.max(0.0).ceil(), 0)),
             Stat::Goal { target, .. } => write!(out, "{} {target}", tr(S::Goal)),
         };
     }

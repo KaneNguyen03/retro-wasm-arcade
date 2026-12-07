@@ -417,7 +417,7 @@ impl OnlineLedger {
                             TicketState::Ready(id) => {
                                 let slot = &self.slots[i];
                                 let path = format!("/v1/runs/{id}/finish");
-                                let body = format!(r#"{{"score":{},"won":{},"seconds":{:.1}}}"#, slot.run.score, slot.run.won, slot.seconds.max(0.0));
+                                let body = format!(r#"{{"score":{},"won":{},"seconds":{}}}"#, slot.run.score, slot.run.won, fixed(slot.seconds.max(0.0), 1));
                                 Step::Sending(self.net.call(Method::Post, &path, &body))
                             }
                         },

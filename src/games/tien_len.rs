@@ -1969,7 +1969,7 @@ impl ArcadeGame for TienLen {
             return self.online_probe(out);
         }
         let g = self.geo();
-        let frac = |p: Vec2| (p.x / g.size.x, p.y / g.size.y);
+        let frac = |p: Vec2| (fixed(p.x / g.size.x, 4), fixed(p.y / g.size.y, 4));
         let hand = self.hand_cards();
         let slots = self.slots(hand.len());
         let phase = match self.phase {
@@ -1983,11 +1983,11 @@ impl ArcadeGame for TienLen {
             // The top-left of the card, the part always in view.
             let w = g.card_w;
             let (x, y) = frac(p - vec2(w * 0.3, self.lift(c) + w * 0.5));
-            let _ = write!(out, "{}{{\"card\":\"{c}\",\"x\":{x:.4},\"y\":{y:.4},\"sel\":{}}}", if i > 0 { "," } else { "" }, self.selected.contains(c));
+            let _ = write!(out, "{}{{\"card\":\"{c}\",\"x\":{x},\"y\":{y},\"sel\":{}}}", if i > 0 { "," } else { "" }, self.selected.contains(c));
         }
         let (px, py) = frac(g.play.center());
         let (sx, sy) = frac(g.pass.center());
-        let _ = write!(out, "],\"play\":[{px:.4},{py:.4}],\"pass\":[{sx:.4},{sy:.4}],\"hint\":");
+        let _ = write!(out, "],\"play\":[{px},{py}],\"pass\":[{sx},{sy}],\"hint\":");
         match self.your_turn().then(|| self.suggestion()) {
             Some(Move::Play(p)) => {
                 out.push('[');
@@ -2003,20 +2003,20 @@ impl ArcadeGame for TienLen {
         let p = self.picker();
         for (i, r) in p.tiles().iter().chain([&p.create]).enumerate() {
             let (x, y) = frac(r.center());
-            let _ = write!(out, "{}[{x:.4},{y:.4}]", if i > 0 { "," } else { "" });
+            let _ = write!(out, "{}[{x},{y}]", if i > 0 { "," } else { "" });
         }
         let glow = self.bomb_glow.map_or(0, |b| b.1.len());
         let cong = self.table.cong.iter().filter(|&&c| c).count();
         let _ = write!(
             out,
-            "],\"room\":{},\"place\":{},\"glow\":{glow},\"out\":{},\"fast\":{},\"cong\":{cong},\"tally\":{},\"legal_sel\":{},\"sheet\":{:.2}}}",
+            "],\"room\":{},\"place\":{},\"glow\":{glow},\"out\":{},\"fast\":{},\"cong\":{cong},\"tally\":{},\"legal_sel\":{},\"sheet\":{}}}",
             self.room,
             self.table.place(0).unwrap_or(0),
             self.player_out(),
             self.fast,
             self.tally_hands,
             !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(),
-            if self.phase == Phase::Over { self.sheet_k(self.phase_age) } else { 0.0 }
+            fixed(if self.phase == Phase::Over { self.sheet_k(self.phase_age) } else { 0.0 }, 2)
         );
     }
 }
