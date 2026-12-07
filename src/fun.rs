@@ -330,6 +330,8 @@ pub fn sticker_boxes(room: &Room, spot: &Spot, id: u8) -> (Rect, Option<Rect>) {
             Rect::new(x, face.y - 4.0 - h, w, h),
             Rect::new(face.right() + 4.0, mid, w, h),
             Rect::new(face.x - 4.0 - w, mid, w, h),
+            Rect::new(face.right() + 4.0, face.y, w, h),
+            Rect::new(face.x - 4.0 - w, face.y, w, h),
             Rect::new(plate.right() + 4.0, by_plate, w, h),
             Rect::new(plate.x - 4.0 - w, by_plate, w, h),
             Rect::new(x, plate.bottom() + 4.0, w, h),
@@ -355,17 +357,21 @@ pub fn free_span(blocks: &[Rect], band: Rect, (lo, hi): (f32, f32), near: f32, m
 
 const HIT_REACH: [(f32, f32); 7] = [(2.45, 3.25), (2.45, 3.25), (1.8, 1.6), (3.6, 3.6), (3.5, 0.5), (3.5, 0.5), (3.8, 3.0)];
 
-/// What a throw's hit (`item`) fills at `spot`: over the face, raised at
-/// most to the top of the face before it shrinks to stay clear of the plate
-/// and of what is above and below it.
+/// What a throw's hit (`item`) fills at `spot`: over the face, narrowed or
+/// moved along its middle row off anything there, raised at most to the top
+/// of the face before it shrinks to stay clear of the plate and of what is
+/// above and below it.
 pub fn hit_box(room: &Room, spot: &Spot, item: u8) -> Rect {
     let r = 16.0 * room.scale;
     let (up, down) = HIT_REACH[item.min(6) as usize];
-    let at = spot.at;
-    let (ceiling, floor) = room.span(at.x - 3.6 * r, at.x + 3.6 * r, at.y - 10.0);
-    let s = r.min((floor - ceiling) / (up + down)).min((floor - at.y + 20.0) / down).max(0.0);
-    let c = (at.y - 10.0).clamp(ceiling + up * s, (floor - down * s).max(ceiling + up * s));
-    Rect::new(at.x - 3.6 * s, c - up * s, 7.2 * s, (up + down) * s)
+    let (at, mid) = (spot.at, spot.at.y - 10.0);
+    let (left, right) = free_span(&room.avoid, Rect::new(0.0, mid, room.size.x, 0.0), (0.0, room.size.x), at.x, 0.0);
+    let half = (3.6 * r).min((right - left) / 2.0);
+    let x = at.x.clamp(left + half, right - half);
+    let (ceiling, floor) = room.span(x - half, x + half, mid);
+    let s = (half / 3.6).min((floor - ceiling) / (up + down)).min((floor - at.y + 20.0) / down).max(0.0);
+    let c = mid.clamp(ceiling + up * s, (floor - down * s).max(ceiling + up * s));
+    Rect::new(x - 3.6 * s, c - up * s, 7.2 * s, (up + down) * s)
 }
 
 fn hit_at(r: Rect, item: u8) -> (Vec2, f32) {

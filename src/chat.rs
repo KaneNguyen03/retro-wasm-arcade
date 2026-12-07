@@ -1077,8 +1077,7 @@ pub fn assert_effects_keep_clear(cx: &Ctx, viewer: Option<u8>, cramped: &[u8], w
     let text = if cx.portrait { 17.0 } else { 20.0 };
     let mut bad = Vec::new();
     for spot in &cx.seats {
-        let aimable = cx.seats.iter().any(|s| s.area.w > 0.0);
-        let mut boxes: Vec<(String, Rect)> = (0..fun::THROWABLES as u8).filter(|_| aimable).map(|item| (format!("throw {item}'s hit"), fun::hit_box(&room, spot, item).intersect(field).unwrap_or_default())).collect();
+        let mut boxes: Vec<(String, Rect)> = (0..fun::THROWABLES as u8).map(|item| (format!("throw {item}'s hit"), fun::hit_box(&room, spot, item).intersect(field).unwrap_or_default())).collect();
         for id in 0..fun::STICKERS as u8 {
             let (r, caption) = fun::sticker_boxes(&room, spot, id);
             boxes.push((format!("sticker {id}"), r));
@@ -1179,15 +1178,22 @@ fn bubble_fit(room: &fun::Room, spot: &Spot, seats: &[Spot], portrait: bool, siz
     let walls: Vec<Rect> = seats.iter().filter(|s| s.seat != spot.seat && s.area.w > 0.0).map(|s| s.area).collect();
     let first = if !spot.below && spot.at.y - 46.0 - h >= 6.0 { [Side::Over, Side::Under] } else { [Side::Under, Side::Over] };
     let (y, high) = (|s| (s, bubble_y(spot, s, h, room.size)), spot.at.y - h);
-    let rows = [y(first[0]), y(first[1]), y(Side::Right), y(Side::Left), (Side::Right, high), (Side::Left, high)];
-    let frames: Vec<(Rect, Side)> = rows.into_iter().map(|row| (bubble_frame(room, spot, &walls, row, h, min), row.0)).filter(|f| f.0.y >= 6.0).collect();
+    let others: Vec<Rect> = seats.iter().filter(|s| s.seat != spot.seat).filter_map(|s| s.plate).collect();
+    let under = bubble_y(spot, Side::Under, h, room.size);
+    let wx = (spot.at.x - min / 2.0).clamp(6.0, room.size.x - 6.0 - min);
+    let deep = room.avoid.iter().filter(|a| !others.contains(a) && Some(**a) != spot.plate && a.x < wx + min && a.right() > wx && a.y < under + h && a.bottom() > under - 9.0).fold(under, |y, a| y.max(a.bottom() + 13.0));
+    let rows = [y(first[0]), y(first[1]), y(Side::Right), y(Side::Left), (Side::Right, high), (Side::Left, high), (Side::Under, deep)];
+    let frames_in = |room: &fun::Room| -> Vec<(Rect, Side)> { rows.into_iter().map(|row| (bubble_frame(room, spot, &walls, row, h, min), row.0)).filter(|f| f.0.y >= 6.0).collect() };
+    let frames = frames_in(room);
     let widest = frames.iter().copied().max_by(|a, b| a.0.w.total_cmp(&b.0.w)).unwrap_or((Rect::new(6.0, 6.0, 0.0, h), first[0]));
     let floor = bubble_min(true);
     if let Some(&(frame, side)) = frames.iter().find(|f| f.0.w >= min).or(Some(&widest).filter(|f| f.0.w >= floor)) {
         return (frame, side, true);
     }
-    let (frame, side) = widest;
-    let left = (frame.center().x - floor / 2.0).clamp(6.0, room.size.x - 6.0 - floor);
+    let loose = fun::Room { avoid: room.avoid.iter().filter(|a| !others.contains(a)).copied().collect(), ..*room };
+    let (frame, side) = frames_in(&loose).into_iter().find(|f| f.0.w >= floor).unwrap_or(widest);
+    let mid = frame.center().x - floor / 2.0;
+    let left = (spot.at.x - floor / 2.0).clamp(frame.x.min(mid), (frame.right() - floor).max(mid)).clamp(6.0, room.size.x - 6.0 - floor);
     (Rect::new(left, frame.y, floor, h), side, false)
 }
 

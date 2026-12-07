@@ -2685,7 +2685,9 @@ mod tests {
                     assert_eq!(busy(l.panel), phase == "waiting", "the waiting room's panel is kept clear");
                     assert_eq!([g2.play, g2.pass, g2.hint].iter().all(|r| busy(*r)), phase != "waiting", "the table's buttons are kept clear");
                     assert_eq!(busy(g.sheet_rect()), phase == "results", "the results sheet is kept clear");
-                    crate::chat::assert_effects_keep_clear(&cx, Some(cx.seats[0].seat), &[], &format!("{lang:?} {phase}, portrait {portrait}"));
+                    let top = cx.seats[2].seat;
+                    let cramped = if portrait && !cx.keep.is_empty() { vec![top] } else { Vec::new() };
+                    crate::chat::assert_effects_keep_clear(&cx, Some(cx.seats[0].seat), &cramped, &format!("{lang:?} {phase}, portrait {portrait}"));
                 }
             }
         }

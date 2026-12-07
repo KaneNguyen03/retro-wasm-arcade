@@ -2465,7 +2465,7 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
             let you = if seated { "you=0\n" } else { "" };
             let mut s = format!("t=state\ngame=poker\nphase={phase}\n{you}code=ABCDEFGH\nhost=true\nchips=1000\nblind=20\n");
             if phase != "waiting" {
-                s += "hand.n=1\nhand.ply=0\nhand.turn=1\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n";
+                s += "hand.n=1\nhand.ply=0\nhand.turn=1\nhand.mine=3\nhand.board=28\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n";
             }
             for i in 0..n {
                 let kind = if phase == "waiting" && i % 2 == 1 { "bot" } else { "human" };

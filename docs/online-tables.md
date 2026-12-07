@@ -844,15 +844,18 @@ picker and Poker's NICE button are gone.
   A sticker shrinks under what is above it and moves along its row to the
   nearest free place; a caption goes over the face, else beside it, else
   beside or under the plate; a reaction over the seat or under its plate,
-  else beside it, else along the face's row; a splat rises to the top of
-  the face before it shrinks. A chat bubble is 200 dp wide in landscape
-  where it fits and never under 150: over the seat, under its plate (and
-  under the cards just below it), or beside the seat on one of two rows
-  (centred on the face above the seat's own plate, or ending at the
-  face's centre), always next to the seat it belongs to. Where none fits,
-  the widest of those places takes a 150 dp bubble over another seat's
-  plate, never over the game's text or buttons; only Poker's two upper
-  side seats in portrait with six players do that. The test
+  else beside it, else along the face's row; a splat moves along its row
+  off anything there and rises to the top of the face before it shrinks.
+  A chat bubble is 200 dp wide in landscape where it fits and never under
+  150: over the seat, under its plate (and under the cards just below
+  it), beside the seat on one of two rows (centred on the face above the
+  seat's own plate, or ending at the face's centre), or under the game's
+  things below the seat, always next to the seat it belongs to. Where
+  none fits, a 150 dp bubble takes the first of those places clear of all
+  but the other seats' plates, and the test holds it to covering nothing
+  else. Only Poker's two upper side seats in portrait with six players,
+  and Tiến lên's top seat on the host's phone in the waiting room (its
+  REMOVE under the plate), do that. The test
   `nothing_at_a_seat_covers_its_name_plate` checks every seat in both
   games, portrait and landscape, in the waiting room or setup, during a
   hand and at the results, the player's own seat and a spectator's view
