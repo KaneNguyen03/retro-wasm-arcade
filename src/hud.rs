@@ -478,7 +478,7 @@ pub fn app_bar(taps: &Taps, lay: &Layout, name: &str, line: &str, chip: Option<i
     } else {
         let y = top + bar * 0.46;
         kit::label(name, x, y, ty::BODY, room, kit::FLOOR, p.text_hi, 0.0);
-        kit::label(line, x, y + 15.0, ty::CAPTION, room, ty::CAPTION, p.text_mid, 0.0);
+        kit::label(line, x, y + 15.0, ty::META, room, ty::CAPTION, p.text_mid, 0.0);
     }
     (taps.tapped(lay.menu), taps.tapped(lay.pause))
 }
@@ -490,7 +490,8 @@ pub fn table_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, live: 
     let s = kit::Sheet::new(w, h, inset.bottom, if live { 40.0 } else { 16.0 }, 4, rise);
     s.draw(w, h, rise);
     if live {
-        kit::label(tr(S::SheetLive), s.panel.x + 20.0, s.panel.y + 30.0, ty::META, s.panel.w - 40.0, ty::CAPTION, p.amber, 0.0);
+        let top = s.shown(s.panel);
+        kit::label(tr(S::SheetLive), top.x + 20.0, top.y + 30.0, ty::META, top.w - 40.0, ty::CAPTION, p.amber, 0.0);
     }
     let setting = sound::setting();
     let (silent, music) = (setting == Setting::Silent, setting == Setting::All);
@@ -503,10 +504,10 @@ pub fn table_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, live: 
     for (i, (target, icon, label)) in rows.into_iter().enumerate() {
         let r = s.row(i);
         crate::harness::target(target, r, scale);
-        kit::row(r, icon, tr(label), if i == 3 { p.neg } else { p.text_hi }, taps.held(r));
+        kit::row(s.shown(r), icon, tr(label), if i == 3 { p.neg } else { p.text_hi }, taps.held(r));
     }
-    kit::switch(s.row(1), !silent);
-    kit::switch(s.row(2), music);
+    kit::switch(s.shown(s.row(1)), !silent);
+    kit::switch(s.shown(s.row(2)), music);
     if taps.tapped(s.row(1)) {
         crate::lobby::set_audio(if silent { Setting::All } else { Setting::Silent });
     }
@@ -527,17 +528,18 @@ pub fn leave_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, scale:
     let p = crate::cards_art::pal();
     let s = kit::Sheet::new(w, h, inset.bottom, 84.0, 1, rise);
     s.draw(w, h, rise);
-    let (x, room) = (s.panel.x + 20.0, s.panel.w - 40.0);
-    kit::label(tr(S::LeaveAsk), x, s.panel.y + 44.0, ty::TITLE, room, kit::FLOOR, p.text_hi, 0.0);
-    kit::label(tr(S::LeaveBody), x, s.panel.y + 70.0, ty::LABEL, room, ty::CAPTION, p.text_mid, 0.0);
+    let top = s.shown(s.panel);
+    let (x, room) = (top.x + 20.0, top.w - 40.0);
+    kit::label(tr(S::LeaveAsk), x, top.y + 44.0, ty::TITLE, room, kit::FLOOR, p.text_hi, 0.0);
+    kit::label(tr(S::LeaveBody), x, top.y + 70.0, ty::LABEL, room, ty::CAPTION, p.text_mid, 0.0);
     let r = s.row(0);
     let half = (r.w - 40.0 - 12.0) / 2.0;
     let stay = Rect::new(r.x + 20.0, r.y + 2.0, half, r.h - 4.0);
     let go = Rect::new(stay.right() + 12.0, stay.y, half, stay.h);
     crate::harness::target("stay", stay, scale);
     crate::harness::target("lobby", go, scale);
-    kit::button(stay, tr(S::LeaveStay), kit::Kind::Secondary, true, taps.held(stay) as u8 as f32, 1.0);
-    kit::button(go, tr(S::LeaveGo), kit::Kind::Danger, true, taps.held(go) as u8 as f32, 1.0);
+    kit::button(s.shown(stay), tr(S::LeaveStay), kit::Kind::Secondary, true, taps.held(stay) as u8 as f32, 1.0);
+    kit::button(s.shown(go), tr(S::LeaveGo), kit::Kind::Danger, true, taps.held(go) as u8 as f32, 1.0);
     if taps.tapped(stay) || s.outside(taps) {
         Asked::Close
     } else if taps.tapped(go) {

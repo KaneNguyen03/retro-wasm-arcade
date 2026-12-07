@@ -73,7 +73,7 @@ fn take_pending() -> Option<tables::Start> {
 
 /// Whether the page has a server for online tables.
 pub(super) fn available() -> bool {
-    JsConn.available()
+    tables::available()
 }
 
 const ROOM_IDS: [&str; 3] = ["beginner", "standard", "masters"];
@@ -195,7 +195,9 @@ impl Online {
     }
 
     pub(super) fn drop_table(&mut self) {
-        self.conn.leave();
+        if self.conn.current() {
+            self.conn.leave();
+        }
     }
 
     pub(super) fn asking(&self) -> bool {
@@ -218,9 +220,10 @@ impl Online {
         }
     }
 
-    /// Joining, at a table, or trying to get back to it.
+    /// Joining, at a table, or trying to get back to it, on the page's
+    /// socket.
     pub(super) fn active(&self) -> bool {
-        self.conn.status().active()
+        self.conn.status().active() && self.conn.current()
     }
 
     fn join(&mut self, how: Join, arg: &str) {
@@ -382,7 +385,7 @@ impl TienLen {
     /// Opens the online lobby (from the room picker), asking for a room's
     /// code at once when `code`.
     pub(super) fn enter_online(&mut self, code: bool) {
-        self.enter_online_with(Box::new(JsConn), code);
+        self.enter_online_with(Box::new(JsConn::new()), code);
     }
 
     fn enter_online_with(&mut self, conn: Box<dyn Conn>, code: bool) {
@@ -419,7 +422,7 @@ impl TienLen {
     /// At the game's start: an online table to open, if the page asked for one.
     pub(super) fn start_pending_online(&mut self) -> bool {
         let Some(start) = take_pending() else { return false };
-        let mut o = Online::new(Box::new(JsConn), self.room);
+        let mut o = Online::new(Box::new(JsConn::new()), self.room);
         match start {
             tables::Start::Room(code) => o.join(Join::Code, &code),
             tables::Start::Table(id) => o.join(Join::Resume, &id),
@@ -1787,6 +1790,12 @@ mod tests {
         frames(&mut g, 2);
         assert!(!g.leave_asks(), "between hands nothing is given up");
         assert_eq!(g.bar_line(&mut String::new()), (1, Some(-30)), "this seat's session, in points");
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        g.reset();
+        assert!(g.online.is_some() && !conn.borrow().left, "back from the lobby: the same table");
+        conn.borrow_mut().taken = true;
+        g.reset();
+        assert!(g.online.is_none() && !conn.borrow().left, "another game took the page's socket: forgotten, never left");
     }
 
     #[test]

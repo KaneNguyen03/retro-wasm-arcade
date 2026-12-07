@@ -876,9 +876,9 @@ async function runTable(browser, site, api, opts) {
       if (shotPlaying && !sheetLive && sb && sb.screen === "playing" && sb.phase === "play" && !sb.ready) {
         sheetLive = true;
         await b.d.press("pause", 2);
-        const from = sb.ply;
         check("⋯ in the app bar opens the table's sheet", (await b.d.state()).paused, "not paused");
         await b.d.frames(10);
+        const from = (probeOf(await b.d.state()) || sb).ply;
         await shot(b, "more-sheet", "the ⋯ sheet over a live table on the phone: it says the table plays on");
         let seen = null;
         for (const end = Date.now() + 45000; Date.now() < end && !seen; ) {
@@ -919,6 +919,7 @@ async function runTable(browser, site, api, opts) {
       const moved = (await tableMove(a.d)) | (await tableMove(b.d));
       if (!moved) await Promise.all([a.d.frames(2), b.d.frames(2)]);
     }
+    check("the ⋯ sheet was opened over the live hand", sheetLive, "the hand ended before the check could run");
     pa = probeOf(await a.d.state());
     pb = probeOf(await b.d.state());
     check("the three-player hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place <= 3 && pb.place <= 3 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);

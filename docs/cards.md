@@ -585,7 +585,8 @@ scores 0.
   their entry screens: back, "Tiến lên" or "Poker" with the room (or room
   code) and the hand under it, the session as a chip, and ⋯ for back to
   the table, sound, music and leave. An online table goes on under the ⋯
-  sheet; leaving a hand in play asks first, and the seat is kept.
+  sheet; leaving a hand in play by the back button, Esc or the leave row asks
+  first (a second Back leaves at once), and the seat is kept.
 - **Neon**: the first dark glass cards on the night-violet felt.
 - **Settings**: Cards (Classic, Neon), Felt (Green, Blue), 4-colour deck,
   flip my cards at once; stored as `cards.neon`, `cards.red_felt` (1: blue;

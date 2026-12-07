@@ -124,7 +124,7 @@ impl Net {
     }
     fn new() -> Self {
         Self {
-            conn: Box::new(JsConn),
+            conn: Box::new(JsConn::new()),
             phase: None,
             you: None,
             waiting: None,
@@ -881,7 +881,7 @@ impl Poker {
         };
         if self.screen == Screen::Rooms {
             let e = self.picker();
-            let online = JsConn.available();
+            let online = tables::available();
             add(Action::Create, e.create, tr(S::LbCreate).into(), online);
             add(Action::Code, e.code, tr(S::LbCode).into(), online);
             add(Action::Easy, e.tiles()[0], tr(S::LbPkPractice).into(), true);
@@ -1654,10 +1654,11 @@ impl ArcadeGame for Poker {
         self.size()
     }
     fn reset(&mut self) {
-        if self.net.as_ref().is_some_and(|n| self.asked.is_none() && n.conn.status().active()) {
+        let ours = self.asked.is_none() && self.net.as_ref().is_some_and(|n| n.conn.current());
+        if ours && self.net.as_ref().is_some_and(|n| n.conn.status().active()) {
             return;
         }
-        if let Some(n) = self.net.as_mut().filter(|_| self.asked.is_none()) {
+        if let Some(n) = self.net.as_mut().filter(|_| ours) {
             n.conn.leave();
         }
         let p = self.portrait;
@@ -1774,7 +1775,7 @@ impl ArcadeGame for Poker {
     }
 
     fn leave_asks(&self) -> bool {
-        self.net.as_ref().is_some_and(|n| n.phase == "playing" && n.you.is_some())
+        self.net.as_ref().is_some_and(|n| n.phase == Some(Phase::Playing) && n.you.is_some())
     }
 
     fn name(&self) -> &'static str {
@@ -1804,7 +1805,7 @@ impl ArcadeGame for Poker {
         let p = self.picker();
         match self.screen {
             Screen::Rooms => {
-                let online = JsConn.available();
+                let online = tables::available();
                 p.register(out, if online { &["practice", "quick"] } else { &["practice"] }, online);
             }
             Screen::Online => out.push(("back", p.tiles()[0])),
@@ -2026,7 +2027,7 @@ impl Poker {
 
     fn draw_entry(&self) {
         let (p, pal) = (self.picker(), lobby::pal());
-        let online = JsConn.available();
+        let online = tables::available();
         p.header(pal, "Poker", tr(S::LbPkLine));
         if self.screen == Screen::Rooms {
             p.friends(pal, online, &self.taps);
@@ -2410,9 +2411,16 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown
         g.reset();
         assert!(g.net.is_some() && !conn.borrow().left, "a connected table is kept");
         assert_eq!(g.screen, Screen::Table);
+        conn.borrow_mut().taken = true;
+        g.reset();
+        assert!(g.net.is_none() && g.screen == Screen::Rooms && !conn.borrow().left, "another game took the page's socket: forgotten, never left");
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        conn.borrow_mut().taken = false;
         conn.borrow_mut().status = Some(tables::Status::Failed);
         g.reset();
-        assert!(g.net.is_none() && g.screen == Screen::Rooms, "a lost one is not");
+        assert!(g.net.is_none() && g.screen == Screen::Rooms, "a lost one is not kept");
     }
 
     #[test]

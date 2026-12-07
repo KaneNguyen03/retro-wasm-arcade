@@ -260,10 +260,11 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   hand has ended, and ⋯. No score, best, stats, timer, restart or pause.
   ⋯, P and Back open the ⋯ sheet (back to the table, sound, music, leave);
   over an online table it says the table does not stop, and the table is
-  still read under it (`ArcadeGame::live_while_paused`). R does nothing. Back
-  and Esc leave, but a hand in play online asks first in a leave sheet
-  (`ArcadeGame::leave_asks`); the seat is kept, and the lobby says so in a
-  toast. Sheets are `kit::Sheet`: a full-window scrim, a bottom sheet at
+  still read under it (`ArcadeGame::live_while_paused`). R does nothing.
+  The back button, Esc and the sheet's leave row leave, but a hand in play
+  online asks first in a leave sheet (`ArcadeGame::leave_asks`). A second
+  Back (with a sheet up) leaves at once, without asking. Leaving an online
+  table keeps the seat, and the lobby says so in a toast. Sheets are `kit::Sheet`: a full-window scrim, a bottom sheet at
   most 480 wide, rows of 44 to 56.
 - **Back** (browser button, Android's back gesture): `web/arcade_device.js`
   keeps history entries of its own on top (`device::guard_back(depth)`,

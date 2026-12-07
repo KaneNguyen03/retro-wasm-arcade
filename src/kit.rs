@@ -231,11 +231,13 @@ pub fn chip(right: f32, cy: f32, text: &str, ink: Color) -> Rect {
 
 /// A bottom sheet over the whole window: at most 480 wide and, while its
 /// rows can stay 44 tall, 85% of the window high; a `head` over rows of 44
-/// to 56, the whole width.
+/// to 56, the whole width. `panel` and the rows are where they come to
+/// rest: presses bind there while the sheet is still rising (`shown`).
 pub struct Sheet {
     pub panel: Rect,
     head: f32,
     row_h: f32,
+    lift: f32,
 }
 
 impl Sheet {
@@ -245,7 +247,12 @@ impl Sheet {
         let row_h = ((h * 0.85 - bottom - head - 8.0) / rows.max(1) as f32).clamp(44.0, 56.0);
         let ph = head + rows as f32 * row_h + 8.0 + bottom;
         let pw = w.min(480.0);
-        Sheet { panel: Rect::new((w - pw) / 2.0, h - ph + (1.0 - rise) * 32.0, pw, ph), head, row_h }
+        Sheet { panel: Rect::new((w - pw) / 2.0, h - ph, pw, ph), head, row_h, lift: (1.0 - rise) * 32.0 }
+    }
+
+    /// Where `r` (the panel, a row) is drawn now.
+    pub fn shown(&self, r: Rect) -> Rect {
+        Rect::new(r.x, r.y + self.lift, r.w, r.h)
     }
 
     /// Row `i`.
@@ -257,7 +264,7 @@ impl Sheet {
     pub fn draw(&self, w: f32, h: f32, rise: f32) {
         let p = crate::cards_art::pal();
         art::rect(0.0, 0.0, w, h, Color { a: p.scrim.a * rise, ..p.scrim });
-        let r = self.panel;
+        let r = self.shown(self.panel);
         for (dy, grow, a) in [(-2.0, 4.0, 0.18), (-6.0, 10.0, 0.08)] {
             art::rrect(Rect::new(r.x - grow, r.y + dy - grow, r.w + 2.0 * grow, r.h + 24.0 + grow), 24.0 + grow, Color { a: a * rise, ..BLACK });
         }
@@ -332,8 +339,10 @@ mod tests {
                     }
                 }
             }
-            let shut = Sheet::new(w, h, 0.0, 36.0, 4, 0.0).panel.y - Sheet::new(w, h, 0.0, 36.0, 4, 1.0).panel.y;
-            assert!((shut - 32.0).abs() < 0.01, "{w}x{h}: it rises 32 as it opens");
+            let (shut, open) = (Sheet::new(w, h, 0.0, 36.0, 4, 0.0), Sheet::new(w, h, 0.0, 36.0, 4, 1.0));
+            assert_eq!((shut.panel, shut.row(3)), (open.panel, open.row(3)), "{w}x{h}: a press binds to where its row comes to rest");
+            assert!((shut.shown(shut.row(3)).y - open.row(3).y - 32.0).abs() < 0.01, "{w}x{h}: it is drawn 32 lower as it starts to rise");
+            assert_eq!(open.shown(open.row(3)), open.row(3));
         }
     }
 
