@@ -1,7 +1,7 @@
 "use strict";
 const path = require("path");
 const wire = require("./lib/wire");
-const { MS_BASE, MS_PER_FRAME } = require("./lib/driver");
+const { MS_BASE, MS_PER_FRAME, SOCIAL_GAP_FRAMES } = require("./lib/driver");
 module.exports = async function runPoker(browser, site, api, opts, Driver) {
   wire.scenario("poker-online");
   const rec = { viewport: "desktop+phone", screen: "online-poker", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
@@ -77,11 +77,11 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await b.d.frames(4); await shot(b,"chat-panel");
     await a.d.frames(4); await shot(a,"chat-bubble");
     const cl=(await probe(b)).chatButtons; await b.d.point(cl.chat_close[0],cl.chat_close[1],1); await b.d.frames(2);
+    await b.d.reach(chatAt+SOCIAL_GAP_FRAMES,MS_BASE+SOCIAL_GAP_FRAMES*MS_PER_FRAME);
     await click(a,"Start");
     await until(a,v=>v.tablePhase==="playing"); await until(b,v=>v.tablePhase==="playing");
     check("two pages share the same Poker table", await a.page.evaluate(()=>window.arcadeTables.table()) === await b.page.evaluate(()=>window.arcadeTables.table()));
     await shot(a,"playing"); await shot(b,"playing");
-    await b.d.reach(chatAt+95,MS_BASE+95*MS_PER_FRAME);
     {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
      const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
     let guard=0;

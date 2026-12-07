@@ -6,6 +6,7 @@
 // Wall-clock allowance per frame before the page is declared stuck.
 const MS_PER_FRAME = 6000;
 const MS_BASE = 30000;
+const SOCIAL_GAP_FRAMES = 95;
 // Frames a page draws before `open` returns; a page in lockstep is opened
 // with ?hold=OPEN_FRAMES.
 const OPEN_FRAMES = 3;
@@ -326,4 +327,4 @@ async function mash(d, step) {
   }
 }
 
-module.exports = { Driver, mash, OPEN_FRAMES, MS_BASE, MS_PER_FRAME };
+module.exports = { Driver, mash, OPEN_FRAMES, MS_BASE, MS_PER_FRAME, SOCIAL_GAP_FRAMES };

@@ -24,7 +24,7 @@ const path = require("path");
 const net = require("net");
 const { spawn, spawnSync } = require("child_process");
 const { serve } = require("./lib/server");
-const { Driver, MS_BASE, MS_PER_FRAME } = require("./lib/driver");
+const { Driver, MS_BASE, MS_PER_FRAME, SOCIAL_GAP_FRAMES } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
 const runPoker = require("./poker-online");
@@ -567,8 +567,8 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   const gap = async () => {
     const end = Date.now() + 3200;
     const frame = () => a.page.evaluate(() => window.arcade.frame);
-    const after = (await frame()) + 95;
-    const limit = Date.now() + MS_BASE + 95 * MS_PER_FRAME;
+    const after = (await frame()) + SOCIAL_GAP_FRAMES;
+    const limit = Date.now() + MS_BASE + SOCIAL_GAP_FRAMES * MS_PER_FRAME;
     while (Date.now() < end || (await frame()) < after) {
       if (Date.now() > limit) throw new Error(`the chat gap: page A drew ${await frame()} of ${after} frames in time`);
       await keep();
