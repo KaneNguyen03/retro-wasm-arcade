@@ -1,8 +1,11 @@
 //! The Tiến lên rules of the `cards` crate behind a small C-like interface,
-//! compiled to `wasm32-unknown-unknown` and loaded by the online tables'
-//! Durable Object (`server/src/tables/rules.ts`). The server runs these
-//! rules, not a TypeScript copy: it deals, checks every move, applies it,
-//! plays the bots and settles with exactly the code the browser game uses.
+//! compiled to `wasm32-unknown-unknown` and loaded by the server's one loader
+//! (`server/src/core.ts`; the online tables wrap it in
+//! `server/src/tables/rules.ts`). The server runs these rules, not a
+//! TypeScript copy: it deals, checks every move, applies it, plays the bots
+//! and settles with exactly the code the browser game uses. The points rule
+//! and the Vietnam day and week of `proto` are exported too (`run_points`,
+//! `vn_day`, `vn_week`, `vn_week_start`).
 //!
 //! Numbers only cross the boundary: a set of cards is its 52-bit mask as an
 //! `f64` (exact: below 2^53), a seed is two `u32` halves, and the larger
@@ -29,7 +32,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `rules.ts` checks it.
-pub const ABI_VERSION: u32 = 7;
+pub const ABI_VERSION: u32 = 8;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
@@ -285,6 +288,30 @@ pub fn seat_view_json(v: &SeatView) -> String {
 #[no_mangle]
 pub extern "C" fn tl_abi_version() -> u32 {
     ABI_VERSION
+}
+
+/// The points of a finished run (`proto::points_for`); `won` and `best` are 0 or 1.
+#[no_mangle]
+pub extern "C" fn run_points(score: u32, won: u32, best: u32) -> u32 {
+    proto::points_for(score, won != 0, best != 0)
+}
+
+/// The day on the Vietnam clock (`proto::day_of`) of a time in whole ms; `server/src/time.ts` passes only whole ms below 2^43.
+#[no_mangle]
+pub extern "C" fn vn_day(ms: f64) -> f64 {
+    proto::day_of(ms as i64) as f64
+}
+
+/// The week on the Vietnam clock (`proto::week_of`) of a time in whole ms, as for `vn_day`.
+#[no_mangle]
+pub extern "C" fn vn_week(ms: f64) -> f64 {
+    proto::week_of(ms as i64) as f64
+}
+
+/// When week `week` starts, in ms since 1970 UTC (`proto::week_start`); `server/src/time.ts` passes only whole weeks below 2^14.
+#[no_mangle]
+pub extern "C" fn vn_week_start(week: f64) -> f64 {
+    proto::week_start(week as i64) as f64
 }
 
 /// Where the last JSON answer is, in the module's memory.
