@@ -306,7 +306,9 @@ move a lot cost more (each move of a person is a save), so:
       the table's state, saved with the close. A socket the server has
       closed is billed too until its close completes, even after its table
       has closed and holds nothing (such a table keeps its count in memory
-      and bills what a departing socket carried at once): a peer that never
+      and bills the whole requests a departing socket carried at once; a
+      remainder under 20 units stays in memory and can be lost on an
+      eviction): a peer that never
       answers the close can keep sending, and the table counts those
       messages but cannot cut them off.
     - Whole requests go with the table's bills, in the same `table_writes`

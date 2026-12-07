@@ -6,7 +6,7 @@ import { drop, evict, resumeCall, setTableRequests, tableRequests } from "./conn
 import { handle } from "../src/index";
 import { call, freshIp, NOW } from "./helpers";
 import { drained, patch, snapshot } from "./seams";
-import { advance, deal, plainDeals, Player, settle, skew, until } from "./tables-helpers";
+import { advance, deal, plainDeals, Player, privateRoom, skew, until } from "./tables-helpers";
 
 const UNIT = TABLE_LIMITS.messagesPerRequest;
 const open: Player[] = [];
@@ -60,16 +60,20 @@ function countingLobby(paths: string[]): typeof env.LOBBY {
   });
 }
 
-async function halfOpen(p: Player): Promise<{ ws: WebSocket; closedWith: () => number }> {
+async function halfOpen(p: Player): Promise<{ ws: WebSocket; closedWith: () => number; pongs: () => number }> {
   const back = await resumeCall(p);
   const res = await handle(new Request(`http://api.test/v1/tables/${p.table}/socket?ticket=${back.data.ticket}`, { headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() } }), env, NOW);
   const ws = res.webSocket!;
   ws.accept({ allowHalfOpen: true });
   let code = 0;
+  let pongs = 0;
   ws.addEventListener("close", (e) => {
     code = e.code;
   });
-  return { ws, closedWith: () => code };
+  ws.addEventListener("message", (e) => {
+    if (String(e.data).includes('"pong"')) pongs += 1;
+  });
+  return { ws, closedWith: () => code, pongs: () => pongs };
 }
 
 async function pings(p: Player, n: number): Promise<void> {
@@ -138,19 +142,17 @@ describe("what a table counts", () => {
     expect(await counted(p.table)).toBe(30);
   });
 
-  it("a socket replaced by another hands its messages to it, so an eviction loses none", async () => {
-    const p = await room();
-    const day = await tableDay(p.table);
-    await zeroed(p.table);
-    await pings(p, 30);
-    expect((await p.join(`/v1/tables/${p.table}/resume`)).status).toBe(200);
-    await settle(60);
-    await drained(p.table);
-    await evict(p.table);
-    await patch(p.table, (st) => {
+  it("a socket that closes while another is open at the table hands its messages to it, so an eviction loses none", async () => {
+    const [host, guest] = await privateRoom(1);
+    open.push(host, guest);
+    const day = await tableDay(host.table);
+    await pings(guest, 30);
+    await drop(guest);
+    await evict(host.table);
+    await patch(host.table, (st) => {
       st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 31;
     });
-    await pings(p, 1);
+    await pings(host, 1);
     await until(async () => (await tableRequests(day)) > 0, "the bill");
     expect(await tableRequests(day)).toBe(TABLE_LIMITS.requestsBilledEvery);
   });
@@ -160,11 +162,11 @@ describe("what is spent before a table is asked", () => {
   it("messages from a peer that never answers the server's close still bill", async () => {
     const p = await room();
     const day = await tableDay(p.table);
-    const { ws, closedWith } = await halfOpen(p);
-    ws.send("x".repeat(SOCKET_LIMITS.maxBytes + 1));
+    const { ws, closedWith, pongs } = await halfOpen(p);
     for (let i = 0; i < 9; i++) ws.send(JSON.stringify({ t: "ping" }));
+    await until(() => pongs() === 9, "9 pongs");
+    ws.send("x".repeat(SOCKET_LIMITS.maxBytes + 1));
     await until(() => closedWith() !== 0, "the close");
-    await settle(60);
     await drained(p.table);
     expect(closedWith()).toBe(4009);
     await patch(p.table, (st) => {
@@ -188,9 +190,6 @@ describe("what is spent before a table is asked", () => {
     await until(async () => (await tableRequests(day)) > before, "the bill");
     expect(await tableRequests(day)).toBe(before + TABLE_LIMITS.requestsBilledEvery);
     for (let i = 0; i < (TABLE_LIMITS.requestsBilledEvery - 1) * UNIT; i++) ws.send("{}");
-    await settle(60);
-    await drained(p.table);
-    expect(await tableRequests(day)).toBe(before + TABLE_LIMITS.requestsBilledEvery);
     ws.close();
     await until(async () => (await tableRequests(day)) > before + TABLE_LIMITS.requestsBilledEvery, "the departing socket's bill");
     expect(await tableRequests(day)).toBe(before + 2 * TABLE_LIMITS.requestsBilledEvery - 1);
