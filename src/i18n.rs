@@ -193,6 +193,17 @@ strings! {
     NotSaved => "Not saved", "Chưa lưu được";
     KeysResume => "P or Space: resume", "P hoặc Space: tiếp tục";
     KeysAgain => "Space: play again", "Space: chơi lại";
+    BarRoom => "Room", "Phòng";
+    SheetBack => "Back to the table", "Về bàn";
+    SheetSound => "Sound", "Âm thanh";
+    SheetMusic => "Music", "Nhạc";
+    SheetLeave => "Leave the table", "Rời bàn";
+    SheetLive => "Live table: a bot plays when time runs out", "Bàn không dừng: hết giờ máy đánh thay bạn";
+    LeaveAsk => "Leave the table?", "Rời bàn?";
+    LeaveBody => "A bot will play this hand for you.", "Ván đang chơi sẽ được máy đánh thay bạn.";
+    LeaveStay => "Stay", "Ở lại";
+    LeaveGo => "Leave", "Rời bàn";
+    SeatKept => "Seat kept: a bot plays for you", "Đã giữ ghế: máy đánh thay bạn";
     Soon => "SOON", "SẮP CÓ";
     RankEmpty => "Play any game to earn points.", "Chơi bất kỳ trò nào để nhận điểm.";
     RankOpens => "The board opens with online accounts.", "Bảng mở khi có tài khoản trực tuyến.";
@@ -238,9 +249,6 @@ strings! {
     WhyOwnBlast => "Caught in a blast", "Dính vụ nổ";
     WhyMazeCleared => "Maze cleared in {}s", "Xong mê cung trong {} giây";
     WhyPlace => "You finished in place {} of 4", "Bạn về thứ {} trên 4";
-    Cards => "CARDS", "BÀI";
-    Rounds => "ROUNDS", "VÒNG";
-    Chops => "CHOPS", "CHẶT";
 
     // Tiến lên (src/games/tien_len.rs)
     TlPlay => "PLAY", "Đánh";

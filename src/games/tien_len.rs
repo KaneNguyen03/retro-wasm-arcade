@@ -1065,7 +1065,7 @@ impl TienLen {
 // Drawing: cards, robots, the table
 // ---------------------------------------------------------------------------
 
-const FELT_PORT: Rect = Rect::new(8.0, 24.0, PORT.x - 16.0, 532.0);
+const FELT_PORT: Rect = Rect::new(8.0, 8.0, PORT.x - 16.0, 548.0);
 const FELT_LAND: Rect = Rect::new(70.0, 8.0, 860.0, 428.0);
 
 fn draw_felt(portrait: bool) {
@@ -1899,13 +1899,7 @@ impl ArcadeGame for TienLen {
         self.status
     }
 
-    fn hud_stats(&self, out: &mut Vec<Stat>) {
-        out.extend([
-            Stat::Count(S::Cards, self.hand().len() as u32),
-            Stat::Count(S::Rounds, self.rounds),
-            Stat::Count(S::Chops, self.chops),
-        ]);
-    }
+    fn hud_stats(&self, _out: &mut Vec<Stat>) {}
 
     fn end_reason(&self, out: &mut String) {
         if self.status != Status::Running {
@@ -1924,6 +1918,29 @@ impl ArcadeGame for TienLen {
 
     fn interrupted(&mut self) {
         self.taps.cancel();
+    }
+
+    fn live_while_paused(&self) -> bool {
+        self.online.is_some()
+    }
+
+    fn leave_asks(&self) -> bool {
+        self.online.as_ref().is_some_and(|o| o.seated_at_play())
+    }
+
+    fn name(&self) -> &'static str {
+        "Tiến lên"
+    }
+
+    fn bar_line(&self, out: &mut String) -> (u32, Option<i32>) {
+        if self.online.is_some() {
+            return self.online_bar_line(out);
+        }
+        if self.phase == Phase::Rooms {
+            return (0, None);
+        }
+        out.push_str(tr(ROOMS[self.room].name));
+        (self.tally_hands + (self.phase != Phase::Over) as u32, (self.tally_hands > 0).then_some(self.tally[0]))
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
@@ -2495,6 +2512,31 @@ mod tests {
             step(&mut g, &Input { pointer: at, pointer_down: true, ..Input::default() });
         }
         assert_eq!(g.selected, set("5s 5h"));
+    }
+
+    #[test]
+    fn the_app_bar_names_the_room_and_hand_and_shows_the_session_once_a_hand_ends() {
+        let mut g = TienLen::new();
+        g.reset();
+        let mut line = String::new();
+        assert_eq!((g.name(), g.bar_line(&mut line), line.as_str()), ("Tiến lên", (0, None), ""), "the picker: the name alone");
+        assert!(!g.live_while_paused() && !g.leave_asks(), "offline, the hub pauses the table and leaves at once");
+        let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
+        assert_eq!(g.bar_line(&mut line), (1, None), "hand 1, none ended yet");
+        assert_eq!(line, tr(ROOMS[g.room].name));
+        until_turn(&mut g);
+        tap_cards(&mut g, set("2h"));
+        let p = g.geo().play.center();
+        tap(&mut g, p);
+        let h = g.geo().hint.center();
+        tap(&mut g, h);
+        for _ in 0..2000 {
+            if g.phase == Phase::Over {
+                break;
+            }
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        assert_eq!(g.bar_line(&mut String::new()), (1, Some(g.tally[0])), "its reveal is still hand 1; the session, once a hand has ended");
     }
 
     #[test]
