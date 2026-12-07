@@ -2734,6 +2734,8 @@ mod tests {
                     let top = cx.seats[2].seat;
                     let cramped = if portrait && !cx.keep.is_empty() { vec![top] } else { Vec::new() };
                     crate::chat::assert_effects_keep_clear(&cx, Some(cx.seats[0].seat), &cramped, &format!("{lang:?} {phase}, portrait {portrait}"));
+                    let sheet = crate::chat::sheet_lay(cx.size, cx.portrait).panel;
+                    assert!(!sheet.overlaps(&cx.button) && !sheet.overlaps(&cx.fun_button), "{phase}, portrait {portrait}: the sticker sheet keeps clear of the star and chat buttons");
                 }
             }
         }

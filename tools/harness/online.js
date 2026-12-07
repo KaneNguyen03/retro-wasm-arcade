@@ -670,6 +670,11 @@ async function chatStep(a, b, { check, shot, until, rec }) {
     check("the egg's splat still shows when it is shot", await showsThrow(b));
     await shot(b, "throw-hit", "an egg's splat on a phone turned sideways, over the face and clear of the name plate", "phone-landscape");
   });
+  await tap(a, "fun_open");
+  await a.d.frames(3);
+  check("the host's sticker sheet is open when it is shot", probeOf(await a.d.state()).fun.sheet);
+  await shot(a, "sticker-sheet", "the host's sticker sheet: a bottom sheet with reactions, ten drawn faces and four phrases on quiet tiles, the toggle and close as card-room buttons, clear of the star and chat buttons");
+  await tap(a, "fun_close");
   await tap(b, "fun_open");
   await b.d.frames(3);
   await shot(b, "sticker-sheet", "the sticker sheet: ten drawn faces and four teasing phrases (phone)");
@@ -686,6 +691,8 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await turned(b, async () => {
     await tap(b, "fun_open");
     await b.d.frames(3);
+    check("the sticker sheet is open on the phone turned sideways when it is shot", probeOf(await b.d.state()).fun.sheet);
+    await shot(b, "sticker-sheet", "the sticker sheet on a phone turned sideways: tiles at least 44 dp, under the app bar", "phone-landscape");
     await tap(b, "sticker_4");
     await until(b, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 4), 300);
     await b.d.frames(10);

@@ -822,7 +822,11 @@ seat's face centre, tap area and name plate by the server's seat number)
 and passes it the table's messages and the frame's input first. One sheet,
 behind the star button, holds the preset reactions (`react`: four faces
 and four phrases), the stickers and the phrases; Tiến lên's own reaction
-picker and Poker's NICE button are gone.
+picker and Poker's NICE button are gone. It is a card-room bottom sheet
+(`chat::sheet_lay`, drawn with `kit::Sheet`): quiet tiles of at least 44 dp
+(checked down to 360x640 and 667x375), a sentence-case title, and close and
+the host's on/off as `kit` buttons, under the app bar and clear of the star
+and chat buttons.
 
 - **One face style:** the reaction faces (a smile, a laugh, surprise, a
   frown) and the ten sticker faces are drawn by `src/emoji.rs` from the
