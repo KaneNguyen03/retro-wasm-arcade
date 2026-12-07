@@ -1,6 +1,7 @@
 //! Online card tables, the page's side: the connection to a table through
 //! the miniquad plugin `web/arcade_tables.js` ([`JsConn`], a fake in tests),
-//! and what a table sends, read into a [`TableView`]. The screens are in
+//! and the refusals a table sends (its `state` is read by
+//! `proto::TienLenView`). The screens are in
 //! `src/games/tien_len/online.rs`; the server and the protocol in
 //! `server/src/tables/` and `docs/online-tables.md`.
 //!
@@ -9,8 +10,8 @@
 //! moves; it checks a move with the same rules first only to explain a
 //! refusal at once.
 
+#[cfg(test)]
 use cards::tien_len::SEATS;
-use cards::{Card, CardSet};
 use proto::{ClientMsg, Fields};
 
 /// How a page joins a table.
@@ -310,283 +311,6 @@ pub fn take_start() -> Option<Start> {
 
 // --- What a table sends --------------------------------------------------------
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum SeatKind {
-    #[default]
-    Empty,
-    Human,
-    Bot,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SeatView {
-    pub kind: SeatKind,
-    pub name: String,
-    pub connected: bool,
-    pub away: bool,
-    pub cards: usize,
-    pub staked: bool,
-    pub host: bool,
-    /// A player waiting to take this bot's seat after the hand.
-    pub next: Option<String>,
-    pub ready: bool,
-    /// A bot's level (0 easy, 1 normal, 2 hard); 0 for other seats.
-    pub level: u8,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Phase {
-    Waiting,
-    Playing,
-    Results,
-    Closed,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct HandView {
-    pub n: u32,
-    pub ply: u32,
-    pub turn: u8,
-    /// Seconds left for the seat to move, and of how many.
-    pub turn_left: f32,
-    pub turn_total: f32,
-    pub trick: Option<(CardSet, u8)>,
-    pub passed: [bool; SEATS],
-    pub finish: Vec<u8>,
-    pub must_include: Option<Card>,
-    pub played: CardSet,
-    /// This player's own hand (empty for one waiting for a seat).
-    pub mine: CardSet,
-    /// The server is about to finish this player's hand for them (auto-finish).
-    pub auto: bool,
-    /// Seats dealt into this hand, a mask (0: not said).
-    pub seated: u8,
-    /// Seats sent to the bottom: cóng (no card played when 1st went out), stuck on a 2.
-    pub cong: [bool; SEATS],
-    pub stuck: [bool; SEATS],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LastMove {
-    pub seat: u8,
-    /// `None` for a pass.
-    pub cards: Option<CardSet>,
-    pub chop: bool,
-    pub round_won_by: Option<u8>,
-    pub finished: u8,
-    pub bot: bool,
-    /// An auto-finish play, made by the server for the player.
-    pub auto: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ResultView {
-    pub units: [i32; SEATS],
-    /// Coins won or lost per seat; `None` for a seat without a stake.
-    pub coins: [Option<i32>; SEATS],
-    pub finish: Vec<u8>,
-    pub instant: Option<u8>,
-    pub aborted: bool,
-    /// Every seat's cards left, shown once the hand is over (empty for an aborted hand).
-    pub hands: [CardSet; SEATS],
-    /// The play each seat went out with (empty for a seat that did not go out).
-    pub out_with: [CardSet; SEATS],
-    /// The hand's number and how many moves it took (0: not said).
-    pub n: u32,
-    pub plies: u32,
-    /// The settlement piece by piece: places (or the payout mode's own
-    /// payments), chops, left-overs; who was cóng or stuck; 1st's take
-    /// doubled for going out on the 3 of spades.
-    pub places: [i32; SEATS],
-    pub chops: [i32; SEATS],
-    pub leftovers: [i32; SEATS],
-    pub cong: [bool; SEATS],
-    pub stuck: [bool; SEATS],
-    pub doubled: bool,
-}
-
-/// One line of the session scoreboard: a player's name, units over this
-/// table's hands, and their seat now (`None`: gone).
-#[derive(Clone, Debug, PartialEq)]
-pub struct TallyLine {
-    pub name: String,
-    pub units: i32,
-    pub seat: Option<u8>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct TableView {
-    pub table: String,
-    pub private: bool,
-    pub room: usize,
-    pub code: Option<String>,
-    pub phase: Phase,
-    /// This player's seat, or `None` (waiting for a seat, or watching).
-    pub you: Option<u8>,
-    pub waiting: Option<u8>,
-    pub host: bool,
-    /// Auto-finish is on for this player's seat (as the server keeps it).
-    pub auto_finish: bool,
-    /// Practice points per settlement unit the host chose (0: not said).
-    pub points: u32,
-    /// Tiến lên rule options (`cards::tien_len::Rules::bits`): the hand's
-    /// while it is dealt; otherwise (waiting, results) the next hand's, which
-    /// the host's rules sheet edits.
-    pub rules: u32,
-    /// The options the last hand was played by (for its results).
-    pub hand_rules: u32,
-    /// The session scoreboard.
-    pub tally: Vec<TallyLine>,
-    /// Seconds until the next hand starts, when the table says.
-    pub starts_in: Option<f32>,
-    pub seats: [SeatView; SEATS],
-    pub hand: Option<HandView>,
-    pub last: Option<LastMove>,
-    pub result: Option<ResultView>,
-    /// Coins: the table plays for stakes, coins per unit, this player's stake this hand (0: none), and why none.
-    pub stakes_on: bool,
-    pub unit: u32,
-    pub stake: u32,
-    pub no_stake: Option<String>,
-}
-
-fn seat_of(v: Option<i64>) -> Option<u8> {
-    v.filter(|s| (0..SEATS as i64).contains(s)).map(|s| s as u8)
-}
-
-fn room_index(s: &str) -> usize {
-    match s {
-        "standard" => 1,
-        "masters" => 2,
-        _ => 0,
-    }
-}
-
-impl TableView {
-    /// Seats with a player or a bot: who a hand would be dealt to (a
-    /// private room starts with two or more).
-    pub fn players(&self) -> usize {
-        self.seats.iter().filter(|x| x.kind != SeatKind::Empty).count()
-    }
-
-    /// Reads a "state" message; `None` for any other message.
-    pub fn parse(text: &str) -> Option<TableView> {
-        let f = Fields::parse(text);
-        if f.str("t") != Some("state") {
-            return None;
-        }
-        let seats = std::array::from_fn(|i| {
-            let k = |s: &str| format!("seats.{i}.{s}");
-            SeatView {
-                kind: match f.str(&k("kind")) {
-                    Some("human") => SeatKind::Human,
-                    Some("bot") => SeatKind::Bot,
-                    _ => SeatKind::Empty,
-                },
-                name: crate::common::clean_nickname(f.str(&k("name")).unwrap_or("")),
-                connected: f.flag(&k("connected")),
-                away: f.flag(&k("away")),
-                cards: f.int(&k("cards")).unwrap_or(0).clamp(0, 13) as usize,
-                staked: f.flag(&k("staked")),
-                host: f.flag(&k("host")),
-                next: f.str(&k("next")).map(crate::common::clean_nickname),
-                ready: f.flag(&k("ready")),
-                level: f.int(&k("level")).unwrap_or(0).clamp(0, 2) as u8,
-            }
-        });
-        let hand = f.int("hand.n").map(|n| HandView {
-            n: n.max(0) as u32,
-            ply: f.int("hand.ply").unwrap_or(0).max(0) as u32,
-            turn: seat_of(f.int("hand.turn")).unwrap_or(0),
-            turn_left: (f.num("hand.turnLeft").unwrap_or(0.0) / 1000.0) as f32,
-            turn_total: (f.num("hand.turnTotal").unwrap_or(0.0) / 1000.0) as f32,
-            trick: seat_of(f.int("hand.trick.by")).map(|by| (CardSet(f.mask("hand.trick.cards")), by)),
-            passed: std::array::from_fn(|i| f.flag(&format!("hand.passed.{i}"))),
-            finish: (0..SEATS).filter_map(|i| seat_of(f.int(&format!("hand.finish.{i}")))).collect(),
-            must_include: f.int("hand.mustInclude").filter(|c| (0..52).contains(c)).map(|c| Card(c as u8)),
-            played: CardSet(f.mask("hand.played")),
-            mine: CardSet(f.mask("hand.mine")),
-            auto: f.flag("hand.auto"),
-            seated: f.int("hand.seated").unwrap_or(0).clamp(0, 15) as u8,
-            cong: std::array::from_fn(|i| f.flag(&format!("hand.cong.{i}"))),
-            stuck: std::array::from_fn(|i| f.flag(&format!("hand.stuck.{i}"))),
-        });
-        let last = seat_of(f.int("last.seat")).map(|seat| {
-            let mv = f.num("last.move").unwrap_or(-1.0);
-            LastMove {
-                seat,
-                cards: (mv >= 0.0).then(|| CardSet(f.mask("last.move"))),
-                chop: f.flag("last.chop"),
-                round_won_by: seat_of(f.int("last.round")),
-                finished: f.int("last.finished").unwrap_or(0).clamp(0, 4) as u8,
-                bot: f.flag("last.bot"),
-                auto: f.flag("last.auto"),
-            }
-        });
-        let result = f.str("result.units.0").map(|_| ResultView {
-            units: std::array::from_fn(|i| f.int(&format!("result.units.{i}")).unwrap_or(0) as i32),
-            coins: std::array::from_fn(|i| f.int(&format!("result.coins.{i}")).map(|c| c as i32)),
-            finish: (0..SEATS).filter_map(|i| seat_of(f.int(&format!("result.finish.{i}")))).collect(),
-            instant: seat_of(f.int("result.instant.seat")),
-            aborted: f.str("result.aborted").is_some(),
-            hands: std::array::from_fn(|i| CardSet(f.mask(&format!("result.hands.{i}")))),
-            out_with: std::array::from_fn(|i| CardSet(f.mask(&format!("result.outWith.{i}")))),
-            n: f.int("result.n").unwrap_or(0).clamp(0, u32::MAX as i64) as u32,
-            plies: f.int("result.plies").unwrap_or(0).clamp(0, 10_000) as u32,
-            places: std::array::from_fn(|i| f.int(&format!("result.breakdown.places.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
-            chops: std::array::from_fn(|i| f.int(&format!("result.breakdown.chops.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
-            leftovers: std::array::from_fn(|i| f.int(&format!("result.breakdown.leftovers.{i}")).unwrap_or(0).clamp(-9999, 9999) as i32),
-            cong: std::array::from_fn(|i| f.flag(&format!("result.breakdown.cong.{i}"))),
-            stuck: std::array::from_fn(|i| f.flag(&format!("result.breakdown.stuck.{i}"))),
-            doubled: f.flag("result.breakdown.doubled"),
-        });
-        let tally = (0..8)
-            .map_while(|i| {
-                let name = f.str(&format!("tally.{i}.name"))?;
-                Some(TallyLine {
-                    name: crate::common::clean_nickname(name),
-                    units: f.int(&format!("tally.{i}.units")).unwrap_or(0).clamp(-99_999, 99_999) as i32,
-                    seat: seat_of(f.int(&format!("tally.{i}.seat"))),
-                })
-            })
-            .collect();
-        Some(TableView {
-            table: f.str("table").unwrap_or("").to_string(),
-            private: f.str("kind") == Some("private"),
-            room: room_index(f.str("room").unwrap_or("")),
-            code: f.str("code").map(str::to_string),
-            phase: match f.str("phase") {
-                Some("playing") => Phase::Playing,
-                Some("results") => Phase::Results,
-                Some("closed") => Phase::Closed,
-                _ => Phase::Waiting,
-            },
-            you: seat_of(f.int("you")),
-            waiting: seat_of(f.int("waiting")),
-            host: f.flag("host"),
-            auto_finish: f.flag("autoFinish"),
-            points: f.int("practice.points").unwrap_or(0).clamp(0, 1000) as u32,
-            rules: f.int("rules").filter(|r| (0..96).contains(r)).unwrap_or(cards::tien_len::Rules::default().bits() as i64) as u32,
-            hand_rules: f.int("handRules").filter(|r| (0..96).contains(r)).or(f.int("rules").filter(|r| (0..96).contains(r))).unwrap_or(cards::tien_len::Rules::default().bits() as i64) as u32,
-            tally,
-            starts_in: f.num("startsIn").map(|ms| (ms / 1000.0) as f32),
-            seats,
-            hand,
-            last,
-            result,
-            stakes_on: f.flag("stake.on"),
-            unit: f.int("stake.unit").unwrap_or(0).max(0) as u32,
-            stake: f.int("stake.mine").unwrap_or(0).max(0) as u32,
-            no_stake: f.str("stake.reason").map(str::to_string),
-        })
-    }
-
-    /// The seat this page is drawn from (its own; or the one it waits for).
-    pub fn me(&self) -> u8 {
-        self.you.or(self.waiting).unwrap_or(0)
-    }
-}
-
 /// A reaction from the table: `(seat, which)`.
 #[cfg(test)]
 pub fn parse_reaction(text: &str) -> Option<(u8, u8)> {
@@ -595,7 +319,7 @@ pub fn parse_reaction(text: &str) -> Option<(u8, u8)> {
         return None;
     }
     let id = f.int("id").filter(|i| (0..REACTIONS as i64).contains(i))? as u8;
-    Some((seat_of(f.int("seat"))?, id))
+    Some((f.int("seat").filter(|s| (0..SEATS as i64).contains(s))? as u8, id))
 }
 
 /// A refusal from the table: its reason.
@@ -951,16 +675,6 @@ pub mod fake {
 mod tests {
     use super::*;
 
-    const STATE: &str = "t=state\ntable=r-ABCDEFGH\nkind=private\nroom=standard\ncode=ABCDEFGH\nphase=playing\nyou=2\nwaiting=-1\nhost=true\n\
-seats.0.kind=bot\nseats.0.name=ECHO\nseats.0.connected=true\nseats.0.away=false\nseats.0.cards=12\n\
-seats.1.kind=human\nseats.1.name=Lan\nseats.1.connected=false\nseats.1.away=true\nseats.1.cards=13\n\
-seats.2.kind=human\nseats.2.name=Minh\nseats.2.connected=true\nseats.2.cards=13\nseats.2.host=true\n\
-seats.3.kind=bot\nseats.3.name=VOLT\nseats.3.cards=13\n\
-hand.n=1\nhand.ply=1\nhand.turn=1\nhand.turnLeft=1500\nhand.turnTotal=1500\nhand.trick.cards=1\nhand.trick.by=0\nhand.trick.kind=single\n\
-hand.passed.0=false\nhand.passed.1=false\nhand.passed.2=false\nhand.passed.3=false\nhand.played=1\nhand.mine=4503599627370494\n\
-last.seat=0\nlast.move=1\nlast.chop=false\nlast.round=-1\nlast.finished=0\nlast.bot=true\n\
-stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
-
     #[test]
     fn an_asked_code_is_answered_or_cancelled_by_the_prompt_alone() {
         use fake::FakeConn;
@@ -986,48 +700,35 @@ stake.on=false\nstake.unit=10\nstake.hold=100\nstake.mine=0";
     }
 
     #[test]
-    fn a_state_message_reads_into_a_view() {
-        let v = TableView::parse(STATE).unwrap();
-        assert_eq!(v.table, "r-ABCDEFGH");
-        assert!(v.private && v.host);
-        assert_eq!(v.room, 1);
-        assert_eq!(v.phase, Phase::Playing);
-        assert_eq!(v.you, Some(2));
-        assert_eq!(v.waiting, None);
-        assert_eq!(v.seats[1].name, "Lan");
-        assert!(v.seats[1].away && !v.seats[1].connected);
-        assert_eq!(v.seats[0].kind, SeatKind::Bot);
-        let h = v.hand.unwrap();
-        assert_eq!(h.turn, 1);
-        assert_eq!(h.trick, Some((CardSet(1), 0)));
-        assert_eq!(h.mine, CardSet((1u64 << 52) - 2));
-        assert!((h.turn_left - 1.5).abs() < 1e-6);
-        let last = v.last.unwrap();
-        assert_eq!(last.cards, Some(CardSet(1)));
-        assert_eq!(last.round_won_by, None);
-        assert!(!v.stakes_on);
-        assert_eq!(v.unit, 10);
-    }
-
-    #[test]
     fn other_messages_and_bad_values_are_refused_or_cleaned() {
-        assert!(TableView::parse("t=react\nseat=1\nid=2").is_none());
         assert_eq!(parse_reaction("t=react\nseat=1\nid=2"), Some((1, 2)));
         assert_eq!(parse_reaction("t=react\nseat=9\nid=2"), None);
         assert_eq!(parse_reaction("t=react\nseat=1\nid=99"), None);
         assert_eq!(parse_refusal("t=refused\nreason=stale"), Some(proto::Refusal::Stale));
         assert!(harmless_refusal("already".into()) && harmless_refusal("not_now".into()) && !harmless_refusal("busy".into()));
-        let v = TableView::parse("t=state\nyou=7\nhand.n=1\nhand.mine=1.5\nhand.turn=-3\nseats.0.cards=99").unwrap();
-        assert_eq!(v.you, None);
-        let h = v.hand.unwrap();
-        assert_eq!(h.mine, CardSet::EMPTY);
-        assert_eq!(h.turn, 0);
-        assert_eq!(v.seats[0].cards, 13);
     }
 
     #[test]
     fn the_wire_carries_every_chip_the_poker_rules_allow() {
         assert_eq!(proto::POKER_MAX_CHIPS, cards::poker::MAX_STACK);
+    }
+
+    #[test]
+    fn the_tien_len_view_has_the_rules_seats_and_default_options() {
+        assert_eq!((proto::TIEN_LEN_SEATS, proto::TIEN_LEN_RULES), (SEATS, cards::tien_len::Rules::default().bits()));
+    }
+
+    #[test]
+    fn the_view_s_masks_and_cards_are_the_rules_cards_bit_for_bit() {
+        use cards::card::FULL_DECK;
+        use cards::{Card, CardSet};
+        let text = "t=state\nhand.n=1\nhand.mine=4503599627370495\nhand.played=4503599627370494\nhand.mustInclude=51\nhand.trick.by=2\nhand.trick.cards=1";
+        let v = proto::TienLenView::from_fields(&Fields::parse(text)).unwrap();
+        let h = v.hand.unwrap();
+        assert_eq!((CardSet(h.mine), CardSet(h.mine).len(), CardSet(h.played).0), (FULL_DECK, 52, FULL_DECK.0 - 1));
+        assert_eq!((h.must_include.map(Card), h.trick.map(|(c, by)| (CardSet(c), by))), (Some(Card(51)), Some((CardSet(1), 2))));
+        assert!(FULL_DECK.contains(Card(51)) && CardSet(1).contains(Card(0)));
+        assert_eq!(v.table.seats.len(), SEATS);
     }
 
     #[test]

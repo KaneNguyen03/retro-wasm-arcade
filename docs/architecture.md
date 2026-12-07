@@ -38,7 +38,7 @@ every Jenkins build.
 | Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel). |
 | Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
 | Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow), the card rooms' button (fires on release, sinks while held), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
-| Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`, `TableView`, read through `proto::Fields`). |
+| Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView`). |
 | Shared | `common.rs`, `art.rs`, `theme.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the card rooms' design tokens (colours, type sizes, motion times; constants only); the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese; device facts (language, insets, reduced motion, local clock); test hooks. |
 
 What each group uses today (from the `crate::` paths in the code):
@@ -316,8 +316,10 @@ Structure:
   `src/online.rs` compares them). `crates/cards-wasm/src/poker.rs` decodes
   Poker moves with its own numbers (-1, -2, -3); the server's Poker tests
   send the generated codes through that wasm, so a difference fails them.
-  `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK` (a test in
-  `src/tables.rs` compares them). The server writes its refusals as string
+  `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK`, and
+  `proto::TIEN_LEN_SEATS` and `proto::TIEN_LEN_RULES` repeat
+  `cards::tien_len::SEATS` and `Rules::default().bits()` (tests in
+  `src/tables.rs` compare them). The server writes its refusals as string
   literals (`server/src/tables/table.ts`, `rules.ts`, `lobby.ts`,
   `index.ts`). `proto::Refusal` repeats every reason a table refuses a
   message with and the join errors the client tells apart; the join route's
@@ -331,17 +333,6 @@ Structure:
   through `proto::Fields` (its last). The server's replies use no key with
   `.`, `=` or a line break, so no flattened key repeats and they read alike.
   It goes away in step 1.6b, when `Reply` reads through `proto::Fields`.
-- **Two readers of a Tiến lên table's state.** The client still reads it
-  with `TableView::parse` in `src/tables.rs`. `proto::TienLenView` reads it
-  alike: `crates/proto/tests/tien_len_view.rs` holds it equal to a copy of
-  that parser as of b4efb75, on every frame the goldens send down and on a
-  one-key mutation grid. Nothing ties the copy to `src/tables.rs`, so until
-  step 1.5a-ii-b a change to `TableView::parse` must also be made in proto
-  and in that copy. `proto::TIEN_LEN_SEATS` and
-  `proto::TIEN_LEN_RULES` repeat `cards::tien_len::SEATS` and
-  `Rules::default().bits()` (the same test holds them to what the goldens'
-  tables send). It goes away in step 1.5a-ii-b, when the client reads
-  through `proto::TienLenView` and a client test compares the constants.
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls

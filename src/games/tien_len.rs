@@ -1659,7 +1659,7 @@ impl TienLen {
     /// the player's.
     fn seat_label(&self, local: u8) -> String {
         match &self.online {
-            Some(o) if local > 0 || o.view.as_ref().is_some_and(|v| v.you.is_none()) => o.label_of(local),
+            Some(o) if local > 0 || o.view.as_ref().is_some_and(|v| v.table.you.is_none()) => o.label_of(local),
             _ if local == 0 => tr(S::You).to_string(),
             _ => NAMES[local as usize].to_string(),
         }

@@ -76,7 +76,7 @@
     }
   }
 
-  // The rule of `clean_nickname` in src/common.rs: NFC, ASCII letters and
+  // The rule of `clean_nickname` in crates/proto: NFC, ASCII letters and
   // digits, NAME_LETTERS, space, dot, dash, underscore; spaces squeezed;
   // at most MAX_CHARS characters (code points, not bytes).
   function clean(raw) {
