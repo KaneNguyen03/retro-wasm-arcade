@@ -268,7 +268,8 @@ function imports(text) {
       const eq = t.slice(k + 1, k + 5).findIndex((x) => x.type === "punct" && x.value === "=");
       if (eq >= 0) continue;
       const src = fromClause(k);
-      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "import" });
+      const star = [next, t[k + 2]].some((x) => x && x.type === "punct" && x.value === "*");
+      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "import", star });
       else found.push({ spec: null, line: tok.line, kind: "import", raw: "an import this check cannot read" });
     } else if (tok.value === "export") {
       let j = k + 1;
@@ -279,7 +280,7 @@ function imports(text) {
       }
       if (!t[j] || t[j].type !== "punct" || (t[j].value !== "*" && t[j].value !== "{")) continue;
       const src = fromClause(k);
-      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "export" });
+      if (src && !src.computed) found.push({ spec: src.value, typeOnly, line: src.line, kind: "export", star: t[j].value === "*" });
       else if (t[j].value === "*") found.push({ spec: null, line: tok.line, kind: "export", raw: "export * without a readable source" });
     }
   }
@@ -393,6 +394,9 @@ function checkServer(root) {
       if (r.missing) {
         errors.push(`${at}: does not resolve to a file in server/src`);
         continue;
+      }
+      if (r.rel === WASM_IMPORTER && (imp.star || imp.kind === "import()" || imp.kind === "require")) {
+        errors.push(`${at}: reach ${WASM_IMPORTER} through named imports only, so the test seam useModule stays visible to this check`);
       }
       if (r.wasm && rel !== WASM_IMPORTER) {
         errors.push(`${at}: only ${SERVER}/${WASM_IMPORTER} loads the wasm`);
