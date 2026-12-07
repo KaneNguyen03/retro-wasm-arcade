@@ -591,7 +591,7 @@ fn draw_tile(p: Vec2, symbol: u8, look: Look, t: f32) {
 fn draw_beam(pts: &[Vec2], k: f32, c: Color, t: f32) {
     let total: f32 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
     let reach = total * (k / 0.4).min(1.0);
-    let fade = 1.0 - ((k - 0.4) / 0.6).clamp(0.0, 1.0).powi(2);
+    let fade = 1.0 - clampf((k - 0.4) / 0.6, 0.0, 1.0).powi(2);
     let mut done = 0.0;
     let mut head = pts[0];
     for w in pts.windows(2) {
@@ -893,7 +893,7 @@ impl ArcadeGame for LinkTiles {
         self.fx.draw_popups(26.0);
 
         // Time: a ribbon along the top edge that burns down from the right.
-        let frac = (self.time_left / TIME_LIMIT).clamp(0.0, 1.0);
+        let frac = clampf(self.time_left / TIME_LIMIT, 0.0, 1.0);
         let low = frac < 0.2;
         let bar = if low { pal::RED } else { pal::MAGENTA };
         let track = Rect::new(14.0, 12.0, field.x - 28.0, 10.0);

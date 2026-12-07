@@ -973,7 +973,7 @@ impl ArcadeGame for TankSiege {
         draw_bulkhead(mid + TILE, 0.0);
         draw_core(vec2(TILE * 0.5, TILE * 3.5), t);
 
-        let recoil = (1.0 - (tau - FIRE) * 6.0).clamp(0.0, 1.0) * (tau >= FIRE) as u8 as f32;
+        let recoil = clampf(1.0 - (tau - FIRE) * 6.0, 0.0, 1.0) * (tau >= FIRE) as u8 as f32;
         draw_tank(tank, Vec2::X, t * 20.0, recoil, false, t);
         if tau >= FIRE && tau < hit {
             draw_bullet(tank + vec2(20.0 + (tau - FIRE) * BULLET_SPEED, 0.0), Vec2::X, true);

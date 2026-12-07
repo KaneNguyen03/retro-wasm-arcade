@@ -126,7 +126,7 @@ fn place_name(place: u8) -> &'static str {
 }
 
 fn mix_f(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t.clamp(0.0, 1.0)
+    a + (b - a) * clampf(t, 0.0, 1.0)
 }
 
 // --- Text --------------------------------------------------------------------
@@ -1705,7 +1705,7 @@ impl TienLen {
     }
 
     fn sheet_k(&self, age: f32) -> f32 {
-        ease_out((self.sheet_age(age) / 0.5).clamp(0.0, 1.0))
+        ease_out(clampf(self.sheet_age(age) / 0.5, 0.0, 1.0))
     }
 
     /// The end of the hand, offline: every hand face up (drawn at the
@@ -1852,7 +1852,7 @@ impl ArcadeGame for TienLen {
         table_ui::robot(vec2(w - 36.0, 50.0), 15.0, 1, t);
         table_ui::robot(vec2(w / 2.0 - 80.0, 24.0), 13.0, 2, t);
         // The bot's pair lands first and dims when beaten.
-        let land = ease_out(((tau - 0.3) / 0.35).clamp(0.0, 1.0));
+        let land = ease_out(clampf((tau - 0.3) / 0.35, 0.0, 1.0));
         for (i, c) in ["9d", "9s"].into_iter().enumerate() {
             let from = vec2(w - 40.0, 40.0);
             let to = pile + vec2(-14.0 + i as f32 * 28.0, -10.0);
@@ -1860,8 +1860,8 @@ impl ArcadeGame for TienLen {
             deck::face(from.lerp(to, land), cw * (0.6 + 0.4 * land), card(c), look, t);
         }
         // The player picks the jacks and plays them.
-        let pick = ((tau - 1.0) / 0.3).clamp(0.0, 1.0);
-        let fly = ease_out(((tau - 1.9) / 0.35).clamp(0.0, 1.0));
+        let pick = clampf((tau - 1.0) / 0.3, 0.0, 1.0);
+        let fly = ease_out(clampf((tau - 1.9) / 0.35, 0.0, 1.0));
         let fan_c = vec2(w / 2.0, 168.0);
         for (i, c) in ["5d", "Js", "Jh", "Qc", "2h"].into_iter().enumerate() {
             let k = i as f32 - 2.0;

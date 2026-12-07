@@ -5,7 +5,7 @@
 //! They write straight into macroquad's batch from stack arrays, so drawing
 //! allocates nothing, and they support per-vertex colour for soft glows.
 
-use crate::common::view_scale;
+use crate::common::{clampf, view_scale};
 use macroquad::prelude::*;
 use std::cell::Cell;
 use std::f32::consts::TAU;
@@ -116,7 +116,7 @@ pub const fn hex(v: u32) -> Color {
 }
 
 pub fn mix(a: Color, b: Color, t: f32) -> Color {
-    let t = t.clamp(0.0, 1.0);
+    let t = clampf(t, 0.0, 1.0);
     Color::new(
         a.r + (b.r - a.r) * t,
         a.g + (b.g - a.g) * t,
@@ -148,18 +148,18 @@ pub fn hash2(a: u32, b: u32) -> f32 {
 
 /// Fast start, gentle stop.
 pub fn ease_out(t: f32) -> f32 {
-    let u = 1.0 - t.clamp(0.0, 1.0);
+    let u = 1.0 - clampf(t, 0.0, 1.0);
     1.0 - u * u * u
 }
 
 /// Overshoots a little past 1 before settling.
 pub fn ease_back(t: f32) -> f32 {
-    let u = t.clamp(0.0, 1.0) - 1.0;
+    let u = clampf(t, 0.0, 1.0) - 1.0;
     1.0 + u * u * (2.7 * u + 1.7)
 }
 
 pub fn smooth(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
+    let t = clampf(t, 0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 

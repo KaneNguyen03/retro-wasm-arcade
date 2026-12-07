@@ -36,7 +36,7 @@ pub fn panel(r: Rect, edge: Color, k: f32) {
 /// A seat's turn timer: a bar `width` wide centred on `center` that empties
 /// as `k` goes from 1 to 0, red in its last quarter.
 pub fn turn_bar(center: Vec2, width: f32, k: f32, color: Color) {
-    let k = k.clamp(0.0, 1.0);
+    let k = clampf(k, 0.0, 1.0);
     let r = Rect::new(center.x - width / 2.0, center.y - 3.0, width, 6.0);
     art::rrect(Rect::new(r.x - 1.5, r.y - 1.5, r.w + 3.0, r.h + 3.0), 4.5, alpha(INK, 0.8));
     art::rrect(Rect::new(r.x, r.y, (r.w * k).max(r.h), r.h), 3.0, if k < 0.25 { pal::RED } else { color });

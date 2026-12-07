@@ -46,7 +46,7 @@ impl Pad {
     /// Returns the pad and the play area left over once the pad has its room.
     /// Sizes are in CSS pixels, a little larger on tablets.
     pub fn place(w: f32, h: f32, portrait: bool, area: Rect, inset: Insets) -> (Pad, Rect) {
-        let k = (w.min(h) / 390.0).clamp(1.0, 1.6);
+        let k = clampf(w.min(h) / 390.0, 1.0, 1.6);
         if portrait {
             let strip = 150.0 * k;
             let y = h - inset.bottom - 76.0 * k;
@@ -157,7 +157,7 @@ impl Layout {
         let portrait = h > w;
         let b = ui::MIN_TARGET;
         if !portrait && h < SHORT {
-            let k = (w.min(h) / 390.0).clamp(1.0, 1.6);
+            let k = clampf(w.min(h) / 390.0, 1.0, 1.6);
             let col_w = COLUMN * k;
             let top = inset.top;
             let tall = h - inset.top - inset.bottom;
@@ -396,7 +396,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
     let (lx, room, vs, vy) = if inline {
         (lx + room * 0.5, room * 0.5, 18.0, c.center().y + 7.0)
     } else {
-        let vs = (c.bottom() - label_y - if column { 8.0 } else { 18.0 }).clamp(18.0, if column { 30.0 } else { 38.0 });
+        let vs = clampf(c.bottom() - label_y - if column { 8.0 } else { 18.0 }, 18.0, if column { 30.0 } else { 38.0 });
         (lx, room, vs, label_y + 6.0 + vs * 0.9)
     };
     match *stat {
