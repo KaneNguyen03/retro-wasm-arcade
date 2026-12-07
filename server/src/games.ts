@@ -6,6 +6,8 @@
 // are set at about twice the fastest play we could construct, so that a good
 // player is never refused. docs/backend.md explains each number.
 
+import { core, guarded } from "./core";
+
 export interface GameRules {
   /** Highest score a run can reach. */
   maxScore: number;
@@ -51,7 +53,13 @@ export const GAMES: Record<string, GameRules> = {
   tien_len: { maxScore: 3_000, perSecond: 60, burst: 1_000, minSeconds: 2, minWinSeconds: 15 },
 };
 
-export { BEST_BONUS, WIN_BONUS, pointsFor } from "./gen/proto";
+export { BEST_BONUS, WIN_BONUS } from "./gen/proto";
+
+/** The points of a finished run (`proto::points_for`, in the server's wasm); `score` a whole number from 0 to 2^32 − 1. */
+export function pointsFor(score: number, won: boolean, newBest: boolean): number {
+  if (!Number.isInteger(score) || score < 0 || score >= 2 ** 32) throw new RangeError(`not a score from 0 to 2^32 - 1: ${score}`);
+  return guarded(() => core().run_points(score, won ? 1 : 0, newBest ? 1 : 0));
+}
 
 /** Why a result is refused, or null when it is possible. */
 export function judge(rules: GameRules, score: number, won: boolean, seconds: number): string | null {

@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 cards = { path = "../cards" }
+proto = { path = "../proto" }
 
 [lints.clippy]
 missing_safety_doc = "allow"

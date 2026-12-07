@@ -7,8 +7,8 @@ pub const VN_OFFSET_MS: i64 = 25_200_000;
 
 /// The day number since 1 January 1970 on the Vietnam clock of a time in ms
 /// since 1970 UTC. Rounded down, so a time before 1970 counts back from day
-/// 0. Defined for whole numbers of ms with |ms| < 2^43, where the generated
-/// TypeScript `dayOf` computes the same number in doubles.
+/// 0. Defined for whole numbers of ms with |ms| < 2^43, the only times the
+/// server passes (`server/src/time.ts`).
 pub fn day_of(ms: i64) -> i64 {
     (ms + VN_OFFSET_MS).div_euclid(DAY_MS)
 }
