@@ -326,4 +326,4 @@ async function mash(d, step) {
   }
 }
 
-module.exports = { Driver, mash, OPEN_FRAMES };
+module.exports = { Driver, mash, OPEN_FRAMES, MS_BASE, MS_PER_FRAME };
