@@ -5,7 +5,7 @@ import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { call, HOUR } from "./helpers";
 import { cleanUp, tableAddress } from "../src/index";
-import { CLOCK } from "../src/tables/config";
+import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
 import { Hand } from "../src/tables/rules";
 import { dayOf } from "../src/time";
 import { internals, patch, seeds, snapshot, timers, vars, writes } from "./seams";
@@ -575,10 +575,10 @@ describe("storage writes and message limits (M1)", () => {
     expect(a.inbox.filter((m) => m.t === "refused").length).toBe(8);
   });
 
-  it("a socket sending more than 12 messages in 10 seconds is closed", async () => {
+  it("a socket sending more than 36 messages in 10 seconds is closed", async () => {
     const p = await Player.make();
     await p.join("/v1/tables/rooms", { room: "beginner" });
-    for (let i = 0; i < 13; i++) p.ws!.send(JSON.stringify({ t: "ping" }));
+    for (let i = 0; i <= SOCKET_LIMITS.hardPer10s; i++) p.ws!.send(JSON.stringify({ t: "ping" }));
     await settle(60);
     expect(p.closedWith).toBe(4008);
   });

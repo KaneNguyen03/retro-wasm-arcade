@@ -6,7 +6,7 @@ import { dayOf, utcDayOf } from "../src/time";
 import { alarmOf, drop, meterOf, storedOf, tableWrites } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
 import { internals, snapshot } from "./seams";
-import { advance, joinedTables, NOW, plainDeals, Player, playOut, settle, until, withoutCounts } from "./tables-helpers";
+import { advance, joinedTables, Msg, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stateWhere, until, withoutCounts } from "./tables-helpers";
 
 const never = () => new Promise<never>(() => {});
 
@@ -469,4 +469,92 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     res.webSocket!.accept();
     res.webSocket!.close(1000, "bye");
   });
+
+  it("a move whose event times out is rolled back and gives back nothing toward the socket's message limit", async () => {
+    const a = await headsUpMover();
+    await skew(a.table, 10_000);
+    const ply = (await storedOf(a.table)).hand.moves.length;
+    await timeOutNext(a.table, "tick");
+    a.send(lowest(await a.latest()));
+    await gaveUp(a.table);
+    expect(await snapshot(a.table, (v) => v.traffic(a.id))).toMatchObject({ n: 1, moves: 0 });
+    expect((await storedOf(a.table)).hand.moves.length).toBe(ply);
+  });
+
+  it("a move that times out as it takes a second window past 12 is answered with the table's state before the socket closes", async () => {
+    const a = await headsUpMover();
+    await burst(a, { t: "ping" }, 13);
+    await skew(a.table, 10_000);
+    await burst(a, { t: "ping" }, 12);
+    await timeOutNext(a.table, "tick");
+    const s = await a.latest();
+    const from = a.inbox.length;
+    a.send(lowest(s));
+    await until(() => a.closedWith !== null, "the close");
+    expect(a.closedWith).toBe(4008);
+    expect(a.inbox.slice(from).map((m) => m.t)).toContain("state");
+  });
+
+  it("a window taken past 12 by a frame whose event fails is still remembered", async () => {
+    const a = await headsUpMover();
+    await skew(a.table, 10_000);
+    await burst(a, { t: "ping" }, 12);
+    const raw = JSON.stringify(lowest(await a.latest()));
+    const failed = await internals(a.table, (t: any) => {
+      t.tick = () => {
+        delete t.tick;
+        return Promise.reject(new Error("test"));
+      };
+      return t.webSocketMessage(t.ctx.getWebSockets(a.id)[0], raw).then(
+        () => null,
+        (e: Error) => e.message,
+      );
+    });
+    expect(failed).toBe("test");
+    await skew(a.table, 10_000);
+    await burst(a, { t: "ping" }, 13);
+    await until(() => a.closedWith !== null, "the close");
+    expect(a.closedWith).toBe(4008);
+  });
+
+  it("a leave whose event times out past 12 can be sent again in the same window", async () => {
+    const [, guest] = await privateRoom(1);
+    await burst(guest, { t: "ping" }, 12);
+    await timeOutNext(guest.table, "leave");
+    guest.send({ t: "leave" });
+    await gaveUp(guest.table);
+    const from = guest.inbox.length;
+    guest.send({ t: "leave" });
+    await until(() => guest.closedWith !== null, "the leave");
+    expect(guest.closedWith).toBe(1000);
+    expect(guest.inbox.slice(from).filter((m) => m.reason === "too_fast")).toEqual([]);
+  });
 });
+
+async function headsUpMover(): Promise<Player> {
+  const [host, guest] = await privateRoom(1);
+  for (const seat of [2, 3]) host.send({ t: "seat", seat, bot: -1 });
+  await settle();
+  host.send({ t: "start" });
+  const s = await stateWhere(host, (x) => x.phase === "playing");
+  return s.hand.turn === s.you ? host : guest;
+}
+
+const lowest = (s: Msg) => ({ t: "play", cards: Number(BigInt(s.hand.mine) & -BigInt(s.hand.mine)), ply: s.hand.ply });
+
+function timeOutNext(table: string, method: "tick" | "leave"): Promise<void> {
+  return internals(table, (t: any) => {
+    t[method] = () => {
+      delete t[method];
+      return Promise.reject(new TimedOut("test"));
+    };
+  });
+}
+
+const gaveUp = (table: string) => until(async () => (await internals(table, (t: any) => t.recovered)) === false, "the event giving up");
+
+async function burst(p: Player, msg: unknown, n: number): Promise<void> {
+  const from = p.inbox.length;
+  for (let i = 0; i < n; i++) p.send(msg);
+  await until(() => p.inbox.length - from >= n, `${n} answers`);
+}
