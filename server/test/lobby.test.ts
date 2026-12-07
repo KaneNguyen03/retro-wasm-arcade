@@ -1,9 +1,9 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { CLOCK, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, STALE_MS } from "../src/tables/config";
-import { alarmOf, evict, inLobby } from "./connection-helpers";
+import { alarmOf, evict, inLobby, meterOf } from "./connection-helpers";
 import { HOUR, MINUTE } from "./helpers";
-import { clock, drained, ioTimeout, patch, snapshot, vars, writes } from "./seams";
+import { clock, drained, ioTimeout, patch, snapshot, vars } from "./seams";
 import { advance, deal, plainDeals, Player, playOut, skew, until } from "./tables-helpers";
 
 let lobbies = 0;
@@ -141,6 +141,13 @@ async function alarmAt(table: string): Promise<number | null> {
   return at === null ? null : at + (await clock(table, (c) => c.skew));
 }
 
+async function writesDuring(table: string, f: () => Promise<void>): Promise<number> {
+  const before = (await meterOf(table)).written;
+  await f();
+  await drained(table);
+  return (await meterOf(table)).written - before;
+}
+
 async function alarmsUntil(table: string, end: number): Promise<void> {
   for (let i = 0; i < 100; i++) {
     const at = await alarmAt(table);
@@ -207,7 +214,7 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     await alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS - MINUTE);
     await evict(host.table);
     const sent = await reportsOf(host.table);
-    const written = await writes(host.table, () => alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS));
+    const written = await writesDuring(host.table, () => alarmsUntil(host.table, t0 + LOBBY_REFRESH_MS));
     expect(sent).toEqual([expect.objectContaining({ accounts: [host.id], closed: false })]);
     expect(written).toBe(2);
     expect(await snapshot(host.table, async (v) => (await v.stored()).state.alarmAt)).toBe(await alarmOf(host.table));
@@ -251,7 +258,7 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
       }),
     }));
     const end = (await now(host.table)) + LOBBY_REFRESH_MS + MINUTE;
-    const written = await writes(host.table, () => alarmsUntil(host.table, end));
+    const written = await writesDuring(host.table, () => alarmsUntil(host.table, end));
     expect(await snapshot(host.table, (v) => [v.state?.phase, v.state?.closeTries])).toEqual(["waiting", 1]);
     expect(written).toBe(3);
     expect(sent).toHaveLength(1);
