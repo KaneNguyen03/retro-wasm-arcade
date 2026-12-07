@@ -136,9 +136,10 @@ pub struct SheetLay {
 }
 
 pub fn sheet_lay(size: Vec2, portrait: bool) -> SheetLay {
-    let (w, h, cols) = if portrait { (size.x, 66.0, [4, 5, 2]) } else { (680.0f32.min(size.x), 72.0, [8, 5, 4]) };
-    let groups = [crate::tables::REACTIONS, fun::STICKERS - fun::PHRASES.len(), fun::PHRASES.len()];
+    let (w, h, cols) = if portrait { (size.x, 66.0, [4, 2, 5, 2]) } else { ((size.x - 32.0).min(908.0), 72.0, [4, 4, 10, 4]) };
     let x = (size.x - w) / 2.0;
+    let faces = fun::REACT_FACES.len();
+    let groups = [faces, crate::tables::REACTIONS - faces, fun::STICKERS - fun::PHRASES.len(), fun::PHRASES.len()];
     let (mut tiles, mut y) = (Vec::new(), h + 20.0);
     for (&n, &c) in groups.iter().zip(&cols) {
         let tw = (w - 32.0 - (c - 1) as f32 * 8.0) / c as f32;
@@ -667,7 +668,7 @@ impl Chat {
         }
         let (react_ready, ready) = (self.react_cooldown <= 0.0 && self.you.is_some(), self.fun_ready());
         let phrase = |r: Rect, text: &str, on: bool| {
-            kit::label(text, r.center().x, r.center().y + 0.36 * ty::BODY * k, ty::BODY * k, r.w - 12.0 * k, kit::FLOOR * k, if on { p.text_hi } else { p.text_off }, 0.5);
+            kit::label(text, r.center().x, r.center().y + 0.36 * ty::BODY * k, ty::BODY * k, r.w - 8.0 * k, kit::FLOOR * k, if on { p.text_hi } else { p.text_off }, 0.5);
         };
         for (i, r) in s.reacts.into_iter().chain(s.cells).enumerate() {
             let on = if i < s.reacts.len() { react_ready } else { ready };
@@ -1481,6 +1482,15 @@ mod tests {
                     assert!(all[i + 1..].iter().all(|o| !o.overlaps(r)), "{what} overlaps another");
                 }
                 assert!(s.panel.x >= 0.0 && s.panel.y >= 0.0 && s.panel.right() <= size.x && (s.panel.bottom() - size.y).abs() < 0.01, "{w}x{h}: {:?}", s.panel);
+                for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+                    crate::i18n::set_lang(lang);
+                    let phrases = (0..crate::tables::REACTIONS).filter_map(|i| fun::reaction_text(i as u8).map(|t| (s.reacts[i], t)));
+                    for (r, text) in phrases.chain(fun::PHRASES.iter().zip(&s.cells[fun::STICKERS - fun::PHRASES.len()..]).map(|(p, r)| (*r, tr(*p)))) {
+                        let need = text.chars().count() as f32 * 0.55 * kit::FLOOR;
+                        assert!(need <= r.w * k - 8.0, "{w}x{h}: \"{text}\" needs {need} dp in a {} dp tile", r.w * k);
+                    }
+                }
+                crate::i18n::set_lang(crate::i18n::Lang::En);
             }
         }
     }
