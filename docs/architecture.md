@@ -38,7 +38,7 @@ every Jenkins build.
 | Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel). |
 | Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
 | Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow), the card rooms' button (fires on release, sinks while held), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
-| Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView`). |
+| Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView` or `proto::PokerView`). |
 | Shared | `common.rs`, `art.rs`, `theme.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the card rooms' design tokens (colours, type sizes, motion times; constants only); the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese; device facts (language, insets, reduced motion, local clock); test hooks. |
 
 What each group uses today (from the `crate::` paths in the code):
@@ -335,16 +335,6 @@ Structure:
   through `proto::Fields` (its last). The server's replies use no key with
   `.`, `=` or a line break, so no flattened key repeats and they read alike.
   It goes away in step 1.6b, when `Reply` reads through `proto::Fields`.
-- **Two readers of a Poker table's state.** The client still reads it in
-  `src/games/poker.rs` (`receive`). `proto::PokerView` reads it alike:
-  `crates/proto/tests/poker_view.rs` holds it equal to a copy of that parse
-  as of 338ed09, on every frame the goldens send down and on a one-key
-  mutation grid, but for four readings of frames the server never sends,
-  which that test lists and pins (a phase it does not know, a seat kind it
-  does not know, a gap in the seats, a start time that is not a whole ms
-  below 2^24). Until
-  step 1.5b-ii a change to Poker's parse must also be made in proto and in
-  that copy.
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls

@@ -16,7 +16,7 @@ use cards::{
     Card, CardSet, Game,
 };
 use macroquad::prelude::*;
-use proto::{ClientMsg, Fields};
+use proto::{ClientMsg, Fields, Phase, PokerView, SeatKind};
 use std::fmt::Write;
 
 const TEAL: Color = crate::theme::ACCENT;
@@ -79,7 +79,7 @@ struct Button {
 }
 struct Net {
     conn: Box<dyn Conn>,
-    phase: String,
+    phase: Option<Phase>,
     you: Option<u8>,
     /// The seat this player waits for (joined during a hand).
     waiting: Option<u8>,
@@ -114,7 +114,7 @@ impl Net {
     }
     /// The host's seat setup is shown: a private room, before a hand.
     fn setup(&self) -> bool {
-        self.host && !self.code.is_empty() && self.phase == "waiting"
+        self.host && !self.code.is_empty() && self.phase == Some(Phase::Waiting)
     }
     fn level(&self, seat: usize) -> i64 {
         self.host_setup.value(SetupKey::Seat(seat as u8), self.levels.get(seat).map_or(-2, |&l| l.into()))
@@ -125,7 +125,7 @@ impl Net {
     fn new() -> Self {
         Self {
             conn: Box::new(JsConn),
-            phase: String::new(),
+            phase: None,
             you: None,
             waiting: None,
             host: false,
@@ -735,36 +735,38 @@ impl Poker {
             if f.str("t") != Some("state") {
                 continue;
             }
-            if f.str("game") != Some("poker") {
+            let Some(view) = PokerView::from_fields(&f) else {
                 n.status = tr(S::TlErrOther).into();
                 n.conn.leave();
                 continue;
-            }
-            n.phase = f.str("phase").unwrap_or("").into();
-            n.you = f.int("you").filter(|i| (0..6).contains(i)).map(|i| i as u8);
-            n.waiting = f.int("waiting").filter(|i| (0..6).contains(i)).map(|i| i as u8);
-            n.host = f.flag("host");
-            n.code = f.str("code").unwrap_or("").into();
-            n.names = (0..6)
-                .filter_map(|i| {
-                    let kind = f.str(&format!("seats.{i}.kind"))?;
-                    let name = clean_nickname(f.str(&format!("seats.{i}.name")).unwrap_or(""));
-                    Some(match kind {
-                        "empty" => tr(S::TlEmptySeat).to_string(),
-                        _ if name.is_empty() => format!("{} {}", tr(S::TlGuest), i + 1),
-                        _ => name,
-                    })
+            };
+            let t = &view.table;
+            n.phase = Some(t.phase);
+            n.you = t.you;
+            n.waiting = t.waiting;
+            n.host = t.host;
+            n.code = t.code.clone().unwrap_or_default();
+            n.names = t
+                .seats
+                .iter()
+                .enumerate()
+                .map(|(i, s)| match s.kind {
+                    SeatKind::Empty => tr(S::TlEmptySeat).to_string(),
+                    _ if s.name.is_empty() => format!("{} {}", tr(S::TlGuest), i + 1),
+                    _ => s.name.clone(),
                 })
                 .collect();
-            n.levels = (0..n.names.len())
-                .map(|i| match f.str(&format!("seats.{i}.kind")) {
-                    Some("bot") => f.int(&format!("seats.{i}.level")).unwrap_or(0).clamp(0, 1) as i8,
-                    Some("human") => -1,
-                    _ => -2,
+            n.levels = t
+                .seats
+                .iter()
+                .map(|s| match s.kind {
+                    SeatKind::Bot => s.level.min(1) as i8,
+                    SeatKind::Human => -1,
+                    SeatKind::Empty => -2,
                 })
                 .collect();
-            n.chips = f.int("chips").unwrap_or(0).clamp(0, proto::POKER_MAX_CHIPS as i64) as u32;
-            n.blind = f.int("blind").filter(|&b| b > 0).unwrap_or(20).min(proto::POKER_MAX_CHIPS as i64) as u32;
+            n.chips = view.chips;
+            n.blind = view.blind;
             if n.setup() {
                 let practice = chips_value((n.chips, n.blind));
                 n.host_setup.shown(|k| match k {
@@ -775,56 +777,39 @@ impl Poker {
             } else {
                 n.host_setup.clear();
             }
-            n.marks = (0..n.names.len()).map(|i| (f.flag(&format!("seats.{i}.host")), f.flag(&format!("seats.{i}.ready")))).collect();
-            n.starts_in = f.num("startsIn").unwrap_or(0.0) as f32 / 1000.0;
-            let left = f.num("hand.turnLeft").unwrap_or(0.0) as f32 / 1000.0;
-            let total = f.num("hand.turnTotal").unwrap_or(0.0) as f32 / 1000.0;
+            n.marks = t.seats.iter().map(|s| (s.host, s.ready)).collect();
+            n.starts_in = t.starts_in.unwrap_or(0.0);
+            let (left, total) = (view.turn_left, view.turn_total);
             if total > 0.0 {
                 n.turn_total = total;
             } else if left > n.turn_left + 0.5 {
                 n.turn_total = left;
             }
             n.turn_left = left;
-            n.n = f.int("hand.n").unwrap_or(0).max(0) as u32;
-            n.ply = f.int("hand.ply").unwrap_or(0).max(0) as u32;
+            n.n = view.n;
+            n.ply = view.ply;
             n.status.clear();
             self.screen = Screen::Table;
-            if f.int("hand.n").is_some() {
-                let count = n.names.len().clamp(2, 6);
-                let numbers = |key: &str| {
-                    (0..count)
-                        .map(|i| {
-                            f.int(&format!("hand.{key}.{i}"))
-                                .unwrap_or(0)
-                                .clamp(0, proto::POKER_MAX_CHIPS as i64) as u32
-                        })
-                        .collect()
-                };
-                let num =
-                    |key: &str| f.int(&format!("hand.{key}")).unwrap_or(0).clamp(0, proto::POKER_MAX_CHIPS as i64) as u32;
+            if let Some(h) = view.hand {
                 let v = SeatView {
-                    mine: CardSet(f.mask("hand.mine")),
-                    board: CardSet(f.mask("hand.board")),
-                    shown: (0..count)
-                        .map(|i| CardSet(f.mask(&format!("hand.shown.{i}"))))
-                        .collect(),
-                    stacks: numbers("stacks"),
-                    bets: numbers("bets"),
-                    contributed: numbers("contributed"),
-                    folded: (0..count)
-                        .map(|i| f.flag(&format!("hand.folded.{i}")))
-                        .collect(),
-                    turn: f.int("hand.turn").unwrap_or(-1).clamp(0, 255) as u8,
-                    button: num("button").min(5) as u8,
-                    street: num("street").min(3) as u8,
-                    pot: num("pot"),
-                    to_call: num("toCall"),
-                    min_raise: num("minRaise"),
-                    max_raise: num("maxRaise"),
-                    can_raise: f.flag("hand.canRaise"),
-                    over: n.phase == "results",
+                    mine: CardSet(h.mine),
+                    board: CardSet(h.board),
+                    shown: h.shown.into_iter().map(CardSet).collect(),
+                    stacks: h.stacks,
+                    bets: h.bets,
+                    contributed: h.contributed,
+                    folded: h.folded,
+                    turn: h.turn,
+                    button: h.button,
+                    street: h.street,
+                    pot: h.pot,
+                    to_call: h.to_call,
+                    min_raise: h.min_raise,
+                    max_raise: h.max_raise,
+                    can_raise: h.can_raise,
+                    over: n.phase == Some(Phase::Results),
                 };
-                let mine = n.you.is_some_and(|y| y == v.turn) && n.phase == "playing";
+                let mine = n.you.is_some_and(|y| y == v.turn) && n.phase == Some(Phase::Playing);
                 if mine && self.my_turn != Some((n.n, n.ply)) {
                     self.my_turn = Some((n.n, n.ply));
                     self.raise = v.min_raise.min(v.max_raise);
@@ -951,12 +936,12 @@ impl Poker {
                 add(Action::ChipsLess, Rect::new(row.x, row.y, 60.0, 60.0), "-".into(), now > first);
                 add(Action::ChipsMore, Rect::new(row.right() - 60.0, row.y, 60.0, 60.0), "+".into(), now < last);
             }
-            if n.phase != "playing" {
+            if n.phase != Some(Phase::Playing) {
                 let seatless = n.you.is_none() && n.waiting.is_none();
                 let (a, s) = if seatless {
                     // The seat was given up (idle hands): sit down again (Poker bug 3).
                     (Action::Again, S::TlSitDown)
-                } else if n.phase == "results" {
+                } else if n.phase == Some(Phase::Results) {
                     (Action::Again, S::TlAgain)
                 } else {
                     (Action::Start, S::TlStart)
@@ -970,14 +955,14 @@ impl Poker {
                 let asked = a == Action::Again && n.again_for == Some(n.n);
                 let saving = a == Action::Start && n.host_setup.starting();
                 let label = if asked { tr(S::PkWaitOthers) } else if saving { tr(S::Saving) } else { tr(s) };
-                let r = if n.phase == "results" && n.host && !n.code.is_empty() && !seatless {
+                let r = if n.phase == Some(Phase::Results) && n.host && !n.code.is_empty() && !seatless {
                     let w = r.w * 0.36;
                     add(Action::Setup, Rect::new(r.x, r.y, w, r.h), tr(S::TlSetup).into(), n.host_setup.can_reopen() && !n.conn.status().down());
                     Rect::new(r.x + w + 8.0, r.y, r.w - w - 8.0, r.h)
                 } else {
                     r
                 };
-                add(a, r, label.into(), seatless || (n.phase == "results" && !asked) || (a == Action::Start && n.host && !saving && (n.code.is_empty() || n.players() >= 2)));
+                add(a, r, label.into(), seatless || (n.phase == Some(Phase::Results) && !asked) || (a == Action::Start && n.host && !saving && (n.code.is_empty() || n.players() >= 2)));
                 return out;
             }
         }
@@ -1069,7 +1054,7 @@ impl Poker {
             }
             Action::Leave
                 if self.leave_armed <= 0.0
-                    && self.net.as_ref().is_some_and(|n| n.phase == "playing" && n.you.is_some()) =>
+                    && self.net.as_ref().is_some_and(|n| n.phase == Some(Phase::Playing) && n.you.is_some()) =>
             {
                 // Leaving during a hand folds the seat: ask once more.
                 self.leave_armed = LEAVE_CONFIRM;
@@ -1101,7 +1086,7 @@ impl Poker {
                 }
             }
             Action::Setup => {
-                if let Some(n) = self.net.as_mut().filter(|n| n.host && !n.code.is_empty() && n.phase == "results") {
+                if let Some(n) = self.net.as_mut().filter(|n| n.host && !n.code.is_empty() && n.phase == Some(Phase::Results)) {
                     n.host_setup.reopen(n.conn.as_mut());
                 }
             }
@@ -1838,7 +1823,19 @@ impl ArcadeGame for Poker {
             let _ = write!(
                 out,
                 ",\"online\":true,\"tablePhase\":\"{}\",\"ply\":{},\"hand\":{},\"you\":{},\"levels\":{:?},\"chips\":{},\"blind\":{}",
-                n.phase, n.ply, n.n, n.you.map_or(-1, i32::from), n.levels, n.chips, n.blind
+                match n.phase {
+                    Some(Phase::Waiting) => "waiting",
+                    Some(Phase::Playing) => "playing",
+                    Some(Phase::Results) => "results",
+                    Some(Phase::Closed) => "closed",
+                    None => "",
+                },
+                n.ply,
+                n.n,
+                n.you.map_or(-1, i32::from),
+                n.levels,
+                n.chips,
+                n.blind
             );
             if self.screen == Screen::Table {
                 let cx = self.chat_ctx();
@@ -2451,6 +2448,40 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.stacks.2=0\nhand.bets.0=20\nhand.bets
         conn.borrow_mut().inbox.push("t=state\ngame=tien_len\nphase=playing".into());
         g.update(0.0, &Input::default());
         assert!(conn.borrow().left);
+    }
+
+    #[test]
+    fn every_field_of_a_state_lands_where_the_table_reads_it() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        let state = "t=state\ngame=poker\nphase=playing\nyou=1\nwaiting=2\nhost=true\ncode=ABCDEFGH\nstartsIn=4500\nchips=2000\nblind=50\n\
+seats.0.kind=bot\nseats.0.name=VOLT\nseats.0.level=2\nseats.0.ready=true\nseats.1.kind=human\nseats.1.name=Lan\nseats.1.host=true\nseats.2.kind=empty\n\
+hand.n=7\nhand.ply=3\nhand.turn=1\nhand.turnLeft=12000\nhand.turnTotal=15000\nhand.button=2\nhand.street=1\nhand.mine=3\nhand.board=28\n\
+hand.pot=150\nhand.toCall=40\nhand.minRaise=80\nhand.maxRaise=1900\nhand.canRaise=true\nhand.stacks.0=1000\nhand.stacks.1=1100\nhand.stacks.2=1200\n\
+hand.bets.0=10\nhand.bets.1=20\nhand.bets.2=30\nhand.contributed.0=11\nhand.contributed.1=21\nhand.contributed.2=31\nhand.folded.0=true\n\
+hand.shown.0=64\nhand.shown.2=128";
+        conn.borrow_mut().inbox.push(state.into());
+        g.update(0.0, &Input::default());
+        let n = g.net.as_ref().unwrap();
+        assert_eq!((n.phase, n.you, n.waiting, n.host, n.code.as_str()), (Some(Phase::Playing), Some(1), Some(2), true, "ABCDEFGH"));
+        assert_eq!((n.chips, n.blind, n.n, n.ply, n.starts_in, n.turn_left, n.turn_total), (2000, 50, 7, 3, 4.5, 12.0, 15.0));
+        assert_eq!(n.names, vec!["VOLT".to_string(), "Lan".into(), tr(S::TlEmptySeat).to_string()]);
+        assert_eq!((n.levels.clone(), n.marks.clone()), (vec![1, -1, -2], vec![(false, true), (true, false), (false, false)]));
+        let v = g.view.as_ref().unwrap();
+        assert_eq!((v.mine, v.board, v.shown.clone()), (CardSet(3), CardSet(28), vec![CardSet(64), CardSet::EMPTY, CardSet(128)]));
+        assert_eq!((v.stacks.clone(), v.bets.clone(), v.contributed.clone()), (vec![1000, 1100, 1200], vec![10, 20, 30], vec![11, 21, 31]));
+        assert_eq!(v.folded, vec![true, false, false]);
+        assert_eq!((v.turn, v.button, v.street, v.pot, v.to_call, v.min_raise, v.max_raise, v.can_raise, v.over), (1, 2, 1, 150, 40, 80, 1900, true, false));
+        conn.borrow_mut().inbox.push(state.replace("phase=playing", "phase=results"));
+        g.update(0.0, &Input::default());
+        assert_eq!((g.net.as_ref().unwrap().phase, g.view.as_ref().unwrap().over), (Some(Phase::Results), true));
     }
 
     #[test]
