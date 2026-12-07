@@ -67,19 +67,27 @@ fn panel_listens(paused: bool, shown: f32) -> bool {
 }
 
 fn conf() -> macroquad::conf::Conf {
+    // Every field is spelled out: miniquad's `Conf::default()` carries a
+    // 21.5 KB window icon that the web build never reads
+    // (https://docs.rs/miniquad/0.4.11/src/miniquad/conf.rs.html).
     macroquad::conf::Conf {
         miniquad_conf: Conf {
             window_title: "Neon Arcade".to_owned(),
             window_width: 1100,
             window_height: 700,
             high_dpi: true,
-            ..Default::default()
+            fullscreen: false,
+            sample_count: 1,
+            window_resizable: true,
+            icon: None,
+            platform: Default::default(),
         },
+        update_on: Some(Default::default()),
+        default_filter_mode: FilterMode::Linear,
         // The sprites are many small triangles: larger batches keep the
         // number of draw calls per frame low.
         draw_call_vertex_capacity: 12_000,
         draw_call_index_capacity: 18_000,
-        ..Default::default()
     }
 }
 

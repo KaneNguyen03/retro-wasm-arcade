@@ -309,7 +309,7 @@ pub fn human(c: Vec2, r: f32, col: Color, name: &str, t: f32, here: bool) {
     f.rrect(-17.0, -12.0, 34.0, 16.0, 8.0, INK);
     f.rrect_v(-15.0, -10.5, 30.0, 13.0, 6.5, alpha(tint(col, 0.6), 0.9), alpha(col, 0.5));
     f.rect(-11.0, -8.0, 9.0, 2.0, alpha(pal::WHITE, 0.6));
-    let initial: String = name.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
+    let initial = name.chars().next().map(|ch| upper(&name[..ch.len_utf8()])).unwrap_or_default();
     if !initial.is_empty() {
         in_face_of(name, || text_center(&initial, c.x, c.y + r * 0.62, r * 0.55, INK));
     }
