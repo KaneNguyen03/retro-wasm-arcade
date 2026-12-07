@@ -104,6 +104,7 @@ struct Net {
     /// The hand this player asked to play again after (button greyed).
     again_for: Option<u32>,
     host_setup: tables::HostSetup,
+    flying: tables::InFlight,
     status: String,
     chat: crate::chat::Chat,
 }
@@ -143,6 +144,7 @@ impl Net {
             marks: Vec::new(),
             again_for: None,
             host_setup: tables::HostSetup::default(),
+            flying: tables::InFlight::default(),
             status: String::new(),
             chat: crate::chat::Chat::default(),
         }
@@ -718,17 +720,29 @@ impl Poker {
         n.starts_in = (n.starts_in - dt).max(0.0);
         for _ in 0..32 {
             let Some(text) = n.conn.next() else { break };
+            let f = Fields::parse(&text);
+            let refused = f.str("t") == Some("refused");
+            let reason: proto::Refusal = f.str("reason").unwrap_or("").into();
+            if refused {
+                n.flying.refused(reason, f.str("for"));
+                n.host_setup.refused(reason, f.str("for"));
+                if n.host_setup.braked() {
+                    n.chat.hold(n.host_setup.wait(), true);
+                }
+            }
             if n.chat.receive(&text) {
                 continue;
             }
-            let f = Fields::parse(&text);
-            if f.str("t") == Some("refused") {
-                n.sent = None;
-                let reason = f.str("reason").unwrap_or("").into();
-                n.host_setup.refused(reason, f.str("for"));
+            if refused {
+                if reason != proto::Refusal::TooFast {
+                    n.sent = None;
+                }
+                if f.str("for") == Some("again") && reason != proto::Refusal::Already {
+                    n.again_for = None;
+                }
                 // A tap that changes nothing (a second PLAY AGAIN) is not an error (Poker bug 12).
                 if !tables::harmless_refusal(reason) {
-                    n.status = tr(S::TlErrOther).into();
+                    n.status = if f.str("for") == Some("again") { tables::error_text(reason.into()) } else { tr(S::TlErrOther) }.into();
                 }
                 continue;
             }
@@ -821,6 +835,7 @@ impl Poker {
             }
         }
         n.host_setup.tick(dt, n.conn.as_mut());
+        n.flying.tick(dt, n.conn.as_ref());
     }
     /// The raise picker's targets: half the pot, the pot, everything.
     fn preset(&self, a: Action) -> Option<u32> {
@@ -1099,9 +1114,8 @@ impl Poker {
                 if let Some(n) = &mut self.net {
                     if a == Action::Start {
                         n.host_setup.start(n.conn.as_mut());
-                    } else {
+                    } else if n.host_setup.send_once(&mut n.flying, n.conn.as_mut(), ClientMsg::Again) {
                         n.again_for = Some(n.n);
-                        n.conn.send(ClientMsg::Again);
                     }
                 }
             }
@@ -1981,8 +1995,9 @@ impl Poker {
         }
         let cx = (self.screen == Screen::Table).then(|| self.chat_ctx());
         if let (Some(cx), Some(n)) = (cx, self.net.as_mut()) {
-            let Net { chat, conn, .. } = n;
-            if chat.update(dt, input, &cx, &mut |msg| conn.send(msg)) {
+            let Net { chat, conn, flying, host_setup, .. } = n;
+            chat.hold(host_setup.wait(), false);
+            if chat.update(dt, input, &cx, &mut |msg| host_setup.send_once(flying, conn.as_mut(), msg)) {
                 self.taps.cancel();
                 return;
             }
@@ -3217,5 +3232,62 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_double_click_on_start_or_sit_down_sends_once() {
+        let count = |c: &std::rc::Rc<std::cell::RefCell<crate::tables::fake::FakeConn>>, kind: &str| c.borrow().sent.iter().filter(|m| m.starts_with(&format!("{{\"t\":\"{kind}\""))).count();
+        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, -2, -2, -2, -2]));
+        g.click(Action::Start);
+        g.click(Action::Start);
+        assert_eq!(count(&conn, "start"), 1, "{:?}", conn.borrow().sent);
+        let b = g.buttons().into_iter().find(|b| b.action == Action::Start).expect("START");
+        assert!(!b.enabled && b.label == tr(S::Saving), "greyed, saving: {}", b.label);
+        g.update(3.1, &Input::default());
+        g.click(Action::Start);
+        assert_eq!(count(&conn, "start"), 2, "no answer in 3 s: it goes again");
+        let base = "t=state\ngame=poker\nphase=waiting\ncode=ABCDEFGH\nchips=1000\nblind=20\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=bot\nseats.1.name=ECHO\nseats.2.kind=empty\nseats.2.name=\n";
+        let (mut g, conn) = online_host(format!("{base}you=-1\nwaiting=-1\n"));
+        g.click(Action::Again);
+        g.click(Action::Again);
+        assert_eq!(count(&conn, "again"), 1, "SIT DOWN");
+    }
+
+    #[test]
+    fn a_too_fast_shows_no_error_keeps_a_move_on_its_way_and_play_again_can_go_again() {
+        let (mut g, conn) = online_host(host_table("results", 1000, 20, [-1, 0, -2, -2, -2, -2]) + "hand.n=1\n");
+        g.click(Action::Again);
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"again\"}");
+        g.net.as_mut().unwrap().sent = Some((1, 4));
+        conn.borrow_mut().inbox.push("t=refused\nreason=too_fast\nfor=again".into());
+        g.update(1.0 / 30.0, &Input::default());
+        let n = g.net.as_ref().unwrap();
+        assert!(n.status.is_empty(), "no error: {}", n.status);
+        assert_eq!(n.sent, Some((1, 4)), "a move on its way still waits for its answer");
+        let b = g.buttons().into_iter().find(|b| b.action == Action::Again).expect("PLAY AGAIN");
+        assert!(b.enabled && b.label == tr(S::TlAgain), "PLAY AGAIN lights again: {}", b.label);
+    }
+
+    #[test]
+    fn the_too_fast_note_sits_inside_the_field_clear_of_the_buttons() {
+        for portrait in [false, true] {
+            let (mut g, _conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, -2, -2, -2, -2]));
+            g.layout(portrait);
+            g.update(1.0 / 30.0, &Input::default());
+            let cx = g.chat_ctx();
+            let r = crate::chat::note_rect(&cx, 220.0, 32.0);
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= cx.size.x && r.bottom() <= cx.size.y, "{r:?} in {:?}", cx.size);
+            assert!(!r.overlaps(&cx.fun_button) && !r.overlaps(&cx.button), "{r:?}");
+        }
+    }
+
+    #[test]
+    fn a_refused_sit_down_says_why() {
+        let base = "t=state\ngame=poker\nphase=waiting\ncode=ABCDEFGH\nchips=1000\nblind=20\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=bot\nseats.1.name=ECHO\nseats.2.kind=empty\nseats.2.name=\n";
+        let (mut g, conn) = online_host(format!("{base}you=-1\nwaiting=-1\n"));
+        g.click(Action::Again);
+        conn.borrow_mut().inbox.push("t=refused\nreason=table_full\nfor=again".into());
+        g.update(1.0 / 30.0, &Input::default());
+        assert_eq!(g.net.as_ref().unwrap().status, tables::error_text("table_full"));
     }
 }
