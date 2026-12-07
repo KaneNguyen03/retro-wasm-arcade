@@ -17,15 +17,11 @@ pub const ITEMS: [S; THROWABLES] = [S::FunTomato, S::FunEgg, S::FunSlipper, S::F
 pub const REACT_PHRASES: [S; 4] = [S::TlReactNice, S::TlReactHurry, S::TlReactGg, S::TlReactOops];
 /// Seconds a reaction stays at a seat.
 pub const REACT: f32 = 3.0;
-/// Seconds between two of this page's own reactions (REACTION_GAP_MS).
-pub const REACT_GAP: f32 = 2.5;
 
 /// Seconds a sticker stays at a seat, a throw flies, and its hit shows.
 pub const STICK: f32 = 3.0;
 pub const FLIGHT: f32 = 0.7;
 pub const HIT: f32 = 1.4;
-/// Seconds between two of this page's own (FUN_LIMITS.gapMs).
-pub const GAP: f32 = 2.0;
 /// Stickers and throws a minute (FUN_LIMITS.perMinute).
 pub const PER_MINUTE: usize = 15;
 
@@ -50,12 +46,10 @@ pub struct Fun {
     pub throws: Vec<Throw>,
     /// The last throw that landed (target seat, item), for the browser check.
     pub last_hit: Option<(u8, u8)>,
-    pub cooldown: f32,
 }
 
 impl Fun {
     pub fn update(&mut self, dt: f32) {
-        self.cooldown = (self.cooldown - dt).max(0.0);
         for s in &mut self.stickers {
             s.2 += dt;
         }

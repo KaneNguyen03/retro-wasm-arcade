@@ -52,6 +52,7 @@ pub(super) struct Online {
     /// The rules sheet is open (anyone may read it; the host changes it).
     rules_open: bool,
     host_setup: tables::HostSetup,
+    flying: tables::InFlight,
     again_at: Option<f32>,
     asked: Option<tables::Asked>,
     from_picker: bool,
@@ -187,6 +188,7 @@ impl Online {
             age: 0.0,
             rules_open: false,
             host_setup: tables::HostSetup::default(),
+            flying: tables::InFlight::default(),
             again_at: None,
             asked: None,
             from_picker: false,
@@ -453,13 +455,23 @@ impl TienLen {
         loop {
             let Some(o) = self.online.as_mut() else { return };
             let Some(text) = o.conn.next() else { break };
+            let refusal = tables::parse_refusal(&text);
+            let about = refusal.and_then(|_| proto::Fields::parse(&text).str("for").map(str::to_string));
+            if let Some(reason) = refusal {
+                o.flying.refused(reason, about.as_deref());
+            }
             if o.chat.receive(&text) {
                 continue;
             }
-            if let Some(reason) = tables::parse_refusal(&text) {
+            if let Some(reason) = refusal {
                 use proto::Refusal as R;
-                o.sent = None;
-                o.host_setup.refused(reason, proto::Fields::parse(&text).str("for"));
+                if reason != R::TooFast {
+                    o.sent = None;
+                }
+                if reason == R::TooFast && about.as_deref() == Some("auto") {
+                    o.auto_sent = None;
+                }
+                o.host_setup.refused(reason, about.as_deref());
                 if reason != R::Already {
                     o.again_at = None;
                 }
@@ -514,9 +526,8 @@ impl TienLen {
         let before = o.shown;
         // Auto-finish is the player's setting: the seat follows it.
         let want = crate::lobby::auto_finish_on();
-        if v.table.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) {
+        if v.table.you.is_some() && v.auto_finish != want && o.auto_sent != Some(want) && o.flying.send(o.conn.as_mut(), ClientMsg::Auto { on: want }) {
             o.auto_sent = Some(want);
-            o.conn.send(ClientMsg::Auto { on: want });
         }
         if v.auto_finish == want { o.auto_sent = None; }
         let home = v.hand.as_ref().is_some_and(|h| h.auto) && !o.view.as_ref().and_then(|p| p.hand.as_ref()).is_some_and(|h| h.auto);
@@ -746,6 +757,7 @@ impl TienLen {
         }
         if let Some(o) = self.online.as_mut() {
             o.host_setup.tick(dt, o.conn.as_mut());
+            o.flying.tick(dt, o.conn.as_ref());
         }
         self.taps.guard(self.press_context());
         self.track_controls();
@@ -899,8 +911,10 @@ impl TienLen {
             }
             return;
         }
-        let Online { chat, conn, .. } = o;
-        if chat.update(dt, input, &cx, &mut |msg| conn.send(msg)) {
+        let Online { chat, conn, flying, .. } = o;
+        if chat.update(dt, input, &cx, &mut |msg| {
+            flying.send(conn.as_mut(), msg);
+        }) {
             return;
         }
         let rules_button = match v.table.phase {
@@ -919,7 +933,7 @@ impl TienLen {
                 // The host removes a player (between hands).
                 let local = (1..SEATS as u8).find(|&s| hit(kick_rect(g.avatar[s as usize]))).unwrap_or(1);
                 let seat = o.server_seat(local);
-                o.send(ClientMsg::Kick { seat });
+                o.flying.send(o.conn.as_mut(), ClientMsg::Kick { seat });
                 sound::play(Sfx::Back);
             }
             TPhase::Waiting if v.table.host && v.table.private && (1..SEATS as u8).any(|s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))) => {
@@ -955,7 +969,7 @@ impl TienLen {
                     sound::play(Sfx::Select);
                 } else if v.table.you.is_none() && v.table.waiting.is_none() && hit(l.start) {
                     // The seat was given up (idle hands): sit down again (Poker bug 3).
-                    o.send(ClientMsg::Again);
+                    o.flying.send(o.conn.as_mut(), ClientMsg::Again);
                     sound::play(Sfx::Select);
                 } else if v.table.host && v.table.players() >= 2 && (hit(l.start) || input.action_pressed) {
                     o.host_setup.start(o.conn.as_mut());
@@ -2743,6 +2757,104 @@ mod tests {
                 assert!(r.w >= 44.0 && r.h >= 44.0, "{r:?}");
                 assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= size.x && r.bottom() <= size.y, "{portrait}: {r:?}");
             }
+        }
+    }
+
+    fn sent_kind(conn: &Rc<RefCell<FakeConn>>, kind: &str) -> usize {
+        conn.borrow().sent.iter().filter(|m| m.starts_with(&format!("{{\"t\":\"{kind}\""))).count()
+    }
+
+    #[test]
+    fn a_double_tap_sends_once_until_answered_or_3_s() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "chat=on\nfun=on\n"));
+        frames(&mut g, 1);
+        let kick = kick_rect(geo(false).avatar[2]).center();
+        tap(&mut g, kick);
+        tap(&mut g, kick);
+        assert_eq!(sent_kind(&conn, "kick"), 1, "REMOVE: {:?}", conn.borrow().sent);
+        let l = lay(false);
+        tap(&mut g, l.start.center());
+        tap(&mut g, l.start.center());
+        g.update(1.0 / 30.0, &Input { action_pressed: true, ..Input::default() });
+        assert_eq!(sent_kind(&conn, "start"), 1, "START, then START and Space");
+        assert!(g.online.as_ref().unwrap().host_setup.starting(), "START shows as saving");
+        let cx = g.chat_ctx();
+        let panel = crate::chat::lay(cx.size, cx.portrait);
+        tap(&mut g, cx.button.center());
+        tap(&mut g, panel.toggle.center());
+        tap(&mut g, panel.toggle.center());
+        assert_eq!(sent_kind(&conn, "chatcfg"), 1, "CHAT OFF");
+        tap(&mut g, panel.close.center());
+        let sheet = crate::chat::sheet_lay(cx.size, cx.portrait);
+        tap(&mut g, cx.fun_button.center());
+        tap(&mut g, sheet.toggle.center());
+        tap(&mut g, sheet.toggle.center());
+        assert_eq!(sent_kind(&conn, "funcfg"), 1, "the fun switch");
+        tap(&mut g, sheet.close.center());
+        frames(&mut g, 91);
+        tap(&mut g, kick);
+        assert_eq!(sent_kind(&conn, "kick"), 2, "no answer in 3 s: it goes again");
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "you=-1\nhost=false\nseats.0.kind=empty\n"));
+        frames(&mut g, 1);
+        tap(&mut g, lay(false).start.center());
+        tap(&mut g, lay(false).start.center());
+        assert_eq!(sent_kind(&conn, "again"), 1, "SIT DOWN");
+    }
+
+    #[test]
+    fn a_start_dropped_too_fast_stays_saving_and_goes_again_once_the_window_turns() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, ""));
+        frames(&mut g, 1);
+        tap(&mut g, lay(false).start.center());
+        conn.borrow_mut().inbox.push("t=refused\nreason=too_fast\nfor=start".into());
+        frames(&mut g, 1);
+        assert!(g.online.as_ref().unwrap().host_setup.starting(), "still saving");
+        assert!(g.note.is_none() && g.wobble == 0.0, "no 'not your turn'");
+        tap(&mut g, lay(false).start.center());
+        assert_eq!(sent_kind(&conn, "start"), 1, "pressed again: nothing goes into the busy window");
+        frames(&mut g, 10 * 30);
+        assert_eq!(sent_kind(&conn, "start"), 2, "START goes again by itself once the table's window turned");
+    }
+
+    #[test]
+    fn a_too_fast_never_drops_a_move_on_its_way_and_auto_finish_goes_again() {
+        let (mut g, conn) = online_game();
+        let st = state(0, "playing", Some((1, 3, 0, set("4s 5s 6s"), None)), "").replace("autoFinish=true", "autoFinish=false");
+        conn.borrow_mut().inbox.push(st.clone());
+        frames(&mut g, 1);
+        assert_eq!(sent_kind(&conn, "auto"), 1, "the page's auto-finish setting goes");
+        g.online.as_mut().unwrap().sent = Some(3);
+        conn.borrow_mut().inbox.push("t=refused\nreason=too_fast\nfor=auto".into());
+        frames(&mut g, 1);
+        assert_eq!(g.online.as_ref().unwrap().sent, Some(3), "the move still waits for its answer");
+        assert!(g.note.is_none(), "and no note");
+        conn.borrow_mut().inbox.push(st.clone());
+        frames(&mut g, 1);
+        assert_eq!(sent_kind(&conn, "auto"), 1, "not again into the busy window");
+        frames(&mut g, 90);
+        conn.borrow_mut().inbox.push(st);
+        frames(&mut g, 1);
+        assert_eq!(sent_kind(&conn, "auto"), 2, "at the first state 3 s on, it goes again");
+    }
+
+    #[test]
+    fn moves_never_wait() {
+        let (mut g, conn) = online_game();
+        let st = |ply: u32| state(0, "playing", Some((1, ply, 0, set("4s 5s 6s"), Some((set("3h"), 1)))), "fun=on\n").replace("autoFinish=true", "autoFinish=false");
+        conn.borrow_mut().inbox.push(st(0));
+        frames(&mut g, 1);
+        let cx = g.chat_ctx();
+        tap(&mut g, cx.fun_button.center());
+        tap(&mut g, crate::chat::sheet_lay(cx.size, cx.portrait).reacts[0].center());
+        assert_eq!((sent_kind(&conn, "react"), sent_kind(&conn, "auto")), (1, 1), "a reaction and auto-finish on their way");
+        for ply in 0..5 {
+            conn.borrow_mut().inbox.push(st(ply));
+            frames(&mut g, 1);
+            g.online_move(Move::Pass);
+            assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Pass { ply }.to_json(), "each pass goes in its frame");
         }
     }
 }

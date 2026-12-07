@@ -538,7 +538,10 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   with what the host sees; meanwhile it is greyed and says "Saving…". A
   refusal, a value the table does not show within 3 seconds, a person
   taking a seat the host was setting up, or the link going down drops it:
-  START lights again and the host presses it again.
+  START lights again and the host presses it again. Once sent, START stays
+  "Saving…" until the deal, a refusal or 3 seconds, and another press or
+  Space sends nothing. Dropped as `too_fast`, it stays "Saving…" and goes
+  again by itself once the table's 10-second window has turned.
 - **Refused** setup (`busy`, `not_now`, `bad_input`, `not_host`, `bad_seat`
   for a `seat`, `practice` or `rules` message, by the refusal's `for`): the
   values of that kind are dropped (every seat, the points or chips, or the
@@ -546,11 +549,41 @@ Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
   table, as the table takes each message on its own. The link down drops
   everything; nothing tapped while the page is reconnecting is sent later.
   A refused REMOVE, START or auto-finish choice leaves the setup alone.
+  Dropped as `too_fast`, a value stays shown and goes again once the
+  table's 10-second window has turned; setup waits until then.
 - **SETUP** on the results is sent once and greyed until the table's
   waiting room comes back, for 3 seconds at most (lost on the way); a
   refusal lights it again, and so does a dropped link once it is back
   (greyed while the page is reconnecting, as nothing could be sent).
 - **Leaving** the table drops everything the host had waiting there.
+
+### Repeat taps and the soft limit
+
+The table drops what a player sends past 12 messages in 10 seconds and
+answers each one `too_fast`, with its `for` ("Messages from the page"). The
+page keeps well under that, and makes good what was dropped:
+
+- **One of each on its way** (`tables::InFlight`): START, REMOVE, PLAY AGAIN
+  and SIT DOWN, the auto-finish choice, and the chat and fun switches. The
+  same message is not sent again until the table refuses its kind, the link
+  drops, or 3 seconds pass (3 seconds from a `too_fast`); another message
+  of the kind (a switch turned back) goes at once. SETUP and Tiến lên's
+  PLAY AGAIN on the results keep their own guards, and the host's setup
+  values `HostSetup`'s budget. Moves are never held.
+- **One social gap:** chat lines, reactions, stickers and throws share one
+  3-second gap, so the page sends at most 4 of them in any 10 seconds; a
+  line typed during the gap goes when it ends. The per-minute caps stay.
+- **The page's budget:** in a hand, at most 4 social messages, 2 keep-alive
+  pings, the auto-finish choice once per connection (again only after a
+  `too_fast` for it, 3 seconds on) and the host's switch taps, one each on
+  its way: about 7 messages other than moves per 10 seconds.
+- **`too_fast`, by its `for`:** "Wait a moment" shows by the fun button (in
+  the chat panel when it is open); a chat line goes back into the field;
+  START stays "Saving…" and a setup value stays shown, and both go again
+  once the table's 10-second window has turned; the auto-finish choice
+  goes again at the first state 3 seconds on; Poker's PLAY AGAIN lights
+  again; a move on its way still waits for its answer (the table never
+  drops a move). No "not your turn", no error.
 
 ## The protocol
 
@@ -618,7 +651,8 @@ hibernates while the player has no socket open. One address can still
 rotate several players, bounded only by the per-address limits on joins
 and resumes (300 of each an hour). A message holds at most 1,100 characters
 (room for a chat line of 250 characters with every one escaped); one
-reaction per 2.5 s.
+reaction per 2.5 s. How the page stays under these limits and what it does
+with a `too_fast`: "Repeat taps and the soft limit".
 Actions other than moves (play again, start, remove, leave) are also capped
 per table at 30 a minute, from all its sockets together (then `busy`).
 Messages that change nothing are refused without touching storage; a
@@ -824,8 +858,9 @@ picker and Poker's NICE button are gone.
   flies on an arc to that seat and leaves its hit (splat, bonk stars,
   splash, petals, hearts, a puff of smoke), each with its sound.
 - **Limits:** one per 2 s and 15 a minute per account (stickers and throws
-  together; the socket attachment again), 60 a minute per table; never
-  stored; the host of a private room turns them off for the room (`funcfg`;
+  together; the socket attachment again), 60 a minute per table; the page
+  sends one social message per 3 s, all kinds together, chat included
+  ("Repeat taps and the soft limit"); never stored; the host of a private room turns them off for the room (`funcfg`;
   one save, in the same setup budget as `chatcfg`). Mute per player as for chat.
 - **Reduced motion:** stickers are drawn still, and throws show their hit at
   the target at once, without the flight.

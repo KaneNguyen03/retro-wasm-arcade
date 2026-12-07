@@ -225,7 +225,6 @@ pub struct Chat {
     pub menu: Option<u8>,
     /// Stickers and throwables (src/fun.rs).
     pub fun: Fun,
-    react_cooldown: f32,
     clock: f32,
     chat_times: Vec<f32>,
     fun_times: Vec<f32>,
@@ -295,6 +294,9 @@ impl Chat {
     /// game skips it); a state is read for the chat's part and left to the game.
     pub fn receive(&mut self, text: &str) -> bool {
         let f = Fields::parse(text);
+        if f.str("t") == Some("refused") && f.str("reason") == Some("too_fast") {
+            self.note = Some((S::ChatSlow, 0.0));
+        }
         match f.str("t") {
             Some("state") => {
                 self.mode = match f.str("chat") {
@@ -373,7 +375,7 @@ impl Chat {
             Some("refused") if matches!(f.str("for"), Some("chat" | "chatcfg")) => {
                 use proto::Refusal as R;
                 let note = match f.str("reason").map(R::from) {
-                    Some(R::TooSoon | R::Busy) => Some(S::ChatSlow),
+                    Some(R::TooSoon | R::Busy | R::TooFast) => Some(S::ChatSlow),
                     Some(R::TooLong) => Some(S::ChatTooLong),
                     Some(R::Empty) => Some(S::ChatEmpty),
                     Some(R::EmojiUnsupported) => Some(S::ChatEmoji),
@@ -396,7 +398,7 @@ impl Chat {
     }
 
     fn fun_ready(&self) -> bool {
-        self.fun.on && self.fun.cooldown <= 0.0 && self.you.is_some() && self.fun_times.len() < fun::PER_MINUTE
+        self.fun.on && self.cooldown <= 0.0 && self.you.is_some() && self.fun_times.len() < fun::PER_MINUTE
     }
 
     fn seat_name(&self, seat: u8) -> Option<&str> {
@@ -425,7 +427,6 @@ impl Chat {
         let now = self.clock;
         self.chat_times.retain(|t| now - t < 60.0);
         self.fun_times.retain(|t| now - t < 60.0);
-        self.react_cooldown = (self.react_cooldown - dt).max(0.0);
         self.fun.update(dt);
         for b in &mut self.bubbles {
             b.2 += dt;
@@ -489,15 +490,15 @@ impl Chat {
         if self.fun.sheet {
             let s = sheet_lay(cx.size, cx.portrait);
             if let Some(i) = s.reacts.iter().position(|r| hit(*r)) {
-                if self.react_cooldown <= 0.0 && self.you.is_some() {
+                if self.cooldown <= 0.0 && self.you.is_some() {
                     send(ClientMsg::React { id: i as u8 });
-                    self.react_cooldown = fun::REACT_GAP;
+                    self.cooldown = GAP;
                     self.fun.sheet = false;
                 }
             } else if let Some(i) = s.cells.iter().position(|r| hit(*r)) {
                 if ready {
                     send(ClientMsg::Sticker { id: i as u8 });
-                    self.fun.cooldown = fun::GAP;
+                    self.cooldown = GAP;
                     self.fun_times.push(now);
                     self.fun.sheet = false;
                 }
@@ -515,7 +516,7 @@ impl Chat {
             if let Some(i) = m.items.iter().position(|r| hit(*r)) {
                 if ready {
                     send(ClientMsg::Throw { item: i as u8, to: seat });
-                    self.fun.cooldown = fun::GAP;
+                    self.cooldown = GAP;
                     self.fun_times.push(now);
                     self.menu = None;
                 }
@@ -653,6 +654,12 @@ impl Chat {
         }
         if self.open {
             self.draw_panel(cx, text, small, t);
+        } else if let Some((note, _)) = self.note {
+            let note = tr(note);
+            let w = width(note, small) + small;
+            let r = Rect::new((cx.fun_button.center().x - w / 2.0).clamp(8.0, (cx.size.x - w - 8.0).max(8.0)), cx.fun_button.y - small * 2.2, w, small * 1.8);
+            art::rrect(r, small * 0.6, DEEP);
+            put(note, r.x + small / 2.0, r.y + small * 1.3, small, Color::new(1.0, 0.77, 0.46, 1.0));
         }
     }
 
@@ -691,7 +698,7 @@ impl Chat {
         }
         let ready = self.fun_ready();
         let still = crate::lobby::reduced_motion();
-        let react_ready = self.react_cooldown <= 0.0 && self.you.is_some();
+        let react_ready = self.cooldown <= 0.0 && self.you.is_some();
         for (i, r) in s.reacts.iter().enumerate() {
             cell(*r, react_ready);
             match fun::reaction_text(i as u8) {
@@ -1279,7 +1286,7 @@ mod tests {
         c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| {});
         c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent.len(), 1);
-        c.update(2.0, &Input::default(), &cx, &mut |_| {});
+        c.update(3.0, &Input::default(), &cx, &mut |_| {});
         c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| sent.push(msg.to_json()));
         assert_eq!(sent[1], r#"{"t":"throw","item":0,"to":1}"#);
         c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| {});
@@ -1360,5 +1367,64 @@ mod tests {
         assert!(rows[PANEL_ROWS - 1].ends_with('\u{2026}') && rows[PANEL_ROWS - 1].chars().count() <= 20);
         let full = line("x".repeat(20 * PANEL_ROWS)).rows_by(100.0, 16.0, true, cut);
         assert_eq!(full, vec!["x".repeat(20); PANEL_ROWS]);
+    }
+
+    #[test]
+    fn social_messages_share_one_gap() {
+        let mut c = Chat::default();
+        c.receive(&format!("{STATE}\nfun=on"));
+        let cx = ctx(true);
+        let (s, m) = (sheet_lay(cx.size, cx.portrait), menu_lay(cx.size, cx.portrait));
+        let mut at: Vec<(f32, String)> = Vec::new();
+        for frame in 0..30 * 30 {
+            let input = match frame % 12 {
+                0 => {
+                    c.fun.sheet = true;
+                    tap(s.reacts[0].center())
+                }
+                3 => {
+                    c.fun.sheet = true;
+                    tap(s.cells[1].center())
+                }
+                6 => {
+                    c.menu = Some(1);
+                    tap(m.items[0].center())
+                }
+                9 => {
+                    c.queued = Some("hi".into());
+                    Input::default()
+                }
+                _ => Input::default(),
+            };
+            let now = frame as f32 / 30.0;
+            c.update(1.0 / 30.0, &input, &cx, &mut |msg| at.push((now, msg.to_json())));
+            c.fun.sheet = false;
+            c.menu = None;
+        }
+        for (i, &(t, _)) in at.iter().enumerate() {
+            assert!(at[i..].iter().filter(|x| x.0 < t + 10.0).count() <= 4, "at most 4 social messages in any 10 s: {at:?}");
+        }
+        assert!(at.len() >= 9 && at.iter().any(|x| x.1.contains("\"chat\"")), "one every 3 s, a typed line among them: {at:?}");
+    }
+
+    #[test]
+    fn a_message_dropped_too_fast_says_wait_and_gives_back_the_line() {
+        let mut c = Chat::default();
+        c.receive(STATE);
+        let cx = ctx(true);
+        c.update(0.1, &tap(cx.button.center()), &cx, &mut |_| {});
+        type_and_send("chào");
+        let mut sent = Vec::new();
+        c.update(0.1, &Input::default(), &cx, &mut |msg| sent.push(msg.to_json()));
+        assert_eq!(sent.len(), 1);
+        assert!(c.receive("t=refused\nreason=too_fast\nfor=chat"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow));
+        assert_eq!(RESTORED.with(|r| r.borrow_mut().take()).as_deref(), Some("chào"), "the line goes back to the field");
+        c.note = None;
+        assert!(c.receive("t=refused\nreason=too_fast\nfor=sticker"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow));
+        c.note = None;
+        assert!(!c.receive("t=refused\nreason=too_fast\nfor=start"), "the game reads the rest");
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow), "with the note, by the fun button while the panel is shut");
     }
 }

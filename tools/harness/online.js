@@ -634,6 +634,7 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   check("and on again", pb.chat.mode === "on", pb.chat.mode);
   await tap(a, "chat_close");
   const seatB = probeOf(await b.d.state()).chat.you;
+  await gap();
   await tap(a, `seat_${seatB}`);
   await a.d.frames(3);
   await shot(a, "throw-sheet", "a seat's sheet: things to throw at that player, and MUTE");
