@@ -656,6 +656,15 @@ it pings at once, makes a waiting reconnect go now (never before a 4008
 pause ends), or tries again after it gave up. Only one join is ever in
 flight: a newer one supersedes it, and an older socket is closed.
 
+**One socket, two games.** The page has one socket, and each game holds a
+`JsConn`. The last `JsConn` to join a table, or to begin one from the code
+prompt, owns the socket (`Conn::current`). A game whose table is still the
+page's and still active (joining, connecting, connected or reconnecting)
+keeps it when the player goes to the lobby and comes back (both games'
+`reset`). A table of its own that failed or was left is forgotten after
+`leave()`. A table the other game has since taken over is forgotten, and it is
+never left or read.
+
 ### Messages from the table
 
 The page parses each one, keeps `pong` to itself (`web/arcade_tables.js`),
