@@ -219,6 +219,23 @@ pub fn label(s: &str, x: f32, y: f32, size: f32, room: f32, floor: f32, c: Color
     w
 }
 
+/// Where each line of `s` starts, wrapped at spaces to `room` wide at `size`.
+pub fn wrap(s: &str, size: f32, room: f32) -> Vec<usize> {
+    let mut starts = vec![0];
+    let mut space = None;
+    for (i, c) in s.char_indices().chain([(s.len(), ' ')]) {
+        if c != ' ' {
+            continue;
+        }
+        let start = *starts.last().unwrap_or(&0);
+        if let Some(at) = space.filter(|&at| at > start && width(&s[start..i], size) > room) {
+            starts.push(at + 1);
+        }
+        space = Some(i);
+    }
+    starts
+}
+
 /// The first form of `s` (forms after a `\n`) that fits `room` at `floor`
 /// by `measure`, else the last.
 pub fn pick(s: &str, room: f32, floor: f32, measure: impl Fn(&str, f32) -> f32) -> &str {

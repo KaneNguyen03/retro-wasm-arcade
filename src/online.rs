@@ -736,9 +736,9 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
 /// Height of the account card for these page flags.
 pub fn account_card_height(flags: u32) -> f32 {
     if flags & flag::GOOGLE != 0 {
-        206.0
+        242.0
     } else {
-        122.0
+        140.0
     }
 }
 
@@ -755,8 +755,7 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
     let linked = flags & flag::LINKED != 0;
     let line1 = if linked { tr(S::GoogleLinked) } else { tr(S::OnlinePoints) };
     ui::text_fit(line1, r.x + 42.0, r.y + 29.0, 14.0, room, pal::WHITE);
-    let line2 = tr(S::RecoveryHint);
-    ui::text_fit(line2, r.x + 42.0, r.y + 49.0, 13.0, room, ink::SOFT);
+    two_lines(tr(S::RecoveryHint), r.x + 42.0, r.y + 49.0, 13.0, room);
 
     let in_view = |b: Rect| b.y >= area.y && b.bottom() <= area.bottom();
     let button = |name: &str, b: Rect, text: &str, color: Color| -> bool {
@@ -766,7 +765,7 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
         ui::button(taps, b, text, color, Look::Ghost)
     };
     let half = (r.w - 16.0 * 2.0 - 10.0) / 2.0;
-    let row = r.y + 64.0;
+    let row = r.y + 82.0;
     if flags & flag::CODE != 0 && button("copy_code", Rect::new(r.x + 16.0, row, half, 44.0), tr(S::CopyCode), pal::CYAN) {
         crate::sound::play(crate::sound::Sfx::Select);
         act(Action::ShowCode);
@@ -782,8 +781,16 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
             crate::sound::play(crate::sound::Sfx::Select);
             act(action);
         }
-        let hint = tr(S::InAppHint);
-        ui::text_fit(hint, r.x + 16.0, g.bottom() + 24.0, 12.0, r.w - 32.0, ink::SOFT);
+        two_lines(tr(S::InAppHint), r.x + 16.0, g.bottom() + 24.0, 12.0, r.w - 32.0);
+    }
+}
+
+fn two_lines(s: &str, x: f32, y: f32, size: f32, room: f32) {
+    let starts = crate::kit::wrap(s, size, room);
+    let cut = starts.get(1).copied().unwrap_or(s.len());
+    ui::text_fit(s[..cut].trim_end(), x, y, size, room, ink::SOFT);
+    if cut < s.len() {
+        ui::text_fit(&s[cut..], x, y + 18.0, size, room, ink::SOFT);
     }
 }
 
