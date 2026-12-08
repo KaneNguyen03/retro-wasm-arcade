@@ -5,7 +5,8 @@
 //! TypeScript copy: it deals, checks every move, applies it, plays the bots
 //! and settles with exactly the code the browser game uses. The points rule
 //! and the Vietnam day and week of `proto` are exported too (`run_points`,
-//! `vn_day`, `vn_week`, `vn_week_start`).
+//! `vn_day`, `vn_week`, `vn_week_start`), and the judge of a run's result
+//! of `arcade_core` (`run_judge`).
 //!
 //! Numbers only cross the boundary: a set of cards is its 52-bit mask as an
 //! `f64` (exact: below 2^53), a seed is two `u32` halves, and the larger
@@ -31,8 +32,8 @@ use cards::{CardSet, Game, Rng};
 use std::cell::RefCell;
 use std::fmt::Write;
 
-/// Bumped when the interface changes; `rules.ts` checks it.
-pub const ABI_VERSION: u32 = 8;
+/// Bumped when the interface changes; `server/src/core.ts` checks it.
+pub const ABI_VERSION: u32 = 9;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
@@ -312,6 +313,15 @@ pub extern "C" fn vn_week(ms: f64) -> f64 {
 #[no_mangle]
 pub extern "C" fn vn_week_start(week: f64) -> f64 {
     proto::week_start(week as i64) as f64
+}
+
+/// Why the server refuses a finished run (`arcade_core::judge`): 0 when a real run could produce it, else the `arcade_core::Refused` code; `game` is the place in `proto::GAME_IDS` (any other number is an unknown game).
+#[no_mangle]
+pub extern "C" fn run_judge(game: u32, score: f64, won: u32, seconds: f64) -> u32 {
+    match arcade_core::judge(game as usize, score, won != 0, seconds) {
+        Ok(()) => 0,
+        Err(refused) => refused as u32,
+    }
 }
 
 /// Where the last JSON answer is, in the module's memory.

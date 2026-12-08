@@ -1,0 +1,9 @@
+[package]
+name = "arcade-core"
+version = "0.1.0"
+edition = "2021"
+description = "The server's decisions in Rust, run in the server's wasm through crates/cards-wasm: which results each game's runs can produce. no_std, depends on proto only."
+publish = false
+
+[dependencies]
+proto = { path = "../proto" }

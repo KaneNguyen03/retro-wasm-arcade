@@ -2,7 +2,8 @@
 // a weekly leaderboard, on Cloudflare Workers (free plan) with D1.
 // docs/backend.md describes the API, the data model, the caps and the deploy.
 
-import { BEST_BONUS, GAMES, judge, pointsFor } from "./games";
+import { BEST_BONUS, judge, pointsFor } from "./games";
+import { GAME_IDS } from "./gen/proto";
 import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
 import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
@@ -500,7 +501,7 @@ async function startRun(env: Env, req: Request, now: number): Promise<Response> 
   const a = await requireAccount(env, req);
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const game = (await body(req)).game;
-  if (typeof game !== "string" || !Object.hasOwn(GAMES, game)) {
+  if (typeof game !== "string" || !GAME_IDS.includes(game)) {
     throw new HttpError(400, "unknown_game");
   }
   const counts = await env.DB.prepare(
@@ -561,8 +562,7 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
   // The run lasted at most as long as the server saw; a shorter claim counts.
   const served = (now - spent.created_at) / 1000;
   const seconds = typeof claimed === "number" ? Math.min(claimed, served) : served;
-  const rules = GAMES[spent.game];
-  const refused = rules ? judge(rules, score, won, seconds) : "unknown_game";
+  const refused = judge(spent.game, score, won, seconds);
   if (refused) {
     const done = await env.DB.prepare("UPDATE tickets SET spends = 1, finished_at = ?, score = ?, points = 0, verdict = ? WHERE id = ? AND spends = 0")
       .bind(now, score, refused, ticket)

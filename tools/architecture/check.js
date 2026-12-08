@@ -7,7 +7,8 @@ const { execFileSync } = require("child_process");
 const CRATES = {
   "retro-wasm-arcade": { workspace: ["cards", "proto"] },
   cards: { workspace: [], external: false },
-  "cards-wasm": { workspace: ["cards", "proto"], external: false },
+  "cards-wasm": { workspace: ["cards", "proto", "arcade-core"], external: false },
+  "arcade-core": { workspace: ["proto"], external: false },
   proto: { workspace: [], external: false },
 };
 
@@ -17,7 +18,7 @@ const SERVER_LEAVES = [GENERATED, "tables/config.ts", "tables/settle.ts"];
 const WASM_IMPORTER = "core.ts";
 const CORE_NAMES = ["core", "coreGeneration", "guarded"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
-const PURE_CRATES = { cards: "crates/cards/src", proto: "crates/proto/src" };
+const PURE_CRATES = { cards: "crates/cards/src", proto: "crates/proto/src", "arcade-core": "crates/core/src" };
 const SOURCE = /\.[cm]?[jt]sx?$/;
 const LOCAL_SPEC = /^(file|link|portal|workspace|git\+file):|^\.{0,2}\//;
 
@@ -380,6 +381,10 @@ function checkServer(root) {
     const text = fs.readFileSync(file, "utf8");
     if (rel !== WASM_IMPORTER && /useModule/.test(text)) {
       errors.push(`${shown}: mentions useModule, the loader's test seam, which only server/test may use`);
+    }
+    const toCore = [...text.matchAll(/(["'`])(\.{1,2}\/[^"'`\n]*)\1/g)].filter((m) => resolveFile(src, file, m[2]).rel === WASM_IMPORTER).length;
+    if (rel !== WASM_IMPORTER && toCore > imports(text).filter((i) => i.spec !== null && resolveFile(src, file, i.spec).rel === WASM_IMPORTER).length) {
+      errors.push(`${shown}: names ${WASM_IMPORTER} in a string the import scanner did not read as an import`);
     }
     for (const b of rawPaths(src, file, text)) errors.push(`${shown}:${b.line}: the string "${b.spec}" leaves server/src or has an escape (a backstop for imports the scanner may have misread)`);
     for (const imp of imports(text)) {
