@@ -2,7 +2,7 @@
 name = "cards-wasm"
 version = "0.1.0"
 edition = "2021"
-description = "The cards crate's Tien len rules as a small C-like WebAssembly interface, for the online tables' Durable Object (server/src/tables/rules.ts)."
+description = "The cards crate's rules and the server's decisions (proto, arcade-core) as a small C-like WebAssembly interface, loaded by the server (server/src/core.ts)."
 publish = false
 
 [lib]
@@ -11,6 +11,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+arcade-core = { path = "../core" }
 cards = { path = "../cards" }
 proto = { path = "../proto" }
 

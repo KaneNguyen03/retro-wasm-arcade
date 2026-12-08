@@ -76,7 +76,8 @@ Registered $id in $mod (last in the menu)
 Next:
   1. Read docs/adding-a-game.md: the design must be original, with no asset files.
   2. Add $id to GAME_IDS in crates/proto/src/lib.rs, run scripts/gen-proto.sh,
-     and give it limits in server/src/games.ts: the check fails until then.
+     and give it limits in GAME_RULES in crates/core/src/lib.rs: the check
+     fails until then.
   3. Give it one line for the hub's featured card: an S::Line... key in English
      and Vietnamese in src/i18n.rs, returned by i18n::game_line: the check
      fails until then.

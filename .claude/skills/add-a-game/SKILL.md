@@ -35,7 +35,7 @@ This creates `src/games/<id>.rs` (a playable placeholder),
 `tools/harness/plays/<id>.js`, and registers the game in `all()` in
 `src/games/mod.rs`, the only list of games. The check turns green after the
 four steps in `docs/adding-a-game.md` ("Quick start": the id in
-`proto::GAME_IDS`, `scripts/gen-proto.sh`, limits in `server/src/games.ts`,
+`proto::GAME_IDS`, `scripts/gen-proto.sh`, limits in `GAME_RULES` in `crates/core`,
 the featured card's line in `i18n::game_line`);
 keep it green as you replace the placeholder.
 

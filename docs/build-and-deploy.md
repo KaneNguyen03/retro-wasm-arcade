@@ -392,6 +392,7 @@ src/card_ui.rs           card-table widgets both card games share
 web/arcade_tables.js     WebSocket plugin for the online tables
 crates/cards/            card rules (Tiến lên, Poker, bots), no_std, no macroquad; docs/cards.md
 crates/cards-wasm/       the same rules as a small wasm interface for the server's tables
+crates/core/             the server's decisions (each game's limits, the judge of a run), in that wasm
 tools/harness/           browser check and online check (Node + Playwright), see its README
 server/                  the arcade server: Cloudflare Worker + D1, TypeScript, vitest; docs/backend.md
 tools/templates/         what scripts/new-game.sh copies

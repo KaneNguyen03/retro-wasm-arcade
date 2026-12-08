@@ -35,7 +35,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "web", "crates/cards/src", "crates/proto/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "web", "crates/cards/src", "crates/core/src", "crates/proto/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -69,6 +69,13 @@ try {
   run("fail", "proto depends on a workspace crate", ({ meta }) => addDep(meta, "proto", "cards"));
   run("fail", "cards depends on proto", ({ meta }) => addDep(meta, "cards", "proto"));
   run("pass", "cards-wasm depends on proto", ({ meta }) => addDep(meta, "cards-wasm", "proto"));
+  run("fail", "arcade-core gains a third-party crate", ({ meta }) => addDep(meta, "arcade-core", "libm"));
+  run("fail", "arcade-core depends on the rules engine", ({ meta }) => addDep(meta, "arcade-core", "cards"));
+  run("fail", "arcade-core depends on cards-wasm", ({ meta }) => addDep(meta, "arcade-core", "cards-wasm"));
+  run("fail", "the client depends on arcade-core", ({ meta }) => addDep(meta, "retro-wasm-arcade", "arcade-core"));
+  run("fail", "cards depends on arcade-core", ({ meta }) => addDep(meta, "cards", "arcade-core"));
+  run("fail", "arcade-core loses #![no_std]", ({ edit }) => edit("crates/core/src/lib.rs", (t) => t.replace("#![no_std]", "")));
+  run("fail", "arcade-core links std outside tests", ({ edit }) => edit("crates/core/src/lib.rs", (t) => t + "\nextern crate std;\n"));
   run("fail", "the proto library root moves", ({ meta }) => {
     const lib = member(meta, "proto").targets.find((t) => t.kind.includes("lib"));
     lib.src_path = lib.src_path.replace("src/lib.rs", "src/other.rs");
@@ -267,6 +274,8 @@ try {
   run("pass", "server code imports named parts of the loader", ({ write }) => write("server/src/extra.ts", 'import { core, guarded } from "./core";\nexport const n = () => guarded(() => core().tl_out_ptr());\n'));
   run("fail", "server code mentions useModule even in a string", ({ write }) => write("server/src/extra.ts", 'export const s = "useModule";\n'));
   run("fail", "a misread regex cannot hide useModule", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import { useModule } from "./core"; export const s = [n, useModule]; // /\n'));
+  run("fail", "a misread regex cannot hide an escaped useModule", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import { use\\u004dodule as u } from "./core"; export const s = [n, u]; // /\n'));
+  run("fail", "a misread regex cannot hide a namespace import of the loader", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import * as c from "./core"; export const s = [n, (c as any)["use" + "Module"]]; // /\n'));
   run("pass", "server code imports a type from the loader", ({ write }) => write("server/src/extra.ts", 'import type { Exports } from "./core";\nexport type E = Exports;\n'));
   run("fail", "the rules adapter loads the wasm again", ({ edit }) => edit("server/src/tables/rules.ts", prepend('import w from "../cards.wasm";')));
   run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { SEATS } from "./config";')));

@@ -1,7 +1,7 @@
 import cardsWasm from "./cards.wasm";
 
 /** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
-export const ABI = 8;
+export const ABI = 9;
 
 /** What the server's one WebAssembly module (crates/cards-wasm) exports. */
 export interface Exports {
@@ -11,6 +11,7 @@ export interface Exports {
   vn_day(ms: number): number;
   vn_week(ms: number): number;
   vn_week_start(week: number): number;
+  run_judge(game: number, score: number, won: number, seconds: number): number;
   tl_out_ptr(): number;
   tl_new(seedHi: number, seedLo: number, starter: number, seated: number, rules: number): number;
   tl_free(h: number): void;

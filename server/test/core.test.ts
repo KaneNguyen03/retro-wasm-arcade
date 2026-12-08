@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import cardsWasm from "../src/cards.wasm";
 import { ABI, core, coreGeneration, guarded, useModule } from "../src/core";
 import abi6Wasm from "./abi6.wasm";
+import echoWasm from "./echo.wasm";
 import trapWasm from "./trap.wasm";
 
 describe("the one wasm loader", () => {
@@ -9,8 +10,9 @@ describe("the one wasm loader", () => {
 
   it("tests with modules that name their interface version and trap in every other function", () => {
     const fns = (...names: string[]) => names.map((name) => ({ name, kind: "function" }));
-    expect([WebAssembly.Module.imports(trapWasm), WebAssembly.Module.imports(abi6Wasm)]).toEqual([[], []]);
-    expect(WebAssembly.Module.exports(trapWasm)).toEqual(fns("tl_abi_version", "tl_free", "run_points", "vn_day", "vn_week", "vn_week_start"));
+    expect([trapWasm, echoWasm, abi6Wasm].map((m) => WebAssembly.Module.imports(m))).toEqual([[], [], []]);
+    const both = fns("tl_abi_version", "tl_free", "run_points", "vn_day", "vn_week", "vn_week_start", "run_judge");
+    expect([WebAssembly.Module.exports(trapWasm), WebAssembly.Module.exports(echoWasm)]).toEqual([both, both]);
     expect(WebAssembly.Module.exports(abi6Wasm)).toEqual(fns("tl_abi_version", "tl_free"));
   });
 

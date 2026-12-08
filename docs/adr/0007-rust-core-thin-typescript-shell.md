@@ -78,6 +78,10 @@ Not scheduled, and reconsidered only on these conditions:
   `week_of` and `week_start` in its wasm; `server/test/leaves.test.ts`
   keeps the TypeScript they replaced as its oracle, and
   `server/test/proto.test.ts` reads the generated grids through the wasm.
+- Since plan step 2.3b each game's limits and the judge of a run's result
+  are in `crates/core` (package `arcade-core`, `no_std`, depending on
+  `proto` only), run in the server's wasm; `server/test/leaves.test.ts`
+  keeps the TypeScript `judge` and `GAMES` they replaced as its oracle.
 - `crates/cards-wasm` depended on `cards` only, so it keeps its own Poker
   move numbers (-1, -2, -3); the server's Poker tests send the generated
   codes through it. Since plan step 2.1 it may also depend on `proto`, and
