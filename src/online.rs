@@ -252,7 +252,6 @@ struct Ticket {
     /// `now` when the run began.
     started: f64,
     state: TicketState,
-    hold: bool,
 }
 
 enum Step {
@@ -416,7 +415,7 @@ impl OnlineLedger {
                                 self.go_offline();
                                 Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
                             }
-                            TicketState::Ready { arrived, .. } if t.hold && (*arrived..arrived + TICKET_HOLD).contains(&self.now) => Step::Queued(Some(t)),
+                            TicketState::Ready { arrived, .. } if (*arrived..arrived + TICKET_HOLD).contains(&self.now) => Step::Queued(Some(t)),
                             TicketState::Ready { id, .. } => {
                                 let slot = &self.slots[i];
                                 let path = format!("/v1/runs/{id}/finish");
@@ -548,11 +547,6 @@ impl Ledger for OnlineLedger {
         if !self.enabled {
             return;
         }
-        for slot in &mut self.slots {
-            if let Step::Queued(Some(ticket)) = &mut slot.step {
-                ticket.hold = false;
-            }
-        }
         if let Some(Ticket { state: TicketState::Waiting(h), .. }) = self.ticket.take() {
             self.net.forget(h);
         }
@@ -561,7 +555,7 @@ impl Ledger for OnlineLedger {
         } else {
             TicketState::Waiting(self.net.call(Method::Post, "/v1/runs", &format!(r#"{{"game":"{game}"}}"#)))
         };
-        self.ticket = Some(Ticket { game, started: self.now, state, hold: true });
+        self.ticket = Some(Ticket { game, started: self.now, state });
     }
 
     fn submit(&mut self, run: Run) -> RunId {
@@ -995,7 +989,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_run_sends_a_held_finish_at_once() {
+    fn a_new_run_keeps_an_earlier_finish_held_until_its_ticket_is_old_enough() {
         let (mut l, w) = ledger(flag::SERVER);
         online(&w, &mut l);
         l.start("online_test");
@@ -1003,27 +997,11 @@ mod tests {
         w.borrow_mut().answer("/v1/runs", 201, "ticket=T7");
         l.poll(NOW + 1.5);
         l.submit(run(400));
+        l.start("online_test");
         l.poll(NOW + 1.6);
         assert_eq!(w.borrow().count("/v1/runs/T7/finish"), 0);
-        l.start("online_test");
-        l.poll(NOW + 1.7);
+        l.poll(NOW + 1.5 + TICKET_HOLD);
         assert_eq!(w.borrow().count("/v1/runs/T7/finish"), 1);
-    }
-
-    #[test]
-    fn a_new_run_also_releases_a_finish_whose_ticket_is_still_on_its_way() {
-        let (mut l, w) = ledger(flag::SERVER);
-        online(&w, &mut l);
-        l.start("online_test");
-        l.poll(NOW + 1.0);
-        l.submit(run(400));
-        l.poll(NOW + 1.1);
-        l.start("online_test");
-        l.poll(NOW + 1.2);
-        w.borrow_mut().answer("/v1/runs", 201, "ticket=T9");
-        w.borrow_mut().answer("/v1/runs", 201, "ticket=T8");
-        l.poll(NOW + 1.3);
-        assert_eq!(w.borrow().count("/v1/runs/T8/finish"), 1);
     }
 
     #[test]
