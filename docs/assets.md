@@ -50,8 +50,13 @@ with its marks as designed.
   `fonts/ttf/BeVietnamPro-SemiBold.ttf`, sha256
   `bd8e27eb02720b9d91e59e4f10a90878643219f25ce6a8d9a4f06a8a88d3bb71`.
 - Subset with fontTools 4.69.1 (`pyftsubset`, in a throwaway virtual
-  environment), Latin-1 and Vietnamese only, 77,512 bytes:
-  `pyftsubset BeVietnamPro-SemiBold.ttf --unicodes=U+0020-007E,U+00A0-00FF,U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9,U+2013,U+2014,U+2022,U+2026,U+2212 --layout-features=kern,liga --name-IDs=0,1,2,3,4,5,6,13,14 --output-file=assets/fonts/BeVietnamPro-SemiBold.ttf`.
+  environment), Latin-1 and Vietnamese only, 42,552 bytes (sha256
+  `1b4517c7a1d7dee37820f0ca0ba198d19d27d8972e3293712f54f65c30bca612`):
+  `pyftsubset BeVietnamPro-SemiBold.ttf --unicodes=U+0020-007E,U+00A0-00FF,U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9,U+2013,U+2014,U+2022,U+2026,U+2212 --layout-features=kern,liga --no-hinting --name-IDs=0,1,2,3,4,5,6,13,14 --output-file=assets/fonts/BeVietnamPro-SemiBold.ttf`.
+  `--no-hinting` drops the TrueType hinting (77,512 bytes with it):
+  macroquad does not use it, and the HTML overlays, the only other reader,
+  are drawn on high-DPI phones where it adds nothing. `kern` and `liga`
+  stay for the overlays.
 - The OFL allows modified versions; the font declares no Reserved Font
   Name (and its `fsType` is 0), so the subset keeps its name.
 
