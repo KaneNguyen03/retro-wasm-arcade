@@ -226,9 +226,9 @@ step_server() {
   # The card rules as WebAssembly, which the tables' Durable Object loads.
   scripts/build-rules-wasm.sh || { fail "server: building the rules wasm"; return 1; }
   local size
-  size="$(wc -c <server/src/cards.wasm | tr -d ' ')"
+  size="$(wc -c <server/src/core.wasm | tr -d ' ')"
   if [[ $size -gt $SERVER_WASM_BUDGET_BYTES ]]; then
-    fail "server/src/cards.wasm is $size bytes, over the ceiling of $SERVER_WASM_BUDGET_BYTES (SERVER_WASM_BUDGET_BYTES in scripts/check.sh)"
+    fail "server/src/core.wasm is $size bytes, over the ceiling of $SERVER_WASM_BUDGET_BYTES (SERVER_WASM_BUDGET_BYTES in scripts/check.sh)"
     return 1
   fi
   say "server wasm size: $size bytes, ceiling $SERVER_WASM_BUDGET_BYTES"

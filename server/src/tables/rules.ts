@@ -1,5 +1,5 @@
 // The Tiến lên rules from the game's own Rust crate (crates/cards), compiled
-// to WebAssembly (crates/cards-wasm, built into ../cards.wasm by
+// to WebAssembly (crates/core-wasm, built into ../core.wasm by
 // scripts/build-rules-wasm.sh, loaded by ../core.ts) and called from here. No rule is written in
 // TypeScript: dealing, checking, applying, the bots and the settlement are
 // the crate's.
@@ -269,7 +269,7 @@ export interface PokerView {
   nextButton: number;
 }
 
-/** Poker refusal codes from the crate (crates/cards-wasm/src/poker.rs). */
+/** Poker refusal codes from the crate (crates/core-wasm/src/poker.rs). */
 export const POKER_REFUSALS: Record<number, string> = {
   1: "hand_over",
   2: "not_your_turn",

@@ -453,7 +453,7 @@ you change them:
 
 `poker::Table` implements `Game` for seeded no-limit Texas Hold'em with two
 through six seats. The hub uses it for offline practice and the shared online
-tables use the same crate through `crates/cards-wasm`.
+tables use the same crate through `crates/core-wasm`.
 
 - Each hand takes starting stacks, a button and a big blind (at least two
   units); the small blind is half the big blind rounded down. Heads-up,
@@ -499,7 +499,7 @@ tables use the same crate through `crates/cards-wasm`.
   hand at six seats, +2.84 heads-up. A Normal choice takes about 0.09 ms
   natively (median; p99 about 0.11 ms) at the arcade's profile; the arcade
   does two of its 48 deals per frame.
-- `cards-wasm::poker` adds `pk_new/free/check/apply/bot/view` exports using
+- `core-wasm::poker` adds `pk_new/free/check/apply/bot/view` exports using
   the existing output buffer. Numeric actions are -1 fold, -2 check,
   -3 call, positive raise-to. Poker has no whole-state JSON export. These
   exports have native replay tests and the server's 80-hand parity fixture.
@@ -509,7 +509,7 @@ hands compared against all 21 five-card subsets, 2,000 randomized hands
 checking per-move conservation/privacy, 3,000 min-raising hands checking the
 move bound, the bet cap, targeted side pots and odd chips, short-raise
 reopening, heads-up turns, refused-move immutability, and seeded bot
-partition determinism. The server replays 80 native hands through `cards.wasm`; table and browser
+partition determinism. The server replays 80 native hands through `core.wasm`; table and browser
 checks inspect online messages for privacy.
 
 **Build profiles** (root `Cargo.toml`). The arcade is built at `opt-level

@@ -1,9 +1,9 @@
-import cardsWasm from "./cards.wasm";
+import coreWasm from "./core.wasm";
 
-/** The interface version this file speaks; crates/cards-wasm ABI_VERSION. */
+/** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
 export const ABI = 9;
 
-/** What the server's one WebAssembly module (crates/cards-wasm) exports. */
+/** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {
   memory: WebAssembly.Memory;
   tl_abi_version(): number;
@@ -31,7 +31,7 @@ export interface Exports {
   pk_view(h: number, seat: number): number;
 }
 
-let module: WebAssembly.Module = cardsWasm;
+let module: WebAssembly.Module = coreWasm;
 let instance: Exports | null = null;
 let generation = 0;
 
@@ -59,14 +59,14 @@ export function core(): Exports {
     const inst = new WebAssembly.Instance(module, {});
     const ex = inst.exports as unknown as Exports;
     if (ex.tl_abi_version() !== ABI) {
-      throw new Error(`cards.wasm speaks interface ${ex.tl_abi_version()}, this server ${ABI}`);
+      throw new Error(`core.wasm speaks interface ${ex.tl_abi_version()}, this server ${ABI}`);
     }
     instance = ex;
   }
   return instance;
 }
 
-/** Loads `m` in place of cards.wasm from the next call on (tests only; the architecture check refuses it elsewhere). */
+/** Loads `m` in place of core.wasm from the next call on (tests only; the architecture check refuses it elsewhere). */
 export function useModule(m: WebAssembly.Module): void {
   module = m;
   instance = null;

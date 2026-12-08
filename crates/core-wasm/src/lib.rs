@@ -509,7 +509,7 @@ mod tests {
 /// this crate run natively and the `.wasm` the server loads
 /// (`server/test/rules.test.ts`). `cargo test` checks that the checked-in
 /// file `server/test/fixtures/parity.json` is what this produces today;
-/// `cargo run -p cards-wasm --example parity` writes it again.
+/// `cargo run -p core-wasm --example parity` writes it again.
 pub mod parity {
     use super::*;
 
