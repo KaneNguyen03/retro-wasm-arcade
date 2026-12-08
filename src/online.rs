@@ -18,7 +18,7 @@
 //! (`web/arcade_net.js`).
 
 use crate::common::*;
-use crate::i18n::{tr, S};
+use crate::i18n::{lang, tr, Lang, S};
 use crate::points::{self, Board, BoardRow, Earned, Ledger, LocalLedger, Run, RunId};
 use crate::ui::{self, ink, Look, Taps};
 use crate::{art, harness};
@@ -278,7 +278,7 @@ struct BoardData {
 /// tries while the server cannot be reached, and between board refreshes.
 const REFRESH_ONLINE: f64 = 300.0;
 const RETRY_OFFLINE: f64 = 60.0;
-const REFRESH_BOARD: f64 = 30.0;
+const REFRESH_BOARD: f64 = 60.0;
 const TICKET_HOLD: f64 = proto::MIN_RUN_SECONDS as f64 + 0.5;
 
 /// Points on the arcade server, with a [`LocalLedger`] as the fallback. See
@@ -647,6 +647,22 @@ fn initial(name: &str) -> String {
 /// Draws the live board: podium, the player's row, then ranks 4 and down.
 /// `o` is the content's top-left on screen, `view` the visible area.
 #[allow(clippy::too_many_arguments)]
+fn rank_text(rank: u32, lang: Lang) -> String {
+    let digits = rank.min(proto::BOARD_RANK_CAP).to_string();
+    let sep = if lang == Lang::Vi { '.' } else { ',' };
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(sep);
+        }
+        out.push(c);
+    }
+    if rank > proto::BOARD_RANK_CAP {
+        out.push('+');
+    }
+    out
+}
+
 pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_total: u32, o: Vec2, view: Rect, width: f32, t: f32) {
     let l = board_layout(width, rows.len().saturating_sub(3));
     let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
@@ -692,7 +708,10 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
         ui::card(r, 14.0, pal::CYAN, 0.9);
         let rank = me.map(|(rank, _)| rank);
         match rank {
-            Some(n) => label(format_args!("{n}"), |s| text_center(s, r.x + 24.0, r.center().y + 7.0, ui::fit(s, 20.0, 40.0), pal::CYAN)),
+            Some(n) => {
+                let s = rank_text(n, lang());
+                text_center(&s, r.x + 24.0, r.center().y + 7.0, ui::fit(&s, 20.0, 40.0), pal::CYAN);
+            }
             None => text_center("-", r.x + 24.0, r.center().y + 6.0, 20.0, pal::CYAN),
         }
         ui::badge(vec2(r.x + 62.0, r.center().y), 16.0, points::tier(my_total).index, t);
@@ -1118,12 +1137,22 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        // Fresh for 30 s.
-        l.poll(NOW + 10.0);
-        assert_eq!(w.borrow().count("/v1/leaderboard"), 1);
+        // Fresh for 60 s.
         l.board();
         l.poll(NOW + 40.0);
+        assert_eq!(w.borrow().count("/v1/leaderboard"), 1);
+        l.board();
+        l.poll(NOW + 70.0);
         assert_eq!(w.borrow().count("/v1/leaderboard"), 2);
+    }
+
+    #[test]
+    fn a_rank_past_the_cap_reads_1000_plus_grouped_as_each_language_writes_it() {
+        assert_eq!(rank_text(7, Lang::En), "7");
+        assert_eq!(rank_text(proto::BOARD_RANK_CAP, Lang::En), "1,000");
+        assert_eq!(rank_text(proto::BOARD_RANK_CAP + 1, Lang::En), "1,000+");
+        assert_eq!(rank_text(proto::BOARD_RANK_CAP + 1, Lang::Vi), "1.000+");
+        assert_eq!(rank_text(u32::MAX, Lang::Vi), "1.000+");
     }
 
     #[test]

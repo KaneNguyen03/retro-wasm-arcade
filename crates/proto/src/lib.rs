@@ -57,6 +57,10 @@ pub fn points_for(score: u32, won: bool, new_best: bool) -> u32 {
     from_score + if won { WIN_BONUS } else { 0 } + if new_best { BEST_BONUS } else { 0 }
 }
 
+/// The furthest the weekly board counts a player's rank: one further down is
+/// told `BOARD_RANK_CAP + 1`, and the client shows "1,000+".
+pub const BOARD_RANK_CAP: u32 = 1000;
+
 /// The games that earn points, by `ArcadeGame::id`: the server keeps limits
 /// for exactly these and refuses a run of any other.
 pub const GAME_IDS: [&str; 7] = ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"];

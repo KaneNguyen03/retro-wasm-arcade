@@ -2,6 +2,7 @@ import { createExecutionContext, createScheduledController, env, waitOnExecution
 import { describe, expect, it } from "vitest";
 import worker, { cleanUp, LIMITS } from "../src/index";
 import { dayOf, weekOf, weekStart } from "../src/time";
+import { BOARD_RANK_CAP } from "../src/gen/proto";
 import { call, DAY, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
 
 describe("weeks", () => {
@@ -100,6 +101,58 @@ describe("the weekly leaderboard", () => {
     expect(anon.status).toBe(200);
     expect(anon.data.me).toBeNull();
     expect(anon.data.top[0].me).toBe(false);
+  });
+
+  it("keeps the top rows 60 s in one isolate, marks only each viewer's own row, and drops them on a change made here", async () => {
+    const week = weekOf(MONDAY) + 5;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    const b = await newAccount(t);
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Anh" }, now: t });
+    await call("PUT", "/v1/me/nickname", { key: b.key, body: { nickname: "Bảo" }, now: t });
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(b.key, "tank_siege", 400, { start: t, seconds: 60 });
+    const rows = (r: { data: { top: { nickname: string; me: boolean }[] } }) => r.data.top.map((x) => [x.nickname, x.me]);
+    const at = t + HOUR;
+    expect(rows(await call("GET", "/v1/leaderboard", { key: a.key, now: at }))).toEqual([["Anh", true], ["Bảo", false]]);
+    await env.DB.prepare("UPDATE weekly SET points = 999 WHERE week = ? AND account_id = ?").bind(week, b.id).run();
+    const cached = await call("GET", "/v1/leaderboard", { key: b.key, now: at + LIMITS.boardCacheMs - 1 });
+    expect(rows(cached), "the cached order, with b's own row marked for b").toEqual([["Anh", false], ["Bảo", true]]);
+    expect(cached.data.me, "the viewer's own rank is never cached").toEqual({ rank: 1, points: 999 });
+    expect(rows(await call("GET", "/v1/leaderboard", { now: at + LIMITS.boardCacheMs - 1 }))).toEqual([["Anh", false], ["Bảo", false]]);
+    expect(rows(await call("GET", "/v1/leaderboard", { key: b.key, now: at + LIMITS.boardCacheMs }))).toEqual([["Bảo", true], ["Anh", false]]);
+    await env.DB.prepare("UPDATE weekly SET points = 1 WHERE week = ? AND account_id = ?").bind(week, b.id).run();
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Anh Ba" }, now: at + LIMITS.boardCacheMs + 1 });
+    expect(rows(await call("GET", "/v1/leaderboard", { key: a.key, now: at + LIMITS.boardCacheMs + 2 }))).toEqual([["Anh Ba", true], ["Bảo", false]]);
+  });
+
+  it("never serves last week's cached rows after Monday 00:00 in Vietnam", async () => {
+    const week = weekOf(MONDAY) + 6;
+    const monday = weekStart(week + 1);
+    const a = await newAccount(monday - HOUR);
+    await play(a.key, "tank_siege", 900, { start: monday - HOUR, seconds: 60 });
+    const sunday = await call("GET", "/v1/leaderboard", { key: a.key, now: monday - 10_000 });
+    expect([sunday.data.week, sunday.data.top.length]).toEqual([week, 1]);
+    const next = await call("GET", "/v1/leaderboard", { key: a.key, now: monday + 10_000 });
+    expect([next.data.week, next.data.top, next.data.me]).toEqual([week + 1, [], null]);
+  });
+
+  it("counts a player's rank at most to BOARD_RANK_CAP, then answers BOARD_RANK_CAP + 1", async () => {
+    const week = weekOf(MONDAY) + 7;
+    const t = weekStart(week) + HOUR;
+    const ahead = (from: number, to: number) =>
+      env.DB.prepare(
+        `WITH RECURSIVE k(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
+         INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?3, 'ahead' || i, 500, 0 FROM k`,
+      )
+        .bind(from, to, week)
+        .run();
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await ahead(1, BOARD_RANK_CAP - 1);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR })).data.me.rank).toBe(BOARD_RANK_CAP);
+    await ahead(BOARD_RANK_CAP, BOARD_RANK_CAP + 5);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR })).data.me.rank).toBe(BOARD_RANK_CAP + 1);
   });
 });
 

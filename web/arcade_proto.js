@@ -4,6 +4,7 @@ var ARCADE_PROTO = Object.freeze({
   WIN_BONUS: 15,
   BEST_BONUS: 5,
   GAME_IDS: ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"],
+  BOARD_RANK_CAP: 1000,
   NICKNAME_MAX: 16,
   NAME_LETTERS: "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ",
   CHAT_MARKS: "·•…–",

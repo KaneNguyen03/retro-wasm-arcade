@@ -3,7 +3,7 @@
 // docs/backend.md describes the API, the data model, the caps and the deploy.
 
 import { BEST_BONUS, judge, pointsFor } from "./games";
-import { GAME_IDS } from "./gen/proto";
+import { BOARD_RANK_CAP, GAME_IDS } from "./gen/proto";
 import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
 import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
@@ -74,6 +74,8 @@ export const LIMITS = {
   readsPerIpMinute: 120,
   /** Rows on the leaderboard. */
   boardSize: 50,
+  /** How long one isolate keeps the board's top rows, in ms. */
+  boardCacheMs: 60_000,
   /** Largest request body, in bytes. */
   maxBody: 2_048,
   /** Table joins (quick join, private rooms, a room code) per address and hour. */
@@ -425,6 +427,7 @@ async function setNickname(env: Env, req: Request, now: number): Promise<Respons
   await env.DB.prepare("UPDATE accounts SET nickname = ?, nick_day = ?, nick_changes = ? WHERE id = ?")
     .bind(nickname, today, changes + 1, a.id)
     .run();
+  topRows = null;
   return json({ nickname });
 }
 
@@ -642,6 +645,7 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
     }
     throw e;
   }
+  topRows = null;
   const outcome = (await db.prepare("SELECT earned, points, coins FROM tickets WHERE id = ?").bind(ticket).first<{ earned: number; points: number; coins: number }>())!;
   const after = (await requireAccount(env, req)) as Account;
   return json({
@@ -656,17 +660,22 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
 
 // --- Leaderboard -------------------------------------------------------------
 
+let topRows: { week: number; at: number; rows: { account_id: string; points: number; nickname: string; total: number }[] } | null = null;
+
 async function leaderboard(env: Env, req: Request, now: number): Promise<Response> {
   limitReads(req, now);
   const me = await authed(env, req);
   const week = weekOf(now);
-  const top = await env.DB.prepare(
-    `SELECT w.points, w.account_id = ?3 AS me, a.nickname, a.total
-     FROM weekly w JOIN accounts a ON a.id = w.account_id
-     WHERE w.week = ?1 ORDER BY w.points DESC, w.reached_at ASC LIMIT ?2`,
-  )
-    .bind(week, LIMITS.boardSize, me ? me.id : "")
-    .all<{ points: number; me: number; nickname: string; total: number }>();
+  if (!topRows || topRows.week !== week || now < topRows.at || now - topRows.at >= LIMITS.boardCacheMs) {
+    const top = await env.DB.prepare(
+      `SELECT w.account_id, w.points, a.nickname, a.total
+       FROM weekly w JOIN accounts a ON a.id = w.account_id
+       WHERE w.week = ?1 ORDER BY w.points DESC, w.reached_at ASC LIMIT ?2`,
+    )
+      .bind(week, LIMITS.boardSize)
+      .all<{ account_id: string; points: number; nickname: string; total: number }>();
+    topRows = { week, at: now, rows: top.results };
+  }
   let mine: { rank: number; points: number } | null = null;
   if (me) {
     const row = await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? AND account_id = ?")
@@ -674,10 +683,10 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
       .first<{ points: number; reached_at: number }>();
     if (row) {
       const ahead = await env.DB.prepare(
-        `SELECT COUNT(*) AS n FROM weekly WHERE week = ?1
-           AND (points > ?2 OR (points = ?2 AND reached_at < ?3))`,
+        `SELECT COUNT(*) AS n FROM (SELECT 1 FROM weekly WHERE week = ?1
+           AND (points > ?2 OR (points = ?2 AND reached_at < ?3)) LIMIT ?4)`,
       )
-        .bind(week, row.points, row.reached_at)
+        .bind(week, row.points, row.reached_at, BOARD_RANK_CAP)
         .first<{ n: number }>();
       mine = { rank: (ahead ? ahead.n : 0) + 1, points: row.points };
     }
@@ -686,7 +695,7 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
     week,
     startsAt: weekStart(week),
     endsAt: weekStart(week + 1),
-    top: top.results.map((r, i) => ({ rank: i + 1, nickname: r.nickname, points: r.points, total: r.total, me: r.me === 1 })),
+    top: topRows.rows.map((r, i) => ({ rank: i + 1, nickname: r.nickname, points: r.points, total: r.total, me: me !== null && r.account_id === me.id })),
     me: mine,
   });
 }

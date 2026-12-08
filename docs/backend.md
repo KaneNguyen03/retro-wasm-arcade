@@ -92,9 +92,11 @@ statements in `server/src/index.ts`, including index rows:
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
 57,000 hold about 4,000 runs and 1,700 new accounts a day. Requests: each run is 2 to 4 requests (with the CORS
 preflights), each lobby visit 1 to 3, so the 100,000 requests a day are not
-the first limit. Reads: the board is one indexed query of 50 rows plus a
-count for the player's own rank (it reads the rows ahead of the player), well
-inside 5 million a day at this scale. Past these numbers, or with real
+the first limit. Reads: the board's top 50 are kept for 60 s in each
+Worker isolate, and the player's own rank counts at most
+`proto::BOARD_RANK_CAP` (1,000) rows ahead on the `weekly_board` index, so
+a board view reads at most about 1,000 rows, well inside 5 million a day at
+this scale. Past these numbers, or with real
 money involved, the Workers Paid plan (5 USD a month) is the step up.
 
 ## API
@@ -351,7 +353,19 @@ the server runs it in its wasm (`weekOf` in `server/src/time.ts`), and the
 client's offline count uses
 `proto::week_of_day` on the device's own clock. The board is the top 50 by points earned that
 week; ties go to whoever reached the total first. The player's own rank is
-included even outside the top 50. All-time totals stay on the account.
+included even outside the top 50, counted at most to `proto::BOARD_RANK_CAP`
+(1,000): a player further down is told `BOARD_RANK_CAP + 1`, which the
+client shows as "1,000+" (English) or "1.000+" (Vietnamese). All-time totals
+stay on the account.
+
+Each Worker isolate keeps the week's top 50 for 60 s (`LIMITS.boardCacheMs`),
+keyed by week, so a new week (Monday 00:00 in Vietnam) is never served from
+last week's rows. The cache holds account ids only to mark the viewer's own
+row; the ids never leave the server, and each answer marks `me` for its own
+viewer. A run finished or a nickname changed in the same isolate drops the
+cache; another isolate's change shows within 60 s. The player's own rank and
+points are never cached. The client asks for the board only while Ranking is
+shown, at most every 60 s.
 
 ## Data model
 
@@ -424,7 +438,9 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   per-address limits, the daily cap across midnight in Vietnam.
 - `server/test/leaderboard.test.ts`: the week boundary (a run a minute before
   Monday counts for last week), ordering and ties, own rank outside the top
-  50, the read limit, the daily clean-up and its cron.
+  50, the 60 s cache (another viewer's `me` never shown, dropped on a change
+  in the isolate, never across the Monday boundary), the rank cap, the read
+  limit, the daily clean-up and its cron.
 - `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
   for two claims at once), coins from runs within their cap and apart from
   points, no send/buy/sell routes, the ledger append-only and the balance
