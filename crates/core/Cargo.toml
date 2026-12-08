@@ -7,3 +7,8 @@ publish = false
 
 [dependencies]
 proto = { path = "../proto" }
+
+# The settlement indexes several per-seat arrays by the same seat, as the
+# TypeScript it was ported from did, so the steps stay comparable line by line.
+[lints.clippy]
+needless_range_loop = "allow"

@@ -8,6 +8,9 @@ import { eligibility, settle, STAKE_RULES } from "../src/tables/escrow";
 import { ROOMS } from "../src/tables/config";
 import { dayOf, weekOf } from "../src/time";
 import { newAccount, MONDAY, HOUR, DAY } from "./helpers";
+import coreWasm from "../src/core.wasm";
+import { useModule } from "../src/core";
+import trapWasm from "./trap.wasm";
 
 const NOW = MONDAY + 10 * HOUR;
 
@@ -36,6 +39,30 @@ describe("escrow for tables", () => {
     await settleHand(env.DB, "atomic-1", [{ account: a, amount: 150 }, { account: b, amount: 50 }], NOW);
     expect(await balance(a)).toBe(1050);
     await expect(settleHand(env.DB, "atomic-1", [{ account: a, amount: 150 }, { account: b, amount: 50 }], NOW)).rejects.toThrow(CoinError);
+  });
+
+  it("a wasm trap while settling loses nothing: no payout, no hold released, and the hand settles once afterwards", async () => {
+    const [a, b] = [await staker(), await staker()];
+    const rules = ROOMS.standard;
+    await holdStakes(env.DB, "trap-1", rules.coinTier, [{ account: a, amount: 100 }, { account: b, amount: 100 }], NOW);
+    const staked = [
+      { seat: 0, account: a, hold: 100 },
+      { seat: 2, account: b, hold: 100 },
+    ];
+    useModule(trapWasm);
+    try {
+      await expect(settle(env.DB, "trap-1", [2, 1, -1, -2], rules, staked, NOW)).rejects.toThrow(WebAssembly.RuntimeError);
+    } finally {
+      useModule(coreWasm);
+    }
+    expect([await balance(a), await balance(b)]).toEqual([900, 900]);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM coin_holds WHERE ref = 'trap-1'").first<{ n: number }>())!.n).toBe(2);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM coin_ledger WHERE ref = 'trap-1' AND reason = 'settle'").first<{ n: number }>())!.n).toBe(0);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM coin_pairs WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)").bind(a, b).first<{ n: number }>())!.n).toBe(0);
+    const r = await settle(env.DB, "trap-1", [2, 1, -1, -2], rules, staked, NOW);
+    expect(r.status).toBe("settled");
+    expect([await balance(a), await balance(b)]).toEqual([1010, 990]);
+    expect((await settle(env.DB, "trap-1", [2, 1, -1, -2], rules, staked, NOW)).status).toBe("already");
   });
 
   it("settle(): units to coins, the pair counters in the same transaction, at most once", async () => {

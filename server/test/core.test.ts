@@ -11,7 +11,7 @@ describe("the one wasm loader", () => {
   it("tests with modules that name their interface version and trap in every other function", () => {
     const fns = (...names: string[]) => names.map((name) => ({ name, kind: "function" }));
     expect([trapWasm, echoWasm, abi6Wasm].map((m) => WebAssembly.Module.imports(m))).toEqual([[], [], []]);
-    const both = fns("tl_abi_version", "tl_free", "run_points", "vn_day", "vn_week", "vn_week_start", "run_judge");
+    const both = fns("tl_abi_version", "tl_free", "run_points", "vn_day", "vn_week", "vn_week_start", "run_judge", "st_in_ptr", "st_payouts");
     expect([WebAssembly.Module.exports(trapWasm), WebAssembly.Module.exports(echoWasm)]).toEqual([both, both]);
     expect(WebAssembly.Module.exports(abi6Wasm)).toEqual(fns("tl_abi_version", "tl_free"));
   });

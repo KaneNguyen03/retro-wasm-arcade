@@ -1208,7 +1208,7 @@ coins". With `"on"`:
   also enforced by the database.
 - **Settlement:** the rules crate's units (places, chops, left-overs,
   outright win; `docs/cards.md`) times the unit, between staked players only
-  (`tables/settle.ts`): a loser pays at most its stake; when one cannot pay
+  (`arcade_core::settle::payouts` in the server's wasm, through `tables/settle.ts`): a loser pays at most its stake; when one cannot pay
   in full the winners share what was paid in proportion; payouts add up to
   exactly the stakes held. `settleHand` runs once per hand (database CHECK).
 - **Abort:** a hand that cannot finish (20 minutes, a rules error, a stored
