@@ -81,10 +81,9 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const acted=new Map(),calls=[],steps=[];
     const step=label=>steps.push([label,Date.now()]);
     const during=t=>steps.reduce((l,[n,at])=>at<=t?n:l,"the start");
-    const serve=async(skip)=>{
+    const serve=async()=>{
       let pending=false;
       for(const p of [a,b]) {
-        if(p===skip)continue;
         const i=p.messages.findLastIndex(m=>m.t==="state");
         const s=i<0?null:p.messages[i];
         if(!s||s.phase!=="playing"||!s.hand||s.hand.turn!==s.you||acted.get(p)===`${s.hand.n}:${s.hand.ply}`)continue;
@@ -98,11 +97,11 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
       }
       return pending;
     };
-    const meanwhile=async(work,skip)=>{
+    const meanwhile=async(work)=>{
       let done=false;
       const w=work();
       w.then(()=>{done=true;},()=>{done=true;});
-      while(!done)if(!await serve(skip))await new Promise(r=>setTimeout(r,100));
+      while(!done)if(!await serve())await new Promise(r=>setTimeout(r,100));
       return w;
     };
     const playing=async(p)=>{
@@ -116,10 +115,6 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     check("two pages share the same Poker table", await a.page.evaluate(()=>window.arcadeTables.table()) === await b.page.evaluate(()=>window.arcadeTables.table()));
     step("the desktop screenshot"); await meanwhile(()=>shot(a,"playing"));
     step("the phone screenshot"); await meanwhile(()=>shot(b,"playing"));
-    step("the reaction"); await meanwhile(async()=>{
-      const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
-      const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);
-    },b);
     step("the betting loop");
     for (const end=Date.now()+360000;Date.now()<end;) {
       const va=await probe(a),vb=await probe(b);
@@ -127,6 +122,8 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
       if(!await serve())await new Promise(r=>setTimeout(r,100));
     }
     step("the results");
+    {const f=(await probe(b)).chatButtons; await b.d.point(f.fun_open[0],f.fun_open[1],1); await b.d.frames(2);
+     const r=(await probe(b)).chatButtons; await b.d.point(r.react_4[0],r.react_4[1],1); await b.d.frames(2);}
     const ranOut=p=>new Set(p.messages.filter(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&m.last.bot&&m.last.seat===m.you).map(m=>m.hand.ply)).size;
     const sec=ms=>(ms/1000).toFixed(1);
     const slow=calls.reduce((x,c)=>!x||c.left/c.total<x.left/x.total?c:x,null);
@@ -144,6 +141,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     check("the empty seat was dealt nothing",result&&result.hand.shown[2]===0&&result.hand.stacks[2]===0&&result.result.units[2]===0);
     check("practice chips conserved (three seats of 2000)",result&&result.hand.stacks.reduce((x,y)=>x+y,0)===6000);
     check("Poker moves no coins",result&&!result.stake.on&&result.result.coins.every(x=>x===null));
+    for(let i=0;i<300&&!a.messages.some(m=>m.t==="react");i++)await a.d.frames(1);
     check("reaction crossed the table",a.messages.some(m=>m.t==="react"));
     await shot(a,"results");await shot(b,"results");
     // Results last 15 s, then the server deals again by itself: on a slow

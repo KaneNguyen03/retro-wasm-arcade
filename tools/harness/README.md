@@ -301,16 +301,17 @@ seat, a long one cut at 250, the host's CHAT OFF and ON, stickers and a
 tomato thrown at the other page's seat, and a muted player's message not
 shown. The Poker table sends one chat line across, then plays a hand to
 showdown. The script calls on whichever page has the turn as soon as that
-page shows it, also while it takes its screenshots and taps a reaction
-during the hand (the reaction holds only the phone's own turn), so on a slow
-machine the server's turn clock rarely runs out. A seat whose turn runs
+page shows it, also while it takes its screenshots, so on a slow machine
+the server's turn clock rarely runs out. The phone taps its reaction once
+the results are up, when no turn clock runs. A seat whose turn runs
 out gets the server's stand-in (`cards::poker_bot::stand_in`): it checks
 when it can, calls when calling cannot cost it chips, and folds otherwise.
-The record fails unless each page's own call or check reached the table. Its notes give each Call's time left
-against its turn's length (both from the server's state, so a shorter turn
-needs no change here), the step during which that turn began, and any turn
-that ran out. The hand has 6 minutes to reach its results. The two pages
-close before the next ones open. Those later pages get 180 s to draw their
+The record fails unless each page's own call or check reached the table.
+Its notes give each Call's time left against its turn's length (both from
+the server's state, so a shorter turn needs no change here), the step
+during which that turn began, and any turn that ran out. The hand has 6
+minutes to reach its results. The two pages close before the next ones
+open. Those later pages get 180 s to draw their
 first frames, instead of 60, and a note gives how long each took to load and
 draw. The record's line and notes are printed with the others. Poker's
 Nhập mã is driven from a fresh page: the prompt dismissed (the page stays on the
