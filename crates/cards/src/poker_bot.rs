@@ -67,10 +67,55 @@ pub fn choose(view: SeatView, seat: u8, level: Level, seed: u64) -> Move {
     else { Move::Call }
 }
 
+/// What a Poker player who did not act in time does: check when they can;
+/// call when it cannot cost them chips (every other live seat is all in for
+/// no more than this seat has in: the excess comes back); otherwise fold. A
+/// stand-in never puts a person's chips at risk.
+pub fn stand_in(v: &SeatView, seat: u8) -> Move {
+    if v.to_call == 0 {
+        return Move::Check;
+    }
+    let others = || (0..v.folded.len()).filter(|&i| !v.folded[i] && i != seat as usize);
+    let most = others().map(|i| v.contributed[i]).max().unwrap_or(0);
+    if others().all(|i| v.stacks[i] == 0) && v.contributed[seat as usize] >= most { Move::Call } else { Move::Fold }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Game, poker::Table};
+
+    fn view(to_call: u32, stacks: &[u32], contributed: &[u32], folded: &[bool]) -> SeatView {
+        SeatView {
+            mine: CardSet::EMPTY,
+            board: CardSet::EMPTY,
+            shown: Vec::new(),
+            stacks: stacks.to_vec(),
+            bets: alloc::vec![0; stacks.len()],
+            contributed: contributed.to_vec(),
+            folded: folded.to_vec(),
+            turn: 0,
+            button: 0,
+            street: 0,
+            pot: 0,
+            to_call,
+            min_raise: 0,
+            max_raise: 0,
+            can_raise: false,
+            over: false,
+        }
+    }
+
+    #[test]
+    fn a_stand_in_checks_calls_only_when_it_cannot_cost_chips_else_folds() {
+        let live = [false, false];
+        assert_eq!(stand_in(&view(0, &[100, 100], &[0, 0], &live), 0), Move::Check);
+        assert_eq!(stand_in(&view(10, &[90, 100], &[10, 20], &live), 0), Move::Fold);
+        assert_eq!(stand_in(&view(10, &[90, 0], &[10, 8], &live), 0), Move::Call, "the other seat is all in for less than this one has in");
+        assert_eq!(stand_in(&view(10, &[90, 0], &[10, 15], &live), 0), Move::Fold, "the other seat is all in for more than this one has in");
+        assert_eq!(stand_in(&view(10, &[90, 0], &[10, 10], &live), 0), Move::Call, "the other seat is all in for exactly what this one has in");
+        assert_eq!(stand_in(&view(10, &[90, 0, 500], &[10, 8, 40], &[false, false, true]), 0), Move::Call, "a folded seat does not count");
+    }
     #[test]
     fn search_partition_is_deterministic_and_bots_are_legal() {
         for seed in 0..100 {

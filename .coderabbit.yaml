@@ -203,9 +203,8 @@ reviews:
         share come from gen/proto.ts (generated from crates/proto), and the points rule, each game's limits and
         the judge of a run, and the Vietnam day and week from the wasm through games.ts and time.ts: flag one
         defined again here, and any import in gen/proto.ts.
-        Debt here: tables/table.ts mixes the framework and both games (branches on game id); game logic in
-        TypeScript (standIn); swallowed errors in alarms, commit or report paths; magic numbers outside
-        tables/config.ts.
+        Debt here: tables/table.ts mixes the framework and both games (branches on game id); swallowed errors
+        in alarms, commit or report paths; magic numbers outside tables/config.ts.
 
     - path: "server/migrations/**"
       instructions: |

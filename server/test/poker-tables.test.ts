@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { env, evictDurableObject } from "cloudflare:test";
 import { Player, settle, advance, skew, coins, stubOf } from "./tables-helpers";
-import { CALL, CHECK, FOLD, PokerHand, PokerView } from "../src/tables/rules";
-import { standIn } from "../src/tables/table";
+import { CALL, CHECK, FOLD, PokerHand } from "../src/tables/rules";
 import { utcDayOf } from "../src/time";
 import { billed, meterOf, tableWritesSentBy } from "./connection-helpers";
 import { patch, seeds, snapshot } from "./seams";
@@ -255,15 +254,5 @@ describe("Poker write cost (security review H1)", () => {
     expect(Object.keys(after).some((k) => k.startsWith("ip:") && after[k] - (before[k] ?? 0) === extra)).toBe(true);
     a.close();
     b.close();
-  });
-
-  it("a stand-in checks, calls only when it cannot cost chips, else folds", () => {
-    const v = (o: Partial<PokerView>): PokerView => ({ seat: 0, mine: 0, board: 0, turn: 0, button: 0, street: 0, pot: 0, toCall: 0, minRaise: 0, maxRaise: 0, canRaise: false, over: false, stacks: [100, 100], bets: [0, 0], contributed: [0, 0], folded: [false, false], shown: [0, 0], settlement: null, nextButton: 0, ...o });
-    expect(standIn(v({ toCall: 0 }), 0)).toBe(CHECK);
-    expect(standIn(v({ toCall: 10, stacks: [90, 100], contributed: [10, 20] }), 0)).toBe(FOLD);
-    // The big blind went all in for 8 against a small blind of 10: calling costs nothing.
-    expect(standIn(v({ toCall: 10, stacks: [90, 0], contributed: [10, 8] }), 0)).toBe(CALL);
-    // All in for more than this seat has in: calling would cost chips.
-    expect(standIn(v({ toCall: 10, stacks: [90, 0], contributed: [10, 15] }), 0)).toBe(FOLD);
   });
 });
