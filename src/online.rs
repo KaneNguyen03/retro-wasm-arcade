@@ -233,7 +233,7 @@ struct Numbers {
 
 enum TicketState {
     Waiting(u32),
-    Ready(String),
+    Ready { id: String, arrived: f64 },
     /// The server refused it (a limit): the run is not recorded.
     Refused,
     /// No server to ask (started offline) or it could not be reached: the
@@ -279,6 +279,7 @@ struct BoardData {
 const REFRESH_ONLINE: f64 = 300.0;
 const RETRY_OFFLINE: f64 = 60.0;
 const REFRESH_BOARD: f64 = 30.0;
+const TICKET_HOLD: f64 = proto::MIN_RUN_SECONDS as f64 + 0.5;
 
 /// Points on the arcade server, with a [`LocalLedger`] as the fallback. See
 /// the module comment.
@@ -376,12 +377,12 @@ impl OnlineLedger {
         }
     }
 
-    fn poll_ticket(net: &mut dyn Net, ticket: &mut Ticket) {
+    fn poll_ticket(net: &mut dyn Net, ticket: &mut Ticket, now: f64) {
         if let TicketState::Waiting(handle) = ticket.state {
             let mut req = Some(handle);
             if let Some(r) = collect(net, &mut req) {
                 ticket.state = match (r.ok(), r.get("ticket")) {
-                    (true, Some(id)) if !id.is_empty() => TicketState::Ready(id.to_owned()),
+                    (true, Some(id)) if !id.is_empty() => TicketState::Ready { id: id.to_owned(), arrived: now },
                     _ if unreachable(r.status) => TicketState::Unreachable,
                     _ => TicketState::Refused,
                 };
@@ -391,14 +392,14 @@ impl OnlineLedger {
 
     fn poll_runs(&mut self) {
         if let Some(t) = self.ticket.as_mut() {
-            Self::poll_ticket(self.net.as_mut(), t);
+            Self::poll_ticket(self.net.as_mut(), t, self.now);
         }
         for i in 0..self.slots.len() {
             let step = std::mem::replace(&mut self.slots[i].step, Step::Done(Earned::Failed));
             let next = match step {
                 Step::Queued(mut ticket) => {
                     if let Some(t) = ticket.as_mut() {
-                        Self::poll_ticket(self.net.as_mut(), t);
+                        Self::poll_ticket(self.net.as_mut(), t, self.now);
                     }
                     match (self.mode, ticket) {
                         // Unreachable: bank it here, as without a server.
@@ -414,7 +415,8 @@ impl OnlineLedger {
                                 self.go_offline();
                                 Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
                             }
-                            TicketState::Ready(id) => {
+                            TicketState::Ready { arrived, .. } if self.slots[i].run.score > 0 && (*arrived..arrived + TICKET_HOLD).contains(&self.now) => Step::Queued(Some(t)),
+                            TicketState::Ready { id, .. } => {
                                 let slot = &self.slots[i];
                                 let path = format!("/v1/runs/{id}/finish");
                                 let body = format!(r#"{{"score":{},"won":{},"seconds":{}}}"#, slot.run.score, slot.run.won, fixed(slot.seconds.max(0.0), 1));
@@ -920,15 +922,15 @@ mod tests {
         w.borrow_mut().answer("/v1/runs", 201, "ticket=T1");
         l.poll(NOW + 1.0);
         let refused = l.submit(run(999_999));
-        l.poll(NOW + 2.0);
+        l.poll(NOW + 4.0);
         w.borrow_mut().answer("/v1/runs/T1/finish", 422, "error=score_out_of_range");
-        l.poll(NOW + 3.0);
+        l.poll(NOW + 5.0);
         assert_eq!(l.earned(refused), Earned::Failed);
         l.start("online_test");
         w.borrow_mut().answer("/v1/runs", 429, "error=rate_limited");
-        l.poll(NOW + 4.0);
+        l.poll(NOW + 6.0);
         let limited = l.submit(run(10));
-        l.poll(NOW + 5.0);
+        l.poll(NOW + 7.0);
         assert_eq!(l.earned(limited), Earned::Failed);
     }
 
@@ -965,6 +967,91 @@ mod tests {
     }
 
     #[test]
+    fn a_finish_waits_until_its_ticket_is_old_enough_for_the_server_to_count_the_run() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T5");
+        l.poll(NOW + 1.5);
+        let id = l.submit(run(400));
+        let arrived = NOW + 1.5;
+        for at in [arrived + 0.1, arrived + TICKET_HOLD - 0.1] {
+            l.poll(at);
+            assert_eq!(w.borrow().count("/v1/runs/T5/finish"), 0, "held at {}", at - arrived);
+        }
+        l.poll(arrived + TICKET_HOLD);
+        let body = w.borrow().sent.iter().find(|(_, _, p, _)| p == "/v1/runs/T5/finish").map(|s| s.3.clone()).expect("finish sent");
+        assert_eq!(body, r#"{"score":400,"won":false,"seconds":1.5}"#, "the run's own length, not the wait");
+        w.borrow_mut().answer("/v1/runs/T5/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
+        l.poll(arrived + TICKET_HOLD + 1.0);
+        assert_eq!(l.earned(id), Earned::Done(10));
+    }
+
+    #[test]
+    fn a_finish_submitted_before_its_ticket_arrives_waits_until_the_ticket_is_old_enough() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 0.5);
+        let id = l.submit(run(400));
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T4");
+        let arrived = NOW + 3.0;
+        l.poll(arrived);
+        l.poll(arrived + TICKET_HOLD - 0.1);
+        assert_eq!(w.borrow().count("/v1/runs/T4/finish"), 0);
+        l.poll(arrived + TICKET_HOLD);
+        let body = w.borrow().sent.iter().find(|(_, _, p, _)| p == "/v1/runs/T4/finish").map(|s| s.3.clone()).expect("finish sent");
+        assert_eq!(body, r#"{"score":400,"won":false,"seconds":0.5}"#);
+        w.borrow_mut().answer("/v1/runs/T4/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
+        l.poll(arrived + TICKET_HOLD + 1.0);
+        assert_eq!(l.earned(id), Earned::Done(10));
+    }
+
+    #[test]
+    fn a_run_that_scored_nothing_is_not_held() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T3");
+        l.poll(NOW + 1.5);
+        l.submit(run(0));
+        l.poll(NOW + 1.6);
+        assert_eq!(w.borrow().count("/v1/runs/T3/finish"), 1);
+    }
+
+    #[test]
+    fn a_new_run_keeps_an_earlier_finish_held_until_its_ticket_is_old_enough() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T7");
+        l.poll(NOW + 1.5);
+        l.submit(run(400));
+        l.start("online_test");
+        l.poll(NOW + 1.6);
+        assert_eq!(w.borrow().count("/v1/runs/T7/finish"), 0);
+        l.poll(NOW + 1.5 + TICKET_HOLD);
+        assert_eq!(w.borrow().count("/v1/runs/T7/finish"), 1);
+    }
+
+    #[test]
+    fn a_clock_turned_back_while_a_finish_is_held_sends_it_at_once() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T6");
+        l.poll(NOW + 1.5);
+        l.submit(run(400));
+        l.poll(NOW + 1.6 - 3_600.0);
+        assert_eq!(w.borrow().count("/v1/runs/T6/finish"), 1);
+    }
+
+    #[test]
     fn a_server_that_drops_after_going_online_never_loses_the_run() {
         for (ticket_status, finish_status) in [(201, -1), (201, 503), (-1, 0), (502, 0)] {
             let (mut l, w) = ledger(flag::SERVER);
@@ -974,10 +1061,10 @@ mod tests {
             w.borrow_mut().answer("/v1/runs", ticket_status, "ticket=T9");
             l.poll(NOW + 1.0);
             let id = l.submit(run(400));
-            l.poll(NOW + 2.0);
+            l.poll(NOW + 4.0);
             if finish_status != 0 {
                 w.borrow_mut().answer("/v1/runs/T9/finish", finish_status, "");
-                l.poll(NOW + 3.0);
+                l.poll(NOW + 5.0);
             }
             assert_eq!(l.earned(id), Earned::Done(10), "ticket {ticket_status}, finish {finish_status}");
             assert!(l.is_local(), "back to the device's numbers");
