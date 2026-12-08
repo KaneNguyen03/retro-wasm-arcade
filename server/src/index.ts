@@ -38,6 +38,10 @@ export interface Env {
   TABLE_WRITES_DAY?: string;
   /** The hard stop, when not TABLE_LIMITS.writesStopDay (see tableBudgets). */
   TABLE_WRITES_STOP_DAY?: string;
+  /** The Durable Object requests at all tables past which nobody new is seated, when not TABLE_LIMITS.requestsAllTablesDay (see tableBudgets). */
+  TABLE_REQUESTS_DAY?: string;
+  /** The hard stop for requests, when not TABLE_LIMITS.requestsStopDay (see tableBudgets). */
+  TABLE_REQUESTS_STOP_DAY?: string;
 }
 
 /** What `handle` may be given instead of the real thing, in tests. */
@@ -824,14 +828,14 @@ async function tableAddressKey(env: Env, req: Request, now: number): Promise<str
 async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
   const [counts, all, open] = await env.DB.batch<Record<string, number | string>>([
     env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, `ip:${ipKey}`),
-    env.DB.prepare("SELECT writes, d1_rows FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
+    env.DB.prepare("SELECT writes, d1_rows, requests FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
     env.DB.prepare("SELECT COUNT(*) AS holds FROM table_holds WHERE at > ?").bind(now - TABLE_LIMITS.holdLastsMs),
   ]);
   const hands = counts.results as { account_id: string; hands: number }[];
-  const day = (all.results as { writes: number; d1_rows: number }[])[0] ?? { writes: 0, d1_rows: 0 };
+  const day = (all.results as { writes: number; d1_rows: number; requests: number }[])[0] ?? { writes: 0, d1_rows: 0, requests: 0 };
   const held = (open.results as { holds: number }[])[0]?.holds ?? 0;
   const budgets = tableBudgets(env);
-  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > budgets.writes || day.d1_rows + dealRows(2) > budgets.d1Rows) {
+  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > budgets.writes || day.d1_rows + dealRows(2) > budgets.d1Rows || day.requests >= budgets.requests) {
     return tablesFull();
   }
   if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
@@ -849,8 +853,9 @@ function tableBusy(): HttpError {
 }
 
 async function tablesStopped(env: Env, now: number): Promise<boolean> {
-  const row = await env.DB.prepare("SELECT writes FROM table_writes WHERE day = ?").bind(utcDayOf(now)).first<{ writes: number }>();
-  return (row?.writes ?? 0) >= tableBudgets(env).stop;
+  const row = await env.DB.prepare("SELECT writes, requests FROM table_writes WHERE day = ?").bind(utcDayOf(now)).first<{ writes: number; requests: number }>();
+  const budgets = tableBudgets(env);
+  return (row?.writes ?? 0) >= budgets.stop || (row?.requests ?? 0) >= budgets.requestsStop;
 }
 
 /** Asks a table to seat (or re-seat) the account; the answer carries a one-use socket ticket. */
@@ -912,9 +917,10 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
     const exclude: string[] = [];
     for (let attempt = 0; attempt < 4; attempt++) {
-      const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, game, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string };
-      await allowed(pick.table);
-      const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey });
+      const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, game, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string; error?: string; checked?: boolean };
+      if (pick.error) throw new HttpError(409, pick.error, "you are already at two tables");
+      if (!pick.checked) await allowed(pick.table);
+      const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey, lobby: pick.checked ? 1 : 2 });
       if (r.status === 200) return joined(env, r.data);
       if (r.status === 429) throw tablesFull();
       exclude.push(pick.table);
@@ -927,7 +933,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     await limitIp(env, req, "room", LIMITS.roomsPerIpHour, now);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = newRoomCode();
-      const r = await admit(env, { account: account.id, name, kind: "private", game, size: b.seats === undefined ? undefined : Number(b.seats), room: b.room, table: `r-${code}`, code, create: true, keyHash, ipKey });
+      const r = await admit(env, { account: account.id, name, kind: "private", game, size: b.seats === undefined ? undefined : Number(b.seats), room: b.room, table: `r-${code}`, code, create: true, keyHash, ipKey, lobby: attempt === 0 ? 1 : 0 });
       if (r.status === 200) return joined(env, r.data);
       if (r.status !== 409) throw new HttpError(r.status, String(r.data.error ?? "table_error"));
     }
@@ -945,7 +951,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
     }
     await allowed(`r-${code}`);
     if (capped) {
-      const back = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code, resumeOnly: true, keyHash, ipKey });
+      const back = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code, resumeOnly: true, keyHash, ipKey, lobby: 1 });
       if (back.status === 200) {
         if (joinsSpent && !back.data.reused) await countIp(env, req, "table", now);
         return joined(env, back.data);
@@ -955,7 +961,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
       throw capped;
     }
     // The room's tier is the host's choice; the table keeps it, so any value does here.
-    const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey });
+    const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey, lobby: 1 });
     if (r.status === 200) return joined(env, r.data);
     if (r.status === 429) throw tablesFull();
     if (r.status === 503) throw tableBusy();

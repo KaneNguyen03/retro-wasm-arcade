@@ -68,6 +68,10 @@ What Cloudflare's documentation said on 2026-11-28:
   are free; objects idle under the WebSocket Hibernation API are not billed
   for duration. The limits page is inconsistent about storage per object on
   Free (10 GB in its table, 1 GB in its FAQ); a card table needs kilobytes.
+  These limits are the Cloudflare account's: production and the PoC share
+  them. The tables count the Durable Object requests they cause and seat
+  nobody new past 80,000 a day (`docs/online-tables.md`, "Durable Object
+  requests").
 - **This server uses no Durable Object yet.** Accounts, points and the board
   need no coordination beyond what D1 statements give, so they are plain
   Worker requests. Durable Objects come with the card tables.

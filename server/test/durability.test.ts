@@ -439,7 +439,7 @@ describe("hands that cannot go on", () => {
     await advance(p.table, CLOCK.idleClose + 1);
     expect(await snapshot(p.table, (v) => v.state)).toBeNull();
     const codes: number[] = [];
-    const ws = { deserializeAttachment: () => ({ account: p.id }), close: (c: number) => {
+    const ws = { deserializeAttachment: () => ({ account: p.id }), serializeAttachment: () => {}, close: (c: number) => {
         codes.push(c);
       }, send: () => {}, readyState: 1 };
     await internals(p.table, (t) => t.message(ws, JSON.stringify({ t: "ping" })));

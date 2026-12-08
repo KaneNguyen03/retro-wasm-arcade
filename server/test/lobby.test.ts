@@ -38,7 +38,7 @@ describe("SV-T-26: the lobby on its own", () => {
     expect(t2).not.toBe(t);
     await l.report(t, ["a", "b"]);
     await l.report(t2, ["c"]);
-    expect(await l.assign("a", "i1")).toEqual({ table: t, resume: true });
+    expect(await l.assign("a", "i1")).toEqual({ table: t, resume: true, checked: true });
     expect((await l.assign("a", "i1", { exclude: [t] })).table).not.toBe(t);
     await l.skew(60_001);
     expect([t, t2]).toContain((await l.assign("d", "i1")).table);
@@ -59,6 +59,7 @@ describe("SV-T-26: the lobby on its own", () => {
     expect((await l.post("/check", { account: "x", creating: true })).data).toEqual({ ok: false, error: "too_many_rooms" });
     expect((await l.post("/check", { account: "x", table: "r-ROOMONE1" })).data).toEqual({ ok: true });
     expect((await l.post("/check", { account: "x" })).data).toEqual({ ok: false, error: "too_many_tables" });
+    expect(await l.assign("x", "i7")).toEqual({ error: "too_many_tables" });
   });
 
   it("refuses an unknown room and an unknown path", async () => {
