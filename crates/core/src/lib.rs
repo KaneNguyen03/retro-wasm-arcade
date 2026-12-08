@@ -1,6 +1,7 @@
 //! The server's decisions in Rust, run in the server's wasm
 //! (`crates/core-wasm`, loaded by `server/src/core.ts`): which results each
-//! game's runs can produce ([`GAME_RULES`], [`judge`]).
+//! game's runs can produce ([`GAME_RULES`], [`judge`]), and the coins each
+//! staked player gets back from a hand ([`settle::payouts`]).
 //!
 //! Single-player games run in the browser, so the server cannot know what
 //! happened in a run: it can only refuse results that no real run could
@@ -8,6 +9,8 @@
 //! and are set at about twice the fastest play we could construct, so that a
 //! good player is never refused. `docs/backend.md` explains each number.
 #![no_std]
+
+pub mod settle;
 
 use proto::GAME_IDS;
 

@@ -2,7 +2,7 @@
 name = "arcade-core"
 version = "0.1.0"
 edition = "2021"
-description = "The server's decisions in Rust, run in the server's wasm through crates/core-wasm: which results each game's runs can produce. no_std, depends on proto only."
+description = "The server's decisions in Rust, run in the server's wasm through crates/core-wasm: which results each game's runs can produce, and the coins each staked player gets back from a hand. no_std, depends on proto only."
 publish = false
 
 [dependencies]

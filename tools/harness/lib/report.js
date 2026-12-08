@@ -90,4 +90,10 @@ ${rows}
   return file;
 }
 
-module.exports = { writeReport };
+function printRecord(record) {
+  console.log(`${record.ok ? "PASS" : "FAIL"}  ${record.viewport} / ${record.screen}  (${record.seconds.toFixed(0)} s)`);
+  for (const n of record.notes) console.log(`      - ${n}`);
+  for (const c of record.checks.filter((c) => !c.ok)) console.log(`      x ${c.name}${c.detail ? ": " + c.detail : ""}`);
+}
+
+module.exports = { writeReport, printRecord };

@@ -17,9 +17,9 @@ every Jenkins build.
 | Layer | Where | Language, runtime | What it is |
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
-| Server wasm boundary | `crates/core-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle), `proto`'s points rule and Vietnam day and week, and `arcade-core`'s judge, that the server loads. No rule of its own. |
+| Server wasm boundary | `crates/core-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle), `proto`'s points rule and Vietnam day and week, and `arcade-core`'s judge and stake payouts (the payouts' numbers are written into one input area, `st_in_ptr`), that the server loads. No rule of its own. |
 | Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, then `TienLenView`, Tiến lên's part, or `PokerView`, Poker's), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, the shortest run that scores (`MIN_RUN_SECONDS`, which `crates/core` and the client's finish both use), offline Tiến lên's place points and room multipliers with the most a win at the deal scores (`TIEN_LEN_QUICK_WIN_SCORE`, which `crates/core` uses), the points rule (`points_for`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
-| Server decisions | `crates/core` (package `arcade-core`: a crate named `core` would hide Rust's own) | Rust, `no_std`, depends on `proto` only | What the server decides in Rust: each game's limits (`GAME_RULES`, in the order of `proto::GAME_IDS`, held to it by a test) and the judge of a run's result (`judge`, its refusals the enum `Refused`). Only the server uses it, through `crates/core-wasm`. |
+| Server decisions | `crates/core` (package `arcade-core`: a crate named `core` would hide Rust's own) | Rust, `no_std`, depends on `proto` only | What the server decides in Rust: each game's limits (`GAME_RULES`, in the order of `proto::GAME_IDS`, held to it by a test), the judge of a run's result (`judge`, its refusals the enum `Refused`), and the coins each staked player gets back from a hand (`settle::payouts`: fixed arrays of 6, no allocator, the arithmetic of the TypeScript it replaced). Only the server uses it, through `crates/core-wasm`. |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
@@ -67,7 +67,7 @@ Every group may use `proto`.
 | `tables/lobby.ts` | `TableLobby` Durable Object: quick join, which account sits where. |
 | `core.ts` | The only loader of the server's wasm (`core.wasm`): `core()` makes the instance, `guarded` throws it away after a trap, `coreGeneration()` counts the restarts. |
 | `tables/rules.ts` | `Hand` and `PokerHand` wrap the wasm's card exports, through `core.ts`. |
-| `tables/escrow.ts`, `tables/settle.ts` | Stakes: eligibility, pair caps, holds and settlement through `coins.ts` (behind `TABLE_STAKES`, off); integer payout arithmetic. |
+| `tables/escrow.ts`, `tables/settle.ts` | Stakes: eligibility, pair caps, holds and settlement through `coins.ts` (behind `TABLE_STAKES`, off). The payout arithmetic is `arcade_core::settle::payouts` in the wasm; `settle.ts` turns accounts and caps into numbers for it, and back. |
 | `tables/config.ts` | Rooms, seats, clocks, socket and table limits, write budgets. Constants only. |
 | `tables/deadline.ts` | `within` (an awaited call, or `TimedOut` after a time) and `timedDb` (a D1 handle whose every statement gives up in time): the table's I/O limit. |
 
@@ -140,7 +140,8 @@ flowchart TD
   index -. "fetch: admit, socket" .-> table
   index -. "fetch: check, assign" .-> tlobby
   table -. "fetch: report, check" .-> tlobby
-  mods & rules --> core
+  mods & rules & money --> core
+  money --> rules
   core -. "loads core.wasm" .-> cw
 
   js -. "HTTPS" .-> index
@@ -215,9 +216,11 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   string (checked on the raw text), or names `core.ts` in a string the
   import scanner did not read as an import, so it stays with `server/test`.
   **(checked)**
-- `gen/proto.ts`, `tables/config.ts` and `tables/settle.ts` are leaves:
-  `gen/proto.ts` imports nothing, and the other two import nothing but
-  `gen/proto.ts`, not even the platform. **(checked)**
+- `gen/proto.ts` and `tables/config.ts` are leaves: `gen/proto.ts` imports
+  nothing, and `tables/config.ts` imports nothing but `gen/proto.ts`, not
+  even the platform. **(checked)** (`tables/settle.ts` was one until its
+  arithmetic moved into `crates/core` in plan step 2.4; it now calls the
+  wasm.)
 - Game adapters do not reach each other, directly or through other modules.
   A game's files are those in `tables/` whose name starts with a game id from
   `GameId` in `tables/config.ts` in any path segment under `tables/`
@@ -288,8 +291,8 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
   `tables/table.ts` (hand counters with `DB.batch`). Durable Object storage
   in `table.ts` and `lobby.ts`; alarms in `table.ts`. Fetches: to Google in
   `google.ts`; from `index.ts` to both Durable Objects; from a table to the
-  lobby in `report()` and `lobbyAllows()`. `config.ts` and `settle.ts` are
-  pure.
+  lobby in `report()` and `lobbyAllows()`. `config.ts` is pure, and so is
+  the stake arithmetic `settle.ts` calls in the wasm.
 - **Tooling:** the network is used by `scripts/security.sh` (the advisory
   database, `npm audit`), `scripts/install-security-tools.sh`, the deploy
   scripts (`deploy.sh`, `deploy-api.sh`, `deploy-api-poc.sh`),

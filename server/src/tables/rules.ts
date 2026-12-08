@@ -14,7 +14,8 @@ export const PASS = -1;
 
 const decoder = new TextDecoder();
 
-function readOut(len: number): string {
+/** The last JSON answer of the wasm, `len` bytes long, from its output buffer. */
+export function readOut(len: number): string {
   const ex = core();
   return decoder.decode(new Uint8Array(ex.memory.buffer, ex.tl_out_ptr(), len));
 }

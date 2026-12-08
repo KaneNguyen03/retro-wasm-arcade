@@ -679,14 +679,19 @@ page keeps well under that, and makes good what was dropped:
 | Call | Body | Answer |
 | --- | --- | --- |
 | `POST /v1/tables/quick` | `{"room": "beginner" \| "standard" \| "masters"}` | a seat at a public table of that room (the lobby picks it) |
-| `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host |
+| `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
 | `POST /v1/tables/rooms/<CODE>` | `{}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
 | `POST /v1/tables/<id>/resume` | `{}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
 
 Each answers `{"table", "ticket", "seat", "waiting", "code", "link", "socket"}`.
 `seat` is -1 and `waiting` a seat number when the hand is already going: you
-take that bot's seat when it ends. Errors: 400 `bad_room`, 404
-`unknown_room`, 409 `table_full`, 429 `rate_limited`.
+take that bot's seat when it ends. Errors, beside those any call with a key
+can get (`docs/backend.md`, "API"): 400 `bad_json`, `bad_room`, `bad_game` or
+`bad_seats`; 403 `removed` (the host removed you); 404 `unknown_room`; 409
+`table_full`, `wrong_game`, `too_many_tables` or `too_many_rooms`; 413
+`body_too_large`; 429 `rate_limited`, `tables_full` or `daily_hands`; 503
+`busy` (the table gave up on a call), `no_table` or `no_code` (no table took
+the join, or no room code was free, after a few tries).
 
 The page then opens `GET <socket>?ticket=<ticket>` as a WebSocket. A ticket
 is 32 random characters, works once and for 60 seconds, and is checked by the
@@ -1164,9 +1169,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     page the state, and tries again by alarm no sooner than 30 s later.
   - A socket that could not open is answered 503 (one accepted already is
     closed) and its ticket still works.
-  - A join by code or a resume whose table call gave up is answered 503
-    `busy`: the page tries a resume again and keeps the seat, and shows
-    "The table is busy: try again" for a join.
+  - A new room, a join by code or a resume whose table call gave up is
+    answered 503 `busy`. The page tries a resume again and keeps the seat.
+    For a new room or a join it shows "The table is busy: try again".
   - A PLAY AGAIN that cannot ask the lobby is refused as `busy`.
 
   A call the table gave up on is not cancelled, and D1 may still apply it
@@ -1208,7 +1213,7 @@ coins". With `"on"`:
   also enforced by the database.
 - **Settlement:** the rules crate's units (places, chops, left-overs,
   outright win; `docs/cards.md`) times the unit, between staked players only
-  (`tables/settle.ts`): a loser pays at most its stake; when one cannot pay
+  (`arcade_core::settle::payouts` in the server's wasm, through `tables/settle.ts`): a loser pays at most its stake; when one cannot pay
   in full the winners share what was paid in proportion; payouts add up to
   exactly the stakes held. `settleHand` runs once per hand (database CHECK).
 - **Abort:** a hand that cannot finish (20 minutes, a rules error, a stored
@@ -1281,9 +1286,13 @@ between people who talk; the caps above bound what collusion can move.
   choice, same outcome, same state after every move (hashed), same end and
   settlement; illegal moves refused without change.
 - `server/test/settle.test.ts`: units to coins, zero-sum, stake limits,
-  bots and unstaked seats left out, caps; 2,000 random settlements.
+  bots and unstaked seats left out, caps; and the wasm's
+  `arcade_core::settle::payouts` held to the TypeScript it replaced on
+  10,000 seeded settlements, each checked to conserve the coins held, with
+  ties, pair cuts, fractional win rooms and seats out of range all reached.
 - `server/test/escrow.test.ts`: a failing statement rolls back the whole
-  settlement; settle once; the pair cap stops a puppet feeding a main
+  settlement; a wasm trap in the payouts (`paytrap.wasm`) writes nothing
+  and the hand settles once afterwards; settle once; the pair cap stops a puppet feeding a main
   account at 200 a day and flags it; the daily win cap holds against six
   puppets; who may stake.
 - `server/test/tables.test.ts` (Miniflare, the Durable Objects for real):

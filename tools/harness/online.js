@@ -26,7 +26,7 @@ const { spawn, spawnSync } = require("child_process");
 const { serve } = require("./lib/server");
 const { Driver, MS_BASE, MS_PER_FRAME, SOCIAL_GAP_FRAMES } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
-const { writeReport } = require("./lib/report");
+const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const wire = require("./lib/wire");
 
@@ -288,9 +288,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     current.seconds = (Date.now() - started) / 1000;
     check("no console errors or warnings, no failed requests", current.issues.length === 0, current.issues.map((i) => `${i.kind}: ${i.text}`).join(" | "));
     current.ok = current.checks.every((c) => c.ok);
-    console.log(`${current.ok ? "PASS" : "FAIL"}  ${viewport.name} / ${screen}  (${current.seconds.toFixed(0)} s)`);
-    for (const n of current.notes) console.log(`      - ${n}`);
-    for (const c of current.checks.filter((c) => !c.ok)) console.log(`      x ${c.name}${c.detail ? ": " + c.detail : ""}`);
+    printRecord(current);
     return current;
   };
 
@@ -1237,9 +1235,7 @@ async function runTable(browser, site, api, opts) {
   rec.seconds = (Date.now() - started) / 1000;
   check("no page errors", rec.issues.length === 0, rec.issues.map((i) => `${i.kind}: ${i.text}`).join(" | "));
   rec.ok = rec.checks.every((c) => c.ok);
-  console.log(`${rec.ok ? "PASS" : "FAIL"}  desktop+phone / online-table  (${rec.seconds.toFixed(0)} s)`);
-  for (const n of rec.notes) console.log(`      - ${n}`);
-  for (const c of rec.checks.filter((c) => !c.ok)) console.log(`      x ${c.name}${c.detail ? ": " + c.detail : ""}`);
+  printRecord(rec);
   return records;
 }
 

@@ -122,13 +122,13 @@ class Driver {
 
   // Loads the page and waits for the wasm to draw a few frames.
   // `query` is for example { game: "bomb_maze", seed: 1, step: 33 }.
-  async open(baseUrl, query) {
+  async open(baseUrl, query, firstFramesMs = 60000) {
     const url = new URL(baseUrl);
     for (const [key, value] of Object.entries(query)) {
       url.searchParams.set(key, String(value));
     }
     await this.page.goto(url.toString(), { waitUntil: "load" });
-    await this.page.waitForFunction((n) => window.arcade && window.arcade.frame >= n, OPEN_FRAMES, { timeout: 60000 });
+    await this.page.waitForFunction((n) => window.arcade && window.arcade.frame >= n, OPEN_FRAMES, { timeout: firstFramesMs });
   }
 
   async target(name) {
