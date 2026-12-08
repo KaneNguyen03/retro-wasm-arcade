@@ -491,6 +491,7 @@ impl Hub {
                     won: status == Status::Won,
                     new_best,
                 });
+                session.fresh_press = false;
                 session.outcome = Some(Outcome {
                     status,
                     new_best,
@@ -673,6 +674,7 @@ impl Hub {
             session.paused = !session.paused;
             session.leave_sheet = false;
             session.pause_age = 0.0;
+            session.fresh_press = false;
             sound::play(if session.paused { Sfx::Back } else { Sfx::Select });
         }
         if ask_leave && game.leave_asks() && !session.leave_sheet {
@@ -728,15 +730,19 @@ struct ResultCard<'a> {
 }
 
 impl ResultCard<'_> {
-    fn rect(w: f32, h: f32, touch: bool) -> Rect {
+    fn hint(touch: bool, h: f32) -> bool {
+        !touch && h >= 294.0
+    }
+
+    fn rect(w: f32, h: f32, hint: bool) -> Rect {
         let cw = w.min(392.0) - 32.0;
-        let ch = (h - 16.0).min(if touch { 254.0 } else { 278.0 });
+        let ch = (h - 16.0).min(if hint { 278.0 } else { 254.0 });
         Rect::new((w - cw) / 2.0, (h - ch) / 2.0, cw, ch)
     }
 
-    fn buttons(r: Rect, touch: bool) -> (Rect, Rect) {
+    fn buttons(r: Rect, hint: bool) -> (Rect, Rect) {
         let half = (r.w - 52.0) / 2.0;
-        let again = Rect::new(r.x + 20.0, r.bottom() - if touch { 72.0 } else { 96.0 }, half, 52.0);
+        let again = Rect::new(r.x + 20.0, r.bottom() - if hint { 96.0 } else { 72.0 }, half, 52.0);
         (again, Rect::new(again.right() + 12.0, again.y, half, 52.0))
     }
 
@@ -744,7 +750,8 @@ impl ResultCard<'_> {
         let p = CHROME;
         let rise = if reduced { 1.0 } else { ui::opening(self.shown, theme::motion::SHEET_IN) };
         art::rect(0.0, 0.0, w, h, Color { a: RESULTS_SCRIM * rise, ..p.scrim });
-        let mut r = Self::rect(w, h, self.touch);
+        let hint = Self::hint(self.touch, h);
+        let mut r = Self::rect(w, h, hint);
         r.y += (1.0 - rise) * 16.0;
         kit::surface(r, 18.0, p.s1, p.line);
         let (cx, room) = (r.center().x, r.w - 40.0);
@@ -778,12 +785,12 @@ impl ResultCard<'_> {
                 kit::label(tr(if failed { S::NotSaved } else { S::Saving }), cx, y, ty::META, room, ty::META, if failed { p.amber } else { p.text_mid }, 0.5);
             }
         }
-        let (again, lobby) = Self::buttons(r, self.touch);
+        let (again, lobby) = Self::buttons(r, hint);
         harness::target("again", again, scale);
         harness::target("lobby", lobby, scale);
         kit::button(again, tr(S::PlayAgain), kit::Kind::Primary, true, taps.held(again) as u8 as f32, 1.0);
         kit::button(lobby, tr(S::Lobby), kit::Kind::Secondary, true, taps.held(lobby) as u8 as f32, 1.0);
-        if !self.touch {
+        if hint {
             kit::label(tr(S::KeysAgain), cx, r.bottom() - 16.0, ty::META, room, ty::META, p.text_low, 0.5);
         }
         (taps.tapped(again), taps.tapped(lobby))
@@ -819,18 +826,20 @@ mod tests {
 
     #[test]
     fn the_results_card_and_its_buttons_fit_every_window() {
-        for (w, h) in SHAPES.into_iter().chain([(740.0, 200.0)]) {
+        for (w, h) in SHAPES.into_iter().chain([(740.0, 260.0), (740.0, 200.0)]) {
             for touch in [false, true] {
-                let r = ResultCard::rect(w, h, touch);
+                let hint = ResultCard::hint(touch, h);
+                let r = ResultCard::rect(w, h, hint);
                 assert!(r.x >= 0.0 && r.right() <= w && r.y >= 0.0 && r.bottom() <= h, "{w}x{h}: {r:?}");
-                let full = if touch { 254.0 } else { 278.0 };
+                let full = if hint { 278.0 } else { 254.0 };
                 assert!(h < full + 16.0 || (r.h - full).abs() < 0.01, "{w}x{h}: the card is squeezed to {}", r.h);
-                let (again, lobby) = ResultCard::buttons(r, touch);
+                let (again, lobby) = ResultCard::buttons(r, hint);
                 for b in [again, lobby] {
                     assert!(b.w >= ui::MIN_TARGET && b.h >= ui::MIN_TARGET, "{w}x{h}: {b:?}");
                     assert!(b.x >= r.x + 16.0 && b.right() <= r.right() - 16.0 && b.y >= r.y + 16.0 && b.bottom() <= r.bottom() - 16.0, "{w}x{h}: {b:?} off {r:?}");
                 }
                 assert!(!again.overlaps(&lobby), "{w}x{h}");
+                assert!(h < 260.0 || r.y + 166.0 <= again.y, "{w}x{h}: the points line runs into {again:?}");
             }
         }
     }
