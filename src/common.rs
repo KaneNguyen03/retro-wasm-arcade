@@ -188,6 +188,100 @@ pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 {
     }
 }
 
+const FIXED_MAX_PLACES: u32 = u64::MAX.ilog10();
+const FIXED_LIMBS: usize = f64::MAX_EXP as usize / 32 + 2;
+const FIXED_LEN: usize = 1 + f64::MAX_10_EXP as usize + 1 + 1 + FIXED_MAX_PLACES as usize;
+const FIXED_TINY_SHIFT: u32 = f64::MANTISSA_DIGITS + u64::BITS + 1;
+
+/// `v` with `places` decimals (at most 19): the same text as
+/// `format!("{v:.places$}")` for every `f32` and `f64`, without linking
+/// core's float printing into the wasm.
+pub fn fixed(v: impl Into<f64>, places: u32) -> Fixed {
+    assert!(places <= FIXED_MAX_PLACES, "fixed: at most 19 decimals");
+    Fixed(v.into(), places)
+}
+
+/// A number written by [`fixed`].
+pub struct Fixed(f64, u32);
+
+impl std::fmt::Display for Fixed {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let (v, places) = (self.0, self.1);
+        if v.is_nan() {
+            return f.write_str("NaN");
+        }
+        let mut out = [0u8; FIXED_LEN];
+        let mut n = 0;
+        if v.is_sign_negative() {
+            out[0] = b'-';
+            n = 1;
+        }
+        if v.is_infinite() {
+            out[n..n + 3].copy_from_slice(b"inf");
+            return f.write_str(std::str::from_utf8(&out[..n + 3]).expect("ascii"));
+        }
+        let bits = v.abs().to_bits();
+        let (exp, low) = ((bits >> 52) as i32, bits & ((1 << 52) - 1));
+        let (m, e) = if exp == 0 { (low, -1074) } else { (low | 1 << 52, exp - 1075) };
+        let scale = 10u64.pow(places);
+        let mut limbs = [0u32; FIXED_LIMBS];
+        let mut frac = 0;
+        if e >= 0 {
+            let wide = (m as u128) << (e % 32);
+            let at = (e / 32) as usize;
+            limbs[at] = wide as u32;
+            limbs[at + 1] = (wide >> 32) as u32;
+            limbs[at + 2] = (wide >> 64) as u32;
+        } else {
+            let shift = e.unsigned_abs();
+            let (mut int, rest) = if shift < 64 { (m >> shift, m & ((1 << shift) - 1)) } else { (0, m) };
+            if shift < FIXED_TINY_SHIFT {
+                let s = rest as u128 * scale as u128;
+                frac = (s >> shift) as u64;
+                let (rem, half) = (s & ((1u128 << shift) - 1), 1u128 << (shift - 1));
+                let last = if places == 0 { int } else { frac };
+                if rem > half || (rem == half && last % 2 == 1) {
+                    frac += 1;
+                }
+            }
+            if frac == scale {
+                int += 1;
+                frac = 0;
+            }
+            limbs[0] = int as u32;
+            limbs[1] = (int >> 32) as u32;
+        }
+        let start = n;
+        let mut top = limbs.iter().rposition(|&l| l != 0).unwrap_or(0);
+        loop {
+            let mut rem = 0u64;
+            for l in limbs[..=top].iter_mut().rev() {
+                let cur = rem << 32 | *l as u64;
+                *l = (cur / 10) as u32;
+                rem = cur % 10;
+            }
+            out[n] = b'0' + rem as u8;
+            n += 1;
+            while top > 0 && limbs[top] == 0 {
+                top -= 1;
+            }
+            if limbs[top] == 0 {
+                break;
+            }
+        }
+        out[start..n].reverse();
+        if places > 0 {
+            out[n] = b'.';
+            for i in (1..=places as usize).rev() {
+                out[n + i] = b'0' + (frac % 10) as u8;
+                frac /= 10;
+            }
+            n += 1 + places as usize;
+        }
+        f.write_str(std::str::from_utf8(&out[..n]).expect("ascii"))
+    }
+}
+
 /// `s` in capitals, as `str::to_uppercase` writes them, for every
 /// character the fonts draw (`drawable`); any other character stays as it
 /// is. It spares the wasm std's Unicode case table.
@@ -957,6 +1051,42 @@ mod tests {
                 let (ours, std) = (clampf(x, lo, hi), x.clamp(lo, hi));
                 assert!(ours.to_bits() == std.to_bits() || (ours.is_nan() && std.is_nan()), "{x} in {lo}..{hi}: {ours} vs {std}");
             }
+        }
+    }
+
+    #[test]
+    fn fixed_writes_what_format_writes() {
+        let check = |v: f64, p: u32| assert_eq!(fixed(v, p).to_string(), format!("{:.*}", p as usize, v), "{v:e} with {p}");
+        let check32 = |v: f32, p: u32| assert_eq!(fixed(v, p).to_string(), format!("{:.*}", p as usize, v), "{v:e} (f32) with {p}");
+        let edge = [
+            0.0, -0.0, 0.5, 1.5, 2.5, -2.5, 0.25, 0.35, 0.05, 0.15, 9.95, 99.995, 0.00005, 0.000049999, 0.99995, 0.999949, 1e-300,
+            f64::MIN_POSITIVE, 5e-324, f64::MAX, f64::MIN, f32::MAX as f64, 9007199254740993.0, 18446744073709551616.0, 1e20,
+            123456789.12345679, -0.0004, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -f64::NAN,
+        ];
+        for v in edge {
+            for p in 0..=19 {
+                check(v, p);
+                check32(v as f32, p);
+            }
+        }
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        for _ in 0..20_000 {
+            let p = (next() % 6) as u32;
+            check(f64::from_bits(next()), p);
+            check32(f32::from_bits(next() as u32), p);
+        }
+        for _ in 0..100_000 {
+            let p = (next() % 5) as u32;
+            let v = (next() % 4_000_000) as f64 / 2048.0 - 1000.0;
+            check(v, p);
+            check32(v as f32, p);
+            check((next() % 100_000) as f64 / 1000.0, p);
         }
     }
 

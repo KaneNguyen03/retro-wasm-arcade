@@ -1529,7 +1529,7 @@ impl TienLen {
     pub(super) fn online_probe(&self, out: &mut String) {
         let g = self.geo();
         let l = lay(self.portrait);
-        let frac = |p: Vec2| (p.x / g.size.x, p.y / g.size.y);
+        let frac = |p: Vec2| (fixed(p.x / g.size.x, 4), fixed(p.y / g.size.y, 4));
         let o = self.online.as_ref().expect("online");
         let screen = match &o.screen {
             Screen::Lobby => "lobby",
@@ -1568,7 +1568,7 @@ impl TienLen {
         for (i, (&c, &p)) in hand.iter().zip(&slots).enumerate() {
             let w = g.card_w;
             let (x, y) = frac(p - vec2(w * 0.3, self.lift(c) + w * 0.5));
-            let _ = write!(out, "{}{{\"card\":\"{c}\",\"x\":{x:.4},\"y\":{y:.4},\"sel\":{}}}", if i > 0 { "," } else { "" }, self.selected.contains(c));
+            let _ = write!(out, "{}{{\"card\":\"{c}\",\"x\":{x},\"y\":{y},\"sel\":{}}}", if i > 0 { "," } else { "" }, self.selected.contains(c));
         }
         out.push_str("],\"hint\":");
         match (self.your_turn() && screen == "playing").then(|| self.suggestion()) {
@@ -1584,7 +1584,7 @@ impl TienLen {
         }
         let mut button = |name: &str, r: Rect| {
             let (x, y) = frac(r.center());
-            let _ = write!(out, ",\"{name}\":[{x:.4},{y:.4}]");
+            let _ = write!(out, ",\"{name}\":[{x},{y}]");
         };
         button("play", g.play);
         button("pass", g.pass);
@@ -1627,7 +1627,7 @@ impl TienLen {
             let (ox, oy) = frac(off.center());
             let _ = write!(
                 out,
-                "{}{{\"seat\":{seat},\"kind\":\"{kind}\",\"level\":{},\"add\":[{ax:.4},{ay:.4}],\"lvl\":[{lx:.4},{ly:.4}],\"off\":[{ox:.4},{oy:.4}]}}",
+                "{}{{\"seat\":{seat},\"kind\":\"{kind}\",\"level\":{},\"add\":[{ax},{ay}],\"lvl\":[{lx},{ly}],\"off\":[{ox},{oy}]}}",
                 if local > 1 { "," } else { "" },
                 x.map_or(0, |x| x.level)
             );
@@ -1642,13 +1642,13 @@ impl TienLen {
         for (i, &(seat, id, _)) in o.chat.fun.reactions.iter().enumerate() {
             let Some(spot) = cx.seats.iter().find(|s| s.seat == seat) else { continue };
             let (r, _) = crate::fun::reaction_box(&room, spot, id);
-            let _ = write!(out, "{}[{:.4},{:.4},{:.4},{:.4},{}]", if i > 0 { "," } else { "" }, r.x / g.size.x, r.y / g.size.y, r.w / g.size.x, r.h / g.size.y, o.rot(seat));
+            let _ = write!(out, "{}[{},{},{},{},{}]", if i > 0 { "," } else { "" }, fixed(r.x / g.size.x, 4), fixed(r.y / g.size.y, 4), fixed(r.w / g.size.x, 4), fixed(r.h / g.size.y, 4), o.rot(seat));
         }
         out.push(']');
         let _ = write!(out, ",\"rules\":{},\"rules_open\":{},\"rule_rows\":[", v.map_or(0, |v| v.rules), o.rules_open);
         for (i, r) in card_ui::option_rects(l.sheet, RULE_ROWS).iter().enumerate() {
             let (x, y) = frac(r.center());
-            let _ = write!(out, "{}[{x:.4},{y:.4}]", if i > 0 { "," } else { "" });
+            let _ = write!(out, "{}[{x},{y}]", if i > 0 { "," } else { "" });
         }
         // The end-of-hand reveal: every seat's cards left (server seats) and the units.
         out.push_str("],\"reveal\":");
@@ -1665,8 +1665,8 @@ impl TienLen {
             None => out.push_str("null"),
         }
         let tally = v.map_or(0, |v| v.tally.len());
-        let sheet = if v.is_some_and(|v| v.table.phase == TPhase::Results) { self.sheet_k(o.result_age) } else { 0.0 };
-        let _ = write!(out, ",\"tally\":{tally},\"sheet\":{sheet:.2},\"last_play\":");
+        let sheet = fixed(if v.is_some_and(|v| v.table.phase == TPhase::Results) { self.sheet_k(o.result_age) } else { 0.0 }, 2);
+        let _ = write!(out, ",\"tally\":{tally},\"sheet\":{sheet},\"last_play\":");
         match self.pile.last() {
             Some(p) => {
                 let cards = p.cards.iter().fold(CardSet::EMPTY, |m, c| m.with(c.0));

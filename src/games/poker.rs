@@ -1405,7 +1405,7 @@ impl Poker {
                 }
             }
         }
-        let starts = self.net.as_ref().filter(|n| n.starts_in > 0.5).map(|n| tr(S::PkStartsIn).replace("{}", &format!("{:.0}", n.starts_in.ceil())));
+        let starts = self.net.as_ref().filter(|n| n.starts_in > 0.5).map(|n| tr(S::PkStartsIn).replace("{}", &fixed(n.starts_in.ceil(), 0).to_string()));
         let Some(v) = &self.view else {
             // Without a seat (given up for idle hands): say so; SIT DOWN is below.
             text(tr(if self.seatless() { S::TlErrSeatLost } else { S::TlWaitingHost }), sz.x / 2.0, centre.y, 18.0, pal::WHITE);
@@ -1541,7 +1541,7 @@ impl Poker {
             tr([S::PkPreflop, S::PkFlop, S::PkTurn, S::PkRiver][v.street as usize % 4]).to_string()
         };
         if let Some(nt) = self.net.as_ref().filter(|n| n.turn_left > 0.0 && self.ready()) {
-            let _ = write!(line, "  {:.0}s", nt.turn_left.ceil());
+            let _ = write!(line, "  {}s", fixed(nt.turn_left.ceil(), 0));
         }
         if let (true, Some(st)) = (v.over && self.settled(), &starts) {
             let _ = write!(line, "  ·  {st}");
@@ -1560,7 +1560,7 @@ impl Poker {
         }
         let mut name = table_ui::hand_name(hole.union(CardSet::of(&self.board_order[..shown])));
         if let Some(&(_, e)) = self.odds.iter().find(|o| o.0 == seat).filter(|_| !self.settled()) {
-            let _ = write!(name, "  {:.0}%", e * 100.0);
+            let _ = write!(name, "  {}%", fixed(e * 100.0, 0));
         }
         Some(name)
     }
@@ -1887,10 +1887,10 @@ impl ArcadeGame for Poker {
             }
             let _ = write!(
                 out,
-                "\"{:?}\":[{:.4},{:.4},{}]",
+                "\"{:?}\":[{},{},{}]",
                 b.action,
-                b.rect.center().x / sz.x,
-                b.rect.center().y / sz.y,
+                fixed(b.rect.center().x / sz.x, 4),
+                fixed(b.rect.center().y / sz.y, 4),
                 b.enabled
             );
         }
@@ -1915,7 +1915,7 @@ impl ArcadeGame for Poker {
             );
             if self.screen == Screen::Table {
                 let cx = self.chat_ctx();
-                let at = |r: Rect| format!("[{:.4},{:.4}]", r.center().x / sz.x, r.center().y / sz.y);
+                let at = |r: Rect| format!("[{},{}]", fixed(r.center().x / sz.x, 4), fixed(r.center().y / sz.y, 4));
                 let named: Vec<String> = n.chat.probe_buttons(&cx).into_iter().map(|(k, r)| format!("\"{k}\":{}", at(r))).collect();
                 let _ = write!(out, ",\"chatButtons\":{{{}}}", named.join(","));
                 n.chat.probe(out);
@@ -1929,7 +1929,7 @@ impl ArcadeGame for Poker {
             );
             let (h, _) = self.hole();
             let sz = self.size();
-            let _ = write!(out, ",\"hole\":[{:.4},{:.4}],\"peek\":{:.2},\"dealing\":{},\"runout\":{},\"shown\":{}", h.x / sz.x, h.y / sz.y, self.peek, self.clock - self.hole_at < self.deal_time(), self.runout.is_some() && !self.settled(), self.board_shown());
+            let _ = write!(out, ",\"hole\":[{},{}],\"peek\":{},\"dealing\":{},\"runout\":{},\"shown\":{}", fixed(h.x / sz.x, 4), fixed(h.y / sz.y, 4), fixed(self.peek, 2), self.clock - self.hole_at < self.deal_time(), self.runout.is_some() && !self.settled(), self.board_shown());
         }
         out.push('}');
     }

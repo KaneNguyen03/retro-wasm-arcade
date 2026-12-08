@@ -419,7 +419,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
             let low = down && secs <= LOW_TIME && secs > 0.0;
             let beat = if low && !calm() { 1.0 + 0.1 * (clock * 9.0).sin().abs() } else { 1.0 };
             let color = if low || (down && secs <= 0.0) { pal::RED } else { pal::WHITE };
-            label(format_args!("{:.0}s", secs.max(0.0).ceil()), |s| {
+            label(format_args!("{}s", fixed(secs.max(0.0).ceil(), 0)), |s| {
                 let fs = ui::fit(s, vs, room);
                 text_scaled(s, lx + text_width(s, fs) / 2.0, vy, fs * beat, fs, color)
             });
