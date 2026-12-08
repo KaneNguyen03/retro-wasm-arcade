@@ -267,14 +267,12 @@ deploying to Pages and the Jenkins setup.
 
 ## Credits
 
-- Font: [Oxanium](https://github.com/sevmeyer/oxanium) Bold by Severin Meyer,
-  SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
-- Font for Vietnamese and other text beyond ASCII:
-  [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) Bold by Cadson
-  Demak, SIL Open Font License 1.1 (`assets/fonts/OFL-ChakraPetch.txt`),
-  from https://github.com/google/fonts/tree/main/ofl/chakrapetch.
+- Font: [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro)
+  SemiBold by the Be Vietnam Pro Project Authors, SIL Open Font License 1.1
+  (`assets/fonts/OFL-BeVietnamPro.txt`), a Latin and Vietnamese subset
+  (`docs/assets.md`).
 - Sound and music: synthesised in `src/sound.rs`, made for this project.
 
 ## Licence
 
-[MIT](LICENSE). The fonts in `assets/fonts/` keep their own licence, the SIL Open Font License 1.1.
+[MIT](LICENSE). The font in `assets/fonts/` keeps its own licence, the SIL Open Font License 1.1.

@@ -26,7 +26,7 @@ pub mod size {
 }
 
 /// Smallest size `fit` shrinks text to; below it, `ellipsize` cuts it.
-pub const FIT_FLOOR: f32 = 11.0;
+pub const FIT_FLOOR: f32 = 12.0;
 
 /// Hub colours on top of `pal`.
 pub mod ink {
@@ -332,25 +332,30 @@ pub fn chip(x: f32, y: f32, label: &str, color: Color, size: f32) -> f32 {
 }
 
 /// The largest size up to `size` at which `s` is no wider than `room`, but
-/// never under `FIT_FLOOR` (see `fitted` for text that must not overflow).
+/// never under 85% of `size` nor under `FIT_FLOOR` (see `fitted` for text
+/// that must not overflow).
 pub fn fit(s: &str, size: f32, room: f32) -> f32 {
     let w = text_width(s, size);
     if w > room && w > 0.0 {
-        (size * room / w).floor().max(FIT_FLOOR.min(size))
+        (size * room / w).floor().max(fit_floor(size))
     } else {
         size
     }
 }
 
-/// `s` at the largest size up to `size` that fits `room`; when even
-/// `FIT_FLOOR` is too wide, cut with "…".
+fn fit_floor(size: f32) -> f32 {
+    (0.85 * size).max(FIT_FLOOR).min(size)
+}
+
+/// `s` at the largest size up to `size` that fits `room`; when even `fit`'s
+/// floor is too wide, cut with "…".
 pub fn fitted(s: &str, size: f32, room: f32) -> (std::borrow::Cow<'_, str>, f32) {
     let size = fit(s, size, room);
     (ellipsize(s, size, room), size)
 }
 
 /// `s` at (`x`, `y`), as large as `size` while it fits `room`, cut with "…"
-/// below `FIT_FLOOR`.
+/// below `fit`'s floor.
 pub fn text_fit(s: &str, x: f32, y: f32, size: f32, room: f32, color: Color) {
     let (s, size) = fitted(s, size, room);
     text(&s, x, y, size, color);
@@ -362,14 +367,13 @@ pub fn center_fit(s: &str, cx: f32, y: f32, size: f32, room: f32, color: Color) 
     text_center(&s, cx, y, size, color);
 }
 
-/// Text cut to fit `room` at `size`, with "…" (or "..." for plain ASCII, so
-/// it stays in the display font). Borrows when it fits, which is the usual
-/// case, and allocates once otherwise.
+/// Text cut to fit `room` at `size`, with "…". Borrows when it fits, which
+/// is the usual case, and allocates once otherwise.
 pub fn ellipsize(s: &str, size: f32, room: f32) -> std::borrow::Cow<'_, str> {
     if text_width(s, size) <= room {
         return std::borrow::Cow::Borrowed(s);
     }
-    let dots = if s.is_ascii() { "..." } else { "…" };
+    let dots = "…";
     let mut out = String::with_capacity(s.len() + dots.len());
     for c in s.chars() {
         out.push(c);
@@ -619,6 +623,14 @@ mod tests {
             t.update(p, down, pressed, released, 0.0, true);
         }
         t
+    }
+
+    #[test]
+    fn fitted_text_shrinks_to_at_most_fifteen_percent_under_its_token_and_never_under_12() {
+        assert_eq!(fit_floor(42.0), 35.7);
+        assert_eq!(fit_floor(16.0), 13.6);
+        assert_eq!(fit_floor(14.0), 12.0);
+        assert_eq!(fit_floor(11.0), 11.0);
     }
 
     #[test]

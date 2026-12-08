@@ -872,24 +872,21 @@ impl ResultCard<'_> {
         let headline = tr(if won { S::Won } else { S::Lost });
         let size = ui::fit(headline, if self.compact { 34.0 } else { 42.0 }, r.w - 40.0);
         let base = r.y + if self.compact { 44.0 } else { 58.0 };
-        // One typeface for the whole word, though it is drawn letter by letter.
-        in_face_of(headline, || {
-            let mut x = cx - text_width(headline, size) / 2.0;
-            let mut buf = [0u8; 4];
-            for (i, ch) in headline.chars().enumerate() {
-                let letter: &str = ch.encode_utf8(&mut buf);
-                let letter_w = text_width(letter, size);
-                let wave = if reduced {
-                    0.0
-                } else if won {
-                    -((clock * 5.0 - i as f32 * 0.6).sin().max(0.0)) * 8.0
-                } else {
-                    (clock * 31.0 + i as f32 * 1.9).sin() * (1.5 * (1.0 - self.shown / 1.2).max(0.0) * 4.0).min(3.0)
-                };
-                text_pop(letter, x + letter_w / 2.0, base + wave, size, tone);
-                x += letter_w;
-            }
-        });
+        let mut x = cx - text_width(headline, size) / 2.0;
+        let mut buf = [0u8; 4];
+        for (i, ch) in headline.chars().enumerate() {
+            let letter: &str = ch.encode_utf8(&mut buf);
+            let letter_w = text_width(letter, size);
+            let wave = if reduced {
+                0.0
+            } else if won {
+                -((clock * 5.0 - i as f32 * 0.6).sin().max(0.0)) * 8.0
+            } else {
+                (clock * 31.0 + i as f32 * 1.9).sin() * (1.5 * (1.0 - self.shown / 1.2).max(0.0) * 4.0).min(3.0)
+            };
+            text_pop(letter, x + letter_w / 2.0, base + wave, size, tone);
+            x += letter_w;
+        }
 
         // Why it ended, in one line under the headline.
         let (reason, reason_size) = ui::fitted(self.reason, if self.compact { ui::size::BODY } else { 17.0 }, r.w - 40.0);
@@ -1034,8 +1031,8 @@ async fn main() {
     post::init(harness::param("glow").map(|g| g != 0));
     sound::init();
     i18n::init();
-    // The fallback font holds only the letters in use: those of every UI
-    // string from the start, others (a nickname) as they appear.
+    // The font holds only the letters in use: those of every UI string from
+    // the start, others (a nickname) as they appear.
     for s in i18n::all_strings().chain(["…", "Tiến lên", "0123456789"]) {
         preload_letters(s);
     }

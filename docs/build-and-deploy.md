@@ -31,8 +31,8 @@ trunk build --release
 ```
 
 The site is written to `dist/`: `index.html`, `gl.js`, the `arcade_*.js`
-plugins from `web/`, `retro-wasm-arcade.wasm` and `fonts/` (the two fonts
-with their licences, fetched at start). It is fully static.
+plugins from `web/`, `retro-wasm-arcade.wasm` and `fonts/` (the font
+and its licence, fetched at start). It is fully static.
 
 ## Tests
 

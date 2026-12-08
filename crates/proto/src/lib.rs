@@ -104,8 +104,8 @@ pub fn clean_nickname(raw: &str) -> String {
 /// Typographic marks a chat line may use besides [`NAME_LETTERS`].
 pub const CHAT_MARKS: &str = chat_marks!();
 /// Everything drawn besides printable ASCII: [`NAME_LETTERS`], then
-/// [`CHAT_MARKS`].
-pub const EXTRA_CHARS: &str = concat!(name_letters!(), chat_marks!());
+/// [`CHAT_MARKS`], then the marks only UI strings use (× ½ ¾ — −).
+pub const EXTRA_CHARS: &str = concat!(name_letters!(), chat_marks!(), "×½¾—−");
 /// The emoji a chat line may hold, then the card suits besides the heart:
 /// one code point each, kept as they are by the server. The fonts cannot
 /// draw them; the client shows each its own way.
@@ -381,8 +381,8 @@ mod tests {
     }
 
     #[test]
-    fn the_drawn_letters_are_the_name_letters_then_the_chat_marks() {
-        assert_eq!(EXTRA_CHARS.strip_prefix(NAME_LETTERS), Some(CHAT_MARKS));
+    fn the_drawn_letters_are_the_name_letters_the_chat_marks_then_the_ui_marks() {
+        assert_eq!(EXTRA_CHARS.strip_prefix(NAME_LETTERS).and_then(|rest| rest.strip_prefix(CHAT_MARKS)), Some("×½¾—−"));
         let letters: Vec<char> = EXTRA_CHARS.chars().collect();
         for (i, c) in letters.iter().enumerate() {
             assert!(!c.is_ascii() && !letters[..i].contains(c), "{c}");

@@ -62,7 +62,7 @@
     st.boxSizing = "border-box";
     st.margin = "0";
     st.padding = "0 12px";
-    st.font = "16px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    st.font = "16px 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
     st.color = "#f2f7ff";
     st.background = "#0b1830";
     st.border = "2px solid #2de2c8";

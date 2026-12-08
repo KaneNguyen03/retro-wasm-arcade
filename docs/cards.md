@@ -526,7 +526,7 @@ at `"s"`, 475 ms at 3; a Tiến lên Hard bot move 2.43 ms, 1.82 ms, 1.37 ms.
 
 ## Trap: new Vietnamese letters
 
-Every size of the fallback font (Chakra Petch) rasterises every non-ASCII
+Every size of the font rasterises every non-ASCII
 letter used by any UI string (`common::preload_letters`). The first draft
 of the Tiến lên strings added twelve new letters (Ỏ, Ý, ủ, ỳ, ...) and the
 font atlas then overflowed the GPU's texture limit on the browser check's

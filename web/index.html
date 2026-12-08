@@ -8,6 +8,12 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <style>
+    @font-face {
+      font-family: "Be Vietnam Pro";
+      src: url("fonts/BeVietnamPro-SemiBold.ttf") format("truetype");
+      font-weight: 600;
+      font-display: swap;
+    }
     html, body {
       margin: 0;
       padding: 0;
@@ -48,7 +54,7 @@
   <link data-trunk rel="copy-file" href="arcade_net.js">
   <link data-trunk rel="copy-file" href="arcade_tables.js">
   <link data-trunk rel="copy-file" href="arcade_chat.js">
-  <!-- The fonts and their licences, fetched by the wasm at start (src/common.rs). -->
+  <!-- The font and its licence, fetched by the wasm at start (src/common.rs) and used by the overlays (@font-face above). -->
   <link data-trunk rel="copy-dir" href="../assets/fonts">
 </head>
 <body>

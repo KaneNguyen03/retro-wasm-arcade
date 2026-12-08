@@ -39,13 +39,13 @@ pub fn fit(s: &str, size: f32, room: f32) -> f32 {
 
 /// Centred text at `size`, from the nearest raster size.
 pub fn put(s: &str, cx: f32, y: f32, size: f32, color: Color) {
-    in_face_of(s, || text_scaled(s, cx, y, size, rest_of(size), color));
+    text_scaled(s, cx, y, size, rest_of(size), color);
 }
 
 /// Centred text whose size changes from frame to frame (a pop, a card in
 /// flight): rasterised at the one size nearest `rest`, whatever its size now.
 pub fn put_moving(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
-    in_face_of(s, || text_scaled(s, cx, y, size, rest_of(rest), color));
+    text_scaled(s, cx, y, size, rest_of(rest), color);
 }
 
 /// Who sits in a seat.
@@ -311,7 +311,7 @@ pub fn human(c: Vec2, r: f32, col: Color, name: &str, t: f32, here: bool) {
     f.rect(-11.0, -8.0, 9.0, 2.0, alpha(pal::WHITE, 0.6));
     let initial = name.chars().next().map(|ch| upper(&name[..ch.len_utf8()])).unwrap_or_default();
     if !initial.is_empty() {
-        in_face_of(name, || text_center(&initial, c.x, c.y + r * 0.62, r * 0.55, INK));
+        text_center(&initial, c.x, c.y + r * 0.62, r * 0.55, INK);
     }
 }
 
