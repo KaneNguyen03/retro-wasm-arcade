@@ -14,7 +14,7 @@ source. What is missing is verification and review, not code.
 | Screen | Redrawn | Animation and feel in place |
 | --- | --- | --- |
 | Menu (`main.rs`: `draw_hall`, `draw_marquee`, `Hub::menu`) | Arcade hall backdrop, marquee with chasing bulbs, cabinet-style cards | Live preview per card (`ArcadeGame::preview`), hover lift, shutter transition (`draw_shutter`) |
-| HUD and overlays (`Hub::play`, `Pad::draw`, `Button::draw`) | Cabinet bar, score window, bezel round the field, domed touch pad | Shake applied to the field view, clipped to the bezel; end panel drops in after `LOSS_DELAY` / `WIN_DELAY`, score counts up, confetti and rays on a win |
+| HUD and overlays (`Hub::play`, `Pad::draw`, `kit.rs`) | Calm bar, score pill, a neutral frame with the game's colour as its 1 dp line, flat touch pad | Shake applied to the field view, clipped to the frame; the results card comes in after `LOSS_DELAY` / `WIN_DELAY`, the score counts up |
 | Hook Miner | Dusk sky, gantry, cave strata, drone, claw, nuggets, gems, rocks | Rope sag (`HookMiner::sag`), jaw open/close, spool turn, lamp cone, fuse-style timer, pop-ups |
 | Tank Siege | Factory floor, containers, bulkheads, steam vents, reactor core, tank, hover drones | Tread scroll, barrel recoil, muzzle flash, arrival beam, steam billow, core wreck |
 | Link Tiles | 16 symbols (`draw_symbol`), paper tiles, night-garden backdrop | Deal-in, select pulse, miss shake, travelling beam (`draw_beam`), reshuffle flip, fireworks on a win, tiles fall on time-up |
@@ -258,13 +258,20 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   field on upright screens (the field sits at the top of the play area
   instead of floating in the middle), beside it on wide ones, in the left
   column on a phone on its side; only without room does it fall back to a
-  line in the bar. Pause opens a sheet (resume, lobby, sound, music). The
-  results card shows the headline, one line saying why the run ended
-  (`ArcadeGame::end_reason`), the score counting up, best or NEW BEST, the points earned and "on this
-  device", PLAY AGAIN and LOBBY; a compact version on short windows.
-  `LOSS_DELAY`, `WIN_DELAY` and `PANEL_GRACE` are unchanged. Behind the
-  card the HUD's restart and pause are dimmed and off. The touch pad is
-  sized in CSS pixels (`hud::Pad::place`) and keeps clear of the safe area.
+  line in the bar. The chrome is the calm one of the card rooms (Bàn Êm,
+  `theme::CHROME`): the bar, columns, status panel and the frame round the
+  field are flat s1 and s2 with 1 dp hairlines, the game's own colour is
+  only the 1 dp line round the field, the pad is flat, and everything over
+  the field is drawn after the glow pass (`post::end`), so no text blooms.
+  Pause opens a sheet (resume, lobby, sound, music). The results card,
+  over a scrim on the whole window, shows the game's own end word
+  (`ArcadeGame::end_word`), one line saying why the run ended
+  (`ArcadeGame::end_reason`), the score counting up, the best or a new
+  best, the points earned with "on this device" (no line when nothing was
+  earned), and play again (the accent) and back to the lobby. Behind it
+  the HUD is off and the touch pad gone. `LOSS_DELAY`, `WIN_DELAY` and
+  `PANEL_GRACE` are unchanged. The touch pad is sized in CSS pixels
+  (`hud::Pad::place`) and keeps clear of the safe area.
 - **At a card table** (`Chrome::Table`, `hud::Layout::bar`): an app bar
   instead of the HUD, 52 px tall (44 on an upright phone under 720 px, 40
   on a phone on its side), with the field right under it: back, the game's

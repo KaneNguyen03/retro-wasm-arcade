@@ -335,12 +335,13 @@ fn pass(src: &Texture2D, dst: Option<&RenderTarget>, material: &Material) {
     gl_use_default_material();
 }
 
-/// Ends a frame: blooms the scene onto the canvas, when glow is on.
+/// Ends a frame: blooms the scene onto the canvas, when glow is on. Draws
+/// after it go straight to the canvas; a second call does nothing more.
 pub fn end() {
     POST.with(|p| {
         let p = p.borrow();
         let Some(post) = p.as_ref() else { return };
-        let Some(t) = post.targets.as_ref().filter(|_| post.active) else {
+        let Some(t) = post.targets.as_ref().filter(|_| post.active && target().is_some()) else {
             return;
         };
         // SAFETY: macroquad is single-threaded and the reference does not

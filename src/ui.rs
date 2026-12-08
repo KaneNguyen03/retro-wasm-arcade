@@ -19,8 +19,6 @@ pub mod size {
     pub const CAPTION: f32 = 12.0;
     /// The smallest text a player needs: hints, stat names, nav labels.
     pub const LABEL: f32 = 13.0;
-    pub const BODY: f32 = 15.0;
-    pub const TITLE: f32 = 18.0;
     pub const HEAD: f32 = 24.0;
     pub const HERO: f32 = 30.0;
 }
@@ -33,7 +31,6 @@ pub mod ink {
     use crate::art::hex;
     use macroquad::prelude::Color;
     pub const NIGHT: Color = hex(0x07061a);
-    pub const DUSK: Color = hex(0x1a0b2e);
     pub const CARD: Color = hex(0x141030);
     pub const CARD_LOW: Color = hex(0x0c0a1f);
     pub const LINE: Color = hex(0x2c2650);
@@ -394,14 +391,6 @@ pub fn ellipsize(s: &str, size: f32, room: f32) -> std::borrow::Cow<'_, str> {
     }
     out.push_str(dots);
     std::borrow::Cow::Owned(out)
-}
-
-/// A coin: the points currency.
-pub fn coin(c: Vec2, r: f32) {
-    art::disc(c + vec2(0.0, r * 0.15), r, shade(ink::GOLD, 0.45));
-    art::disc(c, r, ink::GOLD);
-    art::ring(c, r * 0.68, (r * 0.16).max(1.0), shade(ink::GOLD, 0.7));
-    art::disc(c + vec2(-r * 0.3, -r * 0.35), r * 0.22, alpha(pal::WHITE, 0.6));
 }
 
 /// A person's buddy hue: one name always gets the same one.

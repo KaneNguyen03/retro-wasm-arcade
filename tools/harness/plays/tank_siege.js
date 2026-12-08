@@ -24,6 +24,7 @@ function parse(probe) {
 }
 
 module.exports = {
+  pad: true,
   lockstep: true,
   score: {
     frames: 420,
