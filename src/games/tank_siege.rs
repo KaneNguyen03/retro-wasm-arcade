@@ -937,7 +937,7 @@ impl ArcadeGame for TankSiege {
         if self.status == Status::Lost {
             let k = ease_out(self.ended / 0.6);
             art::rect(0.0, 0.0, SIZE, SIZE, alpha(OUTLINE, 0.45 * k));
-            let line = tr(if self.core_standing() { S::TankLost } else { S::CoreBreached });
+            let line = tr(self.end_word());
             banner(line, None, SIZE / 2.0, 170.0 + 50.0 * drop_in(self.ended / 0.5), SIZE, 48.0, pal::RED, k);
         }
         self.fx.draw_flash(vec2(SIZE, SIZE));
@@ -1009,6 +1009,14 @@ impl ArcadeGame for TankSiege {
         if self.status == Status::Lost {
             let why = if self.core_standing() { S::WhyTankLost } else { S::WhyCoreLost };
             fill(out, tr(why), &[self.wave]);
+        }
+    }
+
+    fn end_word(&self) -> S {
+        if self.core_standing() {
+            S::TankLost
+        } else {
+            S::CoreBreached
         }
     }
 

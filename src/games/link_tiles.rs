@@ -924,9 +924,8 @@ impl ArcadeGame for LinkTiles {
         }
         if self.status != Status::Running {
             let k = ease_out(self.ended / 0.5);
-            let (line, color) = if lost { (tr(S::TimeUp), pal::RED) } else { (tr(S::BoardCleared), pal::YELLOW) };
             let y = field.y * 0.3 + 40.0 * drop_in(self.ended / 0.5);
-            banner(line, None, field.x / 2.0, y, field.x, 52.0, color, k);
+            banner(tr(self.end_word()), None, field.x / 2.0, y, field.x, 52.0, if lost { pal::RED } else { pal::YELLOW }, k);
         }
         self.fx.draw_flash(field);
     }
@@ -1020,6 +1019,14 @@ impl ArcadeGame for LinkTiles {
             Status::Lost => fill(out, tr(S::WhyPairsLeft), &[self.pairs_left]),
             Status::Won => fill(out, tr(S::WhyBoardCleared), &[self.time_left.max(0.0).ceil() as u32]),
             Status::Running => {}
+        }
+    }
+
+    fn end_word(&self) -> S {
+        if self.status == Status::Won {
+            S::BoardCleared
+        } else {
+            S::TimeUp
         }
     }
 

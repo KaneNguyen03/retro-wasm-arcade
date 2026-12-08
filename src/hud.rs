@@ -15,14 +15,14 @@
 //! (`Layout::bar`, `app_bar`) with its ⋯ and leave sheets, and the field
 //! right under it.
 
-use crate::art::{self, mix, tint};
+use crate::art::{self, tint};
 use crate::common::*;
 use crate::games::Stat;
 use crate::i18n::{tr, S};
 use crate::kit;
 use crate::sound::{self, Setting};
-use crate::theme::ty;
-use crate::ui::{self, ink, size, Icon, Insets, Taps};
+use crate::theme::{ty, CHROME};
+use crate::ui::{self, size, Icon, Insets, Taps};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
@@ -103,32 +103,24 @@ impl Pad {
         (self.stick.y - self.stick_radius * 1.5).min(self.action.y - self.action_radius * 1.25)
     }
 
-    pub fn draw(&self, dir: (i32, i32), action: bool, label: &str, accent: Color) {
-        // The stick: a dished base, four arrows, and a cap that leans.
+    pub fn draw(&self, dir: (i32, i32), action: bool, label: &str) {
+        let p = CHROME;
+        // The stick: a flat base, four arrows, and a cap that leans.
         let (c, r) = (self.stick, self.stick_radius);
-        art::disc(c + vec2(0.0, 4.0), r + 3.0, alpha(pal::INK, 0.6));
-        art::WORLD.disc_grad(c.x, c.y, r, alpha(pal::PANEL, 0.92), alpha(mix(pal::PANEL, accent, 0.25), 0.92));
-        art::ring(c, r, 3.0, alpha(accent, 0.8));
+        art::disc(c, r, p.line);
+        art::disc(c, r - 1.0, p.s1);
         for (d, turn) in [((1, 0), 0.0), ((0, 1), TAU / 4.0), ((-1, 0), TAU / 2.0), ((0, -1), TAU * 0.75)] {
             let f = art::Frame::new(c, turn, r);
-            let color = if d == dir { pal::WHITE } else { alpha(accent, 0.75) };
-            f.tri((0.86, 0.0), (0.58, -0.2), (0.58, 0.2), color);
+            f.tri((0.86, 0.0), (0.58, -0.2), (0.58, 0.2), if d == dir { p.accent } else { p.text_low });
         }
         let lean = vec2(dir.0 as f32, dir.1 as f32) * r * 0.22;
-        art::disc(c + lean + vec2(0.0, 5.0), r * 0.36, alpha(pal::INK, 0.6));
-        art::WORLD.disc_grad(c.x + lean.x, c.y + lean.y, r * 0.36, tint(accent, 0.35), shade(accent, 0.6));
-        art::disc(c + lean + vec2(-r * 0.1, -r * 0.12), r * 0.1, alpha(pal::WHITE, 0.5));
+        art::disc(c + lean, r * 0.36, if dir == (0, 0) { p.s2 } else { p.s3 });
 
-        // The action button: a domed cap that sinks when held.
+        // The action button: a flat face, ringed in the accent while held.
         let (c, r) = (self.action, self.action_radius);
-        let sink = if action { 4.0 } else { 0.0 };
-        art::disc(c + vec2(0.0, 6.0), r + 2.0, alpha(pal::INK, 0.7));
-        art::disc(c + vec2(0.0, 4.0), r, shade(accent, 0.35));
-        let cap = c + vec2(0.0, sink - 2.0);
-        art::WORLD.disc_grad(cap.x, cap.y, r - 3.0, tint(accent, if action { 0.55 } else { 0.2 }), shade(accent, 0.7));
-        art::WORLD.ellipse(cap.x - r * 0.25, cap.y - r * 0.42, r * 0.4, r * 0.16, alpha(pal::WHITE, 0.4));
-        let (label, size) = ui::fitted(label, r * 0.46, r * 1.6);
-        text_pop(&label, cap.x, cap.y + size * 0.32, size, pal::WHITE);
+        art::disc(c, r, if action { p.accent } else { p.line });
+        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { p.s2 });
+        kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::CAPTION, p.text_hi, 0.5);
     }
 }
 
@@ -351,8 +343,8 @@ const LOW_TIME: f32 = 10.0;
 /// The status panel: each stat with its name over a large value; lives as
 /// hearts, a countdown that turns red in its last seconds, the goal as a
 /// bar. `column` stacks them; otherwise they sit side by side.
-pub fn status_panel(r: Rect, column: bool, stats: &[Stat], accent: Color, clock: f32) {
-    ui::card(r, 14.0, accent, 0.15);
+pub fn status_panel(r: Rect, column: bool, stats: &[Stat], clock: f32) {
+    kit::surface(r, 14.0, CHROME.s1, CHROME.line);
     let n = stats.len().max(1) as f32;
     // The goal (a number pair and a bar) gets a wider cell in a row.
     let weight = |s: &Stat| if matches!(s, Stat::Goal { .. }) { 1.5 } else { 1.0 };
@@ -369,9 +361,9 @@ pub fn status_panel(r: Rect, column: bool, stats: &[Stat], accent: Color, clock:
         };
         if i > 0 {
             if column {
-                art::rect(cell.x, cell.y, cell.w, 1.0, alpha(ink::LINE, 0.9));
+                art::rect(cell.x, cell.y, cell.w, 1.0, CHROME.line);
             } else {
-                art::rect(cell.x, cell.y + 8.0, 1.0, cell.h - 16.0, alpha(ink::LINE, 0.9));
+                art::rect(cell.x, cell.y + 8.0, 1.0, cell.h - 16.0, CHROME.line);
             }
         }
         draw_stat(stat, cell, column, clock);
@@ -381,6 +373,7 @@ pub fn status_panel(r: Rect, column: bool, stats: &[Stat], accent: Color, clock:
 }
 
 fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
+    let p = CHROME;
     let pad = if column { 0.0 } else { 10.0 };
     let (lx, room) = (c.x + pad, c.w - pad * 2.0);
     let name = stat_name(stat);
@@ -390,7 +383,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
     let name_room = if inline { room * 0.5 - 4.0 } else { room };
     let (name, label_size) = ui::fitted(name, size::LABEL, name_room);
     let label_y = if inline { c.center().y + 5.0 } else { c.y + if column { 19.0 } else { 22.0 } };
-    text(&name, lx, label_y, label_size, ink::SOFT);
+    text(&name, lx, label_y, label_size, p.text_mid);
     // The value fills what is left under the label: up to 30 px in a
     // column, 38 in a row; 18 beside the name.
     let (lx, room, vs, vy) = if inline {
@@ -405,20 +398,20 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
             let step = r * 2.6;
             if n as f32 * step <= room && n <= 6 {
                 for i in 0..n {
-                    heart(vec2(lx + r * 1.2 + i as f32 * step, vy - vs * 0.32), r, pal::RED);
+                    heart(vec2(lx + r * 1.2 + i as f32 * step, vy - vs * 0.32), r, p.neg);
                 }
             } else {
-                heart(vec2(lx + r * 1.2, vy - vs * 0.32), r, pal::RED);
-                label(format_args!("x{n}"), |s| text(s, lx + r * 2.8, vy, vs, pal::WHITE));
+                heart(vec2(lx + r * 1.2, vy - vs * 0.32), r, p.neg);
+                label(format_args!("x{n}"), |s| text(s, lx + r * 2.8, vy, vs, p.text_hi));
             }
             if n == 0 {
-                label(format_args!("0"), |s| text(s, lx, vy, vs, pal::RED));
+                label(format_args!("0"), |s| text(s, lx, vy, vs, p.neg));
             }
         }
         Stat::Time { secs, down } => {
             let low = down && secs <= LOW_TIME && secs > 0.0;
             let beat = if low && !calm() { 1.0 + 0.1 * (clock * 9.0).sin().abs() } else { 1.0 };
-            let color = if low || (down && secs <= 0.0) { pal::RED } else { pal::WHITE };
+            let color = if low || (down && secs <= 0.0) { p.neg } else { p.text_hi };
             label(format_args!("{}s", fixed(secs.max(0.0).ceil(), 0)), |s| {
                 let fs = ui::fit(s, vs, room);
                 text_scaled(s, lx + text_width(s, fs) / 2.0, vy, fs * beat, fs, color)
@@ -426,12 +419,12 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
         }
         Stat::Goal { score, target } => {
             let reached = score >= target;
-            let color = if reached { pal::GREEN } else { ink::GOLD };
+            let color = if reached { p.pos } else { p.gold };
             let vs = vs.min(26.0);
             label(format_args!("{score} / {target}"), |s| text(s, lx, vy, ui::fit(s, vs, room), color));
             let bar = Rect::new(lx, vy + 6.0, room, 6.0);
             if bar.bottom() <= c.bottom() + 2.0 {
-                art::rrect(bar, 3.0, ink::LINE);
+                art::rrect(bar, 3.0, p.s3);
                 let k = (score as f32 / target.max(1) as f32).min(1.0);
                 if k > 0.0 {
                     art::rrect(Rect::new(bar.x, bar.y, (bar.w * k).max(6.0), bar.h), 3.0, color);
@@ -439,7 +432,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
             }
         }
         Stat::Stage(_, n) | Stat::Count(_, n) => {
-            label(format_args!("{n}"), |s| text(s, lx, vy, ui::fit(s, vs, room), pal::WHITE));
+            label(format_args!("{n}"), |s| text(s, lx, vy, ui::fit(s, vs, room), p.text_hi));
         }
     }
 }

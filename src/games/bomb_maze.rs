@@ -703,8 +703,7 @@ impl ArcadeGame for BombMaze {
             if !won {
                 art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(INK, 0.45 * k));
             }
-            let (line, color) = if won { (tr(S::MazeCleared), FIRE_HOT) } else { (tr(S::SapperDown), pal::RED) };
-            banner(line, None, FIELD.x / 2.0, 110.0 + 40.0 * drop_in(self.ended / 0.5), FIELD.x, 48.0, color, k);
+            banner(tr(self.end_word()), None, FIELD.x / 2.0, 110.0 + 40.0 * drop_in(self.ended / 0.5), FIELD.x, 48.0, if won { FIRE_HOT } else { pal::RED }, k);
         }
         self.fx.draw_flash(FIELD);
     }
@@ -809,6 +808,14 @@ impl ArcadeGame for BombMaze {
             Status::Won => fill(out, tr(S::WhyMazeCleared), &[self.elapsed.ceil() as u32]),
             Status::Lost => out.push_str(tr(if self.caught { S::WhyCaught } else { S::WhyOwnBlast })),
             Status::Running => {}
+        }
+    }
+
+    fn end_word(&self) -> S {
+        if self.status == Status::Won {
+            S::MazeCleared
+        } else {
+            S::SapperDown
         }
     }
 }
