@@ -679,14 +679,19 @@ page keeps well under that, and makes good what was dropped:
 | Call | Body | Answer |
 | --- | --- | --- |
 | `POST /v1/tables/quick` | `{"room": "beginner" \| "standard" \| "masters"}` | a seat at a public table of that room (the lobby picks it) |
-| `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host |
+| `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
 | `POST /v1/tables/rooms/<CODE>` | `{}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
 | `POST /v1/tables/<id>/resume` | `{}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
 
 Each answers `{"table", "ticket", "seat", "waiting", "code", "link", "socket"}`.
 `seat` is -1 and `waiting` a seat number when the hand is already going: you
-take that bot's seat when it ends. Errors: 400 `bad_room`, 404
-`unknown_room`, 409 `table_full`, 429 `rate_limited`.
+take that bot's seat when it ends. Errors, beside those any call with a key
+can get (`docs/backend.md`, "API"): 400 `bad_json`, `bad_room`, `bad_game` or
+`bad_seats`; 403 `removed` (the host removed you); 404 `unknown_room`; 409
+`table_full`, `wrong_game`, `too_many_tables` or `too_many_rooms`; 413
+`body_too_large`; 429 `rate_limited`, `tables_full` or `daily_hands`; 503
+`busy` (the table gave up on a call), `no_table` or `no_code` (no table took
+the join, or no room code was free, after a few tries).
 
 The page then opens `GET <socket>?ticket=<ticket>` as a WebSocket. A ticket
 is 32 random characters, works once and for 60 seconds, and is checked by the
@@ -1164,9 +1169,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     page the state, and tries again by alarm no sooner than 30 s later.
   - A socket that could not open is answered 503 (one accepted already is
     closed) and its ticket still works.
-  - A join by code or a resume whose table call gave up is answered 503
-    `busy`: the page tries a resume again and keeps the seat, and shows
-    "The table is busy: try again" for a join.
+  - A new room, a join by code or a resume whose table call gave up is
+    answered 503 `busy`. The page tries a resume again and keeps the seat.
+    For a new room or a join it shows "The table is busy: try again".
   - A PLAY AGAIN that cannot ask the lobby is refused as `busy`.
 
   A call the table gave up on is not cancelled, and D1 may still apply it
