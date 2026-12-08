@@ -814,8 +814,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
         check("resumes", !(await d.state()).paused, "still paused");
         if (!table && gameIndex === index % games.length) {
-          // Play again is on the pause sheet only: a new run, and the best
-          // of the one it ends is kept.
           const before = (await d.state()).score;
           await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
           await d.frames(8);

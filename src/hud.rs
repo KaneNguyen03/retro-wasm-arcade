@@ -174,7 +174,6 @@ impl Layout {
         let bar_y = inset.top + (HUD_BAR - b) / 2.0;
         let menu = Rect::new(inset.left + 8.0, bar_y, b, b);
         let pause = Rect::new(w - inset.right - 8.0 - b, bar_y, b, b);
-        // The pill grows leftwards from the pause button, sized to the score.
         let pill = Rect::new(pause.x - 8.0, bar_y, 0.0, 44.0);
         let mut area = Rect::new(inset.left + GAP, hud_h + GAP, w - inset.left - inset.right - GAP * 2.0, h - hud_h - inset.bottom - GAP * 2.0);
         let pad = with_pad.then(|| {

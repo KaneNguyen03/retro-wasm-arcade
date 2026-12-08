@@ -99,7 +99,6 @@ struct Outcome {
     /// The run as submitted to the ledger, for the points it earned.
     run: RunId,
     age: f32,
-    fresh_press: bool,
 }
 
 struct Session {
@@ -111,6 +110,7 @@ struct Session {
     outcome: Option<Outcome>,
     /// Whether the touch action button was held last frame (for edge detection).
     action_held: bool,
+    fresh_press: bool,
 }
 
 enum Screen {
@@ -194,6 +194,7 @@ impl Hub {
             pause_age: 0.0,
             outcome: None,
             action_held: false,
+            fresh_press: false,
         });
     }
 
@@ -398,7 +399,9 @@ impl Hub {
         let pad = lay.pad.as_ref().filter(|_| !over);
         let (menu_rect, pause_rect) = (lay.menu, lay.pause);
         harness::target("field", field, ui.scale);
-        harness::target("menu", menu_rect, ui.scale);
+        if shown <= 0.0 {
+            harness::target("menu", menu_rect, ui.scale);
+        }
         if !over {
             harness::target("pause", pause_rect, ui.scale);
         }
@@ -493,7 +496,6 @@ impl Hub {
                     new_best,
                     run,
                     age: 0.0,
-                    fresh_press: false,
                 });
             }
         }
@@ -527,9 +529,7 @@ impl Hub {
         }
 
         let mut hud_taps = taps;
-        let card = (shown > 0.0).then(|| ResultCard::rect(w, h, self.touch_seen));
-        let on_card = card.is_some_and(|r| r.contains(taps.pos) || taps.start.is_some_and(|s| r.contains(s)));
-        hud_taps.enabled = taps.enabled && !busy && !session.paused && !on_card;
+        hud_taps.enabled = taps.enabled && !busy && !sheet_up;
         let mut ask_leave = false;
         let toggle_pause;
         let score = game.score();
@@ -545,8 +545,6 @@ impl Hub {
             ask_leave = back;
             toggle_pause = more;
         } else {
-            // HUD: back, title (and the status line when the panel has no
-            // room), score, pause; across the top, or in side columns.
             let p = CHROME;
             match lay.columns {
                 Some((left, right)) => {
@@ -616,9 +614,12 @@ impl Hub {
         let mut close = false;
         let listening = panel_listens(session.paused, shown) && !busy;
         let confirm = listening && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter));
+        if taps.pressed {
+            session.fresh_press = sheet_up && listening;
+        }
         if session.paused {
             let mut sheet_taps = taps;
-            sheet_taps.enabled = taps.enabled && !busy;
+            sheet_taps.enabled = taps.enabled && !busy && session.fresh_press;
             let rise = ui::opening(session.pause_age, theme::motion::SHEET_IN);
             let asked = if session.leave_sheet {
                 hud::leave_sheet(&sheet_taps, w, h, inset, rise, ui.scale)
@@ -631,12 +632,9 @@ impl Hub {
                 sound::play(Sfx::Select);
                 restart = true;
             }
-        } else if let (Some(outcome), true) = (&mut session.outcome, sheet_up) {
-            if taps.pressed {
-                outcome.fresh_press = listening;
-            }
+        } else if let (Some(outcome), true) = (&session.outcome, sheet_up) {
             let mut card_taps = taps;
-            card_taps.enabled = taps.enabled && listening && outcome.fresh_press;
+            card_taps.enabled = taps.enabled && listening && session.fresh_press;
             self.reason.clear();
             game.end_reason(&mut self.reason);
             let card = ResultCard {
@@ -742,7 +740,6 @@ impl ResultCard<'_> {
         (again, Rect::new(again.right() + 12.0, again.y, half, 52.0))
     }
 
-    /// Draws it; returns (play again, lobby).
     fn draw(&self, taps: &Taps, w: f32, h: f32, scale: f32, reduced: bool) -> (bool, bool) {
         let p = CHROME;
         let rise = if reduced { 1.0 } else { ui::opening(self.shown, theme::motion::SHEET_IN) };
