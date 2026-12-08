@@ -735,6 +735,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       // the field; the other sizes do when there is room. A card table
       // (chrome "table") has no panel: its status line is in the field.
       const shown = await d.state();
+      const padded = Boolean(shown.targets.stick && shown.targets.action);
       const panel = shown.targets.status;
       const table = shown.chrome === "table";
       if (table) {
@@ -845,8 +846,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           check("the results card says why the run ended", Boolean(st.targets.reason), "no reason line");
           const live = ["restart", "pause"].filter((n) => st.targets[n]);
           check("the HUD's restart and pause are off behind the card", live.length === 0, `still live: ${live.join(", ")}`);
-          const pad = ["stick", "action"].filter((n) => st.targets[n]);
-          check("the touch pad is gone behind the card", pad.length === 0, `still there: ${pad.join(", ")}`);
+          if (padded) {
+            const pad = ["stick", "action"].filter((n) => st.targets[n]);
+            check("the touch pad, shown in play, is gone behind the card", pad.length === 0, `still there: ${pad.join(", ")}`);
+          }
           const problems = targetProblems(st.targets, viewport);
           check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
           bests[game.id] = kept;

@@ -105,7 +105,6 @@ impl Pad {
 
     pub fn draw(&self, dir: (i32, i32), action: bool, label: &str) {
         let p = CHROME;
-        // The stick: a flat base, four arrows, and a cap that leans.
         let (c, r) = (self.stick, self.stick_radius);
         art::disc(c, r, p.line);
         art::disc(c, r - 1.0, p.s1);
@@ -116,11 +115,10 @@ impl Pad {
         let lean = vec2(dir.0 as f32, dir.1 as f32) * r * 0.22;
         art::disc(c + lean, r * 0.36, if dir == (0, 0) { p.s2 } else { p.s3 });
 
-        // The action button: a flat face, ringed in the accent while held.
         let (c, r) = (self.action, self.action_radius);
         art::disc(c, r, if action { p.accent } else { p.line });
         art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { p.s2 });
-        kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::CAPTION, p.text_hi, 0.5);
+        kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
     }
 }
 

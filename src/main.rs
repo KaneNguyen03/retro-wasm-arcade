@@ -393,13 +393,10 @@ impl Hub {
         let over = session.outcome.is_some();
         let shown = session.outcome.as_ref().map_or(0.0, |o| panel_shown(o.status, o.age));
         let sheet_up = session.paused || shown > 0.0;
-        // The pad goes once the run is over.
         let pad = lay.pad.as_ref().filter(|_| !over);
         let (menu_rect, restart_rect, pause_rect) = (lay.menu, lay.restart, lay.pause);
         harness::target("field", field, ui.scale);
         harness::target("menu", menu_rect, ui.scale);
-        // Behind the results card, restart and pause are off: the card's
-        // play again is the one way on.
         if !over {
             if !table {
                 harness::target("restart", restart_rect, ui.scale);
@@ -501,15 +498,12 @@ impl Hub {
             }
         }
 
-        // Backdrop: one calm surface; round an arcade field, a neutral frame
-        // whose 1 dp line is the game's own colour.
         art::rect(0.0, 0.0, w, h, theme::BG);
         if !table {
             kit::surface(Rect::new(field.x - 6.0, field.y - 6.0, field.w + 12.0, field.h + 12.0), 10.0, CHROME.s1, CHROME.line);
             art::rect(field.x - 1.0, field.y - 1.0, field.w + 2.0, field.h + 2.0, accent);
         }
 
-        // The field itself, clipped to its frame and shaken by the game.
         let shake = if session.paused || reduced { Vec2::ZERO } else { game.shake() };
         let shaken = View {
             scale: field_view.scale,
@@ -521,7 +515,6 @@ impl Hub {
         game.draw();
         art::Frame::smooth(false);
         clip(None);
-        // Only the field glows: everything over it is drawn after the pass.
         post::end();
         ui.apply();
         if harness::testing() {
@@ -533,8 +526,6 @@ impl Hub {
             }
         }
 
-        // The results card and a table's sheet cover the HUD; an arcade
-        // game's pause sheet leaves it in reach.
         let mut hud_taps = taps;
         hud_taps.enabled = taps.enabled && !busy && shown <= 0.0 && !(table && session.paused);
         let mut ask_leave = false;
@@ -582,7 +573,7 @@ impl Hub {
                 Some(_) => lay.pill,
                 None => {
                     let score_w = label(format_args!("{score}"), |s| table_ui::width(s, ty::TITLE));
-                    let pill_w = score_w.max(best_line(&mut |s| table_ui::width(s, ty::CAPTION))) + 24.0;
+                    let pill_w = score_w.max(best_line(&mut |s| table_ui::width(s, ty::META))) + 24.0;
                     Rect::new(lay.pill.x - pill_w, lay.pill.y, pill_w, lay.pill.h)
                 }
             };
@@ -590,7 +581,7 @@ impl Hub {
             let (score_y, best_y) = if pill.h > 48.0 { (25.0, 42.0) } else { (21.0, 37.0) };
             let (cx, room) = (pill.center().x, pill.w - 12.0);
             label(format_args!("{score}"), |s| kit::label(s, cx, pill.y + score_y, ty::TITLE, room, ty::LABEL, p.text_hi, 0.5));
-            best_line(&mut |s| kit::label(s, cx, pill.y + best_y, ty::CAPTION, room, ty::CAPTION, p.text_mid, 0.5));
+            best_line(&mut |s| kit::label(s, cx, pill.y + best_y, ty::META, room, ty::META, p.text_mid, 0.5));
             if lay.title_room > 0.0 {
                 let tx = lay.title.x;
                 let room = (pill.x - 10.0 - tx).max(10.0);
@@ -601,7 +592,7 @@ impl Hub {
                     kit::label(game.title(), tx, lay.title.y + 25.0, ty::HEAD, room, ty::LABEL, p.text_hi, 0.0);
                     self.hud.clear();
                     games::write_line(&self.stats, &mut self.hud);
-                    kit::label(&self.hud, tx, lay.title.y + 44.0, ty::META, room, ty::CAPTION, p.text_mid, 0.0);
+                    kit::label(&self.hud, tx, lay.title.y + 44.0, ty::META, room, ty::META, p.text_mid, 0.0);
                 }
             } else if let (Some((left, _)), None) = (lay.columns, status) {
                 // Side columns with no room for the panel anywhere: the status
@@ -609,7 +600,7 @@ impl Hub {
                 for (i, stat) in self.stats.iter().enumerate() {
                     self.hud.clear();
                     stat.write(&mut self.hud);
-                    kit::label(&self.hud, left.x + 10.0, menu_rect.bottom() + 22.0 + i as f32 * 18.0, ty::LABEL, left.w - 20.0, ty::CAPTION, p.text_mid, 0.0);
+                    kit::label(&self.hud, left.x + 10.0, menu_rect.bottom() + 22.0 + i as f32 * 18.0, ty::LABEL, left.w - 20.0, ty::META, p.text_mid, 0.0);
                 }
             }
             if let Some((panel, column)) = status {
@@ -621,7 +612,7 @@ impl Hub {
             pad.draw(pad_state.0, pad_state.1, game.action_label());
         }
 
-        // The pause sheet, or the results card.
+        // Pause sheet, or the results card.
         let mut close = false;
         let listening = panel_listens(session.paused, shown) && !busy;
         let confirm = listening && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter));
@@ -776,9 +767,6 @@ fn pause_sheet(taps: &Taps, w: f32, h: f32, hud_h: f32, accent: Color, rise: f32
     (resumed, left)
 }
 
-/// The card after a run, over a scrim on the whole window: the game's end
-/// word, why the run ended, the score, the best, the points earned, play
-/// again and back to the lobby.
 struct ResultCard<'a> {
     word: S,
     /// Why the run ended (`ArcadeGame::end_reason`), translated.
@@ -789,24 +777,21 @@ struct ResultCard<'a> {
     earned: Earned,
     /// Points are only kept on this device: say so.
     local: bool,
-    /// Seconds since the card started to come in.
+    /// Seconds since the card started to drop in.
     shown: f32,
     touch: bool,
 }
 
 impl ResultCard<'_> {
-    /// Where the card goes in a `w` x `h` window; on a desktop it also
-    /// holds the key hint.
     fn rect(w: f32, h: f32, touch: bool) -> Rect {
         let cw = w.min(392.0) - 32.0;
         let ch = (h - 16.0).min(if touch { 254.0 } else { 278.0 });
         Rect::new((w - cw) / 2.0, (h - ch) / 2.0, cw, ch)
     }
 
-    /// Play again and back to the lobby, side by side on the card `r`.
-    fn buttons(r: Rect) -> (Rect, Rect) {
+    fn buttons(r: Rect, touch: bool) -> (Rect, Rect) {
         let half = (r.w - 52.0) / 2.0;
-        let again = Rect::new(r.x + 20.0, r.y + 182.0, half, 52.0);
+        let again = Rect::new(r.x + 20.0, r.bottom() - if touch { 72.0 } else { 96.0 }, half, 52.0);
         (again, Rect::new(again.right() + 12.0, again.y, half, 52.0))
     }
 
@@ -821,19 +806,17 @@ impl ResultCard<'_> {
         let (cx, room) = (r.center().x, r.w - 40.0);
         kit::label(tr(self.word), cx, r.y + 46.0, ty::TITLE_L, room, ty::TITLE, p.text_hi, 0.5);
         if !self.reason.is_empty() {
-            let rw = kit::label(self.reason, cx, r.y + 72.0, ty::LABEL, room, ty::CAPTION, p.text_mid, 0.5);
+            let rw = kit::label(self.reason, cx, r.y + 72.0, ty::LABEL, room, ty::META, p.text_mid, 0.5);
             harness::target("reason", Rect::new(cx - rw / 2.0, r.y + 58.0, rw, 18.0), scale);
         }
         // The score counts up as the card lands.
         let counted = if reduced { self.score } else { (self.score as f32 * ease_out(self.shown / 0.9)) as u32 };
         label(format_args!("{counted}"), |s| kit::label(s, cx, r.y + 116.0, ty::DISPLAY, room, ty::TITLE, p.text_hi, 0.5));
         if self.new_best {
-            kit::label(tr(S::NewBest), cx, r.y + 140.0, ty::META, room, ty::CAPTION, p.gold, 0.5);
+            kit::label(tr(S::NewBest), cx, r.y + 140.0, ty::META, room, ty::META, p.gold, 0.5);
         } else {
-            label(format_args!("{} {}", tr(S::Record), self.best), |s| kit::label(s, cx, r.y + 140.0, ty::META, room, ty::CAPTION, p.text_mid, 0.5));
+            label(format_args!("{} {}", tr(S::Record), self.best), |s| kit::label(s, cx, r.y + 140.0, ty::META, room, ty::META, p.text_mid, 0.5));
         }
-        // The points earned and where they live, unless none were; a server
-        // may still be answering, or may have failed.
         let y = r.y + 162.0;
         match self.earned {
             Earned::Done(0) => {}
@@ -841,23 +824,23 @@ impl ResultCard<'_> {
                 let place = if self.local { tr(S::OnDevice) } else { "" };
                 let aw = table_ui::width(s, ty::META);
                 let x = cx - (aw + if self.local { 8.0 + table_ui::width(place, ty::META) } else { 0.0 }) / 2.0;
-                kit::label(s, x, y, ty::META, room, ty::CAPTION, p.gold, 0.0);
+                kit::label(s, x, y, ty::META, room, ty::META, p.gold, 0.0);
                 if self.local {
-                    kit::label(place, x + aw + 8.0, y, ty::META, room - aw - 8.0, ty::CAPTION, p.text_mid, 0.0);
+                    kit::label(place, x + aw + 8.0, y, ty::META, room - aw - 8.0, ty::META, p.text_mid, 0.0);
                 }
             }),
             Earned::Pending | Earned::Failed => {
                 let failed = matches!(self.earned, Earned::Failed);
-                kit::label(tr(if failed { S::NotSaved } else { S::Saving }), cx, y, ty::META, room, ty::CAPTION, if failed { p.amber } else { p.text_mid }, 0.5);
+                kit::label(tr(if failed { S::NotSaved } else { S::Saving }), cx, y, ty::META, room, ty::META, if failed { p.amber } else { p.text_mid }, 0.5);
             }
         }
-        let (again, lobby) = Self::buttons(r);
+        let (again, lobby) = Self::buttons(r, self.touch);
         harness::target("again", again, scale);
         harness::target("lobby", lobby, scale);
         kit::button(again, tr(S::PlayAgain), kit::Kind::Primary, true, taps.held(again) as u8 as f32, 1.0);
         kit::button(lobby, tr(S::Lobby), kit::Kind::Secondary, true, taps.held(lobby) as u8 as f32, 1.0);
         if !self.touch {
-            kit::label(tr(S::KeysAgain), cx, r.y + 262.0, ty::CAPTION, room, ty::CAPTION, p.text_low, 0.5);
+            kit::label(tr(S::KeysAgain), cx, r.bottom() - 16.0, ty::META, room, ty::META, p.text_low, 0.5);
         }
         (taps.tapped(again), taps.tapped(lobby))
     }
@@ -902,15 +885,16 @@ mod tests {
 
     #[test]
     fn the_results_card_and_its_buttons_fit_every_window() {
-        for (w, h) in SHAPES {
+        for (w, h) in SHAPES.into_iter().chain([(740.0, 200.0)]) {
             for touch in [false, true] {
                 let r = ResultCard::rect(w, h, touch);
                 assert!(r.x >= 0.0 && r.right() <= w && r.y >= 0.0 && r.bottom() <= h, "{w}x{h}: {r:?}");
-                assert!((r.h - if touch { 254.0 } else { 278.0 }).abs() < 0.01, "{w}x{h}: the card is squeezed to {}", r.h);
-                let (again, lobby) = ResultCard::buttons(r);
+                let full = if touch { 254.0 } else { 278.0 };
+                assert!(h < full + 16.0 || (r.h - full).abs() < 0.01, "{w}x{h}: the card is squeezed to {}", r.h);
+                let (again, lobby) = ResultCard::buttons(r, touch);
                 for b in [again, lobby] {
                     assert!(b.w >= ui::MIN_TARGET && b.h >= ui::MIN_TARGET, "{w}x{h}: {b:?}");
-                    assert!(b.x >= r.x + 16.0 && b.right() <= r.right() - 16.0 && b.bottom() <= r.bottom() - 16.0, "{w}x{h}: {b:?} off {r:?}");
+                    assert!(b.x >= r.x + 16.0 && b.right() <= r.right() - 16.0 && b.y >= r.y + 16.0 && b.bottom() <= r.bottom() - 16.0, "{w}x{h}: {b:?} off {r:?}");
                 }
                 assert!(!again.overlaps(&lobby), "{w}x{h}");
             }

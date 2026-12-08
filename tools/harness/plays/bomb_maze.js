@@ -20,6 +20,7 @@ module.exports = {
   endings: [
     {
       expect: "lost",
+      everywhere: true,
       frames: 120,
       async step(d, i) {
         if (i % 10 === 0) {
