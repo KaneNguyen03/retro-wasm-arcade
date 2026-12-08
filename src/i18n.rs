@@ -73,7 +73,6 @@ strings! {
     Featured => "Featured", "Nổi bật";
     Play => "Play", "Chơi";
     MoreGames => "More games", "Trò chơi khác";
-    Best => "BEST", "KỶ LỤC";
     Record => "Best", "Kỷ lục";
     New => "New", "Mới";
     LineHookMiner => "Reel in gems before time runs out", "Kéo đá quý lên trước khi hết giờ";
@@ -170,19 +169,15 @@ strings! {
     InAppHint => "Zalo and Facebook browsers block Google: use the code.", "Trình duyệt Zalo, Facebook chặn Google: hãy dùng mã.";
 
     // In a game
-    Paused => "PAUSED", "TẠM DỪNG";
-    Resume => "RESUME", "TIẾP TỤC";
-    Restart => "RESTART", "CHƠI LẠI";
-    Lobby => "LOBBY", "SẢNH";
-    PlayAgain => "PLAY AGAIN", "CHƠI LẠI";
-    Won => "CLEARED!", "CHIẾN THẮNG!";
-    Lost => "GAME OVER", "HẾT LƯỢT";
-    Score => "SCORE", "ĐIỂM SỐ";
-    NewBest => "NEW BEST!", "KỶ LỤC MỚI!";
-    Earned => "Points earned", "Điểm nhận được";
+    Paused => "Paused", "Tạm dừng";
+    Resume => "Resume", "Tiếp tục";
+    Lobby => "Back to lobby", "Về sảnh";
+    PlayAgain => "Play again", "Chơi lại";
+    Won => "You win", "Bạn thắng";
+    Lost => "Game over", "Kết thúc";
+    NewBest => "New best", "Kỷ lục mới";
     Saving => "Saving…", "Đang lưu…";
     NotSaved => "Not saved", "Chưa lưu được";
-    KeysResume => "P or Space: resume", "P hoặc Space: tiếp tục";
     KeysAgain => "Space: play again", "Space: chơi lại";
     BarRoom => "Room", "Phòng";
     SheetBack => "Back to the table", "Về bàn";
@@ -200,33 +195,33 @@ strings! {
 
     // Inside the games: status, banners, popups, the pad button. `{}` is
     // filled in order by `fill`.
-    Level => "LEVEL", "MÀN";
-    Wave => "WAVE", "ĐỢT";
-    Flock => "FLOCK", "ĐÀN";
-    Lives => "LIVES", "MẠNG";
-    Time => "TIME", "GIỜ";
-    Goal => "GOAL", "MỤC TIÊU";
-    Foes => "FOES", "ĐỊCH";
-    PairsLeft => "PAIRS LEFT", "CẶP CÒN";
-    Wisps => "WISPS", "MA";
-    Charges => "CHARGES", "BOM";
-    Gun => "GUN", "SÚNG";
-    Fire => "FIRE", "BẮN";
-    Bomb => "BOMB", "BOM";
-    TimeUp => "TIME UP", "HẾT GIỜ";
-    GoalLine => "have {} points at time-up", "đạt {} điểm trước khi hết giờ";
-    TankLost => "TANK LOST", "MẤT XE TĂNG";
-    CoreBreached => "CORE BREACHED", "LÕI BỊ PHÁ";
-    GliderLost => "GLIDER LOST", "MẤT TÀU";
-    BoardCleared => "BOARD CLEARED", "XONG BÀN";
-    MazeCleared => "MAZE CLEARED", "XONG MÊ CUNG";
-    SapperDown => "SAPPER DOWN", "BẠN ĐÃ GỤC";
-    Reshuffled => "NO MOVES LEFT - RESHUFFLED", "HẾT NƯỚC ĐI - XÁO LẠI";
-    WaveClear => "WAVE CLEAR +{}", "XONG ĐỢT +{}";
-    FlockCleared => "FLOCK CLEARED +{}", "XONG ĐÀN +{}";
-    TimeBonus => "TIME BONUS +{}", "THƯỞNG GIỜ +{}";
-    Combo => "COMBO x{}", "CHUỖI x{}";
-    GunUp => "GUN UP", "NÂNG SÚNG";
+    Level => "Level", "Màn";
+    Wave => "Wave", "Đợt";
+    Flock => "Flock", "Đàn";
+    Lives => "Lives", "Mạng";
+    Time => "Time", "Giờ";
+    Goal => "Goal", "Mục tiêu";
+    Foes => "Foes", "Địch";
+    PairsLeft => "Pairs left", "Cặp còn";
+    Wisps => "Wisps", "Ma";
+    Charges => "Charges", "Bom";
+    Gun => "Gun", "Súng";
+    Fire => "Fire", "Bắn";
+    Bomb => "Bomb", "Bom";
+    TimeUp => "Time's up", "Hết giờ";
+    GoalLine => "Have {} points at time-up", "Đạt {} điểm trước khi hết giờ";
+    TankLost => "Tank lost", "Mất xe tăng";
+    CoreBreached => "Core breached", "Lõi bị phá";
+    GliderLost => "Glider lost", "Mất tàu";
+    BoardCleared => "Board cleared", "Xong bàn";
+    MazeCleared => "Maze cleared", "Xong mê cung";
+    SapperDown => "Sapper down", "Bạn đã gục";
+    Reshuffled => "No moves left: reshuffled", "Hết nước đi: xáo lại";
+    WaveClear => "Wave clear +{}", "Xong đợt +{}";
+    FlockCleared => "Flock cleared +{}", "Xong đàn +{}";
+    TimeBonus => "Time bonus +{}", "Thưởng giờ +{}";
+    Combo => "Combo x{}", "Chuỗi x{}";
+    GunUp => "Gun up", "Nâng súng";
 
     // Why a run ended, under the results headline.
     WhyTimeUp => "{} of {} points", "{} / {} điểm";

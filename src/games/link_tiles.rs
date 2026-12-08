@@ -214,6 +214,7 @@ pub struct LinkTiles {
     score: u32,
     status: Status,
     portrait: bool,
+    veiled: bool,
     // Presentation only.
     clock: f32,
     /// Seconds since the board was dealt; tiles pop in one after another.
@@ -659,6 +660,7 @@ impl LinkTiles {
             score: 0,
             status: Status::Running,
             portrait: false,
+            veiled: false,
             clock: 0.0,
             dealt: 0.0,
             hover: None,
@@ -784,6 +786,7 @@ impl ArcadeGame for LinkTiles {
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
+        self.veiled = false;
         self.clock += dt;
         self.dealt += dt;
         self.fx.update(dt);
@@ -841,7 +844,7 @@ impl ArcadeGame for LinkTiles {
         for r in 1..=ROWS {
             for c in 1..=COLS {
                 let symbol = self.grid[r][c];
-                if symbol == 0 {
+                if symbol == 0 || self.veiled {
                     continue;
                 }
                 let cell = (r, c);
@@ -868,7 +871,7 @@ impl ArcadeGame for LinkTiles {
         }
 
         // Cleared pairs pop while their beam is drawn.
-        for laser in &self.lasers {
+        for laser in self.lasers.iter().filter(|_| !self.veiled) {
             let k = laser.age / LASER_TIME;
             let pop = if k < 0.3 { 1.0 + 0.22 * (k / 0.3) } else { 1.22 * (1.0 - (k - 0.3) / 0.7) };
             let look = Look {
@@ -1015,6 +1018,10 @@ impl ArcadeGame for LinkTiles {
             Status::Won => fill(out, tr(S::WhyBoardCleared), &[self.time_left.max(0.0).ceil() as u32]),
             Status::Running => {}
         }
+    }
+
+    fn interrupted(&mut self) {
+        self.veiled = true;
     }
 
     fn end_word(&self) -> S {
@@ -1190,6 +1197,15 @@ mod tests {
         game.click((1, 3));
         assert_eq!(game.status(), Status::Won);
         assert!(game.score() >= 40);
+    }
+
+    #[test]
+    fn the_board_is_hidden_while_the_pause_sheet_is_up() {
+        let mut game = LinkTiles::new();
+        game.interrupted();
+        assert!(game.veiled, "paused: no tile is drawn");
+        game.update(0.016, &Input::default());
+        assert!(!game.veiled, "playing again: the tiles are back");
     }
 
     #[test]

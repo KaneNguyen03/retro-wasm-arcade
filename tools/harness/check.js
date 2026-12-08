@@ -753,6 +753,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       } else if (!panel) {
         note("no room for the status panel at this size: the status is in the HUD line");
       }
+      if (!table) {
+        const { menu, pause, restart } = shown.targets;
+        check("the HUD has back and pause, and no play again", menu && pause && !restart, Object.keys(shown.targets).join(", "));
+      }
       if (panel && field && table) {
         check("the table's status line is inside the field", inside(panel, field), JSON.stringify({ panel, field }));
       } else if (panel && field) {
@@ -800,8 +804,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         check("pauses", (await d.state()).paused, "P or the pause button did not pause");
         await d.frames(8);
         const sheet = await d.state();
-        const missing = ["resume", "lobby", "sound", "music"].filter((n) => !sheet.targets[n]);
-        check("the pause sheet has resume, lobby, sound and music", missing.length === 0, `missing ${missing.join(", ")}`);
+        const missing = ["resume", ...(table ? [] : ["restart"]), "lobby", "sound", "music"].filter((n) => !sheet.targets[n]);
+        check(`the pause sheet has resume, ${table ? "" : "play again, "}lobby, sound and music`, missing.length === 0, `missing ${missing.join(", ")}`);
         const problems = targetProblems(sheet.targets, viewport);
         check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
         if (gameIndex === index % games.length) {
@@ -809,6 +813,19 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         }
         await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
         check("resumes", !(await d.state()).paused, "still paused");
+        if (!table && gameIndex === index % games.length) {
+          // Play again is on the pause sheet only: a new run, and the best
+          // of the one it ends is kept.
+          const before = (await d.state()).score;
+          await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
+          await d.frames(8);
+          await d.press("restart", 2);
+          const fresh = await d.until((a) => a.status === "running" && !a.paused && a.score === 0, 30);
+          const now = await d.state();
+          check("play again on the pause sheet starts a new run", fresh, `status ${now.status}, paused ${now.paused}, score ${now.score}`);
+          const kept = await saved(game.id);
+          check("and keeps the best of the run it ends", kept >= before, `left with ${before}, localStorage has ${kept}`);
+        }
       }
 
       // Back to the menu: Esc and the MENU button take turns on the desktop.
