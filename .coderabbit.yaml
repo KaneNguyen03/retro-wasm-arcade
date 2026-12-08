@@ -135,7 +135,7 @@ reviews:
     - path: "crates/core-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
-        exports are wrapped in server/src/tables/rules.ts). It may depend on the cards, proto and arcade-core
+        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/tables/settle.ts). It may depend on the cards, proto and arcade-core
         (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
         decision of its own.
         Flag: rule logic here (it belongs in crates/cards, a server decision in crates/core); a change to an exported function or refusal code
@@ -148,14 +148,19 @@ reviews:
       instructions: |
         The server's decisions in Rust (package arcade-core): each game's limits (GAME_RULES, in the order of
         proto::GAME_IDS, held to it by a test) and the judge of a run's result (judge, refusals as the enum
-        Refused, whose numbers server/src/games.ts turns into the reasons the client gets). Only the server uses
-        it, through crates/core-wasm (run_judge). #![no_std], depends on proto only, the source rules of
-        crates/cards (tools/architecture/check.js enforces them).
+        Refused, whose numbers server/src/games.ts turns into the reasons the client gets), and the coins each
+        staked player gets back from a hand (settle::payouts, fixed arrays of 6, no allocator). Only the server
+        uses it, through crates/core-wasm (run_judge, st_in_ptr and st_payouts). #![no_std], depends on proto
+        only, the source rules of crates/cards (tools/architecture/check.js enforces them).
         Security (docs/security.md): judge is the anti-cheat gate for single-player runs. Flag a relaxed limit or
         a changed refusal that the PR description does not state; a quick_win_score (a win shorter than
         min_win_seconds that still passes) not derived from proto, as Tiến lên's TIEN_LEN_QUICK_WIN_SCORE is; a new Refused variant without its reason in
         REFUSALS in server/src/games.ts; a change to judge that server/test/leaves.test.ts (the TypeScript it
-        replaced, as its oracle) does not cover; a panic reachable from any f64 input.
+        replaced, as its oracle) does not cover; a panic reachable from any f64 input. In settle (coins, also
+        a security review): a change that breaks conservation (the payouts add up to exactly the stakes held),
+        lets a loser pay more than its stake, skips a pair or win cap, departs from the TypeScript's f64
+        arithmetic (JavaScript's Math.max and Math.min with NaN, the pair room floored and the win room not),
+        or that server/test/settle.test.ts (the TypeScript it replaced, as oracle) does not cover.
 
     - path: "crates/proto/**"
       instructions: |

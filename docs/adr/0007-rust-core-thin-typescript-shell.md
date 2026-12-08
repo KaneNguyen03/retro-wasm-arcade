@@ -82,6 +82,12 @@ Not scheduled, and reconsidered only on these conditions:
   are in `crates/core` (package `arcade-core`, `no_std`, depending on
   `proto` only), run in the server's wasm; `server/test/leaves.test.ts`
   keeps the TypeScript `judge` and `GAMES` they replaced as its oracle.
+- Since plan step 2.4 the stake arithmetic (`apportion` and `payouts`) is
+  `arcade_core::settle`, run in the server's wasm: `tables/settle.ts`
+  writes its numbers into one input area (`st_in_ptr`) and reads the answer
+  from the output buffer (`st_payouts`), so it is no longer a leaf.
+  `server/test/settle.test.ts` keeps the TypeScript it replaced as its
+  oracle, and checks that the coins held are conserved.
 - `crates/core-wasm` depended on `cards` only, so it keeps its own Poker
   move numbers (-1, -2, -3); the server's Poker tests send the generated
   codes through it. Since plan step 2.1 it may also depend on `proto`, and
