@@ -26,17 +26,19 @@ describe("weeks", () => {
   });
 });
 
-function holdingAnswerOf(sql: string) {
+function watch(sql: string, hold = false) {
   let release = () => {};
   let reached = () => {};
   const gate = new Promise<void>((r) => (release = r));
   const held = new Promise<void>((r) => (reached = r));
+  const reads: number[] = [];
   const db = env.DB;
-  const hold = async <T>(answer: Promise<T>): Promise<T> => {
-    const value = await answer;
+  const answer = async <T>(bound: D1PreparedStatement) => {
+    const result = await bound.all<T>();
+    reads.push(result.meta.rows_read);
     reached();
-    await gate;
-    return value;
+    if (hold) await gate;
+    return result;
   };
   const DB = {
     prepare(query: string) {
@@ -45,12 +47,12 @@ function holdingAnswerOf(sql: string) {
       return {
         bind(...args: unknown[]) {
           const bound = statement.bind(...args);
-          return { first: <T>() => hold(bound.first<T>()), all: <T>() => hold(bound.all<T>()) };
+          return { first: async () => (await answer(bound)).results[0] ?? null, all: () => answer(bound) };
         },
       };
     },
   } as unknown as D1Database;
-  return { env: { DB }, held, release };
+  return { env: { DB }, held, release, reads };
 }
 
 describe("the weekly leaderboard", () => {
@@ -173,7 +175,7 @@ describe("the weekly leaderboard", () => {
     const names = (r: { data: { top: { nickname: string }[] } }) => r.data.top.map((x) => x.nickname);
     expect(names(await call("GET", "/v1/leaderboard", { now: monday - 2 * MINUTE }))).toEqual(["Chi"]);
 
-    const own = holdingAnswerOf("AND account_id = ?");
+    const own = watch("AND account_id = ?", true);
     const reading = call("GET", "/v1/leaderboard", { key: a.key, now: monday - MINUTE, env: own.env });
     await own.held;
     await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Chi Hai" }, now: monday - MINUTE + 1_000 });
@@ -183,7 +185,7 @@ describe("the weekly leaderboard", () => {
     expect(during.data).toMatchObject({ week, me: { rank: 1 } });
     expect(during.data.top).toHaveLength(1);
 
-    const late = holdingAnswerOf("AND account_id = ?");
+    const late = watch("AND account_id = ?", true);
     const sunday = call("GET", "/v1/leaderboard", { key: a.key, now: monday - 10_000, env: late.env });
     await late.held;
     const next = await call("GET", "/v1/leaderboard", { now: monday + 10_000 });
@@ -202,13 +204,16 @@ describe("the weekly leaderboard", () => {
     await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
     const names = (r: { data: { top: { nickname: string }[] } }) => r.data.top.map((x) => x.nickname);
 
-    const top = holdingAnswerOf("ORDER BY w.points DESC");
+    const top = watch("ORDER BY w.points DESC", true);
     const filling = call("GET", "/v1/leaderboard", { now: t + 2 * MINUTE, env: top.env });
     await top.held;
     await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Dung Ba" }, now: t + 2 * MINUTE + 1_000 });
+    expect(names(await call("GET", "/v1/leaderboard", { now: t + 2 * MINUTE + 2_000 }))).toEqual(["Dung Ba"]);
     top.release();
     expect(names(await filling)).toEqual(["Dung"]);
-    expect(names(await call("GET", "/v1/leaderboard", { now: t + 2 * MINUTE + 2_000 }))).toEqual(["Dung Ba"]);
+    const later = watch("ORDER BY w.points DESC");
+    expect(names(await call("GET", "/v1/leaderboard", { now: t + 2 * MINUTE + 3_000, env: later.env }))).toEqual(["Dung Ba"]);
+    expect(later.reads).toEqual([]);
   });
 
   it("counts a player's rank at most to BOARD_RANK_CAP, then answers BOARD_RANK_CAP + 1", async () => {
@@ -227,6 +232,37 @@ describe("the weekly leaderboard", () => {
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR })).data.me.rank).toBe(BOARD_RANK_CAP);
     await ahead(BOARD_RANK_CAP, BOARD_RANK_CAP + 5);
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR })).data.me.rank).toBe(BOARD_RANK_CAP + 1);
+  });
+
+  it("reads about BOARD_RANK_CAP rows at most for a player's rank, however many tie with them", async () => {
+    const week = weekOf(MONDAY) + 10;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const mine = (await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? AND account_id = ?")
+      .bind(week, a.id)
+      .first<{ points: number; reached_at: number }>())!;
+    const others = (name: string, n: number, points: number, from: number, step: number) =>
+      env.DB.prepare(
+        `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
+         INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, ?3 || i, ?4, ?5 + i * ?6 FROM k`,
+      )
+        .bind(week, n, name, points, from, step)
+        .run();
+    const rank = async () => {
+      const count = watch("reached_at < ?3");
+      const board = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR, env: count.env });
+      expect(count.reads).toHaveLength(1);
+      expect(count.reads[0]).toBeLessThanOrEqual(BOARD_RANK_CAP + 10);
+      return board.data.me.rank;
+    };
+    await others("behind", 3 * BOARD_RANK_CAP, mine.points, mine.reached_at, 1);
+    await others("above", 5, mine.points + 1, 0, 0);
+    expect(await rank()).toBe(6);
+    await others("earlier", 1_500, mine.points, mine.reached_at, -1);
+    expect(await rank()).toBe(BOARD_RANK_CAP + 1);
+    await others("far above", 1_500, mine.points + 1, 0, 0);
+    expect(await rank()).toBe(BOARD_RANK_CAP + 1);
   });
 });
 

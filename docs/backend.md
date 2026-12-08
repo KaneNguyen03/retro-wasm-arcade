@@ -94,8 +94,10 @@ So about **12 rows per run**. With the tables (and the PoC's) at their worst, th
 preflights), each lobby visit 1 to 3, so the 100,000 requests a day are not
 the first limit. Reads: the board's top 50 are kept for 60 s in each
 Worker isolate, and the player's own rank counts at most
-`proto::BOARD_RANK_CAP` (1,000) rows ahead on the `weekly_board` index, so
-a board view reads at most about 1,000 rows, well inside 5 million a day at
+`proto::BOARD_RANK_CAP` (1,000) rows ahead on the `weekly_board` index (the
+higher scores first, then the equal scores reached earlier, up to what is
+left of the cap, so players tied behind are never read), so a board view
+reads at most about 1,000 rows, well inside 5 million a day at
 this scale. Past these numbers, or with real
 money involved, the Workers Paid plan (5 USD a month) is the step up.
 
@@ -442,7 +444,8 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   Monday counts for last week), ordering and ties, own rank outside the top
   50, the 60 s cache (another viewer's `me` never shown, dropped on a change
   in the isolate, never across the Monday boundary, a read in flight kept to
-  its own rows and never cached past a change), the rank cap, the read
+  its own rows and never cached past a change), the rank cap and the rows
+  its count reads however many tie, the read
   limit, the daily clean-up and its cron.
 - `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
   for two claims at once), coins from runs within their cap and apart from

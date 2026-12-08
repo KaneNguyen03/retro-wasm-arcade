@@ -678,7 +678,7 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
       .bind(week, LIMITS.boardSize)
       .all<{ account_id: string; points: number; nickname: string; total: number }>();
     board = { week, at: now, gen, rows: top.results };
-    topRows = board;
+    if (gen === boardGen) topRows = board;
   }
   let mine: { rank: number; points: number } | null = null;
   if (me) {
@@ -687,8 +687,9 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
       .first<{ points: number; reached_at: number }>();
     if (row) {
       const ahead = await env.DB.prepare(
-        `SELECT COUNT(*) AS n FROM (SELECT 1 FROM weekly WHERE week = ?1
-           AND (points > ?2 OR (points = ?2 AND reached_at < ?3)) LIMIT ?4)`,
+        `WITH higher(n) AS (SELECT COUNT(*) FROM (SELECT 1 FROM weekly WHERE week = ?1 AND points > ?2 LIMIT ?4))
+         SELECT (SELECT n FROM higher) + (SELECT COUNT(*) FROM (SELECT 1 FROM weekly
+           WHERE week = ?1 AND points = ?2 AND reached_at < ?3 LIMIT ?4 - (SELECT n FROM higher))) AS n`,
       )
         .bind(week, row.points, row.reached_at, BOARD_RANK_CAP)
         .first<{ n: number }>();
