@@ -99,6 +99,14 @@ export async function setTableWrites(day: number, writes: number, d1Rows = 0): P
   await env.DB.prepare("INSERT INTO table_writes (day, writes, d1_rows) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = excluded.writes, d1_rows = excluded.d1_rows").bind(day, writes, d1Rows).run();
 }
 
+export async function setTableRequests(day: number, requests: number): Promise<void> {
+  await env.DB.prepare("INSERT INTO table_writes (day, requests) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET requests = excluded.requests").bind(day, requests).run();
+}
+
+export async function tableRequests(day: number): Promise<number> {
+  return (await env.DB.prepare("SELECT requests FROM table_writes WHERE day = ?").bind(day).first<{ requests: number }>())?.requests ?? 0;
+}
+
 export async function tableRows(day: number): Promise<number> {
   return (await env.DB.prepare("SELECT d1_rows FROM table_writes WHERE day = ?").bind(day).first<{ d1_rows: number }>())?.d1_rows ?? 0;
 }
@@ -123,7 +131,7 @@ export async function tableWritesSentBy(table: string): Promise<{ day: number; d
     const db: D1Database = e.DB;
     const prepare = (sql: string) => {
       const statement = db.prepare(sql);
-      if (!sql.startsWith("INSERT INTO table_writes (day, writes, d1_rows) VALUES")) return statement;
+      if (!sql.startsWith("INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES")) return statement;
       const bind = statement.bind.bind(statement);
       statement.bind = (...values: unknown[]) => {
         sent.push({ day: values[0] as number, delta: values[1] as number });

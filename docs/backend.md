@@ -68,6 +68,10 @@ What Cloudflare's documentation said on 2026-11-28:
   are free; objects idle under the WebSocket Hibernation API are not billed
   for duration. The limits page is inconsistent about storage per object on
   Free (10 GB in its table, 1 GB in its FAQ); a card table needs kilobytes.
+  These limits are the Cloudflare account's: production and the PoC share
+  them. The tables count the Durable Object requests they cause and seat
+  nobody new past 80,000 a day (`docs/online-tables.md`, "Durable Object
+  requests").
 - **This server uses no Durable Object yet.** Accounts, points and the board
   need no coordination beyond what D1 statements give, so they are plain
   Worker requests. Durable Objects come with the card tables.
@@ -244,8 +248,11 @@ refused, by their declared length before they are read.
 
 The caps per game (`GAME_RULES` in `crates/core`), from each game's scoring code,
 set at about twice the fastest play we could construct so a strong player
-is never refused (one known gap: a Tiến lên instant win sent before 15 s,
-below):
+is never refused. One limit remains: the server times a run from when its
+ticket reached it (step 2), so a run of a few seconds whose ticket arrived
+late is refused as `too_short` when it scored and the server saw it for
+under 2 s. A Tiến lên win at the deal, at about 4 s or more, needs a ticket
+more than about 2 s late for that.
 
 | Game | Max score | Per second | Burst | Shortest win | Why |
 | --- | --- | --- | --- | --- | --- |
@@ -254,7 +261,7 @@ below):
 | Link Tiles | 4,860 | 100 | 1,600 | 20 s | 48 pairs at 20 plus up to 50 combo (3,360), plus 5 a second left of 300 at the clear (1,500) |
 | Star Flock | 500,000 | 400 | 600 | no win | 40 to 120 a bird, 200 a spare power-up, 300 a flock; three beams every 0.27 s at full power |
 | Bomb Maze | 4,000 | 150 | 1,000 | 8 s | 300 for each of three wisps, 10 a crate, up to 900 time bonus at the win |
-| Tiến lên (vs bots) | 3,000 | 60 | 1,000 | 15 s | 300/150/60/0 for the place, 20 a round, 50 a chop, times the room (x1 to x3): about 2,580 at most, the place points at once at the end; a win by play means playing out 13 cards against three bots, but after an instant win at the deal the run ends when the player leaves the reveal, which can be within seconds: sent before 15 s it is refused (`too_short` under 2 s, else `win_too_fast`), a known gap; no coins at stake, and like any run its points earn play coins within the daily play cap |
+| Tiến lên (vs bots) | 3,000 | 60 | 1,000 | 15 s; 2 s at 900 or less | 300/150/60/0 for the place (`proto::TIEN_LEN_PLACE_POINTS`), 20 a round, 50 a chop, times the room (x1 to x3): about 2,580 at most, the place points at once at the end; a win by play means playing out 13 cards against three bots, so not under 15 s; a win at the deal (an instant win, about one hand in 88) scores the place points alone, at most 900 in the top room (`quick_win_score`, `proto::TIEN_LEN_QUICK_WIN_SCORE`), and its run lasts about 4 s or more, so a win of 900 or less passes from 2 s (a run scoring 0, won or lost, passes at any length and earns nothing); no coins at stake, and like any run its points earn play coins within the daily play cap |
 | Poker (vs bots) | 610 | 60 | 610 | 2 s | 10 for each hand the player plays (a run is at most 5 hands, `HANDS` in `src/games/poker.rs`), then the chips won over the run, at most 500, at its end: 550 at most; the quickest hand, every bot folding to the player, still takes five bot turns of 0.48 s; practice chips, no coins at stake, and like any run its points earn play coins within the daily play cap |
 
 Why the daily cap is 1,000: an honest evening of play earns 200 to 400

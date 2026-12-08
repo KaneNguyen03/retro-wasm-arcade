@@ -40,6 +40,12 @@ Limits, "Use WebSockets"):
   the table: a table needs a few kilobytes), 100 classes, 30 s of CPU per
   request or message. Past any limit, operations of that kind fail until
   00:00 UTC.
+- **Checked again on 2026-12-07** (the pricing page as of 2026-11-13): the
+  same numbers. Requests "Include HTTP requests, RPC sessions, WebSocket
+  messages, and alarm invocations", and "A request is needed to create a
+  WebSocket connection". The Workers' own 100,000 requests a day are
+  separate. All of these are the Cloudflare account's: production and the
+  PoC share them.
 
 ### What that means for tables
 
@@ -282,6 +288,73 @@ move a lot cost more (each move of a person is a save), so:
       D1 rows, so a few accounts can fill this budget in minutes and close
       the tables for the rest of the UTC day, though not the quota
       ([#45](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/45)).
+  - **Durable Object requests, in the same row.** The free plan's 100,000
+    a day go on every call to a table or the lobby, every alarm, and
+    incoming socket messages at 20 to a request. A socket held open costs
+    no Worker request at all, and an unused quick join sets off about 7
+    (the lobby, the admit, reports and the table's alarms until it
+    closes), so the per-address limits alone let two addresses spend the
+    day.
+    - Each table counts what it causes in socket messages
+      (`TableState.requestUnits`, `messagesPerRequest`): 20 for each call
+      it serves (admit, socket) and each alarm, 20 for each call to the
+      lobby made by it (report, check) or by the Worker for its admit (the
+      admit's `lobby`), and 1 for each incoming message.
+    - A socket keeps its own messages in its attachment (no storage write,
+      kept through hibernation and evictions) until a bill takes them.
+      When it closes, they go to another open socket at the table, or to
+      the table's state, saved with the close. A socket the server has
+      closed is billed too until its close completes, even after its table
+      has closed and holds nothing (such a table keeps its count in memory
+      and bills the whole requests a departing socket carried at once; a
+      remainder under 20 units stays in memory and can be lost on an
+      eviction): a peer that never
+      answers the close can keep sending, and the table counts those
+      messages but cannot cut them off.
+    - Whole requests go with the table's bills, in the same `table_writes`
+      row (`requests`, migration `0007`), so they cost no extra row. A
+      table whose requests come without writes bills them once 50 wait
+      (`requestsBilledEvery`) and saves what it billed: one D1 row and one
+      storage write per 50 requests billed this way, about 1,800 of each
+      for the 90,000 up to the stop. Only calls and messages with nothing
+      else going on bill this way, and calls that keep coming to a stopped
+      table (made-up tickets) keep billing past it.
+    - `requestsAllTablesDay` = 80,000: the Worker seats nobody new
+      (`tables_full`: a quick join, a new room, a room code from someone
+      without a seat there). A comeback to a seat still held goes on, and
+      tables already playing deal on.
+    - `requestsStopDay` = 90,000: the hard stop above, found the same way
+      by a table's bill. A deal whose own batch bills the count to the stop
+      is refused as full (4006) and charges no player a hand.
+    - Not counted, in practice: a call to a table that holds nothing (a
+      made-up ticket; counted in that object's memory only, so calls spread
+      over many table names never reach a bill), and a lobby call refused
+      before a table is asked (an account
+      already at two tables, or hosting two rooms: the lobby refuses at the
+      first call, `/assign` for a quick join, `/check` for a room). Each
+      costs the sender one Worker request per DO request, and the Worker's
+      own 100,000 a day run out with them; no table can guard those.
+    - Counted, but lost if the table is evicted before its next save or
+      bill: events that change nothing at a table that holds state (a
+      made-up ticket, a ticket handed back again, an alarm with nothing to
+      do): about one bill period at a time while events end normally and
+      bills go through, more while D1 refuses bills or events time out
+      (a timed-out event skips its bill). Saving each would cost a storage
+      write per request. With repeated evictions these add up, so the
+      margin below is an estimate, not a bound.
+    - The PoC's tables have their own lines (`TABLE_REQUESTS_DAY` 2,500,
+      `TABLE_REQUESTS_STOP_DAY` 3,000), so the 10,000 left below
+      Cloudflare's 100,000 are about 7,000 for what no table counts, what
+      it loses this way and what tables have not billed yet.
+    - What one abuser can still do: unused quick joins cost about 50,000
+      counted requests a day from one address (300 an hour, about 7 each),
+      so two addresses reach the 80,000 line in about 19 hours, and N
+      addresses in about 38/N. From then on nobody new is seated at any
+      table until 00:00 UTC (07:00 in Vietnam); tables already playing go
+      on. The Worker then refuses a quick join or a new room before any
+      lobby or table call; a room code still asks the lobby and the table
+      whether the player holds a seat there (two requests) before it
+      answers `tables_full`.
   - **The deploy day:** migration `0005` seeds today's row from the old
     count at all tables (`table_hands`, key `"all"`: hands times 80, on both
     Vietnam days the UTC day touches), so a deploy in the middle of a day
@@ -1194,6 +1267,7 @@ between people who talk; the caps above bound what collusion can move.
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
 | Writes and D1 rows at all tables | 80,000 storage writes and 25,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for the D1 rows of a deal of one player, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
+| Durable Object requests at all tables | 80,000 a UTC day as the tables count them (calls, alarms, lobby calls, incoming socket messages at 20 to one): past it the Worker seats nobody new (`tables_full`), while comebacks to a seat still held and tables already playing go on; at 90,000 the hard stop above. The rest of the account's 100,000 (about 7,000 with the PoC's stop) is for what no table counts. Two addresses of unused quick joins reach the line in about 19 hours |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests
@@ -1261,11 +1335,13 @@ against the same daily limits as production. The PoC's tables therefore
 have lines of their own, set in its `wrangler.toml` vars and read by
 `tableBudgets`: deals stop at 2,500 storage writes (`TABLE_WRITES_DAY`),
 the hard stop is at 3,000 (`TABLE_WRITES_STOP_DAY`) and deals stop at
-1,500 D1 rows (`TABLE_D1_ROWS_DAY`). A var set to anything but a positive
+1,500 D1 rows (`TABLE_D1_ROWS_DAY`); new seats stop at 2,500 Durable
+Object requests (`TABLE_REQUESTS_DAY`) and their hard stop is at 3,000
+(`TABLE_REQUESTS_STOP_DAY`). A var set to anything but a positive
 whole number stops the PoC's tables instead of lifting their budget, no
-var goes above production's line, and the deal line never sits above the
-stop. A var left out would give the PoC production's lines, so
-`scripts/deploy-api-poc.sh` refuses to deploy unless all three are in
+var goes above production's line, and no line sits above its stop. A var
+left out would give the PoC production's lines, so
+`scripts/deploy-api-poc.sh` refuses to deploy unless all five are in
 `[env.poc.vars]`. So the PoC's tables bill at most about 3,000 of the
 account's 100,000 storage writes, out of production's 10,000 margin (above),
 and write about 2,500 D1 rows a day at worst; open rooms can hold more
@@ -1350,6 +1426,9 @@ Worker.
   keep a socket open while switching apps is untested).
 - The free plan's real numbers under load (the table above is computed from
   the code, not measured on Cloudflare).
+- The Durable Object request count is the tables' own, not Cloudflare's:
+  whether a socket's close is billed, and how often a server-closed socket's
+  close never comes back, were not seen on Cloudflare.
 - Points for online hands on the weekly board (planned in docs/backend.md;
   not built).
 - Spectators: a player who joins during a hand waits for a seat; there is no
