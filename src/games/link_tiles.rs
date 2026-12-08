@@ -9,7 +9,7 @@
 
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::i18n::{fill, tr, S};
-use crate::art::{self, ease_back, ease_out, hash, hash2, hex, mix, smooth, tint, Frame};
+use crate::art::{self, ease_back, hash, hash2, hex, mix, smooth, tint, Frame};
 use crate::common::*;
 use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
@@ -922,12 +922,6 @@ impl ArcadeGame for LinkTiles {
         if self.miss > 0.0 {
             art::frame_lines(Rect::new(0.0, 0.0, field.x, field.y), 6.0, alpha(pal::RED, self.miss * 3.0));
         }
-        if self.status != Status::Running {
-            let k = ease_out(self.ended / 0.5);
-            let (line, color) = if lost { (tr(S::TimeUp), pal::RED) } else { (tr(S::BoardCleared), pal::YELLOW) };
-            let y = field.y * 0.3 + 40.0 * drop_in(self.ended / 0.5);
-            banner(line, None, field.x / 2.0, y, field.x, 52.0, color, k);
-        }
         self.fx.draw_flash(field);
     }
 
@@ -1020,6 +1014,14 @@ impl ArcadeGame for LinkTiles {
             Status::Lost => fill(out, tr(S::WhyPairsLeft), &[self.pairs_left]),
             Status::Won => fill(out, tr(S::WhyBoardCleared), &[self.time_left.max(0.0).ceil() as u32]),
             Status::Running => {}
+        }
+    }
+
+    fn end_word(&self) -> S {
+        if self.status == Status::Won {
+            S::BoardCleared
+        } else {
+            S::TimeUp
         }
     }
 
@@ -1196,6 +1198,14 @@ mod tests {
         game.time_left = 0.01;
         game.update(0.02, &Input::default());
         assert_eq!(game.status(), Status::Lost);
+        for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+            crate::i18n::set_lang(lang);
+            let mut reason = String::new();
+            game.end_reason(&mut reason);
+            let word = tr(game.end_word()).to_lowercase();
+            assert!(!reason.is_empty() && !reason.contains("{}") && !reason.to_lowercase().contains(&word), "{reason:?} under {word:?}");
+        }
+        crate::i18n::set_lang(crate::i18n::Lang::En);
     }
 
     #[test]
