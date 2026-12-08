@@ -67,8 +67,22 @@ fi
 # The features are rustc's defaults for wasm32-unknown-unknown
 # (https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html);
 # the stripped wasm has no target_features section for wasm-opt to read them from.
+# --low-memory-unused assumes nothing lives in the first 1 KiB
+# (https://github.com/WebAssembly/binaryen/blob/version_123/src/passes/OptimizeAddedConstants.cpp).
+# rustc links wasm32 with --stack-first, the 1 MiB stack below the data
+# (https://github.com/rust-lang/rust/blob/1.100.0/compiler/rustc_target/src/spec/base/wasm.rs),
+# so only a stack that has already overflowed reaches that range.
+low=
+if [[ $# -eq 0 ]]; then
+  lowest="$("$HOME_DIR/bin/wasm-dis" "$file" | awk 'match($0, /^ \(data [^(]*\(i32\.const [0-9]+/) { v = substr($0, RSTART, RLENGTH); sub(/.*const /, "", v); if (m == "" || v + 0 < m) m = v + 0 } END { print m }')"
+  if [[ -n "$lowest" && "$lowest" -ge 1024 ]]; then
+    low=--low-memory-unused
+  else
+    echo "wasm-opt.sh: lowest data segment at ${lowest:-none}, not above the first 1 KiB: no --low-memory-unused"
+  fi
+fi
 before="$(wc -c <"$file" | tr -d ' ')"
-"$WASM_OPT" -Oz \
+"$WASM_OPT" -Oz ${low:+"$low"} --converge \
   --enable-bulk-memory --enable-multivalue --enable-mutable-globals \
   --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext \
   "$file" -o "$file.opt"

@@ -1814,6 +1814,9 @@ impl ArcadeGame for Poker {
 
     fn interrupted(&mut self) {
         self.taps.cancel();
+        if let Some(n) = self.net.as_mut() {
+            n.chat.interrupted();
+        }
     }
 
     fn live_while_paused(&self) -> bool {
@@ -2590,6 +2593,8 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
             }
             let upper_sides: Vec<u8> = cx.seats.iter().filter(|s| portrait && n == 6 && s.at.y == 196.0 && s.plate.is_some()).map(|s| s.seat).collect();
             crate::chat::assert_effects_keep_clear(&cx, seated.then_some(cx.seats[0].seat), &upper_sides, &what);
+            let sheet = crate::chat::sheet_lay(cx.size, cx.portrait).panel;
+            assert!(!sheet.overlaps(&cx.button) && !sheet.overlaps(&cx.fun_button), "{what}: the sticker sheet keeps clear of the star and chat buttons");
         }
     }
 
