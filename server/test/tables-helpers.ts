@@ -2,14 +2,15 @@
 // open the table's WebSocket through the Worker too, and read what the table
 // sends. The table's clock is moved with `advance` (its `clockSkew`), and its
 // alarm is run by hand.
-import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { handle } from "../src/index";
-import type { CardTable } from "../src/tables/table";
 import { Hand } from "../src/tables/rules";
 import { call, freshIp, newAccount, NOW } from "./helpers";
+import { clock, drained, seeds, settle, snapshot, stubOf, timers, vars } from "./seams";
 import { wireControl, wireHttp, wireSocket } from "./wire";
 
 export { NOW };
+export { settle, stubOf } from "./seams";
 
 export interface Msg {
   t: string;
@@ -34,8 +35,10 @@ export class Player {
   static async make(opts: { aged?: boolean; coins?: number } = {}): Promise<Player> {
     const a = await newAccount(NOW);
     if (opts.aged) {
+      const aged = { runs: 10, coins: opts.coins ?? 1000 };
+      wireControl({ account: "aged", ...aged });
       // Old enough, with runs and coins, to stake at a table.
-      await env.DB.prepare("UPDATE accounts SET created_at = 0, runs = 10, coins = ? WHERE id = ?").bind(opts.coins ?? 1000, a.id).run();
+      await env.DB.prepare("UPDATE accounts SET created_at = 0, runs = ?, coins = ? WHERE id = ?").bind(aged.runs, aged.coins, a.id).run();
     }
     return new Player(a.id, a.key);
   }
@@ -132,15 +135,6 @@ export class Player {
   }
 }
 
-/** Lets the table's messages arrive. */
-export async function settle(ms = 30): Promise<void> {
-  await new Promise((r) => setTimeout(r, ms));
-}
-
-export function stubOf(table: string): DurableObjectStub<CardTable> {
-  return env.TABLES.get(env.TABLES.idFromName(table));
-}
-
 export async function stateWhere(p: Player, test: (s: Msg) => boolean, from = 0): Promise<Msg> {
   for (let i = 0; i < 400; i++) {
     for (let j = p.inbox.length - 1; j >= from; j--) {
@@ -151,7 +145,7 @@ export async function stateWhere(p: Player, test: (s: Msg) => boolean, from = 0)
   throw new Error(`no such state; last: ${JSON.stringify(p.inbox.slice(-2))}`);
 }
 
-export const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state ?? null, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v)));
+export const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state ?? null, (k, v) => (k === "writes" || k === "unbilled" || k === "requestUnits" || k === "alarmAt" ? undefined : v)));
 
 export async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
   for (let i = 0; i < 500; i++) {
@@ -162,38 +156,28 @@ export async function until(check: () => boolean | Promise<boolean>, what: strin
 }
 
 export async function deal(p: Player, msg: { t: "start" | "again" }): Promise<void> {
-  const n = (await inside(p.table, (t) => t.state?.hands ?? 0)) + 1;
+  const n = (await snapshot(p.table, (v) => v.state?.hands ?? 0)) + 1;
   p.send(msg);
-  await until(async () => p.closedWith !== null || (await inside(p.table, (t) => t.state?.phase === "playing" && t.state.hand?.n === n)), `hand ${n} or a close`);
+  await until(async () => p.closedWith !== null || (await snapshot(p.table, (v) => v.state?.phase === "playing" && v.state.hand?.n === n)), `hand ${n} or a close`);
   await drained(p.table);
-}
-
-export async function drained(table: string): Promise<void> {
-  await inside(table, (t) => (t as unknown as { queue: Promise<unknown> }).queue);
 }
 
 /** Moves the table's clock on by `ms`, without running its alarm. */
 export async function skew(table: string, ms: number): Promise<void> {
   wireControl({ table, skew: ms });
-  await runInDurableObject(stubOf(table), (t: CardTable) => {
-    t.clockSkew += ms;
+  await clock(table, (c) => {
+    c.skew += ms;
   });
 }
 
 /** Moves the table's clock on by `ms` and runs its alarm. */
 export async function advance(table: string, ms: number): Promise<void> {
   wireControl({ table, skew: ms, alarm: true });
-  const stub = stubOf(table);
-  await runInDurableObject(stub, (t: CardTable) => {
-    t.clockSkew += ms;
+  await clock(table, (c) => {
+    c.skew += ms;
   });
-  await runDurableObjectAlarm(stub);
+  await runDurableObjectAlarm(stubOf(table));
   await settle();
-}
-
-/** The table's own state (every hand), for checks no player could make. */
-export async function inside<R>(table: string, f: (t: CardTable) => R | Promise<R>): Promise<R> {
-  return runInDurableObject(stubOf(table), f);
 }
 
 /** Plays the hand to its end: players move when it is their turn, bots when the clock says. */
@@ -216,25 +200,26 @@ export async function coins(id: string): Promise<number> {
   return row!.coins;
 }
 
-/** Deals at this table from seeds without an outright win (which would end a hand at the deal). */
-export async function plainDeals(table: string): Promise<void> {
-  wireControl({ table, deals: "plain" });
-  await inside(table, (t) => {
-    // Bot moves come on the table's clock, not the real one.
-    t.later = (ms: number, f: () => void) => {
-      t.clockSkew += ms;
-      setTimeout(f, 0);
-    };
-    let next = 1000n;
-    t.makeSeed = () => {
-      for (;;) {
-        const seed = next++;
-        const h = new Hand(seed, -1);
-        const over = h.view().over;
-        h.free();
-        if (!over) return seed;
-      }
-    };
+const SEED_TRIES = 100_000;
+
+/** Deals at this table from seeds without an outright win (which would end a hand at the deal), or with `outright` only from seeds with one (four seats, the default rules). */
+export async function plainDeals(table: string, outright = false): Promise<void> {
+  wireControl({ table, deals: outright ? "outright" : "plain" });
+  // Bot moves come on the table's clock, not the real one.
+  await timers(table, (ms, run, c) => {
+    c.skew += ms;
+    setTimeout(run, 0);
+  });
+  let next = 1000n;
+  await seeds(table, () => {
+    for (let tried = 0; tried < SEED_TRIES; tried++) {
+      const seed = next++;
+      const h = new Hand(seed, -1);
+      const over = h.view().over;
+      h.free();
+      if (over === outright) return seed;
+    }
+    throw new Error(`plainDeals: none of ${SEED_TRIES} seeds deals ${outright ? "an" : "no"} outright win`);
   });
 }
 
@@ -248,6 +233,13 @@ export async function refusal(p: Player, msg: unknown, opts: { skew?: number } =
   return p.inbox.slice(from).find((m) => m.t === "refused")?.reason ?? null;
 }
 
+/** Practice at this table (stakes off), on a clock held at the start of the next 10-second socket window: it moves only by skew. */
+export async function heldPractice(table: string): Promise<void> {
+  wireControl({ table, stakes: "off", clock: "held at the next 10 s, +1 ms" });
+  await vars(table, { TABLE_STAKES: "off" });
+  await clock(table, (c) => c.hold(Math.ceil(c.now() / 10_000) * 10_000 + 1 - c.skew));
+}
+
 /**
  * A private practice room: the host and `guests` more people (seats 0, 1...),
  * bots in the rest, deals without an outright win, and the table's clock
@@ -257,12 +249,7 @@ export async function privateRoom(guests = 1): Promise<Player[]> {
   const host = await Player.make();
   await host.join("/v1/tables/rooms", { room: "beginner" });
   await plainDeals(host.table);
-  wireControl({ table: host.table, stakes: "off", clock: "held at the next 10 s, +1 ms" });
-  await inside(host.table, (t: any) => {
-    t.env = { ...t.env, TABLE_STAKES: "off" };
-    const base = Math.ceil(t.now() / 10_000) * 10_000 + 1 - t.clockSkew;
-    t.now = () => base + t.clockSkew;
-  });
+  await heldPractice(host.table);
   const players = [host];
   for (let i = 0; i < guests; i++) {
     const p = await Player.make();

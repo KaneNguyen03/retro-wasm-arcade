@@ -766,7 +766,7 @@ impl ArcadeGame for TankSiege {
     }
 
     fn title(&self) -> &'static str {
-        "TANK SIEGE"
+        "Tank Siege"
     }
 
     fn accent(&self) -> Color {
@@ -777,9 +777,6 @@ impl ArcadeGame for TankSiege {
         ["WASD / ARROWS: drive", "SPACE: fire, guard the core"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["D-PAD: drive", "FIRE button, guard the core"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pad
@@ -976,7 +973,7 @@ impl ArcadeGame for TankSiege {
         draw_bulkhead(mid + TILE, 0.0);
         draw_core(vec2(TILE * 0.5, TILE * 3.5), t);
 
-        let recoil = (1.0 - (tau - FIRE) * 6.0).clamp(0.0, 1.0) * (tau >= FIRE) as u8 as f32;
+        let recoil = clampf(1.0 - (tau - FIRE) * 6.0, 0.0, 1.0) * (tau >= FIRE) as u8 as f32;
         draw_tank(tank, Vec2::X, t * 20.0, recoil, false, t);
         if tau >= FIRE && tau < hit {
             draw_bullet(tank + vec2(20.0 + (tau - FIRE) * BULLET_SPEED, 0.0), Vec2::X, true);
@@ -1018,7 +1015,7 @@ impl ArcadeGame for TankSiege {
     /// Positions in tiles: `p x y` for the player, then `e x y` per enemy.
     fn probe(&self, out: &mut String) {
         for (tag, p) in std::iter::once(("p", self.player)).chain(self.enemies.iter().map(|e| ("e", e.pos))) {
-            let _ = write!(out, "{} {:.2} {:.2};", tag, p.x / TILE, p.y / TILE);
+            let _ = write!(out, "{} {} {};", tag, fixed(p.x / TILE, 2), fixed(p.y / TILE, 2));
         }
     }
 }

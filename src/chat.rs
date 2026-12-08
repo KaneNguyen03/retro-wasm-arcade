@@ -1,11 +1,15 @@
 use crate::art;
-use crate::common::{alpha, clean_nickname, pal, text_scaled, text_width, EXTRA_CHARS};
+use crate::common::{alpha, clampf, clean_nickname, in_face_of, pal, text_ready, text_scaled, text_width, EXTRA_CHARS};
+use crate::emoji;
 use crate::games::Input;
 use crate::i18n::{tr, S};
 use crate::sound::{self, Sfx};
 use crate::fun::{self, Fun};
-use crate::tables::Fields;
+use crate::kit;
+use crate::theme::ty;
+pub use crate::fun::Spot;
 use macroquad::prelude::*;
+use proto::{ClientMsg, Fields};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
@@ -14,6 +18,7 @@ const GAP: f32 = 3.0;
 const CHAT_PER_MINUTE: usize = 15;
 const KEEP: usize = 40;
 const BUBBLE: f32 = 4.5;
+const PANEL_ROWS: usize = 8;
 
 const TEAL: Color = Color::new(0.18, 0.89, 0.78, 1.0);
 const DEEP: Color = Color::new(0.04, 0.07, 0.15, 0.97);
@@ -48,7 +53,7 @@ pub struct Line {
 
 impl Line {
     fn rows(&self, w: f32, size: f32) -> Vec<String> {
-        let ready = crate::common::text_ready(&self.text, rest_of(size));
+        let ready = text_ready(&without_emoji(&self.text), rest_of(size));
         self.rows_by(w, size, ready, |s| wrap(s, w, size))
     }
 
@@ -59,28 +64,12 @@ impl Line {
                 return rows.clone();
             }
         }
-        let rows = cut(&self.text);
+        let mut rows = cut(&self.text);
+        if rows.len() > PANEL_ROWS {
+            clip(&mut rows, PANEL_ROWS, &cut);
+        }
         *cache = ready.then(|| (w, size, rows.clone()));
         rows
-    }
-}
-
-/// One seat, as the chat sees it.
-#[derive(Clone, Copy, Debug)]
-pub struct Spot {
-    /// The server's seat number.
-    pub seat: u8,
-    /// Where bubbles, stickers and throws point.
-    pub at: Vec2,
-    /// What a tap opens the seat's sheet from (empty for one's own seat).
-    pub area: Rect,
-    /// Bubbles go under this seat (seats along the top edge), not over it.
-    pub below: bool,
-}
-
-impl Spot {
-    pub fn new(seat: u8, at: Vec2, area: Rect, below: bool) -> Spot {
-        Spot { seat, at, area, below }
     }
 }
 
@@ -95,8 +84,12 @@ pub struct Ctx {
     /// Seats by the server's number: where a bubble goes, and the area a
     /// tap opens the mute pop-up from.
     pub seats: Vec<Spot>,
-    /// Areas whose taps stay the game's (the host's remove buttons).
+    /// Areas whose taps stay the game's (the host's seat controls); the
+    /// effects keep clear of them too.
     pub keep: Vec<Rect>,
+    /// What bubbles, stickers, reactions and throws keep clear of besides
+    /// the plates: the game's text and buttons under them.
+    pub busy: Vec<Rect>,
 }
 
 /// Where the panel's pieces are.
@@ -131,7 +124,8 @@ pub fn menu_lay(size: Vec2, portrait: bool) -> MenuLay {
     }
 }
 
-/// The sticker sheet: ten faces, then four phrases.
+/// The sticker sheet, a bottom sheet over the field: the reactions, then
+/// ten faces, then four phrases.
 pub struct SheetLay {
     pub panel: Rect,
     pub close: Rect,
@@ -141,42 +135,34 @@ pub struct SheetLay {
     pub cells: [Rect; fun::STICKERS],
 }
 
+const SHEET_PAD: f32 = 16.0;
+const SHEET_GAP: f32 = 8.0;
+const SHEET_MAX_W: f32 = 908.0;
+const TILE_TALL: f32 = 66.0;
+const TILE_WIDE: f32 = 72.0;
+const TOGGLE_SPAN: f32 = 3.25;
+
 pub fn sheet_lay(size: Vec2, portrait: bool) -> SheetLay {
-    if portrait {
-        let panel = Rect::new(10.0, 64.0, size.x - 20.0, 614.0);
-        let close = Rect::new(panel.right() - 64.0, panel.y + 10.0, 52.0, 52.0);
-        let toggle = Rect::new(close.x - 10.0 - 160.0, panel.y + 10.0, 160.0, 52.0);
-        let cw = (panel.w - 24.0 - 3.0 * 8.0) / 4.0;
-        let pw = (panel.w - 24.0 - 8.0) / 2.0;
-        let reacts = std::array::from_fn(|i| Rect::new(panel.x + 12.0 + (i % 4) as f32 * (cw + 8.0), panel.y + 72.0 + (i / 4) as f32 * 62.0, cw, 54.0));
-        let top = panel.y + 72.0 + 2.0 * 62.0 + 4.0;
-        let cells = std::array::from_fn(|i| {
-            if i < 10 {
-                Rect::new(panel.x + 12.0 + (i % 4) as f32 * (cw + 8.0), top + (i / 4) as f32 * 88.0, cw, 80.0)
-            } else {
-                let j = i - 10;
-                Rect::new(panel.x + 12.0 + (j % 2) as f32 * (pw + 8.0), top + 3.0 * 88.0 + (j / 2) as f32 * 62.0, pw, 54.0)
-            }
-        });
-        SheetLay { panel, close, toggle, reacts, cells }
-    } else {
-        let w = 640.0f32.min(size.x - 24.0);
-        let panel = Rect::new((size.x - w) / 2.0, 12.0, w, 438.0);
-        let close = Rect::new(panel.right() - 72.0, panel.y + 10.0, 60.0, 60.0);
-        let toggle = Rect::new(close.x - 10.0 - 170.0, panel.y + 10.0, 170.0, 60.0);
-        let rw = (w - 24.0 - 7.0 * 6.0) / 8.0;
-        let cw = (w - 24.0 - 4.0 * 8.0) / 5.0;
-        let pw = (w - 24.0 - 3.0 * 8.0) / 4.0;
-        let reacts = std::array::from_fn(|i| Rect::new(panel.x + 12.0 + i as f32 * (rw + 6.0), panel.y + 78.0, rw, 60.0));
-        let top = panel.y + 78.0 + 68.0;
-        let cells = std::array::from_fn(|i| {
-            if i < 10 {
-                Rect::new(panel.x + 12.0 + (i % 5) as f32 * (cw + 8.0), top + (i / 5) as f32 * 76.0, cw, 68.0)
-            } else {
-                Rect::new(panel.x + 12.0 + (i - 10) as f32 * (pw + 8.0), top + 2.0 * 76.0, pw, 60.0)
-            }
-        });
-        SheetLay { panel, close, toggle, reacts, cells }
+    let (w, h, cols) = if portrait { (size.x, TILE_TALL, [4, 2, 5, 2]) } else { ((size.x - 2.0 * SHEET_PAD).min(SHEET_MAX_W), TILE_WIDE, [4, 4, 10, 4]) };
+    let x = (size.x - w) / 2.0;
+    let faces = fun::REACT_FACES.len();
+    let groups = [faces, crate::tables::REACTIONS - faces, fun::STICKERS - fun::PHRASES.len(), fun::PHRASES.len()];
+    let (mut tiles, mut y) = (Vec::new(), SHEET_PAD + h + SHEET_GAP);
+    for (&n, &c) in groups.iter().zip(&cols) {
+        let tw = (w - 2.0 * SHEET_PAD - (c - 1) as f32 * SHEET_GAP) / c as f32;
+        tiles.extend((0..n).map(|i| Rect::new(x + SHEET_PAD + (i % c) as f32 * (tw + SHEET_GAP), y + (i / c) as f32 * (h + SHEET_GAP), tw, h)));
+        y = tiles.last().map_or(y, |t: &Rect| t.bottom() + SHEET_GAP);
+    }
+    let ph = y - SHEET_GAP + SHEET_PAD;
+    let top = size.y - ph;
+    let close = Rect::new(x + w - SHEET_PAD - h, top + SHEET_PAD, h, h);
+    let at = |i: usize| tiles[i].offset(vec2(0.0, top));
+    SheetLay {
+        panel: Rect::new(x, top, w, ph),
+        close,
+        toggle: Rect::new(close.x - SHEET_GAP - TOGGLE_SPAN * h, close.y, TOGGLE_SPAN * h, h),
+        reacts: std::array::from_fn(at),
+        cells: std::array::from_fn(|i| at(crate::tables::REACTIONS + i)),
     }
 }
 
@@ -220,7 +206,7 @@ pub struct Chat {
     pub menu: Option<u8>,
     /// Stickers and throwables (src/fun.rs).
     pub fun: Fun,
-    react_cooldown: f32,
+    press: kit::Press,
     clock: f32,
     chat_times: Vec<f32>,
     fun_times: Vec<f32>,
@@ -230,10 +216,18 @@ pub struct Chat {
     note: Option<(S, f32)>,
 }
 
+/// Where a note of `w` by `h` goes while the panel is shut: by the fun
+/// button, above it when there is room, else below it, inside the field.
+pub fn note_rect(cx: &Ctx, w: f32, h: f32) -> Rect {
+    let b = cx.fun_button;
+    let y = if b.y >= h + 12.0 { b.y - h - 4.0 } else { b.bottom() + 4.0 };
+    Rect::new(clampf(b.center().x - w / 2.0, 8.0, (cx.size.x - w - 8.0).max(8.0)), y, w, h)
+}
+
 fn drawable(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .filter(|&c| (' '..='~').contains(&c) || EXTRA_CHARS.contains(c))
+        .filter(|&c| (' '..='~').contains(&c) || EXTRA_CHARS.contains(c) || proto::CHAT_EMOJI.contains(c))
         .take(MAX_CHARS)
         .collect()
 }
@@ -242,26 +236,6 @@ fn stamp(at_ms: f64) -> String {
     let offset = crate::device::local_now() - macroquad::miniquad::date::now();
     let secs = (at_ms / 1000.0 + offset).max(0.0) as u64;
     format!("{:02}:{:02}", secs / 3600 % 24, secs / 60 % 60)
-}
-
-/// A JSON string literal.
-pub fn json_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-pub fn chat_json(text: &str) -> String {
-    format!("{{\"t\":\"chat\",\"text\":{}}}", json_string(text))
 }
 
 impl Chat {
@@ -310,6 +284,9 @@ impl Chat {
     /// game skips it); a state is read for the chat's part and left to the game.
     pub fn receive(&mut self, text: &str) -> bool {
         let f = Fields::parse(text);
+        if f.str("t") == Some("refused") && f.str("reason") == Some("too_fast") {
+            self.note = Some((S::ChatSlow, 0.0));
+        }
         match f.str("t") {
             Some("state") => {
                 self.mode = match f.str("chat") {
@@ -388,9 +365,10 @@ impl Chat {
             Some("refused") if matches!(f.str("for"), Some("chat" | "chatcfg")) => {
                 use proto::Refusal as R;
                 let note = match f.str("reason").map(R::from) {
-                    Some(R::TooSoon | R::Busy) => Some(S::ChatSlow),
+                    Some(R::TooSoon | R::Busy | R::TooFast) => Some(S::ChatSlow),
                     Some(R::TooLong) => Some(S::ChatTooLong),
                     Some(R::Empty) => Some(S::ChatEmpty),
+                    Some(R::EmojiUnsupported) => Some(S::ChatEmoji),
                     Some(R::ChatOff | R::ChatPrivateOnly) => Some(S::ChatIsOff),
                     Some(R::NotSeated) => Some(S::ChatNotSeated),
                     _ => None,
@@ -410,7 +388,7 @@ impl Chat {
     }
 
     fn fun_ready(&self) -> bool {
-        self.fun.on && self.fun.cooldown <= 0.0 && self.you.is_some() && self.fun_times.len() < fun::PER_MINUTE
+        self.fun.on && self.cooldown <= 0.0 && self.you.is_some() && self.fun_times.len() < fun::PER_MINUTE
     }
 
     fn seat_name(&self, seat: u8) -> Option<&str> {
@@ -432,6 +410,24 @@ impl Chat {
         self.open || self.fun.sheet || self.menu.is_some()
     }
 
+    /// The page holds its messages for `secs` (its budget is spent, or the
+    /// table refused three in 10 s): chat, reactions, stickers, throws and
+    /// the switches wait; with `say`, "Wait a moment" shows.
+    pub fn hold(&mut self, secs: f32, say: bool) {
+        self.cooldown = self.cooldown.max(secs);
+        if say {
+            self.note = Some((S::ChatSlow, 0.0));
+        }
+    }
+
+    /// The hub's pause sheet is up: the sticker and seat sheets close and a
+    /// press under way is dropped.
+    pub fn interrupted(&mut self) {
+        self.fun.sheet = false;
+        self.menu = None;
+        self.press.cancel();
+    }
+
     /// The clocks alone (bubbles, stickers, limits), for frames the game keeps the input.
     pub fn tick(&mut self, dt: f32) {
         self.cooldown = (self.cooldown - dt).max(0.0);
@@ -439,7 +435,6 @@ impl Chat {
         let now = self.clock;
         self.chat_times.retain(|t| now - t < 60.0);
         self.fun_times.retain(|t| now - t < 60.0);
-        self.react_cooldown = (self.react_cooldown - dt).max(0.0);
         self.fun.update(dt);
         for b in &mut self.bubbles {
             b.2 += dt;
@@ -453,8 +448,10 @@ impl Chat {
         }
     }
 
-    pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(&str)) -> bool {
+    pub fn update(&mut self, dt: f32, input: &Input, cx: &Ctx, send: &mut dyn FnMut(ClientMsg) -> bool) -> bool {
         self.tick(dt);
+        self.press.guard((cx.size.x.to_bits() as u64) << 35 | (cx.size.y.to_bits() as u64) << 3 | (cx.portrait as u64) << 2 | (self.fun.on as u64) << 1 | self.host as u64);
+        self.press.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
         let now = self.clock;
         if self.mode == Mode::None {
             self.open = false;
@@ -467,12 +464,18 @@ impl Chat {
         }
         if self.chat_ready() {
             if let Some(text) = self.queued.take() {
-                let text: String = text.trim().chars().take(MAX_CHARS).collect();
-                if !text.is_empty() {
-                    send(&chat_json(&text));
-                    self.cooldown = GAP;
-                    self.chat_times.push(now);
-                    self.last_sent = Some(text);
+                let text = text.trim();
+                if text.chars().count() > MAX_CHARS {
+                    self.note = Some((S::ChatTooLong, 0.0));
+                    restore_typed(text);
+                } else if !text.is_empty() {
+                    if send(ClientMsg::Chat { text }) {
+                        self.cooldown = GAP;
+                        self.chat_times.push(now);
+                        self.last_sent = Some(text.to_string());
+                    } else {
+                        self.queued = Some(text.to_string());
+                    }
                 }
             }
         } else if self.queued.is_some() && self.cooldown <= 0.0 {
@@ -487,8 +490,12 @@ impl Chat {
                 self.open = false;
                 sound::play(Sfx::Back);
             } else if self.host && hit(l.toggle) {
-                send(&format!("{{\"t\":\"chatcfg\",\"on\":{}}}", self.mode != Mode::On));
-                sound::play(Sfx::Select);
+                if self.cooldown <= 0.0 && send(ClientMsg::ChatCfg { on: self.mode != Mode::On }) {
+                    self.cooldown = GAP;
+                    sound::play(Sfx::Select);
+                } else {
+                    self.note = Some((S::ChatSlow, 0.0));
+                }
             } else if self.mode == Mode::On && hit(l.send) {
                 submit_typed();
                 sound::play(Sfx::Select);
@@ -498,35 +505,37 @@ impl Chat {
             return true;
         }
         if self.fun.sheet {
-            let s = sheet_lay(cx.size, cx.portrait);
-            if let Some(i) = s.reacts.iter().position(|r| hit(*r)) {
-                if self.react_cooldown <= 0.0 && self.you.is_some() {
-                    send(&crate::tables::react_json(i as u8));
-                    self.react_cooldown = fun::REACT_GAP;
+            let (s, press) = (sheet_lay(cx.size, cx.portrait), self.press);
+            let up = |r: Rect| press.tapped(r);
+            if let Some(i) = s.reacts.iter().position(|r| up(*r)) {
+                if self.cooldown <= 0.0 && self.you.is_some() && send(ClientMsg::React { id: i as u8 }) {
+                    self.cooldown = GAP;
                     self.fun.sheet = false;
                 }
-            } else if let Some(i) = s.cells.iter().position(|r| hit(*r)) {
-                if ready {
-                    send(&format!("{{\"t\":\"sticker\",\"id\":{i}}}"));
-                    self.fun.cooldown = fun::GAP;
+            } else if let Some(i) = s.cells.iter().position(|r| up(*r)) {
+                if ready && send(ClientMsg::Sticker { id: i as u8 }) {
+                    self.cooldown = GAP;
                     self.fun_times.push(now);
                     self.fun.sheet = false;
                 }
-            } else if hit(s.close) || tap.is_some_and(|p| !s.panel.contains(p)) {
+            } else if up(s.close) || tap.is_some_and(|p| !s.panel.contains(p)) {
                 self.fun.sheet = false;
                 sound::play(Sfx::Back);
-            } else if self.host && self.mode != Mode::None && hit(s.toggle) {
-                send(&format!("{{\"t\":\"funcfg\",\"on\":{}}}", !self.fun.on));
-                sound::play(Sfx::Select);
+            } else if self.host && self.mode != Mode::None && up(s.toggle) {
+                if self.cooldown <= 0.0 && send(ClientMsg::FunCfg { on: !self.fun.on }) {
+                    self.cooldown = GAP;
+                    sound::play(Sfx::Select);
+                } else {
+                    self.note = Some((S::ChatSlow, 0.0));
+                }
             }
             return true;
         }
         if let Some(seat) = self.menu {
             let m = menu_lay(cx.size, cx.portrait);
             if let Some(i) = m.items.iter().position(|r| hit(*r)) {
-                if ready {
-                    send(&format!("{{\"t\":\"throw\",\"item\":{i},\"to\":{seat}}}"));
-                    self.fun.cooldown = fun::GAP;
+                if ready && send(ClientMsg::Throw { item: i as u8, to: seat }) {
+                    self.cooldown = GAP;
                     self.fun_times.push(now);
                     self.menu = None;
                 }
@@ -556,6 +565,7 @@ impl Chat {
         }
         if hit(cx.fun_button) {
             self.fun.sheet = true;
+            self.press.cancel();
             sound::play(Sfx::Move);
             return true;
         }
@@ -578,7 +588,7 @@ impl Chat {
             Mode::On => "on",
             Mode::Off => "off",
         };
-        let lines: Vec<String> = self.lines.iter().filter(|l| !self.is_muted(l.seat, &l.name)).map(|l| json_string(&l.text)).collect();
+        let lines: Vec<String> = self.lines.iter().filter(|l| !self.is_muted(l.seat, &l.name)).map(|l| proto::json_string(&l.text)).collect();
         let bubbles: Vec<String> = self.bubbles.iter().map(|b| b.0.to_string()).collect();
         let _ = write!(
             out,
@@ -637,6 +647,8 @@ impl Chat {
     /// seat sheet, the sticker sheet and the panel.
     pub fn draw(&self, cx: &Ctx, t: f32) {
         let (text, small) = if cx.portrait { (17.0, 15.0) } else { (20.0, 18.0) };
+        let measure = |s: &str, size: f32| text_width(s, size);
+        let room = room(cx, &measure);
         for s in &cx.seats {
             if self.muted_seat(s.seat) {
                 muted_mark(s.at + vec2(26.0, -26.0), if cx.portrait { 11.0 } else { 13.0 });
@@ -645,13 +657,12 @@ impl Chat {
         if self.mode == Mode::On {
             for (seat, words, age) in &self.bubbles {
                 if let Some(spot) = cx.seats.iter().find(|s| s.seat == *seat && Some(s.seat) != self.you) {
-                    let a = (1.0 - (age - (BUBBLE - 0.5)).max(0.0) / 0.5).clamp(0.0, 1.0) * (age / 0.15).min(1.0);
-                    bubble(spot, words, cx, text, a);
+                    let a = clampf(1.0 - (age - (BUBBLE - 0.5)).max(0.0) / 0.5, 0.0, 1.0) * (age / 0.15).min(1.0);
+                    bubble(&room, spot, &cx.seats, words, cx.portrait, text, a);
                 }
             }
         }
-        let anchor = |seat: u8| cx.seats.iter().find(|s| s.seat == seat).map(|s| (s.at, s.below));
-        self.fun.draw(&anchor, cx.size, if cx.portrait { 1.0 } else { 1.15 }, t);
+        self.fun.draw(&room, &cx.seats);
         draw_fun_button(cx.fun_button, self.fun.on, t);
         if self.mode != Mode::None {
             draw_chat_button(cx.button, self.mode == Mode::On, self.unread, t);
@@ -660,10 +671,15 @@ impl Chat {
             self.draw_menu(cx, seat, text, small);
         }
         if self.fun.sheet {
-            self.draw_sheet(cx, text, small, t);
+            self.draw_sheet(cx);
         }
         if self.open {
             self.draw_panel(cx, text, small, t);
+        } else if let Some((note, _)) = self.note.filter(|_| !self.fun.sheet && self.menu.is_none()) {
+            let note = tr(note);
+            let r = note_rect(cx, width(note, small) + small, small * 1.8);
+            art::rrect(r, small * 0.6, DEEP);
+            put(note, r.x + small / 2.0, r.y + small * 1.3, small, Color::new(1.0, 0.77, 0.46, 1.0));
         }
     }
 
@@ -691,40 +707,33 @@ impl Chat {
         }
     }
 
-    fn draw_sheet(&self, cx: &Ctx, text: f32, small: f32, t: f32) {
-        let s = sheet_lay(cx.size, cx.portrait);
-        sheet_back(cx, s.panel);
-        put(tr(S::FunTitle), s.panel.x + 18.0, s.close.center().y + text * 0.36, text * 1.1, TEAL);
-        small_button(s.close, "X", pal::WHITE, true, text);
-        if self.host && self.mode != Mode::None {
-            let label = if self.fun.on { tr(S::FunTurnOff) } else { tr(S::FunTurnOn) };
-            small_button(s.toggle, label, if self.fun.on { Color::new(1.0, 0.77, 0.46, 1.0) } else { TEAL }, true, small);
+    fn draw_sheet(&self, cx: &Ctx) {
+        let (s, p, k) = (sheet_lay(cx.size, cx.portrait), crate::cards_art::pal(), kit::field_k());
+        let mut sheet = kit::Sheet::new(cx.size.x, cx.size.y, 0.0, 0.0, 0);
+        sheet.panel = s.panel;
+        sheet.draw(cx.size.x, cx.size.y, 1.0);
+        let host = self.host && self.mode != Mode::None;
+        let (head, ink, end) = if self.fun.on || host { (S::FunTitle, p.text_hi, s.toggle.x) } else { (S::FunIsOff, p.amber, s.close.x) };
+        kit::label(tr(head), s.panel.x + SHEET_PAD, s.close.center().y + 0.36 * ty::TITLE * k, ty::TITLE * k, end - s.panel.x - SHEET_PAD - SHEET_GAP, kit::FLOOR * k, ink, 0.0);
+        kit::button(s.close, "X", kit::Kind::Secondary, true, self.press.depth(s.close), k);
+        if host {
+            kit::button(s.toggle, tr(if self.fun.on { S::FunTurnOff } else { S::FunTurnOn }), kit::Kind::Secondary, true, self.press.depth(s.toggle), k);
         }
-        let ready = self.fun_ready();
-        let still = crate::lobby::reduced_motion();
-        let react_ready = self.react_cooldown <= 0.0 && self.you.is_some();
-        for (i, r) in s.reacts.iter().enumerate() {
-            cell(*r, react_ready);
-            match fun::reaction_text(i as u8) {
-                Some(label) => {
-                    let size = small.min(small * (r.w - 10.0) / width(label, small).max(1.0));
-                    put_center(label, r.center().x, r.center().y + size * 0.35, size, if react_ready { pal::WHITE } else { pal::DIM });
-                }
-                None => fun::draw_emote(r.center(), (r.h * 0.32).min(20.0), i as u8, if still { 0.0 } else { t }),
+        let (react_ready, ready) = (self.cooldown <= 0.0 && self.you.is_some(), self.fun_ready());
+        for (i, r) in s.reacts.into_iter().chain(s.cells).enumerate() {
+            let sticker = i.checked_sub(s.reacts.len());
+            let on = if sticker.is_some() { ready } else { react_ready };
+            art::rrect(r, 18.0 * k, p.s2);
+            let (face, text) = match sticker {
+                Some(j) => (emoji::sticker(j as u8), j.checked_sub(fun::STICKERS - fun::PHRASES.len()).and_then(|i| fun::PHRASES.get(i)).map(|s| tr(*s))),
+                None => (fun::REACT_FACES.get(i).and_then(|&c| emoji::glyph(c)), fun::reaction_text(i as u8)),
+            };
+            if let Some(g) = face {
+                emoji::draw(g, r.center(), r.h * 0.68, if on { 1.0 } else { 0.4 });
             }
-        }
-        for (i, r) in s.cells.iter().enumerate() {
-            cell(*r, ready);
-            if i < 10 {
-                fun::draw_sticker(vec2(r.center().x, r.center().y - if i == 2 || i == 4 { 6.0 } else { 0.0 }), r.h * 0.3, i as u8, if still { 0.4 } else { t + i as f32 * 0.37 }, 1.0, 0.0);
-            } else {
-                let label = tr(fun::PHRASES[i - 10]);
-                let size = small.min(small * (r.w - 12.0) / width(label, small).max(1.0));
-                put_center(label, r.center().x, r.center().y + size * 0.35, size, if ready { pal::WHITE } else { pal::DIM });
+            if let Some(text) = text {
+                kit::label(text, r.center().x, r.center().y + 0.36 * ty::BODY * k, ty::BODY * k, r.w - 8.0 * k, kit::FLOOR * k, if on { p.text_hi } else { p.text_off }, 0.5);
             }
-        }
-        if !self.fun.on {
-            put_center(tr(S::FunIsOff), s.panel.center().x, s.panel.bottom() - 8.0, small, Color::new(1.0, 0.77, 0.46, 1.0));
         }
     }
 
@@ -753,7 +762,8 @@ impl Chat {
             let step = text * 1.3;
             let mut y = r.bottom() - 6.0;
             'lines: for line in shown.iter().rev() {
-                let rows = line.rows(r.w - 8.0, text);
+                let words = without_emoji(&line.text);
+                let rows = in_face_of(&words, || line.rows(r.w - 8.0, text));
                 let need = rows.len() as f32 * step + small * 1.3;
                 if y - need < r.y && y < r.bottom() - 6.0 {
                     break;
@@ -762,7 +772,7 @@ impl Chat {
                     if y - step * 0.25 < r.y + text {
                         break 'lines;
                     }
-                    put(row, r.x + 4.0, y, text, pal::WHITE);
+                    in_face_of(&words, || put(row, r.x + 4.0, y, text, pal::WHITE));
                     y -= step;
                 }
                 let who = if line.name.is_empty() { tr(S::TlGuest) } else { &line.name };
@@ -912,25 +922,73 @@ fn rest_of(size: f32) -> f32 {
     RASTER.iter().copied().min_by(|a, b| (size / a).ln().abs().total_cmp(&(size / b).ln().abs())).unwrap_or(16.0)
 }
 
-fn width(s: &str, size: f32) -> f32 {
+fn runs(s: &str) -> Vec<(&str, Option<emoji::Glyph>)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, c) in s.char_indices() {
+        if let Some(g) = emoji::glyph(c) {
+            if start < i {
+                out.push((&s[start..i], None));
+            }
+            start = i + c.len_utf8();
+            out.push((&s[i..start], Some(g)));
+        }
+    }
+    if start < s.len() {
+        out.push((&s[start..], None));
+    }
+    out
+}
+
+fn without_emoji(s: &str) -> String {
+    s.chars().filter(|&c| emoji::glyph(c).is_none()).collect()
+}
+
+fn measure(s: &str, size: f32) -> f32 {
     let r = rest_of(size);
     text_width(s, r) * size / r
+}
+
+fn pieces(s: &str, size: f32, measure: impl Fn(&str) -> f32) -> Vec<(&str, Option<emoji::Glyph>, f32)> {
+    runs(s).into_iter().map(|(w, g)| (w, g, if g.is_some() { emoji::ADVANCE * size } else { measure(w) })).collect()
+}
+
+fn width_by(s: &str, size: f32, measure: impl Fn(&str) -> f32) -> f32 {
+    pieces(s, size, measure).iter().map(|p| p.2).sum()
+}
+
+fn width(s: &str, size: f32) -> f32 {
+    width_by(s, size, |w| measure(w, size))
 }
 
 fn put_center(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     text_scaled(s, cx, y, size, rest_of(size), color);
 }
 
-fn put(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    put_center(s, x + width(s, size) / 2.0, y, size, color);
+fn put(s: &str, mut x: f32, y: f32, size: f32, color: Color) {
+    let parts = pieces(s, size, |w| measure(w, size));
+    if parts.iter().any(|&(w, g, _)| g.is_none() && !text_ready(w, rest_of(size))) {
+        return;
+    }
+    for (w, g, step) in parts {
+        match g {
+            Some(g) => emoji::draw(g, vec2(x + step / 2.0, y - emoji::LIFT * size), emoji::CELL * size, color.a),
+            None => put_center(w, x + step / 2.0, y, size, color),
+        }
+        x += step;
+    }
 }
 
 fn wrap(s: &str, w: f32, size: f32) -> Vec<String> {
+    wrap_by(s, w, |row| width(row, size))
+}
+
+fn wrap_by(s: &str, w: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
     let mut rows = Vec::new();
     let mut row = String::new();
     for word in s.split(' ').filter(|x| !x.is_empty()) {
         let joined = if row.is_empty() { word.to_string() } else { format!("{row} {word}") };
-        if width(&joined, size) <= w {
+        if width(&joined) <= w {
             row = joined;
             continue;
         }
@@ -939,7 +997,7 @@ fn wrap(s: &str, w: f32, size: f32) -> Vec<String> {
         }
         for c in word.chars() {
             row.push(c);
-            if width(&row, size) > w {
+            if width(&row) > w {
                 row.pop();
                 rows.push(std::mem::take(&mut row));
                 row.push(c);
@@ -950,6 +1008,16 @@ fn wrap(s: &str, w: f32, size: f32) -> Vec<String> {
         rows.push(row);
     }
     rows
+}
+
+fn clip(rows: &mut Vec<String>, n: usize, cut: impl Fn(&str) -> Vec<String>) {
+    rows.truncate(n);
+    if let Some(last) = rows.last_mut() {
+        while !last.is_empty() && cut(&format!("{last}…")).len() > 1 {
+            last.pop();
+        }
+        last.push('…');
+    }
 }
 
 fn small_button(r: Rect, label: &str, color: Color, enabled: bool, size: f32) {
@@ -1012,35 +1080,208 @@ fn muted_mark(p: Vec2, s: f32) {
     art::seg(vec2(p.x - s * 0.9, p.y + s * 0.8), vec2(p.x + s * 0.9, p.y - s * 0.8), 2.5, pal::RED);
 }
 
-fn bubble(spot: &Spot, words: &str, cx: &Ctx, size: f32, a: f32) {
+/// The effects' room at the table `cx` describes, texts measured by
+/// `measure`: every seat's plate, the game's busy areas and the chat's
+/// buttons to keep clear of.
+pub fn room<'a>(cx: &Ctx, measure: &'a dyn Fn(&str, f32) -> f32) -> fun::Room<'a> {
+    let avoid = cx.seats.iter().filter_map(|s| s.plate).chain(cx.busy.iter().chain(&cx.keep).copied()).chain([cx.button, cx.fun_button]).collect();
+    fun::Room { size: cx.size, scale: if cx.portrait { 1.0 } else { 1.15 }, avoid, measure }
+}
+
+/// Tests: at every seat of `cx`, every throw's hit, sticker, caption and
+/// reaction, and the two-row chat bubble of every seat but the `viewer`'s,
+/// is on the field and clear of every plate, of the game's busy areas and
+/// host controls and of the chat's buttons, and a bubble is readable (text
+/// widths a generous 0.6 em a letter); a hit only where a seat can be aimed
+/// at, and only its part on the field. The `cramped` seats have no clear
+/// place for a bubble: there it must find none, and may cover only another
+/// seat's plate.
+#[cfg(test)]
+pub fn assert_effects_keep_clear(cx: &Ctx, viewer: Option<u8>, cramped: &[u8], what: &str) {
+    let est = |s: &str, size: f32| s.chars().count() as f32 * size * 0.6;
+    let room = room(cx, &est);
+    let avoid: Vec<Rect> = cx.seats.iter().filter_map(|s| s.plate).chain(cx.busy.iter().chain(&cx.keep).copied()).chain([cx.button, cx.fun_button]).collect();
+    let field = Rect::new(0.0, 0.0, cx.size.x, cx.size.y);
+    let clear = |r: Rect| field.contains(r.point()) && field.contains(r.point() + r.size()) && !avoid.iter().any(|a| a.overlaps(&r));
+    let grow = |r: Rect, d: f32| Rect::new(r.x, r.y - d, r.w, r.h + 2.0 * d);
+    let text = if cx.portrait { 17.0 } else { 20.0 };
+    let mut bad = Vec::new();
+    for spot in &cx.seats {
+        let mut boxes: Vec<(String, Rect)> = (0..fun::THROWABLES as u8).map(|item| (format!("throw {item}'s hit"), fun::hit_box(&room, spot, item).intersect(field).unwrap_or_default())).collect();
+        for id in 0..fun::STICKERS as u8 {
+            let (r, caption) = fun::sticker_boxes(&room, spot, id);
+            boxes.push((format!("sticker {id}"), r));
+            boxes.extend(caption.map(|c| (format!("sticker {id}'s caption"), c)));
+        }
+        for id in 0..crate::tables::REACTIONS as u8 {
+            let (r, tail) = fun::reaction_box(&room, spot, id);
+            boxes.push((format!("reaction {id}"), if tail.is_some() { grow(r, fun::TAIL) } else { r }));
+        }
+        if Some(spot.seat) != viewer {
+            let fit = bubble_fit(&room, spot, &cx.seats, cx.portrait, text);
+            let w = bubble_max(fit, cx.portrait);
+            if w < bubble_min(true) {
+                bad.push(format!("seat {}'s chat bubble is {w} wide", spot.seat));
+            }
+            let (r, side) = bubble_rect(spot, fit, w, 2.0 * text * 1.25 + 14.0);
+            let r = bubble_tail(r, side);
+            if !cramped.contains(&spot.seat) {
+                boxes.push(("a two-row chat bubble".into(), r));
+            } else if fit.2 {
+                bad.push(format!("seat {} is named cramped but its bubble fits", spot.seat));
+            } else {
+                let others: Vec<Rect> = cx.seats.iter().filter(|s| s.seat != spot.seat).filter_map(|s| s.plate).collect();
+                if let Some(a) = avoid.iter().find(|a| !others.contains(a) && a.overlaps(&r)) {
+                    bad.push(format!("seat {}'s cramped chat bubble {r:?} covers {a:?}", spot.seat));
+                }
+            }
+        }
+        for (name, r) in boxes.into_iter().filter(|b| !clear(b.1)) {
+            bad.push(format!("seat {} {name} {r:?} is off the field or covers {:?}", spot.seat, avoid.iter().find(|a| a.overlaps(&r))));
+        }
+    }
+    assert!(bad.is_empty(), "{what}:\n{}", bad.join("\n"));
+}
+
+fn bubble_min(portrait: bool) -> f32 {
+    if portrait {
+        150.0
+    } else {
+        200.0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Over,
+    Under,
+    Right,
+    Left,
+}
+
+fn side_y(spot: &Spot, h: f32, size: Vec2) -> f32 {
+    clampf((spot.at.y - h / 2.0).min(spot.plate.map_or(f32::MAX, |p| p.y - 4.0 - h)), 6.0, (size.y - h - 6.0).max(6.0))
+}
+
+fn bubble_y(spot: &Spot, side: Side, h: f32, size: Vec2) -> f32 {
+    match side {
+        Side::Over => spot.at.y - 46.0 - h,
+        Side::Under => spot.plate.map_or(spot.at.y + 40.0, |p| p.bottom() + 13.0).min(size.y - h - 6.0),
+        _ => side_y(spot, h, size),
+    }
+}
+
+fn bubble_frame(room: &fun::Room, spot: &Spot, walls: &[Rect], (side, mut y): (Side, f32), h: f32, min: f32) -> Rect {
+    let (at, size) = (spot.at, room.size);
+    while let Some(a) = room.avoid.iter().find(|a| side == Side::Under && a.y < y && a.bottom() > y - 9.0 && a.x < at.x + 20.0 && a.right() > at.x - 20.0) {
+        y = a.bottom() + 13.0;
+    }
+    y = y.min(size.y - h - 6.0);
+    let band = match side {
+        Side::Over => Rect::new(0.0, y, size.x, h + 9.0),
+        Side::Under => Rect::new(0.0, y - 9.0, size.x, h + 9.0),
+        _ => Rect::new(0.0, y, size.x, h),
+    };
+    let tail = match side {
+        Side::Right => (9.0, 0.0),
+        Side::Left => (0.0, 9.0),
+        _ => (0.0, 0.0),
+    };
+    let span = match side {
+        Side::Right => (at.x + 31.0, size.x - 6.0),
+        Side::Left => (6.0, at.x - 31.0),
+        _ => (6.0, size.x - 6.0),
+    };
+    let blocks: Vec<Rect> = room.avoid.iter().chain(walls).copied().collect();
+    let drawn = spot.area.w > 0.0;
+    let (left, right) = fun::free_span(&blocks, band, span, at.x, if drawn { 0.0 } else { min + tail.0 + tail.1 });
+    if drawn && (left - at.x).max(at.x - right) > 40.0 {
+        return Rect::new(at.x, y, 0.0, h);
+    }
+    Rect::new(left + tail.0, y, right - left - tail.0 - tail.1, h)
+}
+
+type Fit = (Rect, Side, bool);
+
+fn bubble_fit(room: &fun::Room, spot: &Spot, seats: &[Spot], portrait: bool, size: f32) -> Fit {
+    let (h, min) = (2.0 * size * 1.25 + 14.0, bubble_min(portrait));
+    let walls: Vec<Rect> = seats.iter().filter(|s| s.seat != spot.seat && s.area.w > 0.0).map(|s| s.area).collect();
+    let first = if !spot.below && spot.at.y - 46.0 - h >= 6.0 { [Side::Over, Side::Under] } else { [Side::Under, Side::Over] };
+    let (y, high) = (|s| (s, bubble_y(spot, s, h, room.size)), spot.at.y - h);
+    let others: Vec<Rect> = seats.iter().filter(|s| s.seat != spot.seat).filter_map(|s| s.plate).collect();
+    let under = bubble_y(spot, Side::Under, h, room.size);
+    let wx = clampf(spot.at.x - min / 2.0, 6.0, room.size.x - 6.0 - min);
+    let deep = room.avoid.iter().filter(|a| !others.contains(a) && Some(**a) != spot.plate && a.x < wx + min && a.right() > wx && a.y < under + h && a.bottom() > under - 9.0).fold(under, |y, a| y.max(a.bottom() + 13.0));
+    let rows = [y(first[0]), y(first[1]), y(Side::Right), y(Side::Left), (Side::Right, high), (Side::Left, high), (Side::Under, deep)];
+    let frames_in = |room: &fun::Room| -> Vec<(Rect, Side)> { rows.into_iter().map(|row| (bubble_frame(room, spot, &walls, row, h, min), row.0)).filter(|f| f.0.y >= 6.0).collect() };
+    let frames = frames_in(room);
+    let widest = frames.iter().copied().max_by(|a, b| a.0.w.total_cmp(&b.0.w)).unwrap_or((Rect::new(6.0, 6.0, 0.0, h), first[0]));
+    let floor = bubble_min(true);
+    if let Some(&(frame, side)) = frames.iter().find(|f| f.0.w >= min).or(Some(&widest).filter(|f| f.0.w >= floor)) {
+        return (frame, side, true);
+    }
+    let loose = fun::Room { avoid: room.avoid.iter().filter(|a| !others.contains(a)).copied().collect(), ..*room };
+    let (frame, side) = frames_in(&loose).into_iter().find(|f| f.0.w >= floor).unwrap_or(widest);
+    let mid = frame.center().x - floor / 2.0;
+    let left = clampf(clampf(spot.at.x - floor / 2.0, frame.x.min(mid), (frame.right() - floor).max(mid)), 6.0, room.size.x - 6.0 - floor);
+    (Rect::new(left, frame.y, floor, h), side, false)
+}
+
+fn bubble_max(fit: Fit, portrait: bool) -> f32 {
+    (if portrait { 190.0f32 } else { 260.0 }).min(fit.0.w)
+}
+
+fn bubble_rect(spot: &Spot, (frame, side, _): Fit, w: f32, h: f32) -> (Rect, Side) {
+    let x = match side {
+        Side::Right => frame.x,
+        Side::Left => frame.right() - w,
+        _ => clampf(spot.at.x - w / 2.0, frame.x, (frame.right() - w).max(frame.x)),
+    };
+    (Rect::new(x, if side == Side::Under { frame.y } else { frame.bottom() - h }, w, h), side)
+}
+
+#[cfg(test)]
+fn bubble_tail(r: Rect, side: Side) -> Rect {
+    match side {
+        Side::Over => Rect::new(r.x, r.y, r.w, r.h + 9.0),
+        Side::Under => Rect::new(r.x, r.y - 9.0, r.w, r.h + 9.0),
+        Side::Right => Rect::new(r.x - 9.0, r.y, r.w + 9.0, r.h),
+        Side::Left => Rect::new(r.x, r.y, r.w + 9.0, r.h),
+    }
+}
+
+fn bubble(room: &fun::Room, spot: &Spot, seats: &[Spot], words: &str, portrait: bool, size: f32, a: f32) {
     let at = spot.at;
     if a <= 0.01 {
         return;
     }
-    let max_w = if cx.portrait { 190.0 } else { 260.0 };
+    let fit = bubble_fit(room, spot, seats, portrait, size);
+    let max_w = bubble_max(fit, portrait);
     let start: String = words.chars().take(64).collect();
-    let mut rows = wrap(&start, max_w - 20.0, size);
-    if rows.len() > 2 || words.chars().nth(64).is_some() {
-        rows.truncate(2);
-        let last = rows.last_mut().unwrap();
-        while !last.is_empty() && width(&format!("{last}…"), size) > max_w - 20.0 {
-            last.pop();
+    let plain = without_emoji(words);
+    let (rows, w) = in_face_of(&plain, || {
+        let mut rows = wrap(&start, max_w - 20.0, size);
+        if rows.len() > 2 || words.chars().nth(64).is_some() {
+            clip(&mut rows, 2, |s| wrap(s, max_w - 20.0, size));
         }
-        last.push('…');
-    }
-    let w = rows.iter().map(|r| width(r, size)).fold(0.0, f32::max) + 20.0;
+        let w = rows.iter().map(|r| width(r, size)).fold(0.0, f32::max) + 20.0;
+        (rows, w)
+    });
     let h = rows.len() as f32 * size * 1.25 + 14.0;
-    let x = (at.x - w / 2.0).clamp(6.0, cx.size.x - w - 6.0);
-    let above = !spot.below && at.y - 46.0 - h >= 6.0;
-    let y = if above { at.y - 46.0 - h } else { (at.y + 40.0).min(cx.size.y - h - 6.0) };
-    let r = Rect::new(x, y, w, h);
+    let (r, side) = bubble_rect(spot, fit, w, h);
     art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h), 12.0, alpha(pal::INK, 0.5 * a));
     art::rrect(r, 12.0, alpha(pal::WHITE, 0.96 * a));
-    let tip_x = at.x.clamp(r.x + 14.0, r.right() - 14.0);
-    let (base, point) = if above { (vec2(tip_x - 6.0, r.bottom() - 2.0), vec2(tip_x, r.bottom() + 9.0)) } else { (vec2(tip_x - 6.0, r.y + 2.0), vec2(tip_x, r.y - 9.0)) };
+    let tip_x = clampf(at.x, r.x + 14.0, r.right() - 14.0);
+    let mid = clampf(at.y, r.y + 10.0, r.bottom() - 10.0);
+    let (base, point) = match side {
+        Side::Over => (vec2(tip_x - 6.0, r.bottom() - 2.0), vec2(tip_x, r.bottom() + 9.0)),
+        Side::Under => (vec2(tip_x - 6.0, r.y + 2.0), vec2(tip_x, r.y - 9.0)),
+        Side::Right => (vec2(r.x + 2.0, mid - 6.0), vec2(r.x - 9.0, mid)),
+        Side::Left => (vec2(r.right() - 2.0, mid - 6.0), vec2(r.right() + 9.0, mid)),
+    };
     art::seg(base, point, 6.0, alpha(pal::WHITE, 0.96 * a));
     for (i, row) in rows.iter().enumerate() {
-        put(row, r.x + 10.0, r.y + 7.0 + size * (0.95 + 1.25 * i as f32), size, alpha(pal::INK, a));
+        in_face_of(&plain, || put(row, r.x + 10.0, r.y + 7.0 + size * (0.95 + 1.25 * i as f32), size, alpha(pal::INK, a)));
     }
 }
 
@@ -1055,8 +1296,9 @@ mod tests {
             portrait,
             button: Rect::new(300.0, 300.0, 60.0, 60.0),
             fun_button: Rect::new(220.0, 300.0, 60.0, 60.0),
-            seats: vec![Spot::new(1, vec2(100.0, 100.0), Rect::new(60.0, 60.0, 80.0, 80.0), false), Spot::new(2, vec2(200.0, 100.0), Rect::new(160.0, 60.0, 80.0, 80.0), false)],
+            seats: vec![Spot::new(1, vec2(100.0, 100.0), Rect::new(60.0, 60.0, 80.0, 80.0), false, None), Spot::new(2, vec2(200.0, 100.0), Rect::new(160.0, 60.0, 80.0, 80.0), false, None)],
             keep: vec![],
+            busy: vec![],
         }
     }
 
@@ -1064,6 +1306,11 @@ mod tests {
 
     fn tap(p: Vec2) -> Input {
         Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Default::default() }
+    }
+
+    fn click(c: &mut Chat, dt: f32, p: Vec2, cx: &Ctx, send: &mut dyn FnMut(ClientMsg) -> bool) {
+        c.update(dt, &tap(p), cx, send);
+        c.update(0.0, &Input { pointer: p, ..Default::default() }, cx, send);
     }
 
     #[test]
@@ -1083,6 +1330,72 @@ mod tests {
     }
 
     #[test]
+    fn chat_emoji_arrive_as_themselves() {
+        for sent in ["nice \u{1F602}\u{1F44D}\u{2764}", "hay\u{1F602}qu\u{E1}", "A\u{2660} K\u{2666} \u{2663}\u{2661} \u{110}\u{1EB9}p"] {
+            assert_eq!(drawable(sent), sent);
+        }
+        assert_eq!(drawable("\u{2764}\u{FE0F} \u{1F44D}\u{1F3FD} \u{1F984}\u{200D}ok"), "\u{2764} \u{1F44D} ok");
+    }
+
+    #[test]
+    fn a_row_splits_into_words_and_emoji() {
+        let long: String = "Chào \u{1F642} gg \u{1F44F}\u{1F44F} A\u{2660} ".chars().cycle().take(MAX_CHARS).collect();
+        for s in ["Tiến lên miền Nam", "\u{1F602}\u{1F44D}\u{2764}", "gg \u{1F44F}\u{1F44F} ok\u{1F525}", &long, proto::CHAT_EMOJI] {
+            let parts = runs(s);
+            assert_eq!(parts.iter().map(|p| p.0).collect::<String>(), s);
+            for (w, g) in &parts {
+                match g {
+                    Some(_) => assert_eq!(w.chars().count(), 1, "{w}"),
+                    None => assert!(w.chars().all(|c| emoji::glyph(c).is_none()), "{w}"),
+                }
+            }
+        }
+        assert_eq!(runs(proto::CHAT_EMOJI).iter().filter(|p| p.1.is_some()).count(), 42);
+    }
+
+    #[test]
+    fn emoji_take_their_own_width() {
+        let one = |s: &str| s.chars().count() as f32;
+        let size = 16.0;
+        assert!((width_by("ab\u{1F602}", size, one) - (2.0 + emoji::ADVANCE * size)).abs() < 1e-3);
+        assert!((width_by(&"\u{1F602}".repeat(3), size, one) - 3.0 * emoji::ADVANCE * size).abs() < 1e-3);
+        let (top, bottom) = (-emoji::LIFT - emoji::CELL / 2.0, -emoji::LIFT + emoji::CELL / 2.0);
+        assert!(top >= -1.0 && bottom <= 0.25, "{top}..{bottom}");
+    }
+
+    #[test]
+    fn a_run_of_emoji_wraps_between_emoji() {
+        let size = 10.0;
+        let measure = |s: &str| width_by(s, size, |w| w.chars().count() as f32 * size * 0.5);
+        let joy = "\u{1F602}".repeat(30);
+        let rows = wrap_by(&joy, 5.5 * emoji::ADVANCE * size, measure);
+        assert_eq!(rows.len(), 6);
+        assert!(rows.iter().all(|r| r.chars().count() == 5));
+        assert_eq!(rows.concat(), joy);
+        assert_eq!(wrap_by("gg \u{1F44F}\u{1F44F} ok", 3.0 * emoji::ADVANCE * size, measure), ["gg", "\u{1F44F}\u{1F44F}", "ok"]);
+    }
+
+    #[test]
+    fn a_line_the_table_cannot_take_goes_back_to_the_field_with_its_reason() {
+        let mut c = Chat::default();
+        c.receive(STATE);
+        let cx = ctx(true);
+        c.update(0.1, &tap(cx.button.center()), &cx, &mut |_| true);
+        let long: String = ('a'..='z').cycle().take(MAX_CHARS + 1).collect();
+        type_and_send(&long);
+        c.update(0.1, &Input::default(), &cx, &mut |_| panic!("nothing is sent"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatTooLong));
+        assert_eq!(RESTORED.with(|r| r.borrow_mut().take()), Some(long));
+        let mut sent = Vec::new();
+        type_and_send("ok \u{1F984}");
+        c.update(0.1, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        assert_eq!(sent.len(), 1);
+        assert!(c.receive("t=refused\nreason=emoji_unsupported\nfor=chat"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatEmoji));
+        assert_eq!(RESTORED.with(|r| r.borrow_mut().take()).as_deref(), Some("ok \u{1F984}"));
+    }
+
+    #[test]
     fn a_public_table_has_no_chat() {
         let mut c = Chat::default();
         c.receive("t=state\nchat=none\nyou=0");
@@ -1098,28 +1411,29 @@ mod tests {
         c.receive(STATE);
         let cx = ctx(true);
         let mut sent = Vec::new();
-        assert!(c.update(0.1, &tap(cx.button.center()), &cx, &mut |j| sent.push(j.to_string())));
+        assert!(c.update(0.1, &tap(cx.button.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true }));
         assert!(c.open);
         type_and_send("xin chào \"bạn\"");
-        c.update(0.1, &Input::default(), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent, [r#"{"t":"chat","text":"xin chào \"bạn\""}"#]);
         type_and_send("again");
-        c.update(1.0, &Input::default(), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(1.0, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 1);
-        c.update(2.5, &Input::default(), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(2.5, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 2);
         assert!(!c.receive("t=refused\nreason=too_soon\nfor=play"));
         assert!(c.receive("t=refused\nreason=too_soon\nfor=chat"));
         assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow));
         assert_eq!(RESTORED.with(|r| r.borrow_mut().take()).as_deref(), Some("again"));
-        for (reason, note) in [("busy", S::ChatSlow), ("too_long", S::ChatTooLong), ("empty", S::ChatEmpty), ("chat_off", S::ChatIsOff), ("chat_private_only", S::ChatIsOff), ("not_seated", S::ChatNotSeated)] {
+        for (reason, note) in [("busy", S::ChatSlow), ("too_long", S::ChatTooLong), ("empty", S::ChatEmpty), ("emoji_unsupported", S::ChatEmoji), ("chat_off", S::ChatIsOff), ("chat_private_only", S::ChatIsOff), ("not_seated", S::ChatNotSeated)] {
             assert!(c.receive(&format!("t=refused\nreason={reason}\nfor=chat")));
             assert_eq!(c.note.map(|n| n.0), Some(note), "{reason}");
         }
         let l = lay(cx.size, cx.portrait);
-        c.update(0.1, &tap(l.toggle.center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(3.0, &Input::default(), &cx, &mut |_| true);
+        c.update(0.1, &tap(l.toggle.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.last().unwrap(), r#"{"t":"chatcfg","on":false}"#);
-        c.update(0.1, &tap(vec2(2.0, 2.0)), &cx, &mut |_| {});
+        c.update(0.1, &tap(vec2(2.0, 2.0)), &cx, &mut |_| true);
         assert!(!c.open);
     }
 
@@ -1128,10 +1442,10 @@ mod tests {
         let mut c = Chat::default();
         c.receive(STATE);
         let cx = ctx(false);
-        assert!(c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| {}));
+        assert!(c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true));
         assert_eq!(c.menu, Some(1));
         let r = menu_lay(cx.size, cx.portrait).mute;
-        assert!(c.update(0.1, &tap(r.center()), &cx, &mut |_| {}));
+        assert!(c.update(0.1, &tap(r.center()), &cx, &mut |_| true));
         assert!(c.is_muted(1, "Minh"));
         c.receive("t=chat\nseat=1\nname=Minh\ntext=spam\nat=0");
         assert!(c.bubbles.is_empty());
@@ -1141,13 +1455,13 @@ mod tests {
         assert!(c.fun.stickers.is_empty() && c.fun.throws.is_empty());
         c.receive("t=throw\nseat=0\nto=1\nitem=1");
         assert_eq!(c.fun.throws.len(), 1);
-        assert!(c.update(0.1, &tap(vec2(200.0, 100.0)), &cx, &mut |_| {}));
+        assert!(c.update(0.1, &tap(vec2(200.0, 100.0)), &cx, &mut |_| true));
         assert_eq!(c.menu, Some(2));
-        c.update(0.1, &tap(r.center()), &cx, &mut |_| {});
+        c.update(0.1, &tap(r.center()), &cx, &mut |_| true);
         assert_eq!(c.muted.len(), 1);
         assert_eq!(c.menu, None);
-        c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| {});
-        c.update(0.1, &tap(r.center()), &cx, &mut |_| {});
+        c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true);
+        c.update(0.1, &tap(r.center()), &cx, &mut |_| true);
         assert!(!c.is_muted(1, "Minh"));
     }
 
@@ -1157,27 +1471,29 @@ mod tests {
         c.receive(&format!("{STATE}\nfun=on"));
         let cx = ctx(true);
         let mut sent = Vec::new();
-        assert!(c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |j| sent.push(j.to_string())));
+        assert!(c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true }));
         let s = sheet_lay(cx.size, cx.portrait);
-        c.update(0.1, &tap(s.cells[6].center()), &cx, &mut |j| sent.push(j.to_string()));
+        click(&mut c, 0.1, s.cells[6].center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent, [r#"{"t":"sticker","id":6}"#]);
         assert!(!c.fun.sheet);
         let m = menu_lay(cx.size, cx.portrait);
-        c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| {});
-        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true);
+        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 1);
-        c.update(2.0, &Input::default(), &cx, &mut |_| {});
-        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(3.0, &Input::default(), &cx, &mut |_| true);
+        c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent[1], r#"{"t":"throw","item":0,"to":1}"#);
-        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| {});
-        c.update(0.1, &tap(s.toggle.center()), &cx, &mut |j| sent.push(j.to_string()));
+        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        click(&mut c, 0.1, s.toggle.center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        assert_eq!(sent.len(), 2, "the switch waits out the social gap");
+        c.update(3.0, &Input::default(), &cx, &mut |_| true);
+        click(&mut c, 0.1, s.toggle.center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent[2], r#"{"t":"funcfg","on":false}"#);
         c.receive(STATE);
-        c.update(3.0, &tap(s.cells[0].center()), &cx, &mut |j| sent.push(j.to_string()));
-        assert_eq!(sent.len(), 3);
-        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| {});
-        c.update(0.1, &tap(s.reacts[5].center()), &cx, &mut |j| sent.push(j.to_string()));
-        assert_eq!(sent[3], crate::tables::react_json(5));
+        click(&mut c, 3.0, s.cells[0].center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        assert!(sent.len() == 3 && c.fun.sheet, "with stickers off a sticker is not sent and the sheet stays");
+        click(&mut c, 0.1, s.reacts[5].center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        assert_eq!(sent[3], ClientMsg::React { id: 5 }.to_json());
         assert!(c.receive("t=react\nseat=1\nid=1"));
         assert_eq!(c.fun.reactions, vec![(1, 1, 0.0)]);
         // Poker has six seats: seats 4 and 5 react too.
@@ -1209,6 +1525,100 @@ mod tests {
             assert!(s.panel.bottom() <= size.y, "{:?}", s.panel);
             assert!(l.list.h > 150.0);
         }
+        for (w, h) in [(390.0, 844.0), (360.0, 640.0), (768.0, 1024.0), (844.0, 390.0), (667.0, 375.0), (1100.0, 700.0)] {
+            let (portrait, bar) = (h > w, crate::hud::Layout::bar(w, h, Default::default()));
+            for size in if portrait { [vec2(420.0, 860.0), vec2(420.0, 760.0)] } else { [vec2(1000.0, 520.0), vec2(940.0, 520.0)] } {
+                let (f, s) = (bar.field_with(size, false), sheet_lay(size, portrait));
+                let k = f.w / size.x;
+                let all: Vec<Rect> = [s.close, s.toggle].into_iter().chain(s.reacts).chain(s.cells).collect();
+                for (i, r) in all.iter().enumerate() {
+                    let what = format!("{w}x{h}, field {size}: {r:?}");
+                    assert!(r.w * k >= 44.0 && r.h * k >= 44.0, "{what} is {} x {} dp", r.w * k, r.h * k);
+                    assert!(s.panel.contains(r.point()) && r.right() <= s.panel.right() && r.bottom() <= s.panel.bottom(), "{what} is off the sheet {:?}", s.panel);
+                    assert!(f.y + r.y * k >= bar.hud_h, "{what} reaches the app bar");
+                    assert!(all[i + 1..].iter().all(|o| !o.overlaps(r)), "{what} overlaps another");
+                }
+                assert!(s.panel.x >= 0.0 && s.panel.y >= 0.0 && s.panel.right() <= size.x && (s.panel.bottom() - size.y).abs() < 0.01, "{w}x{h}: {:?}", s.panel);
+                for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+                    crate::i18n::set_lang(lang);
+                    let phrases = (0..crate::tables::REACTIONS).filter_map(|i| fun::reaction_text(i as u8).map(|t| (s.reacts[i], t)));
+                    let fits = |text: &str, room: f32| {
+                        let need = text.chars().count() as f32 * 0.55 * kit::FLOOR;
+                        assert!(need <= room, "{w}x{h}: \"{text}\" needs {need} dp in {room} dp");
+                    };
+                    for (r, text) in phrases.chain(fun::PHRASES.iter().zip(&s.cells[fun::STICKERS - fun::PHRASES.len()..]).map(|(p, r)| (*r, tr(*p)))) {
+                        fits(text, r.w * k - 8.0);
+                    }
+                    let head = |end: f32| (end - s.panel.x - SHEET_PAD - SHEET_GAP) * k;
+                    fits(tr(S::FunTurnOn), s.toggle.w * k - 12.0);
+                    fits(tr(S::FunTurnOff), s.toggle.w * k - 12.0);
+                    fits(tr(S::FunTitle), head(s.toggle.x));
+                    fits(tr(S::FunIsOff), head(s.close.x));
+                }
+                crate::i18n::set_lang(crate::i18n::Lang::En);
+            }
+        }
+    }
+
+    #[test]
+    fn a_sticker_goes_on_release_a_swipe_off_its_tile_sends_nothing_and_a_pause_closes_the_sheet() {
+        let mut c = Chat::default();
+        c.receive(&format!("{STATE}\nfun=on"));
+        let (cx, mut sent) = (ctx(true), Vec::new());
+        let s = sheet_lay(cx.size, cx.portrait);
+        let (r, off) = (s.cells[3], s.cells[3].center() - vec2(0.0, s.cells[3].h));
+        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        c.update(0.1, &tap(r.center()), &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert!(sent.is_empty() && c.fun.sheet, "nothing goes on the press");
+        c.update(0.1, &Input { pointer: off, pointer_down: true, ..Default::default() }, &cx, &mut |_| true);
+        c.update(0.0, &Input { pointer: off, ..Default::default() }, &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert!(sent.is_empty() && c.fun.sheet, "a swipe off the tile sends nothing and the sheet stays");
+        click(&mut c, 0.1, r.center(), &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert_eq!(sent, [ClientMsg::Sticker { id: 3 }.to_json()]);
+        c.update(3.0, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        let wide = ctx(false);
+        let l = sheet_lay(wide.size, wide.portrait);
+        let p = s.reacts.iter().chain(&s.cells).map(|r| r.center()).find(|p| l.reacts.iter().chain(&l.cells).any(|r| r.contains(*p))).expect("a point on a tile both ways");
+        c.update(0.1, &tap(p), &cx, &mut |_| true);
+        c.update(0.0, &Input { pointer: p, ..Default::default() }, &wide, &mut |m| { sent.push(m.to_json()); true });
+        assert!(sent.len() == 1 && c.fun.sheet, "a press the screen turned under sends nothing");
+        c.interrupted();
+        assert!(!c.fun.sheet, "the hub's pause sheet closes the sticker sheet");
+    }
+
+    #[test]
+    fn the_host_s_toggle_held_while_the_table_turns_stickers_off_sends_nothing() {
+        let mut c = Chat::default();
+        c.receive(&format!("{STATE}\nfun=on"));
+        let (cx, mut sent) = (ctx(true), Vec::new());
+        let t = sheet_lay(cx.size, cx.portrait).toggle.center();
+        c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        c.update(3.0, &tap(t), &cx, &mut |_| true);
+        c.receive(STATE);
+        c.update(0.0, &Input { pointer: t, ..Default::default() }, &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert!(sent.is_empty(), "a press on the toggle is dropped when what it would do changes: {sent:?}");
+        c.receive(&format!("{STATE}\nfun=on"));
+        click(&mut c, 0.1, t, &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert_eq!(sent, [r#"{"t":"funcfg","on":false}"#], "a tap right after the change goes through");
+        let mut g = Chat::default();
+        g.receive(&format!("{}\nfun=on", STATE.replace("host=true", "host=false")));
+        g.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
+        g.update(3.0, &tap(t), &cx, &mut |_| true);
+        g.receive(&format!("{STATE}\nfun=on"));
+        g.update(0.0, &Input { pointer: t, ..Default::default() }, &cx, &mut |m| { sent.push(m.to_json()); true });
+        assert_eq!(sent.len(), 1, "a guest who becomes host mid-press does not switch stickers: {sent:?}");
+    }
+
+    #[test]
+    fn every_reaction_and_sticker_on_the_sheet_has_a_drawing() {
+        for id in 0..crate::tables::REACTIONS {
+            let face = fun::REACT_FACES.get(id).and_then(|&c| emoji::glyph(c));
+            assert!(fun::reaction_text(id as u8).is_some() != face.is_some(), "reaction {id}: one phrase or one face");
+        }
+        let faces = fun::STICKERS - fun::PHRASES.len();
+        for id in 0..fun::STICKERS {
+            assert_eq!(emoji::sticker(id as u8).is_some(), id < faces, "sticker {id}");
+        }
     }
 
     #[test]
@@ -1230,7 +1640,106 @@ mod tests {
     }
 
     #[test]
-    fn json_strings_are_escaped() {
-        assert_eq!(json_string("a\"b\\c\u{1}"), r#""a\"b\\c\u0001""#);
+    fn a_cut_line_ends_in_a_mark_both_faces_hold_at_every_size() {
+        let mut rows = vec!["x".repeat(30), "y".repeat(30)];
+        clip(&mut rows, 1, |s| s.chars().collect::<Vec<_>>().chunks(20).map(|c| c.iter().collect()).collect());
+        let mark = rows[0].chars().last().unwrap();
+        assert!(crate::common::atlas_letters(0).contains(mark) && EXTRA_CHARS.contains(mark), "{mark}");
+    }
+
+    #[test]
+    fn one_message_takes_at_most_eight_rows_of_the_panel() {
+        let line = |text: String| Line { seat: 0, name: String::new(), text, stamp: String::new(), rows: RefCell::new(None) };
+        let cut = |s: &str| s.chars().collect::<Vec<_>>().chunks(20).map(|c| c.iter().collect()).collect::<Vec<String>>();
+        let rows = line(drawable(&"\u{1F44F}\u{1F525}".repeat(125))).rows_by(100.0, 16.0, true, cut);
+        assert_eq!(rows.len(), PANEL_ROWS);
+        assert!(rows[..PANEL_ROWS - 1].iter().all(|r| r.chars().count() == 20));
+        assert!(rows[PANEL_ROWS - 1].ends_with('\u{2026}') && rows[PANEL_ROWS - 1].chars().count() <= 20);
+        let full = line("x".repeat(20 * PANEL_ROWS)).rows_by(100.0, 16.0, true, cut);
+        assert_eq!(full, vec!["x".repeat(20); PANEL_ROWS]);
+    }
+
+    #[test]
+    fn social_messages_share_one_gap() {
+        let mut c = Chat::default();
+        c.receive(&format!("{STATE}\nfun=on"));
+        let cx = ctx(true);
+        let (s, m) = (sheet_lay(cx.size, cx.portrait), menu_lay(cx.size, cx.portrait));
+        let (mut at, mut next): (Vec<(f32, String)>, usize) = (Vec::new(), 0);
+        for frame in 0..30 * 30 {
+            let input = match (next % 4, frame % 2) {
+                (0, 0) => {
+                    c.fun.sheet = true;
+                    tap(s.reacts[0].center())
+                }
+                (0, _) => Input { pointer: s.reacts[0].center(), ..Default::default() },
+                (1, 0) => {
+                    c.fun.sheet = true;
+                    tap(s.cells[1].center())
+                }
+                (1, _) => Input { pointer: s.cells[1].center(), ..Default::default() },
+                (2, 0) => {
+                    c.menu = Some(1);
+                    tap(m.items[0].center())
+                }
+                (3, 0) => {
+                    c.queued = Some("hi".into());
+                    Input::default()
+                }
+                _ => Input::default(),
+            };
+            let (now, sent) = (frame as f32 / 30.0, at.len());
+            c.update(1.0 / 30.0, &input, &cx, &mut |msg| { at.push((now, msg.to_json())); true });
+            next += (at.len() > sent) as usize;
+            if frame % 2 == 1 {
+                c.fun.sheet = false;
+            }
+            c.menu = None;
+            c.queued = None;
+        }
+        for kind in ["react", "sticker", "throw", "chat"] {
+            assert!(at.iter().any(|x| x.1.contains(&format!("\"t\":\"{kind}\""))), "a {kind} among them: {at:?}");
+        }
+        for (i, &(t, _)) in at.iter().enumerate() {
+            assert!(at[i..].iter().filter(|x| x.0 < t + 10.0).count() <= 4, "at most 4 social messages in any 10 s: {at:?}");
+        }
+        assert!(at.len() >= 9 && at.iter().any(|x| x.1.contains("\"chat\"")), "one every 3 s, a typed line among them: {at:?}");
+    }
+
+    #[test]
+    fn a_message_dropped_too_fast_says_wait_and_gives_back_the_line() {
+        let mut c = Chat::default();
+        c.receive(STATE);
+        let cx = ctx(true);
+        c.update(0.1, &tap(cx.button.center()), &cx, &mut |_| true);
+        type_and_send("chào");
+        let mut sent = Vec::new();
+        c.update(0.1, &Input::default(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
+        assert_eq!(sent.len(), 1);
+        assert!(c.receive("t=refused\nreason=too_fast\nfor=chat"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow));
+        assert_eq!(RESTORED.with(|r| r.borrow_mut().take()).as_deref(), Some("chào"), "the line goes back to the field");
+        c.note = None;
+        assert!(c.receive("t=refused\nreason=too_fast\nfor=sticker"));
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow));
+        c.note = None;
+        assert!(!c.receive("t=refused\nreason=too_fast\nfor=start"), "the game reads the rest");
+        assert_eq!(c.note.map(|n| n.0), Some(S::ChatSlow), "with the note, by the fun button while the panel is shut");
+    }
+
+    #[test]
+    fn a_line_the_page_cannot_send_yet_stays_queued() {
+        let mut c = Chat::default();
+        c.receive(STATE);
+        let cx = ctx(true);
+        c.update(0.1, &tap(cx.button.center()), &cx, &mut |_| true);
+        type_and_send("later");
+        c.update(0.1, &Input::default(), &cx, &mut |_| false);
+        let mut sent = Vec::new();
+        c.update(0.1, &Input::default(), &cx, &mut |msg| {
+            sent.push(msg.to_json());
+            true
+        });
+        assert_eq!(sent, [r#"{"t":"chat","text":"later"}"#], "held by the page's budget, not lost");
     }
 }

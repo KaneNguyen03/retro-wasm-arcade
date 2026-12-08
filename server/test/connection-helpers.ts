@@ -5,7 +5,6 @@ import { clock, snapshot, vars } from "./seams";
 import { advance, Msg, NOW, plainDeals, Player, settle, stubOf } from "./tables-helpers";
 
 export { writes } from "./seams";
-export type Inner = any;
 
 export async function solo(p: Player, room = "beginner"): Promise<void> {
   await p.join("/v1/tables/rooms", { room });
@@ -73,6 +72,15 @@ export async function evict(table: string, extraSkew = 0): Promise<void> {
   await plainDeals(table);
 }
 
+/** Evicts the table and puts its clock back where it was, as a skew (a held clock is not kept). */
+export async function evictKeepingClock(table: string): Promise<void> {
+  const at = await clock(table, (c) => c.now());
+  await evictDurableObject(stubOf(table));
+  await clock(table, (c) => {
+    c.skew = at - Date.now();
+  });
+}
+
 export const seatOf = (table: string, i: number) => snapshot(table, (v) => v.state!.seats[i]);
 export const movesOf = (table: string) => snapshot(table, (v) => v.state!.hand!.moves);
 export const alarmOf = (table: string) => snapshot(table, (v) => v.alarm());
@@ -89,6 +97,14 @@ export async function setHands(account: string, day: number, hands: number): Pro
 
 export async function setTableWrites(day: number, writes: number, d1Rows = 0): Promise<void> {
   await env.DB.prepare("INSERT INTO table_writes (day, writes, d1_rows) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = excluded.writes, d1_rows = excluded.d1_rows").bind(day, writes, d1Rows).run();
+}
+
+export async function setTableRequests(day: number, requests: number): Promise<void> {
+  await env.DB.prepare("INSERT INTO table_writes (day, requests) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET requests = excluded.requests").bind(day, requests).run();
+}
+
+export async function tableRequests(day: number): Promise<number> {
+  return (await env.DB.prepare("SELECT requests FROM table_writes WHERE day = ?").bind(day).first<{ requests: number }>())?.requests ?? 0;
 }
 
 export async function tableRows(day: number): Promise<number> {
@@ -115,7 +131,7 @@ export async function tableWritesSentBy(table: string): Promise<{ day: number; d
     const db: D1Database = e.DB;
     const prepare = (sql: string) => {
       const statement = db.prepare(sql);
-      if (!sql.startsWith("INSERT INTO table_writes (day, writes, d1_rows) VALUES")) return statement;
+      if (!sql.startsWith("INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES")) return statement;
       const bind = statement.bind.bind(statement);
       statement.bind = (...values: unknown[]) => {
         sent.push({ day: values[0] as number, delta: values[1] as number });

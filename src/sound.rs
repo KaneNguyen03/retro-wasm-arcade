@@ -13,7 +13,7 @@
 //! Synthesis uses its own noise generator, never `common::rnd`, so sound has
 //! no effect on the seeded game randomness the tests and the harness rely on.
 
-use crate::common::{store_get, store_set};
+use crate::common::{clampf, store_get, store_set};
 use std::cell::{Cell, RefCell};
 use std::f32::consts::TAU;
 
@@ -270,7 +270,7 @@ fn low_pass(out: &mut [f32], cutoff: f32, y: &mut f32) {
     let a = 1.0 - (-TAU * cutoff / RATE_F).exp();
     for s in out {
         *y += a * (*s - *y);
-        *s = y.clamp(-1.0, 1.0);
+        *s = clampf(*y, -1.0, 1.0);
     }
 }
 
@@ -686,7 +686,7 @@ pub fn play_with(sfx: Sfx, volume: f32, pitch: f32) {
     #[cfg(target_arch = "wasm32")]
     // SAFETY: plain numbers only.
     unsafe {
-        js::arcade_audio_play(i as u32, volume.clamp(0.0, 1.0), pitch.clamp(0.25, 4.0))
+        js::arcade_audio_play(i as u32, clampf(volume, 0.0, 1.0), clampf(pitch, 0.25, 4.0))
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = (volume, pitch);
@@ -730,7 +730,7 @@ pub fn played() -> u32 {
 /// An explosion sized like `Fx::explosion` (20 to 46): bigger is lower and
 /// louder.
 pub fn explosion(size: f32) {
-    let k = ((size - 20.0) / 26.0).clamp(0.0, 1.0);
+    let k = clampf((size - 20.0) / 26.0, 0.0, 1.0);
     play_with(Sfx::Explosion, 0.6 + 0.4 * k, 1.25 - 0.45 * k);
 }
 

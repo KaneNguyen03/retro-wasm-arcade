@@ -7,7 +7,7 @@ of a private room chooses its bots (how many, which level) and presses
 START. The server deals, checks every move and plays for anyone who does not
 move in time.
 
-Code: `server/src/tables/` (the Durable Objects), `crates/cards-wasm` (the
+Code: `server/src/tables/` (the Durable Objects), `crates/core-wasm` (the
 rules as WebAssembly), `src/tables.rs` and `src/games/tien_len/online.rs` (the
 game's side), `web/arcade_tables.js` (the WebSocket plugin). It builds on
 the arcade server (`docs/backend.md`: accounts, coins, escrow) and on the
@@ -40,6 +40,12 @@ Limits, "Use WebSockets"):
   the table: a table needs a few kilobytes), 100 classes, 30 s of CPU per
   request or message. Past any limit, operations of that kind fail until
   00:00 UTC.
+- **Checked again on 2026-12-07** (the pricing page as of 2026-11-13): the
+  same numbers. Requests "Include HTTP requests, RPC sessions, WebSocket
+  messages, and alarm invocations", and "A request is needed to create a
+  WebSocket connection". The Workers' own 100,000 requests a day are
+  separate. All of these are the Cloudflare account's: production and the
+  PoC share them.
 
 ### What that means for tables
 
@@ -61,7 +67,7 @@ phone ── HTTPS POST /v1/tables/... ──> Worker (auth: device key; rate li
   │                                     │  asks the table to admit the account
   │                                     ▼
   │                           CardTable Durable Object "r-CODE" / "p-room-id"
-  │                             - rules: crates/cards in wasm (cards.wasm)
+  │                             - rules: crates/cards in wasm (core.wasm)
   │  <── ticket (one use, 60 s) ────────┘
   └── WebSocket /v1/tables/<id>/socket?ticket=… ──> the same object
                                         (hibernation API; alarm for clocks)
@@ -70,10 +76,11 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
 ```
 
 - **The rules are the Rust crate's,** compiled to `wasm32-unknown-unknown`
-  through `crates/cards-wasm` (a C-like interface: deal, check, apply, bot
+  through `crates/core-wasm` (a C-like interface: deal, check, apply, bot
   move, state as JSON; card sets as 52-bit masks in doubles). No rule is
   written in TypeScript. `scripts/build-rules-wasm.sh` builds
-  `server/src/tables/cards.wasm` (about 93 KB, git-ignored); Wrangler bundles it.
+  `server/src/core.wasm` (about 140 KB, git-ignored), which `server/src/core.ts`
+  loads; Wrangler bundles it.
 - **The table keeps:** seats, the hand's secret 64-bit seed (from
   `crypto.getRandomValues`), its starter and the moves so far. After an
   eviction it rebuilds the hand in the wasm module by dealing from the seed
@@ -123,8 +130,8 @@ old stored tables with no field remain Tiến lên.
   must use the existing escrow, caps and settlement.
 - Turn timer: 15 s (Tiến lên's is 20 s). An idle human checks when
   possible, calls when calling cannot cost chips (every other live seat is
-  all in for no more than this seat has in), otherwise folds (`standIn` in
-  `table.ts`). Poker bots
+  all in for no more than this seat has in), otherwise folds
+  (`cards::poker_bot::stand_in`, through `PokerHand.standIn`). Poker bots
   use the crate's Easy or Normal bot. Leave, reconnect, reactions, kick, start,
   play again, account/address/day caps and global cap are unchanged.
 - Storage cost is measured by `CardTable.writes` (state saves and alarms):
@@ -150,6 +157,13 @@ move a lot cost more (each move of a person is a save), so:
 - **An alarm already set for earlier is kept** (`schedule`): it runs, finds
   nothing due and sets the next. While players move quickly this saves the
   alarm write per move (Tiến lên 66 -> 59 writes a hand, Poker 31 -> 21).
+- **Auto-pass (Tiến lên) adds about 1 to 3 writes a hand:** each time it
+  fires for a person, their turn is due 0.8 s ahead (`CLOCK.auto`), sooner
+  than the alarm kept from earlier, so the alarm is set again (a `setAlarm`
+  write) and runs (a request); the pass is then saved as their own pass
+  would have been. Over all seats it fires about 1.3 times a hand (129 times
+  in the parity fixture's 96 hands); for a bot it costs nothing more (bots
+  move by timer). Well within the 80 writes a hand the caps are sized on.
 - **A run of bot moves keeps the pending alarm** (`tick`, `schedule`): a bot
   moves within a second, so its move comes from a short timer (`later`), not
   from an alarm (a write and a request each). The run starts by timer from the
@@ -274,6 +288,73 @@ move a lot cost more (each move of a person is a save), so:
       D1 rows, so a few accounts can fill this budget in minutes and close
       the tables for the rest of the UTC day, though not the quota
       ([#45](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/45)).
+  - **Durable Object requests, in the same row.** The free plan's 100,000
+    a day go on every call to a table or the lobby, every alarm, and
+    incoming socket messages at 20 to a request. A socket held open costs
+    no Worker request at all, and an unused quick join sets off about 7
+    (the lobby, the admit, reports and the table's alarms until it
+    closes), so the per-address limits alone let two addresses spend the
+    day.
+    - Each table counts what it causes in socket messages
+      (`TableState.requestUnits`, `messagesPerRequest`): 20 for each call
+      it serves (admit, socket) and each alarm, 20 for each call to the
+      lobby made by it (report, check) or by the Worker for its admit (the
+      admit's `lobby`), and 1 for each incoming message.
+    - A socket keeps its own messages in its attachment (no storage write,
+      kept through hibernation and evictions) until a bill takes them.
+      When it closes, they go to another open socket at the table, or to
+      the table's state, saved with the close. A socket the server has
+      closed is billed too until its close completes, even after its table
+      has closed and holds nothing (such a table keeps its count in memory
+      and bills the whole requests a departing socket carried at once; a
+      remainder under 20 units stays in memory and can be lost on an
+      eviction): a peer that never
+      answers the close can keep sending, and the table counts those
+      messages but cannot cut them off.
+    - Whole requests go with the table's bills, in the same `table_writes`
+      row (`requests`, migration `0007`), so they cost no extra row. A
+      table whose requests come without writes bills them once 50 wait
+      (`requestsBilledEvery`) and saves what it billed: one D1 row and one
+      storage write per 50 requests billed this way, about 1,800 of each
+      for the 90,000 up to the stop. Only calls and messages with nothing
+      else going on bill this way, and calls that keep coming to a stopped
+      table (made-up tickets) keep billing past it.
+    - `requestsAllTablesDay` = 80,000: the Worker seats nobody new
+      (`tables_full`: a quick join, a new room, a room code from someone
+      without a seat there). A comeback to a seat still held goes on, and
+      tables already playing deal on.
+    - `requestsStopDay` = 90,000: the hard stop above, found the same way
+      by a table's bill. A deal whose own batch bills the count to the stop
+      is refused as full (4006) and charges no player a hand.
+    - Not counted, in practice: a call to a table that holds nothing (a
+      made-up ticket; counted in that object's memory only, so calls spread
+      over many table names never reach a bill), and a lobby call refused
+      before a table is asked (an account
+      already at two tables, or hosting two rooms: the lobby refuses at the
+      first call, `/assign` for a quick join, `/check` for a room). Each
+      costs the sender one Worker request per DO request, and the Worker's
+      own 100,000 a day run out with them; no table can guard those.
+    - Counted, but lost if the table is evicted before its next save or
+      bill: events that change nothing at a table that holds state (a
+      made-up ticket, a ticket handed back again, an alarm with nothing to
+      do): about one bill period at a time while events end normally and
+      bills go through, more while D1 refuses bills or events time out
+      (a timed-out event skips its bill). Saving each would cost a storage
+      write per request. With repeated evictions these add up, so the
+      margin below is an estimate, not a bound.
+    - The PoC's tables have their own lines (`TABLE_REQUESTS_DAY` 2,500,
+      `TABLE_REQUESTS_STOP_DAY` 3,000), so the 10,000 left below
+      Cloudflare's 100,000 are about 7,000 for what no table counts, what
+      it loses this way and what tables have not billed yet.
+    - What one abuser can still do: unused quick joins cost about 50,000
+      counted requests a day from one address (300 an hour, about 7 each),
+      so two addresses reach the 80,000 line in about 19 hours, and N
+      addresses in about 38/N. From then on nobody new is seated at any
+      table until 00:00 UTC (07:00 in Vietnam); tables already playing go
+      on. The Worker then refuses a quick join or a new room before any
+      lobby or table call; a room code still asks the lobby and the table
+      whether the player holds a seat there (two requests) before it
+      answers `tables_full`.
   - **The deploy day:** migration `0005` seeds today's row from the old
     count at all tables (`table_hands`, key `"all"`: hands times 80, on both
     Vietnam days the UTC day touches), so a deploy in the middle of a day
@@ -441,10 +522,10 @@ place, nhất ăn tất, by cards left).
   room the host's sheet also has SETUP, which takes the room back to the
   waiting room (`{"t":"setup"}`) where the rules, the bots and the points
   can all be changed before START deals the next hand. Quick taps on the
-  sheet go on from the options just sent (the sheet shows them until the
-  table does), so none is lost or sent twice; nothing is sent while the
-  page is reconnecting (no play or pass either: PLAY waits for the
-  connection, and the auto-finish choice is sent again on the new socket).
+  sheet go on from the options last tapped, sent as one message (see "Host
+  setup taps" below); nothing is sent while the page is reconnecting (no
+  play or pass either: PLAY waits for the connection, and the auto-finish
+  choice is sent again on the new socket).
 - **Settled on the server:** the units are the rules crate's own
   `settlement` (computed in the wasm, never by the page); with
   `TABLE_STAKES = "on"` the coins follow from them through `payouts`
@@ -470,8 +551,9 @@ aborted ones too) carries `n` (the hand's number) and `plies` (its moves),
 so a page tells a new result from the one it shows. The play that ends a
 hand is never in a "playing" state (the hand ends in the same step): a page
 that saw the move before it lands it on the pile from the results' `last`,
-and the settlement sheet waits until it has landed; any other page shows it
-on the pile at rest. Every page shows each seat's cards left face up, or
+and the settlement sheet waits until it has landed and been on the pile for
+1.4 s; any other page shows it on the pile at rest and waits the same 1.4 s.
+Every page shows each seat's cards left face up, or
 the play it went out with (gold glow for the winner, its medal beside it),
 and the breakdown on a sheet; a seat emptied during the results (its
 player left or was removed) keeps its cards face up under its name until
@@ -491,6 +573,104 @@ person). Poker: one row per other seat in the middle of the table, `+ BOT`
 or the level and `X`, every button 60 field units across (phone landscape
 shrinks the field). On the results the Poker host of a private room has
 SETUP beside PLAY AGAIN (`{"t":"setup"}`, sent once), back to that setup.
+
+### Host setup taps
+
+Every message counts toward the player's 12 per 10 seconds at the table
+(past 12, a message is dropped and answered `too_fast`, and the socket
+stays open),
+every refusal toward its 5, and every change toward the table's 30 actions
+a minute, so the page never sends one message per tap. More than 36
+messages, a 6th refusal, or a second window past 12 within a minute close
+the socket (4008).
+Both games keep the host's setup in `tables::HostSetup` (`src/tables.rs`):
+
+- **A tap shows at once,** on the button, the points line or the rules
+  sheet, and the next tap goes on from it: two quick taps on `+`, or on a
+  bot's level, are two steps. The value stays shown until the table's state
+  shows it, 3 seconds at most (of game time, so longer when frames are
+  slow; a message lost with a socket the page never saw drop, a hidden tab:
+  the table's value shows again). A person taking the seat drops the host's
+  taps on it.
+- **One message per control, with its latest value,** 0.4 s after the
+  control's last tap (the rules, the points or chips, each seat), one at a
+  time per control (the next waits for the table to show the last). The
+  page stays under the socket's limits: at most 7 of its messages other
+  than moves in any 12 seconds, setup values counted with START, SETUP and
+  every other tap ("Repeat taps and the soft limit"), at most 4 setup
+  values unanswered, none for 12 seconds
+  after the table refuses one, and none after a value left unanswered for
+  3 seconds until 30 seconds after it went (its refusal may still come; by
+  then the page has replaced a stalled socket, and a new socket starts the
+  table's counts again), so the table refuses at most 4 setup messages in
+  a window, one fewer than closes the socket. A normal setup (5
+  bots and the chips, or 3 seats, the points and the rules) fits, so it
+  reaches the table within a round trip or two of the last tap. A value
+  waiting longer goes when the budget allows. Taps that come back to what
+  the table shows send nothing.
+- **START** sends the values waiting at once (within the same budget), then
+  goes when the table's state shows every one of them, so the hand is dealt
+  with what the host sees; meanwhile it is greyed and says "Saving…". A
+  refusal, a value the table does not show within 3 seconds, a person
+  taking a seat the host was setting up, or the link going down drops it:
+  START lights again and the host presses it again. Once sent, START stays
+  "Saving…" until the deal, a refusal or 3 seconds, and another press or
+  Space sends nothing. Dropped as `too_fast`, it stays "Saving…" and goes
+  again by itself once the table's 10-second window has turned.
+- **Refused** setup (`busy`, `not_now`, `bad_input`, `not_host`, `bad_seat`
+  for a `seat`, `practice` or `rules` message, by the refusal's `for`): the
+  values of that kind are dropped (every seat, the points or chips, or the
+  rules) and the table's show again; values of other kinds wait for the
+  table, as the table takes each message on its own. The link down drops
+  everything; nothing tapped while the page is reconnecting is sent later.
+  A refused REMOVE, START or auto-finish choice leaves the setup alone.
+  Dropped as `too_fast`, a value stays shown and goes again once the
+  table's 10-second window has turned (unless the host tapped it back to
+  what the table shows); setup, and a START waiting for it, wait until then.
+- **SETUP** on the results is sent once and greyed until the table's
+  waiting room comes back, for 3 seconds at most (lost on the way); a
+  refusal lights it again, and so does a dropped link once it is back
+  (greyed while the page is reconnecting, as nothing could be sent).
+- **Leaving** the table drops everything the host had waiting there.
+
+### Repeat taps and the soft limit
+
+The table drops what a player sends past 12 messages in 10 seconds and
+answers each one `too_fast`, with its `for` ("Messages from the page"). The
+page keeps well under that, and makes good what was dropped:
+
+- **One of each on its way** (`tables::InFlight`): START, REMOVE, PLAY AGAIN
+  and SIT DOWN, the auto-finish choice, and the chat and fun switches. The
+  same message is not sent again until the table refuses its kind, the link
+  drops, or 3 seconds pass (3 seconds from a `too_fast`); another message
+  of the kind (a switch turned back) goes at once. SETUP and Tiến lên's
+  PLAY AGAIN on the results keep their own guards. Moves are never held.
+- **One social gap:** chat lines, reactions, stickers, throws and the chat
+  and fun switches share one 3-second gap, so the page sends at most 4 of
+  them in any 10 seconds; a line typed during the gap goes when it ends.
+  The per-minute caps stay.
+- **One budget for the page** (`tables::HostSetup`, `send_once`): every
+  message other than a move counts, setup values, START, SETUP, REMOVE,
+  PLAY AGAIN and SIT DOWN, the auto-finish choice, chat, reactions,
+  stickers, throws and the switches alike: at most 7 in any 12 seconds.
+  With at most 2 keep-alive pings (the page pings after 20 seconds without
+  a word from the table, or when the tab comes back, never twice within 5
+  seconds), that is at most 9 of the table's 12 in any 10 seconds, in the
+  waiting room as in a hand. A normal setup (6 values and START) fits in
+  it; what does not fit waits, a chat line included.
+- **Three refusals in 10 seconds** (the table closes the socket at the
+  6th): the page holds every message other than a move until 10 seconds
+  after the first, with "Wait a moment". `already` and `too_fast` are no
+  refusals to the table and do not count. A refused SIT DOWN says why (the
+  room is full, ...) in the waiting room, or in Poker's status line, rather
+  than "wait for your turn".
+- **`too_fast`, by its `for`:** "Wait a moment" shows by the fun button (in
+  the chat panel when it is open); a chat line goes back into the field;
+  START stays "Saving…" and a setup value stays shown, and both go again
+  once the table's 10-second window has turned; the auto-finish choice
+  goes again at the first state 3 seconds on; Poker's PLAY AGAIN lights
+  again; a move on its way still waits for its answer (the table never
+  drops a move). No "not your turn", no error.
 
 ## The protocol
 
@@ -520,6 +700,9 @@ CORS). A second connection for the same account closes the first (code
 
 ### Messages from the page
 
+The game builds each one as a `proto::ClientMsg` and writes it with
+`ClientMsg::write_json`; the page writes `ping` and `leave` itself.
+
 | Message | When |
 | --- | --- |
 | `{"t":"play","cards":<mask>,"ply":<n>}` | your turn; `ply` is the move count you saw (a stale move is refused) |
@@ -539,11 +722,28 @@ CORS). A second connection for the same account closes the first (code
 | `{"t":"leave"}` | leave for good (during a hand a bot plays it out for you) |
 | `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room (a ticket fetched before the kick opens no socket) |
 | `{"t":"setup"}` | the host of a private room, on the results: back to the waiting room, to change the setup before START (charged as a setup change) |
-| `{"t":"ping"}` | keep-alive: answered `{"t":"pong"}`; counts toward the limits below like any message |
+| `{"t":"ping"}` | keep-alive: always answered `{"t":"pong"}`; counts toward both limits below |
 
-At most 12 messages per 10 seconds per connection and 1,100 characters each
-(room for a chat line of 250 characters with every one escaped), and
-at most 5 refused ones (more closes it, code 4008), one reaction per 2.5 s.
+12 messages are handled per 10 seconds per player at a table, across the
+player's sockets. An accepted move is given back once its event completes;
+a move whose event fails or times out is not, even when it was saved. Past
+12, every message except pings, moves and a leave (until one is handled) is
+dropped, and each one is answered `too_fast` (with `for`, the message's
+`t`), which is not counted as a refusal. The socket is closed (code 4008) at
+more than 36 messages of any kind in a window, at more than 5 refusals, or
+as soon as a window less than a minute after another one goes past 12, once
+the message that took it past 12 is answered; a new socket in that window
+is then closed at its first message. The counts are kept in the table's
+memory by player, so a reconnect goes on with them. The last window past 12
+is also kept with the player's socket (its attachment: no storage write),
+so hibernation keeps it; the window's count starts afresh after
+hibernation, and the last window past 12 is lost only if the table
+hibernates while the player has no socket open. One address can still
+rotate several players, bounded only by the per-address limits on joins
+and resumes (300 of each an hour). A message holds at most 1,100 characters
+(room for a chat line of 250 characters with every one escaped); one
+reaction per 2.5 s. How the page stays under these limits and what it does
+with a `too_fast`: "Repeat taps and the soft limit".
 Actions other than moves (play again, start, remove, leave) are also capped
 per table at 30 a minute, from all its sockets together (then `busy`).
 Messages that change nothing are refused without touching storage; a
@@ -559,7 +759,8 @@ reached, 4006 the writes or the D1 rows at all tables were, or the hard
 stop (the tables are full until 07:00 in Vietnam). The page does not retry these. 4008/4009 (too many or
 too large messages) close only the connection and the seat is kept: the
 page comes back once, after 10 s; a second such close within two minutes
-is final. The codes are the `CLOSE_*` constants of `crates/proto`, which
+is final (the game says "Too many taps: wait a moment" for 4008, not that
+the table closed). The codes are the `CLOSE_*` constants of `crates/proto`, which
 the table and the page both read. The page hands a final code's number to
 the game, and `tables::error_text` (`src/tables.rs`) says why to the
 player, through `proto::CloseCode`; refused joins and messages go through
@@ -580,7 +781,21 @@ it pings at once, makes a waiting reconnect go now (never before a 4008
 pause ends), or tries again after it gave up. Only one join is ever in
 flight: a newer one supersedes it, and an older socket is closed.
 
+**One socket, two games.** The page has one socket, and each game holds a
+`JsConn`. The last `JsConn` to join a table, or to begin one from the code
+prompt, owns the socket (`Conn::current`). A game whose table is still the
+page's and still active (joining, connecting, connected or reconnecting)
+keeps it when the player goes to the lobby and comes back (both games'
+`reset`). A table of its own that failed or was left is forgotten after
+`leave()`. A table the other game has since taken over is forgotten, and it is
+never left or read.
+
 ### Messages from the table
+
+The page parses each one, keeps `pong` to itself (`web/arcade_tables.js`),
+and hands the rest to the game as `key=value` lines (`flatten` in
+`web/arcade_net.js`: `seats.2.name=Lan`, `null` left out); the game reads
+them through `proto::Fields`.
 
 - `{"t":"state", …}` after every change, to every player, each with their own
   view: `table`, `kind` (public or private), `room`, `code`, `link`,
@@ -600,7 +815,7 @@ flight: a newer one supersedes it, and an older socket is closed.
 - `{"t":"refused","reason":…}`: `not_your_turn`, `not_in_hand`,
   `not_a_combination`, `must_include_lowest`, `does_not_beat`,
   `cannot_pass_lead`, `no_finish_on_twos`, `stale`, `bad_input`,
-  `not_host`, `too_soon`, …
+  `not_host`, `too_soon`, `too_fast`, …
   Nothing changed. A move the rules refuse (`not_your_turn`,
   `not_a_combination`, `must_include_lowest`, `does_not_beat`,
   `cannot_pass_lead`, `no_finish_on_twos`) is followed by a fresh state;
@@ -625,23 +840,39 @@ reactions, stickers and throwables: strangers get nothing typed. Code:
 `src/chat.rs` (panel, bubbles, mute) and `web/arcade_chat.js` (the text
 field) on the page.
 
-- **What may be sent:** after NFC, every kind of whitespace becomes one
-  space; letters the game's fonts draw (ASCII, Latin-1 and every Vietnamese
-  letter: `NAME_LETTERS`), digits, ASCII punctuation and `· • … –`; curly
-  quotes and dashes become ASCII; a few emoji become text emoticons (😂 `xD`,
-  👍 `(y)`, ❤️ `<3`, ...) because the fonts cannot draw emoji, and every other
-  one is dropped, as are control, format and bidi characters and any other
-  script. A run of one character is kept to six. Then trimmed; empty is
-  refused (`empty`), and more than 250 characters (code points, after
-  cleaning) is refused (`too_long`; the page's field stops at 250, so this
-  only happens to a crafted message). A test keeps the server's set inside
-  what `common::EXTRA_CHARS` rasterises.
+- **What may be sent:** more than 250 characters (code points of the NFC
+  text as sent, before any cleaning) is refused (`too_long`; the page's
+  field stops at 250, so this only happens to a crafted message). The field
+  cuts between whole graphemes with `Intl.Segmenter`; a browser without it
+  cuts at 250 code points, which can split a joined emoji or a flag (the
+  half flag left is refused, `emoji_unsupported`). Then, after NFC, every
+  kind of whitespace becomes one space; letters the game's fonts draw
+  (ASCII, Latin-1 and every Vietnamese letter: `NAME_LETTERS`), digits,
+  ASCII punctuation and `· • … –`; curly quotes and dashes become ASCII; the
+  35 chat emoji and the card suits (`CHAT_EMOJI` in `crates/proto`: 🙂 😂 👍
+  ❤ 🔥 ... and ♠ ♥ ♦ ♣ ♤ ♡ ♢ ♧) travel as themselves. Any other emoji (Unicode counts © ® ™ among them), flag or
+  keycap refuses the whole message (`emoji_unsupported`); variation
+  selectors, skin tones, joiners and tags are dropped, so 👍🏽 arrives as 👍
+  and the two parts of a joined emoji (❤️‍🔥) arrive as two emoji (❤🔥).
+  Control, format and bidi characters and any other script are dropped. A
+  run of one character is kept to six. Then trimmed; empty is refused
+  (`empty`). Cleaning never makes the text longer (a test holds it). A test
+  keeps the server's set, emoji aside, inside what `common::EXTRA_CHARS`
+  rasterises.
 - **The word filter** (`maskChat`) replaces each blocked word's letters with
   `*`, same length. Words are compared lower-case in two forms: *plain*
   (tones and marks removed, đ as d, 0 1 3 4 5 7 @ $ ! read as o i e a s t a
   s i) and *exact* (tones kept, for Vietnamese words that are harmless
   without them: lồn/lớn, cặc/các, buồi/buổi). Separators inside a word
-  (`f.u.c.k`, `đ-m`) are ignored, a whole run of single letters (`f u c k`,
+  (`f.u.c.k`, `đ-m`) are ignored. A line with emoji is read twice, and
+  what either reading blocks is starred: once with each emoji as the text
+  the server used to send in its place (`:)`, `xD`, `(y)`; a suit as
+  nothing), so nothing the filter stopped before gets through (`fu🙂ck`,
+  `fu♠ck`, `d😀ick`; its old false stars stay too: `đc🙂mà`, `😀 m`), and
+  once with each emoji as a word break (`đm😀a` is `đm` and `a`). That text
+  is the filter's own table (`EMOJI_AS_TEXT`), separate on purpose from how the
+  client draws them. No emoji is ever starred; a whole run of single
+  letters (`f u c k`,
   `d m`; but not part of one: `t d m`, `a d m i n` pass) is read as one
   word, repeated letters match whole words (`fuuuck`, `dmmm`), and some
   parts are found inside longer words after runs of three or more letters
@@ -694,10 +925,14 @@ field) on the page.
   iOS does not zoom; Enter sends; the viewport asks Android to resize for
   the keyboard, `interactive-widget=resizes-content`); on a phone a tap on
   it brings up the keyboard. What is typed is sent as NFC and cleaned by
-  the server only (so emoji and typographic quotes are mapped, not
-  dropped). Each message also shows for 4.5 s as a bubble at the sender's
-  seat (not at one's own: the panel shows it); seats along the top edge get
-  theirs underneath.
+  the server only (emoji are kept or refused, never mapped). The fonts
+  cannot draw emoji, so the client draws each `CHAT_EMOJI` in code
+  (`src/emoji.rs`): one face style on a rounded-square head, hearts and
+  suits from the card art (a suit on a small card chip). The words of a
+  line keep one typeface whatever emoji it holds; one message takes at
+  most 8 rows of the panel, cut with `…`. Each message also shows for 4.5 s as a bubble at the
+  sender's seat (not at one's own: the panel shows it); seats along the
+  top edge get theirs underneath.
 - **Font:** the Vietnamese fallback (Chakra Petch subset) already holds
   every Vietnamese letter; letters of free text are rasterised only at the
   glyph sizes they are drawn at (`EXTRA_AT` in `src/common.rs`), so a chat
@@ -708,26 +943,76 @@ field) on the page.
 Presets by number, so at every table, public ones included (`src/fun.rs`).
 Both games share one module for all of it (`src/chat.rs` with `src/fun.rs`):
 the game hands it a `chat::Ctx` (its field size, the two buttons, and each
-seat's anchor and tap area by the server's seat number) and passes it the
-table's messages and the frame's input first. One sheet, behind the star
-button, holds the preset reactions (`react`, the four drawn emotes and four
-phrases, as before), the stickers and the phrases; Tiến lên's own reaction
-picker and Poker's NICE button are gone.
+seat's face centre, tap area and name plate by the server's seat number)
+and passes it the table's messages and the frame's input first. One sheet,
+behind the star button, holds the preset reactions (`react`: four faces
+and four phrases), the stickers and the phrases; Tiến lên's own reaction
+picker and Poker's NICE button are gone. It is a card-room bottom sheet
+(`chat::sheet_lay`, drawn with `kit::Sheet`): quiet tiles of at least 44 dp
+(checked down to 360x640 and 667x375), a sentence-case title, and close and
+the host's on/off as `kit` buttons, under the app bar and clear of the star
+and chat buttons.
 
-- **Stickers:** ten original faces drawn in code (laughing, smug, crying
-  "lost again", shocked, sleepy "hurry up", angry, cool, a kiss, party, a
-  wink) and four friendly teasing phrases, played for 3 s at the sender's
-  seat with a synth sound.
+- **One face style:** the reaction faces (a smile, a laugh, surprise, a
+  frown) and the ten sticker faces are drawn by `src/emoji.rs` from the
+  chat emoji's parts, plus a few kept for stickers (lidded and shut eyes,
+  a smirk, a kiss, gritted teeth, a "!", a "z", a party hat). A reaction
+  face is a bare 32 dp drawing; a phrase sits in a cream bubble with a
+  tail. Each pops from 0.6 past 1.06 to 1 over 0.26 s, holds, and fades
+  over 0.2 s; nothing loops; under reduced motion there is no pop.
+- **Clear of the name plates and the game's text:** a seat's sticker and
+  its caption, a throw's hit, its reactions and its chat bubble keep clear
+  of every seat's name plate (`table_ui::plate_area`), of the areas the
+  game declares busy in every phase (`chat::Ctx::busy`), of the host's
+  controls (`chat::Ctx::keep`) and of the star and chat buttons.
+  - Tiến lên: the waiting panel, points row, LEAVE and RULES and the
+    host's REMOVE buttons; during a hand the pile (as wide as the widest
+    play), the note line, PLAY, PASS, HINT and SORT, and the other seats'
+    cards and cards-left badges; at the end the results sheet, its buttons
+    and the cards each seat still holds.
+  - Poker: SHARE LINK and LEAVE always; during a hand the pot label, the
+    board, the turn line and the player's cards and hand name; in setup
+    the hint line, with +BOT, level, X, chips -/+ and START kept clear.
+    Setup still places effects at the table's seat positions, not at the
+    rows it draws (a follow-up issue).
+
+  One box function per kind (`fun::sticker_boxes`, `hit_box`,
+  `reaction_box`, the chat's bubble) places the drawing from one
+  `fun::Room`, built by `chat::room` for the drawing and the tests alike.
+  A sticker shrinks under what is above it and moves along its row to the
+  nearest free place; a caption goes over the face, else beside it, else
+  beside or under the plate; a reaction over the seat or under its plate,
+  else beside it, else along the face's row; a splat moves along its row
+  off anything there and rises to the top of the face before it shrinks.
+  A chat bubble is 200 dp wide in landscape where it fits and never under
+  150: over the seat, under its plate (and under the cards just below
+  it), beside the seat on one of two rows (centred on the face above the
+  seat's own plate, or ending at the face's centre), or under the game's
+  things below the seat, always next to the seat it belongs to. Where
+  none fits, a 150 dp bubble takes the first of those places clear of all
+  but the other seats' plates, and the test holds it to covering nothing
+  else. Only Poker's two upper side seats in portrait with six players,
+  and Tiến lên's top seat on the host's phone in the waiting room (its
+  REMOVE under the plate), do that. The test
+  `nothing_at_a_seat_covers_its_name_plate` checks every seat in both
+  games, portrait and landscape, in the waiting room or setup, during a
+  hand and at the results, the player's own seat and a spectator's view
+  included.
+- **Stickers:** ten original faces (laughing, smug, crying "lost again",
+  shocked, sleepy "hurry up", angry, cool, a kiss, party, a wink) and four
+  friendly teasing phrases, played for 3 s at the sender's seat with a
+  synth sound.
 - **Throwables:** a tap on another seat (a person or a bot) opens its sheet:
   tomato, egg, slipper, water balloon, flower, heart, little bomb. The item
   flies on an arc to that seat and leaves its hit (splat, bonk stars,
   splash, petals, hearts, a puff of smoke), each with its sound.
 - **Limits:** one per 2 s and 15 a minute per account (stickers and throws
-  together; the socket attachment again), 60 a minute per table; never
-  stored; the host of a private room turns them off for the room (`funcfg`;
+  together; the socket attachment again), 60 a minute per table; the page
+  sends one social message per 3 s, all kinds together, chat included
+  ("Repeat taps and the soft limit"); never stored; the host of a private room turns them off for the room (`funcfg`;
   one save, in the same setup budget as `chatcfg`). Mute per player as for chat.
-- **Reduced motion:** stickers are drawn still, and throws show their hit at
-  the target at once, without the flight.
+- **Reduced motion:** stickers and reactions show at once, without the pop,
+  and throws show their hit at the target at once, without the flight.
 
 ## The state machine
 
@@ -747,6 +1032,17 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   one play accepted now (`docs/cards.md`, "auto-finish"), the server plays
   it for them 0.8 s into the turn (`CLOCK.auto`), as their own move, unless
   they turned it off. It depends only on what that player sees.
+- **Auto-pass (Tiến lên):** when the person to move holds fewer cards than
+  any play that could beat the one on the table (`docs/cards.md`,
+  "auto-pass"), the server passes for them 0.8 s into the turn
+  (`CLOCK.auto`), connected, away or offline, whatever their auto-finish
+  setting. It reads only card counts and the trick, so every player sees
+  the short turn. It is an ordinary pass on the wire (`last.bot` false, no
+  `last.auto`), not a timeout, and not the person's own move for the idle
+  rule. If their own pass reaches the table first it is theirs, and the
+  table's then finds the turn gone; if the table's comes first, theirs is
+  refused as `stale`: a pass is never made twice. The page sends no pass
+  while auto-pass fires for its seat, so a tap during the beat is quiet.
 - **Turn timer:** 20 s for a connected player at Tiến lên, 15 s at Poker
   (`CLOCK.turn`, by game; the page shows the `turnTotal` the table sends);
   then a bot (Normal) moves for them. After two timeouts in a row the seat
@@ -779,6 +1075,71 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   next. Nobody starts a hand "away". A friend who joins during the results
   counts as having pressed PLAY AGAIN. A table with nobody seated closes
   after 10 minutes, closing any socket still open on it.
+- **The lobby hears again** from a table where anyone sits (or waits for a
+  seat) at least every 20 minutes (`LOBBY_REFRESH_MS`), even when nothing
+  changed. The lobby forgets a table it has not heard from in 30 minutes
+  (`STALE_MS`, both in `config.ts`); then quick join would seat the table's
+  own players at a second table, and the cap of two tables would stop
+  counting it
+  ([#29](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/29)).
+  The 10 minutes between them are room for a late alarm and for tries again.
+  - **When it goes out:** a table's commit sends a refresh that is due
+    before it sets its alarm and saves, so the save stores the time of the
+    report (`TableState.reportedAt`) with the event's own change, and the
+    alarm counts from it. It goes out early only when the seats are both
+    the ones in storage and the ones last reported, so the lobby is never
+    told of seats the table has not saved. Otherwise the report goes after
+    the save, as before, and a change of seats on its way counts as the
+    latest report.
+  - **On the alarm:** a waiting room with anyone in it (a host alone in a
+    private room, players whose seats are held) has an alarm for the
+    refresh, no later than 20 minutes after the last report. In a hand and
+    its results an alarm comes anyway (every turn, 20 s at most, and at the
+    end of the results, 60 s at most), and the refresh goes with the first
+    event or alarm after it falls due.
+  - **It stops** once nobody sits there: an empty table waiting to close has
+    no alarm for it, and a closed one has none at all.
+  - **After a hibernation** the table reads the time of its last report from
+    storage, so a woken table does not send the refresh again.
+  - **A report that fails,** gives up or finds the lobby busy is logged, and
+    the game goes on.
+    - A change of seats that failed is tried again at the table's next
+      event or alarm, as before.
+    - A refresh that failed is tried again after 30 s, then 1, 2 and 4
+      minutes, then every 5 minutes (`LOBBY_RETRY_MAX_MS`), and after 30 s
+      again once a report goes through: at most 15 tries in the first hour
+      of an outage, then 12 an hour. Events before the next try skip it. The
+      back-off is part of the table's state (`TableState.lobbyRetry`) and is
+      saved with the event that records a failure (or the next save), so a
+      table that sleeps between tries keeps it, and a move made after a sleep
+      does not try early.
+    - A lobby that does not answer holds the event that asked for up to
+      5 s (`ioTimeoutMs`), as any report did before; a refresh adds one such
+      wait per try.
+  - **Cost, with a lobby that answers:** a refresh every 20 minutes at most,
+    about 3 an hour per table with players.
+    - **The lobby:** 2 writes a refresh for a public table (who sits where,
+      and its quick-join list), 1 for a private room: at most 6 an hour, 144
+      a day for a public table in play around the clock. They are not on
+      the tables' meter yet
+      ([#43](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/43)).
+    - **The table, in a hand:** no alarm of its own. The time of the report
+      goes with the save of the event that sends it, which a move or a
+      timeout makes anyway; at most 1 state write a refresh when that event
+      changes nothing else: at most 3 an hour, 72 a day.
+    - **The table, in a quiet waiting room:** 2 writes a refresh, its save
+      and its next alarm. A room that hibernated (the usual case) writes its
+      whole state at its first save anyway. A host alone closes after 30
+      minutes, so such a room gets one refresh.
+    - The table's writes are billed like all its other writes.
+  - **Cost, with a lobby that fails:** in a quiet waiting room each try wakes
+    the table, asleep or not: up to 2 writes (the save that records the
+    failure, which a woken table makes anyway, and its next alarm), at most
+    30 in the first hour, then 24 an hour. A lobby slower
+    than 5 s that still applies the reports writes for each try: at most 30
+    lobby writes in the first hour for a public table. In a hand the tries
+    go with events.
+  - Reporting at every deal instead would cost about 2 lobby writes a hand.
 - **Seats reserved by a join** count only once their socket opens: a join
   whose socket never opens frees the seat after 60 s (no squatting a room
   with joins). The host of a private room can remove a player between hands.
@@ -827,8 +1188,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     is refused.
   - A settlement applied late still pays once (`settles` is at most 1).
 
-  A lobby report that gives up is only logged, as before; the lobby hears
-  at the next change. A late one can still arrive after a newer one
+  A lobby report that gives up is only logged, as before; the table tries
+  a change of seats again at its next event or alarm, and a refresh after
+  30 s, then longer (see "The lobby hears again" above). A late one can still arrive after a newer one
   ([#50](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/50)). A bill of the table's writes
   that gives up is treated like one that failed: it is logged, the writes
   wait for the next bill, and the event goes on (a hand still ends). If D1
@@ -901,7 +1263,7 @@ between people who talk; the caps above bound what collusion can move.
 | Tables at once | an account sits at most at 2 tables (the lobby tracks every table's players) |
 | Wrong room codes | 20 per address an hour; past that, every code (even a right one) is refused for the hour, so guessing learns nothing |
 | Room codes | 8 characters from 31 (no 0 O 1 I L), about 2^39.6; one address finding one of a hundred open rooms takes millions of years |
-| WebSocket | 12 messages per 10 s, 5 refused, 1,100 characters each; one reaction per 2.5 s |
+| WebSocket | per player at a table, across its sockets: 12 messages per 10 s (past 12, all but pings, moves and a leave until one is handled are dropped and answered `too_fast`; more than 36, or a second window past 12 within a minute, close it), 5 refused, 1,100 characters each; one reaction per 2.5 s |
 | Chat (private rooms) | 1 message per 3 s and 15 a minute per account, 60 a minute per table; 250 characters; never stored |
 | Stickers and throws | 1 per 2 s and 15 a minute per account, 60 a minute per table; never stored |
 | Storage writes | only when the state changed; bot moves go by short timers, outside the event queue, from the move before them, with a save when a run starts and every 6 bot moves, and the alarm already pending as the run's fallback (one player and three bots at Tiến lên: about 50 writes a hand, 83 before); non-move actions 30 a minute per table; a comeback while its last ticket has 30 s left gets that ticket again, at no write; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |
@@ -909,15 +1271,16 @@ between people who talk; the caps above bound what collusion can move.
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
 | Writes and D1 rows at all tables | 80,000 storage writes and 25,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for the D1 rows of a deal of one player, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
+| Durable Object requests at all tables | 80,000 a UTC day as the tables count them (calls, alarms, lobby calls, incoming socket messages at 20 to one): past it the Worker seats nobody new (`tables_full`), while comebacks to a seat still held and tables already playing go on; at 90,000 the hard stop above. The rest of the account's 100,000 (about 7,000 with the PoC's stop) is for what no table counts. Two addresses of unused quick joins reach the line in about 19 hours |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests
 
-- `crates/cards-wasm`: the interface (refusals change nothing, handles,
+- `crates/core-wasm`: the interface (refusals change nothing, handles,
   settlement balanced), and `the_checked_in_parity_fixture_is_current`.
 - `server/test/rules.test.ts`: **parity** — 96 whole hands played natively
   by the crate's bots (`server/test/fixtures/parity.json`, written by
-  `cargo run -p cards-wasm --example parity`) replayed through `cards.wasm`:
+  `cargo run -p core-wasm --example parity`) replayed through `core.wasm`:
   same deal, same verdict on a random play before every move, same bot
   choice, same outcome, same state after every move (hashed), same end and
   settlement; illegal moves refused without change.
@@ -976,11 +1339,13 @@ against the same daily limits as production. The PoC's tables therefore
 have lines of their own, set in its `wrangler.toml` vars and read by
 `tableBudgets`: deals stop at 2,500 storage writes (`TABLE_WRITES_DAY`),
 the hard stop is at 3,000 (`TABLE_WRITES_STOP_DAY`) and deals stop at
-1,500 D1 rows (`TABLE_D1_ROWS_DAY`). A var set to anything but a positive
+1,500 D1 rows (`TABLE_D1_ROWS_DAY`); new seats stop at 2,500 Durable
+Object requests (`TABLE_REQUESTS_DAY`) and their hard stop is at 3,000
+(`TABLE_REQUESTS_STOP_DAY`). A var set to anything but a positive
 whole number stops the PoC's tables instead of lifting their budget, no
-var goes above production's line, and the deal line never sits above the
-stop. A var left out would give the PoC production's lines, so
-`scripts/deploy-api-poc.sh` refuses to deploy unless all three are in
+var goes above production's line, and no line sits above its stop. A var
+left out would give the PoC production's lines, so
+`scripts/deploy-api-poc.sh` refuses to deploy unless all five are in
 `[env.poc.vars]`. So the PoC's tables bill at most about 3,000 of the
 account's 100,000 storage writes, out of production's 10,000 margin (above),
 and write about 2,500 D1 rows a day at worst; open rooms can hold more
@@ -1041,7 +1406,7 @@ or right after Jenkins deploys the site); until then the Online room answers
 
 ```sh
 scripts/deploy-api.sh
-#   builds server/src/tables/cards.wasm (scripts/build-rules-wasm.sh),
+#   builds server/src/core.wasm (scripts/build-rules-wasm.sh),
 #   applies migrations/0003_tables.sql and 0004_table_limits.sql to the
 #   production D1 (--remote),
 #   and deploys the Worker, which creates the CardTable and TableLobby
@@ -1065,6 +1430,9 @@ Worker.
   keep a socket open while switching apps is untested).
 - The free plan's real numbers under load (the table above is computed from
   the code, not measured on Cloudflare).
+- The Durable Object request count is the tables' own, not Cloudflare's:
+  whether a socket's close is billed, and how often a server-closed socket's
+  close never comes back, were not seen on Cloudflare.
 - Points for online hands on the weekly board (planned in docs/backend.md;
   not built).
 - Spectators: a player who joins during a hand waits for a seat; there is no

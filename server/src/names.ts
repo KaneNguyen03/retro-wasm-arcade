@@ -1,4 +1,4 @@
-// Nicknames: the same rule as the game (`clean_nickname` in src/common.rs and
+// Nicknames: the same rule as the game (`clean_nickname` in crates/proto and
 // `clean` in web/arcade_device.js), applied again here because the server
 // trusts no client.
 

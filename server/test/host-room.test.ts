@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";
 import { call } from "./helpers";
 import { drop } from "./connection-helpers";
-import { advance, inside, Msg, NOW, Player, playOut, plainDeals, privateRoom, refusal, settle, skew, stateWhere } from "./tables-helpers";
+import { internals, patch, snapshot } from "./seams";
+import { advance, heldPractice, Msg, NOW, Player, playOut, plainDeals, privateRoom, refusal, settle, skew, stateWhere } from "./tables-helpers";
 
 const kinds = (s: Msg) => s.seats.map((x: Msg) => x.kind);
 
@@ -33,13 +34,13 @@ describe("a lone private room that becomes dealable waits again (B-SV-1)", () =>
     await advance(host.table, 0);
     const s2 = await host.latest();
     expect(s2.phase).toBe("waiting");
-    expect(await inside(host.table, (t) => t.state!.hand)).toBeNull();
+    expect(await snapshot(host.table, (v) => v.state!.hand)).toBeNull();
     expect(await refusal(host, { t: "seat", seat: 2, bot: 2 })).toBeNull();
     expect(kinds(await host.latest())).toEqual(["human", "bot", "bot", "empty"]);
     host.send({ t: "start" });
     await settle(60);
     expect((await host.latest()).phase).toBe("playing");
-    expect(await inside(host.table, (t) => t.state!.hand!.seated)).toBe(0b0111);
+    expect(await snapshot(host.table, (v) => v.state!.hand!.seated)).toBe(0b0111);
   });
 
   it("SV-T-02: a friend who joins after 3+ minutes is not dealt in before their socket opens", async () => {
@@ -52,7 +53,7 @@ describe("a lone private room that becomes dealable waits again (B-SV-1)", () =>
     expect(s.seats[1]).toMatchObject({ kind: "human", connected: false });
     expect(freshWait(s)).toBe(true);
     await advance(host.table, 0);
-    expect(await inside(host.table, (t) => t.state!.phase)).toBe("waiting");
+    expect(await snapshot(host.table, (v) => v.state!.phase)).toBe("waiting");
     friend.table = host.table;
     await friend.connect(r.data.ticket);
     const f = await friend.latest();
@@ -75,7 +76,7 @@ describe("a seat promised to a player waiting for it (SV-T-04, B-SV-4)", () => {
     const lateB = await Player.make();
     const rB = await lateB.join(`/v1/tables/rooms/${code}`);
     expect(rB.data.seat).toBe(1);
-    expect(await inside(host.table, (t) => t.state!.seats[3].next?.account ?? null)).toBe(lateA.id);
+    expect(await snapshot(host.table, (v) => v.state!.seats[3].next?.account ?? null)).toBe(lateA.id);
     host.send({ t: "again" });
     await settle(60);
     const a = await lateA.latest();
@@ -97,14 +98,14 @@ describe("a seat promised to a player waiting for it (SV-T-04, B-SV-4)", () => {
     const lateA = await Player.make();
     expect((await lateA.join(`/v1/tables/rooms/${code}`)).data).toMatchObject({ seat: -1, waiting: 3 });
     await playOut(host.table, [host, guest]);
-    await inside(host.table, (t) => {
-      const bot = t.state!.seats[2];
-      t.state!.seats[1] = { ...bot, name: "NOVA", next: null };
+    await patch(host.table, (st) => {
+      const bot = st.seats[2];
+      st.seats[1] = { ...bot, name: "NOVA", next: null };
     });
     guest.send({ t: "again" });
     await settle(60);
     expect((await guest.latest()).you).toBe(1);
-    expect(await inside(host.table, (t) => t.state!.seats[3].next?.account ?? null)).toBe(lateA.id);
+    expect(await snapshot(host.table, (v) => v.state!.seats[3].next?.account ?? null)).toBe(lateA.id);
     host.send({ t: "again" });
     await settle(60);
     const s = await lateA.latest();
@@ -135,7 +136,7 @@ describe("the host leaves during the results (SV-T-15)", () => {
     const s = await guest.latest();
     expect(s.phase).toBe("playing");
     expect(s.hand.n).toBe(2);
-    expect(await inside(host.table, (t) => t.state!.hand!.rules)).toBe(21);
+    expect(await snapshot(host.table, (v) => v.state!.hand!.rules)).toBe(21);
     expect(s.practice.points).toBe(20);
     expect(kinds(s)).toEqual(["bot", "human", "bot", "bot"]);
   });
@@ -190,7 +191,7 @@ describe("room creation limits (SV-T-25)", () => {
 describe("a D1 failure while START deals (SV-C-06, B-SV-3)", () => {
   it("answers the host and leaves the room startable", async () => {
     const [h] = await privateRoom(1);
-    await inside(h.table, (t: any) => {
+    await internals(h.table, (t: any) => {
       const orig = t.revoked.bind(t);
       let n = 0;
       t.revoked = (hashes: string[]) => (n++ === 0 ? Promise.reject(new Error("D1 down")) : orig(hashes));
@@ -199,7 +200,7 @@ describe("a D1 failure while START deals (SV-C-06, B-SV-3)", () => {
     h.send({ t: "start" });
     await settle(60);
     expect(h.inbox.some((m) => m.t === "refused" || m.t === "error" || (m.t === "state" && m.phase === "waiting"))).toBe(true);
-    const st = await inside(h.table, (t) => ({ phase: t.state!.phase, req: t.state!.startRequested }));
+    const st = await snapshot(h.table, (v) => ({ phase: v.state!.phase, req: v.state!.startRequested }));
     expect(st).toEqual({ phase: "waiting", req: false });
     expect(await refusal(h, { t: "seat", seat: 3, bot: -1 })).toBeNull();
     h.send({ t: "start" });
@@ -220,7 +221,7 @@ describe("the host's room across a reconnect", () => {
     host.close();
     await settle();
     await advance(host.table, CLOCK.resultsPrivate + 1);
-    expect(await inside(host.table, (t) => [t.state!.phase, t.state!.startRequested])).toEqual(["waiting", true]);
+    expect(await snapshot(host.table, (v) => [v.state!.phase, v.state!.startRequested])).toEqual(["waiting", true]);
     await skew(host.table, 20_000);
     expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
     const s = await host.latest();
@@ -231,11 +232,7 @@ describe("the host's room across a reconnect", () => {
 
   it("SV-C-28: the waiting room comes back exactly as the host set it", async () => {
     const h = await hostRoom("standard");
-    await inside(h.table, (t: any) => {
-      t.env = { ...t.env, TABLE_STAKES: "off" };
-      const base = Math.ceil(t.now() / 10_000) * 10_000 + 1 - t.clockSkew;
-      t.now = () => base + t.clockSkew;
-    });
+    await heldPractice(h.table);
     const g = await Player.make();
     expect((await g.join(`/v1/tables/rooms/${h.state.code}`)).data.seat).toBe(1);
     expect(await refusal(h, { t: "seat", seat: 2, bot: -1 })).toBeNull();
@@ -256,11 +253,11 @@ describe("the host's room across a reconnect", () => {
     expect(s.rules).toBe(39);
     expect(s.practice.points).toBe(50);
     expect(s.handRules).toBeNull();
-    const due = await inside(h.table, (t) => t.state!.since + CLOCK.privateFill - t.now());
+    const due = await snapshot(h.table, (v) => v.state!.since + CLOCK.privateFill - v.now);
     expect(Math.abs(s.startsIn - due)).toBeLessThanOrEqual(1_000);
     h.send({ t: "start" });
     await stateWhere(h, (x) => x.phase === "playing", from);
-    expect(await inside(h.table, (t) => [t.state!.hand!.seated, t.state!.hand!.rules])).toEqual([11, 39]);
+    expect(await snapshot(h.table, (v) => [v.state!.hand!.seated, v.state!.hand!.rules])).toEqual([11, 39]);
   });
 
   it("SV-C-28: the old socket's late 1006 close never marks the resumed socket closed", async () => {
@@ -291,7 +288,7 @@ describe("the host's room across a reconnect", () => {
     g.send({ t: "start" });
     await settle(60);
     expect((await g.latest()).phase).toBe("playing");
-    expect(await inside(h.table, (t) => t.state!.hand!.seated)).toBe(14);
+    expect(await snapshot(h.table, (v) => v.state!.hand!.seated)).toBe(14);
     const r2 = await h.join(`/v1/tables/${h.table}/resume`);
     expect(r2.status).toBe(404);
     expect(r2.data.error).toBe("not_seated");

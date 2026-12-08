@@ -35,7 +35,7 @@ read -r -a WRANGLER_CMD <<<"$WRANGLER"
 export WRANGLER_SEND_METRICS=false
 
 # The card rules as WebAssembly, which the online tables' Durable Object
-# loads (docs/online-tables.md); Wrangler bundles server/src/tables/cards.wasm.
+# loads (docs/online-tables.md); Wrangler bundles server/src/core.wasm.
 if [[ -x ../scripts/build-rules-wasm.sh ]]; then
   echo "deploy-api: building the card rules (wasm)"
   ../scripts/build-rules-wasm.sh
@@ -44,5 +44,8 @@ fi
 echo "deploy-api: applying D1 migrations"
 "${WRANGLER_CMD[@]}" d1 migrations apply DB --remote
 echo "deploy-api: publishing the Worker"
-"${WRANGLER_CMD[@]}" deploy
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs"' EXIT
+WRANGLER_LOG_PATH="$logs/wrangler.log" "${WRANGLER_CMD[@]}" deploy
+echo "deploy-api: $(grep -hiE 'total upload|startup time' "$logs/wrangler.log" 2>/dev/null | paste -sd ';' - | grep . || echo 'no upload size or startup time in the wrangler log')"
 echo "deploy-api: done"

@@ -105,7 +105,7 @@ reviews:
         edge that makes a listed debt worse (a game using the Lobby or another game, Shared using a group
         above it) and any new cycle.
         May depend on: the cards and proto crates and third-party crates (today only macroquad); a new crate
-        needs a reason in the PR. Never cards-wasm or server code.
+        needs a reason in the PR. Never core-wasm, arcade-core (crates/core) or server code.
         Flag a value the server or the page also needs that is defined here instead of in crates/proto.
         Flag card-game rule, settlement or move-legality logic re-implemented here (it belongs in
         crates/cards). The arcade games' own scoring and src/points.rs are client code and fine.
@@ -114,13 +114,13 @@ reviews:
         Randomness from common::rnd*; the wall clock only through device::local_now; game time from dt.
         Drawing, strings, hub targets and the structs tests build by name: the rules in AGENTS.md
         ("Things that trip agents up").
-        Debt here: a widget drawn again per game instead of in card_ui.rs, card_lobby.rs or table_ui.rs, per-game copies of
+        Debt here: a widget drawn again per game instead of in card_ui.rs, card_lobby.rs, kit.rs, table.rs or table_ui.rs, per-game copies of
         online-table plumbing (src/games/tien_len/online.rs vs src/games/poker.rs), layout numbers that should
         come from ui::size or a named constant, strings outside i18n.rs.
 
     - path: "crates/cards/**"
       instructions: |
-        The rules engine (Tiến lên, Texas Hold'em, bots), shared by the client and, through cards-wasm, the
+        The rules engine (Tiến lên, Texas Hold'em, bots), shared by the client and, through core-wasm, the
         server. It must stay pure: #![no_std] with alloc only, no dependencies at all (no third-party crate,
         no other workspace crate), no I/O, no clock, no global state, no randomness except the seeded Rng in
         rng.rs. Same seed and same moves must give the same game. tools/architecture/check.js enforces the
@@ -128,33 +128,61 @@ reviews:
         Flag: panics reachable from a move a client can send (the server runs this in a Durable Object; a trap
         wedges a table), floating point in settlement, and a rule change without a matching test (Tiến lên:
         tests/properties.rs; Poker: tests/poker.rs or src/poker_tests.rs) and an update to docs/cards.md.
-        After a rules change `cargo run -p cards-wasm --example parity` must be re-run.
+        After a rules change `cargo run -p core-wasm --example parity` must be re-run.
         Debt here: logic duplicated between tien_len.rs and poker.rs that belongs in card.rs or game.rs, bot
         heuristics with unnamed constants, Tiến lên rule variants not covered by tien_len::Rules::bits.
 
-    - path: "crates/cards-wasm/**"
+    - path: "crates/core-wasm/**"
       instructions: |
-        The thin C-like WebAssembly boundary the server loads (server/src/tables/rules.ts). It may depend on
-        the cards crate only. It translates numbers and JSON in and out; it holds no game rule of its own.
-        Flag: rule logic here (it belongs in crates/cards); a change to an exported function or refusal code
-        without the matching change in server/src/tables/rules.ts, or without re-running
-        `cargo run -p cards-wasm --example parity` (the fixtures are filtered from this review; say so if the
+        The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
+        exports are wrapped in server/src/tables/rules.ts). It may depend on the cards, proto and arcade-core
+        (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
+        decision of its own.
+        Flag: rule logic here (it belongs in crates/cards, a server decision in crates/core); a change to an exported function or refusal code
+        without the matching change in server/src/core.ts (Exports, ABI) and server/src/tables/rules.ts, or without re-running
+        `cargo run -p core-wasm --example parity` (the fixtures are filtered from this review; say so if the
         PR description does not mention it); unsafe without a stated invariant; output that could expose a
         hidden hand, the seed or the deck.
+
+    - path: "crates/core/**"
+      instructions: |
+        The server's decisions in Rust (package arcade-core): each game's limits (GAME_RULES, in the order of
+        proto::GAME_IDS, held to it by a test) and the judge of a run's result (judge, refusals as the enum
+        Refused, whose numbers server/src/games.ts turns into the reasons the client gets). Only the server uses
+        it, through crates/core-wasm (run_judge). #![no_std], depends on proto only, the source rules of
+        crates/cards (tools/architecture/check.js enforces them).
+        Security (docs/security.md): judge is the anti-cheat gate for single-player runs. Flag a relaxed limit or
+        a changed refusal that the PR description does not state; a quick_win_score (a win shorter than
+        min_win_seconds that still passes) not derived from proto, as Tiến lên's TIEN_LEN_QUICK_WIN_SCORE is; a new Refused variant without its reason in
+        REFUSALS in server/src/games.ts; a change to judge that server/test/leaves.test.ts (the TypeScript it
+        replaced, as its oracle) does not cover; a panic reachable from any f64 input.
 
     - path: "crates/proto/**"
       instructions: |
         What the client, the server and the page must agree on, defined once: shared constants, the points
-        rule, and a table's close codes and refusals as enums (CloseCode, Refusal; the server still writes its
-        refusals as literals, a debt in docs/architecture.md). #![no_std], no dependencies
-        (tools/architecture/check.js enforces both); no generics and no formatting in src/, since the client's
-        wasm size budget is tight. examples/generate.rs, run by
-        scripts/gen-proto.sh, writes server/src/gen/proto.ts, web/arcade_proto.js and
-        server/test/fixtures/points.json; the lint step fails when one is out of date.
-        Flag: a changed value without the regenerated files in the same PR; a change to points_for without
-        the matching change to the pointsFor text in examples/generate.rs; a constant here that only one
+        rule, the Vietnam day and week (src/time.rs), a table's close codes and refusals as enums (CloseCode, Refusal; the server still writes its
+        refusals as literals, a debt in docs/architecture.md), every message the client sends to a table
+        (ClientMsg) with its one hand-written JSON writer, Fields, the one reader of the key=value lines the
+        page flattens a table's messages into (src/fields.rs), a table's state read from them (TableView in
+        src/view.rs, what every game says; TienLenView in src/tien_len.rs or PokerView in src/poker.rs, a game's
+        part, composed, not generic),
+        and clean_nickname. #![no_std], no dependencies
+        (tools/architecture/check.js enforces both); no type parameters and no formatting in src/, since the
+        client's wasm size budget is tight. Every function of src/client_msg.rs, src/fields.rs, src/view.rs,
+        src/tien_len.rs and src/poker.rs, and clean_nickname, is #[inline], so
+        the String and Vec code they use is built once, in the client, not again inside proto (for client_msg.rs
+        about 400 bytes of gzip). tests/tien_len_view.rs keeps the client's old TableView::parse (as of b4efb75) as its oracle, and
+        tests/poker_view.rs the Poker client's parse (as of 338ed09), with the four readings it changed listed.
+        examples/generate.rs, run by
+        scripts/gen-proto.sh, writes server/src/gen/proto.ts, web/arcade_proto.js,
+        server/test/fixtures/points.json and server/test/fixtures/time.json; the lint step fails when one is
+        out of date.
+        Flag: a changed value without the regenerated files in the same PR; a change to points_for or to the
+        day and week that server/test/leaves.test.ts (the server runs them in its wasm) does not cover; a constant here that only one
         side uses, unless a crate test ties it to a shared value (EXTRA_CHARS, PRACTICE_POKER); a change to
-        a limit (points, chat, practice amounts, room codes) that the PR description does not state.
+        a limit (points, chat, practice amounts, room codes) that the PR description does not state; a
+        function in src/client_msg.rs, src/fields.rs, src/view.rs, src/tien_len.rs or src/poker.rs without #[inline]; a
+        change to a view's decoder that tests/tien_len_view.rs or tests/poker_view.rs does not compare with its oracle.
 
     - path: "server/src/gen/**"
       instructions: |
@@ -173,11 +201,11 @@ reviews:
         in tables/config.ts and index.ts). Flag any new route, unbounded loop or write per message, missing
         rate limit, missing input validation, or secret in code. A PR here also needs the security-review skill.
         Never copy a card rule into TypeScript: the server calls the wasm. Values the client or the page
-        share come from gen/proto.ts (generated from crates/proto), pointsFor included: flag one defined
-        again here, and any import in gen/proto.ts.
-        Debt here: tables/table.ts mixes the framework and both games (branches on game id); game logic in
-        TypeScript (standIn); swallowed errors in alarms, commit or report paths; magic numbers outside
-        tables/config.ts.
+        share come from gen/proto.ts (generated from crates/proto), and the points rule, each game's limits and
+        the judge of a run, and the Vietnam day and week from the wasm through games.ts and time.ts: flag one
+        defined again here, and any import in gen/proto.ts.
+        Debt here: tables/table.ts mixes the framework and both games (branches on game id); swallowed errors
+        in alarms, commit or report paths; magic numbers outside tables/config.ts.
 
     - path: "server/migrations/**"
       instructions: |
@@ -190,7 +218,7 @@ reviews:
       instructions: |
         vitest inside workerd through Miniflare, a local D1. Tests may import anything from server/src.
         Flag tests that sleep on wall time instead of advancing alarms, assert on log text, or need the network.
-        Tests reach a card table through server/test/seams.ts: flag every new `internals(` call, and a new `inside(` call in a test file that has none left.
+        Every test reaches a card table only through server/test/seams.ts, where `inside` is private: flag every new `internals(` call, and any test outside seams.ts that runs code in a table (`runInDurableObject` on `env.TABLES` or `stubOf`).
 
     - path: "web/**"
       instructions: |

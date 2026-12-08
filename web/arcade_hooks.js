@@ -5,7 +5,7 @@
 //   games    [{ id, title, best }]  in menu order; `best` as loaded at start
 //   frame    frames drawn so far
 //   screen   "menu" (the lobby, any section) or "game"
-//   section  on the lobby: "games", "ranking", "shop" or "profile"
+//   section  on the lobby: "games", "ranking" or "profile"
 //   sheet    the settings sheet is open
 //   scroll   how far the lobby section is scrolled, in CSS px of the hub
 //   scrollMax  how far it can be scrolled
@@ -21,9 +21,10 @@
 //   probe    in test runs (?seed=), the game's own state text, e.g. the
 //            Link Tiles board; "" otherwise
 //   targets  { name: { x, y, w, h } } in CSS pixels, only for what can be
-//            pressed this frame. Lobby: "tab_games", "tab_ranking", "tab_shop",
-//            "tab_profile", "settings", "points", "me"; on Games "featured",
-//            a game id per card wholly in view and "tien_len"; on Profile
+//            pressed this frame. Lobby: "tab_games", "tab_ranking",
+//            "tab_profile", "settings", "points", "me"; on Games
+//            "featured_card" (the featured game), "featured" (its Play
+//            button) and a game id per grid card in view; on Profile
 //            "nickname"; with the settings sheet open "sound", "music",
 //            "glow", "motion", "lang_en", "lang_vi", "settings_close". In a
 //            game "field", "menu", "restart", "pause" (not while the results
@@ -43,14 +44,19 @@
 //   ?glow=<0|1>  glow off, or on whatever the frame rate
 //   ?inset_t= ?inset_r= ?inset_b= ?inset_l=  safe-area insets in CSS px,
 //                in place of the page's (a notch on a real phone)
-// and one writable field, `speed`: game updates per frame, 1 to 64, for
-// fast-forwarding through a wait in a test.
+//   ?hold=<n>    lockstep, on a local page (127.0.0.1, localhost) only: draw
+//                n frames, then only the frames a test grants
+// and two writable fields: `speed`, game updates per frame, 1 to 64, for
+// fast-forwarding through a wait in a test; and `hold`, on a page opened with
+// ?hold=, the frames it may still draw (null otherwise): a test adds to it,
+// each frame takes one, and at 0 the wasm is not called, so input sent
+// meanwhile lands on the next granted frame on any machine.
 // Without a query string, and with speed left at 1, the game plays exactly as
 // it does without this file.
 (function () {
   "use strict";
   var STATUS = ["running", "won", "lost"];
-  var SECTIONS = ["games", "ranking", "shop", "profile"];
+  var SECTIONS = ["games", "ranking", "profile"];
   var lobby = { section: "games", sheet: false, scroll: 0, scrollMax: 0 };
   var state = {
     games: [],
@@ -71,6 +77,7 @@
     at: 0,
     probe: "",
     speed: 1,
+    hold: null,
     targets: {},
   };
   var pending = {};
@@ -81,6 +88,27 @@
     query = new URLSearchParams(window.location.search);
   } catch (e) {
     query = null;
+  }
+  var hold = query && query.get("hold");
+  if (hold && /^[0-9]{1,4}$/.test(hold) && /^(127\.0\.0\.1|localhost)$/.test(window.location.hostname)) {
+    state.hold = parseInt(hold, 10);
+  }
+
+  function on_init() {
+    if (state.hold === null) {
+      return;
+    }
+    // gl.js's loop calls wasm_exports.frame(), and an instance's exports
+    // object is frozen (https://webassembly.github.io/spec/js-api/#create-an-exports-object),
+    // so a copy with a gated frame stands in for it.
+    var exports = wasm_exports;
+    wasm_exports = Object.assign({}, exports, {
+      frame: function () {
+        if (state.hold > 0) {
+          exports.frame();
+        }
+      },
+    });
   }
 
   function register_plugin(importObject) {
@@ -125,6 +153,9 @@
       state.probe = probe;
       probe = "";
       state.frame += 1;
+      if (state.hold > 0) {
+        state.hold -= 1;
+      }
       state.screen = game < 0 ? "menu" : "game";
       state.game = game < 0 ? null : state.games[game].id;
       state.score = score >>> 0;
@@ -145,5 +176,5 @@
   window.arcade = state;
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_hooks_crate_version` (src/harness.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_hooks", version: 2 });
+  miniquad_add_plugin({ register_plugin: register_plugin, on_init: on_init, name: "arcade_hooks", version: 2 });
 })();

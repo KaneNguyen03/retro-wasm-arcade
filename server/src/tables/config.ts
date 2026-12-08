@@ -68,7 +68,7 @@ export const CLOCK = {
   away: 1_500,
   /** A bot's pause before its move. */
   bot: 900,
-  /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish. */
+  /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish; and auto-pass: the pause, seen by all, before it passes for a person holding fewer cards than any play that could beat the table's. */
   auto: 800,
   /** A public table starts this long after its first player sits (bots fill the rest). */
   publicFill: 8_000,
@@ -104,18 +104,22 @@ export const AWAY_AFTER = 2;
 export const BOT_NAMES = ["ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
 
 /**
- * The most a socket may send: messages per 10 seconds (a hand needs far
- * fewer: a move per turn, a reaction per 2.5 s), refused messages per 10
- * seconds before it is closed, and characters per message (room for a chat
- * line of 250 characters with every one escaped in JSON).
+ * Per account at a table and 10-second window, across its sockets: 12
+ * messages are handled, and an accepted move is given back once its event
+ * completes. Past that, all but pings, moves and a leave (until one is
+ * handled) are dropped and answered `too_fast`, not counted as refusals. The
+ * socket is closed (4008) at more than 36 messages, at more than 5 refusals,
+ * or as soon as a window less than a minute (`softGapWindows`) after another
+ * goes past 12. At most 1,100 characters a message (a chat line of 250, every
+ * one escaped in JSON).
  */
-export const SOCKET_LIMITS = { messagesPer10s: 12, refusalsPer10s: 5, maxBytes: 1_100 };
+export const SOCKET_LIMITS = { messagesPer10s: 12, hardPer10s: 36, softGapWindows: 6, refusalsPer10s: 5, maxBytes: 1_100 };
 
 /**
  * Per table: actions other than moves (play again, start, remove, leave) per
  * minute, from all its sockets together. Each may cost a storage write; this
  * caps them at 30 a minute whatever the clients do (moves are paced by the
- * turns themselves).
+ * turns, and by `SOCKET_LIMITS.hardPer10s`).
  */
 export const TABLE_LIMITS = {
   actionsPerMinute: 30,
@@ -181,6 +185,28 @@ export const TABLE_LIMITS = {
    *  room whose host only shuffles bots deals no hand to count, so this is
    *  what bounds them (40 writes per hand at most). */
   seatChangesPerHand: 40,
+  /** Durable Object requests at all tables and the lobby in a UTC day, as
+   *  the tables count and bill them (`TableState.requestUnits`, then
+   *  `table_writes.requests`): every request a table serves or alarm it
+   *  runs, every call to the lobby made for it or by it, and its incoming
+   *  socket messages at `messagesPerRequest` to a request. Past it the
+   *  Worker seats nobody new (`tables_full`); comebacks to a seat still
+   *  held go on, and tables already playing deal on. The free plan's
+   *  100,000 a day are the Cloudflare account's, the PoC's included. */
+  requestsAllTablesDay: 80_000,
+  /** The hard stop for requests: a table whose bill finds this many acts
+   *  as at `writesStopDay`, and the Worker refuses comebacks. The 10,000
+   *  left, less the PoC's stop (3,000), are for what no table counts (a
+   *  call to a table that holds nothing; a lobby call refused before a
+   *  table is asked) and for what tables have not billed or have lost. */
+  requestsStopDay: 90_000,
+  /** A table bills the requests it counted on their own once this many
+   *  wait, and saves (only a table whose requests come without writes gets
+   *  there: at most a D1 row and a storage write per this many). */
+  requestsBilledEvery: 50,
+  /** Incoming WebSocket messages Cloudflare bills as one request
+   *  (https://developers.cloudflare.com/durable-objects/platform/pricing/). */
+  messagesPerRequest: 20,
 };
 
 /** The D1 rows a deal's batch writes for a hand counted under `keys` accounts and addresses: their counters, the count at all tables and the hand's hold. */
@@ -190,18 +216,28 @@ export function dealRows(keys: number): number {
 
 /**
  * One deployment's budgets at all tables, from its TABLE_WRITES_DAY,
- * TABLE_WRITES_STOP_DAY and TABLE_D1_ROWS_DAY vars (the PoC sets them
- * small: its quota is the account's). A var left out gives production's
- * limit; one set to anything but a positive whole number gives 0, so a
- * typo stops the tables rather than lift their budget; none goes above
- * production's limit; and the deal line never sits above the stop.
+ * TABLE_WRITES_STOP_DAY, TABLE_D1_ROWS_DAY, TABLE_REQUESTS_DAY and
+ * TABLE_REQUESTS_STOP_DAY vars (the PoC sets them small: its quota is the
+ * account's). A var left out gives production's limit; one set to anything
+ * but a positive whole number gives 0, so a typo stops the tables rather
+ * than lift their budget; none goes above production's limit; and a line
+ * never sits above its stop.
  */
-export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STOP_DAY?: string; TABLE_D1_ROWS_DAY?: string }): { writes: number; stop: number; d1Rows: number } {
+export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STOP_DAY?: string; TABLE_D1_ROWS_DAY?: string; TABLE_REQUESTS_DAY?: string; TABLE_REQUESTS_STOP_DAY?: string }): {
+  writes: number;
+  stop: number;
+  d1Rows: number;
+  requests: number;
+  requestsStop: number;
+} {
   const stop = budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay);
+  const requestsStop = budget(vars.TABLE_REQUESTS_STOP_DAY, TABLE_LIMITS.requestsStopDay);
   return {
     writes: Math.min(budget(vars.TABLE_WRITES_DAY, TABLE_LIMITS.writesAllTablesDay), stop),
     stop,
     d1Rows: budget(vars.TABLE_D1_ROWS_DAY, TABLE_LIMITS.d1RowsAllTablesDay),
+    requests: Math.min(budget(vars.TABLE_REQUESTS_DAY, TABLE_LIMITS.requestsAllTablesDay), requestsStop),
+    requestsStop,
   };
 }
 
@@ -234,6 +270,15 @@ export const IDLE_HANDS = 2;
 
 /** Per account: tables sat at, and private rooms hosted, at once (tables/lobby.ts). */
 export const ACCOUNT_LIMITS = { tables: 2, rooms: 2 };
+
+/** The lobby forgets a table not heard from in this long (tables/lobby.ts). */
+export const STALE_MS = 30 * 60_000;
+
+/** A table where anyone sits tells the lobby again after this, even when nothing changed. */
+export const LOBBY_REFRESH_MS = 20 * 60_000;
+
+/** A failed lobby report is tried again after 30 s, then twice as long after each failure in a row, up to this. */
+export const LOBBY_RETRY_MAX_MS = 5 * 60_000;
 
 /**
  * Private room codes: 8 letters and digits without look-alikes (no 0 O 1 I

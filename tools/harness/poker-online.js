@@ -1,6 +1,7 @@
 "use strict";
 const path = require("path");
 const wire = require("./lib/wire");
+const { MS_BASE, MS_PER_FRAME, SOCIAL_GAP_FRAMES } = require("./lib/driver");
 const { printRecord } = require("./lib/report");
 module.exports = async function runPoker(browser, site, api, opts, Driver) {
   wire.scenario("poker-online");
@@ -47,7 +48,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const link = await a.page.evaluate(()=>window.arcadeTables.link());
     const url = new URL(link);
     check("Poker room link selects Poker",url.searchParams.get("g")==="poker");
-    await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker"});
+    await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker",cards:1,glow:0});
     await nameFirst(b,"Bảo"); await until(b,v=>v.tablePhase==="waiting");
     let va = await until(a,v=>v.levels&&v.levels.length===6&&v.levels.filter(l=>l===-1).length===2);
     check("a Poker room opens with the beginner bots; the friend takes the first one's seat",JSON.stringify(va.levels)==="[-1,-1,0,1,0,0]",JSON.stringify(va.levels));
@@ -69,10 +70,11 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const cb=(await until(b,v=>v.chat&&v.chat.mode==="on")).chatButtons;
     await b.d.point(cb.chat_open[0],cb.chat_open[1],1); await b.d.frames(3);
     await b.page.waitForSelector("#arcade-chat-input",{state:"visible",timeout:10000});
-    await b.page.fill("#arcade-chat-input","All in? Không dám đâu :)");
+    await b.page.fill("#arcade-chat-input","All in? Không dám đâu :) \u{1F642} A\u{2660} K\u{2666}");
     await b.page.press("#arcade-chat-input","Enter");
+    const chatAt=await b.page.evaluate(()=>window.arcade.frame);
     const seen=await until(a,v=>v.chat&&v.chat.lines.length>0);
-    check("Poker: a chat message crosses the private room",seen.chat.lines.at(-1)==="All in? Không dám đâu :)",seen.chat.lines.at(-1));
+    check("Poker: a chat message crosses the private room",seen.chat.lines.at(-1)==="All in? Không dám đâu :) \u{1F642} A\u{2660} K\u{2666}",seen.chat.lines.at(-1));
     await b.d.frames(4); await shot(b,"chat-panel");
     await a.d.frames(4); await shot(a,"chat-bubble");
     const cl=(await probe(b)).chatButtons; await b.d.point(cl.chat_close[0],cl.chat_close[1],1); await b.d.frames(2);
@@ -106,6 +108,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
       for (let i=0;i<600;i++) {await serve();const v=await probe(p);if(v&&v.tablePhase==="playing")return;await p.d.frames(1);}
       throw new Error("Poker state did not arrive: "+JSON.stringify(await probe(p)));
     };
+    await b.d.reach(chatAt+SOCIAL_GAP_FRAMES,MS_BASE+SOCIAL_GAP_FRAMES*MS_PER_FRAME);
     step("the start");
     await click(a,"Start");
     await playing(a); await playing(b);
@@ -147,6 +150,19 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     for (const p of [a,b]) { const v=await probe(p); if (v&&v.tablePhase==="results"&&v.buttons.Again&&v.buttons.Again[2]) await click(p,"Again"); }
     await until(a,v=>v.hand===2);await until(b,v=>v.hand===2);
     check("play again starts a second hand",true);
+    await until(b,v=>v.tablePhase==="playing");
+    await b.d.press("menu",2); await b.d.frames(2);
+    const asked=await b.d.state();
+    check("leaving a Poker hand from the app bar asks first",asked.paused&&asked.targets.stay&&asked.targets.lobby,JSON.stringify(Object.keys(asked.targets)));
+    await b.d.frames(10); await shot(b,"leave-sheet");
+    await b.d.press("lobby",2);
+    check("then it leaves for the lobby",await b.d.until(x=>x.screen==="menu"&&!x.moving,90));
+    await b.d.frames(8); await shot(b,"seat-kept");
+    await b.d.reveal("poker"); await b.d.press("poker",2);
+    await b.d.until(x=>x.screen==="game"&&!x.moving,90);
+    const back=await probe(b);
+    const same=await b.page.evaluate(()=>window.arcadeTables.table())===await a.page.evaluate(()=>window.arcadeTables.table());
+    check("back from the lobby, the friend is at the same Poker table",back&&back.phase==="play"&&same,JSON.stringify([back&&back.phase,same]));
     const leaks=[];
     for(const [p,q] of [[a,b],[b,a]]) {
       const holes=new Map(states(q).filter(m=>m.hand&&m.hand.mine).map(m=>[m.hand.n,m.hand.mine]));

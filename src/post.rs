@@ -11,9 +11,10 @@
 //!    added on top and a soft vignette towards the corners.
 //!
 //! The only full-size work is the scene target itself and one composite
-//! pass. When frames are slow anyway (`AutoTune`), or the player switches it
-//! off (key G, remembered in localStorage), or the test hook `?glow=0` asks,
-//! the hub draws straight to the canvas as it did before this pass existed.
+//! pass. Glow is off until the player switches it on (key G or settings,
+//! remembered in localStorage). When it is off, when frames are slow anyway
+//! (`AutoTune`), or when the test hook `?glow=0` asks, the hub draws straight
+//! to the canvas as it did before this pass existed.
 //! Card tables hold it off unless the player chose it (`begin`, `chosen`).
 
 use crate::common::{store_get, store_set};
@@ -32,10 +33,8 @@ const DOWNSCALE: u32 = 4;
 /// Blur passes (each one across and one down).
 const BLUR_ROUNDS: usize = 2;
 
-/// localStorage key: 0 never set, 1 the player switched glow off, 2 on.
+/// localStorage key: 0 never set (off), 1 the player switched glow off, 2 on.
 const GLOW_KEY: &str = "fx.glow";
-/// The key it replaces: 1 when the player switched glow off.
-const OLD_OFF_KEY: &str = "fx.glow_off";
 
 const VERTEX: &str = r#"#version 100
 attribute vec3 position;
@@ -205,12 +204,7 @@ thread_local! {
 /// glow on whatever the frame rate, `Some(false)` switches it off.
 pub fn init(forced: Option<bool>) {
     let stored = store_get(GLOW_KEY);
-    let mode = match forced {
-        Some(true) => Mode::Forced,
-        Some(false) => Mode::Off,
-        None if stored == 1 || (stored == 0 && store_get(OLD_OFF_KEY) == 1) => Mode::Off,
-        None => Mode::Auto,
-    };
+    let mode = start_mode(forced, stored);
     let chosen = mode == Mode::Forced || (forced.is_none() && stored == 2);
     let bright = material(BRIGHT, &[("Texel", UniformType::Float2), ("Threshold", UniformType::Float1)], &[]);
     let blur = material(BLUR, &[("Step", UniformType::Float2)], &[]);
@@ -234,6 +228,15 @@ pub fn init(forced: Option<bool>) {
         _ => None,
     };
     POST.with(|p| *p.borrow_mut() = post);
+}
+
+fn start_mode(forced: Option<bool>, stored: i32) -> Mode {
+    match forced {
+        Some(true) => Mode::Forced,
+        Some(false) => Mode::Off,
+        None if stored == 2 => Mode::Auto,
+        None => Mode::Off,
+    }
 }
 
 /// Whether this frame is drawn with glow.
@@ -366,7 +369,16 @@ pub fn end() {
 
 #[cfg(test)]
 mod tests {
-    use super::AutoTune;
+    use super::{start_mode, AutoTune, Mode};
+
+    #[test]
+    fn glow_starts_off_unless_the_player_switched_it_on() {
+        assert_eq!(start_mode(None, 0), Mode::Off, "the default");
+        assert_eq!(start_mode(None, 1), Mode::Off);
+        assert_eq!(start_mode(None, 2), Mode::Auto, "a player who chose glow keeps it");
+        assert_eq!(start_mode(Some(true), 0), Mode::Forced);
+        assert_eq!(start_mode(Some(false), 2), Mode::Off);
+    }
 
     #[test]
     fn auto_tune_keeps_glow_at_sixty_frames_a_second() {

@@ -5,6 +5,7 @@ export const GAME_IDS = ["hook_miner", "tank_siege", "link_tiles", "star_flock",
 export const NICKNAME_MAX = 16;
 export const NAME_LETTERS = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ";
 export const CHAT_MARKS = "·•…–";
+export const CHAT_EMOJI = "🙂😊☺😀😃😄😁😆😂🤣😉😛😜😝😮😲😢😭🙁☹😞😡😠😐😎❤♥💕💖😍👍👎👏🎉🔥♠♣♦♤♡♢♧";
 export const CHAT_MAX_CHARS = 250;
 export const REACTIONS = 8;
 export const STICKERS = 14;
@@ -28,12 +29,5 @@ export const CLOSE_DAILY_HANDS = 4005;
 export const CLOSE_TABLES_FULL = 4006;
 export const CLOSE_TOO_MANY = 4008;
 export const CLOSE_TOO_LARGE = 4009;
-
-/** Points for a run: `points_for` in crates/proto, which test/proto.test.ts holds this to. */
-export function pointsFor(score: number, won: boolean, newBest: boolean): number {
-  if (score <= 0) {
-    return 0;
-  }
-  const fromScore = Math.min(MAX_FROM_SCORE, Math.max(1, Math.floor(Math.sqrt(score) / 2)));
-  return fromScore + (won ? WIN_BONUS : 0) + (newBest ? BEST_BONUS : 0);
-}
+export const VN_OFFSET_MS = 25200000;
+export const DAY_MS = 86400000;

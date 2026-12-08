@@ -1,0 +1,3 @@
+disallowed-methods = [
+  { path = "f32::clamp", reason = "use common::clampf: std's clamp asserts with a message that prints both floats, which links core's float printing into the wasm" },
+]

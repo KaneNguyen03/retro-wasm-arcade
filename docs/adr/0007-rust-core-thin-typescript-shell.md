@@ -74,13 +74,20 @@ Not scheduled, and reconsidered only on these conditions:
 - `tools/architecture/check.js` fails if `proto` gains a dependency or loses
   `#![no_std]`, and if a server leaf module imports anything but
   `gen/proto.ts`.
-- Until the server calls the rule in Rust, `pointsFor` is TypeScript text
-  kept in the generator (`crates/proto/examples/generate.rs`).
-  `server/test/proto.test.ts` holds it to `proto::points_for` at every score
-  of the generated grid.
-- `crates/cards-wasm` may depend on `cards` only, so it keeps its own Poker
+- Since plan step 2.3a the server calls `proto::points_for`, `day_of`,
+  `week_of` and `week_start` in its wasm; `server/test/leaves.test.ts`
+  keeps the TypeScript they replaced as its oracle, and
+  `server/test/proto.test.ts` reads the generated grids through the wasm.
+- Since plan step 2.3b each game's limits and the judge of a run's result
+  are in `crates/core` (package `arcade-core`, `no_std`, depending on
+  `proto` only), run in the server's wasm; `server/test/leaves.test.ts`
+  keeps the TypeScript `judge` and `GAMES` they replaced as its oracle.
+- `crates/core-wasm` depended on `cards` only, so it keeps its own Poker
   move numbers (-1, -2, -3); the server's Poker tests send the generated
-  codes through it.
+  codes through it. Since plan step 2.1 it may also depend on `proto`, and
+  `server/src/core.ts` is the server's one loader of it. It was
+  `crates/cards-wasm`, built to `server/src/cards.wasm`, until it held more
+  than the card rules; the rename changed no export and no behaviour.
 - The shell stays, so the move needs no Durable Object migration and no
   change to class names, stored state, the D1 schema or the wire format.
 - Two languages remain on the server until the shell is the only TypeScript

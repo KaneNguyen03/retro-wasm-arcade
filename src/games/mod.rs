@@ -1,5 +1,6 @@
 //! The contract between the hub (`main.rs`) and each game.
 
+use crate::common::fixed;
 use crate::i18n::{tr, S};
 use macroquad::prelude::*;
 
@@ -64,7 +65,7 @@ impl Stat {
         let _ = match *self {
             Stat::Stage(s, n) | Stat::Count(s, n) => write!(out, "{} {n}", tr(s)),
             Stat::Lives(n) => write!(out, "{} {n}", tr(S::Lives)),
-            Stat::Time { secs, .. } => write!(out, "{:.0}s", secs.max(0.0).ceil()),
+            Stat::Time { secs, .. } => write!(out, "{}s", fixed(secs.max(0.0).ceil(), 0)),
             Stat::Goal { target, .. } => write!(out, "{} {target}", tr(S::Goal)),
         };
     }
@@ -90,10 +91,9 @@ pub trait ArcadeGame {
     fn id(&self) -> &'static str;
     fn title(&self) -> &'static str;
     fn accent(&self) -> Color;
-    /// Two short lines for the menu card: keyboard/mouse controls.
+    /// Two short lines on the keyboard and mouse controls, which the hub
+    /// shows on a desktop's wide featured card.
     fn controls_hint(&self) -> [&'static str; 2];
-    /// Two short lines for the menu card: touch controls.
-    fn touch_hint(&self) -> [&'static str; 2];
     fn touch_controls(&self) -> TouchControls;
     /// Caption of the on-screen action button, for games that use the pad,
     /// in the current language.
@@ -147,10 +147,57 @@ pub trait ArcadeGame {
         true
     }
 
+    /// The hub skipped this frame's update for the pause sheet: a press under
+    /// way must not act once play resumes.
+    fn interrupted(&mut self) {}
+
+    /// The hub keeps calling `update`, with no input, while its pause sheet
+    /// is up: an online table goes on being read.
+    fn live_while_paused(&self) -> bool {
+        false
+    }
+
+    /// Leaving now gives up a hand in play (a bot plays it on): the hub asks
+    /// first.
+    fn leave_asks(&self) -> bool {
+        false
+    }
+
+    /// The game's name as players write it, marks and all, for a card
+    /// table's app bar.
+    fn name(&self) -> &'static str {
+        self.title()
+    }
+
+    /// A card table's app bar: writes where the table is, under the name,
+    /// in the current language; returns the hand in play (0: none) and the
+    /// session's result once a hand has ended, for its chip.
+    fn bar_line(&self, _out: &mut String) -> (u32, Option<i32>) {
+        (0, None)
+    }
+
     /// Test hook: named rectangles, in field units, that the browser check
     /// finds as `window.arcade.targets` (the hub maps them to the page).
     /// Names are unique and every rectangle lies inside the field.
     fn targets(&self, _out: &mut Vec<(&'static str, Rect)>) {}
+
+    /// The day the game joined the arcade (`day`): the hub tags it New for
+    /// `NEW_DAYS` days.
+    fn added(&self) -> u32 {
+        0
+    }
+}
+
+/// How long the hub tags a game New, in days.
+pub const NEW_DAYS: u32 = 14;
+
+/// Days from 1970-01-01 to the date `y`-`m`-`d`; the hub counts the
+/// player's own days (`device::local_now`).
+pub const fn day(y: u32, m: u32, d: u32) -> u32 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let (era, yoe) = (y / 400, y % 400);
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
 /// The stats as one line of text, in the current language: the HUD bar

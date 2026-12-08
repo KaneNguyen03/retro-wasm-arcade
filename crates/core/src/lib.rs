@@ -1,0 +1,144 @@
+//! The server's decisions in Rust, run in the server's wasm
+//! (`crates/core-wasm`, loaded by `server/src/core.ts`): which results each
+//! game's runs can produce ([`GAME_RULES`], [`judge`]).
+//!
+//! Single-player games run in the browser, so the server cannot know what
+//! happened in a run: it can only refuse results that no real run could
+//! produce. Each game's limits come from its scoring code (`src/games/*.rs`)
+//! and are set at about twice the fastest play we could construct, so that a
+//! good player is never refused. `docs/backend.md` explains each number.
+#![no_std]
+
+use proto::GAME_IDS;
+
+/// What the server accepts from one game's runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GameRules {
+    /// The game's id, at the same place in `proto::GAME_IDS`.
+    pub id: &'static str,
+    /// Highest score a run can reach.
+    pub max_score: u32,
+    /// Score per second of the run, sustained...
+    pub per_second: u32,
+    /// ...plus this much at once (an end-of-run bonus, a last load).
+    pub burst: u32,
+    /// A run that scored must last at least this many seconds.
+    pub min_seconds: u32,
+    /// Shortest win in seconds; `None` when the game has no win.
+    pub min_win_seconds: Option<u32>,
+    /// A win shorter than `min_win_seconds` still passes when it scores at
+    /// most this: the most a win at the deal can score. `None` when no game
+    /// rule ends a run that early.
+    pub quick_win_score: Option<u32>,
+}
+
+/// Every game's limits, in the order of `proto::GAME_IDS`.
+pub const GAME_RULES: [GameRules; GAME_IDS.len()] = [
+    GameRules { id: "hook_miner", max_score: 200_000, per_second: 400, burst: 1_200, min_seconds: 2, min_win_seconds: None, quick_win_score: None },
+    GameRules { id: "tank_siege", max_score: 200_000, per_second: 150, burst: 500, min_seconds: 2, min_win_seconds: None, quick_win_score: None },
+    GameRules { id: "link_tiles", max_score: 4_860, per_second: 100, burst: 1_600, min_seconds: 2, min_win_seconds: Some(20), quick_win_score: None },
+    GameRules { id: "star_flock", max_score: 500_000, per_second: 400, burst: 600, min_seconds: 2, min_win_seconds: None, quick_win_score: None },
+    GameRules { id: "bomb_maze", max_score: 4_000, per_second: 150, burst: 1_000, min_seconds: 2, min_win_seconds: Some(8), quick_win_score: None },
+    GameRules { id: "tien_len", max_score: 3_000, per_second: 60, burst: 1_000, min_seconds: 2, min_win_seconds: Some(15), quick_win_score: Some(proto::TIEN_LEN_QUICK_WIN_SCORE) },
+    GameRules { id: "poker", max_score: 610, per_second: 60, burst: 610, min_seconds: 2, min_win_seconds: Some(2), quick_win_score: None },
+];
+
+/// Why the server refuses a run's result. The number is the code
+/// `run_judge` of `crates/core-wasm` returns; `server/src/games.ts` turns it
+/// into the reason the client gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Refused {
+    /// Not a whole number from 0 to the game's `max_score`.
+    ScoreOutOfRange = 1,
+    /// A win, in a game that has none.
+    GameHasNoWin = 2,
+    /// A score above 0 in less than the game's `min_seconds`.
+    TooShort = 3,
+    /// A win quicker than the game's `min_win_seconds`.
+    WinTooFast = 4,
+    /// A score above `burst + per_second × seconds`.
+    ScoredTooFast = 5,
+    /// No game at that place in [`GAME_RULES`].
+    UnknownGame = 6,
+}
+
+/// Why a run of the game at place `game` of [`GAME_RULES`], with `score`,
+/// `won` and its length in `seconds`, is refused, or `Ok` when a real run
+/// could produce it. Every `f64` reads as it did in the server's TypeScript:
+/// a score that is not a whole number is out of range, and a comparison
+/// with `NaN` is false.
+pub fn judge(game: usize, score: f64, won: bool, seconds: f64) -> Result<(), Refused> {
+    let Some(rules) = GAME_RULES.get(game) else {
+        return Err(Refused::UnknownGame);
+    };
+    if !(0.0..=rules.max_score as f64).contains(&score) || score as u32 as f64 != score {
+        return Err(Refused::ScoreOutOfRange);
+    }
+    if won && rules.min_win_seconds.is_none() {
+        return Err(Refused::GameHasNoWin);
+    }
+    if score > 0.0 && seconds < rules.min_seconds as f64 {
+        return Err(Refused::TooShort);
+    }
+    if let (true, Some(min)) = (won, rules.min_win_seconds) {
+        if seconds < min as f64 && !rules.quick_win_score.is_some_and(|quick| score <= quick as f64) {
+            return Err(Refused::WinTooFast);
+        }
+    }
+    if score > rules.burst as f64 + rules.per_second as f64 * seconds {
+        return Err(Refused::ScoredTooFast);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(id: &str) -> usize {
+        GAME_IDS.iter().position(|g| *g == id).unwrap()
+    }
+
+    #[test]
+    fn game_rules_cover_exactly_the_games_that_earn_points_in_order() {
+        for (rules, id) in GAME_RULES.iter().zip(GAME_IDS) {
+            assert_eq!(rules.id, id);
+        }
+    }
+
+    #[test]
+    fn a_short_tien_len_win_passes_only_as_small_as_a_win_at_the_deal() {
+        let tl = at("tien_len");
+        let quick = proto::TIEN_LEN_QUICK_WIN_SCORE as f64;
+        assert_eq!(GAME_RULES[tl].quick_win_score, Some(900));
+        assert_eq!(judge(tl, quick, true, 2.5), Ok(()));
+        assert_eq!(judge(tl, 300.0, true, 2.0), Ok(()));
+        assert_eq!(judge(tl, quick, true, 14.9), Ok(()));
+        assert_eq!(judge(tl, quick + 1.0, true, 2.5), Err(Refused::WinTooFast));
+        assert_eq!(judge(tl, quick + 1.0, true, 15.0), Ok(()));
+        assert_eq!(judge(tl, quick, true, 1.9), Err(Refused::TooShort));
+        assert_eq!(judge(tl, 3_000.0, true, 15.0), Err(Refused::ScoredTooFast));
+        assert!(GAME_RULES.iter().filter(|r| r.id != "tien_len").all(|r| r.quick_win_score.is_none()));
+    }
+
+    #[test]
+    fn refuses_what_no_run_can_produce() {
+        let link = at("link_tiles");
+        assert_eq!(judge(link, 300.0, false, 60.0), Ok(()));
+        assert_eq!(judge(link, 4_861.0, true, 300.0), Err(Refused::ScoreOutOfRange));
+        assert_eq!(judge(link, -1.0, false, 60.0), Err(Refused::ScoreOutOfRange));
+        assert_eq!(judge(link, 1.5, false, 60.0), Err(Refused::ScoreOutOfRange));
+        assert_eq!(judge(link, f64::NAN, false, 60.0), Err(Refused::ScoreOutOfRange));
+        assert_eq!(judge(link, 20.0, false, 1.0), Err(Refused::TooShort));
+        assert_eq!(judge(link, 0.0, false, 0.0), Ok(()));
+        assert_eq!(judge(link, 4_000.0, true, 10.0), Err(Refused::WinTooFast));
+        assert_eq!(judge(link, 4_000.0, true, 40.0), Ok(()));
+        assert_eq!(judge(link, 2_600.0, false, 10.0), Ok(()));
+        assert_eq!(judge(link, 2_601.0, false, 10.0), Err(Refused::ScoredTooFast));
+        assert_eq!(judge(at("star_flock"), 500.0, true, 60.0), Err(Refused::GameHasNoWin));
+        assert_eq!(judge(link, 300.0, true, 10.0), Err(Refused::WinTooFast));
+        assert_eq!(judge(GAME_IDS.len(), 0.0, false, 60.0), Err(Refused::UnknownGame));
+        assert_eq!(judge(usize::MAX, 0.0, false, 60.0), Err(Refused::UnknownGame));
+    }
+}

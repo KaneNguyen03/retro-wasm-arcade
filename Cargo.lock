@@ -15,6 +15,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "arcade-core"
+version = "0.1.0"
+dependencies = [
+ "proto",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -43,13 +50,6 @@ name = "cards"
 version = "0.1.0"
 
 [[package]]
-name = "cards-wasm"
-version = "0.1.0"
-dependencies = [
- "cards",
-]
-
-[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -60,6 +60,15 @@ name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
+
+[[package]]
+name = "core-wasm"
+version = "0.1.0"
+dependencies = [
+ "arcade-core",
+ "cards",
+ "proto",
+]
 
 [[package]]
 name = "core_maths"

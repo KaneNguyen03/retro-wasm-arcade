@@ -1,8 +1,8 @@
 // The rules in the server are the Rust crate's: the .wasm the table loads
 // must play exactly like the crate run natively. server/test/fixtures/
 // parity.json holds 96 whole hands, over a spread of the host's rule options, played natively by the crate's bots (made
-// by `cargo run -p cards-wasm --example parity`; `cargo test` fails when it
-// is stale); each is replayed here through src/tables/cards.wasm: the same
+// by `cargo run -p core-wasm --example parity`; `cargo test` fails when it
+// is stale); each is replayed here through src/core.wasm: the same
 // deal, the same verdict on a random play before every move, the same bot
 // choice, the same outcome, the same state after every move, the same end
 // and settlement.
@@ -19,11 +19,11 @@ interface Recorded {
   rules: number;
   levels: number[];
   start: number;
-  moves: [number, number, number, number, number, number, number, number][];
+  moves: [number, number, number, number, number, number, number, number, number][];
   end: Record<string, unknown>;
 }
 
-/** FNV-1a, 32 bits, as cards_wasm::parity::fnv. */
+/** FNV-1a, 32 bits, as core_wasm::parity::fnv. */
 function fnv(s: string): number {
   let h = 0x811c9dc5;
   for (const b of new TextEncoder().encode(s)) {
@@ -54,12 +54,15 @@ describe("rules in wasm", () => {
   it("replays every recorded hand move for move", () => {
     let moves = 0;
     let refusals = 0;
+    let autoPasses = 0;
     for (const rec of hands) {
       const seed = BigInt(rec.seed);
       const hand = new Hand(seed, rec.starter, rec.seated, rec.rules);
       expect(fnv(hand.viewText())).toBe(rec.start);
-      rec.moves.forEach(([seat, move, out, probe, verdict, after, seen, auto], ply) => {
+      rec.moves.forEach(([seat, move, out, probe, verdict, after, seen, auto, pass], ply) => {
         expect(hand.auto() ?? -2).toBe(auto);
+        expect(hand.autoPass()).toBe(pass === 1);
+        if (pass === 1) autoPasses += 1;
         const got = hand.check(seat, probe);
         expect(got === null ? 0 : REFUSAL_CODES[got]).toBe(verdict);
         if (got !== null) refusals += 1;
@@ -81,6 +84,7 @@ describe("rules in wasm", () => {
     }
     expect(moves).toBeGreaterThan(2500);
     expect(refusals).toBeGreaterThan(100);
+    expect(autoPasses).toBeGreaterThan(0);
   });
 
   it("refuses rule options that mean nothing", () => {

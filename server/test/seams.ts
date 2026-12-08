@@ -1,6 +1,19 @@
+import { env, runInDurableObject } from "cloudflare:test";
 import type { Env } from "../src/index";
-import type { TableState } from "../src/tables/table";
-import { inside, settle } from "./tables-helpers";
+import type { CardTable, TableState } from "../src/tables/table";
+
+/** Lets the table's messages arrive. */
+export async function settle(ms = 30): Promise<void> {
+  await new Promise((r) => setTimeout(r, ms));
+}
+
+export function stubOf(table: string): DurableObjectStub<CardTable> {
+  return env.TABLES.get(env.TABLES.idFromName(table));
+}
+
+function inside<R>(table: string, f: (t: CardTable) => R | Promise<R>): Promise<R> {
+  return runInDurableObject(stubOf(table), f);
+}
 
 interface Snapshot {
   state: TableState | null;
@@ -11,6 +24,8 @@ interface Snapshot {
   hand: (seat?: number) => any;
   viewFor: (account: string) => any;
   openSockets: (account: string) => number;
+  traffic: (account: string) => Record<string, number | boolean> | null;
+  actions: number;
 }
 
 interface Clock {
@@ -42,7 +57,7 @@ function clockOf(t: any): Clock {
   };
 }
 
-/** Runs `f` on a copy of the table's state, its clock and write count; `alarm`, `stored`, `hand`, `viewFor` and `openSockets` work only while `f` runs. */
+/** Runs `f` on a copy of the table's state, its clock, write count and actions this minute; `alarm`, `stored`, `hand`, `viewFor`, `openSockets` and `traffic` (an account's message counts this window, across its sockets) work only while `f` runs. */
 export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): Promise<R> {
   return inside(table, (t: any) =>
     f({
@@ -54,6 +69,11 @@ export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): 
       hand: (seat = 0) => t.live().view(seat),
       viewFor: (account) => t.viewFor(account),
       openSockets: (account) => t.ctx.getWebSockets(account).filter((w: WebSocket) => w.readyState === WebSocket.OPEN).length,
+      traffic: (account) => {
+        const record = t.traffic.get(account);
+        return record ? { ...record } : null;
+      },
+      actions: t.actions.minute === Math.floor(t.now() / 60_000) ? t.actions.n : 0,
     }),
   );
 }
@@ -83,6 +103,25 @@ export function timers(table: string, f: (ms: number, run: () => void, c: Clock)
 /** Runs `f` with the table's clock: its skew, whether it is held, and holding or releasing it. */
 export function clock<R>(table: string, f: (c: Clock) => R): Promise<R> {
   return inside(table, (t) => f(clockOf(t)));
+}
+
+/** How long the table waits for an awaited D1 or lobby call before its event gives up (memory only, until an eviction). */
+export function ioTimeout(table: string, ms: number): Promise<void> {
+  return inside(table, (t) => {
+    t.ioTimeoutMs = ms;
+  });
+}
+
+/** Removes the table's pending alarm: nothing it scheduled runs until a step runs the alarm. */
+export function dropAlarm(table: string): Promise<void> {
+  return inside(table, (t: any) => t.ctx.storage.deleteAlarm());
+}
+
+/** Waits until the table has handled every event it has taken in. */
+export async function drained(table: string): Promise<void> {
+  await inside(table, async (t: any) => {
+    await t.queue;
+  });
 }
 
 /** Changes this table's bindings and variables (memory only, until an eviction). */

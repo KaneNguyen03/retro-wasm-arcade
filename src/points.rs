@@ -20,7 +20,7 @@
 //! same rule (`proto::points_for`; a server test holds the server's
 //! `pointsFor` to it).
 
-use crate::common::{store_get, store_set};
+use crate::common::{clampf, store_get, store_set};
 use proto::points_for;
 
 /// A player's rank by total points: the badge in the top bar and profile.
@@ -49,19 +49,19 @@ pub fn tier(total: u32) -> Tier {
 impl Tier {
     /// Progress to the next tier, 0..1 (1 at the top).
     pub fn progress(&self, total: u32) -> f32 {
-        match self.next {
+        let progress = match self.next {
             Some(next) => (total.saturating_sub(self.from)) as f32 / (next - self.from) as f32,
             None => 1.0,
-        }
-        .clamp(0.0, 1.0)
+        };
+        clampf(progress, 0.0, 1.0)
     }
 }
 
 /// Monday-based week number since 1970 for a time in seconds since 1970 on
-/// the player's local clock (1 January 1970 was a Thursday).
+/// the player's local clock: `proto::week_of_day` of the local day.
 pub fn week_of(local_seconds: f64) -> u32 {
     let days = (local_seconds.max(0.0) / 86_400.0).floor() as u32;
-    (days + 3) / 7
+    proto::week_of_day(days.into()) as u32
 }
 
 /// A finished run, as submitted.

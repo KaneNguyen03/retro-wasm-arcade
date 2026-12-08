@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FOLD } from "../src/tables/rules";
-import { inside, Msg, Player, playOut, privateRoom, refusal, settle } from "./tables-helpers";
+import { seeds } from "./seams";
+import { Msg, Player, playOut, privateRoom, refusal, settle } from "./tables-helpers";
 
 const total = (h: Msg) => h.stacks.map((x: number, i: number) => x + h.contributed[i]);
 
@@ -10,9 +11,7 @@ async function pokerRoom(): Promise<Player[]> {
   const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
   expect(r.status).toBe(200);
   expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
-  await inside(a.table, (t) => {
-    t.makeSeed = () => 42n;
-  });
+  await seeds(a.table, () => 42n);
   return [a, b];
 }
 

@@ -17,7 +17,7 @@
 //! - Players leave the hand as they run out of cards; their order is the
 //!   ranking. The hand is over when one player is left.
 
-use crate::card::{deal, Card, CardSet, Rank};
+use crate::card::{deal, Card, CardSet, Rank, FULL_DECK};
 use crate::game::{Game, Settlement};
 use crate::rng::Rng;
 use alloc::vec::Vec;
@@ -853,6 +853,15 @@ impl Table {
         (seat == self.turn && self.check(seat, Move::Play(hand)).is_ok()).then_some(hand)
     }
 
+    /// Auto-pass: the seat to move holds fewer cards than any play that
+    /// could beat the one on the table ([`min_beat_len`]), so a pass is its
+    /// only move. It reads card counts and the trick, which everyone sees,
+    /// so whether it fires tells nobody anything about a hand. A seat with
+    /// enough cards but none that beat passes itself: saying so would tell.
+    pub fn auto_pass(&self, seat: u8) -> bool {
+        seat == self.turn && !self.is_over() && self.trick.is_some_and(|t| min_beat_len(t).is_none_or(|n| self.cards_left(seat) < n))
+    }
+
     /// Tap to complete: every play `seat` may make now that holds `card`,
     /// smallest first: plays that are not bombs before bombs, then fewer
     /// cards, then the lower top card. Cards beside `card` are the lowest
@@ -880,10 +889,7 @@ impl Table {
                 out.push(q);
             }
         }
-        out.sort_by_key(|&q| {
-            let c = classify(q).expect("checked");
-            (c.is_bomb(), q.len(), c.top)
-        });
+        crate::stable_sort(&mut out, |a, b| completion_key(a) < completion_key(b));
         out
     }
 
@@ -1036,6 +1042,11 @@ impl Game for Table {
     }
 }
 
+fn completion_key(q: &CardSet) -> (bool, usize, Card) {
+    let c = classify(*q).expect("checked");
+    (c.is_bomb(), q.len(), c.top)
+}
+
 /// The lowest `k` cards of a set.
 fn lowest_k(set: CardSet, k: usize) -> CardSet {
     set.iter().take(k).fold(CardSet::EMPTY, CardSet::with)
@@ -1105,6 +1116,16 @@ pub fn can_beat(cards: CardSet, combo: Combo) -> bool {
     plays(cards).into_iter().any(|p| classify(p).is_some_and(|c| beats(c, combo)))
 }
 
+/// The fewest cards of a play that beats `trick`, made from the cards not
+/// in it: as many as the trick holds for most plays; four for three
+/// consecutive pairs (four of a kind chops them); more where nothing of the
+/// trick's size is higher (a single 2♥ falls only to a bomb). `None` when no
+/// play can beat it (a triple of 2s, a straight up to the A♥). It reads the
+/// trick alone.
+pub fn min_beat_len(trick: Trick) -> Option<usize> {
+    plays(FULL_DECK.minus(trick.cards)).into_iter().filter(|&p| classify(p).is_some_and(|c| beats(c, trick.combo))).map(|p| p.len()).min()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1117,6 +1138,23 @@ mod tests {
 
     fn combo(s: &str) -> Combo {
         classify(set(s)).unwrap_or_else(|| panic!("{s} is not a combination"))
+    }
+
+    #[test]
+    fn completions_sort_in_the_order_of_slice_sort_by_key() {
+        let mut rng = crate::Rng::new(11);
+        for round in 0..400 {
+            let n = 13 + rng.below(14);
+            let hand = crate::card::deal(&mut rng, 1, n)[0];
+            let mut v = plays(hand);
+            rng.shuffle(&mut v);
+            v.truncate(1 + rng.below(v.len()));
+            let mut old = v.clone();
+            old.sort_by_key(completion_key);
+            let mut new = v;
+            crate::stable_sort(&mut new, |a, b| completion_key(a) < completion_key(b));
+            assert_eq!(new, old, "round {round}");
+        }
     }
 
     #[test]
@@ -1205,6 +1243,64 @@ mod tests {
         assert!(!beats(three_pairs, combo("As Ah")));
         assert!(beats(combo("10s 10h 10d 10c"), quad), "a higher four of a kind");
         assert!(beats(combo("4s 4h 5d 5c 6s 6h"), three_pairs));
+    }
+
+    const BEAT_LENS: &[(&str, Option<usize>)] = &[
+        ("7d", Some(1)),
+        ("Ah", Some(1)),
+        ("2d", Some(1)),
+        ("2h", Some(4)),
+        ("7s 7h", Some(2)),
+        ("As Ah", Some(2)),
+        ("2s 2c", Some(2)),
+        ("2d 2h", Some(4)),
+        ("9s 9c 9d", Some(3)),
+        ("As Ac Ah", Some(3)),
+        ("2s 2c 2d", None),
+        ("2c 2d 2h", None),
+        ("9s 9c 9d 9h", Some(4)),
+        ("As Ac Ad Ah", Some(4)),
+        ("2s 2c 2d 2h", Some(8)),
+        ("3s 4s 5d", Some(3)),
+        ("Qs Ks Ad", Some(3)),
+        ("10s Js Qs Ks Ah", None),
+        ("3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks Ad", Some(12)),
+        ("3s 3h 4s 4h 5s 5h", Some(4)),
+        ("Qs Qh Ks Kh As Ah", Some(4)),
+        ("3s 3h 4s 4h 5s 5h 6s 6h", Some(8)),
+        ("Js Jh Qs Qh Ks Kh As Ah", Some(10)),
+        ("3s 3h 4s 4h 5s 5h 6s 6h 7s 7h", Some(10)),
+        ("9s 9h 10s 10h Js Jh Qs Qh Ks Kh As Ah", Some(14)),
+    ];
+
+    fn trick(s: &str) -> Trick {
+        Trick { combo: combo(s), cards: set(s), by: 0 }
+    }
+
+    #[test]
+    fn the_fewest_cards_that_beat_a_trick_follow_the_chop_table() {
+        for &(cards, want) in BEAT_LENS {
+            assert_eq!(min_beat_len(trick(cards)), want, "{cards}");
+        }
+    }
+
+    #[test]
+    fn a_hand_smaller_than_any_beating_play_passes_whatever_its_size() {
+        for &(cards, want) in BEAT_LENS {
+            let rest: Vec<Card> = FULL_DECK.minus(set(cards)).iter().collect();
+            for n in 1..=HAND {
+                let hand = CardSet::of(&rest[rest.len() - n..]);
+                let mut t = Table::new([CardSet::EMPTY, hand, set("3s"), CardSet::EMPTY], Some(1), Rules::BARE);
+                assert!(!t.auto_pass(1), "{cards}, {n} cards: leading never passes");
+                t.trick = Some(trick(cards));
+                let forced = want.is_none_or(|m| n < m);
+                assert_eq!(t.auto_pass(1), forced, "{cards}, {n} cards");
+                assert!(!t.auto_pass(2), "{cards}: not seat 2's turn");
+                if forced {
+                    assert_eq!(t.legal_moves(1), [Move::Pass], "{cards}, {n} cards");
+                }
+            }
+        }
     }
 
     #[test]
@@ -1307,6 +1403,7 @@ mod tests {
         let out = t.apply(1, Move::Play(set("4s 4h 5s 5h 6s 6h"))).unwrap();
         assert!(out.chop);
         assert_eq!(out.finished, Some(1));
+        assert!(!t.auto_pass(2), "five cards may chop six with four of a kind");
         let out = t.apply(2, Move::Play(set("9s 9h 9d 9c"))).unwrap();
         assert!(out.chop, "four of a kind over three pairs");
         let out = t.apply(3, Move::Play(set("7s 7h 8s 8h 10s 10h Js Jh"))).unwrap_err();

@@ -77,9 +77,10 @@ source. What is missing is verification and review, not code.
   Tunables are the constants at the top of the file. It switches itself off
   for the session when, after 2 s of warm-up, a 2 s window averages under
   40 fps (a frame longer than 0.25 s counts as 0.25 s, so a tab coming back
-  does not trip it and a 4 fps device still does); key **G** or the Glow switch in settings toggles it (kept in
-  localStorage as `fx.glow`: 0 never set, 1 off, 2 on; an old `fx.glow_off`
-  of 1 still counts as off); `?glow=0|1` pins it for tests. Card tables
+  does not trip it and a 4 fps device still does). It is off by default
+  (Bàn Êm): key **G** or the Glow switch in settings toggles it (kept in
+  localStorage as `fx.glow`: 0 never set, which is off, 1 off, 2 on);
+  `?glow=0|1` pins it for tests. Card tables
   (`Chrome::Table`) hold it off: in the Classic look always, in the Neon
   look unless the player switched it on (`ArcadeGame::glow`,
   `cards_art::glow`). With glow
@@ -194,38 +195,49 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   least `ui::MIN_TARGET` (44), body text 15 to 19, titles 22 to 34 (every
   size still goes through `TEXT_SCALE`). Safe-area insets come from
   `web/arcade_device.js` (`env(safe-area-inset-*)`) as `ui::Insets`.
-- **Shell** (`lobby::shell`): a top bar (badge, nickname and rank, points
-  pill with "on this device", gear) and either a bottom tab bar (phones
-  held upright) or a side rail (from 700 px wide, or any landscape phone).
-  Four sections: Games, Ranking, Shop, Profile. Each section scrolls
-  (`ui::Scroll`: drag with fling, wheel, soft ends); tab changes slide and
-  fade in 0.28 s.
-- **Games**: a featured card (one game a day; the first in test runs) with
-  its live preview, then `lobby::grid` (two columns under 520 px of room,
-  else three) of game cards with preview, NEW until first played, key
-  number on desktop, best score. (The reserved Tiến lên card, COMING SOON,
-  was replaced by the game itself; see `docs/cards.md`.) The featured game
-  keeps its card in the grid, tagged FEATURED with a lit rim, so the repeat
-  reads as meant. On a short window (a phone on its side) the featured card
-  puts its text beside the preview and stays under half the height, so the
-  first row of cards shows.
-- **Ranking, Shop**: Ranking shows the live weekly board when the server
+- **Calm hub** (Bàn Êm PR9, "Sảnh dịu"): glow off by default (`post::init`); one background, `theme::BG`
+  (#121628) with a soft light (`theme::HEADER_GLOW`) behind the header, no
+  skyline or grid (`ui::backdrop`). Tiles, cards and rows are flat
+  `kit::surface`s: `s1` inside a 1 px `line`, radius 16, no per-game colour
+  and no glow. Text is `text_hi`, `text_mid` or `text_low` from
+  `theme::CHROME`; the one accent marks the open tab, the Play button and the
+  New tag; gold only the points number. The player is drawn as their buddy
+  (`ui::buddy`: a small robot head whose hue `ui::buddy_hue` picks from
+  `theme::BUDDY_HUES` by nickname).
+- **Shell** (`lobby::shell`): a top bar (buddy, nickname and rank, the
+  points pill, a 44 px gear) and either a bottom tab bar (phones held
+  upright) or a side rail (from 700 px wide, or any landscape phone).
+  Three sections: Games, Ranking, Profile (the Shop, not built yet, has no
+  tab). The open tab is in the accent with a 3 px bar on the edge that
+  faces the content (above it in the tab bar, on the rail's inner edge); the
+  others `text_low`. Each section scrolls (`ui::Scroll`: drag with fling,
+  wheel, soft ends); tab changes slide and fade in 0.28 s.
+- **Games**: a featured card (one game a day; the first in test runs): its
+  live preview, the title, one line about the game (`i18n::game_line`), the
+  best score once there is one ("Best {n}"), and a Play button
+  (`kit::button`, primary); the whole card starts the game. Then "More
+  games" and `lobby::grid` (two columns under 520 px of room, else three)
+  of every other game: preview, the game's `title()`, "Best {n}" only
+  when above 0, a New tag (`kit::tag`) for `games::NEW_DAYS` days from
+  `ArcadeGame::added`, the key number on desktop. The featured game is not
+  repeated in the grid. On a phone on its side the featured card is one
+  strip 120 px tall with its text beside the preview, so the first row of
+  cards shows.
+- **Ranking**: shows the live weekly board when the server
   answers (`online::draw_board`). Otherwise it opens with a card right
   under the header saying why the board is empty and how to get on it,
   then a still preview (a podium of unknown players, empty rows at 40 %, no
   shimmer: a skeleton would say "loading") and the player's own row with
-  this week's points and no rank ("–"). In the nav the Shop, and the
-  Ranking while the points are the device's own (`Ledger::is_local`), are
-  a step dimmer and carry a SOON tag. (Not `Ledger::board()`: asking for
-  the board starts fetching it.) Shop shows seven locked items with prices, drawn in code
-  (`draw_item`). Both carry COMING SOON and a note that points are kept on
-  this device only.
-- **Profile**: badge (`ui::badge`, one per tier in `points::TIERS`),
-  nickname with EDIT (the browser's `prompt`, so phones get their own
+  this week's points and no rank ("–"). (Not `Ledger::board()` in the nav:
+  asking for the board starts fetching it.) The board and its rows keep
+  the earlier look for now; calming them, with the player's own row
+  pinned as a footer, is a follow-up.
+- **Profile**: the buddy, nickname with Edit (the browser's `prompt`, so phones get their own
   keyboard; `common::clean_nickname` and `clean` in `web/arcade_device.js`
-  apply one rule: ASCII letters and digits, `common::NAME_LETTERS` (Latin-1
+  apply one rule: ASCII letters and digits, `proto::NAME_LETTERS` (Latin-1
   and Vietnamese), space, dot, dash, underscore, 16 characters at most), rank progress,
-  points, this week, runs, best score and plays per game.
+  points, this week and runs as three tiles of one style, then the best
+  score and plays per game, or "Not played yet".
 - **Settings sheet** (gear, or `,`): sound effects, music, glow, reduce
   motion, language. A bottom sheet on phones, a centred card on wide
   screens, inside the safe area (`sheet_geometry`); on a window too short
@@ -234,7 +246,7 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   outside closes it. Sound and music map onto
   `sound::Setting` by stepping `sound::cycle` (`lobby::set_audio`); glow calls
   `post::toggle`; reduced motion (`ui.motion`, default from
-  `prefers-reduced-motion`) stills the backdrop, card previews, slides,
+  `prefers-reduced-motion`) stills the buddy's blink, card previews, slides,
   shake, rays and confetti; language (`ui.lang`, default from the browser).
 - **In a game** (`src/hud.rs`, `hud::Layout`): a 56 px bar (back, title, a
   score pill with the best under it, restart, pause), or on a phone on its
@@ -252,6 +264,20 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   `LOSS_DELAY`, `WIN_DELAY` and `PANEL_GRACE` are unchanged. Behind the
   card the HUD's restart and pause are dimmed and off. The touch pad is
   sized in CSS pixels (`hud::Pad::place`) and keeps clear of the safe area.
+- **At a card table** (`Chrome::Table`, `hud::Layout::bar`): an app bar
+  instead of the HUD, 52 px tall (44 on an upright phone under 720 px, 40
+  on a phone on its side), with the field right under it: back, the game's
+  name (`ArcadeGame::name`) and a line under it (the room or room code and
+  the hand, `ArcadeGame::bar_line`), the session's result as a chip once a
+  hand has ended, and ⋯. No score, best, stats, timer, restart or pause.
+  ⋯, P and Back open the ⋯ sheet (back to the table, sound, music, leave);
+  over an online table it says the table does not stop, and the table is
+  still read under it (`ArcadeGame::live_while_paused`). R does nothing.
+  The back button, Esc and the sheet's leave row leave, but a hand in play
+  online asks first in a leave sheet (`ArcadeGame::leave_asks`). A second
+  Back (with a sheet up) leaves at once, without asking. Leaving an online
+  table keeps the seat, and the lobby says so in a toast. Sheets are `kit::Sheet`: a full-window scrim, a bottom sheet at
+  most 480 wide, rows of 44 to 56.
 - **Back** (browser button, Android's back gesture): `web/arcade_device.js`
   keeps history entries of its own on top (`device::guard_back(depth)`,
   every frame): two in a run, pushed right after the tap that started it,
@@ -290,5 +316,5 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   headline, letter by letter) goes through `common::in_face_of`, so a
   Vietnamese word does not mix Oxanium and Chakra Petch.
 - **Not translated**: game titles (names), and what each game writes itself
-  (its HUD status line, in-field banners). Card hints have Vietnamese
-  versions in `i18n::game_hint_vi`.
+  (its HUD status line, in-field banners). The keyboard hints a desktop's
+  featured card shows have Vietnamese versions in `i18n::game_hint_vi`.

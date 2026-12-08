@@ -1,21 +1,23 @@
-//! The lobby: the shell (top bar, and four sections as a bottom tab bar on
-//! phones or a side rail on wide screens), the Games, Ranking, Shop and
+//! The lobby: the shell (top bar, and three sections as a bottom tab bar
+//! on phones or a side rail on wide screens), the Games, Ranking and
 //! Profile sections, and the settings sheet.
 //!
-//! Shop has no backend yet: it previews what it will hold and says so.
 //! Ranking shows the server's weekly board when the ledger has one
 //! (`online::draw_board`), and its preview otherwise. Points come from
-//! `points::Ledger` and are labelled as kept on this device while they are.
+//! `points::Ledger`; the profile and the ranking say when they are kept on
+//! this device only.
 
-use crate::art::{self, ease_out, hash, hex, mix, tint, Frame};
+use crate::art::{self, ease_out, hash, hex, Frame};
 use crate::common::*;
 use crate::cards_art as deck;
-use crate::games::ArcadeGame;
+use crate::games::{self, ArcadeGame};
 use crate::i18n::{self, tr, Lang, S};
+use crate::kit;
 use crate::online;
 use crate::points::{self, Board, Ledger};
 use crate::sound::{self, Setting, Sfx};
-use crate::ui::{self, ink, Icon, Insets, Look, Scroll, Taps};
+use crate::theme::{self, ty};
+use crate::ui::{self, ink, Icon, Insets, Scroll, Taps};
 use crate::{harness, post};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
@@ -24,11 +26,10 @@ use std::f32::consts::TAU;
 pub enum Section {
     Games,
     Ranking,
-    Shop,
     Profile,
 }
 
-pub const SECTIONS: [Section; 4] = [Section::Games, Section::Ranking, Section::Shop, Section::Profile];
+pub const SECTIONS: [Section; 3] = [Section::Games, Section::Ranking, Section::Profile];
 
 impl Section {
     fn index(self) -> usize {
@@ -36,29 +37,15 @@ impl Section {
     }
 
     fn label(self) -> &'static str {
-        tr([S::Games, S::Ranking, S::Shop, S::Profile][self.index()])
+        tr([S::Games, S::Ranking, S::Profile][self.index()])
     }
 
     fn icon(self) -> Icon {
-        [Icon::Games, Icon::Ranking, Icon::Shop, Icon::Profile][self.index()]
+        [Icon::Games, Icon::Ranking, Icon::Profile][self.index()]
     }
 
     fn target(self) -> &'static str {
-        ["tab_games", "tab_ranking", "tab_shop", "tab_profile"][self.index()]
-    }
-
-    fn accent(self) -> Color {
-        [pal::CYAN, ink::GOLD, pal::MAGENTA, pal::GREEN][self.index()]
-    }
-
-    /// A section that is only a preview: the Shop, and the Ranking while
-    /// the device's own numbers are in use (no server, or none answering).
-    fn soon(self, local: bool) -> bool {
-        match self {
-            Section::Shop => true,
-            Section::Ranking => local,
-            _ => false,
-        }
+        ["tab_games", "tab_ranking", "tab_profile"][self.index()]
     }
 }
 
@@ -81,7 +68,7 @@ pub struct Shell {
     pub nav: Rect,
     pub top: Rect,
     pub content: Rect,
-    pub tabs: [Rect; 4],
+    pub tabs: [Rect; 3],
 }
 
 /// A side rail once the window is wide (tablets, laptops) or a phone lies
@@ -93,7 +80,7 @@ pub fn shell(w: f32, h: f32, inset: Insets) -> Shell {
         let top = Rect::new(nav.right(), 0.0, w - nav.w, inset.top + TOP_BAR);
         let content = Rect::new(nav.right(), top.bottom(), w - nav.w - inset.right, h - top.bottom() - inset.bottom);
         // Tabs from the top; on a short window they share the height.
-        let tab_h = ((h - inset.top - inset.bottom - 20.0) / 4.0).min(76.0);
+        let tab_h = ((h - inset.top - inset.bottom - 20.0) / 3.0).min(76.0);
         let tabs = std::array::from_fn(|i| Rect::new(inset.left + 6.0, inset.top + 10.0 + i as f32 * tab_h, RAIL - 12.0, tab_h - 6.0));
         Shell { rail, nav, top, content, tabs }
     } else {
@@ -101,7 +88,7 @@ pub fn shell(w: f32, h: f32, inset: Insets) -> Shell {
         let nav = Rect::new(0.0, h - TAB_BAR - inset.bottom, w, TAB_BAR + inset.bottom);
         let content = Rect::new(inset.left, top.bottom(), w - inset.left - inset.right, nav.y - top.bottom());
         let room = w - inset.left - inset.right;
-        let tab_w = room / 4.0;
+        let tab_w = room / 3.0;
         let tabs = std::array::from_fn(|i| Rect::new(inset.left + i as f32 * tab_w + 3.0, nav.y + 4.0, tab_w - 6.0, TAB_BAR - 8.0));
         Shell { rail, nav, top, content, tabs }
     }
@@ -141,7 +128,7 @@ pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
     let (p, room) = column(width);
     let cols = if room < 520.0 { 2 } else { 3 };
     let card_w = (room - GAP * (cols as f32 - 1.0)) / cols as f32;
-    let card_h = card_w * 0.56 + 74.0;
+    let card_h = card_w * 0.56 + 66.0;
     (0..count)
         .map(|i| {
             let (row, col) = (i / cols, i % cols);
@@ -157,24 +144,28 @@ pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
 fn featured(width: f32, height: f32) -> (Rect, bool) {
     let (p, w) = column(width);
     let side = w >= 600.0 || (height < 500.0 && w >= 420.0);
-    let h = if side { (w * 0.36).clamp(210.0, 290.0) } else { (w * 0.5).clamp(150.0, 230.0) + 112.0 };
-    let h = if height < 500.0 && side { h.min((height * 0.5).max(128.0)) } else { h };
+    let h = if height < 500.0 && side {
+        FEATURED_STRIP
+    } else if side {
+        clampf(w * 0.3, 180.0, 260.0)
+    } else {
+        clampf(w * 0.42, 130.0, 200.0) + 140.0
+    };
     (Rect::new(p, 16.0, w, h), side)
 }
 
-/// Whether the featured card is the short kind (no best line, smaller title).
-fn featured_short(f: Rect) -> bool {
-    f.h < 200.0
-}
+const FEATURED_STRIP: f32 = 120.0;
 
-/// Room between the featured card and the grid, for the "All games"
-/// heading; less on a short window.
 fn heading_gap(height: f32) -> f32 {
     if height < 500.0 {
-        48.0
+        44.0
     } else {
-        56.0
+        52.0
     }
+}
+
+fn is_new(added: u32, today: u32) -> bool {
+    added > 0 && (added..added + games::NEW_DAYS).contains(&today)
 }
 
 // ---------------------------------------------------------------------------
@@ -211,7 +202,7 @@ pub fn reduced_motion() -> bool {
     REDUCED.with(|r| r.get())
 }
 
-fn set_reduced_motion(on: bool) {
+pub(crate) fn set_reduced_motion(on: bool) {
     REDUCED.with(|r| r.set(on));
     store_set(MOTION_KEY, if on { 2 } else { 1 });
 }
@@ -251,7 +242,7 @@ pub struct Lobby {
     /// Seconds since the section changed, and the one before.
     switch_age: f32,
     from: Section,
-    scroll: [Scroll; 4],
+    scroll: [Scroll; 3],
     /// The settings sheet: seconds since it opened, or since it started to
     /// close (negative), `None` when shut.
     sheet: Option<f32>,
@@ -271,13 +262,13 @@ pub struct Lobby {
 impl Lobby {
     pub fn new(games: usize) -> Self {
         // A different game each day; the first one in test runs.
-        let day = (macroquad::miniquad::date::now() / 86_400.0) as usize;
+        let day = (crate::device::local_now() / 86_400.0) as usize;
         let featured = if harness::testing() { 0 } else { day % games.max(1) };
         Self {
             section: Section::Games,
             switch_age: 10.0,
             from: Section::Games,
-            scroll: [Scroll::default(); 4],
+            scroll: [Scroll::default(); 3],
             sheet: None,
             sheet_scroll: Scroll::default(),
             toast: None,
@@ -287,6 +278,11 @@ impl Lobby {
             hover: None,
             featured,
         }
+    }
+
+    /// Shows `s` for a moment over the lobby.
+    pub fn toast(&mut self, s: S) {
+        self.toast = Some((s, 0.0));
     }
 
     pub fn sheet_open(&self) -> bool {
@@ -337,12 +333,11 @@ impl Lobby {
     pub fn frame(&mut self, cx: &Ctx, taps: &mut Taps) -> Option<usize> {
         let (w, h) = (cx.w, cx.h);
         let reduced = reduced_motion();
-        let motion = if reduced { 0.0 } else { 1.0 };
         self.switch_age += cx.dt;
         if let Some((_, age)) = &mut self.toast {
             *age += cx.dt;
         }
-        if self.toast.is_some_and(|(_, a)| a > 2.4) {
+        if self.toast.is_some_and(|(_, a)| a > crate::kit::TOAST) {
             self.toast = None;
         }
         let changes = crate::device::nickname_changes();
@@ -358,7 +353,7 @@ impl Lobby {
         }
 
         let shell = shell(w, h, cx.inset);
-        ui::backdrop(w, h, cx.clock, motion);
+        ui::backdrop(w, h);
 
         // Content of the current section, scrolled and clipped.
         let area = shell.content;
@@ -382,16 +377,12 @@ impl Lobby {
                 self.ranking(cx, area, origin);
                 None
             }
-            Section::Shop => {
-                self.shop(cx, area, origin);
-                None
-            }
             Section::Profile => {
                 self.profile(cx, &content, area, origin);
                 None
             }
         };
-        ui::veil(area, (1.0 - (self.switch_age / if reduced { 0.15 } else { 0.28 })).max(0.0) * 0.85, ink::NIGHT);
+        ui::veil(area, (1.0 - (self.switch_age / if reduced { 0.15 } else { 0.28 })).max(0.0) * 0.85, theme::BG);
         clip(None);
         self.scroll[index].draw_bar(area);
 
@@ -422,14 +413,13 @@ impl Lobby {
         match self.section {
             Section::Games => {
                 let (f, _) = featured(area.w, area.h);
-                let cards = grid(cx.games.len() + 1, area.w, f.bottom() + heading_gap(area.h));
-                cards.last().map_or(0.0, |c| c.bottom()) + 24.0
+                let cards = grid(cx.games.len().saturating_sub(1), area.w, f.bottom() + heading_gap(area.h));
+                cards.last().map_or(f.bottom(), |c| c.bottom()) + 24.0
             }
             Section::Ranking => match cx.ledger.board() {
                 Board::Ready { rows, .. } => online::board_height(area.w, rows.len()),
                 _ => ranking_layout(area.w).height,
             },
-            Section::Shop => shop_layout(area.w).height,
             Section::Profile => profile_height(area.w, cx.games.len(), profile_note_height(cx.ledger)),
         }
     }
@@ -437,9 +427,9 @@ impl Lobby {
     // --- Top bar and navigation -------------------------------------------
 
     fn top_bar(&mut self, cx: &Ctx, taps: &Taps, shell: &Shell) {
+        let p = theme::CHROME;
         let bar = shell.top;
-        art::vgrad(bar.x, bar.y, bar.w, bar.h, alpha(ink::NIGHT, 0.96), alpha(ink::NIGHT, 0.82));
-        art::rect(bar.x, bar.bottom() - 1.0, bar.w, 1.0, alpha(pal::PURPLE, 0.35));
+        art::rect(bar.x, bar.bottom() - 1.0, bar.w, 1.0, p.line);
         let y = cx.inset.top + TOP_BAR / 2.0;
         let left = bar.x + if shell.rail { 16.0 } else { cx.inset.left + 12.0 };
         let right = bar.right() - cx.inset.right - 10.0;
@@ -447,38 +437,35 @@ impl Lobby {
         // Settings, then the points pill, from the right.
         let gear = Rect::new(right - 44.0, y - 22.0, 44.0, 44.0);
         harness::target("settings", gear, cx.ui.scale);
-        if ui::icon_button(taps, gear, Icon::Gear, pal::CYAN, cx.clock) || (taps.enabled && self.sheet.is_none() && is_key_pressed(KeyCode::Comma)) {
+        kit::icon_button(gear, Icon::Gear, taps.held(gear));
+        if taps.tapped(gear) || (taps.enabled && self.sheet.is_none() && is_key_pressed(KeyCode::Comma)) {
             self.open_settings();
         }
         let total = Amount(cx.ledger.total());
-        // Points that only live here say so, right where they are shown.
-        let caption = if cx.ledger.is_local() { tr(S::OnDevice) } else { tr(S::OnlineCaption) };
-        let pill_w = label(format_args!("{total}"), |s| text_width(s, 20.0).max(text_width(caption, ui::size::CAPTION)) + 50.0);
-        let pill = Rect::new(gear.x - 10.0 - pill_w, y - 22.0, pill_w, 44.0);
-        art::rrect(pill, 22.0, alpha(ink::GOLD, 0.45));
-        art::rrect_v(Rect::new(pill.x + 1.5, pill.y + 1.5, pill.w - 3.0, pill.h - 3.0), 20.5, hex(0x2a2140), ink::CARD_LOW);
-        ui::coin(vec2(pill.x + 21.0, y), 11.0);
-        label(format_args!("{total}"), |s| text(s, pill.x + 38.0, y + 2.0, 20.0, ink::GOLD));
-        text(caption, pill.x + 38.0, y + 16.0, ui::size::CAPTION, ink::SOFT);
+        let pill_w = label(format_args!("{total}"), |s| text_width(s, 18.0)) + 46.0;
+        let hit = Rect::new(gear.x - 8.0 - pill_w, y - 22.0, pill_w, 44.0);
+        let pill = Rect::new(hit.x, y - 18.0, hit.w, 36.0);
+        kit::surface(pill, 18.0, if taps.held(hit) { p.s2 } else { p.s1 }, p.line);
+        art::sparkle(vec2(pill.x + 19.0, y), 7.0, 0.0, p.gold);
+        label(format_args!("{total}"), |s| text(s, pill.x + 32.0, y + 6.5, 18.0, p.gold));
         if cx.ledger.busy() {
-            // A request on its way: a dot that pulses on the coin.
             let k = 0.5 + 0.5 * (cx.clock * 6.0).sin();
-            art::disc(vec2(pill.x + 30.0, y - 9.0), 3.5, alpha(pal::CYAN, 0.4 + 0.6 * k));
+            art::disc(vec2(pill.x + 27.0, y - 9.0), 3.0, alpha(p.accent, 0.4 + 0.6 * k));
         }
-        harness::target("points", pill, cx.ui.scale);
-        let pill_tapped = taps.tapped(pill);
+        harness::target("points", hit, cx.ui.scale);
+        let pill_tapped = taps.tapped(hit);
 
-        // Badge and name: a shortcut to the profile.
         let tier = points::tier(total.0.unwrap_or(0));
-        let who = Rect::new(left, y - 22.0, (pill.x - 10.0 - left).max(44.0), 44.0);
+        let who = Rect::new(left, y - 22.0, (hit.x - 10.0 - left).max(44.0), 44.0);
         harness::target("me", who, cx.ui.scale);
         let held = taps.held(who);
-        ui::badge(vec2(left + 20.0, y + if held { 1.0 } else { 0.0 }), 18.0, tier.index, cx.clock);
+        let t = if reduced_motion() { 0.0 } else { cx.clock };
+        ui::buddy(vec2(left + 20.0, y + if held { 1.0 } else { 0.0 }), 18.0, &self.nickname, t);
         let room = who.w - 50.0;
         if room > 30.0 {
-            let name = ui::ellipsize(self.display_name(), 19.0, room);
-            text(&name, left + 48.0, y - 1.0, 19.0, pal::WHITE);
-            text(i18n::tier_name(tier.index), left + 48.0, y + 16.0, 13.0, ui::tier_color(tier.index));
+            let name = ui::ellipsize(self.display_name(), 17.0, room);
+            text(&name, left + 48.0, y - 2.0, 17.0, p.text_hi);
+            text(i18n::tier_name(tier.index), left + 48.0, y + 15.0, ui::size::LABEL, p.text_mid);
         }
         if taps.tapped(who) || pill_tapped {
             self.go_to(Section::Profile);
@@ -486,50 +473,40 @@ impl Lobby {
     }
 
     fn nav(&mut self, cx: &Ctx, taps: &Taps, shell: &Shell) {
+        let p = theme::CHROME;
         let nav = shell.nav;
+        art::rect(nav.x, nav.y, nav.w, nav.h, p.bg);
         if shell.rail {
-            art::hgrad(nav.x, nav.y, nav.w, nav.h, alpha(ink::NIGHT, 0.96), alpha(ink::NIGHT, 0.88));
-            art::rect(nav.right() - 1.0, nav.y, 1.0, nav.h, alpha(pal::PURPLE, 0.35));
+            art::rect(nav.right() - 1.0, nav.y, 1.0, nav.h, p.line);
         } else {
-            art::vgrad(nav.x, nav.y, nav.w, nav.h, alpha(ink::NIGHT, 0.9), alpha(ink::NIGHT, 0.98));
-            art::rect(nav.x, nav.y, nav.w, 1.0, alpha(pal::PURPLE, 0.35));
+            art::rect(nav.x, nav.y, nav.w, 1.0, p.line);
         }
+        let grow = if reduced_motion() { 1.0 } else { ease_out((self.switch_age / 0.25).min(1.0)) };
         for (i, section) in SECTIONS.into_iter().enumerate() {
             let r = shell.tabs[i];
             harness::target(section.target(), r, cx.ui.scale);
             let on = section == self.section;
             let held = taps.held(r);
-            let hot = taps.over(r);
-            let accent = section.accent();
-            // `is_local`, not `board()`: asking for the board fetches it.
-            let soon = section.soon(cx.ledger.is_local());
-            // Room above the icon for the SOON tag.
-            let icon_y = if soon { (r.y + r.h * 0.4).max(r.y + 27.0) } else { r.y + r.h * 0.4 };
-            let icon_c = vec2(r.center().x, icon_y + if held { 2.0 } else { 0.0 });
-            if on {
-                let k = ease_out((self.switch_age / 0.25).min(1.0));
-                art::glow(icon_c, 34.0, alpha(accent, 0.25 * k));
-                art::rrect(Rect::new(icon_c.x - 26.0 * k, icon_c.y - 15.0, 52.0 * k, 30.0), 15.0, alpha(accent, 0.18));
-            }
             if held {
-                art::rrect(r, 12.0, alpha(pal::WHITE, 0.08));
-            } else if hot && !on {
-                art::rrect(r, 12.0, alpha(pal::WHITE, 0.04));
+                art::rrect(r, 12.0, p.s1);
             }
-            // Ranking and Shop wait for online accounts: a step dimmer, with
-            // a SOON tag, so the player knows before the tap.
-            let idle = if soon { mix(ink::SOFT, ink::NIGHT, 0.1) } else { ink::SOFT };
-            let color = if on { tint(accent, 0.3) } else if hot { pal::WHITE } else { idle };
-            ui::draw_icon(section.icon(), icon_c, 22.0, color, cx.clock);
-            let name = section.label();
-            ui::center_fit(name, r.center().x, r.bottom() - 7.0, ui::size::LABEL, r.w - 4.0, color);
-            if soon {
-                let tag = tr(S::Soon);
-                let cw = text_width(tag, ui::size::CAPTION) + ui::size::CAPTION * 0.9;
-                // A tag above the icon, inside the tab.
-                let x = (r.center().x - cw / 2.0 + 8.0).clamp(r.x + 2.0, r.right() - cw - 2.0);
-                ui::chip(x, r.y + 1.0, tag, mix(ink::SOFT, accent, 0.45), ui::size::CAPTION);
+            if on && shell.rail {
+                let bar_h = r.h * 0.5 * grow;
+                art::rrect(Rect::new(nav.right() - 3.0, r.center().y - bar_h / 2.0, 3.0, bar_h), 1.5, p.accent);
+            } else if on {
+                let bar_w = r.w * 0.5 * grow;
+                art::rrect(Rect::new(r.center().x - bar_w / 2.0, nav.y, bar_w, 3.0), 1.5, p.accent);
             }
+            let color = if on {
+                p.accent
+            } else if taps.over(r) && !cx.touch {
+                p.text_mid
+            } else {
+                p.text_low
+            };
+            let icon_c = vec2(r.center().x, r.y + r.h * 0.4 + if held { 1.0 } else { 0.0 });
+            ui::draw_icon(section.icon(), icon_c, 22.0, color, 0.0);
+            ui::center_fit(section.label(), r.center().x, r.bottom() - 7.0, ui::size::LABEL, r.w - 4.0, color);
             if taps.tapped(r) {
                 self.go_to(section);
             }
@@ -538,21 +515,14 @@ impl Lobby {
 
     fn draw_toast(&self, cx: &Ctx, shell: &Shell) {
         let Some((s, age)) = self.toast else { return };
-        let k = ease_out((age / 0.25).min(1.0)) * ((2.4 - age) / 0.3).clamp(0.0, 1.0);
-        let msg = tr(s);
-        let size = 16.0;
-        let w = (text_width(msg, size) + 36.0).min(shell.content.w - 24.0);
-        let y = if shell.rail { cx.h - cx.inset.bottom - 70.0 } else { shell.nav.y - 62.0 } + (1.0 - k) * 16.0;
-        let r = Rect::new(shell.content.center().x - w / 2.0, y, w, 46.0);
-        art::rrect(r, 23.0, alpha(pal::MAGENTA, 0.7 * k));
-        art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 21.5, alpha(ink::CARD, 0.96 * k));
-        let size = ui::fit(msg, size, w - 24.0);
-        text_center(msg, r.center().x, r.y + 29.0, size, alpha(pal::WHITE, k));
+        let y = if shell.rail { cx.h - cx.inset.bottom - 24.0 } else { shell.nav.y - 16.0 };
+        crate::kit::toast(shell.content.center().x, y, shell.content.w - 24.0, tr(s), age);
     }
 
     // --- Games -------------------------------------------------------------
 
     fn games(&mut self, cx: &Ctx, taps: &Taps, area: Rect, o: Vec2) -> Option<usize> {
+        let p = theme::CHROME;
         let reduced = reduced_motion();
         let mut chosen = None;
         let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
@@ -561,65 +531,67 @@ impl Lobby {
         let visible = |r: Rect| r.y >= area.y - 0.5 && r.bottom() <= area.bottom() + 0.5;
         let shown = |r: Rect| r.intersect(area).filter(|v| v.h >= ui::MIN_TARGET);
         let preview_t = |i: usize| if reduced { 2.0 + i as f32 * 1.7 } else { cx.clock + i as f32 * 1.7 };
+        let today = (crate::device::local_now() / 86_400.0) as u32;
 
         // Featured.
         let (f, side) = featured(area.w, area.h);
-        let short = featured_short(f);
         let f = at(f);
         let fi = self.featured.min(cx.games.len() - 1);
         let game = &cx.games[fi];
-        let accent = game.accent();
-        let lit = 0.5 + 0.5 * (cx.clock * 2.0 * (1.0 - reduced as u8 as f32)).sin();
-        ui::card(f, 18.0, accent, 0.6 + 0.4 * lit);
+        let strip = side && f.h <= FEATURED_STRIP;
+        let pad = if strip { 8.0 } else { 12.0 };
         let screen = if side {
-            let sw = (f.h - 20.0) * 1.45;
-            Rect::new(f.x + 10.0, f.y + 10.0, sw.min(f.w * 0.6), f.h - 20.0)
+            let sh = f.h - pad * 2.0;
+            Rect::new(f.x + pad, f.y + pad, (sh * 1.45).min(f.w * 0.5), sh)
         } else {
-            Rect::new(f.x + 10.0, f.y + 10.0, f.w - 20.0, f.h - 122.0)
+            Rect::new(f.x + pad, f.y + pad, f.w - pad * 2.0, f.h - pad - 128.0)
         };
+        let (tx, room) = if side { (screen.right() + 16.0, f.right() - screen.right() - 32.0) } else { (f.x + 16.0, f.w - 32.0) };
+        let tall = side && !strip;
+        let keys = tall && !cx.touch;
+        let top = f.y + ((f.h - if keys { 150.0 } else { 124.0 }) / 2.0).max(pad);
+        let (title_y, title_size, line_y, line_size) = if strip {
+            (f.y + 30.0, ty::TITLE, f.y + 52.0, ty::LABEL)
+        } else if tall {
+            (top + 28.0, 28.0, top + 56.0, ty::BODY)
+        } else {
+            (screen.bottom() + 32.0, ty::TITLE, screen.bottom() + 54.0, ty::LABEL)
+        };
+        let play_h = if strip { 44.0 } else { 48.0 };
+        let play_w = room.min(if tall { 140.0 } else { 120.0 });
+        let play_x = if side { tx } else { f.right() - 16.0 - play_w };
+        let play_y = if tall { line_y + if keys { 46.0 } else { 20.0 } } else { f.bottom() - pad - play_h };
+        let play = Rect::new(play_x, play_y, play_w, play_h);
+        let held_play = taps.held(play);
+        kit::surface(f, 16.0, if taps.held(f) && !held_play { p.s2 } else { p.s1 }, p.line);
         draw_preview(game.as_ref(), cx.ui, screen, area, preview_t(fi));
-        ui::chip(screen.x + 10.0, screen.y + 10.0, tr(S::Featured), accent, 13.0);
-        let (tx, ty, room) = if side {
-            (screen.right() + 18.0, f.y + 22.0, f.right() - screen.right() - 36.0)
-        } else {
-            (f.x + 16.0, screen.bottom() + 6.0, f.w - 32.0)
-        };
-        let hint = i18n::game_hint(game.id(), cx.touch, if cx.touch { game.touch_hint() } else { game.controls_hint() });
-        let play_w = 120.0f32.min(room);
-        let title_room = if side { room } else { room - play_w - 12.0 };
-        let ts = ui::fit(game.title(), if short { 26.0 } else if side { 34.0 } else { 26.0 }, title_room);
-        let ty = if short { f.y + 14.0 } else { ty };
-        text_shadow(game.title(), tx, ty + ts, ts, tint(accent, 0.2));
-        let hs = ui::fit(hint[0], ui::size::BODY, title_room).min(ui::fit(hint[1], ui::size::BODY, title_room));
-        ui::text_fit(hint[0], tx, ty + ts + 22.0, hs, title_room, ink::SOFT);
-        // A very short card keeps one hint line.
-        if !short || f.h >= 150.0 {
-            ui::text_fit(hint[1], tx, ty + ts + 41.0, hs, title_room, alpha(ink::SOFT, 0.8));
+        let chip = tr(S::Featured);
+        let chip_r = kit::chip(screen.x + 8.0 + text_width(chip, ty::LABEL) + 24.0, screen.y + 22.0, chip, p.text_hi);
+        if is_new(game.added(), today) {
+            kit::tag(chip_r.right() + 6.0, chip_r.center().y - 10.5, tr(S::New));
+        }
+        if !cx.touch {
+            key_number(screen, fi + 1);
+        }
+        ui::text_fit(game.title(), tx, title_y, title_size, room, p.text_hi);
+        ui::text_fit(i18n::game_line(game.id()).map_or("", tr), tx, line_y, line_size, room, p.text_mid);
+        if keys {
+            let [keys, more] = i18n::game_hint(game.id(), game.controls_hint());
+            label(format_args!("{keys} · {more}"), |s| ui::text_fit(s, tx, line_y + 26.0, ty::LABEL, room, p.text_low));
         }
         let best = cx.best[fi].best();
-        let play = if short {
-            // Play at the bottom, the best beside it.
-            let play = Rect::new(tx, f.bottom() - 56.0, 140.0f32.min(room), 44.0);
-            label(format_args!("{} {best}", tr(S::Best)), |s| {
-                let room = f.right() - play.right() - 40.0;
-                if text_width(s, ui::size::BODY) < room {
-                    art::sparkle(vec2(play.right() + 22.0, play.center().y - 5.0), 6.0, cx.clock, ink::GOLD);
-                    text(s, play.right() + 32.0, play.center().y + 5.0, ui::size::BODY, ink::GOLD);
-                }
-            });
-            play
-        } else if side {
-            label(format_args!("{} {best}", tr(S::Best)), |s| text(s, tx + 20.0, ty + ts + 78.0, 17.0, ink::GOLD));
-            art::sparkle(vec2(tx + 7.0, ty + ts + 72.0), 7.0, cx.clock, ink::GOLD);
-            Rect::new(tx, f.bottom() - 70.0, play_w.max(160.0).min(room), 52.0)
-        } else {
-            Rect::new(f.right() - 16.0 - play_w, f.bottom() - 66.0, play_w, 50.0)
-        };
+        let (bx, best_room) = if side { (play.right() + 14.0, f.right() - play.right() - 30.0) } else { (tx, play.x - tx - 12.0) };
+        if best > 0 && best_room > 40.0 {
+            label(format_args!("{} {best}", tr(S::Record)), |s| ui::text_fit(s, bx, play.center().y + 5.0, ty::LABEL, best_room, p.text_mid));
+        }
+        kit::button(play, tr(S::Play), kit::Kind::Primary, true, if held_play { 1.0 } else { 0.0 }, 1.0);
         if visible(play) {
             harness::target("featured", play, cx.ui.scale);
         }
-        let tapped_screen = taps.tapped(screen);
-        if ui::button(taps, play, tr(S::Play), accent, Look::Primary) || tapped_screen {
+        if let Some(v) = shown(f) {
+            harness::target("featured_card", v, cx.ui.scale);
+        }
+        if taps.tapped(f) {
             chosen = Some(fi);
         }
 
@@ -627,17 +599,19 @@ impl Lobby {
         let gap = heading_gap(area.h);
         let head_y = f.bottom() + gap - 16.0;
         let (cx0, cw) = column(area.w);
-        text(tr(S::AllGames), o.x + cx0, head_y, 22.0, pal::WHITE);
-        let hint = tr(if cx.touch { S::HintTouch } else { S::HintKeys });
-        let hw = text_width(hint, ui::size::LABEL);
-        if hw < cw - text_width(tr(S::AllGames), 22.0) - 16.0 {
-            text(hint, o.x + cx0 + cw - hw, head_y, ui::size::LABEL, ink::SOFT);
+        text(tr(S::MoreGames), o.x + cx0, head_y, ty::LABEL, p.text_mid);
+        if !cx.touch {
+            let hint = tr(S::HintKeys);
+            let hw = text_width(hint, ui::size::LABEL);
+            if hw < cw - text_width(tr(S::MoreGames), ty::LABEL) - 16.0 {
+                text(hint, o.x + cx0 + cw - hw, head_y, ui::size::LABEL, p.text_low);
+            }
         }
 
-        // The grid: every game.
-        let cards = grid(cx.games.len(), area.w, f.bottom() - o.y + gap);
+        let listed: Vec<usize> = (0..cx.games.len()).filter(|&i| i != fi).collect();
+        let cards = grid(listed.len(), area.w, f.bottom() - o.y + gap);
         let mut hover = None;
-        for (i, rel) in cards.iter().enumerate() {
+        for (rel, &i) in cards.iter().zip(&listed) {
             let r = at(*rel);
             if r.bottom() < area.y || r.y > area.bottom() {
                 continue;
@@ -645,47 +619,32 @@ impl Lobby {
             let held = taps.held(r);
             let hot = taps.over(r) && !cx.touch;
             let game = &cx.games[i];
-            let accent = game.accent();
             if hot {
                 hover = Some(i);
             }
-            let lift = if held { -2.0 } else if hot { 3.0 } else { 0.0 };
-            let r2 = Rect::new(r.x, r.y - lift, r.w, r.h);
-            if hot {
-                art::glow(r2.center(), r2.w * 0.7, alpha(accent, 0.18));
-            }
-            // The featured game's card keeps a lit rim, like the hero above.
-            let rim = if hot || held { 1.0 } else if i == fi { 0.6 + 0.4 * lit } else { 0.0 };
-            if i == fi && !hot {
-                art::glow(r2.center(), r2.w * 0.62, alpha(accent, 0.1));
-            }
-            ui::card(r2, 14.0, accent, rim);
-            let screen = Rect::new(r2.x + 6.0, r2.y + 6.0, r2.w - 12.0, r2.w * 0.56 - 6.0);
+            kit::surface(r, 16.0, if held { p.s2 } else { p.s1 }, if hot { p.text_low } else { p.line });
+            let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.w * 0.56 - 6.0);
             draw_preview(game.as_ref(), cx.ui, screen, area, preview_t(i));
             if held {
-                art::rect(screen.x, screen.y, screen.w, screen.h, alpha(pal::INK, 0.25));
-            }
-            let plays = cx.ledger.plays(game.id());
-            let best = cx.best[i].best();
-            if i == fi {
-                // The featured game again, on purpose: ringed and tagged.
-                ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::Featured), accent, ui::size::CAPTION);
-            } else if plays == 0 && best == 0 {
-                ui::chip(screen.x + 8.0, screen.y + 8.0, tr(S::New), pal::YELLOW, ui::size::CAPTION);
+                art::rect(screen.x, screen.y, screen.w, screen.h, alpha(p.bg, 0.3));
             }
             if !cx.touch {
-                let key = vec2(screen.right() - 16.0, screen.y + 16.0);
-                art::disc(key, 12.0, alpha(pal::INK, 0.75));
-                art::ring(key, 12.0, 1.5, alpha(accent, 0.9));
-                label(format_args!("{}", i + 1), |s| text_center(s, key.x, key.y + 5.0, 14.0, pal::WHITE));
+                key_number(screen, i + 1);
             }
-            let title_size = ui::fit(game.title(), 19.0, r2.w - 24.0);
-            text(game.title(), r2.x + 12.0, screen.bottom() + 30.0, title_size, tint(accent, 0.25));
-            art::sparkle(vec2(r2.x + 18.0, screen.bottom() + 52.0), 6.0, cx.clock + i as f32, ink::GOLD);
-            label(format_args!("{} {best}", tr(S::Best)), |s| {
-                let size = ui::fit(s, 15.0, r2.w - 44.0);
-                text(s, r2.x + 30.0, screen.bottom() + 57.0, size, alpha(ink::GOLD, 0.9))
-            });
+            ui::text_fit(game.title(), r.x + 12.0, screen.bottom() + 26.0, ty::BODY, r.w - 24.0, p.text_hi);
+            let row = screen.bottom() + 34.0;
+            let best = cx.best[i].best();
+            let mut x = r.x + 12.0;
+            if best > 0 {
+                x += label(format_args!("{} {best}", tr(S::Record)), |s| {
+                    let size = ui::fit(s, ui::size::LABEL, r.w - 24.0);
+                    text(s, x, row + 15.0, size, p.text_mid);
+                    text_width(s, size) + 8.0
+                });
+            }
+            if is_new(game.added(), today) && x + 48.0 < r.right() {
+                kit::tag(x, row, tr(S::New));
+            }
             if let Some(v) = shown(r) {
                 harness::target(game.id(), v, cx.ui.scale);
             }
@@ -703,29 +662,29 @@ impl Lobby {
     // --- Ranking -----------------------------------------------------------
 
     fn ranking(&self, cx: &Ctx, area: Rect, o: Vec2) {
+        let p = theme::CHROME;
         let l = ranking_layout(area.w);
         let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
         let t = if reduced_motion() { 0.0 } else { cx.clock };
-        let gold = ink::GOLD;
 
         // Header.
         let head = at(l.head);
-        ui::card(head, 18.0, gold, 0.4);
-        ui::draw_icon(Icon::Ranking, vec2(head.x + 36.0, head.y + 38.0), 34.0, gold, t);
+        kit::surface(head, 16.0, p.s1, p.line);
+        ui::draw_icon(Icon::Ranking, vec2(head.x + 36.0, head.y + 38.0), 30.0, p.gold, 0.0);
         let room = head.w - 84.0;
-        ui::text_fit(tr(S::RankTitle), head.x + 68.0, head.y + 38.0, ui::size::HEAD, room, pal::WHITE);
-        ui::text_fit(tr(S::RankLine), head.x + 68.0, head.y + 62.0, 15.0, room, ink::SOFT);
+        ui::text_fit(tr(S::RankTitle), head.x + 68.0, head.y + 38.0, ty::TITLE, room, p.text_hi);
+        ui::text_fit(tr(S::RankLine), head.x + 68.0, head.y + 62.0, ty::LABEL, room, p.text_mid);
         let board = cx.ledger.board();
         let (chip, chip_color) = match board {
-            Board::Off => (tr(S::ComingSoon), gold),
-            Board::Offline => (tr(S::OfflineChip), ink::SOFT),
-            Board::Loading => (tr(S::Loading), pal::CYAN),
-            Board::Ready { .. } => (tr(S::Live), ink::TEAL),
+            Board::Off => (tr(S::ComingSoon), p.text_low),
+            Board::Offline => (tr(S::OfflineChip), p.text_low),
+            Board::Loading => (tr(S::Loading), p.text_mid),
+            Board::Ready { .. } => (tr(S::Live), p.accent),
         };
         let cw = ui::chip(head.x + 68.0, head.y + 76.0, chip, chip_color, ui::size::CAPTION);
-        let rw = text_width(tr(S::RankResets), 12.0);
+        let rw = text_width(tr(S::RankResets), ui::size::CAPTION);
         if cw + rw + 30.0 < room {
-            text(tr(S::RankResets), head.x + 80.0 + cw, head.y + 89.0, 12.0, ink::SOFT);
+            text(tr(S::RankResets), head.x + 80.0 + cw, head.y + 89.0, ui::size::CAPTION, p.text_low);
         }
         if let Board::Ready { rows, me } = board {
             let total = cx.ledger.total().unwrap_or(0);
@@ -735,7 +694,7 @@ impl Lobby {
 
         // Podium with unknown players, the week's top three.
         let pod = at(l.podium);
-        let colors = [hex(0xc0c8e0), gold, hex(0xd9884a)];
+        let colors = [hex(0xc0c8e0), p.gold, hex(0xd9884a)];
         let heights = [0.62, 0.85, 0.48];
         let col_w = pod.w / 3.0;
         for (i, (&color, &hk)) in colors.iter().zip(&heights).enumerate() {
@@ -743,197 +702,152 @@ impl Lobby {
             let w = col_w - 16.0;
             let ph = (pod.h - 70.0) * hk;
             let top = pod.bottom() - ph;
-            art::rrect_v(Rect::new(x, top, w, ph), 10.0, mix(ink::CARD, color, 0.35), ink::CARD_LOW);
-            art::rect(x + 10.0, top + 2.0, w - 20.0, 2.0, alpha(color, 0.8));
-            label(format_args!("{}", [2, 1, 3][i]), |s| text_center(s, x + w / 2.0, top + 38.0, 30.0, alpha(color, 0.9)));
-            let head_c = vec2(x + w / 2.0, top - 30.0 + (t * 1.8 + i as f32).sin() * 2.0);
-            art::glow(head_c, 34.0, alpha(color, 0.2));
-            art::disc(head_c, 22.0, mix(ink::CARD, color, 0.5));
+            kit::surface(Rect::new(x, top, w, ph), 10.0, p.s1, p.line);
+            art::rect(x + 10.0, top + 2.0, w - 20.0, 2.0, color);
+            label(format_args!("{}", [2, 1, 3][i]), |s| text_center(s, x + w / 2.0, top + 38.0, 28.0, color));
+            let head_c = vec2(x + w / 2.0, top - 30.0);
+            art::disc(head_c, 22.0, p.s2);
             art::ring(head_c, 22.0, 2.0, color);
-            text_center("?", head_c.x, head_c.y + 8.0, 24.0, pal::WHITE);
+            text_center("?", head_c.x, head_c.y + 8.0, 24.0, p.text_mid);
             if i == 1 {
-                Frame::at(head_c + vec2(0.0, -30.0)).star(0.0, 0.0, 9.0, 4.0, 5, -TAU / 4.0, gold);
+                Frame::at(head_c + vec2(0.0, -30.0)).star(0.0, 0.0, 9.0, 4.0, 5, -TAU / 4.0, p.gold);
             }
         }
         // Empty places, still (nothing is loading), then the player's own row.
         for (n, row) in l.rows.iter().enumerate() {
             let r = at(*row);
-            let a = 0.4;
-            art::rrect(r, 12.0, alpha(ink::CARD, 0.85 * a));
-            label(format_args!("{}", n + 4), |s| text_center(s, r.x + 22.0, r.y + r.h / 2.0 + 6.0, 17.0, alpha(ink::SOFT, 0.6)));
-            art::disc(vec2(r.x + 58.0, r.center().y), 14.0, alpha(ink::LINE, a + 0.2));
-            art::rrect(Rect::new(r.x + 82.0, r.center().y - 6.0, (r.w * 0.35) * (0.6 + 0.4 * hash(n as u32 + 9)), 12.0), 6.0, alpha(ink::LINE, a + 0.2));
-            art::rrect(Rect::new(r.right() - 76.0, r.center().y - 6.0, 60.0, 12.0), 6.0, alpha(ink::LINE, a + 0.2));
+            art::rrect(r, 12.0, alpha(p.s1, 0.6));
+            label(format_args!("{}", n + 4), |s| text_center(s, r.x + 22.0, r.y + r.h / 2.0 + 6.0, 17.0, p.text_off));
+            art::disc(vec2(r.x + 58.0, r.center().y), 14.0, p.s2);
+            art::rrect(Rect::new(r.x + 82.0, r.center().y - 6.0, (r.w * 0.35) * (0.6 + 0.4 * hash(n as u32 + 9)), 12.0), 6.0, p.s2);
+            art::rrect(Rect::new(r.right() - 76.0, r.center().y - 6.0, 60.0, 12.0), 6.0, p.s2);
         }
         let me = at(l.me);
-        ui::card(me, 14.0, pal::CYAN, 0.9);
+        kit::surface(me, 14.0, p.accent_soft, p.accent);
         // No rank yet.
-        text_center("–", me.x + 22.0, me.center().y + 6.0, 20.0, ink::SOFT);
-        let tier = points::tier(cx.ledger.total().unwrap_or(0));
-        ui::badge(vec2(me.x + 58.0, me.center().y), 16.0, tier.index, t);
+        text_center("–", me.x + 22.0, me.center().y + 6.0, 20.0, p.text_mid);
+        ui::buddy(vec2(me.x + 58.0, me.center().y), 16.0, &self.nickname, t);
         let week = Amount(cx.ledger.this_week());
         let (pw, _) = label(format_args!("{week} {}", tr(S::Pts)), |s| {
             let w = text_width(s, 19.0);
-            text(s, me.right() - 16.0 - w, me.center().y + 2.0, 19.0, ink::GOLD);
+            text(s, me.right() - 16.0 - w, me.center().y + 2.0, 19.0, p.gold);
             (w, 0)
         });
         let small = if cx.ledger.is_local() { tr(S::OnDevice) } else { "" };
         let sw = text_width(small, ui::size::CAPTION);
-        text(small, me.right() - 16.0 - sw, me.center().y + 19.0, ui::size::CAPTION, ink::SOFT);
+        text(small, me.right() - 16.0 - sw, me.center().y + 19.0, ui::size::CAPTION, p.text_mid);
         let room = me.w - 100.0 - pw.max(sw) - 20.0;
         // "Name (You)": the name gives way, the "(You)" stays.
         let you = tr(S::You);
         let you_w = text_width(you, 17.0) + text_width(" ()", 17.0);
         let name = ui::ellipsize(self.display_name(), 17.0, (room - you_w).max(30.0));
-        text(&name, me.x + 82.0, me.center().y - 1.0, 17.0, pal::WHITE);
+        text(&name, me.x + 82.0, me.center().y - 1.0, 17.0, p.text_hi);
         let nx = me.x + 82.0 + text_width(&name, 17.0) + text_width(" ", 17.0);
-        text("(", nx, me.center().y - 1.0, 17.0, pal::WHITE);
+        text("(", nx, me.center().y - 1.0, 17.0, p.text_hi);
         let yx = nx + text_width("(", 17.0);
-        text(you, yx, me.center().y - 1.0, 17.0, pal::WHITE);
-        text(")", yx + text_width(you, 17.0), me.center().y - 1.0, 17.0, pal::WHITE);
-        text(tr(S::ThisWeek), me.x + 82.0, me.center().y + 17.0, 12.0, ink::SOFT);
+        text(you, yx, me.center().y - 1.0, 17.0, p.text_hi);
+        text(")", yx + text_width(you, 17.0), me.center().y - 1.0, 17.0, p.text_hi);
+        text(tr(S::ThisWeek), me.x + 82.0, me.center().y + 17.0, ui::size::CAPTION, p.text_mid);
 
         // Why the board is empty, and how to get on it: right under the
         // header (`ranking_layout`).
         if board == Board::Offline {
-            note(at(l.note), &[tr(S::RankOffline), tr(S::RankOfflineLocal)], gold);
+            note(at(l.note), &[tr(S::RankOffline), tr(S::RankOfflineLocal)]);
         } else if cx.ledger.is_local() {
-            note(at(l.note), &[tr(S::RankOpens), tr(S::RankEmpty), tr(S::LocalPoints), tr(S::LocalReset)], gold);
+            note(at(l.note), &[tr(S::RankOpens), tr(S::RankEmpty), tr(S::LocalPoints), tr(S::LocalReset)]);
         } else {
-            note(at(l.note), &[tr(S::RankEmpty)], gold);
-        }
-    }
-
-    // --- Shop ------------------------------------------------------------
-
-    fn shop(&self, cx: &Ctx, area: Rect, o: Vec2) {
-        let l = shop_layout(area.w);
-        let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
-        let t = if reduced_motion() { 0.0 } else { cx.clock };
-        let accent = pal::MAGENTA;
-
-        let head = at(l.head);
-        ui::card(head, 18.0, accent, 0.4);
-        ui::draw_icon(Icon::Shop, vec2(head.x + 36.0, head.y + 38.0), 32.0, accent, t);
-        let room = head.w - 84.0;
-        ui::text_fit(tr(S::ShopTitle), head.x + 68.0, head.y + 38.0, ui::size::HEAD, room, pal::WHITE);
-        ui::text_fit(tr(S::ShopLine), head.x + 68.0, head.y + 62.0, 15.0, room, ink::SOFT);
-        let cw = ui::chip(head.x + 68.0, head.y + 76.0, tr(S::ComingSoon), accent, 12.0);
-        // Balance.
-        let total = Amount(cx.ledger.total());
-        label(format_args!("{} {total} {}", tr(S::YouHave), tr(S::Pts)), |s| {
-            let x = head.x + 80.0 + cw;
-            if x + 18.0 + text_width(s, 13.0) < head.right() - 10.0 {
-                ui::coin(vec2(x + 7.0, head.y + 84.0), 7.0);
-                text(s, x + 18.0, head.y + 89.0, 13.0, ink::GOLD);
-            }
-        });
-
-        for (k, (heading, rect)) in [(S::Skins, l.heads[0]), (S::Badges, l.heads[1]), (S::Titles, l.heads[2])].into_iter().enumerate() {
-            let r = at(rect);
-            text(tr(heading), r.x, r.y + 20.0, 19.0, [pal::ORANGE, pal::CYAN, pal::YELLOW][k]);
-        }
-        for (i, tile) in l.tiles.iter().enumerate() {
-            let r = at(*tile);
-            let item = &SHOP[i];
-            ui::card(r, 14.0, item.color, 0.15);
-            let stage = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 62.0);
-            art::rrect_v(stage, 10.0, mix(ink::CARD, item.color, 0.15), ink::CARD_LOW);
-            draw_item(item.kind, stage, item.color, t + i as f32);
-            ui::draw_icon(Icon::Lock, vec2(stage.right() - 14.0, stage.y + 14.0), 14.0, alpha(pal::WHITE, 0.7), t);
-            let name = tr(item.name);
-            ui::text_fit(name, r.x + 10.0, stage.bottom() + 22.0, 15.0, r.w - 20.0, pal::WHITE);
-            ui::coin(vec2(r.x + 18.0, stage.bottom() + 41.0), 7.0);
-            label(format_args!("{}", item.price), |s| text(s, r.x + 30.0, stage.bottom() + 46.0, 15.0, ink::GOLD));
-        }
-        if cx.ledger.is_local() {
-            note(at(l.note), &[tr(S::LocalPoints), tr(S::LocalReset)], accent);
+            note(at(l.note), &[tr(S::RankEmpty)]);
         }
     }
 
     // --- Profile -----------------------------------------------------------
 
     fn profile(&mut self, cx: &Ctx, taps: &Taps, area: Rect, o: Vec2) {
-        let (p, w) = column(area.w);
-        let x = o.x + p;
+        let p = theme::CHROME;
+        let (pad, w) = column(area.w);
+        let x = o.x + pad;
         let t = if reduced_motion() { 0.0 } else { cx.clock };
         let total = cx.ledger.total().unwrap_or(0);
         let tier = points::tier(total);
-        let color = ui::tier_color(tier.index);
 
-        // Header: badge, name and edit, rank and progress.
         let head = Rect::new(x, o.y + 16.0, w, 168.0);
-        ui::card(head, 18.0, color, 0.5);
-        ui::badge(vec2(head.x + 52.0, head.y + 60.0), 36.0, tier.index, t);
+        kit::surface(head, 16.0, p.s1, p.line);
+        ui::buddy(vec2(head.x + 52.0, head.y + 60.0), 34.0, &self.nickname, t);
         let edit = Rect::new(head.right() - 14.0 - 96.0, head.y + 16.0, 96.0, 44.0);
         let room = edit.x - head.x - 112.0;
-        let name = ui::ellipsize(self.display_name(), 26.0, room);
-        text(&name, head.x + 102.0, head.y + 48.0, 26.0, pal::WHITE);
-        text(i18n::tier_name(tier.index), head.x + 102.0, head.y + 74.0, 17.0, color);
+        let name = ui::ellipsize(self.display_name(), 24.0, room);
+        text(&name, head.x + 102.0, head.y + 48.0, 24.0, p.text_hi);
+        text(i18n::tier_name(tier.index), head.x + 102.0, head.y + 72.0, 15.0, p.text_mid);
         if edit.bottom() <= area.bottom() && edit.y >= area.y {
             harness::target("nickname", edit, cx.ui.scale);
         }
         let held = taps.held(edit);
-        if ui::button(taps, edit, tr(S::Edit), pal::CYAN, Look::Ghost) {
+        kit::button(edit, tr(S::Edit), kit::Kind::Secondary, true, if held { 1.0 } else { 0.0 }, 1.0);
+        ui::draw_icon(Icon::Pencil, vec2(edit.x + 18.0, edit.center().y + if held { 2.0 } else { 0.0 }), 12.0, p.text_mid, t);
+        if taps.tapped(edit) {
             sound::play(Sfx::Select);
             crate::device::edit_nickname();
         }
-        ui::draw_icon(Icon::Pencil, vec2(edit.x + 16.0, edit.center().y + if held { 2.0 } else { 0.0 }), 12.0, pal::CYAN, t);
-        let bar = Rect::new(head.x + 20.0, head.bottom() - 34.0, head.w - 40.0, 10.0);
+        let bar = Rect::new(head.x + 20.0, head.bottom() - 34.0, head.w - 40.0, 8.0);
         let progress = tier.progress(total);
         let (caption, value) = match tier.next {
             Some(next) => (tr(S::NextRank), Some((total, next))),
             None => (tr(S::TopRank), None),
         };
-        text(caption, bar.x, bar.y - 10.0, 13.0, ink::SOFT);
+        text(caption, bar.x, bar.y - 10.0, ui::size::LABEL, p.text_low);
         if let Some((have, need)) = value {
             label(format_args!("{have} / {need}"), |s| {
-                text(s, bar.right() - text_width(s, 13.0), bar.y - 10.0, 13.0, ink::SOFT)
+                text(s, bar.right() - text_width(s, ui::size::LABEL), bar.y - 10.0, ui::size::LABEL, p.text_mid)
             });
         }
-        art::rrect(bar, 5.0, ink::LINE);
+        art::rrect(bar, 4.0, p.s3);
         if progress > 0.0 {
-            art::rrect(Rect::new(bar.x, bar.y, (bar.w * progress).max(10.0), bar.h), 5.0, color);
+            art::rrect(Rect::new(bar.x, bar.y, (bar.w * progress).max(8.0), bar.h), 4.0, p.accent);
         }
 
         // Stats.
         let stats = [
-            (tr(S::Points), Amount(cx.ledger.total()), ink::GOLD),
-            (tr(S::ThisWeek), Amount(cx.ledger.this_week()), pal::CYAN),
-            (tr(S::Runs), Amount(cx.ledger.runs()), pal::MAGENTA),
+            (tr(S::Points), Amount(cx.ledger.total())),
+            (tr(S::ThisWeek), Amount(cx.ledger.this_week())),
+            (tr(S::Runs), Amount(cx.ledger.runs())),
         ];
         let sw = (w - GAP * 2.0) / 3.0;
-        for (i, (name, value, c)) in stats.into_iter().enumerate() {
+        for (i, (name, value)) in stats.into_iter().enumerate() {
             let r = Rect::new(x + i as f32 * (sw + GAP), head.bottom() + 12.0, sw, 78.0);
-            ui::card(r, 14.0, c, 0.1);
-            label(format_args!("{value}"), |s| ui::center_fit(s, r.center().x, r.y + 38.0, 26.0, sw - 16.0, c));
-            ui::center_fit(name, r.center().x, r.y + 62.0, 13.0, sw - 12.0, ink::SOFT);
+            kit::surface(r, 14.0, p.s1, p.line);
+            label(format_args!("{value}"), |s| ui::center_fit(s, r.center().x, r.y + 38.0, 24.0, sw - 16.0, p.text_hi));
+            ui::center_fit(name, r.center().x, r.y + 62.0, ui::size::LABEL, sw - 12.0, p.text_low);
         }
         let note_r = Rect::new(x, head.bottom() + 102.0, w, profile_note_height(cx.ledger));
         if cx.ledger.is_local() {
-            note(note_r, &[tr(S::LocalPoints), tr(S::LocalReset)], color);
+            note(note_r, &[tr(S::LocalPoints), tr(S::LocalReset)]);
         } else {
-            online::account_card(taps, note_r, area, cx.ui.scale, color);
+            online::account_card(taps, note_r, area, cx.ui.scale, p.accent);
         }
 
         // Best per game.
         let mut y = note_r.bottom() + 36.0;
-        text(tr(S::BestScores), x, y, 20.0, pal::WHITE);
+        text(tr(S::BestScores), x, y, ty::HEAD, p.text_hi);
         y += 12.0;
         for (i, game) in cx.games.iter().enumerate() {
             let r = Rect::new(x, y, w, 56.0);
-            art::rrect(r, 12.0, alpha(ink::CARD, 0.9));
-            art::rrect(Rect::new(r.x, r.y, 5.0, r.h), 2.5, game.accent());
+            kit::surface(r, 14.0, p.s1, p.line);
             let best = cx.best[i].best();
             let plays = cx.ledger.plays(game.id());
-            let bw = label(format_args!("{best}"), |s| {
-                let bw = text_width(s, 21.0);
-                text(s, r.right() - 16.0 - bw, r.y + 36.0, 21.0, ink::GOLD);
-                bw
-            });
-            let room = r.w - bw - 50.0;
-            ui::text_fit(game.title(), r.x + 18.0, r.y + 26.0, 17.0, room, tint(game.accent(), 0.3));
-            label(format_args!("{plays} {}", tr(S::Plays)), |s| text(s, r.x + 18.0, r.y + 45.0, 12.0, ink::SOFT));
+            if best == 0 && plays == 0 {
+                let not = tr(S::NotPlayed);
+                let nw = text_width(not, ui::size::LABEL);
+                text(not, r.right() - 16.0 - nw, r.center().y + 5.0, ui::size::LABEL, p.text_low);
+                ui::text_fit(game.title(), r.x + 16.0, r.center().y + 6.0, ty::BODY, r.w - nw - 48.0, p.text_hi);
+            } else {
+                let bw = label(format_args!("{best}"), |s| {
+                    let bw = text_width(s, 20.0);
+                    text(s, r.right() - 16.0 - bw, r.y + 36.0, 20.0, p.text_hi);
+                    bw
+                });
+                ui::text_fit(game.title(), r.x + 16.0, r.y + 26.0, ty::BODY, r.w - bw - 48.0, p.text_hi);
+                label(format_args!("{plays} {}", tr(S::Plays)), |s| text(s, r.x + 16.0, r.y + 45.0, ui::size::LABEL, p.text_low));
+            }
             y += 64.0;
         }
     }
@@ -1086,7 +1000,7 @@ impl Lobby {
         // These are presentation settings only, used by every card draw.
         for (icon, name, names, targets, on, enabled) in [
             (Icon::Cards, S::CardStyle, [S::CardsClassic, S::CardsNeon], ["cards_classic", "cards_neon"], cards.neon, true),
-            (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltRed], ["felt_green", "felt_red"], cards.red_felt, !cards.neon),
+            (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltBlue], ["felt_green", "felt_red"], cards.red_felt, !cards.neon),
         ] {
             let r = Rect::new(left, y, right - left, row_h - 6.0);
             let c = if enabled { pal::CYAN } else { pal::DIM };
@@ -1172,7 +1086,7 @@ impl Lobby {
 fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32, Rect) {
     let (top_room, bottom_room) = (inset.top + 8.0, inset.bottom + 8.0);
     let room = h - top_room - bottom_room;
-    let row_h: f32 = ((room - 86.0) / SETTINGS_ROWS).clamp(50.0, 60.0);
+    let row_h: f32 = clampf((room - 86.0) / SETTINGS_ROWS, 50.0, 60.0);
     let sheet_h: f32 = (70.0 + SETTINGS_ROWS * row_h + 16.0).min(room);
     let (panel, from_below) = if rail {
         let pw = 460.0f32.min(w - 32.0 - inset.left - inset.right);
@@ -1212,64 +1126,6 @@ pub fn ranking_layout(width: f32) -> RankingLayout {
     RankingLayout { head, podium, rows, me, note, height: me.bottom() + 24.0 }
 }
 
-pub struct ShopLayout {
-    pub head: Rect,
-    pub heads: [Rect; 3],
-    pub tiles: Vec<Rect>,
-    pub note: Rect,
-    pub height: f32,
-}
-
-#[derive(Clone, Copy)]
-enum ItemKind {
-    Glider,
-    Tank,
-    Orbit,
-    Crown,
-    Plate,
-}
-
-struct Item {
-    kind: ItemKind,
-    name: S,
-    price: u32,
-    color: Color,
-}
-
-const SHOP: [Item; 7] = [
-    Item { kind: ItemKind::Glider, name: S::ItemEmber, price: 300, color: pal::ORANGE },
-    Item { kind: ItemKind::Glider, name: S::ItemFrost, price: 300, color: pal::CYAN },
-    Item { kind: ItemKind::Tank, name: S::ItemJade, price: 450, color: pal::GREEN },
-    Item { kind: ItemKind::Orbit, name: S::ItemOrbit, price: 600, color: pal::PURPLE },
-    Item { kind: ItemKind::Crown, name: S::ItemCrown, price: 1200, color: ink::GOLD },
-    Item { kind: ItemKind::Plate, name: S::ItemOwl, price: 200, color: pal::MAGENTA },
-    Item { kind: ItemKind::Plate, name: S::ItemChef, price: 250, color: pal::YELLOW },
-];
-
-/// Items per shop group, in `SHOP` order.
-const GROUPS: [usize; 3] = [3, 2, 2];
-
-pub fn shop_layout(width: f32) -> ShopLayout {
-    let (x, w) = column(width);
-    let head = Rect::new(x, 16.0, w, 104.0);
-    let cols = if w >= 560.0 { 4 } else { 3 };
-    let tile_w = (w - GAP * (cols as f32 - 1.0)) / cols as f32;
-    let tile_h = tile_w * 0.62 + 62.0;
-    let mut y = head.bottom() + 20.0;
-    let mut heads = [Rect::new(0.0, 0.0, 0.0, 0.0); 3];
-    let mut tiles = Vec::new();
-    for (g, &n) in GROUPS.iter().enumerate() {
-        heads[g] = Rect::new(x, y, w, 28.0);
-        y += 34.0;
-        for i in 0..n {
-            tiles.push(Rect::new(x + (i % cols) as f32 * (tile_w + GAP), y + (i / cols) as f32 * (tile_h + GAP), tile_w, tile_h));
-        }
-        y += n.div_ceil(cols) as f32 * (tile_h + GAP) + 8.0;
-    }
-    let note = Rect::new(x, y + 4.0, w, 62.0);
-    ShopLayout { head, heads, tiles, note, height: note.bottom() + 24.0 }
-}
-
 fn profile_height(width: f32, games: usize, note: f32) -> f32 {
     let _ = width;
     16.0 + 168.0 + 102.0 + note + 48.0 + games as f32 * 64.0 + 24.0
@@ -1292,7 +1148,7 @@ fn profile_note_height(ledger: &dyn Ledger) -> f32 {
 /// A game's live preview in `screen`, clipped to it and to `area`.
 pub fn draw_preview(game: &dyn ArcadeGame, ui: &View, screen: Rect, area: Rect, t: f32) {
     let Some(visible) = screen.intersect(area) else { return };
-    art::rrect(Rect::new(screen.x - 2.0, screen.y - 2.0, screen.w + 4.0, screen.h + 4.0), 9.0, pal::INK);
+    art::rect(screen.x, screen.y, screen.w, screen.h, theme::BG);
     let units = game.preview_height();
     let view = View {
         scale: ui.scale * screen.h / units,
@@ -1302,83 +1158,24 @@ pub fn draw_preview(game: &dyn ArcadeGame, ui: &View, screen: Rect, area: Rect, 
     view.apply();
     game.preview(t, units * screen.w / screen.h);
     ui.apply();
-    art::WORLD.quad_grad(
-        (screen.x, screen.y),
-        (screen.x + screen.w * 0.5, screen.y),
-        (screen.x + screen.w * 0.28, screen.bottom()),
-        (screen.x, screen.bottom()),
-        [alpha(pal::WHITE, 0.08), alpha(pal::WHITE, 0.02), alpha(pal::WHITE, 0.0), alpha(pal::WHITE, 0.04)],
-    );
-    art::vgrad(screen.x, screen.bottom() - 24.0, screen.w, 24.0, alpha(pal::INK, 0.0), alpha(pal::INK, 0.5));
     clip(Some(area));
 }
 
-/// A small card of explanatory lines.
-fn note(r: Rect, lines: &[&str], accent: Color) {
-    art::rrect(r, 14.0, alpha(accent, 0.3));
-    art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 12.5, alpha(ink::CARD_LOW, 0.95));
-    art::disc(vec2(r.x + 22.0, r.y + 24.0), 10.0, alpha(accent, 0.85));
-    text_center("i", r.x + 22.0, r.y + 29.0, 15.0, pal::INK);
-    for (i, line) in lines.iter().enumerate() {
-        ui::text_fit(line, r.x + 42.0, r.y + 29.0 + i as f32 * 20.0, 14.0, r.w - 56.0, if i == 0 { pal::WHITE } else { ink::SOFT });
-    }
+fn key_number(screen: Rect, n: usize) {
+    let p = theme::CHROME;
+    let key = vec2(screen.right() - 15.0, screen.y + 15.0);
+    art::disc(key, 11.0, alpha(p.bg, 0.8));
+    label(format_args!("{n}"), |s| text_center(s, key.x, key.y + 4.5, 13.0, p.text_mid));
 }
 
-/// A shop item's picture.
-fn draw_item(kind: ItemKind, stage: Rect, color: Color, t: f32) {
-    let c = stage.center();
-    let s = stage.h.min(stage.w) * 0.36;
-    art::glow(c, s * 2.0, alpha(color, 0.22));
-    match kind {
-        ItemKind::Glider => {
-            let bob = (t * 2.2).sin() * 2.0;
-            let f = Frame::new(c + vec2(0.0, bob), 0.0, s);
-            f.tri((0.0, -1.0), (0.9, 0.7), (-0.9, 0.7), pal::INK);
-            f.tri((0.0, -0.86), (0.75, 0.6), (-0.75, 0.6), color);
-            f.tri((0.0, -0.5), (0.3, 0.45), (-0.3, 0.45), tint(color, 0.5));
-            f.ellipse(0.0, -0.1, 0.14, 0.24, hex(0x1a1440));
-            f.glow(0.0, 0.85, 0.35, alpha(tint(color, 0.4), 0.8));
-        }
-        ItemKind::Tank => {
-            let f = Frame::new(c + vec2(0.0, s * 0.15), 0.0, s);
-            f.rrect(-0.95, -0.55, 1.9, 1.1, 0.2, pal::INK);
-            f.rrect(-0.85, -0.45, 1.7, 0.9, 0.15, color);
-            for i in 0..5 {
-                let x = -0.75 + i as f32 * 0.375 + ((t * 0.8).fract() * 0.375);
-                if x < 0.85 {
-                    f.rect(x, -0.45, 0.06, 0.9, shade(color, 0.6));
-                }
-            }
-            f.disc(0.0, 0.0, 0.42, tint(color, 0.3));
-            f.rect(-0.08, -1.15, 0.16, 0.8, tint(color, 0.3));
-        }
-        ItemKind::Orbit => {
-            let f = Frame::new(c, 0.0, s);
-            f.ring(0.0, 0.0, 0.9, 0.08, alpha(color, 0.8));
-            f.disc(0.0, 0.0, 0.45, color);
-            f.disc(-0.12, -0.12, 0.15, tint(color, 0.6));
-            let a = t * 1.6;
-            f.disc(a.cos() * 0.9, a.sin() * 0.9, 0.16, pal::WHITE);
-        }
-        ItemKind::Crown => {
-            let f = Frame::new(c + vec2(0.0, s * 0.1), 0.0, s);
-            f.poly(&[(-0.9, 0.5), (-0.9, -0.4), (-0.45, 0.05), (0.0, -0.7), (0.45, 0.05), (0.9, -0.4), (0.9, 0.5)], color);
-            f.rect(-0.9, 0.35, 1.8, 0.25, shade(color, 0.7));
-            for x in [-0.5f32, 0.0, 0.5] {
-                f.disc(x, 0.47, 0.08, pal::MAGENTA);
-            }
-            art::sparkle(c + vec2(s * 0.6, -s * 0.6), s * 0.25, t * 2.0, pal::WHITE);
-        }
-        ItemKind::Plate => {
-            let r = Rect::new(stage.x + 12.0, c.y - 14.0, stage.w - 24.0, 28.0);
-            art::rrect(r, 14.0, color);
-            art::rrect(Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0), 12.0, mix(pal::INK, color, 0.3));
-            for i in 0..3 {
-                let x = r.x + 16.0 + i as f32 * 10.0;
-                art::disc(vec2(x, c.y), 3.0, alpha(color, 0.5 + 0.5 * ((t * 3.0 + i as f32).sin() * 0.5 + 0.5)));
-            }
-            art::rect(r.x + 50.0, c.y - 3.0, (r.w - 66.0).max(4.0), 6.0, alpha(color, 0.6));
-        }
+/// A small card of explanatory lines.
+fn note(r: Rect, lines: &[&str]) {
+    let p = theme::CHROME;
+    kit::surface(r, 14.0, p.s1, p.line);
+    art::disc(vec2(r.x + 22.0, r.y + 24.0), 10.0, p.s3);
+    text_center("i", r.x + 22.0, r.y + 29.0, 15.0, p.text_mid);
+    for (i, line) in lines.iter().enumerate() {
+        ui::text_fit(line, r.x + 42.0, r.y + 29.0 + i as f32 * 20.0, 14.0, r.w - 56.0, if i == 0 { p.text_hi } else { p.text_mid });
     }
 }
 
@@ -1462,8 +1259,7 @@ mod tests {
             let (x, w) = column(width);
             let (f, _) = featured(width, 700.0);
             let rank = ranking_layout(width);
-            let shop = shop_layout(width);
-            for r in [f, rank.head, rank.note, shop.head] {
+            for r in [f, rank.head, rank.note] {
                 assert!((r.x - x).abs() < 0.01 && (r.w - w).abs() < 0.01, "{width}: {r:?}");
             }
             assert!(w <= CONTENT_MAX);
@@ -1477,11 +1273,24 @@ mod tests {
             let content = shell(w, h, Insets::default()).content;
             let (f, _) = featured(content.w, content.h);
             let first = grid(6, content.w, f.bottom() + heading_gap(content.h))[0];
-            assert!(f.h <= content.h * 0.55, "{sw}x{sh}: featured {} of {}", f.h, content.h);
+            assert!(f.h <= content.h * 0.55 && f.h <= 120.0, "{sw}x{sh}: featured {} of {}", f.h, content.h);
             // At least the top of the preview; a very short window (a phone
             // under the browser's bar) shows the card's edge.
             let peek = if content.h >= 300.0 { 64.0 } else { 24.0 };
             assert!(first.y + peek < content.h, "{sw}x{sh}: the first card starts at {} of {}", first.y, content.h);
+        }
+    }
+
+    #[test]
+    fn a_game_is_new_for_fourteen_days_from_the_day_it_joined() {
+        let joined = games::day(2026, 11, 28);
+        assert!(is_new(joined, joined) && is_new(joined, games::day(2026, 12, 11)));
+        assert!(!is_new(joined, joined - 1), "not before it joined");
+        assert!(!is_new(joined, games::day(2026, 12, 12)));
+        assert!(!is_new(0, games::day(2026, 12, 7)), "a game with no day is not new");
+        for game in games::all().iter().filter(|g| g.added() > 0) {
+            let joined = game.added();
+            assert!(is_new(joined, joined) && !is_new(joined, joined + games::NEW_DAYS), "{}", game.id());
         }
     }
 
@@ -1513,18 +1322,10 @@ mod tests {
     }
 
     #[test]
-    fn shop_and_ranking_fit_the_width() {
+    fn the_ranking_fits_the_width() {
         for (sw, sh) in SHAPES {
             let (w, h) = view_size(sw, sh);
             let width = shell(w, h, Insets::default()).content.w;
-            let shop = shop_layout(width);
-            assert_eq!(shop.tiles.len(), SHOP.len());
-            for (i, t) in shop.tiles.iter().enumerate() {
-                assert!(t.x >= 0.0 && t.right() <= width + 0.01, "{sw}x{sh}: tile {i}");
-                for u in shop.tiles.iter().skip(i + 1) {
-                    assert!(t.intersect(*u).is_none(), "{sw}x{sh}: tiles overlap");
-                }
-            }
             let rank = ranking_layout(width);
             for r in [rank.head, rank.podium, rank.me, rank.note] {
                 assert!(r.x >= 0.0 && r.right() <= width + 0.01, "{sw}x{sh}");

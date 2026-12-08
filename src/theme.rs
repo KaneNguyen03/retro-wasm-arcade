@@ -51,6 +51,12 @@ pub struct Palette {
 pub const BG: Color = hex(0x121628);
 /// 1 dp decorative hairlines.
 pub const LINE: Color = hex(0x343b5a);
+/// The one accent: act here, selected, your turn.
+pub const ACCENT: Color = hex(0x4ec5d4);
+/// Pot and stack amounts, 1st place.
+pub const GOLD: Color = hex(0xeeb24d);
+/// The 1 dp outer edge of the table's bumper.
+pub const BUMPER_EDGE: Color = hex(0x0c0e1a);
 
 const CLASSIC_GREEN: Palette = Palette {
     bg: BG,
@@ -62,13 +68,13 @@ const CLASSIC_GREEN: Palette = Palette {
     text_mid: hex(0xa9afc8),
     text_low: hex(0x8189a6),
     text_off: hex(0x727a96),
-    accent: hex(0x4ec5d4),
+    accent: ACCENT,
     accent_ink: hex(0x06242a),
     accent_press: hex(0x3aaaba),
     accent_lip: hex(0x2a8796),
     accent_soft: hex(0x21364b),
     accent_deep: hex(0x1f7e8c),
-    gold: hex(0xeeb24d),
+    gold: GOLD,
     gold_ink: hex(0x2a1d05),
     gold_soft: hex(0x3c3739),
     pos: hex(0x6cd39c),
@@ -121,8 +127,27 @@ pub fn pal(neon: bool, blue: bool) -> &'static Palette {
     }
 }
 
+/// The surfaces, text and accent of the hub and every screen round the
+/// tables: the same in both card looks.
+pub const CHROME: &Palette = &CLASSIC_GREEN;
+
+/// The soft light behind the hub's header.
+pub const HEADER_GLOW: Color = hex(0x172033);
+
 /// Robot body hues: ECHO, VOLT, BIT, NOVA, ZIP.
 pub const SEAT_HUES: [Color; 5] = [hex(0xefa05e), hex(0xa98bf2), hex(0x86cf7f), hex(0xee8db6), hex(0x6fb6f0)];
+
+/// A person's buddy hue, picked by their name (`ui::buddy_hue`).
+pub const BUDDY_HUES: [Color; 8] = [
+    SEAT_HUES[0],
+    SEAT_HUES[1],
+    SEAT_HUES[2],
+    SEAT_HUES[3],
+    SEAT_HUES[4],
+    hex(0xd9b36a),
+    hex(0x8fc9c0),
+    hex(0xc79b8b),
+];
 
 /// Type sizes, in dp.
 pub mod ty {
@@ -145,4 +170,25 @@ pub mod motion {
     pub const SHEET_IN: f32 = 0.32;
     pub const SHEET_OUT: f32 = 0.20;
     pub const SWEEP: f32 = 0.38;
+}
+
+/// The colours of the emoji drawn in code (`src/emoji.rs`), the same in both looks.
+pub mod emoji {
+    use super::{hex, Color, CLASSIC_GREEN, SEAT_HUES};
+    /// Every head: a pale butter, apart from the gold kept for amounts.
+    pub const HEAD: Color = hex(0xf4d58a);
+    /// Contours and features.
+    pub const INK: Color = CLASSIC_GREEN.black;
+    /// Hearts and the pouting head.
+    pub const RED: Color = CLASSIC_GREEN.neg;
+    /// Tears and a streamer.
+    pub const BLUE: Color = SEAT_HUES[4];
+    /// Tongues, cheeks and a streamer.
+    pub const PINK: Color = SEAT_HUES[3];
+    /// Eye whites and teeth.
+    pub const WHITE: Color = CLASSIC_GREEN.text_hi;
+    /// Fire and a streamer.
+    pub const FLAME: Color = CLASSIC_GREEN.amber;
+    /// Reaction and sticker phrase bubbles: the Classic card face.
+    pub const CREAM: Color = CLASSIC_GREEN.face;
 }

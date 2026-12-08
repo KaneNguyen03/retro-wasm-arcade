@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { env, evictDurableObject } from "cloudflare:test";
-import { Player, inside, settle, advance, skew, coins, stubOf } from "./tables-helpers";
-import { CALL, CHECK, FOLD, PokerHand, PokerView } from "../src/tables/rules";
-import { standIn } from "../src/tables/table";
+import { Player, settle, advance, skew, coins, stubOf } from "./tables-helpers";
+import { CALL, CHECK, FOLD, PokerHand } from "../src/tables/rules";
 import { utcDayOf } from "../src/time";
 import { billed, meterOf, tableWritesSentBy } from "./connection-helpers";
+import { patch, seeds, snapshot } from "./seams";
 
 async function room(size = 2) {
   const a = await Player.make({ aged: true });
@@ -13,7 +13,7 @@ async function room(size = 2) {
   expect(r.status).toBe(200);
   expect(r.data.link).toContain("&g=poker");
   expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
-  await inside(a.table, (t) => { t.makeSeed = () => 42n; });
+  await seeds(a.table, () => 42n);
   a.send({ t: "start" });
   await settle(80);
   return [a, b];
@@ -47,10 +47,10 @@ describe("Poker uses the shared card table", () => {
     const own = a.state.hand.mine;
     const other = b.state.hand.mine;
     expect(own).not.toBe(other);
-    const before = await inside(a.table, (t) => JSON.stringify(t.state!.hand!.moves));
+    const before = await snapshot(a.table, (v) => JSON.stringify(v.state!.hand!.moves));
     a.send({ t: "act", move: 1.5, ply: a.state.hand.ply });
     await settle();
-    expect(await inside(a.table, (t) => JSON.stringify(t.state!.hand!.moves))).toBe(before);
+    expect(await snapshot(a.table, (v) => JSON.stringify(v.state!.hand!.moves))).toBe(before);
     expect(a.inbox.some((m) => m.t === "refused" && m.reason === "bad_input")).toBe(true);
     a.close(); await settle();
     await evictDurableObject(stubOf(b.table));
@@ -91,7 +91,7 @@ describe("Poker uses the shared card table", () => {
     expect(late.state.hand.mine).toBe(0);
     const end = await play([a, b]);
     expect(end.phase).toBe("results");
-    const writes = await inside(a.table, (t) => t.writes);
+    const writes = await snapshot(a.table, (v) => v.written);
     console.log(`Poker six-seat sample: ${writes} state/alarm writes including joins`);
     expect(writes).toBeLessThan(120);
     const poker = await Player.make(); const tl = await Player.make();
@@ -112,7 +112,7 @@ describe("Poker uses the shared card table", () => {
     expect(wrong.data.error).toBe("wrong_game");
     expect((await tl.join("/v1/tables/quick", { room: "standard", game: "casino" })).status).toBe(400);
     expect((await tl.join("/v1/tables/rooms", { room: "standard", game: "poker", seats: 7 })).status).toBe(400);
-    await inside(host.table, (t) => { t.makeSeed = () => 42n; });
+    await seeds(host.table, () => 42n);
     host.send({ t: "start" });
     await settle(80);
     const s = await host.latest();
@@ -132,11 +132,11 @@ describe("Poker uses the shared card table", () => {
       expect(v.hand.turnLeft).toBeGreaterThan(14_000);
       expect(v.hand.turnLeft).toBeLessThanOrEqual(15_000);
     }
-    const since = await inside(a.table, (t) => t.state!.hand!.turnSince);
+    const since = await snapshot(a.table, (v) => v.state!.hand!.turnSince);
     await advance(a.table, 13_000);
-    expect(await inside(a.table, (t) => t.state!.hand!.moves)).toEqual([]);
+    expect(await snapshot(a.table, (v) => v.state!.hand!.moves)).toEqual([]);
     await advance(a.table, 2_001);
-    const after = await inside(a.table, (t) => ({ moves: t.state!.hand!.moves, last: t.state!.hand!.last, timeouts: t.state!.seats[mover].timeouts, now: t.now() }));
+    const after = await snapshot(a.table, (v) => ({ moves: v.state!.hand!.moves, last: v.state!.hand!.last, timeouts: v.state!.seats[mover].timeouts, now: v.now }));
     expect(after.moves.length).toBe(1);
     expect(after.moves[0][0]).toBe(mover);
     expect(after.last).toMatchObject({ seat: mover, bot: true });
@@ -148,7 +148,7 @@ describe("Poker uses the shared card table", () => {
   it("a human timeout checks or folds rather than betting their practice chips", async () => {
     const [a, b] = await room();
     await advance(a.table, 16_000);
-    const moves = await inside(a.table, (t) => t.state!.hand!.moves);
+    const moves = await snapshot(a.table, (v) => v.state!.hand!.moves);
     expect(moves[0][1]).toBe(-1);
     expect(a.state.phase).toBe("results");
     a.close(); b.close();
@@ -179,13 +179,13 @@ describe("Poker write cost (security review H1)", () => {
       const b = await Player.make();
       const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
       expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
-      await inside(a.table, (t) => {
-        t.makeSeed = () => 42n;
-        for (const x of t.state!.seats) x.chips = stacks;
+      await patch(a.table, (st) => {
+        for (const x of st.seats) x.chips = stacks;
       });
+      await seeds(a.table, () => 42n);
       const counted = async () =>
         ((await env.DB.prepare("SELECT hands FROM table_hands WHERE account_id = ?").bind(a.id).first<{ hands: number }>())?.hands ?? 0);
-      const day = await inside(a.table, (t) => utcDayOf(t.now()));
+      const day = await snapshot(a.table, (v) => utcDayOf(v.now));
       const before = await counted();
       const sent = await tableWritesSentBy(a.table);
       const start = await meterOf(a.table);
@@ -208,7 +208,7 @@ describe("Poker write cost (security review H1)", () => {
         moves++;
       }
       expect((await a.latest()).phase).toBe("results");
-      const writes = await inside(a.table, (t) => t.state!.hand!.writes!);
+      const writes = await snapshot(a.table, (v) => v.state!.hand!.writes!);
       const charged = (await counted()) - before;
       console.log(`min-raise war, stacks ${stacks}: ${moves} moves, ${writes} writes, counted as ${charged} hands`);
       // A bet and three raises a round: at most 4 rounds x 5 x 2 seats moves.
@@ -233,16 +233,16 @@ describe("Poker write cost (security review H1)", () => {
     const sent = await tableWritesSentBy(a.table);
     const start = await meterOf(a.table);
     // As if the players had moved a great deal (any game: the metering is the table's).
-    await inside(a.table, (t) => {
-      t.state!.hand!.writes = 200;
+    await patch(a.table, (st) => {
+      st.hand!.writes = 200;
     });
     a.send({ t: "act", move: FOLD, ply: a.state.hand.turn === a.state.you ? a.state.hand.ply : -1 });
     b.send({ t: "act", move: FOLD, ply: b.state.hand.turn === b.state.you ? b.state.hand.ply : -1 });
     await settle(80);
     expect((await a.latest()).phase).toBe("results");
     const after = await counts();
-    const keys = await inside(a.table, (t) => t.state!.hand!.keys!);
-    const writes = await inside(a.table, (t) => t.state!.hand!.writes!);
+    const keys = await snapshot(a.table, (v) => v.state!.hand!.keys!);
+    const writes = await snapshot(a.table, (v) => v.state!.hand!.writes!);
     expect(keys).toEqual([]); // charged once
     // ceil(writes / 80) hands in all: 1 at the deal (before `before`), the rest now.
     const extra = Math.ceil(writes / 80) - 1;
@@ -254,15 +254,5 @@ describe("Poker write cost (security review H1)", () => {
     expect(Object.keys(after).some((k) => k.startsWith("ip:") && after[k] - (before[k] ?? 0) === extra)).toBe(true);
     a.close();
     b.close();
-  });
-
-  it("a stand-in checks, calls only when it cannot cost chips, else folds", () => {
-    const v = (o: Partial<PokerView>): PokerView => ({ seat: 0, mine: 0, board: 0, turn: 0, button: 0, street: 0, pot: 0, toCall: 0, minRaise: 0, maxRaise: 0, canRaise: false, over: false, stacks: [100, 100], bets: [0, 0], contributed: [0, 0], folded: [false, false], shown: [0, 0], settlement: null, nextButton: 0, ...o });
-    expect(standIn(v({ toCall: 0 }), 0)).toBe(CHECK);
-    expect(standIn(v({ toCall: 10, stacks: [90, 100], contributed: [10, 20] }), 0)).toBe(FOLD);
-    // The big blind went all in for 8 against a small blind of 10: calling costs nothing.
-    expect(standIn(v({ toCall: 10, stacks: [90, 0], contributed: [10, 8] }), 0)).toBe(CALL);
-    // All in for more than this seat has in: calling would cost chips.
-    expect(standIn(v({ toCall: 10, stacks: [90, 0], contributed: [10, 15] }), 0)).toBe(FOLD);
   });
 });

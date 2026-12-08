@@ -18,14 +18,15 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
+import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
 import { eligibility, hold, NoStake, refund, settle } from "./escrow";
-import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES } from "./chat";
+import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../time";
 import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
 import { TimedOut, timedDb, within } from "./deadline";
 
 const CHAIN_MOVES = 6;
+const REQUEST = TABLE_LIMITS.messagesPerRequest;
 /** No alarm sooner than this from now: an alarm is never set in the past. */
 const MIN_ALARM_MS = 500;
 const ALARM_LATE_MS = 5_000;
@@ -35,7 +36,8 @@ const FALLBACK_MS = 5_000;
 const RUN_FALLBACK_MS = CHAIN_MOVES * CLOCK.bot + FALLBACK_MS;
 const IO_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_TIMEOUT_MS = 30_000;
-import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, rulesGeneration, View } from "./rules";
+import { coreGeneration } from "../core";
+import { Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
 
@@ -153,6 +155,10 @@ export interface TableState {
   touched: number;
   /** Humans last reported to the lobby (public tables). */
   reported: string;
+  /** When the lobby last heard from this table (absent: `createdAt`). */
+  reportedAt?: number;
+  /** Lobby reports failed in a row, and when (table clock) a refresh may be tried again; absent after a report goes through. */
+  lobbyRetry?: { fails: number; at: number };
   /** Poker: the seat of the button for the next hand. */
   button?: number;
   chatOff?: boolean;
@@ -167,6 +173,8 @@ export interface TableState {
   tally?: { key: string; name: string; units: number }[];
   /** Storage writes this table made and has not yet added to table_writes, by UTC day (utcDayOf). */
   unbilled?: Record<string, number>;
+  /** Durable Object requests this table caused and has not yet added to table_writes, in incoming socket messages (TABLE_LIMITS.messagesPerRequest to a request); the messages its open sockets still carry are not in it. */
+  requestUnits?: number;
   /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
   release?: string[];
   /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), to add with the next bill. */
@@ -231,6 +239,8 @@ export interface AdmitRequest {
   game?: GameId;
   /** Poker, when creating a private room: seats at the table, 2 to 6. */
   size?: number;
+  /** Calls the Worker made to the lobby for this admit (counted as the table's requests). */
+  lobby?: number;
 }
 
 function emptySeat(): Seat {
@@ -260,20 +270,6 @@ function json(body: unknown, status = 200): Response {
 /** A per-move seed for bots, from the hand's secret seed. */
 function botSeed(seed: string, ply: number): bigint {
   return BigInt.asUintN(64, BigInt(seed) ^ BigInt.asUintN(64, BigInt(ply + 1) * 0x9e3779b97f4a7c15n));
-}
-
-/**
- * What a Poker player who did not act in time does: check when they can;
- * call when it cannot cost them chips (every other live seat is all in for no
- * more than this seat has in: the excess comes back); otherwise fold. A
- * stand-in never puts a person's chips at risk.
- */
-export function standIn(v: PokerView, seat: number): number {
-  if (v.toCall === 0) return CHECK;
-  const others = v.folded.map((f, i) => (!f && i !== seat ? i : -1)).filter((i) => i >= 0);
-  const allIn = others.every((i) => v.stacks[i] === 0);
-  const most = Math.max(0, ...others.map((i) => v.contributed[i]));
-  return allIn && v.contributed[seat] >= most ? CALL : FOLD;
 }
 
 function gameOf(s: TableState): GameId {
@@ -332,6 +328,8 @@ interface SocketMeta {
   /** Tiến lên: this connection turned auto-finish off. Kept with the socket,
    *  never in storage: a setting must cost no write (security review H1). */
   noAuto?: boolean;
+  over?: number;
+  units?: number;
 }
 
 export class CardTable extends DurableObject<Env> {
@@ -343,13 +341,14 @@ export class CardTable extends DurableObject<Env> {
   /** Auto-finish for the position `autoKey` (a gameKey): the play, or null. Memory only. */
   private autoKey = "";
   private autoPlay: number | null = null;
+  private passKey = "";
+  private passNow = false;
   private recovered = false;
   /** Tests move the table's clock with this (milliseconds). */
   clockSkew = 0;
   /** Where deal seeds come from; tests replace it (memory only) to choose deals. */
   makeSeed: () => bigint = randomSeed;
-  /** Messages and refusals per socket in the current 10-second window (memory only). */
-  private traffic = new Map<WebSocket, { window: number; n: number; refused: number }>();
+  private traffic = new Map<string, { window: number; n: number; refused: number; moves: number; left: boolean; over: number }>();
   /** What storage holds now, and the alarm set, so unchanged state costs no write. */
   private lastSaved = "";
   private lastAlarm: number | null | undefined = undefined;
@@ -372,7 +371,13 @@ export class CardTable extends DurableObject<Env> {
       try {
         await this.replayable();
         await this.recover();
-        return await fn();
+        const result = await fn();
+        if (this.requestsDue()) {
+          await this.billSoftly(false);
+          if (this.stopped() && this.occupied()) await this.commit();
+          else if (this.state) await this.save();
+        }
+        return result;
       } catch (e) {
         if (!(e instanceof TimedOut)) throw e;
         await this.restoreAfterTimeout(e);
@@ -391,8 +396,10 @@ export class CardTable extends DurableObject<Env> {
     console.error("table event timed out", e.message);
     const kept = this.state;
     this.state = (await this.ctx.storage.get<TableState>("state")) ?? null;
+    if (this.state) this.savedKey = this.listing().key;
     if (this.state && kept) {
       this.state.unbilled = kept.unbilled;
+      this.state.requestUnits = kept.requestUnits;
       this.state.release = kept.release;
       this.state.charges = kept.charges;
       this.state.near = kept.near;
@@ -400,6 +407,7 @@ export class CardTable extends DurableObject<Env> {
       this.state.dealTries = kept.dealTries;
       this.state.closeAt = kept.closeAt;
       this.state.closeTries = kept.closeTries;
+      this.state.lobbyRetry = kept.lobbyRetry;
     }
     this.dropGame();
     this.recovered = false;
@@ -419,6 +427,7 @@ export class CardTable extends DurableObject<Env> {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get<TableState>("state")) ?? null;
+      if (this.state) this.savedKey = this.listing().key;
       const saved = this.state?.alarmAt;
       if (saved !== undefined) this.wake = { saved, stored: await ctx.storage.getAlarm() };
     });
@@ -432,12 +441,13 @@ export class CardTable extends DurableObject<Env> {
   private async save(): Promise<void> {
     // The hand's write counter rides along with real saves but never causes
     // one: it is left out of the comparison (code re-check C).
-    const text = JSON.stringify(this.state, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v));
+    const text = JSON.stringify(this.state, (k, v) => (k === "writes" || k === "unbilled" || k === "requestUnits" || k === "alarmAt" ? undefined : v));
     if (text === this.lastSaved) return;
     this.countWrite();
     await this.ctx.storage.put("state", this.state);
     this.writes += 1;
     this.lastSaved = text;
+    this.savedKey = this.listing().key;
   }
 
   private countWrite(n = 1): void {
@@ -449,14 +459,38 @@ export class CardTable extends DurableObject<Env> {
     s.unbilled = { ...s.unbilled, [day]: (s.unbilled?.[day] ?? 0) + n };
   }
 
+  private unitsWithoutState = 0;
+
+  private spend(units: number): void {
+    if (this.state) this.state.requestUnits = (this.state.requestUnits ?? 0) + units;
+    else this.unitsWithoutState += units;
+  }
+
+  private carrying(): { ws: WebSocket; meta: SocketMeta }[] {
+    return this.ctx
+      .getWebSockets()
+      .filter((ws) => ws.readyState !== WebSocket.CLOSED)
+      .map((ws) => ({ ws, meta: ws.deserializeAttachment() as SocketMeta }))
+      .filter((x) => (x.meta?.units ?? 0) > 0);
+  }
+
+  private requestsDue(): boolean {
+    const units = (this.state?.requestUnits ?? 0) + this.unitsWithoutState + this.carrying().reduce((n, x) => n + x.meta.units!, 0);
+    return units >= TABLE_LIMITS.requestsBilledEvery * REQUEST;
+  }
+
   private billing(extra = 0): { statements: D1PreparedStatement[]; today: { day: number; writes: number; rows: number }; done: (results: D1Result[]) => void } {
     const s = this.state;
     const today = utcDayOf(this.now());
     const bills = Object.entries(s?.unbilled ?? {}).filter(([, n]) => n > 0);
     const releases = [...(s?.release ?? [])];
     const charges = [...(s?.charges ?? [])];
+    const sockets = this.carrying();
+    const carried = sockets.reduce((n, x) => n + x.meta.units!, 0);
+    const loose = this.unitsWithoutState;
+    const requests = Math.floor(((s?.requestUnits ?? 0) + loose + carried) / REQUEST);
     const others = releases.length + charges.reduce((n, c) => n + c.keys.length, 0) + bills.filter(([day]) => Number(day) !== today).length;
-    if ((others > 0 || extra > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
+    if ((others > 0 || extra > 0 || requests > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
     const mine = bills.find(([day]) => Number(day) === today);
     const budgets = tableBudgets(this.env);
     const first = [
@@ -468,18 +502,30 @@ export class CardTable extends DurableObject<Env> {
         ...first,
         ...bills.map(([day, n]) =>
           this.db.prepare(
-            "INSERT INTO table_writes (day, writes, d1_rows) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows RETURNING day, writes",
-          ).bind(Number(day), n + (Number(day) === today ? extra : 0), Number(day) === today ? 1 + others : 0),
+            "INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests RETURNING day, writes, requests",
+          ).bind(Number(day), n + (Number(day) === today ? extra : 0), Number(day) === today ? 1 + others : 0, Number(day) === today ? requests : 0),
         ),
       ],
       today: { day: today, writes: mine ? mine[1] + extra : 0, rows: mine ? 1 + others : 0 },
       done: (results) => {
+        if (requests > 0) {
+          let taken = 0;
+          for (const { ws, meta } of sockets) {
+            try {
+              ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
+              taken += meta.units!;
+            } catch {}
+          }
+          const remainder = (s?.requestUnits ?? 0) + loose + taken - requests * REQUEST;
+          this.unitsWithoutState = s ? 0 : remainder;
+          if (s) s.requestUnits = remainder;
+        }
         if (!s) return;
         for (const r of results.slice(first.length)) {
-          const row = (r.results as { day: number; writes: number }[])[0];
+          const row = (r.results as { day: number; writes: number; requests: number }[])[0];
           if (row?.day !== today) continue;
           if (row.writes >= budgets.writes) s.near = today;
-          if (row.writes >= budgets.stop) s.stop = today;
+          if (row.writes >= budgets.stop || row.requests >= budgets.requestsStop) s.stop = today;
         }
         const left = { ...s.unbilled };
         for (const [day, n] of bills) left[day] -= n;
@@ -497,7 +543,7 @@ export class CardTable extends DurableObject<Env> {
     const today = utcDayOf(this.now());
     const pending = (this.state?.release ?? []).length + (this.state?.charges ?? []).length > 0;
     const every = this.state?.near === today ? 1 : TABLE_LIMITS.writesBilledEvery;
-    if (extra === 0 && !pending && (total === 0 || (!always && total < every && waiting.every(([day]) => Number(day) === today)))) return;
+    if (extra === 0 && !pending && !this.requestsDue() && (total === 0 || (!always && total < every && waiting.every(([day]) => Number(day) === today)))) return;
     const b = this.billing(extra);
     b.done(await this.db.batch(b.statements));
   }
@@ -551,7 +597,7 @@ export class CardTable extends DurableObject<Env> {
   private live(): Hand | PokerHand {
     const h = this.state!.hand!;
     const key = `${h.n}:${h.seed}:${h.moves.length}`;
-    if (this.game && this.gameKey === key && this.game.generation === rulesGeneration()) return this.game;
+    if (this.game && this.gameKey === key && this.game.generation === coreGeneration()) return this.game;
     this.game?.free();
     const g = gameOf(this.state!) === "poker" ? new PokerHand(BigInt(h.seed), h.stacks!, h.button!, h.blind!) : new Hand(BigInt(h.seed), h.starter, h.seated ?? 15, h.rules ?? LEGACY_RULES);
     for (const [seat, move] of h.moves) {
@@ -587,6 +633,22 @@ export class CardTable extends DurableObject<Env> {
     return this.autoPlay;
   }
 
+  private autoPass(): boolean {
+    const s = this.state!;
+    if (gameOf(s) === "poker" || s.phase !== "playing" || !s.hand) return false;
+    const g = this.table();
+    if (this.passKey !== this.gameKey) {
+      this.passKey = this.gameKey;
+      try {
+        this.passNow = g.autoPass();
+      } catch (e) {
+        console.error("auto-pass failed", e instanceof Error ? e.message : String(e));
+        this.passNow = false;
+      }
+    }
+    return this.passNow;
+  }
+
   /** Whether this player's open connection turned auto-finish off (no connection: on). */
   private autoOff(account: string): boolean {
     return this.ctx.getWebSockets(account).some((w) => (w.deserializeAttachment() as SocketMeta | null)?.noAuto === true);
@@ -598,6 +660,7 @@ export class CardTable extends DurableObject<Env> {
     this.gameKey = "";
     this.autoKey = "";
     this.autoPlay = null;
+    this.passKey = "";
   }
 
   // --- HTTP from the Worker -----------------------------------------------
@@ -611,6 +674,7 @@ export class CardTable extends DurableObject<Env> {
     if (url.pathname === "/admit" && req.method === "POST") {
       return this.admit((await req.json()) as AdmitRequest);
     }
+    this.spend(REQUEST);
     if (url.pathname === "/socket") {
       return this.socket(req, url.searchParams.get("ticket") || "");
     }
@@ -625,7 +689,9 @@ export class CardTable extends DurableObject<Env> {
     const now = this.now();
     if (!a || typeof a.account !== "string" || !isRoom(a.room) || (a.game !== undefined && !isGame(a.game))) return json({ error: "bad_request" }, 400);
     if (this.stopped()) return json({ error: "tables_full" }, 429);
+    const cost = REQUEST * (1 + (Number.isInteger(a.lobby) && a.lobby! > 0 ? a.lobby! : 0));
     let s = this.state;
+    if (s && s.phase !== "closed") this.spend(cost);
     if (!s || s.phase === "closed") {
       if (a.resumeOnly || (a.kind === "private" && !a.create)) return json({ error: "unknown_room" }, 404);
       const game: GameId = a.game ?? "tien_len";
@@ -650,6 +716,7 @@ export class CardTable extends DurableObject<Env> {
         touched: now,
         reported: "",
         button: 0,
+        requestUnits: cost,
       };
       // A private room opens with bots in the other seats (the host can
       // remove them, or change their level, before START; friends who join
@@ -728,10 +795,10 @@ export class CardTable extends DurableObject<Env> {
       return json({ error: "key_revoked" }, 401);
     }
     // One connection per player: a new tab replaces the old one.
-    let carried: Pick<SocketMeta, "chat" | "fun"> = {};
+    let carried: Pick<SocketMeta, "chat" | "fun" | "over"> = {};
     for (const old of this.ctx.getWebSockets(t.account)) {
       const m = old.deserializeAttachment() as SocketMeta | null;
-      if (m) carried = { chat: [...(carried.chat ?? []), ...(m.chat ?? [])].slice(-30), fun: [...(carried.fun ?? []), ...(m.fun ?? [])].slice(-30) };
+      if (m) carried = { chat: [...(carried.chat ?? []), ...(m.chat ?? [])].slice(-30), fun: [...(carried.fun ?? []), ...(m.fun ?? [])].slice(-30), over: Math.max(carried.over ?? 0, m.over ?? 0) };
       try {
         old.close(CLOSE_REPLACED, "replaced");
       } catch {
@@ -741,6 +808,7 @@ export class CardTable extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server, [t.account]);
+    carried.over = Math.max(carried.over ?? 0, this.traffic.get(t.account)?.over ?? 0);
     server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey, ...carried } satisfies SocketMeta);
     const seat = s.seats.find((x) => x.kind === "human" && x.account === t.account);
     if (seat) {
@@ -768,21 +836,47 @@ export class CardTable extends DurableObject<Env> {
   // --- WebSocket events (hibernation API) ---------------------------------
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    return this.exclusive(() => this.message(ws, raw), () => undefined);
+    return this.exclusive(
+      async () => {
+        try {
+          await this.message(ws, raw);
+        } catch (e) {
+          if (!(e instanceof TimedOut)) this.overrun(ws);
+          throw e;
+        }
+        this.overrun(ws);
+      },
+      () => this.overrun(ws),
+    );
+  }
+
+  private overrun(ws: WebSocket): void {
+    const meta = ws.deserializeAttachment() as SocketMeta | null;
+    const tr = meta && this.traffic.get(meta.account);
+    if (!tr || tr.n - tr.moves <= SOCKET_LIMITS.messagesPer10s || tr.over === tr.window) return;
+    const again = tr.window - tr.over < SOCKET_LIMITS.softGapWindows;
+    tr.over = tr.window;
+    if (again) tr.n = SOCKET_LIMITS.hardPer10s;
+    if (ws.readyState !== WebSocket.OPEN) return;
+    ws.serializeAttachment({ ...meta, over: tr.window } satisfies SocketMeta);
+    if (again) ws.close(CLOSE_TOO_MANY, "too many messages");
   }
 
   private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
-    if (!meta || !s) return ws.close(CLOSE_NO_TABLE, "no table");
+    if (!meta) return ws.close(CLOSE_NO_TABLE, "no table");
+    meta.units = (meta.units ?? 0) + 1;
+    ws.serializeAttachment(meta);
+    if (!s) return ws.close(CLOSE_NO_TABLE, "no table");
     const now = this.now();
     const window = Math.floor(now / 10_000);
-    let tr = this.traffic.get(ws);
+    let tr = this.traffic.get(meta.account);
     if (!tr || tr.window !== window) {
-      tr = { window, n: 0, refused: 0 };
-      this.traffic.set(ws, tr);
+      tr = { window, n: 0, refused: 0, moves: 0, left: false, over: Math.max(tr?.over ?? 0, meta.over ?? 0) };
+      this.traffic.set(meta.account, tr);
     }
-    if (++tr.n > SOCKET_LIMITS.messagesPer10s) return ws.close(CLOSE_TOO_MANY, "too many messages");
+    if (++tr.n > SOCKET_LIMITS.hardPer10s) return ws.close(CLOSE_TOO_MANY, "too many messages");
     const traffic = tr;
     let kind: string | null = null;
     // A refusal answers; too many in a row close the socket.
@@ -813,6 +907,8 @@ export class CardTable extends DurableObject<Env> {
     }
     const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
     if (typeof msg.t === "string" && msg.t.length <= 16) kind = msg.t;
+    const exempt = ["ping", "play", "pass", "act"].includes(kind ?? "") || (kind === "leave" && !traffic.left);
+    if (traffic.n - traffic.moves > SOCKET_LIMITS.messagesPer10s && !exempt) return this.reply(ws, kind ? { t: "refused", reason: "too_fast", for: kind } : { t: "refused", reason: "too_fast" });
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
     switch (msg.t) {
@@ -840,7 +936,9 @@ export class CardTable extends DurableObject<Env> {
           refuse(r);
           return this.send(ws, meta.account);
         }
-        return this.tick();
+        await this.tick();
+        traffic.moves += 1;
+        return;
       }
       case "start":
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
@@ -1012,9 +1110,10 @@ export class CardTable extends DurableObject<Env> {
         const waitingAt = s.seats.findIndex((x) => x.next?.account === meta.account);
         if (seatIndex < 0 && waitingAt < 0) return refuse("not_seated");
         if (typeof msg.text !== "string") return refuse("bad_input");
+        if (chatLength(msg.text.normalize("NFC")) > CHAT_LIMITS.maxChars) return refuse("too_long");
+        if (unsupportedEmoji(msg.text)) return refuse("emoji_unsupported");
         const clean = cleanChat(msg.text);
         if (clean.length === 0) return refuse("empty");
-        if (chatLength(clean) > CHAT_LIMITS.maxChars) return refuse("too_long");
         const took = this.chatLimits.take(meta.account, now, meta.chat);
         if (!took.ok) return refuse(took.reason);
         try {
@@ -1119,6 +1218,7 @@ export class CardTable extends DurableObject<Env> {
       case "leave":
         if (!action()) return;
         await this.leave(meta.account);
+        traffic.left = true;
         try {
           ws.close(1000, "left");
         } catch {
@@ -1153,10 +1253,30 @@ export class CardTable extends DurableObject<Env> {
   }
 
   private async closed(ws: WebSocket): Promise<void> {
-    this.traffic.delete(ws);
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
-    if (!meta || !s) return;
+    if (!meta) return;
+    if (meta.units) {
+      const heir = this.ctx.getWebSockets().find((w) => w !== ws && w.readyState === WebSocket.OPEN);
+      const kept = heir?.deserializeAttachment() as SocketMeta | null | undefined;
+      if (heir && kept) heir.serializeAttachment({ ...kept, units: (kept.units ?? 0) + meta.units } satisfies SocketMeta);
+      else {
+        this.spend(meta.units);
+        this.lastSaved = "";
+      }
+      try {
+        ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
+      } catch {}
+    }
+    if (!s) {
+      const b = this.billing();
+      try {
+        if (b.statements.length > 0) b.done(await this.db.batch(b.statements));
+      } catch (e) {
+        console.error("billing table writes failed", e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
     const open = this.ctx.getWebSockets(meta.account).filter((w) => w !== ws && w.readyState === WebSocket.OPEN);
     if (open.length > 0) return;
     const seat = s.seats.find((x) => x.kind === "human" && x.account === meta.account);
@@ -1174,6 +1294,7 @@ export class CardTable extends DurableObject<Env> {
     this.lastAlarm = undefined;
     this.byAlarm = true;
     return this.exclusive(async () => {
+      this.spend(REQUEST);
       await this.tick();
       // Only alarms that found nothing to do count for the safety net: the
       // 1.5 s turns of away or offline players are real moves. Nor do alarms
@@ -1310,6 +1431,20 @@ export class CardTable extends DurableObject<Env> {
           break;
         }
         const seat = s.seats[turn];
+        if (this.autoPass()) {
+          const acted = seat.acted;
+          let refused: string | null;
+          try {
+            refused = this.move(turn, PASS, seat.kind === "bot");
+          } catch (e) {
+            console.error("auto-pass move failed", e instanceof Error ? e.message : String(e));
+            refused = "rules_error";
+          }
+          seat.acted = acted;
+          if (refused) await this.abort("rules_error");
+          this.lastTickMoved = true;
+          continue;
+        }
         const auto = this.autoMove(turn);
         if (auto !== null) {
           // Auto-finish: the player's own play, made for them (not a timeout).
@@ -1335,10 +1470,8 @@ export class CardTable extends DurableObject<Env> {
         const level = seat.kind === "bot" ? seat.level : 1;
         let refused: string | null;
         try {
-          // A player who does not act in time checks when they can and folds
-          // otherwise: a stand-in never bets a person's chips.
           let move: number;
-          if (gameOf(s) === "poker") move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : standIn(this.poker().view(turn), turn);
+          if (gameOf(s) === "poker") move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : this.poker().standIn(turn);
           else move = this.table().bot(level, botSeed(h.seed, h.moves.length));
           refused = this.move(turn, move, true);
         } catch (e) {
@@ -1394,7 +1527,7 @@ export class CardTable extends DurableObject<Env> {
     const seat = s.seats[turn];
     const since = s.hand!.turnSince;
     if (seat.kind === "bot") return since + CLOCK.bot;
-    if (auto && this.autoMove(turn) !== null) return since + CLOCK.auto;
+    if (this.autoPass() || (auto && this.autoMove(turn) !== null)) return since + CLOCK.auto;
     if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
     return since + CLOCK.turn[gameOf(s)];
   }
@@ -1759,6 +1892,7 @@ export class CardTable extends DurableObject<Env> {
 
   private async close(): Promise<void> {
     const s = this.state!;
+    if (this.env.LOBBY && !s.closeTries) this.spend(REQUEST);
     try {
       await this.bill(true, 2);
     } catch (e) {
@@ -1794,9 +1928,11 @@ export class CardTable extends DurableObject<Env> {
     if (!s) return;
     await this.billSoftly(false);
     if (this.stopped() && this.occupied()) await this.endAtStop();
+    if (this.refreshDue()) await this.report(false);
     await this.schedule();
     await this.save();
     await this.report();
+    await this.schedule();
     if (broadcast) this.broadcast();
   }
 
@@ -1816,6 +1952,8 @@ export class CardTable extends DurableObject<Env> {
         if (humans.some((x) => x.offlineSince === null) && (s.kind === "public" || players(s) >= 2)) at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
         for (const x of humans) if (x.offlineSince !== null) at(heldUntil(x) + 1);
         if (s.kind === "private" && players(s) < 2) at(Math.max(s.since + CLOCK.lonely + 1, s.closeAt ?? 0));
+        const refresh = this.refreshAt();
+        if (refresh !== null) at(refresh);
       }
     } else if (s.phase === "playing" && s.hand) {
       const turn = this.turnNow();
@@ -1853,14 +1991,14 @@ export class CardTable extends DurableObject<Env> {
    * can fill them, all of them so one account cannot hold seats at many
    * tables, and private rooms who hosts them (a cap on rooms per account).
    */
-  private async report(): Promise<void> {
+  private async report(save = true): Promise<void> {
     const s = this.state!;
     if (!this.env.LOBBY) return;
-    const accounts = s.phase === "closed" ? [] : s.seats.flatMap((x) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter((a): a is string => !!a);
-    const key = `${s.phase === "closed"}|${s.host}|${accounts.join(",")}`;
-    if (key === s.reported) return;
+    const { accounts, key } = this.listing();
+    if (key === s.reported && !this.refreshDue()) return;
     try {
       const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+      this.spend(REQUEST);
       const res = await within(
         lobby.fetch("https://lobby/report", {
           method: "POST",
@@ -1872,11 +2010,36 @@ export class CardTable extends DurableObject<Env> {
       if (!res.ok) throw new Error(`lobby answered ${res.status}`);
     } catch (e) {
       console.error("lobby report failed", e instanceof Error ? e.message : String(e));
+      const fails = (s.lobbyRetry?.fails ?? 0) + 1;
+      s.lobbyRetry = { fails, at: this.now() + Math.min(RETRY_AFTER_TIMEOUT_MS * 2 ** (fails - 1), LOBBY_RETRY_MAX_MS) };
       return;
     }
+    delete s.lobbyRetry;
     s.reported = key;
-    if (s.phase !== "closed") await this.save();
+    s.reportedAt = this.now();
+    if (save && s.phase !== "closed") await this.save();
   }
+
+  private listing(): { accounts: string[]; key: string } {
+    const s = this.state!;
+    const accounts = s.phase === "closed" ? [] : s.seats.flatMap((x) => [x.kind === "human" ? x.account : null, x.next?.account ?? null]).filter((a): a is string => !!a);
+    return { accounts, key: `${s.phase === "closed"}|${s.host}|${accounts.join(",")}` };
+  }
+
+  private refreshAt(): number | null {
+    const s = this.state!;
+    const { accounts, key } = this.listing();
+    if (!this.env.LOBBY || accounts.length === 0) return null;
+    const last = key === s.reported && key === this.savedKey ? (s.reportedAt ?? s.createdAt) : this.now();
+    return Math.max(last + LOBBY_REFRESH_MS, s.lobbyRetry?.at ?? 0);
+  }
+
+  private refreshDue(): boolean {
+    const at = this.refreshAt();
+    return at !== null && this.now() >= at;
+  }
+
+  private savedKey = "";
 
   /** Runs `f` after `ms` (the next bot move); tests replace it with a jump of the table's clock. */
   later: (ms: number, f: () => void) => void = (ms, f) => {
@@ -1897,6 +2060,7 @@ export class CardTable extends DurableObject<Env> {
   private async lobbyAllows(account: string): Promise<boolean> {
     if (!this.env.LOBBY) return true;
     const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+    this.spend(REQUEST);
     const r = (await within(
       lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account, table: this.state!.id }) }).then((res) => res.json()),
       this.ioTimeoutMs,
@@ -1923,8 +2087,8 @@ export class CardTable extends DurableObject<Env> {
       ...bill.statements,
       this.db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands, d1_rows) VALUES (?, 0, 0, 1)").bind(utc),
       this.db.prepare(
-        "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?)",
-      ).bind(cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold),
+        "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?",
+      ).bind(cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold, budgets.requestsStop),
       this.db.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
       ...keys.map((k) =>
         this.db.prepare(

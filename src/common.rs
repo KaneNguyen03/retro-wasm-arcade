@@ -165,7 +165,7 @@ thread_local! {
 /// to the page (`web/index.html` copies `assets/fonts/` to `fonts/`).
 const FALLBACK_FILE: &str = "fonts/ChakraPetch-Bold.ttf";
 
-pub use proto::{EXTRA_CHARS, NAME_LETTERS, NICKNAME_MAX};
+pub use proto::{clean_nickname, EXTRA_CHARS};
 
 /// Whether `c` can be drawn: printable ASCII or one of `EXTRA_CHARS`.
 /// Tests use it to check UI strings and nicknames.
@@ -174,26 +174,134 @@ pub fn drawable(c: char) -> bool {
     (' '..='~').contains(&c) || EXTRA_CHARS.contains(c)
 }
 
-/// A nickname as the player may have it: NFC letters from ASCII and
-/// `NAME_LETTERS`, digits, space, dot, dash and underscore; runs of spaces
-/// squeezed, trimmed, at most `NICKNAME_MAX` characters. The page applies the
-/// same rule (`clean` in `web/arcade_device.js`).
-pub fn clean_nickname(raw: &str) -> String {
-    let mut out = String::new();
-    let mut count = 0;
-    for c in raw.chars() {
-        let c = if c.is_whitespace() { ' ' } else { c };
-        let ok = c.is_ascii_alphanumeric() || " ._-".contains(c) || NAME_LETTERS.contains(c);
-        if !ok || (c == ' ' && (out.is_empty() || out.ends_with(' '))) {
-            continue;
-        }
-        out.push(c);
-        count += 1;
-        if count >= NICKNAME_MAX {
-            break;
-        }
+/// `x.clamp(lo, hi)` for `f32`: the same result, and the same panic when
+/// `lo > hi` or a bound is NaN, but with a message that does not print the
+/// bounds (std's links core's float printing into the wasm).
+pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 {
+    assert!(lo <= hi, "min > max, or either was NaN");
+    if x < lo {
+        lo
+    } else if x > hi {
+        hi
+    } else {
+        x
     }
-    out.trim_end().to_owned()
+}
+
+const FIXED_MAX_PLACES: u32 = u64::MAX.ilog10();
+const FIXED_LIMBS: usize = f64::MAX_EXP as usize / 32 + 2;
+const FIXED_LEN: usize = 1 + f64::MAX_10_EXP as usize + 1 + 1 + FIXED_MAX_PLACES as usize;
+const FIXED_TINY_SHIFT: u32 = f64::MANTISSA_DIGITS + u64::BITS + 1;
+
+/// `v` with `places` decimals (at most 19): the same text as
+/// `format!("{v:.places$}")` for every `f32` and `f64`, without linking
+/// core's float printing into the wasm.
+pub fn fixed(v: impl Into<f64>, places: u32) -> Fixed {
+    assert!(places <= FIXED_MAX_PLACES, "fixed: at most 19 decimals");
+    Fixed(v.into(), places)
+}
+
+/// A number written by [`fixed`].
+pub struct Fixed(f64, u32);
+
+impl std::fmt::Display for Fixed {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let (v, places) = (self.0, self.1);
+        if v.is_nan() {
+            return f.write_str("NaN");
+        }
+        let mut out = [0u8; FIXED_LEN];
+        let mut n = 0;
+        if v.is_sign_negative() {
+            out[0] = b'-';
+            n = 1;
+        }
+        if v.is_infinite() {
+            out[n..n + 3].copy_from_slice(b"inf");
+            return f.write_str(std::str::from_utf8(&out[..n + 3]).expect("ascii"));
+        }
+        let bits = v.abs().to_bits();
+        let (exp, low) = ((bits >> 52) as i32, bits & ((1 << 52) - 1));
+        let (m, e) = if exp == 0 { (low, -1074) } else { (low | 1 << 52, exp - 1075) };
+        let scale = 10u64.pow(places);
+        let mut limbs = [0u32; FIXED_LIMBS];
+        let mut frac = 0;
+        if e >= 0 {
+            let wide = (m as u128) << (e % 32);
+            let at = (e / 32) as usize;
+            limbs[at] = wide as u32;
+            limbs[at + 1] = (wide >> 32) as u32;
+            limbs[at + 2] = (wide >> 64) as u32;
+        } else {
+            let shift = e.unsigned_abs();
+            let (mut int, rest) = if shift < 64 { (m >> shift, m & ((1 << shift) - 1)) } else { (0, m) };
+            if shift < FIXED_TINY_SHIFT {
+                let s = rest as u128 * scale as u128;
+                frac = (s >> shift) as u64;
+                let (rem, half) = (s & ((1u128 << shift) - 1), 1u128 << (shift - 1));
+                let last = if places == 0 { int } else { frac };
+                if rem > half || (rem == half && last % 2 == 1) {
+                    frac += 1;
+                }
+            }
+            if frac == scale {
+                int += 1;
+                frac = 0;
+            }
+            limbs[0] = int as u32;
+            limbs[1] = (int >> 32) as u32;
+        }
+        let start = n;
+        let mut top = limbs.iter().rposition(|&l| l != 0).unwrap_or(0);
+        loop {
+            let mut rem = 0u64;
+            for l in limbs[..=top].iter_mut().rev() {
+                let cur = rem << 32 | *l as u64;
+                *l = (cur / 10) as u32;
+                rem = cur % 10;
+            }
+            out[n] = b'0' + rem as u8;
+            n += 1;
+            while top > 0 && limbs[top] == 0 {
+                top -= 1;
+            }
+            if limbs[top] == 0 {
+                break;
+            }
+        }
+        out[start..n].reverse();
+        if places > 0 {
+            out[n] = b'.';
+            for i in (1..=places as usize).rev() {
+                out[n + i] = b'0' + (frac % 10) as u8;
+                frac /= 10;
+            }
+            n += 1 + places as usize;
+        }
+        f.write_str(std::str::from_utf8(&out[..n]).expect("ascii"))
+    }
+}
+
+/// `s` in capitals, as `str::to_uppercase` writes them, for every
+/// character the fonts draw (`drawable`); any other character stays as it
+/// is. It spares the wasm std's Unicode case table.
+pub fn upper(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let u = match c as u32 {
+            0x61..=0x7a | 0xe0..=0xf6 | 0xf8..=0xfe => c as u32 - 0x20,
+            0xdf => {
+                out.push_str("SS");
+                continue;
+            }
+            0xff => 0x178,
+            0x103 | 0x111 | 0x129 | 0x169 | 0x1a1 | 0x1b0 => c as u32 - 1,
+            u @ 0x1ea1..=0x1ef9 if u % 2 == 1 => u - 1,
+            u => u,
+        };
+        out.push(char::from_u32(u).unwrap_or(c));
+    }
+    out
 }
 
 /// The display font, Oxanium Bold (SIL Open Font License, see
@@ -352,12 +460,22 @@ fn letters_ready(face: usize, s: &str, font_size: u16) -> bool {
     })
 }
 
-fn rasterise(face: usize, font_size: u16) {
+/// The letters `face` is rasterised with at every ready size: printable
+/// ASCII, then the fallback's letters in use (face 1), or the `…` a cut chat
+/// line ends with (face 0), so that text in that face never adds a glyph
+/// mid-frame.
+pub fn atlas_letters(face: usize) -> String {
     let mut chars: String = (32u8..127).map(char::from).collect();
     if face == 1 {
         EXTRA_READY.with(|r| chars.push_str(&r.borrow()));
+    } else {
+        chars.push('…');
     }
-    measure_text(&chars, font_of(face), font_size, 1.0);
+    chars
+}
+
+fn rasterise(face: usize, font_size: u16) {
+    measure_text(atlas_letters(face), font_of(face), font_size, 1.0);
 }
 
 /// Rasterises the glyph sizes and letters requested during the previous
@@ -921,6 +1039,80 @@ impl HighScore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proto::NICKNAME_MAX;
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "compares clampf with std's clamp")]
+    fn clampf_gives_what_std_s_clamp_gives() {
+        let xs = [f32::NEG_INFINITY, f32::MIN, -2.5, -1.0, -0.0, 0.0, f32::MIN_POSITIVE, 0.3, 1.0, 1.5, f32::MAX, f32::INFINITY, f32::NAN];
+        let bounds = [(0.0, 1.0), (-1.0, -1.0), (-0.0, 0.0), (0.0, -0.0), (f32::NEG_INFINITY, f32::INFINITY), (-3.0, 2.0), (1.5, 1.5)];
+        for x in xs {
+            for (lo, hi) in bounds {
+                let (ours, std) = (clampf(x, lo, hi), x.clamp(lo, hi));
+                assert!(ours.to_bits() == std.to_bits() || (ours.is_nan() && std.is_nan()), "{x} in {lo}..{hi}: {ours} vs {std}");
+            }
+        }
+    }
+
+    #[test]
+    fn fixed_writes_what_format_writes() {
+        let check = |v: f64, p: u32| assert_eq!(fixed(v, p).to_string(), format!("{:.*}", p as usize, v), "{v:e} with {p}");
+        let check32 = |v: f32, p: u32| assert_eq!(fixed(v, p).to_string(), format!("{:.*}", p as usize, v), "{v:e} (f32) with {p}");
+        let edge = [
+            0.0, -0.0, 0.5, 1.5, 2.5, -2.5, 0.25, 0.35, 0.05, 0.15, 9.95, 99.995, 0.00005, 0.000049999, 0.99995, 0.999949, 1e-300,
+            f64::MIN_POSITIVE, 5e-324, f64::MAX, f64::MIN, f32::MAX as f64, 9007199254740993.0, 18446744073709551616.0, 1e20,
+            123456789.12345679, -0.0004, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -f64::NAN,
+        ];
+        for v in edge {
+            for p in 0..=19 {
+                check(v, p);
+                check32(v as f32, p);
+            }
+        }
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        for _ in 0..20_000 {
+            let p = (next() % 6) as u32;
+            check(f64::from_bits(next()), p);
+            check32(f32::from_bits(next() as u32), p);
+        }
+        for _ in 0..100_000 {
+            let p = (next() % 5) as u32;
+            let v = (next() % 4_000_000) as f64 / 2048.0 - 1000.0;
+            check(v, p);
+            check32(v as f32, p);
+            check((next() % 100_000) as f64 / 1000.0, p);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "min > max, or either was NaN")]
+    fn clampf_panics_like_std_when_the_bounds_cross() {
+        clampf(0.5, 1.0, 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "min > max, or either was NaN")]
+    fn clampf_panics_like_std_on_a_nan_bound() {
+        clampf(0.5, 0.0, f32::NAN);
+    }
+
+    #[test]
+    fn upper_writes_what_to_uppercase_writes_for_every_drawable_character() {
+        let all: String = (' '..='~').chain(EXTRA_CHARS.chars()).collect();
+        for c in all.chars() {
+            assert!(drawable(c));
+            let s = c.to_string();
+            assert_eq!(upper(&s), s.to_uppercase(), "{c} U+{:04X}", c as u32);
+        }
+        assert_eq!(upper(&all), all.to_uppercase());
+        assert_eq!(upper("Tất tay đi, ông ơi"), "TẤT TAY ĐI, ÔNG ƠI");
+    }
 
     #[test]
     fn nicknames_keep_latin_and_vietnamese_letters_and_count_characters() {

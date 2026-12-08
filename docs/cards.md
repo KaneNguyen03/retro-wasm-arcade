@@ -97,7 +97,9 @@ who passes is out of the round** until it ends, even if they could chop
 later. The round ends when play comes back to the player who made the last
 play (everyone else passed, or is out): that player clears the table and
 leads anything. If they went out with that play, the lead goes to the next
-player still holding cards. You cannot pass when you lead.
+player still holding cards. You cannot pass when you lead. A player who
+holds fewer cards than any play that could beat the table's passes by
+themselves ("auto-pass", below).
 
 **Who starts.** In the first hand of a game, the holder of the lowest card
 (the 3♠) leads, and the first play must include that card (a single 3♠, a
@@ -191,6 +193,65 @@ storage. Tests: `auto_finish_plays_only_a_whole_hand_accepted_now` and
 security review's case), `auto_finish_is_the_whole_hand_when_legal`
 (property, 1,500 hands), the parity fixture (the answer before each move),
 `server/test/host-bots.test.ts` ("auto-finish") and the client tests.
+
+### Tiến lên: auto-pass ("tự qua lượt")
+
+`min_beat_len(trick)` is the fewest cards of a play that beats the trick,
+made from the cards not in it (`plays` of the rest of the deck, kept when
+`beats` says so); `None` when nothing can. `Table::auto_pass(seat)` is true
+when it is that seat's turn, there is a trick, and the seat holds fewer
+cards than that (or nothing can beat it): a pass is then its only move. It
+reads the trick and the seat's card count, which every player sees, so
+whether it fires tells nobody anything about a hand. A seat that holds
+enough cards but none that beat is not passed for: that would tell the
+table about its hand.
+
+Who is passed for, by the trick on the table:
+
+| On the table | Fewest cards that beat it | Passed for |
+| --- | --- | --- |
+| a single (but the 2♥) | 1 | nobody |
+| a single 2♥ | 4 (four of a kind) | 1 to 3 cards |
+| a pair (but a pair holding the 2♥) | 2 | 1 card |
+| a pair holding the 2♥ | 4 (four of a kind) | 1 to 3 cards |
+| a triple (not of 2s) | 3 | 1 or 2 cards |
+| a triple of 2s | none | everyone |
+| four of a kind (not of 2s) | 4 | 1 to 3 cards |
+| four 2s | 8 (four consecutive pairs) | 1 to 7 cards |
+| a straight of n (top below the A♥) | n | fewer than n cards |
+| a straight up to the A♥ | none | everyone |
+| three consecutive pairs | 4 (four of a kind chops them) | 1 to 3 cards |
+| n ≥ 4 consecutive pairs (top below the A♥) | 2n | fewer than 2n cards |
+| n ≥ 4 consecutive pairs up to the A♥ | 2n + 2 | fewer than 2n + 2 cards |
+
+Three consecutive pairs are the only play beaten by fewer cards than its
+own (four of a kind on six cards): passing whoever holds fewer cards than
+the play would have passed a seat of four or five cards that could chop.
+No host option changes `beats`; "no finish on 2s" only removes moves.
+
+Offline, the player's pass is made after 0.8 s (the auto-finish beat) and
+shows as any pass. Online, the server passes for a person (connected, away
+or offline) 0.8 s into the turn (`CLOCK.auto`; every player's `turnTotal`
+says so, since it is public); bots pass at their usual 0.9 s, as they
+always did with nothing to play. On the wire it is an ordinary pass:
+`last` with the seat, move -1, `bot: false` and no `auto`; it is not a
+timeout (no "away" strike) and not the person's own move for the idle
+rule. A pass is made once: if the player's own pass reaches the table first
+it is theirs, and auto-pass no longer fires (the turn has moved on); if
+auto-pass comes first, the player's late message is refused as `stale` by
+the ply check. The table's own pass is never refused. The page sends no pass
+of its own while auto-pass fires for its seat (`Table::auto_pass` on the
+page's copy of the table), so a tap during the beat is quiet.
+Tests: `the_fewest_cards_that_beat_a_trick_follow_the_chop_table` and
+`a_hand_smaller_than_any_beating_play_passes_whatever_its_size` (unit,
+hands of 1 to 13 cards on 25 tricks),
+`the_fewest_cards_that_beat_any_trick_agree_with_the_oracle` (every trick
+shape, against the oracle's chop table), `auto_pass_never_passes_a_seat_with_a_legal_play`
+(property, 768 hands over all 96 host options: whenever it fires, no set of
+the seat's cards is legal by the oracle), the parity fixture (the answer
+before each move), `server/test/host-bots.test.ts` ("auto-pass") and the
+client tests `a_hand_too_small_to_beat_the_play_passes_after_a_beat` and
+`a_pass_is_not_sent_while_the_table_passes_for_this_seat` (online).
 
 **Not implemented:** playing a bomb out of turn, the northern rules (same
 suit or colour to follow). Cóng and no finish on 2s are host options now
@@ -300,8 +361,10 @@ In the arcade nothing is wagered; the score is: 1st 300, 2nd 150, 3rd 60,
 4th 0, plus 20 for each round you win and 50 for each chop you make, all
 multiplied by the room's multiplier (see "Rooms" below). Once your place is
 known the bots play the hand to its end in view (FAST runs them five times
-quicker); then every hand left is shown face up at its seat with the
-settlement in units (places, chops, left-overs, cóng, về 3 bích) and the
+quicker); then every hand left is shown face up at its seat. The hand's
+last play stays on the pile, with its player's name, for about 1.4 s after
+it lands (with no play on the pile, at once); then the sheet comes up with
+the settlement in units (places, chops, left-overs, cóng, về 3 bích) and the
 session's totals for the room (reset when you sit in another room), and the
 run ends when you press CONTINUE; 1st is a win, any other place a loss. The
 offline table plays the options at their defaults (`Rules::PRACTICE`).
@@ -326,13 +389,12 @@ imagined deals is at most about 2 to 3 ms natively).
 
 ## Tiến lên in the arcade
 
-- **Look:** a dark felt table under a teal neon rail. Card faces are dark
+- **Look (Neon):** the night-violet felt (`table.rs`). Card faces are dark
   glass with the suit in four colours (♠ cyan, ♣ lime, ♦ amber, ♥ pink),
   the rank top left, the suit under it and again bottom right; 3 to 10 have
   one large mark, J a lightning bolt, Q a crescent with a star, K a crown,
   A the mark in an orbit and 2 the mark in two gold rings under a chevron.
-  The back is a violet lattice of teal diamonds round a pink star in a
-  ring. The three bots are robots drawn in code: ECHO (round, dish ears),
+  The back is the one both looks share (below). The three bots are robots drawn in code: ECHO (round, dish ears),
   VOLT (square, bolt antenna, scanning eye), BIT (a cube with one eye). No
   image files; nothing copies a commercial deck or card app.
 - **Rooms:** every hand starts with the room picker (`src/card_lobby.rs`):
@@ -391,7 +453,7 @@ you change them:
 
 `poker::Table` implements `Game` for seeded no-limit Texas Hold'em with two
 through six seats. The hub uses it for offline practice and the shared online
-tables use the same crate through `crates/cards-wasm`.
+tables use the same crate through `crates/core-wasm`.
 
 - Each hand takes starting stacks, a button and a big blind (at least two
   units); the small blind is half the big blind rounded down. Heads-up,
@@ -432,12 +494,16 @@ tables use the same crate through `crates/cards-wasm`.
   pot odds, not opponents' real cards. `Search::step(2)` spreads this work
   over frames; changing the partition does not change the answer. These
   are basic practice bots, not a claim of competitive playing strength.
+  `poker_bot::stand_in` moves for a person who did not act in time at an
+  online table: it checks when it can, calls only when calling cannot cost
+  chips, otherwise folds, and never raises (`pk_stand_in` in
+  `crates/core-wasm`).
   Strength (`cargo run --release -p cards --example poker_arena 2000`, one
   Normal against Easy bots, 1,000 chips, big blind 20): +5.59 big blinds a
   hand at six seats, +2.84 heads-up. A Normal choice takes about 0.09 ms
   natively (median; p99 about 0.11 ms) at the arcade's profile; the arcade
   does two of its 48 deals per frame.
-- `cards-wasm::poker` adds `pk_new/free/check/apply/bot/view` exports using
+- `core-wasm::poker` adds `pk_new/free/check/apply/bot/stand_in/view` exports using
   the existing output buffer. Numeric actions are -1 fold, -2 check,
   -3 call, positive raise-to. Poker has no whole-state JSON export. These
   exports have native replay tests and the server's 80-hand parity fixture.
@@ -447,7 +513,7 @@ hands compared against all 21 five-card subsets, 2,000 randomized hands
 checking per-move conservation/privacy, 3,000 min-raising hands checking the
 move bound, the bet cap, targeted side pots and odd chips, short-raise
 reopening, heads-up turns, refused-move immutability, and seeded bot
-partition determinism. The server replays 80 native hands through `cards.wasm`; table and browser
+partition determinism. The server replays 80 native hands through `core.wasm`; table and browser
 checks inspect online messages for privacy.
 
 **Build profiles** (root `Cargo.toml`). The arcade is built at `opt-level
@@ -501,23 +567,43 @@ scores 0.
   pip layouts for 2 to 10, a large centre suit on aces; J, Q and K are our
   own design (a framed cream panel, a crown, an arched tiara or a plumed
   cap at both ends, the letter between two suit marks). Red and black, or
-  the 4-colour deck (diamonds blue, clubs green). The back is a brass
-  lattice and medallion, deep red on the green felt and navy on the red.
-  The table is green or deep red felt in a wood rim; seats have a brass
-  frame and a name plate. A classic table never runs the glow pass; it
-  stands on the hub's one background (`theme::BG`), with no room colour
-  round it.
-- **Neon**: the first dark glass cards and the night table.
-- **Settings**: Cards (Classic, Neon), Table (Green, Red), 4-colour deck;
-  stored as `cards.neon`, `cards.red_felt`, `cards.four`. Test runs can pin
-  them with `?cards=1`, `?felt=1`, `?four=1`.
+  the 4-colour deck (diamonds blue, clubs green).
+- **The back** (both looks, every felt): a field of small diamonds framed
+  in the face's colour, and in the middle our four-point spark in a ring,
+  gold on classic cards and the accent on neon ones.
+- **The table** (`src/table.rs`, both games, offline and online): a felt
+  with rounded corners (in portrait the far corners round, the near ones
+  tight), lit from a little above its middle, a quiet 6-unit bumper round
+  its edge and a soft three-layer shadow; one mesh per size and colour,
+  built once and kept. Felts: Xanh lá (green, default), Xanh biển (blue)
+  and, in the Neon look, Tím đêm (night violet). Seats sit in a quiet
+  porthole ringed in their own muted hue, names on a plain plate; whose
+  turn it is gets the accent ring. A card table never runs the glow pass in
+  the Classic look; it stands on the hub's one background (`theme::BG`).
+- **Buttons** (`src/kit.rs`): one style at every card table and entry
+  screen: the main action on the accent with a lip under it, everything
+  else quiet, a step that gives something up with its label in the warning
+  colour. They fire on release over the button they went down on and sink
+  a little while held.
+- **App bar** (`hud::app_bar`): the arcade HUD is gone from the tables and
+  their entry screens: back, "Tiến lên" or "Poker" with the room (or room
+  code) and the hand under it, the session as a chip, and ⋯ for back to
+  the table, sound, music and leave. An online table goes on under the ⋯
+  sheet; leaving a hand in play by the back button, Esc or the leave row asks
+  first (a second Back leaves at once), and the seat is kept.
+- **Neon**: the first dark glass cards on the night-violet felt.
+- **Settings**: Cards (Classic, Neon), Felt (Green, Blue), 4-colour deck,
+  flip my cards at once; stored as `cards.neon`, `cards.red_felt` (1: blue;
+  the key keeps the name of the felt it replaced), `cards.four`,
+  `cards.flip2` (0 never set and 1 on, 2 off). Test runs can pin them with
+  `?cards=1`, `?felt=1`, `?four=1`, `?flip=0`.
 - **Feel**: picked cards glide up with a bright edge; in Tiến lên the cards
   in no legal play dim on your turn; Poker cards turn over as they come;
   stars on a win. Reduced motion snaps flights, flips and lifts.
 - **Arranging the hand** (Tiến lên): hold or drag a card to move it; SORT
   cycles suit, combinations and rank. The order lives only in the client;
   online the move still sends just the chosen cards.
-- Browser screens: `tien_len-classic`, `tien_len-four` (red felt) and
+- Browser screens: `tien_len-classic`, `tien_len-four` (blue felt) and
   `tien_len-neon`, the same for `poker`, at every size; `settings-cards`.
 
 ## Screenshots

@@ -1,8 +1,12 @@
 //! The Tiến lên rules of the `cards` crate behind a small C-like interface,
-//! compiled to `wasm32-unknown-unknown` and loaded by the online tables'
-//! Durable Object (`server/src/tables/rules.ts`). The server runs these
-//! rules, not a TypeScript copy: it deals, checks every move, applies it,
-//! plays the bots and settles with exactly the code the browser game uses.
+//! compiled to `wasm32-unknown-unknown` and loaded by the server's one loader
+//! (`server/src/core.ts`; the online tables wrap it in
+//! `server/src/tables/rules.ts`). The server runs these rules, not a
+//! TypeScript copy: it deals, checks every move, applies it, plays the bots
+//! and settles with exactly the code the browser game uses. The points rule
+//! and the Vietnam day and week of `proto` are exported too (`run_points`,
+//! `vn_day`, `vn_week`, `vn_week_start`), and the judge of a run's result
+//! of `arcade_core` (`run_judge`).
 //!
 //! Numbers only cross the boundary: a set of cards is its 52-bit mask as an
 //! `f64` (exact: below 2^53), a seed is two `u32` halves, and the larger
@@ -28,8 +32,8 @@ use cards::{CardSet, Game, Rng};
 use std::cell::RefCell;
 use std::fmt::Write;
 
-/// Bumped when the interface changes; `rules.ts` checks it.
-pub const ABI_VERSION: u32 = 6;
+/// Bumped when the interface changes; `server/src/core.ts` checks it.
+pub const ABI_VERSION: u32 = 10;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
@@ -287,6 +291,39 @@ pub extern "C" fn tl_abi_version() -> u32 {
     ABI_VERSION
 }
 
+/// The points of a finished run (`proto::points_for`); `won` and `best` are 0 or 1.
+#[no_mangle]
+pub extern "C" fn run_points(score: u32, won: u32, best: u32) -> u32 {
+    proto::points_for(score, won != 0, best != 0)
+}
+
+/// The day on the Vietnam clock (`proto::day_of`) of a time in whole ms; `server/src/time.ts` passes only whole ms below 2^43.
+#[no_mangle]
+pub extern "C" fn vn_day(ms: f64) -> f64 {
+    proto::day_of(ms as i64) as f64
+}
+
+/// The week on the Vietnam clock (`proto::week_of`) of a time in whole ms, as for `vn_day`.
+#[no_mangle]
+pub extern "C" fn vn_week(ms: f64) -> f64 {
+    proto::week_of(ms as i64) as f64
+}
+
+/// When week `week` starts, in ms since 1970 UTC (`proto::week_start`); `server/src/time.ts` passes only whole weeks below 2^14.
+#[no_mangle]
+pub extern "C" fn vn_week_start(week: f64) -> f64 {
+    proto::week_start(week as i64) as f64
+}
+
+/// Why the server refuses a finished run (`arcade_core::judge`): 0 when a real run could produce it, else the `arcade_core::Refused` code; `game` is the place in `proto::GAME_IDS` (any other number is an unknown game).
+#[no_mangle]
+pub extern "C" fn run_judge(game: u32, score: f64, won: u32, seconds: f64) -> u32 {
+    match arcade_core::judge(game as usize, score, won != 0, seconds) {
+        Ok(()) => 0,
+        Err(refused) => refused as u32,
+    }
+}
+
 /// Where the last JSON answer is, in the module's memory.
 #[no_mangle]
 pub extern "C" fn tl_out_ptr() -> *const u8 {
@@ -299,6 +336,14 @@ pub extern "C" fn tl_out_ptr() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn tl_auto(h: u32) -> f64 {
     with_table(h, |t| t.auto_finish(t.turn).map_or(-2.0, |c| c.0 as f64)).unwrap_or(-9.0)
+}
+
+/// Auto-pass: 1 when the seat to move holds fewer cards than any play that
+/// could beat the one on the table (`Table::auto_pass`), else 0; -9 for no
+/// such table. Card counts and the trick only: public.
+#[no_mangle]
+pub extern "C" fn tl_auto_pass(h: u32) -> i32 {
+    with_table(h, |t| t.auto_pass(t.turn) as i32).unwrap_or(NO_TABLE)
 }
 
 /// Deals a hand (see [`new_table`]) and returns its handle, or
@@ -425,6 +470,7 @@ mod tests {
         assert_eq!(tl_apply(h, seat as u32, (1u64 << 53) as f64), BAD_INPUT);
         assert_eq!(tl_apply(h, 7, -1.0), BAD_INPUT);
         assert_eq!(view(h), view_json(&t), "refused moves change nothing");
+        assert_eq!(tl_auto_pass(h), 0, "the lead never passes");
         // The bot's move is legal and applies.
         let m = tl_bot(h, 1, 0, 9);
         assert!(m >= 0.0);
@@ -432,6 +478,7 @@ mod tests {
         assert!(tl_apply(h, seat as u32, m) > 0);
         tl_free(h);
         assert_eq!(tl_apply(h, seat as u32, m), NO_TABLE);
+        assert_eq!(tl_auto_pass(h), NO_TABLE);
         assert_eq!(tl_view(h), 0);
     }
 
@@ -462,7 +509,7 @@ mod tests {
 /// this crate run natively and the `.wasm` the server loads
 /// (`server/test/rules.test.ts`). `cargo test` checks that the checked-in
 /// file `server/test/fixtures/parity.json` is what this produces today;
-/// `cargo run -p cards-wasm --example parity` writes it again.
+/// `cargo run -p core-wasm --example parity` writes it again.
 pub mod parity {
     use super::*;
 
@@ -481,7 +528,8 @@ pub mod parity {
     /// the host's rule options (`Rules::bits`), the bot levels by
     /// seat, and per move `[seat, move, outcome, probe, probe's verdict,
     /// fnv of the state after, fnv of a seat's view, the auto-finish play
-    /// (mask, or -2) before the move]`, where the probe is a random subset of the
+    /// (mask, or -2) before the move, 1 if auto-pass fired before it, else
+    /// 0]`, where the probe is a random subset of the
     /// mover's hand checked before the move, then the fnv of what seat
     /// `ply % 4` (or the next seat dealt in after it) may see after it;
     /// then the final state in full. Some hands seat only two or three
@@ -518,13 +566,14 @@ pub mod parity {
                     Err(r) => -refusal_code(r),
                 };
                 let auto = t.auto_finish(seat).map_or(-2.0, |c| c.0 as f64);
+                let pass = t.auto_pass(seat) as u8;
                 let mv = bot_move(&t, seat, levels[seat as usize], seed ^ ply);
                 let out = outcome_code(t.apply(seat, mv).expect("bots play legal moves"));
                 if ply > 0 {
                     o.push(',');
                 }
                 let watcher = (0..SEATS as u8).cycle().skip((ply % SEATS as u64) as usize).find(|&s| seated & (1 << s) != 0).unwrap();
-                let _ = write!(o, "[{},{},{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)), fnv(&seat_view_json(&t.view(watcher))), auto);
+                let _ = write!(o, "[{},{},{},{},{},{},{},{},{}]", seat, move_value(mv), out, probe.0, verdict, fnv(&view_json(&t)), fnv(&seat_view_json(&t.view(watcher))), auto, pass);
                 ply += 1;
             }
             let _ = writeln!(o, "],\"end\":{}}}{}", view_json(&t), if k + 1 < hands { "," } else { "" });

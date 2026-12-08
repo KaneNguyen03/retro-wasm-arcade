@@ -509,7 +509,7 @@ impl ArcadeGame for HookMiner {
     }
 
     fn title(&self) -> &'static str {
-        "HOOK MINER"
+        "Hook Miner"
     }
 
     fn accent(&self) -> Color {
@@ -520,9 +520,6 @@ impl ArcadeGame for HookMiner {
         ["SPACE or CLICK: fire hook", "Hit the goal by time-up"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["TAP: fire the hook", "Hit the goal by time-up"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
@@ -646,7 +643,7 @@ impl ArcadeGame for HookMiner {
         }
 
         // Countdown: a fuse strip along the surface with a spark at its head.
-        let frac = (self.time_left / LEVEL_TIME).clamp(0.0, 1.0);
+        let frac = clampf(self.time_left / LEVEL_TIME, 0.0, 1.0);
         let low = frac < 0.25;
         let bar = if low { pal::RED } else { mix(pal::ORANGE, pal::GREEN, (frac - 0.25) / 0.4) };
         art::rect(0.0, SURFACE_Y - 1.0, FIELD.x, 7.0, OUTLINE);
@@ -738,7 +735,7 @@ impl ArcadeGame for HookMiner {
         }
         draw_claw(tip, dir, open);
         let since_landing = tau - (SWING + DROP + REEL);
-        draw_drone(pivot, dir, len / 9.0, (1.0 - since_landing / 0.25).clamp(0.0, 1.0) * (since_landing >= 0.0) as u8 as f32, false, t);
+        draw_drone(pivot, dir, len / 9.0, clampf(1.0 - since_landing / 0.25, 0.0, 1.0) * (since_landing >= 0.0) as u8 as f32, false, t);
         if (0.0..0.7).contains(&since_landing) {
             let k = since_landing / 0.7;
             for i in 0..6 {

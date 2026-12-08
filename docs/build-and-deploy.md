@@ -8,6 +8,7 @@ Jenkins. The arcade server's own provisioning is in [backend.md](backend.md) and
 
 - Rust with the `wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`
 - [Trunk](https://trunkrs.dev) 0.21 or newer: `brew install trunk` or `cargo install trunk --locked`
+- Node.js 20 or newer: `cargo test` runs the page's `flatten` (`web/arcade_net.js`) in it, and `scripts/check.sh` needs it
 
 `cargo` must be the rustup-managed one, because a Homebrew `rust` install has
 no wasm32 standard library. If `which cargo` prints `/opt/homebrew/bin/cargo`,
@@ -36,7 +37,7 @@ with their licences, fetched at start). It is fully static.
 ## Tests
 
 ```sh
-cargo test --workspace                 # the game, the cards crate, cards-wasm
+cargo test --workspace                 # the game, the cards crate, core-wasm
 scripts/build-rules-wasm.sh && (cd server && npm ci && npm test)   # the rules wasm, then vitest in Miniflare
 scripts/test-deploy.sh                 # deploy.sh against a fake wrangler
 ```
@@ -80,9 +81,14 @@ dev server and bundler, and cargo does the compiling:
 3. `web/index.html` uses `copy-file` links to put the `.wasm`, `web/gl.js`
    and the `web/arcade_*.js` plugins into `dist/`, and a `copy-dir` link
    copies `assets/fonts/` to `dist/fonts/`.
-4. A `post_build` hook runs `scripts/wasm-opt.sh`: Binaryen's `wasm-opt -Oz`
-   on the staged wasm (about 100 KB raw and 12 KB gzip smaller; Trunk's own
-   `data-wasm-opt` is part of the Rust pipeline that is not used). The script
+4. A `post_build` hook runs `scripts/wasm-opt.sh`: Binaryen's `wasm-opt -Oz
+   --low-memory-unused --converge` on the staged wasm (about 100 KB raw and
+   15 KB gzip smaller; the two extra flags give about 3 KB of it, for about
+   4 more seconds; Trunk's own `data-wasm-opt` is part of the Rust pipeline
+   that is not used). `--low-memory-unused` goes only to the arcade's own
+   wasm, and only while its lowest data segment starts at 1 KiB or above
+   (`wasm-dis` reads it); `scripts/wasm-opt.sh <file.wasm>`, for a file
+   given by hand, runs without it. The script
    downloads Binaryen at a pinned version once per machine into
    `~/.cache/neon-arcade` (`ARCADE_TOOLS_DIR`) and refuses it unless its
    SHA-256 matches the one written in the script. `target/` keeps cargo's
@@ -345,7 +351,7 @@ Jenkinsfile              CI: lint, security, test, server tests, build, browser 
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker)
 scripts/deploy-api-poc.sh  deploy the online tables' PoC server (--env poc; docs/online-tables.md)
-scripts/build-rules-wasm.sh  build the card rules to server/src/tables/cards.wasm for the online tables
+scripts/build-rules-wasm.sh  build the card rules to server/src/core.wasm for the online tables
 scripts/test-deploy-api.sh  tests deploy-api.sh against a fake wrangler
 scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
@@ -366,7 +372,7 @@ web/arcade_device.js     browser language, reduced motion, safe-area insets, nic
 web/arcade_net.js        the arcade server through fetch: API_BASE (the server; empty means points stay on the device) and GOOGLE_CLIENT_ID, the account and its key
 src/main.rs              hub: screens, transitions, compact HUD, pause sheet, results card, touch pad
 src/hud.rs               in-game screen layout: HUD, touch pad, field and status panel
-src/lobby.rs             lobby: top bar, tabs or rail, Games, Ranking, Shop, Profile, settings sheet
+src/lobby.rs             lobby: top bar, tabs or rail, Games, Ranking, Profile, settings sheet
 src/ui.rs                hub view in CSS px, taps with pressed states, scrolling, widgets, icons
 src/i18n.rs              every UI string in English and Vietnamese, one table
 src/points.rs            points: the Ledger interface and the local (this-device) ledger
@@ -385,7 +391,8 @@ src/tables.rs            the online tables' client (lobby, waiting room, table v
 src/card_ui.rs           card-table widgets both card games share
 web/arcade_tables.js     WebSocket plugin for the online tables
 crates/cards/            card rules (Tiến lên, Poker, bots), no_std, no macroquad; docs/cards.md
-crates/cards-wasm/       the same rules as a small wasm interface for the server's tables
+crates/core-wasm/       the same rules as a small wasm interface for the server's tables
+crates/core/             the server's decisions (each game's limits, the judge of a run), in that wasm
 tools/harness/           browser check and online check (Node + Playwright), see its README
 server/                  the arcade server: Cloudflare Worker + D1, TypeScript, vitest; docs/backend.md
 tools/templates/         what scripts/new-game.sh copies

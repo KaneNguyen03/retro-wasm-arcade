@@ -75,7 +75,7 @@ flowchart LR
 
   rules["crates/cards<br/>no_std rules engine<br/>Tiến lên, Poker, bots"]
   rules -- "linked into" --> client
-  rules -- "cards-wasm" --> rwasm["cards.wasm"]
+  rules -- "core-wasm" --> rwasm["core.wasm"]
 
   pages["Cloudflare Pages<br/>static site"]
   pages -- "index.html, wasm, JS" --> Browser
@@ -107,7 +107,7 @@ flowchart LR
 
 - **One rules engine, two runtimes.** The card rules live in `crates/cards`, a
   dependency-free `no_std` crate. The client links it directly for offline play.
-  `crates/cards-wasm` compiles the same crate to a small C-like WebAssembly interface,
+  `crates/core-wasm` compiles the same crate to a small C-like WebAssembly interface,
   and the Worker's `CardTable` Durable Object loads that module. The server has no
   TypeScript copy of any rule.
 - **Server-authoritative tables.** Each table is a Durable Object that holds its seats,
@@ -128,7 +128,7 @@ decisions: [docs/adr/](docs/adr/README.md).
 | Area | Tools |
 | --- | --- |
 | Client | Rust (2021 edition), [macroquad](https://macroquad.rs) 0.4, `wasm32-unknown-unknown`, [Trunk](https://trunkrs.dev), a few small JS plugins (no wasm-bindgen) |
-| Rules | `crates/cards` (`no_std`, no dependencies), `crates/cards-wasm` for the server |
+| Rules | `crates/cards` (`no_std`, no dependencies), `crates/core-wasm` for the server |
 | Server | TypeScript on Cloudflare Workers, D1 (SQLite), Durable Objects with the WebSocket Hibernation API, optional Google sign-in |
 | Hosting | Cloudflare Pages and Workers, on the free plan |
 | Testing | `cargo test`, property tests against an independent oracle, vitest in Miniflare (`@cloudflare/vitest-plugin`), Playwright with headless Chromium |
@@ -138,7 +138,7 @@ decisions: [docs/adr/](docs/adr/README.md).
 ## Engineering highlights
 
 - **Shared rules, verified twice.** Parity tests replay whole hands played natively
-  (96 of Tiến lên, 80 of Poker) through the server's `cards.wasm` and compare every
+  (96 of Tiến lên, 80 of Poker) through the server's `core.wasm` and compare every
   verdict, every bot choice and the state after every move (for Poker, the seat view).
   Property tests play thousands of seeded Tiến lên hands (1,500 in the main test, 2,304
   across all 96 rule-option sets) and check every offered move against an independent
@@ -179,7 +179,7 @@ Run on 2026-11-29: the Rust suite at commit [`f0bf5ac`](https://github.com/KaneN
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Rust workspace (game, `cards`, `cards-wasm`) | `cargo test --workspace` | 261 passed, 0 failed (184 game, 72 `cards`, 5 `cards-wasm`) |
+| Rust workspace (game, `cards`, `core-wasm`) | `cargo test --workspace` | 261 passed, 0 failed (184 game, 72 `cards`, 5 `core-wasm`) |
 | Server (Worker, Durable Objects, D1 in Miniflare) | `scripts/check.sh --only server` | 192 passed in 14 files, 0 failed |
 
 `scripts/check.sh` runs the full gate: clippy, guardrails, the security step, both test
@@ -222,8 +222,8 @@ rules and procedures (verify a change, fix a bug, add a game, security review).
 ## Run locally
 
 You need Rust with the `wasm32-unknown-unknown` target,
-[Trunk](https://trunkrs.dev) 0.21 or newer and, for `scripts/check.sh` (even
-`--quick`, whose lint step needs it), Node.js 20 or newer.
+[Trunk](https://trunkrs.dev) 0.21 or newer and Node.js 20 or newer: `cargo test`
+runs the page's `flatten` in it, and `scripts/check.sh` (even `--quick`) needs it.
 
 ```sh
 rustup target add wasm32-unknown-unknown

@@ -6,6 +6,10 @@
 // Wall-clock allowance per frame before the page is declared stuck.
 const MS_PER_FRAME = 6000;
 const MS_BASE = 30000;
+const SOCIAL_GAP_FRAMES = 95;
+// Frames a page draws before `open` returns; a page in lockstep is opened
+// with ?hold=OPEN_FRAMES.
+const OPEN_FRAMES = 3;
 
 class Driver {
   // `viewport` is an entry of VIEWPORTS in check.js.
@@ -21,17 +25,41 @@ class Driver {
     return this.page.evaluate(() => JSON.parse(JSON.stringify(window.arcade)));
   }
 
+  // On a page opened with ?hold= (lockstep), lets it draw `n` more frames.
+  // Returns the frames drawn so far.
+  grant(n) {
+    return this.page.evaluate((k) => {
+      const a = window.arcade;
+      if (typeof a.hold === "number") a.hold += k;
+      return a.frame;
+    }, n);
+  }
+
+  held() {
+    return this.page.evaluate(() => typeof window.arcade.hold === "number");
+  }
+
+  async reach(frame, timeout) {
+    await this.page.waitForFunction((target) => window.arcade.frame >= target, frame, { timeout });
+  }
+
   // Waits until `n` more frames have been drawn.
   async frames(n) {
-    const start = await this.page.evaluate(() => window.arcade.frame);
-    await this.page.waitForFunction((target) => window.arcade.frame >= target, start + n, {
-      timeout: MS_BASE + n * MS_PER_FRAME,
-    });
+    await this.reach((await this.grant(n)) + n, MS_BASE + n * MS_PER_FRAME);
   }
 
   // Waits until `test(window.arcade)` holds, for at most `maxFrames` frames.
-  // `test` runs in the page. Returns whether it came true.
+  // `test` runs in the page. Returns whether it came true. In lockstep the
+  // test runs after every frame.
   async until(test, maxFrames) {
+    if (await this.held()) {
+      const by = Date.now() + MS_BASE + maxFrames * MS_PER_FRAME;
+      const met = () => this.page.evaluate(`Boolean((${test.toString()})(window.arcade))`);
+      for (let i = 0; i < maxFrames && !(await met()); i++) {
+        await this.reach((await this.grant(1)) + 1, Math.max(1, by - Date.now()));
+      }
+      return met();
+    }
     const start = await this.page.evaluate(() => window.arcade.frame);
     const source = `(${test.toString()})(window.arcade) || window.arcade.frame >= ${start + maxFrames}`;
     await this.page.waitForFunction(source, null, { timeout: MS_BASE + maxFrames * MS_PER_FRAME });
@@ -44,10 +72,46 @@ class Driver {
     await this.page.evaluate((value) => (window.arcade.speed = value), n);
   }
 
+  // Frames the page draws while the browser draws `ticks` animation frames:
+  // 0 in lockstep.
+  idleFrames(ticks) {
+    return this.page.evaluate(
+      ([n, ms]) =>
+        new Promise((resolve, reject) => {
+          const from = window.arcade.frame;
+          let left = n;
+          const tick = () => (--left > 0 ? requestAnimationFrame(tick) : resolve(window.arcade.frame - from));
+          requestAnimationFrame(tick);
+          setTimeout(() => reject(new Error(`${n} browser frames took over ${ms} ms`)), ms);
+        }),
+      [ticks, MS_BASE + ticks * MS_PER_FRAME]
+    );
+  }
+
   // Mean wall-clock time per frame, in ms, over the next `n` frames.
   // Single frame gaps are bursty under software rendering, so this measures
-  // the whole span.
+  // the whole span. In lockstep the frames are granted together, so they
+  // run back to back, and the page times them; null if it saw too few.
   async frameTime(n) {
+    if (await this.held()) {
+      return this.page.evaluate(
+        ([k, ms]) =>
+          new Promise((resolve, reject) => {
+            const a = window.arcade;
+            const end = a.frame + k + 1;
+            let first = null;
+            a.hold += k + 1;
+            const tick = () => {
+              if (first === null && a.frame > end - k - 1 && a.frame < end) first = [a.frame, a.at];
+              if (a.frame < end) return requestAnimationFrame(tick);
+              resolve(first && (a.at - first[1]) / (a.frame - first[0]));
+            };
+            requestAnimationFrame(tick);
+            setTimeout(() => reject(new Error(`${k + 1} frames took over ${ms} ms`)), ms);
+          }),
+        [n, MS_BASE + (n + 1) * MS_PER_FRAME]
+      );
+    }
     const read = () => this.page.evaluate(() => [window.arcade.frame, window.arcade.at]);
     await this.frames(1);
     const [f0, t0] = await read();
@@ -64,7 +128,7 @@ class Driver {
       url.searchParams.set(key, String(value));
     }
     await this.page.goto(url.toString(), { waitUntil: "load" });
-    await this.page.waitForFunction(() => window.arcade && window.arcade.frame >= 3, null, { timeout: firstFramesMs });
+    await this.page.waitForFunction((n) => window.arcade && window.arcade.frame >= n, OPEN_FRAMES, { timeout: firstFramesMs });
   }
 
   async target(name) {
@@ -263,4 +327,4 @@ async function mash(d, step) {
   }
 }
 
-module.exports = { Driver, mash };
+module.exports = { Driver, mash, OPEN_FRAMES, MS_BASE, MS_PER_FRAME, SOCIAL_GAP_FRAMES };

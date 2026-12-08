@@ -1,6 +1,11 @@
 //! What the arcade's client (`src/`), server (`server/src`) and page glue
-//! (`web/`) must agree on: shared constants, the points rule, and why a card
-//! table closes a socket or refuses ([`CloseCode`], [`Refusal`]).
+//! (`web/`) must agree on: shared constants, the points rule, the Vietnam
+//! day and week ([`day_of`], [`week_of`], [`week_start`]), why a card
+//! table closes a socket or refuses ([`CloseCode`], [`Refusal`]), every
+//! message the client sends to a table ([`ClientMsg`]) with its one writer,
+//! the one reader of what the page hands over from a table ([`Fields`]), and
+//! a table's `state` read from it: what every game says ([`TableView`]),
+//! then Tiến lên's part ([`TienLenView`]) or Poker's ([`PokerView`]).
 //!
 //! The client uses this crate. `scripts/gen-proto.sh` writes the same values
 //! to `server/src/gen/proto.ts` and `web/arcade_proto.js` (the example
@@ -8,8 +13,25 @@
 //! files differ from what this crate generates.
 #![no_std]
 
+extern crate alloc;
 #[cfg(test)]
 extern crate std;
+
+mod client_msg;
+pub use client_msg::{json_string, ClientMsg};
+mod fields;
+pub use fields::Fields;
+mod poker;
+pub use poker::{PokerHand, PokerView, POKER_SEATS};
+mod tien_len;
+pub use tien_len::{HandView, LastMove, ResultView, TallyLine, TienLenView, TIEN_LEN_RULES, TIEN_LEN_SEATS};
+mod time;
+pub use time::{day_of, week_of, week_of_day, week_start, DAY_MS, VN_OFFSET_MS};
+mod view;
+pub use view::{Phase, SeatKind, SeatView, TableView};
+
+use alloc::borrow::ToOwned;
+use alloc::string::String;
 
 /// Most points a score alone can give.
 pub const MAX_FROM_SCORE: u32 = 50;
@@ -39,6 +61,16 @@ pub fn points_for(score: u32, won: bool, new_best: bool) -> u32 {
 /// for exactly these and refuses a run of any other.
 pub const GAME_IDS: [&str; 7] = ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"];
 
+/// Offline Tiến lên's points for first to fourth place, before the room's
+/// multiplier.
+pub const TIEN_LEN_PLACE_POINTS: [u32; 4] = [300, 150, 60, 0];
+/// Offline Tiến lên's points multiplier per room, lowest first.
+pub const TIEN_LEN_ROOM_MULTS: [u32; 3] = [1, 2, 3];
+/// The most an offline Tiến lên win at the deal (an instant win) scores:
+/// first place in the top room, with no round played. The server accepts a
+/// win scoring this or less before the shortest win by play.
+pub const TIEN_LEN_QUICK_WIN_SCORE: u32 = TIEN_LEN_PLACE_POINTS[0] * TIEN_LEN_ROOM_MULTS[TIEN_LEN_ROOM_MULTS.len() - 1];
+
 macro_rules! name_letters {
     () => {
         "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ"
@@ -56,11 +88,38 @@ pub const NICKNAME_MAX: usize = 16;
 /// Letters beyond ASCII that names, chat and UI strings may use: Latin-1 (é,
 /// ë, ü, ñ, ...) and Vietnamese, in both cases. The game's fonts draw these.
 pub const NAME_LETTERS: &str = name_letters!();
+
+/// A nickname as the player may have it: NFC letters from ASCII and
+/// `NAME_LETTERS`, digits, space, dot, dash and underscore; runs of spaces
+/// squeezed, trimmed, at most `NICKNAME_MAX` characters. The page applies the
+/// same rule (`clean` in `web/arcade_device.js`).
+#[inline]
+pub fn clean_nickname(raw: &str) -> String {
+    let mut out = String::new();
+    let mut count = 0;
+    for c in raw.chars() {
+        let c = if c.is_whitespace() { ' ' } else { c };
+        let ok = c.is_ascii_alphanumeric() || " ._-".contains(c) || NAME_LETTERS.contains(c);
+        if !ok || (c == ' ' && (out.is_empty() || out.ends_with(' '))) {
+            continue;
+        }
+        out.push(c);
+        count += 1;
+        if count >= NICKNAME_MAX {
+            break;
+        }
+    }
+    out.trim_end().to_owned()
+}
 /// Typographic marks a chat line may use besides [`NAME_LETTERS`].
 pub const CHAT_MARKS: &str = chat_marks!();
 /// Everything drawn besides printable ASCII: [`NAME_LETTERS`], then
 /// [`CHAT_MARKS`].
 pub const EXTRA_CHARS: &str = concat!(name_letters!(), chat_marks!());
+/// The emoji a chat line may hold, then the card suits besides the heart:
+/// one code point each, kept as they are by the server. The fonts cannot
+/// draw them; the client shows each its own way.
+pub const CHAT_EMOJI: &str = "🙂😊☺😀😃😄😁😆😂🤣😉😛😜😝😮😲😢😭🙁☹😞😡😠😐😎❤♥💕💖😍👍👎👏🎉🔥♠♣♦♤♡♢♧";
 /// Longest chat line, in characters.
 pub const CHAT_MAX_CHARS: usize = 250;
 
@@ -253,6 +312,7 @@ refusals! {
     NotSeated = "not_seated",
     Empty = "empty",
     TooLong = "too_long",
+    EmojiUnsupported = "emoji_unsupported",
     FunOff = "fun_off",
     TableFull = "table_full",
     TooManyTables = "too_many_tables",
@@ -269,6 +329,7 @@ refusals! {
     RateLimited = "rate_limited",
     DailyHands = "daily_hands",
     TablesFull = "tables_full",
+    TooFast = "too_fast",
 }
 
 #[cfg(test)]
@@ -339,6 +400,17 @@ mod tests {
     }
 
     #[test]
+    fn chat_emoji_are_single_code_points_apart_from_the_drawn_letters() {
+        let emoji: Vec<char> = CHAT_EMOJI.chars().collect();
+        assert_eq!(emoji.len(), 42);
+        for (i, c) in emoji.iter().enumerate() {
+            let n = *c as u32;
+            let joiner = matches!(n, 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF | 0x200D | 0x1F1E6..=0x1F1FF | 0x20E3 | 0xE0000..=0xE007F);
+            assert!(!c.is_ascii() && !EXTRA_CHARS.contains(*c) && !joiner && !emoji[..i].contains(c), "{c}");
+        }
+    }
+
+    #[test]
     fn a_room_code_has_no_look_alike_letters() {
         let letters: Vec<char> = ROOM_CODE_ALPHABET.chars().collect();
         assert_eq!(letters.len(), 31);
@@ -355,6 +427,12 @@ mod tests {
         for (chips, blind) in PRACTICE_POKER {
             assert!(PRACTICE_CHIPS.contains(&chips) && PRACTICE_BLINDS.contains(&blind) && blind * 10 <= chips, "{chips} {blind}");
         }
+    }
+
+    #[test]
+    fn tien_len_rooms_go_up_and_first_place_pays_most() {
+        assert!(TIEN_LEN_ROOM_MULTS.windows(2).all(|w| w[0] < w[1]));
+        assert!(TIEN_LEN_PLACE_POINTS.windows(2).all(|w| w[0] > w[1]));
     }
 
     #[test]
@@ -402,10 +480,11 @@ mod tests {
             (Already, "already"), (Busy, "busy"), (NotPlaying, "not_playing"), (Stale, "stale"), (NotHost, "not_host"), (NotNow, "not_now"),
             (TooFew, "too_few"), (BadSeat, "bad_seat"), (BadReaction, "bad_reaction"), (TooSoon, "too_soon"),
             (ChatPrivateOnly, "chat_private_only"), (ChatOff, "chat_off"), (NotSeated, "not_seated"), (Empty, "empty"), (TooLong, "too_long"),
-            (FunOff, "fun_off"), (TableFull, "table_full"), (TooManyTables, "too_many_tables"), (TooManyRooms, "too_many_rooms"),
+            (EmojiUnsupported, "emoji_unsupported"), (FunOff, "fun_off"), (TableFull, "table_full"), (TooManyTables, "too_many_tables"), (TooManyRooms, "too_many_rooms"),
             (NotFound, "not_found"), (BadRequest, "bad_request"), (UnknownRoom, "unknown_room"), (RoomExists, "room_exists"),
             (WrongGame, "wrong_game"), (Removed, "removed"), (BadTicket, "bad_ticket"), (KeyRevoked, "key_revoked"),
             (ExpectedWebsocket, "expected_websocket"), (RateLimited, "rate_limited"), (DailyHands, "daily_hands"), (TablesFull, "tables_full"),
+            (TooFast, "too_fast"),
         ];
         let listed: Vec<(Refusal, &str)> = Refusal::KNOWN.iter().map(|&r| (r, r.into())).collect();
         assert_eq!(listed, known);

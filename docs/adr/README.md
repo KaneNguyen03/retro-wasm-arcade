@@ -12,7 +12,7 @@ the old one, and updates [../architecture.md](../architecture.md),
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](0001-shared-no-std-rules-crate.md) | One no_std rules crate for client and server, compiled to wasm for the server | Accepted |
+| [0001](0001-shared-no-std-rules-crate.md) | One no_std rules crate for client and server, compiled to wasm for the server | Accepted, amended 2026-12-08 |
 | [0002](0002-server-authoritative-tables-on-durable-objects.md) | Server-authoritative card tables on Durable Objects | Accepted |
 | [0003](0003-everything-drawn-in-code.md) | No image assets: everything drawn in code | Accepted |
 | [0004](0004-cloudflare-free-plan-with-budgets.md) | Cloudflare free plan, with write budgets and daily caps | Accepted |

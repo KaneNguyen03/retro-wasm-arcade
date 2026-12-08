@@ -68,6 +68,10 @@ What Cloudflare's documentation said on 2026-11-28:
   are free; objects idle under the WebSocket Hibernation API are not billed
   for duration. The limits page is inconsistent about storage per object on
   Free (10 GB in its table, 1 GB in its FAQ); a card table needs kilobytes.
+  These limits are the Cloudflare account's: production and the PoC share
+  them. The tables count the Durable Object requests they cause and seat
+  nobody new past 80,000 a day (`docs/online-tables.md`, "Durable Object
+  requests").
 - **This server uses no Durable Object yet.** Accounts, points and the board
   need no coordination beyond what D1 statements give, so they are plain
   Worker requests. Durable Objects come with the card tables.
@@ -136,7 +140,7 @@ The server stores only SHA-256 hashes of keys and codes (both long random
 values, so a plain hash is enough and costs no CPU).
 
 **Nicknames** use the game's own rule, applied again on the server
-(`server/src/names.ts`, as `clean_nickname` in `src/common.rs`; both take
+(`server/src/names.ts`, as `clean_nickname` in `crates/proto`; both take
 the letters and the length from `crates/proto`): NFC, ASCII letters and
 digits, the Vietnamese and Latin-1 letters the fonts draw, space, dot, dash,
 underscore, at most 16 characters. A short abuse filter (English and Vietnamese written without
@@ -212,7 +216,8 @@ sends `score`, `won` and its length in seconds when it ends. The server:
    leaves the ticket usable for a retry;
 2. measures the run as the time between ticket and result on its own clock,
    or the client's claim if shorter;
-3. refuses it (`422`, nothing recorded) when the score is impossible:
+3. refuses it (`422`, nothing recorded) when the score is impossible
+   (`judge` in `crates/core`, run in the server's wasm):
 
 | Reason | Rule |
 | --- | --- |
@@ -221,10 +226,11 @@ sends `score`, `won` and its length in seconds when it ends. The server:
 | `too_short` | a score above 0 in less than the game's minimum (2 s) |
 | `win_too_fast` | a win quicker than the game's shortest possible win |
 | `scored_too_fast` | score above `burst + perSecond × seconds` |
+| `unknown_game` | the ticket's game has no limits in `GAME_RULES` (a game taken out after its run started) |
 
 4. computes points with the game's rule, `points_for` in `crates/proto`
-   (`pointsFor` in `server/src/gen/proto.ts` is generated from that crate,
-   and `server/test/proto.test.ts` holds the two equal):
+   (the server runs that function in its wasm, `pointsFor` in
+   `server/src/games.ts`):
    0 for a score of 0, else half the square root of the score, 1 to 50, plus
    15 for a win and 5 for a new best. The new best is the server's own
    record per account and game, not the client's;
@@ -240,9 +246,13 @@ so results sent at the same moment cannot pass a cap or both get the
 new-best bonus. Every query is parameterised. Request bodies over 2 KB are
 refused, by their declared length before they are read.
 
-The caps per game (`server/src/games.ts`), from each game's scoring code,
+The caps per game (`GAME_RULES` in `crates/core`), from each game's scoring code,
 set at about twice the fastest play we could construct so a strong player
-is never refused:
+is never refused. One limit remains: the server times a run from when its
+ticket reached it (step 2), so a run of a few seconds whose ticket arrived
+late is refused as `too_short` when it scored and the server saw it for
+under 2 s. A Tiến lên win at the deal, at about 4 s or more, needs a ticket
+more than about 2 s late for that.
 
 | Game | Max score | Per second | Burst | Shortest win | Why |
 | --- | --- | --- | --- | --- | --- |
@@ -251,7 +261,8 @@ is never refused:
 | Link Tiles | 4,860 | 100 | 1,600 | 20 s | 48 pairs at 20 plus up to 50 combo (3,360), plus 5 a second left of 300 at the clear (1,500) |
 | Star Flock | 500,000 | 400 | 600 | no win | 40 to 120 a bird, 200 a spare power-up, 300 a flock; three beams every 0.27 s at full power |
 | Bomb Maze | 4,000 | 150 | 1,000 | 8 s | 300 for each of three wisps, 10 a crate, up to 900 time bonus at the win |
-| Tiến lên (vs bots) | 3,000 | 60 | 1,000 | 15 s | 300/150/60/0 for the place, 20 a round, 50 a chop, times the room (x1 to x3): about 2,580 at most; points only, never coins |
+| Tiến lên (vs bots) | 3,000 | 60 | 1,000 | 15 s; 2 s at 900 or less | 300/150/60/0 for the place (`proto::TIEN_LEN_PLACE_POINTS`), 20 a round, 50 a chop, times the room (x1 to x3): about 2,580 at most, the place points at once at the end; a win by play means playing out 13 cards against three bots, so not under 15 s; a win at the deal (an instant win, about one hand in 88) scores the place points alone, at most 900 in the top room (`quick_win_score`, `proto::TIEN_LEN_QUICK_WIN_SCORE`), and its run lasts about 4 s or more, so a win of 900 or less passes from 2 s (a run scoring 0, won or lost, passes at any length and earns nothing); no coins at stake, and like any run its points earn play coins within the daily play cap |
+| Poker (vs bots) | 610 | 60 | 610 | 2 s | 10 for each hand the player plays (a run is at most 5 hands, `HANDS` in `src/games/poker.rs`), then the chips won over the run, at most 500, at its end: 550 at most; the quickest hand, every bot folding to the player, still takes five bot turns of 0.48 s; practice chips, no coins at stake, and like any run its points earn play coins within the daily play cap |
 
 Why the daily cap is 1,000: an honest evening of play earns 200 to 400
 points (a run gives 5 to 30), so 1,000 is never reached by playing, and it
@@ -325,8 +336,10 @@ and the database's CHECK constraints roll it back when a rule is broken):
 ## Weekly leaderboard
 
 Weeks start **Monday 00:00 in Vietnam (Asia/Ho_Chi_Minh, UTC+7, no daylight
-saving), which is Sunday 17:00 UTC.** The week number is the same formula as
-`week_of` in `src/points.rs`. The board is the top 50 by points earned that
+saving), which is Sunday 17:00 UTC.** The week number is `proto::week_of`;
+the server runs it in its wasm (`weekOf` in `server/src/time.ts`), and the
+client's offline count uses
+`proto::week_of_day` on the device's own clock. The board is the top 50 by points earned that
 week; ties go to whoever reached the total first. The player's own rank is
 included even outside the top 50. All-time totals stay on the account.
 
@@ -431,18 +444,22 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   the Durable Objects' alarms with it, so they still fire on time
   (libfaketime hangs workerd). `scripts/check.sh` does not run it: it would
   double the server step.
-- Tests reach a card table through `server/test/seams.ts`: `snapshot` (a
-  copy of its state, with its clock, write count, alarm, storage, the hand
-  and what a player sees), `patch` (edit the state, saved or not), `seeds`
-  (the deals), `timers` (bot moves), `clock` (skew, hold, release), `vars`
-  (bindings), `writes` (storage writes while something runs) and
+- Every test reaches a card table only through `server/test/seams.ts`:
+  `snapshot` (a copy of its state, with its clock, write count, alarm,
+  storage, the hand, what a player sees, the table's actions this minute
+  and a player's message counts), `patch` (edit the state, saved
+  or not), `seeds` (the deals), `timers` (bot moves), `clock` (skew, hold,
+  release), `dropAlarm` (the pending alarm removed), `drained` (the events
+  it took in, handled), `vars` (bindings), `writes` (storage writes while
+  something runs) and
   `internals`, which marks a test that still reads or replaces the engine's
   own fields: each such call needs a test hook in the engine's test build
   when the table moves to Rust
-  ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)). `advance`,
-  `runDurableObjectAlarm` and `evictDurableObject` stay as they are. The
-  files `git grep -l 'inside(' server/test` lists still reach into the
-  table directly until they move to the seams.
+  ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)). The helpers
+  in `server/test/tables-helpers.ts` (`skew`, `advance`, `plainDeals`,
+  `privateRoom`, `deal`) are built on the seams, and `inside`, the one call
+  into a table, is private to `seams.ts`. `runDurableObjectAlarm` and
+  `evictDurableObject` stay as they are.
 
 ### Wire fixtures
 
@@ -450,7 +467,7 @@ A recorded copy of what a page and the server say to each other, so that a
 change meant to keep the wire as it is (typed messages, the table engine in
 Rust: [ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)) can prove it.
 
-**The goldens.** `server/test/wire.test.ts` plays ten scenarios through the
+**The goldens.** `server/test/wire.test.ts` plays sixteen scenarios through the
 same helpers as every other test, and each is kept as
 `server/test/fixtures/wire/<scenario>.jsonl`:
 
@@ -466,25 +483,57 @@ same helpers as every other test, and each is kept as
 | Poker quick join | the wait, bots fill, a full hand against five bots |
 | Poker private room | join by code, practice chips and blind, a bot seat, rule options refused, a full hand with two people and a bot, a sticker, PLAY AGAIN from both |
 | Poker reconnect | the socket closes mid-hand, resume brings back the same seat and cards |
+| Tiến lên alone in a room | the host's refusals before a hand (`not_playing`; `not_now` for auto-finish, chat and fun turned on; `already`, the one refusal with no `for`), a seat that does not exist, an empty chat line, every bot seat emptied, START with one at the table (`too_few`), the room closes (4002) |
+| Tiến lên two people | no bots (`seated` 3); the rules' refusals (`cannot_pass_lead`, `not_in_hand`, `not_a_combination`, `must_include_lowest`, `does_not_beat`, with two cards sent up); a third on the waiting list (`"seat":-1` and `waiting` in the join, `you` -1, `seats[].next`, a sticker refused `not_seated`, leaving); the leader keeps the lead; auto-finish (`hand.auto`, `last.auto`: three pairs in a row); PLAY AGAIN from one (`ready`) |
+| Tiến lên won outright | coins at stake (`TABLE_STAKES` on): two stakes held, a new account that cannot stake (`stake.reason`), a deal won outright (`result.instant`, no play) and settled in the same event (`result.coins`, `staked`, `stake.mine`) |
+| Tiến lên public table | chat refused at a public table, a move before the deal, a hand cut short (`aborted: "too_long"`: the seven keys of an aborted result), resuming a public table, too many messages (4008) |
+| Tiến lên closed at the deal | signed out (4003) after a new recovery code, whose old key's socket is refused (401), the day's hands (4005, then 429 `daily_hands` on a join), the tables full (4006, then 429 `tables_full`) |
+| Poker heads-up | two people, no bots; the rules' refusals (`cannot_check`, `nothing_to_call`, `bad_raise`) and a `play` at a Poker table; a raise, an all-in (a stack of 0) and a fold; in the results a full room (409 `table_full`), a code joined as Tiến lên (409 `wrong_game`) and a resume with no seat (404 `not_seated`); a hand cut short (`hand: null`) |
 
-Not covered by a golden yet:
+Not covered by a golden, and why:
 
-- close codes 4000 (no table), 4002 (table closed), 4003 (signed out), 4005
-  (daily hands), and 4006 (tables full) once it exists;
-- frames a client sends: a Poker fold or raise, a Tiến lên play of more than
-  one card, auto-finish turned on, chat or fun turned on by the host;
-- Poker: refusals from the rules, close codes, chat, reactions, throws,
-  setup and kick;
-- Tiến lên refusals from the rules (the only one recorded is out of turn) and
-  the table's other refusals (`table_full`, `not_seated`, `not_playing`,
-  `not_now`, `too_few`, `too_many_tables`, `chat_private_only`, `busy`,
-  `bad_seat`, `empty`);
-- views with coins, an aborted result, a seat on the waiting list, a win
-  dealt outright, an all-in or a side pot;
-- HTTP: an unknown route (404), a body too large (413), a rate limit (429),
-  resuming a public table, and every response header;
-- Google sign-in (its tokens are signed with a key made fresh each run), the
-  coins routes, and the lobby's Durable Object calls (not on the wire).
+- Not reachable over the wire: close 4000 (every socket gets its attachment
+  as it is accepted, and a table closes its sockets before it drops its
+  state); the refusal `hand_over` (a finished hand goes to the results in
+  the same event); `no_table` and `refused` (fallbacks for an answer of the
+  rules with no name); the socket's 403 `removed` (a kick deletes the
+  account's tickets, and a join refuses the account first); the table's 426
+  (the Worker checks the upgrade first).
+- Reachable only at a cost no step needs, more hands or tens of KB of state
+  for one value: `busy` (31 actions in a minute, 41 seat changes, or the
+  room's chat cap); `table_full`, `too_many_tables` and `removed` for PLAY
+  AGAIN (a connected player who lost the seat, two hands without a move);
+  `raise_not_open` (a short all-in that does not reopen betting);
+  `no_finish_on_twos`, and a bomb (`last.chop`), which need a seed that
+  deals one; `rate_limited` on any route.
+- Kept in the TypeScript shell
+  ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)): a table's queue
+  and its time limits. Its 503 `busy` on the socket route, and the 1013
+  close, which never reaches a client, are checked by
+  `server/test/table-timeouts.test.ts`.
+- The hard stop in the middle of a hand (`aborted: "tables_full"`, then 4006
+  in the same event): it belongs in a scenario of its own.
+- `too_fast` (a message dropped past a socket's 12 in 10 s) and the close
+  for a second window past 12 within a minute. The one recorded burst, 37
+  pings at a public table, never gets `too_fast` (pings are always
+  answered) and stays in one window, so it is closed only at the 37th;
+  `server/test/between-hands.test.ts` ("repeats and the socket limits")
+  checks each case.
+- Poker's chat, reactions, throws, setup, kick and closes: the same code as
+  the recorded Tiến lên ones; only the view differs, and every Poker phase
+  is recorded.
+- Side pots: the Poker view has one `pot`, and `contributed` per seat.
+- A play of more than one card that a person sends and the table accepts:
+  bots' pairs, runs and straights, and auto-finish's three pairs in a row,
+  are recorded.
+- What only the Worker answers: OPTIONS (204), a foreign origin (403), the
+  socket route's own 400 and 403, an unknown route (404), a body too large
+  (413), `bad_json`, `bad_game`, `bad_seats`, `bad_room`,
+  `nickname_refused`, `too_many_tables` and `too_many_rooms` on a join,
+  `no_table` and `no_code` (503), a 500, the runs' other refusals, Google
+  sign-in (its tokens are signed with a key made fresh each run), the coins
+  routes, and every response header (none is recorded; no client reads
+  one); and the lobby's Durable Object calls (not on the wire).
 
 **Format.** One JSON object per line. The first line names the scenario.
 Then what the client side did, in order, each with its `step`:
@@ -494,7 +543,11 @@ Then what the client side did, in order, each with its `step`:
   (`https://share.test/?room=`, set for these scenarios, so a change of a
   link's scheme or host fails), a table's clock moved (`skew`, with `alarm`
   when its alarm then ran), deals from fixed seeds (`deals: "plain"`:
-  `plainDeals` in `server/test/tables-helpers.ts`), stakes off;
+  `plainDeals` in `server/test/tables-helpers.ts`; `deals: "outright"`, the
+  first seeds that deal an outright win), stakes off, an account made old
+  enough to stake (`account: "aged"`), the day's hands of a fresh account set
+  (`handsToday`), the day's writes at all tables set and put back
+  (`tableWritesToday`);
 - `req` and `res`: an HTTP exchange (`route`; `at`, the request's clock less
   `NOW`; the address, the bearer key, the origin; `status`);
 - `open`: a socket opened with its ticket; `up`: a frame the client sent;
@@ -523,8 +576,13 @@ replaced: hosts and schemes are kept as sent.
 every table clock reading is exact; alarms are held in memory instead of set,
 and run only when a step runs them (`advance`); deals come from fixed seeds and bots move at
 once on the table's clock; a socket's messages are known to be handled (a
-`ping` and its `pong`) before another socket or a step acts; a scenario ends
-with the table waiting for a person. The recordings were byte-identical over
+`ping` and its `pong`), and a close the server sends known to have arrived,
+before another socket or a step acts; a scenario ends with the table waiting
+for a person, or with every socket closed. Every scenario uses fresh
+accounts, so a counter of one account is set and left; a scenario that moves
+a counter every table shares (the day's writes) puts it back. A control line
+names the value set, never one found, which would depend on the order of the
+tests. The recordings were byte-identical over
 repeated runs, alone (`-t`), in the whole suite and on a loaded machine.
 
 **Commands.** `scripts/wire-fixtures.sh` records the goldens again over the
@@ -544,7 +602,16 @@ first line that differs (once what the server says now has passed the same
 scan). Both modes first run `server/test/wire-fixtures.self-test.mjs`
 (`node --test`): a share link keeps its scheme and host, ids and tickets are
 replaced whatever their letters (a seeded loop of 20,000), and the scan
-catches a planted value of every kind above.
+catches a planted value of every kind above. `cargo test -p proto` reads
+every `up` frame of the goldens: `proto::ClientMsg` must write each one back
+byte for byte. A frame that is malformed on purpose needs a line in that
+test's list (`MALFORMED` in `crates/proto/tests/client_msg.rs`), and so does
+a chat text that `JSON.stringify` escapes differently: a tab or a line break
+is `\t` or `\n` in a golden, `\u0009` or `\u000a` from `ClientMsg`. It also
+flattens every `down` frame and `res` body into `key=value` lines as
+`web/arcade_net.js` does, checks the text against that file's own `flatten`
+(run in Node, which the test needs), and reads it with `proto::Fields` as the
+client's old reader did.
 
 **Other recordings, not goldens.** `WIRE=all npx vitest run` also writes what
 every other test says to `harness-out/wire/tests/` (git-ignored), with the
@@ -573,13 +640,18 @@ npx wrangler login                      # or export CLOUDFLARE_API_TOKEN and CLO
 npx wrangler d1 create neon-arcade      # prints database_id = "<uuid>"
 # put that id in server/wrangler.toml, replacing 00000000-0000-0000-0000-000000000000
 npx wrangler d1 migrations apply DB --remote
+../scripts/build-rules-wasm.sh          # src/core.wasm, the card rules the tables load
 npx wrangler deploy                     # prints https://neon-arcade-api.<your-subdomain>.workers.dev
 curl https://neon-arcade-api.<your-subdomain>.workers.dev/v1/health   # {"ok":true}
 ```
 
-The first `wrangler deploy` on an account without a `workers.dev`
-subdomain asks you to pick one. No secret needs to be set: the salt for
-address hashes is made by the Worker on first use and kept in D1.
+Build `core.wasm` again before every deploy by hand (`scripts/deploy-api.sh`
+does): a Worker bundled with one built before a change to the rules
+interface refuses it (`core.wasm speaks interface …`) at the first card
+table, while `/v1/health` still answers. The first `wrangler deploy` on an
+account without a `workers.dev` subdomain asks you to pick one. No secret
+needs to be set: the salt for address hashes is made by the Worker on first
+use and kept in D1.
 
 ### 2. Turn it on in the game
 
@@ -658,7 +730,7 @@ into this, without changing what exists:
   workspace crate being written alongside, with no macroquad dependency),
   compiled to `wasm32-unknown-unknown` and imported by the Worker as a
   WebAssembly module (Wrangler bundles `.wasm` imports;
-  `import rules from "./cards.wasm"` and `new WebAssembly.Instance`). The
+  `import rules from "./core.wasm"` and `new WebAssembly.Instance`). The
   server and the browser then run the same rules: the browser for showing
   legal moves, the object as the authority that deals, checks every move and
   plays the bots. Nothing found rules this out on the free plan: the

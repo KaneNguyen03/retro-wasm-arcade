@@ -17,8 +17,9 @@ every Jenkins build.
 | Layer | Where | Language, runtime | What it is |
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
-| Rules wasm boundary | `crates/cards-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle) that the server loads. No rule of its own. |
-| Shared constants | `crates/proto` | Rust, `no_std`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), the ids of the games that earn points and the points rule (`points_for`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
+| Server wasm boundary | `crates/core-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle), `proto`'s points rule and Vietnam day and week, and `arcade-core`'s judge, that the server loads. No rule of its own. |
+| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, then `TienLenView`, Tiến lên's part, or `PokerView`, Poker's), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, offline Tiến lên's place points and room multipliers with the most a win at the deal scores (`TIEN_LEN_QUICK_WIN_SCORE`, which `crates/core` uses), the points rule (`points_for`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
+| Server decisions | `crates/core` (package `arcade-core`: a crate named `core` would hide Rust's own) | Rust, `no_std`, depends on `proto` only | What the server decides in Rust: each game's limits (`GAME_RULES`, in the order of `proto::GAME_IDS`, held to it by a test) and the judge of a run's result (`judge`, its refusals the enum `Refused`). Only the server uses it, through `crates/core-wasm`. |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and seven games in one binary. Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
@@ -34,11 +35,11 @@ every Jenkins build.
 
 | Group | Modules | Role |
 | --- | --- | --- |
-| Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), pause sheet, results card; the frame round the field by the game's `Chrome` (the arcade bezel and status panel, or a card table's one background). |
-| Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel). |
+| Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), pause sheet, results card; the frame round the field by the game's `Chrome` (the arcade bezel and status panel, or a card table's one background and app bar); while the pause sheet is up, an online table (`ArcadeGame::live_while_paused`) is still updated, with no input. |
+| Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel), and a card table's app bar with its ⋯ and leave sheets, drawn with `kit.rs`. |
 | Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
-| Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `cards_art.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, cards and felt drawing. |
-| Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`, `TableView`, the JSON reader). |
+| Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow), the calm controls the card rooms and the hub share (a button that fires on release and sinks while held, an icon button, a chip, a bottom sheet over a full-window scrim, a switch, a toast, a flat surface, a tag), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
+| Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView` or `proto::PokerView`). |
 | Shared | `common.rs`, `art.rs`, `theme.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the card rooms' design tokens (colours, type sizes, motion times; constants only); the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese; device facts (language, insets, reduced motion, local clock); test hooks. |
 
 What each group uses today (from the `crate::` paths in the code):
@@ -46,7 +47,7 @@ What each group uses today (from the `crate::` paths in the code):
 | From | Uses |
 | --- | --- |
 | Hub | Lobby, Games, Online (`online`, `points`, `tables`), Shared; not the Card UI |
-| Lobby | Games, Card UI (`cards_art`), Online, Shared |
+| Lobby | Games, Card UI (`cards_art`, `kit`), Online, Shared |
 | Games | Shared, Card UI, `tables.rs`, `cards`; and, as a debt, Lobby (`tien_len`) |
 | Card UI | Shared (`art`, `common`, `ui`, `i18n`, `post`, `harness`, `theme`), `cards` |
 | Online | Shared, Games (`all()` for the board), `cards` (`tables.rs`); and, as a debt, Lobby (`online.rs`) |
@@ -59,12 +60,13 @@ Every group may use `proto`.
 | Module | Role |
 | --- | --- |
 | `index.ts` | The Worker's router: every HTTP route, CORS, auth, rate counters, daily caps; hands `/v1/tables/*` to the Durable Objects. Exports the `Env` type and the two Durable Object classes. |
-| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` takes `pointsFor` and the bonuses from `gen/proto.ts`; a server test holds its limits to the games of `proto::GAME_IDS`. |
-| `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants and `pointsFor`. Never edited by hand. |
+| `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` computes `pointsFor` with `proto::points_for` and `judge` with `arcade_core::judge` in the server's wasm (through `core.ts`), turns the judge's code into the reason the client gets, and takes the bonuses from `gen/proto.ts`; the limits are `GAME_RULES` in `crates/core`. `time.ts` computes `dayOf`, `weekOf` and `weekStart` with `proto::day_of`, `week_of` and `week_start` in the wasm, refusing a time or week no caller passes before the call, and keeps `utcDayOf`. |
+| `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants. Never edited by hand. |
 | `wasm.d.ts` | The type of a `.wasm` import. |
 | `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |
 | `tables/lobby.ts` | `TableLobby` Durable Object: quick join, which account sits where. |
-| `tables/rules.ts` | The only loader of `cards.wasm`; `Hand` and `PokerHand` wrap the wasm exports. |
+| `core.ts` | The only loader of the server's wasm (`core.wasm`): `core()` makes the instance, `guarded` throws it away after a trap, `coreGeneration()` counts the restarts. |
+| `tables/rules.ts` | `Hand` and `PokerHand` wrap the wasm's card exports, through `core.ts`. |
 | `tables/escrow.ts`, `tables/settle.ts` | Stakes: eligibility, pair caps, holds and settlement through `coins.ts` (behind `TABLE_STAKES`, off); integer payout arithmetic. |
 | `tables/config.ts` | Rooms, seats, clocks, socket and table limits, write budgets. Constants only. |
 | `tables/deadline.ts` | `within` (an awaited call, or `TimedOut` after a time) and `timedDb` (a D1 handle whose every statement gives up in time): the table's I/O limit. |
@@ -79,13 +81,14 @@ fetches). Arrows labelled "debt" are listed under Known debts.
 flowchart TD
   subgraph ws["Rust workspace"]
     cards["crates/cards<br/>no_std rules engine"]
-    cw["crates/cards-wasm<br/>C-like wasm boundary"]
+    cw["crates/core-wasm<br/>C-like wasm boundary"]
+    acore["crates/core (arcade-core)<br/>server decisions"]
     proto["crates/proto<br/>shared constants"]
     subgraph client["src/ (retro-wasm-arcade)"]
       main["Hub: main.rs"]
       lobby["Lobby: lobby.rs, hud.rs"]
       games["Games: games/*"]
-      cardui["Card UI: card_ui, card_lobby, table_ui, cards_art"]
+      cardui["Card UI: card_ui, card_lobby, table_ui,<br/>table, kit, cards_art"]
       online["Online: online.rs, points.rs"]
       tables["Online: tables.rs"]
       shared["Shared: common, art, theme, post, sound,<br/>ui, i18n, device, harness"]
@@ -99,7 +102,8 @@ flowchart TD
   cardui --> shared & cards
   online --> games & shared
   tables --> shared & cards
-  cw --> cards
+  cw --> cards & acore & proto
+  acore --> proto
   client --> mq & proto
   games -- "debt" --> lobby
   online -- "debt" --> lobby
@@ -120,13 +124,14 @@ flowchart TD
     table["tables/table.ts<br/>CardTable DO"]
     tlobby["tables/lobby.ts<br/>TableLobby DO"]
     rules["tables/rules.ts"]
+    core["core.ts<br/>the one wasm loader"]
     money["tables/escrow.ts, settle.ts"]
     config["tables/config.ts"]
     gen["gen/proto.ts<br/>generated"]
   end
   mods & rules & config --> gen
   proto -. "generates" .-> gen
-  index --> mods & table & tlobby & config
+  index --> mods & table & tlobby & config & gen
   table --> rules & money & config & mods
   tlobby --> config
   money --> mods & config
@@ -135,7 +140,8 @@ flowchart TD
   index -. "fetch: admit, socket" .-> table
   index -. "fetch: check, assign" .-> tlobby
   table -. "fetch: report, check" .-> tlobby
-  rules -. "loads cards.wasm" .-> cw
+  mods & rules --> core
+  core -. "loads core.wasm" .-> cw
 
   js -. "HTTPS" .-> index
   js -. "WebSocket" .-> table
@@ -162,8 +168,12 @@ Rust (from `cargo metadata --no-deps`, offline):
   `include!` of any kind, no `#[link]` or `#![feature]` (also not behind
   `cfg_attr`), and every `#[path]` is a plain string to a file inside
   `crates/cards/src`. **(checked)**
-- `crates/cards-wasm` depends on `cards` only, so nothing the client needs
-  (macroquad and its tree) reaches the rules wasm. **(checked)**
+- `crates/core-wasm` depends on `cards`, `proto` and `arcade-core` only,
+  so nothing the client needs (macroquad and its tree) reaches the server's
+  wasm. **(checked)**
+- `crates/core` (package `arcade-core`) depends on `proto` only, and
+  `crates/core/src` obeys every source rule of `crates/cards/src` above.
+  **(checked)**
 - `crates/proto` has no dependencies either (no third-party crate, no other
   workspace crate), and `crates/proto/src` obeys every source rule of
   `crates/cards/src` above: the library root, `#![no_std]` first, no build
@@ -171,7 +181,7 @@ Rust (from `cargo metadata --no-deps`, offline):
   and `#[path]`. **(checked)**
 - The client may depend on `cards`, `proto` and third-party crates (today
   only macroquad); a new crate needs a reason in its PR. It never depends on
-  `cards-wasm`. **(checked)**
+  `core-wasm` or `arcade-core`. **(checked)**
 - A new workspace crate fails the check until it has a layer here and in
   `tools/architecture/check.js`; a layered crate that leaves the workspace
   fails too. **(checked)**
@@ -196,8 +206,15 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   imports anything under it. **(checked)**
 - Only types are imported from `index.ts` (`import type { Env }`), so the
   router and the Durable Objects have no runtime cycle. **(checked)**
-- Only `tables/rules.ts` loads a `.wasm` module (with or without a query such
-  as `?module`). **(checked)**
+- Only `core.ts` loads a `.wasm` module (with or without a query such as
+  `?module`). **(checked)**
+- Other modules import from `core.ts` only by name, and only `core`,
+  `coreGeneration` and `guarded` (`CORE_NAMES` in the check), or anything
+  with `import type`: no namespace, default, `export *`, `import()` or
+  `require`. No other module mentions `useModule`, its test seam, even in a
+  string (checked on the raw text), or names `core.ts` in a string the
+  import scanner did not read as an import, so it stays with `server/test`.
+  **(checked)**
 - `gen/proto.ts`, `tables/config.ts` and `tables/settle.ts` are leaves:
   `gen/proto.ts` imports nothing, and the other two import nothing but
   `gen/proto.ts`, not even the platform. **(checked)**
@@ -221,22 +238,25 @@ load scripts only from our own origin and name only allow-listed hosts
 ## Generated files
 
 `scripts/gen-proto.sh` (the example `generate` of `crates/proto`) writes
-three committed files from the crate
+four committed files from the crate
 ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)):
 
-- `server/src/gen/proto.ts`: the constants, and `pointsFor`;
+- `server/src/gen/proto.ts`: the constants;
 - `web/arcade_proto.js`: the constants as `ARCADE_PROTO`, loaded by
   `web/index.html` before the plugins that read it;
 - `server/test/fixtures/points.json`: `proto::points_for` at a grid of
-  scores, with and without each bonus.
+  scores, with and without each bonus;
+- `server/test/fixtures/time.json`: `proto::day_of`, `proto::week_of` and
+  `proto::week_start` at a grid of times (around Vietnam midnights, spread
+  over the years, and at the edges of their domain, |ms| < 2^43).
 
 `scripts/gen-proto.sh --check` writes nothing and fails when one of them
 differs from what the crate generates; the `lint` step runs it. A shared
 value is changed in `crates/proto`, then generated again, never in a
 generated file and never by a second definition in `src/`, `server/src` or
 `web/`. `server/src` modules that already exported such a value (`games.ts`,
-`tables/config.ts`, `tables/chat.ts`, `tables/rules.ts`) pass the generated
-one on under the old name.
+`time.ts`, `tables/config.ts`, `tables/chat.ts`, `tables/rules.ts`) pass the
+generated one on under the old name.
 
 The wire goldens in `server/test/fixtures/wire/` are generated too, by
 `scripts/wire-fixtures.sh` from the scenarios in `server/test/wire.test.ts`:
@@ -260,8 +280,8 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
   `main.rs` from `?seed=` or the clock. `src/games/tien_len.rs` draws its
   deal seed from the same generator directly (`macroquad::rand::rand`).
 - **Wall clock:** `main.rs` (the seed), `device::local_now` (the ledger's
-  days and weeks), `sound.rs` (the gap between effects) and `lobby.rs` (the
-  featured game of the day). Game time comes from `dt`.
+  days and weeks, and the lobby's featured game of the day and New tags)
+  and `sound.rs` (the gap between effects). Game time comes from `dt`.
 - **Server:** D1 from `index.ts`, from `coins.ts` and `tables/escrow.ts`
   (the handle is passed in by `index.ts`, or by `table.ts` through
   `escrow.ts` for eligibility, pair caps, holds and settlement), and from
@@ -293,30 +313,35 @@ Structure:
 
 - **One Durable Object for two games.** `server/src/tables/table.ts` holds
   the table framework and both games, branching on `GameId`;
-  `server/src/tables/rules.ts` wraps both games' wasm exports. Splitting per
+  `server/src/tables/rules.ts` wraps both games' wasm exports (loaded by
+  `server/src/core.ts`). Splitting per
   game adapter is what the adapter rule above prepares for.
-- **Game logic in TypeScript.** The Poker stand-in policy (`standIn` in
-  `server/src/tables/table.ts`) decides moves for absent players on the
-  server; it belongs in `crates/cards/src/poker_bot.rs` behind an export of
-  `crates/cards-wasm`.
-- **Point formula written twice.** `pointsFor` in `server/src/gen/proto.ts`
-  is TypeScript text kept in `crates/proto/examples/generate.rs`, not
-  compiled from `proto::points_for`. `server/test/proto.test.ts` holds the
-  two equal at every score of the generated grid
-  (`server/test/fixtures/points.json`). It goes away when the server calls
-  the rule in Rust.
 - **Values still kept equal by hand.** The Google client id is in
   `server/wrangler.toml` and `web/arcade_net.js` (a Rust test in
-  `src/online.rs` compares them). `crates/cards-wasm/src/poker.rs` decodes
+  `src/online.rs` compares them). `crates/core-wasm/src/poker.rs` decodes
   Poker moves with its own numbers (-1, -2, -3); the server's Poker tests
   send the generated codes through that wasm, so a difference fails them.
-  `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK` (a test in
-  `src/tables.rs` compares them). The server writes its refusals as string
+  `proto::POKER_MAX_CHIPS` repeats `cards::poker::MAX_STACK`;
+  `proto::POKER_SEATS` repeats `SEATS.poker` in `server/src/tables/config.ts`
+  (`crates/proto/tests/poker_view.rs` holds it to the goldens); and
+  `proto::TIEN_LEN_SEATS` and `proto::TIEN_LEN_RULES` repeat
+  `cards::tien_len::SEATS` and `Rules::default().bits()` (tests in
+  `src/tables.rs` compare them). The server writes its refusals as string
   literals (`server/src/tables/table.ts`, `rules.ts`, `lobby.ts`,
-  `index.ts`). `proto::Refusal` repeats every reason a table refuses a
+  `index.ts`); `REFUSALS` in `server/src/games.ts` repeats the codes of
+  `arcade_core::Refused` (`server/test/leaves.test.ts` compares every
+  reason with the TypeScript `judge` it replaced). `proto::Refusal` repeats every reason a table refuses a
   message with and the join errors the client tells apart; the join route's
   other errors are not in it yet, and a reason it does not know reaches the
-  player as the generic error.
+  player as the generic error. `proto::ClientMsg` repeats the message kinds
+  the server still reads by hand (`msg.t` in `server/src/tables/table.ts`)
+  and `ping` and `leave`, which the page writes itself
+  (`web/arcade_tables.js`).
+- **Two readers of the page's lines.** `Reply` in `src/online.rs` reads
+  the server's HTTP answers with its own `get` (a key's first value), not
+  through `proto::Fields` (its last). The server's replies use no key with
+  `.`, `=` or a line break, so no flattened key repeats and they read alike.
+  It goes away in step 1.6b, when `Reply` reads through `proto::Fields`.
 - **Client cycles.** `common.rs` ↔ `lobby.rs` (`common.rs` calls
   `lobby::reduced_motion()`); `online.rs` ↔ `lobby.rs` (`online.rs` calls
   `lobby::ranking_layout()`); `ui.rs` ↔ `cards_art.rs` (`ui.rs` calls
@@ -332,17 +357,14 @@ Structure:
   the online half of `src/games/poker.rs` each handle connection status,
   reconnects, refusals and pending sends, and they already differ: Poker
   checks the connection status before sending a move, Tiến lên does not.
-- **Clock and randomness outside the shared helpers.** `src/lobby.rs` reads
-  `miniquad::date::now()` instead of `device::local_now()`;
-  `src/games/tien_len.rs` calls `macroquad::rand::rand()` instead of
-  `common::rnd*`.
+- **Randomness outside the shared helpers.** `src/games/tien_len.rs` calls
+  `macroquad::rand::rand()` instead of `common::rnd*`.
 - **Swallowed errors and ordering in the table.** `server/src/tables/table.ts`
   has empty `catch` blocks around socket `send()` and `close()`
   (`/* closed */`). Its commit path awaits the lobby `report()` before the
   broadcast, so a failing report loses that broadcast, and a bot or a
   replay that throws inside an alarm is not caught (fixes proposed in
-  [#28](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/28); the lobby
-  side is [#29](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/29)).
+  [#28](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/28)).
 - **Large files.** `src/games/tien_len.rs`, `src/games/tien_len/online.rs`,
   `src/games/poker.rs`, `src/lobby.rs`, `crates/cards/src/tien_len.rs` and
   `server/src/tables/table.ts`.

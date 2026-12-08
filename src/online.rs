@@ -417,7 +417,7 @@ impl OnlineLedger {
                             TicketState::Ready(id) => {
                                 let slot = &self.slots[i];
                                 let path = format!("/v1/runs/{id}/finish");
-                                let body = format!(r#"{{"score":{},"won":{},"seconds":{:.1}}}"#, slot.run.score, slot.run.won, slot.seconds.max(0.0));
+                                let body = format!(r#"{{"score":{},"won":{},"seconds":{}}}"#, slot.run.score, slot.run.won, fixed(slot.seconds.max(0.0), 1));
                                 Step::Sending(self.net.call(Method::Post, &path, &body))
                             }
                         },
@@ -639,7 +639,7 @@ pub fn board_height(width: f32, rows: usize) -> f32 {
 }
 
 fn initial(name: &str) -> String {
-    name.chars().next().map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect())
+    name.chars().next().map_or_else(|| "?".to_owned(), |c| upper(&name[..c.len_utf8()]))
 }
 
 /// Draws the live board: podium, the player's row, then ranks 4 and down.

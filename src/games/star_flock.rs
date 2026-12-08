@@ -416,7 +416,7 @@ impl ArcadeGame for StarFlock {
     }
 
     fn title(&self) -> &'static str {
-        "STAR FLOCK"
+        "Star Flock"
     }
 
     fn accent(&self) -> Color {
@@ -427,9 +427,6 @@ impl ArcadeGame for StarFlock {
         ["A/D or ARROWS: slide", "Auto-fire, grab power cells"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["DRAG: slide the glider", "Auto-fire, grab power cells"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
@@ -472,11 +469,11 @@ impl ArcadeGame for StarFlock {
             self.ship_x += input.dx as f32 * SHIP_SPEED * dt;
         } else if input.pointer_down {
             let gap = input.pointer.x - self.ship_x;
-            self.ship_x += gap.clamp(-DRAG_SPEED * dt, DRAG_SPEED * dt);
+            self.ship_x += clampf(gap, -DRAG_SPEED * dt, DRAG_SPEED * dt);
         }
-        self.ship_x = self.ship_x.clamp(26.0, FIELD.x - 26.0);
+        self.ship_x = clampf(self.ship_x, 26.0, FIELD.x - 26.0);
         self.shield = (self.shield - dt).max(0.0);
-        let lean = if dt > 0.0 { ((self.ship_x - before) / dt / SHIP_SPEED).clamp(-1.0, 1.0) } else { 0.0 };
+        let lean = if dt > 0.0 { clampf((self.ship_x - before) / dt / SHIP_SPEED, -1.0, 1.0) } else { 0.0 };
         self.bank += (lean - self.bank) * (dt * 10.0).min(1.0);
 
         self.fire_timer -= dt;
@@ -536,7 +533,7 @@ impl ArcadeGame for StarFlock {
             let fall = 210.0 + self.wave as f32 * 14.0;
             // Most spores lead towards where the glider is now; the rest scatter.
             let drift = if chance(0.6) {
-                ((self.ship_x - from.x) / ((SHIP_Y - from.y) / fall)).clamp(-130.0, 130.0)
+                clampf((self.ship_x - from.x) / ((SHIP_Y - from.y) / fall), -130.0, 130.0)
             } else {
                 rnd(-45.0, 45.0)
             };

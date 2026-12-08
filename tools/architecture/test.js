@@ -35,7 +35,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "web", "crates/cards/src", "crates/proto/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "web", "crates/cards/src", "crates/core/src", "crates/proto/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -60,15 +60,22 @@ try {
   run("fail", "cards gains a third-party crate", ({ meta }) => addDep(meta, "cards", "getrandom"));
   run("fail", "cards gains a build-dependency", ({ meta }) => addDep(meta, "cards", "cc", { kind: "build" }));
   run("fail", "cards gains an optional wasm-only crate", ({ meta }) => addDep(meta, "cards", "js-sys", { optional: true, target: 'cfg(target_arch = "wasm32")' }));
-  run("fail", "cards depends on a workspace crate", ({ meta }) => addDep(meta, "cards", "cards-wasm"));
+  run("fail", "cards depends on a workspace crate", ({ meta }) => addDep(meta, "cards", "core-wasm"));
   run("pass", "cards gains a dev-dependency", ({ meta }) => addDep(meta, "cards", "proptest", { kind: "dev" }));
-  run("fail", "cards-wasm depends on the client crate", ({ meta }) => addDep(meta, "cards-wasm", "retro-wasm-arcade"));
-  run("fail", "cards-wasm pulls macroquad", ({ meta }) => addDep(meta, "cards-wasm", "macroquad"));
-  run("fail", "the client depends on cards-wasm", ({ meta }) => addDep(meta, "retro-wasm-arcade", "cards-wasm"));
+  run("fail", "core-wasm depends on the client crate", ({ meta }) => addDep(meta, "core-wasm", "retro-wasm-arcade"));
+  run("fail", "core-wasm pulls macroquad", ({ meta }) => addDep(meta, "core-wasm", "macroquad"));
+  run("fail", "the client depends on core-wasm", ({ meta }) => addDep(meta, "retro-wasm-arcade", "core-wasm"));
   run("fail", "proto gains a third-party crate", ({ meta }) => addDep(meta, "proto", "serde", { optional: true }));
   run("fail", "proto depends on a workspace crate", ({ meta }) => addDep(meta, "proto", "cards"));
   run("fail", "cards depends on proto", ({ meta }) => addDep(meta, "cards", "proto"));
-  run("fail", "cards-wasm depends on proto", ({ meta }) => addDep(meta, "cards-wasm", "proto"));
+  run("pass", "core-wasm depends on proto", ({ meta }) => addDep(meta, "core-wasm", "proto"));
+  run("fail", "arcade-core gains a third-party crate", ({ meta }) => addDep(meta, "arcade-core", "libm"));
+  run("fail", "arcade-core depends on the rules engine", ({ meta }) => addDep(meta, "arcade-core", "cards"));
+  run("fail", "arcade-core depends on core-wasm", ({ meta }) => addDep(meta, "arcade-core", "core-wasm"));
+  run("fail", "the client depends on arcade-core", ({ meta }) => addDep(meta, "retro-wasm-arcade", "arcade-core"));
+  run("fail", "cards depends on arcade-core", ({ meta }) => addDep(meta, "cards", "arcade-core"));
+  run("fail", "arcade-core loses #![no_std]", ({ edit }) => edit("crates/core/src/lib.rs", (t) => t.replace("#![no_std]", "")));
+  run("fail", "arcade-core links std outside tests", ({ edit }) => edit("crates/core/src/lib.rs", (t) => t + "\nextern crate std;\n"));
   run("fail", "the proto library root moves", ({ meta }) => {
     const lib = member(meta, "proto").targets.find((t) => t.kind.includes("lib"));
     lib.src_path = lib.src_path.replace("src/lib.rs", "src/other.rs");
@@ -81,7 +88,7 @@ try {
     meta.workspace_members.push(p.id);
   });
   run("fail", "a layered crate leaves the workspace", ({ meta }) => {
-    meta.workspace_members = meta.workspace_members.filter((id) => id !== member(meta, "cards-wasm").id);
+    meta.workspace_members = meta.workspace_members.filter((id) => id !== member(meta, "core-wasm").id);
   });
   run("fail", "the cards library root moves", ({ meta }) => {
     const lib = member(meta, "cards").targets.find((t) => t.kind.includes("lib"));
@@ -253,8 +260,24 @@ try {
   run("fail", "tables/ imports a value from index.ts", ({ edit }) => edit("server/src/tables/lobby.ts", (t) => t.replace('import type { Env } from "../index";', 'import { Env } from "../index";')));
   run("fail", "a value import of index.ts through \"../\"", ({ edit }) => edit("server/src/tables/lobby.ts", (t) => t.replace('import type { Env } from "../index";', 'import { Env } from "../";')));
   run("fail", "a top-level module imports a value from index.ts", ({ edit }) => edit("server/src/coins.ts", prepend('import { Env } from "./index";')));
-  run("fail", "a second module loads the rules wasm", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "./cards.wasm";')));
-  run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "./cards.wasm?module";')));
+  run("fail", "a second module loads the wasm", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "../core.wasm";')));
+  run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "../core.wasm?module";')));
+  run("fail", "server code swaps the wasm module", ({ write }) => write("server/src/extra.ts", 'import { useModule } from "./core";\nexport const swap = useModule;\n'));
+  run("fail", "server code takes the loader as a namespace", ({ write }) => write("server/src/extra.ts", 'import * as loader from "./core";\nexport const swap = loader["useModule"];\n'));
+  run("fail", "server code re-exports the whole loader", ({ write }) => write("server/src/extra.ts", 'export * from "./core";\n'));
+  run("fail", "server code imports the loader dynamically", ({ write }) => write("server/src/extra.ts", 'export const load = () => import("./core");\n'));
+  run("fail", "server code requires the loader", ({ write }) => write("server/src/extra.ts", 'export const load = () => require("./core");\n'));
+  run("fail", "server code imports useModule by a quoted name", ({ write }) => write("server/src/extra.ts", 'import { "useModule" as swap } from "./core";\nexport const s = swap;\n'));
+  run("fail", "server code imports useModule by an escaped name", ({ write }) => write("server/src/extra.ts", 'import { use\\u004dodule as swap } from "./core";\nexport const s = swap;\n'));
+  run("fail", "server code re-exports useModule by name", ({ write }) => write("server/src/extra.ts", 'export { useModule } from "./core";\n'));
+  run("pass", "server code re-exports a loader name it may use", ({ write }) => write("server/src/extra.ts", 'export { core as loaderCore } from "./core";\n'));
+  run("pass", "server code imports named parts of the loader", ({ write }) => write("server/src/extra.ts", 'import { core, guarded } from "./core";\nexport const n = () => guarded(() => core().tl_out_ptr());\n'));
+  run("fail", "server code mentions useModule even in a string", ({ write }) => write("server/src/extra.ts", 'export const s = "useModule";\n'));
+  run("fail", "a misread regex cannot hide useModule", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import { useModule } from "./core"; export const s = [n, useModule]; // /\n'));
+  run("fail", "a misread regex cannot hide an escaped useModule", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import { use\\u004dodule as u } from "./core"; export const s = [n, u]; // /\n'));
+  run("fail", "a misread regex cannot hide a namespace import of the loader", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import * as c from "./core"; export const s = [n, (c as any)["use" + "Module"]]; // /\n'));
+  run("pass", "server code imports a type from the loader", ({ write }) => write("server/src/extra.ts", 'import type { Exports } from "./core";\nexport type E = Exports;\n'));
+  run("fail", "the rules adapter loads the wasm again", ({ edit }) => edit("server/src/tables/rules.ts", prepend('import w from "../core.wasm";')));
   run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { SEATS } from "./config";')));
   run("fail", "a leaf module imports the platform", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { DurableObject } from "cloudflare:workers";')));
   run("pass", "a leaf module imports the generated constants", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { REACTIONS } from "../gen/proto";')));

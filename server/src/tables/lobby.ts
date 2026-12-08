@@ -10,7 +10,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { ACCOUNT_LIMITS, GameId, isGame, isRoom, RoomId, SEATS } from "./config";
+import { ACCOUNT_LIMITS, GameId, isGame, isRoom, RoomId, SEATS, STALE_MS } from "./config";
 
 interface Listed {
   accounts: string[];
@@ -29,8 +29,6 @@ type Rooms = Record<string, Record<string, Listed>>;
 /** Every live table (public and private): who sits there, who hosts it. */
 type Live = Record<string, { accounts: string[]; host: string | null; at: number }>;
 
-/** A table not heard from in this long is forgotten. */
-const STALE_MS = 30 * 60_000;
 const PENDING_MS = 30_000;
 
 function tableId(room: RoomId, game: GameId): string {
@@ -108,9 +106,10 @@ export class TableLobby extends DurableObject<Env> {
       const key = game === "poker" ? `poker:${room}` : room;
       const list = (rooms[key] ??= {});
       for (const [id, t] of Object.entries(list)) if (now - t.at > STALE_MS) delete list[id];
+      const capped = (table: string) => this.holdings(account, table, now).tables >= ACCOUNT_LIMITS.tables;
       // Already at a table of this room: back to it.
       for (const [id, t] of Object.entries(list)) {
-        if (t.accounts.includes(account) && !exclude.has(id)) return Response.json({ table: id, resume: true });
+        if (t.accounts.includes(account) && !exclude.has(id)) return Response.json(capped(id) ? { error: "too_many_tables" } : { table: id, resume: true, checked: true });
       }
       // Any open table with a free seat, at random (not "the fullest", which
       // seats back-to-back joiners together), and never one an account from
@@ -128,11 +127,12 @@ export class TableLobby extends DurableObject<Env> {
       const pickBytes = new Uint32Array(1);
       crypto.getRandomValues(pickBytes);
       const id = open.length > 0 ? open[pickBytes[0] % open.length] : tableId(room, game);
+      if (capped(id)) return Response.json({ error: "too_many_tables" });
       const entry = (list[id] ??= { accounts: [], pending: [], at: now });
       entry.pending.push({ account, until: now + PENDING_MS });
       if (ip) (entry.ips ??= []).push({ ip, until: now + SAME_IP_MS });
       await this.ctx.storage.put("rooms", rooms);
-      return Response.json({ table: id, resume: false });
+      return Response.json({ table: id, resume: false, checked: true });
     }
     return new Response("not found", { status: 404 });
   }

@@ -7,9 +7,11 @@
 //! taps.
 
 use crate::art::{self, Frame};
+use crate::common::clampf;
 use crate::i18n::{self, tr, S};
-use crate::table_ui::{self, width};
-use crate::theme::{self, ty, Palette};
+use crate::kit::{self, Press};
+use crate::table_ui::width;
+use crate::theme::{ty, Palette};
 use macroquad::prelude::*;
 use std::cell::Cell;
 
@@ -165,8 +167,8 @@ impl Picker {
         } else {
             let (bh, pv) = if short { (46.0, 7.0) } else { (52.0, 10.0) };
             fh = bh + 2.0 * pv;
-            let code_w = (cw * 0.2).clamp(96.0, 150.0);
-            let create_w = (cw * 0.26).clamp(110.0, 190.0);
+            let code_w = clampf(cw * 0.2, 96.0, 150.0);
+            let create_w = clampf(cw * 0.26, 110.0, 190.0);
             code = Rect::new(cw - 12.0 - code_w, pv, code_w, bh);
             create = Rect::new(code.x - 8.0 - create_w, pv, create_w, bh);
         }
@@ -182,11 +184,11 @@ impl Picker {
         let fixed = head + fh + label + push;
         let slack = (h - fixed - stacked * hi - (stacked - 1.0) * gap - 8.0).max(0.0);
         let rest = if portrait { (slack * 0.3).min(32.0) } else { slack / 2.0 };
-        let top = (rest.floor() + shift).clamp(0.0, slack);
+        let top = clampf(rest.floor() + shift, 0.0, slack);
         let fy = top + head;
         let ty = top + fixed;
         let room = (h - ty - 8.0 - (stacked - 1.0) * gap) / stacked;
-        let th = room.clamp(lo, hi);
+        let th = clampf(room, lo, hi);
         let tw = if portrait { cw } else { (cw - (nn - 1.0) * gap) / nn };
         let tiles = std::array::from_fn(|i| {
             let i = i.min(n - 1) as f32;
@@ -222,11 +224,6 @@ impl Picker {
     /// Everything a tap picks: the tiles and the friends card's buttons.
     pub fn targets(&self) -> impl Iterator<Item = Rect> + '_ {
         self.tiles().iter().copied().chain([self.create, self.code])
-    }
-
-    /// The tile under `p`, if any.
-    pub fn tile_at(&self, p: Vec2) -> Option<usize> {
-        self.tiles().iter().position(|r| r.contains(p))
     }
 
     /// The baseline of the line a card table reports as its status: the
@@ -275,7 +272,7 @@ impl Picker {
     /// The way to play with friends: make a private room or enter a code.
     /// Without a server (`online` false) both buttons are grey and the card
     /// says why first, in amber.
-    pub fn friends(&self, p: &Palette, online: bool) {
+    pub fn friends(&self, p: &Palette, online: bool, press: &Press) {
         let (pen, w, h) = self.pen(p, self.friends);
         pen.tile(w, h, 1.5, p.accent, p.accent_soft);
         let on = [(tr(S::LbFriendsBody), p.text_mid), (tr(S::LbFriendsBots), p.text_mid)];
@@ -303,22 +300,8 @@ impl Picker {
             pen.say(title, x, h / 2.0 - 4.0, ty::HEAD, room, p.text_hi, 0.0);
             pen.para(&parts[..1], x, h / 2.0 + 15.0, room, 1, 0.0);
         }
-        self.button(p, self.create, tr(S::LbCreate), true, online);
-        self.button(p, self.code, tr(S::LbCode), false, online);
-    }
-
-    fn button(&self, p: &Palette, r: Rect, label: &str, primary: bool, on: bool) {
-        let (pen, w, h) = self.pen(p, r);
-        let (fill, ink) = match (on, primary) {
-            (false, _) => (p.s2, p.text_off),
-            (true, true) => (p.accent, p.accent_ink),
-            (true, false) => (p.s2, p.text_hi),
-        };
-        if primary && on {
-            pen.rrect(0.0, 2.0, w, h, 14.0, p.accent_lip);
-        }
-        pen.rrect(0.0, 0.0, w, h, 14.0, fill);
-        pen.say(label, w / 2.0, h / 2.0 + 5.5, ty::BODY, w - 16.0, ink, 0.5);
+        kit::button(self.create, tr(S::LbCreate), kit::Kind::Primary, online, press.depth(self.create), self.k);
+        kit::button(self.code, tr(S::LbCode), kit::Kind::Secondary, online, press.depth(self.code), self.k);
     }
 
     /// The practice rooms: the line over them, then a card per room saying
@@ -371,7 +354,7 @@ impl Picker {
                 let c = pen.at(30.0 + i as f32 * 26.0, head_y);
                 art::disc(c, 19.0 * self.k, p.s1);
                 art::disc(c, 17.0 * self.k, p.s2);
-                table_ui::robot(c + vec2(0.0, self.k), 13.0 * self.k, i as u8 + 1, 0.0, false);
+                crate::table_ui::robot(c + vec2(0.0, self.k), 13.0 * self.k, i as u8 + 1, 0.0);
             }
         }
         let inline = dots.is_none() && right - x >= 140.0;
@@ -420,19 +403,15 @@ impl Picker {
 
     /// In place of the friends card and the tiles: `text` (amber when
     /// `warn`) and, where the first tile is, a button to go back.
-    pub fn waiting(&self, p: &Palette, text: &str, warn: bool, back: &str) {
+    pub fn waiting(&self, p: &Palette, text: &str, warn: bool, back: &str, press: &Press) {
         let (pen, w, h) = self.pen(p, self.friends);
         pen.tile(w, h, 1.0, p.line, p.s1);
         pen.para(&[(text, if warn { p.amber } else { p.text_mid })], w / 2.0, h / 2.0 - 4.0, w - 32.0, 2, 0.5);
-        self.button(p, self.tiles[0], back, false, true);
+        kit::button(self.tiles[0], back, kit::Kind::Secondary, true, press.depth(self.tiles[0]), self.k);
     }
 }
 
-/// The palette of the card look in the settings.
-pub fn pal() -> &'static Palette {
-    let s = crate::cards_art::settings();
-    theme::pal(s.neon, s.red_felt)
-}
+pub use crate::cards_art::pal;
 
 fn grown(r: Rect, by: f32) -> Rect {
     Rect::new(r.x - by, r.y - by, r.w + 2.0 * by, r.h + 2.0 * by)
@@ -481,31 +460,8 @@ impl Pen<'_> {
     }
 
     fn say(&self, s: &str, x: f32, y: f32, dp: f32, room: f32, c: Color, align: f32) -> f32 {
-        let k = self.k;
-        let size = table_ui::fit(s, dp * k, room * k).max(13.0 * k);
-        let cut;
-        let text = if width(s, size) <= (room + 0.5) * k {
-            s
-        } else {
-            let mut t = String::new();
-            for ch in s.chars() {
-                t.push(ch);
-                t.push('…');
-                let over = width(&t, size) > room * k;
-                t.pop();
-                if over {
-                    t.pop();
-                    break;
-                }
-            }
-            t.push('…');
-            cut = t;
-            cut.as_str()
-        };
-        let w = width(text, size);
-        let at = self.at(x, y);
-        table_ui::put(text, at.x + (0.5 - align) * w, at.y, size, c);
-        w / k
+        let (k, at) = (self.k, self.at(x, y));
+        kit::label(s, at.x, at.y, dp * k, room * k, 13.0 * k, c, align) / k
     }
 
     fn para(&self, parts: &[(&str, Color)], x: f32, y: f32, room: f32, max: usize, align: f32) {

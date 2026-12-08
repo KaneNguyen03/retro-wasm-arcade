@@ -23,7 +23,9 @@ use super::{ArcadeGame, Chrome, Input, Stat, Status, TouchControls};
 use crate::art::{self, ease_back, ease_out, hash, hex, mix, smooth, tint, Frame};
 use crate::cards_art::{self as deck, Look, PLAIN};
 use crate::common::*;
-use crate::table_ui;
+use crate::kit::{self, Kind, Press};
+use crate::table;
+use crate::table_ui::{self, SEAT_COLORS};
 use crate::i18n::{tr, S};
 use crate::sound::{self, Sfx};
 use cards::bot::{self, HardSearch, Level};
@@ -34,12 +36,11 @@ use std::fmt::Write;
 
 mod online;
 pub use online::open_online;
-pub(crate) use table_ui::button as draw_button;
 
 // --- Rules of this game in the arcade --------------------------------------
 
 /// Points for finishing 1st to 4th.
-pub const PLACE_POINTS: [u32; 4] = [300, 150, 60, 0];
+pub const PLACE_POINTS: [u32; 4] = proto::TIEN_LEN_PLACE_POINTS;
 /// Points for winning a round (everyone else passed).
 pub const ROUND_POINTS: u32 = 20;
 /// Points for chopping (beating a 2 or a bomb with a bomb).
@@ -59,9 +60,9 @@ struct Room {
 }
 
 const ROOMS: [Room; 3] = [
-    Room { name: S::TlRoomBeginner, levels: [Level::Normal, Level::Easy, Level::Normal, Level::Easy], mult: 1, color: hex(0x7dff7a) },
-    Room { name: S::TlRoomStandard, levels: [Level::Normal, Level::Normal, Level::Hard, Level::Easy], mult: 2, color: hex(0x2de2c8) },
-    Room { name: S::TlRoomMasters, levels: [Level::Normal, Level::Hard, Level::Hard, Level::Normal], mult: 3, color: hex(0xff4fd8) },
+    Room { name: S::TlRoomBeginner, levels: [Level::Normal, Level::Easy, Level::Normal, Level::Easy], mult: proto::TIEN_LEN_ROOM_MULTS[0], color: hex(0x7dff7a) },
+    Room { name: S::TlRoomStandard, levels: [Level::Normal, Level::Normal, Level::Hard, Level::Easy], mult: proto::TIEN_LEN_ROOM_MULTS[1], color: hex(0x2de2c8) },
+    Room { name: S::TlRoomMasters, levels: [Level::Normal, Level::Hard, Level::Hard, Level::Normal], mult: proto::TIEN_LEN_ROOM_MULTS[2], color: hex(0xff4fd8) },
 ];
 const ROOM_KEY: &str = "tl.room";
 
@@ -91,6 +92,7 @@ const THINK_PASS: f32 = 0.4;
 const THINK: f32 = 0.62;
 /// The pile sliding to the winner of a round.
 const SWEEP: f32 = 0.55;
+const LAST_LOOK: f32 = 1.4;
 /// Imagined deals a Hard bot plays per update (one is up to 21 bot choices).
 const HARD_STEP: usize = 2;
 
@@ -105,12 +107,11 @@ const LIFT: f32 = 0.26;
 
 // --- Palette ---------------------------------------------------------------
 
-/// The hub's teal, which the reserved card used before the game came.
-const RAIL: Color = crate::ui::ink::TEAL;
+const RAIL: Color = crate::theme::ACCENT;
 const FACE_TOP: Color = hex(0x1d2554);
-const GOLD: Color = hex(0xffd23f);
+const GOLD: Color = crate::theme::GOLD;
 const INK: Color = hex(0x07061a);
-const BOT_COLORS: [Color; SEATS] = [hex(0x2de2c8), hex(0xff9a3c), hex(0xc06bff), hex(0x7dff7a)];
+const BOT_COLORS: [Color; SEATS] = [SEAT_COLORS[0], SEAT_COLORS[1], SEAT_COLORS[2], SEAT_COLORS[3]];
 
 fn level_name(l: Level) -> &'static str {
     tr(match l {
@@ -125,7 +126,7 @@ fn place_name(place: u8) -> &'static str {
 }
 
 fn mix_f(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t.clamp(0.0, 1.0)
+    a + (b - a) * clampf(t, 0.0, 1.0)
 }
 
 // --- Text --------------------------------------------------------------------
@@ -134,10 +135,8 @@ fn mix_f(a: f32, b: f32, t: f32) -> f32 {
 // sizes, scaled, so the font atlas stays small.
 use table_ui::{put as put_center, put_moving, width};
 
-/// Centred, with a dark drop shadow.
 fn put_pop(s: &str, cx: f32, y: f32, size: f32, color: Color) {
-    let d = (size * 0.07).max(1.0);
-    put_center(s, cx + d, y + d, size, alpha(INK, color.a * 0.85));
+    put_center(s, cx, y + 1.0, size, alpha(INK, color.a * 0.35));
     put_center(s, cx, y, size, color);
 }
 
@@ -301,8 +300,6 @@ pub struct TienLen {
     sort_mode: u8,
     /// A card under a press: where it started, how long, and if it moves.
     drag: Option<(Card, Vec2, f32, bool)>,
-    /// SORT is pressed (it fires on release).
-    sort_armed: bool,
     fx: Fx,
     /// At an online table (or in its lobby); `None` for the offline game.
     online: Option<online::Online>,
@@ -313,8 +310,7 @@ pub struct TienLen {
     /// slop); 1 until a frame is drawn.
     unit_px: std::cell::Cell<f32>,
     last_room: Option<usize>,
-    picker_armed: Option<usize>,
-    picker_was_down: bool,
+    taps: Press,
     /// A 2 on the table and a bomb in hand that chops it: the move count it
     /// was found at, the bomb's cards, how long they have glowed.
     bomb_glow: Option<(usize, CardSet, f32)>,
@@ -376,14 +372,12 @@ impl TienLen {
             order: Vec::new(),
             sort_mode: 1,
             drag: None,
-            sort_armed: false,
             fx: Fx::default(),
             online: None,
             press: None,
             unit_px: std::cell::Cell::new(1.0),
             last_room: (saved > 0).then_some(room),
-            picker_armed: None,
-            picker_was_down: false,
+            taps: Press::default(),
             bomb_glow: None,
             fast: false,
             tally: [0; SEATS],
@@ -507,16 +501,8 @@ impl TienLen {
             return;
         }
         let p = self.picker();
-        let under = |at: Vec2| p.tile_at(at).or_else(|| [p.create, p.code].iter().position(|r| r.contains(at)).map(|b| ROOMS.len() + b));
-        if input.pointer_pressed {
-            self.picker_armed = under(input.pointer);
-        }
-        let released = !input.pointer_down && self.picker_was_down;
-        self.picker_was_down = input.pointer_down;
-        if !released {
-            return;
-        }
-        match self.picker_armed.take().filter(|&t| under(input.pointer) == Some(t)) {
+        let tapped = p.tiles().iter().chain([&p.create, &p.code]).position(|&r| self.taps.tapped(r));
+        match tapped {
             Some(i) if i < ROOMS.len() => self.enter(i),
             Some(b) if online::available() => self.enter_online(b > ROOMS.len()),
             Some(_) => sound::play(Sfx::Back),
@@ -552,17 +538,12 @@ impl TienLen {
             self.drag = None;
             return;
         }
-        // SORT fires on release over itself, like every other button.
         let sort = self.geo().sort;
-        if input.pointer_pressed && sort.contains(input.pointer) {
-            self.sort_armed = true;
+        if self.taps.tapped(sort) {
+            self.sort_hand();
             return;
         }
-        if self.sort_armed && !input.pointer_down {
-            self.sort_armed = false;
-            if sort.contains(input.pointer) {
-                self.sort_hand();
-            }
+        if self.taps.held(sort) {
             return;
         }
         if input.pointer_pressed {
@@ -770,6 +751,9 @@ impl TienLen {
             }
         }
         self.check_end();
+        if self.table.auto_pass(0) {
+            self.pending = Some(Move::Pass);
+        }
     }
 
     /// The player is out (or sent to the bottom) while the bots play on.
@@ -1026,16 +1010,17 @@ impl TienLen {
         if input.action_pressed {
             self.play_selection();
         }
-        if input.pointer_pressed {
-            let g = self.geo();
+        let g = self.geo();
+        if self.taps.tapped(g.play) {
+            self.play_selection();
+        } else if self.taps.tapped(g.pass) {
+            self.pass();
+        } else if self.taps.tapped(g.hint) {
+            self.hint();
+        }
+        if input.pointer_pressed && ![g.play, g.pass, g.hint].iter().any(|r| r.contains(input.pointer)) {
             let p = input.pointer;
-            if g.play.contains(p) {
-                self.play_selection();
-            } else if g.pass.contains(p) {
-                self.pass();
-            } else if g.hint.contains(p) {
-                self.hint();
-            } else if let Some(i) = self.card_at(p) {
+            if let Some(i) = self.card_at(p) {
                 self.keyboard = false;
                 self.cursor = i;
                 self.tap_card(i);
@@ -1080,11 +1065,11 @@ impl TienLen {
 // Drawing: cards, robots, the table
 // ---------------------------------------------------------------------------
 
-/// The table: classic felt in a wood rim, or the neon night table.
-fn draw_felt(size: Vec2, t: f32, portrait: bool) {
-    let c = if portrait { vec2(size.x / 2.0, 330.0) } else { vec2(size.x / 2.0, size.y * 0.42) };
-    let (rx, ry) = if portrait { (size.x * 0.6, 280.0) } else { (size.x * 0.43, size.y * 0.42) };
-    deck::table(None, c, rx, ry, t);
+const FELT_PORT: Rect = Rect::new(8.0, 8.0, PORT.x - 16.0, 548.0);
+const FELT_LAND: Rect = Rect::new(70.0, 8.0, 860.0, 428.0);
+
+fn draw_felt(portrait: bool) {
+    table::felt(if portrait { FELT_PORT } else { FELT_LAND }, portrait, deck::pal());
 }
 
 /// A finishing medal: gold, silver, bronze, or a plain disc for 4th.
@@ -1112,7 +1097,6 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
     }
 }
 
-#[cfg(test)]
 fn card_rect(c: Vec2, w: f32) -> Rect {
     let h = w * CARD_RATIO;
     Rect::new(c.x - w / 2.0, c.y - h / 2.0, w, h)
@@ -1173,7 +1157,7 @@ impl TienLen {
         let turn = self.phase == Phase::Play && self.table.turn == seat && !self.table.is_over();
         let av = g.avatar[s];
         let lv = level_name(level);
-        table_ui::seat(&table_ui::Seat { pos: av, accent: col, face: table_ui::Face::Bot(seat), name, tag: Some((lv, col)), turn, field_w: g.size.x, ..Default::default() }, t);
+        table_ui::seat(&table_ui::Seat { pos: av, accent: col, face: table_ui::Face::Bot(seat), name, tag: Some((lv, deck::pal().text_mid)), turn, field_w: g.size.x, ..Default::default() }, t);
 
         // Cards left: a small fan of backs and the count; or the medal; at
         // the reveal, the cards themselves.
@@ -1194,7 +1178,7 @@ impl TienLen {
                 deck::back(fan + vec2(k * 6.0, k.abs() * 0.8), g.back_w, k * 0.09);
             }
             let badge = fan + vec2(g.back_w * 0.5 + 14.0, g.back_w * 0.55);
-            let ink = deck::count_badge(badge, col);
+            let ink = deck::count_badge(badge);
             label(format_args!("{n}"), |s| put_center(s, badge.x, badge.y + 5.5, 15.0, ink));
         }
         self.draw_markers(seat, av);
@@ -1248,7 +1232,7 @@ impl TienLen {
         }
         let left = self.table.hands[seat as usize];
         if !left.is_empty() {
-            return (seat != 0).then_some((left, false));
+            return (seat != 0).then_some((left, self.table.place(seat) == Some(1)));
         }
         let out = self.out_with[seat as usize];
         (!out.is_empty() && self.table.place(seat).is_some()).then_some((out, true))
@@ -1278,7 +1262,6 @@ impl TienLen {
         true
     }
 
-    #[cfg(test)]
     fn end_rects(&self) -> Vec<(u8, Rect)> {
         let mut out = Vec::new();
         for seat in 0..SEATS as u8 {
@@ -1433,22 +1416,159 @@ impl TienLen {
         }
     }
 
-    fn draw_controls(&self, t: f32) {
-        let g = self.geo();
-        let mine = self.your_turn();
-        let leading = self.table.trick.is_none();
-        if self.phase == Phase::Over {
-            table_ui::button(g.play, tr(S::TlContinue), RAIL, self.phase_age > 0.6, true);
+    fn advance(&mut self, dt: f32, input: &Input) {
+        // Fast-forward: the bots' hand runs on at several times the pace.
+        let dt = if self.fast && self.online.is_none() { dt * FAST } else { dt };
+        self.clock += dt;
+        self.phase_age += dt;
+        self.fx.update(dt);
+        self.wobble = (self.wobble - dt).max(0.0);
+        self.animate_hand(dt);
+        if self.online.as_ref().is_some_and(|o| o.chat.modal()) {
+            self.taps.cancel();
+        } else {
+            self.hand_drag(dt, input);
+        }
+        if let Some((_, age)) = &mut self.note {
+            *age += dt;
+        }
+        if let Some((_, age)) = &mut self.banner {
+            *age += dt;
+        }
+        for p in &mut self.pile {
+            p.age += dt;
+        }
+        if let Some((_, age)) = &mut self.sweep {
+            *age += dt;
+            if *age >= SWEEP {
+                self.sweep = None;
+                self.pile.clear();
+            }
+        }
+        self.track_controls();
+        if self.online.is_some() {
+            self.online_update(dt, input);
             return;
         }
-        table_ui::button(g.pass, tr(S::TlPass), pal::WHITE, mine && !leading, false);
-        if self.player_out() {
-            table_ui::button(g.hint, if self.fast { ">>>" } else { tr(S::TlFast) }, GOLD, true, self.fast);
-        } else {
-            table_ui::button(g.hint, tr(S::TlHint), GOLD, mine, false);
+        if self.phase == Phase::Play {
+            self.watch_bombs(dt);
         }
-        table_ui::button(g.sort, tr(S::TlSort), pal::WHITE, self.phase == Phase::Play, false);
-        table_ui::button(g.play, tr(S::TlPlay), RAIL, mine && !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(), true);
+        match self.phase {
+            Phase::Over => {
+                // The reveal stays until the player goes on.
+                if self.sheet_age(self.phase_age) > 0.6 && (input.action_pressed || self.taps.tapped(self.geo().play)) {
+                    self.finish_run();
+                }
+            }
+            Phase::Rooms => self.rooms_input(input),
+            Phase::Deal => {
+                if calm() {
+                    self.phase_age = self.phase_age.max(DEAL_TIME);
+                }
+                // A soft tick as each of the player's cards lands.
+                let landed = |age: f32| ((age - FLY) / DEAL_STEP).floor() as i32 / 4;
+                if landed(self.phase_age) > landed(self.phase_age - dt) && self.phase_age < DEAL_TIME {
+                    sound::play_card(Sfx::CardDeal, 0.8);
+                }
+                if self.phase_age >= DEAL_TIME {
+                    self.phase = Phase::Play;
+                    self.phase_age = 0.0;
+                    if let Some((s, _)) = self.table.instant {
+                        self.banner = Some((Banner::Instant(s), 0.0));
+                        self.out_at[s as usize] = self.clock;
+                        self.fx.flash(BOT_COLORS[s as usize], 0.4);
+                        sound::play(Sfx::Bonus);
+                    }
+                    self.check_end();
+                }
+            }
+            Phase::Play if self.table.turn == 0 => {
+                if self.pending == Some(Move::Pass) && self.your_turn() {
+                    self.think += dt;
+                    if self.think >= AUTO_BEAT {
+                        self.act(0, Move::Pass);
+                    }
+                } else if !self.auto_finish(dt, input) {
+                    self.player_input(input);
+                    self.track_press(dt, input);
+                }
+            }
+            Phase::Play => {
+                self.last_dx = input.dx;
+                self.last_dy = input.dy;
+                if self.player_out() {
+                    // Out: the bots finish the hand, fast on request.
+                    if self.taps.tapped(self.geo().hint) || input.action_pressed {
+                        self.fast = !self.fast;
+                        sound::play(Sfx::Select);
+                    }
+                } else if input.pointer_pressed {
+                    // Cards may be picked ahead of the player's turn.
+                    if let Some(i) = self.card_at(input.pointer) {
+                        self.toggle(i);
+                    }
+                }
+                self.bot_turn(dt);
+            }
+        }
+
+    }
+
+    fn press_context(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.phase as u8, self.portrait, self.table.turn, self.table.is_over()).hash(&mut h);
+        if let Some(o) = &self.online {
+            o.context(&mut h);
+        }
+        h.finish()
+    }
+
+    fn controls(&self) -> Vec<(Rect, &'static str, Kind, bool)> {
+        let g = self.geo();
+        let shown = match &self.online {
+            None => self.phase != Phase::Rooms,
+            Some(o) => o.seated_at_play(),
+        };
+        if !shown {
+            return Vec::new();
+        }
+        if self.phase == Phase::Over && self.online.is_none() {
+            return vec![(g.play, tr(S::TlContinue), Kind::Primary, self.sheet_age(self.phase_age) > 0.6)];
+        }
+        let (mine, leading) = (self.your_turn(), self.table.trick.is_none());
+        let hint = if self.player_out() && self.online.is_none() {
+            (if self.fast { ">>>" } else { tr(S::TlFast) }, if self.fast { Kind::Primary } else { Kind::Secondary }, true)
+        } else {
+            (tr(S::TlHint), Kind::Secondary, mine)
+        };
+        let legal = self.online.is_some() || self.table.check(0, Move::Play(self.selected)).is_ok();
+        vec![
+            (g.pass, tr(S::TlPass), Kind::Secondary, mine && !leading),
+            (g.hint, hint.0, hint.1, hint.2),
+            (g.sort, tr(S::TlSort), Kind::Secondary, self.phase == Phase::Play),
+            (g.play, tr(S::TlPlay), Kind::Primary, mine && !self.selected.is_empty() && legal),
+        ]
+    }
+
+    fn track_controls(&mut self) {
+        let controls = self.controls();
+        self.taps.track(|p| controls.iter().any(|c| c.3 && c.0.contains(p)));
+    }
+
+    fn button(&self, r: Rect, label: &str, kind: Kind, enabled: bool) {
+        kit::button(r, label, kind, enabled, self.taps.depth(r), kit::field_k());
+    }
+
+    fn draw_controls(&self, t: f32) {
+        let g = self.geo();
+        let leading = self.table.trick.is_none();
+        for (r, label, kind, on) in self.controls() {
+            self.button(r, label, kind, on);
+        }
+        if self.phase == Phase::Over {
+            return;
+        }
 
         // The line under the pile: a refusal, or whose turn it is.
         let cx = if self.portrait { g.size.x / 2.0 } else { 390.0 };
@@ -1529,7 +1649,7 @@ impl TienLen {
         });
         let (p, pal) = (self.picker(), lobby::pal());
         p.header(pal, tr(S::LbPick), tr(S::LbTlTagline));
-        p.friends(pal, online::available());
+        p.friends(pal, online::available(), &self.taps);
         p.rooms(pal, &specs, Some(self.room), self.last_room);
     }
 
@@ -1537,7 +1657,7 @@ impl TienLen {
     /// the player's.
     fn seat_label(&self, local: u8) -> String {
         match &self.online {
-            Some(o) if local > 0 || o.view.as_ref().is_some_and(|v| v.you.is_none()) => o.label_of(local),
+            Some(o) if local > 0 || o.view.as_ref().is_some_and(|v| v.table.you.is_none()) => o.label_of(local),
             _ if local == 0 => tr(S::You).to_string(),
             _ => NAMES[local as usize].to_string(),
         }
@@ -1580,6 +1700,14 @@ impl TienLen {
         }
     }
 
+    fn sheet_age(&self, age: f32) -> f32 {
+        self.pile.last().map_or(age, |p| age.min(p.age - FLY - LAST_LOOK))
+    }
+
+    fn sheet_k(&self, age: f32) -> f32 {
+        ease_out(clampf(self.sheet_age(age) / 0.5, 0.0, 1.0))
+    }
+
     /// The end of the hand, offline: every hand face up (drawn at the
     /// seats) and the settlement in units, with the session's totals.
     fn draw_reveal(&self) {
@@ -1587,7 +1715,7 @@ impl TienLen {
             return;
         }
         let Some((rows, foot)) = &self.reveal else { return };
-        let k = ease_out((self.phase_age / 0.5).min(1.0));
+        let k = self.sheet_k(self.phase_age);
         let won = self.table.place(0) == Some(1);
         let heads = [tr(S::TlPlaces), tr(S::TlChopsCol), tr(S::TlLeftovers)];
         card_ui::draw_sheet(self.sheet_rect(), tr(if won { S::TlYouWon } else { S::TlRanking }), if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot.as_deref(), k);
@@ -1621,7 +1749,7 @@ impl ArcadeGame for TienLen {
     }
 
     fn title(&self) -> &'static str {
-        "TIEN LEN"
+        "Tien len"
     }
 
     fn accent(&self) -> Color {
@@ -1632,9 +1760,6 @@ impl ArcadeGame for TienLen {
         ["CLICK cards, then PLAY", "ARROWS+UP pick, DOWN pass"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["TAP cards, then PLAY", "Beat the table or PASS"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
@@ -1664,92 +1789,11 @@ impl ArcadeGame for TienLen {
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
-        // Fast-forward: the bots' hand runs on at several times the pace.
-        let dt = if self.fast && self.online.is_none() { dt * FAST } else { dt };
-        self.clock += dt;
-        self.phase_age += dt;
-        self.fx.update(dt);
-        self.wobble = (self.wobble - dt).max(0.0);
-        self.animate_hand(dt);
-        if !self.online.as_ref().is_some_and(|o| o.chat.modal()) {
-            self.hand_drag(dt, input);
-        }
-        if let Some((_, age)) = &mut self.note {
-            *age += dt;
-        }
-        if let Some((_, age)) = &mut self.banner {
-            *age += dt;
-        }
-        for p in &mut self.pile {
-            p.age += dt;
-        }
-        if let Some((_, age)) = &mut self.sweep {
-            *age += dt;
-            if *age >= SWEEP {
-                self.sweep = None;
-                self.pile.clear();
-            }
-        }
-        if self.online.is_some() {
-            self.online_update(dt, input);
-            return;
-        }
-        if self.phase == Phase::Play {
-            self.watch_bombs(dt);
-        }
-        match self.phase {
-            Phase::Over => {
-                // The reveal stays until the player goes on.
-                if self.phase_age > 0.6 && (input.action_pressed || (input.pointer_pressed && self.geo().play.contains(input.pointer))) {
-                    self.finish_run();
-                }
-            }
-            Phase::Rooms => self.rooms_input(input),
-            Phase::Deal => {
-                if calm() {
-                    self.phase_age = self.phase_age.max(DEAL_TIME);
-                }
-                // A soft tick as each of the player's cards lands.
-                let landed = |age: f32| ((age - FLY) / DEAL_STEP).floor() as i32 / 4;
-                if landed(self.phase_age) > landed(self.phase_age - dt) && self.phase_age < DEAL_TIME {
-                    sound::play_card(Sfx::CardDeal, 0.8);
-                }
-                if self.phase_age >= DEAL_TIME {
-                    self.phase = Phase::Play;
-                    self.phase_age = 0.0;
-                    if let Some((s, _)) = self.table.instant {
-                        self.banner = Some((Banner::Instant(s), 0.0));
-                        self.out_at[s as usize] = self.clock;
-                        self.fx.flash(BOT_COLORS[s as usize], 0.4);
-                        sound::play(Sfx::Bonus);
-                    }
-                    self.check_end();
-                }
-            }
-            Phase::Play if self.table.turn == 0 => {
-                if !self.auto_finish(dt, input) {
-                    self.player_input(input);
-                    self.track_press(dt, input);
-                }
-            }
-            Phase::Play => {
-                self.last_dx = input.dx;
-                self.last_dy = input.dy;
-                if self.player_out() {
-                    // Out: the bots finish the hand, fast on request.
-                    if (input.pointer_pressed && self.geo().hint.contains(input.pointer)) || input.action_pressed {
-                        self.fast = !self.fast;
-                        sound::play(Sfx::Select);
-                    }
-                } else if input.pointer_pressed {
-                    // Cards may be picked ahead of the player's turn.
-                    if let Some(i) = self.card_at(input.pointer) {
-                        self.toggle(i);
-                    }
-                }
-                self.bot_turn(dt);
-            }
-        }
+        self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
+        self.track_controls();
+        self.advance(dt, input);
+        self.taps.guard(self.press_context());
+        self.track_controls();
     }
 
     fn draw(&self) {
@@ -1764,7 +1808,7 @@ impl ArcadeGame for TienLen {
             self.draw_rooms();
             return;
         }
-        draw_felt(g.size, t, self.portrait);
+        draw_felt(self.portrait);
         for seat in 1..SEATS as u8 {
             self.draw_seat(seat, t);
         }
@@ -1777,8 +1821,8 @@ impl ArcadeGame for TienLen {
             let p = if self.portrait { vec2(g.size.x / 2.0, 700.0) } else { vec2(390.0, 420.0) };
             draw_medal(p, 30.0 * drop_in((self.phase_age / 0.4).min(1.0)), place, t);
         }
-        self.draw_reveal();
         self.draw_banner();
+        self.draw_reveal();
         self.fx.draw();
         self.fx.draw_popups(26.0);
         self.fx.draw_flash(g.size);
@@ -1797,17 +1841,18 @@ impl ArcadeGame for TienLen {
         // from a fan of five... and the twos come down with a chop word.
         const LOOP: f32 = 6.0;
         let tau = t % LOOP;
-        deck::table(Some(vec2(w, 200.0)), vec2(w / 2.0, 92.0), w * 0.45, 77.0, t);
+        art::rect(0.0, 0.0, w, 200.0, crate::theme::BG);
+        table::felt(Rect::new(w * 0.05, 15.0, w * 0.9, 154.0), false, deck::pal());
         let card = |s: &str| Card::parse(s).expect("a card");
         let pile = vec2(w / 2.0, 82.0);
         let cw = 46.0;
         let fade = if tau > LOOP - 0.4 { (LOOP - tau) / 0.4 } else { 1.0 };
         // The seats round the table.
-        table_ui::robot(vec2(36.0, 50.0), 15.0, 3, t, false);
-        table_ui::robot(vec2(w - 36.0, 50.0), 15.0, 1, t, tau < 0.8);
-        table_ui::robot(vec2(w / 2.0 - 80.0, 24.0), 13.0, 2, t, false);
+        table_ui::robot(vec2(36.0, 50.0), 15.0, 3, t);
+        table_ui::robot(vec2(w - 36.0, 50.0), 15.0, 1, t);
+        table_ui::robot(vec2(w / 2.0 - 80.0, 24.0), 13.0, 2, t);
         // The bot's pair lands first and dims when beaten.
-        let land = ease_out(((tau - 0.3) / 0.35).clamp(0.0, 1.0));
+        let land = ease_out(clampf((tau - 0.3) / 0.35, 0.0, 1.0));
         for (i, c) in ["9d", "9s"].into_iter().enumerate() {
             let from = vec2(w - 40.0, 40.0);
             let to = pile + vec2(-14.0 + i as f32 * 28.0, -10.0);
@@ -1815,8 +1860,8 @@ impl ArcadeGame for TienLen {
             deck::face(from.lerp(to, land), cw * (0.6 + 0.4 * land), card(c), look, t);
         }
         // The player picks the jacks and plays them.
-        let pick = ((tau - 1.0) / 0.3).clamp(0.0, 1.0);
-        let fly = ease_out(((tau - 1.9) / 0.35).clamp(0.0, 1.0));
+        let pick = clampf((tau - 1.0) / 0.3, 0.0, 1.0);
+        let fly = ease_out(clampf((tau - 1.9) / 0.35, 0.0, 1.0));
         let fan_c = vec2(w / 2.0, 168.0);
         for (i, c) in ["5d", "Js", "Jh", "Qc", "2h"].into_iter().enumerate() {
             let k = i as f32 - 2.0;
@@ -1851,13 +1896,7 @@ impl ArcadeGame for TienLen {
         self.status
     }
 
-    fn hud_stats(&self, out: &mut Vec<Stat>) {
-        out.extend([
-            Stat::Count(S::Cards, self.hand().len() as u32),
-            Stat::Count(S::Rounds, self.rounds),
-            Stat::Count(S::Chops, self.chops),
-        ]);
-    }
+    fn hud_stats(&self, _out: &mut Vec<Stat>) {}
 
     fn end_reason(&self, out: &mut String) {
         if self.status != Status::Running {
@@ -1870,8 +1909,42 @@ impl ArcadeGame for TienLen {
         Chrome::Table
     }
 
+    fn added(&self) -> u32 {
+        super::day(2026, 11, 28)
+    }
+
     fn glow(&self) -> bool {
         deck::glow()
+    }
+
+    fn interrupted(&mut self) {
+        self.taps.cancel();
+        if let Some(o) = self.online.as_mut() {
+            o.chat.interrupted();
+        }
+    }
+
+    fn live_while_paused(&self) -> bool {
+        self.online.is_some()
+    }
+
+    fn leave_asks(&self) -> bool {
+        self.online.as_ref().is_some_and(|o| o.seated_at_play())
+    }
+
+    fn name(&self) -> &'static str {
+        "Tiến lên"
+    }
+
+    fn bar_line(&self, out: &mut String) -> (u32, Option<i32>) {
+        if self.online.is_some() {
+            return self.online_bar_line(out);
+        }
+        if self.phase == Phase::Rooms {
+            return (0, None);
+        }
+        out.push_str(tr(ROOMS[self.room].name));
+        (self.tally_hands + (self.phase != Phase::Over) as u32, (self.tally_hands > 0).then_some(self.tally[0]))
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
@@ -1899,7 +1972,7 @@ impl ArcadeGame for TienLen {
             return self.online_probe(out);
         }
         let g = self.geo();
-        let frac = |p: Vec2| (p.x / g.size.x, p.y / g.size.y);
+        let frac = |p: Vec2| (fixed(p.x / g.size.x, 4), fixed(p.y / g.size.y, 4));
         let hand = self.hand_cards();
         let slots = self.slots(hand.len());
         let phase = match self.phase {
@@ -1913,11 +1986,11 @@ impl ArcadeGame for TienLen {
             // The top-left of the card, the part always in view.
             let w = g.card_w;
             let (x, y) = frac(p - vec2(w * 0.3, self.lift(c) + w * 0.5));
-            let _ = write!(out, "{}{{\"card\":\"{c}\",\"x\":{x:.4},\"y\":{y:.4},\"sel\":{}}}", if i > 0 { "," } else { "" }, self.selected.contains(c));
+            let _ = write!(out, "{}{{\"card\":\"{c}\",\"x\":{x},\"y\":{y},\"sel\":{}}}", if i > 0 { "," } else { "" }, self.selected.contains(c));
         }
         let (px, py) = frac(g.play.center());
         let (sx, sy) = frac(g.pass.center());
-        let _ = write!(out, "],\"play\":[{px:.4},{py:.4}],\"pass\":[{sx:.4},{sy:.4}],\"hint\":");
+        let _ = write!(out, "],\"play\":[{px},{py}],\"pass\":[{sx},{sy}],\"hint\":");
         match self.your_turn().then(|| self.suggestion()) {
             Some(Move::Play(p)) => {
                 out.push('[');
@@ -1933,19 +2006,20 @@ impl ArcadeGame for TienLen {
         let p = self.picker();
         for (i, r) in p.tiles().iter().chain([&p.create]).enumerate() {
             let (x, y) = frac(r.center());
-            let _ = write!(out, "{}[{x:.4},{y:.4}]", if i > 0 { "," } else { "" });
+            let _ = write!(out, "{}[{x},{y}]", if i > 0 { "," } else { "" });
         }
         let glow = self.bomb_glow.map_or(0, |b| b.1.len());
         let cong = self.table.cong.iter().filter(|&&c| c).count();
         let _ = write!(
             out,
-            "],\"room\":{},\"place\":{},\"glow\":{glow},\"out\":{},\"fast\":{},\"cong\":{cong},\"tally\":{},\"legal_sel\":{}}}",
+            "],\"room\":{},\"place\":{},\"glow\":{glow},\"out\":{},\"fast\":{},\"cong\":{cong},\"tally\":{},\"legal_sel\":{},\"sheet\":{}}}",
             self.room,
             self.table.place(0).unwrap_or(0),
             self.player_out(),
             self.fast,
             self.tally_hands,
-            !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok()
+            !self.selected.is_empty() && self.table.check(0, Move::Play(self.selected)).is_ok(),
+            fixed(if self.phase == Phase::Over { self.sheet_k(self.phase_age) } else { 0.0 }, 2)
         );
     }
 }
@@ -1997,6 +2071,7 @@ mod tests {
         after_deal(&mut g);
         g.table = Table::new([set(hands[0]), set(hands[1]), set(hands[2]), set(hands[3])], starter, rules);
         g.phase = Phase::Play;
+        g.taps = Press::default();
         g
     }
 
@@ -2014,6 +2089,7 @@ mod tests {
 
     pub(super) fn tap(g: &mut TienLen, p: Vec2) {
         step(g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        step(g, &Input { pointer: p, ..Input::default() });
     }
 
     pub(super) fn click(g: &mut TienLen, p: Vec2) {
@@ -2304,6 +2380,28 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_too_small_to_beat_the_play_passes_after_a_beat() {
+        for (mine, forced) in [("4s 4c 9s", true), ("4s 4c 9s Kd", false)] {
+            let mut g = rigged([mine, "3c", "5s 5c", "6d"], Some(0), Rules::BARE);
+            tap_cards(&mut g, set("4s 4c"));
+            let p = g.geo().play.center();
+            tap(&mut g, p);
+            assert!(until_turn(&mut g));
+            assert_eq!(g.table.trick.map(|t| t.cards), Some(set("5s 5c")), "{mine}");
+            let n = g.table.history.len();
+            idle(&mut g, (AUTO_BEAT * 30.0) as usize - 4);
+            assert_eq!(g.table.history.len(), n, "{mine}: nothing before the beat");
+            idle(&mut g, 8);
+            if forced {
+                assert_eq!(g.table.history[n], (0, Move::Pass), "one card cannot beat a pair");
+            } else {
+                assert_eq!(g.table.history.len(), n, "two cards might: the player decides");
+                assert!(g.your_turn());
+            }
+        }
+    }
+
+    #[test]
     fn a_chop_by_the_player_scores_fifty() {
         // Seat 1 holds only its 2 and must lead it; seats 2 and 3 cannot beat it.
         let mut g = rigged(["9s 9h 9d 9c 4s", "2h", "6s 7s 8s", "Js Qs Ks"], Some(1), Rules::BARE);
@@ -2421,6 +2519,31 @@ mod tests {
     }
 
     #[test]
+    fn the_app_bar_names_the_room_and_hand_and_shows_the_session_once_a_hand_ends() {
+        let mut g = TienLen::new();
+        g.reset();
+        let mut line = String::new();
+        assert_eq!((g.name(), g.bar_line(&mut line), line.as_str()), ("Tiến lên", (0, None), ""), "the picker: the name alone");
+        assert!(!g.live_while_paused() && !g.leave_asks(), "offline, the hub pauses the table and leaves at once");
+        let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
+        assert_eq!(g.bar_line(&mut line), (1, None), "hand 1, none ended yet");
+        assert_eq!(line, tr(ROOMS[g.room].name));
+        until_turn(&mut g);
+        tap_cards(&mut g, set("2h"));
+        let p = g.geo().play.center();
+        tap(&mut g, p);
+        let h = g.geo().hint.center();
+        tap(&mut g, h);
+        for _ in 0..2000 {
+            if g.phase == Phase::Over {
+                break;
+            }
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        assert_eq!(g.bar_line(&mut String::new()), (1, Some(g.tally[0])), "its reveal is still hand 1; the session, once a hand has ended");
+    }
+
+    #[test]
     fn the_hand_is_played_to_its_end_then_revealed_and_counted() {
         let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
         until_turn(&mut g);
@@ -2446,11 +2569,30 @@ mod tests {
         assert_eq!(g.tally_hands, 1);
         assert_eq!(g.tally.iter().sum::<i32>(), 0);
         assert_eq!(g.tally[0], g.table.breakdown().unwrap().total(0));
-        for _ in 0..30 {
+        for _ in 0..((FLY + LAST_LOOK + 0.6) * 30.0) as usize + 2 {
             g.update(1.0 / 30.0, &Input::default());
         }
         g.update(1.0 / 30.0, &Input { action_pressed: true, ..Input::default() });
         assert_eq!(g.status, Status::Won);
+    }
+
+    #[test]
+    fn a_bot_that_wins_at_the_deal_ends_with_its_hand_lit_and_the_first_medal() {
+        let dragon = "3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks As 2h";
+        for portrait in [false, true] {
+            let mut g = rigged(["3c", dragon, "4c", "5c"], None, Rules::PRACTICE);
+            g.layout(portrait);
+            assert_eq!(g.table.instant.map(|w| w.0), Some(1));
+            for _ in 0..600 {
+                if g.phase == Phase::Over {
+                    break;
+                }
+                g.update(1.0 / 30.0, &Input::default());
+            }
+            assert_eq!(g.phase, Phase::Over);
+            assert_eq!(g.end_cards(1), Some((set(dragon), true)), "portrait={portrait}");
+            super::cases::assert_end_clear(&g, &format!("instant win, portrait={portrait}"));
+        }
     }
 
     #[test]
@@ -2490,6 +2632,37 @@ mod tests {
         assert_eq!(g.status, Status::Lost);
         assert_eq!(g.table.place(0), Some(4));
         assert_eq!(g.score, PLACE_POINTS[3]);
+    }
+
+    #[test]
+    fn an_instant_win_scores_at_most_the_quick_win_score_and_lasts_longer_than_the_servers_shortest_run() {
+        let go = Input { action_pressed: true, ..Input::default() };
+        let dt = 1.0 / 60.0;
+        for calm in [false, true] {
+            crate::lobby::set_reduced_motion(calm);
+            let mut top = 0;
+            for room in 0..ROOMS.len() {
+                let mut g = TienLen::new();
+                g.start(1);
+                g.enter(room);
+                g.table = Table::new(
+                    [set("3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks As 2h"), set("3c 4c"), set("3d 4d"), set("3h 4h")],
+                    None,
+                    Rules::PRACTICE,
+                );
+                let mut run = dt;
+                while g.status == Status::Running && run < 10.0 {
+                    g.update(dt, &go);
+                    run += dt;
+                }
+                assert_eq!(g.status, Status::Won, "room {room}, calm={calm}");
+                assert!(run >= 2.5, "room {room}, calm={calm}: {run} s, near the server's 2 s for a run that scored");
+                assert_eq!(g.score, PLACE_POINTS[0] * ROOMS[room].mult);
+                top = top.max(g.score);
+            }
+            assert_eq!(top, proto::TIEN_LEN_QUICK_WIN_SCORE);
+        }
+        crate::lobby::set_reduced_motion(false);
     }
 
     #[test]
@@ -2608,7 +2781,7 @@ mod tests {
                 assert_eq!(g.phase, Phase::Rooms, "without a server the friends card does nothing");
                 assert!(g.online.is_none());
             }
-            tap(&mut g, p.tiles()[2].center());
+            step(&mut g, &Input { pointer: p.tiles()[2].center(), pointer_pressed: true, pointer_down: true, ..Input::default() });
             assert_eq!(g.phase, Phase::Rooms, "a room deals on release, not on the press");
             step(&mut g, &Input { pointer: p.tiles()[2].center(), ..Input::default() });
             assert_eq!((g.phase, g.room, g.mult()), (Phase::Deal, 2, 3));
@@ -2651,7 +2824,7 @@ mod tests {
         let mut g = TienLen::new();
         g.reset();
         let p = g.picker();
-        tap(&mut g, p.tiles()[0].center());
+        step(&mut g, &Input { pointer: p.tiles()[0].center(), pointer_pressed: true, pointer_down: true, ..Input::default() });
         step(&mut g, &Input { pointer: p.tiles()[1].center(), pointer_down: true, ..Input::default() });
         step(&mut g, &Input { pointer: p.tiles()[1].center(), ..Input::default() });
         assert_eq!(g.phase, Phase::Rooms);
@@ -2680,6 +2853,110 @@ mod tests {
         use lobby::Bot;
         assert_eq!(room_bots(&ROOMS[0]), [Bot::Easy, Bot::Normal, Bot::Easy]);
         assert_eq!(room_bots(&ROOMS[2]), [Bot::Hard, Bot::Hard, Bot::Normal]);
+    }
+
+    fn beaten_five(starter_plays: bool) -> TienLen {
+        let mut g = rigged(["9s 9h 3c 4c Jd Js 10c 10h", "3s 5d Qs Kd 4h 6h 7h 8h", "3d 4d 6d 7d", "3h 4s 6s 7s"], Some(1), Rules::BARE);
+        if starter_plays {
+            g.act(1, Move::Play(set("5d")));
+            g.act(2, Move::Pass);
+            g.act(3, Move::Pass);
+        } else {
+            g.table.apply(1, Move::Play(set("5d"))).unwrap();
+            g.table.apply(2, Move::Pass).unwrap();
+            g.table.apply(3, Move::Pass).unwrap();
+            until_turn(&mut g);
+        }
+        g
+    }
+
+    fn hold(g: &mut TienLen, p: Vec2, pressed: bool) {
+        g.update(1.0 / 30.0, &Input { pointer: p, pointer_pressed: pressed, pointer_down: true, ..Input::default() });
+    }
+
+    #[test]
+    fn pass_pressed_while_the_last_card_lands_does_not_pass() {
+        let mut g = beaten_five(true);
+        assert!(g.busy() && g.table.turn == 0, "the bot's card is still in the air");
+        let p = g.geo().pass.center();
+        hold(&mut g, p, true);
+        for _ in 0..30 {
+            hold(&mut g, p, false);
+        }
+        assert!(g.your_turn(), "the card landed under the finger");
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        assert_eq!(g.table.turn, 0, "the release did not pass");
+        tap(&mut g, p);
+        assert_ne!(g.table.turn, 0, "a fresh tap passes");
+    }
+
+    #[test]
+    fn continue_pressed_before_the_reveal_settles_does_not_end_it() {
+        let mut g = beaten_five(false);
+        g.phase = Phase::Over;
+        g.phase_age = 0.0;
+        g.update(1.0 / 30.0, &Input::default());
+        let p = g.geo().play.center();
+        hold(&mut g, p, true);
+        for _ in 0..30 {
+            hold(&mut g, p, false);
+        }
+        assert!(g.phase_age > 0.6);
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        assert_eq!(g.status, Status::Running, "the release did not end the hand");
+        tap(&mut g, p);
+        assert_ne!(g.status, Status::Running, "a fresh tap does");
+    }
+
+    #[test]
+    fn qua_released_in_the_frame_it_turns_on_does_not_pass() {
+        let mut g = beaten_five(true);
+        let p = g.geo().pass.center();
+        hold(&mut g, p, true);
+        while g.pile.last().is_some_and(|x| x.age + 1.0 / 30.0 < FLY) {
+            hold(&mut g, p, false);
+        }
+        assert!(g.busy(), "Qua is grey as the release frame starts");
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        assert!(g.your_turn(), "the card landed in that frame");
+        assert_eq!(g.table.turn, 0, "and the release did not pass");
+    }
+
+    #[test]
+    fn continue_released_in_the_frame_it_turns_on_does_not_end_the_hand() {
+        let mut g = beaten_five(false);
+        g.phase = Phase::Over;
+        g.phase_age = 0.0;
+        g.update(1.0 / 30.0, &Input::default());
+        let c = g.geo().play.center();
+        hold(&mut g, c, true);
+        while g.phase_age + 1.0 / 30.0 <= 0.6 {
+            hold(&mut g, c, false);
+        }
+        g.update(1.0 / 30.0, &Input { pointer: c, ..Input::default() });
+        assert!(g.phase_age > 0.6, "CONTINUE turned on in that frame");
+        assert_eq!(g.status, Status::Running, "and the release did not end the hand");
+    }
+
+    #[test]
+    fn a_press_held_through_the_pause_or_a_turn_of_the_phone_does_not_pass() {
+        for turn_phone in [false, true] {
+            let mut g = beaten_five(false);
+            let p = g.geo().pass.center();
+            hold(&mut g, p, true);
+            if turn_phone {
+                let portrait = g.portrait;
+                g.layout(!portrait);
+                hold(&mut g, p, false);
+                g.layout(portrait);
+            } else {
+                g.interrupted();
+            }
+            g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+            assert_eq!(g.table.turn, 0, "turned {turn_phone}: the release did not pass");
+            tap(&mut g, p);
+            assert_ne!(g.table.turn, 0, "turned {turn_phone}: a fresh tap passes");
+        }
     }
 
     #[test]

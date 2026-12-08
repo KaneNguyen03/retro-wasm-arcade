@@ -83,7 +83,7 @@ directory and the server's `node_modules` (installed once with `npm ci` from
 the base commit's lockfile).
 
 **Not under `/tmp`.** On the build server the server's tests (vitest inside
-workerd) fail to load `src/tables/cards.wasm` from any checkout under `/tmp`
+workerd) fail to load `src/cards.wasm` from any checkout under `/tmp`
 ("No such module tmp/.../cards.wasm") and pass from one under the home
 directory. So the scratch trees, the grader's copy and the runner's working
 directory for this set are under `$HOME`. `grade.sh` refuses a tree under

@@ -512,7 +512,7 @@ impl ArcadeGame for BombMaze {
     }
 
     fn title(&self) -> &'static str {
-        "BOMB MAZE"
+        "Bomb Maze"
     }
 
     fn accent(&self) -> Color {
@@ -523,9 +523,6 @@ impl ArcadeGame for BombMaze {
         ["WASD / ARROWS: move", "SPACE: bomb, blast 3 wisps"]
     }
 
-    fn touch_hint(&self) -> [&'static str; 2] {
-        ["D-PAD: move", "BOMB button, blast 3 wisps"]
-    }
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pad
@@ -608,7 +605,7 @@ impl ArcadeGame for BombMaze {
             self.spark = 0.05;
             for i in 0..self.bombs.len() {
                 let b = &self.bombs[i];
-                let tip = center(b.cell) + fuse_tip((b.fuse / FUSE).clamp(0.0, 1.0));
+                let tip = center(b.cell) + fuse_tip(clampf(b.fuse / FUSE, 0.0, 1.0));
                 let vel = vec2(rnd(-60.0, 60.0), rnd(-90.0, -10.0));
                 self.fx.puff(Bit::Spark, tip, vel, rnd(0.15, 0.35), 2.6, FIRE_HOT);
             }
@@ -679,7 +676,7 @@ impl ArcadeGame for BombMaze {
         }
 
         for b in &self.bombs {
-            draw_charge(center(b.cell), (b.fuse / FUSE).clamp(0.0, 1.0), t);
+            draw_charge(center(b.cell), clampf(b.fuse / FUSE, 0.0, 1.0), t);
         }
         for (cell, ttl) in &self.flames {
             draw_flame(center(*cell), ttl / FLAME_TIME, t);
@@ -787,7 +784,7 @@ impl ArcadeGame for BombMaze {
             draw_wisp(wisp + vec2(0.0, (1.0 - s) * 50.0), pal::MAGENTA, Vec2::ZERO, 0.0, t);
         }
         boom(wisp, (tau - BLAST) / 0.6, pal::MAGENTA, 26.0);
-        let squash = (1.0 - (tau - PLANT) / 0.2).clamp(0.0, 1.0) * (tau >= PLANT) as u8 as f32;
+        let squash = clampf(1.0 - (tau - PLANT) / 0.2, 0.0, 1.0) * (tau >= PLANT) as u8 as f32;
         draw_sapper(pos, heading, stride, squash, 0.0, t);
     }
 

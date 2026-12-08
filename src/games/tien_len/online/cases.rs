@@ -1,4 +1,4 @@
-use super::tests::{end_of_hand, frames, online_game, pile_cards, set, state, tap};
+use super::tests::{end_of_hand, frames, online_game, pile_cards, set, sheet, state, tap};
 use super::*;
 use crate::tables::fake::FakeConn;
 use std::cell::RefCell;
@@ -17,7 +17,7 @@ fn push(g: &mut TienLen, conn: &Fake, msg: String, n: usize) {
     frames(g, n);
 }
 
-fn view(g: &TienLen) -> TableView {
+fn view(g: &TienLen) -> TienLenView {
     g.online.as_ref().unwrap().view.clone().unwrap()
 }
 
@@ -170,8 +170,8 @@ fn tl_f_02_this_page_goes_out_and_sees_its_own_last_play_once() {
 fn tl_f_03_online_end_cards_and_medals_are_clear_of_the_sheet() {
     for portrait in [false, true] {
         let (mut g, _conn, _) = two_seat_end(portrait);
-        frames(&mut g, 60);
-        assert!(g.online.as_ref().unwrap().sheet_k() > 0.99);
+        frames(&mut g, 75);
+        assert!(sheet(&g) > 0.99);
         crate::games::tien_len::cases::assert_end_clear(&g, &format!("two seats, portrait={portrait}"));
 
         let (mut g, conn) = online_game();
@@ -183,13 +183,32 @@ fn tl_f_03_online_end_cards_and_medals_are_clear_of_the_sheet() {
 }
 
 #[test]
-#[ignore = "bug B-TF-6: the settlement sheet covers the pile (and so the last play and its tag) in both orientations; moving it needs a layout decision"]
-fn tl_f_03_online_the_last_play_on_the_pile_is_clear_of_the_sheet() {
+fn tl_f_03_online_a_seat_that_wins_at_the_deal_ends_lit_with_the_first_medal() {
+    let d = set("3s 4c 5d 6h 7s 8c 9d 10h Js Qc Kd Ah 2s");
+    let rest: Vec<Card> = FULL_DECK.minus(d).iter().collect();
+    let chunk = |k: usize| CardSet::of(&rest[k * 13..k * 13 + 13]);
+    let r = format!("result.n=1\nresult.plies=0\n{}{}result.instant.seat=2\n{}", units([-2, -2, 6, -2]), finish(&[2, 3, 0, 1]), hands_lines([chunk(0), chunk(1), d, chunk(2)]));
+    for portrait in [false, true] {
+        let (mut g, conn) = online_game();
+        g.layout(portrait);
+        push(&mut g, &conn, state(0, "results", None, &r), 2);
+        assert_eq!(g.end_cards(2), Some((d, true)), "portrait={portrait}");
+        crate::games::tien_len::cases::assert_end_clear(&g, &format!("won at the deal, portrait={portrait}"));
+    }
+}
+
+#[test]
+fn tl_f_03_online_the_last_play_is_seen_on_the_pile_before_the_sheet() {
     for portrait in [false, true] {
         let (mut g, _conn, _) = two_seat_end(portrait);
-        frames(&mut g, 60);
-        let (_, r) = g.pile_rect().expect("the last play is up and labelled");
-        assert!(!r.overlaps(&g.sheet_rect()), "portrait={portrait}");
+        frames(&mut g, 12);
+        assert_eq!((g.pile.last().unwrap().seat, pile_cards(&g).last().unwrap().clone()), (0, vec![card("2h")]));
+        assert!(g.last_tagged(), "portrait={portrait}: at rest, with its name");
+        assert_eq!(sheet(&g), 0.0, "portrait={portrait}");
+        frames(&mut g, 36);
+        assert_eq!(sheet(&g), 0.0, "portrait={portrait}: still in view at 1.6 s");
+        frames(&mut g, 24);
+        assert!(sheet(&g) > 0.99, "portrait={portrait}: the sheet is up at 2.4 s");
     }
 }
 
@@ -234,8 +253,8 @@ fn tl_f_06_a_loser_who_leaves_during_the_results_keeps_their_cards_face_up() {
     let volt = rows(&g).iter().find(|r| r.name == "VOLT").expect("VOLT's row");
     assert_eq!((volt.total, volt.tag), (-4, Some(tr(S::TlCongTag))));
     let v = view(&g);
-    assert_eq!(v.phase, TPhase::Results);
-    assert_eq!(v.seats[3].kind, SeatKind::Empty);
+    assert_eq!(v.table.phase, TPhase::Results);
+    assert_eq!(v.table.seats[3].kind, SeatKind::Empty);
     assert_eq!(g.revealed_at(&v, 3), h3);
     assert_eq!(g.seat_caption(&v, 3), "VOLT");
     assert_eq!(g.seat_caption(&v, 1), "ECHO");
@@ -350,7 +369,7 @@ fn tl_f_12_nothing_is_sent_while_reconnecting_and_the_play_goes_once_after() {
     push(&mut g, &conn, msg, 1);
     tap_play(&mut g);
     tap_play(&mut g);
-    assert_eq!(sent(&conn, "play"), [tables::play_json(set("9d"), 4)]);
+    assert_eq!(sent(&conn, "play"), [ClientMsg::Play { cards: set("9d").0, ply: 4 }.to_json()]);
 }
 
 #[test]
@@ -378,7 +397,7 @@ fn tl_f_13_a_reconnect_jump_shows_the_current_trick_and_plays_at_the_new_ply() {
     tap(&mut g, p);
     assert_eq!(g.selected, set("9c 9d"));
     tap_play(&mut g);
-    assert_eq!(conn.borrow().sent.last().unwrap(), &tables::play_json(set("9c 9d"), 9));
+    assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Play { cards: set("9c 9d").0, ply: 9 }.to_json());
 }
 
 fn seat_ring(mask: u8, me: u8) -> (u8, u8, Vec<u8>) {
@@ -392,12 +411,12 @@ fn seat_ring(mask: u8, me: u8) -> (u8, u8, Vec<u8>) {
 
 #[test]
 fn tl_f_17_two_three_and_four_seated_tables_turn_round_each_page() {
-    let kh = set("Kh");
+    let played = set("6h");
     for mask in [15u8, 11, 5, 3] {
         for me in (0..4u8).filter(|s| mask >> s & 1 == 1) {
             let (turn, by, passed) = seat_ring(mask, me);
-            let mine = FULL_DECK.minus(kh).iter().take(10 - me as usize).fold(CardSet::EMPTY, CardSet::with);
-            let mut extra = format!("hand.seated={mask}\nhand.played={}\nseats.{me}.kind=human\n", kh.0);
+            let mine = FULL_DECK.minus(played).iter().take(10 - me as usize).fold(CardSet::EMPTY, CardSet::with);
+            let mut extra = format!("hand.seated={mask}\nhand.played={}\nseats.{me}.kind=human\n", played.0);
             for s in 0..4u8 {
                 if mask >> s & 1 == 0 {
                     extra += &format!("seats.{s}.kind=empty\nseats.{s}.cards=0\n");
@@ -408,18 +427,19 @@ fn tl_f_17_two_three_and_four_seated_tables_turn_round_each_page() {
             for s in &passed {
                 extra += &format!("hand.passed.{s}=true\n");
             }
-            let msg = state(me, "playing", Some((1, 7, turn, mine, Some((kh, by)))), &extra);
-            let v = TableView::parse(&msg).unwrap();
-            assert_eq!(v.players(), mask.count_ones() as usize);
+            let msg = state(me, "playing", Some((1, 7, turn, mine, Some((played, by)))), &extra);
+            let v = TienLenView::from_fields(&proto::Fields::parse(&msg)).unwrap();
+            assert_eq!(v.table.players(), mask.count_ones() as usize);
             let (mut g, conn) = online_game();
             push(&mut g, &conn, msg, 1);
             let rot = |s: u8| (s + 4 - me) % 4;
             for t in [mirror(&v, v.hand.as_ref().unwrap()), g.table.clone()] {
                 let ctx = format!("mask {mask} me {me}");
                 assert_eq!(t.hands[0], mine, "{ctx}");
+                assert_eq!(t.played, played, "{ctx}");
                 assert_eq!(t.turn, rot(turn), "{ctx}");
                 assert_eq!(t.trick.unwrap().by, rot(by), "{ctx}");
-                let mut seen = mine.union(kh);
+                let mut seen = mine.union(played);
                 for l in 0..4u8 {
                     let s = (l + me) % 4;
                     let seated = mask >> s & 1 == 1;
@@ -575,7 +595,7 @@ fn tl_f_m4_this_page_s_own_play_flies_from_where_it_is_drawn() {
     assert_eq!(g.selected, set("Jc"));
     let from = g.slots(5)[0] - vec2(0.0, g.lift(card("Jc")));
     tap_play(&mut g);
-    assert_eq!(conn.borrow().sent, [tables::play_json(set("Jc"), 5)]);
+    assert_eq!(conn.borrow().sent, [ClientMsg::Play { cards: set("Jc").0, ply: 5 }.to_json()]);
     let mine = set("3c 5h 7s 9d");
     push(&mut g, &conn, state(0, "playing", Some((1, 6, 1, mine, Some((set("Jc"), 0)))), &last_move(0, Some(set("Jc")), -1, 0, false)), 1);
     assert_eq!(g.pile.last().unwrap().seat, 0);
@@ -620,6 +640,43 @@ fn tl_f_m5_the_home_banner_and_played_for_you() {
 }
 
 #[test]
+fn tl_f_m5_another_seat_s_auto_finish_that_ends_the_hand_shows_home() {
+    let (mut g, conn) = online_game();
+    push(&mut g, &conn, state(2, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), ""), 2);
+    assert_eq!(g.banner, None);
+    push(&mut g, &conn, state(2, "results", None, &end_of_hand(1, 31, "last.auto=true\n")), 2);
+    assert_eq!(g.banner.map(|b| b.0), Some(Banner::Home(1)));
+}
+
+#[test]
+fn a_play_made_while_a_won_round_slides_away_stays_on_the_pile() {
+    let won = |g: &mut TienLen, conn: &Fake| {
+        push(g, conn, state(2, "playing", Some((1, 29, 0, set("4h 5d"), Some((set("Qs"), 3)))), ""), 30);
+        push(g, conn, state(2, "playing", Some((1, 30, 3, set("4h 5d"), None)), &last_move(0, None, 3, 0, false)), 24);
+    };
+    let (mut g, conn) = online_game();
+    won(&mut g, &conn);
+    push(&mut g, &conn, state(2, "results", None, &end_of_hand(1, 31, "")), 30);
+    assert_eq!(pile_cards(&g), vec![vec![card("Kh")]]);
+    assert_eq!(g.pile.last().unwrap().seat, 1);
+    assert!(g.last_tagged());
+
+    let (mut g, conn) = online_game();
+    won(&mut g, &conn);
+    push(&mut g, &conn, state(2, "playing", Some((1, 31, 0, set("4h 5d"), Some((set("Kh"), 3)))), &last_move(3, Some(set("Kh")), -1, 1, false)), 30);
+    assert_eq!(pile_cards(&g), vec![vec![card("Kh")]], "mid-hand");
+}
+
+#[test]
+fn a_hand_ended_by_a_play_that_also_wins_the_round_keeps_it_on_the_pile() {
+    let (mut g, conn) = online_game();
+    push(&mut g, &conn, state(2, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), ""), 2);
+    push(&mut g, &conn, state(2, "results", None, &end_of_hand(1, 31, "last.round=3\n")), 60);
+    assert_eq!(pile_cards(&g).last(), Some(&vec![card("Kh")]));
+    assert!(g.last_tagged());
+}
+
+#[test]
 fn tl_f_m6_a_hand_ended_on_a_pass_keeps_the_final_trick() {
     let rules = rules_of(31);
     let mut t = cards::tien_len::Table::new_seated([set("Qd 5c"), CardSet::EMPTY, set("Ks 2h"), CardSet::EMPTY], [true, false, true, false], Some(2), rules);
@@ -635,7 +692,7 @@ fn tl_f_m6_a_hand_ended_on_a_pass_keeps_the_final_trick() {
     push(&mut g, &conn, state(0, "playing", Some((1, 20, 0, set("Qd 5c"), Some((set("Ks"), 2)))), &format!("{two}seats.0.cards=2\nseats.2.cards=1\n")), 2);
     let pass = g.geo().pass.center();
     tap(&mut g, pass);
-    assert_eq!(conn.borrow().sent.last().unwrap(), &tables::pass_json(20));
+    assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Pass { ply: 20 }.to_json());
     let r = format!(
         "{two}handRules=31\nresult.n=1\nresult.plies=21\n{}result.units.0=4\nresult.units.1=0\nresult.units.2=-4\nresult.units.3=0\nresult.finish.0=0\nresult.finish.1=2\n\
          result.hands.0={}\nresult.hands.2={}\nresult.breakdown.places.0=2\nresult.breakdown.places.2=-2\nresult.breakdown.leftovers.0=2\nresult.breakdown.leftovers.2=-2\nresult.breakdown.stuck.2=true\n",
@@ -758,12 +815,12 @@ fn sv_c_19_reactions_wait_for_the_gap_on_the_page() {
     let (mut g, conn) = online_game();
     push(&mut g, &conn, state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""), 1);
     react(&mut g, 5);
-    assert_eq!(conn.borrow().sent.last().unwrap(), &tables::react_json(5));
+    assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::React { id: 5 }.to_json());
     react(&mut g, 3);
     assert_eq!(sent(&conn, "react").len(), 1, "{:?}", conn.borrow().sent);
-    frames(&mut g, 76);
+    frames(&mut g, 92);
     react(&mut g, 3);
-    assert_eq!(sent(&conn, "react"), [tables::react_json(5), tables::react_json(3)]);
+    assert_eq!(sent(&conn, "react"), [ClientMsg::React { id: 5 }.to_json(), ClientMsg::React { id: 3 }.to_json()]);
 }
 
 #[test]

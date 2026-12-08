@@ -11,16 +11,19 @@ mod card_ui;
 mod cards_art;
 mod common;
 mod device;
+mod emoji;
 mod fun;
 mod games;
 mod harness;
 mod hud;
 mod i18n;
+mod kit;
 mod lobby;
 mod online;
 mod points;
 mod post;
 mod sound;
+mod table;
 mod table_ui;
 mod tables;
 mod theme;
@@ -64,19 +67,27 @@ fn panel_listens(paused: bool, shown: f32) -> bool {
 }
 
 fn conf() -> macroquad::conf::Conf {
+    // Every field is spelled out: miniquad's `Conf::default()` carries a
+    // 21.5 KB window icon that the web build never reads
+    // (https://docs.rs/miniquad/0.4.11/src/miniquad/conf.rs.html).
     macroquad::conf::Conf {
         miniquad_conf: Conf {
             window_title: "Neon Arcade".to_owned(),
             window_width: 1100,
             window_height: 700,
             high_dpi: true,
-            ..Default::default()
+            fullscreen: false,
+            sample_count: 1,
+            window_resizable: true,
+            icon: None,
+            platform: Default::default(),
         },
+        update_on: Some(Default::default()),
+        default_filter_mode: FilterMode::Linear,
         // The sprites are many small triangles: larger batches keep the
         // number of draw calls per frame low.
         draw_call_vertex_capacity: 12_000,
         draw_call_index_capacity: 18_000,
-        ..Default::default()
     }
 }
 
@@ -92,6 +103,7 @@ struct Outcome {
 struct Session {
     game: usize,
     paused: bool,
+    leave_sheet: bool,
     /// Seconds since the pause sheet opened.
     pause_age: f32,
     outcome: Option<Outcome>,
@@ -180,6 +192,7 @@ impl Hub {
         self.screen = Screen::Playing(Session {
             game,
             paused: false,
+            leave_sheet: false,
             pause_age: 0.0,
             outcome: None,
             action_held: false,
@@ -373,7 +386,7 @@ impl Hub {
 
         // Layout (`hud.rs`): HUD bar or side columns, optional touch pad, the
         // field in what is left, the status panel beside or under it.
-        let lay = Layout::new(w, h, inset, self.touch_seen && game.touch_controls() == TouchControls::Pad);
+        let lay = if table { Layout::bar(w, h, inset) } else { Layout::new(w, h, inset, self.touch_seen && game.touch_controls() == TouchControls::Pad) };
         let hud_h = lay.hud_h;
         let pad = &lay.pad;
         let layout = game.layout(portrait);
@@ -389,7 +402,9 @@ impl Hub {
         // Behind the results card, restart and pause are dimmed and off: the
         // card's PLAY AGAIN is the one way on.
         if !over {
-            harness::target("restart", restart_rect, ui.scale);
+            if !table {
+                harness::target("restart", restart_rect, ui.scale);
+            }
             harness::target("pause", pause_rect, ui.scale);
         }
         if let Some((panel, _)) = status {
@@ -436,6 +451,12 @@ impl Hub {
         let shown = session.outcome.as_ref().map_or(0.0, |o| panel_shown(o.status, o.age));
         if session.paused {
             session.pause_age += dt;
+            game.interrupted();
+            if game.live_while_paused() {
+                for _ in 0..harness::speed() {
+                    game.update(dt, &Input::default());
+                }
+            }
         }
         if session.paused || session.outcome.is_some() {
             if let (Some(outcome), false) = (&mut session.outcome, session.paused) {
@@ -503,7 +524,9 @@ impl Hub {
         };
         clip(Some(field));
         shaken.apply();
+        art::Frame::smooth(table);
         game.draw();
+        art::Frame::smooth(false);
         ui.apply();
         if !table {
             art::vgrad(field.x, field.y, field.w, 12.0, alpha(pal::INK, 0.3), alpha(pal::INK, 0.0));
@@ -519,77 +542,92 @@ impl Hub {
             }
         }
 
-        // HUD: back, title (and the status line when the panel has no
-        // room), score, restart, pause; across the top, or in side columns.
-        match lay.columns {
-            _ if table => {}
-            Some((left, right)) => {
-                for col in [left, right] {
-                    art::rect(col.x, 0.0, col.w, h, alpha(ink::NIGHT, 0.55));
-                }
-                art::rect(left.right() - 1.0, 0.0, 1.0, h, alpha(accent, 0.35));
-                art::rect(right.x, 0.0, 1.0, h, alpha(accent, 0.35));
-            }
-            None => {
-                art::vgrad(0.0, 0.0, w, hud_h, alpha(ink::NIGHT, 0.97), alpha(mix(ink::NIGHT, accent, 0.08), 0.92));
-                art::rect(0.0, hud_h - 1.0, w, 1.0, alpha(accent, 0.5));
-            }
-        }
         let sheet_up = session.paused || shown > 0.0;
         let mut hud_taps = taps;
         hud_taps.enabled = taps.enabled && !busy;
-        leave |= ui::icon_button(&hud_taps, menu_rect, Icon::Back, pal::WHITE, self.clock);
-        let mut live_taps = hud_taps;
-        live_taps.enabled = hud_taps.enabled && !over;
-        restart |= ui::icon_button(&live_taps, restart_rect, Icon::Restart, accent, self.clock);
-        let toggle_pause = ui::icon_button(&live_taps, pause_rect, Icon::Pause, accent, self.clock);
-        if over {
-            for r in [restart_rect, pause_rect] {
-                art::rrect(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 4.0), 14.0, alpha(ink::NIGHT, 0.65));
-            }
-        }
+        let mut ask_leave = false;
+        let toggle_pause;
         let score = game.score();
         let top = best.best().max(score);
-        // Score pill: the score, and the best under it.
-        let pill = match lay.columns {
-            Some(_) => lay.pill,
-            None => {
-                let score_w = label(format_args!("{score}"), |s| text_width(s, 24.0));
-                let best_w = label(format_args!("{} {top}", tr(S::Best)), |s| text_width(s, ui::size::CAPTION));
-                let pill_w = score_w.max(best_w) + 26.0;
-                Rect::new(lay.pill.x - pill_w, lay.pill.y, pill_w, lay.pill.h)
+        if table {
+            let mut bar_taps = hud_taps;
+            bar_taps.enabled &= !session.paused;
+            self.hud.clear();
+            let (hand, chip) = game.bar_line(&mut self.hud);
+            if hand > 0 {
+                use std::fmt::Write;
+                let _ = write!(self.hud, " · {} {hand}", tr(S::PkHandNo));
             }
-        };
-        art::rrect(pill, 12.0, alpha(accent, 0.45));
-        art::rrect_v(Rect::new(pill.x + 1.5, pill.y + 1.5, pill.w - 3.0, pill.h - 3.0), 10.5, hex(0x1a1536), ink::CARD_LOW);
-        let (score_y, best_y, best_size) = if pill.h > 48.0 { (27.0, 44.0, ui::size::LABEL) } else { (25.0, 40.0, ui::size::CAPTION) };
-        label(format_args!("{score}"), |s| ui::center_fit(s, pill.center().x, pill.y + score_y, 24.0, pill.w - 12.0, tint(accent, 0.45)));
-        label(format_args!("{} {top}", tr(S::Best)), |s| ui::center_fit(s, pill.center().x, pill.y + best_y, best_size, pill.w - 10.0, ink::GOLD));
-        if lay.title_room > 0.0 {
-            let tx = lay.title.x;
-            let room = (pill.x - 10.0 - tx).max(10.0);
-            let title_size = ui::fit(game.title(), ui::size::TITLE, room);
-            if status.is_some() {
-                // The status has its panel: the title alone, centred in the bar.
-                text_shadow(game.title(), tx, lay.title.y + 35.0, title_size, accent);
-            } else {
-                text_shadow(game.title(), tx, lay.title.y + 25.0, title_size, accent);
-                self.hud.clear();
-                games::write_line(&self.stats, &mut self.hud);
-                let (line, line_size) = ui::fitted(&self.hud, ui::size::LABEL, room);
-                text(&line, tx, lay.title.y + 44.0, line_size, ink::SOFT);
+            let (back, more) = hud::app_bar(&bar_taps, &lay, game.name(), &self.hud, chip);
+            ask_leave = back;
+            toggle_pause = more;
+        } else {
+            // HUD: back, title (and the status line when the panel has no
+            // room), score, restart, pause; across the top, or in side columns.
+            match lay.columns {
+                Some((left, right)) => {
+                    for col in [left, right] {
+                        art::rect(col.x, 0.0, col.w, h, alpha(ink::NIGHT, 0.55));
+                    }
+                    art::rect(left.right() - 1.0, 0.0, 1.0, h, alpha(accent, 0.35));
+                    art::rect(right.x, 0.0, 1.0, h, alpha(accent, 0.35));
+                }
+                None => {
+                    art::vgrad(0.0, 0.0, w, hud_h, alpha(ink::NIGHT, 0.97), alpha(mix(ink::NIGHT, accent, 0.08), 0.92));
+                    art::rect(0.0, hud_h - 1.0, w, 1.0, alpha(accent, 0.5));
+                }
             }
-        } else if let (Some((left, _)), None) = (lay.columns, status) {
-            // Side columns with no room for the panel anywhere: the status
-            // as lines under the back button, never nowhere.
-            for (i, stat) in self.stats.iter().enumerate() {
-                self.hud.clear();
-                stat.write(&mut self.hud);
-                ui::text_fit(&self.hud, left.x + 10.0, menu_rect.bottom() + 22.0 + i as f32 * 18.0, ui::size::LABEL, left.w - 20.0, ink::SOFT);
+            leave |= ui::icon_button(&hud_taps, menu_rect, Icon::Back, pal::WHITE, self.clock);
+            let mut live_taps = hud_taps;
+            live_taps.enabled = hud_taps.enabled && !over;
+            restart |= ui::icon_button(&live_taps, restart_rect, Icon::Restart, accent, self.clock);
+            toggle_pause = ui::icon_button(&live_taps, pause_rect, Icon::Pause, accent, self.clock);
+            if over {
+                for r in [restart_rect, pause_rect] {
+                    art::rrect(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 4.0), 14.0, alpha(ink::NIGHT, 0.65));
+                }
             }
-        }
-        if let Some((panel, column)) = status {
-            hud::status_panel(panel, column, &self.stats, accent, self.clock);
+            // Score pill: the score, and the best under it.
+            let pill = match lay.columns {
+                Some(_) => lay.pill,
+                None => {
+                    let score_w = label(format_args!("{score}"), |s| text_width(s, 24.0));
+                    let best_w = label(format_args!("{} {top}", tr(S::Best)), |s| text_width(s, ui::size::CAPTION));
+                    let pill_w = score_w.max(best_w) + 26.0;
+                    Rect::new(lay.pill.x - pill_w, lay.pill.y, pill_w, lay.pill.h)
+                }
+            };
+            art::rrect(pill, 12.0, alpha(accent, 0.45));
+            art::rrect_v(Rect::new(pill.x + 1.5, pill.y + 1.5, pill.w - 3.0, pill.h - 3.0), 10.5, hex(0x1a1536), ink::CARD_LOW);
+            let (score_y, best_y, best_size) = if pill.h > 48.0 { (27.0, 44.0, ui::size::LABEL) } else { (25.0, 40.0, ui::size::CAPTION) };
+            label(format_args!("{score}"), |s| ui::center_fit(s, pill.center().x, pill.y + score_y, 24.0, pill.w - 12.0, tint(accent, 0.45)));
+            label(format_args!("{} {top}", tr(S::Best)), |s| ui::center_fit(s, pill.center().x, pill.y + best_y, best_size, pill.w - 10.0, ink::GOLD));
+            if lay.title_room > 0.0 {
+                let tx = lay.title.x;
+                let room = (pill.x - 10.0 - tx).max(10.0);
+                let title_size = ui::fit(game.title(), ui::size::TITLE, room);
+                if status.is_some() {
+                    // The status has its panel: the title alone, centred in the bar.
+                    text_shadow(game.title(), tx, lay.title.y + 35.0, title_size, accent);
+                } else {
+                    text_shadow(game.title(), tx, lay.title.y + 25.0, title_size, accent);
+                    self.hud.clear();
+                    games::write_line(&self.stats, &mut self.hud);
+                    let (line, line_size) = ui::fitted(&self.hud, ui::size::LABEL, room);
+                    text(&line, tx, lay.title.y + 44.0, line_size, ink::SOFT);
+                }
+            } else if let (Some((left, _)), None) = (lay.columns, status) {
+                // Side columns with no room for the panel anywhere: the status
+                // as lines under the back button, never nowhere.
+                for (i, stat) in self.stats.iter().enumerate() {
+                    self.hud.clear();
+                    stat.write(&mut self.hud);
+                    ui::text_fit(&self.hud, left.x + 10.0, menu_rect.bottom() + 22.0 + i as f32 * 18.0, ui::size::LABEL, left.w - 20.0, ink::SOFT);
+                }
+            }
+            if let Some((panel, column)) = status {
+                hud::status_panel(panel, column, &self.stats, accent, self.clock);
+            }
         }
 
         if let Some(pad) = pad {
@@ -598,7 +636,20 @@ impl Hub {
         }
 
         // Pause sheet, or the results card.
-        if sheet_up {
+        let mut close = false;
+        if sheet_up && table && session.paused {
+            let mut sheet_taps = taps;
+            sheet_taps.enabled = taps.enabled && !busy;
+            let rise = ui::opening(session.pause_age, theme::motion::SHEET_IN);
+            let asked = if session.leave_sheet {
+                hud::leave_sheet(&sheet_taps, w, h, inset, rise, ui.scale)
+            } else {
+                hud::table_sheet(&sheet_taps, w, h, inset, rise, game.live_while_paused(), ui.scale)
+            };
+            let confirm = !busy && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter));
+            close = asked == hud::Asked::Close || (asked == hud::Asked::Nothing && confirm);
+            ask_leave |= asked == hud::Asked::Leave;
+        } else if sheet_up {
             let won = session.outcome.as_ref().is_some_and(|o| o.status == Status::Won);
             let lost = session.outcome.is_some() && !won;
             let rise = if session.paused { ui::opening(session.pause_age, 0.2) } else { (shown / 0.3).min(1.0) };
@@ -670,24 +721,41 @@ impl Hub {
 
         // Shortcuts work in every state.
         let pressed = |k| !busy && is_key_pressed(k);
-        leave |= pressed(KeyCode::Escape);
-        restart |= pressed(KeyCode::R);
+        if table {
+            ask_leave |= pressed(KeyCode::Escape);
+        } else {
+            leave |= pressed(KeyCode::Escape);
+            restart |= pressed(KeyCode::R);
+        }
         // Back (the browser's button, Android's gesture) pauses a run first,
         // and leaves from the pause sheet or the results card.
         let back = back && !busy;
         let pause_by_back = back && !session.paused && !over;
         leave |= back && !pause_by_back;
-        if (pressed(KeyCode::P) || toggle_pause || pause_by_back) && !over {
+        if (pressed(KeyCode::P) || toggle_pause || pause_by_back || close) && !over {
             session.paused = !session.paused;
+            session.leave_sheet = false;
             session.pause_age = 0.0;
             sound::play(if session.paused { Sfx::Back } else { Sfx::Select });
+        }
+        if ask_leave && game.leave_asks() && !session.leave_sheet {
+            session.paused = true;
+            session.leave_sheet = true;
+            session.pause_age = 0.0;
+            sound::play(Sfx::Back);
+        } else {
+            leave |= ask_leave;
         }
 
         // Leaving or restarting mid-run still banks the score reached so far.
         if restart || leave {
             best.submit(game.score());
         }
+        let kept = leave && game.leave_asks();
         if leave {
+            if kept {
+                self.lobby.toast(S::SeatKept);
+            }
             self.go(None);
         } else if restart {
             self.start(index);
