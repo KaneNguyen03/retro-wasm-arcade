@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import cardsWasm from "../src/cards.wasm";
+import coreWasm from "../src/core.wasm";
 import { useModule } from "../src/core";
 import { judge, pointsFor, WIN_BONUS, BEST_BONUS } from "../src/games";
 import { LIMITS } from "../src/index";
@@ -204,7 +204,7 @@ describe("spending a ticket", () => {
       try {
         failed = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 60_000 });
       } finally {
-        useModule(cardsWasm);
+        useModule(coreWasm);
       }
       expect(failed.status).toBe(500);
       const row = await env.DB.prepare("SELECT spends, points, finished_at FROM tickets WHERE id = ?").bind(t.data.ticket).first();

@@ -7,7 +7,7 @@ of a private room chooses its bots (how many, which level) and presses
 START. The server deals, checks every move and plays for anyone who does not
 move in time.
 
-Code: `server/src/tables/` (the Durable Objects), `crates/cards-wasm` (the
+Code: `server/src/tables/` (the Durable Objects), `crates/core-wasm` (the
 rules as WebAssembly), `src/tables.rs` and `src/games/tien_len/online.rs` (the
 game's side), `web/arcade_tables.js` (the WebSocket plugin). It builds on
 the arcade server (`docs/backend.md`: accounts, coins, escrow) and on the
@@ -67,7 +67,7 @@ phone ── HTTPS POST /v1/tables/... ──> Worker (auth: device key; rate li
   │                                     │  asks the table to admit the account
   │                                     ▼
   │                           CardTable Durable Object "r-CODE" / "p-room-id"
-  │                             - rules: crates/cards in wasm (cards.wasm)
+  │                             - rules: crates/cards in wasm (core.wasm)
   │  <── ticket (one use, 60 s) ────────┘
   └── WebSocket /v1/tables/<id>/socket?ticket=… ──> the same object
                                         (hibernation API; alarm for clocks)
@@ -76,10 +76,10 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
 ```
 
 - **The rules are the Rust crate's,** compiled to `wasm32-unknown-unknown`
-  through `crates/cards-wasm` (a C-like interface: deal, check, apply, bot
+  through `crates/core-wasm` (a C-like interface: deal, check, apply, bot
   move, state as JSON; card sets as 52-bit masks in doubles). No rule is
   written in TypeScript. `scripts/build-rules-wasm.sh` builds
-  `server/src/cards.wasm` (about 170 KB, git-ignored), which `server/src/core.ts`
+  `server/src/core.wasm` (about 140 KB, git-ignored), which `server/src/core.ts`
   loads; Wrangler bundles it.
 - **The table keeps:** seats, the hand's secret 64-bit seed (from
   `crypto.getRandomValues`), its starter and the moves so far. After an
@@ -1272,11 +1272,11 @@ between people who talk; the caps above bound what collusion can move.
 
 ## Tests
 
-- `crates/cards-wasm`: the interface (refusals change nothing, handles,
+- `crates/core-wasm`: the interface (refusals change nothing, handles,
   settlement balanced), and `the_checked_in_parity_fixture_is_current`.
 - `server/test/rules.test.ts`: **parity** — 96 whole hands played natively
   by the crate's bots (`server/test/fixtures/parity.json`, written by
-  `cargo run -p cards-wasm --example parity`) replayed through `cards.wasm`:
+  `cargo run -p core-wasm --example parity`) replayed through `core.wasm`:
   same deal, same verdict on a random play before every move, same bot
   choice, same outcome, same state after every move (hashed), same end and
   settlement; illegal moves refused without change.
@@ -1402,7 +1402,7 @@ or right after Jenkins deploys the site); until then the Online room answers
 
 ```sh
 scripts/deploy-api.sh
-#   builds server/src/cards.wasm (scripts/build-rules-wasm.sh),
+#   builds server/src/core.wasm (scripts/build-rules-wasm.sh),
 #   applies migrations/0003_tables.sql and 0004_table_limits.sql to the
 #   production D1 (--remote),
 #   and deploys the Worker, which creates the CardTable and TableLobby

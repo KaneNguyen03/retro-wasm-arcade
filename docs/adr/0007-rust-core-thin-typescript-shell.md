@@ -82,10 +82,12 @@ Not scheduled, and reconsidered only on these conditions:
   are in `crates/core` (package `arcade-core`, `no_std`, depending on
   `proto` only), run in the server's wasm; `server/test/leaves.test.ts`
   keeps the TypeScript `judge` and `GAMES` they replaced as its oracle.
-- `crates/cards-wasm` depended on `cards` only, so it keeps its own Poker
+- `crates/core-wasm` depended on `cards` only, so it keeps its own Poker
   move numbers (-1, -2, -3); the server's Poker tests send the generated
   codes through it. Since plan step 2.1 it may also depend on `proto`, and
-  `server/src/core.ts` is the server's one loader of it.
+  `server/src/core.ts` is the server's one loader of it. It was
+  `crates/cards-wasm`, built to `server/src/cards.wasm`, until it held more
+  than the card rules; the rename changed no export and no behaviour.
 - The shell stays, so the move needs no Durable Object migration and no
   change to class names, stored state, the D1 schema or the wire format.
 - Two languages remain on the server until the shell is the only TypeScript

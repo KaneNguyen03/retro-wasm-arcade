@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import cardsWasm from "../src/cards.wasm";
+import coreWasm from "../src/core.wasm";
 import { useModule } from "../src/core";
 import { judge, pointsFor } from "../src/games";
 import { BEST_BONUS, DAY_MS, GAME_IDS, MAX_FROM_SCORE, VN_OFFSET_MS, WIN_BONUS } from "../src/gen/proto";
@@ -134,7 +134,7 @@ describe("the points rule and the Vietnam day and week, in the server's wasm", (
         expect(f).toThrow(WebAssembly.RuntimeError);
       }
     } finally {
-      useModule(cardsWasm);
+      useModule(coreWasm);
     }
     expect(pointsFor(400, false, false)).toBe(10);
   });
@@ -182,7 +182,7 @@ describe("the judge of a run's result, in the server's wasm", () => {
       expect(judge("link_tiles", 400, false, 60)).toBe("game_has_no_win");
       expect(() => judge("pac_man", 400, false, 60)).toThrow("run_judge gave -1");
     } finally {
-      useModule(cardsWasm);
+      useModule(coreWasm);
     }
   });
 });

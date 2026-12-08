@@ -3,4 +3,4 @@ dist/
 .wrangler/
 harness-out/
 node_modules/
-server/src/cards.wasm
+server/src/core.wasm
