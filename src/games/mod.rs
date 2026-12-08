@@ -131,6 +131,16 @@ pub trait ArcadeGame {
     /// language (see the "Why" strings in `i18n.rs`). Nothing while it runs.
     fn end_reason(&self, out: &mut String);
 
+    /// Once the game is over: the headline of the results card, the game's
+    /// own word for how it ended where it has one (`S::TimeUp`).
+    fn end_word(&self) -> S {
+        if self.status() == Status::Won {
+            S::Won
+        } else {
+            S::Lost
+        }
+    }
+
     /// Test hook, optional: writes a compact text picture of the state that
     /// a scripted player in `tools/harness/plays` needs and cannot get from
     /// score and status, such as the board. Shown as `window.arcade.probe`
