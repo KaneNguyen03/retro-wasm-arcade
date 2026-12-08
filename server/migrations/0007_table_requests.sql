@@ -1,0 +1,1 @@
+ALTER TABLE table_writes ADD COLUMN requests INTEGER NOT NULL DEFAULT 0;

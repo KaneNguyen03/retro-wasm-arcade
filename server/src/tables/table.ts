@@ -26,6 +26,7 @@ import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE
 import { TimedOut, timedDb, within } from "./deadline";
 
 const CHAIN_MOVES = 6;
+const REQUEST = TABLE_LIMITS.messagesPerRequest;
 /** No alarm sooner than this from now: an alarm is never set in the past. */
 const MIN_ALARM_MS = 500;
 const ALARM_LATE_MS = 5_000;
@@ -172,6 +173,8 @@ export interface TableState {
   tally?: { key: string; name: string; units: number }[];
   /** Storage writes this table made and has not yet added to table_writes, by UTC day (utcDayOf). */
   unbilled?: Record<string, number>;
+  /** Durable Object requests this table caused and has not yet added to table_writes, in incoming socket messages (TABLE_LIMITS.messagesPerRequest to a request); the messages its open sockets still carry are not in it. */
+  requestUnits?: number;
   /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
   release?: string[];
   /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), to add with the next bill. */
@@ -236,6 +239,8 @@ export interface AdmitRequest {
   game?: GameId;
   /** Poker, when creating a private room: seats at the table, 2 to 6. */
   size?: number;
+  /** Calls the Worker made to the lobby for this admit (counted as the table's requests). */
+  lobby?: number;
 }
 
 function emptySeat(): Seat {
@@ -338,6 +343,7 @@ interface SocketMeta {
    *  never in storage: a setting must cost no write (security review H1). */
   noAuto?: boolean;
   over?: number;
+  units?: number;
 }
 
 export class CardTable extends DurableObject<Env> {
@@ -379,7 +385,13 @@ export class CardTable extends DurableObject<Env> {
       try {
         await this.replayable();
         await this.recover();
-        return await fn();
+        const result = await fn();
+        if (this.requestsDue()) {
+          await this.billSoftly(false);
+          if (this.stopped() && this.occupied()) await this.commit();
+          else if (this.state) await this.save();
+        }
+        return result;
       } catch (e) {
         if (!(e instanceof TimedOut)) throw e;
         await this.restoreAfterTimeout(e);
@@ -401,6 +413,7 @@ export class CardTable extends DurableObject<Env> {
     if (this.state) this.savedKey = this.listing().key;
     if (this.state && kept) {
       this.state.unbilled = kept.unbilled;
+      this.state.requestUnits = kept.requestUnits;
       this.state.release = kept.release;
       this.state.charges = kept.charges;
       this.state.near = kept.near;
@@ -442,7 +455,7 @@ export class CardTable extends DurableObject<Env> {
   private async save(): Promise<void> {
     // The hand's write counter rides along with real saves but never causes
     // one: it is left out of the comparison (code re-check C).
-    const text = JSON.stringify(this.state, (k, v) => (k === "writes" || k === "unbilled" || k === "alarmAt" ? undefined : v));
+    const text = JSON.stringify(this.state, (k, v) => (k === "writes" || k === "unbilled" || k === "requestUnits" || k === "alarmAt" ? undefined : v));
     if (text === this.lastSaved) return;
     this.countWrite();
     await this.ctx.storage.put("state", this.state);
@@ -460,14 +473,38 @@ export class CardTable extends DurableObject<Env> {
     s.unbilled = { ...s.unbilled, [day]: (s.unbilled?.[day] ?? 0) + n };
   }
 
+  private unitsWithoutState = 0;
+
+  private spend(units: number): void {
+    if (this.state) this.state.requestUnits = (this.state.requestUnits ?? 0) + units;
+    else this.unitsWithoutState += units;
+  }
+
+  private carrying(): { ws: WebSocket; meta: SocketMeta }[] {
+    return this.ctx
+      .getWebSockets()
+      .filter((ws) => ws.readyState !== WebSocket.CLOSED)
+      .map((ws) => ({ ws, meta: ws.deserializeAttachment() as SocketMeta }))
+      .filter((x) => (x.meta?.units ?? 0) > 0);
+  }
+
+  private requestsDue(): boolean {
+    const units = (this.state?.requestUnits ?? 0) + this.unitsWithoutState + this.carrying().reduce((n, x) => n + x.meta.units!, 0);
+    return units >= TABLE_LIMITS.requestsBilledEvery * REQUEST;
+  }
+
   private billing(extra = 0): { statements: D1PreparedStatement[]; today: { day: number; writes: number; rows: number }; done: (results: D1Result[]) => void } {
     const s = this.state;
     const today = utcDayOf(this.now());
     const bills = Object.entries(s?.unbilled ?? {}).filter(([, n]) => n > 0);
     const releases = [...(s?.release ?? [])];
     const charges = [...(s?.charges ?? [])];
+    const sockets = this.carrying();
+    const carried = sockets.reduce((n, x) => n + x.meta.units!, 0);
+    const loose = this.unitsWithoutState;
+    const requests = Math.floor(((s?.requestUnits ?? 0) + loose + carried) / REQUEST);
     const others = releases.length + charges.reduce((n, c) => n + c.keys.length, 0) + bills.filter(([day]) => Number(day) !== today).length;
-    if ((others > 0 || extra > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
+    if ((others > 0 || extra > 0 || requests > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
     const mine = bills.find(([day]) => Number(day) === today);
     const budgets = tableBudgets(this.env);
     const first = [
@@ -479,18 +516,30 @@ export class CardTable extends DurableObject<Env> {
         ...first,
         ...bills.map(([day, n]) =>
           this.db.prepare(
-            "INSERT INTO table_writes (day, writes, d1_rows) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows RETURNING day, writes",
-          ).bind(Number(day), n + (Number(day) === today ? extra : 0), Number(day) === today ? 1 + others : 0),
+            "INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests RETURNING day, writes, requests",
+          ).bind(Number(day), n + (Number(day) === today ? extra : 0), Number(day) === today ? 1 + others : 0, Number(day) === today ? requests : 0),
         ),
       ],
       today: { day: today, writes: mine ? mine[1] + extra : 0, rows: mine ? 1 + others : 0 },
       done: (results) => {
+        if (requests > 0) {
+          let taken = 0;
+          for (const { ws, meta } of sockets) {
+            try {
+              ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
+              taken += meta.units!;
+            } catch {}
+          }
+          const remainder = (s?.requestUnits ?? 0) + loose + taken - requests * REQUEST;
+          this.unitsWithoutState = s ? 0 : remainder;
+          if (s) s.requestUnits = remainder;
+        }
         if (!s) return;
         for (const r of results.slice(first.length)) {
-          const row = (r.results as { day: number; writes: number }[])[0];
+          const row = (r.results as { day: number; writes: number; requests: number }[])[0];
           if (row?.day !== today) continue;
           if (row.writes >= budgets.writes) s.near = today;
-          if (row.writes >= budgets.stop) s.stop = today;
+          if (row.writes >= budgets.stop || row.requests >= budgets.requestsStop) s.stop = today;
         }
         const left = { ...s.unbilled };
         for (const [day, n] of bills) left[day] -= n;
@@ -508,7 +557,7 @@ export class CardTable extends DurableObject<Env> {
     const today = utcDayOf(this.now());
     const pending = (this.state?.release ?? []).length + (this.state?.charges ?? []).length > 0;
     const every = this.state?.near === today ? 1 : TABLE_LIMITS.writesBilledEvery;
-    if (extra === 0 && !pending && (total === 0 || (!always && total < every && waiting.every(([day]) => Number(day) === today)))) return;
+    if (extra === 0 && !pending && !this.requestsDue() && (total === 0 || (!always && total < every && waiting.every(([day]) => Number(day) === today)))) return;
     const b = this.billing(extra);
     b.done(await this.db.batch(b.statements));
   }
@@ -639,6 +688,7 @@ export class CardTable extends DurableObject<Env> {
     if (url.pathname === "/admit" && req.method === "POST") {
       return this.admit((await req.json()) as AdmitRequest);
     }
+    this.spend(REQUEST);
     if (url.pathname === "/socket") {
       return this.socket(req, url.searchParams.get("ticket") || "");
     }
@@ -653,7 +703,9 @@ export class CardTable extends DurableObject<Env> {
     const now = this.now();
     if (!a || typeof a.account !== "string" || !isRoom(a.room) || (a.game !== undefined && !isGame(a.game))) return json({ error: "bad_request" }, 400);
     if (this.stopped()) return json({ error: "tables_full" }, 429);
+    const cost = REQUEST * (1 + (Number.isInteger(a.lobby) && a.lobby! > 0 ? a.lobby! : 0));
     let s = this.state;
+    if (s && s.phase !== "closed") this.spend(cost);
     if (!s || s.phase === "closed") {
       if (a.resumeOnly || (a.kind === "private" && !a.create)) return json({ error: "unknown_room" }, 404);
       const game: GameId = a.game ?? "tien_len";
@@ -678,6 +730,7 @@ export class CardTable extends DurableObject<Env> {
         touched: now,
         reported: "",
         button: 0,
+        requestUnits: cost,
       };
       // A private room opens with bots in the other seats (the host can
       // remove them, or change their level, before START; friends who join
@@ -826,7 +879,10 @@ export class CardTable extends DurableObject<Env> {
   private async message(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
-    if (!meta || !s) return ws.close(CLOSE_NO_TABLE, "no table");
+    if (!meta) return ws.close(CLOSE_NO_TABLE, "no table");
+    meta.units = (meta.units ?? 0) + 1;
+    ws.serializeAttachment(meta);
+    if (!s) return ws.close(CLOSE_NO_TABLE, "no table");
     const now = this.now();
     const window = Math.floor(now / 10_000);
     let tr = this.traffic.get(meta.account);
@@ -1213,7 +1269,28 @@ export class CardTable extends DurableObject<Env> {
   private async closed(ws: WebSocket): Promise<void> {
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
-    if (!meta || !s) return;
+    if (!meta) return;
+    if (meta.units) {
+      const heir = this.ctx.getWebSockets().find((w) => w !== ws && w.readyState === WebSocket.OPEN);
+      const kept = heir?.deserializeAttachment() as SocketMeta | null | undefined;
+      if (heir && kept) heir.serializeAttachment({ ...kept, units: (kept.units ?? 0) + meta.units } satisfies SocketMeta);
+      else {
+        this.spend(meta.units);
+        this.lastSaved = "";
+      }
+      try {
+        ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
+      } catch {}
+    }
+    if (!s) {
+      const b = this.billing();
+      try {
+        if (b.statements.length > 0) b.done(await this.db.batch(b.statements));
+      } catch (e) {
+        console.error("billing table writes failed", e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
     const open = this.ctx.getWebSockets(meta.account).filter((w) => w !== ws && w.readyState === WebSocket.OPEN);
     if (open.length > 0) return;
     const seat = s.seats.find((x) => x.kind === "human" && x.account === meta.account);
@@ -1231,6 +1308,7 @@ export class CardTable extends DurableObject<Env> {
     this.lastAlarm = undefined;
     this.byAlarm = true;
     return this.exclusive(async () => {
+      this.spend(REQUEST);
       await this.tick();
       // Only alarms that found nothing to do count for the safety net: the
       // 1.5 s turns of away or offline players are real moves. Nor do alarms
@@ -1830,6 +1908,7 @@ export class CardTable extends DurableObject<Env> {
 
   private async close(): Promise<void> {
     const s = this.state!;
+    if (this.env.LOBBY && !s.closeTries) this.spend(REQUEST);
     try {
       await this.bill(true, 2);
     } catch (e) {
@@ -1935,6 +2014,7 @@ export class CardTable extends DurableObject<Env> {
     if (key === s.reported && !this.refreshDue()) return;
     try {
       const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+      this.spend(REQUEST);
       const res = await within(
         lobby.fetch("https://lobby/report", {
           method: "POST",
@@ -1996,6 +2076,7 @@ export class CardTable extends DurableObject<Env> {
   private async lobbyAllows(account: string): Promise<boolean> {
     if (!this.env.LOBBY) return true;
     const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+    this.spend(REQUEST);
     const r = (await within(
       lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account, table: this.state!.id }) }).then((res) => res.json()),
       this.ioTimeoutMs,
@@ -2022,8 +2103,8 @@ export class CardTable extends DurableObject<Env> {
       ...bill.statements,
       this.db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands, d1_rows) VALUES (?, 0, 0, 1)").bind(utc),
       this.db.prepare(
-        "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?)",
-      ).bind(cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold),
+        "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?",
+      ).bind(cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold, budgets.requestsStop),
       this.db.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
       ...keys.map((k) =>
         this.db.prepare(
