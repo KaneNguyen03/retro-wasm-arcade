@@ -26,17 +26,21 @@ pub struct GameRules {
     pub min_seconds: u32,
     /// Shortest win in seconds; `None` when the game has no win.
     pub min_win_seconds: Option<u32>,
+    /// A win shorter than `min_win_seconds` still passes when it scores at
+    /// most this: the most a win at the deal can score. `None` when no game
+    /// rule ends a run that early.
+    pub quick_win_score: Option<u32>,
 }
 
 /// Every game's limits, in the order of `proto::GAME_IDS`.
 pub const GAME_RULES: [GameRules; GAME_IDS.len()] = [
-    GameRules { id: "hook_miner", max_score: 200_000, per_second: 400, burst: 1_200, min_seconds: 2, min_win_seconds: None },
-    GameRules { id: "tank_siege", max_score: 200_000, per_second: 150, burst: 500, min_seconds: 2, min_win_seconds: None },
-    GameRules { id: "link_tiles", max_score: 4_860, per_second: 100, burst: 1_600, min_seconds: 2, min_win_seconds: Some(20) },
-    GameRules { id: "star_flock", max_score: 500_000, per_second: 400, burst: 600, min_seconds: 2, min_win_seconds: None },
-    GameRules { id: "bomb_maze", max_score: 4_000, per_second: 150, burst: 1_000, min_seconds: 2, min_win_seconds: Some(8) },
-    GameRules { id: "tien_len", max_score: 3_000, per_second: 60, burst: 1_000, min_seconds: 2, min_win_seconds: Some(15) },
-    GameRules { id: "poker", max_score: 610, per_second: 60, burst: 610, min_seconds: 2, min_win_seconds: Some(2) },
+    GameRules { id: "hook_miner", max_score: 200_000, per_second: 400, burst: 1_200, min_seconds: 2, min_win_seconds: None, quick_win_score: None },
+    GameRules { id: "tank_siege", max_score: 200_000, per_second: 150, burst: 500, min_seconds: 2, min_win_seconds: None, quick_win_score: None },
+    GameRules { id: "link_tiles", max_score: 4_860, per_second: 100, burst: 1_600, min_seconds: 2, min_win_seconds: Some(20), quick_win_score: None },
+    GameRules { id: "star_flock", max_score: 500_000, per_second: 400, burst: 600, min_seconds: 2, min_win_seconds: None, quick_win_score: None },
+    GameRules { id: "bomb_maze", max_score: 4_000, per_second: 150, burst: 1_000, min_seconds: 2, min_win_seconds: Some(8), quick_win_score: None },
+    GameRules { id: "tien_len", max_score: 3_000, per_second: 60, burst: 1_000, min_seconds: 2, min_win_seconds: Some(15), quick_win_score: Some(proto::TIEN_LEN_QUICK_WIN_SCORE) },
+    GameRules { id: "poker", max_score: 610, per_second: 60, burst: 610, min_seconds: 2, min_win_seconds: Some(2), quick_win_score: None },
 ];
 
 /// Why the server refuses a run's result. The number is the code
@@ -78,7 +82,7 @@ pub fn judge(game: usize, score: f64, won: bool, seconds: f64) -> Result<(), Ref
         return Err(Refused::TooShort);
     }
     if let (true, Some(min)) = (won, rules.min_win_seconds) {
-        if seconds < min as f64 {
+        if seconds < min as f64 && !rules.quick_win_score.is_some_and(|quick| score <= quick as f64) {
             return Err(Refused::WinTooFast);
         }
     }
@@ -104,6 +108,21 @@ mod tests {
     }
 
     #[test]
+    fn a_short_tien_len_win_passes_only_as_small_as_a_win_at_the_deal() {
+        let tl = at("tien_len");
+        let quick = proto::TIEN_LEN_QUICK_WIN_SCORE as f64;
+        assert_eq!(GAME_RULES[tl].quick_win_score, Some(900));
+        assert_eq!(judge(tl, quick, true, 2.5), Ok(()));
+        assert_eq!(judge(tl, 300.0, true, 2.0), Ok(()));
+        assert_eq!(judge(tl, quick, true, 14.9), Ok(()));
+        assert_eq!(judge(tl, quick + 1.0, true, 2.5), Err(Refused::WinTooFast));
+        assert_eq!(judge(tl, quick + 1.0, true, 15.0), Ok(()));
+        assert_eq!(judge(tl, quick, true, 1.9), Err(Refused::TooShort));
+        assert_eq!(judge(tl, 3_000.0, true, 15.0), Err(Refused::ScoredTooFast));
+        assert!(GAME_RULES.iter().filter(|r| r.id != "tien_len").all(|r| r.quick_win_score.is_none()));
+    }
+
+    #[test]
     fn refuses_what_no_run_can_produce() {
         let link = at("link_tiles");
         assert_eq!(judge(link, 300.0, false, 60.0), Ok(()));
@@ -118,6 +137,7 @@ mod tests {
         assert_eq!(judge(link, 2_600.0, false, 10.0), Ok(()));
         assert_eq!(judge(link, 2_601.0, false, 10.0), Err(Refused::ScoredTooFast));
         assert_eq!(judge(at("star_flock"), 500.0, true, 60.0), Err(Refused::GameHasNoWin));
+        assert_eq!(judge(link, 300.0, true, 10.0), Err(Refused::WinTooFast));
         assert_eq!(judge(GAME_IDS.len(), 0.0, false, 60.0), Err(Refused::UnknownGame));
         assert_eq!(judge(usize::MAX, 0.0, false, 60.0), Err(Refused::UnknownGame));
     }
