@@ -105,7 +105,7 @@ reviews:
         edge that makes a listed debt worse (a game using the Lobby or another game, Shared using a group
         above it) and any new cycle.
         May depend on: the cards and proto crates and third-party crates (today only macroquad); a new crate
-        needs a reason in the PR. Never cards-wasm, arcade-core (crates/core) or server code.
+        needs a reason in the PR. Never core-wasm, arcade-core (crates/core) or server code.
         Flag a value the server or the page also needs that is defined here instead of in crates/proto.
         Flag card-game rule, settlement or move-legality logic re-implemented here (it belongs in
         crates/cards). The arcade games' own scoring and src/points.rs are client code and fine.
@@ -120,7 +120,7 @@ reviews:
 
     - path: "crates/cards/**"
       instructions: |
-        The rules engine (Tiến lên, Texas Hold'em, bots), shared by the client and, through cards-wasm, the
+        The rules engine (Tiến lên, Texas Hold'em, bots), shared by the client and, through core-wasm, the
         server. It must stay pure: #![no_std] with alloc only, no dependencies at all (no third-party crate,
         no other workspace crate), no I/O, no clock, no global state, no randomness except the seeded Rng in
         rng.rs. Same seed and same moves must give the same game. tools/architecture/check.js enforces the
@@ -128,11 +128,11 @@ reviews:
         Flag: panics reachable from a move a client can send (the server runs this in a Durable Object; a trap
         wedges a table), floating point in settlement, and a rule change without a matching test (Tiến lên:
         tests/properties.rs; Poker: tests/poker.rs or src/poker_tests.rs) and an update to docs/cards.md.
-        After a rules change `cargo run -p cards-wasm --example parity` must be re-run.
+        After a rules change `cargo run -p core-wasm --example parity` must be re-run.
         Debt here: logic duplicated between tien_len.rs and poker.rs that belongs in card.rs or game.rs, bot
         heuristics with unnamed constants, Tiến lên rule variants not covered by tien_len::Rules::bits.
 
-    - path: "crates/cards-wasm/**"
+    - path: "crates/core-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
         exports are wrapped in server/src/tables/rules.ts). It may depend on the cards, proto and arcade-core
@@ -140,7 +140,7 @@ reviews:
         decision of its own.
         Flag: rule logic here (it belongs in crates/cards, a server decision in crates/core); a change to an exported function or refusal code
         without the matching change in server/src/core.ts (Exports, ABI) and server/src/tables/rules.ts, or without re-running
-        `cargo run -p cards-wasm --example parity` (the fixtures are filtered from this review; say so if the
+        `cargo run -p core-wasm --example parity` (the fixtures are filtered from this review; say so if the
         PR description does not mention it); unsafe without a stated invariant; output that could expose a
         hidden hand, the seed or the deck.
 
@@ -149,7 +149,7 @@ reviews:
         The server's decisions in Rust (package arcade-core): each game's limits (GAME_RULES, in the order of
         proto::GAME_IDS, held to it by a test) and the judge of a run's result (judge, refusals as the enum
         Refused, whose numbers server/src/games.ts turns into the reasons the client gets). Only the server uses
-        it, through crates/cards-wasm (run_judge). #![no_std], depends on proto only, the source rules of
+        it, through crates/core-wasm (run_judge). #![no_std], depends on proto only, the source rules of
         crates/cards (tools/architecture/check.js enforces them).
         Security (docs/security.md): judge is the anti-cheat gate for single-player runs. Flag a relaxed limit or
         a changed refusal that the PR description does not state; a new Refused variant without its reason in

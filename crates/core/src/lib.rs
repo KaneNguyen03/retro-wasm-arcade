@@ -1,5 +1,5 @@
 //! The server's decisions in Rust, run in the server's wasm
-//! (`crates/cards-wasm`, loaded by `server/src/core.ts`): which results each
+//! (`crates/core-wasm`, loaded by `server/src/core.ts`): which results each
 //! game's runs can produce ([`GAME_RULES`], [`judge`]).
 //!
 //! Single-player games run in the browser, so the server cannot know what
@@ -40,7 +40,7 @@ pub const GAME_RULES: [GameRules; GAME_IDS.len()] = [
 ];
 
 /// Why the server refuses a run's result. The number is the code
-/// `run_judge` of `crates/cards-wasm` returns; `server/src/games.ts` turns it
+/// `run_judge` of `crates/core-wasm` returns; `server/src/games.ts` turns it
 /// into the reason the client gets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]

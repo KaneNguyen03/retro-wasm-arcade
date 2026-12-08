@@ -1,8 +1,8 @@
 // The rules in the server are the Rust crate's: the .wasm the table loads
 // must play exactly like the crate run natively. server/test/fixtures/
 // parity.json holds 96 whole hands, over a spread of the host's rule options, played natively by the crate's bots (made
-// by `cargo run -p cards-wasm --example parity`; `cargo test` fails when it
-// is stale); each is replayed here through src/cards.wasm: the same
+// by `cargo run -p core-wasm --example parity`; `cargo test` fails when it
+// is stale); each is replayed here through src/core.wasm: the same
 // deal, the same verdict on a random play before every move, the same bot
 // choice, the same outcome, the same state after every move, the same end
 // and settlement.
@@ -23,7 +23,7 @@ interface Recorded {
   end: Record<string, unknown>;
 }
 
-/** FNV-1a, 32 bits, as cards_wasm::parity::fnv. */
+/** FNV-1a, 32 bits, as core_wasm::parity::fnv. */
 function fnv(s: string): number {
   let h = 0x811c9dc5;
   for (const b of new TextEncoder().encode(s)) {

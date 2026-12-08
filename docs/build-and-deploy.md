@@ -37,7 +37,7 @@ with their licences, fetched at start). It is fully static.
 ## Tests
 
 ```sh
-cargo test --workspace                 # the game, the cards crate, cards-wasm
+cargo test --workspace                 # the game, the cards crate, core-wasm
 scripts/build-rules-wasm.sh && (cd server && npm ci && npm test)   # the rules wasm, then vitest in Miniflare
 scripts/test-deploy.sh                 # deploy.sh against a fake wrangler
 ```
@@ -351,7 +351,7 @@ Jenkinsfile              CI: lint, security, test, server tests, build, browser 
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker)
 scripts/deploy-api-poc.sh  deploy the online tables' PoC server (--env poc; docs/online-tables.md)
-scripts/build-rules-wasm.sh  build the card rules to server/src/cards.wasm for the online tables
+scripts/build-rules-wasm.sh  build the card rules to server/src/core.wasm for the online tables
 scripts/test-deploy-api.sh  tests deploy-api.sh against a fake wrangler
 scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
@@ -391,7 +391,7 @@ src/tables.rs            the online tables' client (lobby, waiting room, table v
 src/card_ui.rs           card-table widgets both card games share
 web/arcade_tables.js     WebSocket plugin for the online tables
 crates/cards/            card rules (Tiến lên, Poker, bots), no_std, no macroquad; docs/cards.md
-crates/cards-wasm/       the same rules as a small wasm interface for the server's tables
+crates/core-wasm/       the same rules as a small wasm interface for the server's tables
 crates/core/             the server's decisions (each game's limits, the judge of a run), in that wasm
 tools/harness/           browser check and online check (Node + Playwright), see its README
 server/                  the arcade server: Cloudflare Worker + D1, TypeScript, vitest; docs/backend.md

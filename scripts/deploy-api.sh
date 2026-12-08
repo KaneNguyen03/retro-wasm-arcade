@@ -35,7 +35,7 @@ read -r -a WRANGLER_CMD <<<"$WRANGLER"
 export WRANGLER_SEND_METRICS=false
 
 # The card rules as WebAssembly, which the online tables' Durable Object
-# loads (docs/online-tables.md); Wrangler bundles server/src/cards.wasm.
+# loads (docs/online-tables.md); Wrangler bundles server/src/core.wasm.
 if [[ -x ../scripts/build-rules-wasm.sh ]]; then
   echo "deploy-api: building the card rules (wasm)"
   ../scripts/build-rules-wasm.sh

@@ -7,7 +7,7 @@ const { execFileSync } = require("child_process");
 const CRATES = {
   "retro-wasm-arcade": { workspace: ["cards", "proto"] },
   cards: { workspace: [], external: false },
-  "cards-wasm": { workspace: ["cards", "proto", "arcade-core"], external: false },
+  "core-wasm": { workspace: ["cards", "proto", "arcade-core"], external: false },
   "arcade-core": { workspace: ["proto"], external: false },
   proto: { workspace: [], external: false },
 };

@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, it } from "vitest";
-import cardsWasm from "../src/cards.wasm";
+import coreWasm from "../src/core.wasm";
 import { ABI, core, coreGeneration, guarded, useModule } from "../src/core";
 import abi6Wasm from "./abi6.wasm";
 import echoWasm from "./echo.wasm";
 import trapWasm from "./trap.wasm";
 
 describe("the one wasm loader", () => {
-  afterAll(() => useModule(cardsWasm));
+  afterAll(() => useModule(coreWasm));
 
   it("tests with modules that name their interface version and trap in every other function", () => {
     const fns = (...names: string[]) => names.map((name) => ({ name, kind: "function" }));
@@ -35,12 +35,12 @@ describe("the one wasm loader", () => {
 
   it("refuses a module of another interface version, and keeps refusing", () => {
     useModule(abi6Wasm);
-    expect(() => core()).toThrow(`cards.wasm speaks interface 6, this server ${ABI}`);
+    expect(() => core()).toThrow(`core.wasm speaks interface 6, this server ${ABI}`);
     expect(() => core()).toThrow("interface 6");
   });
 
   it("loads the server's own module again after the test module", () => {
-    useModule(cardsWasm);
+    useModule(coreWasm);
     expect([core().tl_abi_version(), typeof core().tl_new]).toEqual([ABI, "function"]);
   });
 });

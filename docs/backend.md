@@ -222,6 +222,7 @@ sends `score`, `won` and its length in seconds when it ends. The server:
 | `too_short` | a score above 0 in less than the game's minimum (2 s) |
 | `win_too_fast` | a win quicker than the game's shortest possible win |
 | `scored_too_fast` | score above `burst + perSecond × seconds` |
+| `unknown_game` | the ticket's game has no limits in `GAME_RULES` (a game taken out after its run started) |
 
 4. computes points with the game's rule, `points_for` in `crates/proto`
    (the server runs that function in its wasm, `pointsFor` in
@@ -632,14 +633,14 @@ npx wrangler login                      # or export CLOUDFLARE_API_TOKEN and CLO
 npx wrangler d1 create neon-arcade      # prints database_id = "<uuid>"
 # put that id in server/wrangler.toml, replacing 00000000-0000-0000-0000-000000000000
 npx wrangler d1 migrations apply DB --remote
-../scripts/build-rules-wasm.sh          # src/cards.wasm, the card rules the tables load
+../scripts/build-rules-wasm.sh          # src/core.wasm, the card rules the tables load
 npx wrangler deploy                     # prints https://neon-arcade-api.<your-subdomain>.workers.dev
 curl https://neon-arcade-api.<your-subdomain>.workers.dev/v1/health   # {"ok":true}
 ```
 
-Build `cards.wasm` again before every deploy by hand (`scripts/deploy-api.sh`
+Build `core.wasm` again before every deploy by hand (`scripts/deploy-api.sh`
 does): a Worker bundled with one built before a change to the rules
-interface refuses it (`cards.wasm speaks interface …`) at the first card
+interface refuses it (`core.wasm speaks interface …`) at the first card
 table, while `/v1/health` still answers. The first `wrangler deploy` on an
 account without a `workers.dev` subdomain asks you to pick one. No secret
 needs to be set: the salt for address hashes is made by the Worker on first
@@ -722,7 +723,7 @@ into this, without changing what exists:
   workspace crate being written alongside, with no macroquad dependency),
   compiled to `wasm32-unknown-unknown` and imported by the Worker as a
   WebAssembly module (Wrangler bundles `.wasm` imports;
-  `import rules from "./cards.wasm"` and `new WebAssembly.Instance`). The
+  `import rules from "./core.wasm"` and `new WebAssembly.Instance`). The
   server and the browser then run the same rules: the browser for showing
   legal moves, the object as the authority that deals, checks every move and
   plays the bots. Nothing found rules this out on the free plan: the

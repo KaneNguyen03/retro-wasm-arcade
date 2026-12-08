@@ -1,5 +1,5 @@
 [package]
-name = "cards-wasm"
+name = "core-wasm"
 version = "0.1.0"
 edition = "2021"
 description = "The cards crate's rules and the server's decisions (proto, arcade-core) as a small C-like WebAssembly interface, loaded by the server (server/src/core.ts)."
