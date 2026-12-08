@@ -690,7 +690,7 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
         ui::card(r, 14.0, pal::CYAN, 0.9);
         let rank = me.map(|(rank, _)| rank);
         match rank {
-            Some(n) => label(format_args!("{n}"), |s| text_center(s, r.x + 24.0, r.center().y + 7.0, ui::fit(s, 20.0, 40.0), pal::CYAN)),
+            Some(n) => label(format_args!("{n}"), |s| text_center(s, r.x + 24.0, r.center().y + 7.0, ui::fit_number(s, 20.0, 40.0), pal::CYAN)),
             None => text_center("-", r.x + 24.0, r.center().y + 6.0, 20.0, pal::CYAN),
         }
         ui::badge(vec2(r.x + 62.0, r.center().y), 16.0, points::tier(my_total).index, t);
@@ -723,7 +723,7 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
         if e.me {
             art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 10.5, alpha(ink::CARD, 0.95));
         }
-        label(format_args!("{}", e.rank), |s| text_center(s, r.x + 24.0, r.y + r.h / 2.0 + 6.0, ui::fit(s, 17.0, 40.0), ink::SOFT));
+        label(format_args!("{}", e.rank), |s| text_center(s, r.x + 24.0, r.y + r.h / 2.0 + 6.0, ui::fit_number(s, 17.0, 40.0), ink::SOFT));
         ui::badge(vec2(r.x + 62.0, r.center().y), 13.0, points::tier(e.total).index, t);
         let pw = label(format_args!("{} {}", e.points, tr(S::Pts)), |s| {
             let w = text_width(s, 16.0);

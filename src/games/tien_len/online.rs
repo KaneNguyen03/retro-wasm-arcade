@@ -512,9 +512,6 @@ impl TienLen {
     }
 
     fn online_apply(&mut self, v: TienLenView) {
-        for s in &v.table.seats {
-            preload_letters(&s.name);
-        }
         let o = self.online.as_mut().expect("online");
         o.screen = Screen::Table;
         o.sent = None;
