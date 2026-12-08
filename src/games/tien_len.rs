@@ -2635,8 +2635,9 @@ mod tests {
     }
 
     #[test]
-    fn an_instant_win_scores_at_most_the_quick_win_score_and_lasts_longer_than_the_servers_shortest_run() {
+    fn an_instant_win_scores_at_most_the_quick_win_score_and_lasts_longer_than_the_servers_shortest_run_even_fast_forwarded() {
         let go = Input { action_pressed: true, ..Input::default() };
+        let wait = Input::default();
         let dt = 1.0 / 60.0;
         for calm in [false, true] {
             crate::lobby::set_reduced_motion(calm);
@@ -2652,7 +2653,10 @@ mod tests {
                 );
                 let mut run = dt;
                 while g.status == Status::Running && run < 10.0 {
-                    g.update(dt, &go);
+                    if g.player_out() {
+                        g.fast = true;
+                    }
+                    g.update(dt, if g.phase == Phase::Over { &go } else { &wait });
                     run += dt;
                 }
                 assert_eq!(g.status, Status::Won, "room {room}, calm={calm}");

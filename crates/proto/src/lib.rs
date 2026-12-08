@@ -61,6 +61,11 @@ pub fn points_for(score: u32, won: bool, new_best: bool) -> u32 {
 /// for exactly these and refuses a run of any other.
 pub const GAME_IDS: [&str; 7] = ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"];
 
+/// The shortest a run that scored may last on the server's clock, counted
+/// from its ticket (every game's `min_seconds` in `arcade_core::GAME_RULES`).
+/// The client holds a finish until its ticket is this old, and a little more.
+pub const MIN_RUN_SECONDS: u32 = 2;
+
 /// Offline Tiến lên's points for first to fourth place, before the room's
 /// multiplier.
 pub const TIEN_LEN_PLACE_POINTS: [u32; 4] = [300, 150, 60, 0];

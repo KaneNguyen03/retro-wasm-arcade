@@ -167,7 +167,7 @@ describe("the judge of a run's result, in the server's wasm", () => {
       for (let k = 0; k < 100; k++) times.push(r() * (rules.maxScore / rules.perSecond));
       for (const seconds of times) {
         const limit = rules.burst + rules.perSecond * seconds;
-        const scores = [0, -0, 1, -1, 0.5, rules.maxScore - 1, rules.maxScore, rules.maxScore + 1, 2 ** 53, 1e20, NaN, Infinity, -Infinity];
+        const scores = [0, -0, 1, -1, 0.5, 900, 901, rules.maxScore - 1, rules.maxScore, rules.maxScore + 1, 2 ** 53, 1e20, NaN, Infinity, -Infinity];
         if (Number.isFinite(limit)) scores.push(Math.floor(limit), Math.floor(limit) + 1, Math.ceil(limit), limit);
         for (const score of scores) for (const won of [false, true]) same(game, score, won, seconds);
       }
@@ -176,8 +176,8 @@ describe("the judge of a run's result, in the server's wasm", () => {
       for (const score of [0, 1, 400]) for (const won of [false, true]) same(game, score, won, 60);
     }
     expect([...seen].sort()).toEqual([null, "game_has_no_win", "score_out_of_range", "scored_too_fast", "too_short", "unknown_game", "win_too_fast"].sort());
-    expect(checks).toBe(121_032);
-    expect(quick).toBe(475);
+    expect(checks).toBe(127_052);
+    expect(quick).toBe(581);
   });
 
   it("refuses to read a code it does not know: the run is not judged", () => {
