@@ -152,7 +152,8 @@ reviews:
         it, through crates/core-wasm (run_judge). #![no_std], depends on proto only, the source rules of
         crates/cards (tools/architecture/check.js enforces them).
         Security (docs/security.md): judge is the anti-cheat gate for single-player runs. Flag a relaxed limit or
-        a changed refusal that the PR description does not state; a new Refused variant without its reason in
+        a changed refusal that the PR description does not state; a quick_win_score (a win shorter than
+        min_win_seconds that still passes) not derived from proto, as Tiến lên's TIEN_LEN_QUICK_WIN_SCORE is; a new Refused variant without its reason in
         REFUSALS in server/src/games.ts; a change to judge that server/test/leaves.test.ts (the TypeScript it
         replaced, as its oracle) does not cover; a panic reachable from any f64 input.
 

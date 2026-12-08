@@ -141,14 +141,18 @@ describe("the points rule and the Vietnam day and week, in the server's wasm", (
 });
 
 describe("the judge of a run's result, in the server's wasm", () => {
-  it("gives what the TypeScript it replaces gave, on 10,000 seeded inputs per game and every edge", () => {
+  it("gives what the TypeScript it replaces gave, on 10,000 seeded inputs per game and every edge, but passes a Tiến lên win no bigger than a win at the deal before 15 s", () => {
     let checks = 0;
+    let quick = 0;
     const seen = new Set<string | null>();
     const same = (game: string, score: number, won: boolean, seconds: number) => {
       const old = oldFinishJudge(game, score, won, seconds);
-      expect(judge(game, score, won, seconds), `judge(${game}, ${score}, ${won}, ${seconds})`).toBe(old);
+      const short = game === "tien_len" && won && old === "win_too_fast" && score <= 900;
+      const want = short ? oldJudge({ ...OLD_GAMES.tien_len, minWinSeconds: -Infinity }, score, won, seconds) : old;
+      expect(judge(game, score, won, seconds), `judge(${game}, ${score}, ${won}, ${seconds})`).toBe(want);
       seen.add(old);
       checks++;
+      if (short) quick++;
     };
     for (const [i, game] of GAME_IDS.entries()) {
       const rules = OLD_GAMES[game];
@@ -173,6 +177,7 @@ describe("the judge of a run's result, in the server's wasm", () => {
     }
     expect([...seen].sort()).toEqual([null, "game_has_no_win", "score_out_of_range", "scored_too_fast", "too_short", "unknown_game", "win_too_fast"].sort());
     expect(checks).toBe(121_032);
+    expect(quick).toBe(475);
   });
 
   it("refuses to read a code it does not know: the run is not judged", () => {
