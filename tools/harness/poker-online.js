@@ -116,9 +116,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     step("the desktop screenshot"); await meanwhile(()=>shot(a,"playing"));
     step("the phone screenshot"); await meanwhile(()=>shot(b,"playing"));
     step("the betting loop");
+    let pa=null,pb=null;
     for (const end=Date.now()+360000;Date.now()<end;) {
-      const va=await probe(a),vb=await probe(b);
-      if(va&&vb&&va.tablePhase==="results"&&vb.tablePhase==="results")break;
+      pa=await probe(a);pb=await probe(b);
+      if(pa&&pb&&pa.tablePhase==="results"&&pb.tablePhase==="results")break;
       if(!await serve())await new Promise(r=>setTimeout(r,100));
     }
     step("the results");
@@ -133,8 +134,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const called=await a.page.evaluate(()=>[ARCADE_PROTO.POKER_CALL,ARCADE_PROTO.POKER_CHECK]);
     const own=p=>p.messages.some(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&!m.last.bot&&m.last.seat===m.you&&called.includes(m.last.move));
     check("each page's own Call reached the table",own(a)&&own(b),`turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
-    const pa=await probe(a),pb=await probe(b);
-    check("both pages reach showdown",pa.tablePhase==="results"&&pb.tablePhase==="results");
+    check("both pages reach showdown",pa&&pb&&pa.tablePhase==="results"&&pb.tablePhase==="results");
     const states=p=>p.messages.filter(m=>m.t==="state");
     const result=states(a).filter(m=>m.phase==="results"&&m.hand&&m.hand.n===pa.hand).at(-1);
     check("showdown reveals the non-folded hands",result&&result.hand.shown.filter(Boolean).length>=2);
