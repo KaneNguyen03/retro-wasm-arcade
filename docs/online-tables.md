@@ -130,8 +130,8 @@ old stored tables with no field remain Tiến lên.
   must use the existing escrow, caps and settlement.
 - Turn timer: 15 s (Tiến lên's is 20 s). An idle human checks when
   possible, calls when calling cannot cost chips (every other live seat is
-  all in for no more than this seat has in), otherwise folds (`standIn` in
-  `table.ts`). Poker bots
+  all in for no more than this seat has in), otherwise folds
+  (`cards::poker_bot::stand_in`, through `PokerHand.standIn`). Poker bots
   use the crate's Easy or Normal bot. Leave, reconnect, reactions, kick, start,
   play again, account/address/day caps and global cap are unchanged.
 - Storage cost is measured by `CardTable.writes` (state saves and alarms):

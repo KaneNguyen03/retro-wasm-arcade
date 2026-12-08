@@ -1,6 +1,6 @@
 # 0001. One no_std rules crate for client and server
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-08 (its one exception, the Poker stand-in, is gone, below)
 - Date: 2026-11-28 (wasm boundary, `f4077d3`); the crate itself is older
 - Source: `crates/cards/src/lib.rs`, `crates/core-wasm/src/lib.rs`, `server/src/tables/rules.ts`, README "Architecture", `docs/cards.md`; the drift reasoning in Context is inferred from the code
 
@@ -17,9 +17,11 @@ The rules live once, in `crates/cards`: `no_std` with `alloc`, no
 dependencies, every random choice from a seeded `Rng`. The client links it
 directly. `crates/core-wasm` wraps it in a small C-like interface compiled
 to `wasm32-unknown-unknown` (`scripts/build-rules-wasm.sh`), which
-`server/src/tables/rules.ts` loads. There is no TypeScript copy of a card rule. The one piece of card-game logic
-written in TypeScript is the Poker stand-in policy (`standIn` in
-`server/src/tables/table.ts`), listed as a debt in `docs/architecture.md`.
+`server/src/tables/rules.ts` loads. There is no card rule and no move decision in TypeScript: the
+last decision, the Poker stand-in policy, moved from
+`server/src/tables/table.ts` into `cards::poker_bot::stand_in` in plan step
+2.5. Table policy (seating, practice stacks, the button) stays in the
+Durable Object.
 
 ## Consequences
 

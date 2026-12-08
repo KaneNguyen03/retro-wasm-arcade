@@ -37,7 +37,7 @@ const RUN_FALLBACK_MS = CHAIN_MOVES * CLOCK.bot + FALLBACK_MS;
 const IO_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_TIMEOUT_MS = 30_000;
 import { coreGeneration } from "../core";
-import { CALL, CHECK, FOLD, Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, View } from "./rules";
+import { Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
 
@@ -270,20 +270,6 @@ function json(body: unknown, status = 200): Response {
 /** A per-move seed for bots, from the hand's secret seed. */
 function botSeed(seed: string, ply: number): bigint {
   return BigInt.asUintN(64, BigInt(seed) ^ BigInt.asUintN(64, BigInt(ply + 1) * 0x9e3779b97f4a7c15n));
-}
-
-/**
- * What a Poker player who did not act in time does: check when they can;
- * call when it cannot cost them chips (every other live seat is all in for no
- * more than this seat has in: the excess comes back); otherwise fold. A
- * stand-in never puts a person's chips at risk.
- */
-export function standIn(v: PokerView, seat: number): number {
-  if (v.toCall === 0) return CHECK;
-  const others = v.folded.map((f, i) => (!f && i !== seat ? i : -1)).filter((i) => i >= 0);
-  const allIn = others.every((i) => v.stacks[i] === 0);
-  const most = Math.max(0, ...others.map((i) => v.contributed[i]));
-  return allIn && v.contributed[seat] >= most ? CALL : FOLD;
 }
 
 function gameOf(s: TableState): GameId {
@@ -1484,10 +1470,8 @@ export class CardTable extends DurableObject<Env> {
         const level = seat.kind === "bot" ? seat.level : 1;
         let refused: string | null;
         try {
-          // A player who does not act in time checks when they can and folds
-          // otherwise: a stand-in never bets a person's chips.
           let move: number;
-          if (gameOf(s) === "poker") move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : standIn(this.poker().view(turn), turn);
+          if (gameOf(s) === "poker") move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : this.poker().standIn(turn);
           else move = this.table().bot(level, botSeed(h.seed, h.moves.length));
           refused = this.move(turn, move, true);
         } catch (e) {

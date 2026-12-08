@@ -494,12 +494,16 @@ tables use the same crate through `crates/core-wasm`.
   pot odds, not opponents' real cards. `Search::step(2)` spreads this work
   over frames; changing the partition does not change the answer. These
   are basic practice bots, not a claim of competitive playing strength.
+  `poker_bot::stand_in` moves for a person who did not act in time at an
+  online table: it checks when it can, calls only when calling cannot cost
+  chips, otherwise folds, and never raises (`pk_stand_in` in
+  `crates/core-wasm`).
   Strength (`cargo run --release -p cards --example poker_arena 2000`, one
   Normal against Easy bots, 1,000 chips, big blind 20): +5.59 big blinds a
   hand at six seats, +2.84 heads-up. A Normal choice takes about 0.09 ms
   natively (median; p99 about 0.11 ms) at the arcade's profile; the arcade
   does two of its 48 deals per frame.
-- `core-wasm::poker` adds `pk_new/free/check/apply/bot/view` exports using
+- `core-wasm::poker` adds `pk_new/free/check/apply/bot/stand_in/view` exports using
   the existing output buffer. Numeric actions are -1 fold, -2 check,
   -3 call, positive raise-to. Poker has no whole-state JSON export. These
   exports have native replay tests and the server's 80-hand parity fixture.
