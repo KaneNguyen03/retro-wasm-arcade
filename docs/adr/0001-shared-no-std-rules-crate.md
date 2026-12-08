@@ -17,10 +17,11 @@ The rules live once, in `crates/cards`: `no_std` with `alloc`, no
 dependencies, every random choice from a seeded `Rng`. The client links it
 directly. `crates/core-wasm` wraps it in a small C-like interface compiled
 to `wasm32-unknown-unknown` (`scripts/build-rules-wasm.sh`), which
-`server/src/tables/rules.ts` loads. There is no TypeScript copy of a card rule, and no card-game
-logic in TypeScript: the last piece, the Poker stand-in policy, moved from
+`server/src/tables/rules.ts` loads. There is no card rule and no move decision in TypeScript: the
+last decision, the Poker stand-in policy, moved from
 `server/src/tables/table.ts` into `cards::poker_bot::stand_in` in plan step
-2.5.
+2.5. Table policy (seating, practice stacks, the button) stays in the
+Durable Object.
 
 ## Consequences
 

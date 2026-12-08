@@ -92,19 +92,23 @@ describe("poker rules in wasm", () => {
   });
 
   it("moves an absent player as the TypeScript stand-in it replaced did, at every turn of 1,000 seeded hands", () => {
-    const stackSets = [[1000, 1000], [100, 8], [20, 20, 5], [60, 7, 60, 13], [300, 6, 4], [1000, 40, 7, 200, 13], [500, 9, 500, 3, 500, 30]];
+    const stackSets = [[1000, 1000], [100, 8], [100, 10], [20, 20, 5], [60, 7, 60, 13], [300, 6, 4], [1000, 40, 7, 200, 13], [500, 9, 500, 3, 500, 30]];
     const seen = new Set<number>();
     let decisions = 0;
+    let equal = 0;
     for (let k = 0; k < 1000; k++) {
       const stacks = stackSets[k % stackSets.length];
       const hand = new PokerHand(BigInt(k) * 7919n + 1n, stacks, k % stacks.length, 2 + (k % 3) * 9);
       try {
         for (let ply = 0; !hand.view(0).over; ply++) {
           const turn = hand.view(0).turn;
-          const want = oldStandIn(hand.view(turn), turn);
+          const v = hand.view(turn);
+          const want = oldStandIn(v, turn);
           expect(hand.standIn(turn), `hand ${k}, ply ${ply}`).toBe(want);
           seen.add(want);
           decisions++;
+          const most = Math.max(0, ...v.folded.map((f, i) => (!f && i !== turn ? v.contributed[i] : 0)));
+          if (want === CALL && v.contributed[turn] === most) equal++;
           expect(hand.apply(turn, hand.bot(0, BigInt(k * 1000 + ply))).ok).toBe(true);
         }
         expect(() => hand.standIn(0)).toThrow("no seat may move");
@@ -113,7 +117,8 @@ describe("poker rules in wasm", () => {
       }
     }
     expect([...seen].sort()).toEqual([CALL, CHECK, FOLD].sort());
-    expect(decisions).toBe(10_480);
+    expect(decisions).toBe(9_571);
+    expect(equal).toBe(42);
   });
 });
 

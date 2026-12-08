@@ -1470,8 +1470,6 @@ export class CardTable extends DurableObject<Env> {
         const level = seat.kind === "bot" ? seat.level : 1;
         let refused: string | null;
         try {
-          // A player who does not act in time checks when they can and folds
-          // otherwise: a stand-in never bets a person's chips.
           let move: number;
           if (gameOf(s) === "poker") move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : this.poker().standIn(turn);
           else move = this.table().bot(level, botSeed(h.seed, h.moves.length));

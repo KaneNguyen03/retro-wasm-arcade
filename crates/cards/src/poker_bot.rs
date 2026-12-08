@@ -77,7 +77,7 @@ pub fn stand_in(v: &SeatView, seat: u8) -> Move {
     }
     let others = || (0..v.folded.len()).filter(|&i| !v.folded[i] && i != seat as usize);
     let most = others().map(|i| v.contributed[i]).max().unwrap_or(0);
-    if others().all(|i| v.stacks[i] == 0) && v.contributed[seat as usize] >= most { Move::Call } else { Move::Fold }
+    if others().all(|i| v.stacks[i] == 0) && v.contributed.get(seat as usize).is_some_and(|&c| c >= most) { Move::Call } else { Move::Fold }
 }
 
 #[cfg(test)]
@@ -115,6 +115,7 @@ mod tests {
         assert_eq!(stand_in(&view(10, &[90, 0], &[10, 15], &live), 0), Move::Fold, "the other seat is all in for more than this one has in");
         assert_eq!(stand_in(&view(10, &[90, 0], &[10, 10], &live), 0), Move::Call, "the other seat is all in for exactly what this one has in");
         assert_eq!(stand_in(&view(10, &[90, 0, 500], &[10, 8, 40], &[false, false, true]), 0), Move::Call, "a folded seat does not count");
+        assert_eq!(stand_in(&view(10, &[90, 0], &[10, 8], &live), 7), Move::Fold, "no such seat");
     }
     #[test]
     fn search_partition_is_deterministic_and_bots_are_legal() {
