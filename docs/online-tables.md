@@ -324,7 +324,8 @@ move a lot cost more (each move of a person is a save), so:
       without a seat there). A comeback to a seat still held goes on, and
       tables already playing deal on.
     - `requestsStopDay` = 90,000: the hard stop above, found the same way
-      by a table's bill.
+      by a table's bill. A deal whose own batch bills the count to the stop
+      is refused as full (4006) and charges no player a hand.
     - Not counted, in practice: a call to a table that holds nothing (a
       made-up ticket; counted in that object's memory only, so calls spread
       over many table names never reach a bill), and a lobby call refused

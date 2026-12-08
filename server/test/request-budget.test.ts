@@ -1,8 +1,8 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
-import { utcDayOf } from "../src/time";
-import { drop, evict, resumeCall, setTableRequests, tableRequests } from "./connection-helpers";
+import { dayOf, utcDayOf } from "../src/time";
+import { drop, evict, handsOn, resumeCall, setTableRequests, tableRequests } from "./connection-helpers";
 import { handle } from "../src/index";
 import { call, freshIp, NOW } from "./helpers";
 import { drained, patch, snapshot } from "./seams";
@@ -266,5 +266,19 @@ describe("the request line and the stop", () => {
     await until(() => p.closedWith !== null, "the close");
     expect(p.closedWith).toBe(4006);
     expect(await snapshot(p.table, (v) => [v.state!.stop, v.state!.phase, v.state!.hand?.result?.aborted])).toEqual([day, "results", "tables_full"]);
+  });
+
+  it("a deal whose own bill reaches the request stop deals nothing and charges no player a hand", async () => {
+    const p = await room();
+    const [day, vnDay] = await snapshot(p.table, (v) => [utcDayOf(v.now), dayOf(v.now)]);
+    await setTableRequests(day, TABLE_LIMITS.requestsStopDay - 1);
+    await patch(p.table, (st) => {
+      st.requestUnits = UNIT;
+    });
+    await deal(p, { t: "start" });
+    expect(p.closedWith).toBe(4006);
+    expect(await tableRequests(day)).toBeGreaterThanOrEqual(TABLE_LIMITS.requestsStopDay);
+    expect((await handsOn(vnDay)).get(p.id)).toBeUndefined();
+    expect(await snapshot(p.table, (v) => v.state!.hands)).toBe(0);
   });
 });
