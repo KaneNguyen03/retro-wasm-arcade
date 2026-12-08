@@ -393,13 +393,10 @@ impl Hub {
         let over = session.outcome.is_some();
         let shown = session.outcome.as_ref().map_or(0.0, |o| panel_shown(o.status, o.age));
         let sheet_up = session.paused || shown > 0.0;
-        let hud_live = !(table && session.paused);
         let pad = lay.pad.as_ref().filter(|_| !over);
         let (menu_rect, restart_rect, pause_rect) = (lay.menu, lay.restart, lay.pause);
         harness::target("field", field, ui.scale);
-        if hud_live {
-            harness::target("menu", menu_rect, ui.scale);
-        }
+        harness::target("menu", menu_rect, ui.scale);
         if !over {
             if !table {
                 harness::target("restart", restart_rect, ui.scale);
@@ -530,7 +527,7 @@ impl Hub {
         }
 
         let mut hud_taps = taps;
-        hud_taps.enabled = taps.enabled && !busy && hud_live;
+        hud_taps.enabled = taps.enabled && !busy && !(table && session.paused);
         let mut ask_leave = false;
         let toggle_pause;
         let score = game.score();
