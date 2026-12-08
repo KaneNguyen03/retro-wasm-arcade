@@ -3,6 +3,7 @@
 // on a charge ends the run.
 "use strict";
 module.exports = {
+  pad: true,
   score: {
     frames: 200,
     async step(d, i) {
@@ -20,6 +21,7 @@ module.exports = {
   endings: [
     {
       expect: "lost",
+      everywhere: true,
       frames: 120,
       async step(d, i) {
         if (i % 10 === 0) {

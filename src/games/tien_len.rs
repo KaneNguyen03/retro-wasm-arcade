@@ -2635,12 +2635,14 @@ mod tests {
     }
 
     #[test]
-    fn an_instant_win_scores_at_most_the_quick_win_score_and_lasts_longer_than_the_servers_shortest_run() {
+    fn an_instant_win_scores_at_most_the_quick_win_score_and_lasts_longer_than_the_servers_shortest_run_even_fast_forwarded() {
         let go = Input { action_pressed: true, ..Input::default() };
+        let wait = Input::default();
         let dt = 1.0 / 60.0;
-        for calm in [false, true] {
+        for (calm, fast) in [(false, false), (false, true), (true, false), (true, true)] {
             crate::lobby::set_reduced_motion(calm);
             let mut top = 0;
+            let mut out = false;
             for room in 0..ROOMS.len() {
                 let mut g = TienLen::new();
                 g.start(1);
@@ -2652,15 +2654,20 @@ mod tests {
                 );
                 let mut run = dt;
                 while g.status == Status::Running && run < 10.0 {
-                    g.update(dt, &go);
+                    if g.player_out() {
+                        out = true;
+                        g.fast = fast;
+                    }
+                    g.update(dt, if g.phase == Phase::Over { &go } else { &wait });
                     run += dt;
                 }
-                assert_eq!(g.status, Status::Won, "room {room}, calm={calm}");
-                assert!(run >= 2.5, "room {room}, calm={calm}: {run} s, near the server's 2 s for a run that scored");
+                assert_eq!(g.status, Status::Won, "room {room}, calm={calm}, fast={fast}");
+                assert!(run >= proto::MIN_RUN_SECONDS as f32 + 0.5, "room {room}, calm={calm}, fast={fast}: {run} s");
                 assert_eq!(g.score, PLACE_POINTS[0] * ROOMS[room].mult);
                 top = top.max(g.score);
             }
             assert_eq!(top, proto::TIEN_LEN_QUICK_WIN_SCORE);
+            assert!(out, "the bots play on after the player's win at the deal, where fast-forward applies");
         }
         crate::lobby::set_reduced_motion(false);
     }
