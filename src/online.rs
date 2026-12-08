@@ -675,7 +675,7 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
                 let name = if e.name.is_empty() { tr(S::Player) } else { e.name.as_str() };
                 let name = ui::ellipsize(name, 14.0, w - 12.0);
                 text_center(&name, x + w / 2.0, top + 52.0, 14.0, pal::WHITE);
-                label(format_args!("{} {}", e.points, tr(S::Pts)), |s| text_center(s, x + w / 2.0, top + 70.0, ui::fit(s, 13.0, w - 12.0), gold));
+                label(format_args!("{} {}", e.points, tr(S::Pts)), |s| text_center(s, x + w / 2.0, top + 70.0, ui::fit_number(s, 13.0, w - 12.0), gold));
             }
             None => text_center("?", head_c.x, head_c.y + 8.0, 24.0, alpha(pal::WHITE, 0.5)),
         }
@@ -703,14 +703,9 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
         let room = (r.w - 104.0 - pw - 16.0).max(30.0);
         let you = tr(S::You);
         let name = ui::ellipsize(my_name, 17.0, (room - text_width(you, 17.0) - text_width(" ()", 17.0)).max(30.0));
-        text(&name, r.x + 86.0, r.center().y - 1.0, 17.0, pal::WHITE);
-        // Drawn in pieces, so each piece keeps its own face.
-        let nx = r.x + 86.0 + text_width(&name, 17.0) + text_width(" ", 17.0);
-        text("(", nx, r.center().y - 1.0, 17.0, pal::WHITE);
-        text(you, nx + text_width("(", 17.0), r.center().y - 1.0, 17.0, pal::WHITE);
-        text(")", nx + text_width("(", 17.0) + text_width(you, 17.0), r.center().y - 1.0, 17.0, pal::WHITE);
+        label(format_args!("{name} ({you})"), |s| text(s, r.x + 86.0, r.center().y - 1.0, 17.0, pal::WHITE));
         let sub = if rank.is_some() { tr(S::ThisWeek) } else { tr(S::NotRanked) };
-        text(sub, r.x + 86.0, r.center().y + 17.0, ui::fit(sub, 12.0, room), ink::SOFT);
+        ui::text_fit(sub, r.x + 86.0, r.center().y + 17.0, 12.0, room, ink::SOFT);
     }
 
     // Ranks 4 and down.
@@ -757,9 +752,9 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
     let room = r.w - 56.0;
     let linked = flags & flag::LINKED != 0;
     let line1 = if linked { tr(S::GoogleLinked) } else { tr(S::OnlinePoints) };
-    text(line1, r.x + 42.0, r.y + 29.0, ui::fit(line1, 14.0, room), pal::WHITE);
+    ui::text_fit(line1, r.x + 42.0, r.y + 29.0, 14.0, room, pal::WHITE);
     let line2 = tr(S::RecoveryHint);
-    text(line2, r.x + 42.0, r.y + 49.0, ui::fit(line2, 13.0, room), ink::SOFT);
+    ui::text_fit(line2, r.x + 42.0, r.y + 49.0, 13.0, room, ink::SOFT);
 
     let in_view = |b: Rect| b.y >= area.y && b.bottom() <= area.bottom();
     let button = |name: &str, b: Rect, text: &str, color: Color| -> bool {
@@ -786,7 +781,7 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
             act(action);
         }
         let hint = tr(S::InAppHint);
-        text(hint, r.x + 16.0, g.bottom() + 24.0, ui::fit(hint, 12.0, r.w - 32.0), ink::SOFT);
+        ui::text_fit(hint, r.x + 16.0, g.bottom() + 24.0, 12.0, r.w - 32.0, ink::SOFT);
     }
 }
 
