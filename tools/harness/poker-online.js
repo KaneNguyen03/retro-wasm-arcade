@@ -87,13 +87,14 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
         if(p===skip)continue;
         const i=p.messages.findLastIndex(m=>m.t==="state");
         const s=i<0?null:p.messages[i];
-        if(!s||s.phase!=="playing"||!s.hand||s.hand.turn!==s.you||acted.get(p)===s.hand.ply)continue;
+        if(!s||s.phase!=="playing"||!s.hand||s.hand.turn!==s.you||acted.get(p)===`${s.hand.n}:${s.hand.ply}`)continue;
         pending=true;
         const v=await probe(p);
         const call=v&&v.buttons.Call;
         if(!v||!v.ready||v.ply!==s.hand.ply||!call||!call[2]){await p.d.frames(1);continue;}
-        await p.d.point(call[0],call[1],1);acted.set(p,s.hand.ply);
-        calls.push({page:p===a?"desktop":"phone",ply:s.hand.ply,left:s.hand.turnLeft-(Date.now()-p.seen[i]),total:s.hand.turnTotal,began:during(p.seen[i])});
+        const sent=Date.now();
+        await p.d.point(call[0],call[1],1);acted.set(p,`${s.hand.n}:${s.hand.ply}`);
+        calls.push({page:p===a?"desktop":"phone",ply:s.hand.ply,left:s.hand.turnLeft-(sent-p.seen[i]),total:s.hand.turnTotal,began:during(p.seen[i])});
       }
       return pending;
     };
@@ -137,7 +138,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const pa=await probe(a),pb=await probe(b);
     check("both pages reach showdown",pa.tablePhase==="results"&&pb.tablePhase==="results");
     const states=p=>p.messages.filter(m=>m.t==="state");
-    const result=states(a).filter(m=>m.phase==="results").at(-1);
+    const result=states(a).filter(m=>m.phase==="results"&&m.hand&&m.hand.n===pa.hand).at(-1);
     check("showdown reveals the non-folded hands",result&&result.hand.shown.filter(Boolean).length>=2);
     check("the empty seat was dealt nothing",result&&result.hand.shown[2]===0&&result.hand.stacks[2]===0&&result.result.units[2]===0);
     check("practice chips conserved (three seats of 2000)",result&&result.hand.stacks.reduce((x,y)=>x+y,0)===6000);
@@ -148,7 +149,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     // machine the screenshots above can take that long. Tap PLAY AGAIN while
     // the results are up; either way a second hand must start.
     for (const p of [a,b]) { const v=await probe(p); if (v&&v.tablePhase==="results"&&v.buttons.Again&&v.buttons.Again[2]) await click(p,"Again"); }
-    await until(a,v=>v.hand===2);await until(b,v=>v.hand===2);
+    await until(a,v=>v.hand===pa.hand+1);await until(b,v=>v.hand===pa.hand+1);
     check("play again starts a second hand",true);
     await until(b,v=>v.tablePhase==="playing");
     await b.d.press("menu",2); await b.d.frames(2);
