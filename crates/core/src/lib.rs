@@ -109,8 +109,10 @@ mod tests {
     }
 
     #[test]
-    fn no_game_needs_a_run_longer_than_the_client_holds_its_finish_for() {
-        assert!(GAME_RULES.iter().all(|r| r.min_seconds <= proto::MIN_RUN_SECONDS));
+    fn every_game_needs_exactly_the_run_the_client_holds_its_finish_for() {
+        for r in GAME_RULES {
+            assert_eq!(r.min_seconds, proto::MIN_RUN_SECONDS, "{}", r.id);
+        }
     }
 
     #[test]

@@ -415,7 +415,7 @@ impl OnlineLedger {
                                 self.go_offline();
                                 Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
                             }
-                            TicketState::Ready { arrived, .. } if (*arrived..arrived + TICKET_HOLD).contains(&self.now) => Step::Queued(Some(t)),
+                            TicketState::Ready { arrived, .. } if self.slots[i].run.score > 0 && (*arrived..arrived + TICKET_HOLD).contains(&self.now) => Step::Queued(Some(t)),
                             TicketState::Ready { id, .. } => {
                                 let slot = &self.slots[i];
                                 let path = format!("/v1/runs/{id}/finish");
@@ -986,6 +986,40 @@ mod tests {
         w.borrow_mut().answer("/v1/runs/T5/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
         l.poll(arrived + TICKET_HOLD + 1.0);
         assert_eq!(l.earned(id), Earned::Done(10));
+    }
+
+    #[test]
+    fn a_finish_submitted_before_its_ticket_arrives_waits_until_the_ticket_is_old_enough() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 0.5);
+        let id = l.submit(run(400));
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T4");
+        let arrived = NOW + 3.0;
+        l.poll(arrived);
+        l.poll(arrived + TICKET_HOLD - 0.1);
+        assert_eq!(w.borrow().count("/v1/runs/T4/finish"), 0);
+        l.poll(arrived + TICKET_HOLD);
+        let body = w.borrow().sent.iter().find(|(_, _, p, _)| p == "/v1/runs/T4/finish").map(|s| s.3.clone()).expect("finish sent");
+        assert_eq!(body, r#"{"score":400,"won":false,"seconds":0.5}"#);
+        w.borrow_mut().answer("/v1/runs/T4/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
+        l.poll(arrived + TICKET_HOLD + 1.0);
+        assert_eq!(l.earned(id), Earned::Done(10));
+    }
+
+    #[test]
+    fn a_run_that_scored_nothing_is_not_held() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T3");
+        l.poll(NOW + 1.5);
+        l.submit(run(0));
+        l.poll(NOW + 1.6);
+        assert_eq!(w.borrow().count("/v1/runs/T3/finish"), 1);
     }
 
     #[test]

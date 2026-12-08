@@ -249,10 +249,20 @@ refused, by their declared length before they are read.
 The caps per game (`GAME_RULES` in `crates/core`), from each game's scoring code,
 set at about twice the fastest play we could construct so a strong player
 is never refused. The server times a run from when its ticket reached it
-(step 2), so the client holds a finish until its ticket is 2.5 s old
-(`proto::MIN_RUN_SECONDS` and a margin), and a late ticket cannot cut a
-run short: a run that scored is refused as `too_short` only when it lasted
-under 2 s on the player's own clock.
+(step 2), so the client holds the finish of a run that scored until its
+ticket is 2.5 s old (`proto::MIN_RUN_SECONDS` and a margin): a late ticket
+then cannot make that run `too_short`. The hold protects against
+`too_short` only; a win near a game's shortest win is still judged on the
+server's shorter count. It does not help when:
+
+- the device clock changes during the hold: moved forward, it releases the
+  finish early; turned back, at once;
+- the player switches account during it: the finish is refused;
+- three more runs start within it: the server may give the held ticket's
+  place to the newest;
+- the page is closed during it: the held finish lives only in memory and is
+  lost (at most 2.5 s, and only for a run that ended that soon after its
+  ticket arrived).
 
 | Game | Max score | Per second | Burst | Shortest win | Why |
 | --- | --- | --- | --- | --- | --- |
@@ -261,7 +271,7 @@ under 2 s on the player's own clock.
 | Link Tiles | 4,860 | 100 | 1,600 | 20 s | 48 pairs at 20 plus up to 50 combo (3,360), plus 5 a second left of 300 at the clear (1,500) |
 | Star Flock | 500,000 | 400 | 600 | no win | 40 to 120 a bird, 200 a spare power-up, 300 a flock; three beams every 0.27 s at full power |
 | Bomb Maze | 4,000 | 150 | 1,000 | 8 s | 300 for each of three wisps, 10 a crate, up to 900 time bonus at the win |
-| Tiến lên (vs bots) | 3,000 | 60 | 1,000 | 15 s; 2 s at 900 or less | 300/150/60/0 for the place (`proto::TIEN_LEN_PLACE_POINTS`), 20 a round, 50 a chop, times the room (x1 to x3): about 2,580 at most, the place points at once at the end; a win by play means playing out 13 cards against three bots, so not under 15 s; a win at the deal (an instant win, about one hand in 88) scores the place points alone, at most 900 in the top room (`quick_win_score`, `proto::TIEN_LEN_QUICK_WIN_SCORE`), and its run lasts about 3.5 s or more, even fast-forwarded, so a win of 900 or less passes from 2 s (a run scoring 0, won or lost, passes at any length and earns nothing); no coins at stake, and like any run its points earn play coins within the daily play cap |
+| Tiến lên (vs bots) | 3,000 | 60 | 1,000 | 15 s; 2 s at 900 or less | 300/150/60/0 for the place (`proto::TIEN_LEN_PLACE_POINTS`), 20 a round, 50 a chop, times the room (x1 to x3): about 2,580 at most, the place points at once at the end; a win by play means playing out 13 cards against three bots, so not under 15 s; a win at the deal (an instant win, about one hand in 88) scores the place points alone, at most 900 in the top room (`quick_win_score`, `proto::TIEN_LEN_QUICK_WIN_SCORE`), and its run lasts about 3.5 s or more, so a win of 900 or less passes from 2 s (a run scoring 0, won or lost, passes at any length and earns nothing); no coins at stake, and like any run its points earn play coins within the daily play cap |
 | Poker (vs bots) | 610 | 60 | 610 | 2 s | 10 for each hand the player plays (a run is at most 5 hands, `HANDS` in `src/games/poker.rs`), then the chips won over the run, at most 500, at its end: 550 at most; the quickest hand, every bot folding to the player, still takes five bot turns of 0.48 s; practice chips, no coins at stake, and like any run its points earn play coins within the daily play cap |
 
 Why the daily cap is 1,000: an honest evening of play earns 200 to 400

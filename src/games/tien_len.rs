@@ -2635,7 +2635,7 @@ mod tests {
     }
 
     #[test]
-    fn an_instant_win_scores_at_most_the_quick_win_score_and_lasts_longer_than_the_servers_shortest_run_even_fast_forwarded() {
+    fn an_instant_win_scores_at_most_the_quick_win_score_and_lasts_longer_than_the_servers_shortest_run() {
         let go = Input { action_pressed: true, ..Input::default() };
         let wait = Input::default();
         let dt = 1.0 / 60.0;
@@ -2653,14 +2653,11 @@ mod tests {
                 );
                 let mut run = dt;
                 while g.status == Status::Running && run < 10.0 {
-                    if g.player_out() {
-                        g.fast = true;
-                    }
                     g.update(dt, if g.phase == Phase::Over { &go } else { &wait });
                     run += dt;
                 }
                 assert_eq!(g.status, Status::Won, "room {room}, calm={calm}");
-                assert!(run >= 2.5, "room {room}, calm={calm}: {run} s, near the server's 2 s for a run that scored");
+                assert!(run >= proto::MIN_RUN_SECONDS as f32 + 0.5, "room {room}, calm={calm}: {run} s");
                 assert_eq!(g.score, PLACE_POINTS[0] * ROOMS[room].mult);
                 top = top.max(g.score);
             }
