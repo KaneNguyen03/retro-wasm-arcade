@@ -28,12 +28,13 @@ pub mod poker;
 
 use cards::bot::{self, Level};
 use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, SeatView, Table, SEATS};
+use arcade_core::settle as stake;
 use cards::{CardSet, Game, Rng};
 use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `server/src/core.ts` checks it.
-pub const ABI_VERSION: u32 = 10;
+pub const ABI_VERSION: u32 = 11;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
@@ -322,6 +323,75 @@ pub extern "C" fn run_judge(game: u32, score: f64, won: u32, seconds: f64) -> u3
         Ok(()) => 0,
         Err(refused) => refused as u32,
     }
+}
+
+const ST_SEATS: usize = stake::SEATS;
+const ST_HOLDS: usize = 2 * stake::SEATS;
+const ST_PAIR: usize = 3 * stake::SEATS;
+const ST_WIN: usize = ST_PAIR + stake::SEATS * stake::SEATS;
+const ST_LEN: usize = ST_WIN + stake::SEATS;
+
+thread_local! {
+    static ST_IN: RefCell<[f64; ST_LEN]> = const { RefCell::new([0.0; ST_LEN]) };
+}
+
+/// Where `st_payouts` reads its numbers, in the module's memory: 60 `f64`s,
+/// the units of up to 6 seats, then for up to 6 staked players their seats,
+/// their holds, the pair rooms (`[from][to]`, row by row) and the win rooms.
+#[no_mangle]
+pub extern "C" fn st_in_ptr() -> *mut f64 {
+    ST_IN.with(|b| b.borrow_mut().as_mut_ptr())
+}
+
+/// The payouts of a hand (`arcade_core::settle::payouts`) from the numbers at
+/// `st_in_ptr`: the length of the JSON answer in the output buffer, or -1 for
+/// a bad unit, -2 for bad units (a seat that is not one of `seats` included),
+/// -10 for more than 6 seats or staked players.
+#[no_mangle]
+pub extern "C" fn st_payouts(seats: u32, staked: u32, unit: f64) -> i32 {
+    let (seats, n) = (seats as usize, staked as usize);
+    if seats > stake::SEATS || n > stake::SEATS {
+        return BAD_INPUT;
+    }
+    let input = ST_IN.with(|b| *b.borrow());
+    let mut players = [stake::Staked { seat: 0, hold: 0.0 }; stake::SEATS];
+    for (i, p) in players.iter_mut().enumerate().take(n) {
+        let seat = input[ST_SEATS + i];
+        let seat = if seat >= 0.0 && seat < seats as f64 && seat as usize as f64 == seat { seat as usize } else { usize::MAX };
+        *p = stake::Staked { seat, hold: input[ST_HOLDS + i] };
+    }
+    let mut pair = [[0.0; stake::SEATS]; stake::SEATS];
+    for (i, row) in pair.iter_mut().enumerate() {
+        row.copy_from_slice(&input[ST_PAIR + i * stake::SEATS..ST_PAIR + (i + 1) * stake::SEATS]);
+    }
+    let mut win = [0.0; stake::SEATS];
+    win.copy_from_slice(&input[ST_WIN..ST_LEN]);
+    let p = match stake::payouts(&input[..seats], unit, &players[..n], &pair, &win) {
+        Ok(p) => p,
+        Err(stake::Invalid::Unit) => return -1,
+        Err(stake::Invalid::Units) => return -2,
+        Err(stake::Invalid::Seats) => return BAD_INPUT,
+    };
+    let mut o = String::from("{\"payouts\":[");
+    for (i, a) in p.amounts[..n].iter().enumerate() {
+        let _ = write!(o, "{}{a}", if i > 0 { "," } else { "" });
+    }
+    o.push_str("],\"flows\":[");
+    let mut first = true;
+    for (i, row) in p.flows[..n].iter().enumerate() {
+        for (j, &f) in row[..n].iter().enumerate() {
+            if f > 0.0 {
+                let _ = write!(o, "{}[{i},{j},{f}]", if first { "" } else { "," });
+                first = false;
+            }
+        }
+    }
+    o.push_str("],\"cut\":[");
+    for (k, (winner, loser)) in p.cut[..p.cuts].iter().enumerate() {
+        let _ = write!(o, "{}[{winner},{loser}]", if k > 0 { "," } else { "" });
+    }
+    o.push_str("]}");
+    set_out(o) as i32
 }
 
 /// Where the last JSON answer is, in the module's memory.

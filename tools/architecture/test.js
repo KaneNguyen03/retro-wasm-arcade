@@ -278,12 +278,12 @@ try {
   run("fail", "a misread regex cannot hide a namespace import of the loader", ({ write }) => write("server/src/extra.ts", 'const n = <any>{} / 1; import * as c from "./core"; export const s = [n, (c as any)["use" + "Module"]]; // /\n'));
   run("pass", "server code imports a type from the loader", ({ write }) => write("server/src/extra.ts", 'import type { Exports } from "./core";\nexport type E = Exports;\n'));
   run("fail", "the rules adapter loads the wasm again", ({ edit }) => edit("server/src/tables/rules.ts", prepend('import w from "../core.wasm";')));
-  run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { SEATS } from "./config";')));
+  run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { PASS } from "./rules";')));
   run("fail", "a leaf module imports the platform", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { DurableObject } from "cloudflare:workers";')));
-  run("pass", "a leaf module imports the generated constants", ({ edit }) => edit("server/src/tables/settle.ts", prepend('import { REACTIONS } from "../gen/proto";')));
+  run("pass", "a leaf module imports the generated constants", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { GAME_IDS } from "../gen/proto";')));
   run("fail", "a leaf module imports a neighbour of the generated constants", ({ write, edit }) => {
     write("server/src/gen/extra.ts", "export const X = 1;\n");
-    edit("server/src/tables/settle.ts", prepend('import { X } from "../gen/extra";'));
+    edit("server/src/tables/config.ts", prepend('import { X } from "../gen/extra";'));
   });
   run("fail", "the generated constants import a module", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { SEATS } from "../tables/config";')));
   run("fail", "the generated constants import themselves", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { REACTIONS as R } from "./proto";')));

@@ -3,6 +3,7 @@ import coreWasm from "../src/core.wasm";
 import { ABI, core, coreGeneration, guarded, useModule } from "../src/core";
 import abi6Wasm from "./abi6.wasm";
 import echoWasm from "./echo.wasm";
+import paytrapWasm from "./paytrap.wasm";
 import trapWasm from "./trap.wasm";
 
 describe("the one wasm loader", () => {
@@ -10,9 +11,10 @@ describe("the one wasm loader", () => {
 
   it("tests with modules that name their interface version and trap in every other function", () => {
     const fns = (...names: string[]) => names.map((name) => ({ name, kind: "function" }));
-    expect([trapWasm, echoWasm, abi6Wasm].map((m) => WebAssembly.Module.imports(m))).toEqual([[], [], []]);
-    const both = fns("tl_abi_version", "tl_free", "run_points", "vn_day", "vn_week", "vn_week_start", "run_judge");
+    expect([trapWasm, echoWasm, paytrapWasm, abi6Wasm].map((m) => WebAssembly.Module.imports(m))).toEqual([[], [], [], []]);
+    const both = fns("tl_abi_version", "tl_free", "run_points", "vn_day", "vn_week", "vn_week_start", "run_judge", "st_in_ptr", "st_payouts");
     expect([WebAssembly.Module.exports(trapWasm), WebAssembly.Module.exports(echoWasm)]).toEqual([both, both]);
+    expect(WebAssembly.Module.exports(paytrapWasm)).toEqual([{ name: "memory", kind: "memory" }, ...fns("tl_abi_version", "vn_day", "vn_week", "st_in_ptr", "st_payouts")]);
     expect(WebAssembly.Module.exports(abi6Wasm)).toEqual(fns("tl_abi_version", "tl_free"));
   });
 
