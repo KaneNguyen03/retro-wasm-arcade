@@ -415,7 +415,7 @@ impl OnlineLedger {
                                 self.go_offline();
                                 Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
                             }
-                            TicketState::Ready { arrived, .. } if self.now < arrived + TICKET_HOLD => Step::Queued(Some(t)),
+                            TicketState::Ready { arrived, .. } if (*arrived..arrived + TICKET_HOLD).contains(&self.now) => Step::Queued(Some(t)),
                             TicketState::Ready { id, .. } => {
                                 let slot = &self.slots[i];
                                 let path = format!("/v1/runs/{id}/finish");
@@ -986,6 +986,19 @@ mod tests {
         w.borrow_mut().answer("/v1/runs/T5/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
         l.poll(arrived + TICKET_HOLD + 1.0);
         assert_eq!(l.earned(id), Earned::Done(10));
+    }
+
+    #[test]
+    fn a_clock_turned_back_while_a_finish_is_held_sends_it_at_once() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T6");
+        l.poll(NOW + 1.5);
+        l.submit(run(400));
+        l.poll(NOW + 1.6 - 3_600.0);
+        assert_eq!(w.borrow().count("/v1/runs/T6/finish"), 1);
     }
 
     #[test]
