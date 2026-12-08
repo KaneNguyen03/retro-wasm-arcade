@@ -39,7 +39,7 @@ const IN = 3 * SEATS + SEATS * SEATS + SEATS;
 export function payouts(units: number[], unit: number, staked: StakedSeat[], limits: Limits = NO_LIMITS): Payouts {
   if (units.length > SEATS || staked.length > SEATS) throw new Error("at most 6 seats");
   const input = new Float64Array(IN);
-  units.forEach((u, i) => (input[i] = u));
+  units.forEach((u, i) => (input[i] = typeof u === "number" ? u : NaN));
   staked.forEach((s, i) => {
     input[SEATS + i] = s.seat;
     input[2 * SEATS + i] = s.hold;
@@ -52,7 +52,7 @@ export function payouts(units: number[], unit: number, staked: StakedSeat[], lim
     const ex = core();
     const at = ex.st_in_ptr();
     new Float64Array(ex.memory.buffer, at, IN).set(input);
-    return ex.st_payouts(units.length, staked.length, unit);
+    return ex.st_payouts(units.length, staked.length, typeof unit === "number" ? unit : NaN);
   });
   if (n === -1) throw new Error("unit must be a positive integer");
   if (n === -2) throw new Error("units must be integers");

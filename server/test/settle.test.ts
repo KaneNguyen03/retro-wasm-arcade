@@ -35,6 +35,21 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+function tieDecides(c: Case): boolean {
+  const result = c.staked.map((s) => c.units[s.seat] * c.unit);
+  const loss = result.map((r, i) => (r < 0 ? Math.min(-r, c.staked[i].hold) : 0));
+  const owed = result.map((r) => (r > 0 ? r : 0));
+  const moved = Math.min(loss.reduce((a, b) => a + b, 0), owed.reduce((a, b) => a + b, 0));
+  return [loss, owed].some((weights) => {
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (moved === 0 || total === 0) return false;
+    const exact = weights.map((w) => (w * moved) / total);
+    const left = moved - exact.map(Math.floor).reduce((a, b) => a + b, 0);
+    const rest = exact.map((e) => e - Math.floor(e)).sort((a, b) => b - a);
+    return left > 0 && left < rest.length && rest[left - 1] === rest[left];
+  });
+}
+
 function oldApportion(total: number, weights: number[]): number[] {
   const sum = weights.reduce((a, b) => a + b, 0);
   if (total === 0 || sum === 0) return weights.map(() => 0);
@@ -152,7 +167,7 @@ describe("payouts", () => {
   it("gives the coins the TypeScript it replaced gave on 10,000 seeded settlements, and conserves the coins held", () => {
     const cases: Case[] = [];
     let x = 7;
-    const rnd = (n: number) => ((x = (x * 1103515245 + 12345) % 2 ** 31), x % n);
+    const rnd = (n: number) => ((x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff), x % n);
     for (let k = 0; k < 2000; k++) {
       const units = [rnd(30) - 15, rnd(30) - 15, rnd(30) - 15];
       units.push(-sum(units));
@@ -181,7 +196,7 @@ describe("payouts", () => {
       else if (odd < 0.03 && staked.length) staked[0] = { ...staked[0], seat: seats + int(0, 2) };
       cases.push({ units, unit, staked, pair: staked.map(() => staked.map(() => room(300))), win: staked.map(() => room(500)) });
     }
-    const seen = { errors: new Set<string>(), short: 0, cut: 0, unstaked: 0 };
+    const seen = { errors: new Set<string>(), moved: 0, short: 0, unstaked: 0, ties: 0, pairCuts: 0, fractionalWinCuts: 0, outOfRange: 0 };
     for (const [k, c] of cases.entries()) {
       const at = (account: string) => c.staked.findIndex((s) => s.account === account);
       const limits: Limits = { pair: (from, to) => c.pair[at(from)][at(to)], tableWin: (account) => c.win[at(account)] };
@@ -190,6 +205,7 @@ describe("payouts", () => {
       expect(got, `case ${k}`).toEqual(want);
       if (!("ok" in got)) {
         seen.errors.add(got.error);
+        if (c.staked.some((s) => s.seat >= c.units.length)) seen.outOfRange++;
         continue;
       }
       const p = got.ok;
@@ -207,12 +223,25 @@ describe("payouts", () => {
         const room = c.pair[at(f.from)][at(f.to)];
         if (!Number.isNaN(room)) expect(f.amount).toBeLessThanOrEqual(Math.max(0, Math.floor(room)));
       }
-      if (p.cut.length) seen.cut++;
+      if (p.flows.length) seen.moved++;
       if (c.staked.length < c.units.length) seen.unstaked++;
+      if (tieDecides(c)) seen.ties++;
+      const noPairCap: Limits = { pair: () => Infinity, tableWin: limits.tableWin };
+      if (JSON.stringify(oldPayouts(c.units, c.unit, c.staked, noPairCap)) !== JSON.stringify(p)) seen.pairCuts++;
+      const wholeWinRoom: Limits = { pair: limits.pair, tableWin: (account) => Math.floor(limits.tableWin(account)) };
+      if (JSON.stringify(oldPayouts(c.units, c.unit, c.staked, wholeWinRoom)) !== JSON.stringify(p)) seen.fractionalWinCuts++;
     }
     expect(cases.length).toBe(10_000);
     expect([...seen.errors].sort()).toEqual(["unit must be a positive integer", "units must be integers"]);
-    expect([seen.short > 0, seen.cut > 0, seen.unstaked > 0]).toEqual([true, true, true]);
+    expect(seen.moved).toBeGreaterThan(6_000);
+    expect(Object.fromEntries(Object.entries(seen).filter(([k]) => k !== "errors" && k !== "moved").map(([k, v]) => [k, (v as number) > 0]))).toEqual({
+      short: true,
+      unstaked: true,
+      ties: true,
+      pairCuts: true,
+      fractionalWinCuts: true,
+      outOfRange: true,
+    });
   });
 
   it("the pair cap and the private-room cap cut flows and say so", () => {
@@ -227,8 +256,11 @@ describe("payouts", () => {
     expect(sum(r.payouts.map((p) => p.amount))).toBe(400);
   });
 
-  it("refuses a unit that is not a positive integer", () => {
+  it("refuses a unit that is not a positive integer, and units that are not numbers", () => {
     expect(() => payouts([0, 0, 0, 0], 0, [])).toThrow();
     expect(() => payouts([0, 0, 0, 0], 1.5, [])).toThrow();
+    expect(() => payouts([0, 0, 0, 0], "10" as unknown as number, seats("a", "b"))).toThrow("unit must be a positive integer");
+    expect(() => payouts([null, 0, 0, 0] as unknown as number[], 10, seats("a", "b"))).toThrow("units must be integers");
+    expect(() => payouts(["3", 0, 0, 0] as unknown as number[], 10, seats("a", "b"))).toThrow("units must be integers");
   });
 });

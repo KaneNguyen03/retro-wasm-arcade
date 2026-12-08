@@ -2,13 +2,8 @@
 name = "arcade-core"
 version = "0.1.0"
 edition = "2021"
-description = "The server's decisions in Rust, run in the server's wasm through crates/core-wasm: which results each game's runs can produce. no_std, depends on proto only."
+description = "The server's decisions in Rust, run in the server's wasm through crates/core-wasm: which results each game's runs can produce, and the coins each staked player gets back from a hand. no_std, depends on proto only."
 publish = false
 
 [dependencies]
 proto = { path = "../proto" }
-
-# The settlement indexes several per-seat arrays by the same seat, as the
-# TypeScript it was ported from did, so the steps stay comparable line by line.
-[lints.clippy]
-needless_range_loop = "allow"

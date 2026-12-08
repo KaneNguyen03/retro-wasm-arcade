@@ -1281,9 +1281,13 @@ between people who talk; the caps above bound what collusion can move.
   choice, same outcome, same state after every move (hashed), same end and
   settlement; illegal moves refused without change.
 - `server/test/settle.test.ts`: units to coins, zero-sum, stake limits,
-  bots and unstaked seats left out, caps; 2,000 random settlements.
+  bots and unstaked seats left out, caps; and the wasm's
+  `arcade_core::settle::payouts` held to the TypeScript it replaced on
+  10,000 seeded settlements, each checked to conserve the coins held, with
+  ties, pair cuts, fractional win rooms and seats out of range all reached.
 - `server/test/escrow.test.ts`: a failing statement rolls back the whole
-  settlement; settle once; the pair cap stops a puppet feeding a main
+  settlement; a wasm trap in the payouts (`paytrap.wasm`) writes nothing
+  and the hand settles once afterwards; settle once; the pair cap stops a puppet feeding a main
   account at 200 a day and flags it; the daily win cap holds against six
   puppets; who may stake.
 - `server/test/tables.test.ts` (Miniflare, the Durable Objects for real):

@@ -23,6 +23,8 @@
 //! TypeScript this replaced, so both give the same coins for any input
 //! (`server/test/settle.test.ts` holds them together).
 
+#![allow(clippy::needless_range_loop, reason = "the settlement indexes several per-seat arrays by the same seat, as the TypeScript it was ported from did")]
+
 /// Most staked players a settlement takes.
 pub const SEATS: usize = 6;
 
@@ -92,9 +94,6 @@ fn sum(xs: &[f64]) -> f64 {
     xs.iter().fold(0.0, |s, x| s + x)
 }
 
-/// Splits `total` in proportion to `weights` into whole numbers that add up
-/// to it exactly: each its share rounded down, then one more for the largest
-/// remainders, the lower place first among equal ones.
 fn apportion(total: f64, weights: &[f64]) -> [f64; SEATS] {
     let mut out = [0.0; SEATS];
     let n = weights.len();
@@ -143,7 +142,9 @@ fn apportion(total: f64, weights: &[f64]) -> [f64; SEATS] {
 /// `units` per seat at a table whose unit is `unit` coins, with what each
 /// pair may still move (`pair_room[from][to]`, by staked player, `INFINITY`
 /// for no limit; rounded down) and what each player may still win at tables
-/// today (`win_room`, by staked player; not rounded).
+/// today (`win_room`, by staked player; not rounded). What the losers pay
+/// and the winners get is split in whole coins: each share rounded down, then
+/// one more for the largest remainders, the lower place first among equal ones.
 pub fn payouts(units: &[f64], unit: f64, staked: &[Staked], pair_room: &[[f64; SEATS]; SEATS], win_room: &[f64; SEATS]) -> Result<Payouts, Invalid> {
     let n = staked.len();
     if n > SEATS {
