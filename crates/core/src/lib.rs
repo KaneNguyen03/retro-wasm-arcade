@@ -37,13 +37,13 @@ pub struct GameRules {
 
 /// Every game's limits, in the order of `proto::GAME_IDS`.
 pub const GAME_RULES: [GameRules; GAME_IDS.len()] = [
-    GameRules { id: "hook_miner", max_score: 200_000, per_second: 400, burst: 1_200, min_seconds: 2, min_win_seconds: None, quick_win_score: None },
-    GameRules { id: "tank_siege", max_score: 200_000, per_second: 150, burst: 500, min_seconds: 2, min_win_seconds: None, quick_win_score: None },
-    GameRules { id: "link_tiles", max_score: 4_860, per_second: 100, burst: 1_600, min_seconds: 2, min_win_seconds: Some(20), quick_win_score: None },
-    GameRules { id: "star_flock", max_score: 500_000, per_second: 400, burst: 600, min_seconds: 2, min_win_seconds: None, quick_win_score: None },
-    GameRules { id: "bomb_maze", max_score: 4_000, per_second: 150, burst: 1_000, min_seconds: 2, min_win_seconds: Some(8), quick_win_score: None },
-    GameRules { id: "tien_len", max_score: 3_000, per_second: 60, burst: 1_000, min_seconds: 2, min_win_seconds: Some(15), quick_win_score: Some(proto::TIEN_LEN_QUICK_WIN_SCORE) },
-    GameRules { id: "poker", max_score: 610, per_second: 60, burst: 610, min_seconds: 2, min_win_seconds: Some(2), quick_win_score: None },
+    GameRules { id: "hook_miner", max_score: 200_000, per_second: 400, burst: 1_200, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: None, quick_win_score: None },
+    GameRules { id: "tank_siege", max_score: 200_000, per_second: 150, burst: 500, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: None, quick_win_score: None },
+    GameRules { id: "link_tiles", max_score: 4_860, per_second: 100, burst: 1_600, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(20), quick_win_score: None },
+    GameRules { id: "star_flock", max_score: 500_000, per_second: 400, burst: 600, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: None, quick_win_score: None },
+    GameRules { id: "bomb_maze", max_score: 4_000, per_second: 150, burst: 1_000, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(8), quick_win_score: None },
+    GameRules { id: "tien_len", max_score: 3_000, per_second: 60, burst: 1_000, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(15), quick_win_score: Some(proto::TIEN_LEN_QUICK_WIN_SCORE) },
+    GameRules { id: "poker", max_score: 610, per_second: 60, burst: 610, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(2), quick_win_score: None },
 ];
 
 /// Why the server refuses a run's result. The number is the code
@@ -58,7 +58,8 @@ pub enum Refused {
     GameHasNoWin = 2,
     /// A score above 0 in less than the game's `min_seconds`.
     TooShort = 3,
-    /// A win quicker than the game's `min_win_seconds`.
+    /// A win quicker than the game's `min_win_seconds`, unless it scores no
+    /// more than its `quick_win_score` (Tiến lên's win at the deal).
     WinTooFast = 4,
     /// A score above `burst + per_second × seconds`.
     ScoredTooFast = 5,
@@ -107,6 +108,13 @@ mod tests {
     fn game_rules_cover_exactly_the_games_that_earn_points_in_order() {
         for (rules, id) in GAME_RULES.iter().zip(GAME_IDS) {
             assert_eq!(rules.id, id);
+        }
+    }
+
+    #[test]
+    fn every_game_needs_exactly_the_run_the_client_holds_its_finish_for() {
+        for r in GAME_RULES {
+            assert_eq!(r.min_seconds, proto::MIN_RUN_SECONDS, "{}", r.id);
         }
     }
 
