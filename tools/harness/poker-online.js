@@ -133,7 +133,8 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     rec.notes.push(`${slow?`the slowest Call was sent with ${sec(slow.left)} s of its ${sec(slow.total)} s turn left (${slow.page}, ply ${slow.ply}, its turn began during ${slow.began})`:"no Call was sent"}; turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
     rec.notes.push(`steps of the hand: ${steps.slice(0,-1).map(([n,at],k)=>`${n} ${sec(steps[k+1][1]-at)} s`).join(", ")}`);
     rec.notes.push(`Calls, time left of the turn: ${calls.map(c=>`${c.page} ply ${c.ply} ${sec(c.left)}/${sec(c.total)} s (began during ${c.began})`).join("; ")}`);
-    const own=p=>p.messages.some(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&!m.last.bot&&m.last.seat===m.you);
+    const called=await a.page.evaluate(()=>[ARCADE_PROTO.POKER_CALL,ARCADE_PROTO.POKER_CHECK]);
+    const own=p=>p.messages.some(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&!m.last.bot&&m.last.seat===m.you&&called.includes(m.last.move));
     check("each page's own Call reached the table",own(a)&&own(b),`turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
     const pa=await probe(a),pb=await probe(b);
     check("both pages reach showdown",pa.tablePhase==="results"&&pb.tablePhase==="results");

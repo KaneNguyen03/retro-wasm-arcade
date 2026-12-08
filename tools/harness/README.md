@@ -304,8 +304,9 @@ showdown. The script calls on whichever page has the turn as soon as that
 page shows it, also while it takes its screenshots and taps a reaction
 during the hand (the reaction holds only the phone's own turn), so on a slow
 machine the server's turn clock rarely runs out. A seat whose turn runs
-out checks when it can and folds otherwise; the record fails unless each
-page's own Call reached the table. Its notes give each Call's time left
+out gets the server's stand-in (`cards::poker_bot::stand_in`): it checks
+when it can, calls when calling cannot cost it chips, and folds otherwise.
+The record fails unless each page's own call or check reached the table. Its notes give each Call's time left
 against its turn's length (both from the server's state, so a shorter turn
 needs no change here), the step during which that turn began, and any turn
 that ran out. The hand has 6 minutes to reach its results. The two pages
