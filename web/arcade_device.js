@@ -25,7 +25,10 @@
 // ever added, never re-added after a Back, except when the wasm asks for more
 // right after a tap (starting a run, Resume): Chrome lets Back skip entries
 // pushed without a user gesture, so a run gets two at its start, one for
-// "pause" and one for "back to the lobby". When none are wanted (the player
+// "pause" and one for "back to the lobby". None are pushed before the page's
+// first user activation: Chrome marks entries added before it as skippable,
+// and history.go(-depth) then skipped ours and left the page (a run opened
+// from a link and left before any tap). When none are wanted (the player
 // went back to the lobby by tapping) history.go(-depth) removes them and the
 // popstate that follows is not counted.
 //
@@ -177,6 +180,10 @@
       }
       try {
         if (want > 0) {
+          var seen = window.navigator.userActivation;
+          if (seen && !seen.hasBeenActive) {
+            return;
+          }
           while (depth < Math.min(want, 2)) {
             depth += 1;
             var state = {};
