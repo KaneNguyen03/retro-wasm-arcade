@@ -315,6 +315,12 @@ export class PokerHand {
     return m;
   }
 
+  standIn(seat: number): number {
+    const m = guarded(() => core().pk_stand_in(this.h, seat));
+    if (m === -9) throw new Error("no seat may move");
+    return m;
+  }
+
   viewText(seat: number): string {
     const n = guarded(() => core().pk_view(this.h, seat));
     if (n === 0) throw new Error("no table or seat");

@@ -57,6 +57,11 @@ pub extern "C" fn pk_bot(h: u32, level: u32, hi: u32, lo: u32) -> f64 {
         move_value(poker_bot::choose(t.view(t.turn), t.turn, if level == 0 { Level::Easy } else { Level::Normal }, seed_of(hi, lo)))
     }).unwrap_or(-9.0)
 }
+/// The stand-in's move for `seat` (`poker_bot::stand_in`), or -9 when the hand is over or there is no such seat.
+#[no_mangle]
+pub extern "C" fn pk_stand_in(h: u32, seat: u32) -> f64 {
+    with(h, |t| if t.is_over() || seat as usize >= t.seats() { -9.0 } else { move_value(poker_bot::stand_in(&t.view(seat as u8), seat as u8)) }).unwrap_or(-9.0)
+}
 /// No whole-state JSON export: even server-side callers consume a seat view.
 /// The trusted settlement/stacks are included, but no seed/deck/hidden holes.
 pub fn view_json(t: &Table, seat: u8) -> String {
@@ -140,13 +145,17 @@ mod tests {
             assert_eq!(with(b, |t| view_json(t, 0)).unwrap(), text);
             if with(a, |t| t.is_over()).unwrap() { break; }
             let turn = with(a, |t| t.turn).unwrap();
+            assert!([-1.0, -2.0, -3.0].contains(&pk_stand_in(a, turn as u32)));
+            assert_eq!(pk_stand_in(a, 6), -9.0);
             let m = pk_bot(a, ply % 2, 0, ply);
             assert_eq!(pk_check(a, turn as u32, m), 0);
             assert!(pk_apply(a, turn as u32, m) > 0);
             assert!(pk_apply(b, turn as u32, m) > 0);
         }
         assert!(with(a, |t| t.is_over()).unwrap());
+        assert_eq!(pk_stand_in(a, 0), -9.0);
         pk_free(a); pk_free(b);
         assert_eq!(pk_apply(a, 0, -1.0), NO_TABLE);
+        assert_eq!(pk_stand_in(a, 0), -9.0);
     }
 }
