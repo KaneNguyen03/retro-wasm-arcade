@@ -427,7 +427,7 @@ async function setNickname(env: Env, req: Request, now: number): Promise<Respons
   await env.DB.prepare("UPDATE accounts SET nickname = ?, nick_day = ?, nick_changes = ? WHERE id = ?")
     .bind(nickname, today, changes + 1, a.id)
     .run();
-  topRows = null;
+  boardGen += 1;
   return json({ nickname });
 }
 
@@ -645,7 +645,7 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
     }
     throw e;
   }
-  topRows = null;
+  boardGen += 1;
   const outcome = (await db.prepare("SELECT earned, points, coins FROM tickets WHERE id = ?").bind(ticket).first<{ earned: number; points: number; coins: number }>())!;
   const after = (await requireAccount(env, req)) as Account;
   return json({
@@ -660,13 +660,16 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
 
 // --- Leaderboard -------------------------------------------------------------
 
-let topRows: { week: number; at: number; rows: { account_id: string; points: number; nickname: string; total: number }[] } | null = null;
+let boardGen = 0;
+let topRows: { week: number; at: number; gen: number; rows: { account_id: string; points: number; nickname: string; total: number }[] } | null = null;
 
 async function leaderboard(env: Env, req: Request, now: number): Promise<Response> {
   limitReads(req, now);
   const me = await authed(env, req);
   const week = weekOf(now);
-  if (!topRows || topRows.week !== week || now < topRows.at || now - topRows.at >= LIMITS.boardCacheMs) {
+  let board = topRows;
+  if (!board || board.gen !== boardGen || board.week !== week || now < board.at || now - board.at >= LIMITS.boardCacheMs) {
+    const gen = boardGen;
     const top = await env.DB.prepare(
       `SELECT w.account_id, w.points, a.nickname, a.total
        FROM weekly w JOIN accounts a ON a.id = w.account_id
@@ -674,7 +677,8 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
     )
       .bind(week, LIMITS.boardSize)
       .all<{ account_id: string; points: number; nickname: string; total: number }>();
-    topRows = { week, at: now, rows: top.results };
+    board = { week, at: now, gen, rows: top.results };
+    topRows = board;
   }
   let mine: { rank: number; points: number } | null = null;
   if (me) {
@@ -695,7 +699,7 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
     week,
     startsAt: weekStart(week),
     endsAt: weekStart(week + 1),
-    top: topRows.rows.map((r, i) => ({ rank: i + 1, nickname: r.nickname, points: r.points, total: r.total, me: me !== null && r.account_id === me.id })),
+    top: board.rows.map((r, i) => ({ rank: i + 1, nickname: r.nickname, points: r.points, total: r.total, me: me !== null && r.account_id === me.id })),
     me: mine,
   });
 }

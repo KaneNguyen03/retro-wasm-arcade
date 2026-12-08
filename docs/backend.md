@@ -363,7 +363,9 @@ keyed by week, so a new week (Monday 00:00 in Vietnam) is never served from
 last week's rows. The cache holds account ids only to mark the viewer's own
 row; the ids never leave the server, and each answer marks `me` for its own
 viewer. A run finished or a nickname changed in the same isolate drops the
-cache; another isolate's change shows within 60 s. The player's own rank and
+cache, including rows a read had already fetched before the change; another
+isolate's change shows within 60 s. A read answers from the rows it checked,
+whatever another request does to the cache meanwhile. The player's own rank and
 points are never cached. The client asks for the board only while Ranking is
 shown, at most every 60 s.
 
@@ -439,7 +441,8 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
 - `server/test/leaderboard.test.ts`: the week boundary (a run a minute before
   Monday counts for last week), ordering and ties, own rank outside the top
   50, the 60 s cache (another viewer's `me` never shown, dropped on a change
-  in the isolate, never across the Monday boundary), the rank cap, the read
+  in the isolate, never across the Monday boundary, a read in flight kept to
+  its own rows and never cached past a change), the rank cap, the read
   limit, the daily clean-up and its cron.
 - `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
   for two claims at once), coins from runs within their cap and apart from

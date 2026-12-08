@@ -26,6 +26,33 @@ describe("weeks", () => {
   });
 });
 
+function holdingAnswerOf(sql: string) {
+  let release = () => {};
+  let reached = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  const held = new Promise<void>((r) => (reached = r));
+  const db = env.DB;
+  const hold = async <T>(answer: Promise<T>): Promise<T> => {
+    const value = await answer;
+    reached();
+    await gate;
+    return value;
+  };
+  const DB = {
+    prepare(query: string) {
+      const statement = db.prepare(query);
+      if (!query.includes(sql)) return statement;
+      return {
+        bind(...args: unknown[]) {
+          const bound = statement.bind(...args);
+          return { first: <T>() => hold(bound.first<T>()), all: <T>() => hold(bound.all<T>()) };
+        },
+      };
+    },
+  } as unknown as D1Database;
+  return { env: { DB }, held, release };
+}
+
 describe("the weekly leaderboard", () => {
   it("ranks this week's points; a run a minute before Monday counts for last week", async () => {
     const a = await newAccount();
@@ -135,6 +162,53 @@ describe("the weekly leaderboard", () => {
     expect([sunday.data.week, sunday.data.top.length]).toEqual([week, 1]);
     const next = await call("GET", "/v1/leaderboard", { key: a.key, now: monday + 10_000 });
     expect([next.data.week, next.data.top, next.data.me]).toEqual([week + 1, [], null]);
+  });
+
+  it("answers a read in flight from the rows it checked, though a write or the next week replaces them meanwhile", async () => {
+    const week = weekOf(MONDAY) + 8;
+    const monday = weekStart(week + 1);
+    const a = await newAccount(monday - HOUR);
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Chi" }, now: monday - HOUR });
+    await play(a.key, "tank_siege", 900, { start: monday - HOUR, seconds: 60 });
+    const names = (r: { data: { top: { nickname: string }[] } }) => r.data.top.map((x) => x.nickname);
+    expect(names(await call("GET", "/v1/leaderboard", { now: monday - 2 * MINUTE }))).toEqual(["Chi"]);
+
+    const own = holdingAnswerOf("AND account_id = ?");
+    const reading = call("GET", "/v1/leaderboard", { key: a.key, now: monday - MINUTE, env: own.env });
+    await own.held;
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Chi Hai" }, now: monday - MINUTE + 1_000 });
+    own.release();
+    const during = await reading;
+    expect(during.status).toBe(200);
+    expect(during.data).toMatchObject({ week, me: { rank: 1 } });
+    expect(during.data.top).toHaveLength(1);
+
+    const late = holdingAnswerOf("AND account_id = ?");
+    const sunday = call("GET", "/v1/leaderboard", { key: a.key, now: monday - 10_000, env: late.env });
+    await late.held;
+    const next = await call("GET", "/v1/leaderboard", { now: monday + 10_000 });
+    expect([next.data.week, next.data.top]).toEqual([week + 1, []]);
+    late.release();
+    const last = await sunday;
+    expect(last.data.week).toBe(week);
+    expect(names(last)).toEqual(["Chi Hai"]);
+  });
+
+  it("never keeps rows read before a change made here once that change is done", async () => {
+    const week = weekOf(MONDAY) + 9;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Dung" }, now: t });
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const names = (r: { data: { top: { nickname: string }[] } }) => r.data.top.map((x) => x.nickname);
+
+    const top = holdingAnswerOf("ORDER BY w.points DESC");
+    const filling = call("GET", "/v1/leaderboard", { now: t + 2 * MINUTE, env: top.env });
+    await top.held;
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Dung Ba" }, now: t + 2 * MINUTE + 1_000 });
+    top.release();
+    expect(names(await filling)).toEqual(["Dung"]);
+    expect(names(await call("GET", "/v1/leaderboard", { now: t + 2 * MINUTE + 2_000 }))).toEqual(["Dung Ba"]);
   });
 
   it("counts a player's rank at most to BOARD_RANK_CAP, then answers BOARD_RANK_CAP + 1", async () => {
