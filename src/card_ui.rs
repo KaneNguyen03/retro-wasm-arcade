@@ -132,7 +132,8 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
     let heads = columns.iter().copied().chain([total]).chain(with_session.then_some(session));
     for (i, h) in heads.enumerate() {
         let cx = x0 + col_w * (i as f32 + 0.5);
-        text_center(h, cx, head_y, fit(h, 12.0, col_w - 4.0), alpha(pal::DIM, k));
+        let (h, size) = crate::ui::fitted(h, 12.0, col_w - 4.0);
+        text_center(&h, cx, head_y, size, alpha(pal::DIM, k));
     }
     let line_h = ((r.bottom() - head_y - if foot.is_some() { 30.0 } else { 12.0 }) / rows.len().max(1) as f32).min(34.0);
     for (j, row) in rows.iter().enumerate() {
