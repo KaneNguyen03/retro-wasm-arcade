@@ -40,7 +40,7 @@ pub use online::open_online;
 // --- Rules of this game in the arcade --------------------------------------
 
 /// Points for finishing 1st to 4th.
-pub const PLACE_POINTS: [u32; 4] = [300, 150, 60, 0];
+pub const PLACE_POINTS: [u32; 4] = proto::TIEN_LEN_PLACE_POINTS;
 /// Points for winning a round (everyone else passed).
 pub const ROUND_POINTS: u32 = 20;
 /// Points for chopping (beating a 2 or a bomb with a bomb).
@@ -60,9 +60,9 @@ struct Room {
 }
 
 const ROOMS: [Room; 3] = [
-    Room { name: S::TlRoomBeginner, levels: [Level::Normal, Level::Easy, Level::Normal, Level::Easy], mult: 1, color: hex(0x7dff7a) },
-    Room { name: S::TlRoomStandard, levels: [Level::Normal, Level::Normal, Level::Hard, Level::Easy], mult: 2, color: hex(0x2de2c8) },
-    Room { name: S::TlRoomMasters, levels: [Level::Normal, Level::Hard, Level::Hard, Level::Normal], mult: 3, color: hex(0xff4fd8) },
+    Room { name: S::TlRoomBeginner, levels: [Level::Normal, Level::Easy, Level::Normal, Level::Easy], mult: proto::TIEN_LEN_ROOM_MULTS[0], color: hex(0x7dff7a) },
+    Room { name: S::TlRoomStandard, levels: [Level::Normal, Level::Normal, Level::Hard, Level::Easy], mult: proto::TIEN_LEN_ROOM_MULTS[1], color: hex(0x2de2c8) },
+    Room { name: S::TlRoomMasters, levels: [Level::Normal, Level::Hard, Level::Hard, Level::Normal], mult: proto::TIEN_LEN_ROOM_MULTS[2], color: hex(0xff4fd8) },
 ];
 const ROOM_KEY: &str = "tl.room";
 
@@ -2632,6 +2632,37 @@ mod tests {
         assert_eq!(g.status, Status::Lost);
         assert_eq!(g.table.place(0), Some(4));
         assert_eq!(g.score, PLACE_POINTS[3]);
+    }
+
+    #[test]
+    fn an_instant_win_scores_at_most_the_quick_win_score_and_lasts_longer_than_the_servers_shortest_run() {
+        let go = Input { action_pressed: true, ..Input::default() };
+        let dt = 1.0 / 60.0;
+        for calm in [false, true] {
+            crate::lobby::set_reduced_motion(calm);
+            let mut top = 0;
+            for room in 0..ROOMS.len() {
+                let mut g = TienLen::new();
+                g.start(1);
+                g.enter(room);
+                g.table = Table::new(
+                    [set("3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks As 2h"), set("3c 4c"), set("3d 4d"), set("3h 4h")],
+                    None,
+                    Rules::PRACTICE,
+                );
+                let mut run = dt;
+                while g.status == Status::Running && run < 10.0 {
+                    g.update(dt, &go);
+                    run += dt;
+                }
+                assert_eq!(g.status, Status::Won, "room {room}, calm={calm}");
+                assert!(run >= 2.5, "room {room}, calm={calm}: {run} s, near the server's 2 s for a run that scored");
+                assert_eq!(g.score, PLACE_POINTS[0] * ROOMS[room].mult);
+                top = top.max(g.score);
+            }
+            assert_eq!(top, proto::TIEN_LEN_QUICK_WIN_SCORE);
+        }
+        crate::lobby::set_reduced_motion(false);
     }
 
     #[test]
