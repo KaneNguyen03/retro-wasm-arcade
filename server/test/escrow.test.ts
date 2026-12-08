@@ -10,7 +10,7 @@ import { dayOf, weekOf } from "../src/time";
 import { newAccount, MONDAY, HOUR, DAY } from "./helpers";
 import coreWasm from "../src/core.wasm";
 import { useModule } from "../src/core";
-import trapWasm from "./trap.wasm";
+import paytrapWasm from "./paytrap.wasm";
 
 const NOW = MONDAY + 10 * HOUR;
 
@@ -49,7 +49,7 @@ describe("escrow for tables", () => {
       { seat: 0, account: a, hold: 100 },
       { seat: 2, account: b, hold: 100 },
     ];
-    useModule(trapWasm);
+    useModule(paytrapWasm);
     try {
       await expect(settle(env.DB, "trap-1", [2, 1, -1, -2], rules, staked, NOW)).rejects.toThrow(WebAssembly.RuntimeError);
     } finally {
