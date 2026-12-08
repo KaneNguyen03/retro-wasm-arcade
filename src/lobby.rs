@@ -202,7 +202,7 @@ pub fn reduced_motion() -> bool {
     REDUCED.with(|r| r.get())
 }
 
-fn set_reduced_motion(on: bool) {
+pub(crate) fn set_reduced_motion(on: bool) {
     REDUCED.with(|r| r.set(on));
     store_set(MOTION_KEY, if on { 2 } else { 1 });
 }

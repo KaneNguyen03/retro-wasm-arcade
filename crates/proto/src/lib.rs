@@ -61,6 +61,16 @@ pub fn points_for(score: u32, won: bool, new_best: bool) -> u32 {
 /// for exactly these and refuses a run of any other.
 pub const GAME_IDS: [&str; 7] = ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"];
 
+/// Offline Tiến lên's points for first to fourth place, before the room's
+/// multiplier.
+pub const TIEN_LEN_PLACE_POINTS: [u32; 4] = [300, 150, 60, 0];
+/// Offline Tiến lên's points multiplier per room, lowest first.
+pub const TIEN_LEN_ROOM_MULTS: [u32; 3] = [1, 2, 3];
+/// The most an offline Tiến lên win at the deal (an instant win) scores:
+/// first place in the top room, with no round played. The server accepts a
+/// win scoring this or less before the shortest win by play.
+pub const TIEN_LEN_QUICK_WIN_SCORE: u32 = TIEN_LEN_PLACE_POINTS[0] * TIEN_LEN_ROOM_MULTS[TIEN_LEN_ROOM_MULTS.len() - 1];
+
 macro_rules! name_letters {
     () => {
         "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ"
@@ -417,6 +427,12 @@ mod tests {
         for (chips, blind) in PRACTICE_POKER {
             assert!(PRACTICE_CHIPS.contains(&chips) && PRACTICE_BLINDS.contains(&blind) && blind * 10 <= chips, "{chips} {blind}");
         }
+    }
+
+    #[test]
+    fn tien_len_rooms_go_up_and_first_place_pays_most() {
+        assert!(TIEN_LEN_ROOM_MULTS.windows(2).all(|w| w[0] < w[1]));
+        assert!(TIEN_LEN_PLACE_POINTS.windows(2).all(|w| w[0] > w[1]));
     }
 
     #[test]
