@@ -67,6 +67,16 @@ describe("runs", () => {
     expect(fake.data.error).toBe("game_has_no_win");
   });
 
+  it("credit an honest Tiến lên win at the deal in seconds, and still refuse a bigger win that quick", async () => {
+    const a = await newAccount();
+    const instant = await play(a.key, "tien_len", 600, { won: true, seconds: 4 });
+    expect(instant.status).toBe(200);
+    expect(instant.data.points).toBe(pointsFor(600, true, true));
+    const big = await play(a.key, "tien_len", 901, { won: true, seconds: 4 });
+    expect(big.status).toBe(422);
+    expect(big.data.error).toBe("win_too_fast");
+  });
+
   it("refuse impossible results and record nothing for them", async () => {
     const a = await newAccount();
     expect((await play(a.key, "bomb_maze", 999_999)).data.error).toBe("score_out_of_range");
