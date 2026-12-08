@@ -393,7 +393,7 @@ impl Hub {
         let over = session.outcome.is_some();
         let shown = session.outcome.as_ref().map_or(0.0, |o| panel_shown(o.status, o.age));
         let sheet_up = session.paused || shown > 0.0;
-        let hud_live = shown <= 0.0 && !(table && session.paused);
+        let hud_live = !(table && session.paused);
         let pad = lay.pad.as_ref().filter(|_| !over);
         let (menu_rect, restart_rect, pause_rect) = (lay.menu, lay.restart, lay.pause);
         harness::target("field", field, ui.scale);
