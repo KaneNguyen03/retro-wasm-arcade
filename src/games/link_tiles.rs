@@ -1198,6 +1198,14 @@ mod tests {
         game.time_left = 0.01;
         game.update(0.02, &Input::default());
         assert_eq!(game.status(), Status::Lost);
+        for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+            crate::i18n::set_lang(lang);
+            let mut reason = String::new();
+            game.end_reason(&mut reason);
+            let word = tr(game.end_word()).to_lowercase();
+            assert!(!reason.is_empty() && !reason.contains("{}") && !reason.to_lowercase().contains(&word), "{reason:?} under {word:?}");
+        }
+        crate::i18n::set_lang(crate::i18n::Lang::En);
     }
 
     #[test]

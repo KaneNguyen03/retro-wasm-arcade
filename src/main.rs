@@ -53,6 +53,7 @@ const WIN_DELAY: f32 = 1.7;
 /// a key still being hammered from play (Space fires in three of the games)
 /// cannot dismiss it unread.
 const PANEL_GRACE: f32 = 0.3;
+const RESULTS_SCRIM: f32 = 0.75;
 
 /// Seconds since the results card started to drop in; negative while the
 /// finished game is still playing out underneath.
@@ -98,6 +99,7 @@ struct Outcome {
     /// The run as submitted to the ledger, for the points it earned.
     run: RunId,
     age: f32,
+    fresh_press: bool,
 }
 
 struct Session {
@@ -494,6 +496,7 @@ impl Hub {
                     new_best,
                     run,
                     age: 0.0,
+                    fresh_press: false,
                 });
             }
         }
@@ -527,7 +530,9 @@ impl Hub {
         }
 
         let mut hud_taps = taps;
-        hud_taps.enabled = taps.enabled && !busy && !(table && session.paused);
+        let card = (shown > 0.0).then(|| ResultCard::rect(w, h, self.touch_seen));
+        let on_card = card.is_some_and(|r| r.contains(taps.pos) || taps.start.is_some_and(|s| r.contains(s)));
+        hud_taps.enabled = taps.enabled && !busy && !(table && session.paused) && !on_card;
         let mut ask_leave = false;
         let toggle_pause;
         let score = game.score();
@@ -641,9 +646,12 @@ impl Hub {
             let (resume, lobby) = pause_sheet(&sheet_taps, w, h, hud_h, accent, rise, reduced, self.clock, ui.scale);
             close = resume || confirm;
             leave |= lobby;
-        } else if let (Some(outcome), true) = (&session.outcome, sheet_up) {
+        } else if let (Some(outcome), true) = (&mut session.outcome, sheet_up) {
+            if taps.pressed {
+                outcome.fresh_press = listening;
+            }
             let mut card_taps = taps;
-            card_taps.enabled = taps.enabled && listening;
+            card_taps.enabled = taps.enabled && listening && outcome.fresh_press;
             self.reason.clear();
             game.end_reason(&mut self.reason);
             let card = ResultCard {
@@ -676,9 +684,10 @@ impl Hub {
         // Back (the browser's button, Android's gesture) pauses a run first,
         // and leaves from the pause sheet or the results card.
         let back = back && !busy;
+        let over = session.outcome.is_some();
         let pause_by_back = back && !session.paused && !over;
         leave |= back && !pause_by_back;
-        if (pressed(KeyCode::P) || toggle_pause || pause_by_back || close) && !over {
+        if (pressed(KeyCode::P) || toggle_pause || pause_by_back || close) && (session.paused || !over) {
             session.paused = !session.paused;
             session.leave_sheet = false;
             session.pause_age = 0.0;
@@ -801,7 +810,7 @@ impl ResultCard<'_> {
     fn draw(&self, taps: &Taps, w: f32, h: f32, scale: f32, reduced: bool) -> (bool, bool) {
         let p = CHROME;
         let rise = if reduced { 1.0 } else { ui::opening(self.shown, theme::motion::SHEET_IN) };
-        art::rect(0.0, 0.0, w, h, Color { a: 0.75 * rise, ..p.scrim });
+        art::rect(0.0, 0.0, w, h, Color { a: RESULTS_SCRIM * rise, ..p.scrim });
         let mut r = Self::rect(w, h, self.touch);
         r.y += (1.0 - rise) * 16.0;
         kit::surface(r, 18.0, p.s1, p.line);
