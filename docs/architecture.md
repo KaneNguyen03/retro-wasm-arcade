@@ -316,10 +316,6 @@ Structure:
   `server/src/tables/rules.ts` wraps both games' wasm exports (loaded by
   `server/src/core.ts`). Splitting per
   game adapter is what the adapter rule above prepares for.
-- **Game logic in TypeScript.** The Poker stand-in policy (`standIn` in
-  `server/src/tables/table.ts`) decides moves for absent players on the
-  server; it belongs in `crates/cards/src/poker_bot.rs` behind an export of
-  `crates/core-wasm`.
 - **Values still kept equal by hand.** The Google client id is in
   `server/wrangler.toml` and `web/arcade_net.js` (a Rust test in
   `src/online.rs` compares them). `crates/core-wasm/src/poker.rs` decodes
