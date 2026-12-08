@@ -745,27 +745,44 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await tap(b, `seat_${seatA}`);
   await tap(b, "mute");
   await gap();
-  const px = probeOf(await a.d.state());
-  if (px && px.screen === "waiting" && px.start) await a.d.point(px.start[0], px.start[1], 1);
-  const playing = (x) => x.screen === "playing" && x.phase === "play";
-  await until(a, playing, 600);
-  pb = await until(b, playing, 600);
-  check("the host deals a hand for the chat bubbles in play", pb && playing(pb), JSON.stringify(pb && { screen: pb.screen, phase: pb.phase }));
-  await tap(a, "chat_open");
-  await type(a, "Đánh nhanh lên nào, tới lượt bạn rồi đó");
-  await tap(a, "chat_close");
-  await until(b, (x) => playing(x) && x.chat.bubbles.includes(seatA), 300);
-  await b.d.frames(4);
-  pb = probeOf(await b.d.state());
+  const playing = (x) => x && x.screen === "playing" && x.phase === "play";
+  const dealt = async () => {
+    let started = false;
+    for (let i = 0; i < 600; i++) {
+      const [x, y] = [probeOf(await a.d.state()), probeOf(await b.d.state())];
+      if (playing(x) && playing(y)) return y;
+      if (!started && x && x.screen === "waiting" && x.start) {
+        await a.d.point(x.start[0], x.start[1], 1);
+        started = true;
+      } else if ([x, y].some((pr) => pr && pr.screen === "results")) await keep();
+      await a.d.frames(1);
+    }
+    return probeOf(await b.d.state());
+  };
+  const bubbleInPlay = async (from, to, seat, text) => {
+    let pr;
+    for (let hand = 0; hand < 3; hand++) {
+      if (hand > 0) await gap();
+      await dealt();
+      await tap(from, "chat_open");
+      await type(from, text);
+      await tap(from, "chat_close");
+      pr = await until(to, (x) => !playing(x) || x.chat.bubbles.includes(seat), 300);
+      if (!playing(pr)) continue;
+      if (!pr.chat.bubbles.includes(seat)) return pr;
+      await to.d.frames(4);
+      pr = probeOf(await to.d.state());
+      if (playing(pr)) return pr;
+    }
+    return pr;
+  };
+  pb = await dealt();
+  check("the host deals a hand for the chat bubbles in play", playing(pb), JSON.stringify(pb && { screen: pb.screen, phase: pb.phase }));
+  pb = await bubbleInPlay(a, b, seatA, "Đánh nhanh lên nào, tới lượt bạn rồi đó");
   check("during the hand, the friend's chat bubble shows on the phone when it is shot", playing(pb) && pb.chat.bubbles.includes(seatA), JSON.stringify({ screen: pb.screen, phase: pb.phase, bubbles: pb.chat.bubbles }));
   await shot(b, "chat-bubble-play", "during a hand: the friend's two-row chat bubble at the left seat, clear of the cards, the pile, the badges and the buttons");
   await gap();
-  await tap(b, "chat_open");
-  await type(b, "Bài xấu quá, ván sau gỡ lại nhé \u{1F525}");
-  await tap(b, "chat_close");
-  await until(a, (x) => playing(x) && x.chat.bubbles.includes(seatB), 300);
-  await a.d.frames(4);
-  pa = probeOf(await a.d.state());
+  pa = await bubbleInPlay(b, a, seatB, "Bài xấu quá, ván sau gỡ lại nhé \u{1F525}");
   check("during the hand, the friend's chat bubble shows on the desktop when it is shot", playing(pa) && pa.chat.bubbles.includes(seatB), JSON.stringify({ screen: pa.screen, phase: pa.phase, bubbles: pa.chat.bubbles }));
   await shot(a, "chat-bubble-play", "during a hand: the friend's chat bubble at the right seat, clear of the cards, the pile, the badges and the buttons");
   rec.notes.push("chat: sent, filtered, cut at 250, host off and on, muted, bubbles in play");
@@ -810,10 +827,12 @@ async function runTable(browser, site, api, opts) {
     const frames = [];
     page.on("websocket", (ws) => ws.on("framereceived", (f) => frames.push(String(f.payload))));
     page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: String(e) }));
-    const p = { viewport, context, page, d: new Driver(page, cdp, viewport), frames, expect422: false };
+    const p = { viewport, context, page, d: new Driver(page, cdp, viewport), frames, expect422: false, seen422: 0 };
     page.on("console", (m) => {
+      if (m.type() !== "error") return;
       // The refused-name step expects the server's 422 (the browser logs it).
-      if (m.type() === "error" && !(p.expect422 && /status of 422/.test(m.text()))) rec.issues.push({ kind: "console error", text: m.text() });
+      if (p.expect422 && /status of 422/.test(m.text())) p.seen422 += 1;
+      else rec.issues.push({ kind: "console error", text: m.text() });
     });
     players.push(p);
     return p;
@@ -870,7 +889,9 @@ async function runTable(browser, site, api, opts) {
       const el = document.querySelector("#arcade-name-sheet [role=alert]");
       return el && el.textContent.length > 0;
     }, null, { timeout: 60000 });
+    for (const end = Date.now() + 60000; b.seen422 === 0 && Date.now() < end; ) await b.page.waitForTimeout(50);
     b.expect422 = false;
+    check("the browser's console line for the refused name's 422 arrives before the next step", b.seen422 > 0, `${b.seen422} seen`);
     const refusedName = await b.page.evaluate(() => window.arcadeDevice.nickname());
     check("a name the server refuses keeps the sheet open, with the reason, and is not kept", (await b.page.$("#arcade-name-sheet")) !== null && refusedName === "", JSON.stringify(refusedName));
     await shot(b, "name", "the name sheet on the phone, from the share link: a refused name");
