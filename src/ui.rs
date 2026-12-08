@@ -335,9 +335,16 @@ pub fn chip(x: f32, y: f32, label: &str, color: Color, size: f32) -> f32 {
 /// never under 85% of `size` nor under `FIT_FLOOR` (see `fitted` for text
 /// that must not overflow).
 pub fn fit(s: &str, size: f32, room: f32) -> f32 {
+    fit_number(s, size, room).max(fit_floor(size))
+}
+
+/// The largest size up to `size` at which `s` is no wider than `room`, but
+/// never under `FIT_FLOOR`: for a number sized to its box, which must not be
+/// cut (text stops at `fit`'s floor, then `fitted` cuts it).
+pub fn fit_number(s: &str, size: f32, room: f32) -> f32 {
     let w = text_width(s, size);
     if w > room && w > 0.0 {
-        (size * room / w).floor().max(fit_floor(size))
+        (size * room / w).floor().max(FIT_FLOOR.min(size))
     } else {
         size
     }

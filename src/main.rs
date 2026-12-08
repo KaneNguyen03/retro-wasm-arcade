@@ -605,12 +605,12 @@ impl Hub {
             if lay.title_room > 0.0 {
                 let tx = lay.title.x;
                 let room = (pill.x - 10.0 - tx).max(10.0);
-                let title_size = ui::fit(game.title(), ui::size::TITLE, room);
+                let (title, title_size) = ui::fitted(game.title(), ui::size::TITLE, room);
                 if status.is_some() {
                     // The status has its panel: the title alone, centred in the bar.
-                    text_shadow(game.title(), tx, lay.title.y + 35.0, title_size, accent);
+                    text_shadow(&title, tx, lay.title.y + 35.0, title_size, accent);
                 } else {
-                    text_shadow(game.title(), tx, lay.title.y + 25.0, title_size, accent);
+                    text_shadow(&title, tx, lay.title.y + 25.0, title_size, accent);
                     self.hud.clear();
                     games::write_line(&self.stats, &mut self.hud);
                     let (line, line_size) = ui::fitted(&self.hud, ui::size::LABEL, room);
