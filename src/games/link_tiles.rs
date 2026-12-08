@@ -9,7 +9,7 @@
 
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::i18n::{fill, tr, S};
-use crate::art::{self, ease_back, ease_out, hash, hash2, hex, mix, smooth, tint, Frame};
+use crate::art::{self, ease_back, hash, hash2, hex, mix, smooth, tint, Frame};
 use crate::common::*;
 use crate::sound::{self, Sfx};
 use macroquad::prelude::*;
@@ -921,11 +921,6 @@ impl ArcadeGame for LinkTiles {
         }
         if self.miss > 0.0 {
             art::frame_lines(Rect::new(0.0, 0.0, field.x, field.y), 6.0, alpha(pal::RED, self.miss * 3.0));
-        }
-        if self.status != Status::Running {
-            let k = ease_out(self.ended / 0.5);
-            let y = field.y * 0.3 + 40.0 * drop_in(self.ended / 0.5);
-            banner(tr(self.end_word()), None, field.x / 2.0, y, field.x, 52.0, if lost { pal::RED } else { pal::YELLOW }, k);
         }
         self.fx.draw_flash(field);
     }

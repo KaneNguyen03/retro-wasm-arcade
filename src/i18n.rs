@@ -229,15 +229,14 @@ strings! {
     GunUp => "GUN UP", "NÂNG SÚNG";
 
     // Why a run ended, under the results headline.
-    WhyTimeUp => "Time up: {} of {} points", "Hết giờ: {} / {} điểm";
-    WhyTankLost => "Your tank fell on wave {}", "Xe tăng bị hạ ở đợt {}";
-    WhyCoreLost => "The core fell on wave {}", "Lõi bị phá ở đợt {}";
-    WhyPairsLeft => "Time up with {} pairs left", "Hết giờ, còn {} cặp";
-    WhyBoardCleared => "Board cleared with {}s to spare", "Xong bàn, còn dư {} giây";
-    WhyGliderLost => "Glider lost on flock {}", "Mất tàu ở đàn {}";
+    WhyTimeUp => "{} of {} points", "{} / {} điểm";
+    WhyOnWave => "On wave {}", "Ở đợt {}";
+    WhyPairsLeft => "{} pairs left", "Còn {} cặp";
+    WhyBoardCleared => "{}s to spare", "Còn dư {} giây";
+    WhyGliderLost => "On flock {}", "Ở đàn {}";
     WhyCaught => "Caught by a wisp", "Bị ma bắt";
     WhyOwnBlast => "Caught in a blast", "Dính vụ nổ";
-    WhyMazeCleared => "Maze cleared in {}s", "Xong mê cung trong {} giây";
+    WhyMazeCleared => "In {}s", "Trong {} giây";
     WhyPlace => "You finished in place {} of 4", "Bạn về thứ {} trên 4";
 
     // Tiến lên (src/games/tien_len.rs)

@@ -3,6 +3,7 @@
 // on a charge ends the run.
 "use strict";
 module.exports = {
+  pad: true,
   score: {
     frames: 200,
     async step(d, i) {

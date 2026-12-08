@@ -393,10 +393,13 @@ impl Hub {
         let over = session.outcome.is_some();
         let shown = session.outcome.as_ref().map_or(0.0, |o| panel_shown(o.status, o.age));
         let sheet_up = session.paused || shown > 0.0;
+        let hud_live = shown <= 0.0 && !(table && session.paused);
         let pad = lay.pad.as_ref().filter(|_| !over);
         let (menu_rect, restart_rect, pause_rect) = (lay.menu, lay.restart, lay.pause);
         harness::target("field", field, ui.scale);
-        harness::target("menu", menu_rect, ui.scale);
+        if hud_live {
+            harness::target("menu", menu_rect, ui.scale);
+        }
         if !over {
             if !table {
                 harness::target("restart", restart_rect, ui.scale);
@@ -527,7 +530,7 @@ impl Hub {
         }
 
         let mut hud_taps = taps;
-        hud_taps.enabled = taps.enabled && !busy && shown <= 0.0 && !(table && session.paused);
+        hud_taps.enabled = taps.enabled && !busy && hud_live;
         let mut ask_leave = false;
         let toggle_pause;
         let score = game.score();
@@ -658,7 +661,10 @@ impl Hub {
                 touch: self.touch_seen,
             };
             let (again, lobby) = card.draw(&card_taps, w, h, ui.scale, reduced);
-            restart |= again || confirm;
+            if again || confirm {
+                sound::play(Sfx::Select);
+                restart = true;
+            }
             leave |= lobby;
         }
 
@@ -701,7 +707,6 @@ impl Hub {
             }
             self.go(None);
         } else if restart {
-            sound::play(Sfx::Select);
             self.start(index);
         }
     }
@@ -799,7 +804,7 @@ impl ResultCard<'_> {
     fn draw(&self, taps: &Taps, w: f32, h: f32, scale: f32, reduced: bool) -> (bool, bool) {
         let p = CHROME;
         let rise = if reduced { 1.0 } else { ui::opening(self.shown, theme::motion::SHEET_IN) };
-        art::rect(0.0, 0.0, w, h, Color { a: p.scrim.a * rise, ..p.scrim });
+        art::rect(0.0, 0.0, w, h, Color { a: 0.75 * rise, ..p.scrim });
         let mut r = Self::rect(w, h, self.touch);
         r.y += (1.0 - rise) * 16.0;
         kit::surface(r, 18.0, p.s1, p.line);

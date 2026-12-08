@@ -94,7 +94,9 @@ ending it knows from a fresh start and the status must become `lost` or
 the score is 0) and the
 results card offering PLAY AGAIN and LOBBY, a line saying why the run
 ended (`reason` target, also checked in Vietnamese in `lobby-vi`), and the
-HUD's restart and pause switched off and the touch pad gone behind it; LOBBY must lead back. Endings
+HUD's restart and pause switched off and, for a game whose play script says
+`pad: true`, the touch pad (shown in that run before the end) gone behind
+it; LOBBY must lead back. Endings
 marked `everywhere: true` (Hook Miner's time-up, Bomb Maze's loss) also run on the touch
 screens, where PLAY AGAIN must start a new run.
 

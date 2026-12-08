@@ -697,13 +697,8 @@ impl ArcadeGame for BombMaze {
         self.fx.draw_popups(22.0);
         art::frame_lines(Rect::new(0.0, 0.0, FIELD.x, FIELD.y), 3.0, INK);
 
-        if self.status != Status::Running {
-            let k = ease_out(self.ended / 0.6);
-            let won = self.status == Status::Won;
-            if !won {
-                art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(INK, 0.45 * k));
-            }
-            banner(tr(self.end_word()), None, FIELD.x / 2.0, 110.0 + 40.0 * drop_in(self.ended / 0.5), FIELD.x, 48.0, if won { FIRE_HOT } else { pal::RED }, k);
+        if self.status == Status::Lost {
+            art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(INK, 0.45 * ease_out(self.ended / 0.6)));
         }
         self.fx.draw_flash(FIELD);
     }

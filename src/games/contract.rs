@@ -178,7 +178,7 @@ fn a_zero_length_frame_is_harmless() {
 #[test]
 fn status_and_end_reason_read_in_both_languages() {
     use crate::common::drawable;
-    use crate::i18n::{set_lang, Lang};
+    use crate::i18n::{set_lang, tr, Lang};
     for lang in [Lang::En, Lang::Vi] {
         set_lang(lang);
         for mut game in all() {
@@ -204,6 +204,8 @@ fn status_and_end_reason_read_in_both_languages() {
                 game.end_reason(&mut reason);
                 assert!(!reason.is_empty() && reason.chars().all(drawable), "{}: reason {reason:?}", game.id());
                 assert!(!reason.contains("{}"), "{}: a template left unfilled: {reason:?}", game.id());
+                let word = tr(game.end_word()).to_lowercase();
+                assert!(!reason.to_lowercase().contains(&word), "{}: the reason {reason:?} repeats the title {word:?}", game.id());
             }
         }
     }

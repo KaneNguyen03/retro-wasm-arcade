@@ -648,7 +648,6 @@ impl ArcadeGame for StarFlock {
         if self.status == Status::Lost {
             let k = ease_out(self.ended / 0.6);
             art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(INK, 0.45 * k));
-            banner(tr(self.end_word()), None, FIELD.x / 2.0, 210.0 + 50.0 * drop_in(self.ended / 0.5), FIELD.x, 52.0, SPORE, k);
         }
         self.fx.draw_flash(FIELD);
     }

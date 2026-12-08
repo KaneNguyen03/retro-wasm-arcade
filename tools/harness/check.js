@@ -735,7 +735,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       // the field; the other sizes do when there is room. A card table
       // (chrome "table") has no panel: its status line is in the field.
       const shown = await d.state();
-      const padded = Boolean(shown.targets.stick && shown.targets.action);
+      const touchPad = viewport.touch && play.pad;
+      if (touchPad) {
+        check("the touch pad is shown", Boolean(shown.targets.stick && shown.targets.action), Object.keys(shown.targets).join(", "));
+      }
       const panel = shown.targets.status;
       const table = shown.chrome === "table";
       if (table) {
@@ -823,6 +826,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       for (const ending of (play.endings || []).filter((e) => !viewport.touch || e.everywhere)) {
         await d.open(baseUrl, opened());
         const pointsBefore = Number((await stored("points.total")) || 0);
+        if (touchPad) {
+          const inPlay = (await d.state()).targets;
+          check("the touch pad is shown before the end", Boolean(inPlay.stick && inPlay.action), Object.keys(inPlay).join(", "));
+        }
         const run = await runPhase(ending, (a) => a.status !== "running");
         const ok = run.st.status === ending.expect;
         check(`plays to "${ending.expect}"`, ok, `status ${run.st.status} after ${run.used} frames`);
@@ -846,7 +853,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           check("the results card says why the run ended", Boolean(st.targets.reason), "no reason line");
           const live = ["restart", "pause"].filter((n) => st.targets[n]);
           check("the HUD's restart and pause are off behind the card", live.length === 0, `still live: ${live.join(", ")}`);
-          if (padded) {
+          if (touchPad) {
             const pad = ["stick", "action"].filter((n) => st.targets[n]);
             check("the touch pad, shown in play, is gone behind the card", pad.length === 0, `still there: ${pad.join(", ")}`);
           }
