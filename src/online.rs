@@ -973,16 +973,18 @@ mod tests {
         l.start("online_test");
         l.poll(NOW + 1.0);
         w.borrow_mut().answer("/v1/runs", 201, "ticket=T5");
-        l.poll(NOW + 1.5);
-        let id = l.submit(run(400));
         let arrived = NOW + 1.5;
-        for at in [arrived + 0.1, arrived + TICKET_HOLD - 0.1] {
+        l.poll(arrived);
+        let ended = NOW + proto::MIN_RUN_SECONDS as f64 + 0.2;
+        l.poll(ended);
+        let id = l.submit(run(400));
+        for at in [ended + 0.1, arrived + TICKET_HOLD - 0.1] {
             l.poll(at);
             assert_eq!(w.borrow().count("/v1/runs/T5/finish"), 0, "held at {}", at - arrived);
         }
         l.poll(arrived + TICKET_HOLD);
         let body = w.borrow().sent.iter().find(|(_, _, p, _)| p == "/v1/runs/T5/finish").map(|s| s.3.clone()).expect("finish sent");
-        assert_eq!(body, r#"{"score":400,"won":false,"seconds":1.5}"#, "the run's own length, not the wait");
+        assert_eq!(body, r#"{"score":400,"won":false,"seconds":2.2}"#, "the run's own length, not the wait");
         w.borrow_mut().answer("/v1/runs/T5/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
         l.poll(arrived + TICKET_HOLD + 1.0);
         assert_eq!(l.earned(id), Earned::Done(10));
@@ -993,9 +995,9 @@ mod tests {
         let (mut l, w) = ledger(flag::SERVER);
         online(&w, &mut l);
         l.start("online_test");
-        l.poll(NOW + 0.5);
+        l.poll(NOW + proto::MIN_RUN_SECONDS as f64 + 0.2);
         let id = l.submit(run(400));
-        l.poll(NOW + 1.0);
+        l.poll(NOW + 2.5);
         w.borrow_mut().answer("/v1/runs", 201, "ticket=T4");
         let arrived = NOW + 3.0;
         l.poll(arrived);
@@ -1003,7 +1005,7 @@ mod tests {
         assert_eq!(w.borrow().count("/v1/runs/T4/finish"), 0);
         l.poll(arrived + TICKET_HOLD);
         let body = w.borrow().sent.iter().find(|(_, _, p, _)| p == "/v1/runs/T4/finish").map(|s| s.3.clone()).expect("finish sent");
-        assert_eq!(body, r#"{"score":400,"won":false,"seconds":0.5}"#);
+        assert_eq!(body, r#"{"score":400,"won":false,"seconds":2.2}"#);
         w.borrow_mut().answer("/v1/runs/T4/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
         l.poll(arrived + TICKET_HOLD + 1.0);
         assert_eq!(l.earned(id), Earned::Done(10));
@@ -1030,9 +1032,10 @@ mod tests {
         l.poll(NOW + 1.0);
         w.borrow_mut().answer("/v1/runs", 201, "ticket=T7");
         l.poll(NOW + 1.5);
+        l.poll(NOW + proto::MIN_RUN_SECONDS as f64 + 0.2);
         l.submit(run(400));
         l.start("online_test");
-        l.poll(NOW + 1.6);
+        l.poll(NOW + 2.3);
         assert_eq!(w.borrow().count("/v1/runs/T7/finish"), 0);
         l.poll(NOW + 1.5 + TICKET_HOLD);
         assert_eq!(w.borrow().count("/v1/runs/T7/finish"), 1);
@@ -1046,8 +1049,9 @@ mod tests {
         l.poll(NOW + 1.0);
         w.borrow_mut().answer("/v1/runs", 201, "ticket=T6");
         l.poll(NOW + 1.5);
+        l.poll(NOW + proto::MIN_RUN_SECONDS as f64 + 0.2);
         l.submit(run(400));
-        l.poll(NOW + 1.6 - 3_600.0);
+        l.poll(NOW + 2.3 - 3_600.0);
         assert_eq!(w.borrow().count("/v1/runs/T6/finish"), 1);
     }
 
