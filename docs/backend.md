@@ -244,7 +244,11 @@ refused, by their declared length before they are read.
 
 The caps per game (`GAME_RULES` in `crates/core`), from each game's scoring code,
 set at about twice the fastest play we could construct so a strong player
-is never refused:
+is never refused. One limit remains: the server times a run from when its
+ticket reached it (step 2), so a run of a few seconds whose ticket arrived
+late is refused as `too_short` when the server saw it for under 2 s. A Tiến
+lên win at the deal, at about 4 s or more, needs a ticket more than about
+2 s late for that.
 
 | Game | Max score | Per second | Burst | Shortest win | Why |
 | --- | --- | --- | --- | --- | --- |
