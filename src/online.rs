@@ -547,6 +547,11 @@ impl Ledger for OnlineLedger {
         if !self.enabled {
             return;
         }
+        for slot in &mut self.slots {
+            if let Step::Queued(Some(Ticket { state: TicketState::Ready { arrived, .. }, .. })) = &mut slot.step {
+                *arrived = f64::NEG_INFINITY;
+            }
+        }
         if let Some(Ticket { state: TicketState::Waiting(h), .. }) = self.ticket.take() {
             self.net.forget(h);
         }
@@ -986,6 +991,22 @@ mod tests {
         w.borrow_mut().answer("/v1/runs/T5/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
         l.poll(arrived + TICKET_HOLD + 1.0);
         assert_eq!(l.earned(id), Earned::Done(10));
+    }
+
+    #[test]
+    fn a_new_run_sends_a_held_finish_at_once() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T7");
+        l.poll(NOW + 1.5);
+        l.submit(run(400));
+        l.poll(NOW + 1.6);
+        assert_eq!(w.borrow().count("/v1/runs/T7/finish"), 0);
+        l.start("online_test");
+        l.poll(NOW + 1.7);
+        assert_eq!(w.borrow().count("/v1/runs/T7/finish"), 1);
     }
 
     #[test]
