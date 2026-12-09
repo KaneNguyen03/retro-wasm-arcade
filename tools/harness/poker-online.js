@@ -34,9 +34,12 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
   const open = async (viewport) => {
     const context = await browser.newContext({ viewport: {width: viewport.width,height:viewport.height}, deviceScaleFactor:viewport.dpr,hasTouch:viewport.touch,isMobile:viewport.touch });
     const page = await context.newPage(); const cdp = await context.newCDPSession(page);
-    const p = {context,page,viewport,d:new Driver(page,cdp,viewport),messages:[],seen:[]}; players.push(p);
+    const p = {context,page,viewport,d:new Driver(page,cdp,viewport),messages:[],seen:[],acts:[]}; players.push(p);
     page.on("pageerror", e => rec.issues.push({kind:"page error",text:String(e)}));
-    page.on("websocket", ws => ws.on("framereceived", f => { try {p.messages.push(JSON.parse(String(f.payload)));p.seen.push(Date.now());}catch (_) {rec.issues.push({kind:"protocol",text:"non-JSON websocket message"});} }));
+    page.on("websocket", ws => {
+      ws.on("framereceived", f => { try {p.messages.push(JSON.parse(String(f.payload)));p.seen.push(Date.now());}catch (_) {rec.issues.push({kind:"protocol",text:"non-JSON websocket message"});} });
+      ws.on("framesent", f => { try {const m=JSON.parse(String(f.payload)); if(m.t==="act")p.acts.push([m.ply,Date.now()]);}catch (_) {rec.issues.push({kind:"protocol",text:"non-JSON websocket message sent"});} });
+    });
     return p;
   };
   try {
@@ -91,9 +94,12 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
         const v=await probe(p);
         const call=v&&v.buttons.Call;
         if(!v||!v.ready||v.ply!==s.hand.ply||!call||!call[2]){await p.d.frames(1);continue;}
-        const sent=Date.now();
+        const from=p.acts.length,pressed=Date.now();
         await p.d.point(call[0],call[1],1);acted.set(p,`${s.hand.n}:${s.hand.ply}`);
-        calls.push({page:p===a?"desktop":"phone",ply:s.hand.ply,left:s.hand.turnLeft-(sent-p.seen[i]),total:s.hand.turnTotal,began:during(p.seen[i])});
+        let out=null;
+        for(let k=0;k<60&&!(out=p.acts.slice(from).find(([ply])=>ply===s.hand.ply));k++)await p.d.frames(1);
+        const sent=out?out[1]:Date.now();
+        calls.push({page:p===a?"desktop":"phone",ply:s.hand.ply,left:s.hand.turnLeft-(sent-p.seen[i]),total:s.hand.turnTotal,began:during(p.seen[i]),lag:out?sent-pressed:null});
       }
       return pending;
     };
@@ -130,7 +136,7 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     const slow=calls.reduce((x,c)=>!x||c.left/c.total<x.left/x.total?c:x,null);
     rec.notes.push(`${slow?`the slowest Call was sent with ${sec(slow.left)} s of its ${sec(slow.total)} s turn left (${slow.page}, ply ${slow.ply}, its turn began during ${slow.began})`:"no Call was sent"}; turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
     rec.notes.push(`steps of the hand: ${steps.slice(0,-1).map(([n,at],k)=>`${n} ${sec(steps[k+1][1]-at)} s`).join(", ")}`);
-    rec.notes.push(`Calls, time left of the turn: ${calls.map(c=>`${c.page} ply ${c.ply} ${sec(c.left)}/${sec(c.total)} s (began during ${c.began})`).join("; ")}`);
+    rec.notes.push(`Calls, time left of the turn: ${calls.map(c=>`${c.page} ply ${c.ply} ${sec(c.left)}/${sec(c.total)} s (began during ${c.began}; ${c.lag===null?"no act seen, timed when the press ended":`act sent ${c.lag} ms after the press began`})`).join("; ")}`);
     const called=await a.page.evaluate(()=>[ARCADE_PROTO.POKER_CALL,ARCADE_PROTO.POKER_CHECK]);
     const own=p=>p.messages.some(m=>m.t==="state"&&m.hand&&m.hand.n===1&&m.last&&!m.last.bot&&m.last.seat===m.you&&called.includes(m.last.move));
     check("each page's own Call reached the table",own(a)&&own(b),`turns that ran out: desktop ${ranOut(a)}, phone ${ranOut(b)}`);
