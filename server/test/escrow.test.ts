@@ -65,6 +65,30 @@ describe("escrow for tables", () => {
     expect((await settle(env.DB, "trap-1", [2, 1, -1, -2], rules, staked, NOW)).status).toBe("already");
   });
 
+  it("a hand D1 already settled answers 'already' when a retry's payout wasm traps, and moves nothing", async () => {
+    const [a, b] = [await staker(), await staker()];
+    const rules = ROOMS.standard;
+    await holdStakes(env.DB, "trap-2", rules.coinTier, [{ account: a, amount: 100 }, { account: b, amount: 100 }], NOW);
+    const staked = [
+      { seat: 0, account: a, hold: 100 },
+      { seat: 2, account: b, hold: 100 },
+    ];
+    const first = await settle(env.DB, "trap-2", [2, 1, -1, -2], rules, staked, NOW);
+    expect(first.status).toBe("settled");
+    useModule(paytrapWasm);
+    let again;
+    try {
+      again = await settle(env.DB, "trap-2", [2, 1, -1, -2], rules, staked, NOW);
+    } finally {
+      useModule(coreWasm);
+    }
+    expect(again.status).toBe("already");
+    const byAccount = (r: { payouts: { account: string; amount: number }[] }) => Object.fromEntries(r.payouts.map((p) => [p.account, p.amount]));
+    expect(byAccount(again)).toEqual(byAccount(first));
+    expect([await balance(a), await balance(b)]).toEqual([1010, 990]);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM coin_ledger WHERE ref = 'trap-2' AND reason = 'settle'").first<{ n: number }>())!.n).toBe(2);
+  });
+
   it("settle(): units to coins, the pair counters in the same transaction, at most once", async () => {
     const [a, b] = [await staker(), await staker()];
     const rules = ROOMS.standard;
