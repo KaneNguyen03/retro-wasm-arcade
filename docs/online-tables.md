@@ -1193,8 +1193,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     when it throws, the escrow first asks D1 whether the hand still holds
     stakes, so a finished hand never stays `settling`.
   - A hand cut short in settlement that the rules can no longer replay (a
-    deploy changed them) is aborted (`rules_error`); if D1 had already
-    settled it, the result shows the ledger's payouts, not 0 coins.
+    deploy changed them) is aborted (`rules_error`); if D1 had settled it,
+    even just before the abort's refund, the result shows the ledger's
+    payouts, not 0 coins.
 
   A lobby report that gives up is only logged, as before; the table tries
   a change of seats again at its next event or alarm, and a refresh after
@@ -1227,9 +1228,11 @@ coins". With `"on"`:
   hand the rules no longer replay, a bot move that fails, an eviction while
   stakes were being held) gives every stake back
   (`refundHand`); the daily clean-up refunds anything older than 2 hours.
-  A hand cut short in settlement (`settling`) that D1 had already settled is
-  not refunded: the aborted result shows the coins its ledger paid, and the
-  escrow is marked settled.
+  A hand cut short in settlement (`settling`) is refunded the same way, which
+  moves nothing if D1 had already settled it; the ledger is read after the
+  refund, and if it paid the hand, the aborted result shows those coins and
+  the escrow is marked settled. Read after the refund, it also catches a
+  settlement that committed just before it.
 - **Who may stake:** an account at least a day old, with 3 finished runs,
   with the coins and room under the daily loss cap. Others sit and play
   without a stake ("No coins for you this hand").

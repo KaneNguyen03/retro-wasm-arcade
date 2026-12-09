@@ -1861,6 +1861,7 @@ export class CardTable extends DurableObject<Env> {
     const h = s.hand!;
     const coins = s.seats.map((): number | null => (h.staked.length ? 0 : null));
     if (h.ref && (h.escrow === "held" || h.escrow === "holding" || h.escrow === "settling")) {
+      await refund(this.db, h.ref, this.now());
       const paid = h.escrow === "settling" ? (await alreadySettled(this.db, h.ref)).payouts : [];
       if (paid.length) {
         for (const st of h.staked) {
@@ -1869,7 +1870,6 @@ export class CardTable extends DurableObject<Env> {
         }
         h.escrow = "settled";
       } else {
-        await refund(this.db, h.ref, this.now());
         h.escrow = "refunded";
       }
     }
