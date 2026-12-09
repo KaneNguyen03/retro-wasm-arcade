@@ -224,21 +224,24 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       rec.issues.push({ kind, text });
     }
   };
-  page.on("console", (m) => {
-    if (m.type() === "error" || m.type() === "warning") {
-      issue(`console ${m.type()}`, m.text());
-    }
-  });
-  page.on("pageerror", (e) => issue("page error", String(e)));
-  page.on("crash", () => issue("page error", "the page crashed"));
-  page.on("requestfailed", (r) => issue("request failed", `${r.url()} ${r.failure() ? r.failure().errorText : ""}`));
-  page.on("response", (r) => {
-    if (r.url().split("?")[0].endsWith(".wasm")) {
-      wasm = { status: r.status(), type: r.headers()["content-type"] || "" };
-    } else if (r.status() >= 400) {
-      issue("request failed", `${r.url()} HTTP ${r.status()}`);
-    }
-  });
+  const watch = (p) => {
+    p.on("console", (m) => {
+      if (m.type() === "error" || m.type() === "warning") {
+        issue(`console ${m.type()}`, m.text());
+      }
+    });
+    p.on("pageerror", (e) => issue("page error", String(e)));
+    p.on("crash", () => issue("page error", "the page crashed"));
+    p.on("requestfailed", (r) => issue("request failed", `${r.url()} ${r.failure() ? r.failure().errorText : ""}`));
+    p.on("response", (r) => {
+      if (r.url().split("?")[0].endsWith(".wasm")) {
+        wasm = { status: r.status(), type: r.headers()["content-type"] || "" };
+      } else if (r.status() >= 400) {
+        issue("request failed", `${r.url()} HTTP ${r.status()}`);
+      }
+    });
+  };
+  watch(page);
 
   // Runs `body` as one record (one cell of the contact sheet). An exception
   // is a failed check, and the next record starts from a fresh page load.
@@ -550,6 +553,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     // Playwright cannot clear a tab's activation, so navigator.userActivation
     // is stood in for: false until the tab's first input.
     const tab = await context.newPage();
+    watch(tab);
     await tab.addInitScript(() => {
       let active = false;
       for (const type of ["pointerdown", "keydown", "touchstart"]) window.addEventListener(type, () => (active = true), true);
