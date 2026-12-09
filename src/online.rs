@@ -644,9 +644,6 @@ fn initial(name: &str) -> String {
     name.chars().next().map_or_else(|| "?".to_owned(), |c| upper(&name[..c.len_utf8()]))
 }
 
-/// Draws the live board: podium, the player's row, then ranks 4 and down.
-/// `o` is the content's top-left on screen, `view` the visible area.
-#[allow(clippy::too_many_arguments)]
 fn rank_text(rank: u32, lang: Lang) -> String {
     let digits = rank.min(proto::BOARD_RANK_CAP).to_string();
     let sep = if lang == Lang::Vi { '.' } else { ',' };
@@ -663,6 +660,9 @@ fn rank_text(rank: u32, lang: Lang) -> String {
     out
 }
 
+/// Draws the live board: podium, the player's row, then ranks 4 and down.
+/// `o` is the content's top-left on screen, `view` the visible area.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_total: u32, o: Vec2, view: Rect, width: f32, t: f32) {
     let l = board_layout(width, rows.len().saturating_sub(3));
     let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);

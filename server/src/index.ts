@@ -661,6 +661,7 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
 // --- Leaderboard -------------------------------------------------------------
 
 let boardGen = 0;
+let rankCutoff: { week: number; points: number; reached_at: number } | null = null;
 let topRows: { week: number; at: number; gen: number; rows: { account_id: string; points: number; nickname: string; total: number }[] } | null = null;
 
 async function leaderboard(env: Env, req: Request, now: number): Promise<Response> {
@@ -685,7 +686,10 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
     const row = await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? AND account_id = ?")
       .bind(week, me.id)
       .first<{ points: number; reached_at: number }>();
-    if (row) {
+    const cut = rankCutoff && rankCutoff.week === week ? rankCutoff : null;
+    if (row && cut && (cut.points > row.points || (cut.points === row.points && cut.reached_at < row.reached_at))) {
+      mine = { rank: BOARD_RANK_CAP + 1, points: row.points };
+    } else if (row) {
       const ahead = await env.DB.prepare(
         `WITH higher(n) AS (SELECT COUNT(*) FROM (SELECT 1 FROM weekly WHERE week = ?1 AND points > ?2 LIMIT ?4))
          SELECT (SELECT n FROM higher) + (SELECT COUNT(*) FROM (SELECT 1 FROM weekly
@@ -693,7 +697,14 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
       )
         .bind(week, row.points, row.reached_at, BOARD_RANK_CAP)
         .first<{ n: number }>();
-      mine = { rank: (ahead ? ahead.n : 0) + 1, points: row.points };
+      const n = ahead ? ahead.n : 0;
+      if (n >= BOARD_RANK_CAP) {
+        const last = await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? ORDER BY points DESC, reached_at ASC LIMIT 1 OFFSET ?")
+          .bind(week, BOARD_RANK_CAP - 1)
+          .first<{ points: number; reached_at: number }>();
+        if (last) rankCutoff = { week, points: last.points, reached_at: last.reached_at };
+      }
+      mine = { rank: n + 1, points: row.points };
     }
   }
   return json({
