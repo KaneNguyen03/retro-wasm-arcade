@@ -96,9 +96,12 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
         if(!v||!v.ready||v.ply!==s.hand.ply||!call||!call[2]){await p.d.frames(1);continue;}
         const from=p.acts.length,pressed=Date.now();
         await p.d.point(call[0],call[1],1);acted.set(p,`${s.hand.n}:${s.hand.ply}`);
-        let out=null;
-        for(let k=0;k<60&&!(out=p.acts.slice(from).find(([ply])=>ply===s.hand.ply));k++)await p.d.frames(1);
-        const sent=out?out[1]:Date.now();
+        const released=Date.now();
+        const ownAct=()=>p.acts.slice(from).find(([ply])=>ply===s.hand.ply);
+        const turnOver=()=>{const j=p.messages.findLastIndex(m=>m.t==="state");const l=j<0?null:p.messages[j];return !l||!l.hand||l.hand.n!==s.hand.n||l.hand.ply!==s.hand.ply||l.hand.turn!==l.you;};
+        let out=ownAct();
+        for(let k=0;k<60&&!out&&!turnOver();k++){await p.d.frames(1);out=ownAct();}
+        const sent=out?out[1]:released;
         calls.push({page:p===a?"desktop":"phone",ply:s.hand.ply,left:s.hand.turnLeft-(sent-p.seen[i]),total:s.hand.turnTotal,began:during(p.seen[i]),lag:out?sent-pressed:null});
       }
       return pending;
