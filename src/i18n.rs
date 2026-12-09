@@ -503,13 +503,13 @@ pub fn tier_name(index: usize) -> &'static str {
 /// game's own English lines.
 fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
     Some(match id {
-        "hook_miner" => ["SPACE hoặc NHẤN: thả móc", "Đạt mục tiêu trước giờ"],
-        "tank_siege" => ["WASD / MŨI TÊN: lái", "SPACE: bắn, giữ lõi"],
-        "link_tiles" => ["NHẤN hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
-        "star_flock" => ["A/D hoặc MŨI TÊN: lướt", "Tự bắn, nhặt pin năng lượng"],
-        "bomb_maze" => ["WASD / MŨI TÊN: đi", "SPACE: đặt bom, diệt 3 ma"],
-        "tien_len" => ["NHẤN chọn bài, rồi bấm Đánh", "MŨI TÊN+LÊN chọn, XUỐNG qua"],
-        "poker" => ["NHẤN một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
+        "hook_miner" => ["Space hoặc nhấn: thả móc", "Đạt mục tiêu trước giờ"],
+        "tank_siege" => ["WASD / mũi tên: lái", "Space: bắn, giữ lõi"],
+        "link_tiles" => ["Nhấn hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
+        "star_flock" => ["A/D hoặc mũi tên: lướt", "Tự bắn, nhặt pin năng lượng"],
+        "bomb_maze" => ["WASD / mũi tên: đi", "Space: đặt bom, diệt 3 ma"],
+        "tien_len" => ["Nhấn chọn bài, rồi bấm Đánh", "Mũi tên+Lên chọn, Xuống qua"],
+        "poker" => ["Nhấn một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
         _ => return None,
     })
 }

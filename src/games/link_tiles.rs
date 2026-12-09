@@ -214,8 +214,8 @@ pub struct LinkTiles {
     score: u32,
     status: Status,
     portrait: bool,
-    veiled: bool,
     // Presentation only.
+    veiled: bool,
     clock: f32,
     /// Seconds since the board was dealt; tiles pop in one after another.
     dealt: f32,
@@ -689,6 +689,19 @@ impl LinkTiles {
         }
     }
 
+    fn shown(&self) -> impl Iterator<Item = (Cell, u8)> + '_ {
+        let rows = if self.veiled { 1..1 } else { 1..ROWS + 1 };
+        rows.flat_map(move |r| (1..=COLS).map(move |c| ((r, c), self.grid[r][c]))).filter(|&(_, symbol)| symbol != 0)
+    }
+
+    fn pops(&self) -> &[Laser] {
+        if self.veiled {
+            &[]
+        } else {
+            &self.lasers
+        }
+    }
+
     /// The board tile under a field position, if any.
     fn tile_under(&self, p: Vec2) -> Option<Cell> {
         if p.x < 0.0 || p.y < 0.0 {
@@ -766,7 +779,7 @@ impl ArcadeGame for LinkTiles {
     }
 
     fn controls_hint(&self) -> [&'static str; 2] {
-        ["CLICK two matching tiles", "Path may turn twice at most"]
+        ["Click two matching tiles", "Path may turn twice at most"]
     }
 
 
@@ -841,37 +854,31 @@ impl ArcadeGame for LinkTiles {
         } else {
             1.0
         };
-        for r in 1..=ROWS {
-            for c in 1..=COLS {
-                let symbol = self.grid[r][c];
-                if symbol == 0 || self.veiled {
-                    continue;
-                }
-                let cell = (r, c);
-                let mut p = self.center(cell);
-                let arrive = ease_back((self.dealt - (r + c) as f32 * 0.022) / 0.28);
-                let mut look = Look {
-                    sx: arrive * flip,
-                    sy: arrive,
-                    hover: self.hover == Some(cell) && !lost,
-                    ..REST
-                };
-                if self.selected == Some(cell) {
-                    look.lit = 1.0;
-                    p.x += (self.miss * 60.0).sin() * 12.0 * self.miss;
-                }
-                if lost {
-                    // Time is up: the tiles drop out of the tray.
-                    let fall = (self.ended - c as f32 * 0.035 - hash2(r as u32, c as u32) * 0.2).max(0.0);
-                    p.y += fall * fall * 900.0;
-                    look.tilt = fall * (hash2(c as u32, r as u32) - 0.5) * 3.0;
-                }
-                draw_tile(p, symbol, look, t);
+        for (cell, symbol) in self.shown() {
+            let (r, c) = cell;
+            let mut p = self.center(cell);
+            let arrive = ease_back((self.dealt - (r + c) as f32 * 0.022) / 0.28);
+            let mut look = Look {
+                sx: arrive * flip,
+                sy: arrive,
+                hover: self.hover == Some(cell) && !lost,
+                ..REST
+            };
+            if self.selected == Some(cell) {
+                look.lit = 1.0;
+                p.x += (self.miss * 60.0).sin() * 12.0 * self.miss;
             }
+            if lost {
+                // Time is up: the tiles drop out of the tray.
+                let fall = (self.ended - c as f32 * 0.035 - hash2(r as u32, c as u32) * 0.2).max(0.0);
+                p.y += fall * fall * 900.0;
+                look.tilt = fall * (hash2(c as u32, r as u32) - 0.5) * 3.0;
+            }
+            draw_tile(p, symbol, look, t);
         }
 
         // Cleared pairs pop while their beam is drawn.
-        for laser in self.lasers.iter().filter(|_| !self.veiled) {
+        for laser in self.pops() {
             let k = laser.age / LASER_TIME;
             let pop = if k < 0.3 { 1.0 + 0.22 * (k / 0.3) } else { 1.22 * (1.0 - (k - 0.3) / 0.7) };
             let look = Look {
@@ -1202,10 +1209,20 @@ mod tests {
     #[test]
     fn the_board_is_hidden_while_the_pause_sheet_is_up() {
         let mut game = LinkTiles::new();
+        game.grid = empty_grid();
+        game.grid[1][1] = 5;
+        game.grid[1][2] = 5;
+        game.grid[4][4] = 9;
+        game.grid[4][6] = 9;
+        game.pairs_left = 2;
+        game.click((1, 1));
+        game.click((1, 2));
+        let drawn = |g: &LinkTiles| (g.shown().count(), g.pops().len());
+        assert_eq!(drawn(&game), (2, 1), "in play: two tiles and the pair popping");
         game.interrupted();
-        assert!(game.veiled, "paused: no tile is drawn");
+        assert_eq!(drawn(&game), (0, 0), "paused: no tile is drawn");
         game.update(0.016, &Input::default());
-        assert!(!game.veiled, "playing again: the tiles are back");
+        assert_eq!(drawn(&game), (2, 1), "playing again: the tiles are back");
     }
 
     #[test]

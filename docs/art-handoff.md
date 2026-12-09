@@ -264,8 +264,8 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   the field is drawn after the glow pass (`post::end`), so no text blooms.
   Pause (the button, P, Back) opens a `kit::Sheet` titled Paused: resume,
   sound and music switches, then play again and back to the lobby. Play
-  again is nowhere else (no restart button, no R key), so one stray tap
-  cannot end a run. Link Tiles hides its tiles under the sheet. The results card,
+  again is nowhere else (no restart button, no R key), so a stray tap in
+  play cannot start the run over. Link Tiles hides its tiles under the sheet. The results card,
   over a scrim on the whole window, shows the game's own end word
   (`ArcadeGame::end_word`), one line saying why the run ended
   (`ArcadeGame::end_reason`), the score counting up, the best or a new

@@ -568,7 +568,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(4);
         const st = await d.state();
         check(`${id}: the wake tap picks nothing`, JSON.parse(st.probe).phase === "rooms", JSON.parse(st.probe).phase);
-        const own = Object.fromEntries(Object.entries(st.targets).filter(([n]) => !["field", "menu", "restart", "pause", "status"].includes(n)));
+        const own = Object.fromEntries(Object.entries(st.targets).filter(([n]) => !["field", "menu", "pause", "status"].includes(n)));
         const names = Object.keys(own);
         check(`${id}: the entry reports its buttons`, names.length >= (id === "tien_len" ? 3 : 1), names.join(", "));
         const problems = targetProblems(own, viewport);
@@ -768,18 +768,23 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       // generic input.
       const before = st.frame;
       const scoring = play.score || { frames: DEFAULT_FRAMES, step: mash };
-      let played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
-      const firstTry = played.st;
-      // A free-running play can end before it scores, since input lands on
-      // slightly different frames each run. Start over, at most
-      // SCORE_ATTEMPTS times in all, and say so; a lockstep play would only
-      // replay the same game.
-      for (let attempt = 2; play.score && !play.lockstep && played.st.score === 0 && played.st.status !== "running" && attempt <= SCORE_ATTEMPTS; attempt++) {
-        note(`attempt ${attempt - 1} to score ended "${played.st.status}" after ${played.used} frames; started the game again`);
-        await d.open(baseUrl, opened());
-        await d.wake();
-        played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
-      }
+      const toScore = async () => {
+        let played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
+        const firstTry = played.st;
+        // A free-running play can end before it scores, since input lands on
+        // slightly different frames each run. Start over, at most
+        // SCORE_ATTEMPTS times in all, and say so; a lockstep play would only
+        // replay the same game.
+        for (let attempt = 2; play.score && !play.lockstep && played.st.score === 0 && played.st.status !== "running" && attempt <= SCORE_ATTEMPTS; attempt++) {
+          note(`attempt ${attempt - 1} to score ended "${played.st.status}" after ${played.used} frames; started the game again`);
+          await d.open(baseUrl, opened());
+          await d.wake();
+          played = await runPhase(scoring, (a) => a.score > 0 || a.status !== "running");
+        }
+        return { ...played, firstTry };
+      };
+      const played = await toScore();
+      const firstTry = played.firstTry;
       st = played.st;
       check("takes input and keeps running", firstTry.frame > before && st.screen === "game", `screen ${st.screen}`);
       if (play.score) {
@@ -813,20 +818,24 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         }
         await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
         check("resumes", !(await d.state()).paused, "still paused");
-        if (!table && gameIndex === index % games.length) {
-          const before = (await d.state()).score;
-          await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
-          await d.frames(8);
-          await d.press("restart", 2);
-          const fresh = await d.until((a) => a.status === "running" && !a.paused && a.score === 0, 30);
-          const now = await d.state();
-          check("play again on the pause sheet starts a new run", fresh, `status ${now.status}, paused ${now.paused}, score ${now.score}`);
-          const kept = await saved(game.id);
-          check("and keeps the best of the run it ends", kept >= before, `left with ${before}, localStorage has ${kept}`);
+        if (!table && !viewport.touch && gameIndex === index % games.length && sheet.targets.restart) {
+          const r = sheet.targets.restart;
+          await page.mouse.move(r.x + r.w / 2, r.y + r.h / 2);
+          await page.mouse.down();
+          await d.frames(2);
+          await d.keys(["KeyP"], 2);
+          await d.frames(20);
+          const held = await d.state();
+          await page.mouse.up();
+          await d.frames(4);
+          const after = await d.state();
+          check("a press from play let go on the sheet's play again does not restart", held.paused && after.paused && after.score === held.score, `paused ${held.paused} then ${after.paused}, score ${held.score} then ${after.score}`);
+          await d.keys(["KeyP"], 2);
         }
       }
 
       // Back to the menu: Esc and the MENU button take turns on the desktop.
+      await d.until((a) => Boolean(a.targets.menu) || a.status !== "running", 4);
       st = await d.state();
       const scoreAtExit = st.score;
       const byKey = !viewport.touch && gameIndex % 2 === 0;
@@ -835,6 +844,26 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check(`returns to the menu (${byKey ? "Esc" : viewport.touch ? "tap MENU" : "click MENU"})`, back, "still in the game after 60 frames");
       bests[game.id] = await saved(game.id);
       check("best score is saved on leaving", bests[game.id] >= scoreAtExit, `left with ${scoreAtExit}, localStorage has ${bests[game.id]}`);
+
+      if (!table && gameIndex === index % games.length) {
+        await page.evaluate((key) => window.localStorage.removeItem(key), STORAGE_PREFIX + game.id);
+        await d.open(baseUrl, opened());
+        await d.wake();
+        const run = (await toScore()).st;
+        if (run.status === "running") {
+          await (viewport.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
+          await d.frames(8);
+          await d.press("restart", 2);
+          const fresh = await d.until((a) => a.status === "running" && !a.paused && a.score === 0, 30);
+          const now = await d.state();
+          check("play again on the pause sheet starts a new run", fresh, `status ${now.status}, paused ${now.paused}, score ${now.score}`);
+          const kept = await saved(game.id);
+          check("and keeps the best of the run it ends, from a cleared best", run.score > 0 && kept >= run.score, `left with ${run.score}, localStorage has ${kept}`);
+        } else {
+          note(`the run to play again from ended "${run.status}" at ${run.score}`);
+        }
+        bests[game.id] = await saved(game.id);
+      }
 
       // Endings, on the desktop only: each from a fresh start of the game.
       const reached = [];
@@ -866,8 +895,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const card = ["again", "lobby"].filter((n) => !st.targets[n]);
           check("the results card has play again and lobby", card.length === 0, `missing ${card.join(", ")}`);
           check("the results card says why the run ended", Boolean(st.targets.reason), "no reason line");
-          const live = ["restart", "pause"].filter((n) => st.targets[n]);
-          check("the HUD's restart and pause are off behind the card", live.length === 0, `still live: ${live.join(", ")}`);
+          const live = ["menu", "pause"].filter((n) => st.targets[n]);
+          check("the HUD's back and pause are off behind the card", live.length === 0, `still live: ${live.join(", ")}`);
           if (touchPad) {
             const pad = ["stick", "action"].filter((n) => st.targets[n]);
             check("the touch pad, shown in play, is gone behind the card", pad.length === 0, `still there: ${pad.join(", ")}`);

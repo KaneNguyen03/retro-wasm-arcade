@@ -475,7 +475,7 @@ pub fn app_bar(taps: &Taps, lay: &Layout, name: &str, line: &str, chip: Option<i
 pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade: bool, live: bool, scale: f32) -> Asked {
     let p = crate::cards_art::pal();
     let head = if arcade { 36.0 } else if live { 40.0 } else { 16.0 };
-    let s = kit::Sheet::new(w, h, inset.bottom, head, 4);
+    let s = if arcade { arcade_sheet(w, h, inset.bottom, head) } else { kit::Sheet::new(w, h, inset.bottom, head, 4) };
     s.draw(w, h, rise);
     let top = s.panel;
     if arcade {
@@ -535,6 +535,11 @@ pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade
     } else {
         asked
     }
+}
+
+fn arcade_sheet(w: f32, h: f32, bottom: f32, head: f32) -> kit::Sheet {
+    let room = kit::Sheet::new(w, h, bottom, head, 4).panel.y;
+    kit::Sheet::new(w, h, bottom + clampf(room, 0.0, 10.0), head, 4)
 }
 
 /// Asks before a hand in play is left: stay, or leave.
@@ -644,6 +649,20 @@ mod tests {
                     assert!(!lay.field_with(vec2(100.0, 100.0), true).overlaps(&Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0)), "{w}x{h}: pad over the field");
                 }
                 assert!(pad.stick.distance(pad.action) > pad.stick_radius * 1.5 + pad.action_radius * 1.25, "{w}x{h}: stick and button overlap");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pause_sheet_keeps_a_gap_under_its_buttons_and_never_climbs_higher() {
+        for (w, h) in SHAPES.into_iter().chain([(740.0, 200.0)]) {
+            for inset in insets(w, h) {
+                let plain = kit::Sheet::new(w, h, inset.bottom, 36.0, 4);
+                let s = arcade_sheet(w, h, inset.bottom, 36.0);
+                assert!(s.panel.y >= plain.panel.y.min(0.0) - 0.01, "{w}x{h}: {:?} climbs over {:?}", s.panel, plain.panel);
+                let row = s.row(3);
+                let gap = h - inset.bottom - (row.center().y + row.h.min(52.0) / 2.0);
+                assert!(plain.panel.y < 10.0 || gap >= 18.0 - 0.01, "{w}x{h}: {gap} dp under the buttons");
             }
         }
     }

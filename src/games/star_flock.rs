@@ -424,7 +424,7 @@ impl ArcadeGame for StarFlock {
     }
 
     fn controls_hint(&self) -> [&'static str; 2] {
-        ["A/D or ARROWS: slide", "Auto-fire, grab power cells"]
+        ["A/D or arrows: slide", "Auto-fire, grab power cells"]
     }
 
 

@@ -399,7 +399,7 @@ impl Hub {
         let pad = lay.pad.as_ref().filter(|_| !over);
         let (menu_rect, pause_rect) = (lay.menu, lay.pause);
         harness::target("field", field, ui.scale);
-        if shown <= 0.0 {
+        if !sheet_up {
             harness::target("menu", menu_rect, ui.scale);
         }
         if !over {

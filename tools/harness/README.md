@@ -89,15 +89,18 @@ scripted player (below) plays until the score
 leaves 0; pause and resume work; it returns to the menu (Esc, a click on
 MENU, or a tap on MENU); the score reached is in localStorage after leaving. While paused the sheet
 must offer resume, lobby, sound and music, and in an arcade game play
-again (one game per viewport is photographed paused, `-paused`; that game
-then plays again from the sheet, which must start a new run and keep the
-best). On the desktop the player then plays each
+again (one game per viewport is photographed paused, `-paused`; on the
+desktop that game also checks that a press begun in play, held while P
+opens the sheet and let go on play again, leaves it paused with the score
+as it was; after it has left, that game opens again with its best
+cleared, scores, and plays again from the sheet, which must start a new
+run and save the best of the one it ended). On the desktop the player then plays each
 ending it knows from a fresh start and the status must become `lost` or
 `won` as expected, with the final score saved, points banked (none when
 the score is 0) and the
 results card offering PLAY AGAIN and LOBBY, a line saying why the run
 ended (`reason` target, also checked in Vietnamese in `lobby-vi`), and the
-HUD's pause switched off and, for a game whose play script says
+HUD's back and pause switched off and, for a game whose play script says
 `pad: true`, the touch pad (shown in that run before the end) gone behind
 it; LOBBY must lead back. Endings
 marked `everywhere: true` (Hook Miner's time-up, Bomb Maze's loss) also run on the touch
