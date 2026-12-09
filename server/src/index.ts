@@ -673,8 +673,8 @@ let topRows: {
   week: number;
   at: number;
   gen: number;
-  rows: { account_id: string; points: number; nickname: string; total: number }[];
-  counts: Map<string, number>;
+  rows: Promise<{ account_id: string; points: number; nickname: string; total: number }[]>;
+  counts: Map<string, Promise<number>>;
 } | null = null;
 
 async function leaderboard(env: Env, req: Request, now: number): Promise<Response> {
@@ -683,17 +683,22 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
   const week = weekOf(now);
   let board = topRows;
   if (!board || board.gen !== boardGen || board.week !== week || now < board.at || now - board.at >= LIMITS.boardCacheMs) {
-    const gen = boardGen;
-    const top = await env.DB.prepare(
+    const rows = env.DB.prepare(
       `SELECT w.account_id, w.points, a.nickname, a.total
        FROM weekly w JOIN accounts a ON a.id = w.account_id
        WHERE w.week = ?1 ORDER BY w.points DESC, w.reached_at ASC LIMIT ?2`,
     )
       .bind(week, LIMITS.boardSize)
-      .all<{ account_id: string; points: number; nickname: string; total: number }>();
-    board = { week, at: now, gen, rows: top.results, counts: new Map() };
-    if (gen === boardGen) topRows = board;
+      .all<{ account_id: string; points: number; nickname: string; total: number }>()
+      .then((top) => top.results);
+    const entry = { week, at: now, gen: boardGen, rows, counts: new Map<string, Promise<number>>() };
+    rows.catch(() => {
+      if (topRows === entry) topRows = null;
+    });
+    topRows = entry;
+    board = entry;
   }
+  const top = await board.rows;
   let mine: { rank: number; points: number } | null = null;
   if (me) {
     const row = await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? AND account_id = ?")
@@ -704,18 +709,26 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
       mine = { rank: BOARD_RANK_CAP + 1, points: row.points };
     } else if (row) {
       const key = `${row.points}:${row.reached_at}`;
-      let n = board.counts.get(key);
-      if (n === undefined) {
-        const counted = await env.DB.prepare(
+      const counts = board.counts;
+      let counting = counts.get(key);
+      if (!counting) {
+        counting = env.DB.prepare(
           `WITH higher(n) AS (SELECT COUNT(*) FROM (SELECT 1 FROM weekly WHERE week = ?1 AND points > ?2 LIMIT ?4))
            SELECT (SELECT n FROM higher) + (SELECT COUNT(*) FROM (SELECT 1 FROM weekly
              WHERE week = ?1 AND points = ?2 AND reached_at < ?3 LIMIT ?4 - (SELECT n FROM higher))) AS n`,
         )
           .bind(week, row.points, row.reached_at, BOARD_RANK_CAP)
-          .first<{ n: number }>();
-        n = counted ? counted.n : 0;
-        if (board.counts.size < LIMITS.rankCountsKept) board.counts.set(key, n);
+          .first<{ n: number }>()
+          .then((counted) => (counted ? counted.n : 0));
+        if (counts.size < LIMITS.rankCountsKept) {
+          const kept = counting;
+          counts.set(key, kept);
+          kept.catch(() => {
+            if (counts.get(key) === kept) counts.delete(key);
+          });
+        }
       }
+      const n = await counting;
       if (n >= BOARD_RANK_CAP) {
         const last = await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? ORDER BY points DESC, reached_at ASC LIMIT 1 OFFSET ?")
           .bind(week, BOARD_RANK_CAP - 1)
@@ -733,7 +746,7 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
     week,
     startsAt: weekStart(week),
     endsAt: weekStart(week + 1),
-    top: board.rows.map((r, i) => ({ rank: i + 1, nickname: r.nickname, points: r.points, total: r.total, me: me !== null && r.account_id === me.id })),
+    top: top.map((r, i) => ({ rank: i + 1, nickname: r.nickname, points: r.points, total: r.total, me: me !== null && r.account_id === me.id })),
     me: mine,
   });
 }

@@ -428,6 +428,44 @@ describe("the weekly leaderboard", () => {
     expect(await view(a.key, now + 4_000)).toMatchObject({ rank: 1000, counted: false });
     expect(await view(a.key, now + 3_000 + LIMITS.boardCacheMs)).toMatchObject({ rank: 1000, counted: true });
   });
+
+  it("shares one fill and one count among views that miss together, and keeps no failed one", async () => {
+    const week = weekOf(MONDAY) + 15;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
+    await env.DB.prepare(
+      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
+       INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, 'ahead' || i, ?3, 0 FROM k`,
+    )
+      .bind(week, 998, p + 1)
+      .run();
+    const ran = (q: string[], part: string) => q.filter((x) => x.includes(part)).length;
+    let now = t + HOUR;
+    await call("GET", "/v1/leaderboard", { key: a.key, now });
+
+    now += LIMITS.boardCacheMs;
+    const all = watch("");
+    const burst = await Promise.all(Array.from({ length: 20 }, () => call("GET", "/v1/leaderboard", { key: a.key, now, env: all.env })));
+    expect(burst.map((r) => r.data.me.rank)).toEqual(Array(20).fill(999));
+    expect([ran(all.queries, "ORDER BY w.points DESC"), ran(all.queries, "reached_at < ?3")]).toEqual([1, 1]);
+
+    const db = env.DB;
+    const failing = (part: string) =>
+      ({
+        prepare: (query: string) =>
+          query.includes(part) ? { bind: () => ({ all: () => Promise.reject(new Error("D1_ERROR")), first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query),
+      }) as unknown as D1Database;
+    now += LIMITS.boardCacheMs;
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: failing("ORDER BY w.points DESC") } })).status).toBe(500);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000 })).data.me.rank).toBe(999);
+    now += 1_000 + LIMITS.boardCacheMs;
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: failing("reached_at < ?3") } })).status).toBe(500);
+    const again = watch("");
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000, env: again.env })).data.me.rank).toBe(999);
+    expect([ran(again.queries, "ORDER BY w.points DESC"), ran(again.queries, "reached_at < ?3")]).toEqual([0, 1]);
+  });
 });
 
 function pointsOf(score: number): number {

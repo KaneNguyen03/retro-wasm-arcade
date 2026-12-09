@@ -117,8 +117,9 @@ The worst cases against 5 million a day:
 - **The read limit** is 120 a minute per address in each isolate (no limit
   per account). At that rate a key ranked past 1,000 reads about 460 rows a
   minute, and a key ranked near 1,000 about 1,460 (its count once an entry,
-  then 3 a view): the day's 5 million would last about 57 hours at one
-  address and isolate. Before the count was kept, a key near rank 1,000 read
+  then 3 a view), sent one after another or all at once, since views that
+  miss together share one fill and one count: the day's 5 million would last
+  about 57 hours at one address and isolate. Before the count was kept, a key near rank 1,000 read
   about 120,000 a minute, and used up the day in about 40 minutes.
 
 Past these numbers, or with real money involved, the Workers Paid plan
@@ -397,7 +398,10 @@ and the time it reached them) is kept in the same entry, so it lives as long:
 player's own rank can therefore be up to 60 s old for a change made in another
 isolate, like the top 50, and is exact again after any change made in its own;
 a change in the player's own position is counted afresh. At most
-`LIMITS.rankCountsKept` (10,000) positions are kept per entry. The client asks
+`LIMITS.rankCountsKept` (10,000) positions are kept per entry. Views that miss
+together share one fill of the top 50 and one count per position: the entry
+is kept from the moment its fill starts, and a fill or a count that fails is
+dropped at once, so the next view tries again. The client asks
 for the board only while Ranking is shown, at most every 60 s.
 
 Each isolate also keeps the week's 1,000th row (its points and the time it
@@ -492,7 +496,8 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   answer when the fetch fails, 3 rows a capped view once known), the count
   ahead of a position kept with the top 50 (3 rows for the same position
   again, the time reached part of the key, exact again after a run in the
-  isolate, counted afresh after 60 s), the read limit, the daily clean-up
+  isolate, counted afresh after 60 s), one fill and one count for views that
+  miss together and none kept that failed, the read limit, the daily clean-up
   and its cron.
 - `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
   for two claims at once), coins from runs within their cap and apart from
