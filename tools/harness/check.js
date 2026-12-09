@@ -830,7 +830,16 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await d.frames(4);
           const after = await d.state();
           check("a press from play let go on the sheet's play again does not restart", held.paused && after.paused && after.score === held.score, `paused ${held.paused} then ${after.paused}, score ${held.score} then ${after.score}`);
+          const m = shown.targets.menu;
+          await page.mouse.move(m.x + m.w / 2, m.y + m.h / 2);
+          await page.mouse.down();
+          await d.frames(2);
           await d.keys(["KeyP"], 2);
+          await d.frames(4);
+          await page.mouse.up();
+          await d.frames(4);
+          const stayed = await d.state();
+          check("a press from the sheet let go on back after P resumes does not leave", stayed.screen === "game" && !stayed.moving && !stayed.paused, `screen ${stayed.screen}, moving ${stayed.moving}, paused ${stayed.paused}`);
         }
       }
 

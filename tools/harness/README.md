@@ -92,7 +92,8 @@ must offer resume, lobby, sound and music, and in an arcade game play
 again (one game per viewport is photographed paused, `-paused`; on the
 desktop that game also checks that a press begun in play, held while P
 opens the sheet and let go on play again, leaves it paused with the score
-as it was; after it has left, that game opens again with its best
+as it was, and that a press begun on the sheet, held while P closes it and
+let go on back, does not leave; after it has left, that game opens again with its best
 cleared, scores, and plays again from the sheet, which must start a new
 run and save the best of the one it ended). On the desktop the player then plays each
 ending it knows from a fresh start and the status must become `lost` or

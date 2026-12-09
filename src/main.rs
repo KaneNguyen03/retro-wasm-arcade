@@ -675,6 +675,7 @@ impl Hub {
             session.leave_sheet = false;
             session.pause_age = 0.0;
             session.fresh_press = false;
+            self.taps.start = None;
             sound::play(if session.paused { Sfx::Back } else { Sfx::Select });
         }
         if ask_leave && game.leave_asks() && !session.leave_sheet {
