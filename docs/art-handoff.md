@@ -292,7 +292,10 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
 - **Back** (browser button, Android's back gesture): `web/arcade_device.js`
   keeps history entries of its own on top (`device::guard_back(depth)`,
   every frame): two in a run, pushed right after the tap that started it,
-  one on the pause sheet, results card or settings sheet. Back in a run
+  one on the pause sheet, results card or settings sheet. None are pushed
+  before the page's first tap or key: a run opened from a room link (or a
+  seat rejoin) gets its entries at its first input, and a Back before that
+  leaves the page, as Chrome would anyway. Back in a run
   pauses; Back on the pause sheet or results card goes to the lobby; Back
   with the sheet open closes it. A used entry is only pushed again after a
   tap (Resume), because Chrome lets Back skip entries pushed without a user

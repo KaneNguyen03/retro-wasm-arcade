@@ -123,9 +123,11 @@ pub fn back_presses() -> u32 {
 
 /// How many Back presses should come to the arcade (a run: 2, pause then
 /// lobby; a pause sheet, results card or the settings sheet: 1) rather than
-/// leave the page; 0 when none. Called every frame. The page pushes history
-/// entries up to `depth` but never re-adds one a Back has used unless more
-/// are asked for (only after a tap: starting a run, Resume), because Chrome
+/// leave the page; 0 when none. Called every frame. From the page's first
+/// tap or key on (none before it, so a run opened from a link has none until
+/// its first input), the page pushes history entries up to `depth` but never
+/// re-adds one a Back has used unless more are asked for (only after a tap:
+/// starting a run, Resume), because Chrome
 /// lets Back skip entries pushed without a user gesture. With 0 it removes
 /// its entries, so the page's history is as it was once the player is back
 /// in the lobby.

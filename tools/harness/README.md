@@ -70,8 +70,13 @@ then switches back.
 pause the run, a second must return to the lobby, and the page must still
 be the arcade at the same URL. With the settings sheet open, Back must
 close it and stay on the lobby. Leaving a run by tapping back to the lobby
-must leave no history entry of ours current. Photographed paused after
-Back (`-paused`).
+must leave no history entry of ours current. A run opened by link in a new
+tab must add no history entry before its first input (Chrome marks entries
+added before any user activation as skippable and, with history full,
+prunes them, so the guard could leave the site; `navigator.userActivation`
+is stood in for, as Playwright cannot clear a tab's activation); after one
+input Back must pause it, and a second Back reach the lobby on the same page. Photographed paused after Back
+(`-paused`).
 
 **Touch targets.** On every lobby screen, sheet and card, each reported
 target except the field, stick and action button must be at least 44 CSS
