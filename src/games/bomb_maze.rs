@@ -520,7 +520,7 @@ impl ArcadeGame for BombMaze {
     }
 
     fn controls_hint(&self) -> [&'static str; 2] {
-        ["WASD / ARROWS: move", "SPACE: bomb, blast 3 wisps"]
+        ["WASD / arrows: move", "Space: bomb, blast 3 wisps"]
     }
 
 
