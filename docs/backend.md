@@ -92,10 +92,36 @@ statements in `server/src/index.ts`, including index rows:
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
 57,000 hold about 4,000 runs and 1,700 new accounts a day. Requests: each run is 2 to 4 requests (with the CORS
 preflights), each lobby visit 1 to 3, so the 100,000 requests a day are not
-the first limit. Reads: the board is one indexed query of 50 rows plus a
-count for the player's own rank (it reads the rows ahead of the player), well
-inside 5 million a day at this scale. Past these numbers, or with real
-money involved, the Workers Paid plan (5 USD a month) is the step up.
+the first limit. Reads: the board's top 50 are kept for 60 s in each
+Worker isolate, and the player's own rank counts at most
+`proto::BOARD_RANK_CAP` (1,000) rows ahead on the `weekly_board` index (the
+higher scores first, then the equal scores reached earlier, up to what is
+left of the cap, so players tied behind are never read). Each isolate also
+keeps the week's 1,000th row, so a player behind it is told "1,000+" without
+the count (see "Weekly leaderboard"). Rows read per board view, measured in
+Miniflare: the key's lookup 2, the player's own row 1, the count, and the
+top-50 fill (100: 50 index rows and 50 accounts) when the 60 s entry has
+expired:
+
+| Board view | Rows read |
+| --- | --- |
+| Anonymous | 0; 100 when the entry has expired |
+| Ranked up to 1,000 | about as many as the rank, up to about 1,005 near rank 1,000; 100 more when the entry has expired |
+| Ranked past 1,000 | 3; 103 when the entry has expired; about 2,105 for the first such view in an isolate in a week, and again when the week's 1,000th row has moved past the one kept. Before the 1,000th row was kept: about 1,005, and 1,105 when the entry had expired |
+
+The worst cases against 5 million a day:
+- **One Ranking screen left open** asks every 60 s, 1,440 times a day. Alone,
+  it always finds the 60 s entry expired: about 150,000 rows a day (3%)
+  ranked past 1,000, and about 1.6 million (32%) ranked near 1,000, which
+  every capped view also cost before the 1,000th row was kept.
+- **The read limit** is 120 a minute per address in each isolate (no limit
+  per account). At that rate a key ranked past 1,000 reads about 460 rows a
+  minute. A key kept near rank 1,000 still reads about 120,000 a minute,
+  and would use up the day's 5 million in about 40 minutes: an open risk,
+  which a per-account limit or a cached rank per account would close.
+
+Past these numbers, or with real money involved, the Workers Paid plan
+(5 USD a month) is the step up.
 
 ## API
 
@@ -351,7 +377,33 @@ the server runs it in its wasm (`weekOf` in `server/src/time.ts`), and the
 client's offline count uses
 `proto::week_of_day` on the device's own clock. The board is the top 50 by points earned that
 week; ties go to whoever reached the total first. The player's own rank is
-included even outside the top 50. All-time totals stay on the account.
+included even outside the top 50, counted at most to `proto::BOARD_RANK_CAP`
+(1,000): a player further down is told `BOARD_RANK_CAP + 1`, which the
+client shows as "1,000+" (English) or "1.000+" (Vietnamese). All-time totals
+stay on the account.
+
+Each Worker isolate keeps the week's top 50 for 60 s (`LIMITS.boardCacheMs`),
+keyed by week, so a new week (Monday 00:00 in Vietnam) is never served from
+last week's rows. The cache holds account ids only to mark the viewer's own
+row; the ids never leave the server, and each answer marks `me` for its own
+viewer. A run finished or a nickname changed in the same isolate drops the
+cache, including rows a read had already fetched before the change; another
+isolate's change shows within 60 s. A read answers from the rows it checked,
+whatever another request does to the cache meanwhile. The player's own rank and
+points are never cached. The client asks for the board only while Ranking is
+shown, at most every 60 s.
+
+Each isolate also keeps the week's 1,000th row (its points and the time it
+reached them), fetched when a player's count reaches the cap. A player behind
+that row has at least 1,000 ahead and is told `BOARD_RANK_CAP + 1` with no
+count; a player level with it or above gets the exact count, as before. The
+row is kept by week alone, past the 60 s entry and past a change in the
+isolate: within a week a row's points only go up (a run adds points above 0)
+and no row is removed, so the week's 1,000th row only moves up, and a kept one
+is never ahead of it. A count that reaches the cap while a kept row is in use
+fetches it again. A fetch that finishes late never replaces a kept row further
+up or one of a newer week, and a fetch that fails changes nothing: the answer,
+`BOARD_RANK_CAP + 1`, is already known.
 
 ## Data model
 
@@ -424,7 +476,14 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   per-address limits, the daily cap across midnight in Vietnam.
 - `server/test/leaderboard.test.ts`: the week boundary (a run a minute before
   Monday counts for last week), ordering and ties, own rank outside the top
-  50, the read limit, the daily clean-up and its cron.
+  50, the 60 s cache (another viewer's `me` never shown, dropped on a change
+  in the isolate, never across the Monday boundary, a read in flight kept to
+  its own rows and never cached past a change), the rank cap and the rows
+  its count reads however many tie, the week's 1,000th row (no count behind
+  it, the exact rank level with it or above, kept past the 60 s and a change,
+  fetched again once it has moved, never replaced by a late weaker fetch, an
+  answer when the fetch fails, 3 rows a capped view once known), the read
+  limit, the daily clean-up and its cron.
 - `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
   for two claims at once), coins from runs within their cap and apart from
   points, no send/buy/sell routes, the ledger append-only and the balance
