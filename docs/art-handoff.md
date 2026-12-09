@@ -250,7 +250,7 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   `prefers-reduced-motion`) stills the buddy's blink, card previews, slides,
   shake, rays and confetti; language (`ui.lang`, default from the browser).
 - **In a game** (`src/hud.rs`, `hud::Layout`): a 56 px bar (back, title, a
-  score pill with the best under it, restart, pause), or on a phone on its
+  score pill with the best under it, pause), or on a phone on its
   side (landscape under 480 px tall) the same controls in a column on each
   side, above the stick and the action button, so the field gets the full
   height (370 instead of 320 px at 844x390). The game's status
@@ -263,7 +263,10 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   field are flat s1 and s2 with 1 dp hairlines, the game's own colour is
   only the 1 dp line round the field, the pad is flat, and everything over
   the field is drawn after the glow pass (`post::end`), so no text blooms.
-  Pause opens a sheet (resume, lobby, sound, music). The results card,
+  Pause (the button, P, Back) opens a `kit::Sheet` titled Paused: resume,
+  sound and music switches, then play again and back to the lobby. Play
+  again is nowhere else (no restart button, no R key), so a stray tap in
+  play cannot start the run over. Link Tiles hides its tiles under the sheet. The results card,
   over a scrim on the whole window, shows the game's own end word
   (`ArcadeGame::end_word`), one line saying why the run ended
   (`ArcadeGame::end_reason`), the score counting up, the best or a new

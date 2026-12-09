@@ -4,7 +4,7 @@
 //! beside or under the field).
 //!
 //! Two arrangements:
-//! - **Bar**: a HUD bar across the top (back, title, score, restart, pause).
+//! - **Bar**: a HUD bar across the top (back, title, score, pause).
 //!   Upright phones and tablets put the field at the top of what is left and
 //!   the status panel under it; wide windows put the panel beside the field.
 //! - **Columns**: a phone on its side (short and wide). The HUD moves into a
@@ -129,7 +129,6 @@ pub struct Layout {
     /// Bottom of the HUD bar; the top of the safe area with columns.
     pub hud_h: f32,
     pub menu: Rect,
-    pub restart: Rect,
     pub pause: Rect,
     /// The score pill (score and best), at its widest.
     pub pill: Rect,
@@ -155,7 +154,6 @@ impl Layout {
             let right = Rect::new(w - inset.right - col_w, top, col_w, tall);
             let menu = Rect::new(left.x + 10.0, top + 8.0, b, b);
             let pause = Rect::new(right.right() - 10.0 - b, top + 8.0, b, b);
-            let restart = Rect::new(pause.x - 8.0 - b, top + 8.0, b, b);
             let pill = Rect::new(right.x + 10.0, menu.bottom() + 10.0, col_w - 20.0, 52.0);
             let area = Rect::new(left.right() + 6.0, top + 8.0, right.x - left.right() - 12.0, tall - 16.0);
             let pad = with_pad.then(|| Pad::place(w, h, false, area, inset).0);
@@ -163,7 +161,6 @@ impl Layout {
                 columns: Some((left, right)),
                 hud_h: top,
                 menu,
-                restart,
                 pause,
                 pill,
                 title: vec2(menu.right() + 8.0, 0.0),
@@ -177,10 +174,7 @@ impl Layout {
         let bar_y = inset.top + (HUD_BAR - b) / 2.0;
         let menu = Rect::new(inset.left + 8.0, bar_y, b, b);
         let pause = Rect::new(w - inset.right - 8.0 - b, bar_y, b, b);
-        let restart = Rect::new(pause.x - 8.0 - b, bar_y, b, b);
-        // The pill grows leftwards from the restart button; `draw_pill`
-        // sizes it to the score.
-        let pill = Rect::new(restart.x - 8.0, bar_y, 0.0, 44.0);
+        let pill = Rect::new(pause.x - 8.0, bar_y, 0.0, 44.0);
         let mut area = Rect::new(inset.left + GAP, hud_h + GAP, w - inset.left - inset.right - GAP * 2.0, h - hud_h - inset.bottom - GAP * 2.0);
         let pad = with_pad.then(|| {
             let (pad, rest) = Pad::place(w, h, portrait, area, inset);
@@ -191,7 +185,6 @@ impl Layout {
             columns: None,
             hud_h,
             menu,
-            restart,
             pause,
             pill,
             title: vec2(menu.right() + 10.0, inset.top),
@@ -221,7 +214,6 @@ impl Layout {
             columns: None,
             hud_h,
             menu,
-            restart: Rect::new(0.0, 0.0, 0.0, 0.0),
             pause,
             pill: Rect::new(pause.x - 10.0, inset.top + (bar - 28.0) / 2.0, 0.0, 28.0),
             title: vec2(menu.right() + 6.0, inset.top),
@@ -270,7 +262,7 @@ impl Layout {
         match self.columns {
             Some(_) => {
                 let pill = Rect::new(self.pill.x, self.pill.y, self.pill.w.max(1.0), self.pill.h);
-                [self.menu, self.restart, self.pause, pill].iter().chain(status.as_ref()).any(|r| r.contains(p))
+                [self.menu, self.pause, pill].iter().chain(status.as_ref()).any(|r| r.contains(p))
             }
             None => p.y < self.hud_h,
         }
@@ -442,6 +434,7 @@ pub enum Asked {
     Nothing,
     Close,
     Leave,
+    Restart,
 }
 
 /// A card table's app bar (`Layout::bar`): back, the game's `name` with
@@ -475,44 +468,79 @@ pub fn app_bar(taps: &Taps, lay: &Layout, name: &str, line: &str, chip: Option<i
     (taps.tapped(lay.menu), taps.tapped(lay.pause))
 }
 
-/// A card table's ⋯ sheet: back to the table, sound, music, leave; over a
-/// `live` (online) table, a line saying it does not stop.
-pub fn table_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, live: bool, scale: f32) -> Asked {
+/// The pause sheet: back to the game, sound, music, and leave; an arcade
+/// game's is titled and ends in two buttons, play again and back to the
+/// lobby. A card table's ⋯ sheet says over a `live` (online) table that it
+/// does not stop.
+#[allow(clippy::too_many_arguments)]
+pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade: bool, live: bool, scale: f32) -> Asked {
     let p = crate::cards_art::pal();
-    let s = kit::Sheet::new(w, h, inset.bottom, if live { 40.0 } else { 16.0 }, 4);
+    let head = if arcade { 36.0 } else if live { 40.0 } else { 16.0 };
+    let s = if arcade { arcade_sheet(w, h, inset.bottom, head) } else { kit::Sheet::new(w, h, inset.bottom, head, 4) };
     s.draw(w, h, rise);
-    if live {
-        let top = s.panel;
+    let top = s.panel;
+    if arcade {
+        kit::label(tr(S::Paused), top.x + 20.0, top.y + 29.0, ty::TITLE, top.w - 40.0, kit::FLOOR, p.text_hi, 0.0);
+    } else if live {
         kit::label(tr(S::SheetLive), top.x + 20.0, top.y + 30.0, ty::META, top.w - 40.0, ty::CAPTION, p.amber, 0.0);
     }
     let setting = sound::setting();
     let (silent, music) = (setting == Setting::Silent, setting == Setting::All);
     let rows = [
-        ("resume", Icon::Table, S::SheetBack),
+        ("resume", if arcade { Icon::Games } else { Icon::Table }, if arcade { S::Resume } else { S::SheetBack }),
         ("sound", if silent { Icon::SpeakerOff } else { Icon::Speaker }, S::SheetSound),
         ("music", Icon::Music, S::SheetMusic),
         ("lobby", Icon::Back, S::SheetLeave),
     ];
+    let mut asked = Asked::Nothing;
     for (i, (target, icon, label)) in rows.into_iter().enumerate() {
         let r = s.row(i);
+        if arcade && target == "lobby" {
+            let (bh, half) = (r.h.min(52.0), (r.w - 52.0) / 2.0);
+            let again = Rect::new(r.x + 20.0, r.center().y - bh / 2.0, half, bh);
+            let lobby = Rect::new(again.right() + 12.0, again.y, half, bh);
+            crate::harness::target("restart", again, scale);
+            crate::harness::target("lobby", lobby, scale);
+            kit::button(again, tr(S::PlayAgain), kit::Kind::Secondary, true, taps.held(again) as u8 as f32, 1.0);
+            kit::button(lobby, tr(S::Lobby), kit::Kind::Secondary, true, taps.held(lobby) as u8 as f32, 1.0);
+            if taps.tapped(again) {
+                asked = Asked::Restart;
+            } else if taps.tapped(lobby) {
+                asked = Asked::Leave;
+            }
+            continue;
+        }
         crate::harness::target(target, r, scale);
-        kit::row(r, icon, tr(label), if i == 3 { p.neg } else { p.text_hi }, taps.held(r));
+        kit::row(r, icon, tr(label), if target == "lobby" { p.neg } else { p.text_hi }, taps.held(r));
+        let tapped = taps.tapped(r);
+        match target {
+            "sound" => {
+                kit::switch(r, !silent);
+                if tapped {
+                    crate::lobby::set_audio(if silent { Setting::All } else { Setting::Silent });
+                }
+            }
+            "music" => {
+                kit::switch(r, music);
+                if tapped {
+                    crate::lobby::set_audio(if music { Setting::EffectsOnly } else { Setting::All });
+                }
+            }
+            "resume" if tapped => asked = Asked::Close,
+            "lobby" if tapped => asked = Asked::Leave,
+            _ => {}
+        }
     }
-    kit::switch(s.row(1), !silent);
-    kit::switch(s.row(2), music);
-    if taps.tapped(s.row(1)) {
-        crate::lobby::set_audio(if silent { Setting::All } else { Setting::Silent });
-    }
-    if taps.tapped(s.row(2)) {
-        crate::lobby::set_audio(if music { Setting::EffectsOnly } else { Setting::All });
-    }
-    if taps.tapped(s.row(0)) || s.outside(taps) {
+    if asked == Asked::Nothing && s.outside(taps) {
         Asked::Close
-    } else if taps.tapped(s.row(3)) {
-        Asked::Leave
     } else {
-        Asked::Nothing
+        asked
     }
+}
+
+fn arcade_sheet(w: f32, h: f32, bottom: f32, head: f32) -> kit::Sheet {
+    let room = kit::Sheet::new(w, h, bottom, head, 4).panel.y;
+    kit::Sheet::new(w, h, bottom + clampf(room, 0.0, 10.0), head, 4)
 }
 
 /// Asks before a hand in play is left: stay, or leave.
@@ -627,13 +655,27 @@ mod tests {
     }
 
     #[test]
+    fn the_pause_sheet_keeps_a_gap_under_its_buttons_and_never_climbs_higher() {
+        for (w, h) in SHAPES.into_iter().chain([(740.0, 200.0)]) {
+            for inset in insets(w, h) {
+                let plain = kit::Sheet::new(w, h, inset.bottom, 36.0, 4);
+                let s = arcade_sheet(w, h, inset.bottom, 36.0);
+                assert!(s.panel.y >= plain.panel.y.min(0.0) - 0.01, "{w}x{h}: {:?} climbs over {:?}", s.panel, plain.panel);
+                let row = s.row(3);
+                let gap = h - inset.bottom - (row.center().y + row.h.min(52.0) / 2.0);
+                assert!(plain.panel.y < 10.0 || gap >= 18.0 - 0.01, "{w}x{h}: {gap} dp under the buttons");
+            }
+        }
+    }
+
+    #[test]
     fn hud_buttons_are_targets_inside_the_safe_area_and_clear_of_each_other() {
         for (w, h) in SHAPES {
             for inset in insets(w, h) {
                 for with_pad in [false, true] {
                     let lay = Layout::new(w, h, inset, with_pad);
                     let field = lay.field_with(vec2(600.0, 600.0), true);
-                    let buttons = [lay.menu, lay.restart, lay.pause];
+                    let buttons = [lay.menu, lay.pause];
                     for (i, b) in buttons.iter().enumerate() {
                         assert!(b.w >= ui::MIN_TARGET && b.h >= ui::MIN_TARGET);
                         assert!(b.x >= inset.left - 0.01 && b.right() <= w - inset.right + 0.01 && b.y >= inset.top - 0.01, "{w}x{h}: button {i} {b:?}");

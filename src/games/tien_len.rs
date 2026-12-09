@@ -1757,7 +1757,7 @@ impl ArcadeGame for TienLen {
     }
 
     fn controls_hint(&self) -> [&'static str; 2] {
-        ["CLICK cards, then PLAY", "ARROWS+UP pick, DOWN pass"]
+        ["Click cards, then Play", "Arrows+Up pick, Down pass"]
     }
 
 

@@ -1684,7 +1684,7 @@ impl ArcadeGame for Poker {
     }
     fn controls_hint(&self) -> [&'static str; 2] {
         [
-            "CLICK an action to play Hold'em",
+            "Click an action to play Hold'em",
             "Your two cards + five shared",
         ]
     }

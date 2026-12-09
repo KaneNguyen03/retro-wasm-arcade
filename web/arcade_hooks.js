@@ -27,11 +27,13 @@
 //            button) and a game id per grid card in view; on Profile
 //            "nickname"; with the settings sheet open "sound", "music",
 //            "glow", "motion", "lang_en", "lang_vi", "settings_close". In a
-//            game "field", "menu", "restart", "pause" (not while the results
-//            card is up), "status" (the status panel, when it has room; at a
-//            card table the game's own status line, inside the field), plus
-//            "stick" and "action" when the touch pad is shown; paused
-//            "resume", "lobby", "sound", "music"; on the results card
+//            game "field", "menu" (not while a sheet or the results card is
+//            up), "pause" (not once the run is over), "status" (the status
+//            panel, when it has room; at a card table the game's own status
+//            line, inside the field), plus "stick" and "action" when the
+//            touch pad is shown; paused "resume", "sound", "music", "lobby"
+//            and in an arcade game "restart" (play again); asking before a
+//            hand is left "stay" and "lobby"; on the results card
 //            "again", "lobby" and "reason" (the line saying why it ended);
 //            on a card game's entry "room0" to "room2" (Tiến lên) or
 //            "practice" (Poker), and while a server is set also "quick"

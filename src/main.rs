@@ -37,9 +37,9 @@ use i18n::{tr, S};
 use lobby::Lobby;
 use macroquad::prelude::*;
 use points::{Earned, Ledger, Run, RunId};
-use sound::{Setting, Sfx};
+use sound::Sfx;
 use theme::{ty, CHROME};
-use ui::{ink, Icon, Insets, Look, Taps};
+use ui::{ink, Icon, Insets, Taps};
 
 /// Seconds the transition takes to cover the old screen, and to uncover the
 /// new one.
@@ -99,7 +99,6 @@ struct Outcome {
     /// The run as submitted to the ledger, for the points it earned.
     run: RunId,
     age: f32,
-    fresh_press: bool,
 }
 
 struct Session {
@@ -111,6 +110,7 @@ struct Session {
     outcome: Option<Outcome>,
     /// Whether the touch action button was held last frame (for edge detection).
     action_held: bool,
+    fresh_press: bool,
 }
 
 enum Screen {
@@ -194,6 +194,7 @@ impl Hub {
             pause_age: 0.0,
             outcome: None,
             action_held: false,
+            fresh_press: false,
         });
     }
 
@@ -396,13 +397,12 @@ impl Hub {
         let shown = session.outcome.as_ref().map_or(0.0, |o| panel_shown(o.status, o.age));
         let sheet_up = session.paused || shown > 0.0;
         let pad = lay.pad.as_ref().filter(|_| !over);
-        let (menu_rect, restart_rect, pause_rect) = (lay.menu, lay.restart, lay.pause);
+        let (menu_rect, pause_rect) = (lay.menu, lay.pause);
         harness::target("field", field, ui.scale);
-        harness::target("menu", menu_rect, ui.scale);
+        if !sheet_up {
+            harness::target("menu", menu_rect, ui.scale);
+        }
         if !over {
-            if !table {
-                harness::target("restart", restart_rect, ui.scale);
-            }
             harness::target("pause", pause_rect, ui.scale);
         }
         if let Some((panel, _)) = status {
@@ -491,12 +491,12 @@ impl Hub {
                     won: status == Status::Won,
                     new_best,
                 });
+                session.fresh_press = false;
                 session.outcome = Some(Outcome {
                     status,
                     new_best,
                     run,
                     age: 0.0,
-                    fresh_press: false,
                 });
             }
         }
@@ -530,9 +530,7 @@ impl Hub {
         }
 
         let mut hud_taps = taps;
-        let card = (shown > 0.0).then(|| ResultCard::rect(w, h, self.touch_seen));
-        let on_card = card.is_some_and(|r| r.contains(taps.pos) || taps.start.is_some_and(|s| r.contains(s)));
-        hud_taps.enabled = taps.enabled && !busy && !(table && session.paused) && !on_card;
+        hud_taps.enabled = taps.enabled && !busy && !sheet_up;
         let mut ask_leave = false;
         let toggle_pause;
         let score = game.score();
@@ -548,8 +546,6 @@ impl Hub {
             ask_leave = back;
             toggle_pause = more;
         } else {
-            // HUD: back, title (and the status line when the panel has no
-            // room), score, restart, pause; across the top, or in side columns.
             let p = CHROME;
             match lay.columns {
                 Some((left, right)) => {
@@ -567,9 +563,7 @@ impl Hub {
             kit::icon_button(menu_rect, Icon::Back, hud_taps.held(menu_rect));
             leave |= hud_taps.tapped(menu_rect);
             if !over {
-                kit::icon_button(restart_rect, Icon::Restart, hud_taps.held(restart_rect));
                 kit::icon_button(pause_rect, Icon::Pause, hud_taps.held(pause_rect));
-                restart |= hud_taps.tapped(restart_rect);
             }
             toggle_pause = hud_taps.tapped(pause_rect);
             // Score pill: the score, and the best under it.
@@ -621,37 +615,27 @@ impl Hub {
         let mut close = false;
         let listening = panel_listens(session.paused, shown) && !busy;
         let confirm = listening && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter));
-        if session.paused && table {
+        if taps.pressed {
+            session.fresh_press = sheet_up && listening;
+        }
+        if session.paused {
             let mut sheet_taps = taps;
-            sheet_taps.enabled = taps.enabled && !busy;
+            sheet_taps.enabled = taps.enabled && !busy && session.fresh_press;
             let rise = ui::opening(session.pause_age, theme::motion::SHEET_IN);
             let asked = if session.leave_sheet {
                 hud::leave_sheet(&sheet_taps, w, h, inset, rise, ui.scale)
             } else {
-                hud::table_sheet(&sheet_taps, w, h, inset, rise, game.live_while_paused(), ui.scale)
+                hud::pause_sheet(&sheet_taps, w, h, inset, rise, !table, game.live_while_paused(), ui.scale)
             };
             close = asked == hud::Asked::Close || (asked == hud::Asked::Nothing && confirm);
             ask_leave |= asked == hud::Asked::Leave;
-        } else if session.paused {
-            // The veil leaves the HUD readable: under the bar, or between
-            // the side columns.
-            let shade_rect = match lay.columns {
-                Some((l, r)) => Rect::new(l.right(), 0.0, r.x - l.right(), h),
-                None => Rect::new(0.0, hud_h, w, h - hud_h),
-            };
-            let rise = ui::opening(session.pause_age, 0.2);
-            ui::veil(shade_rect, 0.66 * rise, pal::INK);
-            let mut sheet_taps = taps;
-            sheet_taps.enabled = taps.enabled && listening;
-            let (resume, lobby) = pause_sheet(&sheet_taps, w, h, hud_h, accent, rise, reduced, self.clock, ui.scale);
-            close = resume || confirm;
-            leave |= lobby;
-        } else if let (Some(outcome), true) = (&mut session.outcome, sheet_up) {
-            if taps.pressed {
-                outcome.fresh_press = listening;
+            if asked == hud::Asked::Restart {
+                sound::play(Sfx::Select);
+                restart = true;
             }
+        } else if let (Some(outcome), true) = (&session.outcome, sheet_up) {
             let mut card_taps = taps;
-            card_taps.enabled = taps.enabled && listening && outcome.fresh_press;
+            card_taps.enabled = taps.enabled && listening && session.fresh_press;
             self.reason.clear();
             game.end_reason(&mut self.reason);
             let card = ResultCard {
@@ -679,7 +663,6 @@ impl Hub {
             ask_leave |= pressed(KeyCode::Escape);
         } else {
             leave |= pressed(KeyCode::Escape);
-            restart |= pressed(KeyCode::R);
         }
         // Back (the browser's button, Android's gesture) pauses a run first,
         // and leaves from the pause sheet or the results card.
@@ -691,6 +674,8 @@ impl Hub {
             session.paused = !session.paused;
             session.leave_sheet = false;
             session.pause_age = 0.0;
+            session.fresh_press = false;
+            self.taps.start = None;
             sound::play(if session.paused { Sfx::Back } else { Sfx::Select });
         }
         if ask_leave && game.leave_asks() && !session.leave_sheet {
@@ -730,54 +715,6 @@ fn draw_transition(w: f32, h: f32, k: f32, color: Color, reduced: bool) {
     }
 }
 
-/// A centred card that drops in over the field.
-fn sheet_rect(w: f32, h: f32, hud_h: f32, card_w: f32, card_h: f32) -> Rect {
-    let card_w = card_w.min(w - 24.0);
-    let card_h = card_h.min(h - hud_h - 16.0);
-    Rect::new((w - card_w) / 2.0, hud_h + ((h - hud_h - card_h) / 2.0).max(8.0), card_w, card_h)
-}
-
-fn sheet_frame(r: Rect, tone: Color) {
-    art::rrect(Rect::new(r.x + 2.0, r.y + 8.0, r.w, r.h), 22.0, alpha(pal::INK, 0.7));
-    art::rrect(r, 22.0, alpha(tone, 0.85));
-    art::rrect_v(Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0), 20.0, mix(ink::CARD, tone, 0.14), ink::CARD_LOW);
-}
-
-/// The pause sheet: resume, back to the lobby, sound and music. Returns
-/// (resume, lobby).
-#[allow(clippy::too_many_arguments)]
-fn pause_sheet(taps: &Taps, w: f32, h: f32, hud_h: f32, accent: Color, rise: f32, reduced: bool, clock: f32, scale: f32) -> (bool, bool) {
-    let r = sheet_rect(w, h, hud_h, 340.0, 196.0);
-    let r = Rect::new(r.x, r.y + if reduced { 0.0 } else { (1.0 - rise) * 30.0 }, r.w, r.h);
-    sheet_frame(r, accent);
-    let cx = r.center().x;
-    text_pop(tr(S::Paused), cx, r.y + 46.0, ui::size::HERO, pal::WHITE);
-    let resume = Rect::new(r.x + 20.0, r.y + 66.0, r.w - 40.0, 52.0);
-    harness::target("resume", resume, scale);
-    let resumed = ui::button(taps, resume, tr(S::Resume), accent, Look::Primary);
-    let row_y = resume.bottom() + 12.0;
-    let sound_r = Rect::new(r.right() - 20.0 - 48.0 * 2.0 - 8.0, row_y, 48.0, 48.0);
-    let music_r = Rect::new(r.right() - 20.0 - 48.0, row_y, 48.0, 48.0);
-    let lobby = Rect::new(r.x + 20.0, row_y, sound_r.x - 10.0 - r.x - 20.0, 48.0);
-    harness::target("lobby", lobby, scale);
-    let left = ui::button(taps, lobby, tr(S::Lobby), pal::WHITE, Look::Ghost);
-    let setting = sound::setting();
-    harness::target("sound", sound_r, scale);
-    let speaker = if setting == Setting::Silent { Icon::SpeakerOff } else { Icon::Speaker };
-    if ui::icon_button(taps, sound_r, speaker, pal::CYAN, clock) {
-        lobby::set_audio(if setting == Setting::Silent { Setting::All } else { Setting::Silent });
-    }
-    harness::target("music", music_r, scale);
-    let music_on = setting == Setting::All;
-    if ui::icon_button(taps, music_r, Icon::Music, if music_on { pal::CYAN } else { pal::DIM }, clock) {
-        lobby::set_audio(if music_on { Setting::EffectsOnly } else { Setting::All });
-    }
-    if !music_on {
-        art::seg(music_r.center() + vec2(-12.0, 12.0), music_r.center() + vec2(12.0, -12.0), 2.5, pal::DIM);
-    }
-    (resumed, left)
-}
-
 struct ResultCard<'a> {
     word: S,
     /// Why the run ended (`ArcadeGame::end_reason`), translated.
@@ -794,24 +731,28 @@ struct ResultCard<'a> {
 }
 
 impl ResultCard<'_> {
-    fn rect(w: f32, h: f32, touch: bool) -> Rect {
+    fn hint(touch: bool, h: f32) -> bool {
+        !touch && h >= 294.0
+    }
+
+    fn rect(w: f32, h: f32, hint: bool) -> Rect {
         let cw = w.min(392.0) - 32.0;
-        let ch = (h - 16.0).min(if touch { 254.0 } else { 278.0 });
+        let ch = (h - 16.0).min(if hint { 278.0 } else { 254.0 });
         Rect::new((w - cw) / 2.0, (h - ch) / 2.0, cw, ch)
     }
 
-    fn buttons(r: Rect, touch: bool) -> (Rect, Rect) {
+    fn buttons(r: Rect, hint: bool) -> (Rect, Rect) {
         let half = (r.w - 52.0) / 2.0;
-        let again = Rect::new(r.x + 20.0, r.bottom() - if touch { 72.0 } else { 96.0 }, half, 52.0);
+        let again = Rect::new(r.x + 20.0, r.bottom() - if hint { 96.0 } else { 72.0 }, half, 52.0);
         (again, Rect::new(again.right() + 12.0, again.y, half, 52.0))
     }
 
-    /// Draws it; returns (play again, lobby).
     fn draw(&self, taps: &Taps, w: f32, h: f32, scale: f32, reduced: bool) -> (bool, bool) {
         let p = CHROME;
         let rise = if reduced { 1.0 } else { ui::opening(self.shown, theme::motion::SHEET_IN) };
         art::rect(0.0, 0.0, w, h, Color { a: RESULTS_SCRIM * rise, ..p.scrim });
-        let mut r = Self::rect(w, h, self.touch);
+        let hint = Self::hint(self.touch, h);
+        let mut r = Self::rect(w, h, hint);
         r.y += (1.0 - rise) * 16.0;
         kit::surface(r, 18.0, p.s1, p.line);
         let (cx, room) = (r.center().x, r.w - 40.0);
@@ -845,12 +786,12 @@ impl ResultCard<'_> {
                 kit::label(tr(if failed { S::NotSaved } else { S::Saving }), cx, y, ty::META, room, ty::META, if failed { p.amber } else { p.text_mid }, 0.5);
             }
         }
-        let (again, lobby) = Self::buttons(r, self.touch);
+        let (again, lobby) = Self::buttons(r, hint);
         harness::target("again", again, scale);
         harness::target("lobby", lobby, scale);
         kit::button(again, tr(S::PlayAgain), kit::Kind::Primary, true, taps.held(again) as u8 as f32, 1.0);
         kit::button(lobby, tr(S::Lobby), kit::Kind::Secondary, true, taps.held(lobby) as u8 as f32, 1.0);
-        if !self.touch {
+        if hint {
             kit::label(tr(S::KeysAgain), cx, r.bottom() - 16.0, ty::META, room, ty::META, p.text_low, 0.5);
         }
         (taps.tapped(again), taps.tapped(lobby))
@@ -885,29 +826,21 @@ mod tests {
     const SHAPES: [(f32, f32); 6] = [(390.0, 844.0), (844.0, 390.0), (768.0, 1024.0), (1100.0, 700.0), (667.0, 375.0), (320.0, 568.0)];
 
     #[test]
-    fn the_pause_sheet_fits_between_the_hud_and_the_bottom() {
-        for (w, h) in SHAPES {
-            let hud_h = Layout::new(w, h, Insets::default(), true).hud_h;
-            let r = sheet_rect(w, h, hud_h, 340.0, 196.0);
-            assert!(r.x >= 0.0 && r.right() <= w && r.y >= hud_h && r.bottom() <= h, "{w}x{h}: {r:?}");
-            assert!((r.h - 196.0).abs() < 0.01, "{w}x{h}: the sheet is squeezed to {}", r.h);
-        }
-    }
-
-    #[test]
     fn the_results_card_and_its_buttons_fit_every_window() {
-        for (w, h) in SHAPES.into_iter().chain([(740.0, 200.0)]) {
+        for (w, h) in SHAPES.into_iter().chain([(740.0, 260.0), (740.0, 200.0)]) {
             for touch in [false, true] {
-                let r = ResultCard::rect(w, h, touch);
+                let hint = ResultCard::hint(touch, h);
+                let r = ResultCard::rect(w, h, hint);
                 assert!(r.x >= 0.0 && r.right() <= w && r.y >= 0.0 && r.bottom() <= h, "{w}x{h}: {r:?}");
-                let full = if touch { 254.0 } else { 278.0 };
+                let full = if hint { 278.0 } else { 254.0 };
                 assert!(h < full + 16.0 || (r.h - full).abs() < 0.01, "{w}x{h}: the card is squeezed to {}", r.h);
-                let (again, lobby) = ResultCard::buttons(r, touch);
+                let (again, lobby) = ResultCard::buttons(r, hint);
                 for b in [again, lobby] {
                     assert!(b.w >= ui::MIN_TARGET && b.h >= ui::MIN_TARGET, "{w}x{h}: {b:?}");
                     assert!(b.x >= r.x + 16.0 && b.right() <= r.right() - 16.0 && b.y >= r.y + 16.0 && b.bottom() <= r.bottom() - 16.0, "{w}x{h}: {b:?} off {r:?}");
                 }
                 assert!(!again.overlaps(&lobby), "{w}x{h}");
+                assert!(h < 260.0 || r.y + 166.0 <= again.y, "{w}x{h}: the points line runs into {again:?}");
             }
         }
     }

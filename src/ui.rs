@@ -20,7 +20,6 @@ pub mod size {
     /// The smallest text a player needs: hints, stat names, nav labels.
     pub const LABEL: f32 = 13.0;
     pub const HEAD: f32 = 24.0;
-    pub const HERO: f32 = 30.0;
 }
 
 /// Smallest size `fit` shrinks text to; below it, `ellipsize` cuts it.
@@ -243,44 +242,19 @@ pub fn card(r: Rect, radius: f32, accent: Color, lit: f32) {
     art::rect(body.x + radius, body.y + 1.0, body.w - radius * 2.0, 1.0, alpha(pal::WHITE, 0.1));
 }
 
-/// Button looks.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Look {
-    /// Filled with the accent: the main action.
-    Primary,
-    /// Outlined: other actions.
-    Ghost,
-}
-
-/// A rounded button that sinks when pressed and lights on hover. Returns
-/// true on the frame it fires.
-pub fn button(taps: &Taps, r: Rect, label: &str, accent: Color, look: Look) -> bool {
+/// An outlined button that sinks when pressed and lights on hover.
+/// Returns true on the frame it fires.
+pub fn button(taps: &Taps, r: Rect, label: &str, accent: Color) -> bool {
     let held = taps.held(r);
     let hot = taps.over(r) || held;
     let sink = if held { 2.0 } else { 0.0 };
     let radius = (r.h * 0.5).min(14.0);
     let cap = Rect::new(r.x, r.y + sink, r.w, r.h - 2.0);
     art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h - 2.0), radius, alpha(pal::INK, 0.6));
-    let ink_color = match look {
-        Look::Primary => {
-            let (top, bottom) = if held {
-                (shade(accent, 0.8), shade(accent, 0.55))
-            } else if hot {
-                (tint(accent, 0.35), accent)
-            } else {
-                (tint(accent, 0.15), shade(accent, 0.8))
-            };
-            art::rrect_v(cap, radius, top, bottom);
-            art::rect(cap.x + radius, cap.y + 2.0, cap.w - radius * 2.0, 1.5, alpha(pal::WHITE, 0.35));
-            pal::INK
-        }
-        Look::Ghost => {
-            art::rrect(cap, radius, alpha(accent, if hot { 0.9 } else { 0.55 }));
-            let inner = Rect::new(cap.x + 2.0, cap.y + 2.0, cap.w - 4.0, cap.h - 4.0);
-            art::rrect_v(inner, radius - 2.0, mix(ink::CARD, accent, if held { 0.35 } else { 0.12 }), ink::CARD_LOW);
-            tint(accent, 0.45)
-        }
-    };
+    art::rrect(cap, radius, alpha(accent, if hot { 0.9 } else { 0.55 }));
+    let inner = Rect::new(cap.x + 2.0, cap.y + 2.0, cap.w - 4.0, cap.h - 4.0);
+    art::rrect_v(inner, radius - 2.0, mix(ink::CARD, accent, if held { 0.35 } else { 0.12 }), ink::CARD_LOW);
+    let ink_color = tint(accent, 0.45);
     let (label, size) = fitted(label, (r.h * 0.42).min(22.0), r.w - 20.0);
     text_center(&label, cap.x + cap.w / 2.0, cap.y + cap.h / 2.0 + size * 0.34, size, ink_color);
     taps.tapped(r)
@@ -478,7 +452,6 @@ pub enum Icon {
     Gear,
     Back,
     Pause,
-    Restart,
     Speaker,
     SpeakerOff,
     Music,
@@ -540,11 +513,6 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color, clock: f32) {
         Icon::Pause => {
             f.rrect(-0.55, -0.7, 0.36, 1.4, 0.1, color);
             f.rrect(0.19, -0.7, 0.36, 1.4, 0.1, color);
-        }
-        Icon::Restart => {
-            f.arc(0.0, 0.0, 0.62, lw * 1.2, -TAU * 0.12, TAU * 0.72, color);
-            let tip = f.sub(0.0, 0.0, -TAU * 0.12, 1.0, 1.0);
-            tip.tri((0.62, -0.42), (0.98, 0.05), (0.26, 0.05), color);
         }
         Icon::Speaker | Icon::SpeakerOff => {
             f.rect(-0.85, -0.25, 0.35, 0.5, color);

@@ -1188,6 +1188,10 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     nothing yet closes the hand for good (`refundHand`), and the late hold
     is refused.
   - A settlement applied late still pays once (`settles` is at most 1).
+  - A settlement sent again for a hand D1 has already settled answers
+    `already` from the ledger, even if the payout wasm throws on the retry:
+    when it throws, the escrow first asks D1 whether the hand still holds
+    stakes, so a finished hand never stays `settling`.
 
   A lobby report that gives up is only logged, as before; the table tries
   a change of seats again at its next event or alarm, and a refresh after
@@ -1292,7 +1296,8 @@ between people who talk; the caps above bound what collusion can move.
   ties, pair cuts, fractional win rooms and seats out of range all reached.
 - `server/test/escrow.test.ts`: a failing statement rolls back the whole
   settlement; a wasm trap in the payouts (`paytrap.wasm`) writes nothing
-  and the hand settles once afterwards; settle once; the pair cap stops a puppet feeding a main
+  and the hand settles once afterwards; a hand already settled answers
+  `already` when a retry's payouts trap; settle once; the pair cap stops a puppet feeding a main
   account at 200 a day and flags it; the daily win cap holds against six
   puppets; who may stake.
 - `server/test/tables.test.ts` (Miniflare, the Durable Objects for real):
