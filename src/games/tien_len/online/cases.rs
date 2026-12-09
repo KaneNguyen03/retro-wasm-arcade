@@ -729,7 +729,7 @@ fn tl_f_m11_coins_are_shown_with_each_player_s_name_in_finish_order() {
     let r = format!("seats.1.kind=human\nstake.on=true\nresult.n=1\n{}{}result.coins.0=20\nresult.coins.2=-10\n", lines("result.units", &[2, 1, -1, -2]), finish(&[0, 1, 2, 3]));
     push(&mut g, &conn, state(1, "results", None, &r), 1);
     let foot = footer(&g);
-    let (lan, minh) = (foot.find("Lan +20"), foot.find("Minh -10"));
+    let (lan, minh) = (foot.find("Lan +20"), foot.find("Minh −10"));
     assert!(lan.is_some() && minh.is_some() && lan < minh, "{foot}");
     assert!(!foot.contains("VOLT") && !foot.contains(&you()), "{foot}");
 }

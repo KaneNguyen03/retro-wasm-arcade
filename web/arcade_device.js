@@ -1,7 +1,12 @@
 // miniquad plugin: what the lobby needs to know about the browser and the
 // player, beyond integer storage. Rust side: src/device.rs.
 //
-//   arcade_device_lang()            1 when the browser prefers Vietnamese
+//   arcade_device_lang()            1 when any browser language is Vietnamese,
+//                                   the time zone is Vietnam's, or the page
+//                                   came from a ?room= link
+//   arcade_device_page_lang(vi)     <html lang> to "vi" (1) or "en" (0)
+//   arcade_device_load_failed()     shows #arcade-load-error (web/index.html)
+//                                   in the page's language
 //   arcade_device_reduced_motion()  1 when the system asks for less motion
 //   arcade_device_utc_offset()      minutes the local clock is ahead of UTC
 //   arcade_device_coarse_pointer()  1 when the main pointer is a finger
@@ -127,7 +132,24 @@
   function register_plugin(importObject) {
     importObject.env.arcade_device_lang = function () {
       var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""]);
-      return /^vi\b/i.test(String(langs[0] || "")) ? 1 : 0;
+      var zone = "";
+      try {
+        zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      } catch (e) {
+        zone = "";
+      }
+      var vi = Array.prototype.some.call(langs, function (l) { return /^vi\b/i.test(String(l || "")); });
+      return vi || zone === "Asia/Ho_Chi_Minh" || zone === "Asia/Saigon" || /[?&]room=[^&]/.test(window.location.search) ? 1 : 0;
+    };
+    importObject.env.arcade_device_page_lang = function (vi) {
+      document.documentElement.lang = vi ? "vi" : "en";
+    };
+    importObject.env.arcade_device_load_failed = function () {
+      var box = document.getElementById("arcade-load-error");
+      var vi = document.documentElement.lang === "vi";
+      box.querySelector("p").textContent = vi ? "Không tải được trò chơi. Kiểm tra mạng rồi thử lại." : "The game did not load. Check your connection and try again.";
+      box.querySelector("button").textContent = vi ? "Thử lại" : "Try again";
+      box.hidden = false;
     };
     importObject.env.arcade_device_reduced_motion = function () {
       try {
@@ -235,5 +257,5 @@
 
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_device_crate_version` (src/device.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 2 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 3 });
 })();

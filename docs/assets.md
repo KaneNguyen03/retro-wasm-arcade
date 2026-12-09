@@ -1,12 +1,14 @@
 # Assets: what may be a file, and where
 
 The arcade is drawn in code. Since 2026-11-27 the owner allows two kinds of
-asset file, and only these:
+asset file, and only these (plus the card screens' strings, which are our
+own text, not art):
 
 | Kind | Folder | Licence | Now |
 | --- | --- | --- | --- |
 | Fonts (`.ttf`, `.otf`, `.woff`, `.woff2`) | `assets/fonts/` | Self-made, or an open licence that allows redistribution (SIL OFL 1.1 for fonts). The licence text sits in the same folder as `OFL*`, `LICENSE*` or `COPYING*`. | `BeVietnamPro-SemiBold.ttf`, SIL OFL 1.1, `assets/fonts/OFL-BeVietnamPro.txt` |
 | Sounds (`.wav`, `.ogg`, `.mp3`, ...) | `assets/sounds/` | Self-made, or CC0 (or another licence that allows redistribution), with its text in the folder as `CC0*` or `LICENSE*`. | none: every sound is synthesised in `src/sound.rs` |
+| Strings (`.json`) | `assets/i18n/` | Ours, under the repository's licence. | `cards.en.json`, `cards.vi.json`: the card screens' strings, fetched at start with the font (`src/i18n.rs`) |
 
 Everything else stays code: no images, no video, no sprites, no icons, no
 `data:` URIs in `src/` or `web/`. Pictures for the documentation live under
@@ -15,7 +17,7 @@ Everything else stays code: no images, no video, no sprites, no icons, no
 `scripts/guardrails.sh` (the lint step of `scripts/check.sh`) enforces this:
 it fails on an image or video file outside `docs/`, a font or sound outside
 its folder, a folder without a licence file, any other kind of file in those
-folders, anything else under `assets/`, and an `include_bytes!` or
+folders, anything else under `assets/` but JSON in `assets/i18n/`, and an `include_bytes!` or
 `include_str!` in Rust that is not a plain path into `assets/fonts/` or
 `assets/sounds/`. It reads file names NUL-separated and unquoted, so a name
 with non-ASCII characters or a newline is checked like any other.

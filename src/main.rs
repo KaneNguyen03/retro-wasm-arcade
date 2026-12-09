@@ -858,12 +858,18 @@ async fn main() {
     // Test hooks: `?seed=` fixes the random sequence, `?game=` skips the menu.
     let seed = harness::param("seed").map_or(macroquad::miniquad::date::now() as u64, u64::from);
     macroquad::rand::srand(seed);
+    i18n::init();
     load_font().await;
+    if !(i18n::load_cards().await || i18n::load_cards().await) {
+        device::load_failed();
+        loop {
+            next_frame().await;
+        }
+    }
     // `?glow=0` or `?glow=1` pins glow off or on for tests; otherwise it
     // follows the player's setting and the frame rate.
     post::init(harness::param("glow").map(|g| g != 0));
     sound::init();
-    i18n::init();
     for s in i18n::all_strings().chain(["…", "Tiến lên", "0123456789"]) {
         preload_letters(s);
     }

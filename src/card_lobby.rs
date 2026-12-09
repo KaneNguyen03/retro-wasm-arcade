@@ -586,7 +586,7 @@ mod tests {
         crate::i18n::set_lang(crate::i18n::Lang::Vi);
         assert_eq!(who(&mixed), "3 máy · Dễ, Vừa, Dễ");
         assert_eq!(who(&same), "5 máy · Vừa");
-        assert_eq!(i18n::filled(S::LbReward, &[mixed.mult]), "Điểm thưởng x3");
+        assert_eq!(i18n::filled(S::LbReward, &[mixed.mult]), "Điểm thưởng ×3");
         crate::i18n::set_lang(crate::i18n::Lang::En);
         assert_eq!(who(&mixed), "3 bots · Easy, Normal, Easy");
     }

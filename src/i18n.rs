@@ -1,14 +1,22 @@
-//! Every string the hub shows, in English and Vietnamese, in one table.
+//! Every string the arcade shows, in English and Vietnamese.
 //!
 //! `tr(S::Play)` gives the string in the current language. The language
 //! starts from the player's choice in settings (`ui.lang` in localStorage:
-//! 1 English, 2 Vietnamese), or else from the browser's language.
+//! 1 English, 2 Vietnamese), or else from the browser (`device`); the page's
+//! `lang` follows it.
+//!
+//! The hub's and the arcade games' strings are compiled into the table
+//! below. The card screens' strings (the `@cards` keys) are fetched at start
+//! with the font, from `assets/i18n/cards.en.json` and `cards.vi.json`: one
+//! flat object each, `"Key": "text"` per line in the order of the keys, with
+//! no escape but `\n`, which starts a shorter form of a label
+//! (`kit::label`). A test checks both files against the keys.
 //!
 //! Game titles stay as they are in both languages (they are names). The
 //! games' status, banners, popups and end reasons are in the table too
 //! (the "Inside the games" block), with `{}` filled by `fill`.
 //!
-//! Strings may only use characters the fonts can draw
+//! Strings may only use characters the font can draw
 //! (`common::drawable`): printable ASCII and Vietnamese letters. A test
 //! checks every entry.
 
@@ -25,6 +33,7 @@ const LANG_KEY: &str = "ui.lang";
 
 thread_local! {
     static LANG: Cell<Lang> = const { Cell::new(Lang::En) };
+    static CARDS: Cell<[&'static [&'static str]; 2]> = Cell::new(first_cards());
 }
 
 /// Picks the language at start: the stored choice, else the browser's.
@@ -36,6 +45,7 @@ pub fn init() {
         _ => Lang::En,
     };
     LANG.with(|l| l.set(lang));
+    crate::device::page_lang(lang == Lang::Vi);
 }
 
 pub fn lang() -> Lang {
@@ -46,16 +56,55 @@ pub fn lang() -> Lang {
 pub fn set_lang(lang: Lang) {
     LANG.with(|l| l.set(lang));
     store_set(LANG_KEY, if lang == Lang::En { 1 } else { 2 });
+    crate::device::page_lang(lang == Lang::Vi);
+}
+
+/// The card screens' strings files, English then Vietnamese, served next to
+/// the page (`web/index.html` copies `assets/i18n/` to `i18n/`).
+pub const CARD_FILES: [&str; 2] = ["i18n/cards.en.json", "i18n/cards.vi.json"];
+
+/// Fetches `CARD_FILES`. Call once, before the first frame; false when
+/// either could not be read.
+pub async fn load_cards() -> bool {
+    let mut got: [&'static [&'static str]; 2] = [&[], &[]];
+    for (slot, file) in got.iter_mut().zip(CARD_FILES) {
+        let Some(text) = macroquad::file::load_file(file).await.ok().and_then(|b| String::from_utf8(b).ok()) else { return false };
+        *slot = parse_cards(text.leak());
+    }
+    CARDS.with(|c| c.set(got));
+    true
+}
+
+fn parse_cards(text: &'static str) -> &'static [&'static str] {
+    let mut out = vec![""; CARD_KEYS.len()];
+    let mut quoted = text.split('"').skip(1).step_by(2);
+    while let (Some(key), Some(value)) = (quoted.next(), quoted.next()) {
+        if let Some(i) = CARD_KEYS.iter().position(|&k| k == key) {
+            out[i] = if value.contains('\\') { value.replace("\\n", "\n").leak() } else { value };
+        }
+    }
+    out.leak()
+}
+
+#[cfg(not(test))]
+fn first_cards() -> [&'static [&'static str]; 2] {
+    [&[], &[]]
+}
+
+#[cfg(test)]
+fn first_cards() -> [&'static [&'static str]; 2] {
+    CARD_FILES.map(|f| parse_cards(tests::card_file(f).leak()))
 }
 
 macro_rules! strings {
-    ($($key:ident => $en:expr, $vi:expr;)*) => {
+    ($($key:ident => $en:expr, $vi:expr;)* @cards $($card:ident)*) => {
         /// A UI string; see `tr`.
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[allow(dead_code)]
-        pub enum S { $($key),* }
+        pub enum S { $($key,)* $($card),* }
         /// English and Vietnamese, in the order of `S`.
         const TABLE: &[[&str; 2]] = &[$([$en, $vi]),*];
+        const CARD_KEYS: &[&str] = &[$(stringify!($card)),*];
         #[cfg(test)]
         const KEYS: &[S] = &[$(S::$key),*];
     };
@@ -89,7 +138,6 @@ strings! {
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";
     RankLine => "Climb the board with points from every game.", "Leo hạng bằng điểm từ mọi trò chơi.";
     RankResets => "Resets every Monday", "Làm mới mỗi thứ Hai";
-    Preview => "PREVIEW", "XEM TRƯỚC";
     You => "You", "Bạn";
     ThisWeek => "This week", "Tuần này";
 
@@ -123,34 +171,6 @@ strings! {
     MusicNeedsSound => "Needs sound effects on", "Cần bật hiệu ứng âm thanh";
     English => "English", "English";
     Vietnamese => "Tiếng Việt", "Tiếng Việt";
-    PkPeekHint => "Drag up to peek, tap to turn", "Vuốt lên để hé, chạm để lật";
-    AutoFlip => "Turn my cards at once", "Tự lật bài của tôi";
-    PkAllIn => "All in!", "Tất tay!";
-    PkPreCheckFold => "Check/Fold", "Xem/Bỏ";
-    PkPreCallAny => "Check/Call", "Xem/Theo";
-    PkCapReached => "No raise", "Không tố được";
-    PkNextHand => "NEXT HAND", "VÁN TIẾP";
-    PkHandNo => "Hand", "Ván";
-    PkWaitOthers => "Waiting for others…", "Chờ người khác…";
-    PkStartsIn => "Starts in {}s", "Bắt đầu sau {}s";
-    PkHigh => "High card", "Mậu thầu";
-    PkPair => "Pair of {}", "Đôi {}";
-    PkTwoPair => "Two pair", "Hai đôi";
-    PkTrips => "Three {}s", "Sám {}";
-    PkStraight => "Straight", "Sảnh";
-    PkFlush => "Flush", "Thùng";
-    PkFullHouse => "Full house", "Cù lũ";
-    PkQuads => "Four {}s", "Tứ quý {}";
-    PkStraightFlush => "Straight flush", "Thùng phá sảnh";
-    TlSort => "SORT", "Xếp";
-    CardStyle => "Cards", "Lá bài";
-    CardsClassic => "Classic", "Cổ điển";
-    CardsNeon => "Neon", "Neon";
-    TableFelt => "Felt", "Màu bàn";
-    FeltGreen => "Green", "Xanh lá";
-    FeltBlue => "Blue", "Xanh biển";
-    FourColour => "4-colour deck", "Bài 4 màu";
-    ClassicOnly => "With classic cards", "Khi dùng bài cổ điển";
 
     // Online: the server ledger, the live board, the account (src/online.rs)
     Live => "LIVE", "TRỰC TIẾP";
@@ -179,17 +199,8 @@ strings! {
     Saving => "Saving…", "Đang lưu…";
     NotSaved => "Not saved", "Chưa lưu được";
     KeysAgain => "Space: play again", "Space: chơi lại";
-    BarRoom => "Room", "Phòng";
-    SheetBack => "Back to the table", "Về bàn";
     SheetSound => "Sound", "Âm thanh";
     SheetMusic => "Music", "Nhạc";
-    SheetLeave => "Leave the table", "Rời bàn";
-    SheetLive => "Live table: a bot plays when time runs out", "Bàn không dừng: hết giờ máy đánh thay bạn";
-    LeaveAsk => "Leave the table?", "Rời bàn?";
-    LeaveBody => "A bot will play this hand for you.", "Ván đang chơi sẽ được máy đánh thay bạn.";
-    LeaveStay => "Stay", "Ở lại";
-    LeaveGo => "Leave", "Rời bàn";
-    SeatKept => "Seat kept: a bot plays for you", "Đã giữ ghế: máy đánh thay bạn";
     RankEmpty => "Play any game to earn points.", "Chơi bất kỳ trò nào để nhận điểm.";
     RankOpens => "The board opens with online accounts.", "Bảng mở khi có tài khoản trực tuyến.";
 
@@ -232,213 +243,32 @@ strings! {
     WhyCaught => "Caught by a wisp", "Bị ma bắt";
     WhyOwnBlast => "Caught in a blast", "Dính vụ nổ";
     WhyMazeCleared => "In {}s", "Trong {} giây";
-    WhyPlace => "You finished in place {} of 4", "Bạn về thứ {} trên 4";
 
-    // Tiến lên (src/games/tien_len.rs)
-    TlPlay => "PLAY", "Đánh";
-    TlPass => "PASS", "Qua";
-    TlHint => "HINT", "Mách nước";
-    TlPassed => "PASS", "QUA LƯỢT";
-    TlYourTurn => "Your turn", "Đến lượt bạn";
-    TlYourLead => "Your lead: play any combination", "Bạn đi trước: đánh tự do";
-    TlStartLow => "First play: include your lowest card", "Lượt đầu: phải có lá thấp nhất";
-    TlThinking => "is thinking", "đang tính";
-    TlNotCombo => "Those cards are not a combination", "Các lá này không thành bộ";
-    TlNoBeat => "That does not beat the table", "Không chặn được bài trên bàn";
-    TlNothingBeats => "Nothing beats it: pass", "Không có bài chặn: qua lượt";
-    TlKeepCards => "Hint: pass and keep your cards", "Mách nước: qua, giữ bài lại";
-    TlPickFirst => "Pick cards first", "Hãy chọn bài trước";
-    TlCantPass => "You lead: you cannot pass", "Bạn đi trước, không được qua";
-    TlWait => "Wait for your turn", "Chờ đến lượt bạn";
-    TlChop => "CHOP!", "Chặt!";
-    TlInstant => "INSTANT WIN!", "TỚI TRẮNG!";
-    TlHome => "OUT!", "VỀ!";
-    AutoFinish => "Auto-finish (Tiến lên)", "Tự về (Tiến lên)";
-    TlFirst => "1st", "1";
-    TlSecond => "2nd", "2";
-    TlThird => "3rd", "3";
-    TlFourth => "4th", "4";
-    TlEasy => "EASY", "DỄ";
-    TlNormal => "NORMAL", "VỪA";
-    TlHard => "HARD", "KHÓ";
-    TlRanking => "Hand ranking", "Xếp hạng ván";
-    TlRoomBeginner => "Beginner table", "Bàn tập";
-    TlRoomStandard => "Standard table", "Bàn thường";
-    TlRoomMasters => "Masters table", "Bàn cao thủ";
-    LbPick => "Pick a table", "Chọn bàn";
-    LbTlTagline => "Play all 13 cards first to win · 2s are highest", "Đánh hết 13 lá trước là thắng · Heo (2) lớn nhất";
-    LbPkLine => "Free practice chips · no coins", "Chip tập miễn phí · không tính xu";
-    LbPkPractice => "Practice with bots", "Chơi thử với máy";
-    LbPkPracticeLine => "5 bots · Blinds 10/20 · 1,000 chips", "5 máy · Mù 10/20 · 1.000 chip";
-    LbQuick => "Quick table", "Vào bàn nhanh";
-    LbQuickLine => "Real players + bots", "Người thật + máy";
-    LbFriends => "Play with friends", "Chơi với bạn bè";
-    LbFriendsBody => "Make a private room, send the link to friends.", "Tạo phòng riêng, gửi link cho bạn bè.";
-    LbFriendsBots => "Bots fill empty seats.", "Ghế trống có máy chơi thay.";
-    LbOffline => "Online play needs a connection", "Cần mạng để chơi trực tuyến";
-    LbCreate => "Create room", "Tạo phòng";
-    LbCode => "Enter code", "Nhập mã";
-    LbBack => "Back", "Quay lại";
-    LbPractice => "Practice with bots", "Luyện với máy";
-    LbNoCoins => "Bots only: no coins", "Chơi với máy: không tính xu";
-    LbLast => "Last played", "Lần trước";
-    LbBots => "{} bots", "{} máy";
-    LbEasy => "Easy", "Dễ";
-    LbNormal => "Normal", "Vừa";
-    LbHard => "Hard", "Khó";
-    LbReward => "Reward points x{}", "Điểm thưởng x{}";
-    PkFold => "FOLD", "ÚP BÀI";
-    PkCheck => "CHECK", "XEM";
-    PkCall => "CALL", "THEO";
-    PkRaise => "RAISE TO", "TĂNG ĐẾN";
-    PkChips => "Practice chips", "Chip tập";
-    PkPot => "Pot", "Tổng bàn";
-    PkBet => "Bet", "Đã đặt";
-    PkPreflop => "Before the flop", "Trước bài chung";
-    PkFlop => "Flop", "Ba bài chung";
-    PkTurn => "Turn", "Bài chung thứ tư";
-    PkRiver => "River", "Bài chung cuối";
-    PkYourTurn => "Your turn", "Đến lượt bạn";
-    PkWaiting => "Waiting for a move", "Đợi lượt chơi";
-    PkFolded => "Folded", "Đã úp";
-    PkWhyWin => "You finished with more practice chips", "Bạn kết thúc với nhiều chip tập hơn";
-    PkWhyLoss => "You finished with fewer chips than you started with", "Bạn kết thúc với ít chip hơn lúc đầu";
-    PkHalf => "HALF", "NỬA";
-    PkPotSize => "POT", "TỔNG";
-    PkMax => "MAX", "TỐI ĐA";
-    PkLeaveSure => "LEAVE?", "RỜI BÀN?";
-    // Online tables (src/games/tien_len/online.rs).
-    TlOnlineTitle => "Online tables", "Bàn chơi online";
-    TlOnlineNote => "Real players; bots fill empty seats", "Người thật chơi cùng; máy vào ghế trống";
-    TlQuickJoin => "QUICK JOIN", "VÀO NHANH";
-    TlCreateRoom => "CREATE ROOM", "TẠO PHÒNG";
-    TlJoinCode => "ENTER CODE", "NHẬP MÃ";
-    TlBack => "BACK", "QUAY LẠI";
-    TlCancel => "CANCEL", "HỦY";
-    TlConnecting => "Connecting...", "Đang kết nối...";
-    TlReconnecting => "Reconnecting... your seat is kept", "Đang kết nối lại... ghế vẫn được giữ";
-    TlRoomCode => "Room code", "Mã phòng";
-    TlShare => "SHARE LINK", "GỬI LINK";
-    TlStart => "START", "BẮT ĐẦU";
-    TlLeave => "LEAVE", "RỜI BÀN";
-    TlAgain => "PLAY AGAIN", "CHƠI TIẾP";
-    TlWaitingHost => "Waiting for the host to start", "Chờ chủ phòng bắt đầu";
-    TlStartsIn => "Starting in", "Bắt đầu sau";
-    TlNextHand => "Next hand in", "Ván mới sau";
-    TlEmptySeat => "Empty seat", "Ghế trống";
-    TlBotTag => "BOT", "MÁY";
-    TlAwayTag => "AWAY", "VẮNG";
-    TlOfflineTag => "OFFLINE", "MẤT MẠNG";
-    TlHostTag => "HOST", "CHỦ PHÒNG";
-    TlReadyTag => "READY", "SẴN SÀNG";
-    TlGuest => "Guest", "Khách";
-    TlNextSeat => "You sit down when this hand ends", "Bạn vào ghế khi ván này kết thúc";
-    TlYouWon => "You won!", "Bạn thắng!";
-    TlHandOver => "Hand over", "Hết ván";
-    TlAborted => "Hand cancelled: stakes returned", "Ván bị hủy: đã trả lại xu";
-    TlCoins => "coins", "xu";
-    TlPracticeTable => "Practice table: no coins", "Bàn tập: không tính xu";
-    TlStakeThisHand => "Coins this hand", "Xu ván này";
-    TlNoStake => "No coins for you this hand", "Ván này bạn không tính xu";
-    TlPublicTable => "Public table", "Bàn công khai";
-    TlPrivateRoom => "Private room", "Phòng riêng";
-    TlShareHint => "Send the link in Zalo or Messenger", "Gửi link qua Zalo hoặc Messenger";
-    TlErrUnknownRoom => "No room has this code", "Không có phòng với mã này";
-    TlErrFull => "This table is full", "Bàn đã đủ người";
-    TlErrBusy => "Too many tries: wait a while", "Thử quá nhiều lần: đợi một lát";
-    TlErrTableBusy => "The table is busy: try again", "Bàn đang bận: thử lại nhé";
-    TlErrUnreachable => "The server cannot be reached", "Không kết nối được máy chủ";
-    TlErrSeatLost => "Your seat was given up", "Ghế của bạn đã được nhường";
-    TlErrReplaced => "This table is open in another tab", "Bàn đang mở ở thẻ khác";
-    TlErrOther => "Something went wrong", "Có lỗi xảy ra";
-    TlReactNice => "Nice!", "Hay!";
-    TlReactHurry => "Hurry up!", "Nhanh lên!";
-    TlReactGg => "Good game", "Ván hay";
-    TlReactOops => "Oops!", "Ối!";
-    TlPlayedForYou => "Time up: a bot played for you", "Hết giờ: máy đánh thay bạn";
-    TlRemove => "REMOVE", "MỜI RA";
-    TlAddBot => "+ BOT", "+ MÁY";
-    TlNeedTwo => "Add a bot or invite a friend: 2 players to start", "Thêm máy hoặc mời bạn: cần 2 người để bắt đầu";
-    TlPointsPerUnit => "points per unit", "điểm mỗi đơn vị";
-    TlPointsShort => "pts", "điểm";
-    PkStartChips => "chips", "chip";
-    PkBlinds => "blinds", "mù";
-    TlSetupHint => "Tap a bot's level to change it, X to remove it", "Chạm mức của máy để đổi, X để bỏ máy";
-    TlSitDown => "SIT DOWN", "VÀO GHẾ";
-    TlErrNoName => "No name chosen: the table was not opened", "Chưa chọn tên: chưa vào bàn";
-    TlErrRemoved => "The host removed you from this room", "Chủ phòng đã mời bạn ra khỏi phòng";
-    TlErrTooManyTables => "You are already at two tables", "Bạn đang ngồi ở hai bàn rồi";
-    TlErrTooManyRooms => "You already have two open rooms", "Bạn đã mở hai phòng rồi";
-    TlErrWrongGame => "This code is for another game", "Mã này dành cho trò khác";
-    TlErrClosed => "This table has closed", "Bàn này đã đóng";
-    TlErrTooFast => "Too many taps: wait a moment", "Bấm nhanh quá: đợi một chút";
-    TlErrTablesFull => "The tables are full until 7:00 Vietnam time", "Các bàn đã kín đến 7 giờ sáng";
-    TlErrDailyHands => "That is all the hands for today: come back tomorrow", "Hôm nay bạn đã chơi đủ số ván: mai quay lại nhé";
-    ChatTitle => "CHAT", "TRÒ CHUYỆN";
-    ChatSend => "SEND", "GỬI";
-    ChatTurnOff => "CHAT OFF", "TẮT CHAT";
-    ChatTurnOn => "CHAT ON", "BẬT CHAT";
-    ChatIsOff => "The host turned chat off", "Chủ phòng đã tắt trò chuyện";
-    ChatNothingYet => "No messages yet. Be nice!", "Chưa có tin nhắn. Nói chuyện lịch sự nhé!";
-    ChatSlow => "Wait a moment", "Chờ một chút";
-    ChatTooLong => "Too long", "Quá dài";
-    ChatEmpty => "Nothing to send", "Chưa có gì để gửi";
-    ChatEmoji => "That emoji can't be sent", "Emoji này không gửi được";
-    ChatNotSeated => "Take a seat to chat", "Ngồi vào bàn để trò chuyện";
-    ChatMute => "MUTE", "TẮT TIẾNG";
-    ChatUnmute => "UNMUTE", "BẬT TIẾNG";
-    FunTitle => "Stickers", "Nhãn dán";
-    FunTurnOff => "Turn stickers off", "Tắt nhãn dán";
-    FunTurnOn => "Turn stickers on", "Bật nhãn dán";
-    FunIsOff => "Stickers are off here", "Nhãn dán đang tắt";
-    FunThrowAt => "throw something!", "ném gì đó!";
-    FunLost => "lost again...", "thua rồi...";
-    FunHurry => "hurry up!", "đánh lẹ đi!";
-    FunEasy => "Too easy!", "Dễ ợt!";
-    FunIsThatAll => "Is that all?", "Chỉ vậy thôi hả?";
-    FunLucky => "Just lucky!", "Hên thôi!";
-    FunWatch => "Watch and learn", "Xem đây nè";
-    FunTomato => "Tomato", "Cà chua";
-    FunEgg => "Egg", "Trứng";
-    FunSlipper => "Slipper", "Dép";
-    FunBalloon => "Water", "Bóng nước";
-    FunFlower => "Flower", "Hoa";
-    FunHeart => "Heart", "Tim";
-    FunBomb => "Bomb", "Bom";
-    // Tiến lên rule options, the end-of-hand reveal, play conveniences.
-    TlRules => "RULES", "LUẬT";
-    TlSetup => "SETUP", "THIẾT LẬP";
-    TlRulesTitle => "Table rules", "Luật bàn chơi";
-    TlRuleSpade => "Out on the 3 of spades: double", "Về 3 bích: nhân đôi";
-    TlRuleCong => "Cóng (no card played): pays double", "Cóng: chịu gấp đôi";
-    TlRuleBombs => "Bombs count in left-overs", "Thối cả hàng";
-    TlRuleNoTwo => "No finishing on a 2", "Cấm về bằng heo";
-    TlRuleColour => "12 cards of one colour win", "12 lá đồng màu tới trắng";
-    TlRulePay => "Payout", "Cách tính";
-    TlPayPlace => "By place", "Theo hạng";
-    TlPayAll => "Winner takes all", "Nhất ăn tất";
-    TlPayCards => "By cards left", "Đếm lá";
-    TlOn => "ON", "BẬT";
-    TlOff => "OFF", "TẮT";
-    TlRulesHostHint => "Tap a rule to change it", "Chạm vào luật để đổi";
-    TlRulesSeeHint => "The host sets the rules", "Chủ phòng chọn luật";
-    TlClose => "CLOSE", "ĐÓNG";
-    TlPlaces => "Places", "Hạng";
-    TlChopsCol => "Chops", "Chặt";
-    TlLeftovers => "Left-overs", "Thối";
-    TlTotal => "Total", "Tổng";
-    TlCongTag => "CÓNG", "CÓNG";
-    TlStuckTag => "STUCK ON A 2", "MẮC HEO";
-    TlSpadeDouble => "Out on the 3 of spades: x2", "Về 3 bích: x2";
-    TlSpadeShort => "3 of spades x2", "3 bích x2";
-    TlFast => "FAST", "TUA NHANH";
-    TlContinue => "CONTINUE", "TIẾP TỤC";
-    TlSession => "Table", "Cả bàn";
-    TlUnits => "units", "đơn vị";
-    TlNoTwoFinish => "No finishing on a 2", "Không được về bằng heo";
-    TlHoldCombos => "Hold a card for its combinations", "Chạm giữ lá để chọn bộ";
-    TlBombHint => "A bomb can chop it", "Có bom chặt heo";
-    TlPayLocked => "Played for coins: paid by place only", "Chơi xu: chỉ tính theo hạng";
+    @cards
+    PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn
+    PkHigh PkPair PkTwoPair PkTrips PkStraight PkFlush PkFullHouse PkQuads PkStraightFlush TlSort CardStyle
+    CardsClassic CardsNeon TableFelt FeltGreen FeltBlue FourColour ClassicOnly BarRoom SheetBack SheetLeave
+    SheetLive LeaveAsk LeaveBody LeaveStay LeaveGo SeatKept WhyPlace TlPlay TlPass TlHint TlPassed TlYourTurn
+    TlYourLead TlStartLow TlThinking TlNotCombo TlNoBeat TlNothingBeats TlKeepCards TlPickFirst TlCantPass TlWait
+    TlChop TlInstant TlHome AutoFinish TlFirst TlSecond TlThird TlFourth TlEasy TlNormal TlHard TlRanking
+    TlRoomBeginner TlRoomStandard TlRoomMasters LbPick LbTlTagline LbPkLine LbPkPractice LbPkPracticeLine LbQuick
+    LbQuickLine LbFriends LbFriendsBody LbFriendsBots LbOffline LbCreate LbCode LbBack LbPractice LbNoCoins LbLast
+    LbBots LbEasy LbNormal LbHard LbReward PkFold PkCheck PkCall PkRaise PkPot PkPreflop PkFlop PkTurn PkRiver
+    PkYourTurn PkFolded PkWhyWin PkWhyLoss PkHalf PkPotSize PkMax PkLeaveSure TlOnlineTitle TlOnlineNote TlQuickJoin
+    TlCreateRoom TlJoinCode TlBack TlCancel TlConnecting TlReconnecting TlRoomCode TlShare TlStart TlLeave TlAgain
+    TlWaitingHost TlStartsIn TlNextHand TlEmptySeat TlBotTag TlAwayTag TlOfflineTag TlHostTag TlReadyTag TlGuest
+    TlNextSeat TlYouWon TlHandOver TlAborted TlCoins TlPracticeTable TlStakeThisHand TlNoStake TlPublicTable
+    TlPrivateRoom TlShareHint TlErrUnknownRoom TlErrFull TlErrBusy TlErrTableBusy TlErrUnreachable TlErrSeatLost
+    TlErrReplaced TlErrOther TlReactNice TlReactHurry TlReactGg TlReactOops TlPlayedForYou TlRemove TlAddBot
+    TlNeedTwo TlPointsPerUnit TlPointsShort PkStartChips PkBlinds TlSetupHint TlSitDown TlErrNoName TlErrRemoved
+    TlErrTooManyTables TlErrTooManyRooms TlErrWrongGame TlErrClosed TlErrTooFast TlErrTablesFull TlErrDailyHands
+    ChatTitle ChatSend ChatTurnOff ChatTurnOn ChatIsOff ChatNothingYet ChatSlow ChatTooLong ChatEmpty ChatEmoji
+    ChatNotSeated ChatMute ChatUnmute FunTitle FunTurnOff FunTurnOn FunIsOff FunThrowAt FunLost FunHurry FunEasy
+    FunIsThatAll FunLucky FunWatch FunTomato FunEgg FunSlipper FunBalloon FunFlower FunHeart FunBomb TlRules TlSetup
+    TlRulesTitle TlRuleSpade TlRuleCong TlRuleBombs TlRuleNoTwo TlRuleColour TlRulePay TlPayPlace TlPayAll
+    TlPayCards TlOn TlOff TlRulesHostHint TlRulesSeeHint TlClose TlPlaces TlChopsCol TlLeftovers TlTotal TlCongTag
+    TlStuckTag TlSpadeDouble TlSpadeShort TlFast TlContinue TlSession TlUnits TlNoTwoFinish TlHoldCombos TlBombHint
+    TlPayLocked PkTimesBlind
 }
 
 /// Writes `template` to `out` with each `{}` replaced by the next of `args`.
@@ -481,7 +311,7 @@ pub fn filled(s: S, args: &[u32]) -> String {
 
 /// Every UI string, both languages, for `common::preload_letters`.
 pub fn all_strings() -> impl Iterator<Item = &'static str> {
-    TABLE.iter().flatten().copied().chain(
+    TABLE.iter().flatten().copied().chain(CARDS.with(Cell::get).into_iter().flatten().copied()).chain(
         ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"]
             .into_iter()
             .filter_map(game_hint_vi)
@@ -491,7 +321,11 @@ pub fn all_strings() -> impl Iterator<Item = &'static str> {
 
 /// `s` in the current language.
 pub fn tr(s: S) -> &'static str {
-    TABLE[s as usize][lang() as usize]
+    let (i, l) = (s as usize, lang() as usize);
+    match TABLE.get(i) {
+        Some(pair) => pair[l],
+        None => CARDS.with(|c| c.get()[l].get(i - TABLE.len()).copied().unwrap_or("")),
+    }
 }
 
 /// The name of a points tier (see `points::TIERS`).
@@ -538,9 +372,13 @@ pub fn game_hint(id: &str, own: [&'static str; 2]) -> [&'static str; 2] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::common::drawable;
+
+    pub fn card_file(file: &str) -> String {
+        std::fs::read_to_string(format!("{}/assets/{file}", env!("CARGO_MANIFEST_DIR"))).expect(file)
+    }
 
     #[test]
     fn every_string_has_both_languages_and_draws_with_the_fonts() {
@@ -559,6 +397,22 @@ mod tests {
     }
 
     #[test]
+    fn both_card_files_hold_every_card_key_in_order_and_draw_with_the_font() {
+        for file in CARD_FILES {
+            let text = card_file(file);
+            assert!(!text.replace("\\n", "").contains('\\'), "{file}: no escapes but \\n, so a value is the text between its quotes");
+            let values = parse_cards(text.clone().leak());
+            let lines: Vec<String> = CARD_KEYS.iter().zip(values).map(|(k, v)| format!("  \"{k}\": \"{}\"", v.replace('\n', "\\n"))).collect();
+            assert_eq!(text, format!("{{\n{}\n}}\n", lines.join(",\n")), "{file}: one \"Key\": \"text\" line per key, in the order of the keys");
+            for (key, s) in CARD_KEYS.iter().zip(values) {
+                assert!(!s.trim().is_empty(), "{file}: {key} is empty");
+                let bad: String = s.chars().filter(|&c| c != '\n' && !drawable(c)).collect();
+                assert!(bad.is_empty(), "{file}: {key} has characters the font cannot draw: {bad:?}");
+            }
+        }
+    }
+
+    #[test]
     fn fill_puts_numbers_in_order() {
         let mut out = String::new();
         fill(&mut out, "Time up: {} of {} points", &[12, 600]);
@@ -567,15 +421,21 @@ mod tests {
         for (key, [en, vi]) in KEYS.iter().zip(TABLE) {
             assert_eq!(en.matches("{}").count(), vi.matches("{}").count(), "{key:?}");
         }
+        let [en, vi] = CARDS.with(Cell::get);
+        for (key, (en, vi)) in CARD_KEYS.iter().zip(en.iter().zip(vi)) {
+            assert_eq!(en.matches("{}").count(), vi.matches("{}").count(), "{key}");
+        }
     }
 
     #[test]
     fn switching_language_switches_every_lookup() {
         set_lang(Lang::Vi);
         assert_eq!(tr(S::Games), "Trò chơi");
+        assert_eq!(tr(S::TlHint), "Gợi ý");
         assert_eq!(tier_name(3), "Tân Tinh");
         set_lang(Lang::En);
         assert_eq!(tr(S::Games), "Games");
+        assert_eq!(tr(S::TlHint), "Hint");
         assert_eq!(tier_name(9), "Quasar");
     }
 }

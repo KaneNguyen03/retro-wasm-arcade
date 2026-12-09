@@ -238,13 +238,64 @@ pub fn icon_button(r: Rect, icon: Icon, held: bool) {
 }
 
 /// A 28-tall pill of `text` in `ink`, its right edge at `right`, centred on
-/// `cy`. Returns where it is.
+/// `cy`, its digits tabular (`figures`). Returns where it is.
 pub fn chip(right: f32, cy: f32, text: &str, ink: Color) -> Rect {
-    let w = width(text, ty::LABEL) + 24.0;
+    let w = figures_width(text, ty::LABEL, width) + 24.0;
     let r = Rect::new(right - w, cy - 14.0, w, 28.0);
     art::rrect(r, 14.0, crate::cards_art::pal().s2);
-    table_ui::put(text, r.center().x, cy + 5.0, ty::LABEL, ink);
+    figures(text, r.center().x, cy + 5.0, ty::LABEL, ink);
     r
+}
+
+/// An amount as the card screens write it: thousands grouped the current
+/// language's way ("5.010" in Vietnamese, "5,010" in English), a minus sign
+/// (U+2212) under zero and, when `sign`, a plus over it.
+pub fn num(n: i64, sign: bool) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let sep = if crate::i18n::lang() == crate::i18n::Lang::Vi { '.' } else { ',' };
+    let mut out = String::from(if n < 0 { "−" } else if sign && n > 0 { "+" } else { "" });
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(sep);
+        }
+        out.push(d);
+    }
+    out
+}
+
+/// Text centred on `cx`, its baseline at `y`, with every digit in a cell as
+/// wide as a zero (tabular figures), so an amount that changes stays put.
+pub fn figures(s: &str, cx: f32, y: f32, size: f32, c: Color) {
+    let cell = width("0", size);
+    let mut x = cx - figures_width(s, size, width) / 2.0;
+    for run in runs(s) {
+        if run.starts_with(|ch: char| ch.is_ascii_digit()) {
+            for i in 0..run.len() {
+                table_ui::put(&run[i..i + 1], x + cell / 2.0, y, size, c);
+                x += cell;
+            }
+        } else {
+            let w = width(run, size);
+            table_ui::put(run, x + w / 2.0, y, size, c);
+            x += w;
+        }
+    }
+}
+
+/// How wide `figures` draws `s`, by `measure`.
+pub fn figures_width(s: &str, size: f32, measure: impl Fn(&str, f32) -> f32) -> f32 {
+    let cell = measure("0", size);
+    runs(s).map(|run| if run.starts_with(|ch: char| ch.is_ascii_digit()) { cell * run.len() as f32 } else { measure(run, size) }).sum()
+}
+
+fn runs(s: &str) -> impl Iterator<Item = &str> {
+    let mut rest = s;
+    std::iter::from_fn(move || {
+        let digit = rest.chars().next()?.is_ascii_digit();
+        let (run, tail) = rest.split_at(rest.find(|ch: char| ch.is_ascii_digit() != digit).unwrap_or(rest.len()));
+        rest = tail;
+        Some(run)
+    })
 }
 
 /// A bottom sheet over the whole window: at most 480 wide and, while its
@@ -451,5 +502,27 @@ mod tests {
         assert_eq!(pick("TĂNG ĐẾN 10000\nTĂNG 10000\n10000", 68.0, 13.6, em), "10000");
         assert_eq!(pick("Mách nước", 40.0, 13.6, em), "Mách nước");
         assert!(FLOOR >= 12.0 && (FLOOR - 13.6).abs() < 1e-4);
+    }
+
+    #[test]
+    fn an_amount_is_grouped_the_languages_way_with_a_true_minus() {
+        use crate::i18n::{set_lang, Lang};
+        set_lang(Lang::Vi);
+        assert_eq!(num(5010, false), "5.010");
+        assert_eq!(num(-1_234_567, false), "−1.234.567");
+        assert_eq!(num(40, true), "+40");
+        set_lang(Lang::En);
+        assert_eq!(num(5010, false), "5,010");
+        assert_eq!(num(-20, true), "−20");
+        assert_eq!((num(0, true), num(999, false), num(1000, true)), ("0".into(), "999".into(), "+1,000".into()));
+        assert_eq!(num(i64::MIN, false), "−9,223,372,036,854,775,808");
+        assert!(num(-1000, true).chars().all(crate::common::drawable));
+    }
+
+    #[test]
+    fn digits_take_equal_cells_so_an_amount_does_not_shift() {
+        let em = |s: &str, size: f32| s.chars().map(|c| if c == '1' { 0.4 } else { 0.7 }).sum::<f32>() * size;
+        assert_eq!(figures_width("1.111", 10.0, em), figures_width("8.888", 10.0, em));
+        assert!((figures_width("Pot 1.000", 10.0, em) - (em("Pot ", 10.0) + 4.0 * 7.0 + em(".", 10.0))).abs() < 1e-4);
     }
 }

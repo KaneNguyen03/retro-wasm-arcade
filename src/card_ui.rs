@@ -106,14 +106,6 @@ pub struct SheetRow {
     pub session: Option<i32>,
 }
 
-fn signed(v: i32) -> String {
-    if v > 0 {
-        format!("+{v}")
-    } else {
-        format!("{v}")
-    }
-}
-
 /// A settlement sheet in `r`: a title, column heads (the parts, then the
 /// total, then the session total when any row has one), a row per player,
 /// and a footnote. `k` fades and slides it in (0 to 1).
@@ -164,8 +156,8 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
             let cx = x0 + col_w * (i as f32 + 0.5);
             let is_total = i == row.parts.len();
             let c = if v > 0 { GOLD } else if v < 0 { tint(pal::RED, 0.3) } else { pal::DIM };
-            let s = signed(v);
-            text_center(&s, cx, y, fit(&s, if is_total { 16.0 } else { 14.0 }, col_w - 4.0), alpha(c, k));
+            let s = crate::kit::num(v.into(), true);
+            crate::kit::figures(&s, cx, y, fit(&s, if is_total { 16.0 } else { 14.0 }, col_w - 4.0), alpha(c, k));
         }
     }
     if let Some(f) = foot {

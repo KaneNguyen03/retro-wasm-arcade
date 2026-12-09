@@ -5,8 +5,10 @@
 #   1. Assets: images are drawn in code, so no image or video file anywhere
 #      outside docs/. Fonts and sounds are allowed in one place only,
 #      assets/fonts/ and assets/sounds/, and only next to a licence file
-#      (LICENSE*, OFL*, COPYING* or CC0*) in the same folder. No data: URI
-#      may smuggle an asset into src/ or web/.
+#      (LICENSE*, OFL*, COPYING* or CC0*) in the same folder. The card
+#      screens' strings, fetched at start, are the only other files in
+#      assets/: JSON in assets/i18n/. No data: URI may smuggle an asset into
+#      src/ or web/.
 #      Rust may embed files (include_bytes!, include_str!) only from those
 #      two folders, by a plain string literal.
 #   2. No secrets: no line that looks like a key, token or password, and no
@@ -96,6 +98,8 @@ for f in "${FILES[@]}"; do
     elif in_folder "$f" assets/sounds; then
       has_sounds=1
       imatch "${f#assets/sounds/}" "^$LICENCE$" && licensed_sounds=1
+    elif in_folder "$f" assets/i18n && [[ "$f" == *.json ]]; then
+      continue
     else
       stray+=("$f")
       continue
@@ -108,7 +112,7 @@ for f in "${FILES[@]}"; do
 done
 report "image or video files outside docs/ (draw it in code instead):" ${images[@]+"${images[@]}"}
 report "font or sound files outside assets/fonts/ or assets/sounds/ (see docs/assets.md):" ${misplaced[@]+"${misplaced[@]}"}
-report "files in assets/ outside assets/fonts/ and assets/sounds/:" ${stray[@]+"${stray[@]}"}
+report "files in assets/ outside assets/fonts/, assets/sounds/ and assets/i18n/*.json:" ${stray[@]+"${stray[@]}"}
 report "files in assets/fonts/ or assets/sounds/ that are neither fonts, sounds, a licence nor a README:" ${other[@]+"${other[@]}"}
 if [[ $has_fonts -eq 1 && $licensed_fonts -eq 0 ]]; then
   echo "  x assets/fonts/ has no licence file (LICENSE, OFL, COPYING or CC0, next to the files it covers)"

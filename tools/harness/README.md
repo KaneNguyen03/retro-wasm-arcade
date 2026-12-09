@@ -64,7 +64,20 @@ sheet), switches reduce motion and glow off and on (stored in localStorage),
 picks Tiếng Việt and photographs the sheet in both languages; `lobby-vi`
 reloads and photographs the lobby and profile in Vietnamese, then the first
 game in Vietnamese (`-game`: banner, status panel, HUD), its pause sheet (`-paused`) and results card (`-results`) in Vietnamese,
-then switches back.
+a dealt Tiến lên and Poker table with their ⋯ sheets (`-tien_len`,
+`-tien_len-sheet`, `-poker`, `-poker-sheet`), then switches back.
+
+**Loading** (`loading`, desktop only). The menu record checks that both
+card strings files (`i18n/cards.*.json`) answered before the first frame.
+Here the strings file is made to fail: once, and the page must fetch it
+again and come up; every time, and after its one retry the page must show
+its loading error with Try again and draw no frame, and Try again must bring
+the arcade up once the file loads (`-strings-failed`). Without the font the
+arcade must still come up, in macroquad's built-in face (`-font-failed`).
+Then fresh browsers with
+a Vietnamese language, Vietnam's time zone, or a `?room=` link must start
+the page with `lang="vi"`, and an English one in UTC with `lang="en"`. The
+check's own browser is pinned to en-US in UTC.
 
 **Back** (`back`). A tap on a game card starts it; `page.goBack()` must
 pause the run, a second must return to the lobby, and the page must still

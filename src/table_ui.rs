@@ -242,10 +242,9 @@ pub fn chip(c: Vec2, amount: u32, k: f32) {
         art::disc(vec2(c.x - 12.0, y), 9.0, AMBER);
         art::ring(vec2(c.x - 12.0, y), 6.0, 1.6, alpha(pal::WHITE, 0.7));
     }
-    label(format_args!("{amount}"), |s| {
-        let w = width(s, 13.0 * k);
-        put(s, c.x + 2.0 + w / 2.0, c.y + 5.0, 13.0 * k, pal::WHITE)
-    });
+    let s = crate::kit::num(amount.into(), false);
+    let w = crate::kit::figures_width(&s, 13.0 * k, width);
+    crate::kit::figures(&s, c.x + 2.0 + w / 2.0, c.y + 5.0, 13.0 * k, pal::WHITE);
 }
 
 /// A robot face for a bot seat, `r` about its radius.

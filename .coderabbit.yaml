@@ -116,7 +116,7 @@ reviews:
         ("Things that trip agents up").
         Debt here: a widget drawn again per game instead of in card_ui.rs, card_lobby.rs, kit.rs, table.rs or table_ui.rs, per-game copies of
         online-table plumbing (src/games/tien_len/online.rs vs src/games/poker.rs), layout numbers that should
-        come from ui::size or a named constant, strings outside i18n.rs.
+        come from ui::size or a named constant, strings outside i18n.rs and assets/i18n/.
 
     - path: "crates/cards/**"
       instructions: |

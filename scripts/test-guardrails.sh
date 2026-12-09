@@ -56,6 +56,9 @@ case_run fail "a sound in the fonts folder" "assets/fonts/beep.wav" "assets/font
 case_run fail "a script in the fonts folder" "assets/fonts/run.js" "assets/fonts/OFL.txt::licence"
 case_run fail "a font in a subfolder of assets/fonts/" "assets/fonts/extra/Face.ttf" "assets/fonts/OFL.txt::licence"
 case_run fail "a file elsewhere in assets/" "assets/notes.txt::x"
+case_run pass "strings as JSON in assets/i18n/" "assets/i18n/cards.vi.json::{}"
+case_run fail "something else in assets/i18n/" "assets/i18n/notes.txt::x"
+case_run fail "JSON in a subfolder of assets/i18n/" "assets/i18n/old/cards.vi.json::{}"
 case_run pass "a sound next to its CC0 licence" "assets/sounds/beep.ogg" "assets/sounds/CC0.txt::licence"
 case_run fail "a data: URI in web/" "web/page.js::var a = 'data:image/png;base64,AAAA';"
 case_run pass "include_bytes! of a licensed font" "assets/fonts/Face.ttf" "assets/fonts/OFL.txt::licence" \

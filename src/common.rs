@@ -984,9 +984,15 @@ impl HighScore {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use proto::NICKNAME_MAX;
+
+    pub fn font_width(s: &str, size: f32) -> f32 {
+        static FONT: std::sync::OnceLock<FontFile> = std::sync::OnceLock::new();
+        let font = FONT.get_or_init(FontFile::load);
+        s.chars().map(|c| font.advance(c)).sum::<f32>() * size * TEXT_SCALE
+    }
 
     #[test]
     #[allow(clippy::disallowed_methods, reason = "compares clampf with std's clamp")]
@@ -1196,8 +1202,7 @@ mod tests {
 
     #[test]
     fn bo_luot_at_body_size_is_58_dp_wide() {
-        let font = FontFile::load();
-        let w = "Bỏ lượt".chars().map(|c| font.advance(c)).sum::<f32>() * crate::theme::ty::BODY * TEXT_SCALE;
+        let w = font_width("Bỏ lượt", crate::theme::ty::BODY);
         assert!((w - 58.0).abs() <= 2.0, "{w} dp");
     }
 

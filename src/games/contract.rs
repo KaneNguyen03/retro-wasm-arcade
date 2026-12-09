@@ -50,7 +50,7 @@ fn every_game_describes_itself() {
     for game in all() {
         let id = game.id();
         assert!(!game.title().trim().is_empty(), "{id}: empty title");
-        assert!(game.title().is_ascii(), "{id}: the built-in font only has ASCII");
+        assert!(game.title().chars().all(crate::common::drawable), "{id}: the font must draw every letter of the title");
         for line in game.controls_hint() {
             assert!(!line.trim().is_empty() && line.is_ascii(), "{id}: hint lines must be non-empty ASCII");
         }
