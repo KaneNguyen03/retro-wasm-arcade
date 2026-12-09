@@ -786,7 +786,7 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
 }
 
 fn two_lines(s: &str, x: f32, y: f32, size: f32, room: f32) {
-    let starts = crate::kit::wrap(s, size, room);
+    let starts = ui::wrap(s, room, |t| text_width(t, size));
     let cut = starts.get(1).copied().unwrap_or(s.len());
     ui::text_fit(s[..cut].trim_end(), x, y, size, room, ink::SOFT);
     if cut < s.len() {

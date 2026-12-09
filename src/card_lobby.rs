@@ -467,7 +467,7 @@ impl Pen<'_> {
     fn para(&self, parts: &[(&str, Color)], x: f32, y: f32, room: f32, max: usize, align: f32) {
         let mut row = 0;
         for &(s, c) in parts {
-            let starts = kit::wrap(s, 13.0 * self.k, room * self.k);
+            let starts = crate::ui::wrap(s, room * self.k, |t| width(t, 13.0 * self.k));
             for (i, &a) in starts.iter().enumerate() {
                 if row == max {
                     return;

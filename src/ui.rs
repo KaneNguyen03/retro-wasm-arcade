@@ -371,6 +371,24 @@ pub fn center_fit(s: &str, cx: f32, y: f32, size: f32, room: f32, color: Color) 
     text_center(&s, cx, y, size, color);
 }
 
+/// Where each line of `s` starts, wrapped at spaces so that no line is wider
+/// than `room` by `measure` (a single word wider than `room` keeps its line).
+pub fn wrap(s: &str, room: f32, measure: impl Fn(&str) -> f32) -> Vec<usize> {
+    let mut starts = vec![0];
+    let mut space = None;
+    for (i, c) in s.char_indices().chain([(s.len(), ' ')]) {
+        if c != ' ' {
+            continue;
+        }
+        let start = *starts.last().unwrap_or(&0);
+        if let Some(at) = space.filter(|&at| at > start && measure(&s[start..i]) > room) {
+            starts.push(at + 1);
+        }
+        space = Some(i);
+    }
+    starts
+}
+
 /// Text cut to fit `room` at `size`, with "…". Borrows when it fits, which
 /// is the usual case, and allocates once otherwise.
 pub fn ellipsize(s: &str, size: f32, room: f32) -> std::borrow::Cow<'_, str> {
@@ -619,6 +637,15 @@ mod tests {
             t.update(p, down, pressed, released, 0.0, true);
         }
         t
+    }
+
+    #[test]
+    fn text_wraps_at_the_last_space_that_keeps_a_line_within_the_room() {
+        let len = |t: &str| t.chars().count() as f32;
+        assert_eq!(wrap("aa bb cc", 5.0, len), vec![0, 6]);
+        assert_eq!(wrap("aa bb cc", 8.0, len), vec![0]);
+        assert_eq!(wrap("ấy là đó", 3.0, len), vec![0, 5, 9]);
+        assert_eq!(wrap("abcdefgh", 3.0, len), vec![0]);
     }
 
     #[test]
