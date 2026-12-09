@@ -19,7 +19,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
 import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
-import { eligibility, hold, NoStake, refund, settle } from "./escrow";
+import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../time";
 import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
@@ -1859,11 +1859,21 @@ export class CardTable extends DurableObject<Env> {
   private async abort(reason: string): Promise<void> {
     const s = this.state!;
     const h = s.hand!;
+    const coins = s.seats.map((): number | null => (h.staked.length ? 0 : null));
     if (h.ref && (h.escrow === "held" || h.escrow === "holding" || h.escrow === "settling")) {
-      await refund(this.db, h.ref, this.now());
-      h.escrow = "refunded";
+      const paid = h.escrow === "settling" ? (await alreadySettled(this.db, h.ref)).payouts : [];
+      if (paid.length) {
+        for (const st of h.staked) {
+          const p = paid.find((x) => x.account === st.account);
+          coins[st.seat] = p ? p.amount - st.hold : 0;
+        }
+        h.escrow = "settled";
+      } else {
+        await refund(this.db, h.ref, this.now());
+        h.escrow = "refunded";
+      }
     }
-    h.result = { n: h.n, plies: h.moves.length, units: s.seats.map(() => 0), coins: s.seats.map(() => (h.staked.length ? 0 : null)), finish: [], instant: null, aborted: reason };
+    h.result = { n: h.n, plies: h.moves.length, units: s.seats.map(() => 0), coins, finish: [], instant: null, aborted: reason };
     // Nobody loses their seat over a hand that did not count.
     for (const x of s.seats) if (x.kind === "human") x.acted = true;
     this.dropGame();

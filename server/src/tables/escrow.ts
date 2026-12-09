@@ -123,7 +123,8 @@ async function limitsNow(db: D1Database, accounts: string[], now: number): Promi
 
 export type SettleResult = { status: "settled" | "already"; payouts: { account: string; amount: number }[] };
 
-async function alreadySettled(db: D1Database, ref: string): Promise<SettleResult> {
+/** What a settled hand paid, from its ledger; no payouts when it was never settled. */
+export async function alreadySettled(db: D1Database, ref: string): Promise<SettleResult> {
   const paid = (await db.prepare("SELECT account_id, amount FROM coin_ledger WHERE ref = ? AND reason = 'settle'").bind(ref).all<{ account_id: string; amount: number }>()).results;
   return { status: "already", payouts: paid.map((p) => ({ account: p.account_id, amount: p.amount })) };
 }
