@@ -6,7 +6,7 @@
 
 import { CoinError, COINS, holdStakes, refundHand, settleHand, Stake } from "../coins";
 import { dayOf, weekOf } from "../time";
-import { Limits, payouts, StakedSeat } from "./settle";
+import { Limits, payouts, Payouts, StakedSeat } from "./settle";
 import { RoomRules } from "./config";
 
 /** The rules against chip dumping (docs/online-tables.md, "Chip dumping"). */
@@ -123,6 +123,11 @@ async function limitsNow(db: D1Database, accounts: string[], now: number): Promi
 
 export type SettleResult = { status: "settled" | "already"; payouts: { account: string; amount: number }[] };
 
+async function alreadySettled(db: D1Database, ref: string): Promise<SettleResult> {
+  const paid = (await db.prepare("SELECT account_id, amount FROM coin_ledger WHERE ref = ? AND reason = 'settle'").bind(ref).all<{ account_id: string; amount: number }>()).results;
+  return { status: "already", payouts: paid.map((p) => ({ account: p.account_id, amount: p.amount })) };
+}
+
 /**
  * Settles a hand: the rules' units become payouts (tables/settle.ts), and
  * the pair and private-room counters move in the same transaction as the
@@ -142,9 +147,17 @@ export async function settle(
   const day = dayOf(now);
   for (let attempt = 0; attempt < 4; attempt++) {
     const last = attempt === 3;
-    const plan = last
-      ? { payouts: staked.map((s) => ({ account: s.account, amount: s.hold })), flows: [], cut: [] as [string, string][] }
-      : payouts(units, rules.unit, staked, await limitsNow(db, accounts, now));
+    const limits = last ? null : await limitsNow(db, accounts, now);
+    let plan: Payouts;
+    try {
+      plan = limits
+        ? payouts(units, rules.unit, staked, limits)
+        : { payouts: staked.map((s) => ({ account: s.account, amount: s.hold })), flows: [], cut: [] };
+    } catch (e) {
+      const holds = await db.prepare("SELECT 1 FROM coin_holds WHERE ref = ? LIMIT 1").bind(ref).first();
+      if (!holds) return alreadySettled(db, ref);
+      throw e;
+    }
     const extra: D1PreparedStatement[] = [];
     for (const f of plan.flows) {
       const [a, b, dir] = pairKey(f.from, f.to);
@@ -174,8 +187,7 @@ export async function settle(
       if (e instanceof CoinError && e.message === "cap_conflict" && !last) continue;
       if (e instanceof CoinError && (e.message === "hand_already_finished" || e.message === "no_such_hand")) {
         // Settled before (a retry after an eviction): what was paid is in the ledger.
-        const paid = (await db.prepare("SELECT account_id, amount FROM coin_ledger WHERE ref = ? AND reason = 'settle'").bind(ref).all<{ account_id: string; amount: number }>()).results;
-        return { status: "already", payouts: paid.map((p) => ({ account: p.account_id, amount: p.amount })) };
+        return alreadySettled(db, ref);
       }
       throw e;
     }
