@@ -42,8 +42,8 @@ One page holds a lobby and seven games. You switch between them without a page r
   outside `docs/`.
 - **English and Vietnamese,** with layouts for phone portrait, phone landscape, tablet
   and desktop, and keyboard, mouse and touch input.
-- **Keyboard shortcuts:** in a game, Esc goes back to the lobby, R restarts and P
-  pauses; in the lobby, 1-7 start a game; anywhere, M cycles the sound and G toggles
+- **Keyboard shortcuts:** in a game, Esc goes back to the lobby and P pauses (play
+  again is on the pause sheet); in the lobby, 1-7 start a game; anywhere, M cycles the sound and G toggles
   the glow.
 
 The five mini-games are original designs in familiar arcade genres; none copies a

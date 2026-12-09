@@ -774,7 +774,7 @@ impl ArcadeGame for TankSiege {
     }
 
     fn controls_hint(&self) -> [&'static str; 2] {
-        ["WASD / ARROWS: drive", "SPACE: fire, guard the core"]
+        ["WASD / arrows: drive", "Space: fire, guard the core"]
     }
 
 

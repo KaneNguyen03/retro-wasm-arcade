@@ -20,7 +20,7 @@
 use crate::common::*;
 use crate::i18n::{lang, tr, Lang, S};
 use crate::points::{self, Board, BoardRow, Earned, Ledger, LocalLedger, Run, RunId};
-use crate::ui::{self, ink, Look, Taps};
+use crate::ui::{self, ink, Taps};
 use crate::{art, harness};
 use macroquad::prelude::*;
 use std::cell::Cell;
@@ -787,7 +787,7 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
         if in_view(b) {
             harness::target(name, b, scale);
         }
-        ui::button(taps, b, text, color, Look::Ghost)
+        ui::button(taps, b, text, color)
     };
     let half = (r.w - 16.0 * 2.0 - 10.0) / 2.0;
     let row = r.y + 64.0;

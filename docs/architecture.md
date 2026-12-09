@@ -35,8 +35,8 @@ every Jenkins build.
 
 | Group | Modules | Role |
 | --- | --- | --- |
-| Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), pause sheet, results card; the frame round the field by the game's `Chrome` (the arcade bezel and status panel, or a card table's one background and app bar); while the pause sheet is up, an online table (`ArcadeGame::live_while_paused`) is still updated, with no input. |
-| Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel), and a card table's app bar with its ⋯ and leave sheets, drawn with `kit.rs`. |
+| Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), results card; the frame round the field by the game's `Chrome` (the arcade's calm frame and status panel, or a card table's one background and app bar); while the pause sheet is up, an online table (`ArcadeGame::live_while_paused`) is still updated, with no input. |
+| Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel), the pause sheet (an arcade game's, or a card table's ⋯ sheet), and a card table's app bar and leave sheet, drawn with `kit.rs`. |
 | Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
 | Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow), the calm controls the card rooms and the hub share (a button that fires on release and sinks while held, an icon button, a chip, a bottom sheet over a full-window scrim, a switch, a toast, a flat surface, a tag), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
 | Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView` or `proto::PokerView`). |
@@ -46,7 +46,7 @@ What each group uses today (from the `crate::` paths in the code):
 
 | From | Uses |
 | --- | --- |
-| Hub | Lobby, Games, Online (`online`, `points`, `tables`), Shared; not the Card UI |
+| Hub | Lobby, Games, Card UI (`kit` for the calm controls, `table_ui` for text widths), Online (`online`, `points`, `tables`), Shared |
 | Lobby | Games, Card UI (`cards_art`, `kit`), Online, Shared |
 | Games | Shared, Card UI, `tables.rs`, `cards`; and, as a debt, Lobby (`tien_len`) |
 | Card UI | Shared (`art`, `common`, `ui`, `i18n`, `post`, `harness`, `theme`), `cards` |
@@ -96,7 +96,7 @@ flowchart TD
     mq["macroquad 0.4"]
   end
 
-  main --> lobby & games & online & tables & shared
+  main --> lobby & games & cardui & online & tables & shared
   lobby --> games & online & cardui & shared
   games --> cardui & tables & shared & cards
   cardui --> shared & cards
