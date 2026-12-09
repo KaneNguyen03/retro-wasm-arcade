@@ -74,8 +74,8 @@ must leave no history entry of ours current. A run opened by link in a new
 tab must add no history entry before its first input (Chrome marks entries
 added before any user activation as skippable and, with history full,
 prunes them, so the guard could leave the site; `navigator.userActivation`
-is stood in for, as Playwright cannot clear a tab's activation), and a tap
-on back must then take it to the lobby. Photographed paused after Back
+is stood in for, as Playwright cannot clear a tab's activation); after one
+input Back must pause it, and a second Back reach the lobby on the same page. Photographed paused after Back
 (`-paused`).
 
 **Touch targets.** On every lobby screen, sheet and card, each reported

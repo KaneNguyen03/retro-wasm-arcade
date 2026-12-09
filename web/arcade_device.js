@@ -28,8 +28,8 @@
 // "pause" and one for "back to the lobby". None are pushed before the page's
 // first user activation: Chrome marks entries added before one as skippable
 // and, with session history full, prunes the oldest skippable entry, which
-// can be one of ours, so history.go(-depth) left the page (a run opened from
-// a link, history full, left before any tap):
+// can be one of ours, so history.go(-depth) could go past the page (seen
+// with a run opened by link and history full):
 // https://chromium.googlesource.com/chromium/src/+/main/docs/history_manipulation_intervention.md
 // When none are wanted (the player went back to the lobby by tapping)
 // history.go(-depth) removes them and the popstate that follows is not

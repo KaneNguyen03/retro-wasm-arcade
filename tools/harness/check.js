@@ -553,20 +553,30 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     // Playwright cannot clear a tab's activation, so navigator.userActivation
     // is stood in for: false until the tab's first input.
     const tab = await context.newPage();
-    watch(tab);
-    await tab.addInitScript(() => {
-      let active = false;
-      for (const type of ["pointerdown", "keydown", "touchstart"]) window.addEventListener(type, () => (active = true), true);
-      Object.defineProperty(navigator, "userActivation", { get: () => ({ hasBeenActive: active, isActive: active }) });
-    });
-    const t = new Driver(tab, await context.newCDPSession(tab), viewport);
-    await t.open(baseUrl, query({ game: game.id }));
-    await t.frames(6);
-    const early = await tab.evaluate(() => window.history.state);
-    check("a run opened by link adds no history entry before the first input", !early, JSON.stringify(early));
-    await t.press("menu", 2);
-    check("then a tap on back leaves it for the lobby", await t.until((a) => a.screen === "menu" && !a.moving, 60), "still in the game");
-    await tab.close();
+    try {
+      watch(tab);
+      await tab.addInitScript(() => {
+        let active = false;
+        for (const type of ["mousedown", "keydown", "pointerup", "touchend"]) window.addEventListener(type, () => (active = true), true);
+        Object.defineProperty(navigator, "userActivation", { get: () => ({ hasBeenActive: active, isActive: active }) });
+      });
+      const t = new Driver(tab, await context.newCDPSession(tab), viewport);
+      await t.open(baseUrl, query({ game: game.id }));
+      const linked = tab.url();
+      await t.frames(6);
+      const early = await tab.evaluate(() => window.history.state);
+      check("a run opened by link adds no history entry before the first input", !early, JSON.stringify(early));
+      await t.point(0.5, 0.5, 1);
+      await t.frames(2);
+      await tab.goBack({ timeout: 4000 }).catch(() => null);
+      const paused = await t.until((a) => a.paused, 20).catch(() => false);
+      check("after its first input, Back pauses it", paused && tab.url() === linked, `not paused, at ${tab.url()}`);
+      await tab.goBack({ timeout: 4000 }).catch(() => null);
+      const lobby = await t.until((a) => a.screen === "menu" && !a.moving, 60).catch(() => false);
+      check("and a second Back reaches the lobby, still in the arcade", lobby && tab.url() === linked, `at ${tab.url()}`);
+    } finally {
+      await tab.close();
+    }
   });
 
   // A viewport that skips the menu record still needs the game list.
