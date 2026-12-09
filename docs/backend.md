@@ -401,7 +401,9 @@ row is kept by week alone, past the 60 s entry and past a change in the
 isolate: within a week a row's points only go up (a run adds points above 0)
 and no row is removed, so the week's 1,000th row only moves up, and a kept one
 is never ahead of it. A count that reaches the cap while a kept row is in use
-fetches it again.
+fetches it again. A fetch that finishes late never replaces a kept row further
+up or one of a newer week, and a fetch that fails changes nothing: the answer,
+`BOARD_RANK_CAP + 1`, is already known.
 
 ## Data model
 
@@ -479,7 +481,8 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   its own rows and never cached past a change), the rank cap and the rows
   its count reads however many tie, the week's 1,000th row (no count behind
   it, the exact rank level with it or above, kept past the 60 s and a change,
-  fetched again once it has moved, 3 rows a capped view once known), the read
+  fetched again once it has moved, never replaced by a late weaker fetch, an
+  answer when the fetch fails, 3 rows a capped view once known), the read
   limit, the daily clean-up and its cron.
 - `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
   for two claims at once), coins from runs within their cap and apart from

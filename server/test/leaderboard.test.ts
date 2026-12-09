@@ -312,8 +312,55 @@ describe("the weekly leaderboard", () => {
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: weekStart(week + 1) + 2 * HOUR })).data.me.rank).toBe(1);
   });
 
-  it("reads about no rows for a capped viewer's rank once the week's 1,000th row is known", async () => {
+  it("keeps the furthest 1,000th row known when an earlier fetch finishes late, and answers when the fetch fails", async () => {
     const week = weekOf(MONDAY) + 12;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
+    const others = (name: string, n: number, points: number) =>
+      env.DB.prepare(
+        `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
+         INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, ?3 || i, ?4, i FROM k`,
+      )
+        .bind(week, n, name, points)
+        .run();
+    const at = (reached: number) =>
+      env.DB.prepare("UPDATE weekly SET points = ?, reached_at = ? WHERE week = ? AND account_id = ?").bind(p + 1, reached, week, a.id).run();
+    let now = t + HOUR;
+    const view = async (DB?: D1Database) => {
+      const rank = watch(["reached_at < ?3", "OFFSET"]);
+      now += 1_000;
+      const board = await call("GET", "/v1/leaderboard", { key: a.key, now, env: DB ? { DB } : rank.env });
+      return [board.status, board.data.me.rank, rank.reads.length];
+    };
+    await others("ahead", BOARD_RANK_CAP + 5, p + 1);
+    await at(BOARD_RANK_CAP + 1);
+
+    const early = watch("OFFSET", true);
+    now += 1_000;
+    const late = call("GET", "/v1/leaderboard", { key: a.key, now, env: early.env });
+    await early.held;
+    await others("higher", 500, p + 2);
+    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 2]);
+    early.release();
+    expect((await late).data.me.rank).toBe(BOARD_RANK_CAP + 1);
+    await at(700);
+    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 0]);
+
+    await others("top", BOARD_RANK_CAP, p + 3);
+    await at(400);
+    const db = env.DB;
+    const broken = {
+      prepare: (query: string) => (query.includes("OFFSET") ? { bind: () => ({ first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query)),
+    } as unknown as D1Database;
+    expect(await view(broken)).toEqual([200, BOARD_RANK_CAP + 1, 0]);
+    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 2]);
+    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 0]);
+  });
+
+  it("reads about no rows for a capped viewer's rank once the week's 1,000th row is known", async () => {
+    const week = weekOf(MONDAY) + 13;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
     await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
