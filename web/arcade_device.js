@@ -25,9 +25,15 @@
 // ever added, never re-added after a Back, except when the wasm asks for more
 // right after a tap (starting a run, Resume): Chrome lets Back skip entries
 // pushed without a user gesture, so a run gets two at its start, one for
-// "pause" and one for "back to the lobby". When none are wanted (the player
-// went back to the lobby by tapping) history.go(-depth) removes them and the
-// popstate that follows is not counted.
+// "pause" and one for "back to the lobby". None are pushed before the page's
+// first user activation: Chrome marks entries added before one as skippable
+// and, with session history full, prunes the oldest skippable entry, which
+// can be one of ours, so history.go(-depth) could go past the page (seen
+// with a run opened by link and history full):
+// https://chromium.googlesource.com/chromium/src/+/main/docs/history_manipulation_intervention.md
+// When none are wanted (the player went back to the lobby by tapping)
+// history.go(-depth) removes them and the popstate that follows is not
+// counted.
 //
 // Every storage access is wrapped because localStorage throws in some
 // private modes. The nickname lives under the same prefix as the scores.
@@ -177,6 +183,10 @@
       }
       try {
         if (want > 0) {
+          var seen = window.navigator.userActivation;
+          if (seen && !seen.hasBeenActive) {
+            return;
+          }
           while (depth < Math.min(want, 2)) {
             depth += 1;
             var state = {};
