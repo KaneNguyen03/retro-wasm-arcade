@@ -106,7 +106,7 @@ expired:
 | Board view | Rows read |
 | --- | --- |
 | Anonymous | 0; 100 when the entry has expired |
-| Ranked up to 1,000 | about as many as the rank, up to about 1,005 near rank 1,000; 100 more when the entry has expired |
+| Ranked up to 1,000 | about as many as the rank, up to about 1,005 near rank 1,000, the first time a position is counted in an entry; 3 for the same position again while the entry lasts; 100 more when the entry has expired |
 | Ranked past 1,000 | 3; 103 when the entry has expired; about 2,105 for the first such view in an isolate in a week, and again when the week's 1,000th row has moved past the one kept. Before the 1,000th row was kept: about 1,005, and 1,105 when the entry had expired |
 
 The worst cases against 5 million a day:
@@ -116,9 +116,10 @@ The worst cases against 5 million a day:
   every capped view also cost before the 1,000th row was kept.
 - **The read limit** is 120 a minute per address in each isolate (no limit
   per account). At that rate a key ranked past 1,000 reads about 460 rows a
-  minute. A key kept near rank 1,000 still reads about 120,000 a minute,
-  and would use up the day's 5 million in about 40 minutes: an open risk,
-  which a per-account limit or a cached rank per account would close.
+  minute, and a key ranked near 1,000 about 1,460 (its count once an entry,
+  then 3 a view): the day's 5 million would last about 57 hours at one
+  address and isolate. Before the count was kept, a key near rank 1,000 read
+  about 120,000 a minute, and used up the day in about 40 minutes.
 
 Past these numbers, or with real money involved, the Workers Paid plan
 (5 USD a month) is the step up.
@@ -389,9 +390,15 @@ row; the ids never leave the server, and each answer marks `me` for its own
 viewer. A run finished or a nickname changed in the same isolate drops the
 cache, including rows a read had already fetched before the change; another
 isolate's change shows within 60 s. A read answers from the rows it checked,
-whatever another request does to the cache meanwhile. The player's own rank and
-points are never cached. The client asks for the board only while Ranking is
-shown, at most every 60 s.
+whatever another request does to the cache meanwhile. The player's own points
+are read on every view. The count of players ahead of a position (its points
+and the time it reached them) is kept in the same entry, so it lives as long:
+60 s, dropped by a change made in the isolate, and never across weeks. A
+player's own rank can therefore be up to 60 s old for a change made in another
+isolate, like the top 50, and is exact again after any change made in its own;
+a change in the player's own position is counted afresh. At most
+`LIMITS.rankCountsKept` (10,000) positions are kept per entry. The client asks
+for the board only while Ranking is shown, at most every 60 s.
 
 Each isolate also keeps the week's 1,000th row (its points and the time it
 reached them), fetched when a player's count reaches the cap. A player behind
@@ -482,8 +489,11 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   its count reads however many tie, the week's 1,000th row (no count behind
   it, the exact rank level with it or above, kept past the 60 s and a change,
   fetched again once it has moved, never replaced by a late weaker fetch, an
-  answer when the fetch fails, 3 rows a capped view once known), the read
-  limit, the daily clean-up and its cron.
+  answer when the fetch fails, 3 rows a capped view once known), the count
+  ahead of a position kept with the top 50 (3 rows for the same position
+  again, the time reached part of the key, exact again after a run in the
+  isolate, counted afresh after 60 s), the read limit, the daily clean-up
+  and its cron.
 - `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
   for two claims at once), coins from runs within their cap and apart from
   points, no send/buy/sell routes, the ledger append-only and the balance

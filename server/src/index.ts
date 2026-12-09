@@ -76,6 +76,8 @@ export const LIMITS = {
   boardSize: 50,
   /** How long one isolate keeps the board's top rows, in ms. */
   boardCacheMs: 60_000,
+  /** Counts of the players ahead of a position, kept with the board's top rows. */
+  rankCountsKept: 10_000,
   /** Largest request body, in bytes. */
   maxBody: 2_048,
   /** Table joins (quick join, private rooms, a room code) per address and hour. */
@@ -667,7 +669,13 @@ function ahead(a: { points: number; reached_at: number }, b: { points: number; r
   return a.points > b.points || (a.points === b.points && a.reached_at < b.reached_at);
 }
 
-let topRows: { week: number; at: number; gen: number; rows: { account_id: string; points: number; nickname: string; total: number }[] } | null = null;
+let topRows: {
+  week: number;
+  at: number;
+  gen: number;
+  rows: { account_id: string; points: number; nickname: string; total: number }[];
+  counts: Map<string, number>;
+} | null = null;
 
 async function leaderboard(env: Env, req: Request, now: number): Promise<Response> {
   limitReads(req, now);
@@ -683,7 +691,7 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
     )
       .bind(week, LIMITS.boardSize)
       .all<{ account_id: string; points: number; nickname: string; total: number }>();
-    board = { week, at: now, gen, rows: top.results };
+    board = { week, at: now, gen, rows: top.results, counts: new Map() };
     if (gen === boardGen) topRows = board;
   }
   let mine: { rank: number; points: number } | null = null;
@@ -695,14 +703,19 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
     if (row && cut && ahead(cut, row)) {
       mine = { rank: BOARD_RANK_CAP + 1, points: row.points };
     } else if (row) {
-      const counted = await env.DB.prepare(
-        `WITH higher(n) AS (SELECT COUNT(*) FROM (SELECT 1 FROM weekly WHERE week = ?1 AND points > ?2 LIMIT ?4))
-         SELECT (SELECT n FROM higher) + (SELECT COUNT(*) FROM (SELECT 1 FROM weekly
-           WHERE week = ?1 AND points = ?2 AND reached_at < ?3 LIMIT ?4 - (SELECT n FROM higher))) AS n`,
-      )
-        .bind(week, row.points, row.reached_at, BOARD_RANK_CAP)
-        .first<{ n: number }>();
-      const n = counted ? counted.n : 0;
+      const key = `${row.points}:${row.reached_at}`;
+      let n = board.counts.get(key);
+      if (n === undefined) {
+        const counted = await env.DB.prepare(
+          `WITH higher(n) AS (SELECT COUNT(*) FROM (SELECT 1 FROM weekly WHERE week = ?1 AND points > ?2 LIMIT ?4))
+           SELECT (SELECT n FROM higher) + (SELECT COUNT(*) FROM (SELECT 1 FROM weekly
+             WHERE week = ?1 AND points = ?2 AND reached_at < ?3 LIMIT ?4 - (SELECT n FROM higher))) AS n`,
+        )
+          .bind(week, row.points, row.reached_at, BOARD_RANK_CAP)
+          .first<{ n: number }>();
+        n = counted ? counted.n : 0;
+        if (board.counts.size < LIMITS.rankCountsKept) board.counts.set(key, n);
+      }
       if (n >= BOARD_RANK_CAP) {
         const last = await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? ORDER BY points DESC, reached_at ASC LIMIT 1 OFFSET ?")
           .bind(week, BOARD_RANK_CAP - 1)
