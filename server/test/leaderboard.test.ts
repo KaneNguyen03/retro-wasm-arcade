@@ -86,25 +86,27 @@ function watch(sql: string | string[], hold = false) {
   const reads: number[] = [];
   const queries: string[] = [];
   const db = env.DB;
-  const answer = async <T>(bound: D1PreparedStatement, query: string) => {
-    const result = await bound.all<T>();
-    reads.push(result.meta.rows_read);
-    queries.push(query);
-    reached();
-    if (hold) await gate;
-    return result;
+  const patch = (s: any, query: string) => {
+    const all = s.all.bind(s);
+    const bind = s.bind.bind(s);
+    s.all = async (...a: unknown[]) => {
+      const result = await all(...a);
+      reads.push(result.meta.rows_read);
+      queries.push(query);
+      reached();
+      if (hold) await gate;
+      return result;
+    };
+    s.first = async (col?: string) => {
+      const first = (await s.all()).results[0] ?? null;
+      return col ? (first ? first[col] : null) : first;
+    };
+    s.bind = (...a: unknown[]) => patch(bind(...a), query);
+    return s;
   };
   const DB = {
-    prepare(query: string) {
-      const statement = db.prepare(query);
-      if (![sql].flat().some((s) => query.includes(s))) return statement;
-      return {
-        bind(...args: unknown[]) {
-          const bound = statement.bind(...args);
-          return { first: async () => (await answer(bound, query)).results[0] ?? null, all: () => answer(bound, query) };
-        },
-      };
-    },
+    prepare: (query: string) => ([sql].flat().some((s) => query.includes(s)) ? patch(db.prepare(query), query) : db.prepare(query)),
+    batch: (statements: D1PreparedStatement[]) => db.batch(statements),
   } as unknown as D1Database;
   return { env: { DB }, held, release, reads, queries };
 }
@@ -560,6 +562,7 @@ describe("the weekly leaderboard", () => {
       ({
         prepare: (query: string) =>
           query.includes(part) ? { bind: () => ({ all: () => Promise.reject(new Error("D1_ERROR")), first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query),
+        batch: (statements: D1PreparedStatement[]) => db.batch(statements),
       }) as unknown as D1Database;
     now += LIMITS.boardCacheMs;
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: failing("ORDER BY w.points DESC") } })).status).toBe(500);
@@ -586,7 +589,10 @@ describe("the weekly leaderboard", () => {
         reached();
         return new Promise(() => {});
       };
-      const DB = { prepare: (query: string) => (query.includes(part) ? { bind: () => ({ all: hang, first: hang }) } : db.prepare(query)) } as unknown as D1Database;
+      const DB = {
+        prepare: (query: string) => (query.includes(part) ? { bind: () => ({ all: hang, first: hang }) } : db.prepare(query)),
+        batch: (statements: D1PreparedStatement[]) => db.batch(statements),
+      } as unknown as D1Database;
       return { DB, issued };
     };
     const rankInTime = async (now: number) => {
@@ -797,6 +803,23 @@ describe("the budget for fresh rank counts", () => {
     expect([n.ran(COUNT), n.written()], "the tables' D1 rows").toEqual([0, 0]);
   });
 
+  it("reserves the address's hourly budget atomically: five accounts behind one address with one count left get one fresh rank", async () => {
+    const week = weekOf(MONDAY) + 36;
+    const t = weekStart(week) + HOUR;
+    await seed(week, `w${week}x`, 1, 499, 30);
+    const keys: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const a = await newAccount(t);
+      await play(a.key, "tank_siege", 900, { start: t + i * 1_000, seconds: 60 });
+      keys.push(a.key);
+    }
+    const now = t + HOUR;
+    await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?)").bind(await addressKey("203.0.113.12"), hourOf(now), LIMITS.rankCountsPerIpHour - 1).run();
+    const views = await Promise.all(keys.map((key) => call("GET", "/v1/leaderboard", { key, now, ip: "203.0.113.12" })));
+    expect(views.filter((r) => r.data.me.fresh !== false), "one fresh rank").toHaveLength(1);
+    expect(await addressCount("203.0.113.12", now)).toBe(LIMITS.rankCountsPerIpHour);
+  });
+
   it("never answers last week's rank this week", async () => {
     const week = weekOf(MONDAY) + 28;
     const a = await player(week, 499);
@@ -838,6 +861,18 @@ describe("the budget for fresh rank counts", () => {
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: m.env })).data.me.rank).toBe(BOARD_RANK_CAP + 1);
     expect((await tally(now)).rank_rows).toBe(m.readBy(COUNT) + m.readBy("OFFSET"));
     expect(m.readBy("OFFSET")).toBeGreaterThan(0);
+  });
+
+  it("counts a top-50 viewer too under RANK_BUDGET_TEST, so the browser check's small board reaches the budget", async () => {
+    const week = weekOf(MONDAY) + 35;
+    const a = await player(week, 3);
+    const now = a.t + HOUR;
+    const dev = { RANK_BUDGET_TEST: "1" };
+    const m = meter();
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: { ...dev, ...m.env } })).data.me).toEqual({ rank: 4, points: a.points });
+    expect(m.ran(COUNT), "a top-50 viewer is counted").toBe(1);
+    await play(a.key, "tank_siege", 1, { start: now + 1_000, seconds: 3 });
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 5_000, env: dev })).data.me).toEqual({ rank: 4, points: a.points + 1, fresh: false });
   });
 
   it("meters every count and lowers the account's budget under the development-only RANK_BUDGET_TEST", async () => {

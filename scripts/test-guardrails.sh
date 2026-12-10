@@ -84,6 +84,12 @@ case_run fail "Wrangler's .dev.vars" "server/.dev.vars::GOOGLE_CLIENT_ID=x"
 case_run fail "an .env file" ".env::A=b"
 case_run fail "a private key file" "deploy/server.pem::x"
 case_run pass "an example env file" "server/.dev.vars.example::GOOGLE_CLIENT_ID="
+case_run fail "a development-only variable in the production vars" "server/wrangler.toml::RANK_BUDGET_TEST = \"1\""
+case_run fail "a development-only variable in the PoC's vars" $'server/wrangler.toml::[env.poc.vars]\n  RANK_BUDGET_TEST = "0"'
+case_run fail "localhost origins turned on in a deploy config" "server/wrangler.toml::ALLOW_LOCALHOST = \"true\""
+case_run fail "a development-only variable passed by a deploy script" "scripts/deploy-api.sh::npx wrangler deploy --var RANK_BUDGET_TEST:1"
+case_run pass "a deploy config without development-only variables" "server/wrangler.toml::ALLOWED_ORIGINS = \"https://arcade.example\"" "scripts/deploy-api.sh::npx wrangler deploy"
+case_run pass "a development-only variable read by the code or the harness" "server/src/index.ts::if (env.RANK_BUDGET_TEST) {}" "tools/harness/online.js::args.push(\"--var\", \"RANK_BUDGET_TEST:1\");"
 
 if [[ $failures -eq 0 ]]; then
   echo "guardrails self-test: $cases cases passed"

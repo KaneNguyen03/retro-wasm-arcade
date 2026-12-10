@@ -117,7 +117,7 @@ async function startApi() {
   }
   const port = await freePort();
   const log = [];
-  const child = spawn(WRANGLER, ["dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", state, "--show-interactive-dev-session=false", "--var", "ALLOW_LOCALHOST:true"], {
+  const child = spawn(WRANGLER, ["dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", state, "--show-interactive-dev-session=false", "--var", "ALLOW_LOCALHOST:true", "--var", "RANK_BUDGET_TEST:1"], {
     cwd: SERVER_DIR,
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -378,6 +378,27 @@ async function runViewport(browser, site, api, viewport, opts) {
     }
     const problems = targetProblems((await d.state()).targets, viewport);
     check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
+  });
+
+  await record("online-ranking-earlier", async ({ check, shot, note }) => {
+    const mine = await account();
+    const api = client(base);
+    const ticket = await api.call("POST", "/v1/runs", { game: "hook_miner" }, mine.key);
+    await sleep(3200);
+    const run = await api.call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { score: 400, seconds: 3 }, mine.key);
+    check("a run from another device moves this player", run.status === 200 && run.data.points > 0, `HTTP ${run.status} ${JSON.stringify(run.data)}`);
+    const from = calls.length;
+    await d.open(site.url, query({}));
+    await waitCall((c) => c.path === "/v1/me" && c.method === "GET" && calls.indexOf(c) >= from);
+    await d.frames(6);
+    await tab("tab_ranking", "ranking");
+    const board = await waitCall((c) => c.path === "/v1/leaderboard" && calls.indexOf(c) >= from);
+    const me = board && board.body ? board.body.me : null;
+    check("past the test budget (RANK_BUDGET_TEST:1) the rank comes back not fresh, the one told earlier", me && me.fresh === false && me.rank >= 1, JSON.stringify(me));
+    note(`this player's card shows #${me ? me.rank : "?"}, from earlier`);
+    await d.frames(10);
+    const image = await shot("", "the player's own card with a rank from earlier");
+    check("not blank", !isBlank(measure(image)));
   });
 
   await record("online-profile", async ({ check, shot }) => {
