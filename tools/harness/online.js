@@ -388,7 +388,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     const api = client(base);
     const hourOf = (ms) => Math.floor(ms / 3_600_000);
     let me = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const ticket = await api.call("POST", "/v1/runs", { game: "hook_miner" }, mine.key);
       await sleep(3200);
       const run = await api.call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { score: 400 + attempt, seconds: 3 }, mine.key);
@@ -402,9 +402,12 @@ async function runViewport(browser, site, api, viewport, opts) {
       const board = await waitCall((c) => c.path === "/v1/leaderboard" && calls.indexOf(c) >= from);
       const answered = Date.now();
       me = board && board.body ? board.body.me : null;
-      if (!me || me.fresh === false || !toldEarlier || hourOf(toldEarlier.asked) === hourOf(answered)) break;
-      note("the UTC hour turned between the last fresh count and this one, so the test budget reset; the scenario runs once more");
-      toldEarlier = { rank: me.rank, asked };
+      if (me && me.fresh === false) break;
+      if (toldEarlier && hourOf(toldEarlier.asked) === hourOf(answered)) break;
+      if (!me) note("the week turned (Monday in Vietnam), so this player has no rank yet; the scenario runs again for a new baseline");
+      else if (!toldEarlier) note("this rank is the new week's baseline; the scenario runs once more");
+      else note("the UTC hour turned between the last fresh count and this one, so the test budget reset; the scenario runs once more");
+      toldEarlier = me ? { rank: me.rank, asked } : null;
     }
     check(
       "past the test budget (RANK_BUDGET_TEST:1) the rank comes back not fresh, the one told earlier",
