@@ -487,7 +487,7 @@ fewer than `LIMITS.rankMeterRows` (200) rows, or that failed, also gives the
 account's and the address's count back, so only an expensive count uses the
 hourly allowances. Every successful count records the rank the player was
 told (`seen_rank`, `seen_at` on the `weekly` row), in the settlement's own
-statements. A settlement that fails is logged and keeps the reservation
+statements, unless a count that started later has already recorded its own. A settlement that fails is logged and keeps the reservation
 charged, until the next hour for the counts and the next UTC day for the
 rows: the error only ever gives less service.
 
@@ -605,7 +605,8 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   budgets, each refusing without a write, the day's on its first count too;
   no hourly window moved back by a request from the hour before; the
   tables' D1 tally equal to what the budget wrote; the address's budget
-  taken atomically by five accounts at once; a cheap count's rank kept; the
+  taken atomically by five accounts at once; a cheap count's rank kept, and
+  a newer count's rank kept when an older count settles last; the
   last rank this week, or none, marked not fresh; views that
   miss together admitted once; a failed count's rows given back; the
   fetch of the 1,000th row charged; `RANK_BUDGET_TEST`), the read limit,

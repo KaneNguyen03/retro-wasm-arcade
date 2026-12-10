@@ -855,6 +855,19 @@ describe("the budget for fresh rank counts", () => {
     expect(kept).toEqual({ window_start: hourOf(now) + 1, count: LIMITS.rankCountsPerIpHour });
   });
 
+  it("keeps the rank of a newer count when an older one settles last, metered or cheap, and still gives the cheap count's hourly allowance back", async () => {
+    for (const [offset, ahead] of [[39, 499], [40, LIMITS.boardSize + 10]]) {
+      const week = weekOf(MONDAY) + offset;
+      const a = await player(week, ahead);
+      const now = a.t + HOUR;
+      await env.DB.prepare("UPDATE weekly SET seen_rank = 7, seen_at = ? WHERE week = ? AND account_id = ?").bind(now + 1_000, week, a.id).run();
+      const r = await board({ key: a.key, now, ip: `203.0.113.${offset}` });
+      expect(r.data.me).toEqual({ rank: ahead + 1, points: a.points });
+      expect(await own(week, a.id), `${ahead + 1}: the newer rank stays`).toMatchObject({ seen_rank: 7, seen_at: now + 1_000 });
+      if (ahead < LIMITS.rankMeterRows) expect((await own(week, a.id))!.fresh_count, "the cheap count's allowance given back").toBe(0);
+    }
+  });
+
   it("never answers last week's rank this week", async () => {
     const week = weekOf(MONDAY) + 28;
     const a = await player(week, 499);

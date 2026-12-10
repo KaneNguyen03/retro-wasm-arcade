@@ -747,12 +747,15 @@ async function settleRankCount(env: Env, admission: RankAdmission, read: number,
     env.DB.prepare("UPDATE table_writes SET rank_rows = rank_rows + ?2, d1_rows = d1_rows - ?3 WHERE day = ?1").bind(admission.day, read - LIMITS.rankReserveRows, metered ? 1 : 0),
   ];
   if (metered) {
-    statements.push(env.DB.prepare("UPDATE weekly SET seen_rank = ?3, seen_at = ?4 WHERE week = ?1 AND account_id = ?2").bind(admission.week, admission.account, rank, now));
+    statements.push(
+      env.DB.prepare("UPDATE weekly SET seen_rank = ?3, seen_at = ?4 WHERE week = ?1 AND account_id = ?2 AND (seen_at IS NULL OR seen_at <= ?4)").bind(admission.week, admission.account, rank, now),
+    );
   } else {
     statements.push(
       env.DB.prepare(
         `UPDATE weekly SET fresh_count = CASE WHEN fresh_hour = ?3 THEN MAX(0, fresh_count - 1) ELSE fresh_count END,
-           seen_rank = COALESCE(?4, seen_rank), seen_at = CASE WHEN ?4 IS NULL THEN seen_at ELSE ?5 END
+           seen_rank = CASE WHEN ?4 IS NOT NULL AND (seen_at IS NULL OR seen_at <= ?5) THEN ?4 ELSE seen_rank END,
+           seen_at = CASE WHEN ?4 IS NOT NULL AND (seen_at IS NULL OR seen_at <= ?5) THEN ?5 ELSE seen_at END
          WHERE week = ?1 AND account_id = ?2`,
       ).bind(admission.week, admission.account, admission.accountHour, rank, now),
       env.DB.prepare("UPDATE rate_limits SET count = MAX(0, count - 1) WHERE key = ?1 AND window_start = ?2").bind(admission.address, admission.addressHour),

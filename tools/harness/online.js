@@ -358,6 +358,7 @@ async function runViewport(browser, site, api, viewport, opts) {
 
   let toldEarlier = null;
   await record("online-ranking", async ({ check, shot, note }) => {
+    const asked = Date.now();
     await d.open(site.url, query({}));
     await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
     await d.frames(6);
@@ -367,7 +368,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     const top = board && board.body ? board.body.top : [];
     check("the board lists the seeded players and this one", top.length >= SEEDED.length + 1, `${top.length} rows`);
     check("this player's own rank is known", board && board.body && board.body.me && board.body.me.rank >= 1, JSON.stringify(board && board.body && board.body.me));
-    if (board && board.body && board.body.me) toldEarlier = { rank: board.body.me.rank, at: Date.now() };
+    if (board && board.body && board.body.me) toldEarlier = { rank: board.body.me.rank, asked };
     note(`${top.length} players on the board; this player is #${board && board.body && board.body.me ? board.body.me.rank : "?"}`);
     await d.frames(10);
     const image = await shot("", "live weekly board");
@@ -399,10 +400,11 @@ async function runViewport(browser, site, api, viewport, opts) {
       await d.frames(6);
       await tab("tab_ranking", "ranking");
       const board = await waitCall((c) => c.path === "/v1/leaderboard" && calls.indexOf(c) >= from);
+      const answered = Date.now();
       me = board && board.body ? board.body.me : null;
-      if (!me || me.fresh === false || !toldEarlier || hourOf(toldEarlier.at) === hourOf(asked)) break;
-      note("the UTC hour turned since the last fresh count, so the test budget reset; the scenario runs once more");
-      toldEarlier = { rank: me.rank, at: asked };
+      if (!me || me.fresh === false || !toldEarlier || hourOf(toldEarlier.asked) === hourOf(answered)) break;
+      note("the UTC hour turned between the last fresh count and this one, so the test budget reset; the scenario runs once more");
+      toldEarlier = { rank: me.rank, asked };
     }
     check(
       "past the test budget (RANK_BUDGET_TEST:1) the rank comes back not fresh, the one told earlier",
