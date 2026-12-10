@@ -653,7 +653,14 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
     }
     throw e;
   }
-  const outcome = (await db.prepare("SELECT earned, points, coins FROM tickets WHERE id = ?").bind(ticket).first<{ earned: number; points: number; coins: number }>())!;
+  const outcome = (await db
+    .prepare("SELECT earned, points, coins FROM tickets WHERE id = ?")
+    .bind(ticket)
+    .first<{ earned: number; points: number; coins: number }>()
+    .catch((e: unknown) => {
+      boardGen += 1;
+      throw e;
+    }))!;
   if (outcome.points > 0) boardGen += 1;
   const after = (await requireAccount(env, req)) as Account;
   return json({

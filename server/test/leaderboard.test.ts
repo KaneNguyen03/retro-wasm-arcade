@@ -525,6 +525,27 @@ describe("the weekly leaderboard", () => {
     expect(await rankInTime(now + 1 + LIMITS.boardWaitMs), "a count that never settles").toBe(999);
   });
 
+  it("drops the cache when a run commits but its outcome cannot be read back", async () => {
+    const week = weekOf(MONDAY) + 18;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const c = await newAccount(t);
+    const now = t + HOUR;
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now })).data.me.rank).toBe(1);
+    const db = env.DB;
+    const blind = {
+      prepare: (query: string) =>
+        query.includes("SELECT earned, points, coins FROM tickets") ? { bind: () => ({ first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => db.batch(statements),
+    } as unknown as D1Database;
+    const ticket = await call("POST", "/v1/runs", { key: c.key, body: { game: "hook_miner" }, now: now + 1_000 });
+    const finished = await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: c.key, body: { score: 10_000, won: false, seconds: 60 }, now: now + 61_000, env: { DB: blind } });
+    expect(finished.status).toBe(500);
+    expect((await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, c.id).first<{ points: number }>())!.points).toBeGreaterThan(0);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 2_000 })).data.me.rank, "the run in the isolate counts at once").toBe(2);
+  });
+
   it("hands the shared fill and count to waitUntil, so they outlive the request that started them", async () => {
     const week = weekOf(MONDAY) + 17;
     const t = weekStart(week) + HOUR;
