@@ -288,7 +288,12 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
 - **Server:** D1 from `index.ts`, from `coins.ts` and `tables/escrow.ts`
   (the handle is passed in by `index.ts`, or by `table.ts` through
   `escrow.ts` for eligibility, pair caps, holds and settlement), and from
-  `tables/table.ts` (hand counters with `DB.batch`). Durable Object storage
+  `tables/table.ts` (hand counters with `DB.batch`). The leaderboard route,
+  a read for everyone else, writes for a signed-in view that needs a fresh
+  rank count: the day's `table_writes` row (the rank budget's rows and its
+  writes in the tables' D1 tally), the player's `weekly` row and a
+  `rate_limits` counter (`docs/backend.md`, "The budget for fresh rank
+  counts"). Durable Object storage
   in `table.ts` and `lobby.ts`; alarms in `table.ts`. Fetches: to Google in
   `google.ts`; from `index.ts` to both Durable Objects; from a table to the
   lobby in `report()` and `lobbyAllows()`. `config.ts` is pure, and so is
