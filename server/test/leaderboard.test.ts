@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import worker, { cleanUp, LIMITS } from "../src/index";
 import { dayOf, weekOf, weekStart } from "../src/time";
 import { BOARD_RANK_CAP } from "../src/gen/proto";
-import { call, DAY, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
+import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
 
 describe("weeks", () => {
   it("start on Monday 00:00 in Vietnam (Sunday 17:00 UTC)", () => {
@@ -149,7 +149,7 @@ describe("the weekly leaderboard", () => {
     await env.DB.prepare("UPDATE weekly SET points = 999 WHERE week = ? AND account_id = ?").bind(week, b.id).run();
     const cached = await call("GET", "/v1/leaderboard", { key: b.key, now: at + LIMITS.boardCacheMs - 1 });
     expect(rows(cached), "the cached order, with b's own row marked for b").toEqual([["Anh", false], ["Bảo", true]]);
-    expect(cached.data.me, "the viewer's own rank is never cached").toEqual({ rank: 1, points: 999 });
+    expect(cached.data.me, "a viewer whose own position changed is counted afresh").toEqual({ rank: 1, points: 999 });
     expect(rows(await call("GET", "/v1/leaderboard", { now: at + LIMITS.boardCacheMs - 1 }))).toEqual([["Anh", false], ["Bảo", false]]);
     expect(rows(await call("GET", "/v1/leaderboard", { key: b.key, now: at + LIMITS.boardCacheMs }))).toEqual([["Bảo", true], ["Anh", false]]);
     await env.DB.prepare("UPDATE weekly SET points = 1 WHERE week = ? AND account_id = ?").bind(week, b.id).run();
@@ -419,6 +419,9 @@ describe("the weekly leaderboard", () => {
     const warm = await view(a.key, now + 1_000);
     expect([warm.rank, warm.counted]).toEqual([999, false]);
     expect(warm.rows).toBeLessThanOrEqual(5);
+    const z = await newAccount(now - 2 * HOUR);
+    await play(z.key, "tank_siege", 0, { start: now - 2 * HOUR, seconds: 60 });
+    expect(await view(a.key, now + 1_500), "a run that scored nothing changes no board").toMatchObject({ rank: 999, counted: false });
     expect(await view(b.key, now + 2_000)).toMatchObject({ rank: 1000, counted: true });
 
     const c = await newAccount(now - 2 * HOUR);
@@ -451,6 +454,17 @@ describe("the weekly leaderboard", () => {
     expect(burst.map((r) => r.data.me.rank)).toEqual(Array(20).fill(999));
     expect([ran(all.queries, "ORDER BY w.points DESC"), ran(all.queries, "reached_at < ?3")]).toEqual([1, 1]);
 
+    now += LIMITS.boardCacheMs;
+    const first = watch("ORDER BY w.points DESC", true);
+    const leading = call("GET", "/v1/leaderboard", { now, env: first.env });
+    await first.held;
+    const behind = watch("");
+    const earlier = Promise.all(Array.from({ length: 5 }, () => call("GET", "/v1/leaderboard", { key: a.key, now: now - 500, env: behind.env })));
+    first.release();
+    expect((await earlier).map((r) => r.data.me.rank)).toEqual(Array(5).fill(999));
+    expect(ran(behind.queries, "ORDER BY w.points DESC"), "a clock 500 ms behind the entry joins its fill").toBe(0);
+    await leading;
+
     const db = env.DB;
     const failing = (part: string) =>
       ({
@@ -465,6 +479,70 @@ describe("the weekly leaderboard", () => {
     const again = watch("");
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000, env: again.env })).data.me.rank).toBe(999);
     expect([ran(again.queries, "ORDER BY w.points DESC"), ran(again.queries, "reached_at < ?3")]).toEqual([0, 1]);
+  });
+
+  it("starts its own fill or count once another view's has been pending LIMITS.boardWaitMs, so a request that never settles cannot hang the board", async () => {
+    const week = weekOf(MONDAY) + 16;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
+    await env.DB.prepare(
+      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
+       INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, 'ahead' || i, ?3, 0 FROM k`,
+    )
+      .bind(week, 998, p + 1)
+      .run();
+    const db = env.DB;
+    const never = (part: string) => {
+      let reached = () => {};
+      const issued = new Promise<void>((r) => (reached = r));
+      const hang = () => {
+        reached();
+        return new Promise(() => {});
+      };
+      const DB = { prepare: (query: string) => (query.includes(part) ? { bind: () => ({ all: hang, first: hang }) } : db.prepare(query)) } as unknown as D1Database;
+      return { DB, issued };
+    };
+    const rankInTime = async (now: number) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const hung = new Promise<"hung">((r) => (timer = setTimeout(() => r("hung"), 2_000)));
+      const r = await Promise.race([call("GET", "/v1/leaderboard", { key: a.key, now }), hung]);
+      clearTimeout(timer);
+      return r === "hung" ? r : r.data.me.rank;
+    };
+    let now = t + HOUR;
+    const fill = never("ORDER BY w.points DESC");
+    void call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: fill.DB } });
+    await fill.issued;
+    expect(await rankInTime(now + LIMITS.boardWaitMs), "a fill that never settles").toBe(999);
+
+    now += LIMITS.boardWaitMs + LIMITS.boardCacheMs;
+    await call("GET", "/v1/leaderboard", { now });
+    const count = never("reached_at < ?3");
+    void call("GET", "/v1/leaderboard", { key: a.key, now: now + 1, env: { DB: count.DB } });
+    await count.issued;
+    expect(await rankInTime(now + 1 + LIMITS.boardWaitMs), "a count that never settles").toBe(999);
+  });
+
+  it("hands the shared fill and count to waitUntil, so they outlive the request that started them", async () => {
+    const week = weekOf(MONDAY) + 17;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const waited: Promise<unknown>[] = [];
+    const r = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR, deps: { waitUntil: (work) => waited.push(work) } });
+    expect(r.data.me.rank).toBe(1);
+    expect(waited).toHaveLength(2);
+    await Promise.all(waited);
+
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Giang" }, now: t + HOUR });
+    const passed: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (work: Promise<unknown>) => passed.push(work), passThroughOnException: () => {} } as unknown as ExecutionContext;
+    const res = await worker.fetch!(new Request("http://api.test/v1/leaderboard", { headers: { "cf-connecting-ip": freshIp() } }), env, ctx);
+    expect(res.status).toBe(200);
+    expect(passed.length, "the Worker's fetch passes its ctx.waitUntil").toBeGreaterThanOrEqual(1);
+    await Promise.all(passed);
   });
 });
 

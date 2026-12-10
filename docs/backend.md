@@ -121,6 +121,13 @@ The worst cases against 5 million a day:
   miss together share one fill and one count: the day's 5 million would last
   about 57 hours at one address and isolate. Before the count was kept, a key near rank 1,000 read
   about 120,000 a minute, and used up the day in about 40 minutes.
+- **Still open: many accounts near rank 1,000.** Each account is its own
+  position, so views that rotate among several accounts near rank 1,000 pay
+  one count (about 1,002 rows) per account and entry: about 4,450 rows a
+  minute with 4 accounts at one address (the day's 5 million in about 18.7
+  hours), and about 120,000 with 120 accounts (about 41 minutes, as before
+  the count was kept). Closing it needs a budget of rank views per account
+  or per address, a separate decision.
 
 Past these numbers, or with real money involved, the Workers Paid plan
 (5 USD a month) is the step up.
@@ -388,7 +395,7 @@ Each Worker isolate keeps the week's top 50 for 60 s (`LIMITS.boardCacheMs`),
 keyed by week, so a new week (Monday 00:00 in Vietnam) is never served from
 last week's rows. The cache holds account ids only to mark the viewer's own
 row; the ids never leave the server, and each answer marks `me` for its own
-viewer. A run finished or a nickname changed in the same isolate drops the
+viewer. A run that scored (points above 0) or a nickname changed in the same isolate drops the
 cache, including rows a read had already fetched before the change; another
 isolate's change shows within 60 s. A read answers from the rows it checked,
 whatever another request does to the cache meanwhile. The player's own points
@@ -401,7 +408,12 @@ a change in the player's own position is counted afresh. At most
 `LIMITS.rankCountsKept` (10,000) positions are kept per entry. Views that miss
 together share one fill of the top 50 and one count per position: the entry
 is kept from the moment its fill starts, and a fill or a count that fails is
-dropped at once, so the next view tries again. The client asks
+dropped at once, so the next view tries again. The Worker hands that shared
+work to `ctx.waitUntil`, so it keeps running when the request that started it
+is cancelled; and a view that finds a fill or count pending for
+`LIMITS.boardWaitMs` (10 s) starts its own, so nothing can leave the board
+waiting. A request whose clock is up to `LIMITS.boardClockSlackMs` (1 s)
+behind the entry still uses it. The client asks
 for the board only while Ranking is shown, at most every 60 s.
 
 Each isolate also keeps the week's 1,000th row (its points and the time it
