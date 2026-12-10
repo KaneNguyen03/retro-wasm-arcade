@@ -22,7 +22,8 @@ pub mod size {
     pub const HEAD: f32 = 24.0;
 }
 
-/// Smallest size `fit` shrinks text to; below it, `ellipsize` cuts it.
+/// Smallest text size: `fit_number` shrinks to it, `fit` to it or to 85% of
+/// the size, whichever is larger; below that, `fitted` cuts with `ellipsize`.
 pub const FIT_FLOOR: f32 = 12.0;
 
 /// Hub colours on top of `pal`.
@@ -363,13 +364,14 @@ pub fn wrap(s: &str, room: f32, measure: impl Fn(&str) -> f32) -> Vec<usize> {
     starts
 }
 
-/// Text cut to fit `room` at `size`, with "…". Borrows when it fits, which
-/// is the usual case, and allocates once otherwise.
+/// Text cut to fit `room` at `size`, with "…" ("..." in the built-in font,
+/// which has no "…"). Borrows when it fits, which is the usual case, and
+/// allocates once otherwise.
 pub fn ellipsize(s: &str, size: f32, room: f32) -> std::borrow::Cow<'_, str> {
     if text_width(s, size) <= room {
         return std::borrow::Cow::Borrowed(s);
     }
-    let dots = "…";
+    let dots = if font_loaded() { "…" } else { "..." };
     let mut out = String::with_capacity(s.len() + dots.len());
     for c in s.chars() {
         out.push(c);

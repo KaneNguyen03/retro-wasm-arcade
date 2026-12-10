@@ -148,9 +148,9 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
     let plate = plate_rect(av.x, ny, width(s.name, size).max(tag_w).max(40.0), s.field_w, k);
     let a = if s.out { 0.5 } else { 1.0 };
     deck::name_plate(plate, s.turn);
-    put(s.name, av.x, ny, size, alpha(deck::pal().text_hi, a));
+    put(s.name, plate.center().x, ny, size, alpha(deck::pal().text_hi, a));
     if let Some((tag, c)) = s.tag {
-        put(tag, av.x, ny + 18.0 * k, 13.0 * k, alpha(c, a));
+        put(tag, plate.center().x, ny + 18.0 * k, 13.0 * k, alpha(c, a));
     }
     if s.dealer {
         dealer_mark(av + vec2(r * 1.2, -r * 0.8));
