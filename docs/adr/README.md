@@ -19,3 +19,4 @@ the old one, and updates [../architecture.md](../architecture.md),
 | [0005](0005-self-hosted-jenkins.md) | Self-hosted Jenkins that polls GitHub and deploys main; pull requests checked on GitHub Actions without secrets | Accepted, amended 2026-12-05 |
 | [0006](0006-coins-are-free-never-bought-or-sold.md) | Coins are earned free, never bought, sold or transferred | Accepted |
 | [0007](0007-rust-core-thin-typescript-shell.md) | A Rust core behind a thin TypeScript shell; shared values in `crates/proto`, generated for the server and the page | Accepted |
+| [0008](0008-card-strings-fetched-as-json.md) | The card screens' strings are fetched at start as JSON, keyed by compiled `S` variants | Accepted |

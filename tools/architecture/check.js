@@ -484,9 +484,27 @@ function checkWeb(root) {
   return errors;
 }
 
+const FETCHERS = ["src/common.rs", "src/i18n.rs"];
+
+function checkClientFetches(root) {
+  const errors = [];
+  const src = path.join(root, "src");
+  if (!fs.existsSync(src)) return errors;
+  for (const rel of fs.readdirSync(src, { recursive: true }).filter((f) => String(f).endsWith(".rs"))) {
+    const file = path.join(src, String(rel));
+    const shown = posix(path.relative(root, file));
+    if (FETCHERS.includes(shown)) continue;
+    const text = fs.readFileSync(file, "utf8");
+    for (const m of text.matchAll(/\bload_(file|string|ttf_font|texture|sound)\b/g)) {
+      errors.push(`${shown}:${text.slice(0, m.index).split("\n").length}: fetches a file at run time; only ${FETCHERS.join(" (the font) and ")} (the card strings) do (docs/adr/0008)`);
+    }
+  }
+  return errors;
+}
+
 /** Returns every architecture violation in the tree at `root`, given `cargo metadata --format-version 1 --no-deps` output; an empty list means the layers hold. */
 function check({ root, metadata }) {
-  return [...checkCrates(metadata), ...Object.values(PURE_CRATES).flatMap((dir) => checkPureSource(root, dir)), ...checkServer(root), ...checkWeb(root)];
+  return [...checkCrates(metadata), ...Object.values(PURE_CRATES).flatMap((dir) => checkPureSource(root, dir)), ...checkServer(root), ...checkWeb(root), ...checkClientFetches(root)];
 }
 
 function main() {
@@ -512,7 +530,7 @@ function main() {
     console.log(`architecture: ${errors.length} violation${errors.length === 1 ? "" : "s"} (docs/architecture.md, "Allowed dependencies")`);
     process.exit(1);
   }
-  console.log("architecture: crate layers, the pure crates' sources, server and web imports ok");
+  console.log("architecture: crate layers, the pure crates' sources, server and web imports, the client's fetches ok");
 }
 
 module.exports = { check, imports };
