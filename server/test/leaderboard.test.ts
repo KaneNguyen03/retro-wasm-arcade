@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import worker, { cleanUp, LIMITS } from "../src/index";
 import { dayOf, weekOf, weekStart } from "../src/time";
 import { BOARD_RANK_CAP } from "../src/gen/proto";
+import { sha256 } from "../src/crypto";
+import { TABLE_LIMITS } from "../src/tables/config";
 import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
 
 describe("weeks", () => {
@@ -32,6 +34,48 @@ function seed(week: number, prefix: string, from: number, to: number, points: nu
     env.DB.prepare(`${numbers} INSERT OR IGNORE INTO accounts (id, nickname, recovery_hash, created_at) SELECT ?3 || i, ?3 || i, 'hash:' || ?3 || i, 0 FROM k`).bind(from, to, prefix),
     env.DB.prepare(`${numbers} INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?4, ?3 || i, ?5, ?6 + i * ?7 FROM k`).bind(from, to, prefix, week, points, reachedAt, step),
   ]);
+}
+
+function meter() {
+  const log: { sql: string; read: number; written: number }[] = [];
+  const db = env.DB;
+  const sqlOf = new WeakMap<object, string>();
+  const patch = (s: any, sql: string) => {
+    sqlOf.set(s, sql);
+    const all = s.all.bind(s);
+    const run = s.run.bind(s);
+    const bind = s.bind.bind(s);
+    s.all = async (...a: unknown[]) => {
+      const r = await all(...a);
+      log.push({ sql, read: r.meta.rows_read, written: r.meta.rows_written });
+      return r;
+    };
+    s.run = async (...a: unknown[]) => {
+      const r = await run(...a);
+      log.push({ sql, read: r.meta.rows_read, written: r.meta.rows_written });
+      return r;
+    };
+    s.first = async (col?: string) => {
+      const first = (await s.all()).results[0] ?? null;
+      return col ? (first ? first[col] : null) : first;
+    };
+    s.bind = (...a: unknown[]) => patch(bind(...a), sql);
+    return s;
+  };
+  const DB = {
+    prepare: (query: string) => patch(db.prepare(query), query),
+    batch: async (statements: D1PreparedStatement[]) => {
+      const results = await db.batch(statements);
+      results.forEach((r, i) => log.push({ sql: sqlOf.get(statements[i]) ?? "", read: r.meta.rows_read, written: r.meta.rows_written }));
+      return results;
+    },
+  } as unknown as D1Database;
+  return {
+    env: { DB },
+    written: () => log.reduce((s, x) => s + x.written, 0),
+    ran: (part: string) => log.filter((x) => x.sql.includes(part)).length,
+    readBy: (part: string) => log.filter((x) => x.sql.includes(part)).reduce((s, x) => s + x.read, 0),
+  };
 }
 
 function watch(sql: string | string[], hold = false) {
@@ -330,7 +374,8 @@ describe("the weekly leaderboard", () => {
     const late = call("GET", "/v1/leaderboard", { key: a.key, now, env: early.env });
     await early.held;
     await others("higher", 500, p + 2);
-    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 1]);
+    now += LIMITS.boardWaitMs;
+    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 2]);
     early.release();
     expect((await late).data.me.rank).toBe(BOARD_RANK_CAP + 1);
     await at(700);
@@ -340,10 +385,14 @@ describe("the weekly leaderboard", () => {
     await at(400);
     const db = env.DB;
     const broken = {
-      prepare: (query: string) => (query.includes("OFFSET") ? { bind: () => ({ first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query)),
+      prepare: (query: string) =>
+        query.includes("OFFSET") ? { bind: () => ({ all: () => Promise.reject(new Error("D1_ERROR")), first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => db.batch(statements),
     } as unknown as D1Database;
     expect(await view(broken)).toEqual([200, BOARD_RANK_CAP + 1, 0]);
-    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 1]);
+    expect(await view(), "the count is kept, and the fetch waits for the next count").toEqual([200, BOARD_RANK_CAP + 1, 0]);
+    now += LIMITS.rankCountMs;
+    expect(await view(), "the next count fetches again").toEqual([200, BOARD_RANK_CAP + 1, 2]);
     expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 0]);
   });
 
@@ -647,6 +696,161 @@ describe("the weekly leaderboard", () => {
 function pointsOf(score: number): number {
   return Math.floor(Math.sqrt(score) / 2) + 5;
 }
+
+describe("the budget for fresh rank counts", () => {
+  const COUNT = "reached_at < ?3";
+  const hourOf = (now: number) => Math.floor(now / HOUR);
+  const tally = async (now: number) =>
+    (await env.DB.prepare("SELECT rank_rows, d1_rows FROM table_writes WHERE day = ?").bind(Math.floor(now / DAY)).first<{ rank_rows: number; d1_rows: number }>()) ?? { rank_rows: 0, d1_rows: 0 };
+  const own = (week: number, id: string) =>
+    env.DB.prepare("SELECT seen_rank, seen_at, fresh_hour, fresh_count FROM weekly WHERE week = ? AND account_id = ?")
+      .bind(week, id)
+      .first<{ seen_rank: number | null; seen_at: number | null; fresh_hour: number; fresh_count: number }>();
+  const addressKey = async (ip: string) => {
+    const salt = (await env.DB.prepare("SELECT value FROM meta WHERE key = 'ip_salt'").first<{ value: string }>())!.value;
+    return `rankcount:${(await sha256(salt + ip)).slice(0, 32)}`;
+  };
+  const addressCount = async (ip: string, now: number) =>
+    (await env.DB.prepare("SELECT count FROM rate_limits WHERE key = ? AND window_start = ?").bind(await addressKey(ip), hourOf(now)).first<{ count: number }>())?.count ?? 0;
+  const player = async (week: number, ahead: number) => {
+    const t = weekStart(week) + HOUR;
+    if (ahead > 0) await seed(week, `w${week}x`, 1, ahead, 30);
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const points = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
+    return { ...a, t, points };
+  };
+
+  it("meters a fresh count of 200 rows or more against the account, the address and the day, and writes exactly what it counts in the tables' D1 tally", async () => {
+    const week = weekOf(MONDAY) + 23;
+    const a = await player(week, 499);
+    const now = a.t + HOUR;
+    const m = meter();
+    const r = await call("GET", "/v1/leaderboard", { key: a.key, now, ip: "203.0.113.7", env: m.env });
+    expect(r.data.me).toEqual({ rank: 500, points: a.points });
+    expect(await own(week, a.id)).toEqual({ seen_rank: 500, seen_at: now, fresh_hour: hourOf(now), fresh_count: 1 });
+    expect(await addressCount("203.0.113.7", now)).toBe(1);
+    const day = await tally(now);
+    expect(day.rank_rows, "the rows the count really read").toBe(m.readBy(COUNT));
+    expect(day.rank_rows).toBeGreaterThanOrEqual(LIMITS.rankMeterRows);
+    expect(day.d1_rows, "the rows the limiter really wrote").toBe(m.written());
+  });
+
+  it("charges a cheaper fresh count to the day alone, and nothing to the account or the address", async () => {
+    const week = weekOf(MONDAY) + 24;
+    const a = await player(week, LIMITS.boardSize + 10);
+    const now = a.t + HOUR;
+    const m = meter();
+    const r = await call("GET", "/v1/leaderboard", { key: a.key, now, ip: "203.0.113.8", env: m.env });
+    expect(r.data.me).toEqual({ rank: LIMITS.boardSize + 11, points: a.points });
+    expect(await own(week, a.id)).toMatchObject({ seen_rank: null, fresh_count: 0 });
+    expect(await addressCount("203.0.113.8", now)).toBe(0);
+    const day = await tally(now);
+    expect(day.rank_rows).toBe(m.readBy(COUNT));
+    expect(day.rank_rows).toBeLessThan(LIMITS.rankMeterRows);
+    expect(day.d1_rows).toBe(m.written());
+  });
+
+  it("answers the last rank this week, marked not fresh and writing nothing, once the account's hourly budget is spent; the next hour counts again", async () => {
+    const week = weekOf(MONDAY) + 25;
+    const a = await player(week, 499);
+    let now = a.t + HOUR;
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now })).data.me.rank).toBe(500);
+    await env.DB.prepare("UPDATE weekly SET fresh_count = ? WHERE week = ? AND account_id = ?").bind(LIMITS.rankCountsPerAccountHour, week, a.id).run();
+    now += LIMITS.rankCountMs;
+    const m = meter();
+    const stale = await call("GET", "/v1/leaderboard", { key: a.key, now, env: m.env });
+    expect(stale.data.me).toEqual({ rank: 500, points: a.points, fresh: false });
+    expect([m.ran(COUNT), m.written()], "no count and no write").toEqual([0, 0]);
+    now = (hourOf(now) + 1) * HOUR + 1_000;
+    const next = await call("GET", "/v1/leaderboard", { key: a.key, now });
+    expect(next.data.me).toEqual({ rank: 500, points: a.points });
+  });
+
+  it("answers not fresh past the address's hourly budget, and fresh from another address", async () => {
+    const week = weekOf(MONDAY) + 26;
+    const a = await player(week, 499);
+    const now = a.t + HOUR;
+    await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?)").bind(await addressKey("203.0.113.9"), hourOf(now), LIMITS.rankCountsPerIpHour).run();
+    const m = meter();
+    const stale = await call("GET", "/v1/leaderboard", { key: a.key, now, ip: "203.0.113.9", env: m.env });
+    expect(stale.data.me).toEqual({ points: a.points, fresh: false });
+    expect([m.ran(COUNT), m.written()]).toEqual([0, 0]);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000, ip: "203.0.113.10" })).data.me).toEqual({ rank: 500, points: a.points });
+  });
+
+  it("answers not fresh once the day's rank rows or the tables' D1 rows would pass their ceiling, and still answers exactly what needs no count", async () => {
+    const week = weekOf(MONDAY) + 27;
+    const a = await player(week, 499);
+    const lead = await newAccount(a.t);
+    await play(lead.key, "hook_miner", 10_000, { start: a.t, seconds: 60 });
+    const now = a.t + HOUR;
+    const day = Math.floor(now / DAY);
+    await env.DB.prepare("INSERT OR REPLACE INTO table_writes (day, rank_rows, d1_rows) VALUES (?, ?, 0)").bind(day, LIMITS.rankRowsDay - 100).run();
+    const m = meter();
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: m.env })).data.me).toEqual({ points: a.points, fresh: false });
+    expect([m.ran(COUNT), m.written()], "the day's rank rows").toEqual([0, 0]);
+    expect((await call("GET", "/v1/leaderboard", { key: lead.key, now })).data.me.rank, "a top-50 viewer needs no count").toBe(1);
+    await env.DB.prepare("UPDATE table_writes SET rank_rows = 0, d1_rows = ? WHERE day = ?").bind(TABLE_LIMITS.d1RowsAllTablesDay - 1, day).run();
+    const n = meter();
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000, env: n.env })).data.me).toEqual({ points: a.points, fresh: false });
+    expect([n.ran(COUNT), n.written()], "the tables' D1 rows").toEqual([0, 0]);
+  });
+
+  it("never answers last week's rank this week", async () => {
+    const week = weekOf(MONDAY) + 28;
+    const a = await player(week, 499);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: a.t + HOUR })).data.me.rank).toBe(500);
+    const next = weekStart(week + 1) + HOUR;
+    await seed(week + 1, `w${week}n`, 1, LIMITS.boardSize + 10, 30);
+    await play(a.key, "tank_siege", 900, { start: next, seconds: 60 });
+    await env.DB.prepare("UPDATE weekly SET fresh_hour = ?, fresh_count = ? WHERE week = ? AND account_id = ?").bind(hourOf(next + HOUR), LIMITS.rankCountsPerAccountHour, week + 1, a.id).run();
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: next + HOUR })).data.me).toEqual({ points: expect.any(Number), fresh: false });
+  });
+
+  it("admits views that miss together once, and gives a failed count's rows back", async () => {
+    const week = weekOf(MONDAY) + 32;
+    const a = await player(week, 499);
+    const now = a.t + HOUR;
+    const m = meter();
+    const burst = await Promise.all(Array.from({ length: 20 }, () => call("GET", "/v1/leaderboard", { key: a.key, now, ip: "203.0.113.11", env: m.env })));
+    expect(burst.map((r) => r.data.me.rank)).toEqual(Array(20).fill(500));
+    expect(await own(week, a.id)).toMatchObject({ fresh_count: 1 });
+    expect(await addressCount("203.0.113.11", now)).toBe(1);
+    expect((await tally(now)).d1_rows).toBe(m.written());
+    const before = await tally(now);
+    const db = env.DB;
+    const failing = {
+      prepare: (query: string) => (query.includes(COUNT) ? { bind: () => ({ all: () => Promise.reject(new Error("D1_ERROR")), first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query)),
+      batch: (statements: D1PreparedStatement[]) => db.batch(statements),
+    } as unknown as D1Database;
+    await env.DB.prepare("UPDATE weekly SET points = points + 1, reached_at = ? WHERE week = ? AND account_id = ?").bind(now + 1_000, week, a.id).run();
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 2_000, env: { DB: failing } })).status).toBe(500);
+    const after = await tally(now);
+    expect(after.rank_rows, "the reservation is given back").toBe(before.rank_rows);
+  });
+
+  it("charges a capped count's fetch of the 1,000th row to the same reservation", async () => {
+    const week = weekOf(MONDAY) + 33;
+    const a = await player(week, BOARD_RANK_CAP + 5);
+    const now = a.t + HOUR;
+    const m = meter();
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: m.env })).data.me.rank).toBe(BOARD_RANK_CAP + 1);
+    expect((await tally(now)).rank_rows).toBe(m.readBy(COUNT) + m.readBy("OFFSET"));
+    expect(m.readBy("OFFSET")).toBeGreaterThan(0);
+  });
+
+  it("meters every count and lowers the account's budget under the development-only RANK_BUDGET_TEST", async () => {
+    const week = weekOf(MONDAY) + 34;
+    const a = await player(week, LIMITS.boardSize + 10);
+    const now = a.t + HOUR;
+    const dev = { RANK_BUDGET_TEST: "1" };
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: dev })).data.me).toEqual({ rank: LIMITS.boardSize + 11, points: a.points });
+    await play(a.key, "tank_siege", 1, { start: now + 1_000, seconds: 3 });
+    const later = await call("GET", "/v1/leaderboard", { key: a.key, now: now + 5_000, env: dev });
+    expect(later.data.me).toEqual({ rank: LIMITS.boardSize + 11, points: a.points + 1, fresh: false });
+  });
+});
 
 describe("reads", () => {
   it("are limited per address and minute", async () => {
