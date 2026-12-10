@@ -233,7 +233,7 @@ describe("the weekly leaderboard", () => {
     await ahead(1, BOARD_RANK_CAP - 1);
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR })).data.me.rank).toBe(BOARD_RANK_CAP);
     await ahead(BOARD_RANK_CAP, BOARD_RANK_CAP + 5);
-    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR + LIMITS.boardCacheMs })).data.me.rank).toBe(BOARD_RANK_CAP + 1);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR + LIMITS.rankCountMs })).data.me.rank).toBe(BOARD_RANK_CAP + 1);
   });
 
   it("reads about BOARD_RANK_CAP rows at most for a player's rank, however many tie with them", async () => {
@@ -254,7 +254,7 @@ describe("the weekly leaderboard", () => {
     let now = t + HOUR;
     const rank = async () => {
       const count = watch("reached_at < ?3");
-      now += LIMITS.boardCacheMs;
+      now += LIMITS.rankCountMs;
       const board = await call("GET", "/v1/leaderboard", { key: a.key, now, env: count.env });
       expect(count.reads.length).toBeLessThanOrEqual(1);
       for (const n of count.reads) expect(n).toBeLessThanOrEqual(BOARD_RANK_CAP + 10);
@@ -387,7 +387,7 @@ describe("the weekly leaderboard", () => {
     expect(warm.rows).toBeLessThanOrEqual(5);
   });
 
-  it("keeps the count ahead of a position 60 s with the top rows, so a repeated view reads about 3 rows, and a run finished here makes it exact again", async () => {
+  it("keeps the count ahead of a position 5 minutes, past the top rows' 60 s, so a repeated view reads about 3 rows, and a run finished here makes it exact again", async () => {
     const week = weekOf(MONDAY) + 14;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
@@ -429,7 +429,8 @@ describe("the weekly leaderboard", () => {
     expect(await pointsOfAccount(c.id)).toBeGreaterThan(p);
     expect(await view(a.key, now + 3_000)).toMatchObject({ rank: 1000, counted: true });
     expect(await view(a.key, now + 4_000)).toMatchObject({ rank: 1000, counted: false });
-    expect(await view(a.key, now + 3_000 + LIMITS.boardCacheMs)).toMatchObject({ rank: 1000, counted: true });
+    expect(await view(a.key, now + 3_000 + LIMITS.boardCacheMs), "the top rows refill after 60 s, the count stays").toMatchObject({ rank: 1000, counted: false });
+    expect(await view(a.key, now + 3_000 + LIMITS.rankCountMs), "counted again after 5 minutes").toMatchObject({ rank: 1000, counted: true });
   });
 
   it("shares one fill and one count among views that miss together, and keeps no failed one", async () => {
@@ -448,7 +449,7 @@ describe("the weekly leaderboard", () => {
     let now = t + HOUR;
     await call("GET", "/v1/leaderboard", { key: a.key, now });
 
-    now += LIMITS.boardCacheMs;
+    now += LIMITS.rankCountMs;
     const all = watch("");
     const burst = await Promise.all(Array.from({ length: 20 }, () => call("GET", "/v1/leaderboard", { key: a.key, now, env: all.env })));
     expect(burst.map((r) => r.data.me.rank)).toEqual(Array(20).fill(999));
@@ -474,7 +475,7 @@ describe("the weekly leaderboard", () => {
     now += LIMITS.boardCacheMs;
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: failing("ORDER BY w.points DESC") } })).status).toBe(500);
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000 })).data.me.rank).toBe(999);
-    now += 1_000 + LIMITS.boardCacheMs;
+    now += 1_000 + LIMITS.rankCountMs;
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: failing("reached_at < ?3") } })).status).toBe(500);
     const again = watch("");
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000, env: again.env })).data.me.rank).toBe(999);
@@ -517,7 +518,7 @@ describe("the weekly leaderboard", () => {
     await fill.issued;
     expect(await rankInTime(now + LIMITS.boardWaitMs), "a fill that never settles").toBe(999);
 
-    now += LIMITS.boardWaitMs + LIMITS.boardCacheMs;
+    now += LIMITS.boardWaitMs + LIMITS.rankCountMs;
     await call("GET", "/v1/leaderboard", { now });
     const count = never("reached_at < ?3");
     void call("GET", "/v1/leaderboard", { key: a.key, now: now + 1, env: { DB: count.DB } });
@@ -544,6 +545,46 @@ describe("the weekly leaderboard", () => {
     expect(finished.status).toBe(500);
     expect((await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, c.id).first<{ points: number }>())!.points).toBeGreaterThan(0);
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 2_000 })).data.me.rank, "the run in the isolate counts at once").toBe(2);
+  });
+
+  it("drops the cache when a run's batch or a nickname change reports an error, since either may have been applied", async () => {
+    const week = weekOf(MONDAY) + 19;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Hà" }, now: t });
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const c = await newAccount(t);
+    const now = t + HOUR;
+    const board = async (at: number) => (await call("GET", "/v1/leaderboard", { key: a.key, now: at })).data;
+    expect((await board(now)).me.rank).toBe(1);
+    const db = env.DB;
+    const lostAfterCommit = {
+      prepare: (query: string) => db.prepare(query),
+      batch: async (statements: D1PreparedStatement[]) => {
+        await db.batch(statements);
+        throw new Error("D1_ERROR: the connection was lost");
+      },
+    } as unknown as D1Database;
+    const ticket = await call("POST", "/v1/runs", { key: c.key, body: { game: "hook_miner" }, now: now + 1_000 });
+    const run = await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: c.key, body: { score: 10_000, won: false, seconds: 60 }, now: now + 61_000, env: { DB: lostAfterCommit } });
+    expect(run.status).toBe(500);
+    expect((await board(now + 2_000)).me.rank, "a run whose batch reported an error, but was applied").toBe(2);
+
+    const renamedThenLost = {
+      prepare: (query: string) => {
+        const statement = db.prepare(query);
+        if (!query.startsWith("UPDATE accounts SET nickname")) return statement;
+        return {
+          bind: (...args: unknown[]) => {
+            const bound = statement.bind(...args);
+            return { run: async () => (await bound.run(), Promise.reject(new Error("D1_ERROR: the connection was lost"))) };
+          },
+        };
+      },
+    } as unknown as D1Database;
+    const renamed = await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Hà Ba" }, now: now + 3_000, env: { DB: renamedThenLost } });
+    expect(renamed.status).toBe(500);
+    expect((await board(now + 4_000)).top.map((r: { nickname: string }) => r.nickname), "a rename that reported an error, but was applied").toContain("Hà Ba");
   });
 
   it("hands the shared fill and count to waitUntil, so they outlive the request that started them", async () => {
