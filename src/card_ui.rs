@@ -106,13 +106,16 @@ pub struct SheetRow {
     pub session: Option<i32>,
 }
 
+const NAME_LEAST: f32 = 40.0;
+
 fn number_columns(width: f32, ncols: usize, rows: &[SheetRow], measure: impl Fn(&str, f32) -> f32) -> Vec<f32> {
     let even = ((width - 24.0) * 0.55 / ncols.max(1) as f32).max(48.0);
     let amount = |v: i32| crate::kit::figures_width(&crate::kit::num(v.into(), true), 13.0, &measure);
     let cols: Vec<f32> = (0..ncols)
         .map(|i| even.max(rows.iter().filter_map(|x| x.parts.iter().copied().chain([x.total]).chain(x.session).nth(i)).map(amount).fold(0.0, f32::max) + 4.0))
         .collect();
-    let (sum, most) = (cols.iter().sum::<f32>(), width - 24.0 - 80.0);
+    let tag = rows.iter().filter_map(|x| x.tag).map(|t| measure(t, 12.0) + 14.0).fold(0.0, f32::max);
+    let (sum, most) = (cols.iter().sum::<f32>(), width - 24.0 - 28.0 - 6.0 - NAME_LEAST - tag);
     cols.into_iter().map(|c| if sum > most { c * most / sum } else { c }).collect()
 }
 
@@ -187,19 +190,25 @@ mod tests {
         let row = |name: &str, place: i32, total: i32, session: i32| SheetRow { name: name.into(), color: GOLD, place: 1, parts: vec![place, 0, 0], total, tag: None, session: Some(session) };
         let small = [row("ECHO", 4, 4, 12), row("BIT", -4, -4, -12)];
         assert_eq!(number_columns(396.0, 5, &small, font_width), vec![48.0; 5], "small amounts leave the names their room");
-        for big in [10_200, -123_456, 9_999_999] {
+        for big in [10_200, -123_456] {
             let rows = [row("Nguyễn Thị Ánh", 600, big, big), row("ECHO", -200, -40, -40)];
             let cols = number_columns(396.0, 5, &rows, font_width);
-            let names = 396.0 - 24.0 - cols.iter().sum::<f32>() - 28.0 - 6.0;
-            assert!(names >= font_width("Nguy…", 12.0), "{big}: {names} left for a name");
-            if big == 9_999_999 {
-                continue;
-            }
             for (i, col) in cols.iter().enumerate() {
                 let widest = rows.iter().map(|r| r.parts.iter().copied().chain([r.total]).chain(r.session).nth(i).unwrap()).map(|v| crate::kit::figures_width(&crate::kit::num(v.into(), true), 13.0, font_width)).fold(0.0, f32::max);
                 assert!(widest <= col - 4.0, "{big}: column {i} holds {widest} in {col}");
             }
             assert!(cols[0] == 48.0 && cols[1] == 48.0, "{big}: only the columns that need it widen: {cols:?}");
+        }
+        for big in [10_200, -123_456, 9_999_999] {
+            for tag in [None, Some("Stuck on a 2"), Some("Mắc heo")] {
+                let rows = [row("Nguyễn Thị Ánh", 600, big, big), SheetRow { tag, ..row("Nguyễn Thị Ánh", -600, -big, -big) }, row("ECHO", -200, -40, -40)];
+                let cols = number_columns(396.0, 5, &rows, font_width);
+                for r in &rows {
+                    let tag = r.tag.map_or(0.0, |t| font_width(t, 12.0) + 14.0);
+                    let names = 396.0 - 24.0 - cols.iter().sum::<f32>() - 28.0 - 6.0 - tag;
+                    assert!(names >= NAME_LEAST - 0.01, "{big}: {names} left for a name beside {:?}", r.tag);
+                }
+            }
         }
     }
 }
