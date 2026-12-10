@@ -78,12 +78,12 @@ export const LIMITS = {
   boardSize: 50,
   /** How long one isolate keeps the board's top rows, in ms. */
   boardCacheMs: 60_000,
-  /** Counts of the players ahead of a position, kept with the board's top rows. */
+  /** Counts of the players ahead of a position kept at once, per isolate. */
   rankCountsKept: 10_000,
+  /** How long one isolate keeps the counts of the players ahead of a position, in ms. */
+  rankCountMs: 300_000,
   /** How long a board view waits on a fill or count another view started before it starts its own, in ms. */
   boardWaitMs: 10_000,
-  /** How far a request's clock may be behind the board's entry and still use it, in ms. */
-  boardClockSlackMs: 1_000,
   /** Largest request body, in bytes. */
   maxBody: 2_048,
   /** Table joins (quick join, private rooms, a room code) per address and hour. */
@@ -432,10 +432,13 @@ async function setNickname(env: Env, req: Request, now: number): Promise<Respons
   if (changes >= LIMITS.nicknameChangesPerDay) {
     throw new HttpError(429, "rate_limited", "too many nickname changes today");
   }
-  await env.DB.prepare("UPDATE accounts SET nickname = ?, nick_day = ?, nick_changes = ? WHERE id = ?")
-    .bind(nickname, today, changes + 1, a.id)
-    .run();
-  boardGen += 1;
+  try {
+    await env.DB.prepare("UPDATE accounts SET nickname = ?, nick_day = ?, nick_changes = ? WHERE id = ?")
+      .bind(nickname, today, changes + 1, a.id)
+      .run();
+  } finally {
+    boardGen += 1;
+  }
   return json({ nickname });
 }
 
@@ -651,6 +654,7 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
     if (/CHECK/i.test(String((e as Error).message || e))) {
       throw new HttpError(409, "ticket_used");
     }
+    boardGen += 1;
     throw e;
   }
   const outcome = (await db
@@ -688,8 +692,9 @@ let topRows: {
   gen: number;
   rows: Promise<{ account_id: string; points: number; nickname: string; total: number }[]>;
   done: boolean;
-  counts: Map<string, { count: Promise<number>; at: number; done: boolean }>;
 } | null = null;
+
+let rankCounts: { week: number; gen: number; at: number; counts: Map<string, { count: Promise<number>; at: number; done: boolean }> } | null = null;
 
 async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Promise<Response> {
   limitReads(req, now);
@@ -700,7 +705,6 @@ async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Pro
     !board ||
     board.gen !== boardGen ||
     board.week !== week ||
-    now < board.at - LIMITS.boardClockSlackMs ||
     now - board.at >= LIMITS.boardCacheMs ||
     (!board.done && now - board.at >= LIMITS.boardWaitMs)
   ) {
@@ -712,7 +716,7 @@ async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Pro
       .bind(week, LIMITS.boardSize)
       .all<{ account_id: string; points: number; nickname: string; total: number }>()
       .then((top) => top.results);
-    const entry = { week, at: now, gen: boardGen, rows, done: false, counts: new Map<string, { count: Promise<number>; at: number; done: boolean }>() };
+    const entry = { week, at: now, gen: boardGen, rows, done: false };
     const filled = rows.then(
       () => {
         entry.done = true;
@@ -737,7 +741,12 @@ async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Pro
       mine = { rank: BOARD_RANK_CAP + 1, points: row.points };
     } else if (row) {
       const key = `${row.points}:${row.reached_at}`;
-      const counts = board.counts;
+      let positions = rankCounts;
+      if (!positions || positions.week !== week || positions.gen !== boardGen || now - positions.at >= LIMITS.rankCountMs) {
+        positions = { week, gen: boardGen, at: now, counts: new Map() };
+        rankCounts = positions;
+      }
+      const counts = positions.counts;
       let counting = counts.get(key);
       if (!counting || (!counting.done && now - counting.at >= LIMITS.boardWaitMs)) {
         const count = env.DB.prepare(

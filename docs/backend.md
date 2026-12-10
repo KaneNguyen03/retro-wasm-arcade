@@ -98,36 +98,47 @@ Worker isolate, and the player's own rank counts at most
 higher scores first, then the equal scores reached earlier, up to what is
 left of the cap, so players tied behind are never read). Each isolate also
 keeps the week's 1,000th row, so a player behind it is told "1,000+" without
-the count (see "Weekly leaderboard"). Rows read per board view, measured in
-Miniflare: the key's lookup 2, the player's own row 1, the count, and the
-top-50 fill (100: 50 index rows and 50 accounts) when the 60 s entry has
-expired:
+the count, and keeps each position's count for 5 minutes (see "Weekly
+leaderboard"). Rows read per board view, measured in Miniflare: the key's
+lookup 2, the player's own row 1, the count, and the top-50 fill (100: 50
+index rows and 50 accounts) when the 60 s entry has expired:
 
 | Board view | Rows read |
 | --- | --- |
 | Anonymous | 0; 100 when the entry has expired |
-| Ranked up to 1,000 | about as many as the rank, up to about 1,005 near rank 1,000, the first time a position is counted in an entry; 3 for the same position again while the entry lasts; 100 more when the entry has expired |
+| Ranked up to 1,000 | about as many as the rank, up to about 1,005 near rank 1,000, the first time a position is counted; 3 for the same position again within 5 minutes; 100 more when the top 50's 60 s entry has expired |
 | Ranked past 1,000 | 3; 103 when the entry has expired; about 2,105 for the first such view in an isolate in a week, and again when the week's 1,000th row has moved past the one kept. Before the 1,000th row was kept: about 1,005, and 1,105 when the entry had expired |
 
-The worst cases against 5 million a day:
-- **One Ranking screen left open** asks every 60 s, 1,440 times a day. Alone,
-  it always finds the 60 s entry expired: about 150,000 rows a day (3%)
-  ranked past 1,000, and about 1.6 million (32%) ranked near 1,000, which
-  every capped view also cost before the 1,000th row was kept.
-- **The read limit** is 120 a minute per address in each isolate (no limit
-  per account). At that rate a key ranked past 1,000 reads about 460 rows a
-  minute, and a key ranked near 1,000 about 1,460 (its count once an entry,
-  then 3 a view), sent one after another or all at once, since views that
-  miss together share one fill and one count: the day's 5 million would last
-  about 57 hours at one address and isolate. Before the count was kept, a key near rank 1,000 read
-  about 120,000 a minute, and used up the day in about 40 minutes.
-- **Still open: many accounts near rank 1,000.** Each account is its own
-  position, so views that rotate among several accounts near rank 1,000 pay
-  one count (about 1,002 rows) per account and entry: about 4,450 rows a
-  minute with 4 accounts at one address (the day's 5 million in about 18.7
-  hours), and about 120,000 with 120 accounts (about 41 minutes, as before
-  the count was kept). Closing it needs a budget of rank views per account
-  or per address, a separate decision.
+The worst cases against 5 million a day, measured in Miniflare at the read
+limit (120 views a minute per address in each isolate; there is no limit per
+account), with the viewers near rank 1,000 so that every rank is an exact
+count:
+
+| Views from one address | Rows a minute | The day's 5 million last |
+| --- | --- | --- |
+| one Ranking screen left open (1 view a minute) | about 300 | (about 440,000 a day, 9%) |
+| 1 account | about 660 | about 126 h |
+| 4 accounts | about 1,260 | about 66 h |
+| 48 accounts | about 9,850 | about 8.5 h |
+| 120 accounts | about 23,000 | about 3.6 h |
+| 1 account, a 1-point run every 40 s | about 2,400 | about 35 h |
+| 4 accounts, a 1-point run every 40 s each | about 24,800 | about 3.4 h |
+| 9 accounts, a 1-point run every 40 s each | about 115,000 | about 43 min |
+
+- **Without runs**, each account is its own position and is counted once
+  every 5 minutes, so it takes about 600 accounts at one address for every
+  view to be a count (about 120,000 rows a minute). With the count kept 60 s,
+  as before, that took about 120 accounts, and one account read about 1,460
+  rows a minute; one Ranking screen left open read about 1.6 million rows a
+  day (32%).
+- **With runs: still open.** Every run that scores re-keys that account's
+  position and, in the same isolate, drops every kept count, so a 1-point
+  run every 40 s per account (the most the ticket limit allows) defeats both
+  the 5 minutes and the 60 s. About 9 accounts reach the per-address ceiling
+  of about 120,000 rows a minute. Only the daily points cap ends it: about
+  1,000 one-point runs per account a day, about 11 hours at one every 40 s.
+  Closing it needs a budget of rank views per account or per address, a
+  separate decision.
 
 Past these numbers, or with real money involved, the Workers Paid plan
 (5 USD a month) is the step up.
@@ -400,21 +411,24 @@ cache, including rows a read had already fetched before the change; another
 isolate's change shows within 60 s. A read answers from the rows it checked,
 whatever another request does to the cache meanwhile. The player's own points
 are read on every view. The count of players ahead of a position (its points
-and the time it reached them) is kept in the same entry, so it lives as long:
-60 s, dropped by a change made in the isolate, and never across weeks. A
-player's own rank can therefore be up to 60 s old for a change made in another
-isolate, like the top 50, and is exact again after any change made in its own;
-a change in the player's own position is counted afresh. At most
-`LIMITS.rankCountsKept` (10,000) positions are kept per entry. Views that miss
-together share one fill of the top 50 and one count per position: the entry
-is kept from the moment its fill starts, and a fill or a count that fails is
-dropped at once, so the next view tries again. The Worker hands that shared
-work to `ctx.waitUntil`, so it keeps running when the request that started it
-is cancelled; and a view that finds a fill or count pending for
-`LIMITS.boardWaitMs` (10 s) starts its own, so nothing can leave the board
-waiting. A request whose clock is up to `LIMITS.boardClockSlackMs` (1 s)
-behind the entry still uses it. The client asks
-for the board only while Ranking is shown, at most every 60 s.
+and the time it reached them) is kept for 5 minutes (`LIMITS.rankCountMs`),
+apart from the top 50's 60 s, dropped by the same generation (a run that
+scored or a rename in the isolate) and never across weeks. A player's own
+rank can therefore be up to 5 minutes old for a change made in another
+isolate, and is exact again after any change made in its own; a change in the
+player's own position is counted afresh. At most `LIMITS.rankCountsKept`
+(10,000) positions are kept at once. A run whose batch, or a rename whose
+update, reports an error also drops the cache, since it may have been applied.
+Views that miss together share one fill of the top 50 and one count per
+position: the entry is kept from the moment its fill starts, and a fill or a
+count that fails is dropped at once, so the next view tries again. The Worker
+hands that shared work to `ctx.waitUntil`, so it keeps running when the
+request that started it is cancelled. A view that finds a fill or count
+pending for `LIMITS.boardWaitMs` (10 s) starts its own; views already waiting
+stay with the work they joined until D1 answers or their client gives up (10 s
+in the web client). An entry newer than a request's clock still serves it: it
+is never older than what that request would read. The client asks for the
+board only while Ranking is shown, at most every 60 s.
 
 Each isolate also keeps the week's 1,000th row (its points and the time it
 reached them), fetched when a player's count reaches the cap. A player behind
@@ -506,11 +520,13 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   it, the exact rank level with it or above, kept past the 60 s and a change,
   fetched again once it has moved, never replaced by a late weaker fetch, an
   answer when the fetch fails, 3 rows a capped view once known), the count
-  ahead of a position kept with the top 50 (3 rows for the same position
+  ahead of a position kept 5 minutes (3 rows for the same position
   again, the time reached part of the key, exact again after a run in the
-  isolate, counted afresh after 60 s), one fill and one count for views that
-  miss together and none kept that failed, the read limit, the daily clean-up
-  and its cron.
+  isolate, kept past the top 50's 60 s, counted afresh after 5 minutes), one
+  fill and one count for views that miss together and none kept that failed,
+  shared work that never settles or outlives its request, a run or rename
+  that reports an error after it may have been applied, the read limit, the
+  daily clean-up and its cron.
 - `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
   for two claims at once), coins from runs within their cap and apart from
   points, no send/buy/sell routes, the ledger append-only and the balance
