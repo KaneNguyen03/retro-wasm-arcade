@@ -1183,8 +1183,6 @@ thread_local! {
     /// so it stays at least 13 px on screen (set at the start of `draw`).
     static TEXT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
-/// Centred table text with tabular digits (`kit::figures`), scaled for the
-/// field.
 fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
     kit::figures(s, x, y, size * TEXT_SCALE.with(|t| t.get()), c);
 }

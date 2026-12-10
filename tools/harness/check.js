@@ -505,9 +505,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await d.frames(5);
       await d.speed(1);
       await d.frames(12);
+      check(`${id}: a hand is dealt in Vietnamese`, JSON.parse((await d.state()).probe).phase !== "rooms");
       await shot(id, `${id} table in Vietnamese`);
       await d.press("pause", 2);
-      await d.until((a) => a.paused, 20);
+      check(`${id}: the ⋯ sheet opens in Vietnamese`, await d.until((a) => a.paused, 20));
       await d.frames(8);
       await shot(`${id}-sheet`, `${id}, the ⋯ sheet in Vietnamese`);
     }
@@ -611,8 +612,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const up = (tab) => tab.waitForFunction((n) => window.arcade && window.arcade.frame >= n, OPEN_FRAMES, { timeout: 60000 }).then(() => true, () => false);
       const STRINGS = "**/i18n/cards.vi.json";
       const box = (tab) => tab.locator("#arcade-load-error");
+      const injected = (file) => (rec.issues = rec.issues.filter((i) => !i.text.includes(file) && i.text !== "Failed to load resource: net::ERR_FAILED"));
       for (const fails of [Infinity, 1]) {
         const tab = await context.newPage();
+        watch(tab);
         try {
           let asked = 0;
           await tab.route(STRINGS, (r) => (++asked <= fails ? r.abort() : r.continue()));
@@ -630,16 +633,19 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await Promise.all([tab.waitForNavigation({ waitUntil: "load" }), box(tab).locator("button").click()]);
           check("Try again brings the arcade up once the strings load", await up(tab));
         } finally {
+          injected("i18n/cards.vi.json");
           await tab.close();
         }
       }
       const tab = await context.newPage();
+      watch(tab);
       try {
         await tab.route("**/fonts/BeVietnamPro-SemiBold.ttf", (r) => r.abort());
         await tab.goto(at({}), { waitUntil: "load" });
         check("without the font the arcade still comes up, in the built-in face", (await up(tab)) && !(await box(tab).isVisible()));
         await shot("font-failed", "the font did not load: the built-in face", tab);
       } finally {
+        injected("fonts/BeVietnamPro-SemiBold.ttf");
         await tab.close();
       }
       for (const [what, locale, timezoneId, extra, lang] of [
@@ -651,6 +657,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, locale, timezoneId });
         try {
           const tab = await ctx.newPage();
+          watch(tab);
           await tab.goto(at(extra), { waitUntil: "load" });
           const ready = await up(tab);
           const got = await tab.evaluate(() => document.documentElement.lang);

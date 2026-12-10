@@ -229,15 +229,7 @@
   var sheet = null;
 
   function vietnamese() {
-    try {
-      var v = window.localStorage.getItem(PREFIX + "ui.lang");
-      if (v === "1" || v === "2") {
-        return v === "2";
-      }
-    } catch (e) {
-      /* no storage */
-    }
-    return /^vi/i.test(navigator.language || "");
+    return document.documentElement.lang === "vi";
   }
 
   function suggestion(vi) {

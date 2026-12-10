@@ -116,8 +116,8 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
     let with_session = rows.iter().any(|x| x.session.is_some());
     let ncols = columns.len() + 1 + with_session as usize;
     // The name takes what the numbers leave: each number column is at least
-    // 48 wide (four digits and a sign at 13 px).
-    let col_w = ((r.w - 24.0) * 0.55 / ncols as f32).max(48.0);
+    // 52 wide (four digits, a separator and a sign at 12 px).
+    let col_w = ((r.w - 24.0) * 0.55 / ncols as f32).max(52.0);
     let name_room = r.w - 24.0 - col_w * ncols as f32;
     let x0 = r.x + 12.0 + name_room;
     let head_y = r.y + 54.0;
@@ -157,7 +157,9 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
             let is_total = i == row.parts.len();
             let c = if v > 0 { GOLD } else if v < 0 { tint(pal::RED, 0.3) } else { pal::DIM };
             let s = crate::kit::num(v.into(), true);
-            crate::kit::figures(&s, cx, y, fit(&s, if is_total { 16.0 } else { 14.0 }, col_w - 4.0), alpha(c, k));
+            let size: f32 = if is_total { 16.0 } else { 14.0 };
+            let size = size.min(size * (col_w - 4.0) / crate::kit::figures_width(&s, size, text_width).max(1.0));
+            crate::kit::figures(&s, cx, y, size, alpha(c, k));
         }
     }
     if let Some(f) = foot {

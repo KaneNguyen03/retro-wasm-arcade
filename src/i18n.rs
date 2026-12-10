@@ -64,18 +64,18 @@ pub fn set_lang(lang: Lang) {
 pub const CARD_FILES: [&str; 2] = ["i18n/cards.en.json", "i18n/cards.vi.json"];
 
 /// Fetches `CARD_FILES`. Call once, before the first frame; false when
-/// either could not be read.
+/// either could not be read or lacks a key.
 pub async fn load_cards() -> bool {
     let mut got: [&'static [&'static str]; 2] = [&[], &[]];
     for (slot, file) in got.iter_mut().zip(CARD_FILES) {
-        let Some(text) = macroquad::file::load_file(file).await.ok().and_then(|b| String::from_utf8(b).ok()) else { return false };
-        *slot = parse_cards(text.leak());
+        let Some(strings) = macroquad::file::load_file(file).await.ok().and_then(|b| String::from_utf8(b).ok()).and_then(|t| parse_cards(t.leak())) else { return false };
+        *slot = strings;
     }
     CARDS.with(|c| c.set(got));
     true
 }
 
-fn parse_cards(text: &'static str) -> &'static [&'static str] {
+fn parse_cards(text: &'static str) -> Option<&'static [&'static str]> {
     let mut out = vec![""; CARD_KEYS.len()];
     let mut quoted = text.split('"').skip(1).step_by(2);
     while let (Some(key), Some(value)) = (quoted.next(), quoted.next()) {
@@ -83,7 +83,7 @@ fn parse_cards(text: &'static str) -> &'static [&'static str] {
             out[i] = if value.contains('\\') { value.replace("\\n", "\n").leak() } else { value };
         }
     }
-    out.leak()
+    out.iter().all(|s| !s.is_empty()).then(|| &*out.leak())
 }
 
 #[cfg(not(test))]
@@ -93,7 +93,7 @@ fn first_cards() -> [&'static [&'static str]; 2] {
 
 #[cfg(test)]
 fn first_cards() -> [&'static [&'static str]; 2] {
-    CARD_FILES.map(|f| parse_cards(tests::card_file(f).leak()))
+    CARD_FILES.map(|f| parse_cards(tests::card_file(f).leak()).expect(f))
 }
 
 macro_rules! strings {
@@ -401,7 +401,7 @@ pub(super) mod tests {
         for file in CARD_FILES {
             let text = card_file(file);
             assert!(!text.replace("\\n", "").contains('\\'), "{file}: no escapes but \\n, so a value is the text between its quotes");
-            let values = parse_cards(text.clone().leak());
+            let values = parse_cards(text.clone().leak()).expect(file);
             let lines: Vec<String> = CARD_KEYS.iter().zip(values).map(|(k, v)| format!("  \"{k}\": \"{}\"", v.replace('\n', "\\n"))).collect();
             assert_eq!(text, format!("{{\n{}\n}}\n", lines.join(",\n")), "{file}: one \"Key\": \"text\" line per key, in the order of the keys");
             for (key, s) in CARD_KEYS.iter().zip(values) {
@@ -410,6 +410,15 @@ pub(super) mod tests {
                 assert!(bad.is_empty(), "{file}: {key} has characters the font cannot draw: {bad:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_strings_file_missing_a_key_is_refused() {
+        assert!(parse_cards("<!DOCTYPE html><html lang=\"en\">").is_none(), "a page served in place of the file");
+        let text = card_file(CARD_FILES[1]);
+        let cut = text.replace("\n  \"TlPass\": \"Bỏ lượt\\nQua\",", "");
+        assert!(cut != text && parse_cards(cut.leak()).is_none());
+        assert!(parse_cards(text.leak()).is_some());
     }
 
     #[test]

@@ -7,6 +7,7 @@
 use crate::art::{self, ease_out};
 use crate::common::{clampf, view_scale};
 use crate::table_ui::{self, width};
+pub use crate::table_ui::{figures, figures_width, num};
 use crate::theme::ty;
 use crate::ui::{self, Icon, Taps};
 use macroquad::prelude::*;
@@ -245,57 +246,6 @@ pub fn chip(right: f32, cy: f32, text: &str, ink: Color) -> Rect {
     art::rrect(r, 14.0, crate::cards_art::pal().s2);
     figures(text, r.center().x, cy + 5.0, ty::LABEL, ink);
     r
-}
-
-/// An amount as the card screens write it: thousands grouped the current
-/// language's way ("5.010" in Vietnamese, "5,010" in English), a minus sign
-/// (U+2212) under zero and, when `sign`, a plus over it.
-pub fn num(n: i64, sign: bool) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let sep = if crate::i18n::lang() == crate::i18n::Lang::Vi { '.' } else { ',' };
-    let mut out = String::from(if n < 0 { "−" } else if sign && n > 0 { "+" } else { "" });
-    for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(sep);
-        }
-        out.push(d);
-    }
-    out
-}
-
-/// Text centred on `cx`, its baseline at `y`, with every digit in a cell as
-/// wide as a zero (tabular figures), so an amount that changes stays put.
-pub fn figures(s: &str, cx: f32, y: f32, size: f32, c: Color) {
-    let cell = width("0", size);
-    let mut x = cx - figures_width(s, size, width) / 2.0;
-    for run in runs(s) {
-        if run.starts_with(|ch: char| ch.is_ascii_digit()) {
-            for i in 0..run.len() {
-                table_ui::put(&run[i..i + 1], x + cell / 2.0, y, size, c);
-                x += cell;
-            }
-        } else {
-            let w = width(run, size);
-            table_ui::put(run, x + w / 2.0, y, size, c);
-            x += w;
-        }
-    }
-}
-
-/// How wide `figures` draws `s`, by `measure`.
-pub fn figures_width(s: &str, size: f32, measure: impl Fn(&str, f32) -> f32) -> f32 {
-    let cell = measure("0", size);
-    runs(s).map(|run| if run.starts_with(|ch: char| ch.is_ascii_digit()) { cell * run.len() as f32 } else { measure(run, size) }).sum()
-}
-
-fn runs(s: &str) -> impl Iterator<Item = &str> {
-    let mut rest = s;
-    std::iter::from_fn(move || {
-        let digit = rest.chars().next()?.is_ascii_digit();
-        let (run, tail) = rest.split_at(rest.find(|ch: char| ch.is_ascii_digit() != digit).unwrap_or(rest.len()));
-        rest = tail;
-        Some(run)
-    })
 }
 
 /// A bottom sheet over the whole window: at most 480 wide and, while its
