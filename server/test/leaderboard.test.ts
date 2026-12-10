@@ -384,6 +384,7 @@ describe("the weekly leaderboard", () => {
         rank: board.data.me.rank,
         rows: all.reads.reduce((s, n) => s + n, 0),
         counted: all.queries.some((q) => q.includes("reached_at < ?3")),
+        filled: all.queries.some((q) => q.includes("ORDER BY w.points DESC")),
       };
     };
     const now = t + HOUR;
@@ -395,7 +396,7 @@ describe("the weekly leaderboard", () => {
     expect(warm.rows).toBeLessThanOrEqual(5);
     const z = await newAccount(now - 2 * HOUR);
     await play(z.key, "tank_siege", 0, { start: now - 2 * HOUR, seconds: 60 });
-    expect(await view(a.key, now + 1_500), "a run that scored nothing changes no board").toMatchObject({ rank: 999, counted: false });
+    expect(await view(a.key, now + 1_500), "a run that scored nothing refills the top rows and keeps the count").toMatchObject({ rank: 999, counted: false, filled: true });
     expect(await view(b.key, now + 2_000)).toMatchObject({ rank: 1000, counted: true });
 
     const c = await newAccount(now - 2 * HOUR);
@@ -405,7 +406,7 @@ describe("the weekly leaderboard", () => {
     await play(a.key, "tank_siege", 1, { start: now + 4_000, seconds: 3 });
     expect(await view(a.key, now + 8_000), "the player's own run is a new position, counted afresh").toMatchObject({ rank: 1000, counted: true });
     expect(await view(a.key, now + 9_000)).toMatchObject({ rank: 1000, counted: false });
-    expect(await view(a.key, now + 8_000 + LIMITS.boardCacheMs), "the top rows refill after 60 s, the count stays").toMatchObject({ rank: 1000, counted: false });
+    expect(await view(a.key, now + 8_000 + LIMITS.boardCacheMs), "the top rows refill after 60 s, the count stays").toMatchObject({ rank: 1000, counted: false, filled: true });
     expect(await view(a.key, now + 8_000 + LIMITS.rankCountMs), "counted again after 5 minutes").toMatchObject({ rank: 1000, counted: true });
   });
 
@@ -421,6 +422,60 @@ describe("the weekly leaderboard", () => {
     expect(board.data.me).toEqual({ rank: 4, points: p });
     expect(board.data.top.findIndex((r: { me: boolean }) => r.me)).toBe(3);
     expect(count.reads, "no count for a viewer the list already ranks").toHaveLength(0);
+  });
+
+  it("keeps a top-50 viewer's rank equal to their highlighted row when a run in another isolate passes them", async () => {
+    const week = weekOf(MONDAY) + 21;
+    const t = weekStart(week) + HOUR;
+    await seed(week, "lead", 1, 4, 900);
+    const p = await newAccount(t);
+    await play(p.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const q = await newAccount(t);
+    await play(q.key, "tank_siege", 400, { start: t, seconds: 60 });
+    const now = t + HOUR;
+    const highlighted = (r: { data: { top: { me: boolean }[] } }) => r.data.top.findIndex((x) => x.me) + 1;
+    const first = await call("GET", "/v1/leaderboard", { key: p.key, now });
+    expect([first.data.me.rank, highlighted(first)]).toEqual([5, 5]);
+    await env.DB.prepare("UPDATE weekly SET points = 500, reached_at = ? WHERE week = ? AND account_id = ?").bind(now, week, q.id).run();
+    const later = await call("GET", "/v1/leaderboard", { key: p.key, now: now + LIMITS.boardCacheMs });
+    expect(highlighted(later)).toBe(6);
+    expect(later.data.me.rank, "the card agrees with the highlighted row").toBe(6);
+  });
+
+  it("keeps the top rows for a finish that is replayed, refused or rolled back by a CHECK", async () => {
+    const week = weekOf(MONDAY) + 22;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const c = await newAccount(t);
+    const now = t + HOUR;
+    const spentTicket = await call("POST", "/v1/runs", { key: c.key, body: { game: "hook_miner" }, now: now - 2 * MINUTE });
+    expect((await call("POST", `/v1/runs/${spentTicket.data.ticket}/finish`, { key: c.key, body: { score: 400, won: false, seconds: 60 }, now: now - MINUTE })).status).toBe(200);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now })).status).toBe(200);
+    const fills = async (at: number) => {
+      const top = watch("ORDER BY w.points DESC");
+      await call("GET", "/v1/leaderboard", { key: a.key, now: at, env: top.env });
+      return top.reads.length;
+    };
+
+    const replay = await call("POST", `/v1/runs/${spentTicket.data.ticket}/finish`, { key: c.key, body: { score: 400, won: false, seconds: 60 }, now: now + 1_000 });
+    expect(replay.status).toBe(409);
+    expect(await fills(now + 2_000), "a replayed ticket").toBe(0);
+
+    const tooShort = await call("POST", "/v1/runs", { key: c.key, body: { game: "hook_miner" }, now: now + 3_000 });
+    const refused = await call("POST", `/v1/runs/${tooShort.data.ticket}/finish`, { key: c.key, body: { score: 400, won: false, seconds: 1 }, now: now + 4_000 });
+    expect(refused.status).toBe(422);
+    expect(await fills(now + 5_000), "a refused run").toBe(0);
+
+    const db = env.DB;
+    const checked = {
+      prepare: (query: string) => db.prepare(query),
+      batch: () => Promise.reject(new Error("D1_ERROR: CHECK constraint failed: spends <= 1")),
+    } as unknown as D1Database;
+    const rolledBack = await call("POST", "/v1/runs", { key: c.key, body: { game: "hook_miner" }, now: now + 6_000 });
+    const check = await call("POST", `/v1/runs/${rolledBack.data.ticket}/finish`, { key: c.key, body: { score: 1, won: false, seconds: 3 }, now: now + 9_000, env: { DB: checked } });
+    expect(check.status).toBe(409);
+    expect(await fills(now + 10_000), "a batch rolled back by a CHECK").toBe(0);
   });
 
   it("shares one fill and one count among views that miss together, and keeps no failed one", async () => {
