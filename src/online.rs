@@ -19,7 +19,7 @@
 
 use crate::common::*;
 use crate::i18n::{lang, tr, Lang, S};
-use crate::points::{self, Board, BoardRow, Earned, Ledger, LocalLedger, Run, RunId};
+use crate::points::{self, Board, BoardMe, BoardRow, Earned, Ledger, LocalLedger, Run, RunId};
 use crate::ui::{self, ink, Taps};
 use crate::{art, harness};
 use macroquad::prelude::*;
@@ -271,7 +271,7 @@ struct Slot {
 
 struct BoardData {
     rows: Vec<BoardRow>,
-    me: Option<(u32, u32)>,
+    me: Option<BoardMe>,
 }
 
 /// Seconds between refreshes of the player's numbers while online, between
@@ -487,7 +487,7 @@ fn parse_board(r: &Reply) -> BoardData {
             me: field("me").as_deref() == Some("true"),
         });
     }
-    let me = r.num("me.rank").zip(r.num("me.points"));
+    let me = r.num("me.points").map(|points| BoardMe { rank: r.num("me.rank"), points, fresh: r.get("me.fresh") != Some("false") });
     BoardData { rows, me }
 }
 
@@ -663,7 +663,16 @@ fn rank_text(rank: u32, lang: Lang) -> String {
 /// Draws the live board: podium, the player's row, then ranks 4 and down.
 /// `o` is the content's top-left on screen, `view` the visible area.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_total: u32, o: Vec2, view: Rect, width: f32, t: f32) {
+fn me_caption(me: Option<BoardMe>) -> S {
+    match me {
+        None => S::NotRanked,
+        Some(m) if m.fresh => S::ThisWeek,
+        Some(m) if m.rank.is_some() => S::RankEarlier,
+        Some(_) => S::RankLater,
+    }
+}
+
+pub fn draw_board(rows: &[BoardRow], me: Option<BoardMe>, my_name: &str, my_total: u32, o: Vec2, view: Rect, width: f32, t: f32) {
     let l = board_layout(width, rows.len().saturating_sub(3));
     let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
     let gold = ink::GOLD;
@@ -706,7 +715,7 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
     let r = at(l.me);
     if visible(r) {
         ui::card(r, 14.0, pal::CYAN, 0.9);
-        let rank = me.map(|(rank, _)| rank);
+        let rank = me.and_then(|m| m.rank);
         match rank {
             Some(n) => {
                 let s = rank_text(n, lang());
@@ -715,7 +724,7 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
             None => text_center("-", r.x + 24.0, r.center().y + 6.0, 20.0, pal::CYAN),
         }
         ui::badge(vec2(r.x + 62.0, r.center().y), 16.0, points::tier(my_total).index, t);
-        let points = me.map_or(0, |(_, p)| p);
+        let points = me.map_or(0, |m| m.points);
         let pw = label(format_args!("{points} {}", tr(S::Pts)), |s| {
             let w = text_width(s, 19.0);
             text(s, r.right() - 16.0 - w, r.center().y + 7.0, 19.0, gold);
@@ -725,7 +734,7 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
         let you = tr(S::You);
         let name = ui::ellipsize(my_name, 17.0, (room - text_width(you, 17.0) - text_width(" ()", 17.0)).max(30.0));
         label(format_args!("{name} ({you})"), |s| text(s, r.x + 86.0, r.center().y - 1.0, 17.0, pal::WHITE));
-        let sub = if rank.is_some() { tr(S::ThisWeek) } else { tr(S::NotRanked) };
+        let sub = tr(me_caption(me));
         ui::text_fit(sub, r.x + 86.0, r.center().y + 17.0, 12.0, room, ink::SOFT);
     }
 
@@ -1143,7 +1152,7 @@ mod tests {
             Board::Ready { rows, me } => {
                 assert_eq!(rows.len(), 2);
                 assert_eq!(rows[1], BoardRow { rank: 2, name: "Tiến Lê".into(), points: 40, total: 41, me: true });
-                assert_eq!(me, Some((2, 40)));
+                assert_eq!(me, Some(BoardMe { rank: Some(2), points: 40, fresh: true }));
             }
             other => panic!("{other:?}"),
         }
@@ -1154,6 +1163,30 @@ mod tests {
         l.board();
         l.poll(NOW + 70.0);
         assert_eq!(w.borrow().count("/v1/leaderboard"), 2);
+    }
+
+    #[test]
+    fn a_rank_that_is_not_fresh_keeps_its_points_and_says_so_under_the_name() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.board();
+        l.poll(NOW + 2.0);
+        w.borrow_mut().answer(
+            "/v1/leaderboard",
+            200,
+            "week=2968\ntop.0.rank=1\ntop.0.nickname=Lan\ntop.0.points=90\ntop.0.total=900\ntop.0.me=false\nme.rank=66\nme.points=40\nme.fresh=false",
+        );
+        l.poll(NOW + 3.0);
+        let Board::Ready { me, .. } = l.board() else { panic!("no board") };
+        assert_eq!(me, Some(BoardMe { rank: Some(66), points: 40, fresh: false }));
+        assert_eq!(me_caption(me), S::RankEarlier);
+
+        let r = Reply { status: 200, text: "week=2968\nme.points=40\nme.fresh=false".into() };
+        let unknown = parse_board(&r).me;
+        assert_eq!(unknown, Some(BoardMe { rank: None, points: 40, fresh: false }), "no rank known: the points stay");
+        assert_eq!(me_caption(unknown), S::RankLater);
+        assert_eq!(me_caption(Some(BoardMe { rank: Some(2), points: 40, fresh: true })), S::ThisWeek);
+        assert_eq!(me_caption(None), S::NotRanked);
     }
 
     #[test]

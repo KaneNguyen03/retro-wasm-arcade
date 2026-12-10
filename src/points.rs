@@ -101,6 +101,17 @@ pub struct BoardRow {
     pub me: bool,
 }
 
+/// The player's own place on the weekly board.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoardMe {
+    /// The rank, when the server knows one this week.
+    pub rank: Option<u32>,
+    pub points: u32,
+    /// False when the server answered from what it knew earlier (the
+    /// player's last rank this week), not from a fresh count.
+    pub fresh: bool,
+}
+
 /// The weekly leaderboard, as far as the ledger knows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Board<'a> {
@@ -109,9 +120,9 @@ pub enum Board<'a> {
     /// A server is set but cannot be reached.
     Offline,
     Loading,
-    /// The week's top players, best first, and the player's own rank and
-    /// points (`None` before their first points this week).
-    Ready { rows: &'a [BoardRow], me: Option<(u32, u32)> },
+    /// The week's top players, best first, and the player's own place
+    /// (`None` before their first points this week).
+    Ready { rows: &'a [BoardRow], me: Option<BoardMe> },
 }
 
 /// The interface the UI uses. See the module comment.
