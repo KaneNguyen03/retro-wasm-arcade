@@ -826,6 +826,20 @@ mod tests {
     const SHAPES: [(f32, f32); 6] = [(390.0, 844.0), (844.0, 390.0), (768.0, 1024.0), (1100.0, 700.0), (667.0, 375.0), (320.0, 568.0)];
 
     #[test]
+    fn the_card_games_end_reasons_fit_the_results_card_on_the_smallest_phone_in_both_languages() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{filled, set_lang, Lang};
+        let room = ResultCard::rect(320.0, 568.0, false).w - 40.0;
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), filled(S::WhyPlace, &[4])] {
+                assert!(font_width(&s, ty::META) <= room, "{lang:?}: {s:?} is cut in {room}");
+            }
+        }
+        set_lang(Lang::En);
+    }
+
+    #[test]
     fn the_results_card_and_its_buttons_fit_every_window() {
         for (w, h) in SHAPES.into_iter().chain([(740.0, 260.0), (740.0, 200.0)]) {
             for touch in [false, true] {

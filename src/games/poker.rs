@@ -2981,7 +2981,9 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         crate::i18n::set_lang(crate::i18n::Lang::En);
         let g = Poker::new();
         assert_eq!((STACK, g.blind(), NAMES.len() - 1), (1000, 20, 5));
-        assert_eq!(tr(S::LbPkPracticeLine), "5 bots · Blinds 10/20 · 1,000 chips");
+        let line = tr(S::LbPkPracticeLine);
+        assert_eq!(line.split('\n').next(), Some("5 bots · Blinds 10/20 · 1,000 chips"));
+        assert!(line.split('\n').all(|form| form.starts_with("5 bots") && form.contains("10/20") && form.ends_with("1,000 chips")), "{line:?}");
     }
 
     #[test]

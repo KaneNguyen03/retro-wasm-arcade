@@ -109,7 +109,7 @@ pub struct SheetRow {
 fn number_column(width: f32, ncols: usize, rows: &[SheetRow], measure: impl Fn(&str, f32) -> f32) -> f32 {
     let amounts = rows.iter().flat_map(|x| x.parts.iter().copied().chain([x.total]).chain(x.session));
     let widest = amounts.map(|v| crate::kit::figures_width(&crate::kit::num(v.into(), true), 12.0, &measure)).fold(0.0, f32::max);
-    ((width - 24.0) * 0.55 / ncols as f32).max(52.0).max(widest + 4.0)
+    ((width - 24.0) * 0.55 / ncols as f32).max(48.0).max(widest + 4.0)
 }
 
 /// A settlement sheet in `r`: a title, column heads (the parts, then the
@@ -122,8 +122,7 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
     let with_session = rows.iter().any(|x| x.session.is_some());
     let ncols = columns.len() + 1 + with_session as usize;
     // The name takes what the numbers leave: each number column is at least
-    // 52 wide (four digits, a separator and a sign at 12 px), and as wide as
-    // its widest amount at 12 px.
+    // 48 wide, and as wide as its widest amount at 12 px.
     let col_w = number_column(r.w, ncols, rows, text_width);
     let name_room = r.w - 24.0 - col_w * ncols as f32;
     let x0 = r.x + 12.0 + name_room;
@@ -183,7 +182,7 @@ mod tests {
         use crate::common::tests::font_width;
         let row = |total: i32, session: i32| SheetRow { name: "ECHO".into(), color: GOLD, place: 1, parts: vec![total, 0, 0], total, tag: None, session: Some(session) };
         let small = [row(4, 12), row(-4, -12)];
-        assert_eq!(number_column(360.0, 5, &small, font_width), 52.0, "small amounts keep the 52 floor");
+        assert_eq!(number_column(360.0, 5, &small, font_width), 48.0, "small amounts leave the names their room");
         for session in [10_000, -123_456, 9_999_999] {
             let rows = [row(-26, session), row(4, 12)];
             let col = number_column(360.0, 5, &rows, font_width);
