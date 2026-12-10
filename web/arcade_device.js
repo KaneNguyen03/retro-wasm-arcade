@@ -139,11 +139,10 @@
     importObject.env.arcade_device_page_lang = function (vi) {
       document.documentElement.lang = vi ? "vi" : "en";
     };
-    importObject.env.arcade_device_load_failed = function () {
+    importObject.env.arcade_device_load_failed = function (text, text_len, button, button_len) {
       var box = document.getElementById("arcade-load-error");
-      var vi = document.documentElement.lang === "vi";
-      box.querySelector("p").textContent = vi ? "Không tải được trò chơi. Kiểm tra mạng rồi thử lại." : "The game did not load. Check your connection and try again.";
-      box.querySelector("button").textContent = vi ? "Thử lại" : "Try again";
+      box.querySelector("p").textContent = UTF8ToString(text, text_len);
+      box.querySelector("button").textContent = UTF8ToString(button, button_len);
       box.hidden = false;
     };
     importObject.env.arcade_device_reduced_motion = function () {

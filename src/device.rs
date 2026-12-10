@@ -16,7 +16,7 @@ mod js {
     extern "C" {
         pub fn arcade_device_lang() -> u32;
         pub fn arcade_device_page_lang(vi: u32);
-        pub fn arcade_device_load_failed();
+        pub fn arcade_device_load_failed(text: *const u8, text_len: u32, button: *const u8, button_len: u32);
         pub fn arcade_device_reduced_motion() -> u32;
         pub fn arcade_device_coarse_pointer() -> u32;
         pub fn arcade_device_utc_offset() -> i32;
@@ -50,14 +50,17 @@ pub fn page_lang(vi: bool) {
     let _ = vi;
 }
 
-/// Shows the page's loading error (the card strings could not be fetched),
-/// in the page's language, with a button that loads the page again.
-pub fn load_failed() {
+/// Shows the page's loading error (the card strings could not be fetched):
+/// `text`, and a `button` that loads the page again.
+pub fn load_failed(text: &str, button: &str) {
     #[cfg(target_arch = "wasm32")]
-    // SAFETY: no arguments, nothing back.
+    // SAFETY: the pointer/length pairs describe `text` and `button`, which
+    // outlive the call; the JS side only reads those bytes.
     unsafe {
-        js::arcade_device_load_failed()
+        js::arcade_device_load_failed(text.as_ptr(), text.len() as u32, button.as_ptr(), button.len() as u32)
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (text, button);
 }
 
 /// Whether the system asks for reduced motion.

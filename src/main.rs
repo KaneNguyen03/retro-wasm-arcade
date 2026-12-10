@@ -875,7 +875,7 @@ async fn main() {
     i18n::init();
     load_font().await;
     if !(i18n::load_cards().await || i18n::load_cards().await) {
-        device::load_failed();
+        device::load_failed(tr(S::LoadFailed), tr(S::LoadRetry));
         loop {
             next_frame().await;
         }

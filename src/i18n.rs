@@ -198,6 +198,8 @@ strings! {
     NewBest => "New best", "Kỷ lục mới";
     Saving => "Saving…", "Đang lưu…";
     NotSaved => "Not saved", "Chưa lưu được";
+    LoadFailed => "The game did not load. Check your connection and try again.", "Không tải được trò chơi. Kiểm tra mạng rồi thử lại.";
+    LoadRetry => "Try again", "Thử lại";
     KeysAgain => "Space: play again", "Space: chơi lại";
     SheetSound => "Sound", "Âm thanh";
     SheetMusic => "Music", "Nhạc";

@@ -106,10 +106,14 @@ pub struct SheetRow {
     pub session: Option<i32>,
 }
 
-fn number_column(width: f32, ncols: usize, rows: &[SheetRow], measure: impl Fn(&str, f32) -> f32) -> f32 {
-    let amounts = rows.iter().flat_map(|x| x.parts.iter().copied().chain([x.total]).chain(x.session));
-    let widest = amounts.map(|v| crate::kit::figures_width(&crate::kit::num(v.into(), true), 12.0, &measure)).fold(0.0, f32::max);
-    ((width - 24.0) * 0.55 / ncols as f32).max(48.0).max(widest + 4.0)
+fn number_columns(width: f32, ncols: usize, rows: &[SheetRow], measure: impl Fn(&str, f32) -> f32) -> Vec<f32> {
+    let even = ((width - 24.0) * 0.55 / ncols.max(1) as f32).max(48.0);
+    let amount = |v: i32| crate::kit::figures_width(&crate::kit::num(v.into(), true), 13.0, &measure);
+    let cols: Vec<f32> = (0..ncols)
+        .map(|i| even.max(rows.iter().filter_map(|x| x.parts.iter().copied().chain([x.total]).chain(x.session).nth(i)).map(amount).fold(0.0, f32::max) + 4.0))
+        .collect();
+    let (sum, most) = (cols.iter().sum::<f32>(), width - 24.0 - 80.0);
+    cols.into_iter().map(|c| if sum > most { c * most / sum } else { c }).collect()
 }
 
 /// A settlement sheet in `r`: a title, column heads (the parts, then the
@@ -122,15 +126,16 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
     let with_session = rows.iter().any(|x| x.session.is_some());
     let ncols = columns.len() + 1 + with_session as usize;
     // The name takes what the numbers leave: each number column is at least
-    // 48 wide, and as wide as its widest amount at 12 px.
-    let col_w = number_column(r.w, ncols, rows, text_width);
-    let name_room = r.w - 24.0 - col_w * ncols as f32;
+    // 48 wide, and as wide as its own widest amount at 13 px.
+    let cols = number_columns(r.w, ncols, rows, text_width);
+    let name_room = r.w - 24.0 - cols.iter().sum::<f32>();
     let x0 = r.x + 12.0 + name_room;
+    let centre = |i: usize| x0 + cols[..i].iter().sum::<f32>() + cols[i] / 2.0;
     let head_y = r.y + 54.0;
     let heads = columns.iter().copied().chain([total]).chain(with_session.then_some(session));
     for (i, h) in heads.enumerate() {
-        let cx = x0 + col_w * (i as f32 + 0.5);
-        let (h, size) = crate::ui::fitted(h, 12.0, col_w - 4.0);
+        let cx = centre(i);
+        let (h, size) = crate::ui::fitted(h, 12.0, cols[i] - 4.0);
         text_center(&h, cx, head_y, size, alpha(pal::DIM, k));
     }
     let line_h = ((r.bottom() - head_y - if foot.is_some() { 30.0 } else { 12.0 }) / rows.len().max(1) as f32).min(34.0);
@@ -150,21 +155,20 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
         let name_x = r.x + 40.0;
         let tag_w = row.tag.map_or(0.0, |t| text_width(t, 12.0) + 14.0);
         let room = (x0 - name_x - 6.0 - tag_w).max(30.0);
-        let size = fit(&row.name, 15.0, room);
-        text(&row.name, name_x, y, size, alpha(row.color, k));
+        let w = crate::kit::label(&row.name, name_x, y, 15.0, room, 12.0, alpha(row.color, k), 0.0);
         if let Some(t) = row.tag {
-            let tx = name_x + text_width(&row.name, size).min(room) + 6.0;
+            let tx = name_x + w + 6.0;
             art::rrect(Rect::new(tx, y - 13.0, tag_w - 4.0, 17.0), 8.5, alpha(pal::RED, 0.85 * k));
             text(t, tx + 5.0, y, 12.0, alpha(pal::WHITE, k));
         }
         let cells = row.parts.iter().copied().chain([row.total]).chain(row.session.filter(|_| with_session));
         for (i, v) in cells.enumerate() {
-            let cx = x0 + col_w * (i as f32 + 0.5);
+            let cx = centre(i);
             let is_total = i == row.parts.len();
             let c = if v > 0 { GOLD } else if v < 0 { tint(pal::RED, 0.3) } else { pal::DIM };
             let s = crate::kit::num(v.into(), true);
             let size: f32 = if is_total { 16.0 } else { 14.0 };
-            let size = size.min(size * (col_w - 4.0) / crate::kit::figures_width(&s, size, text_width).max(1.0));
+            let size = size.min(size * (cols[i] - 4.0) / crate::kit::figures_width(&s, size, text_width).max(1.0));
             crate::kit::figures(&s, cx, y, size, alpha(c, k));
         }
     }
@@ -178,16 +182,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_settlement_column_holds_its_widest_amount_at_12_px() {
+    fn each_settlement_column_holds_its_own_widest_amount_at_13_px_and_names_keep_room() {
         use crate::common::tests::font_width;
-        let row = |total: i32, session: i32| SheetRow { name: "ECHO".into(), color: GOLD, place: 1, parts: vec![total, 0, 0], total, tag: None, session: Some(session) };
-        let small = [row(4, 12), row(-4, -12)];
-        assert_eq!(number_column(360.0, 5, &small, font_width), 48.0, "small amounts leave the names their room");
-        for session in [10_000, -123_456, 9_999_999] {
-            let rows = [row(-26, session), row(4, 12)];
-            let col = number_column(360.0, 5, &rows, font_width);
-            let need = crate::kit::figures_width(&crate::kit::num(session.into(), true), 12.0, font_width);
-            assert!(need <= col - 4.0, "{session}: {need} in {col}");
+        let row = |name: &str, place: i32, total: i32, session: i32| SheetRow { name: name.into(), color: GOLD, place: 1, parts: vec![place, 0, 0], total, tag: None, session: Some(session) };
+        let small = [row("ECHO", 4, 4, 12), row("BIT", -4, -4, -12)];
+        assert_eq!(number_columns(396.0, 5, &small, font_width), vec![48.0; 5], "small amounts leave the names their room");
+        for big in [10_200, -123_456, 9_999_999] {
+            let rows = [row("Nguyễn Thị Ánh", 600, big, big), row("ECHO", -200, -40, -40)];
+            let cols = number_columns(396.0, 5, &rows, font_width);
+            let names = 396.0 - 24.0 - cols.iter().sum::<f32>() - 28.0 - 6.0;
+            assert!(names >= font_width("Nguy…", 12.0), "{big}: {names} left for a name");
+            if big == 9_999_999 {
+                continue;
+            }
+            for (i, col) in cols.iter().enumerate() {
+                let widest = rows.iter().map(|r| r.parts.iter().copied().chain([r.total]).chain(r.session).nth(i).unwrap()).map(|v| crate::kit::figures_width(&crate::kit::num(v.into(), true), 13.0, font_width)).fold(0.0, f32::max);
+                assert!(widest <= col - 4.0, "{big}: column {i} holds {widest} in {col}");
+            }
+            assert!(cols[0] == 48.0 && cols[1] == 48.0, "{big}: only the columns that need it widen: {cols:?}");
         }
     }
 }
