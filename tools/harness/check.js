@@ -224,21 +224,24 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       rec.issues.push({ kind, text });
     }
   };
-  page.on("console", (m) => {
-    if (m.type() === "error" || m.type() === "warning") {
-      issue(`console ${m.type()}`, m.text());
-    }
-  });
-  page.on("pageerror", (e) => issue("page error", String(e)));
-  page.on("crash", () => issue("page error", "the page crashed"));
-  page.on("requestfailed", (r) => issue("request failed", `${r.url()} ${r.failure() ? r.failure().errorText : ""}`));
-  page.on("response", (r) => {
-    if (r.url().split("?")[0].endsWith(".wasm")) {
-      wasm = { status: r.status(), type: r.headers()["content-type"] || "" };
-    } else if (r.status() >= 400) {
-      issue("request failed", `${r.url()} HTTP ${r.status()}`);
-    }
-  });
+  const watch = (p) => {
+    p.on("console", (m) => {
+      if (m.type() === "error" || m.type() === "warning") {
+        issue(`console ${m.type()}`, m.text());
+      }
+    });
+    p.on("pageerror", (e) => issue("page error", String(e)));
+    p.on("crash", () => issue("page error", "the page crashed"));
+    p.on("requestfailed", (r) => issue("request failed", `${r.url()} ${r.failure() ? r.failure().errorText : ""}`));
+    p.on("response", (r) => {
+      if (r.url().split("?")[0].endsWith(".wasm")) {
+        wasm = { status: r.status(), type: r.headers()["content-type"] || "" };
+      } else if (r.status() >= 400) {
+        issue("request failed", `${r.url()} HTTP ${r.status()}`);
+      }
+    });
+  };
+  watch(page);
 
   // Runs `body` as one record (one cell of the contact sheet). An exception
   // is a failed check, and the next record starts from a fresh page load.
@@ -544,6 +547,36 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.frames(6);
     const length = await page.evaluate(() => window.history.state && window.history.state["neon-arcade-guard"]);
     check("leaving by tap leaves no extra history entry", !length, "the guard entry is still current");
+    // Chrome marks history entries a page adds before any user activation as
+    // skippable and, with session history full, prunes the oldest skippable
+    // one: https://chromium.googlesource.com/chromium/src/+/main/docs/history_manipulation_intervention.md
+    // Playwright cannot clear a tab's activation, so navigator.userActivation
+    // is stood in for: false until the tab's first input.
+    const tab = await context.newPage();
+    try {
+      watch(tab);
+      await tab.addInitScript(() => {
+        let active = false;
+        for (const type of ["mousedown", "keydown", "pointerup", "touchend"]) window.addEventListener(type, () => (active = true), true);
+        Object.defineProperty(navigator, "userActivation", { get: () => ({ hasBeenActive: active, isActive: active }) });
+      });
+      const t = new Driver(tab, await context.newCDPSession(tab), viewport);
+      await t.open(baseUrl, query({ game: game.id }));
+      const linked = tab.url();
+      await t.frames(6);
+      const early = await tab.evaluate(() => window.history.state);
+      check("a run opened by link adds no history entry before the first input", !early, JSON.stringify(early));
+      await t.point(0.5, 0.5, 1);
+      await t.frames(2);
+      await tab.goBack({ timeout: 4000 }).catch(() => null);
+      const paused = await t.until((a) => a.paused, 20).catch(() => false);
+      check("after its first input, Back pauses it", paused && tab.url() === linked, `not paused, at ${tab.url()}`);
+      await tab.goBack({ timeout: 4000 }).catch(() => null);
+      const lobby = await t.until((a) => a.screen === "menu" && !a.moving, 60).catch(() => false);
+      check("and a second Back reaches the lobby, still in the arcade", lobby && tab.url() === linked, `at ${tab.url()}`);
+    } finally {
+      await tab.close();
+    }
   });
 
   // A viewport that skips the menu record still needs the game list.
