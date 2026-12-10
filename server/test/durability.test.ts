@@ -1,6 +1,7 @@
 import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
+import { CLOCK, ROOMS, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
+import { settle as settleStakes } from "../src/tables/escrow";
 import { dayOf, utcDayOf } from "../src/time";
 import { alarmOf, evict, freeze, handsOn, inLobby, movesOf, resume, solo, start, storedOf, billed, meterOf, tableWritesSentBy, untilTurn, writes } from "./connection-helpers";
 import { call } from "./helpers";
@@ -340,30 +341,89 @@ describe("hands that cannot go on", () => {
     expect(next.hand.n).toBe(2);
   });
 
-  it("SV-C-M3: a hand cut short in settlement that no longer replays is aborted and every stake given back", async () => {
+  const stakedHandThatNoLongerReplays = async () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
     await b.join(`/v1/tables/rooms/${a.state.code}`);
     await start(a);
     expect([await coins(a.id), await coins(b.id)]).toEqual([950, 950]);
-    await internals(a.table, async (t) => {
+    const hand = await internals(a.table, async (t) => {
       const h = t.state.hand;
       h.moves.push([(t.table().view().turn + 1) % 4, -1]);
       h.escrow = "settling";
       await t.ctx.storage.put("state", t.state);
+      return { ref: h.ref as string, staked: h.staked as { seat: number; account: string; hold: number }[], seats: t.state.seats.length as number };
     });
+    const [sa, sb] = [a.id, b.id].map((id) => hand.staked.find((x) => x.account === id)!);
+    const units = Array.from({ length: hand.seats }, () => 0);
+    units[sa.seat] = 2;
+    units[sb.seat] = -2;
+    const pay = () => settleStakes(env.DB, hand.ref, units, ROOMS.beginner, hand.staked, NOW);
+    const recover = async () => {
+      let threw = false;
+      try {
+        await advance(a.table, 1_000);
+      } catch {
+        threw = true;
+      }
+      expect(threw).toBe(false);
+      return snapshot(a.table, (v) => v.state!);
+    };
+    return { a, b, sa, sb, pay, recover };
+  };
+
+  it("SV-C-M3: a hand cut short in settlement that no longer replays is aborted and every stake given back", async () => {
+    const { a, b, recover } = await stakedHandThatNoLongerReplays();
     await evict(a.table);
-    let threw = false;
-    try {
-      await advance(a.table, 1_000);
-    } catch {
-      threw = true;
-    }
-    expect(threw).toBe(false);
-    const st = await snapshot(a.table, (v) => v.state!);
+    const st = await recover();
     expect([st.phase, st.hand!.result!.aborted, st.hand!.escrow]).toEqual(["results", "rules_error", "refunded"]);
     expect([await coins(a.id), await coins(b.id)]).toEqual([1000, 1000]);
+  });
+
+  it("SV-C-M3: a hand D1 already settled that no longer replays is aborted with what it paid, and nothing moves again", async () => {
+    const { a, b, sa, sb, pay, recover } = await stakedHandThatNoLongerReplays();
+    const paid = await pay();
+    expect(paid.status).toBe("settled");
+    const gain = (x: { account: string; hold: number }) => paid.payouts.find((p) => p.account === x.account)!.amount - x.hold;
+    expect(gain(sa)).toBeGreaterThan(0);
+    const after = [await coins(a.id), await coins(b.id)];
+    expect(after).toEqual([950 + sa.hold + gain(sa), 950 + sb.hold + gain(sb)]);
+    await evict(a.table);
+    const st = await recover();
+    expect([st.phase, st.hand!.result!.aborted, st.hand!.escrow]).toEqual(["results", "rules_error", "settled"]);
+    expect([st.hand!.result!.coins[sa.seat], st.hand!.result!.coins[sb.seat]]).toEqual([gain(sa), gain(sb)]);
+    expect([await coins(a.id), await coins(b.id)]).toEqual(after);
+  });
+
+  it("SV-C-M3: a settlement that commits just before the abort's refund is shown as paid, not refunded", async () => {
+    const { a, b, sa, sb, pay, recover } = await stakedHandThatNoLongerReplays();
+    await evict(a.table);
+    let paid: Awaited<ReturnType<typeof pay>> | null = null;
+    await vars(a.table, (e) => {
+      const db = e.DB;
+      return {
+        DB: {
+          prepare: (query: string) => {
+            const statement = db.prepare(query);
+            if (!query.includes("INSERT OR IGNORE INTO coin_hands")) return statement;
+            return {
+              bind: (...args: unknown[]) => {
+                const bound = statement.bind(...args);
+                return { run: async () => ((paid ??= await pay()), bound.run()) };
+              },
+            };
+          },
+          batch: (statements: D1PreparedStatement[]) => db.batch(statements),
+        } as unknown as D1Database,
+      };
+    });
+    const st = await recover();
+    expect(paid!.status).toBe("settled");
+    const gain = (x: { account: string; hold: number }) => paid!.payouts.find((p) => p.account === x.account)!.amount - x.hold;
+    expect([st.phase, st.hand!.result!.aborted, st.hand!.escrow]).toEqual(["results", "rules_error", "settled"]);
+    expect([st.hand!.result!.coins[sa.seat], st.hand!.result!.coins[sb.seat]]).toEqual([gain(sa), gain(sb)]);
+    expect([await coins(a.id), await coins(b.id)]).toEqual([950 + sa.hold + gain(sa), 950 + sb.hold + gain(sb)]);
   });
 
   it("SV-C-M4: an auto-finish that throws is skipped, and the hand plays on to its end", async () => {

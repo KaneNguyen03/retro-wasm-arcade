@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import worker, { cleanUp, LIMITS } from "../src/index";
 import { dayOf, weekOf, weekStart } from "../src/time";
 import { BOARD_RANK_CAP } from "../src/gen/proto";
-import { call, DAY, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
+import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
 
 describe("weeks", () => {
   it("start on Monday 00:00 in Vietnam (Sunday 17:00 UTC)", () => {
@@ -32,10 +32,12 @@ function watch(sql: string | string[], hold = false) {
   const gate = new Promise<void>((r) => (release = r));
   const held = new Promise<void>((r) => (reached = r));
   const reads: number[] = [];
+  const queries: string[] = [];
   const db = env.DB;
-  const answer = async <T>(bound: D1PreparedStatement) => {
+  const answer = async <T>(bound: D1PreparedStatement, query: string) => {
     const result = await bound.all<T>();
     reads.push(result.meta.rows_read);
+    queries.push(query);
     reached();
     if (hold) await gate;
     return result;
@@ -47,12 +49,12 @@ function watch(sql: string | string[], hold = false) {
       return {
         bind(...args: unknown[]) {
           const bound = statement.bind(...args);
-          return { first: async () => (await answer(bound)).results[0] ?? null, all: () => answer(bound) };
+          return { first: async () => (await answer(bound, query)).results[0] ?? null, all: () => answer(bound, query) };
         },
       };
     },
   } as unknown as D1Database;
-  return { env: { DB }, held, release, reads };
+  return { env: { DB }, held, release, reads, queries };
 }
 
 describe("the weekly leaderboard", () => {
@@ -147,7 +149,7 @@ describe("the weekly leaderboard", () => {
     await env.DB.prepare("UPDATE weekly SET points = 999 WHERE week = ? AND account_id = ?").bind(week, b.id).run();
     const cached = await call("GET", "/v1/leaderboard", { key: b.key, now: at + LIMITS.boardCacheMs - 1 });
     expect(rows(cached), "the cached order, with b's own row marked for b").toEqual([["Anh", false], ["Bảo", true]]);
-    expect(cached.data.me, "the viewer's own rank is never cached").toEqual({ rank: 1, points: 999 });
+    expect(cached.data.me, "a viewer whose own position changed is counted afresh").toEqual({ rank: 1, points: 999 });
     expect(rows(await call("GET", "/v1/leaderboard", { now: at + LIMITS.boardCacheMs - 1 }))).toEqual([["Anh", false], ["Bảo", false]]);
     expect(rows(await call("GET", "/v1/leaderboard", { key: b.key, now: at + LIMITS.boardCacheMs }))).toEqual([["Bảo", true], ["Anh", false]]);
     await env.DB.prepare("UPDATE weekly SET points = 1 WHERE week = ? AND account_id = ?").bind(week, b.id).run();
@@ -231,7 +233,7 @@ describe("the weekly leaderboard", () => {
     await ahead(1, BOARD_RANK_CAP - 1);
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR })).data.me.rank).toBe(BOARD_RANK_CAP);
     await ahead(BOARD_RANK_CAP, BOARD_RANK_CAP + 5);
-    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR })).data.me.rank).toBe(BOARD_RANK_CAP + 1);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR + LIMITS.boardCacheMs })).data.me.rank).toBe(BOARD_RANK_CAP + 1);
   });
 
   it("reads about BOARD_RANK_CAP rows at most for a player's rank, however many tie with them", async () => {
@@ -249,9 +251,11 @@ describe("the weekly leaderboard", () => {
       )
         .bind(week, n, name, points, from, step)
         .run();
+    let now = t + HOUR;
     const rank = async () => {
       const count = watch("reached_at < ?3");
-      const board = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR, env: count.env });
+      now += LIMITS.boardCacheMs;
+      const board = await call("GET", "/v1/leaderboard", { key: a.key, now, env: count.env });
       expect(count.reads.length).toBeLessThanOrEqual(1);
       for (const n of count.reads) expect(n).toBeLessThanOrEqual(BOARD_RANK_CAP + 10);
       return board.data.me.rank;
@@ -342,7 +346,7 @@ describe("the weekly leaderboard", () => {
     const late = call("GET", "/v1/leaderboard", { key: a.key, now, env: early.env });
     await early.held;
     await others("higher", 500, p + 2);
-    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 2]);
+    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 1]);
     early.release();
     expect((await late).data.me.rank).toBe(BOARD_RANK_CAP + 1);
     await at(700);
@@ -355,7 +359,7 @@ describe("the weekly leaderboard", () => {
       prepare: (query: string) => (query.includes("OFFSET") ? { bind: () => ({ first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query)),
     } as unknown as D1Database;
     expect(await view(broken)).toEqual([200, BOARD_RANK_CAP + 1, 0]);
-    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 2]);
+    expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 1]);
     expect(await view()).toEqual([200, BOARD_RANK_CAP + 1, 0]);
   });
 
@@ -381,6 +385,185 @@ describe("the weekly leaderboard", () => {
     const warm = await view(t + HOUR + 1_000);
     expect(warm.rank).toBe(BOARD_RANK_CAP + 1);
     expect(warm.rows).toBeLessThanOrEqual(5);
+  });
+
+  it("keeps the count ahead of a position 60 s with the top rows, so a repeated view reads about 3 rows, and a run finished here makes it exact again", async () => {
+    const week = weekOf(MONDAY) + 14;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const b = await newAccount(t);
+    await play(b.key, "tank_siege", 900, { start: t + 2 * MINUTE, seconds: 60 });
+    const pointsOfAccount = async (id: string) => (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, id).first<{ points: number }>())!.points;
+    const p = await pointsOfAccount(a.id);
+    expect(await pointsOfAccount(b.id)).toBe(p);
+    await env.DB.prepare(
+      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
+       INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, 'ahead' || i, ?3, 0 FROM k`,
+    )
+      .bind(week, 998, p + 1)
+      .run();
+    const view = async (key: string, now: number) => {
+      const all = watch("");
+      const board = await call("GET", "/v1/leaderboard", { key, now, env: all.env });
+      return {
+        rank: board.data.me.rank,
+        rows: all.reads.reduce((s, n) => s + n, 0),
+        counted: all.queries.some((q) => q.includes("reached_at < ?3")),
+      };
+    };
+    const now = t + HOUR;
+    const cold = await view(a.key, now);
+    expect([cold.rank, cold.counted]).toEqual([999, true]);
+    expect(cold.rows).toBeGreaterThan(900);
+    const warm = await view(a.key, now + 1_000);
+    expect([warm.rank, warm.counted]).toEqual([999, false]);
+    expect(warm.rows).toBeLessThanOrEqual(5);
+    const z = await newAccount(now - 2 * HOUR);
+    await play(z.key, "tank_siege", 0, { start: now - 2 * HOUR, seconds: 60 });
+    expect(await view(a.key, now + 1_500), "a run that scored nothing changes no board").toMatchObject({ rank: 999, counted: false });
+    expect(await view(b.key, now + 2_000)).toMatchObject({ rank: 1000, counted: true });
+
+    const c = await newAccount(now - 2 * HOUR);
+    await play(c.key, "hook_miner", 10_000, { start: now - 2 * HOUR, seconds: 60 });
+    expect(await pointsOfAccount(c.id)).toBeGreaterThan(p);
+    expect(await view(a.key, now + 3_000)).toMatchObject({ rank: 1000, counted: true });
+    expect(await view(a.key, now + 4_000)).toMatchObject({ rank: 1000, counted: false });
+    expect(await view(a.key, now + 3_000 + LIMITS.boardCacheMs)).toMatchObject({ rank: 1000, counted: true });
+  });
+
+  it("shares one fill and one count among views that miss together, and keeps no failed one", async () => {
+    const week = weekOf(MONDAY) + 15;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
+    await env.DB.prepare(
+      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
+       INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, 'ahead' || i, ?3, 0 FROM k`,
+    )
+      .bind(week, 998, p + 1)
+      .run();
+    const ran = (q: string[], part: string) => q.filter((x) => x.includes(part)).length;
+    let now = t + HOUR;
+    await call("GET", "/v1/leaderboard", { key: a.key, now });
+
+    now += LIMITS.boardCacheMs;
+    const all = watch("");
+    const burst = await Promise.all(Array.from({ length: 20 }, () => call("GET", "/v1/leaderboard", { key: a.key, now, env: all.env })));
+    expect(burst.map((r) => r.data.me.rank)).toEqual(Array(20).fill(999));
+    expect([ran(all.queries, "ORDER BY w.points DESC"), ran(all.queries, "reached_at < ?3")]).toEqual([1, 1]);
+
+    now += LIMITS.boardCacheMs;
+    const first = watch("ORDER BY w.points DESC", true);
+    const leading = call("GET", "/v1/leaderboard", { now, env: first.env });
+    await first.held;
+    const behind = watch("");
+    const earlier = Promise.all(Array.from({ length: 5 }, () => call("GET", "/v1/leaderboard", { key: a.key, now: now - 500, env: behind.env })));
+    first.release();
+    expect((await earlier).map((r) => r.data.me.rank)).toEqual(Array(5).fill(999));
+    expect(ran(behind.queries, "ORDER BY w.points DESC"), "a clock 500 ms behind the entry joins its fill").toBe(0);
+    await leading;
+
+    const db = env.DB;
+    const failing = (part: string) =>
+      ({
+        prepare: (query: string) =>
+          query.includes(part) ? { bind: () => ({ all: () => Promise.reject(new Error("D1_ERROR")), first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query),
+      }) as unknown as D1Database;
+    now += LIMITS.boardCacheMs;
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: failing("ORDER BY w.points DESC") } })).status).toBe(500);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000 })).data.me.rank).toBe(999);
+    now += 1_000 + LIMITS.boardCacheMs;
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: failing("reached_at < ?3") } })).status).toBe(500);
+    const again = watch("");
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000, env: again.env })).data.me.rank).toBe(999);
+    expect([ran(again.queries, "ORDER BY w.points DESC"), ran(again.queries, "reached_at < ?3")]).toEqual([0, 1]);
+  });
+
+  it("starts its own fill or count once another view's has been pending LIMITS.boardWaitMs, so a request that never settles cannot hang the board", async () => {
+    const week = weekOf(MONDAY) + 16;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
+    await env.DB.prepare(
+      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
+       INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, 'ahead' || i, ?3, 0 FROM k`,
+    )
+      .bind(week, 998, p + 1)
+      .run();
+    const db = env.DB;
+    const never = (part: string) => {
+      let reached = () => {};
+      const issued = new Promise<void>((r) => (reached = r));
+      const hang = () => {
+        reached();
+        return new Promise(() => {});
+      };
+      const DB = { prepare: (query: string) => (query.includes(part) ? { bind: () => ({ all: hang, first: hang }) } : db.prepare(query)) } as unknown as D1Database;
+      return { DB, issued };
+    };
+    const rankInTime = async (now: number) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const hung = new Promise<"hung">((r) => (timer = setTimeout(() => r("hung"), 2_000)));
+      const r = await Promise.race([call("GET", "/v1/leaderboard", { key: a.key, now }), hung]);
+      clearTimeout(timer);
+      return r === "hung" ? r : r.data.me.rank;
+    };
+    let now = t + HOUR;
+    const fill = never("ORDER BY w.points DESC");
+    void call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: fill.DB } });
+    await fill.issued;
+    expect(await rankInTime(now + LIMITS.boardWaitMs), "a fill that never settles").toBe(999);
+
+    now += LIMITS.boardWaitMs + LIMITS.boardCacheMs;
+    await call("GET", "/v1/leaderboard", { now });
+    const count = never("reached_at < ?3");
+    void call("GET", "/v1/leaderboard", { key: a.key, now: now + 1, env: { DB: count.DB } });
+    await count.issued;
+    expect(await rankInTime(now + 1 + LIMITS.boardWaitMs), "a count that never settles").toBe(999);
+  });
+
+  it("drops the cache when a run commits but its outcome cannot be read back", async () => {
+    const week = weekOf(MONDAY) + 18;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const c = await newAccount(t);
+    const now = t + HOUR;
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now })).data.me.rank).toBe(1);
+    const db = env.DB;
+    const blind = {
+      prepare: (query: string) =>
+        query.includes("SELECT earned, points, coins FROM tickets") ? { bind: () => ({ first: () => Promise.reject(new Error("D1_ERROR")) }) } : db.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => db.batch(statements),
+    } as unknown as D1Database;
+    const ticket = await call("POST", "/v1/runs", { key: c.key, body: { game: "hook_miner" }, now: now + 1_000 });
+    const finished = await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: c.key, body: { score: 10_000, won: false, seconds: 60 }, now: now + 61_000, env: { DB: blind } });
+    expect(finished.status).toBe(500);
+    expect((await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, c.id).first<{ points: number }>())!.points).toBeGreaterThan(0);
+    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 2_000 })).data.me.rank, "the run in the isolate counts at once").toBe(2);
+  });
+
+  it("hands the shared fill and count to waitUntil, so they outlive the request that started them", async () => {
+    const week = weekOf(MONDAY) + 17;
+    const t = weekStart(week) + HOUR;
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const waited: Promise<unknown>[] = [];
+    const r = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR, deps: { waitUntil: (work) => waited.push(work) } });
+    expect(r.data.me.rank).toBe(1);
+    expect(waited).toHaveLength(2);
+    await Promise.all(waited);
+
+    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Giang" }, now: t + HOUR });
+    const passed: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (work: Promise<unknown>) => passed.push(work), passThroughOnException: () => {} } as unknown as ExecutionContext;
+    const res = await worker.fetch!(new Request("http://api.test/v1/leaderboard", { headers: { "cf-connecting-ip": freshIp() } }), env, ctx);
+    expect(res.status).toBe(200);
+    expect(passed.length, "the Worker's fetch passes its ctx.waitUntil").toBeGreaterThanOrEqual(1);
+    await Promise.all(passed);
   });
 });
 

@@ -47,6 +47,8 @@ export interface Env {
 /** What `handle` may be given instead of the real thing, in tests. */
 export interface Deps {
   googleKeys?: KeySource;
+  /** Keeps work that other requests share running after the request that started it ends (`ExecutionContext.waitUntil`). */
+  waitUntil?: (work: Promise<unknown>) => void;
 }
 
 /** Every limit in one place; docs/backend.md says why each value. */
@@ -76,6 +78,12 @@ export const LIMITS = {
   boardSize: 50,
   /** How long one isolate keeps the board's top rows, in ms. */
   boardCacheMs: 60_000,
+  /** Counts of the players ahead of a position, kept with the board's top rows. */
+  rankCountsKept: 10_000,
+  /** How long a board view waits on a fill or count another view started before it starts its own, in ms. */
+  boardWaitMs: 10_000,
+  /** How far a request's clock may be behind the board's entry and still use it, in ms. */
+  boardClockSlackMs: 1_000,
   /** Largest request body, in bytes. */
   maxBody: 2_048,
   /** Table joins (quick join, private rooms, a room code) per address and hour. */
@@ -645,8 +653,15 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
     }
     throw e;
   }
-  boardGen += 1;
-  const outcome = (await db.prepare("SELECT earned, points, coins FROM tickets WHERE id = ?").bind(ticket).first<{ earned: number; points: number; coins: number }>())!;
+  const outcome = (await db
+    .prepare("SELECT earned, points, coins FROM tickets WHERE id = ?")
+    .bind(ticket)
+    .first<{ earned: number; points: number; coins: number }>()
+    .catch((e: unknown) => {
+      boardGen += 1;
+      throw e;
+    }))!;
+  if (outcome.points > 0) boardGen += 1;
   const after = (await requireAccount(env, req)) as Account;
   return json({
     points: outcome.points,
@@ -667,25 +682,51 @@ function ahead(a: { points: number; reached_at: number }, b: { points: number; r
   return a.points > b.points || (a.points === b.points && a.reached_at < b.reached_at);
 }
 
-let topRows: { week: number; at: number; gen: number; rows: { account_id: string; points: number; nickname: string; total: number }[] } | null = null;
+let topRows: {
+  week: number;
+  at: number;
+  gen: number;
+  rows: Promise<{ account_id: string; points: number; nickname: string; total: number }[]>;
+  done: boolean;
+  counts: Map<string, { count: Promise<number>; at: number; done: boolean }>;
+} | null = null;
 
-async function leaderboard(env: Env, req: Request, now: number): Promise<Response> {
+async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Promise<Response> {
   limitReads(req, now);
   const me = await authed(env, req);
   const week = weekOf(now);
   let board = topRows;
-  if (!board || board.gen !== boardGen || board.week !== week || now < board.at || now - board.at >= LIMITS.boardCacheMs) {
-    const gen = boardGen;
-    const top = await env.DB.prepare(
+  if (
+    !board ||
+    board.gen !== boardGen ||
+    board.week !== week ||
+    now < board.at - LIMITS.boardClockSlackMs ||
+    now - board.at >= LIMITS.boardCacheMs ||
+    (!board.done && now - board.at >= LIMITS.boardWaitMs)
+  ) {
+    const rows = env.DB.prepare(
       `SELECT w.account_id, w.points, a.nickname, a.total
        FROM weekly w JOIN accounts a ON a.id = w.account_id
        WHERE w.week = ?1 ORDER BY w.points DESC, w.reached_at ASC LIMIT ?2`,
     )
       .bind(week, LIMITS.boardSize)
-      .all<{ account_id: string; points: number; nickname: string; total: number }>();
-    board = { week, at: now, gen, rows: top.results };
-    if (gen === boardGen) topRows = board;
+      .all<{ account_id: string; points: number; nickname: string; total: number }>()
+      .then((top) => top.results);
+    const entry = { week, at: now, gen: boardGen, rows, done: false, counts: new Map<string, { count: Promise<number>; at: number; done: boolean }>() };
+    const filled = rows.then(
+      () => {
+        entry.done = true;
+      },
+      () => {
+        entry.done = true;
+        if (topRows === entry) topRows = null;
+      },
+    );
+    deps.waitUntil?.(filled);
+    topRows = entry;
+    board = entry;
   }
+  const top = await board.rows;
   let mine: { rank: number; points: number } | null = null;
   if (me) {
     const row = await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? AND account_id = ?")
@@ -695,14 +736,35 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
     if (row && cut && ahead(cut, row)) {
       mine = { rank: BOARD_RANK_CAP + 1, points: row.points };
     } else if (row) {
-      const counted = await env.DB.prepare(
-        `WITH higher(n) AS (SELECT COUNT(*) FROM (SELECT 1 FROM weekly WHERE week = ?1 AND points > ?2 LIMIT ?4))
-         SELECT (SELECT n FROM higher) + (SELECT COUNT(*) FROM (SELECT 1 FROM weekly
-           WHERE week = ?1 AND points = ?2 AND reached_at < ?3 LIMIT ?4 - (SELECT n FROM higher))) AS n`,
-      )
-        .bind(week, row.points, row.reached_at, BOARD_RANK_CAP)
-        .first<{ n: number }>();
-      const n = counted ? counted.n : 0;
+      const key = `${row.points}:${row.reached_at}`;
+      const counts = board.counts;
+      let counting = counts.get(key);
+      if (!counting || (!counting.done && now - counting.at >= LIMITS.boardWaitMs)) {
+        const count = env.DB.prepare(
+          `WITH higher(n) AS (SELECT COUNT(*) FROM (SELECT 1 FROM weekly WHERE week = ?1 AND points > ?2 LIMIT ?4))
+           SELECT (SELECT n FROM higher) + (SELECT COUNT(*) FROM (SELECT 1 FROM weekly
+             WHERE week = ?1 AND points = ?2 AND reached_at < ?3 LIMIT ?4 - (SELECT n FROM higher))) AS n`,
+        )
+          .bind(week, row.points, row.reached_at, BOARD_RANK_CAP)
+          .first<{ n: number }>()
+          .then((counted) => (counted ? counted.n : 0));
+        const kept = { count, at: now, done: false };
+        counting = kept;
+        if (counts.size < LIMITS.rankCountsKept || counts.has(key)) {
+          counts.set(key, kept);
+          const settled = count.then(
+            () => {
+              kept.done = true;
+            },
+            () => {
+              kept.done = true;
+              if (counts.get(key) === kept) counts.delete(key);
+            },
+          );
+          deps.waitUntil?.(settled);
+        }
+      }
+      const n = await counting.count;
       if (n >= BOARD_RANK_CAP) {
         const last = await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? ORDER BY points DESC, reached_at ASC LIMIT 1 OFFSET ?")
           .bind(week, BOARD_RANK_CAP - 1)
@@ -720,7 +782,7 @@ async function leaderboard(env: Env, req: Request, now: number): Promise<Respons
     week,
     startsAt: weekStart(week),
     endsAt: weekStart(week + 1),
-    top: board.rows.map((r, i) => ({ rank: i + 1, nickname: r.nickname, points: r.points, total: r.total, me: me !== null && r.account_id === me.id })),
+    top: top.map((r, i) => ({ rank: i + 1, nickname: r.nickname, points: r.points, total: r.total, me: me !== null && r.account_id === me.id })),
     me: mine,
   });
 }
@@ -826,7 +888,7 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
     return finishRun(env, req, finish[1], now);
   }
   if (m === "GET" && path === "/v1/leaderboard") {
-    return leaderboard(env, req, now);
+    return leaderboard(env, req, now, deps);
   }
   if (m === "POST" && path.startsWith("/v1/tables/")) {
     return tables(env, req, path, now);
@@ -1041,8 +1103,8 @@ export async function cleanUp(env: Env, now: number): Promise<void> {
 }
 
 export default {
-  fetch(req: Request, env: Env): Promise<Response> {
-    return handle(req, env, Date.now());
+  fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return handle(req, env, Date.now(), { waitUntil: (work) => ctx.waitUntil(work) });
   },
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(cleanUp(env, Date.now()));

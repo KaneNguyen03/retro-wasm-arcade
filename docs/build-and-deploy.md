@@ -379,10 +379,10 @@ src/points.rs            points: the Ledger interface and the local (this-device
 src/online.rs            the server-backed ledger (local fallback), the live weekly board, the account card
 src/device.rs            Rust side of web/arcade_device.js
 src/art.rs               shape primitives (fans, rings, rounded rects, gradients) and Frame
-src/common.rs            palette, view, clip, text and fonts (with the Vietnamese fallback), Fx, HighScore
+src/common.rs            palette, view, clip, text and the font, Fx, HighScore
 src/post.rs              glow: bloom and vignette post-processing, auto-off when slow
 src/sound.rs             sound effects and music loop, synthesised at start-up
-assets/fonts/            the display font, the Vietnamese fallback and their licences (the only asset files; docs/assets.md)
+assets/fonts/            the font (Be Vietnam Pro SemiBold, a subset) and its licence (the only asset files; docs/assets.md)
 src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of games
 src/games/contract.rs    tests every game in all() must pass

@@ -774,7 +774,7 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
     let linked = flags & flag::LINKED != 0;
     let line1 = if linked { tr(S::GoogleLinked) } else { tr(S::OnlinePoints) };
     ui::text_fit(line1, r.x + 42.0, r.y + 29.0, 14.0, room, pal::WHITE);
-    two_lines(tr(S::RecoveryHint), r.x + 42.0, r.y + 49.0, 13.0, room);
+    two_lines(tr(S::RecoveryHint), r.x + 42.0, r.y + HINT_Y, 13.0, room);
 
     let in_view = |b: Rect| b.y >= area.y && b.bottom() <= area.bottom();
     let button = |name: &str, b: Rect, text: &str, color: Color| -> bool {
@@ -784,7 +784,7 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
         ui::button(taps, b, text, color)
     };
     let half = (r.w - 16.0 * 2.0 - 10.0) / 2.0;
-    let row = r.y + 82.0;
+    let row = r.y + ACCOUNT_ROW;
     if flags & flag::CODE != 0 && button("copy_code", Rect::new(r.x + 16.0, row, half, 44.0), tr(S::CopyCode), pal::CYAN) {
         crate::sound::play(crate::sound::Sfx::Select);
         act(Action::ShowCode);
@@ -804,12 +804,16 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
     }
 }
 
+const HINT_Y: f32 = 49.0;
+const ACCOUNT_ROW: f32 = 82.0;
+const LINE: f32 = 18.0;
+
 fn two_lines(s: &str, x: f32, y: f32, size: f32, room: f32) {
     let starts = ui::wrap(s, room, |t| text_width(t, size));
     let cut = starts.get(1).copied().unwrap_or(s.len());
     ui::text_fit(s[..cut].trim_end(), x, y, size, room, ink::SOFT);
     if cut < s.len() {
-        ui::text_fit(&s[cut..], x, y + 18.0, size, room, ink::SOFT);
+        ui::text_fit(&s[cut..], x, y + LINE, size, room, ink::SOFT);
     }
 }
 
@@ -1198,9 +1202,11 @@ mod tests {
 
     #[test]
     fn the_account_card_has_room_for_its_buttons() {
-        // Two 44 px rows of buttons and the hint fit in the Google card.
-        assert!(account_card_height(flag::GOOGLE) >= 64.0 + 56.0 + 44.0 + 30.0);
-        assert!(account_card_height(0) >= 64.0 + 44.0 + 12.0);
+        // The recovery hint's second line ends above the buttons; two 44 px rows
+        // of buttons and the in-app hint's two lines fit in the Google card.
+        const { assert!(HINT_Y + LINE + 6.0 <= ACCOUNT_ROW) };
+        assert!(account_card_height(flag::GOOGLE) >= ACCOUNT_ROW + 56.0 + 44.0 + 24.0 + LINE + 6.0);
+        assert!(account_card_height(0) >= ACCOUNT_ROW + 44.0 + 12.0);
     }
 
     #[test]

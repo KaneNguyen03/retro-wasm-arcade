@@ -346,6 +346,11 @@ fn font() -> Option<&'static Font> {
     FONT.with(|f| f.get())
 }
 
+/// Whether the font loaded, rather than macroquad's built-in one.
+pub fn font_loaded() -> bool {
+    font().is_some()
+}
+
 thread_local! {
     /// Letters beyond ASCII that every ready size of the font holds,
     /// and other letters, each at the sizes it was drawn at, added at the
