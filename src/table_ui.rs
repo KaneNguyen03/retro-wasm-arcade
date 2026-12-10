@@ -42,22 +42,6 @@ pub fn put(s: &str, cx: f32, y: f32, size: f32, color: Color) {
     text_scaled(s, cx, y, size, rest_of(size), color);
 }
 
-/// An amount as the card screens write it: thousands grouped the current
-/// language's way ("5.010" in Vietnamese, "5,010" in English), a minus sign
-/// (U+2212) under zero and, when `sign`, a plus over it.
-pub fn num(n: i64, sign: bool) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let sep = if crate::i18n::lang() == crate::i18n::Lang::Vi { '.' } else { ',' };
-    let mut out = String::from(if n < 0 { "−" } else if sign && n > 0 { "+" } else { "" });
-    for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(sep);
-        }
-        out.push(d);
-    }
-    out
-}
-
 /// Text centred on `cx`, its baseline at `y`, with every digit in a cell as
 /// wide as a zero (tabular figures), so an amount that changes stays put.
 pub fn figures(s: &str, cx: f32, y: f32, size: f32, c: Color) {
@@ -293,7 +277,7 @@ pub fn chip(c: Vec2, amount: u32, k: f32) {
         art::disc(vec2(c.x - 12.0, y), 9.0, AMBER);
         art::ring(vec2(c.x - 12.0, y), 6.0, 1.6, alpha(pal::WHITE, 0.7));
     }
-    let s = num(amount.into(), false);
+    let s = crate::i18n::num(amount.into(), false);
     let w = figures_width(&s, 13.0 * k, width);
     figures(&s, c.x + 2.0 + w / 2.0, c.y + 5.0, 13.0 * k, pal::WHITE);
 }
@@ -373,7 +357,7 @@ mod tests {
     #[test]
     fn hand_names_say_the_hand_and_its_rank() {
         let name = |s: &str| hand_name(cards::CardSet::parse(s).unwrap());
-        assert_eq!(name("Kh Kd 2c 7s 9h"), "Pair of K");
+        assert_eq!(name("Kh Kd 2c 7s 9h"), "Pair of Ks");
         assert_eq!(name("Ah Kh Qh Jh Th 2c"), "Straight flush");
         assert_eq!(name("9s 9d 9h 4c 4d"), "Full house");
         assert_eq!(name("2c 3d 4h 5s 6c Kd"), "Straight");

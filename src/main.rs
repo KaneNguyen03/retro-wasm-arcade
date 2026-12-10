@@ -873,8 +873,9 @@ async fn main() {
     let seed = harness::param("seed").map_or(macroquad::miniquad::date::now() as u64, u64::from);
     macroquad::rand::srand(seed);
     i18n::init();
-    load_font().await;
-    if !(i18n::load_cards().await || i18n::load_cards().await) {
+    let [font, en, vi] = load_files([FONT_FILE, i18n::CARD_FILES[0], i18n::CARD_FILES[1]]).await;
+    set_font(font);
+    if !(i18n::set_cards([en, vi]) || i18n::set_cards(load_files(i18n::CARD_FILES).await)) {
         device::load_failed(tr(S::LoadFailed), tr(S::LoadRetry));
         loop {
             next_frame().await;
@@ -884,7 +885,7 @@ async fn main() {
     // follows the player's setting and the frame rate.
     post::init(harness::param("glow").map(|g| g != 0));
     sound::init();
-    for s in i18n::all_strings().chain(["…", "Tiến lên", "0123456789"]) {
+    for s in i18n::all_strings().chain(["…", "−", "Tiến lên", "0123456789"]) {
         preload_letters(s);
     }
     lobby::init_motion();

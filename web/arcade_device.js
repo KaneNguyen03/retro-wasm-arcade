@@ -2,6 +2,9 @@
 // player, beyond integer storage. Rust side: src/device.rs.
 //
 //   arcade_device_lang()            1 when the page should start in Vietnamese
+//   arcade_device_page_lang(vi)     <html lang> to "vi" (1) or "en" (0)
+//   arcade_device_load_failed(text, text_len, button, button_len)
+//                                   shows #arcade-load-error with that text
 //   arcade_device_reduced_motion()  1 when the system asks for less motion
 //   arcade_device_utc_offset()      minutes the local clock is ahead of UTC
 //   arcade_device_coarse_pointer()  1 when the main pointer is a finger

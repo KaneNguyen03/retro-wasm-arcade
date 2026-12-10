@@ -186,10 +186,12 @@ Rust (from `cargo metadata --no-deps`, offline):
 - A new workspace crate fails the check until it has a layer here and in
   `tools/architecture/check.js`; a layered crate that leaves the workspace
   fails too. **(checked)**
-- Only `src/common.rs` (the font) and `src/i18n.rs` (the card screens'
-  strings) fetch files at run time (macroquad's `load_*`), once, before the
-  first frame ([ADR 0008](adr/0008-card-strings-fetched-as-json.md)).
-  **(checked)**
+- Only `src/common.rs` calls macroquad's loaders that fetch a file
+  (`load_file`, `load_string`, `load_texture`, `load_image`,
+  `load_ttf_font`, `load_sound`; comments and strings do not count): its
+  `load_files` fetches the font and the card screens' strings together,
+  once, before the first frame
+  ([ADR 0008](adr/0008-card-strings-fetched-as-json.md)). **(checked)**
 - Inside the client: games use Shared, the Card UI and `tables.rs`, not each
   other and not the Lobby; Shared uses nothing above it. The code breaks
   this in the places listed under debts, so it is not checked yet.

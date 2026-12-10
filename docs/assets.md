@@ -33,7 +33,7 @@ rule.
 2. Put the file in its folder, the licence text next to it, and a line in
    the README's "Credits" section: name, author, licence, source URL.
 3. Fonts are served as files next to the page (`web/index.html` copies
-   `assets/fonts/` to `fonts/`; `common::load_font` fetches them). Sounds,
+   `assets/fonts/` to `fonts/`; `common::load_files` fetches them). Sounds,
    if any, would be built into the wasm with `include_bytes!` and count
    against `WASM_GZIP_BUDGET_BYTES` in `scripts/check.sh`. Either way they
    cost download size: strip what is not used (one weight of a font, short
@@ -62,7 +62,7 @@ with its marks as designed.
 - The OFL allows modified versions; the font declares no Reserved Font
   Name (and its `fsType` is 0), so the subset keeps its name.
 
-`common::load_font` fetches the file for the canvas; the page's HTML
+`common::load_files` fetches the file for the canvas; the page's HTML
 overlays (the name sheet, the chat box, the sign-in sheet) use the same file
 through an `@font-face` in `web/index.html`, never a font CDN. When the
 fetch fails, the canvas keeps macroquad's built-in font and the overlays the

@@ -7,7 +7,8 @@
 use crate::art::{self, ease_out};
 use crate::common::{clampf, view_scale};
 use crate::table_ui::{self, width};
-pub use crate::table_ui::{figures, figures_width, num};
+pub use crate::i18n::num;
+pub use crate::table_ui::{figures, figures_width};
 use crate::theme::ty;
 use crate::ui::{self, Icon, Taps};
 use macroquad::prelude::*;
@@ -452,21 +453,6 @@ mod tests {
         assert_eq!(pick("TĂNG ĐẾN 10000\nTĂNG 10000\n10000", 68.0, 13.6, em), "10000");
         assert_eq!(pick("Mách nước", 40.0, 13.6, em), "Mách nước");
         assert!(FLOOR >= 12.0 && (FLOOR - 13.6).abs() < 1e-4);
-    }
-
-    #[test]
-    fn an_amount_is_grouped_the_languages_way_with_a_true_minus() {
-        use crate::i18n::{set_lang, Lang};
-        set_lang(Lang::Vi);
-        assert_eq!(num(5010, false), "5.010");
-        assert_eq!(num(-1_234_567, false), "−1.234.567");
-        assert_eq!(num(40, true), "+40");
-        set_lang(Lang::En);
-        assert_eq!(num(5010, false), "5,010");
-        assert_eq!(num(-20, true), "−20");
-        assert_eq!((num(0, true), num(999, false), num(1000, true)), ("0".into(), "999".into(), "+1,000".into()));
-        assert_eq!(num(i64::MIN, false), "−9,223,372,036,854,775,808");
-        assert!(num(-1000, true).chars().all(crate::common::drawable));
     }
 
     #[test]

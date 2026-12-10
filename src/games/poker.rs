@@ -1459,7 +1459,7 @@ impl Poker {
         // is drawn like any other, with no cards of "yours".
         if !self.seated() {
             let s = me.min(v.stacks.len() - 1);
-            let st = self.stack_of(v, s).to_string();
+            let st = kit::num(self.stack_of(v, s).into(), false);
             let face = table_ui::Face::Human { name: self.seat_name(s), here: true };
             table_ui::seat(&table_ui::Seat { pos: self.hole().0, r: 22.0, accent: SEAT_COLORS[s % 6], face, name: self.seat_name(s), tag: Some((st.as_str(), AMBER)), turn: !v.over && v.turn as usize == s, text: if p { 1.0 } else { 1.25 }, field_w: sz.x, ..Default::default() }, t);
         }
@@ -2982,7 +2982,7 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         let g = Poker::new();
         assert_eq!((STACK, g.blind(), NAMES.len() - 1), (1000, 20, 5));
         let line = tr(S::LbPkPracticeLine);
-        assert_eq!(line.split('\n').next(), Some("5 bots · Blinds 10/20 · 1,000 chips"));
+        assert_eq!(line.split('\n').next(), Some("5 bots · blinds 10/20 · 1,000 chips"));
         assert!(line.split('\n').all(|form| form.starts_with("5 bots") && form.contains("10/20") && form.ends_with("1,000 chips")), "{line:?}");
     }
 

@@ -32,10 +32,10 @@ let cases = 0;
 let failures = 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 
-function run(want, what, mutate) {
+function run(want, what, mutate, client = false) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "web", "src", "crates/cards/src", "crates/core/src", "crates/proto/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/cards/src", "crates/core/src", "crates/proto/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -55,7 +55,7 @@ function run(want, what, mutate) {
 const prepend = (line) => (t) => line + "\n" + t;
 
 try {
-  run("pass", "the tree as it is", () => {});
+  run("pass", "the tree as it is", () => {}, true);
 
   run("fail", "cards gains a third-party crate", ({ meta }) => addDep(meta, "cards", "getrandom"));
   run("fail", "cards gains a build-dependency", ({ meta }) => addDep(meta, "cards", "cc", { kind: "build" }));
@@ -292,11 +292,12 @@ try {
   run("fail", "a web plugin imports an absolute path", ({ write }) => write("web/extra.js", 'import { x } from "/server/src/index.ts";\n'));
   run("fail", "a web plugin imports a URL", ({ write }) => write("web/extra.js", 'import { x } from "https://example.com/x.js";\n'));
   run("fail", "a web plugin with a computed import()", ({ write }) => write("web/extra.js", "const u = location.hash;\nimport(u);\n"));
-  run("fail", "a game fetches a file at run time", ({ write }) => write("src/games/extra.rs", 'async fn f() { let _ = macroquad::file::load_file("x.json").await; }\n'));
-  run("fail", "the lobby loads a texture", ({ edit }) => edit("src/lobby.rs", (t) => t + "\nasync fn f() { let _ = load_texture(\"x.png\").await; }\n"));
-  run("fail", "the lobby loads an image", ({ edit }) => edit("src/lobby.rs", (t) => t + "\nasync fn f() { let _ = macroquad::texture::load_image(\"x.png\").await; }\n"));
-  run("pass", "a doc comment and a string name load_file", ({ edit }) => edit("src/lobby.rs", (t) => t + "\n/// Not `load_file`: the lobby fetches nothing.\npub fn f() -> &'static str { \"load_file\" }\n"));
-  run("pass", "the strings loader fetches its files", ({ edit }) => edit("src/i18n.rs", (t) => t + "\nasync fn f() { let _ = macroquad::file::load_file(\"i18n/x.json\").await; }\n"));
+  run("fail", "a game fetches a file at run time", ({ write }) => write("src/games/extra.rs", 'async fn f() { let _ = macroquad::file::load_file("x.json").await; }\n'), true);
+  run("fail", "the lobby loads a texture", ({ edit }) => edit("src/lobby.rs", (t) => t + "\nasync fn f() { let _ = load_texture(\"x.png\").await; }\n"), true);
+  run("fail", "the strings module fetches by itself", ({ edit }) => edit("src/i18n.rs", (t) => t + "\nasync fn f() { let _ = macroquad::file::load_file(\"i18n/x.json\").await; }\n"), true);
+  run("fail", "the lobby loads an image", ({ edit }) => edit("src/lobby.rs", (t) => t + "\nasync fn f() { let _ = macroquad::texture::load_image(\"x.png\").await; }\n"), true);
+  run("pass", "a doc comment and a string name load_file", ({ edit }) => edit("src/lobby.rs", (t) => t + "\n/// Not `load_file`: the lobby fetches nothing.\npub fn f() -> &'static str { \"load_file\" }\n"), true);
+  run("pass", "the loader fetches its files", ({ edit }) => edit("src/common.rs", (t) => t + "\nasync fn f() { let _ = macroquad::file::load_file(\"i18n/x.json\").await; }\n"), true);
   run("pass", "a web plugin imports a sibling", ({ write }) => {
     write("web/extra.js", 'import { y } from "./other.js";\n');
     write("web/other.js", "export const y = 1;\n");

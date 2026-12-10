@@ -97,7 +97,7 @@ source. What is missing is verification and review, not code.
   sixteenth-size passes, not yet measured.
 - **Font**: Be Vietnam Pro SemiBold (`assets/fonts/`, SIL OFL, credited in
   the README; `docs/assets.md`), one face for all text, fetched as a file
-  (`fonts/`) by `common::load_font` before the first frame. Every text
+  (`fonts/`) by `common::load_files` before the first frame. Every text
   size is multiplied by `TEXT_SCALE` (1.02), so that "Bỏ lượt" at 16 is
   58 dp wide. Glyphs are rasterised by `prepare_fonts` at the start of a
   frame, as before, at the rung of `GLYPH_LADDER` (8 to 66 px, about 12%

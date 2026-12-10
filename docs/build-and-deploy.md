@@ -368,13 +368,13 @@ web/gl.js                miniquad loader
 web/arcade_storage.js    localStorage plugin
 web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step= ?glow= ?inset_*=
 web/arcade_audio.js      Web Audio plugin: plays the synthesised clips, unlocks on the first gesture
-web/arcade_device.js     browser language, reduced motion, safe-area insets, nickname prompt
+web/arcade_device.js     browser language (and <html lang>), reduced motion, safe-area insets, nickname prompt, the loading error
 web/arcade_net.js        the arcade server through fetch: API_BASE (the server; empty means points stay on the device) and GOOGLE_CLIENT_ID, the account and its key
 src/main.rs              hub: screens, transitions, compact HUD, pause sheet, results card, touch pad
 src/hud.rs               in-game screen layout: HUD, touch pad, field and status panel
 src/lobby.rs             lobby: top bar, tabs or rail, Games, Ranking, Profile, settings sheet
 src/ui.rs                hub view in CSS px, taps with pressed states, scrolling, widgets, icons
-src/i18n.rs              every UI string in English and Vietnamese, one table
+src/i18n.rs              every UI string in English and Vietnamese: the compiled table, and the card screens' strings fetched from i18n/
 src/points.rs            points: the Ledger interface and the local (this-device) ledger
 src/online.rs            the server-backed ledger (local fallback), the live weekly board, the account card
 src/device.rs            Rust side of web/arcade_device.js
@@ -382,7 +382,8 @@ src/art.rs               shape primitives (fans, rings, rounded rects, gradients
 src/common.rs            palette, view, clip, text and the font, Fx, HighScore
 src/post.rs              glow: bloom and vignette post-processing, auto-off when slow
 src/sound.rs             sound effects and music loop, synthesised at start-up
-assets/fonts/            the font (Be Vietnam Pro SemiBold, a subset) and its licence (the only asset files; docs/assets.md)
+assets/fonts/            the font (Be Vietnam Pro SemiBold, a subset) and its licence (docs/assets.md)
+assets/i18n/             the card screens' strings, cards.en.json and cards.vi.json (docs/adr/0008)
 src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of games
 src/games/contract.rs    tests every game in all() must pass

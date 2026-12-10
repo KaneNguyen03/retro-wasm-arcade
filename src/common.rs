@@ -151,7 +151,7 @@ thread_local! {
 }
 
 thread_local! {
-    /// The arcade's typeface, once `load_font` has run. Leaked on purpose: it
+    /// The arcade's typeface, once `set_font` has run. Leaked on purpose: it
     /// lives as long as the program, and `TextParams` wants a `&'static`.
     static FONT: Cell<Option<&'static Font>> = const { Cell::new(None) };
 }
@@ -301,7 +301,7 @@ pub fn upper(s: &str) -> String {
 /// `assets/fonts/` to `fonts/`) and fetched at start rather than built into
 /// the wasm: less code, and the browser caches the font apart from it, so a
 /// new build does not download it again.
-const FONT_FILE: &str = "fonts/BeVietnamPro-SemiBold.ttf";
+pub const FONT_FILE: &str = "fonts/BeVietnamPro-SemiBold.ttf";
 
 /// Every text size is scaled by this, so that "Bỏ lượt" at `ty::BODY` is
 /// 58 dp wide, the design's measure.
@@ -333,12 +333,27 @@ fn rung(raster: f32, view: f32, dpi: f32) -> u16 {
     glyph_size(raster * TEXT_SCALE * view * dpi.min(2.0) / dpi)
 }
 
-/// Loads the font. Call once, before the first frame; if it fails to load,
-/// text stays in macroquad's built-in font (and in native tests text always
-/// uses it).
-pub async fn load_font() {
-    let Ok(bytes) = macroquad::file::load_file(FONT_FILE).await else { return };
-    let Ok(font) = load_ttf_font_from_bytes(&bytes) else { return };
+/// Fetches `paths` side by side: each file's bytes, or `None` where it
+/// could not be read. The only place the arcade fetches files.
+pub async fn load_files<const N: usize>(paths: [&str; N]) -> [Option<Vec<u8>>; N] {
+    let mut loads = paths.map(|p| Box::pin(macroquad::file::load_file(p)));
+    let mut got: [Option<Option<Vec<u8>>>; N] = std::array::from_fn(|_| None);
+    std::future::poll_fn(|cx| {
+        for (load, slot) in loads.iter_mut().zip(got.iter_mut()) {
+            if let (None, std::task::Poll::Ready(r)) = (&slot, std::future::Future::poll(load.as_mut(), cx)) {
+                *slot = Some(r.ok());
+            }
+        }
+        if got.iter().all(Option::is_some) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+    })
+    .await;
+    got.map(Option::flatten)
+}
+
+/// Takes the font fetched from `FONT_FILE`, once, before the first frame;
+/// without it text stays in macroquad's built-in font (as in native tests).
+pub fn set_font(bytes: Option<Vec<u8>>) {
+    let Some(font) = bytes.and_then(|b| load_ttf_font_from_bytes(&b).ok()) else { return };
     FONT.with(|f| f.set(Some(Box::leak(Box::new(font)))));
 }
 

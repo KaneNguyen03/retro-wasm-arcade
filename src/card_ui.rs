@@ -128,8 +128,6 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
     text_center(title, r.center().x, r.y + 30.0, fit(title, 21.0, r.w - 30.0), alpha(title_color, k));
     let with_session = rows.iter().any(|x| x.session.is_some());
     let ncols = columns.len() + 1 + with_session as usize;
-    // The name takes what the numbers leave: each number column is at least
-    // 48 wide, and as wide as its own widest amount at 13 px.
     let cols = number_columns(r.w, ncols, rows, text_width);
     let name_room = r.w - 24.0 - cols.iter().sum::<f32>();
     let x0 = r.x + 12.0 + name_room;

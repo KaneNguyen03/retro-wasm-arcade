@@ -63,12 +63,13 @@ pub fn set_lang(lang: Lang) {
 /// the page (`web/index.html` copies `assets/i18n/` to `i18n/`).
 pub const CARD_FILES: [&str; 2] = ["i18n/cards.en.json", "i18n/cards.vi.json"];
 
-/// Fetches `CARD_FILES`. Call once, before the first frame; false when
-/// either could not be read or lacks a key.
-pub async fn load_cards() -> bool {
+/// Takes `CARD_FILES` as fetched (`common::load_files`), before the first
+/// frame; false when either is missing, is not a whole strings file or lacks
+/// a key.
+pub fn set_cards(files: [Option<Vec<u8>>; 2]) -> bool {
     let mut got: [&'static [&'static str]; 2] = [&[], &[]];
-    for (slot, file) in got.iter_mut().zip(CARD_FILES) {
-        let Some(strings) = macroquad::file::load_file(file).await.ok().and_then(|b| String::from_utf8(b).ok()).and_then(|t| parse_cards(t.leak())) else { return false };
+    for (slot, bytes) in got.iter_mut().zip(files) {
+        let Some(strings) = bytes.and_then(|b| String::from_utf8(b).ok()).and_then(|t| parse_cards(t.leak())) else { return false };
         *slot = strings;
     }
     CARDS.with(|c| c.set(got));
@@ -76,6 +77,9 @@ pub async fn load_cards() -> bool {
 }
 
 fn parse_cards(text: &'static str) -> Option<&'static [&'static str]> {
+    if !text.trim().ends_with('}') {
+        return None;
+    }
     let mut out = vec![""; CARD_KEYS.len()];
     let mut quoted = text.split('"').skip(1).step_by(2);
     while let (Some(key), Some(value)) = (quoted.next(), quoted.next()) {
@@ -273,6 +277,27 @@ strings! {
     TlPayLocked PkTimesBlind
 }
 
+/// An amount as the card screens write it: thousands grouped the current
+/// language's way ("5.010" in Vietnamese, "5,010" in English), a minus sign
+/// (U+2212) under zero and, when `sign`, a plus over it.
+pub fn num(n: i64, sign: bool) -> String {
+    num_in(lang(), n, sign)
+}
+
+/// `num` in `lang`.
+pub fn num_in(lang: Lang, n: i64, sign: bool) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let sep = if lang == Lang::Vi { '.' } else { ',' };
+    let mut out = String::from(if n < 0 { "−" } else if sign && n > 0 { "+" } else { "" });
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(sep);
+        }
+        out.push(d);
+    }
+    out
+}
+
 /// Writes `template` to `out` with each `{}` replaced by the next of `args`.
 pub fn fill(out: &mut String, template: &str, args: &[u32]) {
     use std::fmt::Write;
@@ -420,7 +445,22 @@ pub(super) mod tests {
         let text = card_file(CARD_FILES[1]);
         let cut = text.replace("\n  \"TlPass\": \"Bỏ lượt\\nQua\",", "");
         assert!(cut != text && parse_cards(cut.leak()).is_none());
+        assert!(parse_cards(text[..text.rfind('}').unwrap()].to_string().leak()).is_none(), "a file cut before its closing brace");
         assert!(parse_cards(text.leak()).is_some());
+    }
+
+    #[test]
+    fn an_amount_is_grouped_the_languages_way_with_a_true_minus() {
+        set_lang(Lang::Vi);
+        assert_eq!(num(5010, false), "5.010");
+        assert_eq!(num(-1_234_567, false), "−1.234.567");
+        assert_eq!(num(40, true), "+40");
+        set_lang(Lang::En);
+        assert_eq!(num(5010, false), "5,010");
+        assert_eq!(num(-20, true), "−20");
+        assert_eq!((num(0, true), num(999, false), num(1000, true)), ("0".into(), "999".into(), "+1,000".into()));
+        assert_eq!(num(i64::MIN, false), "−9,223,372,036,854,775,808");
+        assert!(num(-1000, true).chars().all(drawable));
     }
 
     #[test]
