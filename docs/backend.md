@@ -476,15 +476,20 @@ admitted first, in one D1 batch:
 
 Each of 2 and 3 runs only when the statement before it changed a row
 (`changes() = 1`), so the three budgets are taken together or not at all,
-and a refused view writes nothing. Views that miss together share one
-admission and one count.
+and a refused view writes nothing. The day's ceilings hold on its first
+count too, before its row exists. No hourly window moves back: a request
+still on the hour before counts against the newer window. Views that miss
+together share one admission and one count.
 
 Settlement gives back the rows the count did not read (its own
 `rows_read`, plus the fetch's) and corrects the writes. A count that read
 fewer than `LIMITS.rankMeterRows` (200) rows, or that failed, also gives the
 account's and the address's count back, so only an expensive count uses the
-hourly allowances. A metered count records the rank the player was told
-(`seen_rank`, `seen_at` on the `weekly` row).
+hourly allowances. Every successful count records the rank the player was
+told (`seen_rank`, `seen_at` on the `weekly` row), in the settlement's own
+statements. A settlement that fails is logged and keeps the reservation
+charged, until the next hour for the counts and the next UTC day for the
+rows: the error only ever gives less service.
 
 Past any budget the answer is not fresh: `"me": {"rank", "points", "fresh":
 false}` with the last rank told this week, or without `rank` when none was.
@@ -597,9 +602,11 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   run that commits or reports an error after it may have been applied and
   kept for one replayed, refused or rolled back, the budget for fresh rank
   counts (metered from 200 rows; the account's, the address's and the day's
-  budgets, each refusing without a write; the tables' D1 tally equal to what
-  the budget wrote; the address's budget taken atomically by five accounts
-  at once; the last rank this week, or none, marked not fresh; views that
+  budgets, each refusing without a write, the day's on its first count too;
+  no hourly window moved back by a request from the hour before; the
+  tables' D1 tally equal to what the budget wrote; the address's budget
+  taken atomically by five accounts at once; a cheap count's rank kept; the
+  last rank this week, or none, marked not fresh; views that
   miss together admitted once; a failed count's rows given back; the
   fetch of the 1,000th row charged; `RANK_BUDGET_TEST`), the read limit,
   the daily clean-up and its cron.

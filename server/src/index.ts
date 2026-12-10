@@ -695,7 +695,8 @@ let rankCutoff: { week: number; points: number; reached_at: number } | null = nu
 
 interface RankAdmission {
   day: number;
-  hour: number;
+  accountHour: number;
+  addressHour: number;
   address: string;
   week: number;
   account: string;
@@ -712,26 +713,32 @@ async function admitRankCount(env: Env, req: Request, now: number, budget: { per
   const day = utcDayOf(now);
   const hour = Math.floor(now / HOUR_MS);
   const address = `rankcount:${await ipHashOf(env, req)}`;
-  const [reserved] = await env.DB.batch([
+  const [reserved, accountRow, addressRow] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO table_writes (day, rank_rows, d1_rows)
        SELECT ?1, ?2, ?3
-       WHERE COALESCE((SELECT count FROM rate_limits WHERE key = ?6 AND window_start = ?7), 0) < ?8
-         AND COALESCE((SELECT CASE WHEN fresh_hour = ?7 THEN fresh_count ELSE 0 END FROM weekly WHERE week = ?9 AND account_id = ?10), ?11) < ?11
+       WHERE ?2 <= ?4 AND ?3 <= ?5
+         AND COALESCE((SELECT count FROM rate_limits WHERE key = ?6 AND window_start >= ?7), 0) < ?8
+         AND COALESCE((SELECT CASE WHEN fresh_hour >= ?7 THEN fresh_count ELSE 0 END FROM weekly WHERE week = ?9 AND account_id = ?10), ?11) < ?11
        ON CONFLICT(day) DO UPDATE SET rank_rows = rank_rows + ?2, d1_rows = d1_rows + ?3
          WHERE rank_rows + ?2 <= ?4 AND d1_rows + ?3 <= ?5
        RETURNING day`,
     ).bind(day, LIMITS.rankReserveRows, LIMITS.rankBudgetWrites, LIMITS.rankRowsDay, tableBudgets(env).d1Rows, address, hour, LIMITS.rankCountsPerIpHour, week, account, budget.perAccount),
     env.DB.prepare(
-      `UPDATE weekly SET fresh_count = CASE WHEN fresh_hour = ?3 THEN fresh_count + 1 ELSE 1 END, fresh_hour = ?3
-       WHERE week = ?1 AND account_id = ?2 AND changes() = 1`,
+      `UPDATE weekly SET fresh_count = CASE WHEN fresh_hour >= ?3 THEN fresh_count + 1 ELSE 1 END, fresh_hour = MAX(fresh_hour, ?3)
+       WHERE week = ?1 AND account_id = ?2 AND changes() = 1
+       RETURNING fresh_hour`,
     ).bind(week, account, hour),
     env.DB.prepare(
       `INSERT INTO rate_limits (key, window_start, count) SELECT ?1, ?2, 1 WHERE changes() = 1
-       ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END, window_start = excluded.window_start`,
+       ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start >= excluded.window_start THEN count + 1 ELSE 1 END, window_start = MAX(window_start, excluded.window_start)
+       RETURNING window_start`,
     ).bind(address, hour),
   ]);
-  return reserved.results.length ? { day, hour, address, week, account, meterFrom: budget.meterFrom } : null;
+  if (!reserved.results.length) return null;
+  const accountHour = (accountRow.results[0] as { fresh_hour: number } | undefined)?.fresh_hour ?? hour;
+  const addressHour = (addressRow.results[0] as { window_start: number } | undefined)?.window_start ?? hour;
+  return { day, accountHour, addressHour, address, week, account, meterFrom: budget.meterFrom };
 }
 
 async function settleRankCount(env: Env, admission: RankAdmission, read: number, rank: number | null, now: number): Promise<void> {
@@ -743,8 +750,12 @@ async function settleRankCount(env: Env, admission: RankAdmission, read: number,
     statements.push(env.DB.prepare("UPDATE weekly SET seen_rank = ?3, seen_at = ?4 WHERE week = ?1 AND account_id = ?2").bind(admission.week, admission.account, rank, now));
   } else {
     statements.push(
-      env.DB.prepare("UPDATE weekly SET fresh_count = MAX(0, fresh_count - 1) WHERE week = ?1 AND account_id = ?2 AND fresh_hour = ?3").bind(admission.week, admission.account, admission.hour),
-      env.DB.prepare("UPDATE rate_limits SET count = MAX(0, count - 1) WHERE key = ?1 AND window_start = ?2").bind(admission.address, admission.hour),
+      env.DB.prepare(
+        `UPDATE weekly SET fresh_count = CASE WHEN fresh_hour = ?3 THEN MAX(0, fresh_count - 1) ELSE fresh_count END,
+           seen_rank = COALESCE(?4, seen_rank), seen_at = CASE WHEN ?4 IS NULL THEN seen_at ELSE ?5 END
+         WHERE week = ?1 AND account_id = ?2`,
+      ).bind(admission.week, admission.account, admission.accountHour, rank, now),
+      env.DB.prepare("UPDATE rate_limits SET count = MAX(0, count - 1) WHERE key = ?1 AND window_start = ?2").bind(admission.address, admission.addressHour),
     );
   }
   await env.DB.batch(statements);
@@ -822,7 +833,7 @@ async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Pro
       let counting = counts.get(key);
       if (!counting || (!counting.done && now - counting.at >= LIMITS.boardWaitMs)) {
         counting = undefined;
-        const used = row.fresh_hour === Math.floor(now / HOUR_MS) ? row.fresh_count : 0;
+        const used = row.fresh_hour >= Math.floor(now / HOUR_MS) ? row.fresh_count : 0;
         if (used < budget.perAccount) {
           const work = (async () => {
             const admission = await admitRankCount(env, req, now, budget, week, me.id).catch(() => null);
@@ -851,7 +862,7 @@ async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Pro
               }
               return { n, read, admission };
             } catch (e) {
-              await settleRankCount(env, admission, 0, null, now).catch(() => {});
+              await settleRankCount(env, admission, 0, null, now).catch((s: unknown) => console.error("rank budget settlement failed", s instanceof Error ? s.message : String(s)));
               throw e;
             }
           })();
@@ -869,7 +880,7 @@ async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Pro
                 if (counts.get(key) === kept) counts.delete(key);
               },
             )
-            .catch(() => {});
+            .catch((s: unknown) => console.error("rank budget settlement failed", s instanceof Error ? s.message : String(s)));
           deps.waitUntil?.(finished);
           if (counts.size < LIMITS.rankCountsKept || counts.has(key)) counts.set(key, kept);
         }

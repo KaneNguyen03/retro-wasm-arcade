@@ -356,6 +356,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     check("nothing is banked on the device while online", local === 0, `points.total ${local}`);
   });
 
+  let toldEarlier = null;
   await record("online-ranking", async ({ check, shot, note }) => {
     await d.open(site.url, query({}));
     await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
@@ -366,6 +367,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     const top = board && board.body ? board.body.top : [];
     check("the board lists the seeded players and this one", top.length >= SEEDED.length + 1, `${top.length} rows`);
     check("this player's own rank is known", board && board.body && board.body.me && board.body.me.rank >= 1, JSON.stringify(board && board.body && board.body.me));
+    if (board && board.body && board.body.me) toldEarlier = { rank: board.body.me.rank, at: Date.now() };
     note(`${top.length} players on the board; this player is #${board && board.body && board.body.me ? board.body.me.rank : "?"}`);
     await d.frames(10);
     const image = await shot("", "live weekly board");
@@ -383,18 +385,30 @@ async function runViewport(browser, site, api, viewport, opts) {
   await record("online-ranking-earlier", async ({ check, shot, note }) => {
     const mine = await account();
     const api = client(base);
-    const ticket = await api.call("POST", "/v1/runs", { game: "hook_miner" }, mine.key);
-    await sleep(3200);
-    const run = await api.call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { score: 400, seconds: 3 }, mine.key);
-    check("a run from another device moves this player", run.status === 200 && run.data.points > 0, `HTTP ${run.status} ${JSON.stringify(run.data)}`);
-    const from = calls.length;
-    await d.open(site.url, query({}));
-    await waitCall((c) => c.path === "/v1/me" && c.method === "GET" && calls.indexOf(c) >= from);
-    await d.frames(6);
-    await tab("tab_ranking", "ranking");
-    const board = await waitCall((c) => c.path === "/v1/leaderboard" && calls.indexOf(c) >= from);
-    const me = board && board.body ? board.body.me : null;
-    check("past the test budget (RANK_BUDGET_TEST:1) the rank comes back not fresh, the one told earlier", me && me.fresh === false && me.rank >= 1, JSON.stringify(me));
+    const hourOf = (ms) => Math.floor(ms / 3_600_000);
+    let me = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ticket = await api.call("POST", "/v1/runs", { game: "hook_miner" }, mine.key);
+      await sleep(3200);
+      const run = await api.call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { score: 400 + attempt, seconds: 3 }, mine.key);
+      check(`a run from another device moves this player (attempt ${attempt + 1})`, run.status === 200 && run.data.points > 0, `HTTP ${run.status} ${JSON.stringify(run.data)}`);
+      const from = calls.length;
+      const asked = Date.now();
+      await d.open(site.url, query({}));
+      await waitCall((c) => c.path === "/v1/me" && c.method === "GET" && calls.indexOf(c) >= from);
+      await d.frames(6);
+      await tab("tab_ranking", "ranking");
+      const board = await waitCall((c) => c.path === "/v1/leaderboard" && calls.indexOf(c) >= from);
+      me = board && board.body ? board.body.me : null;
+      if (!me || me.fresh === false || !toldEarlier || hourOf(toldEarlier.at) === hourOf(asked)) break;
+      note("the UTC hour turned since the last fresh count, so the test budget reset; the scenario runs once more");
+      toldEarlier = { rank: me.rank, at: asked };
+    }
+    check(
+      "past the test budget (RANK_BUDGET_TEST:1) the rank comes back not fresh, the one told earlier",
+      me && me.fresh === false && toldEarlier && me.rank === toldEarlier.rank,
+      JSON.stringify({ me, toldEarlier }),
+    );
     note(`this player's card shows #${me ? me.rank : "?"}, from earlier`);
     await d.frames(10);
     const image = await shot("", "the player's own card with a rank from earlier");

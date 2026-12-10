@@ -660,9 +660,6 @@ fn rank_text(rank: u32, lang: Lang) -> String {
     out
 }
 
-/// Draws the live board: podium, the player's row, then ranks 4 and down.
-/// `o` is the content's top-left on screen, `view` the visible area.
-#[allow(clippy::too_many_arguments)]
 fn me_caption(me: Option<BoardMe>) -> S {
     match me {
         None => S::NotRanked,
@@ -672,6 +669,9 @@ fn me_caption(me: Option<BoardMe>) -> S {
     }
 }
 
+/// Draws the live board: podium, the player's row, then ranks 4 and down.
+/// `o` is the content's top-left on screen, `view` the visible area.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_board(rows: &[BoardRow], me: Option<BoardMe>, my_name: &str, my_total: u32, o: Vec2, view: Rect, width: f32, t: f32) {
     let l = board_layout(width, rows.len().saturating_sub(3));
     let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
