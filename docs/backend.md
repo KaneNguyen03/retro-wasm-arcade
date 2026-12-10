@@ -98,7 +98,7 @@ Worker isolate, and the player's own rank counts at most
 higher scores first, then the equal scores reached earlier, up to what is
 left of the cap, so players tied behind are never read). Each isolate also
 keeps the week's 1,000th row, so a player behind it is told "1,000+" without
-the count, and keeps each position's count for 5 minutes (see "Weekly
+the count, and keeps each position's count for up to 5 minutes (see "Weekly
 leaderboard"). Rows read per board view, measured in Miniflare: the key's
 lookup 2, the player's own row 1, the count, and the top-50 fill (100: 50
 index rows and 50 accounts) when the 60 s entry has expired:
@@ -106,7 +106,7 @@ index rows and 50 accounts) when the 60 s entry has expired:
 | Board view | Rows read |
 | --- | --- |
 | Anonymous | 0; 100 when the entry has expired |
-| Ranked up to 1,000 | about as many as the rank, up to about 1,005 near rank 1,000, the first time a position is counted; 3 for the same position again within 5 minutes; 100 more when the top 50's 60 s entry has expired |
+| Ranked up to 1,000 | about as many as the rank, up to about 1,005 near rank 1,000, the first time a position is counted; 3 for the same position again while its count is kept (up to 5 minutes); 100 more when the top 50's 60 s entry has expired |
 | Ranked past 1,000 | 3; 103 when the entry has expired; about 2,105 for the first such view in an isolate in a week, and again when the week's 1,000th row has moved past the one kept. Before the 1,000th row was kept: about 1,005, and 1,105 when the entry had expired |
 
 The worst cases against 5 million a day, measured in Miniflare over 60
