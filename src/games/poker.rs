@@ -1395,7 +1395,7 @@ impl Poker {
                         let w = text_width(&name, 12.0) * k + 14.0;
                         let lead = self.leader == Some(seat) && !self.settled();
                         art::rrect(Rect::new(at.x - w / 2.0, at.y - 46.0, w, 20.0), 10.0, if lead { alpha(AMBER, 0.85) } else { alpha(hex(0x000000), 0.65) });
-                        in_face_of(&name, || text(&name, at.x, at.y - 31.0, 12.0, if lead { INK } else { AMBER }));
+                        text(&name, at.x, at.y - 31.0, 12.0, if lead { INK } else { AMBER });
                     }
                 } else if !folded && self.dealt(seat, 1) {
                     // Their two cards, face down, until a showdown.
@@ -1413,7 +1413,7 @@ impl Poker {
                 text(&practice_line(nt), sz.x / 2.0, centre.y + 90.0, 14.0, AMBER);
             }
             if let Some(st) = &starts {
-                in_face_of(st, || text(st, sz.x / 2.0, centre.y + 60.0, 15.0, TEAL));
+                text(st, sz.x / 2.0, centre.y + 60.0, 15.0, TEAL);
             }
             if let Some(nt) = self.net.as_ref().filter(|n| !n.code.is_empty()) {
                 text(&format!("{} {}", tr(S::TlRoomCode), nt.code), sz.x / 2.0, centre.y + 34.0, 14.0, AMBER);
@@ -1503,13 +1503,13 @@ impl Poker {
         if self.seated() {
             let all_in = v.stacks[i] == 0 && !v.over && !v.folded[i];
             let tag = if all_in { tr(S::PkAllIn) } else { "" };
-            label(format_args!("{}  {}  {tag}", tr(S::You), self.stack_of(v, i)), |s| in_face_of(s, || text(s, hx, info_y, 14.0, if all_in { pal::RED } else { pal::WHITE })));
+            label(format_args!("{}  {}  {tag}", tr(S::You), self.stack_of(v, i)), |s| text(s, hx, info_y, 14.0, if all_in { pal::RED } else { pal::WHITE }));
         }
         // The player's hand by name, once the flop is out and the cards open.
         if let Some(name) = self.hand_label(i, v.mine).filter(|_| open >= 1.0 && !v.folded[i]) {
             let y = if p { hy - hw * 0.72 - 14.0 } else { hy + hw * 0.72 + 22.0 };
             let lead = self.leader == Some(i) && !self.settled();
-            in_face_of(&name, || text(&name, hx, y, 15.0, if lead { pal::WHITE } else { AMBER }));
+            text(&name, hx, y, 15.0, if lead { pal::WHITE } else { AMBER });
         }
         self.draw_chips(v, t);
         self.draw_deal(t);
@@ -1547,7 +1547,7 @@ impl Poker {
             let _ = write!(line, "  ·  {st}");
         }
         let hurry = self.net.as_ref().is_some_and(|n| self.ready() && n.turn_left > 0.0 && n.turn_left < 5.0);
-        in_face_of(&line, || text(&line, sz.x / 2.0, line_y, 15.0, if hurry { pal::RED } else if self.ready() { TEAL } else { alpha(pal::WHITE, 0.8) }));
+        text(&line, sz.x / 2.0, line_y, 15.0, if hurry { pal::RED } else if self.ready() { TEAL } else { alpha(pal::WHITE, 0.8) });
     }
 }
 

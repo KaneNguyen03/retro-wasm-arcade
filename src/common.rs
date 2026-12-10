@@ -147,23 +147,14 @@ struct FontSizes {
 }
 
 thread_local! {
-    /// Sizes of the display font, then of the fallback font.
-    static FONT_SIZES: RefCell<[FontSizes; 2]> = RefCell::new(Default::default());
+    static FONT_SIZES: RefCell<FontSizes> = RefCell::new(Default::default());
 }
 
 thread_local! {
     /// The arcade's typeface, once `load_font` has run. Leaked on purpose: it
     /// lives as long as the program, and `TextParams` wants a `&'static`.
     static FONT: Cell<Option<&'static Font>> = const { Cell::new(None) };
-    /// The fallback for text outside ASCII (Vietnamese), once loaded.
-    static FALLBACK: Cell<Option<&'static Font>> = const { Cell::new(None) };
 }
-
-/// Chakra Petch Bold (SIL Open Font License, `assets/fonts/OFL-ChakraPetch.txt`):
-/// Oxanium has no glyphs for most Vietnamese letters (no ơ, ư, ạ...ỹ), so any
-/// string that is not plain ASCII is drawn in this face instead. Served next
-/// to the page (`web/index.html` copies `assets/fonts/` to `fonts/`).
-const FALLBACK_FILE: &str = "fonts/ChakraPetch-Bold.ttf";
 
 pub use proto::{clean_nickname, EXTRA_CHARS};
 
@@ -304,15 +295,17 @@ pub fn upper(s: &str) -> String {
     out
 }
 
-/// The display font, Oxanium Bold (SIL Open Font License, see
-/// `assets/fonts/OFL.txt`). Fetched at start rather than built into the
-/// wasm: 46 KB less code, and the browser caches the fonts apart from it,
-/// so a new build does not download them again.
-const FONT_FILE: &str = "fonts/Oxanium-Bold.ttf";
+/// The font, a Latin and Vietnamese subset of Be Vietnam Pro SemiBold (SIL
+/// Open Font License, see `assets/fonts/OFL-BeVietnamPro.txt` and
+/// `docs/assets.md`). Served next to the page (`web/index.html` copies
+/// `assets/fonts/` to `fonts/`) and fetched at start rather than built into
+/// the wasm: less code, and the browser caches the font apart from it, so a
+/// new build does not download it again.
+const FONT_FILE: &str = "fonts/BeVietnamPro-SemiBold.ttf";
 
-/// Oxanium is wider than macroquad's built-in font that the layouts were made
-/// for; every text size is scaled by this so that they still fit.
-const TEXT_SCALE: f32 = 0.86;
+/// Every text size is scaled by this, so that "Bỏ lượt" at `ty::BODY` is
+/// 58 dp wide, the design's measure.
+const TEXT_SCALE: f32 = 1.02;
 
 /// The glyph sizes that are ever rasterised, in logical pixels, about 12%
 /// apart: text is drawn from the nearest one, so it is never scaled by more
@@ -336,60 +329,34 @@ fn glyph_size(px: f32) -> u16 {
         .unwrap_or(16)
 }
 
-/// Loads the two fonts, one request after the other. Call once, before the first
-/// frame; a font that fails to load leaves macroquad's built-in font (and in
-/// native tests text always uses it).
+fn rung(raster: f32, view: f32, dpi: f32) -> u16 {
+    glyph_size(raster * TEXT_SCALE * view * dpi.min(2.0) / dpi)
+}
+
+/// Loads the font. Call once, before the first frame; if it fails to load,
+/// text stays in macroquad's built-in font (and in native tests text always
+/// uses it).
 pub async fn load_font() {
-    for (file, slot) in [(FONT_FILE, 0), (FALLBACK_FILE, 1)] {
-        let Ok(bytes) = macroquad::file::load_file(file).await else { continue };
-        let Ok(font) = load_ttf_font_from_bytes(&bytes) else { continue };
-        let font: &'static Font = Box::leak(Box::new(font));
-        if slot == 0 {
-            FONT.with(|f| f.set(Some(font)));
-        } else {
-            FALLBACK.with(|f| f.set(Some(font)));
-        }
-    }
+    let Ok(bytes) = macroquad::file::load_file(FONT_FILE).await else { return };
+    let Ok(font) = load_ttf_font_from_bytes(&bytes) else { return };
+    FONT.with(|f| f.set(Some(Box::leak(Box::new(font)))));
 }
 
-/// The face for `s`: index 0 the display font, 1 the fallback for text
-/// beyond ASCII (when it loaded).
-fn face(s: &str) -> usize {
-    if let Some(forced) = FORCED_FACE.with(|f| f.get()) {
-        return forced;
-    }
-    (!s.is_ascii() && FALLBACK.with(|f| f.get()).is_some()) as usize
+fn font() -> Option<&'static Font> {
+    FONT.with(|f| f.get())
+}
+
+/// Whether the font loaded, rather than macroquad's built-in one.
+pub fn font_loaded() -> bool {
+    font().is_some()
 }
 
 thread_local! {
-    static FORCED_FACE: Cell<Option<usize>> = const { Cell::new(None) };
-}
-
-/// Runs `draw` with every text call in the face that `whole` needs, so that
-/// a string drawn piece by piece (a headline letter by letter) keeps one
-/// typeface: Vietnamese words would otherwise mix Oxanium and Chakra Petch.
-pub fn in_face_of<R>(whole: &str, draw: impl FnOnce() -> R) -> R {
-    let f = face(whole);
-    FORCED_FACE.with(|c| c.set(Some(f)));
-    let r = draw();
-    FORCED_FACE.with(|c| c.set(None));
-    r
-}
-
-fn font_of(face: usize) -> Option<&'static Font> {
-    if face == 1 {
-        FALLBACK.with(|f| f.get())
-    } else {
-        FONT.with(|f| f.get())
-    }
-}
-
-thread_local! {
-    /// Letters beyond ASCII that every ready size of the fallback font holds,
+    /// Letters beyond ASCII that every ready size of the font holds,
     /// and other letters, each at the sizes it was drawn at, added at the
     /// start of the next frame. Only letters in use are rasterised: all of
     /// `EXTRA_CHARS` at every size overflowed the atlas texture on a phone at 2x.
-    static EXTRA_READY: RefCell<String> = const { RefCell::new(String::new()) };
+    static EXTRA_READY: RefCell<String> = RefCell::new("…".into());
     static EXTRA_AT: RefCell<Letters> = RefCell::new(Letters::default());
     static EXTRA_WANTED: RefCell<Vec<(u16, char)>> = const { RefCell::new(Vec::new()) };
 }
@@ -433,12 +400,11 @@ pub fn preload_letters(s: &str) {
     });
 }
 
-/// Whether every letter of `s` is in the fallback font's atlas at
-/// `font_size`. If not, the missing ones are queued for the next frame and
-/// the text waits a frame: growing the atlas mid-frame would break text
-/// already drawn.
-fn letters_ready(face: usize, s: &str, font_size: u16) -> bool {
-    if face == 0 || s.is_ascii() {
+/// Whether every letter of `s` is in the font's atlas at `font_size`. If
+/// not, the missing ones are queued for the next frame and the text waits a
+/// frame: growing the atlas mid-frame would break text already drawn.
+fn letters_ready(s: &str, font_size: u16) -> bool {
+    if s.is_ascii() {
         return true;
     }
     EXTRA_READY.with(|ready| {
@@ -460,60 +426,51 @@ fn letters_ready(face: usize, s: &str, font_size: u16) -> bool {
     })
 }
 
-/// The letters `face` is rasterised with at every ready size: printable
-/// ASCII, then the fallback's letters in use (face 1), or the `…` a cut chat
-/// line ends with (face 0), so that text in that face never adds a glyph
-/// mid-frame.
-pub fn atlas_letters(face: usize) -> String {
+/// The letters the font is rasterised with at every ready size: printable
+/// ASCII, then the letters in use beyond it (the `…` a cut line ends with
+/// and `preload_letters`), so that text never adds a glyph mid-frame.
+pub fn atlas_letters() -> String {
     let mut chars: String = (32u8..127).map(char::from).collect();
-    if face == 1 {
-        EXTRA_READY.with(|r| chars.push_str(&r.borrow()));
-    } else {
-        chars.push('…');
-    }
+    EXTRA_READY.with(|r| chars.push_str(&r.borrow()));
     chars
 }
 
-fn rasterise(face: usize, font_size: u16) {
-    measure_text(atlas_letters(face), font_of(face), font_size, 1.0);
+fn rasterise(font_size: u16) {
+    measure_text(atlas_letters(), font(), font_size, 1.0);
 }
 
 /// Rasterises the glyph sizes and letters requested during the previous
 /// frame. Call once per frame before drawing.
 pub fn prepare_fonts() {
-    // New letters for the fallback font, each at the size it was drawn at.
+    // New letters, each at the size it was drawn at.
     let wanted = EXTRA_WANTED.with(|w| std::mem::take(&mut *w.borrow_mut()));
     if !wanted.is_empty() {
         let new = EXTRA_AT.with(|a| letters_to_add(wanted, &a.borrow()));
-        let ready = FONT_SIZES.with(|sizes| sizes.borrow()[1].ready.clone());
+        let ready = FONT_SIZES.with(|sizes| sizes.borrow().ready.clone());
         for (size, c) in new.into_iter().filter(|(size, _)| ready.contains(size)) {
-            measure_text(c.encode_utf8(&mut [0; 4]), font_of(1), size, 1.0);
+            measure_text(c.encode_utf8(&mut [0; 4]), font(), size, 1.0);
             EXTRA_AT.with(|a| a.borrow_mut().add(size, c));
         }
     }
     FONT_SIZES.with(|sizes| {
-        for (face, sizes) in sizes.borrow_mut().iter_mut().enumerate() {
-            let pending = std::mem::take(&mut sizes.pending);
-            for font_size in pending {
-                rasterise(face, font_size);
-                sizes.ready.push(font_size);
-            }
+        let mut sizes = sizes.borrow_mut();
+        for font_size in std::mem::take(&mut sizes.pending) {
+            rasterise(font_size);
+            sizes.ready.push(font_size);
         }
     });
 }
 
 /// `raster` is the world size the glyphs are rasterised for; animated text
 /// passes its resting size so that scaling it does not fill the atlas.
-/// `face` is from [`face`].
-fn text_params(face: usize, size: f32, raster: f32, color: Color) -> TextParams<'static> {
+fn text_params(size: f32, raster: f32, color: Color) -> TextParams<'static> {
     // Rasterise at the on-screen size (macroquad applies the DPI factor
-    // itself), on the rung of GLYPH_LADDER nearest to it, then scale to the
-    // requested world size.
+    // itself, here capped at 2x), on the rung of GLYPH_LADDER nearest to it,
+    // then scale to the requested world size.
     let size = size * TEXT_SCALE;
-    let wanted = glyph_size(raster * TEXT_SCALE * VIEW_SCALE.with(|s| s.get()));
+    let wanted = rung(raster, VIEW_SCALE.with(|s| s.get()), screen_dpi_scale());
     let font_size = FONT_SIZES.with(|sizes| {
         let mut sizes = sizes.borrow_mut();
-        let sizes = &mut sizes[face];
         if sizes.ready.contains(&wanted) {
             return wanted;
         }
@@ -527,14 +484,14 @@ fn text_params(face: usize, size: f32, raster: f32, color: Color) -> TextParams<
             }
             // Very first text of the program: nothing is batched yet.
             None => {
-                rasterise(face, wanted);
+                rasterise(wanted);
                 sizes.ready.push(wanted);
                 wanted
             }
         }
     });
     TextParams {
-        font: font_of(face),
+        font: font(),
         font_size,
         font_scale: size / font_size as f32,
         color,
@@ -546,15 +503,12 @@ fn text_params(face: usize, size: f32, raster: f32, color: Color) -> TextParams<
 /// measures rather than guesses). Missing letters are queued for the next
 /// frame, as drawing would.
 pub fn text_ready(s: &str, size: f32) -> bool {
-    let f = face(s);
-    let p = text_params(f, size, size, pal::WHITE);
-    letters_ready(f, s, p.font_size)
+    letters_ready(s, text_params(size, size, pal::WHITE).font_size)
 }
 
 pub fn text_width(s: &str, size: f32) -> f32 {
-    let f = face(s);
-    let p = text_params(f, size, size, pal::WHITE);
-    if !letters_ready(f, s, p.font_size) {
+    let p = text_params(size, size, pal::WHITE);
+    if !letters_ready(s, p.font_size) {
         // A guess for the one frame until the letters are in.
         return s.chars().count() as f32 * size * TEXT_SCALE * 0.55;
     }
@@ -563,9 +517,8 @@ pub fn text_width(s: &str, size: f32) -> f32 {
 
 /// Draws text with its baseline at `y`, starting at `x`.
 pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    let f = face(s);
-    let p = text_params(f, size, size, color);
-    if letters_ready(f, s, p.font_size) {
+    let p = text_params(size, size, color);
+    if letters_ready(s, p.font_size) {
         draw_text_ex(s, x, y, p);
     }
 }
@@ -650,9 +603,8 @@ pub fn label<R>(args: std::fmt::Arguments, f: impl FnOnce(&str) -> R) -> R {
 
 /// Centred text drawn at `size` but rasterised for `rest`, its resting size.
 pub fn text_scaled(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) {
-    let f = face(s);
-    let p = text_params(f, size, rest, color);
-    if !letters_ready(f, s, p.font_size) {
+    let p = text_params(size, rest, color);
+    if !letters_ready(s, p.font_size) {
         return;
     }
     let w = measure_text(s, p.font, p.font_size, p.font_scale).width;
@@ -1149,5 +1101,135 @@ mod tests {
         assert_eq!(glyph_size(3.0), 8);
         assert_eq!(glyph_size(400.0), 66);
         assert!(GLYPH_LADDER.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    struct FontFile(Vec<u8>);
+
+    impl FontFile {
+        fn load() -> Self {
+            FontFile(std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/BeVietnamPro-SemiBold.ttf")).expect("the font file"))
+        }
+        fn u16(&self, at: usize) -> usize {
+            u16::from_be_bytes([self.0[at], self.0[at + 1]]) as usize
+        }
+        fn i16(&self, at: usize) -> f32 {
+            i16::from_be_bytes([self.0[at], self.0[at + 1]]) as f32
+        }
+        fn u32(&self, at: usize) -> usize {
+            u32::from_be_bytes(self.0[at..at + 4].try_into().expect("4 bytes")) as usize
+        }
+        fn table(&self, tag: &[u8; 4]) -> usize {
+            let row = (0..self.u16(4)).map(|i| 12 + 16 * i).find(|&r| &self.0[r..r + 4] == tag).expect("table");
+            self.u32(row + 8)
+        }
+        fn em(&self) -> f32 {
+            self.u16(self.table(b"head") + 18) as f32
+        }
+        fn glyph(&self, c: char) -> usize {
+            let cmap = self.table(b"cmap");
+            let row = (0..self.u16(cmap + 2)).map(|i| cmap + 4 + 8 * i).find(|&r| self.u16(r) == 3 && self.u16(r + 2) == 1).expect("a (3, 1) cmap");
+            let sub = cmap + self.u32(row + 4);
+            assert_eq!(self.u16(sub), 4);
+            let (segs, c) = (self.u16(sub + 6) / 2, c as usize);
+            let i = (0..segs).find(|&i| self.u16(sub + 14 + 2 * i) >= c).expect("a segment");
+            let at = |list: usize| sub + 16 + 2 * segs * list + 2 * i;
+            let (start, delta, range) = (self.u16(at(1)), self.u16(at(2)), self.u16(at(3)));
+            assert!(start <= c, "no glyph for {c:?}");
+            let g = if range == 0 { c } else { self.u16(at(3) + range + 2 * (c - start)) };
+            let g = (g + delta) & 0xFFFF;
+            assert!(g != 0, "no glyph for {c:?}");
+            g
+        }
+        fn advance(&self, c: char) -> f32 {
+            let long = self.u16(self.table(b"hhea") + 34);
+            self.u16(self.table(b"hmtx") + 4 * self.glyph(c).min(long - 1)) as f32 / self.em()
+        }
+        fn bitmap(&self, c: char, px: u16) -> (u32, u32) {
+            let (g, k) = (self.glyph(c), px as f32 / self.em());
+            let loca = self.table(b"loca");
+            let (from, to) = if self.u16(self.table(b"head") + 50) == 1 {
+                (self.u32(loca + 4 * g), self.u32(loca + 4 * g + 4))
+            } else {
+                (2 * self.u16(loca + 2 * g), 2 * self.u16(loca + 2 * g + 2))
+            };
+            if from == to {
+                return (0, 0);
+            }
+            let at = self.table(b"glyf") + from;
+            let side = |lo: usize, hi: usize| ((self.i16(at + hi) - self.i16(at + lo)) * k).ceil() as u32 + 1;
+            (side(2, 6), side(4, 8))
+        }
+    }
+
+    // macroquad's glyph atlas: https://github.com/not-fl3/macroquad/blob/8d602d3f8ebb8a3a582ee15d92983bbb81ee3ef6/src/text/atlas.rs
+    fn atlas_side(glyphs: &[(u32, u32)]) -> u32 {
+        const GAP: u32 = 2;
+        let (mut side, mut placed): (u32, Vec<(u32, u32)>) = (512, Vec::new());
+        let mut queue: Vec<(u32, u32)> = glyphs.iter().rev().copied().collect();
+        let (mut x, mut y, mut line) = (0, 0, 0);
+        while let Some((w, h)) = queue.pop() {
+            let left = if x + w + GAP <= side {
+                line = line.max(h);
+                x += w + 2 * GAP;
+                x - w - GAP
+            } else {
+                y += line + 2 * GAP;
+                (x, line) = (w + GAP, h);
+                GAP
+            };
+            if y + h > side || left + w > side {
+                side *= 2;
+                (x, y, line) = (0, 0, 0);
+                queue.push((w, h));
+                placed.sort_by_key(|&(w, h)| std::cmp::Reverse((h, w)));
+                queue.extend(placed.drain(..).rev());
+            } else {
+                placed.push((w, h));
+            }
+        }
+        side
+    }
+
+    #[test]
+    fn the_atlas_packing_doubles_like_macroquads() {
+        assert_eq!(atlas_side(&[(510, 10)]), 512);
+        assert_eq!(atlas_side(&[(511, 10)]), 1024);
+        assert_eq!(atlas_side(&[(100, 200), (100, 200), (100, 200)]), 512);
+        assert_eq!(atlas_side(&[(100, 300), (100, 300)]), 512);
+        assert_eq!(atlas_side(&[(300, 300), (300, 300)]), 1024);
+    }
+
+    #[test]
+    fn bo_luot_at_body_size_is_58_dp_wide() {
+        let font = FontFile::load();
+        let w = "Bỏ lượt".chars().map(|c| font.advance(c)).sum::<f32>() * crate::theme::ty::BODY * TEXT_SCALE;
+        assert!((w - 58.0).abs() <= 2.0, "{w} dp");
+    }
+
+    #[test]
+    fn the_font_draws_every_drawable_character() {
+        let font = FontFile::load();
+        for c in (' '..='~').chain(EXTRA_CHARS.chars()) {
+            font.glyph(c);
+        }
+    }
+
+    #[test]
+    fn every_letter_at_every_type_token_fits_a_4096_atlas_on_any_phone() {
+        use crate::theme::ty::*;
+        let font = &FontFile::load();
+        let letters: Vec<char> = (' '..='~').chain(EXTRA_CHARS.chars()).collect();
+        for dpi in [2.0, 3.5] {
+            let mut rungs: Vec<u16> = [CAPTION, META, LABEL, BODY, HEAD, TITLE, TITLE_L, DISPLAY]
+                .into_iter()
+                .flat_map(|token| [0.75, 1.0, 1.25].map(|view| rung(token, view, dpi)))
+                .collect();
+            rungs.sort_unstable();
+            rungs.dedup();
+            let glyphs: Vec<(u32, u32)> = rungs.iter().flat_map(|&r| letters.iter().map(move |&c| font.bitmap(c, (r as f32 * dpi).ceil() as u16))).collect();
+            assert!(atlas_side(&glyphs) <= 4096, "at {dpi}x, rungs {rungs:?}: {}", atlas_side(&glyphs));
+        }
+        assert_eq!(rung(32.0, 1.0, 3.5), glyph_size(32.0 * TEXT_SCALE * 2.0 / 3.5));
+        assert_eq!(rung(32.0, 1.0, 1.0), glyph_size(32.0 * TEXT_SCALE));
     }
 }

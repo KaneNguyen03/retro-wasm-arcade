@@ -95,19 +95,20 @@ source. What is missing is verification and review, not code.
   the glow costs nothing measurable (drawing into a render target is even a
   little faster there); on a real GPU it is one full-size and five
   sixteenth-size passes, not yet measured.
-- **Font**: Oxanium Bold (`assets/fonts/`, SIL OFL, credited in the README),
-  fetched as a file (`fonts/`) by `common::load_font` before the first
-  frame. Every text size is multiplied by `TEXT_SCALE` (0.86) so it takes
-  about the room the old built-in font took. Glyphs are rasterised by
-  `prepare_fonts` at the start of a frame, as before, at the rung of
-  `GLYPH_LADDER` (8 to 66 px, about 12% apart) nearest the on-screen size.
+- **Font**: Be Vietnam Pro SemiBold (`assets/fonts/`, SIL OFL, credited in
+  the README; `docs/assets.md`), one face for all text, fetched as a file
+  (`fonts/`) by `common::load_font` before the first frame. Every text
+  size is multiplied by `TEXT_SCALE` (1.02), so that "Bỏ lượt" at 16 is
+  58 dp wide. Glyphs are rasterised by `prepare_fonts` at the start of a
+  frame, as before, at the rung of `GLYPH_LADDER` (8 to 66 px, about 12%
+  apart) nearest the on-screen size, for at most 2x the CSS pixel.
   Every rung holds all of ASCII in one atlas texture; a finer ladder up to
   96 px overflowed the GPU's texture limit on a tablet, so keep it short.
   Most such overflows came from a macroquad 0.4.16 atlas bug (a glyph one
   pixel short of a row's end doubled the atlas, and the repacking did it
   again: 2048 to 16384 px in one frame). `Cargo.toml` patches macroquad to
-  the upstream commit that fixes it (issue #1054); since then the display
-  font's atlas stays at 1024 px through a whole game.
+  the upstream commit that fixes it (issue #1054); since then the
+  Oxanium display font's atlas stayed at 1024 px through a whole game.
 - **Sound** (`src/sound.rs`, `web/arcade_audio.js`): ten effects and a
   17.8 s music loop, synthesised sfxr-style into float samples and played
   by Web Audio through a miniquad plugin. The effects are built at start-up
@@ -325,9 +326,6 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   a frame. The results card shows "Saving…" or "Not saved"; the "on this
   device" labels and notes follow `is_local`. Weeks start on the player's
   local Monday (`device::local_now`).
-- **Text in one face**: a string drawn piece by piece (the results
-  headline, letter by letter) goes through `common::in_face_of`, so a
-  Vietnamese word does not mix Oxanium and Chakra Petch.
 - **Not translated**: game titles (names), and what each game writes itself
   (its HUD status line, in-field banners). The keyboard hints a desktop's
   featured card shows have Vietnamese versions in `i18n::game_hint_vi`.

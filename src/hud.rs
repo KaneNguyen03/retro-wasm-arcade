@@ -370,14 +370,15 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
     // A short row (a small phone on its side): the name, then the value on
     // the same line.
     let inline = column && c.h < 48.0;
-    let name_room = if inline { room * 0.5 - 4.0 } else { room };
+    let split = room * 0.58;
+    let name_room = if inline { split - 4.0 } else { room };
     let (name, label_size) = ui::fitted(name, size::LABEL, name_room);
     let label_y = if inline { c.center().y + 5.0 } else { c.y + if column { 19.0 } else { 22.0 } };
     text(&name, lx, label_y, label_size, p.text_mid);
     // The value fills what is left under the label: up to 30 px in a
     // column, 38 in a row; 18 beside the name.
     let (lx, room, vs, vy) = if inline {
-        (lx + room * 0.5, room * 0.5, 18.0, c.center().y + 7.0)
+        (lx + split, room - split, 18.0, c.center().y + 7.0)
     } else {
         let vs = clampf(c.bottom() - label_y - if column { 8.0 } else { 18.0 }, 18.0, if column { 30.0 } else { 38.0 });
         (lx, room, vs, label_y + 6.0 + vs * 0.9)
@@ -392,7 +393,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
                 }
             } else {
                 heart(vec2(lx + r * 1.2, vy - vs * 0.32), r, p.neg);
-                label(format_args!("x{n}"), |s| text(s, lx + r * 2.8, vy, vs, p.text_hi));
+                label(format_args!("x{n}"), |s| text(s, lx + r * 2.8, vy, ui::fit_number(s, vs, room - r * 2.8), p.text_hi));
             }
             if n == 0 {
                 label(format_args!("0"), |s| text(s, lx, vy, vs, p.neg));
@@ -403,7 +404,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
             let beat = if low && !calm() { 1.0 + 0.1 * (clock * 9.0).sin().abs() } else { 1.0 };
             let color = if low || (down && secs <= 0.0) { p.neg } else { p.text_hi };
             label(format_args!("{}s", fixed(secs.max(0.0).ceil(), 0)), |s| {
-                let fs = ui::fit(s, vs, room);
+                let fs = ui::fit_number(s, vs, room);
                 text_scaled(s, lx + text_width(s, fs) / 2.0, vy, fs * beat, fs, color)
             });
         }
@@ -411,7 +412,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
             let reached = score >= target;
             let color = if reached { p.pos } else { p.gold };
             let vs = vs.min(26.0);
-            label(format_args!("{score} / {target}"), |s| text(s, lx, vy, ui::fit(s, vs, room), color));
+            label(format_args!("{score} / {target}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), color));
             let bar = Rect::new(lx, vy + 6.0, room, 6.0);
             if bar.bottom() <= c.bottom() + 2.0 {
                 art::rrect(bar, 3.0, p.s3);
@@ -422,7 +423,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
             }
         }
         Stat::Stage(_, n) | Stat::Count(_, n) => {
-            label(format_args!("{n}"), |s| text(s, lx, vy, ui::fit(s, vs, room), p.text_hi));
+            label(format_args!("{n}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi));
         }
     }
 }

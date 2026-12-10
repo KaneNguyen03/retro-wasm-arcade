@@ -5,7 +5,7 @@ asset file, and only these:
 
 | Kind | Folder | Licence | Now |
 | --- | --- | --- | --- |
-| Fonts (`.ttf`, `.otf`, `.woff`, `.woff2`) | `assets/fonts/` | Self-made, or an open licence that allows redistribution (SIL OFL 1.1 for fonts). The licence text sits in the same folder as `OFL*`, `LICENSE*` or `COPYING*`. | `Oxanium-Bold.ttf`, SIL OFL 1.1, `assets/fonts/OFL.txt`; `ChakraPetch-Bold.ttf`, SIL OFL 1.1, `assets/fonts/OFL-ChakraPetch.txt` |
+| Fonts (`.ttf`, `.otf`, `.woff`, `.woff2`) | `assets/fonts/` | Self-made, or an open licence that allows redistribution (SIL OFL 1.1 for fonts). The licence text sits in the same folder as `OFL*`, `LICENSE*` or `COPYING*`. | `BeVietnamPro-SemiBold.ttf`, SIL OFL 1.1, `assets/fonts/OFL-BeVietnamPro.txt` |
 | Sounds (`.wav`, `.ogg`, `.mp3`, ...) | `assets/sounds/` | Self-made, or CC0 (or another licence that allows redistribution), with its text in the folder as `CC0*` or `LICENSE*`. | none: every sound is synthesised in `src/sound.rs` |
 
 Everything else stays code: no images, no video, no sprites, no icons, no
@@ -39,31 +39,46 @@ rule.
 
 ## The font
 
-Oxanium Bold by Severin Meyer, from https://github.com/sevmeyer/oxanium
-(SIL Open Font License 1.1). Chosen over Orbitron, Audiowide and others
-because it reads as arcade signage and stays narrow: the hub's layouts were
-made for macroquad's built-in font, and `common::TEXT_SCALE` (0.86) brings
-Oxanium's widths close to that, so menu cards and the HUD needed no new
-layout. Only printable ASCII is rasterised from it (`prepare_fonts`).
+Be Vietnam Pro SemiBold (600) by the Be Vietnam Pro Project Authors, SIL
+Open Font License 1.1 (`assets/fonts/OFL-BeVietnamPro.txt`, the upstream
+`OFL.txt` verbatim). It is the one face for all text: the hub, the card
+rooms and the arcade games. It is smooth and draws every Vietnamese letter
+with its marks as designed.
 
-## The Vietnamese fallback
+- Source: https://github.com/bettergui/BeVietnamPro (v1.002), commit
+  `804e62d81abbbcdcce5686069c69b41b8c245192`, file
+  `fonts/ttf/BeVietnamPro-SemiBold.ttf`, sha256
+  `bd8e27eb02720b9d91e59e4f10a90878643219f25ce6a8d9a4f06a8a88d3bb71`.
+- Subset with fontTools 4.69.1 (`pyftsubset`, in a throwaway virtual
+  environment), Latin-1 and Vietnamese only, 42,552 bytes (sha256
+  `1b4517c7a1d7dee37820f0ca0ba198d19d27d8972e3293712f54f65c30bca612`):
+  `pyftsubset BeVietnamPro-SemiBold.ttf --unicodes=U+0020-007E,U+00A0-00FF,U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9,U+2013,U+2014,U+2022,U+2026,U+2212 --layout-features=kern,liga --no-hinting --name-IDs=0,1,2,3,4,5,6,13,14 --output-file=assets/fonts/BeVietnamPro-SemiBold.ttf`.
+  `--no-hinting` drops the TrueType hinting (77,512 bytes with it):
+  macroquad does not use it, and the HTML overlays, the only other reader,
+  are drawn on high-DPI phones where it adds nothing. `kern` and `liga`
+  stay for the overlays.
+- The OFL allows modified versions; the font declares no Reserved Font
+  Name (and its `fsType` is 0), so the subset keeps its name.
 
-Oxanium has no glyphs for most Vietnamese letters: of the 134 accented
-letters it lacks 98 (ĩ ũ ơ ư and the whole ạ to ỹ range). Any string that is
-not plain ASCII is therefore drawn in Chakra Petch Bold (Cadson Demak, SIL
-OFL 1.1, from Google Fonts, cut to Latin and Vietnamese, 18 KB; full Vietnamese coverage, a squared
-techno face close to Oxanium). `common::face` picks the font per string;
-`prepare_fonts` rasterises printable ASCII plus `common::EXTRA_CHARS` (the
-Vietnamese letters and a few marks) for it. UI strings may only use those
-characters, which a test in `src/i18n.rs` checks, and nicknames are
-filtered to them. A character outside that set would be rasterised mid-frame
-and hit the atlas bug described in `docs/project-notes.md`; add it to
-`EXTRA_CHARS` instead. Free text (table chat, `src/chat.rs`) is filtered to
-the same set by the server and again by the page; its letters are
-rasterised lazily and only at the glyph sizes they are drawn at
-(`EXTRA_AT`), while the UI strings' letters are ready at every size. The file is a subset of the upstream font (Latin and Vietnamese
-only, no hinting or layout tables; the original has Thai too and is 78 KB),
-made with fontTools `pyftsubset`:
-`--unicodes=U+0020-007E,U+00A0-00FF,U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9,U+2013,U+2022,U+2026 --layout-features= --no-hinting --desubroutinize --name-IDs=* --name-languages=* --notdef-outline`.
-The OFL allows modified versions; Chakra Petch declares no Reserved Font
-Name, so the subset keeps its name.
+`common::load_font` fetches the file for the canvas; the page's HTML
+overlays (the name sheet, the chat box, the sign-in sheet) use the same file
+through an `@font-face` in `web/index.html`, never a font CDN. When the
+fetch fails, the canvas keeps macroquad's built-in font and the overlays the
+system font.
+
+`common::TEXT_SCALE` (1.02) makes "Bỏ lượt" at `theme::ty::BODY` (16) 58 dp
+wide, the card-room design's measure; a test reads the font file to check
+it. `prepare_fonts` rasterises printable ASCII and the letters beyond it
+that UI strings use (`common::preload_letters`) at every glyph size, for
+at most 2 device pixels per CSS pixel (a sharper screen scales the 2x
+glyphs up), so that the one atlas texture stays within 4096 px: a test packs
+every letter of `EXTRA_CHARS` at the eight type tokens of `theme::ty`, at
+2x and 3.5x, as macroquad does. UI strings may only use printable ASCII and
+`common::EXTRA_CHARS` (the Latin-1 and Vietnamese letters and the marks
+`· • … – × ½ ¾ — −`), which a test in `src/i18n.rs` checks, and nicknames
+are filtered to the letters. A character outside that set would be
+rasterised mid-frame and hit the atlas bug described in
+`docs/project-notes.md`; add it to `EXTRA_CHARS` (and to the subset)
+instead. Free text (table chat, `src/chat.rs`) is filtered to the same set
+by the server and again by the page; its letters are rasterised lazily and
+only at the glyph sizes they are drawn at (`EXTRA_AT`).

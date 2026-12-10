@@ -70,7 +70,7 @@ const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "reason"]);
 // Smallest side of a touch target, in CSS pixels.
 const MIN_TARGET = 44;
 // The nickname the check types into the browser's prompt: Vietnamese, to
-// prove the fallback font draws it.
+// prove the font draws it.
 const NICKNAME = "Tiến Lê";
 
 // Tries a scoring script gets when the game ends before it scores.

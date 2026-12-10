@@ -386,6 +386,15 @@ fn rules_after_tap(r: Rules, i: usize) -> Rules {
 }
 
 impl TienLen {
+    fn again_rect(&self) -> Rect {
+        let g = self.geo();
+        if self.portrait {
+            Rect::new(g.sort.x, g.play.y, g.play.right() - g.sort.x, g.play.h)
+        } else {
+            g.play
+        }
+    }
+
     /// Opens the online lobby (from the room picker), asking for a room's
     /// code at once when `code`.
     pub(super) fn enter_online(&mut self, code: bool) {
@@ -512,9 +521,6 @@ impl TienLen {
     }
 
     fn online_apply(&mut self, v: TienLenView) {
-        for s in &v.table.seats {
-            preload_letters(&s.name);
-        }
         let o = self.online.as_mut().expect("online");
         o.screen = Screen::Table;
         o.sent = None;
@@ -909,7 +915,7 @@ impl TienLen {
             },
             busy: match phase {
                 Some(TPhase::Waiting) => vec![l.panel, Rect::new(l.less.x, l.less.y, l.more.right() - l.less.x, l.less.h), l.leave, l.rules],
-                Some(TPhase::Results) => [self.sheet_rect(), g.play, g.pass, g.hint].into_iter().chain(self.end_rects().into_iter().map(|e| e.1)).collect(),
+                Some(TPhase::Results) => [self.sheet_rect(), self.again_rect(), g.pass, g.hint].into_iter().chain(self.end_rects().into_iter().map(|e| e.1)).collect(),
                 _ => self.play_busy(),
             },
         }
@@ -941,6 +947,7 @@ impl TienLen {
         let taps = self.taps;
         let hit = |r: Rect| taps.tapped(r);
         let g = self.geo();
+        let again = self.again_rect();
         let cx = self.chat_ctx();
         let o = self.online.as_mut().expect("online");
         let Some(v) = o.view.clone() else { return };
@@ -1046,7 +1053,7 @@ impl TienLen {
             }
             TPhase::Results | TPhase::Closed => {
                 let ready = o.ready(&v);
-                if hit(g.play) || input.action_pressed {
+                if hit(again) || input.action_pressed {
                     if !ready && up && o.host_setup.take() {
                         o.send(ClientMsg::Again);
                         o.again_at = Some(o.age);
@@ -1459,12 +1466,13 @@ impl TienLen {
         };
         let heads = [tr(S::TlPlaces), tr(S::TlChopsCol), tr(S::TlLeftovers)];
         card_ui::draw_sheet(self.sheet_rect(), title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot, k);
+        let again = self.again_rect();
         if let Some(s) = o.starts_in {
-            let y = if self.portrait { g.play.bottom() + 22.0 } else { g.play.y - 14.0 };
-            label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| text_center(l, g.play.center().x, y, 13.0, alpha(pal::DIM, k)));
+            let y = if self.portrait { again.bottom() + 22.0 } else { again.y - 14.0 };
+            label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| text_center(l, again.center().x, y, 13.0, alpha(pal::DIM, k)));
         }
         let me_ready = o.ready(v);
-        self.button(g.play, tr(S::TlAgain), Kind::Primary, !me_ready);
+        self.button(again, tr(S::TlAgain), Kind::Primary, !me_ready);
         self.button(g.pass, tr(S::TlLeave), Kind::Danger, true);
         self.button(g.hint, tr(S::TlRules), Kind::Secondary, true);
         let _ = t;
@@ -1596,7 +1604,7 @@ impl TienLen {
         button("start", l.start);
         button("leave", l.leave);
         button("kick", kick_rect(g.avatar[1]));
-        button("again", g.play);
+        button("again", self.again_rect());
         button("points_less", l.less);
         button("points_more", l.more);
         button("rules_button", if o.view.as_ref().is_some_and(|v| v.table.phase == TPhase::Results) { g.hint } else { l.rules });
@@ -1713,8 +1721,8 @@ fn add_rect(avatar: Vec2, portrait: bool) -> Rect {
 /// The host's buttons under a bot's seat in the waiting room: its level
 /// (tap for the next) and X (no bot). Kept on the field at the edges.
 fn bot_controls(avatar: Vec2, portrait: bool) -> [Rect; 2] {
-    let x = clampf(avatar.x - 64.0, 8.0, field_width(portrait) - 136.0);
-    [Rect::new(x, avatar.y + 70.0, 76.0, 44.0), Rect::new(x + 84.0, avatar.y + 70.0, 44.0, 44.0)]
+    let x = clampf(avatar.x - 74.0, 8.0, field_width(portrait) - 156.0);
+    [Rect::new(x, avatar.y + 70.0, 96.0, 44.0), Rect::new(x + 104.0, avatar.y + 70.0, 44.0, 44.0)]
 }
 
 // --- Drawn pieces ------------------------------------------------------------------
@@ -2757,7 +2765,8 @@ mod tests {
                     let busy = |r: Rect| cx.busy.contains(&r);
                     let g2 = g.geo();
                     assert_eq!(busy(l.panel), phase == "waiting", "the waiting room's panel is kept clear");
-                    assert_eq!([g2.play, g2.pass, g2.hint].iter().all(|r| busy(*r)), phase != "waiting", "the table's buttons are kept clear");
+                    let play = if phase == "results" { g.again_rect() } else { g2.play };
+                    assert_eq!([play, g2.pass, g2.hint].iter().all(|r| busy(*r)), phase != "waiting", "the table's buttons are kept clear");
                     assert_eq!(busy(g.sheet_rect()), phase == "results", "the results sheet is kept clear");
                     let top = cx.seats[2].seat;
                     let cramped = if portrait && !cx.keep.is_empty() { vec![top] } else { Vec::new() };

@@ -336,7 +336,7 @@
   // only works from a real tap on it.
   function googleSheet(lang) {
     var veil = document.createElement("div");
-    veil.style.cssText = "position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(7,6,15,.78);font:16px system-ui,sans-serif;color:#fff";
+    veil.style.cssText = "position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(7,6,15,.78);font:16px 'Be Vietnam Pro',system-ui,sans-serif;color:#fff";
     var box = document.createElement("div");
     box.style.cssText = "background:#1b1630;border:1px solid #6d4bd8;border-radius:16px;padding:20px;max-width:340px;margin:16px;text-align:center";
     var note = document.createElement("p");

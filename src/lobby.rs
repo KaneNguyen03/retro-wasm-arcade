@@ -637,7 +637,7 @@ impl Lobby {
             let mut x = r.x + 12.0;
             if best > 0 {
                 x += label(format_args!("{} {best}", tr(S::Record)), |s| {
-                    let size = ui::fit(s, ui::size::LABEL, r.w - 24.0);
+                    let size = ui::fit_number(s, ui::size::LABEL, r.w - 24.0);
                     text(s, x, row + 15.0, size, p.text_mid);
                     text_width(s, size) + 8.0
                 });

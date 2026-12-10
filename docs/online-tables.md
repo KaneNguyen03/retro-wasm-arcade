@@ -934,8 +934,8 @@ field) on the page.
   most 8 rows of the panel, cut with `…`. Each message also shows for 4.5 s as a bubble at the
   sender's seat (not at one's own: the panel shows it); seats along the
   top edge get theirs underneath.
-- **Font:** the Vietnamese fallback (Chakra Petch subset) already holds
-  every Vietnamese letter; letters of free text are rasterised only at the
+- **Font:** the font (a Be Vietnam Pro subset) holds every Vietnamese
+  letter; letters of free text are rasterised only at the
   glyph sizes they are drawn at (`EXTRA_AT` in `src/common.rs`), so a chat
   full of different letters does not fill the atlas at every size.
 

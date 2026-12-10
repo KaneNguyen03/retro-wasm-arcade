@@ -1,5 +1,5 @@
 use crate::art;
-use crate::common::{alpha, clampf, clean_nickname, in_face_of, pal, text_ready, text_scaled, text_width, EXTRA_CHARS};
+use crate::common::{alpha, clampf, clean_nickname, pal, text_ready, text_scaled, text_width, EXTRA_CHARS};
 use crate::emoji;
 use crate::games::Input;
 use crate::i18n::{tr, S};
@@ -762,8 +762,7 @@ impl Chat {
             let step = text * 1.3;
             let mut y = r.bottom() - 6.0;
             'lines: for line in shown.iter().rev() {
-                let words = without_emoji(&line.text);
-                let rows = in_face_of(&words, || line.rows(r.w - 8.0, text));
+                let rows = line.rows(r.w - 8.0, text);
                 let need = rows.len() as f32 * step + small * 1.3;
                 if y - need < r.y && y < r.bottom() - 6.0 {
                     break;
@@ -772,7 +771,7 @@ impl Chat {
                     if y - step * 0.25 < r.y + text {
                         break 'lines;
                     }
-                    in_face_of(&words, || put(row, r.x + 4.0, y, text, pal::WHITE));
+                    put(row, r.x + 4.0, y, text, pal::WHITE);
                     y -= step;
                 }
                 let who = if line.name.is_empty() { tr(S::TlGuest) } else { &line.name };
@@ -1258,15 +1257,11 @@ fn bubble(room: &fun::Room, spot: &Spot, seats: &[Spot], words: &str, portrait: 
     let fit = bubble_fit(room, spot, seats, portrait, size);
     let max_w = bubble_max(fit, portrait);
     let start: String = words.chars().take(64).collect();
-    let plain = without_emoji(words);
-    let (rows, w) = in_face_of(&plain, || {
-        let mut rows = wrap(&start, max_w - 20.0, size);
-        if rows.len() > 2 || words.chars().nth(64).is_some() {
-            clip(&mut rows, 2, |s| wrap(s, max_w - 20.0, size));
-        }
-        let w = rows.iter().map(|r| width(r, size)).fold(0.0, f32::max) + 20.0;
-        (rows, w)
-    });
+    let mut rows = wrap(&start, max_w - 20.0, size);
+    if rows.len() > 2 || words.chars().nth(64).is_some() {
+        clip(&mut rows, 2, |s| wrap(s, max_w - 20.0, size));
+    }
+    let w = rows.iter().map(|r| width(r, size)).fold(0.0, f32::max) + 20.0;
     let h = rows.len() as f32 * size * 1.25 + 14.0;
     let (r, side) = bubble_rect(spot, fit, w, h);
     art::rrect(Rect::new(r.x, r.y + 3.0, r.w, r.h), 12.0, alpha(pal::INK, 0.5 * a));
@@ -1281,7 +1276,7 @@ fn bubble(room: &fun::Room, spot: &Spot, seats: &[Spot], words: &str, portrait: 
     };
     art::seg(base, point, 6.0, alpha(pal::WHITE, 0.96 * a));
     for (i, row) in rows.iter().enumerate() {
-        in_face_of(&plain, || put(row, r.x + 10.0, r.y + 7.0 + size * (0.95 + 1.25 * i as f32), size, alpha(pal::INK, a)));
+        put(row, r.x + 10.0, r.y + 7.0 + size * (0.95 + 1.25 * i as f32), size, alpha(pal::INK, a));
     }
 }
 
@@ -1640,11 +1635,11 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_line_ends_in_a_mark_both_faces_hold_at_every_size() {
+    fn a_cut_line_ends_in_a_mark_the_font_holds_at_every_size() {
         let mut rows = vec!["x".repeat(30), "y".repeat(30)];
         clip(&mut rows, 1, |s| s.chars().collect::<Vec<_>>().chunks(20).map(|c| c.iter().collect()).collect());
         let mark = rows[0].chars().last().unwrap();
-        assert!(crate::common::atlas_letters(0).contains(mark) && EXTRA_CHARS.contains(mark), "{mark}");
+        assert!(crate::common::atlas_letters().contains(mark) && EXTRA_CHARS.contains(mark), "{mark}");
     }
 
     #[test]

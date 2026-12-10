@@ -301,8 +301,8 @@ strings! {
     PkYourTurn => "Your turn", "Đến lượt bạn";
     PkWaiting => "Waiting for a move", "Đợi lượt chơi";
     PkFolded => "Folded", "Đã úp";
-    PkWhyWin => "You finished with more practice chips", "Bạn kết thúc với nhiều chip tập hơn";
-    PkWhyLoss => "You finished with fewer chips than you started with", "Bạn kết thúc với ít chip hơn lúc đầu";
+    PkWhyWin => "More chips than you started with", "Bạn kết thúc với nhiều chip tập hơn";
+    PkWhyLoss => "Fewer chips than you started with", "Bạn kết thúc với ít chip hơn lúc đầu";
     PkHalf => "HALF", "NỬA";
     PkPotSize => "POT", "TỔNG";
     PkMax => "MAX", "TỐI ĐA";
@@ -425,7 +425,7 @@ strings! {
     TlClose => "CLOSE", "ĐÓNG";
     TlPlaces => "Places", "Hạng";
     TlChopsCol => "Chops", "Chặt";
-    TlLeftovers => "Left-overs", "Thối";
+    TlLeftovers => "Left", "Thối";
     TlTotal => "Total", "Tổng";
     TlCongTag => "CÓNG", "CÓNG";
     TlStuckTag => "STUCK ON A 2", "MẮC HEO";

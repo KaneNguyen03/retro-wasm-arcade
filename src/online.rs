@@ -693,7 +693,7 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
                 let name = if e.name.is_empty() { tr(S::Player) } else { e.name.as_str() };
                 let name = ui::ellipsize(name, 14.0, w - 12.0);
                 text_center(&name, x + w / 2.0, top + 52.0, 14.0, pal::WHITE);
-                label(format_args!("{} {}", e.points, tr(S::Pts)), |s| text_center(s, x + w / 2.0, top + 70.0, ui::fit(s, 13.0, w - 12.0), gold));
+                label(format_args!("{} {}", e.points, tr(S::Pts)), |s| text_center(s, x + w / 2.0, top + 70.0, ui::fit_number(s, 13.0, w - 12.0), gold));
             }
             None => text_center("?", head_c.x, head_c.y + 8.0, 24.0, alpha(pal::WHITE, 0.5)),
         }
@@ -710,7 +710,7 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
         match rank {
             Some(n) => {
                 let s = rank_text(n, lang());
-                text_center(&s, r.x + 24.0, r.center().y + 7.0, ui::fit(&s, 20.0, 40.0), pal::CYAN);
+                text_center(&s, r.x + 24.0, r.center().y + 7.0, ui::fit_number(&s, 20.0, 40.0), pal::CYAN);
             }
             None => text_center("-", r.x + 24.0, r.center().y + 6.0, 20.0, pal::CYAN),
         }
@@ -724,14 +724,9 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
         let room = (r.w - 104.0 - pw - 16.0).max(30.0);
         let you = tr(S::You);
         let name = ui::ellipsize(my_name, 17.0, (room - text_width(you, 17.0) - text_width(" ()", 17.0)).max(30.0));
-        text(&name, r.x + 86.0, r.center().y - 1.0, 17.0, pal::WHITE);
-        // Drawn in pieces, so each piece keeps its own face.
-        let nx = r.x + 86.0 + text_width(&name, 17.0) + text_width(" ", 17.0);
-        text("(", nx, r.center().y - 1.0, 17.0, pal::WHITE);
-        text(you, nx + text_width("(", 17.0), r.center().y - 1.0, 17.0, pal::WHITE);
-        text(")", nx + text_width("(", 17.0) + text_width(you, 17.0), r.center().y - 1.0, 17.0, pal::WHITE);
+        label(format_args!("{name} ({you})"), |s| text(s, r.x + 86.0, r.center().y - 1.0, 17.0, pal::WHITE));
         let sub = if rank.is_some() { tr(S::ThisWeek) } else { tr(S::NotRanked) };
-        text(sub, r.x + 86.0, r.center().y + 17.0, ui::fit(sub, 12.0, room), ink::SOFT);
+        ui::text_fit(sub, r.x + 86.0, r.center().y + 17.0, 12.0, room, ink::SOFT);
     }
 
     // Ranks 4 and down.
@@ -744,7 +739,7 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
         if e.me {
             art::rrect(Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h - 3.0), 10.5, alpha(ink::CARD, 0.95));
         }
-        label(format_args!("{}", e.rank), |s| text_center(s, r.x + 24.0, r.y + r.h / 2.0 + 6.0, ui::fit(s, 17.0, 40.0), ink::SOFT));
+        label(format_args!("{}", e.rank), |s| text_center(s, r.x + 24.0, r.y + r.h / 2.0 + 6.0, ui::fit_number(s, 17.0, 40.0), ink::SOFT));
         ui::badge(vec2(r.x + 62.0, r.center().y), 13.0, points::tier(e.total).index, t);
         let pw = label(format_args!("{} {}", e.points, tr(S::Pts)), |s| {
             let w = text_width(s, 16.0);
@@ -760,9 +755,9 @@ pub fn draw_board(rows: &[BoardRow], me: Option<(u32, u32)>, my_name: &str, my_t
 /// Height of the account card for these page flags.
 pub fn account_card_height(flags: u32) -> f32 {
     if flags & flag::GOOGLE != 0 {
-        206.0
+        242.0
     } else {
-        122.0
+        140.0
     }
 }
 
@@ -778,9 +773,8 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
     let room = r.w - 56.0;
     let linked = flags & flag::LINKED != 0;
     let line1 = if linked { tr(S::GoogleLinked) } else { tr(S::OnlinePoints) };
-    text(line1, r.x + 42.0, r.y + 29.0, ui::fit(line1, 14.0, room), pal::WHITE);
-    let line2 = tr(S::RecoveryHint);
-    text(line2, r.x + 42.0, r.y + 49.0, ui::fit(line2, 13.0, room), ink::SOFT);
+    ui::text_fit(line1, r.x + 42.0, r.y + 29.0, 14.0, room, pal::WHITE);
+    two_lines(tr(S::RecoveryHint), r.x + 42.0, r.y + HINT_Y, 13.0, room);
 
     let in_view = |b: Rect| b.y >= area.y && b.bottom() <= area.bottom();
     let button = |name: &str, b: Rect, text: &str, color: Color| -> bool {
@@ -790,7 +784,7 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
         ui::button(taps, b, text, color)
     };
     let half = (r.w - 16.0 * 2.0 - 10.0) / 2.0;
-    let row = r.y + 64.0;
+    let row = r.y + ACCOUNT_ROW;
     if flags & flag::CODE != 0 && button("copy_code", Rect::new(r.x + 16.0, row, half, 44.0), tr(S::CopyCode), pal::CYAN) {
         crate::sound::play(crate::sound::Sfx::Select);
         act(Action::ShowCode);
@@ -806,8 +800,20 @@ pub fn account_card(taps: &Taps, r: Rect, area: Rect, scale: f32, accent: Color)
             crate::sound::play(crate::sound::Sfx::Select);
             act(action);
         }
-        let hint = tr(S::InAppHint);
-        text(hint, r.x + 16.0, g.bottom() + 24.0, ui::fit(hint, 12.0, r.w - 32.0), ink::SOFT);
+        two_lines(tr(S::InAppHint), r.x + 16.0, g.bottom() + 24.0, 12.0, r.w - 32.0);
+    }
+}
+
+const HINT_Y: f32 = 49.0;
+const ACCOUNT_ROW: f32 = 82.0;
+const LINE: f32 = 18.0;
+
+fn two_lines(s: &str, x: f32, y: f32, size: f32, room: f32) {
+    let starts = ui::wrap(s, room, |t| text_width(t, size));
+    let cut = starts.get(1).copied().unwrap_or(s.len());
+    ui::text_fit(s[..cut].trim_end(), x, y, size, room, ink::SOFT);
+    if cut < s.len() {
+        ui::text_fit(&s[cut..], x, y + LINE, size, room, ink::SOFT);
     }
 }
 
@@ -1196,9 +1202,11 @@ mod tests {
 
     #[test]
     fn the_account_card_has_room_for_its_buttons() {
-        // Two 44 px rows of buttons and the hint fit in the Google card.
-        assert!(account_card_height(flag::GOOGLE) >= 64.0 + 56.0 + 44.0 + 30.0);
-        assert!(account_card_height(0) >= 64.0 + 44.0 + 12.0);
+        // The recovery hint's second line ends above the buttons; two 44 px rows
+        // of buttons and the in-app hint's two lines fit in the Google card.
+        const { assert!(HINT_Y + LINE + 6.0 <= ACCOUNT_ROW) };
+        assert!(account_card_height(flag::GOOGLE) >= ACCOUNT_ROW + 56.0 + 44.0 + 24.0 + LINE + 6.0);
+        assert!(account_card_height(0) >= ACCOUNT_ROW + 44.0 + 12.0);
     }
 
     #[test]

@@ -467,7 +467,7 @@ impl Pen<'_> {
     fn para(&self, parts: &[(&str, Color)], x: f32, y: f32, room: f32, max: usize, align: f32) {
         let mut row = 0;
         for &(s, c) in parts {
-            let starts = wrap(s, 13.0 * self.k, room * self.k);
+            let starts = crate::ui::wrap(s, room * self.k, |t| width(t, 13.0 * self.k));
             for (i, &a) in starts.iter().enumerate() {
                 if row == max {
                     return;
@@ -481,22 +481,6 @@ impl Pen<'_> {
             }
         }
     }
-}
-
-fn wrap(s: &str, size: f32, room: f32) -> Vec<usize> {
-    let mut starts = vec![0];
-    let mut space = None;
-    for (i, c) in s.char_indices().chain([(s.len(), ' ')]) {
-        if c != ' ' {
-            continue;
-        }
-        let start = *starts.last().unwrap_or(&0);
-        if let Some(at) = space.filter(|&at| at > start && width(&s[start..i], size) > room) {
-            starts.push(at + 1);
-        }
-        space = Some(i);
-    }
-    starts
 }
 
 fn bot_name(b: Bot) -> &'static str {

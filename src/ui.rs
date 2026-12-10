@@ -22,8 +22,9 @@ pub mod size {
     pub const HEAD: f32 = 24.0;
 }
 
-/// Smallest size `fit` shrinks text to; below it, `ellipsize` cuts it.
-pub const FIT_FLOOR: f32 = 11.0;
+/// Smallest text size: `fit_number` shrinks to it, `fit` to it or to 85% of
+/// the size, whichever is larger; below that, `fitted` cuts with `ellipsize`.
+pub const FIT_FLOOR: f32 = 12.0;
 
 /// Hub colours on top of `pal`.
 pub mod ink {
@@ -303,8 +304,16 @@ pub fn chip(x: f32, y: f32, label: &str, color: Color, size: f32) -> f32 {
 }
 
 /// The largest size up to `size` at which `s` is no wider than `room`, but
-/// never under `FIT_FLOOR` (see `fitted` for text that must not overflow).
+/// never under 85% of `size` nor under `FIT_FLOOR` (see `fitted` for text
+/// that must not overflow).
 pub fn fit(s: &str, size: f32, room: f32) -> f32 {
+    fit_number(s, size, room).max(fit_floor(size))
+}
+
+/// The largest size up to `size` at which `s` is no wider than `room`, but
+/// never under `FIT_FLOOR`: for a number sized to its box, which must not be
+/// cut (text stops at `fit`'s floor, then `fitted` cuts it).
+pub fn fit_number(s: &str, size: f32, room: f32) -> f32 {
     let w = text_width(s, size);
     if w > room && w > 0.0 {
         (size * room / w).floor().max(FIT_FLOOR.min(size))
@@ -313,15 +322,19 @@ pub fn fit(s: &str, size: f32, room: f32) -> f32 {
     }
 }
 
-/// `s` at the largest size up to `size` that fits `room`; when even
-/// `FIT_FLOOR` is too wide, cut with "…".
+fn fit_floor(size: f32) -> f32 {
+    (0.85 * size).max(FIT_FLOOR).min(size)
+}
+
+/// `s` at the largest size up to `size` that fits `room`; when even `fit`'s
+/// floor is too wide, cut with "…".
 pub fn fitted(s: &str, size: f32, room: f32) -> (std::borrow::Cow<'_, str>, f32) {
     let size = fit(s, size, room);
     (ellipsize(s, size, room), size)
 }
 
 /// `s` at (`x`, `y`), as large as `size` while it fits `room`, cut with "…"
-/// below `FIT_FLOOR`.
+/// below `fit`'s floor.
 pub fn text_fit(s: &str, x: f32, y: f32, size: f32, room: f32, color: Color) {
     let (s, size) = fitted(s, size, room);
     text(&s, x, y, size, color);
@@ -333,14 +346,32 @@ pub fn center_fit(s: &str, cx: f32, y: f32, size: f32, room: f32, color: Color) 
     text_center(&s, cx, y, size, color);
 }
 
-/// Text cut to fit `room` at `size`, with "…" (or "..." for plain ASCII, so
-/// it stays in the display font). Borrows when it fits, which is the usual
-/// case, and allocates once otherwise.
+/// Where each line of `s` starts, wrapped at spaces so that no line is wider
+/// than `room` by `measure` (a single word wider than `room` keeps its line).
+pub fn wrap(s: &str, room: f32, measure: impl Fn(&str) -> f32) -> Vec<usize> {
+    let mut starts = vec![0];
+    let mut space = None;
+    for (i, c) in s.char_indices().chain([(s.len(), ' ')]) {
+        if c != ' ' {
+            continue;
+        }
+        let start = *starts.last().unwrap_or(&0);
+        if let Some(at) = space.filter(|&at| at > start && measure(&s[start..i]) > room) {
+            starts.push(at + 1);
+        }
+        space = Some(i);
+    }
+    starts
+}
+
+/// Text cut to fit `room` at `size`, with "…" ("..." in the built-in font,
+/// which has no "…"). Borrows when it fits, which is the usual case, and
+/// allocates once otherwise.
 pub fn ellipsize(s: &str, size: f32, room: f32) -> std::borrow::Cow<'_, str> {
     if text_width(s, size) <= room {
         return std::borrow::Cow::Borrowed(s);
     }
-    let dots = if s.is_ascii() { "..." } else { "…" };
+    let dots = if font_loaded() { "…" } else { "..." };
     let mut out = String::with_capacity(s.len() + dots.len());
     for c in s.chars() {
         out.push(c);
@@ -576,6 +607,23 @@ mod tests {
             t.update(p, down, pressed, released, 0.0, true);
         }
         t
+    }
+
+    #[test]
+    fn text_wraps_at_the_last_space_that_keeps_a_line_within_the_room() {
+        let len = |t: &str| t.chars().count() as f32;
+        assert_eq!(wrap("aa bb cc", 5.0, len), vec![0, 6]);
+        assert_eq!(wrap("aa bb cc", 8.0, len), vec![0]);
+        assert_eq!(wrap("ấy là đó", 3.0, len), vec![0, 5, 9]);
+        assert_eq!(wrap("abcdefgh", 3.0, len), vec![0]);
+    }
+
+    #[test]
+    fn fitted_text_shrinks_to_at_most_fifteen_percent_under_its_token_and_never_under_12() {
+        assert_eq!(fit_floor(42.0), 35.7);
+        assert_eq!(fit_floor(16.0), 13.6);
+        assert_eq!(fit_floor(14.0), 12.0);
+        assert_eq!(fit_floor(11.0), 11.0);
     }
 
     #[test]
