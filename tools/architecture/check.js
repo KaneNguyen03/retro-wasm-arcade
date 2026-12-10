@@ -488,15 +488,12 @@ const FETCHERS = ["src/common.rs", "src/i18n.rs"];
 
 function checkClientFetches(root) {
   const errors = [];
-  const src = path.join(root, "src");
-  if (!fs.existsSync(src)) return errors;
-  for (const rel of fs.readdirSync(src, { recursive: true }).filter((f) => String(f).endsWith(".rs"))) {
-    const file = path.join(src, String(rel));
+  for (const file of rustFiles(path.join(root, "src")).files) {
     const shown = posix(path.relative(root, file));
     if (FETCHERS.includes(shown)) continue;
-    const text = fs.readFileSync(file, "utf8");
-    for (const m of text.matchAll(/\bload_(file|string|ttf_font|texture|sound)\b/g)) {
-      errors.push(`${shown}:${text.slice(0, m.index).split("\n").length}: fetches a file at run time; only ${FETCHERS.join(" (the font) and ")} (the card strings) do (docs/adr/0008)`);
+    const code = blankRust(fs.readFileSync(file, "utf8"));
+    for (const m of code.matchAll(/\bload_(file|string|ttf_font|texture|image|sound)\b/g)) {
+      errors.push(`${shown}:${code.slice(0, m.index).split("\n").length}: fetches a file at run time; only ${FETCHERS.join(" (the font) and ")} (the card strings) do (docs/adr/0008)`);
     }
   }
   return errors;
