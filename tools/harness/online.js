@@ -415,6 +415,11 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.frames(10);
     const image = await shot("", "the player's own card with a rank from earlier");
     check("not blank", !isBlank(measure(image)));
+    if (viewport.height < 640) {
+      await d.scrollBy(640 - viewport.height);
+      await d.frames(6);
+      await shot("card", "scrolled to the player's own card");
+    }
   });
 
   await record("online-profile", async ({ check, shot }) => {
