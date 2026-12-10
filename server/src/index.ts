@@ -694,7 +694,7 @@ let topRows: {
   done: boolean;
 } | null = null;
 
-let rankCounts: { week: number; gen: number; at: number; counts: Map<string, { count: Promise<number>; at: number; done: boolean }> } | null = null;
+let rankCounts: { week: number; at: number; counts: Map<string, { count: Promise<number>; at: number; done: boolean }> } | null = null;
 
 async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Promise<Response> {
   limitReads(req, now);
@@ -737,13 +737,16 @@ async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Pro
       .bind(week, me.id)
       .first<{ points: number; reached_at: number }>();
     const cut = rankCutoff && rankCutoff.week === week ? rankCutoff : null;
-    if (row && cut && ahead(cut, row)) {
+    const listed = top.findIndex((r) => r.account_id === me.id);
+    if (row && listed >= 0 && top[listed].points === row.points) {
+      mine = { rank: listed + 1, points: row.points };
+    } else if (row && cut && ahead(cut, row)) {
       mine = { rank: BOARD_RANK_CAP + 1, points: row.points };
     } else if (row) {
       const key = `${row.points}:${row.reached_at}`;
       let positions = rankCounts;
-      if (!positions || positions.week !== week || positions.gen !== boardGen || now - positions.at >= LIMITS.rankCountMs) {
-        positions = { week, gen: boardGen, at: now, counts: new Map() };
+      if (!positions || positions.week !== week || now - positions.at >= LIMITS.rankCountMs) {
+        positions = { week, at: now, counts: new Map() };
         rankCounts = positions;
       }
       const counts = positions.counts;

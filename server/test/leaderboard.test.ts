@@ -26,6 +26,14 @@ describe("weeks", () => {
   });
 });
 
+function seed(week: number, prefix: string, from: number, to: number, points: number, reachedAt = 0, step = 0) {
+  const numbers = "WITH RECURSIVE k(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)";
+  return env.DB.batch([
+    env.DB.prepare(`${numbers} INSERT OR IGNORE INTO accounts (id, nickname, recovery_hash, created_at) SELECT ?3 || i, ?3 || i, 'hash:' || ?3 || i, 0 FROM k`).bind(from, to, prefix),
+    env.DB.prepare(`${numbers} INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?4, ?3 || i, ?5, ?6 + i * ?7 FROM k`).bind(from, to, prefix, week, points, reachedAt, step),
+  ]);
+}
+
 function watch(sql: string | string[], hold = false) {
   let release = () => {};
   let reached = () => {};
@@ -221,13 +229,7 @@ describe("the weekly leaderboard", () => {
   it("counts a player's rank at most to BOARD_RANK_CAP, then answers BOARD_RANK_CAP + 1", async () => {
     const week = weekOf(MONDAY) + 7;
     const t = weekStart(week) + HOUR;
-    const ahead = (from: number, to: number) =>
-      env.DB.prepare(
-        `WITH RECURSIVE k(i) AS (SELECT ?1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
-         INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?3, 'ahead' || i, 500, 0 FROM k`,
-      )
-        .bind(from, to, week)
-        .run();
+    const ahead = (from: number, to: number) => seed(week, "ahead", from, to, 500);
     const a = await newAccount(t);
     await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
     await ahead(1, BOARD_RANK_CAP - 1);
@@ -244,13 +246,7 @@ describe("the weekly leaderboard", () => {
     const mine = (await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? AND account_id = ?")
       .bind(week, a.id)
       .first<{ points: number; reached_at: number }>())!;
-    const others = (name: string, n: number, points: number, from: number, step: number) =>
-      env.DB.prepare(
-        `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
-         INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, ?3 || i, ?4, ?5 + i * ?6 FROM k`,
-      )
-        .bind(week, n, name, points, from, step)
-        .run();
+    const others = (name: string, n: number, points: number, from: number, step: number) => seed(week, name, 1, n, points, from, step);
     let now = t + HOUR;
     const rank = async () => {
       const count = watch("reached_at < ?3");
@@ -275,13 +271,7 @@ describe("the weekly leaderboard", () => {
     const a = await newAccount(t);
     await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
     const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
-    const others = (name: string, n: number, points: number) =>
-      env.DB.prepare(
-        `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
-         INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, ?3 || i, ?4, i FROM k`,
-      )
-        .bind(week, n, name, points)
-        .run();
+    const others = (name: string, n: number, points: number) => seed(week, name, 1, n, points, 0, 1);
     const at = (points: number, reached: number) =>
       env.DB.prepare("UPDATE weekly SET points = ?, reached_at = ? WHERE week = ? AND account_id = ?").bind(points, reached, week, a.id).run();
     let now = t + HOUR;
@@ -322,13 +312,7 @@ describe("the weekly leaderboard", () => {
     const a = await newAccount(t);
     await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
     const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
-    const others = (name: string, n: number, points: number) =>
-      env.DB.prepare(
-        `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
-         INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, ?3 || i, ?4, i FROM k`,
-      )
-        .bind(week, n, name, points)
-        .run();
+    const others = (name: string, n: number, points: number) => seed(week, name, 1, n, points, 0, 1);
     const at = (reached: number) =>
       env.DB.prepare("UPDATE weekly SET points = ?, reached_at = ? WHERE week = ? AND account_id = ?").bind(p + 1, reached, week, a.id).run();
     let now = t + HOUR;
@@ -368,12 +352,7 @@ describe("the weekly leaderboard", () => {
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
     await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
-    await env.DB.prepare(
-      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
-       INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, 'ahead' || i, 500, 0 FROM k`,
-    )
-      .bind(week, 3 * BOARD_RANK_CAP)
-      .run();
+    await seed(week, "ahead", 1, 3 * BOARD_RANK_CAP, 500);
     const view = async (now: number) => {
       const all = watch("");
       const board = await call("GET", "/v1/leaderboard", { key: a.key, now, env: all.env });
@@ -387,7 +366,7 @@ describe("the weekly leaderboard", () => {
     expect(warm.rows).toBeLessThanOrEqual(5);
   });
 
-  it("keeps the count ahead of a position 5 minutes, past the top rows' 60 s, so a repeated view reads about 3 rows, and a run finished here makes it exact again", async () => {
+  it("keeps the count ahead of a position 5 minutes, past the top rows' 60 s and past other players' runs, so a repeated view reads about 3 rows", async () => {
     const week = weekOf(MONDAY) + 14;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
@@ -397,12 +376,7 @@ describe("the weekly leaderboard", () => {
     const pointsOfAccount = async (id: string) => (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, id).first<{ points: number }>())!.points;
     const p = await pointsOfAccount(a.id);
     expect(await pointsOfAccount(b.id)).toBe(p);
-    await env.DB.prepare(
-      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
-       INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, 'ahead' || i, ?3, 0 FROM k`,
-    )
-      .bind(week, 998, p + 1)
-      .run();
+    await seed(week, "ahead", 1, 998, p + 1);
     const view = async (key: string, now: number) => {
       const all = watch("");
       const board = await call("GET", "/v1/leaderboard", { key, now, env: all.env });
@@ -426,11 +400,27 @@ describe("the weekly leaderboard", () => {
 
     const c = await newAccount(now - 2 * HOUR);
     await play(c.key, "hook_miner", 10_000, { start: now - 2 * HOUR, seconds: 60 });
-    expect(await pointsOfAccount(c.id)).toBeGreaterThan(p);
-    expect(await view(a.key, now + 3_000)).toMatchObject({ rank: 1000, counted: true });
-    expect(await view(a.key, now + 4_000)).toMatchObject({ rank: 1000, counted: false });
-    expect(await view(a.key, now + 3_000 + LIMITS.boardCacheMs), "the top rows refill after 60 s, the count stays").toMatchObject({ rank: 1000, counted: false });
-    expect(await view(a.key, now + 3_000 + LIMITS.rankCountMs), "counted again after 5 minutes").toMatchObject({ rank: 1000, counted: true });
+    expect(await pointsOfAccount(c.id)).toBeGreaterThan(p + 1);
+    expect(await view(a.key, now + 3_000), "another player's run keeps the count, up to 5 minutes old").toMatchObject({ rank: 999, counted: false });
+    await play(a.key, "tank_siege", 1, { start: now + 4_000, seconds: 3 });
+    expect(await view(a.key, now + 8_000), "the player's own run is a new position, counted afresh").toMatchObject({ rank: 1000, counted: true });
+    expect(await view(a.key, now + 9_000)).toMatchObject({ rank: 1000, counted: false });
+    expect(await view(a.key, now + 8_000 + LIMITS.boardCacheMs), "the top rows refill after 60 s, the count stays").toMatchObject({ rank: 1000, counted: false });
+    expect(await view(a.key, now + 8_000 + LIMITS.rankCountMs), "counted again after 5 minutes").toMatchObject({ rank: 1000, counted: true });
+  });
+
+  it("takes the rank of a viewer inside the top 50 from the list, with no count", async () => {
+    const week = weekOf(MONDAY) + 20;
+    const t = weekStart(week) + HOUR;
+    await seed(week, "lead", 1, 3, 900);
+    const a = await newAccount(t);
+    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
+    const count = watch("reached_at < ?3");
+    const board = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR, env: count.env });
+    expect(board.data.me).toEqual({ rank: 4, points: p });
+    expect(board.data.top.findIndex((r: { me: boolean }) => r.me)).toBe(3);
+    expect(count.reads, "no count for a viewer the list already ranks").toHaveLength(0);
   });
 
   it("shares one fill and one count among views that miss together, and keeps no failed one", async () => {
@@ -439,12 +429,7 @@ describe("the weekly leaderboard", () => {
     const a = await newAccount(t);
     await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
     const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
-    await env.DB.prepare(
-      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
-       INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, 'ahead' || i, ?3, 0 FROM k`,
-    )
-      .bind(week, 998, p + 1)
-      .run();
+    await seed(week, "ahead", 1, 998, p + 1);
     const ran = (q: string[], part: string) => q.filter((x) => x.includes(part)).length;
     let now = t + HOUR;
     await call("GET", "/v1/leaderboard", { key: a.key, now });
@@ -488,12 +473,7 @@ describe("the weekly leaderboard", () => {
     const a = await newAccount(t);
     await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
     const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
-    await env.DB.prepare(
-      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?2)
-       INSERT INTO weekly (week, account_id, points, reached_at) SELECT ?1, 'ahead' || i, ?3, 0 FROM k`,
-    )
-      .bind(week, 998, p + 1)
-      .run();
+    await seed(week, "ahead", 1, 998, p + 1);
     const db = env.DB;
     const never = (part: string) => {
       let reached = () => {};
@@ -590,11 +570,12 @@ describe("the weekly leaderboard", () => {
   it("hands the shared fill and count to waitUntil, so they outlive the request that started them", async () => {
     const week = weekOf(MONDAY) + 17;
     const t = weekStart(week) + HOUR;
+    await seed(week, "ahead", 1, LIMITS.boardSize + 10, 900);
     const a = await newAccount(t);
     await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
     const waited: Promise<unknown>[] = [];
     const r = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR, deps: { waitUntil: (work) => waited.push(work) } });
-    expect(r.data.me.rank).toBe(1);
+    expect(r.data.me.rank).toBe(LIMITS.boardSize + 11);
     expect(waited).toHaveLength(2);
     await Promise.all(waited);
 
