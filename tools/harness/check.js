@@ -227,15 +227,18 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       rec.issues.push({ kind, text });
     }
   };
-  const watch = (p) => {
+  const watch = (p, failing = null) => {
+    const failed = (url) => failing !== null && url.split("?")[0].endsWith(failing);
     p.on("console", (m) => {
-      if (m.type() === "error" || m.type() === "warning") {
+      if ((m.type() === "error" || m.type() === "warning") && !(failed(m.location().url || "") && m.text() === "Failed to load resource: net::ERR_FAILED")) {
         issue(`console ${m.type()}`, m.text());
       }
     });
     p.on("pageerror", (e) => issue("page error", String(e)));
     p.on("crash", () => issue("page error", "the page crashed"));
-    p.on("requestfailed", (r) => issue("request failed", `${r.url()} ${r.failure() ? r.failure().errorText : ""}`));
+    p.on("requestfailed", (r) => {
+      if (!failed(r.url())) issue("request failed", `${r.url()} ${r.failure() ? r.failure().errorText : ""}`);
+    });
     p.on("response", (r) => {
       if (r.url().includes("/i18n/cards.")) strings.push(r.status());
       if (r.url().split("?")[0].endsWith(".wasm")) {
@@ -612,10 +615,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const up = (tab) => tab.waitForFunction((n) => window.arcade && window.arcade.frame >= n, OPEN_FRAMES, { timeout: 60000 }).then(() => true, () => false);
       const STRINGS = "**/i18n/cards.vi.json";
       const box = (tab) => tab.locator("#arcade-load-error");
-      const injected = (file) => (rec.issues = rec.issues.filter((i) => !i.text.includes(file) && i.text !== "Failed to load resource: net::ERR_FAILED"));
       for (const fails of [Infinity, 1]) {
         const tab = await context.newPage();
-        watch(tab);
+        watch(tab, "i18n/cards.vi.json");
         try {
           let asked = 0;
           await tab.route(STRINGS, (r) => (++asked <= fails ? r.abort() : r.continue()));
@@ -633,19 +635,17 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await Promise.all([tab.waitForNavigation({ waitUntil: "load" }), box(tab).locator("button").click()]);
           check("Try again brings the arcade up once the strings load", await up(tab));
         } finally {
-          injected("i18n/cards.vi.json");
           await tab.close();
         }
       }
       const tab = await context.newPage();
-      watch(tab);
+      watch(tab, "fonts/BeVietnamPro-SemiBold.ttf");
       try {
         await tab.route("**/fonts/BeVietnamPro-SemiBold.ttf", (r) => r.abort());
         await tab.goto(at({}), { waitUntil: "load" });
         check("without the font the arcade still comes up, in the built-in face", (await up(tab)) && !(await box(tab).isVisible()));
         await shot("font-failed", "the font did not load: the built-in face", tab);
       } finally {
-        injected("fonts/BeVietnamPro-SemiBold.ttf");
         await tab.close();
       }
       for (const [what, locale, timezoneId, extra, lang] of [
