@@ -160,7 +160,7 @@ strings! {
     RankOfflineLocal => "Points are kept on this device until it is back.", "Điểm được giữ trên máy này cho đến khi có kết nối.";
     NotRanked => "Not ranked yet: finish a run that scores", "Chưa có hạng: hãy ghi điểm một lượt";
     RankEarlier => "Rank from earlier", "Thứ hạng trước đó";
-    RankLater => "Rank shown again soon", "Thứ hạng sẽ hiện lại sau";
+    RankLater => "Rank shown again later", "Thứ hạng sẽ hiện lại sau";
     OnlinePoints => "Points are saved to your online account.", "Điểm được lưu vào tài khoản trực tuyến.";
     GoogleLinked => "Signed in with Google: points on every device.", "Đã đăng nhập Google: điểm trên mọi thiết bị.";
     RecoveryHint => "The recovery code moves this account to another device.", "Mã khôi phục chuyển tài khoản sang thiết bị khác.";

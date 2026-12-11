@@ -746,6 +746,8 @@ describe("the budget for fresh rank counts", () => {
     expect(day.rank_rows, "the rows the count really read").toBe(m.readBy(COUNT));
     expect(day.rank_rows).toBeGreaterThanOrEqual(LIMITS.rankMeterRows);
     expect(day.d1_rows, "the rows the limiter really wrote").toBe(m.written());
+    const share = await env.DB.prepare("SELECT rank_writes FROM table_writes WHERE day = ?").bind(Math.floor(now / DAY)).first<{ rank_writes: number }>();
+    expect(share!.rank_writes, "the board's share holds the same").toBe(m.written());
   });
 
   it("charges a cheaper fresh count to the day alone, and nothing to the account or the address", async () => {
@@ -773,7 +775,7 @@ describe("the budget for fresh rank counts", () => {
     const m = meter();
     const stale = await call("GET", "/v1/leaderboard", { key: a.key, now, env: m.env });
     expect(stale.data.me).toEqual({ rank: 500, points: a.points, fresh: false });
-    expect([m.ran(COUNT), m.written()], "no count and no write").toEqual([0, 0]);
+    expect([m.ran(COUNT), m.written(), m.ran("INSERT INTO table_writes")], "no count, no write, no admission").toEqual([0, 0, 0]);
     now = (hourOf(now) + 1) * HOUR + 1_000;
     const next = await call("GET", "/v1/leaderboard", { key: a.key, now });
     expect(next.data.me).toEqual({ rank: 500, points: a.points });
@@ -788,6 +790,8 @@ describe("the budget for fresh rank counts", () => {
     const stale = await call("GET", "/v1/leaderboard", { key: a.key, now, ip: "203.0.113.9", env: m.env });
     expect(stale.data.me).toEqual({ points: a.points, fresh: false });
     expect([m.ran(COUNT), m.written()]).toEqual([0, 0]);
+    expect(m.readBy("INSERT INTO table_writes") + m.readBy("UPDATE weekly SET fresh_count") + m.readBy("INSERT INTO rate_limits"), "the refused admission's reads, the day's row not made yet").toBe(7);
+    expect(LIMITS.rankCountsPerIpHour, "forty accounts at their own hourly budget fit in the address's").toBeGreaterThanOrEqual(40 * LIMITS.rankCountsPerAccountHour);
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 1_000, ip: "203.0.113.10" })).data.me).toEqual({ rank: 500, points: a.points });
   });
 
@@ -802,6 +806,7 @@ describe("the budget for fresh rank counts", () => {
     const m = meter();
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: m.env })).data.me).toEqual({ points: a.points, fresh: false });
     expect([m.ran(COUNT), m.written()], "the day's rank rows").toEqual([0, 0]);
+    expect(m.readBy("INSERT INTO table_writes") + m.readBy("UPDATE weekly SET fresh_count") + m.readBy("INSERT INTO rate_limits"), "the refused admission's reads").toBe(8);
     expect((await call("GET", "/v1/leaderboard", { key: lead.key, now })).data.me.rank, "a top-50 viewer needs no count").toBe(1);
     await env.DB.prepare("UPDATE table_writes SET rank_rows = 0, d1_rows = ? WHERE day = ?").bind(TABLE_LIMITS.d1RowsAllTablesDay - 1, day).run();
     const n = meter();
@@ -866,6 +871,25 @@ describe("the budget for fresh rank counts", () => {
       expect(await own(week, a.id), `${ahead + 1}: the newer rank stays`).toMatchObject({ seen_rank: 7, seen_at: now + 1_000 });
       if (ahead < LIMITS.rankMeterRows) expect((await own(week, a.id))!.fresh_count, "the cheap count's allowance given back").toBe(0);
     }
+  });
+
+  it("keeps the board's writes within its share of the tables' D1 tally, so board views alone never close the tables", async () => {
+    const week = weekOf(MONDAY) + 41;
+    const t = weekStart(week) + HOUR;
+    await seed(week, `w${week}x`, 1, LIMITS.boardSize, 30);
+    const vars = { TABLE_D1_ROWS_DAY: "60" };
+    const share = Math.floor(60 * LIMITS.rankWritesShare);
+    const now = t + HOUR;
+    const fresh: boolean[] = [];
+    for (let i = 0; i < 12; i++) {
+      const a = await newAccount(t);
+      await play(a.key, "tank_siege", 900, { start: t + i * 1_000, seconds: 60 });
+      fresh.push((await board({ key: a.key, now: now + i * 1_000, ip: "203.0.113.41", env: vars })).data.me.fresh !== false);
+    }
+    const probe = await call("POST", "/v1/tables/quick", { key: (await newAccount(t)).key, body: { room: "none" }, now, env: vars });
+    expect([probe.status, probe.data.error], "the tables' daily cap still lets a join through").toEqual([400, "bad_room"]);
+    expect((await tally(now)).d1_rows).toBeLessThanOrEqual(share);
+    expect(fresh.filter(Boolean), "fresh counts until the board's share is spent").toHaveLength(Math.floor(share / LIMITS.rankBudgetWrites));
   });
 
   it("never answers last week's rank this week", async () => {

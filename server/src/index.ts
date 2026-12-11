@@ -86,8 +86,8 @@ export const LIMITS = {
   rankCountMs: 300_000,
   /** Metered fresh rank counts an account may make an hour; past it, its last rank this week, not fresh. */
   rankCountsPerAccountHour: 30,
-  /** Metered fresh rank counts an address may make an hour. */
-  rankCountsPerIpHour: 360,
+  /** Metered fresh rank counts an address may make an hour: forty accounts behind it at their own hourly budget. */
+  rankCountsPerIpHour: 1_200,
   /** D1 rows fresh rank counts may read in a UTC day, at all isolates. */
   rankRowsDay: 1_500_000,
   /** A fresh rank count that reads at least this many rows is metered against the account and the address. */
@@ -96,6 +96,8 @@ export const LIMITS = {
   rankReserveRows: 2 * (BOARD_RANK_CAP + 50),
   /** D1 rows the budget writes at most for one fresh count (reserving the day, the account and the address; settling the day, the player's row and the address), counted with the tables' D1 rows. */
   rankBudgetWrites: 6,
+  /** The share of the tables' D1 tally the budget's own writes may take in a UTC day (10,000 of 25,000; 600 of the PoC's 1,500); past it, fresh counts answer not fresh and the tables keep the rest. */
+  rankWritesShare: 0.4,
   /** How long a board view waits on a fill or count another view started before it starts its own, in ms. */
   boardWaitMs: 10_000,
   /** Largest request body, in bytes. */
@@ -713,17 +715,18 @@ async function admitRankCount(env: Env, req: Request, now: number, budget: { per
   const day = utcDayOf(now);
   const hour = Math.floor(now / HOUR_MS);
   const address = `rankcount:${await ipHashOf(env, req)}`;
+  const tables = tableBudgets(env).d1Rows;
   const [reserved, accountRow, addressRow] = await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO table_writes (day, rank_rows, d1_rows)
-       SELECT ?1, ?2, ?3
-       WHERE ?2 <= ?4 AND ?3 <= ?5
+      `INSERT INTO table_writes (day, rank_rows, d1_rows, rank_writes)
+       SELECT ?1, ?2, ?3, ?3
+       WHERE ?2 <= ?4 AND ?3 <= ?5 AND ?3 <= ?12
          AND COALESCE((SELECT count FROM rate_limits WHERE key = ?6 AND window_start >= ?7), 0) < ?8
          AND COALESCE((SELECT CASE WHEN fresh_hour >= ?7 THEN fresh_count ELSE 0 END FROM weekly WHERE week = ?9 AND account_id = ?10), ?11) < ?11
-       ON CONFLICT(day) DO UPDATE SET rank_rows = rank_rows + ?2, d1_rows = d1_rows + ?3
-         WHERE rank_rows + ?2 <= ?4 AND d1_rows + ?3 <= ?5
+       ON CONFLICT(day) DO UPDATE SET rank_rows = rank_rows + ?2, d1_rows = d1_rows + ?3, rank_writes = rank_writes + ?3
+         WHERE rank_rows + ?2 <= ?4 AND d1_rows + ?3 <= ?5 AND rank_writes + ?3 <= ?12
        RETURNING day`,
-    ).bind(day, LIMITS.rankReserveRows, LIMITS.rankBudgetWrites, LIMITS.rankRowsDay, tableBudgets(env).d1Rows, address, hour, LIMITS.rankCountsPerIpHour, week, account, budget.perAccount),
+    ).bind(day, LIMITS.rankReserveRows, LIMITS.rankBudgetWrites, LIMITS.rankRowsDay, tables, address, hour, LIMITS.rankCountsPerIpHour, week, account, budget.perAccount, Math.floor(tables * LIMITS.rankWritesShare)),
     env.DB.prepare(
       `UPDATE weekly SET fresh_count = CASE WHEN fresh_hour >= ?3 THEN fresh_count + 1 ELSE 1 END, fresh_hour = MAX(fresh_hour, ?3)
        WHERE week = ?1 AND account_id = ?2 AND changes() = 1
@@ -744,7 +747,7 @@ async function admitRankCount(env: Env, req: Request, now: number, budget: { per
 async function settleRankCount(env: Env, admission: RankAdmission, read: number, rank: number | null, now: number): Promise<void> {
   const metered = rank !== null && read >= admission.meterFrom;
   const statements = [
-    env.DB.prepare("UPDATE table_writes SET rank_rows = rank_rows + ?2, d1_rows = d1_rows - ?3 WHERE day = ?1").bind(admission.day, read - LIMITS.rankReserveRows, metered ? 1 : 0),
+    env.DB.prepare("UPDATE table_writes SET rank_rows = rank_rows + ?2, d1_rows = d1_rows - ?3, rank_writes = rank_writes - ?3 WHERE day = ?1").bind(admission.day, read - LIMITS.rankReserveRows, metered ? 1 : 0),
   ];
   if (metered) {
     statements.push(

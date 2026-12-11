@@ -202,7 +202,6 @@ while IFS=$'\t' read -r kind regex; do
   report "looks like a $kind (secrets belong in environment variables or Jenkins credentials):" ${hits[@]+"${hits[@]}"}
 done <<<"$PATTERNS"
 
-# --- 3. Development-only variables ------------------------------------------
 DEV_ONLY='(^|[^A-Za-z0-9_])(ALLOW_LOCALHOST|RANK_BUDGET_TEST)([^A-Za-z0-9_]|$)'
 dev=()
 for f in "${FILES[@]}"; do

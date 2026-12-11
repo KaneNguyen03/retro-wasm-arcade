@@ -291,7 +291,7 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
   `tables/table.ts` (hand counters with `DB.batch`). The leaderboard route,
   a read for everyone else, writes for a signed-in view that needs a fresh
   rank count: the day's `table_writes` row (the rank budget's rows and its
-  writes in the tables' D1 tally), the player's `weekly` row and a
+  writes in the tables' D1 tally, within the board's share of it), the player's `weekly` row and a
   `rate_limits` counter (`docs/backend.md`, "The budget for fresh rank
   counts"). Durable Object storage
   in `table.ts` and `lobby.ts`; alarms in `table.ts`. Fetches: to Google in

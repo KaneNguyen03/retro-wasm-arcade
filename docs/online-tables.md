@@ -265,9 +265,10 @@ move a lot cost more (each move of a person is a save), so:
       and per address counted, the count at all tables, the hold) and each
       bill its own (the bill, the holds it releases, the extra hands it
       charges). The leaderboard's budget for fresh rank counts adds its own
-      D1 writes to the same tally and stops at the same 25,000
-      (`docs/backend.md`, "The budget for fresh rank counts"), so on a
-      day when the board spends it, deals stop earlier. That is about 7 rows a hand for one player and 17 for six
+      D1 writes to the same tally, at most 10,000 of it (two fifths:
+      `LIMITS.rankWritesShare`; 600 of the PoC's 1,500), so the tables
+      always keep at least 15,000 (`docs/backend.md`, "The budget for
+      fresh rank counts"). That is about 7 rows a hand for one player and 17 for six
       people at six addresses. Deals and joins stop at 25,000, on one
       test: what is counted before the deal, plus room for a deal of one
       player. The hands still in play and the bills still come after it:

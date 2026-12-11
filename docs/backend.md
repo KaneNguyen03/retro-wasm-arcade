@@ -119,13 +119,16 @@ exact count:
 | one Ranking screen left open (1 view a minute) | about 300 a view (about 440,000 a day, 9%) | | none |
 | 1 account | about 660 | about 126 h | none |
 | 9 accounts, a 1-point run every 40 s each | about 7,260 | about 11.5 h | 70% |
-| 120 accounts | about 6,520 | about 12.8 h | 75% |
+| 120 accounts | about 19,670 in the first hour | never: past about 75 minutes the day's 1,500,000 count rows are spent, and views read only their own few rows | 17% in the first hour |
 
 Before the budget for fresh rank counts, the last two read about 115,000
-and 23,000 rows a minute (43 minutes and 3.6 hours).
+and 23,000 rows a minute (43 minutes and 3.6 hours). The 9 accounts stop at
+their own 30 counts an hour each; the 120 stop at the address's 1,200 (forty
+accounts at their own 30), then at the day's rows.
 
-- **One address** makes at most 360 metered counts an hour, about 360,000
-  count rows. The rest is the views themselves (3 rows each) and, with runs,
+- **One address** makes at most 1,200 metered counts an hour (forty
+  accounts at their own 30), about 1,200,000 count rows, so the day's
+  1,500,000 below binds first. The rest is the views themselves (3 rows each) and, with runs,
   the top 50 refilled after each run (100 rows), which the write limit
   bounds: 1,200 write requests an hour per address, so about 600 runs.
 - **Any number of addresses and accounts:** fresh counts read at most
@@ -133,9 +136,9 @@ and 23,000 rows a minute (43 minutes and 3.6 hours).
   needs a count answers not fresh until 00:00 UTC, and D1 keeps 3,500,000
   reads for everything else.
 - **Writes:** the budget's own writes count in the tables' D1 tally (25,000
-  a UTC day with the tables), so they never push D1 past 100,000 rows
-  written; on a day the board spends that tally, tables stop dealing
-  earlier.
+  a UTC day with the tables) and stop at the board's share of it (10,000),
+  so board views alone never stop the tables, and the board and the tables
+  together stay within the tables' share of D1's 100,000 rows written.
 - **What remains:** every request costs a few rows (a board view 3, the key's
   lookup and the player's own row). At the read limit, 120 a minute per
   address in each isolate, that is about 520,000 rows a day per address:
@@ -468,9 +471,11 @@ admitted first, in one D1 batch:
    the 1,000th row) under `LIMITS.rankRowsDay` (1,500,000 rows a UTC day, at
    all isolates), and `LIMITS.rankBudgetWrites` (6) rows in the tables' D1
    tally (`d1_rows`, under `d1RowsAllTablesDay`: 25,000; `TABLE_D1_ROWS_DAY`
-   in the PoC), and only when the account has made fewer than
+   in the PoC) and in the board's own share of it (`rank_writes`, under
+   `LIMITS.rankWritesShare` of the tally: 10,000; 600 in the PoC), and
+   only when the account has made fewer than
    `LIMITS.rankCountsPerAccountHour` (30) fresh counts this hour and the
-   address fewer than `LIMITS.rankCountsPerIpHour` (360);
+   address fewer than `LIMITS.rankCountsPerIpHour` (1,200);
 2. the account's count, on its own `weekly` row;
 3. the address's count, in `rate_limits` (`rankcount:` and the salted hash).
 
@@ -494,17 +499,49 @@ rows: the error only ever gives less service.
 Past any budget the answer is not fresh: `"me": {"rank", "points", "fresh":
 false}` with the last rank told this week, or without `rank` when none was.
 The client shows that rank with "Rank from earlier", or "-" with "Rank shown
-again soon", and the player's points either way. Answers that need no count
-are always fresh. The tables' 80,000 and 90,000 guards count Durable Object
-storage writes, a separate quota; the budget writes D1 only, so it counts
-in the tables' D1 tally.
+again later", and the player's points either way. Fresh ranks come back at
+the next hour past the account's or the address's budget, and at 00:00 UTC
+(07:00 in Vietnam) past the day's rows, the board's share or the tables'
+tally. Answers that need no count are always fresh. The tables' 80,000 and
+90,000 guards count Durable Object storage writes, a separate quota; the
+budget writes D1 only, so it counts in the tables' D1 tally.
 
-**Cost:** a refused view reads 1 more row and writes nothing. An admitted
-count writes 3 rows to reserve and 2 or 3 to settle: 5 for a metered count,
-6 for a cheaper one. All of them count in the tables' D1 tally, so on a day
-when the board spends it, tables stop dealing earlier, and the board and
-the tables together stay inside what the budget above gives tables, never
-past D1's 100,000 rows written a day.
+**Cost:** a view refused by the account's budget reads nothing more: that
+budget is checked on the player's own row, already read. A view refused by
+another budget reads 7 or 8 more rows (the reservation 3, or 4 once the
+day's row exists, and the two chained statements 2 each, measured in
+Miniflare) and writes nothing; it is not kept, so each refresh while that
+budget is spent pays them again.
+An admitted count writes 3 rows to reserve and 2 or 3 to settle: 5 for a
+metered count, 6 for a cheaper one. All of them count in the tables' D1
+tally, and the board's own share stops them at 10,000 of its 25,000 (600 of
+the PoC's 1,500). So board views alone never close the tables: past the
+share, fresh counts answer not fresh and the tables keep at least 15,000
+rows (900 in the PoC). The board and the tables together stay within what
+the tables' share of D1's 100,000 rows written a day gives them.
+
+**The numbers behind the share and the address's budget:**
+- **The board, honestly:** at the docs' scale (4,000 runs and about 1,000
+  players a day), about 600 metered counts (players past rank 200, 1 or 2
+  each) and about 225 cheaper ones (ranks 51 to 200) write about 4,350
+  rows a day. A class of 40 players past rank 200 behind one address, each
+  finishing a run and looking at Ranking every 4 minutes, makes about 600
+  counts and 3,000 rows an hour. The share holds the first day plus about
+  two such class-hours.
+- **The tables, honestly:** about 500 hands a day on the free plan (the
+  Durable Objects' duration is the first limit, "What that means for
+  tables" in `docs/online-tables.md`), at 7 to 17 D1 rows a hand: at most
+  about 8,500 rows, well inside the 15,000 the share leaves them.
+- **The address:** an honest player needs at most about 27 fresh counts an
+  hour (12 from the 5-minute counts with Ranking open, 15 from a run every
+  4 minutes), inside the account's 30. Forty players behind one address at
+  their own 30 make 1,200, so a class of 40 never meets the address's
+  budget before its players meet their own. The day's 1,500,000 rows and
+  the board's share stay the hard ceilings: one address with 40 accounts
+  could spend the day's rows in about an hour and a quarter (counts near
+  rank 1,000, about 1,000 rows each), or the share in about an hour and
+  forty minutes (counts near rank 200, 5 rows written each), after which
+  every rank that needs a fresh count is from earlier until 00:00 UTC.
 
 `RANK_BUDGET_TEST`, for development only (the online check runs `wrangler
 dev` with it set to 1), meters every fresh count, sets the account's hourly
@@ -516,7 +553,7 @@ may name it (`scripts/guardrails.sh`, with `ALLOW_LOCALHOST`).
 
 `server/migrations/0001_init.sql`, `0002_coins.sql` and `0008_rank_budget.sql`
 (the tables' own are in `docs/online-tables.md`; the rank budget also adds
-`rank_rows` to their `table_writes`). Times in ms since 1970 UTC; days and
+`rank_rows` and `rank_writes` to their `table_writes`). Times in ms since 1970 UTC; days and
 weeks numbered on the Vietnam clock.
 
 | Table | Holds |
@@ -602,7 +639,11 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   run that commits or reports an error after it may have been applied and
   kept for one replayed, refused or rolled back, the budget for fresh rank
   counts (metered from 200 rows; the account's, the address's and the day's
-  budgets, each refusing without a write, the day's on its first count too;
+  budgets, each refusing without a write, the day's on its first count too,
+  with the reads a refusal costs (none past the account's, 7 or 8 past
+  another); the board's writes within its share of the tables' D1 tally,
+  so board views alone never close the tables; forty accounts at their own
+  hourly budget within the address's;
   no hourly window moved back by a request from the hour before; the
   tables' D1 tally equal to what the budget wrote; the address's budget
   taken atomically by five accounts at once; a cheap count's rank kept, and
