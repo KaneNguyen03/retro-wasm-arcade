@@ -22,7 +22,8 @@ import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isR
 import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../time";
-import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
+import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY, DAY_MS } from "../gen/proto";
+import { dailyLimitOf, quotaResetAt } from "../quota";
 import { TimedOut, timedDb, within } from "./deadline";
 
 const CHAIN_MOVES = 6;
@@ -365,10 +366,17 @@ export class CardTable extends DurableObject<Env> {
   private queue: Promise<unknown> = Promise.resolve();
   /** How long an awaited D1 or lobby call may go unanswered before its event gives up (milliseconds); tests shorten it. */
   ioTimeoutMs = IO_TIMEOUT_MS;
+  private limitedUntil = 0;
+  private unread = false;
 
-  private exclusive<T>(fn: () => Promise<T>, timedOut: () => T): Promise<T> {
+  private exclusive<T>(fn: () => Promise<T>, timedOut: () => T, limited: () => T = timedOut): Promise<T> {
     const run = this.queue.then(async () => {
       try {
+        if (this.now() < this.limitedUntil) return limited();
+        if (this.unread) {
+          await this.load();
+          if (this.unread) return limited();
+        }
         await this.replayable();
         await this.recover();
         const result = await fn();
@@ -379,13 +387,59 @@ export class CardTable extends DurableObject<Env> {
         }
         return result;
       } catch (e) {
+        if (dailyLimitOf(e)) return this.stopForTheDay(e, limited);
         if (!(e instanceof TimedOut)) throw e;
-        await this.restoreAfterTimeout(e);
+        try {
+          await this.restoreAfterTimeout(e);
+        } catch (again) {
+          if (dailyLimitOf(again)) return this.stopForTheDay(again, limited);
+          throw again;
+        }
         return timedOut();
       }
     });
     this.queue = run.catch(() => {});
     return run;
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const state = (await this.ctx.storage.get<TableState>("state")) ?? null;
+      const saved = state?.alarmAt;
+      const wake = saved !== undefined ? { saved, stored: await this.ctx.storage.getAlarm() } : null;
+      this.state = state;
+      if (state) this.savedKey = this.listing().key;
+      this.wake = wake;
+      this.unread = false;
+    } catch (e) {
+      if (!dailyLimitOf(e)) throw e;
+      console.warn("table read stopped by the daily limit", e instanceof Error ? e.message : String(e));
+      this.limit();
+    }
+  }
+
+  private limit(): void {
+    const now = this.now();
+    const reset = quotaResetAt(now);
+    this.limitedUntil = now - (reset - DAY_MS) < CLOCK.lateReset ? now + CLOCK.limitRecheck : reset;
+    this.unread = true;
+  }
+
+  private stopForTheDay<T>(e: unknown, answer: () => T): T {
+    console.warn("table stopped by the daily limit", e instanceof Error ? e.message : String(e));
+    this.limit();
+    this.dropGame();
+    this.recovered = false;
+    this.lastSaved = "";
+    this.lastAlarm = undefined;
+    for (const w of this.ctx.getWebSockets()) {
+      try {
+        w.close(CLOSE_TABLES_FULL, "daily limit");
+      } catch {
+        /* closed */
+      }
+    }
+    return answer();
   }
 
   private get db(): D1Database {
@@ -425,12 +479,7 @@ export class CardTable extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    ctx.blockConcurrencyWhile(async () => {
-      this.state = (await ctx.storage.get<TableState>("state")) ?? null;
-      if (this.state) this.savedKey = this.listing().key;
-      const saved = this.state?.alarmAt;
-      if (saved !== undefined) this.wake = { saved, stored: await ctx.storage.getAlarm() };
-    });
+    ctx.blockConcurrencyWhile(() => this.load());
   }
 
   now(): number {
@@ -666,7 +715,11 @@ export class CardTable extends DurableObject<Env> {
   // --- HTTP from the Worker -----------------------------------------------
 
   async fetch(req: Request): Promise<Response> {
-    return this.exclusive(() => this.serve(req), () => json({ error: "busy" }, 503));
+    return this.exclusive(
+      () => this.serve(req),
+      () => json({ error: "busy" }, 503),
+      () => json({ error: "daily_limit" }, 503),
+    );
   }
 
   private async serve(req: Request): Promise<Response> {
@@ -847,6 +900,13 @@ export class CardTable extends DurableObject<Env> {
         this.overrun(ws);
       },
       () => this.overrun(ws),
+      () => {
+        try {
+          ws.close(CLOSE_TABLES_FULL, "daily limit");
+        } catch {
+          /* closed */
+        }
+      },
     );
   }
 
@@ -1237,7 +1297,7 @@ export class CardTable extends DurableObject<Env> {
     try {
       await this.tick();
     } catch (e) {
-      if (e instanceof TimedOut || s.phase !== "waiting") throw e;
+      if (e instanceof TimedOut || s.phase !== "waiting" || dailyLimitOf(e)) throw e;
       console.error("start failed", e instanceof Error ? e.message : String(e));
       s.startRequested = false;
       await this.commit();
@@ -1338,6 +1398,11 @@ export class CardTable extends DurableObject<Env> {
       await this.save();
     } else if (h && h.escrow === "settling") {
       await this.endHand();
+      await this.commit();
+    }
+    const s = this.state;
+    if (s?.phase === "playing" && s.hand && this.now() - s.hand.turnSince > CLOCK.staleTurn) {
+      await this.abort("too_long");
       await this.commit();
     }
     // Only once it all went through: a failure is tried again on the next event.
