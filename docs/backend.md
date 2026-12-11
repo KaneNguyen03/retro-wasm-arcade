@@ -98,7 +98,7 @@ Worker isolate, and the player's own rank counts at most
 higher scores first, then the equal scores reached earlier, up to what is
 left of the cap, so players tied behind are never read). Each isolate also
 keeps the week's 1,000th row, so a player behind it is told "1,000+" without
-the count, and keeps each position's count for 5 minutes (see "Weekly
+the count, and keeps each position's count for up to 5 minutes (see "Weekly
 leaderboard"). Rows read per board view, measured in Miniflare: the key's
 lookup 2, the player's own row 1, the count, and the top-50 fill (100: 50
 index rows and 50 accounts) when the 60 s entry has expired:
@@ -106,39 +106,43 @@ index rows and 50 accounts) when the 60 s entry has expired:
 | Board view | Rows read |
 | --- | --- |
 | Anonymous | 0; 100 when the entry has expired |
-| Ranked up to 1,000 | about as many as the rank, up to about 1,005 near rank 1,000, the first time a position is counted; 3 for the same position again within 5 minutes; 100 more when the top 50's 60 s entry has expired |
+| Ranked up to 1,000 | about as many as the rank, up to about 1,005 near rank 1,000, the first time a position is counted; 3 for the same position again while its count is kept (up to 5 minutes); 100 more when the top 50's 60 s entry has expired |
 | Ranked past 1,000 | 3; 103 when the entry has expired; about 2,105 for the first such view in an isolate in a week, and again when the week's 1,000th row has moved past the one kept. Before the 1,000th row was kept: about 1,005, and 1,105 when the entry had expired |
 
-The worst cases against 5 million a day, measured in Miniflare at the read
-limit (120 views a minute per address in each isolate; there is no limit per
-account), with the viewers near rank 1,000 so that every rank is an exact
-count:
+The worst cases against 5 million a day, measured in Miniflare over 60
+simulated minutes at the read limit (120 views a minute from one address in
+one isolate), with the viewers near rank 1,000 so that every rank is an
+exact count:
 
-| Views from one address | Rows a minute | The day's 5 million last |
-| --- | --- | --- |
-| one Ranking screen left open (1 view a minute) | about 300 | (about 440,000 a day, 9%) |
-| 1 account | about 660 | about 126 h |
-| 4 accounts | about 1,260 | about 66 h |
-| 48 accounts | about 9,850 | about 8.5 h |
-| 120 accounts | about 23,000 | about 3.6 h |
-| 1 account, a 1-point run every 40 s | about 2,400 | about 35 h |
-| 4 accounts, a 1-point run every 40 s each | about 24,800 | about 3.4 h |
-| 9 accounts, a 1-point run every 40 s each | about 115,000 | about 43 min |
+| Views from one address | Rows read a minute | The day's 5 million last | Answers not fresh |
+| --- | --- | --- | --- |
+| one Ranking screen left open (1 view a minute) | about 300 a view (about 440,000 a day, 9%) | | none |
+| 1 account | about 660 | about 126 h | none |
+| 9 accounts, a 1-point run every 40 s each | about 7,260 | about 11.5 h | 70% |
+| 120 accounts | about 19,670 in the first hour | never: past about 75 minutes the day's 1,500,000 count rows are spent, and views read only their own few rows | 17% in the first hour |
 
-- **Without runs**, each account is its own position and is counted once
-  every 5 minutes, so it takes about 600 accounts at one address for every
-  view to be a count (about 120,000 rows a minute). With the count kept 60 s,
-  as before, that took about 120 accounts, and one account read about 1,460
-  rows a minute; one Ranking screen left open read about 1.6 million rows a
-  day (32%).
-- **With runs: still open.** Every run that scores re-keys that account's
-  position and, in the same isolate, drops every kept count, so a 1-point
-  run every 40 s per account (the most the ticket limit allows) defeats both
-  the 5 minutes and the 60 s. About 9 accounts reach the per-address ceiling
-  of about 120,000 rows a minute. Only the daily points cap ends it: about
-  1,000 one-point runs per account a day, about 11 hours at one every 40 s.
-  Closing it needs a budget of rank views per account or per address, a
-  separate decision.
+Before the budget for fresh rank counts, the last two read about 115,000
+and 23,000 rows a minute (43 minutes and 3.6 hours). The 9 accounts stop at
+their own 30 counts an hour each; the 120 stop at the address's 1,200 (forty
+accounts at their own 30), then at the day's rows.
+
+- **One address** makes at most 1,200 metered counts an hour (forty
+  accounts at their own 30), about 1,200,000 count rows, so the day's
+  1,500,000 below binds first. The rest is the views themselves (3 rows each) and, with runs,
+  the top 50 refilled after each run (100 rows), which the write limit
+  bounds: 1,200 write requests an hour per address, so about 600 runs.
+- **Any number of addresses and accounts:** fresh counts read at most
+  1,500,000 rows a UTC day (`LIMITS.rankRowsDay`). Past it, every view that
+  needs a count answers not fresh until 00:00 UTC, and D1 keeps 3,500,000
+  reads for everything else.
+- **Writes:** the budget's own writes count in the tables' D1 tally (25,000
+  a UTC day with the tables) and stop at the board's share of it (10,000),
+  so board views alone never stop the tables, and the board and the tables
+  together stay within the tables' share of D1's 100,000 rows written.
+- **What remains:** every request costs a few rows (a board view 3, the key's
+  lookup and the player's own row). At the read limit, 120 a minute per
+  address in each isolate, that is about 520,000 rows a day per address:
+  a matter for the read limiter, not for rank views.
 
 Past these numbers, or with real money involved, the Workers Paid plan
 (5 USD a month) is the step up.
@@ -171,7 +175,7 @@ the tests set (`wrangler dev --var ALLOW_LOCALHOST:true`), never production.
 | `POST /v1/runs/<ticket>/finish` | yes | `{"score", "won", "seconds"}` when it ends → `{"points", "earned", "capped", "newBest", ...the /v1/me fields}`; 422 `{"error": "<reason>"}` refused (below), 409 `ticket_used` / `ticket_expired`, 404 `unknown_ticket` |
 | `GET /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
 | `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
-| `GET /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points"} | null}` |
+| `GET /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
 
 Rate-limited calls answer 429 `rate_limited`. Times are milliseconds since
 1970 (UTC). A cron trigger (`17 20 * * *`, 03:17 in Vietnam) deletes run
@@ -406,19 +410,31 @@ Each Worker isolate keeps the week's top 50 for 60 s (`LIMITS.boardCacheMs`),
 keyed by week, so a new week (Monday 00:00 in Vietnam) is never served from
 last week's rows. The cache holds account ids only to mark the viewer's own
 row; the ids never leave the server, and each answer marks `me` for its own
-viewer. A run that scored (points above 0) or a nickname changed in the same isolate drops the
-cache, including rows a read had already fetched before the change; another
-isolate's change shows within 60 s. A read answers from the rows it checked,
-whatever another request does to the cache meanwhile. The player's own points
-are read on every view. The count of players ahead of a position (its points
-and the time it reached them) is kept for 5 minutes (`LIMITS.rankCountMs`),
-apart from the top 50's 60 s, dropped by the same generation (a run that
-scored or a rename in the isolate) and never across weeks. A player's own
-rank can therefore be up to 5 minutes old for a change made in another
-isolate, and is exact again after any change made in its own; a change in the
-player's own position is counted afresh. At most `LIMITS.rankCountsKept`
-(10,000) positions are kept at once. A run whose batch, or a rename whose
-update, reports an error also drops the cache, since it may have been applied.
+viewer. A run whose batch commits in the same isolate (one that scored
+nothing included) or a nickname change drops the top 50, including rows a
+read had already fetched before the change; another isolate's change shows
+within 60 s. A run whose batch, or a rename whose update, reports an error
+also drops them, since it may have been applied; a finish that is replayed
+(409), refused (422) or rolled back by a CHECK does not. A read answers from
+the rows it checked, whatever another request does to the cache meanwhile.
+The player's own points are read on every view.
+
+The player's own rank, and how old it can be:
+- **In the top 50, with the list's points:** the list's rank, so the card and
+  the highlighted row always agree. It is up to 60 s old for another
+  isolate's change, and exact at once for a change made in this one.
+- **Elsewhere:** a count of the players ahead of the player's position (its
+  points and the time it reached them), kept by week in a map that each
+  isolate replaces 5 minutes after it started it (`LIMITS.rankCountMs`), so
+  a position counted late in the map's life is counted again sooner. Other
+  players' changes, in this isolate or another, show in the rank within 5
+  minutes; the player's own run is a new position and is counted afresh at
+  once. A rename changes no count. At most `LIMITS.rankCountsKept` (10,000)
+  positions are kept at once.
+- **Behind the week's kept 1,000th row:** `BOARD_RANK_CAP + 1`, with no count
+  (below).
+- **Past a budget:** the last rank told this week, marked not fresh (see
+  "The budget for fresh rank counts").
 Views that miss together share one fill of the top 50 and one count per
 position: the entry is kept from the moment its fill starts, and a fill or a
 count that fails is dropped at once, so the next view tries again. The Worker
@@ -438,13 +454,107 @@ row is kept by week alone, past the 60 s entry and past a change in the
 isolate: within a week a row's points only go up (a run adds points above 0)
 and no row is removed, so the week's 1,000th row only moves up, and a kept one
 is never ahead of it. A count that reaches the cap while a kept row is in use
-fetches it again. A fetch that finishes late never replaces a kept row further
-up or one of a newer week, and a fetch that fails changes nothing: the answer,
-`BOARD_RANK_CAP + 1`, is already known.
+fetches it again, as part of the same fresh count (and of its budget). A
+fetch that finishes late never replaces a kept row further up or one of a
+newer week, and a fetch that fails changes nothing: the answer,
+`BOARD_RANK_CAP + 1`, is already known, and the player's next fresh count
+fetches again.
+
+### The budget for fresh rank counts
+
+A view that needs a fresh count (not in the top 50 with the list's points,
+not behind the kept 1,000th row, and no count kept for the position) is
+admitted first, in one D1 batch:
+
+1. an upsert of the UTC day's `table_writes` row that reserves
+   `LIMITS.rankReserveRows` (2,100, the count's worst case and the fetch of
+   the 1,000th row) under `LIMITS.rankRowsDay` (1,500,000 rows a UTC day, at
+   all isolates), and `LIMITS.rankBudgetWrites` (6) rows in the tables' D1
+   tally (`d1_rows`, under `d1RowsAllTablesDay`: 25,000; `TABLE_D1_ROWS_DAY`
+   in the PoC) and in the board's own share of it (`rank_writes`, under
+   `LIMITS.rankWritesShare` of the tally: 10,000; 600 in the PoC), and
+   only when the account has made fewer than
+   `LIMITS.rankCountsPerAccountHour` (30) fresh counts this hour and the
+   address fewer than `LIMITS.rankCountsPerIpHour` (1,200);
+2. the account's count, on its own `weekly` row;
+3. the address's count, in `rate_limits` (`rankcount:` and the salted hash).
+
+Each of 2 and 3 runs only when the statement before it changed a row
+(`changes() = 1`), so the three budgets are taken together or not at all,
+and a refused view writes nothing. The day's ceilings hold on its first
+count too, before its row exists. No hourly window moves back: a request
+still on the hour before counts against the newer window. Views that miss
+together share one admission and one count.
+
+Settlement gives back the rows the count did not read (its own
+`rows_read`, plus the fetch's) and corrects the writes. A count that read
+fewer than `LIMITS.rankMeterRows` (200) rows, or that failed, also gives the
+account's and the address's count back, so only an expensive count uses the
+hourly allowances. Every successful count records the rank the player was
+told (`seen_rank`, `seen_at` on the `weekly` row), in the settlement's own
+statements, unless a count that started later has already recorded its own. An admission that fails is logged and answers not fresh,
+like a refusal. A settlement that fails is logged and keeps the reservation
+charged, until the next hour for the counts and the next UTC day for the
+rows: the error only ever gives less service.
+
+Past any budget the answer is not fresh: `"me": {"rank", "points", "fresh":
+false}` with the last rank told this week, or without `rank` when none was.
+The client shows that rank with "Rank from earlier", or "-" with "Rank shown
+again later", and the player's points either way. Fresh ranks come back at
+the next hour past the account's or the address's budget, and at 00:00 UTC
+(07:00 in Vietnam) past the day's rows, the board's share or the tables'
+tally. Answers that need no count are always fresh. The tables' 80,000 and
+90,000 guards count Durable Object storage writes, a separate quota; the
+budget writes D1 only, so it counts in the tables' D1 tally.
+
+**Cost:** a view refused by the account's budget reads nothing more: that
+budget is checked on the player's own row, already read. A view refused by
+another budget reads 7 or 8 more rows (the reservation 3, or 4 once the
+day's row exists, and the two chained statements 2 each, measured in
+Miniflare) and writes nothing; it is not kept, so each refresh while that
+budget is spent pays them again.
+An admitted count writes 3 rows to reserve and 2 or 3 to settle: 5 for a
+metered count, 6 for a cheaper one. All of them count in the tables' D1
+tally, and the board's own share stops them at 10,000 of its 25,000 (600 of
+the PoC's 1,500). So board views alone never close the tables: past the
+share, fresh counts answer not fresh and the tables keep at least 15,000
+rows (900 in the PoC). The board and the tables together stay within what
+the tables' share of D1's 100,000 rows written a day gives them.
+
+**The numbers behind the share and the address's budget:**
+- **The board, honestly:** at the docs' scale (4,000 runs and about 1,000
+  players a day), about 600 metered counts (players past rank 200, 1 or 2
+  each) and about 225 cheaper ones (ranks 51 to 200) write about 4,350
+  rows a day. A class of 40 players past rank 200 behind one address, each
+  finishing a run and looking at Ranking every 4 minutes, makes about 600
+  counts and 3,000 rows an hour. The share holds the first day plus about
+  two such class-hours.
+- **The tables, honestly:** about 500 hands a day on the free plan (the
+  Durable Objects' duration is the first limit, "What that means for
+  tables" in `docs/online-tables.md`), at 7 to 17 D1 rows a hand: at most
+  about 8,500 rows, well inside the 15,000 the share leaves them.
+- **The address:** an honest player needs at most about 27 fresh counts an
+  hour (12 from the 5-minute counts with Ranking open, 15 from a run every
+  4 minutes), inside the account's 30. Forty players behind one address at
+  their own 30 make 1,200, so a class of 40 never meets the address's
+  budget before its players meet their own. The day's 1,500,000 rows and
+  the board's share stay the hard ceilings: one address with 40 accounts
+  could spend the day's rows in about an hour and a quarter (counts near
+  rank 1,000, about 1,000 rows each), or the share in about an hour and
+  forty minutes (counts near rank 200, 5 rows written each), after which
+  every rank that needs a fresh count is from earlier until 00:00 UTC.
+
+`RANK_BUDGET_TEST`, for development only (the online check runs `wrangler
+dev` with it set to 1), meters every fresh count, sets the account's hourly
+budget, and ranks top-50 viewers by count too, so the browser check's small
+board can show a rank from earlier. No Wrangler config and no deploy script
+may name it (`scripts/guardrails.sh`, with `ALLOW_LOCALHOST`).
 
 ## Data model
 
-`server/migrations/0001_init.sql` and `0002_coins.sql`. Times in ms since 1970 UTC; days and
+`server/migrations/0001_init.sql`, `0002_coins.sql` and `0008_rank_budget.sql`
+(the tables' own are in `docs/online-tables.md`; the rank budget also adds
+`rank_rows` and `rank_writes` to their `table_writes`). Times in ms since 1970 UTC; days and
 weeks numbered on the Vietnam clock.
 
 | Table | Holds |
@@ -453,7 +563,7 @@ weeks numbered on the Vietnam clock.
 | `device_keys` | `hash` of each device key, `account_id`, `created_at`; the newest 5 per account are kept |
 | `tickets` | one per started run: `id`, `account_id`, `game`, `created_at`, `finished_at`, `score`, `points`, `verdict` (`ok`, `capped`, `abandoned` or the refusal reason); deleted after 3 days |
 | `bests` | best score per account and game, for the new-best bonus |
-| `weekly` | `(week, account_id)` → `points`, `reached_at`; indexed by `(week, points DESC, reached_at)` for the board |
+| `weekly` | `(week, account_id)` → `points`, `reached_at`; indexed by `(week, points DESC, reached_at)` for the board; and for the rank budget (`0008_rank_budget.sql`): `seen_rank` + `seen_at` (the last rank told this week), `fresh_hour` + `fresh_count` (fresh counts this hour) |
 | `coin_ledger` | every coin change: `account_id`, `at`, `reason`, `amount`, `balance_after`, `ref`; append-only (triggers refuse UPDATE and DELETE) |
 | `coin_hands` | one row per table hand with stakes held: `ref`, `tier`, `created_at`, `settles` (CHECK at most 1), `outcome` |
 | `coin_holds` | the stakes of a hand in play: `(ref, account_id)` → `stake` |
@@ -521,12 +631,29 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   fetched again once it has moved, never replaced by a late weaker fetch, an
   answer when the fetch fails, 3 rows a capped view once known), the count
   ahead of a position kept 5 minutes (3 rows for the same position
-  again, the time reached part of the key, exact again after a run in the
-  isolate, kept past the top 50's 60 s, counted afresh after 5 minutes), one
-  fill and one count for views that miss together and none kept that failed,
-  shared work that never settles or outlives its request, a run or rename
-  that reports an error after it may have been applied, the read limit, the
-  daily clean-up and its cron.
+  again, the time reached part of the key, kept past the top 50's 60 s and
+  past other players' runs, the player's own run counted afresh, counted
+  again after 5 minutes), a top-50 viewer ranked from the list (the card
+  equal to the highlighted row after another isolate's run), one fill and
+  one count for views that miss together and none kept that failed, shared
+  work that never settles or outlives its request, the top 50 dropped by a
+  run that commits or reports an error after it may have been applied and
+  kept for one replayed, refused or rolled back, the budget for fresh rank
+  counts (metered from 200 rows; the account's, the address's and the day's
+  budgets, each refusing without a write, the day's on its first count too,
+  with the reads a refusal costs (none past the account's, 7 or 8 past
+  another); the board's writes within its share of the tables' D1 tally,
+  so board views alone never close the tables; forty accounts at their own
+  hourly budget within the address's;
+  no hourly window moved back by a request from the hour before; the
+  tables' D1 tally equal to what the budget wrote; the address's budget
+  taken atomically by five accounts at once; a cheap count's rank kept, and
+  a newer count's rank kept when an older count settles last; the
+  last rank this week, or none, marked not fresh; views that
+  miss together admitted once; a failed count's rows given back; a failed
+  admission answering not fresh, writing nothing, and logged; the
+  fetch of the 1,000th row charged; `RANK_BUDGET_TEST`), the read limit,
+  the daily clean-up and its cron.
 - `server/test/coins.test.ts`: the daily bonus and top-up (once a day, even
   for two claims at once), coins from runs within their cap and apart from
   points, no send/buy/sell routes, the ledger append-only and the balance

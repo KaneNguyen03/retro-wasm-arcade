@@ -14,6 +14,10 @@
 #   2. No secrets: no line that looks like a key, token or password, and no
 #      file that holds secrets by convention (.env, .dev.vars, a private key
 #      or keystore). scripts/security.sh adds gitleaks when it is installed.
+#   3. Development-only variables: no Wrangler config (server/wrangler.*) and
+#      no deploy script (scripts/deploy*.sh) names a variable meant for
+#      `wrangler dev` and the tests only (ALLOW_LOCALHOST, RANK_BUDGET_TEST),
+#      so no deploy can turn one on.
 #
 # Scans every file git would commit: tracked files, plus new files that are
 # not ignored. Paths are read NUL-separated and unquoted, so names with
@@ -202,5 +206,16 @@ while IFS=$'\t' read -r kind regex; do
   report "looks like a $kind (secrets belong in environment variables or Jenkins credentials):" ${hits[@]+"${hits[@]}"}
 done <<<"$PATTERNS"
 
-[[ $bad -eq 0 ]] && echo "guardrails: no images, fonts and sounds only in assets/ with a licence, no secret-looking strings"
+DEV_ONLY='(^|[^A-Za-z0-9_])(ALLOW_LOCALHOST|RANK_BUDGET_TEST)([^A-Za-z0-9_]|$)'
+dev=()
+for f in "${FILES[@]}"; do
+  [[ -f "$f" ]] || continue
+  [[ "$f" =~ ^server/wrangler\.(toml|json|jsonc)$ || "$f" =~ ^scripts/deploy[^/]*\.sh$ ]] || continue
+  while IFS= read -r line; do
+    dev+=("$f:$line")
+  done < <(grep -nEI -e "$DEV_ONLY" -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
+done
+report "development-only variables in a deploy config or script (they belong to wrangler dev and the tests only):" ${dev[@]+"${dev[@]}"}
+
+[[ $bad -eq 0 ]] && echo "guardrails: no images, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy"
 exit $bad
