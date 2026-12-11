@@ -60,6 +60,38 @@ playing all evening plays a few hundred. The D1 side adds 0 rows per
 practice hand and about 15 per staked hand. The routing Worker does no rule
 work (its 10 ms CPU limit): it authenticates, rate-limits and forwards.
 
+### When a daily quota is spent
+
+The caps above keep the tables inside the free plan, but a quota can still
+run out (the PoC on the same account, an estimate missed). A table that
+meets a spent daily quota (`dailyLimitOf`, `docs/backend.md`, "The daily
+limit"), in its storage or in D1 at a deal, a bill or the escrow, stops
+for the day instead of failing the event:
+
+- **Nothing is written.** It closes every socket with 4006, and from then
+  on answers from memory: an admit or a socket `503 daily_limit` (the
+  Worker closes the socket with 4006), a message by closing its socket,
+  an alarm by doing nothing. Its storage stays its last good save, and a
+  move it could not save is gone.
+- **Its first read too.** The constructor's read of the state goes
+  through the same path: a spent quota stops the table instead of letting
+  `blockConcurrencyWhile` reset the object, which no code could have
+  answered. Any other error still resets it.
+- **Until 00:00 UTC.** In the first two hours of a UTC day (a reset that
+  came late) it checks again after 10 minutes instead
+  (`CLOCK.lateReset`, `CLOCK.limitRecheck`). Then it reads its state again
+  and goes on as after an eviction: holds being taken are refunded, a
+  settlement cut short is sent again.
+- **A stale hand is voided.** A hand whose turn began more than 30 minutes
+  ago (`CLOCK.staleTurn`) is aborted when the table wakes, as `too_long`:
+  every stake refunded, nothing settled. A void that runs again after its
+  own save failed refunds nothing more: the escrow refuses a second finish
+  of the same hand.
+
+When no Durable Object code can run at all (their requests or duration
+spent), the Worker answers instead: `503 daily_limit` to every table route,
+and a socket closed with 4006.
+
 ## How it fits together
 
 ```
@@ -761,7 +793,8 @@ The table closes a socket for good with: 4001 another tab took the seat,
 4002 the table closed, 4003 the device key was revoked, 4004 the host removed
 the player, 4005 the player's or the address's daily number of hands was
 reached, 4006 the writes or the D1 rows at all tables were, or the hard
-stop (the tables are full until 07:00 in Vietnam). The page does not retry these. 4008/4009 (too many or
+stop, or a daily quota of the free plan was spent ("When a daily quota is
+spent"): the tables are full until 07:00 in Vietnam. The page does not retry these. 4008/4009 (too many or
 too large messages) close only the connection and the seat is kept: the
 page comes back once, after 10 s; a second such close within two minutes
 is final (the game says "Too many taps: wait a moment" for 4008, not that
@@ -1313,6 +1346,16 @@ between people who talk; the caps above bound what collusion can move.
   `already` when a retry's payouts trap; settle once; the pair cap stops a puppet feeding a main
   account at 200 a day and flags it; the daily win cap holds against six
   puppets; who may stake.
+- `server/test/table-daily-limit.test.ts`: a table whose storage writes
+  are spent mid-hand closes both sockets with 4006, keeps its stored state
+  byte for byte, and answers an admit, a new socket and an alarm from memory
+  until 00:00 UTC; in the first hours of a UTC day it checks again after 10
+  minutes and plays the same hand on from its last save; D1 spent at the
+  deal stops it the same way; a quota met while reading the state back
+  after a timed-out event stops it; its first read stops it rather than
+  resetting it, while any other error still throws; and a staked hand it
+  was stopped in is voided when it wakes, every stake refunded once, even
+  when the void's own save fails and it runs again.
 - `server/test/tables.test.ts` (Miniflare, the Durable Objects for real):
   quick join puts four at one table and a fifth at another; bots fill after
   the wait; illegal moves (not in hand, not a combination, stale, bad input,
