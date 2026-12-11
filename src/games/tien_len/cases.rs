@@ -67,6 +67,16 @@ fn reveal_offline(size: Vec2, inset: crate::ui::Insets) -> TienLen {
 }
 
 #[test]
+fn the_reveal_is_laid_out_without_a_panic_on_odd_windows() {
+    for (w, h) in [(568.0, 320.0), (480.0, 320.0), (667.0, 375.0), (740.0, 300.0), (300.0, 500.0), (1024.0, 600.0), (2560.0, 1440.0)] {
+        let g = reveal_offline(vec2(w, h), crate::ui::Insets::default());
+        let s = g.sheet_rect();
+        assert!(s.x >= 0.0 && s.right() <= w && s.h > 0.0, "{w}x{h}: {s:?}");
+        assert!(!g.end_rects().is_empty(), "{w}x{h}");
+    }
+}
+
+#[test]
 fn tl_f_03_the_end_cards_and_medals_at_the_seats_are_clear_of_the_sheet() {
     for (size, inset) in crate::table::tests::windows() {
         let g = reveal_offline(size, inset);

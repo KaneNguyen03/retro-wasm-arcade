@@ -102,6 +102,7 @@ const LAND: Vec2 = Vec2::new(1000.0, 520.0);
 const PORT: Vec2 = Vec2::new(420.0, 860.0);
 /// How far a picked card rises, as a share of its width.
 const LIFT: f32 = 0.26;
+const OWN_MEDAL: f32 = 26.0;
 
 // --- Palette ---------------------------------------------------------------
 
@@ -1253,9 +1254,9 @@ impl TienLen {
     fn end_spot(&self, seat: u8) -> (f32, f32, Vec2, usize) {
         if let Some(l) = self.fluid() {
             let Some(pod) = seat.checked_sub(1).and_then(|i| l.seats.get(i as usize)) else {
-                let (w, all) = (0.5 * l.cw, cards::tien_len::HAND);
-                let step = (0.42 * l.cw).min((l.hand.w - w) / (all - 1) as f32);
-                return (w, step, vec2(l.hand.center().x, l.hand.bottom() - w * CARD_RATIO / 2.0), all);
+                let (w, all, medal) = (0.5 * l.cw, cards::tien_len::HAND, 2.0 * OWN_MEDAL + 6.0);
+                let step = (0.42 * l.cw).min((l.hand.w - w - medal) / (all - 1) as f32);
+                return (w, step, vec2(l.hand.center().x + medal / 2.0, l.hand.bottom() - w * CARD_RATIO / 2.0), all);
             };
             let (w, step) = (pod.r * 26.0 / 24.0, pod.r * 10.0 / 24.0);
             let side = (pod.badge.x - pod.at.x).signum();
@@ -1287,11 +1288,9 @@ impl TienLen {
         }
         let (w, step, center, per) = self.end_spot(seat);
         let side = if seat == 2 || seat == 3 { 1.0 } else { -1.0 };
-        let r = if seat == 0 { 26.0 } else { 18.0 };
+        let r = if seat == 0 { OWN_MEDAL } else { 18.0 };
         let dx = (n.min(per) as f32 - 1.0) * step / 2.0 + w / 2.0 + r + 6.0;
-        let at = center + vec2(side * dx, 0.0);
-        let left = self.fluid().map_or(f32::MIN, |l| l.felt.x + r + 4.0);
-        (vec2(at.x.max(left), at.y), r)
+        (center + vec2(side * dx, 0.0), r)
     }
 
     fn end_cards(&self, seat: u8) -> Option<(CardSet, bool)> {
@@ -1787,7 +1786,7 @@ impl TienLen {
             };
             let top = if bottom - clear(true) >= 164.0 { clear(true) } else { clear(false) };
             let h = most.min(bottom - top);
-            return Rect::new(x, clampf(l.pile.center().y - h / 2.0, top, bottom - h), w, h);
+            return Rect::new(x, (l.pile.center().y - h / 2.0).min(bottom - h).max(top), w, h);
         }
         if self.portrait {
             Rect::new(12.0, 372.0, 396.0, 182.0)
@@ -2862,6 +2861,24 @@ mod tests {
             let w = geo.card_w;
             for (i, s) in g.slots(n).iter().enumerate() {
                 assert_eq!(g.card_at(*s - vec2(w * 0.3, w * 0.5)), Some(i), "{size}: card {i} where the browser check taps it");
+            }
+        }
+    }
+
+    #[test]
+    fn the_players_medal_sits_beside_their_cards_on_the_felt_at_every_size() {
+        for (size, inset) in crate::table::tests::windows() {
+            let g = game_in(1, size, inset);
+            let felt = g.lay.as_ref().expect("laid out").felt;
+            let (w, ..) = g.end_spot(0);
+            for n in 1..=13 {
+                let (c, r) = g.end_medal(0, n);
+                let medal = Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r);
+                assert!(felt.contains(medal.point()) && felt.contains(medal.point() + medal.size()), "{size} {n}: {medal:?} off {felt:?}");
+                for i in 0..n {
+                    let card = card_rect(g.end_card_at(0, i, n), w);
+                    assert!(!medal.overlaps(&card) && felt.contains(card.point()) && felt.contains(card.point() + card.size()), "{size} {n}: card {i} {card:?} by {medal:?}");
+                }
             }
         }
     }

@@ -86,8 +86,8 @@ impl Pod {
         let r = 24.0 * s;
         let side = if at.x > felt.center().x + 1.0 { -1.0 } else { 1.0 };
         let (w, h) = if tag { (88.0, 34.0) } else { (60.0, 24.0) };
-        let x = clampf(at.x - w / 2.0, felt.x + 4.0, felt.right() - 4.0 - w);
-        let chip_x = clampf(at.x, felt.x + 4.0 + CHIP.x / 2.0, felt.right() - 4.0 - CHIP.x / 2.0);
+        let x = (at.x - w / 2.0).min(felt.right() - 4.0 - w).max(felt.x + 4.0);
+        let chip_x = at.x.min(felt.right() - 4.0 - CHIP.x / 2.0).max(felt.x + 4.0 + CHIP.x / 2.0);
         Pod {
             at,
             r,
@@ -592,6 +592,18 @@ pub(crate) mod tests {
             assert!((l.seats[0].at.x - l.felt.center().x).abs() < 0.01, "{size}: N");
             let s = clampf(l.felt.h / 716.0, 0.72, 1.0);
             assert!((l.seats[0].r - 24.0 * s).abs() < 0.01, "{size}: seat scale {s}");
+        }
+    }
+
+    #[test]
+    fn any_window_is_laid_out_without_a_panic() {
+        for w in (200..=1800).step_by(37) {
+            for h in (200..=1400).step_by(41) {
+                for players in 2..=4 {
+                    let l = layout(Kind::TienLen { players }, vec2(w as f32, h as f32), Insets::default());
+                    assert!(l.cards(13).iter().all(|c| c.0.is_finite()) && l.seats.len() == players - 1, "{w}x{h}");
+                }
+            }
         }
     }
 
