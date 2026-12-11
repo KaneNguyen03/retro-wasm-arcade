@@ -103,6 +103,7 @@ const PORT: Vec2 = Vec2::new(420.0, 860.0);
 /// How far a picked card rises, as a share of its width.
 const LIFT: f32 = 0.26;
 const OWN_MEDAL: f32 = 26.0;
+const SHEET_LEAST: Vec2 = Vec2::new(280.0, 164.0);
 
 // --- Palette ---------------------------------------------------------------
 
@@ -1299,7 +1300,7 @@ impl TienLen {
         }
         let left = self.table.hands[seat as usize];
         if !left.is_empty() {
-            return (seat != 0).then_some((left, self.table.place(seat) == Some(1)));
+            return (seat != 0 || self.fluid().is_some()).then_some((left, self.table.place(seat) == Some(1)));
         }
         let out = self.out_with[seat as usize];
         (!out.is_empty() && self.table.place(seat).is_some()).then_some((out, true))
@@ -1784,9 +1785,10 @@ impl TienLen {
                 };
                 l.seats.iter().enumerate().filter(|(_, p)| p.plate.x < x + w && p.plate.right() > x).map(under).fold(l.felt.y, f32::max) + 8.0
             };
-            let top = if bottom - clear(true) >= 164.0 { clear(true) } else { clear(false) };
+            let top = if bottom - clear(true) >= SHEET_LEAST.y { clear(true) } else { clear(false) };
+            let (w, top) = if w >= SHEET_LEAST.x && bottom - top >= SHEET_LEAST.y { (w, top) } else { (w.max(SHEET_LEAST.x).min(l.felt.w - 16.0), (bottom - SHEET_LEAST.y).max(l.felt.y + 4.0)) };
             let h = most.min(bottom - top);
-            return Rect::new(x, (l.pile.center().y - h / 2.0).min(bottom - h).max(top), w, h);
+            return Rect::new(cx - w / 2.0, (l.pile.center().y - h / 2.0).min(bottom - h).max(top), w, h);
         }
         if self.portrait {
             Rect::new(12.0, 372.0, 396.0, 182.0)
@@ -1921,11 +1923,17 @@ impl ArcadeGame for TienLen {
         self.draw_deal();
         self.draw_pile(t);
         self.draw_controls(t);
-        self.draw_hand(t);
+        if self.end_cards(0).is_none() {
+            self.draw_hand(t);
+        }
         let ended = self.draw_seat_end(0, t);
-        if let Some(place) = self.table.place(0).filter(|_| self.phase == Phase::Over && !ended) {
-            let p = self.fluid().map_or(if self.portrait { vec2(g.size.x / 2.0, 700.0) } else { vec2(390.0, 420.0) }, |l| l.hand.center());
-            draw_medal(p, 30.0 * drop_in((self.phase_age / 0.4).min(1.0)), place, t);
+        let left = self.end_cards(0).filter(|e| !e.1);
+        if let Some(place) = self.table.place(0).filter(|_| self.phase == Phase::Over && (!ended || left.is_some())) {
+            let (p, r) = match left {
+                Some((cards, _)) => self.end_medal(0, cards.len()),
+                None => (self.fluid().map_or(if self.portrait { vec2(g.size.x / 2.0, 700.0) } else { vec2(390.0, 420.0) }, |l| l.hand.center()), 30.0),
+            };
+            draw_medal(p, r * drop_in((self.phase_age / 0.4).min(1.0)), place, t);
         }
         self.draw_banner();
         self.draw_reveal();

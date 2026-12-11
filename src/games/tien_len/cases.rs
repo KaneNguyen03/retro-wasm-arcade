@@ -44,7 +44,7 @@ pub(super) fn assert_end_clear(g: &TienLen, ctx: &str) {
     let geo = g.geo();
     let field = Rect::new(0.0, 0.0, geo.size.x, geo.size.y);
     let sheet = g.sheet_rect();
-    assert!(sheet.h >= 164.0, "{ctx}: four rows of the sheet need 164 tall: {sheet:?}");
+    assert!(sheet.h >= SHEET_LEAST.y && sheet.w >= SHEET_LEAST.x.min(geo.size.x - 32.0), "{ctx}: four rows of the sheet need 164 tall: {sheet:?}");
     let rects = g.end_rects();
     assert!(!rects.is_empty(), "{ctx}: something is drawn at the seats");
     for (seat, r) in rects {
@@ -57,7 +57,11 @@ pub(super) fn assert_end_clear(g: &TienLen, ctx: &str) {
 }
 
 fn reveal_offline(size: Vec2, inset: crate::ui::Insets) -> TienLen {
-    let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
+    reveal_with(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], 0, size, inset)
+}
+
+fn reveal_with(hands: [&str; 4], starter: u8, size: Vec2, inset: crate::ui::Insets) -> TienLen {
+    let mut g = rigged(hands, Some(starter), Rules::default());
     g.layout_fluid(size, inset);
     until_over(&mut g, 60);
     for _ in 0..30 {
@@ -71,7 +75,7 @@ fn the_reveal_is_laid_out_without_a_panic_on_odd_windows() {
     for (w, h) in [(568.0, 320.0), (480.0, 320.0), (667.0, 375.0), (740.0, 300.0), (300.0, 500.0), (1024.0, 600.0), (2560.0, 1440.0)] {
         let g = reveal_offline(vec2(w, h), crate::ui::Insets::default());
         let s = g.sheet_rect();
-        assert!(s.x >= 0.0 && s.right() <= w && s.h > 0.0, "{w}x{h}: {s:?}");
+        assert!(s.x >= 0.0 && s.right() <= w && s.h >= SHEET_LEAST.y && s.w >= SHEET_LEAST.x.min(w - 32.0), "{w}x{h}: {s:?}");
         assert!(!g.end_rects().is_empty(), "{w}x{h}");
     }
 }
@@ -83,6 +87,15 @@ fn tl_f_03_the_end_cards_and_medals_at_the_seats_are_clear_of_the_sheet() {
         assert_eq!(g.table.history[0], (0, Move::Play(set("2h"))), "auto-finish played the 2");
         assert_eq!(g.out_with[0], set("2h"));
         assert_end_clear(&g, &format!("offline {size} {inset:?}"));
+    }
+}
+
+#[test]
+fn a_player_left_with_cards_sees_them_in_a_row_clear_of_the_sheet() {
+    for (size, inset) in crate::table::tests::windows() {
+        let g = reveal_with(["3s 5c 9d", "2h", "6s 7s Kd", "Js Qs Ah"], 1, size, inset);
+        assert_eq!(g.end_cards(0), Some((set("3s 5c 9d"), false)), "{size}");
+        assert_end_clear(&g, &format!("left with cards {size} {inset:?}"));
     }
 }
 
