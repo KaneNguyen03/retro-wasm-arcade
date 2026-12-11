@@ -197,7 +197,7 @@ mod tests {
             set_lang(lang);
             let heads = [S::TlPlaces, S::TlChopsCol, S::TlLeftovers, S::TlTotal, S::TlSession].map(tr);
             let rows = [row("You", None), row("ECHO", Some(tr(S::TlCongTag))), row("VOLT", Some(tr(S::TlCongTag)))];
-            for width in [358.0, 380.0, 400.0] {
+            for width in [366.0, 380.0, 400.0] {
                 let cols = number_columns(width, &heads, &rows, font_width);
                 for (h, c) in heads.iter().zip(&cols) {
                     assert!(font_width(h, 12.0) <= c - 4.0 + 0.01, "{lang:?} {width}: {h:?} is cut in {c}");

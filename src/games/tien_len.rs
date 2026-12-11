@@ -1797,7 +1797,7 @@ impl TienLen {
             let cx = l.pile.center().x;
             let sides = (1..SEATS as u8).map(|s| self.end_spot(s)).filter(|e| (e.2.x - cx).abs() > l.felt.w / 4.0);
             let room = sides.map(|(w, step, c, _)| (c.x - cx).abs() - 3.0 * step - w / 2.0 - 8.0).fold(f32::MAX, f32::min);
-            let (w, most): (f32, f32) = if l.mode.upright() { ((l.felt.w - 16.0).min(400.0), 182.0) } else { ((2.0 * room).min(500.0), 220.0) };
+            let (w, most): (f32, f32) = if l.mode.upright() { ((l.felt.w - 8.0).min(400.0), 182.0) } else { ((2.0 * room).min(500.0), 220.0) };
             let x = cx - w / 2.0;
             let (ew, _, own, _) = self.end_spot(0);
             let bottom = own.y - ew * CARD_RATIO / 2.0 - 8.0;
@@ -1810,7 +1810,7 @@ impl TienLen {
                 l.seats.iter().enumerate().filter(|(_, p)| p.plate.x < x + w && p.plate.right() > x).map(under).fold(l.felt.y, f32::max) + 8.0
             };
             let top = if bottom - clear(true) >= SHEET_LEAST.y { clear(true) } else { clear(false) };
-            let (w, top) = if w >= SHEET_LEAST.x && bottom - top >= SHEET_LEAST.y { (w, top) } else { (w.max(SHEET_LEAST.x).min(l.felt.w - 16.0), (bottom - SHEET_LEAST.y).max(l.felt.y + 4.0)) };
+            let (w, top) = if w >= SHEET_LEAST.x && bottom - top >= SHEET_LEAST.y { (w, top) } else { (w.max(SHEET_LEAST.x).min(l.felt.w - 8.0), (bottom - SHEET_LEAST.y).max(l.felt.y + 4.0)) };
             let h = most.min(bottom - top);
             return Rect::new(cx - w / 2.0, (l.pile.center().y - h / 2.0).min(bottom - h).max(top), w, h);
         }
