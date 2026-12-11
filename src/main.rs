@@ -860,9 +860,6 @@ mod tests {
     }
 }
 
-/// Whether the pointer counts as down for the games this frame: a tap whose
-/// press and release fall in the same frame (a slow frame, a quick tap) is
-/// down for that one frame, so games that act on release still see it.
 fn field_of(game: &mut dyn ArcadeGame, lay: &Layout, w: f32, h: f32, inset: Insets, table: bool) -> (Vec2, Rect, Rect) {
     if game.layout_fluid(vec2(w, h), inset) {
         return (vec2(w, h), Rect::new(0.0, 0.0, w, h), Rect::new(0.0, lay.hud_h, w, h - lay.hud_h));
@@ -872,6 +869,9 @@ fn field_of(game: &mut dyn ArcadeGame, lay: &Layout, w: f32, h: f32, inset: Inse
     (size, field, field)
 }
 
+/// Whether the pointer counts as down for the games this frame: a tap whose
+/// press and release fall in the same frame (a slow frame, a quick tap) is
+/// down for that one frame, so games that act on release still see it.
 fn held_this_frame(down: bool, pressed: bool) -> bool {
     down || pressed
 }
