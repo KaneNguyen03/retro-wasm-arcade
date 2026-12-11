@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Check that a deployed arcade answers: the page loads, names the wasm, and
-# the wasm comes back as application/wasm and really is a wasm module.
+# Check that a deployed arcade answers: the page loads, names the wasm, the
+# wasm comes back as application/wasm and really is a wasm module, and both
+# card strings files (i18n/cards.*.json) are served.
 # Read-only: a few GET requests.
 #
 #   scripts/check-live.sh                     both production URLs
@@ -52,6 +53,16 @@ check_url() {
   if [[ $MATCH_DIST -eq 1 ]]; then
     cmp -s "$tmp/live.wasm" "dist/$WASM" || echo "wasm: differs from dist/$WASM, so this build is not what is being served"
   fi
+  local strings
+  for strings in i18n/cards.en.json i18n/cards.vi.json; do
+    status="$(curl -sS --max-time 30 -o "$tmp/strings.json" -w '%{http_code}' "$url$strings?check=$(date +%s)" 2>"$tmp/err")" || { echo "$strings: $(cat "$tmp/err")"; continue; }
+    [[ "$status" == 200 ]] || { echo "$strings: HTTP $status"; continue; }
+    # Pages answers a missing path with index.html and 200: https://developers.cloudflare.com/pages/configuration/serving-pages/#single-page-application-spa-rendering
+    [[ "$(head -c 1 "$tmp/strings.json")" == "{" ]] || echo "$strings: the body is not a strings file"
+    if [[ $MATCH_DIST -eq 1 ]]; then
+      cmp -s "$tmp/strings.json" "dist/$strings" || echo "$strings: differs from dist/$strings"
+    fi
+  done
 }
 
 failed=0
@@ -63,7 +74,7 @@ for url in "${URLS[@]}"; do
     [[ "$attempt" -lt "${LIVE_RETRIES:-6}" ]] && sleep "${LIVE_RETRY_DELAY:-10}"
   done
   if [[ -z "$problems" ]]; then
-    echo "PASS  $url  serves $WASM as application/wasm ($(wc -c <"$tmp/live.wasm" | tr -d ' ') bytes)"
+    echo "PASS  $url  serves $WASM as application/wasm ($(wc -c <"$tmp/live.wasm" | tr -d ' ') bytes) and both card strings files"
   else
     echo "FAIL  $url"
     echo "$problems" | sed 's/^/      x /'
