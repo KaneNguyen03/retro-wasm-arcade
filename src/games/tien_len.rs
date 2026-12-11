@@ -1219,7 +1219,8 @@ impl TienLen {
         let fan = g.fan[s];
         let n = self.visible_count(seat);
         let marker = pod.map_or(av - vec2(0.0, 42.0), |p| p.chip);
-        if self.end_cards(seat).is_some() {
+        let ended = self.draw_seat_end(seat, t);
+        if ended {
             self.draw_markers(seat, marker);
             return;
         }
@@ -1914,10 +1915,7 @@ impl ArcadeGame for TienLen {
             Some(l) => table::felt(l.felt, l.mode.upright(), deck::pal()),
             None => draw_felt(self.portrait),
         }
-        for seat in 1..SEATS as u8 {
-            self.draw_seat_end(seat, t);
-        }
-        for seat in 1..SEATS as u8 {
+        for seat in [1, 3, 2] {
             self.draw_seat(seat, t);
         }
         self.draw_deal();
