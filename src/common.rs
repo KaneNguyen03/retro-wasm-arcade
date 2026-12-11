@@ -336,18 +336,23 @@ fn rung(raster: f32, view: f32, dpi: f32) -> u16 {
 /// Fetches `paths` side by side: each file's bytes, or `None` where it
 /// could not be read. The only place the arcade fetches files.
 pub async fn load_files<const N: usize>(paths: [&str; N]) -> [Option<Vec<u8>>; N] {
-    let mut loads = paths.map(|p| Box::pin(macroquad::file::load_file(p)));
-    let mut got: [Option<Option<Vec<u8>>>; N] = std::array::from_fn(|_| None);
+    join(paths.map(|p| async move { macroquad::file::load_file(p).await.ok() })).await
+}
+
+/// Runs `futures` side by side; their outputs, in order, once all are done.
+pub async fn join<F: std::future::Future, const N: usize>(futures: [F; N]) -> [F::Output; N] {
+    let mut futures = futures.map(Box::pin);
+    let mut got: [Option<F::Output>; N] = std::array::from_fn(|_| None);
     std::future::poll_fn(|cx| {
-        for (load, slot) in loads.iter_mut().zip(got.iter_mut()) {
-            if let (None, std::task::Poll::Ready(r)) = (&slot, std::future::Future::poll(load.as_mut(), cx)) {
-                *slot = Some(r.ok());
+        for (f, slot) in futures.iter_mut().zip(got.iter_mut()).filter(|(_, slot)| slot.is_none()) {
+            if let std::task::Poll::Ready(r) = f.as_mut().poll(cx) {
+                *slot = Some(r);
             }
         }
         if got.iter().all(Option::is_some) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
     })
     .await;
-    got.map(Option::flatten)
+    got.map(|r| r.expect("every future is done"))
 }
 
 /// Takes the font fetched from `FONT_FILE`, once, before the first frame;
@@ -1007,6 +1012,37 @@ impl HighScore {
 pub(crate) mod tests {
     use super::*;
     use proto::NICKNAME_MAX;
+
+    #[test]
+    fn join_waits_for_every_future_and_never_polls_one_that_is_done() {
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::task::{Context, Poll, Waker};
+        struct Countdown(u32, u8);
+        impl Future for Countdown {
+            type Output = u8;
+            fn poll(mut self: Pin<&mut Self>, _: &mut Context) -> Poll<u8> {
+                assert!(self.0 != u32::MAX, "polled after it was done");
+                if self.0 == 0 {
+                    self.0 = u32::MAX;
+                    Poll::Ready(self.1)
+                } else {
+                    self.0 -= 1;
+                    Poll::Pending
+                }
+            }
+        }
+        let mut joined = Box::pin(join([Countdown(0, 1), Countdown(3, 2), Countdown(1, 3)]));
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut polls = 0;
+        let out = loop {
+            polls += 1;
+            if let Poll::Ready(v) = joined.as_mut().poll(&mut cx) {
+                break v;
+            }
+        };
+        assert_eq!((out, polls), ([1, 2, 3], 4));
+    }
 
     pub fn font_width(s: &str, size: f32) -> f32 {
         static FONT: std::sync::OnceLock<FontFile> = std::sync::OnceLock::new();
