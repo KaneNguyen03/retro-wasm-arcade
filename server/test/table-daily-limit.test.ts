@@ -1,14 +1,14 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { handle } from "../src/index";
-import { CLOSE_TABLES_FULL } from "../src/gen/proto";
+import { CLOSE_REMOVED, CLOSE_TABLES_FULL } from "../src/gen/proto";
 import { quotaResetAt } from "../src/quota";
 import { CLOCK, ROOMS } from "../src/tables/config";
 import { settle as settleStakes } from "../src/tables/escrow";
 import { utcDayOf } from "../src/time";
 import { call, freshIp, MINUTE, NOW } from "./helpers";
 import { D1_WRITES, DO_ROWS_READ, DO_ROWS_WRITTEN } from "./quota-texts";
-import { alarmNow, clock, dailyStop, failStorage, ioTimeout, patch, reload, restoreStorage, snapshot, vars } from "./seams";
+import { alarmNow, chatHistory, clock, dailyStop, failStorage, ioTimeout, patch, reload, restoreStorage, snapshot, vars } from "./seams";
 import { advance, coins, deal, plainDeals, Player, privateRoom, skew, until } from "./tables-helpers";
 import { evict } from "./connection-helpers";
 
@@ -100,6 +100,29 @@ describe("a card table past the free plan's daily limit", () => {
     await advance(host.table, CLOCK.turn.tien_len + 1_000);
     await until(() => host.closedWith !== null && guest.closedWith !== null, "both sockets closed");
     expect([host.closedWith, guest.closedWith]).toEqual([CLOSE_TABLES_FULL, CLOSE_TABLES_FULL]);
+  });
+
+  it("lets an event whose bill meets a spent D1 finish and save before it stops: a host's removal is kept", async () => {
+    const [host, guest] = await privateRoom(1);
+    const yesterday = String(utcDayOf(await nowOf(host.table)) - 1);
+    await patch(host.table, (st) => {
+      st.unbilled = { ...st.unbilled, [yesterday]: 3 };
+    });
+    await vars(host.table, (e) => ({ DB: batchFailing(e.DB, () => Promise.reject(new Error(D1_WRITES))) }));
+    host.send({ t: "kick", seat: guest.state.you });
+    await until(() => host.closedWith !== null && guest.closedWith !== null, "both sockets closed");
+    expect([guest.closedWith, host.closedWith]).toEqual([CLOSE_REMOVED, CLOSE_TABLES_FULL]);
+    expect(await snapshot(host.table, async (v) => (await v.stored()).state.kicked), "the removal is stored").toContain(guest.id);
+  });
+
+  it("forgets its chat when it stops, so a room that reopens shows no one the lines from before", async () => {
+    const [host, guest] = await privateRoom(1);
+    host.send({ t: "chat", text: "hello" });
+    await until(async () => (await chatHistory(host.table)) === 1, "the line kept for whoever joins");
+    await vars(host.table, (e) => ({ DB: batchFailing(e.DB, () => Promise.reject(new Error(D1_WRITES))) }));
+    host.send({ t: "start" });
+    await until(() => host.closedWith !== null && guest.closedWith !== null, "both sockets closed");
+    expect(await chatHistory(host.table)).toBe(0);
   });
 
   it("stops, instead of waiting to try its closing bill again, when that bill meets a spent D1", async () => {

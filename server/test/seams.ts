@@ -201,3 +201,8 @@ export function reload(table: string): Promise<void> {
 export function alarmNow(table: string): Promise<void> {
   return inside(table, (t: any) => t.alarm());
 }
+
+/** How many chat lines the table keeps in memory for whoever joins next (chat is never stored). */
+export function chatHistory(table: string): Promise<number> {
+  return inside(table, (t: any) => (t.chatLog as unknown[]).length);
+}

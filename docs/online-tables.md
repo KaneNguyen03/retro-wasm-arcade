@@ -67,13 +67,16 @@ run out (the PoC on the same account, an estimate missed). A table that
 meets a spent daily quota (`dailyLimitOf`, `docs/backend.md`, "The daily
 limit"), in its storage or in D1 at a deal, a bill or the escrow, stops
 for the day instead of failing the event. A bill counts too: a table that
-went on after its bills failed would write unmetered.
+went on after its bills failed would write unmetered. A bill's spent quota
+lets its event finish first, its save included, so what the event decided
+is kept (a host's removal, say); then the table stops.
 
 - **Nothing is written.** It closes every socket with 4006, and from then
   on answers from memory: an admit or a socket `503 daily_limit` (the
   Worker closes the socket with 4006), a message by closing its socket.
   Its storage stays its last good save, and a move it could not save is
-  gone. Not even an alarm is set, so nothing wakes it: an alarm already set
+  gone. It forgets the room's chat (kept in memory only), so a room that
+  reopens shows no one the lines from before. Not even an alarm is set, so nothing wakes it: an alarm already set
   that comes during the stop does nothing, and the table sleeps until it is
   next called (a join, a resume, a socket).
 - **Its first read too.** The constructor's read of the state goes
@@ -1363,7 +1366,9 @@ between people who talk; the caps above bound what collusion can move.
   until 00:00 UTC, then plays the same hand on from its last save; a stop
   after 00:00 UTC lasts until the next one; D1 spent at the deal stops it
   the same way, with no state stored and no alarm set;
-  a bill, and the closing bill, that meet a spent D1 stop it; the players
+  a bill, and the closing bill, that meet a spent D1 stop it, the bill's
+  event first finishing and saving (a host's removal kept); its chat is
+  forgotten; the players
   it closed out are offline after the reload; a quota met while reading the state back
   after a timed-out event stops it; its first read stops it rather than
   resetting it, closing the sockets it woke with, while any other error

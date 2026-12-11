@@ -368,6 +368,7 @@ export class CardTable extends DurableObject<Env> {
   ioTimeoutMs = IO_TIMEOUT_MS;
   private limitedUntil = 0;
   private unread = false;
+  private spentInBill: unknown = null;
 
   private exclusive<T>(fn: () => Promise<T>, timedOut: () => T, limited: () => T = timedOut): Promise<T> {
     const run = this.queue.then(async () => {
@@ -385,9 +386,11 @@ export class CardTable extends DurableObject<Env> {
           if (this.stopped() && this.occupied()) await this.commit();
           else if (this.state) await this.save();
         }
+        if (this.spentInBill) return this.stopForTheDay(this.spentInBill, limited);
         return result;
       } catch (e) {
-        if (dailyLimitOf(e)) return this.stopForTheDay(e, limited);
+        const spent = dailyLimitOf(e) ? e : this.spentInBill;
+        if (spent) return this.stopForTheDay(spent, limited);
         if (!(e instanceof TimedOut)) throw e;
         try {
           await this.restoreAfterTimeout(e);
@@ -431,6 +434,8 @@ export class CardTable extends DurableObject<Env> {
     console.warn("table stopped by the daily limit", e instanceof Error ? e.message : String(e));
     this.limitedUntil = quotaResetAt(this.now());
     this.unread = true;
+    this.spentInBill = null;
+    this.chatLog = [];
     this.dropGame();
     this.recovered = false;
     this.lastSaved = "";
@@ -601,7 +606,10 @@ export class CardTable extends DurableObject<Env> {
     try {
       await this.bill(always);
     } catch (e) {
-      if (dailyLimitOf(e)) throw e;
+      if (dailyLimitOf(e)) {
+        this.spentInBill ??= e;
+        return;
+      }
       console.error("billing table writes failed", e instanceof Error ? e.message : String(e));
     }
   }
