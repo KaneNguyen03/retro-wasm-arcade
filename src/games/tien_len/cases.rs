@@ -55,9 +55,9 @@ pub(super) fn assert_end_clear(g: &TienLen, ctx: &str) {
     }
 }
 
-fn reveal_offline(portrait: bool) -> TienLen {
+fn reveal_offline(size: Vec2, inset: crate::ui::Insets) -> TienLen {
     let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
-    g.layout(portrait);
+    g.layout_fluid(size, inset);
     until_over(&mut g, 60);
     for _ in 0..30 {
         g.update(DT, &Input::default());
@@ -67,20 +67,21 @@ fn reveal_offline(portrait: bool) -> TienLen {
 
 #[test]
 fn tl_f_03_the_end_cards_and_medals_at_the_seats_are_clear_of_the_sheet() {
-    for portrait in [false, true] {
-        let g = reveal_offline(portrait);
+    for (size, inset) in crate::table::tests::windows() {
+        let g = reveal_offline(size, inset);
         assert_eq!(g.table.history[0], (0, Move::Play(set("2h"))), "auto-finish played the 2");
         assert_eq!(g.out_with[0], set("2h"));
-        assert_end_clear(&g, &format!("offline portrait={portrait}"));
+        assert_end_clear(&g, &format!("offline {size} {inset:?}"));
     }
 }
 
 #[test]
 fn tl_f_03_the_last_play_is_seen_on_the_pile_before_the_sheet() {
     let space = Input { action_pressed: true, ..Input::default() };
-    for portrait in [false, true] {
+    for (size, inset) in crate::table::tests::windows() {
+        let portrait = size;
         let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
-        g.layout(portrait);
+        g.layout_fluid(size, inset);
         until_over(&mut g, 60);
         let mut pressed = false;
         while g.sheet_k(g.phase_age) == 0.0 {

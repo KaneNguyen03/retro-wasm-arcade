@@ -108,6 +108,8 @@ pub struct Look {
     pub alpha: f32,
     /// Width over its resting width, for a flip: 1 flat, 0 edge-on.
     pub squeeze: f32,
+    /// Its turn about its centre, in radians.
+    pub turn: f32,
 }
 
 pub const PLAIN: Look = Look {
@@ -117,6 +119,7 @@ pub const PLAIN: Look = Look {
     cursor: false,
     alpha: 1.0,
     squeeze: 1.0,
+    turn: 0.0,
 };
 
 /// A card face, upright, centred at `c`, `w` wide, in the chosen style.
@@ -140,7 +143,7 @@ pub fn flip(c: Vec2, w: f32, card: Card, k: f32, look: Look, t: f32) {
     if k >= 1.0 {
         face(c, w, card, look, t);
     } else if k < 0.5 {
-        back_squeezed(c, w, 0.0, 1.0 - k * 2.0, look.alpha);
+        back_squeezed(c, w, look.turn, 1.0 - k * 2.0, look.alpha);
     } else {
         face(c, w, card, Look { squeeze: k * 2.0 - 1.0, ..look }, t);
     }
@@ -265,7 +268,7 @@ fn pips_of(rank: u8) -> usize {
 
 fn classic_face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
     let k = w / 64.0;
-    let f = Frame::stretched(c, 0.0, k * look.squeeze.max(0.02), k);
+    let f = Frame::stretched(c, look.turn, k * look.squeeze.max(0.02), k);
     let a = look.alpha;
     let fade = |col: Color| alpha(col, col.a * a);
     // Shadow, soft then close.
@@ -529,7 +532,7 @@ const NEON_INK: Color = hex(0x07061a);
 
 fn neon_face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
     let k = w / 64.0;
-    let f = Frame::stretched(c, 0.0, k * look.squeeze.max(0.02), k);
+    let f = Frame::stretched(c, look.turn, k * look.squeeze.max(0.02), k);
     let a = look.alpha;
     let fade = |col: Color| alpha(col, col.a * a);
     let suit = card.suit();

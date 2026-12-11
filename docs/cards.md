@@ -413,8 +413,18 @@ imagined deals is at most about 2 to 3 ms natively).
   picked, shakes, and the line under the table says why (not a
   combination, does not beat the table, must include your lowest card,
   you lead so you cannot pass).
-- **Layout:** landscape 1000x520 field, the hand in one row; portrait
-  420x860, the hand in two rows of up to seven, the buttons above it.
+- **Layout:** offline play fills the window in dp (`table::layout`,
+  `ArcadeGame::layout_fluid`). The hand rests on the felt's near edge;
+  today's four buttons sit in one row below it on an upright phone, or
+  in the column on its right on a wide window. Cards are 0.17 of a phone's
+  width (48–72 dp); two overlapping rows only when one row's step falls
+  under 20 dp. The hand follows a shallow arc; taps pick a visible strip,
+  from the last card back. The layout's native tests cover seven sizes
+  from 320x568 to 1440x900, with and without a notch. The room picker and
+  online still use the fixed 420x860 / 1000x520 fields for now (Bàn Êm
+  PR13a); PR13b moves online play and results to the fluid layout and
+  removes that fixed table geometry. The waiting room stays fixed until
+  PR24. Prompt, combo and action behaviour is unchanged here (PR14).
 - **Test hooks:** with `?seed=n` the k-th hand dealt is seed n + k − 1, so
   the browser check sees the same deal; `probe` gives the hand, the
   buttons and the hint as JSON for `tools/harness/plays/tien_len.js`.

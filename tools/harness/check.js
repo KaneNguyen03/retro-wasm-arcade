@@ -66,7 +66,7 @@ const VIEWPORTS = [
 const IGNORED_CONSOLE = [];
 
 // Targets that are not buttons: no minimum size.
-const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "reason"]);
+const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason"]);
 // Smallest side of a touch target, in CSS pixels.
 const MIN_TARGET = 44;
 // The nickname the check types into the browser's prompt: Vietnamese, to

@@ -116,6 +116,9 @@ pub struct Seat<'a> {
     pub text: f32,
     /// The field's width: the plate stays inside it.
     pub field_w: f32,
+    /// A plate laid out by the table (`table::Pod`): the name at 14 and the
+    /// tag at 12 in it, fitted, never under 12.
+    pub plate: Option<Rect>,
 }
 
 impl Default for Seat<'_> {
@@ -133,6 +136,7 @@ impl Default for Seat<'_> {
             dealer: false,
             text: 1.0,
             field_w: f32::MAX,
+            plate: None,
         }
     }
 }
@@ -177,16 +181,27 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
             art::disc(av, r * 1.1, alpha(hex(0x000000), 0.5));
         }
     }
-    let ny = av.y + r * NAME_DROP;
-    let size = (17.0 * k).min(17.0 * k * NAME_MAX / width(s.name, 17.0 * k).max(1.0));
-    let tag_w = s.tag.map_or(0.0, |(tag, _)| width(tag, 13.0 * k));
-    let plate = plate_rect(av.x, ny, width(s.name, size).max(tag_w).max(40.0), s.field_w, k);
     let a = if s.out { 0.5 } else { 1.0 };
-    deck::name_plate(plate, s.turn);
-    put(s.name, plate.center().x, ny, size, alpha(deck::pal().text_hi, a));
-    if let Some((tag, c)) = s.tag {
-        put(tag, plate.center().x, ny + 18.0 * k, 13.0 * k, alpha(c, a));
-    }
+    let plate = if let Some(p) = s.plate {
+        deck::name_plate(p, s.turn);
+        let ny = if s.tag.is_some() { p.y + 15.0 } else { p.center().y + 5.0 };
+        crate::kit::label(s.name, p.center().x, ny, 14.0, p.w - 12.0, 12.0, alpha(deck::pal().text_hi, a), 0.5);
+        if let Some((tag, c)) = s.tag {
+            crate::kit::label(tag, p.center().x, p.y + 29.0, 12.0, p.w - 12.0, 12.0, alpha(c, a), 0.5);
+        }
+        p
+    } else {
+        let ny = av.y + r * NAME_DROP;
+        let size = (17.0 * k).min(17.0 * k * NAME_MAX / width(s.name, 17.0 * k).max(1.0));
+        let tag_w = s.tag.map_or(0.0, |(tag, _)| width(tag, 13.0 * k));
+        let plate = plate_rect(av.x, ny, width(s.name, size).max(tag_w).max(40.0), s.field_w, k);
+        deck::name_plate(plate, s.turn);
+        put(s.name, plate.center().x, ny, size, alpha(deck::pal().text_hi, a));
+        if let Some((tag, c)) = s.tag {
+            put(tag, plate.center().x, ny + 18.0 * k, 13.0 * k, alpha(c, a));
+        }
+        plate
+    };
     if s.dealer {
         dealer_mark(av + vec2(r * 1.2, -r * 0.8));
     }

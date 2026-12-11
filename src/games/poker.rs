@@ -1377,7 +1377,7 @@ impl Poker {
             };
             let timer = self.net.as_ref().filter(|n| turn && n.turn_left > 0.0).map(|n| n.turn_left / n.turn_total.max(1.0));
             let k = if p { 1.0 } else { 1.25 };
-            table_ui::seat(&table_ui::Seat { pos: spot, r: 22.0, accent: col, face, name, tag, turn, timer, out: folded, dealer: v.is_some_and(|v| v.button as usize == seat), text: k, field_w: sz.x }, t);
+            table_ui::seat(&table_ui::Seat { pos: spot, r: 22.0, accent: col, face, name, tag, turn, timer, out: folded, dealer: v.is_some_and(|v| v.button as usize == seat), text: k, field_w: sz.x, plate: None }, t);
             let (act, amount) = self.acts[seat];
             if act > 0 && v.is_some_and(|v| !v.over) {
                 let word = tr([S::PkCheck, S::PkCall, S::PkRaise, S::PkFolded, S::PkAllIn][act as usize - 1]);

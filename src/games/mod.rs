@@ -102,8 +102,17 @@ pub trait ArcadeGame {
     }
 
     /// Size of the field the game draws into, for the given orientation.
-    /// Called every frame before `update` and `draw`.
+    /// Called every frame before `update` and `draw` unless `layout_fluid`
+    /// takes the window.
     fn layout(&mut self, portrait: bool) -> Vec2;
+
+    /// Lays the game out in the whole window of `size` dp with the safe
+    /// area's `insets`, and says whether it draws there (1 field unit = 1
+    /// dp, from the window's top left); `false` keeps `layout`'s field.
+    /// Called every frame before `update` and again before `draw`.
+    fn layout_fluid(&mut self, _size: Vec2, _insets: crate::ui::Insets) -> bool {
+        false
+    }
 
     /// Starts a fresh game.
     fn reset(&mut self);

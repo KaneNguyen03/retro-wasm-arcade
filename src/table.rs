@@ -1,12 +1,307 @@
 //! The card table both card games stand on (Bàn Êm): a felt with rounded
 //! corners, a quiet bumper round its edge and a soft shadow under it, the
 //! cloth lit from a little above its middle. Built as one mesh per size and
-//! colour, kept, and drawn in one call.
+//! colour, kept, and drawn in one call. Also where everything sits on a
+//! table that fills the window (`layout`), in dp (CSS px).
 
 use crate::art::{self, mix};
+use crate::common::clampf;
 use crate::theme::{self, Palette};
+use crate::ui::Insets;
 use macroquad::prelude::*;
 use std::cell::RefCell;
+
+/// A card's height over its width, as `cards_art` draws it.
+pub const CARD_RATIO: f32 = 92.0 / 64.0;
+/// How far a picked card of the hand rises, as a share of its height.
+pub const LIFT: f32 = 0.16;
+const ARC: f32 = 0.12;
+const ARC_TURN: f32 = 0.6;
+const MIN_STEP: f32 = 20.0;
+const HIT_UP: f32 = 18.0;
+const HIT_DOWN: f32 = 12.0;
+const FULL_HAND: usize = 13;
+const CHIP: Vec2 = Vec2::new(100.0, 22.0);
+
+/// How a table fills a window: upright when it is at least 1.15 times as
+/// tall as wide (compact under 720 tall, small under 340 wide), else wide
+/// (a phone on its side under 480 tall).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Regular,
+    Compact,
+    Small,
+    Phone,
+    Desk,
+}
+
+impl Mode {
+    pub fn of(size: Vec2) -> Mode {
+        match (size.y >= 1.15 * size.x, size.x < 340.0, size.y < 720.0, size.y < 480.0) {
+            (true, true, ..) => Mode::Small,
+            (true, _, true, _) => Mode::Compact,
+            (true, ..) => Mode::Regular,
+            (false, .., true) => Mode::Phone,
+            _ => Mode::Desk,
+        }
+    }
+
+    pub fn upright(self) -> bool {
+        matches!(self, Mode::Regular | Mode::Compact | Mode::Small)
+    }
+}
+
+/// The height of a card table's app bar under the safe area.
+pub fn bar(size: Vec2) -> f32 {
+    match Mode::of(size) {
+        Mode::Phone => 40.0,
+        Mode::Compact => 44.0,
+        Mode::Small if size.y < 720.0 => 44.0,
+        _ => 52.0,
+    }
+}
+
+/// The game a table is laid out for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    TienLen { players: usize },
+}
+
+/// An opponent's seat: a porthole, the name plate under it, the status
+/// chip over it and the count badge on its side towards the table's middle.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Pod {
+    pub at: Vec2,
+    /// The porthole's outer radius.
+    pub r: f32,
+    pub plate: Rect,
+    /// The plate has a second line under the name.
+    pub tag: bool,
+    pub chip: Vec2,
+    pub badge: Vec2,
+}
+
+impl Pod {
+    fn new(at: Vec2, s: f32, felt: Rect, tag: bool) -> Pod {
+        let r = 24.0 * s;
+        let side = if at.x > felt.center().x + 1.0 { -1.0 } else { 1.0 };
+        let (w, h) = if tag { (88.0, 34.0) } else { (60.0, 24.0) };
+        let x = clampf(at.x - w / 2.0, felt.x + 4.0, felt.right() - 4.0 - w);
+        let chip_x = clampf(at.x, felt.x + 4.0 + CHIP.x / 2.0, felt.right() - 4.0 - CHIP.x / 2.0);
+        Pod {
+            at,
+            r,
+            plate: Rect::new(x, at.y + r + 4.0, w, h),
+            tag,
+            chip: vec2(chip_x, (at.y - r - 15.0).max(felt.y + CHIP.y / 2.0)),
+            badge: at + vec2(side * (r + 2.0), -0.45 * r),
+        }
+    }
+
+    /// What the seat may cover: the chip, the porthole with its turn ring,
+    /// the plate and the badge.
+    pub fn rects(&self) -> [Rect; 4] {
+        let ring = self.r + 6.5;
+        [
+            Rect::new(self.chip.x - CHIP.x / 2.0, self.chip.y - CHIP.y / 2.0, CHIP.x, CHIP.y),
+            Rect::new(self.at.x - ring, self.at.y - ring, 2.0 * ring, 2.0 * ring),
+            self.plate,
+            Rect::new(self.badge.x - 14.0, self.badge.y - 14.0, 28.0, 29.5),
+        ]
+    }
+}
+
+/// Where everything sits on a table that fills a window (Bàn Êm 3.1), in
+/// dp from the window's top left.
+#[derive(Clone, PartialEq, Debug)]
+pub struct TableLayout {
+    pub size: Vec2,
+    pub mode: Mode,
+    pub app_bar: Rect,
+    pub felt: Rect,
+    /// Whose turn and what to do; on compact screens it holds the combo too
+    /// (`combo` is then the same rect).
+    pub prompt: Rect,
+    pub combo: Rect,
+    /// A full hand's cards at rest: no lift, no arc.
+    pub hand: Rect,
+    pub actions: Rect,
+    pub pile: Rect,
+    /// The opponents, counter-clockwise from the player's right.
+    pub seats: Vec<Pod>,
+    /// Card widths in the hand and on the pile.
+    pub cw: f32,
+    pub pile_cw: f32,
+    step: f32,
+}
+
+fn clash(a: Rect, b: Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
+fn slots(mode: Mode, players: usize) -> &'static [(f32, f32)] {
+    match (mode, players.clamp(2, 4)) {
+        (Mode::Regular, 2) => &[(0.50, 0.085)],
+        (Mode::Regular, 3) => &[(0.73, 0.10), (0.27, 0.10)],
+        (Mode::Regular, _) => &[(0.87, 0.25), (0.50, 0.085), (0.13, 0.25)],
+        (Mode::Compact | Mode::Small, 2) => &[(0.50, 0.09)],
+        (Mode::Compact | Mode::Small, 3) => &[(0.73, 0.11), (0.27, 0.11)],
+        (Mode::Compact | Mode::Small, _) => &[(0.88, 0.24), (0.50, 0.09), (0.12, 0.24)],
+        (_, 2) => &[(0.50, 0.14)],
+        (_, 3) => &[(0.70, 0.15), (0.30, 0.15)],
+        _ => &[(0.93, 0.40), (0.50, 0.13), (0.07, 0.40)],
+    }
+}
+
+/// Lays a table out in a window of `size` with the safe area's `inset`:
+/// the app bar, the felt, the prompt and combo rows, the hand on the felt's
+/// near edge, the action row (or column), the pile and the seats.
+pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
+    let Kind::TienLen { players } = kind;
+    let mode = Mode::of(size);
+    let (left, right, bottom) = (inset.left, size.x - inset.right, size.y - inset.bottom);
+    let top = inset.top + bar(size);
+    let (felt, actions, cw, step) = match mode {
+        Mode::Phone => {
+            let actions = Rect::new(right - 156.0, bottom - 168.0, 140.0, 156.0);
+            (Rect::new(left + 8.0, top + 4.0, actions.x - 16.0 - left, bottom - 12.0 - top), actions, clampf(0.14 * size.y, 48.0, 60.0), 0.62)
+        }
+        Mode::Desk => {
+            let actions = Rect::new(right - 200.0, bottom - 192.0, 168.0, 160.0);
+            (Rect::new(left + 16.0, top + 8.0, actions.x - 32.0 - left, bottom - 24.0 - top), actions, clampf(0.13 * size.y, 64.0, 96.0), 0.55)
+        }
+        _ => {
+            let h = if mode == Mode::Regular { 52.0 } else { 48.0 };
+            let actions = Rect::new(left + 16.0, bottom - 12.0 - h, right - left - 32.0, h);
+            (Rect::new(left + 8.0, top + 4.0, right - left - 16.0, actions.y - 12.0 - top), actions, clampf(0.17 * (right - left), 48.0, 72.0), 0.62)
+        }
+    };
+    let ch = cw * CARD_RATIO;
+    let mut out = TableLayout {
+        size,
+        mode,
+        app_bar: Rect::new(0.0, 0.0, size.x, top),
+        felt,
+        prompt: Rect::default(),
+        combo: Rect::default(),
+        hand: Rect::default(),
+        actions,
+        pile: Rect::default(),
+        seats: Vec::new(),
+        cw,
+        pile_cw: 0.0,
+        step,
+    };
+    let rows = out.rows(FULL_HAND).0 as f32;
+    let pad = match mode {
+        Mode::Regular => 20.0,
+        Mode::Small => 13.0,
+        _ => 16.0,
+    };
+    let hand_h = ch * (1.0 + 0.55 * (rows - 1.0));
+    out.hand = Rect::new(felt.x + 12.0, felt.bottom() - pad - hand_h, felt.w - 24.0, hand_h);
+    let above = out.lift().max(16.0);
+    (out.prompt, out.combo) = match mode {
+        Mode::Phone => {
+            let combo = Rect::new(actions.x, actions.y - 32.0, actions.w, 24.0);
+            (Rect::new(actions.x, combo.y - 36.0, actions.w, 32.0), combo)
+        }
+        Mode::Regular | Mode::Desk => {
+            let side = if mode == Mode::Desk { 24.0 } else { 12.0 };
+            let combo = Rect::new(felt.x + side, out.hand.y - above - 24.0, felt.w - 2.0 * side, 24.0);
+            (Rect::new(combo.x, combo.y - 36.0, combo.w, 32.0), combo)
+        }
+        _ => {
+            let row = Rect::new(felt.x + 12.0, out.hand.y - above - 28.0, felt.w - 24.0, 28.0);
+            (row, row)
+        }
+    };
+    let (fy, fw, fh) = match mode {
+        Mode::Regular => (0.50, 0.70, 0.21),
+        Mode::Compact => (0.45, 0.70, 0.20),
+        Mode::Small => (0.41, 0.55, 0.21),
+        Mode::Phone => (0.45, 0.45, 0.28),
+        Mode::Desk => (0.40, 0.48, 0.24),
+    };
+    let (w, h) = (fw * felt.w, fh * felt.h);
+    out.pile = Rect::new(felt.center().x - w / 2.0, felt.y + fy * felt.h - h / 2.0, w, h);
+    out.pile_cw = clampf((0.14 * (right - left)).min((h - 30.0) / CARD_RATIO), 44.0, 64.0);
+    let s = clampf(felt.h / 716.0, 0.72, 1.0);
+    let zones = out.zones();
+    for &(fx, fy) in slots(mode, players) {
+        let at = vec2(felt.x + fx * felt.w, felt.y + fy * felt.h);
+        let pod = Pod::new(at, s, felt, true);
+        let crowded = pod.rects().iter().any(|&a| zones.iter().any(|&(_, z)| clash(a, z)) || out.seats.iter().any(|o: &Pod| o.rects().iter().any(|&b| clash(a, b))));
+        out.seats.push(if crowded { Pod::new(at, s, felt, false) } else { pod });
+    }
+    out
+}
+
+impl TableLayout {
+    /// How far a picked card rises.
+    pub fn lift(&self) -> f32 {
+        LIFT * self.cw * CARD_RATIO
+    }
+
+    fn rows(&self, n: usize) -> (usize, f32) {
+        let room = self.felt.w - 24.0 - self.cw;
+        let step = |k: usize| if k > 1 { (self.step * self.cw).min(room / (k - 1) as f32) } else { 0.0 };
+        if n > 1 && step(n) < MIN_STEP {
+            (2, step(n.div_ceil(2)))
+        } else {
+            (1, step(n))
+        }
+    }
+
+    /// Where the `n` cards of the hand rest, left to right (the top row
+    /// first): their centres along a slight arc, and their turn in radians.
+    pub fn cards(&self, n: usize) -> Vec<(Vec2, f32)> {
+        let (rows, step) = self.rows(n);
+        let first = n.div_ceil(rows);
+        let ch = self.cw * CARD_RATIO;
+        (0..n)
+            .map(|i| {
+                let (row, k, len) = if i < first { (rows - 1, i, first) } else { (0, i - first, n - first) };
+                let d = k as f32 - (len as f32 - 1.0) / 2.0;
+                let y = self.hand.bottom() - ch / 2.0 - row as f32 * 0.55 * ch + ARC * d * d;
+                (vec2(self.hand.center().x + d * step, y), (ARC_TURN * d).to_radians())
+            })
+            .collect()
+    }
+
+    /// Where a tap picks each of the `n` cards, each risen by `lift(i)`: its
+    /// visible strip (all of a row's last card), 12 more below and, but for
+    /// a lower row's, 18 more above.
+    pub fn hits(&self, n: usize, lift: impl Fn(usize) -> f32) -> Vec<Rect> {
+        let cards = self.cards(n);
+        let first = n.div_ceil(self.rows(n).0);
+        let ch = self.cw * CARD_RATIO;
+        (0..n)
+            .map(|i| {
+                let (c, _) = cards[i];
+                let last = i + 1 == first || i + 1 == n;
+                let w = if last { self.cw } else { cards[i + 1].0.x - c.x };
+                let up = if i < first { HIT_UP } else { 0.0 } + lift(i);
+                Rect::new(c.x - self.cw / 2.0, c.y - ch / 2.0 - up, w, ch + up + HIT_DOWN)
+            })
+            .collect()
+    }
+
+    /// The zones nothing else may cover: the pile, the prompt and combo
+    /// rows, the hand with room for a picked card and 12 under its arc, and
+    /// the actions.
+    pub fn zones(&self) -> [(&'static str, Rect); 5] {
+        let (lift, arc) = (self.lift(), ARC * ((FULL_HAND - 1) as f32 / 2.0).powi(2));
+        let hand = Rect::new(self.hand.x, self.hand.y - lift, self.hand.w, self.hand.h + lift + arc + HIT_DOWN);
+        [("pile", self.pile), ("prompt", self.prompt), ("combo", self.combo), ("hand", hand), ("actions", self.actions)]
+    }
+
+    /// The window under the app bar: the browser check's field.
+    pub fn field(&self) -> Rect {
+        let top = self.app_bar.bottom();
+        Rect::new(0.0, top, self.size.x, self.size.y - top)
+    }
+}
 
 const RIM: usize = 96;
 const BUMPER: f32 = 6.0;
@@ -165,8 +460,147 @@ fn build(r: Rect, portrait: bool, p: &Palette) -> (Vec<Vertex>, Vec<u16>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) const SIZES: [(f32, f32); 7] = [(320.0, 568.0), (360.0, 640.0), (390.0, 844.0), (412.0, 915.0), (844.0, 390.0), (1100.0, 700.0), (1440.0, 900.0)];
+
+    pub(crate) fn windows() -> Vec<(Vec2, Insets)> {
+        let notch = |w: f32, h: f32| if h > w { Insets { top: 47.0, right: 0.0, bottom: 34.0, left: 0.0 } } else { Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 } };
+        SIZES.iter().flat_map(|&(w, h)| [(vec2(w, h), Insets::default()), (vec2(w, h), notch(w, h))]).collect()
+    }
+
+    fn inside(a: Rect, b: Rect) -> bool {
+        a.x >= b.x - 0.01 && a.y >= b.y - 0.01 && a.right() <= b.right() + 0.01 && a.bottom() <= b.bottom() + 0.01
+    }
+
+    #[test]
+    fn pods_pile_prompt_combo_hand_and_actions_never_overlap_at_seven_sizes() {
+        for (size, inset) in windows() {
+            for players in 2..=4 {
+                let l = layout(Kind::TienLen { players }, size, inset);
+                let at = format!("{size} {inset:?} {players} players ({:?})", l.mode);
+                assert!(l.felt.h >= 300.0, "{at}: felt {:?}", l.felt);
+                assert!(l.felt.y >= l.app_bar.bottom() && inside(l.felt, Rect::new(inset.left, 0.0, size.x - inset.left - inset.right, size.y - inset.bottom)), "{at}: felt {:?}", l.felt);
+                let zones = l.zones();
+                for (i, &(a, ra)) in zones.iter().enumerate() {
+                    assert!(inside(ra, l.field()), "{at}: {a} {ra:?} leaves the window under the bar");
+                    for &(b, rb) in &zones[i + 1..] {
+                        assert!(ra == rb || !clash(ra, rb), "{at}: {a} {ra:?} overlaps {b} {rb:?}");
+                    }
+                }
+                assert_eq!(l.seats.len(), players - 1, "{at}");
+                for (i, p) in l.seats.iter().enumerate() {
+                    for r in p.rects() {
+                        let room = Rect::new(l.felt.x - 4.0, l.felt.y - 4.0, l.felt.w + 8.0, l.felt.h + 8.0);
+                        assert!(inside(r, room) && r.y >= l.app_bar.bottom(), "{at}: seat {i} {r:?} leaves the felt");
+                        for &(z, rz) in &zones {
+                            assert!(!clash(r, rz), "{at}: seat {i} {r:?} overlaps {z} {rz:?}");
+                        }
+                        for q in &l.seats[i + 1..] {
+                            assert!(q.rects().iter().all(|&o| !clash(r, o)), "{at}: seats {i} and the next overlap");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_hand_from_one_card_to_thirteen_stays_in_its_zone_and_16_clear_of_the_actions() {
+        for (size, inset) in windows() {
+            let l = layout(Kind::TienLen { players: 4 }, size, inset);
+            let zone = l.zones()[3].1;
+            let ch = l.cw * CARD_RATIO;
+            for n in 1..=FULL_HAND {
+                let cards = l.cards(n);
+                for (i, &(c, turn)) in cards.iter().enumerate() {
+                    let card = Rect::new(c.x - l.cw / 2.0, c.y - ch / 2.0, l.cw, ch);
+                    let room = Rect::new(card.x, card.y - l.lift(), card.w, card.h + l.lift() + HIT_DOWN);
+                    assert!(inside(room, zone) && inside(card, l.felt), "{size} {inset:?}: card {i} of {n} {card:?} outside {zone:?}");
+                    assert!(turn.abs() <= 3.7f32.to_radians(), "{size}: card {i} of {n} turned {turn}");
+                    if l.mode.upright() {
+                        assert!(l.actions.y - card.bottom() >= 16.0, "{size} {inset:?}: card {i} of {n} ends {} over the actions", l.actions.y - card.bottom());
+                    }
+                }
+                let one_row = (l.felt.w - 24.0 - l.cw) / (n.max(2) - 1) as f32;
+                assert_eq!(l.rows(n).0 == 2, n > 1 && one_row.min(l.step * l.cw) < MIN_STEP, "{size}: two rows for {n} only when one row's step falls under 20");
+                let hits = l.hits(n, |_| 0.0);
+                for i in 0..n {
+                    let probe = vec2(hits[i].center().x, cards[i].0.y - ch * 0.25);
+                    assert_eq!((0..n).rev().find(|&j| hits[j].contains(probe)), Some(i), "{size}: card {i} of {n} cannot be tapped");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_rects_match_the_specs_table_at_its_five_sizes() {
+        let near = |a: f32, b: f32, by: f32| (a - b).abs() <= by;
+        let table = [
+            ((390.0, 844.0), 52.0, [8.0, 56.0, 374.0, 716.0], [16.0, 780.0, 358.0, 52.0], Some([20.0, 584.0, 350.0, 32.0]), Some(620.0), (660.0, 752.0), 66.0, [195.0, 414.0, 262.0, 150.0]),
+            ((360.0, 640.0), 44.0, [8.0, 48.0, 344.0, 524.0], [16.0, 580.0, 328.0, 48.0], Some([20.0, 426.0, 320.0, 28.0]), None, (470.0, 555.0), 61.0, [180.0, 284.0, 241.0, 104.0]),
+            ((844.0, 390.0), 40.0, [8.0, 44.0, 672.0, 338.0], [688.0, 222.0, 140.0, 156.0], None, None, (290.0, 366.0), 54.6, [344.0, 196.0, 300.0, 96.0]),
+            ((1100.0, 700.0), 52.0, [16.0, 60.0, 868.0, 624.0], [900.0, 508.0, 168.0, 160.0], Some([40.0, 455.0, 820.0, 32.0]), Some(491.0), (541.0, 668.0), 91.0, [450.0, 310.0, 420.0, 150.0]),
+        ];
+        for (size, bar, felt, actions, prompt, combo, (top, bottom), cw, pile) in table {
+            let l = layout(Kind::TienLen { players: 4 }, size.into(), Insets::default());
+            let rect = |r: Rect| [r.x, r.y, r.w, r.h];
+            assert_eq!(rect(l.app_bar), [0.0, 0.0, size.0, bar], "{size:?}");
+            assert_eq!(rect(l.felt), felt, "{size:?}");
+            assert_eq!(rect(l.actions), actions, "{size:?}");
+            match prompt {
+                Some(p) => assert!(rect(l.prompt).iter().zip(p).all(|(&a, b)| near(a, b, 4.0)), "{size:?}: prompt {:?}", l.prompt),
+                None => assert!(inside(l.prompt, Rect::new(actions[0], 0.0, actions[2], actions[1])) && inside(l.combo, l.prompt.combine_with(Rect::new(actions[0], 0.0, actions[2], actions[1]))), "{size:?}: prompt and combo in the action column"),
+            }
+            match combo {
+                Some(y) => assert!(near(l.combo.y, y, 4.0) && l.combo.h == 24.0, "{size:?}: combo {:?}", l.combo),
+                None => assert!(prompt.is_none() || l.combo == l.prompt, "{size:?}: the combo shares the prompt's row"),
+            }
+            assert!(near(l.hand.y, top, 4.0) && near(l.hand.bottom(), bottom, 1.0) && near(l.cw, cw, 0.7), "{size:?}: hand {:?} cw {}", l.hand, l.cw);
+            let c = l.pile.center();
+            assert!(near(c.x, pile[0], 1.0) && near(c.y, pile[1], 1.0) && near(l.pile.w, pile[2], 4.0) && near(l.pile.h, pile[3], 2.0), "{size:?}: pile {:?}", l.pile);
+        }
+    }
+
+    #[test]
+    fn the_smallest_phone_folds_the_hand_in_two_and_lifts_the_rows_above_it_clear_of_a_picked_card() {
+        let l = layout(Kind::TienLen { players: 4 }, vec2(320.0, 568.0), Insets::default());
+        assert_eq!((l.mode, l.app_bar.h, [l.felt.x, l.felt.y, l.felt.w, l.felt.h]), (Mode::Small, 44.0, [8.0, 48.0, 304.0, 452.0]));
+        assert_eq!([l.actions.x, l.actions.y, l.actions.w, l.actions.h], [16.0, 508.0, 288.0, 48.0]);
+        assert_eq!(l.rows(13).0, 2, "13 cards in two rows");
+        assert_eq!(l.rows(11).0, 1, "back to one row once it fits");
+        assert!((l.cw - 54.4).abs() < 0.1 && (l.hand.bottom() - 487.0).abs() < 1.0, "the table's hand ends at 492 with its arc: {:?}", l.hand);
+        assert!(l.prompt == l.combo && l.prompt.h == 28.0, "one merged row");
+        assert!(l.prompt.bottom() <= l.hand.y - l.lift(), "the table's row at y 340 would meet a picked card of the top row: {:?} {}", l.prompt, l.hand.y - l.lift());
+        assert!(l.prompt.y >= 340.0 - 20.0 && l.hand.y >= 376.0 - 12.0, "the row and the hand move up no more than that needs: {:?} {:?}", l.prompt, l.hand);
+        let c = l.pile.center();
+        assert!((c.x - 160.0).abs() < 1.0 && (c.y - 232.0).abs() < 2.0 && (l.pile.h - 96.0).abs() < 2.0, "{:?}", l.pile);
+        assert!(l.pile.w < 182.0 && l.pile.w >= 182.0 - 16.0, "the pile zone narrows from 182 to clear the side seats' name plates: {:?}", l.pile);
+        assert!(l.seats[0].tag == l.seats[2].tag && !l.seats[0].tag && l.seats[1].tag, "W and E fall back to name-only plates: {:?}", l.seats);
+    }
+
+    #[test]
+    fn the_seats_sit_in_their_slots() {
+        let l = layout(Kind::TienLen { players: 4 }, vec2(390.0, 844.0), Insets::default());
+        let at: Vec<Vec2> = l.seats.iter().map(|p| p.at).collect();
+        assert!(at.iter().zip([vec2(333.0, 235.0), vec2(195.0, 117.0), vec2(57.0, 235.0)]).all(|(a, b)| a.distance(b) < 1.0), "E, N, W at 390x844: {at:?}");
+        for (size, inset) in windows() {
+            let l = layout(Kind::TienLen { players: 3 }, size, inset);
+            assert!(l.seats[0].at.x > l.felt.center().x && l.seats[1].at.x < l.felt.center().x && (l.seats[0].at.y - l.seats[1].at.y).abs() < 0.01, "{size}: NE then NW");
+            let l = layout(Kind::TienLen { players: 2 }, size, inset);
+            assert!((l.seats[0].at.x - l.felt.center().x).abs() < 0.01, "{size}: N");
+            let s = clampf(l.felt.h / 716.0, 0.72, 1.0);
+            assert!((l.seats[0].r - 24.0 * s).abs() < 0.01, "{size}: seat scale {s}");
+        }
+    }
+
+    #[test]
+    fn the_app_bar_follows_the_mode() {
+        for ((w, h), bar_h, mode) in [((390.0, 844.0), 52.0, Mode::Regular), ((360.0, 640.0), 44.0, Mode::Compact), ((320.0, 568.0), 44.0, Mode::Small), ((844.0, 390.0), 40.0, Mode::Phone), ((1100.0, 700.0), 52.0, Mode::Desk), ((768.0, 1024.0), 52.0, Mode::Regular)] {
+            assert_eq!((bar(vec2(w, h)), Mode::of(vec2(w, h))), (bar_h, mode), "{w}x{h}");
+        }
+    }
 
     #[test]
     fn the_outline_goes_round_the_rectangle() {
