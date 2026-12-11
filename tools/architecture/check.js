@@ -494,7 +494,7 @@ function checkClientFetches(root) {
     const code = blankRust(fs.readFileSync(file, "utf8"));
     for (const m of code.matchAll(/\bload_(files?|string|ttf_font|texture|image|sound)\b/g)) {
       const call = /^\s*(\(|::<)/.test(code.slice(m.index + m[0].length));
-      const path = code.slice(Math.max(0, m.index - 2), m.index) === "::";
+      const path = /::\s*$/.test(code.slice(Math.max(0, m.index - 64), m.index));
       const imported = /\buse\b/.test(code.slice(code.lastIndexOf(";", m.index) + 1, m.index));
       if ((call || path || imported) && !allowed(m[0])) {
         errors.push(`${shown}:${code.slice(0, m.index).split("\n").length}: fetches a file (${m[0]}); only src/common.rs (load_files, over macroquad's loaders) and src/main.rs (load_files, at start) do (docs/adr/0008)`);

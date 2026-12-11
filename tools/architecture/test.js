@@ -297,6 +297,7 @@ try {
   run("fail", "a game fetches through common::load_files", ({ write }) => write("src/games/extra.rs", 'async fn f() { let _ = crate::common::load_files(["x.json"]).await; }\n'), true);
   run("fail", "the lobby fetches through load_files", ({ edit }) => edit("src/lobby.rs", (t) => t + "\nasync fn f() { let _ = load_files([\"x.json\"]).await; }\n"), true);
   run("fail", "main fetches with a macroquad loader directly", ({ edit }) => edit("src/main.rs", (t) => t + "\nasync fn f() { let _ = macroquad::file::load_file(\"x.json\").await; }\n"), true);
+  run("fail", "a loader path across whitespace", ({ write }) => write("src/games/extra.rs", 'async fn f() {\n    let fetch = macroquad::file::\n        load_file;\n    let _ = fetch("x.json").await;\n}\n'), true);
   run("fail", "a game imports load_files", ({ write }) => write("src/games/extra.rs", "use crate::common::load_files;\n"), true);
   run("pass", "a field named load_files is no fetch", ({ edit }) => edit("src/lobby.rs", (t) => t + "\npub struct Options { pub load_files: bool, pub load_image: u8 }\n"), true);
   run("fail", "the strings module fetches by itself", ({ edit }) => edit("src/i18n.rs", (t) => t + "\nasync fn f() { let _ = macroquad::file::load_file(\"i18n/x.json\").await; }\n"), true);
