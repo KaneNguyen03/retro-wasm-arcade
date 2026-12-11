@@ -423,6 +423,21 @@ export class CardTable extends DurableObject<Env> {
     const reset = quotaResetAt(now);
     this.limitedUntil = now - (reset - DAY_MS) < CLOCK.lateReset ? now + CLOCK.limitRecheck : reset;
     this.unread = true;
+    this.wakeAtLimit();
+  }
+
+  private wakeAtLimit(): void {
+    this.lastAlarm = undefined;
+    this.ctx.storage.setAlarm(this.limitedUntil - this.clockSkew).catch(() => {});
+  }
+
+  private markGoneOffline(): void {
+    const s = this.state;
+    if (!s || s.phase === "closed") return;
+    const now = this.now();
+    for (const x of s.seats) {
+      if (x.kind === "human" && x.offlineSince === null && !this.ctx.getWebSockets(x.account!).some((w) => w.readyState === WebSocket.OPEN)) x.offlineSince = now;
+    }
   }
 
   private stopForTheDay<T>(e: unknown, answer: () => T): T {
@@ -431,7 +446,6 @@ export class CardTable extends DurableObject<Env> {
     this.dropGame();
     this.recovered = false;
     this.lastSaved = "";
-    this.lastAlarm = undefined;
     for (const w of this.ctx.getWebSockets()) {
       try {
         w.close(CLOSE_TABLES_FULL, "daily limit");
@@ -469,10 +483,7 @@ export class CardTable extends DurableObject<Env> {
     this.lastAlarm = undefined;
     const s = this.state;
     if (!s || s.phase === "closed") return;
-    const now = this.now();
-    for (const x of s.seats) {
-      if (x.kind === "human" && x.offlineSince === null && !this.ctx.getWebSockets(x.account!).some((w) => w.readyState === WebSocket.OPEN)) x.offlineSince = now;
-    }
+    this.markGoneOffline();
     await this.schedule(this.runPending(), Date.now() + RETRY_AFTER_TIMEOUT_MS);
     this.broadcast();
   }
@@ -601,6 +612,7 @@ export class CardTable extends DurableObject<Env> {
     try {
       await this.bill(always);
     } catch (e) {
+      if (dailyLimitOf(e)) throw e;
       console.error("billing table writes failed", e instanceof Error ? e.message : String(e));
     }
   }
@@ -1333,6 +1345,7 @@ export class CardTable extends DurableObject<Env> {
       try {
         if (b.statements.length > 0) b.done(await this.db.batch(b.statements));
       } catch (e) {
+        if (dailyLimitOf(e)) throw e;
         console.error("billing table writes failed", e instanceof Error ? e.message : String(e));
       }
       return;
@@ -1367,7 +1380,7 @@ export class CardTable extends DurableObject<Env> {
         if (this.alarmRuns.minute !== minute) this.alarmRuns = { minute, n: 0 };
         this.alarmRuns.n += 1;
       }
-    }, () => undefined);
+    }, () => undefined, () => this.wakeAtLimit());
   }
 
   // --- The state machine ---------------------------------------------------
@@ -1380,6 +1393,7 @@ export class CardTable extends DurableObject<Env> {
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
+    this.markGoneOffline();
     if (this.wake && this.state) {
       const { saved, stored } = this.wake;
       this.wake = null;
@@ -1971,6 +1985,7 @@ export class CardTable extends DurableObject<Env> {
     try {
       await this.bill(true, 2);
     } catch (e) {
+      if (dailyLimitOf(e)) throw e;
       s.closeTries = (s.closeTries ?? 0) + 1;
       s.closeAt = this.now() + Math.min(CLOCK.closeRetry * 2 ** (s.closeTries - 1), CLOCK.closeRetryMax);
       console.error("closing waits for the table's last bill", e instanceof Error ? e.message : String(e));

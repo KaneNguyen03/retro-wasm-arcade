@@ -163,3 +163,41 @@ export async function writes(table: string, f: () => Promise<void>): Promise<num
 export function internals<R>(table: string, f: (t: any) => R | Promise<R>): Promise<R> {
   return inside(table, f);
 }
+
+const STORAGE_WRITES = ["put", "setAlarm", "deleteAll", "delete"];
+
+/**
+ * Makes the table's storage calls `ops` (its writes, by default) fail with
+ * `message`, as a spent daily quota does; `restoreStorage` undoes it.
+ * `deleteAlarm` is never failed: `runDurableObjectAlarm` calls it itself.
+ */
+export function failStorage(table: string, message: string, ops: string[] = STORAGE_WRITES): Promise<void> {
+  return inside(table, (t: any) => {
+    const st = t.ctx.storage;
+    st.__kept = st.__kept ?? Object.fromEntries([...STORAGE_WRITES, "get", "getAlarm"].map((op) => [op, st[op]]));
+    for (const op of ops) st[op] = () => Promise.reject(new Error(message));
+  });
+}
+
+/** Gives the table its storage calls back after `failStorage`. */
+export function restoreStorage(table: string): Promise<void> {
+  return inside(table, (t: any) => {
+    const st = t.ctx.storage;
+    for (const [op, f] of Object.entries(st.__kept ?? {})) st[op] = f;
+  });
+}
+
+/** The table's stop for a spent daily quota (memory only): until when (the table's clock), and whether it reads its state again first. */
+export function dailyStop(table: string): Promise<{ until: number; unread: boolean }> {
+  return inside(table, (t: any) => ({ until: t.limitedUntil as number, unread: t.unread as boolean }));
+}
+
+/** Reads the table's state from storage again, as its constructor does. */
+export function reload(table: string): Promise<void> {
+  return inside(table, (t: any) => t.load());
+}
+
+/** Runs the table's alarm handler now, whether or not an alarm is due. */
+export function alarmNow(table: string): Promise<void> {
+  return inside(table, (t: any) => t.alarm());
+}

@@ -529,7 +529,10 @@ async function googleLink(env: Env, req: Request, now: number, keys: KeySource):
     const done = await env.DB.prepare("UPDATE accounts SET google_sub = ? WHERE id = ? AND google_sub IS NULL")
       .bind(sub, a.id)
       .run()
-      .catch(() => null);
+      .catch((e: unknown) => {
+        if (dailyLimitOf(e)) throw e;
+        return null;
+      });
     if (!done || done.meta.changes !== 1) {
       throw new HttpError(409, "link_conflict", "linked elsewhere at the same moment; try again");
     }

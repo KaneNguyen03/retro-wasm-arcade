@@ -710,7 +710,8 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   tier and daily loss caps, refunds on abort and of stale hands.
 - `server/test/google.test.ts`: ID token verification with keys made in the
   test (valid, wrong audience, issuer, expired, not yet valid, forged,
-  unknown key, wrong algorithm, tampered), linking, the second-device switch
+  unknown key, wrong algorithm, tampered), linking (a spent D1 quota is a
+  503, not `link_conflict`), the second-device switch
   with no loss, one Google account per game account, sign-out.
 - `server/test/quota.test.ts`: the free plan's daily-limit texts (D1's
   reads and writes with or without `D1_ERROR`, through `cause`; the four
@@ -718,7 +719,8 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   ones included; the reset at the next 00:00 UTC.
 - `server/test/daily-limit.test.ts`: the Worker's `503 daily_limit` (with
   `resetsAt`, `Retry-After` and CORS) for D1's spent writes and reads, a run's
-  finish a 503 and never the replay's 409, the health check without D1,
+  finish a 503 and never the replay's 409 (even for an error that names
+  both, while a plain CHECK is still a 409), the health check without D1,
   other errors still 500, every table route when a table or the lobby
   cannot run, a table's own `daily_limit` passed on while its `busy` stays
   `busy`, and a table's socket answered by the Worker and closed with 4006.

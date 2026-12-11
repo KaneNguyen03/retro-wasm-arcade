@@ -209,7 +209,8 @@ reviews:
         Never copy a card rule into TypeScript: the server calls the wasm. Values the client or the page
         share come from gen/proto.ts (generated from crates/proto), and the points rule, each game's limits and
         the judge of a run, and the Vietnam day and week from the wasm through games.ts and time.ts: flag one
-        defined again here, and any import in gen/proto.ts.
+        defined again here, and any import in gen/proto.ts, or in the leaves tables/config.ts and quota.ts
+        beyond gen/proto.ts.
         Debt here: tables/table.ts mixes the framework and both games (branches on game id); swallowed errors
         in alarms, commit or report paths; magic numbers outside tables/config.ts.
 

@@ -60,6 +60,27 @@ describe("the free plan's daily limit, at the Worker", () => {
     expectDailyLimit(await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: a.key, body: { score: 900, won: false, seconds: 60 }, origin: ORIGIN, env: { DB } }), "a run's finish: 503, never the replay's 409, so the client banks it");
   });
 
+  it("tells a spent quota before a replay at a run's finish, where both would match, and still answers a replay 409", async () => {
+    const a = await newAccount();
+    const db = env.DB;
+    const batchRejecting = (text: string) =>
+      new Proxy(db, {
+        get: (target, prop) => {
+          if (prop === "batch") return () => Promise.reject(new Error(text));
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    for (const [text, want] of [
+      [`${D1_WRITES} CHECK constraint failed: spends`, [503, "daily_limit"]],
+      ["D1_ERROR: CHECK constraint failed: spends", [409, "ticket_used"]],
+    ] as const) {
+      const ticket = await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: NOW - 60_000 });
+      const r = await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: a.key, body: { score: 900, won: false, seconds: 60 }, env: { DB: batchRejecting(text) } });
+      expect([r.status, r.data.error], text).toEqual(want);
+    }
+  });
+
   it("answers 503 daily_limit when D1's daily reads are spent, and the health check needs no D1", async () => {
     const a = await newAccount();
     expectDailyLimit(await call("GET", "/v1/me", { key: a.key, origin: ORIGIN, env: { DB: d1Failing(D1_READS, false) } }), "the profile");

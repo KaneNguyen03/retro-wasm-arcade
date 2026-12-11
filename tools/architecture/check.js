@@ -14,7 +14,7 @@ const CRATES = {
 
 const SERVER = "server/src";
 const GENERATED = "gen/proto.ts";
-const SERVER_LEAVES = [GENERATED, "tables/config.ts"];
+const SERVER_LEAVES = [GENERATED, "tables/config.ts", "quota.ts"];
 const WASM_IMPORTER = "core.ts";
 const CORE_NAMES = ["core", "coreGeneration", "guarded"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];

@@ -66,13 +66,17 @@ The caps above keep the tables inside the free plan, but a quota can still
 run out (the PoC on the same account, an estimate missed). A table that
 meets a spent daily quota (`dailyLimitOf`, `docs/backend.md`, "The daily
 limit"), in its storage or in D1 at a deal, a bill or the escrow, stops
-for the day instead of failing the event:
+for the day instead of failing the event. A bill counts too: a table that
+went on after its bills failed would write unmetered.
 
 - **Nothing is written.** It closes every socket with 4006, and from then
   on answers from memory: an admit or a socket `503 daily_limit` (the
-  Worker closes the socket with 4006), a message by closing its socket,
-  an alarm by doing nothing. Its storage stays its last good save, and a
-  move it could not save is gone.
+  Worker closes the socket with 4006), a message by closing its socket.
+  Its storage stays its last good save, and a move it could not save is
+  gone. The one write it tries is an alarm for the end of the stop, so it
+  wakes by itself; with its storage writes spent that fails too, and the
+  table sleeps until it is next called (an alarm that comes meanwhile tries
+  again).
 - **Its first read too.** The constructor's read of the state goes
   through the same path: a spent quota stops the table instead of letting
   `blockConcurrencyWhile` reset the object, which no code could have
@@ -81,7 +85,9 @@ for the day instead of failing the event:
   came late) it checks again after 10 minutes instead
   (`CLOCK.lateReset`, `CLOCK.limitRecheck`). Then it reads its state again
   and goes on as after an eviction: holds being taken are refunded, a
-  settlement cut short is sent again.
+  settlement cut short is sent again, and a seated person with no open
+  socket (the stop closed it) is marked offline, so the seat hold runs and
+  then frees the seat. Every reload does this, after an eviction too.
 - **A stale hand is voided.** A hand whose turn began more than 30 minutes
   ago (`CLOCK.staleTurn`) is aborted when the table wakes, as `too_long`:
   every stake refunded, nothing settled. A void that runs again after its
@@ -1351,7 +1357,9 @@ between people who talk; the caps above bound what collusion can move.
   byte for byte, and answers an admit, a new socket and an alarm from memory
   until 00:00 UTC; in the first hours of a UTC day it checks again after 10
   minutes and plays the same hand on from its last save; D1 spent at the
-  deal stops it the same way; a quota met while reading the state back
+  deal stops it the same way and leaves an alarm for the end of the stop;
+  a bill, and the closing bill, that meet a spent D1 stop it; the players
+  it closed out are offline after the reload; a quota met while reading the state back
   after a timed-out event stops it; its first read stops it rather than
   resetting it, while any other error still throws; and a staked hand it
   was stopped in is voided when it wakes, every stake refunded once, even
