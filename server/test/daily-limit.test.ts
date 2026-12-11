@@ -112,6 +112,23 @@ describe("the free plan's daily limit, at the Worker", () => {
     }
   });
 
+  it("lets quick join try the next table when one table says the day's limit is reached, and answers daily_limit only when every try did", async () => {
+    const real = env.TABLES;
+    let first = true;
+    const TABLES = {
+      idFromName: (n: string) => real.idFromName(n),
+      get: (id: DurableObjectId) => {
+        if (!first) return real.get(id);
+        first = false;
+        return { fetch: answering(503, { error: "daily_limit" }) };
+      },
+    } as unknown as typeof real;
+    const r = await call("POST", "/v1/tables/quick", { key: (await newAccount()).key, body: { room: "beginner" }, origin: ORIGIN, env: { TABLES } });
+    expect([r.status, typeof r.data.ticket], "seated at the next table").toEqual([200, "string"]);
+    const all = namespace(env.TABLES, answering(503, { error: "daily_limit" }));
+    expectDailyLimit(await call("POST", "/v1/tables/quick", { key: (await newAccount()).key, body: { room: "beginner" }, origin: ORIGIN, env: { TABLES: all } }), "every table said so");
+  });
+
   it("passes a table's own daily_limit answer on as daily_limit, while its busy answer stays busy", async () => {
     const a = await newAccount();
     const limited = namespace(env.TABLES, answering(503, { error: "daily_limit", resetsAt: RESET }));
