@@ -189,9 +189,10 @@ Rust (from `cargo metadata --no-deps`, offline):
 - Only `src/common.rs` and `src/main.rs` fetch files: `common.rs` holds
   `load_files`, the one caller of macroquad's loaders (`load_file`,
   `load_string`, `load_texture`, `load_image`, `load_ttf_font`,
-  `load_sound`), and `main.rs` calls it for the font and the card screens'
-  strings. A call to `load_files` or to those loaders anywhere else in
-  `src/` fails; comments and strings do not count
+  `load_sound`), and `main.rs` calls it, and nothing else that fetches, for
+  the font and the card screens' strings. A call to `load_files` or to those
+  loaders, a path to one or an import of one, anywhere else in `src/` fails;
+  comments, strings and other uses of the names (a field) do not count
   ([ADR 0008](adr/0008-card-strings-fetched-as-json.md)). **(checked)**
 - Inside the client: games use Shared, the Card UI and `tables.rs`, not each
   other and not the Lobby; Shared uses nothing above it. The code breaks

@@ -43,8 +43,9 @@ macroquad's loaders that fetch a file (`load_file`, `load_string`,
   in the canonical format, drawable by the font, and with as many `{}` in
   each language.
 - **Checks.** The guardrail allows JSON in `assets/i18n/` and nothing else
-  new. `tools/architecture/check.js` fails a call to `load_files` or to one
-  of those loaders anywhere else in `src/`, outside comments and strings. The browser check asserts both files load before the first frame,
+  new. `tools/architecture/check.js` fails a call to, a path to or an import
+  of `load_files` or one of those loaders anywhere else in `src/`
+  (`main.rs`: anything but `load_files`), outside comments and strings. The browser check asserts both files load before the first frame,
   and drives the retry and the error box.
 - **Costs.** A card string is edited in two JSON files and its key added to
   `@cards`. Tests and tooling read the files rather than the Rust source.
