@@ -300,11 +300,12 @@ impl TableLayout {
     /// picked card's raised part first (it is drawn over its neighbours),
     /// then the strips of `hits`, the last drawn first.
     pub fn card_at(&self, n: usize, lift: impl Fn(usize) -> f32, p: Vec2) -> Option<usize> {
-        let cards = self.cards(n);
+        let (cards, first) = (self.cards(n), n.div_ceil(self.rows(n).0));
         let ch = self.cw * CARD_RATIO;
         let raised = (0..n).rev().find(|&i| {
             let (c, up) = (cards[i].0, lift(i));
-            up > 0.0 && Rect::new(c.x - self.cw / 2.0, c.y - ch / 2.0 - up - HIT_UP, self.cw, up + HIT_UP).contains(p)
+            let above = if i < first { HIT_UP } else { 0.0 };
+            up > 0.0 && Rect::new(c.x - self.cw / 2.0, c.y - ch / 2.0 - up - above, self.cw, up + above).contains(p)
         });
         let hits = self.hits(n, &lift);
         raised.or_else(|| (0..n).rev().find(|&i| hits[i].contains(p)))
@@ -560,10 +561,13 @@ pub(crate) mod tests {
     #[test]
     fn nothing_overlaps_on_short_and_narrow_windows_either() {
         let mut bad = Vec::new();
-        for (w, h) in [(740.0, 300.0), (844.0, 340.0), (568.0, 320.0), (375.0, 548.0), (320.0, 460.0), (667.0, 375.0), (768.0, 1024.0)] {
+        let notch = |w: f32, h: f32| if h > w { Insets { top: 47.0, right: 0.0, bottom: 34.0, left: 0.0 } } else { Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 } };
+        let plain = [(740.0, 300.0), (844.0, 340.0), (568.0, 320.0), (375.0, 548.0), (320.0, 460.0), (667.0, 375.0), (768.0, 1024.0)].map(|(w, h)| (w, h, Insets::default()));
+        let notched = [(812.0, 375.0), (375.0, 812.0), (932.0, 430.0), (430.0, 932.0)].map(|(w, h)| (w, h, notch(w, h)));
+        for (w, h, inset) in plain.into_iter().chain(notched) {
             for players in 2..=4 {
-                let l = layout(Kind::TienLen { players }, vec2(w, h), Insets::default());
-                let at = format!("{w}x{h} {players} players ({:?}) pile {:?} cw {}", l.mode, l.pile, l.pile_cw);
+                let l = layout(Kind::TienLen { players }, vec2(w, h), inset);
+                let at = format!("{w}x{h} {inset:?} {players} players ({:?})", l.mode);
                 if std::panic::catch_unwind(|| assert_apart(&l, &at)).is_err() { bad.push(at); }
             }
         }
@@ -694,7 +698,15 @@ pub(crate) mod tests {
                     let c = cards[k].0;
                     let raised = vec2(c.x + l.cw / 2.0 - 3.0, c.y - ch / 2.0 - l.lift() + 3.0);
                     assert_eq!(l.card_at(n, lift, raised), Some(k), "{size}: the raised right corner of card {k} of {n}");
-                    assert_eq!(l.card_at(n, lift, raised - vec2(0.0, 10.0)), Some(k), "{size}: just above card {k} of {n}");
+                    if k < n.div_ceil(l.rows(n).0) {
+                        assert_eq!(l.card_at(n, lift, raised - vec2(0.0, 10.0)), Some(k), "{size}: just above card {k} of {n}");
+                    }
+                }
+                let first = n.div_ceil(l.rows(n).0);
+                for k in first..n {
+                    let lift = |i: usize| if i == k { l.lift() } else { 0.0 };
+                    let top = cards[0].0 - vec2(l.cw * 0.3, l.cw * 0.5);
+                    assert_eq!(l.card_at(n, lift, top), Some(0), "{size}: a picked lower card {k} of {n} takes no tap from the top row");
                 }
             }
         }
