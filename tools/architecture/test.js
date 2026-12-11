@@ -294,6 +294,8 @@ try {
   run("fail", "a web plugin with a computed import()", ({ write }) => write("web/extra.js", "const u = location.hash;\nimport(u);\n"));
   run("fail", "a game fetches a file at run time", ({ write }) => write("src/games/extra.rs", 'async fn f() { let _ = macroquad::file::load_file("x.json").await; }\n'), true);
   run("fail", "the lobby loads a texture", ({ edit }) => edit("src/lobby.rs", (t) => t + "\nasync fn f() { let _ = load_texture(\"x.png\").await; }\n"), true);
+  run("fail", "a game fetches through common::load_files", ({ write }) => write("src/games/extra.rs", 'async fn f() { let _ = crate::common::load_files(["x.json"]).await; }\n'), true);
+  run("fail", "the lobby fetches through load_files", ({ edit }) => edit("src/lobby.rs", (t) => t + "\nasync fn f() { let _ = load_files([\"x.json\"]).await; }\n"), true);
   run("fail", "the strings module fetches by itself", ({ edit }) => edit("src/i18n.rs", (t) => t + "\nasync fn f() { let _ = macroquad::file::load_file(\"i18n/x.json\").await; }\n"), true);
   run("fail", "the lobby loads an image", ({ edit }) => edit("src/lobby.rs", (t) => t + "\nasync fn f() { let _ = macroquad::texture::load_image(\"x.png\").await; }\n"), true);
   run("pass", "a doc comment and a string name load_file", ({ edit }) => edit("src/lobby.rs", (t) => t + "\n/// Not `load_file`: the lobby fetches nothing.\npub fn f() -> &'static str { \"load_file\" }\n"), true);
