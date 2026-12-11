@@ -117,7 +117,7 @@ pub struct Seat<'a> {
     /// The field's width: the plate stays inside it.
     pub field_w: f32,
     /// A plate laid out by the table (`table::Pod`): the name at 14 and the
-    /// tag at 12 in it, fitted, never under 12.
+    /// tag at 13 in it, fitted, never under 13.
     pub plate: Option<Rect>,
 }
 
@@ -185,9 +185,10 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
     let plate = if let Some(p) = s.plate {
         deck::name_plate(p, s.turn);
         let ny = if s.tag.is_some() { p.y + 15.0 } else { p.center().y + 5.0 };
-        crate::kit::label(s.name, p.center().x, ny, 14.0, p.w - 12.0, 12.0, alpha(deck::pal().text_hi, a), 0.5);
+        let least = crate::ui::size::LABEL;
+        crate::kit::label(s.name, p.center().x, ny, 14.0, p.w - 12.0, least, alpha(deck::pal().text_hi, a), 0.5);
         if let Some((tag, c)) = s.tag {
-            crate::kit::label(tag, p.center().x, p.y + 29.0, 12.0, p.w - 12.0, 12.0, alpha(c, a), 0.5);
+            crate::kit::label(tag, p.center().x, p.y + 29.0, least, p.w - 12.0, least, alpha(c, a), 0.5);
         }
         p
     } else {

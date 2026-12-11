@@ -44,6 +44,7 @@ pub(super) fn assert_end_clear(g: &TienLen, ctx: &str) {
     let geo = g.geo();
     let field = Rect::new(0.0, 0.0, geo.size.x, geo.size.y);
     let sheet = g.sheet_rect();
+    assert!(sheet.h >= 164.0, "{ctx}: four rows of the sheet need 164 tall: {sheet:?}");
     let rects = g.end_rects();
     assert!(!rects.is_empty(), "{ctx}: something is drawn at the seats");
     for (seat, r) in rects {

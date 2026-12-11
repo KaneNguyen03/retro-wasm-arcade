@@ -1253,10 +1253,9 @@ impl TienLen {
     fn end_spot(&self, seat: u8) -> (f32, f32, Vec2, usize) {
         if let Some(l) = self.fluid() {
             let Some(pod) = seat.checked_sub(1).and_then(|i| l.seats.get(i as usize)) else {
-                let (w, step, all) = (0.62 * l.cw, 0.47 * l.cw, cards::tien_len::HAND);
-                let per = (((l.hand.w - w) / step) as usize + 1).min(all);
-                let up = (all.div_ceil(per) - 1) as f32 * w * 1.15;
-                return (w, step, vec2(l.hand.center().x, l.hand.bottom() - w * CARD_RATIO / 2.0 - up), per);
+                let (w, all) = (0.5 * l.cw, cards::tien_len::HAND);
+                let step = (0.42 * l.cw).min((l.hand.w - w) / (all - 1) as f32);
+                return (w, step, vec2(l.hand.center().x, l.hand.bottom() - w * CARD_RATIO / 2.0), all);
             };
             let (w, step) = (pod.r * 26.0 / 24.0, pod.r * 10.0 / 24.0);
             let side = (pod.badge.x - pod.at.x).signum();
@@ -1290,7 +1289,9 @@ impl TienLen {
         let side = if seat == 2 || seat == 3 { 1.0 } else { -1.0 };
         let r = if seat == 0 { 26.0 } else { 18.0 };
         let dx = (n.min(per) as f32 - 1.0) * step / 2.0 + w / 2.0 + r + 6.0;
-        (center + vec2(side * dx, 0.0), r)
+        let at = center + vec2(side * dx, 0.0);
+        let left = self.fluid().map_or(f32::MIN, |l| l.felt.x + r + 4.0);
+        (vec2(at.x.max(left), at.y), r)
     }
 
     fn end_cards(&self, seat: u8) -> Option<(CardSet, bool)> {
@@ -1660,7 +1661,7 @@ impl TienLen {
         });
         let line = |s: &str, size: f32, color: Color| {
             if fluid.is_some() {
-                kit::label(s, cx, g.note_y, size, room, 12.0, color, 0.5);
+                kit::label(s, cx, g.note_y, size, room, crate::ui::size::LABEL, color, 0.5);
                 return;
             }
             let size = size.min(size * room / width(s, size).max(1.0));
@@ -1774,9 +1775,17 @@ impl TienLen {
             let room = sides.map(|(w, step, c, _)| (c.x - cx).abs() - 3.0 * step - w / 2.0 - 8.0).fold(f32::MAX, f32::min);
             let (w, most): (f32, f32) = if l.mode.upright() { ((l.felt.w - 16.0).min(400.0), 182.0) } else { ((2.0 * room).min(500.0), 220.0) };
             let x = cx - w / 2.0;
-            let top = l.seats.iter().filter(|p| p.plate.x < x + w && p.plate.right() > x).map(|p| p.plate.bottom() + 8.0).fold(l.felt.y, f32::max);
             let (ew, _, own, _) = self.end_spot(0);
             let bottom = own.y - ew * CARD_RATIO / 2.0 - 8.0;
+            let clear = |plates: bool| {
+                let under = |(i, p): (usize, &table::Pod)| {
+                    let (w, _, c, _) = self.end_spot(i as u8 + 1);
+                    let seat = (p.at.y + p.r + 6.5).max(c.y + w * (1.15 + CARD_RATIO / 2.0));
+                    if plates { seat.max(p.plate.bottom()) } else { seat }
+                };
+                l.seats.iter().enumerate().filter(|(_, p)| p.plate.x < x + w && p.plate.right() > x).map(under).fold(l.felt.y, f32::max) + 8.0
+            };
+            let top = if bottom - clear(true) >= 164.0 { clear(true) } else { clear(false) };
             let h = most.min(bottom - top);
             return Rect::new(x, clampf(l.pile.center().y - h / 2.0, top, bottom - h), w, h);
         }

@@ -416,9 +416,10 @@ imagined deals is at most about 2 to 3 ms natively).
 - **Layout:** offline play fills the window in dp (`table::layout`,
   `ArcadeGame::layout_fluid`). The hand rests on the felt's near edge;
   today's four buttons sit in one row below it on an upright phone, or
-  in the column on its right on a wide window. Cards are 0.17 of a phone's
-  width (48–72 dp); two overlapping rows only when one row's step falls
-  under 20 dp. The hand follows a shallow arc; taps pick a visible strip,
+  in the column on its right on a wide window. Cards are 0.17 of the
+  width on an upright screen (48–72 dp), 0.14 of the height on a phone on
+  its side (48–60) and 0.13 of the height on a desktop (64–96); two
+  overlapping rows only when one row's step falls under 20 dp. The hand follows a shallow arc; taps pick a visible strip,
   from the last card back. The layout's native tests cover seven sizes
   from 320x568 to 1440x900, with and without a notch. The room picker and
   online still use the fixed 420x860 / 1000x520 fields for now (Bàn Êm
