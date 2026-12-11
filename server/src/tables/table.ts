@@ -1394,17 +1394,17 @@ export class CardTable extends DurableObject<Env> {
       }
     }
     const h = this.state?.hand;
+    const stale = this.state?.phase === "playing" && !!h && this.now() - h.turnSince > CLOCK.staleTurn;
     if (h && h.escrow === "holding" && h.ref) {
       await refund(this.db, h.ref, this.now());
       h.escrow = "refunded";
       h.staked = [];
       await this.save();
-    } else if (h && h.escrow === "settling") {
+    } else if (h && h.escrow === "settling" && !stale) {
       await this.endHand();
       await this.commit();
     }
-    const s = this.state;
-    if (s?.phase === "playing" && s.hand && this.now() - s.hand.turnSince > CLOCK.staleTurn) {
+    if (stale) {
       await this.abort("too_long");
       await this.commit();
     }

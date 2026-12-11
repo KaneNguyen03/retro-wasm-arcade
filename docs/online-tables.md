@@ -86,14 +86,18 @@ went on after its bills failed would write unmetered.
   the reset stops the table again, until the 00:00 UTC after that. The
   first call after the stop reads its state again and goes on as after an
   eviction: holds being taken are refunded, a
-  settlement cut short is sent again, and a seated person with no open
+  settlement cut short is sent again (unless the hand is stale, below),
+  and a seated person with no open
   socket (the stop closed it) is marked offline, so the seat hold runs and
   then frees the seat. Every reload does this, after an eviction too.
 - **A stale hand is voided.** A hand whose turn began more than 30 minutes
   ago (`CLOCK.staleTurn`) is aborted when the table wakes, as `too_long`:
-  every stake refunded, nothing settled. A void that runs again after its
-  own save failed refunds nothing more: the escrow refuses a second finish
-  of the same hand.
+  every stake refunded, nothing settled. That holds for a hand whose
+  settlement was cut short too: no payout is started past the threshold,
+  but one D1 already made is honoured (the escrow refuses the refund, and
+  the hand reports what was paid). A void that runs again after its own
+  save failed refunds nothing more: the escrow refuses a second finish of
+  the same hand.
 
 When no Durable Object code can run at all (their requests or duration
 spent), the Worker answers instead: `503 daily_limit` to every table route,
@@ -1363,9 +1367,10 @@ between people who talk; the caps above bound what collusion can move.
   it closed out are offline after the reload; a quota met while reading the state back
   after a timed-out event stops it; its first read stops it rather than
   resetting it, closing the sockets it woke with, while any other error
-  still throws; and a staked hand it
-  was stopped in is voided when it wakes, every stake refunded once, even
-  when the void's own save fails and it runs again.
+  still throws; a stale hand whose settlement was cut short is voided
+  rather than settled, and a payout D1 already made is honoured; and a
+  staked hand it was stopped in is voided when it wakes, every stake
+  refunded once, even when the void's own save fails and it runs again.
 - `server/test/tables.test.ts` (Miniflare, the Durable Objects for real):
   quick join puts four at one table and a fifth at another; bots fill after
   the wait; illegal moves (not in hand, not a combination, stale, bad input,

@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import { handle } from "../src/index";
 import { CLOSE_TABLES_FULL } from "../src/gen/proto";
 import { quotaResetAt } from "../src/quota";
-import { CLOCK } from "../src/tables/config";
+import { CLOCK, ROOMS } from "../src/tables/config";
+import { settle as settleStakes } from "../src/tables/escrow";
 import { utcDayOf } from "../src/time";
 import { call, freshIp, MINUTE, NOW } from "./helpers";
 import { D1_WRITES, DO_ROWS_READ, DO_ROWS_WRITTEN } from "./quota-texts";
 import { alarmNow, clock, dailyStop, failStorage, ioTimeout, patch, reload, restoreStorage, snapshot, vars } from "./seams";
 import { advance, coins, deal, plainDeals, Player, privateRoom, skew, until } from "./tables-helpers";
+import { evict } from "./connection-helpers";
 
 const storedOf = (table: string) => snapshot(table, async (v) => JSON.stringify(await v.stored()));
 const nowOf = (table: string) => clock(table, (c) => c.now());
@@ -133,6 +135,41 @@ describe("a card table past the free plan's daily limit", () => {
     await failStorage(host.table, "SQLITE_IOERR", ["get"]);
     await expect(reload(host.table)).rejects.toThrow("SQLITE_IOERR");
     await restoreStorage(host.table);
+  });
+
+  it("voids, rather than settles, a stale hand whose settlement was cut short, and honours a payout D1 already made", async () => {
+    for (const paidInD1 of [false, true]) {
+      const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
+      await a.join("/v1/tables/rooms", { room: "beginner" });
+      await plainDeals(a.table);
+      await b.join(`/v1/tables/rooms/${a.state.code}`);
+      await deal(a, { t: "start" });
+      const hand = await snapshot(a.table, (v) => ({ ref: v.state!.hand!.ref!, staked: v.state!.hand!.staked, seats: v.state!.seats.length }));
+      await patch(a.table, (st) => {
+        st.hand!.escrow = "settling";
+      }, true);
+      if (paidInD1) {
+        const units = Array.from({ length: hand.seats }, () => 0);
+        const [sa, sb] = [a.id, b.id].map((id) => hand.staked.find((x) => x.account === id)!);
+        units[sa.seat] = 2;
+        units[sb.seat] = -2;
+        await settleStakes(env.DB, hand.ref, units, ROOMS.beginner, hand.staked, NOW);
+      }
+      const paid = [await coins(a.id), await coins(b.id)];
+      await evict(a.table, CLOCK.staleTurn + MINUTE);
+      await resume(a);
+      const st = await snapshot(a.table, async (v) => (await v.stored()).state);
+      const row = await env.DB.prepare("SELECT settles, outcome FROM coin_hands WHERE ref = ?").bind(hand.ref).first();
+      if (paidInD1) {
+        expect([st.phase, st.hand.result.aborted, st.hand.escrow], "D1's payout honoured").toEqual(["results", "too_long", "settled"]);
+        expect([await coins(a.id), await coins(b.id)], "nothing moves again").toEqual(paid);
+        expect(row).toEqual({ settles: 1, outcome: "settled" });
+      } else {
+        expect([st.phase, st.hand.result.aborted, st.hand.escrow], "voided, not settled").toEqual(["results", "too_long", "refunded"]);
+        expect([await coins(a.id), await coins(b.id)], "every stake back").toEqual([1000, 1000]);
+        expect(row).toEqual({ settles: 1, outcome: "refund" });
+      }
+    }
   });
 
   it("voids a staked hand it was stopped in when it wakes after the reset: every stake refunded once, even when the void's own save fails and it runs again", async () => {
