@@ -91,12 +91,12 @@ describe("a card table past the free plan's daily limit", () => {
 
   it("stops the same way when D1 is spent at the deal: sockets closed with 4006, no hand dealt", async () => {
     const [host, guest] = await privateRoom(1);
+    const before = await storedOf(host.table);
     await vars(host.table, (e) => ({ DB: batchFailing(e.DB, () => Promise.reject(new Error(D1_WRITES))) }));
     host.send({ t: "start" });
     await until(() => host.closedWith !== null && guest.closedWith !== null, "both sockets closed");
     expect([host.closedWith, guest.closedWith]).toEqual([CLOSE_TABLES_FULL, CLOSE_TABLES_FULL]);
-    const stored = await snapshot(host.table, async (v) => (await v.stored()).state);
-    expect([stored.phase, stored.hands]).toEqual(["waiting", 0]);
+    expect(await storedOf(host.table), "no hand dealt, and nothing stored by the stop").toBe(before);
   });
 
   it("stops, instead of an unhandled rejection, when reading its state back after a timed-out event meets a spent quota", async () => {
