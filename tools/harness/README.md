@@ -311,7 +311,12 @@ At every screen size: the lobby makes a guest account and reads it
 (`online-lobby`); Bomb Maze, played to a loss by its script, takes a run
 ticket, sends its result and gets points from the server, with nothing
 banked on the device (`online-run`); Ranking fetches the live board with
-the seeded players and this one's rank (`online-ranking`); Profile shows
+the seeded players and this one's rank (`online-ranking`); after a run
+from another device, the player's card shows the rank told earlier, marked
+not fresh, because the check's `wrangler dev` runs with the
+development-only `RANK_BUDGET_TEST` set to 1 (one fresh count an hour,
+top-50 viewers counted too) (`online-ranking-earlier`, with a second shot
+scrolled to the card on a window under 640 px tall); Profile shows
 the account card with SHOW CODE and ENTER CODE, and SIGN IN WITH GOOGLE
 when `web/arcade_net.js` has a client id (none otherwise) (`online-profile`). On the desktop also: EDIT sends the
 nickname and the board shows it, SHOW CODE shows the stored recovery code,

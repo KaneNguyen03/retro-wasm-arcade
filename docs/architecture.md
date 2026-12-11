@@ -186,11 +186,13 @@ Rust (from `cargo metadata --no-deps`, offline):
 - A new workspace crate fails the check until it has a layer here and in
   `tools/architecture/check.js`; a layered crate that leaves the workspace
   fails too. **(checked)**
-- Only `src/common.rs` calls macroquad's loaders that fetch a file
-  (`load_file`, `load_string`, `load_texture`, `load_image`,
-  `load_ttf_font`, `load_sound`; comments and strings do not count): its
-  `load_files` fetches the font and the card screens' strings together,
-  once, before the first frame
+- Only `src/common.rs` and `src/main.rs` fetch files: `common.rs` holds
+  `load_files`, the one caller of macroquad's loaders (`load_file`,
+  `load_string`, `load_texture`, `load_image`, `load_ttf_font`,
+  `load_sound`), and `main.rs` calls it, and nothing else that fetches, for
+  the font and the card screens' strings. Anywhere else in `src/`, any use
+  of those names fails (a call, a path, an import, a value), except as a
+  struct field; comments and strings do not count
   ([ADR 0008](adr/0008-card-strings-fetched-as-json.md)). **(checked)**
 - Inside the client: games use Shared, the Card UI and `tables.rs`, not each
   other and not the Lobby; Shared uses nothing above it. The code breaks
@@ -294,7 +296,12 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
 - **Server:** D1 from `index.ts`, from `coins.ts` and `tables/escrow.ts`
   (the handle is passed in by `index.ts`, or by `table.ts` through
   `escrow.ts` for eligibility, pair caps, holds and settlement), and from
-  `tables/table.ts` (hand counters with `DB.batch`). Durable Object storage
+  `tables/table.ts` (hand counters with `DB.batch`). The leaderboard route,
+  a read for everyone else, writes for a signed-in view that needs a fresh
+  rank count: the day's `table_writes` row (the rank budget's rows and its
+  writes in the tables' D1 tally, within the board's share of it), the player's `weekly` row and a
+  `rate_limits` counter (`docs/backend.md`, "The budget for fresh rank
+  counts"). Durable Object storage
   in `table.ts` and `lobby.ts`; alarms in `table.ts`. Fetches: to Google in
   `google.ts`; from `index.ts` to both Durable Objects; from a table to the
   lobby in `report()` and `lobbyAllows()`. `config.ts` is pure, and so is
