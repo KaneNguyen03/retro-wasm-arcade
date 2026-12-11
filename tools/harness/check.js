@@ -203,6 +203,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     deviceScaleFactor: dpr,
     hasTouch: viewport.touch,
     isMobile: viewport.touch,
+    locale: "en-US",
+    timezoneId: "UTC",
   });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -219,21 +221,26 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
 
   let rec = null;
   let wasm = null;
+  let strings = [];
   const issue = (kind, text) => {
     if (rec && !IGNORED_CONSOLE.some((re) => re.test(text))) {
       rec.issues.push({ kind, text });
     }
   };
-  const watch = (p) => {
+  const watch = (p, failing = null) => {
+    const failed = (url) => failing !== null && url.split("?")[0].endsWith(failing);
     p.on("console", (m) => {
-      if (m.type() === "error" || m.type() === "warning") {
+      if ((m.type() === "error" || m.type() === "warning") && !(failed(m.location().url || "") && m.text() === "Failed to load resource: net::ERR_FAILED")) {
         issue(`console ${m.type()}`, m.text());
       }
     });
     p.on("pageerror", (e) => issue("page error", String(e)));
     p.on("crash", () => issue("page error", "the page crashed"));
-    p.on("requestfailed", (r) => issue("request failed", `${r.url()} ${r.failure() ? r.failure().errorText : ""}`));
+    p.on("requestfailed", (r) => {
+      if (!failed(r.url())) issue("request failed", `${r.url()} ${r.failure() ? r.failure().errorText : ""}`);
+    });
     p.on("response", (r) => {
+      if (r.url().includes("/i18n/cards.")) strings.push(r.status());
       if (r.url().split("?")[0].endsWith(".wasm")) {
         wasm = { status: r.status(), type: r.headers()["content-type"] || "" };
       } else if (r.status() >= 400) {
@@ -253,10 +260,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     records.push(rec);
     const current = rec;
     const check = (name, ok, detail = "") => current.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
-    const shot = async (suffix, label) => {
+    const shot = async (suffix, label, from = page) => {
       const file = `${viewport.name}--${screen}${suffix ? "-" + suffix : ""}.png`;
       // A software-rendered frame can take seconds on a busy machine.
-      const buffer = await page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
+      const buffer = await from.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
       current.shots.push({ file, label });
       return decodePng(buffer);
     };
@@ -300,8 +307,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   let games = [];
   await record("menu", async ({ check, shot, note }) => {
     wasm = null;
+    strings = [];
     await d.open(baseUrl, query({}));
     check("wasm loaded as application/wasm", wasm && wasm.status === 200 && wasm.type === "application/wasm", wasm ? `HTTP ${wasm.status}, ${wasm.type}` : "the page never requested a .wasm file");
+    check("both card strings files loaded with the font, before the first frame", strings.length === 2 && strings.every((s) => s === 200), `HTTP ${strings.join(", ") || "none"}`);
     await d.frames(6);
     let st = await d.state();
     games = st.games;
@@ -489,6 +498,23 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("the first game ends when left alone", ended, "still running");
     check("the results card says why, in Vietnamese", Boolean((await d.state()).targets.reason), "no reason line");
     await shot("results", "results card in Vietnamese");
+    for (const id of ["tien_len", "poker"].filter((id) => games.some((g) => g.id === id))) {
+      await d.open(baseUrl, query({ game: id }));
+      if (id !== "poker") await d.wake();
+      const p = JSON.parse((await d.state()).probe);
+      const b = id === "tien_len" ? p.rooms[0] : p.buttons.Easy;
+      await d.point(b[0], b[1], 1);
+      await d.speed(16);
+      await d.frames(5);
+      await d.speed(1);
+      await d.frames(12);
+      check(`${id}: a hand is dealt in Vietnamese`, JSON.parse((await d.state()).probe).phase !== "rooms");
+      await shot(id, `${id} table in Vietnamese`);
+      await d.press("pause", 2);
+      check(`${id}: the ⋯ sheet opens in Vietnamese`, await d.until((a) => a.paused, 20));
+      await d.frames(8);
+      await shot(`${id}-sheet`, `${id}, the ⋯ sheet in Vietnamese`);
+    }
     await d.open(baseUrl, query({}));
     await d.frames(4);
     await d.press("settings", 2);
@@ -578,6 +604,70 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await tab.close();
     }
   });
+
+  if (viewport.name === "desktop") {
+    await record("loading", async ({ check, shot }) => {
+      const at = (extra) => {
+        const url = new URL(baseUrl);
+        for (const [k, v] of Object.entries(query(extra))) url.searchParams.set(k, String(v));
+        return url.toString();
+      };
+      const up = (tab) => tab.waitForFunction((n) => window.arcade && window.arcade.frame >= n, OPEN_FRAMES, { timeout: 60000 }).then(() => true, () => false);
+      const STRINGS = "**/i18n/cards.vi.json";
+      const box = (tab) => tab.locator("#arcade-load-error");
+      for (const fails of [Infinity, 1]) {
+        const tab = await context.newPage();
+        watch(tab, "i18n/cards.vi.json");
+        try {
+          let asked = 0;
+          await tab.route(STRINGS, (r) => (++asked <= fails ? r.abort() : r.continue()));
+          await tab.goto(at({}), { waitUntil: "load" });
+          if (fails === 1) {
+            check("strings that fail once are fetched again and the arcade comes up", (await up(tab)) && asked === 2 && !(await box(tab).isVisible()), `asked ${asked}`);
+            continue;
+          }
+          const shown = await box(tab).waitFor({ state: "visible", timeout: 60000 }).then(() => true, () => false);
+          const words = shown ? await box(tab).innerText() : "";
+          const frame = await tab.evaluate(() => (window.arcade ? window.arcade.frame : 0));
+          check("strings that fail twice show the loading error with a retry, and no frame", shown && asked === 2 && /did not load[\s\S]*Try again/.test(words) && !frame, `${JSON.stringify(words)}, asked ${asked}, frame ${frame}`);
+          await shot("strings-failed", "the card strings did not load", tab);
+          await tab.unroute(STRINGS);
+          await Promise.all([tab.waitForNavigation({ waitUntil: "load" }), box(tab).locator("button").click()]);
+          check("Try again brings the arcade up once the strings load", await up(tab));
+        } finally {
+          await tab.close();
+        }
+      }
+      const tab = await context.newPage();
+      watch(tab, "fonts/BeVietnamPro-SemiBold.ttf");
+      try {
+        await tab.route("**/fonts/BeVietnamPro-SemiBold.ttf", (r) => r.abort());
+        await tab.goto(at({}), { waitUntil: "load" });
+        check("without the font the arcade still comes up, in the built-in face", (await up(tab)) && !(await box(tab).isVisible()));
+        await shot("font-failed", "the font did not load: the built-in face", tab);
+      } finally {
+        await tab.close();
+      }
+      for (const [what, locale, timezoneId, extra, lang] of [
+        ["an English browser in UTC", "en-US", "UTC", {}, "en"],
+        ["a Vietnamese browser language", "vi-VN", "UTC", {}, "vi"],
+        ["Vietnam's time zone", "en-US", "Asia/Ho_Chi_Minh", {}, "vi"],
+        ["a room link", "en-US", "UTC", { room: "ABCDEFGH" }, "vi"],
+      ]) {
+        const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, locale, timezoneId });
+        try {
+          const tab = await ctx.newPage();
+          watch(tab);
+          await tab.goto(at(extra), { waitUntil: "load" });
+          const ready = await up(tab);
+          const got = await tab.evaluate(() => document.documentElement.lang);
+          check(`${what} starts the arcade with html lang ${lang}`, ready && got === lang, `lang ${got}, ready ${ready}`);
+        } finally {
+          await ctx.close();
+        }
+      }
+    });
+  }
 
   // A viewport that skips the menu record still needs the game list.
   if (games.length === 0) {

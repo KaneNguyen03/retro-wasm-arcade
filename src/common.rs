@@ -151,7 +151,7 @@ thread_local! {
 }
 
 thread_local! {
-    /// The arcade's typeface, once `load_font` has run. Leaked on purpose: it
+    /// The arcade's typeface, once `set_font` has run. Leaked on purpose: it
     /// lives as long as the program, and `TextParams` wants a `&'static`.
     static FONT: Cell<Option<&'static Font>> = const { Cell::new(None) };
 }
@@ -301,7 +301,7 @@ pub fn upper(s: &str) -> String {
 /// `assets/fonts/` to `fonts/`) and fetched at start rather than built into
 /// the wasm: less code, and the browser caches the font apart from it, so a
 /// new build does not download it again.
-const FONT_FILE: &str = "fonts/BeVietnamPro-SemiBold.ttf";
+pub const FONT_FILE: &str = "fonts/BeVietnamPro-SemiBold.ttf";
 
 /// Every text size is scaled by this, so that "Bỏ lượt" at `ty::BODY` is
 /// 58 dp wide, the design's measure.
@@ -333,12 +333,32 @@ fn rung(raster: f32, view: f32, dpi: f32) -> u16 {
     glyph_size(raster * TEXT_SCALE * view * dpi.min(2.0) / dpi)
 }
 
-/// Loads the font. Call once, before the first frame; if it fails to load,
-/// text stays in macroquad's built-in font (and in native tests text always
-/// uses it).
-pub async fn load_font() {
-    let Ok(bytes) = macroquad::file::load_file(FONT_FILE).await else { return };
-    let Ok(font) = load_ttf_font_from_bytes(&bytes) else { return };
+/// Fetches `paths` side by side: each file's bytes, or `None` where it
+/// could not be read. The only place the arcade fetches files.
+pub async fn load_files<const N: usize>(paths: [&str; N]) -> [Option<Vec<u8>>; N] {
+    join(paths.map(|p| async move { macroquad::file::load_file(p).await.ok() })).await
+}
+
+/// Runs `futures` side by side; their outputs, in order, once all are done.
+pub async fn join<F: std::future::Future, const N: usize>(futures: [F; N]) -> [F::Output; N] {
+    let mut futures = futures.map(Box::pin);
+    let mut got: [Option<F::Output>; N] = std::array::from_fn(|_| None);
+    std::future::poll_fn(|cx| {
+        for (f, slot) in futures.iter_mut().zip(got.iter_mut()).filter(|(_, slot)| slot.is_none()) {
+            if let std::task::Poll::Ready(r) = f.as_mut().poll(cx) {
+                *slot = Some(r);
+            }
+        }
+        if got.iter().all(Option::is_some) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+    })
+    .await;
+    got.map(|r| r.expect("every future is done"))
+}
+
+/// Takes the font fetched from `FONT_FILE`, once, before the first frame;
+/// without it text stays in macroquad's built-in font (as in native tests).
+pub fn set_font(bytes: Option<Vec<u8>>) {
+    let Some(font) = bytes.and_then(|b| load_ttf_font_from_bytes(&b).ok()) else { return };
     FONT.with(|f| f.set(Some(Box::leak(Box::new(font)))));
 }
 
@@ -989,9 +1009,46 @@ impl HighScore {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use proto::NICKNAME_MAX;
+
+    #[test]
+    fn join_waits_for_every_future_and_never_polls_one_that_is_done() {
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::task::{Context, Poll, Waker};
+        struct Countdown(u32, u8);
+        impl Future for Countdown {
+            type Output = u8;
+            fn poll(mut self: Pin<&mut Self>, _: &mut Context) -> Poll<u8> {
+                assert!(self.0 != u32::MAX, "polled after it was done");
+                if self.0 == 0 {
+                    self.0 = u32::MAX;
+                    Poll::Ready(self.1)
+                } else {
+                    self.0 -= 1;
+                    Poll::Pending
+                }
+            }
+        }
+        let mut joined = Box::pin(join([Countdown(0, 1), Countdown(3, 2), Countdown(1, 3)]));
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut polls = 0;
+        let out = loop {
+            polls += 1;
+            if let Poll::Ready(v) = joined.as_mut().poll(&mut cx) {
+                break v;
+            }
+        };
+        assert_eq!((out, polls), ([1, 2, 3], 4));
+    }
+
+    pub fn font_width(s: &str, size: f32) -> f32 {
+        static FONT: std::sync::OnceLock<FontFile> = std::sync::OnceLock::new();
+        let font = FONT.get_or_init(FontFile::load);
+        s.chars().map(|c| font.advance(c)).sum::<f32>() * size * TEXT_SCALE
+    }
 
     #[test]
     #[allow(clippy::disallowed_methods, reason = "compares clampf with std's clamp")]
@@ -1201,8 +1258,7 @@ mod tests {
 
     #[test]
     fn bo_luot_at_body_size_is_58_dp_wide() {
-        let font = FontFile::load();
-        let w = "Bỏ lượt".chars().map(|c| font.advance(c)).sum::<f32>() * crate::theme::ty::BODY * TEXT_SCALE;
+        let w = font_width("Bỏ lượt", crate::theme::ty::BODY);
         assert!((w - 58.0).abs() <= 2.0, "{w} dp");
     }
 

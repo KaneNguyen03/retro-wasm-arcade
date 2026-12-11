@@ -452,7 +452,7 @@ pub fn app_bar(taps: &Taps, lay: &Layout, name: &str, line: &str, chip: Option<i
                 -1 => p.neg,
                 _ => p.text_mid,
             };
-            let s = if n == 0 { "0".to_string() } else { format!("{n:+}") };
+            let s = kit::num(n.into(), true);
             kit::chip(lay.pill.x, top + bar / 2.0, &s, ink).x - 8.0
         }
         None => lay.pill.x,

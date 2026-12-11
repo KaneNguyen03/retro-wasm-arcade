@@ -484,9 +484,24 @@ function checkWeb(root) {
   return errors;
 }
 
+const FETCHERS = ["src/common.rs"];
+
+function checkClientFetches(root) {
+  const errors = [];
+  for (const file of rustFiles(path.join(root, "src")).files) {
+    const shown = posix(path.relative(root, file));
+    if (FETCHERS.includes(shown)) continue;
+    const code = blankRust(fs.readFileSync(file, "utf8"));
+    for (const m of code.matchAll(/\bload_(file|string|ttf_font|texture|image|sound)\b/g)) {
+      errors.push(`${shown}:${code.slice(0, m.index).split("\n").length}: calls a macroquad loader that fetches a file; only ${FETCHERS.join(", ")} does (load_files: the font and the card strings, docs/adr/0008)`);
+    }
+  }
+  return errors;
+}
+
 /** Returns every architecture violation in the tree at `root`, given `cargo metadata --format-version 1 --no-deps` output; an empty list means the layers hold. */
 function check({ root, metadata }) {
-  return [...checkCrates(metadata), ...Object.values(PURE_CRATES).flatMap((dir) => checkPureSource(root, dir)), ...checkServer(root), ...checkWeb(root)];
+  return [...checkCrates(metadata), ...Object.values(PURE_CRATES).flatMap((dir) => checkPureSource(root, dir)), ...checkServer(root), ...checkWeb(root), ...checkClientFetches(root)];
 }
 
 function main() {
@@ -512,7 +527,7 @@ function main() {
     console.log(`architecture: ${errors.length} violation${errors.length === 1 ? "" : "s"} (docs/architecture.md, "Allowed dependencies")`);
     process.exit(1);
   }
-  console.log("architecture: crate layers, the pure crates' sources, server and web imports ok");
+  console.log("architecture: crate layers, the pure crates' sources, server and web imports, the client's fetches ok");
 }
 
 module.exports = { check, imports };

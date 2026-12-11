@@ -5,7 +5,7 @@ use crate::{
     art::{self, hex},
     card_lobby as lobby,
     common::*,
-    i18n::{tr, S},
+    i18n::{self, tr, S},
     kit::{self, Kind, Press},
     table,
     tables::{self, Conn, Join, JsConn, SetupKey},
@@ -1042,7 +1042,7 @@ impl Poker {
             Action::Raise,
             Rect::new(32.0 + 2.0 * w, bottom, w, 64.0),
             if can_raise && self.view.as_ref().is_some_and(|v| self.raise >= v.max_raise) {
-                upper(tr(S::PkAllIn).trim_end_matches('!'))
+                tr(S::PkAllIn).trim_end_matches('!').to_string()
             } else if can_raise {
                 raise_label(self.raise)
             } else if capped {
@@ -1059,8 +1059,8 @@ impl Poker {
         let preflop = self.view.as_ref().is_some_and(|v| v.street == 0);
         for (i, (a, label)) in [
             (Action::Less, "-".to_string()),
-            (Action::Half, if preflop { "3 BB".into() } else { tr(S::PkHalf).to_string() }),
-            (Action::PotSize, if preflop { "4 BB".into() } else { tr(S::PkPotSize).to_string() }),
+            (Action::Half, if preflop { i18n::filled(S::PkTimesBlind, &[3, 3]) } else { tr(S::PkHalf).to_string() }),
+            (Action::PotSize, if preflop { i18n::filled(S::PkTimesBlind, &[4, 4]) } else { tr(S::PkPotSize).to_string() }),
             (Action::Max, tr(S::PkMax).to_string()),
             (Action::More, "+".to_string()),
         ]
@@ -1183,14 +1183,13 @@ thread_local! {
     /// so it stays at least 13 px on screen (set at the start of `draw`).
     static TEXT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
-/// Centred table text (`table_ui::put`), scaled for the field.
 fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
-    table_ui::put(s, x, y, size * TEXT_SCALE.with(|t| t.get()), c);
+    kit::figures(s, x, y, size * TEXT_SCALE.with(|t| t.get()), c);
 }
 /// "1000 chips · blinds 10/20": the table's practice amounts.
 fn practice_line(n: &Net) -> String {
     let (chips, blind) = n.practice();
-    format!("{chips} {} · {} {}/{blind}", tr(S::PkStartChips), tr(S::PkBlinds), blind / 2)
+    format!("{} {} · {} {}/{}", kit::num(chips.into(), false), tr(S::PkStartChips), tr(S::PkBlinds), kit::num((blind / 2).into(), false), kit::num(blind.into(), false))
 }
 
 fn chips_value((chips, blind): (u32, u32)) -> i64 {
@@ -1280,12 +1279,12 @@ fn setup_hint_y(portrait: bool) -> f32 {
 }
 
 fn call_label(call: u32, pot: u32) -> String {
-    format!("{w} {call} · {}%\n{w} {call}\n{call}", call * 100 / (pot + call).max(1), w = tr(S::PkCall))
+    format!("{w} {call} · {}%\n{w} {call}\n{call}", call * 100 / (pot + call).max(1), w = tr(S::PkCall), call = kit::num(call.into(), false))
 }
 
 fn raise_label(raise: u32) -> String {
     let word = tr(S::PkRaise).split(' ').next().unwrap_or_default();
-    format!("{} {raise}\n{word} {raise}\n{raise}", tr(S::PkRaise))
+    format!("{} {raise}\n{word} {raise}\n{raise}", tr(S::PkRaise), raise = kit::num(raise.into(), false))
 }
 
 const FELT_PORT: Rect = Rect::new(8.0, 72.0, PORT.x - 16.0, 512.0);
@@ -1351,9 +1350,8 @@ impl Poker {
             // folded, or the stack; waiting, the host and who is ready.
             let delta = v.filter(|v| v.over && self.settled()).map(|v| v.stacks[seat] as i64 - self.start_stacks[seat] as i64);
             let stack = match delta {
-                Some(d) if d > 0 => format!("+{d}"),
-                Some(d) if d < 0 => format!("-{}", -d),
-                _ => v.map_or(String::new(), |v| self.stack_of(v, seat).to_string()),
+                Some(d) if d != 0 => kit::num(d, true),
+                _ => v.map_or(String::new(), |v| kit::num(self.stack_of(v, seat).into(), false)),
             };
             let marks = self.net.as_ref().and_then(|n| n.marks.get(seat).copied()).unwrap_or_default();
             // Before a hand: a bot and its level.
@@ -1383,7 +1381,7 @@ impl Poker {
             let (act, amount) = self.acts[seat];
             if act > 0 && v.is_some_and(|v| !v.over) {
                 let word = tr([S::PkCheck, S::PkCall, S::PkRaise, S::PkFolded, S::PkAllIn][act as usize - 1]);
-                let s = if amount > 0 && act < 5 { format!("{word} {amount}") } else { word.to_string() };
+                let s = if amount > 0 && act < 5 { format!("{word} {}", kit::num(amount.into(), false)) } else { word.to_string() };
                 let c = [TEAL, TEAL, AMBER, pal::DIM, pal::RED][act as usize - 1];
                 crate::card_ui::marker(spot - vec2(0.0, 41.0), &s, alpha(c, 0.9), INK);
             }
@@ -1424,7 +1422,7 @@ impl Poker {
         let (bw, by) = board_card(p);
         let pot = if v.over { v.contributed.iter().sum() } else { v.pot };
         let at = pot_label(p, sz).0;
-        label(format_args!("{} {pot}", tr(S::PkPot)), |s| text(s, at.x, at.y, 17.0, AMBER));
+        label(format_args!("{} {}", tr(S::PkPot), kit::num(pot.into(), false)), |s| text(s, at.x, at.y, 17.0, AMBER));
         // Five fixed places: empty ones are outlined; a runout turns its
         // cards at its own pace, the river squeezed slowly.
         let shown = self.board_shown();
@@ -1461,7 +1459,7 @@ impl Poker {
         // is drawn like any other, with no cards of "yours".
         if !self.seated() {
             let s = me.min(v.stacks.len() - 1);
-            let st = self.stack_of(v, s).to_string();
+            let st = kit::num(self.stack_of(v, s).into(), false);
             let face = table_ui::Face::Human { name: self.seat_name(s), here: true };
             table_ui::seat(&table_ui::Seat { pos: self.hole().0, r: 22.0, accent: SEAT_COLORS[s % 6], face, name: self.seat_name(s), tag: Some((st.as_str(), AMBER)), turn: !v.over && v.turn as usize == s, text: if p { 1.0 } else { 1.25 }, field_w: sz.x, ..Default::default() }, t);
         }
@@ -1503,7 +1501,7 @@ impl Poker {
         if self.seated() {
             let all_in = v.stacks[i] == 0 && !v.over && !v.folded[i];
             let tag = if all_in { tr(S::PkAllIn) } else { "" };
-            label(format_args!("{}  {}  {tag}", tr(S::You), self.stack_of(v, i)), |s| text(s, hx, info_y, 14.0, if all_in { pal::RED } else { pal::WHITE }));
+            label(format_args!("{}  {}  {tag}", tr(S::You), kit::num(self.stack_of(v, i).into(), false)), |s| text(s, hx, info_y, 14.0, if all_in { pal::RED } else { pal::WHITE }));
         }
         // The player's hand by name, once the flop is out and the cards open.
         if let Some(name) = self.hand_label(i, v.mine).filter(|_| open >= 1.0 && !v.folded[i]) {
@@ -1528,7 +1526,7 @@ impl Poker {
                 .collect::<Vec<_>>()
                 .join(" & ");
             let hand = self.open_hands().iter().find(|h| h.0 == w).filter(|_| v.board.len() == 5).map(|h| table_ui::hand_name(h.1.union(v.board)));
-            let mut l = format!("{name} +{gain}");
+            let mut l = format!("{name} {}", kit::num(gain.into(), true));
             if let Some(h) = hand {
                 let _ = write!(l, " · {h}");
             }
@@ -1782,7 +1780,7 @@ impl ArcadeGame for Poker {
                 t,
             );
         }
-        text("HOLD'EM", w / 2.0, 182.0, 18.0, TEAL);
+        text("Hold'em", w / 2.0, 182.0, 18.0, TEAL);
     }
     fn score(&self) -> u32 {
         self.score
@@ -2360,19 +2358,33 @@ mod tests {
 
     #[test]
     fn bet_labels_keep_their_amount_on_the_smallest_phone() {
-        let em = |s: &str, size: f32| s.chars().count() as f32 * size * 0.7;
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
         let mut g = Poker::new();
         let size = g.layout(true);
         let field = crate::hud::Layout::new(320.0, 568.0, crate::ui::Insets::default(), false).field_with(size, false);
         let k = (size.x / field.w).max(1.0);
         let w = (size.x - 48.0) / 3.0;
-        for amount in [20, 980, 10_000] {
-            for label in [call_label(amount, 70), raise_label(amount)] {
-                let shown = kit::pick(&label, w - 12.0 * k, kit::FLOOR * k, em);
-                assert!(shown.contains(&amount.to_string()), "{label:?} shows {shown:?}");
-                assert!(em(shown, kit::FLOOR * k) <= w - 12.0 * k, "{shown:?} fits at {} dp", kit::FLOOR);
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for amount in [20, 980, 10_000] {
+                for label in [call_label(amount, 70), raise_label(amount)] {
+                    let shown = kit::pick(&label, w - 12.0 * k, kit::FLOOR * k, font_width);
+                    assert!(shown.contains(&kit::num(amount.into(), false)), "{label:?} shows {shown:?}");
+                    assert!(font_width(shown, kit::FLOOR * k) <= w - 12.0 * k, "{shown:?} fits at {} dp", kit::FLOOR);
+                }
+            }
+            for s in [S::PkFold, S::PkCheck, S::PkPreCheckFold, S::PkPreCallAny, S::PkCapReached, S::PkNextHand, S::TlAgain, S::TlLeave, S::PkLeaveSure] {
+                let shown = kit::pick(tr(s), w - 12.0 * k, kit::FLOOR * k, font_width);
+                assert!(font_width(shown, kit::FLOOR * k) <= w - 12.0 * k, "{lang:?}: {:?} is cut", tr(s));
+            }
+            assert!(font_width(tr(S::PkAllIn).trim_end_matches('!'), kit::FLOOR * k) <= w - 12.0 * k);
+            let cell = (size.x - 32.0 - 4.0 * 6.0) / 5.0 - 12.0 * k;
+            for preset in [crate::i18n::filled(S::PkTimesBlind, &[4, 4]), tr(S::PkHalf).into(), tr(S::PkPotSize).into(), tr(S::PkMax).into()] {
+                assert!(font_width(kit::pick(&preset, cell, kit::FLOOR * k, font_width), kit::FLOOR * k) <= cell, "{lang:?}: {preset:?} is cut");
             }
         }
+        set_lang(Lang::En);
     }
 
     #[test]
@@ -2969,7 +2981,9 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         crate::i18n::set_lang(crate::i18n::Lang::En);
         let g = Poker::new();
         assert_eq!((STACK, g.blind(), NAMES.len() - 1), (1000, 20, 5));
-        assert_eq!(tr(S::LbPkPracticeLine), "5 bots · Blinds 10/20 · 1,000 chips");
+        let line = tr(S::LbPkPracticeLine);
+        assert_eq!(line.split('\n').next(), Some("5 bots · blinds 10/20 · 1,000 chips"));
+        assert!(line.split('\n').all(|form| form.starts_with("5 bots") && form.contains("10/20") && form.ends_with("1,000 chips")), "{line:?}");
     }
 
     #[test]

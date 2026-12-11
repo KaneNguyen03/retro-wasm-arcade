@@ -27,7 +27,7 @@ every Jenkins build.
 | Server data | `server/migrations` | SQL for D1, applied in order | The schema, including the coin `CHECK` constraints and triggers that `server/src/coins.ts` relies on (balance never negative, the daily loss cap, a hand settled once). |
 | Server tests | `server/test` | vitest in workerd (Miniflare), local D1 | May import anything in `server/src`. |
 | Checks and tooling | `scripts/`, `tools/harness`, `tools/architecture`, `tools/templates`, `Jenkinsfile`, `.github/workflows` | Bash, Node, Groovy, GitHub Actions YAML | The one check command and its steps, the browser check (Playwright), this architecture check, the new-game templates, CI and deploy (Jenkins for `main`; the pull request check on GitHub Actions, no secrets, no deploy). |
-| Assets | `assets/fonts`, `assets/sounds` | Font and sound files with their licences | The only non-code files the game loads ([assets.md](assets.md)). |
+| Assets | `assets/fonts`, `assets/sounds`, `assets/i18n` | Font and sound files with their licences; the card screens' strings (JSON) | The only non-code files the game loads ([assets.md](assets.md)). |
 | Evals | `evals/` | Bash, Python, patches | Golden bug cases for coding agents (`evals/golden`; each `bug.patch` puts a bug back on purpose) and A/B run results (`evals/runs`). Not shipped. |
 | Agent procedures | `AGENTS.md`, `.claude/skills/`, `.coderabbit.yaml` | Markdown, YAML | The working rules, the skills (verify a change, fix a bug, add a game, security review) and the automated reviewer's settings. |
 
@@ -40,7 +40,7 @@ every Jenkins build.
 | Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
 | Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow), the calm controls the card rooms and the hub share (a button that fires on release and sinks while held, an icon button, a chip, a bottom sheet over a full-window scrim, a switch, a toast, a flat surface, a tag), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
 | Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView` or `proto::PokerView`). |
-| Shared | `common.rs`, `art.rs`, `theme.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the card rooms' design tokens (colours, type sizes, motion times; constants only); the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese; device facts (language, insets, reduced motion, local clock); test hooks. |
+| Shared | `common.rs`, `art.rs`, `theme.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the card rooms' design tokens (colours, type sizes, motion times; constants only); the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese (the card screens' fetched from `assets/i18n` at start); device facts (language, insets, reduced motion, local clock); test hooks. |
 
 What each group uses today (from the `crate::` paths in the code):
 
@@ -186,6 +186,12 @@ Rust (from `cargo metadata --no-deps`, offline):
 - A new workspace crate fails the check until it has a layer here and in
   `tools/architecture/check.js`; a layered crate that leaves the workspace
   fails too. **(checked)**
+- Only `src/common.rs` calls macroquad's loaders that fetch a file
+  (`load_file`, `load_string`, `load_texture`, `load_image`,
+  `load_ttf_font`, `load_sound`; comments and strings do not count): its
+  `load_files` fetches the font and the card screens' strings together,
+  once, before the first frame
+  ([ADR 0008](adr/0008-card-strings-fetched-as-json.md)). **(checked)**
 - Inside the client: games use Shared, the Card UI and `tables.rs`, not each
   other and not the Lobby; Shared uses nothing above it. The code breaks
   this in the places listed under debts, so it is not checked yet.

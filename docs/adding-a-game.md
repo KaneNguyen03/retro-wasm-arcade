@@ -75,7 +75,7 @@ Defined in `src/games/mod.rs`.
 | Method | What the hub expects |
 | --- | --- |
 | `id()` | Stable snake_case name. It is the best-score storage key and the `?game=` URL parameter, so never rename it after release. |
-| `title()`, `accent()` | Title case, ASCII (`src/games/contract.rs` checks it). The accent is the 1 dp line round the field; the HUD, the status panel, the pad and the results card stay calm. |
+| `title()`, `accent()` | Title case, in letters the font draws (`common::drawable`; `src/games/contract.rs` checks it). The accent is the 1 dp line round the field; the HUD, the status panel, the pad and the results card stay calm. |
 | `controls_hint()` | Two short lines on the keyboard and mouse controls. The hub shows them, joined, only on a desktop's wide featured card; phones show the game's one line (`i18n::game_line`) and nothing about controls, so a touch game must make its controls plain on its own field. Keep each under about 28 characters. |
 | `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()` (default `tr(S::Fire)`; translated, like every word the game draws). |
 | `layout(portrait)` | Size of the field in the game's own units; called every frame before `update` and `draw`. The hub scales and centres it. Return a different size in portrait if the game should turn (see Link Tiles). |
@@ -108,7 +108,7 @@ but not `draw`. Cover at least:
 - **Input**: each control does something, and nothing leaves the field.
 
 `src/games/contract.rs` then checks every game in `all()` for the things the
-hub relies on: a unique snake_case id, ASCII text, a usable layout in both
+hub relies on: a unique snake_case id, a title in letters the font draws and ASCII controls hints, a usable layout in both
 orientations, `reset` giving a fresh running game, two minutes of
 arbitrary input without a panic, and the status and end reason in both
 languages with letters the fonts draw. You get those for free; they do not replace

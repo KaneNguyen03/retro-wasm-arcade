@@ -645,15 +645,7 @@ fn initial(name: &str) -> String {
 }
 
 fn rank_text(rank: u32, lang: Lang) -> String {
-    let digits = rank.min(proto::BOARD_RANK_CAP).to_string();
-    let sep = if lang == Lang::Vi { '.' } else { ',' };
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(sep);
-        }
-        out.push(c);
-    }
+    let mut out = crate::i18n::num_in(lang, rank.min(proto::BOARD_RANK_CAP).into(), false);
     if rank > proto::BOARD_RANK_CAP {
         out.push('+');
     }

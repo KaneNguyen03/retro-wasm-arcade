@@ -717,7 +717,7 @@ impl TienLen {
         }
         let scale = if v.points > 0 { v.points as i32 } else { 1 };
         let foot = if r.coins.iter().any(|c| c.is_some()) {
-            let paid: Vec<String> = r.finish.iter().filter_map(|&s| r.coins[s as usize].map(|c| format!("{} {c:+}", self.seat_label(o.rot(s)).chars().take(6).collect::<String>()))).collect();
+            let paid: Vec<String> = r.finish.iter().filter_map(|&s| r.coins[s as usize].map(|c| format!("{} {}", self.seat_label(o.rot(s)).chars().take(6).collect::<String>(), kit::num(c.into(), true)))).collect();
             if self.portrait {
                 paid.join(" · ")
             } else {
@@ -1158,7 +1158,7 @@ impl TienLen {
             let name = tr(ROOMS[i].name);
             let size = 22.0f32.min(22.0 * (r.w - 28.0) / text_width(name, 22.0).max(1.0));
             text(name, r.x + 16.0, r.y + 36.0, size, tint(col, 0.3));
-            label(format_args!("x{}", ROOMS[i].mult), |s| {
+            label(format_args!("×{}", ROOMS[i].mult), |s| {
                 let p = if self.portrait { vec2(r.right() - 50.0, r.center().y + 14.0) } else { vec2(r.center().x, r.bottom() - 34.0) };
                 put_pop(s, p.x, p.y, 36.0, GOLD)
             });
@@ -1348,7 +1348,7 @@ impl TienLen {
         // Practice points per unit: everyone sees them; the host steps them.
         if v.table.private && v.points > 0 {
             let points = o.host_setup.value(SetupKey::Practice, v.points.into()) as u32;
-            let words = format!("{points} {}", tr(S::TlPointsPerUnit));
+            let words = format!("{} {}", kit::num(points.into(), false), tr(S::TlPointsPerUnit));
             let (cx, cy) = (l.less.right() + (l.more.x - l.less.right()) / 2.0, l.less.center().y + 5.0);
             let room = l.more.x - l.less.right() - 8.0;
             text_center(&words, cx, cy, 15.0f32.min(15.0 * room / text_width(&words, 15.0).max(1.0)).max(12.0), GOLD);
@@ -1434,7 +1434,7 @@ impl TienLen {
         let s = if !v.table.stakes_on {
             tr(S::TlPracticeTable).to_string()
         } else if v.table.stake > 0 {
-            format!("{}: {} {}", tr(S::TlStakeThisHand), v.table.unit, tr(S::TlCoins))
+            format!("{}: {} {}", tr(S::TlStakeThisHand), kit::num(v.table.unit.into(), false), tr(S::TlCoins))
         } else {
             tr(S::TlNoStake).to_string()
         };

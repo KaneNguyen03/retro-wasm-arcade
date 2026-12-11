@@ -40,6 +40,32 @@
       -webkit-touch-callout: none;
       -webkit-tap-highlight-color: transparent;
     }
+    #arcade-load-error {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 16px;
+      background: #121628;
+      color: #eceef6;
+      font: 600 16px/1.5 "Be Vietnam Pro", system-ui, sans-serif;
+      text-align: center;
+    }
+    #arcade-load-error[hidden] {
+      display: none;
+    }
+    #arcade-load-error button {
+      min-width: 120px;
+      min-height: 48px;
+      border: 0;
+      border-radius: 14px;
+      background: #4ec5d4;
+      color: #06242a;
+      font: inherit;
+    }
   </style>
   <!-- macroquad does not use wasm-bindgen, so there is no rel="rust" link here.
        Trunk.toml builds the wasm with a pre_build hook; these links copy the
@@ -56,9 +82,11 @@
   <link data-trunk rel="copy-file" href="arcade_chat.js">
   <!-- The font and its licence, fetched by the wasm at start (src/common.rs) and used by the overlays (@font-face above). -->
   <link data-trunk rel="copy-dir" href="../assets/fonts">
+  <link data-trunk rel="copy-dir" href="../assets/i18n">
 </head>
 <body>
   <canvas id="glcanvas" tabindex="1"></canvas>
+  <div id="arcade-load-error" role="alert" hidden><p></p><button type="button" onclick="location.reload()"></button></div>
   <script src="gl.js"></script>
   <script src="arcade_proto.js"></script>
   <script src="arcade_storage.js"></script>

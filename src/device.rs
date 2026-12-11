@@ -9,12 +9,14 @@ mod js {
     /// `web/arcade_device.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_device_crate_version() -> u32 {
-        2
+        3
     }
 
     #[link(wasm_import_module = "env")]
     extern "C" {
         pub fn arcade_device_lang() -> u32;
+        pub fn arcade_device_page_lang(vi: u32);
+        pub fn arcade_device_load_failed(text: *const u8, text_len: u32, button: *const u8, button_len: u32);
         pub fn arcade_device_reduced_motion() -> u32;
         pub fn arcade_device_coarse_pointer() -> u32;
         pub fn arcade_device_utc_offset() -> i32;
@@ -27,13 +29,38 @@ mod js {
     }
 }
 
-/// Whether the browser's first language is Vietnamese.
+/// Whether to start in Vietnamese: any of the browser's languages is
+/// Vietnamese, its time zone is Vietnam's, or the page came from a room link.
 pub fn prefers_vietnamese() -> bool {
     #[cfg(target_arch = "wasm32")]
     // SAFETY: no arguments; the JS side returns a number.
     return unsafe { js::arcade_device_lang() } == 1;
     #[cfg(not(target_arch = "wasm32"))]
     false
+}
+
+/// Sets the page's `lang` to Vietnamese or English.
+pub fn page_lang(vi: bool) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: a number in, nothing back.
+    unsafe {
+        js::arcade_device_page_lang(vi as u32)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = vi;
+}
+
+/// Shows the page's loading error (the card strings could not be fetched):
+/// `text`, and a `button` that loads the page again.
+pub fn load_failed(text: &str, button: &str) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: the pointer/length pairs describe `text` and `button`, which
+    // outlive the call; the JS side only reads those bytes.
+    unsafe {
+        js::arcade_device_load_failed(text.as_ptr(), text.len() as u32, button.as_ptr(), button.len() as u32)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (text, button);
 }
 
 /// Whether the system asks for reduced motion.

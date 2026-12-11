@@ -1749,7 +1749,7 @@ impl ArcadeGame for TienLen {
     }
 
     fn title(&self) -> &'static str {
-        "Tien len"
+        "Tiến lên"
     }
 
     fn accent(&self) -> Color {
@@ -1766,7 +1766,7 @@ impl ArcadeGame for TienLen {
     }
 
     fn action_label(&self) -> &'static str {
-        "PLAY"
+        tr(S::TlPlay)
     }
 
     fn layout(&mut self, portrait: bool) -> Vec2 {
@@ -2808,6 +2808,31 @@ mod tests {
         assert_eq!(g.room, 1);
         step(&mut g, &Input { action_pressed: true, ..Input::default() });
         assert_eq!(g.phase, Phase::Deal);
+    }
+
+    #[test]
+    fn the_action_row_s_labels_fit_their_buttons_on_the_smallest_phone_in_both_languages() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for portrait in [true, false] {
+                let mut g = game(1);
+                let size = g.layout(portrait);
+                let (w, h) = if portrait { (320.0, 568.0) } else { (844.0, 390.0) };
+                let field = crate::hud::Layout::new(w, h, crate::ui::Insets::default(), false).field_with(size, false);
+                let k = (size.x / field.w).max(1.0);
+                let geo = g.geo();
+                let row = [(geo.pass, S::TlPass), (geo.hint, S::TlHint), (geo.hint, S::TlFast), (geo.sort, S::TlSort), (geo.play, S::TlPlay), (geo.play, S::TlContinue)];
+                let online = [(geo.play, S::TlAgain), (geo.pass, S::TlLeave), (geo.hint, S::TlRules)];
+                for (r, s) in row.into_iter().chain(online) {
+                    let room = r.w - 12.0 * k;
+                    let shown = kit::pick(tr(s), room, kit::FLOOR * k, font_width);
+                    assert!(font_width(shown, kit::FLOOR * k) <= room, "{lang:?} {w}x{h}: {:?} is cut in {room} units", tr(s));
+                }
+            }
+        }
+        set_lang(Lang::En);
     }
 
     #[test]

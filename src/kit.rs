@@ -7,6 +7,8 @@
 use crate::art::{self, ease_out};
 use crate::common::{clampf, view_scale};
 use crate::table_ui::{self, width};
+pub use crate::i18n::num;
+pub use crate::table_ui::{figures, figures_width};
 use crate::theme::ty;
 use crate::ui::{self, Icon, Taps};
 use macroquad::prelude::*;
@@ -238,12 +240,12 @@ pub fn icon_button(r: Rect, icon: Icon, held: bool) {
 }
 
 /// A 28-tall pill of `text` in `ink`, its right edge at `right`, centred on
-/// `cy`. Returns where it is.
+/// `cy`, its digits tabular (`figures`). Returns where it is.
 pub fn chip(right: f32, cy: f32, text: &str, ink: Color) -> Rect {
-    let w = width(text, ty::LABEL) + 24.0;
+    let w = figures_width(text, ty::LABEL, width) + 24.0;
     let r = Rect::new(right - w, cy - 14.0, w, 28.0);
     art::rrect(r, 14.0, crate::cards_art::pal().s2);
-    table_ui::put(text, r.center().x, cy + 5.0, ty::LABEL, ink);
+    figures(text, r.center().x, cy + 5.0, ty::LABEL, ink);
     r
 }
 
@@ -451,5 +453,12 @@ mod tests {
         assert_eq!(pick("TĂNG ĐẾN 10000\nTĂNG 10000\n10000", 68.0, 13.6, em), "10000");
         assert_eq!(pick("Mách nước", 40.0, 13.6, em), "Mách nước");
         assert!(FLOOR >= 12.0 && (FLOOR - 13.6).abs() < 1e-4);
+    }
+
+    #[test]
+    fn digits_take_equal_cells_so_an_amount_does_not_shift() {
+        let em = |s: &str, size: f32| s.chars().map(|c| if c == '1' { 0.4 } else { 0.7 }).sum::<f32>() * size;
+        assert_eq!(figures_width("1.111", 10.0, em), figures_width("8.888", 10.0, em));
+        assert!((figures_width("Pot 1.000", 10.0, em) - (em("Pot ", 10.0) + 4.0 * 7.0 + em(".", 10.0))).abs() < 1e-4);
     }
 }

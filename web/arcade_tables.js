@@ -229,15 +229,7 @@
   var sheet = null;
 
   function vietnamese() {
-    try {
-      var v = window.localStorage.getItem(PREFIX + "ui.lang");
-      if (v === "1" || v === "2") {
-        return v === "2";
-      }
-    } catch (e) {
-      /* no storage */
-    }
-    return /^vi/i.test(navigator.language || "");
+    return document.documentElement.lang === "vi";
   }
 
   function suggestion(vi) {
@@ -299,7 +291,7 @@
     var ok = el("button", button + "background:#3fe0ff;color:#06101f;border:0;", "OK");
     ok.id = "arcade-name-ok";
     ok.type = "button";
-    var cancel = el("button", button + "display:block;width:100%;margin-top:10px;background:transparent;color:#b8c6e8;border:2px solid #3a4f7a;", t("Cancel", "Hủy"));
+    var cancel = el("button", button + "display:block;width:100%;margin-top:10px;background:transparent;color:#b8c6e8;border:2px solid #3a4f7a;", t("Cancel", "Huỷ"));
     cancel.id = "arcade-name-cancel";
     cancel.type = "button";
     row.appendChild(again);
