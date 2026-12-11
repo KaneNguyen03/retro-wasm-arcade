@@ -1217,8 +1217,7 @@ impl TienLen {
         let fan = g.fan[s];
         let n = self.visible_count(seat);
         let marker = pod.map_or(av - vec2(0.0, 42.0), |p| p.chip);
-        let ended = self.draw_seat_end(seat, t);
-        if ended {
+        if self.end_cards(seat).is_some() {
             self.draw_markers(seat, marker);
             return;
         }
@@ -1904,6 +1903,9 @@ impl ArcadeGame for TienLen {
         match self.fluid() {
             Some(l) => table::felt(l.felt, l.mode.upright(), deck::pal()),
             None => draw_felt(self.portrait),
+        }
+        for seat in 1..SEATS as u8 {
+            self.draw_seat_end(seat, t);
         }
         for seat in 1..SEATS as u8 {
             self.draw_seat(seat, t);
@@ -2703,7 +2705,6 @@ mod tests {
     fn a_bot_that_wins_at_the_deal_ends_with_its_hand_lit_and_the_first_medal() {
         let dragon = "3s 4s 5s 6s 7s 8s 9s 10s Js Qs Ks As 2h";
         for (size, inset) in crate::table::tests::windows() {
-            let portrait = size;
             let mut g = rigged(["3c", dragon, "4c", "5c"], None, Rules::PRACTICE);
             g.layout_fluid(size, inset);
             assert_eq!(g.table.instant.map(|w| w.0), Some(1));
@@ -2714,8 +2715,8 @@ mod tests {
                 g.update(1.0 / 30.0, &Input::default());
             }
             assert_eq!(g.phase, Phase::Over);
-            assert_eq!(g.end_cards(1), Some((set(dragon), true)), "portrait={portrait}");
-            super::cases::assert_end_clear(&g, &format!("instant win, portrait={portrait}"));
+            assert_eq!(g.end_cards(1), Some((set(dragon), true)), "{size}");
+            super::cases::assert_end_clear(&g, &format!("instant win, {size}"));
         }
     }
 

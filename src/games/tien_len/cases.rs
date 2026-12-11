@@ -79,27 +79,26 @@ fn tl_f_03_the_end_cards_and_medals_at_the_seats_are_clear_of_the_sheet() {
 fn tl_f_03_the_last_play_is_seen_on_the_pile_before_the_sheet() {
     let space = Input { action_pressed: true, ..Input::default() };
     for (size, inset) in crate::table::tests::windows() {
-        let portrait = size;
         let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
         g.layout_fluid(size, inset);
         until_over(&mut g, 60);
         let mut pressed = false;
         while g.sheet_k(g.phase_age) == 0.0 {
             if g.pile.last().unwrap().age >= FLY {
-                assert_eq!(g.pile_rect().map(|p| p.0), Some(0), "portrait={portrait}: the play is up, with its name");
+                assert_eq!(g.pile_rect().map(|p| p.0), Some(0), "{size}: the play is up, with its name");
             }
             let press = !pressed && g.phase_age >= 1.0;
             pressed |= press;
             g.update(DT, &Input { action_pressed: press, ..Input::default() });
-            assert_eq!(g.status, Status::Running, "portrait={portrait}: CONTINUE waits for the sheet");
+            assert_eq!(g.status, Status::Running, "{size}: CONTINUE waits for the sheet");
         }
-        assert!(pressed && g.phase_age >= FLY + LAST_LOOK, "portrait={portrait}: the sheet came at {}", g.phase_age);
-        assert!(g.banner.is_none_or(|(_, age)| age > 1.6), "portrait={portrait}: {:?} over the sheet", g.banner);
+        assert!(pressed && g.phase_age >= FLY + LAST_LOOK, "{size}: the sheet came at {}", g.phase_age);
+        assert!(g.banner.is_none_or(|(_, age)| age > 1.6), "{size}: {:?} over the sheet", g.banner);
         while g.phase_age <= FLY + LAST_LOOK + 0.6 {
             g.update(DT, &Input::default());
         }
         g.update(DT, &space);
-        assert_eq!(g.status, Status::Won, "portrait={portrait}");
+        assert_eq!(g.status, Status::Won, "{size}");
     }
 }
 
