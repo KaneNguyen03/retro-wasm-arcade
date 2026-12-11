@@ -63,6 +63,12 @@ line in about 19 hours and close new seats for the rest of the UTC day.
 Clarified 2026-12-08 (PR #60): the 7,000 left is a margin nothing meters,
 not a limit; both deployments fit the storage-write quota only while the
 lobbies and the unbilled writes stay within it.
+Amended 2026-12-11 (PR #122): the leaderboard's budget for fresh rank
+counts writes its D1 rows into the same tally (`table_writes.d1_rows`),
+at most two fifths of it (`rank_writes`: 10,000 of 25,000, 600 of the PoC's
+1,500), so board views alone never close the tables, which keep at least
+15,000. The rows those counts read stop at 1,500,000 a UTC day
+(`docs/backend.md`, "The budget for fresh rank counts").
 
 ## Consequences
 

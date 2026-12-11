@@ -842,7 +842,10 @@ async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Pro
         const used = row.fresh_hour >= Math.floor(now / HOUR_MS) ? row.fresh_count : 0;
         if (used < budget.perAccount) {
           const work = (async () => {
-            const admission = await admitRankCount(env, req, now, budget, week, me.id).catch(() => null);
+            const admission = await admitRankCount(env, req, now, budget, week, me.id).catch((e: unknown) => {
+              console.error("rank budget admission failed", e instanceof Error ? e.message : String(e));
+              return null;
+            });
             if (!admission) return null;
             try {
               const counted = await env.DB.prepare(

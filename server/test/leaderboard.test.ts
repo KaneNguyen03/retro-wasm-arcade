@@ -1,5 +1,5 @@
 import { createExecutionContext, createScheduledController, env, waitOnExecutionContext } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import worker, { cleanUp, LIMITS } from "../src/index";
 import { dayOf, weekOf, weekStart } from "../src/time";
 import { BOARD_RANK_CAP } from "../src/gen/proto";
@@ -890,6 +890,36 @@ describe("the budget for fresh rank counts", () => {
     expect([probe.status, probe.data.error], "the tables' daily cap still lets a join through").toEqual([400, "bad_room"]);
     expect((await tally(now)).d1_rows).toBeLessThanOrEqual(share);
     expect(fresh.filter(Boolean), "fresh counts until the board's share is spent").toHaveLength(Math.floor(share / LIMITS.rankBudgetWrites));
+  });
+
+  it("answers not fresh, writing nothing, and logs it when the admission itself fails", async () => {
+    const week = weekOf(MONDAY) + 42;
+    const a = await player(week, 499);
+    const db = env.DB;
+    const marked = new WeakSet<object>();
+    const broken = {
+      prepare: (query: string) => {
+        const s = db.prepare(query);
+        if (!query.includes("INSERT INTO table_writes (day, rank_rows")) return s;
+        return {
+          bind: (...v: unknown[]) => {
+            const b = s.bind(...v);
+            marked.add(b);
+            return b;
+          },
+        };
+      },
+      batch: (statements: D1PreparedStatement[]) => (statements.some((s) => marked.has(s)) ? Promise.reject(new Error("D1_ERROR")) : db.batch(statements)),
+    } as unknown as D1Database;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await board({ key: a.key, now: a.t + HOUR, env: { DB: broken } });
+      expect(r.data.me).toEqual({ points: a.points, fresh: false });
+      expect(logged).toHaveBeenCalledWith("rank budget admission failed", "D1_ERROR");
+    } finally {
+      logged.mockRestore();
+    }
+    expect(await own(week, a.id)).toMatchObject({ seen_rank: null, fresh_count: 0 });
   });
 
   it("never answers last week's rank this week", async () => {
