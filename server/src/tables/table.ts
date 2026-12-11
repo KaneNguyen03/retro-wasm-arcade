@@ -22,7 +22,7 @@ import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isR
 import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "./escrow";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../time";
-import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY, DAY_MS } from "../gen/proto";
+import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
 import { dailyLimitOf, quotaResetAt } from "../quota";
 import { TimedOut, timedDb, within } from "./deadline";
 
@@ -413,23 +413,10 @@ export class CardTable extends DurableObject<Env> {
       this.unread = false;
     } catch (e) {
       if (!dailyLimitOf(e)) throw e;
-      console.warn("table read stopped by the daily limit", e instanceof Error ? e.message : String(e));
-      this.limit();
+      this.stopForTheDay(e, () => undefined);
     }
   }
 
-  private limit(): void {
-    const now = this.now();
-    const reset = quotaResetAt(now);
-    this.limitedUntil = now - (reset - DAY_MS) < CLOCK.lateReset ? now + CLOCK.limitRecheck : reset;
-    this.unread = true;
-    this.wakeAtLimit();
-  }
-
-  private wakeAtLimit(): void {
-    this.lastAlarm = undefined;
-    this.ctx.storage.setAlarm(this.limitedUntil - this.clockSkew).catch(() => {});
-  }
 
   private markGoneOffline(): void {
     const s = this.state;
@@ -442,10 +429,12 @@ export class CardTable extends DurableObject<Env> {
 
   private stopForTheDay<T>(e: unknown, answer: () => T): T {
     console.warn("table stopped by the daily limit", e instanceof Error ? e.message : String(e));
-    this.limit();
+    this.limitedUntil = quotaResetAt(this.now());
+    this.unread = true;
     this.dropGame();
     this.recovered = false;
     this.lastSaved = "";
+    this.lastAlarm = undefined;
     for (const w of this.ctx.getWebSockets()) {
       try {
         w.close(CLOSE_TABLES_FULL, "daily limit");
@@ -1380,7 +1369,7 @@ export class CardTable extends DurableObject<Env> {
         if (this.alarmRuns.minute !== minute) this.alarmRuns = { minute, n: 0 };
         this.alarmRuns.n += 1;
       }
-    }, () => undefined, () => this.wakeAtLimit());
+    }, () => undefined);
   }
 
   // --- The state machine ---------------------------------------------------

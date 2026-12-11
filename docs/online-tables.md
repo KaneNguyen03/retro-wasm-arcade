@@ -73,18 +73,19 @@ went on after its bills failed would write unmetered.
   on answers from memory: an admit or a socket `503 daily_limit` (the
   Worker closes the socket with 4006), a message by closing its socket.
   Its storage stays its last good save, and a move it could not save is
-  gone. The one write it tries is an alarm for the end of the stop, so it
-  wakes by itself; with its storage writes spent that fails too, and the
-  table sleeps until it is next called (an alarm that comes meanwhile tries
-  again).
+  gone. Not even an alarm is set, so nothing wakes it: an alarm already set
+  that comes during the stop does nothing, and the table sleeps until it is
+  next called (a join, a resume, a socket).
 - **Its first read too.** The constructor's read of the state goes
-  through the same path: a spent quota stops the table instead of letting
-  `blockConcurrencyWhile` reset the object, which no code could have
-  answered. Any other error still resets it.
-- **Until 00:00 UTC.** In the first two hours of a UTC day (a reset that
-  came late) it checks again after 10 minutes instead
-  (`CLOCK.lateReset`, `CLOCK.limitRecheck`). Then it reads its state again
-  and goes on as after an eviction: holds being taken are refunded, a
+  through the same stop, sockets it woke with closed with 4006: a spent
+  quota stops the table instead of letting `blockConcurrencyWhile` reset
+  the object, which no code could have answered. Any other error still
+  resets it.
+- **Until 00:00 UTC.** A stop lasts until the next 00:00 UTC (07:00 in
+  Vietnam), the end of the UTC day it happened in; a block that outlasts
+  the reset stops the table again, until the 00:00 UTC after that. The
+  first call after the stop reads its state again and goes on as after an
+  eviction: holds being taken are refunded, a
   settlement cut short is sent again, and a seated person with no open
   socket (the stop closed it) is marked offline, so the seat hold runs and
   then frees the seat. Every reload does this, after an eviction too.
@@ -1355,13 +1356,14 @@ between people who talk; the caps above bound what collusion can move.
 - `server/test/table-daily-limit.test.ts`: a table whose storage writes
   are spent mid-hand closes both sockets with 4006, keeps its stored state
   byte for byte, and answers an admit, a new socket and an alarm from memory
-  until 00:00 UTC; in the first hours of a UTC day it checks again after 10
-  minutes and plays the same hand on from its last save; D1 spent at the
-  deal stops it the same way and leaves an alarm for the end of the stop;
+  until 00:00 UTC, then plays the same hand on from its last save; a stop
+  after 00:00 UTC lasts until the next one; D1 spent at the deal stops it
+  the same way, with no state stored and no alarm set;
   a bill, and the closing bill, that meet a spent D1 stop it; the players
   it closed out are offline after the reload; a quota met while reading the state back
   after a timed-out event stops it; its first read stops it rather than
-  resetting it, while any other error still throws; and a staked hand it
+  resetting it, closing the sockets it woke with, while any other error
+  still throws; and a staked hand it
   was stopped in is voided when it wakes, every stake refunded once, even
   when the void's own save fails and it runs again.
 - `server/test/tables.test.ts` (Miniflare, the Durable Objects for real):

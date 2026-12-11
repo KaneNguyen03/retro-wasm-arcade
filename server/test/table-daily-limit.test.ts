@@ -52,19 +52,20 @@ describe("a card table past the free plan's daily limit", () => {
     expect(await storedOf(host.table), "an alarm writes nothing either").toBe(stored);
   });
 
-  it("in the first hours of a UTC day (a reset that came late) checks again after 10 minutes, then goes on from its last save, its players whose sockets it closed marked offline", async () => {
+  it("stays stopped until 00:00 UTC, then reads its state again and plays the same hand on from its last save, the players it closed out offline", async () => {
     const [host, guest] = await privateRoom(1);
     const at = await nowOf(host.table);
-    await skew(host.table, quotaResetAt(at) + 5 * MINUTE - at);
+    const reset = quotaResetAt(at);
+    await skew(host.table, reset - 5 * MINUTE - at);
     await deal(host, { t: "start" });
     const n = await snapshot(host.table, (v) => v.state!.hand!.n);
     await failStorage(host.table, DO_ROWS_WRITTEN);
     await advance(host.table, CLOCK.turn.tien_len + 1_000);
     await until(() => host.closedWith !== null && guest.closedWith !== null, "both sockets closed");
-    expect((await dailyStop(host.table)).until).toBe((await nowOf(host.table)) + CLOCK.limitRecheck);
+    expect((await dailyStop(host.table)).until).toBe(reset);
     const stored = await storedOf(host.table);
     await restoreStorage(host.table);
-    await skew(host.table, CLOCK.limitRecheck - 1);
+    await skew(host.table, reset - (await nowOf(host.table)) - 1);
     expect((await resume(host)).data.error, "not yet").toBe("daily_limit");
     expect(await storedOf(host.table), "nothing written while it waited").toBe(stored);
     await skew(host.table, 1);
@@ -74,17 +75,16 @@ describe("a card table past the free plan's daily limit", () => {
     expect(await snapshot(host.table, (v) => v.state!.seats.find((x) => x.account === guest.id)!.offlineSince), "the guest it closed out is offline, so the seat hold runs").not.toBeNull();
   });
 
-  it("stops the same way when D1 is spent at the deal, nothing stored, and leaves an alarm for the end of the stop when it can", async () => {
+  it("stops the same way when D1 is spent at the deal: no state stored and no alarm set by the stop", async () => {
     const [host, guest] = await privateRoom(1);
     const before = await storedOf(host.table);
+    const alarm = await snapshot(host.table, (v) => v.alarm());
     await vars(host.table, (e) => ({ DB: batchFailing(e.DB, () => Promise.reject(new Error(D1_WRITES))) }));
     host.send({ t: "start" });
     await until(() => host.closedWith !== null && guest.closedWith !== null, "both sockets closed");
     expect([host.closedWith, guest.closedWith]).toEqual([CLOSE_TABLES_FULL, CLOSE_TABLES_FULL]);
     expect(await storedOf(host.table), "no hand dealt, and no state stored by the stop").toBe(before);
-    const { until: end } = await dailyStop(host.table);
-    const skewNow = await clock(host.table, (c) => c.skew);
-    expect(await snapshot(host.table, (v) => v.alarm()), "a wake at the end of the stop, on the real clock").toBe(end - skewNow);
+    expect(await snapshot(host.table, (v) => v.alarm()), "no alarm set by the stop").toBe(alarm);
   });
 
   it("stops when a bill meets a spent D1: the tables' writes cannot go unmetered", async () => {
@@ -121,12 +121,14 @@ describe("a card table past the free plan's daily limit", () => {
     await restoreStorage(host.table);
   });
 
-  it("does not reset itself when its first read meets a spent quota: it stops, and any other error still throws", async () => {
+  it("does not reset itself when its first read meets a spent quota: it stops, closing the sockets it woke with, and any other error still throws", async () => {
     const [host] = await privateRoom(0);
     await failStorage(host.table, DO_ROWS_READ, ["get", "getAlarm"]);
     await reload(host.table);
     const stop = await dailyStop(host.table);
     expect([stop.until > 0, stop.unread]).toEqual([true, true]);
+    await until(() => host.closedWith !== null, "the socket closed");
+    expect(host.closedWith).toBe(CLOSE_TABLES_FULL);
     expect((await resume(host)).data.error).toBe("daily_limit");
     await failStorage(host.table, "SQLITE_IOERR", ["get"]);
     await expect(reload(host.table)).rejects.toThrow("SQLITE_IOERR");
@@ -149,8 +151,10 @@ describe("a card table past the free plan's daily limit", () => {
     const first = await resume(a);
     expect([first.status, first.data.error], "the void's own save met the spent quota").toEqual([503, "daily_limit"]);
     expect([await coins(a.id), await coins(b.id)], "refunded by the first void").toEqual([1000, 1000]);
+    const again = await nowOf(a.table);
+    expect((await dailyStop(a.table)).until, "a stop after 00:00 UTC lasts until the next one").toBe(quotaResetAt(again));
     await restoreStorage(a.table);
-    await skew(a.table, CLOCK.limitRecheck);
+    await skew(a.table, quotaResetAt(again) - again);
     await resume(a);
     expect([await coins(a.id), await coins(b.id)], "and not again").toEqual([1000, 1000]);
     expect(await env.DB.prepare("SELECT settles, outcome FROM coin_hands WHERE ref = ?").bind(ref).first()).toEqual({ settles: 1, outcome: "refund" });
