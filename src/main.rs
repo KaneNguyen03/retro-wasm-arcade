@@ -379,7 +379,6 @@ impl Hub {
         let game = &mut self.games[index];
         let best = &mut self.best[index];
         let accent = game.accent();
-        let portrait = h > w;
         let reduced = lobby::reduced_motion();
         let table = game.chrome() == Chrome::Table;
 
@@ -387,8 +386,7 @@ impl Hub {
         // field in what is left, the status panel beside or under it.
         let lay = if table { Layout::bar(w, h, inset) } else { Layout::new(w, h, inset, self.touch_seen && game.touch_controls() == TouchControls::Pad) };
         let hud_h = lay.hud_h;
-        let layout = game.layout(portrait);
-        let field = lay.field_with(layout, !table);
+        let (layout, field, field_target) = field_of(game.as_mut(), &lay, w, h, inset, table);
         let field_view = ui.fit(field, layout);
         self.stats.clear();
         game.hud_stats(&mut self.stats);
@@ -398,7 +396,7 @@ impl Hub {
         let sheet_up = session.paused || shown > 0.0;
         let pad = lay.pad.as_ref().filter(|_| !over);
         let (menu_rect, pause_rect) = (lay.menu, lay.pause);
-        harness::target("field", field, ui.scale);
+        harness::target("field", field_target, ui.scale);
         if !sheet_up {
             harness::target("menu", menu_rect, ui.scale);
         }
@@ -501,6 +499,8 @@ impl Hub {
             }
         }
 
+        let (layout, field, _) = if table { field_of(game.as_mut(), &lay, w, h, inset, table) } else { (layout, field, field_target) };
+        let field_view = ui.fit(field, layout);
         art::rect(0.0, 0.0, w, h, theme::BG);
         if !table {
             kit::surface(Rect::new(field.x - 6.0, field.y - 6.0, field.w + 12.0, field.h + 12.0), 10.0, CHROME.s1, CHROME.line);
@@ -858,6 +858,15 @@ mod tests {
             }
         }
     }
+}
+
+fn field_of(game: &mut dyn ArcadeGame, lay: &Layout, w: f32, h: f32, inset: Insets, table: bool) -> (Vec2, Rect, Rect) {
+    if game.layout_fluid(vec2(w, h), inset) {
+        return (vec2(w, h), Rect::new(0.0, 0.0, w, h), Rect::new(0.0, lay.hud_h, w, h - lay.hud_h));
+    }
+    let size = game.layout(h > w);
+    let field = lay.field_with(size, !table);
+    (size, field, field)
 }
 
 /// Whether the pointer counts as down for the games this frame: a tap whose

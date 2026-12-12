@@ -32,7 +32,8 @@ shows its loading error with a Try again button, whose text is compiled
 (`S::LoadFailed`, `S::LoadRetry`). A failed font still falls back to
 macroquad's built-in face. Only `src/common.rs` (`load_files`) calls
 macroquad's loaders that fetch a file (`load_file`, `load_string`,
-`load_texture`, `load_image`, `load_ttf_font`, `load_sound`).
+`load_texture`, `load_image`, `load_ttf_font`, `load_sound`), and only
+`src/main.rs` calls `load_files`.
 
 ## Consequences
 
@@ -42,8 +43,9 @@ macroquad's loaders that fetch a file (`load_file`, `load_string`,
   in the canonical format, drawable by the font, and with as many `{}` in
   each language.
 - **Checks.** The guardrail allows JSON in `assets/i18n/` and nothing else
-  new. `tools/architecture/check.js` fails a call to one of those loaders
-  anywhere else in `src/`, outside comments and strings. The browser check asserts both files load before the first frame,
+  new. `tools/architecture/check.js` fails any use of `load_files` or of one
+  of those loaders anywhere else in `src/` (`main.rs`: any but
+  `load_files`), except as a struct field, outside comments and strings. The browser check asserts both files load before the first frame,
   and drives the retry and the error box.
 - **Costs.** A card string is edited in two JSON files and its key added to
   `@cards`. Tests and tooling read the files rather than the Rust source.

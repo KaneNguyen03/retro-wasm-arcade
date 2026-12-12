@@ -117,7 +117,7 @@ reviews:
         Debt here: a widget drawn again per game instead of in card_ui.rs, card_lobby.rs, kit.rs, table.rs or table_ui.rs, per-game copies of
         online-table plumbing (src/games/tien_len/online.rs vs src/games/poker.rs), layout numbers that should
         come from ui::size or a named constant, strings outside i18n.rs and assets/i18n/.
-        Only common.rs (load_files: the font and the card strings, docs/adr/0008) calls macroquad's file-fetching loaders.
+        Only common.rs (load_files, over macroquad's file-fetching loaders) and main.rs (its call at start: the font and the card strings, docs/adr/0008) fetch files.
 
     - path: "crates/cards/**"
       instructions: |

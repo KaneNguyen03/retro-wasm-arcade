@@ -108,15 +108,20 @@ pub struct SheetRow {
 
 const NAME_LEAST: f32 = 40.0;
 
-fn number_columns(width: f32, ncols: usize, rows: &[SheetRow], measure: impl Fn(&str, f32) -> f32) -> Vec<f32> {
-    let even = ((width - 24.0) * 0.55 / ncols.max(1) as f32).max(48.0);
+fn number_columns(width: f32, heads: &[&str], rows: &[SheetRow], measure: impl Fn(&str, f32) -> f32) -> Vec<f32> {
+    let even = ((width - 24.0) * 0.55 / heads.len().max(1) as f32).max(48.0);
     let amount = |v: i32| crate::kit::figures_width(&crate::kit::num(v.into(), true), 13.0, &measure);
-    let cols: Vec<f32> = (0..ncols)
-        .map(|i| even.max(rows.iter().filter_map(|x| x.parts.iter().copied().chain([x.total]).chain(x.session).nth(i)).map(amount).fold(0.0, f32::max) + 4.0))
+    let need: Vec<f32> = (0..heads.len())
+        .map(|i| rows.iter().filter_map(|x| x.parts.iter().copied().chain([x.total]).chain(x.session).nth(i)).map(amount).fold(measure(heads[i], 12.0), f32::max) + 4.0)
         .collect();
     let tag = rows.iter().filter_map(|x| x.tag).map(|t| measure(t, 12.0) + 14.0).fold(0.0, f32::max);
-    let (sum, most) = (cols.iter().sum::<f32>(), width - 24.0 - 28.0 - 6.0 - NAME_LEAST - tag);
-    cols.into_iter().map(|c| if sum > most { c * most / sum } else { c }).collect()
+    let (sum, most) = (need.iter().sum::<f32>(), width - 24.0 - 28.0 - 6.0 - NAME_LEAST - tag);
+    if sum > most {
+        return need.into_iter().map(|c| c * most / sum).collect();
+    }
+    let grow: f32 = need.iter().map(|&c| (even - c).max(0.0)).sum();
+    let k = if grow > 0.0 { ((most - sum) / grow).min(1.0) } else { 0.0 };
+    need.into_iter().map(|c| c + (even - c).max(0.0) * k).collect()
 }
 
 /// A settlement sheet in `r`: a title, column heads (the parts, then the
@@ -127,14 +132,13 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
     panel(r, mix(INK, title_color, 0.55), k);
     text_center(title, r.center().x, r.y + 30.0, fit(title, 21.0, r.w - 30.0), alpha(title_color, k));
     let with_session = rows.iter().any(|x| x.session.is_some());
-    let ncols = columns.len() + 1 + with_session as usize;
-    let cols = number_columns(r.w, ncols, rows, text_width);
+    let heads: Vec<&str> = columns.iter().copied().chain([total]).chain(with_session.then_some(session)).collect();
+    let cols = number_columns(r.w, &heads, rows, text_width);
     let name_room = r.w - 24.0 - cols.iter().sum::<f32>();
     let x0 = r.x + 12.0 + name_room;
     let centre = |i: usize| x0 + cols[..i].iter().sum::<f32>() + cols[i] / 2.0;
     let head_y = r.y + 54.0;
-    let heads = columns.iter().copied().chain([total]).chain(with_session.then_some(session));
-    for (i, h) in heads.enumerate() {
+    for (i, h) in heads.into_iter().enumerate() {
         let cx = centre(i);
         let (h, size) = crate::ui::fitted(h, 12.0, cols[i] - 4.0);
         text_center(&h, cx, head_y, size, alpha(pal::DIM, k));
@@ -182,15 +186,36 @@ pub fn draw_sheet(r: Rect, title: &str, title_color: Color, columns: &[&str], to
 mod tests {
     use super::*;
 
+    const HEADS: [&str; 5] = ["Places", "Chops", "Left", "Total", "Table"];
+
+    #[test]
+    fn the_heads_fit_their_columns_on_an_upright_phone_in_both_languages() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, tr, Lang, S};
+        let row = |name: &str, tag: Option<&'static str>| SheetRow { name: name.into(), color: GOLD, place: 1, parts: vec![12, 0, 0], total: 12, tag, session: Some(-12) };
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            let heads = [S::TlPlaces, S::TlChopsCol, S::TlLeftovers, S::TlTotal, S::TlSession].map(tr);
+            let rows = [row("You", None), row("ECHO", Some(tr(S::TlCongTag))), row("VOLT", Some(tr(S::TlCongTag)))];
+            for width in [366.0, 380.0, 400.0] {
+                let cols = number_columns(width, &heads, &rows, font_width);
+                for (h, c) in heads.iter().zip(&cols) {
+                    assert!(font_width(h, 12.0) <= c - 4.0 + 0.01, "{lang:?} {width}: {h:?} is cut in {c}");
+                }
+            }
+        }
+        set_lang(Lang::En);
+    }
+
     #[test]
     fn each_settlement_column_holds_its_own_widest_amount_at_13_px_and_names_keep_room() {
         use crate::common::tests::font_width;
         let row = |name: &str, place: i32, total: i32, session: i32| SheetRow { name: name.into(), color: GOLD, place: 1, parts: vec![place, 0, 0], total, tag: None, session: Some(session) };
         let small = [row("ECHO", 4, 4, 12), row("BIT", -4, -4, -12)];
-        assert_eq!(number_columns(396.0, 5, &small, font_width), vec![48.0; 5], "small amounts leave the names their room");
+        assert_eq!(number_columns(396.0, &HEADS, &small, font_width), vec![48.0; 5], "small amounts leave the names their room");
         for big in [10_200, -123_456] {
             let rows = [row("Nguyễn Thị Ánh", 600, big, big), row("ECHO", -200, -40, -40)];
-            let cols = number_columns(396.0, 5, &rows, font_width);
+            let cols = number_columns(396.0, &HEADS, &rows, font_width);
             for (i, col) in cols.iter().enumerate() {
                 let widest = rows.iter().map(|r| r.parts.iter().copied().chain([r.total]).chain(r.session).nth(i).unwrap()).map(|v| crate::kit::figures_width(&crate::kit::num(v.into(), true), 13.0, font_width)).fold(0.0, f32::max);
                 assert!(widest <= col - 4.0, "{big}: column {i} holds {widest} in {col}");
@@ -200,7 +225,7 @@ mod tests {
         for big in [10_200, -123_456, 9_999_999] {
             for tag in [None, Some("Stuck on a 2"), Some("Mắc heo")] {
                 let rows = [row("Nguyễn Thị Ánh", 600, big, big), SheetRow { tag, ..row("Nguyễn Thị Ánh", -600, -big, -big) }, row("ECHO", -200, -40, -40)];
-                let cols = number_columns(396.0, 5, &rows, font_width);
+                let cols = number_columns(396.0, &HEADS, &rows, font_width);
                 for r in &rows {
                     let tag = r.tag.map_or(0.0, |t| font_width(t, 12.0) + 14.0);
                     let names = 396.0 - 24.0 - cols.iter().sum::<f32>() - 28.0 - 6.0 - tag;

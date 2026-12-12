@@ -38,7 +38,7 @@ every Jenkins build.
 | Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), results card; the frame round the field by the game's `Chrome` (the arcade's calm frame and status panel, or a card table's one background and app bar); while the pause sheet is up, an online table (`ArcadeGame::live_while_paused`) is still updated, with no input. |
 | Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel), the pause sheet (an arcade game's, or a card table's ⋯ sheet), and a card table's app bar and leave sheet, drawn with `kit.rs`. |
 | Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
-| Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow), the calm controls the card rooms and the hub share (a button that fires on release and sinks while held, an icon button, a chip, a bottom sheet over a full-window scrim, a switch, a toast, a flat surface, a tag), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
+| Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow) and a table's layout in the window (`table::layout`: app bar, felt, prompt, hand, actions, pile, seats), the calm controls the card rooms and the hub share (a button that fires on release and sinks while held, an icon button, a chip, a bottom sheet over a full-window scrim, a switch, a toast, a flat surface, a tag), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
 | Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView` or `proto::PokerView`). |
 | Shared | `common.rs`, `art.rs`, `theme.rs`, `post.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the card rooms' design tokens (colours, type sizes, motion times; constants only); the glow pass; synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese (the card screens' fetched from `assets/i18n` at start); device facts (language, insets, reduced motion, local clock); test hooks. |
 
@@ -47,7 +47,7 @@ What each group uses today (from the `crate::` paths in the code):
 | From | Uses |
 | --- | --- |
 | Hub | Lobby, Games, Card UI (`kit` for the calm controls, `table_ui` for text widths), Online (`online`, `points`, `tables`), Shared |
-| Lobby | Games, Card UI (`cards_art`, `kit`), Online, Shared |
+| Lobby | Games, Card UI (`cards_art`, `kit`, `table` for the app bar's height), Online, Shared |
 | Games | Shared, Card UI, `tables.rs`, `cards`; and, as a debt, Lobby (`tien_len`) |
 | Card UI | Shared (`art`, `common`, `ui`, `i18n`, `post`, `harness`, `theme`), `cards` |
 | Online | Shared, Games (`all()` for the board), `cards` (`tables.rs`); and, as a debt, Lobby (`online.rs`) |
@@ -187,11 +187,13 @@ Rust (from `cargo metadata --no-deps`, offline):
 - A new workspace crate fails the check until it has a layer here and in
   `tools/architecture/check.js`; a layered crate that leaves the workspace
   fails too. **(checked)**
-- Only `src/common.rs` calls macroquad's loaders that fetch a file
-  (`load_file`, `load_string`, `load_texture`, `load_image`,
-  `load_ttf_font`, `load_sound`; comments and strings do not count): its
-  `load_files` fetches the font and the card screens' strings together,
-  once, before the first frame
+- Only `src/common.rs` and `src/main.rs` fetch files: `common.rs` holds
+  `load_files`, the one caller of macroquad's loaders (`load_file`,
+  `load_string`, `load_texture`, `load_image`, `load_ttf_font`,
+  `load_sound`), and `main.rs` calls it, and nothing else that fetches, for
+  the font and the card screens' strings. Anywhere else in `src/`, any use
+  of those names fails (a call, a path, an import, a value), except as a
+  struct field; comments and strings do not count
   ([ADR 0008](adr/0008-card-strings-fetched-as-json.md)). **(checked)**
 - Inside the client: games use Shared, the Card UI and `tables.rs`, not each
   other and not the Lobby; Shared uses nothing above it. The code breaks
