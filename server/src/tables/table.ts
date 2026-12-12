@@ -1413,7 +1413,7 @@ export class CardTable extends DurableObject<Env> {
       await this.commit();
     }
     const s = this.state;
-    if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - this.dueAt(this.turnNow()) > CLOCK.cutShort)) {
+    if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - s.hand.turnSince > CLOCK.turn[gameOf(s)] + CLOCK.cutShort)) {
       await this.abort("tables_full");
       await this.commit();
     }

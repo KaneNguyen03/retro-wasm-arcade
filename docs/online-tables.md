@@ -113,11 +113,14 @@ is kept (a host's removal, say); then the table stops.
   instance made after an eviction does not know the hand was stopped (the
   stop was in memory), but it can tell from what was stored, with no write:
   an alarm runs every turn when it is due, and a failed event tries again
-  within 30 s, so a hand in play whose turn was due more than
-  `CLOCK.cutShort` (2 minutes) before an instance's first call was cut
-  short, and is voided the same way. Called within those 2 minutes of the
-  cut turn's deadline, the hand goes on. The same rule voids a hand that an
-  outage kept from every alarm for that long.
+  within 30 s, so a hand in play whose turn began more than a full turn
+  (`CLOCK.turn`: 20 s in Tiến lên, 15 s in Poker) plus `CLOCK.cutShort`
+  (2 minutes) before an instance's first call was cut short, and is voided
+  the same way. It is measured from the start of the turn, not from its
+  deadline: a shorter deadline (an offline player, auto-finish) depends on
+  the player's socket, which the eviction may have lost. Called sooner, the
+  hand goes on. The same rule voids a hand that an outage kept from every
+  alarm for that long.
 
 When no Durable Object code can run at all (their requests or duration
 spent), the Worker answers instead: `503 daily_limit` to every table route,
@@ -1094,7 +1097,7 @@ waiting ──(public: 8 s after the first player sits │ private: host START o
 playing ──(the last card)──> results ──(everyone still at the table pressed PLAY AGAIN, or 15 s; a private room 60 s)──> playing (next hand)
 results ──(private room: the host's SETUP)──> waiting ──(START)──> playing
 playing ──(20 minutes and not over)──> results (aborted, stakes refunded)
-playing ──(a spent daily quota stopped the table, or its turn is found more than 2 min past due)──> results (aborted, stakes refunded)
+playing ──(a spent daily quota stopped the table, or its turn is found begun more than a full turn plus 2 min before)──> results (aborted, stakes refunded)
 results ──(no one left)──> waiting ──(10 min empty)──> closed (storage deleted; a private code is free again; a table stopped by a spent daily quota that nobody calls again keeps its storage)
 ```
 
@@ -1272,8 +1275,8 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     even just before the abort's refund, the result shows the ledger's
     payouts, not 0 coins.
   - A hand still in play when a spent daily quota stopped the table, or
-    whose turn an instance finds more than `CLOCK.cutShort` past due at
-    its first call, is aborted (`tables_full`), its stakes refunded once;
+    whose turn an instance finds begun more than `CLOCK.turn` plus
+    `CLOCK.cutShort` ago at its first call, is aborted (`tables_full`), its stakes refunded once;
     one already over is settled again instead ("When a daily quota is
     spent").
 
@@ -1398,8 +1401,9 @@ between people who talk; the caps above bound what collusion can move.
   voids the hand it was stopped in, its closed out players offline, the
   void then no longer pending; a stop 5 minutes before the reset reads
   again at the reset; after an eviction forgot the stop, the hand is still
-  voided and refunded once when its turn is more than 2 minutes past due,
-  and an evicted table with no stop called sooner plays its hand on; a
+  voided and refunded once when its turn began more than a full turn plus
+  2 minutes before, and an evicted table with no stop called sooner plays
+  its hand on, also when the players' sockets closed during the eviction; a
   waiting join whose socket never opened is not dealt in once its ticket
   ran out; D1 spent at the deal stops it the same way, with no
   state stored and no alarm set; a bill, the closing bill, and a closed

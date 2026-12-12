@@ -102,7 +102,7 @@ describe("a card table past the free plan's daily limit", () => {
     expect((await dailyStop(host.table)).until).toBe(reset);
   });
 
-  it("voids the hand it was stopped in after an eviction forgot the stop, when the turn it cut was due more than CLOCK.cutShort before the next call: refunded once", async () => {
+  it("voids the hand it was stopped in after an eviction forgot the stop, when the turn it cut began more than CLOCK.turn plus CLOCK.cutShort before the next call: refunded once", async () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
@@ -125,13 +125,25 @@ describe("a card table past the free plan's daily limit", () => {
     expect(await env.DB.prepare("SELECT settles, outcome FROM coin_hands WHERE ref = ?").bind(ref).first()).toEqual({ settles: 1, outcome: "refund" });
   });
 
-  it("plays the hand on after an eviction with no stop, when its turn was due less than CLOCK.cutShort before the call", async () => {
+  it("plays the hand on after an eviction with no stop, when its turn began less than CLOCK.turn plus CLOCK.cutShort before the call", async () => {
     const [host] = await privateRoom(1);
     await deal(host, { t: "start" });
     const n = await snapshot(host.table, (v) => v.state!.hand!.n);
     await evict(host.table, CLOCK.turn.tien_len + 30_000);
     await resume(host);
     expect(await snapshot(host.table, (v) => [v.state!.phase, v.state!.hand!.n, v.state!.hand!.result])).toEqual(["playing", n, null]);
+  });
+
+  it("measures the cut from the start of the turn, not from the shorter deadline of a player whose socket closed while the table was evicted", async () => {
+    const [host, guest] = await privateRoom(1);
+    await deal(host, { t: "start" });
+    const n = await snapshot(host.table, (v) => v.state!.hand!.n);
+    await evict(host.table, CLOCK.turn.tien_len + CLOCK.cutShort - 10_000);
+    host.close();
+    guest.close();
+    await until(async () => snapshot(host.table, (v) => v.state!.seats.every((x) => x.kind !== "human" || x.offlineSince !== null)), "both seats offline");
+    await drained(host.table);
+    expect(await snapshot(host.table, (v) => [v.state!.hand!.n, v.state!.hand!.result?.aborted])).toEqual([n, undefined]);
   });
 
   it("does not deal in a waiting join whose socket never opened once its ticket has run out: no hand played by stand-ins for it", async () => {
