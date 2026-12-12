@@ -2314,6 +2314,16 @@ mod tests {
             let at = format!("{size} {inset:?}");
             assert!(l.sheet.y >= g.lay.app_bar.bottom() && l.sheet.bottom() <= size.y - inset.bottom && l.sheet.x >= 0.0 && l.sheet.right() <= size.x, "{at}: {:?}", l.sheet);
             let one_column = l.sheet.h - 86.0 >= 44.0 * RULE_ROWS as f32;
+            for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+                crate::i18n::set_lang(lang);
+                for r in card_ui::option_rects(l.sheet, RULE_ROWS) {
+                    for value in [S::TlOn, S::TlOff, S::TlPayPlace, S::TlPayAll, S::TlPayCards].map(tr) {
+                        let chip = card_ui::option_chip(r, crate::common::tests::font_width(value, 14.0));
+                        assert!(chip.x - r.x - 18.0 >= 40.0, "{at} {lang:?}: {value:?} leaves its label {} in {r:?}", chip.x - r.x - 18.0);
+                    }
+                }
+            }
+            crate::i18n::set_lang(crate::i18n::Lang::En);
             for r in card_ui::option_rects(l.sheet, RULE_ROWS) {
                 assert!(r.h + 4.0 >= 44.0 && r.w >= if one_column { 199.9 } else { 120.0 } && r.y >= l.sheet.y && r.bottom() <= l.sheet.bottom() - 30.0 && r.right() <= l.sheet.right(), "{at}: row {r:?} in {:?}", l.sheet);
             }

@@ -114,7 +114,7 @@ pub struct MenuLay {
 pub fn menu_lay(cx: &Ctx) -> MenuLay {
     let size = cx.size;
     if cx.portrait {
-        let panel = Rect::new(16.0, size.y * 0.28, size.x - 32.0, 300.0);
+        let panel = Rect::new(16.0, (size.y * 0.28).min(size.y - 308.0).max(cx.top + 8.0), size.x - 32.0, 300.0);
         let w = (panel.w - 24.0 - 3.0 * 8.0) / 4.0;
         let items = std::array::from_fn(|i| Rect::new(panel.x + 12.0 + (i % 4) as f32 * (w + 8.0), panel.y + 56.0 + (i / 4) as f32 * 84.0, w, 76.0));
         MenuLay { panel, items, mute: Rect::new(panel.x + 12.0, panel.bottom() - 66.0, panel.w - 24.0, 54.0) }
@@ -1524,7 +1524,9 @@ mod tests {
             }
             let l = lay(&cx);
             assert!(l.close.y >= top && l.toggle.y >= top && l.panel.bottom() <= h, "{w}x{h}: {:?}", l.panel);
-            let m = menu_lay(&cx);
+        }
+        for (w, h, top) in [(320.0, 568.0, 44.0), (360.0, 640.0, 48.0), (390.0, 844.0, 99.0), (844.0, 390.0, 40.0), (667.0, 375.0, 40.0), (740.0, 300.0, 40.0), (568.0, 320.0, 40.0), (360.0, 380.0, 40.0)] {
+            let m = menu_lay(&Ctx { size: vec2(w, h), top, ..ctx(h > w) });
             assert!(m.panel.y >= top && m.panel.bottom() <= h, "{w}x{h}: seat sheet {:?}", m.panel);
             for r in m.items.into_iter().chain([m.mute]) {
                 assert!(r.w >= 44.0 && r.h >= 44.0 && r.y >= m.panel.y && r.bottom() <= m.panel.bottom(), "{w}x{h}: seat sheet {r:?} in {:?}", m.panel);

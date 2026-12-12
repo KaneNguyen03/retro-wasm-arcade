@@ -1742,7 +1742,7 @@ impl ArcadeGame for Poker {
                 _ => &n.status,
             };
             if !status.is_empty() {
-                text(status, sz.x / 2.0, sz.y - 6.0, 14.0, AMBER);
+                text(crate::kit::pick(status, sz.x - 16.0, 14.0, crate::table_ui::width), sz.x / 2.0, sz.y - 6.0, 14.0, AMBER);
             }
         }
         for b in self.buttons() {
@@ -2088,7 +2088,7 @@ impl Poker {
         let (text, warn) = match self.net.as_ref().map(|n| (n.conn.status(), n.conn.error())) {
             _ if invalid => (tables::error_text("unknown_room"), true),
             Some((tables::Status::Failed, e)) if self.asked.is_none() => (tables::error_text(&e), true),
-            Some((tables::Status::Reconnecting, _)) => (tr(S::TlReconnecting), false),
+            Some((tables::Status::Reconnecting, _)) => (crate::kit::pick(tr(S::TlReconnecting), f32::MAX, 12.0, crate::table_ui::width), false),
             _ => (tr(S::TlConnecting), false),
         };
         p.waiting(pal, text, warn, tr(S::LbBack), &self.taps);
