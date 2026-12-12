@@ -904,7 +904,7 @@ impl Poker {
         } else {
             Vec::new()
         };
-        crate::chat::Ctx { size: sz, portrait: p, button, fun_button, seats, keep, busy }
+        crate::chat::Ctx { size: sz, portrait: p, top: 0.0, button, fun_button, seats, keep, busy }
     }
     fn header_buttons(&self) -> [Rect; 2] {
         let sz = self.size();
@@ -1742,7 +1742,7 @@ impl ArcadeGame for Poker {
                 _ => &n.status,
             };
             if !status.is_empty() {
-                text(status, sz.x / 2.0, sz.y - 6.0, 14.0, AMBER);
+                text(crate::kit::pick(status, sz.x - 16.0, 14.0, crate::table_ui::width), sz.x / 2.0, sz.y - 6.0, 14.0, AMBER);
             }
         }
         for b in self.buttons() {
@@ -2088,7 +2088,7 @@ impl Poker {
         let (text, warn) = match self.net.as_ref().map(|n| (n.conn.status(), n.conn.error())) {
             _ if invalid => (tables::error_text("unknown_room"), true),
             Some((tables::Status::Failed, e)) if self.asked.is_none() => (tables::error_text(&e), true),
-            Some((tables::Status::Reconnecting, _)) => (tr(S::TlReconnecting), false),
+            Some((tables::Status::Reconnecting, _)) => (crate::kit::pick(tr(S::TlReconnecting), f32::MAX, 12.0, crate::table_ui::width), false),
             _ => (tr(S::TlConnecting), false),
         };
         p.waiting(pal, text, warn, tr(S::LbBack), &self.taps);
@@ -2605,7 +2605,7 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
             }
             let upper_sides: Vec<u8> = cx.seats.iter().filter(|s| portrait && n == 6 && s.at.y == 196.0 && s.plate.is_some()).map(|s| s.seat).collect();
             crate::chat::assert_effects_keep_clear(&cx, seated.then_some(cx.seats[0].seat), &upper_sides, &what);
-            let sheet = crate::chat::sheet_lay(cx.size, cx.portrait).panel;
+            let sheet = crate::chat::sheet_lay(&cx).panel;
             assert!(!sheet.overlaps(&cx.button) && !sheet.overlaps(&cx.fun_button), "{what}: the sticker sheet keeps clear of the star and chat buttons");
         }
     }

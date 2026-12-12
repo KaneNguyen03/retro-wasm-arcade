@@ -311,13 +311,14 @@ fn tl_f_09_start_in_portrait_starts_and_the_chat_buttons_cover_no_table_button()
             g.layout(portrait);
             push(&mut g, &conn, state(0, phase, None, "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nseats.2.kind=empty\n"), 1);
             let cx = g.chat_ctx();
-            let l = lay(portrait);
-            let geo = geo(portrait);
-            let mut table = vec![l.start, l.share, l.leave, l.rules, l.less, l.more, g.sheet_rect(), sheet_setup(&l), sheet_close(&l, true), geo.play, geo.pass, geo.hint];
-            for s in 1..4 {
-                let av = geo.avatar[s];
-                table.extend([kick_rect(av), add_rect(av, portrait)]);
-                table.extend(bot_controls(av, portrait));
+            let (l, geo) = (g.table_lay(), g.geo());
+            let mut table = vec![g.sheet_rect(), sheet_setup(&l), sheet_close(&l, true), g.again_rect(), geo.pass, geo.hint];
+            if phase == "waiting" {
+                table = vec![l.start, l.share, l.leave, l.rules, l.less, l.more];
+                for s in 1..4 {
+                    table.push(kick_rect(waiting_seat(portrait, s)));
+                    table.extend(seat_buttons(portrait, s));
+                }
             }
             for b in [cx.button, cx.fun_button] {
                 for r in &table {
@@ -807,7 +808,7 @@ fn react(g: &mut TienLen, id: usize) {
     if !g.online.as_ref().unwrap().chat.fun.sheet {
         tap(g, cx.fun_button.center());
     }
-    tap(g, crate::chat::sheet_lay(cx.size, cx.portrait).reacts[id].center());
+    tap(g, crate::chat::sheet_lay(&cx).reacts[id].center());
 }
 
 #[test]

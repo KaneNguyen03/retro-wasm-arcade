@@ -194,11 +194,12 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
     } else {
         let ny = av.y + r * NAME_DROP;
         let size = (17.0 * k).min(17.0 * k * NAME_MAX / width(s.name, 17.0 * k).max(1.0));
-        let tag_w = s.tag.map_or(0.0, |(tag, _)| width(tag, 13.0 * k));
+        let tag = s.tag.map(|(tag, c)| (crate::kit::pick(tag, f32::MAX, 13.0, width), c));
+        let tag_w = tag.map_or(0.0, |(tag, _)| width(tag, 13.0 * k));
         let plate = plate_rect(av.x, ny, width(s.name, size).max(tag_w).max(40.0), s.field_w, k);
         deck::name_plate(plate, s.turn);
         put(s.name, plate.center().x, ny, size, alpha(deck::pal().text_hi, a));
-        if let Some((tag, c)) = s.tag {
+        if let Some((tag, c)) = tag {
             put(tag, plate.center().x, ny + 18.0 * k, 13.0 * k, alpha(c, a));
         }
         plate
