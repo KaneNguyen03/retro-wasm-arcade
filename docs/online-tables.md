@@ -571,7 +571,8 @@ everyone and locked from START to the end of the hand:
 
 - **Tiến lên:** points per settlement unit on the practice results
   (`{"t":"practice","points":n}`, n from 1, 2, 5, 10, 20, 50, 100; default
-  10). The results show units × points ("+20 pts"); nothing is kept.
+  10). The results show units × points ("+20", footer "practice pts");
+  nothing is kept.
 - **Poker:** the practice chips each seat starts with and the big blind
   (`{"t":"practice","chips":c,"blind":b}`, c from 500, 1,000, 2,000, 5,000,
   10,000 and b from 10, 20, 50, 100, 200, with b at most a tenth of c; the
@@ -1391,8 +1392,8 @@ them).
 ## Coins
 
 Off by default (`TABLE_STAKES = "off"` in `server/wrangler.toml`): every hand
-is practice, nothing is held or paid, and the table says "Practice table: no
-coins". With `"on"`:
+is practice, nothing is held or paid, and the table says "No weekly points
+yet · no coins". With `"on"`:
 
 - **When:** a hand is staked only when two or more of its players can stake
   (bots never stake; one player against bots risks nothing).
