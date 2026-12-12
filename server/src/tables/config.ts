@@ -154,16 +154,19 @@ export const TABLE_LIMITS = {
    *  most an event's). */
   writesStopDay: 90_000,
   /** D1 rows the tables write in a UTC day, of D1's 100,000 for everything:
-   *  each deal counts the rows of its own batch (`dealRows`) and each bill
-   *  the rows of its own (the bill, released holds, charges). A deal needs
+   *  each deal counts the rows of its own batch (`dealRows`), each bill
+   *  the rows of its own (the bill, released holds, charges), and each bank
+   *  of a Tiến lên hand's weekly points its own (`CREDIT_ROWS` per person
+   *  who earned, and 1: ./points.ts). A deal needs
    *  room for its rows under this, and a join for a deal of one player.
-   *  A hand of one player costs about 7 rows, six people at six addresses
-   *  about 17. Deals stop here; the hands still in play and the bills
-   *  still come: a few rows a hand (typically about 3,000; more when many
-   *  hands over `writesPerHand` are in play, a charge row per key each),
-   *  a bill every `writesBilledEvery` writes up to `writesAllTablesDay`
-   *  (about 2,000), and past it one a table event (at most 10,000). So at
-   *  worst about 40,000. With the PoC's tables at their worst (about
+   *  A hand of one player costs about 7 rows (12 with its weekly points),
+   *  six people at six addresses about 17. Deals stop here; the hands
+   *  still in play and the bills still come: a few rows a hand (typically
+   *  about 3,000; more when many hands over `writesPerHand` are in play, a
+   *  charge row per key each), a bill every `writesBilledEvery` writes up
+   *  to `writesAllTablesDay` (about 2,000), past it one a table event (at
+   *  most 10,000), and the weekly points of the Tiến lên hands in play. So
+   *  at worst about 40,000, and those points. With the PoC's tables at their worst (about
    *  2,500, TABLE_D1_ROWS_DAY 1,500), that leaves about 57,000 of D1's
    *  100,000 for
    *  runs (about 12 each, their rate counters included), new accounts

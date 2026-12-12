@@ -150,8 +150,9 @@ reviews:
         The server's decisions in Rust (package arcade-core): each game's limits (GAME_RULES, in the order of
         proto::GAME_IDS, held to it by a test) and the judge of a run's result (judge, refusals as the enum
         Refused, whose numbers server/src/games.ts turns into the reasons the client gets), and the coins each
-        staked player gets back from a hand (settle::payouts, fixed arrays of 6, no allocator). Only the server
-        uses it, through crates/core-wasm (run_judge, st_in_ptr and st_payouts). #![no_std], depends on proto
+        staked player gets back from a hand (settle::payouts, fixed arrays of 6, no allocator), and the weekly
+        points of a finished online hand (hand_points::tien_len: who earns, the offline score, points_for).
+        Only the server uses it, through crates/core-wasm (run_judge, st_in_ptr, st_payouts and tl_points). #![no_std], depends on proto
         only, the source rules of crates/cards (tools/architecture/check.js enforces them).
         Security (docs/security.md): judge is the anti-cheat gate for single-player runs. Flag a relaxed limit or
         a changed refusal that the PR description does not state; a quick_win_score (a win shorter than
@@ -203,7 +204,9 @@ reviews:
         Security (docs/security.md, docs/backend.md): trust nothing from the client; points are recomputed and
         capped per game and per second; only viewFor in tables/table.ts writes what a client sees, never
         another hand, the seed or the deck; coins are never sold, bought, sent or cashed out, and wagered only
-        at server-run tables behind TABLE_STAKES; every write counts against the free-plan budgets (daily caps
+        at server-run tables behind TABLE_STAKES; an online hand's weekly points (tables/points.ts, behind
+        TABLE_POINTS) bank once per hand and account (hand_points' key) under the daily cap shared with runs,
+        and are sent only after the hand's end is saved; every write counts against the free-plan budgets (daily caps
         in tables/config.ts and index.ts). Flag any new route, unbounded loop or write per message, missing
         rate limit, missing input validation, or secret in code. A PR here also needs the security-review skill.
         Never copy a card rule into TypeScript: the server calls the wasm. Values the client or the page

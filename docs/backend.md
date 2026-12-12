@@ -145,7 +145,7 @@ statements in `server/src/index.ts`, including index rows:
 | A run: ticket | 3 (ticket and its index, rate counter) |
 | A run: result | 8 to 10 (ticket, account, weekly row and its index, best score when beaten, the coin ledger row and its index, rate counter) |
 | Nickname change | 2 |
-| A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); every table counts the D1 rows of its deals and bills, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player or 1,500 of six people at six addresses; the hands still in play and the bills still come, so at worst about 40,000, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
+| A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); a Tiến lên hand's weekly points (`TABLE_POINTS` on) 4 more for each person who earned (the `hand_points` row, the account, the week's row and its index) and 1 for the tally, and 1 more each when the clean-up deletes its row; every table counts the D1 rows of its deals, bills and banks of points, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player or 1,500 of six people at six addresses; the hands still in play and the bills still come, so at worst about 40,000, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
 
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
 57,000 hold about 4,000 runs and 1,700 new accounts a day. Requests: each run is 2 to 4 requests (with the CORS
@@ -345,7 +345,9 @@ sends `score`, `won` and its length in seconds when it ends. The server:
    15 for a win and 5 for a new best. The new best is the server's own
    record per account and game, not the client's;
 5. clips them to the **daily cap**, 1,000 points per account per day on the
-   Vietnam clock (`capped: true` when clipped; the run still counts);
+   Vietnam clock (`proto::DAILY_POINTS`, shared with the weekly points of
+   online hands: `docs/online-tables.md`, "Weekly points"; `capped: true`
+   when clipped; the run still counts);
 6. adds them to the account's total, the day's points and the week's row.
 
 Steps 4 to 6, the coins the run earns and the coin ledger row are one D1
@@ -591,8 +593,9 @@ the tables' share of D1's 100,000 rows written a day gives them.
   two such class-hours.
 - **The tables, honestly:** about 500 hands a day on the free plan (the
   Durable Objects' duration is the first limit, "What that means for
-  tables" in `docs/online-tables.md`), at 7 to 17 D1 rows a hand: at most
-  about 8,500 rows, well inside the 15,000 the share leaves them.
+  tables" in `docs/online-tables.md`), at 7 to 27 D1 rows a hand (a Tiến
+  lên hand's weekly points add 4 for each person who earned and 1 for the
+  bank): at most about 13,500 rows, inside the 15,000 the share leaves them.
 - **The address:** an honest player needs at most about 27 fresh counts an
   hour (12 from the 5-minute counts with Ranking open, 15 from a run every
   4 minutes), inside the account's 30. Forty players behind one address at
@@ -623,6 +626,7 @@ weeks numbered on the Vietnam clock.
 | `device_keys` | `hash` of each device key, `account_id`, `created_at`; the newest 5 per account are kept |
 | `tickets` | one per started run: `id`, `account_id`, `game`, `created_at`, `finished_at`, `score`, `points`, `verdict` (`ok`, `capped`, `abandoned` or the refusal reason); deleted after 3 days |
 | `bests` | best score per account and game, for the new-best bonus |
+| `hand_points` | one per online hand and account that earned (`0009_hand_points.sql`): `(hand, account_id)` → `game`, `at` (the deal), `earned` (before the daily cap), `points` (banked); the key makes a second bank of the hand change nothing; deleted after 8 days |
 | `weekly` | `(week, account_id)` → `points`, `reached_at`; indexed by `(week, points DESC, reached_at)` for the board; and for the rank budget (`0008_rank_budget.sql`): `seen_rank` + `seen_at` (the last rank told this week), `fresh_hour` + `fresh_count` (fresh counts this hour) |
 | `coin_ledger` | every coin change: `account_id`, `at`, `reason`, `amount`, `balance_after`, `ref`; append-only (triggers refuse UPDATE and DELETE) |
 | `coin_hands` | one row per table hand with stakes held: `ref`, `tier`, `created_at`, `settles` (CHECK at most 1), `outcome` |
@@ -795,7 +799,7 @@ same helpers as every other test, and each is kept as
 | accounts | a guest account, `/v1/me`, nickname (kept, refused), recovery as typed (spaces, lower case), a wrong code, a new code that signs out the old key, sign-out refused to a guest, no key, an unknown key, `/v1/health` |
 | runs | a ticket, a finish, the same ticket again, an unknown game, a score no run can make, the board with and without a key |
 | Tiến lên quick join | the wait, bots fill, a full hand against bots, PLAY AGAIN |
-| Tiến lên private room | a wrong code, a code in lower case, auto-finish off, practice points, rule options, a bot seat, a guest's START, rules and kick refused, the host's kick (close 4004, no way back: 403), a full hand with two people, setup, START again |
+| Tiến lên private room | a wrong code, a code in lower case, auto-finish off, practice points, rule options, a bot seat, a guest's START, rules and kick refused, the host's kick (close 4004, no way back: 403), a full hand with two people (each told only their own weekly points, `result.earned` and `result.points`), setup, START again |
 | Tiến lên chat | chat (cleaned), too soon, too long, not text, reactions (and a bad one), a sticker, a throw, the chat log on coming back, chat and fun turned off, a guest's `chatcfg` refused, leaving (close 1000) |
 | Tiến lên refusals and closes | a frame that is not JSON, an unknown message, out of turn, a stale ply, bad cards, a second tab (4001), a used ticket (403), too many refusals (4008), too large (4009) |
 | Tiến lên reconnect | the socket closes mid-hand, the seat goes offline, its turn is played for it, resume brings back the same seat and hand |
@@ -803,8 +807,8 @@ same helpers as every other test, and each is kept as
 | Poker private room | join by code, practice chips and blind, a bot seat, rule options refused, a full hand with two people and a bot, a sticker, PLAY AGAIN from both |
 | Poker reconnect | the socket closes mid-hand, resume brings back the same seat and cards |
 | Tiến lên alone in a room | the host's refusals before a hand (`not_playing`; `not_now` for auto-finish, chat and fun turned on; `already`, the one refusal with no `for`), a seat that does not exist, an empty chat line, every bot seat emptied, START with one at the table (`too_few`), the room closes (4002) |
-| Tiến lên two people | no bots (`seated` 3); the rules' refusals (`cannot_pass_lead`, `not_in_hand`, `not_a_combination`, `must_include_lowest`, `does_not_beat`, with two cards sent up); a third on the waiting list (`"seat":-1` and `waiting` in the join, `you` -1, `seats[].next`, a sticker refused `not_seated`, leaving); the leader keeps the lead; auto-finish (`hand.auto`, `last.auto`: three pairs in a row); PLAY AGAIN from one (`ready`) |
-| Tiến lên won outright | coins at stake (`TABLE_STAKES` on): two stakes held, a new account that cannot stake (`stake.reason`), a deal won outright (`result.instant`, no play) and settled in the same event (`result.coins`, `staked`, `stake.mine`) |
+| Tiến lên two people | no bots (`seated` 3); the rules' refusals (`cannot_pass_lead`, `not_in_hand`, `not_a_combination`, `must_include_lowest`, `does_not_beat`, with two cards sent up); a third on the waiting list (`"seat":-1` and `waiting` in the join, `you` -1, `seats[].next`, a sticker refused `not_seated`, leaving); the leader keeps the lead; auto-finish (`hand.auto`, `last.auto`: three pairs in a row); PLAY AGAIN from one (`ready`); both told their weekly points (`result.earned`, `result.points`) |
+| Tiến lên won outright | coins at stake (`TABLE_STAKES` on): two stakes held, a new account that cannot stake (`stake.reason`), a deal won outright (`result.instant`, no play) and settled in the same event (`result.coins`, `staked`, `stake.mine`); its winner, at the table, told their weekly points (`result.earned`, `result.points`) |
 | Tiến lên public table | chat refused at a public table, a move before the deal, a hand cut short (`aborted: "too_long"`: the seven keys of an aborted result), resuming a public table, too many messages (4008) |
 | Tiến lên closed at the deal | signed out (4003) after a new recovery code, whose old key's socket is refused (401), the day's hands (4005, then 429 `daily_hands` on a join), the tables full (4006, then 429 `tables_full`) |
 | Poker heads-up | two people, no bots; the rules' refusals (`cannot_check`, `nothing_to_call`, `bad_raise`) and a `play` at a Poker table; a raise, an all-in (a stack of 0) and a fold; in the results a full room (409 `table_full`), a code joined as Tiến lên (409 `wrong_game`) and a resume with no seat (404 `not_seated`); a hand cut short (`hand: null`) |
@@ -1081,12 +1085,14 @@ into this, without changing what exists:
   accounts per day and per week; random seating with no choosing
   tablemates; and flags for accounts that keep losing to the same
   opponent, reviewed before their coins count.
-- **Points:** when a hand ends, the object writes the result to D1 itself
-  (it has the same `DB` binding): it banks points for each human seat with
-  the same `accounts`/`weekly` statements as `finishRun`, without a ticket
-  (the server saw the whole game), under its own per-game rule and the same
-  daily cap. Card-game points then show on the same weekly board, and
-  `GET /v1/leaderboard?game=tien_len` can add a board of its own.
+- **Points (built for Tiến lên, behind `TABLE_POINTS`):** when a hand ends,
+  the object banks it in D1 itself (it has the same `DB` binding): for each
+  person who earned, a `hand_points` row and the same account and week as
+  `finishRun`, without a ticket (the server saw the whole game), under the
+  offline rule and the same daily cap ([ADR 0009](adr/0009-online-hands-earn-weekly-points.md);
+  `docs/online-tables.md`, "Weekly points"). The points show on the same
+  weekly board; `GET /v1/leaderboard?game=tien_len` could add a board of
+  its own. Poker earns none yet.
 - **Fairness:** a server-run game cannot be forged from the browser. What is
   left is collusion between players at one table and many accounts, which
   table matchmaking (random seats, no choosing tablemates for ranked play)

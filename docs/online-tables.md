@@ -56,8 +56,10 @@ Limits, "Use WebSockets"):
 | Duration (128 MB while awake; an object with a move due every second may stay awake for the whole hand) | up to 25 GB-s | 500 hands |
 
 So plan on **about 500 hands a day** on the free plan, worst case; a class
-playing all evening plays a few hundred. The D1 side adds 0 rows per
-practice hand and about 15 per staked hand. The routing Worker does no rule
+playing all evening plays a few hundred. The D1 side adds the deal's and
+the bills' rows ("Writes per hand" below), 4 rows for each person who earned
+a Tiến lên hand's weekly points and 1 for their bank ("Weekly points";
+about 15 for four people), and about 15 per staked hand. The routing Worker does no rule
 work (its 10 ms CPU limit): it authenticates, rate-limits and forwards.
 
 ### When a daily quota is spent
@@ -119,7 +121,8 @@ is kept (a host's removal, say); then the table stops.
   next instance's first call was cut short, and is voided the same way.
   The rule runs only where recovery runs: at a new instance's first call,
   at the first call after a timed-out event, and at the call that reads
-  its state again after a stop. It is measured from the start of the turn,
+  its state again after a stop (and again at the next call if recovery
+  itself failed). It is measured from the start of the turn,
   not from its deadline: a shorter deadline (an offline player,
   auto-finish) depends on the player's socket, which the eviction may have
   lost. Called sooner, the hand goes on. It also voids a hand that an outage held back that long
@@ -343,14 +346,20 @@ move a lot cost more (each move of a person is a save), so:
       `LIMITS.rankWritesShare`; 600 of the PoC's 1,500), so the tables
       always keep at least 15,000 (`docs/backend.md`, "The budget for
       fresh rank counts"). That is about 7 rows a hand for one player and 17 for six
-      people at six addresses. Deals and joins stop at 25,000, on one
+      people at six addresses. A Tiến lên hand's weekly points
+      (`TABLE_POINTS` on, "Weekly points") count their own bank in the
+      same tally: 4 rows for each person who earned and 1 for the tally,
+      so about 12 a hand for one player and bots and 27 for four people
+      at one address. Deals and joins stop at 25,000, on one
       test: what is counted before the deal, plus room for a deal of one
       player. The hands still in play and the bills still come after it:
       a few rows a hand (typically about 3,000 in all; more when many
       hands of over 80 writes are in play, each charging a row per key),
       a bill every 40 writes up to 80,000 storage writes (about 2,000),
-      and past 80,000 one bill a table event (at most 10,000). At worst the
-      tables write about 40,000. The PoC Worker's database shares the
+      and past 80,000 one bill a table event (at most 10,000), and the
+      weekly points of each Tiến lên hand still in play (up to 4 for
+      each person who earned, plus 1). At worst the
+      tables write about 40,000, plus those points. The PoC Worker's database shares the
       account's quota, so its deals stop at 1,500 (`TABLE_D1_ROWS_DAY` in
       its `wrangler.toml` vars) and its tables write about 2,500 at worst
       by the same count. That leaves about 57,000 of D1's 100,000 for
@@ -475,12 +484,15 @@ minutes a hand plays about 40 hands a table. Counted at 2 hands each, at worst:
 | Hands per account | 150 | 80 per player |
 | Hands per address (one school Wi-Fi) | 1,000 | 400 (one count per address per hand, five tables) |
 | Writes at all tables | 80,000 a UTC day | about 17,000 to 33,000 (200 hands of 80 to 160 writes, and what each table writes between hands), leaving 47,000 or more for everyone else that day |
-| D1 rows at all tables | 25,000 a UTC day | about 3,400 (200 hands of four people at one address: 7 rows at the deal, about 10 in bills, the hold's release and the extra hand charged to each of the 5 keys) |
+| D1 rows at all tables | 25,000 a UTC day | about 6,400 (200 hands of four people at one address: 7 rows at the deal, about 10 in bills, the hold's release and the extra hand charged to each of the 5 keys; with weekly points on, about 15 more a hand: 4 for each of the about 3.4 people who earn, and 1) |
 
 That is what the class really costs, which is why it is counted. One player
 and bots at Tiến lên writes about 50 a hand, so the tables hold about 1,600
-such hands a day; Poker with bots about 15 a hand, so the D1 rows come
-first for it (about 3,600 such hands).
+such hands a day; by D1 rows (about 12 a hand with weekly points) they would
+hold about 2,000, so the storage writes still come first. Poker with bots
+writes about 15 a hand, so the D1 rows come first for it (about 3,600 such
+hands). One address can fill the D1 rows alone, as it can the writes: about
+930 hands of four people at 27 rows.
 
 ## Host bot controls (private rooms)
 
@@ -891,7 +903,9 @@ them through `proto::Fields`.
   `last` (the move just made: seat, move, chop, round won by, finished
   place, whether a bot made it, `auto` for an auto-finish play), `result` (units per seat, coins per seat or null, finish order,
   outright win, aborted; Tiến lên, once the hand is over: `hands`, every
-  seat's cards left, and `breakdown`), `stake` (on, unit, hold, your stake, why none).
+  seat's cards left, and `breakdown`; with weekly points on, the player's
+  own `earned` (before the daily cap) and, once banked, `points`, only when
+  they sat in that seat at the deal), `stake` (on, unit, hold, your stake, why none).
 - `{"t":"refused","reason":…}`: `not_your_turn`, `not_in_hand`,
   `not_a_combination`, `must_include_lowest`, `does_not_beat`,
   `cannot_pass_lead`, `no_finish_on_twos`, `stale`, `bad_input`,
@@ -1297,6 +1311,72 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   applied that bill late after all, the next one counts those writes
   again, the safe side.
 
+## Weekly points
+
+A person who plays an online Tiến lên hand banks its weekly points, like a
+finished run, while `TABLE_POINTS` is "on" (`server/wrangler.toml`: off in
+production until the owner has checked the PoC's D1 rows with it on; on in
+the PoC and in the tests).
+[ADR 0009](adr/0009-online-hands-earn-weekly-points.md) has the decision.
+
+- **The rule is offline Bàn tập's (×1).** A seat scores its place (300,
+  150, 60 and 0 by finishing order; a hand of two or three pays its places
+  the same way), 20 for each round it won and 50 for each chop it made,
+  counted from each move's outcome as the offline game counts them. Its
+  points are `proto::points_for(score, place == 1, false)`: the win bonus,
+  no new-best bonus (an online score depends on the other people, and
+  `bests` is the single-player record). The host's practice points per unit,
+  the room and any stakes never enter. Rust decides it all
+  (`arcade_core::hand_points::tien_len`, through `tl_points` of the server's
+  wasm) from counters the wasm keeps as the moves are applied, so a hand
+  rebuilt after an eviction counts the same.
+- **Who earns:** a person who did not leave and made a move of their own in
+  the hand (`acted`: a play or a pass from their socket, or an auto-finish
+  made while they were at the table, as for the idle rule). A seat played
+  only by stand-ins or auto-pass, a seat away all hand, a seat whose person
+  left, and bots earn nothing; so does a hand cut short or voided. A hand
+  won at the deal has no moves: only its winner earns, and only while
+  connected and not away (the other places are only the turn order).
+- **One cap with runs:** 1,000 a Vietnam day (`proto::DAILY_POINTS`),
+  applied from the account's row inside the bank's transaction; a hand past
+  it banks 0 (and is recorded). Guests earn. No coins, no `runs`, no best
+  score.
+- **Exactly once.** The deal gives the hand a random key (`HandState.key`,
+  never the room's code). When the hand ends, the seats that earned are
+  queued as a credit in the table's state (`TableState.credits`); the table
+  saves the hand's end first, then banks it (`server/src/tables/points.ts`):
+  per seat a `hand_points` row (primary key: hand and account, so a repeat
+  changes nothing) and, only when that row is new and banked anything, the
+  account (`total`, `day_points`) and the week (`weekly`), as `finishRun`
+  does; then what was banked is read back, and the rows are added to the
+  tables' D1 tally. One batch banks at most 3 credits, oldest first. A
+  credit that fails stays queued and is sent again at the next hand's end,
+  or at the table's close, which waits for it as for a failed bill. A
+  credit for a hand dealt more than 7 days ago is dropped, and the daily
+  clean-up deletes `hand_points` rows 8 days after their deal, so a hand's
+  key is never banked again once its rows are gone.
+- **What a player is told:** in the results, their own `result.earned` and,
+  once banked, `result.points`; only the account that sat in the seat at
+  the deal (`HandState.owners`), never another seat's numbers.
+- **A daily limit met while banking** stops the table as a bill's does: the
+  event has already saved (the credit with it), the sockets close with
+  4006, and nothing more is written. The credit is banked at the table's
+  next hand end or close after the stop, if the table is called again.
+- **D1 rows:** 4 for each person who earned (the `hand_points` row, the
+  account, the week's row and its board index) and 1 for the tally, in
+  `d1RowsAllTablesDay`; a seat past the cap writes 1 but counts 4. The
+  clean-up's delete adds 1 a row later, outside the tally.
+- **The board** shows banked points within its 60 s cache in each Worker.
+- **Abuse,** weighed against offline, where one account already banks 1,000
+  a day against bots (about 44 practice hands): two accounts trading wins
+  in a private room, many guest accounts, a host dealing to bots, or a
+  player idling while stand-ins play are each held by the daily cap, the
+  150 hands an account a day, the 36 messages a socket per 10 s and the
+  turns; points never move between accounts, and no coins are involved. A
+  loser always 2nd of two banks 6 a hand, so needs 167 hands to reach the
+  cap, more than the 150 allowed. `hand_points` keeps which accounts earned
+  in each hand.
+
 ## Coins
 
 Off by default (`TABLE_STAKES = "off"` in `server/wrangler.toml`): every hand
@@ -1400,6 +1480,21 @@ between people who talk; the caps above bound what collusion can move.
   `already` when a retry's payouts trap; settle once; the pair cap stops a puppet feeding a main
   account at 200 a day and flags it; the daily win cap holds against six
   puppets; who may stake.
+- `server/test/table-points.test.ts` (weekly points, "Weekly points"): two
+  people bank what the test reckons from the stored seed and moves, on the
+  account, the day, the week and `/v1/me`; an idle person, one who left and
+  a hand cut short bank nothing; the cap shared with runs; a failed bank
+  kept and banked once at the next hand's end; the hand's end saved before
+  the bank (an eviction after it banks nothing twice, a deal won outright
+  too); a settlement replayed after a stop; a daily limit met while banking
+  (stop, nothing written, banked once at the close); each player told only
+  their own points, a newcomer in a leaver's seat none; a deal won outright
+  pays its winner only when present; old credits dropped and old rows
+  deleted; a bank failing at the close keeps the table; Poker banks
+  nothing; the tally equal to D1's `rows_written`; `TABLE_POINTS` off and
+  on. `host-bots.test.ts`: an auto-finish earns only while the player is at
+  the table. `crates/core` `hand_points` and `crates/core-wasm` `tl_points`:
+  the rule, the counters against each outcome, a rebuilt hand, a deal win.
 - `server/test/table-daily-limit.test.ts`: a table whose storage writes
   are spent mid-hand closes both sockets with 4006, keeps its stored state
   byte for byte, and, with its storage working again, answers an admit, a
@@ -1561,7 +1656,9 @@ With `DEPLOY_API=true` in Jenkins, its `Deploy API` stage runs
 
 Coins stay off (`TABLE_STAKES = "off"`). To turn stakes on later: set
 `TABLE_STAKES = "on"` in `[vars]` of `server/wrangler.toml`, merge, deploy the
-Worker.
+Worker. Weekly points for online hands ("Weekly points") are the same: set
+`TABLE_POINTS = "on"` once the PoC's D1 rows look right with it on
+(`migrations/0009_hand_points.sql` is applied with the others).
 
 ## Not covered
 
@@ -1574,8 +1671,8 @@ Worker.
 - The Durable Object request count is the tables' own, not Cloudflare's:
   whether a socket's close is billed, and how often a server-closed socket's
   close never comes back, were not seen on Cloudflare.
-- Points for online hands on the weekly board (planned in docs/backend.md;
-  not built).
+- Weekly points on the live tables: `TABLE_POINTS` is off in production
+  until the PoC's D1 rows have been checked with it on; Poker earns none.
 - Spectators: a player who joins during a hand waits for a seat; there is no
   watching without a seat.
 - Chat on real phones: the on-screen keyboard over the panel, Vietnamese

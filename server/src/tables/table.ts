@@ -1393,8 +1393,10 @@ export class CardTable extends DurableObject<Env> {
   // --- The state machine ---------------------------------------------------
 
   /**
-   * At an instance's first event, and at the first event after a timed-out
-   * event or a daily-limit stop's read: finishes what was cut short. Stakes
+   * At a new instance's first event, at the first event after a timed-out
+   * event, and at the event that reads the state again after a daily-limit
+   * stop (and again at the next event if recovery itself failed): finishes
+   * what was cut short. Stakes
    * being held when the object stopped are refunded (the hand goes on
    * without stakes); a settlement cut short is sent again (settling twice is
    * refused by the escrow, so this is safe); a hand not over that a
