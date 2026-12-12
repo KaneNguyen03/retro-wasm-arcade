@@ -935,9 +935,13 @@ impl TienLen {
         }
         let host_kicks = phase == Some(TPhase::Waiting) && v.is_some_and(|v| v.table.host && v.table.private);
         let l = self.table_lay();
-        let half = (t.tools.w - 8.0) / 2.0;
+        let (mut tools, sheet) = (t.tools, self.sheet_rect());
+        if fluid && phase != Some(TPhase::Playing) && tools.overlaps(&sheet) {
+            tools = Rect::new(t.hand.right() - tools.w, t.hand.y.max(sheet.bottom() + 4.0), tools.w, tools.h);
+        }
+        let half = (tools.w - 8.0) / 2.0;
         let (fun_button, button) = if fluid {
-            (Rect::new(t.tools.x, t.tools.y, half, t.tools.h), Rect::new(t.tools.right() - half, t.tools.y, half, t.tools.h))
+            (Rect::new(tools.x, tools.y, half, tools.h), Rect::new(tools.right() - half, tools.y, half, tools.h))
         } else if self.portrait {
             (Rect::new(286.0, 10.0, 58.0, 58.0), Rect::new(352.0, 10.0, 58.0, 58.0))
         } else {
@@ -1427,10 +1431,15 @@ impl TienLen {
             None => (&empty, None),
         };
         let heads = [tr(S::TlPlaces), tr(S::TlChopsCol), tr(S::TlLeftovers)];
-        card_ui::draw_sheet(self.sheet_rect(), title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot, k);
+        let sheet = self.sheet_rect();
+        card_ui::draw_sheet(sheet, title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot, k);
         let again = self.again_rect();
         if let Some(s) = o.starts_in {
-            let at = if self.lay.mode.upright() { Rect::new(again.x, again.y - 22.0, again.w, 22.0) } else { g.sort };
+            let at = match self.lay.prompt {
+                _ if self.lay.mode.upright() => Rect::new(again.x, again.y - 22.0, again.w, 22.0),
+                p if !p.overlaps(&sheet) => p,
+                _ => g.sort,
+            };
             label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| {
                 kit::label(l, at.center().x, at.center().y + 5.0, 13.0, at.w, crate::ui::size::LABEL, alpha(pal::DIM, k), 0.5);
             });
@@ -2773,6 +2782,25 @@ mod tests {
             }
         }
         crate::i18n::set_lang(crate::i18n::Lang::En);
+    }
+
+    #[test]
+    fn at_the_results_the_chat_buttons_keep_off_the_sheet_and_the_buttons_at_every_size_but_a_notched_320() {
+        for (size, inset) in crate::table::tests::windows().into_iter().filter(|(s, i)| s.x >= 375.0 || i.top == 0.0) {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), ""));
+            frames(&mut g, 90);
+            conn.borrow_mut().inbox.push(state(0, "results", None, &end_of_hand(1, 31, "")));
+            frames(&mut g, 90);
+            assert!(g.layout_fluid(size, inset));
+            let (cx, geo) = (g.chat_ctx(), g.geo());
+            for b in [cx.fun_button, cx.button] {
+                assert!(b.w >= 44.0 && b.h >= 44.0 && b.y >= g.lay.app_bar.bottom() && b.right() <= size.x && b.bottom() <= size.y, "{size} {inset:?}: {b:?}");
+                for r in [g.sheet_rect(), g.again_rect(), geo.pass, geo.hint].into_iter().chain(g.end_rects().into_iter().map(|e| e.1)) {
+                    assert!(!b.overlaps(&r), "{size} {inset:?}: chat button {b:?} over {r:?}");
+                }
+            }
+        }
     }
 
     #[test]
