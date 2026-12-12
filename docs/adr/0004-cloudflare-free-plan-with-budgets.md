@@ -72,8 +72,9 @@ at most two fifths of it (`rank_writes`: 10,000 of 25,000, 600 of the PoC's
 Amended 2026-12-11 (plan step 0.3): when a daily quota is spent anyway,
 the server says so instead of failing: `503 daily_limit` with when the
 quotas reset, a table's sockets closed with 4006, and a table that writes
-nothing until 00:00 UTC; a hand whose turn began more than 30 minutes ago
-is voided when its table wakes, its stakes refunded once. Storage-size
+nothing while it answers from memory for 10 minutes (never past 00:00 UTC)
+before it reads its state again; the hand it was stopped in is voided at
+that read, its stakes refunded once. Storage-size
 errors, which do not reset at 00:00 UTC, stay errors (`docs/backend.md`,
 "The daily limit").
 

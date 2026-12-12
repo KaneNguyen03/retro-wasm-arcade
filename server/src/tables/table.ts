@@ -369,6 +369,7 @@ export class CardTable extends DurableObject<Env> {
   private limitedUntil = 0;
   private unread = false;
   private spentInBill: unknown = null;
+  private voidOnReload = false;
 
   private exclusive<T>(fn: () => Promise<T>, timedOut: () => T, limited: () => T = timedOut): Promise<T> {
     const run = this.queue.then(async () => {
@@ -432,8 +433,11 @@ export class CardTable extends DurableObject<Env> {
 
   private stopForTheDay<T>(e: unknown, answer: () => T): T {
     console.warn("table stopped by the daily limit", e instanceof Error ? e.message : String(e));
-    this.limitedUntil = quotaResetAt(this.now());
+    const now = this.now();
+    this.limitedUntil = Math.min(quotaResetAt(now), now + CLOCK.limitRecheck);
     this.unread = true;
+    this.voidOnReload = true;
+    this.byAlarm = false;
     this.spentInBill = null;
     this.chatLog = [];
     this.dropGame();
@@ -443,9 +447,7 @@ export class CardTable extends DurableObject<Env> {
     for (const w of this.ctx.getWebSockets()) {
       try {
         w.close(CLOSE_TABLES_FULL, "daily limit");
-      } catch {
-        /* closed */
-      }
+      } catch {}
     }
     return answer();
   }
@@ -912,9 +914,7 @@ export class CardTable extends DurableObject<Env> {
       () => {
         try {
           ws.close(CLOSE_TABLES_FULL, "daily limit");
-        } catch {
-          /* closed */
-        }
+        } catch {}
       },
     );
   }
@@ -1383,10 +1383,11 @@ export class CardTable extends DurableObject<Env> {
   // --- The state machine ---------------------------------------------------
 
   /**
-   * After an eviction: finishes what was cut short. Stakes being held when
-   * the object stopped are refunded (the hand goes on without stakes); a
-   * settlement cut short is sent again (settling twice is refused by the
-   * escrow, so this is safe).
+   * After an eviction or a daily-limit stop: finishes what was cut short.
+   * Stakes being held when the object stopped are refunded (the hand goes on
+   * without stakes); a settlement cut short is sent again (settling twice is
+   * refused by the escrow, so this is safe); a hand still in play when a
+   * daily-limit stop came is aborted, its stakes refunded.
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
@@ -1402,20 +1403,20 @@ export class CardTable extends DurableObject<Env> {
       }
     }
     const h = this.state?.hand;
-    const stale = this.state?.phase === "playing" && !!h && this.now() - h.turnSince > CLOCK.staleTurn;
     if (h && h.escrow === "holding" && h.ref) {
       await refund(this.db, h.ref, this.now());
       h.escrow = "refunded";
       h.staked = [];
       await this.save();
-    } else if (h && h.escrow === "settling" && !stale) {
+    } else if (h && h.escrow === "settling") {
       await this.endHand();
       await this.commit();
     }
-    if (stale) {
-      await this.abort("too_long");
+    if (this.voidOnReload && this.state?.phase === "playing" && this.state.hand) {
+      await this.abort("tables_full");
       await this.commit();
     }
+    this.voidOnReload = false;
     // Only once it all went through: a failure is tried again on the next event.
     this.recovered = true;
   }

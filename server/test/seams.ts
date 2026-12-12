@@ -206,3 +206,34 @@ export function alarmNow(table: string): Promise<void> {
 export function chatHistory(table: string): Promise<number> {
   return inside(table, (t: any) => (t.chatLog as unknown[]).length);
 }
+
+function standIn(meta: unknown) {
+  const socket = { closed: null as number | null };
+  const ws = {
+    readyState: 1,
+    close: (code: number) => {
+      socket.closed = code;
+    },
+    send: () => {},
+    deserializeAttachment: () => meta,
+    serializeAttachment: () => {},
+  };
+  return { socket, ws };
+}
+
+/** Hands the table `raw` from a stand-in socket that is not its own, and gives back the code it closed that socket with, or null. */
+export function messageFromStandIn(table: string, raw: string): Promise<number | null> {
+  return inside(table, async (t: any) => {
+    const { socket, ws } = standIn(null);
+    await t.webSocketMessage(ws, raw);
+    return socket.closed;
+  });
+}
+
+/** Tells the table that a stand-in socket carrying `units` request units for `account` closed. */
+export function closeOfStandIn(table: string, account: string, units: number): Promise<void> {
+  return inside(table, async (t: any) => {
+    const { ws } = standIn({ account, name: "", keyHash: "", ipKey: "", units });
+    await t.webSocketClose(ws);
+  });
+}

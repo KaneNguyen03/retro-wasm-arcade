@@ -3,14 +3,13 @@ import { describe, expect, it } from "vitest";
 import { handle } from "../src/index";
 import { CLOSE_REMOVED, CLOSE_TABLES_FULL } from "../src/gen/proto";
 import { quotaResetAt } from "../src/quota";
-import { CLOCK, ROOMS } from "../src/tables/config";
+import { CLOCK, ROOMS, TABLE_LIMITS } from "../src/tables/config";
 import { settle as settleStakes } from "../src/tables/escrow";
 import { utcDayOf } from "../src/time";
 import { call, freshIp, MINUTE, NOW } from "./helpers";
 import { D1_WRITES, DO_ROWS_READ, DO_ROWS_WRITTEN } from "./quota-texts";
-import { alarmNow, chatHistory, clock, dailyStop, failStorage, ioTimeout, patch, reload, restoreStorage, snapshot, vars } from "./seams";
-import { advance, coins, deal, plainDeals, Player, privateRoom, skew, until } from "./tables-helpers";
-import { evict } from "./connection-helpers";
+import { alarmNow, chatHistory, clock, closeOfStandIn, dailyStop, failStorage, ioTimeout, messageFromStandIn, patch, reload, restoreStorage, snapshot, vars, writes } from "./seams";
+import { advance, coins, deal, plainDeals, Player, privateRoom, settle, skew, until } from "./tables-helpers";
 
 const storedOf = (table: string) => snapshot(table, async (v) => JSON.stringify(await v.stored()));
 const nowOf = (table: string) => clock(table, (c) => c.now());
@@ -37,7 +36,7 @@ function batchFailing(db: D1Database, f: () => Promise<never>): D1Database {
 }
 
 describe("a card table past the free plan's daily limit", () => {
-  it("closes its sockets with 4006 when its storage writes are spent, writes nothing and keeps what it stored, then answers every call from memory until 00:00 UTC", async () => {
+  it("closes its sockets with 4006 when its storage writes are spent, keeps what it stored, and answers every call from memory, writing nothing, until it may read again", async () => {
     const [host, guest] = await privateRoom(1);
     await deal(host, { t: "start" });
     const stored = await storedOf(host.table);
@@ -45,35 +44,45 @@ describe("a card table past the free plan's daily limit", () => {
     await advance(host.table, CLOCK.turn.tien_len + 1_000);
     await until(() => host.closedWith !== null && guest.closedWith !== null, "both sockets closed");
     expect([host.closedWith, guest.closedWith]).toEqual([CLOSE_TABLES_FULL, CLOSE_TABLES_FULL]);
+    const at = await nowOf(host.table);
+    expect((await dailyStop(host.table)).until, "10 minutes, never past 00:00 UTC").toBe(Math.min(quotaResetAt(at), at + CLOCK.limitRecheck));
+    await restoreStorage(host.table);
     expect(await storedOf(host.table), "what it stored, untouched").toBe(stored);
-    expect((await dailyStop(host.table)).until, "until 00:00 UTC").toBe(quotaResetAt(await nowOf(host.table)));
-    const back = await resume(host);
-    expect([back.status, back.data.error]).toEqual([503, "daily_limit"]);
-    expect(await upgrade(host.table), "a new socket is closed at once").toEqual({ status: 101, code: CLOSE_TABLES_FULL });
-    await alarmNow(host.table);
-    expect(await storedOf(host.table), "an alarm writes nothing either").toBe(stored);
+    const alarm = await snapshot(host.table, (v) => v.alarm());
+    const written = await writes(host.table, async () => {
+      const back = await resume(host);
+      expect([back.status, back.data.error]).toEqual([503, "daily_limit"]);
+      expect(await upgrade(host.table), "a new socket is closed at once").toEqual({ status: 101, code: CLOSE_TABLES_FULL });
+      expect(await messageFromStandIn(host.table, '{"t":"pass","ply":0}'), "a message closes its socket").toBe(CLOSE_TABLES_FULL);
+      await alarmNow(host.table);
+    });
+    expect(written, "no storage write while stopped").toBe(0);
+    expect(await storedOf(host.table), "still what it stored").toBe(stored);
+    expect(await snapshot(host.table, (v) => v.alarm()), "no alarm set").toBe(alarm);
   });
 
-  it("stays stopped until 00:00 UTC, then reads its state again and plays the same hand on from its last save, the players it closed out offline", async () => {
+  it("reads again 10 minutes after a stop 15 minutes before the reset, and voids the hand it was stopped in rather than play it on with stand-ins", async () => {
     const [host, guest] = await privateRoom(1);
     const at = await nowOf(host.table);
-    const reset = quotaResetAt(at);
-    await skew(host.table, reset - 5 * MINUTE - at);
+    await skew(host.table, quotaResetAt(at) - 15 * MINUTE - at);
     await deal(host, { t: "start" });
     const n = await snapshot(host.table, (v) => v.state!.hand!.n);
     await failStorage(host.table, DO_ROWS_WRITTEN);
     await advance(host.table, CLOCK.turn.tien_len + 1_000);
     await until(() => host.closedWith !== null && guest.closedWith !== null, "both sockets closed");
-    expect((await dailyStop(host.table)).until).toBe(reset);
+    expect((await dailyStop(host.table)).until).toBe((await nowOf(host.table)) + CLOCK.limitRecheck);
     const stored = await storedOf(host.table);
     await restoreStorage(host.table);
-    await skew(host.table, reset - (await nowOf(host.table)) - 1);
+    await skew(host.table, CLOCK.limitRecheck - 1);
     expect((await resume(host)).data.error, "not yet").toBe("daily_limit");
     expect(await storedOf(host.table), "nothing written while it waited").toBe(stored);
     await skew(host.table, 1);
-    expect((await resume(host)).status).toBe(200);
+    expect((await resume(host)).status, "the read works: open again").toBe(200);
     expect((await dailyStop(host.table)).unread, "read again").toBe(false);
-    expect(await snapshot(host.table, (v) => [v.state!.phase, v.state!.hand!.n, v.state!.hand!.result]), "the same hand plays on").toEqual(["playing", n, null]);
+    expect(await snapshot(host.table, async (v) => {
+      const st = (await v.stored()).state;
+      return [st.phase, st.hand.n, st.hand.result.aborted];
+    }), "the hand it was stopped in, voided").toEqual(["results", n, "tables_full"]);
     expect(await snapshot(host.table, (v) => v.state!.seats.find((x) => x.account === guest.id)!.offlineSince), "the guest it closed out is offline, so the seat hold runs").not.toBeNull();
   });
 
@@ -135,6 +144,25 @@ describe("a card table past the free plan's daily limit", () => {
     expect(await snapshot(host.table, (v) => v.state?.closeTries ?? 0), "no retry scheduled").toBe(0);
   });
 
+  it("stops when a closed table's last bill, for a socket that closes after it, meets a spent D1", async () => {
+    const [host] = await privateRoom(0);
+    host.send({ t: "leave" });
+    await until(() => host.closedWith !== null, "the host left");
+    await advance(host.table, CLOCK.idleClose + 1_000);
+    expect(await snapshot(host.table, (v) => v.state), "closed and forgotten").toBeNull();
+    await vars(host.table, (e) => ({ DB: batchFailing(e.DB, () => Promise.reject(new Error(D1_WRITES))) }));
+    await closeOfStandIn(host.table, host.id, TABLE_LIMITS.messagesPerRequest);
+    expect((await dailyStop(host.table)).until, "stopped for the day").toBeGreaterThan(0);
+  });
+
+  it("goes on when a player sends the quota's own words: only Cloudflare's errors stop a table", async () => {
+    const [host, guest] = await privateRoom(1);
+    host.send({ t: "chat", text: D1_WRITES.slice(0, 200) });
+    host.send({ t: DO_ROWS_WRITTEN });
+    await settle(60);
+    expect([(await dailyStop(host.table)).until, host.closedWith, guest.closedWith]).toEqual([0, null, null]);
+  });
+
   it("stops, instead of an unhandled rejection, when reading its state back after a timed-out event meets a spent quota", async () => {
     const [host, guest] = await privateRoom(1);
     await ioTimeout(host.table, 50);
@@ -146,7 +174,7 @@ describe("a card table past the free plan's daily limit", () => {
     await restoreStorage(host.table);
   });
 
-  it("does not reset itself when its first read meets a spent quota: it stops, closing the sockets it woke with, and any other error still throws", async () => {
+  it("stops when its read of the state (load, which the constructor runs) meets a spent quota, closing the sockets it holds, while any other error still throws", async () => {
     const [host] = await privateRoom(0);
     await failStorage(host.table, DO_ROWS_READ, ["get", "getAlarm"]);
     await reload(host.table);
@@ -160,7 +188,7 @@ describe("a card table past the free plan's daily limit", () => {
     await restoreStorage(host.table);
   });
 
-  it("voids, rather than settles, a stale hand whose settlement was cut short, and honours a payout D1 already made", async () => {
+  it("settles again, rather than voids, a hand whose settlement a stop cut short, and honours a payout D1 already made", async () => {
     for (const paidInD1 of [false, true]) {
       const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
       await a.join("/v1/tables/rooms", { room: "beginner" });
@@ -179,23 +207,22 @@ describe("a card table past the free plan's daily limit", () => {
         await settleStakes(env.DB, hand.ref, units, ROOMS.beginner, hand.staked, NOW);
       }
       const paid = [await coins(a.id), await coins(b.id)];
-      await evict(a.table, CLOCK.staleTurn + MINUTE);
+      await failStorage(a.table, DO_ROWS_WRITTEN);
+      await advance(a.table, CLOCK.turn.tien_len + 1_000);
+      await until(() => a.closedWith !== null, "the socket closed");
+      await restoreStorage(a.table);
+      await skew(a.table, CLOCK.limitRecheck);
       await resume(a);
       const st = await snapshot(a.table, async (v) => (await v.stored()).state);
       const row = await env.DB.prepare("SELECT settles, outcome FROM coin_hands WHERE ref = ?").bind(hand.ref).first();
-      if (paidInD1) {
-        expect([st.phase, st.hand.result.aborted, st.hand.escrow], "D1's payout honoured").toEqual(["results", "too_long", "settled"]);
-        expect([await coins(a.id), await coins(b.id)], "nothing moves again").toEqual(paid);
-        expect(row).toEqual({ settles: 1, outcome: "settled" });
-      } else {
-        expect([st.phase, st.hand.result.aborted, st.hand.escrow], "voided, not settled").toEqual(["results", "too_long", "refunded"]);
-        expect([await coins(a.id), await coins(b.id)], "every stake back").toEqual([1000, 1000]);
-        expect(row).toEqual({ settles: 1, outcome: "refund" });
-      }
+      expect([st.phase, st.hand.result.aborted, st.hand.escrow], "settled, not voided").toEqual(["results", null, "settled"]);
+      expect(row).toEqual({ settles: 1, outcome: "settled" });
+      if (paidInD1) expect([await coins(a.id), await coins(b.id)], "D1's payout honoured, nothing moves again").toEqual(paid);
+      else expect([await coins(a.id), await coins(b.id)], "the hand's units (none yet) settled").toEqual([1000, 1000]);
     }
   });
 
-  it("voids a staked hand it was stopped in when it wakes after the reset: every stake refunded once, even when the void's own save fails and it runs again", async () => {
+  it("voids a staked hand it was stopped in when it reads again: every stake refunded once, even when the void's own save fails and it runs again", async () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
@@ -206,21 +233,18 @@ describe("a card table past the free plan's daily limit", () => {
     await failStorage(a.table, DO_ROWS_WRITTEN);
     await advance(a.table, CLOCK.turn.tien_len + 1_000);
     await until(() => a.closedWith !== null, "the socket closed");
-    const at = await nowOf(a.table);
-    await skew(a.table, quotaResetAt(at) + MINUTE - at);
+    await skew(a.table, CLOCK.limitRecheck);
     const first = await resume(a);
     expect([first.status, first.data.error], "the void's own save met the spent quota").toEqual([503, "daily_limit"]);
     expect([await coins(a.id), await coins(b.id)], "refunded by the first void").toEqual([1000, 1000]);
-    const again = await nowOf(a.table);
-    expect((await dailyStop(a.table)).until, "a stop after 00:00 UTC lasts until the next one").toBe(quotaResetAt(again));
     await restoreStorage(a.table);
-    await skew(a.table, quotaResetAt(again) - again);
+    await skew(a.table, CLOCK.limitRecheck);
     await resume(a);
     expect([await coins(a.id), await coins(b.id)], "and not again").toEqual([1000, 1000]);
     expect(await env.DB.prepare("SELECT settles, outcome FROM coin_hands WHERE ref = ?").bind(ref).first()).toEqual({ settles: 1, outcome: "refund" });
     expect(await snapshot(a.table, async (v) => {
       const st = (await v.stored()).state;
       return [st.phase, st.hand.result.aborted, st.hand.escrow];
-    })).toEqual(["results", "too_long", "refunded"]);
+    })).toEqual(["results", "tables_full", "refunded"]);
   });
 });

@@ -107,9 +107,13 @@ Every other error stays `500 internal`, the storage-size ones included
   upgrade and closes it with 4006, as for full tables. A run's finish tells
   a spent quota before a replay (`CHECK constraint failed`, 409), so the
   run is banked on the device rather than dropped.
-- **A table** that meets one, in any event or when it first reads its
-  state, stops for the day and writes nothing (`docs/online-tables.md`,
-  "When a daily quota is spent").
+- **A table** that meets one, in any event or when it reads its state,
+  stops: it writes nothing more and answers from memory for 10 minutes
+  (never past 00:00 UTC), then reads its state again; a bill's spent quota
+  lets its event finish and save first. A hand still in play when it
+  stopped is voided at that read. Quick join asks the lobby for another
+  table when one answers `daily_limit` (`docs/online-tables.md`, "When a
+  daily quota is spent").
 - **The client:** a run that gets a 5xx is banked on the device, as
   without a server (`src/online.rs`), and the profile says "on this
   device". A table's `daily_limit` refusal, or the close 4006, shows "The
@@ -122,6 +126,12 @@ Every other error stays `500 internal`, the storage-size ones included
   00:00 UTC. The tests give the documented and reported texts through the
   same seams the code uses (`server/test/quota.test.ts`,
   `daily-limit.test.ts`, `table-daily-limit.test.ts`).
+- **Tested only in part:** the constructor's read is tested by calling
+  `load()` on a live table (`reload` in `seams.ts`), not by building a
+  new object whose first read fails (Miniflare drops a patched storage
+  with the object), so a constructor that stopped calling `load()` would
+  pass the tests; and the page's branch that stops at a `daily_limit`
+  resume (`web/arcade_tables.js`) is checked only by reading it.
 
 ### Budget
 
@@ -751,7 +761,13 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   or not), `seeds` (the deals), `timers` (bot moves), `clock` (skew, hold,
   release), `dropAlarm` (the pending alarm removed), `drained` (the events
   it took in, handled), `vars` (bindings), `writes` (storage writes while
-  something runs) and
+  something runs), `ioTimeout` (how long a D1 or lobby call may take),
+  `failStorage` and `restoreStorage` (storage calls failing as a spent
+  quota does, and back), `dailyStop` (a daily-limit stop's end, and
+  whether the table reads its state again), `reload` (that read),
+  `alarmNow` (the alarm handler, now), `chatHistory` (the chat lines kept
+  in memory), `messageFromStandIn` and `closeOfStandIn` (a message, or a
+  close, from a socket that is not the table's own) and
   `internals`, which marks a test that still reads or replaces the engine's
   own fields: each such call needs a test hook in the engine's test build
   when the table moves to Rust

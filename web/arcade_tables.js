@@ -408,7 +408,7 @@
           if (kind === 4 && (r.status === 404 || code === "not_seated")) {
             store(null);
             fail("seat_lost");
-          } else if (code === "daily_limit") {
+          } else if (kind === 4 && code === "daily_limit") {
             store(null);
             table = null;
             fail(code);
