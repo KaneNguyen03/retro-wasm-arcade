@@ -457,7 +457,7 @@ impl TienLen {
     }
 
     fn lay_out(&mut self, size: Vec2, insets: crate::ui::Insets) {
-        let players = self.table.seated.iter().filter(|&&x| x).count();
+        let players = 1 + self.table.seated[1..].iter().filter(|&&x| x).count();
         self.lay = table::layout(table::Kind::TienLen { players, online: self.online.is_some() }, size, insets);
         self.portrait = size.y > size.x;
     }

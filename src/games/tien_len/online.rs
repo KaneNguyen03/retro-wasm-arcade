@@ -416,7 +416,7 @@ impl TienLen {
         let mut l = lay(self.portrait);
         if self.fluid() {
             let t = &self.lay;
-            let r = Rect::new(8.0, t.app_bar.bottom() + 8.0, t.size.x - 16.0, t.size.y - t.app_bar.bottom() - 16.0);
+            let r = Rect::new(t.felt.x, t.app_bar.bottom() + 8.0, t.actions.right().max(t.felt.right()) - t.felt.x, t.felt.bottom() - t.app_bar.bottom() - 8.0);
             let side = r.h < 412.0;
             let (dx, dy) = if side { (148.0, 0.0) } else { (0.0, 62.0) };
             let (w, h) = ((r.w - dx).min(if side { 620.0 } else { l.sheet.w }), l.sheet.h.min(r.h - dy));
@@ -726,6 +726,9 @@ impl TienLen {
             self.out_with[o.rot(s) as usize] = CardSet(r.out_with[s as usize]);
         }
         self.table.finish = r.finish.iter().map(|&s| o.rot(s)).collect();
+        if self.table.finish.len() >= 2 {
+            self.table.seated = std::array::from_fn(|l| self.table.finish.contains(&(l as u8)));
+        }
         // The breakdown and the session, turned to local seats.
         let mut b = Breakdown::default();
         let mut session = [0i32; SEATS];
@@ -1249,7 +1252,7 @@ impl TienLen {
     }
 
     fn draw_online_seat(&self, o: &Online, v: &TienLenView, local: u8, t: f32, playing: bool) {
-        let pod = self.pod(local);
+        let pod = self.pod(local).filter(|_| self.fluid());
         if pod.is_none() && self.fluid() {
             return;
         }
@@ -1618,10 +1621,11 @@ impl TienLen {
         let cx = self.chat_ctx();
         let measure = |s: &str, size: f32| text_width(s, size);
         let room = crate::chat::room(&cx, &measure);
-        for (i, &(seat, id, _)) in o.chat.fun.reactions.iter().enumerate() {
+        let mut sep = "";
+        for &(seat, id, _) in &o.chat.fun.reactions {
             let Some(spot) = cx.seats.iter().find(|s| s.seat == seat) else { continue };
             let (r, _) = crate::fun::reaction_box(&room, spot, id);
-            let _ = write!(out, "{}[{},{},{},{},{}]", if i > 0 { "," } else { "" }, fixed((r.x - f.x) / f.w, 4), fixed((r.y - f.y) / f.h, 4), fixed(r.w / f.w, 4), fixed(r.h / f.h, 4), o.rot(seat));
+            let _ = write!(out, "{}[{},{},{},{},{}]", std::mem::replace(&mut sep, ","), fixed((r.x - f.x) / f.w, 4), fixed((r.y - f.y) / f.h, 4), fixed(r.w / f.w, 4), fixed(r.h / f.h, 4), o.rot(seat));
         }
         out.push(']');
         let _ = write!(out, ",\"rules\":{},\"rules_open\":{},\"rule_rows\":[", v.map_or(0, |v| v.rules), o.rules_open);
@@ -2237,6 +2241,49 @@ mod tests {
         frames(&mut g, 1);
         tap(&mut g, lay(false).start.center());
         assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"again\"}");
+    }
+
+    #[test]
+    fn every_dealt_opponent_has_a_seat_and_a_join_at_the_results_takes_the_result_s_seats() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), "hand.seated=14
+"));
+        frames(&mut g, 1);
+        g.layout(false);
+        assert_eq!(g.table.seated, [false, true, true, true]);
+        assert!((1..4).all(|l| g.pod(l).is_some()), "three opponents dealt in, three seats");
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "results", None, "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nresult.finish.2=3\nseats.2.kind=empty\n"));
+        frames(&mut g, 1);
+        g.layout(false);
+        assert_eq!(g.table.seated, [true, true, false, true]);
+        assert!(g.pod(2).is_none() && g.pod(3).is_some());
+        let o = g.online.as_mut().unwrap();
+        o.chat.fun.reaction(2, 0);
+        o.chat.fun.reaction(3, 0);
+        let mut out = String::new();
+        g.online_probe(&mut out);
+        let bubbles = &out[out.find("\"bubbles\":").unwrap()..];
+        assert!(bubbles.starts_with("\"bubbles\":[[") && !bubbles.contains("[,"), "{}", &bubbles[..60]);
+    }
+
+    #[test]
+    fn the_rules_sheet_fits_every_window_at_the_results() {
+        for (size, inset) in crate::table::tests::windows() {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(state(0, "results", None, "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nchat=on\n"));
+            frames(&mut g, 1);
+            assert!(g.layout_fluid(size, inset));
+            let l = g.table_lay();
+            let at = format!("{size} {inset:?}");
+            assert!(l.sheet.y >= g.lay.app_bar.bottom() && l.sheet.bottom() <= size.y - inset.bottom && l.sheet.x >= 0.0 && l.sheet.right() <= size.x, "{at}: {:?}", l.sheet);
+            for r in card_ui::option_rects(l.sheet, RULE_ROWS) {
+                assert!(r.h + 4.0 >= 44.0 && r.y >= l.sheet.y && r.bottom() <= l.sheet.bottom() - 30.0 && r.right() <= l.sheet.right(), "{at}: row {r:?} in {:?}", l.sheet);
+            }
+            for b in [sheet_close(&l, true), sheet_setup(&l)] {
+                assert!(b.y >= g.lay.app_bar.bottom() && b.bottom() <= size.y && b.right() <= size.x && !b.overlaps(&l.sheet), "{at}: {b:?} by {:?}", l.sheet);
+            }
+        }
     }
 
     #[test]

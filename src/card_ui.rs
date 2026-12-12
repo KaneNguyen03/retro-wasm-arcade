@@ -64,9 +64,12 @@ pub struct OptionRow<'a> {
 /// tall enough to tap: at least 44).
 pub fn option_rects(panel: Rect, n: usize) -> Vec<Rect> {
     let top = panel.y + 52.0;
-    let bottom = panel.bottom() - 34.0;
-    let h = ((bottom - top) / n.max(1) as f32).max(44.0);
-    (0..n).map(|i| Rect::new(panel.x + 12.0, top + i as f32 * h, panel.w - 24.0, h - 4.0)).collect()
+    let room = panel.bottom() - 34.0 - top;
+    let cols = if room < 44.0 * n as f32 && n > 1 { 2 } else { 1 };
+    let per = n.div_ceil(cols).max(1);
+    let h = clampf(room / per as f32, 44.0, 70.0);
+    let w = (panel.w - 24.0 - 8.0 * (cols - 1) as f32) / cols as f32;
+    (0..n).map(|i| Rect::new(panel.x + 12.0 + (i / per) as f32 * (w + 8.0), top + (i % per) as f32 * h, w, h - 4.0)).collect()
 }
 
 /// An options sheet: a title, rows (label left, value right in a chip),

@@ -146,10 +146,12 @@ const TOGGLE_SPAN: f32 = 3.25;
 
 pub fn sheet_lay(cx: &Ctx) -> SheetLay {
     let (size, portrait) = (cx.size, cx.portrait);
-    let (w, h, cols) = if portrait { (size.x, TILE_TALL, [4, 2, 5, 2]) } else { ((size.x - 2.0 * SHEET_PAD).min(SHEET_MAX_W), TILE_WIDE, [4, 4, 10, 4]) };
+    let (w, tile, cols) = if portrait { (size.x, TILE_TALL, [4, 2, 5, 2]) } else { ((size.x - 2.0 * SHEET_PAD).min(SHEET_MAX_W), TILE_WIDE, [4, 4, 10, 4]) };
     let x = (size.x - w) / 2.0;
     let faces = fun::REACT_FACES.len();
     let groups = [faces, crate::tables::REACTIONS - faces, fun::STICKERS - fun::PHRASES.len(), fun::PHRASES.len()];
+    let rows = 1 + groups.iter().zip(&cols).map(|(&n, &c)| n.div_ceil(c)).sum::<usize>();
+    let h = tile.min((size.y - cx.top - 2.0 * SHEET_PAD - (rows - 1) as f32 * SHEET_GAP) / rows as f32).max(44.0);
     let (mut tiles, mut y) = (Vec::new(), SHEET_PAD + h + SHEET_GAP);
     for (&n, &c) in groups.iter().zip(&cols) {
         let tw = (w - 2.0 * SHEET_PAD - (c - 1) as f32 * SHEET_GAP) / c as f32;
@@ -173,7 +175,8 @@ pub fn sheet_lay(cx: &Ctx) -> SheetLay {
 pub fn lay(cx: &Ctx) -> Lay {
     let size = cx.size;
     if cx.portrait {
-        let panel = Rect::new(10.0, 70.0, size.x - 20.0, (size.y - 170.0).min(600.0));
+        let y = (cx.top + 12.0).max(70.0);
+        let panel = Rect::new(10.0, y, size.x - 20.0, (size.y - y - 100.0).min(600.0));
         let b = 52.0;
         let close = Rect::new(panel.right() - 12.0 - b, panel.y + 10.0, b, b);
         let toggle = Rect::new(close.x - 10.0 - 140.0, panel.y + 10.0, 140.0, b);
@@ -1505,6 +1508,20 @@ mod tests {
         assert!(c.fun.reactions.contains(&(5, 4, 0.0)));
         assert!(c.receive("t=react\nseat=6\nid=4"));
         assert!(!c.fun.reactions.iter().any(|r| r.0 == 6));
+    }
+
+    #[test]
+    fn the_sticker_sheet_and_the_panel_fit_under_the_app_bar_of_a_window() {
+        for (w, h, top) in [(320.0, 568.0, 44.0), (360.0, 640.0, 48.0), (390.0, 844.0, 99.0), (844.0, 390.0, 40.0), (667.0, 375.0, 40.0)] {
+            let cx = Ctx { size: vec2(w, h), top, ..ctx(h > w) };
+            let s = sheet_lay(&cx);
+            assert!(s.panel.y >= top && s.panel.bottom() <= h, "{w}x{h}: {:?}", s.panel);
+            for r in [s.close, s.toggle].into_iter().chain(s.reacts).chain(s.cells) {
+                assert!(r.w >= 44.0 && r.h >= 44.0 && r.y >= top, "{w}x{h}: {r:?}");
+            }
+            let l = lay(&cx);
+            assert!(l.close.y >= top && l.toggle.y >= top && l.panel.bottom() <= h, "{w}x{h}: {:?}", l.panel);
+        }
     }
 
     #[test]
