@@ -1,15 +1,10 @@
-// Weekly points from online Tiến lên hands (docs/online-tables.md, "Weekly
-// points"): who banks, how much, exactly once, and what each player is told.
-// The expected points come from the test's own reckoning: the hand replayed
-// from its stored seed and moves, its rounds and chops counted from each
-// outcome, the offline score and the points rule's square root.
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { cleanUp } from "../src/index";
 import { CLOSE_TABLES_FULL, MAX_FROM_SCORE, WIN_BONUS } from "../src/gen/proto";
 import { CLOCK } from "../src/tables/config";
 import { CALL, CHECK, Hand } from "../src/tables/rules";
-import { dayOf, utcDayOf } from "../src/time";
+import { dayOf, utcDayOf, weekOf, weekStart } from "../src/time";
 import { call, DAY, play } from "./helpers";
 import { D1_WRITES } from "./quota-texts";
 import { alarmNow, clock, dailyStop, drained, patch, seeds, snapshot, vars, writes } from "./seams";
@@ -23,7 +18,6 @@ function pointsOf(score: number, won: boolean): number {
   return Math.min(MAX_FROM_SCORE, Math.max(1, Math.floor(Math.sqrt(score) / 2))) + (won ? WIN_BONUS : 0);
 }
 
-/** What each seat of the table's last hand earns, were it to earn: replayed from the stored seed and moves. */
 async function handPoints(table: string): Promise<number[]> {
   const h = await snapshot(table, (v) => v.state!.hand!);
   const replay = new Hand(BigInt(h.seed), h.starter, h.seated ?? 15, h.rules);
@@ -54,7 +48,6 @@ const handKey = (table: string) => snapshot(table, (v) => v.state!.hand!.key as 
 const seatOf = async (p: Player) => (await p.latest()).you as number;
 const nowOf = (table: string) => clock(table, (c) => c.now());
 
-/** The same D1, with each batch first shown to `check` (the SQL of its statements), which may throw instead of running it. */
 function watchedDb(db: D1Database, check: (sqls: string[]) => void): D1Database {
   const sqlOf = new WeakMap<object, string>();
   const realOf = new WeakMap<object, D1PreparedStatement>();
@@ -84,7 +77,6 @@ function watchedDb(db: D1Database, check: (sqls: string[]) => void): D1Database 
   });
 }
 
-/** Makes this table's batches that bank hand points throw `message` while `failing()` says so. */
 async function failCredits(table: string, message: string, failing: () => boolean): Promise<void> {
   await vars(table, (e) => ({
     DB: watchedDb(e.DB, (sqls) => {
@@ -94,16 +86,12 @@ async function failCredits(table: string, message: string, failing: () => boolea
 }
 
 interface Played {
-  /** What each seat of the last hand earns, were it to earn. */
   earned: number[];
-  /** Every hand played: its key and what each seat earns. */
   hands: { key: string; earned: number[] }[];
 }
 
-/** What `seat` earned over these hands. */
 const sum = (p: Played, seat: number) => p.hands.reduce((n, h) => n + h.earned[seat], 0);
 
-/** Plays hands at a private room of these people (START for the first, PLAY AGAIN from all after) until `ok` holds for a hand. */
 async function handUntil(players: Player[], ok: (earned: number[]) => boolean, first = true): Promise<Played> {
   const [host] = players;
   const hands: Played["hands"] = [];
@@ -263,6 +251,37 @@ describe("online Tiến lên hands earn weekly points", () => {
     expect((await banked(host.id)).rows).toEqual([]);
   });
 
+  it("a hand dealt late on a Sunday and banked on the Monday counts in the Monday's week, as a run finished then does", async () => {
+    const [host, guest] = await twoPeople();
+    const monday = weekStart(weekOf(await nowOf(host.table)) + 1);
+    await skew(host.table, monday - 15 * 60_000 - (await nowOf(host.table)));
+    let failing = true;
+    await failCredits(host.table, "D1_ERROR: network connection lost", () => failing);
+    const first = await handUntil([host, guest], () => true);
+    expect(await nowOf(host.table), "the first hand ended before midnight").toBeLessThan(monday);
+    await skew(host.table, 30 * 60_000);
+    failing = false;
+    const second = await handUntil([host, guest], () => true, false);
+    const weeks = (await env.DB.prepare("SELECT week, points FROM weekly WHERE account_id = ?").bind(host.id).all<{ week: number; points: number }>()).results;
+    expect(weeks).toEqual([{ week: weekOf(monday), points: sum(first, 0) + sum(second, 0) }]);
+  });
+
+  it("turning TABLE_POINTS off drops the credits already queued: never banked, and the close does not wait for them", async () => {
+    const [host, guest] = await twoPeople();
+    let failing = true;
+    await failCredits(host.table, "D1_ERROR: network connection lost", () => failing);
+    await handUntil([host, guest], () => true);
+    expect(await snapshot(host.table, (v) => v.state!.credits!.length)).toBe(1);
+    failing = false;
+    await vars(host.table, { TABLE_POINTS: "off" });
+    await handUntil([host, guest], () => true, false);
+    expect(await snapshot(host.table, (v) => v.state!.credits ?? [])).toEqual([]);
+    for (const p of [host, guest]) p.send({ t: "leave" });
+    await until(() => host.closedWith !== null && guest.closedWith !== null, "both left");
+    await closeIdle(host.table);
+    for (const p of [host, guest]) expect(await banked(p.id)).toMatchObject({ total: 0, week: 0, rows: [] });
+  });
+
   it("a bank that fails stays with the table and banks once at the next hand's end; the same credit again banks nothing more", async () => {
     const [host, guest] = await twoPeople();
     let failing = true;
@@ -283,7 +302,9 @@ describe("online Tiến lên hands earn weekly points", () => {
       st.credits = pending.filter((c: { key: string }) => c.key === key);
     });
     const third = await handUntil([host, guest], () => true, false);
-    expect((await banked(host.id)).total, "the first hand is not banked again").toBe(sum(first, 0) + sum(second, 0) + sum(third, 0));
+    const all = sum(first, 0) + sum(second, 0) + sum(third, 0);
+    expect((await banked(host.id)).total, "the first hand is not banked again").toBe(all);
+    expect((await banked(host.id)).week, "nor added to the week again").toBe(all);
     expect((await banked(host.id)).rows.filter((r) => r.hand === key)).toHaveLength(1);
   });
 
@@ -302,7 +323,7 @@ describe("online Tiến lên hands earn weekly points", () => {
       expect([after.phase, after.credits], `outright ${outright}`).toEqual(["results", []]);
       expect([after.told.earned, after.told.points], "what D1 banked, told again").toEqual([first.earned[0], first.earned[0]]);
       const b = await banked(host.id);
-      expect(b.total, `outright ${outright}`).toBe(sum(first, 0));
+      expect([b.total, b.week], `outright ${outright}`).toEqual([sum(first, 0), sum(first, 0)]);
       expect(b.rows.filter((r) => r.hand === key)).toHaveLength(1);
     }
   });
@@ -508,14 +529,12 @@ describe("online Tiến lên hands earn weekly points", () => {
   });
 });
 
-/** A private room of two people and no bots (seats 2 and 3 left empty): the hand's 1st and 2nd, both earn every hand they play. */
 async function twoPeople(): Promise<Player[]> {
   const [host, guest] = await privateRoom(1);
   for (const seat of [2, 3]) expect(await refusal(host, { t: "seat", seat, bot: -1 })).toBeNull();
   return [host, guest];
 }
 
-/** Deal seeds won outright by `seat`. */
 function outrightFor(seat: number): () => bigint {
   let next = 1n;
   return () => {
@@ -529,7 +548,6 @@ function outrightFor(seat: number): () => bigint {
   };
 }
 
-/** STARTs a hand the deal ends, and gives what each seat earns, were it to earn. */
 async function dealt(host: Player): Promise<Played> {
   const n = await snapshot(host.table, (v) => v.state!.hands);
   host.send({ t: "start" });
@@ -539,7 +557,6 @@ async function dealt(host: Player): Promise<Played> {
   return { earned, hands: [{ key: await handKey(host.table), earned }] };
 }
 
-/** Runs the table's clock on until it has closed (or, with `closes` false, tried to close once). */
 async function closeIdle(table: string, closes = true): Promise<void> {
   for (let i = 0; i < 20; i++) {
     const st = await snapshot(table, (v) => v.state);
