@@ -281,6 +281,8 @@ try {
   run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { PASS } from "./rules";')));
   run("fail", "a leaf module imports the platform", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { DurableObject } from "cloudflare:workers";')));
   run("pass", "a leaf module imports the generated constants", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { GAME_IDS } from "../gen/proto";')));
+  run("fail", "the quota leaf imports the platform", ({ edit }) => edit("server/src/quota.ts", prepend('import { DurableObject } from "cloudflare:workers";')));
+  run("fail", "the quota leaf imports the framework", ({ edit }) => edit("server/src/quota.ts", prepend('import { utcDayOf } from "./time";')));
   run("fail", "a leaf module imports a neighbour of the generated constants", ({ write, edit }) => {
     write("server/src/gen/extra.ts", "export const X = 1;\n");
     edit("server/src/tables/config.ts", prepend('import { X } from "../gen/extra";'));

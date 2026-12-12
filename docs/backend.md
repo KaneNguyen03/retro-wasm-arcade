@@ -76,6 +76,63 @@ What Cloudflare's documentation said on 2026-11-28:
   need no coordination beyond what D1 statements give, so they are plain
   Worker requests. Durable Objects come with the card tables.
 
+### The daily limit
+
+When one of the free plan's daily quotas is spent anyway (an estimate
+missed, the PoC on the same account, an abuse the caps did not see),
+Cloudflare fails every call of that kind until 00:00 UTC (07:00 in
+Vietnam; public reports say the block can last minutes to hours past it).
+`dailyLimitOf` (`server/src/quota.ts`) tells such an error by Cloudflare's
+own words:
+
+- **D1**, documented
+  (<https://developers.cloudflare.com/d1/observability/debug-d1/>): "Your
+  account has exceeded D1's free tier daily row read limit." and the same
+  for the row write limit.
+- **Durable Objects**, not documented (the pricing page says only that
+  "further operations of that type will fail with an error"): the texts
+  reported in public, "Exceeded allowed rows read", "rows written", "volume
+  of requests" or "duration in Durable Objects free tier." (for example
+  OpenAIMP/cfagent#2280, superdupersimple/simple#21). They come from a
+  table's storage, from its constructor's read, or from the Worker's call
+  to a table or the lobby when no Durable Object code can run.
+
+Every other error stays `500 internal`, the storage-size ones included
+("Exceeded maximum DB size."): they do not reset at 00:00 UTC.
+
+- **The Worker** answers any route that meets one with `503
+  {"error": "daily_limit", "message", "resetsAt"}` (the next 00:00 UTC),
+  a `Retry-After` header and CORS: D1 in every route, and a table or the
+  lobby that cannot run. It answers a table's socket itself: it accepts the
+  upgrade and closes it with 4006, as for full tables. A run's finish tells
+  a spent quota before a replay (`CHECK constraint failed`, 409), so the
+  run is banked on the device rather than dropped.
+- **A table** that meets one, in any event or when it reads its state,
+  stops: it writes nothing more and answers from memory for 10 minutes
+  (never past 00:00 UTC), then reads its state again; a bill's spent quota
+  lets its event finish and save first. A hand still in play when it
+  stopped is voided at that read. Quick join asks the lobby for another
+  table when one answers `daily_limit` (`docs/online-tables.md`, "When a
+  daily quota is spent").
+- **The client:** a run that gets a 5xx is banked on the device, as
+  without a server (`src/online.rs`), and the profile says "on this
+  device". A table's `daily_limit` refusal, or the close 4006, shows "The
+  tables are full until 7:00 Vietnam time"; the page does not retry a
+  resume that answers `daily_limit`. The owner's own words for these come
+  with the limit screens (plan step 0.4).
+- **Not verified, and not testable without a real quota:** that a Durable
+  Object's text reaches the Worker whole; what Cloudflare does to a
+  hibernated socket whose table cannot run; how long a block outlasts
+  00:00 UTC. The tests give the documented and reported texts through the
+  same seams the code uses (`server/test/quota.test.ts`,
+  `daily-limit.test.ts`, `table-daily-limit.test.ts`).
+- **Tested only in part:** the constructor's read is tested by calling
+  `load()` on a live table (`reload` in `seams.ts`), not by building a
+  new object whose first read fails (Miniflare drops a patched storage
+  with the object), so a constructor that stopped calling `load()` would
+  pass the tests; and the page's branch that stops at a `daily_limit`
+  resume (`web/arcade_tables.js`) is checked only by reading it.
+
 ### Budget
 
 Rows written are the scarcest resource (100,000 a day). Measured from the
@@ -177,7 +234,9 @@ the tests set (`wrangler dev --var ALLOW_LOCALHOST:true`), never production.
 | `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
 | `GET /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
 
-Rate-limited calls answer 429 `rate_limited`. Times are milliseconds since
+Rate-limited calls answer 429 `rate_limited`. Past one of the free plan's
+daily quotas any call may answer 503 `daily_limit` (see "The daily
+limit"). Times are milliseconds since
 1970 (UTC). A cron trigger (`17 20 * * *`, 03:17 in Vietnam) deletes run
 tickets older than three days and old rate-limit windows.
 
@@ -661,8 +720,20 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   tier and daily loss caps, refunds on abort and of stale hands.
 - `server/test/google.test.ts`: ID token verification with keys made in the
   test (valid, wrong audience, issuer, expired, not yet valid, forged,
-  unknown key, wrong algorithm, tampered), linking, the second-device switch
+  unknown key, wrong algorithm, tampered), linking (a spent D1 quota is a
+  503, not `link_conflict`), the second-device switch
   with no loss, one Google account per game account, sign-out.
+- `server/test/quota.test.ts`: the free plan's daily-limit texts (D1's
+  reads and writes with or without `D1_ERROR`, through `cause`; the four
+  Durable Object ones) told apart from every other error, the storage-size
+  ones included; the reset at the next 00:00 UTC.
+- `server/test/daily-limit.test.ts`: the Worker's `503 daily_limit` (with
+  `resetsAt`, `Retry-After` and CORS) for D1's spent writes and reads, a run's
+  finish a 503 and never the replay's 409 (even for an error that names
+  both, while a plain CHECK is still a 409), the health check without D1,
+  other errors still 500, every table route when a table or the lobby
+  cannot run, a table's own `daily_limit` passed on while its `busy` stays
+  `busy`, and a table's socket answered by the Worker and closed with 4006.
 - Rust: `src/online.rs` tests `OnlineLedger` against a scripted fake server
   (no server, online, refused, unreachable, the board, another account), and
   that the server's points constants, game list and nickname letters match
@@ -690,7 +761,13 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   or not), `seeds` (the deals), `timers` (bot moves), `clock` (skew, hold,
   release), `dropAlarm` (the pending alarm removed), `drained` (the events
   it took in, handled), `vars` (bindings), `writes` (storage writes while
-  something runs) and
+  something runs), `ioTimeout` (how long a D1 or lobby call may take),
+  `failStorage` and `restoreStorage` (storage calls failing as a spent
+  quota does, and back), `dailyStop` (a daily-limit stop's end, and
+  whether the table reads its state again), `reload` (that read),
+  `alarmNow` (the alarm handler, now), `chatHistory` (the chat lines kept
+  in memory), `messageFromStandIn` and `closeOfStandIn` (a message, or a
+  close, from a socket that is not the table's own) and
   `internals`, which marks a test that still reads or replaces the engine's
   own fields: each such call needs a test hook in the engine's test build
   when the table moves to Rust

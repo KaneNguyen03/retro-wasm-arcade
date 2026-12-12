@@ -69,6 +69,15 @@ at most two fifths of it (`rank_writes`: 10,000 of 25,000, 600 of the PoC's
 1,500), so board views alone never close the tables, which keep at least
 15,000. The rows those counts read stop at 1,500,000 a UTC day
 (`docs/backend.md`, "The budget for fresh rank counts").
+Amended 2026-12-11 (plan step 0.3): when a daily quota is spent anyway,
+the server says so instead of failing: `503 daily_limit` with when the
+quotas reset, a table's sockets closed with 4006, and a table that writes
+nothing while it answers from memory for 10 minutes (never past 00:00 UTC)
+before it reads its state again; a hand still in play when it stopped is
+voided at that read, its stakes refunded once, and a settlement the stop
+cut short is retried. Storage-size
+errors, which do not reset at 00:00 UTC, stay errors (`docs/backend.md`,
+"The daily limit").
 
 ## Consequences
 

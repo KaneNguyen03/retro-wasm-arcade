@@ -3,7 +3,8 @@
 // docs/backend.md describes the API, the data model, the caps and the deploy.
 
 import { BEST_BONUS, judge, pointsFor } from "./games";
-import { BOARD_RANK_CAP, GAME_IDS } from "./gen/proto";
+import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, GAME_IDS } from "./gen/proto";
+import { dailyLimitOf, quotaResetAt } from "./quota";
 import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
 import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
@@ -126,6 +127,30 @@ class HttpError extends Error {
   ) {
     super(message);
   }
+}
+
+function dailyLimitReached(): HttpError {
+  return new HttpError(503, "daily_limit", "the free plan's daily limit is reached; it resets at 00:00 UTC");
+}
+
+function dailyLimitAnswer(e: HttpError, now: number): Response {
+  const resetsAt = quotaResetAt(now);
+  const res = json({ error: e.code, message: e.message, resetsAt }, 503);
+  res.headers.set("retry-after", String(Math.max(1, Math.ceil((resetsAt - now) / 1000))));
+  return res;
+}
+
+function closedSocket(code: number, reason: string): Response {
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  server.close(code, reason);
+  return new Response(null, { status: 101, webSocket: client });
+}
+
+async function saysDailyLimit(res: Response): Promise<boolean> {
+  if (res.status !== 503) return false;
+  const body = (await res.clone().json().catch(() => null)) as { error?: unknown } | null;
+  return body?.error === "daily_limit";
 }
 
 function json(body: unknown, status = 200): Response {
@@ -504,7 +529,10 @@ async function googleLink(env: Env, req: Request, now: number, keys: KeySource):
     const done = await env.DB.prepare("UPDATE accounts SET google_sub = ? WHERE id = ? AND google_sub IS NULL")
       .bind(sub, a.id)
       .run()
-      .catch(() => null);
+      .catch((e: unknown) => {
+        if (dailyLimitOf(e)) throw e;
+        return null;
+      });
     if (!done || done.meta.changes !== 1) {
       throw new HttpError(409, "link_conflict", "linked elsewhere at the same moment; try again");
     }
@@ -671,7 +699,7 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
   try {
     await db.batch(writes);
   } catch (e) {
-    if (/CHECK/i.test(String((e as Error).message || e))) {
+    if (!dailyLimitOf(e) && /CHECK constraint failed/i.test(String((e as Error).message || e))) {
       throw new HttpError(409, "ticket_used");
     }
     boardGen += 1;
@@ -938,14 +966,26 @@ export async function handle(req: Request, env: Env, now: number, deps: Deps = {
       return withCors(json({ error: "bad_ticket" }, 403), origin, env);
     }
     const stub = env.TABLES.get(env.TABLES.idFromName(socket[1]));
-    return stub.fetch(new Request(`https://table/socket?ticket=${ticket}`, { headers: req.headers }));
+    try {
+      const res = await stub.fetch(new Request(`https://table/socket?ticket=${ticket}`, { headers: req.headers }));
+      return (await saysDailyLimit(res)) ? closedSocket(CLOSE_TABLES_FULL, "daily limit") : res;
+    } catch (e) {
+      if (dailyLimitOf(e)) return closedSocket(CLOSE_TABLES_FULL, "daily limit");
+      console.error("internal error", e instanceof Error ? e.message : String(e));
+      return withCors(json({ error: "internal" }, 500), origin, env);
+    }
   }
   let res: Response;
   try {
     res = await route(req, env, now, deps);
   } catch (e) {
-    if (e instanceof HttpError) {
-      res = json({ error: e.code, message: e.message }, e.status);
+    const limit = e instanceof HttpError ? null : dailyLimitOf(e);
+    if (limit) console.warn("daily limit", limit, e instanceof Error ? e.message : String(e));
+    const known = limit ? dailyLimitReached() : e instanceof HttpError ? e : null;
+    if (known?.code === "daily_limit") {
+      res = dailyLimitAnswer(known, now);
+    } else if (known) {
+      res = json({ error: known.code, message: known.message }, known.status);
     } else {
       console.error("internal error", e instanceof Error ? e.message : String(e));
       res = json({ error: "internal" }, 500);
@@ -1082,6 +1122,7 @@ async function tablesStopped(env: Env, now: number): Promise<boolean> {
 async function admit(env: Env, a: AdmitRequest): Promise<{ status: number; data: Record<string, unknown> }> {
   const stub = env.TABLES.get(env.TABLES.idFromName(a.table));
   const res = await stub.fetch("https://table/admit", { method: "POST", body: JSON.stringify(a) });
+  if (await saysDailyLimit(res)) throw dailyLimitReached();
   return { status: res.status, data: (await res.json()) as Record<string, unknown> };
 }
 
@@ -1136,15 +1177,22 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   if (path === "/v1/tables/quick") {
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
     const exclude: string[] = [];
-    for (let attempt = 0; attempt < 4; attempt++) {
+    const tries = 4;
+    let limited = 0;
+    for (let attempt = 0; attempt < tries; attempt++) {
       const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, game, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string; error?: string; checked?: boolean };
       if (pick.error) throw new HttpError(409, pick.error, "you are already at two tables");
       if (!pick.checked) await allowed(pick.table);
-      const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey, lobby: pick.checked ? 1 : 2 });
-      if (r.status === 200) return joined(env, r.data);
-      if (r.status === 429) throw tablesFull();
+      const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey, lobby: pick.checked ? 1 : 2 }).catch((e: unknown) => {
+        if (!(e instanceof HttpError && e.code === "daily_limit")) throw e;
+        limited += 1;
+        return null;
+      });
+      if (r?.status === 200) return joined(env, r.data);
+      if (r?.status === 429) throw tablesFull();
       exclude.push(pick.table);
     }
+    if (limited === tries) throw dailyLimitReached();
     throw new HttpError(503, "no_table", "no table could take you; try again");
   }
   if (path === "/v1/tables/rooms") {

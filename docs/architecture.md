@@ -61,6 +61,7 @@ Every group may use `proto`.
 | --- | --- |
 | `index.ts` | The Worker's router: every HTTP route, CORS, auth, rate counters, daily caps; hands `/v1/tables/*` to the Durable Objects. Exports the `Env` type and the two Durable Object classes. |
 | `coins.ts`, `games.ts`, `crypto.ts`, `google.ts`, `names.ts`, `time.ts` | Coin ledger rules, per-game point formula and caps, key hashing, Google ID token checks, nickname filter, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `games.ts` computes `pointsFor` with `proto::points_for` and `judge` with `arcade_core::judge` in the server's wasm (through `core.ts`), turns the judge's code into the reason the client gets, and takes the bonuses from `gen/proto.ts`; the limits are `GAME_RULES` in `crates/core`. `time.ts` computes `dayOf`, `weekOf` and `weekStart` with `proto::day_of`, `week_of` and `week_start` in the wasm, refusing a time or week no caller passes before the call, and keeps `utcDayOf`. |
+| `quota.ts` | Tells an error that says one of the free plan's daily quotas is spent, from Cloudflare's own texts (`dailyLimitOf`), and when the quotas reset (`quotaResetAt`); imports only `gen/proto.ts`. The router answers such an error `503 daily_limit`, and a table stops for the day (`docs/backend.md`, "The daily limit"). A leaf, like `tables/config.ts`. |
 | `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants. Never edited by hand. |
 | `wasm.d.ts` | The type of a `.wasm` import. |
 | `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |
@@ -224,9 +225,9 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   string (checked on the raw text), or names `core.ts` in a string the
   import scanner did not read as an import, so it stays with `server/test`.
   **(checked)**
-- `gen/proto.ts` and `tables/config.ts` are leaves: `gen/proto.ts` imports
-  nothing, and `tables/config.ts` imports nothing but `gen/proto.ts`, not
-  even the platform. **(checked)** (`tables/settle.ts` was one until its
+- `gen/proto.ts`, `tables/config.ts` and `quota.ts` are leaves:
+  `gen/proto.ts` imports nothing, and the other two import nothing but
+  `gen/proto.ts`, not even the platform. **(checked)** (`tables/settle.ts` was one until its
   arithmetic moved into `crates/core` in plan step 2.4; it now calls the
   wasm.)
 - Game adapters do not reach each other, directly or through other modules.

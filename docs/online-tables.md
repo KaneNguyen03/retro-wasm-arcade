@@ -60,6 +60,63 @@ playing all evening plays a few hundred. The D1 side adds 0 rows per
 practice hand and about 15 per staked hand. The routing Worker does no rule
 work (its 10 ms CPU limit): it authenticates, rate-limits and forwards.
 
+### When a daily quota is spent
+
+The caps above keep the tables inside the free plan, but a quota can still
+run out (the PoC on the same account, an estimate missed). A table that
+meets a spent daily quota (`dailyLimitOf`, `docs/backend.md`, "The daily
+limit"), in its storage or in D1 at a deal, a bill or the escrow, stops
+for the day instead of failing the event. A bill counts too: a table that
+went on after its bills failed would write unmetered. A bill's spent quota
+lets its event finish first, its save included, so what the event decided
+is kept (a host's removal, say); then the table stops.
+
+- **Nothing is written.** It closes every socket with 4006, and from then
+  on answers from memory: an admit or a socket `503 daily_limit` (the
+  Worker closes the socket with 4006), a message by closing its socket, an
+  alarm by doing nothing. Its storage stays its last good save, and a move
+  it could not save is gone; so is anything else that event decided when
+  the failing write was its own save (a host's removal, say: only a bill's
+  stop lets the event save first). It forgets the room's chat (kept in
+  memory only), so a room that reopens shows no one the lines from before.
+  It sets no new alarm. One already set that fires during the stop does
+  nothing; one that fires after it wakes the table like a call. With
+  neither, it sleeps until it is next called.
+- **Its first read too.** The state's read (`load`, which the constructor
+  runs) goes through the same stop, sockets it holds closed with 4006: a
+  spent quota stops the table instead of letting `blockConcurrencyWhile`
+  reset the object, which no code could have answered. Any other error
+  still resets it.
+- **Ten minutes, in memory.** The stop lasts `CLOCK.limitRecheck` (10
+  minutes), never past 00:00 UTC (07:00 in Vietnam). The stop itself
+  writes nothing. Then the next call reads the state again and goes on like
+  any call, so it may write (the void below, a refund): if the quota is
+  back that works, and if it is still spent the first write stops the
+  table again. So a table is open again within about 10 minutes of Cloudflare's
+  reset, however late that comes. The stop lives in the instance's memory
+  only: an instance made after an eviction has none, and tries for real
+  from its first call. Quick join treats a table that answers
+  `daily_limit` like a busy one and asks the lobby for another; it
+  answers `daily_limit` only when every table it tried did.
+- **When it reads again.** It goes on as after an eviction: holds being
+  taken are refunded, a settlement cut short is sent again (the escrow
+  settles a hand once, and a payout D1 already made is honoured), and a
+  seated person with no open socket (the stop closed it) is marked offline,
+  so the seat hold runs and then frees the seat. Every reload does this,
+  after an eviction too.
+- **The hand it was stopped in is voided.** A hand still in play when the
+  stop came is aborted at that read (`tables_full`), whatever its age:
+  every stake refunded, nothing settled, because its players were closed
+  out with 4006 and told to leave, and a hand never goes on with stand-ins
+  for them. A void that runs again after its own save failed refunds
+  nothing more: the escrow refuses a second finish of the same hand. An
+  instance made after an eviction does not know the hand was stopped (the
+  stop was in memory), so it goes on with it.
+
+When no Durable Object code can run at all (their requests or duration
+spent), the Worker answers instead: `503 daily_limit` to every table route,
+and a socket closed with 4006.
+
 ## How it fits together
 
 ```
@@ -215,7 +272,9 @@ move a lot cost more (each move of a person is a save), so:
   - A bill goes to D1 before the table saves, and the save right after it
     records what was billed, so a table restored after an eviction or
     hibernation never bills the same writes again. Only a crash between
-    the two could; that counts them twice, the safe side.
+    the two could, or a stop for a spent daily quota whose failing write
+    is that save (the table then reads the state from before the bill);
+    either counts them twice, the safe side.
   - An alarm set in an event that changes nothing else is a write the
     table counts in memory, with no save to keep the count. So the saved
     state says which alarm its counts include (`TableState.alarmAt`). A
@@ -228,10 +287,12 @@ move a lot cost more (each move of a person is a save), so:
   - The count only ever goes up: a bill that is sent again after a failure
     counts twice, the safe side, and nothing is ever taken back. A bill
     that fails is logged and stays waiting for the next one, so a D1 error
-    never stops a hand from ending. A table that closes sends its last bill
-    first (its last two writes included, once); when that fails, the table
-    stays and tries again on its own alarm after `CLOCK.closeRetry`
-    (15 minutes).
+    never stops a hand from ending, except a spent daily quota, which stops
+    the table ("When a daily quota is spent"). A table that closes sends
+    its last bill first (its last two writes included, once); when that
+    fails, the table stays and tries again on its own alarm after
+    `CLOCK.closeRetry` (15 minutes), or, for a spent daily quota, stops,
+    and a stopped table that nobody calls again keeps its storage.
   - **Hands in play hold their writes.** A deal adds a hold for its hand
     (`table_holds`, one row keyed by table and hand) in the same D1 batch
     that takes the deal, so a deal sent again after a lost answer holds
@@ -761,7 +822,8 @@ The table closes a socket for good with: 4001 another tab took the seat,
 4002 the table closed, 4003 the device key was revoked, 4004 the host removed
 the player, 4005 the player's or the address's daily number of hands was
 reached, 4006 the writes or the D1 rows at all tables were, or the hard
-stop (the tables are full until 07:00 in Vietnam). The page does not retry these. 4008/4009 (too many or
+stop, or a daily quota of the free plan was spent ("When a daily quota is
+spent"): the tables are full until 07:00 in Vietnam. The page does not retry these. 4008/4009 (too many or
 too large messages) close only the connection and the seat is kept: the
 page comes back once, after 10 s; a second such close within two minutes
 is final (the game says "Too many taps: wait a moment" for 4008, not that
@@ -1026,7 +1088,8 @@ waiting ──(public: 8 s after the first player sits │ private: host START o
 playing ──(the last card)──> results ──(everyone still at the table pressed PLAY AGAIN, or 15 s; a private room 60 s)──> playing (next hand)
 results ──(private room: the host's SETUP)──> waiting ──(START)──> playing
 playing ──(20 minutes and not over)──> results (aborted, stakes refunded)
-results ──(no one left)──> waiting ──(10 min empty)──> closed (storage deleted; a private code is free again)
+playing ──(a spent daily quota stopped the table; it reads again)──> results (aborted, stakes refunded)
+results ──(no one left)──> waiting ──(10 min empty)──> closed (storage deleted; a private code is free again; a table stopped by a spent daily quota that nobody calls again keeps its storage)
 ```
 
 - **Bots fill** a public table's empty seats when a hand starts (ECHO, VOLT,
@@ -1200,6 +1263,10 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     deploy changed them) is aborted (`rules_error`); if D1 had settled it,
     even just before the abort's refund, the result shows the ledger's
     payouts, not 0 coins.
+  - A hand still in play when a spent daily quota stopped the table is
+    aborted when it reads its state again (`tables_full`), its stakes
+    refunded once; one already over is settled again instead ("When a
+    daily quota is spent").
 
   A lobby report that gives up is only logged, as before; the table tries
   a change of seats again at its next event or alarm, and a refresh after
@@ -1313,6 +1380,24 @@ between people who talk; the caps above bound what collusion can move.
   `already` when a retry's payouts trap; settle once; the pair cap stops a puppet feeding a main
   account at 200 a day and flags it; the daily win cap holds against six
   puppets; who may stake.
+- `server/test/table-daily-limit.test.ts`: a table whose storage writes
+  are spent mid-hand closes both sockets with 4006, keeps its stored state
+  byte for byte, and, with its storage working again, answers an admit, a
+  new socket, a message and an alarm from memory with no storage write and
+  no alarm set, for 10 minutes; a stop 15 minutes before the reset reads
+  again 10 minutes later and voids the hand it was stopped in, its closed
+  out players offline; D1 spent at the deal stops it the same way, with no
+  state stored and no alarm set; a bill, the closing bill, and a closed
+  table's last bill that meet a spent D1 stop it, the bill's event first
+  finishing and saving (a host's removal kept); its chat is forgotten; a
+  player's message carrying the quota's own words stops nothing; a quota
+  met while reading the state back after a timed-out event stops it; its
+  read of the state stops it rather than resetting it, closing the sockets
+  it holds, while any other error still throws; a hand whose settlement a
+  stop cut short is settled again rather than voided, and a payout D1
+  already made is honoured; and a staked hand it was stopped in is voided
+  when it reads again, every stake refunded once, even when the void's own
+  save fails and it runs again.
 - `server/test/tables.test.ts` (Miniflare, the Durable Objects for real):
   quick join puts four at one table and a fifth at another; bots fill after
   the wait; illegal moves (not in hand, not a combination, stale, bad input,

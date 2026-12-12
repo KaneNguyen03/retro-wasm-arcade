@@ -3,6 +3,7 @@ import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { googleNonce, GoogleJwk, KeySource, TokenError, verifyIdToken } from "../src/google";
 import { call, MONDAY, HOUR, newAccount, play } from "./helpers";
+import { D1_WRITES } from "./quota-texts";
 
 const CLIENT = "test-client.apps.googleusercontent.com";
 const NOW = MONDAY + 10 * HOUR;
@@ -142,6 +143,21 @@ const link = async (key: string, claims: Record<string, unknown>, extra: Record<
   call("POST", "/v1/google/link", { key, body: { idToken: await token({ nonce: await googleNonce(key), ...claims }), ...extra }, deps: { googleKeys: keys }, now: NOW + HOUR });
 
 describe("linking", () => {
+  it("answers 503 daily_limit, not link_conflict, when D1's daily writes are spent as it links", async () => {
+    const a = await newAccount();
+    const db = env.DB;
+    const DB = {
+      prepare: (sql: string) => {
+        const s = db.prepare(sql);
+        if (!sql.startsWith("UPDATE accounts SET google_sub")) return s;
+        return { bind: () => ({ run: () => Promise.reject(new Error(D1_WRITES)) }) };
+      },
+      batch: (list: D1PreparedStatement[]) => db.batch(list),
+    } as unknown as D1Database;
+    const res = await call("POST", "/v1/google/link", { key: a.key, body: { idToken: await token({ nonce: await googleNonce(a.key), sub: "sub-quota" }) }, deps: { googleKeys: keys }, now: NOW + HOUR, env: { DB } });
+    expect([res.status, res.data.error]).toEqual([503, "daily_limit"]);
+  });
+
   it("links the current account on first sign-in, and stores only the subject", async () => {
     const a = await newAccount();
     const res = await link(a.key, { sub: "sub-first" });
