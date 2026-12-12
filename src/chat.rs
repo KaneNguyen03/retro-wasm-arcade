@@ -151,22 +151,24 @@ pub fn sheet_lay(cx: &Ctx) -> SheetLay {
     let faces = fun::REACT_FACES.len();
     let groups = [faces, crate::tables::REACTIONS - faces, fun::STICKERS - fun::PHRASES.len(), fun::PHRASES.len()];
     let rows = 1 + groups.iter().zip(&cols).map(|(&n, &c)| n.div_ceil(c)).sum::<usize>();
-    let h = tile.min((size.y - cx.top - 2.0 * SHEET_PAD - (rows - 1) as f32 * SHEET_GAP) / rows as f32).max(44.0);
-    let (mut tiles, mut y) = (Vec::new(), SHEET_PAD + h + SHEET_GAP);
+    let fit = |pad: f32, gap: f32| (size.y - cx.top - 2.0 * pad - (rows - 1) as f32 * gap) / rows as f32;
+    let (pad, gap) = if fit(SHEET_PAD, SHEET_GAP) >= 44.0 { (SHEET_PAD, SHEET_GAP) } else { (8.0, 4.0) };
+    let h = tile.min(fit(pad, gap)).max(44.0);
+    let (mut tiles, mut y) = (Vec::new(), pad + h + gap);
     for (&n, &c) in groups.iter().zip(&cols) {
-        let tw = (w - 2.0 * SHEET_PAD - (c - 1) as f32 * SHEET_GAP) / c as f32;
-        tiles.extend((0..n).map(|i| Rect::new(x + SHEET_PAD + (i % c) as f32 * (tw + SHEET_GAP), y + (i / c) as f32 * (h + SHEET_GAP), tw, h)));
-        y = tiles.last().map_or(y, |t: &Rect| t.bottom() + SHEET_GAP);
+        let tw = (w - 2.0 * pad - (c - 1) as f32 * gap) / c as f32;
+        tiles.extend((0..n).map(|i| Rect::new(x + pad + (i % c) as f32 * (tw + gap), y + (i / c) as f32 * (h + gap), tw, h)));
+        y = tiles.last().map_or(y, |t: &Rect| t.bottom() + gap);
     }
-    let ph = y - SHEET_GAP + SHEET_PAD;
+    let ph = y - gap + pad;
     let b = cx.button.combine_with(cx.fun_button);
     let top = if size.y - ph < b.bottom() && b.y - 8.0 - ph >= cx.top { b.y - 8.0 - ph } else { size.y - ph };
-    let close = Rect::new(x + w - SHEET_PAD - h, top + SHEET_PAD, h, h);
+    let close = Rect::new(x + w - pad - h, top + pad, h, h);
     let at = |i: usize| tiles[i].offset(vec2(0.0, top));
     SheetLay {
         panel: Rect::new(x, top, w, ph),
         close,
-        toggle: Rect::new(close.x - SHEET_GAP - TOGGLE_SPAN * h, close.y, TOGGLE_SPAN * h, h),
+        toggle: Rect::new(close.x - gap - TOGGLE_SPAN * h, close.y, TOGGLE_SPAN * h, h),
         reacts: std::array::from_fn(at),
         cells: std::array::from_fn(|i| at(crate::tables::REACTIONS + i)),
     }
@@ -1512,7 +1514,7 @@ mod tests {
 
     #[test]
     fn the_sticker_sheet_and_the_panel_fit_under_the_app_bar_of_a_window() {
-        for (w, h, top) in [(320.0, 568.0, 44.0), (360.0, 640.0, 48.0), (390.0, 844.0, 99.0), (844.0, 390.0, 40.0), (667.0, 375.0, 40.0)] {
+        for (w, h, top) in [(320.0, 568.0, 44.0), (360.0, 640.0, 48.0), (390.0, 844.0, 99.0), (844.0, 390.0, 40.0), (667.0, 375.0, 40.0), (740.0, 300.0, 40.0)] {
             let cx = Ctx { size: vec2(w, h), top, ..ctx(h > w) };
             let s = sheet_lay(&cx);
             assert!(s.panel.y >= top && s.panel.bottom() <= h, "{w}x{h}: {:?}", s.panel);

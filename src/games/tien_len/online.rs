@@ -416,12 +416,12 @@ impl TienLen {
         let mut l = lay(self.portrait);
         if self.fluid() {
             let t = &self.lay;
-            let r = Rect::new(t.felt.x, t.app_bar.bottom() + 8.0, t.actions.right().max(t.felt.right()) - t.felt.x, t.felt.bottom() - t.app_bar.bottom() - 8.0);
-            let side = r.h < 412.0;
-            let (dx, dy) = if side { (148.0, 0.0) } else { (0.0, 62.0) };
+            let r = Rect::new(t.felt.x, t.app_bar.bottom() + 8.0, t.actions.right().max(t.felt.right()) - t.felt.x, t.felt.bottom().max(t.actions.bottom()) - t.app_bar.bottom() - 8.0);
+            let side = r.h < 400.0 && r.w >= 568.0;
+            let (dx, dy) = if side { (148.0, 0.0) } else { (0.0, 50.0) };
             let (w, h) = ((r.w - dx).min(if side { 620.0 } else { l.sheet.w }), l.sheet.h.min(r.h - dy));
             l.sheet = Rect::new(r.center().x - (w + dx) / 2.0, r.center().y - (h + dy) / 2.0, w, h);
-            l.close = if side { Rect::new(l.sheet.right() + 8.0, l.sheet.bottom() - 50.0, 140.0, 50.0) } else { Rect::new(l.sheet.center().x - 70.0, l.sheet.bottom() + 12.0, 140.0, 50.0) };
+            l.close = if side { Rect::new(l.sheet.right() + 8.0, l.sheet.bottom() - 44.0, 140.0, 44.0) } else { Rect::new(l.sheet.center().x - 70.0, l.sheet.bottom() + 6.0, 140.0, 44.0) };
         }
         l
     }
@@ -2269,7 +2269,7 @@ mod tests {
 
     #[test]
     fn the_rules_sheet_fits_every_window_at_the_results() {
-        for (size, inset) in crate::table::tests::windows() {
+        for (size, inset) in crate::table::tests::windows().into_iter().chain([(vec2(320.0, 460.0), Default::default()), (vec2(740.0, 300.0), Default::default())]) {
             let (mut g, conn) = online_game();
             conn.borrow_mut().inbox.push(state(0, "results", None, "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nchat=on\n"));
             frames(&mut g, 1);
@@ -2278,7 +2278,7 @@ mod tests {
             let at = format!("{size} {inset:?}");
             assert!(l.sheet.y >= g.lay.app_bar.bottom() && l.sheet.bottom() <= size.y - inset.bottom && l.sheet.x >= 0.0 && l.sheet.right() <= size.x, "{at}: {:?}", l.sheet);
             for r in card_ui::option_rects(l.sheet, RULE_ROWS) {
-                assert!(r.h + 4.0 >= 44.0 && r.y >= l.sheet.y && r.bottom() <= l.sheet.bottom() - 30.0 && r.right() <= l.sheet.right(), "{at}: row {r:?} in {:?}", l.sheet);
+                assert!(r.h + 4.0 >= 44.0 && r.w >= 199.9 && r.y >= l.sheet.y && r.bottom() <= l.sheet.bottom() - 30.0 && r.right() <= l.sheet.right(), "{at}: row {r:?} in {:?}", l.sheet);
             }
             for b in [sheet_close(&l, true), sheet_setup(&l)] {
                 assert!(b.y >= g.lay.app_bar.bottom() && b.bottom() <= size.y && b.right() <= size.x && !b.overlaps(&l.sheet), "{at}: {b:?} by {:?}", l.sheet);
