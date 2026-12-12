@@ -86,6 +86,8 @@ export const CLOCK = {
   handMax: 20 * 60_000,
   /** A table stopped by a spent daily quota answers from memory until this long after the stop (never past 00:00 UTC), then the next call reads its state again. */
   limitRecheck: 10 * 60_000,
+  /** A stored hand in play whose turn was due longer ago than this when the table loads was cut short (an alarm runs every due turn, and a failed event tries again within 30 s): it is aborted, its stakes refunded once. */
+  cutShort: 2 * 60_000,
   /** An empty table (no one seated or connected) closes after this. */
   idleClose: 10 * 60_000,
   /** A private room that cannot deal (fewer than two at the table) closes

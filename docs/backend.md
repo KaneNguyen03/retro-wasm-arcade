@@ -111,7 +111,8 @@ Every other error stays `500 internal`, the storage-size ones included
   stops: it writes nothing more and answers from memory for 10 minutes
   (never past 00:00 UTC), then reads its state again; a bill's spent quota
   lets its event finish and save first. A hand still in play when it
-  stopped is voided at that read. Quick join asks the lobby for another
+  stopped is voided at that read, or, after an eviction forgot the stop,
+  at the first call that finds its turn more than 2 minutes past due. Quick join asks the lobby for another
   table when one answers `daily_limit` (`docs/online-tables.md`, "When a
   daily quota is spent").
 - **The client:** a run that gets a 5xx is banked on the device, as

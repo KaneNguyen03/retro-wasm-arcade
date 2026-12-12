@@ -187,9 +187,9 @@ export function restoreStorage(table: string): Promise<void> {
   });
 }
 
-/** The table's stop for a spent daily quota (memory only): until when (the table's clock), and whether it reads its state again first. */
-export function dailyStop(table: string): Promise<{ until: number; unread: boolean }> {
-  return inside(table, (t: any) => ({ until: t.limitedUntil as number, unread: t.unread as boolean }));
+/** The table's stop for a spent daily quota (memory only): until when (the table's clock), whether it reads its state again first, whether that read voids a hand in play, and whether the event under way counts as an alarm. */
+export function dailyStop(table: string): Promise<{ until: number; unread: boolean; voidPending: boolean; byAlarm: boolean }> {
+  return inside(table, (t: any) => ({ until: t.limitedUntil as number, unread: t.unread as boolean, voidPending: t.voidOnReload as boolean, byAlarm: t.byAlarm as boolean }));
 }
 
 /** Reads the table's state from storage again, as its constructor does. */

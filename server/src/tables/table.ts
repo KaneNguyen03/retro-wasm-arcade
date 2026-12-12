@@ -1412,7 +1412,8 @@ export class CardTable extends DurableObject<Env> {
       await this.endHand();
       await this.commit();
     }
-    if (this.voidOnReload && this.state?.phase === "playing" && this.state.hand) {
+    const s = this.state;
+    if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - this.dueAt(this.turnNow()) > CLOCK.cutShort)) {
       await this.abort("tables_full");
       await this.commit();
     }
@@ -1683,8 +1684,11 @@ export class CardTable extends DurableObject<Env> {
       }
       const y = s.seats[i];
       if (y.next && (y.kind === "bot" || y.kind === "empty")) {
-        const connected = this.ctx.getWebSockets(y.next.account).length > 0;
-        s.seats[i] = { ...emptySeat(), kind: "human", account: y.next.account, name: y.next.name, offlineSince: connected ? null : now, connectedOnce: connected || !!y.next.connected, keyHash: y.next.keyHash, ipKey: y.next.ipKey, chips: freshChips(s) };
+        const next = y.next;
+        const connected = this.ctx.getWebSockets(next.account).length > 0;
+        const coming = connected || !!next.connected || Object.values(s.tickets).some((t) => t.account === next.account && t.exp >= now);
+        if (coming) s.seats[i] = { ...emptySeat(), kind: "human", account: next.account, name: next.name, offlineSince: connected ? null : now, connectedOnce: connected || !!next.connected, keyHash: next.keyHash, ipKey: next.ipKey, chips: freshChips(s) };
+        else y.next = null;
       }
       if (s.seats[i].kind === "human") {
         s.seats[i].acted = false;
