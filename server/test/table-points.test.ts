@@ -12,7 +12,8 @@ import { CALL, CHECK, Hand } from "../src/tables/rules";
 import { dayOf, utcDayOf } from "../src/time";
 import { call, DAY, play } from "./helpers";
 import { D1_WRITES } from "./quota-texts";
-import { clock, dailyStop, drained, internals, patch, seeds, snapshot, vars } from "./seams";
+import { alarmNow, clock, dailyStop, drained, patch, seeds, snapshot, vars } from "./seams";
+import { evict } from "./connection-helpers";
 import { advance, deal, plainDeals, Player, playOut, privateRoom, refusal, skew, until } from "./tables-helpers";
 
 const PLACES = [300, 150, 60, 0];
@@ -202,6 +203,23 @@ describe("online Tiến lên hands earn weekly points", () => {
     expect(dayOf(await nowOf(host.table))).toBe(dayOf(now));
   });
 
+  it("never writes an older day over an account's newer one: the bank waits, and banks on the newer day", async () => {
+    const [host, guest] = await twoPeople();
+    const now = await nowOf(host.table);
+    await env.DB.prepare("UPDATE accounts SET day = ?, day_points = 10, total = 10 WHERE id = ?").bind(dayOf(now) + 1, host.id).run();
+    const first = await handUntil([host, guest], () => true);
+    const key = await handKey(host.table);
+    expect(await banked(host.id)).toMatchObject({ total: 10, dayPoints: 10, rows: [] });
+    expect((await banked(guest.id)).total, "the other seat banks at once").toBe(sum(first, 1));
+    expect((await snapshot(host.table, (v) => v.state!.credits ?? [])).map((c) => c.key)).toEqual([key]);
+    await skew(host.table, DAY);
+    const second = await handUntil([host, guest], () => true, false);
+    const b = await banked(host.id);
+    const all = 10 + sum(first, 0) + sum(second, 0);
+    expect([b.total, b.dayPoints]).toEqual([all, all]);
+    expect((await banked(guest.id)).rows.filter((r) => r.hand === key)).toHaveLength(1);
+  });
+
   it("a bank that fails stays with the table and banks once at the next hand's end; the same credit again banks nothing more", async () => {
     const [host, guest] = await twoPeople();
     let failing = true;
@@ -226,7 +244,7 @@ describe("online Tiến lên hands earn weekly points", () => {
     expect((await banked(host.id)).rows.filter((r) => r.hand === key)).toHaveLength(1);
   });
 
-  it("saves the hand's end before it banks: after a lost save the stored table is in its results with the credit, and the account is banked once", async () => {
+  it("saves the hand's end before it banks: evicted before its next save, the table recovers in its results, banks nothing twice and tells what was banked", async () => {
     for (const outright of [false, true]) {
       const [host, guest] = await privateRoom(1);
       if (outright) await seeds(host.table, outrightFor(0));
@@ -235,12 +253,13 @@ describe("online Tiến lên hands earn weekly points", () => {
       expect((await banked(host.id)).total).toBe(sum(first, 0));
       const stored = await snapshot(host.table, async (v) => (await v.stored()).state);
       expect([stored.phase, stored.credits.map((c: { key: string }) => c.key)], `outright ${outright}`).toEqual(["results", [key]]);
-      await internals(host.table, (t) => t.load());
-      expect(await snapshot(host.table, (v) => v.state!.credits!.length)).toBe(1);
-      await seeds(host.table, plainFrom(5000n));
-      const second = await handUntil([host, guest], () => true, false);
+      await evict(host.table);
+      await alarmNow(host.table);
+      const after = await snapshot(host.table, (v) => ({ phase: v.state!.phase, credits: v.state!.credits ?? [], told: v.viewFor(host.id).result }));
+      expect([after.phase, after.credits], `outright ${outright}`).toEqual(["results", []]);
+      expect([after.told.earned, after.told.points], "what D1 banked, told again").toEqual([first.earned[0], first.earned[0]]);
       const b = await banked(host.id);
-      expect(b.total, `outright ${outright}`).toBe(sum(first, 0) + sum(second, 0));
+      expect(b.total, `outright ${outright}`).toBe(sum(first, 0));
       expect(b.rows.filter((r) => r.hand === key)).toHaveLength(1);
     }
   });
@@ -257,10 +276,8 @@ describe("online Tiến lên hands earn weekly points", () => {
     await patch(a.table, (st) => {
       st.hand!.escrow = "settling";
     }, true);
-    await internals(a.table, async (t) => {
-      t.recovered = false;
-      await t.exclusive(async () => {}, () => undefined);
-    });
+    await evict(a.table);
+    await alarmNow(a.table);
     expect([await banked(a.id), await banked(b.id)]).toEqual(before);
     expect(await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first()).toEqual({ settles: 1 });
   });
@@ -272,10 +289,8 @@ describe("online Tiến lên hands earn weekly points", () => {
     await patch(host.table, (st) => {
       st.hand!.escrow = "settling";
     }, true);
-    await internals(host.table, async (t) => {
-      t.recovered = false;
-      await t.exclusive(async () => {}, () => undefined);
-    });
+    await evict(host.table);
+    await alarmNow(host.table);
     expect(await snapshot(host.table, (v) => [v.state!.phase, v.state!.hand!.earned, v.state!.credits ?? []])).toEqual(["results", undefined, []]);
     for (const p of [host, guest]) expect((await banked(p.id)).rows).toEqual([]);
   });
@@ -455,20 +470,6 @@ async function twoPeople(): Promise<Player[]> {
   const [host, guest] = await privateRoom(1);
   for (const seat of [2, 3]) expect(await refusal(host, { t: "seat", seat, bot: -1 })).toBeNull();
   return [host, guest];
-}
-
-/** Deal seeds without an outright win, from `start` on. */
-function plainFrom(start: bigint): () => bigint {
-  let next = start;
-  return () => {
-    for (;;) {
-      const seed = next++;
-      const h = new Hand(seed, -1);
-      const over = h.view().over;
-      h.free();
-      if (!over) return seed;
-    }
-  };
 }
 
 /** Deal seeds won outright by `seat`. */

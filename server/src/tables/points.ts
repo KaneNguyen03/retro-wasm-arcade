@@ -1,7 +1,5 @@
-import { DAILY_POINTS } from "../gen/proto";
+import { DAILY_POINTS, DAY_MS } from "../gen/proto";
 import { dayOf, utcDayOf, weekOf } from "../time";
-
-const DAY_MS = 24 * 3600 * 1000;
 
 /** What one hand earned, waiting to be banked. */
 export interface Credit {
@@ -29,10 +27,12 @@ const BANKED = "(SELECT points FROM hand_points WHERE hand = ?1 AND account_id =
 /**
  * Banks `credits` (at most `CREDITS_PER_BATCH`) in one D1 batch, all or
  * nothing. Per seat: its `hand_points` row, with the daily cap applied from
- * the account's row as it is then; the account and the week, only when that
- * row is new and banked anything (`changes()`, as the deal's counters in
- * ./table.ts). Then the rows it wrote, counted in the tables' D1 tally.
- * Returns what each hand banked, by account, as D1 holds it.
+ * the account's row as it is then, unless that row already counts a later
+ * day (a bank is never written over a newer day's points); the account and
+ * the week, only when that row is new and banked anything (`changes()`, as
+ * the deal's counters in ./table.ts). Then the rows it wrote, counted in the
+ * tables' D1 tally. Returns what each hand banked, by account, as D1 holds
+ * it: an account missing there was not banked.
  */
 export async function bank(db: D1Database, credits: Credit[], now: number): Promise<Map<string, Map<string, number>>> {
   if (credits.length > CREDITS_PER_BATCH) throw new Error(`at most ${CREDITS_PER_BATCH} credits a batch`);
@@ -42,7 +42,7 @@ export async function bank(db: D1Database, credits: Credit[], now: number): Prom
       db
         .prepare(
           `INSERT INTO hand_points (hand, account_id, game, at, earned, points)
-           SELECT ?1, ?2, ?3, ?4, ?5, MIN(?5, MAX(0, ?7 - CASE WHEN day = ?6 THEN day_points ELSE 0 END)) FROM accounts WHERE id = ?2
+           SELECT ?1, ?2, ?3, ?4, ?5, MIN(?5, MAX(0, ?7 - CASE WHEN day = ?6 THEN day_points ELSE 0 END)) FROM accounts WHERE id = ?2 AND day <= ?6
            ON CONFLICT(hand, account_id) DO NOTHING`,
         )
         .bind(c.key, s.account, c.game, c.at, s.earned, today, DAILY_POINTS),

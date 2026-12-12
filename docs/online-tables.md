@@ -1334,7 +1334,8 @@ the PoC and in the tests).
   the hand (`acted`: a play or a pass from their socket, or an auto-finish
   made while they were at the table, as for the idle rule). A seat played
   only by stand-ins or auto-pass, a seat away all hand, a seat whose person
-  left, and bots earn nothing; so does a hand cut short or voided. A hand
+  left and was not back in it when the hand ended, and bots earn nothing (a
+  person who comes back to their seat and plays on earns); so does a hand cut short or voided. A hand
   won at the deal has no moves: only its winner earns, and only while
   connected and not away (the other places are only the turn order).
 - **One cap with runs:** 1,000 a Vietnam day (`proto::DAILY_POINTS`),
@@ -1351,7 +1352,12 @@ the PoC and in the tests).
   does; then what was banked is read back, and the rows are added to the
   tables' D1 tally. One batch banks at most 3 credits, oldest first. A
   credit that fails stays queued and is sent again at the next hand's end,
-  or at the table's close, which waits for it as for a failed bill. A
+  when the table recovers (a new instance after an eviction, or the first
+  call after a stop or a timed-out event: the read-back then tells the
+  players what was banked), or at the table's close, which waits for it as
+  for a failed bill. A bank never writes over an account whose daily
+  counter is already on a later day (a run banked across Vietnam midnight
+  first): that seat stays queued and banks on the later day. A
   credit for a hand dealt more than 7 days ago is dropped, and the daily
   clean-up deletes `hand_points` rows 8 days after their deal, so a hand's
   key is never banked again once its rows are gone.

@@ -1401,7 +1401,8 @@ export class CardTable extends DurableObject<Env> {
    * without stakes); a settlement cut short is sent again (settling twice is
    * refused by the escrow, so this is safe); a hand not over that a
    * daily-limit stop cut, or whose turn began more than `CLOCK.turn` plus
-   * `CLOCK.cutShort` ago, is aborted, its stakes refunded once.
+   * `CLOCK.cutShort` ago, is aborted, its stakes refunded once; weekly
+   * points still queued are sent again (banking twice changes nothing).
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
@@ -1432,6 +1433,7 @@ export class CardTable extends DurableObject<Env> {
       await this.commit();
     }
     this.voidOnReload = false;
+    if (this.state?.credits?.length) await this.creditSoftly();
     // Only once it all went through: a failure is tried again on the next event.
     this.recovered = true;
   }
@@ -1953,7 +1955,7 @@ export class CardTable extends DurableObject<Env> {
     const batch = s.credits.slice(0, CREDITS_PER_BATCH);
     if (batch.length === 0) return;
     const banked = await bank(this.db, batch, now);
-    s.credits = s.credits.filter((c) => !batch.includes(c));
+    s.credits = s.credits.filter((c) => !batch.includes(c) || c.seats.some((x) => !banked.get(c.key)?.has(x.account)));
     const h = s.hand;
     const got = h?.key ? banked.get(h.key) : undefined;
     if (h && got) h.credited = s.seats.map((_, i) => got.get(h.owners?.[i] ?? "") ?? null);
