@@ -107,21 +107,22 @@ is kept (a host's removal, say); then the table stops.
 - **The hand it was stopped in is voided.** A hand still in play when the
   stop came is aborted at that read (`tables_full`), whatever its age:
   every stake refunded, nothing settled, because its players were closed
-  out with 4006 and told to leave, and a hand never goes on with stand-ins
-  for them. A void that runs again after its own save failed refunds
-  nothing more: the escrow refuses a second finish of the same hand. An
-  instance made after an eviction does not know the hand was stopped (the
-  stop was in memory), but it can tell from what was stored, with no write:
-  an alarm runs every turn when it is due, and a failed event tries again
-  within 30 s, so a hand in play whose turn began more than a full turn
-  (`CLOCK.turn`: 20 s in Tiến lên, 15 s in Poker) plus `CLOCK.cutShort`
-  (2 minutes) before the next instance's first call was cut short, and is
-  voided the same way. The rule runs only where recovery runs: at a new
-  instance's first call, and at the first call after a timed-out event or a
-  stop's read. It is measured from the start of the turn, not from its
-  deadline: a shorter deadline (an offline player, auto-finish) depends on
-  the player's socket, which the eviction may have lost. Called sooner, the
-  hand goes on. It also voids a hand that an outage held back that long
+  out with 4006 and told to leave, so stand-ins do not play it on for them
+  (an evicted table called again soon is the one exception, below). A void
+  that runs again after its own save failed refunds nothing more: the
+  escrow refuses a second finish of the same hand. An instance made after
+  an eviction does not know the hand was stopped (the stop was in memory),
+  but it can tell from what was stored, with no write: an alarm runs every
+  turn when it is due, and a failed event tries again within 30 s, so a
+  hand in play whose turn began more than a full turn (`CLOCK.turn`: 20 s
+  in Tiến lên, 15 s in Poker) plus `CLOCK.cutShort` (2 minutes) before the
+  next instance's first call was cut short, and is voided the same way.
+  The rule runs only where recovery runs: at a new instance's first call,
+  at the first call after a timed-out event, and at the call that reads
+  its state again after a stop. It is measured from the start of the turn,
+  not from its deadline: a shorter deadline (an offline player,
+  auto-finish) depends on the player's socket, which the eviction may have
+  lost. Called sooner, the hand goes on. It also voids a hand that an outage held back that long
   before such a call; a live instance whose alarms were merely late plays
   its hand on.
 
@@ -1100,7 +1101,7 @@ waiting ──(public: 8 s after the first player sits │ private: host START o
 playing ──(the last card)──> results ──(everyone still at the table pressed PLAY AGAIN, or 15 s; a private room 60 s)──> playing (next hand)
 results ──(private room: the host's SETUP)──> waiting ──(START)──> playing
 playing ──(20 minutes and not over)──> results (aborted, stakes refunded)
-playing ──(a spent daily quota stopped the table, or a new instance's first call finds its turn begun more than a full turn plus 2 min before)──> results (aborted, stakes refunded)
+playing ──(a spent daily quota stopped the table, or a new instance's first call, or the first after a timed-out event, finds its turn begun more than a full turn plus 2 min before)──> results (aborted, stakes refunded)
 results ──(no one left)──> waiting ──(10 min empty)──> closed (storage deleted; a private code is free again; a table stopped by a spent daily quota that nobody calls again keeps its storage)
 ```
 
@@ -1281,7 +1282,8 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     payouts, not 0 coins.
   - A hand still in play when a spent daily quota stopped the table, or
     whose turn an instance finds begun more than `CLOCK.turn` plus
-    `CLOCK.cutShort` ago at its first call, is aborted (`tables_full`), its stakes refunded once;
+    `CLOCK.cutShort` ago at its first call, or the first after a timed-out
+    event, is aborted (`tables_full`), its stakes refunded once;
     one already over is ended with its results instead, its stakes settled
     or, if their hold was cut short, refunded ("When a daily quota is
     spent").
@@ -1412,7 +1414,8 @@ between people who talk; the caps above bound what collusion can move.
   turn plus 2 minutes before, and an evicted table with no stop called
   sooner plays its hand on, also when the players' sockets closed during
   the eviction; a hand already over (an outright win at the deal whose
-  stake hold was cut short) is ended with its results, not voided; a
+  stake hold landed but whose answer was lost) is ended with its results,
+  not voided, and its hold refunded exactly once; a
   waiting join whose socket never opened is not dealt in once its ticket
   ran out, and is seated offline while its ticket is still good; a private
   room whose host is such a join, or whose waiting host leaves, is handed
