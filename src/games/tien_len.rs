@@ -1078,12 +1078,15 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
     art::disc(c - vec2(r * 0.3, r * 0.3), r * 0.35, alpha(pal::WHITE, 0.3));
     // Rasterised at a fixed size and scaled, as the medal pops in.
     let s = place_name(place);
-    let w = width(s, 16.0);
-    let size = 16.0 * (r * 0.8 / 16.0) * if w > 25.6 { 25.6 / w } else { 1.0 };
+    let size = medal_text(r, width(s, 16.0));
     put_moving(s, c.x, c.y + size * 0.36, size, 16.0, INK);
     if place == 1 {
         art::sparkle(c + vec2(r * 0.8, -r * 0.8), r * 0.4, t * 2.0, pal::WHITE);
     }
+}
+
+fn medal_text(r: f32, w: f32) -> f32 {
+    (r * 0.8 * (25.6 / w).min(1.0)).max(12.0)
 }
 
 fn prompt_lines(r: Rect, s: &str, size: f32, measure: impl Fn(&str, f32) -> f32) -> Option<(f32, Vec<&str>)> {
@@ -1202,6 +1205,10 @@ impl TienLen {
         let (w, step) = (pod.r * 26.0 / 24.0, pod.r * 10.0 / 24.0);
         let side = (pod.badge.x - pod.at.x).signum();
         let x = pod.at.x + side * (pod.r + 6.0 + w / 2.0 + 3.0 * step);
+        let mid = l.felt.center().x;
+        if (pod.at.x - mid).abs() > 1.0 && (x - mid).abs() < w / 2.0 + 3.0 * step + 4.0 {
+            return (w, step, vec2(pod.at.x, pod.plate.bottom() + 4.0 + w * CARD_RATIO / 2.0), 7);
+        }
         let y = (pod.at.y - w * CARD_RATIO * 0.4).min(pod.plate.y - 2.0 - w * (1.15 + CARD_RATIO / 2.0));
         (w, step, vec2(x, y), 7)
     }
@@ -1707,7 +1714,7 @@ impl TienLen {
         let (w, most): (f32, f32) = if l.mode.upright() { ((l.felt.w - 8.0).min(400.0), 182.0) } else { ((2.0 * room).min(500.0), 220.0) };
         let x = cx - w / 2.0;
         let (ew, _, own, _) = self.end_spot(0);
-        let bottom = own.y - ew * CARD_RATIO / 2.0 - 8.0;
+        let bottom = own.y - ew * CARD_RATIO / 2.0 - 8.0 - if l.tools.h > 0.0 && l.mode.upright() { l.tools.h + 12.0 } else { 0.0 };
         let clear = |plates: bool| {
             let under = |&(s, p): &(u8, table::Pod)| {
                 let (w, _, c, _) = self.end_spot(s);
@@ -1990,7 +1997,11 @@ impl ArcadeGame for TienLen {
         }
         if self.fluid() {
             let l = &self.lay;
-            out.extend(l.zones().into_iter().map(|(name, r)| (if name == "prompt" { "status" } else { name }, r)));
+            out.extend(l.zones().into_iter().map(|(name, r)| match name {
+                "prompt" => ("status", r),
+                "tools" => (name, self.tools_rect()),
+                _ => (name, r),
+            }));
             out.push(("felt", l.felt));
             let shown = self.controls();
             for (name, r) in [("pass", g.pass), ("hint", g.hint), ("sort", g.sort), ("play", g.play)] {
@@ -2854,6 +2865,43 @@ mod tests {
             let thinking = format!("VOLT {}...", tr(S::TlThinking));
             for (size, inset) in crate::table::tests::windows() {
                 let r = game_in(1, size, inset).lay.prompt;
+                for s in lines.map(tr).into_iter().chain([thinking.as_str()]) {
+                    assert!(prompt_lines(r, s, 18.0, font_width).is_some(), "{lang:?} {size}: {s:?} is cut in {r:?}");
+                }
+            }
+        }
+        set_lang(Lang::En);
+    }
+
+    #[test]
+    fn every_seat_s_medal_says_its_place_at_12_or_more_at_every_size() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for (size, inset) in crate::table::tests::windows() {
+                for players in 2..=4 {
+                    let l = table::layout(table::Kind::TienLen { players, online: players < 4 }, size, inset);
+                    for (pod, place) in l.seats.iter().zip(1..) {
+                        let s = place_name(place);
+                        assert!(medal_text(0.6 * pod.r, font_width(s, 16.0)) >= 12.0, "{lang:?} {size}: {s:?}");
+                    }
+                }
+            }
+        }
+        set_lang(Lang::En);
+    }
+
+    #[test]
+    fn online_the_turn_and_refusal_lines_fit_the_prompt_at_every_size_in_both_languages() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
+        let lines = [S::TlPickFirst, S::TlNothingBeats, S::TlKeepCards, S::TlPlayedForYou, S::TlNotCombo, S::TlNoBeat, S::TlStartLow, S::TlCantPass, S::TlNoTwoFinish, S::TlWait, S::TlBombHint, S::TlHoldCombos, S::TlYourLead, S::TlYourTurn, S::TlNextSeat];
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            let thinking = format!("Minh Châu {}...", tr(S::TlThinking));
+            for (size, inset) in crate::table::tests::windows() {
+                let r = table::layout(table::Kind::TienLen { players: 4, online: true }, size, inset).prompt;
                 for s in lines.map(tr).into_iter().chain([thinking.as_str()]) {
                     assert!(prompt_lines(r, s, 18.0, font_width).is_some(), "{lang:?} {size}: {s:?} is cut in {r:?}");
                 }

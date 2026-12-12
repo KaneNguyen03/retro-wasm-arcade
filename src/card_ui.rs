@@ -65,7 +65,7 @@ pub struct OptionRow<'a> {
 pub fn option_rects(panel: Rect, n: usize) -> Vec<Rect> {
     let top = panel.y + 52.0;
     let room = panel.bottom() - 34.0 - top;
-    let cols = if room < 44.0 * n as f32 && n > 1 && panel.w >= 432.0 { 2 } else { 1 };
+    let cols = if room < 44.0 * n as f32 && n > 1 { 2 } else { 1 };
     let per = n.div_ceil(cols).max(1);
     let h = clampf(room / per as f32, 44.0, 70.0);
     let w = (panel.w - 24.0 - 8.0 * (cols - 1) as f32) / cols as f32;

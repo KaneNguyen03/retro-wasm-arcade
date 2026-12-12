@@ -86,10 +86,10 @@ pub struct Pod {
 }
 
 impl Pod {
-    fn new(at: Vec2, s: f32, felt: Rect, tag: bool) -> Pod {
+    fn new(at: Vec2, s: f32, felt: Rect, (w, h): (f32, f32)) -> Pod {
         let r = 24.0 * s;
         let side = if at.x > felt.center().x + 1.0 { -1.0 } else { 1.0 };
-        let (w, h) = if tag { (88.0, 34.0) } else { (60.0, 24.0) };
+        let tag = h > 30.0;
         let edge = BUMPER + 2.0;
         let x = (at.x - w / 2.0).min(felt.right() - edge - w).max(felt.x + edge);
         let chip_x = at.x.min(felt.right() - edge - CHIP.x / 2.0).max(felt.x + edge + CHIP.x / 2.0);
@@ -261,9 +261,15 @@ pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
     let zones = out.zones();
     for &(fx, fy) in slots(mode, players) {
         let at = vec2(felt.x + fx * felt.w, felt.y + fy * felt.h);
-        let pod = Pod::new(at, s, felt, true);
-        let crowded = pod.rects().iter().any(|&a| zones.iter().any(|&(_, z)| clash(a, z)) || out.seats.iter().any(|o: &Pod| o.rects().iter().any(|&b| clash(a, b))));
-        out.seats.push(if crowded { Pod::new(at, s, felt, false) } else { pod });
+        let crowded = |p: &Pod| p.rects().iter().any(|&a| zones.iter().any(|&(_, z)| clash(a, z)) || out.seats.iter().any(|o: &Pod| o.rects().iter().any(|&b| clash(a, b))));
+        let mut pod = Pod::new(at, s, felt, (88.0, 34.0));
+        if crowded(&pod) {
+            pod = Pod::new(at, s, felt, (88.0, 24.0));
+        }
+        if crowded(&pod) {
+            pod = Pod::new(at, s, felt, (60.0, 24.0));
+        }
+        out.seats.push(pod);
     }
     let below = out.seats.iter().flat_map(|p| p.rects()).filter(|&r| clash(r, out.pile)).map(|r| r.bottom() + 4.0).fold(out.pile.y, f32::max);
     out.pile = Rect::new(out.pile.x, below, out.pile.w, out.pile.bottom() - below);

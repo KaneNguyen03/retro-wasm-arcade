@@ -111,15 +111,16 @@ pub struct MenuLay {
     pub mute: Rect,
 }
 
-pub fn menu_lay(size: Vec2, portrait: bool) -> MenuLay {
-    if portrait {
+pub fn menu_lay(cx: &Ctx) -> MenuLay {
+    let size = cx.size;
+    if cx.portrait {
         let panel = Rect::new(16.0, size.y * 0.28, size.x - 32.0, 300.0);
         let w = (panel.w - 24.0 - 3.0 * 8.0) / 4.0;
         let items = std::array::from_fn(|i| Rect::new(panel.x + 12.0 + (i % 4) as f32 * (w + 8.0), panel.y + 56.0 + (i / 4) as f32 * 84.0, w, 76.0));
         MenuLay { panel, items, mute: Rect::new(panel.x + 12.0, panel.bottom() - 66.0, panel.w - 24.0, 54.0) }
     } else {
         let w = 640.0f32.min(size.x - 24.0);
-        let panel = Rect::new((size.x - w) / 2.0, 110.0, w, 250.0);
+        let panel = Rect::new((size.x - w) / 2.0, 110.0f32.min(size.y - 258.0).max(cx.top + 8.0), w, 250.0);
         let cw = (w - 24.0 - 6.0 * 8.0) / 7.0;
         let items = std::array::from_fn(|i| Rect::new(panel.x + 12.0 + i as f32 * (cw + 8.0), panel.y + 62.0, cw, 92.0));
         MenuLay { panel, items, mute: Rect::new(panel.center().x - 140.0, panel.bottom() - 74.0, 280.0, 62.0) }
@@ -542,7 +543,7 @@ impl Chat {
             return true;
         }
         if let Some(seat) = self.menu {
-            let m = menu_lay(cx.size, cx.portrait);
+            let m = menu_lay(cx);
             if let Some(i) = m.items.iter().position(|r| hit(*r)) {
                 if ready && send(ClientMsg::Throw { item: i as u8, to: seat }) {
                     self.cooldown = GAP;
@@ -640,7 +641,7 @@ impl Chat {
             out.extend([("chat_send".into(), l.send), ("chat_close".into(), l.close), ("chat_toggle".into(), l.toggle)]);
         }
         if self.menu.is_some() {
-            let m = menu_lay(cx.size, cx.portrait);
+            let m = menu_lay(cx);
             out.push(("mute".into(), m.mute));
             out.extend(m.items.iter().enumerate().map(|(i, r)| (format!("throw_{i}"), *r)));
         }
@@ -694,7 +695,7 @@ impl Chat {
     }
 
     fn draw_menu(&self, cx: &Ctx, seat: u8, text: f32, small: f32) {
-        let m = menu_lay(cx.size, cx.portrait);
+        let m = menu_lay(cx);
         sheet_back(cx, m.panel);
         let name = match self.seats.get(seat as usize) {
             Some((_, n)) if !n.is_empty() => n.clone(),
@@ -1453,7 +1454,7 @@ mod tests {
         let cx = ctx(false);
         assert!(c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true));
         assert_eq!(c.menu, Some(1));
-        let r = menu_lay(cx.size, cx.portrait).mute;
+        let r = menu_lay(&cx).mute;
         assert!(c.update(0.1, &tap(r.center()), &cx, &mut |_| true));
         assert!(c.is_muted(1, "Minh"));
         c.receive("t=chat\nseat=1\nname=Minh\ntext=spam\nat=0");
@@ -1485,7 +1486,7 @@ mod tests {
         click(&mut c, 0.1, s.cells[6].center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent, [r#"{"t":"sticker","id":6}"#]);
         assert!(!c.fun.sheet);
-        let m = menu_lay(cx.size, cx.portrait);
+        let m = menu_lay(&cx);
         c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true);
         c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 1);
@@ -1514,7 +1515,7 @@ mod tests {
 
     #[test]
     fn the_sticker_sheet_and_the_panel_fit_under_the_app_bar_of_a_window() {
-        for (w, h, top) in [(320.0, 568.0, 44.0), (360.0, 640.0, 48.0), (390.0, 844.0, 99.0), (844.0, 390.0, 40.0), (667.0, 375.0, 40.0), (740.0, 300.0, 40.0)] {
+        for (w, h, top) in [(320.0, 568.0, 44.0), (360.0, 640.0, 48.0), (390.0, 844.0, 99.0), (844.0, 390.0, 40.0), (667.0, 375.0, 40.0), (740.0, 300.0, 40.0), (568.0, 320.0, 40.0)] {
             let cx = Ctx { size: vec2(w, h), top, ..ctx(h > w) };
             let s = sheet_lay(&cx);
             assert!(s.panel.y >= top && s.panel.bottom() <= h, "{w}x{h}: {:?}", s.panel);
@@ -1523,6 +1524,11 @@ mod tests {
             }
             let l = lay(&cx);
             assert!(l.close.y >= top && l.toggle.y >= top && l.panel.bottom() <= h, "{w}x{h}: {:?}", l.panel);
+            let m = menu_lay(&cx);
+            assert!(m.panel.y >= top && m.panel.bottom() <= h, "{w}x{h}: seat sheet {:?}", m.panel);
+            for r in m.items.into_iter().chain([m.mute]) {
+                assert!(r.w >= 44.0 && r.h >= 44.0 && r.y >= m.panel.y && r.bottom() <= m.panel.bottom(), "{w}x{h}: seat sheet {r:?} in {:?}", m.panel);
+            }
         }
     }
 
@@ -1531,7 +1537,7 @@ mod tests {
         for (portrait, k) in [(true, 0.93), (false, 0.75)] {
             let size = if portrait { vec2(420.0, 760.0) } else { vec2(940.0, 520.0) };
             let l = lay(&Ctx { size, ..ctx(portrait) });
-            let m = menu_lay(size, portrait);
+            let m = menu_lay(&Ctx { size, ..ctx(portrait) });
             let s = sheet_lay(&Ctx { size, ..ctx(portrait) });
             let all = [l.close, l.toggle, l.send, l.field, m.mute, s.close, s.toggle].into_iter().chain(m.items).chain(s.cells);
             for r in all {
@@ -1687,7 +1693,7 @@ mod tests {
         let mut c = Chat::default();
         c.receive(&format!("{STATE}\nfun=on"));
         let cx = ctx(true);
-        let (s, m) = (sheet_lay(&cx), menu_lay(cx.size, cx.portrait));
+        let (s, m) = (sheet_lay(&cx), menu_lay(&cx));
         let (mut at, mut next): (Vec<(f32, String)>, usize) = (Vec::new(), 0);
         for frame in 0..30 * 30 {
             let input = match (next % 4, frame % 2) {

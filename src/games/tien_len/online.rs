@@ -938,10 +938,7 @@ impl TienLen {
         }
         let host_kicks = phase == Some(TPhase::Waiting) && v.is_some_and(|v| v.table.host && v.table.private);
         let l = self.table_lay();
-        let (mut tools, sheet) = (t.tools, self.sheet_rect());
-        if fluid && phase != Some(TPhase::Playing) && tools.overlaps(&sheet) {
-            tools = Rect::new(t.hand.right() - tools.w, t.hand.y.max(sheet.bottom() + 4.0), tools.w, tools.h);
-        }
+        let tools = self.tools_rect();
         let half = (tools.w - 8.0) / 2.0;
         let (fun_button, button) = if fluid {
             (Rect::new(tools.x, tools.y, half, tools.h), Rect::new(tools.right() - half, tools.y, half, tools.h))
@@ -964,11 +961,12 @@ impl TienLen {
             fun_button,
             seats,
             keep: if host_kicks {
-                (1..SEATS as u8).flat_map(|s| {
-                    let av = waiting_seat(self.portrait, s);
-                    let [lvl, off] = bot_controls(av, self.portrait);
-                    [kick_rect(av), lvl, off, add_rect(av, self.portrait)]
-                }).collect()
+                let mut keep = Vec::new();
+                for s in 1..SEATS as u8 {
+                    keep.push(kick_rect(waiting_seat(self.portrait, s)));
+                    keep.extend(seat_buttons(self.portrait, s));
+                }
+                keep
             } else {
                 Vec::new()
             },
@@ -976,9 +974,39 @@ impl TienLen {
         }
     }
 
+    pub(super) fn tools_rect(&self) -> Rect {
+        let (t, sheet) = (&self.lay, self.sheet_rect());
+        let results = self.online.as_ref().and_then(|o| o.view.as_ref()).is_some_and(|v| v.table.phase != TPhase::Playing);
+        if !(self.fluid() && results && t.tools.overlaps(&sheet)) {
+            return t.tools;
+        }
+        let (w, _, own, _) = self.end_spot(0);
+        let top = own.y - (w * CARD_RATIO / 2.0).max(OWN_MEDAL);
+        Rect::new(t.hand.right() - t.tools.w, t.hand.y.max(sheet.bottom() + 4.0).min(top - 4.0 - t.tools.h), t.tools.w, t.tools.h)
+    }
+
+    fn next_hand_spot(&self, sheet: Rect) -> Rect {
+        let (l, again) = (&self.lay, self.again_rect());
+        match l.prompt {
+            p if !p.overlaps(&sheet) => p,
+            _ if l.mode.upright() => Rect::new(again.x, again.y - 22.0, again.w, 22.0),
+            _ => self.geo().sort,
+        }
+    }
+
     fn play_busy(&self) -> Vec<Rect> {
-        let busy = self.lay.zones().into_iter().filter(|z| z.0 != "hand").map(|z| z.1);
-        busy.chain((1..SEATS as u8).filter_map(|s| Some(self.pod(s)?.rects()[3]))).collect()
+        let mut busy = Vec::new();
+        for (name, r) in self.lay.zones() {
+            if name != "hand" {
+                busy.push(r);
+            }
+        }
+        for s in 1..SEATS as u8 {
+            if let Some(p) = self.pod(s) {
+                busy.push(p.rects()[3]);
+            }
+        }
+        busy
     }
 
     fn online_table_input(&mut self, dt: f32, input: &Input, l: &Lay) {
@@ -1177,11 +1205,9 @@ impl TienLen {
         self.fx.draw_flash(g.size);
         // The connection, when it is not simply connected.
         if o.screen == Screen::Table && o.conn.status() == CStatus::Reconnecting {
-            let s = tr(S::TlReconnecting);
-            let w = text_width(s, 15.0) + 28.0;
-            let r = Rect::new(g.size.x / 2.0 - w / 2.0, if self.fluid() { self.lay.app_bar.bottom() } else { 0.0 } + 8.0, w, 28.0);
+            let (r, s, size) = reconnect_pill(tr(S::TlReconnecting), g.size.x, if self.fluid() { self.lay.app_bar.bottom() } else { 0.0 }, table_ui::width);
             art::rrect(r, 14.0, alpha(GOLD, 0.92));
-            text_center(s, r.center().x, r.y + 19.5, 15.0, INK);
+            kit::label(s, r.center().x, r.y + 19.5, size, r.w - 24.0, 12.0, INK, 0.5);
         }
     }
 
@@ -1251,8 +1277,12 @@ impl TienLen {
         }
     }
 
+    fn online_pod(&self, local: u8) -> Option<table::Pod> {
+        self.pod(local).filter(|_| self.fluid())
+    }
+
     fn draw_online_seat(&self, o: &Online, v: &TienLenView, local: u8, t: f32, playing: bool) {
-        let pod = self.pod(local).filter(|_| self.fluid());
+        let pod = self.online_pod(local);
         if pod.is_none() && self.fluid() {
             return;
         }
@@ -1438,12 +1468,8 @@ impl TienLen {
         card_ui::draw_sheet(sheet, title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot, k);
         let again = self.again_rect();
         if let Some(s) = o.starts_in {
-            let at = match self.lay.prompt {
-                _ if self.lay.mode.upright() => Rect::new(again.x, again.y - 22.0, again.w, 22.0),
-                p if !p.overlaps(&sheet) => p,
-                _ => g.sort,
-            };
-            label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| {
+            let (at, n) = (self.next_hand_spot(sheet), s.ceil() as i32);
+            label(format_args!("{} {n}s\n{n}s", tr(S::TlNextHand)), |l| {
                 kit::label(l, at.center().x, at.center().y + 5.0, 13.0, at.w, crate::ui::size::LABEL, alpha(pal::DIM, k), 0.5);
             });
         }
@@ -1675,6 +1701,14 @@ impl TienLen {
         o.chat.probe(out);
         out.push('}');
     }
+}
+
+fn reconnect_pill(s: &str, width: f32, top: f32, measure: impl Fn(&str, f32) -> f32 + Copy) -> (Rect, &str, f32) {
+    let room = width - 56.0;
+    let s = kit::pick(s, room, 12.0, measure);
+    let size = clampf(15.0 * room / measure(s, 15.0).max(1.0), 12.0, 15.0);
+    let w = measure(s, size).min(room) + 24.0;
+    (Rect::new(width / 2.0 - w / 2.0, top + 8.0, w, 28.0), s, size)
 }
 
 /// The host's REMOVE button under another player's seat in the waiting room.
@@ -2269,7 +2303,9 @@ mod tests {
 
     #[test]
     fn the_rules_sheet_fits_every_window_at_the_results() {
-        for (size, inset) in crate::table::tests::windows().into_iter().chain([(vec2(320.0, 460.0), Default::default()), (vec2(740.0, 300.0), Default::default())]) {
+        let notch = crate::ui::Insets { top: 47.0, right: 0.0, bottom: 34.0, left: 0.0 };
+        let more = [(vec2(320.0, 460.0), Default::default()), (vec2(740.0, 300.0), Default::default()), (vec2(360.0, 380.0), Default::default()), (vec2(320.0, 460.0), notch)];
+        for (size, inset) in crate::table::tests::windows().into_iter().chain(more) {
             let (mut g, conn) = online_game();
             conn.borrow_mut().inbox.push(state(0, "results", None, "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nchat=on\n"));
             frames(&mut g, 1);
@@ -2277,8 +2313,9 @@ mod tests {
             let l = g.table_lay();
             let at = format!("{size} {inset:?}");
             assert!(l.sheet.y >= g.lay.app_bar.bottom() && l.sheet.bottom() <= size.y - inset.bottom && l.sheet.x >= 0.0 && l.sheet.right() <= size.x, "{at}: {:?}", l.sheet);
+            let one_column = l.sheet.h - 86.0 >= 44.0 * RULE_ROWS as f32;
             for r in card_ui::option_rects(l.sheet, RULE_ROWS) {
-                assert!(r.h + 4.0 >= 44.0 && r.w >= 199.9 && r.y >= l.sheet.y && r.bottom() <= l.sheet.bottom() - 30.0 && r.right() <= l.sheet.right(), "{at}: row {r:?} in {:?}", l.sheet);
+                assert!(r.h + 4.0 >= 44.0 && r.w >= if one_column { 199.9 } else { 120.0 } && r.y >= l.sheet.y && r.bottom() <= l.sheet.bottom() - 30.0 && r.right() <= l.sheet.right(), "{at}: row {r:?} in {:?}", l.sheet);
             }
             for b in [sheet_close(&l, true), sheet_setup(&l)] {
                 assert!(b.y >= g.lay.app_bar.bottom() && b.bottom() <= size.y && b.right() <= size.x && !b.overlaps(&l.sheet), "{at}: {b:?} by {:?}", l.sheet);
@@ -2768,36 +2805,48 @@ mod tests {
         for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
             crate::i18n::set_lang(lang);
             for portrait in [true, false] {
-                let playing = state(0, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), "");
-                for (phase, msgs) in [
-                    ("waiting", vec![state(0, "waiting", None, "")]),
-                    ("playing", vec![playing.clone()]),
-                    ("results", vec![playing.clone(), state(0, "results", None, &end_of_hand(1, 31, ""))]),
-                ] {
+                let (mut g, conn) = online_game();
+                g.layout(portrait);
+                conn.borrow_mut().inbox.push(state(0, "waiting", None, ""));
+                frames(&mut g, 90);
+                let cx = g.chat_ctx();
+                assert_eq!(cx.seats.iter().map(|s| s.plate.is_some()).collect::<Vec<_>>(), [true; 4]);
+                assert!(cx.seats[1..].iter().zip(1..).all(|(s, local)| s.at == waiting_seat(portrait, local)), "every seat's effects point at its face's centre");
+                assert!(cx.seats[1..].iter().all(|s| s.plate.is_some_and(|p| s.area.contains(p.center()))), "a tap on a name plate opens the seat's sheet");
+                assert!(cx.busy.contains(&lay(portrait).panel), "the waiting room's panel is kept clear");
+                let cramped = if portrait && !cx.keep.is_empty() { vec![cx.seats[2].seat] } else { Vec::new() };
+                crate::chat::assert_effects_keep_clear(&cx, Some(cx.seats[0].seat), &cramped, &format!("{lang:?} waiting, portrait {portrait}"));
+                let sheet = crate::chat::sheet_lay(&cx).panel;
+                assert!(!sheet.overlaps(&cx.button) && !sheet.overlaps(&cx.fun_button), "waiting, portrait {portrait}: the sticker sheet keeps clear of the star and chat buttons");
+            }
+            let [deal, end] = ended_with_cards(&[0, 1, 2, 3], 1, 3);
+            let playing = state(0, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), &deal);
+            let old_fields = [(vec2(420.0, 860.0), crate::ui::Insets::default()), (vec2(1000.0, 520.0), crate::ui::Insets::default())];
+            for (size, inset) in old_fields.into_iter().chain(crate::table::tests::windows()) {
+                for (phase, msgs) in [("playing", vec![playing.clone()]), ("results", vec![playing.clone(), state(0, "results", None, &end)])] {
                     let (mut g, conn) = online_game();
-                    g.layout(portrait);
                     for m in msgs {
                         conn.borrow_mut().inbox.push(m);
                         frames(&mut g, 90);
                     }
+                    assert!(g.layout_fluid(size, inset));
+                    let at = format!("{lang:?} {phase} {size} {inset:?}");
                     let cx = g.chat_ctx();
-                    assert_eq!(cx.seats.iter().map(|s| s.plate.is_some()).collect::<Vec<_>>(), [phase == "waiting", true, true, true]);
-                    let face = |local: u8| if phase == "waiting" { waiting_seat(portrait, local) } else { g.geo().avatar[local as usize] };
-                    assert!(cx.seats[1..].iter().zip(1..).all(|(s, local)| s.at == face(local)), "every seat's effects point at its face's centre");
-                    assert!(cx.seats[1..].iter().all(|s| s.plate.is_some_and(|p| s.area.contains(p.center()))), "a tap on a name plate opens the seat's sheet");
-                    let l = lay(portrait);
+                    assert_eq!(cx.seats.iter().map(|s| s.plate.is_some()).collect::<Vec<_>>(), [false, true, true, true], "{at}");
+                    assert!(cx.seats[1..].iter().zip(1..).all(|(s, local)| s.at == g.geo().avatar[local as usize]), "{at}: every seat's effects point at its face's centre");
+                    assert!(cx.seats[1..].iter().all(|s| s.plate.is_some_and(|p| s.area.contains(p.center()))), "{at}: a tap on a name plate opens the seat's sheet");
                     let busy = |r: Rect| cx.busy.iter().any(|b| b.x <= r.x && b.y <= r.y && b.right() >= r.right() && b.bottom() >= r.bottom());
-                    let g2 = g.geo();
-                    assert_eq!(busy(l.panel), phase == "waiting", "the waiting room's panel is kept clear");
-                    let play = if phase == "results" { g.again_rect() } else { g2.play };
-                    assert_eq!([play, g2.pass, g2.hint].iter().all(|r| busy(*r)), phase != "waiting", "the table's buttons are kept clear");
-                    assert_eq!(busy(g.sheet_rect()), phase == "results", "the results sheet is kept clear");
-                    let top = cx.seats[2].seat;
-                    let cramped = if portrait && !cx.keep.is_empty() { vec![top] } else { Vec::new() };
-                    crate::chat::assert_effects_keep_clear(&cx, Some(cx.seats[0].seat), &cramped, &format!("{lang:?} {phase}, portrait {portrait}"));
-                    let sheet = crate::chat::sheet_lay(&cx).panel;
-                    let above = sheet.h <= cx.fun_button.y - 8.0 - cx.top;
-                    assert!(!above || !sheet.overlaps(&cx.button) && !sheet.overlaps(&cx.fun_button), "{phase}, portrait {portrait}: the sticker sheet keeps clear of the star and chat buttons where it fits");
+                    let geo = g.geo();
+                    let play = if phase == "results" { g.again_rect() } else { geo.play };
+                    assert!([play, geo.pass, geo.hint].iter().all(|r| busy(*r)), "{at}: the table's buttons are kept clear");
+                    assert_eq!(busy(g.sheet_rect()), phase == "results", "{at}: the results sheet is kept clear");
+                    if old_fields.iter().any(|f| f.0 == size) {
+                        crate::chat::assert_effects_keep_clear(&cx, Some(cx.seats[0].seat), &[], &at);
+                    }
+                    let s = crate::chat::sheet_lay(&cx);
+                    assert!(s.panel.y >= cx.top && s.panel.bottom() <= size.y && s.close.y >= cx.top && s.close.right() <= size.x, "{at}: the sticker sheet and its X under the app bar, in the window: {:?}", s.panel);
+                    let above = s.panel.h <= cx.fun_button.y - 8.0 - cx.top;
+                    assert!(!above || !s.panel.overlaps(&cx.button) && !s.panel.overlaps(&cx.fun_button), "{at}: the sticker sheet keeps clear of the star and chat buttons where it fits above them");
                 }
             }
         }
@@ -2833,19 +2882,102 @@ mod tests {
 
     #[test]
     fn at_the_results_the_chat_buttons_keep_off_the_sheet_and_the_buttons_at_every_size_but_a_notched_320() {
-        for (size, inset) in crate::table::tests::windows().into_iter().filter(|(s, i)| s.x >= 375.0 || i.top == 0.0) {
+        let short = [(375.0, 548.0), (360.0, 560.0), (320.0, 460.0), (1366.0, 657.0)].map(|(w, h)| (vec2(w, h), crate::ui::Insets::default()));
+        for (size, inset) in crate::table::tests::windows().into_iter().filter(|(s, i)| s.x > 320.0 || i.top == 0.0).chain(short) {
             let (mut g, conn) = online_game();
-            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), ""));
+            let [deal, end] = ended_with_cards(&[0, 1, 2, 3], 1, 3);
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), &deal));
             frames(&mut g, 90);
-            conn.borrow_mut().inbox.push(state(0, "results", None, &end_of_hand(1, 31, "")));
+            conn.borrow_mut().inbox.push(state(0, "results", None, &end));
             frames(&mut g, 90);
             assert!(g.layout_fluid(size, inset));
             let (cx, geo) = (g.chat_ctx(), g.geo());
+            let mut out = Vec::new();
+            g.targets(&mut out);
+            assert_eq!(out.iter().find(|t| t.0 == "tools").map(|t| t.1), Some(cx.fun_button.combine_with(cx.button)), "{size} {inset:?}: the browser check sees the buttons where they are");
+            let spot = g.next_hand_spot(g.sheet_rect());
+            let n = kit::pick(&format!("{} 60s\n60s", tr(S::TlNextHand)), spot.w, 12.0, crate::common::tests::font_width).to_string();
+            assert!(!spot.overlaps(&g.sheet_rect()) && crate::common::tests::font_width(&n, 12.0) <= spot.w && n.ends_with("60s"), "{size} {inset:?}: next hand {n:?} in {spot:?}");
+            assert!(g.lay.prompt.overlaps(&g.sheet_rect()) || spot == g.lay.prompt, "{size} {inset:?}: next hand in the free prompt row, off the felt's rim: {spot:?}");
             for b in [cx.fun_button, cx.button] {
                 assert!(b.w >= 44.0 && b.h >= 44.0 && b.y >= g.lay.app_bar.bottom() && b.right() <= size.x && b.bottom() <= size.y, "{size} {inset:?}: {b:?}");
                 for r in [g.sheet_rect(), g.again_rect(), geo.pass, geo.hint].into_iter().chain(g.end_rects().into_iter().map(|e| e.1)) {
                     assert!(!b.overlaps(&r), "{size} {inset:?}: chat button {b:?} over {r:?}");
                 }
+            }
+        }
+    }
+
+    pub(super) fn ended_with_cards(seated: &[u8], first: u8, others: usize) -> [String; 2] {
+        let mask: u32 = seated.iter().map(|&s| 1 << s).sum();
+        let left = ["3s 4s 5s 6s 7s 8s 9s Ts Js Qs Ks As 2s", "3h 4h 5h 6h 7h 8h 9h Th", "3d 4d 5d 6d 7d 8d 9d Td", "3c 4c 5c 6c 7c 8c 9c Tc"];
+        let order: Vec<u8> = std::iter::once(first).chain(seated.iter().copied().filter(|&s| s != first && s != 0)).chain([0]).collect();
+        let mut r = format!("result.n=1\nresult.plies=20\nresult.outWith.{first}={}\n", set("Jh Qh").0);
+        for (i, &s) in order.iter().enumerate() {
+            r += &format!("result.finish.{i}={s}\nresult.units.{s}={}\n", if i == 0 { 2 } else { -1 });
+            if s != first {
+                let n = if s == 0 { 13 } else { others };
+                r += &format!("result.hands.{s}={}\n", set(&left[s as usize].split(' ').take(n).collect::<Vec<_>>().join(" ")).0);
+            }
+        }
+        let empty: String = (0..4u8).filter(|s| !seated.contains(s)).map(|s| format!("seats.{s}.kind=empty\n")).collect();
+        [format!("hand.seated={mask}\n{empty}"), format!("{empty}{r}")]
+    }
+
+    #[test]
+    fn at_the_results_no_seat_s_cards_or_medal_meet_another_s_but_four_on_a_notched_320() {
+        for seated in [&[0u8, 2][..], &[0, 1, 2], &[0, 1, 2, 3]] {
+            for (size, inset) in crate::table::tests::windows().into_iter().filter(|(s, i)| seated.len() < 4 || s.x > 320.0 || i.top == 0.0) {
+                let (mut g, conn) = online_game();
+                let [deal, end] = ended_with_cards(seated, seated[1], 8);
+                conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), &deal));
+                frames(&mut g, 1);
+                conn.borrow_mut().inbox.push(state(0, "results", None, &end));
+                frames(&mut g, 60);
+                assert!(g.layout_fluid(size, inset));
+                let rects = g.end_rects();
+                assert_eq!(rects.len(), seated.len(), "{size}: every dealt seat shows its cards");
+                for (i, &(a, ra)) in rects.iter().enumerate() {
+                    for &(b, rb) in &rects[i + 1..] {
+                        assert!(!ra.overlaps(&rb), "{} players at {size} {inset:?}: seat {a} {ra:?} meets seat {b} {rb:?}", seated.len());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_reconnecting_line_fits_its_pill_on_narrow_phones_in_both_languages() {
+        use crate::common::tests::font_width;
+        for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+            crate::i18n::set_lang(lang);
+            for w in [320.0, 360.0, 390.0] {
+                let (r, s, size) = reconnect_pill(tr(S::TlReconnecting), w, 52.0, font_width);
+                assert!(size >= 12.0 && r.x >= 16.0 && r.right() <= w - 16.0 && font_width(s, size) <= r.w - 24.0 + 0.5, "{lang:?} {w}: {s:?} at {size} in {r:?}");
+            }
+        }
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+    }
+
+    #[test]
+    fn waiting_room_seats_stay_at_their_fixed_spots() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, ""));
+        frames(&mut g, 1);
+        assert!((1..SEATS as u8).all(|l| g.online_pod(l).is_none()), "the waiting room draws its seats where their controls are");
+    }
+
+    #[test]
+    fn a_friend_s_eleven_letter_name_keeps_eight_letters_on_a_phone_on_its_side() {
+        let shown = |room: f32| ((room - 0.6 * 13.0) / (0.6 * 13.0)).floor().min(11.0);
+        for (players, extra) in [(2, "hand.seated=5\nseats.1.kind=empty\nseats.3.kind=empty\n"), (3, "hand.seated=7\nseats.3.kind=empty\n")] {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), &format!("{extra}seats.2.name=Minh Chau 11\n")));
+            frames(&mut g, 1);
+            assert!(g.layout_fluid(vec2(844.0, 390.0), crate::ui::Insets::default()));
+            for local in (1..SEATS as u8).filter(|&l| g.table.seated[l as usize]) {
+                let pod = g.online_pod(local).expect("a dealt seat has a pod");
+                assert!(shown(pod.plate.w - 12.0) >= 8.0, "{players} players, seat {local}: a {} wide plate shows {} letters", pod.plate.w, shown(pod.plate.w - 12.0));
             }
         }
     }
