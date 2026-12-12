@@ -100,8 +100,6 @@ const HARD_STEP: usize = 2;
 
 const LAND: Vec2 = Vec2::new(1000.0, 520.0);
 const PORT: Vec2 = Vec2::new(420.0, 860.0);
-/// How far a picked card rises, as a share of its width.
-const LIFT: f32 = 0.26;
 const OWN_MEDAL: f32 = 26.0;
 const SHEET_LEAST: Vec2 = Vec2::new(280.0, 164.0);
 
@@ -193,7 +191,7 @@ struct Played {
     age: f32,
 }
 
-/// Where everything sits, for one orientation.
+/// Where everything sits.
 struct Geo {
     size: Vec2,
     /// Width of a card in the player's hand.
@@ -210,73 +208,6 @@ struct Geo {
     pass: Rect,
     hint: Rect,
     sort: Rect,
-}
-
-fn geo(portrait: bool) -> Geo {
-    if portrait {
-        Geo {
-            size: PORT,
-            card_w: 64.0,
-            pile_w: 58.0,
-            back_w: 26.0,
-            pile: vec2(210.0, 392.0),
-            avatar: [vec2(210.0, 744.0), vec2(368.0, 210.0), vec2(150.0, 62.0), vec2(52.0, 210.0)],
-            fan: [vec2(210.0, 744.0), vec2(368.0, 312.0), vec2(266.0, 60.0), vec2(52.0, 312.0)],
-            note_y: 540.0,
-            pass: Rect::new(14.0, 560.0, 94.0, 58.0),
-            hint: Rect::new(111.0, 560.0, 94.0, 58.0),
-            sort: Rect::new(208.0, 560.0, 94.0, 58.0),
-            play: Rect::new(305.0, 560.0, 101.0, 58.0),
-        }
-    } else {
-        Geo {
-            size: LAND,
-            card_w: 78.0,
-            pile_w: 68.0,
-            back_w: 30.0,
-            pile: vec2(500.0, 222.0),
-            avatar: [vec2(390.0, 450.0), vec2(920.0, 166.0), vec2(436.0, 52.0), vec2(80.0, 166.0)],
-            fan: [vec2(390.0, 450.0), vec2(920.0, 268.0), vec2(552.0, 50.0), vec2(80.0, 268.0)],
-            note_y: 352.0,
-            play: Rect::new(780.0, 364.0, 200.0, 70.0),
-            pass: Rect::new(780.0, 442.0, 96.0, 70.0),
-            hint: Rect::new(884.0, 442.0, 96.0, 70.0),
-            // Left half only: online, the reaction button takes the right.
-            sort: Rect::new(780.0, 296.0, 96.0, 60.0),
-        }
-    }
-}
-
-fn fluid_geo(l: &table::TableLayout) -> Geo {
-    let a = l.actions;
-    let [pass, hint, sort, play] = if l.mode.upright() {
-        let u = (a.w - 24.0) / 4.3;
-        let at = |i: f32| Rect::new(a.x + i * (u + 8.0), a.y, if i < 3.0 { u } else { a.w - 3.0 * (u + 8.0) }, a.h);
-        [at(0.0), at(1.0), at(2.0), at(3.0)]
-    } else {
-        let half = (a.w - 8.0) / 2.0;
-        [Rect::new(a.x, a.y, a.w, 44.0), Rect::new(a.x, a.y + 52.0, half, 44.0), Rect::new(a.x + half + 8.0, a.y + 52.0, half, 44.0), Rect::new(a.x, a.y + 104.0, a.w, a.h - 104.0)]
-    };
-    let mut avatar = [l.hand.center(); SEATS];
-    let mut fan = avatar;
-    for (i, pod) in l.seats.iter().enumerate().take(SEATS - 1) {
-        avatar[i + 1] = pod.at;
-        fan[i + 1] = pod.badge;
-    }
-    Geo {
-        size: l.size,
-        card_w: l.cw,
-        pile_w: l.pile_cw,
-        back_w: l.seats.first().map_or(24.0, |p| p.r),
-        pile: l.pile_at,
-        avatar,
-        fan,
-        note_y: l.prompt.center().y + 5.0,
-        play,
-        pass,
-        hint,
-        sort,
-    }
 }
 
 pub struct TienLen {
@@ -357,7 +288,7 @@ pub struct TienLen {
     /// hand ends (offline in `check_end`, online when the results come).
     reveal: Option<(Vec<SheetRow>, Option<String>)>,
     out_with: [CardSet; SEATS],
-    lay: Option<table::TableLayout>,
+    lay: table::TableLayout,
 }
 
 impl Default for TienLen {
@@ -418,7 +349,7 @@ impl TienLen {
             tally_room: 0,
             reveal: None,
             out_with: [CardSet::EMPTY; SEATS],
-            lay: None,
+            lay: table::layout(table::Kind::TienLen { players: SEATS, online: false }, PORT, Default::default()),
         };
         g.start(0);
         g
@@ -473,15 +404,62 @@ impl TienLen {
     }
 
     fn geo(&self) -> Geo {
-        self.fluid().map_or_else(|| geo(self.portrait), fluid_geo)
+        let l = &self.lay;
+        let a = l.actions;
+        let [pass, hint, sort, play] = if l.mode.upright() {
+            let u = (a.w - 24.0) / 4.3;
+            let at = |i: f32| Rect::new(a.x + i * (u + 8.0), a.y, if i < 3.0 { u } else { a.w - 3.0 * (u + 8.0) }, a.h);
+            [at(0.0), at(1.0), at(2.0), at(3.0)]
+        } else {
+            let half = (a.w - 8.0) / 2.0;
+            [Rect::new(a.x, a.y, a.w, 44.0), Rect::new(a.x, a.y + 52.0, half, 44.0), Rect::new(a.x + half + 8.0, a.y + 52.0, half, 44.0), Rect::new(a.x, a.y + 104.0, a.w, a.h - 104.0)]
+        };
+        let mut avatar = [l.hand.center(); SEATS];
+        let mut fan = avatar;
+        for s in 1..SEATS {
+            if let Some(pod) = self.pod(s as u8) {
+                avatar[s] = pod.at;
+                fan[s] = pod.badge;
+            }
+        }
+        Geo {
+            size: l.size,
+            card_w: l.cw,
+            pile_w: l.pile_cw,
+            back_w: l.seats.first().map_or(24.0, |p| p.r),
+            pile: l.pile_at,
+            avatar,
+            fan,
+            note_y: l.prompt.center().y + 5.0,
+            play,
+            pass,
+            hint,
+            sort,
+        }
     }
 
-    fn fluid(&self) -> Option<&table::TableLayout> {
-        self.lay.as_ref().filter(|_| self.online.is_none() && self.phase != Phase::Rooms)
+    fn pod(&self, local: u8) -> Option<table::Pod> {
+        let s = local as usize;
+        let seated = &self.table.seated;
+        if s == 0 || !seated[s] {
+            return None;
+        }
+        self.lay.seats.get(seated[1..s].iter().filter(|&&x| x).count()).copied()
     }
 
-    fn lift_px(&self) -> f32 {
-        self.fluid().map_or(self.geo().card_w * LIFT, |l| l.lift())
+    fn fluid(&self) -> bool {
+        self.online.as_ref().map_or(self.phase != Phase::Rooms, |o| o.on_table())
+    }
+
+    fn field_rect(&self) -> Rect {
+        let l = &self.lay;
+        if self.fluid() { l.field() } else { Rect::new(0.0, 0.0, l.size.x, l.size.y) }
+    }
+
+    fn lay_out(&mut self, size: Vec2, insets: crate::ui::Insets) {
+        let players = self.table.seated.iter().filter(|&&x| x).count();
+        self.lay = table::layout(table::Kind::TienLen { players, online: self.online.is_some() }, size, insets);
+        self.portrait = size.y > size.x;
     }
 
     fn level(&self, seat: u8) -> Level {
@@ -633,46 +611,16 @@ impl TienLen {
         self.drag = Some((card, start, held, moving));
     }
 
-    /// Centres of the player's cards, lowest first: one row, or two rows in
-    /// portrait when there are more than seven.
+    /// Centres of the player's cards, lowest first.
     fn slots(&self, n: usize) -> Vec<Vec2> {
-        if let Some(l) = self.fluid() {
-            return l.cards(n).into_iter().map(|c| c.0).collect();
-        }
-        let g = self.geo();
-        let w = g.card_w;
-        let h = w * CARD_RATIO;
-        let mut out = Vec::with_capacity(n);
-        if self.portrait {
-            let rows = if n > 7 { 2 } else { 1 };
-            let per = n.div_ceil(rows).max(1);
-            for i in 0..n {
-                let (row, col) = (i / per, i % per);
-                let in_row = if row + 1 == rows { n - per * row } else { per };
-                let step = if in_row > 1 { ((g.size.x - 28.0 - w) / (in_row - 1) as f32).min(w * 1.08) } else { 0.0 };
-                let span = step * (in_row.max(1) - 1) as f32;
-                let y = if rows == 2 { 700.0 + row as f32 * (h + 2.0) } else { 744.0 };
-                out.push(vec2(g.size.x / 2.0 - span / 2.0 + col as f32 * step, y));
-            }
-        } else {
-            let room = 720.0 - w;
-            let step = if n > 1 { (room / (n - 1) as f32).min(w * 0.82) } else { 0.0 };
-            let span = step * n.saturating_sub(1) as f32;
-            for i in 0..n {
-                out.push(vec2(390.0 - span / 2.0 + i as f32 * step, g.size.y - h / 2.0 - 14.0));
-            }
-        }
-        out
+        self.lay.cards(n).into_iter().map(|c| c.0).collect()
     }
 
     /// Centres of `n` cards on the pile.
     fn pile_slots(&self, n: usize) -> Vec<Vec2> {
-        let g = self.geo();
-        let (room, most) = match self.fluid() {
-            Some(l) => (l.pile.w - g.pile_w - 12.0 - if l.tag_beside { table::SIDE_TAG } else { 0.0 }, 0.55),
-            None => (if self.portrait { g.size.x - 150.0 } else { 640.0 }, 0.62),
-        };
-        let step = if n > 1 { (room / (n - 1) as f32).min(g.pile_w * most) } else { 0.0 };
+        let (g, l) = (self.geo(), &self.lay);
+        let room = l.pile.w - g.pile_w - 12.0 - if l.tag_beside { table::SIDE_TAG } else { 0.0 };
+        let step = if n > 1 { (room / (n - 1) as f32).min(g.pile_w * 0.55) } else { 0.0 };
         let span = step * n.saturating_sub(1) as f32;
         (0..n).map(|i| g.pile + vec2(-span / 2.0 + i as f32 * step, 0.0)).collect()
     }
@@ -680,22 +628,12 @@ impl TienLen {
     /// The card under a point in the field, by index into the hand.
     fn card_at(&self, p: Vec2) -> Option<usize> {
         let hand = self.hand_cards();
-        if let Some(l) = self.fluid() {
-            return l.card_at(hand.len(), |i| self.lift(hand[i]), p);
-        }
-        let slots = self.slots(hand.len());
-        let w = self.geo().card_w;
-        let h = w * CARD_RATIO;
-        // The last drawn is on top.
-        (0..hand.len()).rev().find(|&i| {
-            let c = slots[i] - vec2(0.0, self.lift(hand[i]));
-            Rect::new(c.x - w / 2.0, c.y - h / 2.0, w, h).contains(p)
-        })
+        self.lay.card_at(hand.len(), |i| self.lift(hand[i]), p)
     }
 
     fn lift(&self, c: Card) -> f32 {
         if self.selected.contains(c) {
-            self.lift_px()
+            self.lay.lift()
         } else {
             0.0
         }
@@ -842,8 +780,7 @@ impl TienLen {
         if place == 1 {
             self.fx.flash(GOLD, 0.5);
             if !calm() {
-                let p = self.fluid().map_or(if self.portrait { vec2(PORT.x / 2.0, 700.0) } else { vec2(390.0, 420.0) }, |l| l.hand.center());
-                self.fx.stars(p, GOLD, 26, 220.0);
+                self.fx.stars(self.lay.hand.center(), GOLD, 26, 220.0);
             }
         }
         if self.table.spade_out && self.table.rules.spade_three && self.table.instant.is_none() {
@@ -992,7 +929,7 @@ impl TienLen {
             return;
         }
         let Some((i, start, age, fired)) = self.press else { return };
-        let moved = input.pointer.distance(start).min(input.pointer.distance(start - vec2(0.0, self.lift_px())));
+        let moved = input.pointer.distance(start).min(input.pointer.distance(start - vec2(0.0, self.lay.lift())));
         if !input.pointer_down || moved > DRAG_SLOP / self.unit_px.get().max(0.1) {
             self.press = None;
             return;
@@ -1214,42 +1151,32 @@ fn deal_order(c: Card, run: u64) -> usize {
 
 impl TienLen {
     fn draw_seat(&self, seat: u8, t: f32) {
-        let g = self.geo();
+        let Some(pod) = self.pod(seat) else { return };
         let s = seat as usize;
-        let (name, level) = (NAMES[s], self.level(seat));
-        let col = BOT_COLORS[s];
         let turn = self.phase == Phase::Play && self.table.turn == seat && !self.table.is_over();
-        let av = g.avatar[s];
-        let lv = level_name(level);
-        let pod = self.fluid().map(|l| l.seats[s - 1]);
-        let tag = pod.is_none_or(|p| p.tag).then_some((lv, deck::pal().text_mid));
-        let r = pod.map_or(26.0, |p| p.r / 1.15);
-        table_ui::seat(&table_ui::Seat { pos: av, r, accent: col, face: table_ui::Face::Bot(seat), name, tag, turn, field_w: g.size.x, plate: pod.map(|p| p.plate), ..Default::default() }, t);
+        let tag = pod.tag.then_some((level_name(self.level(seat)), deck::pal().text_mid));
+        table_ui::seat(&table_ui::Seat { pos: pod.at, r: pod.r / 1.15, accent: BOT_COLORS[s], face: table_ui::Face::Bot(seat), name: NAMES[s], tag, turn, field_w: self.lay.size.x, plate: Some(pod.plate), ..Default::default() }, t);
+        self.draw_seat_cards(seat, pod, t);
+    }
 
-        // Cards left: a small fan of backs and the count; or the medal; at
-        // the reveal, the cards themselves.
-        let fan = g.fan[s];
-        let n = self.visible_count(seat);
-        let marker = pod.map_or(av - vec2(0.0, 42.0), |p| p.chip);
+    fn draw_seat_cards(&self, seat: u8, pod: table::Pod, t: f32) {
         let ended = self.draw_seat_end(seat, t);
-        if ended {
-            self.draw_markers(seat, marker);
-            return;
-        }
-        if let Some(place) = self.table.place(seat).filter(|_| self.phase != Phase::Deal) {
-            let age = self.clock - self.out_at[s];
-            draw_medal(pod.map_or(fan, |p| p.chip), pod.map_or(22.0, |p| 0.6 * p.r) * drop_in((age / 0.4).min(1.0)), place, t);
-        } else if n > 0 {
-            let shown = if pod.is_some() { n.min(2) } else { n.min(7) };
+        if let Some(place) = self.table.place(seat).filter(|_| !ended && self.phase != Phase::Deal) {
+            let age = self.clock - self.out_at[seat as usize];
+            draw_medal(pod.chip, 0.6 * pod.r * drop_in((age / 0.4).min(1.0)), place, t);
+        } else if !ended {
+            let n = self.visible_count(seat);
+            let shown = n.min(2);
             for i in 0..shown {
-                let k = i as f32 - (shown - 1) as f32 / 2.0;
-                deck::back(fan + vec2(k * 6.0, k.abs() * 0.8), g.back_w, k * 0.09);
+                let k = i as f32 - (shown as f32 - 1.0) / 2.0;
+                deck::back(pod.badge + vec2(k * 6.0, k.abs() * 0.8), pod.r, k * 0.09);
             }
-            let badge = if pod.is_some() { fan } else { fan + vec2(g.back_w * 0.5 + 14.0, g.back_w * 0.55) };
-            let ink = deck::count_badge(badge);
-            label(format_args!("{n}"), |s| put_center(s, badge.x, badge.y + 5.5, 15.0, ink));
+            if n > 0 {
+                let (b, ink) = (pod.badge, deck::count_badge(pod.badge));
+                label(format_args!("{n}"), |s| put_center(s, b.x, b.y + 5.5, 15.0, ink));
+            }
         }
-        self.draw_markers(seat, marker);
+        self.draw_markers(seat, pod.chip);
     }
 
     /// Over a seat: PASS while it sits out the round; CÓNG or stuck on a 2
@@ -1266,28 +1193,17 @@ impl TienLen {
     }
 
     fn end_spot(&self, seat: u8) -> (f32, f32, Vec2, usize) {
-        if let Some(l) = self.fluid() {
-            let Some(pod) = seat.checked_sub(1).and_then(|i| l.seats.get(i as usize)) else {
-                let (w, all, medal) = (0.5 * l.cw, cards::tien_len::HAND, 2.0 * OWN_MEDAL + 6.0);
-                let step = (0.42 * l.cw).min((l.hand.w - w - medal) / (all - 1) as f32);
-                return (w, step, vec2(l.hand.center().x + medal / 2.0, l.hand.bottom() - w * CARD_RATIO / 2.0), all);
-            };
-            let (w, step) = (pod.r * 26.0 / 24.0, pod.r * 10.0 / 24.0);
-            let side = (pod.badge.x - pod.at.x).signum();
-            let x = pod.at.x + side * (pod.r + 6.0 + w / 2.0 + 3.0 * step);
-            let y = (pod.at.y - w * CARD_RATIO * 0.4).min(pod.plate.y - 2.0 - w * (1.15 + CARD_RATIO / 2.0));
-            return (w, step, vec2(x, y), 7);
-        }
-        match (self.portrait, seat) {
-            (true, 0) => (40.0, 30.0, vec2(210.0, 744.0), 7),
-            (true, 2) => (26.0, 11.0, vec2(272.0, 60.0), 13),
-            (true, 1) => (26.0, 10.0, vec2(366.0, 296.0), 7),
-            (true, _) => (26.0, 10.0, vec2(54.0, 296.0), 7),
-            (false, 0) => (48.0, 34.0, vec2(390.0, 452.0), 13),
-            (false, 2) => (34.0, 15.0, vec2(640.0, 48.0), 13),
-            (false, 1) => (34.0, 14.0, vec2(905.0, 262.0), 7),
-            (false, _) => (34.0, 14.0, vec2(95.0, 262.0), 7),
-        }
+        let l = &self.lay;
+        let Some(pod) = self.pod(seat) else {
+            let (w, all, medal) = (0.5 * l.cw, cards::tien_len::HAND, 2.0 * OWN_MEDAL + 6.0);
+            let step = (0.42 * l.cw).min((l.hand.w - w - medal) / (all - 1) as f32);
+            return (w, step, vec2(l.hand.center().x + medal / 2.0, l.hand.bottom() - w * CARD_RATIO / 2.0), all);
+        };
+        let (w, step) = (pod.r * 26.0 / 24.0, pod.r * 10.0 / 24.0);
+        let side = (pod.badge.x - pod.at.x).signum();
+        let x = pod.at.x + side * (pod.r + 6.0 + w / 2.0 + 3.0 * step);
+        let y = (pod.at.y - w * CARD_RATIO * 0.4).min(pod.plate.y - 2.0 - w * (1.15 + CARD_RATIO / 2.0));
+        (w, step, vec2(x, y), 7)
     }
 
     fn end_card_at(&self, seat: u8, i: usize, n: usize) -> Vec2 {
@@ -1298,14 +1214,12 @@ impl TienLen {
     }
 
     fn end_medal(&self, seat: u8, n: usize) -> (Vec2, f32) {
-        if let Some(pod) = self.fluid().and_then(|l| l.seats.get((seat as usize).wrapping_sub(1))) {
+        if let Some(pod) = self.pod(seat) {
             return (pod.chip, 0.6 * pod.r);
         }
         let (w, step, center, per) = self.end_spot(seat);
-        let side = if seat == 2 || seat == 3 { 1.0 } else { -1.0 };
-        let r = if seat == 0 { OWN_MEDAL } else { 18.0 };
-        let dx = (n.min(per) as f32 - 1.0) * step / 2.0 + w / 2.0 + r + 6.0;
-        (center + vec2(side * dx, 0.0), r)
+        let dx = (n.min(per) as f32 - 1.0) * step / 2.0 + w / 2.0 + OWN_MEDAL + 6.0;
+        (center - vec2(dx, 0.0), OWN_MEDAL)
     }
 
     fn end_cards(&self, seat: u8) -> Option<(CardSet, bool)> {
@@ -1314,7 +1228,7 @@ impl TienLen {
         }
         let left = self.table.hands[seat as usize];
         if !left.is_empty() {
-            return (seat != 0 || self.fluid().is_some()).then_some((left, self.table.place(seat) == Some(1)));
+            return Some((left, self.table.place(seat) == Some(1)));
         }
         let out = self.out_with[seat as usize];
         (!out.is_empty() && self.table.place(seat).is_some()).then_some((out, true))
@@ -1376,7 +1290,7 @@ impl TienLen {
 
     fn pile_tag_at(&self) -> Vec2 {
         let g = self.geo();
-        if self.fluid().is_some_and(|l| l.tag_beside) {
+        if self.lay.tag_beside {
             let n = self.pile.last().map_or(1, |p| p.cards.len());
             let ends = self.pile_slots(n);
             return vec2(ends[n - 1].x + g.pile_w / 2.0 + table::SIDE_TAG / 2.0, g.pile.y);
@@ -1417,7 +1331,7 @@ impl TienLen {
             let w = g.pile_w * (1.0 - depth * 0.1);
             let from_w = if played.seat == 0 { g.card_w } else { g.back_w };
             for (i, &(card, from)) in played.cards.iter().enumerate() {
-                let rest = slots[i] + vec2(depth * 10.0 - 4.0 * depth * depth, -depth * self.fluid().map_or(16.0, |l| l.pile_up));
+                let rest = slots[i] + vec2(depth * 10.0 - 4.0 * depth * depth, -depth * self.lay.pile_up);
                 let p = from.lerp(rest, k).lerp(to, sweep_k);
                 let look = Look {
                     dim: depth * 0.45,
@@ -1432,15 +1346,14 @@ impl TienLen {
     fn draw_hand(&self, t: f32) {
         let g = self.geo();
         let hand = self.hand_cards();
-        let slots = self.slots(hand.len());
+        let turns = self.lay.cards(hand.len());
         let deal = self.phase == Phase::Deal && !calm();
         let required = self.table.must_include.filter(|_| self.table.turn == 0 && self.phase == Phase::Play);
         let mine = self.phase == Phase::Play && self.table.turn == 0 && !self.table.is_over();
-        let turns = self.fluid().map(|l| l.cards(hand.len()));
-        let lift = self.lift_px();
+        let lift = self.lay.lift();
         for (i, &card) in hand.iter().enumerate() {
             let up = self.lifted[card.0 as usize];
-            let mut p = slots[i] - vec2(0.0, lift * up);
+            let mut p = turns[i].0 - vec2(0.0, lift * up);
             let mut turned = 1.0;
             if deal {
                 // The player gets every fourth card of the deal: it flies
@@ -1467,7 +1380,7 @@ impl TienLen {
                 dim: if mine && !self.playable.contains(card) && !self.selected.contains(card) { 0.6 } else { 0.0 },
                 mark: required == Some(card),
                 cursor: self.keyboard && self.cursor == i && self.phase == Phase::Play,
-                turn: turns.as_ref().map_or(0.0, |c| c[i].1 * (1.0 - up)),
+                turn: turns[i].1 * (1.0 - up),
                 ..PLAIN
             };
             deck::flip(p, g.card_w, card, turned, look, t);
@@ -1498,7 +1411,7 @@ impl TienLen {
         for k in 0..52usize {
             let seat = k % 4;
             let u = (self.phase_age - k as f32 * DEAL_STEP) / FLY;
-            if seat == 0 || u <= 0.0 || u >= 1.0 {
+            if seat == 0 || !self.table.seated[seat] || u <= 0.0 || u >= 1.0 {
                 continue;
             }
             let p = deck::flight(g.pile, g.fan[seat], u, 30.0);
@@ -1651,19 +1564,26 @@ impl TienLen {
     }
 
     fn draw_controls(&self, t: f32) {
-        let g = self.geo();
-        let leading = self.table.trick.is_none();
         for (r, label, kind, on) in self.controls() {
             self.button(r, label, kind, on);
         }
-        if self.phase == Phase::Over {
-            return;
+        if self.phase != Phase::Over {
+            self.draw_turn_line(t);
         }
+    }
 
-        // The line under the pile: a refusal, or whose turn it is.
-        let fluid = self.fluid().map(|l| l.prompt);
-        let cx = fluid.map_or(if self.portrait { g.size.x / 2.0 } else { 390.0 }, |r| r.center().x);
-        let room = fluid.map_or(if self.portrait { g.size.x - 24.0 } else { 700.0 }, |r| r.w - 16.0);
+    fn prompt_line(&self, s: &str, size: f32, color: Color) {
+        let r = self.lay.prompt;
+        let (size, lines) = prompt_lines(r, s, size, width).unwrap_or((size, vec![s]));
+        let h = size * 1.3;
+        for (k, t) in lines.iter().enumerate() {
+            let y = if lines.len() == 1 { r.center().y + 5.0 } else { r.center().y + (k as f32 + 0.75 - lines.len() as f32 / 2.0) * h };
+            kit::label(t, r.center().x, y, size, r.w - 16.0, crate::ui::size::LABEL, color, 0.5);
+        }
+    }
+
+    fn draw_turn_line(&self, t: f32) {
+        let leading = self.table.trick.is_none();
         let note = self.note.filter(|&(_, age)| age < 2.6).map(|(n, _)| {
             tr(match n {
                 Note::PickFirst => S::TlPickFirst,
@@ -1678,25 +1598,10 @@ impl TienLen {
                 Note::Refused(_) => S::TlWait,
             })
         });
-        let line = |s: &str, size: f32, color: Color| {
-            if let Some(r) = fluid {
-                let least = crate::ui::size::LABEL;
-                let (size, lines) = prompt_lines(r, s, size, width).unwrap_or((size, vec![s]));
-                let h = size * 1.3;
-                for (k, t) in lines.iter().enumerate() {
-                    let y = if lines.len() == 1 { g.note_y } else { r.center().y + (k as f32 + 0.75 - lines.len() as f32 / 2.0) * h };
-                    kit::label(t, cx, y, size, room, least, color, 0.5);
-                }
-                return;
-            }
-            let size = size.min(size * room / width(s, size).max(1.0));
-            put_pop(s, cx, g.note_y, size, color);
-        };
-        let bomb = self.bomb_hinting();
         if let Some(s) = note {
-            line(s, 18.0, pal::RED);
-        } else if bomb && self.table.turn == 0 {
-            line(tr(S::TlBombHint), 18.0, GOLD);
+            self.prompt_line(s, 18.0, pal::RED);
+        } else if self.bomb_hinting() && self.table.turn == 0 {
+            self.prompt_line(tr(S::TlBombHint), 18.0, GOLD);
         } else if self.phase == Phase::Play && !self.table.is_over() {
             if self.table.turn == 0 {
                 let s = tr(if self.table.must_include.is_some() {
@@ -1708,11 +1613,11 @@ impl TienLen {
                 } else {
                     S::TlYourTurn
                 });
-                line(s, 18.0, alpha(RAIL, 0.75 + 0.25 * (t * 4.0).sin()));
+                self.prompt_line(s, 18.0, alpha(RAIL, 0.75 + 0.25 * (t * 4.0).sin()));
             } else {
-                let s = self.table.turn as usize;
+                let s = self.table.turn;
                 let dots = ["   ", ".  ", ".. ", "..."][(t * 3.0) as usize % 4];
-                label(format_args!("{} {}{dots}", NAMES[s], tr(S::TlThinking)), |l| line(l, 16.0, alpha(tint(BOT_COLORS[s], 0.2), 0.85)));
+                label(format_args!("{} {}{dots}", self.seat_label(s), tr(S::TlThinking)), |l| self.prompt_line(l, 16.0, alpha(tint(BOT_COLORS[s as usize], 0.2), 0.85)));
             }
         }
     }
@@ -1731,13 +1636,13 @@ impl TienLen {
             Banner::Home(s) => (tr(S::TlHome), BOT_COLORS[s as usize]),
             Banner::Spade(s) => (tr(S::TlSpadeDouble), BOT_COLORS[s as usize]),
         };
-        let y = (g.pile.y - g.pile_w * 0.95).max(self.fluid().map_or(f32::MIN, |l| l.pile.y + 24.0));
+        let y = (g.pile.y - g.pile_w * 0.95).max(self.lay.pile.y + 24.0);
         put_moving(word, g.pile.x + 3.0, y + 3.0, 46.0 * k, 32.0, alpha(INK, a));
         put_moving(word, g.pile.x, y, 46.0 * k, 32.0, alpha(tint(col, 0.3), a));
     }
 
     fn picker(&self) -> Picker {
-        Picker::new(self.geo().size, self.unit_px.get(), self.portrait, lobby::Kind::Rooms, ROOMS.len())
+        Picker::new(self.lay.size, self.unit_px.get(), self.portrait, lobby::Kind::Rooms, ROOMS.len())
     }
 
     fn draw_rooms(&self) {
@@ -1794,32 +1699,27 @@ impl TienLen {
 
     /// Where the settlement sheet sits.
     fn sheet_rect(&self) -> Rect {
-        if let Some(l) = self.fluid() {
-            let cx = l.pile.center().x;
-            let sides = (1..SEATS as u8).map(|s| self.end_spot(s)).filter(|e| (e.2.x - cx).abs() > l.felt.w / 4.0);
-            let room = sides.map(|(w, step, c, _)| (c.x - cx).abs() - 3.0 * step - w / 2.0 - 8.0).fold(f32::MAX, f32::min);
-            let (w, most): (f32, f32) = if l.mode.upright() { ((l.felt.w - 8.0).min(400.0), 182.0) } else { ((2.0 * room).min(500.0), 220.0) };
-            let x = cx - w / 2.0;
-            let (ew, _, own, _) = self.end_spot(0);
-            let bottom = own.y - ew * CARD_RATIO / 2.0 - 8.0;
-            let clear = |plates: bool| {
-                let under = |(i, p): (usize, &table::Pod)| {
-                    let (w, _, c, _) = self.end_spot(i as u8 + 1);
-                    let seat = (p.at.y + p.r + 6.5).max(c.y + w * (1.15 + CARD_RATIO / 2.0));
-                    if plates { seat.max(p.plate.bottom()) } else { seat }
-                };
-                l.seats.iter().enumerate().filter(|(_, p)| p.plate.x < x + w && p.plate.right() > x).map(under).fold(l.felt.y, f32::max) + 8.0
+        let l = &self.lay;
+        let pods: Vec<(u8, table::Pod)> = (1..SEATS as u8).filter_map(|s| Some((s, self.pod(s)?))).collect();
+        let cx = l.pile.center().x;
+        let sides = pods.iter().map(|&(s, _)| self.end_spot(s)).filter(|e| (e.2.x - cx).abs() > l.felt.w / 4.0);
+        let room = sides.map(|(w, step, c, _)| (c.x - cx).abs() - 3.0 * step - w / 2.0 - 8.0).fold(f32::MAX, f32::min);
+        let (w, most): (f32, f32) = if l.mode.upright() { ((l.felt.w - 8.0).min(400.0), 182.0) } else { ((2.0 * room).min(500.0), 220.0) };
+        let x = cx - w / 2.0;
+        let (ew, _, own, _) = self.end_spot(0);
+        let bottom = own.y - ew * CARD_RATIO / 2.0 - 8.0;
+        let clear = |plates: bool| {
+            let under = |&(s, p): &(u8, table::Pod)| {
+                let (w, _, c, _) = self.end_spot(s);
+                let seat = (p.at.y + p.r + 6.5).max(c.y + w * (1.15 + CARD_RATIO / 2.0));
+                if plates { seat.max(p.plate.bottom()) } else { seat }
             };
-            let top = if bottom - clear(true) >= SHEET_LEAST.y { clear(true) } else { clear(false) };
-            let (w, top) = if w >= SHEET_LEAST.x && bottom - top >= SHEET_LEAST.y { (w, top) } else { (w.max(SHEET_LEAST.x).min(l.felt.w - 8.0), (bottom - SHEET_LEAST.y).max(l.felt.y + 4.0)) };
-            let h = most.min(bottom - top);
-            return Rect::new(cx - w / 2.0, (l.pile.center().y - h / 2.0).min(bottom - h).max(top), w, h);
-        }
-        if self.portrait {
-            Rect::new(12.0, 372.0, 396.0, 182.0)
-        } else {
-            Rect::new(250.0, 96.0, 500.0, 254.0)
-        }
+            pods.iter().filter(|(_, p)| p.plate.x < x + w && p.plate.right() > x).map(under).fold(l.felt.y, f32::max) + 8.0
+        };
+        let top = if bottom - clear(true) >= SHEET_LEAST.y { clear(true) } else { clear(false) };
+        let (w, top) = if w >= SHEET_LEAST.x && bottom - top >= SHEET_LEAST.y { (w, top) } else { (w.max(SHEET_LEAST.x).min(l.felt.w - 8.0), (bottom - SHEET_LEAST.y).max(l.felt.y + 4.0)) };
+        let h = most.min(bottom - top);
+        Rect::new(cx - w / 2.0, (l.pile.center().y - h / 2.0).min(bottom - h).max(top), w, h)
     }
 
     fn sheet_age(&self, age: f32) -> f32 {
@@ -1892,16 +1792,13 @@ impl ArcadeGame for TienLen {
     }
 
     fn layout(&mut self, portrait: bool) -> Vec2 {
-        self.portrait = portrait;
-        self.geo().size
+        self.lay_out(if portrait { PORT } else { LAND }, Default::default());
+        self.lay.size
     }
 
     fn layout_fluid(&mut self, size: Vec2, insets: crate::ui::Insets) -> bool {
-        self.lay = self.online.is_none().then(|| table::layout(table::Kind::TienLen { players: SEATS }, size, insets));
-        if self.lay.is_some() {
-            self.portrait = size.y > size.x;
-        }
-        self.fluid().is_some()
+        self.lay_out(size, insets);
+        self.fluid()
     }
 
     fn reset(&mut self) {
@@ -1938,10 +1835,7 @@ impl ArcadeGame for TienLen {
             self.draw_rooms();
             return;
         }
-        match self.fluid() {
-            Some(l) => table::felt(l.felt, l.mode.upright(), deck::pal()),
-            None => draw_felt(self.portrait),
-        }
+        table::felt(self.lay.felt, self.lay.mode.upright(), deck::pal());
         for seat in [1, 3, 2] {
             self.draw_seat(seat, t);
         }
@@ -1956,7 +1850,7 @@ impl ArcadeGame for TienLen {
         if let Some(place) = self.table.place(0).filter(|_| self.phase == Phase::Over && (!ended || left.is_some())) {
             let (p, r) = match left {
                 Some((cards, _)) => self.end_medal(0, cards.len()),
-                None => (self.fluid().map_or(if self.portrait { vec2(g.size.x / 2.0, 700.0) } else { vec2(390.0, 420.0) }, |l| l.hand.center()), 30.0),
+                None => (self.lay.hand.center(), 30.0),
             };
             draw_medal(p, r * drop_in((self.phase_age / 0.4).min(1.0)), place, t);
         }
@@ -2094,8 +1988,9 @@ impl ArcadeGame for TienLen {
         if let Some(back) = self.online_back_target() {
             out.push(("back", back));
         }
-        if let Some(l) = self.fluid() {
-            out.extend(l.zones().map(|(name, r)| (if name == "prompt" { "status" } else { name }, r)));
+        if self.fluid() {
+            let l = &self.lay;
+            out.extend(l.zones().into_iter().map(|(name, r)| (if name == "prompt" { "status" } else { name }, r)));
             out.push(("felt", l.felt));
             let shown = self.controls();
             for (name, r) in [("pass", g.pass), ("hint", g.hint), ("sort", g.sort), ("play", g.play)] {
@@ -2106,12 +2001,8 @@ impl ArcadeGame for TienLen {
             out.extend(l.seats.iter().zip(["seat1", "seat2", "seat3"]).map(|(p, name)| (name, p.rects()[1])));
             return;
         }
-        let y = match (self.online.is_some(), self.phase) {
-            (true, _) => self.online_status_y(),
-            (false, Phase::Rooms) => self.picker().status_y(),
-            (false, _) => g.note_y,
-        };
-        out.push(("status", card_ui::status_band(g.size, y)));
+        let y = if self.online.is_some() { self.online_status_y() } else { self.picker().status_y() };
+        out.push(("status", card_ui::status_band(self.lay.size, y)));
     }
 
     /// JSON for the scripted player: the phase, whether the player may act,
@@ -2123,7 +2014,7 @@ impl ArcadeGame for TienLen {
             return self.online_probe(out);
         }
         let g = self.geo();
-        let f = self.fluid().map_or(Rect::new(0.0, 0.0, g.size.x, g.size.y), |l| l.field());
+        let f = self.field_rect();
         let frac = |p: Vec2| (fixed((p.x - f.x) / f.w, 4), fixed((p.y - f.y) / f.h, 4));
         let hand = self.hand_cards();
         let slots = self.slots(hand.len());
@@ -2897,7 +2788,7 @@ mod tests {
             let mut g = game_in(4, size, inset);
             after_deal(&mut g);
             let geo = g.geo();
-            let l = g.lay.clone().expect("laid out");
+            let l = g.lay.clone();
             let buttons = [geo.pass, geo.hint, geo.sort, geo.play];
             for (i, r) in buttons.iter().enumerate() {
                 assert!(r.w >= 44.0 && r.h >= 44.0 && l.actions.contains(r.point()) && l.actions.contains(r.point() + r.size() - vec2(0.01, 0.01)), "{size}: button {i} {r:?} in {:?}", l.actions);
@@ -2922,7 +2813,7 @@ mod tests {
     fn the_players_medal_sits_beside_their_cards_on_the_felt_at_every_size() {
         for (size, inset) in crate::table::tests::windows() {
             let g = game_in(1, size, inset);
-            let felt = g.lay.as_ref().expect("laid out").felt;
+            let felt = g.lay.felt;
             let (w, ..) = g.end_spot(0);
             for n in 1..=13 {
                 let (c, r) = g.end_medal(0, n);
@@ -2962,7 +2853,7 @@ mod tests {
             set_lang(lang);
             let thinking = format!("VOLT {}...", tr(S::TlThinking));
             for (size, inset) in crate::table::tests::windows() {
-                let r = game_in(1, size, inset).lay.expect("laid out").prompt;
+                let r = game_in(1, size, inset).lay.prompt;
                 for s in lines.map(tr).into_iter().chain([thinking.as_str()]) {
                     assert!(prompt_lines(r, s, 18.0, font_width).is_some(), "{lang:?} {size}: {s:?} is cut in {r:?}");
                 }

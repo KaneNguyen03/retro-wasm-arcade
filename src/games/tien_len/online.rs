@@ -161,6 +161,10 @@ impl Online {
         self.screen == Screen::Table && self.view.as_ref().is_some_and(|v| v.table.phase == TPhase::Playing && v.hand.is_some() && v.table.you.is_some())
     }
 
+    pub(super) fn on_table(&self) -> bool {
+        self.screen == Screen::Table && self.view.as_ref().is_some_and(|v| v.table.phase != TPhase::Waiting)
+    }
+
     pub(super) fn context(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
         std::mem::discriminant(&self.screen).hash(h);
@@ -317,8 +321,12 @@ fn mirror(v: &TienLenView, h: &HandView) -> Table {
 
 const AGAIN_WAIT: f32 = 3.0;
 
+fn beside(l: &Lay) -> bool {
+    l.close.y < l.sheet.bottom()
+}
+
 fn sheet_close(l: &Lay, setup: bool) -> Rect {
-    if setup {
+    if setup && !beside(l) {
         Rect::new(l.close.x - 80.0, l.close.y, l.close.w, l.close.h)
     } else {
         l.close
@@ -326,7 +334,16 @@ fn sheet_close(l: &Lay, setup: bool) -> Rect {
 }
 
 fn sheet_setup(l: &Lay) -> Rect {
-    Rect::new(l.close.x + 80.0, l.close.y, l.close.w, l.close.h)
+    if beside(l) {
+        Rect::new(l.close.x, l.close.y - l.close.h - 8.0, l.close.w, l.close.h)
+    } else {
+        Rect::new(l.close.x + 80.0, l.close.y, l.close.w, l.close.h)
+    }
+}
+
+fn waiting_seat(portrait: bool, local: u8) -> Vec2 {
+    let at = if portrait { [vec2(210.0, 680.0), vec2(368.0, 210.0), vec2(150.0, 62.0), vec2(52.0, 210.0)] } else { [vec2(500.0, 440.0), vec2(920.0, 166.0), vec2(436.0, 52.0), vec2(80.0, 166.0)] };
+    at[local as usize]
 }
 
 fn host_setup(v: &TienLenView) -> bool {
@@ -388,11 +405,25 @@ fn rules_after_tap(r: Rules, i: usize) -> Rules {
 impl TienLen {
     fn again_rect(&self) -> Rect {
         let g = self.geo();
-        if self.portrait {
+        if self.lay.mode.upright() {
             Rect::new(g.sort.x, g.play.y, g.play.right() - g.sort.x, g.play.h)
         } else {
             g.play
         }
+    }
+
+    fn table_lay(&self) -> Lay {
+        let mut l = lay(self.portrait);
+        if self.fluid() {
+            let t = &self.lay;
+            let r = Rect::new(8.0, t.app_bar.bottom() + 8.0, t.size.x - 16.0, t.size.y - t.app_bar.bottom() - 16.0);
+            let side = r.h < 412.0;
+            let (dx, dy) = if side { (148.0, 0.0) } else { (0.0, 62.0) };
+            let (w, h) = ((r.w - dx).min(if side { 620.0 } else { l.sheet.w }), l.sheet.h.min(r.h - dy));
+            l.sheet = Rect::new(r.center().x - (w + dx) / 2.0, r.center().y - (h + dy) / 2.0, w, h);
+            l.close = if side { Rect::new(l.sheet.right() + 8.0, l.sheet.bottom() - 50.0, 140.0, 50.0) } else { Rect::new(l.sheet.center().x - 70.0, l.sheet.bottom() + 12.0, 140.0, 50.0) };
+        }
+        l
     }
 
     /// Opens the online lobby (from the room picker), asking for a room's
@@ -800,8 +831,7 @@ impl TienLen {
         }
         self.taps.guard(self.press_context());
         self.track_controls();
-        let portrait = self.portrait;
-        let l = lay(portrait);
+        let l = self.table_lay();
         let Some(o) = self.online.as_mut() else { return };
         o.age += dt;
         o.timer = (o.timer - dt).max(0.0);
@@ -877,70 +907,71 @@ impl TienLen {
     }
 
     fn chat_ctx(&self) -> crate::chat::Ctx {
-        let g = self.geo();
+        let (g, t) = (self.geo(), &self.lay);
         let o = self.online.as_ref().expect("online");
         let v = o.view.as_ref();
         let phase = v.map(|v| v.table.phase);
-        let waiting = phase == Some(TPhase::Waiting);
-        let mine = match (phase, self.portrait) {
-            (Some(TPhase::Waiting), true) => vec2(210.0, 680.0),
-            (Some(TPhase::Waiting), false) => vec2(500.0, 440.0),
-            (Some(TPhase::Results), true) => vec2(210.0, 650.0),
-            (_, true) => vec2(210.0, 500.0),
-            (_, false) => vec2(120.0, 360.0),
-        };
+        let fluid = self.fluid();
         let plate = |at: Vec2| table_ui::plate_area(at, 26.0, 1.0, g.size.x);
-        let mut seats = vec![crate::chat::Spot::new(o.server_seat(0), mine, Rect::new(0.0, 0.0, 0.0, 0.0), false, waiting.then(|| plate(mine)))];
-        for local in 1..SEATS as u8 {
-            let at = g.avatar[local as usize];
-            let p = plate(at);
-            seats.push(crate::chat::Spot::new(o.server_seat(local), at, Rect::new(at.x - 44.0, at.y - 44.0, 88.0, p.bottom() - at.y + 44.0), local == 2, Some(p)));
+        let mut seats = Vec::new();
+        for local in 0..SEATS as u8 {
+            let seat = o.server_seat(local);
+            let spot = match (fluid, self.pod(local)) {
+                (false, _) => {
+                    let (at, top) = (waiting_seat(self.portrait, local), local == 2);
+                    let p = plate(at);
+                    let area = if local == 0 { Rect::default() } else { Rect::new(at.x - 44.0, at.y - 44.0, 88.0, p.bottom() - at.y + 44.0) };
+                    crate::chat::Spot::new(seat, at, area, top, Some(p))
+                }
+                (true, Some(pod)) => crate::chat::Spot::new(seat, pod.at, pod.rects()[1].combine_with(pod.plate), pod.at.y < t.pile.y, Some(pod.plate)),
+                (true, None) if local == 0 => {
+                    let y = if phase == Some(TPhase::Playing) { t.prompt.y } else { t.hand.y };
+                    let at = if t.mode.upright() { vec2(t.felt.center().x, y + 9.0) } else { vec2((t.felt.x + t.hand.x) / 2.0, t.hand.bottom() - 8.0) };
+                    crate::chat::Spot::new(seat, at, Rect::default(), false, None)
+                }
+                _ => continue,
+            };
+            seats.push(spot);
         }
-        let host_kicks = waiting && v.is_some_and(|v| v.table.host && v.table.private);
-        let l = lay(self.portrait);
+        let host_kicks = phase == Some(TPhase::Waiting) && v.is_some_and(|v| v.table.host && v.table.private);
+        let l = self.table_lay();
+        let half = (t.tools.w - 8.0) / 2.0;
+        let (fun_button, button) = if fluid {
+            (Rect::new(t.tools.x, t.tools.y, half, t.tools.h), Rect::new(t.tools.right() - half, t.tools.y, half, t.tools.h))
+        } else if self.portrait {
+            (Rect::new(286.0, 10.0, 58.0, 58.0), Rect::new(352.0, 10.0, 58.0, 58.0))
+        } else {
+            (Rect::new(804.0, 10.0, 88.0, 60.0), Rect::new(900.0, 10.0, 88.0, 60.0))
+        };
+        let mut busy = match phase {
+            _ if !fluid => vec![l.panel, Rect::new(l.less.x, l.less.y, l.more.right() - l.less.x, l.less.h), l.leave, l.rules],
+            Some(TPhase::Playing) => self.play_busy(),
+            _ => [self.sheet_rect(), self.again_rect(), g.pass, g.hint].into_iter().chain(self.end_rects().into_iter().map(|e| e.1)).collect(),
+        };
+        busy.extend(fluid.then_some(t.app_bar));
         crate::chat::Ctx {
             size: g.size,
             portrait: self.portrait,
-            button: if self.portrait { Rect::new(352.0, 10.0, 58.0, 58.0) } else { Rect::new(900.0, 10.0, 88.0, 60.0) },
-            fun_button: if self.portrait { Rect::new(286.0, 10.0, 58.0, 58.0) } else { Rect::new(804.0, 10.0, 88.0, 60.0) },
+            top: if fluid { t.app_bar.bottom() } else { 0.0 },
+            button,
+            fun_button,
             seats,
             keep: if host_kicks {
-                (1..SEATS).flat_map(|s| {
-                    let av = g.avatar[s];
+                (1..SEATS as u8).flat_map(|s| {
+                    let av = waiting_seat(self.portrait, s);
                     let [lvl, off] = bot_controls(av, self.portrait);
                     [kick_rect(av), lvl, off, add_rect(av, self.portrait)]
                 }).collect()
             } else {
                 Vec::new()
             },
-            busy: match phase {
-                Some(TPhase::Waiting) => vec![l.panel, Rect::new(l.less.x, l.less.y, l.more.right() - l.less.x, l.less.h), l.leave, l.rules],
-                Some(TPhase::Results) => [self.sheet_rect(), self.again_rect(), g.pass, g.hint].into_iter().chain(self.end_rects().into_iter().map(|e| e.1)).collect(),
-                _ => self.play_busy(),
-            },
+            busy,
         }
     }
 
     fn play_busy(&self) -> Vec<Rect> {
-        let g = self.geo();
-        let (bw, ph) = (g.back_w, g.pile_w * CARD_RATIO);
-        let ends = self.pile_slots(cards::tien_len::HAND);
-        let pile = ends[ends.len() - 1].x - ends[0].x + g.pile_w;
-        let (cx, bar) = if self.portrait { (g.size.x / 2.0, 300.0) } else { (390.0, 360.0) };
-        let mut busy = vec![
-            Rect::new(g.pile.x - pile / 2.0, g.pile.y - ph / 2.0 - 4.0, pile, ph + 34.0),
-            Rect::new(cx - bar / 2.0, g.note_y - 18.0, bar, 36.0),
-            g.play,
-            g.pass,
-            g.hint,
-            g.sort,
-        ];
-        for fan in &g.fan[1..] {
-            let badge = *fan + vec2(bw * 0.5 + 14.0, bw * 0.55);
-            busy.push(Rect::new(fan.x - bw / 2.0 - 22.0, fan.y - bw * 0.72 - 6.0, bw + 44.0, bw * 1.44 + 12.0));
-            busy.push(Rect::new(badge.x - 14.0, badge.y - 14.0, 28.0, 28.0));
-        }
-        busy
+        let busy = self.lay.zones().into_iter().filter(|z| z.0 != "hand").map(|z| z.1);
+        busy.chain((1..SEATS as u8).filter_map(|s| Some(self.pod(s)?.rects()[3]))).collect()
     }
 
     fn online_table_input(&mut self, dt: f32, input: &Input, l: &Lay) {
@@ -1002,22 +1033,22 @@ impl TienLen {
         }
         let seated = v.table.you.is_some();
         match v.table.phase {
-            TPhase::Waiting if v.table.host && v.table.private && (1..SEATS as u8).any(|s| hit(kick_rect(g.avatar[s as usize])) && v.table.seats[o.server_seat(s) as usize].kind == SeatKind::Human) => {
+            TPhase::Waiting if v.table.host && v.table.private && (1..SEATS as u8).any(|s| hit(kick_rect(waiting_seat(self.portrait, s))) && v.table.seats[o.server_seat(s) as usize].kind == SeatKind::Human) => {
                 // The host removes a player (between hands).
-                let local = (1..SEATS as u8).find(|&s| hit(kick_rect(g.avatar[s as usize]))).unwrap_or(1);
+                let local = (1..SEATS as u8).find(|&s| hit(kick_rect(waiting_seat(self.portrait, s)))).unwrap_or(1);
                 let seat = o.server_seat(local);
                 o.host_setup.send_once(&mut o.flying, o.conn.as_mut(), ClientMsg::Kick { seat });
                 sound::play(Sfx::Back);
             }
-            TPhase::Waiting if v.table.host && v.table.private && (1..SEATS as u8).any(|s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))) => {
+            TPhase::Waiting if v.table.host && v.table.private && (1..SEATS as u8).any(|s| seat_buttons(self.portrait, s).iter().any(|r| hit(*r))) => {
                 // The host sets up a seat: + BOT on an empty one; on a bot,
                 // its level (tap for the next) or X to take it away.
-                let local = (1..SEATS as u8).find(|&s| bot_controls(g.avatar[s as usize], self.portrait).iter().chain([&add_rect(g.avatar[s as usize], self.portrait)]).any(|r| hit(*r))).unwrap_or(1);
+                let local = (1..SEATS as u8).find(|&s| seat_buttons(self.portrait, s).iter().any(|r| hit(*r))).unwrap_or(1);
                 let seat = o.server_seat(local);
                 let table = seat_value(&v.table.seats[seat as usize]);
-                let [level, remove] = bot_controls(g.avatar[local as usize], self.portrait);
+                let [level, remove, add] = seat_buttons(self.portrait, local);
                 let next = match o.host_setup.value(SetupKey::Seat(seat), table) {
-                    -2 if hit(add_rect(g.avatar[local as usize], self.portrait)) => Some(Some(1)),
+                    -2 if hit(add) => Some(Some(1)),
                     l if l >= 0 && hit(level) => Some(Some(tables::next_level(l as u8, 2))),
                     l if l >= 0 && hit(remove) => Some(None),
                     _ => None,
@@ -1076,8 +1107,8 @@ impl TienLen {
                 }
                 self.watch_bombs(dt);
                 if self.table.turn == 0 {
-                    self.player_input(input);
                     self.track_press(dt, input);
+                    self.player_input(input);
                 } else {
                     self.last_dx = input.dx;
                     self.last_dy = input.dy;
@@ -1112,9 +1143,11 @@ impl TienLen {
     pub(super) fn online_draw(&self) {
         let t = if calm() { 0.0 } else { self.clock };
         let g = self.geo();
-        let l = lay(self.portrait);
+        let l = self.table_lay();
         let o = self.online.as_ref().expect("online");
-        if o.screen == Screen::Table {
+        if self.fluid() {
+            table::felt(self.lay.felt, self.lay.mode.upright(), deck::pal());
+        } else if o.screen == Screen::Table {
             draw_felt(self.portrait);
         }
         match &o.screen {
@@ -1139,7 +1172,7 @@ impl TienLen {
         if o.screen == Screen::Table && o.conn.status() == CStatus::Reconnecting {
             let s = tr(S::TlReconnecting);
             let w = text_width(s, 15.0) + 28.0;
-            let r = Rect::new(g.size.x / 2.0 - w / 2.0, 8.0, w, 28.0);
+            let r = Rect::new(g.size.x / 2.0 - w / 2.0, if self.fluid() { self.lay.app_bar.bottom() } else { 0.0 } + 8.0, w, 28.0);
             art::rrect(r, 14.0, alpha(GOLD, 0.92));
             text_center(s, r.center().x, r.y + 19.5, 15.0, INK);
         }
@@ -1179,15 +1212,6 @@ impl TienLen {
         put_pop(tr(S::TlOnlineNote), g.size.x / 2.0, l.note_y, 16.0, alpha(pal::DIM, 0.95));
     }
 
-    fn seat_name(&self, v: &TienLenView, s: usize) -> String {
-        let seat = &v.table.seats[s];
-        if seat.name.is_empty() {
-            format!("{} {}", tr(S::TlGuest), s + 1)
-        } else {
-            seat.name.clone()
-        }
-    }
-
     fn draw_online_table(&self, o: &Online, l: &Lay, t: f32) {
         let Some(v) = &o.view else { return };
         let playing = v.table.phase == TPhase::Playing && v.hand.is_some();
@@ -1202,7 +1226,9 @@ impl TienLen {
         if showing_hand {
             self.draw_deal();
             self.draw_pile(t);
-            self.draw_hand(t);
+            if self.end_cards(0).is_none() {
+                self.draw_hand(t);
+            }
             if playing {
                 self.draw_online_controls(o, v, t);
             }
@@ -1219,13 +1245,15 @@ impl TienLen {
     }
 
     fn draw_online_seat(&self, o: &Online, v: &TienLenView, local: u8, t: f32, playing: bool) {
-        let g = self.geo();
+        let pod = self.pod(local);
+        if pod.is_none() && self.fluid() {
+            return;
+        }
         let s = o.server_seat(local) as usize;
         let seat = &v.table.seats[s];
-        let col = BOT_COLORS[local as usize];
-        let av = if local == 0 { if self.portrait { vec2(210.0, 680.0) } else { vec2(500.0, 440.0) } } else { g.avatar[local as usize] };
+        let av = pod.map_or_else(|| waiting_seat(self.portrait, local), |p| p.at);
         let turn = playing && self.phase == Phase::Play && self.table.turn == local && !self.table.is_over();
-        let human_name = self.seat_name(v, s);
+        let human_name = o.label_of(local);
         let level_tag;
         let tag = match seat.kind {
             SeatKind::Empty => None,
@@ -1247,40 +1275,16 @@ impl TienLen {
             SeatKind::Human => table_ui::Face::Human { name: &human_name, here: seat.connected && !seat.away },
         };
         let shown = self.seat_caption(v, local);
-        table_ui::seat(&table_ui::Seat { pos: av, accent: col, face, name: &shown, tag, turn, field_w: g.size.x, ..Default::default() }, t);
-        if turn && local != 0 {
+        let tag = tag.filter(|_| pod.is_none_or(|p| p.tag));
+        table_ui::seat(&table_ui::Seat { pos: av, r: pod.map_or(26.0, |p| p.r / 1.15), accent: BOT_COLORS[local as usize], face, name: &shown, tag, turn, field_w: self.lay.size.x, plate: pod.map(|p| p.plate), ..Default::default() }, t);
+        let Some(pod) = pod else { return };
+        if turn {
             // The turn timer: a bar under the seat (shared with every table).
-            card_ui::turn_bar(av + vec2(0.0, 30.0), 64.0, o.timer / o.timer_total, RAIL);
+            card_ui::turn_bar(vec2(pod.plate.center().x, pod.plate.bottom()), pod.plate.w, o.timer / o.timer_total, RAIL);
         }
-        if !self.shows_seat(v, local) {
-            return;
+        if self.shows_seat(v, local) && (playing || v.table.phase == TPhase::Results) {
+            self.draw_seat_cards(local, pod, t);
         }
-        if local == 0 || !playing && v.table.phase != TPhase::Results {
-            return;
-        }
-        // Cards left, or the medal; passed.
-        let fan = g.fan[local as usize];
-        if v.table.phase == TPhase::Results && self.draw_seat_end(local, t) {
-            self.draw_markers(local, av - vec2(0.0, 42.0));
-            return;
-        }
-        if let Some(place) = self.table.place(local).filter(|_| self.phase != Phase::Deal) {
-            let age = self.clock - self.out_at[local as usize];
-            draw_medal(fan, 22.0 * drop_in((age / 0.4).min(1.0)), place, t);
-        } else {
-            let n = self.visible_count(local);
-            if n > 0 {
-                let shown = n.min(7);
-                for i in 0..shown {
-                    let k = i as f32 - (shown - 1) as f32 / 2.0;
-                    deck::back(fan + vec2(k * 6.0, k.abs() * 0.8), g.back_w, k * 0.09);
-                }
-                let badge = fan + vec2(g.back_w * 0.5 + 14.0, g.back_w * 0.55);
-                let ink = deck::count_badge(badge);
-                label(format_args!("{n}"), |s| text_center(s, badge.x, badge.y + 5.5, 15.0, ink));
-            }
-        }
-        self.draw_markers(local, av - vec2(0.0, 42.0));
     }
 
     fn shows_seat(&self, v: &TienLenView, local: u8) -> bool {
@@ -1360,9 +1364,8 @@ impl TienLen {
         // The host may remove other players, and sets up the other seats:
         // a bot in, out, or its level.
         if v.table.host && v.table.private {
-            let g = self.geo();
             for local in 1..SEATS as u8 {
-                let av = g.avatar[local as usize];
+                let av = waiting_seat(self.portrait, local);
                 let seat = o.server_seat(local);
                 match o.host_setup.value(SetupKey::Seat(seat), seat_value(&v.table.seats[seat as usize])) {
                     -1 => self.button(kick_rect(av), tr(S::TlRemove), Kind::Danger, true),
@@ -1378,57 +1381,18 @@ impl TienLen {
     }
 
     fn draw_online_controls(&self, o: &Online, v: &TienLenView, t: f32) {
-        let g = self.geo();
-        let leading = self.table.trick.is_none();
+        let l = &self.lay;
         if v.table.you.is_none() {
-            put_pop(tr(S::TlNextSeat), if self.portrait { g.size.x / 2.0 } else { 390.0 }, g.note_y, 17.0, GOLD);
+            self.prompt_line(tr(S::TlNextSeat), 17.0, GOLD);
             return;
         }
         for (r, label, kind, on) in self.controls() {
             self.button(r, label, kind, on);
         }
-        let cx = if self.portrait { g.size.x / 2.0 } else { 390.0 };
-        let room = if self.portrait { g.size.x - 24.0 } else { 700.0 };
-        let line = |s: &str, size: f32, color: Color| {
-            let size = size.min(size * room / text_width(s, size).max(1.0));
-            put_pop(s, cx, g.note_y, size, color);
-        };
-        let note = self.note.filter(|&(_, age)| age < 2.6).map(|(n, _)| {
-            tr(match n {
-                Note::PickFirst => S::TlPickFirst,
-                Note::NothingBeats => S::TlNothingBeats,
-                Note::KeepCards => S::TlKeepCards,
-                Note::PlayedForYou => S::TlPlayedForYou,
-                Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
-                Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
-                Note::Refused(Refusal::MustInclude(_)) => S::TlStartLow,
-                Note::Refused(Refusal::CannotPassLead) => S::TlCantPass,
-                Note::Refused(_) => S::TlWait,
-            })
-        });
-        if let Some(s) = note {
-            line(s, 18.0, pal::RED);
-        } else if self.bomb_hinting() && self.table.turn == 0 {
-            line(tr(S::TlBombHint), 18.0, GOLD);
-        } else if self.phase == Phase::Play && self.table.turn == 0 {
-            let s = tr(if self.table.must_include.is_some() {
-                S::TlStartLow
-            } else if leading {
-                S::TlYourLead
-            } else {
-                S::TlYourTurn
-            });
-            line(s, 18.0, alpha(RAIL, 0.75 + 0.25 * (t * 4.0).sin()));
-        } else if self.phase == Phase::Play {
-            let s = o.server_seat(self.table.turn) as usize;
-            let dots = ["   ", ".  ", ".. ", "..."][(t * 3.0) as usize % 4];
-            let name = self.seat_name(v, s);
-            label(format_args!("{name} {}{dots}", tr(S::TlThinking)), |l| line(l, 16.0, alpha(tint(BOT_COLORS[self.table.turn as usize], 0.2), 0.85)));
-        }
+        self.draw_turn_line(t);
         // This player's timer: a bar under the line.
         if self.phase == Phase::Play && self.table.turn == 0 {
-            let w = if self.portrait { 300.0 } else { 360.0 };
-            card_ui::turn_bar(vec2(cx, g.note_y + 13.0), w, o.timer / o.timer_total, RAIL);
+            card_ui::turn_bar(vec2(l.prompt.center().x, l.prompt.bottom() - 3.0), l.prompt.w.min(300.0) - 16.0, o.timer / o.timer_total, RAIL);
         }
         // Coins at stake, in words; nothing that looks like chips.
         let s = if !v.table.stakes_on {
@@ -1438,9 +1402,7 @@ impl TienLen {
         } else {
             tr(S::TlNoStake).to_string()
         };
-        let y = if self.portrait { 286.0 } else { 116.0 };
-        let x = if self.portrait { g.size.x / 2.0 } else { 500.0 };
-        text_center(&s, x, if self.portrait { y } else { y + 210.0 }, 12.0, alpha(pal::DIM, 0.85));
+        text_center(&s, l.pile.center().x, l.pile.bottom() + 13.0, 12.0, alpha(pal::DIM, 0.85));
     }
 
     /// The end of a hand: every seat's cards left face up at the seats (see
@@ -1468,8 +1430,10 @@ impl TienLen {
         card_ui::draw_sheet(self.sheet_rect(), title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot, k);
         let again = self.again_rect();
         if let Some(s) = o.starts_in {
-            let y = if self.portrait { again.bottom() + 22.0 } else { again.y - 14.0 };
-            label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| text_center(l, again.center().x, y, 13.0, alpha(pal::DIM, k)));
+            let at = if self.lay.mode.upright() { Rect::new(again.x, again.y - 22.0, again.w, 22.0) } else { g.sort };
+            label(format_args!("{} {}s", tr(S::TlNextHand), s.ceil() as i32), |l| {
+                kit::label(l, at.center().x, at.center().y + 5.0, 13.0, at.w, crate::ui::size::LABEL, alpha(pal::DIM, k), 0.5);
+            });
         }
         let me_ready = o.ready(v);
         self.button(again, tr(S::TlAgain), Kind::Primary, !me_ready);
@@ -1481,8 +1445,7 @@ impl TienLen {
     /// The rules sheet over the table: every option and its value; the host
     /// changes them before a hand (each tap is sent; the table answers).
     fn draw_rules_sheet(&self, o: &Online, v: &TienLenView, l: &Lay) {
-        let g = self.geo();
-        art::rect(0.0, 0.0, g.size.x, g.size.y, alpha(INK, 0.6));
+        art::rect(0.0, 0.0, self.lay.size.x, self.lay.size.y, alpha(INK, 0.6));
         let r = rules_of(o.host_setup.value(SetupKey::Rules, v.rules.into()) as u32);
         let editable = host_edits(v);
         let pay = tr(match r.payout {
@@ -1535,9 +1498,9 @@ impl TienLen {
 
     /// JSON for the browser check's scripted player (tools/harness/plays/tien_len_online.js).
     pub(super) fn online_probe(&self, out: &mut String) {
-        let g = self.geo();
-        let l = lay(self.portrait);
-        let frac = |p: Vec2| (fixed(p.x / g.size.x, 4), fixed(p.y / g.size.y, 4));
+        let (g, f) = (self.geo(), self.field_rect());
+        let l = self.table_lay();
+        let frac = |p: Vec2| (fixed((p.x - f.x) / f.w, 4), fixed((p.y - f.y) / f.h, 4));
         let o = self.online.as_ref().expect("online");
         let screen = match &o.screen {
             Screen::Lobby => "lobby",
@@ -1603,7 +1566,7 @@ impl TienLen {
         button("share", l.share);
         button("start", l.start);
         button("leave", l.leave);
-        button("kick", kick_rect(g.avatar[1]));
+        button("kick", kick_rect(waiting_seat(self.portrait, 1)));
         button("again", self.again_rect());
         button("points_less", l.less);
         button("points_more", l.more);
@@ -1628,9 +1591,8 @@ impl TienLen {
                 Some(SeatKind::Bot) => "bot",
                 _ => "empty",
             };
-            let av = g.avatar[local as usize];
-            let [lvl, off] = bot_controls(av, self.portrait);
-            let (ax, ay) = frac(add_rect(av, self.portrait).center());
+            let [lvl, off, add] = seat_buttons(self.portrait, local);
+            let (ax, ay) = frac(add.center());
             let (lx, ly) = frac(lvl.center());
             let (ox, oy) = frac(off.center());
             let _ = write!(
@@ -1650,7 +1612,7 @@ impl TienLen {
         for (i, &(seat, id, _)) in o.chat.fun.reactions.iter().enumerate() {
             let Some(spot) = cx.seats.iter().find(|s| s.seat == seat) else { continue };
             let (r, _) = crate::fun::reaction_box(&room, spot, id);
-            let _ = write!(out, "{}[{},{},{},{},{}]", if i > 0 { "," } else { "" }, fixed(r.x / g.size.x, 4), fixed(r.y / g.size.y, 4), fixed(r.w / g.size.x, 4), fixed(r.h / g.size.y, 4), o.rot(seat));
+            let _ = write!(out, "{}[{},{},{},{},{}]", if i > 0 { "," } else { "" }, fixed((r.x - f.x) / f.w, 4), fixed((r.y - f.y) / f.h, 4), fixed(r.w / f.w, 4), fixed(r.h / f.h, 4), o.rot(seat));
         }
         out.push(']');
         let _ = write!(out, ",\"rules\":{},\"rules_open\":{},\"rule_rows\":[", v.map_or(0, |v| v.rules), o.rules_open);
@@ -1725,6 +1687,12 @@ fn bot_controls(avatar: Vec2, portrait: bool) -> [Rect; 2] {
     [Rect::new(x, avatar.y + 70.0, 96.0, 44.0), Rect::new(x + 104.0, avatar.y + 70.0, 44.0, 44.0)]
 }
 
+fn seat_buttons(portrait: bool, local: u8) -> [Rect; 3] {
+    let av = waiting_seat(portrait, local);
+    let [lvl, off] = bot_controls(av, portrait);
+    [lvl, off, add_rect(av, portrait)]
+}
+
 // --- Drawn pieces ------------------------------------------------------------------
 
 fn card_panel(r: Rect, edge: Color) {
@@ -1753,9 +1721,9 @@ mod tests {
 
     pub(super) fn online_game() -> (TienLen, Rc<RefCell<FakeConn>>) {
         let mut g = TienLen::new();
-        g.layout(false);
         let conn = Rc::new(RefCell::new(FakeConn::default()));
         g.with_conn(Box::new(conn.clone()));
+        g.layout(false);
         (g, conn)
     }
 
@@ -1937,18 +1905,19 @@ mod tests {
         // A play without the 3 of spades is refused here, and nothing is sent.
         let slots = g.slots(13);
         let card_at = |i: usize| slots[i] + vec2(0.0, -20.0);
+        let play = g.geo().play.center();
         tap(&mut g, card_at(1));
-        tap(&mut g, vec2(880.0, 399.0));
+        tap(&mut g, play);
         assert!(conn.borrow().sent.is_empty());
         assert!(matches!(g.note, Some((Note::Refused(Refusal::MustInclude(_)), _))));
         // The 3 of spades alone is sent, with the ply; not applied locally.
         tap(&mut g, card_at(1));
         tap(&mut g, card_at(0));
-        tap(&mut g, vec2(880.0, 399.0));
+        tap(&mut g, play);
         assert_eq!(conn.borrow().sent, vec![ClientMsg::Play { cards: set("3s").0, ply: 0 }.to_json()]);
         assert_eq!(g.table.hands[0], mine);
         assert!(!g.your_turn(), "waiting for the table's answer");
-        tap(&mut g, vec2(880.0, 399.0));
+        tap(&mut g, play);
         assert_eq!(conn.borrow().sent.len(), 1);
         // The table's answer: the play happened; the pile shows it, from this seat.
         let after = mine.without(Card::parse("3s").unwrap());
@@ -2016,7 +1985,7 @@ mod tests {
         let cx = g.chat_ctx();
         tap(&mut g, cx.fun_button.center());
         assert!(g.online.as_ref().unwrap().chat.fun.sheet);
-        let s = crate::chat::sheet_lay(cx.size, cx.portrait);
+        let s = crate::chat::sheet_lay(&cx);
         tap(&mut g, s.reacts[5].center());
         assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::React { id: 5 }.to_json());
         conn.borrow_mut().inbox.push("t=react\nseat=2\nid=1".to_string());
@@ -2086,7 +2055,7 @@ mod tests {
         let (mut g, conn) = online_game();
         conn.borrow_mut().inbox.push(state(0, "waiting", None, ""));
         frames(&mut g, 1);
-        let at = kick_rect(geo(false).avatar[2]).center();
+        let at = kick_rect(waiting_seat(false, 2)).center();
         g.update(1.0 / 30.0, &Input { pointer: at, pointer_pressed: true, pointer_down: true, ..Input::default() });
         {
             let mut c = conn.borrow_mut();
@@ -2107,11 +2076,11 @@ mod tests {
         conn.borrow_mut().inbox.push(state(0, "waiting", None, ""));
         frames(&mut g, 1);
         // Seat 2 (Minh, a person) sits at the top, local seat 2.
-        let r = kick_rect(geo(false).avatar[2]);
+        let r = kick_rect(waiting_seat(false, 2));
         tap(&mut g, r.center());
         assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"kick\",\"seat\":2}");
         // A bot's seat has no REMOVE button (its buttons set up the bot instead).
-        tap(&mut g, kick_rect(geo(false).avatar[1]).center());
+        tap(&mut g, kick_rect(waiting_seat(false, 1)).center());
         frames(&mut g, 15);
         assert!(!conn.borrow().sent.last().unwrap().contains("kick"));
         // Removed: the reason is shown.
@@ -2130,11 +2099,10 @@ mod tests {
         for portrait in [false, true] {
             let (mut g, conn) = online_game();
             g.layout(portrait);
-            let geo = geo(portrait);
             // Lan (host) at 0, ECHO a bot (Easy) at 1, Minh at 2, VOLT (Hard) at 3.
             conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.level=0\nseats.3.level=2\n"));
             frames(&mut g, 1);
-            let [level, off] = bot_controls(geo.avatar[1], portrait);
+            let [level, off] = bot_controls(waiting_seat(portrait, 1), portrait);
             tap(&mut g, level.center());
             frames(&mut g, 15);
             assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":1,\"bot\":1}");
@@ -2144,7 +2112,7 @@ mod tests {
             frames(&mut g, 15);
             assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":1,\"bot\":-1}");
             // Hard goes round to Easy.
-            tap(&mut g, bot_controls(geo.avatar[3], portrait)[0].center());
+            tap(&mut g, bot_controls(waiting_seat(portrait, 3), portrait)[0].center());
             frames(&mut g, 15);
             assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":3,\"bot\":0}");
             conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=empty\nseats.3.level=0\n"));
@@ -2155,12 +2123,12 @@ mod tests {
             let n = conn.borrow().sent.len();
             tap(&mut g, lay(portrait).start.center());
             assert_eq!(conn.borrow().sent.len(), n, "{portrait}: START with one player");
-            tap(&mut g, add_rect(geo.avatar[2], portrait).center());
+            tap(&mut g, add_rect(waiting_seat(portrait, 2), portrait).center());
             frames(&mut g, 15);
             assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"seat\",\"seat\":2,\"bot\":1}");
             // Anywhere on + BOT counts (between where a bot's two buttons would be, too).
-            let r = add_rect(geo.avatar[1], portrait);
-            tap(&mut g, vec2(geo.avatar[1].x + 16.0, r.center().y));
+            let r = add_rect(waiting_seat(portrait, 1), portrait);
+            tap(&mut g, vec2(waiting_seat(portrait, 1).x + 16.0, r.center().y));
             assert_eq!(g.online.as_ref().unwrap().host_setup.value(SetupKey::Seat(1), -2), 1, "{portrait}: + BOT has no dead strip");
             conn.borrow_mut().inbox.push(state(0, "waiting", None, "seats.1.kind=empty\nseats.2.kind=bot\nseats.2.level=1\nseats.3.kind=empty\n"));
             frames(&mut g, 1);
@@ -2527,8 +2495,8 @@ mod tests {
         let mut table = (10u32, [0i64, 0, 0, 2]);
         conn.borrow_mut().inbox.push(state(0, "waiting", None, "practice.points=10\nseats.1.level=0\nseats.3.level=2\n"));
         frames(&mut g, 1);
-        let (l, geo) = (lay(false), geo(false));
-        let level = |s: usize| bot_controls(geo.avatar[s], false)[0].center();
+        let l = lay(false);
+        let level = |s: u8| bot_controls(waiting_seat(false, s), false)[0].center();
         let taps = [l.more, l.more, l.less, l.more, l.more].map(|r| r.center()).into_iter().chain([level(1); 4]).chain([level(3); 4]).collect::<Vec<_>>();
         assert_eq!(taps.len(), 13);
         let (mut read, mut at) = (0, Vec::new());
@@ -2550,7 +2518,7 @@ mod tests {
         let (mut g, conn) = online_game();
         conn.borrow_mut().inbox.push(state(0, "waiting", None, "practice.points=10\nseats.1.level=0\n"));
         frames(&mut g, 1);
-        let level = bot_controls(geo(false).avatar[1], false)[0].center();
+        let level = bot_controls(waiting_seat(false, 1), false)[0].center();
         for p in [lay(false).more.center(), lay(false).more.center(), level, level] {
             tap(&mut g, p);
         }
@@ -2730,9 +2698,8 @@ mod tests {
         // This player at seat 2 (Minh), not the host.
         conn.borrow_mut().inbox.push(state(2, "waiting", None, "seats.3.kind=empty\n"));
         frames(&mut g, 1);
-        let geo = geo(false);
         for local in 1..4 {
-            let av = geo.avatar[local];
+            let av = waiting_seat(false, local);
             for r in bot_controls(av, false).into_iter().chain([add_rect(av, false), kick_rect(av)]) {
                 tap(&mut g, r.center());
             }
@@ -2759,10 +2726,11 @@ mod tests {
                     }
                     let cx = g.chat_ctx();
                     assert_eq!(cx.seats.iter().map(|s| s.plate.is_some()).collect::<Vec<_>>(), [phase == "waiting", true, true, true]);
-                    assert!(cx.seats[1..].iter().zip(1..).all(|(s, local)| s.at == g.geo().avatar[local]), "every seat's effects point at its face's centre");
+                    let face = |local: u8| if phase == "waiting" { waiting_seat(portrait, local) } else { g.geo().avatar[local as usize] };
+                    assert!(cx.seats[1..].iter().zip(1..).all(|(s, local)| s.at == face(local)), "every seat's effects point at its face's centre");
                     assert!(cx.seats[1..].iter().all(|s| s.plate.is_some_and(|p| s.area.contains(p.center()))), "a tap on a name plate opens the seat's sheet");
                     let l = lay(portrait);
-                    let busy = |r: Rect| cx.busy.contains(&r);
+                    let busy = |r: Rect| cx.busy.iter().any(|b| b.x <= r.x && b.y <= r.y && b.right() >= r.right() && b.bottom() >= r.bottom());
                     let g2 = g.geo();
                     assert_eq!(busy(l.panel), phase == "waiting", "the waiting room's panel is kept clear");
                     let play = if phase == "results" { g.again_rect() } else { g2.play };
@@ -2771,8 +2739,9 @@ mod tests {
                     let top = cx.seats[2].seat;
                     let cramped = if portrait && !cx.keep.is_empty() { vec![top] } else { Vec::new() };
                     crate::chat::assert_effects_keep_clear(&cx, Some(cx.seats[0].seat), &cramped, &format!("{lang:?} {phase}, portrait {portrait}"));
-                    let sheet = crate::chat::sheet_lay(cx.size, cx.portrait).panel;
-                    assert!(!sheet.overlaps(&cx.button) && !sheet.overlaps(&cx.fun_button), "{phase}, portrait {portrait}: the sticker sheet keeps clear of the star and chat buttons");
+                    let sheet = crate::chat::sheet_lay(&cx).panel;
+                    let above = sheet.h <= cx.fun_button.y - 8.0 - cx.top;
+                    assert!(!above || !sheet.overlaps(&cx.button) && !sheet.overlaps(&cx.fun_button), "{phase}, portrait {portrait}: the sticker sheet keeps clear of the star and chat buttons where it fits");
                 }
             }
         }
@@ -2785,11 +2754,11 @@ mod tests {
         // go over it (it did, and the player opposite saw half a bubble).
         for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
             crate::i18n::set_lang(lang);
-            for portrait in [false, true] {
+            for (w, h) in [(420.0, 860.0), (1000.0, 520.0), (844.0, 390.0), (390.0, 844.0), (320.0, 568.0), (1100.0, 700.0)] {
                 let (mut g, conn) = online_game();
-                g.layout(portrait);
                 conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""));
                 frames(&mut g, 1);
+                assert!(g.layout_fluid(vec2(w, h), crate::ui::Insets::default()));
                 let cx = g.chat_ctx();
                 let est = |s: &str, size: f32| s.chars().count() as f32 * size * 0.7;
                 let room = crate::chat::room(&cx, &est);
@@ -2798,7 +2767,7 @@ mod tests {
                         let (r, tail) = crate::fun::reaction_box(&room, spot, id);
                         let pad = if tail.is_some() { crate::fun::TAIL } else { 0.0 };
                         let (top, bottom) = (r.y - pad, r.bottom() + pad);
-                        assert!(r.x >= 0.0 && top >= 0.0 && r.right() <= cx.size.x && bottom <= cx.size.y, "{lang:?} portrait={portrait} seat {} reaction {id}: {r:?}", spot.seat);
+                        assert!(r.x >= 0.0 && top >= cx.top && r.right() <= cx.size.x && bottom <= cx.size.y, "{lang:?} {w}x{h} seat {} reaction {id}: {r:?} under the app bar or off the field", spot.seat);
                     }
                 }
             }
@@ -2813,7 +2782,7 @@ mod tests {
             g.layout(portrait);
             conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d"), None)), ""));
             frames(&mut g, 1);
-            let geo = geo(portrait);
+            let geo = g.geo();
             let cx = g.chat_ctx();
             let all = [geo.play, geo.pass, geo.hint, geo.sort, cx.button, cx.fun_button];
             for (i, a) in all.iter().enumerate() {
@@ -2834,7 +2803,7 @@ mod tests {
             g.phase = Phase::Play;
             g.online.as_mut().unwrap().chat.open = true;
             let mode = g.sort_mode;
-            let sort = geo(portrait).sort.center();
+            let sort = g.geo().sort.center();
             let press = |p: Vec2, pressed: bool, down: bool| Input { pointer: p, pointer_pressed: pressed, pointer_down: down, ..Input::default() };
             g.update(1.0 / 30.0, &press(sort, true, true));
             g.update(1.0 / 30.0, &press(sort, false, false));
@@ -2880,9 +2849,9 @@ mod tests {
     fn online_buttons_and_chips_are_big_enough_and_on_the_field() {
         for portrait in [false, true] {
             let l = lay(portrait);
-            let g = geo(portrait);
-            let size = g.size;
-            let kicks = (1..4).flat_map(|s| [kick_rect(g.avatar[s]), add_rect(g.avatar[s], portrait)].into_iter().chain(bot_controls(g.avatar[s], portrait)));
+            let size = if portrait { PORT } else { LAND };
+            let av = |s: u8| waiting_seat(portrait, s);
+            let kicks = (1..4).flat_map(|s| [kick_rect(av(s)), add_rect(av(s), portrait)].into_iter().chain(bot_controls(av(s), portrait)));
             // The REMOVE buttons stay clear of the waiting panel.
             for k in kicks.clone() {
                 assert!(k.bottom() <= l.panel.y || k.right() <= l.panel.x || k.x >= l.panel.right(), "{portrait}: {k:?} over the panel");
@@ -2890,7 +2859,7 @@ mod tests {
             for r in [l.less, l.more] {
                 assert!(r.bottom() <= l.panel.y || r.y >= l.panel.bottom() || r.right() <= l.panel.x, "{portrait}: {r:?} over the panel");
                 for s in 1..4 {
-                    for k in bot_controls(g.avatar[s], portrait).into_iter().chain([add_rect(g.avatar[s], portrait)]) {
+                    for k in seat_buttons(portrait, s) {
                         assert!(!r.overlaps(&k), "{portrait}: stepper over seat {s}'s buttons");
                     }
                 }
@@ -2912,7 +2881,7 @@ mod tests {
         let (mut g, conn) = online_game();
         conn.borrow_mut().inbox.push(state(0, "waiting", None, "chat=on\nfun=on\n"));
         frames(&mut g, 1);
-        let kick = kick_rect(geo(false).avatar[2]).center();
+        let kick = kick_rect(waiting_seat(false, 2)).center();
         tap(&mut g, kick);
         tap(&mut g, kick);
         assert_eq!(sent_kind(&conn, "kick"), 1, "REMOVE: {:?}", conn.borrow().sent);
@@ -2923,14 +2892,14 @@ mod tests {
         assert_eq!(sent_kind(&conn, "start"), 1, "START, then START and Space");
         assert!(g.online.as_ref().unwrap().host_setup.starting(), "START shows as saving");
         let cx = g.chat_ctx();
-        let panel = crate::chat::lay(cx.size, cx.portrait);
+        let panel = crate::chat::lay(&cx);
         tap(&mut g, cx.button.center());
         tap(&mut g, panel.toggle.center());
         tap(&mut g, panel.toggle.center());
         assert_eq!(sent_kind(&conn, "chatcfg"), 1, "CHAT OFF");
         tap(&mut g, panel.close.center());
         frames(&mut g, 91);
-        let sheet = crate::chat::sheet_lay(cx.size, cx.portrait);
+        let sheet = crate::chat::sheet_lay(&cx);
         tap(&mut g, cx.fun_button.center());
         tap(&mut g, sheet.toggle.center());
         tap(&mut g, sheet.toggle.center());
@@ -2992,7 +2961,7 @@ mod tests {
         frames(&mut g, 1);
         let cx = g.chat_ctx();
         tap(&mut g, cx.fun_button.center());
-        tap(&mut g, crate::chat::sheet_lay(cx.size, cx.portrait).reacts[0].center());
+        tap(&mut g, crate::chat::sheet_lay(&cx).reacts[0].center());
         assert_eq!((sent_kind(&conn, "react"), sent_kind(&conn, "auto")), (1, 1), "a reaction and auto-finish on their way");
         for ply in 0..5 {
             conn.borrow_mut().inbox.push(st(ply));
@@ -3035,7 +3004,7 @@ mod tests {
         assert!(g.note.is_none() && g.wobble == 0.0, "not 'wait for your turn'");
         let cx = g.chat_ctx();
         tap(&mut g, cx.fun_button.center());
-        tap(&mut g, crate::chat::sheet_lay(cx.size, cx.portrait).cells[0].center());
+        tap(&mut g, crate::chat::sheet_lay(&cx).cells[0].center());
         assert_eq!(sent_kind(&conn, "sticker"), 0, "a sticker waits too");
         g.online.as_mut().unwrap().chat.fun.sheet = false;
         frames(&mut g, 10 * 30);
