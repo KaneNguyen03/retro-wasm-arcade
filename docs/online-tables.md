@@ -111,7 +111,19 @@ is kept (a host's removal, say); then the table stops.
   for them. A void that runs again after its own save failed refunds
   nothing more: the escrow refuses a second finish of the same hand. An
   instance made after an eviction does not know the hand was stopped (the
-  stop was in memory), so it goes on with it.
+  stop was in memory), but it can tell from what was stored, with no write:
+  an alarm runs every turn when it is due, and a failed event tries again
+  within 30 s, so a hand in play whose turn began more than a full turn
+  (`CLOCK.turn`: 20 s in Tiến lên, 15 s in Poker) plus `CLOCK.cutShort`
+  (2 minutes) before the next instance's first call was cut short, and is
+  voided the same way. The rule runs only where recovery runs: at a new
+  instance's first call, and at the first call after a timed-out event or a
+  stop's read. It is measured from the start of the turn, not from its
+  deadline: a shorter deadline (an offline player, auto-finish) depends on
+  the player's socket, which the eviction may have lost. Called sooner, the
+  hand goes on. It also voids a hand that an outage held back that long
+  before such a call; a live instance whose alarms were merely late plays
+  its hand on.
 
 When no Durable Object code can run at all (their requests or duration
 spent), the Worker answers instead: `503 daily_limit` to every table route,
@@ -1088,14 +1100,18 @@ waiting ──(public: 8 s after the first player sits │ private: host START o
 playing ──(the last card)──> results ──(everyone still at the table pressed PLAY AGAIN, or 15 s; a private room 60 s)──> playing (next hand)
 results ──(private room: the host's SETUP)──> waiting ──(START)──> playing
 playing ──(20 minutes and not over)──> results (aborted, stakes refunded)
-playing ──(a spent daily quota stopped the table; it reads again)──> results (aborted, stakes refunded)
+playing ──(a spent daily quota stopped the table, or a new instance's first call finds its turn begun more than a full turn plus 2 min before)──> results (aborted, stakes refunded)
 results ──(no one left)──> waiting ──(10 min empty)──> closed (storage deleted; a private code is free again; a table stopped by a spent daily quota that nobody calls again keeps its storage)
 ```
 
 - **Bots fill** a public table's empty seats when a hand starts (ECHO, VOLT,
   BIT; levels by room as offline). A private room deals its host's setup
   (above). A player who joins during a hand waits for an empty seat or a
-  bot's seat and sits when the hand ends.
+  bot's seat and sits when the hand ends, if their socket has opened or
+  their ticket is still good (seated offline until the socket opens); one
+  who never connected and whose ticket ran out is dropped, rather than dealt
+  in for stand-ins to play. A private room whose host is dropped that way,
+  or leaves while waiting, is handed on to a seated player.
 - **Auto-finish (Tiến lên):** when the whole hand of the player to move is
   one play accepted now (`docs/cards.md`, "auto-finish"), the server plays
   it for them 0.8 s into the turn (`CLOCK.auto`), as their own move, unless
@@ -1263,10 +1279,12 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
     deploy changed them) is aborted (`rules_error`); if D1 had settled it,
     even just before the abort's refund, the result shows the ledger's
     payouts, not 0 coins.
-  - A hand still in play when a spent daily quota stopped the table is
-    aborted when it reads its state again (`tables_full`), its stakes
-    refunded once; one already over is settled again instead ("When a
-    daily quota is spent").
+  - A hand still in play when a spent daily quota stopped the table, or
+    whose turn an instance finds begun more than `CLOCK.turn` plus
+    `CLOCK.cutShort` ago at its first call, is aborted (`tables_full`), its stakes refunded once;
+    one already over is ended with its results instead, its stakes settled
+    or, if their hold was cut short, refunded ("When a daily quota is
+    spent").
 
   A lobby report that gives up is only logged, as before; the table tries
   a change of seats again at its next event or alarm, and a refresh after
@@ -1384,9 +1402,21 @@ between people who talk; the caps above bound what collusion can move.
   are spent mid-hand closes both sockets with 4006, keeps its stored state
   byte for byte, and, with its storage working again, answers an admit, a
   new socket, a message and an alarm from memory with no storage write and
-  no alarm set, for 10 minutes; a stop 15 minutes before the reset reads
-  again 10 minutes later and voids the hand it was stopped in, its closed
-  out players offline; D1 spent at the deal stops it the same way, with no
+  no alarm set, for 10 minutes, forgetting that the stop came in an alarm;
+  a stop 15 minutes before the reset reads again 10 minutes later and
+  voids the hand it was stopped in, its closed out players offline, the
+  void then no longer pending; a stop about a minute before the reset
+  reads again at the reset and voids the hand although its turn is too
+  recent for the eviction rule; after an eviction forgot the stop, the hand
+  is still voided and refunded once when its turn began more than a full
+  turn plus 2 minutes before, and an evicted table with no stop called
+  sooner plays its hand on, also when the players' sockets closed during
+  the eviction; a hand already over (an outright win at the deal whose
+  stake hold was cut short) is ended with its results, not voided; a
+  waiting join whose socket never opened is not dealt in once its ticket
+  ran out, and is seated offline while its ticket is still good; a private
+  room whose host is such a join, or whose waiting host leaves, is handed
+  on to a seated player; D1 spent at the deal stops it the same way, with no
   state stored and no alarm set; a bill, the closing bill, and a closed
   table's last bill that meet a spent D1 stop it, the bill's event first
   finishing and saving (a host's removal kept); its chat is forgotten; a
