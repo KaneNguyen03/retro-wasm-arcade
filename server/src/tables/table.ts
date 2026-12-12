@@ -1438,6 +1438,7 @@ export class CardTable extends DurableObject<Env> {
     if (this.state?.credits?.length) {
       await this.creditSoftly();
       if (this.spentInBill) throw this.spentInBill;
+      await this.save();
       this.broadcast();
     }
     // Only once it all went through: a failure is tried again on the next event.
@@ -1957,7 +1958,7 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state;
     if (!s?.credits?.length) return;
     const now = this.now();
-    s.credits = s.credits.filter((c) => now - c.at <= CREDIT_LASTS_MS);
+    s.credits = s.credits.filter((c) => this.env.TABLE_POINTS === "on" && now - c.at <= CREDIT_LASTS_MS);
     const batch = s.credits.slice(0, CREDITS_PER_BATCH);
     if (batch.length === 0) return;
     const banked = await bank(this.db, batch, now);

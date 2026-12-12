@@ -40,9 +40,6 @@ pub const ABI_VERSION: u32 = 12;
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
 
-/// A table in play, with the rounds each seat has won and the chops each
-/// has made, counted from the outcomes of its moves as the offline game
-/// counts them.
 struct Slot {
     table: Table,
     rounds: [u32; SEATS],
@@ -626,8 +623,6 @@ mod tests {
         assert!(view(b).contains("\"over\":true"));
     }
 
-    /// Plays a hand by bots through the interface; returns its moves and,
-    /// recounted from each outcome code, the rounds won and chops made per seat.
     fn bot_hand(h: u32, salt: u32) -> (Vec<(u32, f64)>, [u32; SEATS], [u32; SEATS]) {
         let (mut moves, mut rounds, mut chops) = (Vec::new(), [0; SEATS], [0; SEATS]);
         for n in 0..400u32 {

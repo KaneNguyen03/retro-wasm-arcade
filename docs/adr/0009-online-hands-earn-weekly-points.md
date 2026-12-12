@@ -32,7 +32,8 @@ nothing), the account's and the week's points only when that row is new,
 under the daily cap shared with runs (`proto::DAILY_POINTS`), and the rows
 counted in the tables' D1 tally. A credit that fails stays queued for the
 next hand's end or the table's close. It all sits behind `TABLE_POINTS`
-(off in production, on in the PoC).
+(off in production, on in the PoC); set back to off, it also drops the
+credits tables still hold, unsent.
 
 ## Consequences
 
