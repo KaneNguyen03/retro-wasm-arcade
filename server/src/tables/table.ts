@@ -1937,8 +1937,10 @@ export class CardTable extends DurableObject<Env> {
     const mask = (f: (x: Seat, i: number) => boolean) => s.seats.reduce((m, x, i) => (f(x, i) ? m | (1 << i) : m), 0);
     const human = mask((x, i) => x.kind === "human" && !!x.account && x.account === h.owners![i]);
     const present = mask((x) => x.offlineSince === null && x.timeouts < AWAY_AFTER && !x.left);
-    h.earned = this.table().points(human, mask((x) => x.acted), mask((x) => x.left), present);
-    const seats = h.earned.flatMap((earned, seat) => (earned > 0 ? [{ seat, account: h.owners![seat]!, earned }] : []));
+    const earned = this.table().points(human, mask((x) => x.acted), mask((x) => x.left), present);
+    if (!earned) return;
+    h.earned = earned;
+    const seats = earned.flatMap((earned, seat) => (earned > 0 ? [{ seat, account: h.owners![seat]!, earned }] : []));
     if (seats.length === 0 || s.credits?.some((c) => c.key === h.key)) return;
     s.credits = [...(s.credits ?? []), { key: h.key, game: gameOf(s), at: h.startedAt, seats }];
   }

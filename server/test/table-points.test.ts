@@ -265,6 +265,21 @@ describe("online Tiến lên hands earn weekly points", () => {
     expect(await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first()).toEqual({ settles: 1 });
   });
 
+  it("a settlement replayed before the hand is over banks nothing, and the table goes on", async () => {
+    const [host, guest] = await twoPeople();
+    await deal(host, { t: "start" });
+    for (let i = 0; i < 50 && !(await host.act()); i++) await advance(host.table, 1_000);
+    await patch(host.table, (st) => {
+      st.hand!.escrow = "settling";
+    }, true);
+    await internals(host.table, async (t) => {
+      t.recovered = false;
+      await t.exclusive(async () => {}, () => undefined);
+    });
+    expect(await snapshot(host.table, (v) => [v.state!.phase, v.state!.hand!.earned, v.state!.credits ?? []])).toEqual(["results", undefined, []]);
+    for (const p of [host, guest]) expect((await banked(p.id)).rows).toEqual([]);
+  });
+
   it("a daily limit met while banking writes nothing and stops the table; the credit is kept and banks once at its close", async () => {
     const [host, guest] = await twoPeople();
     let failing = true;
