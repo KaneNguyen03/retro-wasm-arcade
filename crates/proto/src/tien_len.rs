@@ -77,6 +77,11 @@ pub struct ResultView {
     pub cong: [bool; SEATS],
     pub stuck: [bool; SEATS],
     pub doubled: bool,
+    /// This player's weekly points from the hand, before the daily cap;
+    /// `None` when their seat earns none (a bot, stand-ins only, left).
+    pub earned: Option<u32>,
+    /// What of it was banked, once it was (`None` until then).
+    pub points: Option<u32>,
 }
 
 /// One line of the session scoreboard: a player's name, units over this
@@ -122,6 +127,7 @@ impl TienLenView {
         let part = |prefix: &str| -> [i32; SEATS] { core::array::from_fn(|i| int(prefix, i, "").unwrap_or(0).clamp(-9999, 9999) as i32) };
         let finish = |prefix: &str| (0..SEATS).filter_map(|i| seat_of(int(prefix, i, ""), SEATS)).collect();
         let rules = |k: &str| f.int(k).filter(|r| (0..96).contains(r));
+        let banked = |k: &str| f.int(k).filter(|p| (0..=i64::from(crate::DAILY_POINTS)).contains(p)).map(|p| p as u32);
         let hand = f.int("hand.n").map(|n| HandView {
             n: n.max(0) as u32,
             ply: f.int("hand.ply").unwrap_or(0).max(0) as u32,
@@ -164,6 +170,8 @@ impl TienLenView {
             cong: each("result.breakdown.cong."),
             stuck: each("result.breakdown.stuck."),
             doubled: f.flag("result.breakdown.doubled"),
+            earned: banked("result.earned"),
+            points: banked("result.points"),
         });
         let tally = (0..8)
             .map_while(|i| {

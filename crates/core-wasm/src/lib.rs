@@ -5,8 +5,9 @@
 //! TypeScript copy: it deals, checks every move, applies it, plays the bots
 //! and settles with exactly the code the browser game uses. The points rule
 //! and the Vietnam day and week of `proto` are exported too (`run_points`,
-//! `vn_day`, `vn_week`, `vn_week_start`), and the judge of a run's result
-//! of `arcade_core` (`run_judge`).
+//! `vn_day`, `vn_week`, `vn_week_start`), the judge of a run's result of
+//! `arcade_core` (`run_judge`), and the weekly points of a finished hand
+//! (`tl_points`, `arcade_core::hand_points`).
 //!
 //! Numbers only cross the boundary: a set of cards is its 52-bit mask as an
 //! `f64` (exact: below 2^53), a seed is two `u32` halves, and the larger
@@ -28,19 +29,28 @@ pub mod poker;
 
 use cards::bot::{self, Level};
 use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, SeatView, Table, SEATS};
-use arcade_core::settle as stake;
+use arcade_core::{hand_points, settle as stake};
 use cards::{CardSet, Game, Rng};
 use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `server/src/core.ts` checks it.
-pub const ABI_VERSION: u32 = 11;
+pub const ABI_VERSION: u32 = 12;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
 
+/// A table in play, with the rounds each seat has won and the chops each
+/// has made, counted from the outcomes of its moves as the offline game
+/// counts them.
+struct Slot {
+    table: Table,
+    rounds: [u32; SEATS],
+    chops: [u32; SEATS],
+}
+
 thread_local! {
-    static TABLES: RefCell<Vec<Option<Table>>> = const { RefCell::new(Vec::new()) };
+    static TABLES: RefCell<Vec<Option<Slot>>> = const { RefCell::new(Vec::new()) };
     static OUT: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -98,8 +108,12 @@ fn seed_of(hi: u32, lo: u32) -> u64 {
     (hi as u64) << 32 | lo as u64
 }
 
-fn with_table<R>(h: u32, f: impl FnOnce(&mut Table) -> R) -> Option<R> {
+fn with_slot<R>(h: u32, f: impl FnOnce(&mut Slot) -> R) -> Option<R> {
     TABLES.with(|t| t.borrow_mut().get_mut(h as usize).and_then(|s| s.as_mut()).map(f))
+}
+
+fn with_table<R>(h: u32, f: impl FnOnce(&mut Table) -> R) -> Option<R> {
+    with_slot(h, |s| f(&mut s.table))
 }
 
 fn set_out(s: String) -> u32 {
@@ -420,7 +434,8 @@ pub extern "C" fn tl_auto_pass(h: u32) -> i32 {
 /// `u32::MAX` for rule options that mean nothing.
 #[no_mangle]
 pub extern "C" fn tl_new(seed_hi: u32, seed_lo: u32, starter: i32, seated: u32, rules: u32) -> u32 {
-    let Some(t) = new_table(seed_of(seed_hi, seed_lo), starter, seated, rules) else { return u32::MAX };
+    let Some(table) = new_table(seed_of(seed_hi, seed_lo), starter, seated, rules) else { return u32::MAX };
+    let t = Slot { table, rounds: [0; SEATS], chops: [0; SEATS] };
     TABLES.with(|tables| {
         let mut tables = tables.borrow_mut();
         match tables.iter().position(|s| s.is_none()) {
@@ -468,9 +483,46 @@ pub extern "C" fn tl_apply(h: u32, seat: u32, cards: f64) -> i32 {
     if seat >= SEATS as u32 {
         return BAD_INPUT;
     }
-    with_table(h, |t| match t.apply(seat as u8, mv) {
-        Ok(o) => outcome_code(o),
+    with_slot(h, |s| match s.table.apply(seat as u8, mv) {
+        Ok(o) => {
+            if o.chop {
+                s.chops[seat as usize] += 1;
+            }
+            if let Some(w) = o.round_won_by {
+                s.rounds[w as usize] += 1;
+            }
+            outcome_code(o)
+        }
         Err(r) => -refusal_code(r),
+    })
+    .unwrap_or(NO_TABLE)
+}
+
+/// The weekly points each seat earns from the finished hand
+/// (`arcade_core::hand_points::tien_len`), packed 8 bits a seat (seat s in
+/// bits 8s to 8s + 7); -1 while the hand is not over, -9 for no table. The
+/// masks (bit s for seat s), from what the table saw: a person sits there,
+/// made a move of their own, left during the hand, is connected and not
+/// away.
+#[no_mangle]
+pub extern "C" fn tl_points(h: u32, human: u32, acted: u32, left: u32, present: u32) -> i32 {
+    with_slot(h, |s| {
+        let t = &s.table;
+        if !t.is_over() {
+            return -1;
+        }
+        let bit = |mask: u32, i: usize| mask & (1 << i) != 0;
+        let seats = core::array::from_fn(|i| hand_points::Seat {
+            human: bit(human, i),
+            acted: bit(acted, i),
+            left: bit(left, i),
+            present: bit(present, i),
+            place: t.place(i as u8).unwrap_or(0),
+            rounds: s.rounds[i],
+            chops: s.chops[i],
+        });
+        let points = hand_points::tien_len(&seats, t.history.len() as u32);
+        points.iter().enumerate().fold(0, |packed, (i, &p)| packed | (p.min(127) as i32) << (8 * i))
     })
     .unwrap_or(NO_TABLE)
 }
@@ -572,6 +624,86 @@ mod tests {
         let s = with_table(b, |t| t.settlement().unwrap()).unwrap();
         assert!(s.is_balanced());
         assert!(view(b).contains("\"over\":true"));
+    }
+
+    /// Plays a hand by bots through the interface; returns its moves and,
+    /// recounted from each outcome code, the rounds won and chops made per seat.
+    fn bot_hand(h: u32, salt: u32) -> (Vec<(u32, f64)>, [u32; SEATS], [u32; SEATS]) {
+        let (mut moves, mut rounds, mut chops) = (Vec::new(), [0; SEATS], [0; SEATS]);
+        for n in 0..400u32 {
+            let m = tl_bot(h, n % 3, salt, n);
+            if m == -2.0 {
+                return (moves, rounds, chops);
+            }
+            let seat = with_table(h, |t| t.turn).unwrap() as u32;
+            let out = tl_apply(h, seat, m);
+            assert!(out > 0);
+            if out & 2 != 0 {
+                chops[seat as usize] += 1;
+            }
+            if out & 8 != 0 {
+                rounds[((out >> 8) & 15) as usize] += 1;
+            }
+            moves.push((seat, m));
+        }
+        panic!("the hand did not end");
+    }
+
+    fn unpack(p: i32) -> [u32; SEATS] {
+        std::array::from_fn(|s| ((p >> (8 * s)) & 255) as u32)
+    }
+
+    fn expected(h: u32, rounds: [u32; SEATS], chops: [u32; SEATS], acted: u32) -> [u32; SEATS] {
+        let seats = std::array::from_fn(|i| hand_points::Seat {
+            human: true,
+            acted: acted & (1 << i) != 0,
+            left: false,
+            present: true,
+            place: with_table(h, |t| t.place(i as u8)).unwrap().unwrap_or(0),
+            rounds: rounds[i],
+            chops: chops[i],
+        });
+        hand_points::tien_len(&seats, with_table(h, |t| t.history.len()).unwrap() as u32)
+    }
+
+    #[test]
+    fn a_hands_points_count_the_rounds_and_chops_each_outcome_gave() {
+        let mut chopped = 0;
+        for k in 0..60u32 {
+            let seated = [15, 15, 0b0111, 0b1101][k as usize % 4];
+            let h = tl_new(k, 77, (k % 5) as i32 - 1, seated, Rules::default().bits());
+            if with_table(h, |t| t.is_over()).unwrap() {
+                tl_free(h);
+                continue;
+            }
+            assert_eq!(tl_points(h, 15, 15, 0, 15), -1, "not before the end");
+            let (moves, rounds, chops) = bot_hand(h, k);
+            chopped += chops.iter().sum::<u32>();
+            let all = unpack(tl_points(h, 15, 15, 0, 15));
+            assert_eq!(all, expected(h, rounds, chops, 15), "hand {k}");
+            assert_eq!(unpack(tl_points(h, 0b0111, 0b0011, 0b0010, 15)), std::array::from_fn(|s| if s == 0 { all[0] } else { 0 }), "hand {k}: bots, stand-ins and leavers earn nothing");
+            tl_free(h);
+            let again = tl_new(k, 77, (k % 5) as i32 - 1, seated, Rules::default().bits());
+            assert_eq!(again, h, "the slot is used again");
+            for (seat, m) in &moves {
+                assert!(tl_apply(again, *seat, *m) > 0);
+            }
+            assert_eq!(unpack(tl_points(again, 15, 15, 0, 15)), all, "hand {k}: a hand rebuilt from its moves counts the same");
+            tl_free(again);
+        }
+        assert!(chopped > 0, "some hands had chops");
+        assert_eq!(tl_points(u32::MAX, 15, 15, 0, 15), NO_TABLE);
+    }
+
+    #[test]
+    fn a_hand_won_at_the_deal_pays_its_winner_when_present() {
+        let seed = (0..100_000u64).find(|&s| new_table(s, -1, 15, Rules::default().bits()).unwrap().is_over()).expect("a deal won outright");
+        let h = tl_new((seed >> 32) as u32, seed as u32, -1, 15, Rules::default().bits());
+        let winner = with_table(h, |t| t.finish[0]).unwrap() as usize;
+        let paid = unpack(tl_points(h, 15, 15, 0, 15));
+        assert_eq!(paid, std::array::from_fn(|s| if s == winner { proto::points_for(proto::TIEN_LEN_PLACE_POINTS[0], true, false) } else { 0 }));
+        assert_eq!(unpack(tl_points(h, 15, 15, 0, 15 & !(1 << winner))), [0; SEATS]);
+        tl_free(h);
     }
 }
 

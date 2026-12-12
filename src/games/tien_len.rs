@@ -42,9 +42,9 @@ pub use online::open_online;
 /// Points for finishing 1st to 4th.
 pub const PLACE_POINTS: [u32; 4] = proto::TIEN_LEN_PLACE_POINTS;
 /// Points for winning a round (everyone else passed).
-pub const ROUND_POINTS: u32 = 20;
+pub const ROUND_POINTS: u32 = proto::TIEN_LEN_ROUND_POINTS;
 /// Points for chopping (beating a 2 or a bomb with a bomb).
-pub const CHOP_POINTS: u32 = 50;
+pub const CHOP_POINTS: u32 = proto::TIEN_LEN_CHOP_POINTS;
 
 /// The bots' names, by seat (seat 0 is the player). Play goes 0, 1, 2, 3:
 /// from the player to the right, the top, the left (counter-clockwise).
@@ -2495,7 +2495,7 @@ mod tests {
             assert!(g.table.is_over(), "the whole table is ranked");
             let place = g.table.place(0).unwrap();
             assert_eq!(g.status == Status::Won, place == 1, "seed {seed}");
-            let expected = (PLACE_POINTS[place as usize - 1] + g.rounds * ROUND_POINTS + g.chops * CHOP_POINTS) * g.mult();
+            let expected = proto::tien_len_score(place, g.rounds, g.chops, g.mult());
             assert_eq!(g.score, expected, "seed {seed}");
             let before = g.score;
             idle(&mut g, 200);

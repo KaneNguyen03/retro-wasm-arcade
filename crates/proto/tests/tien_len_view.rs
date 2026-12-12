@@ -102,6 +102,8 @@ fn old_parse(text: &str) -> Option<TienLenView> {
         cong: std::array::from_fn(|i| f.flag(&format!("result.breakdown.cong.{i}"))),
         stuck: std::array::from_fn(|i| f.flag(&format!("result.breakdown.stuck.{i}"))),
         doubled: f.flag("result.breakdown.doubled"),
+        earned: f.int("result.earned").filter(|p| (0..=1000).contains(p)).map(|p| p as u32),
+        points: f.int("result.points").filter(|p| (0..=1000).contains(p)).map(|p| p as u32),
     });
     let tally = (0..8)
         .map_while(|i| {
@@ -185,7 +187,7 @@ fn every_frame_the_goldens_send_down_reads_as_the_old_parser_read_it() {
     assert!(states > 250 && views > states, "the goldens lost their frames");
 }
 
-const READ: [&str; 69] = [
+const READ: [&str; 71] = [
     "t", "table", "kind", "room", "code", "phase", "you", "waiting", "host", "autoFinish", "practice.points", "rules", "handRules", "startsIn",
     "stake.on", "stake.unit", "stake.mine", "stake.reason", "seats.N.kind", "seats.N.name", "seats.N.connected", "seats.N.away", "seats.N.cards",
     "seats.N.staked", "seats.N.host", "seats.N.next", "seats.N.ready", "seats.N.level", "hand.n", "hand.ply", "hand.turn", "hand.turnLeft",
@@ -193,7 +195,8 @@ const READ: [&str; 69] = [
     "hand.auto", "hand.seated", "hand.cong.N", "hand.stuck.N", "last.seat", "last.move", "last.chop", "last.round", "last.finished", "last.bot",
     "last.auto", "result.units.N", "result.coins.N", "result.finish.N", "result.instant.seat", "result.aborted", "result.hands.N",
     "result.outWith.N", "result.n", "result.plies", "result.breakdown.places.N", "result.breakdown.chops.N", "result.breakdown.leftovers.N",
-    "result.breakdown.cong.N", "result.breakdown.stuck.N", "result.breakdown.doubled", "tally.N.name", "tally.N.units", "tally.N.seat",
+    "result.breakdown.cong.N", "result.breakdown.stuck.N", "result.breakdown.doubled", "result.earned", "result.points", "tally.N.name",
+    "tally.N.units", "tally.N.seat",
 ];
 
 const EXTRA_KEYS: [&str; 6] = ["game", "seats.4.kind", "hand.finish.3", "result.finish.3", "result.units.4", "tally.8.name"];
@@ -251,6 +254,11 @@ fn odd_values_read_as_they_always_have() {
     let r = read("t=state\nresult.units.0=x\nresult.aborted=false\nresult.units.1=4294967297\nresult.coins.2=-4294967297\nresult.coins.3=99999999\nresult.n=-1\nresult.plies=10001\nresult.breakdown.places.0=-10000").result.unwrap();
     assert_eq!((r.units, r.coins, r.aborted), ([0, 1, 0, 0], [None, None, Some(-1), Some(99_999_999)], true));
     assert_eq!((r.n, r.plies, r.places[0], read("t=state\nresult.n=1e12\nresult.units.0=1").result.unwrap().n), (0, 10_000, -9999, u32::MAX));
+    let pts = |text: &str| read(&format!("t=state\nresult.units.0=1\n{text}")).result.map(|r| (r.earned, r.points)).unwrap();
+    assert_eq!(pts("result.earned=23\nresult.points=10"), (Some(23), Some(10)));
+    assert_eq!(pts("result.earned=23"), (Some(23), None));
+    assert_eq!(pts("result.earned=-1\nresult.points=1001"), (None, None));
+    assert_eq!(pts("result.earned=0\nresult.points=x"), (Some(0), None));
     assert!(read("t=state\nhand.n=x").hand.is_none() && read("t=state\nresult.units=1").result.is_none());
     let h = read("t=state\nhand.n=-5\nhand.turn=9\nhand.mustInclude=52\nhand.seated=16\nhand.turnLeft=1e300").hand.unwrap();
     assert_eq!((h.n, h.turn, h.must_include, h.seated, h.turn_left), (0, 0, None, 15, f32::INFINITY));

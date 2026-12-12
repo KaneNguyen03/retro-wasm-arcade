@@ -10,6 +10,7 @@
 //! good player is never refused. `docs/backend.md` explains each number.
 #![no_std]
 
+pub mod hand_points;
 pub mod settle;
 
 use proto::GAME_IDS;

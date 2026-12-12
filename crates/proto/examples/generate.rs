@@ -32,6 +32,7 @@ fn constants() -> Vec<(&'static str, String)> {
         number(MAX_FROM_SCORE),
         number(WIN_BONUS),
         number(BEST_BONUS),
+        number(DAILY_POINTS),
         texts(GAME_IDS),
         number(BOARD_RANK_CAP),
         number(NICKNAME_MAX),

@@ -3,7 +3,7 @@
 // docs/backend.md describes the API, the data model, the caps and the deploy.
 
 import { BEST_BONUS, judge, pointsFor } from "./games";
-import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, GAME_IDS } from "./gen/proto";
+import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, DAILY_POINTS, GAME_IDS } from "./gen/proto";
 import { dailyLimitOf, quotaResetAt } from "./quota";
 import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
@@ -56,8 +56,8 @@ export interface Deps {
 
 /** Every limit in one place; docs/backend.md says why each value. */
 export const LIMITS = {
-  /** Points one account can bank per day (Vietnam clock). */
-  dailyPoints: 1_000,
+  /** Points one account can bank per day (Vietnam clock), from runs and online hands together. */
+  dailyPoints: DAILY_POINTS,
   /** A run ticket must be spent within this time. */
   ticketTtlMs: 2 * 3600 * 1000,
   /** Run tickets an account may take per hour. */
