@@ -114,7 +114,7 @@
   "TlBack": "Back",
   "TlCancel": "Cancel",
   "TlConnecting": "Connecting…",
-  "TlReconnecting": "Connection lost · reconnecting… a bot plays for you",
+  "TlReconnecting": "Connection lost · reconnecting… a bot plays for you\nReconnecting… a bot plays for you",
   "TlRoomCode": "Room code",
   "TlShare": "Send link",
   "TlStart": "Start",

@@ -723,7 +723,7 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await tap(a, "fun_open");
   await a.d.frames(3);
   check("the host's sticker sheet is open when it is shot", probeOf(await a.d.state()).fun.sheet);
-  await shot(a, "sticker-sheet", "the host's sticker sheet: a bottom sheet with reactions, ten drawn faces and four phrases on quiet tiles, the toggle and close as card-room buttons, clear of the star and chat buttons");
+  await shot(a, "sticker-sheet", "the host's sticker sheet: a bottom sheet with reactions, ten drawn faces and four phrases on quiet tiles, the toggle and close as card-room buttons; clear of the star and chat buttons in the waiting room, over them on a table where it cannot fit above them");
   await tap(a, "fun_close");
   await tap(b, "fun_open");
   await b.d.frames(3);

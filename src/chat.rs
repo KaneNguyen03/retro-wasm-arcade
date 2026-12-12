@@ -77,6 +77,8 @@ impl Line {
 pub struct Ctx {
     pub size: Vec2,
     pub portrait: bool,
+    /// Where the field starts under the window's app bar (0 on a fixed field).
+    pub top: f32,
     /// The chat button (private rooms).
     pub button: Rect,
     /// The stickers button (every table).
@@ -109,15 +111,16 @@ pub struct MenuLay {
     pub mute: Rect,
 }
 
-pub fn menu_lay(size: Vec2, portrait: bool) -> MenuLay {
-    if portrait {
+pub fn menu_lay(cx: &Ctx) -> MenuLay {
+    let size = cx.size;
+    if cx.portrait {
         let panel = Rect::new(16.0, size.y * 0.28, size.x - 32.0, 300.0);
         let w = (panel.w - 24.0 - 3.0 * 8.0) / 4.0;
         let items = std::array::from_fn(|i| Rect::new(panel.x + 12.0 + (i % 4) as f32 * (w + 8.0), panel.y + 56.0 + (i / 4) as f32 * 84.0, w, 76.0));
         MenuLay { panel, items, mute: Rect::new(panel.x + 12.0, panel.bottom() - 66.0, panel.w - 24.0, 54.0) }
     } else {
         let w = 640.0f32.min(size.x - 24.0);
-        let panel = Rect::new((size.x - w) / 2.0, 110.0, w, 250.0);
+        let panel = Rect::new((size.x - w) / 2.0, 110.0f32.min(size.y - 258.0).max(cx.top + 8.0), w, 250.0);
         let cw = (w - 24.0 - 6.0 * 8.0) / 7.0;
         let items = std::array::from_fn(|i| Rect::new(panel.x + 12.0 + i as f32 * (cw + 8.0), panel.y + 62.0, cw, 92.0));
         MenuLay { panel, items, mute: Rect::new(panel.center().x - 140.0, panel.bottom() - 74.0, 280.0, 62.0) }
@@ -142,33 +145,41 @@ const TILE_TALL: f32 = 66.0;
 const TILE_WIDE: f32 = 72.0;
 const TOGGLE_SPAN: f32 = 3.25;
 
-pub fn sheet_lay(size: Vec2, portrait: bool) -> SheetLay {
-    let (w, h, cols) = if portrait { (size.x, TILE_TALL, [4, 2, 5, 2]) } else { ((size.x - 2.0 * SHEET_PAD).min(SHEET_MAX_W), TILE_WIDE, [4, 4, 10, 4]) };
+pub fn sheet_lay(cx: &Ctx) -> SheetLay {
+    let (size, portrait) = (cx.size, cx.portrait);
+    let (w, tile, cols) = if portrait { (size.x, TILE_TALL, [4, 2, 5, 2]) } else { ((size.x - 2.0 * SHEET_PAD).min(SHEET_MAX_W), TILE_WIDE, [4, 4, 10, 4]) };
     let x = (size.x - w) / 2.0;
     let faces = fun::REACT_FACES.len();
     let groups = [faces, crate::tables::REACTIONS - faces, fun::STICKERS - fun::PHRASES.len(), fun::PHRASES.len()];
-    let (mut tiles, mut y) = (Vec::new(), SHEET_PAD + h + SHEET_GAP);
+    let rows = 1 + groups.iter().zip(&cols).map(|(&n, &c)| n.div_ceil(c)).sum::<usize>();
+    let fit = |pad: f32, gap: f32| (size.y - cx.top - 2.0 * pad - (rows - 1) as f32 * gap) / rows as f32;
+    let (pad, gap) = if fit(SHEET_PAD, SHEET_GAP) >= 44.0 { (SHEET_PAD, SHEET_GAP) } else { (8.0, 4.0) };
+    let h = tile.min(fit(pad, gap)).max(44.0);
+    let (mut tiles, mut y) = (Vec::new(), pad + h + gap);
     for (&n, &c) in groups.iter().zip(&cols) {
-        let tw = (w - 2.0 * SHEET_PAD - (c - 1) as f32 * SHEET_GAP) / c as f32;
-        tiles.extend((0..n).map(|i| Rect::new(x + SHEET_PAD + (i % c) as f32 * (tw + SHEET_GAP), y + (i / c) as f32 * (h + SHEET_GAP), tw, h)));
-        y = tiles.last().map_or(y, |t: &Rect| t.bottom() + SHEET_GAP);
+        let tw = (w - 2.0 * pad - (c - 1) as f32 * gap) / c as f32;
+        tiles.extend((0..n).map(|i| Rect::new(x + pad + (i % c) as f32 * (tw + gap), y + (i / c) as f32 * (h + gap), tw, h)));
+        y = tiles.last().map_or(y, |t: &Rect| t.bottom() + gap);
     }
-    let ph = y - SHEET_GAP + SHEET_PAD;
-    let top = size.y - ph;
-    let close = Rect::new(x + w - SHEET_PAD - h, top + SHEET_PAD, h, h);
+    let ph = y - gap + pad;
+    let b = cx.button.combine_with(cx.fun_button);
+    let top = if size.y - ph < b.bottom() && b.y - 8.0 - ph >= cx.top { b.y - 8.0 - ph } else { size.y - ph };
+    let close = Rect::new(x + w - pad - h, top + pad, h, h);
     let at = |i: usize| tiles[i].offset(vec2(0.0, top));
     SheetLay {
         panel: Rect::new(x, top, w, ph),
         close,
-        toggle: Rect::new(close.x - SHEET_GAP - TOGGLE_SPAN * h, close.y, TOGGLE_SPAN * h, h),
+        toggle: Rect::new(close.x - gap - TOGGLE_SPAN * h, close.y, TOGGLE_SPAN * h, h),
         reacts: std::array::from_fn(at),
         cells: std::array::from_fn(|i| at(crate::tables::REACTIONS + i)),
     }
 }
 
-pub fn lay(size: Vec2, portrait: bool) -> Lay {
-    if portrait {
-        let panel = Rect::new(10.0, 70.0, size.x - 20.0, (size.y - 170.0).min(600.0));
+pub fn lay(cx: &Ctx) -> Lay {
+    let size = cx.size;
+    if cx.portrait {
+        let y = (cx.top + 12.0).max(70.0);
+        let panel = Rect::new(10.0, y, size.x - 20.0, (size.y - y - 100.0).min(600.0));
         let b = 52.0;
         let close = Rect::new(panel.right() - 12.0 - b, panel.y + 10.0, b, b);
         let toggle = Rect::new(close.x - 10.0 - 140.0, panel.y + 10.0, 140.0, b);
@@ -178,7 +189,7 @@ pub fn lay(size: Vec2, portrait: bool) -> Lay {
         Lay { panel, close, toggle, field, send, list }
     } else {
         let w = 480.0f32.min(size.x - 24.0);
-        let panel = Rect::new(size.x - 12.0 - w, 12.0, w, size.y - 24.0);
+        let panel = Rect::new(size.x - 12.0 - w, cx.top + 12.0, w, size.y - 24.0 - cx.top);
         let b = 60.0;
         let close = Rect::new(panel.right() - 12.0 - b, panel.y + 10.0, b, b);
         let toggle = Rect::new(close.x - 10.0 - 150.0, panel.y + 10.0, 150.0, b);
@@ -485,7 +496,7 @@ impl Chat {
         let hit = |r: Rect| tap.is_some_and(|p| r.contains(p));
         let ready = self.fun_ready();
         if self.open {
-            let l = lay(cx.size, cx.portrait);
+            let l = lay(cx);
             if hit(l.close) {
                 self.open = false;
                 sound::play(Sfx::Back);
@@ -505,7 +516,7 @@ impl Chat {
             return true;
         }
         if self.fun.sheet {
-            let (s, press) = (sheet_lay(cx.size, cx.portrait), self.press);
+            let (s, press) = (sheet_lay(cx), self.press);
             let up = |r: Rect| press.tapped(r);
             if let Some(i) = s.reacts.iter().position(|r| up(*r)) {
                 if self.cooldown <= 0.0 && self.you.is_some() && send(ClientMsg::React { id: i as u8 }) {
@@ -532,7 +543,7 @@ impl Chat {
             return true;
         }
         if let Some(seat) = self.menu {
-            let m = menu_lay(cx.size, cx.portrait);
+            let m = menu_lay(cx);
             if let Some(i) = m.items.iter().position(|r| hit(*r)) {
                 if ready && send(ClientMsg::Throw { item: i as u8, to: seat }) {
                     self.cooldown = GAP;
@@ -626,16 +637,16 @@ impl Chat {
             out.push((format!("seat_{}", s.seat), s.area));
         }
         if self.open {
-            let l = lay(cx.size, cx.portrait);
+            let l = lay(cx);
             out.extend([("chat_send".into(), l.send), ("chat_close".into(), l.close), ("chat_toggle".into(), l.toggle)]);
         }
         if self.menu.is_some() {
-            let m = menu_lay(cx.size, cx.portrait);
+            let m = menu_lay(cx);
             out.push(("mute".into(), m.mute));
             out.extend(m.items.iter().enumerate().map(|(i, r)| (format!("throw_{i}"), *r)));
         }
         if self.fun.sheet {
-            let s = sheet_lay(cx.size, cx.portrait);
+            let s = sheet_lay(cx);
             out.extend([("fun_close".into(), s.close), ("fun_toggle".into(), s.toggle)]);
             out.extend(s.reacts.iter().enumerate().map(|(i, r)| (format!("react_{i}"), *r)));
             out.extend(s.cells.iter().enumerate().map(|(i, r)| (format!("sticker_{i}"), *r)));
@@ -684,7 +695,7 @@ impl Chat {
     }
 
     fn draw_menu(&self, cx: &Ctx, seat: u8, text: f32, small: f32) {
-        let m = menu_lay(cx.size, cx.portrait);
+        let m = menu_lay(cx);
         sheet_back(cx, m.panel);
         let name = match self.seats.get(seat as usize) {
             Some((_, n)) if !n.is_empty() => n.clone(),
@@ -708,7 +719,7 @@ impl Chat {
     }
 
     fn draw_sheet(&self, cx: &Ctx) {
-        let (s, p, k) = (sheet_lay(cx.size, cx.portrait), crate::cards_art::pal(), kit::field_k());
+        let (s, p, k) = (sheet_lay(cx), crate::cards_art::pal(), kit::field_k());
         let mut sheet = kit::Sheet::new(cx.size.x, cx.size.y, 0.0, 0.0, 0);
         sheet.panel = s.panel;
         sheet.draw(cx.size.x, cx.size.y, 1.0);
@@ -738,7 +749,7 @@ impl Chat {
     }
 
     fn draw_panel(&self, cx: &Ctx, text: f32, small: f32, t: f32) {
-        let l = lay(cx.size, cx.portrait);
+        let l = lay(cx);
         art::rect(0.0, 0.0, cx.size.x, cx.size.y, alpha(pal::INK, 0.45));
         let p = l.panel;
         art::rrect(Rect::new(p.x, p.y + 6.0, p.w, p.h), 18.0, alpha(pal::INK, 0.7));
@@ -1210,8 +1221,11 @@ fn bubble_fit(room: &fun::Room, spot: &Spot, seats: &[Spot], portrait: bool, siz
     let others: Vec<Rect> = seats.iter().filter(|s| s.seat != spot.seat).filter_map(|s| s.plate).collect();
     let under = bubble_y(spot, Side::Under, h, room.size);
     let wx = clampf(spot.at.x - min / 2.0, 6.0, room.size.x - 6.0 - min);
-    let deep = room.avoid.iter().filter(|a| !others.contains(a) && Some(**a) != spot.plate && a.x < wx + min && a.right() > wx && a.y < under + h && a.bottom() > under - 9.0).fold(under, |y, a| y.max(a.bottom() + 13.0));
-    let rows = [y(first[0]), y(first[1]), y(Side::Right), y(Side::Left), (Side::Right, high), (Side::Left, high), (Side::Under, deep)];
+    let column = |a: &&Rect| !others.contains(a) && Some(**a) != spot.plate && a.x < wx + min && a.right() > wx;
+    let deep = room.avoid.iter().filter(column).filter(|a| a.y < under + h && a.bottom() > under - 9.0).fold(under, |y, a| y.max(a.bottom() + 13.0));
+    let over = bubble_y(spot, Side::Over, h, room.size);
+    let lofty = room.avoid.iter().filter(column).filter(|a| a.y < over + h + 9.0 && a.bottom() > over).fold(over, |y, a| y.min(a.y - 13.0 - h));
+    let rows = [y(first[0]), y(first[1]), y(Side::Right), y(Side::Left), (Side::Right, high), (Side::Left, high), (Side::Under, deep), (Side::Over, lofty)];
     let frames_in = |room: &fun::Room| -> Vec<(Rect, Side)> { rows.into_iter().map(|row| (bubble_frame(room, spot, &walls, row, h, min), row.0)).filter(|f| f.0.y >= 6.0).collect() };
     let frames = frames_in(room);
     let widest = frames.iter().copied().max_by(|a, b| a.0.w.total_cmp(&b.0.w)).unwrap_or((Rect::new(6.0, 6.0, 0.0, h), first[0]));
@@ -1289,6 +1303,7 @@ mod tests {
         Ctx {
             size,
             portrait,
+            top: 0.0,
             button: Rect::new(300.0, 300.0, 60.0, 60.0),
             fun_button: Rect::new(220.0, 300.0, 60.0, 60.0),
             seats: vec![Spot::new(1, vec2(100.0, 100.0), Rect::new(60.0, 60.0, 80.0, 80.0), false, None), Spot::new(2, vec2(200.0, 100.0), Rect::new(160.0, 60.0, 80.0, 80.0), false, None)],
@@ -1424,7 +1439,7 @@ mod tests {
             assert!(c.receive(&format!("t=refused\nreason={reason}\nfor=chat")));
             assert_eq!(c.note.map(|n| n.0), Some(note), "{reason}");
         }
-        let l = lay(cx.size, cx.portrait);
+        let l = lay(&cx);
         c.update(3.0, &Input::default(), &cx, &mut |_| true);
         c.update(0.1, &tap(l.toggle.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.last().unwrap(), r#"{"t":"chatcfg","on":false}"#);
@@ -1439,7 +1454,7 @@ mod tests {
         let cx = ctx(false);
         assert!(c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true));
         assert_eq!(c.menu, Some(1));
-        let r = menu_lay(cx.size, cx.portrait).mute;
+        let r = menu_lay(&cx).mute;
         assert!(c.update(0.1, &tap(r.center()), &cx, &mut |_| true));
         assert!(c.is_muted(1, "Minh"));
         c.receive("t=chat\nseat=1\nname=Minh\ntext=spam\nat=0");
@@ -1467,11 +1482,11 @@ mod tests {
         let cx = ctx(true);
         let mut sent = Vec::new();
         assert!(c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |msg| { sent.push(msg.to_json()); true }));
-        let s = sheet_lay(cx.size, cx.portrait);
+        let s = sheet_lay(&cx);
         click(&mut c, 0.1, s.cells[6].center(), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent, [r#"{"t":"sticker","id":6}"#]);
         assert!(!c.fun.sheet);
-        let m = menu_lay(cx.size, cx.portrait);
+        let m = menu_lay(&cx);
         c.update(0.1, &tap(vec2(100.0, 100.0)), &cx, &mut |_| true);
         c.update(0.1, &tap(m.items[0].center()), &cx, &mut |msg| { sent.push(msg.to_json()); true });
         assert_eq!(sent.len(), 1);
@@ -1499,12 +1514,31 @@ mod tests {
     }
 
     #[test]
+    fn the_sticker_sheet_and_the_panel_fit_under_the_app_bar_of_a_window() {
+        for (w, h, top) in [(320.0, 568.0, 44.0), (360.0, 640.0, 48.0), (390.0, 844.0, 99.0), (844.0, 390.0, 40.0), (667.0, 375.0, 40.0), (740.0, 300.0, 40.0), (568.0, 320.0, 40.0)] {
+            let cx = Ctx { size: vec2(w, h), top, ..ctx(h > w) };
+            let s = sheet_lay(&cx);
+            assert!(s.panel.y >= top && s.panel.bottom() <= h, "{w}x{h}: {:?}", s.panel);
+            for r in [s.close, s.toggle].into_iter().chain(s.reacts).chain(s.cells) {
+                assert!(r.w >= 44.0 && r.h >= 44.0 && r.y >= top, "{w}x{h}: {r:?}");
+            }
+            let l = lay(&cx);
+            assert!(l.close.y >= top && l.toggle.y >= top && l.panel.bottom() <= h, "{w}x{h}: {:?}", l.panel);
+            let m = menu_lay(&cx);
+            assert!(m.panel.y >= top && m.panel.bottom() <= h, "{w}x{h}: seat sheet {:?}", m.panel);
+            for r in m.items.into_iter().chain([m.mute]) {
+                assert!(r.w >= 44.0 && r.h >= 44.0 && r.y >= m.panel.y && r.bottom() <= m.panel.bottom(), "{w}x{h}: seat sheet {r:?} in {:?}", m.panel);
+            }
+        }
+    }
+
+    #[test]
     fn panel_buttons_are_big_enough_in_both_orientations() {
         for (portrait, k) in [(true, 0.93), (false, 0.75)] {
             let size = if portrait { vec2(420.0, 760.0) } else { vec2(940.0, 520.0) };
-            let l = lay(size, portrait);
-            let m = menu_lay(size, portrait);
-            let s = sheet_lay(size, portrait);
+            let l = lay(&Ctx { size, ..ctx(portrait) });
+            let m = menu_lay(&Ctx { size, ..ctx(portrait) });
+            let s = sheet_lay(&Ctx { size, ..ctx(portrait) });
             let all = [l.close, l.toggle, l.send, l.field, m.mute, s.close, s.toggle].into_iter().chain(m.items).chain(s.cells);
             for r in all {
                 assert!(r.w * k >= 44.0 && r.h * k >= 44.0, "{r:?}");
@@ -1523,7 +1557,7 @@ mod tests {
         for (w, h) in [(390.0, 844.0), (360.0, 640.0), (768.0, 1024.0), (844.0, 390.0), (667.0, 375.0), (1100.0, 700.0)] {
             let (portrait, bar) = (h > w, crate::hud::Layout::bar(w, h, Default::default()));
             for size in if portrait { [vec2(420.0, 860.0), vec2(420.0, 760.0)] } else { [vec2(1000.0, 520.0), vec2(940.0, 520.0)] } {
-                let (f, s) = (bar.field_with(size, false), sheet_lay(size, portrait));
+                let (f, s) = (bar.field_with(size, false), sheet_lay(&Ctx { size, ..ctx(portrait) }));
                 let k = f.w / size.x;
                 let all: Vec<Rect> = [s.close, s.toggle].into_iter().chain(s.reacts).chain(s.cells).collect();
                 for (i, r) in all.iter().enumerate() {
@@ -1560,7 +1594,7 @@ mod tests {
         let mut c = Chat::default();
         c.receive(&format!("{STATE}\nfun=on"));
         let (cx, mut sent) = (ctx(true), Vec::new());
-        let s = sheet_lay(cx.size, cx.portrait);
+        let s = sheet_lay(&cx);
         let (r, off) = (s.cells[3], s.cells[3].center() - vec2(0.0, s.cells[3].h));
         c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
         c.update(0.1, &tap(r.center()), &cx, &mut |m| { sent.push(m.to_json()); true });
@@ -1572,7 +1606,7 @@ mod tests {
         assert_eq!(sent, [ClientMsg::Sticker { id: 3 }.to_json()]);
         c.update(3.0, &tap(cx.fun_button.center()), &cx, &mut |_| true);
         let wide = ctx(false);
-        let l = sheet_lay(wide.size, wide.portrait);
+        let l = sheet_lay(&wide);
         let p = s.reacts.iter().chain(&s.cells).map(|r| r.center()).find(|p| l.reacts.iter().chain(&l.cells).any(|r| r.contains(*p))).expect("a point on a tile both ways");
         c.update(0.1, &tap(p), &cx, &mut |_| true);
         c.update(0.0, &Input { pointer: p, ..Default::default() }, &wide, &mut |m| { sent.push(m.to_json()); true });
@@ -1586,7 +1620,7 @@ mod tests {
         let mut c = Chat::default();
         c.receive(&format!("{STATE}\nfun=on"));
         let (cx, mut sent) = (ctx(true), Vec::new());
-        let t = sheet_lay(cx.size, cx.portrait).toggle.center();
+        let t = sheet_lay(&cx).toggle.center();
         c.update(0.1, &tap(cx.fun_button.center()), &cx, &mut |_| true);
         c.update(3.0, &tap(t), &cx, &mut |_| true);
         c.receive(STATE);
@@ -1659,7 +1693,7 @@ mod tests {
         let mut c = Chat::default();
         c.receive(&format!("{STATE}\nfun=on"));
         let cx = ctx(true);
-        let (s, m) = (sheet_lay(cx.size, cx.portrait), menu_lay(cx.size, cx.portrait));
+        let (s, m) = (sheet_lay(&cx), menu_lay(&cx));
         let (mut at, mut next): (Vec<(f32, String)>, usize) = (Vec::new(), 0);
         for frame in 0..30 * 30 {
             let input = match (next % 4, frame % 2) {

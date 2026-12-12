@@ -64,9 +64,12 @@ pub struct OptionRow<'a> {
 /// tall enough to tap: at least 44).
 pub fn option_rects(panel: Rect, n: usize) -> Vec<Rect> {
     let top = panel.y + 52.0;
-    let bottom = panel.bottom() - 34.0;
-    let h = ((bottom - top) / n.max(1) as f32).max(44.0);
-    (0..n).map(|i| Rect::new(panel.x + 12.0, top + i as f32 * h, panel.w - 24.0, h - 4.0)).collect()
+    let room = panel.bottom() - 34.0 - top;
+    let cols = if room < 44.0 * n as f32 && n > 1 { 2 } else { 1 };
+    let per = n.div_ceil(cols).max(1);
+    let h = clampf(room / per as f32, 44.0, 70.0);
+    let w = (panel.w - 24.0 - 8.0 * (cols - 1) as f32) / cols as f32;
+    (0..n).map(|i| Rect::new(panel.x + 12.0 + (i / per) as f32 * (w + 8.0), top + (i % per) as f32 * h, w, h - 4.0)).collect()
 }
 
 /// An options sheet: a title, rows (label left, value right in a chip),
@@ -86,7 +89,7 @@ pub fn draw_options(r: Rect, title: &str, rows: &[OptionRow], hint: &str, editab
         art::rrect(chip, 14.0, alpha(lit, if row.on { 0.9 } else { 0.45 }));
         text_center(row.value, chip.center().x, chip.center().y + 5.0, 14.0, if row.on { INK } else { pal::WHITE });
         let room = chip.x - b.x - 18.0;
-        text(row.label, b.x + 10.0, b.center().y + 5.5, fit(row.label, 15.0, room), alpha(pal::WHITE, 0.95));
+        crate::kit::label(row.label, b.x + 10.0, b.center().y + 5.5, 15.0, room, 12.0, alpha(pal::WHITE, 0.95), 0.0);
     }
     text_center(hint, r.center().x, r.bottom() - 13.0, fit(hint, 13.0, r.w - 24.0), alpha(pal::DIM, 0.95));
 }
