@@ -1438,6 +1438,7 @@ export class CardTable extends DurableObject<Env> {
     if (this.state?.credits?.length) {
       await this.creditSoftly();
       if (this.spentInBill) throw this.spentInBill;
+      await this.save();
       this.broadcast();
     }
     // Only once it all went through: a failure is tried again on the next event.

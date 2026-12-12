@@ -282,6 +282,20 @@ describe("online Tiến lên hands earn weekly points", () => {
     for (const p of [host, guest]) expect(await banked(p.id)).toMatchObject({ total: 0, week: 0, rows: [] });
   });
 
+  it("credits dropped while TABLE_POINTS is off stay dropped across an eviction, even when the event that dropped them saved nothing else", async () => {
+    const [host, guest] = await twoPeople();
+    await failCredits(host.table, "D1_ERROR: network connection lost", () => true);
+    await handUntil([host, guest], () => true);
+    await evict(host.table);
+    await vars(host.table, { TABLE_POINTS: "off" });
+    const from = host.inbox.length;
+    host.send({ t: "ping" });
+    await until(() => host.inbox.slice(from).some((m) => m.t === "pong"), "the pong");
+    await evict(host.table);
+    await alarmNow(host.table);
+    for (const p of [host, guest]) expect((await banked(p.id)).rows).toEqual([]);
+  });
+
   it("a bank that fails stays with the table and banks once at the next hand's end; the same credit again banks nothing more", async () => {
     const [host, guest] = await twoPeople();
     let failing = true;
