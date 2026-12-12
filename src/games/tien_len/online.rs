@@ -1442,7 +1442,7 @@ impl TienLen {
         } else {
             tr(S::TlNoStake).to_string()
         };
-        text_center(&s, l.pile.center().x, l.pile.bottom() + 16.0, 12.0, alpha(pal::DIM, 0.85));
+        text_center(&s, l.pile.center().x, l.pile.bottom() + 16.0, crate::ui::size::LABEL, alpha(pal::DIM, 0.85));
     }
 
     /// The end of a hand: every seat's cards left face up at the seats (see
@@ -2429,7 +2429,7 @@ mod tests {
     }
 
     #[test]
-    fn the_points_in_the_sheet_title_and_the_caption_under_the_pile_fit_at_12_or_more() {
+    fn the_points_in_the_sheet_title_fit_at_12_or_more_and_the_caption_under_the_pile_at_13() {
         use crate::common::tests::font_width;
         for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
             crate::i18n::set_lang(lang);
@@ -2447,7 +2447,7 @@ mod tests {
                     let room = g.sheet_rect().w - 30.0;
                     assert!(font_width(&title, 12.0) <= room, "{lang:?} {w}x{h}: {title:?} at 12 in {room}");
                     let caption = tr(S::TlPracticeTable);
-                    assert!(font_width(caption, 12.0) <= g.lay.felt.w - 16.0, "{lang:?} {w}x{h}: {caption:?} under the pile");
+                    assert!(font_width(caption, crate::ui::size::LABEL) <= g.lay.felt.w - 16.0, "{lang:?} {w}x{h}: {caption:?} under the pile");
                 }
             }
         }
