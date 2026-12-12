@@ -1353,11 +1353,13 @@ the PoC and in the tests).
   tables' D1 tally. One batch banks at most 3 credits, oldest first. A
   credit that fails stays queued and is sent again at the next hand's end,
   when the table recovers (a new instance after an eviction, or the first
-  call after a stop or a timed-out event: the read-back then tells the
-  players what was banked), or at the table's close, which waits for it as
+  call after a stop or a timed-out event: the players are sent what was
+  banked at once, and a daily limit met there stops the table before the
+  call does anything else), or at the table's close, which waits for it as
   for a failed bill. A bank never writes over an account whose daily
   counter is already on a later day (a run banked across Vietnam midnight
-  first): that seat stays queued and banks on the later day. A
+  first): that seat stays queued and banks on the later day; a close that
+  meets such a credit tries again later, as after a failed bill. A
   credit for a hand dealt more than 7 days ago is dropped, and the daily
   clean-up deletes `hand_points` rows 8 days after their deal, so a hand's
   key is never banked again once its rows are gone.

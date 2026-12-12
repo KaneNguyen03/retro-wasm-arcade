@@ -1402,7 +1402,9 @@ export class CardTable extends DurableObject<Env> {
    * refused by the escrow, so this is safe); a hand not over that a
    * daily-limit stop cut, or whose turn began more than `CLOCK.turn` plus
    * `CLOCK.cutShort` ago, is aborted, its stakes refunded once; weekly
-   * points still queued are sent again (banking twice changes nothing).
+   * points still queued are sent again (banking twice changes nothing) and
+   * the players told what was banked, and a daily limit met there stops the
+   * table before the event goes on.
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
@@ -1433,7 +1435,11 @@ export class CardTable extends DurableObject<Env> {
       await this.commit();
     }
     this.voidOnReload = false;
-    if (this.state?.credits?.length) await this.creditSoftly();
+    if (this.state?.credits?.length) {
+      await this.creditSoftly();
+      if (this.spentInBill) throw this.spentInBill;
+      this.broadcast();
+    }
     // Only once it all went through: a failure is tried again on the next event.
     this.recovered = true;
   }
@@ -2047,7 +2053,10 @@ export class CardTable extends DurableObject<Env> {
     if (this.env.LOBBY && !s.closeTries) this.spend(REQUEST);
     try {
       await this.bill(true, 2);
-      while (s.credits?.length) await this.sendCredits();
+      for (let left = s.credits?.length ?? 0; left > 0; left = s.credits?.length ?? 0) {
+        await this.sendCredits();
+        if ((s.credits?.length ?? 0) >= left) throw new Error("weekly points wait for an account's later day");
+      }
     } catch (e) {
       if (dailyLimitOf(e)) throw e;
       s.closeTries = (s.closeTries ?? 0) + 1;

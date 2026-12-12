@@ -12,7 +12,7 @@ import { CALL, CHECK, Hand } from "../src/tables/rules";
 import { dayOf, utcDayOf } from "../src/time";
 import { call, DAY, play } from "./helpers";
 import { D1_WRITES } from "./quota-texts";
-import { alarmNow, clock, dailyStop, drained, patch, seeds, snapshot, vars } from "./seams";
+import { alarmNow, clock, dailyStop, drained, patch, seeds, snapshot, vars, writes } from "./seams";
 import { evict } from "./connection-helpers";
 import { advance, deal, plainDeals, Player, playOut, privateRoom, refusal, skew, until } from "./tables-helpers";
 
@@ -218,6 +218,49 @@ describe("online Tiến lên hands earn weekly points", () => {
     const all = 10 + sum(first, 0) + sum(second, 0);
     expect([b.total, b.dayPoints]).toEqual([all, all]);
     expect((await banked(guest.id)).rows.filter((r) => r.hand === key)).toHaveLength(1);
+  });
+
+  it("a table whose credit waits for an account's newer day retries its close, and closes once it banks", async () => {
+    const [host, guest] = await twoPeople();
+    const now = await nowOf(host.table);
+    await env.DB.prepare("UPDATE accounts SET day = ? WHERE id = ?").bind(dayOf(now) + 1, host.id).run();
+    const first = await handUntil([host, guest], () => true);
+    for (const p of [host, guest]) p.send({ t: "leave" });
+    await until(() => host.closedWith !== null && guest.closedWith !== null, "both left");
+    await closeIdle(host.table, false);
+    const st = await snapshot(host.table, (v) => v.state);
+    expect([st!.closeTries, st!.credits!.length], "not closed: the credit waits").toEqual([1, 1]);
+    await skew(host.table, DAY);
+    await closeIdle(host.table);
+    expect((await banked(host.id)).total).toBe(sum(first, 0));
+  });
+
+  it("after an eviction, the points recovery banks reach the players at once, even when a ping woke the table", async () => {
+    const [host, guest] = await twoPeople();
+    await failCredits(host.table, "D1_ERROR: network connection lost", () => true);
+    const first = await handUntil([host, guest], () => true);
+    expect((await host.latest()).result.points).toBeUndefined();
+    await evict(host.table);
+    const from = host.inbox.length;
+    host.send({ t: "ping" });
+    await until(() => host.inbox.slice(from).some((m) => m.t === "pong"), "the pong");
+    const answer = host.inbox.slice(from, host.inbox.findIndex((m, i) => i >= from && m.t === "pong"));
+    const told = answer.find((m) => m.t === "state" && m.result?.points !== undefined);
+    expect(told, "told with the ping's answer, before any alarm").toBeDefined();
+    expect([told!.result.earned, told!.result.points]).toEqual([first.earned[0], first.earned[0]]);
+    expect((await banked(host.id)).total).toBe(sum(first, 0));
+  });
+
+  it("a daily limit met while recovery banks stops the table before its event writes anything", async () => {
+    const [host, guest] = await twoPeople();
+    await failCredits(host.table, "D1_ERROR: network connection lost", () => true);
+    await handUntil([host, guest], () => true);
+    await evict(host.table);
+    await failCredits(host.table, D1_WRITES, () => true);
+    const written = await writes(host.table, () => alarmNow(host.table));
+    expect(written, "no storage write").toBe(0);
+    expect((await dailyStop(host.table)).unread).toBe(true);
+    expect((await banked(host.id)).rows).toEqual([]);
   });
 
   it("a bank that fails stays with the table and banks once at the next hand's end; the same credit again banks nothing more", async () => {
