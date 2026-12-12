@@ -25,6 +25,7 @@ import { dayOf, utcDayOf } from "../time";
 import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
 import { dailyLimitOf, quotaResetAt } from "../quota";
 import { TimedOut, timedDb, within } from "./deadline";
+import { bank, Credit, CREDIT_LASTS_MS, CREDITS_PER_BATCH } from "./points";
 
 const CHAIN_MOVES = 6;
 const REQUEST = TABLE_LIMITS.messagesPerRequest;
@@ -126,8 +127,14 @@ export interface HandState {
   seated?: number;
   /** Tiến lên: the rule options this hand is played by (RULES), fixed at the deal; absent: a hand dealt before options existed. */
   rules?: number;
-  /** Owners at the deal: a replacement seat must never see a previous occupant’s cards. */
+  /** Owners at the deal: a replacement seat must never see a previous occupant’s cards, nor their points. */
   owners?: (string | null)[];
+  /** Random, made at the deal: the key its weekly points are banked under (never the room's code). */
+  key?: string;
+  /** Tiến lên: each seat's weekly points from this hand, before the daily cap (0: none). */
+  earned?: number[];
+  /** Tiến lên: each seat's points as banked, once they are (null: none, or not yet). */
+  credited?: (number | null)[];
   button?: number;
   blind?: number;
 }
@@ -192,6 +199,8 @@ export interface TableState {
   dealTries?: number;
   /** The alarm (real time; null: none) whose write the saved counts include: a table that wakes to another one stored counts the write that set it. */
   alarmAt?: number | null;
+  /** Weekly points of hands that ended, oldest first, until they are banked (./points.ts). */
+  credits?: Credit[];
 }
 
 /** Players the session scoreboard keeps (those seated now first). */
@@ -370,6 +379,7 @@ export class CardTable extends DurableObject<Env> {
   private unread = false;
   private spentInBill: unknown = null;
   private voidOnReload = false;
+  private handEnded = false;
 
   private exclusive<T>(fn: () => Promise<T>, timedOut: () => T, limited: () => T = timedOut): Promise<T> {
     const run = this.queue.then(async () => {
@@ -1383,13 +1393,18 @@ export class CardTable extends DurableObject<Env> {
   // --- The state machine ---------------------------------------------------
 
   /**
-   * At an instance's first event, and at the first event after a timed-out
-   * event or a daily-limit stop's read: finishes what was cut short. Stakes
+   * At a new instance's first event, at the first event after a timed-out
+   * event, and at the event that reads the state again after a daily-limit
+   * stop (and again at the next event if recovery itself failed): finishes
+   * what was cut short. Stakes
    * being held when the object stopped are refunded (the hand goes on
    * without stakes); a settlement cut short is sent again (settling twice is
    * refused by the escrow, so this is safe); a hand not over that a
    * daily-limit stop cut, or whose turn began more than `CLOCK.turn` plus
-   * `CLOCK.cutShort` ago, is aborted, its stakes refunded once.
+   * `CLOCK.cutShort` ago, is aborted, its stakes refunded once; weekly
+   * points still queued are sent again (banking twice changes nothing) and
+   * the players told what was banked, and a daily limit met there stops the
+   * table before the event goes on.
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
@@ -1420,6 +1435,11 @@ export class CardTable extends DurableObject<Env> {
       await this.commit();
     }
     this.voidOnReload = false;
+    if (this.state?.credits?.length) {
+      await this.creditSoftly();
+      if (this.spentInBill) throw this.spentInBill;
+      this.broadcast();
+    }
     // Only once it all went through: a failure is tried again on the next event.
     this.recovered = true;
   }
@@ -1809,9 +1829,9 @@ export class CardTable extends DurableObject<Env> {
       writes: setupWrites,
       keys,
       hold: held ? holdRef : undefined,
-      ...(poker
-        ? { ...poker, owners: s.seats.map((x) => x.account) }
-        : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: dealtRules(s, this.env.TABLE_STAKES === "on") }),
+      owners: s.seats.map((x) => x.account),
+      key: token().slice(0, 16),
+      ...(poker ? poker : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: dealtRules(s, this.env.TABLE_STAKES === "on") }),
     };
     s.phase = "playing";
     s.since = now;
@@ -1909,12 +1929,54 @@ export class CardTable extends DurableObject<Env> {
         breakdown: b ? { ...b, cong: v!.cong, stuck: v!.stuck } : undefined,
       };
       s.lastWinner = v!.finish[0] ?? -1;
+      this.queuePoints(h);
     }
+    this.handEnded = true;
     await this.chargeHand(h);
     this.addTally(units);
     s.hands = h.n;
     s.phase = "results";
     s.since = this.now();
+  }
+
+  private queuePoints(h: HandState): void {
+    const s = this.state!;
+    if (this.env.TABLE_POINTS !== "on" || !h.key || !h.owners || this.now() - h.startedAt > CREDIT_LASTS_MS) return;
+    const mask = (f: (x: Seat, i: number) => boolean) => s.seats.reduce((m, x, i) => (f(x, i) ? m | (1 << i) : m), 0);
+    const human = mask((x, i) => x.kind === "human" && !!x.account && x.account === h.owners![i]);
+    const present = mask((x) => x.offlineSince === null && x.timeouts < AWAY_AFTER && !x.left);
+    const earned = this.table().points(human, mask((x) => x.acted), mask((x) => x.left), present);
+    if (!earned) return;
+    h.earned = earned;
+    const seats = earned.flatMap((earned, seat) => (earned > 0 ? [{ seat, account: h.owners![seat]!, earned }] : []));
+    if (seats.length === 0 || s.credits?.some((c) => c.key === h.key)) return;
+    s.credits = [...(s.credits ?? []), { key: h.key, game: gameOf(s), at: h.startedAt, seats }];
+  }
+
+  private async sendCredits(): Promise<void> {
+    const s = this.state;
+    if (!s?.credits?.length) return;
+    const now = this.now();
+    s.credits = s.credits.filter((c) => now - c.at <= CREDIT_LASTS_MS);
+    const batch = s.credits.slice(0, CREDITS_PER_BATCH);
+    if (batch.length === 0) return;
+    const banked = await bank(this.db, batch, now);
+    s.credits = s.credits.filter((c) => !batch.includes(c) || c.seats.some((x) => !banked.get(c.key)?.has(x.account)));
+    const h = s.hand;
+    const got = h?.key ? banked.get(h.key) : undefined;
+    if (h && got) h.credited = s.seats.map((_, i) => got.get(h.owners?.[i] ?? "") ?? null);
+  }
+
+  private async creditSoftly(): Promise<void> {
+    try {
+      await this.sendCredits();
+    } catch (e) {
+      if (dailyLimitOf(e)) {
+        this.spentInBill ??= e;
+        return;
+      }
+      console.error("banking hand points failed", e instanceof Error ? e.message : String(e));
+    }
   }
 
   /**
@@ -1991,6 +2053,10 @@ export class CardTable extends DurableObject<Env> {
     if (this.env.LOBBY && !s.closeTries) this.spend(REQUEST);
     try {
       await this.bill(true, 2);
+      for (let left = s.credits?.length ?? 0; left > 0; left = s.credits?.length ?? 0) {
+        await this.sendCredits();
+        if ((s.credits?.length ?? 0) >= left) throw new Error("weekly points wait for an account's later day");
+      }
     } catch (e) {
       if (dailyLimitOf(e)) throw e;
       s.closeTries = (s.closeTries ?? 0) + 1;
@@ -2028,6 +2094,10 @@ export class CardTable extends DurableObject<Env> {
     if (this.refreshDue()) await this.report(false);
     await this.schedule();
     await this.save();
+    if (this.handEnded) {
+      this.handEnded = false;
+      await this.creditSoftly();
+    }
     await this.report();
     await this.schedule();
     if (broadcast) this.broadcast();
@@ -2364,9 +2434,16 @@ export class CardTable extends DurableObject<Env> {
             }
           : null,
       last: h?.last ?? null,
-      result: s.phase === "results" && h?.result ? h.result : null,
+      result: s.phase === "results" && h?.result ? { ...h.result, ...this.pointsOf(h, you, account) } : null,
       stake: { on: this.env.TABLE_STAKES === "on", unit: rules.unit, hold: rules.hold, mine: staked ? staked.hold : 0, reason: h?.noStake[account] ?? null },
     };
+  }
+
+  private pointsOf(h: HandState, you: number, account: string): { earned?: number; points?: number } {
+    const earned = you >= 0 && h.owners?.[you] === account ? (h.earned?.[you] ?? 0) : 0;
+    if (earned <= 0) return {};
+    const points = h.credited?.[you];
+    return typeof points === "number" ? { earned, points } : { earned };
   }
 
   /**

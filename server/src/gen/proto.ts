@@ -1,6 +1,7 @@
 export const MAX_FROM_SCORE = 50;
 export const WIN_BONUS = 15;
 export const BEST_BONUS = 5;
+export const DAILY_POINTS = 1000;
 export const GAME_IDS = ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"];
 export const BOARD_RANK_CAP = 1000;
 export const NICKNAME_MAX = 16;

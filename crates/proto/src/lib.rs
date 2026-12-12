@@ -57,6 +57,10 @@ pub fn points_for(score: u32, won: bool, new_best: bool) -> u32 {
     from_score + if won { WIN_BONUS } else { 0 } + if new_best { BEST_BONUS } else { 0 }
 }
 
+/// Points one account can bank per day (Vietnam clock), from runs and online
+/// hands together.
+pub const DAILY_POINTS: u32 = 1_000;
+
 /// The furthest the weekly board counts a player's rank: one further down is
 /// told `BOARD_RANK_CAP + 1`, and the client shows "1,000+".
 pub const BOARD_RANK_CAP: u32 = 1000;
@@ -75,6 +79,19 @@ pub const MIN_RUN_SECONDS: u32 = 2;
 pub const TIEN_LEN_PLACE_POINTS: [u32; 4] = [300, 150, 60, 0];
 /// Offline Tiến lên's points multiplier per room, lowest first.
 pub const TIEN_LEN_ROOM_MULTS: [u32; 3] = [1, 2, 3];
+/// Tiến lên's points for each round a seat wins, before the multiplier.
+pub const TIEN_LEN_ROUND_POINTS: u32 = 20;
+/// Tiến lên's points for each chop a seat makes, before the multiplier.
+pub const TIEN_LEN_CHOP_POINTS: u32 = 50;
+
+/// A Tiến lên hand's score for one seat: its place's points (`place` 1 to
+/// 4; anything else, none), the rounds it won and the chops it made, times
+/// the room's multiplier `mult`. Offline hands score this as they go; an
+/// online hand scores it once over, at multiplier 1.
+pub fn tien_len_score(place: u8, rounds: u32, chops: u32, mult: u32) -> u32 {
+    let placed = (place as usize).checked_sub(1).and_then(|i| TIEN_LEN_PLACE_POINTS.get(i)).copied().unwrap_or(0);
+    (placed + rounds * TIEN_LEN_ROUND_POINTS + chops * TIEN_LEN_CHOP_POINTS) * mult
+}
 /// The most an offline Tiến lên win at the deal (an instant win) scores:
 /// first place in the top room, with no round played. The server accepts a
 /// win scoring this or less before the shortest win by play.
@@ -437,6 +454,23 @@ mod tests {
         for (chips, blind) in PRACTICE_POKER {
             assert!(PRACTICE_CHIPS.contains(&chips) && PRACTICE_BLINDS.contains(&blind) && blind * 10 <= chips, "{chips} {blind}");
         }
+    }
+
+    #[test]
+    fn a_tien_len_hand_scores_its_place_its_rounds_and_its_chops_times_the_room() {
+        assert_eq!((TIEN_LEN_ROUND_POINTS, TIEN_LEN_CHOP_POINTS), (20, 50));
+        assert_eq!(tien_len_score(1, 2, 1, 1), 390);
+        assert_eq!(tien_len_score(4, 0, 0, 1), 0);
+        assert_eq!(tien_len_score(4, 1, 0, 1), 20);
+        assert_eq!(tien_len_score(2, 1, 0, 3), 510);
+        assert_eq!(tien_len_score(3, 0, 2, 2), 320);
+        assert_eq!(tien_len_score(0, 3, 0, 1), 60, "not placed: no place points");
+        assert_eq!(tien_len_score(5, 0, 0, 1), 0, "no fifth place");
+    }
+
+    #[test]
+    fn a_day_banks_at_most_a_thousand_points() {
+        assert_eq!(DAILY_POINTS, 1_000);
     }
 
     #[test]

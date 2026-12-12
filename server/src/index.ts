@@ -3,7 +3,7 @@
 // docs/backend.md describes the API, the data model, the caps and the deploy.
 
 import { BEST_BONUS, judge, pointsFor } from "./games";
-import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, GAME_IDS } from "./gen/proto";
+import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, DAILY_POINTS, GAME_IDS } from "./gen/proto";
 import { dailyLimitOf, quotaResetAt } from "./quota";
 import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
@@ -12,6 +12,7 @@ import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from ".
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
 import { dealRows, gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS, tableBudgets } from "./tables/config";
 import type { AdmitRequest } from "./tables/table";
+import { HAND_POINTS_KEPT_MS } from "./tables/points";
 
 // The Durable Objects of the online tables (docs/online-tables.md).
 export { CardTable } from "./tables/table";
@@ -31,6 +32,8 @@ export interface Env {
   LOBBY: DurableObjectNamespace<import("./tables/lobby").TableLobby>;
   /** "on": tables hold and settle coin stakes. Anything else: practice tables, no coins move. */
   TABLE_STAKES?: string;
+  /** "on": a Tiến lên hand's people bank its weekly points (tables/points.ts). Anything else: online hands earn none. */
+  TABLE_POINTS?: string;
   /** Where a private room's share link opens, up to the code (default: the live arcade's "?room="). */
   SHARE_BASE?: string;
   /** The D1 rows tables may write in a UTC day, when not TABLE_LIMITS.d1RowsAllTablesDay (a small budget for the PoC, whose database shares the account's quota; see tableBudgets). */
@@ -56,8 +59,8 @@ export interface Deps {
 
 /** Every limit in one place; docs/backend.md says why each value. */
 export const LIMITS = {
-  /** Points one account can bank per day (Vietnam clock). */
-  dailyPoints: 1_000,
+  /** Points one account can bank per day (Vietnam clock), from runs and online hands together. */
+  dailyPoints: DAILY_POINTS,
   /** A run ticket must be spent within this time. */
   ticketTtlMs: 2 * 3600 * 1000,
   /** Run tickets an account may take per hour. */
@@ -1270,6 +1273,7 @@ export async function cleanUp(env: Env, now: number): Promise<void> {
     env.DB.prepare("DELETE FROM table_hands WHERE day < ?").bind(dayOf(now) - 1),
     env.DB.prepare("DELETE FROM table_writes WHERE day < ?").bind(utcDayOf(now) - 1),
     env.DB.prepare("DELETE FROM table_holds WHERE at < ?").bind(now - TABLE_LIMITS.holdLastsMs),
+    env.DB.prepare("DELETE FROM hand_points WHERE at < ?").bind(now - HAND_POINTS_KEPT_MS),
     env.DB.prepare("DELETE FROM meta WHERE key LIKE 'tables_salt:%' AND CAST(substr(key, 13) AS INTEGER) < ?").bind(dayOf(now) - 1),
   ]);
 }
