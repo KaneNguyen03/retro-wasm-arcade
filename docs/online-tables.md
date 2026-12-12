@@ -1677,8 +1677,11 @@ Coins stay off (`TABLE_STAKES = "off"`). To turn stakes on later: set
 `TABLE_STAKES = "on"` in `[vars]` of `server/wrangler.toml`, merge, deploy the
 Worker. Weekly points for online hands ("Weekly points") are on
 (`TABLE_POINTS = "on"`, `migrations/0009_hand_points.sql` applied with the
-others); to stop them, set it to "off", merge and deploy the Worker. The
-Worker goes first, then the site.
+others); to stop them, set it to "off", merge and deploy the Worker.
+Jenkins deploys the site, then the Worker, so a change that turns them on
+and changes the page with it leaves a few minutes when the page says hands
+earn weekly points and the old Worker banks none; deploying the Worker by
+hand first (`scripts/deploy-api.sh`) closes that gap.
 
 ## Not covered
 

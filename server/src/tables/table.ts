@@ -1967,8 +1967,9 @@ export class CardTable extends DurableObject<Env> {
     s.credits = s.credits.filter((c) => !batch.includes(c) || c.seats.some((x) => !banked.get(c.key)?.has(x.account)));
     const h = s.hand;
     const got = h?.key ? banked.get(h.key) : undefined;
+    const shown = JSON.stringify(h?.credited);
     if (h && got) h.credited = s.seats.map((_, i) => got.get(h.owners?.[i] ?? "") ?? null);
-    return s.credits.length !== held;
+    return s.credits.length !== held || JSON.stringify(h?.credited) !== shown;
   }
 
   private async creditSoftly(): Promise<boolean> {
