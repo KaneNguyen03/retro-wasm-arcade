@@ -1442,7 +1442,7 @@ impl TienLen {
         } else {
             tr(S::TlNoStake).to_string()
         };
-        text_center(&s, l.pile.center().x, l.pile.bottom() + 13.0, 12.0, alpha(pal::DIM, 0.85));
+        text_center(&s, l.pile.center().x, l.pile.bottom() + 16.0, 12.0, alpha(pal::DIM, 0.85));
     }
 
     /// The end of a hand: every seat's cards left face up at the seats (see
