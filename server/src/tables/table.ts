@@ -1383,11 +1383,13 @@ export class CardTable extends DurableObject<Env> {
   // --- The state machine ---------------------------------------------------
 
   /**
-   * After an eviction or a daily-limit stop: finishes what was cut short.
-   * Stakes being held when the object stopped are refunded (the hand goes on
+   * At an instance's first event, and at the first event after a timed-out
+   * event or a daily-limit stop's read: finishes what was cut short. Stakes
+   * being held when the object stopped are refunded (the hand goes on
    * without stakes); a settlement cut short is sent again (settling twice is
-   * refused by the escrow, so this is safe); a hand still in play when a
-   * daily-limit stop came is aborted, its stakes refunded.
+   * refused by the escrow, so this is safe); a hand not over that a
+   * daily-limit stop cut, or whose turn began more than `CLOCK.turn` plus
+   * `CLOCK.cutShort` ago, is aborted, its stakes refunded once.
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
@@ -1688,7 +1690,10 @@ export class CardTable extends DurableObject<Env> {
         const connected = this.ctx.getWebSockets(next.account).length > 0;
         const coming = connected || !!next.connected || Object.values(s.tickets).some((t) => t.account === next.account && t.exp >= now);
         if (coming) s.seats[i] = { ...emptySeat(), kind: "human", account: next.account, name: next.name, offlineSince: connected ? null : now, connectedOnce: connected || !!next.connected, keyHash: next.keyHash, ipKey: next.ipKey, chips: freshChips(s) };
-        else y.next = null;
+        else {
+          y.next = null;
+          if (s.host === next.account) s.host = null;
+        }
       }
       if (s.seats[i].kind === "human") {
         s.seats[i].acted = false;
@@ -1974,9 +1979,9 @@ export class CardTable extends DurableObject<Env> {
         // A private room keeps its host's setup: the seat is left empty.
         else if (s.phase === "results" && s.kind === "public") s.seats[i] = { ...emptySeat(), kind: "bot", name: BOT_NAMES.find((n) => !s.seats.some((y) => y.name === n)) ?? "BOT", level: botLevel(s, 0), chips: x.chips };
         else s.seats[i] = emptySeat();
-        if (s.host === account) s.host = this.nextHost();
       }
     }
+    if (s.host === account) s.host = this.nextHost();
     if (s.phase === "results") await this.tick();
     else await this.commit(true);
   }
