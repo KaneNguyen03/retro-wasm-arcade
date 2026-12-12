@@ -145,7 +145,7 @@ statements in `server/src/index.ts`, including index rows:
 | A run: ticket | 3 (ticket and its index, rate counter) |
 | A run: result | 8 to 10 (ticket, account, weekly row and its index, best score when beaten, the coin ledger row and its index, rate counter) |
 | Nickname change | 2 |
-| A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); a Tiến lên hand's weekly points (`TABLE_POINTS` on) 4 more for each person who earned (the `hand_points` row, the account, the week's row and its index) and 1 for the tally, and 1 more each when the clean-up deletes its row; every table counts the D1 rows of its deals, bills and banks of points, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player or 1,500 of six people at six addresses; the hands still in play and the bills still come, so at worst about 40,000, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
+| A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); a Tiến lên hand's weekly points (`TABLE_POINTS` on) 4 more for each person who earned (the `hand_points` row, the account, the week's row and its index) and 1 for the tally, and 1 more each when the clean-up deletes its row; every table counts the D1 rows of its deals, bills and banks of points, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player, about 2,000 when they earn weekly points (about 12 rows a hand), or 1,500 of six people at six addresses (Poker, which earns none); the hands still in play, their weekly points and the bills still come, so at worst about 40,000 and those points, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
 
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
 57,000 hold about 4,000 runs and 1,700 new accounts a day. Requests: each run is 2 to 4 requests (with the CORS
@@ -593,9 +593,11 @@ the tables' share of D1's 100,000 rows written a day gives them.
   two such class-hours.
 - **The tables, honestly:** about 500 hands a day on the free plan (the
   Durable Objects' duration is the first limit, "What that means for
-  tables" in `docs/online-tables.md`), at 7 to 27 D1 rows a hand (a Tiến
-  lên hand's weekly points add 4 for each person who earned and 1 for the
-  bank): at most about 13,500 rows, inside the 15,000 the share leaves them.
+  tables" in `docs/online-tables.md`), at 7 to about 30 D1 rows a hand
+  (four people at four addresses who all earn: 10 at the deal, the bills,
+  and 4 × 4 + 1 = 17 for their weekly points): at most about 15,000 rows, so
+  a day of nothing but such hands takes the whole 15,000 the share leaves
+  them, and their own tally (25,000) still stops their deals.
 - **The address:** an honest player needs at most about 27 fresh counts an
   hour (12 from the 5-minute counts with Ranking open, 15 from a run every
   4 minutes), inside the account's 30. Forty players behind one address at

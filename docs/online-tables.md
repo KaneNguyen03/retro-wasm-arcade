@@ -1316,7 +1316,10 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
 A person who plays an online Tiến lên hand banks its weekly points, like a
 finished run, while `TABLE_POINTS` is "on" (`server/wrangler.toml`: off in
 production until the owner has checked the PoC's D1 rows with it on; on in
-the PoC and in the tests).
+the PoC and in the tests). Set back to off, it is a kill switch: no hand
+queues a credit, and a table drops the credits it still holds the next time
+it would send them (they are never banked, and its close does not wait for
+them).
 [ADR 0009](adr/0009-online-hands-earn-weekly-points.md) has the decision.
 
 - **The rule is offline Bàn tập's (×1).** A seat scores its place (300,
