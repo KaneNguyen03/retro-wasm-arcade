@@ -1315,9 +1315,9 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
 ## Weekly points
 
 A person who plays an online Tiến lên hand banks its weekly points, like a
-finished run, while `TABLE_POINTS` is "on" (`server/wrangler.toml`: off in
-production until the owner has checked the PoC's D1 rows with it on; on in
-the PoC and in the tests). Set back to off, it is a kill switch: no hand
+finished run, while `TABLE_POINTS` is "on" (`server/wrangler.toml`: on in
+production, the PoC and the tests, once the PoC's hands showed about 15 D1
+rows each in the tables' tally). Set back to off, it is a kill switch: no hand
 queues a credit, and a table drops the credits it still holds the next time
 it would send them (they are never banked, and its close does not wait for
 them).
@@ -1369,7 +1369,13 @@ them).
   key is never banked again once its rows are gone.
 - **What a player is told:** in the results, their own `result.earned` and,
   once banked, `result.points`; only the account that sat in the seat at
-  the deal (`HandState.owners`), never another seat's numbers.
+  the deal (`HandState.owners`), never another seat's numbers, and nothing
+  while `TABLE_POINTS` is off (a credit it drops never shows as saving).
+  The page ends the results sheet's title with "+N điểm" ("+N pts") once
+  banked and "Đang lưu…" before, and nothing for 0, as offline; a socket
+  closed before the bank (4006, say) puts "Chưa lưu được" on the error
+  panel. Back at the menu the hub asks for its numbers and the board again,
+  so the total and "Tuần này" include the hand.
 - **A daily limit met while banking** stops the table as a bill's does: the
   event has already saved (the credit with it), the sockets close with
   4006, and nothing more is written. The credit is banked at the table's
@@ -1504,7 +1510,8 @@ between people who talk; the caps above bound what collusion can move.
   pays its winner only when present; old credits dropped and old rows
   deleted; a bank failing at the close keeps the table; Poker banks
   nothing; the tally equal to D1's `rows_written`; `TABLE_POINTS` off and
-  on. `host-bots.test.ts`: an auto-finish earns only while the player is at
+  on, off dropping queued credits and telling no points; a wake with a
+  credit that still waits writes nothing to storage. `host-bots.test.ts`: an auto-finish earns only while the player is at
   the table. `crates/core` `hand_points` and `crates/core-wasm` `tl_points`:
   the rule, the counters against each outcome, a rebuilt hand, a deal win.
 - `server/test/table-daily-limit.test.ts`: a table whose storage writes
@@ -1668,9 +1675,10 @@ With `DEPLOY_API=true` in Jenkins, its `Deploy API` stage runs
 
 Coins stay off (`TABLE_STAKES = "off"`). To turn stakes on later: set
 `TABLE_STAKES = "on"` in `[vars]` of `server/wrangler.toml`, merge, deploy the
-Worker. Weekly points for online hands ("Weekly points") are the same: set
-`TABLE_POINTS = "on"` once the PoC's D1 rows look right with it on
-(`migrations/0009_hand_points.sql` is applied with the others).
+Worker. Weekly points for online hands ("Weekly points") are on
+(`TABLE_POINTS = "on"`, `migrations/0009_hand_points.sql` applied with the
+others); to stop them, set it to "off", merge and deploy the Worker. The
+Worker goes first, then the site.
 
 ## Not covered
 
@@ -1683,8 +1691,7 @@ Worker. Weekly points for online hands ("Weekly points") are the same: set
 - The Durable Object request count is the tables' own, not Cloudflare's:
   whether a socket's close is billed, and how often a server-closed socket's
   close never comes back, were not seen on Cloudflare.
-- Weekly points on the live tables: `TABLE_POINTS` is off in production
-  until the PoC's D1 rows have been checked with it on; Poker earns none.
+- Weekly points for online Poker hands: Poker earns none.
 - Spectators: a player who joins during a hand waits for a seat; there is no
   watching without a seat.
 - Chat on real phones: the on-screen keyboard over the panel, Vietnamese

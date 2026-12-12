@@ -1196,6 +1196,9 @@ impl TienLen {
                 let r = l.panel;
                 card_panel(r, pal::RED);
                 text_center(error_text(code), r.center().x, r.center().y, 22.0f32.min(22.0 * (r.w - 30.0) / text_width(error_text(code), 22.0).max(1.0)), pal::WHITE);
+                if unsaved(o.view.as_ref()) {
+                    text_center(tr(S::NotSaved), r.center().x, r.center().y + 32.0, 15.0, GOLD);
+                }
                 self.button(l.back, tr(S::TlBack), Kind::Secondary, true);
             }
             Screen::Table => self.draw_online_table(o, &l, t),
@@ -1458,6 +1461,10 @@ impl TienLen {
         } else {
             S::TlHandOver
         });
+        let title = match points_note(r) {
+            Some(note) => format!("{title} · {note}"),
+            None => title.to_string(),
+        };
         let empty = Vec::new();
         let (rows, foot) = match &self.reveal {
             Some((rows, foot)) => (rows, foot.as_deref()),
@@ -1465,7 +1472,7 @@ impl TienLen {
         };
         let heads = [tr(S::TlPlaces), tr(S::TlChopsCol), tr(S::TlLeftovers)];
         let sheet = self.sheet_rect();
-        card_ui::draw_sheet(sheet, title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot, k);
+        card_ui::draw_sheet(sheet, &title, if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot, k);
         let again = self.again_rect();
         if let Some(s) = o.starts_in {
             let (at, n) = (self.next_hand_spot(sheet), s.ceil() as i32);
@@ -1553,7 +1560,7 @@ impl TienLen {
         let v = o.view.as_ref();
         let _ = write!(
             out,
-            "{{\"online\":true,\"screen\":\"{screen}\",\"phase\":\"{}\",\"ready\":{},\"lead\":{},\"code\":\"{}\",\"you\":{},\"hand\":{},\"ply\":{},\"humans\":{},\"error\":\"{}\",\"cards\":[",
+            "{{\"online\":true,\"screen\":\"{screen}\",\"phase\":\"{}\",\"ready\":{},\"lead\":{},\"code\":\"{}\",\"you\":{},\"hand\":{},\"ply\":{},\"humans\":{},\"error\":\"{}\",\"unsaved\":{},\"cards\":[",
             match self.phase {
                 Phase::Deal => "deal",
                 Phase::Play => "play",
@@ -1571,6 +1578,7 @@ impl TienLen {
                 Screen::Error(e) => e.as_str(),
                 _ => "",
             },
+            unsaved(v),
         );
         let hand = self.hand_cards();
         let slots = self.slots(hand.len());
@@ -1663,13 +1671,15 @@ impl TienLen {
         out.push_str("],\"reveal\":");
         match v.and_then(|v| v.result.as_ref()).filter(|r| !r.aborted) {
             Some(r) => {
-                let _ = write!(out, "{{\"hands\":[{}],\"out\":[{}],\"units\":[{}],\"places\":[{}],\"cong\":[{}],\"doubled\":{}}}",
+                let _ = write!(out, "{{\"hands\":[{}],\"out\":[{}],\"units\":[{}],\"places\":[{}],\"cong\":[{}],\"doubled\":{},\"earned\":{},\"points\":{}}}",
                     r.hands.iter().map(|&h| CardSet(h).len().to_string()).collect::<Vec<_>>().join(","),
                     r.out_with.iter().map(|&h| CardSet(h).len().to_string()).collect::<Vec<_>>().join(","),
                     r.units.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(","),
                     r.places.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(","),
                     r.cong.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(","),
-                    r.doubled);
+                    r.doubled,
+                    r.earned.map_or("null".to_string(), |e| e.to_string()),
+                    r.points.map_or("null".to_string(), |p| p.to_string()));
             }
             None => out.push_str("null"),
         }
@@ -1754,6 +1764,18 @@ fn spinner(c: Vec2, t: f32) {
         let k = (i as f32 / 8.0 + t * 0.8).fract();
         art::disc(c + vec2(a.cos(), a.sin()) * 18.0, 2.0 + 2.5 * k, alpha(RAIL, 0.3 + 0.7 * k));
     }
+}
+
+fn points_note(r: &proto::ResultView) -> Option<String> {
+    match (r.earned, r.points) {
+        (_, Some(n)) if n > 0 => Some(format!("+{n} {}", tr(S::Pts))),
+        (Some(e), None) if e > 0 => Some(tr(S::Saving).to_string()),
+        _ => None,
+    }
+}
+
+fn unsaved(v: Option<&TienLenView>) -> bool {
+    v.and_then(|v| v.result.as_ref()).is_some_and(|r| r.earned.is_some_and(|e| e > 0) && r.points.is_none())
 }
 
 #[cfg(test)]
@@ -2394,6 +2416,65 @@ mod tests {
         let mut probe = String::new();
         g.probe(&mut probe);
         assert!(probe.contains("\"reveal\":{\"hands\":[2,0,2,13]"), "{probe}");
+    }
+
+    #[test]
+    fn the_sheet_title_tells_the_hands_weekly_points_once_banked_and_saving_before() {
+        let r = |extra: &str| TienLenView::from_fields(&Fields::parse(&format!("t=state\nresult.units.0=1\n{extra}"))).unwrap().result.unwrap();
+        assert_eq!(points_note(&r("result.earned=23\nresult.points=23")), Some(format!("+23 {}", tr(S::Pts))));
+        assert_eq!(points_note(&r("result.earned=23\nresult.points=4")), Some(format!("+4 {}", tr(S::Pts))), "capped: what was banked");
+        assert_eq!(points_note(&r("result.earned=23")), Some(tr(S::Saving).to_string()));
+        assert_eq!(points_note(&r("result.earned=23\nresult.points=0")), None, "capped at 0: nothing, as offline");
+        assert_eq!(points_note(&r("")), None, "the seat earns nothing");
+    }
+
+    #[test]
+    fn the_points_in_the_sheet_title_and_the_caption_under_the_pile_fit_at_12_or_more() {
+        use crate::common::tests::font_width;
+        for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+            crate::i18n::set_lang(lang);
+            for (w, h) in [(320.0, 568.0), (390.0, 844.0), (844.0, 390.0)] {
+                for (extra, finish) in [("result.earned=65\nresult.points=65", 0), ("result.earned=65", 1)] {
+                    let (mut g, conn) = online_game();
+                    let [deal, end] = ended_with_cards(&[0, 1, 2, 3], finish, 3);
+                    conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), &deal));
+                    frames(&mut g, 90);
+                    conn.borrow_mut().inbox.push(state(0, "results", None, &format!("{end}\n{extra}\n")));
+                    frames(&mut g, 90);
+                    assert!(g.layout_fluid(vec2(w, h), crate::ui::Insets::default()));
+                    let r = g.online.as_ref().unwrap().view.as_ref().unwrap().result.clone().unwrap();
+                    let title = format!("{} · {}", tr(if finish == 0 { S::TlYouWon } else { S::TlHandOver }), points_note(&r).unwrap());
+                    let room = g.sheet_rect().w - 30.0;
+                    assert!(font_width(&title, 12.0) <= room, "{lang:?} {w}x{h}: {title:?} at 12 in {room}");
+                    let caption = tr(S::TlPracticeTable);
+                    assert!(font_width(caption, 12.0) <= g.lay.felt.w - 16.0, "{lang:?} {w}x{h}: {caption:?} under the pile");
+                }
+            }
+        }
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+    }
+
+    #[test]
+    fn the_reveal_carries_the_points_and_a_close_before_the_bank_says_they_were_not_saved() {
+        for (extra, banked) in [("result.earned=23\nresult.points=23\n", true), ("result.earned=23\n", false)] {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 3, 1, set("3s 4s"), None)), ""));
+            frames(&mut g, 120);
+            conn.borrow_mut().inbox.push(state(0, "results", None, &format!("result.units.0=2\nresult.units.1=-2\nresult.finish.0=0\nresult.finish.1=1\n{extra}")));
+            frames(&mut g, 2);
+            let mut probe = String::new();
+            g.probe(&mut probe);
+            assert!(probe.contains(if banked { "\"earned\":23,\"points\":23" } else { "\"earned\":23,\"points\":null" }), "{probe}");
+            {
+                let mut c = conn.borrow_mut();
+                c.status = Some(CStatus::Failed);
+                c.error = proto::CLOSE_TABLES_FULL.to_string();
+            }
+            frames(&mut g, 1);
+            let mut probe = String::new();
+            g.probe(&mut probe);
+            assert!(probe.contains(&format!("\"unsaved\":{}", !banked)), "{probe}");
+        }
     }
 
     pub(super) fn end_of_hand(n: u32, plies: u32, extra: &str) -> String {

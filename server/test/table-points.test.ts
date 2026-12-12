@@ -296,6 +296,35 @@ describe("online Tiến lên hands earn weekly points", () => {
     for (const p of [host, guest]) expect((await banked(p.id)).rows).toEqual([]);
   });
 
+  it("with TABLE_POINTS off, points still queued are not told: a dropped credit never shows as saving", async () => {
+    const [host, guest] = await twoPeople();
+    await failCredits(host.table, "D1_ERROR: network connection lost", () => true);
+    await handUntil([host, guest], () => true);
+    expect((await snapshot(host.table, (v) => v.viewFor(host.id).result)).earned).toBeGreaterThan(0);
+    await vars(host.table, { TABLE_POINTS: "off" });
+    expect(await snapshot(host.table, (v) => v.viewFor(host.id).result)).not.toHaveProperty("earned");
+  });
+
+  it("a wake with a credit that still cannot bank writes nothing to storage", async () => {
+    const [host, guest] = await twoPeople();
+    const now = await nowOf(host.table);
+    await env.DB.prepare("UPDATE accounts SET day = ? WHERE id = ?").bind(dayOf(now) + 1, host.id).run();
+    await handUntil([host, guest], () => true);
+    const counts: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      await evict(host.table);
+      counts.push(
+        await writes(host.table, async () => {
+          const from = host.inbox.length;
+          host.send({ t: "ping" });
+          await until(() => host.inbox.slice(from).some((m) => m.t === "pong"), "the pong");
+        }),
+      );
+    }
+    expect(counts, "storage writes per wake").toEqual([0, 0, 0]);
+    expect(await snapshot(host.table, (v) => v.state!.credits!.length), "the credit still waits").toBe(1);
+  });
+
   it("a bank that fails stays with the table and banks once at the next hand's end; the same credit again banks nothing more", async () => {
     const [host, guest] = await twoPeople();
     let failing = true;

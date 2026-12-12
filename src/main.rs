@@ -320,7 +320,10 @@ impl Hub {
             if let Some(to) = swap {
                 match to {
                     Some(game) => self.start(game),
-                    None => self.screen = Screen::Menu,
+                    None => {
+                        self.screen = Screen::Menu;
+                        self.ledger.refresh();
+                    }
                 }
             }
             if done {

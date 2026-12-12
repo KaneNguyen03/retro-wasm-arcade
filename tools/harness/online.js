@@ -1114,6 +1114,7 @@ async function runTable(browser, site, api, opts) {
       rec.notes.push(`settlement ${JSON.stringify(ra.units)} (places ${JSON.stringify(ra.places)}, cóng ${JSON.stringify(ra.cong)}, doubled ${ra.doubled})`);
     }
     check("the session scoreboard is sent with the results", pa.tally >= 3, String(pa.tally));
+    check("both people bank the hand's weekly points, each told their own (TABLE_POINTS on)", ra && rb && ra.points > 0 && rb.points > 0 && ra.points === ra.earned && rb.points === rb.earned, JSON.stringify({ a: ra && [ra.earned, ra.points], b: rb && [rb.earned, rb.points] }));
     check("each seat's last play (the winner's too) is the same on both pages", ra && rb && JSON.stringify(ra.out) === JSON.stringify(rb.out) && ra.out.reduce((x, y) => x + y, 0) > 0, JSON.stringify({ a: ra && ra.out, b: rb && rb.out }));
     // A private room's results stay 60 s (real time) unless everyone presses
     // PLAY AGAIN; the sheet waits while the last play lands on the pile.
