@@ -2,6 +2,7 @@
 // bot controls"): bots in, out, their level; START deals exactly that setup,
 // Tiến lên to two, three or four, Poker to two to six; public tables still
 // fill with bots.
+import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, Hand, PASS, RULES } from "../src/tables/rules";
@@ -375,6 +376,29 @@ describe("auto-finish (Tiến lên)", () => {
         expect(s.you).toBe(0);
         const idle = await snapshot(host.table, (v) => v.state!.seats[0].idleHands);
         expect(idle).toBe(presence === "present" ? 0 : 1);
+        host.close();
+      }
+      expect(seen).toBeGreaterThan(0);
+    }
+  });
+
+  it("an auto-finish earns the hand's weekly points only while the player is at the table", async () => {
+    for (const presence of ["present", "away"] as const) {
+      let seen = 0;
+      for (let i = 0; i < 6 && seen === 0; i++) {
+        const host = await duel();
+        seen = await watch(host, presence);
+        if (seen > 0) {
+          const s = await host.latest();
+          const rows = (await env.DB.prepare("SELECT earned FROM hand_points WHERE account_id = ?").bind(host.id).all<{ earned: number }>()).results;
+          if (presence === "present") {
+            expect(s.result.earned).toBeGreaterThan(0);
+            expect(rows.map((r) => r.earned)).toEqual([s.result.earned]);
+          } else {
+            expect(s.result).not.toHaveProperty("earned");
+            expect(rows).toEqual([]);
+          }
+        }
         host.close();
       }
       expect(seen).toBeGreaterThan(0);

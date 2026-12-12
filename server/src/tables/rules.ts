@@ -226,6 +226,18 @@ export class Hand {
     return readOut(n);
   }
 
+  /**
+   * The weekly points each seat earns from the finished hand, before the
+   * daily cap (`arcade_core::hand_points::tien_len`), from what the table
+   * saw, as masks (bit s for seat s): a person sits there, made a move of
+   * their own, left during the hand, is at the table. Throws before the end.
+   */
+  points(human: number, acted: number, left: number, present: number): number[] {
+    const packed = guarded(() => core().tl_points(this.h, human, acted, left, present));
+    if (packed < 0) throw new Error(packed === -1 ? "the hand is not over" : "no table");
+    return [0, 1, 2, 3].map((seat) => (packed >> (8 * seat)) & 255);
+  }
+
   legal(seat: number): number[] {
     const n = guarded(() => core().tl_legal(this.h, seat));
     return n === 0 ? [] : (JSON.parse(readOut(n)) as number[]);

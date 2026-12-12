@@ -13,7 +13,7 @@ export default defineConfig(async () => {
         main: "./test/worker.ts",
         wrangler: { configPath: "./wrangler.toml" },
         miniflare: {
-          bindings: { TEST_MIGRATIONS: migrations, TEST_CLOCK: process.env.TEST_CLOCK ?? "", GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com", ALLOW_LOCALHOST: "true", TABLE_STAKES: "on", WIRE_ALL: process.env.WIRE === "all" ? "1" : "" },
+          bindings: { TEST_MIGRATIONS: migrations, TEST_CLOCK: process.env.TEST_CLOCK ?? "", GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com", ALLOW_LOCALHOST: "true", TABLE_STAKES: "on", TABLE_POINTS: "on", WIRE_ALL: process.env.WIRE === "all" ? "1" : "" },
           serviceBindings: { WIRE: wireFixtures },
         },
       }),

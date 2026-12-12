@@ -37,6 +37,10 @@ GOOGLE_CLIENT_ID = "1038887476447-82m0o24ihql42nm06ptoluj5ghftr3q0.apps.googleus
 # "Coins"). Off until the owner turns it on after the security review; the
 # tables are then practice tables (nothing is staked, nothing moves).
 TABLE_STAKES = "off"
+# "on": the people at an online Tiến lên hand bank its weekly points, like a
+# finished run (docs/online-tables.md, "Weekly points"). Off until the owner
+# has checked the PoC's D1 rows with it on.
+TABLE_POINTS = "off"
 
 # Online card tables (docs/online-tables.md): a Durable Object per table and
 # one for the quick-join lobby. SQLite-backed: the only kind the Workers Free
@@ -81,6 +85,7 @@ TABLE_REQUESTS_DAY = "2500"
 TABLE_REQUESTS_STOP_DAY = "3000"
 GOOGLE_CLIENT_ID = ""
 TABLE_STAKES = "off"
+TABLE_POINTS = "on"
 SHARE_BASE = "https://poc.neon-arcade-f2w.pages.dev/?room="
 
 # No cron in the PoC (the free plan allows five per account); nothing in it
