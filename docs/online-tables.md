@@ -79,21 +79,25 @@ is kept (a host's removal, say); then the table stops.
   the failing write was its own save (a host's removal, say: only a bill's
   stop lets the event save first). It forgets the room's chat (kept in
   memory only), so a room that reopens shows no one the lines from before.
-  It sets no alarm, so it sleeps until it is next called.
+  It sets no new alarm. One already set that fires during the stop does
+  nothing; one that fires after it wakes the table like a call. With
+  neither, it sleeps until it is next called.
 - **Its first read too.** The state's read (`load`, which the constructor
   runs) goes through the same stop, sockets it holds closed with 4006: a
   spent quota stops the table instead of letting `blockConcurrencyWhile`
   reset the object, which no code could have answered. Any other error
   still resets it.
 - **Ten minutes, in memory.** The stop lasts `CLOCK.limitRecheck` (10
-  minutes), never past 00:00 UTC (07:00 in Vietnam). Then the next call
-  reads the state again, a read and never a write: if the quota is back
-  the table goes on, and if it is still spent the first write stops it
-  again. So a table is open again within about 10 minutes of Cloudflare's
+  minutes), never past 00:00 UTC (07:00 in Vietnam). The stop itself
+  writes nothing. Then the next call reads the state again and goes on like
+  any call, so it may write (the void below, a refund): if the quota is
+  back that works, and if it is still spent the first write stops the
+  table again. So a table is open again within about 10 minutes of Cloudflare's
   reset, however late that comes. The stop lives in the instance's memory
   only: an instance made after an eviction has none, and tries for real
   from its first call. Quick join treats a table that answers
-  `daily_limit` like a busy one and asks the lobby for another.
+  `daily_limit` like a busy one and asks the lobby for another; it
+  answers `daily_limit` only when every table it tried did.
 - **When it reads again.** It goes on as after an eviction: holds being
   taken are refunded, a settlement cut short is sent again (the escrow
   settles a hand once, and a payout D1 already made is honoured), and a

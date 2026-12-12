@@ -8,8 +8,8 @@ import { settle as settleStakes } from "../src/tables/escrow";
 import { utcDayOf } from "../src/time";
 import { call, freshIp, MINUTE, NOW } from "./helpers";
 import { D1_WRITES, DO_ROWS_READ, DO_ROWS_WRITTEN } from "./quota-texts";
-import { alarmNow, chatHistory, clock, closeOfStandIn, dailyStop, failStorage, ioTimeout, messageFromStandIn, patch, reload, restoreStorage, snapshot, vars, writes } from "./seams";
-import { advance, coins, deal, plainDeals, Player, privateRoom, settle, skew, until } from "./tables-helpers";
+import { alarmNow, chatHistory, clock, closeOfStandIn, dailyStop, drained, failStorage, ioTimeout, messageFromStandIn, patch, reload, restoreStorage, snapshot, vars, writes } from "./seams";
+import { advance, coins, deal, plainDeals, Player, privateRoom, skew, until } from "./tables-helpers";
 
 const storedOf = (table: string) => snapshot(table, async (v) => JSON.stringify(await v.stored()));
 const nowOf = (table: string) => clock(table, (c) => c.now());
@@ -159,7 +159,8 @@ describe("a card table past the free plan's daily limit", () => {
     const [host, guest] = await privateRoom(1);
     host.send({ t: "chat", text: D1_WRITES.slice(0, 200) });
     host.send({ t: DO_ROWS_WRITTEN });
-    await settle(60);
+    await until(() => guest.inbox.some((m) => m.t === "chat") && host.inbox.some((m) => m.t === "error" && m.code === "unknown_message"), "the chat line and the refusal");
+    await drained(host.table);
     expect([(await dailyStop(host.table)).until, host.closedWith, guest.closedWith]).toEqual([0, null, null]);
   });
 

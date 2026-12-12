@@ -1177,21 +1177,22 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   if (path === "/v1/tables/quick") {
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
     const exclude: string[] = [];
-    let limited = false;
-    for (let attempt = 0; attempt < 4; attempt++) {
+    const tries = 4;
+    let limited = 0;
+    for (let attempt = 0; attempt < tries; attempt++) {
       const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, game, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string; error?: string; checked?: boolean };
       if (pick.error) throw new HttpError(409, pick.error, "you are already at two tables");
       if (!pick.checked) await allowed(pick.table);
       const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey, lobby: pick.checked ? 1 : 2 }).catch((e: unknown) => {
         if (!(e instanceof HttpError && e.code === "daily_limit")) throw e;
-        limited = true;
+        limited += 1;
         return null;
       });
       if (r?.status === 200) return joined(env, r.data);
       if (r?.status === 429) throw tablesFull();
       exclude.push(pick.table);
     }
-    if (limited) throw dailyLimitReached();
+    if (limited === tries) throw dailyLimitReached();
     throw new HttpError(503, "no_table", "no table could take you; try again");
   }
   if (path === "/v1/tables/rooms") {
