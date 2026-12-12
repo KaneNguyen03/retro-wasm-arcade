@@ -687,7 +687,6 @@ impl Hub {
             leave |= ask_leave;
         }
 
-        // Leaving or restarting mid-run still banks the score reached so far.
         if restart || leave {
             best.submit(game.score());
         }

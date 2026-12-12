@@ -1280,8 +1280,8 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
 ## Coins
 
 Off by default (`TABLE_STAKES = "off"` in `server/wrangler.toml`): every hand
-is practice, nothing is held or paid, and the table says "Practice table: no
-coins". With `"on"`:
+is practice, nothing is held or paid, and the table says "No weekly points ·
+no coins". With `"on"`:
 
 - **When:** a hand is staked only when two or more of its players can stake
   (bots never stake; one player against bots risks nothing).
