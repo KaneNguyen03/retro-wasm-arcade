@@ -1261,7 +1261,7 @@ impl TienLen {
         // Cards left, or the medal; passed.
         let fan = g.fan[local as usize];
         if v.table.phase == TPhase::Results && self.draw_seat_end(local, t) {
-            self.draw_markers(local, av);
+            self.draw_markers(local, av - vec2(0.0, 42.0));
             return;
         }
         if let Some(place) = self.table.place(local).filter(|_| self.phase != Phase::Deal) {
@@ -1280,7 +1280,7 @@ impl TienLen {
                 label(format_args!("{n}"), |s| text_center(s, badge.x, badge.y + 5.5, 15.0, ink));
             }
         }
-        self.draw_markers(local, av);
+        self.draw_markers(local, av - vec2(0.0, 42.0));
     }
 
     fn shows_seat(&self, v: &TienLenView, local: u8) -> bool {

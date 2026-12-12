@@ -44,6 +44,7 @@ pub(super) fn assert_end_clear(g: &TienLen, ctx: &str) {
     let geo = g.geo();
     let field = Rect::new(0.0, 0.0, geo.size.x, geo.size.y);
     let sheet = g.sheet_rect();
+    assert!(sheet.h >= SHEET_LEAST.y && sheet.w >= SHEET_LEAST.x.min(geo.size.x - 32.0), "{ctx}: four rows of the sheet need 164 tall: {sheet:?}");
     let rects = g.end_rects();
     assert!(!rects.is_empty(), "{ctx}: something is drawn at the seats");
     for (seat, r) in rects {
@@ -55,9 +56,13 @@ pub(super) fn assert_end_clear(g: &TienLen, ctx: &str) {
     }
 }
 
-fn reveal_offline(portrait: bool) -> TienLen {
-    let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
-    g.layout(portrait);
+fn reveal_offline(size: Vec2, inset: crate::ui::Insets) -> TienLen {
+    reveal_with(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], 0, size, inset)
+}
+
+fn reveal_with(hands: [&str; 4], starter: u8, size: Vec2, inset: crate::ui::Insets) -> TienLen {
+    let mut g = rigged(hands, Some(starter), Rules::default());
+    g.layout_fluid(size, inset);
     until_over(&mut g, 60);
     for _ in 0..30 {
         g.update(DT, &Input::default());
@@ -66,39 +71,58 @@ fn reveal_offline(portrait: bool) -> TienLen {
 }
 
 #[test]
+fn the_reveal_is_laid_out_without_a_panic_on_odd_windows() {
+    for (w, h) in [(568.0, 320.0), (480.0, 320.0), (667.0, 375.0), (740.0, 300.0), (300.0, 500.0), (1024.0, 600.0), (2560.0, 1440.0)] {
+        let g = reveal_offline(vec2(w, h), crate::ui::Insets::default());
+        let s = g.sheet_rect();
+        assert!(s.x >= 0.0 && s.right() <= w && s.h >= SHEET_LEAST.y && s.w >= SHEET_LEAST.x.min(w - 32.0), "{w}x{h}: {s:?}");
+        assert!(!g.end_rects().is_empty(), "{w}x{h}");
+    }
+}
+
+#[test]
 fn tl_f_03_the_end_cards_and_medals_at_the_seats_are_clear_of_the_sheet() {
-    for portrait in [false, true] {
-        let g = reveal_offline(portrait);
+    for (size, inset) in crate::table::tests::windows() {
+        let g = reveal_offline(size, inset);
         assert_eq!(g.table.history[0], (0, Move::Play(set("2h"))), "auto-finish played the 2");
         assert_eq!(g.out_with[0], set("2h"));
-        assert_end_clear(&g, &format!("offline portrait={portrait}"));
+        assert_end_clear(&g, &format!("offline {size} {inset:?}"));
+    }
+}
+
+#[test]
+fn a_player_left_with_cards_sees_them_in_a_row_clear_of_the_sheet() {
+    for (size, inset) in crate::table::tests::windows() {
+        let g = reveal_with(["3s 5c 9d", "2h", "6s 7s Kd", "Js Qs Ah"], 1, size, inset);
+        assert_eq!(g.end_cards(0), Some((set("3s 5c 9d"), false)), "{size}");
+        assert_end_clear(&g, &format!("left with cards {size} {inset:?}"));
     }
 }
 
 #[test]
 fn tl_f_03_the_last_play_is_seen_on_the_pile_before_the_sheet() {
     let space = Input { action_pressed: true, ..Input::default() };
-    for portrait in [false, true] {
+    for (size, inset) in crate::table::tests::windows() {
         let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
-        g.layout(portrait);
+        g.layout_fluid(size, inset);
         until_over(&mut g, 60);
         let mut pressed = false;
         while g.sheet_k(g.phase_age) == 0.0 {
             if g.pile.last().unwrap().age >= FLY {
-                assert_eq!(g.pile_rect().map(|p| p.0), Some(0), "portrait={portrait}: the play is up, with its name");
+                assert_eq!(g.pile_rect().map(|p| p.0), Some(0), "{size}: the play is up, with its name");
             }
             let press = !pressed && g.phase_age >= 1.0;
             pressed |= press;
             g.update(DT, &Input { action_pressed: press, ..Input::default() });
-            assert_eq!(g.status, Status::Running, "portrait={portrait}: CONTINUE waits for the sheet");
+            assert_eq!(g.status, Status::Running, "{size}: CONTINUE waits for the sheet");
         }
-        assert!(pressed && g.phase_age >= FLY + LAST_LOOK, "portrait={portrait}: the sheet came at {}", g.phase_age);
-        assert!(g.banner.is_none_or(|(_, age)| age > 1.6), "portrait={portrait}: {:?} over the sheet", g.banner);
+        assert!(pressed && g.phase_age >= FLY + LAST_LOOK, "{size}: the sheet came at {}", g.phase_age);
+        assert!(g.banner.is_none_or(|(_, age)| age > 1.6), "{size}: {:?} over the sheet", g.banner);
         while g.phase_age <= FLY + LAST_LOOK + 0.6 {
             g.update(DT, &Input::default());
         }
         g.update(DT, &space);
-        assert_eq!(g.status, Status::Won, "portrait={portrait}");
+        assert_eq!(g.status, Status::Won, "{size}");
     }
 }
 

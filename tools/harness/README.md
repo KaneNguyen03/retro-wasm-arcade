@@ -93,7 +93,11 @@ input Back must pause it, and a second Back reach the lobby on the same page. Ph
 
 **Touch targets.** On every lobby screen, sheet and card, each reported
 target except the field, stick and action button must be at least 44 CSS
-pixels on both sides and inside the window.
+pixels on both sides and inside the window. A card table laid out in the
+window (`ArcadeGame::layout_fluid`, Tiến lên offline) also reports its
+felt, pile, hand, actions, buttons and seats, and its `status` and `combo`
+rows, which are text, not buttons; its `field` is the window under the app
+bar, and the probe's fractions are of that.
 
 **Every game**, opened with `?game=<id>`: it starts in the `running` state;
 the field is not blank; on the phones the status panel (`status`

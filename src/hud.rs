@@ -198,13 +198,7 @@ impl Layout {
     /// A card table's (`Chrome::Table`): the app bar across the top, the
     /// field right under it.
     pub fn bar(w: f32, h: f32, inset: Insets) -> Layout {
-        let bar = if w > h && h < SHORT {
-            40.0
-        } else if h >= 1.15 * w && h < 720.0 {
-            44.0
-        } else {
-            52.0
-        };
+        let bar = crate::table::bar(vec2(w, h));
         let b = ui::MIN_TARGET;
         let hud_h = inset.top + bar;
         let y = inset.top + ((bar - b) / 2.0).max(0.0);
