@@ -335,9 +335,9 @@ pub struct TienLen {
     fx: Fx,
     /// At an online table (or in its lobby); `None` for the offline game.
     online: Option<online::Online>,
-    /// A card held down: its index in the hand, how long, and whether its
-    /// combinations were already offered (long press).
-    press: Option<(usize, f32, bool)>,
+    /// A card held down: its index in the hand, where the press began, how
+    /// long, and whether its combinations were already offered (long press).
+    press: Option<(usize, Vec2, f32, bool)>,
     /// Screen pixels per field unit in the last frame drawn (for the drag
     /// slop); 1 until a frame is drawn.
     unit_px: std::cell::Cell<f32>,
@@ -599,7 +599,7 @@ impl TienLen {
         }
         // Once a long press has offered its combinations, this press is done:
         // moving the finger afterwards changes nothing.
-        if !moving && self.press.is_some_and(|p| p.2) {
+        if !moving && self.press.is_some_and(|p| p.3) {
             self.drag = None;
             return;
         }
@@ -988,16 +988,17 @@ impl TienLen {
     /// combinations, once per press.
     fn track_press(&mut self, dt: f32, input: &Input) {
         if input.pointer_pressed {
-            self.press = self.card_at(input.pointer).map(|i| (i, 0.0, false));
+            self.press = self.card_at(input.pointer).map(|i| (i, input.pointer, 0.0, false));
             return;
         }
-        let Some((i, age, fired)) = self.press else { return };
-        if !input.pointer_down || self.card_at(input.pointer) != Some(i) {
+        let Some((i, start, age, fired)) = self.press else { return };
+        let moved = input.pointer.distance(start).min(input.pointer.distance(start - vec2(0.0, self.lift_px())));
+        if !input.pointer_down || moved > DRAG_SLOP / self.unit_px.get().max(0.1) {
             self.press = None;
             return;
         }
         let age = age + dt;
-        self.press = Some((i, age, fired || age >= LONG_PRESS));
+        self.press = Some((i, start, age, fired || age >= LONG_PRESS));
         if !fired && age >= LONG_PRESS {
             self.long_press(i);
         }
@@ -1578,8 +1579,8 @@ impl TienLen {
                         self.act(0, Move::Pass);
                     }
                 } else if !self.auto_finish(dt, input) {
-                    self.player_input(input);
                     self.track_press(dt, input);
+                    self.player_input(input);
                 }
             }
             Phase::Play => {
@@ -2662,6 +2663,26 @@ mod tests {
         step(&mut g, &Input::default());
         assert_eq!(g.selected, set("5s 5h"), "the pair stays whole");
         assert_eq!(g.hand_cards(), hand, "and no card moved");
+    }
+
+    #[test]
+    fn a_long_press_on_a_picked_card_s_raised_part_offers_that_card_s_combinations() {
+        for (size, inset) in crate::table::tests::windows() {
+            let mut g = rigged(["5s 5h 6d 7c", "3s", "4s", "8s"], Some(0), Rules::BARE);
+            g.layout_fluid(size, inset);
+            until_turn(&mut g);
+            let hand = g.hand_cards();
+            let p = spot(&g, 1);
+            tap(&mut g, p);
+            assert_eq!(g.selected, set("5h"), "{size}");
+            let (w, lift) = (g.geo().card_w, g.lift(hand[1]));
+            let raised = g.slots(hand.len())[1] + vec2(w / 2.0 - 3.0, -w * CARD_RATIO / 2.0 - lift + 3.0);
+            step(&mut g, &Input { pointer: raised, pointer_pressed: true, pointer_down: true, ..Input::default() });
+            for _ in 0..20 {
+                step(&mut g, &Input { pointer: raised, pointer_down: true, ..Input::default() });
+            }
+            assert_eq!(g.selected, set("5s 5h"), "{size}: held on 5h's raised corner, its pair comes up");
+        }
     }
 
     #[test]

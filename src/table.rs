@@ -297,8 +297,8 @@ impl TableLayout {
     }
 
     /// The card of `n`, each risen by `lift(i)`, that a tap at `p` picks: a
-    /// picked card's raised part first (it is drawn over its neighbours),
-    /// then the strips of `hits`, the last drawn first.
+    /// picked card's raised part, which no card covers, before the strips of
+    /// `hits` scanned from the last drawn (whose 18 more above would take it).
     pub fn card_at(&self, n: usize, lift: impl Fn(usize) -> f32, p: Vec2) -> Option<usize> {
         let (cards, first) = (self.cards(n), n.div_ceil(self.rows(n).0));
         let ch = self.cw * CARD_RATIO;
@@ -703,10 +703,11 @@ pub(crate) mod tests {
                     }
                 }
                 let first = n.div_ceil(l.rows(n).0);
-                for k in first..n {
-                    let lift = |i: usize| if i == k { l.lift() } else { 0.0 };
-                    let top = cards[0].0 - vec2(l.cw * 0.3, l.cw * 0.5);
-                    assert_eq!(l.card_at(n, lift, top), Some(0), "{size}: a picked lower card {k} of {n} takes no tap from the top row");
+                for i in (1..first).filter(|i| first + i - 1 < n) {
+                    let k = first + i - 1;
+                    let lift = |j: usize| if j == k { l.lift() } else { 0.0 };
+                    let p = cards[i].0 - vec2(l.cw * 0.3, ch / 2.0 - 20.0);
+                    assert_eq!(l.card_at(n, lift, p), Some(i), "{size}: picked lower card {k} of {n} takes the tap on top card {i}");
                 }
             }
         }
