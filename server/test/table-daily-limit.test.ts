@@ -169,18 +169,20 @@ describe("a card table past the free plan's daily limit", () => {
     await plainDeals(a.table, true);
     await b.join(`/v1/tables/rooms/${a.state.code}`);
     await internals(a.table, (t: any) => {
-      t.env = { ...t.env, DB: batchFailing(t.env.DB, (st) => (t.state?.hand?.escrow === "holding" ? Promise.reject(new Error("D1 went away")) : env.DB.batch(st))) };
+      t.env = { ...t.env, DB: batchFailing(t.env.DB, (st) => (t.state?.hand?.escrow === "holding" ? env.DB.batch(st).then(() => Promise.reject(new Error("D1 answer lost"))) : env.DB.batch(st))) };
     });
     a.send({ t: "start" });
     await until(async () => (await snapshot(a.table, (v) => v.state!.hand?.escrow)) === "holding", "the hold cut short");
     await drained(a.table);
+    const ref = await snapshot(a.table, (v) => v.state!.hand!.ref!);
+    expect([await coins(a.id), await coins(b.id)], "the hold landed; only its answer was lost").toEqual([950, 950]);
     await evict(a.table, CLOCK.turn.tien_len + CLOCK.cutShort + MINUTE);
     await advance(a.table, 0);
     expect(await snapshot(a.table, async (v) => {
       const st = (await v.stored()).state;
       return [st.phase, st.hand.result.aborted ?? null, st.hand.escrow];
     })).toEqual(["results", null, "refunded"]);
-    expect([await coins(a.id), await coins(b.id)]).toEqual([1000, 1000]);
+    expect(await env.DB.prepare("SELECT settles, outcome FROM coin_hands WHERE ref = ?").bind(ref).first(), "refunded exactly once").toEqual({ settles: 1, outcome: "refund" });
   });
 
   it("does not deal in a waiting join whose socket never opened once its ticket has run out: no hand played by stand-ins for it", async () => {

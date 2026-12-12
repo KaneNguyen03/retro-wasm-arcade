@@ -764,8 +764,10 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   it took in, handled), `vars` (bindings), `writes` (storage writes while
   something runs), `ioTimeout` (how long a D1 or lobby call may take),
   `failStorage` and `restoreStorage` (storage calls failing as a spent
-  quota does, and back), `dailyStop` (a daily-limit stop's end, and
-  whether the table reads its state again), `reload` (that read),
+  quota does, and back), `dailyStop` (a daily-limit stop's end, whether
+  the table reads its state again, whether that read voids a hand in play
+  (`voidPending`), and whether an alarm has come in since the instance
+  began or the table last stopped (`byAlarm`)), `reload` (that read),
   `alarmNow` (the alarm handler, now), `chatHistory` (the chat lines kept
   in memory), `messageFromStandIn` and `closeOfStandIn` (a message, or a
   close, from a socket that is not the table's own) and
