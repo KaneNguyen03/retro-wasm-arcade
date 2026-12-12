@@ -93,9 +93,9 @@ pub fn draw_options(r: Rect, title: &str, rows: &[OptionRow], hint: &str, editab
         let chip = option_chip(b, text_width(row.value, 14.0));
         let lit = if row.on { accent } else { pal::DIM };
         art::rrect(chip, 14.0, alpha(lit, if row.on { 0.9 } else { 0.45 }));
-        crate::kit::label(row.value, chip.center().x, chip.center().y + 5.0, 14.0, chip.w - 12.0, 12.0, if row.on { INK } else { pal::WHITE }, 0.5);
+        crate::kit::label(row.value, chip.center().x, chip.center().y + 5.0, 14.0, chip.w - 12.0, crate::ui::size::LABEL, if row.on { INK } else { pal::WHITE }, 0.5);
         let room = chip.x - b.x - 18.0;
-        crate::kit::label(row.label, b.x + 10.0, b.center().y + 5.5, 15.0, room, 12.0, alpha(pal::WHITE, 0.95), 0.0);
+        crate::kit::label(row.label, b.x + 10.0, b.center().y + 5.5, 15.0, room, crate::ui::size::LABEL, alpha(pal::WHITE, 0.95), 0.0);
     }
     text_center(hint, r.center().x, r.bottom() - 13.0, fit(hint, 13.0, r.w - 24.0), alpha(pal::DIM, 0.95));
 }
