@@ -1087,7 +1087,7 @@ into this, without changing what exists:
   accounts per day and per week; random seating with no choosing
   tablemates; and flags for accounts that keep losing to the same
   opponent, reviewed before their coins count.
-- **Points (built for Tiến lên, behind `TABLE_POINTS`):** when a hand ends,
+- **Points (built for Tiến lên, on in production through `TABLE_POINTS`):** when a hand ends,
   the object banks it in D1 itself (it has the same `DB` binding): for each
   person who earned, a `hand_points` row and the same account and week as
   `finishRun`, without a ticket (the server saw the whole game), under the

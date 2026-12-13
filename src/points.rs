@@ -148,6 +148,9 @@ pub trait Ledger {
     fn is_local(&self) -> bool;
     /// A run of `game` begins (a server ledger asks for its run ticket).
     fn start(&mut self, _game: &'static str) {}
+    /// Points may have changed elsewhere (an online table banks its own): a
+    /// server ledger asks for its numbers and its board again at once.
+    fn refresh(&mut self) {}
     /// The weekly leaderboard. Asking for it is what keeps it fresh.
     fn board(&self) -> Board<'_> {
         Board::Off

@@ -3424,9 +3424,9 @@ mod tests {
             for (size, inset) in crate::table::tests::windows().into_iter().chain(more).filter(|w| w.0.x > 320.0 || w.1.top == 0.0) {
                 for players in 2..=4 {
                     let l = table::layout(table::Kind::TienLen { players, online: true }, size, inset);
-                    let fits = |s: &str| font_width(s, 12.0) <= l.stake.w;
+                    let fits = |s: &str| font_width(s, crate::ui::size::LABEL) <= l.stake.w;
                     for s in &lines {
-                        assert!(l.stake.h >= 16.0 && (fits(s) || l.stake.h >= 28.0 && s.split(" · ").all(fits)), "{lang:?} {size} {players}: {s:?} in {:?}", l.stake);
+                        assert!(l.stake.h >= 16.0 && (fits(s) || l.stake.h >= 28.0 && online::halves(s).is_some_and(|(a, b)| fits(a) && fits(b))), "{lang:?} {size} {players}: {s:?} in {:?}", l.stake);
                     }
                 }
             }
