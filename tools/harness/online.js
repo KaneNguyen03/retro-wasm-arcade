@@ -1119,7 +1119,7 @@ async function runTable(browser, site, api, opts) {
       [[a, ra], [b, rb]].map(async ([p, r]) => {
         const own = ownPlay(p.frames);
         const waits = (x) => (own && !(x?.points > 0)) || (x?.earned != null && x?.points == null);
-        const shown = waits(r) ? (await until(p, (x) => !waits(x.reveal), 120))?.reveal : r;
+        const shown = waits(r) ? (await until(p, (x) => !x.reveal || !waits(x.reveal), 120))?.reveal : r;
         return { own, earned: shown?.earned ?? r?.earned ?? null, points: shown?.points ?? null };
       }),
     );
