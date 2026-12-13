@@ -1434,23 +1434,25 @@ impl TienLen {
         self.draw_turn_line(t);
         // This player's timer: a bar under the line.
         if self.phase == Phase::Play && self.table.turn == 0 {
-            card_ui::turn_bar(vec2(l.prompt.center().x, l.prompt.bottom() + if l.stake.y > l.prompt.y { 5.0 } else { -3.0 }), l.prompt.w.min(300.0) - 16.0, o.timer / o.timer_total, RAIL);
+            card_ui::turn_bar(vec2(l.prompt.center().x, l.prompt.bottom() + if l.stake.y - l.prompt.bottom() >= 10.0 { 5.0 } else { -3.0 }), l.prompt.w.min(300.0) - 16.0, o.timer / o.timer_total, RAIL);
         }
         // Coins at stake, in words; nothing that looks like chips.
         let s = if !v.table.stakes_on {
             tr(S::TlPracticeTable).to_string()
         } else if v.table.stake > 0 {
-            format!("{}: {} {}", tr(S::TlStakeThisHand), kit::num(v.table.unit.into(), false), tr(S::TlCoins))
+            let (n, coins) = (kit::num(v.table.unit.into(), false), tr(S::TlCoins));
+            format!("{}: {n} {coins}\n{n} {coins}", tr(S::TlStakeThisHand))
         } else {
             tr(S::TlNoStake).to_string()
         };
         let (st, dim, size) = (l.stake, alpha(pal::DIM, 0.85), crate::ui::size::LABEL);
-        match halves(&s).filter(|_| st.h >= 26.0 && crate::common::text_width(&s, size) > st.w) {
+        let long = s.split('\n').next().unwrap_or_default();
+        match halves(long).filter(|_| st.h >= 26.0 && crate::common::text_width(long, size) > st.w) {
             Some((a, b)) => {
                 text_center(a, st.center().x, st.center().y - 2.5, size, dim);
                 text_center(b, st.center().x, st.center().y + 11.5, size, dim);
             }
-            None => text_center(&s, st.center().x, st.center().y + 4.5, size, dim),
+            None => text_center(kit::pick(&s, st.w, size, table_ui::width), st.center().x, st.center().y + 4.5, size, dim),
         }
     }
 
@@ -2509,7 +2511,7 @@ mod tests {
                     let title = format!("{} · {}", tr(if finish == 0 { S::TlYouWon } else { S::TlHandOver }), points_note(&r).unwrap());
                     let room = g.sheet_rect().w - 30.0;
                     assert!(font_width(&title, 12.0) <= room, "{lang:?} {w}x{h}: {title:?} at 12 in {room}");
-                    let caption = tr(S::TlPracticeTable);
+                    let caption = tr(S::TlPracticeTable).split('\n').next().unwrap_or_default();
                     assert!(font_width(caption, crate::ui::size::LABEL) <= g.lay.felt.w - 16.0, "{lang:?} {w}x{h}: {caption:?} under the pile");
                 }
             }

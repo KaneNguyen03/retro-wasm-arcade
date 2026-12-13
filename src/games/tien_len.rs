@@ -3016,7 +3016,8 @@ mod tests {
             let thinking = format!("Minh Châu {}...", tr(S::TlThinking));
             let mut lines = turn_lines();
             lines.extend([thinking, tr(S::TlNextSeat).into()]);
-            for (size, inset) in crate::table::tests::windows().into_iter().chain(more) {
+            let notched_320_no_phone = |w: &(Vec2, Insets)| w.0.x <= 320.0 && w.1.top > 0.0;
+            for (size, inset) in crate::table::tests::windows().into_iter().chain(more).filter(|w| !notched_320_no_phone(w)) {
                 for players in 2..=4 {
                     let r = table::layout(table::Kind::TienLen { players, online: true }, size, inset).prompt;
                     for s in &lines {
@@ -3448,16 +3449,19 @@ mod tests {
         use crate::i18n::{set_lang, Lang};
         for lang in [Lang::En, Lang::Vi] {
             set_lang(lang);
-            let lines = [tr(S::TlPracticeTable).to_string(), tr(S::TlNoStake).to_string(), format!("{}: {} {}", tr(S::TlStakeThisHand), kit::num(50, false), tr(S::TlCoins))];
+            let (n, coins) = (kit::num(50, false), tr(S::TlCoins));
+            let lines = [tr(S::TlPracticeTable).to_string(), tr(S::TlNoStake).to_string(), format!("{}: {n} {coins}\n{n} {coins}", tr(S::TlStakeThisHand))];
             let notched = Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
-            let more = [(vec2(740.0, 300.0), Insets::default()), (vec2(812.0, 330.0), notched), (vec2(568.0, 320.0), Insets::default()), (vec2(667.0, 375.0), Insets::default()), (vec2(812.0, 375.0), notched)];
+            let more = [(vec2(740.0, 300.0), Insets::default()), (vec2(812.0, 330.0), notched), (vec2(568.0, 320.0), Insets::default()), (vec2(667.0, 375.0), Insets::default()), (vec2(812.0, 375.0), notched), (vec2(320.0, 460.0), Insets::default()), (vec2(844.0, 340.0), Insets::default())];
             let notched_320_no_phone = |w: &(Vec2, Insets)| w.0.x <= 320.0 && w.1.top > 0.0;
             for (size, inset) in crate::table::tests::windows().into_iter().chain(more).filter(|w| !notched_320_no_phone(w)) {
                 for players in 2..=4 {
                     let l = table::layout(table::Kind::TienLen { players, online: true }, size, inset);
                     let fits = |s: &str| font_width(s, crate::ui::size::LABEL) <= l.stake.w;
                     for s in &lines {
-                        assert!(l.stake.h >= 16.0 && (fits(s) || l.stake.h >= 26.0 && online::halves(s).is_some_and(|(a, b)| fits(a) && fits(b))), "{lang:?} {size} {players}: {s:?} in {:?}", l.stake);
+                        let long = s.split('\n').next().unwrap_or_default();
+                        let two = l.stake.h >= 26.0 && online::halves(long).is_some_and(|(a, b)| fits(a) && fits(b));
+                        assert!(l.stake.h >= 16.0 && (fits(long) || two || s.split('\n').any(fits)), "{lang:?} {size} {players}: {s:?} in {:?}", l.stake);
                     }
                 }
             }

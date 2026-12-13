@@ -226,6 +226,7 @@ pub fn cut(s: &str, size: f32, room: f32, measure: impl Fn(&str, f32) -> f32) ->
             break;
         }
     }
+    t.truncate(t.trim_end().len());
     t.push('…');
     t.into()
 }
@@ -345,6 +346,13 @@ pub fn toast(x: f32, y: f32, room: f32, msg: &str, age: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_word_loses_its_trailing_space_before_the_ellipsis() {
+        let count = |s: &str, _: f32| s.chars().count() as f32;
+        assert_eq!(cut("Silver Panda", 13.0, 8.0, count), "Silver…");
+        assert_eq!(cut("Silver", 13.0, 8.0, count), "Silver");
+    }
 
     #[test]
     fn a_sheet_fits_every_window_and_its_rows_stay_targets() {
