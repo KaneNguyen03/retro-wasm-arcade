@@ -493,7 +493,9 @@ fn parse_board(r: &Reply) -> BoardData {
 
 impl Ledger for OnlineLedger {
     fn refresh(&mut self) {
-        self.me_at = None;
+        if self.mode != Mode::Offline {
+            self.me_at = None;
+        }
         self.board_at = None;
     }
 
@@ -1126,6 +1128,20 @@ mod tests {
         assert_eq!(l.earned(id), Earned::Done(10));
         assert_eq!(l.local.total(), Some(before + 10));
         assert_eq!(w.borrow().count("/v1/runs"), 0, "no ticket was asked for offline");
+    }
+
+    #[test]
+    fn a_refresh_while_the_server_cannot_be_reached_keeps_the_retry_back_off() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", -1, "");
+        l.poll(NOW + 1.0);
+        assert!(l.is_local());
+        l.refresh();
+        l.poll(NOW + 2.0);
+        assert_eq!(w.borrow().count("/v1/me"), 1, "not asked again before the minute's retry");
+        l.poll(NOW + 62.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
     }
 
     #[test]

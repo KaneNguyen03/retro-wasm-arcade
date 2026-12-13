@@ -323,6 +323,10 @@ describe("online Tiến lên hands earn weekly points", () => {
     }
     expect(counts, "storage writes per wake: the first keeps what the read-back told, then none").toEqual([1, 0, 0]);
     expect(await snapshot(host.table, (v) => v.state!.credits!.length), "the credit still waits").toBe(1);
+    await env.DB.prepare("UPDATE accounts SET day = ? WHERE id = ?").bind(dayOf(now), host.id).run();
+    for (const p of [host, guest]) p.send({ t: "leave" });
+    await until(() => host.closedWith !== null && guest.closedWith !== null, "both left");
+    await closeIdle(host.table);
   });
 
   it("a wake that banks one seat of a credit still waiting for another keeps what it banked for the next instance", async () => {
@@ -548,6 +552,7 @@ describe("online Tiến lên hands earn weekly points", () => {
 
   it("counts the rows a bank writes in the tables' D1 tally, as D1 counts them", async () => {
     const [host, guest] = await twoPeople();
+    await skew(host.table, 100 * DAY);
     const day = utcDayOf(await nowOf(host.table));
     const written = { rows: 0 };
     await vars(host.table, (e) => {
