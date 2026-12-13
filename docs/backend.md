@@ -224,9 +224,10 @@ form, and a browser sends no body with a GET, so a page reaches it with the
 header only. Errors
 are `{"error": "<code>", "message": "<text>"}` with the status below. A
 missing or malformed key gets `401 unauthorized`; a well-formed key the
-server does not know (revoked, signed out) gets `401 key_revoked`. The body
-is read first on every call: over 2,048 bytes is 413, anything but a JSON
-object is 400 `bad_json`, before the key is looked at. CORS
+server does not know (revoked, signed out) gets `401 key_revoked`. After the
+Origin check, the body is read first: over 2,048 bytes is 413, and a body that
+is neither empty nor a JSON object is 400 `bad_json`, both before the key is
+looked at. CORS
 allows `https://arcade.tropicalphim.com`, `https://neon-arcade-f2w.pages.dev`
 (`ALLOWED_ORIGINS` in `wrangler.toml`); a request from any other origin gets
 403. `http://localhost:<port>` and `http://127.0.0.1:<port>` are allowed only
@@ -237,13 +238,16 @@ Why the key may travel in the body of a simple request: no cross-site
 request can carry it. The API has no credential the browser adds by itself.
 It sets no cookie and reads none, uses no HTTP authentication, and reads the
 address only to count limits. The key lives in the arcade origin's
-localStorage, which only that origin's scripts can read. A cross-origin POST
-from a browser, a form's or a fetch's, always carries `Origin` (that site's,
-or `null`), and `handle()` answers 403 to it before routing, reading the body
-or touching D1 (`server/test/simple-requests.test.ts`). A request with no
-`Origin` does not come from another site's page, and without the key it is
-401. A cookie on the API would leave that Origin check as the only defence
-(`docs/security.md`). The arcade's pages and the API are cross-site anyway,
+localStorage, which only that origin's scripts can read. A POST from a page
+on any other origin (one not on the list), a form's or a fetch's, always
+carries `Origin` (that page's, or `null`), and `handle()` answers 403 to it
+before routing, reading the body or touching D1
+(`server/test/simple-requests.test.ts`). Another site's page can still send a
+GET with no `Origin`, as an image or a link, but it cannot put the key in it,
+so a keyed route answers 401; any other request with no `Origin` comes from
+outside a browser and also needs the key. A cookie on the API would make the
+Origin check the only defence for POSTs, and no defence at all for another
+site's GETs (`docs/security.md`). The arcade's pages and the API are cross-site anyway,
 their registrable domains being different, so a cookie would also be
 third-party there. Bodies are never logged.
 

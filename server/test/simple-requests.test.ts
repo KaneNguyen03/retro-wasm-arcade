@@ -282,9 +282,10 @@ describe("the body itself", () => {
   it("over the limit is 413 before the key is looked at, with or without a declared length", async () => {
     const declared = new Request("http://api.test/v1/me", {
       method: "POST",
-      headers: { "cf-connecting-ip": freshIp(), "content-length": String(LIMITS.maxBody + 1024) },
-      body: "x".repeat(LIMITS.maxBody + 1024),
+      headers: { "cf-connecting-ip": freshIp(), "content-length": String(LIMITS.maxBody + 1) },
+      body: "{}",
     });
+    expect(declared.headers.get("content-length")).toBe(String(LIMITS.maxBody + 1));
     expect((await handle(declared, env, NOW)).status).toBe(413);
     const req = new Request("http://api.test/v1/me", {
       method: "POST",
