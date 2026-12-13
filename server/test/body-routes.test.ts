@@ -4,7 +4,7 @@ import { RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/
 import { call, CallOptions, freshIp, MINUTE, newAccount, NOW } from "./helpers";
 import { Form, joinCode, resumeIn } from "./connection-helpers";
 import { D1_WRITES } from "./quota-texts";
-import { plainDeals, Player, settle } from "./tables-helpers";
+import { plainDeals, Player, until } from "./tables-helpers";
 
 const body = (method: string, path: string, opts: CallOptions = {}) => call(method, path, { ...opts, form: "body" });
 const result = { score: 400, seconds: 60 };
@@ -86,7 +86,7 @@ describe("a private room by its code in the body", () => {
     expect(await both(viaPath.key, "ABC")).toEqual([[404, "unknown_room"], [404, "unknown_room"]]);
     for (const typed of [undefined, 42, "A".repeat(500)]) expect(outcome(await joinCode("body", viaPath.key, typed))).toEqual([404, "unknown_room"]);
     host.send({ t: "kick", seat: viaBody.state.you });
-    await settle(60);
+    await until(() => viaBody.closedWith !== null, "the removed player's socket closed");
     expect(viaBody.closedWith).toBe(4004);
     expect(await both(viaBody.key, code)).toEqual([[403, "removed"], [403, "removed"]]);
     for (const p of [await Player.make(), await Player.make()]) expect((await joinCode("path", p.key, code)).status).toBe(200);
