@@ -777,8 +777,10 @@ page keeps well under that, and makes good what was dropped:
 The second form of each, with the code or the table id in the body, is the
 same call: it counts against the same limits as the first, decided before
 any limit is counted. Wrong codes have one count per address for both forms.
-A resume is never refused by the join limit or a daily hands cap; only the
-hard stop refuses one (429 `tables_full`). A code that is
+A resume is never refused by the join limit or a daily hands cap. It has its
+own limit per address (300 an hour, 429 `rate_limited`, which a later try can
+pass while the seat is still held), and the hard stop refuses one (429
+`tables_full`). A code that is
 missing or not a string counts as a wrong code; a table id that is missing
 or malformed is 400 `bad_table`, before any limit.
 
