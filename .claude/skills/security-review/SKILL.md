@@ -16,7 +16,7 @@ and is not protected" and "Coins are not money" first); the code is
 
 ```sh
 scripts/security.sh                 # RustSec, npm audit, lockfiles, origins, gitleaks
-scripts/security.sh --history       # also every commit, for a PR that touches secrets or CI
+scripts/security.sh --history       # also every commit of HEAD, for a PR that touches secrets or CI
 (cd server && npm ci && npx vitest run)
 ```
 

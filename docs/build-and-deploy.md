@@ -266,7 +266,8 @@ browser stage archives its report (`harness-out/index.html`) with the build.
 The `Security` stage likewise skips its cargo-deny and gitleaks checks until
 `scripts/install-security-tools.sh` has run once as that account; `npm audit`
 and the other checks run regardless, and any finding fails the build before
-Deploy.
+Deploy. Its secret scan reads the whole history of the commit it builds
+(`SECURITY_HISTORY=1`), not the other branches Jenkins fetches as `origin/*`.
 
 Credentials (Manage Jenkins > Credentials), the first two of kind "Secret
 text", the third "Username with password":

@@ -116,7 +116,8 @@ pipeline {
     // so nothing with a known high or critical advisory or a leaked secret
     // reaches Deploy. SECURITY_HISTORY=1: Jenkins builds main itself, where
     // a branch has no commits of its own, so the secret scan reads every
-    // commit (a few seconds), and one added and later removed is found.
+    // commit of main (a few seconds; not the other branches fetched as
+    // origin/*), and one added and later removed is found.
     stage('Security') {
       environment {
         SECURITY_HISTORY = '1'
