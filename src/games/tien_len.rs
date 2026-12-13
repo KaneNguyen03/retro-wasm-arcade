@@ -714,7 +714,11 @@ impl TienLen {
     }
 
     fn can_act(&self) -> bool {
-        self.your_turn() && self.turn_age.0 & 1 == 1 && self.turn_age.1 >= TAP_GUARD
+        self.your_turn() && self.turn_age.0 == self.turn_mark() && self.turn_age.1 >= TAP_GUARD
+    }
+
+    fn turn_mark(&self) -> u64 {
+        self.turn_context() << 1 | (self.phase == Phase::Play && self.table.turn == 0 && !self.busy()) as u64
     }
 
     // --- Moves -------------------------------------------------------------
@@ -1489,8 +1493,8 @@ impl TienLen {
         if let Some((_, age)) = &mut self.note {
             *age += dt;
         }
-        let turn_mark = self.turn_context() << 1 | (self.phase == Phase::Play && self.table.turn == 0 && !self.busy()) as u64;
-        self.turn_age = if self.turn_age.0 == turn_mark { (turn_mark, self.turn_age.1 + dt) } else { (turn_mark, 0.0) };
+        let mark = self.turn_mark();
+        self.turn_age = if self.turn_age.0 == mark { (mark, self.turn_age.1 + dt) } else { (mark, 0.0) };
         if let Some((_, age)) = &mut self.banner {
             *age += dt;
         }

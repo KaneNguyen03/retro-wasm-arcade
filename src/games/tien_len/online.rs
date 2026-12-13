@@ -2065,7 +2065,7 @@ mod tests {
         frames(&mut g, 2 + GUARD);
         conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 8, 0, set("4h 5d 6c 9d"), Some((set("8s"), 3)))), ""));
         frames(&mut g, 1);
-        assert!(g.your_turn(), "this seat's turn again, at a later ply");
+        assert!(g.your_turn() && !g.can_act(), "this seat's turn again, at a later ply, and not ready yet");
         let p = g.geo().pass.center();
         tap(&mut g, p);
         assert!(conn.borrow().sent.is_empty(), "too soon after the jump: {:?}", conn.borrow().sent);
