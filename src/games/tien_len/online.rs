@@ -1434,7 +1434,7 @@ impl TienLen {
         self.draw_turn_line(t);
         // This player's timer: a bar under the line.
         if self.phase == Phase::Play && self.table.turn == 0 {
-            card_ui::turn_bar(vec2(l.prompt.center().x, l.prompt.bottom() + if l.stake.y - l.prompt.bottom() >= 10.0 { 5.0 } else { -3.0 }), l.prompt.w.min(300.0) - 16.0, o.timer / o.timer_total, RAIL);
+            card_ui::turn_bar(vec2(l.prompt.center().x, l.timer_y()), l.prompt.w.min(300.0) - 16.0, o.timer / o.timer_total, RAIL);
         }
         // Coins at stake, in words; nothing that looks like chips.
         let s = if !v.table.stakes_on {

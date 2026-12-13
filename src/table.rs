@@ -326,6 +326,21 @@ pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
 }
 
 impl TableLayout {
+    /// Where the player's turn timer bar is centred: in the band under the
+    /// prompt where there is one, in the gap over the prompt where the chat
+    /// and sticker buttons sit above it and a stake line under it, else at
+    /// the prompt's foot.
+    pub fn timer_y(&self) -> f32 {
+        let p = self.prompt;
+        if self.stake.y - p.bottom() >= 10.0 {
+            p.bottom() + 5.0
+        } else if self.stake.x == p.x && self.tools.x == p.x && self.tools.bottom() <= p.y {
+            p.y - 4.0
+        } else {
+            p.bottom() - 3.0
+        }
+    }
+
     /// How far a picked card rises.
     pub fn lift(&self) -> f32 {
         LIFT * self.cw * CARD_RATIO
@@ -586,6 +601,9 @@ pub(crate) mod tests {
         let floor = (if uncarved - TAG < 44.0 * CARD_RATIO { uncarved } else { uncarved - TAG } / CARD_RATIO).min(44.0);
         assert!(l.tools.w == 0.0 || l.stake.x != l.pile.x || l.pile_cw >= floor - 0.01, "{at}: the stake line over the pile leaves its card {} wide, under {floor}", l.pile_cw);
         assert!(l.stake.x != l.prompt.x || l.stake.h < 26.0 || l.stake.y - l.prompt.bottom() >= 10.0, "{at}: the stake line under the prompt leaves the timer bar no room: {:?} {:?}", l.prompt, l.stake);
+        let bar = Rect::new(l.prompt.x, l.timer_y() - 3.0, l.prompt.w, 6.0);
+        let clear = !bar.overlaps(&l.prompt) || l.prompt.h >= 2.0 * 13.6 * 1.3 + 8.0;
+        assert!(l.tools.w == 0.0 || l.mode != Mode::Phone || clear && !bar.overlaps(&l.stake) && !bar.overlaps(&l.tools), "{at}: the timer bar {bar:?} meets the prompt's text, the stake line or the buttons: {:?} {:?}", l.prompt, l.tools);
         assert!(l.tools.w == 0.0 || l.mode != Mode::Phone || l.prompt.h >= 34.0, "{at}: a phone on its side keeps 34 of prompt: {:?}", l.prompt);
         for (i, &(a, ra)) in zones.iter().enumerate() {
             assert!(inside(ra, l.field()), "{at}: {a} {ra:?} leaves the window under the bar");
