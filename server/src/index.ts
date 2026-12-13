@@ -3,7 +3,7 @@
 // docs/backend.md describes the API, the data model, the caps and the deploy.
 
 import { BEST_BONUS, judge, pointsFor } from "./games";
-import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, DAILY_POINTS, GAME_IDS } from "./gen/proto";
+import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, DAILY_POINTS, GAME_IDS, RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "./gen/proto";
 import { dailyLimitOf, quotaResetAt } from "./quota";
 import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
@@ -601,8 +601,11 @@ async function startRun(env: Env, req: Request, key: string, input: Record<strin
   return json({ ticket, game, expiresAt: now + LIMITS.ticketTtlMs }, 201);
 }
 
-async function finishRun(env: Env, req: Request, key: string, ticket: string, input: Record<string, unknown>, now: number): Promise<Response> {
+async function finishRun(env: Env, req: Request, key: string, ticket: unknown, input: Record<string, unknown>, now: number): Promise<Response> {
   const a = await requireAccount(env, key);
+  if (typeof ticket !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(ticket)) {
+    throw new HttpError(400, "bad_ticket");
+  }
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const score = input.score;
   const won = input.won === true;
@@ -1057,8 +1060,8 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
     return startRun(env, req, key, input, now);
   }
   const finish = /^\/v1\/runs\/([A-Za-z0-9_-]{22})\/finish$/.exec(path);
-  if (m === "POST" && finish) {
-    return finishRun(env, req, key, finish[1], input, now);
+  if (m === "POST" && (finish || path === RUN_FINISH_PATH)) {
+    return finishRun(env, req, key, finish ? finish[1] : input.ticket, input, now);
   }
   if (read && path === "/v1/leaderboard") {
     return leaderboard(env, req, key, now, deps);
@@ -1153,16 +1156,19 @@ function joined(env: Env, data: Record<string, unknown>): Response {
 /**
  * POST /v1/tables/quick {room}: a seat at a public table of that room.
  * POST /v1/tables/rooms {room}: opens a private room (a short code to share).
- * POST /v1/tables/rooms/<CODE>: joins a private room, or comes back to it.
- * POST /v1/tables/<id>/resume: back to a table where this account sits.
+ * POST /v1/tables/rooms/<CODE> or /v1/tables/join {code}: joins a private room, or comes back to it.
+ * POST /v1/tables/<id>/resume or /v1/tables/resume {table}: back to a table where this account sits.
  */
 async function tables(env: Env, req: Request, key: string, b: Record<string, unknown>, path: string, now: number): Promise<Response> {
   const account = await requireAccount(env, key);
-  const room = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
-  const resumeMatch = room ? null : /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
-  const resume = resumeMatch && isTableId(resumeMatch[1]) ? resumeMatch : null;
-  const joinsSpent = !!room && (await overIpLimit(env, req, "table", LIMITS.tableJoinsPerIpHour, now));
-  const comeback = !!resume || joinsSpent;
+  const roomPath = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
+  const room = roomPath ? roomPath[1] : path === TABLE_JOIN_PATH ? (typeof b.code === "string" ? b.code : "") : null;
+  const resumePath = room === null ? /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path) : null;
+  const heldAt = resumePath ? resumePath[1] : path === TABLE_RESUME_PATH ? b.table : null;
+  if (path === TABLE_RESUME_PATH && !(typeof heldAt === "string" && isTableId(heldAt))) throw new HttpError(400, "bad_table");
+  const resume = typeof heldAt === "string" && isTableId(heldAt) ? heldAt : null;
+  const joinsSpent = room !== null && (await overIpLimit(env, req, "table", LIMITS.tableJoinsPerIpHour, now));
+  const comeback = resume !== null || joinsSpent;
   await limitIp(env, req, comeback ? "resume" : "table", comeback ? LIMITS.tableResumesPerIpHour : LIMITS.tableJoinsPerIpHour, now);
   const name = account.nickname;
   if (b.game !== undefined && !isGame(b.game)) throw new HttpError(400, "bad_game");
@@ -1173,9 +1179,9 @@ async function tables(env: Env, req: Request, key: string, b: Record<string, unk
   // daily hands cap per address.
   const keyHash = await sha256(key);
   const ipKey = await tableAddressKey(env, req, now);
-  const capped = resume ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, ipKey, now);
-  if (capped && !room) throw capped;
-  if ((resume || capped) && (await tablesStopped(env, now))) throw tablesFull();
+  const capped = resume !== null ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, ipKey, now);
+  if (capped && room === null) throw capped;
+  if ((resume !== null || capped) && (await tablesStopped(env, now))) throw tablesFull();
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
   // One account, at most two tables at once and two private rooms hosted.
   const allowed = async (table: string, creating = false) => {
@@ -1215,8 +1221,8 @@ async function tables(env: Env, req: Request, key: string, b: Record<string, unk
     }
     throw new HttpError(503, "no_code", "try again");
   }
-  if (room) {
-    const code = room[1].toUpperCase();
+  if (room !== null) {
+    const code = room.toUpperCase();
     // Past the wrong-code limit, every code is refused, so guessing learns nothing.
     if (await overIpLimit(env, req, "guess", LIMITS.codeGuessesPerIpHour, now)) {
       throw new HttpError(429, "rate_limited", "too many wrong room codes from this address; try again later");
@@ -1245,8 +1251,8 @@ async function tables(env: Env, req: Request, key: string, b: Record<string, unk
     const err = String(r.data.error ?? "table_error");
     throw new HttpError(r.status, err, r.status === 404 ? "no room has this code" : err === "removed" ? "the host removed you from this room" : err === "wrong_game" ? "this code is for another game" : "this room is full");
   }
-  if (resume) {
-    const id = resume[1];
+  if (resume !== null) {
+    const id = resume;
     const kind = id.startsWith("r-") ? "private" : "public";
     const roomId = kind === "public" ? id.split("-")[1] : "standard";
     if (!isRoom(roomId)) throw new HttpError(404, "not_seated");
