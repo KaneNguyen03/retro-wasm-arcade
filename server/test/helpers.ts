@@ -21,7 +21,6 @@ export interface CallOptions {
   env?: Partial<Env>;
   /** "body": the page's simple request, the key in a text/plain JSON body and no `Authorization` header. */
   form?: "header" | "body";
-  /** A `Content-Type` sent as is. */
   type?: string;
 }
 

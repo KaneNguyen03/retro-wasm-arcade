@@ -148,9 +148,14 @@ statements in `server/src/index.ts`, including index rows:
 | A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); a Tiến lên hand's weekly points (`TABLE_POINTS` on) 4 more for each person who earned (the `hand_points` row, the account, the week's row and its index) and 1 for the tally, and 1 more each when the clean-up deletes its row; every table counts the D1 rows of its deals, bills and banks of points, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player, about 2,000 when they earn weekly points (about 12 rows a hand), or 1,500 of six people at six addresses (Poker, which earns none); the hands still in play, their weekly points and the bills still come, so at worst about 40,000 and those points, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
 
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
-57,000 hold about 4,000 runs and 1,700 new accounts a day. Requests: each run is 2 to 4 requests (with the CORS
-preflights), each lobby visit 1 to 3, so the 100,000 requests a day are not
-the first limit. Reads: the board's top 50 are kept for 60 s in each
+57,000 hold about 4,000 runs and 1,700 new accounts a day. Requests: while
+the page sends the header form, each keyed call is two Worker requests,
+because Chromium does not cache the preflight of the page's
+`cache: "no-store"` fetches (measured for plan 0.9a). So a run is 4 and
+each lobby visit 2 (3 for a new player). A simple request is one. So the
+100,000 requests a day are not the first limit. The site's own files cost no
+Worker request on `pages.dev`. On the custom domain that holds only while no
+zone Worker route matches it, which is not verified. Reads: the board's top 50 are kept for 60 s in each
 Worker isolate, and the player's own rank counts at most
 `proto::BOARD_RANK_CAP` (1,000) rows ahead on the `weekly_board` index (the
 higher scores first, then the equal scores reached earlier, up to what is
@@ -208,7 +213,13 @@ Past these numbers, or with real money involved, the Workers Paid plan
 ## API
 
 Base URL: the Worker's `workers.dev` address (see provisioning). JSON in and
-out. Authenticated calls send `Authorization: Bearer <device key>`. Errors
+out. Authenticated calls carry the device key in one of two forms. The
+page's form is a simple request: a POST whose JSON body goes as `text/plain`
+with the key as `"key"` and no custom header, so the browser sends no CORS
+preflight. The older form, `Authorization: Bearer <device key>`, stays for
+pages loaded before the page switched (until plan 0.9b removes it). A
+well-formed `Authorization` key is used first, else the body's; a key in the
+query string is never read. Errors
 are `{"error": "<code>", "message": "<text>"}` with the status below. A
 missing or malformed key gets `401 unauthorized`; a well-formed key the
 server does not know (revoked, signed out) gets `401 key_revoked`. CORS
@@ -218,22 +229,35 @@ allows `https://arcade.tropicalphim.com`, `https://neon-arcade-f2w.pages.dev`
 when the Worker runs with `ALLOW_LOCALHOST=true`, which only development and
 the tests set (`wrangler dev --var ALLOW_LOCALHOST:true`), never production.
 
+Why the key may travel in the body of a simple request: no cross-site
+request can carry it. The API has no credential the browser adds by itself.
+It sets no cookie and reads none, uses no HTTP authentication, and reads the
+address only to count limits. The key lives in the arcade origin's
+localStorage, which only that origin's scripts can read. A form or a fetch
+from another site can reach the API, but without the key it is 401. A
+cross-origin POST always carries `Origin` (that site's, or `null`), and
+`handle()` answers 403 to it before routing, reading the body or touching D1
+(`server/test/simple-requests.test.ts`). A cookie on the API would break
+this, making every simple request forgeable (`docs/security.md`). The page
+and the API are cross-site anyway, `workers.dev` being on the Public Suffix
+List, so a cookie would also be third-party there. Bodies are never logged.
+
 | Method and path | Auth | What |
 | --- | --- | --- |
 | `GET /v1/health` | no | `{"ok": true}` |
 | `POST /v1/accounts` | no | New guest account: `201 {"id", "key", "recovery", "nickname": ""}`. The only time the key and code are sent. |
-| `GET /v1/me` | yes | `{"id", "nickname", "total", "week", "runs", "today", "dailyCap", "weekId", "weekEndsAt", "google"}` |
-| `PUT /v1/me/nickname` | yes | `{"nickname": "..."}` → `{"nickname": "<cleaned>"}`; 400 empty after cleaning, 422 refused by the filter, 429 over 10 changes a day |
+| `GET` or `POST /v1/me` | yes | `{"id", "nickname", "total", "week", "runs", "today", "dailyCap", "weekId", "weekEndsAt", "google"}` |
+| `PUT` or `POST /v1/me/nickname` | yes | `{"nickname": "..."}` → `{"nickname": "<cleaned>"}`; 400 empty after cleaning, 422 refused by the filter, 429 over 10 changes a day |
 | `POST /v1/me/recovery` | yes | A new recovery code: `{"recovery", "otherDevicesSignedOut": true}`; the old code stops working and every other device's key is revoked (for a code that leaked) |
 | `POST /v1/recover` | no | `{"code": "..."}` (case, spaces and dashes ignored; O reads as 0, I and L as 1) → `{"id", "key", "recovery", "nickname"}`: a new device key for that account; the account's other devices keep working. 404 unknown code |
-| `GET /v1/google/nonce` | yes | `{"nonce"}` for Google Identity Services, derived from this device's key; 404 while Google sign-in is off |
+| `GET` or `POST /v1/google/nonce` | yes | `{"nonce"}` for Google Identity Services, derived from this device's key; 404 while Google sign-in is off |
 | `POST /v1/google/link` | yes | `{"idToken", "switch"?}`: see [Google sign-in](#google-sign-in). 404 while Google sign-in is off |
 | `POST /v1/signout` | yes | Ends this device's key. Only for a Google-linked account (409 for a guest account, which would otherwise be lost) |
 | `POST /v1/runs` | yes | `{"game": "<id>"}` → `201 {"ticket", "game", "expiresAt"}` when a run begins |
 | `POST /v1/runs/<ticket>/finish` | yes | `{"score", "won", "seconds"}` when it ends → `{"points", "earned", "capped", "newBest", ...the /v1/me fields}`; 422 `{"error": "<reason>"}` refused (below), 409 `ticket_used` / `ticket_expired`, 404 `unknown_ticket` |
 | `GET /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
 | `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
-| `GET /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
+| `GET` or `POST /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
 
 Rate-limited calls answer 429 `rate_limited`. Past one of the free plan's
 daily quotas any call may answer 503 `daily_limit` (see "The daily
@@ -684,6 +708,12 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
 
 - `server/test/accounts.test.ts`: accounts, hashing at rest, nicknames and
   the filter, recovery, device keys, CORS, per-address limits.
+- `server/test/simple-requests.test.ts`: the key in the body of a simple
+  request on every keyed route (and the bad keys refused as in the header
+  form), the header first, a foreign or `null` origin refused before any D1
+  call, no cookie, sign-out, a new recovery code, Google's nonce and a table
+  seat under the body's key, reads as POST on the read limiter, the body's
+  size and bad JSON. The rest of the suite sends the header form.
 - `server/test/runs.test.ts`: tickets (once only, expiry, ownership), every
   refusal, the server's clock, the points rule, new best, per-account and
   per-address limits, the daily cap across midnight in Vietnam.
