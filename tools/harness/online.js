@@ -29,7 +29,7 @@ const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const wire = require("./lib/wire");
-const { ownPlay, pointsTold } = require("./lib/table");
+const { ownPlay, pointsTold, handsHeld, otherHand } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -1203,19 +1203,6 @@ async function runTable(browser, site, api, opts) {
     };
     await second();
     await chatStep(a, b, { check, shot, until, rec });
-    // What each page was sent.
-    const mines = (p) => {
-      const out = new Set();
-      for (const f of p.frames) {
-        try {
-          const m = JSON.parse(f);
-          if (m.hand && m.hand.mine) out.add(String(m.hand.mine));
-        } catch (e) {
-          /* not JSON */
-        }
-      }
-      return out;
-    };
     const leaks = [];
     const TOP = "chat,fun,autoFinish,practice,code,host,kind,last,link,phase,result,room,seats,stake,startsIn,t,table,waiting,you,hand,rules,handRules,tally".split(",");
     const HAND = "auto,seated,finish,history,mine,mustInclude,n,passed,played,ply,trick,turn,turnLeft,turnTotal,cong,stuck".split(",");
@@ -1223,7 +1210,7 @@ async function runTable(browser, site, api, opts) {
       [a, b],
       [b, a],
     ]) {
-      const theirs = mines(q);
+      const theirs = handsHeld(q.frames);
       for (const f of p.frames) {
         if (/"seed"|"deck"/.test(f)) leaks.push(`${p.viewport.name} got a seed or deck field`);
         // Every hand is shown only once the hand is over (the results).
@@ -1243,8 +1230,7 @@ async function runTable(browser, site, api, opts) {
           if (extraHand.length) leaks.push(`unexpected hand fields: ${extraHand.join(",")}`);
           // This page's own cards are never the other page's cards.
           if (msg.result) leaks.push(`${p.viewport.name} got a result while a hand was in play`);
-          const m = String(msg.hand.mine);
-          if (msg.hand.mine && theirs.has(m)) leaks.push(`${p.viewport.name} was sent the other player's hand ${m}`);
+          if (otherHand(msg, theirs)) leaks.push(`${p.viewport.name} was sent the other player's hand ${msg.hand.mine} (hand ${msg.hand.n})`);
         }
       }
     }

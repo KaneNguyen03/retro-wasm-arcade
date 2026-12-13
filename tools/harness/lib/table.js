@@ -69,4 +69,28 @@ function pointsTold(pages) {
   return pages.some((p) => p.own) && pages.every((p) => (!p.own || p.points > 0) && (p.earned === null || p.points === p.earned));
 }
 
-module.exports = { probeOf, tableMove, nameFirst, ownPlay, pointsTold };
+/**
+ * Every hand a page was dealt, from the `state` messages it received, as
+ * keys of the table, the hand's number and its cards: a hand is another
+ * player's only at the same table and in the same hand (one card left can
+ * be both pages' in different hands).
+ */
+function handsHeld(frames) {
+  const out = new Set();
+  for (const f of frames) {
+    try {
+      const m = JSON.parse(f);
+      if (m.hand && m.hand.mine) out.add(`${m.table}:${m.hand.n}:${m.hand.mine}`);
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
+/** Whether a `state` message holds a hand that the other page held at the same table, in the same hand (`theirs`: its `handsHeld`). */
+function otherHand(msg, theirs) {
+  return !!(msg.hand && msg.hand.mine) && theirs.has(`${msg.table}:${msg.hand.n}:${msg.hand.mine}`);
+}
+
+module.exports = { probeOf, tableMove, nameFirst, ownPlay, pointsTold, handsHeld, otherHand };

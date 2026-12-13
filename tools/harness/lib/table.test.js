@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { ownPlay, pointsTold } = require("./table");
+const { ownPlay, pointsTold, handsHeld, otherHand } = require("./table");
 
 const state = (o) => JSON.stringify({ t: "state", you: 1, ...o });
 const playing = (last) => state({ phase: "playing", hand: { n: 1 }, last });
@@ -34,4 +34,13 @@ test("fails when the server does not credit a page that played", () => {
   assert.strictEqual(pointsTold([{ own: true, earned: 6, points: null }, { own: false, earned: null, points: null }]), false, "earned, never banked");
   assert.strictEqual(pointsTold([{ own: true, earned: 6, points: 4 }, { own: false, earned: null, points: null }]), false, "banked less than earned, uncapped");
   assert.strictEqual(pointsTold([{ own: false, earned: null, points: null }, { own: false, earned: null, points: null }]), false, "nobody played: nothing checked");
+});
+
+test("another player's hand is a hand of the other page at the same table and in the same hand", () => {
+  const dealt = (table, n, mine) => ({ t: "state", table, hand: { n, mine } });
+  const theirs = handsHeld([JSON.stringify(dealt("r-A", 1, 1125899906842624)), JSON.stringify(dealt("r-A", 2, 6)), "not json"]);
+  assert.strictEqual(otherHand(dealt("r-A", 1, 1125899906842624), theirs), true, "the same cards in the same hand: a leak");
+  assert.strictEqual(otherHand(dealt("r-A", 2, 1125899906842624), theirs), false, "a single card both held, in different hands");
+  assert.strictEqual(otherHand(dealt("r-B", 1, 1125899906842624), theirs), false, "the same hand number at another table");
+  assert.strictEqual(otherHand(dealt("r-A", 1, 0), theirs), false, "no cards");
 });
