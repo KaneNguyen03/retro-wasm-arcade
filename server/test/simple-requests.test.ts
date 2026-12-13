@@ -1,0 +1,292 @@
+import { env } from "cloudflare:test";
+import { beforeAll, describe, expect, it } from "vitest";
+import { handle, LIMITS } from "../src/index";
+import { googleNonce, GoogleJwk, KeySource } from "../src/google";
+import { call, CallOptions, freshIp, MINUTE, newAccount, NOW } from "./helpers";
+import { plainDeals, Player, settle } from "./tables-helpers";
+
+const body = (method: string, path: string, opts: CallOptions = {}) => call(method, path, { ...opts, form: "body" });
+
+let signer: CryptoKey;
+let jwks: GoogleJwk[];
+const keys: KeySource = async () => jwks;
+
+function b64url(bytes: Uint8Array | string): string {
+  const raw = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
+  return btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function idToken(claims: Record<string, unknown>): Promise<string> {
+  const head = b64url(JSON.stringify({ alg: "RS256", kid: "k1", typ: "JWT" }));
+  const seconds = Math.floor(NOW / 1000);
+  const payload = b64url(JSON.stringify({ iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, sub: "1", iat: seconds - 10, exp: seconds + 3600, ...claims }));
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", signer, new TextEncoder().encode(`${head}.${payload}`));
+  return `${head}.${payload}.${b64url(new Uint8Array(sig))}`;
+}
+
+beforeAll(async () => {
+  const pair = (await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  signer = pair.privateKey;
+  const pub = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;
+  jwks = [{ kid: "k1", kty: "RSA", n: pub.n!, e: pub.e!, alg: "RS256" }];
+});
+
+function spy() {
+  const sql: string[] = [];
+  const db = env.DB;
+  const DB = {
+    prepare: (query: string) => {
+      sql.push(query);
+      return db.prepare(query);
+    },
+    batch: (list: D1PreparedStatement[]) => db.batch(list),
+  } as unknown as D1Database;
+  return { env: { DB }, sql, writes: () => sql.filter((q) => /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(q)) };
+}
+
+async function revoked(): Promise<string> {
+  const a = await newAccount();
+  await env.DB.prepare("DELETE FROM device_keys WHERE account_id = ?").bind(a.id).run();
+  return a.key;
+}
+
+async function secondKey(recovery: string): Promise<string> {
+  const r = await call("POST", "/v1/recover", { body: { code: recovery } });
+  expect(r.status).toBe(200);
+  return r.data.key;
+}
+
+const writeRows = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE 'write:%'").first<{ n: number }>())!.n;
+
+describe("the key in the body", () => {
+  it("every route the page calls answers with the key in a text/plain body and no Authorization header; no answer sets a cookie", async () => {
+    const a = await newAccount();
+    const answers: { status: number; headers: Headers; data: any }[] = [];
+    const ask = async (method: string, path: string, opts: CallOptions = {}) => {
+      const res = await body(method, path, { key: a.key, ...opts });
+      answers.push(res);
+      return res;
+    };
+    const me = await ask("POST", "/v1/me");
+    expect([me.status, me.data.id]).toEqual([200, a.id]);
+    expect(me.data).toEqual((await call("GET", "/v1/me", { key: a.key })).data);
+    expect((await ask("POST", "/v1/me/nickname", { body: { nickname: "Lan" } })).data).toEqual({ nickname: "Lan" });
+    expect((await ask("POST", "/v1/me")).data.nickname).toBe("Lan");
+    expect((await ask("POST", "/v1/google/nonce")).data.nonce).toBe(await googleNonce(a.key));
+    const ticket = await ask("POST", "/v1/runs", { body: { game: "hook_miner" } });
+    expect(ticket.status).toBe(201);
+    const run = await ask("POST", `/v1/runs/${ticket.data.ticket}/finish`, { body: { score: 400, seconds: 60 }, now: NOW + MINUTE });
+    expect([run.status, run.data.points > 0, run.data.id]).toEqual([200, true, a.id]);
+    const board = await ask("POST", "/v1/leaderboard", { now: NOW + MINUTE });
+    expect(board.data.me).toEqual({ rank: 1, points: run.data.points });
+    const join = await ask("POST", "/v1/tables/quick", { body: { room: "beginner" } });
+    expect([join.status, typeof join.data.ticket]).toEqual([200, "string"]);
+    for (const res of answers) expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("a key that is missing, malformed, too long, not a string or revoked is refused on every keyed route, as in the header form", async () => {
+    const routes: [string, unknown][] = [
+      ["/v1/me", {}],
+      ["/v1/me/nickname", { nickname: "Lan" }],
+      ["/v1/me/recovery", {}],
+      ["/v1/google/nonce", {}],
+      ["/v1/google/link", { idToken: "x" }],
+      ["/v1/signout", {}],
+      ["/v1/coins/daily", {}],
+      ["/v1/runs", { game: "hook_miner" }],
+      ["/v1/runs/AAAAAAAAAAAAAAAAAAAAAA/finish", { score: 1 }],
+      ["/v1/tables/quick", { room: "beginner" }],
+      ["/v1/tables/rooms", { room: "beginner" }],
+      ["/v1/tables/rooms/ABCDEFGH", {}],
+      ["/v1/tables/p-beginner-AAAAAAAAAAAAAAAA/resume", {}],
+    ];
+    const gone = await revoked();
+    const cases: [string, unknown, string][] = [
+      ["missing", undefined, "unauthorized"],
+      ["malformed", "nak_short", "unauthorized"],
+      ["too long", gone + "A", "unauthorized"],
+      ["not a string", 42, "unauthorized"],
+      ["revoked", gone, "key_revoked"],
+    ];
+    for (const [path, extra] of routes) {
+      for (const [what, key, error] of cases) {
+        const sent = await body("POST", path, { body: JSON.stringify({ ...(extra as object), key }) });
+        expect([sent.status, sent.data.error], `${what} key, ${path}`).toEqual([401, error]);
+        if (typeof key === "string" || key === undefined) {
+          const header = await call("POST", path, { key: key as string | undefined, body: extra });
+          expect([header.status, header.data.error], `${what} key in the header, ${path}`).toEqual([401, error]);
+        }
+      }
+    }
+  });
+
+  it("a well-formed Authorization key wins over the body's; a malformed one falls back to the body's", async () => {
+    const [a, b] = [await newAccount(), await newAccount()];
+    expect((await call("POST", "/v1/me", { key: a.key, body: { key: b.key } })).data.id).toBe(a.id);
+    const req = new Request("http://api.test/v1/me", {
+      method: "POST",
+      headers: { authorization: "Bearer nak_short", "cf-connecting-ip": freshIp() },
+      body: JSON.stringify({ key: b.key }),
+    });
+    expect(((await (await handle(req, env, NOW)).json()) as { id: string }).id).toBe(b.id);
+  });
+
+  it("a valid key in the body from another site is refused with 403 before any D1 call, whatever the body's type", async () => {
+    const a = await newAccount();
+    const ticket = (await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } })).data.ticket;
+    const db = spy();
+    const origins = ["null", "https://tropicalphim.com", "https://arcade.tropicalphim.com.evil.example", "https://abc123.neon-arcade-f2w.pages.dev"];
+    const types = ["text/plain;charset=UTF-8", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"];
+    for (const origin of origins) {
+      for (const type of types) {
+        for (const [path, extra] of [["/v1/me/nickname", { nickname: "Evil" }], [`/v1/runs/${ticket}/finish`, { score: 400, seconds: 60 }]] as const) {
+          const res = await body("POST", path, { key: a.key, body: extra, origin, type, env: db.env, now: NOW + MINUTE });
+          expect([res.status, res.data.error, res.headers.get("access-control-allow-origin")], `${origin} ${type} ${path}`).toEqual([403, "origin_not_allowed", null]);
+        }
+      }
+    }
+    expect(db.sql).toEqual([]);
+    expect((await body("POST", "/v1/me", { key: a.key })).data.nickname).toBe("");
+    expect((await body("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
+  });
+
+  it("an allowed origin reads the answer to a simple request: the CORS header is set without a preflight", async () => {
+    const a = await newAccount();
+    const res = await body("POST", "/v1/me", { key: a.key, origin: "https://arcade.tropicalphim.com" });
+    expect([res.status, res.headers.get("access-control-allow-origin")]).toEqual([200, "https://arcade.tropicalphim.com"]);
+  });
+
+  it("a key in the query string is ignored", async () => {
+    const a = await newAccount();
+    const res = await call("POST", `/v1/me?key=${a.key}`, { form: "body" });
+    expect([res.status, res.data.error]).toEqual([401, "unauthorized"]);
+  });
+});
+
+describe("what the key does, in the body form", () => {
+  it("signing out ends this key, not another device's", async () => {
+    const a = await newAccount();
+    await env.DB.prepare("UPDATE accounts SET google_sub = 'sub-body-out' WHERE id = ?").bind(a.id).run();
+    const other = await secondKey(a.recovery);
+    expect((await body("POST", "/v1/signout", { key: a.key })).status).toBe(200);
+    expect((await body("POST", "/v1/me", { key: a.key })).data.error).toBe("key_revoked");
+    expect((await body("POST", "/v1/me", { key: other })).data.id).toBe(a.id);
+  });
+
+  it("a new recovery code revokes the other devices' keys and keeps the caller's", async () => {
+    const a = await newAccount();
+    const other = await secondKey(a.recovery);
+    expect((await body("POST", "/v1/me/recovery", { key: a.key })).status).toBe(200);
+    expect((await body("POST", "/v1/me", { key: a.key })).data.id).toBe(a.id);
+    expect((await body("POST", "/v1/me", { key: other })).data.error).toBe("key_revoked");
+  });
+
+  it("Google: the nonce is the key's, a token made for one key fails with another, and a full-size link body fits", async () => {
+    const [a, b] = [await newAccount(), await newAccount()];
+    const nonce = (await body("POST", "/v1/google/nonce", { key: a.key })).data.nonce;
+    expect(nonce).toBe((await call("GET", "/v1/google/nonce", { key: a.key })).data.nonce);
+    expect((await body("POST", "/v1/google/nonce", { key: b.key })).data.nonce).not.toBe(nonce);
+    const leaked = await idToken({ sub: "sub-body-leak", nonce });
+    const replay = await body("POST", "/v1/google/link", { key: b.key, body: { idToken: leaked }, deps: { googleKeys: keys } });
+    expect([replay.status, replay.data.message]).toEqual([401, "bad_nonce"]);
+    const name = "Nguyễn Thị Phương Thảo Hoàng Lê Minh Châu Trần Bảo";
+    const full = await idToken({
+      sub: "109876543210987654321",
+      nonce,
+      azp: env.GOOGLE_CLIENT_ID,
+      nbf: Math.floor(NOW / 1000) - 20,
+      jti: "f".repeat(40),
+      email: "a.very.long.address.for.someone@googlemail.example.com",
+      email_verified: true,
+      hd: "school.example.edu.vn",
+      name,
+      given_name: name.split(" ").slice(-3).join(" "),
+      family_name: name.split(" ").slice(0, 3).join(" "),
+      locale: "vi",
+      picture: `https://lh3.googleusercontent.com/a/${"A".repeat(120)}=s96-c`,
+    });
+    const sent = JSON.stringify({ key: a.key, idToken: full, switch: true });
+    expect(new TextEncoder().encode(sent).length).toBeLessThan(LIMITS.maxBody);
+    const linked = await body("POST", "/v1/google/link", { key: a.key, body: { idToken: full, switch: true }, deps: { googleKeys: keys } });
+    expect([linked.status, linked.data.status]).toEqual([200, "linked"]);
+  });
+
+  it("a table seats a body-form join under its own key: kept at the deal, closed with 4003 once that key is revoked", async () => {
+    const [host, kept, gone] = [await Player.make(), await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    for (const p of [kept, gone]) {
+      const res = await body("POST", `/v1/tables/rooms/${host.state.code}`, { key: p.key });
+      expect(res.status).toBe(200);
+      p.table = res.data.table;
+      await p.connect(res.data.ticket);
+    }
+    await env.DB.prepare("DELETE FROM device_keys WHERE account_id = ?").bind(gone.id).run();
+    host.send({ t: "start" });
+    await settle(60);
+    expect([kept.closedWith, gone.closedWith]).toEqual([null, 4003]);
+    expect((await kept.latest()).phase).toBe("playing");
+  });
+});
+
+describe("reads in the body form", () => {
+  it("POST /v1/me writes nothing to D1", async () => {
+    const a = await newAccount();
+    const db = spy();
+    expect((await body("POST", "/v1/me", { key: a.key, env: db.env })).status).toBe(200);
+    expect(db.sql.length).toBeGreaterThan(0);
+    expect(db.writes()).toEqual([]);
+  });
+
+  it("a keyed top-50 viewer's board has its row and writes no write-limiter row", async () => {
+    const a = await newAccount();
+    const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } });
+    const run = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: NOW + MINUTE });
+    const before = await writeRows();
+    const board = await body("POST", "/v1/leaderboard", { key: a.key, now: NOW + MINUTE });
+    expect(board.status).toBe(200);
+    expect(board.data.me).toMatchObject({ points: run.data.points });
+    expect(board.data.top.find((r: { me: boolean }) => r.me)).toBeTruthy();
+    expect(await writeRows()).toBe(before);
+  });
+
+  it("POST /v1/me and POST /v1/leaderboard count on the per-minute read limit, as their GET forms do", async () => {
+    const a = await newAccount();
+    const ip = freshIp();
+    const now = NOW + 30 * MINUTE;
+    for (let i = 0; i < LIMITS.readsPerIpMinute / 2; i++) {
+      expect((await body("POST", "/v1/me", { key: a.key, ip, now })).status).toBe(200);
+      expect((await body("POST", "/v1/leaderboard", { key: a.key, ip, now })).status).toBe(200);
+    }
+    const over = await body("POST", "/v1/me", { key: a.key, ip, now });
+    expect([over.status, over.data.error]).toEqual([429, "rate_limited"]);
+  });
+});
+
+describe("the body itself", () => {
+  it("over the limit is 413 before the key is looked at, with or without a declared length", async () => {
+    expect((await call("POST", "/v1/me", { body: "x".repeat(LIMITS.maxBody + 1024) })).status).toBe(413);
+    const req = new Request("http://api.test/v1/me", {
+      method: "POST",
+      headers: { "cf-connecting-ip": freshIp() },
+      body: new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.enqueue(new Uint8Array(3 * 1024).fill(32));
+          ctrl.close();
+        },
+      }),
+    });
+    expect((await handle(req, env, NOW)).status).toBe(413);
+  });
+
+  it("bad or deep JSON is 400 bad_json, and the answer never repeats what was sent", async () => {
+    const a = await newAccount();
+    for (const sent of [`{"key":"${a.key}"`, "[".repeat(1000) + "]".repeat(1000), `["${a.key}"]`]) {
+      const res = await call("POST", "/v1/me", { form: "body", body: sent });
+      expect([res.status, res.data.error], sent.slice(0, 20)).toEqual([400, "bad_json"]);
+      expect(JSON.stringify(res.data)).not.toContain("nak_");
+    }
+    const deep = `${'{"a":'.repeat(300)}1${"}".repeat(300)}`;
+    expect((await call("POST", "/v1/me", { form: "body", body: deep })).data.error).toBe("unauthorized");
+  });
+});

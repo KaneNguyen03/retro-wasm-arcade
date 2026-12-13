@@ -340,14 +340,15 @@ interface Account {
   coin_day_play: number;
 }
 
-/** The device key the request carries, or "". */
-function bearer(req: Request): string {
-  const m = /^Bearer (nak_[A-Za-z0-9_-]{43})$/.exec(req.headers.get("authorization") || "");
-  return m ? m[1] : "";
+function keyOf(req: Request, input: Record<string, unknown>): string {
+  const bearer = /^Bearer (nak_[A-Za-z0-9_-]{43})$/.exec(req.headers.get("authorization") || "");
+  if (bearer) {
+    return bearer[1];
+  }
+  return typeof input.key === "string" && /^nak_[A-Za-z0-9_-]{43}$/.test(input.key) ? input.key : "";
 }
 
-async function authed(env: Env, req: Request): Promise<Account | null> {
-  const key = bearer(req);
+async function authed(env: Env, key: string): Promise<Account | null> {
   if (!key) {
     return null;
   }
@@ -360,12 +361,12 @@ async function authed(env: Env, req: Request): Promise<Account | null> {
     .first<Account>();
 }
 
-async function requireAccount(env: Env, req: Request): Promise<Account> {
-  const account = await authed(env, req);
+async function requireAccount(env: Env, key: string): Promise<Account> {
+  const account = await authed(env, key);
   if (!account) {
     // Only a well-formed key that is not (or no longer) known says
     // "key_revoked": it is what tells the page to forget its stored key.
-    if (bearer(req)) {
+    if (key) {
       throw new HttpError(401, "key_revoked", "this device key is not valid any more");
     }
     throw new HttpError(401, "unauthorized", "missing device key");
@@ -420,9 +421,9 @@ async function createAccount(env: Env, req: Request, now: number): Promise<Respo
   return json({ id, key, recovery, nickname: "" }, 201);
 }
 
-async function recover(env: Env, req: Request, now: number): Promise<Response> {
+async function recover(env: Env, req: Request, input: Record<string, unknown>, now: number): Promise<Response> {
   await limitIp(env, req, "recover", LIMITS.recoveriesPerIpHour, now);
-  const code = normalizeRecoveryCode(String((await body(req)).code ?? ""));
+  const code = normalizeRecoveryCode(String(input.code ?? ""));
   const row = code
     ? await env.DB.prepare("SELECT id, nickname FROM accounts WHERE recovery_hash = ?").bind(await recoveryHash(code)).first<{ id: string; nickname: string }>()
     : null;
@@ -447,21 +448,21 @@ function formatCode(code: string): string {
  * key is revoked too ("sign out everywhere else"), so a leaked code or a
  * key it gave cannot keep the account.
  */
-async function newRecovery(env: Env, req: Request, now: number): Promise<Response> {
-  const a = await requireAccount(env, req);
+async function newRecovery(env: Env, req: Request, key: string, now: number): Promise<Response> {
+  const a = await requireAccount(env, key);
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const recovery = newRecoveryCode();
   await env.DB.batch([
     env.DB.prepare("UPDATE accounts SET recovery_hash = ? WHERE id = ?").bind(await recoveryHash(recovery), a.id),
-    env.DB.prepare("DELETE FROM device_keys WHERE account_id = ? AND hash <> ?").bind(a.id, await sha256(bearer(req))),
+    env.DB.prepare("DELETE FROM device_keys WHERE account_id = ? AND hash <> ?").bind(a.id, await sha256(key)),
   ]);
   return json({ recovery, otherDevicesSignedOut: true });
 }
 
-async function setNickname(env: Env, req: Request, now: number): Promise<Response> {
-  const a = await requireAccount(env, req);
+async function setNickname(env: Env, req: Request, key: string, input: Record<string, unknown>, now: number): Promise<Response> {
+  const a = await requireAccount(env, key);
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
-  const raw = (await body(req)).nickname;
+  const raw = input.nickname;
   if (typeof raw !== "string") {
     throw new HttpError(400, "bad_nickname", "nickname must be a string");
   }
@@ -500,13 +501,12 @@ async function setNickname(env: Env, req: Request, now: number): Promise<Respons
  * account. The caller's own account is never changed or merged: its points
  * stay on it, reachable with its key or recovery code.
  */
-async function googleLink(env: Env, req: Request, now: number, keys: KeySource): Promise<Response> {
-  const a = await requireAccount(env, req);
+async function googleLink(env: Env, req: Request, key: string, input: Record<string, unknown>, now: number, keys: KeySource): Promise<Response> {
+  const a = await requireAccount(env, key);
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
-  const input = await body(req);
   let sub: string;
   try {
-    sub = await verifyIdToken(String(input.idToken ?? ""), env.GOOGLE_CLIENT_ID || "", keys, now, await googleNonce(bearer(req)));
+    sub = await verifyIdToken(String(input.idToken ?? ""), env.GOOGLE_CLIENT_ID || "", keys, now, await googleNonce(key));
   } catch (e) {
     if (e instanceof TokenError) {
       if (e.message === "google_disabled") {
@@ -548,28 +548,28 @@ async function googleLink(env: Env, req: Request, now: number, keys: KeySource):
       current: { nickname: a.nickname, total: a.total, google: a.google_sub !== null },
     });
   }
-  const key = await addDeviceKey(env, owner.id, now);
-  return json({ status: "switched", id: owner.id, key, nickname: owner.nickname });
+  const switched = await addDeviceKey(env, owner.id, now);
+  return json({ status: "switched", id: owner.id, key: switched, nickname: owner.nickname });
 }
 
 /** Signs this device out of a Google-linked account: its key stops working. */
-async function signOut(env: Env, req: Request, now: number): Promise<Response> {
-  const a = await requireAccount(env, req);
+async function signOut(env: Env, req: Request, key: string, now: number): Promise<Response> {
+  const a = await requireAccount(env, key);
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   if (a.google_sub === null) {
     // Without Google or the recovery code, a guest account would be lost.
     throw new HttpError(409, "not_signed_in", "only a Google-linked account can sign out");
   }
-  await env.DB.prepare("DELETE FROM device_keys WHERE hash = ?").bind(await sha256(bearer(req))).run();
+  await env.DB.prepare("DELETE FROM device_keys WHERE hash = ?").bind(await sha256(key)).run();
   return json({ ok: true });
 }
 
 // --- Runs ------------------------------------------------------------------
 
-async function startRun(env: Env, req: Request, now: number): Promise<Response> {
-  const a = await requireAccount(env, req);
+async function startRun(env: Env, req: Request, key: string, input: Record<string, unknown>, now: number): Promise<Response> {
+  const a = await requireAccount(env, key);
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
-  const game = (await body(req)).game;
+  const game = input.game;
   if (typeof game !== "string" || !GAME_IDS.includes(game)) {
     throw new HttpError(400, "unknown_game");
   }
@@ -597,10 +597,9 @@ async function startRun(env: Env, req: Request, now: number): Promise<Response> 
   return json({ ticket, game, expiresAt: now + LIMITS.ticketTtlMs }, 201);
 }
 
-async function finishRun(env: Env, req: Request, ticket: string, now: number): Promise<Response> {
-  const a = await requireAccount(env, req);
+async function finishRun(env: Env, req: Request, key: string, ticket: string, input: Record<string, unknown>, now: number): Promise<Response> {
+  const a = await requireAccount(env, key);
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
-  const input = await body(req);
   const score = input.score;
   const won = input.won === true;
   const claimed = input.seconds;
@@ -710,7 +709,7 @@ async function finishRun(env: Env, req: Request, ticket: string, now: number): P
   }
   boardGen += 1;
   const outcome = (await db.prepare("SELECT earned, points, coins FROM tickets WHERE id = ?").bind(ticket).first<{ earned: number; points: number; coins: number }>())!;
-  const after = (await requireAccount(env, req)) as Account;
+  const after = await requireAccount(env, key);
   return json({
     points: outcome.points,
     earned: outcome.earned,
@@ -812,9 +811,9 @@ let topRows: {
 
 let rankCounts: { week: number; at: number; counts: Map<string, { count: Promise<number | null>; at: number; done: boolean }> } | null = null;
 
-async function leaderboard(env: Env, req: Request, now: number, deps: Deps): Promise<Response> {
+async function leaderboard(env: Env, req: Request, key: string, now: number, deps: Deps): Promise<Response> {
   limitReads(req, now);
-  const me = await authed(env, req);
+  const me = await authed(env, key);
   const week = weekOf(now);
   let board = topRows;
   if (
@@ -1000,6 +999,9 @@ export async function handle(req: Request, env: Env, now: number, deps: Deps = {
 async function route(req: Request, env: Env, now: number, deps: Deps): Promise<Response> {
   const path = new URL(req.url).pathname.replace(/\/+$/, "");
   const m = req.method;
+  const read = m === "GET" || m === "POST";
+  const input = await body(req);
+  const key = keyOf(req, input);
   if (m === "GET" && path === "/v1/health") {
     return json({ ok: true });
   }
@@ -1007,38 +1009,38 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
     return createAccount(env, req, now);
   }
   if (m === "POST" && path === "/v1/recover") {
-    return recover(env, req, now);
+    return recover(env, req, input, now);
   }
-  if (m === "GET" && path === "/v1/me") {
+  if (read && path === "/v1/me") {
     limitReads(req, now);
-    return json(await profile(env, await requireAccount(env, req), now));
+    return json(await profile(env, await requireAccount(env, key), now));
   }
-  if (m === "PUT" && path === "/v1/me/nickname") {
-    return setNickname(env, req, now);
+  if ((m === "PUT" || m === "POST") && path === "/v1/me/nickname") {
+    return setNickname(env, req, key, input, now);
   }
   if (m === "POST" && path === "/v1/me/recovery") {
-    return newRecovery(env, req, now);
+    return newRecovery(env, req, key, now);
   }
-  if (m === "GET" && path === "/v1/google/nonce") {
+  if (read && path === "/v1/google/nonce") {
     limitReads(req, now);
-    await requireAccount(env, req);
+    await requireAccount(env, key);
     if (!env.GOOGLE_CLIENT_ID) {
       throw new HttpError(404, "google_disabled", "Google sign-in is not set up on this server");
     }
-    return json({ nonce: await googleNonce(bearer(req)) });
+    return json({ nonce: await googleNonce(key) });
   }
   if (m === "POST" && path === "/v1/google/link") {
-    return googleLink(env, req, now, deps.googleKeys ?? googleKeys);
+    return googleLink(env, req, key, input, now, deps.googleKeys ?? googleKeys);
   }
   if (m === "POST" && path === "/v1/signout") {
-    return signOut(env, req, now);
+    return signOut(env, req, key, now);
   }
   if (m === "GET" && path === "/v1/coins") {
     limitReads(req, now);
-    return json(await coinSummary(env.DB, (await requireAccount(env, req)).id, now));
+    return json(await coinSummary(env.DB, (await requireAccount(env, key)).id, now));
   }
   if (m === "POST" && path === "/v1/coins/daily") {
-    const a = await requireAccount(env, req);
+    const a = await requireAccount(env, key);
     await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
     try {
       return json(await claimDaily(env.DB, a.id, now));
@@ -1048,17 +1050,17 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
     }
   }
   if (m === "POST" && path === "/v1/runs") {
-    return startRun(env, req, now);
+    return startRun(env, req, key, input, now);
   }
   const finish = /^\/v1\/runs\/([A-Za-z0-9_-]{22})\/finish$/.exec(path);
   if (m === "POST" && finish) {
-    return finishRun(env, req, finish[1], now);
+    return finishRun(env, req, key, finish[1], input, now);
   }
-  if (m === "GET" && path === "/v1/leaderboard") {
-    return leaderboard(env, req, now, deps);
+  if (read && path === "/v1/leaderboard") {
+    return leaderboard(env, req, key, now, deps);
   }
   if (m === "POST" && path.startsWith("/v1/tables/")) {
-    return tables(env, req, path, now);
+    return tables(env, req, key, input, path, now);
   }
   throw new HttpError(404, "not_found");
 }
@@ -1150,15 +1152,14 @@ function joined(env: Env, data: Record<string, unknown>): Response {
  * POST /v1/tables/rooms/<CODE>: joins a private room, or comes back to it.
  * POST /v1/tables/<id>/resume: back to a table where this account sits.
  */
-async function tables(env: Env, req: Request, path: string, now: number): Promise<Response> {
-  const account = await requireAccount(env, req);
+async function tables(env: Env, req: Request, key: string, b: Record<string, unknown>, path: string, now: number): Promise<Response> {
+  const account = await requireAccount(env, key);
   const room = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
   const resumeMatch = room ? null : /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path);
   const resume = resumeMatch && isTableId(resumeMatch[1]) ? resumeMatch : null;
   const joinsSpent = !!room && (await overIpLimit(env, req, "table", LIMITS.tableJoinsPerIpHour, now));
   const comeback = !!resume || joinsSpent;
   await limitIp(env, req, comeback ? "resume" : "table", comeback ? LIMITS.tableResumesPerIpHour : LIMITS.tableJoinsPerIpHour, now);
-  const b = await body(req);
   const name = account.nickname;
   if (b.game !== undefined && !isGame(b.game)) throw new HttpError(400, "bad_game");
   const game = b.game === "poker" ? "poker" : "tien_len";
@@ -1166,7 +1167,7 @@ async function tables(env: Env, req: Request, path: string, now: number): Promis
   // The table keeps the key's hash (never the key) to notice a revocation,
   // and the address's salted hash (IPv6 by /56; never the address) for the
   // daily hands cap per address.
-  const keyHash = await sha256(bearer(req));
+  const keyHash = await sha256(key);
   const ipKey = await tableAddressKey(env, req, now);
   const capped = resume ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, ipKey, now);
   if (capped && !room) throw capped;

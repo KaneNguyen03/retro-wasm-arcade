@@ -19,23 +19,34 @@ export interface CallOptions {
   origin?: string | null;
   deps?: Deps;
   env?: Partial<Env>;
+  /** "body": the page's simple request, the key in a text/plain JSON body and no `Authorization` header. */
+  form?: "header" | "body";
+  /** A `Content-Type` sent as is. */
+  type?: string;
 }
 
 export async function call(method: string, path: string, opts: CallOptions = {}) {
+  const inBody = opts.form === "body";
   const headers: Record<string, string> = {};
-  if (opts.key) headers.authorization = `Bearer ${opts.key}`;
+  if (opts.key && !inBody) headers.authorization = `Bearer ${opts.key}`;
   // A fresh address unless one is given, so per-IP limits stay out of the way.
   headers["cf-connecting-ip"] = opts.ip ?? freshIp();
   if (opts.origin) headers.origin = opts.origin;
-  if (opts.body !== undefined) headers["content-type"] = "application/json";
-  const req = new Request(`http://api.test${path}`, {
-    method,
-    headers,
-    body: opts.body === undefined ? undefined : typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body),
-  });
+  if (opts.body !== undefined && !inBody) headers["content-type"] = "application/json";
+  if (opts.type) headers["content-type"] = opts.type;
+  const body = inBody
+    ? typeof opts.body === "string"
+      ? opts.body
+      : JSON.stringify({ key: opts.key, ...(opts.body as object) })
+    : opts.body === undefined
+      ? undefined
+      : typeof opts.body === "string"
+        ? opts.body
+        : JSON.stringify(opts.body);
+  const req = new Request(`http://api.test${path}`, { method, headers, body });
   const res = await handle(req, { ...env, ...opts.env }, opts.now ?? NOW, opts.deps);
   const text = await res.text();
-  wireHttp(`${method} ${path}`, { at: (opts.now ?? NOW) - NOW, ip: headers["cf-connecting-ip"], key: opts.key, origin: opts.origin, body: opts.body }, { status: res.status, text });
+  wireHttp(`${method} ${path}`, { at: (opts.now ?? NOW) - NOW, ip: headers["cf-connecting-ip"], key: opts.key, origin: opts.origin, body: inBody ? body : opts.body }, { status: res.status, text });
   return { status: res.status, headers: res.headers, data: text ? JSON.parse(text) : null };
 }
 
