@@ -89,10 +89,11 @@ const DEBT = [
   { file: "tables/escrow.ts", writes: "coin_flags", until: "M2" },
 ];
 
-const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "" };
+const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };
+const ESCAPE = /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\}|(\r\n|[\s\S]))/;
 
 function escapeAt(text, i) {
-  const m = /^\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\}|([\s\S]))/.exec(text.slice(i, i + 10));
+  const m = new RegExp(`^${ESCAPE.source}`).exec(text.slice(i, i + 10));
   if (!m) return ["", 1];
   const code = parseInt(m[1] || m[2] || m[3], 16);
   return [m[4] !== undefined ? (ESCAPES[m[4]] ?? m[4]) : code <= 0x10ffff ? String.fromCodePoint(code) : "", m[0].length];
@@ -457,7 +458,7 @@ function sqlWrites(tokens) {
   const found = [];
   for (const tok of tokens) {
     if (tok.type !== "string") continue;
-    const sql = tok.value.replace(/\/\*[\s\S]*?(?:\*\/|$)|--[^\n]*/g, " ");
+    const sql = tok.value.replace(/('(?:[^']|'')*'|"(?:[^"]|"")*")|\/\*[\s\S]*?(?:\*\/|$)|--[^\n]*/g, (m, literal) => literal || " ");
     for (const m of sql.matchAll(/\b(INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE(?:\s+OR\s+\w+)?)\b/gi)) {
       const rest = sql.slice(m.index + m[0].length);
       const update = /^update/i.test(m[1]);
@@ -543,8 +544,8 @@ function checkServer(root) {
       read.set(r.rel, (read.get(r.rel) || 0) + 1);
       if (!imp.typeOnly && !r.wasm) out.push(r.rel);
     }
-    const quoted = [...text.matchAll(/(["'])((?:\\[\s\S]|(?!\1)[^\\\n])*)\1|`((?:\\[\s\S]|[^\\`])*)`/g)].map((m) =>
-      (m[2] ?? m[3]).replace(/\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[\s\S])/g, (e) => escapeAt(e, 0)[0]),
+    const quoted = [...text.matchAll(/(["'])((?:\\(?:\r\n|[\s\S])|(?!\1)[^\\\n])*)\1/g), ...text.matchAll(/`()((?:\\[\s\S]|[^\\`])*)`/g)].map((m) =>
+      m[2].replace(new RegExp(ESCAPE.source, "g"), (e) => escapeAt(e, 0)[0]),
     );
     const named = new Map();
     for (const s of quoted.filter((q) => /^\.{1,2}\//.test(q))) {
