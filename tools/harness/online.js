@@ -1118,8 +1118,9 @@ async function runTable(browser, site, api, opts) {
     const told = await Promise.all(
       [[a, ra], [b, rb]].map(async ([p, r]) => {
         const own = ownPlay(p.frames);
-        const shown = own && !(r && r.points > 0) ? (await until(p, (x) => x.reveal && x.reveal.points > 0, 120)).reveal : r;
-        return { own, earned: shown ? shown.earned : null, points: shown ? shown.points : null };
+        const waits = (x) => (own && !(x?.points > 0)) || (x?.earned != null && x?.points == null);
+        const shown = waits(r) ? (await until(p, (x) => !waits(x.reveal), 120))?.reveal : r;
+        return { own, earned: shown?.earned ?? null, points: shown?.points ?? null };
       }),
     );
     check("each person who played a card banks the hand's weekly points, each told their own (TABLE_POINTS on)", pointsTold(told), JSON.stringify(told));

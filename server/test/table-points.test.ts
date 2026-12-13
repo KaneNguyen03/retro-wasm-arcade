@@ -7,7 +7,7 @@ import { CALL, CHECK, Hand } from "../src/tables/rules";
 import { dayOf, utcDayOf, weekOf, weekStart } from "../src/time";
 import { call, DAY, play } from "./helpers";
 import { D1_WRITES } from "./quota-texts";
-import { alarmNow, clock, dailyStop, drained, patch, seeds, snapshot, vars, writes } from "./seams";
+import { alarmNow, clock, dailyStop, drained, patch, seeds, settle, snapshot, vars, writes } from "./seams";
 import { evict } from "./connection-helpers";
 import { advance, deal, plainDeals, Player, playOut, privateRoom, refusal, skew, until } from "./tables-helpers";
 
@@ -142,6 +142,31 @@ describe("online Tiến lên hands earn weekly points", () => {
     expect(await banked(guest.id)).toMatchObject({ total: 0, week: 0, rows: [] });
     expect((await guest.latest()).result).not.toHaveProperty("earned");
     expect((await banked(host.id)).total).toBe(earned[0]);
+  });
+
+  it("a person whose only moves of their own were passes (stand-ins played the rest) banks the hand's points", async () => {
+    const [host, guest] = await twoPeople();
+    await deal(host, { t: "start" });
+    let passes = 0;
+    for (let i = 0; i < 1500 && (await host.latest()).phase !== "results"; i++) {
+      let moved = false;
+      const g = await guest.latest();
+      if (g.phase === "playing" && g.hand.turn === g.you && g.hand.trick !== null) {
+        guest.send({ t: "pass", ply: g.hand.ply });
+        await settle();
+        await skew(host.table, 1_000);
+        passes += 1;
+        moved = true;
+      }
+      if (!moved) await advance(host.table, 1_000);
+    }
+    await drained(host.table);
+    expect(passes, "the guest passed from its own socket").toBeGreaterThan(0);
+    const played = guest.log.map((t) => JSON.parse(t)).filter((m) => m.t === "state" && m.last?.seat === m.you && m.last.bot === false && m.last.move >= 0 && !m.last.auto);
+    expect(played, "and never played a card itself").toEqual([]);
+    const earned = (await handPoints(host.table))[await seatOf(guest)];
+    expect(earned).toBeGreaterThan(0);
+    expect((await banked(guest.id)).total).toBe(earned);
   });
 
   it("a person who moved, then left during the hand, banks nothing", async () => {
