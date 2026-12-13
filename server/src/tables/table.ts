@@ -1402,9 +1402,10 @@ export class CardTable extends DurableObject<Env> {
    * refused by the escrow, so this is safe); a hand not over that a
    * daily-limit stop cut, or whose turn began more than `CLOCK.turn` plus
    * `CLOCK.cutShort` ago, is aborted, its stakes refunded once; weekly
-   * points still queued are sent again (banking twice changes nothing) and
-   * the players told what was banked, and a daily limit met there stops the
-   * table before the event goes on.
+   * points still queued are sent again (banking twice changes nothing), or
+   * dropped while `TABLE_POINTS` is off, the state saved only when that
+   * changed the queue, and the players told what was banked; a daily limit
+   * met there stops the table before the event goes on.
    */
   private async recover(): Promise<void> {
     if (this.recovered) return;
@@ -1436,9 +1437,9 @@ export class CardTable extends DurableObject<Env> {
     }
     this.voidOnReload = false;
     if (this.state?.credits?.length) {
-      await this.creditSoftly();
+      const changed = await this.creditSoftly();
       if (this.spentInBill) throw this.spentInBill;
-      await this.save();
+      if (changed) await this.save();
       this.broadcast();
     }
     // Only once it all went through: a failure is tried again on the next event.
@@ -1954,29 +1955,30 @@ export class CardTable extends DurableObject<Env> {
     s.credits = [...(s.credits ?? []), { key: h.key, game: gameOf(s), at: h.startedAt, seats }];
   }
 
-  private async sendCredits(): Promise<void> {
+  private async sendCredits(): Promise<boolean> {
     const s = this.state;
-    if (!s?.credits?.length) return;
+    if (!s?.credits?.length) return false;
     const now = this.now();
+    const held = s.credits.length;
     s.credits = s.credits.filter((c) => this.env.TABLE_POINTS === "on" && now - c.at <= CREDIT_LASTS_MS);
     const batch = s.credits.slice(0, CREDITS_PER_BATCH);
-    if (batch.length === 0) return;
+    if (batch.length === 0) return true;
     const banked = await bank(this.db, batch, now);
     s.credits = s.credits.filter((c) => !batch.includes(c) || c.seats.some((x) => !banked.get(c.key)?.has(x.account)));
     const h = s.hand;
     const got = h?.key ? banked.get(h.key) : undefined;
+    const shown = JSON.stringify(h?.credited);
     if (h && got) h.credited = s.seats.map((_, i) => got.get(h.owners?.[i] ?? "") ?? null);
+    return s.credits.length !== held || JSON.stringify(h?.credited) !== shown;
   }
 
-  private async creditSoftly(): Promise<void> {
+  private async creditSoftly(): Promise<boolean> {
     try {
-      await this.sendCredits();
+      return await this.sendCredits();
     } catch (e) {
-      if (dailyLimitOf(e)) {
-        this.spentInBill ??= e;
-        return;
-      }
-      console.error("banking hand points failed", e instanceof Error ? e.message : String(e));
+      if (dailyLimitOf(e)) this.spentInBill ??= e;
+      else console.error("banking hand points failed", e instanceof Error ? e.message : String(e));
+      return false;
     }
   }
 
@@ -2441,6 +2443,7 @@ export class CardTable extends DurableObject<Env> {
   }
 
   private pointsOf(h: HandState, you: number, account: string): { earned?: number; points?: number } {
+    if (this.env.TABLE_POINTS !== "on") return {};
     const earned = you >= 0 && h.owners?.[you] === account ? (h.earned?.[you] ?? 0) : 0;
     if (earned <= 0) return {};
     const points = h.credited?.[you];

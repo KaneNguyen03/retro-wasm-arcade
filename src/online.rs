@@ -492,6 +492,13 @@ fn parse_board(r: &Reply) -> BoardData {
 }
 
 impl Ledger for OnlineLedger {
+    fn refresh(&mut self) {
+        if self.mode != Mode::Offline {
+            self.me_at = None;
+        }
+        self.board_at = None;
+    }
+
     fn poll(&mut self, local_now: f64) {
         self.local.poll(local_now);
         self.now = local_now;
@@ -1121,6 +1128,40 @@ mod tests {
         assert_eq!(l.earned(id), Earned::Done(10));
         assert_eq!(l.local.total(), Some(before + 10));
         assert_eq!(w.borrow().count("/v1/runs"), 0, "no ticket was asked for offline");
+    }
+
+    #[test]
+    fn a_refresh_while_the_server_cannot_be_reached_keeps_the_retry_back_off() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", -1, "");
+        l.poll(NOW + 1.0);
+        assert!(l.is_local());
+        l.refresh();
+        l.poll(NOW + 2.0);
+        assert_eq!(w.borrow().count("/v1/me"), 1, "not asked again before the minute's retry");
+        l.poll(NOW + 62.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+    }
+
+    #[test]
+    fn a_refresh_asks_for_the_numbers_and_the_board_again_at_once() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.board();
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/leaderboard", 200, "week=2968\nme.points=10");
+        l.poll(NOW + 2.0);
+        l.board();
+        l.poll(NOW + 3.0);
+        assert_eq!((w.borrow().count("/v1/me"), w.borrow().count("/v1/leaderboard")), (1, 1), "both still fresh");
+        l.refresh();
+        l.board();
+        l.poll(NOW + 4.0);
+        assert_eq!((w.borrow().count("/v1/me"), w.borrow().count("/v1/leaderboard")), (2, 2), "both asked again");
+        w.borrow_mut().answer("/v1/me", 200, "total=123\nweek=33\nruns=3");
+        l.poll(NOW + 5.0);
+        assert_eq!((l.total(), l.this_week()), (Some(123), Some(33)));
     }
 
     #[test]
