@@ -98,6 +98,12 @@ impl Press {
         self.ctx = Some(ctx);
     }
 
+    /// How long the press under way, or the one let go this frame, has
+    /// been held.
+    pub fn held_for(&self) -> f32 {
+        self.down_age
+    }
+
     /// True on the frame a press that went down in `r` is let go in `r`.
     pub fn tapped(&self, r: Rect) -> bool {
         self.fired && self.up.is_some_and(|(a, b)| r.contains(a) && r.contains(b))
@@ -197,28 +203,32 @@ pub fn field_k() -> f32 {
 pub fn label(s: &str, x: f32, y: f32, size: f32, room: f32, floor: f32, c: Color, align: f32) -> f32 {
     let s = pick(s, room, floor, width);
     let size = table_ui::fit(s, size, room).max(floor);
-    let cut;
-    let text = if width(s, size) <= room + 0.5 {
-        s
-    } else {
-        let mut t = String::new();
-        for ch in s.chars() {
-            t.push(ch);
-            t.push('…');
-            let over = width(&t, size) > room;
-            t.pop();
-            if over {
-                t.pop();
-                break;
-            }
-        }
-        t.push('…');
-        cut = t;
-        cut.as_str()
-    };
-    let w = width(text, size);
-    table_ui::put(text, x + (0.5 - align) * w, y, size, c);
+    let text = cut(s, size, room, width);
+    let w = width(&text, size);
+    table_ui::put(&text, x + (0.5 - align) * w, y, size, c);
     w
+}
+
+/// `s` as it fits `room` at `size` (`measure` gives widths): whole, or cut
+/// with an ellipsis.
+pub fn cut(s: &str, size: f32, room: f32, measure: impl Fn(&str, f32) -> f32) -> std::borrow::Cow<'_, str> {
+    if measure(s, size) <= room + 0.5 {
+        return s.into();
+    }
+    let mut t = String::new();
+    for ch in s.chars() {
+        t.push(ch);
+        t.push('…');
+        let over = measure(&t, size) > room;
+        t.pop();
+        if over {
+            t.pop();
+            break;
+        }
+    }
+    t.truncate(t.trim_end().len());
+    t.push('…');
+    t.into()
 }
 
 /// The first form of `s` (forms after a `\n`) that fits `room` at `floor`
@@ -336,6 +346,13 @@ pub fn toast(x: f32, y: f32, room: f32, msg: &str, age: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_word_loses_its_trailing_space_before_the_ellipsis() {
+        let count = |s: &str, _: f32| s.chars().count() as f32;
+        assert_eq!(cut("Silver Panda", 13.0, 8.0, count), "Silver…");
+        assert_eq!(cut("Silver", 13.0, 8.0, count), "Silver");
+    }
 
     #[test]
     fn a_sheet_fits_every_window_and_its_rows_stay_targets() {

@@ -321,6 +321,10 @@ fn mirror(v: &TienLenView, h: &HandView) -> Table {
 
 const AGAIN_WAIT: f32 = 3.0;
 
+pub(super) fn halves(s: &str) -> Option<(&str, &str)> {
+    s.split_once(" · ").or_else(|| s.match_indices(' ').min_by_key(|m| m.0.abs_diff(s.len() / 2)).map(|(i, _)| (&s[..i], &s[i + 1..])))
+}
+
 fn beside(l: &Lay) -> bool {
     l.close.y < l.sheet.bottom()
 }
@@ -1426,23 +1430,30 @@ impl TienLen {
             self.prompt_line(tr(S::TlNextSeat), 17.0, GOLD);
             return;
         }
-        for (r, label, kind, on) in self.controls() {
-            self.button(r, label, kind, on);
-        }
+        self.draw_buttons();
         self.draw_turn_line(t);
         // This player's timer: a bar under the line.
         if self.phase == Phase::Play && self.table.turn == 0 {
-            card_ui::turn_bar(vec2(l.prompt.center().x, l.prompt.bottom() - 3.0), l.prompt.w.min(300.0) - 16.0, o.timer / o.timer_total, RAIL);
+            card_ui::turn_bar(vec2(l.prompt.center().x, l.timer_y()), l.prompt.w.min(300.0) - 16.0, o.timer / o.timer_total, RAIL);
         }
         // Coins at stake, in words; nothing that looks like chips.
         let s = if !v.table.stakes_on {
             tr(S::TlPracticeTable).to_string()
         } else if v.table.stake > 0 {
-            format!("{}: {} {}", tr(S::TlStakeThisHand), kit::num(v.table.unit.into(), false), tr(S::TlCoins))
+            let (n, coins) = (kit::num(v.table.unit.into(), false), tr(S::TlCoins));
+            format!("{}: {n} {coins}\n{n} {coins}", tr(S::TlStakeThisHand))
         } else {
             tr(S::TlNoStake).to_string()
         };
-        text_center(&s, l.pile.center().x, l.pile.bottom() + 16.0, crate::ui::size::LABEL, alpha(pal::DIM, 0.85));
+        let (st, dim, size) = (l.stake, alpha(pal::DIM, 0.85), crate::ui::size::LABEL);
+        let long = s.split('\n').next().unwrap_or_default();
+        match halves(long).filter(|_| st.h >= 26.0 && crate::common::text_width(long, size) > st.w) {
+            Some((a, b)) => {
+                text_center(a, st.center().x, st.center().y - 2.5, size, dim);
+                text_center(b, st.center().x, st.center().y + 11.5, size, dim);
+            }
+            None => text_center(kit::pick(&s, st.w, size, table_ui::width), st.center().x, st.center().y + 4.5, size, dim),
+        }
     }
 
     /// The end of a hand: every seat's cards left face up at the seats (see
@@ -1567,7 +1578,7 @@ impl TienLen {
                 Phase::Over => "over",
                 Phase::Rooms => "rooms",
             },
-            self.your_turn() && screen == "playing",
+            self.can_act() && screen == "playing",
             self.table.trick.is_none(),
             v.and_then(|v| v.table.code.clone()).unwrap_or_default(),
             v.and_then(|v| v.table.you).map_or(-1, |y| y as i32),
@@ -1801,6 +1812,8 @@ mod tests {
         g.update(1.0 / 30.0, &Input::default());
     }
 
+    pub(super) const GUARD: usize = (TAP_GUARD * 30.0) as usize + 2;
+
     pub(super) fn frames(g: &mut TienLen, n: usize) {
         for _ in 0..n {
             g.update(1.0 / 30.0, &Input::default());
@@ -1971,6 +1984,7 @@ mod tests {
         assert_eq!(g.table.turn, 0);
         assert!((1..4).all(|s| g.table.cards_left(s) == 13));
         assert!((1..4).all(|s| g.table.hands[s].intersect(mine).is_empty()));
+        frames(&mut g, GUARD);
         // A play without the 3 of spades is refused here, and nothing is sent.
         let slots = g.slots(13);
         let card_at = |i: usize| slots[i] + vec2(0.0, -20.0);
@@ -2037,13 +2051,64 @@ mod tests {
         for (mine, sent) in [("9d", false), ("9d Kh", true)] {
             let (mut g, conn) = online_game();
             conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 0, set(mine), Some((set("5s 5c"), 3)))), ""));
-            frames(&mut g, 2);
+            frames(&mut g, 2 + GUARD);
             assert!(g.your_turn(), "{mine}");
             let geo = g.geo();
             tap(&mut g, geo.pass.center());
             assert_eq!(conn.borrow().sent.contains(&ClientMsg::Pass { ply: 5 }.to_json()), sent, "{mine}");
             assert!(g.note.is_none() && g.wobble == 0.0, "{mine}");
         }
+    }
+
+    #[test]
+    fn a_long_name_beside_the_pile_stays_off_its_cards() {
+        let notch = crate::ui::Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
+        let more = [(vec2(740.0, 300.0), Default::default()), (vec2(812.0, 330.0), notch), (vec2(568.0, 320.0), Default::default()), (vec2(667.0, 375.0), Default::default())];
+        let mut beside = 0;
+        for (size, inset) in crate::table::tests::windows().into_iter().chain(more) {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d 6c"), Some((set("3s"), 2)))), "seats.2.name=Silver Panda 94xy\n"));
+            frames(&mut g, 1);
+            assert!(g.layout_fluid(size, inset));
+            frames(&mut g, 12);
+            let (at, name, w) = g.pile_tag(2, crate::common::tests::font_width);
+            let tag = Rect::new(at.x - w / 2.0, at.y - 11.0, w, 22.0);
+            beside += g.lay.tag_beside as usize;
+            let n = g.pile.last().map_or(0, |p| p.cards.len());
+            for c in g.pile_slots(n) {
+                assert!(!card_rect(c, g.geo().pile_w).overlaps(&tag), "{size} {inset:?}: {name:?} at {tag:?} is under the card at {c}");
+            }
+        }
+        assert!(beside > 0, "some windows put the tag beside the pile");
+    }
+
+    #[test]
+    fn a_jump_to_a_later_turn_of_this_seat_waits_out_the_tap_guard_again() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 4, 0, set("4h 5d 6c 9d"), Some((set("3s"), 2)))), ""));
+        frames(&mut g, 2 + GUARD);
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 8, 0, set("4h 5d 6c 9d"), Some((set("8s"), 3)))), ""));
+        frames(&mut g, 1);
+        assert!(g.your_turn() && !g.can_act(), "this seat's turn again, at a later ply, and not ready yet");
+        let p = g.geo().pass.center();
+        tap(&mut g, p);
+        assert!(conn.borrow().sent.is_empty(), "too soon after the jump: {:?}", conn.borrow().sent);
+        frames(&mut g, GUARD);
+        tap(&mut g, p);
+        assert_eq!(conn.borrow().sent, vec![ClientMsg::Pass { ply: 8 }.to_json()]);
+    }
+
+    #[test]
+    fn play_is_grey_for_a_pick_the_table_would_refuse_as_offline() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 4, 0, set("3c 4c 9d"), Some((set("8s"), 3)))), ""));
+        frames(&mut g, 2 + GUARD);
+        let play = |g: &TienLen| g.controls().iter().any(|c| c.0 == g.geo().play && c.3);
+        g.selected = set("3c");
+        assert!(!play(&g), "a 3 does not beat an 8");
+        g.selected = set("9d");
+        assert!(play(&g));
+        assert_eq!(g.play_label(), "Play Single 9\nPlay");
     }
 
     #[test]
@@ -2106,7 +2171,7 @@ mod tests {
     fn a_grey_pass_released_as_a_refusal_frees_the_turn_sends_nothing() {
         let (mut g, conn) = online_game();
         conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 4, 0, set("4h 5d 6c"), Some((set("3s"), 2)))), ""));
-        frames(&mut g, 10);
+        frames(&mut g, 10 + GUARD);
         assert!(g.your_turn());
         let p = g.geo().pass.center();
         tap(&mut g, p);
@@ -2446,7 +2511,7 @@ mod tests {
                     let title = format!("{} · {}", tr(if finish == 0 { S::TlYouWon } else { S::TlHandOver }), points_note(&r).unwrap());
                     let room = g.sheet_rect().w - 30.0;
                     assert!(font_width(&title, 12.0) <= room, "{lang:?} {w}x{h}: {title:?} at 12 in {room}");
-                    let caption = tr(S::TlPracticeTable);
+                    let caption = tr(S::TlPracticeTable).split('\n').next().unwrap_or_default();
                     assert!(font_width(caption, crate::ui::size::LABEL) <= g.lay.felt.w - 16.0, "{lang:?} {w}x{h}: {caption:?} under the pile");
                 }
             }
