@@ -98,6 +98,12 @@ impl Press {
         self.ctx = Some(ctx);
     }
 
+    /// How long the press under way, or the one let go this frame, has
+    /// been held.
+    pub fn held_for(&self) -> f32 {
+        self.down_age
+    }
+
     /// True on the frame a press that went down in `r` is let go in `r`.
     pub fn tapped(&self, r: Rect) -> bool {
         self.fired && self.up.is_some_and(|(a, b)| r.contains(a) && r.contains(b))

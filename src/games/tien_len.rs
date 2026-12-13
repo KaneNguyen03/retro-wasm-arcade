@@ -87,6 +87,7 @@ const FLY: f32 = 0.3;
 const DEAL_TIME: f32 = DEAL_STEP * 52.0 + FLY + TURN;
 /// A dealt card of the player's turning face up once it has landed.
 const TURN: f32 = 0.18;
+const TAP_GUARD: f32 = 0.35;
 /// A bot's pause before it passes, and before it plays.
 const THINK_PASS: f32 = 0.4;
 const THINK: f32 = 0.62;
@@ -116,6 +117,46 @@ fn level_name(l: Level) -> &'static str {
         Level::Easy => S::TlEasy,
         Level::Normal => S::TlNormal,
         Level::Hard => S::TlHard,
+    })
+}
+
+fn put(s: S, x: &str) -> String {
+    tr(s).replace("{}", x)
+}
+
+fn combo_name(c: cards::tien_len::Combo) -> String {
+    use cards::tien_len::Kind as K;
+    let r = c.top.rank().label();
+    match c.kind {
+        K::Single => put(S::TlSingle, r),
+        K::Pair => put(S::PkPair, r),
+        K::Triple => put(S::PkTrips, r),
+        K::Quad => put(S::PkQuads, r),
+        K::Straight => tr(S::TlRun).replacen("{}", cards::Rank(c.top.rank().0 + 1 - c.len).label(), 1).replacen("{}", r, 1),
+        K::Pairs => crate::i18n::filled(S::TlPairsRun, &[c.len.into()]),
+    }
+}
+
+fn must_beat(pick: cards::tien_len::Combo, trick: cards::tien_len::Combo) -> String {
+    tr(S::TlMustBeat).replacen("{}", &combo_name(pick), 1).replacen("{}", &combo_name(trick), 1)
+}
+
+fn card_name(c: Card) -> String {
+    put([S::TlSpade, S::TlClub, S::TlDiamond, S::TlHeart][c.suit() as usize], c.rank().label())
+}
+
+fn note_text(n: Note) -> &'static str {
+    tr(match n {
+        Note::PickFirst => S::TlPickFirst,
+        Note::NothingBeats => S::TlNothingBeats,
+        Note::KeepCards => S::TlKeepCards,
+        Note::PlayedForYou => S::TlPlayedForYou,
+        Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
+        Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
+        Note::Refused(Refusal::MustInclude(_)) => S::TlStartLow,
+        Note::Refused(Refusal::CannotPassLead) => S::TlCantPass,
+        Note::Refused(Refusal::NoFinishOnTwos) => S::TlNoTwoFinish,
+        Note::Refused(_) => S::TlWait,
     })
 }
 
@@ -274,6 +315,7 @@ pub struct TienLen {
     unit_px: std::cell::Cell<f32>,
     last_room: Option<usize>,
     taps: Press,
+    turn_age: (u64, f32),
     /// A 2 on the table and a bomb in hand that chops it: the move count it
     /// was found at, the bomb's cards, how long they have glowed.
     bomb_glow: Option<(usize, CardSet, f32)>,
@@ -342,6 +384,7 @@ impl TienLen {
             unit_px: std::cell::Cell::new(1.0),
             last_room: (saved > 0).then_some(room),
             taps: Press::default(),
+            turn_age: (0, 0.0),
             bomb_glow: None,
             fast: false,
             tally: [0; SEATS],
@@ -668,6 +711,10 @@ impl TienLen {
 
     fn your_turn(&self) -> bool {
         self.phase == Phase::Play && self.table.turn == 0 && !self.table.is_over() && !self.busy() && !self.online_waiting()
+    }
+
+    fn can_act(&self) -> bool {
+        self.your_turn() && self.turn_age.0 & 1 == 1 && self.turn_age.1 >= TAP_GUARD
     }
 
     // --- Moves -------------------------------------------------------------
@@ -999,12 +1046,12 @@ impl TienLen {
         if input.action_pressed {
             self.play_selection();
         }
-        let g = self.geo();
-        if self.taps.tapped(g.play) {
+        let (g, ready) = (self.geo(), self.turn_age.1 - self.taps.held_for() >= TAP_GUARD);
+        if ready && self.taps.tapped(g.play) {
             self.play_selection();
-        } else if self.taps.tapped(g.pass) {
+        } else if ready && self.taps.tapped(g.pass) {
             self.pass();
-        } else if self.taps.tapped(g.hint) {
+        } else if ready && self.taps.tapped(g.hint) {
             self.hint();
         }
         if input.pointer_pressed && ![g.play, g.pass, g.hint].iter().any(|r| r.contains(input.pointer)) {
@@ -1442,6 +1489,8 @@ impl TienLen {
         if let Some((_, age)) = &mut self.note {
             *age += dt;
         }
+        let turn_mark = self.turn_context() << 1 | (self.phase == Phase::Play && self.table.turn == 0 && !self.busy()) as u64;
+        self.turn_age = if self.turn_age.0 == turn_mark { (turn_mark, self.turn_age.1 + dt) } else { (turn_mark, 0.0) };
         if let Some((_, age)) = &mut self.banner {
             *age += dt;
         }
@@ -1525,9 +1574,13 @@ impl TienLen {
     }
 
     fn press_context(&self) -> u64 {
+        self.turn_context() ^ self.portrait as u64
+    }
+
+    fn turn_context(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (self.phase as u8, self.portrait, self.table.turn, self.table.is_over()).hash(&mut h);
+        (self.phase as u8, self.table.turn, self.table.is_over()).hash(&mut h);
         if let Some(o) = &self.online {
             o.context(&mut h);
         }
@@ -1552,10 +1605,11 @@ impl TienLen {
         } else {
             (tr(S::TlHint), Kind::Secondary, mine)
         };
-        let legal = self.online.is_some() || self.table.check(0, Move::Play(self.selected)).is_ok();
+        let legal = self.table.check(0, Move::Play(self.selected)).is_ok();
+        let stuck = self.cant_beat();
         vec![
-            (g.pass, tr(S::TlPass), Kind::Secondary, mine && !leading),
-            (g.hint, hint.0, hint.1, hint.2),
+            (g.pass, tr(S::TlPass), if stuck { Kind::Primary } else { Kind::Secondary }, mine && !leading),
+            (g.hint, hint.0, hint.1, hint.2 && !stuck),
             (g.sort, tr(S::TlSort), Kind::Secondary, self.phase == Phase::Play),
             (g.play, tr(S::TlPlay), Kind::Primary, mine && !self.selected.is_empty() && legal),
         ]
@@ -1571,17 +1625,77 @@ impl TienLen {
     }
 
     fn draw_controls(&self, t: f32) {
-        for (r, label, kind, on) in self.controls() {
-            self.button(r, label, kind, on);
-        }
+        self.draw_buttons();
         if self.phase != Phase::Over {
             self.draw_turn_line(t);
         }
     }
 
+    fn draw_buttons(&self) {
+        let play = self.geo().play;
+        let named = self.play_label();
+        for (r, label, kind, on) in self.controls() {
+            self.button(r, if r == play && self.phase == Phase::Play { &named } else { label }, kind, on);
+        }
+    }
+
+    fn cant_beat(&self) -> bool {
+        self.your_turn() && self.table.trick.is_some() && self.playable.is_empty()
+    }
+
+    fn play_label(&self) -> String {
+        match classify(self.selected) {
+            _ if self.cant_beat() => put(S::TlCantBeat, ""),
+            Some(c) => put(S::TlPlayCombo, &combo_name(c)),
+            None => put(S::TlPlay, ""),
+        }
+    }
+
+    fn turn_line(&self) -> Option<(String, bool)> {
+        let t = &self.table;
+        if self.phase != Phase::Play || t.is_over() {
+            return None;
+        }
+        if t.turn == 0 {
+            let s = match (t.must_include, t.trick) {
+                (Some(c), _) => put(S::TlTurnMust, &card_name(c)),
+                (None, Some(_)) if self.cant_beat() => put(S::TlNothingBeats, ""),
+                (None, Some(trick)) => put(S::TlTurnBeat, &combo_name(trick.combo)),
+                (None, None) => put(S::TlYourLead, ""),
+            };
+            return Some((s, true));
+        }
+        match t.place(0) {
+            Some(p) => Some((put(S::TlTurnOut, place_name(p)), false)),
+            None if t.passed[0] && t.trick.is_some() => Some((put(S::TlTurnPassed, ""), false)),
+            None => None,
+        }
+    }
+
+    fn reason(&self) -> Option<(String, bool)> {
+        if let Some((n, _)) = self.note.filter(|&(_, age)| age < 2.6) {
+            return Some((note_text(n).into(), true));
+        }
+        if self.phase != Phase::Play || self.selected.is_empty() {
+            return None;
+        }
+        let Some(c) = classify(self.selected) else { return Some((put(S::TlNotCombo, ""), true)) };
+        match (self.table.trick, self.table.check(0, Move::Play(self.selected))) {
+            (Some(t), Err(Refusal::DoesNotBeat)) if self.table.turn == 0 => Some((must_beat(c, t.combo), true)),
+            _ => Some((combo_name(c), false)),
+        }
+    }
+
     fn prompt_line(&self, s: &str, size: f32, color: Color) {
         let r = self.lay.prompt;
-        let (size, lines) = prompt_lines(r, s, size, width).unwrap_or((size, vec![s]));
+        let mut pick = (s, None);
+        for form in s.split('\n') {
+            pick = (form, prompt_lines(r, form, size, width));
+            if pick.1.is_some() {
+                break;
+            }
+        }
+        let (size, lines) = pick.1.unwrap_or((size, vec![pick.0]));
         let h = size * 1.3;
         for (k, t) in lines.iter().enumerate() {
             let y = if lines.len() == 1 { r.center().y + 5.0 } else { r.center().y + (k as f32 + 0.75 - lines.len() as f32 / 2.0) * h };
@@ -1590,42 +1704,25 @@ impl TienLen {
     }
 
     fn draw_turn_line(&self, t: f32) {
-        let leading = self.table.trick.is_none();
-        let note = self.note.filter(|&(_, age)| age < 2.6).map(|(n, _)| {
-            tr(match n {
-                Note::PickFirst => S::TlPickFirst,
-                Note::NothingBeats => S::TlNothingBeats,
-                Note::KeepCards => S::TlKeepCards,
-                Note::PlayedForYou => S::TlPlayedForYou,
-                Note::Refused(Refusal::NotACombination) => S::TlNotCombo,
-                Note::Refused(Refusal::DoesNotBeat) => S::TlNoBeat,
-                Note::Refused(Refusal::MustInclude(_)) => S::TlStartLow,
-                Note::Refused(Refusal::CannotPassLead) => S::TlCantPass,
-                Note::Refused(Refusal::NoFinishOnTwos) => S::TlNoTwoFinish,
-                Note::Refused(_) => S::TlWait,
-            })
-        });
-        if let Some(s) = note {
-            self.prompt_line(s, 18.0, pal::RED);
-        } else if self.bomb_hinting() && self.table.turn == 0 {
-            self.prompt_line(tr(S::TlBombHint), 18.0, GOLD);
-        } else if self.phase == Phase::Play && !self.table.is_over() {
-            if self.table.turn == 0 {
-                let s = tr(if self.table.must_include.is_some() {
-                    S::TlStartLow
-                } else if leading && self.selected.is_empty() && (t / 4.0) as u32 % 2 == 1 {
-                    S::TlHoldCombos
-                } else if leading {
-                    S::TlYourLead
-                } else {
-                    S::TlYourTurn
-                });
-                self.prompt_line(s, 18.0, alpha(RAIL, 0.75 + 0.25 * (t * 4.0).sin()));
-            } else {
-                let s = self.table.turn;
-                let dots = ["   ", ".  ", ".. ", "..."][(t * 3.0) as usize % 4];
-                label(format_args!("{} {}{dots}", self.seat_label(s), tr(S::TlThinking)), |l| self.prompt_line(l, 16.0, alpha(tint(BOT_COLORS[s as usize], 0.2), 0.85)));
+        let l = &self.lay;
+        let merged = l.combo == l.prompt;
+        match self.reason().filter(|r| r.1 || !merged) {
+            Some((s, true)) if merged => return self.prompt_line(&s, 18.0, GOLD),
+            Some((s, bad)) => {
+                kit::label(&s, l.combo.center().x, l.combo.center().y + 5.0, 15.0, l.combo.w - 16.0, crate::ui::size::LABEL, if bad { GOLD } else { RAIL }, 0.5);
             }
+            None => {}
+        }
+        let leading = self.table.trick.is_none() && self.table.must_include.is_none();
+        if self.bomb_hinting() && self.table.turn == 0 {
+            self.prompt_line(tr(S::TlBombHint), 18.0, GOLD);
+        } else if let Some((s, mine)) = self.turn_line() {
+            let s = if mine && leading && self.selected.is_empty() && (t / 4.0) as u32 % 2 == 1 { put(S::TlHoldCombos, "") } else { s };
+            self.prompt_line(&s, 18.0, if mine { alpha(RAIL, 0.75 + 0.25 * (t * 4.0).sin()) } else { alpha(pal::WHITE, 0.8) });
+        } else if self.phase == Phase::Play && !self.table.is_over() && self.table.turn != 0 {
+            let s = self.table.turn;
+            let dots = ["   ", ".  ", ".. ", "..."][(t * 3.0) as usize % 4];
+            label(format_args!("{} {}{dots}", self.seat_label(s), tr(S::TlThinking)), |l| self.prompt_line(l, 16.0, alpha(tint(BOT_COLORS[s as usize], 0.2), 0.85)));
         }
     }
 
@@ -1997,7 +2094,7 @@ impl ArcadeGame for TienLen {
         }
         if self.fluid() {
             let l = &self.lay;
-            out.extend(l.zones().into_iter().map(|(name, r)| match name {
+            out.extend(l.zones().into_iter().filter(|z| z.0 != "stake").map(|(name, r)| match name {
                 "prompt" => ("status", r),
                 "tools" => (name, self.tools_rect()),
                 _ => (name, r),
@@ -2035,7 +2132,7 @@ impl ArcadeGame for TienLen {
             Phase::Play => "play",
             Phase::Over => "over",
         };
-        let _ = write!(out, "{{\"phase\":\"{phase}\",\"turn\":{},\"ready\":{},\"lead\":{},\"cards\":[", self.table.turn, self.your_turn(), self.table.trick.is_none());
+        let _ = write!(out, "{{\"phase\":\"{phase}\",\"turn\":{},\"ready\":{},\"lead\":{},\"cards\":[", self.table.turn, self.can_act(), self.table.trick.is_none());
         for (i, (&c, &p)) in hand.iter().zip(&slots).enumerate() {
             // The top-left of the card, the part always in view.
             let w = g.card_w;
@@ -2141,7 +2238,7 @@ mod tests {
     /// the game is over. Returns whether it is the player's turn.
     pub(super) fn until_turn(g: &mut TienLen) -> bool {
         for _ in 0..20_000 {
-            if g.your_turn() || g.status != Status::Running {
+            if g.can_act() || g.status != Status::Running {
                 return g.your_turn();
             }
             step(g, &Input::default());
@@ -2331,6 +2428,7 @@ mod tests {
         tap_cards(&mut g, set("9d"));
         let p = g.geo().play.center();
         tap(&mut g, p);
+
         assert!(matches!(g.note, Some((Note::Refused(Refusal::MustInclude(_)), _))));
     }
 
@@ -2451,10 +2549,13 @@ mod tests {
     fn a_hand_too_small_to_beat_the_play_passes_after_a_beat() {
         for (mine, forced) in [("4s 4c 9s", true), ("4s 4c 9s Kd", false)] {
             let mut g = rigged([mine, "3c", "5s 5c", "6d"], Some(0), Rules::BARE);
+            until_turn(&mut g);
             tap_cards(&mut g, set("4s 4c"));
             let p = g.geo().play.center();
             tap(&mut g, p);
-            assert!(until_turn(&mut g));
+            while !g.your_turn() {
+                idle(&mut g, 1);
+            }
             assert_eq!(g.table.trick.map(|t| t.cards), Some(set("5s 5c")), "{mine}");
             let n = g.table.history.len();
             idle(&mut g, (AUTO_BEAT * 30.0) as usize - 4);
@@ -2859,14 +2960,13 @@ mod tests {
     fn the_turn_and_refusal_lines_fit_the_prompt_at_every_size_in_both_languages() {
         use crate::common::tests::font_width;
         use crate::i18n::{set_lang, Lang};
-        let lines = [S::TlPickFirst, S::TlNothingBeats, S::TlKeepCards, S::TlPlayedForYou, S::TlNotCombo, S::TlNoBeat, S::TlStartLow, S::TlCantPass, S::TlNoTwoFinish, S::TlWait, S::TlBombHint, S::TlHoldCombos, S::TlYourLead, S::TlYourTurn];
         for lang in [Lang::En, Lang::Vi] {
             set_lang(lang);
             let thinking = format!("VOLT {}...", tr(S::TlThinking));
             for (size, inset) in crate::table::tests::windows() {
                 let r = game_in(1, size, inset).lay.prompt;
-                for s in lines.map(tr).into_iter().chain([thinking.as_str()]) {
-                    assert!(prompt_lines(r, s, 18.0, font_width).is_some(), "{lang:?} {size}: {s:?} is cut in {r:?}");
+                for s in turn_lines().iter().map(String::as_str).chain([thinking.as_str()]) {
+                    assert!(s.split('\n').any(|f| prompt_lines(r, f, 18.0, font_width).is_some()), "{lang:?} {size}: {s:?} is cut in {r:?}");
                 }
             }
         }
@@ -2896,14 +2996,19 @@ mod tests {
     fn online_the_turn_and_refusal_lines_fit_the_prompt_at_every_size_in_both_languages() {
         use crate::common::tests::font_width;
         use crate::i18n::{set_lang, Lang};
-        let lines = [S::TlPickFirst, S::TlNothingBeats, S::TlKeepCards, S::TlPlayedForYou, S::TlNotCombo, S::TlNoBeat, S::TlStartLow, S::TlCantPass, S::TlNoTwoFinish, S::TlWait, S::TlBombHint, S::TlHoldCombos, S::TlYourLead, S::TlYourTurn, S::TlNextSeat];
+        let notched = Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
+        let more = [(vec2(740.0, 300.0), Insets::default()), (vec2(812.0, 330.0), notched)];
         for lang in [Lang::En, Lang::Vi] {
             set_lang(lang);
             let thinking = format!("Minh Châu {}...", tr(S::TlThinking));
-            for (size, inset) in crate::table::tests::windows() {
-                let r = table::layout(table::Kind::TienLen { players: 4, online: true }, size, inset).prompt;
-                for s in lines.map(tr).into_iter().chain([thinking.as_str()]) {
-                    assert!(prompt_lines(r, s, 18.0, font_width).is_some(), "{lang:?} {size}: {s:?} is cut in {r:?}");
+            let mut lines = turn_lines();
+            lines.extend([thinking, tr(S::TlNextSeat).into()]);
+            for (size, inset) in crate::table::tests::windows().into_iter().chain(more) {
+                for players in 2..=4 {
+                    let r = table::layout(table::Kind::TienLen { players, online: true }, size, inset).prompt;
+                    for s in &lines {
+                        assert!(s.split('\n').any(|f| prompt_lines(r, f, 18.0, font_width).is_some()), "{lang:?} {size} {players}: {s:?} is cut in {r:?}");
+                    }
                 }
             }
         }
@@ -3159,6 +3264,174 @@ mod tests {
             tap(&mut g, p);
             assert_eq!(g.note.map(|n| n.0), Some(Note::KeepCards));
         }
+    }
+
+    #[test]
+    fn combinations_and_cards_are_named_as_the_table_says_them() {
+        use crate::i18n::{set_lang, Lang};
+        let name = |s: &str| combo_name(classify(set(s)).unwrap());
+        let cases = [("10d", "Lẻ 10", "Single 10"), ("7s 7h", "Đôi 7", "Pair of 7s"), ("Js Jc Jd", "Sám J", "Three Js"), ("2s 2c 2d 2h", "Tứ quý 2", "Four 2s"), ("5s 6d 7c 8h 9s", "Sảnh 5–9", "Run 5–9"), ("3s 3c 4d 4h 5s 5c", "3 đôi thông", "3 pairs in a row")];
+        for (lang, k) in [(Lang::Vi, 1), (Lang::En, 2)] {
+            set_lang(lang);
+            for c in cases {
+                assert_eq!(name(c.0), [c.1, c.2][k - 1], "{lang:?} {}", c.0);
+            }
+            assert_eq!(card_name(Card::parse("3s").unwrap()), ["3 bích", "3 of spades"][k - 1]);
+            assert_eq!(card_name(Card::parse("Ah").unwrap()), ["A cơ", "A of hearts"][k - 1]);
+        }
+        set_lang(Lang::En);
+    }
+
+    #[test]
+    fn the_prompt_says_what_this_turn_asks_for() {
+        let line = |g: &TienLen| g.turn_line().map(|l| l.0);
+        let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], None, Rules::BARE);
+        until_turn(&mut g);
+        assert_eq!(line(&g).as_deref(), Some("Your turn · include the 3 of spades"));
+        let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        assert_eq!(line(&g).as_deref(), Some("Your turn · play anything"));
+        let mut g = rigged(["10s 10h 3c", "7s 7h 4d", "5s 6s", "9d 9c Js"], Some(1), Rules::BARE);
+        g.table.apply(1, Move::Play(set("7s 7h"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Play(set("9d 9c"))).unwrap();
+        until_turn(&mut g);
+        assert_eq!(line(&g).as_deref(), Some("Your turn · beat Pair of 9s"));
+        let p = g.geo().pass.center();
+        tap(&mut g, p);
+        assert_eq!(g.turn_line(), Some(("You passed · wait for a new round".into(), false)));
+        let mut g = rigged(["3s", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        g.act(0, Move::Play(set("3s")));
+        idle(&mut g, 2);
+        assert_eq!(g.turn_line(), Some((tr(S::TlTurnOut).replace("{}", place_name(1)), false)));
+    }
+
+    #[test]
+    fn with_enough_cards_and_no_beat_play_says_so_pass_leads_and_nothing_passes_by_itself() {
+        let mut g = rigged(["3c 4d 5h", "7s 7h 9d", "5s 6s", "10s Js"], Some(1), Rules::BARE);
+        g.table.apply(1, Move::Play(set("7s 7h"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some(tr(S::TlNothingBeats)));
+        assert_eq!(g.play_label(), tr(S::TlCantBeat));
+        let geo = g.geo();
+        let c = g.controls();
+        let at = |r: Rect| c.iter().find(|x| x.0 == r).unwrap();
+        assert!(at(geo.pass).2 == Kind::Primary && at(geo.pass).3, "Pass leads");
+        assert!(!at(geo.hint).3, "no hint to give");
+        assert!(!at(geo.play).3);
+        idle(&mut g, (AUTO_BEAT * 30.0) as usize * 3);
+        assert!(g.your_turn() && g.table.history.len() == 3, "three cards hold a pair: no auto-pass");
+    }
+
+    #[test]
+    fn the_combination_slot_names_the_pick_or_says_why_it_cannot_go() {
+        let mut g = rigged(["8s 8h 5c 5d 3c", "7s 7h 4d", "5s 6s", "10s Js"], Some(1), Rules::BARE);
+        g.table.apply(1, Move::Play(set("7s 7h"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        assert_eq!(g.reason(), None);
+        g.selected = set("8s 3c");
+        assert_eq!(g.reason(), Some(("Not a valid set".into(), true)));
+        g.selected = set("5c 5d");
+        assert_eq!(g.reason(), Some(("Pair of 5s · must beat Pair of 7s\nThat doesn't beat the table".into(), true)));
+        assert_eq!(g.play_label(), "Play Pair of 5s\nPlay");
+        assert!(!g.controls().iter().any(|c| c.0 == g.geo().play && c.3), "an illegal pick: Play is grey");
+        g.selected = set("8s 8h");
+        assert_eq!(g.reason(), Some(("Pair of 8s".into(), false)));
+        assert_eq!(g.play_label(), "Play Pair of 8s\nPlay");
+        assert!(g.controls().iter().any(|c| c.0 == g.geo().play && c.3));
+        g.note = Some((Note::PickFirst, 0.0));
+        assert_eq!(g.reason(), Some((tr(S::TlPickFirst).into(), true)), "a refusal first, for a moment");
+        g.selected = CardSet::EMPTY;
+        g.note = None;
+        assert_eq!(g.play_label(), "Play");
+    }
+
+    #[test]
+    fn a_tap_in_the_first_350_ms_of_a_turn_is_ignored() {
+        let fresh = || {
+            let mut g = beaten_five(true);
+            while !g.your_turn() {
+                idle(&mut g, 1);
+            }
+            g
+        };
+        let mut g = fresh();
+        let p = g.geo().pass.center();
+        tap(&mut g, p);
+        assert_eq!(g.table.turn, 0, "too soon: the tap is dropped");
+        idle(&mut g, (TAP_GUARD * 30.0) as usize);
+        tap(&mut g, p);
+        assert_ne!(g.table.turn, 0, "after 350 ms a tap passes");
+        let mut g = fresh();
+        hold(&mut g, p, true);
+        for _ in 0..(TAP_GUARD * 30.0) as usize + 4 {
+            hold(&mut g, p, false);
+        }
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        assert_eq!(g.table.turn, 0, "a press begun too soon and let go after the guard is dropped");
+        tap(&mut g, p);
+        assert_ne!(g.table.turn, 0, "a fresh tap then passes");
+    }
+
+    fn turn_lines() -> Vec<String> {
+        let combo = |s: &str| classify(set(s)).unwrap();
+        let long = ["3s 3c 4d 4h 5s 5c 6d 6h", "10s 10c", "10s Jd Qc Kh As"].map(combo);
+        let mut out: Vec<String> = [S::TlPickFirst, S::TlNothingBeats, S::TlKeepCards, S::TlPlayedForYou, S::TlNotCombo, S::TlNoBeat, S::TlStartLow, S::TlCantPass, S::TlNoTwoFinish, S::TlWait, S::TlBombHint, S::TlHoldCombos, S::TlYourLead, S::TlYourTurn, S::TlTurnPassed].map(|s| tr(s).to_string()).to_vec();
+        out.push(tr(S::TlTurnMust).replace("{}", &card_name(Card::parse("3d").unwrap())));
+        out.extend((1..=4).map(|p| tr(S::TlTurnOut).replace("{}", place_name(p))));
+        for a in long {
+            out.push(tr(S::TlTurnBeat).replace("{}", &combo_name(a)));
+            out.extend(long.map(|b| must_beat(b, a)));
+        }
+        out
+    }
+
+    #[test]
+    fn the_combination_slot_s_lines_fit_it_on_one_line_where_it_has_its_own_row() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for (size, inset) in crate::table::tests::windows() {
+                for online in [false, true] {
+                    let l = table::layout(table::Kind::TienLen { players: 4, online }, size, inset);
+                    if l.combo == l.prompt {
+                        continue;
+                    }
+                    for s in turn_lines() {
+                        assert!(s.split('\n').any(|f| font_width(f, crate::ui::size::LABEL) <= l.combo.w - 16.0), "{lang:?} {size} online {online}: {s:?} is cut in {:?}", l.combo);
+                    }
+                }
+            }
+        }
+        set_lang(Lang::En);
+    }
+
+    #[test]
+    fn the_stake_line_fits_its_zone_at_every_size_in_both_languages() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            let lines = [tr(S::TlPracticeTable).to_string(), tr(S::TlNoStake).to_string(), format!("{}: {} {}", tr(S::TlStakeThisHand), kit::num(50, false), tr(S::TlCoins))];
+            let notched = Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
+            let more = [(vec2(740.0, 300.0), Insets::default()), (vec2(812.0, 330.0), notched)];
+            for (size, inset) in crate::table::tests::windows().into_iter().chain(more).filter(|w| w.0.x > 320.0 || w.1.top == 0.0) {
+                for players in 2..=4 {
+                    let l = table::layout(table::Kind::TienLen { players, online: true }, size, inset);
+                    let fits = |s: &str| font_width(s, 12.0) <= l.stake.w;
+                    for s in &lines {
+                        assert!(l.stake.h >= 16.0 && (fits(s) || l.stake.h >= 28.0 && s.split(" · ").all(fits)), "{lang:?} {size} {players}: {s:?} in {:?}", l.stake);
+                    }
+                }
+            }
+        }
+        set_lang(Lang::En);
     }
 
     #[test]

@@ -1423,9 +1423,7 @@ impl TienLen {
             self.prompt_line(tr(S::TlNextSeat), 17.0, GOLD);
             return;
         }
-        for (r, label, kind, on) in self.controls() {
-            self.button(r, label, kind, on);
-        }
+        self.draw_buttons();
         self.draw_turn_line(t);
         // This player's timer: a bar under the line.
         if self.phase == Phase::Play && self.table.turn == 0 {
@@ -1439,7 +1437,14 @@ impl TienLen {
         } else {
             tr(S::TlNoStake).to_string()
         };
-        text_center(&s, l.pile.center().x, l.pile.bottom() + 13.0, 12.0, alpha(pal::DIM, 0.85));
+        let (st, dim) = (l.stake, alpha(pal::DIM, 0.85));
+        match s.split_once(" · ").filter(|_| st.h >= 28.0 && crate::common::text_width(&s, 12.0) > st.w) {
+            Some((a, b)) => {
+                text_center(a, st.center().x, st.center().y - 2.5, 12.0, dim);
+                text_center(b, st.center().x, st.center().y + 10.5, 12.0, dim);
+            }
+            None => text_center(&s, st.center().x, st.center().y + 4.0, 12.0, dim),
+        }
     }
 
     /// The end of a hand: every seat's cards left face up at the seats (see
@@ -1560,7 +1565,7 @@ impl TienLen {
                 Phase::Over => "over",
                 Phase::Rooms => "rooms",
             },
-            self.your_turn() && screen == "playing",
+            self.can_act() && screen == "playing",
             self.table.trick.is_none(),
             v.and_then(|v| v.table.code.clone()).unwrap_or_default(),
             v.and_then(|v| v.table.you).map_or(-1, |y| y as i32),
@@ -1779,6 +1784,8 @@ mod tests {
         g.update(1.0 / 30.0, &Input::default());
     }
 
+    pub(super) const GUARD: usize = (TAP_GUARD * 30.0) as usize + 2;
+
     pub(super) fn frames(g: &mut TienLen, n: usize) {
         for _ in 0..n {
             g.update(1.0 / 30.0, &Input::default());
@@ -1949,6 +1956,7 @@ mod tests {
         assert_eq!(g.table.turn, 0);
         assert!((1..4).all(|s| g.table.cards_left(s) == 13));
         assert!((1..4).all(|s| g.table.hands[s].intersect(mine).is_empty()));
+        frames(&mut g, GUARD);
         // A play without the 3 of spades is refused here, and nothing is sent.
         let slots = g.slots(13);
         let card_at = |i: usize| slots[i] + vec2(0.0, -20.0);
@@ -2015,13 +2023,42 @@ mod tests {
         for (mine, sent) in [("9d", false), ("9d Kh", true)] {
             let (mut g, conn) = online_game();
             conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 0, set(mine), Some((set("5s 5c"), 3)))), ""));
-            frames(&mut g, 2);
+            frames(&mut g, 2 + GUARD);
             assert!(g.your_turn(), "{mine}");
             let geo = g.geo();
             tap(&mut g, geo.pass.center());
             assert_eq!(conn.borrow().sent.contains(&ClientMsg::Pass { ply: 5 }.to_json()), sent, "{mine}");
             assert!(g.note.is_none() && g.wobble == 0.0, "{mine}");
         }
+    }
+
+    #[test]
+    fn a_jump_to_a_later_turn_of_this_seat_waits_out_the_tap_guard_again() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 4, 0, set("4h 5d 6c 9d"), Some((set("3s"), 2)))), ""));
+        frames(&mut g, 2 + GUARD);
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 8, 0, set("4h 5d 6c 9d"), Some((set("8s"), 3)))), ""));
+        frames(&mut g, 1);
+        assert!(g.your_turn(), "this seat's turn again, at a later ply");
+        let p = g.geo().pass.center();
+        tap(&mut g, p);
+        assert!(conn.borrow().sent.is_empty(), "too soon after the jump: {:?}", conn.borrow().sent);
+        frames(&mut g, GUARD);
+        tap(&mut g, p);
+        assert_eq!(conn.borrow().sent, vec![ClientMsg::Pass { ply: 8 }.to_json()]);
+    }
+
+    #[test]
+    fn play_is_grey_for_a_pick_the_table_would_refuse_as_offline() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 4, 0, set("3c 4c 9d"), Some((set("8s"), 3)))), ""));
+        frames(&mut g, 2 + GUARD);
+        let play = |g: &TienLen| g.controls().iter().any(|c| c.0 == g.geo().play && c.3);
+        g.selected = set("3c");
+        assert!(!play(&g), "a 3 does not beat an 8");
+        g.selected = set("9d");
+        assert!(play(&g));
+        assert_eq!(g.play_label(), "Play Single 9\nPlay");
     }
 
     #[test]
@@ -2084,7 +2121,7 @@ mod tests {
     fn a_grey_pass_released_as_a_refusal_frees_the_turn_sends_nothing() {
         let (mut g, conn) = online_game();
         conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 4, 0, set("4h 5d 6c"), Some((set("3s"), 2)))), ""));
-        frames(&mut g, 10);
+        frames(&mut g, 10 + GUARD);
         assert!(g.your_turn());
         let p = g.geo().pass.center();
         tap(&mut g, p);

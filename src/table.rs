@@ -134,6 +134,8 @@ pub struct TableLayout {
     pub pile: Rect,
     /// The chat and sticker buttons, side by side (online only; else empty).
     pub tools: Rect,
+    /// The stake line over the pile (online only; else empty).
+    pub stake: Rect,
     /// The opponents, counter-clockwise from the player's right.
     pub seats: Vec<Pod>,
     /// Card widths in the hand and on the pile.
@@ -147,6 +149,10 @@ pub struct TableLayout {
     /// short for a 44 dp card over it.
     pub tag_beside: bool,
     step: f32,
+}
+
+fn clear_of(seats: &[Pod], r: Rect) -> f32 {
+    seats.iter().flat_map(|p| p.rects()).filter(|&s| clash(s, r)).map(|s| s.bottom() + 4.0).fold(r.y, f32::max)
 }
 
 fn clash(a: Rect, b: Rect) -> bool {
@@ -202,6 +208,7 @@ pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
         actions,
         pile: Rect::default(),
         tools: Rect::default(),
+        stake: Rect::default(),
         seats: Vec::new(),
         cw,
         pile_cw: 0.0,
@@ -224,9 +231,11 @@ pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
     out.hand = Rect::new(felt.x + side, felt.bottom() - pad - hand_h, felt.w - 2.0 * side, hand_h);
     let above = out.lift().max(16.0);
     let tools = if online { TOOLS + 8.0 } else { 0.0 };
+    let column = (actions.y - 100.0 - tools * 0.5).max(felt.y) + tools * 0.5 <= actions.y - 70.0;
     (out.prompt, out.combo) = match mode {
         Mode::Phone => {
-            let y = (actions.y - 100.0 - tools * 0.5).max(felt.y) + tools * 0.5;
+            let lift = if column { tools * 0.5 } else { 0.0 };
+            let y = (actions.y - 100.0 - lift).max(felt.y) + lift;
             let rows = Rect::new(actions.x, y, actions.w, actions.y - 16.0 - y);
             (rows, rows)
         }
@@ -237,14 +246,24 @@ pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
             (Rect::new(combo.x, combo.y - 4.0 - h, combo.w - tools, h), combo)
         }
         _ => {
-            let h = if online { 44.0 } else { 28.0 };
-            let row = Rect::new(felt.x + 12.0, out.hand.y - above - h, felt.w - 24.0 - tools, h);
+            let (h, gap) = match online {
+                true if felt.h >= 400.0 => (44.0, (HIT_UP + 8.0 + out.lift() - above).max(0.0)),
+                true => (44.0, 0.0),
+                false => (28.0, 0.0),
+            };
+            let row = Rect::new(felt.x + 12.0, out.hand.y - above - gap - h, felt.w - 24.0 - tools, h);
             (row, row)
         }
     };
     if online {
         let p = out.prompt;
-        out.tools = if mode == Mode::Phone { Rect::new(p.x, p.y - tools * 0.5, p.w, 44.0) } else { Rect::new(p.right() + 8.0, p.y, TOOLS, 44.0) };
+        let r = radii(felt, false).1;
+        let d = r - 8.0 - BUMPER;
+        out.tools = match mode {
+            Mode::Phone if column => Rect::new(p.x, p.y - tools * 0.5, p.w, 44.0),
+            Mode::Phone => Rect::new(felt.right() - r + (r * r - d * d).max(0.0).sqrt() - BUMPER - 4.0 - TOOLS, felt.y + 8.0, TOOLS, 44.0),
+            _ => Rect::new(p.right() + 8.0, p.y, TOOLS, 44.0),
+        };
     }
     let (fy, fw, fh) = match mode {
         Mode::Regular => (0.50, 0.70, 0.21),
@@ -271,8 +290,32 @@ pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
         }
         out.seats.push(pod);
     }
-    let below = out.seats.iter().flat_map(|p| p.rects()).filter(|&r| clash(r, out.pile)).map(|r| r.bottom() + 4.0).fold(out.pile.y, f32::max);
+    let below = clear_of(&out.seats, out.pile);
     out.pile = Rect::new(out.pile.x, below, out.pile.w, out.pile.bottom() - below);
+    if mode == Mode::Phone && online && !column {
+        for _ in 0..4 {
+            out.tools.y = clear_of(&out.seats, out.tools);
+        }
+        if clash(out.tools, out.pile) {
+            out.pile.w = out.tools.x - 4.0 - out.pile.x;
+        }
+    }
+    if online && out.pile.h >= 56.0 {
+        let h = match out.pile.h {
+            h if h >= 76.0 && out.pile.w < 200.0 => 28.0,
+            h if h >= 72.0 => 24.0,
+            _ => 16.0,
+        };
+        out.stake = Rect::new(out.pile.x, out.pile.y, out.pile.w, h);
+        out.pile = Rect::new(out.pile.x, out.pile.y + h + 4.0, out.pile.w, out.pile.h - h - 4.0);
+    } else if online {
+        let p = out.prompt;
+        out.stake = Rect::new(p.x, p.bottom() - 16.0, p.w, 16.0);
+        out.prompt.h -= 20.0;
+        if out.combo == p {
+            out.combo = out.prompt;
+        }
+    }
     out.tag_beside = out.pile.h - TAG < 44.0 * CARD_RATIO;
     let (room, aside) = if out.tag_beside { (out.pile.h, SIDE_TAG / 2.0) } else { (out.pile.h - TAG, 0.0) };
     out.pile_cw = clampf(0.14 * (right - left), 44.0, 64.0).min(room / CARD_RATIO);
@@ -353,7 +396,7 @@ impl TableLayout {
     pub fn zones(&self) -> Vec<(&'static str, Rect)> {
         let (lift, arc) = (self.lift(), ARC * ((FULL_HAND - 1) as f32 / 2.0).powi(2));
         let hand = Rect::new(self.hand.x, self.hand.y - lift, self.hand.w, self.hand.h + lift + arc + HIT_DOWN);
-        let all = [("pile", self.pile), ("prompt", self.prompt), ("combo", self.combo), ("hand", hand), ("actions", self.actions), ("tools", self.tools)];
+        let all = [("pile", self.pile), ("prompt", self.prompt), ("combo", self.combo), ("hand", hand), ("actions", self.actions), ("tools", self.tools), ("stake", self.stake)];
         all.into_iter().filter(|z| z.1.w > 0.0).collect()
     }
 
@@ -538,6 +581,8 @@ pub(crate) mod tests {
     fn assert_apart(l: &TableLayout, at: &str) {
         let zones = l.zones();
         assert!(zones.iter().all(|z| z.0 != "tools") || (l.tools.w - 8.0) / 2.0 >= 44.0 && l.tools.h >= 44.0, "{at}: the chat and sticker buttons under 44: {:?}", l.tools);
+        assert!(l.tools.w == 0.0 || l.stake.h >= 16.0, "{at}: online, the stake line has its zone: {:?}", l.stake);
+        assert!(l.tools.w == 0.0 || l.mode != Mode::Phone || l.prompt.h >= 34.0, "{at}: a phone on its side keeps 34 of prompt: {:?}", l.prompt);
         for (i, &(a, ra)) in zones.iter().enumerate() {
             assert!(inside(ra, l.field()), "{at}: {a} {ra:?} leaves the window under the bar");
             for &(b, rb) in &zones[i + 1..] {
@@ -561,6 +606,21 @@ pub(crate) mod tests {
                 for q in &l.seats[i + 1..] {
                     assert!(q.rects().iter().all(|&o| !clash(r, o)), "{at}: seats {i} and the next overlap");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tap_on_the_chat_and_sticker_buttons_never_picks_a_card_even_a_raised_one() {
+        for (size, inset) in windows().into_iter().chain([(vec2(740.0, 300.0), Insets::default()), (vec2(812.0, 330.0), Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 })]) {
+            let l = layout(Kind::TienLen { players: 4, online: true }, size, inset);
+            if l.felt.h < 400.0 && l.mode.upright() {
+                continue;
+            }
+            let t = l.tools;
+            for (i, j) in (0..=8).flat_map(|i| (0..=4).map(move |j| (i, j))) {
+                let p = vec2(t.x + t.w * i as f32 / 8.0, t.y + t.h * j as f32 / 4.0);
+                assert_eq!(l.card_at(FULL_HAND, |_| l.lift(), p), None, "{size} {inset:?}: {p} on the buttons {t:?} picks a card");
             }
         }
     }

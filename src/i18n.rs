@@ -276,7 +276,8 @@ strings! {
     TlRulesTitle TlRuleSpade TlRuleCong TlRuleBombs TlRuleNoTwo TlRuleColour TlRulePay TlPayPlace TlPayAll
     TlPayCards TlOn TlOff TlRulesHostHint TlRulesSeeHint TlClose TlPlaces TlChopsCol TlLeftovers TlTotal TlCongTag
     TlStuckTag TlSpadeDouble TlSpadeShort TlFast TlContinue TlSession TlUnits TlNoTwoFinish TlHoldCombos TlBombHint
-    TlPayLocked PkTimesBlind
+    TlPayLocked PkTimesBlind TlSingle TlRun TlPairsRun TlSpade TlClub TlDiamond TlHeart TlTurnMust TlTurnBeat
+    TlTurnPassed TlTurnOut TlMustBeat TlCantBeat TlPlayCombo
 }
 
 /// An amount as the card screens write it: thousands grouped the current
