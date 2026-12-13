@@ -95,13 +95,33 @@ commit "remove token"
 expect fail "a token committed on the branch, then deleted" secrets github-pat
 
 # Jenkins builds main itself: the branch has no commits of its own, so every
-# commit is scanned.
+# commit of main is scanned.
 new_repo
 write server/src/config.ts "export const token = \"$FAKE_GITHUB\";"
 commit "add token on main"
 rm "$REPO/server/src/config.ts"
 commit "remove token on main"
 expect fail "a token added then removed on main itself" secrets github-pat
+
+new_repo
+write server/src/config.ts "export const token = \"$FAKE_GITHUB\";"
+commit "add token on main"
+rm "$REPO/server/src/config.ts"
+commit "remove token on main"
+SECURITY_HISTORY=1 expect fail "a token added then removed on main, with --history (as Jenkins)" secrets github-pat
+
+# Jenkins also fetches every branch as origin/*: another branch's commits are
+# its own pull request's to scan, not main's.
+new_repo
+git -C "$REPO" checkout -q -b other
+write server/src/config.ts "export const token = \"$FAKE_GITHUB\";"
+git -C "$REPO" add server/src/config.ts
+git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -q -m "token on another branch"
+git -C "$REPO" update-ref refs/remotes/origin/other other
+git -C "$REPO" checkout -q main
+git -C "$REPO" branch -q -D other
+expect pass "a token only on another branch (origin/other), on main" secrets
+SECURITY_HISTORY=1 expect pass "a token only on another branch (origin/other), on main with --history (as Jenkins)" secrets
 
 new_repo
 write tools/harness/package-lock.json "{\"packages\": {\"node_modules/x\": {\"resolved\": \"https://registry.npmjs.org/x/-/x-1.0.0.tgz?token=$FAKE_GITHUB\"}}}"

@@ -4,9 +4,9 @@
 # review by a person or agent with .claude/skills/security-review.
 #
 #   scripts/security.sh                  every check below
-#   scripts/security.sh --history        scan every commit ever made for secrets, not
+#   scripts/security.sh --history        scan every commit of HEAD for secrets, not
 #                                        only the branch's (also SECURITY_HISTORY=1;
-#                                        Jenkins sets it)
+#                                        Jenkins sets it); other branches are not read
 #   scripts/security.sh --only <check>   one check: rust, npm, lockfiles, origins or secrets
 #   SECURITY_BASE=<ref> scripts/security.sh
 #                                        the branch point for the diff scan
@@ -26,8 +26,9 @@
 #   secrets   gitleaks (.gitleaks.toml) over the files git would commit, and
 #             over the commits of this branch since SECURITY_BASE. With no
 #             such commits (on main itself, as Jenkins builds it) or no base,
-#             over every commit instead, so a secret added and then removed
-#             is still found.
+#             over every commit of HEAD instead, so a secret added and then
+#             removed is still found. Never over other branches: each is
+#             scanned by its own pull request's check.
 #             scripts/guardrails.sh (lint step) is the scan that needs no tool.
 #
 # A check whose tool is not installed (cargo-deny, gitleaks, npm) prints
@@ -200,8 +201,8 @@ check_secrets() {
     fi
 
     if [[ $HISTORY -eq 1 ]]; then
-      range=""
-      what="every commit"
+      range="HEAD"
+      what="every commit of HEAD"
     else
       base="${SECURITY_BASE:-}"
       if [[ -z "$base" ]]; then
@@ -217,11 +218,14 @@ check_secrets() {
     fi
     if [[ $HISTORY -eq 0 ]] && { [[ -z "$range" ]] || [[ "$(git rev-list --count "$range")" -eq 0 ]]; }; then
       # On main itself (Jenkins) the branch has no commits of its own: a
-      # secret added and removed earlier would never be scanned. Scan all.
-      range=""
-      what="every commit (no branch commits to compare)"
+      # secret added and removed earlier would never be scanned. Scan every
+      # commit of HEAD, never without --log-opts: gitleaks then runs
+      # `git log --all`, every other branch fetched as origin/* included
+      # (https://github.com/gitleaks/gitleaks/blob/v8.30.1/sources/git.go#L92-L94).
+      range="HEAD"
+      what="every commit of HEAD (no branch commits to compare)"
     fi
-    if out="$(gitleaks git . --config .gitleaks.toml ${range:+--log-opts="$range"} --redact --no-banner --no-color --exit-code 1 -v 2>&1)"; then
+    if out="$(gitleaks git . --config .gitleaks.toml --log-opts="$range" --redact --no-banner --no-color --exit-code 1 -v 2>&1)"; then
       ok "secrets: no secret in $what"
     else
       grep -E '^(RuleID|File|Line|Commit):' <<<"$out" | sed 's/^/       /'
@@ -229,7 +233,7 @@ check_secrets() {
     fi
     # The same commits' changes to lockfiles, which `gitleaks git` skips by
     # name (above): fed as text, with no file name to skip.
-    if out="$(git log -p --format='commit %H' ${range:-HEAD} -- ':(glob)**/Cargo.lock' ':(glob)**/package-lock.json' \
+    if out="$(git log -p --format='commit %H' "$range" -- ':(glob)**/Cargo.lock' ':(glob)**/package-lock.json' \
       | gitleaks stdin --config .gitleaks.toml --redact --no-banner --no-color --exit-code 1 -v 2>&1)"; then
       ok "secrets: no secret in the lockfile changes of $what"
     else
