@@ -35,8 +35,9 @@ and pass it only when you saw the code or a test refuse it.
 - Device keys (`nak_…`) and recovery codes are stored only as SHA-256 hashes
   (`device_keys.hash`, `accounts.recovery_hash`); grep the diff for any
   INSERT/UPDATE that stores the raw value or returns it after creation.
-- Bearer parsing is strict (`authed()` regex); a missing, malformed or
-  revoked key is 401 on every authenticated route, including new ones.
+- Key parsing is strict (`keyOf()`: one regex for the header and the
+  body); a missing, malformed or revoked key is 401 on every authenticated
+  route, including new ones.
   Keys never appear in URLs, logs, error messages or the wasm.
 - Recovery: guesses rate-limited per address; a new code revokes the old;
   recovering does not reveal whether a code exists beyond the 404.
@@ -97,7 +98,9 @@ and pass it only when you saw the code or a test refuse it.
   (accounts, recovery, writes), keyed by the salted hash of
   `CF-Connecting-IP`; a new write route needs one.
 - CORS: only the two production origins and loopback; another `Origin` is
-  403; no `*`, no reflected origin, no credentials mode.
+  403; no `*`, no reflected origin, no credentials mode. The API sets and
+  reads no cookie, and the Origin check runs before routing, the body and D1:
+  a key in a simple request's body is safe only while both hold.
 - Request size: bodies over `LIMITS.maxBody` are 413; prefer refusing on
   `Content-Length` before reading the body. Try a large body and deep JSON.
 - Enumeration: ids are 128-bit random; no route lists accounts or reveals

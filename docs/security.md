@@ -93,6 +93,22 @@ equals the pinned one.
 
 Every new exception is itself a finding the security review must accept.
 
+## The device key and cross-site requests
+
+The API trusts the device key alone, which the caller adds itself: in the
+`Authorization` header, which the page sends today, or in the body of a
+simple request. It sets no cookie and reads none, and it never grants access
+by address. That is why a form or a fetch from another site cannot act for a
+player, and why a call may skip the CORS preflight by sending the key in the
+body, as the page will from plan 0.9a's PR B (`docs/backend.md`, "API").
+Two rules keep it so, and a pull request that breaks either is a high
+finding:
+
+- no cookie, HTTP authentication or other credential the browser sends by
+  itself, ever, on the API's origin;
+- the Origin check stays the first thing `handle()` does, before routing,
+  reading the body or touching D1 (`server/test/simple-requests.test.ts`).
+
 ## What this does not cover
 
 The automated checks know nothing about logic: minting coins, replaying a
