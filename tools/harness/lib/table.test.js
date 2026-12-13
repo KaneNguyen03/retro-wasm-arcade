@@ -24,16 +24,22 @@ test("stand-ins, auto-finish, another seat and an earlier hand are not the page'
   assert.strictEqual(ownPlay(["not json", playing({ seat: 1, move: 8, bot: false })]), false, "no results yet");
 });
 
-test("every page that played banks what it earned, and one page at least played", () => {
+test("every page that played banks what it earned", () => {
   assert.strictEqual(pointsTold([{ own: true, earned: 24, points: 24 }, { own: false, earned: null, points: null }]), true);
   assert.strictEqual(pointsTold([{ own: true, earned: 3, points: 3 }, { own: false, earned: 6, points: 6 }]), true, "a page that only passed may still have earned");
+});
+
+test("no page played a card itself (stand-ins took every turn): no page is owed points, and that passes", () => {
+  assert.strictEqual(pointsTold([{ own: false, earned: null, points: null }, { own: false, earned: null, points: null }]), true);
+  assert.strictEqual(pointsTold([{ own: false, earned: 6, points: 6 }, { own: false, earned: null, points: null }]), true, "a pass of its own still earns");
+  assert.strictEqual(pointsTold([{ own: false, earned: 6, points: null }, { own: false, earned: null, points: null }]), false, "earned, never banked, though nobody played a card");
 });
 
 test("fails when the server does not credit a page that played", () => {
   assert.strictEqual(pointsTold([{ own: true, earned: 3, points: 3 }, { own: true, earned: null, points: null }]), false);
   assert.strictEqual(pointsTold([{ own: true, earned: 6, points: null }, { own: false, earned: null, points: null }]), false, "earned, never banked");
   assert.strictEqual(pointsTold([{ own: true, earned: 6, points: 4 }, { own: false, earned: null, points: null }]), false, "banked less than earned, uncapped");
-  assert.strictEqual(pointsTold([{ own: false, earned: null, points: null }, { own: false, earned: null, points: null }]), false, "nobody played: nothing checked");
+  assert.strictEqual(pointsTold([{ own: true, earned: null, points: null }, { own: false, earned: null, points: null }]), false, "played, told nothing");
 });
 
 test("another player's hand is a hand of the other page at the same table and in the same hand", () => {

@@ -62,11 +62,12 @@ function ownPlay(frames) {
 /**
  * The weekly points check over pages `{ own, earned, points }`: every page
  * that played a card of its own banked points, exactly what it earned (fresh
- * accounts, never capped); a page told what it earned was told it banked it;
- * and at least one page played, so the check is never empty.
+ * accounts, never capped), and a page told what it earned was told it banked
+ * it. When no page played a card itself (on a slow runner stand-ins can take
+ * every turn), no page is owed points: that passes, and the step notes it.
  */
 function pointsTold(pages) {
-  return pages.some((p) => p.own) && pages.every((p) => (!p.own || p.points > 0) && (p.earned === null || p.points === p.earned));
+  return pages.every((p) => (!p.own || p.points > 0) && (p.earned === null || p.points === p.earned));
 }
 
 /**

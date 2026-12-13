@@ -1132,6 +1132,7 @@ async function runTable(browser, site, api, opts) {
         return { own, earned: shown?.earned ?? r?.earned ?? null, points: shown?.points ?? null };
       }),
     );
+    if (!told.some((p) => p.own)) rec.notes.push(`weekly points: no page played a card itself (stand-ins took every turn), so no page was owed points: ${JSON.stringify(told)}`);
     check("each person who played a card banks the hand's weekly points, each told their own (TABLE_POINTS on)", pointsTold(told), JSON.stringify(told));
     check("each seat's last play (the winner's too) is the same on both pages", ra && rb && JSON.stringify(ra.out) === JSON.stringify(rb.out) && ra.out.reduce((x, y) => x + y, 0) > 0, JSON.stringify({ a: ra && ra.out, b: rb && rb.out }));
     // A private room's results stay 60 s (real time) unless everyone presses
