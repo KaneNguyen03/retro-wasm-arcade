@@ -623,7 +623,9 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   const tapUntil = async (p, name, done) => {
     for (let i = 0; i < 3; i++) {
       const at = await tap(p, name);
-      if (!retap(at, await until(p, done, 30), name, done)) return;
+      const pr = await until(p, done, 30);
+      if (!retap(at, pr, name, done)) return;
+      rec.notes.push(`${name} on ${p.viewport.name} tapped again: the table moved it from ${at} to ${pr && pr[name]} (${pr && pr.screen}, hand ${pr && pr.hand})`);
     }
   };
   const sheetUp = (x) => x.fun && x.fun.sheet;
