@@ -1,5 +1,6 @@
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { expect } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { call } from "./helpers";
 import { clock, snapshot, vars } from "./seams";
 import { advance, Msg, NOW, plainDeals, Player, settle, stubOf } from "./tables-helpers";
@@ -24,6 +25,16 @@ export function resume(p: Player): Promise<{ status: number; data: any }> {
 
 export function resumeCall(p: Player, ip?: string) {
   return call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW, ip });
+}
+
+export type Form = "path" | "body";
+
+export function resumeIn(form: Form, p: Player, ip?: string) {
+  return form === "path" ? resumeCall(p, ip) : call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, form: "body", now: NOW, ip });
+}
+
+export function joinCode(form: Form, key: string, code: unknown, ip?: string) {
+  return form === "path" ? call("POST", `/v1/tables/rooms/${code}`, { key, body: {}, now: NOW, ip }) : call("POST", TABLE_JOIN_PATH, { key, body: { code }, form: "body", now: NOW, ip });
 }
 
 export async function start(host: Player): Promise<Msg> {

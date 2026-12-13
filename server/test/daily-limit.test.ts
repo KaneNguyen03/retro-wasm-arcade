@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { Env, handle } from "../src/index";
-import { CLOSE_TABLES_FULL } from "../src/gen/proto";
+import { CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { call, freshIp, newAccount, NOW } from "./helpers";
 import { D1_READS, D1_WRITES, DO_TEXTS } from "./quota-texts";
 
@@ -105,6 +105,8 @@ describe("the free plan's daily limit, at the Worker", () => {
         ["/v1/tables/rooms", { room: "beginner" }],
         ["/v1/tables/rooms/ABCDEFGH", {}],
         ["/v1/tables/h-beginner-0123456789/resume", {}],
+        [TABLE_JOIN_PATH, { code: "ABCDEFGH" }],
+        [TABLE_RESUME_PATH, { table: "h-beginner-0123456789" }],
       ] as const) {
         expectDailyLimit(await call("POST", path, { key: a.key, body, origin: ORIGIN, env: { TABLES, LOBBY } }), `${path}: ${text}`);
       }

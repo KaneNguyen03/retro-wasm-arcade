@@ -765,20 +765,30 @@ page keeps well under that, and makes good what was dropped:
 
 ## The protocol
 
-### HTTP (with the device key, `Authorization: Bearer …`)
+### HTTP (with the device key in either form, `docs/backend.md`, "API")
 
 | Call | Body | Answer |
 | --- | --- | --- |
 | `POST /v1/tables/quick` | `{"room": "beginner" \| "standard" \| "masters"}` | a seat at a public table of that room (the lobby picks it) |
 | `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
-| `POST /v1/tables/rooms/<CODE>` | `{}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
-| `POST /v1/tables/<id>/resume` | `{}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
+| `POST /v1/tables/rooms/<CODE>`, or `POST /v1/tables/join` | `{}`, or `{"code": "<CODE>", "game"?}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
+| `POST /v1/tables/<id>/resume`, or `POST /v1/tables/resume` | `{}`, or `{"table": "<id>"}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
+
+The second form of each, with the code or the table id in the body, is the
+same call: it counts against the same limits as the first, decided before
+any limit is counted. Wrong codes have one count per address for both forms.
+A resume is never refused by the join limit or a daily hands cap. It has its
+own limit per address (300 an hour, 429 `rate_limited`, which a later try can
+pass while the seat is still held), and the hard stop refuses one (429
+`tables_full`). A code that is
+missing or not a string counts as a wrong code; a table id that is missing
+or malformed is 400 `bad_table`, before any limit.
 
 Each answers `{"table", "ticket", "seat", "waiting", "code", "link", "socket"}`.
 `seat` is -1 and `waiting` a seat number when the hand is already going: you
 take that bot's seat when it ends. Errors, beside those any call with a key
-can get (`docs/backend.md`, "API"): 400 `bad_json`, `bad_room`, `bad_game` or
-`bad_seats`; 403 `removed` (the host removed you); 404 `unknown_room`; 409
+can get (`docs/backend.md`, "API"): 400 `bad_json`, `bad_room`, `bad_game`,
+`bad_seats` or `bad_table`; 403 `removed` (the host removed you); 404 `unknown_room`; 409
 `table_full`, `wrong_game`, `too_many_tables` or `too_many_rooms`; 413
 `body_too_large`; 429 `rate_limited`, `tables_full` or `daily_hands`; 503
 `busy` (the table gave up on a call), `no_table` or `no_code` (no table took
