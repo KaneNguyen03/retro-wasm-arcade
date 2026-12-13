@@ -50,7 +50,7 @@
   "TlNothingBeats": "Không chặn được: bỏ lượt",
   "TlKeepCards": "Gợi ý: bỏ lượt, giữ bài lại",
   "TlPickFirst": "Hãy chọn bài trước",
-  "TlCantPass": "Bạn đi trước, không bỏ lượt được",
+  "TlCantPass": "Bạn đi trước, không bỏ lượt được\nKhông bỏ lượt được",
   "TlWait": "Chờ đến lượt bạn",
   "TlChop": "Chặt!",
   "TlInstant": "Tới trắng!",
@@ -244,11 +244,11 @@
   "TlClub": "{} chuồn",
   "TlDiamond": "{} rô",
   "TlHeart": "{} cơ",
-  "TlTurnMust": "Lượt của bạn · phải có {}",
+  "TlTurnMust": "Lượt của bạn · phải có {}\nPhải có {}",
   "TlTurnBeat": "Lượt của bạn · chặn {}",
   "TlTurnPassed": "Bạn đã bỏ lượt · chờ vòng mới",
-  "TlTurnOut": "Bạn về thứ {} · chờ ván kết thúc",
+  "TlTurnOut": "Bạn về thứ {} · chờ ván kết thúc\nBạn về thứ {}",
   "TlMustBeat": "{} · phải lớn hơn {}\nChưa chặn được bài trên bàn",
-  "TlCantBeat": "Không chặn được",
+  "TlCantBeat": "Không chặn được\nKhông chặn\nĐánh",
   "TlPlayCombo": "Đánh {}\nĐánh"
 }

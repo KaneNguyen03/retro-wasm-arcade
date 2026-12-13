@@ -88,6 +88,7 @@ const DEAL_TIME: f32 = DEAL_STEP * 52.0 + FLY + TURN;
 /// A dealt card of the player's turning face up once it has landed.
 const TURN: f32 = 0.18;
 const TAP_GUARD: f32 = 0.35;
+const PROMPT_FLOOR: f32 = 0.85 * 16.0;
 /// A bot's pause before it passes, and before it plays.
 const THINK_PASS: f32 = 0.4;
 const THINK: f32 = 0.62;
@@ -714,7 +715,11 @@ impl TienLen {
     }
 
     fn can_act(&self) -> bool {
-        self.your_turn() && self.turn_age.0 == self.turn_mark() && self.turn_age.1 >= TAP_GUARD
+        self.your_turn() && self.ready_for(0.0)
+    }
+
+    fn ready_for(&self, held: f32) -> bool {
+        self.turn_age.0 == self.turn_mark() && self.turn_age.1 - held >= TAP_GUARD
     }
 
     fn turn_mark(&self) -> u64 {
@@ -1050,7 +1055,7 @@ impl TienLen {
         if input.action_pressed {
             self.play_selection();
         }
-        let (g, ready) = (self.geo(), self.turn_age.1 - self.taps.held_for() >= TAP_GUARD);
+        let (g, ready) = (self.geo(), self.ready_for(self.taps.held_for()));
         if ready && self.taps.tapped(g.play) {
             self.play_selection();
         } else if ready && self.taps.tapped(g.pass) {
@@ -1141,7 +1146,7 @@ fn medal_text(r: f32, w: f32) -> f32 {
 }
 
 fn prompt_lines(r: Rect, s: &str, size: f32, measure: impl Fn(&str, f32) -> f32) -> Option<(f32, Vec<&str>)> {
-    let (room, least) = (r.w - 16.0, crate::ui::size::LABEL);
+    let (room, least) = (r.w - 16.0, PROMPT_FLOOR);
     if measure(s, least) <= room {
         return Some((size, vec![s]));
     }
@@ -1337,7 +1342,7 @@ impl TienLen {
         let p = self.pile.last().filter(|_| self.last_tagged())?;
         let g = self.geo();
         let r = self.pile_slots(p.cards.len()).into_iter().map(|c| card_rect(c, g.pile_w)).reduce(|a, b| a.combine_with(b)).unwrap_or_default();
-        let (tag, w) = (self.pile_tag_at(), self.seat_label(p.seat).chars().count() as f32 * 9.0 + 16.0);
+        let (tag, _, w) = self.pile_tag(p.seat, crate::common::tests::font_width);
         Some((p.seat, r.combine_with(Rect::new(tag.x - w / 2.0, tag.y - 11.0, w, 22.0))))
     }
 
@@ -1346,14 +1351,18 @@ impl TienLen {
         !swept && self.pile.last().is_some_and(|p| calm() || p.age >= FLY)
     }
 
-    fn pile_tag_at(&self) -> Vec2 {
+    fn pile_tag(&self, seat: u8, measure: impl Fn(&str, f32) -> f32) -> (Vec2, String, f32) {
         let g = self.geo();
+        let mut name = self.seat_label(seat);
         if self.lay.tag_beside {
+            name = kit::cut(&name, 13.0, table::SIDE_TAG - 20.0, &measure).into_owned();
+            let w = measure(&name, 13.0) + 16.0;
             let n = self.pile.last().map_or(1, |p| p.cards.len());
             let ends = self.pile_slots(n);
-            return vec2(ends[n - 1].x + g.pile_w / 2.0 + table::SIDE_TAG / 2.0, g.pile.y);
+            return (vec2(ends[n - 1].x + g.pile_w / 2.0 + 4.0 + w / 2.0, g.pile.y), name, w);
         }
-        vec2(g.pile.x, g.pile.y + g.pile_w * CARD_RATIO * 0.5 + 18.0)
+        let w = measure(&name, 13.0) + 16.0;
+        (vec2(g.pile.x, g.pile.y + g.pile_w * CARD_RATIO * 0.5 + 18.0), name, w)
     }
 
     /// Cards a seat seems to hold: during the deal, those dealt so far.
@@ -1383,8 +1392,8 @@ impl TienLen {
                 let col = BOT_COLORS[played.seat as usize];
                 let span = slots.last().map_or(0.0, |l| l.x - slots[0].x);
                 art::glow(g.pile, g.pile_w * 0.9 + span * 0.5, alpha(col, 0.16 + 0.04 * (t * 3.0).sin()));
-                let name = self.seat_label(played.seat);
-                card_ui::marker(self.pile_tag_at(), &name, alpha(mix(INK, col, 0.55), 0.95), pal::WHITE);
+                let (at, name, _) = self.pile_tag(played.seat, width);
+                card_ui::marker(at, &name, alpha(mix(INK, col, 0.55), 0.95), pal::WHITE);
             }
             let w = g.pile_w * (1.0 - depth * 0.1);
             let from_w = if played.seat == 0 { g.card_w } else { g.back_w };
@@ -1603,7 +1612,7 @@ impl TienLen {
         if self.phase == Phase::Over && self.online.is_none() {
             return vec![(g.play, tr(S::TlContinue), Kind::Primary, self.sheet_age(self.phase_age) > 0.6)];
         }
-        let (mine, leading) = (self.your_turn(), self.table.trick.is_none());
+        let (mine, leading) = (self.can_act(), self.table.trick.is_none());
         let hint = if self.player_out() && self.online.is_none() {
             (if self.fast { ">>>" } else { tr(S::TlFast) }, if self.fast { Kind::Primary } else { Kind::Secondary }, true)
         } else {
@@ -1671,7 +1680,7 @@ impl TienLen {
         }
         match t.place(0) {
             Some(p) => Some((put(S::TlTurnOut, place_name(p)), false)),
-            None if t.passed[0] && t.trick.is_some() => Some((put(S::TlTurnPassed, ""), false)),
+            None if t.passed[0] && t.trick.is_some() && !t.is_out(0) => Some((put(S::TlTurnPassed, ""), false)),
             None => None,
         }
     }
@@ -1703,7 +1712,7 @@ impl TienLen {
         let h = size * 1.3;
         for (k, t) in lines.iter().enumerate() {
             let y = if lines.len() == 1 { r.center().y + 5.0 } else { r.center().y + (k as f32 + 0.75 - lines.len() as f32 / 2.0) * h };
-            kit::label(t, r.center().x, y, size, r.w - 16.0, crate::ui::size::LABEL, color, 0.5);
+            kit::label(t, r.center().x, y, size, r.w - 16.0, PROMPT_FLOOR, color, 0.5);
         }
     }
 
@@ -1713,7 +1722,7 @@ impl TienLen {
         match self.reason().filter(|r| r.1 || !merged) {
             Some((s, true)) if merged => return self.prompt_line(&s, 18.0, GOLD),
             Some((s, bad)) => {
-                kit::label(&s, l.combo.center().x, l.combo.center().y + 5.0, 15.0, l.combo.w - 16.0, crate::ui::size::LABEL, if bad { GOLD } else { RAIL }, 0.5);
+                kit::label(&s, l.combo.center().x, l.combo.center().y + 5.0, 15.0, l.combo.w - 16.0, PROMPT_FLOOR, if bad { GOLD } else { RAIL }, 0.5);
             }
             None => {}
         }
@@ -3083,16 +3092,18 @@ mod tests {
         use crate::i18n::{set_lang, Lang};
         for lang in [Lang::En, Lang::Vi] {
             set_lang(lang);
-            for (w, h) in [(320.0, 568.0), (844.0, 390.0)] {
-                let g = game_in(1, vec2(w, h), Insets::default());
+            let named = ["3s 3c 4d 4h 5s 5c 6d 6h", "10s 10c", "10s Jd Qc Kh As"].map(|c| put(S::TlPlayCombo, &combo_name(classify(set(c)).unwrap())));
+            for (size, inset) in crate::table::tests::windows() {
+                let g = game_in(1, size, inset);
                 let k = 1.0;
                 let geo = g.geo();
-                let row = [(geo.pass, S::TlPass), (geo.hint, S::TlHint), (geo.hint, S::TlFast), (geo.sort, S::TlSort), (geo.play, S::TlPlay), (geo.play, S::TlContinue)];
+                let row = [(geo.pass, S::TlPass), (geo.hint, S::TlHint), (geo.hint, S::TlFast), (geo.sort, S::TlSort), (geo.play, S::TlPlay), (geo.play, S::TlContinue), (geo.play, S::TlCantBeat)];
                 let online = [(geo.play, S::TlAgain), (geo.pass, S::TlLeave), (geo.hint, S::TlRules)];
-                for (r, s) in row.into_iter().chain(online) {
+                let labels = row.into_iter().chain(online).map(|(r, s)| (r, tr(s).to_string())).chain(named.iter().map(|s| (geo.play, s.clone())));
+                for (r, s) in labels {
                     let room = r.w - 12.0 * k;
-                    let shown = kit::pick(tr(s), room, kit::FLOOR * k, font_width);
-                    assert!(font_width(shown, kit::FLOOR * k) <= room, "{lang:?} {w}x{h}: {:?} is cut in {room} units", tr(s));
+                    let shown = kit::pick(&s, room, kit::FLOOR * k, font_width);
+                    assert!(font_width(shown, kit::FLOOR * k) <= room, "{lang:?} {size}: {s:?} is cut in {room} units");
                 }
             }
         }
@@ -3291,7 +3302,7 @@ mod tests {
         let line = |g: &TienLen| g.turn_line().map(|l| l.0);
         let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], None, Rules::BARE);
         until_turn(&mut g);
-        assert_eq!(line(&g).as_deref(), Some("Your turn · include the 3 of spades"));
+        assert_eq!(line(&g).as_deref(), Some("Your turn · include the 3 of spades\nInclude the 3 of spades"));
         let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules::BARE);
         until_turn(&mut g);
         assert_eq!(line(&g).as_deref(), Some("Your turn · play anything"));
@@ -3309,6 +3320,17 @@ mod tests {
         g.act(0, Move::Play(set("3s")));
         idle(&mut g, 2);
         assert_eq!(g.turn_line(), Some((tr(S::TlTurnOut).replace("{}", place_name(1)), false)));
+    }
+
+    #[test]
+    fn a_cong_seat_is_not_told_it_passed() {
+        let mut g = rigged(["3c 4d 9h", "10s", "6s 7d", "8s Jd"], Some(2), Rules { cong: true, ..Rules::BARE });
+        g.table.apply(2, Move::Play(set("6s"))).unwrap();
+        g.table.apply(3, Move::Play(set("8s"))).unwrap();
+        g.table.apply(0, Move::Pass).unwrap();
+        g.table.apply(1, Move::Play(set("10s"))).unwrap();
+        assert!(g.table.is_out(0) && g.table.passed[0], "seat 0 is cóng, after passing");
+        assert_ne!(g.turn_line().map(|l| l.0).as_deref(), Some(tr(S::TlTurnPassed)));
     }
 
     #[test]
@@ -3366,9 +3388,12 @@ mod tests {
         };
         let mut g = fresh();
         let p = g.geo().pass.center();
+        let pass_lit = |g: &TienLen| g.controls().iter().any(|c| c.0 == g.geo().pass && c.3);
+        assert!(!pass_lit(&g), "Pass stays grey while the guard runs");
         tap(&mut g, p);
         assert_eq!(g.table.turn, 0, "too soon: the tap is dropped");
         idle(&mut g, (TAP_GUARD * 30.0) as usize);
+        assert!(pass_lit(&g));
         tap(&mut g, p);
         assert_ne!(g.table.turn, 0, "after 350 ms a tap passes");
         let mut g = fresh();
@@ -3392,6 +3417,7 @@ mod tests {
             out.push(tr(S::TlTurnBeat).replace("{}", &combo_name(a)));
             out.extend(long.map(|b| must_beat(b, a)));
         }
+        out.push(must_beat(combo("10s 10c 10d 10h"), combo("2s 2c 2d 2h")));
         out
     }
 
@@ -3408,7 +3434,7 @@ mod tests {
                         continue;
                     }
                     for s in turn_lines() {
-                        assert!(s.split('\n').any(|f| font_width(f, crate::ui::size::LABEL) <= l.combo.w - 16.0), "{lang:?} {size} online {online}: {s:?} is cut in {:?}", l.combo);
+                        assert!(s.split('\n').any(|f| font_width(f, PROMPT_FLOOR) <= l.combo.w - 16.0), "{lang:?} {size} online {online}: {s:?} is cut in {:?}", l.combo);
                     }
                 }
             }
@@ -3424,13 +3450,14 @@ mod tests {
             set_lang(lang);
             let lines = [tr(S::TlPracticeTable).to_string(), tr(S::TlNoStake).to_string(), format!("{}: {} {}", tr(S::TlStakeThisHand), kit::num(50, false), tr(S::TlCoins))];
             let notched = Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
-            let more = [(vec2(740.0, 300.0), Insets::default()), (vec2(812.0, 330.0), notched)];
-            for (size, inset) in crate::table::tests::windows().into_iter().chain(more).filter(|w| w.0.x > 320.0 || w.1.top == 0.0) {
+            let more = [(vec2(740.0, 300.0), Insets::default()), (vec2(812.0, 330.0), notched), (vec2(568.0, 320.0), Insets::default()), (vec2(667.0, 375.0), Insets::default()), (vec2(812.0, 375.0), notched)];
+            let notched_320_no_phone = |w: &(Vec2, Insets)| w.0.x <= 320.0 && w.1.top > 0.0;
+            for (size, inset) in crate::table::tests::windows().into_iter().chain(more).filter(|w| !notched_320_no_phone(w)) {
                 for players in 2..=4 {
                     let l = table::layout(table::Kind::TienLen { players, online: true }, size, inset);
                     let fits = |s: &str| font_width(s, crate::ui::size::LABEL) <= l.stake.w;
                     for s in &lines {
-                        assert!(l.stake.h >= 16.0 && (fits(s) || l.stake.h >= 28.0 && online::halves(s).is_some_and(|(a, b)| fits(a) && fits(b))), "{lang:?} {size} {players}: {s:?} in {:?}", l.stake);
+                        assert!(l.stake.h >= 16.0 && (fits(s) || l.stake.h >= 26.0 && online::halves(s).is_some_and(|(a, b)| fits(a) && fits(b))), "{lang:?} {size} {players}: {s:?} in {:?}", l.stake);
                     }
                 }
             }

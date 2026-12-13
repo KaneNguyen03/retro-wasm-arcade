@@ -300,21 +300,17 @@ pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
             out.pile.w = out.tools.x - 4.0 - out.pile.x;
         }
     }
-    if online && out.pile.h >= 56.0 {
-        let h = match out.pile.h {
-            h if h >= 76.0 && out.pile.w < 200.0 => 28.0,
-            h if h >= 72.0 => 24.0,
-            _ => 16.0,
-        };
-        out.stake = Rect::new(out.pile.x, out.pile.y, out.pile.w, h);
-        out.pile = Rect::new(out.pile.x, out.pile.y + h + 4.0, out.pile.w, out.pile.h - h - 4.0);
+    let line = if out.pile.w < 200.0 { 26.0 } else { 22.0 };
+    let keeps = out.pile.h - line - 2.0 >= 44.0 * CARD_RATIO;
+    let line = if keeps || mode == Mode::Phone && out.prompt.h >= 68.0 { line } else { 16.0 };
+    if online && (keeps || line == 16.0) {
+        out.stake = Rect::new(out.pile.x, out.pile.y, out.pile.w, line);
+        out.pile = Rect::new(out.pile.x, out.pile.y + line + 2.0, out.pile.w, out.pile.h - line - 2.0);
     } else if online {
         let p = out.prompt;
-        out.stake = Rect::new(p.x, p.bottom() - 16.0, p.w, 16.0);
-        out.prompt.h -= 20.0;
-        if out.combo == p {
-            out.combo = out.prompt;
-        }
+        out.stake = Rect::new(p.x, p.bottom() - 30.0, p.w, 30.0);
+        out.prompt.h -= 34.0;
+        out.combo = out.prompt;
     }
     out.tag_beside = out.pile.h - TAG < 44.0 * CARD_RATIO;
     let (room, aside) = if out.tag_beside { (out.pile.h, SIDE_TAG / 2.0) } else { (out.pile.h - TAG, 0.0) };
@@ -582,6 +578,7 @@ pub(crate) mod tests {
         let zones = l.zones();
         assert!(zones.iter().all(|z| z.0 != "tools") || (l.tools.w - 8.0) / 2.0 >= 44.0 && l.tools.h >= 44.0, "{at}: the chat and sticker buttons under 44: {:?}", l.tools);
         assert!(l.tools.w == 0.0 || l.stake.h >= 16.0, "{at}: online, the stake line has its zone: {:?}", l.stake);
+        assert!(l.tools.w == 0.0 || l.stake.x != l.pile.x || l.stake.h < 20.0 || l.pile_cw >= 44.0, "{at}: the stake line over the pile leaves its card {} wide", l.pile_cw);
         assert!(l.tools.w == 0.0 || l.mode != Mode::Phone || l.prompt.h >= 34.0, "{at}: a phone on its side keeps 34 of prompt: {:?}", l.prompt);
         for (i, &(a, ra)) in zones.iter().enumerate() {
             assert!(inside(ra, l.field()), "{at}: {a} {ra:?} leaves the window under the bar");

@@ -1445,7 +1445,7 @@ impl TienLen {
             tr(S::TlNoStake).to_string()
         };
         let (st, dim, size) = (l.stake, alpha(pal::DIM, 0.85), crate::ui::size::LABEL);
-        match halves(&s).filter(|_| st.h >= 28.0 && crate::common::text_width(&s, size) > st.w) {
+        match halves(&s).filter(|_| st.h >= 26.0 && crate::common::text_width(&s, size) > st.w) {
             Some((a, b)) => {
                 text_center(a, st.center().x, st.center().y - 2.5, size, dim);
                 text_center(b, st.center().x, st.center().y + 11.5, size, dim);
@@ -2056,6 +2056,28 @@ mod tests {
             assert_eq!(conn.borrow().sent.contains(&ClientMsg::Pass { ply: 5 }.to_json()), sent, "{mine}");
             assert!(g.note.is_none() && g.wobble == 0.0, "{mine}");
         }
+    }
+
+    #[test]
+    fn a_long_name_beside_the_pile_stays_off_its_cards() {
+        let notch = crate::ui::Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
+        let more = [(vec2(740.0, 300.0), Default::default()), (vec2(812.0, 330.0), notch), (vec2(568.0, 320.0), Default::default()), (vec2(667.0, 375.0), Default::default())];
+        let mut beside = 0;
+        for (size, inset) in crate::table::tests::windows().into_iter().chain(more) {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 1, set("4h 5d 6c"), Some((set("3s"), 2)))), "seats.2.name=Silver Panda 94xy\n"));
+            frames(&mut g, 1);
+            assert!(g.layout_fluid(size, inset));
+            frames(&mut g, 12);
+            let (at, name, w) = g.pile_tag(2, crate::common::tests::font_width);
+            let tag = Rect::new(at.x - w / 2.0, at.y - 11.0, w, 22.0);
+            beside += g.lay.tag_beside as usize;
+            let n = g.pile.last().map_or(0, |p| p.cards.len());
+            for c in g.pile_slots(n) {
+                assert!(!card_rect(c, g.geo().pile_w).overlaps(&tag), "{size} {inset:?}: {name:?} at {tag:?} is under the card at {c}");
+            }
+        }
+        assert!(beside > 0, "some windows put the tag beside the pile");
     }
 
     #[test]

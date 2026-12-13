@@ -130,7 +130,7 @@
   "TlHostTag": "Host",
   "TlReadyTag": "Ready",
   "TlGuest": "Guest",
-  "TlNextSeat": "You sit down when this hand ends",
+  "TlNextSeat": "You sit down when this hand ends\nYou play next hand",
   "TlYouWon": "You won!",
   "TlHandOver": "Hand over",
   "TlAborted": "Hand cancelled: stakes returned",
@@ -244,11 +244,11 @@
   "TlClub": "{} of clubs",
   "TlDiamond": "{} of diamonds",
   "TlHeart": "{} of hearts",
-  "TlTurnMust": "Your turn · include the {}",
+  "TlTurnMust": "Your turn · include the {}\nInclude the {}",
   "TlTurnBeat": "Your turn · beat {}",
   "TlTurnPassed": "You passed · wait for a new round",
-  "TlTurnOut": "You came {} · wait for the hand to end",
+  "TlTurnOut": "You came {} · wait for the hand to end\nYou came {}",
   "TlMustBeat": "{} · must beat {}\nThat doesn't beat the table",
-  "TlCantBeat": "Can't beat",
+  "TlCantBeat": "Can't beat\nPlay",
   "TlPlayCombo": "Play {}\nPlay"
 }

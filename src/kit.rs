@@ -203,28 +203,31 @@ pub fn field_k() -> f32 {
 pub fn label(s: &str, x: f32, y: f32, size: f32, room: f32, floor: f32, c: Color, align: f32) -> f32 {
     let s = pick(s, room, floor, width);
     let size = table_ui::fit(s, size, room).max(floor);
-    let cut;
-    let text = if width(s, size) <= room + 0.5 {
-        s
-    } else {
-        let mut t = String::new();
-        for ch in s.chars() {
-            t.push(ch);
-            t.push('…');
-            let over = width(&t, size) > room;
-            t.pop();
-            if over {
-                t.pop();
-                break;
-            }
-        }
-        t.push('…');
-        cut = t;
-        cut.as_str()
-    };
-    let w = width(text, size);
-    table_ui::put(text, x + (0.5 - align) * w, y, size, c);
+    let text = cut(s, size, room, width);
+    let w = width(&text, size);
+    table_ui::put(&text, x + (0.5 - align) * w, y, size, c);
     w
+}
+
+/// `s` as it fits `room` at `size` (`measure` gives widths): whole, or cut
+/// with an ellipsis.
+pub fn cut(s: &str, size: f32, room: f32, measure: impl Fn(&str, f32) -> f32) -> std::borrow::Cow<'_, str> {
+    if measure(s, size) <= room + 0.5 {
+        return s.into();
+    }
+    let mut t = String::new();
+    for ch in s.chars() {
+        t.push(ch);
+        t.push('…');
+        let over = measure(&t, size) > room;
+        t.pop();
+        if over {
+            t.pop();
+            break;
+        }
+    }
+    t.push('…');
+    t.into()
 }
 
 /// The first form of `s` (forms after a `\n`) that fits `room` at `floor`
