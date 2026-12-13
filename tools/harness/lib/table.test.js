@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { ownPlay, pointsTold, handsHeld, otherHand } = require("./table");
+const { ownPlay, pointsTold, handsHeld, otherHand, retap } = require("./table");
 
 const state = (o) => JSON.stringify({ t: "state", you: 1, ...o });
 const playing = (last) => state({ phase: "playing", hand: { n: 1 }, last });
@@ -43,4 +43,13 @@ test("another player's hand is a hand of the other page at the same table and in
   assert.strictEqual(otherHand(dealt("r-A", 2, 1125899906842624), theirs), false, "a single card both held, in different hands");
   assert.strictEqual(otherHand(dealt("r-B", 1, 1125899906842624), theirs), false, "the same hand number at another table");
   assert.strictEqual(otherHand(dealt("r-A", 1, 0), theirs), false, "no cards");
+});
+
+test("a tap is tried again only when the table moved its target under it", () => {
+  const up = (x) => x.fun && x.fun.sheet;
+  const after = (at, sheet) => ({ fun_open: at, fun: { sheet } });
+  assert.strictEqual(retap([0.76, 0.7], after([0.76, 0.7], true), "fun_open", up), false, "it took");
+  assert.strictEqual(retap([0.8, 0.62], after([0.76, 0.7], false), "fun_open", up), true, "the next hand moved the star between the probe and the press");
+  assert.strictEqual(retap([0.76, 0.7], after([0.76, 0.7], false), "fun_open", up), false, "the star stayed and did nothing: the step fails");
+  assert.strictEqual(retap([0.76, 0.7], null, "fun_open", up), true, "no probe: tried again, and the tap says what is missing");
 });

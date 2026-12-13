@@ -93,4 +93,15 @@ function otherHand(msg, theirs) {
   return !!(msg.hand && msg.hand.mine) && theirs.has(`${msg.table}:${msg.hand.n}:${msg.hand.mine}`);
 }
 
-module.exports = { probeOf, tableMove, nameFirst, ownPlay, pointsTold, handsHeld, otherHand };
+/**
+ * Whether a tap on the probe's target `name`, pressed at `at`, is tried
+ * again, from the probe `pr` some frames later: only when it did not do what
+ * `done` asks and the table has since moved the target (a hand dealt or
+ * ended between the probe the tap read and the press). A target that stayed
+ * where it was pressed and did nothing is a failure, not a retry.
+ */
+function retap(at, pr, name, done) {
+  return !(pr && done(pr)) && String(pr && pr[name]) !== String(at);
+}
+
+module.exports = { probeOf, tableMove, nameFirst, ownPlay, pointsTold, handsHeld, otherHand, retap };

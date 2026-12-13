@@ -29,7 +29,7 @@ const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const wire = require("./lib/wire");
-const { ownPlay, pointsTold, handsHeld, otherHand } = require("./lib/table");
+const { ownPlay, pointsTold, handsHeld, otherHand, retap } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -618,7 +618,16 @@ async function chatStep(a, b, { check, shot, until, rec }) {
     if (!pr || !pr[name]) throw new Error(`no ${name} on ${p.viewport.name} (${JSON.stringify(pr && { screen: pr.screen, hand: pr.hand, you: pr.you, chat: pr.chat })})`);
     await p.d.point(pr[name][0], pr[name][1], 1);
     await p.d.frames(2);
+    return pr[name];
   };
+  const tapUntil = async (p, name, done) => {
+    for (let i = 0; i < 3; i++) {
+      const at = await tap(p, name);
+      if (!retap(at, await until(p, done, 30), name, done)) return;
+    }
+  };
+  const sheetUp = (x) => x.fun && x.fun.sheet;
+  const sheetDown = (x) => x.fun && !x.fun.sheet;
   const gap = async () => {
     const end = Date.now() + 3200;
     const frame = () => a.page.evaluate(() => window.arcade.frame);
@@ -721,15 +730,15 @@ async function chatStep(a, b, { check, shot, until, rec }) {
     check("the egg's splat still shows when it is shot", await showsThrow(b));
     await shot(b, "throw-hit", "an egg's splat on a phone turned sideways, over the face and clear of the name plate", "phone-landscape");
   });
-  await tap(a, "fun_open");
+  await tapUntil(a, "fun_open", sheetUp);
   await a.d.frames(3);
   check("the host's sticker sheet is open when it is shot", probeOf(await a.d.state()).fun.sheet);
   await shot(a, "sticker-sheet", "the host's sticker sheet: a bottom sheet with reactions, ten drawn faces and four phrases on quiet tiles, the toggle and close as card-room buttons; clear of the star and chat buttons in the waiting room, over them on a table where it cannot fit above them");
-  await tap(a, "fun_close");
-  await tap(b, "fun_open");
+  await tapUntil(a, "fun_close", sheetDown);
+  await tapUntil(b, "fun_open", sheetUp);
   await b.d.frames(3);
   await shot(b, "sticker-sheet", "the sticker sheet: ten drawn faces and four teasing phrases (phone)");
-  await tap(b, "sticker_2");
+  await tapUntil(b, "sticker_2", sheetDown);
   pa = await until(a, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 2), 300);
   check("a sticker from one page plays at the sender's seat on the other", pa.fun.stickers.some((st) => st[0] === seatB), JSON.stringify(pa.fun));
   await a.d.frames(12);
@@ -740,11 +749,11 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await shot(b, "sticker", "the crying sticker at this player's own seat (phone)");
   await gap();
   await turned(b, async () => {
-    await tap(b, "fun_open");
+    await tapUntil(b, "fun_open", sheetUp);
     await b.d.frames(3);
     check("the sticker sheet is open on the phone turned sideways when it is shot", probeOf(await b.d.state()).fun.sheet);
     await shot(b, "sticker-sheet", "the sticker sheet on a phone turned sideways: tiles at least 44 dp, under the app bar", "phone-landscape");
-    await tap(b, "sticker_4");
+    await tapUntil(b, "sticker_4", sheetDown);
     await until(b, (x) => x.fun && x.fun.stickers.some((st) => st[0] === seatB && st[1] === 4), 300);
     await b.d.frames(10);
     check("a sticker sent from the phone turned sideways shows at its own seat when it is shot", await showsSticker(b, seatB, 4));
