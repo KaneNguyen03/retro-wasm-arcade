@@ -213,16 +213,19 @@ Past these numbers, or with real money involved, the Workers Paid plan
 ## API
 
 Base URL: the Worker's `workers.dev` address (see provisioning). JSON in and
-out. Authenticated calls carry the device key in one of two forms. The
-page's form is a simple request: a POST whose JSON body goes as `text/plain`
-with the key as `"key"` and no custom header, so the browser sends no CORS
-preflight. The older form, `Authorization: Bearer <device key>`, stays for
-pages loaded before the page switched (until plan 0.9b removes it). A
-well-formed `Authorization` key is used first, else the body's; a key in the
-query string is never read. Errors
+out. The API accepts the device key in either of two forms:
+`Authorization: Bearer <device key>`, or a simple request, a POST whose JSON
+body goes as `text/plain` with the key as `"key"` and no custom header, for
+which a browser sends no CORS preflight. The page sends the header form until
+plan 0.9a's PR B switches it to the body form; plan 0.9b then removes the
+header form. A well-formed `Authorization` key is used first, else the
+body's; a key in the query string is never read. `GET /v1/coins` has no POST
+form, so it takes the header only. Errors
 are `{"error": "<code>", "message": "<text>"}` with the status below. A
 missing or malformed key gets `401 unauthorized`; a well-formed key the
-server does not know (revoked, signed out) gets `401 key_revoked`. CORS
+server does not know (revoked, signed out) gets `401 key_revoked`. The body
+is read first on every call: over 2,048 bytes is 413, anything but a JSON
+object is 400 `bad_json`, before the key is looked at. CORS
 allows `https://arcade.tropicalphim.com`, `https://neon-arcade-f2w.pages.dev`
 (`ALLOWED_ORIGINS` in `wrangler.toml`); a request from any other origin gets
 403. `http://localhost:<port>` and `http://127.0.0.1:<port>` are allowed only
@@ -233,14 +236,15 @@ Why the key may travel in the body of a simple request: no cross-site
 request can carry it. The API has no credential the browser adds by itself.
 It sets no cookie and reads none, uses no HTTP authentication, and reads the
 address only to count limits. The key lives in the arcade origin's
-localStorage, which only that origin's scripts can read. A form or a fetch
-from another site can reach the API, but without the key it is 401. A
-cross-origin POST always carries `Origin` (that site's, or `null`), and
-`handle()` answers 403 to it before routing, reading the body or touching D1
-(`server/test/simple-requests.test.ts`). A cookie on the API would break
-this, making every simple request forgeable (`docs/security.md`). The page
-and the API are cross-site anyway, `workers.dev` being on the Public Suffix
-List, so a cookie would also be third-party there. Bodies are never logged.
+localStorage, which only that origin's scripts can read. A cross-origin POST
+from a browser, a form's or a fetch's, always carries `Origin` (that site's,
+or `null`), and `handle()` answers 403 to it before routing, reading the body
+or touching D1 (`server/test/simple-requests.test.ts`). A request with no
+`Origin` does not come from another site's page, and without the key it is
+401. A cookie on the API would leave that Origin check as the only defence
+(`docs/security.md`). The arcade's pages and the API are cross-site anyway,
+their registrable domains being different, so a cookie would also be
+third-party there. Bodies are never logged.
 
 | Method and path | Auth | What |
 | --- | --- | --- |

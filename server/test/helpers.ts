@@ -45,7 +45,7 @@ export async function call(method: string, path: string, opts: CallOptions = {})
   const req = new Request(`http://api.test${path}`, { method, headers, body });
   const res = await handle(req, { ...env, ...opts.env }, opts.now ?? NOW, opts.deps);
   const text = await res.text();
-  wireHttp(`${method} ${path}`, { at: (opts.now ?? NOW) - NOW, ip: headers["cf-connecting-ip"], key: opts.key, origin: opts.origin, body: inBody ? body : opts.body }, { status: res.status, text });
+  wireHttp(`${method} ${path}`, { at: (opts.now ?? NOW) - NOW, ip: headers["cf-connecting-ip"], key: inBody ? undefined : opts.key, origin: opts.origin, body: inBody ? body : opts.body }, { status: res.status, text });
   return { status: res.status, headers: res.headers, data: text ? JSON.parse(text) : null };
 }
 

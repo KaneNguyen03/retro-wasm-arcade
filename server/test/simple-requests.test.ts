@@ -136,15 +136,26 @@ describe("the key in the body", () => {
     const ticket = (await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } })).data.ticket;
     const db = spy();
     const origins = ["null", "https://tropicalphim.com", "https://arcade.tropicalphim.com.evil.example", "https://abc123.neon-arcade-f2w.pages.dev"];
-    const types = ["text/plain;charset=UTF-8", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"];
+    const forms = (fields: Record<string, string | number>): [string, string][] => {
+      const all = { key: a.key, ...fields };
+      const json = JSON.stringify({ ...all, x: "" });
+      const parts = Object.entries(all).map(([k, v]) => `--x\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`);
+      return [
+        ["text/plain;charset=UTF-8", JSON.stringify(all)],
+        ["text/plain", `${json.slice(0, -2)}="}\r\n`],
+        ["application/x-www-form-urlencoded", new URLSearchParams(Object.entries(all).map(([k, v]) => [k, String(v)])).toString()],
+        ["multipart/form-data; boundary=x", `${parts.join("")}--x--\r\n`],
+      ];
+    };
     for (const origin of origins) {
-      for (const type of types) {
-        for (const [path, extra] of [["/v1/me/nickname", { nickname: "Evil" }], [`/v1/runs/${ticket}/finish`, { score: 400, seconds: 60 }]] as const) {
-          const res = await body("POST", path, { key: a.key, body: extra, origin, type, env: db.env, now: NOW + MINUTE });
+      for (const [path, fields] of [["/v1/me/nickname", { nickname: "Evil" }], [`/v1/runs/${ticket}/finish`, { score: 400, seconds: 60 }]] as const) {
+        for (const [type, sent] of forms(fields)) {
+          const res = await body("POST", path, { body: sent, origin, type, env: db.env, now: NOW + MINUTE });
           expect([res.status, res.data.error, res.headers.get("access-control-allow-origin")], `${origin} ${type} ${path}`).toEqual([403, "origin_not_allowed", null]);
         }
       }
     }
+    expect(JSON.parse(forms({ nickname: "Evil" })[1][1])).toMatchObject({ key: a.key, nickname: "Evil" });
     expect(db.sql).toEqual([]);
     expect((await body("POST", "/v1/me", { key: a.key })).data.nickname).toBe("");
     expect((await body("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
@@ -211,7 +222,7 @@ describe("what the key does, in the body form", () => {
     expect([linked.status, linked.data.status]).toEqual([200, "linked"]);
   });
 
-  it("a table seats a body-form join under its own key: kept at the deal, closed with 4003 once that key is revoked", async () => {
+  it("a table seats a body-form join under its own key: kept at the deal, closed with 4003 once that key signs out in the body form", async () => {
     const [host, kept, gone] = [await Player.make(), await Player.make(), await Player.make()];
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
@@ -221,7 +232,8 @@ describe("what the key does, in the body form", () => {
       p.table = res.data.table;
       await p.connect(res.data.ticket);
     }
-    await env.DB.prepare("DELETE FROM device_keys WHERE account_id = ?").bind(gone.id).run();
+    await env.DB.prepare("UPDATE accounts SET google_sub = 'sub-body-table' WHERE id = ?").bind(gone.id).run();
+    expect((await body("POST", "/v1/signout", { key: gone.key })).status).toBe(200);
     host.send({ t: "start" });
     await settle(60);
     expect([kept.closedWith, gone.closedWith]).toEqual([null, 4003]);
@@ -250,10 +262,13 @@ describe("reads in the body form", () => {
     expect(await writeRows()).toBe(before);
   });
 
-  it("POST /v1/me and POST /v1/leaderboard count on the per-minute read limit, as their GET forms do", async () => {
+  it("POST /v1/me and a top-50 viewer's POST /v1/leaderboard count on the per-minute read limit, as their GET forms do", async () => {
     const a = await newAccount();
+    const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } });
+    expect((await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
     const ip = freshIp();
     const now = NOW + 30 * MINUTE;
+    expect((await body("POST", "/v1/leaderboard", { key: a.key, now })).data.top.some((r: { me: boolean }) => r.me)).toBe(true);
     for (let i = 0; i < LIMITS.readsPerIpMinute / 2; i++) {
       expect((await body("POST", "/v1/me", { key: a.key, ip, now })).status).toBe(200);
       expect((await body("POST", "/v1/leaderboard", { key: a.key, ip, now })).status).toBe(200);
@@ -265,7 +280,12 @@ describe("reads in the body form", () => {
 
 describe("the body itself", () => {
   it("over the limit is 413 before the key is looked at, with or without a declared length", async () => {
-    expect((await call("POST", "/v1/me", { body: "x".repeat(LIMITS.maxBody + 1024) })).status).toBe(413);
+    const declared = new Request("http://api.test/v1/me", {
+      method: "POST",
+      headers: { "cf-connecting-ip": freshIp(), "content-length": String(LIMITS.maxBody + 1024) },
+      body: "x".repeat(LIMITS.maxBody + 1024),
+    });
+    expect((await handle(declared, env, NOW)).status).toBe(413);
     const req = new Request("http://api.test/v1/me", {
       method: "POST",
       headers: { "cf-connecting-ip": freshIp() },

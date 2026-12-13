@@ -340,12 +340,16 @@ interface Account {
   coin_day_play: number;
 }
 
+const DEVICE_KEY = /^nak_[A-Za-z0-9_-]{43}$/;
+
 function keyOf(req: Request, input: Record<string, unknown>): string {
-  const bearer = /^Bearer (nak_[A-Za-z0-9_-]{43})$/.exec(req.headers.get("authorization") || "");
-  if (bearer) {
-    return bearer[1];
+  const auth = req.headers.get("authorization") || "";
+  for (const key of [auth.startsWith("Bearer ") ? auth.slice(7) : "", input.key]) {
+    if (typeof key === "string" && DEVICE_KEY.test(key)) {
+      return key;
+    }
   }
-  return typeof input.key === "string" && /^nak_[A-Za-z0-9_-]{43}$/.test(input.key) ? input.key : "";
+  return "";
 }
 
 async function authed(env: Env, key: string): Promise<Account | null> {
@@ -859,14 +863,14 @@ async function leaderboard(env: Env, req: Request, key: string, now: number, dep
     } else if (row && cut && ahead(cut, row)) {
       mine = { rank: BOARD_RANK_CAP + 1, points: row.points };
     } else if (row) {
-      const key = `${row.points}:${row.reached_at}`;
+      const slot = `${row.points}:${row.reached_at}`;
       let positions = rankCounts;
       if (!positions || positions.week !== week || now - positions.at >= LIMITS.rankCountMs) {
         positions = { week, at: now, counts: new Map() };
         rankCounts = positions;
       }
       const counts = positions.counts;
-      let counting = counts.get(key);
+      let counting = counts.get(slot);
       if (!counting || (!counting.done && now - counting.at >= LIMITS.boardWaitMs)) {
         counting = undefined;
         const used = row.fresh_hour >= Math.floor(now / HOUR_MS) ? row.fresh_count : 0;
@@ -912,16 +916,16 @@ async function leaderboard(env: Env, req: Request, key: string, now: number, dep
               (c) => {
                 kept.done = true;
                 if (c) return settleRankCount(env, c.admission, c.read, c.n + 1, now);
-                if (counts.get(key) === kept) counts.delete(key);
+                if (counts.get(slot) === kept) counts.delete(slot);
               },
               () => {
                 kept.done = true;
-                if (counts.get(key) === kept) counts.delete(key);
+                if (counts.get(slot) === kept) counts.delete(slot);
               },
             )
             .catch((s: unknown) => console.error("rank budget settlement failed", s instanceof Error ? s.message : String(s)));
           deps.waitUntil?.(finished);
-          if (counts.size < LIMITS.rankCountsKept || counts.has(key)) counts.set(key, kept);
+          if (counts.size < LIMITS.rankCountsKept || counts.has(slot)) counts.set(slot, kept);
         }
       }
       const n = counting ? await counting.count : null;
