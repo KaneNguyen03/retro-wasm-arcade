@@ -220,7 +220,8 @@ which a browser sends no CORS preflight. The page sends the header form until
 plan 0.9a's PR B switches it to the body form; plan 0.9b then removes the
 header form. A well-formed `Authorization` key is used first, else the
 body's; a key in the query string is never read. `GET /v1/coins` has no POST
-form, so it takes the header only. Errors
+form, and a browser sends no body with a GET, so a page reaches it with the
+header only. Errors
 are `{"error": "<code>", "message": "<text>"}` with the status below. A
 missing or malformed key gets `401 unauthorized`; a well-formed key the
 server does not know (revoked, signed out) gets `401 key_revoked`. The body
