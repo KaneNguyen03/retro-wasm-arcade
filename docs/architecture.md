@@ -73,6 +73,71 @@ Every group may use `proto`.
 | `tables/config.ts` | Rooms, seats, clocks, socket and table limits, write budgets. Constants only. |
 | `tables/deadline.ts` | `within` (an awaited call, or `TimedOut` after a time) and `timedDb` (a D1 handle whose every statement gives up in time): the table's I/O limit. |
 
+### Server domains (`server/src`)
+
+One Worker and one D1 database, split into domain folders
+([ADR 0010](adr/0010-modular-monolith-not-microservices.md)). The code is
+moving into them one pull request at a time (M2 `coins/`, M3 `auth/`, M4
+`limits/`, M5 `board/`, M6 `runs/`, M7 the thin router and `shared/`, M8
+nothing left owed); until then `DEBT` and `LOOSE` in
+`tools/architecture/check.js` list what is not there yet.
+
+| Domain | Folder | Holds | Writes (D1) |
+| --- | --- | --- | --- |
+| shared | `shared/` | HTTP helpers, `Env`, Vietnam days and weeks (`time.ts`), ids and hashes (`crypto.ts`) | nothing |
+| limits | `limits/` | Quota errors (`quota.ts`), address and account rate limits, the tables' daily budgets and billing: the one counter per UTC day | `table_writes`, `table_holds`, `table_hands`, `rate_limits`, `meta` |
+| auth | `auth/` | Device keys, recovery, nickname, Google link, sign-out, revocation (`names.ts`, `google.ts`) | `device_keys`; `accounts` (identity: `nickname`, `recovery_hash`, `google_sub`, `nick_day`, `nick_changes`, `created_at`) |
+| board | `board/` | The weekly board, its caches and the rank-view budget | `weekly` |
+| coins | `coins/` | Daily bonus, play coins' ledger row, holds, escrow, settlement, refunds (`coins.ts`, `tables/escrow.ts`, `tables/settle.ts`) | the nine `coin_*` tables; `accounts` (`coins`, `coin_day`, `coin_day_loss`, `coin_day_play`) |
+| runs | `runs/` | Tickets, judging a run, points and the daily cap, online hands' points (`games.ts`, `tables/points.ts`) | `tickets`, `bests`, `hand_points`; `accounts` (`total`, `runs`, `day`, `day_points`) |
+| tables | `tables/` | The `CardTable` and `TableLobby` Durable Objects | nothing in D1 (Durable Object storage only) |
+| router | `index.ts` | Routes and the daily clean-up | nothing |
+
+`core.ts`, `gen/proto.ts` and `wasm.d.ts` belong to no domain; any module
+may import them.
+
+```mermaid
+flowchart LR
+  router["index.ts (router)"] --> tables & runs & board & coins & auth & limits
+  tables --> runs & coins & auth & limits
+  runs --> board & coins & auth & limits
+  board --> auth & limits
+  coins --> auth & limits
+  auth --> limits
+```
+
+Every domain may also use `shared`, which uses none. The rules **(checked)**:
+
+- A file in a domain reaches another domain only through that domain's
+  `api.ts`, and only along the arrows above (the router may use every
+  domain). This counts `import type` too, and covers a folder's `index.ts`.
+  `shared` is used directly. Files outside every domain folder may use no
+  domain.
+- A top-level file not yet moved counts as part of the domain `LOOSE` gives
+  it (`coins.ts` is coins, `time.ts` shared, …) and as that domain's public
+  file; once it moves, its `LOOSE` entry must go.
+- Each D1 table has the domains that may write it (the last column above;
+  `WRITERS` in the check). The check reads every string in `server/src`,
+  template literals by their fixed text, for `INSERT`, `REPLACE`, `UPDATE`
+  and `DELETE` in any case; a write whose table it cannot read (made at run
+  time, quoted, schema-qualified, or in another string) fails, and so does a
+  table no domain owns. Reads are free.
+- A domain that owns a table builds its statements and returns them; the
+  caller commits them in its own batch, so a credit is never split across
+  batches (ADR 0010; `server/test/credit-batches.test.ts` pins the SQL and
+  order of a run's result and of a table's `bank()`).
+- `DEBT` lists each breach on `main` today, as a file and the table it
+  writes or the file it imports; an entry that no longer happens fails the
+  check, so the list only shrinks. A pull request adds to it only with a
+  reason in its description.
+- `EXCEPTIONS` names breaches kept for good. One: `finishRun`'s
+  `UPDATE accounts SET`, owned by `runs`, writes the points and the play
+  coins in one statement; the check fails unless it is found whole, once, in
+  its file.
+
+Not checked: which columns of `accounts` a domain writes (review), triggers
+in `server/migrations`, and reads of another domain's tables.
+
 ## Dependency diagram
 
 Solid arrows point from the importer to what it imports. Dashed arrows are
@@ -213,8 +278,11 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
 - Non-relative imports: only `cloudflare:*` modules and packages in
   `server/package.json` `dependencies` (there are none today); a dependency
   that points at local code (`file:`, `link:`, a path) fails. **(checked)**
-- Only `index.ts` reaches into `tables/`; no other module outside `tables/`
-  imports anything under it. **(checked)**
+- The domain rules under "Server domains" above: imports between domains
+  through `api.ts` along the graph (so no module outside `tables/` but the
+  router reaches into it, and the router only through `tables/api.ts` once
+  `DEBT` is paid), and each D1 table written only by its domains.
+  **(checked)**
 - Only types are imported from `index.ts` (`import type { Env }`), so the
   router and the Durable Objects have no runtime cycle. **(checked)**
 - Only `core.ts` loads a `.wasm` module (with or without a query such as
@@ -332,6 +400,10 @@ debt.
 
 Structure:
 
+- **Server code outside its domain.** `DEBT` and `LOOSE` in
+  `tools/architecture/check.js`: the router's own SQL (auth, runs, board,
+  limits and the clean-up), the tables' billing and points SQL, escrow's coin
+  tables, and seven top-level files. Each entry says the step that removes it.
 - **One Durable Object for two games.** `server/src/tables/table.ts` holds
   the table framework and both games, branching on `GameId`;
   `server/src/tables/rules.ts` wraps both games' wasm exports (loaded by

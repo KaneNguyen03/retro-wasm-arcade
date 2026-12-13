@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import config from "../wrangler.toml?raw";
+import { tableBudgets } from "../src/tables/config";
+
+const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY"];
+
+function sections(toml: string): Map<string, Record<string, string>[]> {
+  const out = new Map<string, Record<string, string>[]>();
+  let current: Record<string, string> = {};
+  out.set("", [current]);
+  for (const line of toml.split("\n").map((l) => l.trim())) {
+    const head = /^\[\[?([\w.]+)\]\]?$/.exec(line);
+    if (head) {
+      current = {};
+      out.set(head[1], [...(out.get(head[1]) ?? []), current]);
+      continue;
+    }
+    const pair = /^(\w+)\s*=\s*"([^"]*)"/.exec(line);
+    if (pair) current[pair[1]] = pair[2];
+  }
+  return out;
+}
+
+const toml = sections(config);
+const one = (name: string) => toml.get(name)?.[0] ?? {};
+const bindings = (env: string) => ({
+  d1: (toml.get(`${env}d1_databases`) ?? []).map((d) => d.binding),
+  objects: (toml.get(`${env}durable_objects.bindings`) ?? []).map((b) => `${b.name}=${b.class_name}`),
+});
+
+describe("server/wrangler.toml: production and the PoC share one account's daily quota", () => {
+  it("production sets no table budget, so it runs on TABLE_LIMITS", () => {
+    expect(BUDGETS.filter((k) => k in one("vars"))).toEqual([]);
+    expect(tableBudgets(one("vars"))).toEqual(tableBudgets({}));
+  });
+
+  it("the PoC keeps its small budgets", () => {
+    const poc = one("env.poc.vars");
+    expect(Object.fromEntries(BUDGETS.map((k) => [k, poc[k]]))).toEqual({
+      TABLE_D1_ROWS_DAY: "1500",
+      TABLE_WRITES_DAY: "2500",
+      TABLE_WRITES_STOP_DAY: "3000",
+      TABLE_REQUESTS_DAY: "2500",
+      TABLE_REQUESTS_STOP_DAY: "3000",
+    });
+    expect(tableBudgets(poc)).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_500, requestsStop: 3_000 });
+  });
+
+  it("both bind the same names, the PoC to its own database", () => {
+    expect(bindings("")).toEqual({ d1: ["DB"], objects: ["TABLES=CardTable", "LOBBY=TableLobby"] });
+    expect(bindings("env.poc.")).toEqual(bindings(""));
+    expect(one("env.poc.d1_databases").database_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(one("env.poc.d1_databases").database_id).not.toBe(one("d1_databases").database_id);
+  });
+});
