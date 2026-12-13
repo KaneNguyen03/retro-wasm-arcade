@@ -263,7 +263,7 @@ third-party there. Bodies are never logged.
 | `POST /v1/google/link` | yes | `{"idToken", "switch"?}`: see [Google sign-in](#google-sign-in). 404 while Google sign-in is off |
 | `POST /v1/signout` | yes | Ends this device's key. Only for a Google-linked account (409 for a guest account, which would otherwise be lost) |
 | `POST /v1/runs` | yes | `{"game": "<id>"}` → `201 {"ticket", "game", "expiresAt"}` when a run begins |
-| `POST /v1/runs/<ticket>/finish` | yes | `{"score", "won", "seconds"}` when it ends → `{"points", "earned", "capped", "newBest", ...the /v1/me fields}`; 422 `{"error": "<reason>"}` refused (below), 409 `ticket_used` / `ticket_expired`, 404 `unknown_ticket` |
+| `POST /v1/runs/<ticket>/finish` or `POST /v1/runs/finish` | yes | `{"score", "won", "seconds"}` when it ends, with `"ticket"` added in the second form → `{"points", "earned", "capped", "newBest", ...the /v1/me fields}`; 400 `bad_ticket` when the body's ticket is missing or malformed (checked after the key), 422 `{"error": "<reason>"}` refused (below), 409 `ticket_used` / `ticket_expired` (a ticket is spent once, whichever form spends it), 404 `unknown_ticket` |
 | `GET /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
 | `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
 | `GET` or `POST /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
@@ -723,6 +723,15 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   call, no cookie, sign-out, a new recovery code, Google's nonce and a table
   seat under the body's key, reads as POST on the read limiter, the body's
   size and bad JSON. The rest of the suite sends the header form.
+- `server/test/body-routes.test.ts`: the run ticket, the room code and the
+  table id in the body (`proto::RUN_FINISH_PATH`, `TABLE_JOIN_PATH`,
+  `TABLE_RESUME_PATH`) answering as their path forms do: a finish in either
+  key form and spent once across both forms, the key asked before the ticket,
+  bad tickets, `daily_limit`; a join by code (a seat, unknown and malformed
+  codes, removed, full, the wrong game) and one wrong-code count per address
+  for both forms; a resume, `not_seated` and bad table ids refused before any
+  limit. `reconnect-cases.test.ts` runs its cap and join-limit cases (SV-C-03,
+  B-SV-6, SV-T-M2) in both forms.
 - `server/test/runs.test.ts`: tickets (once only, expiry, ownership), every
   refusal, the server's clock, the points rule, new best, per-account and
   per-address limits, the daily cap across midnight in Vietnam.
