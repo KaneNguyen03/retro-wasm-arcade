@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { handle, LIMITS } from "../src/index";
 import { googleNonce, GoogleJwk, KeySource } from "../src/google";
+import { RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { call, CallOptions, freshIp, MINUTE, newAccount, NOW } from "./helpers";
 import { plainDeals, Player, settle } from "./tables-helpers";
 
@@ -99,6 +100,9 @@ describe("the key in the body", () => {
       ["/v1/tables/rooms", { room: "beginner" }],
       ["/v1/tables/rooms/ABCDEFGH", {}],
       ["/v1/tables/p-beginner-AAAAAAAAAAAAAAAA/resume", {}],
+      [RUN_FINISH_PATH, { ticket: "A".repeat(22), score: 1 }],
+      [TABLE_JOIN_PATH, { code: "ABCDEFGH" }],
+      [TABLE_RESUME_PATH, { table: "p-beginner-AAAAAAAAAAAAAAAA" }],
     ];
     const gone = await revoked();
     const cases: [string, unknown, string][] = [
@@ -148,7 +152,7 @@ describe("the key in the body", () => {
       ];
     };
     for (const origin of origins) {
-      for (const [path, fields] of [["/v1/me/nickname", { nickname: "Evil" }], [`/v1/runs/${ticket}/finish`, { score: 400, seconds: 60 }]] as const) {
+      for (const [path, fields] of [["/v1/me/nickname", { nickname: "Evil" }], [`/v1/runs/${ticket}/finish`, { score: 400, seconds: 60 }], [RUN_FINISH_PATH, { ticket, score: 400, seconds: 60 }]] as const) {
         for (const [type, sent] of forms(fields)) {
           const res = await body("POST", path, { body: sent, origin, type, env: db.env, now: NOW + MINUTE });
           expect([res.status, res.data.error, res.headers.get("access-control-allow-origin")], `${origin} ${type} ${path}`).toEqual([403, "origin_not_allowed", null]);
