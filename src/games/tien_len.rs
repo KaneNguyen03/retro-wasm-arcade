@@ -3453,8 +3453,7 @@ mod tests {
             let lines = [tr(S::TlPracticeTable).to_string(), tr(S::TlNoStake).to_string(), format!("{}: {n} {coins}\n{n} {coins}", tr(S::TlStakeThisHand))];
             let notched = Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
             let more = [(vec2(740.0, 300.0), Insets::default()), (vec2(812.0, 330.0), notched), (vec2(568.0, 320.0), Insets::default()), (vec2(667.0, 375.0), Insets::default()), (vec2(812.0, 375.0), notched), (vec2(320.0, 460.0), Insets::default()), (vec2(844.0, 340.0), Insets::default())];
-            let notched_320_no_phone = |w: &(Vec2, Insets)| w.0.x <= 320.0 && w.1.top > 0.0;
-            for (size, inset) in crate::table::tests::windows().into_iter().chain(more).filter(|w| !notched_320_no_phone(w)) {
+            for (size, inset) in crate::table::tests::windows().into_iter().chain(more) {
                 for players in 2..=4 {
                     let l = table::layout(table::Kind::TienLen { players, online: true }, size, inset);
                     let fits = |s: &str| font_width(s, crate::ui::size::LABEL) <= l.stake.w;
