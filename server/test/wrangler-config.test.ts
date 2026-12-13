@@ -15,10 +15,21 @@ function sections(toml: string): Map<string, Record<string, string>[]> {
       out.set(head[1], [...(out.get(head[1]) ?? []), current]);
       continue;
     }
-    const pair = /^(\w+)\s*=\s*"([^"]*)"/.exec(line);
-    if (pair) current[pair[1]] = pair[2];
+    const pair = /^([\w.]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(line);
+    if (pair) current[pair[1]] = pair[2] ?? pair[3] ?? pair[4];
   }
   return out;
+}
+
+function budgetLinesOutsidePoc(toml: string): string[] {
+  const found: string[] = [];
+  let section = "";
+  for (const line of toml.split("\n").map((l) => l.trim())) {
+    const head = /^\[\[?([\w.]+)\]\]?/.exec(line);
+    if (head) section = head[1];
+    else if (!line.startsWith("#") && section !== "env.poc.vars" && BUDGETS.some((k) => line.includes(k))) found.push(line);
+  }
+  return found;
 }
 
 const toml = sections(config);
@@ -30,7 +41,7 @@ const bindings = (env: string) => ({
 
 describe("server/wrangler.toml: production and the PoC share one account's daily quota", () => {
   it("production sets no table budget, so it runs on TABLE_LIMITS", () => {
-    expect(BUDGETS.filter((k) => k in one("vars"))).toEqual([]);
+    expect(budgetLinesOutsidePoc(config)).toEqual([]);
     expect(tableBudgets(one("vars"))).toEqual(tableBudgets({}));
   });
 

@@ -119,9 +119,14 @@ Every domain may also use `shared`, which uses none. The rules **(checked)**:
 - Each D1 table has the domains that may write it (the last column above;
   `WRITERS` in the check). The check reads every string in `server/src`,
   template literals by their fixed text, for `INSERT`, `REPLACE`, `UPDATE`
-  and `DELETE` in any case; a write whose table it cannot read (made at run
-  time, quoted, schema-qualified, or in another string) fails, and so does a
-  table no domain owns. Reads are free.
+  and `DELETE` in any case, SQL comments counting as spaces; a write whose
+  table it cannot read (made at run time, quoted, schema-qualified, aliased,
+  or in another string) fails, and so does a table no domain owns. Any
+  `UPDATE` that is not `UPDATE <table> SET` or an upsert's `DO UPDATE` fails,
+  even in prose. Reads are free.
+- As a backstop for the scanner, an SQL write or another domain's file path
+  that a file's raw text holds, but its strings and imports as read do not,
+  fails: even in a comment.
 - A domain that owns a table builds its statements and returns them; the
   caller commits them in its own batch, so a credit is never split across
   batches (ADR 0010; `server/test/credit-batches.test.ts` pins the SQL and

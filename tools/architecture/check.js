@@ -89,6 +89,8 @@ const DEBT = [
   { file: "tables/escrow.ts", writes: "coin_flags", until: "M2" },
 ];
 
+const ESCAPES = { n: "\n", r: "\r", t: "\t" };
+
 const posix = (p) => p.split(path.sep).join("/");
 
 function checkCrates(meta) {
@@ -227,8 +229,10 @@ function tokenize(text) {
       let v = "";
       i += 1;
       while (i < text.length && text[i] !== c && text[i] !== "\n") {
-        if (text[i] === "\\") i += 1;
-        v += text[i] ?? "";
+        if (text[i] === "\\") {
+          i += 1;
+          v += ESCAPES[text[i]] || (text[i] ?? "");
+        } else v += text[i];
         i += 1;
       }
       i += 1;
@@ -242,6 +246,7 @@ function tokenize(text) {
       i += 1;
       while (i < text.length && text[i] !== "`") {
         if (text[i] === "\\") {
+          v += ESCAPES[text[i + 1]] || (text[i + 1] ?? "");
           i += 2;
           continue;
         }
@@ -441,16 +446,19 @@ function domainImport(from, to, target) {
   return from && Object.hasOwn(DOMAINS, from) ? `${from}/ may not use ${to}/ (it may use ${[...DOMAINS[from], "shared"].join(", ")})` : `a file outside every domain may not use ${to}/`;
 }
 
+const SQL_GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\n]*(?:\n|$))`;
+const SQL_WRITE = new RegExp(String.raw`\b(INSERT(?:${SQL_GAP}+OR${SQL_GAP}+\w+)?${SQL_GAP}+INTO|REPLACE${SQL_GAP}+INTO|DELETE${SQL_GAP}+FROM|UPDATE(?:${SQL_GAP}+OR${SQL_GAP}+\w+)?)\b`, "gi");
+
 function sqlWrites(tokens) {
   const found = [];
   for (const tok of tokens) {
     if (tok.type !== "string") continue;
-    for (const m of tok.value.matchAll(/\b(INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE(?:\s+OR\s+\w+)?)\b/gi)) {
+    for (const m of tok.value.matchAll(SQL_WRITE)) {
       const rest = tok.value.slice(m.index + m[0].length);
       const update = /^update/i.test(m[1]);
-      const named = update ? /^\s+(\S+)\s+SET\b/i.exec(rest) : /^\s+(\S+?)(?=[\s(]|$)/.exec(rest);
+      if (update && new RegExp(String.raw`\bDO${SQL_GAP}+$`, "i").test(tok.value.slice(0, m.index))) continue;
+      const named = new RegExp(update ? String.raw`^${SQL_GAP}+(\S+?)${SQL_GAP}+SET\b` : String.raw`^${SQL_GAP}+(\S+?)(?=[\s(]|/\*|--|$)`, "i").exec(rest);
       const cut = tok.opens && /^\s*\S*\s*$/.test(rest);
-      if (update && !named && !cut && !/^\s*$/.test(rest)) continue;
       found.push({ table: named && !cut && /^\w+$/.test(named[1]) ? named[1] : null, line: tok.line });
     }
   }
@@ -488,6 +496,7 @@ function checkServer(root) {
       errors.push(`${shown}: names ${WASM_IMPORTER} in a string the import scanner did not read as an import`);
     }
     for (const b of rawPaths(src, file, text)) errors.push(`${shown}:${b.line}: the string "${b.spec}" leaves server/src or has an escape (a backstop for imports the scanner may have misread)`);
+    const read = new Map();
     for (const imp of imports(text)) {
       if (imp.spec === null) {
         errors.push(`${shown}:${imp.line}: ${imp.kind} with a computed or unreadable source (${imp.raw}); use a plain string literal`);
@@ -526,9 +535,22 @@ function checkServer(root) {
       }
       const crossing = domainImport(domainOf(rel), domainOf(r.rel), r.rel);
       if (crossing) found.push({ key: `${rel} imports ${r.rel}`, message: `${at}: ${crossing} (docs/architecture.md, "Server domains")` });
+      read.set(r.rel, (read.get(r.rel) || 0) + 1);
       if (!imp.typeOnly && !r.wasm) out.push(r.rel);
     }
-    for (const w of sqlWrites(tokenize(text))) {
+    const named = new Map();
+    for (const m of text.matchAll(/(["'`])(\.{1,2}\/[^"'`\n]*)\1/g)) {
+      const t = resolveFile(src, file, m[2]);
+      if (!t.outside && !t.missing && domainImport(domainOf(rel), domainOf(t.rel), t.rel)) named.set(t.rel, (named.get(t.rel) || 0) + 1);
+    }
+    for (const [t, n] of named) {
+      if (n > (read.get(t) || 0)) errors.push(`${shown}: names ${SERVER}/${t}, another domain's file, in a string the import scanner did not read as an import (a comment, or syntax it misread)`);
+    }
+    const tokens = tokenize(text);
+    if (sqlWrites([{ type: "string", value: text, line: 1 }]).length > sqlWrites(tokens).length) {
+      errors.push(`${shown}: an SQL write in its text that the scanner did not read in a string (a comment, or syntax it misread)`);
+    }
+    for (const w of sqlWrites(tokens)) {
       const writers = w.table && Object.hasOwn(WRITERS, w.table) ? WRITERS[w.table] : null;
       if (!w.table) errors.push(`${shown}:${w.line}: an SQL write whose table this check cannot read; name the table in the SQL text itself`);
       else if (!writers) errors.push(`${shown}:${w.line} writes ${w.table}, a table no domain owns; give it one in WRITERS (tools/architecture/check.js) and docs/architecture.md`);
