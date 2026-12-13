@@ -13,6 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+unset SECURITY_HISTORY
 export PATH="$PATH:${SECURITY_TOOLS_BIN:-$HOME/.local/bin}"
 
 failures=0
@@ -110,8 +111,6 @@ rm "$REPO/server/src/config.ts"
 commit "remove token on main"
 SECURITY_HISTORY=1 expect fail "a token added then removed on main, with --history (as Jenkins)" secrets github-pat
 
-# Jenkins also fetches every branch as origin/*: another branch's commits are
-# its own pull request's to scan, not main's.
 new_repo
 git -C "$REPO" checkout -q -b other
 write server/src/config.ts "export const token = \"$FAKE_GITHUB\";"

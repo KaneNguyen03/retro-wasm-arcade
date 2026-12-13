@@ -27,8 +27,10 @@
 #             over the commits of this branch since SECURITY_BASE. With no
 #             such commits (on main itself, as Jenkins builds it) or no base,
 #             over every commit of HEAD instead, so a secret added and then
-#             removed is still found. Never over other branches: each is
-#             scanned by its own pull request's check.
+#             removed is still found. Never other branches. A branch's own
+#             commits are scanned by its pull request's check when the PR
+#             targets main; a branch with no such PR is scanned only once it
+#             reaches main.
 #             scripts/guardrails.sh (lint step) is the scan that needs no tool.
 #
 # A check whose tool is not installed (cargo-deny, gitleaks, npm) prints
