@@ -29,6 +29,7 @@ const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const wire = require("./lib/wire");
+const { ownPlay, pointsTold } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -1114,13 +1115,14 @@ async function runTable(browser, site, api, opts) {
       rec.notes.push(`settlement ${JSON.stringify(ra.units)} (places ${JSON.stringify(ra.places)}, cóng ${JSON.stringify(ra.cong)}, doubled ${ra.doubled})`);
     }
     check("the session scoreboard is sent with the results", pa.tally >= 3, String(pa.tally));
-    const ownMove = (p) => {
-      const states = p.frames.map((t) => { try { return JSON.parse(t); } catch { return null; } }).filter((m) => m && m.t === "state");
-      const end = [...states].reverse().find((m) => m.phase === "results" && m.result);
-      return !!end && states.some((m) => m.last && m.last.seat === m.you && m.last.bot === false && !m.last.auto && ((m.hand && m.hand.n === end.result.n) || (m.result && m.result.n === end.result.n)));
-    };
-    const told = [[a, ra], [b, rb]].map(([p, r]) => ({ own: ownMove(p), earned: r ? r.earned : null, points: r ? r.points : null }));
-    check("each person who moved banks the hand's weekly points, each told their own (TABLE_POINTS on)", told.some((t) => t.own) && told.every((t) => (!t.own || t.points > 0) && (t.earned === null || t.points === t.earned)), JSON.stringify(told));
+    const told = await Promise.all(
+      [[a, ra], [b, rb]].map(async ([p, r]) => {
+        const own = ownPlay(p.frames);
+        const shown = own && !(r && r.points > 0) ? (await until(p, (x) => x.reveal && x.reveal.points > 0, 120)).reveal : r;
+        return { own, earned: shown ? shown.earned : null, points: shown ? shown.points : null };
+      }),
+    );
+    check("each person who played a card banks the hand's weekly points, each told their own (TABLE_POINTS on)", pointsTold(told), JSON.stringify(told));
     check("each seat's last play (the winner's too) is the same on both pages", ra && rb && JSON.stringify(ra.out) === JSON.stringify(rb.out) && ra.out.reduce((x, y) => x + y, 0) > 0, JSON.stringify({ a: ra && ra.out, b: rb && rb.out }));
     // A private room's results stay 60 s (real time) unless everyone presses
     // PLAY AGAIN; the sheet waits while the last play lands on the pile.

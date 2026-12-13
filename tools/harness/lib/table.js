@@ -45,4 +45,28 @@ async function nameFirst(page, name) {
   await page.waitForSelector("#arcade-name-sheet", { state: "detached", timeout: 60000 });
 }
 
-module.exports = { probeOf, tableMove, nameFirst };
+/**
+ * Whether a page's own seat played a card of its own (not a stand-in's, not
+ * an auto-finish) in the hand its last results are for, from the `state`
+ * messages it received. Passes do not count: the server's auto-pass is also
+ * a pass with `bot: false`, and it is not the player's move.
+ */
+function ownPlay(frames) {
+  const states = frames.map((t) => { try { return JSON.parse(t); } catch { return null; } }).filter((m) => m && m.t === "state");
+  const end = [...states].reverse().find((m) => m.phase === "results" && m.result);
+  if (!end) return false;
+  const n = end.result.n;
+  return states.some((m) => m.last && m.last.seat === m.you && m.last.bot === false && !m.last.auto && m.last.move >= 0 && ((m.hand && m.hand.n === n) || (m.result && m.result.n === n)));
+}
+
+/**
+ * The weekly points check over pages `{ own, earned, points }`: every page
+ * that played a card of its own banked points, exactly what it earned (fresh
+ * accounts, never capped); a page told what it earned was told it banked it;
+ * and at least one page played, so the check is never empty.
+ */
+function pointsTold(pages) {
+  return pages.some((p) => p.own) && pages.every((p) => (!p.own || p.points > 0) && (p.earned === null || p.points === p.earned));
+}
+
+module.exports = { probeOf, tableMove, nameFirst, ownPlay, pointsTold };
