@@ -124,6 +124,7 @@ describe("back to a held seat with the table in the body", () => {
     expect([back.status, back.data.table, back.data.seat]).toEqual([200, p.table, 0]);
     const q = await Player.make();
     expect(outcome(await body("POST", TABLE_RESUME_PATH, { key: q.key, body: { table: p.table } }))).toEqual([404, "not_seated"]);
+    expect(outcome(await body("POST", TABLE_RESUME_PATH, { body: { table: 42 } }))).toEqual([401, "unauthorized"]);
     const ip = freshIp();
     const before = await rateRows();
     for (const table of [undefined, 42, "x".repeat(41), "r-ABC", "../r-ABCDEFGH", "q-beginner-AAAAAAAAAA"]) {

@@ -341,6 +341,7 @@ interface Account {
 }
 
 const DEVICE_KEY = /^nak_[A-Za-z0-9_-]{43}$/;
+const TICKET = /^[A-Za-z0-9_-]{22}$/;
 
 function keyOf(req: Request, input: Record<string, unknown>): string {
   const auth = req.headers.get("authorization") || "";
@@ -603,7 +604,7 @@ async function startRun(env: Env, req: Request, key: string, input: Record<strin
 
 async function finishRun(env: Env, req: Request, key: string, ticket: unknown, input: Record<string, unknown>, now: number): Promise<Response> {
   const a = await requireAccount(env, key);
-  if (typeof ticket !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(ticket)) {
+  if (typeof ticket !== "string" || !TICKET.test(ticket)) {
     throw new HttpError(400, "bad_ticket");
   }
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
@@ -1059,9 +1060,10 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
   if (m === "POST" && path === "/v1/runs") {
     return startRun(env, req, key, input, now);
   }
-  const finish = /^\/v1\/runs\/([A-Za-z0-9_-]{22})\/finish$/.exec(path);
-  if (m === "POST" && (finish || path === RUN_FINISH_PATH)) {
-    return finishRun(env, req, key, finish ? finish[1] : input.ticket, input, now);
+  const inPath = /^\/v1\/runs\/([^/]+)\/finish$/.exec(path)?.[1];
+  const ticket = inPath !== undefined && TICKET.test(inPath) ? inPath : null;
+  if (m === "POST" && (ticket !== null || path === RUN_FINISH_PATH)) {
+    return finishRun(env, req, key, ticket ?? input.ticket, input, now);
   }
   if (read && path === "/v1/leaderboard") {
     return leaderboard(env, req, key, now, deps);
@@ -1222,7 +1224,7 @@ async function tables(env: Env, req: Request, key: string, b: Record<string, unk
     throw new HttpError(503, "no_code", "try again");
   }
   if (room !== null) {
-    const code = room.toUpperCase();
+    const code = room.replace(/[a-z]/g, (c) => c.toUpperCase());
     // Past the wrong-code limit, every code is refused, so guessing learns nothing.
     if (await overIpLimit(env, req, "guess", LIMITS.codeGuessesPerIpHour, now)) {
       throw new HttpError(429, "rate_limited", "too many wrong room codes from this address; try again later");

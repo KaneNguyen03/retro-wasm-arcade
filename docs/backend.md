@@ -218,7 +218,7 @@ out. The API accepts the device key in either of two forms:
 body goes as `text/plain` with the key as `"key"` and no custom header, for
 which a browser sends no CORS preflight. The page sends the header form until
 plan 0.9a's PR B switches it to the body form; plan 0.9b then removes the
-header form. A well-formed `Authorization` key is used first, else the
+header form and the routes that carry an id in their path. A well-formed `Authorization` key is used first, else the
 body's; a key in the query string is never read. `GET /v1/coins` has no POST
 form, and a browser sends no body with a GET, so a page reaches it with the
 header only. Errors
@@ -722,14 +722,15 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   form), the header first, a foreign or `null` origin refused before any D1
   call, no cookie, sign-out, a new recovery code, Google's nonce and a table
   seat under the body's key, reads as POST on the read limiter, the body's
-  size and bad JSON. The rest of the suite sends the header form.
+  size and bad JSON. The rest of the suite sends the header form, except
+  `body-routes.test.ts` and the body-form cases of `reconnect-cases.test.ts`.
 - `server/test/body-routes.test.ts`: the run ticket, the room code and the
   table id in the body (`proto::RUN_FINISH_PATH`, `TABLE_JOIN_PATH`,
   `TABLE_RESUME_PATH`) answering as their path forms do: a finish in either
   key form and spent once across both forms, the key asked before the ticket,
   bad tickets, `daily_limit`; a join by code (a seat, unknown and malformed
   codes, removed, full, the wrong game) and one wrong-code count per address
-  for both forms; a resume, `not_seated` and bad table ids refused before any
+  for both forms; a resume and `not_seated`; bad table ids refused before any
   limit. `reconnect-cases.test.ts` runs its cap and join-limit cases (SV-C-03,
   B-SV-6, SV-T-M2) in both forms.
 - `server/test/runs.test.ts`: tickets (once only, expiry, ownership), every
@@ -901,7 +902,7 @@ Not covered by a golden, and why:
   are recorded.
 - What only the Worker answers: OPTIONS (204), a foreign origin (403), the
   socket route's own 400 and 403, an unknown route (404), a body too large
-  (413), `bad_json`, `bad_game`, `bad_seats`, `bad_room`,
+  (413), `bad_json`, `bad_game`, `bad_seats`, `bad_room`, `bad_table`,
   `nickname_refused`, `too_many_tables` and `too_many_rooms` on a join,
   `no_table` and `no_code` (503), a 500, the runs' other refusals, Google
   sign-in (its tokens are signed with a key made fresh each run), the coins

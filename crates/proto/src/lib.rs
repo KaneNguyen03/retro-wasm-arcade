@@ -185,7 +185,7 @@ pub const ROOM_CODE_LENGTH: usize = 8;
 
 /// A run's finish with its ticket in the body, `{"ticket", "score", "won", "seconds"}` (docs/backend.md, "API").
 pub const RUN_FINISH_PATH: &str = "/v1/runs/finish";
-/// A private room by its code in the body, `{"code", "game"}` (docs/online-tables.md, "HTTP").
+/// A private room by its code in the body, `{"code", "game"?}` (docs/online-tables.md, "HTTP").
 pub const TABLE_JOIN_PATH: &str = "/v1/tables/join";
 /// Back to a held seat, the table's id in the body, `{"table"}` (docs/online-tables.md, "HTTP").
 pub const TABLE_RESUME_PATH: &str = "/v1/tables/resume";
