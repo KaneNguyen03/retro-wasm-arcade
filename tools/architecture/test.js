@@ -339,7 +339,14 @@ try {
   domain("fail", "UPDATE with its SET in a second string", sql("coins/x.ts", '"UPDATE weekly " + "SET points = 0"'), "cannot read");
   domain("fail", "UPDATE with an alias", sql("coins/x.ts", '"UPDATE weekly AS w SET points = 0"'), "cannot read");
   domain("fail", "the word update in prose fails closed", sql("board/x.ts", '"Update your app, then play"'), "cannot read");
-  domain("fail", "an SQL write in a comment", [["server/src/board/x.ts", "// DELETE FROM coin_ledger\nexport const k = 1;\n"]], "did not read in a string");
+  domain("fail", "a quoted SQL write in a comment", [["server/src/board/x.ts", '// see "DELETE FROM coin_ledger"\nexport const k = 1;\n']], "did not read in a string");
+  domain("pass", "an unquoted SQL phrase in a comment", [["server/src/board/x.ts", "// DELETE FROM coin_ledger\nexport const k = 1;\n"]]);
+  domain("fail", "DO inside an SQL comment is no upsert", sql("coins/x.ts", "`-- DO\nUPDATE weekly SET points = 0`"), "writes weekly: only board");
+  domain("fail", "an escaped space between the keywords", sql("coins/x.ts", '"INSERT\\x20INTO weekly(points) VALUES(1)"'), "writes weekly: only board");
+  domain("fail", "an escaped space in a template", sql("coins/x.ts", "`INSERT\\u0020INTO weekly(points) VALUES(1)`"), "writes weekly: only board");
+  domain("fail", "many comments between the keywords, read in time", sql("coins/x.ts", `"INSERT${" /* a */".repeat(40)} INTO weekly(points) VALUES(1)"`), "writes weekly: only board");
+  domain("fail", "a misread regex cannot hide an escaped import path", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; import { L } from "\\x2e\\x2e/coins/ledger"; export const x = [n, L]; // /\n']], "did not read as an import");
+  domain("fail", "a decoded write cannot cancel a hidden one", [["server/src/coins/x.ts", 'export const safe = "DELETE -- old rows\\nFROM coin_ledger";\nconst n = <any>{} / 1; export const bad = ["INSERT INTO weekly (points) VALUES (1)", n]; // /\n']], "did not read in a string");
   domain("fail", "a misread regex cannot hide an SQL write", [["server/src/coins/x.ts", 'const n = <any>{} / 1; export const s = ["INSERT INTO weekly (a) VALUES (1)", n]; // /\n']], "did not read in a string");
   domain("fail", "a misread regex cannot hide an import from another domain", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; import { L } from "../coins/ledger"; export const x = [n, L]; // /\n']], "did not read as an import");
   run("fail", "a loose file writes a table its domain does not own", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nexport const s = "INSERT INTO coin_ledger (a) VALUES (1)";\n'), false, "writes coin_ledger: only coins");

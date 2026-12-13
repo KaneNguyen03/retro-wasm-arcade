@@ -89,7 +89,14 @@ const DEBT = [
   { file: "tables/escrow.ts", writes: "coin_flags", until: "M2" },
 ];
 
-const ESCAPES = { n: "\n", r: "\r", t: "\t" };
+const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "" };
+
+function escapeAt(text, i) {
+  const m = /^\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\}|([\s\S]))/.exec(text.slice(i, i + 10));
+  if (!m) return ["", 1];
+  const code = parseInt(m[1] || m[2] || m[3], 16);
+  return [m[4] !== undefined ? (ESCAPES[m[4]] ?? m[4]) : code <= 0x10ffff ? String.fromCodePoint(code) : "", m[0].length];
+}
 
 const posix = (p) => p.split(path.sep).join("/");
 
@@ -229,11 +236,9 @@ function tokenize(text) {
       let v = "";
       i += 1;
       while (i < text.length && text[i] !== c && text[i] !== "\n") {
-        if (text[i] === "\\") {
-          i += 1;
-          v += ESCAPES[text[i]] || (text[i] ?? "");
-        } else v += text[i];
-        i += 1;
+        const [ch, n] = text[i] === "\\" ? escapeAt(text, i) : [text[i], 1];
+        v += ch;
+        i += n;
       }
       i += 1;
       tokens.push({ type: "string", value: v, line: start });
@@ -246,8 +251,9 @@ function tokenize(text) {
       i += 1;
       while (i < text.length && text[i] !== "`") {
         if (text[i] === "\\") {
-          v += ESCAPES[text[i + 1]] || (text[i + 1] ?? "");
-          i += 2;
+          const [ch, n] = escapeAt(text, i);
+          v += ch;
+          i += n;
           continue;
         }
         if (text[i] === "$" && text[i + 1] === "{") {
@@ -265,6 +271,7 @@ function tokenize(text) {
       tokens.push({ type: "string", value: v, line: start, computed: expr || braces[braces.length - 1] === "template", opens });
     } else if (c === "/" && !postfix() && (!last() || (last().type !== "name" && last().type !== "string" && last().type !== "number" && !(last().type === "punct" && (last().value === ")" || last().value === "]"))) || (last().type === "punct" && last().value === ")" && last().afterCondition) || (last().type === "name" && regexAfter.has(last().value)) || (last().type === "punct" && regexAfter.has(last().value)))) {
       let inClass = false;
+      const from = i;
       i += 1;
       while (i < text.length && text[i] !== "\n") {
         if (text[i] === "\\") i += 1;
@@ -275,7 +282,7 @@ function tokenize(text) {
       }
       i += 1;
       while (/[a-z]/i.test(text[i] || "")) i += 1;
-      push("regex", "");
+      push("regex", text.slice(from, i));
     } else if (/[A-Za-z_$]/.test(c)) {
       let v = "";
       while (i < text.length && /[\w$]/.test(text[i])) v += text[i++];
@@ -446,18 +453,16 @@ function domainImport(from, to, target) {
   return from && Object.hasOwn(DOMAINS, from) ? `${from}/ may not use ${to}/ (it may use ${[...DOMAINS[from], "shared"].join(", ")})` : `a file outside every domain may not use ${to}/`;
 }
 
-const SQL_GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\n]*(?:\n|$))`;
-const SQL_WRITE = new RegExp(String.raw`\b(INSERT(?:${SQL_GAP}+OR${SQL_GAP}+\w+)?${SQL_GAP}+INTO|REPLACE${SQL_GAP}+INTO|DELETE${SQL_GAP}+FROM|UPDATE(?:${SQL_GAP}+OR${SQL_GAP}+\w+)?)\b`, "gi");
-
 function sqlWrites(tokens) {
   const found = [];
   for (const tok of tokens) {
     if (tok.type !== "string") continue;
-    for (const m of tok.value.matchAll(SQL_WRITE)) {
-      const rest = tok.value.slice(m.index + m[0].length);
+    const sql = tok.value.replace(/\/\*[\s\S]*?(?:\*\/|$)|--[^\n]*/g, " ");
+    for (const m of sql.matchAll(/\b(INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE(?:\s+OR\s+\w+)?)\b/gi)) {
+      const rest = sql.slice(m.index + m[0].length);
       const update = /^update/i.test(m[1]);
-      if (update && new RegExp(String.raw`\bDO${SQL_GAP}+$`, "i").test(tok.value.slice(0, m.index))) continue;
-      const named = new RegExp(update ? String.raw`^${SQL_GAP}+(\S+?)${SQL_GAP}+SET\b` : String.raw`^${SQL_GAP}+(\S+?)(?=[\s(]|/\*|--|$)`, "i").exec(rest);
+      if (update && /\bDO\s+$/i.test(sql.slice(0, m.index))) continue;
+      const named = (update ? /^\s+(\S+)\s+SET\b/i : /^\s+(\S+?)(?=[\s(]|$)/).exec(rest);
       const cut = tok.opens && /^\s*\S*\s*$/.test(rest);
       found.push({ table: named && !cut && /^\w+$/.test(named[1]) ? named[1] : null, line: tok.line });
     }
@@ -538,17 +543,22 @@ function checkServer(root) {
       read.set(r.rel, (read.get(r.rel) || 0) + 1);
       if (!imp.typeOnly && !r.wasm) out.push(r.rel);
     }
+    const quoted = [...text.matchAll(/(["'])((?:\\[\s\S]|(?!\1)[^\\\n])*)\1|`((?:\\[\s\S]|[^\\`])*)`/g)].map((m) =>
+      (m[2] ?? m[3]).replace(/\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\{[0-9a-fA-F]{1,6}\}|[\s\S])/g, (e) => escapeAt(e, 0)[0]),
+    );
     const named = new Map();
-    for (const m of text.matchAll(/(["'`])(\.{1,2}\/[^"'`\n]*)\1/g)) {
-      const t = resolveFile(src, file, m[2]);
+    for (const s of quoted.filter((q) => /^\.{1,2}\//.test(q))) {
+      const t = resolveFile(src, file, s);
       if (!t.outside && !t.missing && domainImport(domainOf(rel), domainOf(t.rel), t.rel)) named.set(t.rel, (named.get(t.rel) || 0) + 1);
     }
     for (const [t, n] of named) {
       if (n > (read.get(t) || 0)) errors.push(`${shown}: names ${SERVER}/${t}, another domain's file, in a string the import scanner did not read as an import (a comment, or syntax it misread)`);
     }
     const tokens = tokenize(text);
-    if (sqlWrites([{ type: "string", value: text, line: 1 }]).length > sqlWrites(tokens).length) {
-      errors.push(`${shown}: an SQL write in its text that the scanner did not read in a string (a comment, or syntax it misread)`);
+    const perTable = (writes) => writes.reduce((m, w) => m.set(w.table, (m.get(w.table) || 0) + 1), new Map());
+    const scanned = perTable(sqlWrites(tokens));
+    for (const [table, n] of perTable(sqlWrites(quoted.map((value) => ({ type: "string", value, line: 0 }))))) {
+      if (n > (scanned.get(table) || 0)) errors.push(`${shown}: an SQL write${table ? ` to ${table}` : ""} in its text that the scanner did not read in a string (a comment, or syntax it misread)`);
     }
     for (const w of sqlWrites(tokens)) {
       const writers = w.table && Object.hasOwn(WRITERS, w.table) ? WRITERS[w.table] : null;

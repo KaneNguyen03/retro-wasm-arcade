@@ -124,9 +124,10 @@ Every domain may also use `shared`, which uses none. The rules **(checked)**:
   or in another string) fails, and so does a table no domain owns. Any
   `UPDATE` that is not `UPDATE <table> SET` or an upsert's `DO UPDATE` fails,
   even in prose. Reads are free.
-- As a backstop for the scanner, an SQL write or another domain's file path
-  that a file's raw text holds, but its strings and imports as read do not,
-  fails: even in a comment.
+- As a backstop for the scanner, every quoted string of a file's raw text is
+  read again, escapes decoded: an SQL write to a table, or a path to another
+  domain's file, found there more often than in the strings and imports the
+  scanner read fails, even in a comment.
 - A domain that owns a table builds its statements and returns them; the
   caller commits them in its own batch, so a credit is never split across
   batches (ADR 0010; `server/test/credit-batches.test.ts` pins the SQL and
