@@ -12,6 +12,7 @@
 #            sounds only in assets/ with a licence, no secret-looking strings)
 #            and their self-test, the architecture check (tools/architecture:
 #            forbidden dependencies between layers) and its self-test,
+#            the online check's own-play rule (tools/harness/lib/table.test.js),
 #            the files generated from crates/proto are up to date
 #            (scripts/gen-proto.sh --check),
 #            every game has tests and is registered,
@@ -149,6 +150,7 @@ step_lint() {
     done
     node tools/architecture/check.js || { fail "architecture check (above)"; bad=1; }
     node tools/architecture/test.js || { fail "architecture self-test (above)"; bad=1; }
+    node --test --test-reporter=dot tools/harness/lib/table.test.js || { fail "the online check's own-play rule (tools/harness/lib/table.test.js, above)"; bad=1; }
   else
     fail "node is not installed"
     bad=1
