@@ -302,14 +302,14 @@ pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
     }
     let line = if out.pile.w < 200.0 { 26.0 } else { 22.0 };
     let keeps = out.pile.h - line - 2.0 >= 44.0 * CARD_RATIO;
-    let line = if keeps || mode == Mode::Phone && out.prompt.h >= 68.0 { line } else { 16.0 };
+    let line = if keeps || mode == Mode::Phone && out.prompt.h >= 70.0 { line } else { 16.0 };
     if online && (keeps || line == 16.0) {
         out.stake = Rect::new(out.pile.x, out.pile.y, out.pile.w, line);
         out.pile = Rect::new(out.pile.x, out.pile.y + line + 2.0, out.pile.w, out.pile.h - line - 2.0);
     } else if online {
         let p = out.prompt;
-        out.stake = Rect::new(p.x, p.bottom() - 30.0, p.w, 30.0);
-        out.prompt.h -= 34.0;
+        out.stake = Rect::new(p.x, p.bottom() - 26.0, p.w, 26.0);
+        out.prompt.h -= 36.0;
         out.combo = out.prompt;
     }
     out.tag_beside = out.pile.h - TAG < 44.0 * CARD_RATIO;
@@ -579,6 +579,7 @@ pub(crate) mod tests {
         assert!(zones.iter().all(|z| z.0 != "tools") || (l.tools.w - 8.0) / 2.0 >= 44.0 && l.tools.h >= 44.0, "{at}: the chat and sticker buttons under 44: {:?}", l.tools);
         assert!(l.tools.w == 0.0 || l.stake.h >= 16.0, "{at}: online, the stake line has its zone: {:?}", l.stake);
         assert!(l.tools.w == 0.0 || l.stake.x != l.pile.x || l.stake.h < 20.0 || l.pile_cw >= 44.0, "{at}: the stake line over the pile leaves its card {} wide", l.pile_cw);
+        assert!(l.stake.x != l.prompt.x || l.stake.y - l.prompt.bottom() >= 10.0, "{at}: the stake line under the prompt leaves the timer bar no room: {:?} {:?}", l.prompt, l.stake);
         assert!(l.tools.w == 0.0 || l.mode != Mode::Phone || l.prompt.h >= 34.0, "{at}: a phone on its side keeps 34 of prompt: {:?}", l.prompt);
         for (i, &(a, ra)) in zones.iter().enumerate() {
             assert!(inside(ra, l.field()), "{at}: {a} {ra:?} leaves the window under the bar");
