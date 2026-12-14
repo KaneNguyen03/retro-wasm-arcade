@@ -5,10 +5,18 @@
 use arcade_core::settle::{self, Staked};
 use cards::card::{deal, FULL_DECK};
 use cards::poker::{self, MAX_STACK};
-use cards::tien_len::{self as tl, classify, plays, Rules, SEATS};
+use cards::tien_len::{self as tl, classify, plays, Instant, Rules, SEATS};
 use cards::{poker_bot, Card, CardSet, Game, Rng};
+use core_wasm::poker::view_json;
 use core_wasm::{bot_move, move_value, new_table, seat_view_json, tl_apply, tl_free, tl_new, tl_points};
+use std::collections::BTreeSet;
 use std::fmt::Debug;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[path = "../../cards/tests/shared/tien_len_oracle.rs"]
+mod tien_len_oracle;
+
+static AUTO_PASSES: AtomicU64 = AtomicU64::new(0);
 
 fn env_or(name: &str, default: u64) -> u64 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
@@ -26,9 +34,9 @@ trait Fuzzed: Game + Clone + Debug {
     fn honest(&self, seat: u8, rng: &mut Rng) -> Self::Move;
     fn passive(&self, seat: u8) -> Option<Self::Move>;
     fn hostile(&self, turn: u8, rng: &mut Rng) -> (u8, Self::Move);
-    fn must_refuse(&self, seat: u8, mv: Self::Move) -> bool;
+    fn legal(&self, seat: u8, mv: Self::Move) -> bool;
     fn after_move(&self, before: &Self, seat: u8, mv: Self::Move) -> Result<(), String>;
-    fn state(&self, setup: &Self::Setup, rng: &mut Rng) -> Result<(), String>;
+    fn state(&self, setup: &Self::Setup, log: &[(u8, Self::Move)], rng: &mut Rng) -> Result<(), String>;
     fn ended(&self, setup: &Self::Setup, rng: &mut Rng) -> Result<(), String>;
 }
 
@@ -42,16 +50,17 @@ fn one_to_act<G: Fuzzed>(t: &G) -> Result<u8, String> {
 fn attempt<G: Fuzzed>(t: &mut G, seat: u8, mv: G::Move, log: &mut Vec<(u8, G::Move)>, setup: &G::Setup, rng: &mut Rng) -> Result<bool, String> {
     let before = t.clone();
     let checked = t.check(seat, mv);
-    let must_refuse = t.must_refuse(seat, mv);
+    let legal = t.legal(seat, mv);
     match t.apply(seat, mv) {
-        Ok(_) if must_refuse => fail(format!("accepted seat {seat}'s {mv:?}, which it must refuse")),
+        Ok(_) if !legal => fail(format!("accepted seat {seat}'s {mv:?}, which the rules forbid")),
         Ok(_) if checked.is_err() => fail(format!("check refused seat {seat}'s {mv:?} ({checked:?}) but apply took it")),
         Ok(_) => {
             log.push((seat, mv));
             t.after_move(&before, seat, mv)?;
-            t.state(setup, rng)?;
+            t.state(setup, log, rng)?;
             Ok(true)
         }
+        Err(r) if legal => fail(format!("refused seat {seat}'s legal {mv:?}: {r:?}")),
         Err(r) if checked != Err(r) => fail(format!("seat {seat}'s {mv:?}: check said {checked:?}, apply refused {r:?}")),
         Err(r) if format!("{t:?}") != format!("{before:?}") => fail(format!("refusing seat {seat}'s {mv:?} ({r:?}) changed the table")),
         Err(_) => Ok(false),
@@ -59,7 +68,7 @@ fn attempt<G: Fuzzed>(t: &mut G, seat: u8, mv: G::Move, log: &mut Vec<(u8, G::Mo
 }
 
 fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, setup: &G::Setup, rng: &mut Rng) -> Result<(), String> {
-    t.state(setup, rng)?;
+    t.state(setup, log, rng)?;
     let passive = rng.below(3 * t.seats()) as u8;
     while !t.is_over() {
         if log.len() > 2_000 {
@@ -85,6 +94,8 @@ fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, setup: &G::Setup, r
     if (0..t.seats() as u8).any(|s| t.may_act(s)) {
         return fail("a seat may act after the end");
     }
+    let (seat, mv) = t.hostile(0, rng);
+    attempt(t, seat, mv, log, setup, rng)?;
     let units = t.settlement().ok_or("a finished hand with no settlement")?.units;
     if units.len() != t.seats() || units.iter().sum::<i32>() != 0 {
         return fail(format!("settlement {units:?} is not zero-sum over the seats"));
@@ -126,7 +137,7 @@ fn coins(units: &[i32], rng: &mut Rng) -> Result<(), String> {
     Ok(())
 }
 
-fn run<G: Fuzzed>(game: &str, default_hands: u64) {
+fn run<G: Fuzzed>(game: &str, default_hands: u64) -> u64 {
     let (base, hands) = (env_or("FUZZ_SEED", 65), env_or("FUZZ_HANDS", default_hands));
     let mut rng = Rng::new(base);
     let mut played = 0;
@@ -143,6 +154,7 @@ fn run<G: Fuzzed>(game: &str, default_hands: u64) {
             setup = t.next(&s, &mut rng);
         }
     }
+    played
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -161,7 +173,7 @@ fn random_play(hand: CardSet, rng: &mut Rng) -> CardSet {
 fn reshuffled(t: &tl::Table, keep: u8, rng: &mut Rng) -> tl::Table {
     let mut x = t.clone();
     let others: Vec<usize> = (0..SEATS).filter(|&s| s != keep as usize).collect();
-    let mut pool: Vec<Card> = others.iter().flat_map(|&s| t.hands[s].iter()).collect();
+    let mut pool: Vec<Card> = FULL_DECK.minus(t.played).minus(t.hands[keep as usize]).iter().collect();
     rng.shuffle(&mut pool);
     for s in others {
         let rest = pool.split_off(t.hands[s].len());
@@ -188,6 +200,7 @@ impl Fuzzed for tl::Table {
 
     fn honest(&self, seat: u8, rng: &mut Rng) -> tl::Move {
         if self.auto_pass(seat) {
+            AUTO_PASSES.fetch_add(1, Ordering::Relaxed);
             return tl::Move::Pass;
         }
         if let Some(all) = self.auto_finish(seat).filter(|_| rng.chance(0.5)) {
@@ -220,13 +233,8 @@ impl Fuzzed for tl::Table {
         (turn, tl::Move::Play(play))
     }
 
-    fn must_refuse(&self, seat: u8, mv: tl::Move) -> bool {
-        self.is_over()
-            || seat != self.turn
-            || match mv {
-                tl::Move::Pass => self.trick.is_none(),
-                tl::Move::Play(c) => c.is_empty() || !c.is_subset(self.hands[seat as usize]) || classify(c).is_none(),
-            }
+    fn legal(&self, seat: u8, mv: tl::Move) -> bool {
+        tien_len_oracle::oracle_legal(self, seat, mv)
     }
 
     fn after_move(&self, before: &Self, seat: u8, mv: tl::Move) -> Result<(), String> {
@@ -246,7 +254,7 @@ impl Fuzzed for tl::Table {
         Ok(())
     }
 
-    fn state(&self, _: &TlSetup, rng: &mut Rng) -> Result<(), String> {
+    fn state(&self, _: &TlSetup, _: &[(u8, tl::Move)], rng: &mut Rng) -> Result<(), String> {
         let mut seen = self.played;
         for s in 0..SEATS {
             if !self.hands[s].intersect(seen).is_empty() || (!self.seated[s] && !self.hands[s].is_empty()) {
@@ -388,6 +396,9 @@ impl Fuzzed for poker::Table {
         };
         let i = turn as usize;
         let (current, max) = (self.bets[i] + self.to_call(turn), self.bets[i] + self.stacks[i]);
+        if !self.can_raise(turn) && max > current && rng.chance(0.5) {
+            return (turn, poker::Move::RaiseTo(if rng.chance(0.5) { max } else { self.min_raise().min(max) }));
+        }
         let amounts = [0, 1, current, max + 1, self.min_raise().saturating_sub(1), u32::MAX, rng.next_u64() as u32 % (2 * MAX_STACK)];
         let mv = match rng.below(4) {
             0 => poker::Move::Fold,
@@ -398,16 +409,17 @@ impl Fuzzed for poker::Table {
         (seat, mv)
     }
 
-    fn must_refuse(&self, seat: u8, mv: poker::Move) -> bool {
+    fn legal(&self, seat: u8, mv: poker::Move) -> bool {
         if self.is_over() || seat != self.turn || seat as usize >= self.seats() {
-            return true;
+            return false;
         }
         let i = seat as usize;
+        let (current, max) = (self.bets[i] + self.to_call(seat), self.bets[i] + self.stacks[i]);
         match mv {
-            poker::Move::Fold => false,
-            poker::Move::Check => self.to_call(seat) > 0,
-            poker::Move::Call => self.to_call(seat) == 0,
-            poker::Move::RaiseTo(x) => x <= self.bets[i] + self.to_call(seat) || x > self.bets[i] + self.stacks[i],
+            poker::Move::Fold => true,
+            poker::Move::Check => self.to_call(seat) == 0,
+            poker::Move::Call => self.to_call(seat) > 0,
+            poker::Move::RaiseTo(x) => self.can_raise(seat) && x > current && x <= max && (x >= self.min_raise() || x == max),
         }
     }
 
@@ -425,7 +437,7 @@ impl Fuzzed for poker::Table {
         Ok(())
     }
 
-    fn state(&self, s: &PokerSetup, _: &mut Rng) -> Result<(), String> {
+    fn state(&self, s: &PokerSetup, log: &[(u8, poker::Move)], _: &mut Rng) -> Result<(), String> {
         let n = self.seats();
         let mut seen = self.board;
         if self.street > 3 || self.board.len() != [0, 3, 4, 5][self.street as usize] {
@@ -442,11 +454,21 @@ impl Fuzzed for poker::Table {
         if !seen.is_subset(FULL_DECK) || held != s.stacks.iter().sum::<u32>() {
             return fail(format!("{held} chips at a table dealt {}", s.stacks.iter().sum::<u32>()));
         }
+        let mut twin = <Self as Fuzzed>::deal(&PokerSetup { seed: !s.seed, ..s.clone() });
+        for &(seat, mv) in log {
+            twin.apply(seat, mv).map_err(|r| format!("seat {seat}'s {mv:?} is refused on a table dealt other cards: {r:?}"))?;
+        }
+        if twin.is_over() != self.is_over() {
+            return fail("whether the hand is over depends on the cards");
+        }
         let live = self.folded.iter().filter(|&&f| !f).count();
         for seat in 0..n {
             let v = self.view(seat as u8);
-            if v.mine != self.hand(seat as u8) {
-                return fail(format!("seat {seat} is shown {:?} as its own cards", v.mine));
+            if v.mine != self.hand(seat as u8) || v.board != self.board {
+                return fail(format!("seat {seat} is shown {:?} as its own cards and {:?} as the board", v.mine, v.board));
+            }
+            if !self.is_over() && without_cards(view_json(self, seat as u8), &v) != without_cards(view_json(&twin, seat as u8), &twin.view(seat as u8)) {
+                return fail(format!("seat {seat}'s view JSON depends on cards it may not see"));
             }
             for j in (0..n).filter(|&j| j != seat) {
                 let want = if self.is_over() && live >= 2 && !self.folded[j] { self.hand(j as u8) } else { CardSet::EMPTY };
@@ -466,13 +488,32 @@ impl Fuzzed for poker::Table {
         if units.iter().zip(&self.stacks).zip(&s.stacks).any(|((&u, &end), &start)| u != end as i32 - start as i32) {
             return fail(format!("settlement {units:?} is not the change in stacks"));
         }
+        let c = &self.contributed;
+        let live = self.folded.iter().filter(|&&f| !f).count();
+        for (i, &u) in units.iter().enumerate() {
+            let others = || (0..c.len()).filter(move |&j| j != i).map(|j| c[j]);
+            let most: i64 = others().map(|cj| cj.min(c[i]) as i64).sum();
+            let at_risk = c[i].min(others().max().unwrap_or(0)) as i64;
+            let net = u as i64;
+            let fits = if self.folded[i] { net == -at_risk } else { -at_risk <= net && net <= most && (live > 1 || net == most) };
+            if !fits {
+                return fail(format!("seat {i} nets {net} with {at_risk} at risk (folded {}, can win at most {most})", self.folded[i]));
+            }
+        }
         Ok(())
     }
 }
 
+fn without_cards(json: String, v: &poker::SeatView) -> String {
+    let shown: Vec<String> = v.shown.iter().map(|c| c.0.to_string()).collect();
+    json.replacen(&format!("\"mine\":{},\"board\":{},", v.mine.0, v.board.0), "", 1).replacen(&format!(",\"shown\":[{}]", shown.join(",")), "", 1)
+}
+
 #[test]
 fn tien_len_hands_keep_every_invariant_against_honest_and_hostile_players() {
-    run::<tl::Table>("tien_len", 300);
+    let hands = run::<tl::Table>("tien_len", 300);
+    let fired = AUTO_PASSES.load(Ordering::Relaxed);
+    assert!(fired >= hands / 10, "auto-pass fired {fired} times in {hands} hands");
 }
 
 #[test]
@@ -484,7 +525,8 @@ fn poker_hands_keep_every_invariant_against_honest_and_hostile_players() {
 fn about_one_first_hand_in_22_is_won_at_the_deal() {
     let (base, deals) = (env_or("FUZZ_SEED", 65), 50_000);
     let mut rng = Rng::new(base);
-    let wins = (0..deals).filter(|_| new_table(rng.next_u64(), -1, 0b1111, Rules::default().bits()).is_some_and(|t| t.instant.is_some())).count();
-    let rate = wins as f64 / deals as f64;
-    assert!((0.039..0.052).contains(&rate), "FUZZ_SEED={base}: {wins} of {deals} first hands won at the deal ({rate})");
+    let wins: Vec<Instant> = (0..deals).filter_map(|_| new_table(rng.next_u64(), -1, 0b1111, Rules::default().bits()).and_then(|t| t.instant).map(|(_, kind)| kind)).collect();
+    let rate = wins.len() as f64 / deals as f64;
+    assert!((0.039..0.052).contains(&rate), "FUZZ_SEED={base}: {} of {deals} first hands won at the deal ({rate})", wins.len());
+    assert_eq!(wins.iter().collect::<BTreeSet<_>>().len(), 6, "FUZZ_SEED={base}: some kind of win at the deal never came up");
 }
