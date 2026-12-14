@@ -1092,6 +1092,11 @@ async function runTable(browser, site, api, opts) {
       if (!shotPlaying && sa && sa.phase === "play" && sa.ply >= 3) {
         await shot(a, "playing", "the hand: seats with names, whose turn and its timer");
         await shot(b, "playing", "the same hand on the phone");
+        await b.page.setViewportSize({ width: 740, height: 300 });
+        await b.d.frames(4);
+        await shot(b, "playing", "the same hand on a small phone on its side: the stake line at the foot of the action column, under the turn's timer bar", "phone-landscape-short");
+        await b.page.setViewportSize({ width: 390, height: 844 });
+        await b.d.frames(4);
         shotPlaying = true;
       }
       if (shotPlaying && !sheetLive && sb && sb.screen === "playing" && sb.phase === "play" && !sb.ready) {

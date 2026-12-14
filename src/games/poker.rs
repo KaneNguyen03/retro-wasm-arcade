@@ -904,7 +904,7 @@ impl Poker {
         } else {
             Vec::new()
         };
-        crate::chat::Ctx { size: sz, portrait: p, top: 0.0, button, fun_button, seats, keep, busy }
+        crate::chat::Ctx { size: sz, portrait: p, mid: f32::MAX, top: 0.0, button, fun_button, seats, keep, busy }
     }
     fn header_buttons(&self) -> [Rect; 2] {
         let sz = self.size();
@@ -2607,6 +2607,40 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
             crate::chat::assert_effects_keep_clear(&cx, seated.then_some(cx.seats[0].seat), &upper_sides, &what);
             let sheet = crate::chat::sheet_lay(&cx).panel;
             assert!(!sheet.overlaps(&cx.button) && !sheet.overlaps(&cx.fun_button), "{what}: the sticker sheet keeps clear of the star and chat buttons");
+        }
+    }
+
+    #[test]
+    fn a_muted_seat_s_mark_stays_off_its_face_down_cards() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        for (portrait, n) in [true, false].into_iter().flat_map(|p| [2, 3, 6].map(|n| (p, n))) {
+            let conn = Rc::new(RefCell::new(FakeConn::default()));
+            conn.borrow_mut().status = Some(tables::Status::Connected);
+            let mut g = Poker::new();
+            g.layout(portrait);
+            let mut net = Net::new();
+            net.conn = Box::new(conn.clone());
+            g.net = Some(net);
+            let mut s = "t=state\ngame=poker\nphase=playing\nyou=0\ncode=ABCDEFGH\nhost=true\nchips=1000\nblind=20\n".to_string();
+            s += "hand.n=1\nhand.ply=0\nhand.turn=1\nhand.mine=3\nhand.board=28\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n";
+            for i in 0..n {
+                s += &format!("seats.{i}.kind=human\nseats.{i}.name=Quỳnh Anh {i}\nseats.{i}.level=1\nhand.stacks.{i}=1000\nhand.bets.{i}=0\nhand.shown.{i}=0\nhand.contributed.{i}=0\n");
+            }
+            conn.borrow_mut().inbox.push(s);
+            g.update(0.0, &Input::default());
+            let cx = g.chat_ctx();
+            let ch = 24.0 * crate::table::CARD_RATIO;
+            for spot in &cx.seats[1..] {
+                let m = crate::chat::muted_at(&cx, spot);
+                let r = crate::chat::MUTED * 1.25;
+                let mark = Rect::new(m.x - r, m.y - r, 2.0 * r, 2.0 * r);
+                for j in 0..2 {
+                    let c = spot.at + vec2(22.0 + j as f32 * 9.0, 8.0);
+                    let card = Rect::new(c.x - 12.0, c.y - ch / 2.0, 24.0, ch);
+                    assert!(!mark.overlaps(&card), "{n} seats, portrait {portrait}: the mute mark {mark:?} lies on the card {card:?}");
+                }
+            }
         }
     }
 

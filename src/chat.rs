@@ -77,6 +77,9 @@ impl Line {
 pub struct Ctx {
     pub size: Vec2,
     pub portrait: bool,
+    /// The table's middle across: a muted seat's mark goes on its far side
+    /// (`f32::MAX` keeps every mark on the left, where Poker draws nothing).
+    pub mid: f32,
     /// Where the field starts under the window's app bar (0 on a fixed field).
     pub top: f32,
     /// The chat button (private rooms).
@@ -662,7 +665,7 @@ impl Chat {
         let room = room(cx, &measure);
         for s in &cx.seats {
             if self.muted_seat(s.seat) {
-                muted_mark(s.at + vec2(26.0, -26.0), if cx.portrait { 11.0 } else { 13.0 });
+                muted_mark(muted_at(cx, s), MUTED);
             }
         }
         if self.mode == Mode::On {
@@ -1084,6 +1087,18 @@ fn draw_fun_button(r: Rect, on: bool, t: f32) {
     art::WORLD.arc(c.x, c.y + s * 0.08, s * 0.25, s * 0.08, 0.4, 2.7, Color::new(0.08, 0.06, 0.14, 1.0));
 }
 
+/// Where a muted seat's mark goes: on the avatar's edge, on the side away
+/// from the table's middle, under the seat's markers (PASS) and away from
+/// its count of cards.
+pub fn muted_at(cx: &Ctx, s: &Spot) -> Vec2 {
+    let out = if s.at.x > cx.mid { 1.0 } else { -1.0 };
+    let r = MUTED * 1.25;
+    vec2(clampf(s.at.x + out * 26.0, r, cx.size.x - r), s.at.y + 4.0)
+}
+
+/// A muted seat's mark: its size; its disc's radius is 1.25 times that.
+pub const MUTED: f32 = 11.0;
+
 fn muted_mark(p: Vec2, s: f32) {
     art::disc(p, s * 1.25, alpha(pal::INK, 0.85));
     art::rrect(Rect::new(p.x - s * 0.7, p.y - s * 0.5, s * 1.4, s), s * 0.3, pal::DIM);
@@ -1303,6 +1318,7 @@ mod tests {
         Ctx {
             size,
             portrait,
+            mid: size.x / 2.0,
             top: 0.0,
             button: Rect::new(300.0, 300.0, 60.0, 60.0),
             fun_button: Rect::new(220.0, 300.0, 60.0, 60.0),

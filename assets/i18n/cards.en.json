@@ -41,7 +41,6 @@
   "TlPass": "Pass",
   "TlHint": "Hint",
   "TlPassed": "Pass",
-  "TlYourTurn": "Your turn",
   "TlYourLead": "Your turn · play anything",
   "TlStartLow": "First play: include your lowest card",
   "TlThinking": "is thinking",
@@ -250,5 +249,9 @@
   "TlTurnOut": "You came {} · wait for the hand to end\nYou came {}",
   "TlMustBeat": "{} · must beat {}\nThat doesn't beat the table",
   "TlCantBeat": "Can't beat\nPlay",
-  "TlPlayCombo": "Play {}\nPlay"
+  "TlPlayCombo": "Play {}\nPlay",
+  "TlPlace1": "1st",
+  "TlPlace2": "2nd",
+  "TlPlace3": "3rd",
+  "TlPlace4": "4th"
 }
