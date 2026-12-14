@@ -667,8 +667,7 @@ impl TienLen {
         if moving {
             let mut cards = self.hand_cards();
             let slots = self.slots(cards.len());
-            let under = self.lay.card_at(cards.len(), |i| self.lift(cards[i]), input.pointer);
-            let to = under.or_else(|| (0..slots.len()).min_by(|&a, &b| slots[a].distance(input.pointer).total_cmp(&slots[b].distance(input.pointer)))).unwrap_or(0);
+            let to = self.card_at(input.pointer).or_else(|| (0..slots.len()).min_by(|&a, &b| slots[a].distance(input.pointer).total_cmp(&slots[b].distance(input.pointer)))).unwrap_or(0);
             if let Some(from) = cards.iter().position(|&c| c == card) {
                 if select {
                     let span = CardSet::of(&cards[from.min(to)..=from.max(to)]);
