@@ -1,4 +1,5 @@
 import { DAILY_POINTS, DAY_MS } from "../gen/proto";
+import { tallyRows } from "../limits/api";
 import { dayOf, utcDayOf, weekOf } from "../time";
 
 /** What one hand earned, waiting to be banked. */
@@ -63,9 +64,7 @@ export async function bank(db: D1Database, credits: Credit[], now: number): Prom
   );
   const reads = credits.map((c) => db.prepare("SELECT account_id, points FROM hand_points WHERE hand = ?").bind(c.key));
   const rows = credits.reduce((n, c) => n + CREDIT_ROWS * c.seats.length, 1);
-  const tally = db
-    .prepare("INSERT INTO table_writes (day, d1_rows) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET d1_rows = d1_rows + excluded.d1_rows")
-    .bind(utcDayOf(now), rows);
+  const tally = tallyRows(db, utcDayOf(now), rows);
   const results = await db.batch([...writes, ...reads, tally]);
   return new Map(
     credits.map((c, i) => {

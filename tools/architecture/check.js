@@ -14,7 +14,7 @@ const CRATES = {
 
 const SERVER = "server/src";
 const GENERATED = "gen/proto.ts";
-const SERVER_LEAVES = [GENERATED, "tables/config.ts", "quota.ts"];
+const SERVER_LEAVES = [GENERATED, "tables/config.ts", "limits/quota.ts"];
 const WASM_IMPORTER = "core.ts";
 const CORE_NAMES = ["core", "coreGeneration", "guarded"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
@@ -34,7 +34,6 @@ const DOMAINS = {
   tables: ["auth", "runs", "coins", "limits"],
 };
 const LOOSE = {
-  "quota.ts": { domain: "limits", until: "M4" },
   "games.ts": { domain: "runs", until: "M6" },
   "time.ts": { domain: "shared", until: "M7" },
 };
@@ -63,14 +62,14 @@ const EXCEPTIONS = [
   },
 ];
 const DEBT = [
-  { file: "index.ts", writes: "meta", n: 2, until: "M7" },
-  { file: "index.ts", writes: "rate_limits", n: 3, until: "M7" },
+  { file: "index.ts", writes: "meta", n: 1, until: "M7" },
+  { file: "index.ts", writes: "rate_limits", n: 1, until: "M7" },
   { file: "index.ts", writes: "accounts", n: 1, until: "M6" },
   { file: "index.ts", writes: "tickets", n: 9, until: "M7" },
   { file: "index.ts", writes: "bests", n: 1, until: "M6" },
   { file: "index.ts", writes: "coin_ledger", n: 1, until: "M6" },
   { file: "index.ts", writes: "weekly", n: 4, until: "M6" },
-  { file: "index.ts", writes: "table_writes", n: 3, until: "M7" },
+  { file: "index.ts", writes: "table_writes", n: 1, until: "M7" },
   { file: "index.ts", writes: "coin_claims", n: 1, until: "M7" },
   { file: "index.ts", writes: "coin_hands", n: 1, until: "M7" },
   { file: "index.ts", writes: "table_hands", n: 1, until: "M7" },
@@ -80,16 +79,13 @@ const DEBT = [
   { file: "index.ts", imports: "tables/table.ts", n: 3, until: "M7" },
   { file: "index.ts", imports: "tables/points.ts", n: 1, until: "M7" },
   { file: "index.ts", imports: "tables/lobby.ts", n: 2, until: "M7" },
-  { file: "tables/table.ts", writes: "table_holds", n: 2, until: "M4" },
-  { file: "tables/table.ts", writes: "table_hands", n: 2, until: "M4" },
-  { file: "tables/table.ts", writes: "table_writes", n: 3, until: "M4" },
   { file: "tables/points.ts", writes: "hand_points", n: 1, until: "M6" },
   { file: "tables/points.ts", writes: "accounts", n: 1, until: "M6" },
   { file: "tables/points.ts", writes: "weekly", n: 1, until: "M6" },
-  { file: "tables/points.ts", writes: "table_writes", n: 1, until: "M6" },
   { file: "coins/escrow.ts", imports: "tables/config.ts", n: 1, until: "M7" },
   { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M7" },
   { file: "auth/accounts.ts", imports: "board/api.ts", n: 1, until: "M5" },
+  { file: "limits/tables.ts", imports: "tables/config.ts", n: 1, until: "M7" },
 ];
 
 const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };

@@ -82,7 +82,7 @@ When one of the free plan's daily quotas is spent anyway (an estimate
 missed, the PoC on the same account, an abuse the caps did not see),
 Cloudflare fails every call of that kind until 00:00 UTC (07:00 in
 Vietnam; public reports say the block can last minutes to hours past it).
-`dailyLimitOf` (`server/src/quota.ts`) tells such an error by Cloudflare's
+`dailyLimitOf` (`server/src/limits/quota.ts`) tells such an error by Cloudflare's
 own words:
 
 - **D1**, documented
@@ -137,7 +137,7 @@ Every other error stays `500 internal`, the storage-size ones included
 ### Budget
 
 Rows written are the scarcest resource (100,000 a day). Measured from the
-statements in `server/src/index.ts`, including index rows:
+statements in `server/src` (the router and its domain folders), including index rows:
 
 | Action | Rows written, about |
 | --- | --- |

@@ -286,8 +286,8 @@ try {
   run("fail", "a leaf module imports the framework", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { PASS } from "./rules";')));
   run("fail", "a leaf module imports the platform", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { DurableObject } from "cloudflare:workers";')));
   run("pass", "a leaf module imports the generated constants", ({ edit }) => edit("server/src/tables/config.ts", prepend('import { GAME_IDS } from "../gen/proto";')));
-  run("fail", "the quota leaf imports the platform", ({ edit }) => edit("server/src/quota.ts", prepend('import { DurableObject } from "cloudflare:workers";')));
-  run("fail", "the quota leaf imports the framework", ({ edit }) => edit("server/src/quota.ts", prepend('import { utcDayOf } from "./time";')));
+  run("fail", "the quota leaf imports the platform", ({ edit }) => edit("server/src/limits/quota.ts", prepend('import { DurableObject } from "cloudflare:workers";')), false, "is a leaf");
+  run("fail", "the quota leaf imports the framework", ({ edit }) => edit("server/src/limits/quota.ts", prepend('import { utcDayOf } from "../time";')), false, "is a leaf");
   run("fail", "a leaf module imports a neighbour of the generated constants", ({ write, edit }) => {
     write("server/src/gen/extra.ts", "export const X = 1;\n");
     edit("server/src/tables/config.ts", prepend('import { X } from "../gen/extra";'));
@@ -307,7 +307,7 @@ try {
   domain("pass", "a domain imports shared code, folder and loose", [["server/src/shared/http.ts", "export const H = 1;\n"], ["server/src/coins/pay.ts", 'import { H } from "../shared/http";\nimport { dayOf } from "../time";\nexport const P = [H, dayOf];\n']]);
   domain("fail", "a file outside every domain imports a domain", [api("coins"), ["server/src/extra.ts", 'import { COINS } from "./coins/api";\nexport const E = COINS;\n']], "outside every domain may not use coins/");
   domain("fail", "a loose file is held to its domain's graph", [["server/src/board/top.ts", 'import { judge } from "../games";\nexport const T = judge;\n']], "board/ may not use runs/");
-  domain("pass", "a loose file is its domain's public file", [["server/src/tables/pay.ts", 'import { dailyLimitOf } from "../quota";\nimport { judge } from "../games";\nexport const P = [dailyLimitOf, judge];\n']]);
+  domain("pass", "a loose file is its domain's public file", [["server/src/tables/pay.ts", 'import { judge } from "../games";\nexport const P = judge;\n']]);
   run("fail", "the router imports a domain's private file", ({ write, edit }) => {
     write("server/src/coins/ledger.ts", "export const L = 1;\n");
     edit("server/src/index.ts", prepend('import { L } from "./coins/ledger";'));

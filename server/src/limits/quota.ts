@@ -1,4 +1,4 @@
-import { DAY_MS } from "./gen/proto";
+import { DAY_MS } from "../gen/proto";
 
 // D1's texts: https://developers.cloudflare.com/d1/observability/debug-d1/ ("Free tier and storage limit errors").
 const D1_DAILY = /exceeded D1's free tier daily row (read|write) limit/i;
