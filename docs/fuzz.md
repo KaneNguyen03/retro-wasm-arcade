@@ -193,7 +193,8 @@ Two outright wins in five live hands happen about 1.9% of the time at
 
 `server/test/table-fuzz.test.ts` drives the real `CardTable` through the
 Worker, as a page does: accounts, joins and resumes over HTTP, moves over
-WebSockets. It uses only the seams of `server/test/seams.ts`. Each table
+WebSockets. It uses only the seams of `server/test/seams.ts` (`legalMoves` and
+`drawSeeds` are added there for it). Each table
 is a private room in the "standard" room, with two to four people
 (most of them old enough, with coins, to stake). It has seeded deals
 (`seeds`), bot moves at once (`timers`), and a clock held at the start of a
@@ -226,13 +227,17 @@ changed no move and got an answer.
 After each hand:
 - **Wire.** No frame any socket received holds a deal's seed, a `"seed"`
   or `"deck"` key, or (while the hand runs) `"hands"`.
-- **Wire, Tiến lên.** No frame holds another seat's hand at any point of
-  the hand, as a number of 2^20 or more. A hand that equals a public play
-  (a seat going out) is not secret.
-- **Wire, Poker.** A frame shows only the seat's own hole cards, and no
-  shown cards while the hand runs.
+- **Wire, Tiến lên.** No state frame sent while the hand runs holds
+  another seat's hand at any point of that hand, as a number of 2^20 or
+  more. A hand that equals a public play (a seat going out) is not
+  secret. The results, which show every hand left, are not checked for
+  this.
+- **Wire, Poker.** A state frame sent while the hand runs shows only the
+  seat's own hole cards, and no shown cards.
 - **Points, in D1.** The hand's `hand_points` rows are exactly the seats
-  that earned: banked whole, once. The idle seat and a seat that left earn
+  that earned: banked whole, once. Each row's `earned` is the hand's,
+  and its `points` are what the player is told, equal to `earned` unless
+  the daily cap is reached. The idle seat and a seat that left earn
   nothing, except an idle winner at the deal. Each account's `total` and
   its `weekly` rows equal the sum of its `hand_points`.
 - **Coins, in D1** (`TABLE_STAKES` on in the test environment only):

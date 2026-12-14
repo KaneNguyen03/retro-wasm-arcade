@@ -4,7 +4,8 @@ import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, FOLD, Hand, PASS } from "../src/tables/rules";
 import type { HandState, TableState } from "../src/tables/table";
 import { resume } from "./connection-helpers";
-import { clock, drained, internals, seeds, snapshot, timers } from "./seams";
+import { DAILY_POINTS } from "../src/gen/proto";
+import { clock, drained, drawSeeds, legalMoves, seeds, snapshot, timers } from "./seams";
 import { advance, coins, Msg, mulberry32, Player, settle, skew, until } from "./tables-helpers";
 
 type Rnd = () => number;
@@ -68,7 +69,7 @@ function message(r: Run, move: number, ply: number): Msg {
 }
 
 async function legal(r: Run, s: Msg): Promise<number[]> {
-  if (!r.poker) return internals(r.table, (t) => t.table().legal(s.you));
+  if (!r.poker) return legalMoves(r.table, s.you);
   const h = s.hand;
   return [FOLD, h.toCall === 0 ? CHECK : CALL, ...(h.canRaise ? [Math.min(h.minRaise, h.maxRaise), h.maxRaise] : [])];
 }
@@ -257,9 +258,15 @@ function wire(r: Run, h: HandState, holes: number[]): void {
 
 async function points(r: Run, h: HandState): Promise<void> {
   await until(async () => ((await tableState(r)).credits ?? []).length === 0, "the hand's points banked");
-  const rows = (await env.DB.prepare("SELECT account_id AS id FROM hand_points WHERE hand = ?").bind(h.key).all<{ id: string }>()).results.map((x) => x.id);
+  const banked = (await tableState(r)).hand!;
+  const credits = (await env.DB.prepare("SELECT account_id AS id, earned, points, (SELECT day_points FROM accounts WHERE id = account_id) AS day FROM hand_points WHERE hand = ?").bind(h.key).all<{ id: string; earned: number; points: number; day: number }>()).results;
+  const rows = credits.map((x) => x.id);
   const earners = (h.earned ?? []).flatMap((e, i) => (e > 0 ? [h.owners![i]!] : []));
   expect(rows.sort(), "a hand's credit is banked whole, once").toEqual(earners.sort());
+  for (const c of credits) {
+    const seat = h.owners!.indexOf(c.id);
+    expect([c.earned, c.points, banked.credited?.[seat]], "a credit banks what the hand earned, less only the daily cap, and says so").toEqual([h.earned![seat], c.day >= DAILY_POINTS ? c.points : c.earned, c.points]);
+  }
   const atDeal = h.moves.length === 0 ? h.owners![h.result!.finish[0]] : null;
   for (const id of rows) {
     expect(id === r.idle?.id && id !== atDeal, "points for a seat that never moved").toBe(false);
@@ -341,7 +348,7 @@ describe("the bot squad at a table (docs/fuzz.md)", () => {
       spy.mockRestore();
     }
     const deals = 50_000;
-    const drawn: bigint[] = await internals(host.table, (t) => Array.from({ length: deals }, () => t.makeSeed()));
+    const drawn = await drawSeeds(host.table, deals);
     let won = 0;
     for (const seed of drawn) {
       const h = new Hand(seed, -1);

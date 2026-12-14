@@ -202,6 +202,16 @@ export function alarmNow(table: string): Promise<void> {
   return inside(table, (t: any) => t.alarm());
 }
 
+/** The moves the table's rules allow `seat` now (Tiến lên: card masks, -1 a pass). */
+export function legalMoves(table: string, seat: number): Promise<number[]> {
+  return inside(table, (t: any) => t.table().legal(seat));
+}
+
+/** Draws `n` deal seeds from the table's own source, as its next deals would. */
+export function drawSeeds(table: string, n: number): Promise<bigint[]> {
+  return inside(table, (t) => Array.from({ length: n }, () => t.makeSeed()));
+}
+
 /** How many chat lines the table keeps in memory for whoever joins next (chat is never stored). */
 export function chatHistory(table: string): Promise<number> {
   return inside(table, (t: any) => (t.chatLog as unknown[]).length);
