@@ -316,7 +316,8 @@ reviews:
         rule needs the doc and, for a decision, an ADR in the same PR. Every rule needs a self-test case in
         test.js that fails without it. The import scanner and the SQL scanner must fail closed on syntax they
         cannot read. DEBT and LOOSE only shrink: flag an added entry the PR description does not justify.
-        EXCEPTIONS are permanent decisions (docs/adr/0010): flag any change to them.
+        EXCEPTIONS are permanent decisions (docs/adr/0010): flag any change to them other than moving an entry,
+        with its statement unchanged, to the file its owner's step moves it to (M6 for finishRun's credit).
 
     - path: "tools/templates/**"
       instructions: |

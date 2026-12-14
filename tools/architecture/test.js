@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { check } = require("./check");
+const { check, cycleIn, DOMAINS } = require("./check");
 
 const repo = path.resolve(__dirname, "../..");
 const realMeta = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps", "--offline"], { cwd: repo, maxBuffer: 64 << 20, encoding: "utf8" }));
@@ -28,6 +28,8 @@ function copy(rel, dest) {
   fs.cpSync(path.join(repo, rel), path.join(dest, rel), { recursive: true, filter: (s) => !s.includes("node_modules") && !s.endsWith(".wasm") });
 }
 
+const SCRATCH = /^server\/src\/extra\.\w+: in no domain folder/;
+
 let cases = 0;
 let failures = 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
@@ -43,7 +45,7 @@ function run(want, what, mutate, client = false, only = null) {
   };
   const edit = (rel, fn) => fs.writeFileSync(path.join(root, rel), fn(fs.readFileSync(path.join(root, rel), "utf8")));
   mutate({ meta, write, edit, root });
-  const errors = check({ root, metadata: meta });
+  const errors = check({ root, metadata: meta }).filter((e) => !SCRATCH.test(e));
   const got = errors.length ? "fail" : "pass";
   const stray = only ? errors.filter((e) => !e.includes(only)) : [];
   if (got !== want || stray.length) {
@@ -174,7 +176,8 @@ try {
   run("fail", "a regex with a backtick after while (...), then an import into tables/", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nlet n = 0;\nwhile (n++ < 1) /`/.test("");\nimport { SEATS } from "./tables/config";\nexport const c = SEATS;\n'));
   run("pass", "a division after a call is not a regex", ({ write }) => write("server/src/extra.ts", 'const f = (x: number) => x;\nexport const d = f(4) / 2 / f(1);\nexport const s = "it\'s";\n'));
   run("pass", "a comment that names a path inside server/src", ({ write }) => write("server/src/extra.ts", '// see "./gen/proto"\nexport const k = 1;\n'));
-  run("fail", "a comment that names another domain's file", ({ write }) => write("server/src/extra.ts", '// see "./tables/config"\nexport const k = 1;\n'), false, "did not read as an import");  run("pass", "nested templates with a brace string", ({ write }) => write("server/src/extra.ts", 'export const t = `${"}"}${`${1}`}`;\nexport const k = 1;\n'));
+  run("fail", "a comment that names another domain's file", ({ write }) => write("server/src/extra.ts", '// see "./tables/config"\nexport const k = 1;\n'), false, "did not read as an import");
+  run("pass", "nested templates with a brace string", ({ write }) => write("server/src/extra.ts", 'export const t = `${"}"}${`${1}`}`;\nexport const k = 1;\n'));
   run("fail", "a bare package not in server/package.json", ({ write }) => write("server/src/extra.ts", 'import _ from "lodash";\n'));
   run("fail", "a scoped package not in server/package.json", ({ write }) => write("server/src/extra.ts", 'import x from "@scope/pkg/sub";\n'));
   run("pass", "a scoped package that is a dependency", ({ write, edit }) => {
@@ -351,12 +354,17 @@ try {
   domain("fail", "a CRLF line continuation inside the keywords", sql("coins/x.ts", '"INS\\\r\nERT INTO weekly(points) VALUES(1)"'), "writes weekly: only board");
   domain("fail", "a misread regex cannot hide a path inside a template expression", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; export const bad = `${import("../coins/ledger")}`; // /\n']], "did not read as an import");
   domain("fail", "backticks in regexes cannot pair around a hidden import", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const a = /`/;\nconst n = <any>{} / 1; import { L } from "\\x2e\\x2e/coins/ledger"; export const x = [n, L]; const y = 1 / 1;\nconst b = /`/;\n']], "did not read as an import");
+  domain("fail", "a write verb ending a piece of SQL", sql("board/x.ts", '"DELETE " + "FROM coin_ledger WHERE 1"'), "cannot read");
+  domain("fail", "a piece of SQL starting with FROM after an expression", sql("board/x.ts", "`${n} FROM coin_ledger WHERE 1`"), "cannot read");
+  domain("fail", "INSERT OR made at run time", sql("coins/x.ts", "`INSERT OR ${n} INTO coin_ledger (a) VALUES (1)`"), "cannot read");
+  domain("fail", "INTO alone writes its table", sql("board/x.ts", '"INTO coin_ledger (a) VALUES (1)"'), "writes coin_ledger: only coins");
+  domain("fail", "SQL joined from an array", sql("board/x.ts", '["DELETE", "FROM coin_ledger"].join(" ")'), "cannot read");
   domain("fail", "a decoded write cannot cancel a hidden one", [["server/src/coins/x.ts", 'export const safe = "DELETE -- old rows\\nFROM coin_ledger";\nconst n = <any>{} / 1; export const bad = ["INSERT INTO weekly (points) VALUES (1)", n]; // /\n']], "did not read in a string");
   domain("fail", "a misread regex cannot hide an SQL write", [["server/src/coins/x.ts", 'const n = <any>{} / 1; export const s = ["INSERT INTO weekly (a) VALUES (1)", n]; // /\n']], "did not read in a string");
   domain("fail", "a misread regex cannot hide an import from another domain", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; import { L } from "../coins/ledger"; export const x = [n, L]; // /\n']], "did not read as an import");
   run("fail", "a loose file writes a table its domain does not own", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nexport const s = "INSERT INTO coin_ledger (a) VALUES (1)";\n'), false, "writes coin_ledger: only coins");
 
-  run("fail", "a DEBT entry that no longer happens", ({ edit }) => edit("server/src/tables/escrow.ts", (t) => t.replace("INSERT INTO coin_flags", "INSERT INTO coin_pairs")), false, "no longer happens");
+  run("fail", "a DEBT entry that no longer happens", ({ edit }) => edit("server/src/tables/escrow.ts", (t) => t.replace("INSERT INTO coin_flags", "SELECT 1 FROM coin_flags")), false, "no longer happens");
   run("fail", "a loose file moved into its domain but left in LOOSE", ({ write, edit, root }) => {
     const from = path.join(root, "server/src/names.ts");
     write("server/src/auth/names.ts", fs.readFileSync(from, "utf8").replace('"./gen/proto"', '"../gen/proto"'));
@@ -365,7 +373,43 @@ try {
     edit("server/src/index.ts", (t) => t.replace('from "./names"', 'from "./auth/api"'));
   }, false, "delete it from LOOSE");
   run("fail", "finishRun's credit loses its play coins to a second statement", ({ edit }) => edit("server/src/index.ts", (t) => t.replace("coins = coins + (SELECT coins FROM tickets WHERE id = ?1),", "")), false, "finishRun's credit");
-  run("fail", "finishRun's credit copied", ({ edit }) => edit("server/src/index.ts", (t) => t + "\nexport const copy = `UPDATE accounts SET total = total + (SELECT points FROM tickets WHERE id = ?1), coins = coins + (SELECT coins FROM tickets WHERE id = ?1)`;\n"), false, "more than once");
+  run("fail", "finishRun's credit copied", ({ edit }) => edit("server/src/index.ts", (t) => `${t.replace('"UPDATE accounts SET nickname = ?', '"SELECT 1 FROM accounts WHERE nickname = ?')}\nexport const copy = ${t.match(/`\s*UPDATE accounts SET\s+total[^`]*`/)[0]};\n`), false, "more than once");
+  run("fail", "finishRun's credit gains a column", ({ edit }) => edit("server/src/index.ts", (t) => t.replace("runs = runs + 1,", "runs = runs + 1, nick_changes = nick_changes,")), false, "finishRun's credit");
+
+  run("fail", "a new write to a table the router already owes", ({ edit }) => edit("server/src/index.ts", (t) => t + '\nexport const more = "DELETE FROM coin_ledger WHERE 0";\n'), false, "a new one is not owed");
+  run("fail", "a paid-off write leaves its DEBT count too high", ({ edit }) => edit("server/src/index.ts", (t) => t.replace('"DELETE FROM tickets WHERE created_at < ?"', '"SELECT 1 FROM tickets WHERE created_at < ?"')), false, "set its n to 8");
+
+  const unit = (want, what, value) => {
+    cases += 1;
+    if (Boolean(value) !== want) {
+      failures += 1;
+      console.log(`  x architecture self-test: ${what}: expected ${want}, got ${JSON.stringify(value)}`);
+    }
+  };
+  unit(false, "the domain graph has no cycle", cycleIn(DOMAINS));
+  unit(true, "a cycle of three is found", cycleIn({ a: ["b"], b: ["c"], c: ["a"] }));
+  unit(true, "a domain that uses itself is a cycle", cycleIn({ a: ["a"] }));
+  unit(false, "a diamond is no cycle", cycleIn({ a: ["b", "c"], b: ["d"], c: ["d"], d: [] }));
+  DOMAINS.limits.push("tables");
+  try {
+    run("fail", "a cycle in DOMAINS fails the check", () => {}, false, "has a cycle");
+  } finally {
+    DOMAINS.limits.pop();
+  }
+  for (const from of Object.keys(DOMAINS)) {
+    for (const to of Object.keys(DOMAINS)) {
+      if (to === from || to === "shared") continue;
+      const allowed = DOMAINS[from].includes(to);
+      domain(allowed ? "pass" : "fail", `${from}/ ${allowed ? "may" : "may not"} use ${to}/`, [api(to), [`server/src/${from}/use.ts`, `import { ${to.toUpperCase()} } from "../${to}/api";\nexport const U = ${to.toUpperCase()};\n`]], allowed ? null : `${from}/ may not use ${to}/`);
+    }
+  }
+
+  domain("fail", "a file at the top level outside every domain", [["server/src/stray.ts", "export const k = 1;\n"]], "in no domain folder");
+  domain("fail", "a file in a folder that is no domain", [["server/src/util/x.ts", "export const k = 1;\n"]], "in no domain folder");
+  domain("pass", "a file in shared/", [["server/src/shared/x.ts", "export const k = 1;\n"]]);
+  domain("fail", "an api.ts re-exports a domain its users may not use", [api("board"), ["server/src/runs/api.ts", 'export * from "../board/api";\n']], "re-exports another domain's code");
+  domain("fail", "an internal file re-exports another domain by name", [api("board"), ["server/src/runs/x.ts", 'export { BOARD } from "../board/api";\n']], "re-exports another domain's code");
+  domain("pass", "an api.ts re-exports its own files and shared code", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/shared/http.ts", "export const H = 1;\n"], ["server/src/coins/api.ts", 'export { L } from "./ledger";\nexport { H } from "../shared/http";\n']]);
 
   run("fail", "a web plugin imports from outside web/", ({ write }) => write("web/extra.js", 'import { x } from "../server/src/index";\n'));
   run("fail", "a web plugin imports an absolute path", ({ write }) => write("web/extra.js", 'import { x } from "/server/src/index.ts";\n'));

@@ -33,8 +33,16 @@ const DOMAINS = {
   runs: ["auth", "board", "coins", "limits"],
   tables: ["auth", "runs", "coins", "limits"],
 };
-const LOOSE = { "coins.ts": "coins", "crypto.ts": "shared", "games.ts": "runs", "google.ts": "auth", "names.ts": "auth", "quota.ts": "limits", "time.ts": "shared" };
-const COIN_TABLES = ["coin_settings", "coin_claims", "coin_ledger", "coin_hands", "coin_holds", "coin_table_wins", "coin_pairs", "coin_private_wins", "coin_flags"];
+const LOOSE = {
+  "coins.ts": { domain: "coins", until: "M2" },
+  "crypto.ts": { domain: "shared", until: "M3" },
+  "google.ts": { domain: "auth", until: "M3" },
+  "names.ts": { domain: "auth", until: "M3" },
+  "quota.ts": { domain: "limits", until: "M4" },
+  "games.ts": { domain: "runs", until: "M6" },
+  "time.ts": { domain: "shared", until: "M7" },
+};
+const COIN_TABLES = ["coin_settings", "coin_claims", "coin_ledger", "coin_hands", "coin_holds", "coin_table_wins", "coin_pairs", "coin_flags"];
 const WRITERS = {
   accounts: ["auth", "runs", "coins"],
   device_keys: ["auth"],
@@ -55,38 +63,38 @@ const EXCEPTIONS = [
     owner: "runs",
     file: "index.ts",
     why: "one UPDATE accounts SET writes a run's points and its play coins; split, it would write the row twice and move the read that gives the coin ledger's balance_after",
-    sql: ["total = total + (SELECT points FROM tickets WHERE id = ?1)", "coins = coins + (SELECT coins FROM tickets WHERE id = ?1)"],
+    sql: "UPDATE accounts SET total = total + (SELECT points FROM tickets WHERE id = ?1), runs = runs + 1, day_points = CASE WHEN day = ?3 THEN day_points ELSE 0 END + (SELECT points FROM tickets WHERE id = ?1), day = ?3, coins = coins + (SELECT coins FROM tickets WHERE id = ?1), coin_day_play = CASE WHEN coin_day = ?3 THEN coin_day_play ELSE 0 END + (SELECT coins FROM tickets WHERE id = ?1), coin_day_loss = CASE WHEN coin_day = ?3 THEN coin_day_loss ELSE 0 END, coin_day = ?3 WHERE id = ?2",
   },
 ];
 const DEBT = [
-  { file: "index.ts", writes: "meta", until: "M7" },
-  { file: "index.ts", writes: "rate_limits", until: "M7" },
-  { file: "index.ts", writes: "device_keys", until: "M3" },
-  { file: "index.ts", writes: "accounts", until: "M6" },
-  { file: "index.ts", writes: "tickets", until: "M7" },
-  { file: "index.ts", writes: "bests", until: "M6" },
-  { file: "index.ts", writes: "coin_ledger", until: "M6" },
-  { file: "index.ts", writes: "weekly", until: "M6" },
-  { file: "index.ts", writes: "table_writes", until: "M7" },
-  { file: "index.ts", writes: "coin_claims", until: "M7" },
-  { file: "index.ts", writes: "coin_hands", until: "M7" },
-  { file: "index.ts", writes: "table_hands", until: "M7" },
-  { file: "index.ts", writes: "table_holds", until: "M7" },
-  { file: "index.ts", writes: "hand_points", until: "M7" },
-  { file: "index.ts", imports: "tables/config.ts", until: "M7" },
-  { file: "index.ts", imports: "tables/table.ts", until: "M7" },
-  { file: "index.ts", imports: "tables/points.ts", until: "M7" },
-  { file: "index.ts", imports: "tables/lobby.ts", until: "M7" },
-  { file: "tables/table.ts", writes: "table_holds", until: "M4" },
-  { file: "tables/table.ts", writes: "table_hands", until: "M4" },
-  { file: "tables/table.ts", writes: "table_writes", until: "M4" },
-  { file: "tables/points.ts", writes: "hand_points", until: "M6" },
-  { file: "tables/points.ts", writes: "accounts", until: "M6" },
-  { file: "tables/points.ts", writes: "weekly", until: "M6" },
-  { file: "tables/points.ts", writes: "table_writes", until: "M6" },
-  { file: "tables/escrow.ts", writes: "coin_pairs", until: "M2" },
-  { file: "tables/escrow.ts", writes: "coin_table_wins", until: "M2" },
-  { file: "tables/escrow.ts", writes: "coin_flags", until: "M2" },
+  { file: "index.ts", writes: "meta", n: 3, until: "M7" },
+  { file: "index.ts", writes: "rate_limits", n: 4, until: "M7" },
+  { file: "index.ts", writes: "device_keys", n: 4, until: "M3" },
+  { file: "index.ts", writes: "accounts", n: 5, until: "M6" },
+  { file: "index.ts", writes: "tickets", n: 9, until: "M7" },
+  { file: "index.ts", writes: "bests", n: 1, until: "M6" },
+  { file: "index.ts", writes: "coin_ledger", n: 1, until: "M6" },
+  { file: "index.ts", writes: "weekly", n: 4, until: "M6" },
+  { file: "index.ts", writes: "table_writes", n: 3, until: "M7" },
+  { file: "index.ts", writes: "coin_claims", n: 1, until: "M7" },
+  { file: "index.ts", writes: "coin_hands", n: 1, until: "M7" },
+  { file: "index.ts", writes: "table_hands", n: 1, until: "M7" },
+  { file: "index.ts", writes: "table_holds", n: 1, until: "M7" },
+  { file: "index.ts", writes: "hand_points", n: 1, until: "M7" },
+  { file: "index.ts", imports: "tables/config.ts", n: 1, until: "M7" },
+  { file: "index.ts", imports: "tables/table.ts", n: 3, until: "M7" },
+  { file: "index.ts", imports: "tables/points.ts", n: 1, until: "M7" },
+  { file: "index.ts", imports: "tables/lobby.ts", n: 2, until: "M7" },
+  { file: "tables/table.ts", writes: "table_holds", n: 2, until: "M4" },
+  { file: "tables/table.ts", writes: "table_hands", n: 2, until: "M4" },
+  { file: "tables/table.ts", writes: "table_writes", n: 3, until: "M4" },
+  { file: "tables/points.ts", writes: "hand_points", n: 1, until: "M6" },
+  { file: "tables/points.ts", writes: "accounts", n: 1, until: "M6" },
+  { file: "tables/points.ts", writes: "weekly", n: 1, until: "M6" },
+  { file: "tables/points.ts", writes: "table_writes", n: 1, until: "M6" },
+  { file: "tables/escrow.ts", writes: "coin_pairs", n: 1, until: "M2" },
+  { file: "tables/escrow.ts", writes: "coin_table_wins", n: 1, until: "M2" },
+  { file: "tables/escrow.ts", writes: "coin_flags", n: 1, until: "M2" },
 ];
 
 const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };
@@ -444,12 +452,32 @@ function domainOf(rel) {
   if (PLATFORM.includes(rel)) return "platform";
   const top = rel.split("/")[0];
   if (rel.includes("/") && Object.hasOwn(DOMAINS, top)) return top;
-  return Object.hasOwn(LOOSE, rel) ? LOOSE[rel] : null;
+  return Object.hasOwn(LOOSE, rel) ? LOOSE[rel].domain : null;
+}
+
+function cycleIn(graph) {
+  const state = new Map();
+  const visit = (d, trail) => {
+    if (state.get(d) === "done") return null;
+    if (state.get(d) === "open") return [...trail.slice(trail.indexOf(d)), d];
+    state.set(d, "open");
+    for (const next of graph[d] || []) {
+      const cycle = visit(next, [...trail, d]);
+      if (cycle) return cycle;
+    }
+    state.set(d, "done");
+    return null;
+  };
+  for (const d of Object.keys(graph)) {
+    const cycle = visit(d, []);
+    if (cycle) return cycle;
+  }
+  return null;
 }
 
 function domainImport(from, to, target) {
   if (!to || to === "router" || to === "platform" || to === from || to === "shared") return null;
-  if (target !== `${to}/api.ts` && LOOSE[target] !== to) return `${to}/ is reached only through ${to}/api.ts`;
+  if (target !== `${to}/api.ts` && LOOSE[target]?.domain !== to) return `${to}/ is reached only through ${to}/api.ts`;
   if (from === "router" || (DOMAINS[from] || []).includes(to)) return null;
   return from && Object.hasOwn(DOMAINS, from) ? `${from}/ may not use ${to}/ (it may use ${[...DOMAINS[from], "shared"].join(", ")})` : `a file outside every domain may not use ${to}/`;
 }
@@ -459,7 +487,8 @@ function sqlWrites(tokens) {
   for (const tok of tokens) {
     if (tok.type !== "string") continue;
     const sql = tok.value.replace(/('(?:[^']|'')*'|"(?:[^"]|"")*")|\/\*[\s\S]*?(?:\*\/|$)|--[^\n]*/g, (m, literal) => literal || " ");
-    for (const m of sql.matchAll(/\b(INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE(?:\s+OR\s+\w+)?)\b/gi)) {
+    if (/\b(INSERT|REPLACE|DELETE)(\s+OR(\s+\w+)?)?\s*$/i.test(sql) || /^\s*FROM\s+\S/i.test(sql)) found.push({ table: null, line: tok.line });
+    for (const m of sql.matchAll(/\b(INTO|DELETE\s+FROM|UPDATE(?:\s+OR\s+\w+)?)\b/gi)) {
       const rest = sql.slice(m.index + m[0].length);
       const update = /^update/i.test(m[1]);
       if (update && /\bDO\s+$/i.test(sql.slice(0, m.index))) continue;
@@ -491,6 +520,7 @@ function checkServer(root) {
   for (const file of files) {
     const rel = posix(path.relative(src, file));
     const shown = `${SERVER}/${rel}`;
+    if (!domainOf(rel)) errors.push(`${shown}: in no domain folder; put it in one (${Object.keys(DOMAINS).join(", ")}) (docs/architecture.md, "Server domains")`);
     const out = [];
     edges.set(rel, out);
     const text = fs.readFileSync(file, "utf8");
@@ -540,6 +570,11 @@ function checkServer(root) {
         errors.push(`${at}: only types may be imported from index.ts (use import type), so the router has no runtime cycle`);
       }
       const crossing = domainImport(domainOf(rel), domainOf(r.rel), r.rel);
+      const from = domainOf(rel);
+      const to = domainOf(r.rel);
+      if (imp.kind === "export" && from !== "router" && to !== from && Object.hasOwn(DOMAINS, to) && to !== "shared") {
+        errors.push(`${at}: re-exports another domain's code; a domain exports only its own, or its users would reach ${to}/ past the graph`);
+      }
       if (crossing) found.push({ key: `${rel} imports ${r.rel}`, message: `${at}: ${crossing} (docs/architecture.md, "Server domains")` });
       read.set(r.rel, (read.get(r.rel) || 0) + 1);
       if (!imp.typeOnly && !r.wasm) out.push(r.rel);
@@ -572,18 +607,24 @@ function checkServer(root) {
   }
 
   const debtKey = (d) => `${d.file} ${d.writes ? `writes ${d.writes}` : `imports ${d.imports}`}`;
-  const owed = new Set(DEBT.map(debtKey));
-  for (const f of found) if (!owed.has(f.key)) errors.push(f.message);
-  const happening = new Set(found.map((f) => f.key));
-  for (const d of DEBT) {
-    if (!happening.has(debtKey(d))) errors.push(`${SERVER}/${d.file}: the DEBT entry "${debtKey(d)}" no longer happens (owed until ${d.until}); delete it from DEBT in tools/architecture/check.js`);
+  const owed = new Map(DEBT.map((d) => [debtKey(d), d]));
+  const happening = new Map();
+  for (const f of found) happening.set(f.key, [...(happening.get(f.key) || []), f.message]);
+  for (const [key, messages] of happening) if (!owed.has(key)) errors.push(...messages);
+  for (const [key, d] of owed) {
+    const messages = happening.get(key) || [];
+    if (!messages.length) errors.push(`${SERVER}/${d.file}: the DEBT entry "${key}" no longer happens (owed until ${d.until}); delete it from DEBT in tools/architecture/check.js`);
+    else if (messages.length > d.n) errors.push(`${SERVER}/${key}: ${messages.length} times, DEBT owes ${d.n} (until ${d.until}); a new one is not owed: ${messages.join("; ")}`);
+    else if (messages.length !== d.n) errors.push(`${SERVER}/${key}: ${messages.length} times now, DEBT owes ${d.n}; set its n to ${messages.length} in tools/architecture/check.js`);
   }
-  for (const file of Object.keys(LOOSE)) {
-    if (!edges.has(file)) errors.push(`${SERVER}/${file}: gone from the top level; delete it from LOOSE in tools/architecture/check.js`);
+  for (const [file, { until }] of Object.entries(LOOSE)) {
+    if (!edges.has(file)) errors.push(`${SERVER}/${file}: gone from the top level (planned for ${until}); delete it from LOOSE in tools/architecture/check.js`);
   }
+  const cycle = cycleIn(DOMAINS);
+  if (cycle) errors.push(`DOMAINS in tools/architecture/check.js has a cycle (${cycle.join(" -> ")}); the domain graph has none (docs/adr/0010)`);
   for (const e of EXCEPTIONS) {
     const file = path.join(src, e.file);
-    const whole = fs.existsSync(file) ? tokenize(fs.readFileSync(file, "utf8")).filter((t) => t.type === "string" && e.sql.every((s) => t.value.replace(/\s+/g, " ").includes(s))).length : 0;
+    const whole = fs.existsSync(file) ? tokenize(fs.readFileSync(file, "utf8")).filter((t) => t.type === "string" && t.value.replace(/\s+/g, " ").trim() === e.sql).length : 0;
     if (whole !== 1) {
       errors.push(`${SERVER}/${e.file}: ${e.name} (owned by ${e.owner}) is ${whole ? "there more than once" : "not there whole"}: ${e.why} (docs/adr/0010); it moves only with its entry in EXCEPTIONS in tools/architecture/check.js`);
     }
@@ -693,5 +734,5 @@ function main() {
   console.log("architecture: crate layers, the pure crates' sources, server and web imports, the server's domains and table writers, the client's fetches ok");
 }
 
-module.exports = { check, imports };
+module.exports = { check, imports, cycleIn, DOMAINS };
 if (require.main === module) main();
