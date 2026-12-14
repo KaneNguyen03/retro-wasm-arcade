@@ -1,6 +1,6 @@
 # 0009. Online hands earn weekly points
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-14 (an auto-finish is never a move of one's own, below)
 - Date: 2026-12-12
 - Source: this PR (B1 of "online Tiến lên hands earn weekly points"); the plan and its review in the coordinator's reports
 
@@ -22,8 +22,8 @@ When a Tiến lên hand ends, `arcade_core::hand_points::tien_len` (through
 `tl_points` in the server's wasm) gives each seat its points: the offline
 Bàn tập score (place, rounds won, chops; multiplier 1) through
 `proto::points_for` with the win bonus and no new-best bonus, for a person
-who did not leave and made a move of their own (an auto-finish while at the
-table counts); at a hand won at the deal, its winner only, when present.
+who did not leave and made a move of their own (a play or a pass from their
+socket); at a hand won at the deal, its winner only, when present.
 
 The table queues the seats that earned as a credit in its state, saves the
 hand's end, then banks the credit in one D1 batch (`server/src/tables/points.ts`):
@@ -51,3 +51,10 @@ unsent.
   `hand_points::tien_len` and nothing else in the table's frame.
 - Revisit if the board needs online and offline points apart, or if a game's
   online score should differ from its offline one.
+
+Amended 2026-12-14 (item 67): an auto-finish made while the player was
+connected and not away used to count as their own move. A reconnect or a
+reaction lifts "away", so a seat whose every turn was played for it could
+reconnect or react just before its auto-finish and earn (found by the bot
+squad's server fuzz). Now only a play or a pass from the player's socket is
+a move of their own, for the points and for the idle rule alike.

@@ -200,6 +200,13 @@ export async function coins(id: string): Promise<number> {
   return row!.coins;
 }
 
+export async function banked(id: string): Promise<{ total: number; dayPoints: number; week: number; rows: { hand: string; earned: number; points: number }[] }> {
+  const a = (await env.DB.prepare("SELECT total, day_points FROM accounts WHERE id = ?").bind(id).first<{ total: number; day_points: number }>())!;
+  const w = (await env.DB.prepare("SELECT COALESCE(SUM(points), 0) AS points FROM weekly WHERE account_id = ?").bind(id).first<{ points: number }>())!;
+  const rows = (await env.DB.prepare("SELECT hand, earned, points FROM hand_points WHERE account_id = ? ORDER BY at, hand").bind(id).all<{ hand: string; earned: number; points: number }>()).results;
+  return { total: a.total, dayPoints: a.day_points, week: w.points, rows };
+}
+
 const SEED_TRIES = 100_000;
 
 /** Deals at this table from seeds without an outright win (which would end a hand at the deal), or with `outright` only from seeds with one (four seats, the default rules). */
