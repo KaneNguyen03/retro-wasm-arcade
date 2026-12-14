@@ -1406,8 +1406,10 @@ async function main() {
     const lines = api.log.join("").split("\n");
     const preflights = lines.filter((l) => /\] OPTIONS \//.test(l));
     const rec = { viewport: "server", screen: "no-preflight", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
+    const requests = lines.filter((l) => /\] (GET|POST|PUT) \//.test(l)).length;
+    rec.checks.push({ name: "the wrangler dev log holds the run's requests", ok: requests > 0, detail: `${requests} requests` });
     rec.checks.push({ name: "no CORS preflight reached the server in the whole run (the wrangler dev log)", ok: preflights.length === 0, detail: `${preflights.length} OPTIONS: ${preflights.slice(0, 3).join(" | ")}` });
-    rec.notes.push(`${lines.filter((l) => /\] (GET|POST|PUT) \//.test(l)).length} requests in the log, ${preflights.length} OPTIONS`);
+    rec.notes.push(`${requests} requests in the log, ${preflights.length} OPTIONS`);
     rec.ok = rec.checks.every((c) => c.ok);
     printRecord(rec);
     records.push(rec);
