@@ -166,9 +166,8 @@
   function observe(path, r, used) {
     var d = r.data;
     // Only the server's explicit "key_revoked" (a well-formed key it does not
-    // know, or no longer accepts), for the key still stored, forgets the
-    // stored account; any other 401, a proxy error, a timeout or an answer for
-    // a key this page has replaced since leaves it alone.
+    // know, or no longer accepts) forgets the stored account; any other 401,
+    // a proxy error or a timeout leaves it alone.
     var gone = load("net.account");
     if (r.status === 401 && d && d.error === "key_revoked" && gone && gone.key === used) {
       // The key is gone (signed out, or revoked by a new recovery code on

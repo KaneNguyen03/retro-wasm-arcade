@@ -292,6 +292,7 @@ pub struct OnlineLedger {
     now: f64,
     changes: u32,
     numbers: Option<Numbers>,
+    numbers_of: Option<String>,
     me_req: Option<u32>,
     me_at: Option<f64>,
     refresh_at: Option<f64>,
@@ -323,6 +324,7 @@ impl OnlineLedger {
             now: local_now,
             changes,
             numbers: None,
+            numbers_of: None,
             me_req: None,
             me_at: None,
             refresh_at: None,
@@ -348,13 +350,13 @@ impl OnlineLedger {
         self.me_at = Some(self.now);
     }
 
-    fn read_numbers(&mut self, r: &Reply) -> bool {
-        match (r.num("total"), r.num("week"), r.num("runs")) {
-            (Some(total), Some(week), Some(runs)) if self.numbers.is_none_or(|n| runs >= n.runs) => {
+    fn read_numbers(&mut self, r: &Reply) {
+        if let (Some(total), Some(week), Some(runs)) = (r.num("total"), r.num("week"), r.num("runs")) {
+            let id = r.get("id");
+            if id != self.numbers_of.as_deref() || self.numbers.is_none_or(|n| runs >= n.runs) {
                 self.numbers = Some(Numbers { total, week, runs });
-                true
+                self.numbers_of = id.map(str::to_owned);
             }
-            _ => false,
         }
     }
 
@@ -436,11 +438,7 @@ impl OnlineLedger {
                         None => Step::Sending(handle),
                         Some(r) if r.ok() => {
                             if self.slots[i].changes == self.changes {
-                                if self.read_numbers(&r) {
-                                    if let Some(h) = self.me_req.take() {
-                                        self.net.forget(h);
-                                    }
-                                }
+                                self.read_numbers(&r);
                                 // The board has moved.
                                 self.board_at = None;
                             }
@@ -529,6 +527,7 @@ impl Ledger for OnlineLedger {
             }
             self.me_at = None;
             self.numbers = None;
+            self.numbers_of = None;
             self.board = None;
             self.board_at = None;
         }
@@ -1208,6 +1207,24 @@ mod tests {
         w.borrow_mut().answer("/v1/me", 200, "total=700\nweek=70\nruns=40");
         l.poll(NOW + 13.0);
         assert_eq!((l.total(), l.this_week(), l.runs()), (Some(700), Some(70), Some(40)));
+    }
+
+    #[test]
+    fn another_accounts_numbers_are_taken_even_with_fewer_runs_and_the_same_accounts_older_ones_are_not() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "id=A\ntotal=900\nweek=90\nruns=40");
+        l.poll(NOW);
+        l.refresh();
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/me", 200, "id=G\ntotal=50\nweek=5\nruns=5");
+        l.poll(NOW + 2.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(50), Some(5), Some(5)), "another tab signed out: the guest's numbers");
+        l.refresh();
+        l.poll(NOW + 3.0);
+        w.borrow_mut().answer("/v1/me", 200, "id=G\ntotal=40\nweek=4\nruns=4");
+        l.poll(NOW + 4.0);
+        assert_eq!(l.runs(), Some(5), "an older answer for the same account");
     }
 
     #[test]

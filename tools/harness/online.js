@@ -391,6 +391,9 @@ async function runViewport(browser, site, api, viewport, opts) {
     check("the table's sheet goes back to the hub", await d.until((a) => a.screen === "menu" && !a.moving, 120), "still not at the hub");
     const me = await waitCall((c) => c.path === "/v1/me" && calls.indexOf(c) >= from);
     check("back at the hub from an online table, the hub asks for its numbers again", Boolean(me) && me.status === 200, me ? `HTTP ${me.status}` : "no /v1/me");
+    await d.frames(180);
+    const asked = calls.slice(from).filter((c) => c.path === "/v1/me").length;
+    check("and asks once", asked === 1, `${asked} asked`);
   });
 
   let toldEarlier = null;
