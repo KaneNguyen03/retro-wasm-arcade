@@ -34,9 +34,6 @@ const DOMAINS = {
   tables: ["auth", "runs", "coins", "limits"],
 };
 const LOOSE = {
-  "crypto.ts": { domain: "shared", until: "M3" },
-  "google.ts": { domain: "auth", until: "M3" },
-  "names.ts": { domain: "auth", until: "M3" },
   "quota.ts": { domain: "limits", until: "M4" },
   "games.ts": { domain: "runs", until: "M6" },
   "time.ts": { domain: "shared", until: "M7" },
@@ -66,10 +63,9 @@ const EXCEPTIONS = [
   },
 ];
 const DEBT = [
-  { file: "index.ts", writes: "meta", n: 3, until: "M7" },
-  { file: "index.ts", writes: "rate_limits", n: 4, until: "M7" },
-  { file: "index.ts", writes: "device_keys", n: 4, until: "M3" },
-  { file: "index.ts", writes: "accounts", n: 5, until: "M6" },
+  { file: "index.ts", writes: "meta", n: 2, until: "M7" },
+  { file: "index.ts", writes: "rate_limits", n: 3, until: "M7" },
+  { file: "index.ts", writes: "accounts", n: 1, until: "M6" },
   { file: "index.ts", writes: "tickets", n: 9, until: "M7" },
   { file: "index.ts", writes: "bests", n: 1, until: "M6" },
   { file: "index.ts", writes: "coin_ledger", n: 1, until: "M6" },
@@ -93,6 +89,7 @@ const DEBT = [
   { file: "tables/points.ts", writes: "table_writes", n: 1, until: "M6" },
   { file: "coins/escrow.ts", imports: "tables/config.ts", n: 1, until: "M7" },
   { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M7" },
+  { file: "auth/accounts.ts", imports: "board/api.ts", n: 1, until: "M5" },
 ];
 
 const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };

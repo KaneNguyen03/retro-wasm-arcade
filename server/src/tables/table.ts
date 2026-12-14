@@ -19,6 +19,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
 import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
+import { isRevoked } from "../auth/api";
 import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "../coins/api";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../time";
@@ -2311,11 +2312,7 @@ export class CardTable extends DurableObject<Env> {
 
   /** The key hashes among these that no device key matches any more. */
   private async revoked(hashes: string[]): Promise<Set<string>> {
-    const want = [...new Set(hashes.filter((h) => /^[0-9a-f]{64}$/.test(h)))];
-    if (want.length === 0) return new Set();
-    const rows = (await this.db.prepare(`SELECT hash FROM device_keys WHERE hash IN (${want.map(() => "?").join(",")})`).bind(...want).all<{ hash: string }>()).results;
-    const live = new Set(rows.map((r) => r.hash));
-    return new Set(want.filter((h) => !live.has(h)));
+    return isRevoked(this.db, hashes);
   }
 
   private inRoom(account: string): boolean {

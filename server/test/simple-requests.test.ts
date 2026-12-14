@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { handle, LIMITS } from "../src/index";
-import { googleNonce, GoogleJwk, KeySource } from "../src/google";
+import { googleNonce, GoogleJwk, KeySource } from "../src/auth/google";
 import { RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { call, CallOptions, freshIp, MINUTE, newAccount, NOW } from "./helpers";
 import { plainDeals, Player, settle } from "./tables-helpers";

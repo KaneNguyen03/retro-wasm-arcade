@@ -2,7 +2,7 @@
 // `clean` in web/arcade_device.js), applied again here because the server
 // trusts no client.
 
-import { NAME_LETTERS, NICKNAME_MAX } from "./gen/proto";
+import { NAME_LETTERS, NICKNAME_MAX } from "../gen/proto";
 
 /**
  * NFC, ASCII letters and digits, NAME_LETTERS, space, dot, dash, underscore;

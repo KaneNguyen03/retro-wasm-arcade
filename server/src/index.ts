@@ -3,13 +3,17 @@
 // docs/backend.md describes the API, the data model, the caps and the deploy.
 
 import { BEST_BONUS, judge, pointsFor } from "./games";
-import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, DAILY_POINTS, GAME_IDS, RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "./gen/proto";
+import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, GAME_IDS, RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "./gen/proto";
 import { dailyLimitOf, quotaResetAt } from "./quota";
-import { blockedNickname, cleanNickname } from "./names";
-import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
 import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
-import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
+import type { Account, KeySource } from "./auth/api";
+import { authed, createAccount, googleKeys, googleLink, googleNonce, keyOf, newRecovery, profile, recover, requireAccount, setNickname, signOut } from "./auth/api";
+import { boardGen, invalidate } from "./board/api";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins/api";
+import { countIp, ipHashOf, limitIp, limitReads, overIpLimit } from "./limits/api";
+import { HOUR_MS, LIMITS } from "./shared/config";
+import { newId, sha256 } from "./shared/crypto";
+import { clientIp, HttpError, json } from "./shared/http";
 import { dealRows, gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS, tableBudgets } from "./tables/config";
 import type { AdmitRequest } from "./tables/table";
 import { HAND_POINTS_KEPT_MS } from "./tables/points";
@@ -17,6 +21,8 @@ import { HAND_POINTS_KEPT_MS } from "./tables/points";
 // The Durable Objects of the online tables (docs/online-tables.md).
 export { CardTable } from "./tables/table";
 export { TableLobby } from "./tables/lobby";
+export { LIMITS } from "./shared/config";
+export { clientIp, ipv6Prefix64 } from "./shared/http";
 
 export interface Env {
   DB: D1Database;
@@ -57,80 +63,10 @@ export interface Deps {
   waitUntil?: (work: Promise<unknown>) => void;
 }
 
-/** Every limit in one place; docs/backend.md says why each value. */
-export const LIMITS = {
-  /** Points one account can bank per day (Vietnam clock), from runs and online hands together. */
-  dailyPoints: DAILY_POINTS,
-  /** A run ticket must be spent within this time. */
-  ticketTtlMs: 2 * 3600 * 1000,
-  /** Run tickets an account may take per hour. */
-  ticketsPerAccountHour: 90,
-  /** Unspent, unexpired tickets an account may hold at once. */
-  openTickets: 3,
-  /** Nickname changes per account per day. */
-  nicknameChangesPerDay: 10,
-  /** Device keys per account; the oldest is dropped beyond this. */
-  deviceKeys: 5,
-  /** Per IP address and hour. */
-  accountsPerIpHour: 20,
-  /** New guest accounts per address and day (a classroom, and some slack):
-   *  with the hands cap per account, what bounds one address at the tables. */
-  accountsPerIpDay: 50,
-  recoveriesPerIpHour: 10,
-  writesPerIpHour: 1_200,
-  /** Per IP address and minute, for reads; kept per Worker instance only. */
-  readsPerIpMinute: 120,
-  /** Rows on the leaderboard. */
-  boardSize: 50,
-  /** How long one isolate keeps the board's top rows, in ms. */
-  boardCacheMs: 60_000,
-  /** Counts of the players ahead of a position kept at once, per isolate. */
-  rankCountsKept: 10_000,
-  /** How long one isolate keeps the counts of the players ahead of a position, in ms. */
-  rankCountMs: 300_000,
-  /** Metered fresh rank counts an account may make an hour; past it, its last rank this week, not fresh. */
-  rankCountsPerAccountHour: 30,
-  /** Metered fresh rank counts an address may make an hour: forty accounts behind it at their own hourly budget. */
-  rankCountsPerIpHour: 1_200,
-  /** D1 rows fresh rank counts may read in a UTC day, at all isolates. */
-  rankRowsDay: 1_500_000,
-  /** A fresh rank count that reads at least this many rows is metered against the account and the address. */
-  rankMeterRows: 200,
-  /** The rows reserved for one fresh rank count before it runs: its worst case and the fetch of the week's 1,000th row. */
-  rankReserveRows: 2 * (BOARD_RANK_CAP + 50),
-  /** D1 rows the budget writes at most for one fresh count (reserving the day, the account and the address; settling the day, the player's row and the address), counted with the tables' D1 rows. */
-  rankBudgetWrites: 6,
-  /** The share of the tables' D1 tally the budget's own writes may take in a UTC day (10,000 of 25,000; 600 of the PoC's 1,500); past it, fresh counts answer not fresh and the tables keep the rest. */
-  rankWritesShare: 0.4,
-  /** How long a board view waits on a fill or count another view started before it starts its own, in ms. */
-  boardWaitMs: 10_000,
-  /** Largest request body, in bytes. */
-  maxBody: 2_048,
-  /** Table joins (quick join, private rooms, a room code) per address and hour. */
-  tableJoinsPerIpHour: 300,
-  /** Comebacks to a seat already held (resume) per address and hour, counted
-   *  apart from joins: a class on one address never loses its reconnects to
-   *  its own joins. */
-  tableResumesPerIpHour: 300,
-  /** Private rooms opened per address and hour (an account also hosts at most two at once). */
-  roomsPerIpHour: 10,
-  /** Wrong private room codes per address and hour (code guessing). */
-  codeGuessesPerIpHour: 20,
-};
 
-const HOUR_MS = 3600 * 1000;
 
 // --- Responses -------------------------------------------------------------
 
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message = code,
-  ) {
-    super(message);
-  }
-}
 
 function dailyLimitReached(): HttpError {
   return new HttpError(503, "daily_limit", "the free plan's daily limit is reached; it resets at 00:00 UTC");
@@ -156,12 +92,6 @@ async function saysDailyLimit(res: Response): Promise<boolean> {
   return body?.error === "daily_limit";
 }
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-  });
-}
 
 function allowedOrigin(origin: string | null, env: Env): boolean {
   if (!origin) {
@@ -227,347 +157,10 @@ async function body(req: Request): Promise<Record<string, unknown>> {
   throw new HttpError(400, "bad_json");
 }
 
-/**
- * The address limits are counted against: the IPv4 address, or the /64 of an
- * IPv6 address (one connection usually holds a whole /64, so counting each
- * address would make the limits meaningless). Only Cloudflare's own
- * CF-Connecting-IP is read; X-Forwarded-For is client-controlled.
- */
-export function clientIp(req: Request): string {
-  const ip = (req.headers.get("cf-connecting-ip") || "local").trim().toLowerCase();
-  return ip.includes(":") ? ipv6Prefix64(ip) : ip;
-}
 
-/** The first four groups of an IPv6 address, expanded: "2001:db8:0:1::/64". */
-export function ipv6Prefix64(ip: string): string {
-  const bare = ip.replace(/%.*$/, "");
-  const [head, tail] = bare.includes("::") ? bare.split("::", 2) : [bare, null];
-  const left = head ? head.split(":") : [];
-  const right = tail ? tail.split(":") : [];
-  // An embedded IPv4 tail ("::ffff:1.2.3.4") counts as two groups.
-  const width = (parts: string[]) => parts.reduce((n, p) => n + (p.includes(".") ? 2 : 1), 0);
-  const groups = tail === null ? left : [...left, ...Array(Math.max(0, 8 - width(left) - width(right))).fill("0"), ...right];
-  return groups.slice(0, 4).map((g) => (g.includes(".") ? g : String(parseInt(g || "0", 16).toString(16)))).join(":") + "::/64";
-}
 
-// --- Rate limits -------------------------------------------------------------
 
-let saltCache: string | null = null;
-
-/** The salt for IP hashes: random, made on first use, kept in `meta`. */
-async function ipSalt(db: D1Database): Promise<string> {
-  if (saltCache) {
-    return saltCache;
-  }
-  const fresh = newId() + newId();
-  await db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('ip_salt', ?)").bind(fresh).run();
-  const row = await db.prepare("SELECT value FROM meta WHERE key = 'ip_salt'").first<{ value: string }>();
-  saltCache = row ? row.value : fresh;
-  return saltCache;
-}
-
-async function ipHashOf(env: Env, req: Request): Promise<string> {
-  return (await sha256((await ipSalt(env.DB)) + clientIp(req))).slice(0, 32);
-}
-
-/** Whether this address is already past a per-IP hourly limit (counts nothing). */
-async function overIpLimit(env: Env, req: Request, kind: string, max: number, now: number): Promise<boolean> {
-  const ipHash = await ipHashOf(env, req);
-  const row = await env.DB.prepare("SELECT count FROM rate_limits WHERE key = ? AND window_start = ?")
-    .bind(`${kind}:${ipHash}`, Math.floor(now / HOUR_MS))
-    .first<{ count: number }>();
-  return !!row && row.count >= max;
-}
-
-/** Counts one request against a per-IP limit (hourly, or per `windowMs`); throws 429 past it. */
-async function limitIp(env: Env, req: Request, kind: string, max: number, now: number, windowMs = HOUR_MS): Promise<void> {
-  if ((await countIp(env, req, kind, now, windowMs)) > max) {
-    throw new HttpError(429, "rate_limited", `too many ${kind} requests from this address; try again later`);
-  }
-}
-
-async function countIp(env: Env, req: Request, kind: string, now: number, windowMs = HOUR_MS): Promise<number> {
-  const ipHash = await ipHashOf(env, req);
-  // Windows are numbered in hours (a day's window is the hour it starts),
-  // so the daily clean-up keeps any window less than a day old.
-  const window = Math.floor(now / windowMs) * (windowMs / HOUR_MS);
-  const row = await env.DB.prepare(
-    `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
-     ON CONFLICT(key) DO UPDATE SET
-       count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END,
-       window_start = excluded.window_start
-     RETURNING count`,
-  )
-    .bind(`${kind}:${ipHash}`, window)
-    .first<{ count: number }>();
-  return row ? row.count : 0;
-}
-
-// Reads are limited per Worker instance, in memory: best effort, no writes.
-const reads = new Map<string, { minute: number; count: number }>();
-
-function limitReads(req: Request, now: number): void {
-  const ip = clientIp(req);
-  const minute = Math.floor(now / 60_000);
-  const entry = reads.get(ip);
-  if (!entry || entry.minute !== minute) {
-    if (reads.size > 10_000) {
-      reads.clear();
-    }
-    reads.set(ip, { minute, count: 1 });
-    return;
-  }
-  entry.count += 1;
-  if (entry.count > LIMITS.readsPerIpMinute) {
-    throw new HttpError(429, "rate_limited", "too many requests from this address; try again later");
-  }
-}
-
-// --- Accounts ----------------------------------------------------------------
-
-interface Account {
-  id: string;
-  nickname: string;
-  total: number;
-  runs: number;
-  day: number;
-  day_points: number;
-  nick_day: number;
-  nick_changes: number;
-  google_sub: string | null;
-  coins: number;
-  coin_day: number;
-  coin_day_play: number;
-}
-
-const DEVICE_KEY = /^nak_[A-Za-z0-9_-]{43}$/;
 const TICKET = /^[A-Za-z0-9_-]{22}$/;
-
-function keyOf(req: Request, input: Record<string, unknown>): string {
-  const auth = req.headers.get("authorization") || "";
-  for (const key of [auth.startsWith("Bearer ") ? auth.slice(7) : "", input.key]) {
-    if (typeof key === "string" && DEVICE_KEY.test(key)) {
-      return key;
-    }
-  }
-  return "";
-}
-
-async function authed(env: Env, key: string): Promise<Account | null> {
-  if (!key) {
-    return null;
-  }
-  return env.DB.prepare(
-    `SELECT a.id, a.nickname, a.total, a.runs, a.day, a.day_points, a.nick_day, a.nick_changes, a.google_sub,
-            a.coins, a.coin_day, a.coin_day_play
-     FROM device_keys k JOIN accounts a ON a.id = k.account_id WHERE k.hash = ?`,
-  )
-    .bind(await sha256(key))
-    .first<Account>();
-}
-
-async function requireAccount(env: Env, key: string): Promise<Account> {
-  const account = await authed(env, key);
-  if (!account) {
-    // Only a well-formed key that is not (or no longer) known says
-    // "key_revoked": it is what tells the page to forget its stored key.
-    if (key) {
-      throw new HttpError(401, "key_revoked", "this device key is not valid any more");
-    }
-    throw new HttpError(401, "unauthorized", "missing device key");
-  }
-  return account;
-}
-
-async function weekPoints(env: Env, id: string, week: number): Promise<number> {
-  const row = await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, id).first<{ points: number }>();
-  return row ? row.points : 0;
-}
-
-async function profile(env: Env, a: Account, now: number) {
-  const week = weekOf(now);
-  return {
-    id: a.id,
-    nickname: a.nickname,
-    total: a.total,
-    week: await weekPoints(env, a.id, week),
-    runs: a.runs,
-    today: a.day === dayOf(now) ? a.day_points : 0,
-    dailyCap: LIMITS.dailyPoints,
-    weekId: week,
-    weekEndsAt: weekStart(week + 1),
-    google: a.google_sub !== null,
-    coins: a.coins,
-  };
-}
-
-/** Adds a device key to an account, dropping the oldest past the limit. */
-async function addDeviceKey(env: Env, accountId: string, now: number): Promise<string> {
-  const key = newDeviceKey();
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO device_keys (hash, account_id, created_at) VALUES (?, ?, ?)").bind(await sha256(key), accountId, now),
-    env.DB.prepare(
-      `DELETE FROM device_keys WHERE account_id = ?1 AND hash NOT IN
-       (SELECT hash FROM device_keys WHERE account_id = ?1 ORDER BY created_at DESC LIMIT ?2)`,
-    ).bind(accountId, LIMITS.deviceKeys),
-  ]);
-  return key;
-}
-
-async function createAccount(env: Env, req: Request, now: number): Promise<Response> {
-  await limitIp(env, req, "account", LIMITS.accountsPerIpHour, now);
-  await limitIp(env, req, "account_day", LIMITS.accountsPerIpDay, now, 24 * HOUR_MS);
-  const id = newId();
-  const recovery = newRecoveryCode();
-  await env.DB.prepare("INSERT INTO accounts (id, recovery_hash, created_at) VALUES (?, ?, ?)")
-    .bind(id, await recoveryHash(recovery), now)
-    .run();
-  const key = await addDeviceKey(env, id, now);
-  return json({ id, key, recovery, nickname: "" }, 201);
-}
-
-async function recover(env: Env, req: Request, input: Record<string, unknown>, now: number): Promise<Response> {
-  await limitIp(env, req, "recover", LIMITS.recoveriesPerIpHour, now);
-  const code = normalizeRecoveryCode(String(input.code ?? ""));
-  const row = code
-    ? await env.DB.prepare("SELECT id, nickname FROM accounts WHERE recovery_hash = ?").bind(await recoveryHash(code)).first<{ id: string; nickname: string }>()
-    : null;
-  if (!row || !code) {
-    throw new HttpError(404, "unknown_code", "no account has this recovery code");
-  }
-  const key = await addDeviceKey(env, row.id, now);
-  return json({ id: row.id, key, recovery: formatCode(code), nickname: row.nickname });
-}
-
-/** The stored form of a recovery code: the hash of its normalised form. */
-async function recoveryHash(code: string): Promise<string> {
-  return sha256(normalizeRecoveryCode(code) ?? code);
-}
-
-function formatCode(code: string): string {
-  return code.match(/.{4}/g)!.join("-");
-}
-
-/**
- * A new recovery code. The old code stops working and every other device's
- * key is revoked too ("sign out everywhere else"), so a leaked code or a
- * key it gave cannot keep the account.
- */
-async function newRecovery(env: Env, req: Request, key: string, now: number): Promise<Response> {
-  const a = await requireAccount(env, key);
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
-  const recovery = newRecoveryCode();
-  await env.DB.batch([
-    env.DB.prepare("UPDATE accounts SET recovery_hash = ? WHERE id = ?").bind(await recoveryHash(recovery), a.id),
-    env.DB.prepare("DELETE FROM device_keys WHERE account_id = ? AND hash <> ?").bind(a.id, await sha256(key)),
-  ]);
-  return json({ recovery, otherDevicesSignedOut: true });
-}
-
-async function setNickname(env: Env, req: Request, key: string, input: Record<string, unknown>, now: number): Promise<Response> {
-  const a = await requireAccount(env, key);
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
-  const raw = input.nickname;
-  if (typeof raw !== "string") {
-    throw new HttpError(400, "bad_nickname", "nickname must be a string");
-  }
-  const nickname = cleanNickname(raw);
-  if (!nickname) {
-    throw new HttpError(400, "bad_nickname", "nickname is empty after cleaning");
-  }
-  if (blockedNickname(nickname)) {
-    throw new HttpError(422, "nickname_refused", "please pick another nickname");
-  }
-  if (nickname === a.nickname) {
-    return json({ nickname });
-  }
-  const today = dayOf(now);
-  const changes = a.nick_day === today ? a.nick_changes : 0;
-  if (changes >= LIMITS.nicknameChangesPerDay) {
-    throw new HttpError(429, "rate_limited", "too many nickname changes today");
-  }
-  try {
-    await env.DB.prepare("UPDATE accounts SET nickname = ?, nick_day = ?, nick_changes = ? WHERE id = ?")
-      .bind(nickname, today, changes + 1, a.id)
-      .run();
-  } finally {
-    boardGen += 1;
-  }
-  return json({ nickname });
-}
-
-// --- Google sign-in ------------------------------------------------------------
-
-/**
- * Links the Google account of an ID token to the caller's game account. When
- * that Google account already belongs to another game account (a second
- * device), it answers `other_account` with both totals and changes nothing;
- * asked again with `switch: true`, it gives this device a key to the linked
- * account. The caller's own account is never changed or merged: its points
- * stay on it, reachable with its key or recovery code.
- */
-async function googleLink(env: Env, req: Request, key: string, input: Record<string, unknown>, now: number, keys: KeySource): Promise<Response> {
-  const a = await requireAccount(env, key);
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
-  let sub: string;
-  try {
-    sub = await verifyIdToken(String(input.idToken ?? ""), env.GOOGLE_CLIENT_ID || "", keys, now, await googleNonce(key));
-  } catch (e) {
-    if (e instanceof TokenError) {
-      if (e.message === "google_disabled") {
-        throw new HttpError(404, "google_disabled", "Google sign-in is not set up on this server");
-      }
-      if (e.message === "google_keys_unavailable") {
-        throw new HttpError(503, e.message, "Google's keys could not be fetched; try again");
-      }
-      throw new HttpError(401, "bad_token", e.message);
-    }
-    throw e;
-  }
-  if (a.google_sub === sub) {
-    return json({ status: "linked", ...(await profile(env, a, now)) });
-  }
-  const owner = await env.DB.prepare("SELECT id, nickname, total FROM accounts WHERE google_sub = ?")
-    .bind(sub)
-    .first<{ id: string; nickname: string; total: number }>();
-  if (!owner) {
-    if (a.google_sub !== null) {
-      throw new HttpError(409, "linked_to_another_google_account", "this game account is linked to another Google account");
-    }
-    const done = await env.DB.prepare("UPDATE accounts SET google_sub = ? WHERE id = ? AND google_sub IS NULL")
-      .bind(sub, a.id)
-      .run()
-      .catch((e: unknown) => {
-        if (dailyLimitOf(e)) throw e;
-        return null;
-      });
-    if (!done || done.meta.changes !== 1) {
-      throw new HttpError(409, "link_conflict", "linked elsewhere at the same moment; try again");
-    }
-    return json({ status: "linked", ...(await profile(env, { ...a, google_sub: sub }, now)) });
-  }
-  if (input.switch !== true) {
-    return json({
-      status: "other_account",
-      other: { nickname: owner.nickname, total: owner.total },
-      current: { nickname: a.nickname, total: a.total, google: a.google_sub !== null },
-    });
-  }
-  const switched = await addDeviceKey(env, owner.id, now);
-  return json({ status: "switched", id: owner.id, key: switched, nickname: owner.nickname });
-}
-
-/** Signs this device out of a Google-linked account: its key stops working. */
-async function signOut(env: Env, req: Request, key: string, now: number): Promise<Response> {
-  const a = await requireAccount(env, key);
-  await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
-  if (a.google_sub === null) {
-    // Without Google or the recovery code, a guest account would be lost.
-    throw new HttpError(409, "not_signed_in", "only a Google-linked account can sign out");
-  }
-  await env.DB.prepare("DELETE FROM device_keys WHERE hash = ?").bind(await sha256(key)).run();
-  return json({ ok: true });
-}
 
 // --- Runs ------------------------------------------------------------------
 
@@ -712,10 +305,10 @@ async function finishRun(env: Env, req: Request, key: string, ticket: unknown, i
     if (!dailyLimitOf(e) && /CHECK constraint failed/i.test(String((e as Error).message || e))) {
       throw new HttpError(409, "ticket_used");
     }
-    boardGen += 1;
+    invalidate();
     throw e;
   }
-  boardGen += 1;
+  invalidate();
   const outcome = (await db.prepare("SELECT earned, points, coins FROM tickets WHERE id = ?").bind(ticket).first<{ earned: number; points: number; coins: number }>())!;
   const after = await requireAccount(env, key);
   return json({
@@ -730,7 +323,6 @@ async function finishRun(env: Env, req: Request, key: string, ticket: unknown, i
 
 // --- Leaderboard -------------------------------------------------------------
 
-let boardGen = 0;
 let rankCutoff: { week: number; points: number; reached_at: number } | null = null;
 
 interface RankAdmission {

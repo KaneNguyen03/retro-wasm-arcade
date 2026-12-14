@@ -41,7 +41,7 @@ and pass it only when you saw the code or a test refuse it.
   Keys never appear in URLs, logs, error messages or the wasm.
 - Recovery: guesses rate-limited per address; a new code revokes the old;
   recovering does not reveal whether a code exists beyond the 404.
-- Google ID token (`server/src/google.ts`): try a token with the wrong
+- Google ID token (`server/src/auth/google.ts`): try a token with the wrong
   `aud`, wrong `iss`, expired (`exp` beyond 60 s skew), future `nbf`/`iat`,
   `alg: none` or HS256, a bad signature, an unknown `kid`. All must fail.
   The rule for keys: they come only from `googleapis.com/oauth2/v3/certs`;
@@ -117,7 +117,7 @@ and pass it only when you saw the code or a test refuse it.
   input, a number formatted into the string). That is critical, even when
   the value "looks safe" or was validated. When a fragment is
   interpolated, trace every caller to a literal.
-- Nickname and any user text: cleaned by `names.ts` on the server (NFC,
+- Nickname and any user text: cleaned by `auth/names.ts` on the server (NFC,
   allowed letters, 16 chars, filter) whatever the client sent; in
   `web/arcade_net.js` set with `textContent`, never `innerHTML`; passed to
   the wasm as data, never `eval`ed; not written to logs.
