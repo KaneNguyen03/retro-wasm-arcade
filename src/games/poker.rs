@@ -904,7 +904,7 @@ impl Poker {
         } else {
             Vec::new()
         };
-        crate::chat::Ctx { size: sz, portrait: p, top: 0.0, button, fun_button, seats, keep, busy }
+        crate::chat::Ctx { size: sz, portrait: p, mid: sz.x / 2.0, top: 0.0, button, fun_button, seats, keep, busy }
     }
     fn header_buttons(&self) -> [Rect; 2] {
         let sz = self.size();

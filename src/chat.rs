@@ -77,6 +77,8 @@ impl Line {
 pub struct Ctx {
     pub size: Vec2,
     pub portrait: bool,
+    /// The table's middle across: a muted seat's mark goes on its far side.
+    pub mid: f32,
     /// Where the field starts under the window's app bar (0 on a fixed field).
     pub top: f32,
     /// The chat button (private rooms).
@@ -662,7 +664,7 @@ impl Chat {
         let room = room(cx, &measure);
         for s in &cx.seats {
             if self.muted_seat(s.seat) {
-                muted_mark(muted_at(cx, s), if cx.portrait { 11.0 } else { 13.0 });
+                muted_mark(muted_at(cx, s), MUTED);
             }
         }
         if self.mode == Mode::On {
@@ -1088,9 +1090,13 @@ fn draw_fun_button(r: Rect, on: bool, t: f32) {
 /// from the table's middle, under the seat's markers (PASS) and away from
 /// its count of cards.
 pub fn muted_at(cx: &Ctx, s: &Spot) -> Vec2 {
-    let out = if s.at.x > cx.size.x / 2.0 { 1.0 } else { -1.0 };
-    s.at + vec2(out * 26.0, 4.0)
+    let out = if s.at.x > cx.mid { 1.0 } else { -1.0 };
+    let r = MUTED * 1.25;
+    vec2(clampf(s.at.x + out * 26.0, r, cx.size.x - r), s.at.y + 4.0)
 }
+
+/// A muted seat's mark: its size, its disc 1.25 times that across.
+pub const MUTED: f32 = 11.0;
 
 fn muted_mark(p: Vec2, s: f32) {
     art::disc(p, s * 1.25, alpha(pal::INK, 0.85));
@@ -1311,6 +1317,7 @@ mod tests {
         Ctx {
             size,
             portrait,
+            mid: size.x / 2.0,
             top: 0.0,
             button: Rect::new(300.0, 300.0, 60.0, 60.0),
             fun_button: Rect::new(220.0, 300.0, 60.0, 60.0),

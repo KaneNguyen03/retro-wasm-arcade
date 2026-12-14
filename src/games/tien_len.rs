@@ -1684,7 +1684,7 @@ impl TienLen {
             let s = match (t.must_include, t.trick) {
                 (Some(c), _) => put(S::TlTurnMust, &card_name(c)),
                 (None, Some(_)) if self.cant_beat() => {
-                    let twos = t.rules.no_two_finish && t.hands[0].iter().all(|c| c.rank().0 == 12);
+                    let twos = t.check(0, Move::Play(t.hands[0])) == Err(Refusal::NoFinishOnTwos);
                     put(if twos { S::TlNoTwoFinish } else { S::TlNothingBeats }, "")
                 }
                 (None, Some(trick)) => put(S::TlTurnBeat, &combo_name(trick.combo)),
@@ -3439,6 +3439,12 @@ mod tests {
         g.table.apply(3, Move::Pass).unwrap();
         until_turn(&mut g);
         assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some(tr(S::TlNoTwoFinish)));
+        let mut g = rigged(["2s 2c", "10c 10d 10h 4d", "9c 3c", "9d 3d"], Some(1), Rules { no_two_finish: true, ..Rules::BARE });
+        g.table.apply(1, Move::Play(set("10c 10d 10h"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some(tr(S::TlNothingBeats)), "a pair of 2s cannot beat a triple, whatever the rule");
     }
 
     #[test]

@@ -960,6 +960,7 @@ impl TienLen {
         crate::chat::Ctx {
             size: g.size,
             portrait: self.portrait,
+            mid: if fluid { t.felt.center().x } else { g.size.x / 2.0 },
             top: if fluid { t.app_bar.bottom() } else { 0.0 },
             button,
             fun_button,
@@ -2070,9 +2071,12 @@ mod tests {
     #[test]
     fn a_muted_seat_s_mark_stays_off_its_pass_pill_count_and_plate() {
         use crate::common::tests::font_width;
-        for (size, inset) in crate::table::tests::windows() {
+        let sides = crate::ui::Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 };
+        let more = [(vec2(568.0, 320.0), crate::ui::Insets::default()), (vec2(568.0, 320.0), sides), (vec2(740.0, 300.0), crate::ui::Insets::default())];
+        for ((size, inset), three) in crate::table::tests::windows().into_iter().chain(more).flat_map(|w| [(w, false), (w, true)]) {
             let (mut g, conn) = online_game();
-            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 0, set("4h 5d 6c"), Some((set("3s"), 2)))), ""));
+            let empty = if three { "seats.3.kind=empty\nseats.3.cards=0\n" } else { "" };
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 0, set("4h 5d 6c"), Some((set("3s"), 2)))), empty));
             frames(&mut g, 1);
             assert!(g.layout_fluid(size, inset));
             let cx = g.chat_ctx();
@@ -2082,12 +2086,13 @@ mod tests {
                 let Some(pod) = (1..SEATS as u8).filter_map(|l| g.pod(l)).find(|p| p.at == spot.at) else { continue };
                 seen += 1;
                 let m = crate::chat::muted_at(&cx, spot);
-                let r = if cx.portrait { 11.0 } else { 13.0 } * 1.25;
+                let r = crate::chat::MUTED * 1.25;
                 let mark = Rect::new(m.x - r, m.y - r, 2.0 * r, 2.0 * r);
                 let pill = Rect::new(pod.chip.x - pill_w / 2.0, pod.chip.y - 11.0, pill_w, 22.0);
                 for (what, z) in [("pass pill", pill), ("count", pod.rects()[3]), ("plate", pod.plate)] {
-                    assert!(!mark.overlaps(&z), "{size} {inset:?}: the mute mark {mark:?} meets the {what} {z:?}");
+                    assert!(!mark.overlaps(&z), "{size} {inset:?} three {three}: the mute mark {mark:?} meets the {what} {z:?}");
                 }
+                assert!(mark.x >= -0.01 && mark.right() <= size.x + 0.01, "{size} {inset:?} three {three}: the mute mark {mark:?} leaves the window");
             }
             assert!(seen > 0, "{size}: the seats have pods");
         }
