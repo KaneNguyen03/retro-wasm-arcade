@@ -45,18 +45,24 @@ async function nameFirst(page, name) {
   await page.waitForSelector("#arcade-name-sheet", { state: "detached", timeout: 60000 });
 }
 
+function statesOf(frames) {
+  return frames.map((t) => { try { return JSON.parse(t); } catch { return null; } }).filter((m) => m && m.t === "state");
+}
+
 /**
- * Whether a page's own seat played a card of its own (not a stand-in's, not
- * an auto-finish) in the hand its last results are for, from the `state`
- * messages it received. Passes do not count: the server's auto-pass is also
- * a pass with `bot: false`, and it is not the player's move.
+ * Whether the table took a card the page's own seat played itself (not a
+ * stand-in's, not an auto-finish) in hand `n`, from the `state` messages the
+ * page received. Passes do not count: the server's auto-pass is also a pass
+ * with `bot: false`, and it is not the player's move.
  */
+function ownCard(frames, n) {
+  return statesOf(frames).some((m) => m.last && m.last.seat === m.you && m.last.bot === false && !m.last.auto && m.last.move >= 0 && ((m.hand && m.hand.n === n) || (m.result && m.result.n === n)));
+}
+
+/** `ownCard` for the hand the page's last results are for. */
 function ownPlay(frames) {
-  const states = frames.map((t) => { try { return JSON.parse(t); } catch { return null; } }).filter((m) => m && m.t === "state");
-  const end = [...states].reverse().find((m) => m.phase === "results" && m.result);
-  if (!end) return false;
-  const n = end.result.n;
-  return states.some((m) => m.last && m.last.seat === m.you && m.last.bot === false && !m.last.auto && m.last.move >= 0 && ((m.hand && m.hand.n === n) || (m.result && m.result.n === n)));
+  const end = statesOf(frames).reverse().find((m) => m.phase === "results" && m.result);
+  return !!end && ownCard(frames, end.result.n);
 }
 
 /**
@@ -93,4 +99,15 @@ function otherHand(msg, theirs) {
   return !!(msg.hand && msg.hand.mine) && theirs.has(`${msg.table}:${msg.hand.n}:${msg.hand.mine}`);
 }
 
-module.exports = { probeOf, tableMove, nameFirst, ownPlay, pointsTold, handsHeld, otherHand };
+/**
+ * Whether a tap on the probe's target `name`, pressed at `at`, is tried
+ * again, from the probe `pr` some frames later: only when it did not do what
+ * `done` asks and the table has since moved the target (a hand dealt or
+ * ended between the probe the tap read and the press). A target that stayed
+ * where it was pressed and did nothing is a failure, not a retry.
+ */
+function retap(at, pr, name, done) {
+  return !(pr && done(pr)) && String(pr && pr[name]) !== String(at);
+}
+
+module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap };
