@@ -41,7 +41,6 @@
   "TlPass": "Bỏ lượt\nQua",
   "TlHint": "Gợi ý",
   "TlPassed": "Bỏ lượt",
-  "TlYourTurn": "Lượt của bạn",
   "TlYourLead": "Lượt của bạn · đánh tùy ý",
   "TlStartLow": "Lượt đầu: phải có lá nhỏ nhất",
   "TlThinking": "đang tính",
@@ -247,8 +246,12 @@
   "TlTurnMust": "Lượt của bạn · phải có {}\nPhải có {}",
   "TlTurnBeat": "Lượt của bạn · chặn {}",
   "TlTurnPassed": "Bạn đã bỏ lượt · chờ vòng mới",
-  "TlTurnOut": "Bạn về thứ {} · chờ ván kết thúc\nBạn về thứ {}",
+  "TlTurnOut": "Bạn về {} · chờ ván kết thúc\nBạn về {}",
   "TlMustBeat": "{} · phải lớn hơn {}\nChưa chặn được bài trên bàn",
   "TlCantBeat": "Không chặn được\nKhông chặn\nĐánh",
-  "TlPlayCombo": "Đánh {}\nĐánh"
+  "TlPlayCombo": "Đánh {}\nĐánh",
+  "TlPlace1": "Nhất",
+  "TlPlace2": "Nhì",
+  "TlPlace3": "Ba",
+  "TlPlace4": "Tư"
 }

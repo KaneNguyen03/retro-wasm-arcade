@@ -1264,6 +1264,9 @@ impl TienLen {
             self.draw_waiting(o, v, l, t);
         }
         if showing_hand {
+            if playing && v.table.you.is_some() {
+                self.draw_stake_line(v);
+            }
             self.draw_deal();
             self.draw_pile(t);
             if self.end_cards(0).is_none() {
@@ -1436,6 +1439,10 @@ impl TienLen {
         if self.phase == Phase::Play && self.table.turn == 0 {
             card_ui::turn_bar(vec2(l.prompt.center().x, l.timer_y()), l.prompt.w.min(300.0) - 16.0, o.timer / o.timer_total, RAIL);
         }
+    }
+
+    fn draw_stake_line(&self, v: &TienLenView) {
+        let l = &self.lay;
         // Coins at stake, in words; nothing that looks like chips.
         let s = if !v.table.stakes_on {
             tr(S::TlPracticeTable).to_string()
@@ -1449,8 +1456,8 @@ impl TienLen {
         let long = s.split('\n').next().unwrap_or_default();
         match halves(long).filter(|_| st.h >= 26.0 && crate::common::text_width(long, size) > st.w) {
             Some((a, b)) => {
-                text_center(a, st.center().x, st.center().y - 2.5, size, dim);
-                text_center(b, st.center().x, st.center().y + 11.5, size, dim);
+                text_center(a, st.center().x, st.center().y - 1.0, size, dim);
+                text_center(b, st.center().x, st.center().y + 13.0, size, dim);
             }
             None => text_center(kit::pick(&s, st.w, size, table_ui::width), st.center().x, st.center().y + 4.5, size, dim),
         }
@@ -2057,6 +2064,32 @@ mod tests {
             tap(&mut g, geo.pass.center());
             assert_eq!(conn.borrow().sent.contains(&ClientMsg::Pass { ply: 5 }.to_json()), sent, "{mine}");
             assert!(g.note.is_none() && g.wobble == 0.0, "{mine}");
+        }
+    }
+
+    #[test]
+    fn a_muted_seat_s_mark_stays_off_its_pass_pill_count_and_plate() {
+        use crate::common::tests::font_width;
+        for (size, inset) in crate::table::tests::windows() {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 5, 0, set("4h 5d 6c"), Some((set("3s"), 2)))), ""));
+            frames(&mut g, 1);
+            assert!(g.layout_fluid(size, inset));
+            let cx = g.chat_ctx();
+            let pill_w = font_width(tr(S::TlPassed), 13.0) + 16.0;
+            let mut seen = 0;
+            for spot in &cx.seats {
+                let Some(pod) = (1..SEATS as u8).filter_map(|l| g.pod(l)).find(|p| p.at == spot.at) else { continue };
+                seen += 1;
+                let m = crate::chat::muted_at(&cx, spot);
+                let r = if cx.portrait { 11.0 } else { 13.0 } * 1.25;
+                let mark = Rect::new(m.x - r, m.y - r, 2.0 * r, 2.0 * r);
+                let pill = Rect::new(pod.chip.x - pill_w / 2.0, pod.chip.y - 11.0, pill_w, 22.0);
+                for (what, z) in [("pass pill", pill), ("count", pod.rects()[3]), ("plate", pod.plate)] {
+                    assert!(!mark.overlaps(&z), "{size} {inset:?}: the mute mark {mark:?} meets the {what} {z:?}");
+                }
+            }
+            assert!(seen > 0, "{size}: the seats have pods");
         }
     }
 

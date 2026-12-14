@@ -374,8 +374,12 @@ impl TableLayout {
 
     /// The card of `n`, each risen by `lift(i)`, that a tap at `p` picks: a
     /// picked card's raised part, which no card covers, before the strips of
-    /// `hits` scanned from the last drawn (whose 18 more above would take it).
+    /// `hits` scanned from the last drawn (whose 18 more above would take it);
+    /// none on the chat and sticker buttons.
     pub fn card_at(&self, n: usize, lift: impl Fn(usize) -> f32, p: Vec2) -> Option<usize> {
+        if self.tools.contains(p) {
+            return None;
+        }
         let (cards, first) = (self.cards(n), n.div_ceil(self.rows(n).0));
         let ch = self.cw * CARD_RATIO;
         let raised = (0..n).rev().find(|&i| {
@@ -636,9 +640,6 @@ pub(crate) mod tests {
     fn a_tap_on_the_chat_and_sticker_buttons_never_picks_a_card_even_a_raised_one() {
         for (size, inset) in windows().into_iter().chain([(vec2(740.0, 300.0), Insets::default()), (vec2(812.0, 330.0), Insets { top: 0.0, right: 47.0, bottom: 21.0, left: 47.0 })]) {
             let l = layout(Kind::TienLen { players: 4, online: true }, size, inset);
-            if l.felt.h < 400.0 && l.mode.upright() {
-                continue;
-            }
             let t = l.tools;
             for (i, j) in (0..=8).flat_map(|i| (0..=4).map(move |j| (i, j))) {
                 let p = vec2(t.x + t.w * i as f32 / 8.0, t.y + t.h * j as f32 / 4.0);

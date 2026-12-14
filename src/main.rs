@@ -244,7 +244,8 @@ impl Hub {
     }
 
     fn frame(&mut self) {
-        let dt = harness::frame_time(get_frame_time().min(1.0 / 30.0));
+        let (dt, real) = harness::frame_time(get_frame_time());
+        common::set_real_dt(real);
         self.clock += dt;
         // Glow: draw this frame into the scene target, or straight out,
         // unless the running game holds it off.

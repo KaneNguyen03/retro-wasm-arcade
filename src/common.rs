@@ -40,6 +40,21 @@ pub fn shade(c: Color, k: f32) -> Color {
 // ---------------------------------------------------------------------------
 
 thread_local! {
+    static REAL_DT: Cell<f32> = const { Cell::new(0.0) };
+}
+
+/// The last frame's length before the 1/30 s clamp games are given, in
+/// seconds; 0 outside the frame loop (in tests).
+pub fn real_dt() -> f32 {
+    REAL_DT.with(Cell::get)
+}
+
+/// Sets what `real_dt` gives, once a frame.
+pub fn set_real_dt(dt: f32) {
+    REAL_DT.with(|c| c.set(dt));
+}
+
+thread_local! {
     /// Screen pixels per world unit of the view applied last; `text` uses it
     /// to rasterise glyphs at their real on-screen size.
     static VIEW_SCALE: Cell<f32> = const { Cell::new(1.0) };

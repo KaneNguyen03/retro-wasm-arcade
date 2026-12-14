@@ -662,7 +662,7 @@ impl Chat {
         let room = room(cx, &measure);
         for s in &cx.seats {
             if self.muted_seat(s.seat) {
-                muted_mark(s.at + vec2(26.0, -26.0), if cx.portrait { 11.0 } else { 13.0 });
+                muted_mark(muted_at(cx, s), if cx.portrait { 11.0 } else { 13.0 });
             }
         }
         if self.mode == Mode::On {
@@ -1082,6 +1082,14 @@ fn draw_fun_button(r: Rect, on: bool, t: f32) {
     art::disc(c + vec2(-s * 0.22, -s * 0.08), s * 0.1, Color::new(0.08, 0.06, 0.14, 1.0));
     art::disc(c + vec2(s * 0.22, -s * 0.08), s * 0.1, Color::new(0.08, 0.06, 0.14, 1.0));
     art::WORLD.arc(c.x, c.y + s * 0.08, s * 0.25, s * 0.08, 0.4, 2.7, Color::new(0.08, 0.06, 0.14, 1.0));
+}
+
+/// Where a muted seat's mark goes: on the avatar's edge, on the side away
+/// from the table's middle, under the seat's markers (PASS) and away from
+/// its count of cards.
+pub fn muted_at(cx: &Ctx, s: &Spot) -> Vec2 {
+    let out = if s.at.x > cx.size.x / 2.0 { 1.0 } else { -1.0 };
+    s.at + vec2(out * 26.0, 4.0)
 }
 
 fn muted_mark(p: Vec2, s: f32) {

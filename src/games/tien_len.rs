@@ -88,7 +88,6 @@ const DEAL_TIME: f32 = DEAL_STEP * 52.0 + FLY + TURN;
 /// A dealt card of the player's turning face up once it has landed.
 const TURN: f32 = 0.18;
 const TAP_GUARD: f32 = 0.35;
-const PROMPT_FLOOR: f32 = 0.85 * 16.0;
 /// A bot's pause before it passes, and before it plays.
 const THINK_PASS: f32 = 0.4;
 const THINK: f32 = 0.62;
@@ -139,7 +138,11 @@ fn combo_name(c: cards::tien_len::Combo) -> String {
 }
 
 fn must_beat(pick: cards::tien_len::Combo, trick: cards::tien_len::Combo) -> String {
-    tr(S::TlMustBeat).replacen("{}", &combo_name(pick), 1).replacen("{}", &combo_name(trick), 1)
+    let (mut a, mut b) = (combo_name(pick), combo_name(trick));
+    if a == b {
+        (a, b) = (card_name(pick.top), card_name(trick.top));
+    }
+    tr(S::TlMustBeat).replacen("{}", &a, 1).replacen("{}", &b, 1)
 }
 
 fn card_name(c: Card) -> String {
@@ -159,6 +162,10 @@ fn note_text(n: Note) -> &'static str {
         Note::Refused(Refusal::NoFinishOnTwos) => S::TlNoTwoFinish,
         Note::Refused(_) => S::TlWait,
     })
+}
+
+fn place_word(place: u8) -> &'static str {
+    tr([S::TlPlace1, S::TlPlace2, S::TlPlace3, S::TlPlace4][(place.clamp(1, 4) - 1) as usize])
 }
 
 fn place_name(place: u8) -> &'static str {
@@ -1146,14 +1153,18 @@ fn medal_text(r: f32, w: f32) -> f32 {
 }
 
 fn prompt_lines(r: Rect, s: &str, size: f32, measure: impl Fn(&str, f32) -> f32) -> Option<(f32, Vec<&str>)> {
-    let (room, least) = (r.w - 16.0, PROMPT_FLOOR);
+    let (room, least) = (r.w - 16.0, kit::FLOOR);
     if measure(s, least) <= room {
         return Some((size, vec![s]));
     }
     [size, least].into_iter().find_map(|size| {
+        let fits = |t: &str| measure(t, size) <= room;
+        if let Some((a, b)) = s.split_once(" · ").filter(|&(a, b)| fits(a) && fits(b) && 2.6 * size <= r.h) {
+            return Some((size, vec![a, b]));
+        }
         let starts = crate::ui::wrap(s, room, |t| measure(t, size));
-        let lines: Vec<&str> = starts.iter().enumerate().map(|(k, &a)| s[a..starts.get(k + 1).copied().unwrap_or(s.len())].trim_end()).collect();
-        (lines.len() as f32 * size * 1.3 <= r.h && lines.iter().all(|t| measure(t, size) <= room)).then_some((size, lines))
+        let lines: Vec<&str> = starts.iter().enumerate().map(|(k, &a)| s[a..starts.get(k + 1).copied().unwrap_or(s.len())].trim_matches(|c: char| c == '·' || c.is_whitespace())).collect();
+        (lines.len() as f32 * size * 1.3 <= r.h && lines.iter().all(|t| fits(t))).then_some((size, lines))
     })
 }
 
@@ -1503,7 +1514,7 @@ impl TienLen {
             *age += dt;
         }
         let mark = self.turn_mark();
-        self.turn_age = if self.turn_age.0 == mark { (mark, self.turn_age.1 + dt) } else { (mark, 0.0) };
+        self.turn_age = if self.turn_age.0 == mark { (mark, self.turn_age.1 + dt.max(real_dt())) } else { (mark, 0.0) };
         if let Some((_, age)) = &mut self.banner {
             *age += dt;
         }
@@ -1653,7 +1664,7 @@ impl TienLen {
     }
 
     fn cant_beat(&self) -> bool {
-        self.your_turn() && self.table.trick.is_some() && self.playable.is_empty()
+        self.phase == Phase::Play && self.table.turn == 0 && !self.table.is_over() && self.table.trick.is_some() && self.playable.is_empty()
     }
 
     fn play_label(&self) -> String {
@@ -1672,14 +1683,17 @@ impl TienLen {
         if t.turn == 0 {
             let s = match (t.must_include, t.trick) {
                 (Some(c), _) => put(S::TlTurnMust, &card_name(c)),
-                (None, Some(_)) if self.cant_beat() => put(S::TlNothingBeats, ""),
+                (None, Some(_)) if self.cant_beat() => {
+                    let twos = t.rules.no_two_finish && t.hands[0].iter().all(|c| c.rank().0 == 12);
+                    put(if twos { S::TlNoTwoFinish } else { S::TlNothingBeats }, "")
+                }
                 (None, Some(trick)) => put(S::TlTurnBeat, &combo_name(trick.combo)),
                 (None, None) => put(S::TlYourLead, ""),
             };
             return Some((s, true));
         }
         match t.place(0) {
-            Some(p) => Some((put(S::TlTurnOut, place_name(p)), false)),
+            Some(p) => Some((put(S::TlTurnOut, place_word(p)), false)),
             None if t.passed[0] && t.trick.is_some() && !t.is_out(0) => Some((put(S::TlTurnPassed, ""), false)),
             None => None,
         }
@@ -1695,6 +1709,7 @@ impl TienLen {
         let Some(c) = classify(self.selected) else { return Some((put(S::TlNotCombo, ""), true)) };
         match (self.table.trick, self.table.check(0, Move::Play(self.selected))) {
             (Some(t), Err(Refusal::DoesNotBeat)) if self.table.turn == 0 => Some((must_beat(c, t.combo), true)),
+            (_, Err(r)) if self.table.turn == 0 && r != Refusal::NotYourTurn => Some((note_text(Note::Refused(r)).into(), true)),
             _ => Some((combo_name(c), false)),
         }
     }
@@ -1712,17 +1727,17 @@ impl TienLen {
         let h = size * 1.3;
         for (k, t) in lines.iter().enumerate() {
             let y = if lines.len() == 1 { r.center().y + 5.0 } else { r.center().y + (k as f32 + 0.75 - lines.len() as f32 / 2.0) * h };
-            kit::label(t, r.center().x, y, size, r.w - 16.0, PROMPT_FLOOR, color, 0.5);
+            kit::label(t, r.center().x, y, size, r.w - 16.0, kit::FLOOR, color, 0.5);
         }
     }
 
     fn draw_turn_line(&self, t: f32) {
         let l = &self.lay;
         let merged = l.combo == l.prompt;
-        match self.reason().filter(|r| r.1 || !merged) {
-            Some((s, true)) if merged => return self.prompt_line(&s, 18.0, GOLD),
+        match self.reason() {
+            Some((s, bad)) if merged => return self.prompt_line(&s, 18.0, if bad { GOLD } else { RAIL }),
             Some((s, bad)) => {
-                kit::label(&s, l.combo.center().x, l.combo.center().y + 5.0, 15.0, l.combo.w - 16.0, PROMPT_FLOOR, if bad { GOLD } else { RAIL }, 0.5);
+                kit::label(&s, l.combo.center().x, l.combo.center().y + 5.0, 15.0, l.combo.w - 16.0, kit::FLOOR, if bad { GOLD } else { RAIL }, 0.5);
             }
             None => {}
         }
@@ -1898,7 +1913,6 @@ impl ArcadeGame for TienLen {
     fn controls_hint(&self) -> [&'static str; 2] {
         ["Click cards, then Play", "Arrows+Up pick, Down pass"]
     }
-
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pointer
@@ -3006,6 +3020,26 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_turn_line_breaks_at_its_dot_and_never_starts_or_ends_a_line_with_it() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
+        let column = Rect::new(0.0, 0.0, 140.0, 50.0);
+        set_lang(Lang::Vi);
+        assert_eq!(prompt_lines(column, "Lượt của bạn · chặn Lẻ 3", 18.0, font_width).map(|l| l.1), Some(vec!["Lượt của bạn", "chặn Lẻ 3"]));
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for s in turn_lines() {
+                for form in s.split('\n') {
+                    for line in prompt_lines(column, form, 18.0, font_width).map_or(vec![], |l| l.1) {
+                        assert!(!line.starts_with('·') && !line.ends_with('·'), "{lang:?}: {form:?} gives the line {line:?}");
+                    }
+                }
+            }
+        }
+        set_lang(Lang::En);
+    }
+
+    #[test]
     fn online_the_turn_and_refusal_lines_fit_the_prompt_at_every_size_in_both_languages() {
         use crate::common::tests::font_width;
         use crate::i18n::{set_lang, Lang};
@@ -3320,7 +3354,11 @@ mod tests {
         until_turn(&mut g);
         g.act(0, Move::Play(set("3s")));
         idle(&mut g, 2);
-        assert_eq!(g.turn_line(), Some((tr(S::TlTurnOut).replace("{}", place_name(1)), false)));
+        assert_eq!(g.turn_line(), Some((tr(S::TlTurnOut).replace("{}", place_word(1)), false)));
+        crate::i18n::set_lang(crate::i18n::Lang::Vi);
+        assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some("Bạn về Nhất · chờ ván kết thúc\nBạn về Nhất"));
+        assert_eq!(put(S::TlTurnOut, place_word(2)), "Bạn về Nhì · chờ ván kết thúc\nBạn về Nhì");
+        crate::i18n::set_lang(crate::i18n::Lang::En);
     }
 
     #[test]
@@ -3376,6 +3414,54 @@ mod tests {
         g.selected = CardSet::EMPTY;
         g.note = None;
         assert_eq!(g.play_label(), "Play");
+        let beaten = |mine: &str, trick: &str| {
+            let mut g = rigged([mine, trick, "9c", "9d"], Some(1), Rules::BARE);
+            g.table.apply(1, Move::Play(set(trick))).unwrap();
+            g.table.apply(2, Move::Pass).unwrap();
+            g.table.apply(3, Move::Pass).unwrap();
+            until_turn(&mut g);
+            g.selected = set(mine);
+            g.reason().map(|r| r.0)
+        };
+        assert_eq!(beaten("2s", "2d").as_deref(), Some("2 of spades · must beat 2 of diamonds\nThat doesn't beat the table"), "same names: the deciding cards");
+        assert_eq!(beaten("3c 3d 4c 4d 5c 5d", "4s 4h 5s 5h 6s 6h").as_deref(), Some("5 of diamonds · must beat 6 of hearts\nThat doesn't beat the table"));
+        let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], None, Rules::BARE);
+        until_turn(&mut g);
+        g.selected = set("4s");
+        assert_eq!(g.reason(), Some((tr(S::TlStartLow).into(), true)), "a pick the table refuses says why");
+    }
+
+    #[test]
+    fn twos_that_would_beat_but_may_not_finish_say_so() {
+        let mut g = rigged(["2s", "10c 4d", "9c 3c", "9d 3d"], Some(1), Rules { no_two_finish: true, ..Rules::BARE });
+        g.table.apply(1, Move::Play(set("10c"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some(tr(S::TlNoTwoFinish)));
+    }
+
+    #[test]
+    fn a_turn_that_cannot_beat_says_so_while_the_play_still_lands() {
+        let mut g = rigged(["3c 4d 5h", "7s 7h 9d", "5s 6s", "10s Js"], Some(1), Rules::BARE);
+        g.act(1, Move::Play(set("7s 7h")));
+        g.act(2, Move::Pass);
+        g.act(3, Move::Pass);
+        idle(&mut g, 1);
+        assert!(g.busy() && g.table.turn == 0, "the pair is still landing");
+        assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some(tr(S::TlNothingBeats)));
+    }
+
+    #[test]
+    fn the_tap_guard_counts_real_time_when_frames_are_slow() {
+        let mut g = beaten_five(true);
+        while !g.your_turn() {
+            idle(&mut g, 1);
+        }
+        crate::common::set_real_dt(0.1);
+        idle(&mut g, 5);
+        crate::common::set_real_dt(0.0);
+        assert!(g.can_act(), "five frames of 100 ms (the first restarts the clock) pass the 350 ms guard");
     }
 
     #[test]
@@ -3411,14 +3497,15 @@ mod tests {
     fn turn_lines() -> Vec<String> {
         let combo = |s: &str| classify(set(s)).unwrap();
         let long = ["3s 3c 4d 4h 5s 5c 6d 6h", "10s 10c", "10s Jd Qc Kh As"].map(combo);
-        let mut out: Vec<String> = [S::TlPickFirst, S::TlNothingBeats, S::TlKeepCards, S::TlPlayedForYou, S::TlNotCombo, S::TlNoBeat, S::TlStartLow, S::TlCantPass, S::TlNoTwoFinish, S::TlWait, S::TlBombHint, S::TlHoldCombos, S::TlYourLead, S::TlYourTurn, S::TlTurnPassed].map(|s| tr(s).to_string()).to_vec();
+        let mut out: Vec<String> = [S::TlPickFirst, S::TlNothingBeats, S::TlKeepCards, S::TlPlayedForYou, S::TlNotCombo, S::TlNoBeat, S::TlStartLow, S::TlCantPass, S::TlNoTwoFinish, S::TlWait, S::TlBombHint, S::TlHoldCombos, S::TlYourLead, S::TlTurnPassed].map(|s| tr(s).to_string()).to_vec();
         out.push(tr(S::TlTurnMust).replace("{}", &card_name(Card::parse("3d").unwrap())));
-        out.extend((1..=4).map(|p| tr(S::TlTurnOut).replace("{}", place_name(p))));
+        out.extend((1..=4).map(|p| tr(S::TlTurnOut).replace("{}", place_word(p))));
         for a in long {
             out.push(tr(S::TlTurnBeat).replace("{}", &combo_name(a)));
             out.extend(long.map(|b| must_beat(b, a)));
         }
         out.push(must_beat(combo("10s 10c 10d 10h"), combo("2s 2c 2d 2h")));
+        out.push(must_beat(combo("10c"), combo("10d")));
         out
     }
 
@@ -3435,7 +3522,7 @@ mod tests {
                         continue;
                     }
                     for s in turn_lines() {
-                        assert!(s.split('\n').any(|f| font_width(f, PROMPT_FLOOR) <= l.combo.w - 16.0), "{lang:?} {size} online {online}: {s:?} is cut in {:?}", l.combo);
+                        assert!(s.split('\n').any(|f| font_width(f, kit::FLOOR) <= l.combo.w - 16.0), "{lang:?} {size} online {online}: {s:?} is cut in {:?}", l.combo);
                     }
                 }
             }

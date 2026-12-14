@@ -68,12 +68,13 @@ pub fn param(key: &str) -> Option<u32> {
     u32::try_from(value).ok()
 }
 
-/// The time to advance this frame: `real`, unless `?step=` fixed it.
-pub fn frame_time(real: f32) -> f32 {
+/// The time to advance this frame (`real` clamped to 1/30 s) and the
+/// frame's real length; both the fixed step when `?step=` set one.
+pub fn frame_time(real: f32) -> (f32, f32) {
     thread_local! {
         static STEP: Option<f32> = param("step").filter(|ms| (1..=100).contains(ms)).map(|ms| ms as f32 / 1000.0);
     }
-    STEP.with(|step| step.unwrap_or(real))
+    STEP.with(|step| step.map_or((real.min(1.0 / 30.0), real), |s| (s, s)))
 }
 
 /// True in a test run, that is when the page was opened with `?seed=`.
