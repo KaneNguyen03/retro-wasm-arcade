@@ -1,5 +1,4 @@
 import type { Env } from "../index";
-import { invalidate } from "../board/api";
 import { dailyLimitOf, limitIp } from "../limits/api";
 import { HOUR_MS, LIMITS } from "../shared/config";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "../shared/crypto";
@@ -146,7 +145,7 @@ export async function newRecovery(env: Env, req: Request, key: string, now: numb
   return json({ recovery, otherDevicesSignedOut: true });
 }
 
-export async function setNickname(env: Env, req: Request, key: string, input: Record<string, unknown>, now: number): Promise<Response> {
+export async function setNickname(env: Env, req: Request, key: string, input: Record<string, unknown>, now: number, renamed: () => void): Promise<Response> {
   const a = await requireAccount(env, key);
   await limitIp(env, req, "write", LIMITS.writesPerIpHour, now);
   const raw = input.nickname;
@@ -173,7 +172,7 @@ export async function setNickname(env: Env, req: Request, key: string, input: Re
       .bind(nickname, today, changes + 1, a.id)
       .run();
   } finally {
-    invalidate();
+    renamed();
   }
   return json({ nickname });
 }

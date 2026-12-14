@@ -207,7 +207,7 @@ reviews:
         at server-run tables behind TABLE_STAKES; an online hand's weekly points (tables/points.ts, behind
         TABLE_POINTS) bank once per hand and account (hand_points' key) under the daily cap shared with runs,
         and are sent only after the hand's end is saved; every write counts against the free-plan budgets (daily caps
-        in tables/config.ts and index.ts). Flag any new route, unbounded loop or write per message, missing
+        in tables/config.ts and limits/). Flag any new route, unbounded loop or write per message, missing
         rate limit, missing input validation, or secret in code. A PR here also needs the security-review skill.
         Never copy a card rule into TypeScript: the server calls the wasm. Values the client or the page
         share come from gen/proto.ts (generated from crates/proto), and the points rule, each game's limits and
@@ -243,8 +243,8 @@ reviews:
     - path: "server/src/limits/**"
       instructions: |
         The limits domain: one counter per UTC day for the whole Cloudflare account (table_writes), the address
-        and account rate limits, the tables' budgets and billing. A shared library, never a service: it returns
-        statements (charge, reserve, tally) for the caller's batch. The only writer of table_writes, table_holds,
+        rate limits (account counters stay with their owners), the tables' budgets and billing. A shared library,
+        never a service: its statement builders return statements for the caller's batch. The only writer of table_writes, table_holds,
         table_hands, rate_limits and meta. Flag a second counter, a budget raised without the PR saying so, and a
         write per request that is not counted.
 
@@ -259,7 +259,10 @@ reviews:
       instructions: |
         The board domain: the weekly top rows and their caches, fresh rank counts under the rank budget. The only
         writer of weekly; others credit the week through its statements and clear the cache through invalidate().
-        Flag a read that can run unbounded or a cache another domain resets directly.
+        A fresh rank count's admission batch keeps its order (reserveRank with the board's fresh-count condition,
+        the weekly fresh_count UPDATE, then countRankAddress): the changes() chain depends on it, and
+        server/test/credit-batches.test.ts pins it. Flag a read that can run unbounded or a cache another domain
+        resets directly.
 
     - path: "server/src/shared/**"
       instructions: |

@@ -1,7 +1,8 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { bank } from "../src/tables/points";
-import { call, MINUTE, newAccount, NOW } from "./helpers";
+import { weekOf, weekStart } from "../src/time";
+import { call, HOUR, MINUTE, MONDAY, newAccount, NOW, play } from "./helpers";
 
 const FINISH = [
   "UPDATE tickets SET spends = spends + 1, finished_at = ?2 WHERE id = ?1",
@@ -22,6 +23,16 @@ const SEAT = [
 ];
 const BANKED = "SELECT account_id, points FROM hand_points WHERE hand = ?";
 const TALLY = "INSERT INTO table_writes (day, d1_rows) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET d1_rows = d1_rows + excluded.d1_rows";
+
+const RANK_ADMIT = [
+  "INSERT INTO table_writes (day, rank_rows, d1_rows, rank_writes) SELECT ?1, ?2, ?3, ?3 WHERE ?2 <= ?4 AND ?3 <= ?5 AND ?3 <= ?12 AND COALESCE((SELECT count FROM rate_limits WHERE key = ?6 AND window_start >= ?7), 0) < ?8 AND COALESCE((SELECT CASE WHEN fresh_hour >= ?7 THEN fresh_count ELSE 0 END FROM weekly WHERE week = ?9 AND account_id = ?10), ?11) < ?11 ON CONFLICT(day) DO UPDATE SET rank_rows = rank_rows + ?2, d1_rows = d1_rows + ?3, rank_writes = rank_writes + ?3 WHERE rank_rows + ?2 <= ?4 AND d1_rows + ?3 <= ?5 AND rank_writes + ?3 <= ?12 RETURNING day",
+  "UPDATE weekly SET fresh_count = CASE WHEN fresh_hour >= ?3 THEN fresh_count + 1 ELSE 1 END, fresh_hour = MAX(fresh_hour, ?3) WHERE week = ?1 AND account_id = ?2 AND changes() = 1 RETURNING fresh_hour",
+  "INSERT INTO rate_limits (key, window_start, count) SELECT ?1, ?2, 1 WHERE changes() = 1 ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start >= excluded.window_start THEN count + 1 ELSE 1 END, window_start = MAX(window_start, excluded.window_start) RETURNING window_start",
+];
+const RANK_SETTLE_METERED = [
+  "UPDATE table_writes SET rank_rows = rank_rows + ?2, d1_rows = d1_rows - ?3, rank_writes = rank_writes - ?3 WHERE day = ?1",
+  "UPDATE weekly SET seen_rank = ?3, seen_at = ?4 WHERE week = ?1 AND account_id = ?2 AND (seen_at IS NULL OR seen_at <= ?4)",
+];
 
 function recording(db: D1Database): { db: D1Database; batches: string[][] } {
   const sql = new WeakMap<D1PreparedStatement, string>();
@@ -71,5 +82,19 @@ describe("a credit is one batch, its statements in order (docs/adr/0010)", () =>
     );
     expect(Object.fromEntries(banked.get("hand-1")!)).toEqual({ [a.id]: 5, [b.id]: 3 });
     expect(r.batches).toEqual([[...SEAT, ...SEAT, ...SEAT, BANKED, BANKED, TALLY]]);
+  });
+});
+
+describe("a fresh rank count's batches keep their order: the changes() chain depends on it", () => {
+  it("admission: the rows reserved with the account's fresh count read in the same statement, then the account's count, then the address's", async () => {
+    const t0 = weekStart(weekOf(MONDAY) + 30) + HOUR;
+    const a = await newAccount(t0);
+    await play(a.key, "tank_siege", 900, { start: t0, seconds: 60 });
+    const r = recording(env.DB);
+    const pending: Promise<unknown>[] = [];
+    const res = await call("GET", "/v1/leaderboard", { key: a.key, now: t0 + HOUR, env: { DB: r.db, RANK_BUDGET_TEST: "5" }, deps: { waitUntil: (work) => pending.push(work) } });
+    await Promise.all(pending);
+    expect(res.data.me).toMatchObject({ rank: 1 });
+    expect(r.batches).toEqual([RANK_ADMIT, RANK_SETTLE_METERED]);
   });
 });

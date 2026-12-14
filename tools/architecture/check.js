@@ -68,7 +68,6 @@ const DEBT = [
   { file: "index.ts", writes: "tickets", n: 9, until: "M7" },
   { file: "index.ts", writes: "bests", n: 1, until: "M6" },
   { file: "index.ts", writes: "coin_ledger", n: 1, until: "M6" },
-  { file: "index.ts", writes: "weekly", n: 4, until: "M6" },
   { file: "index.ts", writes: "table_writes", n: 1, until: "M7" },
   { file: "index.ts", writes: "coin_claims", n: 1, until: "M7" },
   { file: "index.ts", writes: "coin_hands", n: 1, until: "M7" },
@@ -84,8 +83,8 @@ const DEBT = [
   { file: "tables/points.ts", writes: "weekly", n: 1, until: "M6" },
   { file: "coins/escrow.ts", imports: "tables/config.ts", n: 1, until: "M7" },
   { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M7" },
-  { file: "auth/accounts.ts", imports: "board/api.ts", n: 1, until: "M5" },
   { file: "limits/tables.ts", imports: "tables/config.ts", n: 1, until: "M7" },
+  { file: "board/leaderboard.ts", imports: "tables/config.ts", n: 1, until: "M7" },
 ];
 
 const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };
