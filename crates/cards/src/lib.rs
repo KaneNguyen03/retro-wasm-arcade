@@ -34,7 +34,8 @@ pub use rng::Rng;
 
 // std's stable sort compiles to about 6 KB of wasm per comparator
 // (https://github.com/rust-lang/rust/tree/1.100.0/library/core/src/slice/sort/stable).
-pub(crate) fn stable_sort<T: Copy>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
+/// Sorts `v` in place, keeping equal items in order: a small merge sort.
+pub fn stable_sort<T: Copy>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
     let mut run = alloc::vec::Vec::with_capacity(v.len());
     let mut w = 1;
     while w < v.len() {

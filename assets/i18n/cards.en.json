@@ -152,7 +152,7 @@
   "TlReactHurry": "Hurry up",
   "TlReactGg": "GG",
   "TlReactOops": "Oops!",
-  "TlPlayedForYou": "Time's up · a bot played for you",
+  "TlPlayedForYou": "Time's up · a bot played for you\nA bot played for you",
   "TlRemove": "Remove",
   "TlAddBot": "Add bot",
   "TlNeedTwo": "Add a bot or invite a friend: 2 players to start",
@@ -244,8 +244,8 @@
   "TlDiamond": "{} of diamonds",
   "TlHeart": "{} of hearts",
   "TlTurnMust": "Your turn · include the {}\nInclude the {}",
-  "TlTurnBeat": "Your turn · beat {}",
-  "TlTurnPassed": "You passed · wait for a new round",
+  "TlTurnBeat": "Your turn · beat {}\nBeat {}",
+  "TlTurnPassed": "You passed · wait for a new round\nYou passed",
   "TlTurnOut": "You came {} · wait for the hand to end\nYou came {}",
   "TlMustBeat": "{} · must beat {}\nThat doesn't beat the table",
   "TlCantBeat": "Can't beat\nPlay",
@@ -253,5 +253,9 @@
   "TlPlace1": "1st",
   "TlPlace2": "2nd",
   "TlPlace3": "3rd",
-  "TlPlace4": "4th"
+  "TlPlace4": "4th",
+  "TlHintOf": "Hint {}\n{}",
+  "DragMode": "Drag",
+  "DragArrange": "Move",
+  "DragSelect": "Select"
 }

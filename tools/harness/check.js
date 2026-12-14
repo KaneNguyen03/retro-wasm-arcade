@@ -412,7 +412,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("the gear opens the settings sheet", open, "no sheet");
     // On a short window the rows scroll inside the sheet: every one must
     // come wholly into view, big enough and inside the window.
-    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "cards_classic", "cards_neon", "felt_green", "felt_red", "cards_four", "cards_flip", "settings_close"];
+    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "cards_classic", "cards_neon", "felt_green", "felt_red", "drag_arrange", "drag_select", "cards_four", "cards_flip", "settings_close"];
     const unreachable = [];
     const problems = new Set();
     for (const name of rows) {
@@ -454,6 +454,12 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.press("felt_red", 2);
     check("red felt is persisted", (await stored("cards.red_felt")) === "1");
     await d.press("felt_green", 2);
+    await d.reveal("drag_select", 8);
+    await d.press("drag_select", 2);
+    const dragSelect = await stored("cards.drag");
+    await d.press("drag_arrange", 2);
+    const dragArrange = await stored("cards.drag");
+    check("Drag: Select is persisted, and Move again", dragSelect === "1" && dragArrange === "0", `stored ${dragSelect} then ${dragArrange}`);
     await d.reveal("cards_four", 8);
     await d.press("cards_four", 2);
     check("four-colour deck is persisted", (await stored("cards.four")) === "1");

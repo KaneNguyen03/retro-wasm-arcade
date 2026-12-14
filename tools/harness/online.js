@@ -37,7 +37,7 @@ const WRANGLER = path.join(SERVER_DIR, "node_modules", ".bin", "wrangler");
 const STEP_MS = 33;
 const MIN_RUN_MS = 3000;
 const MIN_TARGET = 44;
-const NOT_BUTTONS = new Set(["field", "stick", "action"]);
+const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason"]);
 const ACCOUNT_KEY = "retro-wasm-arcade:net.account";
 // Players already on the board, so the podium and the rows have names.
 const SEEDED = [
@@ -1094,6 +1094,8 @@ async function runTable(browser, site, api, opts) {
         await shot(b, "playing", "the same hand on the phone");
         await b.page.setViewportSize({ width: 740, height: 300 });
         await b.d.frames(4);
+        const small = targetProblems((await b.d.state()).targets, { width: 740, height: 300 });
+        check(`on a small phone on its side the table's buttons are at least ${MIN_TARGET} px and inside the window`, small.length === 0, small.join("; "));
         await shot(b, "playing", "the same hand on a small phone on its side: the stake line at the foot of the action column, under the turn's timer bar", "phone-landscape-short");
         await b.page.setViewportSize({ width: 390, height: 844 });
         await b.d.frames(4);

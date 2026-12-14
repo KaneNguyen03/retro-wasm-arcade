@@ -488,6 +488,7 @@ impl TienLen {
         // The player's own order is for one hand only.
         self.order.clear();
         self.drag = None;
+        self.slide = None;
         self.sort_mode = 1;
         self.pile.clear();
         self.sweep = None;
@@ -961,6 +962,7 @@ impl TienLen {
             size: g.size,
             portrait: self.portrait,
             mid: if fluid { t.felt.center().x } else { g.size.x / 2.0 },
+            safe_x: if fluid { (t.felt.x, t.felt.right()) } else { (0.0, g.size.x) },
             top: if fluid { t.app_bar.bottom() } else { 0.0 },
             button,
             fun_button,
@@ -2085,14 +2087,16 @@ mod tests {
             for spot in &cx.seats {
                 let Some(pod) = (1..SEATS as u8).filter_map(|l| g.pod(l)).find(|p| p.at == spot.at) else { continue };
                 seen += 1;
-                let m = crate::chat::muted_at(&cx, spot);
+                let m = crate::chat::muted_at(&cx, spot).expect("a seat at the table has a mark");
                 let r = crate::chat::MUTED * 1.25;
                 let mark = Rect::new(m.x - r, m.y - r, 2.0 * r, 2.0 * r);
                 let pill = Rect::new(pod.chip.x - pill_w / 2.0, pod.chip.y - 11.0, pill_w, 22.0);
-                for (what, z) in [("pass pill", pill), ("count", pod.rects()[3]), ("plate", pod.plate)] {
+                let geo = g.geo();
+                let things = [("pass pill", pill), ("count", pod.rects()[3]), ("plate", pod.plate), ("chat button", cx.button), ("sticker button", cx.fun_button), ("Pass", geo.pass), ("Hint", geo.hint), ("Sort", geo.sort), ("Play", geo.play)];
+                for (what, z) in things {
                     assert!(!mark.overlaps(&z), "{size} {inset:?} three {three}: the mute mark {mark:?} meets the {what} {z:?}");
                 }
-                assert!(mark.x >= -0.01 && mark.right() <= size.x + 0.01, "{size} {inset:?} three {three}: the mute mark {mark:?} leaves the window");
+                assert!(mark.x >= inset.left - 0.01 && mark.right() <= size.x - inset.right + 0.01, "{size} {inset:?} three {three}: the mute mark {mark:?} leaves the safe area");
             }
             assert!(seen > 0, "{size}: the seats have pods");
         }
@@ -2887,7 +2891,7 @@ mod tests {
     #[test]
     fn the_host_reads_the_rules_and_goes_back_to_the_setup_from_the_results() {
         for neon in [false, true] {
-            crate::cards_art::set(crate::cards_art::Settings { neon, red_felt: false, four_colour: false, auto_flip: false });
+            crate::cards_art::set(crate::cards_art::Settings { neon, ..Default::default() });
             assert_eq!(crate::cards_art::settings().neon, neon);
             let results = "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nrules=23\n";
             let (mut g, conn) = online_game();
@@ -2923,7 +2927,7 @@ mod tests {
     #[test]
     fn the_end_of_hand_shows_in_both_looks_from_every_seat() {
         for neon in [false, true] {
-            crate::cards_art::set(crate::cards_art::Settings { neon, red_felt: false, four_colour: false, auto_flip: false });
+            crate::cards_art::set(crate::cards_art::Settings { neon, ..Default::default() });
             for you in 0..4u8 {
                 let (mut g, conn) = online_game();
                 conn.borrow_mut().inbox.push(state(you, "results", None, &end_of_hand(1, 31, "")));

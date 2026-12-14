@@ -155,3 +155,12 @@ pub fn state(game: Option<usize>, score: u32, status: u32, paused: bool, moving:
     #[cfg(not(target_arch = "wasm32"))]
     let _ = (game, score, status, paused, moving, glow, table);
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_slow_frame_is_clamped_for_the_game_but_not_for_the_guard() {
+        assert_eq!(super::frame_time(0.1), (1.0 / 30.0, 0.1));
+        assert_eq!(super::frame_time(0.01), (0.01, 0.01));
+    }
+}

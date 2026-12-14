@@ -78,8 +78,12 @@ pub struct Ctx {
     pub size: Vec2,
     pub portrait: bool,
     /// The table's middle across: a muted seat's mark goes on its far side
-    /// (`f32::MAX` keeps every mark on the left, where Poker draws nothing).
+    /// (`f32::MAX` keeps every mark on the left, clear of Poker's dealer mark
+    /// and face-down cards).
     pub mid: f32,
+    /// Where a mark may go across, (left, right): the felt at a card table,
+    /// inside a notch's insets.
+    pub safe_x: (f32, f32),
     /// Where the field starts under the window's app bar (0 on a fixed field).
     pub top: f32,
     /// The chat button (private rooms).
@@ -664,8 +668,8 @@ impl Chat {
         let measure = |s: &str, size: f32| text_width(s, size);
         let room = room(cx, &measure);
         for s in &cx.seats {
-            if self.muted_seat(s.seat) {
-                muted_mark(muted_at(cx, s), MUTED);
+            if let Some(p) = muted_at(cx, s).filter(|_| self.muted_seat(s.seat)) {
+                muted_mark(p, MUTED);
             }
         }
         if self.mode == Mode::On {
@@ -1090,10 +1094,18 @@ fn draw_fun_button(r: Rect, on: bool, t: f32) {
 /// Where a muted seat's mark goes: on the avatar's edge, on the side away
 /// from the table's middle, under the seat's markers (PASS) and away from
 /// its count of cards.
-pub fn muted_at(cx: &Ctx, s: &Spot) -> Vec2 {
+pub fn muted_at(cx: &Ctx, s: &Spot) -> Option<Vec2> {
+    if s.area.w <= 0.0 {
+        return None;
+    }
     let out = if s.at.x > cx.mid { 1.0 } else { -1.0 };
     let r = MUTED * 1.25;
-    vec2(clampf(s.at.x + out * 26.0, r, cx.size.x - r), s.at.y + 4.0)
+    let at = |side: f32| vec2(clampf(s.at.x + side, cx.safe_x.0 + r, cx.safe_x.1 - r), s.at.y + 4.0);
+    let clear = |p: Vec2| {
+        let m = Rect::new(p.x - r, p.y - r, 2.0 * r, 2.0 * r);
+        ![cx.button, cx.fun_button].iter().chain(&cx.busy).any(|b| b.overlaps(&m))
+    };
+    Some([26.0 * out, -26.0 * out, 16.0 * out, -16.0 * out].map(at).into_iter().find(|&p| clear(p)).unwrap_or(at(26.0 * out)))
 }
 
 /// A muted seat's mark: its size; its disc's radius is 1.25 times that.
@@ -1319,6 +1331,7 @@ mod tests {
             size,
             portrait,
             mid: size.x / 2.0,
+            safe_x: (0.0, size.x),
             top: 0.0,
             button: Rect::new(300.0, 300.0, 60.0, 60.0),
             fun_button: Rect::new(220.0, 300.0, 60.0, 60.0),

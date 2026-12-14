@@ -185,7 +185,7 @@ pub fn auto_finish_on() -> bool {
 }
 /// Sound, music, glow, motion, auto-finish, language, card style, felt,
 /// four-colour and auto-flip.
-const SETTINGS_ROWS: f32 = 10.0;
+const SETTINGS_ROWS: f32 = 11.0;
 
 /// Reads the reduced-motion choice: the stored one, else the system's.
 pub fn init_motion() {
@@ -968,7 +968,7 @@ impl Lobby {
         // Language: two segments.
         let r = Rect::new(left, y, right - left, row_h - 6.0);
         ui::draw_icon(Icon::Globe, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
-        let seg_w = ((r.w - 44.0) * 0.62).min(250.0);
+        let seg_w = seg_width(r.w);
         let label_room = r.w - 44.0 - seg_w - 10.0;
         ui::text_fit(tr(S::Language), r.x + 44.0, r.center().y + 6.0, 18.0, label_room, pal::WHITE);
         let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
@@ -1001,11 +1001,12 @@ impl Lobby {
         for (icon, name, names, targets, on, enabled) in [
             (Icon::Cards, S::CardStyle, [S::CardsClassic, S::CardsNeon], ["cards_classic", "cards_neon"], cards.neon, true),
             (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltBlue], ["felt_green", "felt_red"], cards.red_felt, !cards.neon),
+            (Icon::Cards, S::DragMode, [S::DragArrange, S::DragSelect], ["drag_arrange", "drag_select"], cards.drag_select, true),
         ] {
             let r = Rect::new(left, y, right - left, row_h - 6.0);
             let c = if enabled { pal::CYAN } else { pal::DIM };
             ui::draw_icon(icon, vec2(r.x + 18.0, r.center().y), 20.0, c, cx.clock);
-            let seg_w = ((r.w - 44.0) * 0.62).min(250.0);
+            let seg_w = seg_width(r.w);
             let room = r.w - 44.0 - seg_w - 10.0;
             ui::text_fit(tr(name), r.x + 44.0, r.center().y + 6.0, 18.0, room, if enabled { pal::WHITE } else { pal::DIM });
             let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
@@ -1023,7 +1024,11 @@ impl Lobby {
                     harness::target(targets[i], half, cx.ui.scale);
                 }
                 if t.tapped(half) && !picked && enabled {
-                    if name == S::CardStyle { cards.neon = i == 1; } else { cards.red_felt = i == 1; }
+                    match name {
+                        S::CardStyle => cards.neon = i == 1,
+                        S::TableFelt => cards.red_felt = i == 1,
+                        _ => cards.drag_select = i == 1,
+                    }
                     changed = true;
                 }
             }
@@ -1079,7 +1084,7 @@ impl Lobby {
 
 /// The settings sheet at rest: the panel, whether it rises from the bottom
 /// (phones held upright) rather than sitting in the middle, the row height,
-/// and the region under the title where the rows scroll. Ten rows of 60,
+/// and the region under the title where the rows scroll. Eleven rows of 60,
 /// closer together on a short window, within the safe area; on a window too
 /// short even for rows of 50 (a phone on its side under the browser's bar)
 /// the rows scroll inside the region.
@@ -1098,6 +1103,10 @@ fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32
     let shown_bottom = panel.bottom().min(h - inset.bottom) - 8.0;
     let region = Rect::new(panel.x, panel.y + 66.0, panel.w, (shown_bottom - panel.y - 66.0).max(row_h));
     (panel, from_below, row_h, region)
+}
+
+fn seg_width(row: f32) -> f32 {
+    ((row - 44.0) * 0.62).min(250.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -1319,6 +1328,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_drag_row_fits_a_phone_320_wide() {
+        use crate::common::tests::font_width;
+        for lang in [Lang::En, Lang::Vi] {
+            i18n::set_lang(lang);
+            for sw in [320.0, 360.0] {
+                let (w, h) = view_size(sw, 640.0);
+                let rail = shell(w, h, Insets::default()).rail;
+                let row = sheet_geometry(w, h, Insets::default(), rail).0.w - 40.0;
+                let seg = seg_width(row);
+                assert!(font_width(tr(S::DragMode), 0.85 * 18.0) <= row - 54.0 - seg, "{lang:?} {sw}: {:?}", tr(S::DragMode));
+                for n in [S::DragArrange, S::DragSelect] {
+                    assert!(font_width(tr(n), 0.85 * 15.0) <= seg / 2.0 - 14.0, "{lang:?} {sw}: {:?}", tr(n));
+                }
+            }
+        }
+        i18n::set_lang(Lang::En);
     }
 
     #[test]

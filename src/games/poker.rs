@@ -904,7 +904,7 @@ impl Poker {
         } else {
             Vec::new()
         };
-        crate::chat::Ctx { size: sz, portrait: p, mid: f32::MAX, top: 0.0, button, fun_button, seats, keep, busy }
+        crate::chat::Ctx { size: sz, portrait: p, mid: f32::MAX, safe_x: (0.0, sz.x), top: 0.0, button, fun_button, seats, keep, busy }
     }
     fn header_buttons(&self) -> [Rect; 2] {
         let sz = self.size();
@@ -1301,6 +1301,10 @@ fn table_oval(portrait: bool) -> (Vec2, f32, f32) {
 
 /// Where the other seats sit, by count of players: positions round the
 /// table (clockwise from the player's left), the player at the bottom.
+fn back_at(spot: Vec2, j: usize) -> Vec2 {
+    spot + vec2(22.0 + j as f32 * 9.0, 8.0)
+}
+
 fn seat_spots(portrait: bool, n: usize) -> Vec<Vec2> {
     let all: [Vec2; 5] = if portrait {
         [vec2(52.0, 440.0), vec2(52.0, 196.0), vec2(210.0, 112.0), vec2(368.0, 196.0), vec2(368.0, 440.0)]
@@ -1398,7 +1402,7 @@ impl Poker {
                 } else if !folded && self.dealt(seat, 1) {
                     // Their two cards, face down, until a showdown.
                     for j in 0..2 {
-                        deck::back(spot + vec2(22.0 + j as f32 * 9.0, 8.0), 24.0, -0.2 + j as f32 * 0.3);
+                        deck::back(back_at(spot, j), 24.0, -0.2 + j as f32 * 0.3);
                     }
                 }
             }
@@ -1588,7 +1592,7 @@ impl Poker {
             let u = (age - k as f32 * DEAL_GAP) / DEAL_FLY;
             if (0.0..1.0).contains(&u) {
                 let mine = seat == self.me();
-                let to = self.seat_at(seat) + if mine { vec2(((k / n) as f32 - 0.5) * (hw + 7.0), 0.0) } else { vec2(22.0, 8.0) };
+                let to = if mine { self.seat_at(seat) + vec2(((k / n) as f32 - 0.5) * (hw + 7.0), 0.0) } else { back_at(self.seat_at(seat), k / n) };
                 let w = if mine { hw } else { 24.0 };
                 deck::back(deck::flight(self.pot_at(), to, u, 40.0), 30.0 + (w - 30.0) * u, u * 5.0);
             }
@@ -2611,6 +2615,27 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
     }
 
     #[test]
+    fn no_mute_mark_shows_over_the_host_s_setup() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        let mut s = "t=state\ngame=poker\nphase=waiting\nyou=0\ncode=ABCDEFGH\nhost=true\nchips=1000\nblind=20\n".to_string();
+        for i in 0..6 {
+            s += &format!("seats.{i}.kind={}\nseats.{i}.name=Quỳnh Anh {i}\nseats.{i}.level=1\n", if i % 2 == 1 { "bot" } else { "human" });
+        }
+        conn.borrow_mut().inbox.push(s);
+        g.update(0.0, &Input::default());
+        let cx = g.chat_ctx();
+        assert!(cx.seats.iter().all(|s| crate::chat::muted_at(&cx, s).is_none()), "the setup's level and off buttons stay clear");
+    }
+
+    #[test]
     fn a_muted_seat_s_mark_stays_off_its_face_down_cards() {
         use crate::tables::fake::FakeConn;
         use std::{cell::RefCell, rc::Rc};
@@ -2630,13 +2655,14 @@ hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contribut
             conn.borrow_mut().inbox.push(s);
             g.update(0.0, &Input::default());
             let cx = g.chat_ctx();
+            assert_eq!(cx.seats.len(), n);
             let ch = 24.0 * crate::table::CARD_RATIO;
             for spot in &cx.seats[1..] {
-                let m = crate::chat::muted_at(&cx, spot);
+                let m = crate::chat::muted_at(&cx, spot).expect("a seat in play has a mark");
                 let r = crate::chat::MUTED * 1.25;
                 let mark = Rect::new(m.x - r, m.y - r, 2.0 * r, 2.0 * r);
                 for j in 0..2 {
-                    let c = spot.at + vec2(22.0 + j as f32 * 9.0, 8.0);
+                    let c = back_at(spot.at, j);
                     let card = Rect::new(c.x - 12.0, c.y - ch / 2.0, 24.0, ch);
                     assert!(!mark.overlaps(&card), "{n} seats, portrait {portrait}: the mute mark {mark:?} lies on the card {card:?}");
                 }

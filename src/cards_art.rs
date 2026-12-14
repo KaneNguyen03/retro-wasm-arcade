@@ -43,12 +43,16 @@ pub struct Settings {
     /// Poker: turn the player's hole cards over as soon as they land,
     /// instead of waiting for a tap or a squeeze. On unless switched off.
     pub auto_flip: bool,
+    /// Tiến lên: a sideways drag over the hand picks the cards it crosses
+    /// ("Kéo bài: Chọn") instead of moving the card.
+    pub drag_select: bool,
 }
 
 const NEON_KEY: &str = "cards.neon";
 const FELT_KEY: &str = "cards.red_felt";
 const FOUR_KEY: &str = "cards.four";
 const FLIP_KEY: &str = "cards.flip2";
+const DRAG_KEY: &str = "cards.drag";
 
 thread_local! {
     static SETTINGS: Cell<Option<Settings>> = const { Cell::new(None) };
@@ -56,7 +60,8 @@ thread_local! {
 
 /// The settings, read from localStorage the first time. In a test run
 /// (`?seed=`) the query can pick them: `?cards=1` neon, `?felt=1` blue,
-/// `?four=1` the 4-colour deck, `?flip=0` hole cards left face down.
+/// `?four=1` the 4-colour deck, `?flip=0` hole cards left face down,
+/// `?drag=1` a drag over the hand picks cards.
 pub fn settings() -> Settings {
     SETTINGS.with(|s| {
         if let Some(v) = s.get() {
@@ -71,6 +76,7 @@ pub fn settings() -> Settings {
             red_felt: pick(FELT_KEY, "felt", |v| v == 1),
             four_colour: pick(FOUR_KEY, "four", |v| v == 1),
             auto_flip: pick(FLIP_KEY, "flip", |v| v != 2),
+            drag_select: pick(DRAG_KEY, "drag", |v| v == 1),
         };
         s.set(Some(v));
         v
@@ -84,6 +90,7 @@ pub fn set(v: Settings) {
     store_set(FELT_KEY, v.red_felt as i32);
     store_set(FOUR_KEY, v.four_colour as i32);
     store_set(FLIP_KEY, if v.auto_flip { 1 } else { 2 });
+    store_set(DRAG_KEY, v.drag_select as i32);
 }
 
 /// The palette of the card look and felt in the settings.
