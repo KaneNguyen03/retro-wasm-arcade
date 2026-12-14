@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { ownPlay, pointsTold, handsHeld, otherHand, retap } = require("./table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap } = require("./table");
 
 const state = (o) => JSON.stringify({ t: "state", you: 1, ...o });
 const playing = (last) => state({ phase: "playing", hand: { n: 1 }, last });
@@ -29,17 +29,19 @@ test("every page that played banks what it earned", () => {
   assert.strictEqual(pointsTold([{ own: true, earned: 3, points: 3 }, { own: false, earned: 6, points: 6 }]), true, "a page that only passed may still have earned");
 });
 
-test("no page played a card itself (stand-ins took every turn): no page is owed points, and that passes", () => {
-  assert.strictEqual(pointsTold([{ own: false, earned: null, points: null }, { own: false, earned: null, points: null }]), true);
-  assert.strictEqual(pointsTold([{ own: false, earned: 6, points: 6 }, { own: false, earned: null, points: null }]), true, "a pass of its own still earns");
-  assert.strictEqual(pointsTold([{ own: false, earned: 6, points: null }, { own: false, earned: null, points: null }]), false, "earned, never banked, though nobody played a card");
-});
-
 test("fails when the server does not credit a page that played", () => {
   assert.strictEqual(pointsTold([{ own: true, earned: 3, points: 3 }, { own: true, earned: null, points: null }]), false);
   assert.strictEqual(pointsTold([{ own: true, earned: 6, points: null }, { own: false, earned: null, points: null }]), false, "earned, never banked");
   assert.strictEqual(pointsTold([{ own: true, earned: 6, points: 4 }, { own: false, earned: null, points: null }]), false, "banked less than earned, uncapped");
   assert.strictEqual(pointsTold([{ own: true, earned: null, points: null }, { own: false, earned: null, points: null }]), false, "played, told nothing");
+  assert.strictEqual(pointsTold([{ own: false, earned: null, points: null }, { own: false, earned: null, points: null }]), false, "nobody played: nothing checked");
+});
+
+test("a card the table took from the page's own seat in a hand, before that hand's results", () => {
+  assert.strictEqual(ownCard(["not json", playing({ seat: 1, move: 8, bot: false })], 1), true);
+  assert.strictEqual(ownCard([playing({ seat: 1, move: 8, bot: false })], 2), false, "another hand");
+  assert.strictEqual(ownCard([playing({ seat: 1, move: -1, bot: false }), playing({ seat: 1, move: 8, bot: true })], 1), false, "a pass, a stand-in's card");
+  assert.strictEqual(ownCard([state({ phase: "playing", hand: { n: 1 }, last: null })], 1), false, "the table never took it");
 });
 
 test("another player's hand is a hand of the other page at the same table and in the same hand", () => {

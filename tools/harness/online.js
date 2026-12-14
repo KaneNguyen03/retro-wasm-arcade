@@ -29,7 +29,7 @@ const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const wire = require("./lib/wire");
-const { ownPlay, pointsTold, handsHeld, otherHand, retap } = require("./lib/table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -1031,6 +1031,12 @@ async function runTable(browser, site, api, opts) {
     pb = await until(b, (x) => x.screen === "playing", 600);
     check("START deals a hand on both pages", pa.screen === "playing" && pb.screen === "playing", `${pa.screen} / ${pb.screen}`);
     check("the hand is dealt to the three at the table; the empty seat stays empty", pa.players === 3 && pa.setup.filter((x) => x.kind === "empty").length === 1, JSON.stringify(pa.setup.map((x) => x.kind)));
+    const first = pa.hand;
+    for (const end = Date.now() + 120000; !ownCard(a.frames, first) && Date.now() < end; ) {
+      if ((probeOf(await a.d.state()) || {}).screen !== "playing") break;
+      if (!(await tableMove(a.d)) && !(await tableMove(b.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+    }
+    check("the host's own card reaches the table: a state shows it from the host's seat, not a stand-in's", ownCard(a.frames, first), JSON.stringify(probeOf(await a.d.state()), ["screen", "hand", "ply", "you", "ready", "error"]));
     // Play the hand out; a reaction on the way.
     let reacted = false;
     let shotPlaying = false;
@@ -1134,7 +1140,6 @@ async function runTable(browser, site, api, opts) {
         return { own, earned: shown?.earned ?? r?.earned ?? null, points: shown?.points ?? null };
       }),
     );
-    if (!told.some((p) => p.own)) rec.notes.push(`weekly points: no page played a card itself (stand-ins took every turn), so no page was owed points: ${JSON.stringify(told)}`);
     check("each person who played a card banks the hand's weekly points, each told their own (TABLE_POINTS on)", pointsTold(told), JSON.stringify(told));
     check("each seat's last play (the winner's too) is the same on both pages", ra && rb && JSON.stringify(ra.out) === JSON.stringify(rb.out) && ra.out.reduce((x, y) => x + y, 0) > 0, JSON.stringify({ a: ra && ra.out, b: rb && rb.out }));
     // A private room's results stay 60 s (real time) unless everyone presses
