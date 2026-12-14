@@ -1140,8 +1140,11 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   or leaves while waiting, is handed on to a seated player.
 - **Auto-finish (Tiến lên):** when the whole hand of the player to move is
   one play accepted now (`docs/cards.md`, "auto-finish"), the server plays
-  it for them 0.8 s into the turn (`CLOCK.auto`), as their own move, unless
-  they turned it off. It depends only on what that player sees.
+  it for them 0.8 s into the turn (`CLOCK.auto`), as their play on the wire
+  (`last.auto`, `last.bot` false), unless they turned it off. It depends
+  only on what that player sees. It is not a move of their own: it earns no
+  weekly points and does not keep the seat (see "Between hands" and "Who
+  earns").
 - **Auto-pass (Tiến lên):** when the person to move holds fewer cards than
   any play that could beat the one on the table (`docs/cards.md`,
   "auto-pass"), the server passes for them 0.8 s into the turn
@@ -1179,7 +1182,14 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   hand while asleep and no script keeps bot hands running. One missed hand
   (a timeout on a slow phone, PLAY AGAIN not pressed) keeps the seat, and a
   hand with no turn for the player (a Poker walk) does not count (Poker bug
-  3: one missed hand used to empty the seat and could strand a room). A
+  3: one missed hand used to empty the seat and could strand a room). A move
+  of their own is a play or a pass sent from their socket; an auto-finish,
+  an auto-pass and a stand-in's move are not. So a player who never plays
+  or passes for two hands is idle, even if connected or reacting. This
+  replaces code review #4's "a watching winner keeps the seat", under which
+  an auto-finish counted while the player was connected and not away; a
+  reconnect or a reaction lifts "away", so a script could keep a seat, and
+  earn, that way (bot squad, item 67). A
   player without a seat sees SIT DOWN (it sends `again`); in a private room
   with no host left, the first to sit again becomes the host. Waiting players sit; the winner of the last hand leads the
   next. Nobody starts a hand "away". A friend who joins during the results
@@ -1345,13 +1355,17 @@ them).
   wasm) from counters the wasm keeps as the moves are applied, so a hand
   rebuilt after an eviction counts the same.
 - **Who earns:** a person who did not leave and made a move of their own in
-  the hand (`acted`: a play or a pass from their socket, or an auto-finish
-  made while they were at the table, as for the idle rule). A seat played
-  only by stand-ins or auto-pass, a seat away all hand, a seat whose person
+  the hand (`acted`: a play or a pass from their socket, as for the idle
+  rule). An auto-finish earns only for a seat that has already made a move
+  of its own in the hand; a reconnect or a reaction just before it makes no
+  difference. A seat played only by stand-ins, auto-pass or auto-finish, a
+  seat away all hand, a seat whose person
   left and was not back in it when the hand ended, and bots earn nothing (a
   person who comes back to their seat and plays on earns); so does a hand cut short or voided. A hand
   won at the deal has no moves: only its winner earns, and only while
-  connected and not away (the other places are only the turn order).
+  connected at the deal (the other places are only the turn order). Nobody
+  starts a hand away, so a socket open at the deal is what counts; one
+  opened after it earns nothing.
 - **One cap with runs:** 1,000 a Vietnam day (`proto::DAILY_POINTS`),
   applied from the account's row inside the bank's transaction; a hand past
   it banks 0 (and is recorded). Guests earn. No coins, no `runs`, no best
@@ -1517,12 +1531,15 @@ between people who talk; the caps above bound what collusion can move.
   too); a settlement replayed after a stop; a daily limit met while banking
   (stop, nothing written, banked once at the close); each player told only
   their own points, a newcomer in a leaver's seat none; a deal won outright
-  pays its winner only when present; old credits dropped and old rows
+  pays its winner only when connected at the deal, back on a new socket
+  before it but not after; old credits dropped and old rows
   deleted; a bank failing at the close keeps the table; Poker banks
   nothing; the tally equal to D1's `rows_written`; `TABLE_POINTS` off and
   on, off dropping queued credits and telling no points; a wake with a
-  credit that still waits writes nothing to storage. `host-bots.test.ts`: an auto-finish earns only while the player is at
-  the table. `crates/core` `hand_points` and `crates/core-wasm` `tl_points`:
+  credit that still waits writes nothing to storage. `host-bots.test.ts`: an auto-finish earns nothing and leaves an idle hand
+  for a player with no move of their own, even back on a new socket or
+  after a reaction just before it; after one play of their own it earns,
+  even while away. `crates/core` `hand_points` and `crates/core-wasm` `tl_points`:
   the rule, the counters against each outcome, a rebuilt hand, a deal win.
 - `server/test/table-daily-limit.test.ts`: a table whose storage writes
   are spent mid-hand closes both sockets with 4006, keeps its stored state

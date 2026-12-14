@@ -10,8 +10,8 @@ use proto::{points_for, tien_len_score, TIEN_LEN_ROOM_MULTS};
 pub struct Seat {
     /// A person sits here: not a bot, not empty.
     pub human: bool,
-    /// They made a move of their own in the hand; an auto-finish made
-    /// while they were at the table counts as theirs.
+    /// They made a move of their own in the hand: a play or a pass from
+    /// their socket (never an auto-finish, an auto-pass or a stand-in's).
     pub acted: bool,
     /// They left during the hand.
     pub left: bool,

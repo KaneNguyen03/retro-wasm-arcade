@@ -9,7 +9,7 @@ import { call, DAY, play } from "./helpers";
 import { D1_WRITES } from "./quota-texts";
 import { alarmNow, clock, dailyStop, drained, patch, seeds, settle, snapshot, vars, writes } from "./seams";
 import { evict } from "./connection-helpers";
-import { advance, deal, plainDeals, Player, playOut, privateRoom, refusal, skew, until } from "./tables-helpers";
+import { advance, banked, deal, plainDeals, Player, playOut, privateRoom, refusal, skew, until } from "./tables-helpers";
 
 const PLACES = [300, 150, 60, 0];
 
@@ -35,13 +35,6 @@ async function handPoints(table: string): Promise<number[]> {
     const place = finish.indexOf(seat) + 1;
     return pointsOf((place > 0 ? PLACES[place - 1] : 0) + 20 * rounds[seat] + 50 * chops[seat], place === 1);
   });
-}
-
-async function banked(id: string): Promise<{ total: number; dayPoints: number; week: number; rows: { hand: string; earned: number; points: number }[] }> {
-  const a = (await env.DB.prepare("SELECT total, day_points FROM accounts WHERE id = ?").bind(id).first<{ total: number; day_points: number }>())!;
-  const w = (await env.DB.prepare("SELECT COALESCE(SUM(points), 0) AS points FROM weekly WHERE account_id = ?").bind(id).first<{ points: number }>())!;
-  const rows = (await env.DB.prepare("SELECT hand, earned, points FROM hand_points WHERE account_id = ? ORDER BY at, hand").bind(id).all<{ hand: string; earned: number; points: number }>()).results;
-  return { total: a.total, dayPoints: a.day_points, week: w.points, rows };
 }
 
 const handKey = (table: string) => snapshot(table, (v) => v.state!.hand!.key as string);
@@ -493,21 +486,37 @@ describe("online Tiến lên hands earn weekly points", () => {
     expect(s.result).not.toHaveProperty("points");
   });
 
-  it("only the winner of a hand won at the deal banks, and only while at the table", async () => {
+  it("only the winner of a hand won at the deal banks, and only while at the table: back on a new socket before the deal counts, after it does not", async () => {
     const [host, guest] = await privateRoom(1);
     await seeds(host.table, outrightFor(0));
+    const code = host.state.code;
+    const win = pointsOf(300, true);
     const first = await dealt(host);
-    expect(first.earned[0]).toBe(pointsOf(300, true));
-    expect((await banked(host.id)).total).toBe(first.earned[0]);
+    expect(first.earned[0]).toBe(win);
+    expect(await banked(host.id)).toMatchObject({ total: win, dayPoints: win, week: win });
     expect((await banked(guest.id)).rows, "2nd to 4th are only the turn order").toEqual([]);
-    host.close();
-    await until(async () => (await snapshot(host.table, (v) => v.state!.seats[0].offlineSince)) !== null, "the host is offline");
-    const n = await snapshot(host.table, (v) => v.state!.hands);
-    await advance(host.table, CLOCK.resultsPrivate + 1);
-    await until(async () => (await snapshot(host.table, (v) => v.state!.hands)) === n + 1, "the next deal");
-    await drained(host.table);
-    expect(await snapshot(host.table, (v) => v.state!.hand!.result?.finish[0])).toBe(0);
-    expect((await banked(host.id)).total, "won at the deal while away: nothing").toBe(first.earned[0]);
+    const offline = async () => {
+      host.close();
+      await until(async () => (await snapshot(host.table, (v) => v.state!.seats[0].offlineSince)) !== null, "the host is offline");
+    };
+    const nextDeal = async () => {
+      const n = await snapshot(host.table, (v) => v.state!.hands);
+      await advance(host.table, CLOCK.resultsPrivate + 1);
+      await until(async () => (await snapshot(host.table, (v) => v.state!.hands)) === n + 1, "the next deal");
+      await drained(host.table);
+      expect(await snapshot(host.table, (v) => v.state!.hand!.result?.finish[0])).toBe(0);
+    };
+    await offline();
+    expect((await host.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    await nextDeal();
+    expect(await banked(host.id), "back before the deal").toMatchObject({ total: 2 * win, dayPoints: 2 * win, week: 2 * win });
+    await offline();
+    await nextDeal();
+    expect((await host.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    expect((await host.latest()).result).not.toHaveProperty("earned");
+    const b = await banked(host.id);
+    expect(b, "won at the deal while away, back after it: nothing").toMatchObject({ total: 2 * win, dayPoints: 2 * win, week: 2 * win });
+    expect(b.rows.map((r) => [r.earned, r.points])).toEqual([[win, win], [win, win]]);
   });
 
   it("drops a credit for a hand dealt more than 7 days ago, and the clean-up deletes rows past 8 days", async () => {

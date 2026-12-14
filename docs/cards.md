@@ -185,8 +185,9 @@ Offline, the player's turn shows "VỀ!" ("OUT!") and the play is made after
 server makes the play 0.8 s into the turn (`CLOCK.auto`), as the player's
 own move (`last.auto`); only the mover's state says it is coming
 (`hand.auto`, and the mover's own `turnTotal`; everyone else sees the usual
-turn). It counts as the player acting (their seat is kept) only while they
-are at the table: connected and not away. The settings sheet turns it off
+turn). It is never the player's own move: it neither keeps their seat nor
+earns the hand's weekly points, which need a play or a pass from their
+socket (`docs/online-tables.md`, "Who earns"). The settings sheet turns it off
 ("Auto-finish (Tiến lên)", stored as `tl.auto`); online the page tells the
 table (`{"t":"auto"}`), which keeps it with the connection, never in
 storage. Tests: `auto_finish_plays_only_a_whole_hand_accepted_now` and

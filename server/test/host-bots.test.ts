@@ -2,12 +2,11 @@
 // bot controls"): bots in, out, their level; START deals exactly that setup,
 // Tiến lên to two, three or four, Poker to two to six; public tables still
 // fill with bots.
-import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, Hand, PASS, RULES } from "../src/tables/rules";
 import { dropAlarm, patch, seeds, snapshot } from "./seams";
-import { advance, coins, Msg, plainDeals, Player, playOut, privateRoom, refusal as send, settle, skew } from "./tables-helpers";
+import { advance, banked, coins, Msg, plainDeals, Player, playOut, privateRoom, refusal as send, settle, skew } from "./tables-helpers";
 
 /** The seat kinds of a state, in order. */
 const kinds = (s: Msg) => s.seats.map((x: any) => x.kind);
@@ -296,7 +295,7 @@ describe("auto-finish (Tiến lên)", () => {
    *  them on the clock) and, at each of its turns where the server says a
    *  sure finish is coming, checks the beat and the play. Returns the auto
    *  plays seen. */
-  async function watch(host: Player, presence: "present" | "away" | null = null): Promise<number> {
+  async function watch(host: Player, before?: () => Promise<void>): Promise<number> {
     let autos = 0;
     for (let guard = 0; guard < 800; guard++) {
       const s = await host.latest();
@@ -312,12 +311,7 @@ describe("auto-finish (Tiến lên)", () => {
         const other = await snapshot(host.table, (v) => v.viewFor("someone-else"));
         expect(other.hand.turnTotal).not.toBe(CLOCK.auto);
         expect(other.hand.auto).toBe(false);
-        // Who is at the table when it fires (only some tests set this).
-        if (presence) {
-          await patch(host.table, (st) => {
-            st.seats[s.you].timeouts = presence === "present" ? 0 : AWAY_AFTER;
-          });
-        }
+        if (before) await before();
         await advance(host.table, CLOCK.auto - 200);
         expect((await host.latest()).hand?.ply ?? ply).toBe(ply);
         const from = host.inbox.length;
@@ -358,51 +352,59 @@ describe("auto-finish (Tiến lên)", () => {
     }
   });
 
-  it("an auto-finish counts as the player's move only while they are at the table (#4)", async () => {
-    for (const presence of ["present", "away"] as const) {
-      let seen = 0;
-      for (let i = 0; i < 6 && seen === 0; i++) {
-        const host = await duel();
-        seen = await watch(host, presence);
-        if (seen === 0) {
-          host.close();
-          continue;
-        }
-        // No PLAY AGAIN: the results run out. One missed hand never costs the
-        // seat (two in a row do), so both keep it; but only the player at
-        // the table had a move of their own: the away one has an idle hand.
-        await advance(host.table, CLOCK.resultsPrivate + 1);
-        const s = await host.latest();
-        expect(s.you).toBe(0);
-        const idle = await snapshot(host.table, (v) => v.state!.seats[0].idleHands);
-        expect(idle).toBe(presence === "present" ? 0 : 1);
-        host.close();
-      }
-      expect(seen).toBeGreaterThan(0);
-    }
+  const timeouts = (host: Player) => snapshot(host.table, (v) => v.state!.seats[0].timeouts);
+
+  async function idleHandsAfter(host: Player): Promise<number> {
+    await advance(host.table, CLOCK.resultsPrivate + 1);
+    expect((await host.latest()).you).toBe(0);
+    return snapshot(host.table, (v) => v.state!.seats[0].idleHands);
+  }
+
+  async function backJustBefore(back: (host: Player) => Promise<void>): Promise<void> {
+    const host = await duel();
+    const autos = await watch(host, async () => {
+      expect(await timeouts(host), "away: stand-ins played its turns").toBe(AWAY_AFTER);
+      await back(host);
+      expect(await timeouts(host), "at the table again").toBe(0);
+    });
+    expect(autos).toBe(1);
+    expect((await host.latest()).result).not.toHaveProperty("earned");
+    expect(await banked(host.id)).toEqual({ total: 0, dayPoints: 0, week: 0, rows: [] });
+    expect(await idleHandsAfter(host), "an idle hand: two in a row cost the seat").toBe(1);
+  }
+
+  it("a player with no move of their own who comes back on a new socket just before an auto-finish earns nothing from it and has an idle hand (bot squad trace)", async () => {
+    await backJustBefore(async (host) => {
+      expect((await host.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    });
   });
 
-  it("an auto-finish earns the hand's weekly points only while the player is at the table", async () => {
-    for (const presence of ["present", "away"] as const) {
-      let seen = 0;
-      for (let i = 0; i < 6 && seen === 0; i++) {
-        const host = await duel();
-        seen = await watch(host, presence);
-        if (seen > 0) {
-          const s = await host.latest();
-          const rows = (await env.DB.prepare("SELECT earned FROM hand_points WHERE account_id = ?").bind(host.id).all<{ earned: number }>()).results;
-          if (presence === "present") {
-            expect(s.result.earned).toBeGreaterThan(0);
-            expect(rows.map((r) => r.earned)).toEqual([s.result.earned]);
-          } else {
-            expect(s.result).not.toHaveProperty("earned");
-            expect(rows).toEqual([]);
-          }
-        }
-        host.close();
-      }
-      expect(seen).toBeGreaterThan(0);
+  it("a player with no move of their own who reacts just before an auto-finish earns nothing from it and has an idle hand", async () => {
+    await backJustBefore(async (host) => {
+      host.send({ t: "react", id: 0 });
+      await settle();
+    });
+  });
+
+  it("a player who made one play of their own earns from a later auto-finish, even while away", async () => {
+    const host = await duel();
+    let played = false;
+    for (let i = 0; i < 200 && !played; i++) {
+      const s = await host.latest();
+      if (s.phase === "playing" && s.hand.turn === s.you && s.hand.trick === null && !s.hand.auto) played = await host.act();
+      else await advance(host.table, 1_000);
     }
+    expect(played).toBe(true);
+    const autos = await watch(host, () =>
+      patch(host.table, (st) => {
+        st.seats[0].timeouts = AWAY_AFTER;
+      }),
+    );
+    expect(autos).toBe(1);
+    const earned = (await host.latest()).result.earned;
+    expect(earned).toBeGreaterThan(0);
+    expect(await banked(host.id)).toEqual({ total: earned, dayPoints: earned, week: earned, rows: [{ hand: expect.any(String), earned, points: earned }] });
+    expect(await idleHandsAfter(host)).toBe(0);
   });
 
   it("a player who turned it off is never finished for", async () => {

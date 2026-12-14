@@ -1543,11 +1543,6 @@ export class CardTable extends DurableObject<Env> {
         }
         const auto = this.autoMove(turn);
         if (auto !== null) {
-          // Auto-finish: the player's own play, made for them (not a timeout).
-          // An auto-finish counts as the person's own move only when they are
-          // at the table (connected, not away): a script left idle does not
-          // keep a seat with it, a watching winner does (code review #4).
-          const present = seat.offlineSince === null && seat.timeouts < AWAY_AFTER;
           const acted = seat.acted;
           let refused: string | null;
           try {
@@ -1556,7 +1551,7 @@ export class CardTable extends DurableObject<Env> {
             console.error("auto-finish move failed", e instanceof Error ? e.message : String(e));
             refused = "rules_error";
           }
-          seat.acted = acted || present;
+          seat.acted = acted;
           if (refused) await this.abort("rules_error");
           else s.hand!.last!.auto = true;
           this.lastTickMoved = true;
