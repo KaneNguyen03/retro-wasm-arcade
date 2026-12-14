@@ -43,7 +43,8 @@ stake. A solo game has no settlement.
 
 Run `cargo test` at the root (the workspace's default members include the
 crate) and `cargo run --release -p cards --example arena 2000` for the
-bots' strength.
+bots' strength. Honest and hostile bots play whole hands of both games
+against the rules the server runs, with the invariants in `docs/fuzz.md`.
 
 ## Tiến lên: the rules chosen
 
