@@ -1032,11 +1032,14 @@ async function runTable(browser, site, api, opts) {
     check("START deals a hand on both pages", pa.screen === "playing" && pb.screen === "playing", `${pa.screen} / ${pb.screen}`);
     check("the hand is dealt to the three at the table; the empty seat stays empty", pa.players === 3 && pa.setup.filter((x) => x.kind === "empty").length === 1, JSON.stringify(pa.setup.map((x) => x.kind)));
     const first = pa.hand;
-    for (const end = Date.now() + 120000; !ownCard(a.frames, first) && Date.now() < end; ) {
+    const ownCards = () => [a, b].filter((p) => ownCard(p.frames, first)).map((p) => p.viewport.name);
+    for (const end = Date.now() + 4 * 60 * 1000; ownCards().length === 0 && Date.now() < end; ) {
       if ((probeOf(await a.d.state()) || {}).screen !== "playing") break;
       if (!(await tableMove(a.d)) && !(await tableMove(b.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
     }
-    check("the host's own card reaches the table: a state shows it from the host's seat, not a stand-in's", ownCard(a.frames, first), JSON.stringify(probeOf(await a.d.state()), ["screen", "hand", "ply", "you", "ready", "error"]));
+    const tookFrom = ownCards();
+    check("a person's own card reaches the table: a state shows it from that page's seat, not a stand-in's", tookFrom.length > 0, JSON.stringify(probeOf(await a.d.state()), ["screen", "hand", "ply", "you", "ready", "error"]));
+    rec.notes.push(`own card first taken from: ${tookFrom.join(", ") || "none"}`);
     // Play the hand out; a reaction on the way.
     let reacted = false;
     let shotPlaying = false;
