@@ -52,7 +52,7 @@ function page(store) {
 test("key_revoked on any route, for the key still stored, starts a new guest and keeps the old account's code", async () => {
   const p = page(storeOf({ "net.account": { id: "A", key: key("a"), recovery: "AAAA-BBBB" } }));
   const changes = p.env.arcade_net_account_changes();
-  const call = p.net.authorised("POST", "/v1/runs", '{"game":"hook_miner"}');
+  const call = p.net.authorised("/v1/runs", '{"game":"hook_miner"}');
   await p.answer("/v1/runs", 401, { error: "key_revoked" });
   await call;
   assert.strictEqual(p.stored("net.account"), null);
@@ -62,7 +62,7 @@ test("key_revoked on any route, for the key still stored, starts a new guest and
 
 test("an old key's key_revoked that comes after sign-out restored the guest leaves the guest", async () => {
   const p = page(storeOf({ "net.account": { id: "A", key: key("a"), recovery: "" }, "net.guest": { id: "G", key: key("g"), recovery: "GGGG-HHHH" } }));
-  const late = p.net.authorised("POST", "/v1/runs", '{"game":"hook_miner"}');
+  const late = p.net.authorised("/v1/runs", '{"game":"hook_miner"}');
   p.env.arcade_net_action(4, 0);
   await p.answer("/v1/signout", 200, { ok: true });
   assert.strictEqual(p.stored("net.account").key, key("g"));
@@ -75,7 +75,7 @@ test("an old key's key_revoked that comes after sign-out restored the guest leav
 test("another tab's sign-out: this tab's call in flight with the old key gets key_revoked, and the guest the other tab restored stays", async () => {
   const store = storeOf({ "net.account": { id: "A", key: key("a"), recovery: "" }, "net.guest": { id: "G", key: key("g"), recovery: "GGGG-HHHH" } });
   const [one, two] = [page(store), page(store)];
-  const late = one.net.authorised("POST", "/v1/runs", '{"game":"hook_miner"}');
+  const late = one.net.authorised("/v1/runs", '{"game":"hook_miner"}');
   two.env.arcade_net_action(4, 0);
   await two.answer("/v1/signout", 200, { ok: true });
   assert.strictEqual(one.stored("net.account").key, key("g"));
@@ -87,7 +87,7 @@ test("another tab's sign-out: this tab's call in flight with the old key gets ke
 
 test("any other 401 leaves the stored account alone", async () => {
   const p = page(storeOf({ "net.account": { id: "A", key: key("a"), recovery: "AAAA-BBBB" } }));
-  const call = p.net.authorised("POST", "/v1/me", "");
+  const call = p.net.authorised("/v1/me", "");
   await p.answer("/v1/me", 401, { error: "unauthorized" });
   await call;
   assert.strictEqual(p.stored("net.account").key, key("a"));

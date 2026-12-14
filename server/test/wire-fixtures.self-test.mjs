@@ -103,3 +103,17 @@ test("the scan catches every kind of value that must not be published, planted i
   }
   assert.deepEqual(wireProblems(text([{ dir: "down", sock: 1, payload: '{"t":"state","link":"https://share.test/?room=<room:1>","name":"Minh Châu","at":1796007600000,"mine":4398046511104,"otherDevicesSignedOut":true}' }])), []);
 });
+
+test("the page's simple requests: a key, a ticket, a room code and a table id in a body are replaced", () => {
+  const key = `nak_${"Ab0".repeat(14)}x`;
+  const ticket = "Tk9_qWxYz012345678abCD";
+  const lines = [
+    { dir: "req", step: 1, route: "POST /v1/me", payload: JSON.stringify({ key }) },
+    { dir: "req", step: 2, route: "POST /v1/runs/finish", payload: JSON.stringify({ ticket, score: 40, won: false, seconds: 3, key }) },
+    { dir: "req", step: 3, route: "POST /v1/tables/join", payload: JSON.stringify({ code: "ABCD2345", game: "tien_len", key }) },
+    { dir: "req", step: 4, route: "POST /v1/tables/resume", payload: JSON.stringify({ table: "p-beginner-AbCdEfGh12", key }) },
+  ];
+  const out = text(lines);
+  for (const value of [key, ticket, "ABCD2345", "AbCdEfGh12"]) assert.ok(!out.includes(value), `${value} was left in`);
+  assert.deepEqual(wireProblems(out), []);
+});

@@ -310,7 +310,9 @@ build and `npm ci --prefix server`.
 At every screen size: the lobby makes a guest account and reads it
 (`online-lobby`); Bomb Maze, played to a loss by its script, takes a run
 ticket, sends its result and gets points from the server, with nothing
-banked on the device (`online-run`); Ranking fetches the live board with
+banked on the device, and back at the hub asks nothing more (`online-run`);
+leaving an online table for the hub asks for the player's numbers once
+(`online-hub-after-table`); Ranking fetches the live board with
 the seeded players and this one's rank (`online-ranking`); after a run
 from another device, the player's card shows the rank told earlier, marked
 not fresh, because the check's `wrangler dev` runs with the
@@ -323,6 +325,11 @@ nickname and the board shows it, SHOW CODE shows the stored recovery code,
 ENTER CODE with another device's code warns and then moves this device to
 that account (`online-account`); and with the server unreachable, Ranking
 says OFFLINE and a run banks its points on the device (`offline`).
+
+At the end, the server's own log (`wrangler dev`) must hold no OPTIONS
+request: every call the pages make is a CORS-simple request, so no preflight
+(`no-preflight`; Playwright does not report preflights, so the page's own
+requests cannot show them).
 
 Every API answer is checked through the page's own requests; any console
 error or failed request fails the screen, except the refused connections of

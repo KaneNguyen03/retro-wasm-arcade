@@ -148,11 +148,11 @@ statements in `server/src` (the router and its domain folders), including index 
 | A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); a Tiến lên hand's weekly points (`TABLE_POINTS` on) 4 more for each person who earned (the `hand_points` row, the account, the week's row and its index) and 1 for the tally, and 1 more each when the clean-up deletes its row; every table counts the D1 rows of its deals, bills and banks of points, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player, about 2,000 when they earn weekly points (about 12 rows a hand), or 1,500 of six people at six addresses (Poker, which earns none); the hands still in play, their weekly points and the bills still come, so at worst about 40,000 and those points, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
 
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
-57,000 hold about 4,000 runs and 1,700 new accounts a day. Requests: while
-the page sends the header form, each keyed call is two Worker requests,
-because Chromium does not cache the preflight of the page's
-`cache: "no-store"` fetches (measured for plan 0.9a). So a run is 4 and
-each lobby visit 2 (3 for a new player). A simple request is one. So the
+57,000 hold about 4,000 runs and 1,700 new accounts a day. Requests: the
+page sends simple requests, so each call is one Worker request: a run is 2
+and each lobby visit 1 (2 for a new player). With the header form a
+preflight doubled each keyed call, because Chromium does not cache the
+preflight of a `cache: "no-store"` fetch (measured for plan 0.9a). So the
 100,000 requests a day are not the first limit. The site's own files cost no
 Worker request on `pages.dev`. On the custom domain that holds only while no
 zone Worker route matches it, which is not verified. Reads: the board's top 50 are kept for 60 s in each
@@ -216,9 +216,9 @@ Base URL: the Worker's `workers.dev` address (see provisioning). JSON in and
 out. The API accepts the device key in either of two forms:
 `Authorization: Bearer <device key>`, or a simple request, a POST whose JSON
 body goes as `text/plain` with the key as `"key"` and no custom header, for
-which a browser sends no CORS preflight. The page sends the header form until
-plan 0.9a's PR B switches it to the body form; plan 0.9b then removes the
-header form and the routes that carry an id in their path. A well-formed `Authorization` key is used first, else the
+which a browser sends no CORS preflight. The page sends the body form (plan
+0.9a, PR B). The header form stays for pages loaded before that, until plan
+0.9b removes it with the routes that carry an id in their path. A well-formed `Authorization` key is used first, else the
 body's; a key in the query string is never read. `GET /v1/coins` has no POST
 form, and a browser sends no body with a GET, so a page reaches it with the
 header only. Errors
@@ -684,9 +684,12 @@ name from Google, no address stored (only salted hashes, kept a day).
   accepts; any other 401, a proxy error or a timeout changes nothing), on
   any route, to a call made with the key the page still holds, does the
   page start a new guest account and keep the old entry with its recovery
-  code under `net.lost`. An answer for a key the page has replaced since
-  (signed out in another tab, a call still in flight) changes nothing
-  (`tools/harness/lib/net.test.js`).
+  code under `net.lost`. A `key_revoked` for a key the page has replaced
+  since (signed out in another tab, a call still in flight) changes nothing
+  (`tools/harness/lib/net.test.js`). Every call is a simple request: a POST
+  whose JSON body carries the device key, with no custom header, so the
+  browser sends no CORS preflight (the online check counts none in the
+  server's log).
 - `src/online.rs`, `OnlineLedger` (in `Hub::new`, the one line that decides
   where points live): starts on the device's numbers while it connects,
   switches to the server's numbers when the server answers (the top bar
@@ -696,8 +699,9 @@ name from Google, no address stored (only salted hashes, kept a day).
   and back at the hub from an online table, which banks its own points (once
   more 3 minutes later when the player left a hand in play: it banks when it
   ends); a run's finish carries the numbers, so nothing is polled. An
-  answer for the account whose numbers the page holds, with fewer runs than
-  those (one that was overtaken), is not taken, nor is a finish for the
+  answer for the account whose numbers the page holds (by the account id
+  answers carry), with fewer runs than those (one that was overtaken), is
+  not taken, nor is a finish for the
   account the page had before it switched. Points from another device, and
   an account change or points from another tab, show at the next load,
   table, or run begun after them; a run under way when another tab changes

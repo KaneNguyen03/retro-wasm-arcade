@@ -18,8 +18,10 @@
 //   arcade_net_account_changes()      goes up when the account on this device
 //                                     changes (recovery, Google, sign-out)
 //   arcade_net_call(method, path, len, body, len) -> handle
-//                                     method 0 GET, 1 POST, 2 PUT; authorised
-//                                     with the device key, made on first use
+//                                     a POST whatever the method, its JSON body
+//                                     with the device key (made on first use)
+//                                     added: a CORS-simple request, no
+//                                     preflight (https://fetch.spec.whatwg.org/#cors-safelisted-request-header)
 //   arcade_net_poll(handle) -> i32    0 waiting, the HTTP status, or -1 when
 //                                     the server could not be reached
 //   arcade_net_read(handle, ptr, cap) -> u32
@@ -110,17 +112,14 @@
   }
 
   // fetch with a time limit; resolves to { status, data } or rejects.
-  function send(method, path, body, key) {
-    var headers = {};
+  function send(path, body, key) {
+    var fields = body ? JSON.parse(body) : {};
     if (key) {
-      headers.authorization = "Bearer " + key;
-    }
-    if (body) {
-      headers["content-type"] = "application/json";
+      fields.key = key;
     }
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var timer = ctrl ? window.setTimeout(function () { ctrl.abort(); }, TIMEOUT_MS) : 0;
-    return fetch(base + path, { method: method, headers: headers, body: body || undefined, signal: ctrl ? ctrl.signal : undefined, cache: "no-store" })
+    return fetch(base + path, { method: "POST", body: JSON.stringify(fields), signal: ctrl ? ctrl.signal : undefined, cache: "no-store" })
       .then(function (res) {
         return res.text().then(function (text) {
           var data = null;
@@ -146,7 +145,7 @@
       return Promise.resolve(stored);
     }
     if (!making) {
-      making = send("POST", "/v1/accounts", "", null)
+      making = send("/v1/accounts", "", null)
         .then(function (r) {
           if (r.status !== 201 || !r.data || !r.data.key) {
             throw new Error("account " + r.status);
@@ -216,7 +215,7 @@
 
   // Answers the server's status (0 when it cannot be reached).
   function pushNickname(name) {
-    return authorised("PUT", "/v1/me/nickname", JSON.stringify({ nickname: name })).then(
+    return authorised("/v1/me/nickname", JSON.stringify({ nickname: name })).then(
       function (r) {
         // Taken (as cleaned by the server), or refused: either way this name
         // is settled and is not sent again until the player types another
@@ -231,9 +230,9 @@
     );
   }
 
-  function authorised(method, path, body) {
+  function authorised(path, body) {
     return account().then(function (acct) {
-      return send(method, path, body, acct.key).then(function (r) {
+      return send(path, body, acct.key).then(function (r) {
         observe(path, r, acct.key);
         return r;
       });
@@ -296,7 +295,7 @@
         return;
       }
     }
-    send("POST", "/v1/recover", JSON.stringify({ code: code }), null).then(
+    send("/v1/recover", JSON.stringify({ code: code }), null).then(
       function (r) {
         if (r.status === 200 && r.data && r.data.key) {
           if (current) {
@@ -363,7 +362,7 @@
     };
     cancel.addEventListener("click", close);
     // The nonce from the server ties Google's answer to this device's key.
-    Promise.all([loadGoogle(), authorised("GET", "/v1/google/nonce", "")]).then(
+    Promise.all([loadGoogle(), authorised("/v1/google/nonce", "")]).then(
       function (both) {
         var nonce = both[1] && both[1].status === 200 && both[1].data ? both[1].data.nonce : "";
         if (!nonce) {
@@ -390,7 +389,7 @@
     var fail = function () {
       window.alert(say(lang, "Google sign-in did not work. Try again later, or use the recovery code.", "Đăng nhập Google không thành công. Hãy thử lại sau hoặc dùng mã khôi phục."));
     };
-    authorised("POST", "/v1/google/link", JSON.stringify({ idToken: idToken })).then(function (r) {
+    authorised("/v1/google/link", JSON.stringify({ idToken: idToken })).then(function (r) {
       if (r.status === 200 && r.data && r.data.status === "linked") {
         googleLinked = true;
         changes += 1;
@@ -405,7 +404,7 @@
         if (!go) {
           return;
         }
-        authorised("POST", "/v1/google/link", JSON.stringify({ idToken: idToken, "switch": true })).then(function (s) {
+        authorised("/v1/google/link", JSON.stringify({ idToken: idToken, "switch": true })).then(function (s) {
           if (s.status === 200 && s.data && s.data.status === "switched") {
             var guest = load("net.account");
             if (guest && !googleLinked) {
@@ -430,7 +429,7 @@
     if (!ok) {
       return;
     }
-    authorised("POST", "/v1/signout", "").then(
+    authorised("/v1/signout", "").then(
       function (r) {
         if (r.status === 200) {
           // Back to this device's guest account if it had one, else a new one.
@@ -478,7 +477,7 @@
       }
       var path = UTF8ToString(pathPtr, pathLen);
       var body = bodyLen > 0 ? UTF8ToString(bodyPtr, bodyLen) : "";
-      authorised(["GET", "POST", "PUT"][method] || "GET", path, body).then(
+      authorised(path, body).then(
         function (r) {
           entry.text = flatten(r.data, "", []).join("\n");
           entry.status = r.status || -1;
