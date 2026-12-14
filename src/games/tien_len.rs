@@ -667,7 +667,10 @@ impl TienLen {
         if moving {
             let mut cards = self.hand_cards();
             let slots = self.slots(cards.len());
-            let to = self.card_at(input.pointer).or_else(|| (0..slots.len()).min_by(|&a, &b| slots[a].distance(input.pointer).total_cmp(&slots[b].distance(input.pointer)))).unwrap_or(0);
+            let p = input.pointer;
+            let near = (0..slots.len()).min_by(|&a, &b| slots[a].distance(p).total_cmp(&slots[b].distance(p))).unwrap_or(0);
+            let row = |i: usize| (slots[i].y - slots[near].y).abs() < self.lay.cw / 4.0;
+            let to = self.hit(p, false).unwrap_or_else(|| (0..slots.len()).rev().find(|&i| row(i) && slots[i].x - self.lay.cw / 2.0 <= p.x).unwrap_or(near));
             if let Some(from) = cards.iter().position(|&c| c == card) {
                 if select {
                     let span = CardSet::of(&cards[from.min(to)..=from.max(to)]);
@@ -701,8 +704,12 @@ impl TienLen {
     /// The card under a point in the field, by index into the hand; none
     /// while the cards slide after a sort.
     fn card_at(&self, p: Vec2) -> Option<usize> {
+        self.hit(p, true)
+    }
+
+    fn hit(&self, p: Vec2, raised: bool) -> Option<usize> {
         let hand = self.hand_cards();
-        self.lay.card_at(hand.len(), |i| self.lift(hand[i]), p).filter(|_| self.slide.is_none())
+        self.lay.card_at(hand.len(), |i| if raised { self.lift(hand[i]) } else { 0.0 }, p).filter(|_| self.slide.is_none())
     }
 
     fn lift(&self, c: Card) -> f32 {
@@ -3509,9 +3516,11 @@ mod tests {
         assert!(!g.hints().contains(&Move::Play(set("5s"))), "{:?}", g.hints());
     }
 
+    const THIRTEEN: [&str; 4] = ["3c 3d 4h 5d 6c 7c 8d 9s 10s Jd Qd Kh 2c", "3h 5s 6h 7s 8c 9d 10h Js Qc Kd 4c 6d 4d", "Ah 5c 6s 7d 8h 9h 10d Jc Qh Ks 2d Ac As", "3s 4s 5h 8s 9c 10c Jh Qs Kc Ad 2s 2h 7h"];
+
     #[test]
     fn upright_a_drag_ends_on_the_card_under_the_finger() {
-        let hands = ["3c 3d 4h 5d 6c 7c 8d 9s 10s Jd Qd Kh 2c", "3h 5s 6h 7s 8c 9d 10h Js Qc Kd 4c 6d 4d", "Ah 5c 6s 7d 8h 9h 10d Jc Qh Ks 2d Ac As", "3s 4s 5h 8s 9c 10c Jh Qs Kc Ad 2s 2h 7h"];
+        let hands = THIRTEEN;
         for select in [true, false] {
             crate::cards_art::set(crate::cards_art::Settings { drag_select: select, ..crate::cards_art::settings() });
             let mut g = rigged(hands, Some(0), Rules::BARE);
@@ -3523,9 +3532,12 @@ mod tests {
             for _ in 0..10 {
                 step(&mut g, &Input { pointer: to, pointer_down: true, ..Input::default() });
             }
+            for _ in 0..4 {
+                step(&mut g, &Input { pointer: to - vec2(0.0, 60.0), pointer_down: true, ..Input::default() });
+            }
             step(&mut g, &Input::default());
             if select {
-                assert_eq!(g.selected, CardSet::of(&hand[1..5]), "the four cards crossed");
+                assert_eq!(g.selected, CardSet::of(&hand[1..5]), "the four cards crossed, and above them the same");
             } else {
                 assert_eq!(g.hand_cards()[4], hand[1], "dropped where the finger is");
             }
@@ -3533,7 +3545,34 @@ mod tests {
     }
 
     #[test]
-    fn sort_waits_for_the_slide_and_slides_only_when_the_order_changes() {
+    fn a_drag_from_a_raised_card_onto_its_neighbour_holds_still() {
+        for select in [true, false] {
+            crate::cards_art::set(crate::cards_art::Settings { drag_select: select, ..crate::cards_art::settings() });
+            let mut g = rigged(THIRTEEN, Some(0), Rules::BARE);
+            g.layout_fluid(vec2(390.0, 844.0), Insets::default());
+            until_turn(&mut g);
+            let hand = g.hand_cards();
+            g.pick(CardSet::of(&hand[1..5]));
+            let ch = g.lay.cw * CARD_RATIO;
+            let from = spot(&g, 4) - vec2(0.0, g.lay.lift());
+            let to = vec2(spot(&g, 3).x, g.slots(13)[3].y - ch / 2.0 - 4.0);
+            step(&mut g, &Input { pointer: from, pointer_pressed: true, pointer_down: true, ..Input::default() });
+            let mut seen = Vec::new();
+            for _ in 0..10 {
+                step(&mut g, &Input { pointer: to, pointer_down: true, ..Input::default() });
+                seen.push((g.selected, g.hand_cards()));
+            }
+            assert!(seen[1..].iter().all(|s| *s == seen[1]), "{select}: {:?}", seen.iter().map(|s| s.0).collect::<Vec<_>>());
+            if select {
+                assert_eq!(seen[9].0, CardSet::of(&hand[1..3]), "from a picked card the drag drops 5♦ and 6♣");
+            } else {
+                assert_eq!(seen[9].1[3], hand[4], "6♣ goes where 5♦ was");
+            }
+        }
+    }
+
+    #[test]
+    fn sort_ignores_a_tap_during_the_slide_and_slides_only_when_the_order_changes() {
         let mut g = rigged(["3s 4s 9s", "3c 6c 7d", "8s 9d", "10s Jd"], Some(0), Rules::BARE);
         until_turn(&mut g);
         g.sort_hand();

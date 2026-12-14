@@ -53,7 +53,7 @@ pub fn choose(t: &Table, seat: u8, level: Level, rng: &mut Rng) -> Move {
 }
 
 /// The legal moves a bot considers: all of them, except that under "no
-/// finish on 2s" a play that strands the seat (see [`strands`]) is dropped
+/// finish on 2s" a play that strands the seat (see `strands`) is dropped
 /// while some other move, a pass included, exists.
 pub fn sensible_moves(t: &Table, seat: u8) -> Vec<Move> {
     let mut moves = t.legal_moves(seat);

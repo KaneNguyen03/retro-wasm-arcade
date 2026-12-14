@@ -1084,14 +1084,10 @@ impl Lobby {
 
 /// The settings sheet at rest: the panel, whether it rises from the bottom
 /// (phones held upright) rather than sitting in the middle, the row height,
-/// and the region under the title where the rows scroll. Ten rows of 60,
+/// and the region under the title where the rows scroll. Eleven rows of 60,
 /// closer together on a short window, within the safe area; on a window too
 /// short even for rows of 50 (a phone on its side under the browser's bar)
 /// the rows scroll inside the region.
-fn seg_width(row: f32) -> f32 {
-    ((row - 44.0) * 0.62).min(250.0)
-}
-
 fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32, Rect) {
     let (top_room, bottom_room) = (inset.top + 8.0, inset.bottom + 8.0);
     let room = h - top_room - bottom_room;
@@ -1107,6 +1103,10 @@ fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32
     let shown_bottom = panel.bottom().min(h - inset.bottom) - 8.0;
     let region = Rect::new(panel.x, panel.y + 66.0, panel.w, (shown_bottom - panel.y - 66.0).max(row_h));
     (panel, from_below, row_h, region)
+}
+
+fn seg_width(row: f32) -> f32 {
+    ((row - 44.0) * 0.62).min(250.0)
 }
 
 // ---------------------------------------------------------------------------

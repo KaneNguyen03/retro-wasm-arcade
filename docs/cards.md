@@ -614,7 +614,7 @@ scores 0.
   stars on a win. Reduced motion snaps flights, flips and lifts.
 - **Arranging the hand** (Tiến lên): hold or drag a card to move it; SORT
   cycles suit, combinations and rank, the cards sliding to their places
-  (220 ms, 12 ms apart; SORT waits for the slide, and a sort that changes
+  (220 ms, 12 ms apart; SORT ignores a tap during the slide, and a sort that changes
   nothing does not slide). A drag ends on the card under the finger. With
   Drag: Select, a sideways drag picks the cards it crosses instead (or
   drops them, when it starts on a picked card).

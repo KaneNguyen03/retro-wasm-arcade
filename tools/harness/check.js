@@ -459,7 +459,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const dragSelect = await stored("cards.drag");
     await d.press("drag_arrange", 2);
     const dragArrange = await stored("cards.drag");
-    check("Drag: Multi-select is persisted, and Rearrange again", dragSelect === "1" && dragArrange === "0", `stored ${dragSelect} then ${dragArrange}`);
+    check("Drag: Select is persisted, and Move again", dragSelect === "1" && dragArrange === "0", `stored ${dragSelect} then ${dragArrange}`);
     await d.reveal("cards_four", 8);
     await d.press("cards_four", 2);
     check("four-colour deck is persisted", (await stored("cards.four")) === "1");

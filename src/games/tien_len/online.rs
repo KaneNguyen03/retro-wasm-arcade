@@ -488,6 +488,7 @@ impl TienLen {
         // The player's own order is for one hand only.
         self.order.clear();
         self.drag = None;
+        self.slide = None;
         self.sort_mode = 1;
         self.pile.clear();
         self.sweep = None;

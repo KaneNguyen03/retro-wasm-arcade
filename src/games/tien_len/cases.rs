@@ -331,7 +331,9 @@ fn tl_f_m8_sort_cycles_on_a_release_inside_and_a_new_hand_forgets_the_order() {
     let sort = |g: &mut TienLen, at: Vec2| {
         step(g, &press(r.center()));
         step(g, &release(at));
-        idle(g, 12);
+        while g.slide.is_some() {
+            idle(g, 1);
+        }
     };
     sort(&mut g, r.center());
     assert_eq!((g.hand_cards(), g.sort_mode), (cards("3s 9s Kc 5d 2d 4h 9h"), 2));
