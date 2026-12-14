@@ -1,7 +1,7 @@
 // Google sign-in, with keys made here: no network to Google.
 import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
-import { googleNonce, GoogleJwk, KeySource, TokenError, verifyIdToken } from "../src/google";
+import { googleNonce, GoogleJwk, KeySource, TokenError, verifyIdToken } from "../src/auth/google";
 import { call, MONDAY, HOUR, newAccount, play } from "./helpers";
 import { D1_WRITES } from "./quota-texts";
 
@@ -112,7 +112,7 @@ describe("ID token verification", () => {
   });
 
   it("refetches Google's keys at most once a minute per instance", async () => {
-    const { googleKeys, REFRESH_MIN_MS } = await import("../src/google");
+    const { googleKeys, REFRESH_MIN_MS } = await import("../src/auth/google");
     const fetched: number[] = [];
     const real = globalThis.fetch;
     globalThis.fetch = (async () => {

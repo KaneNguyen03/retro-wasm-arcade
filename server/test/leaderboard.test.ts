@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import worker, { cleanUp, LIMITS } from "../src/index";
 import { dayOf, weekOf, weekStart } from "../src/time";
 import { BOARD_RANK_CAP } from "../src/gen/proto";
-import { sha256 } from "../src/crypto";
+import { sha256 } from "../src/shared/crypto";
 import { TABLE_LIMITS } from "../src/tables/config";
 import { call, CallOptions, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
 
