@@ -293,6 +293,7 @@ pub struct OnlineLedger {
     numbers: Option<Numbers>,
     me_req: Option<u32>,
     me_at: Option<f64>,
+    refresh_at: Option<f64>,
     ticket: Option<Ticket>,
     slots: Vec<Slot>,
     next_id: RunId,
@@ -323,6 +324,7 @@ impl OnlineLedger {
             numbers: None,
             me_req: None,
             me_at: None,
+            refresh_at: None,
             ticket: None,
             slots: Vec::new(),
             next_id: 1,
@@ -428,6 +430,9 @@ impl OnlineLedger {
                     match collect(self.net.as_mut(), &mut req) {
                         None => Step::Sending(handle),
                         Some(r) if r.ok() => {
+                            if let Some(h) = self.me_req.take() {
+                                self.net.forget(h);
+                            }
                             self.read_numbers(&r);
                             // The board has moved.
                             self.board_at = None;
@@ -497,6 +502,10 @@ impl Ledger for OnlineLedger {
         self.board_at = None;
     }
 
+    fn refresh_after(&mut self, seconds: f64) {
+        self.refresh_at = Some(self.now + seconds);
+    }
+
     fn poll(&mut self, local_now: f64) {
         self.local.poll(local_now);
         self.now = local_now;
@@ -514,6 +523,10 @@ impl Ledger for OnlineLedger {
             self.numbers = None;
             self.board = None;
             self.board_at = None;
+        }
+        if self.refresh_at.is_some_and(|t| self.now >= t) {
+            self.refresh_at = None;
+            self.refresh();
         }
         self.poll_me();
         self.poll_runs();
@@ -1140,6 +1153,43 @@ mod tests {
         assert_eq!(w.borrow().count("/v1/me"), 1, "not asked again before the minute's retry");
         l.poll(NOW + 62.0);
         assert_eq!(w.borrow().count("/v1/me"), 2);
+    }
+
+    #[test]
+    fn a_numbers_request_still_on_its_way_when_a_finish_answers_never_undoes_it() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T9");
+        l.poll(NOW + 2.0);
+        l.refresh();
+        l.poll(NOW + 3.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+        l.submit(run(400));
+        l.poll(NOW + 10.0);
+        w.borrow_mut().answer("/v1/runs/T9/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.poll(NOW + 11.0);
+        w.borrow_mut().answer("/v1/me", 200, "total=100\nweek=10\nruns=3");
+        l.poll(NOW + 12.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(115), Some(25), Some(4)));
+        assert!(!l.busy());
+    }
+
+    #[test]
+    fn a_refresh_after_some_seconds_asks_once_when_they_have_passed() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.refresh_after(180.0);
+        l.poll(NOW + 100.0);
+        assert_eq!(w.borrow().count("/v1/me"), 1, "not yet");
+        l.poll(NOW + 181.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+        w.borrow_mut().answer("/v1/me", 200, "total=130\nweek=40\nruns=3");
+        l.poll(NOW + 182.0);
+        l.poll(NOW + 400.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2, "once");
+        assert_eq!(l.total(), Some(130));
     }
 
     #[test]

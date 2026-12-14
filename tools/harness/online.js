@@ -357,7 +357,8 @@ async function runViewport(browser, site, api, viewport, opts) {
     check("nothing is banked on the device while online", local === 0, `points.total ${local}`);
     const from = calls.length;
     await d.press("lobby", 2);
-    await d.until((a) => a.screen === "menu", 120);
+    const home = await d.until((a) => a.screen === "menu" && !a.moving, 120);
+    check("the results card's LOBBY goes back to the hub", home, "still not at the hub");
     await d.frames(60);
     const asked = calls.slice(from).filter((c) => c.path === "/v1/me").length;
     check("back at the hub after a run, the finish's numbers stand: no /v1/me", asked === 0, `${asked} asked`);
@@ -383,7 +384,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     const from = calls.length;
     await d.press("pause", 2);
     await d.press("lobby", 2);
-    await d.until((a) => a.screen === "menu", 120);
+    check("the table's sheet goes back to the hub", await d.until((a) => a.screen === "menu" && !a.moving, 120), "still not at the hub");
     const me = await waitCall((c) => c.path === "/v1/me" && calls.indexOf(c) >= from);
     check("back at the hub from an online table, the hub asks for its numbers again", Boolean(me) && me.status === 200, me ? `HTTP ${me.status}` : "no /v1/me");
   });

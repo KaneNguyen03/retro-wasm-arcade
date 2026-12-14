@@ -693,12 +693,14 @@ name from Google, no address stored (only salted hashes, kept a day).
   then says "online" instead of "on this device"), and stays local when the
   server cannot be reached, retrying every minute. Online it asks for the
   player's numbers at the start, after the account on the device changes,
-  and back at the hub from an online table, which banks its own points; a
-  run's finish carries the numbers, so nothing is polled. Points from
-  another device, an account change or points from another tab, and a
-  failed nickname push show at the next load, table or run; on a page left
-  open across Monday 00:00 in Vietnam, "this week" shows last week's number
-  until then. A run whose server
+  and back at the hub from an online table, which banks its own points (once
+  more 3 minutes later when the player left a hand in play: it banks when it
+  ends); a run's finish carries the numbers and wins over an earlier ask
+  still on its way, so nothing is polled. Points from another device, and an
+  account change or points from another tab, show at the next load, table
+  or run; a failed nickname push is sent again at the next `/v1/me` (a load,
+  or back from an online table); on a page left open across Monday 00:00 in
+  Vietnam, "this week" shows last week's number until then. A run whose server
   cannot be reached at any point (it started offline, the server dropped
   while it was played, or the result could not be sent or got a 5xx) is
   banked on the device, as before, and the ledger goes back to the device's

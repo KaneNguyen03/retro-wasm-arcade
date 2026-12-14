@@ -54,6 +54,7 @@ const WIN_DELAY: f32 = 1.7;
 /// cannot dismiss it unread.
 const PANEL_GRACE: f32 = 0.3;
 const RESULTS_SCRIM: f32 = 0.75;
+const HAND_LEFT_REFRESH: f64 = 180.0;
 
 /// Seconds since the results card started to drop in; negative while the
 /// finished game is still playing out underneath.
@@ -703,6 +704,7 @@ impl Hub {
         if leave {
             if kept {
                 self.lobby.toast(S::SeatKept);
+                self.ledger.refresh_after(HAND_LEFT_REFRESH);
             }
             self.go(None);
         } else if restart {

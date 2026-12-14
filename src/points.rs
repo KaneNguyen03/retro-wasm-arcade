@@ -151,6 +151,9 @@ pub trait Ledger {
     /// Points may have changed elsewhere (an online table banks its own): a
     /// server ledger asks for its numbers and its board again at once.
     fn refresh(&mut self) {}
+    /// As `refresh`, once `seconds` from now: a hand left in play banks its
+    /// points only when it ends.
+    fn refresh_after(&mut self, _seconds: f64) {}
     /// The weekly leaderboard. Asking for it is what keeps it fresh.
     fn board(&self) -> Board<'_> {
         Board::Off
