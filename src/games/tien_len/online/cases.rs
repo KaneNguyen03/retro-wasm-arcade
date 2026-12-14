@@ -1,4 +1,4 @@
-use super::tests::{end_of_hand, frames, online_game, pile_cards, set, sheet, state, tap};
+use super::tests::{end_of_hand, frames, online_game, pile_cards, set, sheet, state, tap, GUARD};
 use super::*;
 use crate::tables::fake::FakeConn;
 use std::cell::RefCell;
@@ -356,7 +356,7 @@ fn tl_f_12_nothing_is_sent_while_reconnecting_and_the_play_goes_once_after() {
     let (mut g, conn) = online_game();
     conn.borrow_mut().status = Some(CStatus::Connected);
     let msg = state(0, "playing", Some((1, 4, 0, set("3c 4c 9d"), Some((set("8s"), 3)))), "");
-    push(&mut g, &conn, msg.clone(), 2);
+    push(&mut g, &conn, msg.clone(), 2 + GUARD);
     conn.borrow_mut().status = Some(CStatus::Reconnecting);
     frames(&mut g, 1);
     let p = at(&g, card("9d"));
@@ -394,6 +394,7 @@ fn tl_f_13_a_reconnect_jump_shows_the_current_trick_and_plays_at_the_new_ply() {
     assert!(g.cursor <= 3);
     assert!(g.your_turn());
     assert_eq!(g.bomb_glow.unwrap().0, 9);
+    frames(&mut g, GUARD);
     let p = at(&g, card("9c"));
     tap(&mut g, p);
     assert_eq!(g.selected, set("9c 9d"));
@@ -487,7 +488,7 @@ fn tl_f_21_a_state_at_the_same_ply_keeps_the_pile_and_the_sweep() {
 #[test]
 fn tl_f_24_each_refusal_gives_its_note_and_frees_the_next_send() {
     let (mut g, conn) = online_game();
-    push(&mut g, &conn, state(0, "playing", Some((1, 4, 0, set("3c 9d"), Some((set("8s"), 3)))), ""), 2);
+    push(&mut g, &conn, state(0, "playing", Some((1, 4, 0, set("3c 9d"), Some((set("8s"), 3)))), ""), 2 + GUARD);
     let p = at(&g, card("9d"));
     tap(&mut g, p);
     tap_play(&mut g);
@@ -589,7 +590,7 @@ fn tl_f_m2_the_footer_keeps_the_hand_s_rules_and_the_sheet_closes_at_the_deal() 
 #[test]
 fn tl_f_m4_this_page_s_own_play_flies_from_where_it_is_drawn() {
     let (mut g, conn) = online_game();
-    push(&mut g, &conn, state(0, "playing", Some((1, 5, 0, set("3c 5h 7s 9d Jc"), None)), ""), 2);
+    push(&mut g, &conn, state(0, "playing", Some((1, 5, 0, set("3c 5h 7s 9d Jc"), None)), ""), 2 + GUARD);
     g.order = ["Jc", "3c", "9d", "7s", "5h"].map(card).to_vec();
     let p = g.slots(5)[0] + vec2(0.0, -20.0);
     tap(&mut g, p);
@@ -690,7 +691,7 @@ fn tl_f_m6_a_hand_ended_on_a_pass_keeps_the_final_trick() {
 
     let (mut g, conn) = online_game();
     let two = "hand.seated=5\nseats.1.kind=empty\nseats.3.kind=empty\nseats.1.cards=0\nseats.3.cards=0\nrules=31\n";
-    push(&mut g, &conn, state(0, "playing", Some((1, 20, 0, set("Qd 5c"), Some((set("Ks"), 2)))), &format!("{two}seats.0.cards=2\nseats.2.cards=1\n")), 2);
+    push(&mut g, &conn, state(0, "playing", Some((1, 20, 0, set("Qd 5c"), Some((set("Ks"), 2)))), &format!("{two}seats.0.cards=2\nseats.2.cards=1\n")), 2 + GUARD);
     let pass = g.geo().pass.center();
     tap(&mut g, pass);
     assert_eq!(conn.borrow().sent.last().unwrap(), &ClientMsg::Pass { ply: 20 }.to_json());

@@ -215,7 +215,7 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
 pub fn hand_name(cards: cards::CardSet) -> String {
     use crate::i18n::{tr, S};
     let r = cards::poker::rank(cards);
-    let high = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"][((r >> 16) & 15).clamp(2, 14) as usize - 2];
+    let high = cards::Rank((((r >> 16) & 15).clamp(2, 14) as u8 + 10) % 13).label();
     let s = [S::PkHigh, S::PkPair, S::PkTwoPair, S::PkTrips, S::PkStraight, S::PkFlush, S::PkFullHouse, S::PkQuads, S::PkStraightFlush][(r >> 20).min(8) as usize];
     tr(s).replace("{}", high)
 }
