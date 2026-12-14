@@ -226,10 +226,14 @@ pub(super) const AUTO_BEAT: f32 = 0.8;
 const LONG_PRESS: f32 = 0.45;
 /// How far (screen pixels) a press moves before it is a drag of a card.
 const DRAG_SLOP: f32 = 14.0;
+const HINT_STAGGER: f32 = 0.025;
+const SLIDE: f32 = 0.22;
+const SLIDE_STAGGER: f32 = 0.012;
 /// How long a bomb that can chop a 2 glows (seconds).
 const BOMB_GLOW: f32 = 1.8;
 /// Time runs this many times faster while fast-forwarding the bots.
 const FAST: f32 = 5.0;
+type Moment = (u32, u8, CardSet);
 
 /// A play on the pile: its cards with where each flew from, who played it,
 /// and how long ago.
@@ -305,13 +309,17 @@ pub struct TienLen {
     /// The player's cards that are in some legal play now (the rest are
     /// dimmed), and the state they were worked out for.
     playable: CardSet,
-    playable_key: Option<(u32, u8, CardSet)>,
+    playable_key: Option<Moment>,
     /// The player's own order of their hand, on this device only.
     order: Vec<Card>,
     /// The next sort mode: 0 rank, 1 suit, 2 combinations.
     sort_mode: u8,
-    /// A card under a press: where it started, how long, and if it moves.
-    drag: Option<(Card, Vec2, f32, bool)>,
+    /// A card under a press: where it started, how long, if it moves, and
+    /// the cards picked before it.
+    drag: Option<(Card, Vec2, f32, bool, CardSet)>,
+    hinting: Option<(Moment, usize, usize, CardSet)>,
+    rise: (CardSet, f32),
+    slide: Option<(Vec<Card>, f32)>,
     fx: Fx,
     /// At an online table (or in its lobby); `None` for the offline game.
     online: Option<online::Online>,
@@ -386,6 +394,9 @@ impl TienLen {
             order: Vec::new(),
             sort_mode: 1,
             drag: None,
+            hinting: None,
+            rise: (CardSet::EMPTY, 0.0),
+            slide: None,
             fx: Fx::default(),
             online: None,
             press: None,
@@ -446,6 +457,7 @@ impl TienLen {
         self.order.clear();
         self.sort_mode = 1;
         self.drag = None;
+        self.slide = None;
         self.fx.clear();
         self.press = None;
         self.bomb_glow = None;
@@ -597,6 +609,7 @@ impl TienLen {
 
     /// Sorts the hand (the `Sort` button), cycling rank, suit, combinations.
     fn sort_hand(&mut self) {
+        self.slide = (!calm()).then(|| (self.hand_cards(), 0.0));
         self.order = sorted(self.hand(), self.sort_mode);
         self.sort_mode = (self.sort_mode + 1) % 3;
         sound::play(Sfx::Move);
@@ -618,10 +631,10 @@ impl TienLen {
             return;
         }
         if input.pointer_pressed {
-            self.drag = self.card_at(input.pointer).map(|i| (self.hand_cards()[i], input.pointer, 0.0, false));
+            self.drag = self.card_at(input.pointer).map(|i| (self.hand_cards()[i], input.pointer, 0.0, false, self.selected));
             return;
         }
-        let Some((card, start, held, moving)) = self.drag else { return };
+        let Some((card, start, held, moving, base)) = self.drag else { return };
         if !input.pointer_down {
             self.drag = None;
             return;
@@ -643,7 +656,8 @@ impl TienLen {
             // A drag is not a long press.
             self.press = None;
         }
-        if moving && !self.drag.is_some_and(|d| d.3) && self.selected.contains(card) {
+        let select = deck::settings().drag_select;
+        if moving && !select && !self.drag.is_some_and(|d| d.3) && self.selected.contains(card) {
             self.selected = self.selected.without(card);
         }
         if moving {
@@ -651,7 +665,10 @@ impl TienLen {
             let slots = self.slots(cards.len());
             let to = (0..slots.len()).min_by(|&a, &b| slots[a].distance(input.pointer).total_cmp(&slots[b].distance(input.pointer))).unwrap_or(0);
             if let Some(from) = cards.iter().position(|&c| c == card) {
-                if from != to {
+                if select {
+                    let span = CardSet::of(&cards[from.min(to)..=from.max(to)]);
+                    self.selected = if base.contains(card) { base.minus(span) } else { base.union(span) };
+                } else if from != to {
                     let c = cards.remove(from);
                     cards.insert(to, c);
                     self.cursor = to;
@@ -659,7 +676,7 @@ impl TienLen {
             }
             self.order = cards;
         }
-        self.drag = Some((card, start, held, moving));
+        self.drag = Some((card, start, held, moving, base));
     }
 
     /// Centres of the player's cards, lowest first.
@@ -694,11 +711,29 @@ impl TienLen {
     /// and the cards that can be played now are worked out once a turn.
     fn animate_hand(&mut self, dt: f32) {
         let step = if calm() { 1.0 } else { dt / 0.1 };
+        self.rise.1 += dt;
+        let (rising, age) = self.rise;
+        let queue: Vec<Card> = if calm() || age > 0.4 { Vec::new() } else { self.hand_cards().into_iter().filter(|&c| rising.contains(c)).collect() };
+        if let Some((_, a)) = &mut self.slide {
+            *a += dt;
+            if *a > SLIDE + 13.0 * SLIDE_STAGGER {
+                self.slide = None;
+            }
+        }
         for (i, v) in self.lifted.iter_mut().enumerate() {
-            let want = if self.selected.contains(Card(i as u8)) { 1.0 } else { 0.0 };
+            let late = queue.iter().position(|&c| c.0 as usize == i).is_some_and(|k| age < k as f32 * HINT_STAGGER);
+            let want = if self.selected.contains(Card(i as u8)) && !late { 1.0 } else { 0.0 };
             *v = if want > *v { (*v + step).min(want) } else { (*v - step).max(want) };
         }
-        let key = (self.table.plays, self.table.turn, self.hand());
+        self.update_playable();
+    }
+
+    fn moment(&self) -> Moment {
+        (self.table.plays, self.table.turn, self.hand())
+    }
+
+    fn update_playable(&mut self) {
+        let key = self.moment();
         if self.playable_key != Some(key) {
             self.playable_key = Some(key);
             self.playable = if self.table.turn == 0 && self.table.trick.is_some() && !self.table.is_over() {
@@ -929,13 +964,38 @@ impl TienLen {
         bot::choose(&self.table, 0, Level::Normal, &mut Rng::new(self.table.plays as u64))
     }
 
-    /// Picks the cards of the suggested move (or nothing, for a pass).
+    /// The hint button's moves in turn: the suggestion, then every other
+    /// legal play, plain ones before bombs, the lower top card first, and
+    /// at the same top card the longer play.
+    fn hints(&self) -> Vec<Move> {
+        let first = self.suggestion();
+        let mut rest: Vec<CardSet> = self.table.legal_moves(0).into_iter().filter_map(|m| match m {
+            Move::Play(p) if m != first => Some(p),
+            _ => None,
+        }).collect();
+        let key = |p: &CardSet| classify(*p).map(|c| (c.is_bomb(), c.top, std::cmp::Reverse(p.len())));
+        cards::stable_sort(&mut rest, |a, b| key(a) < key(b));
+        std::iter::once(first).chain(rest.into_iter().map(Move::Play)).collect()
+    }
+
+    /// Picks the cards of the next hinted move (or nothing, for a pass); a
+    /// change at the table or a pick of the player's own starts again.
     fn hint(&mut self) {
         if !self.your_turn() {
             return;
         }
-        match self.suggestion() {
-            Move::Play(p) => self.selected = p,
+        let list = self.hints();
+        let at = self.moment();
+        let k = match self.hinting {
+            Some((was, k, _, shown)) if was == at && shown == self.selected => (k + 1) % list.len(),
+            _ => 0,
+        };
+        match list[k] {
+            Move::Play(p) => {
+                self.selected = p;
+                self.rise = (p, 0.0);
+                self.note = None;
+            }
             Move::Pass => {
                 self.selected = CardSet::EMPTY;
                 // The hint may pass to keep a pair or a 2 although a play
@@ -944,7 +1004,13 @@ impl TienLen {
                 self.note = Some((if can_play { Note::KeepCards } else { Note::NothingBeats }, 0.0));
             }
         }
+        self.hinting = Some((at, k, list.len(), self.selected));
         sound::play(Sfx::Select);
+    }
+
+    fn hint_label(&self) -> Option<String> {
+        let (at, k, n, shown) = self.hinting?;
+        (n > 1 && shown == self.selected && at == self.moment()).then(|| put(S::TlHintOf, &format!("{}/{n}", k + 1)))
     }
 
     /// A tap on the card at `i` of the hand. On the player's turn to beat a
@@ -1157,16 +1223,18 @@ fn prompt_lines(r: Rect, s: &str, size: f32, measure: impl Fn(&str, f32) -> f32)
     if measure(s, least) <= room {
         return Some((size, vec![s]));
     }
-    let dot = s.split_once(" · ");
-    let halves = [size, least].into_iter().find(|&size| dot.is_some_and(|(a, b)| measure(a, size) <= room && measure(b, size) <= room && 2.6 * size <= r.h));
-    if let (Some(size), Some((a, b))) = (halves, dot) {
-        return Some((size, vec![a, b]));
-    }
-    [size, least].into_iter().find_map(|size| {
-        let fits = |t: &str| measure(t, size) <= room;
-        let starts = crate::ui::wrap(s, room, |t| measure(t, size));
-        let lines: Vec<&str> = starts.iter().enumerate().map(|(k, &a)| s[a..starts.get(k + 1).copied().unwrap_or(s.len())].trim_matches(|c: char| c == '·' || c.is_whitespace())).collect();
-        (lines.len() as f32 * size * 1.3 <= r.h && lines.iter().all(|t| fits(t))).then_some((size, lines))
+    let parts: Vec<&str> = s.split(" · ").collect();
+    [(size, false), (least, false), (size, true), (least, true)].into_iter().find_map(|(size, wrapping)| {
+        let mut lines = Vec::new();
+        for &p in &parts {
+            if wrapping {
+                let starts = crate::ui::wrap(p, room, |t| measure(t, size));
+                lines.extend(starts.iter().enumerate().map(|(k, &a)| p[a..starts.get(k + 1).copied().unwrap_or(p.len())].trim()));
+            } else {
+                lines.push(p);
+            }
+        }
+        (lines.len() as f32 * size * 1.3 <= r.h && lines.iter().all(|t| measure(t, size) <= room)).then_some((size, lines))
     })
 }
 
@@ -1433,7 +1501,8 @@ impl TienLen {
         let lift = self.lay.lift();
         for (i, &card) in hand.iter().enumerate() {
             let up = self.lifted[card.0 as usize];
-            let mut p = turns[i].0 - vec2(0.0, lift * up);
+            let (at, tilt) = self.hand_spot(i, card, &turns);
+            let mut p = at - vec2(0.0, lift * up);
             let mut turned = 1.0;
             if deal {
                 // The player gets every fourth card of the deal: it flies
@@ -1460,7 +1529,7 @@ impl TienLen {
                 dim: if mine && !self.playable.contains(card) && !self.selected.contains(card) { 0.6 } else { 0.0 },
                 mark: required == Some(card),
                 cursor: self.keyboard && self.cursor == i && self.phase == Phase::Play,
-                turn: turns[i].1 * (1.0 - up),
+                turn: tilt * (1.0 - up),
                 ..PLAIN
             };
             deck::flip(p, g.card_w, card, turned, look, t);
@@ -1474,6 +1543,14 @@ impl TienLen {
                 art::rect(p.x + w / 2.0 - e, p.y - h / 2.0, e, h, c);
             }
         }
+    }
+
+    fn hand_spot(&self, i: usize, card: Card, turns: &[(Vec2, f32)]) -> (Vec2, f32) {
+        let to = turns[i];
+        let Some((old, age)) = self.slide.as_ref().filter(|s| s.0.len() == turns.len()) else { return to };
+        let Some(from) = old.iter().position(|&c| c == card).map(|j| turns[j]) else { return to };
+        let k = ease_out((age - i as f32 * SLIDE_STAGGER) / SLIDE);
+        (from.0.lerp(to.0, k), from.1 + (to.1 - from.1) * k)
     }
 
     fn draw_deal(&self) {
@@ -1657,10 +1734,16 @@ impl TienLen {
     }
 
     fn draw_buttons(&self) {
-        let play = self.geo().play;
+        let g = self.geo();
         let named = self.play_label();
+        let hinted = self.hint_label().filter(|_| self.phase == Phase::Play && !self.player_out());
         for (r, label, kind, on) in self.controls() {
-            self.button(r, if r == play && self.phase == Phase::Play { &named } else { label }, kind, on);
+            let label = match &hinted {
+                _ if r == g.play && self.phase == Phase::Play => &named,
+                Some(h) if r == g.hint => h,
+                _ => label,
+            };
+            self.button(r, label, kind, on);
         }
     }
 
@@ -1668,9 +1751,13 @@ impl TienLen {
         self.phase == Phase::Play && self.table.turn == 0 && !self.table.is_over() && self.table.trick.is_some() && self.playable.is_empty()
     }
 
+    fn blocked_twos(&self) -> bool {
+        self.table.check(0, Move::Play(self.hand())) == Err(Refusal::NoFinishOnTwos)
+    }
+
     fn play_label(&self) -> String {
         match classify(self.selected) {
-            _ if self.cant_beat() => put(S::TlCantBeat, ""),
+            _ if self.cant_beat() && !self.blocked_twos() => put(S::TlCantBeat, ""),
             Some(c) => put(S::TlPlayCombo, &combo_name(c)),
             None => put(S::TlPlay, ""),
         }
@@ -1684,10 +1771,7 @@ impl TienLen {
         if t.turn == 0 {
             let s = match (t.must_include, t.trick) {
                 (Some(c), _) => put(S::TlTurnMust, &card_name(c)),
-                (None, Some(_)) if self.cant_beat() => {
-                    let twos = t.check(0, Move::Play(t.hands[0])) == Err(Refusal::NoFinishOnTwos);
-                    put(if twos { S::TlNoTwoFinish } else { S::TlNothingBeats }, "")
-                }
+                (None, Some(_)) if self.cant_beat() => put(if self.blocked_twos() { S::TlNoTwoFinish } else { S::TlNothingBeats }, ""),
                 (None, Some(trick)) => put(S::TlTurnBeat, &combo_name(trick.combo)),
                 (None, None) => put(S::TlYourLead, ""),
             };
@@ -1710,7 +1794,7 @@ impl TienLen {
         let Some(c) = classify(self.selected) else { return Some((put(S::TlNotCombo, ""), true)) };
         match (self.table.trick, self.table.check(0, Move::Play(self.selected))) {
             (Some(t), Err(Refusal::DoesNotBeat)) if self.table.turn == 0 => Some((must_beat(c, t.combo), true)),
-            (_, Err(r)) if self.table.turn == 0 && r != Refusal::NotYourTurn => Some((note_text(Note::Refused(r)).into(), true)),
+            (_, Err(r @ (Refusal::MustInclude(_) | Refusal::NoFinishOnTwos))) if self.table.turn == 0 => Some((note_text(Note::Refused(r)).into(), true)),
             _ => Some((combo_name(c), false)),
         }
     }
@@ -1954,6 +2038,7 @@ impl ArcadeGame for TienLen {
         self.taps.feed(dt.max(real_dt()), input.pointer, input.pointer_pressed, input.pointer_down);
         self.track_controls();
         self.advance(dt, input);
+        self.update_playable();
         self.taps.guard(self.press_context());
         self.track_controls();
     }
@@ -3036,7 +3121,7 @@ mod tests {
                     for form in s.split('\n') {
                         let lines = prompt_lines(column, form, 18.0, font_width).map_or(vec![], |l| l.1);
                         for line in &lines {
-                            assert!(!line.starts_with('·') && !line.ends_with('·'), "{lang:?} {size}: {form:?} gives the line {line:?}");
+                            assert!(!line.contains('·') || !form.contains(" · "), "{lang:?} {size}: {form:?} gives the line {line:?}; its dot is a line break");
                         }
                         let fits = |t: &str| font_width(t, kit::FLOOR) <= column.w - 16.0;
                         if let Some((a, b)) = form.split_once(" · ").filter(|&(a, b)| fits(a) && fits(b) && !fits(form)) {
@@ -3144,7 +3229,7 @@ mod tests {
                 let geo = g.geo();
                 let row = [(geo.pass, S::TlPass), (geo.hint, S::TlHint), (geo.hint, S::TlFast), (geo.sort, S::TlSort), (geo.play, S::TlPlay), (geo.play, S::TlContinue), (geo.play, S::TlCantBeat)];
                 let online = [(geo.play, S::TlAgain), (geo.pass, S::TlLeave), (geo.hint, S::TlRules)];
-                let labels = row.into_iter().chain(online).map(|(r, s)| (r, tr(s).to_string())).chain(named.iter().map(|s| (geo.play, s.clone())));
+                let labels = row.into_iter().chain(online).map(|(r, s)| (r, tr(s).to_string())).chain(named.iter().map(|s| (geo.play, s.clone()))).chain([(geo.hint, put(S::TlHintOf, "10/24"))]);
                 for (r, s) in labels {
                     let room = r.w - 12.0 * k;
                     let shown = kit::pick(&s, room, kit::FLOOR * k, font_width);
@@ -3319,11 +3404,119 @@ mod tests {
         g.table.apply(2, Move::Pass).unwrap();
         g.table.apply(3, Move::Pass).unwrap();
         until_turn(&mut g);
-        if g.suggestion() == Move::Pass {
-            let p = g.geo().hint.center();
-            tap(&mut g, p);
-            assert_eq!(g.note.map(|n| n.0), Some(Note::KeepCards));
+        assert_eq!(g.suggestion(), Move::Pass);
+        let p = g.geo().hint.center();
+        tap(&mut g, p);
+        assert_eq!(g.note.map(|n| n.0), Some(Note::KeepCards));
+        tap(&mut g, p);
+        assert!(!g.selected.is_empty() && g.note.is_none(), "the next hint plays, and the advice to pass goes");
+    }
+
+    fn beaten(hand: &str, play: &str) -> TienLen {
+        let one = format!("{play} Qs");
+        let mut g = rigged([hand, &one, "7s 8s", "10s Js"], Some(1), Rules::BARE);
+        g.table.apply(1, Move::Play(set(play))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        g
+    }
+
+    #[test]
+    fn the_hint_goes_through_every_play_that_beats_with_the_suggestion_first_then_wraps() {
+        let mut g = beaten("6d 6h 9h Kc 2h", "5c");
+        let Move::Play(first) = g.suggestion() else { panic!("a single beats a 5") };
+        let h = g.geo().hint.center();
+        let mut seen = Vec::new();
+        let mut labels = Vec::new();
+        for _ in 0..6 {
+            tap(&mut g, h);
+            seen.push(g.selected);
+            labels.push(g.hint_label());
         }
+        let rest: Vec<CardSet> = ["6d", "6h", "9h", "Kc", "2h"].map(set).into_iter().filter(|&p| p != first).collect();
+        assert_eq!(seen[0], first);
+        assert_eq!(seen[1..5], rest[..]);
+        assert_eq!(seen[5], first, "after the last it starts again");
+        assert_eq!(labels[1], Some(put(S::TlHintOf, "2/5")));
+        let p = spot(&g, 4);
+        tap(&mut g, p);
+        assert_eq!(g.hint_label(), None, "a pick of the player's own ends the cycle");
+        tap(&mut g, h);
+        assert_eq!(g.selected, first, "and the next hint starts it again");
+    }
+
+    #[test]
+    fn after_the_suggestion_the_hint_offers_plain_plays_before_bombs_and_lower_ones_first() {
+        let mut g = beaten("9s 9c 9d 9h 2h 2d 3c", "2c");
+        let h = g.geo().hint.center();
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            tap(&mut g, h);
+            seen.push(g.selected);
+        }
+        let first = seen[0];
+        let rest: Vec<CardSet> = ["2d", "2h", "9s 9c 9d 9h"].map(set).into_iter().filter(|&p| p != first).collect();
+        assert_eq!(seen[1..1 + rest.len()], rest[..]);
+        let mut g = rigged(["3s 4s 5s 6s 9s 9c 9d 9h", "3c 6c 7d", "8s 9d", "10s Jd"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        let order = g.hints();
+        let at = |p: &str| order.iter().position(|&m| m == Move::Play(set(p))).unwrap();
+        assert!(order[0] == Move::Play(set("6s")) || at("4s 5s 6s") < at("6s"), "at the same top card the longer play first: {order:?}");
+        assert_eq!(order.last(), Some(&Move::Play(set("9s 9c 9d 9h"))), "the bomb last");
+    }
+
+    #[test]
+    fn hinted_cards_rise_one_after_another() {
+        let mut g = beaten("6d 7d 8d Kc", "3s 4s 5c");
+        assert_eq!(g.suggestion(), Move::Play(set("6d 7d 8d")));
+        g.hint();
+        g.animate_hand(0.01);
+        let up = |g: &TienLen, c: &str| g.lifted[Card::parse(c).unwrap().0 as usize];
+        assert!(up(&g, "6d") > 0.0 && up(&g, "8d") == 0.0, "{} {}", up(&g, "6d"), up(&g, "8d"));
+        g.animate_hand(0.05);
+        assert!(up(&g, "8d") > 0.0);
+    }
+
+    #[test]
+    fn sorting_slides_the_cards_to_their_new_places() {
+        let mut g = game(11);
+        until_turn(&mut g);
+        let before = g.hand_cards();
+        let turns = g.lay.cards(before.len());
+        g.sort_hand();
+        let after = g.hand_cards();
+        let i = (0..after.len()).find(|&i| after[i] != before[i]).expect("the sort moves a card");
+        let was = before.iter().position(|&c| c == after[i]).unwrap();
+        assert_eq!(g.hand_spot(i, after[i], &turns).0, turns[was].0, "it starts where it was");
+        g.animate_hand(0.15);
+        let mid = g.hand_spot(i, after[i], &turns).0;
+        assert!(mid != turns[was].0 && mid != turns[i].0, "and is on its way");
+        g.animate_hand(0.4);
+        assert_eq!(g.hand_spot(i, after[i], &turns).0, turns[i].0);
+    }
+
+    #[test]
+    fn with_multi_select_a_sideways_drag_picks_the_cards_it_crosses() {
+        crate::cards_art::set(crate::cards_art::Settings { drag_select: true, ..crate::cards_art::settings() });
+        let mut g = rigged(["3c 4d 5h 9s Jh", "3s 6s 7d", "8s 9d", "10s Jd"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        let hand = g.hand_cards();
+        let slots = g.slots(hand.len());
+        let drag = |g: &mut TienLen, from: Vec2, to: Vec2| {
+            step(g, &Input { pointer: from, pointer_pressed: true, pointer_down: true, ..Input::default() });
+            for _ in 0..10 {
+                step(g, &Input { pointer: to, pointer_down: true, ..Input::default() });
+            }
+            step(g, &Input::default());
+        };
+        let p = spot(&g, 0);
+        drag(&mut g, p, vec2(slots[3].x, p.y));
+        assert_eq!(g.hand_cards(), hand, "nothing moves");
+        assert_eq!(g.selected, CardSet::of(&hand[..4]));
+        let p = spot(&g, 3) - vec2(0.0, g.lay.lift());
+        drag(&mut g, p, vec2(slots[1].x, p.y));
+        assert_eq!(g.selected, CardSet::of(&hand[..1]), "from a picked card it drops them");
     }
 
     #[test]
@@ -3356,10 +3549,10 @@ mod tests {
         g.table.apply(2, Move::Pass).unwrap();
         g.table.apply(3, Move::Play(set("9d 9c"))).unwrap();
         until_turn(&mut g);
-        assert_eq!(line(&g).as_deref(), Some("Your turn · beat Pair of 9s"));
+        assert_eq!(line(&g).as_deref(), Some("Your turn · beat Pair of 9s\nBeat Pair of 9s"));
         let p = g.geo().pass.center();
         tap(&mut g, p);
-        assert_eq!(g.turn_line(), Some(("You passed · wait for a new round".into(), false)));
+        assert_eq!(g.turn_line(), Some(("You passed · wait for a new round\nYou passed".into(), false)));
         let mut g = rigged(["3s", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules::BARE);
         until_turn(&mut g);
         g.act(0, Move::Play(set("3s")));
@@ -3449,6 +3642,7 @@ mod tests {
         g.table.apply(3, Move::Pass).unwrap();
         until_turn(&mut g);
         assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some(tr(S::TlNoTwoFinish)));
+        assert_eq!(g.play_label(), tr(S::TlPlay), "Play does not say it cannot beat: the rule blocks the 2");
         let mut g = rigged(["2s 2c", "10c 10d 10h 4d", "9c 3c", "9d 3d"], Some(1), Rules { no_two_finish: true, ..Rules::BARE });
         g.table.apply(1, Move::Play(set("10c 10d 10h"))).unwrap();
         g.table.apply(2, Move::Pass).unwrap();
@@ -3470,12 +3664,11 @@ mod tests {
 
     #[test]
     fn a_press_begun_inside_the_guard_on_slow_frames_is_dropped() {
-        let mut g = beaten_five(true);
-        while !g.your_turn() {
-            idle(&mut g, 1);
-        }
+        let mut g = rigged(["3s 4s 9d", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules::BARE);
+        idle(&mut g, 1);
+        assert!(g.your_turn() && g.table.trick.is_none(), "leading: Pass stays grey the whole time");
         crate::common::set_real_dt(0.1);
-        idle(&mut g, 3);
+        idle(&mut g, 1);
         let p = g.geo().pass.center();
         hold(&mut g, p, true);
         for _ in 0..2 {
@@ -3484,7 +3677,7 @@ mod tests {
         assert!(g.taps.held_for() > 0.19, "the press is timed on the guard's clock: {}", g.taps.held_for());
         g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
         crate::common::set_real_dt(0.0);
-        assert_eq!(g.table.turn, 0, "down 0.2 s into the turn, let go at 0.5 s: dropped");
+        assert_eq!(g.note.map(|n| n.0), None, "down 0.2 s into the turn, let go at 0.5 s: dropped, so no 'you lead' note");
     }
 
     #[test]
@@ -3499,6 +3692,23 @@ mod tests {
         assert_eq!(g.prompt_reason(), None, "seat 2's turn: the prompt still says who is thinking");
         g.selected = set("8s 3c");
         assert!(g.prompt_reason().is_some_and(|r| r.1), "a problem still shows");
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        g.selected = set("8s 8h");
+        assert_eq!(g.prompt_reason(), Some(("Pair of 8s".into(), false)), "the player's own turn: the pick's name");
+    }
+
+    #[test]
+    fn the_turn_that_arrives_knows_at_once_that_nothing_beats() {
+        let mut g = rigged(["3c 4d 5h", "7s 7h 9d", "5s 6s", "10s Js"], Some(1), Rules::BARE);
+        for _ in 0..2000 {
+            idle(&mut g, 1);
+            if g.table.turn == 0 {
+                assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some(tr(S::TlNothingBeats)), "the frame the turn arrives");
+                return;
+            }
+        }
+        panic!("the turn never came");
     }
 
     #[test]

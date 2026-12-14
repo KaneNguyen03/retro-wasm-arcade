@@ -603,17 +603,27 @@ scores 0.
   sheet; leaving a hand in play by the back button, Esc or the leave row asks
   first (a second Back leaves at once), and the seat is kept.
 - **Neon**: the first dark glass cards on the night-violet felt.
-- **Settings**: Cards (Classic, Neon), Felt (Green, Blue), 4-colour deck,
-  flip my cards at once; stored as `cards.neon`, `cards.red_felt` (1: blue;
-  the key keeps the name of the felt it replaced), `cards.four`,
+- **Settings**: Cards (Classic, Neon), Felt (Green, Blue), Drag
+  (Rearrange, Multi-select), 4-colour deck, flip my cards at once; stored as
+  `cards.neon`, `cards.red_felt` (1: blue; the key keeps the name of the
+  felt it replaced), `cards.drag` (1: multi-select), `cards.four`,
   `cards.flip2` (0 never set and 1 on, 2 off). Test runs can pin them with
-  `?cards=1`, `?felt=1`, `?four=1`, `?flip=0`.
+  `?cards=1`, `?felt=1`, `?drag=1`, `?four=1`, `?flip=0`.
 - **Feel**: picked cards glide up with a bright edge; in Tiến lên the cards
   in no legal play dim on your turn; Poker cards turn over as they come;
   stars on a win. Reduced motion snaps flights, flips and lifts.
 - **Arranging the hand** (Tiến lên): hold or drag a card to move it; SORT
-  cycles suit, combinations and rank. The order lives only in the client;
-  online the move still sends just the chosen cards.
+  cycles suit, combinations and rank, the cards sliding to their places
+  (220 ms, 12 ms apart). With Drag: Multi-select, a sideways drag picks the
+  cards it crosses instead (or drops them, when it starts on a picked card).
+  The order lives only in the client; online the move still sends just the
+  chosen cards.
+- **Hint** (Tiến lên): the first press picks the Normal bot's move (a pass
+  says why), each next press the next legal play: plain plays before bombs,
+  the lower top card first, at the same top card the longer play (the order
+  of DeskPark's hint, MIT; no code taken). The button reads "Hint 2/5"; a
+  change at the table or a pick of the player's own starts again. Hinted
+  cards rise 25 ms apart.
 - Browser screens: `tien_len-classic`, `tien_len-four` (blue felt) and
   `tien_len-neon`, the same for `poker`, at every size; `settings-cards`.
 

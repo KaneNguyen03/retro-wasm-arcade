@@ -152,7 +152,7 @@
   "TlReactHurry": "Nhanh lên nào",
   "TlReactGg": "GG",
   "TlReactOops": "Ối!",
-  "TlPlayedForYou": "Hết giờ · máy đã đánh thay bạn",
+  "TlPlayedForYou": "Hết giờ · máy đã đánh thay bạn\nMáy đã đánh thay bạn",
   "TlRemove": "Mời ra",
   "TlAddBot": "Thêm máy",
   "TlNeedTwo": "Thêm máy hoặc mời bạn: cần 2 người để bắt đầu",
@@ -244,8 +244,8 @@
   "TlDiamond": "{} rô",
   "TlHeart": "{} cơ",
   "TlTurnMust": "Lượt của bạn · phải có {}\nPhải có {}",
-  "TlTurnBeat": "Lượt của bạn · chặn {}",
-  "TlTurnPassed": "Bạn đã bỏ lượt · chờ vòng mới",
+  "TlTurnBeat": "Lượt của bạn · chặn {}\nChặn {}",
+  "TlTurnPassed": "Bạn đã bỏ lượt · chờ vòng mới\nBạn đã bỏ lượt",
   "TlTurnOut": "Bạn về {} · chờ ván kết thúc\nBạn về {}",
   "TlMustBeat": "{} · phải lớn hơn {}\nChưa chặn được bài trên bàn",
   "TlCantBeat": "Không chặn được\nKhông chặn\nĐánh",
@@ -253,5 +253,9 @@
   "TlPlace1": "nhất",
   "TlPlace2": "nhì",
   "TlPlace3": "ba",
-  "TlPlace4": "tư"
+  "TlPlace4": "tư",
+  "TlHintOf": "Gợi ý {}\n{}",
+  "DragMode": "Kéo ngang",
+  "DragArrange": "Xếp bài",
+  "DragSelect": "Chọn nhiều"
 }

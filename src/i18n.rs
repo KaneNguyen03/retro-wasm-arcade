@@ -277,7 +277,8 @@ strings! {
     TlPayCards TlOn TlOff TlRulesHostHint TlRulesSeeHint TlClose TlPlaces TlChopsCol TlLeftovers TlTotal TlCongTag
     TlStuckTag TlSpadeDouble TlSpadeShort TlFast TlContinue TlSession TlUnits TlNoTwoFinish TlHoldCombos TlBombHint
     TlPayLocked PkTimesBlind TlSingle TlRun TlPairsRun TlSpade TlClub TlDiamond TlHeart TlTurnMust TlTurnBeat
-    TlTurnPassed TlTurnOut TlMustBeat TlCantBeat TlPlayCombo TlPlace1 TlPlace2 TlPlace3 TlPlace4
+    TlTurnPassed TlTurnOut TlMustBeat TlCantBeat TlPlayCombo TlPlace1 TlPlace2 TlPlace3 TlPlace4 TlHintOf
+    DragMode DragArrange DragSelect
 }
 
 /// An amount as the card screens write it: thousands grouped the current

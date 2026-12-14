@@ -35,10 +35,6 @@ pub fn shade(c: Color, k: f32) -> Color {
     Color::new(c.r * k, c.g * k, c.b * k, c.a)
 }
 
-// ---------------------------------------------------------------------------
-// Virtual resolution
-// ---------------------------------------------------------------------------
-
 thread_local! {
     static REAL_DT: Cell<f32> = const { Cell::new(0.0) };
 }
@@ -53,6 +49,10 @@ pub fn real_dt() -> f32 {
 pub fn set_real_dt(dt: f32) {
     REAL_DT.with(|c| c.set(dt));
 }
+
+// ---------------------------------------------------------------------------
+// Virtual resolution
+// ---------------------------------------------------------------------------
 
 thread_local! {
     /// Screen pixels per world unit of the view applied last; `text` uses it

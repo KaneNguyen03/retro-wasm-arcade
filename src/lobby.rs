@@ -185,7 +185,7 @@ pub fn auto_finish_on() -> bool {
 }
 /// Sound, music, glow, motion, auto-finish, language, card style, felt,
 /// four-colour and auto-flip.
-const SETTINGS_ROWS: f32 = 10.0;
+const SETTINGS_ROWS: f32 = 11.0;
 
 /// Reads the reduced-motion choice: the stored one, else the system's.
 pub fn init_motion() {
@@ -1001,6 +1001,7 @@ impl Lobby {
         for (icon, name, names, targets, on, enabled) in [
             (Icon::Cards, S::CardStyle, [S::CardsClassic, S::CardsNeon], ["cards_classic", "cards_neon"], cards.neon, true),
             (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltBlue], ["felt_green", "felt_red"], cards.red_felt, !cards.neon),
+            (Icon::Cards, S::DragMode, [S::DragArrange, S::DragSelect], ["drag_arrange", "drag_select"], cards.drag_select, true),
         ] {
             let r = Rect::new(left, y, right - left, row_h - 6.0);
             let c = if enabled { pal::CYAN } else { pal::DIM };
@@ -1023,7 +1024,11 @@ impl Lobby {
                     harness::target(targets[i], half, cx.ui.scale);
                 }
                 if t.tapped(half) && !picked && enabled {
-                    if name == S::CardStyle { cards.neon = i == 1; } else { cards.red_felt = i == 1; }
+                    match name {
+                        S::CardStyle => cards.neon = i == 1,
+                        S::TableFelt => cards.red_felt = i == 1,
+                        _ => cards.drag_select = i == 1,
+                    }
                     changed = true;
                 }
             }
