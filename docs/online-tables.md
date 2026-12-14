@@ -553,7 +553,7 @@ own keyboard) filled with a suggestion of our own making (an animal, a
 colour and a number: "Mèo Xanh 27", "Blue Fox 27"), ANOTHER NAME for a new
 one, and OK. OK cleans the name like Profile does (`arcade_device.js`),
 saves it on the device and sends it through the existing nickname route
-(`PUT /v1/me/nickname`: the server cleans and filters it, 16 characters,
+(`POST /v1/me/nickname`: the server cleans and filters it, 16 characters,
 ten changes a day), then the join goes on. CANCEL closes the sheet and opens
 no table ("No name chosen", back to the lobby). A name the server refuses (its
 filter) asks again, and the device keeps the name it had (none), so the same

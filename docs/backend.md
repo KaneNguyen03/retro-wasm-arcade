@@ -220,8 +220,9 @@ which a browser sends no CORS preflight. The page sends the body form (plan
 0.9a, PR B). The header form stays for pages loaded before that, until plan
 0.9b removes it with the routes that carry an id in their path. A well-formed `Authorization` key is used first, else the
 body's; a key in the query string is never read. `GET /v1/coins` has no POST
-form, and a browser sends no body with a GET, so a page reaches it with the
-header only. Errors
+form and takes the key from the header (a browser sends no body with a GET);
+the page does not call it, and plan 0.9b gives it a POST form before the
+header form goes. Errors
 are `{"error": "<code>", "message": "<text>"}` with the status below. A
 missing or malformed key gets `401 unauthorized`; a well-formed key the
 server does not know (revoked, signed out) gets `401 key_revoked`. After the
@@ -686,9 +687,10 @@ name from Google, no address stored (only salted hashes, kept a day).
   page start a new guest account and keep the old entry with its recovery
   code under `net.lost`. A `key_revoked` for a key the page has replaced
   since (signed out in another tab, a call still in flight) changes nothing
-  (`tools/harness/lib/net.test.js`). Every call is a simple request: a POST
-  whose JSON body carries the device key, with no custom header, so the
-  browser sends no CORS preflight (the online check counts none in the
+  (`tools/harness/lib/net.test.js`). Every call is a simple request, a POST
+  with a JSON body and no custom header, and every keyed call carries the
+  device key in that body (`/v1/accounts` and `/v1/recover` carry none), so
+  the browser sends no CORS preflight (the online check counts none in the
   server's log).
 - `src/online.rs`, `OnlineLedger` (in `Hub::new`, the one line that decides
   where points live): starts on the device's numbers while it connects,

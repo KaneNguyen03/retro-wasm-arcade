@@ -528,7 +528,7 @@
   // What the browser check reads: whether the page talks to a server.
   // web/arcade_tables.js (online card tables) joins through `authorised`, so
   // the device key stays in this file's hands.
-  window.arcadeNet = { base: base, google: Boolean(GOOGLE_CLIENT_ID), authorised: authorised, flatten: flatten };
+  window.arcadeNet = { base: base, google: Boolean(GOOGLE_CLIENT_ID), authorised: function (method, path, body) { return authorised(path, body); }, flatten: flatten };
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_net_crate_version` (src/online.rs) with the same number.
   miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_net", version: 1 });

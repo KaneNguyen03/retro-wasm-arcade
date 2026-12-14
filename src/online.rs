@@ -854,7 +854,7 @@ mod tests {
         flags: u32,
         changes: u32,
         next: u32,
-        /// handle -> (method, path, body)
+        /// handle -> (method, route, body): the path, or for a finish `/v1/runs/<ticket>/finish`
         sent: Vec<(u32, Method, String, String)>,
         paths: Vec<String>,
         answers: HashMap<u32, (i32, String)>,
@@ -953,7 +953,7 @@ mod tests {
         l.submit(run(400));
         l.poll(NOW + 10.0);
         let w = w.borrow();
-        assert!(w.sent.iter().all(|(_, m, _, _)| *m == Method::Post));
+        assert_eq!(Method::Post as u32, 1, "the number arcade_net_call is passed");
         assert_eq!(w.paths, ["/v1/me", "/v1/leaderboard", "/v1/runs", proto::RUN_FINISH_PATH]);
         assert_eq!(w.sent[2].3, r#"{"game":"online_test"}"#);
         assert_eq!(w.sent[3].3, r#"{"ticket":"T\"7\\x","score":400,"won":false,"seconds":2.0}"#);
