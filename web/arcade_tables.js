@@ -392,11 +392,11 @@
       body = { room: room, game: poker ? "poker" : "tien_len" };
       if (poker && parts[2]) body.seats = Number(parts[2]);
     } else if (kind === 3) {
-      path = "/v1/tables/rooms/" + encodeURIComponent(room);
-      body = { game: poker ? "poker" : "tien_len" };
+      path = ARCADE_PROTO.TABLE_JOIN_PATH;
+      body = { code: room, game: poker ? "poker" : "tien_len" };
     } else {
-      path = "/v1/tables/" + encodeURIComponent(arg) + "/resume";
-      body = {};
+      path = ARCADE_PROTO.TABLE_RESUME_PATH;
+      body = { table: String(arg) };
     }
     n.authorised("POST", path, JSON.stringify(body)).then(
       function (r) {
@@ -405,7 +405,7 @@
         }
         if (r.status !== 200 || !r.data || !r.data.ticket) {
           var code = r.data && r.data.error ? String(r.data.error) : "http_" + r.status;
-          if (kind === 4 && (r.status === 404 || code === "not_seated")) {
+          if (kind === 4 && (r.status === 404 || code === "not_seated" || code === "bad_table")) {
             store(null);
             fail("seat_lost");
           } else if (kind === 4 && code === "daily_limit") {

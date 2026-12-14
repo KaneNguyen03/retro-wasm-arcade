@@ -14,6 +14,7 @@ const storeOf = (stored) => new Map(Object.entries(stored).map(([k, v]) => [PREF
 
 function page(store) {
   const pending = [];
+  const sent = [];
   let plugin = null;
   const window = {
     location: { hostname: "arcade.example", search: "" },
@@ -26,9 +27,11 @@ function page(store) {
     clearTimeout,
     confirm: () => true,
     alert: () => {},
+    prompt: () => "AAAA-BBBB-CCCC-DDDD-EEEE",
   };
-  const fetch = (url) =>
+  const fetch = (url, init) =>
     new Promise((resolve) => {
+      sent.push({ path: new URL(url).pathname, init });
       pending.push({ path: new URL(url).pathname, resolve });
     });
   vm.runInNewContext(SOURCE, { window, fetch, AbortController, URLSearchParams, miniquad_add_plugin: (p) => (plugin = p) });
@@ -38,6 +41,7 @@ function page(store) {
   return {
     net: window.arcadeNet,
     env,
+    sent,
     stored: (k) => (store.has(PREFIX + k) ? JSON.parse(store.get(PREFIX + k)) : null),
     async answer(at, status, data) {
       for (let i = 0; i < 50 && !pending.some((p) => p.path === at); i++) await settle();
@@ -83,6 +87,25 @@ test("another tab's sign-out: this tab's call in flight with the old key gets ke
   await late;
   assert.strictEqual(one.stored("net.account").key, key("g"));
   assert.strictEqual(one.stored("net.lost"), null);
+});
+
+test("every call is a POST with a string body and no header; a keyed call's body carries the stored key, never the caller's", async () => {
+  const p = page(storeOf({}));
+  const call = p.net.authorised("POST", "/v1/runs", JSON.stringify({ game: "hook_miner", key: key("e") }));
+  await p.answer("/v1/accounts", 201, { id: "A", key: key("a"), recovery: "AAAA-BBBB" });
+  await p.answer("/v1/runs", 201, { ticket: "T" });
+  await call;
+  p.env.arcade_net_action(2, 0);
+  await p.answer("/v1/recover", 404, { error: "unknown_code" });
+  const by = (at) => p.sent.find((r) => r.path === at).init;
+  for (const at of ["/v1/accounts", "/v1/runs", "/v1/recover"]) {
+    assert.strictEqual(by(at).method, "POST", at);
+    assert.strictEqual(by(at).headers, undefined, at);
+    assert.strictEqual(typeof by(at).body, "string", at);
+  }
+  assert.deepStrictEqual(JSON.parse(by("/v1/runs").body), { game: "hook_miner", key: key("a") });
+  assert.strictEqual(JSON.parse(by("/v1/accounts").body).key, undefined);
+  assert.deepStrictEqual(JSON.parse(by("/v1/recover").body), { code: "AAAA-BBBB-CCCC-DDDD-EEEE" });
 });
 
 test("any other 401 leaves the stored account alone", async () => {

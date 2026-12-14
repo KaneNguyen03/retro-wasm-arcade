@@ -320,7 +320,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.open(site.url, query({}));
     const made = await waitCall((c) => c.path === "/v1/accounts" && c.method === "POST");
     check("a guest account is made on the first visit", made && made.status === 201, made ? `HTTP ${made.status}` : "no request");
-    const me = await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
+    const me = await waitCall((c) => c.path === "/v1/me" && c.method === "POST");
     check("the account is read from the server", me && me.status === 200, me ? `HTTP ${me.status}` : "no request");
     const acct = await account();
     check("the device key and recovery code are stored, the key is not shown to the wasm", acct && /^nak_/.test(acct.key) && /^[0-9A-Z-]{24}$/.test(acct.recovery), "no account in localStorage");
@@ -347,7 +347,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.until((a) => !a.paused, 30);
     const st = await playToLoss();
     check("the run scores and ends", st.score > 0 && st.status === "lost", `score ${st.score}, ${st.status}`);
-    finished = await waitCall((c) => /^\/v1\/runs\/[^/]+\/finish$/.test(c.path) && c.method === "POST");
+    finished = await waitCall((c) => c.path === "/v1/runs/finish" && c.method === "POST");
     check("the result is sent with the ticket and accepted", finished && finished.status === 200, finished ? `HTTP ${finished.status} ${JSON.stringify(finished.body)}` : "no request");
     const points = finished && finished.body ? finished.body.points : -1;
     check(`the server gives points for score ${st.score}`, points > 0, `points ${points}`);
@@ -400,7 +400,7 @@ async function runViewport(browser, site, api, viewport, opts) {
   await record("online-ranking", async ({ check, shot, note }) => {
     const asked = Date.now();
     await d.open(site.url, query({}));
-    await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
+    await waitCall((c) => c.path === "/v1/me" && c.method === "POST");
     await d.frames(6);
     await tab("tab_ranking", "ranking");
     const board = await waitCall((c) => c.path === "/v1/leaderboard");
@@ -436,7 +436,7 @@ async function runViewport(browser, site, api, viewport, opts) {
       const from = calls.length;
       const asked = Date.now();
       await d.open(site.url, query({}));
-      await waitCall((c) => c.path === "/v1/me" && c.method === "GET" && calls.indexOf(c) >= from);
+      await waitCall((c) => c.path === "/v1/me" && c.method === "POST" && calls.indexOf(c) >= from);
       await d.frames(6);
       await tab("tab_ranking", "ranking");
       const board = await waitCall((c) => c.path === "/v1/leaderboard" && calls.indexOf(c) >= from);
@@ -467,7 +467,7 @@ async function runViewport(browser, site, api, viewport, opts) {
 
   await record("online-profile", async ({ check, shot }) => {
     await d.open(site.url, query({}));
-    await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
+    await waitCall((c) => c.path === "/v1/me" && c.method === "POST");
     await d.frames(6);
     await tab("tab_profile", "profile");
     const shown = (await d.reveal("use_code", 10)) && (await d.reveal("copy_code", 10));
@@ -495,7 +495,7 @@ async function runViewport(browser, site, api, viewport, opts) {
 
   await record("online-account", async ({ check, shot }) => {
     await d.open(site.url, query({}));
-    await waitCall((c) => c.path === "/v1/me" && c.method === "GET");
+    await waitCall((c) => c.path === "/v1/me" && c.method === "POST");
     await d.frames(6);
     await tab("tab_profile", "profile");
     // The nickname typed into the page goes to the server.
@@ -1403,6 +1403,17 @@ async function main() {
     }
     records.push(...(await runTable(browser, site, api, opts)));
     records.push(...(await runPoker(browser, site, api, opts, Driver)));
+    const lines = api.log.join("").split("\n");
+    const preflights = lines.filter((l) => /\] OPTIONS \//.test(l));
+    const rec = { viewport: "server", screen: "no-preflight", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
+    const requests = lines.filter((l) => /\] (GET|POST|PUT) \//.test(l)).length;
+    const pages = lines.filter((l) => /\] POST \/v1\/(runs\/finish|tables\/(quick|join|resume)) /.test(l)).length;
+    rec.checks.push({ name: "the wrangler dev log holds the pages' own calls (a run's finish, a table join)", ok: pages > 0, detail: `${pages} of ${requests} requests` });
+    rec.checks.push({ name: "no CORS preflight reached the server in the whole run (the wrangler dev log)", ok: preflights.length === 0, detail: `${preflights.length} OPTIONS: ${preflights.slice(0, 3).join(" | ")}` });
+    rec.notes.push(`${requests} requests in the log, ${preflights.length} OPTIONS`);
+    rec.ok = rec.checks.every((c) => c.ok);
+    printRecord(rec);
+    records.push(rec);
   } finally {
     await wire.save();
     await browser.close().catch(() => {});

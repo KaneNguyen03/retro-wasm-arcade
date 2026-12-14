@@ -48,7 +48,6 @@ pub enum Action {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Method {
-    Get = 0,
     Post = 1,
 }
 
@@ -367,7 +366,7 @@ impl OnlineLedger {
             (Mode::Offline, Some(t)) => self.now - t > RETRY_OFFLINE,
         };
         if self.me_req.is_none() && due {
-            self.me_req = Some(self.net.call(Method::Get, "/v1/me", ""));
+            self.me_req = Some(self.net.call(Method::Post, "/v1/me", ""));
             self.me_at = Some(self.now);
         }
         if let Some(r) = collect(self.net.as_mut(), &mut self.me_req) {
@@ -425,9 +424,8 @@ impl OnlineLedger {
                             TicketState::Ready { arrived, .. } if self.slots[i].run.score > 0 && (*arrived..arrived + TICKET_HOLD).contains(&self.now) => Step::Queued(Some(t)),
                             TicketState::Ready { id, .. } => {
                                 let slot = &self.slots[i];
-                                let path = format!("/v1/runs/{id}/finish");
-                                let body = format!(r#"{{"score":{},"won":{},"seconds":{}}}"#, slot.run.score, slot.run.won, fixed(slot.seconds.max(0.0), 1));
-                                Step::Sending(self.net.call(Method::Post, &path, &body))
+                                let body = format!(r#"{{"ticket":{},"score":{},"won":{},"seconds":{}}}"#, proto::json_string(id), slot.run.score, slot.run.won, fixed(slot.seconds.max(0.0), 1));
+                                Step::Sending(self.net.call(Method::Post, proto::RUN_FINISH_PATH, &body))
                             }
                         },
                     }
@@ -468,7 +466,7 @@ impl OnlineLedger {
         let wanted = self.board_wanted.replace(false);
         let stale = self.board_at.is_none_or(|t| self.now - t > REFRESH_BOARD);
         if wanted && self.online() && self.board_req.is_none() && stale {
-            self.board_req = Some(self.net.call(Method::Get, "/v1/leaderboard", ""));
+            self.board_req = Some(self.net.call(Method::Post, "/v1/leaderboard", ""));
             self.board_at = Some(self.now);
         }
         if let Some(r) = collect(self.net.as_mut(), &mut self.board_req) {
@@ -856,9 +854,17 @@ mod tests {
         flags: u32,
         changes: u32,
         next: u32,
-        /// handle -> (method, path, body)
+        /// handle -> (method, route, body): the path, or for a finish `/v1/runs/<ticket>/finish`
         sent: Vec<(u32, Method, String, String)>,
+        paths: Vec<String>,
         answers: HashMap<u32, (i32, String)>,
+    }
+
+    fn route(path: &str, body: &str) -> String {
+        match body.strip_prefix(r#"{"ticket":""#).and_then(|rest| rest.split('"').next()) {
+            Some(ticket) if path == proto::RUN_FINISH_PATH => format!("/v1/runs/{ticket}/finish"),
+            _ => path.to_owned(),
+        }
     }
 
     struct FakeNet(Rc<RefCell<World>>);
@@ -874,7 +880,8 @@ mod tests {
             let mut w = self.0.borrow_mut();
             w.next += 1;
             let h = w.next;
-            w.sent.push((h, method, path.to_owned(), body.to_owned()));
+            w.paths.push(path.to_owned());
+            w.sent.push((h, method, route(path, body), body.to_owned()));
             h
         }
         fn poll(&self, handle: u32) -> i32 {
@@ -934,6 +941,25 @@ mod tests {
     }
 
     #[test]
+    fn every_call_is_a_post_and_a_finish_sends_its_ticket_in_the_body_as_a_json_string() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.board();
+        l.poll(NOW + 1.0);
+        l.start("online_test");
+        l.poll(NOW + 2.0);
+        w.borrow_mut().answer("/v1/runs", 201, r#"ticket=T"7\x"#);
+        l.poll(NOW + 3.0);
+        l.submit(run(400));
+        l.poll(NOW + 10.0);
+        let w = w.borrow();
+        assert_eq!(Method::Post as u32, 1, "the number arcade_net_call is passed");
+        assert_eq!(w.paths, ["/v1/me", "/v1/leaderboard", "/v1/runs", proto::RUN_FINISH_PATH]);
+        assert_eq!(w.sent[2].3, r#"{"game":"online_test"}"#);
+        assert_eq!(w.sent[3].3, r#"{"ticket":"T\"7\\x","score":400,"won":false,"seconds":2.0}"#);
+    }
+
+    #[test]
     fn online_it_shows_the_servers_numbers_and_sends_runs_with_their_ticket() {
         let (mut l, w) = ledger(flag::SERVER);
         l.poll(NOW);
@@ -954,7 +980,7 @@ mod tests {
         assert!(l.busy());
         l.poll(NOW + 46.0);
         let body = w.borrow().sent.iter().find(|(_, _, p, _)| p == "/v1/runs/T123/finish").map(|s| s.3.clone()).expect("finish sent");
-        assert_eq!(body, r#"{"score":400,"won":false,"seconds":45.0}"#);
+        assert_eq!(body, r#"{"ticket":"T123","score":400,"won":false,"seconds":45.0}"#);
         w.borrow_mut().answer("/v1/runs/T123/finish", 200, "points=15\ntotal=135\nweek=45\nruns=8");
         l.poll(NOW + 47.0);
         assert_eq!(l.earned(id), Earned::Done(15));
@@ -1035,7 +1061,7 @@ mod tests {
         }
         l.poll(arrived + TICKET_HOLD);
         let body = w.borrow().sent.iter().find(|(_, _, p, _)| p == "/v1/runs/T5/finish").map(|s| s.3.clone()).expect("finish sent");
-        assert_eq!(body, r#"{"score":400,"won":false,"seconds":2.2}"#, "the run's own length, not the wait");
+        assert_eq!(body, r#"{"ticket":"T5","score":400,"won":false,"seconds":2.2}"#, "the run's own length, not the wait");
         w.borrow_mut().answer("/v1/runs/T5/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
         l.poll(arrived + TICKET_HOLD + 1.0);
         assert_eq!(l.earned(id), Earned::Done(10));
@@ -1056,7 +1082,7 @@ mod tests {
         assert_eq!(w.borrow().count("/v1/runs/T4/finish"), 0);
         l.poll(arrived + TICKET_HOLD);
         let body = w.borrow().sent.iter().find(|(_, _, p, _)| p == "/v1/runs/T4/finish").map(|s| s.3.clone()).expect("finish sent");
-        assert_eq!(body, r#"{"score":400,"won":false,"seconds":2.2}"#);
+        assert_eq!(body, r#"{"ticket":"T4","score":400,"won":false,"seconds":2.2}"#);
         w.borrow_mut().answer("/v1/runs/T4/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
         l.poll(arrived + TICKET_HOLD + 1.0);
         assert_eq!(l.earned(id), Earned::Done(10));

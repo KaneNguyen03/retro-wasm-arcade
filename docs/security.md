@@ -96,11 +96,11 @@ Every new exception is itself a finding the security review must accept.
 ## The device key and cross-site requests
 
 The API trusts the device key alone, which the caller adds itself: in the
-`Authorization` header, which the page sends today, or in the body of a
-simple request. It sets no cookie and reads none, and it never grants access
-by address. That is why a form or a fetch from another site cannot act for a
-player, and why a call may skip the CORS preflight by sending the key in the
-body, as the page will from plan 0.9a's PR B (`docs/backend.md`, "API").
+body of a simple request, as the page sends it, or in the older
+`Authorization` header. It sets no cookie and reads none, and it never
+grants access by address. That is why a form or a fetch from another site
+cannot act for a player, and why the page's calls skip the CORS preflight
+(`docs/backend.md`, "API").
 Two rules keep it so, and a pull request that breaks either is a high
 finding:
 
