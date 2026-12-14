@@ -83,9 +83,9 @@ Every group may use `proto`.
 One Worker and one D1 database, split into domain folders
 ([ADR 0010](adr/0010-modular-monolith-not-microservices.md)). The code is
 moving into them one pull request at a time (M2 `coins/`, M3 `auth/`, M4
-`limits/`, M5 `board/`, M6 `runs/`, M7 the thin router and `shared/`, and the table budgets split by owner, M8
-nothing left owed); until then `DEBT` and `LOOSE` in
-`tools/architecture/check.js` list what is not there yet.
+`limits/`, M5 `board/`, M6 `runs/`, M7 the thin router and `shared/` (and
+the table budgets split by owner), M8 nothing left owed); until then `DEBT`
+and `LOOSE` in `tools/architecture/check.js` list what is not there yet.
 
 | Domain | Folder | Holds | Writes (D1) |
 | --- | --- | --- | --- |
@@ -229,7 +229,7 @@ flowchart TD
   mods & rules & config --> gen
   proto -. "generates" .-> gen
   index --> mods & auth & lim & shr & brd & money & table & tlobby & config & gen
-  auth --> lim & shr & mods
+  auth --> lim & shr & mods & gen
   brd --> auth & lim & shr & mods & gen
   brd -- "debt" --> config
   lim --> shr & mods & gen

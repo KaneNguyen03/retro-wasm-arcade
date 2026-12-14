@@ -6,7 +6,7 @@ import { BEST_BONUS, judge, pointsFor } from "./games";
 import { CLOSE_TABLES_FULL, GAME_IDS, RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "./gen/proto";
 import { dayOf, utcDayOf, weekOf } from "./time";
 import type { KeySource } from "./auth/api";
-import { authed, createAccount, googleKeys, googleLink, googleNonce, keyOf, newRecovery, profile, recover, requireAccount, setNickname, signOut } from "./auth/api";
+import { createAccount, googleKeys, googleLink, googleNonce, keyOf, newRecovery, profile, recover, requireAccount, setNickname, signOut } from "./auth/api";
 import { invalidate, leaderboard, weeklyCredit } from "./board/api";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins/api";
 import { countIp, dailyCap, dailyLimitOf, limitIp, limitReads, overIpLimit, quotaResetAt, tableAddressKey, tablesFull, tablesStopped } from "./limits/api";
