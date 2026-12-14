@@ -1,0 +1,80 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const SOURCE = fs.readFileSync(path.join(__dirname, "..", "..", "..", "web", "arcade_net.js"), "utf8");
+const PREFIX = "retro-wasm-arcade:";
+const key = (c) => "nak_" + c.repeat(43);
+
+function page(stored) {
+  const store = new Map(Object.entries(stored).map(([k, v]) => [PREFIX + k, JSON.stringify(v)]));
+  const pending = [];
+  let plugin = null;
+  const window = {
+    location: { hostname: "arcade.example", search: "" },
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+    setTimeout,
+    clearTimeout,
+    confirm: () => true,
+    alert: () => {},
+  };
+  const fetch = (url) =>
+    new Promise((resolve) => {
+      pending.push({ path: new URL(url).pathname, resolve });
+    });
+  vm.runInNewContext(SOURCE, { window, fetch, AbortController, URLSearchParams, miniquad_add_plugin: (p) => (plugin = p) });
+  const env = {};
+  plugin.register_plugin({ env });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  return {
+    net: window.arcadeNet,
+    env,
+    stored: (k) => (store.has(PREFIX + k) ? JSON.parse(store.get(PREFIX + k)) : null),
+    async answer(at, status, data) {
+      for (let i = 0; i < 50 && !pending.some((p) => p.path === at); i++) await settle();
+      const i = pending.findIndex((p) => p.path === at);
+      assert.notStrictEqual(i, -1, `no request to ${at}`);
+      pending.splice(i, 1)[0].resolve({ status, text: async () => JSON.stringify(data) });
+      for (let j = 0; j < 5; j++) await settle();
+    },
+  };
+}
+
+test("key_revoked on any route, for the key still stored, starts a new guest and keeps the old account's code", async () => {
+  const p = page({ "net.account": { id: "A", key: key("a"), recovery: "AAAA-BBBB" } });
+  const changes = p.env.arcade_net_account_changes();
+  const call = p.net.authorised("POST", "/v1/runs", '{"game":"hook_miner"}');
+  await p.answer("/v1/runs", 401, { error: "key_revoked" });
+  await call;
+  assert.strictEqual(p.stored("net.account"), null);
+  assert.strictEqual(p.stored("net.lost").key, key("a"));
+  assert.strictEqual(p.env.arcade_net_account_changes(), changes + 1);
+});
+
+test("an old key's key_revoked that comes after sign-out restored the guest leaves the guest", async () => {
+  const p = page({ "net.account": { id: "A", key: key("a"), recovery: "" }, "net.guest": { id: "G", key: key("g"), recovery: "GGGG-HHHH" } });
+  const late = p.net.authorised("POST", "/v1/runs", '{"game":"hook_miner"}');
+  p.env.arcade_net_action(4, 0);
+  await p.answer("/v1/signout", 200, { ok: true });
+  assert.strictEqual(p.stored("net.account").key, key("g"));
+  await p.answer("/v1/runs", 401, { error: "key_revoked" });
+  await late;
+  assert.strictEqual(p.stored("net.account").key, key("g"));
+  assert.strictEqual(p.stored("net.lost"), null);
+});
+
+test("any other 401 leaves the stored account alone", async () => {
+  const p = page({ "net.account": { id: "A", key: key("a"), recovery: "AAAA-BBBB" } });
+  const call = p.net.authorised("POST", "/v1/me", "");
+  await p.answer("/v1/me", 401, { error: "unauthorized" });
+  await call;
+  assert.strictEqual(p.stored("net.account").key, key("a"));
+});

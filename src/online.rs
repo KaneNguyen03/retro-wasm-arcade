@@ -274,9 +274,8 @@ struct BoardData {
     me: Option<BoardMe>,
 }
 
-/// Seconds between refreshes of the player's numbers while online, between
-/// tries while the server cannot be reached, and between board refreshes.
-const REFRESH_ONLINE: f64 = 300.0;
+/// Seconds between tries while the server cannot be reached, and between
+/// board refreshes.
 const RETRY_OFFLINE: f64 = 60.0;
 const REFRESH_BOARD: f64 = 60.0;
 const TICKET_HOLD: f64 = proto::MIN_RUN_SECONDS as f64 + 0.5;
@@ -355,8 +354,7 @@ impl OnlineLedger {
     fn poll_me(&mut self) {
         let due = match (self.mode, self.me_at) {
             (_, None) => true,
-            (Mode::Connecting, Some(_)) => false,
-            (Mode::Online, Some(t)) => self.now - t > REFRESH_ONLINE,
+            (Mode::Connecting | Mode::Online, Some(_)) => false,
             (Mode::Offline, Some(t)) => self.now - t > RETRY_OFFLINE,
         };
         if self.me_req.is_none() && due {
@@ -1141,6 +1139,29 @@ mod tests {
         l.poll(NOW + 2.0);
         assert_eq!(w.borrow().count("/v1/me"), 1, "not asked again before the minute's retry");
         l.poll(NOW + 62.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+    }
+
+    #[test]
+    fn online_the_numbers_are_not_polled_a_finish_carries_them_and_a_refresh_asks_once() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        for minute in 1..=60 {
+            l.poll(NOW + minute as f64 * 60.0);
+        }
+        assert_eq!(w.borrow().count("/v1/me"), 1, "not asked again while online");
+        l.start("online_test");
+        l.poll(NOW + 3601.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T8");
+        l.poll(NOW + 3602.0);
+        l.submit(run(400));
+        l.poll(NOW + 3610.0);
+        w.borrow_mut().answer("/v1/runs/T8/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.poll(NOW + 3611.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(115), Some(25), Some(4)));
+        assert_eq!(w.borrow().count("/v1/me"), 1, "the finish's numbers stand");
+        l.refresh();
+        l.poll(NOW + 3612.0);
         assert_eq!(w.borrow().count("/v1/me"), 2);
     }
 

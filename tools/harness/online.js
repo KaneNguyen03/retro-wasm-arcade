@@ -355,6 +355,37 @@ async function runViewport(browser, site, api, viewport, opts) {
     await shot("results", `results card: ${points} points from the server`);
     const local = Number((await stored("points.total")) || 0);
     check("nothing is banked on the device while online", local === 0, `points.total ${local}`);
+    const from = calls.length;
+    await d.press("lobby", 2);
+    await d.until((a) => a.screen === "menu", 120);
+    await d.frames(60);
+    const asked = calls.slice(from).filter((c) => c.path === "/v1/me").length;
+    check("back at the hub after a run, the finish's numbers stand: no /v1/me", asked === 0, `${asked} asked`);
+  });
+
+  await record("online-hub-after-table", async ({ check }) => {
+    const opened = calls.length;
+    await d.open(site.url, query({ game: "tien_len" }));
+    await waitCall((c) => c.path === "/v1/me" && calls.indexOf(c) >= opened);
+    const probe = async (test) => {
+      for (let i = 0; i < 120; i++) {
+        const pr = probeOf(await d.state());
+        if (pr && test(pr)) return pr;
+        await d.frames(1);
+      }
+      return null;
+    };
+    const rooms = await probe((x) => x.phase === "rooms" && x.rooms);
+    check("the room picker shows", Boolean(rooms), "no room picker");
+    if (!rooms) return;
+    await d.point(rooms.rooms[3][0], rooms.rooms[3][1], 1);
+    check("the online lobby shows", Boolean(await probe((x) => x.online && x.screen === "lobby")), "no online lobby");
+    const from = calls.length;
+    await d.press("pause", 2);
+    await d.press("lobby", 2);
+    await d.until((a) => a.screen === "menu", 120);
+    const me = await waitCall((c) => c.path === "/v1/me" && calls.indexOf(c) >= from);
+    check("back at the hub from an online table, the hub asks for its numbers again", Boolean(me) && me.status === 200, me ? `HTTP ${me.status}` : "no /v1/me");
   });
 
   let toldEarlier = null;
