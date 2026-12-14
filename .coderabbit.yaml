@@ -216,6 +216,61 @@ reviews:
         beyond gen/proto.ts.
         Debt here: tables/table.ts mixes the framework and both games (branches on game id); swallowed errors
         in alarms, commit or report paths; magic numbers outside tables/config.ts.
+        Domains (docs/adr/0010, docs/architecture.md "Server domains"): one Worker, one D1, folders shared, limits,
+        auth, board, coins, runs, tables, and index.ts as the router. Another domain is reached only through its
+        api.ts along the graph; each table is written only by its domains, whose functions return statements the
+        caller commits in one batch. Flag a credit split across two batches (points, play coins, the ledger's
+        balance_after and the week in finishRun; hand_points, the account, the week and the tally in bank()), a
+        statement reordered inside such a batch, and a move that changes behaviour or a test beyond its import paths.
+
+    - path: "server/src/coins/**"
+      instructions: |
+        The coins domain (docs/adr/0006, docs/backend.md "Coins are not money"); a PR here needs the critical
+        security review. Writes the coin_* tables and the coin columns of accounts only. Every balance change has
+        its coin_ledger row in the same batch; a hand settles once (once_only) and conserves coins (mint_guard);
+        the daily loss cap is the database's trigger. Flag a route or function that sends, sells, buys or cashes
+        out coins, a payout path outside settleHand/refundHand, and a change to finishRun's play-coin cap that is
+        not inside finishRun's one batch.
+
+    - path: "server/src/auth/**"
+      instructions: |
+        The auth domain; a PR here needs the critical security review. Device keys are stored only as hashes,
+        at most five per account; a recovery code revokes every other key; Google ID tokens are checked against
+        the client id, issuer, expiry and the key-bound nonce; isRevoked() is what a table asks. Writes
+        device_keys and the identity columns of accounts only. Flag a key, code or token logged or stored in
+        clear, a weaker check, and a revocation a table would miss.
+
+    - path: "server/src/limits/**"
+      instructions: |
+        The limits domain: one counter per UTC day for the whole Cloudflare account (table_writes), the address
+        and account rate limits, the tables' budgets and billing. A shared library, never a service: it returns
+        statements (charge, reserve, tally) for the caller's batch. The only writer of table_writes, table_holds,
+        table_hands, rate_limits and meta. Flag a second counter, a budget raised without the PR saying so, and a
+        write per request that is not counted.
+
+    - path: "server/src/runs/**"
+      instructions: |
+        The runs domain; a PR here needs the critical security review. Tickets, judging a run, points under
+        DAILY_POINTS shared with online hands, and bank(). Exactly once: the ticket's spends CHECK and
+        hand_points' primary key. finishRun's statements keep their order in one batch, and its one UPDATE
+        accounts SET for points and play coins is EXCEPTIONS in tools/architecture/check.js: flag any split.
+
+    - path: "server/src/board/**"
+      instructions: |
+        The board domain: the weekly top rows and their caches, fresh rank counts under the rank budget. The only
+        writer of weekly; others credit the week through its statements and clear the cache through invalidate().
+        Flag a read that can run unbounded or a cache another domain resets directly.
+
+    - path: "server/src/shared/**"
+      instructions: |
+        Code every domain may use: HTTP helpers, Env, days and weeks, ids and hashes. It imports only core.ts,
+        gen/proto.ts and other shared files, and writes no table. Flag a domain's logic or state moved here.
+
+    - path: "server/src/tables/**"
+      instructions: |
+        The tables domain: the CardTable and TableLobby Durable Objects. It keeps its state in Durable Object
+        storage and reaches D1 only through the api.ts of auth, runs, coins and limits. Flag new SQL here, and a
+        Durable Object class or stored state renamed (a deploy would lose live tables).
 
     - path: "server/migrations/**"
       instructions: |
@@ -259,7 +314,10 @@ reviews:
       instructions: |
         The architecture check run in the lint step. A rule here must match docs/architecture.md; a relaxed
         rule needs the doc and, for a decision, an ADR in the same PR. Every rule needs a self-test case in
-        test.js that fails without it. The import scanner must fail closed on syntax it cannot read.
+        test.js that fails without it. The import scanner and the SQL scanner must fail closed on syntax they
+        cannot read. DEBT and LOOSE only shrink: flag an added entry the PR description does not justify.
+        EXCEPTIONS are permanent decisions (docs/adr/0010): flag any change to them other than moving an entry,
+        with its statement unchanged, to the file its owner's step moves it to (M6 for finishRun's credit).
 
     - path: "tools/templates/**"
       instructions: |

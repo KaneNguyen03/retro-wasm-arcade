@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { check } = require("./check");
+const { check, cycleIn, DOMAINS } = require("./check");
 
 const repo = path.resolve(__dirname, "../..");
 const realMeta = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps", "--offline"], { cwd: repo, maxBuffer: 64 << 20, encoding: "utf8" }));
@@ -28,11 +28,13 @@ function copy(rel, dest) {
   fs.cpSync(path.join(repo, rel), path.join(dest, rel), { recursive: true, filter: (s) => !s.includes("node_modules") && !s.endsWith(".wasm") });
 }
 
+const SCRATCH = /^server\/src\/extra\.\w+: in no domain folder/;
+
 let cases = 0;
 let failures = 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 
-function run(want, what, mutate, client = false) {
+function run(want, what, mutate, client = false, only = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
   for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/cards/src", "crates/core/src", "crates/proto/src"]) copy(rel, root);
@@ -43,11 +45,12 @@ function run(want, what, mutate, client = false) {
   };
   const edit = (rel, fn) => fs.writeFileSync(path.join(root, rel), fn(fs.readFileSync(path.join(root, rel), "utf8")));
   mutate({ meta, write, edit, root });
-  const errors = check({ root, metadata: meta });
+  const errors = check({ root, metadata: meta }).filter((e) => !SCRATCH.test(e));
   const got = errors.length ? "fail" : "pass";
-  if (got !== want) {
+  const stray = only ? errors.filter((e) => !e.includes(only)) : [];
+  if (got !== want || stray.length) {
     failures += 1;
-    console.log(`  x architecture self-test: ${what}: expected ${want}, got ${got}`);
+    console.log(`  x architecture self-test: ${what}: expected ${want}${only ? ` with only "${only}"` : ""}, got ${got}`);
     for (const e of errors) console.log(`      | ${e}`);
   }
 }
@@ -172,7 +175,8 @@ try {
   run("fail", "a regex with a quote after if (...), then an import into tables/", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nconst q = 1; if (q) /"/.test(""); import { SEATS } from "./tables/config"; export const c = SEATS;\n'));
   run("fail", "a regex with a backtick after while (...), then an import into tables/", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nlet n = 0;\nwhile (n++ < 1) /`/.test("");\nimport { SEATS } from "./tables/config";\nexport const c = SEATS;\n'));
   run("pass", "a division after a call is not a regex", ({ write }) => write("server/src/extra.ts", 'const f = (x: number) => x;\nexport const d = f(4) / 2 / f(1);\nexport const s = "it\'s";\n'));
-  run("pass", "a comment that names a path inside server/src", ({ write }) => write("server/src/extra.ts", '// see "./tables/config"\nexport const k = 1;\n'));
+  run("pass", "a comment that names a path inside server/src", ({ write }) => write("server/src/extra.ts", '// see "./gen/proto"\nexport const k = 1;\n'));
+  run("fail", "a comment that names another domain's file", ({ write }) => write("server/src/extra.ts", '// see "./tables/config"\nexport const k = 1;\n'), false, "did not read as an import");
   run("pass", "nested templates with a brace string", ({ write }) => write("server/src/extra.ts", 'export const t = `${"}"}${`${1}`}`;\nexport const k = 1;\n'));
   run("fail", "a bare package not in server/package.json", ({ write }) => write("server/src/extra.ts", 'import _ from "lodash";\n'));
   run("fail", "a scoped package not in server/package.json", ({ write }) => write("server/src/extra.ts", 'import x from "@scope/pkg/sub";\n'));
@@ -289,6 +293,123 @@ try {
   });
   run("fail", "the generated constants import a module", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { SEATS } from "../tables/config";')));
   run("fail", "the generated constants import themselves", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { REACTIONS as R } from "./proto";')));
+
+  const api = (d) => [`server/src/${d}/api.ts`, `export const ${d.toUpperCase()} = 1;\n`];
+  const domain = (want, what, files, only) => run(want, what, ({ write }) => files.forEach(([f, t]) => write(f, t)), false, only);
+  domain("fail", "a domain imports another domain's private file", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/runs/finish.ts", 'import { L } from "../coins/ledger";\nexport const F = L;\n']], "only through coins/api.ts");
+  domain("pass", "a domain imports the api.ts of a domain it may use", [api("coins"), ["server/src/runs/finish.ts", 'import { COINS } from "../coins/api";\nexport const F = COINS;\n']]);
+  domain("fail", "a domain imports a domain it may not use", [api("coins"), ["server/src/board/top.ts", 'import { COINS } from "../coins/api";\nexport const T = COINS;\n']], "board/ may not use coins/");
+  domain("fail", "coins imports runs, against the graph", [api("runs"), ["server/src/coins/pay.ts", 'import { RUNS } from "../runs/api";\nexport const P = RUNS;\n']], "coins/ may not use runs/");
+  domain("fail", "a type-only import of another domain's private file", [["server/src/coins/ledger.ts", "export type L = number;\n"], ["server/src/runs/finish.ts", 'import type { L } from "../coins/ledger";\nexport const F: L = 1;\n']], "only through coins/api.ts");
+  domain("fail", "a domain imports another domain's folder index", [["server/src/board/index.ts", "export const B = 1;\n"], ["server/src/runs/finish.ts", 'import { B } from "../board";\nexport const F = B;\n']], "only through board/api.ts");
+  domain("fail", "shared code imports a domain", [api("coins"), ["server/src/shared/http.ts", 'import { COINS } from "../coins/api";\nexport const H = COINS;\n']], "shared/ may not use coins/");
+  domain("pass", "a domain imports shared code, folder and loose", [["server/src/shared/http.ts", "export const H = 1;\n"], ["server/src/coins/pay.ts", 'import { H } from "../shared/http";\nimport { dayOf } from "../time";\nexport const P = [H, dayOf];\n']]);
+  domain("fail", "a file outside every domain imports a domain", [api("coins"), ["server/src/extra.ts", 'import { COINS } from "./coins/api";\nexport const E = COINS;\n']], "outside every domain may not use coins/");
+  domain("fail", "a loose file is held to its domain's graph", [["server/src/board/top.ts", 'import { judge } from "../games";\nexport const T = judge;\n']], "board/ may not use runs/");
+  domain("pass", "a loose file is its domain's public file", [["server/src/tables/pay.ts", 'import { COINS } from "../coins";\nimport { judge } from "../games";\nexport const P = [COINS, judge];\n']]);
+  run("fail", "the router imports a domain's private file", ({ write, edit }) => {
+    write("server/src/coins/ledger.ts", "export const L = 1;\n");
+    edit("server/src/index.ts", prepend('import { L } from "./coins/ledger";'));
+  }, false, "only through coins/api.ts");
+  run("pass", "the router imports a domain's api.ts", ({ write, edit }) => {
+    write(...api("coins"));
+    edit("server/src/index.ts", prepend('import { COINS as C } from "./coins/api";'));
+  });
+
+  const sql = (file, text) => [[`server/src/${file}`, `const n = 1;\nexport const s = ${text};\nexport const m = n;\n`]];
+  domain("fail", "a domain writes another domain's table", sql("board/x.ts", '"INSERT INTO coin_ledger (a) VALUES (1)"'), "writes coin_ledger: only coins");
+  domain("pass", "a domain writes its own table", sql("coins/x.ts", '"INSERT INTO coin_ledger (a) VALUES (1)"'));
+  domain("fail", "UPDATE of another domain's table", sql("coins/x.ts", '"UPDATE weekly SET points = 0"'), "writes weekly: only board");
+  domain("fail", "SQL in lower case", sql("coins/x.ts", '"update weekly set points = 0"'), "writes weekly: only board");
+  domain("fail", "INSERT OR REPLACE", sql("coins/x.ts", '"INSERT OR REPLACE INTO meta (key) VALUES (1)"'), "writes meta: only limits");
+  domain("fail", "REPLACE INTO", sql("coins/x.ts", '"REPLACE INTO meta (key) VALUES (1)"'), "writes meta: only limits");
+  domain("fail", "DELETE FROM across lines", sql("coins/x.ts", '`DELETE\n  FROM tickets`'), "writes tickets: only runs");
+  domain("fail", "a template literal with expressions", sql("coins/x.ts", "`UPDATE tickets SET points = ${n} WHERE id = ?1`"), "writes tickets: only runs");
+  domain("fail", "a table name made at run time", sql("coins/x.ts", "`INSERT INTO ${n} (a) VALUES (1)`"), "cannot read");
+  domain("fail", "an UPDATE of a table made at run time", sql("coins/x.ts", "`UPDATE ${n} SET a = 1`"), "cannot read");
+  domain("fail", "a table name finished by an expression", sql("coins/x.ts", "`INSERT INTO weekly${n} (a) VALUES (1)`"), "cannot read");
+  domain("fail", "a table name in a second string", sql("coins/x.ts", '"INSERT INTO " + "weekly"'), "cannot read");
+  domain("fail", "a quoted table name", sql("coins/x.ts", '\'INSERT INTO "weekly" (a) VALUES (1)\''), "cannot read");
+  domain("fail", "a schema-qualified table name", sql("coins/x.ts", '"DELETE FROM main.weekly"'), "cannot read");
+  domain("fail", "a table no domain owns", sql("coins/x.ts", '"INSERT INTO coin_gifts (a) VALUES (1)"'), "no domain owns");
+  domain("fail", "a file outside every domain writes", sql("extra.ts", '"DELETE FROM meta"'), "writes meta: only limits");
+  domain("fail", "the tables domain writes accounts", sql("tables/x.ts", '"UPDATE accounts SET coins = 0 WHERE id = ?"'), "writes accounts: only auth, runs, coins");
+  domain("pass", "reads, and an upsert of its own table", sql("board/x.ts", '["SELECT coins FROM accounts JOIN weekly ON 1", "INSERT INTO weekly (week) VALUES (1) ON CONFLICT(week) /* new */ DO UPDATE SET points = 1"]'));
+  domain("fail", "an SQL comment between the keywords", sql("coins/x.ts", '"INSERT/*why*/INTO weekly(points) VALUES(1)"'), "writes weekly: only board");
+  domain("fail", "an SQL line comment ended by an escaped line break", sql("coins/x.ts", '"DELETE -- old rows\\nFROM tickets"'), "writes tickets: only runs");
+  domain("fail", "a line break ends an SQL line comment", sql("coins/x.ts", "`DELETE -- old rows\nFROM tickets`"), "writes tickets: only runs");
+  domain("fail", "an escaped line break in a template ends an SQL line comment", sql("coins/x.ts", "`DELETE -- old rows\\nFROM tickets`"), "writes tickets: only runs");
+  domain("fail", "UPDATE with its SET in a second string", sql("coins/x.ts", '"UPDATE weekly " + "SET points = 0"'), "cannot read");
+  domain("fail", "UPDATE with an alias", sql("coins/x.ts", '"UPDATE weekly AS w SET points = 0"'), "cannot read");
+  domain("fail", "the word update in prose fails closed", sql("board/x.ts", '"Update your app, then play"'), "cannot read");
+  domain("fail", "a quoted SQL write in a comment", [["server/src/board/x.ts", '// see "DELETE FROM coin_ledger"\nexport const k = 1;\n']], "did not read in a string");
+  domain("pass", "an unquoted SQL phrase in a comment", [["server/src/board/x.ts", "// DELETE FROM coin_ledger\nexport const k = 1;\n"]]);
+  domain("fail", "DO inside an SQL comment is no upsert", sql("coins/x.ts", "`-- DO\nUPDATE weekly SET points = 0`"), "writes weekly: only board");
+  domain("fail", "an escaped space between the keywords", sql("coins/x.ts", '"INSERT\\x20INTO weekly(points) VALUES(1)"'), "writes weekly: only board");
+  domain("fail", "an escaped space in a template", sql("coins/x.ts", "`INSERT\\u0020INTO weekly(points) VALUES(1)`"), "writes weekly: only board");
+  domain("fail", "many comments between the keywords, read in time", sql("coins/x.ts", `"INSERT${" /* a */".repeat(40)} INTO weekly(points) VALUES(1)"`), "writes weekly: only board");
+  domain("fail", "a misread regex cannot hide an escaped import path", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; import { L } from "\\x2e\\x2e/coins/ledger"; export const x = [n, L]; // /\n']], "did not read as an import");
+  domain("fail", "-- inside an SQL literal is no comment", sql("coins/x.ts", "\"WITH x AS (SELECT '--') UPDATE weekly SET points = 0\""), "writes weekly: only board");
+  domain("fail", "/* inside an SQL literal is no comment", sql("coins/x.ts", "\"WITH x AS (SELECT '/*') UPDATE weekly SET points = 0 /* */\""), "writes weekly: only board");
+  domain("fail", "a CRLF line continuation inside the keywords", sql("coins/x.ts", '"INS\\\r\nERT INTO weekly(points) VALUES(1)"'), "writes weekly: only board");
+  domain("fail", "a misread regex cannot hide a path inside a template expression", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; export const bad = `${import("../coins/ledger")}`; // /\n']], "did not read as an import");
+  domain("fail", "backticks in regexes cannot pair around a hidden import", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const a = /`/;\nconst n = <any>{} / 1; import { L } from "\\x2e\\x2e/coins/ledger"; export const x = [n, L]; const y = 1 / 1;\nconst b = /`/;\n']], "did not read as an import");
+  domain("fail", "a write verb ending a piece of SQL", sql("board/x.ts", '"DELETE " + "FROM coin_ledger WHERE 1"'), "cannot read");
+  domain("fail", "a piece of SQL starting with FROM after an expression", sql("board/x.ts", "`${n} FROM coin_ledger WHERE 1`"), "cannot read");
+  domain("fail", "INSERT OR made at run time", sql("coins/x.ts", "`INSERT OR ${n} INTO coin_ledger (a) VALUES (1)`"), "cannot read");
+  domain("fail", "INTO alone writes its table", sql("board/x.ts", '"INTO coin_ledger (a) VALUES (1)"'), "writes coin_ledger: only coins");
+  domain("fail", "SQL joined from an array", sql("board/x.ts", '["DELETE", "FROM coin_ledger"].join(" ")'), "cannot read");
+  domain("fail", "a decoded write cannot cancel a hidden one", [["server/src/coins/x.ts", 'export const safe = "DELETE -- old rows\\nFROM coin_ledger";\nconst n = <any>{} / 1; export const bad = ["INSERT INTO weekly (points) VALUES (1)", n]; // /\n']], "did not read in a string");
+  domain("fail", "a misread regex cannot hide an SQL write", [["server/src/coins/x.ts", 'const n = <any>{} / 1; export const s = ["INSERT INTO weekly (a) VALUES (1)", n]; // /\n']], "did not read in a string");
+  domain("fail", "a misread regex cannot hide an import from another domain", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; import { L } from "../coins/ledger"; export const x = [n, L]; // /\n']], "did not read as an import");
+  run("fail", "a loose file writes a table its domain does not own", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nexport const s = "INSERT INTO coin_ledger (a) VALUES (1)";\n'), false, "writes coin_ledger: only coins");
+
+  run("fail", "a DEBT entry that no longer happens", ({ edit }) => edit("server/src/tables/escrow.ts", (t) => t.replace("INSERT INTO coin_flags", "SELECT 1 FROM coin_flags")), false, "no longer happens");
+  run("fail", "a loose file moved into its domain but left in LOOSE", ({ write, edit, root }) => {
+    const from = path.join(root, "server/src/names.ts");
+    write("server/src/auth/names.ts", fs.readFileSync(from, "utf8").replace('"./gen/proto"', '"../gen/proto"'));
+    fs.rmSync(from);
+    write("server/src/auth/api.ts", 'export { blockedNickname, cleanNickname } from "./names";\n');
+    edit("server/src/index.ts", (t) => t.replace('from "./names"', 'from "./auth/api"'));
+  }, false, "delete it from LOOSE");
+  run("fail", "finishRun's credit loses its play coins to a second statement", ({ edit }) => edit("server/src/index.ts", (t) => t.replace("coins = coins + (SELECT coins FROM tickets WHERE id = ?1),", "")), false, "finishRun's credit");
+  run("fail", "finishRun's credit copied", ({ edit }) => edit("server/src/index.ts", (t) => `${t.replace('"UPDATE accounts SET nickname = ?', '"SELECT 1 FROM accounts WHERE nickname = ?')}\nexport const copy = ${t.match(/`\s*UPDATE accounts SET\s+total[^`]*`/)[0]};\n`), false, "more than once");
+  run("fail", "finishRun's credit gains a column", ({ edit }) => edit("server/src/index.ts", (t) => t.replace("runs = runs + 1,", "runs = runs + 1, nick_changes = nick_changes,")), false, "finishRun's credit");
+
+  run("fail", "a new write to a table the router already owes", ({ edit }) => edit("server/src/index.ts", (t) => t + '\nexport const more = "DELETE FROM coin_ledger WHERE 0";\n'), false, "a new one is not owed");
+  run("fail", "a paid-off write leaves its DEBT count too high", ({ edit }) => edit("server/src/index.ts", (t) => t.replace('"DELETE FROM tickets WHERE created_at < ?"', '"SELECT 1 FROM tickets WHERE created_at < ?"')), false, "set its n to 8");
+
+  const unit = (want, what, value) => {
+    cases += 1;
+    if (Boolean(value) !== want) {
+      failures += 1;
+      console.log(`  x architecture self-test: ${what}: expected ${want}, got ${JSON.stringify(value)}`);
+    }
+  };
+  unit(false, "the domain graph has no cycle", cycleIn(DOMAINS));
+  unit(true, "a cycle of three is found", cycleIn({ a: ["b"], b: ["c"], c: ["a"] }));
+  unit(true, "a domain that uses itself is a cycle", cycleIn({ a: ["a"] }));
+  unit(false, "a diamond is no cycle", cycleIn({ a: ["b", "c"], b: ["d"], c: ["d"], d: [] }));
+  DOMAINS.limits.push("tables");
+  try {
+    run("fail", "a cycle in DOMAINS fails the check", () => {}, false, "has a cycle");
+  } finally {
+    DOMAINS.limits.pop();
+  }
+  for (const from of Object.keys(DOMAINS)) {
+    for (const to of Object.keys(DOMAINS)) {
+      if (to === from || to === "shared") continue;
+      const allowed = DOMAINS[from].includes(to);
+      domain(allowed ? "pass" : "fail", `${from}/ ${allowed ? "may" : "may not"} use ${to}/`, [api(to), [`server/src/${from}/use.ts`, `import { ${to.toUpperCase()} } from "../${to}/api";\nexport const U = ${to.toUpperCase()};\n`]], allowed ? null : `${from}/ may not use ${to}/`);
+    }
+  }
+
+  domain("fail", "a file at the top level outside every domain", [["server/src/stray.ts", "export const k = 1;\n"]], "in no domain folder");
+  domain("fail", "a file in a folder that is no domain", [["server/src/util/x.ts", "export const k = 1;\n"]], "in no domain folder");
+  domain("pass", "a file in shared/", [["server/src/shared/x.ts", "export const k = 1;\n"]]);
+  domain("fail", "an api.ts re-exports a domain its users may not use", [api("board"), ["server/src/runs/api.ts", 'export * from "../board/api";\n']], "re-exports another domain's code");
+  domain("fail", "an internal file re-exports another domain by name", [api("board"), ["server/src/runs/x.ts", 'export { BOARD } from "../board/api";\n']], "re-exports another domain's code");
+  domain("pass", "an api.ts re-exports its own files and shared code", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/shared/http.ts", "export const H = 1;\n"], ["server/src/coins/api.ts", 'export { L } from "./ledger";\nexport { H } from "../shared/http";\n']]);
 
   run("fail", "a web plugin imports from outside web/", ({ write }) => write("web/extra.js", 'import { x } from "../server/src/index";\n'));
   run("fail", "a web plugin imports an absolute path", ({ write }) => write("web/extra.js", 'import { x } from "/server/src/index.ts";\n'));
