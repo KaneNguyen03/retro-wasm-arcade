@@ -163,18 +163,18 @@
   }
 
   // What every authorised answer tells us about the account.
-  function observe(path, r) {
+  function observe(path, r, used) {
     var d = r.data;
     // Only the server's explicit "key_revoked" (a well-formed key it does not
     // know, or no longer accepts) forgets the stored account; any other 401,
     // a proxy error or a timeout leaves it alone.
-    if (r.status === 401 && path === "/v1/me" && d && d.error === "key_revoked") {
+    var gone = load("net.account");
+    if (r.status === 401 && d && d.error === "key_revoked" && gone && gone.key === used) {
       // The key is gone (signed out, or revoked by a new recovery code on
       // another device): start again with a new guest account. The old
       // entry, with its recovery code, is kept under "net.lost", so ENTER
       // CODE can still bring the account back.
-      var gone = load("net.account");
-      if (gone && gone.recovery) {
+      if (gone.recovery) {
         save("net.lost", gone);
       }
       switchAccount(null);
@@ -234,7 +234,7 @@
   function authorised(method, path, body) {
     return account().then(function (acct) {
       return send(method, path, body, acct.key).then(function (r) {
-        observe(path, r);
+        observe(path, r, acct.key);
         return r;
       });
     });

@@ -54,6 +54,7 @@ const WIN_DELAY: f32 = 1.7;
 /// cannot dismiss it unread.
 const PANEL_GRACE: f32 = 0.3;
 const RESULTS_SCRIM: f32 = 0.75;
+const HAND_LEFT_REFRESH: f64 = 180.0;
 
 /// Seconds since the results card started to drop in; negative while the
 /// finished game is still playing out underneath.
@@ -111,6 +112,7 @@ struct Session {
     /// Whether the touch action button was held last frame (for edge detection).
     action_held: bool,
     fresh_press: bool,
+    online: bool,
 }
 
 enum Screen {
@@ -195,6 +197,7 @@ impl Hub {
             outcome: None,
             action_held: false,
             fresh_press: false,
+            online: false,
         });
     }
 
@@ -321,8 +324,11 @@ impl Hub {
                 match to {
                     Some(game) => self.start(game),
                     None => {
+                        let online = matches!(&self.screen, Screen::Playing(s) if s.online);
                         self.screen = Screen::Menu;
-                        self.ledger.refresh();
+                        if online {
+                            self.ledger.refresh();
+                        }
                     }
                 }
             }
@@ -444,6 +450,7 @@ impl Hub {
             pointer_down: held_this_frame(taps.down, taps.pressed) && on_field,
         };
 
+        session.online |= game.live_while_paused();
         // Either the game runs, or a sheet is up and takes the input.
         let mut restart = false;
         let mut leave = false;
@@ -697,6 +704,7 @@ impl Hub {
         if leave {
             if kept {
                 self.lobby.toast(S::SeatKept);
+                self.ledger.refresh_after(HAND_LEFT_REFRESH);
             }
             self.go(None);
         } else if restart {

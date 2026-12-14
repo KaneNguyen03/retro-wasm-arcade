@@ -681,14 +681,33 @@ name from Google, no address stored (only salted hashes, kept a day).
   points a page at a local server; it is honoured only when the page itself
   is served from localhost, never on the live site. Only when the server
   answers `401 key_revoked` (a well-formed key it does not know or no longer
-  accepts; any other 401, a proxy error or a timeout changes nothing) does
-  the page start a new guest account and keeps the
-  old entry with its recovery code under `net.lost`.
+  accepts; any other 401, a proxy error or a timeout changes nothing), on
+  any route, to a call made with the key the page still holds, does the
+  page start a new guest account and keep the old entry with its recovery
+  code under `net.lost`. An answer for a key the page has replaced since
+  (signed out in another tab, a call still in flight) changes nothing
+  (`tools/harness/lib/net.test.js`).
 - `src/online.rs`, `OnlineLedger` (in `Hub::new`, the one line that decides
   where points live): starts on the device's numbers while it connects,
   switches to the server's numbers when the server answers (the top bar
   then says "online" instead of "on this device"), and stays local when the
-  server cannot be reached, retrying every minute. A run whose server
+  server cannot be reached, retrying every minute. Online it asks for the
+  player's numbers at the start, after the account on the device changes,
+  and back at the hub from an online table, which banks its own points (once
+  more 3 minutes later when the player left a hand in play: it banks when it
+  ends); a run's finish carries the numbers, so nothing is polled. An
+  answer for the account whose numbers the page holds, with fewer runs than
+  those (one that was overtaken), is not taken, nor is a finish for the
+  account the page had before it switched. Points from another device, and
+  an account change or points from another tab, show at the next load,
+  table, or run begun after them; a run under way when another tab changes
+  the account is not recorded, its ticket being the other account's. A hand
+  that ends more than 3 minutes after the player left it shows at the next
+  load, table or run. A nickname push that could not reach the server is
+  sent again at the next `/v1/me` (a load, or back from an online table); one
+  the server refused or failed is not. On a page left open across Monday
+  00:00 in Vietnam, "this week" shows last week's number until the next
+  load, table or run. A run whose server
   cannot be reached at any point (it started offline, the server dropped
   while it was played, or the result could not be sent or got a 5xx) is
   banked on the device, as before, and the ledger goes back to the device's

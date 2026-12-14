@@ -267,6 +267,7 @@ struct Slot {
     run: Run,
     seconds: f64,
     step: Step,
+    changes: u32,
 }
 
 struct BoardData {
@@ -274,9 +275,8 @@ struct BoardData {
     me: Option<BoardMe>,
 }
 
-/// Seconds between refreshes of the player's numbers while online, between
-/// tries while the server cannot be reached, and between board refreshes.
-const REFRESH_ONLINE: f64 = 300.0;
+/// Seconds between tries while the server cannot be reached, and between
+/// board refreshes.
 const RETRY_OFFLINE: f64 = 60.0;
 const REFRESH_BOARD: f64 = 60.0;
 const TICKET_HOLD: f64 = proto::MIN_RUN_SECONDS as f64 + 0.5;
@@ -292,8 +292,10 @@ pub struct OnlineLedger {
     now: f64,
     changes: u32,
     numbers: Option<Numbers>,
+    numbers_of: Option<String>,
     me_req: Option<u32>,
     me_at: Option<f64>,
+    refresh_at: Option<f64>,
     ticket: Option<Ticket>,
     slots: Vec<Slot>,
     next_id: RunId,
@@ -322,8 +324,10 @@ impl OnlineLedger {
             now: local_now,
             changes,
             numbers: None,
+            numbers_of: None,
             me_req: None,
             me_at: None,
+            refresh_at: None,
             ticket: None,
             slots: Vec::new(),
             next_id: 1,
@@ -348,15 +352,18 @@ impl OnlineLedger {
 
     fn read_numbers(&mut self, r: &Reply) {
         if let (Some(total), Some(week), Some(runs)) = (r.num("total"), r.num("week"), r.num("runs")) {
-            self.numbers = Some(Numbers { total, week, runs });
+            let id = r.get("id");
+            if id != self.numbers_of.as_deref() || self.numbers.is_none_or(|n| runs >= n.runs) {
+                self.numbers = Some(Numbers { total, week, runs });
+                self.numbers_of = id.map(str::to_owned);
+            }
         }
     }
 
     fn poll_me(&mut self) {
         let due = match (self.mode, self.me_at) {
             (_, None) => true,
-            (Mode::Connecting, Some(_)) => false,
-            (Mode::Online, Some(t)) => self.now - t > REFRESH_ONLINE,
+            (Mode::Connecting | Mode::Online, Some(_)) => false,
             (Mode::Offline, Some(t)) => self.now - t > RETRY_OFFLINE,
         };
         if self.me_req.is_none() && due {
@@ -430,9 +437,11 @@ impl OnlineLedger {
                     match collect(self.net.as_mut(), &mut req) {
                         None => Step::Sending(handle),
                         Some(r) if r.ok() => {
-                            self.read_numbers(&r);
-                            // The board has moved.
-                            self.board_at = None;
+                            if self.slots[i].changes == self.changes {
+                                self.read_numbers(&r);
+                                // The board has moved.
+                                self.board_at = None;
+                            }
                             Step::Done(r.num("points").map_or(Earned::Failed, Earned::Done))
                         }
                         // The server dropped: bank it here.
@@ -499,6 +508,10 @@ impl Ledger for OnlineLedger {
         self.board_at = None;
     }
 
+    fn refresh_after(&mut self, seconds: f64) {
+        self.refresh_at = Some(self.now + seconds);
+    }
+
     fn poll(&mut self, local_now: f64) {
         self.local.poll(local_now);
         self.now = local_now;
@@ -514,8 +527,13 @@ impl Ledger for OnlineLedger {
             }
             self.me_at = None;
             self.numbers = None;
+            self.numbers_of = None;
             self.board = None;
             self.board_at = None;
+        }
+        if self.refresh_at.is_some_and(|t| self.now >= t) {
+            self.refresh_at = None;
+            self.refresh();
         }
         self.poll_me();
         self.poll_runs();
@@ -580,7 +598,7 @@ impl Ledger for OnlineLedger {
             self.local.count_play(run.game);
             Step::Queued(ticket)
         };
-        self.slots.push(Slot { id, run, seconds, step });
+        self.slots.push(Slot { id, run, seconds, step, changes: self.changes });
         id
     }
 
@@ -1141,6 +1159,131 @@ mod tests {
         l.poll(NOW + 2.0);
         assert_eq!(w.borrow().count("/v1/me"), 1, "not asked again before the minute's retry");
         l.poll(NOW + 62.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+    }
+
+    #[test]
+    fn a_finish_that_answers_after_a_later_one_does_not_take_the_numbers_back() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        for (i, ticket) in ["T11", "T12"].into_iter().enumerate() {
+            let at = NOW + 10.0 * i as f64;
+            l.start("online_test");
+            l.poll(at + 1.0);
+            w.borrow_mut().answer("/v1/runs", 201, &format!("ticket={ticket}"));
+            l.poll(at + 2.0);
+            l.submit(run(400));
+            l.poll(at + 6.0);
+        }
+        w.borrow_mut().answer("/v1/runs/T12/finish", 200, "points=15\ntotal=130\nweek=40\nruns=5");
+        l.poll(NOW + 20.0);
+        l.refresh();
+        l.poll(NOW + 21.0);
+        w.borrow_mut().answer("/v1/runs/T11/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.poll(NOW + 22.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(130), Some(40), Some(5)));
+        w.borrow_mut().answer("/v1/me", 200, "total=150\nweek=60\nruns=5");
+        l.poll(NOW + 23.0);
+        assert_eq!(l.total(), Some(150), "the overtaken finish left the refresh on its way");
+    }
+
+    #[test]
+    fn a_finish_for_the_account_before_a_switch_leaves_the_new_accounts_numbers_and_request() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T10");
+        l.poll(NOW + 2.0);
+        let id = l.submit(run(400));
+        l.poll(NOW + 10.0);
+        w.borrow_mut().changes += 1;
+        l.poll(NOW + 11.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+        w.borrow_mut().answer("/v1/runs/T10/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.poll(NOW + 12.0);
+        assert_eq!(l.earned(id), Earned::Done(15));
+        assert_eq!(l.total(), None, "not the earlier account's numbers");
+        w.borrow_mut().answer("/v1/me", 200, "total=700\nweek=70\nruns=40");
+        l.poll(NOW + 13.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(700), Some(70), Some(40)));
+    }
+
+    #[test]
+    fn another_accounts_numbers_are_taken_even_with_fewer_runs_and_the_same_accounts_older_ones_are_not() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "id=A\ntotal=900\nweek=90\nruns=40");
+        l.poll(NOW);
+        l.refresh();
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/me", 200, "id=G\ntotal=50\nweek=5\nruns=5");
+        l.poll(NOW + 2.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(50), Some(5), Some(5)), "another tab signed out: the guest's numbers");
+        l.refresh();
+        l.poll(NOW + 3.0);
+        w.borrow_mut().answer("/v1/me", 200, "id=G\ntotal=40\nweek=4\nruns=4");
+        l.poll(NOW + 4.0);
+        assert_eq!(l.runs(), Some(5), "an older answer for the same account");
+    }
+
+    #[test]
+    fn a_numbers_request_still_on_its_way_when_a_finish_answers_never_undoes_it() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T9");
+        l.poll(NOW + 2.0);
+        l.refresh();
+        l.poll(NOW + 3.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+        l.submit(run(400));
+        l.poll(NOW + 10.0);
+        w.borrow_mut().answer("/v1/runs/T9/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.poll(NOW + 11.0);
+        w.borrow_mut().answer("/v1/me", 200, "total=100\nweek=10\nruns=3");
+        l.poll(NOW + 12.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(115), Some(25), Some(4)));
+        assert!(!l.busy());
+    }
+
+    #[test]
+    fn a_refresh_after_some_seconds_asks_once_when_they_have_passed() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.refresh_after(180.0);
+        l.poll(NOW + 100.0);
+        assert_eq!(w.borrow().count("/v1/me"), 1, "not yet");
+        l.poll(NOW + 181.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+        w.borrow_mut().answer("/v1/me", 200, "total=130\nweek=40\nruns=3");
+        l.poll(NOW + 182.0);
+        l.poll(NOW + 400.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2, "once");
+        assert_eq!(l.total(), Some(130));
+    }
+
+    #[test]
+    fn online_the_numbers_are_not_polled_a_finish_carries_them_and_a_refresh_asks_once() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        for minute in 1..=60 {
+            l.poll(NOW + minute as f64 * 60.0);
+        }
+        assert_eq!(w.borrow().count("/v1/me"), 1, "not asked again while online");
+        l.start("online_test");
+        l.poll(NOW + 3601.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T8");
+        l.poll(NOW + 3602.0);
+        l.submit(run(400));
+        l.poll(NOW + 3610.0);
+        w.borrow_mut().answer("/v1/runs/T8/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.poll(NOW + 3611.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(115), Some(25), Some(4)));
+        assert_eq!(w.borrow().count("/v1/me"), 1, "the finish's numbers stand");
+        l.refresh();
+        l.poll(NOW + 3612.0);
         assert_eq!(w.borrow().count("/v1/me"), 2);
     }
 
