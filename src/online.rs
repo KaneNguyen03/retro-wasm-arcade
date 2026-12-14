@@ -350,7 +350,9 @@ impl OnlineLedger {
 
     fn read_numbers(&mut self, r: &Reply) {
         if let (Some(total), Some(week), Some(runs)) = (r.num("total"), r.num("week"), r.num("runs")) {
-            self.numbers = Some(Numbers { total, week, runs });
+            if self.numbers.is_none_or(|n| runs >= n.runs) {
+                self.numbers = Some(Numbers { total, week, runs });
+            }
         }
     }
 
@@ -1156,6 +1158,26 @@ mod tests {
         assert_eq!(w.borrow().count("/v1/me"), 1, "not asked again before the minute's retry");
         l.poll(NOW + 62.0);
         assert_eq!(w.borrow().count("/v1/me"), 2);
+    }
+
+    #[test]
+    fn a_finish_that_answers_after_a_later_one_does_not_take_the_numbers_back() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        for (i, ticket) in ["T11", "T12"].into_iter().enumerate() {
+            let at = NOW + 10.0 * i as f64;
+            l.start("online_test");
+            l.poll(at + 1.0);
+            w.borrow_mut().answer("/v1/runs", 201, &format!("ticket={ticket}"));
+            l.poll(at + 2.0);
+            l.submit(run(400));
+            l.poll(at + 6.0);
+        }
+        w.borrow_mut().answer("/v1/runs/T12/finish", 200, "points=15\ntotal=130\nweek=40\nruns=5");
+        l.poll(NOW + 20.0);
+        w.borrow_mut().answer("/v1/runs/T11/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.poll(NOW + 21.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(130), Some(40), Some(5)));
     }
 
     #[test]
