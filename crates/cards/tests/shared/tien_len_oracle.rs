@@ -80,7 +80,7 @@ pub fn oracle_legal(t: &Table, seat: u8, mv: Move) -> bool {
             }
             match t.trick {
                 None => true,
-                Some(tr) => oracle_beats(shape, (tr.combo.kind, tr.combo.len, tr.combo.top)),
+                Some(tr) => oracle_shape(tr.cards).is_some_and(|old| oracle_beats(shape, old)),
             }
         }
     }

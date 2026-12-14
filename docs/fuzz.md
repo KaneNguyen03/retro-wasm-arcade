@@ -8,7 +8,7 @@ the hand's setup and every move, so the hand can be replayed.
 | Layer | Where | Status |
 | --- | --- | --- |
 | Rules, as the server calls them (`crates/core-wasm`: `new_table`, both games' seat-view JSON, `tl_points`, and `arcade_core::settle::payouts`) | `crates/core-wasm/tests/fuzz.rs` | in `cargo test` |
-| The `CardTable` Durable Object with many sockets, points and coins in D1 | `server/test/` through `server/test/seams.ts` | planned (PR 2) |
+| The `CardTable` Durable Object with many sockets, points and coins in D1 | `server/test/table-fuzz.test.ts`, through `server/test/seams.ts` | in the server suite |
 | Regression fixtures: each failure saved as seed plus moves, all replayed | a fixtures folder | planned (PR 3) |
 | Nightly long run on GitHub Actions | `.github/workflows/` | planned (PR 4) |
 
@@ -45,7 +45,7 @@ The players are:
   - another seat's cards;
   - a play with one card it does not hold;
   - an empty mask, the whole deck, `u64::MAX`, bit 52, or a random mask;
-  - its own cards that make no combination;
+  - a random handful of its own cards, usually no combination;
   - a random play of its own, often one that does not beat the table;
   - passing the lead;
   - replaying an earlier accepted move;
@@ -64,14 +64,16 @@ hand's stacks are the last hand's, the button moves on with
 ## The invariants
 
 **Cards.**
-- The seed's deal is the 52 cards, 13 a seat.
-- What each seat held during the hand is exactly what the seed dealt it.
+- Tiến lên: the seed's deal is the 52 cards, 13 a seat.
+- Tiến lên: what each seat held during the hand is exactly what the seed
+  dealt it.
 - No card is in two places.
-- The hands plus the cards played are 13 times the number of players.
-- A hand shrinks only by the cards its seat played; the other hands do
-  not change.
-- The play on the table is the last play in the history, and makes the
-  combination the table says.
+- Tiến lên: the hands plus the cards played are 13 times the number of
+  players.
+- Tiến lên: a hand shrinks only by the cards its seat played; the other
+  hands do not change.
+- Tiến lên: the play on the table is the last play in the history, and
+  makes the combination the table says.
 - Poker: two hole cards per seat dealt in and none for a seat with no
   chips; the hole cards never change.
 - Poker: the board has 0, 3, 4 or 5 cards by street, and it only grows.
@@ -84,14 +86,17 @@ hand's stacks are the last hand's, the button moves on with
   any other is refused.
   - Tiến lên uses the independent oracle of the property tests
     (`crates/cards/tests/shared/tien_len_oracle.rs`, shared with
-    `properties.rs`). It refuses: the hand is over, out of turn, cards
+    `properties.rs`); it reads the table's play from its cards, not from
+    the engine's combo. It refuses: the hand is over, out of turn, cards
     not held, no combination, a first play without its card, a play that
     does not beat the table, passing the lead, and going out on 2s when
     the table forbids it.
   - Poker refuses: the hand is over, out of turn or a seat that does not
     exist, checking while owing, calling while owing nothing, and a raise
     when raising is closed (`can_raise`), at or below the current bet,
-    above the stack, or below the minimum unless all in.
+    above the stack, or below the minimum unless all in. This restates
+    the engine's own `can_raise` and `min_raise`, which
+    `crates/cards/tests/poker_cases.rs` pins.
 - A refused move leaves the table byte for byte as it was (its `Debug`).
 - A replayed Tiến lên play is always refused.
 - The seed and the accepted moves rebuild the same table: this is how
@@ -100,8 +105,9 @@ hand's stacks are the last hand's, the button moves on with
 - Auto-pass (Tiến lên) follows the owner's rule. When it fires, a pass
   is the seat's only legal move. Whether it fires never depends on which
   cards the seat holds, only on how many. A seat with enough cards but
-  no beating play is not passed for (`docs/cards.md`, "auto-pass"). It
-  fires at least once per ten hands over a run.
+  no beating play is not passed for (`docs/cards.md`, "auto-pass"). On a
+  run of 300 hands or more it fires at least once per ten hands (seed 65:
+  166 times in 300 hands).
 
 **Hidden information.**
 - Tiến lên: each seat's view JSON is the message the server sends
@@ -111,8 +117,10 @@ hand's stacks are the last hand's, the button moves on with
   This is checked for every seat after every move.
 - Poker: each seat's view JSON (`core_wasm::poker::view_json`), less its
   own cards, the board and the shown cards, is the same as on a table
-  dealt other cards with the same stacks and moves, while the hand runs.
-  The moves are legal on both tables and both end together.
+  dealt other cards with the same stacks and moves. Once the hand is
+  over, the stacks, the settlement and what they give (`toCall`,
+  `maxRaise`) are left out too. The moves are legal on both tables and
+  both end together.
 - Poker: a seat sees its own hole cards and the table's board. It sees
   the other hole cards only at a showdown with two or more players left,
   and then only those of the players who did not fold.
@@ -143,7 +151,13 @@ come back):
 - a seat that folded loses exactly its risk;
 - a live seat loses at most its risk, and wins at most the sum, over the
   other seats, of the smaller of their contribution and its own;
-- the last seat left wins exactly that.
+- the last seat left, and a seat whose hand is strictly the best at a
+  showdown (`poker::rank`), win exactly that.
+
+**Replay on the server interface.** Each finished hand is played again
+through the functions the server calls: Tiến lên through `tl_new` and
+`tl_apply`, Poker through `pk_new` and `pk_apply`. Every move is
+accepted, and Poker's last move says the hand is over.
 
 **Deal fairness.** A first hand of four players under the online rules
 is won at the deal ("tới trắng") in about 1 in 22 deals.
@@ -175,23 +189,84 @@ With one-colour on, per 2,000,000 deals:
 Two outright wins in five live hands happen about 1.9% of the time at
 4.53%. That is unusual but within chance.
 
-## Planned in PR 2
+## The server half
 
-The server half will check what the rules cannot:
-- that a socket acts only for its own seat;
-- the `ply` guard against replays, malformed and oversized messages,
-  double joins, leaving mid-hand, reconnecting with an old seat, and two
-  sockets racing for one seat;
-- the turn timer;
-- that no message holds the seed or the deck;
-- that deals come from `crypto.getRandomValues` and never from a caller's
-  seed, with the outright-win rate measured on those deals;
-- points against D1 (`hand_points`, the weekly total equal to the sum of
-  its credits);
-- coins with `TABLE_STAKES` on in tests only: the table sums to zero,
-  `balance_after` chains, and one credit never spans two batches;
-- each finished Poker hand replayed through `pk_new` and `pk_apply`, as
-  Tiến lên is through `tl_new` and `tl_apply`.
+`server/test/table-fuzz.test.ts` drives the real `CardTable` through the
+Worker, as a page does: accounts, joins and resumes over HTTP, moves over
+WebSockets. It uses only the seams of `server/test/seams.ts`. Each table
+is a private room in the "standard" room, with two to four people
+(most of them old enough, with coins, to stake). It has seeded deals
+(`seeds`), bot moves at once (`timers`), and a clock held at the start of a
+10-second socket window. The default run is one Tiến lên table (seed 5,
+two hands) and one Poker table (seed 3, two hands), plus the deal test:
+about 5 seconds.
+
+The players:
+- **Honest.** A random legal move from the table's own list (Tiến lên),
+  or fold, check or call, or a raise (Poker).
+- **Idle.** In some tables, one person never moves, and turns
+  auto-finish off on every socket it opens. Stand-ins play for it after
+  the turn timer.
+- **Hostile.** Before about every other move, one of these:
+  - a move out of turn, naming the seat whose turn it is;
+  - a legal move with a stale or future `ply`;
+  - another seat's card, or an amount out of range;
+  - a malformed message;
+  - a message over `SOCKET_LIMITS.maxBytes`, or a binary one, then a
+    resume;
+  - a second join by room code;
+  - a second tab that replays the first socket's move at the same `ply`;
+  - two moves at one `ply` on one socket;
+  - a dropped socket, then a resume;
+  - leaving mid-hand.
+
+After each hostile message: one seat per person, and a refused message
+changed no move and got an answer.
+
+After each hand:
+- **Wire.** No frame any socket received holds a deal's seed, a `"seed"`
+  or `"deck"` key, or (while the hand runs) `"hands"`.
+- **Wire, Tiến lên.** No frame holds another seat's hand at any point of
+  the hand, as a number of 2^20 or more. A hand that equals a public play
+  (a seat going out) is not secret.
+- **Wire, Poker.** A frame shows only the seat's own hole cards, and no
+  shown cards while the hand runs.
+- **Points, in D1.** The hand's `hand_points` rows are exactly the seats
+  that earned: banked whole, once. The idle seat and a seat that left earn
+  nothing, except an idle winner at the deal. Each account's `total` and
+  its `weekly` rows equal the sum of its `hand_points`.
+- **Coins, in D1** (`TABLE_STAKES` on in the test environment only):
+  - every account's `coin_ledger` chains (`balance_after` is the last
+    balance plus `amount`, never below zero) to its balance;
+  - the coins of the table's people sum to what they started with;
+  - each staked seat's result coins are its balance's change;
+  - a hand with stakes settles once, with a zero mint guard.
+- **Units.** Zero-sum.
+
+**Deals.** A spy on `crypto.getRandomValues` sees the table draw the
+seed it deals with. A `seed` sent in a join or start body is ignored. Then
+50,000 seeds drawn through the table's own `makeSeed` are dealt through
+`Hand`, the class `CardTable` deals with. Their outright-win rate must
+lie between 3.9% and 5.2% (the band above; real random draws, so it is
+never seeded).
+
+The turn timer runs (stand-ins move for the idle seat after it), but its
+lengths are checked by `server/test/table-timeouts.test.ts`, not here.
+
+### Known open issue: item 67
+
+At seed 5, hand 2, the idle player, with auto-finish left on, joined
+again by room code. The new socket reset its timeouts, so the seat
+counted as present. When the server's auto-finish then played its last
+cards, the seat was marked `acted`: it finished 1st and banked 24 points
+without one move of its own. A reaction resets timeouts too.
+
+The owner's rule is that only a seat whose person made a move of their
+own earns. A fix is in progress (item 67). Until it lands, the fuzz's
+idle player turns auto-finish off on every socket. Afterwards it keeps
+auto-finish on and must earn nothing.
+
+## Later
 
 PR 3 catches a panic per hand so that it still names the hand, and PR 4
 prints `FUZZ_HANDS` in the failure and refuses a `FUZZ_*` value that does

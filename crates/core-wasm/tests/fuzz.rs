@@ -7,7 +7,7 @@ use cards::card::{deal, FULL_DECK};
 use cards::poker::{self, MAX_STACK};
 use cards::tien_len::{self as tl, classify, plays, Instant, Rules, SEATS};
 use cards::{poker_bot, Card, CardSet, Game, Rng};
-use core_wasm::poker::view_json;
+use core_wasm::poker::{pk_apply, pk_free, pk_new, view_json};
 use core_wasm::{bot_move, move_value, new_table, seat_view_json, tl_apply, tl_free, tl_new, tl_points};
 use std::collections::BTreeSet;
 use std::fmt::Debug;
@@ -37,7 +37,7 @@ trait Fuzzed: Game + Clone + Debug {
     fn legal(&self, seat: u8, mv: Self::Move) -> bool;
     fn after_move(&self, before: &Self, seat: u8, mv: Self::Move) -> Result<(), String>;
     fn state(&self, setup: &Self::Setup, log: &[(u8, Self::Move)], rng: &mut Rng) -> Result<(), String>;
-    fn ended(&self, setup: &Self::Setup, rng: &mut Rng) -> Result<(), String>;
+    fn ended(&self, setup: &Self::Setup, log: &[(u8, Self::Move)], rng: &mut Rng) -> Result<(), String>;
 }
 
 fn one_to_act<G: Fuzzed>(t: &G) -> Result<u8, String> {
@@ -107,7 +107,7 @@ fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, setup: &G::Setup, r
     if format!("{again:?}") != format!("{t:?}") {
         return fail("the seed and the moves rebuild a different table");
     }
-    t.ended(setup, rng)?;
+    t.ended(setup, log, rng)?;
     coins(&units, rng)
 }
 
@@ -294,7 +294,7 @@ impl Fuzzed for tl::Table {
         Ok(())
     }
 
-    fn ended(&self, s: &TlSetup, rng: &mut Rng) -> Result<(), String> {
+    fn ended(&self, s: &TlSetup, _: &[(u8, tl::Move)], rng: &mut Rng) -> Result<(), String> {
         let mut order = self.finish.clone();
         order.sort();
         if order != (0..SEATS as u8).filter(|&x| self.seated[x as usize]).collect::<Vec<_>>() {
@@ -467,7 +467,7 @@ impl Fuzzed for poker::Table {
             if v.mine != self.hand(seat as u8) || v.board != self.board {
                 return fail(format!("seat {seat} is shown {:?} as its own cards and {:?} as the board", v.mine, v.board));
             }
-            if !self.is_over() && without_cards(view_json(self, seat as u8), &v) != without_cards(view_json(&twin, seat as u8), &twin.view(seat as u8)) {
+            if without_cards(self, seat as u8) != without_cards(&twin, seat as u8) {
                 return fail(format!("seat {seat}'s view JSON depends on cards it may not see"));
             }
             for j in (0..n).filter(|&j| j != seat) {
@@ -483,8 +483,15 @@ impl Fuzzed for poker::Table {
         Ok(())
     }
 
-    fn ended(&self, s: &PokerSetup, _: &mut Rng) -> Result<(), String> {
+    fn ended(&self, s: &PokerSetup, log: &[(u8, poker::Move)], _: &mut Rng) -> Result<(), String> {
         let units = self.settlement().map(|x| x.units).unwrap_or_default();
+        let chips: [u32; 6] = std::array::from_fn(|i| s.stacks.get(i).copied().unwrap_or(0));
+        let h = pk_new((s.seed >> 32) as u32, s.seed as u32, s.stacks.len() as u32, s.button as u32, s.blind, chips[0], chips[1], chips[2], chips[3], chips[4], chips[5]);
+        let codes: Vec<i32> = log.iter().map(|&(seat, mv)| pk_apply(h as u32, seat as u32, core_wasm::poker::move_value(mv))).collect();
+        pk_free(h as u32);
+        if h < 0 || codes.iter().any(|&c| c <= 0) || codes.last().is_some_and(|&c| c & 4 == 0) {
+            return fail(format!("the server interface replays the hand as {h}, {codes:?}"));
+        }
         if units.iter().zip(&self.stacks).zip(&s.stacks).any(|((&u, &end), &start)| u != end as i32 - start as i32) {
             return fail(format!("settlement {units:?} is not the change in stacks"));
         }
@@ -495,7 +502,9 @@ impl Fuzzed for poker::Table {
             let most: i64 = others().map(|cj| cj.min(c[i]) as i64).sum();
             let at_risk = c[i].min(others().max().unwrap_or(0)) as i64;
             let net = u as i64;
-            let fits = if self.folded[i] { net == -at_risk } else { -at_risk <= net && net <= most && (live > 1 || net == most) };
+            let strength = |j: usize| poker::rank(self.hand(j as u8).union(self.board));
+            let best = !self.folded[i] && (0..c.len()).all(|j| j == i || self.folded[j] || strength(j) < strength(i));
+            let fits = if self.folded[i] { net == -at_risk } else { -at_risk <= net && net <= most && (live > 1 || net == most) && (!best || net == most) };
             if !fits {
                 return fail(format!("seat {i} nets {net} with {at_risk} at risk (folded {}, can win at most {most})", self.folded[i]));
             }
@@ -504,16 +513,22 @@ impl Fuzzed for poker::Table {
     }
 }
 
-fn without_cards(json: String, v: &poker::SeatView) -> String {
-    let shown: Vec<String> = v.shown.iter().map(|c| c.0.to_string()).collect();
-    json.replacen(&format!("\"mine\":{},\"board\":{},", v.mine.0, v.board.0), "", 1).replacen(&format!(",\"shown\":[{}]", shown.join(",")), "", 1)
+fn without_cards(t: &poker::Table, seat: u8) -> String {
+    let v = t.view(seat);
+    let list = |xs: Vec<String>| xs.join(",");
+    let mut json = view_json(t, seat).replacen(&format!("\"mine\":{},\"board\":{},", v.mine.0, v.board.0), "", 1).replacen(&format!(",\"shown\":[{}]", list(v.shown.iter().map(|c| c.0.to_string()).collect())), "", 1);
+    if let Some(s) = t.settlement() {
+        json = json.replacen(&format!(",\"stacks\":[{}]", list(v.stacks.iter().map(u32::to_string).collect())), "", 1).replacen(&format!(",\"settlement\":[{}]", list(s.units.iter().map(i32::to_string).collect())), "", 1);
+        json = json.replacen(&format!("\"toCall\":{},", v.to_call), "", 1).replacen(&format!("\"maxRaise\":{},", v.max_raise), "", 1);
+    }
+    json
 }
 
 #[test]
 fn tien_len_hands_keep_every_invariant_against_honest_and_hostile_players() {
     let hands = run::<tl::Table>("tien_len", 300);
     let fired = AUTO_PASSES.load(Ordering::Relaxed);
-    assert!(fired >= hands / 10, "auto-pass fired {fired} times in {hands} hands");
+    assert!(hands < 300 || fired >= hands / 10, "auto-pass fired {fired} times in {hands} hands");
 }
 
 #[test]

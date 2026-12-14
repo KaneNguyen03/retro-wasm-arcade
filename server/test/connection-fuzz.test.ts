@@ -2,18 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";
 import { evict, resume, start } from "./connection-helpers";
 import { internals, snapshot } from "./seams";
-import { advance, Player, playOut, privateRoom, settle, skew, withoutCounts } from "./tables-helpers";
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { advance, mulberry32, Player, playOut, privateRoom, settle, skew, withoutCounts } from "./tables-helpers";
 
 const ACTIONS = ["actH", "actG", "closeH", "closeG", "resumeH", "resumeG", "tabG", "evict", "tick", "away", "window", "ping", "again"] as const;
 
