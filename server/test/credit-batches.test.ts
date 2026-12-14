@@ -34,27 +34,32 @@ const RANK_SETTLE_METERED = [
   "UPDATE weekly SET seen_rank = ?3, seen_at = ?4 WHERE week = ?1 AND account_id = ?2 AND (seen_at IS NULL OR seen_at <= ?4)",
 ];
 
-function recording(db: D1Database): { db: D1Database; batches: string[][] } {
+function recording(db: D1Database): { db: D1Database; batches: string[][]; binds: unknown[][][] } {
   const sql = new WeakMap<D1PreparedStatement, string>();
+  const bound = new WeakMap<D1PreparedStatement, unknown[]>();
   const batches: string[][] = [];
+  const binds: unknown[][][] = [];
   const prepare = (query: string) => {
     const statement = db.prepare(query);
     const bind = statement.bind.bind(statement);
     statement.bind = (...values: unknown[]) => {
-      const bound = bind(...values);
-      sql.set(bound, query);
-      return bound;
+      const statementBound = bind(...values);
+      sql.set(statementBound, query);
+      bound.set(statementBound, values);
+      return statementBound;
     };
     sql.set(statement, query);
     return statement;
   };
   const batch = (statements: D1PreparedStatement[]) => {
     batches.push(statements.map((s) => (sql.get(s) ?? "").replace(/\s+/g, " ").trim()));
+    binds.push(statements.map((s) => bound.get(s) ?? []));
     return db.batch(statements);
   };
   return {
     db: new Proxy(db, { get: (target, p) => (p === "prepare" ? prepare : p === "batch" ? batch : Reflect.get(target, p)) }),
     batches,
+    binds,
   };
 }
 
@@ -67,6 +72,7 @@ describe("a credit is one batch, its statements in order (docs/adr/0010)", () =>
     expect(res.status).toBe(200);
     expect(res.data.coinsEarned).toBeGreaterThan(0);
     expect(r.batches).toEqual([FINISH]);
+    expect(r.binds[0][8], "the week's credit: the ticket, the account, this week, now").toEqual([ticket.data.ticket, a.id, weekOf(NOW + MINUTE), NOW + MINUTE]);
   });
 
   it("an online hand's bank: each seat's row, account and week, then what was banked and the tally", async () => {
@@ -96,5 +102,12 @@ describe("a fresh rank count's batches keep their order: the changes() chain dep
     await Promise.all(pending);
     expect(res.data.me).toMatchObject({ rank: 1 });
     expect(r.batches).toEqual([RANK_ADMIT, RANK_SETTLE_METERED]);
+    const reserve = r.binds[0][0];
+    expect({ hour: reserve[6], week: reserve[8], account: reserve[9], budget: reserve[10] }, "?7, ?9, ?10 and ?11, which the fresh-count condition reads").toEqual({
+      hour: Math.floor((t0 + HOUR) / HOUR),
+      week: weekOf(t0 + HOUR),
+      account: a.id,
+      budget: 5,
+    });
   });
 });

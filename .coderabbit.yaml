@@ -259,9 +259,9 @@ reviews:
       instructions: |
         The board domain: the weekly top rows and their caches, fresh rank counts under the rank budget. The only
         writer of weekly; others credit the week through its statements and clear the cache through invalidate().
-        A fresh rank count's admission batch keeps its order (reserveRank with the board's fresh-count condition,
-        the weekly fresh_count UPDATE, then countRankAddress): the changes() chain depends on it, and
-        server/test/credit-batches.test.ts pins it. Flag a read that can run unbounded or a cache another domain
+        A fresh rank count's admission batch keeps its order (reserveRank with the board's fresh-count
+        condition, the weekly fresh_count UPDATE, then countRankAddress): the changes() chain depends on it,
+        and server/test/credit-batches.test.ts pins it. Flag a read that can run unbounded or a cache another domain
         resets directly.
 
     - path: "server/src/shared/**"
