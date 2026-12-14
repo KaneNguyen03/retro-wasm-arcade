@@ -5,7 +5,7 @@ import { TimedOut, timedDb, within } from "../src/tables/deadline";
 import { dayOf, utcDayOf } from "../src/time";
 import { alarmOf, drop, meterOf, storedOf, tableWrites } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
-import { internals, snapshot } from "./seams";
+import { internals, ioTimeout, snapshot } from "./seams";
 import { advance, joinedTables, Msg, NOW, plainDeals, Player, playOut, privateRoom, settle, skew, stateWhere, until, withoutCounts } from "./tables-helpers";
 
 const never = () => new Promise<never>(() => {});
@@ -132,6 +132,10 @@ async function stakedPair(): Promise<[Player, Player]> {
 }
 
 const coinsOf = async (id: string) => (await env.DB.prepare("SELECT coins FROM accounts WHERE id = ?").bind(id).first<{ coins: number }>())!.coins;
+const settlementOf = async (ref: string) => ({
+  settles: (await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first<{ settles: number }>())!.settles,
+  paid: (await env.DB.prepare("SELECT account_id FROM coin_ledger WHERE ref = ? AND reason = 'settle' ORDER BY account_id").bind(ref).all<{ account_id: string }>()).results.map((r) => r.account_id),
+});
 const openSockets = (p: Player) => snapshot(p.table, (v) => v.openSockets(p.id));
 
 async function answered(p: Player): Promise<boolean> {
@@ -289,23 +293,24 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
 
   it("a settlement applied late, before the table tries it again, pays once: the retry finds it done", async () => {
     const [host, guest] = await stakedPair();
-    host.send({ t: "start" });
-    await until(async () => (await snapshot(host.table, (v) => v.state!.hand?.escrow)) === "held", "the stakes held");
-    const ref = await snapshot(host.table, (v) => v.state!.hand!.ref!);
+    await plainDeals(host.table, true);
     let n = 0;
-    const landed = await control(host.table, (sql) => (sql.startsWith("UPDATE coin_hands SET settles") ? (++n === 1 ? "late" : "ok") : "ok"), 800);
-    for (let guard = 0; guard < 600 && n === 0; guard++) {
-      if ((await host.latest()).phase === "results") break;
-      let moved = false;
-      for (const p of [host, guest]) if (await p.act()) moved = true;
-      if (!moved) await advance(host.table, 1_000);
-    }
+    let open = () => {};
+    const gate = new Promise<void>((go) => (open = go));
+    const landed = await control(host.table, (sql) => (sql.startsWith("UPDATE coin_hands SET settles") ? (++n === 1 ? "late" : "ok") : "ok"), 0, gate);
+    await ioTimeout(host.table, 1_000);
+    host.send({ t: "start" });
+    await until(() => n > 0, "the settlement sent");
+    await gaveUp(host.table);
+    const ref = await snapshot(host.table, (v) => v.state!.hand!.ref!);
+    open();
     await until(() => landed.n > 0, "the late settlement");
     expect(n).toBe(1);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM coin_holds WHERE ref = ?").bind(ref).first<{ n: number }>())!.n, "the late settlement committed").toBe(0);
     await unstall(host.table);
     expect(await answered(host)).toBe(true);
     await until(async () => (await snapshot(host.table, (v) => v.state!.phase)) === "results", "the results");
-    expect((await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first<{ settles: number }>())!.settles).toBe(1);
+    expect(await settlementOf(ref)).toEqual({ settles: 1, paid: [host.id, guest.id].sort() });
     expect((await coinsOf(host.id)) + (await coinsOf(guest.id))).toBe(2000);
   });
 
@@ -331,7 +336,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     open();
     await until(() => landed.n > 0, "the late settlement");
     await unstall(host.table);
-    expect((await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first<{ settles: number }>())!.settles).toBe(1);
+    expect(await settlementOf(ref)).toEqual({ settles: 1, paid: [host.id, guest.id].sort() });
     expect((await coinsOf(host.id)) + (await coinsOf(guest.id))).toBe(2000);
   });
 
