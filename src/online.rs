@@ -348,11 +348,13 @@ impl OnlineLedger {
         self.me_at = Some(self.now);
     }
 
-    fn read_numbers(&mut self, r: &Reply) {
-        if let (Some(total), Some(week), Some(runs)) = (r.num("total"), r.num("week"), r.num("runs")) {
-            if self.numbers.is_none_or(|n| runs >= n.runs) {
+    fn read_numbers(&mut self, r: &Reply) -> bool {
+        match (r.num("total"), r.num("week"), r.num("runs")) {
+            (Some(total), Some(week), Some(runs)) if self.numbers.is_none_or(|n| runs >= n.runs) => {
                 self.numbers = Some(Numbers { total, week, runs });
+                true
             }
+            _ => false,
         }
     }
 
@@ -434,10 +436,11 @@ impl OnlineLedger {
                         None => Step::Sending(handle),
                         Some(r) if r.ok() => {
                             if self.slots[i].changes == self.changes {
-                                if let Some(h) = self.me_req.take() {
-                                    self.net.forget(h);
+                                if self.read_numbers(&r) {
+                                    if let Some(h) = self.me_req.take() {
+                                        self.net.forget(h);
+                                    }
                                 }
-                                self.read_numbers(&r);
                                 // The board has moved.
                                 self.board_at = None;
                             }
@@ -1175,9 +1178,14 @@ mod tests {
         }
         w.borrow_mut().answer("/v1/runs/T12/finish", 200, "points=15\ntotal=130\nweek=40\nruns=5");
         l.poll(NOW + 20.0);
-        w.borrow_mut().answer("/v1/runs/T11/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.refresh();
         l.poll(NOW + 21.0);
+        w.borrow_mut().answer("/v1/runs/T11/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.poll(NOW + 22.0);
         assert_eq!((l.total(), l.this_week(), l.runs()), (Some(130), Some(40), Some(5)));
+        w.borrow_mut().answer("/v1/me", 200, "total=150\nweek=60\nruns=5");
+        l.poll(NOW + 23.0);
+        assert_eq!(l.total(), Some(150), "the overtaken finish left the refresh on its way");
     }
 
     #[test]

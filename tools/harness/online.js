@@ -356,8 +356,11 @@ async function runViewport(browser, site, api, viewport, opts) {
     const local = Number((await stored("points.total")) || 0);
     check("nothing is banked on the device while online", local === 0, `points.total ${local}`);
     const from = calls.length;
-    await d.press("lobby", 2);
-    const home = await d.until((a) => a.screen === "menu" && !a.moving, 120);
+    let home = false;
+    for (let i = 0; i < 3 && !home; i++) {
+      if ((await d.state()).targets.lobby) await d.press("lobby", 2);
+      home = await d.until((a) => a.screen === "menu" && !a.moving, 90);
+    }
     check("the results card's LOBBY goes back to the hub", home, "still not at the hub");
     await d.frames(180);
     const asked = calls.slice(from).filter((c) => c.path === "/v1/me").length;

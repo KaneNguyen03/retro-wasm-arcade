@@ -697,8 +697,9 @@ name from Google, no address stored (only salted hashes, kept a day).
   more 3 minutes later when the player left a hand in play: it banks when it
   ends); a run's finish carries the numbers and wins over an earlier ask
   still on its way (a finish for the account the page had before a switch
-  changes neither, and an answer with fewer runs than the numbers shown,
-  one that was overtaken, is not taken), so nothing is polled. Points from another device, and
+  changes neither, and an answer with fewer runs than the server's numbers
+  the page last took, one that was overtaken, is not taken and cancels
+  nothing), so nothing is polled. Points from another device, and
   an account change or points from another tab, show at the next load,
   table, or run begun after them; a run under way when another tab changes
   the account is not recorded, its ticket being the other account's. A
