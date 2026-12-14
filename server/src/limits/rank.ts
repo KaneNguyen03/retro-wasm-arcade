@@ -7,14 +7,15 @@ export function rankBudget(env: Env): { perAccount: number; meterFrom: number; f
   return { perAccount: LIMITS.rankCountsPerAccountHour, meterFrom: LIMITS.rankMeterRows, fromList: true };
 }
 
-export function reserveRank(db: D1Database, day: number, tables: number, address: string, hour: number, week: number, account: string, perAccount: number): D1PreparedStatement {
+/** `fresh` is the board's condition on the player's weekly row, read in this statement so the check and the reservation are one; it may use ?7 (the hour), ?9 (the week), ?10 (the account) and ?11 (the account's budget). */
+export function reserveRank(db: D1Database, day: number, tables: number, address: string, hour: number, week: number, account: string, perAccount: number, fresh: string): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO table_writes (day, rank_rows, d1_rows, rank_writes)
        SELECT ?1, ?2, ?3, ?3
        WHERE ?2 <= ?4 AND ?3 <= ?5 AND ?3 <= ?12
          AND COALESCE((SELECT count FROM rate_limits WHERE key = ?6 AND window_start >= ?7), 0) < ?8
-         AND COALESCE((SELECT CASE WHEN fresh_hour >= ?7 THEN fresh_count ELSE 0 END FROM weekly WHERE week = ?9 AND account_id = ?10), ?11) < ?11
+         AND ${fresh}
        ON CONFLICT(day) DO UPDATE SET rank_rows = rank_rows + ?2, d1_rows = d1_rows + ?3, rank_writes = rank_writes + ?3
          WHERE rank_rows + ?2 <= ?4 AND d1_rows + ?3 <= ?5 AND rank_writes + ?3 <= ?12
        RETURNING day`,

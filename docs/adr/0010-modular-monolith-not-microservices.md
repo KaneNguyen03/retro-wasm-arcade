@@ -72,7 +72,7 @@ in `DEBT`.
 
 The moves come one small PR each, behaviour unchanged, tests changed only in
 their import paths: M2 `coins/`, M3 `auth/`, M4 `limits/`, M5 `board/`, M6
-`runs/`, M7 the thin router and `shared/`, M8 an empty `DEBT`.
+`runs/`, M7 the thin router and `shared/` (and the table budgets split by owner), M8 an empty `DEBT`.
 
 ## Consequences
 
