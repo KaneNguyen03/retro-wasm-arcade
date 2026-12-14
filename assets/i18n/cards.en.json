@@ -256,6 +256,6 @@
   "TlPlace4": "4th",
   "TlHintOf": "Hint {}\n{}",
   "DragMode": "Drag",
-  "DragArrange": "Rearrange",
-  "DragSelect": "Multi-select"
+  "DragArrange": "Move",
+  "DragSelect": "Select"
 }

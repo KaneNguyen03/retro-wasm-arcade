@@ -44,7 +44,7 @@ pub struct Settings {
     /// instead of waiting for a tap or a squeeze. On unless switched off.
     pub auto_flip: bool,
     /// Tiến lên: a sideways drag over the hand picks the cards it crosses
-    /// ("Kéo ngang: Chọn nhiều") instead of moving the card.
+    /// ("Kéo bài: Chọn") instead of moving the card.
     pub drag_select: bool,
 }
 

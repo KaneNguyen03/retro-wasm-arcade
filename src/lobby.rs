@@ -968,7 +968,7 @@ impl Lobby {
         // Language: two segments.
         let r = Rect::new(left, y, right - left, row_h - 6.0);
         ui::draw_icon(Icon::Globe, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
-        let seg_w = ((r.w - 44.0) * 0.62).min(250.0);
+        let seg_w = seg_width(r.w);
         let label_room = r.w - 44.0 - seg_w - 10.0;
         ui::text_fit(tr(S::Language), r.x + 44.0, r.center().y + 6.0, 18.0, label_room, pal::WHITE);
         let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
@@ -1006,7 +1006,7 @@ impl Lobby {
             let r = Rect::new(left, y, right - left, row_h - 6.0);
             let c = if enabled { pal::CYAN } else { pal::DIM };
             ui::draw_icon(icon, vec2(r.x + 18.0, r.center().y), 20.0, c, cx.clock);
-            let seg_w = ((r.w - 44.0) * 0.62).min(250.0);
+            let seg_w = seg_width(r.w);
             let room = r.w - 44.0 - seg_w - 10.0;
             ui::text_fit(tr(name), r.x + 44.0, r.center().y + 6.0, 18.0, room, if enabled { pal::WHITE } else { pal::DIM });
             let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
@@ -1088,6 +1088,10 @@ impl Lobby {
 /// closer together on a short window, within the safe area; on a window too
 /// short even for rows of 50 (a phone on its side under the browser's bar)
 /// the rows scroll inside the region.
+fn seg_width(row: f32) -> f32 {
+    ((row - 44.0) * 0.62).min(250.0)
+}
+
 fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32, Rect) {
     let (top_room, bottom_room) = (inset.top + 8.0, inset.bottom + 8.0);
     let room = h - top_room - bottom_room;
@@ -1324,6 +1328,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_drag_row_fits_a_phone_320_wide() {
+        use crate::common::tests::font_width;
+        for lang in [Lang::En, Lang::Vi] {
+            i18n::set_lang(lang);
+            for sw in [320.0, 360.0] {
+                let (w, h) = view_size(sw, 640.0);
+                let rail = shell(w, h, Insets::default()).rail;
+                let row = sheet_geometry(w, h, Insets::default(), rail).0.w - 40.0;
+                let seg = seg_width(row);
+                assert!(font_width(tr(S::DragMode), 0.85 * 18.0) <= row - 54.0 - seg, "{lang:?} {sw}: {:?}", tr(S::DragMode));
+                for n in [S::DragArrange, S::DragSelect] {
+                    assert!(font_width(tr(n), 0.85 * 15.0) <= seg / 2.0 - 14.0, "{lang:?} {sw}: {:?}", tr(n));
+                }
+            }
+        }
+        i18n::set_lang(Lang::En);
     }
 
     #[test]

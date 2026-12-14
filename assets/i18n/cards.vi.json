@@ -255,7 +255,7 @@
   "TlPlace3": "ba",
   "TlPlace4": "tư",
   "TlHintOf": "Gợi ý {}\n{}",
-  "DragMode": "Kéo ngang",
-  "DragArrange": "Xếp bài",
-  "DragSelect": "Chọn nhiều"
+  "DragMode": "Kéo bài",
+  "DragArrange": "Xếp",
+  "DragSelect": "Chọn"
 }

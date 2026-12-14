@@ -609,9 +609,13 @@ impl TienLen {
 
     /// Sorts the hand (the `Sort` button), cycling rank, suit, combinations.
     fn sort_hand(&mut self) {
-        self.slide = (!calm()).then(|| (self.hand_cards(), 0.0));
+        if self.slide.is_some() {
+            return;
+        }
+        let old = self.hand_cards();
         self.order = sorted(self.hand(), self.sort_mode);
         self.sort_mode = (self.sort_mode + 1) % 3;
+        self.slide = (!calm() && self.order != old).then_some((old, 0.0));
         sound::play(Sfx::Move);
     }
 
@@ -663,7 +667,8 @@ impl TienLen {
         if moving {
             let mut cards = self.hand_cards();
             let slots = self.slots(cards.len());
-            let to = (0..slots.len()).min_by(|&a, &b| slots[a].distance(input.pointer).total_cmp(&slots[b].distance(input.pointer))).unwrap_or(0);
+            let under = self.lay.card_at(cards.len(), |i| self.lift(cards[i]), input.pointer);
+            let to = under.or_else(|| (0..slots.len()).min_by(|&a, &b| slots[a].distance(input.pointer).total_cmp(&slots[b].distance(input.pointer)))).unwrap_or(0);
             if let Some(from) = cards.iter().position(|&c| c == card) {
                 if select {
                     let span = CardSet::of(&cards[from.min(to)..=from.max(to)]);
@@ -967,11 +972,12 @@ impl TienLen {
     }
 
     /// The hint button's moves in turn: the suggestion, then every other
-    /// legal play, plain ones before bombs, the lower top card first, and
-    /// at the same top card the longer play.
+    /// play a bot would consider (`bot::sensible_moves`), plain ones before
+    /// bombs, the lower top card first, and at the same top card the longer
+    /// play.
     fn hints(&self) -> Vec<Move> {
         let first = self.suggestion();
-        let mut rest: Vec<CardSet> = self.table.legal_moves(0).into_iter().filter_map(|m| match m {
+        let mut rest: Vec<CardSet> = bot::sensible_moves(&self.table, 0).into_iter().filter_map(|m| match m {
             Move::Play(p) if m != first => Some(p),
             _ => None,
         }).collect();
@@ -994,8 +1000,8 @@ impl TienLen {
         };
         match list[k] {
             Move::Play(p) => {
+                self.rise = (p.minus(self.selected), 0.0);
                 self.selected = p;
-                self.rise = (p, 0.0);
                 self.note = None;
             }
             Move::Pass => {
@@ -2474,11 +2480,10 @@ mod tests {
         let mut g = game(11);
         until_turn(&mut g);
         let before = g.hand_cards();
-        let slots = g.slots(before.len());
-        let p = spot(&g, 0);
+        let (p, to) = (spot(&g, 0), spot(&g, 3));
         step(&mut g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
         for _ in 0..10 {
-            step(&mut g, &Input { pointer: slots[3], pointer_down: true, ..Input::default() });
+            step(&mut g, &Input { pointer: to, pointer_down: true, ..Input::default() });
         }
         step(&mut g, &Input::default());
         let after = g.hand_cards();
@@ -3487,6 +3492,59 @@ mod tests {
         assert!(up(&g, "6d") > 0.0 && up(&g, "8d") == 0.0, "{} {}", up(&g, "6d"), up(&g, "8d"));
         g.animate_hand(0.05);
         assert!(up(&g, "8d") > 0.0);
+        let mut g = beaten("6d 7d 8d Kc", "3s 4s 5c");
+        g.pick(set("8d"));
+        g.animate_hand(1.0);
+        g.hint();
+        g.animate_hand(0.01);
+        assert_eq!(up(&g, "8d"), 1.0, "a card already up stays up");
+    }
+
+    #[test]
+    fn the_hint_never_offers_a_play_that_leaves_only_2s_when_2s_may_not_finish() {
+        let mut g = rigged(["5s 2h 2d", "4c Qs", "7s 8s", "10s Js"], Some(1), Rules { no_two_finish: true, ..Rules::BARE });
+        g.table.apply(1, Move::Play(set("4c"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        assert!(!g.hints().contains(&Move::Play(set("5s"))), "{:?}", g.hints());
+    }
+
+    #[test]
+    fn upright_a_drag_ends_on_the_card_under_the_finger() {
+        let hands = ["3c 3d 4h 5d 6c 7c 8d 9s 10s Jd Qd Kh 2c", "3h 5s 6h 7s 8c 9d 10h Js Qc Kd 4c 6d 4d", "Ah 5c 6s 7d 8h 9h 10d Jc Qh Ks 2d Ac As", "3s 4s 5h 8s 9c 10c Jh Qs Kc Ad 2s 2h 7h"];
+        for select in [true, false] {
+            crate::cards_art::set(crate::cards_art::Settings { drag_select: select, ..crate::cards_art::settings() });
+            let mut g = rigged(hands, Some(0), Rules::BARE);
+            g.layout_fluid(vec2(390.0, 844.0), Insets::default());
+            until_turn(&mut g);
+            let hand = g.hand_cards();
+            let (from, to) = (spot(&g, 1), spot(&g, 4));
+            step(&mut g, &Input { pointer: from, pointer_pressed: true, pointer_down: true, ..Input::default() });
+            for _ in 0..10 {
+                step(&mut g, &Input { pointer: to, pointer_down: true, ..Input::default() });
+            }
+            step(&mut g, &Input::default());
+            if select {
+                assert_eq!(g.selected, CardSet::of(&hand[1..5]), "the four cards crossed");
+            } else {
+                assert_eq!(g.hand_cards()[4], hand[1], "dropped where the finger is");
+            }
+        }
+    }
+
+    #[test]
+    fn sort_waits_for_the_slide_and_slides_only_when_the_order_changes() {
+        let mut g = rigged(["3s 4s 9s", "3c 6c 7d", "8s 9d", "10s Jd"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        g.sort_hand();
+        assert!(g.slide.is_none(), "one suit: the order stays");
+        let mut g = game(11);
+        until_turn(&mut g);
+        g.sort_hand();
+        let (order, mode) = (g.hand_cards(), g.sort_mode);
+        g.sort_hand();
+        assert_eq!((g.hand_cards(), g.sort_mode), (order, mode), "a sort mid-slide is ignored");
     }
 
     #[test]
