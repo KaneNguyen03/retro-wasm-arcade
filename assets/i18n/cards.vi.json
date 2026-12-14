@@ -250,8 +250,8 @@
   "TlMustBeat": "{} · phải lớn hơn {}\nChưa chặn được bài trên bàn",
   "TlCantBeat": "Không chặn được\nKhông chặn\nĐánh",
   "TlPlayCombo": "Đánh {}\nĐánh",
-  "TlPlace1": "Nhất",
-  "TlPlace2": "Nhì",
-  "TlPlace3": "Ba",
-  "TlPlace4": "Tư"
+  "TlPlace1": "nhất",
+  "TlPlace2": "nhì",
+  "TlPlace3": "ba",
+  "TlPlace4": "tư"
 }

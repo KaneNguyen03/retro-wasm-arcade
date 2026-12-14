@@ -77,7 +77,8 @@ impl Line {
 pub struct Ctx {
     pub size: Vec2,
     pub portrait: bool,
-    /// The table's middle across: a muted seat's mark goes on its far side.
+    /// The table's middle across: a muted seat's mark goes on its far side
+    /// (`f32::MAX` keeps every mark on the left, where Poker draws nothing).
     pub mid: f32,
     /// Where the field starts under the window's app bar (0 on a fixed field).
     pub top: f32,
@@ -1095,7 +1096,7 @@ pub fn muted_at(cx: &Ctx, s: &Spot) -> Vec2 {
     vec2(clampf(s.at.x + out * 26.0, r, cx.size.x - r), s.at.y + 4.0)
 }
 
-/// A muted seat's mark: its size, its disc 1.25 times that across.
+/// A muted seat's mark: its size; its disc's radius is 1.25 times that.
 pub const MUTED: f32 = 11.0;
 
 fn muted_mark(p: Vec2, s: f32) {

@@ -1157,11 +1157,13 @@ fn prompt_lines(r: Rect, s: &str, size: f32, measure: impl Fn(&str, f32) -> f32)
     if measure(s, least) <= room {
         return Some((size, vec![s]));
     }
+    let dot = s.split_once(" · ");
+    let halves = [size, least].into_iter().find(|&size| dot.is_some_and(|(a, b)| measure(a, size) <= room && measure(b, size) <= room && 2.6 * size <= r.h));
+    if let (Some(size), Some((a, b))) = (halves, dot) {
+        return Some((size, vec![a, b]));
+    }
     [size, least].into_iter().find_map(|size| {
         let fits = |t: &str| measure(t, size) <= room;
-        if let Some((a, b)) = s.split_once(" · ").filter(|&(a, b)| fits(a) && fits(b) && 2.6 * size <= r.h) {
-            return Some((size, vec![a, b]));
-        }
         let starts = crate::ui::wrap(s, room, |t| measure(t, size));
         let lines: Vec<&str> = starts.iter().enumerate().map(|(k, &a)| s[a..starts.get(k + 1).copied().unwrap_or(s.len())].trim_matches(|c: char| c == '·' || c.is_whitespace())).collect();
         (lines.len() as f32 * size * 1.3 <= r.h && lines.iter().all(|t| fits(t))).then_some((size, lines))
@@ -1594,7 +1596,6 @@ impl TienLen {
                 self.bot_turn(dt);
             }
         }
-
     }
 
     fn press_context(&self) -> u64 {
@@ -1714,6 +1715,10 @@ impl TienLen {
         }
     }
 
+    fn prompt_reason(&self) -> Option<(String, bool)> {
+        self.reason().filter(|r| r.1 || self.table.turn == 0)
+    }
+
     fn prompt_line(&self, s: &str, size: f32, color: Color) {
         let r = self.lay.prompt;
         let mut pick = (s, None);
@@ -1733,13 +1738,12 @@ impl TienLen {
 
     fn draw_turn_line(&self, t: f32) {
         let l = &self.lay;
-        let merged = l.combo == l.prompt;
-        match self.reason() {
-            Some((s, bad)) if merged => return self.prompt_line(&s, 18.0, if bad { GOLD } else { RAIL }),
-            Some((s, bad)) => {
-                kit::label(&s, l.combo.center().x, l.combo.center().y + 5.0, 15.0, l.combo.w - 16.0, kit::FLOOR, if bad { GOLD } else { RAIL }, 0.5);
+        if l.combo == l.prompt {
+            if let Some((s, bad)) = self.prompt_reason() {
+                return self.prompt_line(&s, 18.0, if bad { GOLD } else { RAIL });
             }
-            None => {}
+        } else if let Some((s, bad)) = self.reason() {
+            kit::label(&s, l.combo.center().x, l.combo.center().y + 5.0, 15.0, l.combo.w - 16.0, kit::FLOOR, if bad { GOLD } else { RAIL }, 0.5);
         }
         let leading = self.table.trick.is_none() && self.table.must_include.is_none();
         if self.bomb_hinting() && self.table.turn == 0 {
@@ -1947,7 +1951,7 @@ impl ArcadeGame for TienLen {
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
-        self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
+        self.taps.feed(dt.max(real_dt()), input.pointer, input.pointer_pressed, input.pointer_down);
         self.track_controls();
         self.advance(dt, input);
         self.taps.guard(self.press_context());
@@ -2455,7 +2459,6 @@ mod tests {
         tap_cards(&mut g, set("9d"));
         let p = g.geo().play.center();
         tap(&mut g, p);
-
         assert!(matches!(g.note, Some((Note::Refused(Refusal::MustInclude(_)), _))));
     }
 
@@ -3023,15 +3026,22 @@ mod tests {
     fn a_wrapped_turn_line_breaks_at_its_dot_and_never_starts_or_ends_a_line_with_it() {
         use crate::common::tests::font_width;
         use crate::i18n::{set_lang, Lang};
-        let column = Rect::new(0.0, 0.0, 140.0, 50.0);
-        set_lang(Lang::Vi);
-        assert_eq!(prompt_lines(column, "Lượt của bạn · chặn Lẻ 3", 18.0, font_width).map(|l| l.1), Some(vec!["Lượt của bạn", "chặn Lẻ 3"]));
-        for lang in [Lang::En, Lang::Vi] {
-            set_lang(lang);
-            for s in turn_lines() {
-                for form in s.split('\n') {
-                    for line in prompt_lines(column, form, 18.0, font_width).map_or(vec![], |l| l.1) {
-                        assert!(!line.starts_with('·') && !line.ends_with('·'), "{lang:?}: {form:?} gives the line {line:?}");
+        for size in [vec2(844.0, 390.0), vec2(740.0, 300.0)] {
+            let column = game_in(1, size, Insets::default()).lay.prompt;
+            set_lang(Lang::Vi);
+            assert_eq!(prompt_lines(column, "Lượt của bạn · phải có 3 bích", 18.0, font_width).map(|l| l.1), Some(vec!["Lượt của bạn", "phải có 3 bích"]), "{size}");
+            for lang in [Lang::En, Lang::Vi] {
+                set_lang(lang);
+                for s in turn_lines() {
+                    for form in s.split('\n') {
+                        let lines = prompt_lines(column, form, 18.0, font_width).map_or(vec![], |l| l.1);
+                        for line in &lines {
+                            assert!(!line.starts_with('·') && !line.ends_with('·'), "{lang:?} {size}: {form:?} gives the line {line:?}");
+                        }
+                        let fits = |t: &str| font_width(t, kit::FLOOR) <= column.w - 16.0;
+                        if let Some((a, b)) = form.split_once(" · ").filter(|&(a, b)| fits(a) && fits(b) && !fits(form)) {
+                            assert_eq!(lines, vec![a, b], "{lang:?} {size}: {form:?} breaks at its dot");
+                        }
                     }
                 }
             }
@@ -3356,8 +3366,8 @@ mod tests {
         idle(&mut g, 2);
         assert_eq!(g.turn_line(), Some((tr(S::TlTurnOut).replace("{}", place_word(1)), false)));
         crate::i18n::set_lang(crate::i18n::Lang::Vi);
-        assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some("Bạn về Nhất · chờ ván kết thúc\nBạn về Nhất"));
-        assert_eq!(put(S::TlTurnOut, place_word(2)), "Bạn về Nhì · chờ ván kết thúc\nBạn về Nhì");
+        assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some("Bạn về nhất · chờ ván kết thúc\nBạn về nhất"));
+        assert_eq!(put(S::TlTurnOut, place_word(2)), "Bạn về nhì · chờ ván kết thúc\nBạn về nhì");
         crate::i18n::set_lang(crate::i18n::Lang::En);
     }
 
@@ -3456,6 +3466,39 @@ mod tests {
         idle(&mut g, 1);
         assert!(g.busy() && g.table.turn == 0, "the pair is still landing");
         assert_eq!(g.turn_line().map(|l| l.0).as_deref(), Some(tr(S::TlNothingBeats)));
+    }
+
+    #[test]
+    fn a_press_begun_inside_the_guard_on_slow_frames_is_dropped() {
+        let mut g = beaten_five(true);
+        while !g.your_turn() {
+            idle(&mut g, 1);
+        }
+        crate::common::set_real_dt(0.1);
+        idle(&mut g, 3);
+        let p = g.geo().pass.center();
+        hold(&mut g, p, true);
+        for _ in 0..2 {
+            hold(&mut g, p, false);
+        }
+        assert!(g.taps.held_for() > 0.19, "the press is timed on the guard's clock: {}", g.taps.held_for());
+        g.update(1.0 / 30.0, &Input { pointer: p, ..Input::default() });
+        crate::common::set_real_dt(0.0);
+        assert_eq!(g.table.turn, 0, "down 0.2 s into the turn, let go at 0.5 s: dropped");
+    }
+
+    #[test]
+    fn a_pick_made_ahead_leaves_a_phone_s_prompt_to_the_bot_s_turn() {
+        let mut g = game_in(1, vec2(360.0, 640.0), Insets::default());
+        after_deal(&mut g);
+        g.table = Table::new([set("8s 8h 3c"), set("7s 7h 4d"), set("5s 6s"), set("10s Js")], Some(1), Rules::BARE);
+        g.phase = Phase::Play;
+        g.table.apply(1, Move::Play(set("7s 7h"))).unwrap();
+        assert_eq!(g.lay.combo, g.lay.prompt, "a phone: the slot shares the prompt row");
+        g.selected = set("8s 8h");
+        assert_eq!(g.prompt_reason(), None, "seat 2's turn: the prompt still says who is thinking");
+        g.selected = set("8s 3c");
+        assert!(g.prompt_reason().is_some_and(|r| r.1), "a problem still shows");
     }
 
     #[test]
