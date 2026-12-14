@@ -267,6 +267,7 @@ struct Slot {
     run: Run,
     seconds: f64,
     step: Step,
+    changes: u32,
 }
 
 struct BoardData {
@@ -430,12 +431,14 @@ impl OnlineLedger {
                     match collect(self.net.as_mut(), &mut req) {
                         None => Step::Sending(handle),
                         Some(r) if r.ok() => {
-                            if let Some(h) = self.me_req.take() {
-                                self.net.forget(h);
+                            if self.slots[i].changes == self.changes {
+                                if let Some(h) = self.me_req.take() {
+                                    self.net.forget(h);
+                                }
+                                self.read_numbers(&r);
+                                // The board has moved.
+                                self.board_at = None;
                             }
-                            self.read_numbers(&r);
-                            // The board has moved.
-                            self.board_at = None;
                             Step::Done(r.num("points").map_or(Earned::Failed, Earned::Done))
                         }
                         // The server dropped: bank it here.
@@ -591,7 +594,7 @@ impl Ledger for OnlineLedger {
             self.local.count_play(run.game);
             Step::Queued(ticket)
         };
-        self.slots.push(Slot { id, run, seconds, step });
+        self.slots.push(Slot { id, run, seconds, step, changes: self.changes });
         id
     }
 
@@ -1153,6 +1156,28 @@ mod tests {
         assert_eq!(w.borrow().count("/v1/me"), 1, "not asked again before the minute's retry");
         l.poll(NOW + 62.0);
         assert_eq!(w.borrow().count("/v1/me"), 2);
+    }
+
+    #[test]
+    fn a_finish_for_the_account_before_a_switch_leaves_the_new_accounts_numbers_and_request() {
+        let (mut l, w) = ledger(flag::SERVER);
+        online(&w, &mut l);
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T10");
+        l.poll(NOW + 2.0);
+        let id = l.submit(run(400));
+        l.poll(NOW + 10.0);
+        w.borrow_mut().changes += 1;
+        l.poll(NOW + 11.0);
+        assert_eq!(w.borrow().count("/v1/me"), 2);
+        w.borrow_mut().answer("/v1/runs/T10/finish", 200, "points=15\ntotal=115\nweek=25\nruns=4");
+        l.poll(NOW + 12.0);
+        assert_eq!(l.earned(id), Earned::Done(15));
+        assert_eq!(l.total(), None, "not the earlier account's numbers");
+        w.borrow_mut().answer("/v1/me", 200, "total=700\nweek=70\nruns=40");
+        l.poll(NOW + 13.0);
+        assert_eq!((l.total(), l.this_week(), l.runs()), (Some(700), Some(70), Some(40)));
     }
 
     #[test]

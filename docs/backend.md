@@ -696,11 +696,15 @@ name from Google, no address stored (only salted hashes, kept a day).
   and back at the hub from an online table, which banks its own points (once
   more 3 minutes later when the player left a hand in play: it banks when it
   ends); a run's finish carries the numbers and wins over an earlier ask
-  still on its way, so nothing is polled. Points from another device, and an
-  account change or points from another tab, show at the next load, table
-  or run; a failed nickname push is sent again at the next `/v1/me` (a load,
-  or back from an online table); on a page left open across Monday 00:00 in
-  Vietnam, "this week" shows last week's number until then. A run whose server
+  still on its way (a finish for the account the page had before a switch
+  changes neither), so nothing is polled. Points from another device, and
+  an account change or points from another tab, show at the next load,
+  table, or run begun after them; a run under way when another tab changes
+  the account is not recorded, its ticket being the other account's. A
+  nickname push that could not reach the server is sent again at the next
+  `/v1/me` (a load, or back from an online table); one the server refused or
+  failed is not. On a page left open across Monday 00:00 in Vietnam, "this
+  week" shows last week's number until then. A run whose server
   cannot be reached at any point (it started offline, the server dropped
   while it was played, or the result could not be sent or got a 5xx) is
   banked on the device, as before, and the ledger goes back to the device's
