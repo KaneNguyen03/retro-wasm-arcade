@@ -34,7 +34,7 @@ let cases = 0;
 let failures = 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 
-function run(want, what, mutate, client = false, only = null) {
+function run(want, what, mutate, client = false, only = null, must = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
   for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/cards/src", "crates/core/src", "crates/proto/src"]) copy(rel, root);
@@ -48,7 +48,8 @@ function run(want, what, mutate, client = false, only = null) {
   const errors = check({ root, metadata: meta }).filter((e) => !SCRATCH.test(e));
   const got = errors.length ? "fail" : "pass";
   const stray = only ? errors.filter((e) => !(only instanceof RegExp ? only.test(e) : e.includes(only))) : [];
-  if (got !== want || stray.length) {
+  const missing = must && !errors.some((e) => e.includes(must));
+  if (got !== want || stray.length || missing) {
     failures += 1;
     console.log(`  x architecture self-test: ${what}: expected ${want}${only ? ` with only "${only}"` : ""}, got ${got}`);
     for (const e of errors) console.log(`      | ${e}`);
@@ -373,7 +374,7 @@ try {
     edit("server/src/index.ts", (t) => t.replace('from "./games"', 'from "./runs/api"'));
   }, false, "delete it from LOOSE");
   run("fail", "finishRun's credit loses its play coins to a second statement", ({ edit }) => edit("server/src/index.ts", (t) => t.replace("coins = coins + (SELECT coins FROM tickets WHERE id = ?1),", "")), false, "finishRun's credit");
-  run("fail", "finishRun's credit copied", ({ edit }) => edit("server/src/index.ts", (t) => `${t}\nexport const copy = ${t.match(/`\s*UPDATE accounts SET\s+total[^`]*`/)[0]};\n`), false, /more than once|writes accounts: 2 times/);
+  run("fail", "finishRun's credit copied", ({ edit }) => edit("server/src/index.ts", (t) => `${t}\nexport const copy = ${t.match(/`\s*UPDATE accounts SET\s+total[^`]*`/)[0]};\n`), false, /more than once|writes accounts: 2 times/, "more than once");
   run("fail", "finishRun's credit gains a column", ({ edit }) => edit("server/src/index.ts", (t) => t.replace("runs = runs + 1,", "runs = runs + 1, nick_changes = nick_changes,")), false, "finishRun's credit");
 
   run("fail", "a new write to a table the router already owes", ({ edit }) => edit("server/src/index.ts", (t) => t + '\nexport const more = "DELETE FROM coin_ledger WHERE 0";\n'), false, "a new one is not owed");
