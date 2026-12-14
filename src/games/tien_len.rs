@@ -658,7 +658,7 @@ impl TienLen {
         }
         let select = deck::settings().drag_select;
         if moving && !select && !self.drag.is_some_and(|d| d.3) && self.selected.contains(card) {
-            self.selected = self.selected.without(card);
+            self.pick(self.selected.without(card));
         }
         if moving {
             let mut cards = self.hand_cards();
@@ -667,7 +667,8 @@ impl TienLen {
             if let Some(from) = cards.iter().position(|&c| c == card) {
                 if select {
                     let span = CardSet::of(&cards[from.min(to)..=from.max(to)]);
-                    self.selected = if base.contains(card) { base.minus(span) } else { base.union(span) };
+                    let base = base.intersect(self.hand());
+                    self.pick(if base.contains(card) { base.minus(span) } else { base.union(span) });
                 } else if from != to {
                     let c = cards.remove(from);
                     cards.insert(to, c);
@@ -693,10 +694,11 @@ impl TienLen {
         (0..n).map(|i| g.pile + vec2(-span / 2.0 + i as f32 * step, 0.0)).collect()
     }
 
-    /// The card under a point in the field, by index into the hand.
+    /// The card under a point in the field, by index into the hand; none
+    /// while the cards slide after a sort.
     fn card_at(&self, p: Vec2) -> Option<usize> {
         let hand = self.hand_cards();
-        self.lay.card_at(hand.len(), |i| self.lift(hand[i]), p)
+        self.lay.card_at(hand.len(), |i| self.lift(hand[i]), p).filter(|_| self.slide.is_none())
     }
 
     fn lift(&self, c: Card) -> f32 {
@@ -1008,6 +1010,11 @@ impl TienLen {
         sound::play(Sfx::Select);
     }
 
+    fn pick(&mut self, cards: CardSet) {
+        self.selected = cards;
+        self.hinting = None;
+    }
+
     fn hint_label(&self) -> Option<String> {
         let (at, k, n, shown) = self.hinting?;
         (n > 1 && shown == self.selected && at == self.moment()).then(|| put(S::TlHintOf, &format!("{}/{n}", k + 1)))
@@ -1025,7 +1032,7 @@ impl TienLen {
             let list = self.table.completions(0, c);
             if !list.is_empty() {
                 let next = list.iter().position(|&p| p == self.selected).map_or(0, |k| k + 1);
-                self.selected = list.get(next).copied().unwrap_or(CardSet::EMPTY);
+                self.pick(list.get(next).copied().unwrap_or(CardSet::EMPTY));
                 sound::play_with(Sfx::Move, 0.7, if self.selected.is_empty() { 1.0 } else { 1.3 });
                 return;
             }
@@ -1046,7 +1053,7 @@ impl TienLen {
         }
         let before_tap = if self.selected.contains(c) { self.selected.without(c) } else { self.selected.with(c) };
         let next = list.iter().position(|&p| p == before_tap).map_or(0, |k| k + 1);
-        self.selected = list.get(next).copied().unwrap_or(CardSet::EMPTY.with(c));
+        self.pick(list.get(next).copied().unwrap_or(CardSet::EMPTY.with(c)));
         sound::play_with(Sfx::Select, 0.6, 1.2);
     }
 
@@ -1103,7 +1110,7 @@ impl TienLen {
 
     fn toggle(&mut self, i: usize) {
         if let Some(&c) = self.hand_cards().get(i) {
-            self.selected = if self.selected.contains(c) { self.selected.without(c) } else { self.selected.with(c) };
+            self.pick(if self.selected.contains(c) { self.selected.without(c) } else { self.selected.with(c) });
             sound::play_with(Sfx::Move, 0.7, if self.selected.contains(c) { 1.3 } else { 1.0 });
         }
     }
@@ -3444,6 +3451,10 @@ mod tests {
         assert_eq!(g.hint_label(), None, "a pick of the player's own ends the cycle");
         tap(&mut g, h);
         assert_eq!(g.selected, first, "and the next hint starts it again");
+        g.toggle(0);
+        g.toggle(0);
+        tap(&mut g, h);
+        assert_eq!(g.selected, first, "a pick undone still ends the cycle");
     }
 
     #[test]
@@ -3492,8 +3503,10 @@ mod tests {
         g.animate_hand(0.15);
         let mid = g.hand_spot(i, after[i], &turns).0;
         assert!(mid != turns[was].0 && mid != turns[i].0, "and is on its way");
+        assert_eq!(g.card_at(turns[i].0), None, "no card is pressed while they move");
         g.animate_hand(0.4);
         assert_eq!(g.hand_spot(i, after[i], &turns).0, turns[i].0);
+        assert!(g.card_at(turns[i].0).is_some());
     }
 
     #[test]
@@ -3517,6 +3530,13 @@ mod tests {
         let p = spot(&g, 3) - vec2(0.0, g.lay.lift());
         drag(&mut g, p, vec2(slots[1].x, p.y));
         assert_eq!(g.selected, CardSet::of(&hand[..1]), "from a picked card it drops them");
+        let p = spot(&g, 1);
+        step(&mut g, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        g.table.apply(0, Move::Play(CardSet::of(&hand[..1]))).unwrap();
+        for _ in 0..4 {
+            step(&mut g, &Input { pointer: vec2(slots[3].x, p.y), pointer_down: true, ..Input::default() });
+        }
+        assert_eq!(g.selected.minus(g.hand()), CardSet::EMPTY, "a card played meanwhile does not come back");
     }
 
     #[test]
