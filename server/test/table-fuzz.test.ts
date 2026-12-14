@@ -6,7 +6,7 @@ import type { HandState, TableState } from "../src/tables/table";
 import { resume } from "./connection-helpers";
 import { DAILY_POINTS } from "../src/gen/proto";
 import { clock, drained, drawSeeds, legalMoves, seeds, snapshot, timers } from "./seams";
-import { advance, coins, Msg, mulberry32, Player, settle, skew, until } from "./tables-helpers";
+import { advance, banked, coins, Msg, mulberry32, Player, settle, skew, until } from "./tables-helpers";
 
 type Rnd = () => number;
 
@@ -14,7 +14,7 @@ const pick = <T>(rnd: Rnd, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.leng
 const lowest = (mask: number): number => Number(BigInt(mask) & -BigInt(mask));
 const DECK = (1n << 52n) - 1n;
 const LEAKABLE = 2 ** 20;
-const MALFORMED = ["{", "null", "[]", '"play"', '{"t":7}', '{"t":"pass"}', '{"t":"play","cards":"1","ply":0}', '{"t":"play","cards":1.5,"ply":0}', '{"t":"play","cards":-4,"ply":0}', `{"t":"play","cards":${2 ** 52},"ply":0}`, '{"t":"act","move":-3,"ply":0}', `{"t":"${"x".repeat(40)}"}`, '{"__proto__":{"t":"play"},"t":"pass","ply":"0"}', "[".repeat(500)];
+const MALFORMED = ["{", "null", "[]", '"play"', '{"t":7}', '{"t":"pass"}', '{"t":"play","cards":"1","ply":0}', '{"t":"play","cards":1.5,"ply":0}', '{"t":"play","cards":-4,"ply":0}', `{"t":"play","cards":${2 ** 52},"ply":0}`, '{"t":"act","move":-4,"ply":0}', `{"t":"${"x".repeat(40)}"}`, '{"__proto__":{"t":"play"},"t":"pass","ply":"0"}', "[".repeat(500)];
 const HOSTILE = ["out_of_turn", "stale", "not_held", "malformed", "oversized", "double_join", "second_tab", "race", "drop", "leave"] as const;
 const REFUSED = new Set<string>(["out_of_turn", "stale", "not_held", "malformed"]);
 
@@ -97,19 +97,15 @@ async function open(seed: number, poker: boolean): Promise<Run> {
   for (const g of guests) await g.join(`/v1/tables/rooms/${host.state.code}`);
   const empty = (await host.latest()).seats.findIndex((x: Msg) => x.kind === "empty");
   if (empty >= 0 && rnd() < 0.5) host.send({ t: "seat", seat: empty, bot: 0 });
-  if (n > 2 && rnd() < 0.6) {
-    r.idle = guests[guests.length - 1];
-    r.idle.send({ t: "auto", on: false });
-  }
+  if (n > 2 && rnd() < 0.6) r.idle = guests[guests.length - 1];
   await settle();
   host.send({ t: "start" });
   await until(async () => (await tableState(r)).phase !== "waiting", "the first deal");
   return r;
 }
 
-async function reconnect(r: Run, p: Player): Promise<void> {
+async function reconnect(p: Player): Promise<void> {
   expect((await resume(p)).status, "a held seat resumes").toBe(200);
-  if (p === r.idle) p.send({ t: "auto", on: false });
 }
 
 async function honest(r: Run, p: Player, now: TableState): Promise<void> {
@@ -134,10 +130,14 @@ async function hostile(r: Run, now: TableState): Promise<void> {
   const kind = pick(r.rnd, HOSTILE);
   const from = p.inbox.length;
   switch (kind) {
-    case "out_of_turn":
+    case "out_of_turn": {
       if (s.hand.turn === s.you) return;
-      p.send({ ...message(r, r.poker ? CALL : lowest(s.hand.mine) || 1, ply), seat: s.hand.turn });
+      const theirs = r.poker ? ((await snapshot(r.table, (v) => v.hand(s.hand.turn).toCall as number)) === 0 ? CHECK : CALL) : pick(r.rnd, await legalMoves(r.table, s.hand.turn));
+      p.send({ ...message(r, theirs, ply), seat: s.hand.turn });
+      await soon(() => p.inbox.length > from, "the answer to a move out of turn");
+      expect(p.inbox.slice(from).find((m) => m.t === "refused")?.reason, "a move for the seat to move").toBe("not_your_turn");
       break;
+    }
     case "stale":
       if (s.hand.turn !== s.you || p === r.idle) return;
       p.send(message(r, pick(r.rnd, await legal(r, s)), ply > 0 && r.rnd() < 0.5 ? ply - 1 : ply + 1));
@@ -151,10 +151,10 @@ async function hostile(r: Run, now: TableState): Promise<void> {
     case "oversized":
       p.ws!.send(r.rnd() < 0.5 ? "x".repeat(SOCKET_LIMITS.maxBytes + 1) : new Uint8Array(8));
       await until(() => p.closedWith !== null, "the close of an oversized message");
-      await reconnect(r, p);
+      await reconnect(p);
       break;
     case "double_join":
-      if ((await p.join(`/v1/tables/rooms/${s.code}`)).status === 200 && p === r.idle) p.send({ t: "auto", on: false });
+      await p.join(`/v1/tables/rooms/${s.code}`);
       break;
     case "second_tab": {
       const moves = s.hand.turn === s.you && p !== r.idle ? await legal(r, s) : [];
@@ -172,10 +172,7 @@ async function hostile(r: Run, now: TableState): Promise<void> {
       }
       r.players[r.players.indexOf(p)] = tab;
       r.sockets.push(tab);
-      if (p === r.idle) {
-        r.idle = tab;
-        tab.send({ t: "auto", on: false });
-      }
+      if (p === r.idle) r.idle = tab;
       break;
     }
     case "race": {
@@ -192,7 +189,7 @@ async function hostile(r: Run, now: TableState): Promise<void> {
     case "drop":
       p.close();
       await settle();
-      await reconnect(r, p);
+      await reconnect(p);
       break;
     case "leave":
       if (live(r).length < 3 || p === r.idle) return;
@@ -219,7 +216,10 @@ async function playHand(r: Run): Promise<void> {
     if (turn < 0) return;
     const mover = live(r).find((p) => seatOf(s, p.id) === turn);
     if (mover && mover !== r.idle && !s.seats[turn].left) await honest(r, mover, s);
-    else await advance(r.table, CLOCK.turn[r.poker ? "poker" : "tien_len"] + 1);
+    else {
+      if (mover === r.idle) mover.send({ t: "react", id: 0 });
+      await advance(r.table, CLOCK.turn[r.poker ? "poker" : "tien_len"] + 1);
+    }
   }
   throw new Error("the hand did not end");
 }
@@ -258,24 +258,24 @@ function wire(r: Run, h: HandState, holes: number[]): void {
 
 async function points(r: Run, h: HandState): Promise<void> {
   await until(async () => ((await tableState(r)).credits ?? []).length === 0, "the hand's points banked");
-  const banked = (await tableState(r)).hand!;
-  const credits = (await env.DB.prepare("SELECT account_id AS id, earned, points, (SELECT day_points FROM accounts WHERE id = account_id) AS day FROM hand_points WHERE hand = ?").bind(h.key).all<{ id: string; earned: number; points: number; day: number }>()).results;
-  const rows = credits.map((x) => x.id);
+  const told = (await tableState(r)).hand!;
+  const rows: string[] = [];
+  for (const id of r.coins0.keys()) {
+    const b = await banked(id);
+    const sum = b.rows.reduce((a, x) => a + x.points, 0);
+    expect([b.total, b.week], "total and weekly points are the sum of the credits").toEqual([sum, sum]);
+    const c = b.rows.find((x) => x.hand === h.key);
+    if (!c) continue;
+    rows.push(id);
+    const seat = h.owners!.indexOf(id);
+    expect([c.earned, c.points, told.credited?.[seat]], "a credit banks what the hand earned, less only the daily cap, and says so").toEqual([h.earned![seat], b.dayPoints >= DAILY_POINTS ? c.points : c.earned, c.points]);
+  }
   const earners = (h.earned ?? []).flatMap((e, i) => (e > 0 ? [h.owners![i]!] : []));
   expect(rows.sort(), "a hand's credit is banked whole, once").toEqual(earners.sort());
-  for (const c of credits) {
-    const seat = h.owners!.indexOf(c.id);
-    expect([c.earned, c.points, banked.credited?.[seat]], "a credit banks what the hand earned, less only the daily cap, and says so").toEqual([h.earned![seat], c.day >= DAILY_POINTS ? c.points : c.earned, c.points]);
-  }
   const atDeal = h.moves.length === 0 ? h.owners![h.result!.finish[0]] : null;
   for (const id of rows) {
     expect(id === r.idle?.id && id !== atDeal, "points for a seat that never moved").toBe(false);
     expect(r.left.get(id), "points for a seat that left").not.toBe(h.n);
-  }
-  for (const id of r.coins0.keys()) {
-    const sum = async (sql: string) => (await env.DB.prepare(sql).bind(id).first<{ n: number }>())!.n;
-    const banked = await sum("SELECT COALESCE(SUM(points), 0) AS n FROM hand_points WHERE account_id = ?");
-    expect([await sum("SELECT total AS n FROM accounts WHERE id = ?"), await sum("SELECT COALESCE(SUM(points), 0) AS n FROM weekly WHERE account_id = ?")], "total and weekly points are the sum of the credits").toEqual([banked, banked]);
   }
 }
 
@@ -324,7 +324,7 @@ async function fuzz(seed: number, poker: boolean, hands: number): Promise<void> 
     if (!poker) await points(r, h);
     await money(r, h, before);
     before = new Map(await Promise.all([...r.coins0.keys()].map(async (id) => [id, await coins(id)] as const)));
-    if (n < hands && !(await nextHand(r, n))) return;
+    if (n < hands) expect(await nextHand(r, n), `hand ${n + 1} is dealt`).toBe(true);
   }
 }
 

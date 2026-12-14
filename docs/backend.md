@@ -850,7 +850,9 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   began or the table last stopped (`byAlarm`)), `reload` (that read),
   `alarmNow` (the alarm handler, now), `chatHistory` (the chat lines kept
   in memory), `messageFromStandIn` and `closeOfStandIn` (a message, or a
-  close, from a socket that is not the table's own) and
+  close, from a socket that is not the table's own), `legalMoves` (the
+  moves the rules allow a seat now) and `drawSeeds` (seeds from the
+  table's own source, as its next deals would draw them) and
   `internals`, which marks a test that still reads or replaces the engine's
   own fields: each such call needs a test hook in the engine's test build
   when the table moves to Rust

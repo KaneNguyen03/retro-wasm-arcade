@@ -205,18 +205,21 @@ about 5 seconds.
 The players:
 - **Honest.** A random legal move from the table's own list (Tiến lên),
   or fold, check or call, or a raise (Poker).
-- **Idle.** In some tables, one person never moves, and turns
-  auto-finish off on every socket it opens. Stand-ins play for it after
-  the turn timer.
+- **Idle.** In some tables, one person never plays or passes. It keeps
+  auto-finish on, and on each of its turns it sends a reaction, which
+  keeps it "present", before stand-ins play for it after the turn timer.
+  It must earn nothing (item 67, below).
 - **Hostile.** Before about every other move, one of these:
-  - a move out of turn, naming the seat whose turn it is;
+  - a move out of turn: one of the seat to move's own legal moves, naming
+    that seat; it must be refused as `not_your_turn`;
   - a legal move with a stale or future `ply`;
   - another seat's card, or an amount out of range;
   - a malformed message;
   - a message over `SOCKET_LIMITS.maxBytes`, or a binary one, then a
     resume;
   - a second join by room code;
-  - a second tab that replays the first socket's move at the same `ply`;
+  - a second tab that sends a random legal move at the `ply` the first
+    socket just played at;
   - two moves at one `ply` on one socket;
   - a dropped socket, then a resume;
   - leaving mid-hand.
@@ -258,7 +261,7 @@ never seeded).
 The turn timer runs (stand-ins move for the idle seat after it), but its
 lengths are checked by `server/test/table-timeouts.test.ts`, not here.
 
-### Known open issue: item 67
+### Found and fixed: item 67 (#154)
 
 At seed 5, hand 2, the idle player, with auto-finish left on, joined
 again by room code. The new socket reset its timeouts, so the seat
@@ -267,9 +270,11 @@ cards, the seat was marked `acted`: it finished 1st and banked 24 points
 without one move of its own. A reaction resets timeouts too.
 
 The owner's rule is that only a seat whose person made a move of their
-own earns. A fix is in progress (item 67). Until it lands, the fuzz's
-idle player turns auto-finish off on every socket. Afterwards it keeps
-auto-finish on and must earn nothing.
+own earns. #154 fixed it: an auto-finish never counts as one's own move.
+The fuzz now keeps the case: at seed 5 the idle seat reacts on each of
+its turns, so it is "present", and goes out by auto-finish. In hand 2 it
+finishes 1st and earns 0. Restoring the old line in `table.ts`
+(`acted || present`) makes the run fail.
 
 ## Later
 
