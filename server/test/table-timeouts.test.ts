@@ -289,23 +289,24 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
 
   it("a settlement applied late, before the table tries it again, pays once: the retry finds it done", async () => {
     const [host, guest] = await stakedPair();
-    host.send({ t: "start" });
-    await until(async () => (await snapshot(host.table, (v) => v.state!.hand?.escrow)) === "held", "the stakes held");
-    const ref = await snapshot(host.table, (v) => v.state!.hand!.ref!);
+    await plainDeals(host.table, true);
     let n = 0;
-    const landed = await control(host.table, (sql) => (sql.startsWith("UPDATE coin_hands SET settles") ? (++n === 1 ? "late" : "ok") : "ok"), 800);
-    for (let guard = 0; guard < 600 && n === 0; guard++) {
-      if ((await host.latest()).phase === "results") break;
-      let moved = false;
-      for (const p of [host, guest]) if (await p.act()) moved = true;
-      if (!moved) await advance(host.table, 1_000);
-    }
+    let open = () => {};
+    const gate = new Promise<void>((go) => (open = go));
+    const landed = await control(host.table, (sql) => (sql.startsWith("UPDATE coin_hands SET settles") ? (++n === 1 ? "late" : "ok") : "ok"), 0, gate);
+    host.send({ t: "start" });
+    await until(() => n > 0, "the settlement sent");
+    await gaveUp(host.table);
+    const ref = await snapshot(host.table, (v) => v.state!.hand!.ref!);
+    open();
     await until(() => landed.n > 0, "the late settlement");
     expect(n).toBe(1);
     await unstall(host.table);
     expect(await answered(host)).toBe(true);
     await until(async () => (await snapshot(host.table, (v) => v.state!.phase)) === "results", "the results");
-    expect((await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first<{ settles: number }>())!.settles).toBe(1);
+    const settles = (await env.DB.prepare("SELECT settles FROM coin_hands WHERE ref = ?").bind(ref).first<{ settles: number }>())!.settles;
+    const paid = (await env.DB.prepare("SELECT account_id FROM coin_ledger WHERE ref = ? AND reason = 'settle' ORDER BY account_id").bind(ref).all<{ account_id: string }>()).results.map((r) => r.account_id);
+    expect({ settles, paid }).toEqual({ settles: 1, paid: [host.id, guest.id].sort() });
     expect((await coinsOf(host.id)) + (await coinsOf(guest.id))).toBe(2000);
   });
 
