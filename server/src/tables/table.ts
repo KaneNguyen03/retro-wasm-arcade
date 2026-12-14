@@ -7,8 +7,8 @@
 // sends, checks every move with the rules crate (./rules.ts, the Rust crate
 // compiled to wasm), keeps the state in its storage, sends each player only
 // their own hand, and plays for anyone who does not move in time (a bot).
-// Coins: stakes are held through ../coins.ts when a hand starts and settled
-// when it ends (./escrow.ts), or refunded if it is aborted.
+// Coins: stakes are held through ../coins/coins.ts when a hand starts and settled
+// when it ends (../coins/escrow.ts), or refunded if it is aborted.
 //
 // It uses the WebSocket Hibernation API (ctx.acceptWebSocket): an idle table
 // costs no duration and may be evicted from memory at any time. Everything
@@ -19,7 +19,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
 import { AWAY_AFTER, BOT_NAMES, CLOCK, dealRows, GameId, IDLE_HANDS, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS, TABLE_LIMITS, tableBudgets } from "./config";
-import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "./escrow";
+import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "../coins/api";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../time";
 import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";

@@ -1,10 +1,10 @@
-// The coins side of the tables (src/tables/escrow.ts and the `extra`
+// The coins side of the tables (src/coins/escrow.ts and the `extra`
 // statements of settleHand): everything in one transaction, the pair caps
 // against chip dumping, and flags.
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { CoinError, holdStakes, settleHand } from "../src/coins";
-import { eligibility, settle, STAKE_RULES } from "../src/tables/escrow";
+import { CoinError, holdStakes, settleHand } from "../src/coins/coins";
+import { eligibility, settle, STAKE_RULES } from "../src/coins/escrow";
 import { ROOMS } from "../src/tables/config";
 import { dayOf, weekOf } from "../src/time";
 import { newAccount, MONDAY, HOUR, DAY } from "./helpers";

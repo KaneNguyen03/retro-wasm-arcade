@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28 (`60aafd7`)
-- Source: `docs/backend.md` "Coins are not money", `server/src/coins.ts`, `server/migrations/0002_coins.sql`, AGENTS.md; the legal and abuse reasoning in Context is inferred
+- Source: `docs/backend.md` "Coins are not money", `server/src/coins/coins.ts`, `server/migrations/0002_coins.sql`, AGENTS.md; the legal and abuse reasoning in Context is inferred
 
 ## Context
 
@@ -26,4 +26,4 @@ Stakes stay behind `TABLE_STAKES`, which is off.
 - Every PR touching coins or wagers needs the security review
   (`docs/security.md`).
 - Chip dumping between accounts is limited by pair caps in the escrow
-  (`server/src/tables/escrow.ts`).
+  (`server/src/coins/escrow.ts`).

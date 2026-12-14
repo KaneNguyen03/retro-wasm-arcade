@@ -1,13 +1,13 @@
 // The coins side of a table hand: who may stake, holding the stakes, and
 // settling them with the caps against chip dumping. Called by the table's
 // Durable Object (tables/table.ts) inside the Worker; nothing here is
-// reachable over HTTP. The money-like rules themselves are in ../coins.ts
+// reachable over HTTP. The money-like rules themselves are in ./coins.ts
 // (holdStakes, settleHand, refundHand: all-or-nothing D1 batches).
 
-import { CoinError, COINS, holdStakes, refundHand, settleHand, Stake } from "../coins";
+import { CoinError, COINS, holdStakes, refundHand, settleHand, Stake } from "./coins";
 import { dayOf, weekOf } from "../time";
 import { Limits, payouts, Payouts, StakedSeat } from "./settle";
-import { RoomRules } from "./config";
+import { RoomRules } from "../tables/config";
 
 /** The rules against chip dumping (docs/online-tables.md, "Chip dumping"). */
 export const STAKE_RULES = {
@@ -130,7 +130,7 @@ export async function alreadySettled(db: D1Database, ref: string): Promise<Settl
 }
 
 /**
- * Settles a hand: the rules' units become payouts (tables/settle.ts), and
+ * Settles a hand: the rules' units become payouts (coins/settle.ts), and
  * the pair and private-room counters move in the same transaction as the
  * coins. When another table changed the same counters in between (the named
  * CHECK fails), it reads them again and retries; after three tries the hand

@@ -56,7 +56,7 @@ and pass it only when you saw the code or a test refuse it.
   key only for the account that subject owns; the guest account is never
   merged, emptied or deleted; signing out a guest is refused.
 
-**Coins and wagers** (`server/src/coins.ts`, `0002_coins.sql`)
+**Coins and wagers** (`server/src/coins/`, `0002_coins.sql`)
 - No minting: coins come only from runs (capped daily), the daily bonus
   and the top-up, each once per day (try two claims at once with
   `Promise.all`), and settlement. Grep for every `UPDATE accounts SET coins`.
@@ -158,7 +158,7 @@ Verdict: BLOCK (critical or high open) | PASS (medium and low may follow up)
 Automated: scripts/security.sh <pass/fail, skipped tools>; server tests <pass/fail>
 
 ### Critical
-- `server/src/coins.ts:120`: <what is wrong>.
+- `server/src/coins/coins.ts:120`: <what is wrong>.
   Attack: <who does what, step by step, and what they gain>.
   Fix: <the change>.
 ### High

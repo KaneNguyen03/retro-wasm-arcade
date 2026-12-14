@@ -6,7 +6,7 @@ import { PRACTICE_BLINDS, PRACTICE_CHIPS, PRACTICE_DEFAULT_POINTS, PRACTICE_POIN
 export type RoomId = "beginner" | "standard" | "masters";
 
 export interface RoomRules {
-  /** The coin tier in ../coins.ts (TIERS): the most one seat can stake. */
+  /** The coin tier in ../coins/coins.ts (TIERS): the most one seat can stake. */
   coinTier: "bronze" | "silver" | "gold";
   /** Coins per unit of the rules' settlement. */
   unit: number;

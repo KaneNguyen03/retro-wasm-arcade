@@ -263,9 +263,9 @@ try {
   run("fail", "a module in a new subdirectory reaches into tables/", ({ write }) => write("server/src/util/x.ts", 'import { SEATS } from "../tables/config";\n'));
   run("fail", "tables/ imports a value from index.ts", ({ edit }) => edit("server/src/tables/lobby.ts", (t) => t.replace('import type { Env } from "../index";', 'import { Env } from "../index";')));
   run("fail", "a value import of index.ts through \"../\"", ({ edit }) => edit("server/src/tables/lobby.ts", (t) => t.replace('import type { Env } from "../index";', 'import { Env } from "../";')));
-  run("fail", "a top-level module imports a value from index.ts", ({ edit }) => edit("server/src/coins.ts", prepend('import { Env } from "./index";')));
-  run("fail", "a second module loads the wasm", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "../core.wasm";')));
-  run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/tables/escrow.ts", prepend('import w from "../core.wasm?module";')));
+  run("fail", "a top-level module imports a value from index.ts", ({ edit }) => edit("server/src/games.ts", prepend('import { Env } from "./index";')));
+  run("fail", "a second module loads the wasm", ({ edit }) => edit("server/src/coins/escrow.ts", prepend('import w from "../core.wasm";')));
+  run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/coins/escrow.ts", prepend('import w from "../core.wasm?module";')));
   run("fail", "server code swaps the wasm module", ({ write }) => write("server/src/extra.ts", 'import { useModule } from "./core";\nexport const swap = useModule;\n'));
   run("fail", "server code takes the loader as a namespace", ({ write }) => write("server/src/extra.ts", 'import * as loader from "./core";\nexport const swap = loader["useModule"];\n'));
   run("fail", "server code re-exports the whole loader", ({ write }) => write("server/src/extra.ts", 'export * from "./core";\n'));
@@ -306,7 +306,7 @@ try {
   domain("pass", "a domain imports shared code, folder and loose", [["server/src/shared/http.ts", "export const H = 1;\n"], ["server/src/coins/pay.ts", 'import { H } from "../shared/http";\nimport { dayOf } from "../time";\nexport const P = [H, dayOf];\n']]);
   domain("fail", "a file outside every domain imports a domain", [api("coins"), ["server/src/extra.ts", 'import { COINS } from "./coins/api";\nexport const E = COINS;\n']], "outside every domain may not use coins/");
   domain("fail", "a loose file is held to its domain's graph", [["server/src/board/top.ts", 'import { judge } from "../games";\nexport const T = judge;\n']], "board/ may not use runs/");
-  domain("pass", "a loose file is its domain's public file", [["server/src/tables/pay.ts", 'import { COINS } from "../coins";\nimport { judge } from "../games";\nexport const P = [COINS, judge];\n']]);
+  domain("pass", "a loose file is its domain's public file", [["server/src/tables/pay.ts", 'import { dailyLimitOf } from "../quota";\nimport { judge } from "../games";\nexport const P = [dailyLimitOf, judge];\n']]);
   run("fail", "the router imports a domain's private file", ({ write, edit }) => {
     write("server/src/coins/ledger.ts", "export const L = 1;\n");
     edit("server/src/index.ts", prepend('import { L } from "./coins/ledger";'));
@@ -364,7 +364,7 @@ try {
   domain("fail", "a misread regex cannot hide an import from another domain", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; import { L } from "../coins/ledger"; export const x = [n, L]; // /\n']], "did not read as an import");
   run("fail", "a loose file writes a table its domain does not own", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nexport const s = "INSERT INTO coin_ledger (a) VALUES (1)";\n'), false, "writes coin_ledger: only coins");
 
-  run("fail", "a DEBT entry that no longer happens", ({ edit }) => edit("server/src/tables/escrow.ts", (t) => t.replace("INSERT INTO coin_flags", "SELECT 1 FROM coin_flags")), false, "no longer happens");
+  run("fail", "a DEBT entry that no longer happens", ({ edit }) => edit("server/src/tables/points.ts", (t) => t.replace("INSERT INTO weekly", "SELECT 1 FROM weekly")), false, "no longer happens");
   run("fail", "a loose file moved into its domain but left in LOOSE", ({ write, edit, root }) => {
     const from = path.join(root, "server/src/names.ts");
     write("server/src/auth/names.ts", fs.readFileSync(from, "utf8").replace('"./gen/proto"', '"../gen/proto"'));
