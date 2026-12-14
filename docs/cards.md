@@ -182,11 +182,11 @@ review of PR #15): whether it fired told the player about the other hands.
 
 Offline, the player's turn shows "VỀ!" ("OUT!") and the play is made after
 0.8 s; any key or tap during that beat cancels it for the turn. Online, the
-server makes the play 0.8 s into the turn (`CLOCK.auto`), as the player's
-own move (`last.auto`); only the mover's state says it is coming
+server makes the play 0.8 s into the turn (`CLOCK.auto`), as their play on
+the wire (`last.auto`, `last.bot` false); only the mover's state says it is coming
 (`hand.auto`, and the mover's own `turnTotal`; everyone else sees the usual
-turn). It is never the player's own move: it neither keeps their seat nor
-earns the hand's weekly points, which need a play or a pass from their
+turn). It is never the player's own move: on its own it neither keeps their
+seat nor earns the hand's weekly points, which need a play or a pass from their
 socket (`docs/online-tables.md`, "Who earns"). The settings sheet turns it off
 ("Auto-finish (Tiến lên)", stored as `tl.auto`); online the page tells the
 table (`{"t":"auto"}`), which keeps it with the connection, never in

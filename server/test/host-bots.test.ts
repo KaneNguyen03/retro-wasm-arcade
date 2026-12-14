@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, Hand, PASS, RULES } from "../src/tables/rules";
 import { dropAlarm, patch, seeds, snapshot } from "./seams";
-import { advance, banked, coins, Msg, plainDeals, Player, playOut, privateRoom, refusal as send, settle, skew } from "./tables-helpers";
+import { advance, banked, coins, Msg, plainDeals, Player, playOut, privateRoom, refusal as send, settle, skew, until } from "./tables-helpers";
 
 /** The seat kinds of a state, in order. */
 const kinds = (s: Msg) => s.seats.map((x: any) => x.kind);
@@ -375,7 +375,10 @@ describe("auto-finish (Tiến lên)", () => {
 
   it("a player with no move of their own who comes back on a new socket just before an auto-finish earns nothing from it and has an idle hand (bot squad trace)", async () => {
     await backJustBefore(async (host) => {
-      expect((await host.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+      const code = host.state.code;
+      host.close();
+      await until(async () => (await snapshot(host.table, (v) => v.state!.seats[0].offlineSince)) !== null, "the player is offline");
+      expect((await host.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
     });
   });
 
@@ -388,13 +391,20 @@ describe("auto-finish (Tiến lên)", () => {
 
   it("a player who made one play of their own earns from a later auto-finish, even while away", async () => {
     const host = await duel();
-    let played = false;
-    for (let i = 0; i < 200 && !played; i++) {
+    let lead: Msg | null = null;
+    let from = 0;
+    for (let i = 0; i < 200 && !lead; i++) {
       const s = await host.latest();
-      if (s.phase === "playing" && s.hand.turn === s.you && s.hand.trick === null && !s.hand.auto) played = await host.act();
-      else await advance(host.table, 1_000);
+      if (s.phase === "playing" && s.hand.turn === s.you && s.hand.trick === null && !s.hand.auto) {
+        from = host.inbox.length;
+        expect(await host.act()).toBe(true);
+        lead = s;
+      } else await advance(host.table, 1_000);
     }
-    expect(played).toBe(true);
+    expect(lead).not.toBeNull();
+    const after = host.inbox.slice(from).find((m) => m.t === "state" && m.hand?.ply === lead!.hand.ply + 1);
+    const mine = BigInt(lead!.hand.mine);
+    expect(after?.last, "its own play, accepted").toMatchObject({ seat: 0, bot: false, move: Number(mine & -mine) });
     const autos = await watch(host, () =>
       patch(host.table, (st) => {
         st.seats[0].timeouts = AWAY_AFTER;

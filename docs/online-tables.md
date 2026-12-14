@@ -1142,8 +1142,8 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   one play accepted now (`docs/cards.md`, "auto-finish"), the server plays
   it for them 0.8 s into the turn (`CLOCK.auto`), as their play on the wire
   (`last.auto`, `last.bot` false), unless they turned it off. It depends
-  only on what that player sees. It is not a move of their own: it earns no
-  weekly points and does not keep the seat (see "Between hands" and "Who
+  only on what that player sees. It is not a move of their own: on its own it
+  earns no weekly points and does not keep the seat (see "Between hands" and "Who
   earns").
 - **Auto-pass (Tiến lên):** when the person to move holds fewer cards than
   any play that could beat the one on the table (`docs/cards.md`,
