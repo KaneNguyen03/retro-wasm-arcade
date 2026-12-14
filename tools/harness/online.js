@@ -359,7 +359,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.press("lobby", 2);
     const home = await d.until((a) => a.screen === "menu" && !a.moving, 120);
     check("the results card's LOBBY goes back to the hub", home, "still not at the hub");
-    await d.frames(60);
+    await d.frames(180);
     const asked = calls.slice(from).filter((c) => c.path === "/v1/me").length;
     check("back at the hub after a run, the finish's numbers stand: no /v1/me", asked === 0, `${asked} asked`);
   });
@@ -383,6 +383,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     check("the online lobby shows", Boolean(await probe((x) => x.online && x.screen === "lobby")), "no online lobby");
     const from = calls.length;
     await d.press("pause", 2);
+    await d.until((a) => Boolean(a.targets.lobby), 60);
     await d.press("lobby", 2);
     check("the table's sheet goes back to the hub", await d.until((a) => a.screen === "menu" && !a.moving, 120), "still not at the hub");
     const me = await waitCall((c) => c.path === "/v1/me" && calls.indexOf(c) >= from);
