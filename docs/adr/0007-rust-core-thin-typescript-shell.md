@@ -83,7 +83,7 @@ Not scheduled, and reconsidered only on these conditions:
   `proto` only), run in the server's wasm; `server/test/leaves.test.ts`
   keeps the TypeScript `judge` and `GAMES` they replaced as its oracle.
 - Since plan step 2.4 the stake arithmetic (`apportion` and `payouts`) is
-  `arcade_core::settle`, run in the server's wasm: `tables/settle.ts`
+  `arcade_core::settle`, run in the server's wasm: `coins/settle.ts`
   writes its numbers into one input area (`st_in_ptr`) and reads the answer
   from the output buffer (`st_payouts`), so it is no longer a leaf.
   `server/test/settle.test.ts` keeps the TypeScript it replaced as its

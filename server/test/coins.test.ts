@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { COINS, CoinError, holdStakes, refundHand, refundStaleHands, settleHand, TIERS } from "../src/coins";
+import { COINS, CoinError, holdStakes, refundHand, refundStaleHands, settleHand, TIERS } from "../src/coins/coins";
 import { cleanUp } from "../src/index";
 import { call, DAY, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
 

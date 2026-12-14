@@ -18,7 +18,7 @@
 // constraints in migrations/0002_coins.sql (balance >= 0, the daily loss cap,
 // a hand settled at most once) roll the whole batch back when broken.
 
-import { dayOf } from "./time";
+import { dayOf } from "../time";
 
 export const COINS = {
   /** The daily top-up lifts a balance below this back up to it. */

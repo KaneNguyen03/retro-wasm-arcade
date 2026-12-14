@@ -136,7 +136,7 @@ reviews:
     - path: "crates/core-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
-        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/tables/settle.ts). It may depend on the cards, proto and arcade-core
+        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, proto and arcade-core
         (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
         decision of its own.
         Flag: rule logic here (it belongs in crates/cards, a server decision in crates/core); a change to an exported function or refusal code
@@ -276,7 +276,7 @@ reviews:
       instructions: |
         The D1 schema, applied in order by scripts/deploy-api.sh. Add a new numbered file; never edit an
         applied one. Keep the coin CHECK constraints and triggers (balance never negative, the daily loss cap
-        equal to COINS.maxLossPerDay in server/src/coins.ts, a hand settled once). State each new table or
+        equal to COINS.maxLossPerDay in server/src/coins/coins.ts, a hand settled once). State each new table or
         index's write cost (docs/backend.md "Budget"). Needs the security-review skill.
 
     - path: "server/test/**"

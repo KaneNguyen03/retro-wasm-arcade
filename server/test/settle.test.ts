@@ -2,7 +2,7 @@
 // stakes held, a loser never pays more than its stake, only staked players
 // take part, and the caps against chip dumping cut flows.
 import { describe, expect, it } from "vitest";
-import { Flow, Limits, NO_LIMITS, Payouts, payouts, StakedSeat } from "../src/tables/settle";
+import { Flow, Limits, NO_LIMITS, Payouts, payouts, StakedSeat } from "../src/coins/settle";
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 

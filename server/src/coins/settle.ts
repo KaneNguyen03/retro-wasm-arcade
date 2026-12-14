@@ -1,5 +1,5 @@
 import { core, guarded } from "../core";
-import { readOut } from "./rules";
+import { readOut } from "../tables/rules";
 
 export interface StakedSeat {
   seat: number;

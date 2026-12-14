@@ -445,7 +445,7 @@ Coins ("xu") are a free in-game currency that players will be able to wager
 for fun at the online card tables, and lose. They are kept apart from
 points: points rank the weekly board and are never spent or wagered; coins
 never count on the board. These safeguards are fixed by the owner and hold
-in the design (`server/src/coins.ts`, `server/migrations/0002_coins.sql`):
+in the design (`server/src/coins/coins.ts`, `server/migrations/0002_coins.sql`):
 
 - **Only ever earned, and free.** Coins come from playing (one coin per
   point a run earns, at most 200 a day), the daily login bonus (50), future

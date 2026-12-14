@@ -26,4 +26,4 @@ Stakes stay behind `TABLE_STAKES`, which is off.
 - Every PR touching coins or wagers needs the security review
   (`docs/security.md`).
 - Chip dumping between accounts is limited by pair caps in the escrow
-  (`server/src/tables/escrow.ts`).
+  (`server/src/coins/escrow.ts`).

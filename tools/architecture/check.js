@@ -34,7 +34,6 @@ const DOMAINS = {
   tables: ["auth", "runs", "coins", "limits"],
 };
 const LOOSE = {
-  "coins.ts": { domain: "coins", until: "M2" },
   "crypto.ts": { domain: "shared", until: "M3" },
   "google.ts": { domain: "auth", until: "M3" },
   "names.ts": { domain: "auth", until: "M3" },
@@ -92,9 +91,8 @@ const DEBT = [
   { file: "tables/points.ts", writes: "accounts", n: 1, until: "M6" },
   { file: "tables/points.ts", writes: "weekly", n: 1, until: "M6" },
   { file: "tables/points.ts", writes: "table_writes", n: 1, until: "M6" },
-  { file: "tables/escrow.ts", writes: "coin_pairs", n: 1, until: "M2" },
-  { file: "tables/escrow.ts", writes: "coin_table_wins", n: 1, until: "M2" },
-  { file: "tables/escrow.ts", writes: "coin_flags", n: 1, until: "M2" },
+  { file: "coins/escrow.ts", imports: "tables/config.ts", n: 1, until: "M7" },
+  { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M7" },
 ];
 
 const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };

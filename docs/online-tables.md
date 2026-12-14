@@ -144,7 +144,7 @@ phone ── HTTPS POST /v1/tables/... ──> Worker (auth: device key; rate li
   │  <── ticket (one use, 60 s) ────────┘
   └── WebSocket /v1/tables/<id>/socket?ticket=… ──> the same object
                                         (hibernation API; alarm for clocks)
-                                        └── D1: coins escrow (coins.ts)
+                                        └── D1: coins escrow (coins/)
 TableLobby Durable Object "lobby": which public tables have seats (quick join)
 ```
 
@@ -1415,12 +1415,12 @@ yet · no coins". With `"on"`:
   (bots never stake; one player against bots risks nothing).
 - **How much:** each staked seat holds `hold` coins in escrow at the deal
   (`holdStakes`, all or none): Beginner 50 (5 a unit), Standard 100 (10 a
-  unit), Masters 150 (15 a unit); within the tiers' caps in `coins.ts`
+  unit), Masters 150 (15 a unit); within the tiers' caps in `coins/coins.ts`
   (bronze 50, silver 200, gold 1,000) and the daily loss cap (2,000), both
   also enforced by the database.
 - **Settlement:** the rules crate's units (places, chops, left-overs,
   outright win; `docs/cards.md`) times the unit, between staked players only
-  (`arcade_core::settle::payouts` in the server's wasm, through `tables/settle.ts`): a loser pays at most its stake; when one cannot pay
+  (`arcade_core::settle::payouts` in the server's wasm, through `coins/settle.ts`): a loser pays at most its stake; when one cannot pay
   in full the winners share what was paid in proportion; payouts add up to
   exactly the stakes held. `settleHand` runs once per hand (database CHECK).
 - **Abort:** a hand that cannot finish (20 minutes, a rules error, a stored

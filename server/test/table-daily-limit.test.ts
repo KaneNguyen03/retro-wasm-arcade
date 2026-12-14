@@ -4,7 +4,7 @@ import { handle } from "../src/index";
 import { CLOSE_REMOVED, CLOSE_TABLES_FULL } from "../src/gen/proto";
 import { quotaResetAt } from "../src/quota";
 import { CLOCK, ROOMS, TABLE_LIMITS } from "../src/tables/config";
-import { settle as settleStakes } from "../src/tables/escrow";
+import { settle as settleStakes } from "../src/coins/escrow";
 import { utcDayOf } from "../src/time";
 import { call, freshIp, MINUTE, newAccount, NOW } from "./helpers";
 import { D1_WRITES, DO_ROWS_READ, DO_ROWS_WRITTEN } from "./quota-texts";

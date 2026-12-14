@@ -4,10 +4,10 @@
 // reachable over HTTP. The money-like rules themselves are in ../coins.ts
 // (holdStakes, settleHand, refundHand: all-or-nothing D1 batches).
 
-import { CoinError, COINS, holdStakes, refundHand, settleHand, Stake } from "../coins";
+import { CoinError, COINS, holdStakes, refundHand, settleHand, Stake } from "./coins";
 import { dayOf, weekOf } from "../time";
 import { Limits, payouts, Payouts, StakedSeat } from "./settle";
-import { RoomRules } from "./config";
+import { RoomRules } from "../tables/config";
 
 /** The rules against chip dumping (docs/online-tables.md, "Chip dumping"). */
 export const STAKE_RULES = {

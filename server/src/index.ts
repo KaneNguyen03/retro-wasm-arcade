@@ -9,7 +9,7 @@ import { blockedNickname, cleanNickname } from "./names";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "./crypto";
 import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
 import { googleKeys, googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
-import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins";
+import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins/api";
 import { dealRows, gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS, tableBudgets } from "./tables/config";
 import type { AdmitRequest } from "./tables/table";
 import { HAND_POINTS_KEPT_MS } from "./tables/points";
