@@ -1,7 +1,6 @@
 import type { Env } from "../index";
 import { invalidate } from "../board/api";
-import { limitIp } from "../limits/api";
-import { dailyLimitOf } from "../quota";
+import { dailyLimitOf, limitIp } from "../limits/api";
 import { HOUR_MS, LIMITS } from "../shared/config";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "../shared/crypto";
 import { HttpError, json } from "../shared/http";

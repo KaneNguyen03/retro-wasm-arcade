@@ -1,0 +1,95 @@
+import type { Env } from "../index";
+import { newId, sha256 } from "../shared/crypto";
+import { clientIp, HttpError } from "../shared/http";
+import { dealRows, TABLE_LIMITS, tableBudgets } from "../tables/config";
+import { dayOf, utcDayOf } from "../time";
+
+/**
+ * The address key the tables count hands by: the IPv4 address, or the /56 of
+ * an IPv6 address (a home or phone usually holds a /56 or a /64), hashed with
+ * a salt made fresh each day. The daily clean-up deletes old salts with the
+ * day's counts, so a key from an earlier day cannot be turned back into an
+ * address (docs/backend.md: address hashes are kept a day).
+ */
+export function tableAddress(req: Request): string {
+  const ip = clientIp(req);
+  const m = /^(.*)::\/64$/.exec(ip);
+  if (!m) return ip;
+  const groups = m[1].split(":");
+  groups[3] = (parseInt(groups[3] || "0", 16) & 0xff00).toString(16);
+  return groups.join(":") + "::/56";
+}
+
+export async function tableAddressKey(env: Env, req: Request, now: number): Promise<string> {
+  const key = `tables_salt:${dayOf(now)}`;
+  await env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").bind(key, newId() + newId()).run();
+  const row = await env.DB.prepare("SELECT value FROM meta WHERE key = ?").bind(key).first<{ value: string }>();
+  return (await sha256((row ? row.value : "") + tableAddress(req))).slice(0, 32);
+}
+
+export async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
+  const [counts, all, open] = await env.DB.batch<Record<string, number | string>>([
+    env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, `ip:${ipKey}`),
+    env.DB.prepare("SELECT writes, d1_rows, requests FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
+    env.DB.prepare("SELECT COUNT(*) AS holds FROM table_holds WHERE at > ?").bind(now - TABLE_LIMITS.holdLastsMs),
+  ]);
+  const hands = counts.results as { account_id: string; hands: number }[];
+  const day = (all.results as { writes: number; d1_rows: number; requests: number }[])[0] ?? { writes: 0, d1_rows: 0, requests: 0 };
+  const held = (open.results as { holds: number }[])[0]?.holds ?? 0;
+  const budgets = tableBudgets(env);
+  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > budgets.writes || day.d1_rows + dealRows(2) > budgets.d1Rows || day.requests >= budgets.requests) {
+    return tablesFull();
+  }
+  if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
+    return new HttpError(429, "daily_hands", "that is all the hands for today");
+  }
+  return null;
+}
+
+export function tablesFull(): HttpError {
+  return new HttpError(429, "tables_full", "the tables are full until 00:00 UTC");
+}
+
+export async function tablesStopped(env: Env, now: number): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT writes, requests FROM table_writes WHERE day = ?").bind(utcDayOf(now)).first<{ writes: number; requests: number }>();
+  const budgets = tableBudgets(env);
+  return (row?.writes ?? 0) >= budgets.stop || (row?.requests ?? 0) >= budgets.requestsStop;
+}
+
+export function charge(db: D1Database, releases: string[], charges: { keys: string[]; hands: number; day: number }[]): D1PreparedStatement[] {
+  return [
+    ...releases.map((ref) => db.prepare("DELETE FROM table_holds WHERE ref = ?").bind(ref)),
+    ...charges.flatMap((c) => c.keys.map((k) => db.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(c.hands, k, c.day))),
+  ];
+}
+
+export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number): D1PreparedStatement {
+  return db.prepare(
+    "INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests RETURNING day, writes, requests",
+  ).bind(day, writes, rows, requests);
+}
+
+export function reserve(
+  db: D1Database,
+  deal: { day: number; utc: number; hold: string; keys: string[]; now: number; cost: number; mine: { writes: number; rows: number }; budgets: { d1Rows: number; writes: number; requestsStop: number } },
+): D1PreparedStatement[] {
+  const { day, utc, hold, keys, now, cost, mine, budgets } = deal;
+  return [
+    db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands, d1_rows) VALUES (?, 0, 0, 1)").bind(utc),
+    db.prepare(
+      "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?",
+    ).bind(cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold, budgets.requestsStop),
+    db.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
+    ...keys.map((k) =>
+      db.prepare(
+        "INSERT INTO table_hands (account_id, day, hands) SELECT ?, ?, 1 WHERE changes() > 0 ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1",
+      ).bind(k, day),
+    ),
+    db.prepare("SELECT ref FROM table_holds WHERE ref = ?").bind(hold),
+    db.prepare(`SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (${keys.map(() => "?").join(", ")})`).bind(day, ...keys),
+  ];
+}
+
+export function tallyRows(db: D1Database, day: number, rows: number): D1PreparedStatement {
+  return db.prepare("INSERT INTO table_writes (day, d1_rows) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET d1_rows = d1_rows + excluded.d1_rows").bind(day, rows);
+}

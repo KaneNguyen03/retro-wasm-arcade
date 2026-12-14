@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { handle } from "../src/index";
 import { CLOSE_REMOVED, CLOSE_TABLES_FULL } from "../src/gen/proto";
-import { quotaResetAt } from "../src/quota";
+import { quotaResetAt } from "../src/limits/quota";
 import { CLOCK, ROOMS, TABLE_LIMITS } from "../src/tables/config";
 import { settle as settleStakes } from "../src/coins/escrow";
 import { utcDayOf } from "../src/time";

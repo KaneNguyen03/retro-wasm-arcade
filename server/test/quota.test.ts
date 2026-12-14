@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailyLimitOf, quotaResetAt } from "../src/quota";
+import { dailyLimitOf, quotaResetAt } from "../src/limits/quota";
 import { DAY } from "./helpers";
 import { D1_READS, D1_WRITES, DO_TEXTS } from "./quota-texts";
 

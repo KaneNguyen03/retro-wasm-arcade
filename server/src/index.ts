@@ -4,17 +4,16 @@
 
 import { BEST_BONUS, judge, pointsFor } from "./games";
 import { BOARD_RANK_CAP, CLOSE_TABLES_FULL, GAME_IDS, RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "./gen/proto";
-import { dailyLimitOf, quotaResetAt } from "./quota";
 import { dayOf, utcDayOf, weekOf, weekStart } from "./time";
-import type { Account, KeySource } from "./auth/api";
+import type { KeySource } from "./auth/api";
 import { authed, createAccount, googleKeys, googleLink, googleNonce, keyOf, newRecovery, profile, recover, requireAccount, setNickname, signOut } from "./auth/api";
 import { boardGen, invalidate } from "./board/api";
 import { claimDaily, CoinError, COINS, coinSummary, refundStaleHands } from "./coins/api";
-import { countIp, ipHashOf, limitIp, limitReads, overIpLimit } from "./limits/api";
+import { countIp, countRankAddress, dailyCap, dailyLimitOf, ipHashOf, limitIp, limitReads, overIpLimit, quotaResetAt, rankBudget, reserveRank, settleRank, tableAddressKey, tablesFull, tablesStopped, uncountRankAddress } from "./limits/api";
 import { HOUR_MS, LIMITS } from "./shared/config";
 import { newId, sha256 } from "./shared/crypto";
-import { clientIp, HttpError, json } from "./shared/http";
-import { dealRows, gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS, tableBudgets } from "./tables/config";
+import { HttpError, json } from "./shared/http";
+import { gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink, TABLE_LIMITS, tableBudgets } from "./tables/config";
 import type { AdmitRequest } from "./tables/table";
 import { HAND_POINTS_KEPT_MS } from "./tables/points";
 
@@ -23,6 +22,7 @@ export { CardTable } from "./tables/table";
 export { TableLobby } from "./tables/lobby";
 export { LIMITS } from "./shared/config";
 export { clientIp, ipv6Prefix64 } from "./shared/http";
+export { tableAddress } from "./limits/api";
 
 export interface Env {
   DB: D1Database;
@@ -63,10 +63,7 @@ export interface Deps {
   waitUntil?: (work: Promise<unknown>) => void;
 }
 
-
-
 // --- Responses -------------------------------------------------------------
-
 
 function dailyLimitReached(): HttpError {
   return new HttpError(503, "daily_limit", "the free plan's daily limit is reached; it resets at 00:00 UTC");
@@ -91,7 +88,6 @@ async function saysDailyLimit(res: Response): Promise<boolean> {
   const body = (await res.clone().json().catch(() => null)) as { error?: unknown } | null;
   return body?.error === "daily_limit";
 }
-
 
 function allowedOrigin(origin: string | null, env: Env): boolean {
   if (!origin) {
@@ -156,9 +152,6 @@ async function body(req: Request): Promise<Record<string, unknown>> {
   }
   throw new HttpError(400, "bad_json");
 }
-
-
-
 
 const TICKET = /^[A-Za-z0-9_-]{22}$/;
 
@@ -335,38 +328,19 @@ interface RankAdmission {
   meterFrom: number;
 }
 
-function rankBudget(env: Env): { perAccount: number; meterFrom: number; fromList: boolean } {
-  const test = env.RANK_BUDGET_TEST;
-  if (test !== undefined && /^\d+$/.test(test)) return { perAccount: Number(test), meterFrom: 0, fromList: false };
-  return { perAccount: LIMITS.rankCountsPerAccountHour, meterFrom: LIMITS.rankMeterRows, fromList: true };
-}
-
 async function admitRankCount(env: Env, req: Request, now: number, budget: { perAccount: number; meterFrom: number }, week: number, account: string): Promise<RankAdmission | null> {
   const day = utcDayOf(now);
   const hour = Math.floor(now / HOUR_MS);
   const address = `rankcount:${await ipHashOf(env, req)}`;
   const tables = tableBudgets(env).d1Rows;
   const [reserved, accountRow, addressRow] = await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO table_writes (day, rank_rows, d1_rows, rank_writes)
-       SELECT ?1, ?2, ?3, ?3
-       WHERE ?2 <= ?4 AND ?3 <= ?5 AND ?3 <= ?12
-         AND COALESCE((SELECT count FROM rate_limits WHERE key = ?6 AND window_start >= ?7), 0) < ?8
-         AND COALESCE((SELECT CASE WHEN fresh_hour >= ?7 THEN fresh_count ELSE 0 END FROM weekly WHERE week = ?9 AND account_id = ?10), ?11) < ?11
-       ON CONFLICT(day) DO UPDATE SET rank_rows = rank_rows + ?2, d1_rows = d1_rows + ?3, rank_writes = rank_writes + ?3
-         WHERE rank_rows + ?2 <= ?4 AND d1_rows + ?3 <= ?5 AND rank_writes + ?3 <= ?12
-       RETURNING day`,
-    ).bind(day, LIMITS.rankReserveRows, LIMITS.rankBudgetWrites, LIMITS.rankRowsDay, tables, address, hour, LIMITS.rankCountsPerIpHour, week, account, budget.perAccount, Math.floor(tables * LIMITS.rankWritesShare)),
+    reserveRank(env.DB, day, tables, address, hour, week, account, budget.perAccount),
     env.DB.prepare(
       `UPDATE weekly SET fresh_count = CASE WHEN fresh_hour >= ?3 THEN fresh_count + 1 ELSE 1 END, fresh_hour = MAX(fresh_hour, ?3)
        WHERE week = ?1 AND account_id = ?2 AND changes() = 1
        RETURNING fresh_hour`,
     ).bind(week, account, hour),
-    env.DB.prepare(
-      `INSERT INTO rate_limits (key, window_start, count) SELECT ?1, ?2, 1 WHERE changes() = 1
-       ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start >= excluded.window_start THEN count + 1 ELSE 1 END, window_start = MAX(window_start, excluded.window_start)
-       RETURNING window_start`,
-    ).bind(address, hour),
+    countRankAddress(env.DB, address, hour),
   ]);
   if (!reserved.results.length) return null;
   const accountHour = (accountRow.results[0] as { fresh_hour: number } | undefined)?.fresh_hour ?? hour;
@@ -377,7 +351,7 @@ async function admitRankCount(env: Env, req: Request, now: number, budget: { per
 async function settleRankCount(env: Env, admission: RankAdmission, read: number, rank: number | null, now: number): Promise<void> {
   const metered = rank !== null && read >= admission.meterFrom;
   const statements = [
-    env.DB.prepare("UPDATE table_writes SET rank_rows = rank_rows + ?2, d1_rows = d1_rows - ?3, rank_writes = rank_writes - ?3 WHERE day = ?1").bind(admission.day, read - LIMITS.rankReserveRows, metered ? 1 : 0),
+    settleRank(env.DB, admission.day, read, metered),
   ];
   if (metered) {
     statements.push(
@@ -391,7 +365,7 @@ async function settleRankCount(env: Env, admission: RankAdmission, read: number,
            seen_at = CASE WHEN ?4 IS NOT NULL AND (seen_at IS NULL OR seen_at <= ?5) THEN ?5 ELSE seen_at END
          WHERE week = ?1 AND account_id = ?2`,
       ).bind(admission.week, admission.account, admission.accountHour, rank, now),
-      env.DB.prepare("UPDATE rate_limits SET count = MAX(0, count - 1) WHERE key = ?1 AND window_start = ?2").bind(admission.address, admission.addressHour),
+      uncountRankAddress(env.DB, admission.address, admission.addressHour),
     );
   }
   await env.DB.batch(statements);
@@ -668,60 +642,8 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
 
 // --- Online tables -------------------------------------------------------------
 
-/**
- * The address key the tables count hands by: the IPv4 address, or the /56 of
- * an IPv6 address (a home or phone usually holds a /56 or a /64), hashed with
- * a salt made fresh each day. The daily clean-up deletes old salts with the
- * day's counts, so a key from an earlier day cannot be turned back into an
- * address (docs/backend.md: address hashes are kept a day).
- */
-export function tableAddress(req: Request): string {
-  const ip = clientIp(req);
-  const m = /^(.*)::\/64$/.exec(ip);
-  if (!m) return ip;
-  const groups = m[1].split(":");
-  groups[3] = (parseInt(groups[3] || "0", 16) & 0xff00).toString(16);
-  return groups.join(":") + "::/56";
-}
-
-async function tableAddressKey(env: Env, req: Request, now: number): Promise<string> {
-  const key = `tables_salt:${dayOf(now)}`;
-  await env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").bind(key, newId() + newId()).run();
-  const row = await env.DB.prepare("SELECT value FROM meta WHERE key = ?").bind(key).first<{ value: string }>();
-  return (await sha256((row ? row.value : "") + tableAddress(req))).slice(0, 32);
-}
-
-async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
-  const [counts, all, open] = await env.DB.batch<Record<string, number | string>>([
-    env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, `ip:${ipKey}`),
-    env.DB.prepare("SELECT writes, d1_rows, requests FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
-    env.DB.prepare("SELECT COUNT(*) AS holds FROM table_holds WHERE at > ?").bind(now - TABLE_LIMITS.holdLastsMs),
-  ]);
-  const hands = counts.results as { account_id: string; hands: number }[];
-  const day = (all.results as { writes: number; d1_rows: number; requests: number }[])[0] ?? { writes: 0, d1_rows: 0, requests: 0 };
-  const held = (open.results as { holds: number }[])[0]?.holds ?? 0;
-  const budgets = tableBudgets(env);
-  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > budgets.writes || day.d1_rows + dealRows(2) > budgets.d1Rows || day.requests >= budgets.requests) {
-    return tablesFull();
-  }
-  if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
-    return new HttpError(429, "daily_hands", "that is all the hands for today");
-  }
-  return null;
-}
-
-function tablesFull(): HttpError {
-  return new HttpError(429, "tables_full", "the tables are full until 00:00 UTC");
-}
-
 function tableBusy(): HttpError {
   return new HttpError(503, "busy", "the table is busy; try again");
-}
-
-async function tablesStopped(env: Env, now: number): Promise<boolean> {
-  const row = await env.DB.prepare("SELECT writes, requests FROM table_writes WHERE day = ?").bind(utcDayOf(now)).first<{ writes: number; requests: number }>();
-  const budgets = tableBudgets(env);
-  return (row?.writes ?? 0) >= budgets.stop || (row?.requests ?? 0) >= budgets.requestsStop;
 }
 
 /** Asks a table to seat (or re-seat) the account; the answer carries a one-use socket ticket. */

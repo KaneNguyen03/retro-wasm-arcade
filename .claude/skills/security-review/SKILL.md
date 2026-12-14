@@ -9,7 +9,7 @@ You are the second pair of eyes, not the author. Read the diff with
 `gh pr diff <n>` and the files around it; do not take the PR description's
 word for what the code does. `docs/backend.md` is the design (read "What is
 and is not protected" and "Coins are not money" first); the code is
-`server/src/*.ts`, `server/migrations/*.sql`, `web/arcade_net.js`,
+`server/src/**/*.ts`, `server/migrations/*.sql`, `web/arcade_net.js`,
 `src/online.rs`. `docs/security.md` has the process.
 
 ## 1. Run the automated half
