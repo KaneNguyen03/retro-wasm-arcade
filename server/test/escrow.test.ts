@@ -1,4 +1,4 @@
-// The coins side of the tables (src/tables/escrow.ts and the `extra`
+// The coins side of the tables (src/coins/escrow.ts and the `extra`
 // statements of settleHand): everything in one transaction, the pair caps
 // against chip dumping, and flags.
 import { env } from "cloudflare:test";

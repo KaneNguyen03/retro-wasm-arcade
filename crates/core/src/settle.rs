@@ -5,7 +5,7 @@
 //! without a stake (too new, no coins, at the daily loss cap) neither pay nor
 //! get paid: their units are left out, so coins only ever move between staked
 //! players, and the payouts add up to exactly the stakes held (what
-//! `settleHand` in `server/src/coins.ts` requires).
+//! `settleHand` in `server/src/coins/coins.ts` requires).
 //!
 //! 1. Each staked seat's result in coins is its units times the table's unit.
 //! 2. A loser pays at most its stake (what is held in escrow).

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28 (`60aafd7`)
-- Source: `docs/backend.md` "Coins are not money", `server/src/coins.ts`, `server/migrations/0002_coins.sql`, AGENTS.md; the legal and abuse reasoning in Context is inferred
+- Source: `docs/backend.md` "Coins are not money", `server/src/coins/coins.ts`, `server/migrations/0002_coins.sql`, AGENTS.md; the legal and abuse reasoning in Context is inferred
 
 ## Context
 

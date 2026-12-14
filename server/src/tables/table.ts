@@ -7,8 +7,8 @@
 // sends, checks every move with the rules crate (./rules.ts, the Rust crate
 // compiled to wasm), keeps the state in its storage, sends each player only
 // their own hand, and plays for anyone who does not move in time (a bot).
-// Coins: stakes are held through ../coins.ts when a hand starts and settled
-// when it ends (./escrow.ts), or refunded if it is aborted.
+// Coins: stakes are held through ../coins/coins.ts when a hand starts and settled
+// when it ends (../coins/escrow.ts), or refunded if it is aborted.
 //
 // It uses the WebSocket Hibernation API (ctx.acceptWebSocket): an idle table
 // costs no duration and may be evicted from memory at any time. Everything
