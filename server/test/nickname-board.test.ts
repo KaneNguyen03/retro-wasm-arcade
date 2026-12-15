@@ -38,7 +38,7 @@ describe("a nickname change makes this isolate's board stale, as the router asks
     expect((await view()).names).toContain("Alpha");
     expect((await view()).fills, "a second view within the cache's life reads nothing").toBe(0);
 
-    expect((await rename("Bravo", view)).status, "the board is filled again while the rename is being written").toBe(200);
+    expect((await rename("Bravo", view)).status, "the board is viewed while the rename is being written").toBe(200);
     expect(await view(), "so it is made stale after the write, not before").toEqual({ fills: 1, names: ["Bravo"] });
 
     expect((await rename("Charlie", "fail")).status).toBe(500);

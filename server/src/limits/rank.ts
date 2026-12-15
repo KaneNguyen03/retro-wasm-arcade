@@ -8,7 +8,8 @@ export function rankBudget(env: Env): { perAccount: number; meterFrom: number; f
 }
 
 /** The board's condition on the player's weekly row: SQL text only `board/leaderboard.ts` makes, once, from a constant. */
-export type FreshCondition = string & { readonly freshCondition: true };
+declare const freshBrand: unique symbol;
+export type FreshCondition = string & { readonly [freshBrand]: true };
 
 /** `fresh` is read in this statement so the check and the reservation are one; it may use ?7 (the hour), ?9 (the week), ?10 (the account) and ?11 (the account's budget). */
 export function reserveRank(db: D1Database, day: number, tables: number, address: string, hour: number, week: number, account: string, perAccount: number, fresh: FreshCondition): D1PreparedStatement {

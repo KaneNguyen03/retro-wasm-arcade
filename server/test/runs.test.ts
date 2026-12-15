@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import coreWasm from "../src/core.wasm";
 import { useModule } from "../src/core";
-import { judge, pointsFor, WIN_BONUS, BEST_BONUS } from "../src/games";
+import { judge, pointsFor, WIN_BONUS, BEST_BONUS } from "../src/runs/games";
 import { LIMITS } from "../src/index";
 import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
 import echoWasm from "./echo.wasm";

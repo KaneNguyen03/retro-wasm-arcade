@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import coreWasm from "../src/core.wasm";
 import { useModule } from "../src/core";
-import { judge, pointsFor } from "../src/games";
+import { judge, pointsFor } from "../src/runs/games";
 import { BEST_BONUS, DAY_MS, GAME_IDS, MAX_FROM_SCORE, VN_OFFSET_MS, WIN_BONUS } from "../src/gen/proto";
 import { dayOf, weekOf, weekStart } from "../src/time";
 import echoWasm from "./echo.wasm";

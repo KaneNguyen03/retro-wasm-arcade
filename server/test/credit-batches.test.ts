@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { bank } from "../src/tables/points";
+import { bank } from "../src/runs/points";
 import { weekOf, weekStart } from "../src/time";
 import { call, HOUR, MINUTE, MONDAY, newAccount, NOW, play } from "./helpers";
 

@@ -26,7 +26,7 @@ who did not leave and made a move of their own (a play or a pass from their
 socket); at a hand won at the deal, its winner only, when present.
 
 The table queues the seats that earned as a credit in its state, saves the
-hand's end, then banks the credit in one D1 batch (`server/src/tables/points.ts`):
+hand's end, then banks the credit in one D1 batch (`server/src/runs/points.ts`):
 a `hand_points` row per account (its primary key makes a repeat change
 nothing), the account's and the week's points only when that row is new,
 under the daily cap shared with runs (`proto::DAILY_POINTS`), and the rows

@@ -34,7 +34,6 @@ const DOMAINS = {
   tables: ["auth", "runs", "coins", "limits"],
 };
 const LOOSE = {
-  "games.ts": { domain: "runs", until: "M6" },
   "time.ts": { domain: "shared", until: "M7" },
 };
 const COIN_TABLES = ["coin_settings", "coin_claims", "coin_ledger", "coin_hands", "coin_holds", "coin_table_wins", "coin_pairs", "coin_flags"];
@@ -56,7 +55,7 @@ const EXCEPTIONS = [
   {
     name: "finishRun's credit",
     owner: "runs",
-    file: "index.ts",
+    file: "runs/runs.ts",
     why: "one UPDATE accounts SET writes a run's points and its play coins; split, it would write the row twice and move the read that gives the coin ledger's balance_after",
     sql: "UPDATE accounts SET total = total + (SELECT points FROM tickets WHERE id = ?1), runs = runs + 1, day_points = CASE WHEN day = ?3 THEN day_points ELSE 0 END + (SELECT points FROM tickets WHERE id = ?1), day = ?3, coins = coins + (SELECT coins FROM tickets WHERE id = ?1), coin_day_play = CASE WHEN coin_day = ?3 THEN coin_day_play ELSE 0 END + (SELECT coins FROM tickets WHERE id = ?1), coin_day_loss = CASE WHEN coin_day = ?3 THEN coin_day_loss ELSE 0 END, coin_day = ?3 WHERE id = ?2",
   },
@@ -64,10 +63,7 @@ const EXCEPTIONS = [
 const DEBT = [
   { file: "index.ts", writes: "meta", n: 1, until: "M7" },
   { file: "index.ts", writes: "rate_limits", n: 1, until: "M7" },
-  { file: "index.ts", writes: "accounts", n: 1, until: "M6" },
-  { file: "index.ts", writes: "tickets", n: 9, until: "M7" },
-  { file: "index.ts", writes: "bests", n: 1, until: "M6" },
-  { file: "index.ts", writes: "coin_ledger", n: 1, until: "M6" },
+  { file: "index.ts", writes: "tickets", n: 1, until: "M7" },
   { file: "index.ts", writes: "table_writes", n: 1, until: "M7" },
   { file: "index.ts", writes: "coin_claims", n: 1, until: "M7" },
   { file: "index.ts", writes: "coin_hands", n: 1, until: "M7" },
@@ -76,11 +72,7 @@ const DEBT = [
   { file: "index.ts", writes: "hand_points", n: 1, until: "M7" },
   { file: "index.ts", imports: "tables/config.ts", n: 1, until: "M7" },
   { file: "index.ts", imports: "tables/table.ts", n: 3, until: "M7" },
-  { file: "index.ts", imports: "tables/points.ts", n: 1, until: "M7" },
   { file: "index.ts", imports: "tables/lobby.ts", n: 2, until: "M7" },
-  { file: "tables/points.ts", writes: "hand_points", n: 1, until: "M6" },
-  { file: "tables/points.ts", writes: "accounts", n: 1, until: "M6" },
-  { file: "tables/points.ts", writes: "weekly", n: 1, until: "M6" },
   { file: "coins/escrow.ts", imports: "tables/config.ts", n: 1, until: "M7" },
   { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M7" },
   { file: "limits/tables.ts", imports: "tables/config.ts", n: 1, until: "M7" },
