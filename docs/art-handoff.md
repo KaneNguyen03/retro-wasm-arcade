@@ -124,7 +124,11 @@ source. What is missing is verification and review, not code.
   own sounds instead (`card_recipe`): a deal flick, a slap per card played
   (`sound::slap`), a knock for a pass or a check, chip clicks per big blind
   (`sound::chips`), a fold, a flip and a refused move, each played with up
-  to 4% of rate variation (`sound::play_card`). Every card recipe differs
+  to 4% of rate variation (`sound::play_card`); and for the turn, a note up
+  the scale for each card picked and a lower one for a card put back
+  (`sound::pick`), a two-note chime when the player's turn comes, and a
+  tick for each of the last five seconds of it online (a higher one for the
+  last; Poker ticks once, at five). Every card recipe differs
   by more than 10% in start pitch, end pitch or length from every effect
   tone of the open-source card games studied for the redesign: newHoldem
   (`soundFx.ts`), DeskPark (`sound.ts`), taiwan-big-two-ai (`audio.js`) and
@@ -132,9 +136,9 @@ source. What is missing is verification and review, not code.
   seconds) in `STUDIED` in the tests. A noise tone's pitch there is its
   re-draw rate, compared with the studied band-pass centre: a tripwire, not
   proof. The volumes follow the Bàn Êm spec (section 5), which keeps the
-  card sounds below the arcade effects. The 5-second turn warning keeps
-  the old Hit until the spec's TimerTick exists, so it never sounds like a
-  check. Each recipe is a list of `Tone`s played `count` times in turn,
+  card sounds below the arcade effects; the picks play at 0.4. Some spec
+  recipes moved a little to clear `STUDIED`: the picks last 28 ms, the
+  chime is 587 then 880 Hz (80 and 130 ms), the last tick 80 ms. Each recipe is a list of `Tone`s played `count` times in turn,
   every pass `gap` seconds later and `fall` quieter (`card_recipe`). While a card game is drawn (`sound::hush_music`, every frame) the
   music fades down, and it comes back two frames after the game leaves the
   screen (`window.arcadeAudio.hushed`).

@@ -183,9 +183,9 @@ const AUTO_KEY: &str = "tl.auto";
 pub fn auto_finish_on() -> bool {
     store_get(AUTO_KEY) != 2
 }
-/// Sound, music, glow, motion, auto-finish, language, card style, felt,
-/// drag, four-colour and auto-flip.
-const SETTINGS_ROWS: f32 = 11.0;
+/// Sound, music, vibration, glow, motion, auto-finish, language, card
+/// style, felt, drag, four-colour and auto-flip.
+const SETTINGS_ROWS: f32 = 12.0;
 
 /// Reads the reduced-motion choice: the stored one, else the system's.
 pub fn init_motion() {
@@ -908,9 +908,10 @@ impl Lobby {
         let music_on = setting == Setting::All;
         let glow_on = post::active();
         let mut y = region.y + 4.0 - off;
-        let rows: [(Icon, S, &str, bool, bool); 5] = [
+        let rows: [(Icon, S, &str, bool, bool); 6] = [
             (Icon::Speaker, S::Sound, "sound", sound_on, true),
             (Icon::Music, S::Music, "music", music_on, sound_on),
+            (Icon::Vibrate, S::Vibrate, "vibrate", crate::device::vibration(), crate::device::can_vibrate()),
             (Icon::Sun, S::Glow, "glow", glow_on, true),
             (Icon::Motion, S::Motion, "motion", reduced, true),
             (Icon::Games, S::AutoFinish, "auto_finish", auto_finish_on(), true),
@@ -923,6 +924,7 @@ impl Lobby {
             ui::draw_icon(icon, vec2(r.x + 18.0, r.center().y), 20.0, if enabled { pal::CYAN } else { pal::DIM }, cx.clock);
             let why = match name {
                 S::Music if !enabled => Some(tr(S::MusicNeedsSound)),
+                S::Vibrate if !enabled => Some(tr(S::NoVibrate)),
                 S::AutoFinish => Some("Tiến lên"),
                 _ => None,
             };
@@ -946,6 +948,11 @@ impl Lobby {
                     }
                     "glow" => {
                         post::toggle();
+                        sound::play(Sfx::Select);
+                    }
+                    "vibrate" => {
+                        crate::device::set_vibration(!on);
+                        crate::device::vibrate([30, 0, 0]);
                         sound::play(Sfx::Select);
                     }
                     "auto_finish" => {
@@ -1075,7 +1082,7 @@ impl Lobby {
 
 /// The settings sheet at rest: the panel, whether it rises from the bottom
 /// (phones held upright) rather than sitting in the middle, the row height,
-/// and the region under the title where the rows scroll. Eleven rows of 60,
+/// and the region under the title where the rows scroll. Twelve rows of 60,
 /// closer together on a short window, within the safe area; on a window too
 /// short even for rows of 50 (a phone on its side under the browser's bar)
 /// the rows scroll inside the region.
@@ -1345,10 +1352,10 @@ mod tests {
                 let (w, h) = view_size(sw, 640.0);
                 let rail = shell(w, h, Insets::default()).rail;
                 let row = sheet_geometry(w, h, Insets::default(), rail).0.w - 40.0;
-                for s in [S::Sound, S::Music, S::Glow, S::Motion, S::AutoFinish, S::FourColour, S::AutoFlip] {
+                for s in [S::Sound, S::Music, S::Vibrate, S::Glow, S::Motion, S::AutoFinish, S::FourColour, S::AutoFlip] {
                     assert!(fits(tr(s), 18.0, row - 114.0), "{lang:?} {sw}: {:?}", tr(s));
                 }
-                for s in [tr(S::MusicNeedsSound), tr(S::ClassicOnly), "Tiến lên", "Poker"] {
+                for s in [tr(S::MusicNeedsSound), tr(S::NoVibrate), tr(S::ClassicOnly), "Tiến lên", "Poker"] {
                     assert!(fits(s, 12.0, row - 114.0), "{lang:?} {sw}: {s:?}");
                 }
                 for (title, labels) in [(S::Language, [S::English, S::Vietnamese]), (S::CardStyle, [S::CardsClassic, S::CardsNeon]), (S::TableFelt, [S::FeltGreen, S::FeltBlue]), (S::DragMode, [S::DragArrange, S::DragSelect])] {

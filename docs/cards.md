@@ -614,7 +614,13 @@ scores 0.
   `?cards=1`, `?felt=1`, `?drag=1`, `?four=1`, `?flip=0`.
 - **Feel**: picked cards glide up with a bright edge; in Tiến lên the cards
   in no legal play dim on your turn; Poker cards turn over as they come;
-  stars on a win. Reduced motion snaps flights, flips and lifts.
+  stars on a win. Reduced motion snaps flights, flips and lifts. A refused
+  play shakes the picked cards and the amber reason line (out 6, back 4,
+  out 2 over 240 ms; not under reduced motion). "Rung" (Vibration,
+  `ui.vibrate`, on unless switched off; disabled where the browser cannot
+  vibrate, as on iOS) buzzes when the turn comes (25 ms), on the player's
+  play (12), a refusal (12-40-12), a chop (20-40-30), first place (40) and
+  five seconds left (15); never on card taps.
 - **Arranging the hand** (Tiến lên): hold or drag a card to move it; SORT
   cycles suit, combinations and rank, the cards sliding to their places
   (220 ms, 12 ms apart; a SORT during the slide sorts at once, and a sort

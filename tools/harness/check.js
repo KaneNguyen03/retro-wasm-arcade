@@ -412,7 +412,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("the gear opens the settings sheet", open, "no sheet");
     // On a short window the rows scroll inside the sheet: every one must
     // come wholly into view, big enough and inside the window.
-    const rows = ["sound", "music", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "cards_classic", "cards_neon", "felt_green", "felt_red", "drag_arrange", "drag_select", "cards_four", "cards_flip", "settings_close"];
+    const rows = ["sound", "music", "vibrate", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "cards_classic", "cards_neon", "felt_green", "felt_red", "drag_arrange", "drag_select", "cards_four", "cards_flip", "settings_close"];
     const unreachable = [];
     const problems = new Set();
     for (const name of rows) {
@@ -446,6 +446,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.press("glow", 2);
     const glowOn = await stored("fx.glow");
     check("the glow switch is stored", glowOff === "1" && glowOn === "2", `stored ${glowOff} then ${glowOn}`);
+    const canBuzz = await page.evaluate(() => typeof navigator.vibrate === "function");
+    await d.reveal("vibrate", 6);
+    await d.press("vibrate", 2);
+    const buzzOff = await stored("ui.vibrate");
+    await d.press("vibrate", 2);
+    const buzzOn = await stored("ui.vibrate");
+    check(canBuzz ? "Rung (vibration) switches off and on" : "Rung stays off where the browser cannot vibrate", canBuzz ? buzzOff === "2" && buzzOn === "1" : buzzOff === null && buzzOn === null, `stored ${buzzOff} then ${buzzOn}`);
     await d.reveal("cards_neon", 8);
     await d.press("cards_neon", 2);
     check("neon card style is persisted", (await stored("cards.neon")) === "1");

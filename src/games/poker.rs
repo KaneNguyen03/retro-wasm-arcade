@@ -1991,7 +1991,8 @@ impl Poker {
         if let Some(n) = self.net.as_ref().filter(|_| self.ready()) {
             if n.turn_left > 0.0 && n.turn_left < 5.0 && !self.warned {
                 self.warned = true;
-                crate::sound::play_with(crate::sound::Sfx::Hit, 0.5, 1.6);
+                crate::sound::play(crate::sound::Sfx::TimerTick);
+                crate::device::vibrate([15, 0, 0]);
             }
         } else {
             self.warned = false;

@@ -468,6 +468,8 @@ pub enum Icon {
     Table,
     /// Three dots in a row: more.
     More,
+    /// A phone with buzz lines either side.
+    Vibrate,
 }
 
 /// Draws `icon` centred on `c`, about `s` units across.
@@ -571,6 +573,14 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color, clock: f32) {
             front.rrect(-0.48, -0.66, 0.96, 1.32, 0.16, pal::INK);
             front.rrect(-0.42, -0.6, 0.84, 1.2, 0.12, color);
             crate::cards_art::suit_mark(&front, 0.0, 0.02, 0.22, cards::Suit::Spades, pal::INK);
+        }
+        Icon::Vibrate => {
+            f.rrect(-0.34, -0.72, 0.68, 1.44, 0.14, color);
+            f.rrect(-0.22, -0.56, 0.44, 1.0, 0.06, pal::INK);
+            for x in [-0.6f32, 0.6] {
+                art::seg(f.p(x, -0.3), f.p(x, 0.3), line, color);
+                art::seg(f.p(x * 1.4, -0.16), f.p(x * 1.4, 0.16), line, alpha(color, 0.6));
+            }
         }
         Icon::Table => {
             f.ellipse(0.0, 0.0, 0.95, 0.62, color);

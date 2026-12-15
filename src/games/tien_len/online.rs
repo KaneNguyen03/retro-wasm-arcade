@@ -657,6 +657,9 @@ impl TienLen {
                 }
                 self.pile.push(Played { cards: froms, seat, age: 0.0 });
                 sound::slap(cards.len(), if seat == 0 { 1.0 } else { 0.7 });
+                if seat == 0 {
+                    crate::device::vibrate([12, 0, 0]);
+                }
             }
             None => sound::play_card(Sfx::Knock, if seat == 0 { 1.0 } else { 0.7 }),
         }
@@ -667,6 +670,7 @@ impl TienLen {
             self.banner = Some((Banner::Home(seat), 0.0));
         }
         if m.chop {
+            crate::device::vibrate([20, 40, 30]);
             let col = BOT_COLORS[seat as usize];
             self.banner = Some((Banner::Chop(seat), 0.0));
             self.fx.shake(7.0);
@@ -779,6 +783,9 @@ impl TienLen {
         self.fx.stars(p, GOLD, 26, 220.0);
         self.fx.ring(p, GOLD, 60.0);
         sound::play(if l == 0 { Sfx::Bonus } else { Sfx::Select });
+        if l == 0 {
+            crate::device::vibrate([40, 0, 0]);
+        }
     }
 
     /// A play or pass from this player: checked here (to explain a refusal
@@ -788,9 +795,7 @@ impl TienLen {
             return;
         }
         if let Err(r) = self.table.check(0, mv) {
-            self.note = Some((Note::Refused(r), 0.0));
-            self.wobble = 0.45;
-            sound::play_card(Sfx::Invalid, 1.0);
+            self.refuse(Note::Refused(r));
             return;
         }
         let Some(o) = self.online.as_mut() else { return };
@@ -840,9 +845,17 @@ impl TienLen {
         self.taps.guard(self.press_context());
         self.track_controls();
         let l = self.table_lay();
+        let mine = self.your_turn();
         let Some(o) = self.online.as_mut() else { return };
         o.age += dt;
+        let left = o.timer;
         o.timer = (o.timer - dt).max(0.0);
+        if let Some(sfx) = tick(left, o.timer).filter(|_| mine) {
+            sound::play(sfx);
+            if left.floor() == 5.0 {
+                crate::device::vibrate([15, 0, 0]);
+            }
+        }
         o.result_age += dt;
         if let Some(s) = &mut o.starts_in {
             *s = (*s - dt).max(0.0);
@@ -1802,6 +1815,13 @@ fn unsaved(v: Option<&TienLenView>) -> bool {
 #[cfg(test)]
 mod cases;
 
+/// The tick of a second of the player's last five ending between `left`
+/// and `now` seconds to go: a higher one for the last.
+fn tick(left: f32, now: f32) -> Option<Sfx> {
+    let second = left.floor();
+    (now < second && (1.0..=5.0).contains(&second)).then_some(if second == 1.0 { Sfx::TimerLast } else { Sfx::TimerTick })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1852,6 +1872,33 @@ mod tests {
 
     pub(super) fn set(s: &str) -> CardSet {
         CardSet::parse(s).unwrap()
+    }
+
+    #[test]
+    fn the_player_s_last_five_seconds_tick_and_buzz_once() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 0, 0, set("4h 5d 6c"), None)), ""));
+        for _ in 0..300 {
+            if g.your_turn() {
+                break;
+            }
+            frames(&mut g, 1);
+        }
+        assert!(g.your_turn());
+        g.online.as_mut().unwrap().timer = 5.5;
+        crate::device::buzzed();
+        frames(&mut g, 30);
+        assert_eq!(crate::device::buzzed(), Some([15, 0, 0]), "a buzz at five seconds");
+        frames(&mut g, 135);
+        assert_eq!(crate::device::buzzed(), None, "and only that one");
+        let mut left = 5.5f32;
+        let mut ticks = Vec::new();
+        while left > 0.0 {
+            let now = (left - 1.0 / 30.0).max(0.0);
+            ticks.extend(tick(left, now));
+            left = now;
+        }
+        assert_eq!(ticks, [Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerLast], "5, 4, 3, 2, then the last second");
     }
 
     #[test]
