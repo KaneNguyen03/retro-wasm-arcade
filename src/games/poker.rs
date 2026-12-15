@@ -128,8 +128,11 @@ impl Net {
         chips_of(self.host_setup.value(SetupKey::Practice, chips_value((self.chips, self.blind))))
     }
     fn new() -> Self {
+        Self::on(Box::new(JsConn::new()))
+    }
+    fn on(conn: Box<dyn Conn>) -> Self {
         Self {
-            conn: Box::new(JsConn::new()),
+            conn,
             phase: None,
             you: None,
             waiting: None,
@@ -2037,8 +2040,12 @@ impl Poker {
             if answer == Some(tables::Answer::Joined) || answer == Some(tables::Answer::Cancelled) {
                 self.asked = None;
             }
+            if answer == Some(tables::Answer::Joined) {
+                self.net = self.net.take().map(|n| Net::on(n.conn));
+                self.view = None;
+            }
             let idle = self.net.as_ref().is_some_and(|n| tables::came_to_nothing(n.conn.as_ref(), age));
-            let kept = self.view.is_some() && self.net.as_ref().is_some_and(|n| n.conn.status().active());
+            let kept = self.net.as_ref().is_some_and(|n| n.phase.is_some() && n.conn.status().active());
             if answer == Some(tables::Answer::Cancelled) && kept {
                 self.screen = Screen::Table;
             } else if answer == Some(tables::Answer::Cancelled) || (self.asked.is_none() && idle) {
@@ -2502,31 +2509,65 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown
     fn back_from_the_hub_a_table_still_open_keeps_its_seat() {
         use crate::tables::fake::FakeConn;
         use std::{cell::RefCell, rc::Rc};
-        let conn = Rc::new(RefCell::new(FakeConn::default()));
-        conn.borrow_mut().status = Some(tables::Status::Connected);
-        let mut g = Poker::new();
-        g.layout(true);
-        let mut net = Net::new();
-        net.conn = Box::new(conn.clone());
-        g.net = Some(net);
-        g.screen = Screen::Online;
-        conn.borrow_mut().inbox.push(
-            "t=state\ngame=poker\nphase=playing\nyou=1\ncode=ABCDEFGH\n\
+        let waiting = "t=state\ngame=poker\nphase=waiting\nyou=0\nhost=true\ncode=ABCDEFGH\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=bot\nseats.1.name=ECHO";
+        let playing = "t=state\ngame=poker\nphase=playing\nyou=1\ncode=ABCDEFGH\n\
 seats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=human\nseats.1.name=Minh\n\
 hand.n=3\nhand.ply=0\nhand.turn=0\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n\
-hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown.0=0\nhand.shown.1=0"
-                .into(),
-        );
-        g.update(1.0 / 30.0, &Input::default());
-        assert_eq!(g.screen, Screen::Table);
-        open_online(tables::Start::Table("t-1".into()));
-        g.reset();
-        assert!(!conn.borrow().left && g.screen == Screen::Table, "Về bàn: the same table");
-        open_online(tables::Start::Ask);
-        g.reset();
-        assert!(!conn.borrow().left && conn.borrow().codes_asked == 1 && g.screen == Screen::Online, "Nhập mã: the prompt over the table");
-        g.update(1.0 / 30.0, &Input::default());
-        assert!(!conn.borrow().left && g.screen == Screen::Table, "no code typed: back at the table");
+hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown.0=0\nhand.shown.1=0";
+        for room in [waiting, playing] {
+            let conn = Rc::new(RefCell::new(FakeConn::default()));
+            conn.borrow_mut().status = Some(tables::Status::Connected);
+            let mut g = Poker::new();
+            g.layout(true);
+            let mut net = Net::new();
+            net.conn = Box::new(conn.clone());
+            g.net = Some(net);
+            g.screen = Screen::Online;
+            conn.borrow_mut().inbox.push(room.into());
+            g.update(1.0 / 30.0, &Input::default());
+            assert_eq!(g.screen, Screen::Table, "{room:.30}");
+            open_online(tables::Start::Table("t-1".into()));
+            g.reset();
+            assert!(!conn.borrow().left && g.screen == Screen::Table, "{room:.30}: Về bàn, the same table");
+            open_online(tables::Start::Ask);
+            g.reset();
+            assert!(!conn.borrow().left && conn.borrow().codes_asked == 1 && g.screen == Screen::Online, "{room:.30}: Nhập mã, the prompt over the table");
+            g.update(1.0 / 30.0, &Input::default());
+            assert!(!conn.borrow().left && g.screen == Screen::Table && g.net.is_some(), "{room:.30}: no code typed, back at the table");
+        }
+    }
+
+    #[test]
+    fn a_code_joined_over_a_kept_table_starts_the_new_room_clean() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let waiting = "t=state\ngame=poker\nphase=waiting\nyou=0\nhost=true\ncode=ABCDEFGH\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=bot\nseats.1.name=ECHO";
+        let playing = "t=state\ngame=poker\nphase=playing\nyou=1\ncode=ABCDEFGH\n\
+seats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=human\nseats.1.name=Minh\n\
+hand.n=3\nhand.ply=0\nhand.turn=0\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n\
+hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown.0=0\nhand.shown.1=0";
+        for room in [waiting, playing] {
+            let conn = Rc::new(RefCell::new(FakeConn::default()));
+            conn.borrow_mut().status = Some(tables::Status::Connected);
+            let mut g = Poker::new();
+            g.layout(true);
+            let mut net = Net::new();
+            net.conn = Box::new(conn.clone());
+            g.net = Some(net);
+            g.screen = Screen::Online;
+            conn.borrow_mut().inbox.push(room.into());
+            g.update(1.0 / 30.0, &Input::default());
+            let n = g.net.as_mut().unwrap();
+            assert!(n.phase.is_some() && n.chat.receive("t=chat\nseat=1\nname=Minh\ntext=Chào cả nhà\nat=0"));
+            n.host_setup.tap(SetupKey::Practice, 10, 20, ClientMsg::PracticePoints { points: 20 });
+            conn.borrow_mut().code = Some("ABCDEFGH".into());
+            open_online(tables::Start::Ask);
+            g.reset();
+            assert!(!conn.borrow().left && g.screen == Screen::Online, "the prompt over the table still open");
+            g.update(1.0 / 30.0, &Input::default());
+            let n = g.net.as_ref().unwrap();
+            assert!(n.chat.lines.is_empty() && n.host_setup.value(SetupKey::Practice, 10) == 10 && g.view.is_none(), "{room:.30}: the old room's chat and setup are gone");
+        }
     }
 
     #[test]
