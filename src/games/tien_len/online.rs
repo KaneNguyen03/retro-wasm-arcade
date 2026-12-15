@@ -73,7 +73,6 @@ fn take_pending() -> Option<tables::Start> {
     START.with(|s| s.borrow_mut().take())
 }
 
-
 /// Whether the page has a server for online tables.
 pub(super) fn available() -> bool {
     tables::available()
@@ -241,13 +240,18 @@ impl Online {
         self.age = 0.0;
     }
 
-    fn join(&mut self, how: Join, arg: &str) {
-        self.conn.join(how, arg);
-        self.screen = Screen::Joining;
+    fn fresh_table(&mut self) {
         self.view = None;
         self.host_setup = tables::HostSetup::default();
         self.shown = None;
         self.sent = None;
+        self.chat = crate::chat::Chat::default();
+    }
+
+    fn join(&mut self, how: Join, arg: &str) {
+        self.conn.join(how, arg);
+        self.screen = Screen::Joining;
+        self.fresh_table();
         self.age = 0.0;
     }
 
@@ -891,7 +895,12 @@ impl TienLen {
             o.auto_sent = None;
         }
         match o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref(), o.age)) {
-            Some(tables::Answer::Joined) => o.asked = None,
+            Some(tables::Answer::Joined) => {
+                o.asked = None;
+                o.fresh_table();
+                self.online_reset_hand();
+                return;
+            }
             Some(tables::Answer::Cancelled) if o.view.is_some() && o.active() => {
                 o.asked = None;
                 o.screen = Screen::Table;
@@ -1208,9 +1217,7 @@ impl TienLen {
         if let Some(o) = self.online.as_mut() {
             o.conn.leave();
             o.screen = Screen::Lobby;
-            o.view = None;
-            o.host_setup = tables::HostSetup::default();
-            o.shown = None;
+            o.fresh_table();
             if o.from_picker {
                 self.online = None;
             }
@@ -1964,6 +1971,23 @@ mod tests {
         assert!(!conn.borrow().left && conn.borrow().codes_asked == 1, "Nhập mã: the prompt over the table");
         frames(&mut g, 2);
         assert!(!conn.borrow().left && g.online.as_ref().is_some_and(|o| o.screen == Screen::Table), "no code typed: back at the table");
+    }
+
+    #[test]
+    fn a_code_joined_over_a_kept_table_starts_the_new_room_clean() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "startsIn=0\n"));
+        frames(&mut g, 2);
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        let o = g.online.as_mut().unwrap();
+        assert!(o.chat.receive("t=chat\nseat=1\nname=Minh\ntext=Chào cả nhà\nat=0"));
+        o.host_setup.tap(SetupKey::Practice, 10, 20, ClientMsg::PracticePoints { points: 20 });
+        conn.borrow_mut().code = Some("ABCDEFGH".into());
+        open_online(tables::Start::Ask);
+        g.reset();
+        frames(&mut g, 2);
+        let o = g.online.as_ref().unwrap();
+        assert!(o.chat.lines.is_empty() && o.host_setup.value(SetupKey::Practice, 10) == 10 && o.view.is_none(), "the old room's chat and setup are gone");
     }
 
     #[test]
