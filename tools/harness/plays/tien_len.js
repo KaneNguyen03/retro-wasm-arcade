@@ -2,11 +2,12 @@
 // spot as a fraction of the field, the PLAY and PASS buttons, and the cards
 // the HINT button would pick), taps those cards and then PLAY, or PASS when
 // the hint is to pass. While the bots think it fast-forwards. It first
-// picks the beginner room in the room picker that opens every hand.
+// picks the beginner room in the room picker that opens every session.
 //
 // Winning a round scores 20, so the score leaves 0 within the first rounds.
 // The check opens the game with ?seed=1, which deals the same hand every
-// time; played this way that hand ends in 3rd place, after winning rounds: "lost" (the unit test
+// time; played this way that hand ends in 3rd place, after winning rounds, and leaving the table
+// from its results, behind, is "lost" (the unit test
 // the_browser_script_plays_the_seed_one_deal_to_a_loss in
 // src/games/tien_len.rs says so first if the bots change). Whether a hand
 // can be won depends on the deal, so "won" is left to the unit tests.
@@ -31,10 +32,10 @@ async function move(d, i, st) {
     await d.point(p.rooms[0][0], p.rooms[0][1], 1);
     return;
   }
-  // The end of the hand: every hand face up and the settlement; CONTINUE
-  // (where PLAY is) ends the run.
+  // The end of the hand: every hand face up and the settlement; Rời bàn
+  // (where PASS is) ends the run.
   if (p && p.phase === "over") {
-    await d.point(p.play[0], p.play[1], 1);
+    await d.point(p.pass[0], p.pass[1], 1);
     await d.frames(4);
     return;
   }
@@ -141,12 +142,23 @@ async function extra({ d, viewport, check, shot, open }) {
   await d.frames(60);
   p = probe(await d.state());
   check("then the results come up over it", p && p.sheet === 1, p ? `sheet ${p.sheet}` : "no probe");
-  await shot("reveal", "end of the hand: every hand face up, places, chops, left-overs, cóng (offline, units)");
+  await shot("reveal", "end of the hand: every hand face up, places, chops, left-overs, cóng (offline, units), then Rời bàn or Ván tiếp");
   const st = await d.state();
-  check("the run waits on the reveal until CONTINUE", st.status === "running", st.status);
+  check("the run goes on over the reveal", st.status === "running", st.status);
+  const points = async () => Number((await d.page.evaluate(() => window.localStorage.getItem("retro-wasm-arcade:points.total"))) || 0);
+  const banked = await points();
+  check("the hand is banked on its own once its results are up", banked > 0, `points ${banked}`);
   if (p) await d.point(p.play[0], p.play[1], 1);
   await d.frames(4);
-  check("CONTINUE ends the run (won)", (await d.state()).status === "won", (await d.state()).status);
+  const next = probe(await d.state());
+  const dealt = next && p && next.phase === "deal" && next.room === p.room && next.tally === 1 && (await d.state()).status === "running";
+  check("one tap on Ván tiếp deals the next hand in the same room", dealt, next ? `phase ${next.phase}, room ${next.room} (was ${p && p.room}), hands ${next.tally}` : "no probe");
+  p = await ready((x) => x.phase === "over" && x.sheet === 1, 1500);
+  await d.frames(15);
+  check("the second hand is banked on its own", (await points()) > banked, `points ${banked} then ${await points()}`);
+  if (p) await d.point(p.pass[0], p.pass[1], 1);
+  await d.frames(4);
+  check("Rời bàn ends the run, won when ahead at the table", (await d.state()).status === "won", (await d.state()).status);
   void viewport;
 }
 

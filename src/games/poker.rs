@@ -2043,6 +2043,10 @@ impl Poker {
             if answer == Some(tables::Answer::Joined) {
                 self.net = self.net.take().map(|n| Net::on(n.conn));
                 self.view = None;
+                self.hand_key = None;
+                self.my_turn = None;
+                self.board_seen = 0;
+                self.hole_seen = CardSet::EMPTY;
             }
             let idle = self.net.as_ref().is_some_and(|n| tables::came_to_nothing(n.conn.as_ref(), age));
             let kept = self.net.as_ref().is_some_and(|n| n.phase.is_some() && n.conn.status().active());
@@ -2560,6 +2564,7 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown
             let n = g.net.as_mut().unwrap();
             assert!(n.phase.is_some() && n.chat.receive("t=chat\nseat=1\nname=Minh\ntext=Chào cả nhà\nat=0"));
             n.host_setup.tap(SetupKey::Practice, 10, 20, ClientMsg::PracticePoints { points: 20 });
+            (g.hand_key, g.my_turn, g.board_seen, g.hole_seen) = (Some(3), Some((3, 0)), 3, CardSet(3));
             conn.borrow_mut().code = Some("ABCDEFGH".into());
             open_online(tables::Start::Ask);
             g.reset();
@@ -2567,6 +2572,7 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown
             g.update(1.0 / 30.0, &Input::default());
             let n = g.net.as_ref().unwrap();
             assert!(n.chat.lines.is_empty() && n.host_setup.value(SetupKey::Practice, 10) == 10 && g.view.is_none(), "{room:.30}: the old room's chat and setup are gone");
+            assert_eq!((g.hand_key, g.my_turn, g.board_seen, g.hole_seen), (None, None, 0, CardSet::EMPTY), "{room:.30}: hand 3 of the new room deals and resets the raise as a new hand");
         }
     }
 
