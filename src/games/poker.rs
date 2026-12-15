@@ -1299,12 +1299,12 @@ fn table_oval(portrait: bool) -> (Vec2, f32, f32) {
     }
 }
 
-/// Where the other seats sit, by count of players: positions round the
-/// table (clockwise from the player's left), the player at the bottom.
 fn back_at(spot: Vec2, j: usize) -> Vec2 {
     spot + vec2(22.0 + j as f32 * 9.0, 8.0)
 }
 
+/// Where the other seats sit, by count of players: positions round the
+/// table (clockwise from the player's left), the player at the bottom.
 fn seat_spots(portrait: bool, n: usize) -> Vec<Vec2> {
     let all: [Vec2; 5] = if portrait {
         [vec2(52.0, 440.0), vec2(52.0, 196.0), vec2(210.0, 112.0), vec2(368.0, 196.0), vec2(368.0, 440.0)]

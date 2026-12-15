@@ -2097,6 +2097,7 @@ mod tests {
                     assert!(!mark.overlaps(&z), "{size} {inset:?} three {three}: the mute mark {mark:?} meets the {what} {z:?}");
                 }
                 assert!(mark.x >= inset.left - 0.01 && mark.right() <= size.x - inset.right + 0.01, "{size} {inset:?} three {three}: the mute mark {mark:?} leaves the safe area");
+                assert!(m.distance(pod.at) >= 0.6 * pod.r, "{size} {inset:?} three {three}: the mute mark at {m} sits on the face at {}", pod.at);
             }
             assert!(seen > 0, "{size}: the seats have pods");
         }

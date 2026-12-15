@@ -1100,12 +1100,13 @@ pub fn muted_at(cx: &Ctx, s: &Spot) -> Option<Vec2> {
     }
     let out = if s.at.x > cx.mid { 1.0 } else { -1.0 };
     let r = MUTED * 1.25;
-    let at = |side: f32| vec2(clampf(s.at.x + side, cx.safe_x.0 + r, cx.safe_x.1 - r), s.at.y + 4.0);
+    let at = |(dx, dy): (f32, f32)| vec2(clampf(s.at.x + dx * out, cx.safe_x.0 + r, cx.safe_x.1 - r), s.at.y + dy);
     let clear = |p: Vec2| {
         let m = Rect::new(p.x - r, p.y - r, 2.0 * r, 2.0 * r);
-        ![cx.button, cx.fun_button].iter().chain(&cx.busy).any(|b| b.overlaps(&m))
+        p.distance(s.at) >= 15.0 && ![cx.button, cx.fun_button].iter().chain(&cx.busy).any(|b| b.overlaps(&m))
     };
-    Some([26.0 * out, -26.0 * out, 16.0 * out, -16.0 * out].map(at).into_iter().find(|&p| clear(p)).unwrap_or(at(26.0 * out)))
+    let spots = [(26.0, 4.0), (-26.0, 4.0), (16.0, 4.0), (-16.0, 4.0), (20.0, -14.0), (-20.0, -14.0), (22.0, 14.0), (-22.0, 14.0)].map(at);
+    Some(spots.into_iter().find(|&p| clear(p)).unwrap_or(spots[0]))
 }
 
 /// A muted seat's mark: its size; its disc's radius is 1.25 times that.

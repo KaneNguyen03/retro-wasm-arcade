@@ -184,7 +184,7 @@ pub fn auto_finish_on() -> bool {
     store_get(AUTO_KEY) != 2
 }
 /// Sound, music, glow, motion, auto-finish, language, card style, felt,
-/// four-colour and auto-flip.
+/// drag, four-colour and auto-flip.
 const SETTINGS_ROWS: f32 = 11.0;
 
 /// Reads the reduced-motion choice: the stored one, else the system's.
@@ -921,16 +921,12 @@ impl Lobby {
                 art::rrect(r, 12.0, alpha(pal::WHITE, 0.06));
             }
             ui::draw_icon(icon, vec2(r.x + 18.0, r.center().y), 20.0, if enabled { pal::CYAN } else { pal::DIM }, cx.clock);
-            let label_s = tr(name);
-            let room = r.w - 44.0 - 70.0;
-            let c = if enabled { pal::WHITE } else { pal::DIM };
-            if !enabled && name == S::Music {
-                ui::text_fit(label_s, r.x + 44.0, r.center().y - 2.0, 18.0, room, c);
-                let why = tr(S::MusicNeedsSound);
-                ui::text_fit(why, r.x + 44.0, r.center().y + 15.0, 12.0, room, pal::DIM);
-            } else {
-                ui::text_fit(label_s, r.x + 44.0, r.center().y + 6.0, 18.0, room, c);
-            }
+            let why = match name {
+                S::Music if !enabled => Some(tr(S::MusicNeedsSound)),
+                S::AutoFinish => Some("Tiến lên"),
+                _ => None,
+            };
+            row_title(tr(name), why, r, r.w - 114.0, if enabled { pal::WHITE } else { pal::DIM });
             if visible(r) {
                 harness::target(target, r, cx.ui.scale);
             }
@@ -968,9 +964,10 @@ impl Lobby {
         // Language: two segments.
         let r = Rect::new(left, y, right - left, row_h - 6.0);
         ui::draw_icon(Icon::Globe, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
-        let seg_w = seg_width(r.w);
-        let label_room = r.w - 44.0 - seg_w - 10.0;
-        ui::text_fit(tr(S::Language), r.x + 44.0, r.center().y + 6.0, 18.0, label_room, pal::WHITE);
+        let (seg_w, titled) = segments(r.w, tr(S::Language), [tr(S::English), tr(S::Vietnamese)], text_width);
+        if titled {
+            row_title(tr(S::Language), None, r, r.w - 54.0 - seg_w, pal::WHITE);
+        }
         let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
         art::rrect(seg, 22.0, ink::LINE);
         for (i, (lang, name, target)) in [(Lang::En, S::English, "lang_en"), (Lang::Vi, S::Vietnamese, "lang_vi")].into_iter().enumerate() {
@@ -996,8 +993,8 @@ impl Lobby {
         y += row_h;
         let mut cards = deck::settings();
         let mut changed = false;
-        // Card and table styles, then the colour-blind-friendly deck.
-        // These are presentation settings only, used by every card draw.
+        // Card and table styles, Tiến lên's drag, then the colour-blind-
+        // friendly deck and Poker's flip.
         for (icon, name, names, targets, on, enabled) in [
             (Icon::Cards, S::CardStyle, [S::CardsClassic, S::CardsNeon], ["cards_classic", "cards_neon"], cards.neon, true),
             (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltBlue], ["felt_green", "felt_red"], cards.red_felt, !cards.neon),
@@ -1006,9 +1003,10 @@ impl Lobby {
             let r = Rect::new(left, y, right - left, row_h - 6.0);
             let c = if enabled { pal::CYAN } else { pal::DIM };
             ui::draw_icon(icon, vec2(r.x + 18.0, r.center().y), 20.0, c, cx.clock);
-            let seg_w = seg_width(r.w);
-            let room = r.w - 44.0 - seg_w - 10.0;
-            ui::text_fit(tr(name), r.x + 44.0, r.center().y + 6.0, 18.0, room, if enabled { pal::WHITE } else { pal::DIM });
+            let (seg_w, titled) = segments(r.w, tr(name), names.map(tr), text_width);
+            if titled {
+                row_title(tr(name), (name == S::DragMode).then_some("Tiến lên"), r, r.w - 54.0 - seg_w, if enabled { pal::WHITE } else { pal::DIM });
+            }
             let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
             art::rrect(seg, 22.0, ink::LINE);
             for (i, label) in names.into_iter().enumerate() {
@@ -1038,13 +1036,7 @@ impl Lobby {
         let r = Rect::new(left, y, right - left, row_h - 6.0);
         let enabled = !cards.neon;
         ui::draw_icon(Icon::Cards, vec2(r.x + 18.0, r.center().y), 20.0, if enabled { pal::CYAN } else { pal::DIM }, cx.clock);
-        let room = r.w - 44.0 - 70.0;
-        if enabled {
-            ui::text_fit(tr(S::FourColour), r.x + 44.0, r.center().y + 6.0, 18.0, room, pal::WHITE);
-        } else {
-            ui::text_fit(tr(S::FourColour), r.x + 44.0, r.center().y - 2.0, 18.0, room, pal::DIM);
-            ui::text_fit(tr(S::ClassicOnly), r.x + 44.0, r.center().y + 15.0, 12.0, room, pal::DIM);
-        }
+        row_title(tr(S::FourColour), (!enabled).then(|| tr(S::ClassicOnly)), r, r.w - 114.0, if enabled { pal::WHITE } else { pal::DIM });
         if visible(r) {
             harness::target("cards_four", r, cx.ui.scale);
         }
@@ -1054,10 +1046,9 @@ impl Lobby {
         }
         art::rect(r.x, r.bottom() + 2.0, r.w, 1.0, alpha(ink::LINE, 0.7));
         y += row_h;
-        // Poker: the player's own cards turn over by themselves.
         let r = Rect::new(left, y, right - left, row_h - 6.0);
         ui::draw_icon(Icon::Cards, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
-        ui::text_fit(tr(S::AutoFlip), r.x + 44.0, r.center().y + 6.0, 18.0, r.w - 44.0 - 70.0, pal::WHITE);
+        row_title(tr(S::AutoFlip), Some("Poker"), r, r.w - 114.0, pal::WHITE);
         if visible(r) {
             harness::target("cards_flip", r, cx.ui.scale);
         }
@@ -1107,6 +1098,20 @@ fn sheet_geometry(w: f32, h: f32, inset: Insets, rail: bool) -> (Rect, bool, f32
 
 fn seg_width(row: f32) -> f32 {
     ((row - 44.0) * 0.62).min(250.0)
+}
+
+fn segments(row: f32, title: &str, labels: [&str; 2], measure: impl Fn(&str, f32) -> f32) -> (f32, bool) {
+    let need = 2.0 * (labels.iter().map(|s| measure(s, 0.85 * 15.0)).fold(0.0, f32::max) + 14.0);
+    let seg = seg_width(row).max(need).min(row - 44.0);
+    (seg, measure(title, 0.85 * 18.0) <= row - 54.0 - seg)
+}
+
+fn row_title(title: &str, caption: Option<&str>, r: Rect, room: f32, c: Color) {
+    let y = r.center().y + if caption.is_some() { -2.0 } else { 6.0 };
+    ui::text_fit(title, r.x + 44.0, y, 18.0, room, c);
+    if let Some(s) = caption {
+        ui::text_fit(s, r.x + 44.0, r.center().y + 15.0, 12.0, room, pal::DIM);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1331,18 +1336,28 @@ mod tests {
     }
 
     #[test]
-    fn the_drag_row_fits_a_phone_320_wide() {
+    fn every_settings_row_fits_a_phone_320_wide() {
         use crate::common::tests::font_width;
+        let fits = |s: &str, size: f32, room: f32| font_width(s, (0.85 * size).max(12.0).min(size)) <= room;
         for lang in [Lang::En, Lang::Vi] {
             i18n::set_lang(lang);
             for sw in [320.0, 360.0] {
                 let (w, h) = view_size(sw, 640.0);
                 let rail = shell(w, h, Insets::default()).rail;
                 let row = sheet_geometry(w, h, Insets::default(), rail).0.w - 40.0;
-                let seg = seg_width(row);
-                assert!(font_width(tr(S::DragMode), 0.85 * 18.0) <= row - 54.0 - seg, "{lang:?} {sw}: {:?}", tr(S::DragMode));
-                for n in [S::DragArrange, S::DragSelect] {
-                    assert!(font_width(tr(n), 0.85 * 15.0) <= seg / 2.0 - 14.0, "{lang:?} {sw}: {:?}", tr(n));
+                for s in [S::Sound, S::Music, S::Glow, S::Motion, S::AutoFinish, S::FourColour, S::AutoFlip] {
+                    assert!(fits(tr(s), 18.0, row - 114.0), "{lang:?} {sw}: {:?}", tr(s));
+                }
+                for s in [tr(S::MusicNeedsSound), tr(S::ClassicOnly), "Tiến lên", "Poker"] {
+                    assert!(fits(s, 12.0, row - 114.0), "{lang:?} {sw}: {s:?}");
+                }
+                for (title, labels) in [(S::Language, [S::English, S::Vietnamese]), (S::CardStyle, [S::CardsClassic, S::CardsNeon]), (S::TableFelt, [S::FeltGreen, S::FeltBlue]), (S::DragMode, [S::DragArrange, S::DragSelect])] {
+                    let (seg, titled) = segments(row, tr(title), labels.map(tr), font_width);
+                    for l in labels {
+                        assert!(fits(tr(l), 15.0, seg / 2.0 - 14.0), "{lang:?} {sw}: {:?}", tr(l));
+                    }
+                    assert!(titled || (title == S::Language && sw == 320.0), "{lang:?} {sw}: {:?} has no room", tr(title));
+                    assert!(!titled || fits("Tiến lên", 12.0, row - 54.0 - seg));
                 }
             }
         }

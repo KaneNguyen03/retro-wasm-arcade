@@ -1094,8 +1094,9 @@ async function runTable(browser, site, api, opts) {
         await shot(b, "playing", "the same hand on the phone");
         await b.page.setViewportSize({ width: 740, height: 300 });
         await b.d.frames(4);
-        const small = targetProblems((await b.d.state()).targets, { width: 740, height: 300 });
-        check(`on a small phone on its side the table's buttons are at least ${MIN_TARGET} px and inside the window`, small.length === 0, small.join("; "));
+        const targets = (await b.d.state()).targets;
+        const small = targetProblems(targets, { width: 740, height: 300 }).concat(["pass", "hint", "sort", "play"].filter((n) => !targets[n]).map((n) => `${n} is missing`));
+        check(`on a small phone on its side the table's buttons are there, at least ${MIN_TARGET} px and inside the window`, small.length === 0, small.join("; "));
         await shot(b, "playing", "the same hand on a small phone on its side: the stake line at the foot of the action column, under the turn's timer bar", "phone-landscape-short");
         await b.page.setViewportSize({ width: 390, height: 844 });
         await b.d.frames(4);

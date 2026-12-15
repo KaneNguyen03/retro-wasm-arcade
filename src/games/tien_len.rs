@@ -607,11 +607,9 @@ impl TienLen {
         out
     }
 
-    /// Sorts the hand (the `Sort` button), cycling rank, suit, combinations.
+    /// Sorts the hand (the `Sort` button), cycling rank, suit, combinations;
+    /// a sort during the slide ends it and slides on from where it was going.
     fn sort_hand(&mut self) {
-        if self.slide.is_some() {
-            return;
-        }
         let old = self.hand_cards();
         self.order = sorted(self.hand(), self.sort_mode);
         self.sort_mode = (self.sort_mode + 1) % 3;
@@ -620,7 +618,9 @@ impl TienLen {
     }
 
     /// Presses on cards: a tap picks (at once, as before); holding or moving
-    /// the press drags the card along the hand, and then leaves it unpicked.
+    /// the press drags the card along the hand, and then leaves it unpicked,
+    /// or with Drag: Select picks the cards from it to the one under the
+    /// finger (drops them, when it started on a picked card).
     fn hand_drag(&mut self, dt: f32, input: &Input) {
         if self.phase != Phase::Play || self.hand().is_empty() {
             self.drag = None;
@@ -669,8 +669,14 @@ impl TienLen {
             let slots = self.slots(cards.len());
             let p = input.pointer;
             let near = (0..slots.len()).min_by(|&a, &b| slots[a].distance(p).total_cmp(&slots[b].distance(p))).unwrap_or(0);
-            let row = |i: usize| (slots[i].y - slots[near].y).abs() < self.lay.cw / 4.0;
-            let to = self.hit(p, false).unwrap_or_else(|| (0..slots.len()).rev().find(|&i| row(i) && slots[i].x - self.lay.cw / 2.0 <= p.x).unwrap_or(near));
+            let own = cards.iter().position(|&c| c == card).filter(|&f| {
+                let top = slots[f].y - self.lay.cw * CARD_RATIO / 2.0;
+                p.y < top && p.y >= top - self.lay.lift()
+            });
+            let anchor = own.unwrap_or(near);
+            let row = |i: usize| (slots[i].y - slots[anchor].y).abs() < self.lay.cw / 4.0;
+            let under = if own.is_some() { None } else { self.hit(p, false) };
+            let to = under.unwrap_or_else(|| (0..slots.len()).rev().find(|&i| row(i) && slots[i].x - self.lay.cw / 2.0 <= p.x).unwrap_or(anchor));
             if let Some(from) = cards.iter().position(|&c| c == card) {
                 if select {
                     let span = CardSet::of(&cards[from.min(to)..=from.max(to)]);
@@ -3247,7 +3253,7 @@ mod tests {
                 let geo = g.geo();
                 let row = [(geo.pass, S::TlPass), (geo.hint, S::TlHint), (geo.hint, S::TlFast), (geo.sort, S::TlSort), (geo.play, S::TlPlay), (geo.play, S::TlContinue), (geo.play, S::TlCantBeat)];
                 let online = [(geo.play, S::TlAgain), (geo.pass, S::TlLeave), (geo.hint, S::TlRules)];
-                let labels = row.into_iter().chain(online).map(|(r, s)| (r, tr(s).to_string())).chain(named.iter().map(|s| (geo.play, s.clone()))).chain([(geo.hint, put(S::TlHintOf, "10/24"))]);
+                let labels = row.into_iter().chain(online).map(|(r, s)| (r, tr(s).to_string())).chain(named.iter().map(|s| (geo.play, s.clone()))).chain([(geo.hint, put(S::TlHintOf, "88/88"))]);
                 for (r, s) in labels {
                     let room = r.w - 12.0 * k;
                     let shown = kit::pick(&s, room, kit::FLOOR * k, font_width);
@@ -3486,6 +3492,8 @@ mod tests {
         let at = |p: &str| order.iter().position(|&m| m == Move::Play(set(p))).unwrap();
         assert!(order[0] == Move::Play(set("6s")) || at("4s 5s 6s") < at("6s"), "at the same top card the longer play first: {order:?}");
         assert_eq!(order.last(), Some(&Move::Play(set("9s 9c 9d 9h"))), "the bomb last");
+        let first = |p: &str| order[0] == Move::Play(set(p));
+        assert!(first("4s") || first("4s 5s 6s") || at("4s") < at("4s 5s 6s"), "the lower top card first: {order:?}");
     }
 
     #[test]
@@ -3520,10 +3528,9 @@ mod tests {
 
     #[test]
     fn upright_a_drag_ends_on_the_card_under_the_finger() {
-        let hands = THIRTEEN;
         for select in [true, false] {
             crate::cards_art::set(crate::cards_art::Settings { drag_select: select, ..crate::cards_art::settings() });
-            let mut g = rigged(hands, Some(0), Rules::BARE);
+            let mut g = rigged(THIRTEEN, Some(0), Rules::BARE);
             g.layout_fluid(vec2(390.0, 844.0), Insets::default());
             until_turn(&mut g);
             let hand = g.hand_cards();
@@ -3542,6 +3549,27 @@ mod tests {
                 assert_eq!(g.hand_cards()[4], hand[1], "dropped where the finger is");
             }
         }
+    }
+
+    #[test]
+    fn on_two_rows_a_drag_in_a_raised_card_s_band_stays_in_its_row() {
+        crate::cards_art::set(crate::cards_art::Settings { drag_select: false, ..crate::cards_art::settings() });
+        let mut g = rigged(THIRTEEN, Some(0), Rules::BARE);
+        g.layout_fluid(vec2(320.0, 568.0), Insets::default());
+        until_turn(&mut g);
+        let (slots, hand, w) = (g.slots(13), g.hand_cards(), g.lay.cw);
+        let first = (0..13).find(|&i| slots[i].y > slots[0].y + w / 4.0).expect("two rows");
+        let k = first + 2;
+        g.pick(CardSet::of(&[hand[k]]));
+        let top = slots[k].y - w * CARD_RATIO / 2.0;
+        let from = vec2(slots[k].x - 0.3 * w, top - g.lay.lift() / 2.0);
+        let to = vec2(slots[k + 1].x - 0.3 * w, from.y);
+        step(&mut g, &Input { pointer: from, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for _ in 0..10 {
+            step(&mut g, &Input { pointer: to, pointer_down: true, ..Input::default() });
+        }
+        step(&mut g, &Input::default());
+        assert_eq!(g.hand_cards()[k + 1], hand[k], "one place along its own row");
     }
 
     #[test]
@@ -3572,7 +3600,7 @@ mod tests {
     }
 
     #[test]
-    fn sort_ignores_a_tap_during_the_slide_and_slides_only_when_the_order_changes() {
+    fn a_sort_mid_slide_sorts_at_once_and_a_sort_that_changes_nothing_does_not_slide() {
         let mut g = rigged(["3s 4s 9s", "3c 6c 7d", "8s 9d", "10s Jd"], Some(0), Rules::BARE);
         until_turn(&mut g);
         g.sort_hand();
@@ -3580,9 +3608,42 @@ mod tests {
         let mut g = game(11);
         until_turn(&mut g);
         g.sort_hand();
-        let (order, mode) = (g.hand_cards(), g.sort_mode);
+        let order = g.hand_cards();
+        g.animate_hand(0.1);
         g.sort_hand();
-        assert_eq!((g.hand_cards(), g.sort_mode), (order, mode), "a sort mid-slide is ignored");
+        assert_eq!(g.hand_cards(), sorted(g.hand(), 2), "the second sort at once");
+        assert_eq!(g.slide.as_ref().map(|s| (&s.0, s.1)), Some((&order, 0.0)), "sliding on from where the first was going");
+    }
+
+    #[test]
+    fn with_reduced_motion_a_sort_does_not_slide_and_cards_answer_at_once() {
+        crate::lobby::set_reduced_motion(true);
+        let mut g = game(11);
+        until_turn(&mut g);
+        g.sort_hand();
+        assert!(g.slide.is_none());
+        assert!(g.card_at(g.slots(g.hand().len())[0]).is_some());
+    }
+
+    #[test]
+    fn a_move_at_the_table_starts_the_hint_cycle_again() {
+        let mut g = rigged(["6d 6h 9h Kc 2h", "5c 7s Qs", "7c 8s", "10s Js"], Some(1), Rules::BARE);
+        g.table.apply(1, Move::Play(set("5c"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        let h = g.geo().hint.center();
+        tap(&mut g, h);
+        tap(&mut g, h);
+        let shown = g.selected;
+        g.table.apply(0, Move::Pass).unwrap();
+        g.table.apply(1, Move::Play(set("7s"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        assert_eq!(g.selected, shown, "the pick is still the one the hint showed");
+        tap(&mut g, h);
+        assert_eq!(Move::Play(g.selected), g.suggestion(), "a new turn: the hint starts again");
     }
 
     #[test]
