@@ -2073,7 +2073,7 @@ impl ArcadeGame for TienLen {
 
     fn reset(&mut self) {
         // Back from the menu to a table still open: the same table.
-        if self.online.as_ref().is_some_and(|o| !o.asking() && o.active()) {
+        if self.open_table_stays() {
             return;
         }
         if let Some(o) = self.online.as_mut().filter(|o| !o.asking()) {

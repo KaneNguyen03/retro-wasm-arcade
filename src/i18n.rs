@@ -126,6 +126,14 @@ strings! {
     Featured => "Featured", "Nổi bật";
     Play => "Play", "Chơi";
     MoreGames => "More games", "Trò chơi khác";
+    CardsHead => "Play cards with friends", "Đánh bài cùng bạn";
+    CardsRoom => "Private room with friends", "Tạo phòng riêng với bạn bè";
+    CardsRoomShort => "Private room", "Tạo phòng riêng";
+    CardsPick => "Which game?", "Chơi trò nào?";
+    CardsTlMeta => "2–4 players", "2–4 người";
+    CardsTlMeta2 => "bots or friends", "máy hoặc bạn";
+    CardsPkMeta => "2–6 players", "2–6 người";
+    CardsPkMeta2 => "practice chips", "chip tập";
     Record => "Best", "Kỷ lục";
     New => "New", "Mới";
     LineHookMiner => "Reel in gems before time runs out", "Kéo đá quý lên trước khi hết giờ";

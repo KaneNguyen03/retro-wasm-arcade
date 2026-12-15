@@ -319,12 +319,18 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     const silent = await audio();
     check("audio waits for a gesture", silent && silent.state === "locked" && silent.played === 0, JSON.stringify(silent));
     check("lists at least one game", games.length > 0);
-    const nav = ["tab_games", "tab_ranking", "tab_profile", "settings", "featured"].filter((n) => !st.targets[n]);
-    check("tabs, settings and the featured card are there", nav.length === 0, `missing ${nav.join(", ")}`);
+    const nav = ["tab_games", "tab_ranking", "tab_profile", "settings"].filter((n) => !st.targets[n]);
+    check("tabs and settings are there", nav.length === 0, `missing ${nav.join(", ")}`);
     check("the shop, not built yet, has no tab", !st.targets.tab_shop, "tab_shop is a target");
-    const featured = st.targets.featured_card;
-    check("the featured Play button is on the featured card", featured && inside(st.targets.featured, featured), `featured ${JSON.stringify(st.targets.featured)}, featured_card ${JSON.stringify(featured)}`);
+    const below = ["tien_len", "poker"].filter((id) => games.some((g) => g.id === id) && !(st.targets[id] && st.targets[id].h >= 149.5));
+    check("the card games open the hub, whole, before any scrolling", below.length === 0, `not wholly in view: ${below.join(", ")}`);
     const image = await shot("", "lobby");
+    await d.reveal("featured", 6);
+    const fst = await d.state();
+    const featured = fst.targets.featured_card;
+    check("the featured card is there, with its Play button on it", featured && inside(fst.targets.featured, featured), `featured ${JSON.stringify(fst.targets.featured)}, featured_card ${JSON.stringify(featured)}`);
+    await d.scrollBy(-fst.scroll - 100);
+    st = await d.state();
     const whole = measure(image);
     check("not blank", !isBlank(whole), `${whole.colors} colours, ${(whole.edges * 100).toFixed(2)}% edges`);
     rec.frameMs = await d.frameTime(8);
@@ -366,6 +372,11 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     st = await d.state();
     note(`lobby scrolls ${st.scrollMax.toFixed(0)} px`);
     await shot("scrolled", "lobby, scrolled to the end");
+    await d.scrollBy(-st.scrollMax - 100);
+    await d.reveal("card_room", 6);
+    await d.press("card_room", 2);
+    await d.frames(4);
+    check("with no server the private-room button opens nothing", !(await d.state()).targets.pick_tien_len, "a pick sheet opened");
   });
 
   // --- Lobby: Ranking, Profile, settings, Vietnamese ----------------------

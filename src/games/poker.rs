@@ -35,6 +35,10 @@ pub fn open_online(start: tables::Start) {
     START.with(|s| *s.borrow_mut() = Some(start));
 }
 
+fn create_arg() -> String {
+    format!("poker:{ROOM_ID}:{ROOM_SEATS}")
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Screen {
     Rooms,
@@ -1087,7 +1091,7 @@ impl Poker {
                 self.asked = None;
                 match a {
                     Action::Quick => n.conn.join(Join::Quick, &format!("poker:{ROOM_ID}")),
-                    Action::Create => n.conn.join(Join::Create, &format!("poker:{ROOM_ID}:{ROOM_SEATS}")),
+                    Action::Create => n.conn.join(Join::Create, &create_arg()),
                     _ => self.asked = Some(tables::Asked::new(n.conn.as_mut(), true)),
                 }
                 self.screen = Screen::Online;
@@ -1700,8 +1704,17 @@ impl ArcadeGame for Poker {
     }
     fn reset(&mut self) {
         let ours = self.asked.is_none() && self.net.as_ref().is_some_and(|n| n.conn.current());
-        if ours && self.net.as_ref().is_some_and(|n| n.conn.status().active()) {
-            return;
+        let open = ours && self.net.as_ref().is_some_and(|n| n.conn.status().active());
+        let start = START.with(|s| s.borrow_mut().take());
+        match (&start, self.net.as_mut().filter(|_| open)) {
+            (None | Some(tables::Start::Table(_)), Some(_)) => return,
+            (Some(tables::Start::Ask), Some(n)) => {
+                self.asked = Some(tables::Asked::new(n.conn.as_mut(), true));
+                self.screen = Screen::Online;
+                self.online_at = self.clock;
+                return;
+            }
+            _ => {}
         }
         if let Some(n) = self.net.as_mut().filter(|_| ours) {
             n.conn.leave();
@@ -1709,11 +1722,13 @@ impl ArcadeGame for Poker {
         let p = self.portrait;
         *self = Self::new();
         self.portrait = p;
-        if let Some(start) = START.with(|s| s.borrow_mut().take()) {
+        if let Some(start) = start {
             let mut n = Net::new();
             match start {
                 tables::Start::Room(c) => n.conn.join(Join::Code, &format!("poker:{c}")),
                 tables::Start::Table(t) => n.conn.join(Join::Resume, &t),
+                tables::Start::Create => n.conn.join(Join::Create, &create_arg()),
+                tables::Start::Ask => self.asked = Some(tables::Asked::new(n.conn.as_mut(), true)),
             };
             self.net = Some(n);
             self.screen = Screen::Online;
@@ -2023,7 +2038,10 @@ impl Poker {
                 self.asked = None;
             }
             let idle = self.net.as_ref().is_some_and(|n| tables::came_to_nothing(n.conn.as_ref(), age));
-            if answer == Some(tables::Answer::Cancelled) || (self.asked.is_none() && idle) {
+            let kept = self.view.is_some() && self.net.as_ref().is_some_and(|n| n.conn.status().active());
+            if answer == Some(tables::Answer::Cancelled) && kept {
+                self.screen = Screen::Table;
+            } else if answer == Some(tables::Answer::Cancelled) || (self.asked.is_none() && idle) {
                 self.net = None;
                 self.screen = Screen::Rooms;
             }
@@ -2478,6 +2496,55 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown
         }
         assert!(g.ready(), "still the player's turn");
         assert_eq!((g.warned, buzzes), (1.0, 1), "ticked down to the last second, one buzz at five");
+    }
+
+    #[test]
+    fn back_from_the_hub_a_table_still_open_keeps_its_seat() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.screen = Screen::Online;
+        conn.borrow_mut().inbox.push(
+            "t=state\ngame=poker\nphase=playing\nyou=1\ncode=ABCDEFGH\n\
+seats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=human\nseats.1.name=Minh\n\
+hand.n=3\nhand.ply=0\nhand.turn=0\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n\
+hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown.0=0\nhand.shown.1=0"
+                .into(),
+        );
+        g.update(1.0 / 30.0, &Input::default());
+        assert_eq!(g.screen, Screen::Table);
+        open_online(tables::Start::Table("t-1".into()));
+        g.reset();
+        assert!(!conn.borrow().left && g.screen == Screen::Table, "Về bàn: the same table");
+        open_online(tables::Start::Ask);
+        g.reset();
+        assert!(!conn.borrow().left && conn.borrow().codes_asked == 1 && g.screen == Screen::Online, "Nhập mã: the prompt over the table");
+        g.update(1.0 / 30.0, &Input::default());
+        assert!(!conn.borrow().left && g.screen == Screen::Table, "no code typed: back at the table");
+    }
+
+    #[test]
+    fn a_room_asked_for_from_the_hub_replaces_a_table_still_open() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.screen = Screen::Table;
+        g.reset();
+        assert!(!conn.borrow().left && g.screen == Screen::Table, "back from the hub: the same table");
+        open_online(tables::Start::Create);
+        g.reset();
+        assert!(conn.borrow().left && g.net.is_some() && g.screen == Screen::Online, "a room asked for from the hub replaces it");
     }
 
     #[test]
@@ -3050,6 +3117,12 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         let mut g = Poker::new();
         g.click(Action::Create);
         assert_eq!((g.screen, g.net.is_some()), (Screen::Online, true), "Tạo phòng joins at once, no menu between");
+        for (start, asks) in [(tables::Start::Create, false), (tables::Start::Ask, true)] {
+            open_online(start);
+            let mut g = Poker::new();
+            g.reset();
+            assert_eq!((g.screen, g.net.is_some(), g.asked.is_some()), (Screen::Online, true, asks), "from the hub");
+        }
     }
 
     #[test]

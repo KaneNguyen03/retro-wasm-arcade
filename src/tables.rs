@@ -343,12 +343,15 @@ impl Conn for JsConn {
 }
 
 /// What the page was opened for: a room code from a share link
-/// (`?room=CODE`), or a table it sat at a moment ago. Read once.
+/// (`?room=CODE`), or a table it sat at a moment ago (read once); or what
+/// the hub asks a card game for: a new private room, or a code to type.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Start {
     Room(String),
     Table(String),
+    Create,
+    Ask,
 }
 
 pub fn take_start() -> Option<Start> {
