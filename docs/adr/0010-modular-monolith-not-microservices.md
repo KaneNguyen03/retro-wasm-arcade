@@ -72,7 +72,7 @@ in `DEBT`.
 
 The moves come one small PR each, behaviour unchanged, tests changed only in
 their import paths: M2 `coins/`, M3 `auth/`, M4 `limits/`, M5 `board/`, M6
-`runs/`, M7 the thin router and `shared/` (and the table budgets split by owner), M8 an empty `DEBT`.
+`runs/`, M7 the thin router (and the table budgets split by owner), M8 `time.ts` into `shared/` and an empty `DEBT`.
 
 ## Consequences
 
@@ -83,9 +83,11 @@ their import paths: M2 `coins/`, M3 `auth/`, M4 `limits/`, M5 `board/`, M6
   and its tests, and `.coderabbit.yaml` gives each folder its invariants.
 - The check reads SQL as text: a write whose table it cannot read (a name
   made at run time, quoted or in another string) fails rather than passes.
-  It does not see triggers in the migrations, and who writes which column of
+  It does not see triggers in the migrations. Who writes which column of
   `accounts` (identity: `auth`; points: `runs`; coins: `coins`) is held by
-  review, not by the check.
+  review, except the coin columns: outside `coins/` the check fails a
+  statement that writes `accounts` and names one, `finishRun`'s credit aside
+  (`docs/architecture.md`, "Server domains").
 - Not gained: independent deploys and fault isolation. Every route still
   runs in one Worker; a bad deploy reaches them all, and an API deploy still
   restarts the tables.

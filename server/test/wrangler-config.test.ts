@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import config from "../wrangler.toml?raw";
-import { tableBudgets } from "../src/tables/config";
+import { tableBudgets } from "../src/limits/budgets";
 
 const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY"];
 

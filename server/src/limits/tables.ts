@@ -1,7 +1,8 @@
 import type { Env } from "../index";
+import { HOUR_MS } from "../shared/config";
 import { newId, sha256 } from "../shared/crypto";
 import { clientIp, HttpError } from "../shared/http";
-import { dealRows, TABLE_LIMITS, tableBudgets } from "../tables/config";
+import { dealRows, TABLE_LIMITS, tableBudgets } from "./budgets";
 import { dayOf, utcDayOf } from "../time";
 
 /**
@@ -92,4 +93,16 @@ export function reserve(
 
 export function tallyRows(db: D1Database, day: number, rows: number): D1PreparedStatement {
   return db.prepare("INSERT INTO table_writes (day, d1_rows) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET d1_rows = d1_rows + excluded.d1_rows").bind(day, rows);
+}
+
+export function cleanupLimits(db: D1Database, now: number): D1PreparedStatement[] {
+  return [
+    db.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(Math.floor(now / HOUR_MS) - 24),
+    // The tables' daily counts and the salts of their address keys, past a
+    // day: an old address key can then never be matched to an address.
+    db.prepare("DELETE FROM table_hands WHERE day < ?").bind(dayOf(now) - 1),
+    db.prepare("DELETE FROM table_writes WHERE day < ?").bind(utcDayOf(now) - 1),
+    db.prepare("DELETE FROM table_holds WHERE at < ?").bind(now - TABLE_LIMITS.holdLastsMs),
+    db.prepare("DELETE FROM meta WHERE key LIKE 'tables_salt:%' AND CAST(substr(key, 13) AS INTEGER) < ?").bind(dayOf(now) - 1),
+  ];
 }

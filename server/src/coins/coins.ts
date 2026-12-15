@@ -18,6 +18,7 @@
 // constraints in migrations/0002_coins.sql (balance >= 0, the daily loss cap,
 // a hand settled at most once) roll the whole batch back when broken.
 
+import { HOUR_MS } from "../shared/config";
 import { dayOf } from "../time";
 
 export const COINS = {
@@ -322,4 +323,13 @@ export function playCredit(db: D1Database, ticket: string, account: string, now:
        WHERE t.id = ?1 AND a.id = ?2 AND t.coins > 0`,
     )
     .bind(ticket, account, now);
+}
+
+export function cleanupCoins(db: D1Database, now: number): D1PreparedStatement[] {
+  return [
+    // Daily-claim rows past a week, finished hands past 30 days (their
+    // ledger rows stay: the ledger is the record).
+    db.prepare("DELETE FROM coin_claims WHERE day < ?").bind(dayOf(now) - 7),
+    db.prepare("DELETE FROM coin_hands WHERE settles = 1 AND created_at < ?").bind(now - 30 * 24 * HOUR_MS),
+  ];
 }

@@ -4,7 +4,7 @@
 // dealt; the settlement is the rules crate's, computed here; the results
 // show every seat's cards left and the session scoreboard.
 import { describe, expect, it } from "vitest";
-import { TABLE_LIMITS } from "../src/tables/config";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 import { RULES } from "../src/tables/rules";
 import { patch, snapshot, vars } from "./seams";
 import { advance, coins, Msg, plainDeals, Player, playOut, refusal as send, settle, skew } from "./tables-helpers";

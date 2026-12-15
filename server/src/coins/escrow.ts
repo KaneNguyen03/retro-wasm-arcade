@@ -7,7 +7,13 @@
 import { CoinError, COINS, holdStakes, refundHand, settleHand, Stake } from "./coins";
 import { dayOf, weekOf } from "../time";
 import { Limits, payouts, Payouts, StakedSeat } from "./settle";
-import { RoomRules } from "../tables/config";
+
+/** What escrow reads of a room's rules: its coin tier, the coins a unit is worth, and what each staked seat holds. */
+export interface StakeRules {
+  coinTier: "bronze" | "silver" | "gold";
+  unit: number;
+  hold: number;
+}
 
 /** The rules against chip dumping (docs/online-tables.md, "Chip dumping"). */
 export const STAKE_RULES = {
@@ -41,7 +47,7 @@ interface AccountRow {
  * those who cannot (and why). Read-only; `holdStakes` checks again inside its
  * transaction.
  */
-export async function eligibility(db: D1Database, accounts: string[], rules: RoomRules, now: number): Promise<{ stakes: Stake[]; refused: Map<string, NoStake> }> {
+export async function eligibility(db: D1Database, accounts: string[], rules: StakeRules, now: number): Promise<{ stakes: Stake[]; refused: Map<string, NoStake> }> {
   const refused = new Map<string, NoStake>();
   const stakes: Stake[] = [];
   if (accounts.length === 0) return { stakes, refused };
@@ -66,7 +72,7 @@ export async function eligibility(db: D1Database, accounts: string[], rules: Roo
 }
 
 /** Holds the stakes, all or none. False when the escrow refused them. */
-export async function hold(db: D1Database, ref: string, rules: RoomRules, stakes: Stake[], now: number): Promise<boolean> {
+export async function hold(db: D1Database, ref: string, rules: StakeRules, stakes: Stake[], now: number): Promise<boolean> {
   try {
     await holdStakes(db, ref, rules.coinTier, stakes, now);
     return true;
@@ -140,7 +146,7 @@ export async function settle(
   db: D1Database,
   ref: string,
   units: number[],
-  rules: RoomRules,
+  rules: StakeRules,
   staked: StakedSeat[],
   now: number,
 ): Promise<SettleResult> {

@@ -4,7 +4,8 @@
 // must stay near Tiến lên.
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
+import { CLOCK } from "../src/tables/config";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/time";
 import { billed, meterOf, tableWritesSentBy } from "./connection-helpers";
 import { internals, snapshot, timers } from "./seams";

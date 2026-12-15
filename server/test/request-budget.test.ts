@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
-import { CLOCK, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
+import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 import { dayOf, utcDayOf } from "../src/time";
 import { drop, evict, handsOn, resumeCall, setTableRequests, tableRequests } from "./connection-helpers";
 import { handle } from "../src/index";

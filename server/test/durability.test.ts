@@ -1,6 +1,7 @@
 import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { CLOCK, ROOMS, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
+import { CLOCK, ROOMS, SOCKET_LIMITS } from "../src/tables/config";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 import { settle as settleStakes } from "../src/coins/escrow";
 import { dayOf, utcDayOf } from "../src/time";
 import { alarmOf, evict, freeze, handsOn, inLobby, movesOf, resume, solo, start, storedOf, billed, meterOf, tableWritesSentBy, untilTurn, writes } from "./connection-helpers";

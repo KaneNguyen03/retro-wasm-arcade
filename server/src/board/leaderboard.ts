@@ -2,10 +2,9 @@ import type { Deps, Env } from "../index";
 import { authed } from "../auth/api";
 import { BOARD_RANK_CAP } from "../gen/proto";
 import type { FreshCondition } from "../limits/api";
-import { countRankAddress, ipHashOf, limitReads, rankBudget, reserveRank, settleRank, uncountRankAddress } from "../limits/api";
+import { countRankAddress, ipHashOf, limitReads, rankBudget, reserveRank, settleRank, tableBudgets, uncountRankAddress } from "../limits/api";
 import { HOUR_MS, LIMITS } from "../shared/config";
 import { json } from "../shared/http";
-import { tableBudgets } from "../tables/config";
 import { utcDayOf, weekOf, weekStart } from "../time";
 
 let boardGen = 0;

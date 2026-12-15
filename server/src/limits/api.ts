@@ -1,5 +1,6 @@
+export { dealRows, TABLE_LIMITS, tableBudgets } from "./budgets";
 export { dailyLimitOf, quotaResetAt } from "./quota";
 export { countIp, ipHashOf, limitIp, limitReads, overIpLimit } from "./rate";
 export { countRankAddress, rankBudget, reserveRank, settleRank, uncountRankAddress } from "./rank";
 export type { FreshCondition } from "./rank";
-export { charge, dailyCap, reserve, tableAddress, tableAddressKey, tablesFull, tablesStopped, tally, tallyRows } from "./tables";
+export { charge, cleanupLimits, dailyCap, reserve, tableAddress, tableAddressKey, tablesFull, tablesStopped, tally, tallyRows } from "./tables";

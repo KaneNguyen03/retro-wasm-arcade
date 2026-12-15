@@ -14,7 +14,7 @@ const CRATES = {
 
 const SERVER = "server/src";
 const GENERATED = "gen/proto.ts";
-const SERVER_LEAVES = [GENERATED, "tables/config.ts", "limits/quota.ts"];
+const SERVER_LEAVES = [GENERATED, "tables/config.ts", "limits/quota.ts", "limits/budgets.ts"];
 const WASM_IMPORTER = "core.ts";
 const CORE_NAMES = ["core", "coreGeneration", "guarded"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
@@ -34,9 +34,19 @@ const DOMAINS = {
   tables: ["auth", "runs", "coins", "limits"],
 };
 const LOOSE = {
-  "time.ts": { domain: "shared", until: "M7" },
+  "time.ts": { domain: "shared", until: "M8" },
 };
 const COIN_TABLES = ["coin_settings", "coin_claims", "coin_ledger", "coin_hands", "coin_holds", "coin_table_wins", "coin_pairs", "coin_flags"];
+const COIN_NAME = /\b\w*coin\w*\b/gi;
+const SQL_GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|--[^\n]*(?:\n|$))`;
+const QUOTED = (name) => String.raw`["'\`[]?${name}["'\`\]]?`;
+const ACCOUNTS_WRITE = new RegExp(
+  String.raw`\b(INTO|UPDATE(?:${SQL_GAP}+OR${SQL_GAP}+\w+)?)${SQL_GAP}*(?:${QUOTED("\\w+")}${SQL_GAP}*\.${SQL_GAP}*)?${QUOTED("accounts")}(?![\w$])(?=${SQL_GAP}*([A-Za-z_]\w*)?)(?=([\s\S]*))`,
+  "gi",
+);
+const SQL_AFTER_TABLE = ["AS", "SET", "INDEXED", "NOT", "VALUES", "SELECT", "DEFAULT", "WITH"];
+const REPLACES = new RegExp(String.raw`\bREPLACE${SQL_GAP}+INTO\b|\bOR${SQL_GAP}+REPLACE\b`, "i");
+const PREPARE_WRAPPERS = ["tables/deadline.ts"];
 const WRITERS = {
   accounts: ["auth", "runs", "coins"],
   device_keys: ["auth"],
@@ -61,29 +71,16 @@ const EXCEPTIONS = [
   },
 ];
 const DEBT = [
-  { file: "index.ts", writes: "meta", n: 1, until: "M7" },
-  { file: "index.ts", writes: "rate_limits", n: 1, until: "M7" },
-  { file: "index.ts", writes: "tickets", n: 1, until: "M7" },
-  { file: "index.ts", writes: "table_writes", n: 1, until: "M7" },
-  { file: "index.ts", writes: "coin_claims", n: 1, until: "M7" },
-  { file: "index.ts", writes: "coin_hands", n: 1, until: "M7" },
-  { file: "index.ts", writes: "table_hands", n: 1, until: "M7" },
-  { file: "index.ts", writes: "table_holds", n: 1, until: "M7" },
-  { file: "index.ts", writes: "hand_points", n: 1, until: "M7" },
-  { file: "index.ts", imports: "tables/config.ts", n: 1, until: "M7" },
-  { file: "index.ts", imports: "tables/table.ts", n: 3, until: "M7" },
-  { file: "index.ts", imports: "tables/lobby.ts", n: 2, until: "M7" },
-  { file: "coins/escrow.ts", imports: "tables/config.ts", n: 1, until: "M7" },
-  { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M7" },
-  { file: "limits/tables.ts", imports: "tables/config.ts", n: 1, until: "M7" },
-  { file: "board/leaderboard.ts", imports: "tables/config.ts", n: 1, until: "M7" },
+  { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M8" },
 ];
 
 const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };
-const ESCAPE = /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\}|(\r\n|[\s\S]))/;
+const ESCAPE = /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]+)\}|(\r\n|[\s\S]))/;
 
 function escapeAt(text, i) {
-  const m = new RegExp(`^${ESCAPE.source}`).exec(text.slice(i, i + 10));
+  const at = new RegExp(ESCAPE.source, "y");
+  at.lastIndex = i;
+  const m = at.exec(text);
   if (!m) return ["", 1];
   const code = parseInt(m[1] || m[2] || m[3], 16);
   return [m[4] !== undefined ? (ESCAPES[m[4]] ?? m[4]) : code <= 0x10ffff ? String.fromCodePoint(code) : "", m[0].length];
@@ -205,6 +202,8 @@ function tokenize(text) {
   };
   const push = (type, value, extra = {}) => tokens.push({ type, value, line, ...extra });
   const braces = [];
+  const holes = [];
+  let templates = 0;
   const parens = [];
   const condition = new Set(["if", "while", "for", "with"]);
   while (i < text.length) {
@@ -236,6 +235,9 @@ function tokenize(text) {
     } else if (c === "`" || (c === "}" && braces.length && braces[braces.length - 1] === "template")) {
       const start = line;
       if (c === "}") braces.pop();
+      const hole = c === "}" ? holes.pop() : null;
+      const tpl = hole ? hole.tpl : (templates += 1);
+      const source = hole ? text.slice(hole.at, i) : undefined;
       let v = "";
       let expr = c === "}";
       let opens = false;
@@ -251,6 +253,7 @@ function tokenize(text) {
           expr = true;
           braces.push("template");
           i += 2;
+          holes.push({ tpl, at: i });
           opens = true;
           break;
         }
@@ -259,7 +262,7 @@ function tokenize(text) {
         i += 1;
       }
       if (text[i] === "`") i += 1;
-      tokens.push({ type: "string", value: v, line: start, computed: expr || braces[braces.length - 1] === "template", opens });
+      tokens.push({ type: "string", value: v, line: start, computed: expr || braces[braces.length - 1] === "template", opens, tpl, source });
     } else if (c === "/" && !postfix() && (!last() || (last().type !== "name" && last().type !== "string" && last().type !== "number" && !(last().type === "punct" && (last().value === ")" || last().value === "]"))) || (last().type === "punct" && last().value === ")" && last().afterCondition) || (last().type === "name" && regexAfter.has(last().value)) || (last().type === "punct" && regexAfter.has(last().value)))) {
       let inClass = false;
       const from = i;
@@ -482,6 +485,67 @@ function sqlWrites(tokens) {
   return found;
 }
 
+function sqlUnits(tokens, text) {
+  const constants = new Map();
+  tokens.forEach((t, k) => {
+    const at = (j, type, value) => tokens[j]?.type === type && (value === undefined || tokens[j].value === value);
+    if (!at(k, "name", "const") || !at(k + 1, "name") || at(k - 1, "name", "declare")) return;
+    let j = k + 2;
+    if (at(j, "punct", ":") && at(j + 1, "name", "string")) j += 2;
+    if (!at(j, "punct", "=") || !at(j + 1, "string") || tokens[j + 1].opens || tokens[j + 1].source !== undefined) return;
+    const value = tokens[j + 1].value;
+    j += 2;
+    if (at(j, "name", "as") && at(j + 1, "name", "const")) j += 2;
+    if (!at(j, "punct", ";")) return;
+    const name = tokens[k + 1].value;
+    constants.set(name, constants.has(name) ? null : value);
+  });
+  const sources = tokens.filter((t) => t.source !== undefined).map((t) => t.source.trim());
+  const read = (source) => {
+    const value = /^[A-Za-z_$][\w$]*$/.test(source) ? constants.get(source) : undefined;
+    const words = typeof value === "string" ? (text.match(new RegExp(`(?<![\\w$])${source.replace(/\$/g, "\\$")}(?![\\w$])`, "g")) || []).length : 0;
+    return typeof value === "string" && words === 1 + sources.filter((x) => x === source).length ? value : "\0";
+  };
+  const units = [];
+  const byTemplate = new Map();
+  tokens.forEach((t, k) => {
+    if (t.type !== "string") return;
+    if (t.tpl === undefined) {
+      units.push({ text: t.value, line: t.line, first: k, last: k });
+      return;
+    }
+    if (!byTemplate.has(t.tpl)) {
+      byTemplate.set(t.tpl, { text: "", line: t.line, first: k });
+      units.push(byTemplate.get(t.tpl));
+    }
+    const unit = byTemplate.get(t.tpl);
+    unit.text += (t.source === undefined ? "" : read(t.source.trim())) + t.value;
+    unit.last = k;
+  });
+  const punct = (k, value) => tokens[k]?.type === "punct" && tokens[k].value === value;
+  for (const unit of units) {
+    const called = punct(unit.first - 1, "(") && tokens[unit.first - 2]?.type === "name" && tokens[unit.first - 2].value === "prepare";
+    unit.prepared = called && (punct(unit.last + 1, ")") || (punct(unit.last + 1, ",") && punct(unit.last + 2, ")")));
+  }
+  return units;
+}
+
+function accountsWrites(text) {
+  return [...text.matchAll(ACCOUNTS_WRITE)].filter((m) => !m[2] || SQL_AFTER_TABLE.includes(m[2].toUpperCase()));
+}
+
+function coinRule(unit, pinned) {
+  const writes = accountsWrites(unit.text);
+  if (!writes.length || pinned) return null;
+  if (REPLACES.test(unit.text)) return "writes accounts with REPLACE, which resets its coin columns";
+  const named = [...new Set((unit.text.match(COIN_NAME) || []).map((n) => n.toLowerCase()))].filter((n) => !COIN_TABLES.includes(n));
+  if (named.length) return `writes accounts and names its coin columns (${named.join(", ")})`;
+  if (!unit.prepared || unit.text.includes("\0") || writes.some((m) => /^INTO$/i.test(m[1]) && (m[2] || !new RegExp(String.raw`^${SQL_GAP}*\(`).test(m[3])))) {
+    return "writes accounts in SQL this check cannot read: not the whole argument of a prepare(...) call, a ${...} that is not a string constant this file declares and uses only there, or an INSERT without its column list right after the table";
+  }
+  return null;
+}
+
 function checkServer(root) {
   const errors = [];
   const src = path.join(root, SERVER);
@@ -577,6 +641,26 @@ function checkServer(root) {
     const scanned = perTable(sqlWrites(tokens));
     for (const [table, n] of perTable(sqlWrites(quoted.map((value) => ({ type: "string", value, line: 0 }))))) {
       if (n > (scanned.get(table) || 0)) errors.push(`${shown}: an SQL write${table ? ` to ${table}` : ""} in its text that the scanner did not read in a string (a comment, or syntax it misread)`);
+    }
+    if (domainOf(rel) !== "coins") {
+      tokens.forEach((t, k) => {
+        const method = tokens[k - 1]?.type === "punct" && tokens[k - 1].value === ".";
+        const assigned = tokens[k + 1]?.type === "punct" && tokens[k + 1].value === "=" && tokens[k + 2]?.value !== "=";
+        const named = t.type === "name" && t.value === "prepare" && (!method || assigned);
+        if (named || (t.type === "string" && t.value === "prepare" && !PREPARE_WRAPPERS.includes(rel))) {
+          errors.push(`${shown}:${t.line}: a prepare of its own; outside coins/ SQL goes to D1's db.prepare(...), so the check reads what writes accounts (docs/adr/0010)`);
+        }
+        if (t.type === "punct" && t.value === "\\") errors.push(`${shown}:${t.line}: an escape in a name, which this check cannot read; spell the name out`);
+      });
+      const units = sqlUnits(tokens, text);
+      for (const unit of units) {
+        const pinned = EXCEPTIONS.some((e) => e.file === rel && unit.text.replace(/\s+/g, " ").trim() === e.sql);
+        const broken = coinRule(unit, pinned);
+        if (broken) errors.push(`${shown}:${unit.line}: ${broken}; outside coins/ only finishRun's credit in EXCEPTIONS writes them (docs/adr/0010)`);
+      }
+      if (accountsWrites(text).length > units.reduce((n, u) => n + accountsWrites(u.text).length, 0)) {
+        errors.push(`${shown}: a write to accounts in its text, comments included, that the check did not read in a string (syntax it misread); outside coins/ every one is read (docs/adr/0010)`);
+      }
     }
     for (const w of sqlWrites(tokens)) {
       const writers = w.table && Object.hasOwn(WRITERS, w.table) ? WRITERS[w.table] : null;
@@ -716,5 +800,5 @@ function main() {
   console.log("architecture: crate layers, the pure crates' sources, server and web imports, the server's domains and table writers, the client's fetches ok");
 }
 
-module.exports = { check, imports, cycleIn, DOMAINS };
+module.exports = { check, imports, cycleIn, DEBT, DOMAINS, EXCEPTIONS };
 if (require.main === module) main();

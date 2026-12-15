@@ -59,10 +59,10 @@ Every group may use `proto`.
 
 | Module | Role |
 | --- | --- |
-| `index.ts` | The Worker's router: every HTTP route and CORS; hands `/v1/tables/*` to the Durable Objects. Exports the `Env` type and the two Durable Object classes. |
+| `index.ts` | The Worker's router: the origin and CORS, the body cap and the key, then each route handed to its domain's `api.ts`, except a few short handlers it keeps inline (the Google nonce, the coin summary, the daily claim with its rate limit); a table's socket passes through to its Durable Object untouched; the daily clean-up commits each owner's statements in one batch. Exports the `Env` type and the two Durable Object classes. |
 | `auth/accounts.ts`, `auth/google.ts`, `auth/names.ts` (`auth/api.ts`) | Device keys and their revocation (`isRevoked`, which a table asks), the account and its profile, recovery codes, the nickname and its filter, Google ID token checks, the Google link and sign-out. |
-| `limits/rate.ts`, `limits/tables.ts`, `limits/rank.ts`, `limits/quota.ts` (`limits/api.ts`) | The address rate limits (hourly counters in D1 behind a salted address hash, and reads per Worker instance); the tables' daily caps and budgets, the address key a table counts hands by, and the statements of their bill (`charge`, `tally`), a deal's reservation (`reserve`) and an online hand's rows (`tallyRows`), which a table and `bank()` commit in their own batches; the budget for fresh rank counts (`rankBudget`) and its statements on `table_writes` and `rate_limits`, which `board/leaderboard.ts` commits with its own `weekly` statements; and the free plan's quota errors (`dailyLimitOf`, `quotaResetAt`; a leaf, like `tables/config.ts`). |
-| `shared/config.ts`, `shared/crypto.ts`, `shared/http.ts` | `LIMITS` (every limit of the router in one place) and `HOUR_MS`; random ids and keys, recovery codes and SHA-256; `HttpError`, `json` and the address a request counts against (`clientIp`). |
+| `limits/rate.ts`, `limits/tables.ts`, `limits/rank.ts`, `limits/quota.ts`, `limits/budgets.ts` (`limits/api.ts`) | The address rate limits (hourly counters in D1 behind a salted address hash, and reads per Worker instance); the tables' daily caps and budgets, the address key a table counts hands by, and the statements of their bill (`charge`, `tally`), a deal's reservation (`reserve`) and an online hand's rows (`tallyRows`), which a table and `bank()` commit in their own batches; the budget for fresh rank counts (`rankBudget`) and its statements on `table_writes` and `rate_limits`, which `board/leaderboard.ts` commits with its own `weekly` statements; the free plan's quota errors (`dailyLimitOf`, `quotaResetAt`; a leaf, like `tables/config.ts`); and the tables' limits and daily budgets (`TABLE_LIMITS`, `tableBudgets`, `dealRows` in `limits/budgets.ts`, a leaf). |
+| `shared/config.ts`, `shared/crypto.ts`, `shared/http.ts` | `LIMITS` (every limit of the router in one place) and `HOUR_MS`; random ids and keys, recovery codes and SHA-256; `HttpError`, `json`, the free plan's daily limit as an answer (`dailyLimitReached`) and the address a request counts against (`clientIp`). |
 | `board/leaderboard.ts` (`board/api.ts`) | The weekly board: its top rows and their cache, a player's rank under the rank budget (its admission and settlement batches, with the statements of `limits/rank.ts` in fixed places), the board's generation (`invalidate()` makes this isolate's cached top rows stale; other isolates keep theirs until they expire, `LIMITS.boardCacheMs`), and a run's credit to the week (`weeklyCredit`), which `finishRun` commits in its own batch. |
 | `runs/runs.ts` (`runs/api.ts`) | The run ticket routes: a ticket, and a run's finish as one batch of nine statements (the ticket spent, its points and play coins under the daily caps, the best, `finishRun`'s one `UPDATE accounts SET`, coins' ledger row `playCredit` and board's `weeklyCredit`, in that order). |
 | `runs/games.ts`, `time.ts` | Per-game point formula and caps, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `runs/games.ts` computes `pointsFor` with `proto::points_for` and `judge` with `arcade_core::judge` in the server's wasm (through `core.ts`), turns the judge's code into the reason the client gets, and takes the bonuses from `gen/proto.ts`; the limits are `GAME_RULES` in `crates/core`. `time.ts` computes `dayOf`, `weekOf` and `weekStart` with `proto::day_of`, `week_of` and `week_start` in the wasm, refusing a time or week no caller passes before the call, and keeps `utcDayOf`. |
@@ -76,7 +76,8 @@ Every group may use `proto`.
 | `coins/coins.ts` | Coin ledger rules: the daily bonus and top-up, holds, settlement and refunds, each balance change with its ledger row in one batch. |
 | `coins/api.ts` | What the rest of the server imports from coins: the router's coin routes and the clean-up's refunds, the tables' stakes. |
 | `coins/escrow.ts`, `coins/settle.ts` | Stakes: eligibility, pair caps, holds and settlement through `coins/coins.ts` (behind `TABLE_STAKES`, off). The payout arithmetic is `arcade_core::settle::payouts` in the wasm; `settle.ts` turns accounts and caps into numbers for it, and back. |
-| `tables/config.ts` | Rooms, seats, clocks, socket and table limits, write budgets. Constants only. |
+| `tables/config.ts` | Rooms, seats, clocks, socket limits. Constants only. |
+| `tables/routes.ts` (`tables/api.ts`) | The table routes: a seat at a public table, a private room opened, joined or resumed (the lobby's checks, then the table's admission and its one-use socket ticket), and a table's socket passed through to its Durable Object. |
 | `tables/deadline.ts` | `within` (an awaited call, or `TimedOut` after a time) and `timedDb` (a D1 handle whose every statement gives up in time): the table's I/O limit. |
 
 ### Server domains (`server/src`)
@@ -84,20 +85,20 @@ Every group may use `proto`.
 One Worker and one D1 database, split into domain folders
 ([ADR 0010](adr/0010-modular-monolith-not-microservices.md)). The code is
 moving into them one pull request at a time (M2 `coins/`, M3 `auth/`, M4
-`limits/`, M5 `board/`, M6 `runs/`, M7 the thin router and `shared/` (and
-the table budgets split by owner), M8 nothing left owed); until then `DEBT`
+`limits/`, M5 `board/`, M6 `runs/`, M7 the thin router (and the table
+budgets split by owner), M8 `time.ts` into `shared/` and nothing left owed); until then `DEBT`
 and `LOOSE` in `tools/architecture/check.js` list what is not there yet.
 
 | Domain | Folder | Holds | Writes (D1) |
 | --- | --- | --- | --- |
 | shared | `shared/` | HTTP helpers (`shared/http.ts`), the router's limits (`shared/config.ts`), ids and hashes (`shared/crypto.ts`), `Env`, Vietnam days and weeks (`time.ts`) | nothing |
-| limits | `limits/` | Quota errors (`limits/quota.ts`), address rate limits (`limits/rate.ts`), the tables' daily caps, budgets and billing (`limits/tables.ts`) and the rank budget (`limits/rank.ts`): the one counter per UTC day. Account counters stay in their owner's rows, checked by their owner against `LIMITS`: runs an hour in `tickets`, nickname changes in `accounts`, and fresh rank counts in `weekly`, whose condition the board hands to `reserveRank` as SQL text, so the count is read in the reservation itself; per-account hands at tables are in `table_hands` | `table_writes`, `table_holds`, `table_hands`, `rate_limits`, `meta` |
+| limits | `limits/` | Quota errors (`limits/quota.ts`), address rate limits (`limits/rate.ts`), the tables' limits and budgets (`limits/budgets.ts`), daily caps and billing (`limits/tables.ts`) and the rank budget (`limits/rank.ts`): the one counter per UTC day. Account counters stay in their owner's rows, checked by their owner against `LIMITS`: runs an hour in `tickets`, nickname changes in `accounts`, and fresh rank counts in `weekly`, whose condition the board hands to `reserveRank` as SQL text, so the count is read in the reservation itself; per-account hands at tables are in `table_hands` | `table_writes`, `table_holds`, `table_hands`, `rate_limits`, `meta` |
 | auth | `auth/` | Device keys, recovery, nickname, Google link, sign-out, revocation (`auth/accounts.ts`, `auth/names.ts`, `auth/google.ts`) | `device_keys`; `accounts` (identity: `nickname`, `recovery_hash`, `google_sub`, `nick_day`, `nick_changes`, `created_at`) |
 | board | `board/` | The weekly board, its caches and the rank-view budget (`board/leaderboard.ts`) | `weekly` |
 | coins | `coins/` | Daily bonus, play coins' ledger row, holds, escrow, settlement, refunds (`coins/coins.ts`, `coins/escrow.ts`, `coins/settle.ts`) | the eight `coin_*` tables; `accounts` (`coins`, `coin_day`, `coin_day_loss`, `coin_day_play`) |
 | runs | `runs/` | Tickets, judging a run, points and the daily cap, online hands' points (`runs/runs.ts`, `runs/games.ts`, `runs/points.ts`) | `tickets`, `bests`, `hand_points`; `accounts` (`total`, `runs`, `day`, `day_points`) |
-| tables | `tables/` | The `CardTable` and `TableLobby` Durable Objects | nothing in D1 (Durable Object storage only) |
-| router | `index.ts` | Routes and the daily clean-up | nothing |
+| tables | `tables/` | The table routes and the `CardTable` and `TableLobby` Durable Objects | nothing in D1 (Durable Object storage only) |
+| router | `index.ts` | Routes, and the daily clean-up's batch of its owners' statements | nothing |
 
 `core.ts`, `gen/proto.ts` and `wasm.d.ts` belong to no domain; any module
 may import them.
@@ -159,9 +160,27 @@ Every domain may also use `shared`, which uses none. The rules **(checked)**:
   `UPDATE accounts SET`, owned by `runs`, writes the points and the play
   coins in one statement. The check fails unless that whole statement, its
   whitespace aside, is found exactly once in its file, `runs/runs.ts`.
+- Outside `coins/`, no other statement writes a coin column of
+  `accounts` (`coins`, `coin_day`, `coin_day_play`, `coin_day_loss`, any
+  name that holds `coin`), and the check fails closed rather than parse SQL. A string
+  that writes `accounts` (`INSERT`, `REPLACE` or `UPDATE`, with any
+  comments, quotes or schema around the name; a template read whole, a
+  `${NAME}` in it read as its value when `NAME` is a plain string constant
+  the file declares once and uses nowhere else) fails if it names a coin
+  column anywhere, even to read it or in an SQL comment, or uses
+  `REPLACE INTO` or `OR REPLACE`. It also fails if it is not the whole
+  argument of a `.prepare(...)` call, holds any other `${...}`, or is an
+  `INSERT` without its column list right after the table name. A
+  `prepare` other than D1's method fails too (by name, or as a string
+  outside the pass-through wrapper `tables/deadline.ts`), as does a name
+  spelled with an escape. As a backstop, a write to `accounts` anywhere in
+  a file's text, comments included, that the check did not read in a
+  string fails. The rule catches honest mistakes by agents and people, not
+  deliberately obfuscated code, which is what review is for.
 
-Not checked: which columns of `accounts` a domain writes (review), triggers
-in `server/migrations`, and reads of another domain's tables.
+Not checked: which other columns of `accounts` a domain writes (review),
+SQL rewritten at run time (`.replace` on a constant), triggers in
+`server/migrations`, and reads of another domain's tables.
 
 ## Dependency diagram
 
@@ -218,6 +237,7 @@ flowchart TD
     lim["limits/: quota, rate,<br/>tables, rank (api.ts)"]
     shr["shared/: config, crypto, http"]
     brd["board/: leaderboard (api.ts)"]
+    troutes["tables/routes.ts<br/>(tables/api.ts)"]
     table["tables/table.ts<br/>CardTable DO"]
     tlobby["tables/lobby.ts<br/>TableLobby DO"]
     rules["tables/rules.ts"]
@@ -228,22 +248,21 @@ flowchart TD
   end
   mods & rules & config --> gen
   proto -. "generates" .-> gen
-  index --> mods & runs & auth & lim & shr & brd & money & table & tlobby & config & gen
+  index --> runs & auth & lim & shr & brd & money & troutes & gen
+  troutes --> table & tlobby & config & auth & lim & shr & gen
   runs --> auth & brd & money & lim & shr & mods & gen
   auth --> lim & shr & mods & gen
   brd --> auth & lim & shr & mods & gen
-  brd -- "debt" --> config
   lim --> shr & mods & gen
   table --> rules & money & config & mods & auth & lim & runs
-  lim -- "debt" --> config
   tlobby --> config
-  money --> mods & config
+  money --> mods & shr
   table -. "type Env" .-> index
   tlobby -. "type Env" .-> index
-  index -. "fetch: admit, socket" .-> table
-  index -. "fetch: check, assign" .-> tlobby
+  troutes -. "fetch: admit, socket" .-> table
+  troutes -. "fetch: check, assign" .-> tlobby
   table -. "fetch: report, check" .-> tlobby
-  mods & rules & money --> core
+  mods & rules & money & runs --> core
   money --> rules
   core -. "loads core.wasm" .-> cw
 
@@ -319,8 +338,8 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   that points at local code (`file:`, `link:`, a path) fails. **(checked)**
 - The domain rules under "Server domains" above: imports between domains
   through `api.ts` along the graph (so no module outside `tables/` but the
-  router reaches into it, and the router only through `tables/api.ts` once
-  `DEBT` is paid), and each D1 table written only by its domains.
+  router reaches into it, and the router only through `tables/api.ts`),
+  and each D1 table written only by its domains.
   **(checked)**
 - Only types are imported from `index.ts` (`import type { Env }`), so the
   router and the Durable Objects have no runtime cycle. **(checked)**
@@ -333,8 +352,9 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   string (checked on the raw text), or names `core.ts` in a string the
   import scanner did not read as an import, so it stays with `server/test`.
   **(checked)**
-- `gen/proto.ts`, `tables/config.ts` and `limits/quota.ts` are leaves:
-  `gen/proto.ts` imports nothing, and the other two import nothing but
+- `gen/proto.ts`, `tables/config.ts`, `limits/quota.ts` and
+  `limits/budgets.ts` are leaves: `gen/proto.ts` imports nothing, and the
+  other three import nothing but
   `gen/proto.ts`, not even the platform. **(checked)** (`settle.ts`, then in `tables/`, was one until its
   arithmetic moved into `crates/core` in plan step 2.4; it now calls the
   wasm.)
@@ -402,7 +422,7 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
 - **Wall clock:** `main.rs` (the seed), `device::local_now` (the ledger's
   days and weeks, and the lobby's featured game of the day and New tags)
   and `sound.rs` (the gap between effects). Game time comes from `dt`.
-- **Server:** D1 from `index.ts`, from `auth/accounts.ts` (keys, accounts; and `isRevoked`, which a table calls with its own handle), from `limits/` (the rate counters and the address salts in `limits/rate.ts` and `limits/tables.ts`; the statements of a table's bill and deal and of an online hand's tally in `limits/tables.ts`, and of the rank budget in `limits/rank.ts`, which their callers commit in their own batches), from `runs/runs.ts` (a run's ticket and its finish), from `board/leaderboard.ts` (the board's own `weekly` writes for fresh rank counts, and the week's credit of a run and of an online hand, which `finishRun` and `bank()` commit), from `coins/coins.ts` and `coins/escrow.ts`
+- **Server:** D1 from `index.ts` (the clean-up's batch, its statements built by their owners), from `auth/accounts.ts` (keys, accounts; and `isRevoked`, which a table calls with its own handle), from `limits/` (the rate counters and the address salts in `limits/rate.ts` and `limits/tables.ts`; the statements of a table's bill and deal and of an online hand's tally in `limits/tables.ts`, and of the rank budget in `limits/rank.ts`, which their callers commit in their own batches), from `runs/runs.ts` (a run's ticket and its finish), from `board/leaderboard.ts` (the board's own `weekly` writes for fresh rank counts, and the week's credit of a run and of an online hand, which `finishRun` and `bank()` commit), from `coins/coins.ts` and `coins/escrow.ts`
   (the handle is passed in by `index.ts`, or by `table.ts` through
   `coins/escrow.ts` for eligibility, pair caps, holds and settlement), from
   `tables/table.ts` (hand counters with `DB.batch`), and from
@@ -415,7 +435,7 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
   `rate_limits` counter (`docs/backend.md`, "The budget for fresh rank
   counts"). Durable Object storage
   in `table.ts` and `lobby.ts`; alarms in `table.ts`. Fetches: to Google in
-  `auth/google.ts`; from `index.ts` to both Durable Objects; from a table to the
+  `auth/google.ts`; from `tables/routes.ts` to both Durable Objects; from a table to the
   lobby in `report()` and `lobbyAllows()`. `config.ts` is pure, and so is
   the stake arithmetic `settle.ts` calls in the wasm.
 - **Tooling:** the network is used by `scripts/security.sh` (the advisory
@@ -440,12 +460,9 @@ debt.
 Structure:
 
 - **Server code outside its domain.** `DEBT` and `LOOSE` in
-  `tools/architecture/check.js`: the router's own SQL (the clean-up),
-  `coins/` reaching into `tables/`
-  (escrow's `RoomRules`, settle's `readOut`), `limits/tables.ts` and
-  `board/leaderboard.ts` reading the table budgets in `tables/config.ts`
-  (`TABLE_LIMITS`, `tableBudgets`, `dealRows`) until M7 splits them by owner,
-  and one top-level file (`time.ts`). Each entry says the step that removes it.
+  `tools/architecture/check.js`: `coins/settle.ts` reaching into `tables/`
+  (`readOut`) and one top-level file (`time.ts`), both until M8. Each entry
+  says the step that removes it.
 - **One Durable Object for two games.** `server/src/tables/table.ts` holds
   the table framework and both games, branching on `GameId`;
   `server/src/tables/rules.ts` wraps both games' wasm exports (loaded by

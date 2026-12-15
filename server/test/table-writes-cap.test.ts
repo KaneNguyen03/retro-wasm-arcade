@@ -2,7 +2,8 @@ import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test"
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanUp } from "../src/index";
 import { TimedOut } from "../src/tables/deadline";
-import { CLOCK, dealRows, TABLE_LIMITS } from "../src/tables/config";
+import { CLOCK } from "../src/tables/config";
+import { dealRows, TABLE_LIMITS } from "../src/limits/budgets";
 import { FOLD } from "../src/tables/rules";
 import { dayOf, utcDayOf, VN_OFFSET_MS } from "../src/time";
 import { alarmOf, billed, drop, evict, handsOn, meterOf, resume, resumeCall, setHands, setTableWrites, storedOf, tableHands, tableRows, tableWrites, tableWritesSentBy } from "./connection-helpers";
