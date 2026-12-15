@@ -123,6 +123,7 @@ strings! {
     // Top bar and lobby
     Player => "Player", "Người chơi";
     Pts => "pts", "điểm";
+    HandPts => "Weekly pts +{}", "Điểm tuần +{}";
     Featured => "Featured", "Nổi bật";
     Play => "Play", "Chơi";
     MoreGames => "More games", "Trò chơi khác";

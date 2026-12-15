@@ -286,8 +286,9 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   the hand, `ArcadeGame::bar_line`), the session's result as a chip once a
   hand has ended, and ⋯. No score, best, stats, timer, restart or pause.
   Offline Tiến lên shows each hand's results itself and the hub banks each
-  hand as a run of its own (`ArcadeGame::take_hand_result`); its results
-  card comes only when the player leaves. Poker banks its five-hand run as
+  hand as a run of its own (`ArcadeGame::take_hand_result`), its weekly
+  points on a line off the sheet; its results card comes only when the
+  player leaves, with the session's points. Poker banks its five-hand run as
   one and its card comes at the run's end. Neither card shows the score or
   the best.
   ⋯, P and Back open the ⋯ sheet (back to the table, sound, music, leave);

@@ -501,12 +501,33 @@ fn a_play_on_the_pile_shows_at_its_seat_only_once_the_results_cover_the_pile_and
 }
 
 #[test]
-fn the_results_title_gives_this_hand_s_points_never_the_last_one_s() {
+fn the_points_line_gives_this_hand_s_points_never_the_last_one_s() {
     let mut g = reveal_offline(vec2(390.0, 844.0), crate::ui::Insets::default());
-    g.hand_points("+5 pts");
-    assert_eq!(g.sheet_title(), tr(S::TlYouWon), "the hand is not banked yet");
+    g.hand_points("Weekly pts +5");
+    assert_eq!(g.points_line(), None, "the hand is not banked yet");
     until_live(&mut g);
     assert!(g.take_hand_result().is_some());
-    g.hand_points("+12 pts");
-    assert_eq!(g.sheet_title(), format!("{} · +12 pts", tr(S::TlYouWon)));
+    g.hand_points("Weekly pts +12");
+    assert_eq!(g.points_line(), Some("Weekly pts +12"));
+}
+
+#[test]
+fn the_hand_s_points_fit_their_line_off_the_results_at_every_size_in_both_languages() {
+    use crate::common::tests::font_width;
+    use crate::i18n::{filled, set_lang, Lang};
+    for lang in [Lang::En, Lang::Vi] {
+        set_lang(lang);
+        let words = format!("{} · {}", filled(S::HandPts, &[88]), tr(S::OnDevice));
+        for (size, inset) in crate::table::tests::windows() {
+            let g = reveal_offline(size, inset);
+            let (sheet, at) = (g.sheet_rect(), g.next_hand_spot(g.sheet_rect()));
+            let apart = |b: Rect| at.intersect(b).is_none_or(|r| r.w < 0.01 || r.h < 0.01);
+            assert!(apart(sheet) && apart(g.geo().pass) && apart(g.again_rect()), "{lang:?} {size}: {at:?}");
+            let one = font_width(&words, 13.0) <= at.w;
+            let (first, second) = words.split_once(" · ").unwrap();
+            let two = at.h >= 36.0 && font_width(first, 13.0) <= at.w && font_width(second, 13.0) <= at.w;
+            assert!(one || two, "{lang:?} {size}: {words:?} in {at:?}");
+        }
+    }
+    set_lang(Lang::En);
 }

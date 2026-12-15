@@ -370,11 +370,14 @@ player's name, for about 1.4 s after it lands (with no play on the pile, at
 once); then the sheet comes up with the settlement in units (places, chops,
 left-overs, cóng, về 3 bích) and the session's totals, and the pile fades
 under it. Each hand is banked as a points run of its own once its buttons
-come on (`ArcadeGame::take_hand_result`), with the points it earned in the
-sheet's title; the next hand's run starts with its deal. Ván tiếp deals the next hand in the same room with one tap;
+come on (`ArcadeGame::take_hand_result`). What it earned shows on a line of
+its own off the sheet, as weekly points ("Điểm tuần +28", with "trên máy
+này" while they are only on this device; "Đang lưu…" or "Chưa lưu được"
+until the server answers), apart from the table's units. The next hand's
+run starts with its deal. Ván tiếp deals the next hand in the same room with one tap;
 Rời bàn ends the session, a win when you are ahead at the table (units)
-and a loss otherwise, and the results card then sums it up without a score
-or best. A new session, or another room, starts the totals afresh. The
+and a loss otherwise, and the results card then sums it up: no score or
+best, the session's points as on the other results cards. A new session, or another room, starts the totals afresh. The
 offline table plays the options at their defaults (`Rules::PRACTICE`).
 
 ## Tiến lên: the bots

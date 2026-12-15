@@ -114,7 +114,7 @@ struct Session {
     action_held: bool,
     fresh_press: bool,
     online: bool,
-    hand: Option<RunId>,
+    hands: Vec<RunId>,
 }
 
 enum Screen {
@@ -200,7 +200,7 @@ impl Hub {
             action_held: false,
             fresh_press: false,
             online: false,
-            hand: None,
+            hands: Vec::new(),
         });
     }
 
@@ -488,18 +488,7 @@ impl Hub {
                     break;
                 }
             }
-            if let Some(hand) = game.take_hand_result() {
-                let new_best = best.submit(hand.score);
-                session.hand = Some(self.ledger.submit(Run {
-                    game: game.id(),
-                    score: hand.score,
-                    won: hand.won,
-                    new_best,
-                }));
-            }
-            if game.take_hand_dealt() {
-                self.ledger.start(game.id());
-            }
+            bank_hands(game.as_mut(), self.ledger.as_mut(), best, &mut session.hands);
             let gained = game.score().saturating_sub(score_before);
             if gained >= 250 {
                 sound::play(Sfx::Bonus);
@@ -509,16 +498,7 @@ impl Hub {
             let status = game.status();
             if status != Status::Running {
                 sound::play(if status == Status::Won { Sfx::Win } else { Sfx::Lose });
-                let banked = session.hand.is_some();
-                let new_best = !banked && best.submit(game.score());
-                let run = (!banked).then(|| {
-                    self.ledger.submit(Run {
-                        game: game.id(),
-                        score: game.score(),
-                        won: status == Status::Won,
-                        new_best,
-                    })
-                });
+                let (new_best, run) = bank_end(game.as_ref(), self.ledger.as_mut(), best, &session.hands);
                 session.fresh_press = false;
                 session.outcome = Some(Outcome {
                     status,
@@ -529,17 +509,9 @@ impl Hub {
             }
         }
 
-        if let Some(run) = session.hand {
+        if let Some(&run) = session.hands.last() {
             self.reason.clear();
-            match self.ledger.earned(run) {
-                Earned::Done(0) => {}
-                Earned::Done(n) => {
-                    use std::fmt::Write;
-                    let _ = write!(self.reason, "+{n} {}", tr(S::Pts));
-                }
-                Earned::Pending => self.reason.push_str(tr(S::Saving)),
-                Earned::Failed => self.reason.push_str(tr(S::NotSaved)),
-            }
+            hand_words(&mut self.reason, self.ledger.earned(run), self.ledger.is_local());
             game.hand_points(&self.reason);
         }
         let (layout, field, _) = if table { field_of(game.as_mut(), &lay, w, h, inset, table) } else { (layout, field, field_target) };
@@ -687,7 +659,7 @@ impl Hub {
                 score,
                 best: top,
                 new_best: outcome.new_best,
-                earned: outcome.run.map_or(Earned::Done(0), |run| self.ledger.earned(run)),
+                earned: outcome.run.map_or_else(|| session_earned(self.ledger.as_ref(), &session.hands), |run| self.ledger.earned(run)),
                 local: self.ledger.is_local(),
                 shown,
                 touch: self.touch_seen,
@@ -906,6 +878,58 @@ mod tests {
             }
         }
     }
+}
+
+fn bank_hands(game: &mut dyn ArcadeGame, ledger: &mut dyn Ledger, best: &mut HighScore, hands: &mut Vec<RunId>) {
+    if let Some(hand) = game.take_hand_result() {
+        let new_best = best.submit(hand.score);
+        hands.push(ledger.submit(Run {
+            game: game.id(),
+            score: hand.score,
+            won: hand.won,
+            new_best,
+        }));
+    }
+    if game.take_hand_dealt() {
+        ledger.start(game.id());
+    }
+}
+
+fn bank_end(game: &dyn ArcadeGame, ledger: &mut dyn Ledger, best: &mut HighScore, hands: &[RunId]) -> (bool, Option<RunId>) {
+    if !hands.is_empty() {
+        return (false, None);
+    }
+    let new_best = best.submit(game.score());
+    let run = ledger.submit(Run {
+        game: game.id(),
+        score: game.score(),
+        won: game.status() == Status::Won,
+        new_best,
+    });
+    (new_best, Some(run))
+}
+
+fn hand_words(out: &mut String, earned: Earned, local: bool) {
+    match earned {
+        Earned::Done(0) => {}
+        Earned::Done(n) => {
+            i18n::fill(out, tr(S::HandPts), &[n]);
+            if local {
+                out.push_str(" · ");
+                out.push_str(tr(S::OnDevice));
+            }
+        }
+        Earned::Pending => out.push_str(tr(S::Saving)),
+        Earned::Failed => out.push_str(tr(S::NotSaved)),
+    }
+}
+
+fn session_earned(ledger: &dyn Ledger, hands: &[RunId]) -> Earned {
+    hands.iter().fold(Earned::Done(0), |sum, &run| match (sum, ledger.earned(run)) {
+        (Earned::Pending, _) | (_, Earned::Pending) => Earned::Pending,
+        (Earned::Failed, _) | (_, Earned::Failed) => Earned::Failed,
+        (Earned::Done(a), Earned::Done(b)) => Earned::Done(a + b),
+    })
 }
 
 fn field_of(game: &mut dyn ArcadeGame, lay: &Layout, w: f32, h: f32, inset: Insets, table: bool) -> (Vec2, Rect, Rect) {

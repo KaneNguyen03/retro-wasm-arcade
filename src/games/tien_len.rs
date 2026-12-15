@@ -2005,12 +2005,23 @@ impl TienLen {
         ease_out(clampf(self.sheet_age(age) / 0.5, 0.0, 1.0))
     }
 
-    fn sheet_title(&self) -> String {
-        let title = tr(if self.table.place(0) == Some(1) { S::TlYouWon } else { S::TlRanking });
-        if self.hand_points.is_empty() || self.hand_done.is_some() {
-            return title.to_string();
+    fn points_line(&self) -> Option<&str> {
+        (!self.hand_points.is_empty() && self.hand_done.is_none()).then_some(self.hand_points.as_str())
+    }
+
+    fn draw_hand_points(&self, k: f32) {
+        let Some(words) = self.points_line() else { return };
+        let at = self.next_hand_spot(self.sheet_rect());
+        let (x, col) = (at.center().x, alpha(GOLD, k));
+        match words.split_once(" · ").filter(|_| width(words, 13.0) > at.w && at.h >= 36.0) {
+            Some((first, second)) => {
+                kit::label(first, x, at.center().y - 3.0, 13.0, at.w, 13.0, col, 0.5);
+                kit::label(second, x, at.center().y + 15.0, 13.0, at.w, 13.0, col, 0.5);
+            }
+            None => {
+                kit::label(words, x, at.center().y + 5.0, 13.0, at.w, crate::ui::size::LABEL, col, 0.5);
+            }
         }
-        format!("{title} · {}", self.hand_points)
     }
 
     /// The end of the hand, offline: every hand face up (drawn at the
@@ -2023,7 +2034,8 @@ impl TienLen {
         let k = self.sheet_k(self.phase_age);
         let won = self.table.place(0) == Some(1);
         let heads = [tr(S::TlPlaces), tr(S::TlChopsCol), tr(S::TlLeftovers)];
-        card_ui::draw_sheet(self.sheet_rect(), &self.sheet_title(), if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot.as_deref(), k);
+        card_ui::draw_sheet(self.sheet_rect(), tr(if won { S::TlYouWon } else { S::TlRanking }), if won { GOLD } else { pal::WHITE }, &heads, tr(S::TlTotal), tr(S::TlSession), rows, foot.as_deref(), k);
+        self.draw_hand_points(k);
     }
 }
 

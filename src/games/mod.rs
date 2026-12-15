@@ -71,8 +71,6 @@ impl Stat {
     }
 }
 
-/// One frame of input, already merged from keyboard, mouse and touch.
-/// Pointer coordinates are in the game's own field space.
 /// A hand a card table finished: the hub banks it as a run of its own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct HandResult {
@@ -80,6 +78,8 @@ pub struct HandResult {
     pub won: bool,
 }
 
+/// One frame of input, already merged from keyboard, mouse and touch.
+/// Pointer coordinates are in the game's own field space.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Input {
     /// Horizontal axis: -1 left, 0 none, 1 right.

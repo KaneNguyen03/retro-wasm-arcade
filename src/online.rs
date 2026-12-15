@@ -925,6 +925,98 @@ mod tests {
         Run { game: "online_test", score, won: false, new_best: false }
     }
 
+    struct Hands {
+        result: Option<crate::games::HandResult>,
+        dealt: bool,
+    }
+
+    impl crate::games::ArcadeGame for Hands {
+        fn id(&self) -> &'static str {
+            "online_test"
+        }
+        fn title(&self) -> &'static str {
+            "Hands"
+        }
+        fn accent(&self) -> Color {
+            WHITE
+        }
+        fn controls_hint(&self) -> [&'static str; 2] {
+            ["", ""]
+        }
+        fn touch_controls(&self) -> crate::games::TouchControls {
+            crate::games::TouchControls::Pointer
+        }
+        fn layout(&mut self, _portrait: bool) -> Vec2 {
+            Vec2::ONE
+        }
+        fn reset(&mut self) {}
+        fn update(&mut self, _dt: f32, _input: &crate::games::Input) {}
+        fn draw(&self) {}
+        fn shake(&self) -> Vec2 {
+            Vec2::ZERO
+        }
+        fn preview_height(&self) -> f32 {
+            1.0
+        }
+        fn preview(&self, _t: f32, _w: f32) {}
+        fn score(&self) -> u32 {
+            400
+        }
+        fn status(&self) -> crate::games::Status {
+            crate::games::Status::Won
+        }
+        fn hud_stats(&self, _out: &mut Vec<crate::games::Stat>) {}
+        fn end_reason(&self, _out: &mut String) {}
+        fn take_hand_result(&mut self) -> Option<crate::games::HandResult> {
+            self.result.take()
+        }
+        fn take_hand_dealt(&mut self) -> bool {
+            std::mem::take(&mut self.dealt)
+        }
+    }
+
+    #[test]
+    fn the_hub_banks_each_hand_on_a_ticket_of_its_own_and_leaving_banks_nothing_more() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW + 0.1);
+        let (mut table, mut best, mut hands) = (Hands { result: None, dealt: false }, HighScore::load("online_test"), Vec::new());
+        l.start("online_test");
+        l.poll(NOW + 1.0);
+        for (i, ticket) in ["T1", "T2"].into_iter().enumerate() {
+            let at = NOW + 1.0 + 100.0 * i as f64;
+            w.borrow_mut().answer("/v1/runs", 201, &format!("ticket={ticket}\ngame=online_test"));
+            l.poll(at + 1.0);
+            table.result = Some(crate::games::HandResult { score: 400, won: true });
+            crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+            l.poll(at + 60.0);
+            let finish = format!("/v1/runs/{ticket}/finish");
+            assert_eq!(w.borrow().count(&finish), 1, "hand {} is finished on its own ticket", i + 1);
+            w.borrow_mut().answer(&finish, 200, "points=15\ntotal=15\nweek=15\nruns=1");
+            l.poll(at + 61.0);
+            if i == 0 {
+                table.dealt = true;
+                crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+                l.poll(at + 62.0);
+            }
+        }
+        assert_eq!((w.borrow().count("/v1/runs"), hands.len()), (2, 2), "a ticket for each hand, the second taken at its deal");
+        assert_eq!(crate::bank_end(&table, &mut l, &mut best, &hands), (false, None), "leaving banks nothing more");
+        l.poll(NOW + 400.0);
+        assert_eq!(w.borrow().sent.iter().filter(|s| s.2.starts_with("/v1/runs")).count(), 4, "two tickets, two finishes");
+        assert_eq!(crate::session_earned(&l, &hands), Earned::Done(30));
+        let mut words = String::new();
+        crate::hand_words(&mut words, l.earned(hands[1]), l.is_local());
+        assert_eq!(words, "Weekly pts +15");
+        words.clear();
+        crate::hand_words(&mut words, Earned::Done(15), true);
+        assert_eq!(words, "Weekly pts +15 · on this device");
+        let (mut l, _) = ledger(flag::SERVER);
+        let none: Vec<RunId> = Vec::new();
+        assert!(crate::bank_end(&table, &mut l, &mut best, &none).1.is_some(), "a game that banks no hands is banked as one run as it ends");
+    }
+
     #[test]
     fn without_a_server_it_is_the_local_ledger_and_sends_nothing() {
         let (mut l, w) = ledger(0);

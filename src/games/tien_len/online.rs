@@ -1044,7 +1044,7 @@ impl TienLen {
         Rect::new(t.hand.right() - t.tools.w, t.hand.y.max(sheet.bottom() + 4.0).min(top - 4.0 - t.tools.h), t.tools.w, t.tools.h)
     }
 
-    fn next_hand_spot(&self, sheet: Rect) -> Rect {
+    pub(super) fn next_hand_spot(&self, sheet: Rect) -> Rect {
         let (l, again) = (&self.lay, self.again_rect());
         match l.prompt {
             p if !p.overlaps(&sheet) => p,
