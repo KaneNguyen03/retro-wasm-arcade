@@ -4,7 +4,7 @@ import { CHAT_EMOJI } from "../src/gen/proto";
 import { call } from "./helpers";
 import { internals, snapshot } from "./seams";
 import { NOW, Player, settle, skew } from "./tables-helpers";
-import { TABLE_LIMITS } from "../src/tables/config";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 
 async function room(): Promise<[Player, Player]> {
   const [a, b] = [await Player.make(), await Player.make()];

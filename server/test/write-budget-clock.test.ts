@@ -1,6 +1,7 @@
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
+import { AWAY_AFTER, CLOCK } from "../src/tables/config";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CALL, CHECK } from "../src/tables/rules";
 import { drained, internals, snapshot } from "./seams";
 import { Msg, plainDeals, Player, settle, stubOf } from "./tables-helpers";

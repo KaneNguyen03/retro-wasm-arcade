@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TABLE_LIMITS, tableBudgets } from "../src/tables/config";
+import { TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
 
 const production = {
   writes: TABLE_LIMITS.writesAllTablesDay,

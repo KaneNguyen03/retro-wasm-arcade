@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { check, cycleIn, DOMAINS } = require("./check");
+const { check, cycleIn, DEBT, DOMAINS, EXCEPTIONS } = require("./check");
 
 const repo = path.resolve(__dirname, "../..");
 const realMeta = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps", "--offline"], { cwd: repo, maxBuffer: 64 << 20, encoding: "utf8" }));
@@ -333,7 +333,7 @@ try {
   domain("fail", "a schema-qualified table name", sql("coins/x.ts", '"DELETE FROM main.weekly"'), "cannot read");
   domain("fail", "a table no domain owns", sql("coins/x.ts", '"INSERT INTO coin_gifts (a) VALUES (1)"'), "no domain owns");
   domain("fail", "a file outside every domain writes", sql("extra.ts", '"DELETE FROM meta"'), "writes meta: only limits");
-  domain("fail", "the tables domain writes accounts", sql("tables/x.ts", '"UPDATE accounts SET coins = 0 WHERE id = ?"'), "writes accounts: only auth, runs, coins");
+  domain("fail", "the tables domain writes accounts", sql("tables/x.ts", '"UPDATE accounts SET coins = 0 WHERE id = ?"'), /writes accounts: only auth, runs, coins|coin columns/);
   domain("pass", "reads, and an upsert of its own table", sql("board/x.ts", '["SELECT coins FROM accounts JOIN weekly ON 1", "INSERT INTO weekly (week) VALUES (1) ON CONFLICT(week) /* new */ DO UPDATE SET points = 1"]'));
   domain("fail", "an SQL comment between the keywords", sql("coins/x.ts", '"INSERT/*why*/INTO weekly(points) VALUES(1)"'), "writes weekly: only board");
   domain("fail", "an SQL line comment ended by an escaped line break", sql("coins/x.ts", '"DELETE -- old rows\\nFROM tickets"'), "writes tickets: only runs");
@@ -364,7 +364,7 @@ try {
   domain("fail", "a misread regex cannot hide an import from another domain", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; import { L } from "../coins/ledger"; export const x = [n, L]; // /\n']], "did not read as an import");
   run("fail", "a loose file writes a table its domain does not own", ({ edit }) => edit("server/src/time.ts", (t) => t + '\nexport const s = "INSERT INTO coin_ledger (a) VALUES (1)";\n'), false, "writes coin_ledger: only coins");
 
-  run("fail", "a DEBT entry that no longer happens", ({ edit }) => edit("server/src/board/leaderboard.ts", (t) => t.replace('import { tableBudgets } from "../tables/config";\n', "")), false, "no longer happens");
+  run("fail", "a DEBT entry that no longer happens", ({ edit }) => edit("server/src/coins/settle.ts", (t) => t.replace('import { readOut } from "../tables/rules";\n', "")), false, "no longer happens");
   run("fail", "a loose file moved into its domain but left in LOOSE", ({ write, root }) => {
     const src = path.join(root, "server/src");
     const from = path.join(src, "time.ts");
@@ -377,10 +377,28 @@ try {
   }, false, "delete it from LOOSE");
   run("fail", "finishRun's credit loses its play coins to a second statement", ({ edit }) => edit("server/src/runs/runs.ts", (t) => t.replace("coins = coins + (SELECT coins FROM tickets WHERE id = ?1),", "")), false, "finishRun's credit");
   run("fail", "finishRun's credit copied", ({ edit }) => edit("server/src/runs/runs.ts", (t) => `${t}\nexport const copy = ${t.match(/`\s*UPDATE accounts SET\s+total[^`]*`/)[0]};\n`), false, /more than once|writes accounts: 2 times/, "more than once");
+  domain("fail", "runs/ writes an account's coins in a second statement", sql("runs/x.ts", '"UPDATE accounts SET coins = coins + 1 WHERE id = ?"'), "coin columns (coins)");
+  domain("fail", "auth/ writes a coin column among others", sql("auth/x.ts", '"UPDATE accounts SET nickname = ?, coin_day_loss = 0 WHERE id = ?"'), "coin columns (coin_day_loss)");
+  domain("fail", "a coin column in lower case, UPDATE OR", sql("auth/x.ts", '"update or ignore accounts set coin_day = 1 where id = ?"'), "coin columns (coin_day)");
+  domain("fail", "a quoted coin column", sql("runs/x.ts", '\'UPDATE accounts SET "coins" = 0 WHERE id = ?\''), "coin columns (coins)");
+  domain("fail", "a new account inserted with coins", sql("auth/x.ts", '"INSERT INTO accounts (id, coins) VALUES (?, 500)"'), "coin columns (coins)");
+  domain("fail", "an upsert of accounts that sets coins", sql("auth/x.ts", '"INSERT INTO accounts (id) VALUES (?) ON CONFLICT(id) DO UPDATE SET coins = 0"'), "coin columns (coins)");
+  domain("fail", "an accounts SET list split over two strings", sql("runs/x.ts", '"UPDATE accounts SET total = 0, " + "coins = 0 WHERE id = ?"'), "cannot read");
+  domain("fail", "an accounts column made at run time", sql("runs/x.ts", "`UPDATE accounts SET ${n} = 0 WHERE id = ?`"), "cannot read");
+  domain("fail", "finishRun's credit copied to another file", [["server/src/runs/x.ts", `export const c = ${JSON.stringify(EXCEPTIONS[0].sql)};\n`]], "coin columns");
+  domain("fail", "a coin column after a subquery with its own WHERE", sql("runs/x.ts", '"UPDATE accounts SET total = (SELECT points FROM tickets WHERE id = ?1), coins = 0 WHERE id = ?2"'), "coin columns (coins)");
+  domain("pass", "runs/ writes accounts and reads a ticket's coins", sql("runs/x.ts", '"UPDATE accounts SET total = total + (SELECT coins FROM tickets WHERE id = ?1), day = ?3 WHERE id = ?2"'));
+  domain("pass", "coins/ writes the coin columns", sql("coins/x.ts", '"UPDATE accounts SET coins = 0, coin_day = 1 WHERE id = ?"'));
   run("fail", "finishRun's credit gains a column", ({ edit }) => edit("server/src/runs/runs.ts", (t) => t.replace("runs = runs + 1,", "runs = runs + 1, nick_changes = nick_changes,")), false, "finishRun's credit");
 
-  run("fail", "a new write to a table the router already owes", ({ edit }) => edit("server/src/index.ts", (t) => t + '\nexport const more = "DELETE FROM tickets WHERE 0";\n'), false, "a new one is not owed");
-  run("fail", "a paid-off import leaves its DEBT count too high", ({ edit }) => edit("server/src/index.ts", (t) => t.replace('import type { AdmitRequest } from "./tables/table";\n', "")), false, "set its n to 2");
+  run("fail", "the router writes a domain's table", ({ edit }) => edit("server/src/index.ts", (t) => t + '\nexport const more = "DELETE FROM tickets WHERE 0";\n'), false, "writes tickets: only runs");
+  run("fail", "a new import a DEBT entry does not owe", ({ edit }) => edit("server/src/coins/settle.ts", prepend('import { PASS } from "../tables/rules";\nexport const P = PASS;')), false, "a new one is not owed");
+  DEBT[0].n += 1;
+  try {
+    run("fail", "a paid-off import leaves its DEBT count too high", () => {}, false, "set its n to 1");
+  } finally {
+    DEBT[0].n -= 1;
+  }
 
   const unit = (want, what, value) => {
     cases += 1;

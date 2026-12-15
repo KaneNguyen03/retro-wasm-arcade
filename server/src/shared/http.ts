@@ -8,6 +8,10 @@ export class HttpError extends Error {
   }
 }
 
+export function dailyLimitReached(): HttpError {
+  return new HttpError(503, "daily_limit", "the free plan's daily limit is reached; it resets at 00:00 UTC");
+}
+
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,

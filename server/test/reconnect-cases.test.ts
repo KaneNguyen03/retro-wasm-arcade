@@ -1,7 +1,8 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { handle } from "../src/index";
-import { CLOCK, TABLE_LIMITS } from "../src/tables/config";
+import { CLOCK } from "../src/tables/config";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CHECK } from "../src/tables/rules";
 import { dayOf, utcDayOf } from "../src/time";
 import { againAll, drop, Form, freeze, joinCode, movesOf, resume, resumeCall, resumeIn, seatOf, setHands, setTableWrites, solo, start, untilTurn, writes } from "./connection-helpers";

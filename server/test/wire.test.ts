@@ -1,7 +1,8 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CLOSE_DAILY_HANDS, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_MANY } from "../src/gen/proto";
-import { CLOCK, PRACTICE, ROOMS, SOCKET_LIMITS, TABLE_LIMITS } from "../src/tables/config";
+import { CLOCK, PRACTICE, ROOMS, SOCKET_LIMITS } from "../src/tables/config";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CALL, CHECK, FOLD, RULES } from "../src/tables/rules";
 import { dayOf, utcDayOf } from "../src/time";
 import { setHands, setTableWrites, tableRows, tableWrites } from "./connection-helpers";

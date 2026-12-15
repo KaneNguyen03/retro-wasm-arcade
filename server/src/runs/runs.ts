@@ -9,6 +9,7 @@ import { newId } from "../shared/crypto";
 import { HttpError, json } from "../shared/http";
 import { dayOf, weekOf } from "../time";
 import { BEST_BONUS, judge, pointsFor } from "./games";
+import { HAND_POINTS_KEPT_MS } from "./points";
 
 export const TICKET = /^[A-Za-z0-9_-]{22}$/;
 
@@ -159,4 +160,11 @@ export async function finishRun(env: Env, req: Request, key: string, ticket: unk
     coinsEarned: outcome.coins,
     ...(await profile(env, after, now)),
   });
+}
+
+export function cleanupRuns(db: D1Database, now: number): D1PreparedStatement[] {
+  return [
+    db.prepare("DELETE FROM tickets WHERE created_at < ?").bind(now - 3 * 24 * HOUR_MS),
+    db.prepare("DELETE FROM hand_points WHERE at < ?").bind(now - HAND_POINTS_KEPT_MS),
+  ];
 }

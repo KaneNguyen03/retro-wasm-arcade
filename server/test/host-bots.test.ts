@@ -3,7 +3,8 @@
 // Tiến lên to two, three or four, Poker to two to six; public tables still
 // fill with bots.
 import { describe, expect, it } from "vitest";
-import { AWAY_AFTER, CLOCK, TABLE_LIMITS } from "../src/tables/config";
+import { AWAY_AFTER, CLOCK } from "../src/tables/config";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CALL, CHECK, Hand, PASS, RULES } from "../src/tables/rules";
 import { dropAlarm, patch, seeds, snapshot } from "./seams";
 import { advance, banked, coins, Msg, plainDeals, Player, playOut, privateRoom, refusal as send, settle, skew, until } from "./tables-helpers";

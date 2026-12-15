@@ -14,7 +14,7 @@ const CRATES = {
 
 const SERVER = "server/src";
 const GENERATED = "gen/proto.ts";
-const SERVER_LEAVES = [GENERATED, "tables/config.ts", "limits/quota.ts"];
+const SERVER_LEAVES = [GENERATED, "tables/config.ts", "limits/quota.ts", "limits/budgets.ts"];
 const WASM_IMPORTER = "core.ts";
 const CORE_NAMES = ["core", "coreGeneration", "guarded"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
@@ -34,9 +34,10 @@ const DOMAINS = {
   tables: ["auth", "runs", "coins", "limits"],
 };
 const LOOSE = {
-  "time.ts": { domain: "shared", until: "M7" },
+  "time.ts": { domain: "shared", until: "M8" },
 };
 const COIN_TABLES = ["coin_settings", "coin_claims", "coin_ledger", "coin_hands", "coin_holds", "coin_table_wins", "coin_pairs", "coin_flags"];
+const COIN_COLUMN = /^coins?(_\w+)?$/i;
 const WRITERS = {
   accounts: ["auth", "runs", "coins"],
   device_keys: ["auth"],
@@ -61,22 +62,7 @@ const EXCEPTIONS = [
   },
 ];
 const DEBT = [
-  { file: "index.ts", writes: "meta", n: 1, until: "M7" },
-  { file: "index.ts", writes: "rate_limits", n: 1, until: "M7" },
-  { file: "index.ts", writes: "tickets", n: 1, until: "M7" },
-  { file: "index.ts", writes: "table_writes", n: 1, until: "M7" },
-  { file: "index.ts", writes: "coin_claims", n: 1, until: "M7" },
-  { file: "index.ts", writes: "coin_hands", n: 1, until: "M7" },
-  { file: "index.ts", writes: "table_hands", n: 1, until: "M7" },
-  { file: "index.ts", writes: "table_holds", n: 1, until: "M7" },
-  { file: "index.ts", writes: "hand_points", n: 1, until: "M7" },
-  { file: "index.ts", imports: "tables/config.ts", n: 1, until: "M7" },
-  { file: "index.ts", imports: "tables/table.ts", n: 3, until: "M7" },
-  { file: "index.ts", imports: "tables/lobby.ts", n: 2, until: "M7" },
-  { file: "coins/escrow.ts", imports: "tables/config.ts", n: 1, until: "M7" },
-  { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M7" },
-  { file: "limits/tables.ts", imports: "tables/config.ts", n: 1, until: "M7" },
-  { file: "board/leaderboard.ts", imports: "tables/config.ts", n: 1, until: "M7" },
+  { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M8" },
 ];
 
 const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };
@@ -482,6 +468,29 @@ function sqlWrites(tokens) {
   return found;
 }
 
+function coinColumns(text) {
+  const sql = text.replace(/\$\{[^}]*\}/g, "?").replace(/'(?:[^']|'')*'|\/\*[\s\S]*?(?:\*\/|$)|--[^\n]*/g, (m) => (m[0] === "'" ? "''" : " "));
+  let cols = null;
+  for (const m of sql.matchAll(/\b(?:(INSERT|REPLACE)(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?)\s+["`[]?accounts["`\]]?(?=[\s(]|$)/gi)) {
+    cols = cols || [];
+    const rest = sql.slice(m.index + m[0].length);
+    if (m[1]) {
+      cols.push(...[...rest.matchAll(/\w+/g)].map((w) => w[0]).filter((w) => COIN_COLUMN.test(w)));
+      continue;
+    }
+    let flat = rest;
+    while (/\([^()]*\)/.test(flat)) flat = flat.replace(/\([^()]*\)/g, "");
+    const set = /^\s*SET\b([\s\S]*?)\b(?:WHERE|RETURNING)\b/i.exec(flat);
+    if (!set) return "unreadable";
+    for (const item of set[1].split(",")) {
+      const target = /^\s*["`[]?(\w+)["`\]]?\s*=/.exec(item);
+      if (!target) return "unreadable";
+      if (COIN_COLUMN.test(target[1])) cols.push(target[1]);
+    }
+  }
+  return cols;
+}
+
 function checkServer(root) {
   const errors = [];
   const src = path.join(root, SERVER);
@@ -577,6 +586,14 @@ function checkServer(root) {
     const scanned = perTable(sqlWrites(tokens));
     for (const [table, n] of perTable(sqlWrites(quoted.map((value) => ({ type: "string", value, line: 0 }))))) {
       if (n > (scanned.get(table) || 0)) errors.push(`${shown}: an SQL write${table ? ` to ${table}` : ""} in its text that the scanner did not read in a string (a comment, or syntax it misread)`);
+    }
+    if (domainOf(rel) !== "coins") {
+      for (const q of quoted) {
+        const cols = coinColumns(q);
+        const pinned = EXCEPTIONS.some((e) => e.file === rel && q.replace(/\s+/g, " ").trim() === e.sql);
+        if (cols === "unreadable") errors.push(`${shown}: writes accounts with a SET list this check cannot read; keep it whole in one string, up to its WHERE, one column = value per item`);
+        else if (cols && cols.length && !pinned) errors.push(`${shown}: writes accounts' coin columns (${[...new Set(cols)].join(", ")}); only coins/ may, and finishRun's credit in EXCEPTIONS (docs/adr/0010)`);
+      }
     }
     for (const w of sqlWrites(tokens)) {
       const writers = w.table && Object.hasOwn(WRITERS, w.table) ? WRITERS[w.table] : null;
@@ -716,5 +733,5 @@ function main() {
   console.log("architecture: crate layers, the pure crates' sources, server and web imports, the server's domains and table writers, the client's fetches ok");
 }
 
-module.exports = { check, imports, cycleIn, DOMAINS };
+module.exports = { check, imports, cycleIn, DEBT, DOMAINS, EXCEPTIONS };
 if (require.main === module) main();
