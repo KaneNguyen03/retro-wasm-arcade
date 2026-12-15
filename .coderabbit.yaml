@@ -212,9 +212,9 @@ reviews:
         rate limit, missing input validation, or secret in code. A PR here also needs the security-review skill.
         Never copy a card rule into TypeScript: the server calls the wasm. Values the client or the page
         share come from gen/proto.ts (generated from crates/proto), and the points rule, each game's limits and
-        the judge of a run, and the Vietnam day and week from the wasm through runs/games.ts and time.ts: flag one
-        defined again here, and any import in gen/proto.ts, or in the leaves tables/config.ts, limits/quota.ts
-        and limits/budgets.ts beyond gen/proto.ts.
+        the judge of a run, and the Vietnam day and week from the wasm through runs/games.ts and shared/time.ts:
+        flag one defined again here, and any import in gen/proto.ts, or in the leaves tables/config.ts,
+        limits/quota.ts and limits/budgets.ts beyond gen/proto.ts.
         Debt here: tables/table.ts mixes the framework and both games (branches on game id); swallowed errors
         in alarms, commit or report paths; magic numbers outside tables/config.ts and limits/budgets.ts.
         Domains (docs/adr/0010, docs/architecture.md "Server domains"): one Worker, one D1, folders shared, limits,
@@ -267,9 +267,10 @@ reviews:
 
     - path: "server/src/shared/**"
       instructions: |
-        Code every domain may use: HTTP helpers, Env, days and weeks, ids and hashes, and LIMITS in config.ts
-        (every limit of the router, split by owner as the domains move). It imports only core.ts, gen/proto.ts and
-        other shared files, and writes no table. Flag a domain's logic or state moved here.
+        Code every domain may use, in four files only (SHARED in tools/architecture/check.js): HTTP helpers,
+        days and weeks in time.ts, ids and hashes, and LIMITS in config.ts (every limit of the router). It
+        imports only core.ts, gen/proto.ts and other shared files, and writes no table. Flag a domain's logic
+        or state moved here.
 
     - path: "server/src/tables/**"
       instructions: |
@@ -320,7 +321,8 @@ reviews:
         The architecture check run in the lint step. A rule here must match docs/architecture.md; a relaxed
         rule needs the doc and, for a decision, an ADR in the same PR. Every rule needs a self-test case in
         test.js that fails without it. The import scanner and the SQL scanner must fail closed on syntax they
-        cannot read. DEBT and LOOSE only shrink: flag an added entry the PR description does not justify.
+        cannot read. DEBT and LOOSE stay empty since M8 (the check fails on an entry): flag any change to that
+        rule.
         EXCEPTIONS are permanent decisions (docs/adr/0010): flag any change to them other than moving an entry,
         with its statement unchanged, to the file its owner moves it to; finishRun's credit stays in
         runs/runs.ts.

@@ -19,7 +19,7 @@
 // a hand settled at most once) roll the whole batch back when broken.
 
 import { HOUR_MS } from "../shared/config";
-import { dayOf } from "../time";
+import { dayOf } from "../shared/time";
 
 export const COINS = {
   /** The daily top-up lifts a balance below this back up to it. */

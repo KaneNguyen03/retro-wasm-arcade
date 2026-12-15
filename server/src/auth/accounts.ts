@@ -3,7 +3,7 @@ import { dailyLimitOf, limitIp } from "../limits/api";
 import { HOUR_MS, LIMITS } from "../shared/config";
 import { newDeviceKey, newId, newRecoveryCode, normalizeRecoveryCode, sha256 } from "../shared/crypto";
 import { HttpError, json } from "../shared/http";
-import { dayOf, weekOf, weekStart } from "../time";
+import { dayOf, weekOf, weekStart } from "../shared/time";
 import { googleNonce, KeySource, TokenError, verifyIdToken } from "./google";
 import { blockedNickname, cleanNickname } from "./names";
 

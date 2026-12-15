@@ -5,7 +5,7 @@ import { TimedOut } from "../src/tables/deadline";
 import { CLOCK } from "../src/tables/config";
 import { dealRows, TABLE_LIMITS } from "../src/limits/budgets";
 import { FOLD } from "../src/tables/rules";
-import { dayOf, utcDayOf, VN_OFFSET_MS } from "../src/time";
+import { dayOf, utcDayOf, VN_OFFSET_MS } from "../src/shared/time";
 import { alarmOf, billed, drop, evict, handsOn, meterOf, resume, resumeCall, setHands, setTableWrites, storedOf, tableHands, tableRows, tableWrites, tableWritesSentBy } from "./connection-helpers";
 import { call, DAY, MINUTE, NOW } from "./helpers";
 import { clock, drained, internals, patch, snapshot, timers, vars } from "./seams";

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CLOCK, ROOMS, SOCKET_LIMITS } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { settle as settleStakes } from "../src/coins/escrow";
-import { dayOf, utcDayOf } from "../src/time";
+import { dayOf, utcDayOf } from "../src/shared/time";
 import { alarmOf, evict, freeze, handsOn, inLobby, movesOf, resume, solo, start, storedOf, billed, meterOf, tableWritesSentBy, untilTurn, writes } from "./connection-helpers";
 import { call } from "./helpers";
 import { Hand } from "../src/tables/rules";

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { bank } from "../src/runs/points";
-import { weekOf, weekStart } from "../src/time";
+import { weekOf, weekStart } from "../src/shared/time";
 import { call, HOUR, MINUTE, MONDAY, newAccount, NOW, play } from "./helpers";
 
 const FINISH = [

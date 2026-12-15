@@ -8,17 +8,9 @@
 // is a mask, or PASS.
 
 import { POKER_CALL as CALL, POKER_CHECK as CHECK, POKER_FOLD as FOLD, POKER_MAX_CHIPS } from "../gen/proto";
-import { core, coreGeneration, guarded } from "../core";
+import { core, coreGeneration, guarded, readOut } from "../core";
 
 export const PASS = -1;
-
-const decoder = new TextDecoder();
-
-/** The last JSON answer of the wasm, `len` bytes long, from its output buffer. */
-export function readOut(len: number): string {
-  const ex = core();
-  return decoder.decode(new Uint8Array(ex.memory.buffer, ex.tl_out_ptr(), len));
-}
 
 /** Refusal codes from the crate (negative returns), by name. */
 export const REFUSALS: Record<number, string> = {

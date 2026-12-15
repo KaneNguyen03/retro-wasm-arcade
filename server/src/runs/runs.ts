@@ -7,7 +7,7 @@ import { dailyLimitOf, limitIp } from "../limits/api";
 import { HOUR_MS, LIMITS } from "../shared/config";
 import { newId } from "../shared/crypto";
 import { HttpError, json } from "../shared/http";
-import { dayOf, weekOf } from "../time";
+import { dayOf, weekOf } from "../shared/time";
 import { BEST_BONUS, judge, pointsFor } from "./games";
 import { HAND_POINTS_KEPT_MS } from "./points";
 

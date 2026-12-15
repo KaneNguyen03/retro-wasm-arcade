@@ -6,7 +6,7 @@ import { quotaResetAt } from "../src/limits/quota";
 import { CLOCK, ROOMS } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { settle as settleStakes } from "../src/coins/escrow";
-import { utcDayOf } from "../src/time";
+import { utcDayOf } from "../src/shared/time";
 import { call, freshIp, MINUTE, newAccount, NOW } from "./helpers";
 import { D1_WRITES, DO_ROWS_READ, DO_ROWS_WRITTEN } from "./quota-texts";
 import { alarmNow, chatHistory, clock, closeOfStandIn, dailyStop, drained, failStorage, internals, ioTimeout, messageFromStandIn, patch, reload, restoreStorage, snapshot, vars, writes } from "./seams";

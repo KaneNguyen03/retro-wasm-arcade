@@ -4,7 +4,7 @@ import { cleanUp } from "../src/index";
 import { CLOSE_TABLES_FULL, MAX_FROM_SCORE, WIN_BONUS } from "../src/gen/proto";
 import { CLOCK } from "../src/tables/config";
 import { CALL, CHECK, Hand } from "../src/tables/rules";
-import { dayOf, utcDayOf, weekOf, weekStart } from "../src/time";
+import { dayOf, utcDayOf, weekOf, weekStart } from "../src/shared/time";
 import { call, DAY, play } from "./helpers";
 import { D1_WRITES } from "./quota-texts";
 import { alarmNow, clock, dailyStop, drained, patch, seeds, settle, snapshot, vars, writes } from "./seams";

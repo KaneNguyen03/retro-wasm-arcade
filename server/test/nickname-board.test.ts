@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { weekOf, weekStart } from "../src/time";
+import { weekOf, weekStart } from "../src/shared/time";
 import { call, HOUR, MONDAY, newAccount, play } from "./helpers";
 
 const FILL = "FROM weekly w JOIN accounts a ON a.id = w.account_id";
