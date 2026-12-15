@@ -175,7 +175,8 @@ Every domain may also use `shared`, which uses none. The rules **(checked)**:
   outside the pass-through wrapper `tables/deadline.ts`), as does a name
   spelled with an escape. As a backstop, a write to `accounts` anywhere in
   a file's text, comments included, that the check did not read in a
-  string fails.
+  string fails. The rule catches honest mistakes by agents and people, not
+  deliberately obfuscated code, which is what review is for.
 
 Not checked: which other columns of `accounts` a domain writes (review),
 SQL rewritten at run time (`.replace` on a constant), triggers in
