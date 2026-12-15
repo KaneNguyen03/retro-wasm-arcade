@@ -330,6 +330,13 @@ async function runViewport(browser, site, api, viewport, opts) {
     const image = await shot("", "lobby, online (top bar says online)");
     const m = measure(image);
     check("not blank", !isBlank(m), `${m.colors} colours`);
+    await d.press("card_room", 2);
+    const pick = await d.until((a) => a.targets.pick_tien_len && a.targets.pick_poker, 20);
+    check("the private-room button asks which card game", Boolean(pick), "no pick sheet");
+    await shot("pick", "the private-room sheet: which card game");
+    await page.keyboard.press("Escape");
+    const shut = await d.until((a) => !a.targets.pick_tien_len, 20);
+    check("Esc closes the pick sheet", Boolean(shut), "still open");
   });
 
   let finished = null;

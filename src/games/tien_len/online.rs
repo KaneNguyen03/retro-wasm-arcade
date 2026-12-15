@@ -73,6 +73,10 @@ fn take_pending() -> Option<tables::Start> {
     START.with(|s| s.borrow_mut().take())
 }
 
+pub(super) fn has_pending() -> bool {
+    START.with(|s| s.borrow().is_some())
+}
+
 /// Whether the page has a server for online tables.
 pub(super) fn available() -> bool {
     tables::available()
@@ -1925,6 +1929,20 @@ mod tests {
             left = now;
         }
         assert_eq!(ticks, [Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerLast], "5, 4, 3, 2, then the last second");
+    }
+
+    #[test]
+    fn a_room_asked_for_from_the_hub_replaces_a_table_still_open() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 0, 0, set("4h 5d 6c"), None)), ""));
+        frames(&mut g, 2);
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        g.reset();
+        assert!(g.online.is_some() && !conn.borrow().left, "back from the hub: the same table");
+        open_online(tables::Start::Create);
+        g.reset();
+        assert!(conn.borrow().left, "the old table is left");
+        assert!(g.online.as_ref().is_some_and(|o| o.screen == Screen::Joining) && !has_pending(), "the new room is on its way");
     }
 
     #[test]

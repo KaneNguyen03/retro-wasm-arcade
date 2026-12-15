@@ -174,8 +174,6 @@ pub fn card_hub(width: f32, height: f32, resume: bool) -> CardHub {
     CardHub { resume, head: top + 30.0, code: Rect::new(p + w - 110.0, top + 2.0, 110.0, 44.0), tiles, room, bottom: room.bottom().max(y + th) }
 }
 
-/// A card game's tile: felt with its cards (and a robot peeking out), the
-/// title, two lines and a play disc; pressed, it sinks 2.
 fn card_tile(r: Rect, poker: bool, title: &str, meta: [S; 2], held: bool) {
     let (p, f) = (theme::CHROME, deck::pal());
     let r = if held { r.offset(vec2(0.0, 2.0)) } else { r };
@@ -335,10 +333,7 @@ pub struct Lobby {
     hover: Option<usize>,
     /// Which game the featured card shows.
     pub featured: usize,
-    /// The card game to pick, for a new private room (`true`) or a code.
     pick: Option<bool>,
-    /// A table this device sits at (its game and id), read again each
-    /// second, and when.
     table: (f32, Option<(&'static str, String)>),
 }
 
@@ -438,7 +433,7 @@ impl Lobby {
             self.table = (1.0, stored.and_then(|(id, s)| if let tables::Start::Table(t) = s { Some((id, t)) } else { None }));
         }
 
-        // A sheet takes the input while it is up.
+        // The sheet takes the input while it is up.
         let mut under = *taps;
         if self.sheet.is_some() || self.pick.is_some() {
             under.enabled = false;
@@ -608,8 +603,6 @@ impl Lobby {
         }
     }
 
-    /// The sheet asking which card game, for a new private room or a code
-    /// to type; a row starts that game on it.
     fn pick_sheet(&mut self, cx: &Ctx, taps: &Taps) -> Option<usize> {
         let (create, p) = (self.pick?, theme::CHROME);
         let s = kit::Sheet::new(cx.w, cx.h, cx.inset.bottom, 72.0, 2);
@@ -652,7 +645,6 @@ impl Lobby {
         let preview_t = |i: usize| if reduced { 2.0 + i as f32 * 1.7 } else { cx.clock + i as f32 * 1.7 };
         let today = (crate::device::local_now() / 86_400.0) as u32;
 
-        // The card games.
         let card = |i: &usize| games::CARD_GAMES.contains(&cx.games[*i].id());
         let hub = card_hub(area.w, area.h, self.table.1.is_some());
         let (cx0, cw) = column(area.w);
@@ -674,14 +666,16 @@ impl Lobby {
                 games::open_online(id, tables::Start::Table(t.clone()));
             }
         }
+        let online = tables::available();
         text(tr(S::CardsHead), o.x + cx0, o.y + hub.head, 20.0, p.text_hi);
         let code = at(hub.code);
         let code_w = text_width(tr(S::CardsCode), ty::BODY);
-        text(tr(S::CardsCode), code.right() - code_w - 4.0, code.center().y + 5.0, ty::BODY, if taps.held(code) { p.accent_press } else { p.accent });
+        let ink = if !online { p.text_off } else if taps.held(code) { p.accent_press } else { p.accent };
+        text(tr(S::CardsCode), code.right() - code_w - 4.0, code.center().y + 5.0, ty::BODY, ink);
         if visible(code) {
             harness::target("card_code", code, cx.ui.scale);
         }
-        if taps.tapped(code) {
+        if taps.tapped(code) && online {
             self.pick = Some(false);
         }
         for (k, (i, game)) in cx.games.iter().enumerate().filter(|(i, _)| card(i)).enumerate().take(2) {
@@ -697,29 +691,30 @@ impl Lobby {
             }
         }
         let room = at(hub.room);
-        let held = taps.held(room);
+        let held = taps.held(room) && online;
         if room.h > 60.0 {
             let r = if held { room.offset(vec2(0.0, 2.0)) } else { room };
             kit::surface(r, 18.0, if held { p.s2 } else { p.s1 }, p.line);
+            let edge = if online { p.accent } else { p.text_off };
             for side in 0..4 {
                 let (a, b) = [(r.point(), vec2(r.right(), r.y)), (vec2(r.right(), r.y), vec2(r.right(), r.bottom())), (vec2(r.x, r.bottom()), vec2(r.right(), r.bottom())), (r.point(), vec2(r.x, r.bottom()))][side];
                 let n = ((b - a).length() / 12.0) as usize;
                 for d in 1..n.saturating_sub(1) {
                     let k = d as f32 / n as f32;
-                    art::seg(a.lerp(b, k), a.lerp(b, k + 0.5 / n as f32), 1.5, p.accent);
+                    art::seg(a.lerp(b, k), a.lerp(b, k + 0.5 / n as f32), 1.5, edge);
                 }
             }
             art::disc(r.center() - vec2(0.0, 20.0), 22.0, p.accent_soft);
-            art::seg(r.center() - vec2(9.0, 20.0), r.center() - vec2(-9.0, 20.0), 3.0, p.accent);
-            art::seg(r.center() - vec2(0.0, 29.0), r.center() - vec2(0.0, 11.0), 3.0, p.accent);
-            ui::center_fit(tr(S::CardsRoomShort), r.center().x, r.center().y + 30.0, 18.0, r.w - 28.0, p.text_hi);
+            art::seg(r.center() - vec2(9.0, 20.0), r.center() - vec2(-9.0, 20.0), 3.0, edge);
+            art::seg(r.center() - vec2(0.0, 29.0), r.center() - vec2(0.0, 11.0), 3.0, edge);
+            ui::center_fit(tr(S::CardsRoomShort), r.center().x, r.center().y + 30.0, 18.0, r.w - 28.0, if online { p.text_hi } else { p.text_off });
         } else {
-            kit::button(room, tr(S::CardsRoom), kit::Kind::Secondary, true, if held { 1.0 } else { 0.0 }, 1.0);
+            kit::button(room, tr(S::CardsRoom), kit::Kind::Secondary, online, if held { 1.0 } else { 0.0 }, 1.0);
         }
         if visible(room) {
             harness::target("card_room", room, cx.ui.scale);
         }
-        if taps.tapped(room) {
+        if taps.tapped(room) && online {
             self.pick = Some(true);
         }
 

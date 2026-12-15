@@ -371,12 +371,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.scrollBy(-st.scrollMax - 100);
     await d.reveal("card_room", 6);
     await d.press("card_room", 2);
-    const pick = await d.until((a) => a.targets.pick_tien_len && a.targets.pick_poker, 20);
-    check("the private-room button asks which card game", Boolean(pick), "no pick sheet");
-    await shot("pick", "the private-room sheet: which card game");
-    await page.keyboard.press("Escape");
-    const shut = await d.until((a) => !a.targets.pick_tien_len, 20);
-    check("Esc closes the pick sheet", Boolean(shut), "still open");
+    await d.frames(4);
+    check("with no server the private-room button opens nothing", !(await d.state()).targets.pick_tien_len, "a pick sheet opened");
   });
 
   // --- Lobby: Ranking, Profile, settings, Vietnamese ----------------------

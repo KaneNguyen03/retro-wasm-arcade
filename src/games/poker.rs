@@ -1700,7 +1700,8 @@ impl ArcadeGame for Poker {
     }
     fn reset(&mut self) {
         let ours = self.asked.is_none() && self.net.as_ref().is_some_and(|n| n.conn.current());
-        if ours && self.net.as_ref().is_some_and(|n| n.conn.status().active()) {
+        let start = START.with(|s| s.borrow_mut().take());
+        if start.is_none() && ours && self.net.as_ref().is_some_and(|n| n.conn.status().active()) {
             return;
         }
         if let Some(n) = self.net.as_mut().filter(|_| ours) {
@@ -1709,7 +1710,7 @@ impl ArcadeGame for Poker {
         let p = self.portrait;
         *self = Self::new();
         self.portrait = p;
-        if let Some(start) = START.with(|s| s.borrow_mut().take()) {
+        if let Some(start) = start {
             let mut n = Net::new();
             match start {
                 tables::Start::Room(c) => n.conn.join(Join::Code, &format!("poker:{c}")),
@@ -2480,6 +2481,24 @@ hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown
         }
         assert!(g.ready(), "still the player's turn");
         assert_eq!((g.warned, buzzes), (1.0, 1), "ticked down to the last second, one buzz at five");
+    }
+
+    #[test]
+    fn a_room_asked_for_from_the_hub_replaces_a_table_still_open() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.screen = Screen::Table;
+        g.reset();
+        assert!(!conn.borrow().left && g.screen == Screen::Table, "back from the hub: the same table");
+        open_online(tables::Start::Create);
+        g.reset();
+        assert!(conn.borrow().left && g.net.is_some() && g.screen == Screen::Online, "a room asked for from the hub replaces it");
     }
 
     #[test]
