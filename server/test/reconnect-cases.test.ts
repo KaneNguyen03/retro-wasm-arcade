@@ -4,7 +4,7 @@ import { handle } from "../src/index";
 import { CLOCK } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CHECK } from "../src/tables/rules";
-import { dayOf, utcDayOf } from "../src/time";
+import { dayOf, utcDayOf } from "../src/shared/time";
 import { againAll, drop, Form, freeze, joinCode, movesOf, resume, resumeCall, resumeIn, seatOf, setHands, setTableWrites, solo, start, untilTurn, writes } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
 import { clock, seeds, snapshot } from "./seams";

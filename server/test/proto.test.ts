@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pointsFor } from "../src/runs/games";
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../src/gen/proto";
 import { isRoomCode, isTableId } from "../src/tables/config";
-import { dayOf, weekOf, weekStart } from "../src/time";
+import { dayOf, weekOf, weekStart } from "../src/shared/time";
 import grid from "./fixtures/points.json";
 import times from "./fixtures/time.json";
 

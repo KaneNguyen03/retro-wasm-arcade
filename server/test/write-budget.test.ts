@@ -6,7 +6,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { CLOCK } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
-import { utcDayOf } from "../src/time";
+import { utcDayOf } from "../src/shared/time";
 import { billed, meterOf, tableWritesSentBy } from "./connection-helpers";
 import { internals, snapshot, timers } from "./seams";
 import { advance, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";

@@ -70,6 +70,14 @@ export function core(): Exports {
   return instance;
 }
 
+const decoder = new TextDecoder();
+
+/** The last JSON answer of the wasm, `len` bytes long, from its output buffer. */
+export function readOut(len: number): string {
+  const ex = core();
+  return decoder.decode(new Uint8Array(ex.memory.buffer, ex.tl_out_ptr(), len));
+}
+
 /** Loads `m` in place of core.wasm from the next call on (tests only; the architecture check refuses it elsewhere). */
 export function useModule(m: WebAssembly.Module): void {
   module = m;

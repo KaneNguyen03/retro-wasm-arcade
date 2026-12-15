@@ -1,7 +1,7 @@
 import { createExecutionContext, createScheduledController, env, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import worker, { cleanUp, LIMITS } from "../src/index";
-import { dayOf, weekOf, weekStart } from "../src/time";
+import { dayOf, weekOf, weekStart } from "../src/shared/time";
 import { BOARD_RANK_CAP } from "../src/gen/proto";
 import { sha256 } from "../src/shared/crypto";
 import { TABLE_LIMITS } from "../src/limits/budgets";

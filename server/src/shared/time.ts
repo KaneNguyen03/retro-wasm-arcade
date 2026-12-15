@@ -1,6 +1,6 @@
-import { core, guarded } from "./core";
-import { DAY_MS } from "./gen/proto";
-export { VN_OFFSET_MS } from "./gen/proto";
+import { core, guarded } from "../core";
+import { DAY_MS } from "../gen/proto";
+export { VN_OFFSET_MS } from "../gen/proto";
 
 function wholeMs(ms: number): number {
   if (!Number.isInteger(ms) || Math.abs(ms) >= 2 ** 43) throw new RangeError(`not a time in whole ms below 2^43: ${ms}`);

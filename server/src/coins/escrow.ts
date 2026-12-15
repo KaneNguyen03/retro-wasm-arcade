@@ -5,7 +5,7 @@
 // (holdStakes, settleHand, refundHand: all-or-nothing D1 batches).
 
 import { CoinError, COINS, holdStakes, refundHand, settleHand, Stake } from "./coins";
-import { dayOf, weekOf } from "../time";
+import { dayOf, weekOf } from "../shared/time";
 import { Limits, payouts, Payouts, StakedSeat } from "./settle";
 
 /** What escrow reads of a room's rules: its coin tier, the coins a unit is worth, and what each staked seat holds. */

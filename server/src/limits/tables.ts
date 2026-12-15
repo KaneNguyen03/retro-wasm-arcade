@@ -3,7 +3,7 @@ import { HOUR_MS } from "../shared/config";
 import { newId, sha256 } from "../shared/crypto";
 import { clientIp, HttpError } from "../shared/http";
 import { dealRows, TABLE_LIMITS, tableBudgets } from "./budgets";
-import { dayOf, utcDayOf } from "../time";
+import { dayOf, utcDayOf } from "../shared/time";
 
 /**
  * The address key the tables count hands by: the IPv4 address, or the /56 of

@@ -493,7 +493,7 @@ and the database's CHECK constraints roll it back when a rule is broken):
 
 Weeks start **Monday 00:00 in Vietnam (Asia/Ho_Chi_Minh, UTC+7, no daylight
 saving), which is Sunday 17:00 UTC.** The week number is `proto::week_of`;
-the server runs it in its wasm (`weekOf` in `server/src/time.ts`), and the
+the server runs it in its wasm (`weekOf` in `server/src/shared/time.ts`), and the
 client's offline count uses
 `proto::week_of_day` on the device's own clock. The board is the top 50 by points earned that
 week; ties go to whoever reached the total first. The player's own rank is

@@ -49,9 +49,9 @@ router. Another domain reaches a domain only through its `api.ts`, along a
 graph without cycles; each D1 table has the domains that may write it. A
 domain that owns a table exports functions that return statements; the
 caller commits them in its own batch. `tools/architecture/check.js` holds
-the graph, the writers and the list of today's breaches (`DEBT`, with
-`LOOSE` for the top-level files not yet in a folder); `docs/architecture.md`
-("Server domains") states them.
+the graph and the writers, and kept the list of breaches still owed
+(`DEBT`, with `LOOSE` for the top-level files not yet in a folder) until it
+emptied; `docs/architecture.md` ("Server domains") states them.
 
 The money invariant, a hard rule: **one credit is never split across two
 batches, Workers, databases or domains.** A run's result stays one
@@ -70,9 +70,20 @@ statement owned by `runs`: split, it would write the account's row twice
 `balance_after`. It is named in `EXCEPTIONS` in the check, permanently, not
 in `DEBT`.
 
-The moves come one small PR each, behaviour unchanged, tests changed only in
-their import paths: M2 `coins/`, M3 `auth/`, M4 `limits/`, M5 `board/`, M6
-`runs/`, M7 the thin router (and the table budgets split by owner), M8 `time.ts` into `shared/` and an empty `DEBT`.
+The moves came one small PR each, behaviour unchanged, tests changed only
+in their import paths: M2 `coins/`, M3 `auth/`, M4 `limits/`, M5 `board/`,
+M6 `runs/`, M7 the thin router and the table budgets split by owner, M8
+`time.ts` into `shared/` and `readOut` into `core.ts`.
+
+The final map: `coins`, `auth`, `limits`, `board`, `runs` and `tables`, each
+reached only through its `api.ts`; `shared` (four files, used by all, using
+none); `index.ts` as the router; and `core.ts`, `gen/proto.ts` and
+`wasm.d.ts` outside every domain. `DEBT` and `LOOSE` are empty, and the
+check fails on any entry: a breach is fixed, not listed. A new domain
+follows the rules in `docs/architecture.md` ("Server domains"): its own
+folder and `api.ts`, a place in the graph without a cycle, its tables in
+`WRITERS`, statements returned for the caller's batch, and its rows in the
+docs and `.coderabbit.yaml`, in the PR that adds it.
 
 ## Consequences
 

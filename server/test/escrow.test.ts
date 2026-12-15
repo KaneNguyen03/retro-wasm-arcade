@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { CoinError, holdStakes, settleHand } from "../src/coins/coins";
 import { eligibility, settle, STAKE_RULES } from "../src/coins/escrow";
 import { ROOMS } from "../src/tables/config";
-import { dayOf, weekOf } from "../src/time";
+import { dayOf, weekOf } from "../src/shared/time";
 import { newAccount, MONDAY, HOUR, DAY } from "./helpers";
 import coreWasm from "../src/core.wasm";
 import { useModule } from "../src/core";

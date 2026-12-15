@@ -16,7 +16,7 @@ const SERVER = "server/src";
 const GENERATED = "gen/proto.ts";
 const SERVER_LEAVES = [GENERATED, "tables/config.ts", "limits/quota.ts", "limits/budgets.ts"];
 const WASM_IMPORTER = "core.ts";
-const CORE_NAMES = ["core", "coreGeneration", "guarded"];
+const CORE_NAMES = ["core", "coreGeneration", "guarded", "readOut"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
 const PURE_CRATES = { cards: "crates/cards/src", proto: "crates/proto/src", "arcade-core": "crates/core/src" };
 const SOURCE = /\.[cm]?[jt]sx?$/;
@@ -33,9 +33,8 @@ const DOMAINS = {
   runs: ["auth", "board", "coins", "limits"],
   tables: ["auth", "runs", "coins", "limits"],
 };
-const LOOSE = {
-  "time.ts": { domain: "shared", until: "M8" },
-};
+const LOOSE = {};
+const SHARED = ["shared/config.ts", "shared/crypto.ts", "shared/http.ts", "shared/time.ts"];
 const COIN_TABLES = ["coin_settings", "coin_claims", "coin_ledger", "coin_hands", "coin_holds", "coin_table_wins", "coin_pairs", "coin_flags"];
 const COIN_NAME = /\b\w*coin\w*\b/gi;
 const SQL_GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|--[^\n]*(?:\n|$))`;
@@ -70,9 +69,7 @@ const EXCEPTIONS = [
     sql: "UPDATE accounts SET total = total + (SELECT points FROM tickets WHERE id = ?1), runs = runs + 1, day_points = CASE WHEN day = ?3 THEN day_points ELSE 0 END + (SELECT points FROM tickets WHERE id = ?1), day = ?3, coins = coins + (SELECT coins FROM tickets WHERE id = ?1), coin_day_play = CASE WHEN coin_day = ?3 THEN coin_day_play ELSE 0 END + (SELECT coins FROM tickets WHERE id = ?1), coin_day_loss = CASE WHEN coin_day = ?3 THEN coin_day_loss ELSE 0 END, coin_day = ?3 WHERE id = ?2",
   },
 ];
-const DEBT = [
-  { file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M8" },
-];
+const DEBT = [];
 
 const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };
 const ESCAPE = /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]+)\}|(\r\n|[\s\S]))/;
@@ -437,7 +434,7 @@ function domainOf(rel) {
   if (PLATFORM.includes(rel)) return "platform";
   const top = rel.split("/")[0];
   if (rel.includes("/") && Object.hasOwn(DOMAINS, top)) return top;
-  return Object.hasOwn(LOOSE, rel) ? LOOSE[rel].domain : null;
+  return null;
 }
 
 function cycleIn(graph) {
@@ -462,7 +459,7 @@ function cycleIn(graph) {
 
 function domainImport(from, to, target) {
   if (!to || to === "router" || to === "platform" || to === from || to === "shared") return null;
-  if (target !== `${to}/api.ts` && LOOSE[target]?.domain !== to) return `${to}/ is reached only through ${to}/api.ts`;
+  if (target !== `${to}/api.ts`) return `${to}/ is reached only through ${to}/api.ts`;
   if (from === "router" || (DOMAINS[from] || []).includes(to)) return null;
   return from && Object.hasOwn(DOMAINS, from) ? `${from}/ may not use ${to}/ (it may use ${[...DOMAINS[from], "shared"].join(", ")})` : `a file outside every domain may not use ${to}/`;
 }
@@ -560,13 +557,13 @@ function checkServer(root) {
   if (!games.length) errors.push(`${SERVER}/tables/config.ts: GameId not found as a union of string literals; the adapter rule cannot run`);
 
   const edges = new Map();
-  const found = [];
   const { files, symlinks } = walk(src);
   for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; ${SERVER} holds real files only`);
   for (const file of files) {
     const rel = posix(path.relative(src, file));
     const shown = `${SERVER}/${rel}`;
     if (!domainOf(rel)) errors.push(`${shown}: in no domain folder; put it in one (${Object.keys(DOMAINS).join(", ")}) (docs/architecture.md, "Server domains")`);
+    if (domainOf(rel) === "shared" && !SHARED.includes(rel)) errors.push(`${shown}: shared/ holds only ${SHARED.join(", ")}; code with an owner goes in its domain (docs/adr/0010)`);
     const out = [];
     edges.set(rel, out);
     const text = fs.readFileSync(file, "utf8");
@@ -621,7 +618,7 @@ function checkServer(root) {
       if (imp.kind === "export" && from !== "router" && to !== from && Object.hasOwn(DOMAINS, to) && to !== "shared") {
         errors.push(`${at}: re-exports another domain's code; a domain exports only its own, or its users would reach ${to}/ past the graph`);
       }
-      if (crossing) found.push({ key: `${rel} imports ${r.rel}`, message: `${at}: ${crossing} (docs/architecture.md, "Server domains")` });
+      if (crossing) errors.push(`${at}: ${crossing} (docs/architecture.md, "Server domains")`);
       read.set(r.rel, (read.get(r.rel) || 0) + 1);
       if (!imp.typeOnly && !r.wasm) out.push(r.rel);
     }
@@ -667,25 +664,12 @@ function checkServer(root) {
       if (!w.table) errors.push(`${shown}:${w.line}: an SQL write whose table this check cannot read; name the table in the SQL text itself`);
       else if (!writers) errors.push(`${shown}:${w.line} writes ${w.table}, a table no domain owns; give it one in WRITERS (tools/architecture/check.js) and docs/architecture.md`);
       else if (!writers.includes(domainOf(rel))) {
-        found.push({ key: `${rel} writes ${w.table}`, message: `${shown}:${w.line} writes ${w.table}: only ${writers.join(", ")} may; its owner builds the statement and the caller commits it in one batch (docs/adr/0010)` });
+        errors.push(`${shown}:${w.line} writes ${w.table}: only ${writers.join(", ")} may; its owner builds the statement and the caller commits it in one batch (docs/adr/0010)`);
       }
     }
   }
 
-  const debtKey = (d) => `${d.file} ${d.writes ? `writes ${d.writes}` : `imports ${d.imports}`}`;
-  const owed = new Map(DEBT.map((d) => [debtKey(d), d]));
-  const happening = new Map();
-  for (const f of found) happening.set(f.key, [...(happening.get(f.key) || []), f.message]);
-  for (const [key, messages] of happening) if (!owed.has(key)) errors.push(...messages);
-  for (const [key, d] of owed) {
-    const messages = happening.get(key) || [];
-    if (!messages.length) errors.push(`${SERVER}/${d.file}: the DEBT entry "${key}" no longer happens (owed until ${d.until}); delete it from DEBT in tools/architecture/check.js`);
-    else if (messages.length > d.n) errors.push(`${SERVER}/${key}: ${messages.length} times, DEBT owes ${d.n} (until ${d.until}); a new one is not owed: ${messages.join("; ")}`);
-    else if (messages.length !== d.n) errors.push(`${SERVER}/${key}: ${messages.length} times now, DEBT owes ${d.n}; set its n to ${messages.length} in tools/architecture/check.js`);
-  }
-  for (const [file, { until }] of Object.entries(LOOSE)) {
-    if (!edges.has(file)) errors.push(`${SERVER}/${file}: gone from the top level (planned for ${until}); delete it from LOOSE in tools/architecture/check.js`);
-  }
+  if (DEBT.length || Object.keys(LOOSE).length) errors.push("tools/architecture/check.js: DEBT and LOOSE stay empty since M8 (docs/adr/0010); fix a breach, never list it");
   const cycle = cycleIn(DOMAINS);
   if (cycle) errors.push(`DOMAINS in tools/architecture/check.js has a cycle (${cycle.join(" -> ")}); the domain graph has none (docs/adr/0010)`);
   for (const e of EXCEPTIONS) {
@@ -800,5 +784,5 @@ function main() {
   console.log("architecture: crate layers, the pure crates' sources, server and web imports, the server's domains and table writers, the client's fetches ok");
 }
 
-module.exports = { check, imports, cycleIn, DEBT, DOMAINS, EXCEPTIONS };
+module.exports = { check, imports, cycleIn, DEBT, DOMAINS, EXCEPTIONS, LOOSE };
 if (require.main === module) main();

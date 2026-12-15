@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { handle } from "../src/index";
 import { TimedOut, timedDb, within } from "../src/tables/deadline";
-import { dayOf, utcDayOf } from "../src/time";
+import { dayOf, utcDayOf } from "../src/shared/time";
 import { alarmOf, drop, meterOf, storedOf, tableWrites } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
 import { internals, ioTimeout, snapshot } from "./seams";

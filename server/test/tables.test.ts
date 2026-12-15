@@ -7,7 +7,7 @@ import { call, HOUR } from "./helpers";
 import { cleanUp, tableAddress } from "../src/index";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
 import { Hand } from "../src/tables/rules";
-import { dayOf } from "../src/time";
+import { dayOf } from "../src/shared/time";
 import { internals, patch, seeds, snapshot, timers, vars, writes } from "./seams";
 import { advance, coins, NOW, plainDeals, Player, playOut, settle, skew, stubOf } from "./tables-helpers";
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { env, evictDurableObject } from "cloudflare:test";
 import { Player, settle, advance, skew, coins, stubOf } from "./tables-helpers";
 import { CALL, CHECK, FOLD, PokerHand } from "../src/tables/rules";
-import { utcDayOf } from "../src/time";
+import { utcDayOf } from "../src/shared/time";
 import { billed, meterOf, tableWritesSentBy } from "./connection-helpers";
 import { patch, seeds, snapshot } from "./seams";
 

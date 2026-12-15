@@ -4,7 +4,7 @@ import { CLOSE_DAILY_HANDS, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_F
 import { CLOCK, PRACTICE, ROOMS, SOCKET_LIMITS } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CALL, CHECK, FOLD, RULES } from "../src/tables/rules";
-import { dayOf, utcDayOf } from "../src/time";
+import { dayOf, utcDayOf } from "../src/shared/time";
 import { setHands, setTableWrites, tableRows, tableWrites } from "./connection-helpers";
 import { call, newAccount, NOW } from "./helpers";
 import { internals, snapshot, vars } from "./seams";

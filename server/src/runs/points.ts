@@ -1,7 +1,7 @@
 import { DAILY_POINTS, DAY_MS } from "../gen/proto";
 import { weeklyHandCredit } from "../board/api";
 import { tallyRows } from "../limits/api";
-import { dayOf, utcDayOf, weekOf } from "../time";
+import { dayOf, utcDayOf, weekOf } from "../shared/time";
 
 /** What one hand earned, waiting to be banked. */
 export interface Credit {
