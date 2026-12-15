@@ -59,7 +59,7 @@ Every group may use `proto`.
 
 | Module | Role |
 | --- | --- |
-| `index.ts` | The Worker's router: the origin and CORS, the body cap and the key, then each route handed to its domain's `api.ts` (a table's socket passes through to its Durable Object untouched); the daily clean-up commits each owner's statements in one batch. Exports the `Env` type and the two Durable Object classes. |
+| `index.ts` | The Worker's router: the origin and CORS, the body cap and the key, then each route handed to its domain's `api.ts`, except a few short handlers it keeps inline (the Google nonce, the coin summary, the daily claim with its rate limit); a table's socket passes through to its Durable Object untouched; the daily clean-up commits each owner's statements in one batch. Exports the `Env` type and the two Durable Object classes. |
 | `auth/accounts.ts`, `auth/google.ts`, `auth/names.ts` (`auth/api.ts`) | Device keys and their revocation (`isRevoked`, which a table asks), the account and its profile, recovery codes, the nickname and its filter, Google ID token checks, the Google link and sign-out. |
 | `limits/rate.ts`, `limits/tables.ts`, `limits/rank.ts`, `limits/quota.ts`, `limits/budgets.ts` (`limits/api.ts`) | The address rate limits (hourly counters in D1 behind a salted address hash, and reads per Worker instance); the tables' daily caps and budgets, the address key a table counts hands by, and the statements of their bill (`charge`, `tally`), a deal's reservation (`reserve`) and an online hand's rows (`tallyRows`), which a table and `bank()` commit in their own batches; the budget for fresh rank counts (`rankBudget`) and its statements on `table_writes` and `rate_limits`, which `board/leaderboard.ts` commits with its own `weekly` statements; the free plan's quota errors (`dailyLimitOf`, `quotaResetAt`; a leaf, like `tables/config.ts`); and the tables' limits and daily budgets (`TABLE_LIMITS`, `tableBudgets`, `dealRows` in `limits/budgets.ts`, a leaf). |
 | `shared/config.ts`, `shared/crypto.ts`, `shared/http.ts` | `LIMITS` (every limit of the router in one place) and `HOUR_MS`; random ids and keys, recovery codes and SHA-256; `HttpError`, `json`, the free plan's daily limit as an answer (`dailyLimitReached`) and the address a request counts against (`clientIp`). |
@@ -85,8 +85,8 @@ Every group may use `proto`.
 One Worker and one D1 database, split into domain folders
 ([ADR 0010](adr/0010-modular-monolith-not-microservices.md)). The code is
 moving into them one pull request at a time (M2 `coins/`, M3 `auth/`, M4
-`limits/`, M5 `board/`, M6 `runs/`, M7 the thin router and `shared/` (and
-the table budgets split by owner), M8 nothing left owed); until then `DEBT`
+`limits/`, M5 `board/`, M6 `runs/`, M7 the thin router (and the table
+budgets split by owner), M8 `time.ts` into `shared/` and nothing left owed); until then `DEBT`
 and `LOOSE` in `tools/architecture/check.js` list what is not there yet.
 
 | Domain | Folder | Holds | Writes (D1) |
@@ -162,7 +162,7 @@ Every domain may also use `shared`, which uses none. The rules **(checked)**:
   whitespace aside, is found exactly once in its file, `runs/runs.ts`.
 - Outside `coins/`, no other statement writes a coin column of
   `accounts` (`coins`, `coin_day`, `coin_day_play`, `coin_day_loss`, any
-  new `coin_*`), and the check fails closed rather than parse SQL. A string
+  name that holds `coin`), and the check fails closed rather than parse SQL. A string
   that writes `accounts` (`INSERT`, `REPLACE` or `UPDATE`, with any
   comments, quotes or schema around the name; a template read whole, a
   `${NAME}` in it read as its value when `NAME` is a plain string constant

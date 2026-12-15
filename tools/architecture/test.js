@@ -335,7 +335,7 @@ try {
   domain("fail", "a schema-qualified table name", sql("coins/x.ts", '"DELETE FROM main.weekly"'), "cannot read");
   domain("fail", "a table no domain owns", sql("coins/x.ts", '"INSERT INTO coin_gifts (a) VALUES (1)"'), "no domain owns");
   domain("fail", "a file outside every domain writes", sql("extra.ts", '"DELETE FROM meta"'), "writes meta: only limits");
-  domain("fail", "the tables domain writes accounts", sql("tables/x.ts", '"UPDATE accounts SET coins = 0 WHERE id = ?"'), /writes accounts: only auth, runs, coins|coin columns/);
+  domain("fail", "the tables domain writes accounts", prep("tables/x.ts", '"UPDATE accounts SET nickname = ? WHERE id = ?"'), "writes accounts: only auth, runs, coins");
   domain("pass", "reads, and an upsert of its own table", sql("board/x.ts", '["SELECT coins FROM accounts JOIN weekly ON 1", "INSERT INTO weekly (week) VALUES (1) ON CONFLICT(week) /* new */ DO UPDATE SET points = 1"]'));
   domain("fail", "an SQL comment between the keywords", sql("coins/x.ts", '"INSERT/*why*/INTO weekly(points) VALUES(1)"'), "writes weekly: only board");
   domain("fail", "an SQL line comment ended by an escaped line break", sql("coins/x.ts", '"DELETE -- old rows\\nFROM tickets"'), "writes tickets: only runs");
@@ -379,6 +379,12 @@ try {
   }, false, "delete it from LOOSE");
   run("fail", "finishRun's credit loses its play coins to a second statement", ({ edit }) => edit("server/src/runs/runs.ts", (t) => t.replace("coins = coins + (SELECT coins FROM tickets WHERE id = ?1),", "")), false, "finishRun's credit");
   run("fail", "finishRun's credit copied", ({ edit }) => edit("server/src/runs/runs.ts", (t) => `${t}\nexport const copy = ${t.match(/`\s*UPDATE accounts SET\s+total[^`]*`/)[0]};\n`), false, /more than once|writes accounts: 2 times/, "more than once");
+  const migrations = fs.readdirSync(path.join(repo, "server/migrations")).filter((f) => f.endsWith(".sql")).map((f) => fs.readFileSync(path.join(repo, "server/migrations", f), "utf8")).join("\n");
+  const created = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?accounts\s*\(([\s\S]*?)\n\s*\)\s*;/i.exec(migrations)?.[1] || "";
+  const accountColumns = [...created.matchAll(/^\s*(\w+)\s/gm), ...migrations.matchAll(/ALTER\s+TABLE\s+accounts\s+ADD\s+(?:COLUMN\s+)?(\w+)/gi)].map((m) => m[1]);
+  const coinColumns = accountColumns.filter((c) => /coin/i.test(c));
+  for (const c of coinColumns) domain("fail", `the coin column ${c} from the migrations`, prep("auth/x.ts", `"UPDATE accounts SET ${c} = 0 WHERE id = ?"`), `coin columns (${c})`);
+  domain("fail", "a coin column named with a prefix", prep("auth/x.ts", '"UPDATE accounts SET play_coins = 0 WHERE id = ?"'), "coin columns (play_coins)");
   domain("fail", "runs/ writes an account's coins in a second statement", sql("runs/x.ts", '"UPDATE accounts SET coins = coins + 1 WHERE id = ?"'), "coin columns (coins)");
   domain("fail", "auth/ writes a coin column among others", sql("auth/x.ts", '"UPDATE accounts SET nickname = ?, coin_day_loss = 0 WHERE id = ?"'), "coin columns (coin_day_loss)");
   domain("fail", "a coin column in lower case, UPDATE OR", sql("auth/x.ts", '"update or ignore accounts set coin_day = 1 where id = ?"'), "coin columns (coin_day)");
@@ -460,6 +466,7 @@ try {
   unit(true, "a cycle of three is found", cycleIn({ a: ["b"], b: ["c"], c: ["a"] }));
   unit(true, "a domain that uses itself is a cycle", cycleIn({ a: ["a"] }));
   unit(false, "a diamond is no cycle", cycleIn({ a: ["b", "c"], b: ["d"], c: ["d"], d: [] }));
+  unit(true, "the migrations give accounts its four coin columns", ["coins", "coin_day", "coin_day_loss", "coin_day_play"].every((c) => coinColumns.includes(c)) && accountColumns.includes("nickname"));
   DOMAINS.limits.push("tables");
   try {
     run("fail", "a cycle in DOMAINS fails the check", () => {}, false, "has a cycle");

@@ -37,7 +37,7 @@ const LOOSE = {
   "time.ts": { domain: "shared", until: "M8" },
 };
 const COIN_TABLES = ["coin_settings", "coin_claims", "coin_ledger", "coin_hands", "coin_holds", "coin_table_wins", "coin_pairs", "coin_flags"];
-const COIN_NAME = /\bcoins?(?:_\w+)?\b/gi;
+const COIN_NAME = /\b\w*coin\w*\b/gi;
 const SQL_GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|--[^\n]*(?:\n|$))`;
 const QUOTED = (name) => String.raw`["'\`[]?${name}["'\`\]]?`;
 const ACCOUNTS_WRITE = new RegExp(
