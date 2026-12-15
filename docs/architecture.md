@@ -171,7 +171,11 @@ Every domain may also use `shared`, which uses none. The rules **(checked)**:
   `REPLACE INTO` or `OR REPLACE`. It also fails if it is not the whole
   argument of a `.prepare(...)` call, holds any other `${...}`, or is an
   `INSERT` without its column list right after the table name. A
-  `prepare` other than D1's method fails too.
+  `prepare` other than D1's method fails too (by name, or as a string
+  outside the pass-through wrapper `tables/deadline.ts`), as does a name
+  spelled with an escape. As a backstop, a write to `accounts` anywhere in
+  a file's text, comments included, that the check did not read in a
+  string fails.
 
 Not checked: which other columns of `accounts` a domain writes (review),
 SQL rewritten at run time (`.replace` on a constant), triggers in

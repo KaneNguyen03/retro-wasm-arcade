@@ -45,6 +45,8 @@ const ACCOUNTS_WRITE = new RegExp(
   "gi",
 );
 const SQL_AFTER_TABLE = ["AS", "SET", "INDEXED", "NOT", "VALUES", "SELECT", "DEFAULT", "WITH"];
+const REPLACES = new RegExp(String.raw`\bREPLACE${SQL_GAP}+INTO\b|\bOR${SQL_GAP}+REPLACE\b`, "i");
+const PREPARE_WRAPPERS = ["tables/deadline.ts"];
 const WRITERS = {
   accounts: ["auth", "runs", "coins"],
   device_keys: ["auth"],
@@ -73,10 +75,12 @@ const DEBT = [
 ];
 
 const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "", "\r": "", "\r\n": "", "\u2028": "", "\u2029": "" };
-const ESCAPE = /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\}|(\r\n|[\s\S]))/;
+const ESCAPE = /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]+)\}|(\r\n|[\s\S]))/;
 
 function escapeAt(text, i) {
-  const m = new RegExp(`^${ESCAPE.source}`).exec(text.slice(i, i + 10));
+  const at = new RegExp(ESCAPE.source, "y");
+  at.lastIndex = i;
+  const m = at.exec(text);
   if (!m) return ["", 1];
   const code = parseInt(m[1] || m[2] || m[3], 16);
   return [m[4] !== undefined ? (ESCAPES[m[4]] ?? m[4]) : code <= 0x10ffff ? String.fromCodePoint(code) : "", m[0].length];
@@ -485,7 +489,7 @@ function sqlUnits(tokens, text) {
   const constants = new Map();
   tokens.forEach((t, k) => {
     const at = (j, type, value) => tokens[j]?.type === type && (value === undefined || tokens[j].value === value);
-    if (!at(k, "name", "const") || !at(k + 1, "name")) return;
+    if (!at(k, "name", "const") || !at(k + 1, "name") || at(k - 1, "name", "declare")) return;
     let j = k + 2;
     if (at(j, "punct", ":") && at(j + 1, "name", "string")) j += 2;
     if (!at(j, "punct", "=") || !at(j + 1, "string") || tokens[j + 1].opens || tokens[j + 1].source !== undefined) return;
@@ -526,10 +530,14 @@ function sqlUnits(tokens, text) {
   return units;
 }
 
+function accountsWrites(text) {
+  return [...text.matchAll(ACCOUNTS_WRITE)].filter((m) => !m[2] || SQL_AFTER_TABLE.includes(m[2].toUpperCase()));
+}
+
 function coinRule(unit, pinned) {
-  const writes = [...unit.text.matchAll(ACCOUNTS_WRITE)].filter((m) => !m[2] || SQL_AFTER_TABLE.includes(m[2].toUpperCase()));
+  const writes = accountsWrites(unit.text);
   if (!writes.length || pinned) return null;
-  if (/\bREPLACE\s+INTO\b|\bOR\s+REPLACE\b/i.test(unit.text)) return "writes accounts with REPLACE, which resets its coin columns";
+  if (REPLACES.test(unit.text)) return "writes accounts with REPLACE, which resets its coin columns";
   const named = [...new Set((unit.text.match(COIN_NAME) || []).map((n) => n.toLowerCase()))].filter((n) => !COIN_TABLES.includes(n));
   if (named.length) return `writes accounts and names its coin columns (${named.join(", ")})`;
   if (!unit.prepared || unit.text.includes("\0") || writes.some((m) => /^INTO$/i.test(m[1]) && (m[2] || !new RegExp(String.raw`^${SQL_GAP}*\(`).test(m[3])))) {
@@ -638,14 +646,20 @@ function checkServer(root) {
       tokens.forEach((t, k) => {
         const method = tokens[k - 1]?.type === "punct" && tokens[k - 1].value === ".";
         const assigned = tokens[k + 1]?.type === "punct" && tokens[k + 1].value === "=" && tokens[k + 2]?.value !== "=";
-        if (t.type === "name" && t.value === "prepare" && (!method || assigned)) {
+        const named = t.type === "name" && t.value === "prepare" && (!method || assigned);
+        if (named || (t.type === "string" && t.value === "prepare" && !PREPARE_WRAPPERS.includes(rel))) {
           errors.push(`${shown}:${t.line}: a prepare of its own; outside coins/ SQL goes to D1's db.prepare(...), so the check reads what writes accounts (docs/adr/0010)`);
         }
+        if (t.type === "punct" && t.value === "\\") errors.push(`${shown}:${t.line}: an escape in a name, which this check cannot read; spell the name out`);
       });
-      for (const unit of sqlUnits(tokens, text)) {
+      const units = sqlUnits(tokens, text);
+      for (const unit of units) {
         const pinned = EXCEPTIONS.some((e) => e.file === rel && unit.text.replace(/\s+/g, " ").trim() === e.sql);
         const broken = coinRule(unit, pinned);
         if (broken) errors.push(`${shown}:${unit.line}: ${broken}; outside coins/ only finishRun's credit in EXCEPTIONS writes them (docs/adr/0010)`);
+      }
+      if (accountsWrites(text).length > units.reduce((n, u) => n + accountsWrites(u.text).length, 0)) {
+        errors.push(`${shown}: a write to accounts in its text, comments included, that the check did not read in a string (syntax it misread); outside coins/ every one is read (docs/adr/0010)`);
       }
     }
     for (const w of sqlWrites(tokens)) {
