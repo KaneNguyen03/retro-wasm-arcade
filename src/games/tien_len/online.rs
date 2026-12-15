@@ -73,9 +73,6 @@ fn take_pending() -> Option<tables::Start> {
     START.with(|s| s.borrow_mut().take())
 }
 
-pub(super) fn has_pending() -> bool {
-    START.with(|s| s.borrow().is_some())
-}
 
 /// Whether the page has a server for online tables.
 pub(super) fn available() -> bool {
@@ -236,6 +233,12 @@ impl Online {
     /// socket.
     pub(super) fn active(&self) -> bool {
         self.conn.status().active() && self.conn.current()
+    }
+
+    fn ask_code(&mut self) {
+        self.asked = Some(tables::Asked::new(self.conn.as_mut(), false));
+        self.screen = Screen::Joining;
+        self.age = 0.0;
     }
 
     fn join(&mut self, how: Join, arg: &str) {
@@ -443,8 +446,7 @@ impl TienLen {
     fn enter_online_with(&mut self, conn: Box<dyn Conn>, code: bool) {
         let mut o = Online::new(conn, self.room);
         if code {
-            o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
-            o.screen = Screen::Joining;
+            o.ask_code();
             o.from_picker = true;
         }
         self.online = Some(o);
@@ -471,6 +473,24 @@ impl TienLen {
         }
     }
 
+    pub(super) fn open_table_stays(&mut self) -> bool {
+        let Some(o) = self.online.as_mut().filter(|o| !o.asking() && o.active()) else { return false };
+        START.with(|s| {
+            let mut s = s.borrow_mut();
+            match s.take() {
+                None | Some(tables::Start::Table(_)) => true,
+                Some(tables::Start::Ask) => {
+                    o.ask_code();
+                    true
+                }
+                other => {
+                    *s = other;
+                    false
+                }
+            }
+        })
+    }
+
     /// At the game's start: an online table to open, if the page asked for one.
     pub(super) fn start_pending_online(&mut self) -> bool {
         let Some(start) = take_pending() else { return false };
@@ -479,10 +499,7 @@ impl TienLen {
             tables::Start::Room(code) => o.join(Join::Code, &code),
             tables::Start::Table(id) => o.join(Join::Resume, &id),
             tables::Start::Create => o.join(Join::Create, ROOM_IDS[0]),
-            tables::Start::Ask => {
-                o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
-                o.screen = Screen::Joining;
-            }
+            tables::Start::Ask => o.ask_code(),
         }
         self.online = Some(o);
         true
@@ -875,6 +892,10 @@ impl TienLen {
         }
         match o.asked.as_ref().and_then(|a| a.answer(o.conn.as_ref(), o.age)) {
             Some(tables::Answer::Joined) => o.asked = None,
+            Some(tables::Answer::Cancelled) if o.view.is_some() && o.active() => {
+                o.asked = None;
+                o.screen = Screen::Table;
+            }
             Some(tables::Answer::Cancelled) => {
                 self.online_back(false);
                 return;
@@ -906,9 +927,7 @@ impl TienLen {
                     o.join(Join::Create, room);
                     sound::play(Sfx::Select);
                 } else if hit(l.code) {
-                    o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
-                    o.screen = Screen::Joining;
-                    o.age = 0.0;
+                    o.ask_code();
                 } else if hit(l.back) {
                     self.online = None;
                     self.phase = Phase::Rooms;
@@ -1932,6 +1951,22 @@ mod tests {
     }
 
     #[test]
+    fn back_from_the_hub_a_table_still_open_keeps_its_seat() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "startsIn=0\n"));
+        frames(&mut g, 2);
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        open_online(tables::Start::Table("t-1".into()));
+        g.reset();
+        assert!(!conn.borrow().left && g.online.as_ref().is_some_and(|o| o.screen == Screen::Table), "Về bàn: the same table");
+        open_online(tables::Start::Ask);
+        g.reset();
+        assert!(!conn.borrow().left && conn.borrow().codes_asked == 1, "Nhập mã: the prompt over the table");
+        frames(&mut g, 2);
+        assert!(!conn.borrow().left && g.online.as_ref().is_some_and(|o| o.screen == Screen::Table), "no code typed: back at the table");
+    }
+
+    #[test]
     fn a_room_asked_for_from_the_hub_replaces_a_table_still_open() {
         let (mut g, conn) = online_game();
         conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 0, 0, set("4h 5d 6c"), None)), ""));
@@ -1942,7 +1977,7 @@ mod tests {
         open_online(tables::Start::Create);
         g.reset();
         assert!(conn.borrow().left, "the old table is left");
-        assert!(g.online.as_ref().is_some_and(|o| o.screen == Screen::Joining) && !has_pending(), "the new room is on its way");
+        assert!(g.online.as_ref().is_some_and(|o| o.screen == Screen::Joining) && take_pending().is_none(), "the new room is on its way");
     }
 
     #[test]

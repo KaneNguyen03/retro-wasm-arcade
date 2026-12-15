@@ -127,11 +127,9 @@ strings! {
     Play => "Play", "Chơi";
     MoreGames => "More games", "Trò chơi khác";
     CardsHead => "Play cards with friends", "Đánh bài cùng bạn";
-    CardsCode => "Enter code", "Nhập mã";
     CardsRoom => "Private room with friends", "Tạo phòng riêng với bạn bè";
     CardsRoomShort => "Private room", "Tạo phòng riêng";
     CardsPick => "Which game?", "Chơi trò nào?";
-    CardsBackLine => "The table goes on · a bot plays for you", "Bàn vẫn chạy · máy đánh thay bạn";
     CardsTlMeta => "2–4 players", "2–4 người";
     CardsTlMeta2 => "bots or friends", "máy hoặc bạn";
     CardsPkMeta => "2–6 players", "2–6 người";

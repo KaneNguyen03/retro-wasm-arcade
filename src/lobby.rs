@@ -213,10 +213,9 @@ fn card_tile(r: Rect, poker: bool, title: &str, meta: [S; 2], held: bool) {
     Frame::new(d, 0.0, 1.0).tri((-4.0, -7.0), (-4.0, 7.0), (8.0, 0.0), p.accent_ink);
 }
 
-/// The featured card, under the card games ending at `top`: its rectangle
-/// (relative to the content) and whether the preview sits beside the text
-/// rather than above it. On a short window (a phone on its side) it stays
-/// under half the height.
+/// The featured card: its rectangle (relative to the content) and whether
+/// the preview sits beside the text rather than above it. On a short
+/// window (a phone on its side) it stays under half the height.
 fn featured(width: f32, height: f32, top: f32) -> (Rect, bool) {
     let (p, w) = column(width);
     let side = w >= 600.0 || (height < 500.0 && w >= 420.0);
@@ -338,10 +337,10 @@ pub struct Lobby {
 }
 
 impl Lobby {
-    pub fn new(games: usize) -> Self {
+    pub fn new() -> Self {
         // A different game each day; the first one in test runs.
         let day = (crate::device::local_now() / 86_400.0) as usize;
-        let featured = if harness::testing() { 0 } else { day % games.max(1) };
+        let featured = if harness::testing() { 0 } else { day };
         Self {
             section: Section::Games,
             switch_age: 10.0,
@@ -366,13 +365,19 @@ impl Lobby {
     }
 
     pub fn sheet_open(&self) -> bool {
-        self.sheet.is_some_and(|a| a >= 0.0)
+        self.sheet.is_some_and(|a| a >= 0.0) || self.pick.is_some()
+    }
+
+    /// Back on screen from a game: the table this device sits at is read
+    /// again at once.
+    pub fn back_from_game(&mut self) {
+        self.table.0 = 0.0;
     }
 
     /// The scroll the player sees: the sheet's while it is open, else the
     /// section's.
     pub fn scroll_state(&self) -> (f32, f32) {
-        let s = if self.sheet_open() { &self.sheet_scroll } else { &self.scroll[self.section.index()] };
+        let s = if self.sheet.is_some_and(|a| a >= 0.0) { &self.sheet_scroll } else { &self.scroll[self.section.index()] };
         (s.offset, s.max)
     }
 
@@ -607,7 +612,7 @@ impl Lobby {
         let (create, p) = (self.pick?, theme::CHROME);
         let s = kit::Sheet::new(cx.w, cx.h, cx.inset.bottom, 72.0, 2);
         s.draw(cx.w, cx.h, 1.0);
-        text(tr(if create { S::CardsRoomShort } else { S::CardsCode }), s.panel.x + 20.0, s.panel.y + 34.0, 20.0, p.text_hi);
+        text(tr(if create { S::CardsRoomShort } else { S::LbCode }), s.panel.x + 20.0, s.panel.y + 34.0, 20.0, p.text_hi);
         text(tr(S::CardsPick), s.panel.x + 20.0, s.panel.y + 58.0, ty::LABEL, p.text_mid);
         let mut chosen = None;
         for (k, (i, game)) in cx.games.iter().enumerate().filter(|(_, g)| games::CARD_GAMES.contains(&g.id())).enumerate() {
@@ -654,7 +659,8 @@ impl Lobby {
             art::disc(vec2(r.x + 20.0, r.center().y), 4.0, p.accent);
             let title = cx.games.iter().find(|g| g.id() == *id).map_or("", |g| g.title());
             label(format_args!("{} · {title}", tr(S::SheetBack)), |s| ui::text_fit(s, r.x + 36.0, r.y + 26.0, 16.0, r.w - 72.0, p.text_hi));
-            ui::text_fit(tr(S::CardsBackLine), r.x + 36.0, r.y + 46.0, ty::LABEL, r.w - 72.0, p.text_mid);
+            let live = tr(S::SheetLive).split(" · ").next().unwrap_or_default();
+            ui::text_fit(live, r.x + 36.0, r.y + 46.0, ty::LABEL, r.w - 72.0, p.text_mid);
             let v = vec2(r.right() - 22.0, r.center().y);
             art::seg(v + vec2(-4.0, -7.0), v, 2.0, p.text_mid);
             art::seg(v + vec2(-4.0, 7.0), v, 2.0, p.text_mid);
@@ -669,9 +675,9 @@ impl Lobby {
         let online = tables::available();
         text(tr(S::CardsHead), o.x + cx0, o.y + hub.head, 20.0, p.text_hi);
         let code = at(hub.code);
-        let code_w = text_width(tr(S::CardsCode), ty::BODY);
+        let code_w = text_width(tr(S::LbCode), ty::BODY);
         let ink = if !online { p.text_off } else if taps.held(code) { p.accent_press } else { p.accent };
-        text(tr(S::CardsCode), code.right() - code_w - 4.0, code.center().y + 5.0, ty::BODY, ink);
+        text(tr(S::LbCode), code.right() - code_w - 4.0, code.center().y + 5.0, ty::BODY, ink);
         if visible(code) {
             harness::target("card_code", code, cx.ui.scale);
         }
@@ -1510,6 +1516,15 @@ mod tests {
                 assert!(hub.tiles[0].y >= hub.head && hub.bottom >= hub.tiles[0].bottom());
             }
         }
+    }
+
+    #[test]
+    fn the_pick_sheet_holds_back_but_not_the_scroll() {
+        let mut l = Lobby::new();
+        l.scroll[0].offset = 40.0;
+        l.pick = Some(true);
+        assert!(l.sheet_open(), "Back closes the sheet, not the page");
+        assert_eq!(l.scroll_state().0, 40.0, "the section's own scroll");
     }
 
     #[test]

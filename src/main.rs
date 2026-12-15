@@ -160,7 +160,7 @@ impl Hub {
         for (game, best) in games.iter().zip(&best) {
             harness::game(game.id(), game.title(), best.best());
         }
-        let lobby = Lobby::new(games.len());
+        let lobby = Lobby::new();
         let ids: Vec<&'static str> = games.iter().map(|g| g.id()).collect();
         Self {
             games,
@@ -327,6 +327,7 @@ impl Hub {
                     None => {
                         let online = matches!(&self.screen, Screen::Playing(s) if s.online);
                         self.screen = Screen::Menu;
+                        self.lobby.back_from_game();
                         if online {
                             self.ledger.refresh();
                         }
