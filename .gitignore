@@ -4,3 +4,4 @@ dist/
 harness-out/
 node_modules/
 server/src/core.wasm
+crates/core-wasm/tests/fixtures/new/

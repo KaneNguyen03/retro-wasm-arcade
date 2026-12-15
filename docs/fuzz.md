@@ -9,7 +9,7 @@ the hand's setup and every move, so the hand can be replayed.
 | --- | --- | --- |
 | Rules, as the server calls them (`crates/core-wasm`: `new_table`, both games' seat-view JSON, `tl_points`, and `arcade_core::settle::payouts`) | `crates/core-wasm/tests/fuzz.rs` | in `cargo test` |
 | The `CardTable` Durable Object with many sockets, points and coins in D1 | `server/test/table-fuzz.test.ts`, through `server/test/seams.ts` | in the server suite |
-| Regression fixtures: each failure saved as seed plus moves, all replayed | a fixtures folder | planned (PR 3) |
+| Regression fixtures: each failure saved as seed plus moves, all replayed | `crates/core-wasm/tests/fixtures/`, `server/test/fixtures/fuzz/` | in `cargo test` and the server suite |
 | Nightly long run on GitHub Actions | `.github/workflows/` | planned (PR 4) |
 
 ## Running it
@@ -23,9 +23,10 @@ game from seed 65, in a few seconds. `scripts/check.sh` runs it with the rest of
   same hands. It also seeds the deals of the deal-fairness test.
 
 A failed check panics with `FUZZ_SEED=<seed>, hand <n>`, the reason, the
-setup and the moves. Run the same command with that seed to repeat it.
-A panic inside the rules or a bot does not print the seed yet; PR 3
-catches it per hand.
+setup and the moves, and writes the hand as a fixture (below). Each hand
+runs inside `catch_unwind`, so a panic inside the rules or a bot is
+reported the same way, as `panicked: <message>`. Run the same command
+with that seed to repeat it.
 
 ## The players
 
@@ -198,9 +199,17 @@ WebSockets. It uses only the seams of `server/test/seams.ts` (`legalMoves` and
 is a private room in the "standard" room, with two to four people
 (most of them old enough, with coins, to stake). It has seeded deals
 (`seeds`), bot moves at once (`timers`), and a clock held at the start of a
-10-second socket window. The default run is one Tiến lên table (seed 5,
-two hands) and one Poker table (seed 3, two hands), plus the deal test:
-about 5 seconds.
+10-second socket window. The default run is every fixture in
+`server/test/fixtures/fuzz/` (today one Tiến lên table: seed 5, two
+hands) and one Poker table (seed 3, two hands), plus the deal test:
+about 6 seconds. A run also notes what it reached:
+- `idle_auto_finish_present`: the idle seat went out by auto-finish
+  while present, seen on the wire as `last.auto` with the seat not
+  `away`;
+- `banked`: a Tiến lên hand banked points;
+- `two_stakes`: a hand held two or more stakes.
+
+A fixture can require any of these.
 
 The players:
 - **Honest.** A random legal move from the table's own list (Tiến lên),
@@ -210,39 +219,52 @@ The players:
   keeps it "present", before stand-ins play for it after the turn timer.
   It must earn nothing (item 67, below).
 - **Hostile.** Before about every other move, one of these:
-  - a move out of turn: one of the seat to move's own legal moves, naming
-    that seat; it must be refused as `not_your_turn`;
-  - a legal move with a stale or future `ply`;
-  - another seat's card, or an amount out of range;
-  - a malformed message;
-  - a message over `SOCKET_LIMITS.maxBytes`, or a binary one, then a
-    resume;
-  - a second join by room code;
-  - a second tab that sends a random legal move at the `ply` the first
-    socket just played at;
-  - two moves at one `ply` on one socket;
+  - from another seated person, a move out of turn: one of the seat to
+    move's own legal moves, naming that seat (`not_your_turn`);
+  - from the seat to move, at the current `ply`:
+    - a legal move with a stale or future `ply` (`stale`);
+    - a card it does not hold (`not_in_hand`), or in Poker an amount out
+      of range (`bad_input`, `bad_raise` or `raise_not_open`);
+    - one of 14 malformed messages, each with its own answer
+      (`error:bad_message`, `error:unknown_message`, `stale` or
+      `bad_input`);
+    - a second tab that sends a random legal move at the `ply` the first
+      socket just played at (`stale`, or `not_playing` if that play ended
+      the hand);
+    - two moves at one `ply` on one socket (the same);
+  - a message over `SOCKET_LIMITS.maxBytes`, or a binary one: the socket
+    closes with `CLOSE_TOO_LARGE`, then a resume;
+  - a second join by room code (200);
   - a dropped socket, then a resume;
-  - leaving mid-hand.
+  - leaving mid-hand;
+  - a reaction, from the idle player when there is one (a `react` frame,
+    or `too_soon`).
 
 After each hostile message: one seat per person, and a refused message
-changed no move and got an answer.
+changed no move and got exactly the answer it should.
 
 After each hand:
 - **Wire.** No frame any socket received holds a deal's seed, a `"seed"`
   or `"deck"` key, or (while the hand runs) `"hands"`.
-- **Wire, Tiến lên.** No state frame sent while the hand runs holds
-  another seat's hand at any point of that hand, as a number of 2^20 or
-  more. A hand that equals a public play (a seat going out) is not
-  secret. The results, which show every hand left, are not checked for
-  this.
+- **Wire, Tiến lên.** No frame of any kind a socket received while the
+  hand ran holds another seat's hand at any point of that hand, as a
+  number of 2^20 or more. A hand that equals a public play (a seat going
+  out) is not secret. The results, which show every hand left, are not
+  checked for this.
 - **Wire, Poker.** A state frame sent while the hand runs shows only the
-  seat's own hole cards, and no shown cards.
-- **Points, in D1.** The hand's `hand_points` rows are exactly the seats
-  that earned: banked whole, once. Each row's `earned` is the hand's,
-  and its `points` are what the player is told, equal to `earned` unless
-  the daily cap is reached. The idle seat and a seat that left earn
-  nothing, except an idle winner at the deal. Each account's `total` and
-  its `weekly` rows equal the sum of its `hand_points`.
+  seat's own hole cards and no shown cards, and a board of 0, 3, 4 or 5
+  cards by street, all from the final board.
+- **Points, worked out apart from the table.** The fuzz records the moves
+  each person's own socket made that the table accepted. It replays the
+  stored moves through `Hand` (the server's rules) and asks `Hand.points`
+  what each seat earns, from those own moves, the seats that left and
+  who was present. The table's `earned` must equal that.
+- **Points, in D1** (read through `banked()`). The hand's `hand_points`
+  rows are exactly the seats that should earn: banked whole, once. Each
+  row's `earned` is what they should earn. Its `points` are what the
+  player is told and equal `min(earned, max(0, DAILY_POINTS - day points
+  before this bank))`. Each account's `total` and its `weekly` rows equal
+  the sum of its `hand_points`.
 - **Coins, in D1** (`TABLE_STAKES` on in the test environment only):
   - every account's `coin_ledger` chains (`balance_after` is the last
     balance plus `amount`, never below zero) to its balance;
@@ -250,6 +272,7 @@ After each hand:
   - each staked seat's result coins are its balance's change;
   - a hand with stakes settles once, with a zero mint guard.
 - **Units.** Zero-sum.
+- **Sockets.** Every socket that no hostile step closed is still open.
 
 **Deals.** A spy on `crypto.getRandomValues` sees the table draw the
 seed it deals with. A `seed` sent in a join or start body is ignored. Then
@@ -260,6 +283,8 @@ never seeded).
 
 The turn timer runs (stand-ins move for the idle seat after it), but its
 lengths are checked by `server/test/table-timeouts.test.ts`, not here.
+Side pots and split pots are bounded by the pot checks of the Rust half,
+but their shares are not pinned.
 
 ### Found and fixed: item 67 (#154)
 
@@ -271,13 +296,73 @@ without one move of its own. A reaction resets timeouts too.
 
 The owner's rule is that only a seat whose person made a move of their
 own earns. #154 fixed it: an auto-finish never counts as one's own move.
-The fuzz now keeps the case: at seed 5 the idle seat reacts on each of
-its turns, so it is "present", and goes out by auto-finish. In hand 2 it
-finishes 1st and earns 0. Restoring the old line in `table.ts`
-(`acted || present`) makes the run fail.
+The fuzz now keeps the case as its first fixture,
+`server/test/fixtures/fuzz/item-67.json`. At seed 5 the idle seat reacts
+on each of its turns, so it is "present", and goes out 1st by auto-finish
+in both hands: the fixture requires `idle_auto_finish_present`. It earns
+0. Restoring the old line in `table.ts` (`acted || present`) makes the
+run fail. `crates/core-wasm/tests/fixtures/tien_len-item-67.txt` keeps
+the original hand of the report, which still replays cleanly through the
+rules.
+
+## Fixtures: a failure kept as a test
+
+**Rust.** A failed hand writes
+`crates/core-wasm/tests/fixtures/new/<game>-<FUZZ_SEED>-<hand>.txt`. That
+folder is git-ignored. The file is plain lines of `key value`:
+
+```text
+game tien_len
+why FUZZ_SEED=65, hand 0: accepted seat 0's Play([8c]), which the rules forbid
+seed 5510476169869607759
+starter -1
+seated 7
+rules 45
+moves 2:536870917 2:0 2:5 0:4112 1:pass 255:4294967296
+```
+
+- Poker has `stacks`, `button` and `blind` in place of `starter`,
+  `seated` and `rules`.
+- Each move is `seat:move`, every one the hand tried, accepted or not.
+  Tiến lên moves are a card mask or `pass`. Poker moves are `fold`,
+  `check`, `call` or a raise-to amount.
+- `every_fixture_replays_with_every_invariant` replays every `.txt` in
+  `crates/core-wasm/tests/fixtures/` with the same checks: each move is
+  held to the oracle, the state is checked after each, and the end checks
+  run if the hand ends.
+
+**Server.** The worker cannot write files. A failure prints `seed <n>,
+hand <n>, setup {...}` and a line `fixture {...}`, a JSON fixture:
+
+```json
+{"game":"tien_len","seed":5,"hands":2,"hand":2,"deal":"8567271658094592","moves":[[3,6],[1,844424930131968],[2,-1]],"reaches":["idle_auto_finish_present"],"why":"..."}
+```
+
+- `moves` are `[seat, move]` as the table stores them: a card mask or -1
+  for a pass; Poker -1 fold, -2 check, -3 call, or a raise-to amount.
+- The test runs the fuzz again from `seed` for `hands` hands. It requires
+  every flag in `reaches`, and requires hand `hand` to be dealt `deal`
+  and played as `moves`.
+- A change to the driver that changes those moves fails the fixture.
+  Record it again from the new run, after checking that the case it
+  keeps is still reached.
+
+**Turning a failure into a fixture:**
+1. Rust: move the file from `tests/fixtures/new/` up one level to
+   `crates/core-wasm/tests/fixtures/`, give it a name that says what it
+   keeps, and edit `why`.
+2. Server: save the `fixture` line as
+   `server/test/fixtures/fuzz/<name>.json`, add the `reaches` flags that
+   prove the case, and edit `why`.
+3. The replay fails until the bug is fixed. Commit the fixture with the
+   fix, or before it as a failing test if the fix waits.
+
+A failure from the nightly run (PR 4) comes the same way, from its logs
+and its uploaded `tests/fixtures/new/` folder.
 
 ## Later
 
-PR 3 catches a panic per hand so that it still names the hand, and PR 4
-prints `FUZZ_HANDS` in the failure and refuses a `FUZZ_*` value that does
-not parse.
+PR 4 prints `FUZZ_HANDS` in the failure, refuses a `FUZZ_*` value that does
+not parse, and calls `dropAlarm` before the skew. The "hand n+1 is dealt"
+check needs a way out when only one player is left. PR 4 also adds the
+nightly workflow.
