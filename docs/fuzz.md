@@ -313,12 +313,13 @@ folder is git-ignored. The file is plain lines of `key value`:
 
 ```text
 game tien_len
-why FUZZ_SEED=65, hand 0: accepted seat 0's Play([8c]), which the rules forbid
+why FUZZ_SEED=65, hand 0: panicked: boom at play 30
+checks 7394081598114061675
 seed 5510476169869607759
 starter -1
 seated 7
 rules 45
-moves 2:536870917 2:0 2:5 0:4112 1:pass 255:4294967296
+moves 2:1! 0:128! 1:262144! 2:36864 1:pass! 255:4294967296
 ```
 
 - Poker has `stacks`, `button` and `blind` in place of `starter`,
@@ -326,10 +327,22 @@ moves 2:536870917 2:0 2:5 0:4112 1:pass 255:4294967296
 - Each move is `seat:move`, every one the hand tried, accepted or not.
   Tiến lên moves are a card mask or `pass`. Poker moves are `fold`,
   `check`, `call` or a raise-to amount.
+- A trailing `!` marks an honest move. Its refusal fails the replay as it
+  failed the run.
+- `checks` seeds the random inputs of the checks (reshuffles, point
+  masks, stakes and caps). Each hand draws them from a generator of their
+  own, apart from the one that picks the moves, so a replay draws exactly
+  what the run drew.
 - `every_fixture_replays_with_every_invariant` replays every `.txt` in
-  `crates/core-wasm/tests/fixtures/` with the same checks: each move is
-  held to the oracle, the state is checked after each, and the end checks
-  run if the hand ends.
+  `crates/core-wasm/tests/fixtures/` with the same checks:
+  - each move is held to the oracle;
+  - one seat is to act before each move while the hand runs;
+  - the state is checked after each move;
+  - a hand running past 2,000 moves fails;
+  - the end checks run if the hand ends.
+
+  A fixture of a failure in the middle of a hand passes once the bug is
+  fixed, as long as its moves keep every invariant.
 
 **Server.** The worker cannot write files. A failure prints `seed <n>,
 hand <n>, setup {...}` and a line `fixture {...}`, a JSON fixture:
@@ -343,9 +356,13 @@ hand <n>, setup {...}` and a line `fixture {...}`, a JSON fixture:
 - The test runs the fuzz again from `seed` for `hands` hands. It requires
   every flag in `reaches`, and requires hand `hand` to be dealt `deal`
   and played as `moves`.
-- A change to the driver that changes those moves fails the fixture.
-  Record it again from the new run, after checking that the case it
-  keeps is still reached.
+- A failure in the middle of a hand records `"partial": true`. Its moves
+  then only have to begin the replayed hand, since after the fix the hand
+  plays on to its end.
+- A change to the driver, or a fix that changes a move recorded before
+  the failure, fails the fixture. Record it again from the new run (the
+  `fixture` line of a deliberate failure, or the hand's moves), after
+  checking that the case it keeps is still reached.
 
 **Turning a failure into a fixture:**
 1. Rust: move the file from `tests/fixtures/new/` up one level to

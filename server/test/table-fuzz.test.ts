@@ -17,6 +17,7 @@ interface Fixture {
   hand: number;
   deal: string;
   moves: [number, number][];
+  partial?: boolean;
   reaches: string[];
   why: string;
 }
@@ -410,7 +411,7 @@ async function fuzz(seed: number, poker: boolean, hands: number): Promise<Run> {
       await checkHand(r, before);
     } catch (e) {
       const h = (await tableState(r).catch(() => null))?.hand;
-      const fixture: Fixture = { game: poker ? "poker" : "tien_len", seed, hands: n, hand: n, deal: h?.seed ?? "", moves: h?.moves ?? [], reaches: [], why: String((e as Error).message).split("\n")[0] };
+      const fixture: Fixture = { game: poker ? "poker" : "tien_len", seed, hands: n, hand: n, deal: h?.seed ?? "", moves: h?.moves ?? [], partial: !h?.result, reaches: [], why: String((e as Error).message).split("\n")[0] };
       throw new Error(`${(e as Error).message}\nseed ${seed}, hand ${n}, setup ${JSON.stringify({ starter: h?.starter, seated: h?.seated, rules: h?.rules })}\nfixture ${JSON.stringify(fixture)}`, { cause: e });
     }
     before = new Map(await Promise.all([...r.coins0.keys()].map(async (id) => [id, await coins(id)] as const)));
@@ -424,7 +425,8 @@ describe("the bot squad at a table (docs/fuzz.md)", () => {
     it(`${file}: ${f.why}`, async () => {
       const r = await fuzz(f.seed, f.game === "poker", f.hands);
       for (const x of f.reaches) expect([...r.reached], `the run reaches ${x}`).toContain(x);
-      expect(r.hands[f.hand - 1], `hand ${f.hand} plays again as recorded (re-record the fixture if the driver changed)`).toEqual({ deal: f.deal, moves: f.moves });
+      const got = r.hands[f.hand - 1];
+      expect({ deal: got.deal, moves: f.partial ? got.moves.slice(0, f.moves.length) : got.moves }, `hand ${f.hand} plays again as recorded (re-record the fixture if the driver or the fix changed it)`).toEqual({ deal: f.deal, moves: f.moves });
     }, 120_000);
   }
   it("Poker, seed 3: honest, idle and hostile players; no hole card leaks", () => fuzz(3, true, 2), 120_000);

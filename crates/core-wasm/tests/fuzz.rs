@@ -1,9 +1,7 @@
 //! Whole hands of Tiến lên and Poker played by honest and hostile players
 //! against the rules the server runs, with the invariants of `docs/fuzz.md`
 //! checked after every step. `FUZZ_HANDS` (per game) and `FUZZ_SEED` scale
-//! and vary a run; a failure names the seed, the hand's setup and its moves,
-//! and writes them as a fixture to `tests/fixtures/new/`. Every fixture in
-//! `tests/fixtures/` is replayed with the same checks.
+//! and vary a run; a failure names the seed, the hand's setup and its moves.
 use arcade_core::settle::{self, Staked};
 use cards::card::{deal, FULL_DECK};
 use cards::poker::{self, MAX_STACK};
@@ -66,11 +64,13 @@ impl Fixture {
     }
 }
 
-fn save<G: Fuzzed>(game: &str, base: u64, hand: u64, setup: &G::Setup, tried: &[(u8, G::Move)], why: &str) -> String {
+type Tried<M> = Vec<(u8, M, bool)>;
+
+fn save<G: Fuzzed>(game: &str, base: u64, hand: u64, checks: u64, setup: &G::Setup, tried: &Tried<G::Move>, why: &str) -> String {
     let dir = format!("{FIXTURES}/new");
     let path = format!("{dir}/{game}-{base}-{hand}.txt");
-    let moves: Vec<String> = tried.iter().map(|&(seat, mv)| format!("{seat}:{}", G::code(mv))).collect();
-    let text = format!("game {game}\nwhy FUZZ_SEED={base}, hand {hand}: {}\n{}moves {}\n", why.lines().next().unwrap_or(""), G::encode(setup), moves.join(" "));
+    let moves: Vec<String> = tried.iter().map(|&(seat, mv, honest)| format!("{seat}:{}{}", G::code(mv), if honest { "!" } else { "" })).collect();
+    let text = format!("game {game}\nwhy FUZZ_SEED={base}, hand {hand}: {}\nchecks {checks}\n{}moves {}\n", why.lines().next().unwrap_or(""), G::encode(setup), moves.join(" "));
     match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text)) {
         Ok(()) => path,
         Err(e) => format!("not written ({e})"),
@@ -84,16 +84,26 @@ fn panicked(p: Box<dyn std::any::Any + Send>) -> String {
 fn replay<G: Fuzzed>(f: &Fixture) -> Result<(), String> {
     let setup = G::decode(f).ok_or("no setup")?;
     let moves = f.list::<String>("moves").unwrap_or_default();
-    let mut rng = Rng::new(65);
+    let mut checks = Rng::new(f.get("checks").ok_or("no checks seed")?);
     let mut t = G::deal(&setup);
     let mut log = Vec::new();
-    t.state(&setup, &log, &mut rng)?;
+    t.state(&setup, &log, &mut checks)?;
     for m in moves {
-        let (seat, mv) = m.split_once(':').and_then(|(s, c)| Some((s.parse().ok()?, G::uncode(c)?))).ok_or(format!("bad move {m}"))?;
-        attempt(&mut t, seat, mv, &mut log, &setup, &mut rng)?;
+        let (seat, code) = m.split_once(':').ok_or(format!("bad move {m}"))?;
+        let (code, honest) = code.strip_suffix('!').map_or((code, false), |c| (c, true));
+        let (seat, mv) = seat.parse().ok().zip(G::uncode(code)).ok_or(format!("bad move {m}"))?;
+        if !t.is_over() {
+            one_to_act(&t)?;
+        }
+        if !attempt(&mut t, seat, mv, &mut log, &setup, &mut checks)? && honest {
+            return fail(format!("refused seat {seat}'s honest {mv:?}"));
+        }
+        if log.len() > 2_000 && !t.is_over() {
+            return fail("the hand never ends");
+        }
     }
     if t.is_over() {
-        finished(&mut t, &log, &setup, &mut rng)?;
+        finished(&mut t, &log, &setup, &mut checks)?;
     }
     Ok(())
 }
@@ -125,8 +135,8 @@ fn attempt<G: Fuzzed>(t: &mut G, seat: u8, mv: G::Move, log: &mut Vec<(u8, G::Mo
     }
 }
 
-fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, tried: &mut Vec<(u8, G::Move)>, setup: &G::Setup, rng: &mut Rng) -> Result<(), String> {
-    t.state(setup, log, rng)?;
+fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, tried: &mut Tried<G::Move>, setup: &G::Setup, rng: &mut Rng, checks: &mut Rng) -> Result<(), String> {
+    t.state(setup, log, checks)?;
     let passive = rng.below(3 * t.seats()) as u8;
     while !t.is_over() {
         if log.len() > 2_000 {
@@ -135,8 +145,8 @@ fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, tried: &mut Vec<(u8
         let turn = one_to_act(t)?;
         for _ in 0..rng.below(3) {
             let (seat, mv) = if !log.is_empty() && rng.chance(0.3) { log[rng.below(log.len())] } else { t.hostile(turn, rng) };
-            tried.push((seat, mv));
-            attempt(t, seat, mv, log, setup, rng)?;
+            tried.push((seat, mv, false));
+            attempt(t, seat, mv, log, setup, checks)?;
         }
         if t.is_over() {
             break;
@@ -146,15 +156,15 @@ fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, tried: &mut Vec<(u8
             Some(mv) => mv,
             None => t.honest(turn, rng),
         };
-        tried.push((turn, mv));
-        if !attempt(t, turn, mv, log, setup, rng)? {
+        tried.push((turn, mv, true));
+        if !attempt(t, turn, mv, log, setup, checks)? {
             return fail(format!("refused seat {turn}'s honest {mv:?}: {:?}", t.check(turn, mv)));
         }
     }
     let (seat, mv) = t.hostile(0, rng);
-    tried.push((seat, mv));
-    attempt(t, seat, mv, log, setup, rng)?;
-    finished(t, log, setup, rng)
+    tried.push((seat, mv, false));
+    attempt(t, seat, mv, log, setup, checks)?;
+    finished(t, log, setup, checks)
 }
 
 fn finished<G: Fuzzed>(t: &mut G, log: &[(u8, G::Move)], setup: &G::Setup, rng: &mut Rng) -> Result<(), String> {
@@ -212,13 +222,15 @@ fn run<G: Fuzzed>(game: &str, default_hands: u64) -> u64 {
             let Some(s) = setup else { break };
             let mut t = G::deal(&s);
             let (mut log, mut tried) = (Vec::new(), Vec::new());
-            let why = match catch_unwind(AssertUnwindSafe(|| steps(&mut t, &mut log, &mut tried, &s, &mut rng))) {
+            let seed = rng.next_u64();
+            let mut checks = Rng::new(seed);
+            let why = match catch_unwind(AssertUnwindSafe(|| steps(&mut t, &mut log, &mut tried, &s, &mut rng, &mut checks))) {
                 Ok(Ok(())) => None,
                 Ok(Err(why)) => Some(why),
                 Err(p) => Some(panicked(p)),
             };
             if let Some(why) = why {
-                let path = save::<G>(game, base, played, &s, &tried, &why);
+                let path = save::<G>(game, base, played, seed, &s, &tried, &why);
                 panic!("{game} FUZZ_SEED={base}, hand {played}: {why}\nsetup {s:?}\nmoves {tried:?}\nfixture {path}");
             }
             played += 1;
