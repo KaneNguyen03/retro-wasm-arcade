@@ -26,7 +26,10 @@ A failed check panics with `FUZZ_SEED=<seed>, hand <n>`, the reason, the
 setup and the moves, and writes the hand as a fixture (below). Each hand
 runs inside `catch_unwind`, so a panic inside the rules or a bot is
 reported the same way, as `panicked: <message>`. Run the same command
-with that seed to repeat it.
+with that seed to repeat it. A fixture replays the recorded moves, not
+the choice of them: a panic inside a bot's or the rules' choice of a
+move (`bot_move`, `poker_bot`, `legal_moves`) is reported, but only
+`FUZZ_SEED` repeats it.
 
 ## The players
 
@@ -303,7 +306,8 @@ in both hands: the fixture requires `idle_auto_finish_present`. It earns
 0. Restoring the old line in `table.ts` (`acted || present`) makes the
 run fail. `crates/core-wasm/tests/fixtures/tien_len-item-67.txt` keeps
 the original hand of the report, which still replays cleanly through the
-rules.
+rules. It does not catch the item-67 bug, which was in the table's
+points, not in the rules: the server fixture does.
 
 ## Fixtures: a failure kept as a test
 
@@ -342,7 +346,10 @@ moves 2:1! 0:128! 1:262144! 2:36864 1:pass! 255:4294967296
   - the end checks run if the hand ends.
 
   A fixture of a failure in the middle of a hand passes once the bug is
-  fixed, as long as its moves keep every invariant.
+  fixed, as long as its moves keep every invariant (one seat is to act
+  after its last move too). A file without a `moves` line is refused.
+- The replay does not re-run the choice of the honest moves (the bots,
+  `legal_moves`): a failure there is repeated with `FUZZ_SEED`.
 
 **Server.** The worker cannot write files. A failure prints `seed <n>,
 hand <n>, setup {...}` and a line `fixture {...}`, a JSON fixture:
@@ -355,7 +362,8 @@ hand <n>, setup {...}` and a line `fixture {...}`, a JSON fixture:
   for a pass; Poker -1 fold, -2 check, -3 call, or a raise-to amount.
 - The test runs the fuzz again from `seed` for `hands` hands. It requires
   every flag in `reaches`, and requires hand `hand` to be dealt `deal`
-  and played as `moves`.
+  and played as `moves`. A fixture with neither `moves` nor `reaches`
+  is refused, and so is an empty folder.
 - A failure in the middle of a hand records `"partial": true`. Its moves
   then only have to begin the replayed hand, since after the fix the hand
   plays on to its end.

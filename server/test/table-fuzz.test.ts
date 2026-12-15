@@ -219,7 +219,11 @@ async function hostile(r: Run, now: TableState, turn: number): Promise<void> {
       break;
     case "second_tab": {
       const moves = await legal(r, s);
-      if ((await own(r, p, pick(r.rnd, moves), ply)).length > 0) return;
+      const first = await own(r, p, pick(r.rnd, moves), ply);
+      if (first.length > 0) {
+        expect(moves.length === 1 && moves[0] === PASS && first.every((x) => x === "stale"), `a legal move from the first socket: ${first}`).toBe(true);
+        return;
+      }
       const tab = new Player(p.id, p.key);
       tab.table = r.table;
       expect((await resume(tab)).status, "a second tab").toBe(200);
@@ -409,20 +413,22 @@ async function fuzz(seed: number, poker: boolean, hands: number): Promise<Run> {
     try {
       await playHand(r);
       await checkHand(r, before);
+      before = new Map(await Promise.all([...r.coins0.keys()].map(async (id) => [id, await coins(id)] as const)));
+      if (n < hands) expect(await nextHand(r, n), `hand ${n + 1} is dealt`).toBe(true);
     } catch (e) {
       const h = (await tableState(r).catch(() => null))?.hand;
       const fixture: Fixture = { game: poker ? "poker" : "tien_len", seed, hands: n, hand: n, deal: h?.seed ?? "", moves: h?.moves ?? [], partial: !h?.result, reaches: [], why: String((e as Error).message).split("\n")[0] };
       throw new Error(`${(e as Error).message}\nseed ${seed}, hand ${n}, setup ${JSON.stringify({ starter: h?.starter, seated: h?.seated, rules: h?.rules })}\nfixture ${JSON.stringify(fixture)}`, { cause: e });
     }
-    before = new Map(await Promise.all([...r.coins0.keys()].map(async (id) => [id, await coins(id)] as const)));
-    if (n < hands) expect(await nextHand(r, n), `hand ${n + 1} is dealt`).toBe(true);
   }
   return r;
 }
 
 describe("the bot squad at a table (docs/fuzz.md)", () => {
+  it("the fixtures folder holds fixtures", () => expect(Object.keys(FIXTURES).length).toBeGreaterThan(0));
   for (const [file, f] of Object.entries(FIXTURES)) {
     it(`${file}: ${f.why}`, async () => {
+      expect(f.moves.length + f.reaches.length, "a fixture records moves or required flags").toBeGreaterThan(0);
       const r = await fuzz(f.seed, f.game === "poker", f.hands);
       for (const x of f.reaches) expect([...r.reached], `the run reaches ${x}`).toContain(x);
       const got = r.hands[f.hand - 1];

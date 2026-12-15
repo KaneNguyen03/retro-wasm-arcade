@@ -83,7 +83,7 @@ fn panicked(p: Box<dyn std::any::Any + Send>) -> String {
 
 fn replay<G: Fuzzed>(f: &Fixture) -> Result<(), String> {
     let setup = G::decode(f).ok_or("no setup")?;
-    let moves = f.list::<String>("moves").unwrap_or_default();
+    let moves = f.list::<String>("moves").ok_or("no moves line")?;
     let mut checks = Rng::new(f.get("checks").ok_or("no checks seed")?);
     let mut t = G::deal(&setup);
     let mut log = Vec::new();
@@ -104,6 +104,8 @@ fn replay<G: Fuzzed>(f: &Fixture) -> Result<(), String> {
     }
     if t.is_over() {
         finished(&mut t, &log, &setup, &mut checks)?;
+    } else {
+        one_to_act(&t)?;
     }
     Ok(())
 }
