@@ -233,6 +233,29 @@ The report is written by the pull request's own code. For a pull request
 from someone outside the project, look at the PNG files and
 `results.json` rather than opening `index.html` in a browser with scripts on.
 
+### Nightly fuzz on GitHub Actions
+
+`.github/workflows/fuzz-nightly.yml` runs the bot squad (`docs/fuzz.md`,
+"The nightly run"): the Rust fuzz and the server fuzz with many more hands
+and a new seed each night. It runs every night on `main`, or by hand from
+`main` (Actions > Nightly fuzz > Run workflow, or `gh workflow run
+fuzz-nightly.yml`), with the seed and sizes as inputs.
+
+- Triggers: `schedule` and `workflow_dispatch` only.
+- Permissions: `contents: read`; no secrets; the checkout keeps no
+  credentials.
+- It stops after 50 minutes, and each fuzz step has its own limit inside
+  that.
+- On a failure or a cancelled run it uploads the artifact
+  `fuzz-failures` (14 days).
+- It never deploys, publishes, comments or pushes.
+- It shares the PR check's pinned actions and Node version. It keeps a
+  cargo cache of its own (`fuzz-cargo-*`), and `actions/setup-node` saves
+  its npm download cache under `main`.
+- Check it with `gh run list -w fuzz-nightly.yml`: GitHub emails a failed
+  night only to whoever last changed its cron line.
+- About 15 minutes a night, free on a public repository.
+
 ### CI/CD with Jenkins
 
 The `Jenkinsfile` checks the toolchain, then runs the steps of
@@ -349,6 +372,7 @@ Cargo.toml
 Trunk.toml
 Jenkinsfile              CI: lint, security, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
 .github/workflows/check.yml  the pull request check: scripts/check.sh on GitHub Actions, no secrets, no deploy
+.github/workflows/fuzz-nightly.yml  the nightly fuzz (docs/fuzz.md): read-only, no secrets, no deploy
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker)
 scripts/deploy-api-poc.sh  deploy the online tables' PoC server (--env poc; docs/online-tables.md)

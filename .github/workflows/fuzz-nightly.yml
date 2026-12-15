@@ -1,0 +1,120 @@
+name: Nightly fuzz
+
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "FUZZ_SEED (empty: this run's id)"
+        required: false
+        default: ""
+      hands:
+        description: "Rust hands of each game (FUZZ_HANDS)"
+        required: false
+        default: "20000"
+      tables:
+        description: "Server tables (FUZZ_TABLES)"
+        required: false
+        default: "60"
+      table_hands:
+        description: "Hands at each server table (FUZZ_TABLE_HANDS)"
+        required: false
+        default: "4"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-nightly
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      CARGO_INCREMENTAL: "0"
+      NODE_VERSION: "26.13.1"
+      SEED_INPUT: ${{ inputs.seed }}
+      HANDS_INPUT: ${{ inputs.hands }}
+      TABLES_INPUT: ${{ inputs.tables }}
+      TABLE_HANDS_INPUT: ${{ inputs.table_hands }}
+      RUN_ID: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Rust
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+          echo "version=$(rustc --version | cut -d' ' -f2)" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: fuzz-cargo-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: fuzz-cargo-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-
+
+      - name: Seed and sizes
+        id: sizes
+        run: |
+          whole() { [[ "$2" =~ ^[0-9]{1,15}$ ]] || { echo "$1 must be a whole number, got: $2" >&2; exit 1; }; echo "$1=$2" >>"$GITHUB_ENV"; echo "$1=$2"; }
+          whole FUZZ_SEED "${SEED_INPUT:-$RUN_ID}"
+          whole FUZZ_HANDS "${HANDS_INPUT:-20000}"
+          whole FUZZ_TABLES "${TABLES_INPUT:-60}"
+          whole FUZZ_TABLE_HANDS "${TABLE_HANDS_INPUT:-4}"
+
+      - name: Rust fuzz
+        timeout-minutes: 12
+        run: cargo test -p core-wasm --test fuzz
+
+      - name: Server packages and rules
+        if: ${{ !cancelled() && steps.sizes.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          npm ci --prefix server --no-audit --no-fund
+          scripts/build-rules-wasm.sh
+
+      - name: Server fuzz
+        if: ${{ !cancelled() && steps.sizes.outcome == 'success' }}
+        timeout-minutes: 22
+        run: |
+          set -o pipefail
+          mkdir -p fuzz-out
+          (cd server && WIRE= npx vitest run test/table-fuzz.test.ts) 2>&1 | tee fuzz-out/server.log
+
+      - name: Collect the failures
+        if: failure() || cancelled()
+        run: |
+          mkdir -p fuzz-out
+          grep -o 'fixture {.*}' fuzz-out/server.log | sed 's/^fixture //' | sort -u >fuzz-out/server-fixtures.jsonl || true
+          if [[ -d crates/core-wasm/tests/fixtures/new ]]; then cp -r crates/core-wasm/tests/fixtures/new fuzz-out/rust-fixtures; fi
+          echo "FUZZ_SEED=$FUZZ_SEED FUZZ_HANDS=$FUZZ_HANDS FUZZ_TABLES=$FUZZ_TABLES FUZZ_TABLE_HANDS=$FUZZ_TABLE_HANDS" >fuzz-out/run.txt
+
+      - name: Upload the failures
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: fuzz-out/
+          retention-days: 14
+          if-no-files-found: warn

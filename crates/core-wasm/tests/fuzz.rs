@@ -21,7 +21,10 @@ mod tien_len_oracle;
 static AUTO_PASSES: AtomicU64 = AtomicU64::new(0);
 
 fn env_or(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    match std::env::var(name) {
+        Ok(v) if !v.is_empty() => v.parse().unwrap_or_else(|_| panic!("{name}={v:?} is not a whole number")),
+        _ => default,
+    }
 }
 
 fn fail<T>(why: impl Into<String>) -> Result<T, String> {
@@ -233,7 +236,7 @@ fn run<G: Fuzzed>(game: &str, default_hands: u64) -> u64 {
             };
             if let Some(why) = why {
                 let path = save::<G>(game, base, played, seed, &s, &tried, &why);
-                panic!("{game} FUZZ_SEED={base}, hand {played}: {why}\nsetup {s:?}\nmoves {tried:?}\nfixture {path}");
+                panic!("{game} FUZZ_SEED={base} FUZZ_HANDS={}, hand {played}: {why}\nsetup {s:?}\nmoves {tried:?}\nfixture {path}", played + 1);
             }
             played += 1;
             setup = t.next(&s, &mut rng);
