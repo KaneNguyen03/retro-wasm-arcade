@@ -441,8 +441,10 @@ fn one_tap_on_van_tiep_deals_the_next_hand_in_the_same_room_and_roi_ban_ends_the
         assert_eq!(g.take_hand_result(), Some(HandResult { score, won: true }), "{size}");
         let (again, leave) = (g.again_rect(), g.geo().pass);
         assert!(again.contains(g.geo().play.center()) && again.w >= 44.0 && !again.overlaps(&leave), "{size}: {again:?} {leave:?}");
+        assert!(!g.take_hand_dealt(), "{size}");
         tap_once(&mut g, again.center());
         assert_eq!((g.phase, g.room, g.status, g.score, g.tally_hands, g.tally[0]), (Phase::Deal, room, Status::Running, 0, 1, units), "{size}: one tap deals in the same room");
+        assert!(g.take_hand_dealt() && !g.take_hand_dealt(), "{size}: the deal is told once, for the next hand's ticket");
         after_deal(&mut g);
         g.table = Table::new(hands.map(set), Some(0), Rules::default());
         (g.phase, g.auto) = (Phase::Play, None);
@@ -484,15 +486,17 @@ fn the_pile_fades_as_the_results_come_up_and_is_never_cut_by_them() {
 }
 
 #[test]
-fn the_play_on_the_pile_is_not_shown_again_at_its_seat_and_the_player_has_no_medal() {
+fn a_play_on_the_pile_shows_at_its_seat_only_once_the_results_cover_the_pile_and_the_player_has_no_medal() {
     for (size, inset) in crate::table::tests::windows() {
         let g = reveal_offline(size, inset);
         assert_eq!((g.pile.last().map(|p| p.seat), g.out_with[0]), (Some(0), set("2h")));
         assert_eq!((g.end_cards(0), g.end_medal(0)), (None, None), "{size}: the player's 2h is on the pile");
-        let g = reveal_with(["3s 5c 9d", "2h", "6s 7s Kd", "Js Qs Ah"], 1, size, inset);
+        let mut g = reveal_with(["3s 5c 9d", "2h", "6s 7s Kd", "Js Qs Ah"], 1, size, inset);
         assert_eq!(g.pile.last().map(|p| p.seat), Some(1));
         assert_eq!(g.end_cards(1), None, "{size}: ECHO's 2h is on the pile");
         assert_eq!(g.end_cards(0), Some((set("3s 5c 9d"), false)), "{size}: the player's cards left still show");
+        until_live(&mut g);
+        assert_eq!(g.end_cards(1), Some((set("2h"), true)), "{size}: with the pile gone under the results, ECHO's 2h shows at its seat");
     }
 }
 

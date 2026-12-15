@@ -363,15 +363,15 @@ In the arcade nothing is wagered; the score is: 1st 300, 2nd 150, 3rd 60,
 4th 0, plus 20 for each round you win and 50 for each chop you make, all
 multiplied by the room's multiplier (see "Rooms" below). Once your place is
 known the bots play the hand to its end in view (FAST runs them five times
-quicker); then every hand left is shown face up at its seat (a seat's last
-play still on the pile is not shown again there, and you get no medal: the
-sheet gives your place). The hand's last play stays on the pile, with its
+quicker); then every hand left is shown face up at its seat (a bot's last
+play shows there once the pile has faded, not beside it; you get no medal:
+the sheet gives your place). The hand's last play stays on the pile, with its
 player's name, for about 1.4 s after it lands (with no play on the pile, at
 once); then the sheet comes up with the settlement in units (places, chops,
 left-overs, cóng, về 3 bích) and the session's totals, and the pile fades
 under it. Each hand is banked as a points run of its own once its buttons
 come on (`ArcadeGame::take_hand_result`), with the points it earned in the
-sheet's title. Ván tiếp deals the next hand in the same room with one tap;
+sheet's title; the next hand's run starts with its deal. Ván tiếp deals the next hand in the same room with one tap;
 Rời bàn ends the session, a win when you are ahead at the table (units)
 and a loss otherwise, and the results card then sums it up without a score
 or best. A new session, or another room, starts the totals afresh. The

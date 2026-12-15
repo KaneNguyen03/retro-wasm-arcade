@@ -2799,6 +2799,7 @@ mod tests {
         assert_eq!(sheet(&g), 0.0, "the sheet waits while the play lands");
         frames(&mut g, 70);
         assert!(sheet(&g) > 0.99);
+        assert_eq!(g.end_cards(1), Some((set("Kh"), true)), "the pile gone under the results, the Kh shows at its seat");
         let mut probe = String::new();
         g.probe(&mut probe);
         assert!(probe.contains("\"out\":[2,0,0,1]"), "{probe}");

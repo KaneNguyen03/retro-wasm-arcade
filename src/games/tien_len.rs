@@ -348,6 +348,7 @@ pub struct TienLen {
     lay: table::TableLayout,
     hand_done: Option<HandResult>,
     hand_result: Option<HandResult>,
+    hand_dealt: bool,
     hand_points: String,
 }
 
@@ -416,6 +417,7 @@ impl TienLen {
             lay: table::layout(table::Kind::TienLen { players: SEATS, online: false }, PORT, Default::default()),
             hand_done: None,
             hand_result: None,
+            hand_dealt: false,
             hand_points: String::new(),
         };
         g.start(0);
@@ -874,8 +876,7 @@ impl TienLen {
     }
 
     /// Once the hand is over: the score, the session scoreboard, and the
-    /// reveal (every hand face up, the settlement). The player deals the
-    /// next hand or leaves from the reveal ([`TienLen::leave_table`]).
+    /// reveal (every hand face up, the settlement).
     fn check_end(&mut self) {
         if self.phase == Phase::Over || !self.table.is_over() {
             return;
@@ -916,9 +917,9 @@ impl TienLen {
         let seed = self.next_seed();
         self.start(seed);
         self.enter(self.room);
+        self.hand_dealt = true;
     }
 
-    /// Leaves the table: the session ends, won when the player is ahead.
     fn leave_table(&mut self) {
         if self.status == Status::Running {
             self.status = if self.tally[0] > 0 { Status::Won } else { Status::Lost };
@@ -1371,7 +1372,6 @@ impl TienLen {
         self.draw_markers(seat, pod.chip);
     }
 
-    /// Over a seat: PASS while it sits out the round.
     fn draw_markers(&self, seat: u8, p: Vec2) {
         let s = seat as usize;
         if self.phase == Phase::Play && self.table.passed[s] && self.table.trick.is_some() && !self.table.is_out(seat) {
@@ -1417,7 +1417,7 @@ impl TienLen {
             return Some((left, self.table.place(seat) == Some(1)));
         }
         let out = self.out_with[seat as usize];
-        let on_pile = self.pile.last().is_some_and(|p| p.seat == seat);
+        let on_pile = self.sheet_cover() == 0.0 && self.pile.last().is_some_and(|p| p.seat == seat);
         (seat > 0 && !on_pile && !out.is_empty() && self.table.place(seat).is_some()).then_some((out, true))
     }
 
@@ -1663,7 +1663,7 @@ impl TienLen {
         }
         match self.phase {
             Phase::Over => {
-                // The reveal stays until the player deals again or leaves.
+                // The reveal stays until the player goes on.
                 if self.sheet_age(self.phase_age) > 0.6 {
                     if let Some(hand) = self.hand_done.take() {
                         self.hand_result = Some(hand);
@@ -2222,6 +2222,10 @@ impl ArcadeGame for TienLen {
         self.hand_result.take()
     }
 
+    fn take_hand_dealt(&mut self) -> bool {
+        std::mem::take(&mut self.hand_dealt)
+    }
+
     fn hand_points(&mut self, words: &str) {
         if self.hand_points != words {
             self.hand_points.clear();
@@ -2391,8 +2395,6 @@ mod tests {
         g
     }
 
-    /// One frame. At the end-of-hand reveal the player leaves the table
-    /// (Rời bàn) once its buttons are live, so a run ends.
     pub(super) fn step(g: &mut TienLen, input: &Input) {
         if g.phase == Phase::Over && g.online.is_none() && g.sheet_age(g.phase_age) > 0.6 {
             g.leave_table();
@@ -3048,7 +3050,6 @@ mod tests {
         tap_cards(&mut g, set("2h"));
         let p = g.geo().play.center();
         tap(&mut g, p);
-        // The bots play the hand out; the reveal; leaving ends the run.
         play_out(&mut g, passive);
         assert_eq!(g.status, Status::Won);
         assert_eq!(g.out_with[0], set("2h"));

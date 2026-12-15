@@ -203,10 +203,17 @@ pub trait ArcadeGame {
     }
 
     /// A card table's hand that has just ended, given once: the hub banks it
-    /// as a run and starts the next, and the game runs on. Its status stays
-    /// `Running` until the player leaves the table.
+    /// as a run, and the game runs on. Its status stays `Running` until the
+    /// player leaves the table.
     fn take_hand_result(&mut self) -> Option<HandResult> {
         None
+    }
+
+    /// Whether the table has dealt its next hand since the last call: the
+    /// hub starts that hand's run then, so time spent on the results does
+    /// not age its ticket.
+    fn take_hand_dealt(&mut self) -> bool {
+        false
     }
 
     /// What the last hand the hub banked earned, in words ("+10 pts"; empty

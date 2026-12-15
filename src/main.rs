@@ -496,6 +496,8 @@ impl Hub {
                     won: hand.won,
                     new_best,
                 }));
+            }
+            if game.take_hand_dealt() {
                 self.ledger.start(game.id());
             }
             let gained = game.score().saturating_sub(score_before);
