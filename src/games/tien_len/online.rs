@@ -418,13 +418,21 @@ fn rules_after_tap(r: Rules, i: usize) -> Rules {
 }
 
 impl TienLen {
-    fn again_rect(&self) -> Rect {
+    pub(super) fn again_rect(&self) -> Rect {
         let g = self.geo();
         if self.lay.mode.upright() {
-            Rect::new(g.sort.x, g.play.y, g.play.right() - g.sort.x, g.play.h)
+            let from = if self.online.is_some() { g.sort.x } else { g.hint.x };
+            Rect::new(from, g.play.y, g.play.right() - from, g.play.h)
         } else {
             g.play
         }
+    }
+
+    pub(super) fn sheet_cover(&self) -> f32 {
+        if self.phase != Phase::Over {
+            return 0.0;
+        }
+        self.sheet_k(self.online.as_ref().map_or(self.phase_age, |o| o.result_age))
     }
 
     fn table_lay(&self) -> Lay {
@@ -645,8 +653,6 @@ impl TienLen {
             self.phase = Phase::Play;
         }
         if home {
-            // The server will finish this hand for the player: "Về!" during its beat.
-            self.banner = Some((Banner::Home(0), 0.0));
             sound::play(Sfx::Bonus);
         }
         if next_move {
@@ -694,9 +700,6 @@ impl TienLen {
         }
         if seat == 0 && m.bot && seated {
             self.note = Some((Note::PlayedForYou, 0.0));
-        }
-        if m.auto && seat != 0 {
-            self.banner = Some((Banner::Home(seat), 0.0));
         }
         if m.chop {
             crate::device::vibrate([20, 40, 30]);
@@ -1037,11 +1040,11 @@ impl TienLen {
             return t.tools;
         }
         let (w, _, own, _) = self.end_spot(0);
-        let top = own.y - (w * CARD_RATIO / 2.0).max(OWN_MEDAL);
+        let top = own.y - w * CARD_RATIO / 2.0;
         Rect::new(t.hand.right() - t.tools.w, t.hand.y.max(sheet.bottom() + 4.0).min(top - 4.0 - t.tools.h), t.tools.w, t.tools.h)
     }
 
-    fn next_hand_spot(&self, sheet: Rect) -> Rect {
+    pub(super) fn next_hand_spot(&self, sheet: Rect) -> Rect {
         let (l, again) = (&self.lay, self.again_rect());
         match l.prompt {
             p if !p.overlaps(&sheet) => p,
@@ -1975,19 +1978,25 @@ mod tests {
 
     #[test]
     fn a_code_joined_over_a_kept_table_starts_the_new_room_clean() {
-        let (mut g, conn) = online_game();
-        conn.borrow_mut().inbox.push(state(0, "waiting", None, "startsIn=0\n"));
-        frames(&mut g, 2);
-        conn.borrow_mut().status = Some(CStatus::Connected);
-        let o = g.online.as_mut().unwrap();
-        assert!(o.chat.receive("t=chat\nseat=1\nname=Minh\ntext=Chào cả nhà\nat=0"));
-        o.host_setup.tap(SetupKey::Practice, 10, 20, ClientMsg::PracticePoints { points: 20 });
-        conn.borrow_mut().code = Some("ABCDEFGH".into());
-        open_online(tables::Start::Ask);
-        g.reset();
-        frames(&mut g, 2);
-        let o = g.online.as_ref().unwrap();
-        assert!(o.chat.lines.is_empty() && o.host_setup.value(SetupKey::Practice, 10) == 10 && o.view.is_none(), "the old room's chat and setup are gone");
+        for room in [state(0, "waiting", None, "startsIn=0\n"), state(0, "playing", Some((1, 4, 0, set("4h 5d 6c"), Some((set("3d"), 3)))), "")] {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(room.clone());
+            frames(&mut g, 2);
+            conn.borrow_mut().status = Some(CStatus::Connected);
+            let o = g.online.as_mut().unwrap();
+            assert!(o.chat.receive("t=chat\nseat=1\nname=Minh\ntext=Chào cả nhà\nat=0"));
+            o.host_setup.tap(SetupKey::Practice, 10, 20, ClientMsg::PracticePoints { points: 20 });
+            g.selected = set("4h");
+            g.order = g.hand_cards();
+            g.pile.push(Played { cards: vec![(Card::parse("3d").unwrap(), Vec2::ZERO)], seat: 3, age: FLY });
+            conn.borrow_mut().code = Some("ABCDEFGH".into());
+            open_online(tables::Start::Ask);
+            g.reset();
+            frames(&mut g, 2);
+            let o = g.online.as_ref().unwrap();
+            assert!(o.chat.lines.is_empty() && o.host_setup.value(SetupKey::Practice, 10) == 10 && o.view.is_none(), "{room:.40}: the old room's chat and setup are gone");
+            assert!(g.pile.is_empty() && g.selected.is_empty() && g.order.is_empty(), "{room:.40}: and its hand");
+        }
     }
 
     #[test]
@@ -2784,11 +2793,13 @@ mod tests {
         assert_eq!(g.out_with[2], set("2s 2h"));
         assert_eq!(g.out_with[1], set("Kh"));
         assert!(g.out_with[0].is_empty() && g.out_with[3].is_empty());
+        assert_eq!((g.end_cards(1), g.end_cards(2)), (None, Some((set("2s 2h"), true))), "the Kh on the pile is not shown again at its seat");
         assert_eq!(g.table.hands[3], set("6c 7c 8c"));
         assert_eq!(g.phase, Phase::Over);
         assert_eq!(sheet(&g), 0.0, "the sheet waits while the play lands");
         frames(&mut g, 70);
         assert!(sheet(&g) > 0.99);
+        assert_eq!(g.end_cards(1), Some((set("Kh"), true)), "the pile gone under the results, the Kh shows at its seat");
         let mut probe = String::new();
         g.probe(&mut probe);
         assert!(probe.contains("\"out\":[2,0,0,1]"), "{probe}");

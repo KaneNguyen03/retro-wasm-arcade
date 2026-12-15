@@ -77,6 +77,21 @@ describe("runs", () => {
     expect(big.data.error).toBe("win_too_fast");
   });
 
+  it("take a Tiến lên session hand by hand: its best possible hand passes on a ticket of its own, five of them on one ticket go over the cap, and a ticket kept three hours has expired", async () => {
+    const a = await newAccount();
+    const firstEveryRoundThreeChopsTopRoom = (300 + 13 * 20 + 3 * 50) * 3;
+    const start = MONDAY + 16 * HOUR;
+    for (let hand = 0; hand < 5; hand++) {
+      const res = await play(a.key, "tien_len", firstEveryRoundThreeChopsTopRoom, { won: true, seconds: 120, start: start + hand * 3 * MINUTE });
+      expect(res.status).toBe(200);
+    }
+    const session = await play(a.key, "tien_len", 5 * firstEveryRoundThreeChopsTopRoom, { won: true, seconds: 900, start: start + HOUR });
+    expect(session.data.error).toBe("score_out_of_range");
+    const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "tien_len" }, now: start + 2 * HOUR });
+    const evening = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 600, won: false, seconds: 3 * 3600 }, now: start + 5 * HOUR });
+    expect(evening.data.error).toBe("ticket_expired");
+  });
+
   it("refuse impossible results and record nothing for them", async () => {
     const a = await newAccount();
     expect((await play(a.key, "bomb_maze", 999_999)).data.error).toBe("score_out_of_range");

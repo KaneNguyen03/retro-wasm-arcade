@@ -1,8 +1,7 @@
 // Tiến lên: reads window.arcade.probe (JSON: the hand with each card's
 // spot as a fraction of the field, the PLAY and PASS buttons, and the cards
 // the HINT button would pick), taps those cards and then PLAY, or PASS when
-// the hint is to pass. While the bots think it fast-forwards. It first
-// picks the beginner room in the room picker that opens every hand.
+// the hint is to pass. While the bots think it fast-forwards.
 //
 // Winning a round scores 20, so the score leaves 0 within the first rounds.
 // The check opens the game with ?seed=1, which deals the same hand every
@@ -25,16 +24,12 @@ function probe(st) {
 // One move by taps when it is the player's turn; otherwise skip ahead.
 async function move(d, i, st) {
   const p = probe(st);
-  // Every hand starts in the room picker: sit in the beginner room, as the
-  // unit test the_browser_script_plays_the_seed_one_deal_to_a_loss does.
   if (p && p.phase === "rooms") {
     await d.point(p.rooms[0][0], p.rooms[0][1], 1);
     return;
   }
-  // The end of the hand: every hand face up and the settlement; CONTINUE
-  // (where PLAY is) ends the run.
   if (p && p.phase === "over") {
-    await d.point(p.play[0], p.play[1], 1);
+    await d.point(p.pass[0], p.pass[1], 1);
     await d.frames(4);
     return;
   }
@@ -132,6 +127,16 @@ async function extra({ d, viewport, check, shot, open }) {
   // 3. The player leads a pair of aces, its whole hand (auto-finish): the others are cóng, the
   // hand ends, every hand is shown with the settlement.
   await open({ tlrig: 3, hold: OPEN_FRAMES });
+  const points = async () => Number((await d.page.evaluate(() => window.localStorage.getItem("retro-wasm-arcade:points.total"))) || 0);
+  const bankedAfter = async (from) => {
+    for (let i = 0; i < 120; i++) {
+      const now = await points();
+      if (now > from) return now;
+      await d.frames(1);
+    }
+    return points();
+  };
+  const before = await points();
   p = await ready((x) => x.phase === "over", 1500);
   await d.frames(20);
   p = probe(await d.state());
@@ -141,12 +146,22 @@ async function extra({ d, viewport, check, shot, open }) {
   await d.frames(60);
   p = probe(await d.state());
   check("then the results come up over it", p && p.sheet === 1, p ? `sheet ${p.sheet}` : "no probe");
-  await shot("reveal", "end of the hand: every hand face up, places, chops, left-overs, cóng (offline, units)");
+  await shot("reveal", "end of the hand: every hand face up, places, chops, left-overs, cóng (offline, units), then Rời bàn or Ván tiếp");
   const st = await d.state();
-  check("the run waits on the reveal until CONTINUE", st.status === "running", st.status);
+  check("the run goes on over the reveal", st.status === "running", st.status);
+  const banked = await bankedAfter(before);
+  check("the hand is banked on its own once its results are up", banked > before, `points ${before} then ${banked}`);
   if (p) await d.point(p.play[0], p.play[1], 1);
   await d.frames(4);
-  check("CONTINUE ends the run (won)", (await d.state()).status === "won", (await d.state()).status);
+  const next = probe(await d.state());
+  const dealt = next && p && next.phase === "deal" && next.room === p.room && next.tally === 1 && (await d.state()).status === "running";
+  check("one tap on Ván tiếp deals the next hand in the same room", dealt, next ? `phase ${next.phase}, room ${next.room} (was ${p && p.room}), hands ${next.tally}` : "no probe");
+  p = await ready((x) => x.phase === "over" && x.sheet === 1, 1500);
+  const second = await bankedAfter(banked);
+  check("the second hand is banked on its own", second > banked, `points ${banked} then ${second}`);
+  if (p) await d.point(p.pass[0], p.pass[1], 1);
+  await d.frames(4);
+  check("Rời bàn ends the run, won when ahead at the table", (await d.state()).status === "won", (await d.state()).status);
   void viewport;
 }
 

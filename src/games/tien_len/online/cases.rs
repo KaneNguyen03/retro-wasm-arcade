@@ -612,23 +612,19 @@ fn tl_f_m4_this_page_s_own_play_flies_from_where_it_is_drawn() {
 }
 
 #[test]
-fn tl_f_m5_the_home_banner_and_played_for_you() {
+fn tl_f_m5_an_auto_finish_puts_no_word_over_the_pile_and_played_for_you() {
     let a = state(0, "playing", Some((1, 8, 0, set("9h"), Some((set("3d"), 3)))), "seats.0.cards=1\n");
     let (mut g, conn) = online_game();
     push(&mut g, &conn, a.clone(), 1);
     assert_eq!(g.banner, None);
-    push(&mut g, &conn, format!("{a}hand.auto=true\n"), 1);
-    assert_eq!(g.banner.map(|b| b.0), Some(Banner::Home(0)));
     push(&mut g, &conn, format!("{a}hand.auto=true\n"), 10);
-    let (b, age) = g.banner.unwrap();
-    assert_eq!(b, Banner::Home(0));
-    assert!((age - 10.0 / 30.0).abs() < 0.01, "{age}");
+    assert_eq!(g.banner, None);
 
     let (mut g, conn) = online_game();
     push(&mut g, &conn, state(0, "playing", Some((1, 4, 1, set("3c 4c"), None)), ""), 1);
     let out = format!("seats.1.cards=0\nhand.finish.0=1\n{}last.auto=true\n", last_move(1, Some(set("Kd Ks")), -1, 1, true));
     push(&mut g, &conn, state(0, "playing", Some((1, 5, 2, set("3c 4c"), Some((set("Kd Ks"), 1)))), &out), 1);
-    assert_eq!(g.banner.map(|b| b.0), Some(Banner::Home(1)));
+    assert_eq!(g.banner, None);
     assert_eq!(g.pile.last().unwrap().seat, 1);
     assert_eq!(pile_cards(&g).last().unwrap(), &vec![card("Ks"), card("Kd")]);
     assert!(g.out_at[1] > 0.0);
@@ -642,12 +638,12 @@ fn tl_f_m5_the_home_banner_and_played_for_you() {
 }
 
 #[test]
-fn tl_f_m5_another_seat_s_auto_finish_that_ends_the_hand_shows_home() {
+fn tl_f_m5_another_seat_s_auto_finish_that_ends_the_hand_puts_no_word_up() {
     let (mut g, conn) = online_game();
     push(&mut g, &conn, state(2, "playing", Some((1, 30, 3, set("4h 5d"), Some((set("Qs"), 1)))), ""), 2);
     assert_eq!(g.banner, None);
     push(&mut g, &conn, state(2, "results", None, &end_of_hand(1, 31, "last.auto=true\n")), 2);
-    assert_eq!(g.banner.map(|b| b.0), Some(Banner::Home(1)));
+    assert_eq!(g.banner, None);
 }
 
 #[test]

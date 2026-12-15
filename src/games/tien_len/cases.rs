@@ -114,7 +114,7 @@ fn tl_f_03_the_last_play_is_seen_on_the_pile_before_the_sheet() {
             let press = !pressed && g.phase_age >= 1.0;
             pressed |= press;
             g.update(DT, &Input { action_pressed: press, ..Input::default() });
-            assert_eq!(g.status, Status::Running, "{size}: CONTINUE waits for the sheet");
+            assert_eq!((g.phase, g.status), (Phase::Over, Status::Running), "{size}: Ván tiếp waits for the sheet");
         }
         assert!(pressed && g.phase_age >= FLY + LAST_LOOK, "{size}: the sheet came at {}", g.phase_age);
         assert!(g.banner.is_none_or(|(_, age)| age > 1.6), "{size}: {:?} over the sheet", g.banner);
@@ -122,7 +122,7 @@ fn tl_f_03_the_last_play_is_seen_on_the_pile_before_the_sheet() {
             g.update(DT, &Input::default());
         }
         g.update(DT, &space);
-        assert_eq!(g.status, Status::Won, "{size}");
+        assert_eq!((g.phase, g.status), (Phase::Deal, Status::Running), "{size}");
     }
 }
 
@@ -153,7 +153,7 @@ fn tl_f_15_another_room_picked_with_the_keys_starts_a_fresh_session() {
     g.reset();
     step(&mut g, &Input { action_pressed: true, ..Input::default() });
     assert_eq!((g.room, g.phase), (1, Phase::Deal));
-    assert_eq!(g.tally_hands, 1, "the same room keeps its session");
+    assert_eq!((g.tally, g.tally_hands), ([0; SEATS], 0), "a new session starts afresh in the same room too");
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn beaten_on(hand0: &str) -> TienLen {
 fn tl_f_19_auto_finish_beats_the_table_after_a_beat() {
     let mut g = beaten_on("9s");
     idle(&mut g, 1);
-    assert_eq!(g.banner.map(|b| b.0), Some(Banner::Home(0)));
+    assert_eq!(g.banner, None);
     assert!(matches!(g.auto, Some((3, Some(c), _)) if c == set("9s")), "{:?}", g.auto);
     idle(&mut g, (AUTO_BEAT * 30.0) as usize - 4);
     assert_eq!(g.table.history.len(), 3, "nothing before the beat");
@@ -217,7 +217,7 @@ fn tl_f_19_a_tap_or_a_key_cancels_auto_finish_for_the_turn() {
     let hands = ["As Ad", "3s 4c", "6s 7s", "Js Qs"];
     let mut g = rigged(hands, Some(0), Rules::BARE);
     idle(&mut g, 1);
-    assert_eq!(g.banner.map(|b| b.0), Some(Banner::Home(0)));
+    assert!(matches!(g.auto, Some((0, Some(_), _))), "{:?}", g.auto);
     tap(&mut g, vec2(500.0, 120.0));
     assert_eq!(g.banner, None);
     assert!(matches!(g.auto, Some((0, None, _))), "{:?}", g.auto);
@@ -417,4 +417,117 @@ fn tl_s_28_the_session_runs_across_hands_in_one_room_and_restarts_in_another() {
     g.start(3);
     g.enter(2);
     assert_eq!((g.tally, g.tally_hands), ([0; SEATS], 0));
+}
+
+fn until_live(g: &mut TienLen) {
+    while g.sheet_age(g.phase_age) <= 0.6 {
+        g.update(DT, &Input::default());
+    }
+}
+
+fn tap_once(g: &mut TienLen, p: Vec2) {
+    g.update(DT, &press(p));
+    g.update(DT, &release(p));
+}
+
+#[test]
+fn one_tap_on_van_tiep_deals_the_next_hand_in_the_same_room_and_roi_ban_ends_the_session() {
+    let hands = ["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"];
+    for (size, inset) in crate::table::tests::windows() {
+        let mut g = reveal_with(hands, 0, size, inset);
+        let (room, units, score) = (g.room, g.tally[0], g.score);
+        assert_eq!(g.take_hand_result(), None, "{size}: banked once the results are up");
+        until_live(&mut g);
+        assert_eq!(g.take_hand_result(), Some(HandResult { score, won: true }), "{size}");
+        let (again, leave) = (g.again_rect(), g.geo().pass);
+        assert!(again.contains(g.geo().play.center()) && again.w >= 44.0 && !again.overlaps(&leave), "{size}: {again:?} {leave:?}");
+        assert!(!g.take_hand_dealt(), "{size}");
+        tap_once(&mut g, again.center());
+        assert_eq!((g.phase, g.room, g.status, g.score, g.tally_hands, g.tally[0]), (Phase::Deal, room, Status::Running, 0, 1, units), "{size}: one tap deals in the same room");
+        assert!(g.take_hand_dealt() && !g.take_hand_dealt(), "{size}: the deal is told once, for the next hand's ticket");
+        after_deal(&mut g);
+        g.table = Table::new(hands.map(set), Some(0), Rules::default());
+        (g.phase, g.auto) = (Phase::Play, None);
+        until_over(&mut g, 60);
+        until_live(&mut g);
+        assert!(g.take_hand_result().is_some(), "{size}: the second hand is banked on its own");
+        tap_once(&mut g, leave.center());
+        assert_eq!((g.status, g.tally_hands), (Status::Won, 2), "{size}: ahead at the table");
+        let mut why = String::new();
+        g.end_reason(&mut why);
+        assert_eq!(why, format!("Left after hand 2 · table {}", crate::i18n::num(g.tally[0] as i64, true)));
+        assert_eq!(g.end_word(), S::TlSummary);
+    }
+}
+
+#[test]
+fn leaving_behind_at_the_table_is_a_loss_whatever_the_last_place() {
+    let mut g = reveal_with(["3s 5c 9d", "2h", "6s 7s Kd", "Js Qs Ah"], 1, vec2(390.0, 844.0), crate::ui::Insets::default());
+    until_live(&mut g);
+    assert_eq!(g.take_hand_result().map(|h| h.won), Some(false));
+    g.tally[0] = 0;
+    let leave = g.geo().pass.center();
+    tap_once(&mut g, leave);
+    assert_eq!(g.status, Status::Lost, "even, not ahead");
+}
+
+#[test]
+fn the_pile_fades_as_the_results_come_up_and_is_never_cut_by_them() {
+    for (size, inset) in crate::table::tests::windows() {
+        let mut g = rigged(["2h", "3s 5c 9d", "6s 7s Kd", "Js Qs Ah"], Some(0), Rules::default());
+        g.layout_fluid(size, inset);
+        until_over(&mut g, 60);
+        while g.sheet_k(g.phase_age) < 1.0 {
+            assert_eq!(g.sheet_cover(), g.sheet_k(g.phase_age), "{size}: the pile shows as much as the sheet does not");
+            g.update(DT, &Input::default());
+        }
+        assert_eq!(g.sheet_cover(), 1.0, "{size}: with the sheet up the pile is not drawn");
+    }
+}
+
+#[test]
+fn a_play_on_the_pile_shows_at_its_seat_only_once_the_results_cover_the_pile_and_the_player_has_no_medal() {
+    for (size, inset) in crate::table::tests::windows() {
+        let g = reveal_offline(size, inset);
+        assert_eq!((g.pile.last().map(|p| p.seat), g.out_with[0]), (Some(0), set("2h")));
+        assert_eq!((g.end_cards(0), g.end_medal(0)), (None, None), "{size}: the player's 2h is on the pile");
+        let mut g = reveal_with(["3s 5c 9d", "2h", "6s 7s Kd", "Js Qs Ah"], 1, size, inset);
+        assert_eq!(g.pile.last().map(|p| p.seat), Some(1));
+        assert_eq!(g.end_cards(1), None, "{size}: ECHO's 2h is on the pile");
+        assert_eq!(g.end_cards(0), Some((set("3s 5c 9d"), false)), "{size}: the player's cards left still show");
+        until_live(&mut g);
+        assert_eq!(g.end_cards(1), Some((set("2h"), true)), "{size}: with the pile gone under the results, ECHO's 2h shows at its seat");
+    }
+}
+
+#[test]
+fn the_points_line_gives_this_hand_s_points_never_the_last_one_s() {
+    let mut g = reveal_offline(vec2(390.0, 844.0), crate::ui::Insets::default());
+    g.hand_points("Weekly pts +5");
+    assert_eq!(g.points_line(), None, "the hand is not banked yet");
+    until_live(&mut g);
+    assert!(g.take_hand_result().is_some());
+    g.hand_points("Weekly pts +12");
+    assert_eq!(g.points_line(), Some("Weekly pts +12"));
+}
+
+#[test]
+fn the_hand_s_points_fit_their_line_off_the_results_at_every_size_in_both_languages() {
+    use crate::common::tests::font_width;
+    use crate::i18n::{filled, set_lang, Lang};
+    for lang in [Lang::En, Lang::Vi] {
+        set_lang(lang);
+        let words = format!("{} · {}", filled(S::HandPts, &[88]), tr(S::OnDevice));
+        for (size, inset) in crate::table::tests::windows() {
+            let g = reveal_offline(size, inset);
+            let (sheet, at) = (g.sheet_rect(), g.next_hand_spot(g.sheet_rect()));
+            let apart = |b: Rect| at.intersect(b).is_none_or(|r| r.w < 0.01 || r.h < 0.01);
+            assert!(apart(sheet) && apart(g.geo().pass) && apart(g.again_rect()), "{lang:?} {size}: {at:?}");
+            let one = font_width(&words, 13.0) <= at.w;
+            let (first, second) = words.split_once(" · ").unwrap();
+            let two = at.h >= 36.0 && font_width(first, 13.0) <= at.w && font_width(second, 13.0) <= at.w;
+            assert!(one || two, "{lang:?} {size}: {words:?} in {at:?}");
+        }
+    }
+    set_lang(Lang::En);
 }

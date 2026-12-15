@@ -123,6 +123,7 @@ strings! {
     // Top bar and lobby
     Player => "Player", "Người chơi";
     Pts => "pts", "điểm";
+    HandPts => "Weekly pts +{}", "Điểm tuần +{}";
     Featured => "Featured", "Nổi bật";
     Play => "Play", "Chơi";
     MoreGames => "More games", "Trò chơi khác";
@@ -266,9 +267,9 @@ strings! {
     PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn
     PkHigh PkPair PkTwoPair PkTrips PkStraight PkFlush PkFullHouse PkQuads PkStraightFlush TlSort CardStyle
     CardsClassic CardsNeon TableFelt FeltGreen FeltBlue FourColour ClassicOnly BarRoom SheetBack SheetLeave
-    SheetLive LeaveAsk LeaveBody LeaveStay LeaveGo SeatKept WhyPlace TlPlay TlPass TlHint TlPassed
+    SheetLive LeaveAsk LeaveBody LeaveStay LeaveGo SeatKept TlSummary TlLeftAfter TlPlay TlPass TlHint TlPassed
     TlYourLead TlStartLow TlThinking TlNotCombo TlNoBeat TlNothingBeats TlKeepCards TlPickFirst TlCantPass TlWait
-    TlChop TlInstant TlHome AutoFinish TlFirst TlSecond TlThird TlFourth TlEasy TlNormal TlHard TlRanking
+    TlChop TlInstant AutoFinish TlFirst TlSecond TlThird TlFourth TlEasy TlNormal TlHard TlRanking
     TlRoomBeginner TlRoomStandard TlRoomMasters LbPick LbTlTagline LbPkLine LbPkPractice LbPkPracticeLine LbQuick
     LbQuickLine LbFriends LbFriendsBody LbFriendsBots LbOffline LbCreate LbCode LbBack LbPractice LbNoCoins LbLast
     LbBots LbEasy LbNormal LbHard LbReward PkFold PkCheck PkCall PkRaise PkPot PkPreflop PkFlop PkTurn PkRiver
@@ -285,7 +286,7 @@ strings! {
     FunIsThatAll FunLucky FunWatch FunTomato FunEgg FunSlipper FunBalloon FunFlower FunHeart FunBomb TlRules TlSetup
     TlRulesTitle TlRuleSpade TlRuleCong TlRuleBombs TlRuleNoTwo TlRuleColour TlRulePay TlPayPlace TlPayAll
     TlPayCards TlOn TlOff TlRulesHostHint TlRulesSeeHint TlClose TlPlaces TlChopsCol TlLeftovers TlTotal TlCongTag
-    TlStuckTag TlSpadeDouble TlSpadeShort TlFast TlContinue TlSession TlUnits TlNoTwoFinish TlHoldCombos TlBombHint
+    TlStuckTag TlSpadeDouble TlSpadeShort TlFast TlSession TlUnits TlNoTwoFinish TlHoldCombos TlBombHint
     TlPayLocked PkTimesBlind TlSingle TlRun TlPairsRun TlSpade TlClub TlDiamond TlHeart TlTurnMust TlTurnBeat
     TlTurnPassed TlTurnOut TlMustBeat TlCantBeat TlPlayCombo TlPlace1 TlPlace2 TlPlace3 TlPlace4 TlHintOf
     DragMode DragArrange DragSelect

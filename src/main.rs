@@ -54,6 +54,7 @@ const WIN_DELAY: f32 = 1.7;
 /// cannot dismiss it unread.
 const PANEL_GRACE: f32 = 0.3;
 const RESULTS_SCRIM: f32 = 0.75;
+const TABLE_CUT: f32 = 56.0;
 const HAND_LEFT_REFRESH: f64 = 180.0;
 
 /// Seconds since the results card started to drop in; negative while the
@@ -98,7 +99,7 @@ struct Outcome {
     status: Status,
     new_best: bool,
     /// The run as submitted to the ledger, for the points it earned.
-    run: RunId,
+    run: Option<RunId>,
     age: f32,
 }
 
@@ -113,6 +114,7 @@ struct Session {
     action_held: bool,
     fresh_press: bool,
     online: bool,
+    hands: HandRuns,
 }
 
 enum Screen {
@@ -198,6 +200,7 @@ impl Hub {
             action_held: false,
             fresh_press: false,
             online: false,
+            hands: HandRuns::default(),
         });
     }
 
@@ -485,6 +488,7 @@ impl Hub {
                     break;
                 }
             }
+            bank_hands(game.as_mut(), self.ledger.as_mut(), best, &mut session.hands);
             let gained = game.score().saturating_sub(score_before);
             if gained >= 250 {
                 sound::play(Sfx::Bonus);
@@ -494,13 +498,7 @@ impl Hub {
             let status = game.status();
             if status != Status::Running {
                 sound::play(if status == Status::Won { Sfx::Win } else { Sfx::Lose });
-                let new_best = best.submit(game.score());
-                let run = self.ledger.submit(Run {
-                    game: game.id(),
-                    score: game.score(),
-                    won: status == Status::Won,
-                    new_best,
-                });
+                let (new_best, run) = bank_end(game.as_ref(), self.ledger.as_mut(), best, &session.hands);
                 session.fresh_press = false;
                 session.outcome = Some(Outcome {
                     status,
@@ -511,6 +509,12 @@ impl Hub {
             }
         }
 
+        session.hands.settle(self.ledger.as_ref());
+        if let Some(run) = session.hands.last {
+            self.reason.clear();
+            hand_words(&mut self.reason, self.ledger.earned(run), self.ledger.is_local());
+            game.hand_points(&self.reason);
+        }
         let (layout, field, _) = if table { field_of(game.as_mut(), &lay, w, h, inset, table) } else { (layout, field, field_target) };
         let field_view = ui.fit(field, layout);
         art::rect(0.0, 0.0, w, h, theme::BG);
@@ -656,10 +660,11 @@ impl Hub {
                 score,
                 best: top,
                 new_best: outcome.new_best,
-                earned: self.ledger.earned(outcome.run),
+                earned: outcome.run.map_or_else(|| session.hands.earned(), |run| self.ledger.earned(run)),
                 local: self.ledger.is_local(),
                 shown,
                 touch: self.touch_seen,
+                table,
             };
             let (again, lobby) = card.draw(&card_taps, w, h, ui.scale, reduced);
             if again || confirm {
@@ -740,6 +745,7 @@ struct ResultCard<'a> {
     /// Seconds since the card started to drop in.
     shown: f32,
     touch: bool,
+    table: bool,
 }
 
 impl ResultCard<'_> {
@@ -747,9 +753,9 @@ impl ResultCard<'_> {
         !touch && h >= 294.0
     }
 
-    fn rect(w: f32, h: f32, hint: bool) -> Rect {
+    fn rect(w: f32, h: f32, hint: bool, table: bool) -> Rect {
         let cw = w.min(392.0) - 32.0;
-        let ch = (h - 16.0).min(if hint { 278.0 } else { 254.0 });
+        let ch = (h - 16.0).min(if hint { 278.0 } else { 254.0 } - if table { TABLE_CUT } else { 0.0 });
         Rect::new((w - cw) / 2.0, (h - ch) / 2.0, cw, ch)
     }
 
@@ -764,7 +770,7 @@ impl ResultCard<'_> {
         let rise = if reduced { 1.0 } else { ui::opening(self.shown, theme::motion::SHEET_IN) };
         art::rect(0.0, 0.0, w, h, Color { a: RESULTS_SCRIM * rise, ..p.scrim });
         let hint = Self::hint(self.touch, h);
-        let mut r = Self::rect(w, h, hint);
+        let mut r = Self::rect(w, h, hint, self.table);
         r.y += (1.0 - rise) * 16.0;
         kit::surface(r, 18.0, p.s1, p.line);
         let (cx, room) = (r.center().x, r.w - 40.0);
@@ -773,15 +779,17 @@ impl ResultCard<'_> {
             let rw = kit::label(self.reason, cx, r.y + 72.0, ty::LABEL, room, ty::META, p.text_mid, 0.5);
             harness::target("reason", Rect::new(cx - rw / 2.0, r.y + 58.0, rw, 18.0), scale);
         }
-        // The score counts up as the card lands.
-        let counted = if reduced { self.score } else { (self.score as f32 * ease_out(self.shown / 0.9)) as u32 };
-        label(format_args!("{counted}"), |s| kit::label(s, cx, r.y + 116.0, ty::DISPLAY, room, ty::TITLE, p.text_hi, 0.5));
-        if self.new_best {
-            kit::label(tr(S::NewBest), cx, r.y + 140.0, ty::META, room, ty::META, p.gold, 0.5);
-        } else {
-            label(format_args!("{} {}", tr(S::Record), self.best), |s| kit::label(s, cx, r.y + 140.0, ty::META, room, ty::META, p.text_mid, 0.5));
+        if !self.table {
+            // The score counts up as the card lands.
+            let counted = if reduced { self.score } else { (self.score as f32 * ease_out(self.shown / 0.9)) as u32 };
+            label(format_args!("{counted}"), |s| kit::label(s, cx, r.y + 116.0, ty::DISPLAY, room, ty::TITLE, p.text_hi, 0.5));
+            if self.new_best {
+                kit::label(tr(S::NewBest), cx, r.y + 140.0, ty::META, room, ty::META, p.gold, 0.5);
+            } else {
+                label(format_args!("{} {}", tr(S::Record), self.best), |s| kit::label(s, cx, r.y + 140.0, ty::META, room, ty::META, p.text_mid, 0.5));
+            }
         }
-        let y = r.y + 162.0;
+        let y = r.y + 162.0 - if self.table { TABLE_CUT } else { 0.0 };
         match self.earned {
             Earned::Done(0) => {}
             Earned::Done(n) => label(format_args!("+{n} {}", tr(S::Pts)), |s| {
@@ -840,11 +848,12 @@ mod tests {
     #[test]
     fn the_card_games_end_reasons_fit_the_results_card_on_the_smallest_phone_in_both_languages() {
         use crate::common::tests::font_width;
-        use crate::i18n::{filled, set_lang, Lang};
-        let room = ResultCard::rect(320.0, 568.0, false).w - 40.0;
+        use crate::i18n::{set_lang, Lang};
+        let room = ResultCard::rect(320.0, 568.0, false, true).w - 40.0;
         for lang in [Lang::En, Lang::Vi] {
             set_lang(lang);
-            for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), filled(S::WhyPlace, &[4])] {
+            let left = tr(S::TlLeftAfter).replacen("{}", "888", 1).replacen("{}", &crate::i18n::num(-88_888, true), 1);
+            for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left] {
                 assert!(font_width(&s, ty::META) <= room, "{lang:?}: {s:?} is cut in {room}");
             }
         }
@@ -854,11 +863,11 @@ mod tests {
     #[test]
     fn the_results_card_and_its_buttons_fit_every_window() {
         for (w, h) in SHAPES.into_iter().chain([(740.0, 260.0), (740.0, 200.0)]) {
-            for touch in [false, true] {
+            for (touch, table) in [(false, false), (true, false), (false, true), (true, true)] {
                 let hint = ResultCard::hint(touch, h);
-                let r = ResultCard::rect(w, h, hint);
+                let r = ResultCard::rect(w, h, hint, table);
                 assert!(r.x >= 0.0 && r.right() <= w && r.y >= 0.0 && r.bottom() <= h, "{w}x{h}: {r:?}");
-                let full = if hint { 278.0 } else { 254.0 };
+                let full = if hint { 278.0 } else { 254.0 } - if table { TABLE_CUT } else { 0.0 };
                 assert!(h < full + 16.0 || (r.h - full).abs() < 0.01, "{w}x{h}: the card is squeezed to {}", r.h);
                 let (again, lobby) = ResultCard::buttons(r, hint);
                 for b in [again, lobby] {
@@ -866,9 +875,91 @@ mod tests {
                     assert!(b.x >= r.x + 16.0 && b.right() <= r.right() - 16.0 && b.y >= r.y + 16.0 && b.bottom() <= r.bottom() - 16.0, "{w}x{h}: {b:?} off {r:?}");
                 }
                 assert!(!again.overlaps(&lobby), "{w}x{h}");
-                assert!(h < 260.0 || r.y + 166.0 <= again.y, "{w}x{h}: the points line runs into {again:?}");
+                assert!(h < 260.0 || r.y + 166.0 - if table { TABLE_CUT } else { 0.0 } <= again.y, "{w}x{h}: the points line runs into {again:?}");
             }
         }
+    }
+}
+
+#[derive(Default)]
+struct HandRuns {
+    last: Option<RunId>,
+    open: Vec<RunId>,
+    points: u32,
+    failed: bool,
+}
+
+impl HandRuns {
+    fn push(&mut self, run: RunId) {
+        self.last = Some(run);
+        self.open.push(run);
+    }
+
+    fn settle(&mut self, ledger: &dyn Ledger) {
+        let (points, failed) = (&mut self.points, &mut self.failed);
+        self.open.retain(|&run| match ledger.earned(run) {
+            Earned::Pending => true,
+            Earned::Done(n) => {
+                *points += n;
+                false
+            }
+            Earned::Failed => {
+                *failed = true;
+                false
+            }
+        });
+    }
+
+    fn earned(&self) -> Earned {
+        match (self.open.is_empty(), self.failed) {
+            (false, _) => Earned::Pending,
+            (true, true) => Earned::Failed,
+            (true, false) => Earned::Done(self.points),
+        }
+    }
+}
+
+fn bank_hands(game: &mut dyn ArcadeGame, ledger: &mut dyn Ledger, best: &mut HighScore, hands: &mut HandRuns) {
+    if let Some(hand) = game.take_hand_result() {
+        let new_best = best.submit(hand.score);
+        hands.push(ledger.submit(Run {
+            game: game.id(),
+            score: hand.score,
+            won: hand.won,
+            new_best,
+        }));
+    }
+    if game.take_hand_dealt() {
+        ledger.start(game.id());
+    }
+}
+
+fn bank_end(game: &dyn ArcadeGame, ledger: &mut dyn Ledger, best: &mut HighScore, hands: &HandRuns) -> (bool, Option<RunId>) {
+    if hands.last.is_some() {
+        return (false, None);
+    }
+    let new_best = best.submit(game.score());
+    let run = ledger.submit(Run {
+        game: game.id(),
+        score: game.score(),
+        won: game.status() == Status::Won,
+        new_best,
+    });
+    (new_best, Some(run))
+}
+
+fn hand_words(out: &mut String, earned: Earned, local: bool) {
+    match earned {
+        Earned::Done(0) => {}
+        Earned::Done(n) => {
+            i18n::fill(out, tr(S::HandPts), &[n]);
+            if local {
+                out.push_str(" · ");
+                out.push_str(tr(S::OnDevice));
+            }
+        }
+        Earned::Pending => out.push_str(tr(S::Saving)),
+        Earned::Failed => out.push_str(tr(S::NotSaved)),
     }
 }
 

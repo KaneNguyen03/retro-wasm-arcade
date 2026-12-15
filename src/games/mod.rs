@@ -71,6 +71,13 @@ impl Stat {
     }
 }
 
+/// A hand a card table finished: the hub banks it as a run of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HandResult {
+    pub score: u32,
+    pub won: bool,
+}
+
 /// One frame of input, already merged from keyboard, mouse and touch.
 /// Pointer coordinates are in the game's own field space.
 #[derive(Clone, Copy, Debug, Default)]
@@ -194,6 +201,24 @@ pub trait ArcadeGame {
     fn bar_line(&self, _out: &mut String) -> (u32, Option<i32>) {
         (0, None)
     }
+
+    /// A card table's hand that has just ended, given once: the hub banks it
+    /// as a run, and the game runs on. Its status stays `Running` until the
+    /// player leaves the table.
+    fn take_hand_result(&mut self) -> Option<HandResult> {
+        None
+    }
+
+    /// Whether the table has dealt its next hand since the last call: the
+    /// hub starts that hand's run then, so time spent on the results does
+    /// not age its ticket.
+    fn take_hand_dealt(&mut self) -> bool {
+        false
+    }
+
+    /// What the last hand the hub banked earned, in words ("+10 pts"; empty
+    /// for nothing), for the table's results.
+    fn hand_points(&mut self, _words: &str) {}
 
     /// Test hook: named rectangles, in field units, that the browser check
     /// finds as `window.arcade.targets` (the hub maps them to the page).
