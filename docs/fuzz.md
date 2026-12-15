@@ -10,7 +10,7 @@ the hand's setup and every move, so the hand can be replayed.
 | Rules, as the server calls them (`crates/core-wasm`: `new_table`, both games' seat-view JSON, `tl_points`, and `arcade_core::settle::payouts`) | `crates/core-wasm/tests/fuzz.rs` | in `cargo test` |
 | The `CardTable` Durable Object with many sockets, points and coins in D1 | `server/test/table-fuzz.test.ts`, through `server/test/seams.ts` | in the server suite |
 | Regression fixtures: each failure saved as seed plus moves, all replayed | `crates/core-wasm/tests/fixtures/`, `server/test/fixtures/fuzz/` | in `cargo test` and the server suite |
-| Nightly long run on GitHub Actions | `.github/workflows/` | planned (PR 4) |
+| Nightly long run on GitHub Actions | `.github/workflows/fuzz-nightly.yml` | every night, and by hand |
 
 ## Running it
 
@@ -22,7 +22,11 @@ game from seed 65, in a few seconds. `scripts/check.sh` runs it with the rest of
 - `FUZZ_SEED`: where the run starts (default 65). The same seed plays the
   same hands. It also seeds the deals of the deal-fairness test.
 
-A failed check panics with `FUZZ_SEED=<seed>, hand <n>`, the reason, the
+A value that is set but is not a whole number stops the run, rather than
+running the default.
+
+A failed check panics with `FUZZ_SEED=<seed> FUZZ_HANDS=<n + 1>, hand <n>`,
+the reason, the
 setup and the moves, and writes the hand as a fixture (below). Each hand
 runs inside `catch_unwind`, so a panic inside the rules or a bot is
 reported the same way, as `panicked: <message>`. Run the same command
@@ -385,9 +389,69 @@ hand <n>, setup {...}` and a line `fixture {...}`, a JSON fixture:
 A failure from the nightly run (PR 4) comes the same way, from its logs
 and its uploaded `tests/fixtures/new/` folder.
 
-## Later
+## The nightly run
 
-PR 4 prints `FUZZ_HANDS` in the failure, refuses a `FUZZ_*` value that does
-not parse, and calls `dropAlarm` before the skew. The "hand n+1 is dealt"
-check needs a way out when only one player is left. PR 4 also adds the
-nightly workflow.
+`.github/workflows/fuzz-nightly.yml` runs both halves with far more hands,
+every night at 19:17 UTC (02:17 in Vietnam). It can also be started by
+hand: Actions > Nightly fuzz > Run workflow, or `gh workflow run
+fuzz-nightly.yml`, from `main`. A workflow must be on the default branch
+before it can be started.
+
+**Seed and sizes.** `FUZZ_SEED` is the run's id unless a seed is given, so
+each night plays different hands. A step checks every value as a whole
+number and prints it:
+- `FUZZ_HANDS`: 20,000 Rust hands of each game;
+- `FUZZ_TABLES`: 60 server tables;
+- `FUZZ_TABLE_HANDS`: 4 hands at each table.
+
+Server table `i` plays seed `FUZZ_SEED + i`, as Poker when `i % 3 == 2`
+and as Tiến lên otherwise. The server reads these values through the
+test bindings in `server/vitest.config.ts`. Unset, the server suite runs
+no nightly tables. Set but not a whole number, the test file fails at
+load.
+
+**Steps:**
+1. The Rust fuzz (`cargo test -p core-wasm --test fuzz`).
+2. The server's packages and the rules wasm.
+3. The server fuzz (`vitest run test/table-fuzz.test.ts`). It runs even
+   if the Rust fuzz failed.
+
+**On a failure,** the artifact `fuzz-failures` (kept 14 days) holds:
+- `rust-fixtures/`: the files the Rust half wrote;
+- `server-fixtures.jsonl`: the server's `fixture` lines, one per line;
+- `server.log`: the server output;
+- `run.txt`: the seed and sizes.
+
+Turn each failure into a fixture as above. To repeat a Rust failure, use
+the seed and `FUZZ_HANDS` its message names.
+
+**What it is allowed to do.**
+- Triggers: `schedule` and `workflow_dispatch` only.
+- Its token may only read the repository (`contents: read`), and the
+  checkout keeps no credentials.
+- It uses no secrets.
+- Its inputs reach scripts only through `env` and are checked as whole
+  numbers.
+- Every action is pinned to a commit, as in the PR check.
+- It stops after 45 minutes.
+- It writes only its artifact and its own cargo cache (`fuzz-cargo-*`,
+  apart from the PR check's). It never deploys, publishes, comments or
+  pushes.
+
+**Minutes.** About 15 minutes a night:
+- about 5 minutes of setup;
+- about 2 minutes for the Rust fuzz at 20,000 hands of each game;
+- about 4 minutes for 60 tables of 4 hands.
+
+Standard GitHub-hosted runners are free for a public repository, so it
+costs nothing.
+
+**For more than two hands at a table,** the server fuzz:
+- drops the table's pending alarm before each skew of the clock;
+- moves the table on with `alarmNow` where it waits for the turn timer or
+  the results, so a real alarm cannot race the test on a slow runner;
+- uses `drop()` from `connection-helpers.ts` for a dropped socket.
+
+When a table cannot deal its next hand because fewer than two people are
+left (leavers, an idle seat given up), the table ends its run there.
+That is the only way "hand n+1 is dealt" may be false.

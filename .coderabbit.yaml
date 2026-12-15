@@ -348,7 +348,23 @@ reviews:
         Verify live and Deploy API run on main only. Flag a check stage that runs its own commands instead of
         scripts/check.sh --only <step>, any set -x near a secret, and any new paid service.
 
+    - path: ".github/workflows/fuzz-nightly.yml"
+      instructions: |
+        The nightly fuzz (ADR 0005 amendment of 2026-12-15, docs/fuzz.md "The nightly run"): the Rust and server fuzz
+        with more hands, not scripts/check.sh. Flag any trigger other than schedule and workflow_dispatch, any
+        permission beyond contents: read, any secrets.* or credential, persist-credentials other than false, an
+        input used inside a run: script other than through env: and the whole-number check, an action not pinned to
+        a full commit SHA, a missing or longer timeout than 45 minutes, a write other than the fuzz-failures artifact
+        and the fuzz-cargo-* cache, and anything that deploys, publishes, comments or pushes.
+
     - path: ".github/workflows/**"
+      instructions: |
+        Every workflow: flag pull_request_target or workflow_run triggers, any permission beyond contents: read, any
+        secrets.* or credential, untrusted text inside a run: script (pass it through env:), an action not pinned to
+        a full commit SHA, and anything that deploys, publishes, comments or pushes. A new workflow file needs its own
+        entry here and a line in ADR 0005.
+
+    - path: ".github/workflows/check.yml"
       instructions: |
         The pull request check on GitHub Actions (ADR 0005, docs/build-and-deploy.md): scripts/check.sh with no
         step skipped, no secrets. Flag pull_request_target or workflow_run triggers, any permission beyond

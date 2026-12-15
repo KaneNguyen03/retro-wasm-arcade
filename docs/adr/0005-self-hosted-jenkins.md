@@ -1,6 +1,6 @@
 # 0005. Self-hosted Jenkins that polls GitHub and deploys main
 
-- Status: Accepted; amended 2026-12-05 (pull requests are checked on GitHub Actions, below)
+- Status: Accepted; amended 2026-12-05 (pull requests are checked on GitHub Actions, below) and 2026-12-15 (a nightly fuzz on GitHub Actions, below)
 - Date: 2026-11-27 (`00e9792`); commit statuses added in PR #20
 - Source: `Jenkinsfile`, `docs/build-and-deploy.md` "CI/CD with Jenkins", `docs/project-notes.md`; inferred from the code where noted
 
@@ -58,3 +58,23 @@ pull request, and its load made the browser step flaky (issue #47).
   version names, downloaded by Playwright.
 - Jenkins is unchanged: it builds `main`, is the gate there and the only
   deploy path. The workflow does not run on pushes to `main`.
+
+## Amendment, 2026-12-15: the nightly fuzz on GitHub Actions
+
+The owner asked for a squad of bots that tries to break the online card
+games, run free on GitHub Actions (item 65; `docs/fuzz.md`).
+`.github/workflows/fuzz-nightly.yml` runs the Rust and server fuzz every
+night on `main`, and by hand.
+
+It is held to the same rules as the PR check:
+- triggers `schedule` and `workflow_dispatch` only;
+- token `contents: read`;
+- no secrets, and a checkout without credentials;
+- actions pinned to a full commit;
+- inputs only through `env`, checked as numbers;
+- a 45-minute limit.
+
+It writes only its artifact of failures and its own cargo cache. It does
+not deploy, publish, comment or push. It is not a gate: Jenkins still
+gates and deploys `main`, and the PR check gates pull requests. A failed
+night is read from its artifact and turned into a fixture.

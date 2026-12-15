@@ -19,6 +19,9 @@ declare global {
       TEST_CLOCK: string;
       WIRE: Fetcher;
       WIRE_ALL: string;
+      FUZZ_SEED: string;
+      FUZZ_TABLES: string;
+      FUZZ_TABLE_HANDS: string;
     }
     interface GlobalProps {
       mainModule: typeof import("../src/index");

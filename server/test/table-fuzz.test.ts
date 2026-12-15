@@ -4,9 +4,9 @@ import { CLOSE_TOO_LARGE, DAILY_POINTS } from "../src/gen/proto";
 import { AWAY_AFTER, CLOCK, SOCKET_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, count, FOLD, Hand, PASS } from "../src/tables/rules";
 import type { HandState, TableState } from "../src/tables/table";
-import { resume } from "./connection-helpers";
-import { clock, drained, drawSeeds, legalMoves, seeds, snapshot, timers } from "./seams";
-import { advance, banked, coins, Msg, mulberry32, Player, settle, skew, until } from "./tables-helpers";
+import { drop, resume } from "./connection-helpers";
+import { alarmNow, clock, drained, drawSeeds, dropAlarm, legalMoves, seeds, snapshot, timers } from "./seams";
+import { banked, coins, Msg, mulberry32, Player, settle, skew, until } from "./tables-helpers";
 
 type Rnd = () => number;
 
@@ -23,6 +23,15 @@ interface Fixture {
 }
 
 const FIXTURES = import.meta.glob<Fixture>("./fixtures/fuzz/*.json", { eager: true, import: "default" });
+
+function whole(name: "FUZZ_SEED" | "FUZZ_TABLES" | "FUZZ_TABLE_HANDS", fallback: number): number {
+  const v = env[name];
+  if (!v) return fallback;
+  if (!/^\d{1,15}$/.test(v)) throw new Error(`${name}=${JSON.stringify(v)} is not a whole number`);
+  return Number(v);
+}
+
+const NIGHTLY = { seed: whole("FUZZ_SEED", 1), tables: whole("FUZZ_TABLES", 0), hands: whole("FUZZ_TABLE_HANDS", 4) };
 
 const pick = <T>(rnd: Rnd, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
 const lowest = (mask: number): number => Number(BigInt(mask) & -BigInt(mask));
@@ -68,6 +77,11 @@ const stateOf = (table: string) => snapshot(table, (v) => v.state!);
 const tableState = (r: Run) => stateOf(r.table);
 const answer = (m: Msg): string | null => (m.t === "refused" ? m.reason : m.t === "error" ? `error:${m.code}` : null);
 const answers = (p: Player, from: number) => p.inbox.slice(from).map(answer).filter((x) => x !== null);
+
+async function oneRefusal(r: Run, got: (string | null)[], what: string): Promise<void> {
+  const ended = (await tableState(r)).phase !== "playing";
+  expect(got.length === 1 && (got[0] === "stale" || (got[0] === "not_playing" && ended)), `${what}: ${got}`).toBe(true);
+}
 
 async function soon(done: () => boolean, what: string): Promise<void> {
   for (let i = 0; i < 2_000; i++) {
@@ -230,7 +244,7 @@ async function hostile(r: Run, now: TableState, turn: number): Promise<void> {
       const at = tab.inbox.length;
       tab.send(message(r, pick(r.rnd, moves), ply));
       await soon(() => answers(tab, at).length > 0, "the second socket's replay refused");
-      expect(answers(tab, at), "the second socket replays the first's ply").toEqual([(await tableState(r)).phase === "playing" ? "stale" : "not_playing"]);
+      await oneRefusal(r, answers(tab, at), "the second socket replays the first's ply");
       r.players[r.players.indexOf(p)] = tab;
       r.sockets.push(tab);
       break;
@@ -242,13 +256,12 @@ async function hostile(r: Run, now: TableState, turn: number): Promise<void> {
       p.send(message(r, pick(r.rnd, moves), ply));
       await soon(() => answers(p, from).length > 0, "the second move's refusal");
       await drained(r.table);
-      expect(answers(p, from), "two moves at one ply").toEqual([(await tableState(r)).phase === "playing" ? "stale" : "not_playing"]);
+      await oneRefusal(r, answers(p, from), "two moves at one ply");
       r.acted.add(p.id);
       break;
     }
     case "drop":
-      p.close();
-      await settle();
+      await drop(p);
       await reconnect(p);
       break;
     case "leave":
@@ -268,6 +281,7 @@ async function hostile(r: Run, now: TableState, turn: number): Promise<void> {
   const after = await tableState(r);
   expect(after.seats.filter((x) => x.kind === "human" && x.account === p.id).length, `${kind}: one seat per person`).toBeLessThanOrEqual(1);
   if (expected.length > 0) expect(after.hand!.moves.length, `${kind} changed the hand`).toBe(before);
+  await dropAlarm(r.table);
   await skew(r.table, 2_500);
 }
 
@@ -283,7 +297,7 @@ async function playHand(r: Run): Promise<void> {
     if (mover && mover !== r.idle && !s.seats[turn].left) await honest(r, mover, s);
     else {
       if (mover && mover === r.idle) await react(mover);
-      await advance(r.table, CLOCK.turn[r.poker ? "poker" : "tien_len"] + 1);
+      await later(r, CLOCK.turn[r.poker ? "poker" : "tien_len"] + 1);
     }
   }
   throw new Error("the hand did not end");
@@ -379,6 +393,13 @@ async function money(r: Run, h: HandState, before: Map<string, number>): Promise
   if (h.staked.length >= 2) r.reached.add("two_stakes");
 }
 
+async function later(r: Run, ms: number): Promise<void> {
+  await dropAlarm(r.table);
+  await skew(r.table, ms);
+  await alarmNow(r.table);
+  await settle();
+}
+
 async function nextHand(r: Run, n: number): Promise<boolean> {
   for (const p of live(r)) p.send({ t: "again" });
   for (let i = 0; i < 3; i++) {
@@ -387,7 +408,7 @@ async function nextHand(r: Run, n: number): Promise<boolean> {
     const s = await tableState(r);
     if ((s.hand?.n ?? 0) > n) return true;
     if (s.phase === "waiting") return false;
-    await advance(r.table, CLOCK.resultsPrivate + 1);
+    await later(r, CLOCK.resultsPrivate + 1);
   }
   return false;
 }
@@ -414,7 +435,11 @@ async function fuzz(seed: number, poker: boolean, hands: number): Promise<Run> {
       await playHand(r);
       await checkHand(r, before);
       before = new Map(await Promise.all([...r.coins0.keys()].map(async (id) => [id, await coins(id)] as const)));
-      if (n < hands) expect(await nextHand(r, n), `hand ${n + 1} is dealt`).toBe(true);
+      if (n < hands && !(await nextHand(r, n))) {
+        const s = await tableState(r);
+        expect(s.phase === "waiting" && s.seats.filter((x) => x.kind === "human").length < 2, `hand ${n + 1} is dealt, unless fewer than two people are left`).toBe(true);
+        break;
+      }
     } catch (e) {
       const h = (await tableState(r).catch(() => null))?.hand;
       const fixture: Fixture = { game: poker ? "poker" : "tien_len", seed, hands: n, hand: n, deal: h?.seed ?? "", moves: h?.moves ?? [], partial: !h?.result, reaches: [], why: String((e as Error).message).split("\n")[0] };
@@ -436,6 +461,11 @@ describe("the bot squad at a table (docs/fuzz.md)", () => {
     }, 120_000);
   }
   it("Poker, seed 3: honest, idle and hostile players; no hole card leaks", () => fuzz(3, true, 2), 120_000);
+  for (let i = 0; i < NIGHTLY.tables; i++) {
+    const seed = NIGHTLY.seed + i;
+    const poker = i % 3 === 2;
+    it(`nightly: ${poker ? "Poker" : "Tiến lên"}, seed ${seed}, ${NIGHTLY.hands} hands`, () => fuzz(seed, poker, NIGHTLY.hands), 600_000);
+  }
 
   it("a table deals from crypto.getRandomValues, never a caller's seed; about 1 first hand in 22 is won at the deal", async () => {
     const [host, guest] = [await Player.make(), await Player.make()];
