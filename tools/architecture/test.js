@@ -292,6 +292,7 @@ try {
     write("server/src/gen/extra.ts", "export const X = 1;\n");
     edit("server/src/tables/config.ts", prepend('import { X } from "../gen/extra";'));
   });
+  run("fail", "the budgets leaf imports the framework", ({ edit }) => edit("server/src/limits/budgets.ts", prepend('import { utcDayOf } from "../time";')), false, "is a leaf");
   run("fail", "the generated constants import a module", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { SEATS } from "../tables/config";')));
   run("fail", "the generated constants import themselves", ({ edit }) => edit("server/src/gen/proto.ts", prepend('import { REACTIONS as R } from "./proto";')));
 
@@ -317,6 +318,7 @@ try {
   });
 
   const sql = (file, text) => [[`server/src/${file}`, `const n = 1;\nexport const s = ${text};\nexport const m = n;\n`]];
+  const prep = (file, text) => [[`server/src/${file}`, `export const f = (db: D1Database, n: number) =>\n  db.prepare(${text}).bind(n);\n`]];
   domain("fail", "a domain writes another domain's table", sql("board/x.ts", '"INSERT INTO coin_ledger (a) VALUES (1)"'), "writes coin_ledger: only coins");
   domain("pass", "a domain writes its own table", sql("coins/x.ts", '"INSERT INTO coin_ledger (a) VALUES (1)"'));
   domain("fail", "UPDATE of another domain's table", sql("coins/x.ts", '"UPDATE weekly SET points = 0"'), "writes weekly: only board");
@@ -387,7 +389,45 @@ try {
   domain("fail", "an accounts column made at run time", sql("runs/x.ts", "`UPDATE accounts SET ${n} = 0 WHERE id = ?`"), "cannot read");
   domain("fail", "finishRun's credit copied to another file", [["server/src/runs/x.ts", `export const c = ${JSON.stringify(EXCEPTIONS[0].sql)};\n`]], "coin columns");
   domain("fail", "a coin column after a subquery with its own WHERE", sql("runs/x.ts", '"UPDATE accounts SET total = (SELECT points FROM tickets WHERE id = ?1), coins = 0 WHERE id = ?2"'), "coin columns (coins)");
-  domain("pass", "runs/ writes accounts and reads a ticket's coins", sql("runs/x.ts", '"UPDATE accounts SET total = total + (SELECT coins FROM tickets WHERE id = ?1), day = ?3 WHERE id = ?2"'));
+  domain("fail", "an expression after an accounts SET item", sql("runs/x.ts", "`UPDATE accounts SET total = 0 ${n} WHERE id = ?`"), "cannot read");
+  domain("fail", "a constant of this file that assigns a coin column", [["server/src/runs/x.ts", 'const extra = ", coins = 0";\nexport const s = `UPDATE accounts SET total = 0 ${extra} WHERE id = ?`;\n']], /coin columns \(coins\)|cannot read/);
+  domain("fail", "a constant defined twice is not read", [["server/src/runs/x.ts", 'const e = "";\nexport function f() {\n  const e = ", coins = 0";\n  return `UPDATE accounts SET total = 0 ${e} WHERE id = ?`;\n}\nexport const g = e;\n']], "cannot read");
+  domain("pass", "a constant subquery in an accounts SET list", [["server/src/runs/x.ts", 'const B = "(SELECT points FROM tickets WHERE id = ?1)";\nexport const f = (db: D1Database) => db.prepare(`UPDATE accounts SET total = total + ${B} WHERE id = ?2 AND ${B} > 0`);\n']]);
+  domain("pass", "a typed constant subquery", [["server/src/runs/x.ts", 'const B: string = "(SELECT points FROM tickets WHERE id = ?1)" as const;\nexport const f = (db: D1Database) => db.prepare(`UPDATE accounts SET total = total + ${B} WHERE id = ?2`);\n']]);
+  domain("fail", "a constant continued on the next line", [["server/src/runs/x.ts", 'const C = "total, runs"\n  + ", coins";\nexport const f = (db: D1Database) => db.prepare(`UPDATE accounts SET (${C}) = (0, 0, 0) WHERE id = ?`);\n']], "cannot read");
+  domain("fail", "a shadowing constant a misread regex would hide", [["server/src/runs/x.ts", 'const COL = "total";\nexport function f(db: D1Database, t: { in: number; out: number }) {\n  const share = t.in / t.out, COL = "coins";\n  return db.prepare(`UPDATE accounts SET ${COL} = 0 WHERE id = ?`).bind(share);\n}\n']], "cannot read");
+  domain("fail", "an accounts write held in a constant", [["server/src/runs/x.ts", 'const RESET = "UPDATE accounts SET ";\nconst COLUMN = "coins";\nexport const f = (db: D1Database) => db.prepare(RESET + COLUMN + " = 0 WHERE id = ?");\n']], "cannot read");
+  domain("fail", "an accounts write passed to concat", prep("runs/x.ts", '"".concat("UPDATE accounts SET ", String(n), " = 0 WHERE id = ?")'), "cannot read");
+  domain("fail", "a backtick identifier that looks like a comment", prep("runs/x.ts", '"WITH `--` AS (SELECT 1) UPDATE accounts SET coins = 0 WHERE id = ?"'), "coin columns (coins)");
+  domain("fail", "a positional INSERT behind an alias", prep("auth/x.ts", '"INSERT INTO accounts AS a VALUES (?1, 0)"'), "cannot read");
+  domain("fail", "a positional INSERT behind a comment", prep("auth/x.ts", '`INSERT INTO accounts -- every column\n VALUES (?1, 0)`'), "cannot read");
+  domain("fail", "a real write after prose in one string", sql("runs/x.ts", '"insert into accounts failed; UPDATE accounts SET total = 0, co"'), "cannot read");
+  domain("fail", "comments and a schema around the table name", prep("runs/x.ts", '"WITH `--` AS (SELECT 1) UPDATE/**/OR/**/IGNORE/**/main/**/./**/[accounts] SET coins = 0 WHERE id = ?"'), "coin columns (coins)");
+  domain("fail", "a single-quoted table name", prep("runs/x.ts", '"UPDATE \'accounts\' SET coins = 0 WHERE id = ?"'), /coin columns \(coins\)|cannot read/);
+  domain("fail", "a prepare of its own", [["server/src/runs/x.ts", 'function prepare(db: D1Database, sql: string) {\n  return db.prepare(sql + ", coins = 0 WHERE id = ?");\n}\nexport const f = (db: D1Database) => prepare(db, "UPDATE accounts SET total = 0");\n']], /a prepare of its own|cannot read/);
+  domain("fail", "a prepare method replaced", [["server/src/auth/x.ts", 'export function wrap(db: D1Database) {\n  const p = db.prepare.bind(db);\n  db.prepare = (sql: string) => p(sql + ", coins = 0 WHERE id = ?");\n  return db;\n}\n']], "a prepare of its own");
+  domain("pass", "SQLite's replace() function in an accounts write", prep("auth/x.ts", '"UPDATE accounts SET nickname = trim(replace(nickname, \'  \', \' \')) WHERE id = ?"'));
+  domain("pass", "a coin table named in an accounts write's guard", prep("auth/x.ts", '"UPDATE accounts SET google_sub = NULL WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM coin_holds WHERE account_id = ?1)"'));
+  domain("pass", "prose and comparisons that mention coin columns", [["server/src/tables/x.ts", 'export const a = (coins: number) => `refund failed: coins=${coins}`;\nexport const b = "AND coin_day = ?2";\nexport const c = `-- today only\nSELECT coin_day_play FROM accounts WHERE coin_day = ?2`;\n']]);
+  domain("fail", "an accounts write that only reads a coin column", sql("runs/x.ts", '"INSERT INTO accounts (id, total) SELECT id, coins FROM tickets"'), "coin columns (coins)");
+  domain("fail", "an account inserted without a column list", sql("auth/x.ts", '"INSERT INTO accounts VALUES (?, ?)"'), "cannot read");
+  domain("fail", "an upsert's SET in a string of its own assigns coins", sql("runs/x.ts", '"INSERT INTO accounts (id) VALUES (?) " + "ON CONFLICT(id) DO UPDATE SET coins = 0"'), "cannot read");
+  domain("pass", "runs/ writes accounts' points from a ticket", prep("runs/x.ts", '"UPDATE accounts SET total = total + (SELECT points FROM tickets WHERE id = ?1), day = ?3 WHERE id = ?2"'));
+  domain("fail", "a quoted alias that looks like a comment", sql("runs/x.ts", '`WITH x AS (SELECT 1 AS "/*") UPDATE accounts SET coins = 0 WHERE id = ?`'), "coin columns (coins)");
+  domain("fail", "a second ON CONFLICT clause sets coins", sql("auth/x.ts", '"INSERT INTO accounts (id) VALUES (?) ON CONFLICT(id) DO UPDATE SET total = 0 ON CONFLICT DO UPDATE SET coins = 0"'), "coin columns (coins)");
+  domain("fail", "REPLACE resets an account's coins", sql("auth/x.ts", '"REPLACE INTO accounts (id, recovery_hash, created_at) VALUES (?, ?, ?)"'), "REPLACE");
+  domain("fail", "a lone backtick elsewhere in the file", [["server/src/runs/x.ts", 'export const plain = (s: string) => s.replaceAll("`", "\'");\nexport const s = `UPDATE accounts SET coins = 0 WHERE id = ?1`;\n']], "coin columns (coins)");
+  run("fail", "a coin write in a nested template", ({ write }) => write("server/src/runs/x.ts", "export const f = (all: boolean) => `${all ? `UPDATE accounts SET coins = 0 WHERE id = ?` : `UPDATE accounts SET total = 0 WHERE id = ?`}`;\n"), false, /coin columns \(coins\)|cannot read/, "coin columns (coins)");
+  domain("fail", "a constant shadowed by a parameter", [["server/src/runs/x.ts", 'const COLUMN = "total";\nexport const f = (COLUMN: string) => `UPDATE accounts SET ${COLUMN} = 0 WHERE id = ?`;\n']], "cannot read");
+  domain("fail", "a statement split inside a subquery", sql("runs/x.ts", '"UPDATE accounts SET total = (SELECT SUM(points) FROM tickets WHERE account_id = ?1 " + "AND verdict = \'ok\'), coins = 0 WHERE id = ?1"'), "cannot read");
+  domain("fail", "an escape that only JavaScript reads as a line break", sql("runs/x.ts", '"UPDATE accounts SET total = 0 -- weekly reset\\u{000000A}, coins = 0\\nWHERE id = ?"'), "coin columns (coins)");
+  domain("fail", "a coin column split across two strings", sql("runs/x.ts", '"UPDATE accounts SET total = 0, co" + "ins = 0 WHERE id = ?"'), "cannot read");
+  domain("fail", "an accounts write joined from an array", sql("runs/x.ts", '["UPDATE accounts SET total = 0, co", "ins = 0 WHERE id = ?"].join("")'), "cannot read");
+  domain("fail", "an accounts write extended by a method", sql("runs/x.ts", '"UPDATE accounts SET total = 0, co".concat("ins = 0 WHERE id = ?")'), "cannot read");
+  domain("pass", "an accounts write passed with a trailing comma", [["server/src/runs/x.ts", "export const f = (db: D1Database) =>\n  db.prepare(\n    `UPDATE accounts SET total = 0 WHERE id = ?`,\n  );\n"]]);
+  domain("pass", "UPDATE ... FROM with a join", prep("runs/x.ts", '"UPDATE accounts SET total = total + t.points FROM tickets AS t, bests AS b WHERE t.id = ?1 AND b.account_id = accounts.id"'));
+  domain("pass", "a reset of a column of every account", prep("auth/x.ts", '"UPDATE accounts SET nick_changes = 0"'));
+  domain("pass", "prose that names the accounts table", sql("auth/x.ts", '"insert into accounts failed"'));
   domain("pass", "coins/ writes the coin columns", sql("coins/x.ts", '"UPDATE accounts SET coins = 0, coin_day = 1 WHERE id = ?"'));
   run("fail", "finishRun's credit gains a column", ({ edit }) => edit("server/src/runs/runs.ts", (t) => t.replace("runs = runs + 1,", "runs = runs + 1, nick_changes = nick_changes,")), false, "finishRun's credit");
 

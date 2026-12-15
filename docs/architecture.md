@@ -160,14 +160,22 @@ Every domain may also use `shared`, which uses none. The rules **(checked)**:
   `UPDATE accounts SET`, owned by `runs`, writes the points and the play
   coins in one statement. The check fails unless that whole statement, its
   whitespace aside, is found exactly once in its file, `runs/runs.ts`.
-- Outside `coins/`, no other string writes a coin column of `accounts`
-  (`coins`, `coin_*`): an `UPDATE accounts SET` that assigns one, or an
-  `INSERT` into `accounts` that names one, fails; so does an
-  `UPDATE accounts SET` whose list the check cannot read (not whole in one
-  string up to its `WHERE`, or not `column = value` per item).
+- Outside `coins/`, no other statement writes a coin column of
+  `accounts` (`coins`, `coin_day`, `coin_day_play`, `coin_day_loss`, any
+  new `coin_*`), and the check fails closed rather than parse SQL. A string
+  that writes `accounts` (`INSERT`, `REPLACE` or `UPDATE`, with any
+  comments, quotes or schema around the name; a template read whole, a
+  `${NAME}` in it read as its value when `NAME` is a plain string constant
+  the file declares once and uses nowhere else) fails if it names a coin
+  column anywhere, even to read it or in an SQL comment, or uses
+  `REPLACE INTO` or `OR REPLACE`. It also fails if it is not the whole
+  argument of a `.prepare(...)` call, holds any other `${...}`, or is an
+  `INSERT` without its column list right after the table name. A
+  `prepare` other than D1's method fails too.
 
 Not checked: which other columns of `accounts` a domain writes (review),
-triggers in `server/migrations`, and reads of another domain's tables.
+SQL rewritten at run time (`.replace` on a constant), triggers in
+`server/migrations`, and reads of another domain's tables.
 
 ## Dependency diagram
 
