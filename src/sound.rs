@@ -59,14 +59,27 @@ pub enum Sfx {
     Flip,
     /// A move the rules refuse.
     Invalid,
+    /// A card picked: a note up the scale for each picked, 0 to `PICKS - 1`.
+    Pick(u8),
+    /// A card put back.
+    Unpick,
+    /// The player's turn has come.
+    YourTurn,
+    /// A second of the player's last five ticking away.
+    TimerTick,
+    /// The player's last second.
+    TimerLast,
 }
+
+/// Notes `Sfx::Pick` climbs, one a card.
+pub const PICKS: u8 = 6;
 
 /// Most cards one `Sfx::Slap` sounds.
 pub const SLAPS: u8 = 5;
 /// Most clicks one `Sfx::Chips` sounds.
 pub const CHIPS: u8 = 6;
 
-const ALL: [Sfx; 27] = [
+const ALL: [Sfx; 37] = [
     Sfx::Move,
     Sfx::Select,
     Sfx::Back,
@@ -94,6 +107,16 @@ const ALL: [Sfx; 27] = [
     Sfx::Fold,
     Sfx::Flip,
     Sfx::Invalid,
+    Sfx::Pick(0),
+    Sfx::Pick(1),
+    Sfx::Pick(2),
+    Sfx::Pick(3),
+    Sfx::Pick(4),
+    Sfx::Pick(5),
+    Sfx::Unpick,
+    Sfx::YourTurn,
+    Sfx::TimerTick,
+    Sfx::TimerLast,
 ];
 /// Clip id of the music loop; effects use their index in `ALL`.
 const MUSIC: u32 = ALL.len() as u32;
@@ -384,7 +407,7 @@ fn effect(sfx: Sfx) -> Vec<f32> {
             tones.push(Tone::new(Triangle, note(-20), note(-27), 0.54, 0.6, 0.35).curve(1.0));
             render(1.2, 4000.0, &tones)
         }
-        Sfx::CardDeal | Sfx::Slap(_) | Sfx::Knock | Sfx::Chips(_) | Sfx::Fold | Sfx::Flip | Sfx::Invalid => card_effect(sfx),
+        _ => card_effect(sfx),
     }
 }
 
@@ -411,9 +434,26 @@ const FOLD: [Tone; 2] = [
 ];
 const FLIP: [Tone; 1] = [Tone::new(Wave::Noise, 3000.0, 2400.0, 0.0, 0.02, 0.06).attack(0.002).curve(2.0)];
 const INVALID: [Tone; 1] = [Tone::new(Wave::Pulse(0.5), 200.0, 170.0, 0.0, 0.08, 0.09).curve(1.4)];
+const UNPICK: [Tone; 1] = [Tone::new(Wave::Sine, 784.0, 784.0, 0.0, 0.028, 0.088).attack(0.003).curve(1.6)];
+const YOUR_TURN: [Tone; 2] = [
+    Tone::new(Wave::Sine, 587.0, 587.0, 0.0, 0.08, 0.16).attack(0.006).curve(1.4),
+    Tone::new(Wave::Sine, 880.0, 880.0, 0.08, 0.13, 0.16).attack(0.006).curve(1.4),
+];
+const TICK: [Tone; 1] = [Tone::new(Wave::Triangle, 1250.0, 1250.0, 0.0, 0.022, 0.08).attack(0.001).curve(2.0)];
+const TICK_LAST: [Tone; 1] = [Tone::new(Wave::Triangle, 1660.0, 1660.0, 0.0, 0.08, 0.11).attack(0.002).curve(1.6)];
 
 fn card_recipe(sfx: Sfx) -> Option<(f32, f32, Vec<Tone>)> {
+    let pick;
     let (parts, cutoff, count, gap, fall): (&[Tone], f32, u8, f32, f32) = match sfx {
+        Sfx::Pick(k) => {
+            let f = 1047.0 * 2f32.powf([0.0, 2.0, 4.0, 7.0, 9.0, 12.0][k.min(PICKS - 1) as usize] / 12.0);
+            pick = [Tone::new(Wave::Sine, f, f, 0.0, 0.028, 0.1).attack(0.003).curve(1.6)];
+            (&pick, 6000.0, 1, 0.0, 0.0)
+        }
+        Sfx::Unpick => (&UNPICK, 6000.0, 1, 0.0, 0.0),
+        Sfx::YourTurn => (&YOUR_TURN, 6000.0, 2, 0.0, 0.0),
+        Sfx::TimerTick => (&TICK, 8000.0, 1, 0.0, 0.0),
+        Sfx::TimerLast => (&TICK_LAST, 8000.0, 1, 0.0, 0.0),
         Sfx::CardDeal => (&DEAL, 7000.0, 1, 0.0, 0.0),
         Sfx::Slap(n) => (&SLAP, 5000.0, 2 * n.clamp(1, SLAPS), 0.035, 0.07),
         Sfx::Knock => (&KNOCK, 2500.0, 2, 0.0, 0.0),
@@ -707,6 +747,12 @@ pub fn play_card(sfx: Sfx, volume: f32) {
 /// Cards landing on the pile: one slap for each, up to `SLAPS`.
 pub fn slap(cards: usize, volume: f32) {
     play_card(Sfx::Slap(cards.clamp(1, SLAPS as usize) as u8), volume);
+}
+
+/// The `k`th card picked (0 the first), softly, a note higher each time;
+/// fewer picked than before: a card put back.
+pub fn pick(k: Option<usize>) {
+    play_with(k.map_or(Sfx::Unpick, |k| Sfx::Pick(k.min(PICKS as usize - 1) as u8)), 0.4, 1.0);
 }
 
 /// Chips pushed out: `count` clicks, 1 to `CHIPS`.

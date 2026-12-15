@@ -169,10 +169,12 @@ strings! {
     Settings => "Settings", "Cài đặt";
     Sound => "Sound effects", "Hiệu ứng âm thanh";
     Music => "Music", "Nhạc nền";
+    Vibrate => "Vibration", "Rung";
     Glow => "Glow", "Phát sáng";
     Motion => "Reduce motion", "Giảm chuyển động";
     Language => "Language", "Ngôn ngữ";
     MusicNeedsSound => "Needs sound effects on", "Cần bật hiệu ứng âm thanh";
+    NoVibrate => "Not on this device", "Máy này không rung được";
     English => "English", "English";
     Vietnamese => "Tiếng Việt", "Tiếng Việt";
 

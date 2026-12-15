@@ -23,6 +23,11 @@
 //                                   the arcade; 0 takes them away again.
 //                                   Called every frame.
 //   arcade_device_back_presses()    Back presses that popped one of them
+//   arcade_device_can_vibrate()     1 when navigator.vibrate exists (Android;
+//                                   not iOS)
+//   arcade_device_vibrate(on, gap, again)
+//                                   vibrates `on` ms, then after `gap` ms
+//                                   `again` ms (0: once)
 //
 // The entries are pushed with history.pushState (same URL). Entries are only
 // ever added, never re-added after a Back, except when the wasm asks for more
@@ -158,6 +163,20 @@
     importObject.env.arcade_device_utc_offset = function () {
       return -new Date().getTimezoneOffset();
     };
+    importObject.env.arcade_device_can_vibrate = function () {
+      try {
+        return typeof navigator.vibrate === "function" ? 1 : 0;
+      } catch (e) {
+        return 0;
+      }
+    };
+    importObject.env.arcade_device_vibrate = function (on, gap, again) {
+      try {
+        navigator.vibrate(again > 0 ? [on, gap, again] : on);
+      } catch (e) {
+        /* not allowed yet (no tap so far) or not supported: no buzz */
+      }
+    };
     importObject.env.arcade_device_coarse_pointer = function () {
       try {
         return window.matchMedia && window.matchMedia("(pointer: coarse)").matches ? 1 : 0;
@@ -254,5 +273,5 @@
 
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_device_crate_version` (src/device.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 3 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 4 });
 })();

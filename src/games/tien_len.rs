@@ -227,6 +227,7 @@ const LONG_PRESS: f32 = 0.45;
 /// How far (screen pixels) a press moves before it is a drag of a card.
 const DRAG_SLOP: f32 = 14.0;
 const HINT_STAGGER: f32 = 0.025;
+const SHAKE: f32 = 0.24;
 const SLIDE: f32 = 0.22;
 const SLIDE_STAGGER: f32 = 0.012;
 /// How long a bomb that can chop a 2 glows (seconds).
@@ -607,11 +608,9 @@ impl TienLen {
         out
     }
 
-    /// Sorts the hand (the `Sort` button), cycling rank, suit, combinations.
+    /// Sorts the hand (the `Sort` button), cycling rank, suit, combinations;
+    /// a sort during the slide ends it and slides on from where it was going.
     fn sort_hand(&mut self) {
-        if self.slide.is_some() {
-            return;
-        }
         let old = self.hand_cards();
         self.order = sorted(self.hand(), self.sort_mode);
         self.sort_mode = (self.sort_mode + 1) % 3;
@@ -620,7 +619,9 @@ impl TienLen {
     }
 
     /// Presses on cards: a tap picks (at once, as before); holding or moving
-    /// the press drags the card along the hand, and then leaves it unpicked.
+    /// the press drags the card along the hand, and then leaves it unpicked,
+    /// or with Drag: Select picks the cards from it to the one under the
+    /// finger (drops them, when it started on a picked card).
     fn hand_drag(&mut self, dt: f32, input: &Input) {
         if self.phase != Phase::Play || self.hand().is_empty() {
             self.drag = None;
@@ -669,8 +670,14 @@ impl TienLen {
             let slots = self.slots(cards.len());
             let p = input.pointer;
             let near = (0..slots.len()).min_by(|&a, &b| slots[a].distance(p).total_cmp(&slots[b].distance(p))).unwrap_or(0);
-            let row = |i: usize| (slots[i].y - slots[near].y).abs() < self.lay.cw / 4.0;
-            let to = self.hit(p, false).unwrap_or_else(|| (0..slots.len()).rev().find(|&i| row(i) && slots[i].x - self.lay.cw / 2.0 <= p.x).unwrap_or(near));
+            let own = cards.iter().position(|&c| c == card).filter(|&f| {
+                let top = slots[f].y - self.lay.cw * CARD_RATIO / 2.0;
+                p.y < top && p.y >= top - self.lay.lift()
+            });
+            let anchor = own.unwrap_or(near);
+            let row = |i: usize| (slots[i].y - slots[anchor].y).abs() < self.lay.cw / 4.0;
+            let under = if own.is_some() { None } else { self.hit(p, false) };
+            let to = under.unwrap_or_else(|| (0..slots.len()).rev().find(|&i| row(i) && slots[i].x - self.lay.cw / 2.0 <= p.x).unwrap_or(anchor));
             if let Some(from) = cards.iter().position(|&c| c == card) {
                 if select {
                     let span = CardSet::of(&cards[from.min(to)..=from.max(to)]);
@@ -801,9 +808,7 @@ impl TienLen {
             Ok(out) => out,
             Err(r) => {
                 if seat == 0 {
-                    self.note = Some((Note::Refused(r), 0.0));
-                    self.wobble = 0.45;
-                    sound::play_card(Sfx::Invalid, 1.0);
+                    self.refuse(Note::Refused(r));
                 }
                 return;
             }
@@ -822,11 +827,15 @@ impl TienLen {
                     self.cursor = self.cursor.min(self.hand().len().saturating_sub(1));
                 }
                 sound::slap(cards.len(), if seat == 0 { 1.0 } else { 0.7 });
+                if seat == 0 {
+                    crate::device::vibrate(if out.finished == Some(1) { [40, 0, 0] } else { [12, 0, 0] });
+                }
             }
             Move::Pass => sound::play_card(Sfx::Knock, if seat == 0 { 1.0 } else { 0.7 }),
         }
         let pile = self.geo().pile;
         if out.chop {
+            crate::device::vibrate([20, 40, 30]);
             let col = BOT_COLORS[seat as usize];
             self.banner = Some((Banner::Chop(seat), 0.0));
             self.fx.shake(7.0);
@@ -949,9 +958,7 @@ impl TienLen {
             return;
         }
         if self.selected.is_empty() {
-            self.note = Some((Note::PickFirst, 0.0));
-            self.wobble = 0.3;
-            sound::play_card(Sfx::Invalid, 1.0);
+            self.refuse(Note::PickFirst);
             return;
         }
         if self.online.is_some() {
@@ -1019,10 +1026,24 @@ impl TienLen {
             }
         }
         self.hinting = Some((at, k, list.len(), self.selected));
-        sound::play(Sfx::Select);
+        sound::pick(self.selected.len().checked_sub(1).map(|k| k.min(2)));
+    }
+
+    fn refuse(&mut self, note: Note) {
+        self.note = Some((note, 0.0));
+        self.wobble = SHAKE;
+        sound::play_card(Sfx::Invalid, 1.0);
+        crate::device::vibrate([12, 40, 12]);
+    }
+
+    fn seated(&self) -> bool {
+        self.online.as_ref().is_none_or(|o| o.view.as_ref().is_some_and(|v| v.table.you.is_some()))
     }
 
     fn pick(&mut self, cards: CardSet) {
+        if cards != self.selected {
+            sound::pick((cards.len() >= self.selected.len()).then(|| cards.len() - 1));
+        }
         self.selected = cards;
         self.hinting = None;
     }
@@ -1045,7 +1066,6 @@ impl TienLen {
             if !list.is_empty() {
                 let next = list.iter().position(|&p| p == self.selected).map_or(0, |k| k + 1);
                 self.pick(list.get(next).copied().unwrap_or(CardSet::EMPTY));
-                sound::play_with(Sfx::Move, 0.7, if self.selected.is_empty() { 1.0 } else { 1.3 });
                 return;
             }
         }
@@ -1066,7 +1086,6 @@ impl TienLen {
         let before_tap = if self.selected.contains(c) { self.selected.without(c) } else { self.selected.with(c) };
         let next = list.iter().position(|&p| p == before_tap).map_or(0, |k| k + 1);
         self.pick(list.get(next).copied().unwrap_or(CardSet::EMPTY.with(c)));
-        sound::play_with(Sfx::Select, 0.6, 1.2);
     }
 
     /// Long presses: a card held still for `LONG_PRESS` offers its
@@ -1123,7 +1142,6 @@ impl TienLen {
     fn toggle(&mut self, i: usize) {
         if let Some(&c) = self.hand_cards().get(i) {
             self.pick(if self.selected.contains(c) { self.selected.without(c) } else { self.selected.with(c) });
-            sound::play_with(Sfx::Move, 0.7, if self.selected.contains(c) { 1.3 } else { 1.0 });
         }
     }
 
@@ -1235,6 +1253,14 @@ fn draw_medal(c: Vec2, r: f32, place: u8, t: f32) {
 
 fn medal_text(r: f32, w: f32) -> f32 {
     (r * 0.8 * (25.6 / w).min(1.0)).max(12.0)
+}
+
+fn shake_x(left: f32) -> f32 {
+    let t = SHAKE - left;
+    if left <= 0.0 || calm() {
+        return 0.0;
+    }
+    (7.0 - 25.0 * t) * (t * std::f32::consts::TAU / 0.16).sin()
 }
 
 fn prompt_lines(r: Rect, s: &str, size: f32, measure: impl Fn(&str, f32) -> f32) -> Option<(f32, Vec<&str>)> {
@@ -1534,8 +1560,8 @@ impl TienLen {
                 p = deck::flight(g.pile, p, k, 36.0);
                 turned = (k - 1.0) * FLY / TURN;
             }
-            if !calm() && self.selected.contains(card) && self.wobble > 0.0 {
-                p.x += (self.wobble * 70.0).sin() * 9.0 * self.wobble;
+            if self.selected.contains(card) {
+                p.x += shake_x(self.wobble);
             }
             // A bomb that can chop the 2: a glow round it and a gold edge on
             // it for a moment.
@@ -1612,6 +1638,10 @@ impl TienLen {
             *age += dt;
         }
         let mark = self.turn_mark();
+        if mark & 1 == 1 && mark != self.turn_age.0 && self.seated() && !self.table.auto_pass(0) {
+            sound::play(Sfx::YourTurn);
+            crate::device::vibrate([25, 0, 0]);
+        }
         self.turn_age = if self.turn_age.0 == mark { (mark, self.turn_age.1 + dt.max(real_dt())) } else { (mark, 0.0) };
         if let Some((_, age)) = &mut self.banner {
             *age += dt;
@@ -1824,6 +1854,7 @@ impl TienLen {
 
     fn prompt_line(&self, s: &str, size: f32, color: Color) {
         let r = self.lay.prompt;
+        let r = if color == GOLD { r.offset(vec2(shake_x(self.wobble), 0.0)) } else { r };
         let mut pick = (s, None);
         for form in s.split('\n') {
             pick = (form, prompt_lines(r, form, size, width));
@@ -1846,7 +1877,8 @@ impl TienLen {
                 return self.prompt_line(&s, 18.0, if bad { GOLD } else { RAIL });
             }
         } else if let Some((s, bad)) = self.reason() {
-            kit::label(&s, l.combo.center().x, l.combo.center().y + 5.0, 15.0, l.combo.w - 16.0, kit::FLOOR, if bad { GOLD } else { RAIL }, 0.5);
+            let dx = if bad { shake_x(self.wobble) } else { 0.0 };
+            kit::label(&s, l.combo.center().x + dx, l.combo.center().y + 5.0, 15.0, l.combo.w - 16.0, kit::FLOOR, if bad { GOLD } else { RAIL }, 0.5);
         }
         let leading = self.table.trick.is_none() && self.table.must_include.is_none();
         if self.bomb_hinting() && self.table.turn == 0 {
@@ -2704,6 +2736,56 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_play_shakes_out_6_back_4_out_2_and_buzzes() {
+        assert!((shake_x(SHAKE - 0.04) - 6.0).abs() < 0.01);
+        assert!((shake_x(SHAKE - 0.12) + 4.0).abs() < 0.01);
+        assert!((shake_x(SHAKE - 0.20) - 2.0).abs() < 0.01);
+        assert_eq!(shake_x(0.0), 0.0, "then still");
+        let mut g = rigged(["3c 4d 9h", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        crate::device::buzzed();
+        g.play_selection();
+        assert_eq!((g.wobble, crate::device::buzzed()), (SHAKE, Some([12, 40, 12])));
+        crate::lobby::set_reduced_motion(true);
+        assert_eq!(shake_x(SHAKE - 0.04), 0.0, "never under reduced motion");
+    }
+
+    #[test]
+    fn a_tap_on_the_grey_play_button_on_the_player_s_turn_is_refused_with_a_shake() {
+        let mut g = rigged(["3c 4d 9h", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        crate::device::buzzed();
+        let p = g.geo().play.center();
+        tap(&mut g, p);
+        assert_eq!((g.note.map(|n| n.0), crate::device::buzzed()), (Some(Note::PickFirst), Some([12, 40, 12])));
+    }
+
+    #[test]
+    fn a_turn_that_will_pass_by_itself_does_not_buzz() {
+        let mut g = rigged(["3c", "5s 5h 9d", "7s 8s", "10s Js"], Some(1), Rules::BARE);
+        g.table.apply(1, Move::Play(set("5s 5h"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        assert!(g.table.auto_pass(0));
+        crate::device::buzzed();
+        idle(&mut g, 20);
+        assert_eq!(crate::device::buzzed(), None);
+    }
+
+    #[test]
+    fn the_turn_arrives_with_a_short_buzz_unless_rung_is_off() {
+        let hands = ["3c 4d 9h", "5s 6s", "7s 8s", "10s Js"];
+        let mut g = rigged(hands, Some(1), Rules::BARE);
+        crate::device::buzzed();
+        until_turn(&mut g);
+        assert_eq!(crate::device::buzzed(), Some([25, 0, 0]));
+        crate::device::set_vibration(false);
+        let mut g = rigged(hands, Some(1), Rules::BARE);
+        until_turn(&mut g);
+        assert_eq!(crate::device::buzzed(), None, "Rung off");
+    }
+
+    #[test]
     fn a_chop_by_the_player_scores_fifty() {
         // Seat 1 holds only its 2 and must lead it; seats 2 and 3 cannot beat it.
         let mut g = rigged(["9s 9h 9d 9c 4s", "2h", "6s 7s 8s", "Js Qs Ks"], Some(1), Rules::BARE);
@@ -2716,6 +2798,7 @@ mod tests {
         // Seats 2 and 3 had passed and seat 1 is out: the round is won too.
         assert_eq!(g.score, (CHOP_POINTS + ROUND_POINTS) * g.mult());
         assert!(matches!(g.banner, Some((Banner::Chop(0), _))));
+        assert_eq!(crate::device::buzzed(), Some([20, 40, 30]), "a chop buzzes");
     }
 
     #[test]
@@ -3247,7 +3330,7 @@ mod tests {
                 let geo = g.geo();
                 let row = [(geo.pass, S::TlPass), (geo.hint, S::TlHint), (geo.hint, S::TlFast), (geo.sort, S::TlSort), (geo.play, S::TlPlay), (geo.play, S::TlContinue), (geo.play, S::TlCantBeat)];
                 let online = [(geo.play, S::TlAgain), (geo.pass, S::TlLeave), (geo.hint, S::TlRules)];
-                let labels = row.into_iter().chain(online).map(|(r, s)| (r, tr(s).to_string())).chain(named.iter().map(|s| (geo.play, s.clone()))).chain([(geo.hint, put(S::TlHintOf, "10/24"))]);
+                let labels = row.into_iter().chain(online).map(|(r, s)| (r, tr(s).to_string())).chain(named.iter().map(|s| (geo.play, s.clone()))).chain([(geo.hint, put(S::TlHintOf, "88/88"))]);
                 for (r, s) in labels {
                     let room = r.w - 12.0 * k;
                     let shown = kit::pick(&s, room, kit::FLOOR * k, font_width);
@@ -3486,6 +3569,8 @@ mod tests {
         let at = |p: &str| order.iter().position(|&m| m == Move::Play(set(p))).unwrap();
         assert!(order[0] == Move::Play(set("6s")) || at("4s 5s 6s") < at("6s"), "at the same top card the longer play first: {order:?}");
         assert_eq!(order.last(), Some(&Move::Play(set("9s 9c 9d 9h"))), "the bomb last");
+        let first = |p: &str| order[0] == Move::Play(set(p));
+        assert!(first("4s") || first("4s 5s 6s") || at("4s") < at("4s 5s 6s"), "the lower top card first: {order:?}");
     }
 
     #[test]
@@ -3520,10 +3605,9 @@ mod tests {
 
     #[test]
     fn upright_a_drag_ends_on_the_card_under_the_finger() {
-        let hands = THIRTEEN;
         for select in [true, false] {
             crate::cards_art::set(crate::cards_art::Settings { drag_select: select, ..crate::cards_art::settings() });
-            let mut g = rigged(hands, Some(0), Rules::BARE);
+            let mut g = rigged(THIRTEEN, Some(0), Rules::BARE);
             g.layout_fluid(vec2(390.0, 844.0), Insets::default());
             until_turn(&mut g);
             let hand = g.hand_cards();
@@ -3542,6 +3626,27 @@ mod tests {
                 assert_eq!(g.hand_cards()[4], hand[1], "dropped where the finger is");
             }
         }
+    }
+
+    #[test]
+    fn on_two_rows_a_drag_in_a_raised_card_s_band_stays_in_its_row() {
+        crate::cards_art::set(crate::cards_art::Settings { drag_select: false, ..crate::cards_art::settings() });
+        let mut g = rigged(THIRTEEN, Some(0), Rules::BARE);
+        g.layout_fluid(vec2(320.0, 568.0), Insets::default());
+        until_turn(&mut g);
+        let (slots, hand, w) = (g.slots(13), g.hand_cards(), g.lay.cw);
+        let first = (0..13).find(|&i| slots[i].y > slots[0].y + w / 4.0).expect("two rows");
+        let k = first + 2;
+        g.pick(CardSet::of(&[hand[k]]));
+        let top = slots[k].y - w * CARD_RATIO / 2.0;
+        let from = vec2(slots[k].x - 0.3 * w, top - g.lay.lift() / 2.0);
+        let to = vec2(slots[k + 1].x - 0.3 * w, from.y);
+        step(&mut g, &Input { pointer: from, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        for _ in 0..10 {
+            step(&mut g, &Input { pointer: to, pointer_down: true, ..Input::default() });
+        }
+        step(&mut g, &Input::default());
+        assert_eq!(g.hand_cards()[k + 1], hand[k], "one place along its own row");
     }
 
     #[test]
@@ -3572,7 +3677,7 @@ mod tests {
     }
 
     #[test]
-    fn sort_ignores_a_tap_during_the_slide_and_slides_only_when_the_order_changes() {
+    fn a_sort_mid_slide_sorts_at_once_and_a_sort_that_changes_nothing_does_not_slide() {
         let mut g = rigged(["3s 4s 9s", "3c 6c 7d", "8s 9d", "10s Jd"], Some(0), Rules::BARE);
         until_turn(&mut g);
         g.sort_hand();
@@ -3580,9 +3685,42 @@ mod tests {
         let mut g = game(11);
         until_turn(&mut g);
         g.sort_hand();
-        let (order, mode) = (g.hand_cards(), g.sort_mode);
+        let order = g.hand_cards();
+        g.animate_hand(0.1);
         g.sort_hand();
-        assert_eq!((g.hand_cards(), g.sort_mode), (order, mode), "a sort mid-slide is ignored");
+        assert_eq!(g.hand_cards(), sorted(g.hand(), 2), "the second sort at once");
+        assert_eq!(g.slide.as_ref().map(|s| (&s.0, s.1)), Some((&order, 0.0)), "sliding on from where the first was going");
+    }
+
+    #[test]
+    fn with_reduced_motion_a_sort_does_not_slide_and_cards_answer_at_once() {
+        crate::lobby::set_reduced_motion(true);
+        let mut g = game(11);
+        until_turn(&mut g);
+        g.sort_hand();
+        assert!(g.slide.is_none());
+        assert!(g.card_at(g.slots(g.hand().len())[0]).is_some());
+    }
+
+    #[test]
+    fn a_move_at_the_table_starts_the_hint_cycle_again() {
+        let mut g = rigged(["6d 6h 9h Kc 2h", "5c 7s Qs", "7c 8s", "10s Js"], Some(1), Rules::BARE);
+        g.table.apply(1, Move::Play(set("5c"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        let h = g.geo().hint.center();
+        tap(&mut g, h);
+        tap(&mut g, h);
+        let shown = g.selected;
+        g.table.apply(0, Move::Pass).unwrap();
+        g.table.apply(1, Move::Play(set("7s"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        until_turn(&mut g);
+        assert_eq!(g.selected, shown, "the pick is still the one the hint showed");
+        tap(&mut g, h);
+        assert_eq!(Move::Play(g.selected), g.suggestion(), "a new turn: the hint starts again");
     }
 
     #[test]

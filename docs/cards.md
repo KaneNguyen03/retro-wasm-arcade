@@ -606,22 +606,28 @@ scores 0.
   first (a second Back leaves at once), and the seat is kept.
 - **Neon**: the first dark glass cards on the night-violet felt.
 - **Settings**: Cards (Classic, Neon), Felt (Green, Blue), Drag (Move,
-  Select; "Kéo bài: Xếp / Chọn"), 4-colour deck, flip my cards at once;
-  stored as `cards.neon`, `cards.red_felt` (1: blue; the key keeps the name
-  of the felt it replaced), `cards.drag` (1: select), `cards.four`,
+  Select; "Kéo bài: Xếp / Chọn", Tiến lên only), 4-colour deck, flip my
+  cards (Poker only); stored as `cards.neon`, `cards.red_felt` (1: blue;
+  the key keeps the name of the felt it replaced), `cards.drag` (1:
+  select), `cards.four`,
   `cards.flip2` (0 never set and 1 on, 2 off). Test runs can pin them with
   `?cards=1`, `?felt=1`, `?drag=1`, `?four=1`, `?flip=0`.
 - **Feel**: picked cards glide up with a bright edge; in Tiến lên the cards
   in no legal play dim on your turn; Poker cards turn over as they come;
-  stars on a win. Reduced motion snaps flights, flips and lifts.
+  stars on a win. Reduced motion snaps flights, flips and lifts. A refused
+  play shakes the picked cards and the amber reason line (out 6, back 4,
+  out 2 over 240 ms; not under reduced motion). "Rung" (Vibration,
+  `ui.vibrate`, on unless switched off; disabled where the browser cannot
+  vibrate, as on iOS) buzzes when the turn comes (25 ms), on the player's
+  play (12), a refusal (12-40-12), a chop (20-40-30), first place (40) and
+  five seconds left (15); never on card taps.
 - **Arranging the hand** (Tiến lên): hold or drag a card to move it; SORT
   cycles suit, combinations and rank, the cards sliding to their places
-  (220 ms, 12 ms apart; SORT ignores a tap during the slide, and a sort that changes
-  nothing does not slide). A drag ends on the card under the finger. With
-  Drag: Select, a sideways drag picks the cards it crosses instead (or
-  drops them, when it starts on a picked card).
-  The order lives only in the client; online the move still sends just the
-  chosen cards.
+  (220 ms, 12 ms apart; a SORT during the slide sorts at once, and a sort
+  that changes nothing does not slide). A drag ends at the place under the
+  finger. With Drag: Select, a sideways drag picks the cards it crosses
+  instead (or drops them, when it starts on a picked card). The order lives
+  only in the client; online the move still sends just the chosen cards.
 - **Hint** (Tiến lên): the first press picks the Normal bot's move (a pass
   says why), each next press the next play the bots would consider (none
   that leaves only 2s under cấm về bằng heo): plain plays before bombs,

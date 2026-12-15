@@ -1,5 +1,6 @@
 //! The browser and the player as the lobby sees them: preferred language,
-//! reduced motion, safe-area insets, the nickname and the Back button, through the miniquad
+//! reduced motion, safe-area insets, the nickname, the Back button and
+//! vibration ("Rung"), through the miniquad
 //! plugin `web/arcade_device.js`. Native builds (`cargo test`) get English,
 //! full motion, no insets and no nickname.
 
@@ -9,7 +10,7 @@ mod js {
     /// `web/arcade_device.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_device_crate_version() -> u32 {
-        3
+        4
     }
 
     #[link(wasm_import_module = "env")]
@@ -26,7 +27,58 @@ mod js {
         pub fn arcade_device_nickname_changes() -> u32;
         pub fn arcade_device_back_presses() -> u32;
         pub fn arcade_device_guard_back(depth: u32);
+        pub fn arcade_device_can_vibrate() -> u32;
+        pub fn arcade_device_vibrate(on: u32, gap: u32, again: u32);
     }
+}
+
+const VIBRATE_KEY: &str = "ui.vibrate";
+
+#[cfg(test)]
+thread_local! {
+    static BUZZED: std::cell::Cell<Option<[u32; 3]>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the browser can vibrate the phone (Android's browsers can,
+/// iOS's cannot).
+pub fn can_vibrate() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    return unsafe { js::arcade_device_can_vibrate() } == 1;
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// The "Rung" setting: on unless switched off.
+pub fn vibration() -> bool {
+    crate::common::store_get(VIBRATE_KEY) != 2
+}
+
+/// Switches "Rung" on or off.
+pub fn set_vibration(on: bool) {
+    crate::common::store_set(VIBRATE_KEY, if on { 1 } else { 2 });
+}
+
+/// A short buzz, `[on, gap, again]` in milliseconds (`again` 0 for one),
+/// when "Rung" is on and the browser can.
+pub fn vibrate(pattern: [u32; 3]) {
+    if vibration() {
+        #[cfg(test)]
+        BUZZED.with(|b| b.set(Some(pattern)));
+        #[cfg(target_arch = "wasm32")]
+        if can_vibrate() {
+            // SAFETY: plain numbers only.
+            unsafe { js::arcade_device_vibrate(pattern[0], pattern[1], pattern[2]) }
+        }
+    }
+    #[cfg(not(any(test, target_arch = "wasm32")))]
+    let _ = pattern;
+}
+
+/// The last buzz asked for since the last call.
+#[cfg(test)]
+pub fn buzzed() -> Option<[u32; 3]> {
+    BUZZED.with(|b| b.take())
 }
 
 /// Whether to start in Vietnamese: any of the browser's languages is

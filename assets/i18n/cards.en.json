@@ -1,6 +1,6 @@
 {
   "PkPeekHint": "Drag up to peek, tap to turn",
-  "AutoFlip": "Flip my cards at once",
+  "AutoFlip": "Flip my cards",
   "PkAllIn": "All in!",
   "PkPreCheckFold": "Check/fold\nChk/fold",
   "PkPreCallAny": "Check/call\nChk/call",
@@ -54,7 +54,7 @@
   "TlChop": "Chop!",
   "TlInstant": "Instant win!",
   "TlHome": "Out!",
-  "AutoFinish": "Auto-finish (Tiến lên)",
+  "AutoFinish": "Auto-finish",
   "TlFirst": "1st",
   "TlSecond": "2nd",
   "TlThird": "3rd",

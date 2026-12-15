@@ -223,8 +223,9 @@ pub struct Poker {
     /// A move chosen ahead of the turn (Fold: check or fold; Call: call
     /// any), and the amount to call when it was chosen.
     pre: Option<(Action, u32)>,
-    /// The five-second warning has sounded this turn.
-    warned: bool,
+    /// The last of the turn's final five seconds that has ticked (6: none
+    /// yet).
+    warned: f32,
     /// Offline run: the hand number (1 to HANDS), the stacks it carries,
     /// whether the player chose to play this hand (anything but fold),
     /// and when the run's last hand was settled.
@@ -299,7 +300,7 @@ impl Poker {
             acts: [(0, 0); 6],
             before: None,
             pre: None,
-            warned: false,
+            warned: 6.0,
             hand_no: 0,
             stacks: [STACK; 6],
             played: false,
@@ -1299,12 +1300,12 @@ fn table_oval(portrait: bool) -> (Vec2, f32, f32) {
     }
 }
 
-/// Where the other seats sit, by count of players: positions round the
-/// table (clockwise from the player's left), the player at the bottom.
 fn back_at(spot: Vec2, j: usize) -> Vec2 {
     spot + vec2(22.0 + j as f32 * 9.0, 8.0)
 }
 
+/// Where the other seats sit, by count of players: positions round the
+/// table (clockwise from the player's left), the player at the bottom.
 fn seat_spots(portrait: bool, n: usize) -> Vec<Vec2> {
     let all: [Vec2; 5] = if portrait {
         [vec2(52.0, 440.0), vec2(52.0, 196.0), vec2(210.0, 112.0), vec2(368.0, 196.0), vec2(368.0, 440.0)]
@@ -1989,12 +1990,16 @@ impl Poker {
             }
         }
         if let Some(n) = self.net.as_ref().filter(|_| self.ready()) {
-            if n.turn_left > 0.0 && n.turn_left < 5.0 && !self.warned {
-                self.warned = true;
-                crate::sound::play_with(crate::sound::Sfx::Hit, 0.5, 1.6);
+            let second = n.turn_left.ceil();
+            if n.turn_left > 0.0 && second <= 5.0 && second < self.warned {
+                self.warned = second;
+                crate::sound::play(if second <= 1.0 { crate::sound::Sfx::TimerLast } else { crate::sound::Sfx::TimerTick });
+                if second == 5.0 {
+                    crate::device::vibrate([15, 0, 0]);
+                }
             }
         } else {
-            self.warned = false;
+            self.warned = 6.0;
         }
         if self.status != Status::Running {
             return;
@@ -2444,6 +2449,35 @@ mod tests {
         }
         assert_eq!(g.bar_line(&mut String::new()), (1, Some(g.stacks[0] as i32 - STACK as i32)));
         assert!(!g.live_while_paused(), "offline, still paused by the hub");
+    }
+
+    #[test]
+    fn the_last_five_seconds_of_the_player_s_turn_tick_with_one_buzz() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        g.layout(true);
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        g.screen = Screen::Online;
+        conn.borrow_mut().inbox.push(
+            "t=state\ngame=poker\nphase=playing\nyou=1\ncode=ABCDEFGH\n\
+seats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=human\nseats.1.name=Minh\n\
+hand.n=3\nhand.ply=0\nhand.turn=1\nhand.turnLeft=5500\nhand.turnTotal=15000\nhand.mine=3\nhand.board=0\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=1000\nhand.canRaise=true\n\
+hand.stacks.0=980\nhand.stacks.1=990\nhand.bets.0=20\nhand.bets.1=10\nhand.shown.0=0\nhand.shown.1=0"
+                .into(),
+        );
+        crate::device::buzzed();
+        let mut buzzes = 0;
+        for _ in 0..55 {
+            g.update(0.1, &Input::default());
+            buzzes += crate::device::buzzed().is_some() as u32;
+        }
+        assert!(g.ready(), "still the player's turn");
+        assert_eq!((g.warned, buzzes), (1.0, 1), "ticked down to the last second, one buzz at five");
     }
 
     #[test]

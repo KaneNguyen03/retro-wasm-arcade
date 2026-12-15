@@ -544,8 +544,7 @@ impl TienLen {
                     _ => Some(Refusal::NotYourTurn),
                 };
                 if let Some(r) = r {
-                    self.note = Some((Note::Refused(r), 0.0));
-                    self.wobble = 0.45;
+                    self.refuse(Note::Refused(r));
                 }
                 continue;
             }
@@ -657,6 +656,9 @@ impl TienLen {
                 }
                 self.pile.push(Played { cards: froms, seat, age: 0.0 });
                 sound::slap(cards.len(), if seat == 0 { 1.0 } else { 0.7 });
+                if seat == 0 && seated {
+                    crate::device::vibrate([12, 0, 0]);
+                }
             }
             None => sound::play_card(Sfx::Knock, if seat == 0 { 1.0 } else { 0.7 }),
         }
@@ -667,6 +669,7 @@ impl TienLen {
             self.banner = Some((Banner::Home(seat), 0.0));
         }
         if m.chop {
+            crate::device::vibrate([20, 40, 30]);
             let col = BOT_COLORS[seat as usize];
             self.banner = Some((Banner::Chop(seat), 0.0));
             self.fx.shake(7.0);
@@ -779,6 +782,9 @@ impl TienLen {
         self.fx.stars(p, GOLD, 26, 220.0);
         self.fx.ring(p, GOLD, 60.0);
         sound::play(if l == 0 { Sfx::Bonus } else { Sfx::Select });
+        if l == 0 && self.seated() {
+            crate::device::vibrate([40, 0, 0]);
+        }
     }
 
     /// A play or pass from this player: checked here (to explain a refusal
@@ -788,9 +794,7 @@ impl TienLen {
             return;
         }
         if let Err(r) = self.table.check(0, mv) {
-            self.note = Some((Note::Refused(r), 0.0));
-            self.wobble = 0.45;
-            sound::play_card(Sfx::Invalid, 1.0);
+            self.refuse(Note::Refused(r));
             return;
         }
         let Some(o) = self.online.as_mut() else { return };
@@ -840,9 +844,17 @@ impl TienLen {
         self.taps.guard(self.press_context());
         self.track_controls();
         let l = self.table_lay();
+        let mine = self.your_turn() && self.seated();
         let Some(o) = self.online.as_mut() else { return };
         o.age += dt;
+        let left = o.timer;
         o.timer = (o.timer - dt).max(0.0);
+        if let Some(sfx) = tick(left, o.timer).filter(|_| mine) {
+            sound::play(sfx);
+            if left.floor() == 5.0 {
+                crate::device::vibrate([15, 0, 0]);
+            }
+        }
         o.result_age += dt;
         if let Some(s) = &mut o.starts_in {
             *s = (*s - dt).max(0.0);
@@ -1802,6 +1814,11 @@ fn unsaved(v: Option<&TienLenView>) -> bool {
 #[cfg(test)]
 mod cases;
 
+fn tick(left: f32, now: f32) -> Option<Sfx> {
+    let second = left.floor();
+    (now < second && (1.0..=5.0).contains(&second)).then_some(if second == 1.0 { Sfx::TimerLast } else { Sfx::TimerTick })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1852,6 +1869,57 @@ mod tests {
 
     pub(super) fn set(s: &str) -> CardSet {
         CardSet::parse(s).unwrap()
+    }
+
+    #[test]
+    fn a_player_waiting_for_a_seat_hears_and_feels_nothing_of_the_bot_s_turn() {
+        let (mut g, conn) = online_game();
+        crate::device::buzzed();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 0, 0, set("4h 5d 6c"), None)), "").replace("you=0\nwaiting=-1\n", "waiting=0\n"));
+        frames(&mut g, 60);
+        assert!(g.table.turn == 0 && !g.seated(), "the bot in the seat to come is to move");
+        g.online.as_mut().unwrap().timer = 5.5;
+        frames(&mut g, 60);
+        assert_eq!(crate::device::buzzed(), None, "no turn buzz, no five-second buzz");
+    }
+
+    #[test]
+    fn a_play_the_table_refuses_shakes_and_buzzes() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 0, 0, set("4h 5d 6c"), None)), ""));
+        frames(&mut g, 60);
+        crate::device::buzzed();
+        conn.borrow_mut().inbox.push("t=refused\nreason=does_not_beat\n".to_string());
+        frames(&mut g, 1);
+        assert_eq!((g.note.map(|n| n.0), crate::device::buzzed()), (Some(Note::Refused(Refusal::DoesNotBeat)), Some([12, 40, 12])));
+        assert!(g.wobble <= super::super::SHAKE);
+    }
+
+    #[test]
+    fn the_player_s_last_five_seconds_tick_and_buzz_once() {
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 0, 0, set("4h 5d 6c"), None)), ""));
+        for _ in 0..300 {
+            if g.your_turn() {
+                break;
+            }
+            frames(&mut g, 1);
+        }
+        assert!(g.your_turn());
+        g.online.as_mut().unwrap().timer = 5.5;
+        crate::device::buzzed();
+        frames(&mut g, 30);
+        assert_eq!(crate::device::buzzed(), Some([15, 0, 0]), "a buzz at five seconds");
+        frames(&mut g, 135);
+        assert_eq!(crate::device::buzzed(), None, "and only that one");
+        let mut left = 5.5f32;
+        let mut ticks = Vec::new();
+        while left > 0.0 {
+            let now = (left - 1.0 / 30.0).max(0.0);
+            ticks.extend(tick(left, now));
+            left = now;
+        }
+        assert_eq!(ticks, [Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerLast], "5, 4, 3, 2, then the last second");
     }
 
     #[test]
@@ -2097,6 +2165,7 @@ mod tests {
                     assert!(!mark.overlaps(&z), "{size} {inset:?} three {three}: the mute mark {mark:?} meets the {what} {z:?}");
                 }
                 assert!(mark.x >= inset.left - 0.01 && mark.right() <= size.x - inset.right + 0.01, "{size} {inset:?} three {three}: the mute mark {mark:?} leaves the safe area");
+                assert!(m.distance(pod.at) >= 0.6 * pod.r, "{size} {inset:?} three {three}: the mute mark at {m} sits on the face at {}", pod.at);
             }
             assert!(seen > 0, "{size}: the seats have pods");
         }
