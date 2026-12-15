@@ -238,9 +238,10 @@ pub const CARD_GAMES: [&str; 2] = ["tien_len", "poker"];
 pub fn card_start(start: crate::tables::Start) -> (&'static str, crate::tables::Start) {
     use crate::tables::Start;
     let poker = matches!(&start, Start::Room(s) | Start::Table(s) if s.starts_with("poker:"));
+    let cut = |s: String| if poker { s["poker:".len()..].to_string() } else { s };
     let start = match start {
-        Start::Room(s) => Start::Room(s.trim_start_matches("poker:").into()),
-        Start::Table(s) => Start::Table(s.trim_start_matches("poker:").into()),
+        Start::Room(s) => Start::Room(cut(s)),
+        Start::Table(s) => Start::Table(cut(s)),
         s => s,
     };
     (if poker { "poker" } else { "tien_len" }, start)

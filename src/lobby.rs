@@ -19,6 +19,7 @@ use crate::sound::{self, Setting, Sfx};
 use crate::theme::{self, ty};
 use crate::ui::{self, ink, Icon, Insets, Scroll, Taps};
 use crate::{harness, post, table, table_ui, tables};
+use cards::{Card, Rank, Suit};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
@@ -184,15 +185,15 @@ fn card_tile(r: Rect, poker: bool, title: &str, meta: [S; 2], held: bool) {
     art::rect(band.x, band.bottom(), band.w, 18.0, p.s1);
     art::rect(band.x, band.bottom() - 1.5, band.w, 1.5, f.bumper);
     let c = band.center();
-    let cw = clampf((band.h - 16.0) / table::CARD_RATIO, 24.0, 38.0);
-    let card = |s: &str, dx: f32, turn: f32| {
+    let cw = clampf((band.h - 24.0) / table::CARD_RATIO, 24.0, 38.0);
+    let card = |rank: u8, suit: Suit, dx: f32, turn: f32| {
         let look = deck::Look { turn: turn.to_radians(), ..deck::PLAIN };
-        deck::face(c + vec2(dx, 0.0), cw, cards::Card::parse(s).expect("a card"), look, 0.0);
+        deck::face(c + vec2(dx, 0.0), cw, Card::new(Rank(rank), suit), look, 0.0);
     };
     if poker {
         table_ui::robot(c + vec2(-cw * 1.25, cw * 0.1), 14.0, 1, 0.0);
-        card("As", -cw * 0.32, -8.0);
-        card("Kh", cw * 0.32, 8.0);
+        card(Rank::ACE.0, Suit::Spades, -cw * 0.32, -8.0);
+        card(10, Suit::Hearts, cw * 0.32, 8.0);
         for i in 0..2 {
             let d = c + vec2(cw * 1.2, band.h * 0.3 - i as f32 * 4.0);
             art::disc(d, 9.0, p.gold);
@@ -200,8 +201,8 @@ fn card_tile(r: Rect, poker: bool, title: &str, meta: [S; 2], held: bool) {
         }
     } else {
         table_ui::robot(c + vec2(22.0 + cw * 0.75, cw * 0.15), 14.0, 3, 0.0);
-        for (s, dx, turn) in [("2s", -22.0, -9.0), ("2h", 0.0, 0.0), ("2d", 22.0, 10.0)] {
-            card(s, dx, turn);
+        for (suit, dx, turn) in [(Suit::Spades, -22.0, -9.0), (Suit::Hearts, 0.0, 0.0), (Suit::Diamonds, 22.0, 10.0)] {
+            card(Rank::TWO.0, suit, dx, turn);
         }
     }
     let room = r.w - 70.0;
