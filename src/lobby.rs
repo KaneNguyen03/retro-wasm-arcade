@@ -911,7 +911,7 @@ impl Lobby {
         let rows: [(Icon, S, &str, bool, bool); 6] = [
             (Icon::Speaker, S::Sound, "sound", sound_on, true),
             (Icon::Music, S::Music, "music", music_on, sound_on),
-            (Icon::Vibrate, S::Vibrate, "vibrate", crate::device::vibration(), crate::device::can_vibrate()),
+            (Icon::Vibrate, S::Vibrate, "vibrate", crate::device::vibration() && crate::device::can_vibrate(), crate::device::can_vibrate()),
             (Icon::Sun, S::Glow, "glow", glow_on, true),
             (Icon::Motion, S::Motion, "motion", reduced, true),
             (Icon::Games, S::AutoFinish, "auto_finish", auto_finish_on(), true),

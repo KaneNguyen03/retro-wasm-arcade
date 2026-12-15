@@ -1029,8 +1029,6 @@ impl TienLen {
         sound::pick(self.selected.len().checked_sub(1).map(|k| k.min(2)));
     }
 
-    /// A refused move or tap: the note, the picked cards and the reason
-    /// line shake, the refusal sound, a short buzz.
     fn refuse(&mut self, note: Note) {
         self.note = Some((note, 0.0));
         self.wobble = SHAKE;
@@ -1038,9 +1036,13 @@ impl TienLen {
         crate::device::vibrate([12, 40, 12]);
     }
 
+    fn seated(&self) -> bool {
+        self.online.as_ref().is_none_or(|o| o.view.as_ref().is_some_and(|v| v.table.you.is_some()))
+    }
+
     fn pick(&mut self, cards: CardSet) {
         if cards != self.selected {
-            sound::pick((cards.len() > self.selected.len()).then(|| cards.len() - 1));
+            sound::pick((cards.len() >= self.selected.len()).then(|| cards.len() - 1));
         }
         self.selected = cards;
         self.hinting = None;
@@ -1253,8 +1255,6 @@ fn medal_text(r: f32, w: f32) -> f32 {
     (r * 0.8 * (25.6 / w).min(1.0)).max(12.0)
 }
 
-/// How far across a refused pick is shaken with `left` of `SHAKE` to go: out
-/// 6, back 4, out 2, then still; never under reduced motion.
 fn shake_x(left: f32) -> f32 {
     let t = SHAKE - left;
     if left <= 0.0 || calm() {
@@ -1638,7 +1638,7 @@ impl TienLen {
             *age += dt;
         }
         let mark = self.turn_mark();
-        if mark & 1 == 1 && mark != self.turn_age.0 {
+        if mark & 1 == 1 && mark != self.turn_age.0 && self.seated() && !self.table.auto_pass(0) {
             sound::play(Sfx::YourTurn);
             crate::device::vibrate([25, 0, 0]);
         }
@@ -2748,6 +2748,28 @@ mod tests {
         assert_eq!((g.wobble, crate::device::buzzed()), (SHAKE, Some([12, 40, 12])));
         crate::lobby::set_reduced_motion(true);
         assert_eq!(shake_x(SHAKE - 0.04), 0.0, "never under reduced motion");
+    }
+
+    #[test]
+    fn a_tap_on_the_grey_play_button_on_the_player_s_turn_is_refused_with_a_shake() {
+        let mut g = rigged(["3c 4d 9h", "5s 6s", "7s 8s", "10s Js"], Some(0), Rules::BARE);
+        until_turn(&mut g);
+        crate::device::buzzed();
+        let p = g.geo().play.center();
+        tap(&mut g, p);
+        assert_eq!((g.note.map(|n| n.0), crate::device::buzzed()), (Some(Note::PickFirst), Some([12, 40, 12])));
+    }
+
+    #[test]
+    fn a_turn_that_will_pass_by_itself_does_not_buzz() {
+        let mut g = rigged(["3c", "5s 5h 9d", "7s 8s", "10s Js"], Some(1), Rules::BARE);
+        g.table.apply(1, Move::Play(set("5s 5h"))).unwrap();
+        g.table.apply(2, Move::Pass).unwrap();
+        g.table.apply(3, Move::Pass).unwrap();
+        assert!(g.table.auto_pass(0));
+        crate::device::buzzed();
+        idle(&mut g, 20);
+        assert_eq!(crate::device::buzzed(), None);
     }
 
     #[test]
