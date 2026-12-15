@@ -581,6 +581,27 @@ the 1000 it started with. Score: 10 for each hand the player chose to play
 500); at most 550, inside the server's 610 for Poker. Folding every hand
 scores 0.
 
+With a hand on the table (offline or online) Poker fills the window in dp
+(`table::layout` with `Kind::Poker`, `ArcadeGame::layout_fluid`), sharing
+Tiến lên's felt, action area and seat pods:
+- the opponents sit on fixed slots upright (one to five: N; NW, NE; NW, N,
+  NE; W, NW, NE, E; all five), round an ellipse on a wide window; on
+  compact and small phones W and E sit just over the prompt;
+- their two cards are tucked behind the porthole on the table's side, so
+  no card covers a face; at a showdown they turn face up beside the seat,
+  the hand's name under them and, during an all-in runout, a bar with its
+  chance to win;
+- the pot and board fill the band between the seats, the board's cards
+  shrinking to fit;
+- the player's cards rest on the near edge, the prompt over them, the
+  hand's name and the player's line over and under them on a regular
+  phone, beside them on compact phones and wide windows;
+- the raise presets and FOLD, CALL, RAISE sit in two rows under the felt
+  (a column on its right on a wide window).
+The entry screen and the online waiting room keep the fixed field for now.
+During an online hand LEAVE and SHARE are off the table: the app bar's
+back asks before leaving.
+
 ## How cards look (`src/cards_art.rs`)
 
 - **Classic** (default): white cards, grey edge, soft shadow; rank (drawn as

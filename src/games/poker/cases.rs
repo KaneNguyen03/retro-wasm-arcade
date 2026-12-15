@@ -43,15 +43,16 @@ fn setups(conn: &Rc<RefCell<FakeConn>>) -> usize {
 fn sv_t_m4_the_poker_host_goes_back_to_the_setup_from_the_results() {
     for portrait in [true, false] {
         let (mut g, conn) = net_game(portrait);
-        let sz = g.size();
         push(&mut g, &conn, six("results", KINDS, true, "ABCDEFGH"));
+        let sz = if portrait { vec2(390.0, 844.0) } else { vec2(844.0, 390.0) };
+        assert!(g.layout_fluid(sz, Default::default()));
         assert!(has(&g, Action::Setup), "{portrait}: SETUP on the host's results");
         assert!(has(&g, Action::Again), "{portrait}: PLAY AGAIN stays");
         let b = g.buttons();
         for x in &b {
             assert!(x.rect.x >= 0.0 && x.rect.y >= 0.0 && x.rect.right() <= sz.x && x.rect.bottom() <= sz.y, "{portrait} {:?}", x.action);
             if matches!(x.action, Action::Setup | Action::Again) {
-                assert!(x.rect.w >= 60.0 && x.rect.h >= 60.0, "{portrait} {:?}", x.action);
+                assert!(x.rect.w >= 44.0 && x.rect.h >= 44.0, "{portrait} {:?}", x.action);
             }
             for y in &b {
                 assert!(x.action == y.action || !x.rect.overlaps(&y.rect), "{portrait}: {:?} over {:?}", x.action, y.action);

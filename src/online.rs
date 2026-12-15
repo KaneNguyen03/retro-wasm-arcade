@@ -1018,6 +1018,34 @@ mod tests {
     }
 
     #[test]
+    fn a_session_says_saving_while_a_hand_is_on_its_way_not_saved_once_one_is_refused_and_where_its_points_are() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW + 0.1);
+        let (mut table, mut best, mut hands) = (Hands { result: None, dealt: false }, HighScore::load("online_test"), crate::HandRuns::default());
+        l.start("online_test");
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T1");
+        l.poll(NOW + 1.0);
+        table.result = Some(crate::games::HandResult { score: 400, won: true });
+        crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+        l.poll(NOW + 60.0);
+        hands.settle(&l);
+        assert_eq!(hands.earned(), Earned::Pending, "Saving… while the hand's finish is on its way");
+        w.borrow_mut().answer("/v1/runs/T1/finish", 422, "error=too_short");
+        l.poll(NOW + 61.0);
+        hands.settle(&l);
+        assert_eq!((hands.earned(), hands.local), (Earned::Failed, false), "Not saved, once a hand is refused");
+        let (mut l, _) = ledger(0);
+        let mut hands = crate::HandRuns::default();
+        table.result = Some(crate::games::HandResult { score: 400, won: true });
+        crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+        l.poll(NOW);
+        hands.settle(&l);
+        assert!(matches!(hands.earned(), Earned::Done(n) if n > 0) && hands.local, "points kept on this device say so");
+    }
+
+    #[test]
     fn a_session_of_ten_hands_sums_every_hand_s_points_though_the_ledger_keeps_eight() {
         let mut l = LocalLedger::load(NOW, &GAMES);
         let (mut table, mut best, mut hands) = (Hands { result: None, dealt: false }, HighScore::load("online_test"), crate::HandRuns::default());
