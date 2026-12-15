@@ -265,8 +265,7 @@ flowchart TD
   troutes -. "fetch: admit, socket" .-> table
   troutes -. "fetch: check, assign" .-> tlobby
   table -. "fetch: report, check" .-> tlobby
-  mods & rules & money & runs --> core
-  money --> rules
+  shr & rules & money & runs --> core
   core -. "loads core.wasm" .-> cw
 
   js -. "HTTPS" .-> index
