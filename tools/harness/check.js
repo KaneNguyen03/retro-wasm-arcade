@@ -324,6 +324,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("the shop, not built yet, has no tab", !st.targets.tab_shop, "tab_shop is a target");
     const featured = st.targets.featured_card;
     check("the featured Play button is on the featured card", featured && inside(st.targets.featured, featured), `featured ${JSON.stringify(st.targets.featured)}, featured_card ${JSON.stringify(featured)}`);
+    const below = ["tien_len", "poker"].filter((id) => games.some((g) => g.id === id) && !(st.targets[id] && st.targets[id].h >= 149.5));
+    check("the card games open the hub, whole, before any scrolling", below.length === 0, `not wholly in view: ${below.join(", ")}`);
     const image = await shot("", "lobby");
     const whole = measure(image);
     check("not blank", !isBlank(whole), `${whole.colors} colours, ${(whole.edges * 100).toFixed(2)}% edges`);
@@ -366,6 +368,15 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     st = await d.state();
     note(`lobby scrolls ${st.scrollMax.toFixed(0)} px`);
     await shot("scrolled", "lobby, scrolled to the end");
+    await d.scrollBy(-st.scrollMax - 100);
+    await d.reveal("card_room", 6);
+    await d.press("card_room", 2);
+    const pick = await d.until((a) => a.targets.pick_tien_len && a.targets.pick_poker, 20);
+    check("the private-room button asks which card game", Boolean(pick), "no pick sheet");
+    await shot("pick", "the private-room sheet: which card game");
+    await page.keyboard.press("Escape");
+    const shut = await d.until((a) => !a.targets.pick_tien_len, 20);
+    check("Esc closes the pick sheet", Boolean(shut), "still open");
   });
 
   // --- Lobby: Ranking, Profile, settings, Vietnamese ----------------------

@@ -18,7 +18,7 @@ use crate::points::{self, Board, Ledger};
 use crate::sound::{self, Setting, Sfx};
 use crate::theme::{self, ty};
 use crate::ui::{self, ink, Icon, Insets, Scroll, Taps};
-use crate::{harness, post};
+use crate::{harness, post, table, table_ui, tables};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
@@ -129,19 +129,96 @@ pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
     let cols = if room < 520.0 { 2 } else { 3 };
     let card_w = (room - GAP * (cols as f32 - 1.0)) / cols as f32;
     let card_h = card_w * 0.56 + 66.0;
-    (0..count)
+    let mut cards: Vec<Rect> = (0..count)
         .map(|i| {
             let (row, col) = (i / cols, i % cols);
             Rect::new(p + col as f32 * (card_w + GAP), top + row as f32 * (card_h + GAP), card_w, card_h)
         })
-        .collect()
+        .collect();
+    if let Some(last) = cards.last_mut().filter(|_| count > 1 && count % cols == 1) {
+        *last = Rect::new(p, last.y, room, card_h);
+    }
+    cards
 }
 
-/// The featured card: its rectangle (relative to the content) and whether
-/// the preview sits beside the text rather than above it. On a short
-/// window (a phone on its side) it stays under half the height, so the
-/// first row of game cards shows.
-fn featured(width: f32, height: f32) -> (Rect, bool) {
+/// The card games' section on top of the Games tab, relative to the
+/// content: the row back to a table that waits, the heading's baseline,
+/// "Nhập mã", the two game tiles, the private-room button (a third tile on
+/// a wide screen), and where the section ends.
+pub struct CardHub {
+    pub resume: Option<Rect>,
+    pub head: f32,
+    pub code: Rect,
+    pub tiles: [Rect; 2],
+    pub room: Rect,
+    pub bottom: f32,
+}
+
+pub fn card_hub(width: f32, height: f32, resume: bool) -> CardHub {
+    let (p, w) = column(width);
+    let resume = resume.then(|| Rect::new(p, 12.0, w, 60.0));
+    let top = if resume.is_some() { 84.0 } else { 12.0 };
+    let y = top + 48.0;
+    let wide = w >= 600.0;
+    let th = if height < 500.0 { clampf(height - y - 20.0, 150.0, 236.0) } else if wide { 236.0 } else { 200.0 };
+    let (tiles, room) = if wide {
+        let tw = ((w - 32.0) / 3.0).min(300.0);
+        let x = p + (w - 3.0 * tw - 32.0) / 2.0;
+        let at = |k: f32| Rect::new(x + k * (tw + 16.0), y, tw, th);
+        ([at(0.0), at(1.0)], at(2.0))
+    } else {
+        let tw = (w - 16.0) / 2.0;
+        ([Rect::new(p, y, tw, th), Rect::new(p + tw + 16.0, y, tw, th)], Rect::new(p, y + th + 12.0, w, 52.0))
+    };
+    CardHub { resume, head: top + 30.0, code: Rect::new(p + w - 110.0, top + 2.0, 110.0, 44.0), tiles, room, bottom: room.bottom().max(y + th) }
+}
+
+/// A card game's tile: felt with its cards (and a robot peeking out), the
+/// title, two lines and a play disc; pressed, it sinks 2.
+fn card_tile(r: Rect, poker: bool, title: &str, meta: [S; 2], held: bool) {
+    let (p, f) = (theme::CHROME, deck::pal());
+    let r = if held { r.offset(vec2(0.0, 2.0)) } else { r };
+    kit::surface(r, 18.0, p.s1, p.line);
+    let band = Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, (r.h - 96.0).max(48.0));
+    art::rrect_v(Rect::new(band.x, band.y, band.w, band.h + 18.0), 17.0, f.felt_c, f.felt_e);
+    art::rect(band.x, band.bottom(), band.w, 18.0, p.s1);
+    art::rect(band.x, band.bottom() - 1.5, band.w, 1.5, f.bumper);
+    let c = band.center();
+    let cw = clampf((band.h - 16.0) / table::CARD_RATIO, 24.0, 38.0);
+    let card = |s: &str, dx: f32, turn: f32| {
+        let look = deck::Look { turn: turn.to_radians(), ..deck::PLAIN };
+        deck::face(c + vec2(dx, 0.0), cw, cards::Card::parse(s).expect("a card"), look, 0.0);
+    };
+    if poker {
+        table_ui::robot(c + vec2(-cw * 1.25, cw * 0.1), 14.0, 1, 0.0);
+        card("As", -cw * 0.32, -8.0);
+        card("Kh", cw * 0.32, 8.0);
+        for i in 0..2 {
+            let d = c + vec2(cw * 1.2, band.h * 0.3 - i as f32 * 4.0);
+            art::disc(d, 9.0, p.gold);
+            art::ring(d, 6.0, 1.6, alpha(pal::WHITE, 0.7));
+        }
+    } else {
+        table_ui::robot(c + vec2(22.0 + cw * 0.75, cw * 0.15), 14.0, 3, 0.0);
+        for (s, dx, turn) in [("2s", -22.0, -9.0), ("2h", 0.0, 0.0), ("2d", 22.0, 10.0)] {
+            card(s, dx, turn);
+        }
+    }
+    let room = r.w - 70.0;
+    ui::text_fit(title, r.x + 14.0, band.bottom() + 30.0, 18.0, r.w - 28.0, p.text_hi);
+    for (k, s) in meta.into_iter().enumerate() {
+        ui::text_fit(tr(s), r.x + 14.0, band.bottom() + 52.0 + k as f32 * 18.0, ty::LABEL, room, p.text_mid);
+    }
+    let d = vec2(r.right() - 32.0, r.bottom() - 32.0);
+    art::disc(d, 18.0, p.accent);
+    Frame::new(d, 0.0, 1.0).tri((-4.0, -7.0), (-4.0, 7.0), (8.0, 0.0), p.accent_ink);
+}
+
+/// The featured card, under the card games ending at `top`: its rectangle
+/// (relative to the content) and whether the preview sits beside the text
+/// rather than above it. On a short window (a phone on its side) it stays
+/// under half the height.
+fn featured(width: f32, height: f32, top: f32) -> (Rect, bool) {
     let (p, w) = column(width);
     let side = w >= 600.0 || (height < 500.0 && w >= 420.0);
     let h = if height < 500.0 && side {
@@ -151,7 +228,7 @@ fn featured(width: f32, height: f32) -> (Rect, bool) {
     } else {
         clampf(w * 0.42, 130.0, 200.0) + 140.0
     };
-    (Rect::new(p, 16.0, w, h), side)
+    (Rect::new(p, top + 16.0, w, h), side)
 }
 
 const FEATURED_STRIP: f32 = 120.0;
@@ -257,6 +334,11 @@ pub struct Lobby {
     hover: Option<usize>,
     /// Which game the featured card shows.
     pub featured: usize,
+    /// The card game to pick, for a new private room (`true`) or a code.
+    pick: Option<bool>,
+    /// A table this device sits at (its game and id), read again each
+    /// second, and when.
+    table: (f32, Option<(&'static str, String)>),
 }
 
 impl Lobby {
@@ -277,6 +359,8 @@ impl Lobby {
             music_wanted: sound::setting() != Setting::EffectsOnly,
             hover: None,
             featured,
+            pick: None,
+            table: (0.0, None),
         }
     }
 
@@ -346,9 +430,16 @@ impl Lobby {
             self.nickname = crate::device::nickname();
         }
 
-        // The sheet takes the input while it is up.
+        let picking = self.pick.is_some();
+        self.table.0 -= cx.dt;
+        if self.table.0 <= 0.0 {
+            let stored = tables::take_start().map(games::card_start);
+            self.table = (1.0, stored.and_then(|(id, s)| if let tables::Start::Table(t) = s { Some((id, t)) } else { None }));
+        }
+
+        // A sheet takes the input while it is up.
         let mut under = *taps;
-        if self.sheet.is_some() {
+        if self.sheet.is_some() || self.pick.is_some() {
             under.enabled = false;
         }
 
@@ -392,7 +483,10 @@ impl Lobby {
 
         // Keys: 1-5 start a game, Esc closes the sheet.
         let mut start = chosen;
-        if self.sheet.is_none() && taps.enabled {
+        if picking {
+            start = self.pick_sheet(cx, taps);
+        }
+        if self.sheet.is_none() && self.pick.is_none() && taps.enabled {
             let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7];
             for (i, k) in keys.iter().enumerate().take(cx.games.len()) {
                 if is_key_pressed(*k) {
@@ -412,8 +506,8 @@ impl Lobby {
     fn content_height(&self, cx: &Ctx, area: Rect) -> f32 {
         match self.section {
             Section::Games => {
-                let (f, _) = featured(area.w, area.h);
-                let cards = grid(cx.games.len().saturating_sub(1), area.w, f.bottom() + heading_gap(area.h));
+                let (f, _) = featured(area.w, area.h, card_hub(area.w, area.h, self.table.1.is_some()).bottom);
+                let cards = grid(cx.games.len().saturating_sub(1 + games::CARD_GAMES.len()), area.w, f.bottom() + heading_gap(area.h));
                 cards.last().map_or(f.bottom(), |c| c.bottom()) + 24.0
             }
             Section::Ranking => match cx.ledger.board() {
@@ -513,6 +607,30 @@ impl Lobby {
         }
     }
 
+    /// The sheet asking which card game, for a new private room or a code
+    /// to type; a row starts that game on it.
+    fn pick_sheet(&mut self, cx: &Ctx, taps: &Taps) -> Option<usize> {
+        let (create, p) = (self.pick?, theme::CHROME);
+        let s = kit::Sheet::new(cx.w, cx.h, cx.inset.bottom, 72.0, 2);
+        s.draw(cx.w, cx.h, 1.0);
+        text(tr(if create { S::CardsRoomShort } else { S::CardsCode }), s.panel.x + 20.0, s.panel.y + 34.0, 20.0, p.text_hi);
+        text(tr(S::CardsPick), s.panel.x + 20.0, s.panel.y + 58.0, ty::LABEL, p.text_mid);
+        let mut chosen = None;
+        for (k, (i, game)) in cx.games.iter().enumerate().filter(|(_, g)| games::CARD_GAMES.contains(&g.id())).enumerate() {
+            let r = s.row(k);
+            kit::row(r, if game.id() == "poker" { Icon::Table } else { Icon::Cards }, game.title(), p.text_hi, taps.held(r));
+            harness::target(["pick_tien_len", "pick_poker"][k.min(1)], r, cx.ui.scale);
+            if taps.tapped(r) {
+                games::open_online(game.id(), if create { tables::Start::Create } else { tables::Start::Ask });
+                chosen = Some(i);
+            }
+        }
+        if chosen.is_some() || s.outside(taps) || (taps.enabled && (is_key_pressed(KeyCode::Escape) || cx.back)) {
+            self.pick = None;
+        }
+        chosen
+    }
+
     fn draw_toast(&self, cx: &Ctx, shell: &Shell) {
         let Some((s, age)) = self.toast else { return };
         let y = if shell.rail { cx.h - cx.inset.bottom - 24.0 } else { shell.nav.y - 16.0 };
@@ -533,10 +651,82 @@ impl Lobby {
         let preview_t = |i: usize| if reduced { 2.0 + i as f32 * 1.7 } else { cx.clock + i as f32 * 1.7 };
         let today = (crate::device::local_now() / 86_400.0) as u32;
 
+        // The card games.
+        let card = |i: &usize| games::CARD_GAMES.contains(&cx.games[*i].id());
+        let hub = card_hub(area.w, area.h, self.table.1.is_some());
+        let (cx0, cw) = column(area.w);
+        if let (Some(r), Some((id, t))) = (hub.resume.map(at), &self.table.1) {
+            let held = taps.held(r);
+            kit::surface(r, 18.0, if held { p.accent_soft } else { alpha(p.accent_soft, 0.7) }, p.accent);
+            art::disc(vec2(r.x + 20.0, r.center().y), 4.0, p.accent);
+            let title = cx.games.iter().find(|g| g.id() == *id).map_or("", |g| g.title());
+            label(format_args!("{} · {title}", tr(S::SheetBack)), |s| ui::text_fit(s, r.x + 36.0, r.y + 26.0, 16.0, r.w - 72.0, p.text_hi));
+            ui::text_fit(tr(S::CardsBackLine), r.x + 36.0, r.y + 46.0, ty::LABEL, r.w - 72.0, p.text_mid);
+            let v = vec2(r.right() - 22.0, r.center().y);
+            art::seg(v + vec2(-4.0, -7.0), v, 2.0, p.text_mid);
+            art::seg(v + vec2(-4.0, 7.0), v, 2.0, p.text_mid);
+            if visible(r) {
+                harness::target("card_resume", r, cx.ui.scale);
+            }
+            if taps.tapped(r) {
+                chosen = cx.games.iter().position(|g| g.id() == *id);
+                games::open_online(id, tables::Start::Table(t.clone()));
+            }
+        }
+        text(tr(S::CardsHead), o.x + cx0, o.y + hub.head, 20.0, p.text_hi);
+        let code = at(hub.code);
+        let code_w = text_width(tr(S::CardsCode), ty::BODY);
+        text(tr(S::CardsCode), code.right() - code_w - 4.0, code.center().y + 5.0, ty::BODY, if taps.held(code) { p.accent_press } else { p.accent });
+        if visible(code) {
+            harness::target("card_code", code, cx.ui.scale);
+        }
+        if taps.tapped(code) {
+            self.pick = Some(false);
+        }
+        for (k, (i, game)) in cx.games.iter().enumerate().filter(|(i, _)| card(i)).enumerate().take(2) {
+            let r = at(hub.tiles[k]);
+            let poker = game.id() == "poker";
+            let meta = if poker { [S::CardsPkMeta, S::CardsPkMeta2] } else { [S::CardsTlMeta, S::CardsTlMeta2] };
+            card_tile(r, poker, game.title(), meta, taps.held(r));
+            if let Some(v) = shown(r) {
+                harness::target(game.id(), v, cx.ui.scale);
+            }
+            if taps.tapped(r) {
+                chosen = Some(i);
+            }
+        }
+        let room = at(hub.room);
+        let held = taps.held(room);
+        if room.h > 60.0 {
+            let r = if held { room.offset(vec2(0.0, 2.0)) } else { room };
+            kit::surface(r, 18.0, if held { p.s2 } else { p.s1 }, p.line);
+            for side in 0..4 {
+                let (a, b) = [(r.point(), vec2(r.right(), r.y)), (vec2(r.right(), r.y), vec2(r.right(), r.bottom())), (vec2(r.x, r.bottom()), vec2(r.right(), r.bottom())), (r.point(), vec2(r.x, r.bottom()))][side];
+                let n = ((b - a).length() / 12.0) as usize;
+                for d in 1..n.saturating_sub(1) {
+                    let k = d as f32 / n as f32;
+                    art::seg(a.lerp(b, k), a.lerp(b, k + 0.5 / n as f32), 1.5, p.accent);
+                }
+            }
+            art::disc(r.center() - vec2(0.0, 20.0), 22.0, p.accent_soft);
+            art::seg(r.center() - vec2(9.0, 20.0), r.center() - vec2(-9.0, 20.0), 3.0, p.accent);
+            art::seg(r.center() - vec2(0.0, 29.0), r.center() - vec2(0.0, 11.0), 3.0, p.accent);
+            ui::center_fit(tr(S::CardsRoomShort), r.center().x, r.center().y + 30.0, 18.0, r.w - 28.0, p.text_hi);
+        } else {
+            kit::button(room, tr(S::CardsRoom), kit::Kind::Secondary, true, if held { 1.0 } else { 0.0 }, 1.0);
+        }
+        if visible(room) {
+            harness::target("card_room", room, cx.ui.scale);
+        }
+        if taps.tapped(room) {
+            self.pick = Some(true);
+        }
+
         // Featured.
-        let (f, side) = featured(area.w, area.h);
+        let (f, side) = featured(area.w, area.h, hub.bottom);
         let f = at(f);
-        let fi = self.featured.min(cx.games.len() - 1);
+        let arcade: Vec<usize> = (0..cx.games.len()).filter(|i| !card(i)).collect();
+        let fi = arcade[self.featured % arcade.len()];
         let game = &cx.games[fi];
         let strip = side && f.h <= FEATURED_STRIP;
         let pad = if strip { 8.0 } else { 12.0 };
@@ -598,7 +788,6 @@ impl Lobby {
         // Heading.
         let gap = heading_gap(area.h);
         let head_y = f.bottom() + gap - 16.0;
-        let (cx0, cw) = column(area.w);
         text(tr(S::MoreGames), o.x + cx0, head_y, ty::LABEL, p.text_mid);
         if !cx.touch {
             let hint = tr(S::HintKeys);
@@ -608,7 +797,7 @@ impl Lobby {
             }
         }
 
-        let listed: Vec<usize> = (0..cx.games.len()).filter(|&i| i != fi).collect();
+        let listed: Vec<usize> = arcade.into_iter().filter(|&i| i != fi).collect();
         let cards = grid(listed.len(), area.w, f.bottom() - o.y + gap);
         let mut hover = None;
         for (rel, &i) in cards.iter().zip(&listed) {
@@ -623,7 +812,7 @@ impl Lobby {
                 hover = Some(i);
             }
             kit::surface(r, 16.0, if held { p.s2 } else { p.s1 }, if hot { p.text_low } else { p.line });
-            let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.w * 0.56 - 6.0);
+            let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 72.0);
             draw_preview(game.as_ref(), cx.ui, screen, area, preview_t(i));
             if held {
                 art::rect(screen.x, screen.y, screen.w, screen.h, alpha(p.bg, 0.3));
@@ -1255,7 +1444,7 @@ mod tests {
         for (sw, sh) in SHAPES {
             let (w, h) = view_size(sw, sh);
             let content = shell(w, h, Insets::default()).content;
-            let (f, _) = featured(content.w, content.h);
+            let (f, _) = featured(content.w, content.h, 0.0);
             assert!(f.x >= 0.0 && f.right() <= content.w + 0.01);
             let cards = grid(6, content.w, f.bottom() + 56.0);
             for (i, a) in cards.iter().enumerate() {
@@ -1278,7 +1467,7 @@ mod tests {
     fn every_section_uses_one_content_width() {
         for width in [358.0, 680.0, 1012.0, 1400.0] {
             let (x, w) = column(width);
-            let (f, _) = featured(width, 700.0);
+            let (f, _) = featured(width, 700.0, 0.0);
             let rank = ranking_layout(width);
             for r in [f, rank.head, rank.note] {
                 assert!((r.x - x).abs() < 0.01 && (r.w - w).abs() < 0.01, "{width}: {r:?}");
@@ -1288,18 +1477,62 @@ mod tests {
     }
 
     #[test]
-    fn on_a_phone_on_its_side_the_first_row_of_cards_shows() {
-        for (sw, sh) in [(844.0, 390.0), (667.0, 375.0), (740.0, 300.0)] {
+    fn the_card_games_open_the_hub_whole_upright_and_on_its_side() {
+        for (sw, sh) in [(390.0, 844.0), (844.0, 390.0), (667.0, 375.0), (740.0, 300.0), (1100.0, 700.0)] {
             let (w, h) = view_size(sw, sh);
             let content = shell(w, h, Insets::default()).content;
-            let (f, _) = featured(content.w, content.h);
-            let first = grid(6, content.w, f.bottom() + heading_gap(content.h))[0];
-            assert!(f.h <= content.h * 0.55 && f.h <= 120.0, "{sw}x{sh}: featured {} of {}", f.h, content.h);
-            // At least the top of the preview; a very short window (a phone
-            // under the browser's bar) shows the card's edge.
-            let peek = if content.h >= 300.0 { 64.0 } else { 24.0 };
-            assert!(first.y + peek < content.h, "{sw}x{sh}: the first card starts at {} of {}", first.y, content.h);
+            let hub = card_hub(content.w, content.h, false);
+            for t in hub.tiles {
+                assert!(t.bottom() <= content.h, "{sw}x{sh}: a card game's tile ends at {} of {}", t.bottom(), content.h);
+            }
+            if sh > sw {
+                assert!(hub.bottom <= content.h, "{sw}x{sh}: the private-room button is below the fold");
+            }
+            let (f, _) = featured(content.w, content.h, hub.bottom);
+            assert!(f.y >= hub.bottom && (content.h >= 500.0 || f.h <= 120.0), "{sw}x{sh}: featured {f:?} after {}", hub.bottom);
         }
+    }
+
+    #[test]
+    fn the_card_section_fits_the_column_and_its_targets_are_apart() {
+        for (sw, sh) in SHAPES {
+            let (w, h) = view_size(sw, sh);
+            let content = shell(w, h, Insets::default()).content;
+            let (x, cw) = column(content.w);
+            for resume in [false, true] {
+                let hub = card_hub(content.w, content.h, resume);
+                let mut all = vec![hub.code, hub.room];
+                all.extend(hub.tiles);
+                all.extend(hub.resume);
+                for (i, a) in all.iter().enumerate() {
+                    assert!(a.x >= x - 0.01 && a.right() <= x + cw + 0.01, "{sw}x{sh}: {a:?} leaves the column");
+                    assert!(a.w >= ui::MIN_TARGET && a.h >= ui::MIN_TARGET, "{sw}x{sh}: {a:?} is too small");
+                    for b in all.iter().skip(i + 1) {
+                        assert!(a.intersect(*b).is_none(), "{sw}x{sh}: {a:?} meets {b:?}");
+                    }
+                }
+                assert!(hub.tiles[0].y >= hub.head && hub.bottom >= hub.tiles[0].bottom());
+            }
+        }
+    }
+
+    #[test]
+    fn an_odd_last_game_card_takes_the_whole_row() {
+        let (x, w) = column(390.0);
+        assert_eq!((grid(5, 390.0, 0.0)[4].x, grid(5, 390.0, 0.0)[4].w), (x, w));
+        assert!(grid(4, 390.0, 0.0)[3].w < w / 2.0, "an even row stays in two columns");
+        let (x, w) = column(1012.0);
+        let wide = grid(4, 1012.0, 0.0);
+        assert_eq!((wide[3].x, wide[3].w), (x, w));
+        assert_eq!(wide[3].h, wide[0].h);
+    }
+
+    #[test]
+    fn a_stored_table_or_link_names_its_card_game() {
+        use crate::tables::Start;
+        assert_eq!(games::card_start(Start::Table("poker:t-1".into())), ("poker", Start::Table("t-1".into())));
+        assert_eq!(games::card_start(Start::Room("ABCDEFGH".into())), ("tien_len", Start::Room("ABCDEFGH".into())));
+        assert_eq!(games::card_start(Start::Create), ("tien_len", Start::Create));
     }
 
     #[test]

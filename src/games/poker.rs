@@ -1714,6 +1714,8 @@ impl ArcadeGame for Poker {
             match start {
                 tables::Start::Room(c) => n.conn.join(Join::Code, &format!("poker:{c}")),
                 tables::Start::Table(t) => n.conn.join(Join::Resume, &t),
+                tables::Start::Create => n.conn.join(Join::Create, &format!("poker:{ROOM_ID}:{ROOM_SEATS}")),
+                tables::Start::Ask => self.asked = Some(tables::Asked::new(n.conn.as_mut(), true)),
             };
             self.net = Some(n);
             self.screen = Screen::Online;
@@ -3050,6 +3052,12 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         let mut g = Poker::new();
         g.click(Action::Create);
         assert_eq!((g.screen, g.net.is_some()), (Screen::Online, true), "Tạo phòng joins at once, no menu between");
+        for (start, asks) in [(tables::Start::Create, false), (tables::Start::Ask, true)] {
+            open_online(start);
+            let mut g = Poker::new();
+            g.reset();
+            assert_eq!((g.screen, g.net.is_some(), g.asked.is_some()), (Screen::Online, true, asks), "from the hub");
+        }
     }
 
     #[test]

@@ -474,6 +474,11 @@ impl TienLen {
         match start {
             tables::Start::Room(code) => o.join(Join::Code, &code),
             tables::Start::Table(id) => o.join(Join::Resume, &id),
+            tables::Start::Create => o.join(Join::Create, ROOM_IDS[0]),
+            tables::Start::Ask => {
+                o.asked = Some(tables::Asked::new(o.conn.as_mut(), false));
+                o.screen = Screen::Joining;
+            }
         }
         self.online = Some(o);
         true
@@ -1920,6 +1925,17 @@ mod tests {
             left = now;
         }
         assert_eq!(ticks, [Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerTick, Sfx::TimerLast], "5, 4, 3, 2, then the last second");
+    }
+
+    #[test]
+    fn the_hub_opens_a_new_room_or_the_code_prompt() {
+        for (start, asks) in [(tables::Start::Create, false), (tables::Start::Ask, true)] {
+            open_online(start);
+            let mut g = TienLen::new();
+            assert!(g.start_pending_online());
+            let o = g.online.as_ref().unwrap();
+            assert_eq!((o.screen == Screen::Joining, o.asked.is_some()), (true, asks));
+        }
     }
 
     #[test]

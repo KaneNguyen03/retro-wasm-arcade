@@ -230,6 +230,31 @@ pub fn write_line(stats: &[Stat], out: &mut String) {
     }
 }
 
+/// The card games: the hub gives them a section of their own.
+pub const CARD_GAMES: [&str; 2] = ["tien_len", "poker"];
+
+/// Which card game a start is for (a "poker:" prefix, as links and stored
+/// tables carry, picks Poker) and the start without the prefix.
+pub fn card_start(start: crate::tables::Start) -> (&'static str, crate::tables::Start) {
+    use crate::tables::Start;
+    let poker = matches!(&start, Start::Room(s) | Start::Table(s) if s.starts_with("poker:"));
+    let start = match start {
+        Start::Room(s) => Start::Room(s.trim_start_matches("poker:").into()),
+        Start::Table(s) => Start::Table(s.trim_start_matches("poker:").into()),
+        s => s,
+    };
+    (if poker { "poker" } else { "tien_len" }, start)
+}
+
+/// Opens the card game `id` on `start` when it next starts.
+pub fn open_online(id: &str, start: crate::tables::Start) {
+    if id == "poker" {
+        poker::open_online(start);
+    } else {
+        tien_len::open_online(start);
+    }
+}
+
 /// All games, in menu order.
 pub fn all() -> Vec<Box<dyn ArcadeGame>> {
     vec![
