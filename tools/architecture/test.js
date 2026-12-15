@@ -172,9 +172,9 @@ try {
   });
   run("fail", "import X = require(...) from outside", ({ write }) => write("server/src/extra.ts", 'import X = require("../../web/arcade_net.js");\n'));
   run("fail", "an unterminated block comment hiding an import", ({ write }) => write("server/src/extra.ts", 'export const k = 1;\n/* import { x } from "../../web/arcade_net.js";\n'));
-  run("fail", "a postfix ++ before a division, then an import into tables/", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nlet a = 1; export const b = a++ / 2; import { SEATS } from "./tables/config"; export const c = SEATS;\n'));
-  run("fail", "a regex with a quote after if (...), then an import into tables/", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nconst q = 1; if (q) /"/.test(""); import { SEATS } from "./tables/config"; export const c = SEATS;\n'));
-  run("fail", "a regex with a backtick after while (...), then an import into tables/", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nlet n = 0;\nwhile (n++ < 1) /`/.test("");\nimport { SEATS } from "./tables/config";\nexport const c = SEATS;\n'));
+  run("fail", "a postfix ++ before a division, then an import into tables/", ({ edit }) => edit("server/src/time.ts", (t) => t + '\nlet a = 1; export const b = a++ / 2; import { SEATS } from "./tables/config"; export const c = SEATS;\n'));
+  run("fail", "a regex with a quote after if (...), then an import into tables/", ({ edit }) => edit("server/src/time.ts", (t) => t + '\nconst q = 1; if (q) /"/.test(""); import { SEATS } from "./tables/config"; export const c = SEATS;\n'));
+  run("fail", "a regex with a backtick after while (...), then an import into tables/", ({ edit }) => edit("server/src/time.ts", (t) => t + '\nlet n = 0;\nwhile (n++ < 1) /`/.test("");\nimport { SEATS } from "./tables/config";\nexport const c = SEATS;\n'));
   run("pass", "a division after a call is not a regex", ({ write }) => write("server/src/extra.ts", 'const f = (x: number) => x;\nexport const d = f(4) / 2 / f(1);\nexport const s = "it\'s";\n'));
   run("pass", "a comment that names a path inside server/src", ({ write }) => write("server/src/extra.ts", '// see "./gen/proto"\nexport const k = 1;\n'));
   run("fail", "a comment that names another domain's file", ({ write }) => write("server/src/extra.ts", '// see "./tables/config"\nexport const k = 1;\n'), false, "did not read as an import");
@@ -256,7 +256,7 @@ try {
   });
   run("fail", "GameId changes shape and the adapter rule cannot run", ({ edit }) => edit("server/src/tables/config.ts", (t) => t.replace(/export type GameId = [^;]+;/, 'export const GAME_IDS = ["tien_len", "poker"] as const;\nexport type GameId = (typeof GAME_IDS)[number];')));
 
-  run("fail", "a top-level module reaches into tables/", ({ edit }) => edit("server/src/games.ts", prepend('import { SEATS } from "./tables/config";')));
+  run("fail", "a top-level module reaches into tables/", ({ edit }) => edit("server/src/time.ts", prepend('import { SEATS } from "./tables/config";')));
   run("fail", "a top-level module imports the tables/ directory", ({ write }) => {
     write("server/src/tables/index.ts", 'export * from "./config";\n');
     write("server/src/extra.ts", 'import { SEATS } from "./tables";\n');
@@ -264,7 +264,7 @@ try {
   run("fail", "a module in a new subdirectory reaches into tables/", ({ write }) => write("server/src/util/x.ts", 'import { SEATS } from "../tables/config";\n'));
   run("fail", "tables/ imports a value from index.ts", ({ edit }) => edit("server/src/tables/lobby.ts", (t) => t.replace('import type { Env } from "../index";', 'import { Env } from "../index";')));
   run("fail", "a value import of index.ts through \"../\"", ({ edit }) => edit("server/src/tables/lobby.ts", (t) => t.replace('import type { Env } from "../index";', 'import { Env } from "../";')));
-  run("fail", "a top-level module imports a value from index.ts", ({ edit }) => edit("server/src/games.ts", prepend('import { Env } from "./index";')));
+  run("fail", "a top-level module imports a value from index.ts", ({ edit }) => edit("server/src/time.ts", prepend('import { Env } from "./index";')));
   run("fail", "a second module loads the wasm", ({ edit }) => edit("server/src/coins/escrow.ts", prepend('import w from "../core.wasm";')));
   run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/coins/escrow.ts", prepend('import w from "../core.wasm?module";')));
   run("fail", "server code swaps the wasm module", ({ write }) => write("server/src/extra.ts", 'import { useModule } from "./core";\nexport const swap = useModule;\n'));
@@ -306,8 +306,7 @@ try {
   domain("fail", "shared code imports a domain", [api("coins"), ["server/src/shared/http.ts", 'import { COINS } from "../coins/api";\nexport const H = COINS;\n']], "shared/ may not use coins/");
   domain("pass", "a domain imports shared code, folder and loose", [["server/src/shared/http.ts", "export const H = 1;\n"], ["server/src/coins/pay.ts", 'import { H } from "../shared/http";\nimport { dayOf } from "../time";\nexport const P = [H, dayOf];\n']]);
   domain("fail", "a file outside every domain imports a domain", [api("coins"), ["server/src/extra.ts", 'import { COINS } from "./coins/api";\nexport const E = COINS;\n']], "outside every domain may not use coins/");
-  domain("fail", "a loose file is held to its domain's graph", [["server/src/board/top.ts", 'import { judge } from "../games";\nexport const T = judge;\n']], "board/ may not use runs/");
-  domain("pass", "a loose file is its domain's public file", [["server/src/tables/pay.ts", 'import { judge } from "../games";\nexport const P = judge;\n']]);
+  domain("fail", "a loose file is held to its domain's graph", [api("coins"), ["server/src/time.ts", 'import { COINS } from "./coins/api";\nexport const T = COINS;\n']], "shared/ may not use coins/");
   run("fail", "the router imports a domain's private file", ({ write, edit }) => {
     write("server/src/coins/ledger.ts", "export const L = 1;\n");
     edit("server/src/index.ts", prepend('import { L } from "./coins/ledger";'));
@@ -363,22 +362,25 @@ try {
   domain("fail", "a decoded write cannot cancel a hidden one", [["server/src/coins/x.ts", 'export const safe = "DELETE -- old rows\\nFROM coin_ledger";\nconst n = <any>{} / 1; export const bad = ["INSERT INTO weekly (points) VALUES (1)", n]; // /\n']], "did not read in a string");
   domain("fail", "a misread regex cannot hide an SQL write", [["server/src/coins/x.ts", 'const n = <any>{} / 1; export const s = ["INSERT INTO weekly (a) VALUES (1)", n]; // /\n']], "did not read in a string");
   domain("fail", "a misread regex cannot hide an import from another domain", [["server/src/coins/ledger.ts", "export const L = 1;\n"], ["server/src/board/top.ts", 'const n = <any>{} / 1; import { L } from "../coins/ledger"; export const x = [n, L]; // /\n']], "did not read as an import");
-  run("fail", "a loose file writes a table its domain does not own", ({ edit }) => edit("server/src/games.ts", (t) => t + '\nexport const s = "INSERT INTO coin_ledger (a) VALUES (1)";\n'), false, "writes coin_ledger: only coins");
+  run("fail", "a loose file writes a table its domain does not own", ({ edit }) => edit("server/src/time.ts", (t) => t + '\nexport const s = "INSERT INTO coin_ledger (a) VALUES (1)";\n'), false, "writes coin_ledger: only coins");
 
-  run("fail", "a DEBT entry that no longer happens", ({ edit }) => edit("server/src/tables/points.ts", (t) => t.replace("INSERT INTO weekly", "SELECT 1 FROM weekly")), false, "no longer happens");
-  run("fail", "a loose file moved into its domain but left in LOOSE", ({ write, edit, root }) => {
-    const from = path.join(root, "server/src/games.ts");
-    write("server/src/runs/games.ts", fs.readFileSync(from, "utf8").replace('"./core"', '"../core"').replaceAll('"./gen/proto"', '"../gen/proto"'));
+  run("fail", "a DEBT entry that no longer happens", ({ edit }) => edit("server/src/board/leaderboard.ts", (t) => t.replace('import { tableBudgets } from "../tables/config";\n', "")), false, "no longer happens");
+  run("fail", "a loose file moved into its domain but left in LOOSE", ({ write, root }) => {
+    const src = path.join(root, "server/src");
+    const from = path.join(src, "time.ts");
+    write("server/src/shared/time.ts", fs.readFileSync(from, "utf8").replace('"./core"', '"../core"').replaceAll('"./gen/proto"', '"../gen/proto"'));
     fs.rmSync(from);
-    write("server/src/runs/api.ts", 'export { BEST_BONUS, judge, pointsFor } from "./games";\n');
-    edit("server/src/index.ts", (t) => t.replace('from "./games"', 'from "./runs/api"'));
+    const all = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+    for (const f of all(src).filter((f) => f.endsWith(".ts"))) {
+      fs.writeFileSync(f, fs.readFileSync(f, "utf8").replaceAll('from "../time"', 'from "../shared/time"').replaceAll('from "./time"', 'from "./shared/time"'));
+    }
   }, false, "delete it from LOOSE");
-  run("fail", "finishRun's credit loses its play coins to a second statement", ({ edit }) => edit("server/src/index.ts", (t) => t.replace("coins = coins + (SELECT coins FROM tickets WHERE id = ?1),", "")), false, "finishRun's credit");
-  run("fail", "finishRun's credit copied", ({ edit }) => edit("server/src/index.ts", (t) => `${t}\nexport const copy = ${t.match(/`\s*UPDATE accounts SET\s+total[^`]*`/)[0]};\n`), false, /more than once|writes accounts: 2 times/, "more than once");
-  run("fail", "finishRun's credit gains a column", ({ edit }) => edit("server/src/index.ts", (t) => t.replace("runs = runs + 1,", "runs = runs + 1, nick_changes = nick_changes,")), false, "finishRun's credit");
+  run("fail", "finishRun's credit loses its play coins to a second statement", ({ edit }) => edit("server/src/runs/runs.ts", (t) => t.replace("coins = coins + (SELECT coins FROM tickets WHERE id = ?1),", "")), false, "finishRun's credit");
+  run("fail", "finishRun's credit copied", ({ edit }) => edit("server/src/runs/runs.ts", (t) => `${t}\nexport const copy = ${t.match(/`\s*UPDATE accounts SET\s+total[^`]*`/)[0]};\n`), false, /more than once|writes accounts: 2 times/, "more than once");
+  run("fail", "finishRun's credit gains a column", ({ edit }) => edit("server/src/runs/runs.ts", (t) => t.replace("runs = runs + 1,", "runs = runs + 1, nick_changes = nick_changes,")), false, "finishRun's credit");
 
-  run("fail", "a new write to a table the router already owes", ({ edit }) => edit("server/src/index.ts", (t) => t + '\nexport const more = "DELETE FROM coin_ledger WHERE 0";\n'), false, "a new one is not owed");
-  run("fail", "a paid-off write leaves its DEBT count too high", ({ edit }) => edit("server/src/index.ts", (t) => t.replace('"DELETE FROM tickets WHERE created_at < ?"', '"SELECT 1 FROM tickets WHERE created_at < ?"')), false, "set its n to 8");
+  run("fail", "a new write to a table the router already owes", ({ edit }) => edit("server/src/index.ts", (t) => t + '\nexport const more = "DELETE FROM tickets WHERE 0";\n'), false, "a new one is not owed");
+  run("fail", "a paid-off import leaves its DEBT count too high", ({ edit }) => edit("server/src/index.ts", (t) => t.replace('import type { AdmitRequest } from "./tables/table";\n', "")), false, "set its n to 2");
 
   const unit = (want, what, value) => {
     cases += 1;

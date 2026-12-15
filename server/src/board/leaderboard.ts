@@ -24,6 +24,16 @@ export function weeklyCredit(db: D1Database, ticket: string, account: string, we
     .bind(ticket, account, week, now);
 }
 
+export function weeklyHandCredit(db: D1Database, hand: string, account: string, week: number, now: number): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO weekly (week, account_id, points, reached_at)
+           SELECT ?3, ?2, points, ?4 FROM hand_points WHERE hand = ?1 AND account_id = ?2 AND changes() = 1
+           ON CONFLICT(week, account_id) DO UPDATE SET points = points + excluded.points, reached_at = excluded.reached_at`,
+    )
+    .bind(hand, account, week, now);
+}
+
 const FRESH_UNDER_BUDGET = "COALESCE((SELECT CASE WHEN fresh_hour >= ?7 THEN fresh_count ELSE 0 END FROM weekly WHERE week = ?9 AND account_id = ?10), ?11) < ?11" as FreshCondition;
 
 let rankCutoff: { week: number; points: number; reached_at: number } | null = null;

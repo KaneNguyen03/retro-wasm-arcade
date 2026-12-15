@@ -313,3 +313,13 @@ export async function coinSummary(db: D1Database, account: string, now: number) 
     history,
   };
 }
+
+export function playCredit(db: D1Database, ticket: string, account: string, now: number): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO coin_ledger (account_id, at, reason, amount, balance_after, ref)
+       SELECT ?2, ?3, 'play', t.coins, a.coins, ?1 FROM tickets t, accounts a
+       WHERE t.id = ?1 AND a.id = ?2 AND t.coins > 0`,
+    )
+    .bind(ticket, account, now);
+}

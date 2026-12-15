@@ -1373,7 +1373,7 @@ them).
 - **Exactly once.** The deal gives the hand a random key (`HandState.key`,
   never the room's code). When the hand ends, the seats that earned are
   queued as a credit in the table's state (`TableState.credits`); the table
-  saves the hand's end first, then banks it (`server/src/tables/points.ts`):
+  saves the hand's end first, then banks it (`server/src/runs/points.ts`):
   per seat a `hand_points` row (primary key: hand and account, so a repeat
   changes nothing) and, only when that row is new and banked anything, the
   account (`total`, `day_points`) and the week (`weekly`), as `finishRun`

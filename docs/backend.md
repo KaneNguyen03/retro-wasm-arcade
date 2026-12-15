@@ -374,7 +374,7 @@ sends `score`, `won` and its length in seconds when it ends. The server:
 
 4. computes points with the game's rule, `points_for` in `crates/proto`
    (the server runs that function in its wasm, `pointsFor` in
-   `server/src/games.ts`):
+   `server/src/runs/games.ts`):
    0 for a score of 0, else half the square root of the score, 1 to 50, plus
    15 for a win and 5 for a new best. The new best is the server's own
    record per account and game, not the client's;

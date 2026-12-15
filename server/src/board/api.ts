@@ -1,1 +1,1 @@
-export { invalidate, leaderboard, weeklyCredit } from "./leaderboard";
+export { invalidate, leaderboard, weeklyCredit, weeklyHandCredit } from "./leaderboard";

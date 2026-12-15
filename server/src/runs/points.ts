@@ -1,4 +1,5 @@
 import { DAILY_POINTS, DAY_MS } from "../gen/proto";
+import { weeklyHandCredit } from "../board/api";
 import { tallyRows } from "../limits/api";
 import { dayOf, utcDayOf, weekOf } from "../time";
 
@@ -53,13 +54,7 @@ export async function bank(db: D1Database, credits: Credit[], now: number): Prom
            WHERE id = ?2 AND changes() = 1 AND ${BANKED} > 0`,
         )
         .bind(c.key, s.account, today),
-      db
-        .prepare(
-          `INSERT INTO weekly (week, account_id, points, reached_at)
-           SELECT ?3, ?2, points, ?4 FROM hand_points WHERE hand = ?1 AND account_id = ?2 AND changes() = 1
-           ON CONFLICT(week, account_id) DO UPDATE SET points = points + excluded.points, reached_at = excluded.reached_at`,
-        )
-        .bind(c.key, s.account, weekOf(now), now),
+      weeklyHandCredit(db, c.key, s.account, weekOf(now), now),
     ]),
   );
   const reads = credits.map((c) => db.prepare("SELECT account_id, points FROM hand_points WHERE hand = ?").bind(c.key));

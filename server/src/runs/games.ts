@@ -1,7 +1,7 @@
-import { core, guarded } from "./core";
-import { GAME_IDS } from "./gen/proto";
+import { core, guarded } from "../core";
+import { GAME_IDS } from "../gen/proto";
 
-export { BEST_BONUS, WIN_BONUS } from "./gen/proto";
+export { BEST_BONUS, WIN_BONUS } from "../gen/proto";
 
 /** The points of a finished run (`proto::points_for`, in the server's wasm); `score` a whole number from 0 to 2^32 − 1. */
 export function pointsFor(score: number, won: boolean, newBest: boolean): number {

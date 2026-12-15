@@ -78,7 +78,7 @@ and pass it only when you saw the code or a test refuse it.
 **Points and scores**
 - A run ticket is spent in one statement (`finished_at IS NULL`), belongs to
   the caller, expires in 2 h; replaying a finish is 409. Points are computed
-  on the server (`proto::points_for` in its wasm, through `games.ts`), never
+  on the server (`proto::points_for` in its wasm, through `runs/games.ts`), never
   taken from the request.
 - Per-game caps (`GAME_RULES` and `judge` in `crates/core`: max score, per
   second, burst, shortest win) and the 1,000 daily cap still apply on every
