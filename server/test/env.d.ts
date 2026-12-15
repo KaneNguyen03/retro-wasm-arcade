@@ -3,6 +3,9 @@
 import type { D1Migration } from "cloudflare:test";
 
 declare global {
+  interface ImportMeta {
+    glob<T>(pattern: string, options: { eager: true; import: "default" }): Record<string, T>;
+  }
   namespace Cloudflare {
     interface Env {
       DB: D1Database;

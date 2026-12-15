@@ -9,7 +9,9 @@ use cards::tien_len::{self as tl, classify, plays, Instant, Rules, SEATS};
 use cards::{poker_bot, Card, CardSet, Game, Rng};
 use core_wasm::poker::{pk_apply, pk_free, pk_new, view_json};
 use core_wasm::{bot_move, move_value, new_table, seat_view_json, tl_apply, tl_free, tl_new, tl_points};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::str::FromStr;
 use std::fmt::Debug;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -38,6 +40,74 @@ trait Fuzzed: Game + Clone + Debug {
     fn after_move(&self, before: &Self, seat: u8, mv: Self::Move) -> Result<(), String>;
     fn state(&self, setup: &Self::Setup, log: &[(u8, Self::Move)], rng: &mut Rng) -> Result<(), String>;
     fn ended(&self, setup: &Self::Setup, log: &[(u8, Self::Move)], rng: &mut Rng) -> Result<(), String>;
+    fn encode(setup: &Self::Setup) -> String;
+    fn decode(f: &Fixture) -> Option<Self::Setup>;
+    fn code(mv: Self::Move) -> String;
+    fn uncode(code: &str) -> Option<Self::Move>;
+}
+
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+
+struct Fixture(BTreeMap<String, String>);
+
+impl Fixture {
+    fn parse(text: &str) -> Fixture {
+        Fixture(text.lines().filter_map(|l| l.split_once(' ')).map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
+    fn get<T: FromStr>(&self, key: &str) -> Option<T> {
+        self.0.get(key)?.parse().ok()
+    }
+
+    fn list<T: FromStr>(&self, key: &str) -> Option<Vec<T>> {
+        self.0.get(key)?.split_whitespace().map(|x| x.parse().ok()).collect()
+    }
+}
+
+type Tried<M> = Vec<(u8, M, bool)>;
+
+fn save<G: Fuzzed>(game: &str, base: u64, hand: u64, checks: u64, setup: &G::Setup, tried: &Tried<G::Move>, why: &str) -> String {
+    let dir = format!("{FIXTURES}/new");
+    let path = format!("{dir}/{game}-{base}-{hand}.txt");
+    let moves: Vec<String> = tried.iter().map(|&(seat, mv, honest)| format!("{seat}:{}{}", G::code(mv), if honest { "!" } else { "" })).collect();
+    let text = format!("game {game}\nwhy FUZZ_SEED={base}, hand {hand}: {}\nchecks {checks}\n{}moves {}\n", why.lines().next().unwrap_or(""), G::encode(setup), moves.join(" "));
+    match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text)) {
+        Ok(()) => path,
+        Err(e) => format!("not written ({e})"),
+    }
+}
+
+fn panicked(p: Box<dyn std::any::Any + Send>) -> String {
+    format!("panicked: {}", p.downcast_ref::<String>().map(String::as_str).or(p.downcast_ref::<&str>().copied()).unwrap_or("?"))
+}
+
+fn replay<G: Fuzzed>(f: &Fixture) -> Result<(), String> {
+    let setup = G::decode(f).ok_or("no setup")?;
+    let moves = f.list::<String>("moves").ok_or("no moves line")?;
+    let mut checks = Rng::new(f.get("checks").ok_or("no checks seed")?);
+    let mut t = G::deal(&setup);
+    let mut log = Vec::new();
+    t.state(&setup, &log, &mut checks)?;
+    for m in moves {
+        let (seat, code) = m.split_once(':').ok_or(format!("bad move {m}"))?;
+        let (code, honest) = code.strip_suffix('!').map_or((code, false), |c| (c, true));
+        let (seat, mv) = seat.parse().ok().zip(G::uncode(code)).ok_or(format!("bad move {m}"))?;
+        if !t.is_over() {
+            one_to_act(&t)?;
+        }
+        if !attempt(&mut t, seat, mv, &mut log, &setup, &mut checks)? && honest {
+            return fail(format!("refused seat {seat}'s honest {mv:?}"));
+        }
+        if log.len() > 2_000 && !t.is_over() {
+            return fail("the hand never ends");
+        }
+    }
+    if t.is_over() {
+        finished(&mut t, &log, &setup, &mut checks)?;
+    } else {
+        one_to_act(&t)?;
+    }
+    Ok(())
 }
 
 fn one_to_act<G: Fuzzed>(t: &G) -> Result<u8, String> {
@@ -67,8 +137,8 @@ fn attempt<G: Fuzzed>(t: &mut G, seat: u8, mv: G::Move, log: &mut Vec<(u8, G::Mo
     }
 }
 
-fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, setup: &G::Setup, rng: &mut Rng) -> Result<(), String> {
-    t.state(setup, log, rng)?;
+fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, tried: &mut Tried<G::Move>, setup: &G::Setup, rng: &mut Rng, checks: &mut Rng) -> Result<(), String> {
+    t.state(setup, log, checks)?;
     let passive = rng.below(3 * t.seats()) as u8;
     while !t.is_over() {
         if log.len() > 2_000 {
@@ -77,7 +147,8 @@ fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, setup: &G::Setup, r
         let turn = one_to_act(t)?;
         for _ in 0..rng.below(3) {
             let (seat, mv) = if !log.is_empty() && rng.chance(0.3) { log[rng.below(log.len())] } else { t.hostile(turn, rng) };
-            attempt(t, seat, mv, log, setup, rng)?;
+            tried.push((seat, mv, false));
+            attempt(t, seat, mv, log, setup, checks)?;
         }
         if t.is_over() {
             break;
@@ -87,15 +158,21 @@ fn steps<G: Fuzzed>(t: &mut G, log: &mut Vec<(u8, G::Move)>, setup: &G::Setup, r
             Some(mv) => mv,
             None => t.honest(turn, rng),
         };
-        if !attempt(t, turn, mv, log, setup, rng)? {
+        tried.push((turn, mv, true));
+        if !attempt(t, turn, mv, log, setup, checks)? {
             return fail(format!("refused seat {turn}'s honest {mv:?}: {:?}", t.check(turn, mv)));
         }
     }
+    let (seat, mv) = t.hostile(0, rng);
+    tried.push((seat, mv, false));
+    attempt(t, seat, mv, log, setup, checks)?;
+    finished(t, log, setup, checks)
+}
+
+fn finished<G: Fuzzed>(t: &mut G, log: &[(u8, G::Move)], setup: &G::Setup, rng: &mut Rng) -> Result<(), String> {
     if (0..t.seats() as u8).any(|s| t.may_act(s)) {
         return fail("a seat may act after the end");
     }
-    let (seat, mv) = t.hostile(0, rng);
-    attempt(t, seat, mv, log, setup, rng)?;
     let units = t.settlement().ok_or("a finished hand with no settlement")?.units;
     if units.len() != t.seats() || units.iter().sum::<i32>() != 0 {
         return fail(format!("settlement {units:?} is not zero-sum over the seats"));
@@ -146,9 +223,17 @@ fn run<G: Fuzzed>(game: &str, default_hands: u64) -> u64 {
         for _ in 0..1 + rng.below(4) {
             let Some(s) = setup else { break };
             let mut t = G::deal(&s);
-            let mut log = Vec::new();
-            if let Err(why) = steps(&mut t, &mut log, &s, &mut rng) {
-                panic!("{game} FUZZ_SEED={base}, hand {played}: {why}\nsetup {s:?}\nmoves {log:?}");
+            let (mut log, mut tried) = (Vec::new(), Vec::new());
+            let seed = rng.next_u64();
+            let mut checks = Rng::new(seed);
+            let why = match catch_unwind(AssertUnwindSafe(|| steps(&mut t, &mut log, &mut tried, &s, &mut rng, &mut checks))) {
+                Ok(Ok(())) => None,
+                Ok(Err(why)) => Some(why),
+                Err(p) => Some(panicked(p)),
+            };
+            if let Some(why) = why {
+                let path = save::<G>(game, base, played, seed, &s, &tried, &why);
+                panic!("{game} FUZZ_SEED={base}, hand {played}: {why}\nsetup {s:?}\nmoves {tried:?}\nfixture {path}");
             }
             played += 1;
             setup = t.next(&s, &mut rng);
@@ -185,6 +270,28 @@ fn reshuffled(t: &tl::Table, keep: u8, rng: &mut Rng) -> tl::Table {
 
 impl Fuzzed for tl::Table {
     type Setup = TlSetup;
+
+    fn encode(s: &TlSetup) -> String {
+        format!("seed {}\nstarter {}\nseated {}\nrules {}\n", s.seed, s.starter, s.seated, s.rules)
+    }
+
+    fn decode(f: &Fixture) -> Option<TlSetup> {
+        Some(TlSetup { seed: f.get("seed")?, starter: f.get("starter")?, seated: f.get("seated")?, rules: f.get("rules")? })
+    }
+
+    fn code(mv: tl::Move) -> String {
+        match mv {
+            tl::Move::Pass => "pass".into(),
+            tl::Move::Play(c) => c.0.to_string(),
+        }
+    }
+
+    fn uncode(code: &str) -> Option<tl::Move> {
+        if code == "pass" {
+            return Some(tl::Move::Pass);
+        }
+        code.parse().ok().map(|c| tl::Move::Play(CardSet(c)))
+    }
 
     fn deal(s: &TlSetup) -> Self {
         new_table(s.seed, s.starter, s.seated, s.rules).expect("rule bits below 96 are valid")
@@ -349,6 +456,33 @@ struct PokerSetup {
 
 impl Fuzzed for poker::Table {
     type Setup = PokerSetup;
+
+    fn encode(s: &PokerSetup) -> String {
+        let stacks: Vec<String> = s.stacks.iter().map(u32::to_string).collect();
+        format!("seed {}\nstacks {}\nbutton {}\nblind {}\n", s.seed, stacks.join(" "), s.button, s.blind)
+    }
+
+    fn decode(f: &Fixture) -> Option<PokerSetup> {
+        Some(PokerSetup { seed: f.get("seed")?, stacks: f.list("stacks")?, button: f.get("button")?, blind: f.get("blind")? })
+    }
+
+    fn code(mv: poker::Move) -> String {
+        match mv {
+            poker::Move::Fold => "fold".into(),
+            poker::Move::Check => "check".into(),
+            poker::Move::Call => "call".into(),
+            poker::Move::RaiseTo(x) => x.to_string(),
+        }
+    }
+
+    fn uncode(code: &str) -> Option<poker::Move> {
+        match code {
+            "fold" => Some(poker::Move::Fold),
+            "check" => Some(poker::Move::Check),
+            "call" => Some(poker::Move::Call),
+            x => x.parse().ok().map(poker::Move::RaiseTo),
+        }
+    }
 
     fn deal(s: &PokerSetup) -> Self {
         poker::Table::deal(s.seed, &s.stacks, s.button, s.blind).expect("a valid poker table")
@@ -529,6 +663,29 @@ fn tien_len_hands_keep_every_invariant_against_honest_and_hostile_players() {
     let hands = run::<tl::Table>("tien_len", 300);
     let fired = AUTO_PASSES.load(Ordering::Relaxed);
     assert!(hands < 300 || fired >= hands / 10, "auto-pass fired {fired} times in {hands} hands");
+}
+
+#[test]
+fn every_fixture_replays_with_every_invariant() {
+    let mut seen = 0;
+    for entry in std::fs::read_dir(FIXTURES).expect("tests/fixtures") {
+        let path = entry.expect("a fixture").path();
+        if path.extension().is_none_or(|e| e != "txt") {
+            continue;
+        }
+        let f = Fixture::parse(&std::fs::read_to_string(&path).expect("a fixture"));
+        let done = catch_unwind(|| match f.0.get("game").map(String::as_str) {
+            Some("tien_len") => replay::<tl::Table>(&f),
+            Some("poker") => replay::<poker::Table>(&f),
+            other => Err(format!("no game {other:?}")),
+        })
+        .unwrap_or_else(|p| Err(panicked(p)));
+        if let Err(why) = done {
+            panic!("{}: {why}", path.display());
+        }
+        seen += 1;
+    }
+    assert!(seen > 0, "no fixtures in {FIXTURES}");
 }
 
 #[test]
