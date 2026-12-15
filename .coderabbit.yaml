@@ -354,8 +354,9 @@ reviews:
         with more hands, not scripts/check.sh. Flag any trigger other than schedule and workflow_dispatch, any
         permission beyond contents: read, any secrets.* or credential, persist-credentials other than false, an
         input used inside a run: script other than through env: and the whole-number check, an action not pinned to
-        a full commit SHA, a missing or longer timeout than 45 minutes, a write other than the fuzz-failures artifact
-        and the fuzz-cargo-* cache, and anything that deploys, publishes, comments or pushes.
+        a full commit SHA, a job timeout missing or longer than 50 minutes, a fuzz step without its own timeout, a write
+        other than the fuzz-failures artifact, the fuzz-cargo-* cache and setup-node's npm cache, and anything that
+        deploys, publishes, comments or pushes.
 
     - path: ".github/workflows/**"
       instructions: |

@@ -72,9 +72,10 @@ It is held to the same rules as the PR check:
 - no secrets, and a checkout without credentials;
 - actions pinned to a full commit;
 - inputs only through `env`, checked as numbers;
-- a 45-minute limit.
+- a 50-minute limit, with a limit of its own for each fuzz step.
 
-It writes only its artifact of failures and its own cargo cache. It does
-not deploy, publish, comment or push. It is not a gate: Jenkins still
+It writes only its artifact of failures, its own cargo cache, and
+setup-node's npm download cache (saved under `main`). It does not deploy,
+publish, comment or push. It is not a gate: Jenkins still
 gates and deploys `main`, and the PR check gates pull requests. A failed
 night is read from its artifact and turned into a fixture.

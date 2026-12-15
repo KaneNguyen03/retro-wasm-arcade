@@ -36,7 +36,7 @@ defaults:
 jobs:
   fuzz:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 50
     env:
       CARGO_INCREMENTAL: "0"
       NODE_VERSION: "26.13.1"
@@ -75,6 +75,7 @@ jobs:
           restore-keys: fuzz-cargo-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-
 
       - name: Seed and sizes
+        id: sizes
         run: |
           whole() { [[ "$2" =~ ^[0-9]{1,15}$ ]] || { echo "$1 must be a whole number, got: $2" >&2; exit 1; }; echo "$1=$2" >>"$GITHUB_ENV"; echo "$1=$2"; }
           whole FUZZ_SEED "${SEED_INPUT:-$RUN_ID}"
@@ -83,31 +84,34 @@ jobs:
           whole FUZZ_TABLE_HANDS "${TABLE_HANDS_INPUT:-4}"
 
       - name: Rust fuzz
+        timeout-minutes: 12
         run: cargo test -p core-wasm --test fuzz
 
       - name: Server packages and rules
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.sizes.outcome == 'success' }}
+        timeout-minutes: 8
         run: |
           npm ci --prefix server --no-audit --no-fund
           scripts/build-rules-wasm.sh
 
       - name: Server fuzz
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.sizes.outcome == 'success' }}
+        timeout-minutes: 22
         run: |
           set -o pipefail
           mkdir -p fuzz-out
           (cd server && WIRE= npx vitest run test/table-fuzz.test.ts) 2>&1 | tee fuzz-out/server.log
 
       - name: Collect the failures
-        if: failure()
+        if: failure() || cancelled()
         run: |
           mkdir -p fuzz-out
-          grep -o 'fixture {.*}' fuzz-out/server.log | sed 's/^fixture //' >fuzz-out/server-fixtures.jsonl || true
+          grep -o 'fixture {.*}' fuzz-out/server.log | sed 's/^fixture //' | sort -u >fuzz-out/server-fixtures.jsonl || true
           if [[ -d crates/core-wasm/tests/fixtures/new ]]; then cp -r crates/core-wasm/tests/fixtures/new fuzz-out/rust-fixtures; fi
           echo "FUZZ_SEED=$FUZZ_SEED FUZZ_HANDS=$FUZZ_HANDS FUZZ_TABLES=$FUZZ_TABLES FUZZ_TABLE_HANDS=$FUZZ_TABLE_HANDS" >fuzz-out/run.txt
 
       - name: Upload the failures
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-failures

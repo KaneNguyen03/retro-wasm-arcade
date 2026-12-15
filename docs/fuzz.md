@@ -22,8 +22,8 @@ game from seed 65, in a few seconds. `scripts/check.sh` runs it with the rest of
 - `FUZZ_SEED`: where the run starts (default 65). The same seed plays the
   same hands. It also seeds the deals of the deal-fairness test.
 
-A value that is set but is not a whole number stops the run, rather than
-running the default.
+A value that is set, not empty and not a whole number stops the run,
+rather than running the default. An empty value counts as unset.
 
 A failed check panics with `FUZZ_SEED=<seed> FUZZ_HANDS=<n + 1>, hand <n>`,
 the reason, the
@@ -386,8 +386,9 @@ hand <n>, setup {...}` and a line `fixture {...}`, a JSON fixture:
 3. The replay fails until the bug is fixed. Commit the fixture with the
    fix, or before it as a failing test if the fix waits.
 
-A failure from the nightly run (PR 4) comes the same way, from its logs
-and its uploaded `tests/fixtures/new/` folder.
+A failure from the nightly run comes the same way, from its artifact: the
+Rust files are in `rust-fixtures/`, the server's lines in
+`server-fixtures.jsonl`.
 
 ## The nightly run
 
@@ -414,9 +415,16 @@ load.
 1. The Rust fuzz (`cargo test -p core-wasm --test fuzz`).
 2. The server's packages and the rules wasm.
 3. The server fuzz (`vitest run test/table-fuzz.test.ts`). It runs even
-   if the Rust fuzz failed.
+   if the Rust fuzz failed, but not after a bad input.
 
-**On a failure,** the artifact `fuzz-failures` (kept 14 days) holds:
+Each fuzz step has its own limit inside the job's 50 minutes: 12 for the
+Rust fuzz, 8 for the server's packages and rules, 22 for the server fuzz.
+A step that runs out fails rather than being cancelled, so the failures
+are still collected. The server prints each table's `fixture` line the
+moment that table fails, not only in the summary at the end.
+
+**On a failure, or a cancelled run,** the artifact `fuzz-failures` (kept
+14 days) holds:
 - `rust-fixtures/`: the files the Rust half wrote;
 - `server-fixtures.jsonl`: the server's `fixture` lines, one per line;
 - `server.log`: the server output;
@@ -433,10 +441,19 @@ the seed and `FUZZ_HANDS` its message names.
 - Its inputs reach scripts only through `env` and are checked as whole
   numbers.
 - Every action is pinned to a commit, as in the PR check.
-- It stops after 45 minutes.
-- It writes only its artifact and its own cargo cache (`fuzz-cargo-*`,
-  apart from the PR check's). It never deploys, publishes, comments or
-  pushes.
+- It stops after 50 minutes.
+- It writes only:
+  - its artifact;
+  - its own cargo cache (`fuzz-cargo-*`, apart from the PR check's);
+  - `actions/setup-node`'s npm download cache, which is saved under
+    `main` and keyed by `server/package-lock.json`.
+
+  It never deploys, publishes, comments or pushes.
+
+**Who checks it.** Nobody is paged: GitHub emails a failed scheduled run
+only to the account that last changed its cron line. Look each morning
+with `gh run list -w fuzz-nightly.yml`, or in the Actions tab. A failed
+night's artifact holds what to keep as fixtures.
 
 **Minutes.** About 15 minutes a night:
 - about 5 minutes of setup;
@@ -449,8 +466,13 @@ costs nothing.
 **For more than two hands at a table,** the server fuzz:
 - drops the table's pending alarm before each skew of the clock;
 - moves the table on with `alarmNow` where it waits for the turn timer or
-  the results, so a real alarm cannot race the test on a slow runner;
-- uses `drop()` from `connection-helpers.ts` for a dropped socket.
+  the results. This narrows the window for a real alarm to race the test
+  on a slow runner, but does not close it: the next event may still set
+  an alarm 500 ms out;
+- uses `drop()` from `connection-helpers.ts` for a dropped socket;
+- closes each table at its end: its sockets, then its alarm. A finished
+  table, whose clock is held, then stops spinning its safety-net alarm
+  while the run goes on.
 
 When a table cannot deal its next hand because fewer than two people are
 left (leavers, an idle seat given up), the table ends its run there.

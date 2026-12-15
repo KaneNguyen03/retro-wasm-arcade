@@ -244,11 +244,16 @@ fuzz-nightly.yml`), with the seed and sizes as inputs.
 - Triggers: `schedule` and `workflow_dispatch` only.
 - Permissions: `contents: read`; no secrets; the checkout keeps no
   credentials.
-- It stops after 45 minutes.
-- On a failure it uploads the artifact `fuzz-failures` (14 days).
+- It stops after 50 minutes, and each fuzz step has its own limit inside
+  that.
+- On a failure or a cancelled run it uploads the artifact
+  `fuzz-failures` (14 days).
 - It never deploys, publishes, comments or pushes.
-- It shares the PR check's pinned actions and Node version, and keeps a
-  cargo cache of its own (`fuzz-cargo-*`).
+- It shares the PR check's pinned actions and Node version. It keeps a
+  cargo cache of its own (`fuzz-cargo-*`), and `actions/setup-node` saves
+  its npm download cache under `main`.
+- Check it with `gh run list -w fuzz-nightly.yml`: GitHub emails a failed
+  night only to whoever last changed its cron line.
 - About 15 minutes a night, free on a public repository.
 
 ### CI/CD with Jenkins

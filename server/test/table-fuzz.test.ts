@@ -427,6 +427,13 @@ async function checkHand(r: Run, before: Map<string, number>): Promise<void> {
   for (const p of r.players) if (!r.left.has(p.id)) expect(p.closedWith, "a socket no hostile step closed is open at the end").toBe(null);
 }
 
+async function close(r: Run): Promise<void> {
+  for (const p of r.sockets) p.close();
+  await settle();
+  await drained(r.table);
+  await dropAlarm(r.table);
+}
+
 async function fuzz(seed: number, poker: boolean, hands: number): Promise<Run> {
   const r = await open(seed, poker);
   let before = new Map(r.coins0);
@@ -443,9 +450,12 @@ async function fuzz(seed: number, poker: boolean, hands: number): Promise<Run> {
     } catch (e) {
       const h = (await tableState(r).catch(() => null))?.hand;
       const fixture: Fixture = { game: poker ? "poker" : "tien_len", seed, hands: n, hand: n, deal: h?.seed ?? "", moves: h?.moves ?? [], partial: !h?.result, reaches: [], why: String((e as Error).message).split("\n")[0] };
+      console.error(`fixture ${JSON.stringify(fixture)}`);
+      await close(r).catch(() => undefined);
       throw new Error(`${(e as Error).message}\nseed ${seed}, hand ${n}, setup ${JSON.stringify({ starter: h?.starter, seated: h?.seated, rules: h?.rules })}\nfixture ${JSON.stringify(fixture)}`, { cause: e });
     }
   }
+  await close(r);
   return r;
 }
 
