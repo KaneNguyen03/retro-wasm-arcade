@@ -981,7 +981,7 @@ mod tests {
         l.poll(NOW);
         w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
         l.poll(NOW + 0.1);
-        let (mut table, mut best, mut hands) = (Hands { result: None, dealt: false }, HighScore::load("online_test"), Vec::new());
+        let (mut table, mut best, mut hands) = (Hands { result: None, dealt: false }, HighScore::load("online_test"), crate::HandRuns::default());
         l.start("online_test");
         l.poll(NOW + 1.0);
         for (i, ticket) in ["T1", "T2"].into_iter().enumerate() {
@@ -1001,20 +1001,38 @@ mod tests {
                 l.poll(at + 62.0);
             }
         }
-        assert_eq!((w.borrow().count("/v1/runs"), hands.len()), (2, 2), "a ticket for each hand, the second taken at its deal");
+        assert_eq!(w.borrow().count("/v1/runs"), 2, "a ticket for each hand, the second taken at its deal");
         assert_eq!(crate::bank_end(&table, &mut l, &mut best, &hands), (false, None), "leaving banks nothing more");
         l.poll(NOW + 400.0);
         assert_eq!(w.borrow().sent.iter().filter(|s| s.2.starts_with("/v1/runs")).count(), 4, "two tickets, two finishes");
-        assert_eq!(crate::session_earned(&l, &hands), Earned::Done(30));
+        hands.settle(&l);
+        assert_eq!(hands.earned(), Earned::Done(30));
         let mut words = String::new();
-        crate::hand_words(&mut words, l.earned(hands[1]), l.is_local());
+        crate::hand_words(&mut words, l.earned(hands.last.unwrap()), l.is_local());
         assert_eq!(words, "Weekly pts +15");
         words.clear();
         crate::hand_words(&mut words, Earned::Done(15), true);
         assert_eq!(words, "Weekly pts +15 · on this device");
         let (mut l, _) = ledger(flag::SERVER);
-        let none: Vec<RunId> = Vec::new();
-        assert!(crate::bank_end(&table, &mut l, &mut best, &none).1.is_some(), "a game that banks no hands is banked as one run as it ends");
+        assert!(crate::bank_end(&table, &mut l, &mut best, &crate::HandRuns::default()).1.is_some(), "a game that banks no hands is banked as one run as it ends");
+    }
+
+    #[test]
+    fn a_session_of_ten_hands_sums_every_hand_s_points_though_the_ledger_keeps_eight() {
+        let mut l = LocalLedger::load(NOW, &GAMES);
+        let (mut table, mut best, mut hands) = (Hands { result: None, dealt: false }, HighScore::load("online_test"), crate::HandRuns::default());
+        let mut each = 0;
+        for _ in 0..10 {
+            table.result = Some(crate::games::HandResult { score: 400, won: true });
+            crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+            l.poll(NOW);
+            hands.settle(&l);
+            each += match l.earned(hands.last.unwrap()) {
+                Earned::Done(n) => n,
+                e => panic!("{e:?}"),
+            };
+        }
+        assert_eq!(hands.earned(), Earned::Done(each));
     }
 
     #[test]
