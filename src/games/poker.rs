@@ -929,21 +929,21 @@ impl Poker {
         let w = (f.w - 2.0 * side - (cols - 1) as f32 * 12.0) / cols as f32;
         let i = local - 1;
         let row = Rect::new(f.x + side + (i % cols) as f32 * (w + 12.0), f.y + 56.0 + (i / cols) as f32 * (h + gap), w, h);
-        let off = Rect::new(row.right() - 48.0, row.y, 48.0, h);
-        [row, Rect::new(row.right() - 120.0, row.y, 120.0, h), Rect::new(off.x - 88.0, row.y, 80.0, h), off]
+        let off = Rect::new(row.right() - 44.0, row.y, 44.0, h);
+        [row, Rect::new(row.right() - 120.0, row.y, 120.0, h), Rect::new(off.x - 74.0, row.y, 66.0, h), off]
     }
 
     fn setup_label(&self, n: &Net, local: usize) -> (String, Rect) {
         let seat = (n.you.unwrap_or(0) as usize + local) % n.levels.len();
         let [row, add, level, _] = self.setup_row(local);
         let name = n.names.get(seat).map_or("", String::as_str);
-        let room = |x: f32| Rect::new(row.x + 12.0, row.y, x - row.x - 16.0, row.h);
         let text = if n.levels[seat] >= 0 { format!("{}  {name}\n{name}", tr(S::TlBotTag)) } else { name.to_string() };
-        match n.level(seat) {
-            -1 => (text, room(row.right() - 8.0)),
-            -2 => (text, room(add.x)),
-            _ => (text, room(level.x)),
-        }
+        let x = match n.level(seat) {
+            -1 => row.right() - 8.0,
+            -2 => add.x,
+            _ => level.x,
+        };
+        (text, Rect::new(row.x + 12.0, row.y, x - row.x - 16.0, row.h))
     }
 
     fn setup_line(&self, n: &Net) -> &str {
@@ -1969,7 +1969,7 @@ impl Poker {
     fn advance(&mut self, dt: f32, input: &Input) {
         let shown = self.screen;
         self.clock += dt;
-        self.move_guard = (self.move_guard - dt.max(real_dt())).max(0.0);
+        self.move_guard = (self.move_guard - dt.max(real_dt().min(0.1))).max(0.0);
         self.fx.update(dt);
         if self.asked.is_none() {
             self.receive(dt);
@@ -2049,7 +2049,7 @@ impl Poker {
         self.taps.guard(self.press_context());
         self.track_buttons();
         let buttons = self.buttons();
-        if buttons.iter().any(|b| matches!(b.action, Action::Start | Action::Again) && self.taps.tapped(b.rect)) {
+        if buttons.iter().any(|b| matches!(b.action, Action::Start | Action::Again) && (self.taps.tapped(b.rect) || self.taps.held(b.rect))) {
             self.move_guard = crate::card_ui::LEAVE_GUARD;
         }
         if let Some(b) = buttons.into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
@@ -2058,7 +2058,7 @@ impl Poker {
         if input.action_pressed {
             match self.screen {
                 Screen::Rooms => self.click(Action::Easy),
-                Screen::Table => self.click(Action::Call),
+                Screen::Table if self.move_guard <= 0.0 => self.click(Action::Call),
                 _ => {}
             }
         }
@@ -3330,8 +3330,11 @@ hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nh
                 }
             }
             g.click(Action::SeatAdd(1));
-            let (text, _) = g.setup_label(g.net.as_ref().unwrap(), 1);
+            let (text, room) = g.setup_label(g.net.as_ref().unwrap(), 1);
+            let level = g.setup_row(1)[2];
+            assert!((0..3).all(|l| fits(tables::level_name(l), level.w - 12.0)), "{size}: a level's name is cut in {level:?}");
             assert_eq!(text, tr(S::TlEmptySeat), "{size}: until the table answers, the row says what the seat is");
+            assert!(fits(&text, room.w) && room.right() <= level.x, "{size}: {text:?} in {room:?} is cut or under the level button {level:?}");
             g.click(Action::SeatLevel(2));
             g.click(Action::SeatLevel(5));
             g.click(Action::SeatOff(5));
@@ -3535,9 +3538,8 @@ hand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20",
             tap(&mut g, Action::Start);
             assert!(g.move_guard > 0.0 && conn.borrow().sent.iter().any(|m| m.contains("start")), "START arms the guard and starts");
             if greyed {
-                // START says "Saving" (greyed) while the table has not answered; the host keeps tapping.
                 g.update(crate::card_ui::LEAVE_GUARD + 0.1, &Input::default());
-                assert!(g.buttons().iter().any(|b| b.action == Action::Start && !b.enabled));
+                assert!(g.buttons().iter().any(|b| b.action == Action::Start && !b.enabled), "START says Saving (greyed) while the table has not answered, and the host taps it again");
                 tap(&mut g, Action::Start);
             }
             conn.borrow_mut().inbox.push(hand(1));
@@ -3556,6 +3558,34 @@ hand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20",
             tap(&mut g, Action::Raise);
             assert_eq!(acts(&conn), 2, "a hand that did not follow a START tap takes its first move at once");
         }
+    }
+
+    #[test]
+    fn a_held_start_and_space_do_not_bet_while_the_guard_runs() {
+        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, -2, -2, -2, -2]));
+        assert!(g.layout_fluid(vec2(390.0, 844.0), Default::default()));
+        g.update(0.0, &Input::default());
+        let start = g.buttons().into_iter().find(|b| b.action == Action::Start).map(|b| b.rect.center()).expect("START");
+        let held = Input { pointer: start, pointer_down: true, ..Input::default() };
+        g.update(0.0, &Input { pointer_pressed: true, ..held });
+        for _ in 0..4 {
+            g.update(0.3, &held);
+        }
+        conn.borrow_mut().inbox.push(
+            "t=state\ngame=poker\nphase=playing\nyou=0\nhost=true\ncode=ABCDEFGH\nseats.0.kind=human\nseats.0.name=A\nseats.1.kind=bot\nseats.1.name=ECHO\n\
+hand.n=1\nhand.ply=0\nhand.turn=0\nhand.mine=3\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=990\nhand.canRaise=true\n\
+hand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20"
+                .into(),
+        );
+        g.update(0.0, &held);
+        assert!(g.ready() && g.move_guard > 0.0, "a press still held on START when the hand comes keeps the guard on");
+        g.update(0.0, &Input { pointer: start, ..Input::default() });
+        g.update(0.0, &Input { action_pressed: true, ..Input::default() });
+        let acts = || conn.borrow().sent.iter().filter(|m| m.contains("\"act\"")).count();
+        assert_eq!(acts(), 0, "neither the release on RAISE nor Space bets while the moves are greyed");
+        g.update(crate::card_ui::LEAVE_GUARD + 0.1, &Input::default());
+        g.update(0.0, &Input { action_pressed: true, ..Input::default() });
+        assert_eq!(acts(), 1, "Space calls once the guard is over");
     }
 
     #[test]
