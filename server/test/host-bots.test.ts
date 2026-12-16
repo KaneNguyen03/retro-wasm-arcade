@@ -201,6 +201,41 @@ describe("host bot controls (Tiến lên)", () => {
     expect(kinds(s)).toEqual(["human", "empty", "empty", "empty"]);
   });
 
+  it("a player whose seat was given up sits down again beside a host left alone: the room waits for START, which deals the two (nightly fuzz, seed 49758216521)", async () => {
+    const [host, friend, idler] = [await Player.make(), await Player.make(), await Player.make()];
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(host.table);
+    for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
+    for (const p of [friend, idler]) await p.join(`/v1/tables/rooms/${host.state.code}`);
+    host.send({ t: "start" });
+    await settle(60);
+    for (let hand = 1; hand <= 2; hand++) {
+      await playOut(host.table, [host, friend], { idle: [idler] });
+      expect((await idler.latest()).you, `seated through hand ${hand}`).toBe(2);
+      for (const p of [host, friend, idler]) p.send({ t: "again" });
+      await settle(60);
+    }
+    expect((await idler.latest()).you, "two hands without a move of their own cost the seat, PLAY AGAIN or not").toBe(-1);
+    expect((await host.latest()).hand.n).toBe(3);
+    friend.send({ t: "leave" });
+    await settle();
+    await playOut(host.table, [host]);
+    host.send({ t: "again" });
+    await settle(60);
+    let s = await host.latest();
+    expect([s.phase, kinds(s)], "alone when the results end: no hand for one").toEqual(["waiting", ["human", "empty", "empty", "empty"]]);
+    idler.send({ t: "again" });
+    await settle(60);
+    s = await host.latest();
+    expect([s.phase, kinds(s)], "SIT DOWN seats them; the room waits for its host").toEqual(["waiting", ["human", "human", "empty", "empty"]]);
+    expect(s.startsIn, "the full 3 minutes from then").toBeGreaterThan(CLOCK.privateFill - 10_000);
+    host.send({ t: "start" });
+    await settle(60);
+    s = await host.latest();
+    expect([s.phase, s.hand.n, (await idler.latest()).you]).toEqual(["playing", 4, 1]);
+    expect(await snapshot(host.table, (v) => v.state!.hand!.seated)).toBe(0b0011);
+  });
+
   it("seat changes are capped between deals (each is a storage write)", async () => {
     const host = await Player.make();
     await host.join("/v1/tables/rooms", { room: "beginner" });
