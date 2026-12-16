@@ -932,6 +932,10 @@ impl Poker {
         [row, Rect::new(row.right() - 120.0, row.y, 120.0, h), Rect::new(off.x - 88.0, row.y, 80.0, h), off]
     }
 
+    fn setup_line(&self, n: &Net) -> &str {
+        self.net_status().unwrap_or(tr(if n.players() >= 2 { S::TlSetupHint } else { S::TlNeedTwo }))
+    }
+
     fn waiting_line(&self) -> Rect {
         let f = self.lay.felt;
         Rect::new(f.x + 16.0, self.lay.pile.center().y - 60.0, f.w - 32.0, 24.0)
@@ -1635,7 +1639,7 @@ impl Poker {
         panel(row, alpha(AMBER, 0.2));
         kit::label(&practice_line(n), row.center().x, row.center().y + 6.0, 15.0, row.w - 2.0 * off.w - 16.0, 12.0, AMBER, 0.5);
         let hint = self.setup_hint();
-        kit::label(tr(if n.players() >= 2 { S::TlSetupHint } else { S::TlNeedTwo }), hint.center().x, hint.bottom() - 6.0, 13.0, hint.w, 12.0, AMBER, 0.5);
+        kit::label(self.setup_line(n), hint.center().x, hint.bottom() - 6.0, 13.0, hint.w, 12.0, AMBER, 0.5);
         if !n.code.is_empty() {
             let f = self.lay.felt;
             label(format_args!("{} {}", tr(S::TlRoomCode), n.code), |s| kit::label(s, f.center().x, f.y + 34.0, 13.0, f.w - 32.0, 12.0, TEAL, 0.5));
@@ -3425,6 +3429,18 @@ hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nh
         let (pressed, started) = (pressed.unwrap(), started.expect("START went"));
         assert!(started - pressed <= 30, "START {} frames after the press", started - pressed);
         assert_eq!((table.0, table.2), (2000, [-1, 1, 1, 1, 1, 1]), "dealt with the setup the host sees");
+    }
+
+    #[test]
+    fn the_host_s_setup_says_when_the_link_drops_or_a_change_is_refused() {
+        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, -2, -2, -2, -2]));
+        let line = |g: &Poker| g.setup_line(g.net.as_ref().unwrap()).to_string();
+        assert_eq!(line(&g), tr(S::TlSetupHint));
+        conn.borrow_mut().status = Some(tables::Status::Reconnecting);
+        assert_eq!(line(&g), tr(S::TlReconnecting));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        g.net.as_mut().unwrap().status = tables::error_text("bad_seat").into();
+        assert_eq!(line(&g), tables::error_text("bad_seat"));
     }
 
     #[test]
