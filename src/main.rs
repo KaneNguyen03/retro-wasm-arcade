@@ -707,12 +707,10 @@ impl Hub {
         if restart || leave {
             best.submit(game.score());
         }
-        let mid_hand = leave && game.leave_asks();
+        let kept = leave && game.leave_asks();
         if leave {
-            if mid_hand {
-                if !game.leave_table() {
-                    self.lobby.toast(S::SeatKept);
-                }
+            if kept {
+                self.lobby.toast(S::SeatKept);
                 self.ledger.refresh_after(HAND_LEFT_REFRESH);
             }
             self.go(None);

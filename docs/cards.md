@@ -604,8 +604,8 @@ Tiến lên's felt, action area and seat pods:
   every line is fitted to its rect (`kit::label`);
 - the raise presets and FOLD, CALL, RAISE sit in two rows under the felt
   (a column on its right on a wide window); between hands LEAVE sits beside
-  NEXT HAND (and SETUP), and during a hand the app bar's leave sheet gives
-  up the seat (`ArcadeGame::leave_table`; a bot plays the hand out).
+  NEXT HAND (and SETUP) and gives up the seat; during a hand the app bar's
+  leave sheet goes to the hub and keeps the seat (a bot plays for you).
 The entry screen and the online waiting room keep the fixed field for now.
 During an online hand LEAVE and SHARE are off the table: the app bar's
 back asks before leaving.

@@ -1912,11 +1912,6 @@ impl ArcadeGame for Poker {
         self.net.as_ref().is_some_and(|n| n.phase == Some(Phase::Playing) && n.you.is_some())
     }
 
-    fn leave_table(&mut self) -> bool {
-        self.click(Action::Leave);
-        true
-    }
-
     fn name(&self) -> &'static str {
         "Poker"
     }
@@ -3071,7 +3066,7 @@ hand.shown.0=64\nhand.shown.2=128";
     }
 
     #[test]
-    fn online_the_raise_resets_each_turn_and_leaving_mid_hand_gives_up_the_seat() {
+    fn online_the_raise_resets_each_turn_and_leaving_mid_hand_asks_first() {
         use crate::tables::fake::FakeConn;
         use std::{cell::RefCell, rc::Rc};
         let conn = Rc::new(RefCell::new(FakeConn::default()));
@@ -3098,12 +3093,9 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
         conn.borrow_mut().inbox.push(state(7, 40));
         g.update(0.0, &Input::default());
         assert_eq!(g.raise, 40, "a new turn starts at the minimum raise");
-        // No LEAVE during a hand: the hub's leave sheet asks, then gives up the seat.
+        // No LEAVE during a hand: the hub's leave sheet asks and keeps the seat.
         assert!(g.leave_asks() && g.buttons().iter().all(|b| b.action != Action::Leave));
         assert!(!conn.borrow().left);
-        assert!(g.leave_table());
-        assert!(conn.borrow().left);
-        assert_eq!(g.screen, Screen::Rooms);
     }
 
     #[test]
