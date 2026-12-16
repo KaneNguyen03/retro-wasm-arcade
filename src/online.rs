@@ -267,6 +267,7 @@ struct Slot {
     seconds: f64,
     step: Step,
     changes: u32,
+    here: bool,
 }
 
 struct BoardData {
@@ -409,7 +410,10 @@ impl OnlineLedger {
                     }
                     match (self.mode, ticket) {
                         // Unreachable: bank it here, as without a server.
-                        (Mode::Offline, _) => Step::Done(Earned::Done(self.local.bank(self.slots[i].run))),
+                        (Mode::Offline, _) => {
+                            self.slots[i].here = true;
+                            Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
+                        }
                         (Mode::Connecting, t) => Step::Queued(t),
                         (Mode::Online, None) => Step::Done(Earned::Failed),
                         (Mode::Online, Some(t)) => match &t.state {
@@ -419,6 +423,7 @@ impl OnlineLedger {
                             // never lose the run, bank it here.
                             TicketState::Unreachable => {
                                 self.go_offline();
+                                self.slots[i].here = true;
                                 Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
                             }
                             TicketState::Ready { arrived, .. } if self.slots[i].run.score > 0 && (*arrived..arrived + TICKET_HOLD).contains(&self.now) => Step::Queued(Some(t)),
@@ -445,6 +450,7 @@ impl OnlineLedger {
                         // The server dropped: bank it here.
                         Some(r) if unreachable(r.status) => {
                             self.go_offline();
+                            self.slots[i].here = true;
                             Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
                         }
                         // Refused (an impossible result, a used or expired
@@ -596,7 +602,7 @@ impl Ledger for OnlineLedger {
             self.local.count_play(run.game);
             Step::Queued(ticket)
         };
-        self.slots.push(Slot { id, run, seconds, step, changes: self.changes });
+        self.slots.push(Slot { id, run, seconds, step, changes: self.changes, here: self.mode == Mode::Offline });
         id
     }
 
@@ -609,6 +615,10 @@ impl Ledger for OnlineLedger {
             Some(_) => Earned::Pending,
             None => Earned::Failed,
         }
+    }
+
+    fn banked_here(&self, run: RunId) -> bool {
+        !self.enabled || self.slots.iter().any(|s| s.id == run && s.here)
     }
 
     fn busy(&self) -> bool {
@@ -1015,6 +1025,60 @@ mod tests {
         assert_eq!(words, "Weekly pts +15 · on this device");
         let (mut l, _) = ledger(flag::SERVER);
         assert!(crate::bank_end(&table, &mut l, &mut best, &crate::HandRuns::default()).1.is_some(), "a game that banks no hands is banked as one run as it ends");
+    }
+
+    #[test]
+    fn a_session_says_saving_while_a_hand_is_on_its_way_not_saved_once_one_is_refused_and_where_its_points_are() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW + 0.1);
+        let (mut table, mut best, mut hands) = (Hands { result: None, dealt: false }, HighScore::load("online_test"), crate::HandRuns::default());
+        l.start("online_test");
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T1");
+        l.poll(NOW + 1.0);
+        table.result = Some(crate::games::HandResult { score: 400, won: true });
+        crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+        l.poll(NOW + 60.0);
+        hands.settle(&l);
+        assert_eq!(hands.earned(), Earned::Pending, "Saving… while the hand's finish is on its way");
+        w.borrow_mut().answer("/v1/runs/T1/finish", 422, "error=too_short");
+        l.poll(NOW + 61.0);
+        hands.settle(&l);
+        assert_eq!((hands.earned(), hands.local), (Earned::Failed, false), "Not saved, once a hand is refused");
+        let (mut l, _) = ledger(0);
+        let mut hands = crate::HandRuns::default();
+        table.result = Some(crate::games::HandResult { score: 400, won: true });
+        crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+        l.poll(NOW);
+        hands.settle(&l);
+        assert!(matches!(hands.earned(), Earned::Done(n) if n > 0) && hands.local, "points kept on this device say so");
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", -1, "");
+        l.poll(NOW + 0.1);
+        let mut hands = crate::HandRuns::default();
+        table.result = Some(crate::games::HandResult { score: 400, won: true });
+        crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+        l.poll(NOW + 1.0);
+        hands.settle(&l);
+        assert!(matches!(hands.earned(), Earned::Done(n) if n > 0) && hands.local, "a server down from the page's load: the points stay on this device and say so");
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW + 0.1);
+        l.start("online_test");
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T2");
+        l.poll(NOW + 1.0);
+        let mut hands = crate::HandRuns::default();
+        table.result = Some(crate::games::HandResult { score: 400, won: true });
+        crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+        l.poll(NOW + 60.0);
+        w.borrow_mut().answer("/v1/runs/T2/finish", 200, "points=15\ntotal=15\nweek=15\nruns=1");
+        l.poll(NOW + 61.0);
+        l.go_offline();
+        hands.settle(&l);
+        assert_eq!((hands.earned(), hands.local, l.is_local()), (Earned::Done(15), false, true), "points the server kept stay online though it dropped before the summary");
     }
 
     #[test]

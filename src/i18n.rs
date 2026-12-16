@@ -273,7 +273,7 @@ strings! {
     TlRoomBeginner TlRoomStandard TlRoomMasters LbPick LbTlTagline LbPkLine LbPkPractice LbPkPracticeLine LbQuick
     LbQuickLine LbFriends LbFriendsBody LbFriendsBots LbOffline LbCreate LbCode LbBack LbPractice LbNoCoins LbLast
     LbBots LbEasy LbNormal LbHard LbReward PkFold PkCheck PkCall PkRaise PkPot PkPreflop PkFlop PkTurn PkRiver
-    PkYourTurn PkFolded PkWhyWin PkWhyLoss PkHalf PkPotSize PkMax PkLeaveSure TlOnlineTitle TlOnlineNote TlQuickJoin
+    PkYourTurn PkFolded PkWhyWin PkWhyLoss PkHalf PkPotSize PkMax TlOnlineTitle TlOnlineNote TlQuickJoin
     TlCreateRoom TlJoinCode TlBack TlCancel TlConnecting TlReconnecting TlRoomCode TlShare TlStart TlLeave TlAgain
     TlWaitingHost TlStartsIn TlNextHand TlEmptySeat TlBotTag TlAwayTag TlOfflineTag TlHostTag TlReadyTag TlGuest
     TlNextSeat TlYouWon TlHandOver TlAborted TlCoins TlPracticeTable TlStakeThisHand TlNoStake TlPublicTable

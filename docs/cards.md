@@ -581,6 +581,35 @@ the 1000 it started with. Score: 10 for each hand the player chose to play
 500); at most 550, inside the server's 610 for Poker. Folding every hand
 scores 0.
 
+With a hand on the table (offline or online) Poker fills the window in dp
+(`table::layout` with `Kind::Poker`, `ArcadeGame::layout_fluid`), sharing
+Tiến lên's felt, action area and seat pods:
+- the opponents sit on fixed slots upright (one to five: N; NW, NE; NW, N,
+  NE; W, NW, NE, E; all five), round an ellipse on a wide window; on
+  compact and small phones W and E sit just over the prompt;
+- their two cards are tucked behind the porthole on the table's side; at a
+  showdown they turn face up in a spot the layout keeps for them (`Pod::cards`:
+  beside the porthole, over it, beside the plate, or, when nothing else is
+  free, on the porthole), the hand's name on the plate and, during an
+  all-in runout, a bar with its chance to win (`Pod::odds`: under the plate,
+  or where the status chip goes, which shows no chip in a runout);
+- each seat's bet has its own spot (`Pod::bet`), under the plate of a seat
+  at the top or the side, else beside the porthole;
+- the pot and board fill the band the seats, their cards, odds and bets
+  leave free, the board's cards shrinking to fit; anything beside the pot's
+  words may reach into their row;
+- the player's cards rest on the near edge, the prompt over them, the
+  hand's name over its odds (`combo`) and the player's line over and under
+  them on a regular phone, beside them on compact phones and wide windows;
+  every line is fitted to its rect (`kit::label`);
+- the raise presets and FOLD, CALL, RAISE sit in two rows under the felt
+  (a column on its right on a wide window); between hands LEAVE sits beside
+  NEXT HAND (and SETUP) and gives up the seat; during a hand the app bar's
+  leave sheet goes to the hub and keeps the seat (a bot plays for you).
+The entry screen and the online waiting room keep the fixed field for now.
+During an online hand LEAVE and SHARE are off the table: the app bar's
+back asks before leaving.
+
 ## How cards look (`src/cards_art.rs`)
 
 - **Classic** (default): white cards, grey edge, soft shadow; rank (drawn as

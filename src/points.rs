@@ -146,6 +146,11 @@ pub trait Ledger {
     /// True while points are only kept on this device and so can be lost or
     /// edited; the UI says so wherever it shows them.
     fn is_local(&self) -> bool;
+    /// Whether `run`'s points were kept on this device rather than by the
+    /// server, as it was banked.
+    fn banked_here(&self, _run: RunId) -> bool {
+        self.is_local()
+    }
     /// A run of `game` begins (a server ledger asks for its run ticket).
     fn start(&mut self, _game: &'static str) {}
     /// Points may have changed elsewhere (an online table banks its own): a

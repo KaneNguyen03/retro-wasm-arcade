@@ -11,6 +11,7 @@
 //!   `?seed=<n>`   seed the random generator with `n` instead of the clock
 //!   `?step=<ms>`  advance every frame by exactly `ms` (1..=100) of game time
 //!   `?glow=<0|1>` glow pass off, or on whatever the frame rate (`post`)
+//!   `?seats=<n>`  deal offline Poker to `n` seats (2..=6); local pages only
 //! and, while running, `window.arcade.speed`: game updates per frame (1..=64),
 //! so a test can fast-forward through a wait.
 //!

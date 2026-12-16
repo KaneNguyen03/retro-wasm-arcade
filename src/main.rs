@@ -512,7 +512,7 @@ impl Hub {
         session.hands.settle(self.ledger.as_ref());
         if let Some(run) = session.hands.last {
             self.reason.clear();
-            hand_words(&mut self.reason, self.ledger.earned(run), self.ledger.is_local());
+            hand_words(&mut self.reason, self.ledger.earned(run), self.ledger.banked_here(run));
             game.hand_points(&self.reason);
         }
         let (layout, field, _) = if table { field_of(game.as_mut(), &lay, w, h, inset, table) } else { (layout, field, field_target) };
@@ -661,7 +661,7 @@ impl Hub {
                 best: top,
                 new_best: outcome.new_best,
                 earned: outcome.run.map_or_else(|| session.hands.earned(), |run| self.ledger.earned(run)),
-                local: self.ledger.is_local(),
+                local: if outcome.run.is_some() { self.ledger.is_local() } else { session.hands.local },
                 shown,
                 touch: self.touch_seen,
                 table,
@@ -887,6 +887,7 @@ struct HandRuns {
     open: Vec<RunId>,
     points: u32,
     failed: bool,
+    local: bool,
 }
 
 impl HandRuns {
@@ -896,11 +897,12 @@ impl HandRuns {
     }
 
     fn settle(&mut self, ledger: &dyn Ledger) {
-        let (points, failed) = (&mut self.points, &mut self.failed);
+        let (points, failed, local) = (&mut self.points, &mut self.failed, &mut self.local);
         self.open.retain(|&run| match ledger.earned(run) {
             Earned::Pending => true,
             Earned::Done(n) => {
                 *points += n;
+                *local |= n > 0 && ledger.banked_here(run);
                 false
             }
             Earned::Failed => {

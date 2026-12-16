@@ -91,8 +91,9 @@
   } catch (e) {
     query = null;
   }
+  var local = /^(127\.0\.0\.1|localhost)$/.test(window.location.hostname);
   var hold = query && query.get("hold");
-  if (hold && /^[0-9]{1,4}$/.test(hold) && /^(127\.0\.0\.1|localhost)$/.test(window.location.hostname)) {
+  if (hold && /^[0-9]{1,4}$/.test(hold) && local) {
     state.hold = parseInt(hold, 10);
   }
 
@@ -121,7 +122,7 @@
     importObject.env.arcade_hook_param = function (ptr, len) {
       var key = UTF8ToString(ptr, len);
       var raw = query && query.get(key);
-      if (raw === null || raw === undefined) {
+      if (raw === null || raw === undefined || (key === "seats" && !local)) {
         return -1;
       }
       if (key === "game") {

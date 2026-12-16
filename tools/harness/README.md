@@ -243,14 +243,16 @@ card only while it is wholly in view, so a script scrolls to it first with
 `d.reveal(name)` (or `d.scrollBy(dy)`). The harness clicks targets by name,
 so it does not break when the layout changes.
 
-Five URL parameters go the other way, read once at start:
+Six URL parameters go the other way, read once at start:
 
 - `?game=<id>` opens that game instead of the menu,
 - `?seed=<n>` seeds the random generator instead of the clock,
 - `?step=<ms>` advances every frame by a fixed time (the check uses 33),
 - `?glow=0|1` pins the glow pass off or on (the check uses 1),
 - `?hold=<n>` runs the page in lockstep (below), drawing `n` frames first;
-  only on a local page (127.0.0.1, localhost), like `?api=`.
+  only on a local page (127.0.0.1, localhost), like `?api=`,
+- `?seats=<n>` deals offline Poker to 2 to 6 seats instead of 6; only on a
+  local page, like `?hold`.
 
 `window.arcade.speed` can be written while the game runs: that many game
 updates happen per frame, each of the fixed step, so a script can
