@@ -337,8 +337,9 @@ not the table:
    at its host's START or after 3 minutes, not by itself.
 
 The fuzz looked at the table only after step 5. It saw two people and no
-hand 4, and failed. It now checks step 4 on the wire and plays on from
-step 5 ("Between hands", below).
+hand 4, and failed. It now checks step 4 on the wire, checks that it is
+the idle player who sat down, and plays on from step 5 ("Between hands",
+below).
 `server/test/fixtures/fuzz/sat-again-start.json` keeps the table and
 requires `sat_again_start`. `server/test/host-bots.test.ts` plays the
 same steps by hand ("a player whose seat was given up sits down again
@@ -517,10 +518,13 @@ Then one of three things happens:
 - Two or more are at the table (people and bots) when the results end:
   hand n+1 is dealt at once.
 - One is left (leavers, an idle seat given up): the room goes back to the
-  waiting room. The fuzz checks this on the wire: the first `waiting`
-  state after the results must show fewer than two at the table. If
-  nobody sits down there, the table ends its run. That is the only way
-  "hand n+1 is dealt" may be false.
+  waiting room. If nobody sits down there, the table ends its run: the
+  fuzz requires `waiting` with fewer than two people. That is the only
+  way "hand n+1 is dealt" may be false.
 - Someone sits down again in that waiting room: the room waits for its
-  host, like any waiting room. The host sends `start`, and hand n+1 must
-  be dealt (`sat_again_start`).
+  host, like any waiting room. The fuzz then checks three things:
+  - the first `waiting` state the table sent after the results shows
+    fewer than two at the table;
+  - the only person beside the host is the idle player, whose seat was
+    given up. An honest player never loses a seat, so never sits again;
+  - the host sends `start`, and hand n+1 is dealt (`sat_again_start`).

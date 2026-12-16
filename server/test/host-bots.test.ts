@@ -224,11 +224,12 @@ describe("host bot controls (Tiến lên)", () => {
     await settle(60);
     let s = await host.latest();
     expect([s.phase, kinds(s)], "alone when the results end: no hand for one").toEqual(["waiting", ["human", "empty", "empty", "empty"]]);
+    await skew(host.table, 60_000);
     idler.send({ t: "again" });
     await settle(60);
     s = await host.latest();
     expect([s.phase, kinds(s)], "SIT DOWN seats them; the room waits for its host").toEqual(["waiting", ["human", "human", "empty", "empty"]]);
-    expect(s.startsIn, "the full 3 minutes from then").toBeGreaterThan(CLOCK.privateFill - 10_000);
+    expect(s.startsIn, "the full 3 minutes from the sit-down, a minute after the room went back to waiting").toBeGreaterThan(CLOCK.privateFill - 10_000);
     host.send({ t: "start" });
     await settle(60);
     s = await host.latest();

@@ -404,9 +404,12 @@ async function later(r: Run, ms: number): Promise<void> {
 async function startFromWaiting(r: Run, n: number, s: TableState, sent: Msg[]): Promise<boolean> {
   if (atTable(s.seats) < 2) return false;
   const back = sent.find((m) => m.t === "state" && m.phase === "waiting");
-  expect(atTable(back?.seats ?? s.seats), "a room goes back to waiting after a hand only with fewer than two at the table").toBeLessThan(2);
+  expect(back, "the table's first waiting state after the results").toBeDefined();
+  expect(atTable(back!.seats), "with people connected, a room goes back to waiting after a hand only with fewer than two at the table").toBeLessThan(2);
+  const beside = s.seats.flatMap((x) => (x.kind === "human" && x.account !== s.host ? [x.account] : []));
+  expect(beside, "beside the host, only the idle player, whose seat was given up, sits down again").toEqual([r.idle?.id]);
   const host = live(r).find((p) => p.id === s.host);
-  expect(host, "a waiting room of two has its host at the table").toBeDefined();
+  expect(host, "the room's host has an open socket").toBeDefined();
   host!.send({ t: "start" });
   await until(async () => ((await tableState(r)).hand?.n ?? 0) > n, `hand ${n + 1} at the host's START`);
   r.reached.add("sat_again_start");
