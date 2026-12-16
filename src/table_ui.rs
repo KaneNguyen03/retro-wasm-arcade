@@ -112,8 +112,6 @@ pub struct Seat<'a> {
     /// Out of the hand (folded): drawn dim.
     pub out: bool,
     pub dealer: bool,
-    /// Text size multiplier (a game whose field shrinks more on a phone).
-    pub text: f32,
     /// The field's width: the plate stays inside it.
     pub field_w: f32,
     /// A plate laid out by the table (`table::Pod`): the name at 14 and the
@@ -134,7 +132,6 @@ impl Default for Seat<'_> {
             timer: None,
             out: false,
             dealer: false,
-            text: 1.0,
             field_w: f32::MAX,
             plate: None,
         }
@@ -143,16 +140,16 @@ impl Default for Seat<'_> {
 
 /// The plate under a seat's name and tag (`text_w` the wider of the two),
 /// whose name's baseline is at `ny`, kept inside a field `field_w` wide.
-pub fn plate_rect(cx: f32, ny: f32, text_w: f32, field_w: f32, k: f32) -> Rect {
+pub fn plate_rect(cx: f32, ny: f32, text_w: f32, field_w: f32) -> Rect {
     let w = text_w + 24.0;
     let x = clampf(cx - w / 2.0, 2.0, (field_w - w - 2.0).max(2.0));
-    Rect::new(x, ny - 19.0 * k, w, 45.0 * k)
+    Rect::new(x, ny - 19.0, w, 45.0)
 }
 
-/// The widest plate a seat at `pos` (face radius `r`, text scale `k`) can
-/// draw: what bubbles, stickers and throws keep clear of.
-pub fn plate_area(pos: Vec2, r: f32, k: f32, field_w: f32) -> Rect {
-    plate_rect(pos.x, pos.y + r * NAME_DROP, NAME_MAX * k, field_w, k)
+/// The widest plate a seat at `pos` (face radius `r`) can draw: what
+/// bubbles, stickers and throws keep clear of.
+pub fn plate_area(pos: Vec2, r: f32, field_w: f32) -> Rect {
+    plate_rect(pos.x, pos.y + r * NAME_DROP, NAME_MAX, field_w)
 }
 
 const NAME_DROP: f32 = 1.77;
@@ -161,7 +158,7 @@ const NAME_MAX: f32 = 130.0;
 /// Draws a seat: frame, face, turn ring or timer, plate with name and tag,
 /// dealer mark; dim when out. Returns the plate.
 pub fn seat(s: &Seat, t: f32) -> Rect {
-    let (av, r, col, k) = (s.pos, s.r, s.accent, s.text);
+    let (av, r, col) = (s.pos, s.r, s.accent);
     if let Face::Empty = s.face {
         art::ring(av, r, 2.0, alpha(pal::DIM, 0.5 + 0.2 * (t * 2.0).sin()));
     } else {
@@ -193,14 +190,14 @@ pub fn seat(s: &Seat, t: f32) -> Rect {
         p
     } else {
         let ny = av.y + r * NAME_DROP;
-        let size = (17.0 * k).min(17.0 * k * NAME_MAX / width(s.name, 17.0 * k).max(1.0));
+        let size = 17.0f32.min(17.0 * NAME_MAX / width(s.name, 17.0).max(1.0));
         let tag = s.tag.map(|(tag, c)| (crate::kit::pick(tag, f32::MAX, 13.0, width), c));
-        let tag_w = tag.map_or(0.0, |(tag, _)| width(tag, 13.0 * k));
-        let plate = plate_rect(av.x, ny, width(s.name, size).max(tag_w).max(40.0), s.field_w, k);
+        let tag_w = tag.map_or(0.0, |(tag, _)| width(tag, 13.0));
+        let plate = plate_rect(av.x, ny, width(s.name, size).max(tag_w).max(40.0), s.field_w);
         deck::name_plate(plate, s.turn);
         put(s.name, plate.center().x, ny, size, alpha(deck::pal().text_hi, a));
         if let Some((tag, c)) = tag {
-            put(tag, plate.center().x, ny + 18.0 * k, 13.0 * k, alpha(c, a));
+            put(tag, plate.center().x, ny + 18.0, 13.0, alpha(c, a));
         }
         plate
     };

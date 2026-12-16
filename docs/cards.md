@@ -613,8 +613,8 @@ Tiến lên's felt, action area and seat pods:
   per other seat, then the practice chips) lie on the felt, one column
   upright and two on a wide window, with the room code over them and the
   hint under them; a guest sees the seats round the felt as at a hand,
-  the waiting line in the prompt's place and the room code, countdown and
-  chips where the board goes. LEAVE, SEND LINK and START take the bottom
+  the waiting line over the room code, countdown and chips where the board
+  goes, between the side seats. LEAVE, SEND LINK and START take the bottom
   row (the column on a wide window), the chat and sticker buttons its top.
 The entry screen keeps the fixed field for now.
 During an online hand LEAVE and SHARE are off the table: the app bar's

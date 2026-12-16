@@ -972,7 +972,7 @@ impl TienLen {
         let v = o.view.as_ref();
         let phase = v.map(|v| v.table.phase);
         let fluid = self.fluid();
-        let plate = |at: Vec2| table_ui::plate_area(at, 26.0, 1.0, g.size.x);
+        let plate = |at: Vec2| table_ui::plate_area(at, 26.0, g.size.x);
         let mut seats = Vec::new();
         for local in 0..SEATS as u8 {
             let seat = o.server_seat(local);
