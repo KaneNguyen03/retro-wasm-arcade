@@ -180,7 +180,6 @@ pub struct Poker {
     online_at: f32,
     asked: Option<tables::Asked>,
     unit_px: std::cell::Cell<f32>,
-    /// Seconds left on a first tap of LEAVE during a hand (0: not armed).
     /// The online turn (hand, ply) the raise amount was last reset for.
     my_turn: Option<(u32, u32)>,
     // Presentation only.
@@ -1171,6 +1170,7 @@ impl Poker {
                 self.screen = Screen::Online;
                 self.online_at = self.clock;
             }
+            Action::Leave if self.net.as_ref().is_some_and(|n| n.phase == Some(Phase::Results)) && self.clock - self.over_at < crate::card_ui::LEAVE_GUARD => {}
             Action::Back | Action::Leave => {
                 if let Some(n) = self.net.as_mut().filter(|_| self.asked.is_none()) {
                     n.conn.leave();
@@ -1571,7 +1571,18 @@ impl Poker {
         self.draw_chips(v, t);
         self.draw_deal(t);
         // Whose turn, or the end of the hand.
-        let line_y = l.prompt.center().y + 5.0;
+        let (line_y, line) = (l.prompt.center().y + 5.0, self.prompt_line(v));
+        let hurry = self.net.as_ref().is_some_and(|n| self.ready() && n.turn_left > 0.0 && n.turn_left < 5.0);
+        kit::label(&line, l.prompt.center().x, line_y, 15.0, l.prompt.w, 12.0, if hurry { pal::RED } else if self.ready() { TEAL } else { alpha(pal::WHITE, 0.8) }, 0.5);
+    }
+}
+
+impl Poker {
+    fn prompt_line(&self, v: &cards::poker::SeatView) -> String {
+        if let Some(status) = self.net_status() {
+            return status.to_string();
+        }
+        let starts = self.net.as_ref().filter(|n| n.starts_in > 0.5 && v.over && self.settled()).map(|n| tr(S::PkStartsIn).replace("{}", &fixed(n.starts_in.ceil(), 0).to_string()));
         let mut line = if v.over && !self.settled() {
             tr(S::PkAllIn).to_string()
         } else if let Some((w, gain)) = self.winner() {
@@ -1581,15 +1592,15 @@ impl Poker {
                 .iter()
                 .enumerate()
                 .filter(|&(i, &st)| st.saturating_sub(self.start_stacks[i]) == gain)
-                .map(|(i, _)| if i == me { tr(S::You).to_string() } else { self.seat_name(i).to_string() })
+                .map(|(i, _)| if i == self.me() { tr(S::You).to_string() } else { self.seat_name(i).to_string() })
                 .collect::<Vec<_>>()
                 .join(" & ");
+            let head = format!("{name} {}", kit::num(gain.into(), true));
             let hand = self.open_hands().iter().find(|h| h.0 == w).filter(|_| v.board.len() == 5).map(|h| table_ui::hand_name(h.1.union(v.board)));
-            let mut l = format!("{name} {}", kit::num(gain.into(), true));
-            if let Some(h) = hand {
-                let _ = write!(l, " · {h}");
+            match hand {
+                Some(h) => format!("{head} · {h}\n{head}"),
+                None => head,
             }
-            l
         } else if v.over {
             tr(S::TlHandOver).to_string()
         } else if self.ready() {
@@ -1600,18 +1611,12 @@ impl Poker {
         if let Some(nt) = self.net.as_ref().filter(|n| n.turn_left > 0.0 && self.ready()) {
             let _ = write!(line, "  {}s", fixed(nt.turn_left.ceil(), 0));
         }
-        if let (true, Some(st)) = (v.over && self.settled(), &starts) {
-            let _ = write!(line, "  ·  {st}");
+        if let Some(st) = starts {
+            line = line.replace('\n', &format!("  ·  {st}\n")) + &format!("  ·  {st}\n{st}");
         }
-        let hurry = self.net.as_ref().is_some_and(|n| self.ready() && n.turn_left > 0.0 && n.turn_left < 5.0);
-        if let Some(status) = self.net_status() {
-            line = status.to_string();
-        }
-        kit::label(&line, l.prompt.center().x, line_y, 15.0, l.prompt.w, 12.0, if hurry { pal::RED } else if self.ready() { TEAL } else { alpha(pal::WHITE, 0.8) }, 0.5);
+        line
     }
-}
 
-impl Poker {
     /// A hand's name from the board in view.
     fn hand_label(&self, hole: CardSet) -> Option<String> {
         let shown = self.board_known();
@@ -2468,6 +2473,7 @@ mod tests {
         let leave = (next.w * 0.3).min(112.0);
         let rest = next.w - leave - 8.0;
         let fits = |s: &str, room: f32| font_width(kit::pick(s, room, kit::FLOOR, font_width), kit::FLOOR) <= room + 0.5;
+        assert!(font_width("100%", 12.0) <= ODDS_TEXT - 4.0, "the odds' percentage fits its room");
         for lang in [Lang::En, Lang::Vi] {
             set_lang(lang);
             for amount in [20, 980, 10_000] {
@@ -3099,6 +3105,48 @@ hand.stacks.0=900\nhand.stacks.1=900\nhand.bets.0=0\nhand.bets.1=0"
     }
 
     #[test]
+    fn the_results_countdown_survives_on_the_smallest_phone() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let state = |phase: &str, stacks: [u32; 2], put: [u32; 2]| {
+            format!(
+                "t=state\ngame=poker\nphase={phase}\nyou=-1\nwaiting=-1\nstartsIn=12000\n\
+seats.0.kind=human\nseats.0.name=Quỳnh Anh\nseats.1.kind=human\nseats.1.name=Minh Khôi\n\
+hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=0\nhand.board=32505856\nhand.street=3\nhand.pot={}\n\
+hand.stacks.0={}\nhand.stacks.1={}\nhand.bets.0=0\nhand.bets.1=0\nhand.contributed.0={}\nhand.contributed.1={}\nhand.shown.0=3\nhand.shown.1=12",
+                put[0] + put[1],
+                stacks[0],
+                stacks[1],
+                put[0],
+                put[1]
+            )
+        };
+        for lang in [Lang::Vi, Lang::En] {
+            set_lang(lang);
+            let conn = Rc::new(RefCell::new(FakeConn::default()));
+            conn.borrow_mut().status = Some(tables::Status::Connected);
+            let mut g = Poker::new();
+            let mut net = Net::new();
+            net.conn = Box::new(conn.clone());
+            g.net = Some(net);
+            for text in [state("playing", [1000, 1000], [80, 80]), state("results", [0, 2160], [1080, 1080])] {
+                conn.borrow_mut().inbox.push(text);
+                g.update(0.0, &Input::default());
+            }
+            assert!(g.layout_fluid(vec2(320.0, 568.0), Default::default()));
+            let (v, room) = (g.view.clone().unwrap(), g.lay.prompt.w);
+            let line = g.prompt_line(&v);
+            let shown = kit::pick(&line, room, 12.0, font_width);
+            let countdown = tr(S::PkStartsIn).replace("{}", "12");
+            assert!(line.lines().next().is_some_and(|l| l.starts_with("Minh Khôi") && l.matches(" · ").count() == 2), "{lang:?}: the full line names the winner, the hand and the countdown: {line:?}");
+            assert!(shown.contains(&countdown) && font_width(shown, 12.0) <= room + 0.5, "{lang:?}: {shown:?} in {room} dp keeps {countdown:?}");
+        }
+        set_lang(Lang::En);
+    }
+
+    #[test]
     fn leave_on_the_results_gives_up_the_seat_in_one_tap() {
         use crate::tables::fake::FakeConn;
         use std::{cell::RefCell, rc::Rc};
@@ -3121,6 +3169,9 @@ hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nh
             assert!(leave.enabled && leave.rect.w >= 44.0 && leave.rect.h >= 44.0, "{sz}");
             assert!(b.iter().all(|o| o.action == Action::Leave || !o.rect.overlaps(&leave.rect)), "{sz}");
         }
+        g.click(Action::Leave);
+        assert!(!conn.borrow().left, "a tap in the first moment of the results is ignored");
+        g.update(crate::card_ui::LEAVE_GUARD + 0.1, &Input::default());
         g.click(Action::Leave);
         assert!(conn.borrow().left);
         assert_eq!(g.screen, Screen::Rooms);

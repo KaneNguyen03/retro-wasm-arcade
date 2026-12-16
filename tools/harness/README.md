@@ -251,7 +251,8 @@ Six URL parameters go the other way, read once at start:
 - `?glow=0|1` pins the glow pass off or on (the check uses 1),
 - `?hold=<n>` runs the page in lockstep (below), drawing `n` frames first;
   only on a local page (127.0.0.1, localhost), like `?api=`,
-- `?seats=<n>` deals offline Poker to 2 to 6 seats instead of 6.
+- `?seats=<n>` deals offline Poker to 2 to 6 seats instead of 6; only on a
+  local page, like `?hold`.
 
 `window.arcade.speed` can be written while the game runs: that many game
 updates happen per frame, each of the fixed step, so a script can

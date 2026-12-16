@@ -1184,7 +1184,7 @@ impl TienLen {
                         o.again_at = Some(o.age);
                         sound::play(Sfx::Select);
                     }
-                } else if hit(g.pass) {
+                } else if hit(g.pass) && o.result_age >= card_ui::LEAVE_GUARD {
                     self.online_leave();
                 }
             }
@@ -2222,6 +2222,9 @@ mod tests {
         let geo = g.geo();
         tap(&mut g, geo.play.center());
         assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"again\"}");
+        tap(&mut g, geo.pass.center());
+        assert!(!conn.borrow().left, "a tap in the first moment of the results is ignored");
+        frames(&mut g, (crate::card_ui::LEAVE_GUARD * 30.0) as usize + 2);
         tap(&mut g, geo.pass.center());
         assert!(conn.borrow().left);
     }
