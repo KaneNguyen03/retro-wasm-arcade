@@ -195,6 +195,7 @@ pub struct Poker {
     hole_at: f32,
     /// When the hand's end (and the shown cards) came.
     over_at: f32,
+    start_tap: f32,
     was_over: bool,
     /// How far the player has squeezed their hole cards open (0 to 1), and
     /// the press doing it: where it started and the squeeze then.
@@ -288,6 +289,7 @@ impl Poker {
             hole_seen: CardSet::EMPTY,
             hole_at: 0.0,
             over_at: 0.0,
+            start_tap: -1.0,
             was_over: false,
             peek: 0.0,
             peek_drag: None,
@@ -2045,7 +2047,10 @@ impl Poker {
         self.track_buttons();
         if let Some(b) = self.buttons().into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
             let mv = matches!(b.action, Action::Fold | Action::Call | Action::Raise | Action::Less | Action::Half | Action::PotSize | Action::Max | Action::More);
-            if !mv || self.clock - self.hole_at >= crate::card_ui::LEAVE_GUARD {
+            if matches!(b.action, Action::Start | Action::Again) {
+                self.start_tap = self.clock;
+            }
+            if !mv || self.clock - self.start_tap >= crate::card_ui::LEAVE_GUARD {
                 self.click(b.action);
             }
         }
@@ -3512,8 +3517,8 @@ hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nh
             g.update(0.0, &Input { pointer: p, ..Input::default() });
         };
         let start = g.buttons().into_iter().find(|b| b.action == Action::Start).map(|b| b.rect).expect("START");
-        tap(&mut g, Action::Start);
         g.update(2.0, &Input::default());
+        tap(&mut g, Action::Start);
         conn.borrow_mut().inbox.push(
             "t=state\ngame=poker\nphase=playing\nyou=0\nhost=true\ncode=ABCDEFGH\nseats.0.kind=human\nseats.0.name=A\nseats.1.kind=bot\nseats.1.name=ECHO\n\
 hand.n=1\nhand.ply=0\nhand.turn=0\nhand.mine=3\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=990\nhand.canRaise=true\n\
@@ -3529,6 +3534,15 @@ hand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20"
         g.update(crate::card_ui::LEAVE_GUARD + 0.1, &Input::default());
         tap(&mut g, Action::Raise);
         assert_eq!(acts(&conn), 1);
+        conn.borrow_mut().inbox.push(
+            "t=state\ngame=poker\nphase=playing\nyou=0\nhost=true\ncode=ABCDEFGH\nseats.0.kind=human\nseats.0.name=A\nseats.1.kind=bot\nseats.1.name=ECHO\n\
+hand.n=2\nhand.ply=0\nhand.turn=0\nhand.mine=12\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=990\nhand.canRaise=true\n\
+hand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20"
+                .into(),
+        );
+        g.update(0.0, &Input::default());
+        tap(&mut g, Action::Raise);
+        assert_eq!(acts(&conn), 2, "a hand that did not follow a START tap takes its first move at once");
     }
 
     #[test]
