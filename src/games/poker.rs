@@ -195,7 +195,7 @@ pub struct Poker {
     hole_at: f32,
     /// When the hand's end (and the shown cards) came.
     over_at: f32,
-    start_tap: f32,
+    move_guard: f32,
     was_over: bool,
     /// How far the player has squeezed their hole cards open (0 to 1), and
     /// the press doing it: where it started and the squeeze then.
@@ -289,7 +289,7 @@ impl Poker {
             hole_seen: CardSet::EMPTY,
             hole_at: 0.0,
             over_at: 0.0,
-            start_tap: -1.0,
+            move_guard: 0.0,
             was_over: false,
             peek: 0.0,
             peek_drag: None,
@@ -906,7 +906,7 @@ impl Poker {
         let mut busy = vec![l.app_bar, l.actions];
         match () {
             _ if setup => {}
-            _ if self.view.is_none() => busy.push(self.waiting_line(96.0).combine_with(l.pile)),
+            _ if self.view.is_none() => busy.extend([self.waiting_line(24.0), self.waiting_line(96.0).combine_with(l.pile)]),
             _ if l.mode.upright() => busy.extend([l.combo, l.pile, l.prompt, l.hero]),
             _ if n < 5 => busy.extend([l.combo, l.pile]),
             _ => busy.push(l.combo),
@@ -938,10 +938,11 @@ impl Poker {
         let [row, add, level, _] = self.setup_row(local);
         let name = n.names.get(seat).map_or("", String::as_str);
         let room = |x: f32| Rect::new(row.x + 12.0, row.y, x - row.x - 16.0, row.h);
+        let text = if n.levels[seat] >= 0 { format!("{}  {name}\n{name}", tr(S::TlBotTag)) } else { name.to_string() };
         match n.level(seat) {
-            -1 => (name.to_string(), room(row.right() - 8.0)),
-            -2 => (name.to_string(), room(add.x)),
-            _ => (format!("{}  {name}\n{name}", tr(S::TlBotTag)), room(level.x)),
+            -1 => (text, room(row.right() - 8.0)),
+            -2 => (text, room(add.x)),
+            _ => (text, room(level.x)),
         }
     }
 
@@ -1093,8 +1094,9 @@ impl Poker {
             let pot = self.view.as_ref().map_or(0, |v| v.pot);
             (tr(S::PkFold).to_string(), call_label(call, pot))
         };
-        add(Action::Fold, main[0], fold, self.ready() || ahead);
-        add(Action::Call, main[1], call_label, self.ready() || ahead);
+        let free = self.move_guard <= 0.0;
+        add(Action::Fold, main[0], fold, (self.ready() || ahead) && free);
+        add(Action::Call, main[1], call_label, (self.ready() || ahead) && free);
         let me = self.me();
         let capped = self.ready() && !can_raise && self.view.as_ref().is_some_and(|v| v.stacks.get(me).copied().unwrap_or(0) > v.to_call);
         add(
@@ -1109,7 +1111,7 @@ impl Poker {
             } else {
                 tr(S::PkRaise).into()
             },
-            can_raise,
+            can_raise && free,
         );
         let preflop = self.view.as_ref().is_some_and(|v| v.street == 0);
         for (i, (a, label)) in [
@@ -1122,7 +1124,7 @@ impl Poker {
         .into_iter()
         .enumerate()
         {
-            add(a, presets[i], label, can_raise);
+            add(a, presets[i], label, can_raise && free);
         }
         out
     }
@@ -1967,6 +1969,7 @@ impl Poker {
     fn advance(&mut self, dt: f32, input: &Input) {
         let shown = self.screen;
         self.clock += dt;
+        self.move_guard = (self.move_guard - dt.max(real_dt())).max(0.0);
         self.fx.update(dt);
         if self.asked.is_none() {
             self.receive(dt);
@@ -2045,14 +2048,12 @@ impl Poker {
         }
         self.taps.guard(self.press_context());
         self.track_buttons();
-        if let Some(b) = self.buttons().into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
-            let mv = matches!(b.action, Action::Fold | Action::Call | Action::Raise | Action::Less | Action::Half | Action::PotSize | Action::Max | Action::More);
-            if matches!(b.action, Action::Start | Action::Again) {
-                self.start_tap = self.clock;
-            }
-            if !mv || self.clock - self.start_tap >= crate::card_ui::LEAVE_GUARD {
-                self.click(b.action);
-            }
+        let buttons = self.buttons();
+        if buttons.iter().any(|b| matches!(b.action, Action::Start | Action::Again) && self.taps.tapped(b.rect)) {
+            self.move_guard = crate::card_ui::LEAVE_GUARD;
+        }
+        if let Some(b) = buttons.into_iter().find(|b| b.enabled && self.taps.tapped(b.rect)) {
+            self.click(b.action);
         }
         if input.action_pressed {
             match self.screen {
@@ -3329,6 +3330,8 @@ hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nh
                 }
             }
             g.click(Action::SeatAdd(1));
+            let (text, _) = g.setup_label(g.net.as_ref().unwrap(), 1);
+            assert_eq!(text, tr(S::TlEmptySeat), "{size}: until the table answers, the row says what the seat is");
             g.click(Action::SeatLevel(2));
             g.click(Action::SeatLevel(5));
             g.click(Action::SeatOff(5));
@@ -3509,40 +3512,77 @@ hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nh
 
     #[test]
     fn a_second_tap_on_start_does_not_raise_when_the_hand_comes() {
-        let (mut g, conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, -2, -2, -2, -2]));
-        assert!(g.layout_fluid(vec2(390.0, 844.0), Default::default()));
+        let hand = |n: u32| {
+            format!(
+                "t=state\ngame=poker\nphase=playing\nyou=0\nhost=true\ncode=ABCDEFGH\nseats.0.kind=human\nseats.0.name=A\nseats.1.kind=bot\nseats.1.name=ECHO\n\
+hand.n={n}\nhand.ply=0\nhand.turn=0\nhand.mine={}\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=990\nhand.canRaise=true\n\
+hand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20",
+                n * 3
+            )
+        };
         let tap = |g: &mut Poker, a: Action| {
-            let p = g.buttons().into_iter().find(|b| b.action == a && b.enabled).map(|b| b.rect.center()).expect("the button");
+            let p = g.buttons().into_iter().find(|b| b.action == a).map(|b| b.rect.center()).expect("the button");
+            g.update(0.0, &Input::default());
             g.update(0.0, &Input { pointer: p, pointer_pressed: true, pointer_down: true, ..Input::default() });
             g.update(0.0, &Input { pointer: p, ..Input::default() });
         };
-        let start = g.buttons().into_iter().find(|b| b.action == Action::Start).map(|b| b.rect).expect("START");
-        g.update(2.0, &Input::default());
-        tap(&mut g, Action::Start);
-        conn.borrow_mut().inbox.push(
-            "t=state\ngame=poker\nphase=playing\nyou=0\nhost=true\ncode=ABCDEFGH\nseats.0.kind=human\nseats.0.name=A\nseats.1.kind=bot\nseats.1.name=ECHO\n\
-hand.n=1\nhand.ply=0\nhand.turn=0\nhand.mine=3\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=990\nhand.canRaise=true\n\
-hand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20"
-                .into(),
-        );
-        g.update(0.0, &Input::default());
-        assert!(g.layout_fluid(vec2(390.0, 844.0), Default::default()) && g.ready());
-        assert!(g.buttons().iter().any(|b| b.action == Action::Raise && b.rect.overlaps(&start)), "RAISE comes where START was");
+        let moves = |g: &Poker| g.buttons().into_iter().filter(|b| matches!(b.action, Action::Fold | Action::Call | Action::Raise | Action::Less | Action::Half | Action::PotSize | Action::Max | Action::More)).map(|b| b.enabled).collect::<Vec<_>>();
         let acts = |c: &std::rc::Rc<std::cell::RefCell<crate::tables::fake::FakeConn>>| c.borrow().sent.iter().filter(|m| m.contains("\"act\"")).count();
-        tap(&mut g, Action::Raise);
-        assert_eq!(acts(&conn), 0, "a tap in the hand's first moment is ignored");
-        g.update(crate::card_ui::LEAVE_GUARD + 0.1, &Input::default());
-        tap(&mut g, Action::Raise);
-        assert_eq!(acts(&conn), 1);
-        conn.borrow_mut().inbox.push(
-            "t=state\ngame=poker\nphase=playing\nyou=0\nhost=true\ncode=ABCDEFGH\nseats.0.kind=human\nseats.0.name=A\nseats.1.kind=bot\nseats.1.name=ECHO\n\
-hand.n=2\nhand.ply=0\nhand.turn=0\nhand.mine=12\nhand.pot=30\nhand.toCall=10\nhand.minRaise=40\nhand.maxRaise=990\nhand.canRaise=true\n\
-hand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20"
-                .into(),
-        );
-        g.update(0.0, &Input::default());
-        tap(&mut g, Action::Raise);
-        assert_eq!(acts(&conn), 2, "a hand that did not follow a START tap takes its first move at once");
+        for greyed in [false, true] {
+            let (mut g, conn) = online_host(host_table("waiting", 1000, 20, [-1, 0, -2, -2, -2, -2]));
+            assert!(g.layout_fluid(vec2(390.0, 844.0), Default::default()));
+            let start = g.buttons().into_iter().find(|b| b.action == Action::Start).map(|b| b.rect).expect("START");
+            tap(&mut g, Action::Start);
+            assert!(g.move_guard > 0.0 && conn.borrow().sent.iter().any(|m| m.contains("start")), "START arms the guard and starts");
+            if greyed {
+                // START says "Saving" (greyed) while the table has not answered; the host keeps tapping.
+                g.update(crate::card_ui::LEAVE_GUARD + 0.1, &Input::default());
+                assert!(g.buttons().iter().any(|b| b.action == Action::Start && !b.enabled));
+                tap(&mut g, Action::Start);
+            }
+            conn.borrow_mut().inbox.push(hand(1));
+            g.update(0.0, &Input::default());
+            assert!(g.layout_fluid(vec2(390.0, 844.0), Default::default()) && g.ready());
+            assert!(g.buttons().iter().any(|b| b.action == Action::Raise && b.rect.overlaps(&start)), "RAISE comes where START was");
+            assert!(moves(&g).iter().all(|&on| !on), "greyed {greyed}: the moves are greyed while the guard runs");
+            tap(&mut g, Action::Raise);
+            assert_eq!(acts(&conn), 0, "greyed {greyed}: a tap in the hand's first moment is ignored");
+            g.update(crate::card_ui::LEAVE_GUARD + 0.1, &Input::default());
+            assert!(moves(&g).iter().all(|&on| on));
+            tap(&mut g, Action::Raise);
+            assert_eq!(acts(&conn), 1);
+            conn.borrow_mut().inbox.push(hand(2));
+            g.update(0.0, &Input::default());
+            tap(&mut g, Action::Raise);
+            assert_eq!(acts(&conn), 2, "a hand that did not follow a START tap takes its first move at once");
+        }
+    }
+
+    #[test]
+    fn next_hand_greys_the_moves_for_half_a_second_of_real_time() {
+        let mut g = Poker::new();
+        g.start(3, Level::Easy);
+        assert!(g.layout_fluid(vec2(390.0, 844.0), Default::default()));
+        for _ in 0..4000 {
+            if g.buttons().iter().any(|b| b.action == Action::Again && b.enabled) {
+                break;
+            }
+            if g.ready() {
+                g.click(Action::Fold);
+            }
+            g.update(0.1, &Input::default());
+        }
+        let next = g.buttons().into_iter().find(|b| b.action == Action::Again && b.enabled).map(|b| b.rect.center()).expect("NEXT HAND");
+        g.update(0.0, &Input { pointer: next, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        g.update(0.0, &Input { pointer: next, ..Input::default() });
+        assert!(g.move_guard > 0.0, "NEXT HAND arms the guard");
+        assert!(g.buttons().iter().filter(|b| matches!(b.action, Action::Fold | Action::Call | Action::Raise)).all(|b| !b.enabled), "the moves are greyed");
+        crate::common::set_real_dt(0.1);
+        for _ in 0..6 {
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        crate::common::set_real_dt(0.0);
+        assert_eq!(g.move_guard, 0.0, "the guard counts real time (0.6 s), not the capped game step (0.2 s)");
     }
 
     #[test]
