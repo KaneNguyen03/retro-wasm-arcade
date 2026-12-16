@@ -1013,7 +1013,10 @@ impl Poker {
                 let label = if asked { tr(S::PkWaitOthers) } else if saving { tr(S::Saving) } else { tr(s) };
                 let setup = n.phase == Some(Phase::Results) && n.host && !n.code.is_empty() && !seatless;
                 let share = !setup && self.view.is_none();
-                let r = if share || setup {
+                if share && !self.lay.mode.upright() {
+                    add(Action::Share, self.action_rects().0[0], tr(S::TlShare).into(), !n.code.is_empty());
+                }
+                let r = if setup || share && self.lay.mode.upright() {
                     let w = r.w * SETUP_SHARE;
                     let mid = Rect::new(r.x, r.y, w, r.h);
                     if share {
@@ -1219,7 +1222,8 @@ fn text(s: &str, x: f32, y: f32, size: f32, c: Color) {
 /// "1000 chips · blinds 10/20": the table's practice amounts.
 fn practice_line(n: &Net) -> String {
     let (chips, blind) = n.practice();
-    format!("{} {} · {} {}/{}", kit::num(chips.into(), false), tr(S::PkStartChips), tr(S::PkBlinds), kit::num((blind / 2).into(), false), kit::num(blind.into(), false))
+    let (chips, small, big) = (kit::num(chips.into(), false), kit::num((blind / 2).into(), false), kit::num(blind.into(), false));
+    format!("{chips} {} · {} {small}/{big}\n{chips} · {small}/{big}", tr(S::PkStartChips), tr(S::PkBlinds))
 }
 
 fn chips_value((chips, blind): (u32, u32)) -> i64 {
@@ -1304,7 +1308,7 @@ impl Poker {
             };
             let marks = self.net.as_ref().and_then(|n| n.marks.get(seat).copied()).unwrap_or_default();
             // Before a hand: a bot and its level.
-            let level = self.net.as_ref().and_then(|n| n.levels.get(seat)).filter(|&&l| l >= 0).map(|&l| format!("{} · {}", tr(S::TlBotTag), tables::level_name(l as u8)));
+            let level = self.net.as_ref().and_then(|n| n.levels.get(seat)).filter(|&&l| l >= 0).map(|&l| format!("{} · {l}\n{l}", tr(S::TlBotTag), l = tables::level_name(l as u8)));
             let hand = v.filter(|v| v.over && !v.shown[seat].is_empty()).and_then(|v| self.hand_label(v.shown[seat]));
             let tag = match v {
                 Some(_) if hand.is_some() => Some((hand.as_deref().unwrap_or(""), if self.leader == Some(seat) { pal::WHITE } else { AMBER })),
@@ -1338,6 +1342,7 @@ impl Poker {
             let line;
             let (name, tag) = match tag.filter(|_| !pod.tag) {
                 Some((t, _)) => {
+                    let t = t.lines().next().unwrap_or(t);
                     line = if v.is_some() { format!("{name} {t}\n{t}") } else { format!("{name} {t}\n{name}") };
                     (line.as_str(), None)
                 }
@@ -1623,7 +1628,7 @@ impl Poker {
             let [row, _, level, _] = self.setup_row(local);
             panel(row, alpha(TEAL, 0.25));
             let name = n.names.get(seat).map_or("", String::as_str);
-            let (room, what) = if n.levels[seat] >= 0 { (level.x - row.x - 16.0, format!("{}  {}", tr(S::TlBotTag), name)) } else { (row.w - 24.0, name.to_string()) };
+            let (room, what) = if n.levels[seat] >= 0 { (level.x - row.x - 16.0, format!("{}  {name}\n{name}", tr(S::TlBotTag))) } else { (row.w - 24.0, name.to_string()) };
             kit::label(&what, row.x + 12.0 + room / 2.0, row.center().y + 6.0, 15.0, room, 12.0, pal::WHITE, 0.5);
         }
         let [row, .., off] = self.setup_row(6);
@@ -2374,6 +2379,7 @@ mod tests {
             }
             let setup = rest * SETUP_SHARE;
             assert!(fits(tr(S::TlSetup), setup - 12.0) && fits(tr(S::TlAgain), rest - setup - 8.0 - 12.0) && fits(tr(S::PkWaitOthers), rest - setup - 8.0 - 12.0), "{lang:?}: SETUP or AGAIN beside it is cut");
+            assert!(fits(tr(S::TlShare), setup - 12.0) && fits(tr(S::TlStart), rest - setup - 8.0 - 12.0), "{lang:?}: SEND LINK or START in the waiting room is cut");
         }
         set_lang(Lang::En);
     }
@@ -3255,6 +3261,11 @@ hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nh
                 let r = g.setup_row(local)[0];
                 assert!(r.x >= felt.x + 8.0 && r.right() <= felt.right() - 8.0 && r.y >= felt.y + 40.0 && r.bottom() <= hint.y, "{portrait}: row {local} {r:?} in {felt:?} over the hint {hint:?}");
             }
+            let fits = |s: &str, room: f32| crate::common::tests::font_width(kit::pick(s, room, 12.0, crate::common::tests::font_width), 12.0) <= room + 0.5;
+            let [row, _, level, off] = g.setup_row(2);
+            assert!(fits(&format!("{}  NOVA\nNOVA", tr(S::TlBotTag)), level.x - row.x - 16.0), "{portrait}: a bot's name is cut in {row:?}");
+            let chips = g.setup_row(6)[0];
+            assert!(fits(&practice_line(g.net.as_ref().unwrap()), chips.w - 2.0 * off.w - 16.0), "{portrait}: the practice chips are cut in {chips:?}");
             let b = g.buttons();
             // The chat's seat taps and buttons leave every setup button alone.
             let cx = g.chat_ctx();
