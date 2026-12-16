@@ -314,17 +314,9 @@ pub fn layout(kind: Kind, size: Vec2, inset: Insets) -> TableLayout {
     let under = out.zones().into_iter().filter(|&(name, z)| name != "pile" && z.x < out.pile.right() && out.pile.x < z.right() && z.y > out.pile.center().y).map(|(_, z)| z.y - 4.0);
     out.pile.h = under.fold(out.pile.bottom(), f32::min) - out.pile.y;
     let s = clampf(felt.h / 716.0, 0.72, 1.0);
-    let zones = out.zones();
+    let zones: Vec<Rect> = out.zones().into_iter().map(|z| z.1).collect();
     for &(fx, fy) in slots(mode, players) {
-        let at = vec2(felt.x + fx * felt.w, felt.y + fy * felt.h);
-        let crowded = |p: &Pod| p.rects().iter().any(|&a| zones.iter().any(|&(_, z)| clash(a, z)) || out.seats.iter().any(|o: &Pod| o.rects().iter().any(|&b| clash(a, b))));
-        let mut pod = Pod::new(at, s, felt, (88.0, 34.0));
-        if crowded(&pod) {
-            pod = Pod::new(at, s, felt, (88.0, 24.0));
-        }
-        if crowded(&pod) {
-            pod = Pod::new(at, s, felt, (60.0, 24.0));
-        }
+        let pod = fit_pod(vec2(felt.x + fx * felt.w, felt.y + fy * felt.h), s, felt, &zones, &out.seats, false).0;
         out.seats.push(pod);
     }
     let below = clear_of(&out.seats, out.pile);
@@ -418,22 +410,15 @@ fn poker(players: usize, online: bool, size: Vec2, inset: Insets) -> TableLayout
             let lift = if wide { hero.y - 48.0 - 24.0 * s } else { prompt.y - 32.0 - 24.0 * s };
             let short = wide && y > lift || low && beside;
             let mut at = vec2(felt.x + fx * felt.w, if short { lift } else if low { y.min(lift) } else { y });
-            let crowded = |p: &Pod| p.rects().iter().any(|&a| zones.iter().any(|&z| clash(a, z)) || seats.iter().any(|o: &Pod| o.rects().iter().any(|&b| clash(a, b))));
-            let mut pod = Pod::new(at, s, felt, (88.0, 34.0));
-            for step in 0..9 {
-                if short || crowded(&pod) {
-                    pod = Pod::new(at, s, felt, (88.0, 24.0));
-                }
-                if crowded(&pod) {
-                    pod = Pod::new(at, s, felt, (60.0, 24.0));
-                }
-                if !wide || step == 8 || !crowded(&pod) {
+            let mut fit = fit_pod(at, s, felt, &zones, &seats, short);
+            for _ in 0..8 {
+                if !wide || !fit.1 {
                     break;
                 }
                 at.y -= 6.0;
-                pod = Pod::new(at, s, felt, (88.0, 34.0));
+                fit = fit_pod(at, s, felt, &zones, &seats, short);
             }
-            seats[k - 1] = pod;
+            seats[k - 1] = fit.0;
         }
     }
     zones[6] = Rect::new(x0, mid - 36.0, 5.0 * bw + 24.0, 72.0);
@@ -521,6 +506,19 @@ fn poker(players: usize, online: bool, size: Vec2, inset: Insets) -> TableLayout
         tag_beside: false,
         step: 0.0,
     }
+}
+
+fn fit_pod(at: Vec2, s: f32, felt: Rect, zones: &[Rect], seats: &[Pod], short: bool) -> (Pod, bool) {
+    let crowded = |p: &Pod| p.rects().iter().any(|&a| zones.iter().any(|&z| clash(a, z)) || seats.iter().any(|o| o.rects().iter().any(|&b| clash(a, b))));
+    let mut pod = Pod::new(at, s, felt, (88.0, 34.0));
+    if short || crowded(&pod) {
+        pod = Pod::new(at, s, felt, (88.0, 24.0));
+    }
+    if crowded(&pod) {
+        pod = Pod::new(at, s, felt, (60.0, 24.0));
+    }
+    let crowded = crowded(&pod);
+    (pod, crowded)
 }
 
 fn free(r: Rect, inner: Rect, zones: &[Rect], seats: &[Pod], me: usize) -> bool {

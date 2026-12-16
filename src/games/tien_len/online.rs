@@ -2207,6 +2207,7 @@ mod tests {
         assert_eq!(g.phase, Phase::Play);
         assert_eq!(g.pile.len(), 1, "the trick on the table");
         assert_eq!(g.table.trick.unwrap().by, 3);
+        frames(&mut g, 60);
         conn.borrow_mut().inbox.push(state(
             0,
             "results",
