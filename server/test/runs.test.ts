@@ -4,7 +4,7 @@ import coreWasm from "../src/core.wasm";
 import { useModule } from "../src/core";
 import { judge, pointsFor, WIN_BONUS, BEST_BONUS } from "../src/runs/games";
 import { LIMITS } from "../src/index";
-import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
+import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, NOW, play } from "./helpers";
 import echoWasm from "./echo.wasm";
 import trapWasm from "./trap.wasm";
 
@@ -54,7 +54,7 @@ describe("runs", () => {
 
   it("give nothing for a score of 0, but count the run", async () => {
     const a = await newAccount();
-    const res = await play(a.key, "tank_siege", 0, { seconds: 1 });
+    const res = await play(a.key, "hook_miner", 0, { seconds: 1 });
     expect(res.data).toMatchObject({ points: 0, total: 0, runs: 1, newBest: false });
   });
 
@@ -94,10 +94,10 @@ describe("runs", () => {
 
   it("refuse impossible results and record nothing for them", async () => {
     const a = await newAccount();
-    expect((await play(a.key, "bomb_maze", 999_999)).data.error).toBe("score_out_of_range");
-    expect((await play(a.key, "bomb_maze", 3_000, { seconds: 5 })).data.error).toBe("scored_too_fast");
-    expect((await play(a.key, "bomb_maze", 10, { seconds: 1 })).data.error).toBe("too_short");
-    expect((await play(a.key, "bomb_maze", 1_500, { won: true, seconds: 4 })).data.error).toBe("win_too_fast");
+    expect((await play(a.key, "link_tiles", 999_999)).data.error).toBe("score_out_of_range");
+    expect((await play(a.key, "link_tiles", 3_000, { seconds: 5 })).data.error).toBe("scored_too_fast");
+    expect((await play(a.key, "link_tiles", 10, { seconds: 1 })).data.error).toBe("too_short");
+    expect((await play(a.key, "link_tiles", 1_500, { won: true, seconds: 4 })).data.error).toBe("win_too_fast");
     const me = await call("GET", "/v1/me", { key: a.key });
     expect(me.data).toMatchObject({ total: 0, runs: 0, week: 0 });
   });
@@ -105,12 +105,12 @@ describe("runs", () => {
   it("measure the run by the server's clock, never longer than claimed", async () => {
     const a = await newAccount();
     const start = MONDAY + 12 * HOUR;
-    const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "bomb_maze" }, now: start });
+    const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "link_tiles" }, now: start });
     // Claims 60 s, but only 3 s passed on the server.
-    let res = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 1_500, won: false, seconds: 60 }, now: start + 3_000 });
+    let res = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 2_000, won: false, seconds: 60 }, now: start + 3_000 });
     expect(res.data.error).toBe("scored_too_fast");
     // 60 s passed, but the client says the run took 1 s.
-    const t2 = await call("POST", "/v1/runs", { key: a.key, body: { game: "bomb_maze" }, now: start });
+    const t2 = await call("POST", "/v1/runs", { key: a.key, body: { game: "link_tiles" }, now: start });
     res = await call("POST", `/v1/runs/${t2.data.ticket}/finish`, { key: a.key, body: { score: 10, seconds: 1 }, now: start + 60_000 });
     expect(res.data.error).toBe("too_short");
   });
@@ -119,7 +119,33 @@ describe("runs", () => {
     const a = await newAccount();
     expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "pacman" } })).status).toBe(400);
     expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "__proto__" } })).status).toBe(400);
-    expect((await call("POST", "/v1/runs", { body: { game: "bomb_maze" } })).status).toBe(401);
+    expect((await call("POST", "/v1/runs", { body: { game: "link_tiles" } })).status).toBe(401);
+  });
+
+  it("refuse a retired game with the errors a client already knows, and record nothing", async () => {
+    const a = await newAccount();
+    const retired = ["tank_siege", "bomb_maze"];
+    for (const game of retired) {
+      const t = await call("POST", "/v1/runs", { key: a.key, body: { game } });
+      expect([t.status, t.data]).toEqual([400, { error: "unknown_game", message: "unknown_game" }]);
+    }
+    const count = async (table: string) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE account_id = ?`).bind(a.id).first<{ n: number }>())!.n;
+    expect(await count("tickets")).toBe(0);
+    for (const [i, game] of retired.entries()) {
+      const ticket = `${"A".repeat(21)}${i}`;
+      await env.DB.prepare("INSERT INTO tickets (id, account_id, game, created_at) VALUES (?, ?, ?, ?)").bind(ticket, a.id, game, NOW).run();
+      const finish = (at: number) => call("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body: { score: 900, won: false, seconds: 60 }, now: NOW + at });
+      const refused = await finish(60_000);
+      expect([refused.status, refused.data]).toEqual([422, { error: "unknown_game", message: "this result is not possible for the game" }]);
+      expect((await finish(61_000)).data.error).toBe("ticket_used");
+    }
+    const spent = await env.DB.prepare("SELECT game, verdict, points, spends FROM tickets WHERE account_id = ? ORDER BY id").bind(a.id).all();
+    expect(spent.results).toEqual(retired.map((game) => ({ game, verdict: "unknown_game", points: 0, spends: 1 })));
+    expect([await count("bests"), await count("weekly")]).toEqual([0, 0]);
+    expect((await call("GET", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0 });
+    await env.DB.prepare("INSERT INTO bests (account_id, game, score) VALUES (?, 'tank_siege', 5000)").bind(a.id).run();
+    const kept = await play(a.key, "hook_miner", 400);
+    expect(kept.data).toMatchObject({ points: 15, newBest: true, total: 15, week: 15, runs: 1 });
   });
 
   it("spend their ticket once", async () => {
@@ -163,18 +189,18 @@ describe("runs", () => {
     const now = MONDAY + 15 * HOUR;
     const tickets: string[] = [];
     for (let i = 0; i < LIMITS.ticketsPerAccountHour; i++) {
-      const res = await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: now + i });
+      const res = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: now + i });
       expect(res.status).toBe(201);
       tickets.push(res.data.ticket);
     }
-    expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: now + 100 })).status).toBe(429);
+    expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: now + 100 })).status).toBe(429);
     // Only the newest few stay open: an old one was given up.
     const old = await call("POST", `/v1/runs/${tickets[0]}/finish`, { key: a.key, body: { score: 0 }, now: now + 1000 });
     expect(old.data.error).toBe("ticket_used");
     const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE account_id = ? AND finished_at IS NULL").bind(a.id).first<{ n: number }>();
     expect(open!.n).toBe(LIMITS.openTickets);
     // An hour later it is fine again.
-    expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: now + HOUR + 1 })).status).toBe(201);
+    expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: now + HOUR + 1 })).status).toBe(201);
   });
 
   it("are limited per address and hour", async () => {
@@ -188,13 +214,13 @@ describe("runs", () => {
       const now = MONDAY + 16 * HOUR;
       const statuses: number[] = [];
       for (let i = 0; i < 31; i++) {
-        const res = await call("POST", "/v1/runs", { key: accounts[i % 2].key, body: { game: "tank_siege" }, now, ip });
+        const res = await call("POST", "/v1/runs", { key: accounts[i % 2].key, body: { game: "hook_miner" }, now, ip });
         statuses.push(res.status);
       }
       expect(statuses.slice(0, 30).every((s) => s === 201)).toBe(true);
       expect(statuses[30]).toBe(429);
       // Another address is not affected.
-      expect((await call("POST", "/v1/runs", { key: accounts[0].key, body: { game: "tank_siege" }, now })).status).toBe(201);
+      expect((await call("POST", "/v1/runs", { key: accounts[0].key, body: { game: "hook_miner" }, now })).status).toBe(201);
     } finally {
       LIMITS.writesPerIpHour = saved;
     }
@@ -244,10 +270,10 @@ describe("spending a ticket", () => {
     const a = await newAccount();
     const start = MONDAY + 6 * DAY;
     // Three tickets that expire, then three fresh ones.
-    for (let i = 0; i < 3; i++) await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: start + i });
+    for (let i = 0; i < 3; i++) await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: start + i });
     const later = start + LIMITS.ticketTtlMs + HOUR;
     for (let i = 0; i < 4; i++) {
-      expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: later + i })).status).toBe(201);
+      expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: later + i })).status).toBe(201);
     }
     const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE account_id = ? AND finished_at IS NULL AND created_at > ?")
       .bind(a.id, later + 10 - LIMITS.ticketTtlMs)

@@ -95,7 +95,7 @@ describe("a fresh rank count's batches keep their order: the changes() chain dep
   it("admission: the rows reserved with the account's fresh count read in the same statement, then the account's count, then the address's", async () => {
     const t0 = weekStart(weekOf(MONDAY) + 30) + HOUR;
     const a = await newAccount(t0);
-    await play(a.key, "tank_siege", 900, { start: t0, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t0, seconds: 60 });
     const r = recording(env.DB);
     const pending: Promise<unknown>[] = [];
     const res = await call("GET", "/v1/leaderboard", { key: a.key, now: t0 + HOUR, env: { DB: r.db, RANK_BUDGET_TEST: "5" }, deps: { waitUntil: (work) => pending.push(work) } });

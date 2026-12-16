@@ -11,21 +11,19 @@ direction ([how](#how-the-code-is-written-and-reviewed)).
 
 <img src="docs/images/lobby.jpg" alt="The lobby: a featured game with a live preview and a card per game" width="100%">
 
-<img src="docs/images/tien-len-online.jpg" alt="An online Tiến lên table with classic cards, a bot and another player" width="49%"> <img src="docs/images/tank-siege.jpg" alt="Tank Siege: a factory floor of crates, bulkheads and steam vents" width="49%">
+<img src="docs/images/tien-len-online.jpg" alt="An online Tiến lên table with classic cards, a bot and another player" width="100%">
 
 <sub>Screenshots come from the project's own browser check (headless Chromium, 1100x700).</sub>
 
 ## What it is
 
-One page holds a lobby and seven games. You switch between them without a page reload.
+One page holds a lobby and five games. You switch between them without a page reload.
 
 | Game | In one line |
 | --- | --- |
 | Hook Miner | Swing a hook, reel in ore, and reach the level's goal before time runs out. |
-| Tank Siege | Defend a reactor core from waves of drones on a 13x13 factory floor. |
 | Link Tiles | Clear an 8x12 board by pairing tiles that a path with at most two turns can join. |
 | Star Flock | An auto-firing glider against a sweeping flock of 24 creatures. |
-| Bomb Maze | Blast three wisps out of a 13x11 maze with timed charges. |
 | Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard) or online. |
 | Poker | Texas Hold'em with practice chips, against bots or online. |
 
@@ -43,10 +41,10 @@ One page holds a lobby and seven games. You switch between them without a page r
 - **English and Vietnamese,** with layouts for phone portrait, phone landscape, tablet
   and desktop, and keyboard, mouse and touch input.
 - **Keyboard shortcuts:** in a game, Esc goes back to the lobby and P pauses (play
-  again is on the pause sheet); in the lobby, 1-7 start a game; anywhere, M cycles the sound and G toggles
+  again is on the pause sheet); in the lobby, 1-5 start a game; anywhere, M cycles the sound and G toggles
   the glow.
 
-The five mini-games are original designs in familiar arcade genres; none copies a
+The three mini-games are original designs in familiar arcade genres; none copies a
 commercial game.
 
 ## The problem
@@ -68,7 +66,7 @@ The architecture and the engineering highlights below are the answers.
 ```mermaid
 flowchart LR
   subgraph Browser
-    client["Rust + macroquad client<br/>(wasm32, built with Trunk)<br/>lobby, 7 games, UI"]
+    client["Rust + macroquad client<br/>(wasm32, built with Trunk)<br/>lobby, 5 games, UI"]
     plugins["JS plugins<br/>storage, audio, net, WebSocket"]
     client <--> plugins
   end

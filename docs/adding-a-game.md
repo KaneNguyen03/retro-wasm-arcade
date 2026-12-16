@@ -48,9 +48,9 @@ only list. The menu, the best-score store, the test hooks and the browser
 check all read it, and the order in it is the menu order.
 
 The lobby lays the cards out for any number of games (`lobby::grid`). Two
-places still assume six: the `keys` array in `Lobby::frame` (keys `1` to
-`6`; a seventh game is opened by click or tap unless you add a key) and the
-hint `S::HintKeys` in `src/i18n.rs`.
+places name a count: the `keys` array in `Lobby::frame` (keys `1` to
+`7`; an eighth game is opened by click or tap unless you add a key) and the
+hint `S::HintKeys` in `src/i18n.rs` ("1-5" for the five games of today).
 Update both, and the table in `README.md`. Add the game's two controls
 lines in Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the
 desktop's featured card shows the English lines in both languages. Add its one line for the featured card
@@ -80,7 +80,7 @@ Defined in `src/games/mod.rs`.
 | `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()` (default `tr(S::Fire)`; translated, like every word the game draws). |
 | `layout(portrait)` | Size of the field in the game's own units; called every frame before `update` and `draw`. The hub scales and centres it. Return a different size in portrait if the game should turn (see Link Tiles). |
 | `reset()` | Start a fresh run: status `Running`, score 0. Called every time the game is entered or restarted. |
-| `update(dt, input)` | Advance by `dt` seconds (at most 1/30). `Input` already merges keyboard, mouse and touch: `dx`/`dy`, `action_pressed`/`action_down`, and `pointer` in field units with `pointer_pressed`/`pointer_down`. The hub keeps calling `update` with an empty `Input` after the game ends, so effects can finish. |
+| `update(dt, input)` | Advance by `dt` seconds (at most 1/30). `Input` already merges keyboard, mouse and touch: `dx`/`dy`, `action_pressed`, and `pointer` in field units with `pointer_pressed`/`pointer_down`. The hub keeps calling `update` with an empty `Input` after the game ends, so effects can finish. |
 | `draw()` | Draw the field into `(0,0)..layout`. The view is set and clipped to the field. Takes `&self`: no state changes. |
 | `shake()` | Screen-shake offset in field units; normally `self.fx.offset()`. |
 | `preview_height()`, `preview(t, w)` | A small looping scene for the menu card, drawn into `(0,0)..(w, preview_height)`. A pure function of the clock `t`: it must not read or change game state. |
@@ -104,7 +104,7 @@ but not `draw`. Cover at least:
   if there is one. The browser check plays to an ending only where a script
   can reach it reliably, so the unit test is the proof that always runs.
 - **The core rule** that makes the game what it is (the path rule in Link
-  Tiles, the blast reach in Bomb Maze), including its edge cases.
+  Tiles, the load on the hook at time-up in Hook Miner), including its edge cases.
 - **Input**: each control does something, and nothing leaves the field.
 
 `src/games/contract.rs` then checks every game in `all()` for the things the

@@ -178,7 +178,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 2;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const mine = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR });
     expect(mine.data.top[0]).toMatchObject({ rank: 1, me: true, points: pointsOf(900) });
     expect(mine.data.me).toEqual({ rank: 1, points: pointsOf(900) });
@@ -195,8 +195,8 @@ describe("the weekly leaderboard", () => {
     const b = await newAccount(t);
     await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Anh" }, now: t });
     await call("PUT", "/v1/me/nickname", { key: b.key, body: { nickname: "Bảo" }, now: t });
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
-    await play(b.key, "tank_siege", 400, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
+    await play(b.key, "hook_miner", 400, { start: t, seconds: 60 });
     const rows = (r: { data: { top: { nickname: string; me: boolean }[] } }) => r.data.top.map((x) => [x.nickname, x.me]);
     const at = t + HOUR;
     expect(rows(await call("GET", "/v1/leaderboard", { key: a.key, now: at }))).toEqual([["Anh", true], ["Bảo", false]]);
@@ -215,7 +215,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 6;
     const monday = weekStart(week + 1);
     const a = await newAccount(monday - HOUR);
-    await play(a.key, "tank_siege", 900, { start: monday - HOUR, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: monday - HOUR, seconds: 60 });
     const sunday = await call("GET", "/v1/leaderboard", { key: a.key, now: monday - 10_000 });
     expect([sunday.data.week, sunday.data.top.length]).toEqual([week, 1]);
     const next = await call("GET", "/v1/leaderboard", { key: a.key, now: monday + 10_000 });
@@ -227,7 +227,7 @@ describe("the weekly leaderboard", () => {
     const monday = weekStart(week + 1);
     const a = await newAccount(monday - HOUR);
     await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Chi" }, now: monday - HOUR });
-    await play(a.key, "tank_siege", 900, { start: monday - HOUR, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: monday - HOUR, seconds: 60 });
     const names = (r: { data: { top: { nickname: string }[] } }) => r.data.top.map((x) => x.nickname);
     expect(names(await call("GET", "/v1/leaderboard", { now: monday - 2 * MINUTE }))).toEqual(["Chi"]);
 
@@ -257,7 +257,7 @@ describe("the weekly leaderboard", () => {
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
     await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Dung" }, now: t });
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const names = (r: { data: { top: { nickname: string }[] } }) => r.data.top.map((x) => x.nickname);
 
     const top = watch("ORDER BY w.points DESC", true);
@@ -277,7 +277,7 @@ describe("the weekly leaderboard", () => {
     const t = weekStart(week) + HOUR;
     const ahead = (from: number, to: number) => seed(week, "ahead", from, to, 500);
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     await ahead(1, BOARD_RANK_CAP - 1);
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR })).data.me.rank).toBe(BOARD_RANK_CAP);
     await ahead(BOARD_RANK_CAP, BOARD_RANK_CAP + 5);
@@ -288,7 +288,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 10;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const mine = (await env.DB.prepare("SELECT points, reached_at FROM weekly WHERE week = ? AND account_id = ?")
       .bind(week, a.id)
       .first<{ points: number; reached_at: number }>())!;
@@ -315,7 +315,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 11;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
     const others = (name: string, n: number, points: number) => seed(week, name, 1, n, points, 0, 1);
     const at = (points: number, reached: number) =>
@@ -348,7 +348,7 @@ describe("the weekly leaderboard", () => {
     expect(await view()).toEqual([BOARD_RANK_CAP + 1, 0]);
     await at(p + 1, 400);
     expect(await view()).toEqual([500 + 399 + 1, 1]);
-    await play(a.key, "tank_siege", 900, { start: weekStart(week + 1) + HOUR, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: weekStart(week + 1) + HOUR, seconds: 60 });
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: weekStart(week + 1) + 2 * HOUR })).data.me.rank).toBe(1);
   });
 
@@ -356,7 +356,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 12;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
     const others = (name: string, n: number, points: number) => seed(week, name, 1, n, points, 0, 1);
     const at = (reached: number) =>
@@ -402,7 +402,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 13;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     await seed(week, "ahead", 1, 3 * BOARD_RANK_CAP, 500);
     const view = async (now: number) => {
       const all = watch("");
@@ -421,9 +421,9 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 14;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const b = await newAccount(t);
-    await play(b.key, "tank_siege", 900, { start: t + 2 * MINUTE, seconds: 60 });
+    await play(b.key, "hook_miner", 900, { start: t + 2 * MINUTE, seconds: 60 });
     const pointsOfAccount = async (id: string) => (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, id).first<{ points: number }>())!.points;
     const p = await pointsOfAccount(a.id);
     expect(await pointsOfAccount(b.id)).toBe(p);
@@ -446,7 +446,7 @@ describe("the weekly leaderboard", () => {
     expect([warm.rank, warm.counted]).toEqual([999, false]);
     expect(warm.rows).toBeLessThanOrEqual(5);
     const z = await newAccount(now - 2 * HOUR);
-    await play(z.key, "tank_siege", 0, { start: now - 2 * HOUR, seconds: 60 });
+    await play(z.key, "hook_miner", 0, { start: now - 2 * HOUR, seconds: 60 });
     expect(await view(a.key, now + 1_500), "a run that scored nothing refills the top rows and keeps the count").toMatchObject({ rank: 999, counted: false, filled: true });
     expect(await view(b.key, now + 2_000)).toMatchObject({ rank: 1000, counted: true });
 
@@ -454,7 +454,7 @@ describe("the weekly leaderboard", () => {
     await play(c.key, "hook_miner", 10_000, { start: now - 2 * HOUR, seconds: 60 });
     expect(await pointsOfAccount(c.id)).toBeGreaterThan(p + 1);
     expect(await view(a.key, now + 3_000), "another player's run keeps the count, up to 5 minutes old").toMatchObject({ rank: 999, counted: false });
-    await play(a.key, "tank_siege", 1, { start: now + 4_000, seconds: 3 });
+    await play(a.key, "hook_miner", 1, { start: now + 4_000, seconds: 3 });
     expect(await view(a.key, now + 8_000), "the player's own run is a new position, counted afresh").toMatchObject({ rank: 1000, counted: true });
     expect(await view(a.key, now + 9_000)).toMatchObject({ rank: 1000, counted: false });
     expect(await view(a.key, now + 8_000 + LIMITS.boardCacheMs), "the top rows refill after 60 s, the count stays").toMatchObject({ rank: 1000, counted: false, filled: true });
@@ -466,7 +466,7 @@ describe("the weekly leaderboard", () => {
     const t = weekStart(week) + HOUR;
     await seed(week, "lead", 1, 3, 900);
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
     const count = watch("reached_at < ?3");
     const board = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR, env: count.env });
@@ -480,9 +480,9 @@ describe("the weekly leaderboard", () => {
     const t = weekStart(week) + HOUR;
     await seed(week, "lead", 1, 4, 900);
     const p = await newAccount(t);
-    await play(p.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(p.key, "hook_miner", 900, { start: t, seconds: 60 });
     const q = await newAccount(t);
-    await play(q.key, "tank_siege", 400, { start: t, seconds: 60 });
+    await play(q.key, "hook_miner", 400, { start: t, seconds: 60 });
     const now = t + HOUR;
     const highlighted = (r: { data: { top: { me: boolean }[] } }) => r.data.top.findIndex((x) => x.me) + 1;
     const first = await call("GET", "/v1/leaderboard", { key: p.key, now });
@@ -497,7 +497,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 22;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const c = await newAccount(t);
     const now = t + HOUR;
     const spentTicket = await call("POST", "/v1/runs", { key: c.key, body: { game: "hook_miner" }, now: now - 2 * MINUTE });
@@ -533,7 +533,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 15;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
     await seed(week, "ahead", 1, 998, p + 1);
     const ran = (q: string[], part: string) => q.filter((x) => x.includes(part)).length;
@@ -578,7 +578,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 16;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const p = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
     await seed(week, "ahead", 1, 998, p + 1);
     const db = env.DB;
@@ -620,7 +620,7 @@ describe("the weekly leaderboard", () => {
     const week = weekOf(MONDAY) + 18;
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const c = await newAccount(t);
     const now = t + HOUR;
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now })).data.me.rank).toBe(1);
@@ -642,7 +642,7 @@ describe("the weekly leaderboard", () => {
     const t = weekStart(week) + HOUR;
     const a = await newAccount(t);
     await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Hà" }, now: t });
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const c = await newAccount(t);
     const now = t + HOUR;
     const board = async (at: number) => (await call("GET", "/v1/leaderboard", { key: a.key, now: at })).data;
@@ -682,7 +682,7 @@ describe("the weekly leaderboard", () => {
     const t = weekStart(week) + HOUR;
     await seed(week, "ahead", 1, LIMITS.boardSize + 10, 900);
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const waited: Promise<unknown>[] = [];
     const r = await call("GET", "/v1/leaderboard", { key: a.key, now: t + HOUR, deps: { waitUntil: (work) => waited.push(work) } });
     expect(r.data.me.rank).toBe(LIMITS.boardSize + 11);
@@ -728,7 +728,7 @@ describe("the budget for fresh rank counts", () => {
     const t = weekStart(week) + HOUR;
     if (ahead > 0) await seed(week, `w${week}x`, 1, ahead, 30);
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const points = (await env.DB.prepare("SELECT points FROM weekly WHERE week = ? AND account_id = ?").bind(week, a.id).first<{ points: number }>())!.points;
     return { ...a, t, points };
   };
@@ -821,7 +821,7 @@ describe("the budget for fresh rank counts", () => {
     const keys: string[] = [];
     for (let i = 0; i < 5; i++) {
       const a = await newAccount(t);
-      await play(a.key, "tank_siege", 900, { start: t + i * 1_000, seconds: 60 });
+      await play(a.key, "hook_miner", 900, { start: t + i * 1_000, seconds: 60 });
       keys.push(a.key);
     }
     const now = t + HOUR;
@@ -883,7 +883,7 @@ describe("the budget for fresh rank counts", () => {
     const fresh: boolean[] = [];
     for (let i = 0; i < 12; i++) {
       const a = await newAccount(t);
-      await play(a.key, "tank_siege", 900, { start: t + i * 1_000, seconds: 60 });
+      await play(a.key, "hook_miner", 900, { start: t + i * 1_000, seconds: 60 });
       fresh.push((await board({ key: a.key, now: now + i * 1_000, ip: "203.0.113.41", env: vars })).data.me.fresh !== false);
     }
     const probe = await call("POST", "/v1/tables/quick", { key: (await newAccount(t)).key, body: { room: "none" }, now, env: vars });
@@ -928,7 +928,7 @@ describe("the budget for fresh rank counts", () => {
     expect((await board({ key: a.key, now: a.t + HOUR })).data.me.rank).toBe(500);
     const next = weekStart(week + 1) + HOUR;
     await seed(week + 1, `w${week}n`, 1, LIMITS.boardSize + 10, 30);
-    await play(a.key, "tank_siege", 900, { start: next, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: next, seconds: 60 });
     await env.DB.prepare("UPDATE weekly SET fresh_hour = ?, fresh_count = ? WHERE week = ? AND account_id = ?").bind(hourOf(next + HOUR), LIMITS.rankCountsPerAccountHour, week + 1, a.id).run();
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: next + HOUR })).data.me).toEqual({ points: expect.any(Number), fresh: false });
   });
@@ -973,7 +973,7 @@ describe("the budget for fresh rank counts", () => {
     const m = meter();
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now, env: { ...dev, ...m.env } })).data.me).toEqual({ rank: 4, points: a.points });
     expect(m.ran(COUNT), "a top-50 viewer is counted").toBe(1);
-    await play(a.key, "tank_siege", 1, { start: now + 1_000, seconds: 3 });
+    await play(a.key, "hook_miner", 1, { start: now + 1_000, seconds: 3 });
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: now + 5_000, env: dev })).data.me).toEqual({ rank: 4, points: a.points + 1, fresh: false });
   });
 
@@ -983,7 +983,7 @@ describe("the budget for fresh rank counts", () => {
     const now = a.t + HOUR;
     const dev = { RANK_BUDGET_TEST: "1" };
     expect((await board({ key: a.key, now, env: dev })).data.me).toEqual({ rank: LIMITS.boardSize + 11, points: a.points });
-    await play(a.key, "tank_siege", 1, { start: now + 1_000, seconds: 3 });
+    await play(a.key, "hook_miner", 1, { start: now + 1_000, seconds: 3 });
     const later = await call("GET", "/v1/leaderboard", { key: a.key, now: now + 5_000, env: dev });
     expect(later.data.me).toEqual({ rank: LIMITS.boardSize + 11, points: a.points + 1, fresh: false });
   });

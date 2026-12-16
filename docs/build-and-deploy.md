@@ -412,7 +412,7 @@ assets/i18n/             the card screens' strings, cards.en.json and cards.vi.j
 src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of games
 src/games/contract.rs    tests every game in all() must pass
-src/games/*.rs           hook_miner, tank_siege, link_tiles, star_flock, bomb_maze, tien_len, poker
+src/games/*.rs           hook_miner, link_tiles, star_flock, tien_len, poker
 src/tables.rs            the online tables' client (lobby, waiting room, table views)
 src/card_ui.rs           card-table widgets both card games share
 web/arcade_tables.js     WebSocket plugin for the online tables

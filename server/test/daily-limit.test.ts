@@ -53,10 +53,10 @@ async function upgrade(table: string, patch: Partial<Env>): Promise<{ status: nu
 describe("the free plan's daily limit, at the Worker", () => {
   it("answers 503 daily_limit, with when it resets, Retry-After and CORS, when D1's daily writes are spent", async () => {
     const a = await newAccount();
-    const ticket = await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: NOW - 60_000 });
+    const ticket = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: NOW - 60_000 });
     const DB = d1Failing(D1_WRITES, true);
     expectDailyLimit(await call("POST", "/v1/accounts", { origin: ORIGIN, env: { DB } }), "a new account");
-    expectDailyLimit(await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, origin: ORIGIN, env: { DB } }), "a run's ticket");
+    expectDailyLimit(await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, origin: ORIGIN, env: { DB } }), "a run's ticket");
     expectDailyLimit(await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: a.key, body: { score: 900, won: false, seconds: 60 }, origin: ORIGIN, env: { DB } }), "a run's finish: 503, never the replay's 409, so the client banks it");
   });
 
@@ -75,7 +75,7 @@ describe("the free plan's daily limit, at the Worker", () => {
       [`${D1_WRITES} CHECK constraint failed: spends`, [503, "daily_limit"]],
       ["D1_ERROR: CHECK constraint failed: spends", [409, "ticket_used"]],
     ] as const) {
-      const ticket = await call("POST", "/v1/runs", { key: a.key, body: { game: "tank_siege" }, now: NOW - 60_000 });
+      const ticket = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: NOW - 60_000 });
       const r = await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: a.key, body: { score: 900, won: false, seconds: 60 }, env: { DB: batchRejecting(text) } });
       expect([r.status, r.data.error], text).toEqual(want);
     }
