@@ -189,6 +189,12 @@ pub trait ArcadeGame {
         false
     }
 
+    /// The player confirmed leaving while `leave_asks`: give up the seat (a
+    /// bot plays the hand out). False if the game keeps the seat for them.
+    fn leave_table(&mut self) -> bool {
+        false
+    }
+
     /// The game's name as players write it, marks and all, for a card
     /// table's app bar.
     fn name(&self) -> &'static str {

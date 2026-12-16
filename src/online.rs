@@ -602,7 +602,7 @@ impl Ledger for OnlineLedger {
             self.local.count_play(run.game);
             Step::Queued(ticket)
         };
-        self.slots.push(Slot { id, run, seconds, step, changes: self.changes, here: false });
+        self.slots.push(Slot { id, run, seconds, step, changes: self.changes, here: self.mode == Mode::Offline });
         id
     }
 
@@ -1053,6 +1053,16 @@ mod tests {
         l.poll(NOW);
         hands.settle(&l);
         assert!(matches!(hands.earned(), Earned::Done(n) if n > 0) && hands.local, "points kept on this device say so");
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", -1, "");
+        l.poll(NOW + 0.1);
+        let mut hands = crate::HandRuns::default();
+        table.result = Some(crate::games::HandResult { score: 400, won: true });
+        crate::bank_hands(&mut table, &mut l, &mut best, &mut hands);
+        l.poll(NOW + 1.0);
+        hands.settle(&l);
+        assert!(matches!(hands.earned(), Earned::Done(n) if n > 0) && hands.local, "a server down from the page's load: the points stay on this device and say so");
         let (mut l, w) = ledger(flag::SERVER);
         l.poll(NOW);
         w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");

@@ -512,7 +512,7 @@ impl Hub {
         session.hands.settle(self.ledger.as_ref());
         if let Some(run) = session.hands.last {
             self.reason.clear();
-            hand_words(&mut self.reason, self.ledger.earned(run), self.ledger.is_local());
+            hand_words(&mut self.reason, self.ledger.earned(run), self.ledger.banked_here(run));
             game.hand_points(&self.reason);
         }
         let (layout, field, _) = if table { field_of(game.as_mut(), &lay, w, h, inset, table) } else { (layout, field, field_target) };
@@ -707,10 +707,12 @@ impl Hub {
         if restart || leave {
             best.submit(game.score());
         }
-        let kept = leave && game.leave_asks();
+        let mid_hand = leave && game.leave_asks();
         if leave {
-            if kept {
-                self.lobby.toast(S::SeatKept);
+            if mid_hand {
+                if !game.leave_table() {
+                    self.lobby.toast(S::SeatKept);
+                }
                 self.ledger.refresh_after(HAND_LEFT_REFRESH);
             }
             self.go(None);
