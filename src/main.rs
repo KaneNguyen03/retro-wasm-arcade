@@ -902,7 +902,7 @@ impl HandRuns {
             Earned::Pending => true,
             Earned::Done(n) => {
                 *points += n;
-                *local |= n > 0 && ledger.is_local();
+                *local |= n > 0 && ledger.banked_here(run);
                 false
             }
             Earned::Failed => {

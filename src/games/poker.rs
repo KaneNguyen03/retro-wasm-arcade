@@ -1416,7 +1416,7 @@ impl Poker {
             let marks = self.net.as_ref().and_then(|n| n.marks.get(seat).copied()).unwrap_or_default();
             // Before a hand: a bot and its level.
             let level = self.net.as_ref().and_then(|n| n.levels.get(seat)).filter(|&&l| l >= 0).map(|&l| format!("{} · {}", tr(S::TlBotTag), tables::level_name(l as u8)));
-            let hand = v.filter(|v| v.over && !v.shown[seat].is_empty() && !self.settled()).and_then(|v| self.hand_label(v.shown[seat]));
+            let hand = v.filter(|v| v.over && !v.shown[seat].is_empty()).and_then(|v| self.hand_label(v.shown[seat]));
             let tag = match v {
                 Some(_) if hand.is_some() => Some((hand.as_deref().unwrap_or(""), if self.leader == Some(seat) { pal::WHITE } else { AMBER })),
                 Some(_) if delta.is_some_and(|d| d != 0) => Some((stack.as_str(), if delta > Some(0) { deck::pal().pos } else { deck::pal().neg })),
@@ -1450,6 +1450,14 @@ impl Poker {
                 }
             }
             let r = pod.map_or(22.0, |pod| pod.r / 1.15);
+            let line;
+            let (name, tag) = match tag.filter(|_| pod.is_some_and(|pod| !pod.tag)) {
+                Some((t, _)) => {
+                    line = format!("{name} {t}");
+                    (line.as_str(), None)
+                }
+                None => (name, tag),
+            };
             table_ui::seat(&table_ui::Seat { pos: spot, r, accent: col, face, name, tag, turn, timer, out: folded, dealer: v.is_some_and(|v| v.button as usize == seat), text: k, field_w: sz.x, plate: pod.map(|pod| pod.plate) }, t);
             let (act, amount) = self.acts[seat];
             if act > 0 && v.is_some_and(|v| !v.over) {
@@ -1461,7 +1469,7 @@ impl Poker {
             if let (Some(v), Some(pod)) = (v.filter(|_| shown), pod) {
                 let (cw, l) = (if p { 28.0 } else { 36.0 }, &self.lay);
                 let up = p && pod.at.y < l.felt.y + 0.3 * l.felt.h && (pod.at.x - l.felt.center().x).abs() > 1.0;
-                let at = if up { pod.at - vec2(side * 8.0, pod.r + 4.0 + 0.72 * cw) } else { pod.at + vec2(side * (pod.r + cw + 12.0), 10.0) };
+                let at = if up { pod.at - vec2(side * 8.0, pod.r + 4.0 + 0.72 * cw) } else { vec2(pod.at.x + side * (pod.r + cw + 12.0), pod.at.y.min(pod.plate.y - 2.0 - 0.72 * cw)) };
                 cards_row(&by_rank(v.shown[seat]), at, cw, t, 0, self.over_at, win);
                 self.draw_odds(seat, vec2(pod.plate.center().x - 12.0, pod.plate.bottom() + 1.0), pod.plate.w - 40.0);
             }
@@ -1627,7 +1635,7 @@ impl Poker {
         let track = Rect::new(at.x - w / 2.0, at.y, w, 4.0);
         art::rrect(track, 2.0, alpha(pal::WHITE, 0.15));
         art::rrect(Rect::new(track.x, track.y, w * clampf(e, 0.0, 1.0), 4.0), 2.0, if seat == self.me() { TEAL } else { alpha(pal::WHITE, 0.6) });
-        label(format_args!("{}%", fixed(e * 100.0, 0)), |s| text(s, track.right() + 16.0, at.y + 6.0, 12.0, pal::WHITE));
+        label(format_args!("{}%", fixed(e * 100.0, 0)), |s| text(s, track.right() + 16.0, at.y + 6.0, 13.0, pal::WHITE));
     }
 
     /// Whether the `j`th card (0 or 1) of `seat` has landed in this deal.

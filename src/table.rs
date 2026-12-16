@@ -354,7 +354,8 @@ fn poker(players: usize, online: bool, size: Vec2, inset: Insets) -> TableLayout
     let (felt, mut actions) = frame(mode, size, inset, true);
     let (top, wide, beside) = (inset.top + bar(size), !mode.upright(), mode != Mode::Regular);
     let mut tools = Rect::default();
-    if online && mode == Mode::Phone {
+    let column = online && mode == Mode::Phone && actions.h >= 296.0;
+    if column {
         tools = Rect::new(actions.x, actions.y, actions.w, 44.0);
         actions = Rect::new(actions.x, actions.y + 52.0, actions.w, actions.h - 52.0);
     }
@@ -370,9 +371,9 @@ fn poker(players: usize, online: bool, size: Vec2, inset: Insets) -> TableLayout
     } else {
         (Rect::new(row_x, hand.bottom() + 2.0, row_w, 22.0), Rect::new(row_x, hand.y - 28.0, row_w, 24.0))
     };
-    let ph = if online && mode != Mode::Phone { 44.0 } else if matches!(mode, Mode::Regular | Mode::Desk) { 32.0 } else { 28.0 };
+    let ph = if online && !column { 44.0 } else if matches!(mode, Mode::Regular | Mode::Desk) { 32.0 } else { 28.0 };
     let mut prompt = Rect::new(row_x, if beside { hand.y } else { combo.y } - 4.0 - ph, row_w, ph);
-    if online && mode != Mode::Phone {
+    if online && !column {
         tools = Rect::new(prompt.right() - TOOLS, prompt.y, TOOLS, 44.0);
         prompt.w -= TOOLS + 8.0;
     }
@@ -420,9 +421,9 @@ fn poker(players: usize, online: bool, size: Vec2, inset: Insets) -> TableLayout
             }
         }
     }
-    let bw = bw.min((to - from - 28.0) / CARD_RATIO);
+    let bw = bw.min((to - from - 28.0) / CARD_RATIO).max(16.0);
     let (h, w) = (28.0 + bw * CARD_RATIO, 5.0 * bw + 24.0);
-    let y = clampf(mid - h / 2.0, from, to - h);
+    let y = (mid - h / 2.0).min(to - h).max(from);
     TableLayout {
         size,
         mode,
@@ -803,7 +804,7 @@ pub(crate) mod tests {
                         _ => 30.0,
                     };
                     assert!(l.cw >= 44.0 && l.pile_cw >= least, "{at}: cards {} and {} wide", l.cw, l.pile_cw);
-                    assert!(l.actions.h >= if l.mode.upright() { 96.0 } else { 236.0 } && l.tools.w == 0.0 || l.tools.h >= 44.0, "{at}: {:?} {:?}", l.actions, l.tools);
+                    assert!(l.actions.h >= if l.mode.upright() { 96.0 } else { 236.0 } && (l.tools.w == 0.0 || l.tools.h >= 44.0), "{at}: {:?} {:?}", l.actions, l.tools);
                     for (i, &(a, ra)) in zones.iter().enumerate() {
                         assert!(inside(ra, l.field()), "{at}: {a} {ra:?} leaves the window under the bar");
                         assert!(["actions", "tools"].contains(&a) || inside(ra, l.felt), "{at}: {a} {ra:?} leaves the felt");
