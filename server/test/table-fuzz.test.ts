@@ -72,6 +72,7 @@ interface Run {
 }
 
 const seatOf = (s: TableState, id: string) => s.seats.findIndex((x) => x.kind === "human" && x.account === id);
+const atTable = (seats: { kind: string }[]) => seats.filter((x) => x.kind !== "empty").length;
 const live = (r: Run) => r.players.filter((p) => !r.left.has(p.id) && p.ws !== null && p.closedWith === null);
 const stateOf = (table: string) => snapshot(table, (v) => v.state!);
 const tableState = (r: Run) => stateOf(r.table);
@@ -400,14 +401,31 @@ async function later(r: Run, ms: number): Promise<void> {
   await settle();
 }
 
+async function startFromWaiting(r: Run, n: number, s: TableState, sent: Msg[]): Promise<boolean> {
+  if (atTable(s.seats) < 2) return false;
+  const back = sent.find((m) => m.t === "state" && m.phase === "waiting");
+  expect(back, "the table's first waiting state after the results").toBeDefined();
+  expect(atTable(back!.seats), "with people connected, a room goes back to waiting after a hand only with fewer than two at the table").toBeLessThan(2);
+  const beside = s.seats.flatMap((x) => (x.kind === "human" && x.account !== s.host ? [x.account] : []));
+  expect(beside, "beside the host, only the idle player, whose seat was given up, sits down again").toEqual([r.idle?.id]);
+  const host = live(r).find((p) => p.id === s.host);
+  expect(host, "the room's host has an open socket").toBeDefined();
+  host!.send({ t: "start" });
+  await until(async () => ((await tableState(r)).hand?.n ?? 0) > n, `hand ${n + 1} at the host's START`);
+  r.reached.add("sat_again_start");
+  return true;
+}
+
 async function nextHand(r: Run, n: number): Promise<boolean> {
+  const watcher = live(r)[0];
+  const from = watcher.inbox.length;
   for (const p of live(r)) p.send({ t: "again" });
   for (let i = 0; i < 3; i++) {
     await settle();
     await drained(r.table);
     const s = await tableState(r);
     if ((s.hand?.n ?? 0) > n) return true;
-    if (s.phase === "waiting") return false;
+    if (s.phase === "waiting") return startFromWaiting(r, n, s, watcher.inbox.slice(from));
     await later(r, CLOCK.resultsPrivate + 1);
   }
   return false;
@@ -438,10 +456,12 @@ async function fuzz(seed: number, poker: boolean, hands: number): Promise<Run> {
   const r = await open(seed, poker);
   let before = new Map(r.coins0);
   for (let n = 1; n <= hands; n++) {
+    let replay = n;
     try {
       await playHand(r);
       await checkHand(r, before);
       before = new Map(await Promise.all([...r.coins0.keys()].map(async (id) => [id, await coins(id)] as const)));
+      replay = n + 1;
       if (n < hands && !(await nextHand(r, n))) {
         const s = await tableState(r);
         expect(s.phase === "waiting" && s.seats.filter((x) => x.kind === "human").length < 2, `hand ${n + 1} is dealt, unless fewer than two people are left`).toBe(true);
@@ -449,7 +469,7 @@ async function fuzz(seed: number, poker: boolean, hands: number): Promise<Run> {
       }
     } catch (e) {
       const h = (await tableState(r).catch(() => null))?.hand;
-      const fixture: Fixture = { game: poker ? "poker" : "tien_len", seed, hands: n, hand: n, deal: h?.seed ?? "", moves: h?.moves ?? [], partial: !h?.result, reaches: [], why: String((e as Error).message).split("\n")[0] };
+      const fixture: Fixture = { game: poker ? "poker" : "tien_len", seed, hands: replay, hand: n, deal: h?.seed ?? "", moves: h?.moves ?? [], partial: !h?.result, reaches: [], why: String((e as Error).message).split("\n")[0] };
       console.error(`fixture ${JSON.stringify(fixture)}`);
       await close(r).catch(() => undefined);
       throw new Error(`${(e as Error).message}\nseed ${seed}, hand ${n}, setup ${JSON.stringify({ starter: h?.starter, seated: h?.seated, rules: h?.rules })}\nfixture ${JSON.stringify(fixture)}`, { cause: e });

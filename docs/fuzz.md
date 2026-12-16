@@ -207,14 +207,18 @@ is a private room in the "standard" room, with two to four people
 (most of them old enough, with coins, to stake). It has seeded deals
 (`seeds`), bot moves at once (`timers`), and a clock held at the start of a
 10-second socket window. The default run is every fixture in
-`server/test/fixtures/fuzz/` (today one Tiến lên table: seed 5, two
-hands) and one Poker table (seed 3, two hands), plus the deal test:
-about 6 seconds. A run also notes what it reached:
+`server/test/fixtures/fuzz/` (today two Tiến lên tables: seed 5, two
+hands, and seed 49758216521, four hands) and one Poker table (seed 3,
+two hands), plus the deal test: about 11 seconds. A run also notes what
+it reached:
 - `idle_auto_finish_present`: the idle seat went out by auto-finish
   while present, seen on the wire as `last.auto` with the seat not
   `away`;
 - `banked`: a Tiến lên hand banked points;
-- `two_stakes`: a hand held two or more stakes.
+- `two_stakes`: a hand held two or more stakes;
+- `sat_again_start`: a room left with one at the table went back to the
+  waiting room after a hand, someone sat down again there, and the host's
+  START dealt the next hand.
 
 A fixture can require any of these.
 
@@ -313,6 +317,38 @@ the original hand of the report, which still replays cleanly through the
 rules. It does not catch the item-67 bug, which was in the table's
 points, not in the rules: the server fixture does.
 
+### Found, and the table was right: back to the waiting room
+
+The nightly run 49758216515 failed at table seed 49758216521 with "hand
+4 is dealt, unless fewer than two people are left". The check was wrong,
+not the table:
+
+1. Four people sat. One left in hand 1.
+2. The idle player made no move of its own in hands 1 and 2. It reacted
+   and pressed PLAY AGAIN, which do not count, so its seat was given up
+   after hand 2 (the own-move rule, item 67). Its socket stayed open.
+3. The other guest left in hand 3. The driver lets a player leave while
+   three sockets are open, and the idle player's was one of them.
+4. On the results the host's `again` came first. The host was alone at
+   the table, so the room went back to the waiting room: a private room
+   never deals to one (`docs/online-tables.md`, "Host bot controls").
+5. The idle player's `again` came next. On the page that is SIT DOWN, and
+   it sat down again. Two people were now in a waiting room, which deals
+   at its host's START or after 3 minutes, not by itself.
+
+The fuzz looked at the table only after step 5. It saw two people and no
+hand 4, and failed. It now checks step 4 on the wire, checks that it is
+the idle player who sat down, and plays on from step 5 ("Between hands",
+below).
+`server/test/fixtures/fuzz/sat-again-start.json` keeps the table and
+requires `sat_again_start`. `server/test/host-bots.test.ts` plays the
+same steps by hand ("a player whose seat was given up sits down again
+beside a host left alone").
+
+The fixture that run printed said `"hands":3`. That replays three hands
+and stops before the step that failed, so it passed. A failure between
+two hands now records `hands` as one more than `hand`.
+
 ## Fixtures: a failure kept as a test
 
 **Rust.** A failed hand writes
@@ -368,6 +404,8 @@ hand <n>, setup {...}` and a line `fixture {...}`, a JSON fixture:
   every flag in `reaches`, and requires hand `hand` to be dealt `deal`
   and played as `moves`. A fixture with neither `moves` nor `reaches`
   is refused, and so is an empty folder.
+- A failure between two hands (the next deal) records `hands` as one more
+  than `hand`, so the replay reaches that step.
 - A failure in the middle of a hand records `"partial": true`. Its moves
   then only have to begin the replayed hand, since after the fix the hand
   plays on to its end.
@@ -474,6 +512,19 @@ costs nothing.
   table, whose clock is held, then stops spinning its safety-net alarm
   while the run goes on.
 
-When a table cannot deal its next hand because fewer than two people are
-left (leavers, an idle seat given up), the table ends its run there.
-That is the only way "hand n+1 is dealt" may be false.
+**Between hands.** Every open socket sends `again`. The idle player's
+does too, also after its seat was given up: on the page that is SIT DOWN.
+Then one of three things happens:
+- Two or more are at the table (people and bots) when the results end:
+  hand n+1 is dealt at once.
+- One is left (leavers, an idle seat given up): the room goes back to the
+  waiting room. If nobody sits down there, the table ends its run: the
+  fuzz requires `waiting` with fewer than two people. That is the only
+  way "hand n+1 is dealt" may be false.
+- Someone sits down again in that waiting room: the room waits for its
+  host, like any waiting room. The fuzz then checks three things:
+  - the first `waiting` state the table sent after the results shows
+    fewer than two at the table;
+  - the only person beside the host is the idle player, whose seat was
+    given up. An honest player never loses a seat, so never sits again;
+  - the host sends `start`, and hand n+1 is dealt (`sat_again_start`).
