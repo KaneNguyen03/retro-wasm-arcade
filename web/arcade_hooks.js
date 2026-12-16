@@ -14,7 +14,6 @@
 //   status   "running", "won" or "lost"
 //   paused   pause panel is up
 //   moving   the shutter transition is running, input is ignored
-//   glow     the frame was drawn with the glow pass (src/post.rs)
 //   chrome   in a game, "table" for a card table (Chrome::Table), else "arcade"
 //   frameMs  time the last frame took, in ms
 //   at       performance.now() at the end of the last frame
@@ -26,7 +25,7 @@
 //            "featured_card" (the featured game), "featured" (its Play
 //            button) and a game id per grid card in view; on Profile
 //            "nickname"; with the settings sheet open "sound", "music",
-//            "glow", "motion", "lang_en", "lang_vi", "settings_close". In a
+//            "motion", "lang_en", "lang_vi", "settings_close". In a
 //            game "field", "menu" (not while a sheet or the results card is
 //            up), "pause" (not once the run is over), "status" (the status
 //            panel, when it has room; at a card table the game's own status
@@ -43,7 +42,6 @@
 //   ?game=<id>   open that game instead of the menu
 //   ?seed=<n>    seed the random generator
 //   ?step=<ms>   fixed game time per frame, 1 to 100
-//   ?glow=<0|1>  glow off, or on whatever the frame rate
 //   ?inset_t= ?inset_r= ?inset_b= ?inset_l=  safe-area insets in CSS px,
 //                in place of the page's (a notch on a real phone)
 //   ?hold=<n>    lockstep, on a local page (127.0.0.1, localhost) only: draw
@@ -73,7 +71,6 @@
     status: "running",
     paused: false,
     moving: false,
-    glow: false,
     chrome: "arcade",
     frameMs: 0,
     at: 0,
@@ -165,7 +162,6 @@
       state.status = STATUS[status] || "running";
       state.paused = (flags & 1) !== 0;
       state.moving = (flags & 2) !== 0;
-      state.glow = (flags & 4) !== 0;
       state.chrome = (flags & 8) !== 0 ? "table" : "arcade";
       state.section = lobby.section;
       state.sheet = lobby.sheet;

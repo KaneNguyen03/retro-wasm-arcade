@@ -177,7 +177,6 @@ strings! {
     Sound => "Sound effects", "Hiệu ứng âm thanh";
     Music => "Music", "Nhạc nền";
     Vibrate => "Vibration", "Rung";
-    Glow => "Glow", "Phát sáng";
     Motion => "Reduce motion", "Giảm chuyển động";
     Language => "Language", "Ngôn ngữ";
     MusicNeedsSound => "Needs sound effects on", "Cần bật hiệu ứng âm thanh";
@@ -248,8 +247,8 @@ strings! {
 
     @cards
     PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn
-    PkHigh PkPair PkTwoPair PkTrips PkStraight PkFlush PkFullHouse PkQuads PkStraightFlush TlSort CardStyle
-    CardsClassic CardsNeon TableFelt FeltGreen FeltBlue FourColour ClassicOnly BarRoom SheetBack SheetLeave
+    PkHigh PkPair PkTwoPair PkTrips PkStraight PkFlush PkFullHouse PkQuads PkStraightFlush TlSort
+    TableFelt FeltGreen FeltBlue FourColour BarRoom SheetBack SheetLeave
     SheetLive LeaveAsk LeaveBody LeaveStay LeaveGo SeatKept TlSummary TlLeftAfter TlPlay TlPass TlHint TlPassed
     TlYourLead TlStartLow TlThinking TlNotCombo TlNoBeat TlNothingBeats TlKeepCards TlPickFirst TlCantPass TlWait
     TlChop TlInstant AutoFinish TlFirst TlSecond TlThird TlFourth TlEasy TlNormal TlHard TlRanking

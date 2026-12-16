@@ -11,7 +11,6 @@
 //     --games <list>      comma-separated game ids (default: every game)
 //     --seed <n>          random seed handed to the game (default 1)
 //     --dpr <n>           device pixel ratio for every viewport
-//     --glow <0|1>        glow pass on (default) or off, via ?glow=
 //     --probe             only test that Chromium starts
 //
 // Exit status: 0 all checks passed, 1 a check failed, 2 bad usage,
@@ -88,7 +87,6 @@ function parseArgs(argv) {
     games: null,
     seed: 1,
     dpr: null,
-    glow: 1,
     probe: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -106,15 +104,11 @@ function parseArgs(argv) {
     else if (arg === "--games") opts.games = value().split(",");
     else if (arg === "--seed") opts.seed = Number(value());
     else if (arg === "--dpr") opts.dpr = Number(value());
-    else if (arg === "--glow") opts.glow = Number(value());
     else if (arg === "--probe") opts.probe = true;
     else usage(`unknown option ${arg}`);
   }
   if (!Number.isInteger(opts.seed) || opts.seed < 0 || opts.seed > 999999999) {
     usage("--seed must be a whole number of at most nine digits");
-  }
-  if (opts.glow !== 0 && opts.glow !== 1) {
-    usage("--glow must be 0 or 1");
   }
   if (opts.dpr !== null && !(opts.dpr >= 1 && opts.dpr <= 4)) {
     usage("--dpr must be between 1 and 4");
@@ -129,7 +123,7 @@ function parseArgs(argv) {
 
 function usage(message) {
   console.error(`check.js: ${message}`);
-  console.error("usage: node tools/harness/check.js [--quick] [--viewports a,b] [--games a,b] [--seed n] [--dpr n] [--glow 0|1] [--dist dir] [--out dir] [--probe]");
+  console.error("usage: node tools/harness/check.js [--quick] [--viewports a,b] [--games a,b] [--seed n] [--dpr n] [--dist dir] [--out dir] [--probe]");
   process.exit(2);
 }
 
@@ -208,11 +202,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const d = new Driver(page, cdp, viewport);
-  // Glow is pinned on (or off) with ?glow=: left to itself it would switch
-  // off under the slow software renderer, and the pictures would vary.
   // api=none: the arcade with no server (web/arcade_net.js names the live
   // API, which the check must never call).
-  const query = (extra) => ({ ...extra, ...(viewport.query || {}), seed: opts.seed, step: STEP_MS, glow: opts.glow, api: "none" });
+  const query = (extra) => ({ ...extra, ...(viewport.query || {}), seed: opts.seed, step: STEP_MS, api: "none" });
   const audio = () => page.evaluate(() => JSON.parse(JSON.stringify(window.arcadeAudio || null)));
   const stored = (key) => page.evaluate((k) => window.localStorage.getItem("retro-wasm-arcade:" + k), key);
   // The nickname prompt (Profile, EDIT) is answered with NICKNAME.
@@ -314,7 +306,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     let st = await d.state();
     games = st.games;
     check("shows the lobby on Games", st.screen === "menu" && st.section === "games", `screen ${st.screen}, section ${st.section}`);
-    check(`glow is ${opts.glow ? "on" : "off"}`, st.glow === Boolean(opts.glow), `window.arcade.glow is ${st.glow}`);
     const silent = await audio();
     check("audio waits for a gesture", silent && silent.state === "locked" && silent.played === 0, JSON.stringify(silent));
     check("lists at least one game", games.length > 0);
@@ -422,16 +413,16 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("the gear opens the settings sheet", open, "no sheet");
     // On a short window the rows scroll inside the sheet: every one must
     // come wholly into view, big enough and inside the window.
-    const rows = ["sound", "music", "vibrate", "glow", "motion", "auto_finish", "lang_en", "lang_vi", "cards_classic", "cards_neon", "felt_green", "felt_red", "drag_arrange", "drag_select", "cards_four", "cards_flip", "settings_close"];
+    const rows = ["sound", "music", "vibrate", "motion", "auto_finish", "lang_en", "lang_vi", "felt_green", "felt_red", "drag_arrange", "drag_select", "cards_four", "cards_flip", "settings_close"];
     const unreachable = [];
     const problems = new Set();
     for (const name of rows) {
       if (!(await d.reveal(name, 6))) unreachable.push(name);
       for (const p of targetProblems((await d.state()).targets, viewport)) problems.add(p);
     }
-    check("sound, music, glow, motion, auto-finish, language and close can all be reached", unreachable.length === 0, `never wholly in view: ${unreachable.join(", ")}`);
+    check("sound, music, motion, auto-finish, language and close can all be reached", unreachable.length === 0, `never wholly in view: ${unreachable.join(", ")}`);
     check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.size === 0, [...problems].join("; "));
-    let st = await d.state();
+    const st = await d.state();
     if (st.scrollMax > 0) {
       note(`the sheet scrolls ${st.scrollMax.toFixed(0)} px`);
       await d.scrollBy(-st.scrollMax - 100);
@@ -449,13 +440,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.press("auto_finish", 2);
     const autoOn = await stored("tl.auto");
     check("auto-finish (Tiến lên) switches off and on", autoOff === "2" && autoOn === "1", `stored ${autoOff} then ${autoOn}`);
-    await d.reveal("glow", 6);
-    await d.press("glow", 2);
-    st = await d.state();
-    const glowOff = await stored("fx.glow");
-    await d.press("glow", 2);
-    const glowOn = await stored("fx.glow");
-    check("the glow switch is stored", glowOff === "1" && glowOn === "2", `stored ${glowOff} then ${glowOn}`);
     const canBuzz = await page.evaluate(() => typeof navigator.vibrate === "function");
     await d.reveal("vibrate", 6);
     await d.press("vibrate", 2);
@@ -463,10 +447,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.press("vibrate", 2);
     const buzzOn = await stored("ui.vibrate");
     check(canBuzz ? "Rung (vibration) switches off and on" : "Rung stays off where the browser cannot vibrate", canBuzz ? buzzOff === "2" && buzzOn === "1" : buzzOff === null && buzzOn === null, `stored ${buzzOff} then ${buzzOn}`);
-    await d.reveal("cards_neon", 8);
-    await d.press("cards_neon", 2);
-    check("neon card style is persisted", (await stored("cards.neon")) === "1");
-    await d.press("cards_classic", 2);
     await d.reveal("felt_red", 8);
     await d.press("felt_red", 2);
     check("red felt is persisted", (await stored("cards.red_felt")) === "1");
@@ -734,7 +714,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   // Card looks: the same deterministic hands in each style, all four sizes.
   // This goes through the actual game draw calls (also used online).
   for (const id of ["tien_len", "poker"].filter(id => wanted.some(g => g.id === id))) {
-    for (const [style, optsCard] of [["classic", {cards:0,four:0,felt:0,flip:0}], ["four", {cards:0,four:1,felt:1}], ["neon", {cards:1,four:0,felt:0}]]) {
+    for (const [style, optsCard] of [["classic", {four:0,felt:0,flip:0}], ["four", {four:1,felt:1}]]) {
       await record(`${id}-${style}`, async ({check, shot}) => {
         await d.open(baseUrl, query({game:id, ...optsCard}));
         // Poker's first tap is its practice row itself: it must start the

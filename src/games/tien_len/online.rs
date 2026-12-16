@@ -3067,53 +3067,46 @@ mod tests {
 
     #[test]
     fn the_host_reads_the_rules_and_goes_back_to_the_setup_from_the_results() {
-        for neon in [false, true] {
-            crate::cards_art::set(crate::cards_art::Settings { neon, ..Default::default() });
-            assert_eq!(crate::cards_art::settings().neon, neon);
-            let results = "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nrules=23\n";
-            let (mut g, conn) = online_game();
-            conn.borrow_mut().inbox.push(state(0, "results", None, results));
-            frames(&mut g, 2);
-            let geo = g.geo();
-            let l = lay(false);
-            tap(&mut g, geo.hint.center());
-            assert!(g.online.as_ref().unwrap().rules_open);
-            tap(&mut g, card_ui::option_rects(l.sheet, RULE_ROWS)[0].center());
-            assert!(conn.borrow().sent.iter().all(|m| !m.contains("rules")), "read only on the results");
-            tap(&mut g, sheet_setup(&l).center());
-            tap(&mut g, geo.hint.center());
-            tap(&mut g, sheet_setup(&l).center());
-            assert_eq!(conn.borrow().sent.iter().filter(|m| m.contains("setup")).count(), 1);
-            tap(&mut g, sheet_close(&l, true).center());
-            assert!(!g.online.as_ref().unwrap().rules_open);
-            conn.borrow_mut().inbox.push(state(0, "waiting", None, "rules=23\npractice.points=10\n"));
-            frames(&mut g, 2);
-            tap(&mut g, l.more.center());
-            frames(&mut g, 15);
-            assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"practice\",\"points\":20}");
-            let (mut g, conn) = online_game();
-            conn.borrow_mut().inbox.push(state(2, "results", None, results));
-            frames(&mut g, 2);
-            tap(&mut g, geo.hint.center());
-            assert!(g.online.as_ref().unwrap().rules_open);
-            tap(&mut g, sheet_setup(&l).center());
-            assert!(conn.borrow().sent.iter().all(|m| !m.contains("setup")));
-        }
+        let results = "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nrules=23\n";
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(0, "results", None, results));
+        frames(&mut g, 2);
+        let geo = g.geo();
+        let l = lay(false);
+        tap(&mut g, geo.hint.center());
+        assert!(g.online.as_ref().unwrap().rules_open);
+        tap(&mut g, card_ui::option_rects(l.sheet, RULE_ROWS)[0].center());
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("rules")), "read only on the results");
+        tap(&mut g, sheet_setup(&l).center());
+        tap(&mut g, geo.hint.center());
+        tap(&mut g, sheet_setup(&l).center());
+        assert_eq!(conn.borrow().sent.iter().filter(|m| m.contains("setup")).count(), 1);
+        tap(&mut g, sheet_close(&l, true).center());
+        assert!(!g.online.as_ref().unwrap().rules_open);
+        conn.borrow_mut().inbox.push(state(0, "waiting", None, "rules=23\npractice.points=10\n"));
+        frames(&mut g, 2);
+        tap(&mut g, l.more.center());
+        frames(&mut g, 15);
+        assert_eq!(conn.borrow().sent.last().unwrap(), "{\"t\":\"practice\",\"points\":20}");
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().inbox.push(state(2, "results", None, results));
+        frames(&mut g, 2);
+        tap(&mut g, geo.hint.center());
+        assert!(g.online.as_ref().unwrap().rules_open);
+        tap(&mut g, sheet_setup(&l).center());
+        assert!(conn.borrow().sent.iter().all(|m| !m.contains("setup")));
     }
 
     #[test]
-    fn the_end_of_hand_shows_in_both_looks_from_every_seat() {
-        for neon in [false, true] {
-            crate::cards_art::set(crate::cards_art::Settings { neon, ..Default::default() });
-            for you in 0..4u8 {
-                let (mut g, conn) = online_game();
-                conn.borrow_mut().inbox.push(state(you, "results", None, &end_of_hand(1, 31, "")));
-                frames(&mut g, 2);
-                let o = g.online.as_ref().unwrap();
-                assert_eq!(g.out_with[o.rot(0) as usize], set("2s 2h"));
-                assert_eq!(g.out_with[o.rot(3) as usize], set("Kh"));
-                assert_eq!(g.table.hands[o.rot(1) as usize], set("6c 7c 8c"));
-            }
+    fn the_end_of_hand_shows_from_every_seat() {
+        for you in 0..4u8 {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().inbox.push(state(you, "results", None, &end_of_hand(1, 31, "")));
+            frames(&mut g, 2);
+            let o = g.online.as_ref().unwrap();
+            assert_eq!(g.out_with[o.rot(0) as usize], set("2s 2h"));
+            assert_eq!(g.out_with[o.rot(3) as usize], set("Kh"));
+            assert_eq!(g.table.hands[o.rot(1) as usize], set("6c 7c 8c"));
         }
     }
 

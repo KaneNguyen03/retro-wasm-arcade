@@ -215,7 +215,7 @@ async function runViewport(browser, site, api, viewport, opts) {
   const cdp = await context.newCDPSession(page);
   const d = new Driver(page, cdp, viewport);
   let base = api.url;
-  const query = (extra) => ({ ...extra, seed: 1, step: STEP_MS, glow: 1, api: base });
+  const query = (extra) => ({ ...extra, seed: 1, step: STEP_MS, api: base });
 
   // Every answer from the API, in order: { path, method, status, body }.
   const calls = [];
@@ -951,7 +951,7 @@ async function runTable(browser, site, api, opts) {
     }
     return probeOf(await p.d.state());
   };
-  const query = (extra) => ({ seed: 1, step: STEP_MS, glow: 1, api: api.url, ...extra });
+  const query = (extra) => ({ seed: 1, step: STEP_MS, api: api.url, ...extra });
   try {
     const a = await open(VIEWPORTS[0]);
     const b = await open(VIEWPORTS[1]);

@@ -21,7 +21,6 @@ mod kit;
 mod lobby;
 mod online;
 mod points;
-mod post;
 mod sound;
 mod table;
 mod table_ui;
@@ -253,10 +252,6 @@ impl Hub {
         let (dt, real) = harness::frame_time(get_frame_time());
         common::set_real_dt(real);
         self.clock += dt;
-        // Glow: draw this frame into the scene target, or straight out,
-        // unless the running game holds it off.
-        let hold = matches!(&self.screen, Screen::Playing(s) if !self.games[s.game].glow());
-        post::begin(get_frame_time(), hold);
         // Builds the music loop a bar a frame once audio is unlocked.
         sound::update();
         // Collects answers about submitted runs (at once, while local).
@@ -276,15 +271,9 @@ impl Hub {
             self.back_queued = false;
         }
         ui.apply();
-        // Keys M (sound) and G (glow) work everywhere.
-        if !busy {
-            if is_key_pressed(KeyCode::M) {
-                sound::cycle();
-            }
-            if is_key_pressed(KeyCode::G) {
-                post::toggle();
-                sound::play(Sfx::Select);
-            }
+        // Key M (sound) works everywhere.
+        if !busy && is_key_pressed(KeyCode::M) {
+            sound::cycle();
         }
         match self.screen {
             Screen::Menu => {
@@ -341,7 +330,6 @@ impl Hub {
                 self.transition = None;
             }
         }
-        post::end();
         let live = matches!(&self.screen, Screen::Playing(s) if !s.paused && s.outcome.is_none()) && self.transition.is_none();
         chat::end_frame(live);
 
@@ -362,7 +350,7 @@ impl Hub {
             Screen::Menu => {
                 let (scroll, max) = self.lobby.scroll_state();
                 harness::ui(self.lobby.section as u32, self.lobby.sheet_open(), scroll, max);
-                harness::state(None, 0, 0, false, moving, post::active(), false);
+                harness::state(None, 0, 0, false, moving, false);
             }
             Screen::Playing(session) => {
                 let game = &self.games[session.game];
@@ -378,7 +366,7 @@ impl Hub {
                 }
                 harness::ui(0, false, 0.0, 0.0);
                 let table = game.chrome() == Chrome::Table;
-                harness::state(Some(session.game), game.score(), status, session.paused, moving, post::active(), table);
+                harness::state(Some(session.game), game.score(), status, session.paused, moving, table);
             }
         }
     }
@@ -531,7 +519,6 @@ impl Hub {
         game.draw();
         art::Frame::smooth(false);
         clip(None);
-        post::end();
         ui.apply();
         if harness::testing() {
             self.targets.clear();
@@ -992,9 +979,6 @@ async fn main() {
             next_frame().await;
         }
     }
-    // `?glow=0` or `?glow=1` pins glow off or on for tests; otherwise it
-    // follows the player's setting and the frame rate.
-    post::init(harness::param("glow").map(|g| g != 0));
     sound::init();
     for s in i18n::all_strings().chain(["…", "−", "Tiến lên", "0123456789"]) {
         preload_letters(s);

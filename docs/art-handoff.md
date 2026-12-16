@@ -29,7 +29,7 @@ source. What is missing is verification and review, not code.
   9b852cc under `docs/screenshots/`.
 - Any tuning from a human look at the result. Only the authors and headless screenshots have seen it.
 - Audio was not in scope for the art pass; the polish pass after it added
-  synthesised sound (see "Glow, font and sound" below).
+  synthesised sound (see "Font and sound" below).
 
 ## Conventions in `src/art.rs` and `common.rs`
 
@@ -45,11 +45,7 @@ source. What is missing is verification and review, not code.
   Each game has its own `OUTLINE`/`INK` constant and its own palette of
   `hex(0x...)` constants at the top of the file. `common::pal` is for the hub.
 - **Glow** is `art::glow` (colour at the centre, transparent rim). Large glows
-  are the main cost on software GL; keep them few. On top of that the whole
-  frame goes through a bloom pass (`src/post.rs`): anything brighter than
-  `THRESHOLD` (0.55 in its strongest channel) bleeds light. Bright neon
-  lines, sparks and text glow without any extra drawing; keep backdrops
-  below that.
+  are the main cost on software GL; keep them few.
 - **Scenery that must stay put** uses `art::hash` / `hash2` on an index, never
   the random generator.
 - **Timing**: idle bobs use `sin(t * 2.5..4)` with 1 to 2 units of travel;
@@ -70,33 +66,8 @@ source. What is missing is verification and review, not code.
   each game struct. Test literals build `Enemy`, `Bullet`, `Bomb`, `Monster`
   and `Item` directly, so do not add fields to those structs.
 
-## Glow, font and sound (polish pass)
+## Font and sound (polish pass)
 
-- **Glow** (`src/post.rs`): the hub draws the frame into a canvas-sized
-  render target (`post::begin`, used by `View::apply`), then a bright pass to
-  quarter size, two rounds of a separable 9-tap blur at quarter size, and a
-  composite that adds the light back and darkens the corners (vignette).
-  Tunables are the constants at the top of the file. It switches itself off
-  for the session when, after 2 s of warm-up, a 2 s window averages under
-  40 fps (a frame longer than 0.25 s counts as 0.25 s, so a tab coming back
-  does not trip it and a 4 fps device still does). It is off by default
-  (Bàn Êm): key **G** or the Glow switch in settings toggles it (kept in
-  localStorage as `fx.glow`: 0 never set, which is off, 1 off, 2 on);
-  `?glow=0|1` pins it for tests. Card tables
-  (`Chrome::Table`) hold it off: in the Classic look always, in the Neon
-  look unless the player switched it on (`ArcadeGame::glow`,
-  `cards_art::glow`). With glow
-  on, `common::clip` flips its scissor rectangle, because a render target's
-  first row is at the top and the canvas's at the bottom.
-- **Cost**, measured 2026-11-27 on the 2-core build server, headless
-  Chromium with SwiftShader, mean of 40 frames, three samples each
-  (ms/frame, desktop 1100x700 / phone 390x844 at 2x):
-  `main` menu 151-221 / 192-324, Tank Siege 135-181 / 166-419;
-  this branch glow off 129-185 / 193-306, 138-166 / 184-239;
-  glow on 94-120 / 125-171, 91-109 / 120-147. Under the software renderer
-  the glow costs nothing measurable (drawing into a render target is even a
-  little faster there); on a real GPU it is one full-size and five
-  sixteenth-size passes, not yet measured.
 - **Font**: Be Vietnam Pro SemiBold (`assets/fonts/`, SIL OFL, credited in
   the README; `docs/assets.md`), one face for all text, fetched as a file
   (`fonts/`) by `common::load_files` before the first frame. Every text
@@ -199,7 +170,7 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   least `ui::MIN_TARGET` (44), body text 15 to 19, titles 22 to 34 (every
   size still goes through `TEXT_SCALE`). Safe-area insets come from
   `web/arcade_device.js` (`env(safe-area-inset-*)`) as `ui::Insets`.
-- **Calm hub** (Bàn Êm PR9, "Sảnh dịu"): glow off by default (`post::init`); one background, `theme::BG`
+- **Calm hub** (Bàn Êm PR9, "Sảnh dịu"): one background, `theme::BG`
   (#121628) with a soft light (`theme::HEADER_GLOW`) behind the header, no
   skyline or grid (`ui::backdrop`). Tiles, cards and rows are flat
   `kit::surface`s: `s1` inside a 1 px `line`, radius 16, no per-game colour
@@ -242,14 +213,13 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   and Vietnamese), space, dot, dash, underscore, 16 characters at most), rank progress,
   points, this week and runs as three tiles of one style, then the best
   score and plays per game, or "Not played yet".
-- **Settings sheet** (gear, or `,`): sound effects, music, glow, reduce
+- **Settings sheet** (gear, or `,`): sound effects, music, reduce
   motion, language. A bottom sheet on phones, a centred card on wide
   screens, inside the safe area (`sheet_geometry`); on a window too short
   for five rows of 50 px (under about 380 px, a phone on its side under the
   browser's bar) the rows scroll inside the sheet. Esc, the X or a tap
   outside closes it. Sound and music map onto
-  `sound::Setting` by stepping `sound::cycle` (`lobby::set_audio`); glow calls
-  `post::toggle`; reduced motion (`ui.motion`, default from
+  `sound::Setting` by stepping `sound::cycle` (`lobby::set_audio`); reduced motion (`ui.motion`, default from
   `prefers-reduced-motion`) stills the buddy's blink, card previews, slides,
   shake, rays and confetti; language (`ui.lang`, default from the browser).
 - **In a game** (`src/hud.rs`, `hud::Layout`): a 56 px bar (back, title, a
@@ -264,8 +234,7 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   line in the bar. The chrome is the calm one of the card rooms (Bàn Êm,
   `theme::CHROME`): the bar, columns, status panel and the frame round the
   field are flat s1 and s2 with 1 dp hairlines, the game's own colour is
-  only the 1 dp line round the field, the pad is flat, and everything over
-  the field is drawn after the glow pass (`post::end`), so no text blooms.
+  only the 1 dp line round the field, and the pad is flat.
   Pause (the button, P, Back) opens a `kit::Sheet` titled Paused: resume,
   sound and music switches, then play again and back to the lobby. Play
   again is nowhere else (no restart button, no R key), so a stray tap in
