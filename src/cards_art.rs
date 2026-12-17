@@ -119,7 +119,6 @@ pub const PLAIN: Look = Look {
     turn: 0.0,
 };
 
-
 /// A card back, `w` wide, turned by `angle`.
 pub fn back(c: Vec2, w: f32, angle: f32) {
     back_squeezed(c, w, angle, 1.0, 1.0);
@@ -594,7 +593,10 @@ mod tests {
         SETTINGS.with(|s| s.set(None));
         store_set("cards.neon", 1);
         assert_eq!([Suit::Hearts, Suit::Diamonds, Suit::Spades, Suit::Clubs].map(suit_color), [RED, RED, BLACK, BLACK]);
-        assert!(std::ptr::eq(pal(), theme::pal(false)), "the green felt and the white cards");
+        assert_eq!((pal().face, pal().felt_c), (theme::CHROME.face, theme::CHROME.felt_c), "the white cards on the green felt");
+        store_set(FOUR_KEY, 1);
+        SETTINGS.with(|s| s.set(None));
+        assert_eq!([Suit::Hearts, Suit::Diamonds, Suit::Spades, Suit::Clubs].map(suit_color), [RED, BLUE, BLACK, GREEN], "the 4-colour deck they chose is kept");
         SETTINGS.with(|s| s.set(None));
     }
 

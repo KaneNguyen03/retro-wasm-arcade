@@ -141,7 +141,8 @@ shapes) and what has not (real GPUs, real phones, iOS Safari).
 
 `docs/screenshots/` was retaken for the UX audit fixes on 2026-11-28 from
 the full browser check on PR #9 (headless Chromium, SwiftShader,
-`?glow=1`, `?api=none`). New pictures: the status panel in Vietnamese
+`?api=none`), with the glow pass that has since been removed: the pictures
+show its bloom, the arcade no longer does. New pictures: the status panel in Vietnamese
 (`phone-portrait-hook-miner-vi` and `phone-landscape-hook-miner-vi`) and
 Tiến lên's status column and end reason (`phone-landscape-tien-len`,
 `results-tien-len`). The eleven pictures of Tank Siege and Bomb Maze went

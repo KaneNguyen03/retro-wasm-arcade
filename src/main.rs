@@ -271,7 +271,6 @@ impl Hub {
             self.back_queued = false;
         }
         ui.apply();
-        // Key M (sound) works everywhere.
         if !busy && is_key_pressed(KeyCode::M) {
             sound::cycle();
         }

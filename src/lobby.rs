@@ -262,8 +262,6 @@ const AUTO_KEY: &str = "tl.auto";
 pub fn auto_finish_on() -> bool {
     store_get(AUTO_KEY) != 2
 }
-/// Sound, music, vibration, motion, auto-finish, language, felt, drag,
-/// four-colour and auto-flip.
 const SETTINGS_ROWS: f32 = 10.0;
 
 /// Reads the reduced-motion choice: the stored one, else the system's.
@@ -1189,8 +1187,6 @@ impl Lobby {
         y += row_h;
         let mut cards = deck::settings();
         let mut changed = false;
-        // The felt, Tiến lên's drag, then the colour-blind-friendly deck
-        // and Poker's flip.
         for (icon, name, names, targets, on) in [
             (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltBlue], ["felt_green", "felt_red"], cards.red_felt),
             (Icon::Cards, S::DragMode, [S::DragArrange, S::DragSelect], ["drag_arrange", "drag_select"], cards.drag_select),
@@ -1267,7 +1263,7 @@ impl Lobby {
 
 /// The settings sheet at rest: the panel, whether it rises from the bottom
 /// (phones held upright) rather than sitting in the middle, the row height,
-/// and the region under the title where the rows scroll. Twelve rows of 60,
+/// and the region under the title where the rows scroll. Rows of 60,
 /// closer together on a short window, within the safe area; on a window too
 /// short even for rows of 50 (a phone on its side under the browser's bar)
 /// the rows scroll inside the region.
