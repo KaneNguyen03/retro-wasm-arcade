@@ -15,7 +15,8 @@ const INK: Color = pal::INK;
 const FACE_TOP: Color = Color::new(0.114, 0.145, 0.329, 1.0);
 const GOLD: Color = Color::new(1.0, 0.824, 0.247, 1.0);
 /// Seconds after a hand's results arrive during which a tap on LEAVE does
-/// nothing: a quick second tap meant for the last move must not leave.
+/// nothing, and after a tap on START, NEXT HAND or SIT DOWN during which
+/// Poker's moves are greyed: a quick second tap must not leave or bet.
 pub const LEAVE_GUARD: f32 = 0.5;
 
 /// Fits `s` in `room` pixels: `size`, smaller if needed, never under 12.

@@ -972,7 +972,7 @@ impl TienLen {
         let v = o.view.as_ref();
         let phase = v.map(|v| v.table.phase);
         let fluid = self.fluid();
-        let plate = |at: Vec2| table_ui::plate_area(at, 26.0, 1.0, g.size.x);
+        let plate = |at: Vec2| table_ui::plate_area(at, 26.0, g.size.x);
         let mut seats = Vec::new();
         for local in 0..SEATS as u8 {
             let seat = o.server_seat(local);
@@ -2207,6 +2207,7 @@ mod tests {
         assert_eq!(g.phase, Phase::Play);
         assert_eq!(g.pile.len(), 1, "the trick on the table");
         assert_eq!(g.table.trick.unwrap().by, 3);
+        frames(&mut g, 60);
         conn.borrow_mut().inbox.push(state(
             0,
             "results",

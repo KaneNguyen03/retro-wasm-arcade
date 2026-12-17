@@ -604,9 +604,22 @@ Tiến lên's felt, action area and seat pods:
   every line is fitted to its rect (`kit::label`);
 - the raise presets and FOLD, CALL, RAISE sit in two rows under the felt
   (a column on its right on a wide window); between hands LEAVE sits beside
-  NEXT HAND (and SETUP) and gives up the seat; during a hand the app bar's
-  leave sheet goes to the hub and keeps the seat (a bot plays for you).
-The entry screen and the online waiting room keep the fixed field for now.
+  NEXT HAND (and SETUP) and gives up the seat, though a tap in the first
+  0.5 s after the results arrive does nothing (`card_ui::LEAVE_GUARD`, so
+  a quick second tap meant for the last move cannot leave; Tiến lên's
+  LEAVE has the same guard); START, NEXT HAND and SIT DOWN sit where RAISE
+  comes, so for 0.5 s of real time after any tap on them (greyed or not)
+  the moves are greyed too and a second tap cannot bet; during a hand the
+  app bar's leave sheet goes to the hub and keeps the seat (a bot plays
+  for you);
+- the online waiting room fills the window too: the host's setup rows (one
+  per other seat, then the practice chips) lie on the felt, one column
+  upright and two on a wide window, with the room code over them and the
+  hint under them; a guest sees the seats round the felt as at a hand,
+  the waiting line over the room code, countdown and chips where the board
+  goes, between the side seats. LEAVE, SEND LINK and START take the bottom
+  row (the column on a wide window), the chat and sticker buttons its top.
+The entry screen keeps the fixed field for now.
 During an online hand LEAVE and SHARE are off the table: the app bar's
 back asks before leaving.
 
