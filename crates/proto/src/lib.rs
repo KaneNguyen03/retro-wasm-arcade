@@ -67,7 +67,7 @@ pub const BOARD_RANK_CAP: u32 = 1000;
 
 /// The games that earn points, by `ArcadeGame::id`: the server keeps limits
 /// for exactly these and refuses a run of any other.
-pub const GAME_IDS: [&str; 7] = ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"];
+pub const GAME_IDS: [&str; 5] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker"];
 
 /// The shortest a run that scored may last on the server's clock, counted
 /// from its ticket (every game's `min_seconds` in `arcade_core::GAME_RULES`).

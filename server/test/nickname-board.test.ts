@@ -26,7 +26,7 @@ describe("a nickname change makes this isolate's board stale, as the router asks
     const t = weekStart(weekOf(MONDAY) + 31) + HOUR;
     const now = t + 2 * HOUR;
     const a = await newAccount(t);
-    await play(a.key, "tank_siege", 900, { start: t, seconds: 60 });
+    await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
     const rename = (nickname: string, how: "fail" | (() => Promise<unknown>) | null = null) => call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname }, now, env: { DB: watched(how).db } });
     const view = async () => {
       const w = watched();

@@ -84,5 +84,7 @@ Next:
   4. Replace the placeholder rules and art in $game, with tests for your rules.
   5. Teach the browser check to score in $play.
   6. Run scripts/check.sh and look at harness-out/index.html.
-The menu's number keys cover the first five games; a sixth is opened by click or tap.
+The lobby's number keys cover the first seven games (the keys array in
+Lobby::frame, src/lobby.rs); a game past that is opened by click or tap.
+Update the hint S::HintKeys in src/i18n.rs to the new count of games.
 DONE

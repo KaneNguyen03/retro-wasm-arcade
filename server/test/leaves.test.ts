@@ -37,10 +37,8 @@ interface GameRules {
 
 const OLD_GAMES: Record<string, GameRules> = {
   hook_miner: { maxScore: 200_000, perSecond: 400, burst: 1_200, minSeconds: 2, minWinSeconds: null },
-  tank_siege: { maxScore: 200_000, perSecond: 150, burst: 500, minSeconds: 2, minWinSeconds: null },
   link_tiles: { maxScore: 4_860, perSecond: 100, burst: 1_600, minSeconds: 2, minWinSeconds: 20 },
   star_flock: { maxScore: 500_000, perSecond: 400, burst: 600, minSeconds: 2, minWinSeconds: null },
-  bomb_maze: { maxScore: 4_000, perSecond: 150, burst: 1_000, minSeconds: 2, minWinSeconds: 8 },
   poker: { maxScore: 610, perSecond: 60, burst: 610, minSeconds: 2, minWinSeconds: 2 },
   tien_len: { maxScore: 3_000, perSecond: 60, burst: 1_000, minSeconds: 2, minWinSeconds: 15 },
 };
@@ -176,15 +174,15 @@ describe("the judge of a run's result, in the server's wasm", () => {
       for (const score of [0, 1, 400]) for (const won of [false, true]) same(game, score, won, 60);
     }
     expect([...seen].sort()).toEqual([null, "game_has_no_win", "score_out_of_range", "scored_too_fast", "too_short", "unknown_game", "win_too_fast"].sort());
-    expect(checks).toBe(127_052);
-    expect(quick).toBe(581);
+    expect(checks).toBe(90_760);
+    expect(quick).toBe(574);
   });
 
   it("refuses to read a code it does not know: the run is not judged", () => {
     useModule(echoWasm);
     try {
       expect(judge("hook_miner", 400, false, 60)).toBeNull();
-      expect(judge("link_tiles", 400, false, 60)).toBe("game_has_no_win");
+      expect(judge("star_flock", 400, false, 60)).toBe("game_has_no_win");
       expect(() => judge("pac_man", 400, false, 60)).toThrow("run_judge gave -1");
     } finally {
       useModule(coreWasm);

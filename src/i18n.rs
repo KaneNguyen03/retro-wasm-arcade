@@ -138,14 +138,12 @@ strings! {
     Record => "Best", "Kỷ lục";
     New => "New", "Mới";
     LineHookMiner => "Reel in gems before time runs out", "Kéo đá quý lên trước khi hết giờ";
-    LineTankSiege => "Drive your tank, guard the core", "Lái xe tăng, giữ vững lõi";
     LineLinkTiles => "Link pairs, two turns at most", "Nối cặp ô, rẽ tối đa hai lần";
     LineStarFlock => "Slide your glider, clear every flock", "Lướt tàu, hạ sạch từng đàn";
-    LineBombMaze => "Bomb your way to all three wisps", "Đặt bom mở đường, diệt cả ba con ma";
     LineTienLen => "Play out all your cards first", "Đánh hết bài trước là thắng";
     LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    HintKeys => "Click a card or press 1-7", "Nhấn vào thẻ hoặc phím 1-7";
+    HintKeys => "Click a card or press 1-5", "Nhấn vào thẻ hoặc phím 1-5";
 
     // Ranking (no backend yet)
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";
@@ -226,42 +224,27 @@ strings! {
     // Inside the games: status, banners, popups, the pad button. `{}` is
     // filled in order by `fill`.
     Level => "Level", "Màn";
-    Wave => "Wave", "Đợt";
     Flock => "Flock", "Đàn";
     Lives => "Lives", "Mạng";
     Time => "Time", "Giờ";
     Goal => "Goal", "Mục tiêu";
-    Foes => "Foes", "Địch";
     PairsLeft => "Pairs left", "Cặp còn";
-    Wisps => "Wisps", "Ma";
-    Charges => "Charges", "Bom";
     Gun => "Gun", "Súng";
     Fire => "Fire", "Bắn";
-    Bomb => "Bomb", "Bom";
     TimeUp => "Time's up", "Hết giờ";
     GoalLine => "Have {} points at time-up", "Đạt {} điểm trước khi hết giờ";
-    TankLost => "Tank lost", "Mất xe tăng";
-    CoreBreached => "Core breached", "Lõi bị phá";
     GliderLost => "Glider lost", "Mất tàu";
     BoardCleared => "Board cleared", "Xong bàn";
-    MazeCleared => "Maze cleared", "Xong mê cung";
-    SapperDown => "Sapper down", "Bạn đã gục";
     Reshuffled => "No moves left: reshuffled", "Hết nước đi: xáo lại";
-    WaveClear => "Wave clear +{}", "Xong đợt +{}";
     FlockCleared => "Flock cleared +{}", "Xong đàn +{}";
-    TimeBonus => "Time bonus +{}", "Thưởng giờ +{}";
     Combo => "Combo x{}", "Chuỗi x{}";
     GunUp => "Gun up", "Nâng súng";
 
     // Why a run ended, under the results headline.
     WhyTimeUp => "{} of {} points", "{} / {} điểm";
-    WhyOnWave => "On wave {}", "Ở đợt {}";
     WhyPairsLeft => "{} pairs left", "Còn {} cặp";
     WhyBoardCleared => "{}s to spare", "Còn dư {} giây";
     WhyGliderLost => "On flock {}", "Ở đàn {}";
-    WhyCaught => "Caught by a wisp", "Bị ma bắt";
-    WhyOwnBlast => "Caught in a blast", "Dính vụ nổ";
-    WhyMazeCleared => "In {}s", "Trong {} giây";
 
     @cards
     PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn
@@ -354,7 +337,7 @@ pub fn filled(s: S, args: &[u32]) -> String {
 /// Every UI string, both languages, for `common::preload_letters`.
 pub fn all_strings() -> impl Iterator<Item = &'static str> {
     TABLE.iter().flatten().copied().chain(CARDS.with(Cell::get).into_iter().flatten().copied()).chain(
-        ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"]
+        ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker"]
             .into_iter()
             .filter_map(game_hint_vi)
             .flatten(),
@@ -380,10 +363,8 @@ pub fn tier_name(index: usize) -> &'static str {
 fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
     Some(match id {
         "hook_miner" => ["Space hoặc nhấn: thả móc", "Đạt mục tiêu trước giờ"],
-        "tank_siege" => ["WASD / mũi tên: lái", "Space: bắn, giữ lõi"],
         "link_tiles" => ["Nhấn hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
         "star_flock" => ["A/D hoặc mũi tên: lướt", "Tự bắn, nhặt pin năng lượng"],
-        "bomb_maze" => ["WASD / mũi tên: đi", "Space: đặt bom, diệt 3 ma"],
         "tien_len" => ["Nhấn chọn bài, rồi bấm Đánh", "Mũi tên+Lên chọn, Xuống qua"],
         "poker" => ["Nhấn một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
         _ => return None,
@@ -394,10 +375,8 @@ fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
 pub fn game_line(id: &str) -> Option<S> {
     Some(match id {
         "hook_miner" => S::LineHookMiner,
-        "tank_siege" => S::LineTankSiege,
         "link_tiles" => S::LineLinkTiles,
         "star_flock" => S::LineStarFlock,
-        "bomb_maze" => S::LineBombMaze,
         "tien_len" => S::LineTienLen,
         "poker" => S::LinePoker,
         _ => return None,
@@ -432,7 +411,7 @@ pub(super) mod tests {
                 assert!(bad.is_empty(), "{key:?} has characters no font draws: {bad:?}");
             }
         }
-        for id in ["hook_miner", "tank_siege", "link_tiles", "star_flock", "bomb_maze", "tien_len", "poker"] {
+        for id in ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker"] {
             let lines = game_hint_vi(id).expect("a Vietnamese hint for every game");
             assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
         }

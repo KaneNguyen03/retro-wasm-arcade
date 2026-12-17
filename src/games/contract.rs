@@ -14,7 +14,6 @@ fn input(step: usize, field: macroquad::prelude::Vec2) -> Input {
         dx: [0, 1, 0, -1, 1, -1][k % 6],
         dy: [1, 0, -1, 0, 0, 1][(k / 2) % 6],
         action_pressed: pressed,
-        action_down: step % 5 < 3,
         pointer: vec2(
             field.x * ((step * 37 % 120) as f32 / 100.0 - 0.1),
             field.y * ((step * 53 % 120) as f32 / 100.0 - 0.1),

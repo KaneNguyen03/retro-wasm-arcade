@@ -54,11 +54,10 @@ const VIEWPORTS = [
   { name: "phone-landscape-short", width: 740, height: 300, dpr: 1, touch: true, only: ["menu", "settings"] },
   // Phones on their side as they really are: an iPhone with its notch and
   // home bar (insets through ?inset_*=, which headless Chromium cannot
-  // show), and a small one (iPhone SE). The pad games, whose status shares
-  // the side column with the stick, one without the pad, and the card
-  // games' entry screens.
-  { name: "phone-landscape-notch", width: 844, height: 390, dpr: 1, touch: true, query: { inset_l: 47, inset_r: 47, inset_b: 21 }, only: ["tank_siege", "bomb_maze", "hook_miner", "pickers"] },
-  { name: "phone-landscape-small", width: 667, height: 375, dpr: 1, touch: true, only: ["tank_siege", "bomb_maze", "hook_miner", "pickers"] },
+  // show), and a small one (iPhone SE). An arcade game, its status in the
+  // side column, and the card games' entry screens.
+  { name: "phone-landscape-notch", width: 844, height: 390, dpr: 1, touch: true, query: { inset_l: 47, inset_r: 47, inset_b: 21 }, only: ["hook_miner", "pickers"] },
+  { name: "phone-landscape-small", width: 667, height: 375, dpr: 1, touch: true, only: ["hook_miner", "pickers"] },
   { name: "phone-small", width: 320, height: 568, dpr: 2, touch: true, only: ["pickers"] },
 ];
 

@@ -29,8 +29,8 @@ For each viewport, in a fresh browser profile:
 | `phone-landscape` | 844x390 | 1 | touch |
 | `tablet-portrait` | 768x1024 | 1 | touch |
 | `phone-landscape-short` | 740x300 | 1 | touch; only `menu` and `settings` (a phone on its side under the browser's bar, where the settings sheet scrolls) |
-| `phone-landscape-notch` | 844x390 | 1 | touch, safe-area insets 47 left and right, 21 bottom (`?inset_l=` …); only Tank Siege, Bomb Maze, Hook Miner and `pickers` |
-| `phone-landscape-small` | 667x375 | 1 | touch; only Tank Siege, Bomb Maze, Hook Miner and `pickers` (iPhone SE on its side) |
+| `phone-landscape-notch` | 844x390 | 1 | touch, safe-area insets 47 left and right, 21 bottom (`?inset_l=` …); only Hook Miner and `pickers` |
+| `phone-landscape-small` | 667x375 | 1 | touch; only Hook Miner and `pickers` (iPhone SE on its side) |
 | `phone-small` | 320x568 | 2 | touch; only `pickers`: the card games' entry screens on the smallest phone |
 
 Software rendering time grows with the pixel count (the menu at 390x844 draws
@@ -126,7 +126,7 @@ ended (`reason` target, also checked in Vietnamese in `lobby-vi`), and the
 HUD's back and pause switched off and, for a game whose play script says
 `pad: true`, the touch pad (shown in that run before the end) gone behind
 it; LOBBY must lead back. Endings
-marked `everywhere: true` (Hook Miner's time-up, Bomb Maze's loss) also run on the touch
+marked `everywhere: true` (Hook Miner's time-up) also run on the touch
 screens, where PLAY AGAIN must start a new run.
 
 **Frame time.** The median wall-clock time per frame of the menu and of each
@@ -275,9 +275,10 @@ showing the last one meanwhile). Input sent while it waits lands on the
 next granted frame, so the run repeats frame for frame on any machine,
 however fast it draws. The driver grants the frames itself: `d.frames(n)`
 grants `n`, `d.until` one at a time, so a script needs no other change.
-Tank Siege plays this way: its drones fight back, and on a runner drawing
-60 frames a second its input landed a few frames late, so every run was a
-different game and some were lost before it scored (#62).
+No play asks for it now. Tank Siege, since removed, played this way: its
+drones fought back, and on a runner drawing 60 frames a second its input
+landed a few frames late, so every run was a different game and some were
+lost before it scored (#62).
 
 ## Scripted players
 
@@ -290,10 +291,8 @@ What the players reach, all asserted through `window.arcade`:
 | Game | Scores by | Lost | Won |
 | --- | --- | --- | --- |
 | Hook Miner | dropping the hook until it lands ore | time-up below the goal (fast-forwarded) | the game has no win |
-| Tank Siege | lining up with the nearest drone, from the probed positions, and firing, in lockstep (the same game on every run) | core wrecked when left alone (fast-forwarded) | the game has no win |
 | Link Tiles | solving a pair from the probed board | time-up (fast-forwarded) | solving all 48 pairs |
 | Star Flock | sliding under the flock | worn down when parked (fast-forwarded) | the game has no win |
-| Bomb Maze | blasting a crate from round the corner | standing on a charge | **not played**: needs a path-finding player; unit test `blasting_every_monster_wins` |
 | Tiến lên | tapping the cards the HINT button would pick (from the probed hand), then PLAY or PASS, until it wins a round | playing the whole `?seed=1` hand that way in the beginner room: 3rd place (unit test `the_browser_script_plays_the_seed_one_deal_to_a_loss`) | **not played**: a win depends on the deal; unit tests `going_out_first_wins_and_last_loses`, `a_full_hand_ends_with_a_ranking_and_the_place_scores` |
 
 Scoring runs at every screen size, with that size's input. Endings run on
@@ -310,7 +309,7 @@ opens the arcade with `?api=<that server>`. It is the `online` step of
 build and `npm ci --prefix server`.
 
 At every screen size: the lobby makes a guest account and reads it
-(`online-lobby`); Bomb Maze, played to a loss by its script, takes a run
+(`online-lobby`); Hook Miner, played to a loss by its script, takes a run
 ticket, sends its result and gets points from the server, with nothing
 banked on the device, and back at the hub asks nothing more (`online-run`);
 leaving an online table for the hub asks for the player's numbers once
