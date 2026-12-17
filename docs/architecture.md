@@ -17,6 +17,7 @@ every Jenkins build.
 | Layer | Where | Language, runtime | What it is |
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, no dependencies | Cards, the seeded deck and RNG, the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
+| Arena simulation | `crates/arena` | Rust, `no_std` + `alloc`, no dependencies | The Bomb Factory arena as a simulation in whole numbers: the map, movement with its corner assist, canisters, beams and chains, crates and pickups, knockouts, and the events of each tick. Deterministic: the same map, inputs and number per tick give the same state on every machine. No game links it yet. |
 | Server wasm boundary | `crates/core-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle), `proto`'s points rule and Vietnam day and week, and `arcade-core`'s judge, stake payouts (the payouts' numbers are written into one input area, `st_in_ptr`) and a finished hand's weekly points (`tl_points`, from the rounds and chops it counts per table as moves are applied), that the server loads. No rule of its own. |
 | Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the paths of the routes that carry their id in the body (`RUN_FINISH_PATH`, `TABLE_JOIN_PATH`, `TABLE_RESUME_PATH`), the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, then `TienLenView`, Tiến lên's part, or `PokerView`, Poker's), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, the shortest run that scores (`MIN_RUN_SECONDS`, which `crates/core` and the client's finish both use), offline Tiến lên's place, round and chop points and room multipliers with the score they make (`tien_len_score`, which `crates/core` and the offline game use) and the most a win at the deal scores (`TIEN_LEN_QUICK_WIN_SCORE`, which `crates/core` uses), the points rule (`points_for`) and its daily cap (`DAILY_POINTS`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
 | Server decisions | `crates/core` (package `arcade-core`: a crate named `core` would hide Rust's own) | Rust, `no_std`, depends on `proto` only | What the server decides in Rust: each game's limits (`GAME_RULES`, in the order of `proto::GAME_IDS`, held to it by a test), the judge of a run's result (`judge`, its refusals the enum `Refused`), the coins each staked player gets back from a hand (`settle::payouts`: fixed arrays of 6, no allocator, the arithmetic of the TypeScript it replaced), and the weekly points each seat of a finished online hand earns (`hand_points::tien_len`). Only the server uses it, through `crates/core-wasm`. |
@@ -196,6 +197,7 @@ fetches). Arrows labelled "debt" are listed under Known debts.
 flowchart TD
   subgraph ws["Rust workspace"]
     cards["crates/cards<br/>no_std rules engine"]
+    arena["crates/arena<br/>no_std arena simulation"]
     cw["crates/core-wasm<br/>C-like wasm boundary"]
     acore["crates/core (arcade-core)<br/>server decisions"]
     proto["crates/proto<br/>shared constants"]
@@ -296,6 +298,12 @@ Rust (from `cargo metadata --no-deps`, offline):
   `include!` of any kind, no `#[link]` or `#![feature]` (also not behind
   `cfg_attr`), and every `#[path]` is a plain string to a file inside
   `crates/cards/src`. **(checked)**
+- `crates/arena` has no dependencies either, and `crates/arena/src` obeys
+  every source rule of `crates/cards/src` above. **(checked)** Nothing
+  depends on it yet. Its own rules, whole numbers only, no hash map, no
+  clock, arithmetic that wraps or saturates and no index that can panic, are
+  clippy lints denied in its `lib.rs` and `crates/arena/tests/determinism.rs`
+  (the `lint` and `test` steps).
 - `crates/core-wasm` depends on `cards`, `proto` and `arcade-core` only,
   so nothing the client needs (macroquad and its tree) reaches the server's
   wasm. **(checked)**
@@ -411,6 +419,8 @@ never edited by hand ([backend.md](backend.md), "Wire fixtures").
 
 - **Rules engine:** none. No clock, no I/O, no global state; randomness only
   from the seeded `Rng` (`crates/cards/src/rng.rs`).
+- **Arena simulation:** none. No clock, no I/O, no global state and no
+  generator of its own: the random number of each tick is an input.
 - **Client:** every browser call goes through an `extern "C"` block whose JS
   side is a plugin in `web/`, each guarded by a crate-version handshake:
   `common.rs` storage (`arcade_storage.js`), `sound.rs` (`arcade_audio.js`),

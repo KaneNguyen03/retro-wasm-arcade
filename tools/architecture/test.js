@@ -37,7 +37,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate, client = false, only = null, must = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/cards/src", "crates/core/src", "crates/proto/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/arena/src", "crates/cards/src", "crates/core/src", "crates/proto/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -66,6 +66,9 @@ try {
   run("fail", "cards gains an optional wasm-only crate", ({ meta }) => addDep(meta, "cards", "js-sys", { optional: true, target: 'cfg(target_arch = "wasm32")' }));
   run("fail", "cards depends on a workspace crate", ({ meta }) => addDep(meta, "cards", "core-wasm"));
   run("pass", "cards gains a dev-dependency", ({ meta }) => addDep(meta, "cards", "proptest", { kind: "dev" }));
+  run("fail", "arena depends on the card rules", ({ meta }) => addDep(meta, "arena", "cards"));
+  run("fail", "arena gains a third-party crate", ({ meta }) => addDep(meta, "arena", "libm"));
+  run("fail", "arena links std outside tests", ({ edit }) => edit("crates/arena/src/lib.rs", (t) => t + "\nextern crate std;\n"));
   run("fail", "core-wasm depends on the client crate", ({ meta }) => addDep(meta, "core-wasm", "retro-wasm-arcade"));
   run("fail", "core-wasm pulls macroquad", ({ meta }) => addDep(meta, "core-wasm", "macroquad"));
   run("fail", "the client depends on core-wasm", ({ meta }) => addDep(meta, "retro-wasm-arcade", "core-wasm"));

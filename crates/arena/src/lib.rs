@@ -1,0 +1,357 @@
+//! The Bomb Factory arena: a deterministic simulation, with no rendering and
+//! no dependencies.
+//!
+//! The same code is meant to run a round offline, on every client of an
+//! online room and on a server that checks a result: the same map, the same
+//! inputs and the same number per tick give the same state on every machine.
+//! So the crate is `no_std`, holds no clock and no generator of its own, and
+//! counts in whole numbers of a fixed width, wrapping or saturating. Nothing
+//! here may panic: a release build aborts on one. The lints below and
+//! `tests/determinism.rs` hold it to that.
+//!
+//! A position is in units, [`TILE`] of them to a tile, so every speed is a
+//! whole number of units per tick. A robot is always on a lane (the line
+//! through a row's or a column's tile centres) and its tile is the one its
+//! position falls in.
+//!
+//! One [`Arena::step`] is one tick, [`TICKS_PER_SECOND`] of them a second:
+//!
+//! 1. Each robot, in seat order, walks, takes the pickup on its tile and
+//!    plants. Turning between two lanes, it first slides to the nearer lane
+//!    that is open ahead and spends what is left of the step on the turn.
+//!    Robots walk through each other; a canister stops every robot but the
+//!    one standing on it.
+//! 2. A canister whose fuse has run out, or whose tile a beam covers, goes
+//!    off: always the one planted first, so a chain resolves in plant order
+//!    and each blast sees the crates the one before it broke. A beam passes
+//!    over a pickup and leaves it.
+//! 3. A robot on a tile a beam covers is knocked out, by the seat whose beam
+//!    reached that tile first.
+
+#![no_std]
+#![deny(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::float_arithmetic,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+pub const COLS: i32 = 13;
+pub const ROWS: i32 = 9;
+pub const CELLS: usize = (COLS * ROWS) as usize;
+pub const SEATS: usize = 4;
+/// Units to a tile: at 20 ticks a second, 3 units a tick is one tile a second.
+pub const TILE: i32 = 60;
+pub const TICKS_PER_SECOND: u32 = 20;
+const UNITS_PER_TICK: i32 = TILE / TICKS_PER_SECOND as i32;
+pub const FUSE_TICKS: u32 = 48;
+pub const BEAM_TICKS: u32 = 10;
+pub const MAX_STOCK: u8 = 5;
+pub const MAX_RANGE: u8 = 6;
+pub const MAX_SPEED: u8 = 7;
+
+/// A direction of [`Input::dir`] and [`Seat::facing`]; 0 is standing still.
+pub const UP: u8 = 1;
+pub const DOWN: u8 = 2;
+pub const LEFT: u8 = 3;
+pub const RIGHT: u8 = 4;
+
+/// (column, row) of a tile, from the top left.
+pub type Cell = (i32, i32);
+
+/// A map: [`ROWS`] lines of [`COLS`] characters. `#` is a pillar, `+` a
+/// crate, `1` to `4` the tile a seat starts on, anything else floor.
+pub type Map = [&'static str; ROWS as usize];
+
+/// What a tile holds. The last three are pickups: one more canister out at
+/// once, one more tile of range, one more tile a second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Tile {
+    Floor,
+    Pillar,
+    Crate,
+    Stock,
+    Range,
+    Speed,
+}
+
+/// What one seat holds down during one tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Input {
+    /// 0, or [`UP`], [`DOWN`], [`LEFT`], [`RIGHT`]; anything else is 0.
+    pub dir: u8,
+    pub plant: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Seat {
+    pub x: i32,
+    pub y: i32,
+    pub facing: u8,
+    pub alive: bool,
+    /// Canisters it may have out at once.
+    pub stock: u8,
+    pub range: u8,
+    /// Tiles a second.
+    pub speed: u8,
+    /// Other robots its beams knocked out.
+    pub kos: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Canister {
+    pub at: Cell,
+    pub owner: u8,
+    pub range: u8,
+    /// The tick it goes off on.
+    pub due: u32,
+}
+
+/// The beam over a tile: it burns while the tick is below `until`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hot {
+    pub until: u32,
+    pub by: u8,
+}
+
+/// What happened in a tick, in order, for the client to draw and sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    Planted { seat: u8, at: Cell },
+    /// A canister went off: the tiles its beam covers up, down, left and
+    /// right of `at`. It follows the crates it broke.
+    Beam { seat: u8, at: Cell, arms: [u8; 4] },
+    /// `drop` is the pickup left behind, or [`Tile::Floor`].
+    CrateBroken { at: Cell, drop: Tile },
+    Pickup { seat: u8, at: Cell, kind: Tile },
+    Ko { seat: u8, by: u8 },
+}
+
+#[derive(Clone, Debug)]
+pub struct Arena {
+    pub tick: u32,
+    pub tiles: [Tile; CELLS],
+    pub hot: [Hot; CELLS],
+    pub seats: [Seat; SEATS],
+    /// In the order they were planted.
+    pub canisters: Vec<Canister>,
+}
+
+fn delta(dir: u8) -> Option<Cell> {
+    match dir {
+        UP => Some((0, -1)),
+        DOWN => Some((0, 1)),
+        LEFT => Some((-1, 0)),
+        RIGHT => Some((1, 0)),
+        _ => None,
+    }
+}
+
+fn centre(tile: i32) -> i32 {
+    tile.wrapping_mul(TILE).wrapping_add(TILE / 2)
+}
+
+fn index((col, row): Cell) -> Option<usize> {
+    let inside = (0..COLS).contains(&col) && (0..ROWS).contains(&row);
+    usize::try_from(row.wrapping_mul(COLS).wrapping_add(col)).ok().filter(|_| inside)
+}
+
+fn draw(state: &mut u64, n: u32) -> u32 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    ((z >> 32).wrapping_mul(u64::from(n)) >> 32) as u32
+}
+
+impl Arena {
+    /// A round on `map` for seats `0..players`, each robot on its start tile.
+    pub fn new(map: &Map, players: u8) -> Arena {
+        let mut arena = Arena {
+            tick: 0,
+            tiles: [Tile::Floor; CELLS],
+            hot: [Hot::default(); CELLS],
+            seats: [Seat::default(); SEATS],
+            canisters: Vec::new(),
+        };
+        let bytes = map.iter().flat_map(|row| row.bytes().chain(core::iter::repeat(b'#')).take(COLS as usize));
+        for ((tile, byte), i) in arena.tiles.iter_mut().zip(bytes).zip(0i32..) {
+            *tile = match byte {
+                b'#' => Tile::Pillar,
+                b'+' => Tile::Crate,
+                _ => Tile::Floor,
+            };
+            let seat = byte.wrapping_sub(b'1');
+            if let Some(p) = arena.seats.get_mut(usize::from(seat)).filter(|_| seat < players) {
+                let (x, y) = (centre(i.rem_euclid(COLS)), centre(i.div_euclid(COLS)));
+                *p = Seat { x, y, facing: DOWN, alive: true, stock: 1, range: 2, speed: 4, kos: 0 };
+            }
+        }
+        arena
+    }
+
+    /// The tile at `at`; a pillar outside the map.
+    pub fn tile(&self, at: Cell) -> Tile {
+        index(at).and_then(|i| self.tiles.get(i)).copied().unwrap_or(Tile::Pillar)
+    }
+
+    /// True while a beam covers `at`.
+    pub fn is_hot(&self, at: Cell) -> bool {
+        index(at).and_then(|i| self.hot.get(i)).is_some_and(|h| h.until > self.tick)
+    }
+
+    fn set(&mut self, at: Cell, tile: Tile) {
+        if let Some(t) = index(at).and_then(|i| self.tiles.get_mut(i)) {
+            *t = tile;
+        }
+    }
+
+    fn open(&self, at: Cell) -> bool {
+        !matches!(self.tile(at), Tile::Pillar | Tile::Crate) && self.canisters.iter().all(|c| c.at != at)
+    }
+
+    fn walk(&self, p: &mut Seat, dir: u8) {
+        let Some((dx, dy)) = delta(dir) else { return };
+        let forward = matches!(p.facing, DOWN | RIGHT);
+        p.facing = dir;
+        let (mut along, mut across, sign) = if dx == 0 { (p.y, p.x, dy) } else { (p.x, p.y, dx) };
+        let open = |a: i32, c: i32| self.open(if dx == 0 { (c, a) } else { (a, c) });
+        let mut left = i32::from(p.speed).wrapping_mul(UNITS_PER_TICK);
+
+        let lane = across.div_euclid(TILE);
+        let off = across.wrapping_sub(centre(lane));
+        if off != 0 {
+            let here = along.div_euclid(TILE);
+            let other = lane.wrapping_add(off.signum());
+            let halfway = across.rem_euclid(TILE) == 0;
+            let lanes = if halfway && !forward { [other, lane] } else { [lane, other] };
+            let clear = |l: i32| open(here.wrapping_add(sign), l) && (l == lane || open(here, l));
+            let Some(to) = lanes.into_iter().find(|&l| clear(l)) else { return };
+            let slide = centre(to).wrapping_sub(across).max(left.wrapping_neg()).min(left);
+            across = across.wrapping_add(slide);
+            left = left.wrapping_sub(slide.wrapping_abs());
+        }
+        while left > 0 {
+            let tile = along.div_euclid(TILE);
+            let ahead = centre(tile).wrapping_sub(along).wrapping_mul(sign);
+            let run = if ahead > 0 {
+                ahead
+            } else if open(tile.wrapping_add(sign), across.div_euclid(TILE)) {
+                ahead.wrapping_add(TILE)
+            } else {
+                0
+            };
+            let go = run.min(left);
+            if go <= 0 {
+                break;
+            }
+            along = along.wrapping_add(go.wrapping_mul(sign));
+            left = left.wrapping_sub(go);
+        }
+        (p.x, p.y) = if dx == 0 { (across, along) } else { (along, across) };
+    }
+
+    fn scorch(&mut self, at: Cell, by: u8) {
+        let now = self.tick;
+        if let Some(h) = index(at).and_then(|i| self.hot.get_mut(i)) {
+            if h.until <= now {
+                h.by = by;
+            }
+            h.until = now.wrapping_add(BEAM_TICKS);
+        }
+    }
+
+    fn blast(&mut self, c: Canister, rng: &mut u64, events: &mut Vec<Event>) {
+        let mut arms = [0; 4];
+        self.scorch(c.at, c.owner);
+        for (arm, dir) in arms.iter_mut().zip(UP..) {
+            let (dx, dy) = delta(dir).unwrap_or((0, 0));
+            for n in 1..=c.range {
+                let far = i32::from(n);
+                let at = (c.at.0.wrapping_add(dx.wrapping_mul(far)), c.at.1.wrapping_add(dy.wrapping_mul(far)));
+                match self.tile(at) {
+                    Tile::Pillar => break,
+                    Tile::Crate => {
+                        let drop = match draw(rng, 12) {
+                            0 => Tile::Stock,
+                            1 => Tile::Range,
+                            2 => Tile::Speed,
+                            _ => Tile::Floor,
+                        };
+                        self.set(at, drop);
+                        events.push(Event::CrateBroken { at, drop });
+                        break;
+                    }
+                    _ => {
+                        self.scorch(at, c.owner);
+                        *arm = n;
+                    }
+                }
+            }
+        }
+        events.push(Event::Beam { seat: c.owner, at: c.at, arms });
+    }
+
+    /// Plays one tick: `inputs` by seat, and `random`, the tick's number,
+    /// which decides what each crate broken in it leaves behind: stretched
+    /// with SplitMix64, one draw a crate, a pickup one time in four. Online
+    /// the server sends that number, so no seed gives the pickups away. What
+    /// happened is added to `events`.
+    pub fn step(&mut self, inputs: &[Input; SEATS], random: u32, events: &mut Vec<Event>) {
+        let mut seats = self.seats;
+        for ((p, input), seat) in seats.iter_mut().zip(inputs).zip(0u8..) {
+            if !p.alive {
+                continue;
+            }
+            self.walk(p, input.dir);
+            let at = (p.x.div_euclid(TILE), p.y.div_euclid(TILE));
+            let kind = self.tile(at);
+            let stat = match kind {
+                Tile::Stock => Some((&mut p.stock, MAX_STOCK)),
+                Tile::Range => Some((&mut p.range, MAX_RANGE)),
+                Tile::Speed => Some((&mut p.speed, MAX_SPEED)),
+                _ => None,
+            };
+            if let Some((stat, max)) = stat {
+                *stat = stat.saturating_add(1).min(max);
+                self.set(at, Tile::Floor);
+                events.push(Event::Pickup { seat, at, kind });
+            }
+            let out = self.canisters.iter().filter(|c| c.owner == seat).count();
+            if input.plant && out < usize::from(p.stock) && self.open(at) {
+                self.canisters.push(Canister { at, owner: seat, range: p.range, due: self.tick.wrapping_add(FUSE_TICKS) });
+                events.push(Event::Planted { seat, at });
+            }
+        }
+
+        let mut rng = u64::from(random);
+        while let Some(i) = self.canisters.iter().position(|c| c.due <= self.tick || self.is_hot(c.at)) {
+            let c = self.canisters.remove(i);
+            self.blast(c, &mut rng, events);
+        }
+
+        let before = seats;
+        for (p, seat) in before.iter().zip(0u8..) {
+            let at = (p.x.div_euclid(TILE), p.y.div_euclid(TILE));
+            let Some(h) = index(at).and_then(|i| self.hot.get(i)).filter(|_| p.alive && self.is_hot(at)) else { continue };
+            if let Some(victim) = seats.get_mut(usize::from(seat)) {
+                victim.alive = false;
+            }
+            if let Some(by) = seats.get_mut(usize::from(h.by)).filter(|_| h.by != seat) {
+                by.kos = by.kos.saturating_add(1);
+            }
+            events.push(Event::Ko { seat, by: h.by });
+        }
+        self.seats = seats;
+
+        self.tick = self.tick.wrapping_add(1);
+    }
+}
