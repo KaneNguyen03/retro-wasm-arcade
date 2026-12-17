@@ -197,3 +197,63 @@ fn pickups_raise_a_robot_to_their_caps_and_no_further() {
     run(&mut arena, 1, seat(0, RIGHT, false));
     assert_eq!(spot(&arena, 0), (51, 30), "seven tiles a second");
 }
+
+#[test]
+fn a_later_beam_takes_over_a_tile_and_its_knockout() {
+    let mut arena = Arena::new(&YARD, 4);
+    canister(&mut arena, (6, 4), 0, 0);
+    canister(&mut arena, (7, 6), 1, BEAM_TICKS - 1);
+    let events = run(&mut arena, BEAM_TICKS + 2, IDLE);
+    assert_eq!(events.len(), 2, "two blasts, nine ticks apart, both over (7, 4): {events:?}");
+    stand(&mut arena, 0, (7, 4));
+    let events = run(&mut arena, 1, IDLE);
+    assert_eq!(events, [Event::Ko { seat: 0, by: 1 }], "seat 0's own beam ended two ticks ago; seat 1's still burns");
+    assert_eq!((arena.seats[0].kos, arena.seats[1].kos), (0, 1));
+}
+
+#[test]
+fn a_seat_that_is_empty_or_knocked_out_does_nothing() {
+    let mut arena = Arena::new(&YARD, 3);
+    canister(&mut arena, (12, 0), 0, 0);
+    let events = run(&mut arena, 1, IDLE);
+    assert_eq!(events[1..], [Event::Ko { seat: 2, by: 0 }]);
+    let before = arena.seats;
+    let mut inputs = IDLE;
+    inputs[2] = Input { dir: LEFT, plant: true };
+    inputs[3] = Input { dir: DOWN, plant: true };
+    assert_eq!(run(&mut arena, 2 * BEAM_TICKS, inputs), []);
+    assert_eq!(arena.seats, before, "seat 3 is knocked out and seat 4 was never seated");
+    assert!(arena.canisters.is_empty());
+}
+
+#[test]
+fn halfway_between_two_lanes_a_turn_keeps_the_way_the_robot_was_going() {
+    let mut arena = Arena::new(&YARD, 2);
+    arena.seats[0].speed = 5;
+    run(&mut arena, 2, seat(0, RIGHT, false));
+    assert_eq!(spot(&arena, 0), (60, 30), "halfway between columns 0 and 1");
+    run(&mut arena, 1, seat(0, DOWN, false));
+    assert_eq!(spot(&arena, 0), (75, 30), "it was going right, so it takes column 1");
+
+    let mut arena = Arena::new(&YARD, 2);
+    arena.seats[0].speed = 5;
+    stand(&mut arena, 0, (1, 0));
+    run(&mut arena, 2, seat(0, LEFT, false));
+    assert_eq!(spot(&arena, 0), (60, 30));
+    run(&mut arena, 1, seat(0, DOWN, false));
+    assert_eq!(spot(&arena, 0), (45, 30), "it was going left, so it takes column 0");
+}
+
+#[test]
+fn a_canister_planted_ahead_stops_a_robot_between_two_tiles() {
+    let mut arena = Arena::new(&YARD, 2);
+    stand(&mut arena, 1, (1, 0));
+    let mut inputs = seat(0, RIGHT, false);
+    inputs[1].plant = true;
+    let events = run(&mut arena, 1, inputs);
+    assert_eq!(events, [Event::Planted { seat: 1, at: (1, 0) }]);
+    run(&mut arena, 3, seat(0, RIGHT, false));
+    assert_eq!(spot(&arena, 0), (42, 30), "past its own tile's centre, with a canister now on the tile ahead");
+    run(&mut arena, 1, seat(0, LEFT, false));
+    assert_eq!(spot(&arena, 0), centre((0, 0)), "the way back is open");
+}

@@ -126,7 +126,7 @@ decisions: [docs/adr/](docs/adr/README.md).
 | Area | Tools |
 | --- | --- |
 | Client | Rust (2021 edition), [macroquad](https://macroquad.rs) 0.4, `wasm32-unknown-unknown`, [Trunk](https://trunkrs.dev), a few small JS plugins (no wasm-bindgen) |
-| Rules | `crates/cards` (`no_std`, no dependencies), `crates/core-wasm` for the server |
+| Rules | `crates/cards` (`no_std`, no third-party dependencies; its seeded generator is `crates/rng`), `crates/core-wasm` for the server |
 | Server | TypeScript on Cloudflare Workers, D1 (SQLite), Durable Objects with the WebSocket Hibernation API, optional Google sign-in |
 | Hosting | Cloudflare Pages and Workers, on the free plan |
 | Testing | `cargo test`, property tests against an independent oracle, vitest in Miniflare (`@cloudflare/vitest-plugin`), Playwright with headless Chromium |

@@ -1,5 +1,5 @@
 //! The Bomb Factory arena: a deterministic simulation, with no rendering and
-//! no dependencies.
+//! no dependency but the workspace's seeded generator, `crates/rng`.
 //!
 //! The same code is meant to run a round offline, on every client of an
 //! online room and on a server that checks a result: the same map, the same
@@ -26,9 +26,11 @@
 //!    and each blast sees the crates the one before it broke. A beam passes
 //!    over a pickup and leaves it.
 //! 3. A robot on a tile a beam covers is knocked out, by the seat whose beam
-//!    reached that tile first.
+//!    reached that tile last; of two that reach it in one tick, by the one
+//!    whose canister was planted first.
 
 #![no_std]
+#![forbid(unsafe_code)]
 #![deny(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
@@ -41,6 +43,7 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
+use rng::Rng;
 
 pub const COLS: i32 = 13;
 pub const ROWS: i32 = 9;
@@ -160,16 +163,7 @@ fn centre(tile: i32) -> i32 {
 
 fn index((col, row): Cell) -> Option<usize> {
     let inside = (0..COLS).contains(&col) && (0..ROWS).contains(&row);
-    usize::try_from(row.wrapping_mul(COLS).wrapping_add(col)).ok().filter(|_| inside)
-}
-
-fn draw(state: &mut u64, n: u32) -> u32 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^= z >> 31;
-    ((z >> 32).wrapping_mul(u64::from(n)) >> 32) as u32
+    u16::try_from(row.wrapping_mul(COLS).wrapping_add(col)).ok().filter(|_| inside).map(usize::from)
 }
 
 impl Arena {
@@ -262,14 +256,15 @@ impl Arena {
     fn scorch(&mut self, at: Cell, by: u8) {
         let now = self.tick;
         if let Some(h) = index(at).and_then(|i| self.hot.get_mut(i)) {
-            if h.until <= now {
+            let until = now.wrapping_add(BEAM_TICKS);
+            if h.until != until {
                 h.by = by;
             }
-            h.until = now.wrapping_add(BEAM_TICKS);
+            h.until = until;
         }
     }
 
-    fn blast(&mut self, c: Canister, rng: &mut u64, events: &mut Vec<Event>) {
+    fn blast(&mut self, c: Canister, rng: &mut Rng, events: &mut Vec<Event>) {
         let mut arms = [0; 4];
         self.scorch(c.at, c.owner);
         for (arm, dir) in arms.iter_mut().zip(UP..) {
@@ -280,7 +275,7 @@ impl Arena {
                 match self.tile(at) {
                     Tile::Pillar => break,
                     Tile::Crate => {
-                        let drop = match draw(rng, 12) {
+                        let drop = match rng.below(12) {
                             0 => Tile::Stock,
                             1 => Tile::Range,
                             2 => Tile::Speed,
@@ -301,8 +296,8 @@ impl Arena {
     }
 
     /// Plays one tick: `inputs` by seat, and `random`, the tick's number,
-    /// which decides what each crate broken in it leaves behind: stretched
-    /// with SplitMix64, one draw a crate, a pickup one time in four. Online
+    /// which decides what each crate broken in it leaves behind: it seeds an
+    /// [`Rng`], one draw a crate, a pickup one time in four. Online
     /// the server sends that number, so no seed gives the pickups away. What
     /// happened is added to `events`.
     pub fn step(&mut self, inputs: &[Input; SEATS], random: u32, events: &mut Vec<Event>) {
@@ -335,7 +330,7 @@ impl Arena {
             }
         }
 
-        let mut rng = u64::from(random);
+        let mut rng = Rng::new(u64::from(random));
         while let Some(i) = self.canisters.iter().position(|c| c.due <= self.tick || self.is_hot(c.at)) {
             let c = self.canisters.remove(i);
             self.blast(c, &mut rng, events);

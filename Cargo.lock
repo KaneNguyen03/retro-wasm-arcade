@@ -24,6 +24,9 @@ dependencies = [
 [[package]]
 name = "arena"
 version = "0.1.0"
+dependencies = [
+ "rng",
+]
 
 [[package]]
 name = "autocfg"
@@ -52,6 +55,9 @@ checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
 [[package]]
 name = "cards"
 version = "0.1.0"
+dependencies = [
+ "rng",
+]
 
 [[package]]
 name = "cfg-if"
@@ -290,6 +296,10 @@ dependencies = [
  "macroquad",
  "proto",
 ]
+
+[[package]]
+name = "rng"
+version = "0.1.0"
 
 [[package]]
 name = "simd-adler32"
