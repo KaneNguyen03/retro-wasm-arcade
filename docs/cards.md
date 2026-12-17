@@ -17,7 +17,7 @@ rules never see coins, only whole *units* of the table's stake (see
 | Module | What it holds |
 | --- | --- |
 | `card` | `Card` (0 to 51, `rank * 4 + suit`), `Rank`, `Suit`, `CardSet` (a 52-bit set), `shuffled_deck` and `deal` from a seed |
-| `rng` | `Rng`, SplitMix64: the same seed gives the same deal and the same bot choices on every platform |
+| `rng` | `Rng`, SplitMix64: the same seed gives the same deal and the same bot choices on every platform. It is the crate `crates/rng`, re-exported: the bomb arena draws from it too |
 | `game` | the `Game` trait every game implements, and `Settlement` |
 | `tien_len` | `Table` (one hand of Tiến lên), `classify`, `beats`, `is_chop`, `penalty`, `leftover`, `instant_win`, `plays` |
 | `bot` | `choose(table, seat, level, rng)` for `Level::Easy`, `Normal`, `Hard` |

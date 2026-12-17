@@ -6,10 +6,12 @@ const { execFileSync } = require("child_process");
 
 const CRATES = {
   "retro-wasm-arcade": { workspace: ["cards", "proto"] },
-  cards: { workspace: [], external: false },
+  arena: { workspace: ["rng"], external: false },
+  cards: { workspace: ["rng"], external: false },
   "core-wasm": { workspace: ["cards", "proto", "arcade-core"], external: false },
   "arcade-core": { workspace: ["proto"], external: false },
   proto: { workspace: [], external: false },
+  rng: { workspace: [], external: false },
 };
 
 const SERVER = "server/src";
@@ -18,7 +20,7 @@ const SERVER_LEAVES = [GENERATED, "tables/config.ts", "limits/quota.ts", "limits
 const WASM_IMPORTER = "core.ts";
 const CORE_NAMES = ["core", "coreGeneration", "guarded", "readOut"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
-const PURE_CRATES = { cards: "crates/cards/src", proto: "crates/proto/src", "arcade-core": "crates/core/src" };
+const PURE_CRATES = { arena: "crates/arena/src", cards: "crates/cards/src", proto: "crates/proto/src", "arcade-core": "crates/core/src", rng: "crates/rng/src" };
 const SOURCE = /\.[cm]?[jt]sx?$/;
 const LOCAL_SPEC = /^(file|link|portal|workspace|git\+file):|^\.{0,2}\//;
 

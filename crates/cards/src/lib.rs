@@ -1,4 +1,5 @@
-//! Card rules for Neon Arcade, with no rendering and no dependencies.
+//! Card rules for Neon Arcade, with no rendering and no dependency but the
+//! workspace's seeded generator, `crates/rng`.
 //!
 //! The same rules run in the browser game (`src/games/tien_len.rs`) and are
 //! meant to run on a server for online tables, so the crate is `no_std`
@@ -23,14 +24,13 @@ extern crate std;
 pub mod bot;
 pub mod card;
 pub mod game;
-pub mod rng;
 pub mod poker;
 pub mod poker_bot;
 pub mod tien_len;
 
 pub use card::{Card, CardSet, Rank, Suit};
 pub use game::{Game, Settlement};
-pub use rng::Rng;
+pub use ::rng::{self, Rng};
 
 // std's stable sort compiles to about 6 KB of wasm per comparator
 // (https://github.com/rust-lang/rust/tree/1.100.0/library/core/src/slice/sort/stable).

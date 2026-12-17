@@ -1,0 +1,8 @@
+[package]
+name = "rng"
+version = "0.1.0"
+edition = "2021"
+description = "The seeded generator (SplitMix64) of Neon Arcade's rules crates: the card rules and the bomb arena draw from it. no_std, no dependencies."
+publish = false
+
+[dependencies]

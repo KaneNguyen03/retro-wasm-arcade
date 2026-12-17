@@ -1,0 +1,9 @@
+[package]
+name = "arena"
+version = "0.1.0"
+edition = "2021"
+description = "The Bomb Factory simulation for Neon Arcade: map, movement, canisters, beams and pickups. Whole numbers only, no rendering, no_std, no dependency but the workspace's rng."
+publish = false
+
+[dependencies]
+rng = { path = "../rng" }
