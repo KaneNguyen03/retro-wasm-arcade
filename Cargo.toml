@@ -39,6 +39,11 @@ opt-level = 3
 [profile.dev.package.core-wasm]
 opt-level = 3
 
+# The arena's tests play hundreds of whole rounds of bots (crates/arena/tests):
+# seconds optimised, minutes not.
+[profile.dev.package.arena]
+opt-level = 3
+
 # Size-focused LLVM optimization for the arcade (macroquad, the hub, the
 # games' drawing): baseline arcade wasm 874,066 -> 812,074 bytes on rustc
 # 1.100.0, room for Poker without raising the budget. The card rules and bots

@@ -35,6 +35,9 @@
 //! 5. The round ends with one robot standing, or none, or at [`ROUND_TICKS`].
 //!    Robots that go out in the same tick share a place, whatever they
 //!    scored; robots standing at time up are ranked by their knockouts.
+//!
+//! [`Arena::danger`] says when a beam will next cover each tile, for the
+//! client's warning stripes and for the computer players in [`bot`].
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -48,6 +51,8 @@
 )]
 
 extern crate alloc;
+
+pub mod bot;
 
 use alloc::vec::Vec;
 use rng::Rng;
@@ -68,6 +73,8 @@ pub const ROUND_TICKS: u32 = 120 * TICKS_PER_SECOND;
 pub const MAX_STOCK: u8 = 5;
 pub const MAX_RANGE: u8 = 6;
 pub const MAX_SPEED: u8 = 7;
+/// In [`Arena::danger`]: no beam is coming.
+pub const NEVER: u32 = u32::MAX;
 
 /// A direction of [`Input::dir`] and [`Seat::facing`]; 0 is standing still.
 pub const UP: u8 = 1;
@@ -197,6 +204,11 @@ fn centre(tile: i32) -> i32 {
     tile.wrapping_mul(TILE).wrapping_add(TILE / 2)
 }
 
+fn along(at: Cell, dir: u8, range: u8) -> impl Iterator<Item = (u8, Cell)> {
+    let (dx, dy) = delta(dir).unwrap_or((0, 0));
+    (1..=range).map(move |n| (n, (at.0.wrapping_add(dx.wrapping_mul(i32::from(n))), at.1.wrapping_add(dy.wrapping_mul(i32::from(n))))))
+}
+
 fn index((col, row): Cell) -> Option<usize> {
     let inside = (0..COLS).contains(&col) && (0..ROWS).contains(&row);
     u16::try_from(row.wrapping_mul(COLS).wrapping_add(col)).ok().filter(|_| inside).map(usize::from)
@@ -291,6 +303,58 @@ impl Arena {
         (p.x, p.y) = if dx == 0 { (across, along) } else { (along, across) };
     }
 
+    fn canister(&self, owner: u8, p: &Seat, at: Cell) -> Canister {
+        let (fuse, range) = if self.tick >= OVERTIME_TICK { (OVERTIME_FUSE_TICKS, p.range.saturating_add(1)) } else { (FUSE_TICKS, p.range) };
+        Canister { at, owner, range, due: self.tick.wrapping_add(fuse) }
+    }
+
+    fn forecast(&self, plan: Option<Canister>, chains: bool, due: impl Fn(&Canister) -> u32) -> ([u32; CELLS], [Tile; CELLS]) {
+        let now = self.tick;
+        let (mut when, mut tiles, mut done) = ([NEVER; CELLS], self.tiles, 0u64);
+        for (w, h) in when.iter_mut().zip(&self.hot) {
+            if h.until > now {
+                *w = now;
+            }
+        }
+        loop {
+            let waiting = self.canisters.iter().chain(&plan).zip(0u32..64).filter(|(_, i)| done.wrapping_shr(*i) & 1 == 0);
+            let timed = waiting.map(|(c, i)| {
+                let touched = index(c.at).and_then(|k| when.get(k)).copied().filter(|_| chains).unwrap_or(NEVER);
+                (due(c).min(touched).max(now), i, *c)
+            });
+            let Some((at, i, c)) = timed.filter(|(t, ..)| *t != NEVER).min_by_key(|(t, i, _)| (*t, *i)) else { break };
+            done |= 1u64.wrapping_shl(i);
+            let mut cover = |cell: Cell| {
+                if let Some(w) = index(cell).and_then(|k| when.get_mut(k)) {
+                    *w = (*w).min(at);
+                }
+            };
+            cover(c.at);
+            for dir in UP..=RIGHT {
+                for (_, cell) in along(c.at, dir, c.range) {
+                    match index(cell).and_then(|k| tiles.get_mut(k)) {
+                        None | Some(Tile::Pillar) => break,
+                        Some(t @ Tile::Crate) => {
+                            *t = Tile::Floor;
+                            break;
+                        }
+                        Some(_) => cover(cell),
+                    }
+                }
+            }
+        }
+        (when, tiles)
+    }
+
+    /// For every tile, the tick from which a beam covers it if nobody plants
+    /// again: the present tick where one burns now, the tick the first
+    /// canister to reach it goes off (chains and the crates they break
+    /// counted), [`NEVER`] where none is coming. Tiles are in rows from the
+    /// top, [`COLS`] to a row.
+    pub fn danger(&self) -> [u32; CELLS] {
+        self.forecast(None, true, |c| c.due).0
+    }
+
     fn scorch(&mut self, at: Cell, by: u8) {
         let now = self.tick;
         if let Some(h) = index(at).and_then(|i| self.hot.get_mut(i)) {
@@ -306,10 +370,7 @@ impl Arena {
         let mut arms = [0; 4];
         self.scorch(c.at, c.owner);
         for (arm, dir) in arms.iter_mut().zip(UP..) {
-            let (dx, dy) = delta(dir).unwrap_or((0, 0));
-            for n in 1..=c.range {
-                let far = i32::from(n);
-                let at = (c.at.0.wrapping_add(dx.wrapping_mul(far)), c.at.1.wrapping_add(dy.wrapping_mul(far)));
+            for (n, at) in along(c.at, dir, c.range) {
                 match self.tile(at) {
                     Tile::Pillar => break,
                     Tile::Crate => {
@@ -353,7 +414,6 @@ impl Arena {
         if self.over {
             return;
         }
-        let overtime = self.tick >= OVERTIME_TICK;
         if self.tick == OVERTIME_TICK {
             events.push(Event::Overtime);
         }
@@ -382,8 +442,7 @@ impl Arena {
             }
             let out = self.canisters.iter().filter(|c| c.owner == seat).count();
             if input.plant && out < usize::from(p.stock) && self.open(at) {
-                let (fuse, range) = if overtime { (OVERTIME_FUSE_TICKS, p.range.saturating_add(1)) } else { (FUSE_TICKS, p.range) };
-                self.canisters.push(Canister { at, owner: seat, range, due: self.tick.wrapping_add(fuse) });
+                self.canisters.push(self.canister(seat, p, at));
                 events.push(Event::Planted { seat, at });
             }
         }
