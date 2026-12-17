@@ -130,11 +130,13 @@ fn a_beam_burns_for_half_a_second() {
     canister(&mut arena, (6, 4), 0, 0);
     run(&mut arena, BEAM_TICKS - 1, IDLE);
     stand(&mut arena, 1, (7, 4));
-    let events = run(&mut arena, 1, IDLE);
-    assert_eq!(events, [Event::Ko { seat: 1, by: 0 }], "its tenth and last tick");
+    arena.tiles[at((7, 4))] = Tile::Speed;
+    let events = run(&mut arena, 1, seat(1, 0, true));
+    assert_eq!(events, [Event::Ko { seat: 1, by: 0 }], "its tenth and last tick: no pickup and no canister from a robot in it");
     assert_eq!((arena.seats[1].alive, arena.seats[0].kos), (false, 1));
     stand(&mut arena, 2, (7, 4));
-    assert_eq!(run(&mut arena, 5, IDLE), []);
+    let taken = [Event::Pickup { seat: 2, at: (7, 4), kind: Tile::Speed }];
+    assert_eq!(run(&mut arena, 5, IDLE), taken, "the beam is gone and the pickup it passed over is still there");
 }
 
 #[test]

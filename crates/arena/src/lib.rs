@@ -16,11 +16,11 @@
 //!
 //! One [`Arena::step`] is one tick, [`TICKS_PER_SECOND`] of them a second:
 //!
-//! 1. Each robot, in seat order, walks, takes the pickup on its tile and
-//!    plants. Turning between two lanes, it first slides to the nearer lane
+//! 1. Each robot, in seat order, walks, then takes the pickup on its tile
+//!    and plants. Turning between two lanes, it first slides to the nearer lane
 //!    that is open ahead and spends what is left of the step on the turn.
 //!    Robots walk through each other; a canister stops every robot but the
-//!    one standing on it.
+//!    one standing on it. A robot that walks into a beam does neither.
 //! 2. A canister whose fuse has run out, or whose tile a beam covers, goes
 //!    off: always the one planted first, so a chain resolves in plant order
 //!    and each blast sees the crates the one before it broke. A beam passes
@@ -313,6 +313,9 @@ impl Arena {
             }
             self.walk(p, input.dir);
             let at = (p.x.div_euclid(TILE), p.y.div_euclid(TILE));
+            if self.is_hot(at) {
+                continue;
+            }
             let kind = self.tile(at);
             let stat = match kind {
                 Tile::Stock => Some((&mut p.stock, MAX_STOCK)),
