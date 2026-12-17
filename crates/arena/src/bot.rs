@@ -14,19 +14,23 @@
 //! Each tick, in this order:
 //!
 //! 1. If a beam is coming to its tile, it walks to the nearest tile no beam
-//!    is coming to, through tiles it will have left before their beams, its
-//!    own first: timed from where it stands, in units, the slide to a lane
-//!    counted. It takes a way with two ticks to spare if there is one.
+//!    is coming to, through tiles it reckons to have left before their
+//!    beams, its own first: timed from where it stands, in units, the slide
+//!    to a lane counted. It prefers a way with two ticks to spare.
 //! 2. It walks to a pickup at most [`NEAR`] tiles away.
 //! 3. On a tile where a canister would break a crate or catch a rival, it
 //!    plants, but only if it could still walk out of the blast afterwards
-//!    with three ticks to spare and without passing a rival, who could
-//!    plant in its way.
+//!    with two ticks to spare and without passing a rival, who could plant
+//!    in its way.
 //! 4. Otherwise it walks to the nearest such tile, trying the four nearest
 //!    for a way out.
 //!
 //! Outside step 1 it never enters a tile a beam is coming to. A [`Level`] is
 //! what a bot sees of the danger and how often it plants: nothing hidden.
+//!
+//! Step 3 is no promise against rivals. One that is not on the bot's way
+//! out when it plants can still seal it in: by planting in the same tick,
+//! or by walking into the way and planting later.
 //!
 //! Halfway between two lanes the sim may slide a robot to the other lane;
 //! there the bot centres itself first, so it walks the way it planned.
@@ -144,6 +148,10 @@ impl Bot {
 
     /// What `seat` holds down this tick. Nothing if the seat is empty or
     /// knocked out, or the round is over.
+    ///
+    /// It moves the bot's memory on, so ask it exactly once for every tick
+    /// stepped, the seats in order, before [`Arena::step`]: machines that
+    /// do so get the same moves, and one that asks twice does not.
     pub fn input(&mut self, arena: &Arena, seat: u8) -> Input {
         let Some(me) = arena.seats.get(usize::from(seat)).filter(|p| p.alive && !arena.over) else { return Input::default() };
         let (now, here, at) = (arena.tick, tile_of(me), (me.x, me.y));

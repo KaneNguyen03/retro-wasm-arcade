@@ -207,7 +207,7 @@ fn a_bot_flees_the_way_it_can_leave_its_tile_in_time() {
     (arena.seats[0].x, arena.seats[0].speed) = (2 * TILE + 51, 7);
     arena.canisters.push(Canister { at: (2, 2), owner: 1, range: 0, due: 1 });
     let mut bot = Bot::new(NORMAL);
-    assert_eq!(bot.input(&arena, 0).dir, RIGHT, "9 units from the tile to its right; up is nearer by tiles but 21 units back to the lane first");
+    assert_eq!(bot.input(&arena, 0).dir, RIGHT, "9 units from the tile to its right; up comes first in the search but is 21 units back to the lane");
     let (arena, events) = play(arena, &[Some(NORMAL), None], 0);
     assert!(arena.seats[0].alive || !events.contains(&Event::Ko { seat: 0, by: 1 }), "{events:?}");
 
