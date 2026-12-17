@@ -153,7 +153,8 @@ reviews:
       instructions: |
         The seeded generator (SplitMix64) the card rules and the bomb arena share: crates/cards re-exports it
         as cards::Rng, crates/arena seeds one per tick. #![no_std], no dependencies
-        (tools/architecture/check.js enforces both).
+        (tools/architecture/check.js enforces both), no unsafe code (forbidden in lib.rs;
+        crates/arena/tests/determinism.rs reads this file and lists the three lines it may keep).
         Flag any change to the numbers a seed gives: every deal, every bot choice, the server's parity fixtures
         (cargo run -p core-wasm --example parity) and the arena's golden replay depend on them. Flag state
         that is not the one u64, and anything the arena could call that is not whole numbers (chance takes a

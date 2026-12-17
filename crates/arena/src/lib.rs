@@ -25,12 +25,12 @@
 //!    Robots walk through each other; a canister stops every robot but the
 //!    one standing on it. A robot that walks into a beam does neither.
 //! 3. A canister whose fuse has run out, or whose tile a beam covers, goes
-//!    off: always the one planted first, so a chain resolves in plant order
-//!    and each blast sees the crates the one before it broke. A beam passes
-//!    over a pickup and leaves it.
+//!    off. Of those ready at once the one planted first goes next, and each
+//!    blast sees the crates the one before it broke. A beam passes over a
+//!    pickup and leaves it.
 //! 4. A robot on a tile a beam covers is knocked out, by the seat whose beam
 //!    reached that tile last; of two that reach it in one tick, by the one
-//!    whose canister was planted first. That seat scores it, also when it
+//!    whose canister went off first. That seat scores it, also when it
 //!    goes out in the same tick; its own knockout never counts.
 //! 5. The round ends with one robot standing, or none, or at [`ROUND_TICKS`].
 //!    Robots that go out in the same tick share a place, whatever they

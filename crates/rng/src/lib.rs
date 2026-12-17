@@ -4,6 +4,7 @@
 //! the bomb arena (`crates/arena`) share it; it lives in neither.
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 #[derive(Clone, Debug)]
 pub struct Rng(u64);

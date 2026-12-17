@@ -312,7 +312,9 @@ Rust (from `cargo metadata --no-deps`, offline):
   that wraps or saturates, no index that can panic, no `unsafe`) and
   `crates/arena/tests/determinism.rs`, which reads its source: no float, no
   hash map, no clock, nothing as wide as a pointer but through `u8` or
-  `u16`, no lint switched off (the `lint` and `test` steps).
+  `u16`, no lint switched off (the `lint` and `test` steps). The same test
+  reads `crates/rng`, which forbids `unsafe` too, and allows it only its
+  float method, which the arena may not call, and one cast.
 - `crates/core-wasm` depends on `cards`, `proto` and `arcade-core` only,
   so nothing the client needs (macroquad and its tree) reaches the server's
   wasm. **(checked)**
