@@ -134,7 +134,7 @@ describe("runs", () => {
     expect((await finish(t.data.ticket, { score: 1200, won: false, seconds: 90 }, 90_000)).status).toBe(200);
     expect((await finish(t.data.ticket, { score: 1200, won: false, seconds: 90 }, 91_000)).status).not.toBe(200);
     expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "chess" } })).status).toBe(400);
-    const fast = await call("POST", "/v1/runs", { key: a.key, body: { game: "bomb_maze" }, now: NOW + 100_000 });
+    const fast = await call("POST", "/v1/runs", { key: a.key, body: { game: "link_tiles" }, now: NOW + 100_000 });
     await finish(fast.data.ticket, { score: 999_999, won: false, seconds: 2 }, 102_000);
     expect((await call("GET", "/v1/leaderboard", { now: NOW + 200_000 })).status).toBe(200);
     expect((await call("GET", "/v1/leaderboard", { key: a.key, now: NOW + 200_000 })).status).toBe(200);

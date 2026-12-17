@@ -48,9 +48,9 @@ only list. The menu, the best-score store, the test hooks and the browser
 check all read it, and the order in it is the menu order.
 
 The lobby lays the cards out for any number of games (`lobby::grid`). Two
-places still assume six: the `keys` array in `Lobby::frame` (keys `1` to
-`6`; a seventh game is opened by click or tap unless you add a key) and the
-hint `S::HintKeys` in `src/i18n.rs`.
+places name a count: the `keys` array in `Lobby::frame` (keys `1` to
+`7`; an eighth game is opened by click or tap unless you add a key) and the
+hint `S::HintKeys` in `src/i18n.rs` ("1-5" for the five games of today).
 Update both, and the table in `README.md`. Add the game's two controls
 lines in Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the
 desktop's featured card shows the English lines in both languages. Add its one line for the featured card
@@ -80,14 +80,14 @@ Defined in `src/games/mod.rs`.
 | `touch_controls()` | `Pointer`: played by tapping or dragging on the field. `Pad`: the hub shows a d-pad and one action button, labelled by `action_label()` (default `tr(S::Fire)`; translated, like every word the game draws). |
 | `layout(portrait)` | Size of the field in the game's own units; called every frame before `update` and `draw`. The hub scales and centres it. Return a different size in portrait if the game should turn (see Link Tiles). |
 | `reset()` | Start a fresh run: status `Running`, score 0. Called every time the game is entered or restarted. |
-| `update(dt, input)` | Advance by `dt` seconds (at most 1/30). `Input` already merges keyboard, mouse and touch: `dx`/`dy`, `action_pressed`/`action_down`, and `pointer` in field units with `pointer_pressed`/`pointer_down`. The hub keeps calling `update` with an empty `Input` after the game ends, so effects can finish. |
+| `update(dt, input)` | Advance by `dt` seconds (at most 1/30). `Input` already merges keyboard, mouse and touch: `dx`/`dy`, `action_pressed`, and `pointer` in field units with `pointer_pressed`/`pointer_down`. The hub keeps calling `update` with an empty `Input` after the game ends, so effects can finish. |
 | `draw()` | Draw the field into `(0,0)..layout`. The view is set and clipped to the field. Takes `&self`: no state changes. |
 | `shake()` | Screen-shake offset in field units; normally `self.fx.offset()`. |
 | `preview_height()`, `preview(t, w)` | A small looping scene for the menu card, drawn into `(0,0)..(w, preview_height)`. A pure function of the clock `t`: it must not read or change game state. |
 | `score()`, `status()` | `Running`, `Won` or `Lost`. When the status leaves `Running` the hub banks the score and drops the end panel. |
-| `hud_stats(out)` | One to four `Stat`s, most important first: `Lives(n)` (drawn as hearts), `Time { secs, down }` (a countdown turns red in its last 10 s), `Goal { score, target }` (a bar), `Stage(S::Wave, n)`, `Count(S::Foes, n)`. The hub draws them large in the status panel beside or under the field, or as one line in the HUD bar when there is no room (`games::write_line`, at most 48 characters). Names are `S::` keys from `src/i18n.rs`. |
+| `hud_stats(out)` | One to four `Stat`s, most important first: `Lives(n)` (drawn as hearts), `Time { secs, down }` (a countdown turns red in its last 10 s), `Goal { score, target }` (a bar), `Stage(S::Flock, n)`, `Count(S::PairsLeft, n)`. The hub draws them large in the status panel beside or under the field, or as one line in the HUD bar when there is no room (`games::write_line`, at most 48 characters). Names are `S::` keys from `src/i18n.rs`. |
 | `end_reason(out)` | Once the run is over, the detail under the results headline, in the current language, without repeating it: `fill(out, tr(S::WhyTimeUp), &[score, target])` gives "0 of 600 points" under "Time up". Nothing while running. |
-| `end_word()` | The results headline, the game's own word for how it ended (`S::TimeUp`, `S::TankLost`). Default `S::Won` or `S::Lost`. The card is the one place it is written: the field draws no end banner of its own. |
+| `end_word()` | The results headline, the game's own word for how it ended (`S::TimeUp`, `S::GliderLost`). Default `S::Won` or `S::Lost`. The card is the one place it is written: the field draws no end banner of its own. |
 | `probe(out)` | Optional test hook: a compact text picture of the state for the game's scripted player. Default: nothing. |
 | `added()` | The day the game joined (`games::day(2026, 11, 28)`): the hub tags it New for `games::NEW_DAYS` days. Default 0: never New. |
 | `chrome()`, `glow()`, `targets(out)` | Card tables only; the defaults are right for an arcade game. `chrome()` returns `Chrome::Table` for a calm frame: one background (`theme::BG`), no bezel or status panel, and a field that takes the panel's room (`hud_stats` may then be empty). `glow()` says whether the glow pass may run over the game (card tables: `cards_art::glow()`). `targets(out)` names rectangles in field units for the browser check, such as a table's `status` line; names unique, each inside the field (`contract.rs`). A card table also gives its app bar's `name()` (marks and all) and `bar_line(out)` (where the table is; the hand in play and the session's result); online, `live_while_paused()` keeps it updated, with no input, under the pause sheet, and `leave_asks()` makes the hub ask before a hand in play is left. A table that plays hand after hand offline hands each finished hand over once, through `take_hand_result()`: the hub banks it as a run of its own and tells the game what it earned in words (`hand_points(words)`) for its results; `take_hand_dealt()` says when the next hand is dealt, and the hub starts that hand's run then. The status stays `Running` until the player leaves, and that end banks nothing more. |
@@ -104,7 +104,7 @@ but not `draw`. Cover at least:
   if there is one. The browser check plays to an ending only where a script
   can reach it reliably, so the unit test is the proof that always runs.
 - **The core rule** that makes the game what it is (the path rule in Link
-  Tiles, the blast reach in Bomb Maze), including its edge cases.
+  Tiles, the load on the hook at time-up in Hook Miner), including its edge cases.
 - **Input**: each control does something, and nothing leaves the field.
 
 `src/games/contract.rs` then checks every game in `all()` for the things the

@@ -15,7 +15,8 @@ this file says so.
 
 ## Why a second set
 
-`evals/golden/` has 15 synthetic one-file bugs on the old commit `9b852cc`.
+`evals/golden/` had 15 synthetic one-file bugs on the old commit `9b852cc`
+(10 since Bomb Maze and Tank Siege were removed).
 Both arms solved 15 of 15 (`evals/runs/README.md`), so it cannot tell the arms
 apart. These cases are harder in the ways that run asked for:
 

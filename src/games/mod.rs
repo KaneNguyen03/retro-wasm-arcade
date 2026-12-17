@@ -4,11 +4,9 @@ use crate::common::fixed;
 use crate::i18n::{tr, S};
 use macroquad::prelude::*;
 
-pub mod bomb_maze;
 pub mod hook_miner;
 pub mod link_tiles;
 pub mod star_flock;
-pub mod tank_siege;
 pub mod tien_len;
 pub mod poker;
 
@@ -46,7 +44,7 @@ pub enum Status {
 /// bar, or large in the status panel beside or under the field.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Stat {
-    /// The stage reached, with its name: `S::Level`, `S::Wave`, `S::Flock`.
+    /// The stage reached, with its name: `S::Level`, `S::Flock`.
     Stage(S, u32),
     /// Lives left, drawn as hearts.
     Lives(u32),
@@ -54,7 +52,7 @@ pub enum Stat {
     Time { secs: f32, down: bool },
     /// The score towards a target, drawn as a bar.
     Goal { score: u32, target: u32 },
-    /// A number with its name, such as `S::Foes`.
+    /// A number with its name, such as `S::PairsLeft`.
     Count(S, u32),
 }
 
@@ -87,7 +85,6 @@ pub struct Input {
     /// Vertical axis: -1 up, 0 none, 1 down.
     pub dy: i32,
     pub action_pressed: bool,
-    pub action_down: bool,
     pub pointer: Vec2,
     pub pointer_pressed: bool,
     pub pointer_down: bool,
@@ -285,10 +282,8 @@ pub fn open_online(id: &str, start: crate::tables::Start) {
 pub fn all() -> Vec<Box<dyn ArcadeGame>> {
     vec![
         Box::new(hook_miner::HookMiner::new()),
-        Box::new(tank_siege::TankSiege::new()),
         Box::new(link_tiles::LinkTiles::new()),
         Box::new(star_flock::StarFlock::new()),
-        Box::new(bomb_maze::BombMaze::new()),
         Box::new(tien_len::TienLen::new()),
         Box::new(poker::Poker::new()),
     ]

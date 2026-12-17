@@ -6,6 +6,10 @@ pass was verified in a browser afterwards; see "Verification" below.
 Goal of the pass: make all five games and the menu read as games rather than
 geometry, still with zero asset files and with rules and tests unchanged.
 
+Two of those five, Tank Siege and Bomb Maze, were removed on 2026-12-16; what
+this page still says about them is history. Their code is in git history,
+last at `56f31ea`.
+
 ## State per screen
 
 All drawing code is written and compiles. Nothing is left half-drawn in the
@@ -16,10 +20,8 @@ source. What is missing is verification and review, not code.
 | Menu (`main.rs`: `draw_hall`, `draw_marquee`, `Hub::menu`) | Arcade hall backdrop, marquee with chasing bulbs, cabinet-style cards | Live preview per card (`ArcadeGame::preview`), hover lift, shutter transition (`draw_shutter`) |
 | HUD and overlays (`Hub::play`, `Pad::draw`, `kit.rs`) | Calm bar, score pill, a neutral frame with the game's colour as its 1 dp line, flat touch pad | Shake applied to the field view, clipped to the frame; the results card comes in after `LOSS_DELAY` / `WIN_DELAY`, the score counts up |
 | Hook Miner | Dusk sky, gantry, cave strata, drone, claw, nuggets, gems, rocks | Rope sag (`HookMiner::sag`), jaw open/close, spool turn, lamp cone, fuse-style timer, pop-ups |
-| Tank Siege | Factory floor, containers, bulkheads, steam vents, reactor core, tank, hover drones | Tread scroll, barrel recoil, muzzle flash, arrival beam, steam billow, core wreck |
 | Link Tiles | 16 symbols (`draw_symbol`), paper tiles, night-garden backdrop | Deal-in, select pulse, miss shake, travelling beam (`draw_beam`), reshuffle flip, fireworks on a win, tiles fall on time-up |
 | Star Flock | Space backdrop with planet and three star layers, glider, four species | Banking, wing beats, flock entry swoop, tumbling power cell, shield |
-| Bomb Maze | Flagstones, carved pillars, crates, sapper bot, wisps, pulse charge | Walk cycle, fuse spark that burns down, blast growth and fade (`draw_flame`), win hop |
 
 ## Not started
 
@@ -168,14 +170,11 @@ shapes) and what has not (real GPUs, real phones, iOS Safari).
 
 `docs/screenshots/` was retaken for the UX audit fixes on 2026-11-28 from
 the full browser check on PR #9 (headless Chromium, SwiftShader,
-`?glow=1`, `?api=none`). New pictures: the status panel
-(`phone-portrait-tank-siege`, `tablet-portrait-tank-siege`, in Vietnamese
-`phone-portrait-hook-miner-vi` and `phone-landscape-hook-miner-vi`), real
-phones on their side (`phone-landscape-notch-tank-siege` with emulated
-insets, `phone-landscape-small-bomb-maze` at 667x375), Tiến lên's status
-column and end reason (`phone-landscape-tien-len`, `results-tien-len`)
-and the pause after Back (`phone-portrait-back-paused`). The earlier sets
-are in git history.
+`?glow=1`, `?api=none`). New pictures: the status panel in Vietnamese
+(`phone-portrait-hook-miner-vi` and `phone-landscape-hook-miner-vi`) and
+Tiến lên's status column and end reason (`phone-landscape-tien-len`,
+`results-tien-len`). The eleven pictures of Tank Siege and Bomb Maze went
+with the games. The earlier sets are in git history.
 
 ## Traps
 

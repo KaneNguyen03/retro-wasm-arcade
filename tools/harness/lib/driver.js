@@ -121,7 +121,7 @@ class Driver {
   }
 
   // Loads the page and waits for the wasm to draw a few frames.
-  // `query` is for example { game: "bomb_maze", seed: 1, step: 33 }.
+  // `query` is for example { game: "hook_miner", seed: 1, step: 33 }.
   async open(baseUrl, query, firstFramesMs = 60000) {
     const url = new URL(baseUrl);
     for (const [key, value] of Object.entries(query)) {

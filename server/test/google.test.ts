@@ -178,7 +178,7 @@ describe("linking", () => {
     await link(first.key, { sub: "sub-two" });
 
     const second = await newAccount();
-    await play(second.key, "tank_siege", 900);
+    await play(second.key, "hook_miner", 900);
     const offer = await link(second.key, { sub: "sub-two" });
     expect(offer.data).toMatchObject({ status: "other_account", other: { nickname: "Linked", total: 15 }, current: { total: 20, google: false } });
     // Nothing moved yet.
