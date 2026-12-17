@@ -1,4 +1,4 @@
-//! Original neon Hold'em practice table, offline or in the shared online rooms.
+//! Original Hold'em practice table, offline or in the shared online rooms.
 use crate::cards_art::{self as deck, Look, PLAIN};
 use super::{ArcadeGame, Chrome, Input, Stat, Status, TouchControls};
 use crate::{
@@ -1813,10 +1813,6 @@ impl ArcadeGame for Poker {
 
     fn added(&self) -> u32 {
         super::day(2026, 11, 28)
-    }
-
-    fn glow(&self) -> bool {
-        deck::glow()
     }
 
     fn interrupted(&mut self) {

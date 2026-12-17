@@ -457,7 +457,6 @@ pub enum Icon {
     Speaker,
     SpeakerOff,
     Music,
-    Sun,
     Motion,
     Globe,
     Pencil,
@@ -535,13 +534,6 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color, clock: f32) {
             f.rect(-0.2, -0.75, 0.13, 1.25, color);
             f.rect(0.75, -0.9, 0.13, 1.25, color);
             f.quad((-0.2, -0.75), (0.88, -0.9), (0.88, -0.6), (-0.2, -0.45), color);
-        }
-        Icon::Sun => {
-            f.disc(0.0, 0.0, 0.42, color);
-            for i in 0..8 {
-                let a = i as f32 * TAU / 8.0;
-                art::seg(f.p(a.cos() * 0.6, a.sin() * 0.6), f.p(a.cos() * 0.9, a.sin() * 0.9), line, color);
-            }
         }
         Icon::Motion => {
             for (i, y) in [-0.45f32, 0.0, 0.45].into_iter().enumerate() {

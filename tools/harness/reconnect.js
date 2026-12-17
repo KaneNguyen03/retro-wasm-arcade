@@ -79,7 +79,7 @@ async function runReconnect(browser, site, api, opts) {
     rec.shots.push({ file, label: `${p.viewport.name}: ${label}` });
   };
   const sockets = (p) => p.page.evaluate(() => window.__sockets.length);
-  const query = (extra) => ({ seed: 1, step: STEP_MS, glow: 1, api: api.url, ...extra });
+  const query = (extra) => ({ seed: 1, step: STEP_MS, api: api.url, ...extra });
   const drive = async (a, b) => {
     const moved = (await tableMove(a.d)) | (await tableMove(b.d));
     if (!moved) await Promise.all([a.d.frames(10), b.d.frames(10)]);

@@ -1138,7 +1138,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_cloth_is_lit_above_its_middle_and_darkest_at_the_corners() {
-        let p = theme::pal(false, false);
+        let p = theme::pal(false);
         let r = Rect::new(8.0, 24.0, 404.0, 532.0);
         let (vs, is) = build(r, true, p);
         assert!(vs.len() < u16::MAX as usize && is.iter().all(|&i| (i as usize) < vs.len()));

@@ -2,7 +2,7 @@
 //! (avatar frame, face, name plate, tag, turn ring and timer, dealer mark),
 //! the robots and people who sit there, bet chips and the table's buttons.
 //! Games describe a seat as plain data (`Seat`) and call `seat`; the cards
-//! and the felt are in `cards_art`. Classic or neon follows the settings.
+//! and the felt are in `cards_art`.
 
 use crate::art::{self, hex, mix, tint, Frame};
 use crate::cards_art as deck;
@@ -277,7 +277,7 @@ impl Runout {
 
 /// The dealer button: a cream disc with a D.
 pub fn dealer_mark(c: Vec2) {
-    let p = theme::pal(false, false);
+    let p = theme::pal(false);
     art::disc(c + vec2(0.0, 1.5), 10.5, alpha(hex(0x000000), 0.3));
     art::disc(c, 10.0, p.face);
     put("D", c.x, c.y + 4.5, 12.0, p.black);

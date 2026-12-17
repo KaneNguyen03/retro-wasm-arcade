@@ -45,13 +45,13 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
   try {
     const a = await open({name:"desktop",width:1100,height:700,dpr:1,touch:false});
     const b = await open({name:"phone-portrait",width:390,height:844,dpr:2,touch:true});
-    const query = {seed:1,step:33,glow:1,api:api.url};
+    const query = {seed:1,step:33,api:api.url};
     await a.d.open(site.url,{...query,game:"poker"});
     await until(a,v=>v.phase==="rooms"); await click(a,"Create"); await nameFirst(a,"Lan"); await until(a,v=>v.tablePhase==="waiting");
     const link = await a.page.evaluate(()=>window.arcadeTables.link());
     const url = new URL(link);
     check("Poker room link selects Poker",url.searchParams.get("g")==="poker");
-    await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker",cards:1,glow:0});
+    await b.d.open(site.url,{...query,room:url.searchParams.get("room"),g:"poker"});
     await nameFirst(b,"Bảo"); await until(b,v=>v.tablePhase==="waiting");
     let va = await until(a,v=>v.levels&&v.levels.length===6&&v.levels.filter(l=>l===-1).length===2);
     check("a Poker room opens with the beginner bots; the friend takes the first one's seat",JSON.stringify(va.levels)==="[-1,-1,0,1,0,0]",JSON.stringify(va.levels));

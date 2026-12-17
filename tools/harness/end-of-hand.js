@@ -53,7 +53,7 @@ async function runEndOfHand(browser, site, api, opts) {
     await p.page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
     rec.shots.push({ file, label: `${p.viewport.name}: ${label}` });
   };
-  const query = (extra) => ({ seed: 1, step: STEP_MS, glow: 1, api: api.url, ...extra });
+  const query = (extra) => ({ seed: 1, step: STEP_MS, api: api.url, ...extra });
   try {
     const a = await open(DESKTOP);
     const b = await open(PHONE);
