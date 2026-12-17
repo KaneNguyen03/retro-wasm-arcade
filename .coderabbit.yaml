@@ -145,8 +145,12 @@ reviews:
         tests/determinism.rs enforce it: flag a lint removed or allowed, a word taken off that test's list, usize
         in the state, a usize made any way but usize::from of a u8 or u16, and an iteration order that depends on
         anything but the state.
+        The bots (src/bot.rs) give one seat's input from the arena's state: no random number, no clock, one
+        remembered tick, bounded work and no heap per tick. Flag a bot that reads anything but the Arena and its
+        Level, a level whose weakness is not one of Level's fields, and work that grows with the round.
+        Arena::danger must stay what the sim does (tests/danger.rs holds it to 400 random boards).
         Flag: a rule change without its test in tests/rules.rs and without a new golden hash in tests/replay.rs
-        stated in the PR; a field added to the state that Arena::hash does not cover; anything that copies the
+        stated in the PR; a bot change without tests/bots.rs's numbers restated in the PR; a field added to the state that Arena::hash does not cover; anything that copies the
         names, characters, items or maps of a commercial bomb game (AGENTS.md, "Original games").
 
     - path: "crates/rng/**"

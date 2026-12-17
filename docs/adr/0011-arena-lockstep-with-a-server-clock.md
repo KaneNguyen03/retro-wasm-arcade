@@ -83,5 +83,10 @@ is awake, below, is the same.
 - The map and the packets are the whole round: rejoining is replaying them,
   and a server that later awards points replays them too, as the judge does.
   So the server's wasm must link this crate before online rounds open.
+- A seat whose player drops out is played by a bot (`arena::bot`), which
+  every client runs from the log: the room adds the tick, the seat and the
+  level to it and still steps no rules. A bot draws no random number, and
+  what it remembers starts at that tick, so the judge's replay gets the
+  same moves.
 - We revisit this if the delay is too much on real phones, or if clients
   fall out of step in play for reasons the tests do not show.
