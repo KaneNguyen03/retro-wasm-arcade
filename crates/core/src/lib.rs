@@ -40,10 +40,8 @@ pub struct GameRules {
 /// Every game's limits, in the order of `proto::GAME_IDS`.
 pub const GAME_RULES: [GameRules; GAME_IDS.len()] = [
     GameRules { id: "hook_miner", max_score: 200_000, per_second: 400, burst: 1_200, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: None, quick_win_score: None },
-    GameRules { id: "tank_siege", max_score: 200_000, per_second: 150, burst: 500, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: None, quick_win_score: None },
     GameRules { id: "link_tiles", max_score: 4_860, per_second: 100, burst: 1_600, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(20), quick_win_score: None },
     GameRules { id: "star_flock", max_score: 500_000, per_second: 400, burst: 600, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: None, quick_win_score: None },
-    GameRules { id: "bomb_maze", max_score: 4_000, per_second: 150, burst: 1_000, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(8), quick_win_score: None },
     GameRules { id: "tien_len", max_score: 3_000, per_second: 60, burst: 1_000, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(15), quick_win_score: Some(proto::TIEN_LEN_QUICK_WIN_SCORE) },
     GameRules { id: "poker", max_score: 610, per_second: 60, burst: 610, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(2), quick_win_score: None },
 ];

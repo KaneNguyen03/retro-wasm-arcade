@@ -1,5 +1,5 @@
 //! The Bomb Factory arena: a deterministic simulation, with no rendering and
-//! no dependencies.
+//! no dependency but the workspace's seeded generator, `crates/rng`.
 //!
 //! The same code is meant to run a round offline, on every client of an
 //! online room and on a server that checks a result: the same map, the same
@@ -29,10 +29,15 @@
 //!    and each blast sees the crates the one before it broke. A beam passes
 //!    over a pickup and leaves it.
 //! 4. A robot on a tile a beam covers is knocked out, by the seat whose beam
-//!    reached that tile first.
+//!    reached that tile last; of two that reach it in one tick, by the one
+//!    whose canister was planted first. That seat scores it, also when it
+//!    goes out in the same tick; its own knockout never counts.
 //! 5. The round ends with one robot standing, or none, or at [`ROUND_TICKS`].
+//!    Robots that go out in the same tick share a place, whatever they
+//!    scored; robots standing at time up are ranked by their knockouts.
 
 #![no_std]
+#![forbid(unsafe_code)]
 #![deny(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
@@ -45,6 +50,7 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
+use rng::Rng;
 
 pub const COLS: i32 = 13;
 pub const ROWS: i32 = 9;
@@ -76,17 +82,18 @@ pub type Cell = (i32, i32);
 /// crate, `1` to `4` the tile a seat starts on, anything else floor.
 pub type Map = [&'static str; ROWS as usize];
 
-/// The first map. Seats 1 and 2 face each other, so do 3 and 4, and both
-/// halves mirror: a round of two is even.
+/// The first map. Seats 1 and 2 face each other, so do 3 and 4, both halves
+/// mirror and every seat starts with eight open tiles: a round of two is
+/// even, and no seat of four has more room than another.
 pub const ASSEMBLY_HALL: Map = [
     "..#+..1..+#..",
-    "+#+.#...#.+#+",
+    "+#++#...#++#+",
     ".+.#.+#+.#.+.",
-    "#.++.#+#.++.#",
+    "#..+.#+#.+..#",
     "3.#++...++#.4",
-    "#.++.#+#.++.#",
+    "#..+.#+#.+..#",
     ".+.#.+#+.#.+.",
-    "+#+.#...#.+#+",
+    "+#++#...#++#+",
     "..#+..2..+#..",
 ];
 
@@ -158,8 +165,9 @@ pub enum Event {
     Overtime,
     /// Each seat's place, 1 the best and shared when even; 0 for an empty
     /// seat. A robot standing beats one knocked out. Among those standing
-    /// more knockouts are better; among the rest, being knocked out later,
-    /// then more knockouts.
+    /// more knockouts are better. Among the rest only the tick counts: later
+    /// is better, and robots knocked out in the same tick share a place
+    /// whatever they scored, so the last ones going out together draw.
     End { ranks: [u8; SEATS] },
 }
 
@@ -191,16 +199,7 @@ fn centre(tile: i32) -> i32 {
 
 fn index((col, row): Cell) -> Option<usize> {
     let inside = (0..COLS).contains(&col) && (0..ROWS).contains(&row);
-    usize::try_from(row.wrapping_mul(COLS).wrapping_add(col)).ok().filter(|_| inside)
-}
-
-fn draw(state: &mut u64, n: u32) -> u32 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^= z >> 31;
-    ((z >> 32).wrapping_mul(u64::from(n)) >> 32) as u32
+    u16::try_from(row.wrapping_mul(COLS).wrapping_add(col)).ok().filter(|_| inside).map(usize::from)
 }
 
 impl Arena {
@@ -295,14 +294,15 @@ impl Arena {
     fn scorch(&mut self, at: Cell, by: u8) {
         let now = self.tick;
         if let Some(h) = index(at).and_then(|i| self.hot.get_mut(i)) {
-            if h.until <= now {
+            let until = now.wrapping_add(BEAM_TICKS);
+            if h.until != until {
                 h.by = by;
             }
-            h.until = now.wrapping_add(BEAM_TICKS);
+            h.until = until;
         }
     }
 
-    fn blast(&mut self, c: Canister, rng: &mut u64, events: &mut Vec<Event>) {
+    fn blast(&mut self, c: Canister, rng: &mut Rng, events: &mut Vec<Event>) {
         let mut arms = [0; 4];
         self.scorch(c.at, c.owner);
         for (arm, dir) in arms.iter_mut().zip(UP..) {
@@ -313,7 +313,7 @@ impl Arena {
                 match self.tile(at) {
                     Tile::Pillar => break,
                     Tile::Crate => {
-                        let drop = match draw(rng, 12) {
+                        let drop = match rng.below(12) {
                             0 => Tile::Stock,
                             1 => Tile::Range,
                             2 => Tile::Speed,
@@ -335,7 +335,7 @@ impl Arena {
 
     fn ranks(&self) -> [u8; SEATS] {
         let playing = usize::from(self.players);
-        let key = |p: &Seat| (if p.alive { ROUND_TICKS } else { p.out }).wrapping_shl(8) | u32::from(p.kos);
+        let key = |p: &Seat| if p.alive { ROUND_TICKS.saturating_add(u32::from(p.kos)) } else { p.out };
         let mut ranks = [0; SEATS];
         for (rank, p) in ranks.iter_mut().zip(&self.seats).take(playing) {
             let better = self.seats.iter().take(playing).filter(|q| key(q) > key(p)).count();
@@ -345,8 +345,8 @@ impl Arena {
     }
 
     /// Plays one tick: `inputs` by seat, and `random`, the tick's number,
-    /// which decides what each crate broken in it leaves behind: stretched
-    /// with SplitMix64, one draw a crate, a pickup one time in four. Online
+    /// which decides what each crate broken in it leaves behind: it seeds an
+    /// [`Rng`], one draw a crate, a pickup one time in four. Online
     /// the server sends that number, so no seed gives the pickups away. What
     /// happened is added to `events`. A round that is over stays as it is.
     pub fn step(&mut self, inputs: &[Input; SEATS], random: u32, events: &mut Vec<Event>) {
@@ -388,7 +388,7 @@ impl Arena {
             }
         }
 
-        let mut rng = u64::from(random);
+        let mut rng = Rng::new(u64::from(random));
         while let Some(i) = self.canisters.iter().position(|c| c.due <= self.tick || self.is_hot(c.at)) {
             let c = self.canisters.remove(i);
             self.blast(c, &mut rng, events);

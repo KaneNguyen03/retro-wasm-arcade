@@ -300,8 +300,8 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.frames(10);
   };
 
-  // Plays Bomb Maze to a loss with its scripted player.
-  const play = require("./plays/bomb_maze.js");
+  // Plays Hook Miner to a loss with its scripted player.
+  const play = require("./plays/hook_miner.js");
   const playToLoss = async () => {
     await d.wake();
     for (const phase of [{ ...play.score, done: (a) => a.score > 0 || a.status !== "running" }, { ...play.endings[0], done: (a) => a.status !== "running" }]) {
@@ -341,10 +341,10 @@ async function runViewport(browser, site, api, viewport, opts) {
 
   let finished = null;
   await record("online-run", async ({ check, shot }) => {
-    await d.open(site.url, query({ game: "bomb_maze" }));
+    await d.open(site.url, query({ game: "hook_miner" }));
     const ticket = await waitCall((c) => c.path === "/v1/runs" && c.method === "POST");
     const taken = Date.now();
-    check("a run ticket is taken when the game starts", ticket && ticket.status === 201 && ticket.body && ticket.body.game === "bomb_maze", ticket ? `HTTP ${ticket.status}` : "no request");
+    check("a run ticket is taken when the game starts", ticket && ticket.status === 201 && ticket.body && ticket.body.game === "hook_miner", ticket ? `HTTP ${ticket.status}` : "no request");
     const pause = () => (d.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
     await d.wake();
     await pause();
@@ -556,7 +556,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.frames(10);
     await shot("ranking", "Ranking with the server unreachable");
     const before = Number((await stored("points.total")) || 0);
-    await d.open(site.url, query({ game: "bomb_maze" }));
+    await d.open(site.url, query({ game: "hook_miner" }));
     const st = await playToLoss();
     await d.frames(30);
     const after = Number((await stored("points.total")) || 0);

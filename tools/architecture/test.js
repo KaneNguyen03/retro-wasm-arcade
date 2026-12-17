@@ -37,7 +37,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate, client = false, only = null, must = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/arena/src", "crates/cards/src", "crates/core/src", "crates/proto/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/arena/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -67,6 +67,9 @@ try {
   run("fail", "cards depends on a workspace crate", ({ meta }) => addDep(meta, "cards", "core-wasm"));
   run("pass", "cards gains a dev-dependency", ({ meta }) => addDep(meta, "cards", "proptest", { kind: "dev" }));
   run("fail", "arena depends on the card rules", ({ meta }) => addDep(meta, "arena", "cards"));
+  run("fail", "the generator depends on the card rules", ({ meta }) => addDep(meta, "rng", "cards"));
+  run("fail", "the generator gains a third-party crate", ({ meta }) => addDep(meta, "rng", "rand_core"));
+  run("fail", "the generator loses #![no_std]", ({ edit }) => edit("crates/rng/src/lib.rs", (t) => t.replace("#![no_std]", "")));
   run("fail", "arena gains a third-party crate", ({ meta }) => addDep(meta, "arena", "libm"));
   run("fail", "arena links std outside tests", ({ edit }) => edit("crates/arena/src/lib.rs", (t) => t + "\nextern crate std;\n"));
   run("fail", "core-wasm depends on the client crate", ({ meta }) => addDep(meta, "core-wasm", "retro-wasm-arcade"));
@@ -110,40 +113,40 @@ try {
   run("fail", "cards links std outside tests", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#[cfg(test)]\nextern crate std;", "extern crate std;")));
   run("fail", "pub extern crate std after cfg(test)", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#[cfg(test)]\nextern crate std;", "#[cfg(test)]\npub extern crate std;\npub extern crate std as s;")));
   run("fail", "a one-line cfg(feature) extern crate std", ({ edit }) => edit("crates/cards/src/lib.rs", prepend('#[cfg(feature = "std")] extern crate std;')));
-  run("fail", "extern crate std in a submodule", ({ edit }) => edit("crates/cards/src/rng.rs", prepend("#[cfg(test)]\nextern crate std;")));
-  run("fail", "a #[path] to source outside the crate", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('#[path = "../../../src/common.rs"]\nmod common;')));
-  run("fail", "include! of outside source", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('include!("../../../src/common.rs");')));
-  run("fail", "an extern block in the rules engine", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('extern "C" { fn now() -> f64; }')));
-  run("fail", "a wasm link attribute", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('#[link(wasm_import_module = "env")]\nextern {}')));
+  run("fail", "extern crate std in a submodule", ({ edit }) => edit("crates/cards/src/card.rs", prepend("#[cfg(test)]\nextern crate std;")));
+  run("fail", "a #[path] to source outside the crate", ({ edit }) => edit("crates/cards/src/card.rs", prepend('#[path = "../../../src/common.rs"]\nmod common;')));
+  run("fail", "include! of outside source", ({ edit }) => edit("crates/cards/src/card.rs", prepend('include!("../../../src/common.rs");')));
+  run("fail", "an extern block in the rules engine", ({ edit }) => edit("crates/cards/src/card.rs", prepend('extern "C" { fn now() -> f64; }')));
+  run("fail", "a wasm link attribute", ({ edit }) => edit("crates/cards/src/card.rs", prepend('#[link(wasm_import_module = "env")]\nextern {}')));
 
   run("fail", "#![no_std] only inside a string", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]\n", "") + '\npub const NOTE: &str = "\n#![no_std]\n";\n'));
   run("fail", "#![no_std] only in a disabled inline module", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]\n", "") + "\n#[cfg(any())]\nmod off {\n#![no_std]\n}\n"));
   run("fail", "#![no_std] in a comment behind a quote char literal", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]\n", "const Q: char = '\"';\n/*\n#![no_std]\n*/\nconst R: char = '\"';\n")));
   run("fail", "no_std only under a feature", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]", '#![cfg_attr(not(feature = "std"), no_std)]')));
-  run("fail", "extern crate std made by a macro", ({ edit }) => edit("crates/cards/src/rng.rs", prepend("macro_rules! ext { ($c:ident) => { extern crate $c; }; }\next!(std);")));
-  run("fail", "extern crate r#std", ({ edit }) => edit("crates/cards/src/rng.rs", prepend("extern crate r#std;")));
+  run("fail", "extern crate std made by a macro", ({ edit }) => edit("crates/cards/src/card.rs", prepend("macro_rules! ext { ($c:ident) => { extern crate $c; }; }\next!(std);")));
+  run("fail", "extern crate r#std", ({ edit }) => edit("crates/cards/src/card.rs", prepend("extern crate r#std;")));
   run("fail", "extern crate std in a new file", ({ write, edit }) => {
     write("crates/cards/src/extra.rs", "extern crate std;\n");
     edit("crates/cards/src/lib.rs", (t) => t + "\nmod extra;\n");
   });
-  run("fail", "extern crate std split by a comment", ({ edit }) => edit("crates/cards/src/rng.rs", prepend("extern /* x */ crate\n std;")));
+  run("fail", "extern crate std split by a comment", ({ edit }) => edit("crates/cards/src/card.rs", prepend("extern /* x */ crate\n std;")));
   run("fail", "#[cfg(test)] inside a string before extern crate std", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#[cfg(test)]\nextern crate std;", 'const S: &str = "\n#[cfg(test)]\n";extern crate std;')));
-  run("fail", "a path attribute behind cfg_attr", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('#[cfg_attr(all(), path = "../../../src/common.rs")]\nmod common;')));
-  run("fail", "a path attribute with a raw string", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('#[path = r"../../../src/common.rs"]\nmod common;')));
-  run("fail", "a path attribute with spaces", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('# [ path = "../../../src/common.rs" ]\nmod common;')));
-  run("fail", "a path attribute from a macro", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('macro_rules! m { ($p:literal) => { #[path = $p] mod common; }; }\nm!("../../../src/common.rs");')));
-  run("fail", "include with a space before the bang", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('include !("../../../src/common.rs");')));
-  run("fail", "include of a computed path", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('include!(concat!("../../../", "src/common.rs"));')));
-  run("fail", "include_str with a raw string", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('const X: &str = include_str!(r"../../../src/common.rs");')));
-  run("fail", "an extern block made by a macro", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('macro_rules! host { ($a:literal) => { extern $a { pub fn now() -> f64; } }; }\nhost!("C");')));
-  run("fail", "an unsafe extern block", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('unsafe extern "C" { fn now() -> f64; }')));
-  run("fail", "a link attribute behind cfg_attr", ({ edit }) => edit("crates/cards/src/rng.rs", prepend('#[cfg_attr(all(), link(wasm_import_module = "env"))]\nextern "C" {}')));
+  run("fail", "a path attribute behind cfg_attr", ({ edit }) => edit("crates/cards/src/card.rs", prepend('#[cfg_attr(all(), path = "../../../src/common.rs")]\nmod common;')));
+  run("fail", "a path attribute with a raw string", ({ edit }) => edit("crates/cards/src/card.rs", prepend('#[path = r"../../../src/common.rs"]\nmod common;')));
+  run("fail", "a path attribute with spaces", ({ edit }) => edit("crates/cards/src/card.rs", prepend('# [ path = "../../../src/common.rs" ]\nmod common;')));
+  run("fail", "a path attribute from a macro", ({ edit }) => edit("crates/cards/src/card.rs", prepend('macro_rules! m { ($p:literal) => { #[path = $p] mod common; }; }\nm!("../../../src/common.rs");')));
+  run("fail", "include with a space before the bang", ({ edit }) => edit("crates/cards/src/card.rs", prepend('include !("../../../src/common.rs");')));
+  run("fail", "include of a computed path", ({ edit }) => edit("crates/cards/src/card.rs", prepend('include!(concat!("../../../", "src/common.rs"));')));
+  run("fail", "include_str with a raw string", ({ edit }) => edit("crates/cards/src/card.rs", prepend('const X: &str = include_str!(r"../../../src/common.rs");')));
+  run("fail", "an extern block made by a macro", ({ edit }) => edit("crates/cards/src/card.rs", prepend('macro_rules! host { ($a:literal) => { extern $a { pub fn now() -> f64; } }; }\nhost!("C");')));
+  run("fail", "an unsafe extern block", ({ edit }) => edit("crates/cards/src/card.rs", prepend('unsafe extern "C" { fn now() -> f64; }')));
+  run("fail", "a link attribute behind cfg_attr", ({ edit }) => edit("crates/cards/src/card.rs", prepend('#[cfg_attr(all(), link(wasm_import_module = "env"))]\nextern "C" {}')));
   run("fail", "a nightly feature", ({ edit }) => edit("crates/cards/src/lib.rs", (t) => t.replace("#![no_std]", "#![no_std]\n#![feature(never_type)]")));
   run("fail", "a build script for cards", ({ meta }) => {
     const p = member(meta, "cards");
     p.targets.push({ ...p.targets[0], kind: ["custom-build"], crate_types: ["bin"], name: "build-script-build", src_path: p.targets[0].src_path.replace("src/lib.rs", "build.rs") });
   });
-  run("pass", "ordinary Rust that mentions path, link and features", ({ edit }) => edit("crates/cards/src/rng.rs", (t) => t + '\n#[allow(dead_code)]\nfn link(path: u8) -> u8 { let path = path; path }\n#[cfg_attr(feature = "x", derive(Debug))]\n#[allow(dead_code)]\nstruct S;\n'));
+  run("pass", "ordinary Rust that mentions path, link and features", ({ edit }) => edit("crates/cards/src/card.rs", (t) => t + '\n#[allow(dead_code)]\nfn link(path: u8) -> u8 { let path = path; path }\n#[cfg_attr(feature = "x", derive(Debug))]\n#[allow(dead_code)]\nstruct S;\n'));
   run("fail", "the server imports the client", ({ write }) => write("server/src/extra.ts", 'import { x } from "../../src/main";\n'));
   run("fail", "import with no spaces", ({ write }) => write("server/src/extra.ts", 'import{x}from"../../src/main";\n'));
   run("fail", "export * with no spaces", ({ write }) => write("server/src/extra.ts", 'export*from"../../web/arcade_net.js";\n'));

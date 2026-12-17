@@ -1,14 +1,20 @@
-//! A small seeded random generator (SplitMix64), so a deal and a bot's
-//! choices repeat exactly for the same seed on every platform.
+//! A small seeded random generator (SplitMix64), so a deal, a bot's choices
+//! and what a broken crate leaves behind repeat exactly for the same seed on
+//! every platform. The card rules (`crates/cards`, which re-exports it) and
+//! the bomb arena (`crates/arena`) share it; it lives in neither.
+
+#![no_std]
 
 #[derive(Clone, Debug)]
 pub struct Rng(u64);
 
 impl Rng {
+    #[inline]
     pub fn new(seed: u64) -> Self {
         Rng(seed ^ 0x9E37_79B9_7F4A_7C15)
     }
 
+    #[inline]
     pub fn next_u64(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
@@ -19,11 +25,13 @@ impl Rng {
 
     /// A number in `0..n` (`n` at least 1), without modulo bias worth
     /// mentioning for the small `n` used here.
+    #[inline]
     pub fn below(&mut self, n: usize) -> usize {
         (((self.next_u64() >> 32) * n as u64) >> 32) as usize
     }
 
     /// True with probability `p` (0 to 1).
+    #[inline]
     pub fn chance(&mut self, p: f32) -> bool {
         ((self.next_u64() >> 40) as f32) < p * (1u64 << 24) as f32
     }

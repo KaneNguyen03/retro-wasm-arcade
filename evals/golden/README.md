@@ -113,7 +113,7 @@ Do not put the case's tags or its id in the prompt. Some name the kind of bug.
 
 ```sh
 evals/golden/verify.sh              # all cases
-evals/golden/verify.sh bm-time-bonus hm-level-goal
+evals/golden/verify.sh lt-combo-reset hm-level-goal
 KEEP_LOGS=1 evals/golden/verify.sh  # keep the cargo logs
 ```
 
@@ -138,7 +138,9 @@ decided by the original ones:
 | the same break with the covering tests weakened instead | FAIL, naming the original test |
 | a function the original tests call renamed | FAIL, with the "does not compile" reason |
 
-Output on 2026-11-27:
+Output on 2026-11-27, when the set still had five cases on Bomb Maze and
+Tank Siege (`bm-*`, `ts-*`; removed with the two games, last in git history
+at `56f31ea`):
 
 ```
 CASE                 BUG:P2P pass  BUG:F2P fail GOLD:pass  GOLD=BASE  SECS  RESULT
@@ -169,13 +171,10 @@ SELF-CHECK of grade.sh on lt-combo-reset (gold-fixed tree)
 
 ## Cases
 
-Historical cases: none. Synthetic cases: 15.
+Historical cases: none. Synthetic cases: 10.
 
 | Case | Area | Kind of bug | What the player sees |
 | --- | --- | --- | --- |
-| `bm-chain-reaction` | Bomb Maze | wrong variable | A charge caught in another charge's blast keeps ticking. |
-| `bm-time-bonus` | Bomb Maze | operator precedence | The time bonus for clearing the maze is far too small. |
-| `bm-bomb-limit` | Bomb Maze | off by one | A third charge can be planted, then the game crashes. |
 | `hm-level-goal` | Hook Miner | assignment instead of accumulation | The level 2 goal is already met when the level starts. |
 | `hm-hook-left-edge` | Hook Miner | missing boundary check | A missed throw to the left flies far out of the cavern. |
 | `hm-last-tick-load` | Hook Miner | order of update steps | Ore that lands as the countdown ends is not counted. |
@@ -185,8 +184,6 @@ Historical cases: none. Synthetic cases: 15.
 | `sf-row-score` | Star Flock | inverted formula | The bottom row pays the most, the top row the least. |
 | `sf-multi-kill` | Star Flock | removal while iterating | Destroying several creatures in one frame can crash. |
 | `sf-hit-gun-level` | Star Flock | missing lower bound | A hit on the basic gun gives the triple shot. |
-| `ts-overlap-escape` | Tank Siege | missing condition | Two overlapping tanks are stuck for good. |
-| `ts-bullet-cancel` | Tank Siege | one-sided update | Only one of two shells that meet head-on disappears. |
 | `hub-menu-rows` | Menu | rounding | The portrait menu leaves room for a card that does not exist. |
 
 ## Known limits
@@ -200,7 +197,7 @@ Historical cases: none. Synthetic cases: 15.
   about code written after it.
 - **A correct fix can fail if it renames internals.** The hidden tests are
   compiled as a child module of the file under test and call its private
-  fields and functions directly (for example `game.bombs`, `step(...)`,
+  fields and functions directly (for example `game.hook`, `game.tile_under(...)`,
   `card_rects(...)`). They check behaviour through those names, not through
   a public interface. An agent that renames, removes or restructures a
   private item the tests use fails the case, even when its fix is correct
@@ -234,5 +231,5 @@ Historical cases: none. Synthetic cases: 15.
 3. Name hidden tests that must fail before the fix normally, and prefix
    tests that must pass both before and after with `guard_`. List them under
    `fail_to_pass` and `pass_to_pass` with their full path, for example
-   `games::bomb_maze::golden_hidden::<test name>`.
+   `games::hook_miner::golden_hidden::<test name>`.
 4. Run `verify.sh <case_id>` and keep the case only when it prints `OK`.

@@ -12,7 +12,7 @@ the old one, and updates [../architecture.md](../architecture.md),
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](0001-shared-no-std-rules-crate.md) | One no_std rules crate for client and server, compiled to wasm for the server | Accepted, amended 2026-12-08 |
+| [0001](0001-shared-no-std-rules-crate.md) | One no_std rules crate for client and server, compiled to wasm for the server | Accepted, amended 2026-12-08 and 2026-12-17 |
 | [0002](0002-server-authoritative-tables-on-durable-objects.md) | Server-authoritative card tables on Durable Objects | Accepted |
 | [0003](0003-everything-drawn-in-code.md) | No image assets: everything drawn in code | Accepted |
 | [0004](0004-cloudflare-free-plan-with-budgets.md) | Cloudflare free plan, with write budgets and daily caps | Accepted |
@@ -22,4 +22,4 @@ the old one, and updates [../architecture.md](../architecture.md),
 | [0008](0008-card-strings-fetched-as-json.md) | The card screens' strings are fetched at start as JSON, keyed by compiled `S` variants | Accepted |
 | [0009](0009-online-hands-earn-weekly-points.md) | Online Tiến lên hands earn weekly points: decided in Rust, banked once per hand and account in D1, behind `TABLE_POINTS` | Accepted, amended 2026-12-14 |
 | [0010](0010-modular-monolith-not-microservices.md) | One Worker and one D1 split into domain folders checked in CI, not microservices; one credit is never split across batches | Accepted |
-| [0011](0011-arena-lockstep-with-a-server-clock.md) | The bomb arena runs in lockstep: every client steps the same integer simulation, the server is the clock and stamps inputs; a server-run simulation is the fallback | Accepted |
+| [0011](0011-arena-lockstep-with-a-server-clock.md) | The bomb arena runs in lockstep: every client steps the same integer simulation; the server is the clock, stamps inputs and judges a disagreement by replaying the log; a server-run simulation is the fallback | Accepted |

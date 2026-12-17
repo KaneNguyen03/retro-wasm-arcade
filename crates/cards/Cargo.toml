@@ -6,6 +6,7 @@ description = "Card rules for Neon Arcade: deck, seeded deal, Tien len rules and
 publish = false
 
 [dependencies]
+rng = { path = "../rng" }
 
 [lints.clippy]
 needless_range_loop = "allow"

@@ -136,8 +136,12 @@ pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
             Rect::new(p + col as f32 * (card_w + GAP), top + row as f32 * (card_h + GAP), card_w, card_h)
         })
         .collect();
-    if let Some(last) = cards.last_mut().filter(|_| count > 1 && count % cols == 1) {
-        *last = Rect::new(p, last.y, room, card_h);
+    let short = count % cols;
+    if short > 0 {
+        let w = (room - GAP * (short as f32 - 1.0)) / short as f32;
+        for (k, card) in cards[count - short..].iter_mut().enumerate() {
+            (card.x, card.w) = (p + k as f32 * (w + GAP), w);
+        }
     }
     cards
 }
@@ -1536,6 +1540,23 @@ mod tests {
         let wide = grid(4, 1012.0, 0.0);
         assert_eq!((wide[3].x, wide[3].w), (x, w));
         assert_eq!(wide[3].h, wide[0].h);
+    }
+
+    #[test]
+    fn every_row_of_game_cards_fills_the_column_with_no_hole() {
+        for width in [358.0, 390.0, 680.0, 1012.0, 1400.0] {
+            let (x, w) = column(width);
+            for count in 1..=7 {
+                let cards = grid(count, width, 0.0);
+                for (i, card) in cards.iter().enumerate() {
+                    let left = if i > 0 && cards[i - 1].y == card.y { cards[i - 1].right() + GAP } else { x };
+                    assert!((card.x - left).abs() < 0.01, "{width}: card {i} of {count} starts at {}, not {left}", card.x);
+                    let ends_row = cards.get(i + 1).is_none_or(|next| next.y != card.y);
+                    assert!(!ends_row || (card.right() - (x + w)).abs() < 0.01, "{width}: the row of card {i} of {count} ends at {}", card.right());
+                    assert_eq!(card.h, cards[0].h);
+                }
+            }
+        }
     }
 
     #[test]

@@ -22,31 +22,55 @@ signalling, and nobody keeps the players honest).
 
 Lockstep. Every client runs the same simulation, `crates/arena`: the same
 map, the same inputs and the same number per tick give the same state. The
-room's Durable Object runs no rules. It is the clock: every 50 ms it sends
-every client one packet with the tick, each seat's input for that tick and
-the tick's random number, which decides what a broken crate leaves behind.
-A client sends its input only when it changes (a direction, a plant), never
-per tick, and the server stamps it with the tick it will count for: a client
-cannot choose one. A client plays tick N when packet N arrives. Each client
-reports `Arena::hash` every few seconds; a client that disagrees is sent the
-round again (the map and every packet so far) and replays it.
+room's Durable Object steps no rules while a round runs. It is the clock:
+every 50 ms it sends every client one packet with the tick, each seat's
+input for that tick and the tick's random number, which decides what a
+broken crate leaves behind. A client sends its input only when it changes (a
+direction, a plant), never per tick, and the server stamps it with the tick
+it will count for: a client cannot choose one. A client plays tick N when
+packet N arrives.
+
+The clock is a timer in the room's memory, not an alarm per tick: an alarm
+is a request and a row written each, 2,400 of them a round. The room keeps
+the round's log, the map and every packet it sent, in memory too.
+
+The server is the judge. Each client reports `Arena::hash` every few
+seconds, but the room trusts no client's hash and does not count votes: with
+two clients it could not tell which one is right. When hashes disagree, the
+server replays the log with this crate, in its wasm as it runs the card
+rules ([0001](0001-shared-no-std-rules-crate.md)), and its state decides. A
+client that differs from it is sent the log and replays it; one that still
+differs is dropped.
 
 If lockstep feels slow on real phones, the fallback is a simulation run by
-the server: the Durable Object steps this same crate in the server's wasm,
-as it does the card rules ([0001](0001-shared-no-std-rules-crate.md)), and
-each client predicts its own robot and corrects to what the server sends.
-The rules are not written again; only who steps them changes, at the cost
-of the room's CPU time on every tick.
+the server: the Durable Object steps the same crate on every tick, and each
+client predicts its own robot and corrects to what the server sends. The
+rules are not written again; only who steps them changes. It costs the room
+CPU time on every tick and state sent instead of inputs; the time the room
+is awake, below, is the same.
 
 ## Consequences
 
-- The room is cheap: no simulation, no storage write per tick, and requests
-  only when an input changes. The numbers are estimates until a proof of
-  concept measures them.
+- **Duration is the meter that binds first, not requests.** A room that
+  sends every 50 ms is awake for the whole round: 128 MB for 120 s is about
+  15 GB-s a round, out of the 13,000 GB-s a day that every Durable Object on
+  the free plan shares, the card tables included
+  ([online-tables.md](../online-tables.md), "What Cloudflare's free plan
+  allows"). That is at most about 850 rounds a day with nothing else
+  running. Lockstep and the fallback cost the same there, so the rooms need
+  a daily cap of their own inside that budget before they open, and the
+  room must sleep in the lobby and on the results screen.
+- Beyond that the room is cheap: no storage write per tick, and requests
+  only when an input changes. All of these numbers are estimates until a
+  proof of concept measures them.
+- **An eviction ends the round.** If the platform restarts the room (a
+  deploy, a fault), the timer and the log in memory are gone: the round
+  cannot go on and cannot be judged, so it is void and nobody scores.
+  Writing the log to storage as it grows would cost what the alarms would.
 - A changed client cannot move faster, jump or fake a knockout: it only
-  falls out of step, is sent the round again and, if it still disagrees, is
-  dropped. Pickups cannot be read ahead from a seed, since each tick's
-  number is new. A program that dodges for a player is not stopped.
+  falls out of step and the judge's replay shows it. Pickups cannot be read
+  ahead from a seed, since each tick's number is new. A program that dodges
+  for a player is not stopped.
 - Every input waits for the server's next tick before anyone sees it, the
   player included: about a round trip plus a tick. Real phones on mobile
   data decide whether that is good enough.
@@ -57,7 +81,7 @@ of the room's CPU time on every tick.
   runs natively; the same round was run once by hand as wasm32 and gave the
   same hash, and it becomes a check when the client links the crate.
 - The map and the packets are the whole round: rejoining is replaying them,
-  and a server that later awards points replays them too and trusts no
-  client's result.
+  and a server that later awards points replays them too, as the judge does.
+  So the server's wasm must link this crate before online rounds open.
 - We revisit this if the delay is too much on real phones, or if clients
   fall out of step in play for reasons the tests do not show.

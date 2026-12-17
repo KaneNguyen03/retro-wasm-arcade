@@ -1186,6 +1186,41 @@ mod tests {
     }
 
     #[test]
+    fn a_run_of_a_game_the_server_no_longer_knows_is_not_saved_and_the_next_run_is() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW);
+        l.start("tank_siege");
+        w.borrow_mut().answer("/v1/runs", 400, "error=unknown_game\nmessage=unknown_game");
+        l.poll(NOW + 1.0);
+        let no_ticket = l.submit(Run { game: "tank_siege", ..run(400) });
+        l.poll(NOW + 4.0);
+        assert_eq!(l.earned(no_ticket), Earned::Failed, "the ticket was refused");
+        l.start("bomb_maze");
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T1\ngame=bomb_maze");
+        l.poll(NOW + 5.0);
+        let old_ticket = l.submit(Run { game: "bomb_maze", ..run(400) });
+        l.poll(NOW + 8.0);
+        w.borrow_mut().answer("/v1/runs/T1/finish", 422, "error=unknown_game\nmessage=this result is not possible for the game");
+        l.poll(NOW + 9.0);
+        assert_eq!(l.earned(old_ticket), Earned::Failed, "a ticket taken before the game went, finished after");
+        let mut words = String::new();
+        crate::hand_words(&mut words, l.earned(old_ticket), l.is_local());
+        assert_eq!(words, crate::i18n::tr(crate::i18n::S::NotSaved));
+        assert!(!l.is_local() && !l.busy(), "a refusal is an answer: still online, nothing waiting");
+        assert_eq!((l.total(), l.runs()), (Some(0), Some(0)), "nothing is banked, here or there");
+        l.start("online_test");
+        w.borrow_mut().answer("/v1/runs", 201, "ticket=T2");
+        l.poll(NOW + 10.0);
+        let kept = l.submit(run(400));
+        l.poll(NOW + 13.0);
+        w.borrow_mut().answer("/v1/runs/T2/finish", 200, "points=15\ntotal=15\nweek=15\nruns=1");
+        l.poll(NOW + 14.0);
+        assert_eq!((l.earned(kept), l.total()), (Earned::Done(15), Some(15)));
+    }
+
+    #[test]
     fn when_the_server_cannot_be_reached_points_stay_on_the_device() {
         let (mut l, w) = ledger(flag::SERVER);
         l.poll(NOW);

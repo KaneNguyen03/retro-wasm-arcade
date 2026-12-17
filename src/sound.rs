@@ -35,7 +35,6 @@ pub enum Sfx {
     Score,
     /// A big bonus: a wave or a level cleared.
     Bonus,
-    /// The player's own action: fire, drop the hook, set a charge.
     Shoot,
     /// Something hits the player or bounces off.
     Hit,

@@ -1,8 +1,8 @@
 use arena::*;
-use cards::Rng;
+use rng::Rng;
 
-const SEED: u64 = 112;
-const GOLDEN: u64 = 0xcb80_d910_7eeb_bc7f;
+const SEED: u64 = 149;
+const GOLDEN: u64 = 0x7bb0_bba2_28d3_bce6;
 
 fn sound(arena: &Arena) {
     assert!(arena.tick <= ROUND_TICKS);
@@ -71,20 +71,32 @@ fn the_golden_replay_ends_in_the_same_state_on_every_machine() {
 
 #[test]
 fn wild_inputs_never_put_a_robot_off_the_lanes_or_in_a_wall() {
+    let (mut late, mut early) = (0, 0);
     for seed in 0..300 {
         let mut rng = Rng::new(seed);
-        let mut arena = Arena::new(&ASSEMBLY_HALL, 4);
+        let mut arena = Arena::new(&ASSEMBLY_HALL, 2 + rng.below(3) as u8);
+        for p in &mut arena.seats {
+            (p.stock, p.range, p.speed) = (1 + rng.below(5) as u8, 2 + rng.below(5) as u8, 4 + rng.below(4) as u8);
+        }
+        let plants_one_in = [30, 300, 3000][rng.below(3)];
         let mut inputs = [Input::default(); SEATS];
         while !arena.over {
             for input in &mut inputs {
                 if rng.below(4) == 0 {
-                    *input = Input { dir: rng.below(7) as u8, plant: rng.below(40) == 0 };
+                    let dir = if rng.below(2) == 0 { rng.below(5) } else { rng.below(256) };
+                    *input = Input { dir: dir as u8, plant: rng.below(plants_one_in) == 0 };
                 }
             }
             arena.step(&inputs, rng.next_u64() as u32, &mut Vec::new());
             sound(&arena);
         }
+        if arena.tick > OVERTIME_TICK {
+            late += 1;
+        } else {
+            early += 1;
+        }
     }
+    assert!(late >= 60 && early >= 60, "{late} rounds reached overtime and {early} ended before it");
 }
 
 #[test]

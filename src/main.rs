@@ -430,7 +430,6 @@ impl Hub {
         let key = |keys: &[KeyCode]| !busy && keys.iter().any(|&k| is_key_down(k));
         let mut dx = key(&[KeyCode::Right, KeyCode::D]) as i32 - key(&[KeyCode::Left, KeyCode::A]) as i32;
         let mut dy = key(&[KeyCode::Down, KeyCode::S]) as i32 - key(&[KeyCode::Up, KeyCode::W]) as i32;
-        let mut action_down = key(&[KeyCode::Space]);
         let mut action_pressed = !busy && is_key_pressed(KeyCode::Space);
         let mut pad_state = ((0, 0), false);
         if let (Some(pad), false) = (pad, busy) {
@@ -438,7 +437,6 @@ impl Hub {
             if pad_state.0 != (0, 0) {
                 (dx, dy) = pad_state.0;
             }
-            action_down |= pad_state.1;
             action_pressed |= pad_state.1 && !session.action_held;
         }
         session.action_held = pad_state.1;
@@ -449,7 +447,6 @@ impl Hub {
             dx,
             dy,
             action_pressed,
-            action_down,
             pointer: field_view.to_world(ui.offset + taps.pos * ui.scale),
             pointer_pressed: taps.pressed && on_field,
             pointer_down: held_this_frame(taps.down, taps.pressed) && on_field,
