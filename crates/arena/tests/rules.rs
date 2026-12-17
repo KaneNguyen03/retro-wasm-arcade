@@ -133,7 +133,7 @@ fn a_beam_burns_for_half_a_second() {
     arena.tiles[at((7, 4))] = Tile::Speed;
     let events = run(&mut arena, 1, seat(1, 0, true));
     assert_eq!(events, [Event::Ko { seat: 1, by: 0 }], "its tenth and last tick: no pickup and no canister from a robot in it");
-    assert_eq!((arena.seats[1].alive, arena.seats[0].kos), (false, 1));
+    assert_eq!((arena.seats[1].alive, arena.seats[1].out, arena.seats[0].kos), (false, BEAM_TICKS - 1, 1));
     stand(&mut arena, 2, (7, 4));
     let taken = [Event::Pickup { seat: 2, at: (7, 4), kind: Tile::Speed }];
     assert_eq!(run(&mut arena, 5, IDLE), taken, "the beam is gone and the pickup it passed over is still there");
@@ -199,6 +199,113 @@ fn pickups_raise_a_robot_to_their_caps_and_no_further() {
 }
 
 #[test]
+fn overtime_shortens_the_fuse_and_adds_a_tile_of_range() {
+    let mut arena = Arena::new(&YARD, 2);
+    arena.tick = OVERTIME_TICK - 1;
+    assert_eq!(run(&mut arena, 1, seat(0, 0, true)), [Event::Planted { seat: 0, at: (0, 0) }]);
+    assert_eq!(run(&mut arena, 1, seat(1, 0, true)), [Event::Overtime, Event::Planted { seat: 1, at: (12, 8) }]);
+    assert_eq!(run(&mut arena, 1, IDLE), [], "overtime is announced once");
+    let before = Canister { at: (0, 0), owner: 0, range: 2, due: OVERTIME_TICK - 1 + FUSE_TICKS };
+    let after = Canister { at: (12, 8), owner: 1, range: 3, due: OVERTIME_TICK + OVERTIME_FUSE_TICKS };
+    assert_eq!(arena.canisters, [before, after]);
+}
+
+#[test]
+fn the_round_ends_with_one_robot_standing_and_then_stays_as_it_is() {
+    let mut arena = Arena::new(&YARD, 2);
+    canister(&mut arena, (12, 8), 0, 0);
+    let events = run(&mut arena, 1, IDLE);
+    assert_eq!(events[1..], [Event::Ko { seat: 1, by: 0 }, Event::End { ranks: [1, 2, 0, 0] }]);
+    let (hash, tick) = (arena.hash(), arena.tick);
+    assert_eq!(run(&mut arena, 30, seat(0, RIGHT, true)), []);
+    assert_eq!((arena.over, arena.hash(), arena.tick), (true, hash, tick));
+}
+
+#[test]
+fn time_up_is_a_draw_ranked_by_knockouts() {
+    let end = |third_out: bool| {
+        let mut arena = Arena::new(&YARD, 4);
+        arena.tick = ROUND_TICKS - 1;
+        for (p, kos) in arena.seats.iter_mut().zip([1, 1, 2, 3]) {
+            p.kos = kos;
+        }
+        (arena.seats[3].alive, arena.seats[3].out) = (false, 100);
+        (arena.seats[2].alive, arena.seats[2].out) = (!third_out, 300);
+        run(&mut arena, 1, IDLE)
+    };
+    assert_eq!(end(false), [Event::End { ranks: [2, 2, 1, 4] }], "standing: more knockouts first, the same share a place");
+    assert_eq!(end(true), [Event::End { ranks: [1, 1, 3, 4] }], "knocked out: the later one first, whatever it scored");
+}
+
+#[test]
+fn the_map_is_whole_and_mirrors_both_ways() {
+    let plain = |row: &str| row.replace(|c: char| c.is_ascii_digit(), "S");
+    let flipped = |row: &str| plain(row).chars().rev().collect::<String>();
+    for (i, row) in ASSEMBLY_HALL.iter().enumerate() {
+        assert_eq!(row.len(), COLS as usize, "row {i}");
+        assert_eq!(plain(row), flipped(row), "row {i} left to right");
+        assert_eq!(plain(row), plain(ASSEMBLY_HALL[ASSEMBLY_HALL.len() - 1 - i]), "row {i} top to bottom");
+    }
+    let arena = Arena::new(&ASSEMBLY_HALL, 4);
+    assert!(arena.seats.iter().all(|p| p.alive), "a start tile for every seat");
+    let cells = |seat: usize| (arena.seats[seat].x / TILE, arena.seats[seat].y / TILE);
+    assert_eq!((cells(0).0, cells(2).1), (cells(1).0, cells(3).1), "seats 1 and 2, and 3 and 4, face each other");
+    let room = |seat: usize| {
+        let (mut open, mut next) = (vec![cells(seat)], 0);
+        while let Some(&(col, row)) = open.get(next) {
+            let around = [(col, row - 1), (col, row + 1), (col - 1, row), (col + 1, row)];
+            open.extend(around.into_iter().filter(|to| arena.tile(*to) == Tile::Floor && !open.contains(to)).collect::<Vec<_>>());
+            next += 1;
+        }
+        open.len()
+    };
+    assert_eq!([room(0), room(1), room(2), room(3)], [8; 4], "open tiles each seat can walk before a crate breaks");
+    let crates = arena.tiles.iter().filter(|t| **t == Tile::Crate).count();
+    let pillars = arena.tiles.iter().filter(|t| **t == Tile::Pillar).count();
+    assert_eq!((pillars, crates), (28, 34), "the draft's pillars, and crates on 38% of the 89 open tiles");
+}
+
+#[test]
+fn every_start_tile_has_a_way_out_of_its_first_blast() {
+    for who in 0..SEATS {
+        let plant = seat(who, 0, true);
+        let mut blast = Arena::new(&ASSEMBLY_HALL, 4);
+        run(&mut blast, FUSE_TICKS + 1, plant);
+        let start = (blast.seats[who].x / TILE, blast.seats[who].y / TILE);
+        assert!(blast.is_hot(start) && !blast.seats[who].alive, "seat {who}: staying put must not be safe");
+
+        let fresh = Arena::new(&ASSEMBLY_HALL, 4);
+        let mut from = [None; CELLS];
+        let (mut queue, mut next) = (vec![start], 0);
+        while blast.is_hot(queue[next]) {
+            let (col, row) = queue[next];
+            for (dir, to) in [(UP, (col, row - 1)), (DOWN, (col, row + 1)), (LEFT, (col - 1, row)), (RIGHT, (col + 1, row))] {
+                if fresh.tile(to) == Tile::Floor && to != start && from[at(to)].is_none() {
+                    from[at(to)] = Some((dir, (col, row)));
+                    queue.push(to);
+                }
+            }
+            next += 1;
+            assert!(next < queue.len(), "seat {who}: no floor tile outside the blast can be walked to");
+        }
+        let mut way = Vec::new();
+        let mut cell = queue[next];
+        while let Some((dir, back)) = from[at(cell)] {
+            way.push(dir);
+            cell = back;
+        }
+
+        let mut arena = Arena::new(&ASSEMBLY_HALL, 4);
+        run(&mut arena, 1, plant);
+        for dir in way.into_iter().rev() {
+            run(&mut arena, 5, seat(who, dir, false));
+        }
+        let events = run(&mut arena, FUSE_TICKS + BEAM_TICKS, IDLE);
+        assert!(events.iter().any(|e| matches!(e, Event::Beam { .. })) && arena.seats[who].alive, "seat {who}: {events:?}");
+    }
+}
+
+#[test]
 fn a_later_beam_takes_over_a_tile_and_its_knockout() {
     let mut arena = Arena::new(&YARD, 4);
     canister(&mut arena, (6, 4), 0, 0);
@@ -256,4 +363,55 @@ fn a_canister_planted_ahead_stops_a_robot_between_two_tiles() {
     assert_eq!(spot(&arena, 0), (42, 30), "past its own tile's centre, with a canister now on the tile ahead");
     run(&mut arena, 1, seat(0, LEFT, false));
     assert_eq!(spot(&arena, 0), centre((0, 0)), "the way back is open");
+}
+
+#[test]
+fn robots_that_go_out_in_the_same_tick_share_a_place_and_keep_their_knockouts() {
+    let mut trade = Arena::new(&YARD, 4);
+    stand(&mut trade, 0, (2, 2));
+    stand(&mut trade, 1, (9, 6));
+    canister(&mut trade, (2, 2), 1, 0);
+    canister(&mut trade, (9, 6), 0, 0);
+    let events = run(&mut trade, 1, IDLE);
+    assert_eq!(events[2..], [Event::Ko { seat: 0, by: 1 }, Event::Ko { seat: 1, by: 0 }], "two still stand: the round goes on");
+    trade.seats[0].kos = 5;
+    trade.tick = ROUND_TICKS - 1;
+    assert_eq!(run(&mut trade, 1, IDLE), [Event::End { ranks: [3, 3, 1, 1] }], "a trade: one place, whatever each scored");
+    assert_eq!((trade.seats[0].kos, trade.seats[1].kos), (5, 1));
+
+    let mut last_two = Arena::new(&YARD, 2);
+    stand(&mut last_two, 1, (1, 0));
+    canister(&mut last_two, (0, 0), 0, 0);
+    let events = run(&mut last_two, 1, IDLE);
+    let both = [Event::Ko { seat: 0, by: 0 }, Event::Ko { seat: 1, by: 0 }];
+    assert_eq!(events[1..], [both[0], both[1], Event::End { ranks: [1, 1, 0, 0] }], "a draw: nobody is first alone");
+    assert_eq!(last_two.seats[0].kos, 1, "the rival counts for the owner, its own knockout does not");
+
+    let mut three = Arena::new(&YARD, 4);
+    (three.seats[3].alive, three.seats[3].out) = (false, 5);
+    for (seat, col) in [(0, 4), (1, 5), (2, 6)] {
+        stand(&mut three, seat, (col, 4));
+    }
+    canister(&mut three, (5, 4), 1, 9);
+    three.tick = 9;
+    assert_eq!(run(&mut three, 1, IDLE).last(), Some(&Event::End { ranks: [1, 1, 1, 4] }));
+    assert_eq!(three.seats[1].kos, 2);
+}
+
+#[test]
+fn a_round_seats_one_to_four_and_ends_when_fewer_than_two_stand() {
+    for players in 0..=9 {
+        let arena = Arena::new(&ASSEMBLY_HALL, players);
+        let seated = arena.seats.iter().take_while(|p| p.alive).count();
+        assert_eq!((seated, arena.players), (usize::from(players.min(4)), players.min(4)), "{players} players");
+        assert_eq!(arena.seats.iter().filter(|p| p.alive).count(), seated, "seats fill in order");
+    }
+    let mut alone = Arena::new(&ASSEMBLY_HALL, 1);
+    assert_eq!(run(&mut alone, ROUND_TICKS, IDLE), [Event::Overtime, Event::End { ranks: [1, 0, 0, 0] }], "one robot plays to time up");
+
+    let mut three = Arena::new(&YARD, 3);
+    canister(&mut three, (12, 0), 0, 0);
+    assert_eq!(run(&mut three, 1, IDLE).last(), Some(&Event::Ko { seat: 2, by: 0 }), "two still stand: no end");
+    canister(&mut three, (12, 8), 0, 1);
+    assert_eq!(run(&mut three, 1, IDLE).last(), Some(&Event::End { ranks: [1, 2, 3, 0] }));
 }

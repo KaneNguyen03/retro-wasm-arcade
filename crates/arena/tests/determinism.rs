@@ -2,7 +2,12 @@ use std::fs;
 
 const LINTS: [&str; 6] = ["arithmetic_side_effects", "expect_used", "float_arithmetic", "indexing_slicing", "panic", "unwrap_used"];
 const KNOWN: [&str; 4] = ["#![forbid(unsafe_code)]", "(COLS * ROWS) as usize", "COLS as usize", "ROWS as usize"];
-const REFUSED: [(&str, &str); 17] = [
+const GENERATOR_MAY: [&str; 3] = [
+    "(((self.next_u64() >> 32) * n as u64) >> 32) as usize",
+    "pub fn chance(&mut self, p: f32) -> bool {",
+    "((self.next_u64() >> 40) as f32) < p * (1u64 << 24) as f32",
+];
+const REFUSED: [(&str, &str); 19] = [
     ("f32", "a float"),
     ("f64", "a float"),
     ("chance(", "the generator's one float method"),
@@ -13,6 +18,8 @@ const REFUSED: [(&str, &str); 17] = [
     ("isize", "a number as wide as a pointer"),
     ("as usize", "a cast to a pointer-wide number: go through u8 or u16 with usize::from"),
     ("usize::try_from", "a pointer-wide conversion: go through u8 or u16 with usize::from"),
+    ("as _", "a cast to a type the compiler picks, which can be usize"),
+    ("try_into", "a conversion to a type the compiler picks, which can be usize"),
     ("usize::MAX", "the pointer width"),
     ("usize::BITS", "the pointer width"),
     ("size_of", "the pointer width"),
@@ -66,6 +73,14 @@ fn the_source_has_no_floats_no_hash_maps_no_clock_and_nothing_as_wide_as_a_point
 }
 
 #[test]
+fn the_generator_the_arena_draws_from_has_no_unsafe_code_and_only_its_known_exceptions() {
+    let rng = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../rng/src/lib.rs")).unwrap();
+    assert!(rng.contains("\n#![forbid(unsafe_code)]\n"), "crates/rng no longer forbids unsafe code");
+    let refused: Vec<&str> = rng.lines().filter(|line| !problems(line).is_empty()).map(str::trim).collect();
+    assert_eq!(refused, GENERATOR_MAY, "crates/rng may hold its float method and one cast of a small number, nothing else the arena is refused");
+}
+
+#[test]
 fn the_source_check_catches_each_thing_it_is_there_for() {
     let bad = [
         "let x = 1.5;",
@@ -75,6 +90,8 @@ fn the_source_check_catches_each_thing_it_is_there_for() {
         "if rng.chance(Default::default()) {}",
         "let i = (big as usize) % CELLS;",
         "let i = usize::try_from(big).ok();",
+        "let i: usize = big as _;",
+        "let i: usize = big.try_into().unwrap_or(0);",
         "if v.capacity() > 8 {}",
         "let w = core::mem::size_of::<usize>();",
         "let m = usize::MAX;",

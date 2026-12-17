@@ -3,11 +3,12 @@
 //!
 //! The same code is meant to run a round offline, on every client of an
 //! online room and on a server that checks a result: the same map, the same
-//! inputs and the same number per tick give the same state on every machine.
-//! So the crate is `no_std`, holds no clock and no generator of its own, and
-//! counts in whole numbers of a fixed width, wrapping or saturating. Nothing
-//! here may panic: a release build aborts on one. The lints below and
-//! `tests/determinism.rs` hold it to that.
+//! inputs and the same number per tick give the same state on every machine
+//! (`docs/adr/0011-arena-lockstep-with-a-server-clock.md`). So the crate is
+//! `no_std`, holds no clock and no generator of its own, and counts in whole
+//! numbers of a fixed width, wrapping or saturating. Nothing here may panic:
+//! a release build aborts on one. The lints below and `tests/determinism.rs`
+//! hold it to that.
 //!
 //! A position is in units, [`TILE`] of them to a tile, so every speed is a
 //! whole number of units per tick. A robot is always on a lane (the line
@@ -16,18 +17,24 @@
 //!
 //! One [`Arena::step`] is one tick, [`TICKS_PER_SECOND`] of them a second:
 //!
-//! 1. Each robot, in seat order, walks, then takes the pickup on its tile
+//! 1. Overtime starts at [`OVERTIME_TICK`]: a canister planted from then on
+//!    has the short fuse and one more tile of range.
+//! 2. Each robot, in seat order, walks, then takes the pickup on its tile
 //!    and plants. Turning between two lanes, it first slides to the nearer lane
 //!    that is open ahead and spends what is left of the step on the turn.
 //!    Robots walk through each other; a canister stops every robot but the
 //!    one standing on it. A robot that walks into a beam does neither.
-//! 2. A canister whose fuse has run out, or whose tile a beam covers, goes
-//!    off: always the one planted first, so a chain resolves in plant order
-//!    and each blast sees the crates the one before it broke. A beam passes
-//!    over a pickup and leaves it.
-//! 3. A robot on a tile a beam covers is knocked out, by the seat whose beam
+//! 3. A canister whose fuse has run out, or whose tile a beam covers, goes
+//!    off. Of those ready at once the one planted first goes next, and each
+//!    blast sees the crates the one before it broke. A beam passes over a
+//!    pickup and leaves it.
+//! 4. A robot on a tile a beam covers is knocked out, by the seat whose beam
 //!    reached that tile last; of two that reach it in one tick, by the one
-//!    whose canister was planted first.
+//!    whose canister went off first. That seat scores it, also when it
+//!    goes out in the same tick; its own knockout never counts.
+//! 5. The round ends with one robot standing, or none, or at [`ROUND_TICKS`].
+//!    Robots that go out in the same tick share a place, whatever they
+//!    scored; robots standing at time up are ranked by their knockouts.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -54,7 +61,10 @@ pub const TILE: i32 = 60;
 pub const TICKS_PER_SECOND: u32 = 20;
 const UNITS_PER_TICK: i32 = TILE / TICKS_PER_SECOND as i32;
 pub const FUSE_TICKS: u32 = 48;
+pub const OVERTIME_FUSE_TICKS: u32 = 32;
 pub const BEAM_TICKS: u32 = 10;
+pub const OVERTIME_TICK: u32 = 90 * TICKS_PER_SECOND;
+pub const ROUND_TICKS: u32 = 120 * TICKS_PER_SECOND;
 pub const MAX_STOCK: u8 = 5;
 pub const MAX_RANGE: u8 = 6;
 pub const MAX_SPEED: u8 = 7;
@@ -71,6 +81,21 @@ pub type Cell = (i32, i32);
 /// A map: [`ROWS`] lines of [`COLS`] characters. `#` is a pillar, `+` a
 /// crate, `1` to `4` the tile a seat starts on, anything else floor.
 pub type Map = [&'static str; ROWS as usize];
+
+/// The first map. Seats 1 and 2 face each other, so do 3 and 4, both halves
+/// mirror and every seat starts with eight open tiles: a round of two is
+/// even, and no seat of four has more room than another.
+pub const ASSEMBLY_HALL: Map = [
+    "..#+..1..+#..",
+    "+#++#...#++#+",
+    ".+.#.+#+.#.+.",
+    "#..+.#+#.+..#",
+    "3.#++...++#.4",
+    "#..+.#+#.+..#",
+    ".+.#.+#+.#.+.",
+    "+#++#...#++#+",
+    "..#+..2..+#..",
+];
 
 /// What a tile holds. The last three are pickups: one more canister out at
 /// once, one more tile of range, one more tile a second.
@@ -106,6 +131,8 @@ pub struct Seat {
     pub speed: u8,
     /// Other robots its beams knocked out.
     pub kos: u8,
+    /// The tick it was knocked out on.
+    pub out: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,11 +162,20 @@ pub enum Event {
     CrateBroken { at: Cell, drop: Tile },
     Pickup { seat: u8, at: Cell, kind: Tile },
     Ko { seat: u8, by: u8 },
+    Overtime,
+    /// Each seat's place, 1 the best and shared when even; 0 for an empty
+    /// seat. A robot standing beats one knocked out. Among those standing
+    /// more knockouts are better. Among the rest only the tick counts: later
+    /// is better, and robots knocked out in the same tick share a place
+    /// whatever they scored, so the last ones going out together draw.
+    End { ranks: [u8; SEATS] },
 }
 
 #[derive(Clone, Debug)]
 pub struct Arena {
     pub tick: u32,
+    pub over: bool,
+    pub players: u8,
     pub tiles: [Tile; CELLS],
     pub hot: [Hot; CELLS],
     pub seats: [Seat; SEATS],
@@ -171,6 +207,8 @@ impl Arena {
     pub fn new(map: &Map, players: u8) -> Arena {
         let mut arena = Arena {
             tick: 0,
+            over: false,
+            players: players.min(SEATS as u8),
             tiles: [Tile::Floor; CELLS],
             hot: [Hot::default(); CELLS],
             seats: [Seat::default(); SEATS],
@@ -184,9 +222,9 @@ impl Arena {
                 _ => Tile::Floor,
             };
             let seat = byte.wrapping_sub(b'1');
-            if let Some(p) = arena.seats.get_mut(usize::from(seat)).filter(|_| seat < players) {
+            if let Some(p) = arena.seats.get_mut(usize::from(seat)).filter(|_| seat < arena.players) {
                 let (x, y) = (centre(i.rem_euclid(COLS)), centre(i.div_euclid(COLS)));
-                *p = Seat { x, y, facing: DOWN, alive: true, stock: 1, range: 2, speed: 4, kos: 0 };
+                *p = Seat { x, y, facing: DOWN, alive: true, stock: 1, range: 2, speed: 4, kos: 0, out: 0 };
             }
         }
         arena
@@ -295,12 +333,31 @@ impl Arena {
         events.push(Event::Beam { seat: c.owner, at: c.at, arms });
     }
 
+    fn ranks(&self) -> [u8; SEATS] {
+        let playing = usize::from(self.players);
+        let key = |p: &Seat| if p.alive { ROUND_TICKS.saturating_add(u32::from(p.kos)) } else { p.out };
+        let mut ranks = [0; SEATS];
+        for (rank, p) in ranks.iter_mut().zip(&self.seats).take(playing) {
+            let better = self.seats.iter().take(playing).filter(|q| key(q) > key(p)).count();
+            *rank = (better as u8).saturating_add(1);
+        }
+        ranks
+    }
+
     /// Plays one tick: `inputs` by seat, and `random`, the tick's number,
     /// which decides what each crate broken in it leaves behind: it seeds an
     /// [`Rng`], one draw a crate, a pickup one time in four. Online
     /// the server sends that number, so no seed gives the pickups away. What
-    /// happened is added to `events`.
+    /// happened is added to `events`. A round that is over stays as it is.
     pub fn step(&mut self, inputs: &[Input; SEATS], random: u32, events: &mut Vec<Event>) {
+        if self.over {
+            return;
+        }
+        let overtime = self.tick >= OVERTIME_TICK;
+        if self.tick == OVERTIME_TICK {
+            events.push(Event::Overtime);
+        }
+
         let mut seats = self.seats;
         for ((p, input), seat) in seats.iter_mut().zip(inputs).zip(0u8..) {
             if !p.alive {
@@ -325,7 +382,8 @@ impl Arena {
             }
             let out = self.canisters.iter().filter(|c| c.owner == seat).count();
             if input.plant && out < usize::from(p.stock) && self.open(at) {
-                self.canisters.push(Canister { at, owner: seat, range: p.range, due: self.tick.wrapping_add(FUSE_TICKS) });
+                let (fuse, range) = if overtime { (OVERTIME_FUSE_TICKS, p.range.saturating_add(1)) } else { (FUSE_TICKS, p.range) };
+                self.canisters.push(Canister { at, owner: seat, range, due: self.tick.wrapping_add(fuse) });
                 events.push(Event::Planted { seat, at });
             }
         }
@@ -342,6 +400,7 @@ impl Arena {
             let Some(h) = index(at).and_then(|i| self.hot.get(i)).filter(|_| p.alive && self.is_hot(at)) else { continue };
             if let Some(victim) = seats.get_mut(usize::from(seat)) {
                 victim.alive = false;
+                victim.out = self.tick;
             }
             if let Some(by) = seats.get_mut(usize::from(h.by)).filter(|_| h.by != seat) {
                 by.kos = by.kos.saturating_add(1);
@@ -351,5 +410,24 @@ impl Arena {
         self.seats = seats;
 
         self.tick = self.tick.wrapping_add(1);
+        let standing = self.seats.iter().filter(|p| p.alive).count();
+        if standing < usize::from(self.players.min(2)) || self.tick >= ROUND_TICKS {
+            self.over = true;
+            events.push(Event::End { ranks: self.ranks() });
+        }
+    }
+
+    /// FNV-1a (64-bit) over the whole state, each number as 4 little-endian
+    /// bytes: two machines that agree on it agree on the round.
+    pub fn hash(&self) -> u64 {
+        let head = [self.tick, u32::from(self.over), u32::from(self.players)];
+        let tiles = self.tiles.iter().zip(&self.hot).flat_map(|(t, h)| [*t as u32, h.until, u32::from(h.by)]);
+        let seats = self.seats.iter().flat_map(|p| {
+            let small = [p.facing, u8::from(p.alive), p.stock, p.range, p.speed, p.kos].map(u32::from);
+            [p.x as u32, p.y as u32, p.out].into_iter().chain(small)
+        });
+        let canisters = self.canisters.iter().flat_map(|c| [c.at.0 as u32, c.at.1 as u32, u32::from(c.owner), u32::from(c.range), c.due]);
+        let numbers = head.into_iter().chain(tiles).chain(seats).chain(canisters);
+        numbers.flat_map(u32::to_le_bytes).fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
     }
 }
