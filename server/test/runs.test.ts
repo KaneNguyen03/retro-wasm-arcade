@@ -137,12 +137,13 @@ describe("runs", () => {
       const finish = (at: number) => call("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body: { score: 900, won: false, seconds: 60 }, now: NOW + at });
       const refused = await finish(60_000);
       expect([refused.status, refused.data]).toEqual([422, { error: "unknown_game", message: "this result is not possible for the game" }]);
-      expect((await finish(61_000)).data.error).toBe("ticket_used");
+      const again = await finish(61_000);
+      expect([again.status, again.data.error]).toEqual([409, "ticket_used"]);
     }
     const spent = await env.DB.prepare("SELECT game, verdict, points, spends FROM tickets WHERE account_id = ? ORDER BY id").bind(a.id).all();
     expect(spent.results).toEqual(retired.map((game) => ({ game, verdict: "unknown_game", points: 0, spends: 1 })));
-    expect([await count("bests"), await count("weekly")]).toEqual([0, 0]);
-    expect((await call("GET", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0 });
+    expect([await count("bests"), await count("weekly"), await count("coin_ledger")]).toEqual([0, 0, 0]);
+    expect((await call("GET", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0, coins: 0 });
     await env.DB.prepare("INSERT INTO bests (account_id, game, score) VALUES (?, 'tank_siege', 5000)").bind(a.id).run();
     const kept = await play(a.key, "hook_miner", 400);
     expect(kept.data).toMatchObject({ points: 15, newBest: true, total: 15, week: 15, runs: 1 });

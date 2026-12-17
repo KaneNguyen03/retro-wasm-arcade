@@ -137,7 +137,7 @@ pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
         })
         .collect();
     let short = count % cols;
-    if count > 1 && short > 0 {
+    if short > 0 {
         let w = (room - GAP * (short as f32 - 1.0)) / short as f32;
         for (k, card) in cards[count - short..].iter_mut().enumerate() {
             (card.x, card.w) = (p + k as f32 * (w + GAP), w);
@@ -1546,7 +1546,7 @@ mod tests {
     fn every_row_of_game_cards_fills_the_column_with_no_hole() {
         for width in [358.0, 390.0, 680.0, 1012.0, 1400.0] {
             let (x, w) = column(width);
-            for count in 2..=7 {
+            for count in 1..=7 {
                 let cards = grid(count, width, 0.0);
                 for (i, card) in cards.iter().enumerate() {
                     let left = if i > 0 && cards[i - 1].y == card.y { cards[i - 1].right() + GAP } else { x };

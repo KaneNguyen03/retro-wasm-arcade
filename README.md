@@ -9,7 +9,7 @@ direction ([how](#how-the-code-is-written-and-reviewed)).
 
 **Play it: <https://arcade.tropicalphim.com>** (desktop, phone or tablet; no install, no sign-up)
 
-<img src="docs/images/lobby.jpg" alt="The lobby: the card games on top, then a featured game with a live preview" width="100%">
+<img src="docs/images/lobby.png" alt="The lobby: a featured game with a live preview and a card for each other game" width="100%">
 
 <img src="docs/images/tien-len-online.jpg" alt="An online Tiến lên table with classic cards, a bot and another player" width="49%"> <img src="docs/images/link-tiles.jpg" alt="Link Tiles: an 8x12 board of paired picture tiles" width="49%">
 

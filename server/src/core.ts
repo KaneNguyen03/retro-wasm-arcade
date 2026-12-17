@@ -1,7 +1,7 @@
 import coreWasm from "./core.wasm";
 
 /** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
-export const ABI = 12;
+export const ABI = 13;
 
 /** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {
