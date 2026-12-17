@@ -41,6 +41,7 @@ The entry point for an agent working in this repo. It is kept short on purpose: 
 | Build quirks, deploy, what was verified at handoff | `docs/project-notes.md` |
 | The arcade server: API, accounts, caps, board, provisioning, the card-game plan | `docs/backend.md` |
 | Online Tiến lên and Poker tables: protocol, state machine, coins and chip dumping, free-plan limits, PoC and deploy steps | `docs/online-tables.md` |
+| The bomb arena (Bomb Factory) simulation: the tick, inputs, events, the state hash, its determinism rules; why lockstep | the crate docs of `crates/arena/src/lib.rs`, `docs/adr/0011-arena-lockstep-with-a-server-clock.md` |
 | Build, deploy and Jenkins setup | `docs/build-and-deploy.md` |
 
 Things that trip agents up:

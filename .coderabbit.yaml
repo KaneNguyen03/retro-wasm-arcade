@@ -136,15 +136,17 @@ reviews:
     - path: "crates/arena/**"
       instructions: |
         The Bomb Factory simulation: one tick at a time, from each seat's input and one random number per
-        tick, to a new state and a list of events. Meant to run the same on every client and, later, on the
-        server. #![no_std] with alloc only, no dependencies (tools/architecture/check.js); nothing links it yet.
+        tick, to a new state, a list of events and a hash. Meant to run the same on every client and, later, on
+        the server (docs/adr/0011). #![no_std] with alloc only, no dependencies (tools/architecture/check.js);
+        nothing links it yet.
         It must stay deterministic and must not panic (a release build aborts): whole numbers of a fixed width
         only, arithmetic that wraps or saturates, .get() instead of an index, no float, no hash map, no clock, no
         randomness but the tick's number. The clippy lints denied at the top of src/lib.rs and
         tests/determinism.rs enforce it: flag a lint removed or allowed, usize in the state, and an iteration
         order that depends on anything but the state.
-        Flag: a rule change without its test in tests/rules.rs; anything that copies the names, characters,
-        items or maps of a commercial bomb game (AGENTS.md, "Original games").
+        Flag: a rule change without its test in tests/rules.rs and without a new golden hash in tests/replay.rs
+        stated in the PR; a field added to the state that Arena::hash does not cover; anything that copies the
+        names, characters, items or maps of a commercial bomb game (AGENTS.md, "Original games").
 
     - path: "crates/core-wasm/**"
       instructions: |

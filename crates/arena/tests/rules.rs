@@ -132,7 +132,7 @@ fn a_beam_burns_for_half_a_second() {
     stand(&mut arena, 1, (7, 4));
     let events = run(&mut arena, 1, IDLE);
     assert_eq!(events, [Event::Ko { seat: 1, by: 0 }], "its tenth and last tick");
-    assert_eq!((arena.seats[1].alive, arena.seats[0].kos), (false, 1));
+    assert_eq!((arena.seats[1].alive, arena.seats[1].out, arena.seats[0].kos), (false, BEAM_TICKS - 1, 1));
     stand(&mut arena, 2, (7, 4));
     assert_eq!(run(&mut arena, 5, IDLE), []);
 }
@@ -194,4 +194,98 @@ fn pickups_raise_a_robot_to_their_caps_and_no_further() {
     assert_eq!(arena.tile((0, 0)), Tile::Floor, "a pickup past the cap is still taken");
     run(&mut arena, 1, seat(0, RIGHT, false));
     assert_eq!(spot(&arena, 0), (51, 30), "seven tiles a second");
+}
+
+#[test]
+fn overtime_shortens_the_fuse_and_adds_a_tile_of_range() {
+    let mut arena = Arena::new(&YARD, 2);
+    arena.tick = OVERTIME_TICK - 1;
+    assert_eq!(run(&mut arena, 1, seat(0, 0, true)), [Event::Planted { seat: 0, at: (0, 0) }]);
+    assert_eq!(run(&mut arena, 1, seat(1, 0, true)), [Event::Overtime, Event::Planted { seat: 1, at: (12, 8) }]);
+    assert_eq!(run(&mut arena, 1, IDLE), [], "overtime is announced once");
+    let before = Canister { at: (0, 0), owner: 0, range: 2, due: OVERTIME_TICK - 1 + FUSE_TICKS };
+    let after = Canister { at: (12, 8), owner: 1, range: 3, due: OVERTIME_TICK + OVERTIME_FUSE_TICKS };
+    assert_eq!(arena.canisters, [before, after]);
+}
+
+#[test]
+fn the_round_ends_with_one_robot_standing_and_then_stays_as_it_is() {
+    let mut arena = Arena::new(&YARD, 2);
+    canister(&mut arena, (12, 8), 0, 0);
+    let events = run(&mut arena, 1, IDLE);
+    assert_eq!(events[1..], [Event::Ko { seat: 1, by: 0 }, Event::End { ranks: [1, 2, 0, 0] }]);
+    let (hash, tick) = (arena.hash(), arena.tick);
+    assert_eq!(run(&mut arena, 30, seat(0, RIGHT, true)), []);
+    assert_eq!((arena.over, arena.hash(), arena.tick), (true, hash, tick));
+}
+
+#[test]
+fn time_up_is_a_draw_ranked_by_knockouts() {
+    let end = |third_out: bool| {
+        let mut arena = Arena::new(&YARD, 4);
+        arena.tick = ROUND_TICKS - 1;
+        for (p, kos) in arena.seats.iter_mut().zip([1, 1, 2, 3]) {
+            p.kos = kos;
+        }
+        (arena.seats[3].alive, arena.seats[3].out) = (false, 100);
+        (arena.seats[2].alive, arena.seats[2].out) = (!third_out, 300);
+        run(&mut arena, 1, IDLE)
+    };
+    assert_eq!(end(false), [Event::End { ranks: [2, 2, 1, 4] }], "standing: more knockouts first, the same share a place");
+    assert_eq!(end(true), [Event::End { ranks: [1, 1, 3, 4] }], "knocked out: the later one first, whatever it scored");
+}
+
+#[test]
+fn the_map_is_whole_and_mirrors_both_ways() {
+    let plain = |row: &str| row.replace(|c: char| c.is_ascii_digit(), "S");
+    let flipped = |row: &str| plain(row).chars().rev().collect::<String>();
+    for (i, row) in ASSEMBLY_HALL.iter().enumerate() {
+        assert_eq!(row.len(), COLS as usize, "row {i}");
+        assert_eq!(plain(row), flipped(row), "row {i} left to right");
+        assert_eq!(plain(row), plain(ASSEMBLY_HALL[ASSEMBLY_HALL.len() - 1 - i]), "row {i} top to bottom");
+    }
+    let arena = Arena::new(&ASSEMBLY_HALL, 4);
+    assert!(arena.seats.iter().all(|p| p.alive), "a start tile for every seat");
+    let cells = |seat: usize| (arena.seats[seat].x / TILE, arena.seats[seat].y / TILE);
+    assert_eq!((cells(0).0, cells(2).1), (cells(1).0, cells(3).1), "seats 1 and 2, and 3 and 4, face each other");
+}
+
+#[test]
+fn every_start_tile_has_a_way_out_of_its_first_blast() {
+    for who in 0..SEATS {
+        let plant = seat(who, 0, true);
+        let mut blast = Arena::new(&ASSEMBLY_HALL, 4);
+        run(&mut blast, FUSE_TICKS + 1, plant);
+        let start = (blast.seats[who].x / TILE, blast.seats[who].y / TILE);
+        assert!(blast.is_hot(start) && !blast.seats[who].alive, "seat {who}: staying put must not be safe");
+
+        let fresh = Arena::new(&ASSEMBLY_HALL, 4);
+        let mut from = [None; CELLS];
+        let (mut queue, mut next) = (vec![start], 0);
+        while blast.is_hot(queue[next]) {
+            let (col, row) = queue[next];
+            for (dir, to) in [(UP, (col, row - 1)), (DOWN, (col, row + 1)), (LEFT, (col - 1, row)), (RIGHT, (col + 1, row))] {
+                if fresh.tile(to) == Tile::Floor && to != start && from[at(to)].is_none() {
+                    from[at(to)] = Some((dir, (col, row)));
+                    queue.push(to);
+                }
+            }
+            next += 1;
+            assert!(next < queue.len(), "seat {who}: no floor tile outside the blast can be walked to");
+        }
+        let mut way = Vec::new();
+        let mut cell = queue[next];
+        while let Some((dir, back)) = from[at(cell)] {
+            way.push(dir);
+            cell = back;
+        }
+
+        let mut arena = Arena::new(&ASSEMBLY_HALL, 4);
+        run(&mut arena, 1, plant);
+        for dir in way.into_iter().rev() {
+            run(&mut arena, 5, seat(who, dir, false));
+        }
+        let events = run(&mut arena, FUSE_TICKS + BEAM_TICKS, IDLE);
+        assert!(events.iter().any(|e| matches!(e, Event::Beam { .. })) && arena.seats[who].alive, "seat {who}: {events:?}");
+    }
 }
