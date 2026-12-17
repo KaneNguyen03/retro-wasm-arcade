@@ -101,8 +101,8 @@ fn every_round_of_bots_ends_and_the_same_seed_plays_the_same_round() {
         }
     }
     let (arena, events) = round(&[Some(NORMAL), Some(EASY), Some(NORMAL), Some(EASY)], 7);
-    assert_eq!((arena.tick, places(&events)), (ROUND_TICKS, [1, 3, 1, 4]), "two Normal bots standing at time up, level on knockouts");
-    assert_eq!(arena.hash(), 0xe24f_3e1c_c352_fafa, "the golden round of four bots came out differently: if a rule or a bot changed on purpose, pin the new hash");
+    assert_eq!((arena.tick, places(&events)), (ROUND_TICKS, [2, 3, 1, 4]), "two Normal bots standing at time up, the third seat with more knockouts");
+    assert_eq!(arena.hash(), 0x451d_aaa0_e654_5790, "the golden round of four bots came out differently: if a rule or a bot changed on purpose, pin the new hash");
 }
 
 #[test]
@@ -165,4 +165,70 @@ fn a_bot_takes_a_near_pickup_never_plants_into_a_dead_end_and_leaves_an_empty_se
         assert_eq!(bot.input(&nook, 0), Input::default(), "a crate beside it, and nowhere to go from the blast");
         nook.step(&IDLE, 0, &mut Vec::new());
     }
+}
+
+const HALL: Map = ["#############", "#...........#", "#...........#", "#...........#", "#...........#", "#...........#", "#...........#", "#...........#", "#############"];
+
+fn robot(arena: &mut Arena, seat: usize, cell: Cell) {
+    arena.seats[seat] = Seat { x: cell.0 * TILE + TILE / 2, y: cell.1 * TILE + TILE / 2, facing: DOWN, alive: true, stock: 1, range: 2, speed: 4, kos: 0, out: 0 };
+}
+
+#[test]
+fn a_bot_does_not_count_on_a_way_out_past_a_rival() {
+    const CORRIDOR: Map = ["#############", "#1.2........#", "#############", "#############", "#############", "#############", "#############", "#############", "#############"];
+    let arena = Arena::new(&CORRIDOR, 2);
+    let (mut inner, mut outer) = (Bot::new(NORMAL), Bot::new(NORMAL));
+    assert!(!inner.input(&arena, 0).plant, "its only way out is past the rival, who can plant there too");
+    assert!(outer.input(&arena, 1).plant, "the rival's way out is the open end");
+    let (_, events) = play(arena, &[Some(NORMAL), Some(NORMAL)], 0);
+    let knockouts: Vec<&Event> = events.iter().filter(|e| matches!(e, Event::Ko { .. })).collect();
+    assert_eq!(knockouts, [&Event::Ko { seat: 0, by: 1 }], "shut in by the rival's canister, not by its own");
+}
+
+#[test]
+fn a_pickup_in_reach_is_not_worth_a_canister() {
+    let mut arena = Arena::new(&HALL, 2);
+    robot(&mut arena, 0, (1, 1));
+    robot(&mut arena, 1, (11, 7));
+    arena.tiles[at((3, 1))] = Tile::Range;
+    arena.canisters.push(Canister { at: (3, 3), owner: 1, range: 2, due: 40 });
+    assert_eq!(Bot::new(NORMAL).input(&arena, 0), Input::default(), "a beam is coming to the pickup, so it does not fetch it, and a beam passes over a pickup, so it does not plant for it");
+    arena.tiles[at((3, 1))] = Tile::Crate;
+    assert_eq!(Bot::new(NORMAL).input(&arena, 0), Input::default(), "nor for a crate the rival's canister will break anyway");
+    arena.tiles[at((2, 1))] = Tile::Crate;
+    assert!(Bot::new(NORMAL).input(&arena, 0).plant, "a crate nothing else will break is worth one");
+}
+
+#[test]
+fn a_bot_flees_the_way_it_can_leave_its_tile_in_time() {
+    let mut arena = Arena::new(&HALL, 2);
+    robot(&mut arena, 0, (2, 2));
+    robot(&mut arena, 1, (11, 7));
+    (arena.seats[0].x, arena.seats[0].speed) = (2 * TILE + 51, 7);
+    arena.canisters.push(Canister { at: (2, 2), owner: 1, range: 0, due: 1 });
+    let mut bot = Bot::new(NORMAL);
+    assert_eq!(bot.input(&arena, 0).dir, RIGHT, "9 units from the tile to its right; up is nearer by tiles but 21 units back to the lane first");
+    let (arena, events) = play(arena, &[Some(NORMAL), None], 0);
+    assert!(arena.seats[0].alive || !events.contains(&Event::Ko { seat: 0, by: 1 }), "{events:?}");
+
+    let mut arena = Arena::new(&HALL, 2);
+    robot(&mut arena, 0, (2, 1));
+    robot(&mut arena, 1, (11, 7));
+    (arena.seats[0].x, arena.seats[0].facing) = (2 * TILE, LEFT);
+    arena.canisters.push(Canister { at: (1, 3), owner: 1, range: 1, due: 30 });
+    arena.canisters.push(Canister { at: (5, 1), owner: 1, range: 4, due: 30 });
+    assert_eq!(Bot::new(NORMAL).input(&arena, 0).dir, RIGHT, "halfway between two lanes and facing left, down would slide it to the other lane, off its way: it centres first");
+}
+
+#[test]
+fn a_bot_holds_nothing_down_for_a_seat_that_cannot_play() {
+    let mut arena = Arena::new(&ASSEMBLY_HALL, 3);
+    for seat in 3..=9 {
+        assert_eq!(Bot::new(NORMAL).input(&arena, seat), Input::default(), "seat {seat} is empty or is no seat");
+    }
+    assert_ne!(Bot::new(NORMAL).input(&arena, 2), Input::default());
+    arena.seats[2].alive = false;
+    assert_eq!(Bot::new(NORMAL).input(&arena, 2), Input::default(), "knocked out");
+    arena.over = true;
+    assert_eq!(Bot::new(NORMAL).input(&arena, 0), Input::default(), "the round is over");
 }

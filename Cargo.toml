@@ -39,8 +39,6 @@ opt-level = 3
 [profile.dev.package.core-wasm]
 opt-level = 3
 
-# The arena's tests play hundreds of whole rounds of bots (crates/arena/tests):
-# seconds optimised, minutes not.
 [profile.dev.package.arena]
 opt-level = 3
 

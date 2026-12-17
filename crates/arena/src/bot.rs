@@ -5,26 +5,37 @@
 //! tick from which it may plant again, so the same round gives the same bot
 //! moves on every machine, and a bot can take a seat over at any tick.
 //!
+//! That memory is not in [`Arena::hash`]: it follows from the log. Online
+//! the room steps no rules, so it only adds to the log the tick from which
+//! a seat is a bot's and the [`Level`]; every client, and the judge's
+//! replay, then starts that seat's [`Bot::new`] at that tick and feeds its
+//! input in as it would a player's.
+//!
 //! Each tick, in this order:
 //!
 //! 1. If a beam is coming to its tile, it walks to the nearest tile no beam
-//!    is coming to, through tiles it will have left before their beams,
-//!    timed from where it stands, in units.
+//!    is coming to, through tiles it will have left before their beams, its
+//!    own first: timed from where it stands, in units, the slide to a lane
+//!    counted. It takes a way with two ticks to spare if there is one.
 //! 2. It walks to a pickup at most [`NEAR`] tiles away.
 //! 3. On a tile where a canister would break a crate or catch a rival, it
 //!    plants, but only if it could still walk out of the blast afterwards
-//!    with a tick to spare.
+//!    with three ticks to spare and without passing a rival, who could
+//!    plant in its way.
 //! 4. Otherwise it walks to the nearest such tile, trying the four nearest
 //!    for a way out.
 //!
 //! Outside step 1 it never enters a tile a beam is coming to. A [`Level`] is
 //! what a bot sees of the danger and how often it plants: nothing hidden.
 //!
+//! Halfway between two lanes the sim may slide a robot to the other lane;
+//! there the bot centres itself first, so it walks the way it planned.
+//!
 //! The work of a tick is bounded and uses no heap: at most five forecasts
 //! (each canister out goes off once in one, at most 64 of them) and five
 //! searches over the [`CELLS`] tiles.
 
-use crate::{along, centre, index, Arena, Canister, Cell, Input, Seat, Tile, CELLS, COLS, NEVER, RIGHT, TILE, UNITS_PER_TICK, UP};
+use crate::{along, centre, index, Arena, Canister, Cell, Input, Seat, Tile, CELLS, COLS, DOWN, NEVER, RIGHT, TILE, UNITS_PER_TICK, UP};
 
 /// How far a bot goes for a pickup, in tiles.
 pub const NEAR: u8 = 6;
@@ -132,11 +143,12 @@ impl Bot {
     }
 
     /// What `seat` holds down this tick. Nothing if the seat is empty or
-    /// knocked out.
+    /// knocked out, or the round is over.
     pub fn input(&mut self, arena: &Arena, seat: u8) -> Input {
-        let Some(me) = arena.seats.get(usize::from(seat)).filter(|p| p.alive) else { return Input::default() };
-        let (now, here) = (arena.tick, tile_of(me));
+        let Some(me) = arena.seats.get(usize::from(seat)).filter(|p| p.alive && !arena.over) else { return Input::default() };
+        let (now, here, at) = (arena.tick, tile_of(me), (me.x, me.y));
         let units = i32::from(me.speed.max(1)).wrapping_mul(UNITS_PER_TICK);
+        let rival = |at: Cell| arena.seats.iter().zip(0u8..).any(|(p, s)| s != seat && p.alive && tile_of(p) == at);
         let gone = |from: (i32, i32), first: u8, steps: u8| {
             let start = (from.0.div_euclid(TILE), from.1.div_euclid(TILE));
             let to = along(start, first, 1).next().map_or(start, |(_, to)| to);
@@ -144,21 +156,35 @@ impl Bot {
             let far = lead.wrapping_add(i32::from(steps).wrapping_sub(1).wrapping_mul(TILE)).wrapping_add(TILE / 2).wrapping_add(units);
             u32::try_from(far.div_euclid(units)).unwrap_or(0)
         };
-        let way_out = |danger: &[u32; CELLS], from: (i32, i32), spare: u32| {
-            let in_time = |k: usize, steps: u8, first: u8| {
-                let by = now.saturating_add(gone(from, first, steps)).saturating_add(spare);
-                danger.get(k).is_some_and(|at| *at > by)
+        let way_out = |danger: &[u32; CELLS], from: (i32, i32), spare: u32, past_rivals: bool| {
+            let start = (from.0.div_euclid(TILE), from.1.div_euclid(TILE));
+            let left_by = |k: usize, first: u8, steps: u8| {
+                let last_move = now.saturating_add(gone(from, first, steps)).saturating_add(spare);
+                danger.get(k).is_some_and(|beam| beam.saturating_add(2) > last_move)
             };
-            let ways = reach(arena, (from.0.div_euclid(TILE), from.1.div_euclid(TILE)), in_time);
+            let in_time = |k: usize, steps: u8, first: u8| {
+                let off_its_tile = index(start).is_some_and(|own| left_by(own, first, 0));
+                off_its_tile && left_by(k, first, steps) && (past_rivals || !rival(cell(k)))
+            };
+            let ways = reach(arena, start, in_time);
             let safe = ways.nearest().find(|k| danger.get(*k) == Some(&NEVER));
             (ways, safe)
         };
-        let walk = |dir: u8| Input { dir, plant: false };
+        let walk = |dir: u8| {
+            let (mut after, to) = (*me, along(here, dir, 1).next().map_or(here, |(_, to)| to));
+            arena.walk(&mut after, dir);
+            let strays = ![here, to].contains(&tile_of(&after));
+            let centring = if me.x.rem_euclid(TILE) == 0 { RIGHT } else { DOWN };
+            Input { dir: if strays { centring } else { dir }, plant: false }
+        };
 
         let (danger, left) = self.sees(arena, seat, None);
         let safe = |k: usize| danger.get(k) == Some(&NEVER);
         if !index(here).is_some_and(safe) {
-            let (ways, out) = way_out(&danger, (me.x, me.y), 0);
+            let (ways, out) = match way_out(&danger, at, 2, true) {
+                (_, None) => way_out(&danger, at, 0, true),
+                found => found,
+            };
             let last = ways.nearest().max_by_key(|k| danger.get(*k).copied().unwrap_or(0));
             return walk(out.or(last).map_or(0, |k| ways.dir(k)));
         }
@@ -169,20 +195,19 @@ impl Bot {
             return walk(ways.dir(k));
         }
 
-        let rival = |at: Cell| arena.seats.iter().zip(0u8..).any(|(p, s)| s != seat && p.alive && tile_of(p) == at);
         let worth = |k: &usize| {
             let plan = arena.canister(seat, me, cell(*k));
             let catches = |dir: u8| {
                 let reached = along(plan.at, dir, plan.range).map(|(_, at)| at);
                 let mut tiles = reached.map(|at| (at, index(at).and_then(|i| left.get(i)).copied().unwrap_or(Tile::Pillar)));
-                tiles.find(|(at, tile)| *tile != Tile::Floor || rival(*at)).is_some_and(|(_, tile)| tile != Tile::Pillar)
+                tiles.find(|(at, tile)| matches!(tile, Tile::Pillar | Tile::Crate) || rival(*at)).is_some_and(|(_, tile)| tile != Tile::Pillar)
             };
             rival(plan.at) || (UP..=RIGHT).any(catches)
         };
         let escapes = |k: &usize| {
             let plan = arena.canister(seat, me, cell(*k));
-            let from = if plan.at == here { (me.x, me.y) } else { (centre(plan.at.0), centre(plan.at.1)) };
-            way_out(&self.sees(arena, seat, Some(plan)).0, from, 1).1.is_some()
+            let from = if plan.at == here { at } else { (centre(plan.at.0), centre(plan.at.1)) };
+            way_out(&self.sees(arena, seat, Some(plan)).0, from, 3, false).1.is_some()
         };
         let Some(goal) = ways.nearest().filter(worth).take(TRIES).find(escapes) else { return Input::default() };
         if ways.steps(goal) > 0 {
