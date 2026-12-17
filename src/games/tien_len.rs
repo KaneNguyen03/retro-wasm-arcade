@@ -14,9 +14,8 @@
 //! a run of its own. Ván tiếp deals the next hand; the run ends when the
 //! player leaves the table, a win when they are ahead there.
 //!
-//! Look: a night table under neon, cards with dark glass faces and suits in
-//! four colours, a lattice back, and three robot players of our own. Card
-//! games here are for fun: nothing is wagered, no chips.
+//! Look: the calm card table (`cards_art`, `table`) and three robot players
+//! of our own. Card games here are for fun: nothing is wagered, no chips.
 
 use crate::card_lobby::{self as lobby, Picker};
 use crate::card_ui::{self, SheetRow};
@@ -2251,10 +2250,6 @@ impl ArcadeGame for TienLen {
 
     fn added(&self) -> u32 {
         super::day(2026, 11, 28)
-    }
-
-    fn glow(&self) -> bool {
-        deck::glow()
     }
 
     fn interrupted(&mut self) {

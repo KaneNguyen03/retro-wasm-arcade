@@ -6,7 +6,7 @@
 use crate::art::hex;
 use macroquad::prelude::Color;
 
-/// The colours of one look (Classic or Neon) on one felt.
+/// The colours of the card rooms on one felt.
 pub struct Palette {
     pub bg: Color,
     pub s1: Color,
@@ -44,10 +44,9 @@ pub struct Palette {
     pub suit4: [Color; 4],
     pub court: Color,
     pub back_field: Color,
-    pub neon: bool,
 }
 
-/// The page and table background, the same in both looks.
+/// The page and table background.
 pub const BG: Color = hex(0x121628);
 /// 1 dp decorative hairlines.
 pub const LINE: Color = hex(0x343b5a);
@@ -94,7 +93,6 @@ const CLASSIC_GREEN: Palette = Palette {
     suit4: [hex(0x1c1f2a), hex(0xc02436), hex(0xa35200), hex(0x1f5fa8)],
     court: hex(0xefe6d6),
     back_field: hex(0x2f3a7a),
-    neon: false,
 };
 
 const CLASSIC_BLUE: Palette = Palette {
@@ -103,32 +101,18 @@ const CLASSIC_BLUE: Palette = Palette {
     ..CLASSIC_GREEN
 };
 
-const NEON: Palette = Palette {
-    felt_c: hex(0x33376a),
-    felt_e: hex(0x20244a),
-    face: hex(0x2e3866),
-    face_edge: hex(0x8a94d0),
-    red: hex(0xf07a93),
-    black: hex(0xe8eaf6),
-    suit4: [hex(0x6cc3ee), hex(0xf07a93), hex(0xf2b35a), hex(0x7fd39a)],
-    court: hex(0x2e3866),
-    back_field: hex(0x1d2747),
-    neon: true,
-    ..CLASSIC_GREEN
-};
-
-/// The palette of a card look (`neon`) on a felt (`blue`: the second
-/// swatch, stored as `cards.red_felt`). The Neon look has one felt.
-pub fn pal(neon: bool, blue: bool) -> &'static Palette {
-    match (neon, blue) {
-        (true, _) => &NEON,
-        (false, true) => &CLASSIC_BLUE,
-        (false, false) => &CLASSIC_GREEN,
+/// The palette on a felt (`blue`: the second swatch, stored as
+/// `cards.red_felt`).
+pub fn pal(blue: bool) -> &'static Palette {
+    if blue {
+        &CLASSIC_BLUE
+    } else {
+        &CLASSIC_GREEN
     }
 }
 
 /// The surfaces, text and accent of the hub and every screen round the
-/// tables: the same in both card looks.
+/// tables.
 pub const CHROME: &Palette = &CLASSIC_GREEN;
 
 /// The soft light behind the hub's header.
@@ -172,7 +156,7 @@ pub mod motion {
     pub const SWEEP: f32 = 0.38;
 }
 
-/// The colours of the emoji drawn in code (`src/emoji.rs`), the same in both looks.
+/// The colours of the emoji drawn in code (`src/emoji.rs`).
 pub mod emoji {
     use super::{hex, Color, CLASSIC_GREEN, SEAT_HUES};
     /// Every head: a pale butter, apart from the gold kept for amounts.

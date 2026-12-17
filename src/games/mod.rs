@@ -165,11 +165,6 @@ pub trait ArcadeGame {
         Chrome::Arcade
     }
 
-    /// Whether the glow pass may run while the game is on screen.
-    fn glow(&self) -> bool {
-        true
-    }
-
     /// The hub skipped this frame's update for the pause sheet: a press under
     /// way must not act once play resumes.
     fn interrupted(&mut self) {}

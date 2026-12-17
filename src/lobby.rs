@@ -18,7 +18,7 @@ use crate::points::{self, Board, Ledger};
 use crate::sound::{self, Setting, Sfx};
 use crate::theme::{self, ty};
 use crate::ui::{self, ink, Icon, Insets, Scroll, Taps};
-use crate::{harness, post, table, table_ui, tables};
+use crate::{harness, table, table_ui, tables};
 use cards::{Card, Rank, Suit};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
@@ -262,9 +262,7 @@ const AUTO_KEY: &str = "tl.auto";
 pub fn auto_finish_on() -> bool {
     store_get(AUTO_KEY) != 2
 }
-/// Sound, music, vibration, glow, motion, auto-finish, language, card
-/// style, felt, drag, four-colour and auto-flip.
-const SETTINGS_ROWS: f32 = 12.0;
+const SETTINGS_ROWS: f32 = 10.0;
 
 /// Reads the reduced-motion choice: the stored one, else the system's.
 pub fn init_motion() {
@@ -1101,13 +1099,11 @@ impl Lobby {
         let setting = sound::setting();
         let sound_on = setting != Setting::Silent;
         let music_on = setting == Setting::All;
-        let glow_on = post::active();
         let mut y = region.y + 4.0 - off;
-        let rows: [(Icon, S, &str, bool, bool); 6] = [
+        let rows: [(Icon, S, &str, bool, bool); 5] = [
             (Icon::Speaker, S::Sound, "sound", sound_on, true),
             (Icon::Music, S::Music, "music", music_on, sound_on),
             (Icon::Vibrate, S::Vibrate, "vibrate", crate::device::vibration() && crate::device::can_vibrate(), crate::device::can_vibrate()),
-            (Icon::Sun, S::Glow, "glow", glow_on, true),
             (Icon::Motion, S::Motion, "motion", reduced, true),
             (Icon::Games, S::AutoFinish, "auto_finish", auto_finish_on(), true),
         ];
@@ -1140,10 +1136,6 @@ impl Lobby {
                     "music" => {
                         self.music_wanted = !on;
                         set_audio(if on { Setting::EffectsOnly } else { Setting::All });
-                    }
-                    "glow" => {
-                        post::toggle();
-                        sound::play(Sfx::Select);
                     }
                     "vibrate" => {
                         crate::device::set_vibration(!on);
@@ -1195,19 +1187,15 @@ impl Lobby {
         y += row_h;
         let mut cards = deck::settings();
         let mut changed = false;
-        // Card and table styles, Tiến lên's drag, then the colour-blind-
-        // friendly deck and Poker's flip.
-        for (icon, name, names, targets, on, enabled) in [
-            (Icon::Cards, S::CardStyle, [S::CardsClassic, S::CardsNeon], ["cards_classic", "cards_neon"], cards.neon, true),
-            (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltBlue], ["felt_green", "felt_red"], cards.red_felt, !cards.neon),
-            (Icon::Cards, S::DragMode, [S::DragArrange, S::DragSelect], ["drag_arrange", "drag_select"], cards.drag_select, true),
+        for (icon, name, names, targets, on) in [
+            (Icon::Table, S::TableFelt, [S::FeltGreen, S::FeltBlue], ["felt_green", "felt_red"], cards.red_felt),
+            (Icon::Cards, S::DragMode, [S::DragArrange, S::DragSelect], ["drag_arrange", "drag_select"], cards.drag_select),
         ] {
             let r = Rect::new(left, y, right - left, row_h - 6.0);
-            let c = if enabled { pal::CYAN } else { pal::DIM };
-            ui::draw_icon(icon, vec2(r.x + 18.0, r.center().y), 20.0, c, cx.clock);
+            ui::draw_icon(icon, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
             let (seg_w, titled) = segments(r.w, tr(name), names.map(tr), text_width);
             if titled {
-                row_title(tr(name), (name == S::DragMode).then_some("Tiến lên"), r, r.w - 54.0 - seg_w, if enabled { pal::WHITE } else { pal::DIM });
+                row_title(tr(name), (name == S::DragMode).then_some("Tiến lên"), r, r.w - 54.0 - seg_w, pal::WHITE);
             }
             let seg = Rect::new(r.right() - seg_w, r.center().y - 22.0, seg_w, 44.0);
             art::rrect(seg, 22.0, ink::LINE);
@@ -1215,17 +1203,16 @@ impl Lobby {
                 let half = Rect::new(seg.x + i as f32 * seg.w / 2.0, seg.y, seg.w / 2.0, seg.h);
                 let picked = on == (i == 1);
                 if picked {
-                    art::rrect(Rect::new(half.x + 3.0, half.y + 3.0, half.w - 6.0, half.h - 6.0), 19.0, if t.held(half) && enabled { shade(c, 0.8) } else { c });
-                } else if t.held(half) && enabled {
+                    art::rrect(Rect::new(half.x + 3.0, half.y + 3.0, half.w - 6.0, half.h - 6.0), 19.0, if t.held(half) { shade(pal::CYAN, 0.8) } else { pal::CYAN });
+                } else if t.held(half) {
                     art::rrect(Rect::new(half.x + 3.0, half.y + 3.0, half.w - 6.0, half.h - 6.0), 19.0, alpha(pal::WHITE, 0.12));
                 }
                 ui::center_fit(tr(label), half.center().x, half.center().y + 5.0, 15.0, half.w - 14.0, if picked { pal::INK } else { ink::SOFT });
                 if visible(half) {
                     harness::target(targets[i], half, cx.ui.scale);
                 }
-                if t.tapped(half) && !picked && enabled {
+                if t.tapped(half) && !picked {
                     match name {
-                        S::CardStyle => cards.neon = i == 1,
                         S::TableFelt => cards.red_felt = i == 1,
                         _ => cards.drag_select = i == 1,
                     }
@@ -1236,13 +1223,12 @@ impl Lobby {
             y += row_h;
         }
         let r = Rect::new(left, y, right - left, row_h - 6.0);
-        let enabled = !cards.neon;
-        ui::draw_icon(Icon::Cards, vec2(r.x + 18.0, r.center().y), 20.0, if enabled { pal::CYAN } else { pal::DIM }, cx.clock);
-        row_title(tr(S::FourColour), (!enabled).then(|| tr(S::ClassicOnly)), r, r.w - 114.0, if enabled { pal::WHITE } else { pal::DIM });
+        ui::draw_icon(Icon::Cards, vec2(r.x + 18.0, r.center().y), 20.0, pal::CYAN, cx.clock);
+        row_title(tr(S::FourColour), None, r, r.w - 114.0, pal::WHITE);
         if visible(r) {
             harness::target("cards_four", r, cx.ui.scale);
         }
-        if ui::switch(&t, r, cards.four_colour, pal::CYAN, enabled) {
+        if ui::switch(&t, r, cards.four_colour, pal::CYAN, true) {
             cards.four_colour = !cards.four_colour;
             changed = true;
         }
@@ -1277,7 +1263,7 @@ impl Lobby {
 
 /// The settings sheet at rest: the panel, whether it rises from the bottom
 /// (phones held upright) rather than sitting in the middle, the row height,
-/// and the region under the title where the rows scroll. Twelve rows of 60,
+/// and the region under the title where the rows scroll. Rows of 60,
 /// closer together on a short window, within the safe area; on a window too
 /// short even for rows of 50 (a phone on its side under the browser's bar)
 /// the rows scroll inside the region.
@@ -1617,13 +1603,13 @@ mod tests {
                 let (w, h) = view_size(sw, 640.0);
                 let rail = shell(w, h, Insets::default()).rail;
                 let row = sheet_geometry(w, h, Insets::default(), rail).0.w - 40.0;
-                for s in [S::Sound, S::Music, S::Vibrate, S::Glow, S::Motion, S::AutoFinish, S::FourColour, S::AutoFlip] {
+                for s in [S::Sound, S::Music, S::Vibrate, S::Motion, S::AutoFinish, S::FourColour, S::AutoFlip] {
                     assert!(fits(tr(s), 18.0, row - 114.0), "{lang:?} {sw}: {:?}", tr(s));
                 }
-                for s in [tr(S::MusicNeedsSound), tr(S::NoVibrate), tr(S::ClassicOnly), "Tiến lên", "Poker"] {
+                for s in [tr(S::MusicNeedsSound), tr(S::NoVibrate), "Tiến lên", "Poker"] {
                     assert!(fits(s, 12.0, row - 114.0), "{lang:?} {sw}: {s:?}");
                 }
-                for (title, labels) in [(S::Language, [S::English, S::Vietnamese]), (S::CardStyle, [S::CardsClassic, S::CardsNeon]), (S::TableFelt, [S::FeltGreen, S::FeltBlue]), (S::DragMode, [S::DragArrange, S::DragSelect])] {
+                for (title, labels) in [(S::Language, [S::English, S::Vietnamese]), (S::TableFelt, [S::FeltGreen, S::FeltBlue]), (S::DragMode, [S::DragArrange, S::DragSelect])] {
                     let (seg, titled) = segments(row, tr(title), labels.map(tr), font_width);
                     for l in labels {
                         assert!(fits(tr(l), 15.0, seg / 2.0 - 14.0), "{lang:?} {sw}: {:?}", tr(l));

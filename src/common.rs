@@ -77,21 +77,12 @@ pub fn clip(area: Option<Rect>) {
     let pixels = area.map(|r| {
         let k = view_scale() * screen_dpi_scale();
         let o = VIEW_OFFSET.with(|o| o.get()) * screen_dpi_scale();
-        let (x, y, w, h) = (
+        (
             (o.x + r.x * k).floor() as i32,
             (o.y + r.y * k).floor() as i32,
             (r.w * k).ceil() as i32,
             (r.h * k).ceil() as i32,
-        );
-        // macroquad flips the rectangle for the canvas, whose first row is at
-        // the bottom. The glow's scene target has its first row at the top
-        // (see `post`), so flip it once more there.
-        if crate::post::target().is_some() {
-            let height = macroquad::miniquad::window::screen_size().1.round() as i32;
-            (x, height - (y + h), w, h)
-        } else {
-            (x, y, w, h)
-        }
+        )
     });
     // SAFETY: macroquad is single-threaded and the context reference does not
     // outlive this call.
@@ -130,8 +121,6 @@ impl View {
         set_camera(&Camera2D {
             target: -self.offset / self.scale + visible / 2.0,
             zoom: vec2(2.0 / visible.x, 2.0 / visible.y),
-            // The glow's scene target while glow is on, else the canvas.
-            render_target: crate::post::target(),
             ..Default::default()
         });
         VIEW_SCALE.with(|s| s.set(self.scale));

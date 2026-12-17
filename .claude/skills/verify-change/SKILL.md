@@ -66,8 +66,6 @@ The harness never covers:
 - how the sound sounds: the check proves audio unlocks on the first input
   and effects are played (`window.arcadeAudio`), not that they sound right;
   listen in a browser, and on iOS Safari if you touched `web/arcade_audio.js`
-- how the glow looks on a real GPU (the check pins it on with `?glow=1`;
-  real devices switch it off by themselves when frames are slow)
 - anything about how the game feels to play
 
 "Verified" means: `scripts/check.sh` exited 0 on this commit and you looked

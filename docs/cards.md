@@ -400,12 +400,7 @@ imagined deals is at most about 2 to 3 ms natively).
 
 ## Tiến lên in the arcade
 
-- **Look (Neon):** the night-violet felt (`table.rs`). Card faces are dark
-  glass with the suit in four colours (♠ cyan, ♣ lime, ♦ amber, ♥ pink),
-  the rank top left, the suit under it and again bottom right; 3 to 10 have
-  one large mark, J a lightning bolt, Q a crescent with a star, K a crown,
-  A the mark in an orbit and 2 the mark in two gold rings under a chevron.
-  The back is the one both looks share (below). The three bots are robots drawn in code: ECHO (round, dish ears),
+- **Look:** the cards and the felt are in "How cards look" (below). The three bots are robots drawn in code: ECHO (round, dish ears),
   VOLT (square, bolt antenna, scanning eye), BIT (a cube with one eye). No
   image files; nothing copies a commercial deck or card app.
 - **Rooms:** every hand starts with the room picker (`src/card_lobby.rs`):
@@ -625,25 +620,23 @@ back asks before leaving.
 
 ## How cards look (`src/cards_art.rs`)
 
-- **Classic** (default): white cards, grey edge, soft shadow; rank (drawn as
+- **Cards**: white cards, grey edge, soft shadow; rank (drawn as
   strokes, about 28% of the card's width, crisp at any pixel ratio and
   using no font atlas) and suit top left and turned bottom right; the usual
   pip layouts for 2 to 10, a large centre suit on aces; J, Q and K are our
   own design (a framed cream panel, a crown, an arched tiara or a plumed
   cap at both ends, the letter between two suit marks). Red and black, or
   the 4-colour deck (diamonds blue, clubs green).
-- **The back** (both looks, every felt): a field of small diamonds framed
-  in the face's colour, and in the middle our four-point spark in a ring,
-  gold on classic cards and the accent on neon ones.
+- **The back** (every felt): a field of small diamonds framed in the
+  face's colour, and in the middle our four-point spark in a gold ring.
 - **The table** (`src/table.rs`, both games, offline and online): a felt
   with rounded corners (in portrait the far corners round, the near ones
   tight), lit from a little above its middle, a quiet 6-unit bumper round
   its edge and a soft three-layer shadow; one mesh per size and colour,
-  built once and kept. Felts: Xanh lá (green, default), Xanh biển (blue)
-  and, in the Neon look, Tím đêm (night violet). Seats sit in a quiet
-  porthole ringed in their own muted hue, names on a plain plate; whose
-  turn it is gets the accent ring. A card table never runs the glow pass in
-  the Classic look; it stands on the hub's one background (`theme::BG`).
+  built once and kept. Felts: Xanh lá (green, default) and Xanh biển
+  (blue). Seats sit in a quiet porthole ringed in their own muted hue,
+  names on a plain plate; whose turn it is gets the accent ring. A card
+  table stands on the hub's one background (`theme::BG`).
 - **Buttons** (`src/kit.rs`): one style at every card table and entry
   screen: the main action on the accent with a lip under it, everything
   else quiet, a step that gives something up with its label in the warning
@@ -655,14 +648,15 @@ back asks before leaving.
   the table, sound, music and leave. An online table goes on under the ⋯
   sheet; leaving a hand in play by the back button, Esc or the leave row asks
   first (a second Back leaves at once), and the seat is kept.
-- **Neon**: the first dark glass cards on the night-violet felt.
-- **Settings**: Cards (Classic, Neon), Felt (Green, Blue), Drag (Move,
+- **Settings**: Felt (Green, Blue), Drag (Move,
   Select; "Kéo bài: Xếp / Chọn", Tiến lên only), 4-colour deck, flip my
-  cards (Poker only); stored as `cards.neon`, `cards.red_felt` (1: blue;
+  cards (Poker only); stored as `cards.red_felt` (1: blue;
   the key keeps the name of the felt it replaced), `cards.drag` (1:
   select), `cards.four`,
   `cards.flip2` (0 never set and 1 on, 2 off). Test runs can pin them with
-  `?cards=1`, `?felt=1`, `?drag=1`, `?four=1`, `?flip=0`.
+  `?felt=1`, `?drag=1`, `?four=1`, `?flip=0`. The Neon look and the glow
+  pass are gone: a browser that stored `cards.neon` or `fx.glow` loads as
+  any other, since neither key is read.
 - **Feel**: picked cards glide up with a bright edge; in Tiến lên the cards
   in no legal play dim on your turn; Poker cards turn over as they come;
   stars on a win. Reduced motion snaps flights, flips and lifts. A refused
@@ -686,8 +680,8 @@ back asks before leaving.
   of DeskPark's hint, MIT; no code taken). The button reads "Hint 2/5"; a
   change at the table or a pick of the player's own starts again. Newly
   hinted cards rise 25 ms apart.
-- Browser screens: `tien_len-classic`, `tien_len-four` (blue felt) and
-  `tien_len-neon`, the same for `poker`, at every size; `settings-cards`.
+- Browser screens: `tien_len-classic` and `tien_len-four` (blue felt),
+  the same for `poker`, at every size; `settings-cards`.
 
 ## Screenshots
 

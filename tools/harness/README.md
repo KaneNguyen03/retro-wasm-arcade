@@ -60,7 +60,7 @@ photographed. On Profile, Edit opens the browser's prompt, which the check
 answers with the Vietnamese name `Tiến Lê`; it must be stored and drawn.
 `settings` opens the sheet with the gear, checks every row is there,
 scrolls each row into view (on a short window the rows scroll inside the
-sheet), switches reduce motion and glow off and on (stored in localStorage),
+sheet), switches reduce motion on and off (stored in localStorage),
 picks Tiếng Việt and photographs the sheet in both languages; `lobby-vi`
 reloads and photographs the lobby and profile in Vietnamese, then the first
 game in Vietnamese (`-game`: banner, status panel, HUD), its pause sheet (`-paused`) and results card (`-results`) in Vietnamese,
@@ -135,12 +135,6 @@ sheet. It is reported, never failed on: under the software renderer it says
 how heavy a screen is to draw compared with the others, not how it runs on a
 device. With `HARNESS_CHROMIUM_ARGS` set for a GPU it is the real frame time.
 
-**Glow.** Every page is opened with `?glow=1` (or `--glow 0`), so the bloom
-pass is pinned on: left alone it switches itself off under the slow software
-renderer, and the pictures would depend on load. The menu checks
-`window.arcade.glow` matches. Comparing a `--quick` run with `--glow 0` and
-one with `--glow 1` gives the cost of the pass in frame time.
-
 **Sound.** The menu checks audio is still locked before any input
 (`window.arcadeAudio.state` is `locked`, nothing played). After a game's
 scripted player has scored, audio must be unlocked by that input
@@ -195,7 +189,6 @@ under it. Exit status: 0 passed, 1 failed, 2 bad usage, 3 Chromium missing.
 --games a,b         some games (the menu is always checked)
 --seed n            another random seed (default 1)
 --dpr n             one device pixel ratio for every viewport
---glow 0|1          glow pass off, or on (default)
 --dist dir          check another build
 --out dir           write the report elsewhere
 --probe             only test that Chromium starts
@@ -227,7 +220,6 @@ frame the hub reports what is on screen, and the page exposes it as
   status: "running",    // "won", "lost"
   paused: false,
   moving: false,        // shutter transition running, input ignored
-  glow: true,           // frame drawn with the glow pass
   frameMs: 16.7,        // time the last frame took
   at: 81234.5,          // performance.now() at the end of the last frame
   probe: "",            // the game's own state text, test runs only
@@ -243,12 +235,11 @@ card only while it is wholly in view, so a script scrolls to it first with
 `d.reveal(name)` (or `d.scrollBy(dy)`). The harness clicks targets by name,
 so it does not break when the layout changes.
 
-Six URL parameters go the other way, read once at start:
+Five URL parameters go the other way, read once at start:
 
 - `?game=<id>` opens that game instead of the menu,
 - `?seed=<n>` seeds the random generator instead of the clock,
 - `?step=<ms>` advances every frame by a fixed time (the check uses 33),
-- `?glow=0|1` pins the glow pass off or on (the check uses 1),
 - `?hold=<n>` runs the page in lockstep (below), drawing `n` frames first;
   only on a local page (127.0.0.1, localhost), like `?api=`,
 - `?seats=<n>` deals offline Poker to 2 to 6 seats instead of 6; only on a

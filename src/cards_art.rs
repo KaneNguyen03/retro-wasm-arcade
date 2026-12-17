@@ -1,26 +1,22 @@
 //! Playing cards and card tables, drawn in code, for every card game.
 //!
-//! Two styles, picked in the settings sheet and kept in localStorage:
+//! White cards with a thin grey edge and a soft shadow, rank and suit in
+//! the top-left corner and turned round in the bottom-right, the usual pip
+//! layouts for 2 to 10, a large centre suit on aces, and court cards (J, Q,
+//! K) with motifs of our own: a framed panel, a crown, a tiara or a plumed
+//! cap, and the letter. Hearts and diamonds red, spades and clubs black; or
+//! the 4-colour deck (diamonds blue, clubs green). A green or blue felt
+//! (`table`), both picked in the settings sheet and kept in localStorage.
 //!
-//! - **Classic** (the default): white cards with a thin grey edge and a soft
-//!   shadow, rank and suit in the top-left corner and turned round in the
-//!   bottom-right, the usual pip layouts for 2 to 10, a large centre suit on
-//!   aces, and court cards (J, Q, K) with motifs of our own: a framed panel,
-//!   a crown, a tiara or a plumed cap, and the letter. Hearts and diamonds
-//!   red, spades and clubs black; or the 4-colour deck (diamonds blue, clubs
-//!   green). A green or blue felt (`table`).
-//! - **Neon**: the dark glass faces and four suit colours the card games had
-//!   first, on the night-violet felt.
-//!
-//! Both looks share one back: our spark in a gold ring on a field of small
-//! diamonds, framed in the face's colour.
+//! The back: our spark in a gold ring on a field of small diamonds, framed
+//! in the face's colour.
 //!
 //! Ranks are drawn as strokes, not with the font: no glyph atlas to fill,
 //! crisp at any size and pixel ratio, and a card can be squeezed for a flip.
 //! Cards are described in local units, 64 wide and 92 tall, centred on the
 //! card, and drawn through an `art::Frame`.
 
-use crate::art::{hex, mix, tint, Frame};
+use crate::art::{hex, Frame};
 use crate::common::*;
 use crate::theme::{self, Palette};
 use cards::{Card, Suit};
@@ -33,12 +29,10 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 /// What the player picked for the card games.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Settings {
-    /// The neon cards and table instead of the classic ones.
-    pub neon: bool,
-    /// The blue felt ("Xanh biển") instead of the green one (classic style).
+    /// The blue felt ("Xanh biển") instead of the green one.
     /// Stored under its first name, when the second felt was red.
     pub red_felt: bool,
-    /// Diamonds blue and clubs green (classic style).
+    /// Diamonds blue and clubs green.
     pub four_colour: bool,
     /// Poker: turn the player's hole cards over as soon as they land,
     /// instead of waiting for a tap or a squeeze. On unless switched off.
@@ -48,7 +42,6 @@ pub struct Settings {
     pub drag_select: bool,
 }
 
-const NEON_KEY: &str = "cards.neon";
 const FELT_KEY: &str = "cards.red_felt";
 const FOUR_KEY: &str = "cards.four";
 const FLIP_KEY: &str = "cards.flip2";
@@ -59,7 +52,7 @@ thread_local! {
 }
 
 /// The settings, read from localStorage the first time. In a test run
-/// (`?seed=`) the query can pick them: `?cards=1` neon, `?felt=1` blue,
+/// (`?seed=`) the query can pick them: `?felt=1` blue,
 /// `?four=1` the 4-colour deck, `?flip=0` hole cards left face down,
 /// `?drag=1` a drag over the hand picks cards.
 pub fn settings() -> Settings {
@@ -72,7 +65,6 @@ pub fn settings() -> Settings {
             None => on(store_get(key)),
         };
         let v = Settings {
-            neon: pick(NEON_KEY, "cards", |v| v == 1),
             red_felt: pick(FELT_KEY, "felt", |v| v == 1),
             four_colour: pick(FOUR_KEY, "four", |v| v == 1),
             auto_flip: pick(FLIP_KEY, "flip", |v| v != 2),
@@ -86,17 +78,15 @@ pub fn settings() -> Settings {
 /// Changes and stores the settings.
 pub fn set(v: Settings) {
     SETTINGS.with(|s| s.set(Some(v)));
-    store_set(NEON_KEY, v.neon as i32);
     store_set(FELT_KEY, v.red_felt as i32);
     store_set(FOUR_KEY, v.four_colour as i32);
     store_set(FLIP_KEY, if v.auto_flip { 1 } else { 2 });
     store_set(DRAG_KEY, v.drag_select as i32);
 }
 
-/// The palette of the card look and felt in the settings.
+/// The palette of the felt in the settings.
 pub fn pal() -> &'static Palette {
-    let s = settings();
-    theme::pal(s.neon, s.red_felt)
+    theme::pal(settings().red_felt)
 }
 
 // --- How a card is drawn -------------------------------------------------------
@@ -128,15 +118,6 @@ pub const PLAIN: Look = Look {
     squeeze: 1.0,
     turn: 0.0,
 };
-
-/// A card face, upright, centred at `c`, `w` wide, in the chosen style.
-pub fn face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
-    if settings().neon {
-        neon_face(c, w, card, look, t);
-    } else {
-        classic_face(c, w, card, look, t);
-    }
-}
 
 /// A card back, `w` wide, turned by `angle`.
 pub fn back(c: Vec2, w: f32, angle: f32) {
@@ -187,16 +168,7 @@ pub fn flight(from: Vec2, to: Vec2, k: f32, lift: f32) -> Vec2 {
 
 /// The colour a suit is printed in.
 pub fn suit_color(s: Suit) -> Color {
-    let v = settings();
-    if v.neon {
-        return match s {
-            Suit::Spades => NEON_SPADE,
-            Suit::Clubs => NEON_CLUB,
-            Suit::Diamonds => NEON_DIAMOND,
-            Suit::Hearts => NEON_HEART,
-        };
-    }
-    match (s, v.four_colour) {
+    match (s, settings().four_colour) {
         (Suit::Hearts, _) | (Suit::Diamonds, false) => RED,
         (Suit::Spades, _) | (Suit::Clubs, false) => BLACK,
         (Suit::Diamonds, true) => BLUE,
@@ -273,7 +245,8 @@ fn pips_of(rank: u8) -> usize {
     }
 }
 
-fn classic_face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
+/// A card face, upright, centred at `c`, `w` wide.
+pub fn face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
     let k = w / 64.0;
     let f = Frame::stretched(c, look.turn, k * look.squeeze.max(0.02), k);
     let a = look.alpha;
@@ -400,9 +373,9 @@ fn back_squeezed(c: Vec2, w: f32, angle: f32, squeeze: f32, a: f32) {
 fn back_art(f: &Frame, a: f32) {
     let p = pal();
     let fade = |col: Color| alpha(col, col.a * a);
-    let (field, mark) = (p.back_field, if p.neon { p.accent } else { p.gold });
+    let (field, mark) = (p.back_field, p.gold);
     f.rrect(-31.5, -44.5, 64.0, 92.5, 7.5, fade(alpha(SHADOW, 0.3)));
-    let rim = if p.neon { 1.6 } else { 0.8 };
+    let rim = 0.8;
     f.rrect(-32.0, -46.0, 64.0, 92.0, 7.0, fade(p.face_edge));
     f.rrect(-32.0 + rim, -46.0 + rim, 64.0 - 2.0 * rim, 92.0 - 2.0 * rim, 7.0 - rim, fade(p.face));
     f.rrect(-29.0, -43.0, 58.0, 86.0, 4.5, fade(field));
@@ -526,107 +499,6 @@ fn glyph(g: &Frame, ch: char, c: Color) {
     }
 }
 
-// --- Neon cards (the first look) ------------------------------------------------
-
-const NEON_FACE_TOP: Color = hex(0x1d2554);
-const NEON_FACE_BOTTOM: Color = hex(0x0c1030);
-const NEON_SPADE: Color = hex(0x45d8ff);
-const NEON_CLUB: Color = hex(0x8dff62);
-const NEON_DIAMOND: Color = hex(0xffb230);
-const NEON_HEART: Color = hex(0xff5aa5);
-const NEON_GOLD: Color = hex(0xffd23f);
-const NEON_INK: Color = hex(0x07061a);
-
-fn neon_face(c: Vec2, w: f32, card: Card, look: Look, t: f32) {
-    let k = w / 64.0;
-    let f = Frame::stretched(c, look.turn, k * look.squeeze.max(0.02), k);
-    let a = look.alpha;
-    let fade = |col: Color| alpha(col, col.a * a);
-    let suit = card.suit();
-    let sc = mix(suit_color(suit), NEON_FACE_BOTTOM, look.dim * 0.55);
-    if look.lit > 0.0 {
-        f.glow(0.0, 0.0, 62.0, fade(alpha(sc, 0.3 * look.lit)));
-    }
-    if look.mark {
-        let pulse = 0.6 + 0.4 * (t * 6.0).sin();
-        f.rrect(-36.0, -50.0, 72.0, 100.0, 11.0, fade(alpha(NEON_GOLD, 0.7 * pulse)));
-    }
-    f.rrect(-32.0, -43.0, 64.0, 92.0, 8.0, fade(alpha(NEON_INK, 0.55)));
-    let rim = mix(mix(sc, NEON_INK, 0.5), tint(sc, 0.3), look.lit);
-    f.rrect(-32.0, -46.0, 64.0, 92.0, 8.0, fade(rim));
-    let top = mix(mix(NEON_FACE_TOP, sc, 0.05 + 0.1 * look.lit), NEON_INK, look.dim * 0.5);
-    let bottom = mix(NEON_FACE_BOTTOM, NEON_INK, look.dim * 0.5);
-    f.rrect_v(-30.0, -44.0, 60.0, 88.0, 6.5, fade(top), fade(bottom));
-    // A thin inner line in the suit's colour.
-    f.rrect(-26.0, -40.0, 52.0, 80.0, 4.0, fade(alpha(sc, 0.22)));
-    f.rrect_v(-25.0, -39.0, 50.0, 78.0, 3.5, fade(mix(top, NEON_INK, 0.1)), fade(bottom));
-    f.rect(-22.0, -42.5, 44.0, 1.2, fade(alpha(pal::WHITE, 0.16)));
-
-    // Corner: rank, and the suit under it; the suit again bottom right.
-    let rank = card.rank();
-    let rw = rank_width(rank.0, 17.0);
-    rank_glyph(&f, -18.5 - rw / 2.0, -40.5, 17.0, rank.0, fade(tint(sc, 0.15)));
-    suit_mark(&f, -21.0, -12.0, 5.2, suit, fade(sc));
-    suit_mark(&f, 21.0, 34.0, 4.6, suit, fade(alpha(sc, 0.8)));
-
-    // Centre: a large mark for 3 to 10, an emblem for J, Q, K, A and 2.
-    let (cx, cy) = (5.0, 10.0);
-    match rank.0 {
-        8 => {
-            // J: a lightning bolt.
-            f.quad((cx - 4.0, cy - 20.0), (cx + 9.0, cy - 20.0), (cx + 1.0, cy - 2.0), (cx - 9.0, cy - 2.0), fade(sc));
-            f.quad((cx - 1.0, cy - 4.0), (cx + 10.0, cy - 4.0), (cx - 6.0, cy + 20.0), (cx - 3.0, cy + 2.0), fade(sc));
-            suit_mark(&f, cx + 11.0, cy + 15.0, 4.5, suit, fade(tint(sc, 0.4)));
-        }
-        9 => {
-            // Q: a crescent moon holding a star.
-            f.disc(cx, cy, 15.0, fade(sc));
-            f.disc(cx + 6.5, cy - 4.0, 13.0, fade(mix(top, NEON_INK, 0.1)));
-            f.star(cx + 7.0, cy - 3.0, 6.5, 2.6, 5, t * 0.5, fade(tint(sc, 0.5)));
-            suit_mark(&f, cx - 7.0, cy + 19.0, 4.0, suit, fade(tint(sc, 0.4)));
-        }
-        10 => {
-            // K: a crown of three points.
-            f.rect(cx - 15.0, cy + 2.0, 30.0, 8.0, fade(sc));
-            f.tri((cx - 15.0, cy + 3.0), (cx - 7.0, cy + 3.0), (cx - 15.0, cy - 13.0), fade(sc));
-            f.tri((cx - 8.0, cy + 3.0), (cx + 8.0, cy + 3.0), (cx, cy - 17.0), fade(sc));
-            f.tri((cx + 7.0, cy + 3.0), (cx + 15.0, cy + 3.0), (cx + 15.0, cy - 13.0), fade(sc));
-            f.disc(cx, cy - 18.0, 2.4, fade(tint(sc, 0.6)));
-            suit_mark(&f, cx, cy + 20.0, 4.5, suit, fade(tint(sc, 0.4)));
-        }
-        11 => {
-            // A: the mark inside an orbit, a moon going round.
-            f.ring(cx, cy, 17.0, 1.6, fade(alpha(sc, 0.7)));
-            suit_mark(&f, cx, cy, 10.0, suit, fade(sc));
-            let a0 = t * 1.2;
-            f.disc(cx + 17.0 * a0.cos(), cy + 17.0 * a0.sin(), 2.6, fade(tint(sc, 0.6)));
-        }
-        12 => {
-            // 2, the strongest card in Tiến lên: the mark in two golden
-            // rings, a chevron.
-            f.ring(cx, cy + 2.0, 17.5, 1.4, fade(alpha(NEON_GOLD, 0.8)));
-            f.ring(cx, cy + 2.0, 13.5, 1.0, fade(alpha(NEON_GOLD, 0.45)));
-            suit_mark(&f, cx, cy + 3.0, 8.5, suit, fade(sc));
-            f.tri((cx - 9.0, cy - 13.0), (cx + 9.0, cy - 13.0), (cx, cy - 21.0), fade(NEON_GOLD));
-        }
-        _ => {
-            suit_mark(&f, cx, cy, 13.0, suit, fade(sc));
-            suit_mark(&f, cx - 3.0, cy - 4.0, 4.0, suit, fade(alpha(tint(sc, 0.6), 0.5)));
-        }
-    }
-    if look.cursor {
-        f.tri((-8.0, 56.0), (8.0, 56.0), (0.0, 48.0), fade(pal::WHITE));
-    }
-}
-
-// --- Tables -------------------------------------------------------------------
-
-/// Whether a card table may glow: in the Neon look, once the player
-/// switched glow on; never in the Classic look.
-pub fn glow() -> bool {
-    settings().neon && crate::post::chosen()
-}
-
 // --- Seats -------------------------------------------------------------------
 
 /// The porthole behind a player's face: a quiet disc in a ring of their
@@ -713,6 +585,18 @@ mod tests {
         assert!(!settings().auto_flip, "off once switched off");
         set(Settings { auto_flip: true, ..settings() });
         assert_eq!(store_get(FLIP_KEY), 1);
+        SETTINGS.with(|s| s.set(None));
+    }
+
+    #[test]
+    fn a_stored_neon_style_reads_as_the_normal_deck() {
+        SETTINGS.with(|s| s.set(None));
+        store_set("cards.neon", 1);
+        assert_eq!([Suit::Hearts, Suit::Diamonds, Suit::Spades, Suit::Clubs].map(suit_color), [RED, RED, BLACK, BLACK]);
+        assert_eq!((pal().face, pal().felt_c), (theme::CHROME.face, theme::CHROME.felt_c), "the white cards on the green felt");
+        store_set(FOUR_KEY, 1);
+        SETTINGS.with(|s| s.set(None));
+        assert_eq!([Suit::Hearts, Suit::Diamonds, Suit::Spades, Suit::Clubs].map(suit_color), [RED, BLUE, BLACK, GREEN], "the 4-colour deck they chose is kept");
         SETTINGS.with(|s| s.set(None));
     }
 
