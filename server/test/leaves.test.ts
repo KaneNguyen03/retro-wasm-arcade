@@ -176,7 +176,7 @@ describe("the judge of a run's result, in the server's wasm", () => {
       for (const score of [0, 1, 400]) for (const won of [false, true]) same(game, score, won, 60);
     }
     expect([...seen].sort()).toEqual([null, "game_has_no_win", "score_out_of_range", "scored_too_fast", "too_short", "unknown_game", "win_too_fast"].sort());
-    expect(checks).toBe(108_906);
+    expect(checks).toBe(127_052);
     expect(quick).toBe(574);
   });
 
