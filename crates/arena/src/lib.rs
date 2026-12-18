@@ -19,9 +19,14 @@
 //!
 //! 1. Overtime starts at [`OVERTIME_TICK`]: a canister planted from then on
 //!    has the short fuse and one more tile of range.
-//! 2. Each robot, in seat order, walks, then takes the pickup on its tile
-//!    and plants. Turning between two lanes, it first slides to the nearer lane
-//!    that is open ahead and spends what is left of the step on the turn.
+//! 2. Each robot walks, then takes the pickup on its tile and plants. The
+//!    seats take their turns in seat order on even ticks and the other way
+//!    round on odd ones, so each goes before each other one half the time:
+//!    into a tile a canister was just planted on, onto a pickup two robots
+//!    reach together, and in which of two canisters planted in one tick goes
+//!    off first. Turning between two lanes, a robot first slides to the
+//!    nearer lane that is open ahead and spends what is left of the step on
+//!    the turn.
 //!    Robots walk through each other; a canister stops every robot but the
 //!    one standing on it. A robot that walks into a beam does neither.
 //! 3. A canister whose fuse has run out, or whose tile a beam covers, goes
@@ -419,7 +424,10 @@ impl Arena {
         }
 
         let mut seats = self.seats;
-        for ((p, input), seat) in seats.iter_mut().zip(inputs).zip(0u8..) {
+        let last = (SEATS as u8).wrapping_sub(1);
+        for turn in 0..=last {
+            let seat = if self.tick & 1 == 0 { turn } else { last.wrapping_sub(turn) };
+            let (Some(p), Some(input)) = (seats.get_mut(usize::from(seat)), inputs.get(usize::from(seat))) else { continue };
             if !p.alive {
                 continue;
             }
