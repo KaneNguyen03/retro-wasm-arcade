@@ -11,6 +11,7 @@ use crate::i18n::{fill, tr, S};
 use crate::table_ui::SEAT_COLORS;
 use crate::theme;
 use arena::bot::{Bot, Level, EASY, NORMAL};
+use cards::Rng;
 use arena::{Arena, Event, Tile, ASSEMBLY_HALL, COLS, DOWN, FUSE_TICKS, LEFT, OVERTIME_FUSE_TICKS, OVERTIME_TICK, RIGHT, ROUND_TICKS, ROWS, SEATS, TICKS_PER_SECOND, TILE, UP};
 use macroquad::prelude::*;
 
@@ -21,6 +22,7 @@ const LEVELS: [Level; 2] = [EASY, NORMAL];
 pub struct BombFactory {
     arena: Arena,
     bots: Vec<Bot>,
+    rng: Rng,
     rivals: u8,
     level: usize,
     clock: f64,
@@ -38,6 +40,7 @@ impl BombFactory {
         let mut game = Self {
             arena: Arena::new(&ASSEMBLY_HALL, 1),
             bots: Vec::new(),
+            rng: Rng::new(0),
             rivals: proto::BOMB_BOTS as u8,
             level: 1,
             clock: 0.0,
@@ -73,7 +76,7 @@ impl BombFactory {
     }
 
     fn tick(&mut self) {
-        let random = macroquad::rand::rand();
+        let random = self.rng.next_u64() as u32;
         let mut inputs = [arena::Input::default(); SEATS];
         inputs[0] = arena::Input { dir: self.dir, plant: self.plant };
         self.plant = false;
@@ -167,6 +170,8 @@ impl ArcadeGame for BombFactory {
     fn reset(&mut self) {
         self.arena = Arena::new(&ASSEMBLY_HALL, 1 + self.rivals);
         self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
+        let seed = crate::harness::param("seed").map_or_else(|| u64::from(macroquad::rand::rand()) << 32 | u64::from(macroquad::rand::rand()), u64::from);
+        self.rng = Rng::new(seed);
         (self.clock, self.stepped) = (0.0, 0);
         (self.axis, self.dir, self.plant) = ((0, 0), 0, false);
         (self.score, self.status) = (0, Status::Running);
@@ -277,10 +282,11 @@ mod tests {
         (game.arena.seats[seat].x / TILE, game.arena.seats[seat].y / TILE)
     }
 
-    fn play_out(game: &mut BombFactory) {
-        let mut me = Bot::new(NORMAL);
+    fn play_out(game: &mut BombFactory, seed: u64) {
+        let (mut me, mut numbers) = (Bot::new(NORMAL), Rng::new(!seed));
+        game.rng = Rng::new(seed);
         while game.status == Status::Running {
-            let plan = me.input(&game.arena, 0, macroquad::rand::rand());
+            let plan = me.input(&game.arena, 0, numbers.next_u64() as u32);
             let (dx, dy) = match plan.dir {
                 UP => (0, -1),
                 DOWN => (0, 1),
@@ -400,17 +406,20 @@ mod tests {
     #[test]
     fn a_whole_round_scores_what_the_rule_says_for_fixed_seeds() {
         for (seed, rivals, level) in [(1u64, 3u8, 1usize), (2, 2, 0), (3, 1, 1), (4, 3, 0)] {
-            macroquad::rand::srand(seed);
             let mut game = game(rivals, level);
-            play_out(&mut game);
+            play_out(&mut game, seed);
             let me = game.arena.seats[0];
             let outlasted = game.arena.seats[1..=usize::from(rivals)].iter().filter(|p| !p.alive && (me.alive || p.out < me.out)).count() as u32;
             let worth = proto::BOMB_BOT_SCORE[level];
-            assert_eq!(game.score, 25 + worth * (u32::from(me.kos) + outlasted), "seed {seed}: {} knockouts, {outlasted} outlasted", me.kos);
-            assert!(game.score <= 25 + 2 * worth * u32::from(rivals) && game.arena.tick <= ROUND_TICKS);
-            let before = (game.score, game.arena.tick);
+            let setup = format!("seed {seed}, {rivals} rivals, level {level}");
+            assert_eq!(game.score, 25 + worth * (u32::from(me.kos) + outlasted), "{setup}: {} knockouts, {outlasted} outlasted", me.kos);
+            assert!(game.score <= 25 + 2 * worth * u32::from(rivals) && game.arena.tick <= ROUND_TICKS, "{setup}");
+            let before = (game.score, game.arena.tick, game.arena.hash());
             step(&mut game, Input { action_pressed: true, ..Input::default() });
-            assert_eq!((game.score, game.arena.tick), before, "a finished round stays as it is");
+            assert_eq!((game.score, game.arena.tick, game.arena.hash()), before, "{setup}: a finished round stays as it is");
+            let mut again = self::game(rivals, level);
+            play_out(&mut again, seed);
+            assert_eq!((again.score, again.arena.tick, again.arena.hash()), before, "{setup}: the same seed plays the same round again");
         }
     }
 
@@ -479,7 +488,7 @@ mod tests {
         for rivals in 1..=proto::BOMB_BOTS as u8 {
             for level in 0..LEVELS.len() {
                 for seed in 0..10u64 {
-                    let mut numbers = cards::Rng::new(seed);
+                    let mut numbers = Rng::new(seed);
                     let mut arena = Arena::new(&ASSEMBLY_HALL, 1 + rivals);
                     let mut bots = vec![Bot::new(NORMAL)];
                     bots.resize(1 + usize::from(rivals), Bot::new(LEVELS[level]));
