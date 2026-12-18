@@ -620,7 +620,12 @@ impl LanternQuays {
         let Some(pair) = b.roll() else { return };
         let who = self.name_at(r.seat);
         let [a, d] = pair.dice();
-        let mut title = format!("{who} · {a} + {d} = {}", a + d);
+        let walked = self.last.is_none_or(|m| m.action == Action::Move && m.from != m.at);
+        let mut title = match self.last {
+            Some(m) if m.action == Action::Fly => format!("{who} · {}", tr(S::QFly)),
+            _ if walked => format!("{who} · {a} + {d} = {}", a + d),
+            _ => format!("{who} · {a} + {d}"),
+        };
         if let Some(n) = &self.net {
             let _ = write!(title, " · {}s", n.left.ceil() as u32);
         }

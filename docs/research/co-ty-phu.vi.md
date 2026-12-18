@@ -84,7 +84,7 @@ Arcade chỉ mượn cơ chế ở mức thể loại. Tên ô, bàn cờ, hình
 - **Thắng ngay** khi một lần mua hoặc mua lại giúp người chơi giữ trọn một cạnh bàn hoặc ba nhóm màu. Bỏ điều kiện phá sản vì người thiếu tiền vẫn ở lại bàn với 0 tiền mặt.
 - **Đảo hoang** ở góc thứ hai. Hai lần gieo sau chỉ rời đảo khi ra đôi, lần thứ ba đi theo tổng bất kỳ. Đi phà mất 150.000.
 - **Lễ hội** ở góc thứ ba. Chọn nhận 100.000 hoặc tổ chức lễ hội trên một lô của mình. Tiền thuê lô đó nhân đôi, chọn lại cùng lô thì nhân ba.
-- **Sân bay** ở góc thứ tư. Trả 50.000 để đặt chuyến bay tới ô xuất phát, đất trống hoặc đất của mình. Lượt sau bay thẳng tới đó thay cho việc gieo.
+- **Sân bay** ở góc thứ tư. Trả 50.000 để đặt chuyến bay tới đất trống hoặc đất của mình. Lượt sau bay thẳng tới đó thay cho việc gieo.
 - **Thuế** bằng một phần mười tổng vốn tài sản, tối thiểu 50.000.
 - **Giữ nhịp hai bước một lượt**: gieo, rồi một quyết định. Đặt chuyến bay hay đứng lại trên đảo vẫn dùng một lần gieo. Gieo đôi không được thêm lượt. Nhờ đó giới hạn 96 hành động, đồng hồ máy chủ và cách phát lại ván online vẫn giữ nguyên.
 

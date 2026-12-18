@@ -146,7 +146,7 @@ describe("Lantern Quays private rooms", () => {
     expect(a.state.hand.choices).toHaveLength(96);
     expect(a.state.result.winners).toBeGreaterThan(0);
     for (const p of players) {
-      expect(p.state.hand).toEqual(a.state.hand);
+      expect({ ...p.state.hand, matchLeft: 0, turnLeft: 0 }).toEqual({ ...a.state.hand, matchLeft: 0, turnLeft: 0 });
       expect(p.state.result).toEqual(a.state.result);
       expect(p.state.stake.on).toBe(false);
       expect(await coins(p.id)).toBe(1000);

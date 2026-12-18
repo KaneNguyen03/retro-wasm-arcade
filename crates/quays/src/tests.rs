@@ -347,7 +347,7 @@ fn the_airport_books_a_flight_to_an_open_or_own_lot_for_the_next_turn() {
     g.players[0].at = 22;
     roll(&mut g, pair(1, 1));
     assert_eq!(g.offer(1).unwrap().action, Action::Skip);
-    for (choice, ok) in [(FLY, true), (FLY + 5, true), (FLY + 6, false), (FLY + 4, false), (FLY + 24, false), (FLY + 3, true)] {
+    for (choice, ok) in [(FLY, false), (FLY + 5, true), (FLY + 6, false), (FLY + 4, false), (FLY + 24, false), (FLY + 3, true)] {
         assert_eq!(g.offer(choice).is_some(), ok, "{choice}");
     }
     assert!(g.offer(FLY + 32).is_none());
@@ -481,4 +481,18 @@ fn a_game_that_ends_early_replays_and_rejects_further_actions() {
         }
     }
     panic!("no early win in 40,000 bot games");
+}
+
+#[test]
+fn a_bot_never_rehosts_a_festival_already_at_its_peak() {
+    let mut g = Game::new(3).unwrap();
+    own(&mut g, 0, 6, 1);
+    own(&mut g, 0, 5, 2);
+    g.players[0].at = 14;
+    roll(&mut g, pair(1, 1));
+    assert_eq!(g.bot(), HOST + 5);
+    g.festival = Some((5, FESTIVAL_MAX));
+    assert_eq!(g.bot(), HOST + 6);
+    g.plots[6] = Plot::default();
+    assert_eq!(g.bot(), 1);
 }

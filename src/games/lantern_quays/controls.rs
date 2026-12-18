@@ -304,6 +304,7 @@ impl LanternQuays {
             Local => {
                 let mask = (1u8 << (self.people + self.bots)) - 1;
                 self.board = Game::new(mask);
+                self.pick = 0;
                 self.remaining = MATCH_SECONDS;
             }
             People(n) => {

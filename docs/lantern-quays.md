@@ -30,7 +30,7 @@ Land rents for a third of the level price. A house rents for the level price and
 | Start | Collect 300,000 on passing or reaching Start, plus 100,000 on landing there. |
 | Castaway isle | Landing strands you. Your next two rolls leave only on doubles. The third roll leaves on any total. You can take the ferry for 150,000 on the turn you land or on a turn you stay, and then the next roll moves you normally. |
 | Festival | Collect 100,000, or host the festival on one of your lots. Its rent doubles. Hosting again on the same lot raises it to triple. Hosting elsewhere moves the festival, back to double. The festival stays on the square when the lot changes hands or is sold. |
-| Airport | Stay, or pay 50,000 to book a flight to Start, an unowned city or one of your lots. At your next turn you fly there instead of moving with the dice. You collect the Start bonus if the flight passes Start. Then you settle the destination. |
+| Airport | Stay, or pay 50,000 to book a flight to an unowned city or one of your lots. At your next turn you fly there instead of moving with the dice, even if a rival has bought the lot meanwhile. You collect the Start bonus if the flight passes Start. Then you settle the destination. |
 | Tax (two spaces) | Pay a tenth of the cost of your properties, rounded down to 10,000, at least 50,000. |
 | Fortune (four spaces) | One of six equally likely outcomes. Collect 150,000, 250,000, 300,000 or 100,000 plus 30,000 per lot, or pay 80,000 or 150,000. |
 
@@ -48,7 +48,7 @@ The first local seat earns 40 arcade score per purchase, construction or takeove
 
 The server gives each connected player 12 seconds to roll, then another 12 to settle the destination. A bot acts on timeout. The shared service shortens the wait for offline players or those who miss two actions. The 20-minute service limit aborts a stalled room. The maximum 96 normal action windows fit within that limit. A returning player can resume on their original device while their seat is held. A guest entering during play waits for the next game. At results, choose **Play again** or have the host return to **Room settings**.
 
-The server runs `crates/quays` in its rules WebAssembly module. It validates the choice against the authenticated seat, game number, action count and legal actions. The client reconstructs the same position from revealed rolls and accepted actions. The [room protocol](online-tables.md#lantern-quays-private-rooms) explains recovery. A release needs the matching Worker and client builds. No database migration or new binding is required.
+The server runs `crates/quays` in its rules WebAssembly module. It validates the choice against the authenticated seat, game number, action count and legal actions. The client reconstructs the same position from revealed rolls and accepted actions. The [room protocol](online-tables.md#lantern-quays-private-rooms) explains recovery. A release needs the matching Worker and client builds. No database migration or new binding is required. A stored game records no rules version. If a deploy changes the rules while a game is in progress, that game aborts with `rules_error` when the table replays it, and the next game deals normally.
 
 ## Check it locally
 

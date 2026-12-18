@@ -206,6 +206,7 @@ impl LanternQuays {
         n.waiting = 0.0;
         n.notice = None;
         self.board = Some(b);
+        self.pick = 0;
         self.assets = false;
         self.guide = false;
         self.changed();

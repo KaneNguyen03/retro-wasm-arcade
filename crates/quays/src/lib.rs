@@ -384,10 +384,8 @@ impl Game {
                 if target >= STOPS {
                     return None;
                 }
-                let open = match square(target) {
-                    Square::City(_) => self.plots.get(target)?.owner.is_none_or(|o| o == seat),
-                    s => s == Square::Start,
-                };
+                let open = matches!(square(target), Square::City(_))
+                    && self.plots[target].owner.is_none_or(|o| o == seat);
                 if !open {
                     return None;
                 }
@@ -570,7 +568,11 @@ impl Game {
                 return 2
             }
             Square::Festival => {
-                let best = self.holdings(seat).max_by_key(|&(i, q)| q.value(i));
+                let full = |i| self.festival() == Some((i, FESTIVAL_MAX));
+                let best = self
+                    .holdings(seat)
+                    .filter(|&(i, _)| !full(i))
+                    .max_by_key(|&(i, q)| q.value(i));
                 return best.map_or(1, |(i, _)| HOST + i as u8);
             }
             Square::Airport => return self.flight(seat, p.cash).unwrap_or(1),
