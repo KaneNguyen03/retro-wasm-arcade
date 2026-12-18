@@ -12,7 +12,7 @@
 // and a phone) sit at one private online Tiến lên table and play a hand to
 // its end and start the next (runTable below; --table-only for just that).
 //
-//   node tools/harness/online.js [--quick] [--table-only | --quays-only] [--viewports a,b] [--out dir] [--dist dir]
+//   node tools/harness/online.js [--quick] [--table-only] [--viewports a,b] [--out dir] [--dist dir]
 //
 // Report: harness-out/online/index.html. Exit status as check.js: 0 passed,
 // 1 failed, 2 bad usage, 3 Chromium or the server's packages are missing.
@@ -28,7 +28,6 @@ const { Driver, MS_BASE, MS_PER_FRAME, SOCIAL_GAP_FRAMES } = require("./lib/driv
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
-const runQuays = require("./quays-online");
 const wire = require("./lib/wire");
 const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap } = require("./lib/table");
 
@@ -66,7 +65,6 @@ function parseArgs(argv) {
     };
     if (arg === "--quick") opts.viewports = ["desktop"];
     else if (arg === "--table-only") opts.tableOnly = true;
-    else if (arg === "--quays-only") opts.quaysOnly = true;
     else if (arg === "--viewports") opts.viewports = value().split(",");
     else if (arg === "--out") opts.out = path.resolve(value());
     else if (arg === "--dist") opts.dist = path.resolve(value());
@@ -80,7 +78,7 @@ function parseArgs(argv) {
 
 function usage(message) {
   console.error(`online.js: ${message}`);
-  console.error("usage: node tools/harness/online.js [--quick] [--table-only | --quays-only] [--viewports a,b] [--out dir] [--dist dir]");
+  console.error("usage: node tools/harness/online.js [--quick] [--table-only] [--viewports a,b] [--out dir] [--dist dir]");
   process.exit(2);
 }
 
@@ -169,7 +167,7 @@ function client(base) {
       const a = (await call("POST", "/v1/accounts")).data;
       await call("PUT", "/v1/me/nickname", { nickname: name }, a.key);
       const t = (await call("POST", "/v1/runs", { game: "hook_miner" }, a.key)).data;
-      return { ...a, name, ticket: t.ticket, score };
+      return { ...a, ticket: t.ticket, score };
     },
     async finish(p) {
       return call("POST", `/v1/runs/${p.ticket}/finish`, { score: p.score, seconds: 3 }, p.key);
@@ -212,8 +210,6 @@ async function runViewport(browser, site, api, viewport, opts) {
     deviceScaleFactor: viewport.dpr,
     hasTouch: viewport.touch,
     isMobile: viewport.touch,
-    locale: "en-US",
-    timezoneId: "UTC",
   });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -1410,16 +1406,13 @@ async function main() {
       const r = await c.finish(p);
       if (r.status !== 200) throw new Error(`seeding ${p.id}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
     }
-    if (!opts.tableOnly && !opts.quaysOnly) {
+    if (!opts.tableOnly) {
       for (const viewport of viewports) {
         records.push(...(await runViewport(browser, site, api, viewport, opts)));
       }
     }
-    if (!opts.quaysOnly) {
-      records.push(...(await runTable(browser, site, api, opts)));
-      records.push(...(await runPoker(browser, site, api, opts, Driver)));
-    }
-    records.push(...(await runQuays(browser, site, api, opts, VIEWPORTS, players, targetProblems)));
+    records.push(...(await runTable(browser, site, api, opts)));
+    records.push(...(await runPoker(browser, site, api, opts, Driver)));
     const lines = api.log.join("").split("\n");
     const preflights = lines.filter((l) => /\] OPTIONS \//.test(l));
     const rec = { viewport: "server", screen: "no-preflight", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };

@@ -44,7 +44,6 @@ pub const GAME_RULES: [GameRules; GAME_IDS.len()] = [
     GameRules { id: "star_flock", max_score: 500_000, per_second: 400, burst: 600, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: None, quick_win_score: None },
     GameRules { id: "tien_len", max_score: 3_000, per_second: 60, burst: 1_000, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(15), quick_win_score: Some(proto::TIEN_LEN_QUICK_WIN_SCORE) },
     GameRules { id: "poker", max_score: 610, per_second: 60, burst: 610, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(2), quick_win_score: None },
-    GameRules { id: "lantern_quays", max_score: proto::QUAYS_MAX_SCORE, per_second: 90, burst: 240, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(10), quick_win_score: None },
 ];
 
 /// Why the server refuses a run's result. The number is the code
@@ -132,18 +131,6 @@ mod tests {
         assert_eq!(judge(tl, quick, true, 1.9), Err(Refused::TooShort));
         assert_eq!(judge(tl, 3_000.0, true, 15.0), Err(Refused::ScoredTooFast));
         assert!(GAME_RULES.iter().filter(|r| r.id != "tien_len").all(|r| r.quick_win_score.is_none()));
-    }
-
-    #[test]
-    fn quays_checks_the_win_time_the_burst_and_the_score_ceiling() {
-        let i = at("lantern_quays");
-        assert_eq!(judge(i, 40.0, false, 1.99), Err(Refused::TooShort));
-        assert_eq!(judge(i, 300.0, true, 9.99), Err(Refused::WinTooFast));
-        assert_eq!(judge(i, 300.0, true, 10.0), Ok(()));
-        assert_eq!(judge(i, 420.0, false, 2.0), Ok(()));
-        assert_eq!(judge(i, 421.0, false, 2.0), Err(Refused::ScoredTooFast));
-        assert_eq!(judge(i, 1_320.0, true, 12.0), Ok(()));
-        assert_eq!(judge(i, 1_321.0, true, 120.0), Err(Refused::ScoreOutOfRange));
     }
 
     #[test]

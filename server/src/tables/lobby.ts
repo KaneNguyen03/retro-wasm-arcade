@@ -71,7 +71,6 @@ export class TableLobby extends DurableObject<Env> {
     const rooms = await this.load();
     const now = Date.now() + this.clockSkew;
     if (url.pathname === "/report") {
-      if (body.game === "lantern_quays" && body.kind !== "private") return new Response("bad game", { status: 400 });
       const room = String(body.room);
       const table = String(body.table);
       if (!isRoom(room)) return new Response("bad room", { status: 400 });
@@ -99,7 +98,6 @@ export class TableLobby extends DurableObject<Env> {
       return Response.json({ ok: true });
     }
     if (url.pathname === "/assign") {
-      if (body.game === "lantern_quays") return new Response("bad game", { status: 400 });
       const room = body.room;
       const account = String(body.account);
       const exclude = new Set(Array.isArray(body.exclude) ? body.exclude.map(String) : []);

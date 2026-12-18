@@ -78,7 +78,6 @@ dependencies = [
  "arcade-core",
  "cards",
  "proto",
- "quays",
 ]
 
 [[package]]
@@ -290,20 +289,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a651516ddc9168ebd67b24afd085a718be02f8858fe406591b013d101ce2f40"
 
 [[package]]
-name = "quays"
-version = "0.1.0"
-dependencies = [
- "proto",
-]
-
-[[package]]
 name = "retro-wasm-arcade"
 version = "0.1.0"
 dependencies = [
  "cards",
  "macroquad",
  "proto",
- "quays",
 ]
 
 [[package]]

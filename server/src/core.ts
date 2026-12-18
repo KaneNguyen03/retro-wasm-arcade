@@ -1,7 +1,7 @@
 import coreWasm from "./core.wasm";
 
 /** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
-export const ABI = 14;
+export const ABI = 13;
 
 /** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {
@@ -24,11 +24,6 @@ export interface Exports {
   tl_legal(h: number, seat: number): number;
   tl_seat_view(h: number, seat: number): number;
   tl_points(h: number, human: number, acted: number, left: number, present: number): number;
-  lq_new(hi: number, lo: number, seated: number): number;
-  lq_free(h: number): void;
-  lq_apply(h: number, seat: number, choice: number): number;
-  lq_bot(h: number): number;
-  lq_view(h: number): number;
   pk_new(hi: number, lo: number, seats: number, button: number, blind: number, a: number, b: number, c: number, d: number, e: number, f: number): number;
   pk_free(h: number): void;
   pk_check(h: number, seat: number, move: number): number;

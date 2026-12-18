@@ -89,16 +89,12 @@
   var startRoom = null;
   var game = "tien_len";
 
-  function prefix(id) {
-    return id === "poker" || id === "lantern_quays" ? id + ":" : "";
-  }
-
   try {
     var q = new URLSearchParams(window.location.search).get("room");
     if (q) {
       q = q.toUpperCase().replace(/[^0-9A-Z]/g, "");
       if (CODE_RE.test(q)) {
-        startRoom = prefix(new URLSearchParams(window.location.search).get("g")) + q;
+        startRoom = new URLSearchParams(window.location.search).get("g") === "poker" ? "poker:" + q : q;
       }
     }
   } catch (e) {
@@ -386,19 +382,18 @@
     var path, body;
     var parts = String(arg).split(":");
     var poker = parts[0] === "poker";
-    var requested = prefix(parts[0]) ? parts[0] : "tien_len";
-    var room = requested === "tien_len" ? arg : parts[1];
+    var room = poker ? parts[1] : arg;
     if (kind === 1) {
       path = "/v1/tables/quick";
-      body = { room: room, game: requested };
+      body = { room: room, game: poker ? "poker" : "tien_len" };
       if (poker && parts[2]) body.seats = Number(parts[2]);
     } else if (kind === 2) {
       path = "/v1/tables/rooms";
-      body = { room: room, game: requested };
+      body = { room: room, game: poker ? "poker" : "tien_len" };
       if (poker && parts[2]) body.seats = Number(parts[2]);
     } else if (kind === 3) {
       path = ARCADE_PROTO.TABLE_JOIN_PATH;
-      body = { code: room, game: requested };
+      body = { code: room, game: poker ? "poker" : "tien_len" };
     } else {
       path = ARCADE_PROTO.TABLE_RESUME_PATH;
       body = { table: String(arg) };
@@ -612,7 +607,7 @@
 
   function enterCode(flags) {
     var lang = flags & 1;
-    var requested = flags & 4 ? "lantern_quays" : flags & 2 ? "poker" : "tien_len";
+    var poker = (flags & 2) !== 0;
     var raw = window.prompt(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "");
     var closed = ((prompted >> 2) + 1) * 4;
     prompted = closed;
@@ -631,7 +626,7 @@
       return;
     }
     prompted = closed + 1;
-    join(3, prefix(requested) + code);
+    join(3, (poker ? "poker:" : "") + code);
   }
 
   function writeString(text, ptr, cap) {
@@ -699,7 +694,7 @@
         value = startRoom;
       } else {
         var s = stored();
-        value = s ? "t:" + prefix(s.game) + s.table : "";
+        value = s ? "t:" + (s.game === "poker" ? "poker:" : "") + s.table : "";
       }
       var n = writeString(value, ptr, cap);
       if (n <= cap) {

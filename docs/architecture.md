@@ -1,7 +1,8 @@
 # Architecture
 
 How the code is split today, which way dependencies may point, where side
-effects live, and the debts we know about. Updated on 2026-12-18. A pull request that moves a boundary updates, in the same PR:
+effects live, and the debts we know about. It describes the code on `main` as
+of 2026-11-30. A pull request that moves a boundary updates, in the same PR:
 this file, `tools/architecture/check.js`, the `path_instructions` in
 `.coderabbit.yaml`, and an ADR in [adr/](adr/README.md) when it records a
 decision.
@@ -16,16 +17,15 @@ every Jenkins build.
 | Layer | Where | Language, runtime | What it is |
 | --- | --- | --- | --- |
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, depends on `rng` only | Cards, the seeded deck (the generator is `rng`'s, re-exported), the `Game` trait and `Settlement`, Tiến lên and Texas Hold'em rules, the bots. Pure: same seed and moves, same game. |
-| Property rules | `crates/quays` | Rust, `no_std`, depends only on `proto` | Lantern Quays turns, holdings, income, ranking, bots and public replay ([ADR 0012](adr/0012-private-market-replay.md)). |
 | Seeded generator | `crates/rng` | Rust, `no_std`, no dependencies | `Rng`, SplitMix64: the same seed gives the same numbers on every platform. The card rules and the arena both draw from it, so it lives in neither. |
 | Arena simulation | `crates/arena` | Rust, `no_std` + `alloc`, depends on `rng` only | The Bomb Factory round as a simulation in whole numbers: the map, movement with its corner assist, canisters, beams and chains, crates and pickups, knockouts, overtime and the end, the events of each tick and a hash of the state; the danger forecast (when a beam will next cover each tile) and the computer players built on it (`bot`: Easy and Normal, a function of the state, the tick's number and two remembered values; no generator or clock of its own). Deterministic: the same map, inputs and number per tick give the same state on every machine ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)). No game links it yet. |
-| Server wasm boundary | `crates/core-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` and `quays` (numbers in, JSON out through one buffer, tables addressed by handle), `proto`'s points rule and Vietnam day and week, and `arcade-core`'s judge, stake payouts (the payouts' numbers are written into one input area, `st_in_ptr`) and a finished hand's weekly points (`tl_points`, from the rounds and chops it counts per table as moves are applied), that the server loads. No rule of its own. |
-| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the paths of the routes that carry their id in the body (`RUN_FINISH_PATH`, `TABLE_JOIN_PATH`, `TABLE_RESUME_PATH`), the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, then `TienLenView`, Tiến lên's part, `PokerView` for Poker or `QuaysView` for Lantern Quays), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, the shortest run that scores (`MIN_RUN_SECONDS`, which `crates/core` and the client's finish both use), offline Tiến lên's place, round and chop points and room multipliers with the score they make (`tien_len_score`, which `crates/core` and the offline game use) and the most a win at the deal scores (`TIEN_LEN_QUICK_WIN_SCORE`, which `crates/core` uses), the points rule (`points_for`) and its daily cap (`DAILY_POINTS`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
+| Server wasm boundary | `crates/core-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` (numbers in, JSON out through one buffer, tables addressed by handle), `proto`'s points rule and Vietnam day and week, and `arcade-core`'s judge, stake payouts (the payouts' numbers are written into one input area, `st_in_ptr`) and a finished hand's weekly points (`tl_points`, from the rounds and chops it counts per table as moves are applied), that the server loads. No rule of its own. |
+| Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the paths of the routes that carry their id in the body (`RUN_FINISH_PATH`, `TABLE_JOIN_PATH`, `TABLE_RESUME_PATH`), the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, then `TienLenView`, Tiến lên's part, or `PokerView`, Poker's), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, the shortest run that scores (`MIN_RUN_SECONDS`, which `crates/core` and the client's finish both use), offline Tiến lên's place, round and chop points and room multipliers with the score they make (`tien_len_score`, which `crates/core` and the offline game use) and the most a win at the deal scores (`TIEN_LEN_QUICK_WIN_SCORE`, which `crates/core` uses), the points rule (`points_for`) and its daily cap (`DAILY_POINTS`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
 | Server decisions | `crates/core` (package `arcade-core`: a crate named `core` would hide Rust's own) | Rust, `no_std`, depends on `proto` only | What the server decides in Rust: each game's limits (`GAME_RULES`, in the order of `proto::GAME_IDS`, held to it by a test), the judge of a run's result (`judge`, its refusals the enum `Refused`), the coins each staked player gets back from a hand (`settle::payouts`: fixed arrays of 6, no allocator, the arithmetic of the TypeScript it replaced), and the weekly points each seat of a finished online hand earns (`hand_points::tien_len`). Only the server uses it, through `crates/core-wasm`. |
-| Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and six games in one binary. Details below. |
+| Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and five games in one binary. Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
-| Server | `server/src` | TypeScript, Cloudflare Worker, D1, Durable Objects | Accounts, Google sign-in, server-recorded points, the weekly board, coins (`coins/`) and the online tables (`tables/`). |
+| Server | `server/src` | TypeScript, Cloudflare Worker, D1, Durable Objects | Accounts, Google sign-in, server-recorded points, the weekly board, coins (`coins/`) and the online card tables (`tables/`). |
 | Server data | `server/migrations` | SQL for D1, applied in order | The schema, including the coin `CHECK` constraints and triggers that `server/src/coins/coins.ts` relies on (balance never negative, the daily loss cap, a hand settled once). |
 | Server tests | `server/test` | vitest in workerd (Miniflare), local D1 | May import anything in `server/src`. |
 | Checks and tooling | `scripts/`, `tools/harness`, `tools/architecture`, `tools/templates`, `Jenkinsfile`, `.github/workflows` | Bash, Node, Groovy, GitHub Actions YAML | The one check command and its steps, the browser check (Playwright), this architecture check, the new-game templates, CI and deploy (Jenkins for `main`; the pull request check and the nightly fuzz on GitHub Actions, no secrets, no deploy). |
@@ -39,9 +39,9 @@ every Jenkins build.
 | --- | --- | --- |
 | Hub | `main.rs` | Entry point, hub state machine (lobby, playing, paused, results), results card; the frame round the field by the game's `Chrome` (the arcade's calm frame and status panel, or a card table's one background and app bar); while the pause sheet is up, an online table (`ArcadeGame::live_while_paused`) is still updated, with no input. |
 | Lobby | `lobby.rs`, `hud.rs` | Lobby tabs and settings sheet; the in-game layout (HUD bar or side columns, touch pad, status panel), the pause sheet (an arcade game's, or a card table's ⋯ sheet), and a card table's app bar and leave sheet, drawn with `kit.rs`. |
-| Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/lantern_quays/`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
+| Games | `games/mod.rs` (`ArcadeGame`, `all()`), `games/*.rs`, `games/tien_len/online.rs`, `games/contract.rs` (test contract every game meets) | One module per game. `all()` is the only list of games. |
 | Card UI | `card_ui.rs`, `card_lobby.rs`, `table_ui.rs`, `table.rs`, `kit.rs`, `cards_art.rs`, `emoji.rs` | Card-table widgets both card games share (turn bar, seat marker, options and settlement sheets), the entry screens both card games share (the friends card, then Tiến lên's room cards or Poker's action rows; laid out in CSS px, from plain `RoomSpec` data), the online table frame, the felt (one cached mesh with its bumper and shadow) and a table's layout in the window (`table::layout`: app bar, felt, prompt, hand, actions, pile, seats), the calm controls the card rooms and the hub share (a button that fires on release and sinks while held, an icon button, a chip, a bottom sheet over a full-window scrim, a switch, a toast, a flat surface, a tag), cards and seat frames; the chat emoji drawn in code, one face style; suits from the card art. |
-| Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView`, `proto::PokerView` or `proto::QuaysView`). |
+| Online | `online.rs`, `points.rs`, `tables.rs` | `Ledger` trait, `LocalLedger` and the server-backed `OnlineLedger`, the live board and account card; the online table client (`Conn`; a table's state read by `proto::TienLenView` or `proto::PokerView`). |
 | Shared | `common.rs`, `art.rs`, `theme.rs`, `sound.rs`, `ui.rs`, `i18n.rs`, `device.rs`, `harness.rs` | Particles, high scores, text, banners, `rnd*`, storage; shape primitives; the card rooms' design tokens (colours, type sizes, motion times; constants only); synthesised sound; widgets, taps (fire on release), scrolling and the `ink` palette; every UI string in English and Vietnamese (the card screens' fetched from `assets/i18n` at start); device facts (language, insets, reduced motion, local clock); test hooks. |
 
 What each group uses today (from the `crate::` paths in the code):
@@ -50,7 +50,7 @@ What each group uses today (from the `crate::` paths in the code):
 | --- | --- |
 | Hub | Lobby, Games, Card UI (`kit` for the calm controls, `table_ui` for text widths), Online (`online`, `points`, `tables`), Shared |
 | Lobby | Games, Card UI (`cards_art`, `kit`, `table` for the app bar's height), Online, Shared |
-| Games | Shared, Card UI, `tables.rs`, `cards`, `quays`; and, as a debt, Lobby (`tien_len`) |
+| Games | Shared, Card UI, `tables.rs`, `cards`; and, as a debt, Lobby (`tien_len`) |
 | Card UI | Shared (`art`, `common`, `ui`, `i18n`, `post`, `harness`, `theme`), `cards` |
 | Online | Shared, Games (`all()` for the board), `cards` (`tables.rs`); and, as a debt, Lobby (`online.rs`) |
 | Shared | itself; and, as debts, Lobby (`common.rs`) and Card UI (`ui.rs`) |
@@ -70,10 +70,10 @@ Every group may use `proto`.
 | `runs/games.ts`, `shared/time.ts` | Per-game point formula and caps, Vietnam-clock days and weeks (and the UTC day of Cloudflare's free-plan limits). `runs/games.ts` computes `pointsFor` with `proto::points_for` and `judge` with `arcade_core::judge` in the server's wasm (through `core.ts`), turns the judge's code into the reason the client gets, and takes the bonuses from `gen/proto.ts`; the limits are `GAME_RULES` in `crates/core`. `shared/time.ts` computes `dayOf`, `weekOf` and `weekStart` with `proto::day_of`, `week_of` and `week_start` in the wasm, refusing a time or week no caller passes before the call, and keeps `utcDayOf`. |
 | `gen/proto.ts` | Generated from `crates/proto` (see "Generated files"): the shared constants. Never edited by hand. |
 | `wasm.d.ts` | The type of a `.wasm` import. |
-| `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Selects one of three games by `GameId`. |
+| `tables/table.ts` | `CardTable` Durable Object: seats, bots, hand state, alarms, the hibernating WebSockets, `viewFor` (the only writer of what a client sees). Both games, branched on `GameId`. |
 | `tables/lobby.ts` | `TableLobby` Durable Object: quick join, which account sits where. |
 | `core.ts` | The only loader of the server's wasm (`core.wasm`): `core()` makes the instance, `guarded` throws it away after a trap, `coreGeneration()` counts the restarts, `readOut` reads a JSON answer from its output buffer. |
-| `tables/rules.ts` | `Hand`, `PokerHand` and `QuaysHand` wrap the wasm exports, through `core.ts`. |
+| `tables/rules.ts` | `Hand` and `PokerHand` wrap the wasm's card exports, through `core.ts`. |
 | `runs/points.ts` | Weekly points of online hands (behind `TABLE_POINTS`): banks a hand's credit in one D1 batch, a `hand_points` row per account (once only by its key) and the account and, through board's `weeklyHandCredit`, the week as a run, under the shared daily cap. Who earns and how much is `arcade_core::hand_points` in the wasm, through `Hand.points`. |
 | `coins/coins.ts` | Coin ledger rules: the daily bonus and top-up, holds, settlement and refunds, each balance change with its ledger row in one batch. |
 | `coins/api.ts` | What the rest of the server imports from coins: the router's coin routes and the clean-up's refunds, the tables' stakes. |
@@ -198,7 +198,6 @@ fetches). Arrows labelled "debt" are listed under Known debts.
 flowchart TD
   subgraph ws["Rust workspace"]
     cards["crates/cards<br/>no_std rules engine"]
-    quays["crates/quays<br/>no_std property rules"]
     arena["crates/arena<br/>no_std arena simulation"]
     rng["crates/rng<br/>seeded generator"]
     cw["crates/core-wasm<br/>C-like wasm boundary"]
@@ -218,12 +217,11 @@ flowchart TD
 
   main --> lobby & games & cardui & online & tables & shared
   lobby --> games & online & cardui & shared
-  games --> cardui & tables & shared & cards & quays
+  games --> cardui & tables & shared & cards
   cardui --> shared & cards
   online --> games & shared
   tables --> shared & cards
-  cw --> cards & acore & proto & quays
-  quays --> proto
+  cw --> cards & acore & proto
   cards --> rng
   arena --> rng
   acore --> proto
@@ -317,9 +315,7 @@ Rust (from `cargo metadata --no-deps`, offline):
   `u16`, no lint switched off (the `lint` and `test` steps). The same test
   reads `crates/rng`, which forbids `unsafe` too, and allows it only its
   float method, which the arena may not call, and one cast.
-- `crates/quays` depends only on `proto`. The same source rules apply as in
-  `crates/cards/src`. **(checked)** The caller supplies every random offer.
-- `crates/core-wasm` depends on `cards`, `proto`, `quays` and `arcade-core` only,
+- `crates/core-wasm` depends on `cards`, `proto` and `arcade-core` only,
   so nothing the client needs (macroquad and its tree) reaches the server's
   wasm. **(checked)**
 - `crates/core` (package `arcade-core`) depends on `proto` only, and
@@ -330,7 +326,7 @@ Rust (from `cargo metadata --no-deps`, offline):
   `crates/cards/src` above: the library root, `#![no_std]` first, no build
   script, the same limits on `extern`, `include!`, `#[link]`, `#![feature]`
   and `#[path]`. **(checked)**
-- The client may depend on `cards`, `proto`, `quays` and third-party crates (today
+- The client may depend on `cards`, `proto` and third-party crates (today
   only macroquad); a new crate needs a reason in its PR. It never depends on
   `core-wasm` or `arcade-core`. **(checked)**
 - A new workspace crate fails the check until it has a layer here and in
@@ -390,7 +386,7 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   `tables/games/<id>/…`, `tables/adapters/<id>.ts`). A registry (a module
   outside every game that imports several games) is exempt as a waypoint,
   and only `tables/table.ts` and `index.ts` may import it. There are no adapter files
-  yet (all three games live in `table.ts` and `rules.ts`); the rule guards the
+  yet (both games live in `table.ts` and `rules.ts`); the rule guards the
   split listed under debts. If `GameId` stops being a union of string
   literals the check fails rather than skip the rule. **(checked)**
 
@@ -488,8 +484,8 @@ debt.
 Structure:
 
 - **One Durable Object for two games.** `server/src/tables/table.ts` holds
-  the table framework and three games, branching on `GameId`;
-  `server/src/tables/rules.ts` wraps all three games' wasm exports (loaded by
+  the table framework and both games, branching on `GameId`;
+  `server/src/tables/rules.ts` wraps both games' wasm exports (loaded by
   `server/src/core.ts`). Splitting per
   game adapter is what the adapter rule above prepares for.
 - **Values still kept equal by hand.** The Google client id is in

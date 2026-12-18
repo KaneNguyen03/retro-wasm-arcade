@@ -35,11 +35,10 @@ interface GameRules {
   minWinSeconds: number | null;
 }
 
-const EXPECTED_GAMES: Record<string, GameRules> = {
+const OLD_GAMES: Record<string, GameRules> = {
   hook_miner: { maxScore: 200_000, perSecond: 400, burst: 1_200, minSeconds: 2, minWinSeconds: null },
   link_tiles: { maxScore: 4_860, perSecond: 100, burst: 1_600, minSeconds: 2, minWinSeconds: 20 },
   star_flock: { maxScore: 500_000, perSecond: 400, burst: 600, minSeconds: 2, minWinSeconds: null },
-  lantern_quays: { maxScore: 1_320, perSecond: 90, burst: 240, minSeconds: 2, minWinSeconds: 10 },
   poker: { maxScore: 610, perSecond: 60, burst: 610, minSeconds: 2, minWinSeconds: 2 },
   tien_len: { maxScore: 3_000, perSecond: 60, burst: 1_000, minSeconds: 2, minWinSeconds: 15 },
 };
@@ -64,7 +63,7 @@ function oldJudge(rules: GameRules, score: number, won: boolean, seconds: number
 }
 
 function oldFinishJudge(game: string, score: number, won: boolean, seconds: number): string | null {
-  const rules = EXPECTED_GAMES[game];
+  const rules = OLD_GAMES[game];
   return rules ? oldJudge(rules, score, won, seconds) : "unknown_game";
 }
 
@@ -140,21 +139,21 @@ describe("the points rule and the Vietnam day and week, in the server's wasm", (
 });
 
 describe("the judge of a run's result, in the server's wasm", () => {
-  it("matches the reference limits, on 10,000 seeded inputs per game and every edge, but passes a Tiến lên win no bigger than a win at the deal before 15 s", () => {
+  it("gives what the TypeScript it replaces gave, on 10,000 seeded inputs per game and every edge, but passes a Tiến lên win no bigger than a win at the deal before 15 s", () => {
     let checks = 0;
     let quick = 0;
     const seen = new Set<string | null>();
     const same = (game: string, score: number, won: boolean, seconds: number) => {
       const old = oldFinishJudge(game, score, won, seconds);
       const short = game === "tien_len" && won && old === "win_too_fast" && score <= 900;
-      const want = short ? oldJudge({ ...EXPECTED_GAMES.tien_len, minWinSeconds: -Infinity }, score, won, seconds) : old;
+      const want = short ? oldJudge({ ...OLD_GAMES.tien_len, minWinSeconds: -Infinity }, score, won, seconds) : old;
       expect(judge(game, score, won, seconds), `judge(${game}, ${score}, ${won}, ${seconds})`).toBe(want);
       seen.add(old);
       checks++;
       if (short) quick++;
     };
     for (const [i, game] of GAME_IDS.entries()) {
-      const rules = EXPECTED_GAMES[game];
+      const rules = OLD_GAMES[game];
       const r = mulberry32(10 + i);
       for (let n = 0; n < RANDOM; n++) {
         const seconds = n % 2 ? r() * 10_000 : r() * ((2 * rules.maxScore) / rules.perSecond);
@@ -175,7 +174,7 @@ describe("the judge of a run's result, in the server's wasm", () => {
       for (const score of [0, 1, 400]) for (const won of [false, true]) same(game, score, won, 60);
     }
     expect([...seen].sort()).toEqual([null, "game_has_no_win", "score_out_of_range", "scored_too_fast", "too_short", "unknown_game", "win_too_fast"].sort());
-    expect(checks).toBe(108_906);
+    expect(checks).toBe(90_760);
     expect(quick).toBe(574);
   });
 

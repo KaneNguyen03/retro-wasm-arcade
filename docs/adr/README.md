@@ -23,4 +23,3 @@ the old one, and updates [../architecture.md](../architecture.md),
 | [0009](0009-online-hands-earn-weekly-points.md) | Online Tiến lên hands earn weekly points: decided in Rust, banked once per hand and account in D1, behind `TABLE_POINTS` | Accepted, amended 2026-12-14 |
 | [0010](0010-modular-monolith-not-microservices.md) | One Worker and one D1 split into domain folders checked in CI, not microservices; one credit is never split across batches | Accepted |
 | [0011](0011-arena-lockstep-with-a-server-clock.md) | The bomb arena runs in lockstep: every client steps the same integer simulation; the server is the clock, stamps inputs and judges a disagreement by replaying the log; a server-run simulation is the fallback | Accepted |
-| [0012](0012-private-market-replay.md) | Lantern Quays shares deterministic rules and replays public turns in private rooms | Proposed |

@@ -24,7 +24,6 @@ pub enum ClientMsg<'a> {
     /// [`crate::POKER_CHECK`], [`crate::POKER_CALL`] or a "raise to" total,
     /// at move count `ply`.
     Act { mv: i32, ply: u32 },
-    Quays { hand: u32, ply: u8, choice: u8 },
     /// The host of a private room sets up a seat: a bot of level `bot` (0
     /// easy, 1 normal, 2 hard), or none (`None`, written -1: the seat is
     /// left empty).
@@ -69,7 +68,6 @@ impl ClientMsg<'_> {
             Play { .. } => "play",
             Pass { .. } => "pass",
             Act { .. } => "act",
-            Quays { .. } => "quays",
             Seat { .. } => "seat",
             PracticePoints { .. } | PracticeChips { .. } => "practice",
             Rules { .. } => "rules",
@@ -90,11 +88,6 @@ impl ClientMsg<'_> {
                 number(out, "ply", ply.into());
             }
             Pass { ply } => number(out, "ply", ply.into()),
-            Quays { hand, ply, choice } => {
-                number(out, "hand", hand.into());
-                number(out, "ply", ply.into());
-                number(out, "choice", choice.into());
-            }
             Act { mv, ply } => {
                 signed(out, "move", mv);
                 number(out, "ply", ply.into());

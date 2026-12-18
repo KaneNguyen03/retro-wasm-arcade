@@ -498,20 +498,3 @@ describe("poker", () => {
     for (const p of both) await synced(p);
   });
 });
-
-describe("lantern_quays", () => {
-  it("private room, two players, one roll", async () => {
-    const game = "lantern_quays";
-    const a = await Player.make();
-    expect((await a.join("/v1/tables/rooms", { game, room: "standard" })).status).toBe(200);
-    await plainDeals(a.table);
-    const b = await Player.make();
-    expect((await b.join("/v1/tables/rooms/" + (await a.latest()).code, { game })).status).toBe(200);
-    a.send({ t: "start" });
-    await quiet([a, b], dealt(1));
-    a.send({ t: "quays", hand: 1, ply: 0, choice: 0 });
-    const s = await quiet([a, b], (x) => x.hand?.ply === 1);
-    expect(s.hand.choices).toEqual([0]);
-    await synced(a);
-  });
-});

@@ -484,6 +484,7 @@ impl Lobby {
         self.nav(cx, &under, &shell);
         self.draw_toast(cx, &shell);
 
+        // Keys: 1-5 start a game, Esc closes the sheet.
         let mut start = chosen;
         if picking {
             start = self.pick_sheet(cx, taps);
@@ -1545,10 +1546,8 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_table_or_link_names_its_game() {
+    fn a_stored_table_or_link_names_its_card_game() {
         use crate::tables::Start;
-        assert_eq!(games::card_start(Start::Room("lantern_quays:ABCDEFGH".into())), ("lantern_quays", Start::Room("ABCDEFGH".into())));
-        assert_eq!(games::card_start(Start::Table("lantern_quays:r-ABCD".into())), ("lantern_quays", Start::Table("r-ABCD".into())));
         assert_eq!(games::card_start(Start::Table("poker:t-1".into())), ("poker", Start::Table("t-1".into())));
         assert_eq!(games::card_start(Start::Room("ABCDEFGH".into())), ("tien_len", Start::Room("ABCDEFGH".into())));
         assert_eq!(games::card_start(Start::Create), ("tien_len", Start::Create));

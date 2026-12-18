@@ -104,7 +104,7 @@ reviews:
         known cycles: docs/architecture.md ("Client modules", "Allowed dependencies", "Known debts"). Flag a new
         edge that makes a listed debt worse (a game using the Lobby or another game, Shared using a group
         above it) and any new cycle.
-        May depend on: the cards, quays and proto crates and third-party crates (today only macroquad); a new crate
+        May depend on: the cards and proto crates and third-party crates (today only macroquad); a new crate
         needs a reason in the PR. Never core-wasm, arcade-core (crates/core) or server code.
         Flag a value the server or the page also needs that is defined here instead of in crates/proto.
         Flag card-game rule, settlement or move-legality logic re-implemented here (it belongs in
@@ -132,14 +132,6 @@ reviews:
         After a rules change `cargo run -p core-wasm --example parity` must be re-run.
         Debt here: logic duplicated between tien_len.rs and poker.rs that belongs in card.rs or game.rs, bot
         heuristics with unnamed constants, Tiến lên rule variants not covered by tien_len::Rules::bits.
-
-    - path: "crates/quays/**"
-      instructions: |
-        Lantern Quays uses one no_std engine for local play and the server. It depends only on proto.
-        Check turn order with empty seats, money conservation on rent, sales before payment, the district
-        multiplier, tied winners and the arcade score limit. A refused move must leave the state unchanged.
-        Rule changes need simulation and replay tests. Keep clocks, RNG, rendering, networking and
-        table accounts outside the crate. See docs/lantern-quays.md and ADR 0012.
 
     - path: "crates/arena/**"
       instructions: |
@@ -179,14 +171,14 @@ reviews:
     - path: "crates/core-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
-        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, quays, proto and arcade-core
+        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, proto and arcade-core
         (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
         decision of its own.
-        Flag: rule logic here (it belongs in crates/cards or crates/quays, a server decision in crates/core); a change to an exported function or refusal code
+        Flag: rule logic here (it belongs in crates/cards, a server decision in crates/core); a change to an exported function or refusal code
         without the matching change in server/src/core.ts (Exports, ABI) and server/src/tables/rules.ts, or without re-running
         `cargo run -p core-wasm --example parity` (the fixtures are filtered from this review; say so if the
         PR description does not mention it); unsafe without a stated invariant; output that could expose a
-        hidden hand, the seed, an unrevealed market roll or the deck.
+        hidden hand, the seed or the deck.
 
     - path: "crates/core/**"
       instructions: |
@@ -215,12 +207,12 @@ reviews:
         refusals as literals, a debt in docs/architecture.md), every message the client sends to a table
         (ClientMsg) with its one hand-written JSON writer, Fields, the one reader of the key=value lines the
         page flattens a table's messages into (src/fields.rs), a table's state read from them (TableView in
-        src/view.rs, what every game says; TienLenView in src/tien_len.rs, PokerView in src/poker.rs or QuaysView in src/quays.rs, a game's
+        src/view.rs, what every game says; TienLenView in src/tien_len.rs or PokerView in src/poker.rs, a game's
         part, composed, not generic),
         and clean_nickname. #![no_std], no dependencies
         (tools/architecture/check.js enforces both); no type parameters and no formatting in src/, since the
         client's wasm size budget is tight. Every function of src/client_msg.rs, src/fields.rs, src/view.rs,
-        src/tien_len.rs, src/poker.rs and src/quays.rs, and clean_nickname, is #[inline], so
+        src/tien_len.rs and src/poker.rs, and clean_nickname, is #[inline], so
         the String and Vec code they use is built once, in the client, not again inside proto (for client_msg.rs
         about 400 bytes of gzip). tests/tien_len_view.rs keeps the client's old TableView::parse (as of b4efb75) as its oracle, and
         tests/poker_view.rs the Poker client's parse (as of 338ed09), with the four readings it changed listed.
@@ -232,8 +224,8 @@ reviews:
         day and week that server/test/leaves.test.ts (the server runs them in its wasm) does not cover; a constant here that only one
         side uses, unless a crate test ties it to a shared value (EXTRA_CHARS, PRACTICE_POKER); a change to
         a limit (points, chat, practice amounts, room codes) that the PR description does not state; a
-        function in src/client_msg.rs, src/fields.rs, src/view.rs, src/tien_len.rs, src/poker.rs or src/quays.rs without #[inline]; a
-        change to a view's decoder that tests/tien_len_view.rs, tests/poker_view.rs or tests/quays_view.rs does not check against its fixtures.
+        function in src/client_msg.rs, src/fields.rs, src/view.rs, src/tien_len.rs or src/poker.rs without #[inline]; a
+        change to a view's decoder that tests/tien_len_view.rs or tests/poker_view.rs does not compare with its oracle.
 
     - path: "server/src/gen/**"
       instructions: |
@@ -258,9 +250,7 @@ reviews:
         the judge of a run, and the Vietnam day and week from the wasm through runs/games.ts and shared/time.ts:
         flag one defined again here, and any import in gen/proto.ts, or in the leaves tables/config.ts,
         limits/quota.ts and limits/budgets.ts beyond gen/proto.ts.
-        Lantern Quays is private only. The socket owns the seat and the move must match both hand and ply.
-        Keep this game out of stakes and table points. Only revealed rolls and accepted choices go to clients.
-        Debt here: tables/table.ts mixes the framework and three games (branches on game id); swallowed errors
+        Debt here: tables/table.ts mixes the framework and both games (branches on game id); swallowed errors
         in alarms, commit or report paths; magic numbers outside tables/config.ts and limits/budgets.ts.
         Domains (docs/adr/0010, docs/architecture.md "Server domains"): one Worker, one D1, folders shared, limits,
         auth, board, coins, runs, tables, and index.ts as the router. Another domain is reached only through its
