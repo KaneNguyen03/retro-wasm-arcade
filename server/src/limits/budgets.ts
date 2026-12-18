@@ -105,6 +105,13 @@ export const TABLE_LIMITS = {
    *  2,400 GB-s, which is 18,750 s awake. The PoC's database counts a line
    *  of its own as large, so both deployments together may reach 4,800. */
   quaysAwakeMsDay: 18_750_000,
+  /** Lantern Quays: each account's share of `quaysAwakeMsDay` in the same
+   *  UTC day, a quarter. A game holds 20 minutes of it on each of its
+   *  players from the deal and gives back what it did not use when it
+   *  ends. Accounts are free to make, so this stops one careless player,
+   *  not a determined one. Addresses get no share: classmates play on one
+   *  school address (`handsPerAddressDay`). */
+  quaysAwakeMsPerAccountDay: 4_687_500,
 };
 
 /** The D1 rows a deal's batch writes for a hand counted under `keys` accounts and addresses: their counters, the count at all tables and the hand's hold. */

@@ -248,14 +248,51 @@ tables count this game's awake time and stop dealing it at a line.
   minutes for every such hold, and 20 minutes for itself. The check is in
   the deal's own batch (`reserve`), so games dealt at the same moment
   cannot pass the line together.
-- **The line is shared, and one player can use it up.** Nothing charges
-  the time to an account or an address. One player with two rooms of bots
-  spends the whole line in about 2.6 hours, and a script that holds every
-  slot does it faster. Lantern Quays deals are then refused until 00:00
-  UTC. Card tables are not affected: their deals do not read this line.
-  A share for each account is its own change.
-- **Past the line** a deal is refused as at any spent budget: the people
-  at the table are closed out with 4006 (`CLOSE_TABLES_FULL`), nothing is
+- **Each account has a quarter of the line**
+  (`TABLE_LIMITS.quaysAwakeMsPerAccountDay`, 4,687,500 ms: about 78
+  minutes a day), on the same UTC day as the line, so both turn at 00:00
+  UTC.
+  - A deal holds 20 minutes in the share of each of its players (a
+    `rate_limits` row keyed `quays:` and the account, its window the UTC
+    day), in the deal's own batch. An account sits at two tables at most
+    (`ACCOUNT_LIMITS.tables`), so it holds 40 minutes at most at once.
+  - The deal's own `UPDATE` refuses when any player would pass their
+    share. Then only those players are closed out, with 4005
+    (`CLOSE_DAILY_HANDS`, as for the day's hands); the others keep their
+    seats and the host stays host. Nothing is dealt in that event: the
+    room waits for the host's next start.
+  - **The room remembers who it closed** (`TableState.shareClosed`) and
+    refuses their join until 00:00 UTC with 429 `daily_hands`, as it
+    refuses a player the host removed. Without that, a player past their
+    share who opened the room's link again would cancel every start.
+    Another room does not know them: they can sit there, and its start
+    closes them again. A resume of that room gets 404 `not_seated`, so the
+    page forgets it, and the tickets they took before the start are
+    dropped. The room remembers them even when everyone at the start was
+    closed.
+  - **That lockout lasts the day, even when the time comes back.** A
+    player refused only because a game at their other table still held its
+    20 minutes stays out of this room until 00:00 UTC, even after that game
+    ends and gives the time back.
+  - A player the same deal counts past the day's hands is not dealt in and
+    holds no time.
+  - When the game ends, the bill gives back what it did not use, so a
+    share keeps the game's estimate. The give-back happens once: its
+    statement runs only while the game's hold is there, before the
+    statement that deletes that hold, in the same batch. A deal that held
+    and then dealt to nobody gives all 20 minutes back the same way.
+  - **A player pays for the whole game.** One who leaves in the middle,
+    or whose seat a bot plays after they drop, has the game's whole time
+    in their share, as the players who stay do.
+  - **Guest accounts are free to make**, so the share stops one careless
+    player, not a determined one: a script with five accounts still
+    spends the line, and Lantern Quays deals then stop until 00:00 UTC.
+    Card tables are not affected: their deals do not read the line.
+  - **Addresses get no share.** Classmates play on one school address,
+    and the address limits are sized so that a school has room
+    (`handsPerAddressDay`).
+- **Past the line** a deal is refused as at any spent budget: everyone at
+  the table is closed out with 4006 (`CLOSE_TABLES_FULL`), nothing is
   held or counted, and the room waits. The line is the UTC day's: it
   starts again at 00:00 UTC, and a game is counted on the UTC day its bill
   goes through: the day it ends, or a later one when D1 did not answer
@@ -266,25 +303,37 @@ tables count this game's awake time and stop dealing it at a line.
 - **Card tables are not metered.** Their bills and deals are the
   statements they were. A card hand's time from deal to end says little
   about the object: it sleeps between turns and stays up between hands.
-- **What can make it wrong.**
+- **What can make it wrong**, and which way each errs: for the line, then
+  for a share.
   - A bill that D1 commits but whose answer is lost is sent again at the
-    next bill, and adds the game's time again: up to 20 minutes (6.4% of
-    the line) for each lost answer, on the safe side.
+    next bill. The line: the game's time is added again, up to 20 minutes
+    (6.4% of the line) for each lost answer: too high. A share: right,
+    because the give-back finds its hold gone the second time.
   - A deal's batch carries the table's waiting bill too. When that batch
     commits and its answer is lost, the hold stands once and the table
-    deals again from it, but a time that waited in that bill is added
-    again, as above. The hold is then older than the game: it stops
+    deals again from it. The line: a time that waited in that bill is
+    added again (too high), and the hold, now older than the game, stops
     counting 21 minutes after the first try, which can be before the
-    game's 20 minutes are over.
+    game's 20 minutes are over (too low for that while). A share: held
+    once; the second try holds nothing more.
   - A table that dies between the bill and the save that follows it (the
-    bill goes to D1 first): its stored state still has the game in play.
-    When the table comes back, the game ends again and its time is
-    counted again from the same deal, up to 20 minutes more.
-  - A bill that keeps failing for more than 21 minutes: the game's hold
-    has stopped counting and its time is not yet recorded, so for that
-    while it is counted neither way.
-  - A game whose table was lost for good is never counted; its hold stops
-    counting after 21 minutes.
+    bill goes to D1 first): its stored state still has the game in play,
+    and the game ends again when the table comes back. The line: its time
+    is counted again from the same deal, up to 20 minutes more: too high.
+    A share: it keeps the first count, so it is too low by what was
+    played after.
+  - A bill that keeps failing for more than 21 minutes. The line: the
+    game's hold has stopped counting and its time is not yet recorded, so
+    for that while it is counted neither way: too low. A share: it holds
+    the whole 20 minutes until the bill goes through: too high. If the
+    daily clean-up deleted the old hold first, nothing is given back and
+    it stays too high.
+  - A game whose table was lost for good. The line: never counted; its
+    hold stops counting after 21 minutes: too low. A share: it keeps the
+    20 minutes held: too high.
+  - A game in play when the share was first deployed: its end gives back
+    to shares that held nothing for it. A share never goes below zero,
+    but one that held another game is too low by that much, once.
 
 ## Poker tables
 
@@ -976,7 +1025,8 @@ counts as a message).
 The table closes a socket for good with: 4001 another tab took the seat,
 4002 the table closed, 4003 the device key was revoked, 4004 the host removed
 the player, 4005 the player's or the address's daily number of hands was
-reached, 4006 the writes or the D1 rows at all tables were, or the hard
+reached, or at a Lantern Quays start the player's share of the day's awake
+time, 4006 the writes or the D1 rows at all tables were, or the hard
 stop, or a daily quota of the free plan was spent ("When a daily quota is
 spent"): the tables are full until 07:00 in Vietnam. The page does not retry these. 4008/4009 (too many or
 too large messages) close only the connection and the seat is kept: the
@@ -1615,6 +1665,7 @@ between people who talk; the caps above bound what collusion can move.
 | Storage writes | only when the state changed; bot moves go by short timers, outside the event queue, from the move before them, with a save when a run starts and every 6 bot moves, and the alarm already pending as the run's fallback (one player and three bots at Tiến lên: about 50 writes a hand, 83 before); non-move actions 30 a minute per table; a comeback while its last ticket has 30 s left gets that ticket again, at no write; alarms never in the past, and past 30 alarm runs in a minute that made no move, the next waits a minute |
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
+| Lantern Quays awake time per account | a quarter of the game's line a day (UTC day); past it the player is closed out at the start (4005) and that room refuses them until 00:00 UTC (429 `daily_hands`): "Awake time" |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
 | Writes and D1 rows at all tables | 80,000 storage writes and 25,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for the D1 rows of a deal of one player, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
 | Durable Object requests at all tables | 80,000 a UTC day as the tables count them (calls, alarms, lobby calls, incoming socket messages at 20 to one): past it the Worker seats nobody new (`tables_full`), while comebacks to a seat still held and tables already playing go on; at 90,000 the hard stop above. The rest of the account's 100,000 (about 7,000 with the PoC's stop) is for what no table counts. Two addresses of unused quick joins reach the line in about 19 hours |
@@ -1630,6 +1681,18 @@ between people who talk; the caps above bound what collusion can move.
   day's rollover, D1 stuck for whole events, a bill followed by a timed-out
   event, a clock that moves back, and the card tables' statements pinned
   as they were.
+- `server/test/quays-share.test.ts`: each account's share. A player past
+  it is closed alone while the others keep their seats and the host,
+  nothing is dealt and the next start deals to the rest; one millisecond
+  lower the player is dealt in; a game's end gives back what it did not
+  use, once, in a bill that counts its own statements, and addresses get
+  no share; a bill sent twice gives back once; the closed player cannot
+  rejoin that day and can the next; a player past the day's hands holds
+  no time; a held deal that dealt to nobody gives it all back; the share
+  turns at 00:00 UTC, not at 00:00 in Vietnam; the line still closes the
+  whole table; card tables' statements are as they were. The two main
+  cases run at the tests' own time of day and two minutes before 00:00
+  UTC.
 - `server/test/rules.test.ts`: **parity** — 96 whole hands played natively
   by the crate's bots (`server/test/fixtures/parity.json`, written by
   `cargo run -p core-wasm --example parity`) replayed through `core.wasm`:
