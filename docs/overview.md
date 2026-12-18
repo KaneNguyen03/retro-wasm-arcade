@@ -8,27 +8,30 @@ had to solve, how it is put together and how it is tested.
 One page holds a lobby and six games. You switch between them without a page reload.
 The README's table lists the games.
 
-- **Lantern Quays.** Select people and bots on one device, or invite friends by link
-  or room code. Up to four players compete for the most wealth over 12 rounds.
+- **Lantern Quays.** Two to four seats (people or bots) play on one device, or friends
+  join a private room by link or room code, and compete for the most wealth over 12 rounds.
   The first seat earns a local run score. Private rooms are practice
   ([lantern-quays.md](lantern-quays.md)).
 - **Online card tables.** You can take a seat at a public table, or open a private
   room and share its link. The host picks the bots, their level, the practice amounts
   and, for Tiến lên, the house rules.
   The server deals the cards and checks every move.
-- **Points and a weekly leaderboard.** Every finished run with a score above zero earns
-  points, and the server records them. Coins are earned free and cannot be bought, sold or sent to another
+- **Points and a weekly leaderboard.** A finished run with a score above zero earns
+  points for a weekly leaderboard, up to a daily cap; the server computes and records
+  them. Coins are earned free and cannot be bought, sold or sent to another
   player ([why](backend.md#coins-are-not-money)).
 - **No image assets.** Every sprite, card and background is drawn with shape and text
-  calls, and the sound is synthesised at start-up. The only asset file is one
-  open-licence font. A guardrail in CI fails the build if an image file appears
-  outside `docs/`.
+  calls, and the sound is synthesised at start-up. The only asset files are one
+  open-licence font and two JSON files of card strings. A guardrail in CI fails the
+  build if an image file appears outside `docs/`.
 - **English and Vietnamese,** with layouts for phone portrait, phone landscape, tablet
   and desktop, and keyboard, mouse and touch input.
 - **Keyboard shortcuts:** in a game, Esc goes back to the lobby and P pauses (play
   again is on the pause sheet); in the lobby, 1-6 start a game; anywhere, M cycles the sound.
 
-The arcade designs use familiar mechanics with original artwork, maps and themes.
+The games are original designs that use familiar mechanics, with one exception: Lantern
+Quays is being reworked after a review found its design too close to existing commercial
+board games.
 
 ## The problem
 
@@ -151,18 +154,17 @@ decisions: [adr/](adr/README.md).
   advisory in production npm dependencies ([security.md](security.md)).
 - **CI/CD with a live check.** Jenkins runs the stages of `scripts/check.sh`, including
   a wasm size budget (the build fails above 420,000 bytes gzipped or 1,000,000 raw; the
-  live wasm was 380,406 bytes gzipped and 935,260 raw on 2026-11-29). On `main` it deploys `dist/` to Cloudflare Pages, checks that
+  pull request check's build of 2026-12-18 was 418,075 bytes gzipped and 909,180 raw). On `main` it deploys `dist/` to Cloudflare Pages, checks that
   both production URLs serve the exact wasm it just built, and reports the result to
   GitHub as a commit status.
 
 ## Tests
 
-Run on 2026-11-29: the Rust suite at commit [`f0bf5ac`](https://github.com/KaneNguyen03/retro-wasm-arcade/commit/f0bf5ac), the server suite at [`ca86e9a`](https://github.com/KaneNguyen03/retro-wasm-arcade/commit/ca86e9a):
-
-| Suite | Command | Result |
-| --- | --- | --- |
-| Rust workspace (game, `cards`, `core-wasm`) | `cargo test --workspace` | 261 passed, 0 failed (184 game, 72 `cards`, 5 `core-wasm`) |
-| Server (Worker, Durable Objects, D1 in Miniflare) | `scripts/check.sh --only server` | 192 passed in 14 files, 0 failed |
+There are two suites: the Rust workspace (`cargo test --workspace`) and the server
+(Worker, Durable Objects and D1 in Miniflare; `scripts/check.sh --only server`). Their
+current counts are in the log of the latest
+[PR check](https://github.com/KaneNguyen03/retro-wasm-arcade/actions/workflows/check.yml)
+run.
 
 `scripts/check.sh` runs the full gate: clippy, guardrails, the security step, both test
 suites, the release build with its size budget, the browser check at every viewport

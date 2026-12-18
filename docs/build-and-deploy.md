@@ -8,7 +8,7 @@ Jenkins. The arcade server's own provisioning is in [backend.md](backend.md) and
 
 - Rust with the `wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`
 - [Trunk](https://trunkrs.dev) 0.21 or newer: `brew install trunk` or `cargo install trunk --locked`
-- Node.js 20 or newer: `cargo test` runs the page's `flatten` (`web/arcade_net.js`) in it, and `scripts/check.sh` needs it
+- Node.js 22.12 or newer: `cargo test` runs the page's `flatten` (`web/arcade_net.js`) in it, and `scripts/check.sh` needs it (the server's pinned wrangler and miniflare need 22.12)
 
 `cargo` must be the rustup-managed one, because a Homebrew `rust` install has
 no wasm32 standard library. If `which cargo` prints `/opt/homebrew/bin/cargo`,
@@ -55,7 +55,7 @@ scripts/check.sh --quick    # browser and online checks on the desktop size only
 
 The browser check drives the menu and every game in headless Chromium at
 four screen sizes with keyboard, mouse and touch, and writes every screenshot
-to one page, `harness-out/index.html`. It needs Node.js 20 or newer and, once
+to one page, `harness-out/index.html`. It needs Node.js 22.12 or newer and, once
 per machine, `(cd tools/harness && npm ci && npx playwright install chromium)`.
 See [tools/harness/README.md](../tools/harness/README.md), and
 [adding-a-game.md](adding-a-game.md) for adding a game.
@@ -321,7 +321,7 @@ The agent that runs the job needs:
   with `cargo` in `PATH` (the pipeline adds `$HOME/.cargo/bin` and
   `$HOME/.local/bin` of the account Jenkins runs as)
 - Trunk 0.21 or newer in `PATH`
-- Node.js 20 or newer with `npx`
+- Node.js 22.12 or newer with `npx`
 - a C compiler (`cc`), which `cargo test` needs to link the native tests
 - `curl`, for the check of the live site after a deploy, the commit status
   and the one-time Binaryen download of `scripts/wasm-opt.sh`

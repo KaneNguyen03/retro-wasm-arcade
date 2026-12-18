@@ -19,10 +19,10 @@ online play, written in Rust and compiled to WebAssembly.
 | Star Flock | An auto-firing glider against a sweeping flock of 24 creatures. | No |
 | Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard). | Public tables and private rooms |
 | Poker | Texas Hold'em with practice chips, against bots. | Public tables and private rooms |
-| [Lantern Quays](docs/lantern-quays.md) | A dice and property board game for 2–4 players on one device. | Private rooms |
+| Lantern Quays | A dice and property board game for 2–4 seats (people or bots) on one device. | Private rooms |
 
-- Every finished run with a score above zero earns points for a weekly leaderboard, and
-  the server records them.
+- A finished run with a score above zero earns points for a weekly leaderboard, up to a
+  daily cap; the server computes and records them.
 - The arcade is in English and Vietnamese, and takes keyboard, mouse and touch.
 - In progress: Bomb Factory, an arena game. Its simulation and bots are in
   `crates/arena`; it has no client yet, so you cannot play it.
@@ -30,7 +30,7 @@ online play, written in Rust and compiled to WebAssembly.
 ## Build and run locally
 
 You need Rust from rustup with the `wasm32-unknown-unknown` target,
-[Trunk](https://trunkrs.dev) 0.21 or newer and Node.js 20 or newer
+[Trunk](https://trunkrs.dev) 0.21 or newer and Node.js 22.12 or newer
 ([requirements](docs/build-and-deploy.md#requirements)).
 
 ```sh
@@ -42,7 +42,8 @@ scripts/check.sh --quick --skip-missing   # the gate at desktop size; a step who
 scripts/check.sh                          # the full gate, as CI runs it
 ```
 
-The full gate also needs clippy, Chromium for the browser checks and two security tools
+The full gate also needs clippy (`rustup component add clippy`), Chromium for the browser
+checks and two security tools
 ([how to install them](docs/build-and-deploy.md#check-everything)).
 
 The server runs locally too, with no Cloudflare account:
@@ -52,7 +53,7 @@ scripts/build-rules-wasm.sh    # the rules crates as wasm, for the server's tabl
 cd server
 npm ci
 npx wrangler d1 migrations apply DB --local
-npx wrangler dev --local --var ALLOW_LOCALHOST:true    # http://localhost:8787
+npx wrangler dev --local --ip 127.0.0.1 --var ALLOW_LOCALHOST:true    # http://127.0.0.1:8787
 ```
 
 Then add `?api=http://127.0.0.1:8787` to the local page's address, or `?api=none` to play
@@ -61,8 +62,8 @@ with no server ([details](docs/backend.md#local-development-and-tests)).
 ## The tech
 
 - **Client:** Rust (2021 edition) and [macroquad](https://macroquad.rs) 0.4, compiled
-  to WebAssembly and built with Trunk. Everything on screen is drawn in code: the game
-  loads no image files, and its sound is synthesised.
+  to WebAssembly and built with Trunk. Every picture on screen is drawn in code (text
+  uses a font file), and the sound is synthesised.
 - **Shared rules crates:** the card rules (`crates/cards`) and the Lantern Quays rules
   (`crates/quays`) are Rust crates that run in the browser for offline play and, compiled
   to wasm, on the server for online play. The server has no second copy of a rule.
@@ -74,18 +75,19 @@ with no server ([details](docs/backend.md#local-development-and-tests)).
   score per second. At an online table it deals the cards and checks every move.
 - **CI:** GitHub Actions runs the full `scripts/check.sh` on every pull request: lint,
   a security step, the Rust and server tests, the release build with a wasm size budget,
-  and a browser check in headless Chromium at four screen sizes. Jenkins builds, tests
-  and deploys `main`.
+  and a browser check in headless Chromium at four screen sizes. Jenkins builds and
+  tests `main` and deploys the site; the server is deployed separately.
 
 ## How the code is written and reviewed
 
 AI coding agents (Claude Code) write the code, the tests and the docs, this README
 included. The owner sets the goals and priorities, plays the builds and gives feedback.
-A coordinating agent, the owner's project bot, runs each change through these steps:
+A coordinating agent, the owner's project bot, runs each change through the steps below.
+They are the rule for every pull request the coordinating agent merges:
 
 1. A coding agent does the work on a branch and opens a pull request.
-2. A separate agent session, started only for the review, reviews the code of every
-   pull request. CodeRabbit also comments; it is advisory.
+2. A separate agent session, started only for the review, reviews the pull request's
+   code.
 3. Any change to the server, accounts, points, coins or tables also gets an independent
    AI security review ([process](docs/security.md)). Critical and high findings block
    the merge.
@@ -94,6 +96,11 @@ A coordinating agent, the owner's project bot, runs each change through these st
    after looking at the screenshots that run uploads. It merges to `main` itself, under
    the owner's standing approval, without waiting for the owner.
 5. The owner and a small group of friends play-test the live site and report bugs.
+
+One game, Lantern Quays, came from a collaborator's pull request
+([#175](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/175)) that was merged
+before review. It was reviewed after the merge and is being reworked. Since then every
+pull request is reviewed before the coordinating agent merges it.
 
 Review reports and their fixes are recorded in the pull requests' descriptions,
 comments and commits, not always as GitHub reviews; for example
