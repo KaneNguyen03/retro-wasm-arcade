@@ -26,25 +26,38 @@
 //!    however many play: into a tile a canister was just planted on, onto a
 //!    pickup two robots reach together, and in which of two canisters
 //!    planted in one tick goes off first. With four seated, each also goes
-//!    first one tick in four; with three, seat 2 goes first on two. Turning between two
-//!    lanes, a robot first slides to the nearer lane that is open ahead and
-//!    spends what is left of the step on the turn.
-//!    Robots walk through each other; a canister stops every robot but the
-//!    one standing on it. A robot that walks into a beam does neither.
-//! 3. A canister whose fuse has run out, or whose tile a beam covers, goes
+//!    first one tick in four; with three, seat 2 goes first on two. Turning
+//!    between two lanes, a robot first slides to the nearer lane that is
+//!    open ahead and spends what is left of the step on the turn.
+//!    The slide never heads for floor that is switched off: a robot only
+//!    walks onto it straight. Robots walk through each other; a canister
+//!    stops every robot but the one standing on it. A robot that walks into
+//!    a beam, or onto floor that is switched off, does neither.
+//! 3. The shutdown ends a round that the robots do not. From
+//!    [`SHUTDOWN_TICK`] the floor is switched off ring by ring, the outer
+//!    edge first, a ring every [`SHUTDOWN_EVERY`] ticks and
+//!    [`SHUTDOWN_RINGS`] of them: on a map of 13 by 9 that leaves five
+//!    tiles of the middle row for the last ten seconds. A ring goes all at
+//!    once, before that tick's canisters go off: its crates, pickups and
+//!    canisters are gone, and no canister of it goes off. Its pillars
+//!    stay. It never comes on again.
+//! 4. A canister whose fuse has run out, or whose tile a beam covers, goes
 //!    off. Of those ready at once the one planted first goes next, and each
 //!    blast sees the crates the one before it broke. A beam passes over a
-//!    pickup and leaves it.
-//! 4. A robot on a tile a beam covers is knocked out, by the seat whose beam
+//!    pickup and leaves it, and stops at floor that is switched off.
+//! 5. A robot on a tile a beam covers is knocked out, by the seat whose beam
 //!    reached that tile last; of two that reach it in one tick, by the one
 //!    whose canister went off first. That seat scores it, also when it
-//!    goes out in the same tick; its own knockout never counts.
-//! 5. The round ends with one robot standing, or none, or at [`ROUND_TICKS`].
+//!    goes out in the same tick; its own knockout never counts. A robot on
+//!    floor that is switched off is knocked out too, whenever it got
+//!    there, and nobody scores it.
+//! 6. The round ends with one robot standing, or none, or at [`ROUND_TICKS`].
 //!    Robots that go out in the same tick share a place, whatever they
 //!    scored; robots standing at time up are ranked by their knockouts.
 //!
-//! [`Arena::danger`] says when a beam will next cover each tile, for the
-//! client's warning stripes and for the computer players in [`bot`].
+//! [`Arena::danger`] says when a beam will next cover each tile, and when
+//! a ring is about to be switched off, for the client's warning stripes and
+//! for the computer players in [`bot`].
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -77,6 +90,16 @@ pub const OVERTIME_FUSE_TICKS: u32 = 32;
 pub const BEAM_TICKS: u32 = 10;
 pub const OVERTIME_TICK: u32 = 90 * TICKS_PER_SECOND;
 pub const ROUND_TICKS: u32 = 120 * TICKS_PER_SECOND;
+/// The tick the shutdown switches the outer ring of the floor off.
+pub const SHUTDOWN_TICK: u32 = OVERTIME_TICK + 5 * TICKS_PER_SECOND;
+/// Ticks from one ring to the next one in.
+pub const SHUTDOWN_EVERY: u32 = 5 * TICKS_PER_SECOND;
+/// The rings that are switched off; the tiles inside the last one stay on.
+pub const SHUTDOWN_RINGS: u32 = 4;
+/// A ring is in [`Arena::danger`] from this many ticks before it goes.
+pub const SHUTDOWN_WARNING: u32 = 3 * TICKS_PER_SECOND;
+/// In [`Event::Ko`]: no seat's beam did it, the floor was switched off.
+pub const NOBODY: u8 = u8::MAX;
 pub const MAX_STOCK: u8 = 5;
 pub const MAX_RANGE: u8 = 6;
 pub const MAX_SPEED: u8 = 7;
@@ -111,8 +134,9 @@ pub const ASSEMBLY_HALL: Map = [
     "..#+..2..+#..",
 ];
 
-/// What a tile holds. The last three are pickups: one more canister out at
-/// once, one more tile of range, one more tile a second.
+/// What a tile holds. [`Tile::Stock`], [`Tile::Range`] and [`Tile::Speed`]
+/// are pickups: one more canister out at once, one more tile of range, one
+/// more tile a second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Tile {
@@ -122,6 +146,9 @@ pub enum Tile {
     Stock,
     Range,
     Speed,
+    /// Floor the shutdown switched off: a robot on it is knocked out and a
+    /// beam stops at it.
+    Shut,
 }
 
 /// What one seat holds down during one tick.
@@ -175,8 +202,16 @@ pub enum Event {
     /// `drop` is the pickup left behind, or [`Tile::Floor`].
     CrateBroken { at: Cell, drop: Tile },
     Pickup { seat: u8, at: Cell, kind: Tile },
+    /// `by` is the seat whose beam it was, or [`NOBODY`] on floor that is
+    /// switched off.
     Ko { seat: u8, by: u8 },
     Overtime,
+    /// Ring `ring` of the floor, 0 the outer edge, will be switched off in
+    /// [`SHUTDOWN_WARNING`] ticks.
+    ShutdownWarning { ring: u8 },
+    /// Ring `ring` of the floor was switched off. It precedes the tick's
+    /// beams.
+    Shutdown { ring: u8 },
     /// Each seat's place, 1 the best and shared when even; 0 for an empty
     /// seat. A robot standing beats one knocked out. Among those standing
     /// more knockouts are better. Among the rest only the tick counts: later
@@ -214,6 +249,19 @@ fn centre(tile: i32) -> i32 {
 fn along(at: Cell, dir: u8, range: u8) -> impl Iterator<Item = (u8, Cell)> {
     let (dx, dy) = delta(dir).unwrap_or((0, 0));
     (1..=range).map(move |n| (n, (at.0.wrapping_add(dx.wrapping_mul(i32::from(n))), at.1.wrapping_add(dy.wrapping_mul(i32::from(n))))))
+}
+
+/// The tick the shutdown switches the tile `at` off: its ring's, counted
+/// from the nearest edge of the map. [`NEVER`] inside the last ring.
+pub fn shutdown_tick(at: Cell) -> u32 {
+    let edge = at.0.min(COLS.wrapping_sub(1).wrapping_sub(at.0)).min(at.1).min(ROWS.wrapping_sub(1).wrapping_sub(at.1));
+    let ring = u32::try_from(edge).ok().filter(|ring| *ring < SHUTDOWN_RINGS);
+    ring.map_or(NEVER, |ring| SHUTDOWN_TICK.wrapping_add(ring.wrapping_mul(SHUTDOWN_EVERY)))
+}
+
+fn ring_going(tick: u32) -> Option<u8> {
+    let ring = (0..SHUTDOWN_RINGS).find(|ring| SHUTDOWN_TICK.wrapping_add(ring.wrapping_mul(SHUTDOWN_EVERY)) == tick);
+    ring.and_then(|ring| u8::try_from(ring).ok())
 }
 
 fn index((col, row): Cell) -> Option<usize> {
@@ -284,7 +332,8 @@ impl Arena {
             let other = lane.wrapping_add(off.signum());
             let halfway = across.rem_euclid(TILE) == 0;
             let lanes = if halfway && !forward { [other, lane] } else { [lane, other] };
-            let clear = |l: i32| open(here.wrapping_add(sign), l) && (l == lane || open(here, l));
+            let lit = |a: i32, c: i32| open(a, c) && self.tile(if dx == 0 { (c, a) } else { (a, c) }) != Tile::Shut;
+            let clear = |l: i32| lit(here.wrapping_add(sign), l) && (l == lane || lit(here, l));
             let Some(to) = lanes.into_iter().find(|&l| clear(l)) else { return };
             let slide = centre(to).wrapping_sub(across).max(left.wrapping_neg()).min(left);
             across = across.wrapping_add(slide);
@@ -323,11 +372,13 @@ impl Arena {
                 *w = now;
             }
         }
+        let goes = |cell: Cell| Some(shutdown_tick(cell)).filter(|tick| *tick >= now).unwrap_or(NEVER);
         loop {
             let waiting = self.canisters.iter().chain(&plan).zip(0u32..64).filter(|(_, i)| done.wrapping_shr(*i) & 1 == 0);
             let timed = waiting.map(|(c, i)| {
                 let touched = index(c.at).and_then(|k| when.get(k)).copied().filter(|_| chains).unwrap_or(NEVER);
-                (due(c).min(touched).max(now), i, *c)
+                let at = due(c).min(touched).max(now);
+                (if at < goes(c.at) { at } else { NEVER }, i, *c)
             });
             let Some((at, i, c)) = timed.filter(|(t, ..)| *t != NEVER).min_by_key(|(t, i, _)| (*t, *i)) else { break };
             done |= 1u64.wrapping_shl(i);
@@ -339,8 +390,8 @@ impl Arena {
             cover(c.at);
             for dir in UP..=RIGHT {
                 for (_, cell) in along(c.at, dir, c.range) {
-                    match index(cell).and_then(|k| tiles.get_mut(k)) {
-                        None | Some(Tile::Pillar) => break,
+                    match index(cell).and_then(|k| tiles.get_mut(k)).filter(|_| goes(cell) > at) {
+                        None | Some(Tile::Pillar | Tile::Shut) => break,
                         Some(t @ Tile::Crate) => {
                             *t = Tile::Floor;
                             break;
@@ -350,14 +401,24 @@ impl Arena {
                 }
             }
         }
+        for ((w, tile), i) in when.iter_mut().zip(&self.tiles).zip(0i32..) {
+            let going = goes((i.rem_euclid(COLS), i.div_euclid(COLS)));
+            if *tile == Tile::Shut {
+                *w = now;
+            } else if *tile != Tile::Pillar && going.saturating_sub(now) <= SHUTDOWN_WARNING {
+                *w = (*w).min(going);
+            }
+        }
         (when, tiles)
     }
 
-    /// For every tile, the tick from which a beam covers it if nobody plants
-    /// again: the present tick where one burns now, the tick the first
-    /// canister to reach it goes off (chains and the crates they break
-    /// counted), [`NEVER`] where none is coming. Tiles are in rows from the
-    /// top, [`COLS`] to a row.
+    /// For every tile, the tick from which a robot on it is knocked out if
+    /// nobody plants again: the present tick where a beam burns now or the
+    /// floor is switched off, the tick the first canister to reach it goes
+    /// off (chains, the crates they break and the canisters the shutdown
+    /// takes away counted), the tick its ring is switched off once that is
+    /// [`SHUTDOWN_WARNING`] ticks away or less, [`NEVER`] where nothing is
+    /// coming. Tiles are in rows from the top, [`COLS`] to a row.
     pub fn danger(&self) -> [u32; CELLS] {
         self.forecast(None, true, |c| c.due).0
     }
@@ -379,7 +440,7 @@ impl Arena {
         for (arm, dir) in arms.iter_mut().zip(UP..) {
             for (n, at) in along(c.at, dir, c.range) {
                 match self.tile(at) {
-                    Tile::Pillar => break,
+                    Tile::Pillar | Tile::Shut => break,
                     Tile::Crate => {
                         let drop = match rng.below(12) {
                             0 => Tile::Stock,
@@ -424,6 +485,9 @@ impl Arena {
         if self.tick == OVERTIME_TICK {
             events.push(Event::Overtime);
         }
+        if let Some(ring) = ring_going(self.tick.wrapping_add(SHUTDOWN_WARNING)) {
+            events.push(Event::ShutdownWarning { ring });
+        }
 
         let mut seats = self.seats;
         for turn in 0..SEATS as u8 {
@@ -434,10 +498,10 @@ impl Arena {
             }
             self.walk(p, input.dir);
             let at = (p.x.div_euclid(TILE), p.y.div_euclid(TILE));
-            if self.is_hot(at) {
+            let kind = self.tile(at);
+            if self.is_hot(at) || kind == Tile::Shut {
                 continue;
             }
-            let kind = self.tile(at);
             let stat = match kind {
                 Tile::Stock => Some((&mut p.stock, MAX_STOCK)),
                 Tile::Range => Some((&mut p.range, MAX_RANGE)),
@@ -456,6 +520,17 @@ impl Arena {
             }
         }
 
+        if let Some(ring) = ring_going(self.tick) {
+            let now = self.tick;
+            for (tile, i) in self.tiles.iter_mut().zip(0i32..) {
+                if *tile != Tile::Pillar && shutdown_tick((i.rem_euclid(COLS), i.div_euclid(COLS))) == now {
+                    *tile = Tile::Shut;
+                }
+            }
+            self.canisters.retain(|c| shutdown_tick(c.at) != now);
+            events.push(Event::Shutdown { ring });
+        }
+
         let mut rng = Rng::new(u64::from(random));
         while let Some(i) = self.canisters.iter().position(|c| c.due <= self.tick || self.is_hot(c.at)) {
             let c = self.canisters.remove(i);
@@ -465,15 +540,17 @@ impl Arena {
         let before = seats;
         for (p, seat) in before.iter().zip(0u8..) {
             let at = (p.x.div_euclid(TILE), p.y.div_euclid(TILE));
-            let Some(h) = index(at).and_then(|i| self.hot.get(i)).filter(|_| p.alive && self.is_hot(at)) else { continue };
+            let shut = self.tile(at) == Tile::Shut;
+            let Some(h) = index(at).and_then(|i| self.hot.get(i)).filter(|_| p.alive && (shut || self.is_hot(at))) else { continue };
+            let by = if shut { NOBODY } else { h.by };
             if let Some(victim) = seats.get_mut(usize::from(seat)) {
                 victim.alive = false;
                 victim.out = self.tick;
             }
-            if let Some(by) = seats.get_mut(usize::from(h.by)).filter(|_| h.by != seat) {
-                by.kos = by.kos.saturating_add(1);
+            if let Some(scorer) = seats.get_mut(usize::from(by)).filter(|_| by != seat) {
+                scorer.kos = scorer.kos.saturating_add(1);
             }
-            events.push(Event::Ko { seat, by: h.by });
+            events.push(Event::Ko { seat, by });
         }
         self.seats = seats;
 

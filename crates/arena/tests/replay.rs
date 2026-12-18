@@ -2,7 +2,7 @@ use arena::*;
 use rng::Rng;
 
 const SEED: u64 = 149;
-const GOLDEN: u64 = 0x7bb0_bba2_28d3_bce6;
+const GOLDEN: u64 = 0x994d_33ad_53ab_46d0;
 
 fn sound(arena: &Arena) {
     assert!(arena.tick <= ROUND_TICKS);
@@ -61,9 +61,11 @@ fn the_golden_replay_ends_in_the_same_state_on_every_machine() {
         count(|e| matches!(e, Event::Pickup { .. })),
         count(|e| matches!(e, Event::Ko { .. })),
         count(|e| matches!(e, Event::Overtime)),
+        count(|e| matches!(e, Event::ShutdownWarning { .. })),
+        count(|e| matches!(e, Event::Shutdown { .. })),
         count(|e| matches!(e, Event::End { .. })),
     ];
-    assert_eq!(arena.tick, ROUND_TICKS, "the replay must last the whole round");
+    assert!(arena.tick > SHUTDOWN_TICK, "the replay must last into the shutdown: it ended at tick {}", arena.tick);
     assert!(seen.iter().all(|&n| n > 0), "the replay must show every event: {seen:?}");
     assert_eq!(arena.hash(), GOLDEN, "the round came out differently: if a rule changed on purpose, pin the new hash");
     assert_ne!(round_of_careful_robots(SEED + 1).0.hash(), GOLDEN);
