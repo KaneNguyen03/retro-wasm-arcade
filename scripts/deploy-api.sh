@@ -3,36 +3,31 @@
 # apply new D1 migrations, then publish the Worker. docs/backend.md has the
 # one-time provisioning this needs first.
 #
-#   scripts/deploy-api.sh
+#   D1_DATABASE_ID=<the production database's id> scripts/deploy-api.sh
 #
 # Auth as for scripts/deploy.sh: CLOUDFLARE_API_TOKEN and
 # CLOUDFLARE_ACCOUNT_ID (CI), or a previous `npx wrangler login`. The token
 # needs Workers Scripts: Edit and D1: Edit on the account.
 #
-# Refuses to run while server/wrangler.toml still has the placeholder
-# database id. WRANGLER replaces the wrangler command (tests use a fake).
+# server/wrangler.toml holds only a placeholder database id. The real one
+# comes from D1_DATABASE_ID: scripts/deploy-api-d1.sh checks that it is the
+# id of the account's database named neon-arcade, and not the PoC's, and
+# puts it in a copy of the config that every wrangler call here gets with
+# --config. This script never prints the id. Wrangler does, on the terminal,
+# when it applies migrations: do not paste a deploy's output anywhere
+# public. WRANGLER replaces the wrangler command (tests use a fake).
 set -euo pipefail
 
 for arg in "$@"; do
-  echo "usage: scripts/deploy-api.sh" >&2
+  echo "usage: D1_DATABASE_ID=<id> scripts/deploy-api.sh" >&2
   echo "unknown option $arg" >&2
   exit 2
 done
 
 cd "$(dirname "$0")/../server"
 
-if grep -q 'database_id = "00000000-0000-0000-0000-000000000000"' wrangler.toml; then
-  echo "deploy-api: server/wrangler.toml still has the placeholder D1 database id." >&2
-  echo "Create the database once (docs/backend.md, \"Provisioning\") and put its id there." >&2
-  exit 1
-fi
-
-if [[ -z "${WRANGLER:-}" ]]; then
-  [[ -x node_modules/.bin/wrangler ]] || npm ci --no-audit --no-fund
-  WRANGLER=node_modules/.bin/wrangler
-fi
-read -r -a WRANGLER_CMD <<<"$WRANGLER"
-export WRANGLER_SEND_METRICS=false
+. ../scripts/deploy-api-d1.sh
+d1_deploy_config deploy-api D1_DATABASE_ID D1_DATABASE_ID_POC 00000000-0000-0000-0000-000000000000 neon-arcade 'docs/backend.md, "Provisioning and deploy"'
 
 # The card rules as WebAssembly, which the online tables' Durable Object
 # loads (docs/online-tables.md); Wrangler bundles server/src/core.wasm.
@@ -42,10 +37,8 @@ if [[ -x ../scripts/build-rules-wasm.sh ]]; then
 fi
 
 echo "deploy-api: applying D1 migrations"
-"${WRANGLER_CMD[@]}" d1 migrations apply DB --remote
+"${WRANGLER_CMD[@]}" d1 migrations apply DB --remote --config "$config"
 echo "deploy-api: publishing the Worker"
-logs="$(mktemp -d)"
-trap 'rm -rf "$logs"' EXIT
-WRANGLER_LOG_PATH="$logs/wrangler.log" "${WRANGLER_CMD[@]}" deploy
+"${WRANGLER_CMD[@]}" deploy --config "$config"
 echo "deploy-api: $(grep -hiE 'total upload|startup time' "$logs/wrangler.log" 2>/dev/null | paste -sd ';' - | grep . || echo 'no upload size or startup time in the wrangler log')"
 echo "deploy-api: done"

@@ -267,7 +267,8 @@ the same deploy path as above, followed by
 wasm that was just built, as `application/wasm`. A last stage, `Deploy API`,
 deploys the arcade server (`scripts/deploy-api.sh`); it is skipped unless
 the job's environment has `DEPLOY_API=true`, which the owner sets after
-provisioning the server (`docs/backend.md`).
+provisioning the server (`docs/backend.md`). The database id is not in the
+repository: the stage reads it from the credential `d1-database-id`.
 
 The pipeline reports each build to GitHub as a commit status on the commit
 it built, context `jenkins/retro-wasm-arcade`: `pending` when the build
@@ -299,7 +300,12 @@ text", the third "Username with password":
 | --- | --- |
 | `cloudflare-api-token` | API token with Account > Cloudflare Pages > Edit |
 | `cloudflare-account-id` | The Cloudflare account ID |
+| `d1-database-id` | Secret text: the production D1 database's id. Only the `Deploy API` stage reads it, as `D1_DATABASE_ID`; needed only with `DEPLOY_API=true` (`docs/backend.md`, "Provisioning and deploy") |
 | `github-kanenguyen03` | GitHub user name and, as the password, a token that may write commit statuses on this repository (classic: `repo:status` or `repo`; fine-grained: Commit statuses, read and write). Used for the commit status only |
+
+The `Deploy API` stage binds `d1-database-id` in its steps
+(`withCredentials`), not in its `environment` block, so a job with
+`DEPLOY_API` off needs no such credential.
 
 Plugins: Pipeline (`workflow-aggregator`, which includes Declarative
 Pipeline), Git, Credentials and Credentials Binding. Add Multibranch Pipeline
@@ -374,10 +380,11 @@ Jenkinsfile              CI: lint, security, test, server tests, build, browser 
 .github/workflows/check.yml  the pull request check: scripts/check.sh on GitHub Actions, no secrets, no deploy
 .github/workflows/fuzz-nightly.yml  the nightly fuzz (docs/fuzz.md): read-only, no secrets, no deploy
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
-scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker)
-scripts/deploy-api-poc.sh  deploy the online tables' PoC server (--env poc; docs/online-tables.md)
+scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker); needs D1_DATABASE_ID
+scripts/deploy-api-poc.sh  deploy the online tables' PoC server (--env poc; docs/online-tables.md); needs D1_DATABASE_ID_POC
+scripts/deploy-api-d1.sh   sourced by both: checks the database id and writes the config wrangler gets (docs/backend.md)
 scripts/build-rules-wasm.sh  build the card rules to server/src/core.wasm for the online tables
-scripts/test-deploy-api.sh  tests deploy-api.sh against a fake wrangler
+scripts/test-deploy-api.sh  tests deploy-api.sh and deploy-api-poc.sh against a fake wrangler
 scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
 scripts/deploy.sh        build and deploy to Cloudflare Pages

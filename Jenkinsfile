@@ -247,9 +247,11 @@ pipeline {
       }
       steps {
         script { env.CI_STAGE = env.STAGE_NAME }
-        // Applies new D1 migrations, then publishes the Worker. Refuses to
-        // run while server/wrangler.toml has the placeholder database id.
-        sh 'scripts/deploy-api.sh'
+        // Applies new D1 migrations, then publishes the Worker; the script
+        // refuses to run without the database id.
+        withCredentials([string(credentialsId: 'd1-database-id', variable: 'D1_DATABASE_ID')]) {
+          sh 'scripts/deploy-api.sh'
+        }
       }
     }
   }
