@@ -108,9 +108,9 @@ not before, and the hub's file keeps its name.
   game's rounds or another account's balance. With quota: its usage is its
   own word. A room that reports less than it used spends more of the
   account's Durable Object quota than the platform counts, and a spent day
-  stops every object, card tables included. The contract cuts what it
-  reports to a registered most and never settles below what was reserved,
-  which bounds the count, not the use.
+  stops every object, card tables included. The platform counts every
+  round at the game's registered most, whatever the room reports, which
+  bounds the count, not the use.
 - **Deploys.** A change to a game service restarts only its own rooms, and
   a platform deploy does not void its rounds. A platform deploy still
   restarts the card tables: that is not gained.
