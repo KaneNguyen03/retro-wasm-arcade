@@ -24,7 +24,7 @@ import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "../c
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../shared/time";
 import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
-import { AWAKE_HOLD, charge, dailyLimitOf, dealRows, quotaResetAt, reserve, shareWindow, TABLE_LIMITS, tableBudgets, tally } from "../limits/api";
+import { AWAKE_HOLD, charge, dailyLimitOf, dealRows, quotaResetAt, reserve, shareKey, shareWindow, TABLE_LIMITS, tableBudgets, tally } from "../limits/api";
 import { TimedOut, timedDb, within } from "./deadline";
 import { bank, Credit, CREDIT_LASTS_MS, CREDITS_PER_BATCH } from "../runs/api";
 
@@ -188,8 +188,10 @@ export interface TableState {
   awakeMs?: number;
   /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
   release?: string[];
-  /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), and for a Lantern Quays game the time its deal held in its accounts' shares and did not use (`awakeMs`, negative; `window`: the shares' day), to add with the next bill. */
-  charges?: { keys: string[]; hands: number; day: number; hand?: number; awakeMs?: number; window?: number }[];
+  /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), and for a Lantern Quays game the time its deal held in its players' shares and did not use (`awakeMs`, negative; `accounts`: those players; `window`: the shares' day; `hold`: the game's hold, released in the same bill), to add with the next bill. */
+  charges?: { keys: string[]; hands: number; day: number; hand?: number; awakeMs?: number; window?: number; hold?: string; accounts?: string[] }[];
+  /** Lantern Quays: the accounts a start closed out for their share of the day's awake time, and that day (`shareWindow`); they cannot join again that day. */
+  shareClosed?: { window: number; accounts: string[] };
   /** The UTC day on which a bill found this deployment's writes line (tableBudgets) billed at all tables: for the rest of it, the table bills at every event. */
   near?: number;
   /** The UTC day on which a bill found this deployment's hard stop (tableBudgets) billed: for the rest of it, the table plays no hand and seats nobody. */
@@ -564,12 +566,12 @@ export class CardTable extends DurableObject<Env> {
     const carried = sockets.reduce((n, x) => n + x.meta.units!, 0);
     const loose = this.unitsWithoutState;
     const requests = Math.floor(((s?.requestUnits ?? 0) + loose + carried) / REQUEST);
-    const others = releases.length + charges.reduce((n, c) => n + c.keys.length, 0) + bills.filter(([day]) => Number(day) !== today).length;
+    const first = charge(this.db, releases, charges);
+    const others = first.length + bills.filter(([day]) => Number(day) !== today).length;
     const awake = s?.awakeMs ?? 0;
     if ((others > 0 || extra > 0 || requests > 0 || awake > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
     const mine = bills.find(([day]) => Number(day) === today);
     const budgets = tableBudgets(this.env);
-    const first = charge(this.db, releases, charges);
     return {
       statements: [
         ...first,
@@ -823,6 +825,7 @@ export class CardTable extends DurableObject<Env> {
       return json({ error: "wrong_game", game: gameOf(s) }, 409);
     }
     if ((s.kicked ?? []).includes(a.account)) return json({ error: "removed" }, 403);
+    if (s.shareClosed?.window === shareWindow(now) && s.shareClosed.accounts.includes(a.account)) return json({ error: "daily_hands" }, 429);
     // Seats reserved by joins whose socket never opened are free again.
     const freed = s.phase !== "playing" && this.freeOfflineSeats(now);
     // Already here: the same seat (a reconnect, another tab).
@@ -1767,7 +1770,8 @@ export class CardTable extends DurableObject<Env> {
     const release = () => {
       if (!held) return;
       s.release = [...(s.release ?? []), holdRef];
-      if (holdRef.startsWith(AWAKE_HOLD)) s.charges = [...(s.charges ?? []), { keys, hands: 0, day: dayOf(now), awakeMs: -CLOCK.handMax, window: shareWindow(now) }];
+      const dealtIn = s.seats.flatMap((x) => (x.kind === "human" && x.account ? [x.account] : []));
+      if (holdRef.startsWith(AWAKE_HOLD)) s.charges = [...(s.charges ?? []), { keys: [], hands: 0, day: dayOf(now), awakeMs: -CLOCK.handMax, window: shareWindow(now), hold: holdRef, accounts: dealtIn }];
       s.dealTries = (s.dealTries ?? 0) + 1;
     };
     for (let i = 0; i < s.seats.length; i++) {
@@ -1799,6 +1803,8 @@ export class CardTable extends DurableObject<Env> {
       return;
     }
     if (shared) {
+      const window = shareWindow(now);
+      s.shareClosed = { window, accounts: [...(s.shareClosed?.window === window ? s.shareClosed.accounts : []), ...over].slice(-500) };
       s.phase = "waiting";
       s.since = now;
       s.startRequested = false;
@@ -2286,7 +2292,7 @@ export class CardTable extends DurableObject<Env> {
     const budgets = tableBudgets(this.env);
     const rows = await this.db.batch<Record<string, number | string>>([
       ...bill.statements,
-      ...reserve(this.db, { day, utc, hold, keys, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined }),
+      ...reserve(this.db, { day, utc, hold, keys, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined, players }),
     ]);
     const first = bill.statements.length;
     bill.done(rows.slice(0, first));
@@ -2297,7 +2303,7 @@ export class CardTable extends DurableObject<Env> {
     if ((rows[tail].results as unknown[]).length === 0) {
       const spent = awake ? (rows[tail + 2].results as { key: string }[]).map((r) => r.key) : [];
       if (spent.length > 0) {
-        for (const p of players) if (spent.includes(`quays:${p.account}`)) over.add(p.account);
+        for (const p of players) if (spent.includes(shareKey(p.account))) over.add(p.account);
         return { over, keys, full: false, held: false, shared: true };
       }
       // Every table together: past the day's budget nobody is dealt in (the
@@ -2322,7 +2328,8 @@ export class CardTable extends DurableObject<Env> {
   private chargeWrites(h: HandState, unused?: number): void {
     const extra = Math.max(0, Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1);
     if ((extra === 0 && !unused) || !h.keys?.length || this.state!.charges?.some((c) => c.hand === h.n)) return;
-    const share = unused ? { awakeMs: -unused, window: shareWindow(h.startedAt) } : {};
+    const dealtIn = (h.owners ?? []).flatMap((a) => (a ? [a] : []));
+    const share = unused ? { awakeMs: -unused, window: shareWindow(h.startedAt), hold: h.hold, accounts: dealtIn } : {};
     this.state!.charges = [...(this.state!.charges ?? []), { keys: h.keys, hands: extra, day: dayOf(h.startedAt), hand: h.n, ...share }];
     h.keys = [];
   }

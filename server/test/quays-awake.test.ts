@@ -169,8 +169,9 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     expect(await snapshot(a.table, (v) => v.state!.awakeMs)).toBeUndefined();
     const withAwake = batches.filter((b) => b.some((q) => q.includes("quays_ms")));
     expect(withAwake).toHaveLength(1);
-    expect([withAwake[0][0], withAwake[0].at(-1)]).toEqual([RELEASE, AWAKE_BILL]);
-    expect(withAwake[0].slice(1, -1).filter((q) => !q.startsWith("UPDATE table_hands SET hands = hands + ?") && !q.startsWith("UPDATE rate_limits SET count = MAX(0, count + ?)"))).toEqual([]);
+    const billed = withAwake[0].filter((q) => !q.startsWith("UPDATE rate_limits SET count = MAX(0, count + ?)"));
+    expect([billed[0], billed.at(-1)]).toEqual([RELEASE, AWAKE_BILL]);
+    expect(billed.slice(1, -1).filter((q) => !q.startsWith("UPDATE table_hands SET hands = hands + ?"))).toEqual([]);
     expect(batches.flat().filter((q) => MONEY.test(q))).toEqual([]);
     expect(await money(players)).toEqual(before);
   });

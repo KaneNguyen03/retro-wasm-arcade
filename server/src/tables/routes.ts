@@ -160,7 +160,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
     // The room's tier is the host's choice; the table keeps it, so any value does here.
     const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey, lobby: 1 });
     if (r.status === 200) return joined(env, r.data);
-    if (r.status === 429) throw tablesFull();
+    if (r.status === 429) throw r.data.error === "daily_hands" ? new HttpError(429, "daily_hands", "that is all the hands for today") : tablesFull();
     if (r.status === 503) throw tableBusy();
     if (r.status === 404) await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     const err = String(r.data.error ?? "table_error");

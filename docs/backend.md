@@ -668,7 +668,7 @@ weeks numbered on the Vietnam clock.
 | `coin_ledger` | every coin change: `account_id`, `at`, `reason`, `amount`, `balance_after`, `ref`; append-only (triggers refuse UPDATE and DELETE) |
 | `coin_hands` | one row per table hand with stakes held: `ref`, `tier`, `created_at`, `settles` (CHECK at most 1), `outcome` |
 | `coin_holds` | the stakes of a hand in play: `(ref, account_id)` → `stake` |
-| `rate_limits` | hourly counters keyed by kind and a **salted hash** of the address (never the address); deleted after a day |
+| `rate_limits` | hourly counters keyed by kind and a **salted hash** of the address (never the address); deleted after a day. Also, keyed `quays:` and an account id, that account's Lantern Quays share of the day's awake time: the count is milliseconds and the window the UTC day (`docs/online-tables.md`, "Awake time") |
 | `meta` | the random salt for address hashes, made on first use |
 
 **Personal data:** none beyond the nickname the player types. No email, no
