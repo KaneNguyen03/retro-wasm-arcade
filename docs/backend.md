@@ -1051,21 +1051,41 @@ a placeholder (`00000000-0000-0000-0000-000000000000`; the PoC's ends in
 `1`), which is all that local development and the tests need.
 `scripts/deploy-api.sh` takes the real id from `D1_DATABASE_ID`, and
 `scripts/deploy-api-poc.sh` the PoC's from `D1_DATABASE_ID_POC`. Each
-writes a copy of the config with the id in place of its placeholder
-(`server/wrangler.deploy.toml`, git-ignored, removed when the script ends)
-and passes it to every wrangler call with `--config`; the pinned wrangler
-has no environment substitution in its config file. Without the variable,
-or with something that is not a database id, the script stops before any
-wrangler call. A bare `npx wrangler deploy` or `d1 migrations apply --remote`
-from `server/` would name the placeholder, not the database: deploy with
-the scripts.
+writes a copy of the config with the id on its placeholder's line
+(`server/wrangler.deploy.<random>.toml`: a name of its own, readable by
+its owner only, git-ignored, removed when the script ends) and passes it
+to every wrangler call with `--config`; the pinned wrangler has no
+environment substitution in its config file. A bare `npx wrangler deploy`
+or `d1 migrations apply --remote` from `server/` would name the
+placeholder, not the database: deploy with the scripts.
+
+**What a script checks before it deploys anything**
+(`scripts/deploy-api-d1.sh`, the same code for both):
+
+| Check | Stops |
+| --- | --- |
+| The variable holds a database id | a missing variable, a placeholder, anything that is not an id |
+| The two variables do not hold the same id | one id pasted on both lines of an env file |
+| The tracked config holds the placeholder on exactly one line, a `database_id` line | an id pasted back into the file; a second line that would carry the id somewhere else, such as a Worker variable |
+| Cloudflare says the id is the account's database named `neon-arcade` (the PoC script: `neon-arcade-poc`) | the two values swapped, which would run production's Worker on the PoC's database or apply an unmerged migration to production |
+
+The last check runs `wrangler d1 list --json` before the migrations; its
+answer is read and never shown. The first three need no wrangler call.
 
 A D1 id is not a credential: it does nothing without an API token for the
 account. It is kept out as an infrastructure id a public repository has no
 need to show. The ids used until 2026-12-18 are still in this repository's
-history, which was not rewritten. The scripts never print the id; wrangler
-itself prints it when it applies migrations, on your terminal or, masked,
-in the Jenkins log (below).
+history, which was not rewritten.
+
+**A deploy's output is not for public places.** The scripts never print
+the id, but wrangler does: it shows the id on the terminal when it applies
+migrations (masked in the Jenkins log, below). Do not paste a deploy's
+output into an issue, a pull request or a chat. Wrangler also writes every
+message to a log file, by default under its own config folder; the scripts
+send it to a temporary folder they remove (`WRANGLER_LOG_PATH`).
+
+Wrangler asks before it applies migrations. Answering "no" skips them and
+the script goes on to publish the Worker: to stop a deploy, press Ctrl-C.
 
 `scripts/deploy-api.sh` builds `core.wasm` again before every deploy: a
 Worker bundled with one built before a change to the rules
@@ -1102,8 +1122,10 @@ then it is skipped. To enable it:
 
 `scripts/deploy-api.sh` refuses to run without `D1_DATABASE_ID`.
 `scripts/test-deploy-api.sh` tests it and `scripts/deploy-api-poc.sh`
-against a fake wrangler: the id reaches wrangler only in the generated
-config, the tracked file is not changed, and the id is not printed.
+against a fake wrangler, every check in the table above for both: the id
+reaches wrangler only in the generated config, on one line; the tracked
+file is not changed; neither the id nor Cloudflare's list is printed; and
+wrangler's log file is in a folder that is gone afterwards.
 
 ### 4. Google sign-in (optional)
 

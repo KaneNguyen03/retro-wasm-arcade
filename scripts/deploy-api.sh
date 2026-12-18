@@ -10,10 +10,12 @@
 # needs Workers Scripts: Edit and D1: Edit on the account.
 #
 # server/wrangler.toml holds only a placeholder database id. The real one
-# comes from D1_DATABASE_ID and goes into a copy of the config,
-# server/wrangler.deploy.toml (git-ignored, removed on exit), which every
-# wrangler call here gets with --config. Refuses to run without the id, and
-# never prints it. WRANGLER replaces the wrangler command (tests use a fake).
+# comes from D1_DATABASE_ID: scripts/deploy-api-d1.sh checks that it is the
+# id of the account's database named neon-arcade, and not the PoC's, and
+# puts it in a copy of the config that every wrangler call here gets with
+# --config. This script never prints the id. Wrangler does, on the terminal,
+# when it applies migrations: do not paste a deploy's output anywhere
+# public. WRANGLER replaces the wrangler command (tests use a fake).
 set -euo pipefail
 
 for arg in "$@"; do
@@ -24,28 +26,8 @@ done
 
 cd "$(dirname "$0")/../server"
 
-PLACEHOLDER=00000000-0000-0000-0000-000000000000
-id="${D1_DATABASE_ID:-}"
-if [[ ! "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ || "$id" == 00000000-0000-0000-0000-* ]]; then
-  echo "deploy-api: D1_DATABASE_ID is missing or is not a D1 database id." >&2
-  echo "Set it to the production database's id (docs/backend.md, \"Provisioning and deploy\"): the repository holds only a placeholder. Nothing was deployed." >&2
-  exit 1
-fi
-config=wrangler.deploy.toml
-logs="$(mktemp -d)"
-trap 'rm -rf "$config" "$logs"' EXIT
-sed "s/\"$PLACEHOLDER\"/\"$id\"/" wrangler.toml >"$config"
-if ! grep -qxF "database_id = \"$id\"" "$config"; then
-  echo "deploy-api: server/wrangler.toml has no placeholder database id ($PLACEHOLDER) to replace. Nothing was deployed." >&2
-  exit 1
-fi
-
-if [[ -z "${WRANGLER:-}" ]]; then
-  [[ -x node_modules/.bin/wrangler ]] || npm ci --no-audit --no-fund
-  WRANGLER=node_modules/.bin/wrangler
-fi
-read -r -a WRANGLER_CMD <<<"$WRANGLER"
-export WRANGLER_SEND_METRICS=false
+. ../scripts/deploy-api-d1.sh
+d1_deploy_config deploy-api D1_DATABASE_ID D1_DATABASE_ID_POC 00000000-0000-0000-0000-000000000000 neon-arcade 'docs/backend.md, "Provisioning and deploy"'
 
 # The card rules as WebAssembly, which the online tables' Durable Object
 # loads (docs/online-tables.md); Wrangler bundles server/src/core.wasm.
@@ -57,6 +39,6 @@ fi
 echo "deploy-api: applying D1 migrations"
 "${WRANGLER_CMD[@]}" d1 migrations apply DB --remote --config "$config"
 echo "deploy-api: publishing the Worker"
-WRANGLER_LOG_PATH="$logs/wrangler.log" "${WRANGLER_CMD[@]}" deploy --config "$config"
+"${WRANGLER_CMD[@]}" deploy --config "$config"
 echo "deploy-api: $(grep -hiE 'total upload|startup time' "$logs/wrangler.log" 2>/dev/null | paste -sd ';' - | grep . || echo 'no upload size or startup time in the wrangler log')"
 echo "deploy-api: done"

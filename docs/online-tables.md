@@ -1707,7 +1707,8 @@ cd ..
 #    Worker (with its two Durable Object classes), every wrangler call with
 #    --env poc. The database's id is not in the repository (docs/backend.md,
 #    "Provisioning and deploy"): the script takes it from D1_DATABASE_ID_POC
-#    and stops without it.
+#    and stops unless Cloudflare says it is the database named
+#    neon-arcade-poc.
 D1_DATABASE_ID_POC=<uuid> scripts/deploy-api-poc.sh  # prints https://neon-arcade-api-poc.<subdomain>.workers.dev
 curl https://neon-arcade-api-poc.<subdomain>.workers.dev/v1/health    # {"ok":true}
 
