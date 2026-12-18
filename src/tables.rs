@@ -202,6 +202,24 @@ thread_local! {
 pub struct JsConn(u32);
 
 impl JsConn {
+    pub fn ask_quays(&mut self) -> Asked {
+        let asked = Asked(self.prompt());
+        self.prompt_game(4);
+        asked
+    }
+
+    fn prompt_game(&mut self, flags: u32) {
+        let before = self.prompt();
+        OWNER.with(|o| o.set(ask(o.get(), self.0, before)));
+        #[cfg(target_arch = "wasm32")]
+        // SAFETY: a number only.
+        unsafe {
+            js::arcade_tables_enter_code(lang_code() | flags)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = flags;
+    }
+
     pub fn new() -> JsConn {
         JsConn(CONNS.with(|c| {
             c.set(c.get() + 1);
@@ -313,16 +331,7 @@ impl Conn for JsConn {
     }
 
     fn enter_code(&mut self, poker: bool) {
-        let before = self.prompt();
-        OWNER.with(|o| o.set(ask(o.get(), self.0, before)));
-        // Bit 1 of the number asks for a Poker room (bit 0 is the language).
-        #[cfg(target_arch = "wasm32")]
-        // SAFETY: a number only.
-        unsafe {
-            js::arcade_tables_enter_code(lang_code() | (poker as u32) << 1)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = poker;
+        self.prompt_game((poker as u32) << 1);
     }
 
     fn prompt(&self) -> u32 {

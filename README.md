@@ -1,7 +1,7 @@
 # Neon Arcade
 
-A browser arcade with real-time online Tiến lên and Poker tables and five original
-mini-games. The client is Rust compiled to WebAssembly and draws every pixel in code.
+A six-game browser arcade with online Tiến lên, Poker and Lantern Quays.
+The client is Rust compiled to WebAssembly and draws every pixel in code.
 The server is a TypeScript Cloudflare Worker with one Durable Object per table. That
 object runs the same Rust rules engine, compiled to wasm, so the server deals the cards
 and checks every move. AI coding agents (Claude Code) write the code under the owner's
@@ -17,7 +17,7 @@ direction ([how](#how-the-code-is-written-and-reviewed)).
 
 ## What it is
 
-One page holds a lobby and five games. You switch between them without a page reload.
+One page holds a lobby and six games. You switch between them without a page reload.
 
 | Game | In one line |
 | --- | --- |
@@ -26,7 +26,11 @@ One page holds a lobby and five games. You switch between them without a page re
 | Star Flock | An auto-firing glider against a sweeping flock of 24 creatures. |
 | Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard) or online. |
 | Poker | Texas Hold'em with practice chips, against bots or online. |
+| [Lantern Quays](docs/lantern-quays.md) | Roll two dice, buy city lots, build hotels and collect rent. Play with 2–4 players on one device or in a private online room. |
 
+- **Lantern Quays.** Select people and bots on one device, or invite friends by link
+  or room code. Up to four players compete for the most wealth over 12 rounds.
+  The first seat earns a local run score. Private rooms are practice.
 - **Online card tables.** You can take a seat at a public table, or open a private
   room and share its link. The host picks the bots, their level, the practice amounts
   and, for Tiến lên, the house rules.
@@ -41,10 +45,9 @@ One page holds a lobby and five games. You switch between them without a page re
 - **English and Vietnamese,** with layouts for phone portrait, phone landscape, tablet
   and desktop, and keyboard, mouse and touch input.
 - **Keyboard shortcuts:** in a game, Esc goes back to the lobby and P pauses (play
-  again is on the pause sheet); in the lobby, 1-5 start a game; anywhere, M cycles the sound.
+  again is on the pause sheet); in the lobby, 1-6 start a game; anywhere, M cycles the sound.
 
-The three mini-games are original designs in familiar arcade genres; none copies a
-commercial game.
+The arcade designs use familiar mechanics with original artwork, maps and themes.
 
 ## The problem
 
@@ -65,7 +68,7 @@ The architecture and the engineering highlights below are the answers.
 ```mermaid
 flowchart LR
   subgraph Browser
-    client["Rust + macroquad client<br/>(wasm32, built with Trunk)<br/>lobby, 5 games, UI"]
+    client["Rust + macroquad client<br/>(wasm32, built with Trunk)<br/>lobby, 6 games, UI"]
     plugins["JS plugins<br/>storage, audio, net, WebSocket"]
     client <--> plugins
   end
@@ -73,6 +76,8 @@ flowchart LR
   rules["crates/cards<br/>no_std rules engine<br/>Tiến lên, Poker, bots"]
   rules -- "linked into" --> client
   rules -- "core-wasm" --> rwasm["core.wasm"]
+  market["crates/quays<br/>Lantern Quays rules"] --> client
+  market -- "core-wasm" --> rwasm
 
   pages["Cloudflare Pages<br/>static site"]
   pages -- "index.html, wasm, JS" --> Browser
@@ -102,9 +107,9 @@ flowchart LR
   jobs -. "deploy Worker + D1 migrations<br/>(opt-in)" .-> Worker
 ```
 
-- **One rules engine, two runtimes.** The card rules live in `crates/cards`, a
-  dependency-free `no_std` crate. The client links it directly for offline play.
-  `crates/core-wasm` compiles the same crate to a small C-like WebAssembly interface,
+- **One rules engine, two runtimes.** The card rules live in `crates/cards` and the
+  property rules in `crates/quays`. The client links these `no_std` crates for offline play.
+  `crates/core-wasm` compiles the same crates to a small C-like WebAssembly interface,
   and the Worker's `CardTable` Durable Object loads that module. The server has no
   TypeScript copy of any rule.
 - **Server-authoritative tables.** Each table is a Durable Object that holds its seats,

@@ -37,7 +37,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate, client = false, only = null, must = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/arena/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/arena/src", "crates/quays/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -66,6 +66,9 @@ try {
   run("fail", "cards gains an optional wasm-only crate", ({ meta }) => addDep(meta, "cards", "js-sys", { optional: true, target: 'cfg(target_arch = "wasm32")' }));
   run("fail", "cards depends on a workspace crate", ({ meta }) => addDep(meta, "cards", "core-wasm"));
   run("pass", "cards gains a dev-dependency", ({ meta }) => addDep(meta, "cards", "proptest", { kind: "dev" }));
+  run("fail", "quays depends on the card rules", ({ meta }) => addDep(meta, "quays", "cards"));
+  run("fail", "quays pulls in macroquad", ({ meta }) => addDep(meta, "quays", "macroquad"));
+  run("fail", "quays links std outside tests", ({ edit }) => edit("crates/quays/src/lib.rs", (t) => t + "\nextern crate std;\n"));
   run("fail", "arena depends on the card rules", ({ meta }) => addDep(meta, "arena", "cards"));
   run("fail", "the generator depends on the card rules", ({ meta }) => addDep(meta, "rng", "cards"));
   run("fail", "the generator gains a third-party crate", ({ meta }) => addDep(meta, "rng", "rand_core"));

@@ -62,7 +62,7 @@ function joined(env: Env, data: Record<string, unknown>): Response {
     seat: data.seat,
     waiting: data.waiting,
     code,
-    link: code ? shareLink(env.SHARE_BASE || SHARE_BASE, code, data.game === "poker" ? "poker" : "tien_len") : null,
+    link: code ? shareLink(env.SHARE_BASE || SHARE_BASE, code, isGame(data.game) ? data.game : "tien_len") : null,
     socket: `/v1/tables/${table}/socket`,
   });
 }
@@ -86,8 +86,8 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
   await limitIp(env, req, comeback ? "resume" : "table", comeback ? LIMITS.tableResumesPerIpHour : LIMITS.tableJoinsPerIpHour, now);
   const name = account.nickname;
   if (b.game !== undefined && !isGame(b.game)) throw new HttpError(400, "bad_game");
-  const game = b.game === "poker" ? "poker" : "tien_len";
-  if (b.seats !== undefined && (!Number.isInteger(b.seats) || Number(b.seats) < 2 || Number(b.seats) > 6)) throw new HttpError(400, "bad_seats");
+  const game = isGame(b.game) ? b.game : "tien_len";
+  if (b.seats !== undefined && (game === "lantern_quays" || !Number.isInteger(b.seats) || Number(b.seats) < 2 || Number(b.seats) > 6)) throw new HttpError(400, "bad_seats");
   // The table keeps the key's hash (never the key) to notice a revocation,
   // and the address's salted hash (IPv6 by /56; never the address) for the
   // daily hands cap per address.
@@ -103,6 +103,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
     if (!r.ok) throw new HttpError(409, r.error ?? "too_many_tables", r.error === "too_many_rooms" ? "you already host two open rooms" : "you are already at two tables");
   };
   if (path === "/v1/tables/quick") {
+    if (game === "lantern_quays") throw new HttpError(400, "bad_game");
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
     const exclude: string[] = [];
     const tries = 4;
@@ -147,7 +148,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
     }
     await allowed(`r-${code}`);
     if (capped) {
-      const back = await admit(env, { account: account.id, name, kind: "private", room: "standard", table: `r-${code}`, code, resumeOnly: true, keyHash, ipKey, lobby: 1 });
+      const back = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, resumeOnly: true, keyHash, ipKey, lobby: 1 });
       if (back.status === 200) {
         if (joinsSpent && !back.data.reused) await countIp(env, req, "table", now);
         return joined(env, back.data);

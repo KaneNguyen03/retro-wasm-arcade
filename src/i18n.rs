@@ -142,8 +142,115 @@ strings! {
     LineStarFlock => "Slide your glider, clear every flock", "Lướt tàu, hạ sạch từng đàn";
     LineTienLen => "Play out all your cards first", "Đánh hết bài trước là thắng";
     LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
+    LineQuays => "Roll, buy land and build hotels", "Cờ địa ốc · Mua đất và xây nhà";
+    QLocal => "Same device", "Chơi chung máy";
+    QStart => "Play here", "Chơi ngay";
+    QPeople => "Players", "Người";
+    QBots => "Bots", "Máy";
+    QBot => "Bot", "Máy";
+    QHelp => "How to play", "Cách chơi";
+    QClose => "Got it", "Đã hiểu";
+    QPrivate => "Private online room", "Phòng riêng online";
+    QUnavailable => "Online play unavailable", "Chưa kết nối máy chủ";
+    QCreate => "Create room", "Tạo phòng";
+    QCode => "Enter code", "Nhập mã";
+    QRoomCode => "Room code", "Mã phòng";
+    QStartsIn => "Starts in", "Bắt đầu sau";
+    QNextIn => "Next game in", "Ván sau bắt đầu trong";
+    QGoal => "Buy cities and build hotels", "Mua đất, xây nhà và thu tiền thuê";
+    QRound => "Round", "Vòng";
+    QSeat => "P", "P";
+    QScore => "P1 score", "Điểm P1";
+    QCash => "Cash", "Tiền mặt";
+    QWorth => "Wealth", "Tài sản";
+    QAssets => "Property ledger", "Sổ tài sản";
+    QLand => "Plots", "Lô đất";
+    QRoll => "Roll dice", "Gieo xúc xắc";
+    QTurn => "Turn", "Lượt của";
+    QOrigin => "Start", "Xuất phát";
+    QAirport => "Airport", "Sân bay";
+    QBeach => "Resort", "Nghỉ dưỡng";
+    QFair => "Festival", "Lễ hội";
+    QChance => "Fortune", "Cơ hội";
+    QTax => "Tax", "Thuế";
+    QBuy => "Buy land", "Mua đất";
+    QDevelop => "Build", "Đất + nhà";
+    QUpgrade => "Upgrade", "Nâng cấp";
+    QHotel => "Hotel", "Khách sạn";
+    QHouse => "House", "Nhà";
+    QPass => "Pass", "Bỏ qua";
+    QSell => "Sell", "Bán đất";
+    QRent => "Rent", "Tiền thuê";
+    QPay => "Pay", "Thanh toán";
+    QCollect => "Collect", "Nhận tiền";
+    QSalary => "Lap bonus", "Lương qua đích";
+    QMax => "Hotel built", "Đã có khách sạn";
+    QShort => "Not enough cash", "Không đủ tiền mặt";
+    QSold => "Auto-sale", "Tự bán";
+    QGift => "Prize draw", "Trúng thưởng";
+    QDividend => "Dividends", "Cổ tức";
+    QRepair => "Maintenance", "Phí bảo trì";
+    QCashback => "City grant", "Trợ cấp đô thị";
+    QBill => "Travel expenses", "Chi phí du lịch";
+    QWindfall => "Grand prize", "Giải đặc biệt";
+    QBack => "Back", "Quay lại";
+    QFinish => "See arcade score", "Xem điểm arcade";
+    QFirst => "Winner", "Thắng cuộc";
+    QTie => "Tied", "Đồng hạng";
+    QFinal => "Final wealth", "Tổng tài sản";
+    QGuide1 => "Roll both dice and move their total.", "Gieo hai xúc xắc, đi theo tổng số chấm.";
+    QGuide2 => "Pass Start to collect 300,000.", "Qua xuất phát nhận 300.000.";
+    QGuide3 => "Buy land or buy it with a house.", "Mua đất hoặc mua kèm nhà.";
+    QGuide4 => "Return to upgrade or sell at 75%.", "Về đất mình để nâng cấp hoặc bán 75%.";
+    QGuide5 => "Own a colour to double its rents.", "Đủ nhóm màu thu gấp đôi tiền thuê.";
+    QGuide6 => "Low on cash? Cheapest plot sells first.", "Thiếu tiền tự bán lô rẻ nhất trước.";
+    QGuide7 => "Most wealth at round 12 or 20 min wins.", "Giàu nhất sau 12 vòng hoặc 20 phút thắng.";
+    QGuide8 => "Only P1 scores on this device.", "Chỉ người 1 ghi điểm khi chơi cùng máy.";
+    QHue => "Hue", "Huế";
+    QHoiAn => "Hoi An", "Hội An";
+    QDaLat => "Da Lat", "Đà Lạt";
+    QHaNoi => "Ha Noi", "Hà Nội";
+    QSaPa => "Sa Pa", "Sa Pa";
+    QHaLong => "Ha Long", "Hạ Long";
+    QBali => "Bali", "Bali";
+    QManila => "Manila", "Manila";
+    QKyoto => "Kyoto", "Kyoto";
+    QKobe => "Kobe", "Kobe";
+    QTokyo => "Tokyo", "Tokyo";
+    QLyon => "Lyon", "Lyon";
+    QParis => "Paris", "Paris";
+    QNice => "Nice", "Nice";
+    QPisa => "Pisa", "Pisa";
+    QRome => "Rome", "Rome";
+    QMilan => "Milan", "Milan";
+    QLima => "Lima", "Lima";
+    QRio => "Rio", "Rio";
+    QCusco => "Cusco", "Cusco";
+    QMiami => "Miami", "Miami";
+    QBoston => "Boston", "Boston";
+    QBriefShare => "Link", "Mời";
+    QInvite => "Share code", "Mời bạn";
+    QWaiting => "Waiting for the host", "Chờ chủ phòng";
+    QJoin => "Joining room…", "Đang vào phòng…";
+    QRecover => "Reconnecting…", "Đang kết nối lại…";
+    QBadCode => "Enter an 8-character room code.", "Mã phòng gồm 8 ký tự.";
+    QBadState => "Room unavailable. Try again.", "Không mở được phòng. Hãy thử lại.";
+    QAdd => "Add bot", "Thêm máy";
+    QRemove => "Remove bot", "Bớt máy";
+    QNeed => "Invite a friend or add a bot", "Mời bạn hoặc thêm máy";
+    QBegin => "Start game", "Bắt đầu";
+    QEmpty => "Open seat", "Ghế trống";
+    QExit => "Leave room", "Rời phòng";
+    QHost => "Host", "Chủ phòng";
+    QReady => "Ready", "Sẵn sàng";
+    QNext => "Joining next game", "Vào từ ván sau";
+    QSetup => "Room settings", "Xếp ghế";
+    QAborted => "Game interrupted", "Ván bị gián đoạn";
+    QAway => "Away", "Vắng mặt";
+    QEnded => "Waiting for others", "Đang chờ bạn chơi";
+    QSending => "Sending…", "Đang gửi…";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    HintKeys => "Click a card or press 1-5", "Nhấn vào thẻ hoặc phím 1-5";
+    HintKeys => "Click a card or press 1-6", "Nhấn vào thẻ hoặc phím 1-6";
 
     // Ranking (no backend yet)
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";
@@ -336,7 +443,7 @@ pub fn filled(s: S, args: &[u32]) -> String {
 /// Every UI string, both languages, for `common::preload_letters`.
 pub fn all_strings() -> impl Iterator<Item = &'static str> {
     TABLE.iter().flatten().copied().chain(CARDS.with(Cell::get).into_iter().flatten().copied()).chain(
-        ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker"]
+        proto::GAME_IDS
             .into_iter()
             .filter_map(game_hint_vi)
             .flatten(),
@@ -365,6 +472,7 @@ fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
         "link_tiles" => ["Nhấn hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
         "star_flock" => ["A/D hoặc mũi tên: lướt", "Tự bắn, nhặt pin năng lượng"],
         "tien_len" => ["Nhấn chọn bài, rồi bấm Đánh", "Mũi tên+Lên chọn, Xuống qua"],
+        "lantern_quays" => ["Chạm hoặc dùng phím mũi tên", "Phím cách để xác nhận"],
         "poker" => ["Nhấn một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
         _ => return None,
     })
@@ -378,6 +486,7 @@ pub fn game_line(id: &str) -> Option<S> {
         "star_flock" => S::LineStarFlock,
         "tien_len" => S::LineTienLen,
         "poker" => S::LinePoker,
+        "lantern_quays" => S::LineQuays,
         _ => return None,
     })
 }
@@ -410,7 +519,7 @@ pub(super) mod tests {
                 assert!(bad.is_empty(), "{key:?} has characters no font draws: {bad:?}");
             }
         }
-        for id in ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker"] {
+        for id in proto::GAME_IDS {
             let lines = game_hint_vi(id).expect("a Vietnamese hint for every game");
             assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
         }

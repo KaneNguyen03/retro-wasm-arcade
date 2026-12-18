@@ -25,6 +25,7 @@
 //! beat, 7 cannot pass the lead, 8 no going out on 2s (a host option), 9
 //! no such table, 10 bad input.
 
+pub mod market;
 pub mod poker;
 
 use cards::bot::{self, Level};
@@ -35,7 +36,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `server/src/core.ts` checks it.
-pub const ABI_VERSION: u32 = 13;
+pub const ABI_VERSION: u32 = 14;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;

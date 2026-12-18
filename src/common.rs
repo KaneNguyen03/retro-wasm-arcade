@@ -547,6 +547,16 @@ pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
     }
 }
 
+pub fn angled_label(s: &str, center: Vec2, size: f32, angle: f32, color: Color) {
+    let mut p = text_params(size, size, color);
+    if letters_ready(s, p.font_size) {
+        p.rotation = angle;
+        let baseline = Vec2::from_angle(angle);
+        let start = center - baseline * (text_width(s, size) * 0.5) + baseline.perp() * (size * 0.34);
+        draw_text_ex(s, start.x, start.y, p);
+    }
+}
+
 /// Text with a dark drop shadow, for labels drawn over scenery.
 pub fn text_shadow(s: &str, x: f32, y: f32, size: f32, color: Color) {
     let d = (size * 0.07).max(1.0);

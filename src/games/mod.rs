@@ -9,6 +9,7 @@ pub mod link_tiles;
 pub mod star_flock;
 pub mod tien_len;
 pub mod poker;
+pub mod lantern_quays;
 
 #[cfg(test)]
 mod contract;
@@ -250,26 +251,37 @@ pub fn write_line(stats: &[Stat], out: &mut String) {
 /// The card games: the hub gives them a section of their own.
 pub const CARD_GAMES: [&str; 2] = ["tien_len", "poker"];
 
-/// Which card game a start is for (a "poker:" prefix, as links and stored
-/// tables carry, picks Poker) and the start without the prefix.
+/// Selects the game named in a link or saved table and strips its prefix.
 pub fn card_start(start: crate::tables::Start) -> (&'static str, crate::tables::Start) {
     use crate::tables::Start;
-    let poker = matches!(&start, Start::Room(s) | Start::Table(s) if s.starts_with("poker:"));
-    let cut = |s: String| if poker { s["poker:".len()..].to_string() } else { s };
-    let start = match start {
-        Start::Room(s) => Start::Room(cut(s)),
-        Start::Table(s) => Start::Table(cut(s)),
-        s => s,
+    let strip = |s: String| {
+        if let Some(code) = s.strip_prefix("lantern_quays:") {
+            ("lantern_quays", code.to_string())
+        } else if let Some(code) = s.strip_prefix("poker:") {
+            ("poker", code.to_string())
+        } else {
+            ("tien_len", s)
+        }
     };
-    (if poker { "poker" } else { "tien_len" }, start)
+    match start {
+        Start::Room(s) => {
+            let (game, code) = strip(s);
+            (game, Start::Room(code))
+        }
+        Start::Table(s) => {
+            let (game, table) = strip(s);
+            (game, Start::Table(table))
+        }
+        s => ("tien_len", s),
+    }
 }
 
-/// Opens the card game `id` on `start` when it next starts.
+/// Opens the game `id` on `start` when it next starts.
 pub fn open_online(id: &str, start: crate::tables::Start) {
-    if id == "poker" {
-        poker::open_online(start);
-    } else {
-        tien_len::open_online(start);
+    match id {
+        "poker" => poker::open_online(start),
+        "lantern_quays" => lantern_quays::open_online(start),
+        _ => tien_len::open_online(start),
     }
 }
 
@@ -281,5 +293,6 @@ pub fn all() -> Vec<Box<dyn ArcadeGame>> {
         Box::new(star_flock::StarFlock::new()),
         Box::new(tien_len::TienLen::new()),
         Box::new(poker::Poker::new()),
+        Box::new(lantern_quays::LanternQuays::new()),
     ]
 }
