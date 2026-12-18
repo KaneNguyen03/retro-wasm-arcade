@@ -47,6 +47,23 @@ on, set in that service's own config, not from the caller's words.
 
 Three calls change something. A fourth only reads.
 
+**What a game registers on the platform**, in the platform's own code,
+before its service may call: its id, its seats, the rule that turns places
+into points, the longest a round may last, and the most a round may cost
+(awake milliseconds, requests, storage writes). Every call is checked
+against it.
+
+**Refused at the door, whatever else the message holds:**
+
+- a game id that is not registered for a game service: an unknown id, or
+  the id of a card game or of a game that only has score runs;
+- a round key that is not 16 to 32 characters of `A-Z`, `a-z`, `0-9`, `-`
+  and `_`;
+- more seats, or more ranks, than the game has seats; in `result`, more
+  ranks than the round's `open` had seats;
+- the same account twice in one message;
+- a place that is not a whole number from 1 to the number of seats.
+
 ### `open`: open a round
 
 Before a round starts, once per round.
@@ -56,22 +73,34 @@ Before a round starts, once per round.
 | `room` | The room's id |
 | `round` | A random key the room makes and saves before the round starts. Never the room's code |
 | `seats` | Per human seat: the account id, the key's hash, the address's hash |
-| `seconds` | The longest the round may last |
+
+The room does not say how long the round may last: the platform reserves
+the game's registered longest round. A room that could choose a number
+could choose a small one.
 
 The platform, in **one D1 batch**:
 
+- **stores the round**: the game, the round key, its seats' accounts and
+  the time on the platform's own clock (opened-at). The row is kept at
+  least as long as `hand_points` rows are (`HAND_POINTS_KEPT_MS`, 8 days).
+  It is what ties a later `result` to this `open`;
 - reserves the round's awake time and D1 rows in the day's usage row
-  (`table_writes`), and refuses when the game's share of the day is spent;
+  (`table_writes`), with a hold under the round's key (`table_holds`), and
+  refuses when the game's share of the day is spent;
 - counts the round on each account's daily counter;
 - reads whether any seat's key was revoked.
 
-It answers `ok`, `daily_limit`, or `revoked` with the seats to close. The
-round key is the hold's reference, so a second `open` with the same key
-reserves nothing more while the hold stands.
+It answers `ok`, `daily_limit`, or `revoked` with the seats to close. A
+second `open` with the same key stores and reserves nothing more: the
+round's row is already there.
 
 ### `seats`: report seats
 
-When someone sits or leaves, and when the room closes.
+When someone sits or leaves, when the room closes, and **again every 20
+minutes while anyone sits**, changed or not: the lobby forgets a room it
+has not heard from in 30 minutes, and a forgotten room would let its host
+open a third. A report that got no answer is sent again with the seats as
+they are then, not as they were.
 
 | Sent | |
 | --- | --- |
@@ -86,34 +115,75 @@ multiplied by the number of services.
 
 ### `result`: report a result
 
-When a round ends. The room saves the result in its own storage first,
-calls, and deletes it on an answer. Without an answer it tries again on an
-alarm, for up to 7 days.
+When a round ends. The room saves the result in its own storage before it
+calls.
 
 | Sent | |
 | --- | --- |
 | `room` | The room's id |
 | `round` | The round key given to `open` |
-| `at` | When the round started |
-| `ranks` | Per human seat: the account id and the place it finished in |
+| `ranks` | Per seat the round was opened with: the account id, the place it finished in, and `own` |
 | `used` | What the round cost, as the room counted it: awake milliseconds, requests, storage writes |
 
-Not sent: the game's id, points, coins, totals, a day or a week.
+Not sent: the game's id, a time, points, coins, totals, a day or a week.
+
+**Ranks come from the judge's replay** of the round's log in the room
+([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)), never from
+what a client says.
+
+**`own` is the own-move rule**, as for online card hands
+([ADR 0009](adr/0009-online-hands-earn-weekly-points.md)): it is true only
+for a seat whose person made a move of their own in the round and was
+still there at its end. A seat a bot played after its person dropped has
+its place in the ranking, so the others' places stay right, and `own`
+false. It is in v1 because the contract only grows: a rule added later
+would not bind a room written before it.
 
 The platform:
 
+- **refuses a round it did not open.** It reads the round's row from
+  `open`. No row: `unknown_round`. So a round key made up afterwards, or
+  one whose `open` was refused, credits nobody, and no round skips the
+  daily count that `open` makes;
 - **refuses a round time in the future, or older than 7 days**
-  (`CREDIT_LASTS_MS`): the room supplies `at`, so it is checked;
-- **computes the points** from the ranks, by the rule registered for that
-  game on the platform, and never from a number the room sent;
+  (`CREDIT_LASTS_MS`). The time is opened-at, on the platform's own clock,
+  so the room cannot choose it: it is never in the future, and a result
+  that arrives more than 7 days after it gets `too_old`;
+- **credits only the seats that were opened.** A rank for an account that
+  is not among the round's stored seats is refused with the whole message
+  (`bad_result`);
+- **computes the points** from the places, by the rule registered for that
+  game on the platform, and never from a number the room sent. A seat with
+  `own` false gets none;
 - **credits them once, in the existing `bank()` batch**: per seat the
   `hand_points` row with the account's daily cap applied in the statement,
   the account and the week only when that row is new, then the rows in the
-  usage tally. One batch, all or nothing. The row's key is the game's id,
-  `:` and the round key;
-- settles the round's usage against what `open` reserved, in that batch,
-  tied to the hold: a result sent again finds no hold and bills nothing
-  more.
+  usage tally. One batch, all or nothing, exactly as an online card hand's.
+  The row's key is the game's id, `:` and the round key;
+- **settles the round's usage in a second batch of its own**, as a card
+  table's bill is apart from its `bank()`: it deletes the round's hold and
+  adds the usage to the day's row, only when the hold was still there. So
+  a result sent again bills nothing more.
+
+**What it does with `used`.** Each number is cut to the game's registered
+most. The awake time never settles below what `open` reserved: a room gets
+no time back by reporting less. v1 gives nothing back.
+
+**Between the two batches.** If the first commits and the second does not,
+the points are banked and the usage is not settled. The hold then counts
+as a round in play until it expires, and the day's row keeps the
+reservation: the count errs on the high side. When the room sends the
+result again, the first batch credits nothing and the second runs if the
+hold is still there. If the first batch fails, nothing is banked and nothing is
+settled.
+
+**Its answers, and what the room does with each:**
+
+| Answer | Meaning | The room |
+| --- | --- | --- |
+| `ok`, with what each account banked | Banked now, or by an earlier copy of this result | deletes its saved result |
+| `unknown_round`, `too_old`, `bad_result` | Permanent: sending it again cannot change it | deletes its saved result, and logs it |
+| `daily_limit`, any other error, no answer | Not now | **keeps its saved result** and tries again on an alarm, for up to 7 days from the round's start |
 
 **A repeated result credits nothing more.** The `hand_points` key makes the
 second insert a no-op, and the account and the week change only for a new
@@ -134,20 +204,27 @@ to open a socket between rounds. It writes nothing.
   word: one credit is never split across two batches, Workers, databases or
   domains.
 - `result` adds no money code: it ends in the `bank()` that online card
-  hands already use, and `server/test/credit-batches.test.ts` keeps pinning
-  that batch.
+  hands already use, with that batch's statements and order unchanged, and
+  `server/test/credit-batches.test.ts` keeps pinning it. The usage is
+  settled in a batch of its own, after it.
 - **Coins are not in contract v1.** No call names them. Table stakes stay
   off and stay inside the platform's card code.
-- The worst a faulty game service can do: have its own game's registered
-  points credited per seat per round, inside each account's daily cap.
+- The worst a faulty game service can do with points: have its own game's
+  registered points credited, per round it opened, to seats that sat in
+  that round, inside each account's daily cap.
+- The worst it can do with quota: **its usage is its own word.** A room
+  that reports less than it used spends more of the account's Durable
+  Object quota than the platform counts, and a spent day stops every
+  object, card tables included. The registered most, the floor at the
+  reservation and the measurement on the PoC bound the count, not the use.
 
 ## Once only
 
 | What | Its key |
 | --- | --- |
-| A round's reservation (`open`) | The round key, as the hold's reference |
+| A round's row and reservation (`open`) | The game and the round key: the round's row |
 | A round's points (`result`) | `hand_points (hand, account_id)`, with `hand` = game id, `:`, round key |
-| A round's usage (`result`) | The hold: settled in the batch that deletes it |
+| A round's usage (`result`) | The hold: settled in the batch that deletes it, the second of the two |
 | A seat report (`seats`) | None needed: it replaces what the lobby held for that room |
 
 ## Not verified
@@ -159,7 +236,7 @@ page.
 | Fact | If it holds | If it does not |
 | --- | --- | --- |
 | The free plan's daily count takes 20 incoming socket messages as one Durable Object request. Cloudflare's [pricing page](https://developers.cloudflare.com/durable-objects/platform/pricing/) gives that ratio "for billing purposes" only, and says its metrics show actual usage | An arena round costs about 70 requests | About 1,070 a round: the day holds about 70 rounds, not 290. Budgets are set from the 1 to 1 count until it is measured |
-| A service-binding call does not count toward the 100,000 Worker requests a day | The contract costs no Worker request | About 6 a round; small either way |
+| A service-binding call does not count toward the 100,000 Worker requests a day | The contract costs no Worker request | About 10 a round (an `open`, a `result`, about four seat reports and a `revoked` for each of four sockets); small either way |
 | A socket can be handed to another Worker's object: the upgrade passed on through a Durable Object binding with `script_name` | The room lives in its own Worker, as decided | The room lives in the platform's script: the independence is lost, the game is kept |
 
 The request numbers above are the plan's estimates for a four-player arena

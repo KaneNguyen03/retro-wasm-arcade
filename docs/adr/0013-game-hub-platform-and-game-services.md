@@ -32,8 +32,10 @@ Every free quota is the Cloudflare account's, not a service's
 adds no room; it only changes what a deploy restarts and what a fault
 reaches.
 
-The client is one page and one wasm, 418,075 bytes gzipped on 2026-12-18,
-close to its ceiling in `scripts/check.sh`.
+The client is one page and one wasm, 418,075 bytes gzipped on 2026-12-18.
+Its ceiling in `scripts/check.sh` was raised that day as a bridge, from
+420,000 to 520,000 bytes gzipped and from 1,000,000 to 1,200,000 raw
+(#181), until the client is split.
 
 ## Decision
 
@@ -66,11 +68,12 @@ service is built against it.
 > `server/test/credit-batches.test.ts` pins both batches' SQL text and order.
 
 In the hub this means a credit of points or coins happens entirely inside
-one service, the platform, in one D1 batch. A game service sends ranks and a random round
-key. The platform computes the points and credits them once, in the
-existing `bank()` batch; a repeated result credits nothing more. It holds
-by construction: a script without a D1 binding cannot write points or
-coins.
+one service, the platform, in one D1 batch. A game service sends ranks and
+a random round key, for a round the platform opened and for the seats it
+opened it with. The platform computes the points, for the seats whose
+person played them, and credits them once, in the existing `bank()` batch;
+a repeated result credits nothing more. It holds by construction: a script
+without a D1 binding cannot write points or coins.
 
 **The client** is one hub: one page, the Rust lobby, one address for the
 server. It is split into bundles per game family when its size requires it,
@@ -98,10 +101,16 @@ not before, and the hub's file keeps its name.
   address, route or cron; and an architecture rule that a service's folder
   holds no SQL and does not import `auth`, `coins`, `runs`, `board` or
   `limits`. Neither exists yet, because no service does.
-- **What a faulty game service can do at worst:** have the platform credit
-  its own game's registered points per seat per round, inside each
-  account's daily points cap. It cannot name coins, totals, a day or a
-  week, another game's rounds or another account's balance.
+- **What a faulty game service can do at worst.** With points: have the
+  platform credit its own game's registered points, per round the platform
+  opened, to seats that sat in that round, inside each account's daily
+  points cap. It cannot name coins, totals, a day or a week, another
+  game's rounds or another account's balance. With quota: its usage is its
+  own word. A room that reports less than it used spends more of the
+  account's Durable Object quota than the platform counts, and a spent day
+  stops every object, card tables included. The contract cuts what it
+  reports to a registered most and never settles below what was reserved,
+  which bounds the count, not the use.
 - **Deploys.** A change to a game service restarts only its own rooms, and
   a platform deploy does not void its rounds. A platform deploy still
   restarts the card tables: that is not gained.
