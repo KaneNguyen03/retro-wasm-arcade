@@ -25,7 +25,8 @@ online play, written in Rust and compiled to WebAssembly.
   daily cap; the server computes and records them.
 - The arcade is in English and Vietnamese, and takes keyboard, mouse and touch.
 - In progress: Bomb Factory, an arena game. Its simulation and bots are in
-  `crates/arena`; it has no client yet, so you cannot play it.
+  `crates/arena`, and a plain client is in the build, unlisted: it is not in
+  the lobby yet, so you cannot play it.
 
 ## Build and run locally
 

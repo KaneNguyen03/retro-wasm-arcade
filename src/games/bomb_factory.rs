@@ -436,11 +436,11 @@ mod tests {
     }
 
     #[test]
-    fn another_robots_beam_needs_a_second_canister_so_no_knockout_by_it_before_tick_97() {
+    fn every_start_pocket_is_closed_and_no_first_canister_in_one_reaches_another() {
         let arena = Arena::new(&ASSEMBLY_HALL, SEATS as u8);
         let start = arena.seats[0];
         assert!(arena.seats.iter().all(|p| (p.stock, p.range, p.speed) == (start.stock, start.range, start.speed)), "every seat starts alike");
-        assert_eq!(start.stock, 1, "one canister at the start: the second waits for the first to go off");
+        assert_eq!(start.stock, 1, "one canister each at the start");
         let pockets: Vec<Vec<Cell>> = (0..SEATS).map(|seat| pocket(&arena, seat)).collect();
         for (seat, own) in pockets.iter().enumerate() {
             assert!(own.len() < 20, "seat {seat}'s start pocket is not closed: the floor it can walk has {} tiles", own.len());
@@ -457,40 +457,53 @@ mod tests {
                 }
             }
         }
-        let second_goes_off = FUSE_TICKS + 1 + FUSE_TICKS;
-        assert_eq!(second_goes_off, 97, "the first goes off at tick 48 and frees the stock; one planted the tick after goes off 48 later");
-        assert_eq!(proto::BOMB_MIN_WIN_SECONDS, second_goes_off / TICKS_PER_SECOND, "the server's shortest win is that tick in whole seconds");
+    }
 
+    #[test]
+    fn a_robot_that_stands_on_its_own_canister_is_out_at_tick_48() {
         let mut own = game(1, 1);
         own.bots.clear();
-        let me = tile_of(&own, 0);
-        own.arena.canisters.push(Canister { at: me, owner: 0, range: start.range, due: FUSE_TICKS });
+        let (me, range) = (tile_of(&own, 0), own.arena.seats[0].range);
+        own.arena.canisters.push(Canister { at: me, owner: 0, range, due: FUSE_TICKS });
         while own.status == Status::Running {
             step(&mut own, Input::default());
         }
-        assert_eq!((own.arena.seats[0].out, own.arena.seats[1].alive), (FUSE_TICKS, true), "a robot that stands on its own canister is out at tick 48: only how the bots play keeps them from it");
+        assert_eq!((own.arena.seats[0].out, own.arena.seats[1].alive), (FUSE_TICKS, true), "the constants allow it: only how the bots play keeps them from it");
+        const { assert!(FUSE_TICKS < proto::BOMB_MIN_WIN_SECONDS * TICKS_PER_SECOND, "the server's shortest win is a judgment, not a floor of the simulation") };
     }
 
     #[test]
     fn the_shipped_bots_lose_no_robot_and_no_round_as_early_as_the_servers_limit() {
         let limit = proto::BOMB_MIN_WIN_SECONDS * TICKS_PER_SECOND;
-        let (mut first_out, mut first_win, mut wins) = (u32::MAX, u32::MAX, 0);
+        let (mut first_out, mut first_win, mut wins) = ((u32::MAX, 0, 0, 0), (u32::MAX, 0, 0, 0), 0);
         for rivals in 1..=proto::BOMB_BOTS as u8 {
             for level in 0..LEVELS.len() {
-                for seed in 0..10 {
-                    macroquad::rand::srand(seed);
-                    let mut game = game(rivals, level);
-                    play_out(&mut game);
-                    let out = game.arena.seats[1..=usize::from(rivals)].iter().filter(|p| !p.alive).map(|p| p.out).min();
-                    first_out = first_out.min(out.unwrap_or(u32::MAX));
-                    if game.status == Status::Won {
-                        (first_win, wins) = (first_win.min(game.arena.tick), wins + 1);
+                for seed in 0..10u64 {
+                    let mut numbers = cards::Rng::new(seed);
+                    let mut arena = Arena::new(&ASSEMBLY_HALL, 1 + rivals);
+                    let mut bots = vec![Bot::new(NORMAL)];
+                    bots.resize(1 + usize::from(rivals), Bot::new(LEVELS[level]));
+                    let mut events = Vec::new();
+                    while !arena.over {
+                        let random = numbers.next_u64() as u32;
+                        let mut inputs = [arena::Input::default(); SEATS];
+                        for ((bot, input), seat) in bots.iter_mut().zip(&mut inputs).zip(0u8..) {
+                            *input = bot.input(&arena, seat, random);
+                        }
+                        arena.step(&inputs, random, &mut events);
+                    }
+                    let setup = (rivals, level, seed);
+                    let out = arena.seats[1..=usize::from(rivals)].iter().filter(|p| !p.alive).map(|p| p.out).min();
+                    first_out = first_out.min((out.unwrap_or(u32::MAX), setup.0, setup.1, setup.2));
+                    let won = matches!(events.last(), Some(Event::End { ranks }) if ranks[0] == 1 && ranks[1..].iter().all(|r| *r != 1));
+                    if won {
+                        (first_win, wins) = (first_win.min((arena.tick, setup.0, setup.1, setup.2)), wins + 1);
                     }
                 }
             }
         }
-        println!("60 rounds with the shipped bots: the earliest bot out at tick {first_out}, the earliest of {wins} wins at tick {first_win}");
+        println!("60 rounds with the shipped bots: the earliest bot out at tick {}, the earliest of {wins} wins at tick {} (tick, rivals, level, seed: {first_out:?} and {first_win:?})", first_out.0, first_win.0);
         assert!(wins >= 5, "{wins} wins in 60 rounds: too few to say when the earliest comes");
-        assert!(first_out > limit && first_win > limit, "a bot out at tick {first_out}, a win at tick {first_win}: not after the server's {limit} ticks");
+        assert!(first_out.0 > limit && first_win.0 > limit, "a bot out at {first_out:?}, a win at {first_win:?} (tick, rivals, level, seed): not after the server's {limit} ticks");
     }
 }
