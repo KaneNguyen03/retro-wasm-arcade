@@ -146,7 +146,8 @@ reviews:
         The Bomb Factory simulation: one tick at a time, from each seat's input and one random number per
         tick, to a new state, a list of events and a hash. Meant to run the same on every client and, later, on
         the server (docs/adr/0011). #![no_std] with alloc only, no dependency but the workspace's rng crate
-        (tools/architecture/check.js); nothing links it yet.
+        (tools/architecture/check.js); the client's Bomb Factory (src/games/bomb_factory.rs) steps it and reads its
+        state and events, and never writes to them between ticks.
         It must stay deterministic and must not panic (a release build aborts): whole numbers of a fixed width
         only, arithmetic that wraps or saturates, .get() instead of an index, no float, no hash map, no clock, no
         unsafe, no randomness but an Rng seeded with the tick's number (a bot's with the tick and its seat too).

@@ -517,7 +517,7 @@ impl ArcadeGame for HookMiner {
     }
 
     fn controls_hint(&self) -> [&'static str; 2] {
-        ["Space or click: fire hook", "Hit the goal by time-up"]
+        ["Space/Enter/click: fire hook", "Hit the goal by time-up"]
     }
 
 

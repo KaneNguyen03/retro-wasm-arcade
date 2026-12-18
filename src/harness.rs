@@ -26,12 +26,13 @@ mod js {
     /// `web/arcade_hooks.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_hooks_crate_version() -> u32 {
-        2
+        3
     }
 
     #[link(wasm_import_module = "env")]
     extern "C" {
         pub fn arcade_hook_game(id: *const u8, id_len: u32, title: *const u8, title_len: u32, best: u32);
+        pub fn arcade_hook_unlisted(id: *const u8, id_len: u32);
         pub fn arcade_hook_param(key: *const u8, len: u32) -> i32;
         pub fn arcade_hook_target(name: *const u8, len: u32, x: f32, y: f32, w: f32, h: f32);
         pub fn arcade_hook_state(game: i32, score: u32, status: u32, flags: u32);
@@ -52,6 +53,18 @@ pub fn game(id: &str, title: &str, best: u32) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = (id, title, best);
+}
+
+/// Names an unlisted game, after every listed one: `?game=` finds it, and
+/// `window.arcade.games` does not have it.
+pub fn unlisted(id: &str) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: as in `game`.
+    unsafe {
+        js::arcade_hook_unlisted(id.as_ptr(), id.len() as u32)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = id;
 }
 
 /// A URL query parameter: `seed` and `step` as written, `game` as the index

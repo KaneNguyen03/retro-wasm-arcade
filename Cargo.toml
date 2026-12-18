@@ -9,6 +9,7 @@ publish = false
 # macroquad's "audio" feature stays off: sound is synthesised in src/sound.rs
 # and played by Web Audio through web/arcade_audio.js.
 macroquad = { version = "0.4", default-features = false }
+arena = { path = "crates/arena" }
 # The card rules (Tiến lên) and bots, with no rendering, so a server can run
 # the same rules; see crates/cards and docs/cards.md.
 cards = { path = "crates/cards" }

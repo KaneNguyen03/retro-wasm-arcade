@@ -2,7 +2,8 @@
 // Rust side: src/harness.rs.
 //
 // Out: `window.arcade`, refreshed at the end of every frame:
-//   games    [{ id, title, best }]  in menu order; `best` as loaded at start
+//   games    [{ id, title, best }]  in menu order; `best` as loaded at start;
+//            a game that is not listed yet is not in it
 //   frame    frames drawn so far
 //   screen   "menu" (the lobby, any section) or "game"
 //   section  on the lobby: "games", "ranking" or "profile"
@@ -39,7 +40,8 @@
 //            (Poker), "create" and "code"; "back" while Poker is joining
 //
 // In: URL query parameters, read once by the wasm at start:
-//   ?game=<id>   open that game instead of the menu
+//   ?game=<id>   open that game instead of the menu (one that is not listed
+//                yet only together with ?seed=)
 //   ?seed=<n>    seed the random generator
 //   ?step=<ms>   fixed game time per frame, 1 to 100
 //   ?inset_t= ?inset_r= ?inset_b= ?inset_l=  safe-area insets in CSS px,
@@ -79,6 +81,7 @@
     hold: null,
     targets: {},
   };
+  var ids = [];
   var pending = {};
   var probe = "";
   var last = 0;
@@ -114,6 +117,10 @@
   function register_plugin(importObject) {
     importObject.env.arcade_hook_game = function (id, id_len, title, title_len, best) {
       state.games.push({ id: UTF8ToString(id, id_len), title: UTF8ToString(title, title_len), best: best >>> 0 });
+      ids.push(UTF8ToString(id, id_len));
+    };
+    importObject.env.arcade_hook_unlisted = function (id, id_len) {
+      ids.push(UTF8ToString(id, id_len));
     };
     // -1 when the parameter is absent or not valid.
     importObject.env.arcade_hook_param = function (ptr, len) {
@@ -123,12 +130,7 @@
         return -1;
       }
       if (key === "game") {
-        for (var i = 0; i < state.games.length; i++) {
-          if (state.games[i].id === raw) {
-            return i;
-          }
-        }
-        return -1;
+        return ids.indexOf(raw);
       }
       return /^[0-9]{1,9}$/.test(raw) ? parseInt(raw, 10) : -1;
     };
@@ -157,7 +159,7 @@
         state.hold -= 1;
       }
       state.screen = game < 0 ? "menu" : "game";
-      state.game = game < 0 ? null : state.games[game].id;
+      state.game = game < 0 ? null : ids[game];
       state.score = score >>> 0;
       state.status = STATUS[status] || "running";
       state.paused = (flags & 1) !== 0;
@@ -175,5 +177,5 @@
   window.arcade = state;
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_hooks_crate_version` (src/harness.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, on_init: on_init, name: "arcade_hooks", version: 2 });
+  miniquad_add_plugin({ register_plugin: register_plugin, on_init: on_init, name: "arcade_hooks", version: 3 });
 })();

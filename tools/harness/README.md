@@ -129,6 +129,16 @@ it; LOBBY must lead back. Endings
 marked `everywhere: true` (Hook Miner's time-up) also run on the touch
 screens, where PLAY AGAIN must start a new run.
 
+**An unlisted game** (`bomb_factory`, `ArcadeGame::listed`). It must not be
+in `window.arcade.games`; its link without `?seed=` must show the lobby;
+with it, in a test run, the game must open and be running, and after about
+ten seconds of its round (fast-forwarded) it must still be running with the
+field drawn. The desktop walks a few frames with the keys first; the game
+has no touch controls yet. Picture: the round under way. That the game asks
+no server for anything is not checked here (the check runs with no server
+at all): `an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run`
+in `src/main.rs` is the cover.
+
 **Frame time.** The median wall-clock time per frame of the menu and of each
 game is measured over eight frames and shown in the terminal and the contact
 sheet. It is reported, never failed on: under the software renderer it says

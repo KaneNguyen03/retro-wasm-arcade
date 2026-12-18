@@ -69,7 +69,35 @@ pub const BOARD_RANK_CAP: u32 = 1000;
 
 /// The games that earn points, by `ArcadeGame::id`: the server keeps limits
 /// for exactly these and refuses a run of any other.
-pub const GAME_IDS: [&str; 6] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays"];
+pub const GAME_IDS: [&str; 7] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays", "bomb_factory"];
+
+/// Bomb Factory against bots: points for a bot by its level, Easy then
+/// Normal. A bot gives them once when the player's own beam knocks it out
+/// and once more when it goes out while the player still stands.
+pub const BOMB_BOT_SCORE: [u32; 2] = [50, 100];
+/// Bomb Factory's points for finishing a round, whatever happened in it.
+pub const BOMB_TAKE_PART: u32 = 25;
+/// The most bots a Bomb Factory round seats beside the player.
+pub const BOMB_BOTS: u32 = 3;
+/// The most a Bomb Factory round scores: every bot Normal, each knocked out
+/// by the player's own beam while the player stands.
+pub const BOMB_MAX_SCORE: u32 = BOMB_TAKE_PART + BOMB_BOTS * 2 * BOMB_BOT_SCORE[1];
+/// The shortest a Bomb Factory win may last on the server's clock, and the
+/// time in which a round may reach its full score. It is a judgment, set
+/// far below any win seen with the shipped bots; the simulation's constants
+/// give no such floor.
+///
+/// By the constants alone a robot can be out much sooner: by its own
+/// canister from tick 48, if it stands on it, and by another robot's first
+/// canister from the high 80s of ticks, if it walks into that beam while it
+/// burns. Only how the shipped bots play prevents both: they never enter a
+/// burning tile.
+///
+/// Reviewers' scans with the shipped bots, 2,400 rounds each, saw the
+/// earliest bot out at tick 173 and the earliest wins between 13 and 15
+/// seconds. The limit is loose against that; a run earns too few points
+/// for it to matter (`docs/backend.md`).
+pub const BOMB_MIN_WIN_SECONDS: u32 = 4;
 
 pub const QUAYS_SEATS: usize = 4;
 pub const QUAYS_ROUNDS: u8 = 12;

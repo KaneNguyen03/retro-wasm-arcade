@@ -132,6 +132,7 @@ struct Transition {
 
 struct Hub {
     games: Vec<Box<dyn ArcadeGame>>,
+    listed: usize,
     best: Vec<HighScore>,
     ledger: Box<dyn Ledger>,
     lobby: Lobby,
@@ -158,13 +159,19 @@ impl Hub {
     fn new() -> Self {
         let games = games::all();
         let best: Vec<HighScore> = games.iter().map(|g| HighScore::load(g.id())).collect();
+        let listed = games::listed(&games);
         for (game, best) in games.iter().zip(&best) {
-            harness::game(game.id(), game.title(), best.best());
+            if game.listed() {
+                harness::game(game.id(), game.title(), best.best());
+            } else {
+                harness::unlisted(game.id());
+            }
         }
         let lobby = Lobby::new();
-        let ids: Vec<&'static str> = games.iter().map(|g| g.id()).collect();
+        let ids: Vec<&'static str> = games[..listed].iter().map(|g| g.id()).collect();
         Self {
             games,
+            listed,
             best,
             // The one place that decides where points live: the arcade
             // server when web/arcade_net.js names one and it answers, this
@@ -189,7 +196,7 @@ impl Hub {
 
     fn start(&mut self, game: usize) {
         self.games[game].reset();
-        self.ledger.start(self.games[game].id());
+        start_run(self.games[game].as_ref(), self.ledger.as_mut());
         self.screen = Screen::Playing(Session {
             game,
             paused: false,
@@ -278,8 +285,8 @@ impl Hub {
             Screen::Menu => {
                 let mut taps = self.taps;
                 let cx = lobby::Ctx {
-                    games: &self.games,
-                    best: &self.best,
+                    games: &self.games[..self.listed],
+                    best: &self.best[..self.listed],
                     ledger: self.ledger.as_ref(),
                     ui: &ui,
                     w,
@@ -417,7 +424,7 @@ impl Hub {
         let key = |keys: &[KeyCode]| !busy && keys.iter().any(|&k| is_key_down(k));
         let mut dx = key(&[KeyCode::Right, KeyCode::D]) as i32 - key(&[KeyCode::Left, KeyCode::A]) as i32;
         let mut dy = key(&[KeyCode::Down, KeyCode::S]) as i32 - key(&[KeyCode::Up, KeyCode::W]) as i32;
-        let mut action_pressed = !busy && is_key_pressed(KeyCode::Space);
+        let mut action_pressed = !busy && action_key(is_key_pressed(KeyCode::Space), is_key_pressed(KeyCode::Enter), table);
         let mut pad_state = ((0, 0), false);
         if let (Some(pad), false) = (pad, busy) {
             pad_state = pad.read(&self.contacts);
@@ -826,6 +833,70 @@ mod tests {
         assert!(panel_listens(true, 0.0));
     }
 
+    #[test]
+    fn space_is_the_action_everywhere_and_enter_in_arcade_games_only() {
+        assert!(action_key(true, false, false) && action_key(true, false, true));
+        assert!(action_key(false, true, false), "Enter fires in an arcade game");
+        assert!(!action_key(false, true, true), "and not at a card table");
+        assert!(!action_key(false, false, false) && !action_key(false, false, true));
+    }
+
+    #[derive(Default)]
+    struct Counting {
+        started: Vec<&'static str>,
+        submitted: Vec<&'static str>,
+    }
+
+    impl Ledger for Counting {
+        fn poll(&mut self, _now: f64) {}
+        fn total(&self) -> Option<u32> {
+            None
+        }
+        fn this_week(&self) -> Option<u32> {
+            None
+        }
+        fn runs(&self) -> Option<u32> {
+            None
+        }
+        fn plays(&self, _game: &str) -> u32 {
+            0
+        }
+        fn submit(&mut self, run: Run) -> RunId {
+            self.submitted.push(run.game);
+            self.submitted.len() as RunId
+        }
+        fn earned(&self, _run: RunId) -> Earned {
+            Earned::Pending
+        }
+        fn busy(&self) -> bool {
+            false
+        }
+        fn is_local(&self) -> bool {
+            false
+        }
+        fn start(&mut self, game: &'static str) {
+            self.started.push(game);
+        }
+    }
+
+    #[test]
+    fn an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run() {
+        let mut games = games::all();
+        let listed = games::listed(&games);
+        assert!(listed < games.len() && games[listed..].iter().all(|g| !g.listed()), "the unlisted games come last, so the lobby's slice has none");
+        assert!(games[..listed].iter().all(|g| g.id() != "bomb_factory") && games[listed..].iter().any(|g| g.id() == "bomb_factory"));
+        assert!(!games::CARD_GAMES.contains(&"bomb_factory"));
+        let mut ledger = Counting::default();
+        for game in &mut games {
+            let (id, is_listed) = (game.id(), game.listed());
+            let mut best = HighScore::load("test.unlisted");
+            start_run(game.as_ref(), &mut ledger);
+            bank_hands(game.as_mut(), &mut ledger, &mut best, &mut HandRuns::default());
+            let (_, run) = bank_end(game.as_ref(), &mut ledger, &mut best, &HandRuns::default());
+            assert_eq!((ledger.started.contains(&id), ledger.submitted.contains(&id), run.is_some()), (is_listed, is_listed, is_listed), "{id}");
+        }
+    }
+
     const SHAPES: [(f32, f32); 6] = [(390.0, 844.0), (844.0, 390.0), (768.0, 1024.0), (1100.0, 700.0), (667.0, 375.0), (320.0, 568.0)];
 
     #[test]
@@ -904,7 +975,20 @@ impl HandRuns {
     }
 }
 
+fn action_key(space: bool, enter: bool, table: bool) -> bool {
+    space || (enter && !table)
+}
+
+fn start_run(game: &dyn ArcadeGame, ledger: &mut dyn Ledger) {
+    if game.listed() {
+        ledger.start(game.id());
+    }
+}
+
 fn bank_hands(game: &mut dyn ArcadeGame, ledger: &mut dyn Ledger, best: &mut HighScore, hands: &mut HandRuns) {
+    if !game.listed() {
+        return;
+    }
     if let Some(hand) = game.take_hand_result() {
         let new_best = best.submit(hand.score);
         hands.push(ledger.submit(Run {
@@ -924,6 +1008,9 @@ fn bank_end(game: &dyn ArcadeGame, ledger: &mut dyn Ledger, best: &mut HighScore
         return (false, None);
     }
     let new_best = best.submit(game.score());
+    if !game.listed() {
+        return (new_best, None);
+    }
     let run = ledger.submit(Run {
         game: game.id(),
         score: game.score(),
@@ -984,8 +1071,9 @@ async fn main() {
     }
     lobby::init_motion();
     let mut hub = Hub::new();
-    if let Some(game) = harness::param("game").filter(|&g| (g as usize) < hub.games.len()) {
-        hub.start(game as usize);
+    let by_id = harness::param("game").map(|g| g as usize).filter(|&g| g < hub.listed || (g < hub.games.len() && harness::testing()));
+    if let Some(game) = by_id {
+        hub.start(game);
     } else if let Some((id, start)) = tables::take_start().map(games::card_start) {
         // A shared room link (`?room=CODE`), or a table this device sat at a
         // moment ago: straight to that table.
