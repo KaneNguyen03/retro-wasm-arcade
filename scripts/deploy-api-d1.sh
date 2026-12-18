@@ -55,7 +55,7 @@ d1_deploy_config() {
   if ! "${WRANGLER_CMD[@]}" d1 list --json "$@" --config "$config" >"$logs/databases.json" 2>/dev/null \
     || ! found="$(node -e 'const all = JSON.parse(require("fs").readFileSync(0, "utf8")); const db = all.find((d) => d.uuid === process.argv[1]); process.stdout.write(db ? String(db.name) : "");' "$id" <"$logs/databases.json" 2>/dev/null)"; then
     echo "$script: could not read the account's D1 databases from Cloudflare. Nothing was deployed." >&2
-    echo "Run \`npx wrangler d1 list\` in server/ to see why; its output names every database of the account, so keep it to yourself." >&2
+    echo "Run \`WRANGLER_WRITE_LOGS=false npx wrangler d1 list\` in server/ to see why. Its output names every database of the account: keep it to yourself, and without that variable wrangler also keeps it in a log file." >&2
     exit 1
   fi
   if [[ "$found" != "$name" ]]; then

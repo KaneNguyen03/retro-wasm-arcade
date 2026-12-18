@@ -1057,7 +1057,10 @@ its owner only, git-ignored, removed when the script ends) and passes it
 to every wrangler call with `--config`; the pinned wrangler has no
 environment substitution in its config file. A bare `npx wrangler deploy`
 or `d1 migrations apply --remote` from `server/` would name the
-placeholder, not the database: deploy with the scripts.
+placeholder, not the database: deploy with the scripts. Cloudflare
+refuses such a deploy: on 2026-12-18 a bare `wrangler deploy --env poc`
+with the placeholder got "D1 binding 'DB' references database ... which
+was not found [code: 10181]", and the PoC Worker kept running.
 
 **What a script checks before it deploys anything**
 (`scripts/deploy-api-d1.sh`, the same code for both):
@@ -1082,7 +1085,9 @@ the id, but wrangler does: it shows the id on the terminal when it applies
 migrations (masked in the Jenkins log, below). Do not paste a deploy's
 output into an issue, a pull request or a chat. Wrangler also writes every
 message to a log file, by default under its own config folder; the scripts
-send it to a temporary folder they remove (`WRANGLER_LOG_PATH`).
+send it to a temporary folder they remove (`WRANGLER_LOG_PATH`). A wrangler
+command run by hand writes no log file with `WRANGLER_WRITE_LOGS=false`
+before it, which the scripts' own hint uses.
 
 Wrangler asks before it applies migrations. Answering "no" skips them and
 the script goes on to publish the Worker: to stop a deploy, press Ctrl-C.
