@@ -98,6 +98,7 @@ SPARE = \"$placeholder\"" run "a tracked config with the placeholder on a second
   named="" run "an id that is not in the account" "$ID" 1 "$LIST"
   list=fail run "the account's databases cannot be read" "$ID" 1 "$LIST"
   expect_line "an unread list says so" "$name: could not read the account's D1 databases from Cloudflare. Nothing was deployed."
+  expect_line "an unread list's hint writes no log file" "Run \`WRANGLER_WRITE_LOGS=false npx wrangler d1 list\` in server/ to see why. Its output names every database of the account: keep it to yourself, and without that variable wrangler also keeps it in a log file."
   run "the right database's id: its name is asked, then migrations, then the Worker, on the terminal so wrangler can still ask" "$ID" 0 "$ALL"
 }
 
