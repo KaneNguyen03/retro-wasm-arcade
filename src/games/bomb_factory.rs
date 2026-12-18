@@ -89,13 +89,18 @@ fn pillar(f: &Frame) {
     }
 }
 
+fn wood() -> Color {
+    art::mix(PAL.face_edge, STEEL, 0.45)
+}
+
 fn crate_box(f: &Frame) {
-    f.rrect(-25.0, -25.0, 50.0, 50.0, 5.0, PAL.face_edge);
-    f.rrect(-22.0, -22.0, 44.0, 44.0, 3.0, PAL.face);
+    f.rrect(-26.0, -25.0, 52.0, 52.0, 6.0, DARK);
+    f.rrect(-25.0, -25.0, 50.0, 49.0, 5.0, wood());
+    f.rrect(-21.0, -21.0, 42.0, 41.0, 3.0, PAL.face);
     for y in [-9.0, 6.0] {
-        f.rect(-22.0, y, 44.0, 3.0, PAL.face_edge);
+        f.rect(-21.0, y, 42.0, 3.0, PAL.face_edge);
     }
-    f.seg(-13.0, 16.0, 13.0, -16.0, 3.0, PAL.face_edge);
+    f.seg(-13.0, 16.0, 13.0, -16.0, 3.5, wood());
 }
 
 fn chip(f: &Frame, kind: Tile) {
@@ -154,11 +159,17 @@ fn robot(c: Vec2, seat: u8, size: f32, t: f32) {
     }
 }
 
-fn tag(c: Vec2, name: &str) {
-    let size = (ui::size::LABEL / common::view_scale()).max(12.0);
-    let w = common::text_width(name, size) + size;
-    art::rrect(Rect::new(c.x - w / 2.0, c.y + 16.0, w, size * 1.3), size * 0.65, DARK);
-    common::text_center(name, c.x, c.y + 16.0 + size * 0.97, size, PAL.text_hi);
+fn clear_of(placed: &[Rect], mut r: Rect) -> Rect {
+    while placed.iter().any(|p| p.overlaps(&r)) {
+        r.y += r.h + 2.0;
+    }
+    r.y = r.y.min(FIELD.y - r.h);
+    r
+}
+
+fn tag(r: Rect, size: f32, name: &str) {
+    art::rrect(r, size * 0.65, DARK);
+    common::text_center(name, r.x + r.w / 2.0, r.y + size * 0.97, size, PAL.text_hi);
 }
 
 impl BombFactory {
@@ -222,7 +233,7 @@ impl BombFactory {
         let mut events = std::mem::take(&mut self.events);
         events.clear();
         self.arena.step(&inputs, random, &mut events);
-        let worth = proto::BOMB_BOT_SCORE[self.level];
+        let (worth, take_part) = if self.auto.is_some() { (0, 0) } else { (proto::BOMB_BOT_SCORE[self.level], proto::BOMB_TAKE_PART) };
         for &event in &events {
             match event {
                 Event::Planted { at, .. } => {
@@ -239,7 +250,7 @@ impl BombFactory {
                     }
                 }
                 Event::End { ranks } => {
-                    self.score = if self.auto.is_some() { 0 } else { self.score + proto::BOMB_TAKE_PART };
+                    self.score += take_part;
                     let alone_on_top = ranks[0] == 1 && ranks[1..].iter().all(|r| *r != 1);
                     self.status = if alone_on_top { Status::Won } else { Status::Lost };
                 }
@@ -399,16 +410,21 @@ impl ArcadeGame for BombFactory {
         for c in &self.arena.canisters {
             canister(&Frame::at(center(c.at)), hue(c.owner), self.fuse_left(c), calm || tick / 3 % 2 == 0);
         }
-        let robots = || self.arena.seats.iter().zip(0u8..).take(usize::from(self.arena.players)).map(|(p, seat)| (vec2(p.x as f32, p.y as f32), seat, p.alive));
-        for (at, seat, alive) in robots() {
+        let robots = || (0..self.arena.players).map(|seat| (self.arena.seats[usize::from(seat)], seat)).map(|(p, seat)| (vec2(p.x as f32, p.y as f32), seat, p.alive));
+        for (at, seat, alive) in robots().rev() {
             let gone = if alive { 0.0 } else if calm { 1.0 } else { (now - self.left_at[usize::from(seat)]) / LEAVE_SECONDS };
             if gone < 1.0 {
                 robot(at - vec2(0.0, 5.0 + 24.0 * gone), seat, 1.0 - gone, t);
             }
         }
         self.fx.draw();
-        for (at, seat, _) in robots().filter(|r| r.2) {
-            tag(at, if seat == 0 { &self.name } else { table_ui::ROBOT_NAMES[usize::from(seat)] });
+        let size = (ui::size::LABEL / common::view_scale()).max(12.0);
+        let mut placed = [Rect::default(); SEATS];
+        for ((at, seat, _), n) in robots().filter(|r| r.2).zip(0..) {
+            let name = if seat == 0 { &self.name } else { table_ui::ROBOT_NAMES[usize::from(seat)] };
+            let w = common::text_width(name, size) + size;
+            placed[n] = clear_of(&placed[..n], Rect::new(at.x - w / 2.0, at.y + 16.0, w, size * 1.3));
+            tag(placed[n], size, name);
         }
         let (shown, title, sub) = self.banner;
         if shown < BANNER_SECONDS {
@@ -462,6 +478,10 @@ impl ArcadeGame for BombFactory {
             (Status::Lost, Some(0)) => out.push_str(tr(S::BombOwnCanister)),
             (Status::Lost, Some(NOBODY)) => out.push_str(tr(S::BombDarkFloor)),
             (Status::Lost, Some(_)) => out.push_str(tr(S::BombBeamed)),
+            (Status::Lost, None) => {
+                let standing = self.arena.seats[1..].iter().filter(|p| p.alive).count() as u32;
+                fill(out, tr(S::BombTimeUp), &[standing, u32::from(self.rivals)]);
+            }
             _ => fill(out, tr(S::WhyBombFactory), &[u32::from(self.arena.seats[0].kos), u32::from(self.rivals)]),
         }
     }
@@ -636,7 +656,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_round_says_what_caught_the_player() {
+    fn a_lost_round_says_what_ended_it() {
         let caught = |owner: Option<u8>| {
             let mut game = at_tick(game(1, 1), if owner.is_some() { 0 } else { SHUTDOWN_TICK });
             game.bots.clear();
@@ -650,6 +670,26 @@ mod tests {
         assert_eq!(caught(Some(0)), (Status::Lost, tr(S::BombOwnCanister).to_string()));
         assert_eq!(caught(Some(1)), (Status::Lost, tr(S::BombBeamed).to_string()));
         assert_eq!(caught(None), (Status::Lost, tr(S::BombDarkFloor).to_string()), "on the outer ring when it is switched off");
+        let mut late = at_tick(game(2, 1), ROUND_TICKS - 1);
+        late.bots.clear();
+        late.arena.seats[2].alive = false;
+        step(&mut late, Input::default());
+        let mut reason = String::new();
+        late.end_reason(&mut reason);
+        assert_eq!((late.status, reason), (Status::Lost, crate::i18n::filled(S::BombTimeUp, &[1, 2])), "time up with a robot still standing");
+    }
+
+    #[test]
+    fn name_tags_of_robots_on_one_spot_stack_and_stay_on_the_field() {
+        let tag = |x: f32, y: f32| Rect::new(x, y, 50.0, 16.0);
+        let mut placed = Vec::new();
+        for x in [100.0, 110.0, 120.0, 200.0] {
+            let r = clear_of(&placed, tag(x, 300.0));
+            placed.push(r);
+        }
+        assert_eq!(placed.iter().map(|r| r.y).collect::<Vec<_>>(), [300.0, 318.0, 336.0, 300.0], "three on one spot stack; one apart keeps its place");
+        assert!(placed.iter().enumerate().all(|(i, a)| placed[..i].iter().all(|b| !a.overlaps(b))));
+        assert_eq!(clear_of(&[], tag(0.0, FIELD.y - 4.0)).y, FIELD.y - 16.0, "a tag under the bottom row is lifted onto the field");
     }
 
     #[test]
@@ -673,6 +713,7 @@ mod tests {
         let core = |seat| ("a beam's core on the floor", tint(hue(seat), 0.6), PAL.felt_c, 3.0);
         let pairs = [
             ("a crate, a chip or a canister on the floor", PAL.face, PAL.felt_c, 3.0),
+            ("a crate's frame on the floor", wood(), PAL.felt_c, 3.0),
             ("a pillar on the floor", STEEL, PAL.felt_c, 3.0),
             ("a chip's icon on the chip", PAL.black, PAL.face, 3.0),
             ("a warning stripe on the floor", PAL.amber, PAL.felt_c, 3.0),
@@ -697,6 +738,7 @@ mod tests {
             (game.auto, game.rng) = (auto.then(|| Bot::new(NORMAL)), Rng::new(7));
             while game.status == Status::Running {
                 step(&mut game, Input::default());
+                assert!(!auto || game.score == 0, "nothing is scored while a bot plays the player's seat");
             }
             (game.arena.hash(), game.arena.seats[0].kos, game.status, game.score)
         };

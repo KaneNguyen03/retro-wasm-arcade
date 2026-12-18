@@ -376,6 +376,7 @@ strings! {
     BombOwnCanister => "Caught by your own canister", "Dính bình của chính mình";
     BombBeamed => "Caught in a robot's beam", "Dính tia của robot";
     BombDarkFloor => "Caught on the dark floor", "Kẹt trên sàn đã tắt";
+    BombTimeUp => "Time's up: {} of {} robots still standing", "Hết giờ: còn {} trên {} robot trụ lại";
 
     @cards
     PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn
