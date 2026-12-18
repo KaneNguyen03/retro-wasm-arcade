@@ -58,6 +58,7 @@ Limits, "Use WebSockets"):
 | Rows written (table storage: a save per player move and per run of bot moves, and alarms) | about 80 | 1,200 hands |
 | Requests (joins, 1/20 per incoming move or reaction, an alarm per timed-out move and now and then one that runs early; bot moves go by timer) | 40 to 60 | 1,700 hands |
 | Duration (128 MB while awake; an object with a move due every second may stay awake for the whole hand) | up to 25 GB-s | 500 hands |
+| Duration, a Lantern Quays game (up to 20 minutes; the table counts it from the deal to the end: "Awake time" under "Lantern Quays private rooms") | up to about 154 GB-s | 15 games of the longest length under the game's line of 2,400 GB-s; 84 would use the whole day's 13,000 |
 
 So plan on **about 500 hands a day** on the free plan, worst case; a class
 playing all evening plays a few hundred. The D1 side adds the deal's and
@@ -176,7 +177,8 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
 
 [Lantern Quays](lantern-quays.md) uses the existing table routes, tickets,
 WebSocket, clock, address and account limits. The matching Worker and client
-are both required. There is no new binding, migration or paid service.
+are both required. There is no new binding or paid service; one migration
+(`0010_quays_awake.sql`) adds the column for "Awake time" below.
 
 - Create with `POST /v1/tables/rooms` and
   `{"game":"lantern_quays","room":"standard"}`. There are four slots.
@@ -215,6 +217,51 @@ are both required. There is no new binding, migration or paid service.
   table points, even when both features are enabled for Tiến lên. The game
   balances disappear with the game. The ordinary arcade run applies only
   to the first player on a shared device.
+
+### Awake time: the game's daily line
+
+A Lantern Quays game can keep its table's Durable Object awake for the
+whole 20 minutes: about 154 GB-s at the 128 MB an awake object is billed
+for. The free plan gives the account's objects 13,000 GB-s a day
+together, and a spent day stops every object, card tables included. So the
+tables count this game's awake time and stop dealing it at a line.
+
+| Share of the 13,000 GB-s a day | GB-s | Metered |
+| --- | --- | --- |
+| Lantern Quays | 3,000; deals stop at 80%, 2,400 (`TABLE_LIMITS.quaysAwakeMsDay`, 18,750,000 ms) | yes |
+| Card tables (Tiến lên, Poker) | 2,000 | no (below) |
+| Kept back (the lobby, the PoC, the next game) | 8,000 | no |
+
+- **It is an estimate, not Cloudflare's bill.** A table cannot read what it
+  is billed. It counts each game from its deal to its end (`chargeHand`),
+  never more than 20 minutes, as if the object were awake all that time.
+  An object that slept between turns was billed less; the time before the
+  deal and after the results is not counted.
+- **Where it is recorded.** In the UTC day's `table_writes` row, column
+  `quays_ms`, by the bill the table already sends when a game ends: the
+  statement that adds the table's writes and requests also adds the time,
+  in the batch that deletes the game's hold. No batch and no Worker call
+  is added. Until that bill goes through, the time waits in the table's
+  state (`TableState.awakeMs`).
+- **A game in play counts as 20 minutes.** Its hold in `table_holds`
+  starts with `q:`. A deal needs room for the day's recorded time, 20
+  minutes for every such hold, and 20 minutes for itself. The check is in
+  the deal's own batch (`reserve`), so games dealt at the same moment
+  cannot pass the line together.
+- **Past the line** a deal is refused as at any spent budget: the people
+  at the table are closed out with 4006 (`CLOSE_TABLES_FULL`), nothing is
+  held or counted, and the room waits. The line is the UTC day's: it
+  starts again at 00:00 UTC, and a game is counted on the day it ends.
+  A room can still be opened and joined past the line; the refusal comes
+  at the deal.
+- **The PoC counts its own.** Its database is its own, with the same line,
+  so both deployments together stay under 4,800 GB-s.
+- **Card tables are not metered.** Their bills and deals are the
+  statements they were. A card hand's time from deal to end says little
+  about the object: it sleeps between turns and stays up between hands.
+- **What can make it wrong.** An event that timed out while a game ended
+  can count that game twice (the safe side). A game whose table was lost
+  for good is never counted; its hold stops counting after 21 minutes.
 
 ## Poker tables
 
@@ -1554,6 +1601,10 @@ between people who talk; the caps above bound what collusion can move.
 
 - `crates/core-wasm`: the interface (refusals change nothing, handles,
   settlement balanced), and `the_checked_in_parity_fixture_is_current`.
+- `server/test/quays-awake.test.ts`: Lantern Quays' awake time. A played
+  game's estimate and its one batch, the cut-off at 20 minutes, the refusal
+  at the line with nothing else changed, games in play counted, the UTC
+  day's rollover, and the card tables' statements pinned as they were.
 - `server/test/rules.test.ts`: **parity** — 96 whole hands played natively
   by the crate's bots (`server/test/fixtures/parity.json`, written by
   `cargo run -p core-wasm --example parity`) replayed through `core.wasm`:
@@ -1767,6 +1818,9 @@ hand first (`scripts/deploy-api.sh`) closes that gap.
   keep a socket open while switching apps is untested).
 - The free plan's real numbers under load (the table above is computed from
   the code, not measured on Cloudflare).
+- Lantern Quays' awake time is the tables' estimate (deal to end), not
+  Cloudflare's billed duration; the two were not compared on Cloudflare.
+  Card tables' and the lobby's duration is not metered.
 - The Durable Object request count is the tables' own, not Cloudflare's:
   whether a socket's close is billed, and how often a server-closed socket's
   close never comes back, were not seen on Cloudflare.

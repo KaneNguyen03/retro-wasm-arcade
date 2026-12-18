@@ -652,7 +652,8 @@ may name it (`scripts/guardrails.sh`, with `ALLOW_LOCALHOST`).
 
 `server/migrations/0001_init.sql`, `0002_coins.sql` and `0008_rank_budget.sql`
 (the tables' own are in `docs/online-tables.md`; the rank budget also adds
-`rank_rows` and `rank_writes` to their `table_writes`). Times in ms since 1970 UTC; days and
+`rank_rows` and `rank_writes` to their `table_writes`, and
+`0010_quays_awake.sql` adds `quays_ms`, Lantern Quays' awake time). Times in ms since 1970 UTC; days and
 weeks numbered on the Vietnam clock.
 
 | Table | Holds |

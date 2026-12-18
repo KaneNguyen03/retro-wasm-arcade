@@ -93,6 +93,17 @@ export const TABLE_LIMITS = {
   /** Incoming WebSocket messages Cloudflare bills as one request
    *  (https://developers.cloudflare.com/durable-objects/platform/pricing/). */
   messagesPerRequest: 20,
+  /** Lantern Quays: the milliseconds its games may keep table objects awake
+   *  in a UTC day, as the tables estimate them: a game counts from its deal
+   *  to its end, and a game in play as the longest a game may last. A deal
+   *  that would pass it is refused like a deal past the write budget. An
+   *  object awake is billed for 128 MB
+   *  (https://developers.cloudflare.com/durable-objects/platform/pricing/),
+   *  and the free plan gives the account's objects 13,000 GB-s a day
+   *  together: Lantern Quays has 3,000 of them, card tables 2,000 (not
+   *  metered), and the rest is kept back. Deals stop at 80% of the 3,000:
+   *  2,400 GB-s, which is 18,750 s awake. */
+  quaysAwakeMsDay: 18_750_000,
 };
 
 /** The D1 rows a deal's batch writes for a hand counted under `keys` accounts and addresses: their counters, the count at all tables and the hand's hold. */
