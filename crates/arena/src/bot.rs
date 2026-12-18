@@ -29,7 +29,10 @@
 //! 4. Otherwise it walks to the nearest such tile, trying the four nearest
 //!    for a way out; if none has one, it walks to its nearest rival.
 //!
-//! Outside step 1 it never enters a tile a beam is coming to. A [`Level`] is
+//! Outside step 1 it never enters a tile a beam is coming to. The shutdown
+//! needs no rule of its own: a ring about to be switched off is in the
+//! danger map like a beam, at every level, so the bot leaves it in time,
+//! and floor that is off stays danger, so it never goes back. A [`Level`] is
 //! what a bot sees of the danger, how often it plants and how often it
 //! dawdles: nothing hidden.
 //!
@@ -267,7 +270,7 @@ impl Bot {
             let catches = |dir: u8| {
                 let reached = along(plan.at, dir, plan.range).map(|(_, at)| at);
                 let mut tiles = reached.map(|at| (at, index(at).and_then(|i| left.get(i)).copied().unwrap_or(Tile::Pillar)));
-                tiles.find(|(at, tile)| matches!(tile, Tile::Pillar | Tile::Crate) || rival(*at)).is_some_and(|(_, tile)| tile != Tile::Pillar)
+                tiles.find(|(at, tile)| matches!(tile, Tile::Pillar | Tile::Crate | Tile::Shut) || rival(*at)).is_some_and(|(_, tile)| !matches!(tile, Tile::Pillar | Tile::Shut))
             };
             rival(plan.at) || (UP..=RIGHT).any(catches)
         };

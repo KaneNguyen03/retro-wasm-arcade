@@ -433,11 +433,79 @@ fn a_round_seats_one_to_four_and_ends_when_fewer_than_two_stand() {
         assert_eq!(arena.seats.iter().filter(|p| p.alive).count(), seated, "seats fill in order");
     }
     let mut alone = Arena::new(&ASSEMBLY_HALL, 1);
-    assert_eq!(run(&mut alone, ROUND_TICKS, IDLE), [Event::Overtime, Event::End { ranks: [1, 0, 0, 0] }], "one robot plays to time up");
+    let events = run(&mut alone, ROUND_TICKS, IDLE);
+    assert_eq!(events[3..], [Event::Ko { seat: 0, by: NOBODY }, Event::End { ranks: [1, 0, 0, 0] }], "one robot plays on alone, here until the floor under its start tile is switched off");
+    assert_eq!(alone.tick, SHUTDOWN_TICK + 1);
 
     let mut three = Arena::new(&YARD, 3);
     canister(&mut three, (12, 0), 0, 0);
     assert_eq!(run(&mut three, 1, IDLE).last(), Some(&Event::Ko { seat: 2, by: 0 }), "two still stand: no end");
     canister(&mut three, (12, 8), 0, 1);
     assert_eq!(run(&mut three, 1, IDLE).last(), Some(&Event::End { ranks: [1, 2, 3, 0] }));
+}
+
+#[test]
+fn the_shutdown_switches_the_floor_off_ring_by_ring_from_the_outer_edge() {
+    let mut arena = Arena::new(&ASSEMBLY_HALL, 0);
+    let (mut went, mut heard) = ([NEVER; CELLS], Vec::new());
+    while !arena.over {
+        let (tick, mut events) = (arena.tick, Vec::new());
+        arena.step(&IDLE, 0, &mut events);
+        heard.extend(events.into_iter().filter(|e| matches!(e, Event::ShutdownWarning { .. } | Event::Shutdown { .. })).map(|e| (tick, e)));
+        for (first, tile) in went.iter_mut().zip(&arena.tiles) {
+            if *first == NEVER && *tile == Tile::Shut {
+                *first = tick;
+            }
+        }
+    }
+    let ring = |cell: Cell| match (arena.tile(cell), went[at(cell)]) {
+        (Tile::Pillar, _) => '#',
+        (_, NEVER) => '.',
+        (_, tick) => char::from(b'0' + ((tick - SHUTDOWN_TICK) / SHUTDOWN_EVERY) as u8),
+    };
+    let rings: Vec<String> = (0..ROWS).map(|row| (0..COLS).map(|col| ring((col, row))).collect()).collect();
+    let on_the_map = ["00#0000000#00", "0#11#111#11#0", "012#22#22#210", "#1233#3#3321#", "01#3.....3#10", "#1233#3#3321#", "012#22#22#210", "0#11#111#11#0", "00#0000000#00"];
+    assert_eq!(rings, on_the_map, "the ring each tile went with, the outer edge first; pillars stay, and five tiles of the middle row are left on");
+    assert!((0..CELLS as i32).all(|i| arena.tiles[i as usize] == Tile::Pillar || went[i as usize] == shutdown_tick((i % COLS, i / COLS))), "each at its ring's tick");
+
+    let told = |ring: u8, tick: u32| [(tick - SHUTDOWN_WARNING, Event::ShutdownWarning { ring }), (tick, Event::Shutdown { ring })];
+    let (first, every) = (SHUTDOWN_TICK, SHUTDOWN_EVERY);
+    assert_eq!(heard, [told(0, first), told(1, first + every), told(2, first + 2 * every), told(3, first + 3 * every)].concat());
+    assert_eq!((first, first + 3 * every, ROUND_TICKS), (1900, 2200, 2400), "five seconds into overtime, a ring every five seconds, the last one ten seconds before time up");
+}
+
+#[test]
+fn floor_that_is_switched_off_knocks_out_whoever_is_on_it_and_nobody_scores() {
+    let mut arena = Arena::new(&YARD, 4);
+    stand(&mut arena, 1, (6, 4));
+    stand(&mut arena, 2, (1, 1));
+    arena.tick = SHUTDOWN_TICK;
+    let events = run(&mut arena, 1, IDLE);
+    assert_eq!(events, [Event::Shutdown { ring: 0 }, Event::Ko { seat: 0, by: NOBODY }, Event::Ko { seat: 3, by: NOBODY }], "the two in the corners; the round goes on");
+    assert_eq!(arena.seats.map(|p| p.kos), [0; SEATS]);
+
+    arena.seats[2].stock = 2;
+    assert_eq!(run(&mut arena, 2, seat(2, LEFT, false)), []);
+    let events = run(&mut arena, 1, seat(2, LEFT, true));
+    assert_eq!(events, [Event::Ko { seat: 2, by: NOBODY }, Event::End { ranks: [3, 1, 2, 3] }], "it walks onto the dark floor later: out, and it plants nothing there");
+    assert!(arena.canisters.is_empty());
+
+    let mut last_two = Arena::new(&YARD, 2);
+    last_two.tick = SHUTDOWN_TICK;
+    let both = [Event::Ko { seat: 0, by: NOBODY }, Event::Ko { seat: 1, by: NOBODY }];
+    assert_eq!(run(&mut last_two, 1, IDLE), [Event::Shutdown { ring: 0 }, both[0], both[1], Event::End { ranks: [1, 1, 0, 0] }], "the last two go with one ring: they share the place");
+}
+
+#[test]
+fn the_shutdown_takes_crates_pickups_and_canisters_with_it_and_stops_beams() {
+    let mut arena = Arena::new(&YARD, 0);
+    arena.tiles[at((0, 3))] = Tile::Crate;
+    arena.tiles[at((0, 5))] = Tile::Speed;
+    canister(&mut arena, (0, 4), 0, SHUTDOWN_TICK);
+    canister(&mut arena, (2, 1), 1, SHUTDOWN_TICK + 1);
+    arena.tick = SHUTDOWN_TICK;
+    let events = run(&mut arena, 2, IDLE);
+    assert_eq!(events, [Event::Shutdown { ring: 0 }, Event::Beam { seat: 1, at: (2, 1), arms: [0, 2, 1, 2] }], "the canister on the ring is gone without going off, though it was due that tick; the other one's beam stops at the dark floor above and to the left");
+    assert_eq!([(0, 3), (0, 4), (0, 5)].map(|cell| arena.tile(cell)), [Tile::Shut; 3], "the crate and the pickup went with the floor");
+    assert!(!arena.is_hot((0, 1)) && arena.is_hot((1, 1)));
 }

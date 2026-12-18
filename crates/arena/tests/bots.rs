@@ -46,7 +46,9 @@ fn a_normal_bot_alone_is_never_caught_by_its_own_canisters() {
     let mut fewest = usize::MAX;
     for seed in (0..60).chain([431]) {
         let (arena, events) = round(&[Some(NORMAL)], seed);
-        assert!(arena.seats[0].alive, "seed {seed}: out at tick {}", arena.seats[0].out);
+        let p = arena.seats[0];
+        assert!(p.alive, "seed {seed}: out at tick {}", p.out);
+        assert!(arena.tick == ROUND_TICKS && shutdown_tick((p.x / TILE, p.y / TILE)) == NEVER, "seed {seed}: it walks in before each ring of the shutdown goes, and stands on the middle tiles at time up");
         fewest = fewest.min(count(&events, |e| matches!(e, Event::CrateBroken { .. })));
     }
     assert!(fewest >= 30, "and it is not safe by doing nothing: {fewest} crates in its laziest round");
@@ -105,7 +107,7 @@ fn every_round_of_bots_ends_and_the_same_seed_plays_the_same_round() {
     }
     let (arena, events) = round(&[Some(NORMAL), Some(EASY), Some(NORMAL), Some(EASY)], 7);
     assert_eq!((arena.tick, places(&events)), (ROUND_TICKS, [1, 1, 3, 3]), "the two Easy bots went out in one tick; the two Normal ones stand at time up, level on knockouts");
-    assert_eq!(arena.hash(), 0xff59_e199_dbe4_9d71, "the golden round of four bots came out differently: if a rule or a bot changed on purpose, pin the new hash");
+    assert_eq!(arena.hash(), 0x21a6_072d_bd4d_5aba, "the golden round of four bots came out differently: if a rule or a bot changed on purpose, pin the new hash");
 }
 
 #[test]
@@ -503,7 +505,7 @@ fn equal_bots_do_not_swap_lanes_for_ever_stop_planting_or_ride_on_one_spot() {
                 arena.step(&inputs, random, &mut Vec::new());
                 let standing: Vec<(i32, i32)> = arena.seats.iter().filter(|p| p.alive).map(|p| (p.x, p.y)).collect();
                 if standing.len() > 1 {
-                    quiet = if inputs.iter().any(|input| input.plant) { 0 } else { quiet + 1 };
+                    quiet = if inputs.iter().any(|input| input.plant) || arena.tick > SHUTDOWN_TICK { 0 } else { quiet + 1 };
                     idle = idle.max(quiet);
                     ticks += 1;
                     glued += u32::from((1..standing.len()).any(|i| standing[..i].contains(&standing[i])));
@@ -517,7 +519,7 @@ fn equal_bots_do_not_swap_lanes_for_ever_stop_planting_or_ride_on_one_spot() {
 
 #[test]
 fn a_bot_out_by_its_own_beam_would_have_lived_had_its_rivals_stood_still() {
-    let (mut own, mut lost) = (0, Vec::new());
+    let (mut own, mut lost, mut time_up, mut nobody_out) = (0, Vec::new(), 0, 0);
     for seed in 0..200 {
         for seats in 2..=SEATS {
             let mut rng = Rng::new(seed);
@@ -551,8 +553,12 @@ fn a_bot_out_by_its_own_beam_would_have_lived_had_its_rivals_stood_still() {
                     }
                 }
             }
+            time_up += u32::from(arena.tick == ROUND_TICKS);
+            nobody_out += u32::from(arena.tick == ROUND_TICKS && arena.seats[..seats].iter().all(|p| p.alive));
         }
     }
     println!("600 rounds of 2 to 4 Normal bots: {own} knocked out by their own beam; out too with rivals standing still from the tick they last planted: {}", lost.len());
     assert!(own >= 100 && lost.is_empty(), "{own} by their own beam; (stream, seats, seat, tick) of those no rival was needed for: {lost:?}");
+    println!("the same 600 rounds: {time_up} reach time up, {nobody_out} of them with nobody out");
+    assert!(nobody_out <= 120, "{nobody_out} of 600 rounds ran to time up with nobody out: the bots wait the shutdown out on the middle tiles, but not in more than a fifth of the rounds");
 }
