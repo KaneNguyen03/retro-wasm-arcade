@@ -85,8 +85,8 @@ is awake, below, is the same.
   So the server's wasm must link this crate before online rounds open.
 - A seat whose player drops out is played by a bot (`arena::bot`), which
   every client runs from the log: the room adds the tick, the seat and the
-  level to it and still steps no rules. A bot's only chance is the tick's
-  number, which the log has, and what it remembers starts at that tick, so
-  the judge's replay gets the same moves.
+  level to it and still steps no rules. A bot's chance comes from the tick,
+  the tick's number and its seat, all of which the log has, and what it
+  remembers starts at that tick, so the judge's replay gets the same moves.
 - We revisit this if the delay is too much on real phones, or if clients
   fall out of step in play for reasons the tests do not show.

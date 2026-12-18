@@ -399,6 +399,21 @@ fn robots_that_go_out_in_the_same_tick_share_a_place_and_keep_their_knockouts() 
 }
 
 #[test]
+fn the_seats_take_their_turns_in_seat_order_on_even_ticks_and_the_other_way_round_on_odd_ones() {
+    for tick in 0..4 {
+        let mut arena = Arena::new(&YARD, 4);
+        for seat in 1..SEATS {
+            stand(&mut arena, seat, (0, 0));
+        }
+        arena.tiles[at((0, 0))] = Tile::Range;
+        arena.tick = tick;
+        let first = if tick % 2 == 0 { 0 } else { 3 };
+        let events = run(&mut arena, 1, [Input { dir: 0, plant: true }; SEATS]);
+        assert_eq!(events, [Event::Pickup { seat: first, at: (0, 0), kind: Tile::Range }, Event::Planted { seat: first, at: (0, 0) }], "tick {tick}: four robots on one pickup, all planting");
+    }
+}
+
+#[test]
 fn a_round_seats_one_to_four_and_ends_when_fewer_than_two_stand() {
     for players in 0..=9 {
         let arena = Arena::new(&ASSEMBLY_HALL, players);

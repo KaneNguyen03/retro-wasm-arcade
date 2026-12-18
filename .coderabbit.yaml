@@ -149,14 +149,17 @@ reviews:
         (tools/architecture/check.js); nothing links it yet.
         It must stay deterministic and must not panic (a release build aborts): whole numbers of a fixed width
         only, arithmetic that wraps or saturates, .get() instead of an index, no float, no hash map, no clock, no
-        unsafe, no randomness but an Rng seeded with the tick's number. The lints at the top of src/lib.rs and
+        unsafe, no randomness but an Rng seeded with the tick's number (a bot's with the tick and its seat too).
+        The seats take their turn within a tick in an order that comes from the tick alone, and no seat may go
+        first more often than another. The lints at the top of src/lib.rs and
         tests/determinism.rs enforce it: flag a lint removed or allowed, a word taken off that test's list, usize
         in the state, a usize made any way but usize::from of a u8 or u16, and an iteration order that depends on
         anything but the state.
         The bots (src/bot.rs) give one seat's input from the arena's state and the tick's number: no clock, no
         generator kept, two remembered values (rested, whim), bounded work and no heap per tick. Flag a bot that
         reads anything but the Arena, the tick's number, its seat and its Level; chance that does not come from
-        the tick's number; a level whose weakness is not one of Level's fields; work that grows with the round.
+        the tick, the tick's number and the seat together; a level whose weakness is not one of Level's fields;
+        work that grows with the round.
         Arena::danger must stay what the sim does (tests/danger.rs holds it to 400 random boards).
         Flag: a rule change without its test in tests/rules.rs and without a new golden hash in tests/replay.rs
         stated in the PR; a bot change without tests/bots.rs's numbers restated in the PR; a field added to the state that Arena::hash does not cover; anything that copies the

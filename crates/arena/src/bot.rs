@@ -33,7 +33,7 @@
 //! what a bot sees of the danger, how often it plants and how often it
 //! dawdles: nothing hidden.
 //!
-//! The tick's number does three things. Every [`WHIM_TICKS`] it gives the
+//! That chance does two things. Every [`WHIM_TICKS`] it gives the
 //! bot a whim: which way it looks first, so that of equally near tiles and
 //! ways two bots do not take the same; and, for a level that has them, how
 //! late it heeds a rival's canister and whether it sees chains. Each tick
@@ -78,7 +78,7 @@ pub struct Level {
     /// in this many: 1 always, 0 never.
     pub chains: u32,
     /// With no beam to flee and no pickup to fetch, it waits one tick in
-    /// this many, by the tick's number: 0 never. It is what parts two bots
+    /// this many, by its chance: 0 never. It is what parts two bots
     /// that would mirror each other.
     pub pause: u8,
 }
@@ -97,7 +97,7 @@ pub struct Bot {
     pub level: Level,
     /// The tick from which it may plant again.
     pub rested: u32,
-    /// What it took from the tick's number last: which way it looks first
+    /// What it took from its chance last: which way it looks first
     /// (bits 0 to 2), how late it heeds a rival's canister (bits 8 to 15)
     /// and whether it sees chains (from bit 16). Bit 3 is always set, so it
     /// is 0 only until its first tick.
