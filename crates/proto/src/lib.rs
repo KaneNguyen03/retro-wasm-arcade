@@ -82,16 +82,21 @@ pub const BOMB_BOTS: u32 = 3;
 /// The most a Bomb Factory round scores: every bot Normal, each knocked out
 /// by the player's own beam while the player stands.
 pub const BOMB_MAX_SCORE: u32 = BOMB_TAKE_PART + BOMB_BOTS * 2 * BOMB_BOT_SCORE[1];
-/// Whole seconds before which no Bomb Factory bot can be out: a first
-/// canister has to open the start pocket, its beam has to burn out, three
-/// tiles are walked and a second canister has to go off, 121 ticks of the
-/// simulation in all (`src/games/bomb_factory.rs` holds the count to the
-/// simulation's constants).
-pub const BOMB_FIRST_OUT_SECONDS: u32 = 6;
 /// The shortest a Bomb Factory win may last on the server's clock, and the
-/// time in which a round may reach its full score: a ticket may reach the
-/// server up to [`MIN_RUN_SECONDS`] late.
-pub const BOMB_MIN_WIN_SECONDS: u32 = BOMB_FIRST_OUT_SECONDS - MIN_RUN_SECONDS;
+/// time in which a round may reach its full score. It rests on two things,
+/// and `src/games/bomb_factory.rs` tests both by stepping the simulation.
+///
+/// The simulation's constants: a robot starts with one canister, shut in a
+/// pocket of crates that no beam from another pocket reaches, so another
+/// robot's beam can knock it out only with a second canister, at tick 97
+/// (4.85 s) or later. Whole seconds of that: 4.
+///
+/// The bots' behaviour: a robot standing on its own canister is out at
+/// tick 48, and only the shipped bots' play keeps them from it. In a scan
+/// of rounds with those bots the earliest bot was out at tick 173 and the
+/// earliest win came at tick 297. The limit is loose against real play; a
+/// run earns too few points for that to matter (`docs/backend.md`).
+pub const BOMB_MIN_WIN_SECONDS: u32 = 4;
 
 pub const QUAYS_SEATS: usize = 4;
 pub const QUAYS_ROUNDS: u8 = 12;

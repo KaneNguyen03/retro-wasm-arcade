@@ -8,9 +8,10 @@
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::art;
 use crate::i18n::{fill, tr, S};
+use crate::table_ui::SEAT_COLORS;
 use crate::theme;
 use arena::bot::{Bot, Level, EASY, NORMAL};
-use arena::{Arena, Event, Tile, ASSEMBLY_HALL, COLS, DOWN, LEFT, RIGHT, ROUND_TICKS, ROWS, SEATS, TICKS_PER_SECOND, TILE, UP};
+use arena::{Arena, Event, Tile, ASSEMBLY_HALL, COLS, DOWN, FUSE_TICKS, LEFT, OVERTIME_FUSE_TICKS, OVERTIME_TICK, RIGHT, ROUND_TICKS, ROWS, SEATS, TICKS_PER_SECOND, TILE, UP};
 use macroquad::prelude::*;
 
 const FIELD: Vec2 = Vec2::new((COLS * TILE) as f32, (ROWS * TILE) as f32);
@@ -98,10 +99,7 @@ impl BombFactory {
     }
 
     fn hue(seat: u8) -> Color {
-        match seat {
-            0 => theme::ACCENT,
-            n => theme::SEAT_HUES[(n as usize - 1) % theme::SEAT_HUES.len()],
-        }
+        SEAT_COLORS[usize::from(seat) % SEAT_COLORS.len()]
     }
 
     fn draw_floor(&self) {
@@ -196,7 +194,8 @@ impl ArcadeGame for BombFactory {
         for c in &self.arena.canisters {
             let (x, y) = (c.at.0 as f32 * CELL, c.at.1 as f32 * CELL);
             art::rrect(Rect::new(x + 16.0, y + 12.0, CELL - 32.0, CELL - 24.0), 8.0, Self::hue(c.owner));
-            let left = c.due.saturating_sub(self.arena.tick) as f32 / arena::FUSE_TICKS as f32;
+            let fuse = if self.arena.tick >= OVERTIME_TICK { OVERTIME_FUSE_TICKS } else { FUSE_TICKS };
+            let left = c.due.saturating_sub(self.arena.tick) as f32 / fuse as f32;
             art::rect(x + 22.0, y + 20.0, (CELL - 44.0) * left.min(1.0), 5.0, theme::CHROME.text_hi);
         }
         for (p, seat) in self.arena.seats.iter().zip(0u8..).filter(|(p, _)| p.alive) {
@@ -261,7 +260,7 @@ impl ArcadeGame for BombFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arena::{Canister, BEAM_TICKS, FUSE_TICKS, NOBODY};
+    use arena::{Canister, Cell, NOBODY};
 
     fn game(rivals: u8, level: usize) -> BombFactory {
         let mut game = BombFactory::new();
@@ -276,6 +275,35 @@ mod tests {
 
     fn tile_of(game: &BombFactory, seat: usize) -> arena::Cell {
         (game.arena.seats[seat].x / TILE, game.arena.seats[seat].y / TILE)
+    }
+
+    fn play_out(game: &mut BombFactory) {
+        let mut me = Bot::new(NORMAL);
+        while game.status == Status::Running {
+            let plan = me.input(&game.arena, 0, macroquad::rand::rand());
+            let (dx, dy) = match plan.dir {
+                UP => (0, -1),
+                DOWN => (0, 1),
+                LEFT => (-1, 0),
+                RIGHT => (1, 0),
+                _ => (0, 0),
+            };
+            step(game, Input { dx, dy, action_pressed: plan.plant, ..Input::default() });
+        }
+    }
+
+    fn pocket(arena: &Arena, seat: usize) -> Vec<Cell> {
+        let mut found = vec![(arena.seats[seat].x / TILE, arena.seats[seat].y / TILE)];
+        let mut next = 0;
+        while let Some(&(col, row)) = found.get(next) {
+            for to in [(col, row - 1), (col, row + 1), (col - 1, row), (col + 1, row)] {
+                if arena.tile(to) == Tile::Floor && !found.contains(&to) {
+                    found.push(to);
+                }
+            }
+            next += 1;
+        }
+        found
     }
 
     #[test]
@@ -332,7 +360,7 @@ mod tests {
         let me = tile_of(&game, 0);
         game.arena.canisters.push(Canister { at: me, owner: 1, range: 0, due: 0 });
         step(&mut game, Input::default());
-        assert!(game.arena.over && game.arena.tick > 1 && game.arena.seats[1..].iter().filter(|p| p.alive).count() <= 3);
+        assert!(game.arena.over && game.arena.tick > 1, "the bots play on to the end of their round in that one update");
         assert_eq!((game.score, game.status), (25, Status::Lost), "out first: taking part only, and the bots' places are settled");
         assert!(game.events.iter().any(|e| matches!(e, Event::End { ranks } if ranks[0] != 1)));
     }
@@ -374,18 +402,7 @@ mod tests {
         for (seed, rivals, level) in [(1u64, 3u8, 1usize), (2, 2, 0), (3, 1, 1), (4, 3, 0)] {
             macroquad::rand::srand(seed);
             let mut game = game(rivals, level);
-            let mut me = Bot::new(NORMAL);
-            while game.status == Status::Running {
-                let plan = me.input(&game.arena, 0, macroquad::rand::rand());
-                let (dx, dy) = match plan.dir {
-                    UP => (0, -1),
-                    DOWN => (0, 1),
-                    LEFT => (-1, 0),
-                    RIGHT => (1, 0),
-                    _ => (0, 0),
-                };
-                step(&mut game, Input { dx, dy, action_pressed: plan.plant, ..Input::default() });
-            }
+            play_out(&mut game);
             let me = game.arena.seats[0];
             let outlasted = game.arena.seats[1..=usize::from(rivals)].iter().filter(|p| !p.alive && (me.alive || p.out < me.out)).count() as u32;
             let worth = proto::BOMB_BOT_SCORE[level];
@@ -398,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_steer_seat_one_and_the_newest_direction_wins() {
+    fn the_keys_steer_seat_one_and_a_newly_pressed_direction_takes_over() {
         let mut game = game(1, 0);
         game.bots.clear();
         let hold = |dx, dy| Input { dx, dy, ..Input::default() };
@@ -419,21 +436,61 @@ mod tests {
     }
 
     #[test]
-    fn no_bot_can_be_out_before_the_tick_the_servers_limits_count_on() {
-        let pocket = [(4, 0), (5, 0), (6, 0), (7, 0), (8, 0), (5, 1), (6, 1), (7, 1)];
-        let arena = Arena::new(&ASSEMBLY_HALL, 4);
-        let open = |cell: arena::Cell| arena.tile(cell) == Tile::Floor;
-        for cell in pocket {
-            assert!(open(cell));
-            for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
-                let next = (cell.0 + dx, cell.1 + dy);
-                assert!(!open(next) || pocket.contains(&next), "{next:?} is outside the start pocket and open");
+    fn another_robots_beam_needs_a_second_canister_so_no_knockout_by_it_before_tick_97() {
+        let arena = Arena::new(&ASSEMBLY_HALL, SEATS as u8);
+        let start = arena.seats[0];
+        assert!(arena.seats.iter().all(|p| (p.stock, p.range, p.speed) == (start.stock, start.range, start.speed)), "every seat starts alike");
+        assert_eq!(start.stock, 1, "one canister at the start: the second waits for the first to go off");
+        let pockets: Vec<Vec<Cell>> = (0..SEATS).map(|seat| pocket(&arena, seat)).collect();
+        for (seat, own) in pockets.iter().enumerate() {
+            assert!(own.len() < 20, "seat {seat}'s start pocket is not closed: the floor it can walk has {} tiles", own.len());
+            for (other, theirs) in pockets.iter().enumerate().filter(|(other, _)| *other != seat) {
+                assert!(own.iter().all(|tile| !theirs.contains(tile)), "seats {seat} and {other} start in one pocket");
+                for &(col, row) in own {
+                    for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
+                        let arm = (1..=i32::from(start.range)).map(|n| (col + dx * n, row + dy * n));
+                        for at in arm.take_while(|at| arena.tile(*at) != Tile::Pillar) {
+                            let beside = theirs.iter().any(|t| (t.0 - at.0).abs() + (t.1 - at.1).abs() <= 1);
+                            assert!(!beside, "a canister of seat {seat} on ({col}, {row}) reaches {at:?}, in or beside seat {other}'s pocket, crates broken or not");
+                        }
+                    }
+                }
             }
         }
-        let walk_a_tile = (TILE / (4 * (TILE / TICKS_PER_SECOND as i32))) as u32;
-        let first_out = FUSE_TICKS + BEAM_TICKS + 3 * walk_a_tile + FUSE_TICKS;
-        assert_eq!(first_out, 121, "a canister opens the pocket, its beam burns out, three tiles to the next crate, a second canister");
-        assert!(proto::BOMB_FIRST_OUT_SECONDS * TICKS_PER_SECOND <= first_out);
-        assert_eq!(proto::BOMB_MIN_WIN_SECONDS, proto::BOMB_FIRST_OUT_SECONDS - proto::MIN_RUN_SECONDS);
+        let second_goes_off = FUSE_TICKS + 1 + FUSE_TICKS;
+        assert_eq!(second_goes_off, 97, "the first goes off at tick 48 and frees the stock; one planted the tick after goes off 48 later");
+        assert_eq!(proto::BOMB_MIN_WIN_SECONDS, second_goes_off / TICKS_PER_SECOND, "the server's shortest win is that tick in whole seconds");
+
+        let mut own = game(1, 1);
+        own.bots.clear();
+        let me = tile_of(&own, 0);
+        own.arena.canisters.push(Canister { at: me, owner: 0, range: start.range, due: FUSE_TICKS });
+        while own.status == Status::Running {
+            step(&mut own, Input::default());
+        }
+        assert_eq!((own.arena.seats[0].out, own.arena.seats[1].alive), (FUSE_TICKS, true), "a robot that stands on its own canister is out at tick 48: only how the bots play keeps them from it");
+    }
+
+    #[test]
+    fn the_shipped_bots_lose_no_robot_and_no_round_as_early_as_the_servers_limit() {
+        let limit = proto::BOMB_MIN_WIN_SECONDS * TICKS_PER_SECOND;
+        let (mut first_out, mut first_win, mut wins) = (u32::MAX, u32::MAX, 0);
+        for rivals in 1..=proto::BOMB_BOTS as u8 {
+            for level in 0..LEVELS.len() {
+                for seed in 0..10 {
+                    macroquad::rand::srand(seed);
+                    let mut game = game(rivals, level);
+                    play_out(&mut game);
+                    let out = game.arena.seats[1..=usize::from(rivals)].iter().filter(|p| !p.alive).map(|p| p.out).min();
+                    first_out = first_out.min(out.unwrap_or(u32::MAX));
+                    if game.status == Status::Won {
+                        (first_win, wins) = (first_win.min(game.arena.tick), wins + 1);
+                    }
+                }
+            }
+        }
+        println!("60 rounds with the shipped bots: the earliest bot out at tick {first_out}, the earliest of {wins} wins at tick {first_win}");
+        assert!(wins >= 5, "{wins} wins in 60 rounds: too few to say when the earliest comes");
+        assert!(first_out > limit && first_win > limit, "a bot out at tick {first_out}, a win at tick {first_win}: not after the server's {limit} ticks");
     }
 }

@@ -424,7 +424,7 @@ impl Hub {
         let key = |keys: &[KeyCode]| !busy && keys.iter().any(|&k| is_key_down(k));
         let mut dx = key(&[KeyCode::Right, KeyCode::D]) as i32 - key(&[KeyCode::Left, KeyCode::A]) as i32;
         let mut dy = key(&[KeyCode::Down, KeyCode::S]) as i32 - key(&[KeyCode::Up, KeyCode::W]) as i32;
-        let mut action_pressed = !busy && (is_key_pressed(KeyCode::Space) || (!table && is_key_pressed(KeyCode::Enter)));
+        let mut action_pressed = !busy && action_key(is_key_pressed(KeyCode::Space), is_key_pressed(KeyCode::Enter), table);
         let mut pad_state = ((0, 0), false);
         if let (Some(pad), false) = (pad, busy) {
             pad_state = pad.read(&self.contacts);
@@ -833,6 +833,14 @@ mod tests {
         assert!(panel_listens(true, 0.0));
     }
 
+    #[test]
+    fn space_is_the_action_everywhere_and_enter_in_arcade_games_only() {
+        assert!(action_key(true, false, false) && action_key(true, false, true));
+        assert!(action_key(false, true, false), "Enter fires in an arcade game");
+        assert!(!action_key(false, true, true), "and not at a card table");
+        assert!(!action_key(false, false, false) && !action_key(false, false, true));
+    }
+
     #[derive(Default)]
     struct Counting {
         started: Vec<&'static str>,
@@ -965,6 +973,10 @@ impl HandRuns {
             (true, false) => Earned::Done(self.points),
         }
     }
+}
+
+fn action_key(space: bool, enter: bool, table: bool) -> bool {
+    space || (enter && !table)
 }
 
 fn start_run(game: &dyn ArcadeGame, ledger: &mut dyn Ledger) {

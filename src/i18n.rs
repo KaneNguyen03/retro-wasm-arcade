@@ -486,7 +486,7 @@ pub fn tier_name(index: usize) -> &'static str {
 /// game's own English lines.
 fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
     Some(match id {
-        "hook_miner" => ["Space hoặc nhấn: thả móc", "Đạt mục tiêu trước giờ"],
+        "hook_miner" => ["Space/Enter/nhấn: thả móc", "Đạt mục tiêu trước giờ"],
         "link_tiles" => ["Nhấn hai ô giống nhau", "Đường nối rẽ tối đa hai lần"],
         "star_flock" => ["A/D hoặc mũi tên: lướt", "Tự bắn, nhặt pin năng lượng"],
         "tien_len" => ["Nhấn chọn bài, rồi bấm Đánh", "Mũi tên+Lên chọn, Xuống qua"],
