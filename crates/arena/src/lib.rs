@@ -29,9 +29,10 @@
 //!    first one tick in four; with three, seat 2 goes first on two. Turning
 //!    between two lanes, a robot first slides to the nearer lane that is
 //!    open ahead and spends what is left of the step on the turn.
-//!    Robots walk through each other; a canister stops every robot but the
-//!    one standing on it. A robot that walks into a beam, or onto floor
-//!    that is switched off, does neither.
+//!    The slide never heads for floor that is switched off: a robot only
+//!    walks onto it straight. Robots walk through each other; a canister
+//!    stops every robot but the one standing on it. A robot that walks into
+//!    a beam, or onto floor that is switched off, does neither.
 //! 3. The shutdown ends a round that the robots do not. From
 //!    [`SHUTDOWN_TICK`] the floor is switched off ring by ring, the outer
 //!    edge first, a ring every [`SHUTDOWN_EVERY`] ticks and
@@ -331,7 +332,8 @@ impl Arena {
             let other = lane.wrapping_add(off.signum());
             let halfway = across.rem_euclid(TILE) == 0;
             let lanes = if halfway && !forward { [other, lane] } else { [lane, other] };
-            let clear = |l: i32| open(here.wrapping_add(sign), l) && (l == lane || open(here, l));
+            let lit = |a: i32, c: i32| open(a, c) && self.tile(if dx == 0 { (c, a) } else { (a, c) }) != Tile::Shut;
+            let clear = |l: i32| lit(here.wrapping_add(sign), l) && (l == lane || lit(here, l));
             let Some(to) = lanes.into_iter().find(|&l| clear(l)) else { return };
             let slide = centre(to).wrapping_sub(across).max(left.wrapping_neg()).min(left);
             across = across.wrapping_add(slide);

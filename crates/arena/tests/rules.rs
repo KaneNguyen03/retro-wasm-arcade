@@ -334,6 +334,25 @@ fn a_seat_that_is_empty_or_knocked_out_does_nothing() {
 }
 
 #[test]
+fn a_turn_never_slides_a_robot_onto_floor_that_is_switched_off() {
+    for (row_0, slides) in [(Tile::Floor, true), (Tile::Shut, false)] {
+        let mut arena = Arena::new(&YARD, 2);
+        for col in 1..COLS - 1 {
+            arena.tiles[at((col, 0))] = row_0;
+        }
+        arena.tiles[at((4, 1))] = Tile::Pillar;
+        stand(&mut arena, 0, (3, 1));
+        arena.seats[0].y -= 10;
+        run(&mut arena, 3, seat(0, RIGHT, false));
+        let (p, events) = (arena.seats[0], run(&mut arena, 1, IDLE));
+        assert_eq!((p.y < TILE, p.alive, events.is_empty()), (slides, true, true), "row 0 is {row_0:?}, a pillar to the right: {p:?}");
+        if !slides {
+            assert_eq!(spot(&arena, 0), (210, 80), "it stands: the only way round is over the dark floor");
+        }
+    }
+}
+
+#[test]
 fn halfway_between_two_lanes_a_turn_keeps_the_way_the_robot_was_going() {
     let mut arena = Arena::new(&YARD, 2);
     arena.seats[0].speed = 5;

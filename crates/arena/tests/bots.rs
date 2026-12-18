@@ -66,16 +66,16 @@ fn a_normal_bot_alone_is_never_caught_by_its_own_canisters() {
 
 #[test]
 fn a_bot_reaches_and_knocks_out_a_seat_that_does_nothing() {
-    for (name, level, floor) in [("Normal", NORMAL, 95), ("Easy", EASY, 85)] {
+    for (name, level, floor) in [("Normal", NORMAL, 95), ("Easy", EASY, 35)] {
         let rounds = 100;
         let (mut wins, mut ticks) = (0, 0);
         for seed in 0..rounds {
             let (arena, events) = round(&[Some(level), None], seed);
-            wins += u32::from(places(&events)[..2] == [1, 2]);
+            wins += u32::from(events.contains(&Event::Ko { seat: 1, by: 0 }));
             ticks += arena.tick;
         }
-        println!("{name} against an idle seat: {wins} wins in {rounds}, {} ticks a round", ticks / rounds as u32);
-        assert!(wins >= floor, "{name}: {wins} wins in {rounds}");
+        println!("{name} against an idle seat: {wins} knockouts of it in {rounds}, {} ticks a round", ticks / rounds as u32);
+        assert!(wins >= floor, "{name}: its own beam knocked the idle seat out in {wins} of {rounds}; the shutdown does not count");
     }
 }
 
