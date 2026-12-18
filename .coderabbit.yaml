@@ -150,8 +150,8 @@ reviews:
         It must stay deterministic and must not panic (a release build aborts): whole numbers of a fixed width
         only, arithmetic that wraps or saturates, .get() instead of an index, no float, no hash map, no clock, no
         unsafe, no randomness but an Rng seeded with the tick's number (a bot's with the tick and its seat too).
-        The seats take their turn within a tick in an order that comes from the tick alone, and no seat may go
-        first more often than another. The lints at the top of src/lib.rs and
+        The seats take their turn within a tick in an order that comes from the tick alone: each seat first one
+        tick in four, and before each other seat two ticks in four (tests/rules.rs pins the four orders). The lints at the top of src/lib.rs and
         tests/determinism.rs enforce it: flag a lint removed or allowed, a word taken off that test's list, usize
         in the state, a usize made any way but usize::from of a u8 or u16, and an iteration order that depends on
         anything but the state.

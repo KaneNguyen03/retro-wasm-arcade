@@ -186,9 +186,9 @@ impl Bot {
     /// knocked out, or the round is over.
     ///
     /// It moves the bot's memory on, so ask it exactly once for every tick
-    /// stepped, the seats in order, before [`Arena::step`] and with the same
-    /// number: machines that do so get the same moves, and one that asks
-    /// twice does not.
+    /// stepped, before [`Arena::step`] and with the same number: machines
+    /// that do so get the same moves, and one that asks twice does not. In
+    /// which order the seats are asked does not matter.
     pub fn input(&mut self, arena: &Arena, seat: u8, random: u32) -> Input {
         let Some(me) = arena.seats.get(usize::from(seat)).filter(|p| p.alive && !arena.over) else { return Input::default() };
         let (now, here, at) = (arena.tick, tile_of(me), (me.x, me.y));
