@@ -63,16 +63,18 @@ fn a_normal_bot_alone_is_never_caught_by_its_own_canisters() {
 }
 
 #[test]
-fn a_normal_bot_reaches_and_knocks_out_a_seat_that_does_nothing() {
-    let rounds = 100;
-    let (mut wins, mut ticks) = (0, 0);
-    for seed in 0..rounds {
-        let (arena, events) = round(&[Some(NORMAL), None], seed);
-        wins += u32::from(places(&events)[..2] == [1, 2]);
-        ticks += arena.tick;
+fn a_bot_reaches_and_knocks_out_a_seat_that_does_nothing() {
+    for (name, level, floor) in [("Normal", NORMAL, 95), ("Easy", EASY, 85)] {
+        let rounds = 100;
+        let (mut wins, mut ticks) = (0, 0);
+        for seed in 0..rounds {
+            let (arena, events) = round(&[Some(level), None], seed);
+            wins += u32::from(places(&events)[..2] == [1, 2]);
+            ticks += arena.tick;
+        }
+        println!("{name} against an idle seat: {wins} wins in {rounds}, {} ticks a round", ticks / rounds as u32);
+        assert!(wins >= floor, "{name}: {wins} wins in {rounds}");
     }
-    println!("Normal against an idle seat: {wins} wins in {rounds}, {} ticks a round", ticks / rounds as u32);
-    assert!(wins >= 95, "{wins} wins in {rounds}");
 }
 
 #[test]
@@ -102,8 +104,8 @@ fn every_round_of_bots_ends_and_the_same_seed_plays_the_same_round() {
         }
     }
     let (arena, events) = round(&[Some(NORMAL), Some(EASY), Some(NORMAL), Some(EASY)], 7);
-    assert_eq!((arena.tick, places(&events)), (ROUND_TICKS, [1, 3, 1, 3]), "the two Normal bots stand at time up, level on knockouts; the two Easy ones went out in one tick");
-    assert_eq!(arena.hash(), 0x6fe1_9e6f_d2a3_1b28, "the golden round of four bots came out differently: if a rule or a bot changed on purpose, pin the new hash");
+    assert_eq!((arena.tick, places(&events)), (1246, [3, 4, 1, 2]), "the third seat, a Normal bot, is the last one standing, before tick 1246 and time up");
+    assert_eq!(arena.hash(), 0x831d_e107_8347_72d5, "the golden round of four bots came out differently: if a rule or a bot changed on purpose, pin the new hash");
 }
 
 #[test]
@@ -232,7 +234,7 @@ fn a_bot_flees_the_way_it_can_leave_its_tile_in_time() {
     arena.seats[0].x += 24;
     arena.canisters.push(Canister { at: (2, 2), owner: 1, range: 2, due: 13 });
     arena.canisters.push(Canister { at: (2, 3), owner: 1, range: 2, due: 13 });
-    let mut bot = Bot { whim: 5, ..Bot::new(STEADY) };
+    let mut bot = Bot { whim: 5 | 8, ..Bot::new(STEADY) };
     assert_eq!(bot.input(&arena, 0, 0).dir, RIGHT, "right then up is 36 units to the first tile, up then right is 84: only the first reaches (5, 2) in time, though this whim looks up first");
     for _ in 0..20 {
         let mut inputs = IDLE;
@@ -318,7 +320,7 @@ fn lives_walking(arena: &Arena) -> bool {
 #[test]
 fn a_bot_gets_out_wherever_a_walk_of_two_legs_does() {
     let (mut boards, mut out) = (0, 0);
-    for seed in 0..6000 {
+    for seed in 0..20_000 {
         let mut rng = Rng::new(seed);
         let mut arena = Arena::new(&ASSEMBLY_HALL, 1);
         for tile in arena.tiles.iter_mut().filter(|t| **t == Tile::Crate) {
@@ -355,7 +357,7 @@ fn a_bot_gets_out_wherever_a_walk_of_two_legs_does() {
         }
     }
     println!("{boards} boards with a beam coming to the bot's tile; out where a walk of two legs lives: {out}");
-    assert!(boards > 200 && out == 0, "{out} of {boards}");
+    assert!(boards > 800 && out == 0, "{out} of {boards}");
 }
 
 #[test]
@@ -373,19 +375,55 @@ fn a_whim_comes_from_the_ticks_number_and_the_seat_and_lasts() {
     first.input(&arena, 0, 8);
     assert_ne!(first.whim, whim);
 
+    let mut late = Bot::new(NORMAL);
+    arena.tick = 100;
+    late.input(&arena, 0, 9);
+    let taken = late.whim;
+    let mut again = Bot::new(NORMAL);
+    again.input(&arena, 0, 9);
+    assert!(taken != 0 && again.whim == taken, "a bot that takes a seat over at tick 100, off the grid, takes its whim at once, and every machine the same");
+    arena.tick = 2 * WHIM_TICKS - 1;
+    late.input(&arena, 0, 10);
+    assert_eq!(late.whim, taken, "it holds it only to the next multiple of {WHIM_TICKS}");
+    arena.tick = 2 * WHIM_TICKS;
+    late.input(&arena, 0, 10);
+    assert_ne!(late.whim, taken);
+    let mut orders = [false; 8];
+    for n in 0..64 {
+        let mut bot = Bot::new(NORMAL);
+        bot.input(&arena, 0, n);
+        orders[(bot.whim & 7) as usize] = true;
+    }
+    assert_eq!(orders, [true; 8], "the tick's numbers give whims of all eight orders");
+
     let mut hall = Arena::new(&HALL, 2);
     robot(&mut hall, 0, (6, 4));
     robot(&mut hall, 1, (11, 7));
     hall.tick = 1;
     hall.canisters.push(Canister { at: (6, 4), owner: 1, range: 0, due: 30 });
     let looks = |whim: u32| Bot { whim, ..Bot::new(NORMAL) }.input(&hall, 0, 0).dir;
-    let ways: Vec<u8> = (1..=8).map(looks).collect();
-    assert_eq!(ways, [DOWN, LEFT, RIGHT, RIGHT, UP, DOWN, LEFT, UP], "four tiles as near and as safe: the whim picks, each way as often, so two bots need not pick the same");
+    let ways: Vec<u8> = (0..8).map(|order| looks(order | 8)).collect();
+    assert_eq!(ways, [UP, DOWN, LEFT, RIGHT, RIGHT, UP, DOWN, LEFT], "four tiles as near and as safe: the whim's eight orders pick, each way as often, so two bots need not pick the same");
 
     let arena = Arena::new(&ASSEMBLY_HALL, 2);
     let waits = |pause: u8| (0..400).filter(|n| Bot::new(Level { pause, ..NORMAL }).input(&arena, 0, *n) == Input::default()).count();
     assert_eq!((waits(0), waits(1)), (0, 400), "a level that never waits, and one that always does");
     assert!((30..70).contains(&waits(NORMAL.pause)), "Normal waits one tick in eight: {} of 400", waits(NORMAL.pause));
+}
+
+#[test]
+fn the_same_number_on_every_tick_stops_no_seat_planting() {
+    let mut arena = Arena::new(&ASSEMBLY_HALL, 2);
+    let (mut bots, mut planted) = ([Bot::new(NORMAL); 2], [0; 2]);
+    while !arena.over {
+        let mut inputs = IDLE;
+        for seat in 0..2 {
+            inputs[seat] = bots[seat].input(&arena, seat as u8, 0);
+            planted[seat] += u32::from(inputs[seat].plant);
+        }
+        arena.step(&inputs, 0, &mut Vec::new());
+    }
+    assert!(planted.iter().all(|n| *n > 0), "0 for every tick's number, as a test may feed, and canisters planted by seat: {planted:?}");
 }
 
 #[test]

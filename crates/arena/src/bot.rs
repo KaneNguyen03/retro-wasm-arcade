@@ -2,10 +2,10 @@
 //! state and the tick's number, the one [`Arena::step`] takes too.
 //!
 //! A bot reads no clock and keeps no generator: what it does by chance comes
-//! from the tick's number and its seat. It remembers two things, the tick
-//! from which it may plant again and its whim, so the same log gives the
-//! same bot moves on every machine, and a bot can take a seat over at any
-//! tick.
+//! from the tick, the tick's number and its seat, so the same number on every
+//! tick still varies it. It remembers two things, the tick from which it may
+//! plant again and its whim, so the same log gives the same bot moves on
+//! every machine, and a bot can take a seat over at any tick.
 //!
 //! That memory is not in [`Arena::hash`]: it follows from the log. Online
 //! the room steps no rules, so it only adds to the log the tick from which
@@ -43,8 +43,10 @@
 //!
 //! What it does not do. Step 3 is no promise against rivals: one that is not
 //! on the bot's way out when it plants can still seal it in, by planting in
-//! the same tick or by walking into the way and planting later. And it does
-//! not plan to wait for a beam to end and then cross.
+//! the same tick or by walking into the way and planting later. Step 1 may
+//! take a way past a rival, though step 3 counted on one that passes none,
+//! and a rival who plants there shuts it in. And it does not plan to wait
+//! for a beam to end and then cross.
 //!
 //! Halfway between two lanes the sim may slide a robot to the other lane;
 //! there the bot centres itself first, so it walks the way it planned.
@@ -97,7 +99,8 @@ pub struct Bot {
     pub rested: u32,
     /// What it took from the tick's number last: which way it looks first
     /// (bits 0 to 2), how late it heeds a rival's canister (bits 8 to 15)
-    /// and whether it sees chains (from bit 16). 0 until its first tick.
+    /// and whether it sees chains (from bit 16). Bit 3 is always set, so it
+    /// is 0 only until its first tick.
     pub whim: u32,
 }
 
@@ -189,8 +192,8 @@ impl Bot {
     pub fn input(&mut self, arena: &Arena, seat: u8, random: u32) -> Input {
         let Some(me) = arena.seats.get(usize::from(seat)).filter(|p| p.alive && !arena.over) else { return Input::default() };
         let (now, here, at) = (arena.tick, tile_of(me), (me.x, me.y));
-        let mut noise = Rng::new(u64::from(random) | u64::from(seat).wrapping_add(1) << 32);
-        let (whim, pause) = (noise.next_u64() as u32 | 1, self.level.pause != 0 && noise.below(usize::from(self.level.pause)) == 0);
+        let mut noise = Rng::new(u64::from(now) << 40 | u64::from(seat) << 32 | u64::from(random));
+        let (whim, pause) = (noise.next_u64() as u32 | 8, self.level.pause != 0 && noise.below(usize::from(self.level.pause)) == 0);
         if self.whim == 0 || now.checked_rem(WHIM_TICKS) == Some(0) {
             self.whim = whim;
         }
