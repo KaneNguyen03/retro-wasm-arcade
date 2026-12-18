@@ -63,24 +63,55 @@ Khi vẫn thiếu tiền, cách xử lý phụ thuộc chủ nợ. Nợ người
 
 Các mốc trên dựa vào [luật Vintage và cách chơi ngắn của Hasbro](https://www.hasbro.com/common/instruct/Monopoly_Vintage.pdf). Đổi một luật có thể tác động đồng thời đến độ dài ván, giá trị của tiền mặt và mức độ chênh lệch giữa người chơi.
 
+## Tham khảo thể loại cờ tỷ phú trực tuyến
+
+Ngày 18/12/2026 nhóm khảo sát thêm các trò cờ tỷ phú trực tuyến miễn phí cho 2–4 người, chủ yếu qua hướng dẫn của cộng đồng người chơi. Các luật dưới đây là cách người chơi mô tả, chỉ dùng làm mốc tham khảo ở mức thể loại.
+
+| Cơ chế người chơi mô tả | Vì sao làm ván hấp dẫn |
+| --- | --- |
+| Đứng trên đất đối thủ có thể mua lại lô đó, khoảng gấp đôi số tiền chủ đã bỏ ra. Khách sạn và khu nghỉ dưỡng không bị mua lại. | Không lô nào an toàn cho đến khi lên khách sạn. Người chơi luôn có lý do để nâng cấp. |
+| Thắng ngay khi chiếm trọn một cạnh bàn, ba bộ cùng màu, toàn bộ khu nghỉ dưỡng hoặc làm mọi đối thủ phá sản. | Ván có thể kết thúc bất ngờ. Mỗi lô cuối nhóm thành điểm nóng. |
+| Đảo hoang giữ người chơi tối đa ba vòng. Có thể thoát bằng xúc xắc đôi, trả tiền hoặc thẻ. | Thêm lựa chọn giữa tiết kiệm và tiếp tục di chuyển. Cuối ván, đứng yên đôi khi lại có lợi. |
+| Ô giải vô địch cho chọn một thành phố để tăng tiền thuê. Hệ số tăng thêm mỗi lần chọn lại. | Người chơi tự tạo một lô nguy hiểm, nên lô đó đáng bị mua lại. |
+| Ô du lịch cho lượt sau đi tới một ô trống hoặc ô của mình, kèm một khoản phí. | Bớt phụ thuộc vào xúc xắc. Có thể nhắm lô còn thiếu trong nhóm. |
+| Thuế tính theo phần trăm giá trị tài sản. | Người dẫn đầu chịu nhiều hơn, khoảng cách giữa người chơi được thu hẹp. |
+
+### Lựa chọn cho Lantern Quays
+
+Arcade chỉ mượn cơ chế ở mức thể loại. Tên ô, bàn cờ, hình vẽ và con số đều là của dự án.
+
+- **Mua lại** bằng tiền thuê cộng hai lần tổng vốn của lô. Lô giữ nguyên cấp. Khách sạn không thể bị mua lại.
+- **Thắng ngay** khi một lần mua hoặc mua lại giúp người chơi giữ trọn một cạnh bàn hoặc ba nhóm màu. Bỏ điều kiện phá sản vì người thiếu tiền vẫn ở lại bàn với 0 tiền mặt.
+- **Đảo hoang** ở góc thứ hai. Hai lần gieo sau chỉ rời đảo khi ra đôi, lần thứ ba đi theo tổng bất kỳ. Đi phà mất 150.000.
+- **Lễ hội** ở góc thứ ba. Chọn nhận 100.000 hoặc tổ chức lễ hội trên một lô của mình. Tiền thuê lô đó nhân đôi, chọn lại cùng lô thì nhân ba.
+- **Sân bay** ở góc thứ tư. Trả 50.000 để đặt chuyến bay tới ô xuất phát, đất trống hoặc đất của mình. Lượt sau bay thẳng tới đó thay cho việc gieo.
+- **Thuế** bằng một phần mười tổng vốn tài sản, tối thiểu 50.000.
+- **Giữ nhịp hai bước một lượt**: gieo, rồi một quyết định. Đặt chuyến bay hay đứng lại trên đảo vẫn dùng một lần gieo. Gieo đôi không được thêm lượt. Nhờ đó giới hạn 96 hành động, đồng hồ máy chủ và cách phát lại ván online vẫn giữ nguyên.
+
 ## Ứng dụng cho Neon Arcade
 
 [Lantern Quays](../lantern-quays.md) là trò chơi mua đất cho 2–4 người. Ảnh tham chiếu cho thấy bàn nhìn chéo, quân xuất phát cùng một góc, bốn bảng người chơi, số dư 2.000.000 và đồng hồ gần 20 phút. Ảnh tĩnh không cho biết công thức tiền thuê, xác suất sự kiện hay điều kiện thắng. Các con số dưới đây là lựa chọn thiết kế của Arcade. Nhân vật, địa danh, công trình và giao diện được vẽ bằng mã.
 
-- **Bàn cờ** có 32 ô, gồm 22 địa danh chia thành tám nhóm màu, bốn ô cơ hội, hai ô thuế và bốn góc. Cả bàn xuất phát cùng chỗ. Qua ô xuất phát nhận 300.000. Đứng đúng ô nhận thêm 100.000. Mỗi lượt đi theo tổng hai xúc xắc. Gieo đôi vẫn chuyển lượt sau giao dịch.
+- **Bàn cờ** có 32 ô, gồm 22 địa danh chia thành tám nhóm màu, bốn ô cơ hội, hai ô thuế và bốn góc: xuất phát, đảo hoang, lễ hội và sân bay. Cả bàn xuất phát cùng chỗ. Qua ô xuất phát nhận 300.000. Đứng đúng ô nhận thêm 100.000. Mỗi lượt đi theo tổng hai xúc xắc. Gieo đôi không được thêm lượt.
 - **Đầu tư** cho phép mua đất hoặc mua luôn nhà. Quay lại đất của mình có thể nâng cấp đến khách sạn hoặc bán cả lô lấy 75% vốn. Mỗi cấp có cùng chi phí trên một lô. Nếu giá đất là 150.000 thì đất trống, nhà và khách sạn lần lượt thu 50.000, 150.000 và 300.000. Đủ nhóm màu thu gấp đôi ở mọi cấp.
-- **Thanh toán** ưu tiên bán lô có tổng vốn thấp nhất khi thiếu tiền thuê, thuế hoặc phí. Nếu bán hết vẫn thiếu, người nhận chỉ được số tiền có thể trả. Người chơi còn ở lại bàn đến hết ván. Chế độ này bỏ đấu giá, giao dịch tự do, thế chấp, giam giữ và loại người giữa ván để rút ngắn thời gian chờ.
-- **Xếp hạng** dựa trên tiền mặt cộng nguyên giá đất và công trình. Người bằng tài sản cao nhất cùng thắng. Tối đa 12 vòng, mỗi vòng đổi người đi đầu. Với hai người, một người có thể kết thúc vòng trước rồi mở vòng sau. Trên cùng máy, đồng hồ 20 phút hết thì chốt tài sản. Chỉ người thứ nhất ghi điểm arcade.
+- **Thanh toán** ưu tiên bán lô có tổng vốn thấp nhất khi thiếu tiền thuê, thuế hoặc phí. Nếu bán hết vẫn thiếu, người nhận chỉ được số tiền có thể trả. Người chơi còn ở lại bàn đến hết ván. Chế độ này bỏ đấu giá, giao dịch tự do, thế chấp và loại người giữa ván để rút ngắn thời gian chờ.
+- **Xếp hạng**: giữ trọn một cạnh bàn hoặc ba nhóm màu là thắng ngay. Nếu không ai đạt, sau 12 vòng người có nhiều tài sản nhất thắng. Tài sản là tiền mặt cộng nguyên giá đất và công trình. Người bằng tài sản cao nhất cùng thắng. Mỗi vòng đổi người đi đầu. Với hai người, một người có thể kết thúc vòng trước rồi mở vòng sau. Trên cùng máy, đồng hồ 20 phút hết thì chốt tài sản. Chỉ người thứ nhất ghi điểm arcade.
 - **Chơi cùng bạn** có chế độ chuyền máy và chế độ mời qua mã hoặc đường dẫn. Có thể bổ sung máy đến đủ bốn chỗ. Phòng online cho 12 giây để gieo và 12 giây để quyết định, quá giờ máy đi thay. Máy chủ xác nhận hành động, giữ kín các lần gieo tiếp theo và phục hồi ván khi kết nối lại. Bàn bốn người chơi đủ 48 lượt có 96 hành động. Nếu ván online bị treo quá 20 phút, máy chủ hủy ván. Phòng riêng không cộng điểm hay sử dụng xu tài khoản.
 
 ### Kiểm tra lợi thế vị trí
 
-Chạy `cargo run --release -p core-wasm --example quays_balance` cho từng số ghế, với 25.000 hạt giống từ 1 đến 25.000. Các ghế dùng cùng chiến thuật máy và cùng bộ luật Rust với game. Mỗi ván đóng góp một phần thắng, chia đều cho những người đồng hạng nhất. Cột cuối đếm số lần dừng trên đất đối thủ mỗi ván, kể cả khi hết tiền.
+Chạy `cargo run --release -p core-wasm --example quays_balance` cho từng số ghế, với 25.000 hạt giống từ 1 đến 25.000. Các ghế dùng cùng chiến thuật máy và cùng bộ luật Rust với game. Mỗi ván đóng góp một phần thắng, chia đều cho những người đồng hạng nhất.
 
-| Số ghế | Ghế 1 | Ghế 2 | Ghế 3 | Ghế 4 | Ván đồng hạng nhất | Lần gặp đất đối thủ |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 | 50,91% | 49,09% | | | 0,37% | 2,54 |
-| 3 | 34,48% | 33,28% | 32,24% | | 0,52% | 6,88 |
-| 4 | 25,52% | 25,39% | 25,09% | 24,00% | 0,56% | 12,50 |
+| Số ghế | Ghế 1 | Ghế 2 | Ghế 3 | Ghế 4 | Ván đồng hạng nhất |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 50,85% | 49,15% | | | 0,35% |
+| 3 | 34,50% | 33,17% | 32,33% | | 0,46% |
+| 4 | 25,18% | 25,83% | 24,87% | 24,11% | 0,56% |
 
-Ghế đầu nhỉnh hơn ghế cuối 1,52 điểm phần trăm ở bàn bốn người. Chênh lệch lớn nhất trong ba cấu hình là 2,24 điểm phần trăm ở bàn ba người. Cần thử với người chơi thật để đánh giá tác động của việc chọn mua, giữ tiền và thời gian ra quyết định. Mô phỏng chỉ đo một chiến thuật máy, không tính mất mạng hay người chơi rời bàn.
+| Số ghế | Lần gặp đất đối thủ | Lần mua lại | Chuyến bay | Lượt kẹt trên đảo | Thắng ngay (cạnh / ba nhóm) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 2,39 | 0,07 | 0,58 | 0,23 | 0,10% / 0,00% |
+| 3 | 6,51 | 0,27 | 0,89 | 0,23 | 0,10% / 0,01% |
+| 4 | 11,77 | 0,60 | 1,23 | 0,22 | 0,12% / 0,00% |
+
+Các số ở bảng thứ hai là trung bình mỗi ván. Chênh lệch lớn nhất giữa các ghế là 2,17 điểm phần trăm, ở bàn ba người. Máy chỉ mua lại khi lô đó hoàn thành nhóm, mang lại chiến thắng, nằm trong nhóm máy đã có đất hoặc đang có lễ hội. Trong ván 12 vòng, thắng ngay hiếm vì mỗi người chỉ dừng khoảng 12 ô. Đây là một cú lật kèo, không phải cách kết thúc thường gặp. Cần thử với người chơi thật để đánh giá tác động của việc chọn mua, mua lại và thời gian ra quyết định. Mô phỏng chỉ đo một chiến thuật máy, không tính mất mạng hay người chơi rời bàn.

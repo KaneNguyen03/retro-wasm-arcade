@@ -1016,7 +1016,7 @@ export class CardTable extends DurableObject<Env> {
         const game = gameOf(s);
         if (game === "lantern_quays" && msg.t === "quays") {
           if (msg.hand !== s.hand.n) return refuse("stale");
-          if (typeof msg.choice !== "number" || !Number.isInteger(msg.choice) || msg.choice < 0 || msg.choice > 3) return refuse("bad_input");
+          if (typeof msg.choice !== "number" || !Number.isInteger(msg.choice) || msg.choice < 0 || msg.choice > 255) return refuse("bad_input");
           move = msg.choice;
         } else if (game === "tien_len" && msg.t === "pass") move = PASS;
         else if (game === "tien_len" && msg.t === "play" && isMask(msg.cards)) move = msg.cards;

@@ -18,7 +18,7 @@ fn the_wasm_never_sends_the_seed_or_unplayed_rolls_and_reuses_a_freed_slot() {
             assert!(!v.contains("seed"));
             assert!(!v.contains("account"));
             let mv = lq_bot(a);
-            assert!((0..4).contains(&mv));
+            assert!((0..256).contains(&mv));
             choices.push(mv as u8);
             let code = lq_apply(a, seat, mv as u32);
             assert!(code > 0);

@@ -154,7 +154,7 @@ fn investing_and_passing_produce_both_arcade_endings() {
         let mut b = Game::new(3).unwrap();
         while !b.over() {
             let seat = b.turn();
-            let roll = Roll::new(0).unwrap();
+            let roll = Roll::new(1).unwrap();
             b.apply(seat, 0, roll).unwrap();
             let choice = if seat == investor {
                 b.bot()
@@ -192,7 +192,9 @@ fn all_crew_sizes_and_results_have_a_valid_finish_and_reset() {
                         0 => "q_roll",
                         1 => "q_take",
                         2 => "q_alt",
-                        _ => "q_build",
+                        3 => "q_build",
+                        quays::TAKEOVER => "q_takeover",
+                        _ => "q_pick",
                     };
                     tap(&mut g, target);
                 }
@@ -331,4 +333,52 @@ fn buying_the_last_city_in_a_district_previews_the_doubled_rents() {
     assert_eq!(LanternQuays::projected_rent(&b, 1), Some(120_000));
     assert_eq!(LanternQuays::projected_rent(&b, 3), Some(360_000));
     assert_eq!(b.rent(9), 60_000);
+}
+
+#[test]
+fn the_arrows_choose_where_a_festival_goes_and_the_choice_is_applied() {
+    let mut g = LanternQuays::new();
+    tap(&mut g, "q_people2");
+    tap(&mut g, "q_bots0");
+    tap(&mut g, "q_start");
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        Roll::new((seed % ROLLS as u64) as usize).unwrap()
+    };
+    let b = loop {
+        let mut b = Game::new(3).unwrap();
+        while !b.over() {
+            let open = b.roll().is_some() && b.turn() == 0;
+            if open && b.choices().filter(|c| (quays::HOST..quays::FLY).contains(c)).count() >= 2 {
+                break;
+            }
+            let roll = b.roll().unwrap_or_else(&mut next);
+            b.apply(b.turn(), b.bot(), roll).unwrap();
+        }
+        if !b.over() {
+            break b;
+        }
+    };
+    assert_eq!(quays::square(b.players()[0].at), Square::Festival);
+    g.board = Some(b);
+    let mut targets = Vec::new();
+    g.targets(&mut targets);
+    for id in ["q_take", "q_prev", "q_pick", "q_next"] {
+        assert!(targets.iter().any(|(k, _)| *k == id), "{id}: {targets:?}");
+    }
+    let first = g.picked(g.board.as_ref().unwrap()).unwrap();
+    assert_eq!(first, g.board.as_ref().unwrap().bot());
+    tap(&mut g, "q_next");
+    let second = g.picked(g.board.as_ref().unwrap()).unwrap();
+    assert_ne!(first, second);
+    tap(&mut g, "q_prev");
+    assert_eq!(g.picked(g.board.as_ref().unwrap()), Some(first));
+    tap(&mut g, "q_next");
+    tap(&mut g, "q_pick");
+    let b = g.board.as_ref().unwrap();
+    assert_eq!(b.festival(), Some((usize::from(second - quays::HOST), 2)));
+    assert_eq!(g.last.unwrap().action, Action::Host);
 }

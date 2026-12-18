@@ -34,7 +34,7 @@ impl QuaysView {
                     || seated >> QUAYS_SEATS != 0
                     || seated.count_ones() < 2
                     || ply > limit
-                    || (table.phase == Phase::Results) != (ply == limit)
+                    || (table.phase == Phase::Playing && ply == limit)
                 {
                     return None;
                 }

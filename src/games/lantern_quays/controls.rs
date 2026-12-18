@@ -18,6 +18,7 @@ pub(super) enum Key {
     Setup,
     RollDice,
     Deal(u8),
+    Pick(bool),
     Assets,
     Finish,
 }
@@ -43,7 +44,11 @@ impl Key {
             RollDice => "q_roll",
             Deal(1) => "q_take",
             Deal(2) => "q_alt",
-            Deal(_) => "q_build",
+            Deal(3) => "q_build",
+            Deal(quays::TAKEOVER) => "q_takeover",
+            Deal(_) => "q_pick",
+            Pick(false) => "q_prev",
+            Pick(true) => "q_next",
             Assets => "q_assets",
             Finish => "q_finish",
         }
@@ -51,6 +56,19 @@ impl Key {
 }
 
 impl LanternQuays {
+    pub(super) fn picks(b: &Game) -> Vec<u8> {
+        let mut all: Vec<u8> = b.choices().filter(|&c| c >= quays::HOST).collect();
+        let first = all.iter().position(|&c| c == b.bot()).unwrap_or(0);
+        all.rotate_left(first);
+        all
+    }
+
+    pub(super) fn picked(&self, b: &Game) -> Option<u8> {
+        let all = Self::picks(b);
+        let n = all.len() as i32;
+        (n > 0).then(|| all[self.pick.rem_euclid(n) as usize])
+    }
+
     pub(super) fn panel(&self) -> Rect {
         let (w, h) = (self.size.x, self.size.y);
         if self.assets || self.guide || self.board.is_some() {
@@ -160,23 +178,34 @@ impl LanternQuays {
                 let turn = self.mine(b.turn()) && self.net.as_ref().is_none_or(Net::ready);
                 if b.roll().is_some() {
                     let p = self.info();
-                    let count = (1..=3).filter(|&i| b.offer(i).is_some()).count();
-                    let width = (p.w - 20. - 6. * (count - 1) as f32) / count as f32;
-                    for (index, i) in [1, 3, 2]
-                        .into_iter()
-                        .filter(|&i| b.offer(i).is_some())
-                        .enumerate()
-                    {
-                        out.push((
-                            Deal(i),
-                            Rect::new(
-                                p.x + 10. + (width + 6.) * index as f32,
-                                p.bottom() - 67.,
-                                width,
-                                57.,
-                            ),
-                            turn,
-                        ));
+                    let (y, h) = (p.bottom() - 67., 57.);
+                    if let Some(c) = self.picked(b) {
+                        let arrow = 48.;
+                        let width = (p.w - 20. - 2. * arrow - 18.) * 0.5;
+                        let mut x = p.x + 10.;
+                        for (key, w) in [
+                            (Deal(1), width),
+                            (Pick(false), arrow),
+                            (Deal(c), width),
+                            (Pick(true), arrow),
+                        ] {
+                            out.push((key, Rect::new(x, y, w, h), turn));
+                            x += w + 6.;
+                        }
+                    } else {
+                        let deals: Vec<u8> = [1, 3, quays::TAKEOVER, 2]
+                            .into_iter()
+                            .filter(|&i| b.offer(i).is_some())
+                            .collect();
+                        let count = deals.len();
+                        let width = (p.w - 20. - 6. * (count - 1) as f32) / count as f32;
+                        for (index, i) in deals.into_iter().enumerate() {
+                            out.push((
+                                Deal(i),
+                                Rect::new(p.x + 10. + (width + 6.) * index as f32, y, width, h),
+                                turn,
+                            ));
+                        }
                     }
                 } else {
                     out.push((RollDice, self.roll_button(), turn));
@@ -297,6 +326,7 @@ impl LanternQuays {
             }
             RollDice => self.play(0),
             Deal(i) => self.play(i),
+            Pick(next) => self.pick += if next { 1 } else { -1 },
             Finish => self.finish(),
             Exit => self.leave(),
             _ => {

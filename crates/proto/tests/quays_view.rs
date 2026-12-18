@@ -23,6 +23,12 @@ fn only_a_bounded_private_property_game_is_read() {
     assert_eq!((hand.n, hand.seated, hand.turn_left), (3, 9, 5.4));
     assert_eq!(hand.choices, [0]);
     assert_eq!(hand.rolls, [3]);
+    let early = "t=state\ngame=lantern_quays\nphase=results\nkind=private\nyou=0\nhand.n=3\nhand.seated=3\nhand.ply=2\nhand.choices.0=0\nhand.choices.1=4\nhand.rolls.0=3";
+    assert_eq!(read(early).unwrap().hand.unwrap().choices, [0, 4], "a game can end before its last round");
+    let full: String = (0..48).map(|i| format!("\nhand.choices.{i}=0")).chain((0..24).map(|i| format!("\nhand.rolls.{i}=3"))).collect();
+    let last = format!("t=state\ngame=lantern_quays\nphase=playing\nkind=private\nyou=0\nhand.n=3\nhand.seated=3\nhand.ply=48{full}");
+    assert!(read(&last).is_none(), "a game still playing has a move left");
+    assert!(read(&last.replace("phase=playing", "phase=results")).is_some());
     for (from, to) in [
         ("private", "public"),
         ("lantern_quays", "poker"),

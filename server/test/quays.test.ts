@@ -51,7 +51,7 @@ describe("Lantern Quays private rooms", () => {
     expect(before.rolls).toHaveLength(0);
     expect(await refusal(b, quays(0))).toBe("not_your_turn");
     expect(await refusal(a, quays(0, 0, 2))).toBe("stale");
-    for (const m of [quays(0, 4), quays(0, -1), quays(0, 2 ** 32), quays(0, 0.1), { t: "pass", ply: 0 }, { t: "act", move: 0, ply: 0 }]) {
+    for (const m of [quays(0, 4), quays(0, 96), quays(0, 256), quays(0, -1), quays(0, 2 ** 32), quays(0, 0.1), { t: "pass", ply: 0 }, { t: "act", move: 0, ply: 0 }]) {
       if ("choice" in m && m.choice === 2 ** 32) await skew(a.table, 10_000);
       expect(await refusal(a, m, { skew: 100 })).toBe("bad_input");
     }

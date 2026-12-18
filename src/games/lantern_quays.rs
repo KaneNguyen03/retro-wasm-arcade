@@ -48,6 +48,7 @@ pub struct LanternQuays {
     press: Press,
     focus: usize,
     axis: i32,
+    pick: i32,
     // Presentation only.
     size: Vec2,
     fitted: Option<Vec2>,
@@ -72,6 +73,7 @@ impl LanternQuays {
             press: Press::default(),
             focus: 0,
             axis: 0,
+            pick: 0,
             size: LAND,
             fitted: None,
             clock: 0.0,
@@ -101,8 +103,9 @@ impl LanternQuays {
 
     fn moved(&mut self, receipt: Receipt) {
         self.changed();
+        self.pick = 0;
         self.last = Some(receipt);
-        if receipt.action == Action::Move {
+        if receipt.action.roll() {
             self.moving = WALK;
             sound::play_with(Sfx::Move, 0.55, 1.3);
         } else {
@@ -166,7 +169,7 @@ impl LanternQuays {
         }
         if self.moving > 0.0 {
             let bot_roll = self.last.is_some_and(|r| {
-                r.action == Action::Move
+                r.action.roll()
                     && self
                         .table()
                         .is_some_and(|t| t.seats[r.seat].kind == SeatKind::Bot)
@@ -175,7 +178,7 @@ impl LanternQuays {
             if self.moving == 0.0 {
                 if self.board.as_ref().is_some_and(Game::over) {
                     sound::play(Sfx::Bonus);
-                } else if self.last.is_some_and(|r| r.action == Action::Move) {
+                } else if self.last.is_some_and(|r| r.action.roll()) {
                     sound::play_with(Sfx::Move, 0.55, 0.95);
                 }
                 self.changed();

@@ -41,6 +41,11 @@ fn verb(a: Action) -> &'static str {
         Action::Rent(_) | Action::Fee | Action::Tax => S::QPay,
         Action::Reward => S::QCollect,
         Action::Move => S::QRoll,
+        Action::Fly => S::QFly,
+        Action::Takeover(_) => S::QTakeover,
+        Action::Ferry => S::QFerry,
+        Action::Host => S::QHostHere,
+        Action::Flight => S::QFlyHere,
     })
 }
 
@@ -97,7 +102,13 @@ impl LanternQuays {
 
     pub(super) fn leader(&self, b: &Game) -> String {
         let wins = b.winners();
-        if wins.count_ones() == 1 {
+        if let Some((seat, how)) = b.victory() {
+            let how = tr(match how {
+                quays::Win::Line => S::QLineWin,
+                quays::Win::Triple => S::QTripleWin,
+            });
+            format!("{} · {} · {how}", tr(S::QFirst), self.name_at(seat))
+        } else if wins.count_ones() == 1 {
             let seat = wins.trailing_zeros() as usize;
             format!("{} · {}", tr(S::QFirst), self.name_at(seat))
         } else {
@@ -245,11 +256,12 @@ impl LanternQuays {
             S::QGuide1,
             S::QGuide2,
             S::QGuide3,
+            S::QGuide8,
             S::QGuide4,
             S::QGuide5,
             S::QGuide6,
+            S::QGuide9,
             S::QGuide7,
-            S::QGuide8,
         ]
         .into_iter()
         .enumerate()
@@ -257,9 +269,9 @@ impl LanternQuays {
             line(
                 tr(s),
                 p,
-                52.0 + 24.5 * i as f32,
+                50.0 + 21.0 * i as f32,
                 size::LABEL + 1.0,
-                if i == 6 { TEAL } else { INK },
+                if i == 7 { TEAL } else { INK },
             );
         }
     }
@@ -530,8 +542,8 @@ impl LanternQuays {
         let roll = self.roll_button();
         if self.moving > 0. {
             if let Some(r) = self.last {
-                if r.action == Action::Move {
-                    if let Some(pair) = b.roll() {
+                if r.action.roll() && (r.action == Action::Move || r.from != r.at) {
+                    if let Some(pair) = b.roll().filter(|_| r.action == Action::Move) {
                         let age = WALK - self.moving;
                         let k = common::clampf(map.rx / 340., 0.72, 1.2);
                         for i in 0..2 {
@@ -615,10 +627,32 @@ impl LanternQuays {
         line(&title, p, 19., size::LABEL + 1., DIM);
         line(city(r.at), p, 48., size::HEAD, RUST);
         let plot = b.plots()[r.at];
-        let detail = if r.sold > 0 {
+        let me = b.players()[r.seat];
+        let pick = self.picked(b).and_then(|c| Self::preview_offer(b, c));
+        let detail = if let Some(target) = pick {
+            if target.action == Action::Host {
+                let boost = match b.festival() {
+                    Some((f, n)) if f == target.at => (n + 1).min(quays::FESTIVAL_MAX),
+                    _ => 2,
+                };
+                format!("{} {} · x{boost}", tr(S::QHostOn), city(target.at))
+            } else {
+                format!("{} {}", tr(S::QFlyTo), city(target.at))
+            }
+        } else if quays::square(r.at) == Square::Isle {
+            tr(if me.stuck > 0 { S::QStranded } else { S::QFreeIsle }).to_owned()
+        } else if quays::square(r.at) == Square::Festival {
+            tr(S::QNoLots).to_owned()
+        } else if quays::square(r.at) == Square::Airport {
+            tr(S::QNoFlight).to_owned()
+        } else if r.sold > 0 {
             format!("{} {} · {}", tr(S::QSold), r.sold, amount(r))
         } else if let Action::Rent(owner) = r.action {
-            format!("{} · {}", tr(S::QRent), self.name_at(owner))
+            let mut text = format!("{} · {}", tr(S::QRent), self.name_at(owner));
+            if plot.level == quays::MAX_LEVEL {
+                let _ = write!(text, " · {}", tr(S::QSafe));
+            }
+            text
         } else if let Square::City(_) = quays::square(r.at) {
             if r.action == Action::Skip {
                 tr(if plot.level == quays::MAX_LEVEL {
@@ -651,7 +685,7 @@ impl LanternQuays {
         line(&detail, p, 73., size::LABEL + 2., TEAL);
         if let Some(last) = self
             .last
-            .filter(|m| m.action == Action::Move && m.amount > 0)
+            .filter(|m| m.action.roll() && m.amount > 0)
         {
             label(format_args!("{} {}", tr(S::QSalary), amount(last)), |s| {
                 line(s, p, 92., size::LABEL, RUST)
@@ -712,7 +746,8 @@ impl LanternQuays {
                 let bg = button(match rct.action {
                     Action::Sell | Action::Rent(_) | Action::Tax | Action::Fee => red,
                     Action::Skip => plum,
-                    Action::Develop => blue,
+                    Action::Develop | Action::Flight | Action::Ferry => blue,
+                    Action::Takeover(_) => hex(0xb8641c),
                     _ => green,
                 });
                 let name = if rct.action == Action::Upgrade
@@ -735,6 +770,13 @@ impl LanternQuays {
                 if rct.amount > 0 {
                     line(&amount(rct), bg, 43., size::LABEL + 1., WHITE);
                 }
+                return;
+            }
+            Pick(next) => {
+                let bg = button(plum);
+                let f = Frame::new(bg.center() + vec2(0., 1.), 0., 1.);
+                let d = if next { 1. } else { -1. };
+                f.tri((-5. * d, -10.), (7. * d, 0.), (-5. * d, 10.), WHITE);
                 return;
             }
             Assets | Guide | Share if self.board.is_some() => {

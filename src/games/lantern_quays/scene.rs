@@ -218,7 +218,7 @@ impl Board {
         }
     }
 
-    fn spaces(self, b: Option<&Game>, t: f32) {
+    fn spaces(self, b: Option<&Game>, pick: Option<usize>, t: f32) {
         let length = self.frame().ax.length();
         let angle = self.ry.atan2(self.rx);
         for i in 0..quays::STOPS {
@@ -229,9 +229,9 @@ impl Board {
             let color = match at {
                 Square::City(d) => DISTRICTS[d],
                 Square::Start => hex(0xffbe5d),
-                Square::Beach => hex(0x50d6d4),
+                Square::Isle => hex(0x50d6d4),
                 Square::Airport => hex(0x72bbf7),
-                Square::Fair => hex(0xfb8ba3),
+                Square::Festival => hex(0xfb8ba3),
                 Square::Chance => hex(0xffd7ac),
                 Square::Tax => hex(0xb5b6d3),
             };
@@ -286,6 +286,25 @@ impl Board {
             if b.is_some_and(|g| !g.over() && g.roll().is_some() && g.players()[g.turn()].at == i) {
                 tile.rect(-half + 0.02, -0.72, w - 0.04, 1.44, alpha(GOLD, 0.38));
                 tile.rect(-half + 0.02, -0.72, w - 0.04, 0.10, WHITE);
+            }
+            if pick == Some(i) {
+                let glow = 0.55 + 0.15 * (t * 5.).sin();
+                let ring = hex(0x3fd0ff);
+                tile.rect(-half + 0.02, -0.72, w - 0.04, 1.44, alpha(ring, glow));
+                for (y, h) in [(-0.72, 0.12), (0.60, 0.12)] {
+                    tile.rect(-half + 0.02, y, w - 0.04, h, WHITE);
+                }
+                for x in [-half + 0.02, half - 0.14] {
+                    tile.rect(x, -0.72, 0.12, 1.44, WHITE);
+                }
+            }
+            if b.and_then(Game::festival).is_some_and(|(f, _)| f == i) {
+                for (k, x) in [-0.30f32, 0., 0.30].into_iter().enumerate() {
+                    let sway = (t * 2.2 + k as f32).sin() * 0.03;
+                    tile.seg(x, -0.73, x + sway, -0.58, 0.02, INK);
+                    tile.ellipse(x + sway, -0.50, 0.09, 0.11, [CORAL, GOLD, hex(0xfb8ba3)][k]);
+                    tile.rect(x + sway - 0.05, -0.62, 0.10, 0.03, hex(0x8c3b28));
+                }
             }
             if i % 8 == 0 || length < 16. {
                 continue;
@@ -386,7 +405,7 @@ impl Board {
 
     fn tokens(self, b: &Game, g: &LanternQuays, t: f32) {
         let k = self.size() / 406.;
-        let moving = g.last.filter(|r| g.moving > 0. && r.action == Action::Move);
+        let moving = g.last.filter(|r| g.moving > 0. && r.action.roll());
         let mut spots = [(Vec2::ZERO, 0., 0., 0usize); QUAYS_SEATS];
         let mut n = 0;
         for s in b.seats() {
@@ -447,9 +466,20 @@ pub(super) fn board(g: &LanternQuays, b: &Game) {
     let t = if calm() { 0. } else { g.clock };
     let m = Board::new(g.size);
     m.base(t);
-    m.spaces(Some(b), t);
+    let pick = b
+        .roll()
+        .and_then(|_| g.picked(b))
+        .map(|c| usize::from(c - quays::HOST) % quays::STOPS);
+    m.spaces(Some(b), pick, t);
     m.buildings(Some(b));
     m.tokens(b, g, t);
+    if let Some(at) = pick {
+        let k = m.size() / 406.;
+        let bob = (t * 4.).sin() * 4.;
+        let f = Frame::new(m.center(at) - vec2(0., (46. + bob) * k), 0., k);
+        f.tri((-13., -14.), (13., -14.), (0., 6.), WHITE);
+        f.tri((-9., -11.), (9., -11.), (0., 2.), hex(0x3fd0ff));
+    }
 }
 
 pub(super) fn miniature(r: Rect, t: f32) {
@@ -461,7 +491,7 @@ pub(super) fn miniature(r: Rect, t: f32) {
     };
     let t = if calm() { 0. } else { t };
     m.base(t);
-    m.spaces(None, t);
+    m.spaces(None, None, t);
     m.buildings(None);
     for (s, i) in [0, 9, 20, 29].into_iter().enumerate() {
         pieces::person(Frame::new(m.center(i), 0., rx / 425.), s, 0.);

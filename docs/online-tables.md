@@ -201,11 +201,14 @@ are both required. There is no new binding, migration or paid service.
   encodes two dice and one possible event in a number from 0 through 215.
   A game has `ply` actions and `ceil(ply / 2)` rolls, at most 96 actions and
   48 rolls. Odd counts mean a player has rolled and still has a decision.
+  A purchase or takeover that completes a side or a third colour group ends
+  the game early, so results can arrive with fewer actions.
   The same `quays::Game` reconstructs cash, holdings, positions
   and winners on every client. `result.winners` is a bit mask and can have
   several bits set. An aborted game has `result.aborted` and no hand.
 - The Worker obtains the seat from the socket. It checks the game number,
-  move count and choice before the Rust rules accept or reject the move.
+  move count and that the choice is a whole number from 0 through 255 before
+  the Rust rules accept or reject the move.
   A replay after eviction uses the stored seed, seat mask and accepted
   moves. Only the table sees the seed. See [ADR 0012](adr/0012-private-market-replay.md).
 - This game always runs as practice. It never holds coins or banks weekly
@@ -854,7 +857,7 @@ The game builds each one as a `proto::ClientMsg` and writes it with
 | --- | --- |
 | `{"t":"play","cards":<mask>,"ply":<n>}` | your turn; `ply` is the move count you saw (a stale move is refused) |
 | `{"t":"pass","ply":<n>}` | your turn, not leading |
-| `{"t":"quays","hand":1,"ply":4,"choice":0}` | Lantern Quays on your turn. Send the current game number and action count. Choose 0 to roll. Then choose 1 for the main action, 2 to decline a purchase or sell your lot, or 3 to buy with a house when affordable. |
+| `{"t":"quays","hand":1,"ply":4,"choice":0}` | Lantern Quays on your turn. Send the current game number and action count. Choose 0 to roll, or to take a booked flight. Then choose 1 for the main action, 2 to decline a purchase, sell your lot or take the ferry off the isle, 3 to buy with a house, 4 to pay rent and take the lot over, 32 plus a square to host the festival there, or 64 plus a square to book a flight. |
 | `{"t":"start"}` | the host of a private room, while waiting, with two or more at the table |
 | `{"t":"practice","points":n}` or `{"t":"practice","chips":c,"blind":b}` | the host of a private room, between hands: practice amounts; see "Practice amounts" |
 | `{"t":"seat","seat":s,"bot":-1..2}` | the host of a private room, between hands: a bot of that level on seat `s`, or none (-1); see "Host bot controls" |
