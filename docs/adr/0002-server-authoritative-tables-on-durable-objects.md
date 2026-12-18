@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28 (`f4077d3`)
-- Source: `server/src/tables/table.ts`, `server/src/tables/lobby.ts`, `docs/online-tables.md`, README "Architecture"
+- Source: `server/src/tables/table.ts`, `server/src/tables/lobby.ts`, `docs/online-tables.md`, `docs/overview.md` "Architecture"
 
 ## Context
 
