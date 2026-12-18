@@ -115,7 +115,8 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
 (the problem, the architecture diagram, how it is tested). Then
 [architecture](docs/architecture.md) and [decisions](docs/adr/README.md),
 [build and deploy](docs/build-and-deploy.md), [the server](docs/backend.md),
-[online tables](docs/online-tables.md), [card rules and bots](docs/cards.md),
+[online tables](docs/online-tables.md), [game services](docs/game-services.md)
+(a real-time game's own Worker; not built yet), [card rules and bots](docs/cards.md),
 [security](docs/security.md), [adding a game](docs/adding-a-game.md),
 [art](docs/art-handoff.md), [assets](docs/assets.md) and the
 [browser harness](tools/harness/README.md).

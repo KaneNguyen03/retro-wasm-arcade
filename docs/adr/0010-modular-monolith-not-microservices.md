@@ -1,6 +1,6 @@
 # 0010. Modular monolith, not microservices
 
-- Status: Accepted
+- Status: Accepted; its "one Worker" superseded by [0013](0013-game-hub-platform-and-game-services.md) on 2026-12-18 (the domain folders, the check and the money invariant stand)
 - Date: 2026-12-13
 - Source: the owner's choice of approach A after a comparison of three designs (one Worker split into domain folders; three Workers on one D1; nine Workers on seven D1 databases), scored 33, 23 and 7 of 40 by two independent judges; this PR (M1)
 
