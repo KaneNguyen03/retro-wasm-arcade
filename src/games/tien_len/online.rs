@@ -80,15 +80,6 @@ pub(super) fn available() -> bool {
 
 const ROOM_IDS: [&str; 3] = ["beginner", "standard", "masters"];
 
-/// Robot looks for bots by name (ECHO, VOLT, BIT), as offline.
-fn bot_style(name: &str) -> u8 {
-    match name {
-        "ECHO" => 1,
-        "VOLT" => 2,
-        _ => 3,
-    }
-}
-
 // --- Layout --------------------------------------------------------------------
 
 struct Lay {
@@ -1371,7 +1362,7 @@ impl TienLen {
         };
         let face = match seat.kind {
             SeatKind::Empty => table_ui::Face::Empty,
-            SeatKind::Bot => table_ui::Face::Bot(bot_style(&seat.name)),
+            SeatKind::Bot => table_ui::Face::Bot(table_ui::robot_of(&seat.name)),
             SeatKind::Human => table_ui::Face::Human { name: &human_name, here: seat.connected && !seat.away },
         };
         let shown = self.seat_caption(v, local);

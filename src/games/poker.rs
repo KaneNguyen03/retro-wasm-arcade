@@ -25,7 +25,7 @@ const PANEL: Color = hex(0x14243e);
 const AMBER: Color = crate::theme::GOLD;
 const PORT: Vec2 = Vec2::new(420.0, 760.0);
 const LAND: Vec2 = Vec2::new(940.0, 520.0);
-const NAMES: [&str; 6] = ["", "ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
+const NAMES: [&str; 6] = table_ui::ROBOT_NAMES;
 const ROOM_ID: &str = "beginner";
 const ROOM_SEATS: usize = 6;
 const ODDS_TEXT: f32 = 38.0;
@@ -1359,7 +1359,7 @@ impl Poker {
             };
             // Online the server says who sits where: a bot, a person, nobody.
             let kind = self.net.as_ref().and_then(|n| n.levels.get(seat).copied());
-            let robot = table_ui::Face::Bot((seat as u8 + 2) % 3 + 1);
+            let robot = table_ui::Face::Bot(table_ui::robot_of(name));
             let face = match kind {
                 Some(-2) => table_ui::Face::Empty,
                 Some(-1) => table_ui::Face::Human { name, here: true },
