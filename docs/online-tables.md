@@ -178,7 +178,7 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
 [Lantern Quays](lantern-quays.md) uses the existing table routes, tickets,
 WebSocket, clock, address and account limits. The matching Worker and client
 are both required. There is no new binding or paid service; one migration
-(`0010_quays_awake.sql`) adds the column for "Awake time" below.
+(`0010_quays_awake.sql`) adds the two columns for "Awake time" below.
 
 - Create with `POST /v1/tables/rooms` and
   `{"game":"lantern_quays","room":"standard"}`. There are four slots.
@@ -248,20 +248,45 @@ tables count this game's awake time and stop dealing it at a line.
   minutes for every such hold, and 20 minutes for itself. The check is in
   the deal's own batch (`reserve`), so games dealt at the same moment
   cannot pass the line together.
-- **Past the line** a deal is refused as at any spent budget: the people
-  at the table are closed out with 4006 (`CLOSE_TABLES_FULL`), nothing is
-  held or counted, and the room waits. The line is the UTC day's: it
-  starts again at 00:00 UTC, and a game is counted on the day it ends.
-  A room can still be opened and joined past the line; the refusal comes
-  at the deal.
+- **Each account and each address has a quarter of the line**
+  (`TABLE_LIMITS.quaysAwakeMsPerKeyDay`, 4,687,500 ms: about 78 minutes
+  a day, on the Vietnam day their hands are counted by). Without it one
+  guest with two rooms of bots could spend the whole line in about 2.6
+  hours, and every Lantern Quays deal would be refused until 00:00 UTC. A
+  quarter means that takes four addresses; accounts are free, so the
+  address is what bounds a player.
+  - A deal holds 20 minutes on every key the game is counted under (its
+    players' accounts and addresses: `table_hands.quays_ms`), in the
+    deal's own statements. When the game ends, the bill's charges give
+    back what it did not use, so a key is left with the game's estimate.
+  - A deal that would take any of its players past the share is refused
+    for the whole table, as past the line. So at most three games are held
+    on one key at once.
+  - A deal that held and then dealt to nobody (everyone signed out or past
+    the day's hands) gives the 20 minutes back.
+- **Past the line or a share** a deal is refused as at any spent budget:
+  the people at the table are closed out with 4006 (`CLOSE_TABLES_FULL`),
+  nothing is held or counted, and the room waits. The line is the UTC
+  day's: it starts again at 00:00 UTC, and a game is counted on the UTC
+  day its bill goes through: the day it ends, or a later one when D1 did
+  not answer until then. A room can still be opened and joined past the
+  line; the refusal comes at the deal.
 - **The PoC counts its own.** Its database is its own, with the same line,
   so both deployments together stay under 4,800 GB-s.
 - **Card tables are not metered.** Their bills and deals are the
   statements they were. A card hand's time from deal to end says little
   about the object: it sleeps between turns and stays up between hands.
-- **What can make it wrong.** An event that timed out while a game ended
-  can count that game twice (the safe side). A game whose table was lost
-  for good is never counted; its hold stops counting after 21 minutes.
+- **What can make it wrong.**
+  - A bill that D1 commits but whose answer is lost is sent again at the
+    next bill, and adds the game's time again: up to 20 minutes (6.4% of
+    the line) for each lost answer, on the safe side. Its give-back to the
+    keys is sent again too, so a key can be left with less than it used
+    (never below zero).
+  - A bill that keeps failing for more than 21 minutes: the game's hold
+    has stopped counting and its time is not yet recorded, so for that
+    while it is counted neither way.
+  - A game whose table was lost for good is never counted; its hold stops
+    counting after 21 minutes, and its keys keep the 20 minutes held.
 
 ## Poker tables
 
@@ -1603,8 +1628,11 @@ between people who talk; the caps above bound what collusion can move.
   settlement balanced), and `the_checked_in_parity_fixture_is_current`.
 - `server/test/quays-awake.test.ts`: Lantern Quays' awake time. A played
   game's estimate and its one batch, the cut-off at 20 minutes, the refusal
-  at the line with nothing else changed, games in play counted, the UTC
-  day's rollover, and the card tables' statements pinned as they were.
+  at the line and at a key's share with nothing else changed, games in
+  play counted, the give-back of a deal that dealt to nobody, the UTC
+  day's rollover, D1 stuck for whole events, a bill followed by a timed-out
+  event, a clock that moves back, and the card tables' statements pinned
+  as they were.
 - `server/test/rules.test.ts`: **parity** — 96 whole hands played natively
   by the crate's bots (`server/test/fixtures/parity.json`, written by
   `cargo run -p core-wasm --example parity`) replayed through `core.wasm`:

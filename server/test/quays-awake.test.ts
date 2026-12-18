@@ -2,13 +2,15 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CLOSE_TABLES_FULL, DAY_MS } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
-import { AWAKE_HOLD, reserve, tally } from "../src/limits/tables";
-import { utcDayOf } from "../src/shared/time";
+import { AWAKE_HOLD, charge, reserve, tally } from "../src/limits/tables";
+import { dayOf, utcDayOf } from "../src/shared/time";
 import { CLOCK } from "../src/tables/config";
-import { snapshot, vars } from "./seams";
+import { TimedOut } from "../src/tables/deadline";
+import { internals, snapshot, vars } from "./seams";
 import { advance, banked, coins, deal, plainDeals, Player, skew, until } from "./tables-helpers";
 
 const LINE = TABLE_LIMITS.quaysAwakeMsDay;
+const SHARE = TABLE_LIMITS.quaysAwakeMsPerKeyDay;
 const GAME = CLOCK.handMax;
 const START = { t: "start" } as const;
 
@@ -18,7 +20,11 @@ const AWAKE_BILL =
   "INSERT INTO table_writes (day, writes, d1_rows, requests, quays_ms) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests, quays_ms = quays_ms + excluded.quays_ms RETURNING day, writes, requests";
 const CARD_DEAL =
   "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?";
-const AWAKE_ROOM = " AND quays_ms + ? * (1 + (SELECT COUNT(*) FROM table_holds WHERE at > ? AND instr(ref, ?) = 1)) <= ?";
+const AWAKE_ROOM = " AND quays_ms + ? * (1 + (SELECT COUNT(*) FROM table_holds WHERE at > ? AND instr(ref, ?) = 1)) <= ? AND NOT EXISTS (SELECT 1 FROM table_hands WHERE day = ? AND account_id IN (?) AND quays_ms + ? > ?)";
+const CARD_COUNT = "INSERT INTO table_hands (account_id, day, hands) SELECT ?, ?, 1 WHERE changes() > 0 ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1";
+const AWAKE_COUNT = "INSERT INTO table_hands (account_id, day, hands, quays_ms) SELECT ?, ?, 1, ? WHERE changes() > 0 ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1, quays_ms = quays_ms + excluded.quays_ms";
+const CARD_CHARGE = "UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?";
+const AWAKE_CHARGE = "UPDATE table_hands SET hands = hands + ?, quays_ms = MAX(0, quays_ms + ?) WHERE account_id = ? AND day = ?";
 const RELEASE = "DELETE FROM table_holds WHERE ref = ?";
 const MONEY = /accounts|coin_|hand_points|weekly|tickets|bests/;
 
@@ -45,6 +51,11 @@ async function usage(day: number): Promise<{ hands: number; quays_ms: number }> 
 
 async function spent(day: number, ms: number): Promise<void> {
   await env.DB.prepare("INSERT INTO table_writes (day, quays_ms) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET quays_ms = excluded.quays_ms").bind(day, ms).run();
+}
+
+async function held(day: number): Promise<Record<string, number>> {
+  const rows = (await env.DB.prepare("SELECT account_id, quays_ms FROM table_hands WHERE day = ?").bind(day).all<{ account_id: string; quays_ms: number }>()).results;
+  return Object.fromEntries(rows.map((r) => [r.account_id, r.quays_ms]));
 }
 
 async function holds(): Promise<string[]> {
@@ -103,6 +114,31 @@ async function playOut(players: Player[], pace: number): Promise<number> {
   throw new Error("the game did not end");
 }
 
+function stuckWhile(db: D1Database, stuck: { on: boolean }): D1Database {
+  const never = () => new Promise<never>(() => {});
+  const real = new WeakMap<object, D1PreparedStatement>();
+  const statement = (inner: D1PreparedStatement): D1PreparedStatement => {
+    const wrapped = new Proxy(inner, {
+      get: (target, prop) => {
+        if (prop === "bind") return (...values: unknown[]) => statement(target.bind(...values));
+        if (stuck.on && (prop === "first" || prop === "run" || prop === "all" || prop === "raw")) return never;
+        const value = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    real.set(wrapped, inner);
+    return wrapped;
+  };
+  return new Proxy(db, {
+    get: (target, prop) => {
+      if (prop === "prepare") return (sql: string) => statement(target.prepare(sql));
+      if (prop === "batch") return (list: D1PreparedStatement[]) => (stuck.on ? never() : target.batch(list.map((x) => real.get(x) ?? x)));
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 function statements(build: (db: D1Database) => unknown): [string, unknown[]][] {
   const out: [string, unknown[]][] = [];
   build({ prepare: (sql: string) => ({ bind: (...values: unknown[]) => out.push([sql, values]) }) } as unknown as D1Database);
@@ -147,6 +183,117 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     expect(withAwake[0].slice(1, -1).filter((q) => !q.startsWith("UPDATE table_hands SET hands = hands + ?"))).toEqual([]);
     expect(batches.flat().filter((q) => MONEY.test(q))).toEqual([]);
     expect(await money(players)).toEqual(before);
+    const keys = await held(dayOf(startedAt));
+    expect(Object.keys(keys).filter((k) => k.startsWith("ip:"))).toHaveLength(2);
+    expect(Object.values(keys)).toEqual(Object.keys(keys).map(() => quays_ms));
+  });
+
+  it("each account and each address has a quarter of the line: a deal that would pass anyone's share is refused, and changes nothing else", async () => {
+    const players = await room();
+    const [a, b] = players;
+    const vn = await snapshot(a.table, (v) => dayOf(v.now));
+    const day = await today(a.table);
+    expect(SHARE * 4).toBe(LINE);
+    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands, quays_ms) VALUES (?, ?, 0, ?)").bind(b.id, vn, SHARE - GAME + 1).run();
+    const before = { usage: await usage(day), keys: await held(vn), money: await money(players) };
+    await deal(a, START);
+    await until(() => b.closedWith !== null, "the guest is closed out too");
+    expect([a.closedWith, b.closedWith]).toEqual([CLOSE_TABLES_FULL, CLOSE_TABLES_FULL]);
+    expect(await snapshot(a.table, (v) => [v.state!.phase, v.state!.hand])).toEqual(["waiting", null]);
+    expect([await usage(day), await held(vn), await holds(), await money(players)]).toEqual([before.usage, before.keys, [], before.money]);
+
+    const [c, d] = await room();
+    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands, quays_ms) VALUES (?, ?, 0, ?)").bind(d.id, vn, SHARE - GAME).run();
+    await deal(c, START);
+    expect([c.closedWith, await phase(c.table), (await held(vn))[d.id]]).toEqual([null, "playing", SHARE]);
+  });
+
+  it("a deal held and then dealt to nobody (everyone past the day's hands) gives back the time it held on every key", async () => {
+    const [a, b] = await room();
+    const vn = await snapshot(a.table, (v) => dayOf(v.now));
+    for (const p of [a, b]) await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, ?)").bind(p.id, vn, TABLE_LIMITS.handsPerAccountDay).run();
+    await deal(a, START);
+    await until(() => a.closedWith !== null && b.closedWith !== null, "both are closed out");
+    expect(await phase(a.table)).toBe("waiting");
+    await internals(a.table, (t: any) => t.exclusive(() => t.bill(true), () => undefined));
+    const keys = await held(vn);
+    expect(Object.keys(keys).length).toBeGreaterThanOrEqual(4);
+    expect(Object.values(keys).every((ms) => ms === 0)).toBe(true);
+    expect(await holds()).toEqual([]);
+  });
+
+  it("D1 stuck for whole events: the game's time is kept through a timed-out event, and counted once when D1 answers", async () => {
+    const players = await room();
+    const [a, b] = players;
+    await deal(a, START);
+    const day = await today(a.table);
+    const vn = await snapshot(a.table, (v) => dayOf(v.now));
+    const timeouts = { n: 0 };
+    const stuck = { on: true };
+    await internals(a.table, (t: any) => {
+      const restore = t.restoreAfterTimeout.bind(t);
+      t.restoreAfterTimeout = (e: unknown) => {
+        timeouts.n += 1;
+        return restore(e);
+      };
+      t.ioTimeoutMs = 200;
+      t.env = { ...t.env, DB: stuckWhile(t.env.DB, stuck) };
+    });
+    expect(await playOut(players, 5_000)).toBeGreaterThan(20);
+    const kept = await snapshot(a.table, (v) => v.state!.awakeMs ?? 0);
+    expect(kept).toBeGreaterThan(0);
+    expect((await usage(day)).quays_ms).toBe(0);
+    b.send({ t: "again" });
+    a.send({ t: "again" });
+    await until(() => timeouts.n > 0, "the next deal times out on D1");
+    expect(await snapshot(a.table, (v) => v.state!.awakeMs)).toBe(kept);
+    stuck.on = false;
+    const bill = () => internals(a.table, (t: any) => t.exclusive(() => t.bill(true), () => undefined));
+    await bill();
+    expect((await usage(day)).quays_ms).toBe(kept);
+    const keys = await held(vn);
+    expect(Object.values(keys)).toEqual(Object.keys(keys).map(() => kept));
+    await bill();
+    expect([(await usage(day)).quays_ms, await held(vn)]).toEqual([kept, keys]);
+  });
+
+  it("a bill that went through, then an event that timed out before it saved: the time is not counted again", async () => {
+    const players = await room();
+    const [a] = players;
+    await deal(a, START);
+    const day = await today(a.table);
+    await internals(a.table, (t: any) => {
+      t.billSoftly = async () => {};
+    });
+    expect(await playOut(players, 5_000)).toBeGreaterThan(20);
+    const kept = await snapshot(a.table, (v) => v.state!.awakeMs ?? 0);
+    expect([kept > 0, (await usage(day)).quays_ms]).toEqual([true, 0]);
+    await internals(a.table, (t: any) =>
+      t.exclusive(
+        async () => {
+          await t.bill(true);
+          throw new TimedOut("after the bill, before the save");
+        },
+        () => undefined,
+      ),
+    );
+    expect((await usage(day)).quays_ms).toBe(kept);
+    await internals(a.table, (t: any) => t.exclusive(() => t.bill(true), () => undefined));
+    expect((await usage(day)).quays_ms).toBe(kept);
+  });
+
+  it("a clock that moves back during a game counts it as no time, and gives every key its 20 minutes back", async () => {
+    const players = await room();
+    const [a] = players;
+    await deal(a, START);
+    const day = await today(a.table);
+    const vn = await snapshot(a.table, (v) => dayOf(v.now));
+    expect(Object.values(await held(vn)).every((ms) => ms === GAME)).toBe(true);
+    await skew(a.table, -10 * 60_000);
+    expect(await playOut(players, 1_000)).toBeGreaterThan(20);
+    expect((await usage(day)).quays_ms).toBe(0);
+    expect(await snapshot(a.table, (v) => v.state!.awakeMs ?? 0)).toBe(0);
+    expect(Object.values(await held(vn)).every((ms) => ms === 0)).toBe(true);
   });
 
   it("a game cut off at its longest counts as that long, never longer", async () => {
@@ -226,7 +373,13 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     const d = { day: 5, utc: 7, hold: "r-X:1:1", keys: ["a"], now: 10_000_000, cost: 3, mine: { writes: 4, rows: 2 }, budgets: { d1Rows: 100, writes: 200, requestsStop: 300 } };
     const binds = [3, 7, 2, 4, 100, 4, TABLE_LIMITS.writesPerHand, 10_000_000 - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, 200, "r-X:1:1", 300];
     expect(statements((db) => reserve(db, d))[1]).toEqual([CARD_DEAL, binds]);
-    expect(statements((db) => reserve(db, { ...d, awakeMs: GAME }))[1]).toEqual([CARD_DEAL + AWAKE_ROOM, [...binds, GAME, 10_000_000 - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, LINE]]);
-    expect(statements((db) => reserve(db, d)).map(([sql]) => sql)).toEqual(statements((db) => reserve(db, { ...d, awakeMs: GAME })).map(([sql]) => sql.replace(AWAKE_ROOM, "")));
+    expect(statements((db) => reserve(db, { ...d, awakeMs: GAME }))[1]).toEqual([CARD_DEAL + AWAKE_ROOM, [...binds, GAME, 10_000_000 - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, LINE, 5, "a", GAME, SHARE]]);
+    expect(statements((db) => reserve(db, d))[3]).toEqual([CARD_COUNT, ["a", 5]]);
+    expect(statements((db) => reserve(db, { ...d, awakeMs: GAME }))[3]).toEqual([AWAKE_COUNT, ["a", 5, GAME]]);
+    const card = statements((db) => reserve(db, d)).map(([sql]) => sql);
+    const quays = statements((db) => reserve(db, { ...d, awakeMs: GAME })).map(([sql]) => sql.replace(AWAKE_ROOM, "").replace(AWAKE_COUNT, CARD_COUNT));
+    expect(quays).toEqual(card);
+    expect(statements((db) => charge(db, ["h"], [{ keys: ["a"], hands: 2, day: 5 }]))).toEqual([[RELEASE, ["h"]], [CARD_CHARGE, [2, "a", 5]]]);
+    expect(statements((db) => charge(db, [], [{ keys: ["a"], hands: 0, day: 5, awakeMs: -900 }]))).toEqual([[AWAKE_CHARGE, [0, -900, "a", 5]]]);
   });
 });

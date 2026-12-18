@@ -102,8 +102,15 @@ export const TABLE_LIMITS = {
    *  and the free plan gives the account's objects 13,000 GB-s a day
    *  together: Lantern Quays has 3,000 of them, card tables 2,000 (not
    *  metered), and the rest is kept back. Deals stop at 80% of the 3,000:
-   *  2,400 GB-s, which is 18,750 s awake. */
+   *  2,400 GB-s, which is 18,750 s awake. The PoC's database counts a line
+   *  of its own as large, so both deployments together may reach 4,800. */
   quaysAwakeMsDay: 18_750_000,
+  /** Lantern Quays: each account's and each address's share of
+   *  `quaysAwakeMsDay` in a day (Vietnam clock, as their hands): a quarter,
+   *  so that one player cannot spend the line alone. A game holds 20
+   *  minutes of it from its deal and gives back what it did not use when
+   *  it ends. */
+  quaysAwakeMsPerKeyDay: 4_687_500,
 };
 
 /** The D1 rows a deal's batch writes for a hand counted under `keys` accounts and addresses: their counters, the count at all tables and the hand's hold. */
