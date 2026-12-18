@@ -484,9 +484,9 @@ fn the_ticks_numbers_change_a_round_and_favour_no_seat() {
 
 #[test]
 fn equal_bots_do_not_swap_lanes_for_ever_stop_planting_or_ride_on_one_spot() {
-    for seats in [2, 4] {
+    for (seats, rounds, most) in [(2, 40, 10), (4, 200, 25)] {
         let (mut turning, mut idle, mut glued, mut ticks) = (0, 0, 0, 0);
-        for seed in 0..40 {
+        for seed in 0..rounds {
             let mut rng = Rng::new(seed);
             let mut arena = Arena::new(&ASSEMBLY_HALL, seats);
             let mut bots = [Bot::new(NORMAL); SEATS];
@@ -510,8 +510,7 @@ fn equal_bots_do_not_swap_lanes_for_ever_stop_planting_or_ride_on_one_spot() {
                 }
             }
         }
-        println!("{seats} Normal bots: {turning} turns back in a row at the most, {idle} ticks with nobody planting at the most, two on one spot in {glued} of {ticks} ticks");
-        let most = if seats == 2 { 10 } else { 25 };
+        println!("{seats} Normal bots, {rounds} rounds: {turning} turns back in a row at the most, {idle} ticks with nobody planting at the most, two on one spot in {glued} of {ticks} ticks");
         assert!(turning <= 40 && idle <= 200 && glued * 100 <= ticks * most, "{seats} bots: {turning} turns back in a row, {idle} ticks idle, {glued} of {ticks} ticks on one spot, {most}% allowed");
     }
 }

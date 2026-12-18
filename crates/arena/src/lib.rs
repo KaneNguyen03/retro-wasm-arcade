@@ -22,10 +22,11 @@
 //! 2. Each robot walks, then takes the pickup on its tile and plants. The
 //!    seats take their turns in an order that changes with the tick and
 //!    comes round every four: seats 0 1 2 3, then 1 0 3 2, 2 3 0 1 and
-//!    3 2 1 0. So each seat goes first one tick in four and before each
-//!    other one two ticks in four: into a tile a canister was just planted
-//!    on, onto a pickup two robots reach together, and in which of two
-//!    canisters planted in one tick goes off first. Turning between two
+//!    3 2 1 0. So each seat goes before each other one two ticks in four,
+//!    however many play: into a tile a canister was just planted on, onto a
+//!    pickup two robots reach together, and in which of two canisters
+//!    planted in one tick goes off first. With four seated, each also goes
+//!    first one tick in four; with three, seat 2 goes first on two. Turning between two
 //!    lanes, a robot first slides to the nearer lane that is open ahead and
 //!    spends what is left of the step on the turn.
 //!    Robots walk through each other; a canister stops every robot but the
