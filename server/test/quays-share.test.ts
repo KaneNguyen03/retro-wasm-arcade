@@ -5,6 +5,7 @@ import { TABLE_LIMITS } from "../src/limits/budgets";
 import { charge, reserve, shareKey, shareWindow } from "../src/limits/tables";
 import { dayOf, utcDayOf } from "../src/shared/time";
 import { ACCOUNT_LIMITS, CLOCK } from "../src/tables/config";
+import { call, NOW } from "./helpers";
 import { clock, internals, snapshot, vars } from "./seams";
 import { deal, plainDeals, Player, skew, until } from "./tables-helpers";
 
@@ -122,7 +123,7 @@ function statements(build: (db: D1Database) => unknown): [string, unknown[]][] {
 }
 
 beforeEach(async () => {
-  await env.DB.batch([env.DB.prepare("DELETE FROM table_writes"), env.DB.prepare("DELETE FROM table_holds"), env.DB.prepare("DELETE FROM table_hands"), env.DB.prepare("DELETE FROM rate_limits WHERE key LIKE 'quays:%'")]);
+  await env.DB.batch([env.DB.prepare("DELETE FROM table_writes"), env.DB.prepare("DELETE FROM table_holds"), env.DB.prepare("DELETE FROM table_hands"), env.DB.prepare("DELETE FROM rate_limits WHERE key LIKE ?").bind(shareKey("") + "%")]);
 });
 
 describe("Lantern Quays: each account's share of the day's awake time", () => {
@@ -131,11 +132,13 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     expect(ACCOUNT_LIMITS.tables * GAME).toBeLessThanOrEqual(SHARE);
   });
 
-  it.each(TIMES)("a player past it is closed alone and cannot rejoin that day; the others keep their seats and the host, nothing is dealt, and the next start deals to them (%s)", async (_, beforeMidnight) => {
+  it.each(TIMES)("a player past it is closed alone and that room does not let them back in that day; the others keep their seats and the host, nothing is dealt, and the next start deals to them (%s)", async (_, beforeMidnight) => {
     const [a, b, c] = await room(3);
     const code = (await a.latest()).code;
     const at = await held(a.table, beforeMidnight);
     await setShare(b.id, shareWindow(at), SHARE - GAME + 1);
+    const spare = await call("POST", `${ROOMS}/${code}`, { key: b.key, body: QUAYS, now: NOW });
+    expect(spare.status).toBe(200);
     a.send(START);
     await until(() => b.closedWith !== null, "the player past the share is closed");
     expect([a.closedWith, b.closedWith, c.closedWith]).toEqual([null, CLOSE_DAILY_HANDS, null]);
@@ -146,11 +149,25 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
 
     const back = await b.join(`${ROOMS}/${code}`, QUAYS);
     expect([back.status, back.data.error]).toEqual([429, "daily_hands"]);
+    const resume = await b.join(`/v1/tables/${a.table}/resume`);
+    expect([resume.status, resume.data.error]).toEqual([404, "not_seated"]);
+    await expect(b.connect(spare.data.ticket)).rejects.toThrow(/socket: 403/);
     expect(await room3()).toEqual(waiting);
 
     await deal(a, START);
     expect(await snapshot(a.table, (v) => [v.state!.phase, v.state!.hand!.seated])).toEqual(["playing", 0b101]);
     expect([(await share(a.id))!.count, (await share(c.id))!.count, (await share(b.id))!.count]).toEqual([GAME, GAME, SHARE - GAME + 1]);
+  });
+
+  it("when everyone at the start is past the share, the room still remembers them all", async () => {
+    const [a, b] = await room(2);
+    const code = (await a.latest()).code;
+    const at = await held(a.table);
+    for (const p of [a, b]) await setShare(p.id, shareWindow(at), SHARE);
+    a.send(START);
+    await until(() => a.closedWith !== null && b.closedWith !== null, "both are closed");
+    expect([a.closedWith, b.closedWith]).toEqual([CLOSE_DAILY_HANDS, CLOSE_DAILY_HANDS]);
+    for (const p of [a, b]) expect((await p.join(`${ROOMS}/${code}`, QUAYS)).data.error).toBe("daily_hands");
   });
 
   it("a player closed for the share may join again once the UTC day has turned", async () => {
@@ -175,11 +192,12 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
   it.each(TIMES)("a deal holds 20 minutes on each player; the game's end gives back what it did not use, before the hold goes, in a bill that counts its own statements; addresses get no share (%s)", async (_, beforeMidnight) => {
     const players = await room(2);
     const [a, b] = players;
-    await held(a.table, beforeMidnight);
+    const at = await held(a.table, beforeMidnight);
     await deal(a, START);
     expect([(await share(a.id))!.count, (await share(b.id))!.count]).toEqual([GAME, GAME]);
     const batches = await batchesOf(a.table);
     await playOut(players, 5_000);
+    expect(utcDayOf(await snapshot(a.table, (v) => v.now)) - utcDayOf(at)).toBe(beforeMidnight === undefined ? 0 : 1);
     const used = await recorded();
     expect(used).toBeGreaterThan(0);
     expect([(await share(a.id))!.count, (await share(b.id))!.count]).toEqual([used, used]);
@@ -189,7 +207,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     expect(order.lastIndexOf(GIVE_BACK)).toBeLessThan(order.indexOf(RELEASE));
     const today = end[0].find(([sql]) => sql.includes("quays_ms = quays_ms + excluded.quays_ms"))!;
     expect(today[1][2]).toBe(end[0].length);
-    const rows = (await env.DB.prepare("SELECT key FROM rate_limits WHERE key LIKE 'quays:%'").all<{ key: string }>()).results.map((r) => r.key);
+    const rows = (await env.DB.prepare("SELECT key FROM rate_limits WHERE key LIKE ?").bind(shareKey("") + "%").all<{ key: string }>()).results.map((r) => r.key);
     expect(rows.sort()).toEqual([shareKey(a.id), shareKey(b.id)].sort());
   });
 
@@ -265,7 +283,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
       [CARD_CHARGE, [2, "ip:x", 5]],
     ]);
     expect(statements((db) => charge(db, ["h"], [{ keys: ["a", "ip:x"], hands: 1, day: 5, awakeMs: -900, window: 24, hold: "h", accounts: ["a"] }]))).toEqual([
-      [GIVE_BACK, [-900, "quays:a", 24, "h"]],
+      [GIVE_BACK, [-900, shareKey("a"), 24, "h"]],
       [RELEASE, ["h"]],
       [CARD_CHARGE, [1, "a", 5]],
       [CARD_CHARGE, [1, "ip:x", 5]],

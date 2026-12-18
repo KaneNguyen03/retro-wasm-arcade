@@ -825,7 +825,6 @@ export class CardTable extends DurableObject<Env> {
       return json({ error: "wrong_game", game: gameOf(s) }, 409);
     }
     if ((s.kicked ?? []).includes(a.account)) return json({ error: "removed" }, 403);
-    if (s.shareClosed?.window === shareWindow(now) && s.shareClosed.accounts.includes(a.account)) return json({ error: "daily_hands" }, 429);
     // Seats reserved by joins whose socket never opened are free again.
     const freed = s.phase !== "playing" && this.freeOfflineSeats(now);
     // Already here: the same seat (a reconnect, another tab).
@@ -837,6 +836,7 @@ export class CardTable extends DurableObject<Env> {
     }
     if (seat < 0 && waiting < 0) {
       if (a.resumeOnly) return json({ error: "not_seated" }, 404);
+      if (s.shareClosed?.window === shareWindow(now) && s.shareClosed.accounts.includes(a.account)) return json({ error: "daily_hands" }, 429);
       if (seatsLocked(s)) {
         // Between hands only: wait for an empty seat (a private room's host
         // may leave some), or else a bot's.
@@ -1790,6 +1790,11 @@ export class CardTable extends DurableObject<Env> {
         s.seats[i] = emptySeat();
       }
     }
+    if (shared) {
+      const window = shareWindow(now);
+      s.shareClosed = { window, accounts: [...(s.shareClosed?.window === window ? s.shareClosed.accounts : []), ...over].slice(-500) };
+      for (const [k, tk] of Object.entries(s.tickets)) if (over.has(tk.account)) delete s.tickets[k];
+    }
     if (s.kind === "private" && !s.host) s.host = this.nextHost();
     // Nobody left to play (signed out, or past the day's hands): no hand of
     // bots alone; the table waits, and closes when it stays empty.
@@ -1803,8 +1808,6 @@ export class CardTable extends DurableObject<Env> {
       return;
     }
     if (shared) {
-      const window = shareWindow(now);
-      s.shareClosed = { window, accounts: [...(s.shareClosed?.window === window ? s.shareClosed.accounts : []), ...over].slice(-500) };
       s.phase = "waiting";
       s.since = now;
       s.startRequested = false;

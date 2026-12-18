@@ -266,7 +266,14 @@ tables count this game's awake time and stop dealing it at a line.
     refuses a player the host removed. Without that, a player past their
     share who opened the room's link again would cancel every start.
     Another room does not know them: they can sit there, and its start
-    closes them again.
+    closes them again. A resume of that room gets 404 `not_seated`, so the
+    page forgets it, and the tickets they took before the start are
+    dropped. The room remembers them even when everyone at the start was
+    closed.
+  - **That lockout lasts the day, even when the time comes back.** A
+    player refused only because a game at their other table still held its
+    20 minutes stays out of this room until 00:00 UTC, even after that game
+    ends and gives the time back.
   - A player the same deal counts past the day's hands is not dealt in and
     holds no time.
   - When the game ends, the bill gives back what it did not use, so a
