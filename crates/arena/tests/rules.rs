@@ -399,17 +399,28 @@ fn robots_that_go_out_in_the_same_tick_share_a_place_and_keep_their_knockouts() 
 }
 
 #[test]
-fn the_seats_take_their_turns_in_seat_order_on_even_ticks_and_the_other_way_round_on_odd_ones() {
-    for tick in 0..4 {
-        let mut arena = Arena::new(&YARD, 4);
+fn the_seats_take_their_turns_in_an_order_that_changes_with_the_tick_and_comes_round_every_four() {
+    const TURNS: [[u8; SEATS]; 4] = [[0, 1, 2, 3], [1, 0, 3, 2], [2, 3, 0, 1], [3, 2, 1, 0]];
+    let all_plant = [Input { dir: 0, plant: true }; SEATS];
+    for (tick, turns) in (0..8).zip(TURNS.iter().cycle()) {
+        let mut apart = Arena::new(&YARD, 4);
+        apart.tick = tick;
+        run(&mut apart, 1, all_plant);
+        let planted: Vec<u8> = apart.canisters.iter().map(|c| c.owner).collect();
+        assert_eq!(planted, turns, "tick {tick}: four robots on four tiles, all planting");
+
+        let mut together = Arena::new(&YARD, 4);
         for seat in 1..SEATS {
-            stand(&mut arena, seat, (0, 0));
+            stand(&mut together, seat, (0, 0));
         }
-        arena.tiles[at((0, 0))] = Tile::Range;
-        arena.tick = tick;
-        let first = if tick % 2 == 0 { 0 } else { 3 };
-        let events = run(&mut arena, 1, [Input { dir: 0, plant: true }; SEATS]);
-        assert_eq!(events, [Event::Pickup { seat: first, at: (0, 0), kind: Tile::Range }, Event::Planted { seat: first, at: (0, 0) }], "tick {tick}: four robots on one pickup, all planting");
+        together.tiles[at((0, 0))] = Tile::Range;
+        together.tick = tick;
+        let first = turns[0];
+        assert_eq!(run(&mut together, 1, all_plant), [Event::Pickup { seat: first, at: (0, 0), kind: Tile::Range }, Event::Planted { seat: first, at: (0, 0) }], "tick {tick}: four robots on one pickup, all planting");
+    }
+    for (a, b) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)] {
+        let before = TURNS.iter().filter(|turns| turns.iter().position(|s| *s == a) < turns.iter().position(|s| *s == b)).count();
+        assert_eq!(before, 2, "seat {a} goes before seat {b} two ticks in four");
     }
 }
 
