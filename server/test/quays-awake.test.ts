@@ -170,7 +170,7 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     const withAwake = batches.filter((b) => b.some((q) => q.includes("quays_ms")));
     expect(withAwake).toHaveLength(1);
     expect([withAwake[0][0], withAwake[0].at(-1)]).toEqual([RELEASE, AWAKE_BILL]);
-    expect(withAwake[0].slice(1, -1).filter((q) => !q.startsWith("UPDATE table_hands SET hands = hands + ?"))).toEqual([]);
+    expect(withAwake[0].slice(1, -1).filter((q) => !q.startsWith("UPDATE table_hands SET hands = hands + ?") && !q.startsWith("UPDATE rate_limits SET count = MAX(0, count + ?)"))).toEqual([]);
     expect(batches.flat().filter((q) => MONEY.test(q))).toEqual([]);
     expect(await money(players)).toEqual(before);
   });
@@ -321,7 +321,9 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     const d = { day: 5, utc: 7, hold: "r-X:1:1", keys: ["a"], now: 10_000_000, cost: 3, mine: { writes: 4, rows: 2 }, budgets: { d1Rows: 100, writes: 200, requestsStop: 300 } };
     const binds = [3, 7, 2, 4, 100, 4, TABLE_LIMITS.writesPerHand, 10_000_000 - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, 200, "r-X:1:1", 300];
     expect(statements((db) => reserve(db, d))[1]).toEqual([CARD_DEAL, binds]);
-    expect(statements((db) => reserve(db, { ...d, awakeMs: GAME }))[1]).toEqual([CARD_DEAL + AWAKE_ROOM, [...binds, GAME, 10_000_000 - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, LINE]]);
-    expect(statements((db) => reserve(db, d)).map(([sql]) => sql)).toEqual(statements((db) => reserve(db, { ...d, awakeMs: GAME })).map(([sql]) => sql.replace(AWAKE_ROOM, "")));
+    const quays = statements((db) => reserve(db, { ...d, awakeMs: GAME }));
+    expect([quays[1][0].startsWith(CARD_DEAL + AWAKE_ROOM), quays[1][1].slice(0, binds.length + 4)]).toEqual([true, [...binds, GAME, 10_000_000 - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, LINE]]);
+    const card = statements((db) => reserve(db, d)).map(([sql]) => sql);
+    expect(quays.map(([sql]) => sql).filter((sql) => !sql.startsWith("INSERT INTO rate_limits") && !sql.startsWith("SELECT key FROM rate_limits")).map((sql) => (sql.startsWith(CARD_DEAL) ? CARD_DEAL : sql))).toEqual(card);
   });
 });

@@ -248,14 +248,32 @@ tables count this game's awake time and stop dealing it at a line.
   minutes for every such hold, and 20 minutes for itself. The check is in
   the deal's own batch (`reserve`), so games dealt at the same moment
   cannot pass the line together.
-- **The line is shared, and one player can use it up.** Nothing charges
-  the time to an account or an address. One player with two rooms of bots
-  spends the whole line in about 2.6 hours, and a script that holds every
-  slot does it faster. Lantern Quays deals are then refused until 00:00
-  UTC. Card tables are not affected: their deals do not read this line.
-  A share for each account is its own change.
-- **Past the line** a deal is refused as at any spent budget: the people
-  at the table are closed out with 4006 (`CLOSE_TABLES_FULL`), nothing is
+- **Each account has a quarter of the line**
+  (`TABLE_LIMITS.quaysAwakeMsPerAccountDay`, 4,687,500 ms: about 78
+  minutes a day), on the same UTC day as the line, so both turn at 00:00
+  UTC.
+  - A deal holds 20 minutes in the share of each of its players (a
+    `rate_limits` row keyed `quays:` and the account, its window the UTC
+    day), in the deal's own batch. So at most three games are held on one
+    account at once.
+  - The deal's own `UPDATE` refuses when any player would pass their
+    share. Then only those players are closed out, with 4005
+    (`CLOSE_DAILY_HANDS`, as for the day's hands); the others keep their
+    seats and the host stays host. Nothing is dealt in that event: the
+    room waits for the host's next start.
+  - When the game ends, the bill's charges give back what it did not use,
+    so a share keeps the game's estimate. A deal that held and then dealt
+    to nobody (everyone signed out or past the day's hands) gives all 20
+    minutes back.
+  - **Guest accounts are free to make**, so the share stops one careless
+    player, not a determined one: a script with five accounts still
+    spends the line, and Lantern Quays deals then stop until 00:00 UTC.
+    Card tables are not affected: their deals do not read the line.
+  - **Addresses get no share.** Classmates play on one school address,
+    and the address limits are sized so that a school has room
+    (`handsPerAddressDay`).
+- **Past the line** a deal is refused as at any spent budget: everyone at
+  the table is closed out with 4006 (`CLOSE_TABLES_FULL`), nothing is
   held or counted, and the room waits. The line is the UTC day's: it
   starts again at 00:00 UTC, and a game is counted on the UTC day its bill
   goes through: the day it ends, or a later one when D1 did not answer
@@ -1630,6 +1648,14 @@ between people who talk; the caps above bound what collusion can move.
   day's rollover, D1 stuck for whole events, a bill followed by a timed-out
   event, a clock that moves back, and the card tables' statements pinned
   as they were.
+- `server/test/quays-share.test.ts`: each account's share. A player past
+  it is closed alone while the others keep their seats and the host,
+  nothing is dealt and the next start deals to the rest; one millisecond
+  lower the player is dealt in; a game's end gives back what it did not
+  use, and addresses get no share; a held deal that dealt to nobody gives
+  it all back; the share turns at 00:00 UTC, not at 00:00 in Vietnam; the
+  line still closes the whole table; card tables' statements are as they
+  were.
 - `server/test/rules.test.ts`: **parity** — 96 whole hands played natively
   by the crate's bots (`server/test/fixtures/parity.json`, written by
   `cargo run -p core-wasm --example parity`) replayed through `core.wasm`:

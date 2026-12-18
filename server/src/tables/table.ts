@@ -24,7 +24,7 @@ import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "../c
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../shared/time";
 import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
-import { AWAKE_HOLD, charge, dailyLimitOf, dealRows, quotaResetAt, reserve, TABLE_LIMITS, tableBudgets, tally } from "../limits/api";
+import { AWAKE_HOLD, charge, dailyLimitOf, dealRows, quotaResetAt, reserve, shareWindow, TABLE_LIMITS, tableBudgets, tally } from "../limits/api";
 import { TimedOut, timedDb, within } from "./deadline";
 import { bank, Credit, CREDIT_LASTS_MS, CREDITS_PER_BATCH } from "../runs/api";
 
@@ -188,8 +188,8 @@ export interface TableState {
   awakeMs?: number;
   /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
   release?: string[];
-  /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), to add with the next bill. */
-  charges?: { keys: string[]; hands: number; day: number; hand?: number }[];
+  /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), and for a Lantern Quays game the time its deal held in its accounts' shares and did not use (`awakeMs`, negative; `window`: the shares' day), to add with the next bill. */
+  charges?: { keys: string[]; hands: number; day: number; hand?: number; awakeMs?: number; window?: number }[];
   /** The UTC day on which a bill found this deployment's writes line (tableBudgets) billed at all tables: for the rest of it, the table bills at every event. */
   near?: number;
   /** The UTC day on which a bill found this deployment's hard stop (tableBudgets) billed: for the rest of it, the table plays no hand and seats nobody. */
@@ -1759,7 +1759,7 @@ export class CardTable extends DurableObject<Env> {
     // And players past the daily number of hands (the free plan's storage
     // writes are shared by every table).
     const holdRef = (gameOf(s) === "lantern_quays" ? AWAKE_HOLD : "") + `${s.id}:${s.createdAt}:${s.hands + 1}` + (s.dealTries ? `.${s.dealTries}` : "");
-    const { over, keys, full, held } = await this.overDailyHands(
+    const { over, keys, full, held, shared } = await this.overDailyHands(
       s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => ({ account: x.account!, ip: x.ipKey })),
       now,
       holdRef,
@@ -1767,6 +1767,7 @@ export class CardTable extends DurableObject<Env> {
     const release = () => {
       if (!held) return;
       s.release = [...(s.release ?? []), holdRef];
+      if (holdRef.startsWith(AWAKE_HOLD)) s.charges = [...(s.charges ?? []), { keys, hands: 0, day: dayOf(now), awakeMs: -CLOCK.handMax, window: shareWindow(now) }];
       s.dealTries = (s.dealTries ?? 0) + 1;
     };
     for (let i = 0; i < s.seats.length; i++) {
@@ -1795,6 +1796,13 @@ export class CardTable extends DurableObject<Env> {
       s.startRequested = false;
       s.touched = now;
       release();
+      return;
+    }
+    if (shared) {
+      s.phase = "waiting";
+      s.since = now;
+      s.startRequested = false;
+      s.touched = now;
       return;
     }
     if (s.kind === "public") {
@@ -2266,27 +2274,34 @@ export class CardTable extends DurableObject<Env> {
    * hand) and returns the accounts now past either day's cap. Guest accounts
    * are free, so the cap per address is what bounds one address.
    */
-  private async overDailyHands(players: { account: string; ip: string | null }[], now: number, hold: string): Promise<{ over: Set<string>; keys: string[]; full: boolean; held: boolean }> {
+  private async overDailyHands(players: { account: string; ip: string | null }[], now: number, hold: string): Promise<{ over: Set<string>; keys: string[]; full: boolean; held: boolean; shared?: boolean }> {
     if (players.length === 0) return { over: new Set(), keys: [], full: false, held: false };
     const day = dayOf(now);
     const utc = utcDayOf(now);
     const keys = [...players.map((p) => p.account), ...new Set(players.filter((p) => p.ip).map((p) => `ip:${p.ip}`))];
     const bill = this.billing();
-    const cost = dealRows(keys.length);
+    const awake = hold.startsWith(AWAKE_HOLD);
+    const cost = dealRows(keys.length) + (awake ? players.length : 0);
     const mine = bill.today.day === utc ? bill.today : { writes: 0, rows: 0 };
     const budgets = tableBudgets(this.env);
     const rows = await this.db.batch<Record<string, number | string>>([
       ...bill.statements,
-      ...reserve(this.db, { day, utc, hold, keys, now, cost, mine, budgets, awakeMs: hold.startsWith(AWAKE_HOLD) ? CLOCK.handMax : undefined }),
+      ...reserve(this.db, { day, utc, hold, keys, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined }),
     ]);
     const first = bill.statements.length;
     bill.done(rows.slice(0, first));
+    const tail = rows.length - (awake ? 3 : 2);
     const count = new Map<string, number>();
-    for (const row of rows[first + keys.length + 4].results as { account_id: string; hands: number }[]) count.set(row.account_id, row.hands);
+    for (const row of rows[tail + 1].results as { account_id: string; hands: number }[]) count.set(row.account_id, row.hands);
     const over = new Set<string>();
-    // Every table together: past the day's budget nobody is dealt in (the
-    // free plan's storage writes are shared by the whole account).
-    if ((rows[first + keys.length + 3].results as unknown[]).length === 0) {
+    if ((rows[tail].results as unknown[]).length === 0) {
+      const spent = awake ? (rows[tail + 2].results as { key: string }[]).map((r) => r.key) : [];
+      if (spent.length > 0) {
+        for (const p of players) if (spent.includes(`quays:${p.account}`)) over.add(p.account);
+        return { over, keys, full: false, held: false, shared: true };
+      }
+      // Every table together: past the day's budget nobody is dealt in (the
+      // free plan's storage writes are shared by the whole account).
       for (const p of players) over.add(p.account);
       return { over, keys, full: true, held: false };
     }
@@ -2304,17 +2319,19 @@ export class CardTable extends DurableObject<Env> {
    * under at the deal, so the caps keep the free plan's writes true whatever
    * the players do (security review H1).
    */
-  private chargeWrites(h: HandState): void {
-    const extra = Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1;
-    if (extra <= 0 || !h.keys?.length || this.state!.charges?.some((c) => c.hand === h.n)) return;
-    this.state!.charges = [...(this.state!.charges ?? []), { keys: h.keys, hands: extra, day: dayOf(h.startedAt), hand: h.n }];
+  private chargeWrites(h: HandState, unused?: number): void {
+    const extra = Math.max(0, Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1);
+    if ((extra === 0 && !unused) || !h.keys?.length || this.state!.charges?.some((c) => c.hand === h.n)) return;
+    const share = unused ? { awakeMs: -unused, window: shareWindow(h.startedAt) } : {};
+    this.state!.charges = [...(this.state!.charges ?? []), { keys: h.keys, hands: extra, day: dayOf(h.startedAt), hand: h.n, ...share }];
     h.keys = [];
   }
 
   private async chargeHand(h: HandState): Promise<void> {
-    this.chargeWrites(h);
+    const awake = h.hold?.startsWith(AWAKE_HOLD) ? Math.min(Math.max(0, this.now() - h.startedAt), CLOCK.handMax) : undefined;
+    this.chargeWrites(h, awake === undefined ? undefined : CLOCK.handMax - awake);
     if (h.hold) {
-      if (h.hold.startsWith(AWAKE_HOLD)) this.state!.awakeMs = (this.state!.awakeMs ?? 0) + Math.min(Math.max(0, this.now() - h.startedAt), CLOCK.handMax);
+      if (awake !== undefined) this.state!.awakeMs = (this.state!.awakeMs ?? 0) + awake;
       this.state!.release = [...(this.state!.release ?? []), h.hold];
       delete h.hold;
     }
