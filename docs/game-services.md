@@ -237,7 +237,8 @@ to open a socket between rounds. It writes nothing.
   off and stay inside the platform's card code.
 - The worst a faulty game service can do with points: have its own game's
   registered points credited, per round it opened, to seats that sat in
-  that round, inside each account's daily cap.
+  that round, inside each account's daily cap. `own` is the room's word,
+  whether or not the person played.
 - The worst it can do with quota: **its usage is its own word.** A room
   that reports less than it used spends more of the account's Durable
   Object quota than the platform counts, and a spent day stops every
@@ -288,10 +289,9 @@ settled before the first service is written.
   between rounds is counted nowhere: `open` counts a round, not the wait.
 - **The same key with other seats.** An `open` whose key is already
   stored, but with different seats, has no defined answer.
-- **`own` in the worst-case statements.** Here and in ADR 0013 they do not
-  say that a faulty room can call a bot-played seat the person's own. The
-  two checks ADR 0013 names for the first service also need a third beside
-  them.
+- **A third check for the first service**, beside the two ADR 0013 names:
+  a room test where a dropped seat's rank has `own` false, and a platform
+  test that `own` false banks nothing.
 - **A heading under `result`.** "Refuses a round time in the future, or
   older than 7 days" names a time the room no longer sends; it should say
   what is checked now: the age from opened-at.
@@ -300,9 +300,6 @@ settled before the first service is written.
 - **`docs/architecture.md`, "Server domains".** "The code moved into them"
   now follows the game-service sentences, so "them" no longer points at
   the domain folders.
-- **The pull request that added this page** (#184) has two slips in its
-  description, found by the review. The page is the contract, not that
-  description.
 
 ## Versions
 

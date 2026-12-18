@@ -104,8 +104,9 @@ not before, and the hub's file keeps its name.
 - **What a faulty game service can do at worst.** With points: have the
   platform credit its own game's registered points, per round the platform
   opened, to seats that sat in that round, inside each account's daily
-  points cap. It cannot name coins, totals, a day or a week, another
-  game's rounds or another account's balance. With quota: its usage is its
+  points cap. `own` is the room's word, whether or not the person played.
+  It cannot name coins, totals, a day or a week, another game's rounds or
+  another account's balance. With quota: its usage is its
   own word. A room that reports less than it used spends more of the
   account's Durable Object quota than the platform counts, and a spent day
   stops every object, card tables included. The platform counts every
