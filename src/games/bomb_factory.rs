@@ -2,8 +2,8 @@
 //! the floor of the Assembly Hall. The rules are `arena::Arena`'s; this file
 //! steps it from frame time, turns the keys into seat 0's input, keeps the
 //! score and draws the floor in plain shapes. Once the player's robot is
-//! knocked out, the bots' round is played out at once: the run ends there,
-//! with every place known.
+//! knocked out, the bots' round is played out fast, a bounded number of
+//! ticks an update: the run ends at the round's end, with every place known.
 
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::art;
@@ -18,6 +18,7 @@ use macroquad::prelude::*;
 const FIELD: Vec2 = Vec2::new((COLS * TILE) as f32, (ROWS * TILE) as f32);
 const CELL: f32 = TILE as f32;
 const LEVELS: [Level; 2] = [EASY, NORMAL];
+const PLAY_OUT_TICKS: u32 = 200;
 
 pub struct BombFactory {
     arena: Arena,
@@ -189,7 +190,10 @@ impl ArcadeGame for BombFactory {
             self.stepped += 1;
             self.tick();
         }
-        while self.status == Status::Running && !self.arena.seats[0].alive {
+        for _ in 0..PLAY_OUT_TICKS {
+            if self.status != Status::Running || self.arena.seats[0].alive {
+                break;
+            }
             self.tick();
         }
     }
@@ -361,12 +365,21 @@ mod tests {
     }
 
     #[test]
-    fn the_round_is_played_out_at_once_when_the_player_is_knocked_out() {
+    fn the_round_is_played_out_a_bounded_number_of_ticks_an_update_once_the_player_is_out() {
         let mut game = game(3, 1);
+        game.rng = Rng::new(1);
         let me = tile_of(&game, 0);
         game.arena.canisters.push(Canister { at: me, owner: 1, range: 0, due: 0 });
-        step(&mut game, Input::default());
-        assert!(game.arena.over && game.arena.tick > 1, "the bots play on to the end of their round in that one update");
+        let (mut updates, mut most) = (0, 0);
+        while game.status == Status::Running {
+            let before = game.arena.tick;
+            step(&mut game, Input::default());
+            (updates, most) = (updates + 1, most.max(game.arena.tick - before));
+            assert!(game.status == Status::Running || game.arena.over, "the run ends at the round's end, not before");
+            assert!(updates <= ROUND_TICKS / PLAY_OUT_TICKS + 1, "the round is over within {updates} updates");
+        }
+        assert_eq!(most, 1 + PLAY_OUT_TICKS, "an update steps its own tick and at most {PLAY_OUT_TICKS} more");
+        assert!(updates > 1 && game.arena.tick > 2 * PLAY_OUT_TICKS, "seed 1 plays on for {} ticks: more than one update's worth", game.arena.tick);
         assert_eq!((game.score, game.status), (25, Status::Lost), "out first: taking part only, and the bots' places are settled");
         assert!(game.events.iter().any(|e| matches!(e, Event::End { ranks } if ranks[0] != 1)));
     }
