@@ -24,7 +24,7 @@ import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "../c
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../shared/time";
 import { CLOSE_DAILY_HANDS, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
-import { charge, dailyLimitOf, dealRows, quotaResetAt, reserve, TABLE_LIMITS, tableBudgets, tally } from "../limits/api";
+import { AWAKE_HOLD, charge, dailyLimitOf, dealRows, quotaResetAt, reserve, TABLE_LIMITS, tableBudgets, tally } from "../limits/api";
 import { TimedOut, timedDb, within } from "./deadline";
 import { bank, Credit, CREDIT_LASTS_MS, CREDITS_PER_BATCH } from "../runs/api";
 
@@ -184,6 +184,8 @@ export interface TableState {
   unbilled?: Record<string, number>;
   /** Durable Object requests this table caused and has not yet added to table_writes, in incoming socket messages (TABLE_LIMITS.messagesPerRequest to a request); the messages its open sockets still carry are not in it. */
   requestUnits?: number;
+  /** Lantern Quays: milliseconds its ended games kept this table awake, as it estimates them (each from its deal to its end), not yet added to table_writes. */
+  awakeMs?: number;
   /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
   release?: string[];
   /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), to add with the next bill. */
@@ -480,6 +482,7 @@ export class CardTable extends DurableObject<Env> {
     if (this.state && kept) {
       this.state.unbilled = kept.unbilled;
       this.state.requestUnits = kept.requestUnits;
+      this.state.awakeMs = kept.awakeMs;
       this.state.release = kept.release;
       this.state.charges = kept.charges;
       this.state.near = kept.near;
@@ -562,14 +565,15 @@ export class CardTable extends DurableObject<Env> {
     const loose = this.unitsWithoutState;
     const requests = Math.floor(((s?.requestUnits ?? 0) + loose + carried) / REQUEST);
     const others = releases.length + charges.reduce((n, c) => n + c.keys.length, 0) + bills.filter(([day]) => Number(day) !== today).length;
-    if ((others > 0 || extra > 0 || requests > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
+    const awake = s?.awakeMs ?? 0;
+    if ((others > 0 || extra > 0 || requests > 0 || awake > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
     const mine = bills.find(([day]) => Number(day) === today);
     const budgets = tableBudgets(this.env);
     const first = charge(this.db, releases, charges);
     return {
       statements: [
         ...first,
-        ...bills.map(([day, n]) => tally(this.db, Number(day), n + (Number(day) === today ? extra : 0), Number(day) === today ? 1 + others : 0, Number(day) === today ? requests : 0)),
+        ...bills.map(([day, n]) => tally(this.db, Number(day), n + (Number(day) === today ? extra : 0), Number(day) === today ? 1 + others : 0, Number(day) === today ? requests : 0, Number(day) === today ? awake : 0)),
       ],
       today: { day: today, writes: mine ? mine[1] + extra : 0, rows: mine ? 1 + others : 0 },
       done: (results) => {
@@ -586,6 +590,7 @@ export class CardTable extends DurableObject<Env> {
           if (s) s.requestUnits = remainder;
         }
         if (!s) return;
+        if (awake > 0) s.awakeMs = (s.awakeMs ?? 0) - awake || undefined;
         for (const r of results.slice(first.length)) {
           const row = (r.results as { day: number; writes: number; requests: number }[])[0];
           if (row?.day !== today) continue;
@@ -606,7 +611,7 @@ export class CardTable extends DurableObject<Env> {
     const waiting = Object.entries(this.state?.unbilled ?? {});
     const total = waiting.reduce((sum, [, n]) => sum + n, 0);
     const today = utcDayOf(this.now());
-    const pending = (this.state?.release ?? []).length + (this.state?.charges ?? []).length > 0;
+    const pending = (this.state?.release ?? []).length + (this.state?.charges ?? []).length + (this.state?.awakeMs ?? 0) > 0;
     const every = this.state?.near === today ? 1 : TABLE_LIMITS.writesBilledEvery;
     if (extra === 0 && !pending && !this.requestsDue() && (total === 0 || (!always && total < every && waiting.every(([day]) => Number(day) === today)))) return;
     const b = this.billing(extra);
@@ -1753,7 +1758,7 @@ export class CardTable extends DurableObject<Env> {
     const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
     // And players past the daily number of hands (the free plan's storage
     // writes are shared by every table).
-    const holdRef = `${s.id}:${s.createdAt}:${s.hands + 1}` + (s.dealTries ? `.${s.dealTries}` : "");
+    const holdRef = (gameOf(s) === "lantern_quays" ? AWAKE_HOLD : "") + `${s.id}:${s.createdAt}:${s.hands + 1}` + (s.dealTries ? `.${s.dealTries}` : "");
     const { over, keys, full, held } = await this.overDailyHands(
       s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash)).map((x) => ({ account: x.account!, ip: x.ipKey })),
       now,
@@ -2272,7 +2277,7 @@ export class CardTable extends DurableObject<Env> {
     const budgets = tableBudgets(this.env);
     const rows = await this.db.batch<Record<string, number | string>>([
       ...bill.statements,
-      ...reserve(this.db, { day, utc, hold, keys, now, cost, mine, budgets }),
+      ...reserve(this.db, { day, utc, hold, keys, now, cost, mine, budgets, awakeMs: hold.startsWith(AWAKE_HOLD) ? CLOCK.handMax : undefined }),
     ]);
     const first = bill.statements.length;
     bill.done(rows.slice(0, first));
@@ -2309,6 +2314,7 @@ export class CardTable extends DurableObject<Env> {
   private async chargeHand(h: HandState): Promise<void> {
     this.chargeWrites(h);
     if (h.hold) {
+      if (h.hold.startsWith(AWAKE_HOLD)) this.state!.awakeMs = (this.state!.awakeMs ?? 0) + Math.min(Math.max(0, this.now() - h.startedAt), CLOCK.handMax);
       this.state!.release = [...(this.state!.release ?? []), h.hold];
       delete h.hold;
     }

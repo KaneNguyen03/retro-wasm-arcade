@@ -1,0 +1,1 @@
+ALTER TABLE table_writes ADD COLUMN quays_ms INTEGER NOT NULL DEFAULT 0;

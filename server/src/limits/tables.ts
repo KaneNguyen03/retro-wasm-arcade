@@ -64,22 +64,42 @@ export function charge(db: D1Database, releases: string[], charges: { keys: stri
   ];
 }
 
-export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number): D1PreparedStatement {
+/** The start of the hold of a game whose awake time is metered (Lantern Quays): a deal counts the games in play by it. */
+export const AWAKE_HOLD = "q:";
+
+/** A bill's row for a UTC day. `awakeMs`: milliseconds ended Lantern Quays games kept the table awake, as it estimates them; without any, the statement is the one every card table sends. */
+export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number, awakeMs = 0): D1PreparedStatement {
+  if (awakeMs <= 0) {
+    return db.prepare(
+      "INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests RETURNING day, writes, requests",
+    ).bind(day, writes, rows, requests);
+  }
   return db.prepare(
-    "INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests RETURNING day, writes, requests",
-  ).bind(day, writes, rows, requests);
+    "INSERT INTO table_writes (day, writes, d1_rows, requests, quays_ms) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests, quays_ms = quays_ms + excluded.quays_ms RETURNING day, writes, requests",
+  ).bind(day, writes, rows, requests, awakeMs);
 }
 
+/**
+ * A deal's statements. `awakeMs`, for a game whose awake time is metered
+ * (its `hold` starts with AWAKE_HOLD): the longest the game may last. The
+ * deal then also needs room for that much, and as much for every such game
+ * in play, under `TABLE_LIMITS.quaysAwakeMsDay`. Without it the statements
+ * are the ones every card table sends.
+ */
 export function reserve(
   db: D1Database,
-  deal: { day: number; utc: number; hold: string; keys: string[]; now: number; cost: number; mine: { writes: number; rows: number }; budgets: { d1Rows: number; writes: number; requestsStop: number } },
+  deal: { day: number; utc: number; hold: string; keys: string[]; now: number; cost: number; mine: { writes: number; rows: number }; budgets: { d1Rows: number; writes: number; requestsStop: number }; awakeMs?: number },
 ): D1PreparedStatement[] {
-  const { day, utc, hold, keys, now, cost, mine, budgets } = deal;
+  const { day, utc, hold, keys, now, cost, mine, budgets, awakeMs } = deal;
+  const room = "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?";
+  const binds = [cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold, budgets.requestsStop];
   return [
     db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands, d1_rows) VALUES (?, 0, 0, 1)").bind(utc),
-    db.prepare(
-      "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?",
-    ).bind(cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold, budgets.requestsStop),
+    awakeMs === undefined
+      ? db.prepare(room).bind(...binds)
+      : db
+          .prepare(room + " AND quays_ms + ? * (1 + (SELECT COUNT(*) FROM table_holds WHERE at > ? AND instr(ref, ?) = 1)) <= ?")
+          .bind(...binds, awakeMs, now - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, TABLE_LIMITS.quaysAwakeMsDay),
     db.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
     ...keys.map((k) =>
       db.prepare(
