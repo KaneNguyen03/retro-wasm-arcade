@@ -37,6 +37,8 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 // frame, so this is what a slow machine plays at anyway.
 const STEP_MS = 33;
 const UNLISTED = "bomb_factory";
+const AUTO_ROUNDS = { first: 3, tries: 24 };
+const ROUND_STILLS = { under_way: 400, overtime: 1845, shutdown: 1960 };
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
 // about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -1078,20 +1080,48 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("opens from ?game= in a test run", st.screen === "game" && st.game === UNLISTED && st.status === "running", `screen ${st.screen}, game ${st.game}, ${st.status}`);
       check("the page's game list leaves it out", !st.games.some((g) => g.id === UNLISTED), st.games.map((g) => g.id).join(", "));
-      if (!viewport.touch) {
-        await d.pad(1, 0, 6);
+      const round = (s) => (s.probe ? JSON.parse(s.probe) : { tick: 0, me: false });
+      const standsAt = async (tick) => {
+        for (const [speed, short] of [[64, 64], [4, 0]]) {
+          await d.speed(speed);
+          for (st = await d.state(); st.status === "running" && round(st).tick < tick - short; st = await d.state()) {
+            await d.frames(1);
+          }
+        }
+        await d.speed(1);
+        await d.frames(2);
+        st = await d.state();
+        return st.status === "running" && round(st).me;
+      };
+      let auto = AUTO_ROUNDS.first - 1;
+      let stands = false;
+      while (!stands && auto < AUTO_ROUNDS.first + AUTO_ROUNDS.tries - 1) {
+        auto += 1;
+        await d.open(baseUrl, query({ game: UNLISTED, auto }));
+        stands = await standsAt(ROUND_STILLS.shutdown);
       }
-      await d.speed(8);
-      await d.frames(40);
-      await d.speed(1);
-      await d.frames(2);
-      st = await d.state();
-      const probe = JSON.parse(st.probe);
-      check("the round is under way and still running", st.game === UNLISTED && st.status === "running" && probe.tick >= 150 && probe.standing >= 2, `${st.status} ${st.probe}`);
+      check("a round is found whose player's robot stands into the shutdown", stands, `?auto=${AUTO_ROUNDS.first} to ${auto}: ${st.status} ${st.probe}`);
+      await d.open(baseUrl, query({ game: UNLISTED, auto }));
+      const under = await standsAt(ROUND_STILLS.under_way);
+      const probe = round(st);
+      check("the round is under way and still running", under && st.game === UNLISTED && probe.tick >= ROUND_STILLS.under_way && probe.standing >= 2, `?auto=${auto}: ${st.status} ${st.probe}`);
       const field = st.targets.field;
-      const image = await shot("", "mid-round");
+      const image = await shot("", `mid-round (?auto=${auto})`);
       const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
       check("field is not blank", field && !isBlank(m), `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges`);
+      check("the player's robot stands in overtime", await standsAt(ROUND_STILLS.overtime), `${st.status} ${st.probe}`);
+      await shot("overtime", "overtime: the banner, the outer ring warned");
+      check("and when the outer ring is dark", await standsAt(ROUND_STILLS.shutdown), `${st.status} ${st.probe}`);
+      await shot("shutdown", "the shutdown: the outer ring dark, the next ring warned");
+      await d.speed(64);
+      const ended = await d.until((a) => a.status !== "running", 200);
+      await d.speed(8);
+      await d.frames(10);
+      await d.speed(1);
+      await d.frames(3);
+      st = await d.state();
+      check("the round ends on the results card with its reason", ended && Boolean(st.targets.reason && st.targets.again && st.targets.lobby), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
+      await shot("results", `the results: ${st.status}, score ${st.score}`);
     });
   }
 

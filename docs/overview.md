@@ -183,5 +183,6 @@ How a change is written, reviewed and merged is in the README,
   and Solitaire ([plan](cards.md)).
 - A new lobby.
 - Bomb Factory, an arena game: its simulation and bots are in `crates/arena`
-  ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)), and a plain client is
-  in the build, unlisted (`src/games/bomb_factory.rs`); it is not in the lobby yet.
+  ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)), and its client is in the
+  build, drawn and with sound, unlisted (`src/games/bomb_factory.rs`); it is not in the
+  lobby yet.

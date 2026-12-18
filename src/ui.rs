@@ -397,7 +397,12 @@ pub fn buddy_hue(name: &str) -> Color {
 /// `name`, with a visor and two eyes that blink now and then with `clock`
 /// (0 holds them open).
 pub fn buddy(c: Vec2, r: f32, name: &str, clock: f32) {
-    let hue = buddy_hue(name);
+    buddy_in(c, r, buddy_hue(name), clock);
+}
+
+/// [`buddy`] in a given hue: a seat's colour, where the seat and not the
+/// name says who it is.
+pub fn buddy_in(c: Vec2, r: f32, hue: Color, clock: f32) {
     let f = Frame::new(c + vec2(0.0, r * 0.12), 0.0, r / 20.0);
     f.seg(0.0, -14.0, 0.0, -19.0, 1.8, shade(hue, 0.7));
     f.disc(0.0, -20.0, 2.6, hue);

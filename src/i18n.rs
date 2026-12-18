@@ -369,6 +369,13 @@ strings! {
     WhyBoardCleared => "{}s to spare", "Còn dư {} giây";
     WhyGliderLost => "On flock {}", "Ở đàn {}";
     WhyBombFactory => "{} of {} robots knocked out", "Hạ {} trên {} robot";
+    BombEasy => "Easy robots", "Robot dễ";
+    BombNormal => "Normal robots", "Robot thường";
+    BombOvertime => "Overtime", "Tăng ca";
+    BombShutdown => "The floor shuts down from the edge", "Đóng xưởng: sàn tắt dần từ mép vào";
+    BombOwnCanister => "Caught by your own canister", "Dính bình của chính mình";
+    BombBeamed => "Caught in a robot's beam", "Dính tia của robot";
+    BombDarkFloor => "Caught on the dark floor", "Kẹt trên sàn đã tắt";
 
     @cards
     PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn

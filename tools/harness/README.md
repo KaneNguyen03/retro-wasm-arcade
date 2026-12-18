@@ -131,10 +131,15 @@ screens, where PLAY AGAIN must start a new run.
 
 **An unlisted game** (`bomb_factory`, `ArcadeGame::listed`). It must not be
 in `window.arcade.games`; its link without `?seed=` must show the lobby;
-with it, in a test run, the game must open and be running, and after about
-ten seconds of its round (fast-forwarded) it must still be running with the
-field drawn. The desktop walks a few frames with the keys first; the game
-has no touch controls yet. Picture: the round under way. That the game asks
+with it, in a test run, the game must open and be running. Then a whole
+round is played by a bot on the player's seat (`?auto=<n>`: round `n`, the
+same in the browser and in `cargo test`; the game has no touch controls
+yet). The check tries rounds from `AUTO_ROUNDS.first` until one has that
+robot standing when the outer ring of the floor is dark, plays it again and
+takes four pictures: the round under way with the field drawn, overtime
+with its banner and the outer ring warned (`-overtime`), the outer ring
+dark and the next one warned (`-shutdown`), and the results card with its
+reason line (`-results`). That the game asks
 no server for anything is not checked here (the check runs with no server
 at all): `an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run`
 in `src/main.rs` is the cover.
