@@ -63,4 +63,9 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
     expect(one("env.poc.d1_databases").database_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(one("env.poc.d1_databases").database_id).not.toBe(one("d1_databases").database_id);
   });
+
+  it("holds placeholders, never a real database id: the deploy scripts take it from the environment", () => {
+    expect(one("d1_databases").database_id).toBe("00000000-0000-0000-0000-000000000000");
+    expect(one("env.poc.d1_databases").database_id).toBe("00000000-0000-0000-0000-000000000001");
+  });
 });

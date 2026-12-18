@@ -1038,15 +1038,37 @@ cd server
 npm ci
 npx wrangler login                      # or export CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
 npx wrangler d1 create neon-arcade      # prints database_id = "<uuid>"
-# put that id in server/wrangler.toml, replacing 00000000-0000-0000-0000-000000000000
-npx wrangler d1 migrations apply DB --remote
-../scripts/build-rules-wasm.sh          # src/core.wasm, the card rules the tables load
-npx wrangler deploy                     # prints https://neon-arcade-api.<your-subdomain>.workers.dev
+# keep that id out of the repository: put D1_DATABASE_ID=<uuid> in an env
+# file of your own, outside the repository, and load it before a deploy
+cd ..
+D1_DATABASE_ID=<uuid> scripts/deploy-api.sh   # builds src/core.wasm, applies the migrations, publishes the Worker;
+                                              # prints https://neon-arcade-api.<your-subdomain>.workers.dev
 curl https://neon-arcade-api.<your-subdomain>.workers.dev/v1/health   # {"ok":true}
 ```
 
-Build `core.wasm` again before every deploy by hand (`scripts/deploy-api.sh`
-does): a Worker bundled with one built before a change to the rules
+**The database id is not in the repository.** `server/wrangler.toml` holds
+a placeholder (`00000000-0000-0000-0000-000000000000`; the PoC's ends in
+`1`), which is all that local development and the tests need.
+`scripts/deploy-api.sh` takes the real id from `D1_DATABASE_ID`, and
+`scripts/deploy-api-poc.sh` the PoC's from `D1_DATABASE_ID_POC`. Each
+writes a copy of the config with the id in place of its placeholder
+(`server/wrangler.deploy.toml`, git-ignored, removed when the script ends)
+and passes it to every wrangler call with `--config`; the pinned wrangler
+has no environment substitution in its config file. Without the variable,
+or with something that is not a database id, the script stops before any
+wrangler call. A bare `npx wrangler deploy` or `d1 migrations apply --remote`
+from `server/` would name the placeholder, not the database: deploy with
+the scripts.
+
+A D1 id is not a credential: it does nothing without an API token for the
+account. It is kept out as an infrastructure id a public repository has no
+need to show. The ids used until 2026-12-18 are still in this repository's
+history, which was not rewritten. The scripts never print the id; wrangler
+itself prints it when it applies migrations, on your terminal or, masked,
+in the Jenkins log (below).
+
+`scripts/deploy-api.sh` builds `core.wasm` again before every deploy: a
+Worker bundled with one built before a change to the rules
 interface refuses it (`core.wasm speaks interface …`) at the first card
 table, while `/v1/health` still answers. The first `wrangler deploy` on an
 account without a `workers.dev` subdomain asks you to pick one. No secret
@@ -1056,7 +1078,7 @@ use and kept in D1.
 ### 2. Turn it on in the game
 
 Put the URL in `web/arcade_net.js` (`var API_BASE = "https://neon-arcade-api.<subdomain>.workers.dev";`),
-commit the database id and the URL on a branch, open a pull request, and
+commit the URL (never the database id) on a branch, open a pull request, and
 merge it: Jenkins deploys the site as usual. To turn the server off again,
 set `API_BASE` back to `""`.
 
@@ -1070,12 +1092,18 @@ then it is skipped. To enable it:
 1. Give the `cloudflare-api-token` credential's token two more permissions:
    Account, Workers Scripts: Edit, and Account, D1: Edit (Cloudflare
    dashboard, My Profile, API Tokens, edit the token).
-2. In Jenkins, Manage Jenkins, System, Global properties, Environment
+2. In Jenkins, Manage Jenkins, Credentials: add a credential of kind
+   Secret text with the ID `d1-database-id`, holding the production
+   database's id. The stage binds it as `D1_DATABASE_ID`, and Jenkins masks
+   it in the build log. Do this before the next step: with `DEPLOY_API` on
+   and no such credential, the stage fails.
+3. In Jenkins, Manage Jenkins, System, Global properties, Environment
    variables (or the job's own configuration): `DEPLOY_API` = `true`.
 
-`scripts/deploy-api.sh` refuses to run while the placeholder database id is
-in `wrangler.toml`. `scripts/test-deploy-api.sh` tests it against a fake
-wrangler.
+`scripts/deploy-api.sh` refuses to run without `D1_DATABASE_ID`.
+`scripts/test-deploy-api.sh` tests it and `scripts/deploy-api-poc.sh`
+against a fake wrangler: the id reaches wrangler only in the generated
+config, the tracked file is not changed, and the id is not printed.
 
 ### 4. Google sign-in (optional)
 

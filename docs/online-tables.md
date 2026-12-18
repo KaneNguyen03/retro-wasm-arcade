@@ -1698,20 +1698,18 @@ For the owner, with your own Cloudflare login (the agent never uses
 credentials):
 
 ```sh
-# Steps 1 to 3 in one go, always with --env poc: scripts/deploy-api-poc.sh
-# 1. Build the rules and install the server's packages.
-scripts/build-rules-wasm.sh
+# 1. Install the server's packages and sign in.
 cd server && npm ci
-
-# 2. The PoC's database.
 npx wrangler login                                  # or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID in the environment
-# (done once; its id is in server/wrangler.toml under [[env.poc.d1_databases]])
-npx wrangler d1 migrations apply DB --remote --env poc
-
-# 3. The PoC's Worker (and its two Durable Object classes).
-npx wrangler deploy --env poc                       # prints https://neon-arcade-api-poc.<subdomain>.workers.dev
-curl https://neon-arcade-api-poc.<subdomain>.workers.dev/v1/health    # {"ok":true}
 cd ..
+
+# 2 and 3. The rules, the migrations of the PoC's database and the PoC's
+#    Worker (with its two Durable Object classes), every wrangler call with
+#    --env poc. The database's id is not in the repository (docs/backend.md,
+#    "Provisioning and deploy"): the script takes it from D1_DATABASE_ID_POC
+#    and stops without it.
+D1_DATABASE_ID_POC=<uuid> scripts/deploy-api-poc.sh  # prints https://neon-arcade-api-poc.<subdomain>.workers.dev
+curl https://neon-arcade-api-poc.<subdomain>.workers.dev/v1/health    # {"ok":true}
 
 # 4. The PoC's page (POC_API_BASE in web/arcade_net.js is already that URL;
 #    it is used only on poc.neon-arcade-f2w.pages.dev, never on the live site):
@@ -1729,14 +1727,15 @@ room, CREATE ROOM, SHARE LINK. The share links point at the PoC page
 ## Production deploy
 
 The production API is provisioned and live (`docs/backend.md`; its D1 id
-is in `server/wrangler.toml` and `API_BASE` in `web/arcade_net.js`). Since
+is the owner's `D1_DATABASE_ID`, not in the repository, and `API_BASE` is in
+`web/arcade_net.js`). Since
 `API_BASE` is set, **merging this pull request unlocks the Online room on the
 live site**, so the Worker with the tables must be deployed with it (before,
 or right after Jenkins deploys the site); until then the Online room answers
 "Something went wrong".
 
 ```sh
-scripts/deploy-api.sh
+D1_DATABASE_ID=<uuid> scripts/deploy-api.sh
 #   builds server/src/core.wasm (scripts/build-rules-wasm.sh),
 #   applies migrations/0003_tables.sql and 0004_table_limits.sql to the
 #   production D1 (--remote),
@@ -1744,8 +1743,8 @@ scripts/deploy-api.sh
 #   Durable Object classes (migration tag tables-v1)
 ```
 
-or, by hand, from `server/` after `scripts/build-rules-wasm.sh`:
-`npx wrangler d1 migrations apply DB --remote` then `npx wrangler deploy --env=""`.
+The script is the only way: `server/wrangler.toml` holds a placeholder
+database id, and the script is what puts the real one in.
 With `DEPLOY_API=true` in Jenkins, its `Deploy API` stage runs
 `scripts/deploy-api.sh` after the site on every push to `main`.
 

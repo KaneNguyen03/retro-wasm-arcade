@@ -3,27 +3,40 @@
 # apply new D1 migrations, then publish the Worker. docs/backend.md has the
 # one-time provisioning this needs first.
 #
-#   scripts/deploy-api.sh
+#   D1_DATABASE_ID=<the production database's id> scripts/deploy-api.sh
 #
 # Auth as for scripts/deploy.sh: CLOUDFLARE_API_TOKEN and
 # CLOUDFLARE_ACCOUNT_ID (CI), or a previous `npx wrangler login`. The token
 # needs Workers Scripts: Edit and D1: Edit on the account.
 #
-# Refuses to run while server/wrangler.toml still has the placeholder
-# database id. WRANGLER replaces the wrangler command (tests use a fake).
+# server/wrangler.toml holds only a placeholder database id. The real one
+# comes from D1_DATABASE_ID and goes into a copy of the config,
+# server/wrangler.deploy.toml (git-ignored, removed on exit), which every
+# wrangler call here gets with --config. Refuses to run without the id, and
+# never prints it. WRANGLER replaces the wrangler command (tests use a fake).
 set -euo pipefail
 
 for arg in "$@"; do
-  echo "usage: scripts/deploy-api.sh" >&2
+  echo "usage: D1_DATABASE_ID=<id> scripts/deploy-api.sh" >&2
   echo "unknown option $arg" >&2
   exit 2
 done
 
 cd "$(dirname "$0")/../server"
 
-if grep -q 'database_id = "00000000-0000-0000-0000-000000000000"' wrangler.toml; then
-  echo "deploy-api: server/wrangler.toml still has the placeholder D1 database id." >&2
-  echo "Create the database once (docs/backend.md, \"Provisioning\") and put its id there." >&2
+PLACEHOLDER=00000000-0000-0000-0000-000000000000
+id="${D1_DATABASE_ID:-}"
+if [[ ! "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ || "$id" == 00000000-0000-0000-0000-* ]]; then
+  echo "deploy-api: D1_DATABASE_ID is missing or is not a D1 database id." >&2
+  echo "Set it to the production database's id (docs/backend.md, \"Provisioning and deploy\"): the repository holds only a placeholder. Nothing was deployed." >&2
+  exit 1
+fi
+config=wrangler.deploy.toml
+logs="$(mktemp -d)"
+trap 'rm -rf "$config" "$logs"' EXIT
+sed "s/\"$PLACEHOLDER\"/\"$id\"/" wrangler.toml >"$config"
+if ! grep -qxF "database_id = \"$id\"" "$config"; then
+  echo "deploy-api: server/wrangler.toml has no placeholder database id ($PLACEHOLDER) to replace. Nothing was deployed." >&2
   exit 1
 fi
 
@@ -42,10 +55,8 @@ if [[ -x ../scripts/build-rules-wasm.sh ]]; then
 fi
 
 echo "deploy-api: applying D1 migrations"
-"${WRANGLER_CMD[@]}" d1 migrations apply DB --remote
+"${WRANGLER_CMD[@]}" d1 migrations apply DB --remote --config "$config"
 echo "deploy-api: publishing the Worker"
-logs="$(mktemp -d)"
-trap 'rm -rf "$logs"' EXIT
-WRANGLER_LOG_PATH="$logs/wrangler.log" "${WRANGLER_CMD[@]}" deploy
+WRANGLER_LOG_PATH="$logs/wrangler.log" "${WRANGLER_CMD[@]}" deploy --config "$config"
 echo "deploy-api: $(grep -hiE 'total upload|startup time' "$logs/wrangler.log" 2>/dev/null | paste -sd ';' - | grep . || echo 'no upload size or startup time in the wrangler log')"
 echo "deploy-api: done"

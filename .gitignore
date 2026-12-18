@@ -4,4 +4,5 @@ dist/
 harness-out/
 node_modules/
 server/src/core.wasm
+server/wrangler.deploy.toml
 crates/core-wasm/tests/fixtures/new/
