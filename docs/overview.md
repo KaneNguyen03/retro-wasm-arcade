@@ -153,7 +153,8 @@ decisions: [adr/](adr/README.md).
   example, a RustSec advisory not reviewed in `deny.toml`, or a high or critical
   advisory in production npm dependencies ([security.md](security.md)).
 - **CI/CD with a live check.** Jenkins runs the stages of `scripts/check.sh`, including
-  a wasm size budget (the build fails above 420,000 bytes gzipped or 1,000,000 raw; the
+  a wasm size budget (the build fails above 520,000 bytes gzipped or 1,200,000 raw, a
+  temporary ceiling until the client is split into one bundle per game family; the
   pull request check's build of 2026-12-18 was 418,075 bytes gzipped and 909,180 raw). On `main` it deploys `dist/` to Cloudflare Pages, checks that
   both production URLs serve the exact wasm it just built, and reports the result to
   GitHub as a commit status.

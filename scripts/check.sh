@@ -125,13 +125,15 @@ SKIPPED=78
 
 # The wasm may not grow past these without someone deciding so: it is what
 # every player downloads. The budget that matters is the compressed size
-# (gzip -9), close to what Cloudflare Pages sends: 369,615 bytes on
-# 2026-11-29 (891,216 raw) when the owner moved the budget to it, about 14%
-# headroom. The raw size keeps a hard ceiling of 1,000,000 bytes, the most
-# the owner allowed for it. Raise either on purpose, in its own commit.
+# (gzip -9), close to what Cloudflare Pages sends. Both are a temporary
+# bridge: the owner raised them on 2026-12-18, from 420,000 compressed and
+# 1,000,000 raw, so that Bomb Factory and the next card game can ship. The
+# wasm was 418,075 bytes compressed (909,180 raw) that day, about 418 KB.
+# When the client is split, one ceiling per game bundle replaces the bridge.
+# Raise either on purpose, in its own commit.
 WASM=dist/retro-wasm-arcade.wasm
-export WASM_GZIP_BUDGET_BYTES=420000
-export WASM_BUDGET_BYTES=1000000
+export WASM_GZIP_BUDGET_BYTES=520000
+export WASM_BUDGET_BYTES=1200000
 # The server's own wasm counts toward the Worker's size and startup limits
 # (https://developers.cloudflare.com/workers/platform/limits/).
 export SERVER_WASM_BUDGET_BYTES=262144

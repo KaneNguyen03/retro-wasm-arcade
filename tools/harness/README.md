@@ -144,7 +144,8 @@ the music switch in the settings sheet must store "effects only" in localStorage
 setting must survive another reload. Nothing checks what it sounds like.
 
 **Wasm size.** Shown in the contact sheet. `scripts/check.sh` fails its
-build step when the wasm passes `WASM_BUDGET_BYTES` (900,000 bytes).
+build step when the wasm passes `WASM_GZIP_BUDGET_BYTES` compressed or
+`WASM_BUDGET_BYTES` raw (both set in `scripts/check.sh`).
 
 If a game ends before its scripted player has scored (input lands on
 slightly different frames from run to run), the game is started again, up
