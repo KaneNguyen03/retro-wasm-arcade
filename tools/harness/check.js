@@ -36,6 +36,7 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 // Game time per frame, in ms. The hub never advances more than 1/30 s in a
 // frame, so this is what a slow machine plays at anyway.
 const STEP_MS = 33;
+const UNLISTED = "bomb_factory";
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
 // about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -1064,6 +1065,37 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       rec.info = `best ${bests[game.id]}${reached.length ? ", reached " + reached.join(" and ") : ""}; ${timing.join(", ")}`;
     });
     current.play = play.scripted ? `plays/${game.id}.js` : "generic input";
+  }
+
+  if (!opts.games || opts.games.includes(UNLISTED)) {
+    await record(UNLISTED, async ({ check, shot }) => {
+      check("it is not in the game list", !games.some((g) => g.id === UNLISTED), games.map((g) => g.id).join(", "));
+      const away = [];
+      const leaving = (r) => {
+        if (!r.url().startsWith(baseUrl) && !r.url().startsWith("data:")) away.push(r.url());
+      };
+      page.on("request", leaving);
+      await d.open(baseUrl, query({ game: UNLISTED }));
+      let st = await d.state();
+      check("opens from ?game= in a test run", st.screen === "game" && st.game === UNLISTED && st.status === "running", `screen ${st.screen}, game ${st.game}, ${st.status}`);
+      check("the page's game list leaves it out", !st.games.some((g) => g.id === UNLISTED), st.games.map((g) => g.id).join(", "));
+      if (!viewport.touch) {
+        await d.pad(1, 0, 6);
+      }
+      await d.speed(8);
+      await d.frames(40);
+      await d.speed(1);
+      await d.frames(2);
+      st = await d.state();
+      const probe = JSON.parse(st.probe);
+      check("the round is under way", st.game === UNLISTED && probe.tick >= 150 && probe.standing >= 1, st.probe);
+      const field = st.targets.field;
+      const image = await shot("", "mid-round");
+      const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
+      check("field is not blank", field && !isBlank(m), `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges`);
+      page.off("request", leaving);
+      check("nothing is asked of any server", away.length === 0, away.join(", "));
+    });
   }
 
   // --- Reload: best scores, then into a game from the menu ------------------

@@ -143,6 +143,7 @@ strings! {
     LineTienLen => "Play out all your cards first", "Đánh hết bài trước là thắng";
     LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
     LineQuays => "Roll, buy land and build hotels", "Cờ địa ốc · Mua đất và xây nhà";
+    LineBombFactory => "Outlast the factory's robots", "Trụ lại sau cùng giữa các robot";
     QLocal => "Same device", "Chơi chung máy";
     QStart => "Play here", "Chơi ngay";
     QPeople => "Players", "Người";
@@ -350,6 +351,7 @@ strings! {
     Time => "Time", "Giờ";
     Goal => "Goal", "Mục tiêu";
     PairsLeft => "Pairs left", "Cặp còn";
+    BombRobots => "Robots", "Robot";
     Gun => "Gun", "Súng";
     Fire => "Fire", "Bắn";
     TimeUp => "Time's up", "Hết giờ";
@@ -366,6 +368,7 @@ strings! {
     WhyPairsLeft => "{} pairs left", "Còn {} cặp";
     WhyBoardCleared => "{}s to spare", "Còn dư {} giây";
     WhyGliderLost => "On flock {}", "Ở đàn {}";
+    WhyBombFactory => "{} of {} robots knocked out", "Hạ {} trên {} robot";
 
     @cards
     PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn
@@ -489,6 +492,7 @@ fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
         "tien_len" => ["Nhấn chọn bài, rồi bấm Đánh", "Mũi tên+Lên chọn, Xuống qua"],
         "lantern_quays" => ["Chạm hoặc dùng phím mũi tên", "Phím cách để xác nhận"],
         "poker" => ["Nhấn một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
+        "bomb_factory" => ["Mũi tên hoặc WASD: di chuyển", "Space hoặc Enter: đặt bình"],
         _ => return None,
     })
 }
@@ -502,6 +506,7 @@ pub fn game_line(id: &str) -> Option<S> {
         "tien_len" => S::LineTienLen,
         "poker" => S::LinePoker,
         "lantern_quays" => S::LineQuays,
+        "bomb_factory" => S::LineBombFactory,
         _ => return None,
     })
 }

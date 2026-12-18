@@ -10,6 +10,7 @@ pub mod star_flock;
 pub mod tien_len;
 pub mod poker;
 pub mod lantern_quays;
+pub mod bomb_factory;
 
 #[cfg(test)]
 mod contract;
@@ -223,6 +224,18 @@ pub trait ArcadeGame {
     fn added(&self) -> u32 {
         0
     }
+
+    /// Whether players can find the game. An unlisted game is in no lobby
+    /// list, takes no run ticket and reports no run: it is in the build
+    /// before the server knows its id. A test run opens it with `?game=`.
+    fn listed(&self) -> bool {
+        true
+    }
+}
+
+/// How many games of `games` are listed: they come first, in menu order.
+pub fn listed(games: &[Box<dyn ArcadeGame>]) -> usize {
+    games.iter().take_while(|g| g.listed()).count()
 }
 
 /// How long the hub tags a game New, in days.
@@ -294,5 +307,6 @@ pub fn all() -> Vec<Box<dyn ArcadeGame>> {
         Box::new(tien_len::TienLen::new()),
         Box::new(poker::Poker::new()),
         Box::new(lantern_quays::LanternQuays::new()),
+        Box::new(bomb_factory::BombFactory::new()),
     ]
 }

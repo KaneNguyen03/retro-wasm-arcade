@@ -69,7 +69,29 @@ pub const BOARD_RANK_CAP: u32 = 1000;
 
 /// The games that earn points, by `ArcadeGame::id`: the server keeps limits
 /// for exactly these and refuses a run of any other.
-pub const GAME_IDS: [&str; 6] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays"];
+pub const GAME_IDS: [&str; 7] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays", "bomb_factory"];
+
+/// Bomb Factory against bots: points for a bot by its level, Easy then
+/// Normal. A bot gives them once when the player's own beam knocks it out
+/// and once more when it goes out while the player still stands.
+pub const BOMB_BOT_SCORE: [u32; 2] = [50, 100];
+/// Bomb Factory's points for finishing a round, whatever happened in it.
+pub const BOMB_TAKE_PART: u32 = 25;
+/// The most bots a Bomb Factory round seats beside the player.
+pub const BOMB_BOTS: u32 = 3;
+/// The most a Bomb Factory round scores: every bot Normal, each knocked out
+/// by the player's own beam while the player stands.
+pub const BOMB_MAX_SCORE: u32 = BOMB_TAKE_PART + BOMB_BOTS * 2 * BOMB_BOT_SCORE[1];
+/// Whole seconds before which no Bomb Factory bot can be out: a first
+/// canister has to open the start pocket, its beam has to burn out, three
+/// tiles are walked and a second canister has to go off, 121 ticks of the
+/// simulation in all (`src/games/bomb_factory.rs` holds the count to the
+/// simulation's constants).
+pub const BOMB_FIRST_OUT_SECONDS: u32 = 6;
+/// The shortest a Bomb Factory win may last on the server's clock, and the
+/// time in which a round may reach its full score: a ticket may reach the
+/// server up to [`MIN_RUN_SECONDS`] late.
+pub const BOMB_MIN_WIN_SECONDS: u32 = BOMB_FIRST_OUT_SECONDS - MIN_RUN_SECONDS;
 
 pub const QUAYS_SEATS: usize = 4;
 pub const QUAYS_ROUNDS: u8 = 12;

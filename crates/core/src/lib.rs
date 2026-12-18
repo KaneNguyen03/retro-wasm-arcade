@@ -45,6 +45,7 @@ pub const GAME_RULES: [GameRules; GAME_IDS.len()] = [
     GameRules { id: "tien_len", max_score: 3_000, per_second: 60, burst: 1_000, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(15), quick_win_score: Some(proto::TIEN_LEN_QUICK_WIN_SCORE) },
     GameRules { id: "poker", max_score: 610, per_second: 60, burst: 610, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(2), quick_win_score: None },
     GameRules { id: "lantern_quays", max_score: proto::QUAYS_MAX_SCORE, per_second: 90, burst: 240, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(10), quick_win_score: None },
+    GameRules { id: "bomb_factory", max_score: proto::BOMB_MAX_SCORE, per_second: (proto::BOMB_MAX_SCORE - proto::BOMB_TAKE_PART) / proto::BOMB_MIN_WIN_SECONDS, burst: proto::BOMB_TAKE_PART, min_seconds: proto::MIN_RUN_SECONDS, min_win_seconds: Some(proto::BOMB_MIN_WIN_SECONDS), quick_win_score: None },
 ];
 
 /// Why the server refuses a run's result. The number is the code
@@ -144,6 +145,21 @@ mod tests {
         assert_eq!(judge(i, 421.0, false, 2.0), Err(Refused::ScoredTooFast));
         assert_eq!(judge(i, 1_320.0, true, 12.0), Ok(()));
         assert_eq!(judge(i, 1_321.0, true, 120.0), Err(Refused::ScoreOutOfRange));
+    }
+
+    #[test]
+    fn bomb_factory_checks_the_score_ceiling_the_win_time_and_the_rate() {
+        let i = at("bomb_factory");
+        assert_eq!((GAME_RULES[i].max_score, GAME_RULES[i].per_second, GAME_RULES[i].burst, GAME_RULES[i].min_win_seconds), (625, 150, 25, Some(4)));
+        assert_eq!(judge(i, 625.0, true, 4.0), Ok(()));
+        assert_eq!(judge(i, 626.0, true, 120.0), Err(Refused::ScoreOutOfRange));
+        assert_eq!(judge(i, 225.0, true, 3.99), Err(Refused::WinTooFast));
+        assert_eq!(judge(i, 225.0, true, 4.0), Ok(()));
+        assert_eq!(judge(i, 25.0, false, 2.0), Ok(()));
+        assert_eq!(judge(i, 25.0, false, 1.99), Err(Refused::TooShort));
+        assert_eq!(judge(i, 325.0, false, 2.0), Ok(()));
+        assert_eq!(judge(i, 326.0, false, 2.0), Err(Refused::ScoredTooFast));
+        assert_eq!(judge(i, 0.0, false, 0.0), Ok(()));
     }
 
     #[test]

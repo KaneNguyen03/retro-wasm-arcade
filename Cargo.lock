@@ -300,6 +300,7 @@ dependencies = [
 name = "retro-wasm-arcade"
 version = "0.1.0"
 dependencies = [
+ "arena",
  "cards",
  "macroquad",
  "proto",

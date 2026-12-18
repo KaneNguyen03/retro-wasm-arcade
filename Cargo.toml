@@ -11,6 +11,7 @@ publish = false
 macroquad = { version = "0.4", default-features = false }
 # The card rules (Tiến lên) and bots, with no rendering, so a server can run
 # the same rules; see crates/cards and docs/cards.md.
+arena = { path = "crates/arena" }
 cards = { path = "crates/cards" }
 proto = { path = "crates/proto" }
 quays = { path = "crates/quays" }
