@@ -2,7 +2,7 @@
 
 - Status: Accepted; amended 2026-12-08 (its one exception, the Poker stand-in, is gone, below) and 2026-12-17 (the seeded generator moved to `crates/rng`, below)
 - Date: 2026-11-28 (wasm boundary, `f4077d3`); the crate itself is older
-- Source: `crates/cards/src/lib.rs`, `crates/core-wasm/src/lib.rs`, `server/src/tables/rules.ts`, README "Architecture", `docs/cards.md`; the drift reasoning in Context is inferred from the code
+- Source: `crates/cards/src/lib.rs`, `crates/core-wasm/src/lib.rs`, `server/src/tables/rules.ts`, `docs/overview.md` "Architecture", `docs/cards.md`; the drift reasoning in Context is inferred from the code
 
 ## Context
 
