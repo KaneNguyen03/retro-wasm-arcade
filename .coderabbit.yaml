@@ -263,7 +263,8 @@ reviews:
         Keep this game out of stakes and table points. Only revealed rolls and accepted choices go to clients.
         Debt here: tables/table.ts mixes the framework and three games (branches on game id); swallowed errors
         in alarms, commit or report paths; magic numbers outside tables/config.ts and limits/budgets.ts.
-        Domains (docs/adr/0010, docs/architecture.md "Server domains"): one Worker, one D1, folders shared, limits,
+        Domains (docs/adr/0010 and 0013, docs/architecture.md "Server domains"): the platform Worker, the only
+        script with a D1 binding; one D1, folders shared, limits,
         auth, board, coins, runs, tables, and index.ts as the router. Another domain is reached only through its
         api.ts along the graph; each table is written only by its domains, whose functions return statements the
         caller commits in one batch. Flag a credit split across two batches (points, play coins, the ledger's

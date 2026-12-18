@@ -1,0 +1,138 @@
+# 0013. A game hub: one platform Worker, and a service per real-time game
+
+- Status: Accepted
+- Date: 2026-12-18
+- Source: the owner's decisions of 2026-12-18 on the game-hub plan, after three designs were compared and judged (the one that keeps today's Worker as the platform scored highest on the safety of money and of the free plan); this PR. Replaces the "one Worker" decision of [ADR 0010](0010-modular-monolith-not-microservices.md) and keeps the rest of it.
+
+## Context
+
+The arcade becomes a game hub, and shipping games comes first. Five games
+are live, Lantern Quays is on `main` with private rooms, and the bomb arena
+has its rules and bots
+([ADR 0011](0011-arena-lockstep-with-a-server-clock.md)) but no room on the
+server.
+
+ADR 0010 kept one Worker and named what that does not give: independent
+deploys and fault isolation. Both now cost something real:
+
+- A deploy of the Worker restarts every card table.
+- A real-time room keeps its round in memory. A deploy or an eviction voids
+  the rounds in play (ADR 0011), so a room deployed with everything else is
+  voided by every server change.
+
+What cannot be split is money. On the free plan a D1 batch is one
+transaction in one database, and nothing is a transaction across Workers or
+databases. Points and coins are credited in five places, each one batch:
+`finishRun`, `bank`, `claimDaily`, `settleHand` and `refundHand`. A run's
+ticket is spent in the batch that credits it, so score runs and the ledger
+cannot be two services either.
+
+Every free quota is the Cloudflare account's, not a service's
+(ADR 0010, [ADR 0004](0004-cloudflare-free-plan-with-budgets.md)). A split
+adds no room; it only changes what a deploy restarts and what a fault
+reaches.
+
+The client is one page and one wasm, 418,075 bytes gzipped on 2026-12-18.
+Its ceiling in `scripts/check.sh` was raised that day as a bridge, from
+420,000 to 520,000 bytes gzipped and from 1,000,000 to 1,200,000 raw
+(#181), until the client is split.
+
+## Decision
+
+**The platform.** Today's Worker, with its name and its address, is the
+platform. It keeps the gateway, accounts and sign-in, score runs, points,
+coins, the weekly board, every quota, the cron, the migrations, the card
+tables (`CardTable`) and the lobby (`TableLobby`). It is the only script
+with a D1 binding. Inside it ADR 0010 stands as written: the domain
+folders, their graph, their writers and the check that holds them.
+
+**A game service.** A real-time game gets its own Worker script with one
+Durable Object class. It has no D1 binding, no cron and no public address
+(no `workers.dev` address, no route). The platform reaches it; players
+never do. It speaks to the platform through the contract in
+[`docs/game-services.md`](../game-services.md): open a round, report seats,
+report a result. The first one is the bomb arena. None exists yet: this
+record decides the shape, and the contract is a design until the first
+service is built against it.
+
+**The money invariant** is ADR 0010's, kept word for word:
+
+> The money invariant, a hard rule: **one credit is never split across two
+> batches, Workers, databases or domains.** A run's result stays one
+> `db.batch`: the ticket spent, its points, the play coins capped from those
+> points, the account, the coin ledger's row with `balance_after` read from
+> the account in the same transaction, then the week. A table's `bank()` stays
+> one batch too: the `hand_points` row, the account and the week only when
+> that row is new, and the rows counted in the tables' tally. Moving code into
+> folders keeps those statements, their order and their batch;
+> `server/test/credit-batches.test.ts` pins both batches' SQL text and order.
+
+In the hub this means a credit of points or coins happens entirely inside
+one service, the platform, in one D1 batch. A game service sends ranks and
+a random round key, for a round the platform opened and for the seats it
+opened it with. The platform computes the points, for the seats whose
+person played them, and credits them once, in the existing `bank()` batch;
+a repeated result credits nothing more. It holds by construction: a script
+without a D1 binding cannot write points or coins.
+
+**The client** is one hub: one page, the Rust lobby, one address for the
+server. It is split into bundles per game family when its size requires it,
+not before, and the hub's file keeps its name.
+
+**Deliberately not done:**
+
+- **No ledger Worker.** Points and coins stay with score runs in the
+  platform: the ticket's spend and the credit are one batch.
+- **No second database.** The daily caps are read inside the credit's
+  batch, and a batch is one database.
+- **No moving of the card table classes.** `CardTable` and `TableLobby`
+  stay in the platform's script. Handing a class to another Worker is four
+  deploys, and a Worker cannot be rolled back past one
+  ([Durable Object migrations](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/),
+  read 2026-12-18). The page does not say that stored data and object
+  names survive it, so open tables, room codes and queued weekly points
+  would ride on an untried step.
+
+## Consequences
+
+- **Money is safe by where the binding is.** When the first game service
+  lands, two checks pin it: a server test that only the platform's wrangler
+  config declares `d1_databases` and that a game service has no public
+  address, route or cron; and an architecture rule that a service's folder
+  holds no SQL and does not import `auth`, `coins`, `runs`, `board` or
+  `limits`. Neither exists yet, because no service does.
+- **What a faulty game service can do at worst.** With points: have the
+  platform credit its own game's registered points, per round the platform
+  opened, to seats that sat in that round, inside each account's daily
+  points cap. `own` is the room's word, whether or not the person played.
+  It cannot name coins, totals, a day or a week, another game's rounds or
+  another account's balance. With quota: its usage is its
+  own word. A room that reports less than it used spends more of the
+  account's Durable Object quota than the platform counts, and a spent day
+  stops every object, card tables included. The platform counts every
+  round at the game's registered most, whatever the room reports, which
+  bounds the count, not the use.
+- **Deploys.** A change to a game service restarts only its own rooms, and
+  a platform deploy does not void its rounds. A platform deploy still
+  restarts the card tables: that is not gained.
+- **Deploy order.** A game service is deployed, switched off, before the
+  platform that binds its class. A script the platform still binds is never
+  deleted; it is switched off.
+- **The free plan.** No quota is added. The account holds two Worker
+  scripts today (production and the PoC) and four with the first game
+  service and its PoC twin; D1 stays at two databases of ten.
+- **One place counts.** The cap of two tables and two hosted rooms per
+  account stays in the one lobby object; a game service reports its seats
+  to it through the platform. The daily usage stays in the one
+  `table_writes` row per UTC day.
+- **Three platform facts are not verified** and are measured on the PoC
+  before the first room is written (`docs/game-services.md`, "Not
+  verified"): whether the free plan counts 20 socket messages as one
+  Durable Object request; whether a service-binding call counts toward the
+  100,000 Worker requests a day; and whether a socket can be handed to
+  another Worker's object. If the third fails, the arena's room lives in
+  the platform's script: the independence is lost and the game is kept.
+- Revisit when: a measured fact above is false; a deploy of the platform
+  dropping seated card players becomes a real complaint (then the class
+  move, with its four deploys, is weighed again); or a paid plan makes a
+  second database or a queue cheap enough to change what money can cross.

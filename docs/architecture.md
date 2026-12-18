@@ -84,8 +84,12 @@ Every group may use `proto`.
 
 ### Server domains (`server/src`)
 
-One Worker and one D1 database, split into domain folders
-([ADR 0010](adr/0010-modular-monolith-not-microservices.md)). The code
+The platform Worker and its one D1 database, split into domain folders
+([ADR 0010](adr/0010-modular-monolith-not-microservices.md)). It is the
+only script with a D1 binding: a real-time game gets a Worker of its own,
+with one Durable Object class and no D1, reached from the platform
+([ADR 0013](adr/0013-game-hub-platform-and-game-services.md),
+[contract v1](game-services.md)). None exists yet. The code
 moved into them one pull request at a time (M2 `coins/`, M3 `auth/`, M4
 `limits/`, M5 `board/`, M6 `runs/`, M7 the thin router and the table
 budgets split by owner, M8 `time.ts` into `shared/` and `readOut` into
