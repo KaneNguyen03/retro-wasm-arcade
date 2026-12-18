@@ -3,8 +3,8 @@
 The card games share one rules engine, the crate `crates/cards` (no
 drawing, no dependencies, `no_std` with `alloc`), so that the browser game
 and the server behind the online tables run exactly the same rules.
-On it: **Tiến lên** and **Poker** (done), then planned **Phỏm**, **Mậu binh**, **Xì dách** and a solo **patience** game
-(Solitaire).
+On it: **Tiến lên** and **Poker** (done), **Xếp bài** (Solitaire: its rules are in, its
+client is next), then planned **Phỏm**, **Mậu binh** and **Xì dách**.
 
 Card games here are for fun. Offline, against bots, they are practice:
 the arcade score is the only reward and no coins are won or lost. At
@@ -21,6 +21,7 @@ rules never see coins, only whole *units* of the table's stake (see
 | `game` | the `Game` trait every game implements, and `Settlement` |
 | `tien_len` | `Table` (one hand of Tiến lên), `classify`, `beats`, `is_chop`, `penalty`, `leftover`, `instant_win`, `plays` |
 | `bot` | `choose(table, seat, level, rng)` for `Level::Easy`, `Normal`, `Hard` |
+| `solitaire` | `Table` (one game of Klondike patience), `Move` and its byte, `replay`; see "Solitaire (Xếp bài)" |
 
 Card numbers follow Tiến lên order (3 lowest ... A, 2 highest; ♠ < ♣ < ♦
 < ♥), so comparing numbers compares cards there. Other games use
@@ -617,6 +618,69 @@ Tiến lên's felt, action area and seat pods:
 The entry screen keeps the fixed field for now.
 During an online hand LEAVE and SHARE are off the table: the app bar's
 back asks before leaving.
+
+## Solitaire (Xếp bài)
+
+Klondike, the public-domain patience game, for one player:
+`crates/cards/src/solitaire.rs`. The rules engine is in; the client, the
+game id and its score limits come in the next pull requests. It is this
+hub's own game: none of another product's names, card backs, layout or win
+animation.
+
+**Rules chosen.** Seven columns dealt one to seven cards, the top one face
+up; the other 24 are the stock. One card is drawn at a time and the waste
+is turned over as often as the player likes. A column takes a card one rank
+lower and of the other colour, an empty column only a king; a foundation
+takes its suit from the ace up. A column's face-up cards move as a run: the
+run that moves is the one whose first card fits where it goes (there is at
+most one). A card may come back from a foundation to a column. A bared card
+turns face up by itself. A game is over when it is won or after
+`MAX_MOVES` (1,000) moves.
+
+**Moves, undo and replay.** A move is one byte: the pile a card leaves in
+the high four bits, the pile it reaches in the low four (columns 0 to 6,
+the waste 7, the stock 8, the card's own foundation 9; 9 to 12 are the four
+foundations a card comes back from). A `Table` keeps its seed and the moves
+it accepted. Undo plays all but the last move again from the deal;
+`replay(seed, bytes)` gives the `Outcome` (won, score) or the first
+refusal, for a server that checks a run. `Table::hash` is FNV-1a over the
+piles: the same position gives the same number however it was reached.
+The module denies the lints `crates/arena` denies (no index, unwrap or
+arithmetic that can panic, no float arithmetic) and forbids unsafe code.
+
+**Score.** 10 for each card on a foundation; a win adds 600 less one for
+each move, at least 100. A win takes at least 76 moves (52 cards home and
+24 draws), so no game scores more than 1,044. Following the hints wins in
+125 moves on average (995 points of score).
+
+**Hint and stuck.** `hint` gives one move, always the same for the same
+position: a card to its foundation; else a column's whole face-up run to
+where it turns a card or empties the column; else the waste's card to a
+column; else a draw (or turning the waste over) while some card of the
+stock or the waste has a place. `None` does not mean the deal is lost:
+splitting a run or taking a card back can still open a game. `stuck` does:
+nothing is left but drawing and turning over, and no stock or waste card
+has a place.
+
+**Every deal can be won.** `Table::winnable(seed)` deals the first of the
+deals of `seed`, `seed + 1` ... (at most `TRIES`, 64) that the hints win
+from the first move, and otherwise the deal of `SURE_SEED`.
+`cargo run --release -p cards --example solitaire 10000` (native, release):
+the hints win 25.2% of deals, in 125 moves on average and 198 at most; the
+longest run of lost deals in a row is 39, so the chance of falling back is
+about 0.75^64, 10^-8. `winnable` looks at 4 deals on average, 0.33 ms
+(0.3 ms on average and 3 ms at worst in Node's WebAssembly); a replay of a
+won game takes 7 µs, of 1,000 moves 50 µs in WebAssembly. Since the hints
+win every deal `winnable` gives, the client must give hints a cost or a
+limit.
+
+Tests (`crates/cards/tests/solitaire.rs`): the deal; each move's byte;
+every refusal; a scripted win from seed 7 and its score; the end at
+`MAX_MOVES`; random and hinted play on 80 seeds, where every move byte at
+every step is checked against the rules written again plainly in the test,
+a refused move changes nothing, 52 cards stay, `replay` gives the same as
+playing, and undo brings back each earlier table; every deal `winnable`
+gives is won by its hints; a stuck table stays stuck.
 
 ## How cards look (`src/cards_art.rs`)
 
