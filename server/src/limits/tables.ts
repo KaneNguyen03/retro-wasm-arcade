@@ -57,17 +57,10 @@ export async function tablesStopped(env: Env, now: number): Promise<boolean> {
   return (row?.writes ?? 0) >= budgets.stop || (row?.requests ?? 0) >= budgets.requestsStop;
 }
 
-/** A bill's first statements. A charge's `awakeMs` (Lantern Quays): what a game used of the 20 minutes its deal held on each key, less those 20 minutes. */
-export function charge(db: D1Database, releases: string[], charges: { keys: string[]; hands: number; day: number; awakeMs?: number }[]): D1PreparedStatement[] {
+export function charge(db: D1Database, releases: string[], charges: { keys: string[]; hands: number; day: number }[]): D1PreparedStatement[] {
   return [
     ...releases.map((ref) => db.prepare("DELETE FROM table_holds WHERE ref = ?").bind(ref)),
-    ...charges.flatMap((c) =>
-      c.keys.map((k) =>
-        c.awakeMs
-          ? db.prepare("UPDATE table_hands SET hands = hands + ?, quays_ms = MAX(0, quays_ms + ?) WHERE account_id = ? AND day = ?").bind(c.hands, c.awakeMs, k, c.day)
-          : db.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(c.hands, k, c.day),
-      ),
-    ),
+    ...charges.flatMap((c) => c.keys.map((k) => db.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(c.hands, k, c.day))),
   ];
 }
 
@@ -90,9 +83,8 @@ export function tally(db: D1Database, day: number, writes: number, rows: number,
  * A deal's statements. `awakeMs`, for a game whose awake time is metered
  * (its `hold` starts with AWAKE_HOLD): the longest the game may last. The
  * deal then also needs room for that much, and as much for every such game
- * in play, under `TABLE_LIMITS.quaysAwakeMsDay`, and room for it under
- * `TABLE_LIMITS.quaysAwakeMsPerKeyDay` on every key; it holds that much on
- * each key. Without it the statements are the ones every card table sends.
+ * in play, under `TABLE_LIMITS.quaysAwakeMsDay`. Without it the statements
+ * are the ones every card table sends.
  */
 export function reserve(
   db: D1Database,
@@ -106,19 +98,13 @@ export function reserve(
     awakeMs === undefined
       ? db.prepare(room).bind(...binds)
       : db
-          .prepare(
-            room +
-              " AND quays_ms + ? * (1 + (SELECT COUNT(*) FROM table_holds WHERE at > ? AND instr(ref, ?) = 1)) <= ?" +
-              ` AND NOT EXISTS (SELECT 1 FROM table_hands WHERE day = ? AND account_id IN (${keys.map(() => "?").join(", ")}) AND quays_ms + ? > ?)`,
-          )
-          .bind(...binds, awakeMs, now - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, TABLE_LIMITS.quaysAwakeMsDay, day, ...keys, awakeMs, TABLE_LIMITS.quaysAwakeMsPerKeyDay),
+          .prepare(room + " AND quays_ms + ? * (1 + (SELECT COUNT(*) FROM table_holds WHERE at > ? AND instr(ref, ?) = 1)) <= ?")
+          .bind(...binds, awakeMs, now - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, TABLE_LIMITS.quaysAwakeMsDay),
     db.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
     ...keys.map((k) =>
-      awakeMs === undefined
-        ? db.prepare("INSERT INTO table_hands (account_id, day, hands) SELECT ?, ?, 1 WHERE changes() > 0 ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1").bind(k, day)
-        : db
-            .prepare("INSERT INTO table_hands (account_id, day, hands, quays_ms) SELECT ?, ?, 1, ? WHERE changes() > 0 ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1, quays_ms = quays_ms + excluded.quays_ms")
-            .bind(k, day, awakeMs),
+      db.prepare(
+        "INSERT INTO table_hands (account_id, day, hands) SELECT ?, ?, 1 WHERE changes() > 0 ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1",
+      ).bind(k, day),
     ),
     db.prepare("SELECT ref FROM table_holds WHERE ref = ?").bind(hold),
     db.prepare(`SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (${keys.map(() => "?").join(", ")})`).bind(day, ...keys),

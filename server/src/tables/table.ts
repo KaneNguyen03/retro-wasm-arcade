@@ -188,8 +188,8 @@ export interface TableState {
   awakeMs?: number;
   /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
   release?: string[];
-  /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), and for a Lantern Quays game the awake time its deal held on those keys and did not use (negative), to add with the next bill. */
-  charges?: { keys: string[]; hands: number; day: number; hand?: number; awakeMs?: number }[];
+  /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), to add with the next bill. */
+  charges?: { keys: string[]; hands: number; day: number; hand?: number }[];
   /** The UTC day on which a bill found this deployment's writes line (tableBudgets) billed at all tables: for the rest of it, the table bills at every event. */
   near?: number;
   /** The UTC day on which a bill found this deployment's hard stop (tableBudgets) billed: for the rest of it, the table plays no hand and seats nobody. */
@@ -1767,7 +1767,6 @@ export class CardTable extends DurableObject<Env> {
     const release = () => {
       if (!held) return;
       s.release = [...(s.release ?? []), holdRef];
-      if (holdRef.startsWith(AWAKE_HOLD)) s.charges = [...(s.charges ?? []), { keys, hands: 0, day: dayOf(now), awakeMs: -CLOCK.handMax }];
       s.dealTries = (s.dealTries ?? 0) + 1;
     };
     for (let i = 0; i < s.seats.length; i++) {
@@ -2305,18 +2304,17 @@ export class CardTable extends DurableObject<Env> {
    * under at the deal, so the caps keep the free plan's writes true whatever
    * the players do (security review H1).
    */
-  private chargeWrites(h: HandState, unused = 0): void {
-    const extra = Math.max(0, Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1);
-    if ((extra === 0 && unused === 0) || !h.keys?.length || this.state!.charges?.some((c) => c.hand === h.n)) return;
-    this.state!.charges = [...(this.state!.charges ?? []), { keys: h.keys, hands: extra, day: dayOf(h.startedAt), hand: h.n, ...(unused ? { awakeMs: -unused } : {}) }];
+  private chargeWrites(h: HandState): void {
+    const extra = Math.ceil((h.writes ?? 0) / TABLE_LIMITS.writesPerHand) - 1;
+    if (extra <= 0 || !h.keys?.length || this.state!.charges?.some((c) => c.hand === h.n)) return;
+    this.state!.charges = [...(this.state!.charges ?? []), { keys: h.keys, hands: extra, day: dayOf(h.startedAt), hand: h.n }];
     h.keys = [];
   }
 
   private async chargeHand(h: HandState): Promise<void> {
-    const awake = h.hold?.startsWith(AWAKE_HOLD) ? Math.min(Math.max(0, this.now() - h.startedAt), CLOCK.handMax) : null;
-    this.chargeWrites(h, awake === null ? 0 : CLOCK.handMax - awake);
+    this.chargeWrites(h);
     if (h.hold) {
-      if (awake !== null) this.state!.awakeMs = (this.state!.awakeMs ?? 0) + awake;
+      if (h.hold.startsWith(AWAKE_HOLD)) this.state!.awakeMs = (this.state!.awakeMs ?? 0) + Math.min(Math.max(0, this.now() - h.startedAt), CLOCK.handMax);
       this.state!.release = [...(this.state!.release ?? []), h.hold];
       delete h.hold;
     }
