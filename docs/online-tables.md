@@ -1,4 +1,8 @@
-# Online tables (Tiến lên and Poker)
+# Online tables
+
+[Lantern Quays private rooms](#lantern-quays-private-rooms) share the
+table service with the two card games. The card-specific rules below
+apply to Tiến lên and Poker.
 
 Friends sit at one Tiến lên or Poker table from their own phones: one opens a private
 room and sends the link in Zalo or Messenger, or anyone takes a seat at a
@@ -13,7 +17,7 @@ game's side), `web/arcade_tables.js` (the WebSocket plugin). It builds on
 the arcade server (`docs/backend.md`: accounts, coins, escrow) and on the
 cards crate (`docs/cards.md`).
 
-**Status:** deployed with the arcade server: the live site's tables run on
+**Card table status** — deployed with the arcade server. The live site's tables run on
 the production Worker's `CardTable` and `TableLobby` objects. A separate
 PoC environment exists as well (below). Coins are off (`TABLE_STAKES = "off"`): tables are practice
 tables until the owner turns stakes on after the security review.
@@ -152,7 +156,7 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
   through `crates/core-wasm` (a C-like interface: deal, check, apply, bot
   move, state as JSON; card sets as 52-bit masks in doubles). No rule is
   written in TypeScript. `scripts/build-rules-wasm.sh` builds
-  `server/src/core.wasm` (about 140 KB, git-ignored), which `server/src/core.ts`
+  `server/src/core.wasm` (git-ignored), which `server/src/core.ts`
   loads; Wrangler bundles it.
 - **The table keeps:** seats, the hand's secret 64-bit seed (from
   `crypto.getRandomValues`), its starter and the moves so far. After an
@@ -167,6 +171,50 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
   exported as `tl_seat_view`); the parity test checks it byte for byte
   against the crate. A player waiting for a seat gets that seat's view
   without its cards.
+
+## Lantern Quays private rooms
+
+[Lantern Quays](lantern-quays.md) uses the existing table routes, tickets,
+WebSocket, clock, address and account limits. The matching Worker and client
+are both required. There is no new binding, migration or paid service.
+
+- Create with `POST /v1/tables/rooms` and
+  `{"game":"lantern_quays","room":"standard"}`. There are four slots.
+  A custom `seats` count and public matchmaking are rejected. Share
+  `?room=<CODE>&g=lantern_quays`, or use the eight-character code with
+  `POST /v1/tables/join` and `{"game":"lantern_quays","code":"<CODE>"}`.
+  The page remembers the game with the table id for a resume.
+- In the waiting room the host can send `{"t":"seat","seat":1,"bot":0}`
+  to add the one bot level, or `bot: -1` to remove it. The host can start
+  with 2–4 players. The room also starts after 180 seconds of eligibility.
+  New players arriving during a game or its results reserve a vacant
+  seat or a bot's seat for the next game. They never take over that
+  player's current turn or result.
+- Both rolling and settling the destination have a 12-second limit. The server
+  bot acts on timeout. An offline player or one with two consecutive timeouts
+  gets 1.5 seconds per action. The room aborts if a game exceeds 20 minutes.
+  Results last up to 60 seconds. Connected players can request a rematch
+  with `again`. The host can use `setup` to return to the waiting room.
+- `state.hand` contains the game number `n`, the number of accepted moves
+  `ply`, the bit mask `seated`, the active seat `turn`, remaining milliseconds
+  `turnLeft` and `matchLeft`, revealed `rolls` and accepted `choices`. A roll
+  encodes two dice and one possible event in a number from 0 through 215.
+  A game has `ply` actions and `ceil(ply / 2)` rolls, at most 96 actions and
+  48 rolls. Odd counts mean a player has rolled and still has a decision.
+  A purchase or takeover that completes a side or a third colour group ends
+  the game early, so results can arrive with fewer actions.
+  The same `quays::Game` reconstructs cash, holdings, positions
+  and winners on every client. `result.winners` is a bit mask and can have
+  several bits set. An aborted game has `result.aborted` and no hand.
+- The Worker obtains the seat from the socket. It checks the game number,
+  move count and that the choice is a whole number from 0 through 255 before
+  the Rust rules accept or reject the move.
+  A replay after eviction uses the stored seed, seat mask and accepted
+  moves. Only the table sees the seed. See [ADR 0012](adr/0012-private-market-replay.md).
+- This game always runs as practice. It never holds coins or banks weekly
+  table points, even when both features are enabled for Tiến lên. The game
+  balances disappear with the game. The ordinary arcade run applies only
+  to the first player on a shared device.
 
 ## Poker tables
 
@@ -809,6 +857,7 @@ The game builds each one as a `proto::ClientMsg` and writes it with
 | --- | --- |
 | `{"t":"play","cards":<mask>,"ply":<n>}` | your turn; `ply` is the move count you saw (a stale move is refused) |
 | `{"t":"pass","ply":<n>}` | your turn, not leading |
+| `{"t":"quays","hand":1,"ply":4,"choice":0}` | Lantern Quays on your turn. Send the current game number and action count. Choose 0 to roll, or to take a booked flight. Then choose 1 for the main action, 2 to decline a purchase, sell your lot or take the ferry off the isle, 3 to buy with a house, 4 to pay rent and take the lot over, 32 plus a square to host the festival there, or 64 plus a square to book a flight. |
 | `{"t":"start"}` | the host of a private room, while waiting, with two or more at the table |
 | `{"t":"practice","points":n}` or `{"t":"practice","chips":c,"blind":b}` | the host of a private room, between hands: practice amounts; see "Practice amounts" |
 | `{"t":"seat","seat":s,"bot":-1..2}` | the host of a private room, between hands: a bot of that level on seat `s`, or none (-1); see "Host bot controls" |

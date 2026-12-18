@@ -42,6 +42,18 @@ describe("the points rule", () => {
 });
 
 describe("runs", () => {
+  it("credits a local Lantern Quays run and refuses an early win or impossible score", async () => {
+    const a = await newAccount();
+    const game = "lantern_quays";
+    const ok = await play(a.key, game, 520, { won: true, seconds: 45 });
+    expect(ok.status).toBe(200);
+    expect(ok.data.points).toBe(pointsFor(520, true, true));
+    const early = await play(a.key, game, 120, { won: true, seconds: 9 });
+    expect(early.data.error).toBe("win_too_fast");
+    const high = await play(a.key, game, 1321, { won: true, seconds: 120 });
+    expect(high.data.error).toBe("score_out_of_range");
+  });
+
   it("turn an accepted score into points, total, week and runs", async () => {
     const a = await newAccount();
     const res = await play(a.key, "hook_miner", 400);

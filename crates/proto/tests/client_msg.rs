@@ -27,6 +27,7 @@ fn old(msg: &ClientMsg) -> String {
         ClientMsg::Leave => "{\"t\":\"leave\"}".to_string(),
         ClientMsg::Play { cards, ply } => format!("{{\"t\":\"play\",\"cards\":{},\"ply\":{ply}}}", cards),
         ClientMsg::Pass { ply } => format!("{{\"t\":\"pass\",\"ply\":{ply}}}"),
+        ClientMsg::Quays { hand, ply, choice } => format!(r#"{{"t":"quays","hand":{hand},"ply":{ply},"choice":{choice}}}"#),
         ClientMsg::Act { mv: m, ply } => format!("{{\"t\":\"act\",\"move\":{m},\"ply\":{}}}", ply),
         ClientMsg::Seat { seat, bot: level } => format!("{{\"t\":\"seat\",\"seat\":{seat},\"bot\":{}}}", level.map_or(-1, i32::from)),
         ClientMsg::PracticePoints { points } => format!("{{\"t\":\"practice\",\"points\":{points}}}"),
@@ -53,6 +54,7 @@ fn shape(msg: &ClientMsg) -> &'static str {
         ClientMsg::Play { .. } => "play",
         ClientMsg::Pass { .. } => "pass",
         ClientMsg::Act { .. } => "act",
+        ClientMsg::Quays { .. } => "quays",
         ClientMsg::Seat { .. } => "seat",
         ClientMsg::PracticePoints { .. } => "practice points",
         ClientMsg::PracticeChips { .. } => "practice chips",
@@ -68,7 +70,7 @@ fn shape(msg: &ClientMsg) -> &'static str {
     }
 }
 
-const SHAPES: usize = 20;
+const SHAPES: usize = 21;
 
 fn texts() -> Vec<String> {
     let mut texts: Vec<String> = (0..0x20u32).map(|c| char::from_u32(c).unwrap().to_string()).collect();
@@ -98,6 +100,7 @@ fn the_writer_writes_what_the_old_builders_wrote() {
         msgs.extend([ClientMsg::Pass { ply: a }, ClientMsg::PracticePoints { points: a }, ClientMsg::Rules { rules: a }]);
         msgs.extend(u32s.map(|b| ClientMsg::PracticeChips { chips: a, blind: b }));
         msgs.extend(u64s.map(|cards| ClientMsg::Play { cards, ply: a }));
+        msgs.extend(u8s.map(|choice| ClientMsg::Quays { hand: a, ply: choice, choice }));
         msgs.extend(i32s.map(|mv| ClientMsg::Act { mv, ply: a }));
     }
     msgs.extend(texts.iter().map(|text| ClientMsg::Chat { text }));
@@ -209,6 +212,7 @@ fn message(fields: &[(String, Value)]) -> Option<ClientMsg<'_>> {
         ("play", ["t", "cards", "ply"]) => ClientMsg::Play { cards: int(1).and_then(|n| u64::try_from(n).ok())?, ply: num(2)? },
         ("pass", ["t", "ply"]) => ClientMsg::Pass { ply: num(1)? },
         ("act", ["t", "move", "ply"]) => ClientMsg::Act { mv: int(1).and_then(|n| i32::try_from(n).ok())?, ply: num(2)? },
+        ("quays", ["t", "hand", "ply", "choice"]) => ClientMsg::Quays { hand: num(1)?, ply: small(2)?, choice: small(3)? },
         ("seat", ["t", "seat", "bot"]) => ClientMsg::Seat { seat: small(1)?, bot: if int(2)? == -1 { None } else { Some(small(2)?) } },
         ("practice", ["t", "points"]) => ClientMsg::PracticePoints { points: num(1)? },
         ("practice", ["t", "chips", "blind"]) => ClientMsg::PracticeChips { chips: num(1)?, blind: num(2)? },

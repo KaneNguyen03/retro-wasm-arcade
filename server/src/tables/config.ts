@@ -1,7 +1,7 @@
 // The rooms and the clocks of the online tables, in one place.
 // docs/online-tables.md says why each value.
 
-import { PRACTICE_BLINDS, PRACTICE_CHIPS, PRACTICE_DEFAULT_POINTS, PRACTICE_POINTS, REACTIONS, ROOM_CODE_ALPHABET as CODE_ALPHABET, ROOM_CODE_LENGTH as CODE_LENGTH } from "../gen/proto";
+import { QUAYS_SEATS, PRACTICE_BLINDS, PRACTICE_CHIPS, PRACTICE_DEFAULT_POINTS, PRACTICE_POINTS, REACTIONS, ROOM_CODE_ALPHABET as CODE_ALPHABET, ROOM_CODE_LENGTH as CODE_LENGTH } from "../gen/proto";
 
 export type RoomId = "beginner" | "standard" | "masters";
 
@@ -23,17 +23,17 @@ export const ROOMS: Record<RoomId, RoomRules> = {
   masters: { coinTier: "gold", unit: 15, hold: 150, bots: [2, 2, 1] },
 };
 
-/** The card games tables run. A table's game is fixed when it opens; tables
+/** Games supported by tables. A table's game is fixed when it opens; tables
  *  stored before Poker existed have none and are Tiến lên. */
-export type GameId = "tien_len" | "poker";
+export type GameId = "tien_len" | "poker" | "lantern_quays";
 
 export function isGame(x: unknown): x is GameId {
-  return x === "tien_len" || x === "poker";
+  return x === "tien_len" || x === "poker" || x === "lantern_quays";
 }
 
-/** Seats at a table of each game: Tiến lên four; Poker up to six (a private
+/** Seats at a table of each game: Tiến lên and Lantern Quays four, Poker up to six (a private
  *  room may choose 2 to 6). */
-export const SEATS: Record<GameId, number> = { tien_len: 4, poker: 6 };
+export const SEATS: Record<GameId, number> = { tien_len: 4, poker: 6, lantern_quays: QUAYS_SEATS };
 
 export interface PokerRoom {
   /** The big blind in practice chips (the small blind is half). */
@@ -63,7 +63,7 @@ export function isRoom(x: unknown): x is RoomId {
 /** Timers, in milliseconds. */
 export const CLOCK = {
   /** A connected player's time to move, by game; then a bot plays for them. */
-  turn: { tien_len: 20_000, poker: 15_000 } satisfies Record<GameId, number>,
+  turn: { tien_len: 20_000, poker: 15_000, lantern_quays: 12_000 } satisfies Record<GameId, number>,
   /** A seat that timed out twice in a row, or whose player is offline, moves after this. */
   away: 1_500,
   /** A bot's pause before its move. */
@@ -136,7 +136,7 @@ export const PRACTICE = {
 
 /** The highest bot level a host may choose, by game: Tiến lên Easy, Normal,
  *  Hard (0 to 2); Poker Easy, Normal (0 to 1). */
-export const MAX_BOT_LEVEL: Record<GameId, number> = { tien_len: 2, poker: 1 };
+export const MAX_BOT_LEVEL: Record<GameId, number> = { tien_len: 2, poker: 1, lantern_quays: 0 };
 
 /** A player who makes no move of their own for this many hands in a row gives up the seat, "play again" or not. */
 export const IDLE_HANDS = 2;
@@ -175,7 +175,7 @@ export function isRoomCode(x: unknown): x is string {
 }
 
 /** Table ids: "p-<room>-<10 random>" for public Tiến lên tables, "h-<room>-<10
- *  random>" for public Poker tables, "r-<CODE>" for private rooms of either game. */
+ *  random>" for public Poker tables, "r-<CODE>" for private rooms of any game. */
 export function isTableId(x: string): boolean {
   return /^[ph]-(beginner|standard|masters)-[A-Za-z0-9_-]{10}$/.test(x) || (x.startsWith("r-") && isRoomCode(x.slice(2)));
 }
@@ -185,9 +185,9 @@ export function gameOfId(x: string): GameId | null {
   return x.startsWith("h-") ? "poker" : x.startsWith("p-") ? "tien_len" : null;
 }
 
-/** Where a shared private room opens: the share base, the code, and for Poker "&g=poker". */
+/** Where a shared private room opens: the share base, code and non-default game. */
 export function shareLink(base: string, code: string, game: GameId): string {
-  return base + code + (game === "poker" ? "&g=poker" : "");
+  return base + code + (game === "tien_len" ? "" : "&g=" + game);
 }
 
 export { REACTIONS };
