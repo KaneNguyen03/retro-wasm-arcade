@@ -30,7 +30,7 @@ const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const runQuays = require("./quays-online");
 const wire = require("./lib/wire");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap } = require("./lib/table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -721,6 +721,7 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   };
   const sheetUp = (x) => x.fun && x.fun.sheet;
   const sheetDown = (x) => x.fun && !x.fun.sheet;
+  const clear = (x) => !modal(x);
   const gap = async () => {
     const end = Date.now() + 3200;
     const frame = () => a.page.evaluate(() => window.arcade.frame);
@@ -735,7 +736,7 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   let pa = await until(a, (x) => x.chat && x.chat.mode === "on", 120);
   check("chat is on in a private room", pa && pa.chat && pa.chat.mode === "on", JSON.stringify(pa && pa.chat));
   const seatA = pa.chat.you;
-  await tap(a, "chat_open");
+  await tapUntil(a, "chat_open", modal);
   await a.d.frames(2);
   await type(a, "Chào cả nhà! Ván này ai thắng? đm");
   let pb = await until(b, (x) => x.chat && x.chat.lines.length > 0, 300);
@@ -774,7 +775,7 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   pa = await until(a, (x) => x.chat && x.chat.lines.length > 4, 60);
   await a.d.frames(4);
   await shot(a, "chat-panel", "the chat panel: names and times, a line with drawn emoji and card suits, then every chat emoji; the field, its counter, SEND, CHAT OFF");
-  await tap(b, "chat_open");
+  await tapUntil(b, "chat_open", modal);
   await b.d.frames(4);
   await shot(b, "chat-panel", "the chat panel on a phone: drawn emoji and card suits in the lines");
   pb = probeOf(await b.d.state());
@@ -786,22 +787,22 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await shot(b, "chat-panel", "the chat panel on a phone turned sideways: drawn emoji and card suits in the lines", "phone-landscape");
   await b.page.setViewportSize({ width: 390, height: 844 });
   await b.d.frames(6);
-  await tap(b, "chat_close");
+  await tapUntil(b, "chat_close", clear);
   await gap();
-  await tap(a, "chat_toggle");
+  await tapUntil(a, "chat_toggle", (x) => x.chat.mode === "off");
   pb = await until(b, (x) => x.chat && x.chat.mode === "off", 300);
   check("the host turns chat off for the room", pb.chat.mode === "off", pb.chat.mode);
   await gap();
-  await tap(a, "chat_toggle");
+  await tapUntil(a, "chat_toggle", (x) => x.chat.mode === "on");
   pb = await until(b, (x) => x.chat && x.chat.mode === "on", 300);
   check("and on again", pb.chat.mode === "on", pb.chat.mode);
-  await tap(a, "chat_close");
+  await tapUntil(a, "chat_close", clear);
   const seatB = probeOf(await b.d.state()).chat.you;
   await gap();
-  await tap(a, `seat_${seatB}`);
+  await tapUntil(a, `seat_${seatB}`, modal);
   await a.d.frames(3);
   await shot(a, "throw-sheet", "a seat's sheet: things to throw at that player, and MUTE");
-  await tap(a, "throw_0");
+  await tapUntil(a, "throw_0", clear);
   pb = await until(b, (x) => x.fun && x.fun.hit, 300);
   check("a tomato thrown on one page lands at the target's seat on the other", pb.fun.hit && pb.fun.hit[0] === seatB && pb.fun.hit[1] === 0, JSON.stringify(pb.fun));
   pa = await until(a, (x) => x.fun && x.fun.hit, 300);
@@ -814,9 +815,9 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   ]);
   await gap();
   await turned(b, async () => {
-    await tap(a, `seat_${seatB}`);
+    await tapUntil(a, `seat_${seatB}`, modal);
     await a.d.frames(3);
-    await tap(a, "throw_1");
+    await tapUntil(a, "throw_1", clear);
     const egg = await until(b, (x) => x.fun && x.fun.hit && x.fun.hit[1] === 1, 300);
     check("an egg thrown at the phone turned sideways lands at its seat", egg.fun.hit && egg.fun.hit[0] === seatB, JSON.stringify(egg.fun));
     await b.d.frames(2);
@@ -855,28 +856,28 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   const showsBubble = async (p, seat) => probeOf(await p.d.state()).chat.bubbles.includes(seat);
   await gap();
   await turned(b, async () => {
-    await tap(a, "chat_open");
+    await tapUntil(a, "chat_open", modal);
     await type(a, "Ván này hay quá, chơi tiếp nhé \u{1F44F}");
-    await tap(a, "chat_close");
+    await tapUntil(a, "chat_close", clear);
     await until(b, (x) => x.chat && x.chat.bubbles.includes(seatA), 300);
     await b.d.frames(4);
     check("a chat bubble shows on the phone turned sideways when it is shot", await showsBubble(b, seatA));
     await shot(b, "chat-bubble", "a two-row chat bubble at the friend's seat on a phone turned sideways, readable and clear of the name plates", "phone-landscape");
   });
   await gap();
-  await tap(b, "chat_open");
+  await tapUntil(b, "chat_open", modal);
   await type(b, "Chơi tiếp đi, lần này mình thắng \u{1F525}");
-  await tap(b, "chat_close");
+  await tapUntil(b, "chat_close", clear);
   await until(a, (x) => x.chat && x.chat.bubbles.includes(seatB), 300);
   await a.d.frames(4);
   check("a chat bubble from the phone shows on the desktop when it is shot", await showsBubble(a, seatB));
   await shot(a, "chat-bubble", "a chat bubble at the friend's seat, readable and clear of the name plates");
-  await tap(b, `seat_${seatA}`);
-  await tap(b, "mute");
+  await tapUntil(b, `seat_${seatA}`, modal);
+  await tapUntil(b, "mute", clear);
   pb = probeOf(await b.d.state());
   check("a player is muted from their seat", pb.chat.muted === 1, JSON.stringify(pb.chat));
   await gap();
-  await tap(a, "chat_open");
+  await tapUntil(a, "chat_open", modal);
   await type(a, "this one is muted");
   pa = await until(a, (x) => x.chat && x.chat.lines.includes("this one is muted"), 300);
   await b.d.frames(30);
@@ -886,10 +887,10 @@ async function chatStep(a, b, { check, shot, until, rec }) {
     pa.chat.lines.includes("this one is muted") && !pb.chat.lines.includes("this one is muted") && !pb.chat.bubbles.includes(seatA),
     JSON.stringify(pb.chat),
   );
-  await tap(a, "chat_close");
+  await tapUntil(a, "chat_close", clear);
   await shot(b, "chat-muted", "the muted player's seat carries a crossed bubble (phone)");
-  await tap(b, `seat_${seatA}`);
-  await tap(b, "mute");
+  await tapUntil(b, `seat_${seatA}`, modal);
+  await tapUntil(b, "mute", clear);
   await gap();
   const playing = (x) => x && x.screen === "playing" && x.phase === "play";
   const dealt = async () => {
@@ -910,9 +911,9 @@ async function chatStep(a, b, { check, shot, until, rec }) {
     for (let hand = 0; hand < 3; hand++) {
       if (hand > 0) await gap();
       await dealt();
-      await tap(from, "chat_open");
+      await tapUntil(from, "chat_open", modal);
       await type(from, text);
-      await tap(from, "chat_close");
+      await tapUntil(from, "chat_close", clear);
       pr = await until(to, (x) => !playing(x) || x.chat.bubbles.includes(seat), 300);
       if (!playing(pr)) continue;
       if (!pr.chat.bubbles.includes(seat)) return pr;
