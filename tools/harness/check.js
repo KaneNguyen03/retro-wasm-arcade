@@ -1233,7 +1233,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("it is in the game list", st.games.some((g) => g.id === "solitaire"), st.games.map((g) => g.id).join(", "));
       const shown = await d.reveal(cardOf("solitaire"));
       check("its card shows in the lobby", shown, "never in view");
-      if (shown) await shot("lobby", "its card in the lobby, tagged New");
+      if (shown) {
+        await d.scrollBy(viewport.height * 0.5);
+        await shot("lobby", "its card in the lobby, tagged New");
+      }
       const { seed, ...unseeded } = query({ game: "solitaire" });
       await d.open(baseUrl, unseeded);
       st = await d.state();
@@ -1275,6 +1278,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("the results card gives its reason, play again and the lobby", Boolean(st.targets.reason && st.targets.again && st.targets.lobby), Object.keys(st.targets).join(", "));
       await shot("won", `won in ${p.moves} moves, score ${st.score}`);
+      bests.solitaire = await saved("solitaire");
     });
     await record("solitaire-nomove", async ({ check, shot }) => {
       await page.evaluate(() => window.localStorage.setItem("retro-wasm-arcade:ui.lang", "2"));
@@ -1290,6 +1294,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(3);
         st = await d.state();
         check("one tap on New deal ends the run", st.status === "lost" && Boolean(st.targets.again), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
+        bests.solitaire = await saved("solitaire");
       } finally {
         await page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:ui.lang"));
       }
