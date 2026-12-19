@@ -114,6 +114,7 @@ struct Session {
     fresh_press: bool,
     online: bool,
     hands: HandRuns,
+    heading: hud::Heading,
 }
 
 enum Screen {
@@ -207,6 +208,7 @@ impl Hub {
             fresh_press: false,
             online: false,
             hands: HandRuns::default(),
+            heading: hud::Heading::default(),
         });
     }
 
@@ -428,6 +430,7 @@ impl Hub {
         let mut pad_state = ((0, 0), false);
         if let (Some(pad), false) = (pad, busy) {
             pad_state = pad.read(&self.contacts);
+            pad_state.0 = session.heading.settle(pad_state.0, dt);
             if pad_state.0 != (0, 0) {
                 (dx, dy) = pad_state.0;
             }
@@ -614,7 +617,7 @@ impl Hub {
         }
 
         if let Some(pad) = pad {
-            pad.draw(pad_state.0, pad_state.1, game.action_label());
+            pad.draw(pad_state.0, pad_state.1, game.action_label(), |c, r| game.action_icon(c, r));
         }
 
         // Pause sheet, or the results card.

@@ -25,8 +25,9 @@ online play, written in Rust and compiled to WebAssembly.
   daily cap; the server computes and records them.
 - The arcade is in English and Vietnamese, and takes keyboard, mouse and touch.
 - In progress: Bomb Factory, an arena game. Its simulation and bots are in
-  `crates/arena`, and its client is in the build, drawn and with sound,
-  unlisted: it is not in the lobby yet, so you cannot play it.
+  `crates/arena`, and its client is in the build, playable against one to
+  three robots by keys or touch, unlisted: it is not in the lobby yet, so you
+  cannot play it.
 - In progress: Xếp bài (Solitaire), Klondike patience. Its rules are in
   `crates/cards`, and a client played by clicking, tapping or dragging is
   in the build, unlisted.

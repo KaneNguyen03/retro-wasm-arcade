@@ -184,5 +184,5 @@ How a change is written, reviewed and merged is in the README,
 - A new lobby.
 - Bomb Factory, an arena game: its simulation and bots are in `crates/arena`
   ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)), and its client is in the
-  build, drawn and with sound, unlisted (`src/games/bomb_factory.rs`); it is not in the
-  lobby yet.
+  build, playable against one to three robots by keys or touch, unlisted
+  (`src/games/bomb_factory.rs`); it is not in the lobby yet.

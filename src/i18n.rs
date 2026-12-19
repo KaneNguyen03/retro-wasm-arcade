@@ -378,6 +378,14 @@ strings! {
     BombBeamed => "Caught in a robot's beam", "Dính tia của robot";
     BombDarkFloor => "Caught on the dark floor", "Kẹt trên sàn đã tắt điện";
     BombTimeUp => "Time's up: {} of {} robots still standing", "Hết giờ: còn {} trên {} robot trụ lại";
+    BombCanister => "Canister", "Bình";
+    BombLevel => "Level", "Mức";
+    BombSession => "Wins this session", "Thắng trong phiên";
+    BombRotate => "Turn the phone sideways for a bigger floor", "Xoay ngang điện thoại để sàn rộng hơn";
+    BombShared => "Shared 1st place", "Đồng hạng nhất";
+    BombSecond => "2nd place", "Hạng nhì";
+    BombThird => "3rd place", "Hạng ba";
+    BombFourth => "4th place", "Hạng tư";
 
     @cards
     PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn

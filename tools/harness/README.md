@@ -141,7 +141,14 @@ stands and every two robots standing are `ROBOTS_APART` units apart or more
 picture at each such tick: early in the round (`-early`), the round under
 way, overtime with its banner and the outer ring warned (`-overtime`), the
 outer ring dark and the next one warned (`-shutdown`), and the results card
-with its reason line (`-results`). That the game asks
+with its reason line (`-results`). Then `?replay=1` makes the game play the
+golden round of bots (`arena::bot::golden_round`) in the browser build, and
+its state hash must equal the one the native tests pin. Last, a round is
+played through the controls: the rival chooser (one Easy rival, tapped or
+clicked; `-chooser`), the countdown, a few steps with the stick or the keys
+(`-controls`), a canister planted and stood on until the round ends on the
+results card (`-ended`), and PLAY AGAIN, which must lead back to the
+chooser. That the game asks
 no server for anything is not checked here (the check runs with no server
 at all): `an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run`
 in `src/main.rs` is the cover.

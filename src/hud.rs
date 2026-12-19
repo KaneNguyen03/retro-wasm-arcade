@@ -34,6 +34,36 @@ const COLUMN: f32 = 124.0;
 /// Below this height a landscape window uses side columns, not a bar.
 const SHORT: f32 = 480.0;
 
+/// How long a new direction on the d-pad is held before the heading
+/// turns to it, so a thumb on the line between two does not flicker it.
+pub const TURN_DELAY: f32 = 0.08;
+
+/// The d-pad's direction as it steers: a first press and a release act at
+/// once, a turn from one direction to another after [`TURN_DELAY`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Heading {
+    dir: (i32, i32),
+    next: (i32, i32),
+    held: f32,
+}
+
+impl Heading {
+    /// Takes the direction read this frame (`dt` long) and returns the one
+    /// to steer by.
+    pub fn settle(&mut self, raw: (i32, i32), dt: f32) -> (i32, i32) {
+        if raw == (0, 0) || self.dir == (0, 0) || raw == self.dir {
+            *self = Heading { dir: raw, next: raw, held: 0.0 };
+        } else {
+            self.held = if raw == self.next { self.held + dt } else { dt };
+            self.next = raw;
+            if self.held >= TURN_DELAY {
+                self.dir = raw;
+            }
+        }
+        self.dir
+    }
+}
+
 /// Geometry of the on-screen d-pad and action button.
 pub struct Pad {
     pub stick: Vec2,
@@ -103,7 +133,10 @@ impl Pad {
         (self.stick.y - self.stick_radius * 1.5).min(self.action.y - self.action_radius * 1.25)
     }
 
-    pub fn draw(&self, dir: (i32, i32), action: bool, label: &str) {
+    /// Draws the stick leaning to `dir` and the action button, lit while
+    /// `action` is held, with `icon`'s drawing (given its centre and
+    /// radius; false if it drew nothing) or else `label`.
+    pub fn draw(&self, dir: (i32, i32), action: bool, label: &str, icon: impl Fn(Vec2, f32) -> bool) {
         let p = CHROME;
         let (c, r) = (self.stick, self.stick_radius);
         art::disc(c, r, p.line);
@@ -118,7 +151,9 @@ impl Pad {
         let (c, r) = (self.action, self.action_radius);
         art::disc(c, r, if action { p.accent } else { p.line });
         art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { p.s2 });
-        kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
+        if !icon(c, r) {
+            kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
+        }
     }
 }
 
@@ -610,6 +645,18 @@ fn heart(c: Vec2, r: f32, color: Color) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pad_turns_only_once_a_new_direction_is_held() {
+        let mut h = Heading::default();
+        let frame = 1.0 / 60.0;
+        assert_eq!(h.settle((1, 0), frame), (1, 0), "a first press acts at once");
+        assert_eq!(h.settle((0, 1), frame), (1, 0), "a turn waits");
+        assert_eq!(h.settle((1, 0), frame), (1, 0), "a flicker back cancels it");
+        let turned = (0..8).map(|_| h.settle((0, 1), frame)).position(|d| d == (0, 1));
+        assert_eq!(turned, Some(4), "the turn comes once it has been held {TURN_DELAY} s");
+        assert_eq!(h.settle((0, 0), frame), (0, 0), "a release acts at once");
+    }
 
     #[test]
     fn card_games_entry_screens_are_tested_at_every_real_window_scale() {

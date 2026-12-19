@@ -45,6 +45,7 @@ const ROUND_STILLS = [
   { name: "shutdown", from: 1958, to: 2040, label: "the shutdown: the outer ring dark, the next ring warned" },
 ];
 const ROBOTS_APART = 60;
+const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
 const SMALL_TILE = 36;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
@@ -1090,7 +1091,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   };
 
   if (!opts.games || opts.games.includes(UNLISTED)) {
-    await record(UNLISTED, async ({ check, shot }) => {
+    await record(UNLISTED, async ({ check, shot, note }) => {
       let st = await openUnlisted(UNLISTED, check);
       const round = (s) => (s.probe ? JSON.parse(s.probe) : { tick: 0, me: false, apart: 0, broke: 9999 });
       const reach = async (tick) => {
@@ -1149,6 +1150,39 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("the round ends on the results card with its reason", ended && Boolean(st.targets.reason && st.targets.again && st.targets.lobby), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
       await shot("results", `the results: ${st.status}, score ${st.score}`);
+
+      await d.open(baseUrl, query({ game: UNLISTED, replay: 1 }));
+      const replay = round(await d.state());
+      check("the golden round of bots gives the same state hash in this build as natively", Boolean(replay.replay) && replay.replay === replay.golden, `here ${replay.replay}, native ${replay.golden}`);
+      note(`golden round of bots: ${replay.replay} here, ${replay.golden} natively`);
+
+      await d.open(baseUrl, query({ game: UNLISTED }));
+      st = await d.state();
+      check("a round starts from the rival chooser", round(st).phase === "Choose" && CHOOSER.every((n) => st.targets[n]), `${st.probe}; targets ${Object.keys(st.targets).join(", ")}`);
+      await d.press("rivals_1");
+      await d.press("level_easy");
+      st = await d.state();
+      check("tapping chooses one Easy rival", round(st).rivals === 1 && round(st).level === 0, st.probe);
+      await shot("chooser", "the rival chooser: one to three rivals, Easy or Normal, then Start");
+      await d.press("start");
+      await d.speed(4);
+      const playing = await d.until((a) => a.probe && JSON.parse(a.probe).phase === "Play", 200);
+      await d.speed(1);
+      check("after the 3-second countdown the round runs", playing, (await d.state()).probe);
+      await d.pad(1, 0, 6);
+      await shot("controls", viewport.touch ? "a round under way, steered with the stick; the canister button on the right" : "a round under way, steered with the keys");
+      await d.pad(0, 0, 2, true);
+      await d.speed(8);
+      const over = await d.until((a) => a.status !== "running", 400);
+      await d.frames(10);
+      await d.speed(1);
+      await d.frames(3);
+      st = await d.state();
+      check("the round played with the controls ends on the results card", over && Boolean(st.targets.reason && st.targets.again && st.targets.lobby), `${st.status}, ${st.probe}`);
+      await shot("ended", `the results of a round played with the controls: ${st.status}, score ${st.score}, the places across the top`);
+      await d.press("again");
+      const back = await d.until((a) => a.status === "running" && a.probe && JSON.parse(a.probe).phase === "Choose", 60);
+      check("PLAY AGAIN goes back to the chooser, not straight into a round", back, (await d.state()).probe);
     });
   }
 
