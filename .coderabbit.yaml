@@ -121,14 +121,16 @@ reviews:
 
     - path: "crates/cards/**"
       instructions: |
-        The rules engine (Tiến lên, Texas Hold'em, bots), shared by the client and, through core-wasm, the
+        The rules engine (Tiến lên, Texas Hold'em, Solitaire, bots), shared by the client and, through core-wasm, the
         server. It must stay pure: #![no_std] with alloc only, no dependency but the workspace's rng crate (no
         third-party crate, no other workspace crate), no I/O, no clock, no global state, no randomness except
         the seeded Rng (crates/rng, re-exported). Same seed and same moves must give the same game. tools/architecture/check.js enforces the
         dependency and no_std parts.
         Flag: panics reachable from a move a client can send (the server runs this in a Durable Object; a trap
         wedges a table), floating point in settlement, and a rule change without a matching test (Tiến lên:
-        tests/properties.rs; Poker: tests/poker.rs or src/poker_tests.rs) and an update to docs/cards.md.
+        tests/properties.rs; Poker: tests/poker.rs or src/poker_tests.rs; Solitaire: tests/solitaire.rs, whose
+        oracle must change with it) and an update to docs/cards.md. src/solitaire.rs denies the lints at its top
+        (as crates/arena does): flag one removed or allowed, and a change to Move::byte (it breaks replays).
         After a rules change `cargo run -p core-wasm --example parity` must be re-run.
         Debt here: logic duplicated between tien_len.rs and poker.rs that belongs in card.rs or game.rs, bot
         heuristics with unnamed constants, Tiến lên rule variants not covered by tien_len::Rules::bits.
