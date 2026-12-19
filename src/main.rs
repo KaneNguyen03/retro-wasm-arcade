@@ -886,6 +886,7 @@ mod tests {
         assert!(listed < games.len() && games[listed..].iter().all(|g| !g.listed()), "the unlisted games come last, so the lobby's slice has none");
         assert!(games[..listed].iter().all(|g| g.id() != "bomb_factory") && games[listed..].iter().any(|g| g.id() == "bomb_factory"));
         assert!(!games::CARD_GAMES.contains(&"bomb_factory"));
+        assert!(games[listed..].iter().any(|g| g.id() == "solitaire") && !games::CARD_GAMES.contains(&"solitaire"));
         let mut ledger = Counting::default();
         for game in &mut games {
             let (id, is_listed) = (game.id(), game.listed());
@@ -908,7 +909,9 @@ mod tests {
         for lang in [Lang::En, Lang::Vi] {
             set_lang(lang);
             let left = tr(S::TlLeftAfter).replacen("{}", "888", 1).replacen("{}", &crate::i18n::num(-88_888, true), 1);
-            for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left] {
+            let fill = crate::i18n::filled;
+            let solitaire = [fill(S::SolWhyWon, &[888]), fill(S::SolWhyStuck, &[51]), fill(S::SolWhyCap, &[1000, 51]), fill(S::SolWhyDealt, &[51])];
+            for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left].into_iter().chain(solitaire) {
                 assert!(font_width(&s, ty::META) <= room, "{lang:?}: {s:?} is cut in {room}");
             }
         }

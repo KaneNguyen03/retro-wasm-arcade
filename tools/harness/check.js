@@ -690,7 +690,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   }
   const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
   for (const id of opts.games || []) {
-    if (games.length > 0 && !games.some((g) => g.id === id)) {
+    if (games.length > 0 && !games.some((g) => g.id === id) && id !== UNLISTED && id !== "solitaire") {
       await record(id, async ({ check }) => check("game exists", false, `no game with id ${id}; the wasm lists ${games.map((g) => g.id).join(", ")}`));
     }
   }
@@ -1076,17 +1076,22 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     current.play = play.scripted ? `plays/${game.id}.js` : "generic input";
   }
 
+  const openUnlisted = async (id, check) => {
+    check("it is not in the game list", !games.some((g) => g.id === id), games.map((g) => g.id).join(", "));
+    const { seed, ...unseeded } = query({ game: id });
+    await d.open(baseUrl, unseeded);
+    let st = await d.state();
+    check("without ?seed= the link shows the lobby", st.screen === "menu" && st.game === null, `seed ${seed} left out: screen ${st.screen}, game ${st.game}`);
+    await d.open(baseUrl, query({ game: id }));
+    st = await d.state();
+    check("opens from ?game= in a test run", st.screen === "game" && st.game === id && st.status === "running", `screen ${st.screen}, game ${st.game}, ${st.status}`);
+    check("the page's game list leaves it out", !st.games.some((g) => g.id === id), st.games.map((g) => g.id).join(", "));
+    return st;
+  };
+
   if (!opts.games || opts.games.includes(UNLISTED)) {
     await record(UNLISTED, async ({ check, shot }) => {
-      check("it is not in the game list", !games.some((g) => g.id === UNLISTED), games.map((g) => g.id).join(", "));
-      const { seed, ...unseeded } = query({ game: UNLISTED });
-      await d.open(baseUrl, unseeded);
-      let st = await d.state();
-      check("without ?seed= the link shows the lobby", st.screen === "menu" && st.game === null, `seed ${seed} left out: screen ${st.screen}, game ${st.game}`);
-      await d.open(baseUrl, query({ game: UNLISTED }));
-      st = await d.state();
-      check("opens from ?game= in a test run", st.screen === "game" && st.game === UNLISTED && st.status === "running", `screen ${st.screen}, game ${st.game}, ${st.status}`);
-      check("the page's game list leaves it out", !st.games.some((g) => g.id === UNLISTED), st.games.map((g) => g.id).join(", "));
+      let st = await openUnlisted(UNLISTED, check);
       const round = (s) => (s.probe ? JSON.parse(s.probe) : { tick: 0, me: false, apart: 0, broke: 9999 });
       const reach = async (tick) => {
         for (const [speed, short] of [[64, 64], [4, 8], [1, 0]]) {
@@ -1144,6 +1149,34 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("the round ends on the results card with its reason", ended && Boolean(st.targets.reason && st.targets.again && st.targets.lobby), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
       await shot("results", `the results: ${st.status}, score ${st.score}`);
+    });
+  }
+
+  if (!opts.games || opts.games.includes("solitaire")) {
+    await record("solitaire", async ({ check, shot }) => {
+      let st = await openUnlisted("solitaire", check);
+      const piles = ["stock", "waste", "home0", "home1", "home2", "home3", "col0", "col1", "col2", "col3", "col4", "col5", "col6", "deal"];
+      check("every pile and New deal is a target", piles.every((name) => st.targets[name]), Object.keys(st.targets).join(", "));
+      const small = targetProblems(Object.fromEntries(piles.filter((name) => st.targets[name]).map((name) => [name, st.targets[name]])), viewport);
+      check("each is 44 px or more and inside the window", small.length === 0, small.join("; "));
+      const image = await shot("", "a fresh deal");
+      const field = st.targets.field;
+      const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
+      check("field is not blank", field && !isBlank(m), `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges`);
+      let taps = 0;
+      for (; st.status === "running" && taps < 400; taps++) {
+        const hint = JSON.parse(st.probe).hint;
+        if (!hint) break;
+        await d.press(hint, 1);
+        await d.speed(32);
+        await d.frames(1);
+        await d.speed(1);
+        st = await d.state();
+        if (taps === 39) await shot("mid", "mid-game, 40 taps in");
+      }
+      check("tapping the hints' piles wins the deal", st.status === "won", `${st.status} after ${taps} taps: ${st.probe}`);
+      await d.frames(30);
+      await shot("won", `won in ${JSON.parse(st.probe).moves} moves, score ${st.score}`);
     });
   }
 

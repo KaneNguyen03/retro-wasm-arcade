@@ -251,5 +251,12 @@
   "TlHintOf": "Hint {}\n{}",
   "DragMode": "Drag",
   "DragArrange": "Move",
-  "DragSelect": "Select"
+  "DragSelect": "Select",
+  "SolName": "Solitaire",
+  "SolLine": "Moves {} · score {}",
+  "SolNewDeal": "New deal",
+  "SolWhyWon": "All 52 cards home in {} moves",
+  "SolWhyStuck": "No move left · {} cards home",
+  "SolWhyCap": "{} moves made · {} cards home",
+  "SolWhyDealt": "Dealt again · {} cards home"
 }

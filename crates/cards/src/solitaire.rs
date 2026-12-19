@@ -15,7 +15,7 @@
 //! Nothing here panics, whatever the moves or the bytes: the lints below
 //! hold it to that.
 //!
-//! The score ([`Table::outcome`]) is [`HOME_SCORE`] for each card on a
+//! The score ([`Table::tally`]) is [`HOME_SCORE`] for each card on a
 //! foundation and, for a win, [`WIN_SCORE`] less one for each move made, at
 //! least [`WIN_FLOOR`]: it follows from the seed and the moves alone.
 
@@ -39,8 +39,7 @@ pub const MAX_MOVES: usize = 1000;
 pub const HOME_SCORE: u32 = 10;
 pub const WIN_SCORE: u32 = 600;
 pub const WIN_FLOOR: u32 = 100;
-/// How many deals [`Table::winnable`] looks at before it gives
-/// [`SURE_SEED`]'s.
+/// How many deals [`Table::winnable`] tries before it gives [`SURE_SEED`]'s.
 pub const TRIES: u64 = 64;
 /// A deal [`Table::hint`] wins (a test plays it).
 pub const SURE_SEED: u64 = 7;
@@ -127,7 +126,7 @@ pub struct Moved {
 
 /// How a run stands or ended: what a server scores.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Outcome {
+pub struct Tally {
     pub won: bool,
     pub score: u32,
 }
@@ -143,7 +142,9 @@ pub struct Table {
     moves: Vec<Move>,
 }
 
-fn of_face(face: u8, suit: Suit) -> Card {
+/// The card of `suit` whose printed value is `face`: 1 for an ace, 11 to 13
+/// for J, Q and K (as [`Rank::face`] gives).
+pub fn of_face(face: u8, suit: Suit) -> Card {
     Card::new(Rank(face.wrapping_add(10) % 13), suit)
 }
 
@@ -171,13 +172,15 @@ impl Table {
         Ok(table)
     }
 
-    /// A deal that can be won: the first of the deals of `seed`, `seed + 1`
-    /// and so on that [`Table::hint`] wins when it is followed from the first
-    /// move, so the hints of a fresh table lead all the way home. After
-    /// [`TRIES`] of them, one deal that is known to be won that way.
+    /// A deal that can be won: of [`TRIES`] seeds drawn from an [`Rng`] of
+    /// `seed`, the first whose deal [`Table::hint`] wins when it is followed
+    /// from the first move, so the hints of a fresh table lead all the way
+    /// home; if none, [`SURE_SEED`]'s. Neighbouring seeds give unrelated
+    /// deals. Up to [`TRIES`] whole games: no server should call it.
     pub fn winnable(seed: u64) -> Table {
-        let wins = |seed: &u64| Table::deal(*seed).solved();
-        Table::deal((0..TRIES).map(|n| seed.wrapping_add(n)).find(wins).unwrap_or(SURE_SEED))
+        let mut rng = Rng::new(seed);
+        let found = (0..TRIES).map(|_| rng.next_u64()).find(|&seed| Table::deal(seed).solved());
+        Table::deal(found.unwrap_or(SURE_SEED))
     }
 
     fn solved(mut self) -> bool {
@@ -225,12 +228,12 @@ impl Table {
         self.home == [13; 4]
     }
 
-    pub fn outcome(&self) -> Outcome {
+    pub fn tally(&self) -> Tally {
         let won = self.won();
         let home: u32 = self.home.iter().map(|&n| u32::from(n)).sum();
         let moves = u32::try_from(self.moves.len()).unwrap_or(u32::MAX);
         let bonus = if won { WIN_SCORE.saturating_sub(moves).max(WIN_FLOOR) } else { 0 };
-        Outcome { won, score: home.saturating_mul(HOME_SCORE).saturating_add(bonus) }
+        Tally { won, score: home.saturating_mul(HOME_SCORE).saturating_add(bonus) }
     }
 
     /// Takes the last move back; false when there is none.
@@ -446,10 +449,10 @@ impl Game for Table {
 /// The result of the run a client reports: the deal of `seed`, then one
 /// move a byte ([`Table::bytes`]). An error for a byte that is no move, a
 /// move the table refuses, or a move after the end.
-pub fn replay(seed: u64, bytes: &[u8]) -> Result<Outcome, Refusal> {
+pub fn replay(seed: u64, bytes: &[u8]) -> Result<Tally, Refusal> {
     let mut table = Table::deal(seed);
     for &byte in bytes {
         table.apply(0, Move::from_byte(byte).ok_or(Refusal::NoSuchMove)?)?;
     }
-    Ok(table.outcome())
+    Ok(table.tally())
 }

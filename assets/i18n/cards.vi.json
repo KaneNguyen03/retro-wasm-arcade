@@ -251,5 +251,12 @@
   "TlHintOf": "Gợi ý {}\n{}",
   "DragMode": "Kéo bài",
   "DragArrange": "Xếp",
-  "DragSelect": "Chọn"
+  "DragSelect": "Chọn",
+  "SolName": "Xếp bài",
+  "SolLine": "Nước {} · điểm {}",
+  "SolNewDeal": "Ván mới",
+  "SolWhyWon": "Xếp xong 52 lá sau {} nước",
+  "SolWhyStuck": "Hết nước đi · {} lá về đích",
+  "SolWhyCap": "Đã đi {} nước · {} lá về đích",
+  "SolWhyDealt": "Chia ván mới · {} lá về đích"
 }
