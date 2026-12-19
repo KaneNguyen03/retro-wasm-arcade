@@ -22,6 +22,7 @@ rules never see coins, only whole *units* of the table's stake (see
 | `tien_len` | `Table` (one hand of Tiến lên), `classify`, `beats`, `is_chop`, `penalty`, `leftover`, `instant_win`, `plays` |
 | `bot` | `choose(table, seat, level, rng)` for `Level::Easy`, `Normal`, `Hard` |
 | `solitaire` | `Table` (one game of Klondike patience), `Move` and its byte, `replay`; see "Solitaire (Xếp bài)" |
+| `xi_dach` | `Table` (a run of ten hands of Xì dách against the dealer bot), `value`, `kind`, `settle`, `dealer_hits`, `Move` and its byte, `replay`; see "Xì dách" |
 
 Card numbers follow Tiến lên order (3 lowest ... A, 2 highest; ♠ < ♣ < ♦
 < ♥), so comparing numbers compares cards there. Other games use
@@ -801,6 +802,107 @@ and backs) laid out in the window (`layout_fluid`):
   (a fresh deal with its buttons), `solitaire-hint`, `solitaire-confirm`
   (New deal asking again), `solitaire-won` and `solitaire-nomove` (in
   Vietnamese).
+
+## Xì dách
+
+The Vietnamese form of twenty-one, one player against a dealer bot:
+`crates/cards/src/xi_dach.rs`. The rules engine is in; the client comes
+next, unlisted at first as Solitaire's was. It is a traditional public
+game drawn with this hub's own card art: none of another product's names,
+layout or sounds.
+
+**Rules chosen.** House rules vary from table to table. These are one
+common set:
+- A card counts its face, a J, Q or K 10. An ace counts 11 or 10 in a
+  hand of two cards, 10 or 1 in a hand of three, and 1 in a hand of four
+  or five. A hand makes the most points it can without going over 21
+  (`value`), and is soft when an ace counts more than 1 in them. So a
+  third or fourth card can lower a hand: A 5 is 16, A 5 3 is 18, A 5 3 2
+  is 11.
+- The hands, strongest first (`Kind`, whose order compares two hands):
+  xì bàng (two aces, the first two cards), xì dách (an ace and a 10, J, Q
+  or K, the first two cards), ngũ linh (five cards at 21 or less, however
+  few points), points from 21 down, then quắc (over 21). Three cards
+  making 21 are 21 points, not xì dách.
+- Each hand is dealt from a fresh deck: two cards each, the player first.
+  A xì bàng or xì dách on either side settles the hand at once: nothing
+  the other side could still draw would change the result.
+- The player draws one card at a time and may stand from 16 points (đủ
+  tuổi). Under 16 (non) `Stand` is refused and the hand must draw, so no
+  hand reaches the reveal non: it draws to 16 or more, goes over 21, or
+  reaches five cards, which at 21 or less is ngũ linh. At five cards or
+  over 21 the turn ends by itself. Tables that let a non hand stop make it
+  lose; here it cannot stop.
+- The dealer then plays by the same rules and the bot's policy (below),
+  and the hands are compared: the better kind wins; equal kinds tie (the
+  same points, two xì dách, two xì bàng, two ngũ linh whatever their
+  points); two hands over 21 tie, since the player's quắc stays face down
+  until the reveal.
+- The winning hand takes `Kind::pays` stakes: 3 for xì bàng, 2 for xì
+  dách and ngũ linh, 1 otherwise. It is the same both ways: a dealer's xì
+  bàng takes 3 from the player.
+
+**The dealer bot** (`dealer_hits`) is a fixed policy: it draws while its
+hand has under five cards, is not over 21 and makes under
+`DEALER_STANDS` (17) points. It reads its own cards only: not the
+player's, not the deck and not earlier hands, and counts nothing. It never
+stands under the 16 the rules ask. As both sides play by the same rules
+and the bot knows nothing the player does not, a player who plays as the
+bot does breaks even on average (below).
+
+**Randomness.** Hand `n` of the run of seed `s` is dealt from
+`shuffled_deck` of `Rng::new(hand_seed(s, n))`, where `hand_seed` is the
+`n`th number `Rng::new(s)` gives. A fresh deck each hand is simpler (no
+shoe to keep or reshuffle; a hand needs only its seed) and fairer (nothing
+carries from hand to hand to count). A hand uses at most ten cards, so one
+deck is always enough. 1,000 runs deal 10,000 different decks (a test).
+
+**A run** is `HANDS` (10) hands with practice chips: `START_CHIPS` (1,000)
+to start and a `STAKE` of 100 on each hand. A hand takes at most what the
+player holds. The run ends after the tenth hand, or once a settled hand
+leaves the player under one stake, and is won when it ends with more chips
+than it started with. Score: `HAND_SCORE` (10) for each hand won and, at
+the end, the chips won over the run, at most `PROFIT_CAP` (500): at most
+`MAX_SCORE`, 600. No coins: offline play is practice, as Poker's run
+(above) is, and `Game::settlement` is `None`.
+
+**Moves and replay.** A move is one byte: `h` (Hit), `s` (Stand) or `n`
+(Next: the next hand, once this one is settled). A run takes at most 39
+(three a hand and nine Nexts). A `Table` keeps its seed and the moves it
+accepted; `replay(seed, bytes)` gives the `Tally` (won, score) or the
+first refusal (`Over`, `NoSuchMove`, `Settled`, `InPlay`, `TooLow`), and a
+refused move changes nothing. `Table::hash` is FNV-1a over the run's
+counts and the hand's cards. The module denies the lints Solitaire's
+denies and forbids unsafe code.
+
+**Measured** (`cargo run --release -p cards --example xi_dach 100000`,
+seeds 0 to 99,999):
+
+| Player | Hands won, tied, lost | Stakes a hand | Runs won | Profit capped | Score: mean, median, p99, most |
+| --- | --- | --- | --- | --- | --- |
+| stands from 16 | 42.1%, 13.8%, 44.0% | -0.025 | 41.9% | 9.5% | 163, 40, 580, 600 |
+| stands from 17, as the bot | 41.7%, 16.7%, 41.6% | +0.001 | 44.6% | 10.7% | 173, 40, 580, 600 |
+| stands from 18 | 41.0%, 17.8%, 41.2% | +0.006 | 45.0% | 11.0% | 174, 40, 580, 600 |
+| stands from 19 | 37.8%, 19.3%, 43.0% | -0.038 | 40.2% | 9.1% | 153, 40, 570, 600 |
+| reads the deck (a cheat) | 50.8%, 16.8%, 32.4% | +0.223 | 68.7% | 27.0% | 290, 260, 590, 600 |
+
+About 0.3% of runs end out of chips. Per hand, a xì bàng comes up on
+either side 0.9% of the time and a xì dách 9.6%. Playing and replaying a
+run takes 14 µs natively.
+
+Tests (`crates/cards/tests/xi_dach.rs`; every name holds `xi_dach`, so
+`cargo test -p cards xi_dach` finds all ten): the aces' counts by the
+number of cards, and 20,000 hands against a count written again plainly
+in the test; the order of every kind, its payout, and 20,000 hands
+settled against that test's own order; ties, both over 21 among them; the
+bot against its rule on 20,000 hands, and the dealer's draws in 3,000 runs;
+a natural settles at the deal; every refusal, and that it changes
+nothing; random play over 2,000 seeds, where every move at every step is
+checked, 52 cards stay, the chips, wins and score follow the rules
+written again in the test, and `replay` and `Table::play` give the same
+run; replay equals play move by move; the score of a capped, a lost and an
+out-of-chips run; 1,000 runs with 1,000 hashes and 10,000 decks, and every
+position of a run with its own hash.
 
 ## How cards look (`src/cards_art.rs`)
 
