@@ -6,7 +6,8 @@
 //! makes the most points it can without going over 21 ([`value`]). Above
 //! the points stand three special hands, and below them quắc, over 21
 //! ([`Kind`]): xì bàng (two aces), then xì dách (an ace and a 10, J, Q or
-//! K), then ngũ linh (five cards at 21 or less).
+//! K), then ngũ linh (five cards at 21 or less; of two, the lower total
+//! wins).
 //!
 //! Each hand comes from a fresh shuffled deck of its own ([`hand_seed`]):
 //! two cards each, the player first. A xì bàng or xì dách settles the hand
@@ -61,14 +62,15 @@ pub const PROFIT_CAP: u32 = 500;
 pub const MAX_SCORE: u32 = HANDS * HAND_SCORE + PROFIT_CAP;
 
 /// What a hand is, weakest first: comparing two kinds compares the hands.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     /// Over 21: quắc.
     Quac,
     /// 21 or less, by its points.
     Points(u8),
-    /// Five cards at 21 or less: ngũ linh.
-    NguLinh,
+    /// Five cards at 21 or less, by its points: ngũ linh. Of two, the
+    /// lower total wins.
+    NguLinh(u8),
     /// Two cards, an ace and a 10, J, Q or K: xì dách.
     XiDach,
     /// Two cards, both aces: xì bàng.
@@ -80,9 +82,31 @@ impl Kind {
     pub fn pays(self) -> i32 {
         match self {
             Kind::XiBang => 3,
-            Kind::XiDach | Kind::NguLinh => 2,
+            Kind::XiDach | Kind::NguLinh(_) => 2,
             Kind::Quac | Kind::Points(_) => 1,
         }
+    }
+
+    fn strength(self) -> (u8, u8) {
+        match self {
+            Kind::Quac => (0, 0),
+            Kind::Points(points) => (1, points),
+            Kind::NguLinh(points) => (2, u8::MAX.saturating_sub(points)),
+            Kind::XiDach => (3, 0),
+            Kind::XiBang => (4, 0),
+        }
+    }
+}
+
+impl Ord for Kind {
+    fn cmp(&self, other: &Kind) -> core::cmp::Ordering {
+        self.strength().cmp(&other.strength())
+    }
+}
+
+impl PartialOrd for Kind {
+    fn partial_cmp(&self, other: &Kind) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -188,7 +212,7 @@ pub fn kind(cards: &[Card]) -> Kind {
         (2, 2, _) => Kind::XiBang,
         (2, 1, 1) => Kind::XiDach,
         _ if points > 21 => Kind::Quac,
-        (n, ..) if n >= MAX_CARDS => Kind::NguLinh,
+        (n, ..) if n >= MAX_CARDS => Kind::NguLinh(points),
         _ => Kind::Points(points),
     }
 }
@@ -212,12 +236,13 @@ pub fn dealer_hits(cards: &[Card]) -> bool {
     matches!(kind(cards), Kind::Points(points) if points < DEALER_STANDS)
 }
 
-/// The seed of the deck of hand `n` (from 1) of the run of `seed`: the
-/// `n`th number an [`Rng`] of `seed` gives, so every hand has a fresh deck
-/// and neighbouring runs deal unrelated hands.
+/// The seed of the deck of hand `n` (from 1 to [`HANDS`]; a larger `n`
+/// counts as [`HANDS`]) of the run of `seed`: the `n`th number an [`Rng`]
+/// of `seed` gives, so every hand has a fresh deck and neighbouring runs
+/// deal unrelated hands.
 pub fn hand_seed(seed: u64, n: u32) -> u64 {
     let mut rng = Rng::new(seed);
-    (0..n).fold(0, |_, _| rng.next_u64())
+    (0..n.min(HANDS)).fold(0, |_, _| rng.next_u64())
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

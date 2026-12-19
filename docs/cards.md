@@ -821,9 +821,10 @@ common set:
   is 11.
 - The hands, strongest first (`Kind`, whose order compares two hands):
   xì bàng (two aces, the first two cards), xì dách (an ace and a 10, J, Q
-  or K, the first two cards), ngũ linh (five cards at 21 or less, however
-  few points), points from 21 down, then quắc (over 21). Three cards
-  making 21 are 21 points, not xì dách.
+  or K, the first two cards), ngũ linh (five cards at 21 or less), points
+  from 21 down, then quắc (over 21). Three cards making 21 are 21 points,
+  not xì dách. Of two ngũ linh the lower total wins, as at many
+  Vietnamese tables.
 - Each hand is dealt from a fresh deck: two cards each, the player first.
   A xì bàng or xì dách on either side settles the hand at once: nothing
   the other side could still draw would change the result.
@@ -834,10 +835,10 @@ common set:
   over 21 the turn ends by itself. Tables that let a non hand stop make it
   lose; here it cannot stop.
 - The dealer then plays by the same rules and the bot's policy (below),
-  and the hands are compared: the better kind wins; equal kinds tie (the
-  same points, two xì dách, two xì bàng, two ngũ linh whatever their
-  points); two hands over 21 tie, since the player's quắc stays face down
-  until the reveal.
+  and the hands are compared: the better hand wins; equal hands tie (the
+  same points, two xì dách, two xì bàng, two ngũ linh of the same total);
+  two hands over 21 tie, since the player's quắc stays face down until
+  the reveal.
 - The winning hand takes `Kind::pays` stakes: 3 for xì bàng, 2 for xì
   dách and ngũ linh, 1 otherwise. It is the same both ways: a dealer's xì
   bàng takes 3 from the player.
@@ -863,7 +864,9 @@ player holds. The run ends after the tenth hand, or once a settled hand
 leaves the player under one stake, and is won when it ends with more chips
 than it started with. Score: `HAND_SCORE` (10) for each hand won and, at
 the end, the chips won over the run, at most `PROFIT_CAP` (500): at most
-`MAX_SCORE`, 600. No coins: offline play is practice, as Poker's run
+`MAX_SCORE`, 600. A lost run scores at most 70 (seven hands won and three
+lost at 3 stakes), and a run that reaches the cap 520 to 600 (two xì bàng
+wins are the fewest that make 500). No coins: offline play is practice, as Poker's run
 (above) is, and `Game::settlement` is `None`.
 
 **Moves and replay.** A move is one byte: `h` (Hit), `s` (Stand) or `n`
@@ -881,10 +884,10 @@ seeds 0 to 99,999):
 | Player | Hands won, tied, lost | Stakes a hand | Runs won | Profit capped | Score: mean, median, p99, most |
 | --- | --- | --- | --- | --- | --- |
 | stands from 16 | 42.1%, 13.8%, 44.0% | -0.025 | 41.9% | 9.5% | 163, 40, 580, 600 |
-| stands from 17, as the bot | 41.7%, 16.7%, 41.6% | +0.001 | 44.6% | 10.7% | 173, 40, 580, 600 |
-| stands from 18 | 41.0%, 17.8%, 41.2% | +0.006 | 45.0% | 11.0% | 174, 40, 580, 600 |
-| stands from 19 | 37.8%, 19.3%, 43.0% | -0.038 | 40.2% | 9.1% | 153, 40, 570, 600 |
-| reads the deck (a cheat) | 50.8%, 16.8%, 32.4% | +0.223 | 68.7% | 27.0% | 290, 260, 590, 600 |
+| stands from 17, as the bot | 41.7%, 16.6%, 41.6% | +0.001 | 44.6% | 10.7% | 173, 40, 580, 600 |
+| stands from 18 | 41.0%, 17.8%, 41.2% | +0.006 | 45.0% | 11.1% | 174, 40, 580, 600 |
+| stands from 19 | 37.8%, 19.2%, 43.0% | -0.038 | 40.2% | 9.1% | 153, 40, 570, 600 |
+| reads the deck (a cheat) | 50.8%, 16.7%, 32.5% | +0.223 | 68.7% | 27.0% | 290, 260, 590, 600 |
 
 About 0.3% of runs end out of chips. Per hand, a xì bàng comes up on
 either side 0.9% of the time and a xì dách 9.6%. Playing and replaying a
@@ -894,7 +897,8 @@ Tests (`crates/cards/tests/xi_dach.rs`; every name holds `xi_dach`, so
 `cargo test -p cards xi_dach` finds all ten): the aces' counts by the
 number of cards, and 20,000 hands against a count written again plainly
 in the test; the order of every kind, its payout, and 20,000 hands
-settled against that test's own order; ties, both over 21 among them; the
+settled against that test's own order, the lower of two ngũ linh
+winning; ties, both over 21 among them; the
 bot against its rule on 20,000 hands, and the dealer's draws in 3,000 runs;
 a natural settles at the deal; every refusal, and that it changes
 nothing; random play over 2,000 seeds, where every move at every step is
