@@ -176,12 +176,12 @@
         f.addEventListener("input", keep);
         f.addEventListener("compositionend", keep);
       }
-      var why = add(s.card, "p");
-      why.setAttribute("role", "alert");
+      var why = opts.check ? add(s.card, "p") : null;
+      if (why) why.setAttribute("role", "alert");
       if (opts.extra) {
         button(s, "extra", opts.extra[0], "", function () {
           f.value = opts.extra[1]();
-          why.textContent = "";
+          if (why) why.textContent = "";
           f.focus();
         });
       }
