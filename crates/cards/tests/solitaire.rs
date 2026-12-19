@@ -1,6 +1,7 @@
 use cards::card::FULL_DECK;
-use cards::solitaire::{replay, Move, Moved, Outcome, Refusal, Table, COLUMNS, HOME_SCORE, MAX_MOVES, SURE_SEED, TRIES, WIN_SCORE};
+use cards::solitaire::{replay, Move, Moved, Refusal, Table, Tally, COLUMNS, HOME_SCORE, MAX_MOVES, SURE_SEED, TRIES, WIN_FLOOR, WIN_SCORE};
 use cards::{Card, CardSet, Game, Rng, Suit};
+use std::collections::BTreeSet;
 
 const WIN_7: &str = "4919045059618787738787878775458779877616878771878787877070602626428774878787878771418779598779877987788787726236304064877929877387877959290959290929593239797951546565608787742487758779794909490909094949194919491987725287792909290929092909294919491949";
 
@@ -136,7 +137,8 @@ fn kind(mv: Move) -> usize {
 }
 
 #[test]
-fn a_deal_has_every_card_once_28_in_the_columns_and_24_in_the_stock() {
+fn a_solitaire_deal_has_every_card_once_28_in_the_columns_and_24_in_the_stock() {
+    let mut hashes = BTreeSet::new();
     for seed in 0..500 {
         let t = Table::deal(seed);
         every_card_once(&t);
@@ -150,11 +152,13 @@ fn a_deal_has_every_card_once_28_in_the_columns_and_24_in_the_stock() {
         assert_eq!(t, Table::deal(seed));
         assert_eq!(t.seed(), seed);
         assert_ne!(view(&t), view(&Table::deal(seed + 1)));
+        hashes.insert(t.hash());
     }
+    assert_eq!(hashes.len(), 500);
 }
 
 #[test]
-fn each_move_is_one_byte_and_back() {
+fn each_solitaire_move_is_one_byte_and_back() {
     let valid: Vec<Move> = (0..=255).filter_map(Move::from_byte).collect();
     assert_eq!(valid.len(), 1 + 1 + 1 + 7 + 7 + 49 + 28);
     for b in 0..=255u8 {
@@ -167,7 +171,7 @@ fn each_move_is_one_byte_and_back() {
 }
 
 #[test]
-fn refused_moves_say_why() {
+fn refused_solitaire_moves_say_why() {
     let mut t = Table::deal(SURE_SEED);
     assert_eq!(t.apply(0, Move::Recycle), Err(Refusal::StockLeft));
     assert_eq!(t.apply(0, Move::WasteHome), Err(Refusal::Empty));
@@ -188,18 +192,18 @@ fn refused_moves_say_why() {
     assert_eq!(t.stock(), Table::deal(SURE_SEED).stock());
     assert_eq!(replay(SURE_SEED, &[0xff]), Err(Refusal::NoSuchMove));
     assert_eq!(replay(SURE_SEED, &[Move::Recycle.byte()]), Err(Refusal::StockLeft));
-    assert_eq!(replay(SURE_SEED, &[]), Ok(Outcome { won: false, score: 0 }));
+    assert_eq!(replay(SURE_SEED, &[]), Ok(Tally { won: false, score: 0 }));
     assert_eq!((t.seats(), t.settlement(), t.hand(0)), (1, None, CardSet::EMPTY));
 }
 
 #[test]
-fn a_scripted_win_scores_every_card_and_the_moves_it_saved() {
+fn a_scripted_solitaire_win_scores_every_card_and_the_moves_it_saved() {
     let bytes = hex(WIN_7);
     let mut t = Table::play(7, &moves(&bytes)).unwrap();
     assert!(t.won() && t.is_over() && !t.stuck());
     let score = 52 * HOME_SCORE + WIN_SCORE - bytes.len() as u32;
-    assert_eq!((score, t.outcome()), (995, Outcome { won: true, score }));
-    assert_eq!(replay(7, &bytes), Ok(t.outcome()));
+    assert_eq!((score, t.tally()), (995, Tally { won: true, score }));
+    assert_eq!(replay(7, &bytes), Ok(t.tally()));
     assert_eq!(hinted(7).bytes(), bytes);
     assert_eq!(t.hint(), None);
     assert!(t.stock().is_empty() && t.waste().is_empty() && (0..COLUMNS).all(|n| t.column(n).0.is_empty()));
@@ -213,19 +217,19 @@ fn a_scripted_win_scores_every_card_and_the_moves_it_saved() {
 }
 
 #[test]
-fn a_game_ends_after_its_last_move_and_undo_brings_it_back() {
+fn a_solitaire_game_ends_after_its_last_move_and_undo_brings_it_back() {
     let cycle: Vec<u8> = [vec![Move::Draw.byte(); 24], vec![Move::Recycle.byte()]].concat();
     let bytes: Vec<u8> = cycle.iter().copied().cycle().take(MAX_MOVES).collect();
     let mut t = Table::play(SURE_SEED, &moves(&bytes)).unwrap();
     assert!(t.is_over() && !t.won() && t.legal_moves(0).is_empty() && t.hint().is_none());
     assert_eq!(t.apply(0, Move::Draw), Err(Refusal::Over));
-    assert_eq!(replay(SURE_SEED, &bytes), Ok(Outcome { won: false, score: 0 }));
+    assert_eq!(replay(SURE_SEED, &bytes), Ok(Tally { won: false, score: 0 }));
     assert_eq!(replay(SURE_SEED, &[&bytes[..], &[Move::Draw.byte()]].concat()), Err(Refusal::Over));
     assert!(t.undo() && !t.is_over() && t.apply(0, Move::Recycle).is_ok());
 }
 
 #[test]
-fn every_move_follows_the_rules_and_a_refused_one_changes_nothing() {
+fn every_solitaire_move_follows_the_rules_and_a_refused_one_changes_nothing() {
     let mut accepted = [0u32; 7];
     let mut refused = Vec::new();
     for seed in 0..80 {
@@ -266,7 +270,7 @@ fn every_move_follows_the_rules_and_a_refused_one_changes_nothing() {
             assert_eq!(t.legal_moves(0), legal);
             if !t.won() {
                 let home: u32 = Suit::ALL.iter().map(|&s| u32::from(t.home(s))).sum();
-                assert_eq!(t.outcome(), Outcome { won: false, score: home * HOME_SCORE });
+                assert_eq!(t.tally(), Tally { won: false, score: home * HOME_SCORE });
             }
             let hint = t.hint();
             assert!(hint.is_none_or(|h| legal.contains(&h)), "{hint:?}");
@@ -277,7 +281,7 @@ fn every_move_follows_the_rules_and_a_refused_one_changes_nothing() {
             earlier.push(t.clone());
             t.apply(0, if rng.below(10) < 6 { hint.unwrap_or(random) } else { random }).unwrap();
         }
-        assert_eq!(replay(seed, &t.bytes()), Ok(t.outcome()));
+        assert_eq!(replay(seed, &t.bytes()), Ok(t.tally()));
         assert_eq!(Table::play(seed, &moves(&t.bytes())).as_ref(), Ok(&t));
         while let Some(then) = earlier.pop() {
             assert!(t.undo());
@@ -294,19 +298,32 @@ fn every_move_follows_the_rules_and_a_refused_one_changes_nothing() {
 }
 
 #[test]
-fn hints_win_every_deal_that_winnable_gives() {
+fn solitaire_hints_win_every_deal_that_winnable_gives_and_next_seeds_give_other_deals() {
     assert!(hinted(SURE_SEED).won());
-    for n in 0..300u64 {
-        let seed = n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut seen = BTreeSet::new();
+    for seed in 0..1000u64 {
         let t = Table::winnable(seed);
-        assert!(t.seed().wrapping_sub(seed) < TRIES || t.seed() == SURE_SEED, "{seed}");
+        let mut rng = Rng::new(seed);
+        let first = (0..TRIES).map(|_| rng.next_u64()).find(|&s| hinted(s).won());
+        assert_eq!(t.seed(), first.unwrap_or(SURE_SEED), "{seed}");
         assert_eq!(t, Table::deal(t.seed()));
         assert!(hinted(t.seed()).won(), "{seed}");
+        seen.insert(view(&t).columns);
     }
+    assert!(seen.len() >= 995, "{} different deals of 1000", seen.len());
 }
 
 #[test]
-fn a_stuck_table_stays_stuck_however_the_stock_is_turned() {
+fn a_slow_solitaire_win_still_scores_the_floor() {
+    let cycle: Vec<u8> = [vec![Move::Draw.byte(); 24], vec![Move::Recycle.byte()]].concat();
+    let bytes: Vec<u8> = [cycle.repeat(16), hex(WIN_7)].concat();
+    assert_eq!(bytes.len(), 525);
+    let tally = Tally { won: true, score: 52 * HOME_SCORE + WIN_FLOOR };
+    assert_eq!((tally.score, replay(7, &bytes)), (620, Ok(tally)));
+}
+
+#[test]
+fn a_stuck_solitaire_table_stays_stuck_however_the_stock_is_turned() {
     assert!(!Table::deal(SURE_SEED).stuck());
     let stuck: Vec<Table> = (0..300).map(hinted).filter(Table::stuck).collect();
     assert!(stuck.iter().any(|t| t.seed() == 40), "{:?}", stuck.iter().map(Table::seed).collect::<Vec<_>>());

@@ -69,7 +69,7 @@ pub const BOARD_RANK_CAP: u32 = 1000;
 
 /// The games that earn points, by `ArcadeGame::id`: the server keeps limits
 /// for exactly these and refuses a run of any other.
-pub const GAME_IDS: [&str; 7] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays", "bomb_factory"];
+pub const GAME_IDS: [&str; 8] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays", "bomb_factory", "solitaire"];
 
 /// Bomb Factory against bots: points for a bot by its level, Easy then
 /// Normal. A bot gives them once when the player's own beam knocks it out
@@ -98,6 +98,19 @@ pub const BOMB_MAX_SCORE: u32 = BOMB_TAKE_PART + BOMB_BOTS * 2 * BOMB_BOT_SCORE[
 /// seconds. The limit is loose against that; a run earns too few points
 /// for it to matter (`docs/backend.md`).
 pub const BOMB_MIN_WIN_SECONDS: u32 = 4;
+
+/// Xếp bài (Solitaire): the most a win adds to the cards' score, less one
+/// for each move. It comes with the last card home.
+pub const SOLITAIRE_WIN_BONUS: u32 = 600;
+/// The most a Solitaire game scores: 10 for each of the 52 cards on its
+/// foundation, and the win bonus less the fewest moves any win takes, 76
+/// (52 cards home, and each of the 24 stock cards drawn). The rules and the
+/// score are `cards::solitaire`'s; a client test holds both constants to it.
+pub const SOLITAIRE_MAX_SCORE: u32 = 52 * 10 + SOLITAIRE_WIN_BONUS - 76;
+/// The shortest a Solitaire win may last on the server's clock. A judgment:
+/// the shortest win the hints play in 10,000 deals takes 97 moves, a click
+/// each, which is 20 seconds at about five clicks a second.
+pub const SOLITAIRE_MIN_WIN_SECONDS: u32 = 20;
 
 pub const QUAYS_SEATS: usize = 4;
 pub const QUAYS_ROUNDS: u8 = 12;

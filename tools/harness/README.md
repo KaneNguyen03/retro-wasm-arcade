@@ -146,6 +146,15 @@ no server for anything is not checked here (the check runs with no server
 at all): `an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run`
 in `src/main.rs` is the cover.
 
+**Solitaire** (`solitaire`, unlisted too). The same three gates as Bomb
+Factory, then: every pile and New deal is a target of 44 px or more inside
+the window, and the field is drawn. Each deal is one the hints win, so the
+check taps the pile each hint moves from (`hint` in the probe, a target
+name) until the deal is won, with a second of game time between taps (a
+quicker second tap on the pile a card just went to plays that card's next
+place).
+Pictures: a fresh deal, 40 taps in (`-mid`) and the win (`-won`).
+
 **Frame time.** The median wall-clock time per frame of the menu and of each
 game is measured over eight frames and shown in the terminal and the contact
 sheet. It is reported, never failed on: under the software renderer it says

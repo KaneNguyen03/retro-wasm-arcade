@@ -27,6 +27,9 @@ online play, written in Rust and compiled to WebAssembly.
 - In progress: Bomb Factory, an arena game. Its simulation and bots are in
   `crates/arena`, and its client is in the build, drawn and with sound,
   unlisted: it is not in the lobby yet, so you cannot play it.
+- In progress: Xếp bài (Solitaire), Klondike patience. Its rules are in
+  `crates/cards`, and a client played with the mouse is in the build,
+  unlisted.
 
 ## Build and run locally
 

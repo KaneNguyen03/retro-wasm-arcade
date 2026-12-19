@@ -70,6 +70,22 @@ describe("runs", () => {
     expect(lost.status).toBe(200);
   });
 
+  it("credits a Solitaire game and refuses one above its limits", async () => {
+    const a = await newAccount();
+    const game = "solitaire";
+    const ok = await play(a.key, game, 995, { won: true, seconds: 30 });
+    expect(ok.status).toBe(200);
+    expect(ok.data.points).toBe(pointsFor(995, true, true));
+    const high = await play(a.key, game, 1_045, { won: true, seconds: 600 });
+    expect(high.data.error).toBe("score_out_of_range");
+    const early = await play(a.key, game, 995, { won: true, seconds: 19 });
+    expect(early.data.error).toBe("win_too_fast");
+    const fast = await play(a.key, game, 1_000, { seconds: 2 });
+    expect(fast.data.error).toBe("scored_too_fast");
+    const lost = await play(a.key, game, 510, { seconds: 3 });
+    expect(lost.status).toBe(200);
+  });
+
   it("turn an accepted score into points, total, week and runs", async () => {
     const a = await newAccount();
     const res = await play(a.key, "hook_miner", 400);

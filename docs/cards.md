@@ -622,10 +622,10 @@ back asks before leaving.
 ## Solitaire (Xếp bài)
 
 Klondike, the public-domain patience game, for one player:
-`crates/cards/src/solitaire.rs`. The rules engine is in; the client, the
-game id and its score limits come in the next pull requests. It is this
-hub's own game: none of another product's names, card backs, layout or win
-animation.
+`crates/cards/src/solitaire.rs`. The rules engine is in, and a client
+played with the mouse (below, unlisted); touch play, hints, undo and the
+listing come next. It is this hub's own game: none of another product's
+names, card backs, layout or win animation.
 
 **Rules chosen.** Seven columns dealt one to seven cards, the top one face
 up; the other 24 are the stock. One card is drawn at a time and the waste
@@ -642,16 +642,19 @@ the high four bits, the pile it reaches in the low four (columns 0 to 6,
 the waste 7, the stock 8, the card's own foundation 9; 9 to 12 are the four
 foundations a card comes back from). A `Table` keeps its seed and the moves
 it accepted. Undo plays all but the last move again from the deal;
-`replay(seed, bytes)` gives the `Outcome` (won, score) or the first
-refusal, for a server that checks a run. `Table::hash` is FNV-1a over the
-piles: the same position gives the same number however it was reached.
-The module denies the lints `crates/arena` denies (no index, unwrap or
-arithmetic that can panic, no float arithmetic) and forbids unsafe code.
+`replay(seed, bytes)` gives the `Tally` (won, score) or the first refusal.
+`Table::hash` is FNV-1a over the piles: the same position gives the same
+number however it was reached. The module denies the lints `crates/arena`
+denies (no index, unwrap or arithmetic that can panic, no float arithmetic)
+and forbids unsafe code.
 
 **Score.** 10 for each card on a foundation; a win adds 600 less one for
 each move, at least 100. A win takes at least 76 moves (52 cards home and
-24 draws), so no game scores more than 1,044. Following the hints wins in
-125 moves on average (995 points of score).
+24 draws), so no game scores more than 1,044; almost no deal allows a win
+that short, and the hints win in 97 to 198 moves (125 on average, a score
+of 995). The server checks a run against limits, not by replaying it: any
+client can solve its own deal in under a millisecond, so a replay would
+stop no forger (`docs/backend.md`, the limits table).
 
 **Hint and stuck.** `hint` gives one move, always the same for the same
 position: a card to its foundation; else a column's whole face-up run to
@@ -660,27 +663,78 @@ column; else a draw (or turning the waste over) while some card of the
 stock or the waste has a place. `None` does not mean the deal is lost:
 splitting a run or taking a card back can still open a game. `stuck` does:
 nothing is left but drawing and turning over, and no stock or waste card
-has a place.
+has a place. It is rare: of the 7,478 deals among seeds 0 to 9,999 that the
+hints lose, 38 end stuck (0.5%). The review of #189 counted 23 of 3,707 on
+seeds 0 to 4,999, and found only column-to-column runs left in 380 of the
+others and only moves that go round in 55. So the client does not wait for
+`stuck`: when `hint` is `None` it offers "no useful move left: New deal"
+(with the hints, next), and at the 1,000-move cap the game ends "out of
+moves".
 
-**Every deal can be won.** `Table::winnable(seed)` deals the first of the
-deals of `seed`, `seed + 1` ... (at most `TRIES`, 64) that the hints win
-from the first move, and otherwise the deal of `SURE_SEED`.
-`cargo run --release -p cards --example solitaire 10000` (native, release):
-the hints win 25.2% of deals, in 125 moves on average and 198 at most; the
-longest run of lost deals in a row is 39, so the chance of falling back is
-about 0.75^64, 10^-8. `winnable` looks at 4 deals on average, 0.33 ms
-(0.3 ms on average and 3 ms at worst in Node's WebAssembly); a replay of a
-won game takes 7 µs, of 1,000 moves 50 µs in WebAssembly. Since the hints
-win every deal `winnable` gives, the client must give hints a cost or a
-limit.
+**Every deal `winnable` gives can be won.** `Table::winnable(seed)` draws
+`TRIES` (64) seeds from an `Rng` of `seed` and deals the first whose deal
+the hints win from the first move, or else the deal of `SURE_SEED`.
+Neighbouring seeds give unrelated deals: 1,000 consecutive seeds give at
+least 995 different ones (a test). From `cargo run --release -p cards
+--example solitaire 10000` (native, release): the hints win 25.2% of deals;
+the longest run of lost deals in a row is 39, so the chance of falling back
+is about 0.75^64, 10^-8; `winnable` takes 0.33 ms on average. When none of
+its 64 deals is won it plays 64 whole games: at most 6.0 ms over 20 groups
+of 64 lost deals here (the review measured 8.5 ms), so no server calls it
+(a Worker has 10 ms of CPU a request). A replay of a won game takes 7 µs,
+of 1,000 moves 50 µs in WebAssembly. Since the hints win every deal
+`winnable` gives, the client must give hints a cost or a limit.
 
-Tests (`crates/cards/tests/solitaire.rs`): the deal; each move's byte;
-every refusal; a scripted win from seed 7 and its score; the end at
-`MAX_MOVES`; random and hinted play on 80 seeds, where every move byte at
-every step is checked against the rules written again plainly in the test,
-a refused move changes nothing, 52 cards stay, `replay` gives the same as
-playing, and undo brings back each earlier table; every deal `winnable`
-gives is won by its hints; a stuck table stays stuck.
+Tests (`crates/cards/tests/solitaire.rs`, every name holds `solitaire`, so
+`cargo test -p cards solitaire` finds them): the deal, and 500 deals with
+500 different hashes; each move's byte; every refusal; a scripted win from
+seed 7 and its score; a slow win (16 passes through the stock, then the
+same win, 525 moves) scores the floor, 620; the end at `MAX_MOVES`; random
+and hinted play on 80 seeds, where every move byte at every step is checked
+against the rules written again plainly in the test, a refused move changes
+nothing, 52 cards stay, the hint is legal, `replay` gives the same as
+playing, and undo brings back each earlier table; `winnable` gives the
+first of its draws the hints win; a stuck table stays stuck.
+
+### Solitaire in the arcade
+
+`src/games/solitaire.rs`, unlisted (`ArcadeGame::listed`): in no lobby
+list, no ticket, no run, opened only by a test link,
+`?game=solitaire&seed=...`. Its deal comes from `?seed=` or the clock
+through `Table::winnable`; once listed it will come from the run's ticket.
+It is a card table (`Chrome::Table`, the felt, `cards_art` faces and
+backs) laid out in the window (`layout_fluid`):
+
+- **Upright:** the stock, the waste and the four foundations across the top,
+  the seven columns under them, New deal at the bottom. Cards are as wide
+  as seven fit with gaps of 1.4% of the width, at most 90 px: 46 px on a
+  360 px phone, 50 px at 390 px. A face-down card shows 15% of a card's
+  height, a face-up one 56% of its width (rank and suit). A column that
+  runs out of room steps its face-up cards down to 39% (the rank alone),
+  then its face-down ones to 11%. A 360 x 640 phone keeps full steps even
+  for the longest column (6 face down, K to A).
+- **Wide:** nine slots across, the stock and the waste in the first, the
+  seven columns, the foundations stacked in the last; New deal under the
+  waste. The card is the largest at which the longest column still shows
+  its ranks (at most 80 px): 50 px on a phone on its side.
+- **Play:** a click on a pile plays its best move: a card home, else a run
+  that turns a card or empties its column, else the rest, each in column
+  order. For a move the hints make, that is the hint. A second click within
+  a second, on the pile the card went to, plays that card's next place, and
+  round again.
+  A drag from a pile to another plays the move between them. Every pile is
+  a target of 44 px or more (a column: its whole height).
+- **Bar and ending:** the app bar says the moves and the score. The run
+  ends when it is won, stuck or out of moves, or with New deal, which ends
+  it with the cards home so far. One deal is one run; the results card's
+  Play again deals the next.
+- **Tests** (in the file): tapping each hint's pile plays the hint and wins
+  20 deals with the score the engine gives; a second tap moves the card
+  on; a drag from the waste plays there; under 24,000 frames of random
+  pointer input the table always equals the replay of its own moves; New
+  deal ends the run; the layout at five window sizes. The browser check
+  opens it at the four sizes, taps the hints' piles to a win and keeps three
+  pictures: `solitaire` (a fresh deal), `solitaire-mid` and `solitaire-won`.
 
 ## How cards look (`src/cards_art.rs`)
 
