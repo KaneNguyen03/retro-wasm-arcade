@@ -138,6 +138,10 @@ pub trait ArcadeGame {
     /// Draws the field; the hub has already applied the field's view and
     /// clips to the field.
     fn draw(&self);
+    /// Once the game is over: draws, in field units like `draw`, what the
+    /// player must still read on the field, over the results card's scrim
+    /// and under the card.
+    fn draw_over_results(&self) {}
     /// Current screen-shake displacement, in field units.
     fn shake(&self) -> Vec2;
 

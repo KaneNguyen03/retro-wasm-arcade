@@ -386,6 +386,10 @@ strings! {
     BombSecond => "2nd place", "Hạng nhì";
     BombThird => "3rd place", "Hạng ba";
     BombFourth => "4th place", "Hạng tư";
+    BombPlace1 => "1st", "Nhất";
+    BombPlace2 => "2nd", "Nhì";
+    BombPlace3 => "3rd", "Ba";
+    BombPlace4 => "4th", "Tư";
 
     @cards
     PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn

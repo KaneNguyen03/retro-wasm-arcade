@@ -39,12 +39,13 @@ const TAG_MOST: f32 = 2.0 * CELL;
 const SMALL_TILE: f32 = 36.0;
 const COUNT_SECONDS: f32 = 3.0;
 const SETUP: [&str; 6] = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
-const PLACES: [S; 4] = [S::TlFirst, S::TlSecond, S::TlThird, S::TlFourth];
+const PLACES: [S; 4] = [S::BombPlace1, S::BombPlace2, S::BombPlace3, S::BombPlace4];
 const PAL: &Palette = theme::CHROME;
 const FLOOR: Color = PAL.s3;
 const STEEL: Color = PAL.text_low;
 const TAPE: Color = PAL.face_edge;
 const DARK: Color = theme::BUMPER_EDGE;
+const STRIP: f32 = 0.88;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -251,11 +252,11 @@ fn robot(c: Vec2, seat: u8, size: f32, t: f32, lean: Vec2) {
     }
 }
 
-fn badge(c: Vec2, seat: u8, top: &str, bottom: &str, u: f32, t: f32) {
-    robot(c, seat, 0.7 * u, t, Vec2::ZERO);
-    let (size, room, x) = (ui::size::LABEL * u, 62.0 * u, c.x + 21.0 * u);
-    kit::label(top, x, c.y - 2.0 * u, size, room, size, PAL.text_hi, 0.0);
-    kit::label(bottom, x, c.y + 14.0 * u, size, room, size, PAL.text_mid, 0.0);
+fn badge(c: Vec2, seat: u8, lines: [&str; 2], u: f32, t: f32, scale: f32, room: f32) {
+    robot(c, seat, scale * u, t, Vec2::ZERO);
+    let (size, x) = (ui::size::LABEL * u, c.x + (24.0 * scale + 4.0) * u);
+    kit::label(lines[0], x, c.y - 2.0 * u, size, room, size, PAL.text_hi, 0.0);
+    kit::label(lines[1], x, c.y + 14.0 * u, size, room, size, PAL.text_mid, 0.0);
 }
 
 fn rim() {
@@ -401,7 +402,19 @@ impl BombFactory {
     }
 
     fn setup_extra(&self) -> f32 {
-        (if self.rounds > 0 { 44.0 } else { 0.0 }) + if self.portrait { 22.0 } else { 0.0 }
+        if self.rounds > 0 {
+            44.0
+        } else if self.portrait {
+            22.0
+        } else {
+            0.0
+        }
+    }
+
+    fn board(&self, start: Rect, y: f32, u: f32) -> impl Iterator<Item = (u8, Vec2, f32)> {
+        let w = (start.w + 8.0 * u) / f32::from(1 + self.rivals);
+        let room = (w - 29.0 * u).min(62.0 * u);
+        (0..=self.rivals).map(move |seat| (seat, vec2(start.x - 4.0 * u + w * f32::from(seat) + 12.0 * u, y + 28.0 * u), room))
     }
 
     fn setup_unit(&self) -> f32 {
@@ -468,29 +481,26 @@ impl BombFactory {
             kit::button(r, tr(word), kit::Kind::Secondary, true, self.taps.depth(r), u);
         }
         kit::button(start, tr(S::TlStart), kit::Kind::Primary, true, self.taps.depth(start), u);
-        let mut y = start.bottom() + 6.0 * u;
+        let y = start.bottom() + 6.0 * u;
         if self.rounds > 0 {
             kit::label(tr(S::BombSession), start.x, y + size, size, start.w, size, PAL.text_mid, 0.0);
-            let w = start.w / f32::from(1 + self.rivals);
-            for seat in 0..=self.rivals {
-                let c = vec2(start.x + w * f32::from(seat) + 16.0 * u, y + 28.0 * u);
-                label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, seat, self.name_of(seat), s, u, t));
+            for (seat, c, room) in self.board(start, y, u) {
+                label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, seat, [self.name_of(seat), s], u, t, 0.5, room));
             }
-            y += 44.0 * u;
-        }
-        if self.portrait {
+        } else if self.portrait {
             kit::label(tr(S::BombRotate), FIELD.x / 2.0, y + size, size, start.w + 20.0 * u, 12.0 * u, PAL.text_mid, 0.5);
         }
     }
 
     fn draw_places(&self, u: f32, t: f32) {
         let players = self.arena.players;
-        art::rect(0.0, 0.0, FIELD.x, 58.0 * u, alpha(DARK, 0.88));
+        art::rect(0.0, 0.0, FIELD.x, 58.0 * u, alpha(DARK, STRIP));
         let w = FIELD.x / f32::from(players.max(1));
+        let room = (w - 40.0 * u).min(62.0 * u);
         let order = (1..=SEATS as u8).flat_map(|place| (0..players).filter(move |&s| self.ranks[usize::from(s)] == place));
         for (k, seat) in order.enumerate() {
             let place = PLACES[usize::from(self.ranks[usize::from(seat)].clamp(1, 4) - 1)];
-            badge(vec2(w * k as f32 + 22.0 * u, 29.0 * u), seat, tr(place), self.name_of(seat), u, t);
+            badge(vec2(w * k as f32 + 22.0 * u, 29.0 * u), seat, [tr(place), self.name_of(seat)], u, t, 0.7, room);
         }
     }
 
@@ -629,10 +639,13 @@ impl ArcadeGame for BombFactory {
     }
 
     fn action_label(&self) -> &'static str {
-        tr(S::BombCanister)
+        tr(if self.phase == Phase::Choose { S::TlStart } else { S::BombCanister })
     }
 
     fn action_icon(&self, c: Vec2, r: f32) -> bool {
+        if self.phase == Phase::Choose {
+            return false;
+        }
         canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(0), 1.0, true);
         true
     }
@@ -786,6 +799,12 @@ impl ArcadeGame for BombFactory {
         if shown < BANNER_SECONDS {
             let y = 190.0 + 60.0 * common::drop_in(shown / 0.35);
             common::banner(tr(title), Some(tr(sub)), FIELD.x / 2.0, y, FIELD.x, 56.0, PAL.text_hi, (BANNER_SECONDS - shown).min(1.0));
+        }
+    }
+
+    fn draw_over_results(&self) {
+        if self.phase == Phase::Play && self.status != Status::Running {
+            self.draw_places(self.px.get().max(1.0), if common::calm() { 0.0 } else { self.clock as f32 });
         }
     }
 
@@ -1184,14 +1203,19 @@ mod tests {
         assert_eq!(targets.iter().map(|t| t.0).collect::<Vec<_>>(), SETUP);
         assert!(targets.iter().all(|(_, r)| r.w >= 48.0 && r.h >= 48.0 && Rect::new(0.0, 0.0, FIELD.x, FIELD.y).contains(r.point()) && r.right() <= FIELD.x && r.bottom() <= FIELD.y));
         assert!(targets.iter().enumerate().all(|(i, a)| targets[..i].iter().all(|b| !a.1.overlaps(&Rect::new(b.1.x - 7.5, b.1.y - 7.5, b.1.w + 15.0, b.1.h + 15.0)))), "48 px or more, 8 px apart");
-        (game.rounds, game.portrait) = (1, true);
-        for px in [1.0, 1.6, 2.1, 2.6] {
-            game.px.set(px);
-            let (u, rects) = (game.setup_unit(), game.setup_rects());
-            let (top, bottom) = (rects[0].y - 12.0 * u, rects[5].bottom() + game.setup_extra() * u + 12.0 * u);
-            assert!(top >= 0.0 && bottom <= FIELD.y + 0.01, "{px} units a CSS px: the chooser with the session and the hint fits the field ({top} to {bottom})");
-            assert!(rects.iter().all(|r| r.w / px >= 48.0 && r.h / px >= 48.0) && 9.0 * u / px >= 8.0 || px > 2.2, "{px} units a CSS px: 48 px buttons, 8 px apart");
+        game.portrait = true;
+        assert_eq!(game.action_label(), tr(S::TlStart), "the pad's button starts the round from the chooser");
+        for rounds in [0, 1] {
+            game.rounds = rounds;
+            for px in [1.0, 1.6, 2.1, 2.3, 2.6] {
+                game.px.set(px);
+                let (u, rects) = (game.setup_unit(), game.setup_rects());
+                let (top, bottom) = (rects[0].y - 12.0 * u, rects[5].bottom() + game.setup_extra() * u + 12.0 * u);
+                assert!(top >= -0.01 && bottom <= FIELD.y + 0.01, "{px} units a CSS px, {rounds} rounds: the chooser with the hint or the session fits the field ({top} to {bottom})");
+                assert!(rects.iter().all(|r| r.w / px >= 48.0 && r.h / px >= 48.0) && 9.0 * u / px >= 8.0 || px > 2.4, "{px} units a CSS px, {rounds} rounds: 48 px buttons, 8 px apart");
+            }
         }
+        assert_eq!(game.setup_extra(), 44.0, "after a round the session board takes the hint's place");
         tap(&mut game, 5);
         assert_eq!(game.phase, Phase::Count);
         for _ in 0..59 {
@@ -1202,6 +1226,27 @@ mod tests {
             game.update(0.05, &Input::default());
         }
         assert_eq!((game.phase, game.arena.tick), (Phase::Play, 2), "then the round runs at twenty ticks a second from the countdown's end");
+        assert_eq!(game.action_label(), tr(S::BombCanister));
+    }
+
+    #[test]
+    fn every_name_on_the_session_board_stops_before_the_next_robot() {
+        use crate::common::tests::font_width;
+        for rivals in 1..=proto::BOMB_BOTS as u8 {
+            let mut game = game(rivals, 1);
+            game.rounds = 1;
+            for px in [1.0, 1.6, 2.3] {
+                game.px.set(px);
+                let (u, start) = (game.setup_unit(), game.setup_rects()[5]);
+                let spots: Vec<_> = game.board(start, 0.0, u).collect();
+                for (i, &(seat, c, room)) in spots.iter().enumerate() {
+                    let next = spots.get(i + 1).map_or(start.right() + 12.0 * u, |n| n.1.x - 12.0 * u);
+                    assert!(c.x + 16.0 * u + room <= next, "{rivals} rivals at {px}: seat {seat}'s lines run into what comes next");
+                    let name = game.name_of(seat);
+                    assert!(font_width(name, ui::size::LABEL * u) <= room + 0.5, "{rivals} rivals at {px}: {name} is cut to {room}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -1239,6 +1284,7 @@ mod tests {
     #[test]
     fn a_round_puts_the_places_on_the_results_and_its_winners_on_the_session_board() {
         let mut game = game(2, 1);
+        game.rng = Rng::new(1);
         let me = tile_of(&game, 0);
         game.arena.canisters.push(Canister { at: me, owner: 1, range: 0, due: 0 });
         while game.status == Status::Running {
@@ -1319,7 +1365,10 @@ mod tests {
             ("a rival's name in the status panel", PAL.text_hi, PAL.s1, 4.5),
             ("a knocked-out rival's name, struck through", PAL.text_low, PAL.s1, 4.5),
             ("the player's chevron on the floor", theme::ACCENT, FLOOR, 3.0),
+            ("a place in the standings over the results, white under the strip", PAL.text_hi, mix(WHITE, DARK, STRIP), 4.5),
+            ("a name in the standings over the results, white under the strip", PAL.text_mid, mix(WHITE, DARK, STRIP), 4.5),
         ];
+        let fixed = pairs.len();
         for (seat, name) in table_ui::ROBOT_NAMES.iter().take(SEATS).enumerate() {
             let name: &'static str = if seat == 0 { "the player" } else { name };
             let hue = hue(seat as u8);
@@ -1329,7 +1378,7 @@ mod tests {
             pairs.push((name, hue, DARK, 3.0));
         }
         for (i, (what, a, b, least)) in pairs.iter().enumerate() {
-            let what = match (i.checked_sub(13).map(|k| k % 4), *what) {
+            let what = match (i.checked_sub(fixed).map(|k| k % 4), *what) {
                 (Some(0), robot) => format!("{robot}'s ring on the floor"),
                 (Some(1), robot) => format!("{robot}'s ring around its dark disc"),
                 (Some(2), robot) => format!("{robot}'s beam core on the floor"),

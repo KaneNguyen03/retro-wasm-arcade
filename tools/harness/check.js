@@ -1198,6 +1198,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("PLAY AGAIN goes back to the chooser, not straight into a round", back, (await d.state()).probe);
       await d.frames(3);
       await shot("rematch", "the chooser after a round: the session's wins under Start");
+      await d.press("rivals_3");
+      st = await d.state();
+      check("three rivals chosen after a round", round(st).rivals === 3 && round(st).phase === "Choose", st.probe);
+      await shot("rematch3", "the chooser after a round with three rivals chosen: four robots on the session board");
     });
   }
 

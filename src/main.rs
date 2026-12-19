@@ -109,7 +109,9 @@ struct Session {
     /// Seconds since the pause sheet opened.
     pause_age: f32,
     outcome: Option<Outcome>,
-    /// Whether the touch action button was held last frame (for edge detection).
+    /// Whether the touch action button was held last frame (for edge
+    /// detection); true when the session starts, so a touch already on it is
+    /// no press.
     action_held: bool,
     fresh_press: bool,
     online: bool,
@@ -204,7 +206,7 @@ impl Hub {
             leave_sheet: false,
             pause_age: 0.0,
             outcome: None,
-            action_held: false,
+            action_held: true,
             fresh_press: false,
             online: false,
             hands: HandRuns::default(),
@@ -659,7 +661,13 @@ impl Hub {
                 touch: self.touch_seen,
                 table,
             };
-            let (again, lobby) = card.draw(&card_taps, w, h, ui.scale, reduced);
+            let (again, lobby) = card.draw(&card_taps, w, h, ui.scale, reduced, || {
+                clip(Some(field));
+                shaken.apply();
+                game.draw_over_results();
+                clip(None);
+                ui.apply();
+            });
             if again || confirm {
                 sound::play(Sfx::Select);
                 restart = true;
@@ -758,10 +766,11 @@ impl ResultCard<'_> {
         (again, Rect::new(again.right() + 12.0, again.y, half, 52.0))
     }
 
-    fn draw(&self, taps: &Taps, w: f32, h: f32, scale: f32, reduced: bool) -> (bool, bool) {
+    fn draw(&self, taps: &Taps, w: f32, h: f32, scale: f32, reduced: bool, over_scrim: impl FnOnce()) -> (bool, bool) {
         let p = CHROME;
         let rise = if reduced { 1.0 } else { ui::opening(self.shown, theme::motion::SHEET_IN) };
         art::rect(0.0, 0.0, w, h, Color { a: RESULTS_SCRIM * rise, ..p.scrim });
+        over_scrim();
         let hint = Self::hint(self.touch, h);
         let mut r = Self::rect(w, h, hint, self.table);
         r.y += (1.0 - rise) * 16.0;
