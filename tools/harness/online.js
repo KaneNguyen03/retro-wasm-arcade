@@ -301,17 +301,24 @@ async function runViewport(browser, site, api, viewport, opts) {
   // Plays Hook Miner to a loss with its scripted player.
   const play = require("./plays/hook_miner.js");
   const playToLoss = async () => {
+    const start = await d.state();
     await d.wake();
+    const spent = [];
     for (const phase of [{ ...play.score, done: (a) => a.score > 0 || a.status !== "running" }, { ...play.endings[0], done: (a) => a.status !== "running" }]) {
-      const from = (await d.state()).frame;
-      for (let i = 0; ; i++) {
-        const st = await d.state();
-        if (phase.done(st) || st.frame - from >= phase.frames) break;
-        await phase.step(d, i, st);
+      let st = await d.state();
+      const from = st.frame;
+      let steps = 0;
+      let held = 0;
+      while (!phase.done(st) && st.frame - from < phase.frames) {
+        if (st.paused || st.moving) held++;
+        await phase.step(d, steps++, st);
+        st = await d.state();
       }
+      spent.push(`${st.frame - from} of ${phase.frames} frames, ${steps} steps (${held} began paused or under the shutter), score ${st.score}, ${st.status}`);
       await d.speed(1);
     }
-    return d.state();
+    const st = await d.state();
+    return { ...st, played: `play began ${start.paused ? "paused" : "unpaused"}${start.moving ? ", under the shutter" : ""}; to score: ${spent[0]}; to the end: ${spent[1]}` };
   };
 
   await record("online-lobby", async ({ check, shot }) => {
@@ -362,7 +369,7 @@ async function runViewport(browser, site, api, viewport, opts) {
   });
 
   let finished = null;
-  await record("online-run", async ({ check, shot }) => {
+  await record("online-run", async ({ check, shot, note }) => {
     const opened = calls.length;
     await d.open(site.url, query({ game: "hook_miner" }));
     const ticket = await waitCall((c) => c.path === "/v1/runs" && c.method === "POST" && calls.indexOf(c) >= opened);
@@ -376,6 +383,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     await pause();
     await d.until((a) => !a.paused, 30);
     const st = await playToLoss();
+    note(`Hook Miner's scripted player: ${st.played}`);
     check("the run scores and ends", st.score > 0 && st.status === "lost", `score ${st.score}, ${st.status}`);
     finished = await waitCall((c) => c.path === "/v1/runs/finish" && c.method === "POST" && calls.indexOf(c) >= opened);
     check("the result is sent with the ticket and accepted", finished && finished.status === 200, finished ? `HTTP ${finished.status} ${JSON.stringify(finished.body)}` : "no request");
@@ -591,7 +599,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     await shot("", "profile after entering another device's code");
   });
 
-  await record("offline", async ({ check, shot }) => {
+  await record("offline", async ({ check, shot, note }) => {
     // A server that cannot be reached: everything stays on the device.
     base = `http://127.0.0.1:${await freePort()}`;
     expectedFailures = new RegExp(base.replace(/[.]/g, "\\.") + "|ERR_CONNECTION_REFUSED|Failed to load resource");
@@ -603,6 +611,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     const before = Number((await stored("points.total")) || 0);
     await d.open(site.url, query({ game: "hook_miner" }));
     const st = await playToLoss();
+    note(`Hook Miner's scripted player: ${st.played}`);
     await d.frames(30);
     const after = Number((await stored("points.total")) || 0);
     check(`the run (score ${st.score}) banks points on the device`, st.score > 0 && after > before, `points.total ${before} -> ${after}`);
@@ -712,11 +721,13 @@ async function chatStep(a, b, { check, shot, until, rec }) {
     return pr[name];
   };
   const tapUntil = async (p, name, done) => {
-    for (let i = 0; i < 3; i++) {
+    for (let press = 1; ; press++) {
       const at = await tap(p, name);
       const pr = await until(p, done, 30);
       if (!retap(at, pr, name, done)) return;
-      rec.notes.push(`${name} on ${p.viewport.name} tapped again: the table moved it from ${at} to ${pr && pr[name]} (${pr && pr.screen}, hand ${pr && pr.hand})`);
+      const moved = `the table moved it from ${at} to ${pr && pr[name]} (${pr && pr.screen}, hand ${pr && pr.hand})`;
+      if (press === 3) throw new Error(`${name} on ${p.viewport.name} did not take in three presses: ${moved}`);
+      rec.notes.push(`${name} on ${p.viewport.name} tapped again: ${moved}`);
     }
   };
   const sheetUp = (x) => x.fun && x.fun.sheet;
@@ -789,11 +800,11 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await b.d.frames(6);
   await tapUntil(b, "chat_close", clear);
   await gap();
-  await tapUntil(a, "chat_toggle", (x) => x.chat.mode === "off");
+  await tapUntil(a, "chat_toggle", (x) => x.chat && x.chat.mode === "off");
   pb = await until(b, (x) => x.chat && x.chat.mode === "off", 300);
   check("the host turns chat off for the room", pb.chat.mode === "off", pb.chat.mode);
   await gap();
-  await tapUntil(a, "chat_toggle", (x) => x.chat.mode === "on");
+  await tapUntil(a, "chat_toggle", (x) => x.chat && x.chat.mode === "on");
   pb = await until(b, (x) => x.chat && x.chat.mode === "on", 300);
   check("and on again", pb.chat.mode === "on", pb.chat.mode);
   await tapUntil(a, "chat_close", clear);

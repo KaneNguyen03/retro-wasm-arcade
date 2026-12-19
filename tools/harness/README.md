@@ -429,10 +429,24 @@ entry screen, nothing joined), then answered with the phone host's code
 (both pages at the same table). Chat tap targets are in
 the probe (`chat_open`, `fun_open`, `seat_<n>`, `react_<k>`, `throw_<k>`, `sticker_<k>`, `mute`,
 `chat_send`, `chat_close`, `chat_toggle`). The chat room deals by itself 180 s
-after the second player sits, and the deal moves every seat, the star and the
-chat button. So each of these taps is tried again, at most three times and with a
-note, when it did not take and the table moved its target between the probe
-and the press (`retap` and `modal` in `lib/table.js`).
+after the second player sits. The deal moves every seat, the star, the chat
+button and the sticker sheet, and on the desktop it moves the chat panel 52 px
+down. A seat's sheet stays where it is. Each chat-step tap is pressed at most
+three times. It is pressed again, with a note, only when it did not take and the
+table moved its target between the probe and the press (`retap` and `modal` in
+`lib/table.js`). The step fails with a message when the third press does not take
+either. This saves the seat taps, CHAT and the star's sheet (`fun_open`,
+`fun_close`, `sticker_<k>`, since #141). It does not save CHAT OFF and ON
+(`chat_toggle`): a press at the old spot lands above the moved panel and closes
+it (`src/chat.rs`, a tap outside the panel), so the retry finds no `chat_toggle`
+and the step fails, saying so. Throws, MUTE and `chat_close` never need it: the
+seat's sheet does not move, and a close that lands outside the panel still closes
+it.
+
+The online run and the offline run each note where Hook Miner's scripted player
+spent its frames: whether play began paused or under the shutter, then for each
+phase (scoring, then the time-up) the frames used of its budget, its steps and how
+many began paused or under the shutter, and the score and status it reached.
 
 ## Table scripts against a running server
 
