@@ -126,7 +126,7 @@
     importObject.env.arcade_hook_param = function (ptr, len) {
       var key = UTF8ToString(ptr, len);
       var raw = query && query.get(key);
-      if (raw === null || raw === undefined || (key === "seats" && !local)) {
+      if (raw === null || raw === undefined || ((key === "seats" || key === "auto") && !local)) {
         return -1;
       }
       if (key === "game") {

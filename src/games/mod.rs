@@ -231,6 +231,12 @@ pub trait ArcadeGame {
     fn listed(&self) -> bool {
         true
     }
+
+    /// Whether this run takes a ticket and reports its score: a listed
+    /// game's, unless a test's bot plays it.
+    fn ranked(&self) -> bool {
+        self.listed()
+    }
 }
 
 /// How many games of `games` are listed: they come first, in menu order.

@@ -86,7 +86,7 @@ pub fn put_moving(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) 
 /// Who sits in a seat.
 #[derive(Clone, Copy, Debug)]
 pub enum Face<'a> {
-    /// A robot, by style 1 to 3.
+    /// A robot, by style 1 to 5, as in [`ROBOT_NAMES`].
     Bot(u8),
     /// A person; `here` is false while they are away or offline.
     Human { name: &'a str, here: bool },
@@ -363,7 +363,7 @@ pub fn robot(c: Vec2, r: f32, seat: u8, t: f32) {
         }
         _ => {
             for side in [-1.0, 1.0] {
-                f.tri((side * 35.0, -3.0), (side * 24.0, -12.0), (side * 24.0, 6.0), shade(col, 0.7));
+                f.tri((side * 31.0, -3.0), (side * 24.0, -10.0), (side * 24.0, 4.0), shade(col, 0.7));
             }
             f.rrect(-27.0, -19.0, 54.0, 38.0, 19.0, INK);
             f.rrect_v(-25.0, -17.0, 50.0, 34.0, 17.0, mix(col, INK, 0.25), mix(col, INK, 0.55));

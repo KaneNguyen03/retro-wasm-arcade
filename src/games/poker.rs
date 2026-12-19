@@ -1334,8 +1334,10 @@ impl Poker {
             let v = self.view.as_ref();
             let folded = v.is_some_and(|v| v.folded[seat]);
             let turn = v.is_some_and(|v| !v.over && v.turn as usize == seat);
-            let col = SEAT_COLORS[seat % 6];
             let name = self.seat_name(seat);
+            let kind = self.net.as_ref().and_then(|n| n.levels.get(seat).copied());
+            let bot = matches!(kind, Some(level) if level >= 0) || (kind.is_none() && !online);
+            let col = if bot { SEAT_COLORS[usize::from(table_ui::robot_of(name))] } else { SEAT_COLORS[seat % 6] };
             // Under the name: after the hand what the seat won or lost,
             // folded, or the stack; waiting, the host and who is ready.
             let delta = v.filter(|v| v.over && self.settled()).map(|v| v.stacks[seat] as i64 - self.start_stacks[seat] as i64);
@@ -1358,7 +1360,6 @@ impl Poker {
                 None => None,
             };
             // Online the server says who sits where: a bot, a person, nobody.
-            let kind = self.net.as_ref().and_then(|n| n.levels.get(seat).copied());
             let robot = table_ui::Face::Bot(table_ui::robot_of(name));
             let face = match kind {
                 Some(-2) => table_ui::Face::Empty,

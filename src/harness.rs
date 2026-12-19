@@ -11,7 +11,8 @@
 //!   `?seed=<n>`   seed the random generator with `n` instead of the clock
 //!   `?step=<ms>`  advance every frame by exactly `ms` (1..=100) of game time
 //!   `?seats=<n>`  deal offline Poker to `n` seats (2..=6); local pages only
-//!   `?auto=<n>`   with `?seed=`: Bomb Factory's round `n`, a bot on the player's seat
+//!   `?auto=<n>`   with `?seed=`: Bomb Factory's round `n`, a bot on the player's seat;
+//!                 local pages only, and such a run takes no ticket
 //! and, while running, `window.arcade.speed`: game updates per frame (1..=64),
 //! so a test can fast-forward through a wait.
 //!
