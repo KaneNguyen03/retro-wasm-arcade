@@ -41,7 +41,7 @@ const EXPECTED_GAMES: Record<string, GameRules> = {
   star_flock: { maxScore: 500_000, perSecond: 400, burst: 600, minSeconds: 2, minWinSeconds: null },
   lantern_quays: { maxScore: 1_320, perSecond: 90, burst: 240, minSeconds: 2, minWinSeconds: 10 },
   bomb_factory: { maxScore: 625, perSecond: 150, burst: 25, minSeconds: 2, minWinSeconds: 4 },
-  solitaire: { maxScore: 1_044, perSecond: 23, burst: 600, minSeconds: 2, minWinSeconds: 20 },
+  solitaire: { maxScore: 1_044, perSecond: 30, burst: 600, minSeconds: 2, minWinSeconds: 15 },
   poker: { maxScore: 610, perSecond: 60, burst: 610, minSeconds: 2, minWinSeconds: 2 },
   tien_len: { maxScore: 3_000, perSecond: 60, burst: 1_000, minSeconds: 2, minWinSeconds: 15 },
 };

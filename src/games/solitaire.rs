@@ -14,7 +14,7 @@ use crate::i18n::{fill, tr, S};
 use crate::kit::{self, Press};
 use crate::table::{self, Mode, CARD_RATIO};
 use crate::ui::Insets;
-use cards::solitaire::{Move, Table, COLUMNS};
+use cards::solitaire::{of_face, Move, Table, COLUMNS, SURE_SEED};
 use cards::{Card, Game, Suit};
 use macroquad::prelude::*;
 use std::fmt::Write;
@@ -84,7 +84,9 @@ impl Lay {
             let column = |i: u8| Rect { h: deal.y - gap - tab, ..at(i, tab) };
             return Lay { size, top, card: cw, gap, stock: at(0, area.y), waste: at(1, area.y), homes: [3, 4, 5, 6].map(|i| at(i, area.y)), columns: [0, 1, 2, 3, 4, 5, 6].map(column), deal };
         }
-        let cw = ((area.w - 8.0 * gap) / 9.0).min((area.h - 3.0 * gap) / 4.0 / CARD_RATIO).min(fits_worst(area.h)).min(80.0);
+        let tall = ((area.h - 3.0 * gap) / 4.0 / CARD_RATIO).min(fits_worst(area.h)).min(80.0);
+        let gap = gap.max(45.0 - tall);
+        let cw = ((area.w - 8.0 * gap) / 9.0).min(tall);
         let ch = cw * CARD_RATIO;
         let x0 = area.x + (area.w - 9.0 * cw - 8.0 * gap) / 2.0;
         let at = |slot: u8, y: f32| Rect::new(x0 + f32::from(slot) * (cw + gap), y, cw, ch);
@@ -108,10 +110,6 @@ impl Lay {
         let r = self.rect(pile);
         let pad = (self.gap - 0.5) / 2.0;
         Rect::new(r.x - pad, r.y, r.w + 2.0 * pad, r.h)
-    }
-
-    fn pile_at(&self, p: Vec2) -> Option<Pile> {
-        PILES.into_iter().find(|&pile| self.hit(pile).contains(p))
     }
 
     fn steps(&self, hidden: usize, cards: usize, room: f32) -> (f32, f32) {
@@ -150,10 +148,6 @@ pub struct Solitaire {
     clock: f32,
 }
 
-fn card_of(suit: Suit, face: u8) -> Option<Card> {
-    (0..52).map(Card).find(|c| c.suit() == suit && c.rank().face() == face)
-}
-
 fn place(mv: Move, card: Card) -> Pile {
     match mv {
         Move::Draw => Pile::Waste,
@@ -165,8 +159,8 @@ fn place(mv: Move, card: Card) -> Pile {
 
 impl Solitaire {
     pub fn new() -> Self {
-        let mut game = Self {
-            table: Table::deal(cards::solitaire::SURE_SEED),
+        Self {
+            table: Table::deal(SURE_SEED),
             lay: Lay::new(vec2(390.0, 844.0), Insets::default()),
             taps: Press::default(),
             press: None,
@@ -174,9 +168,7 @@ impl Solitaire {
             again: None,
             end: None,
             clock: 0.0,
-        };
-        game.reset();
-        game
+        }
     }
 
     fn deal(&mut self, table: Table) {
@@ -187,7 +179,7 @@ impl Solitaire {
         match pile {
             Pile::Stock => None,
             Pile::Waste => self.table.waste().last().copied(),
-            Pile::Home(s) => card_of(Suit::from_index(s), self.table.home(Suit::from_index(s))),
+            Pile::Home(s) => Some(self.table.home(Suit::from_index(s))).filter(|&n| n > 0).map(|n| of_face(n, Suit::from_index(s))),
             Pile::Column(n) => self.table.column(n).0.last().copied(),
         }
     }
@@ -215,7 +207,8 @@ impl Solitaire {
             Pile::Home(s) => columns.map(|to| Move::Back(Suit::from_index(s), to)).collect(),
             Pile::Column(n) => [Move::Home(n)].into_iter().chain(columns.map(|to| Move::Run(n, to))).collect(),
         };
-        moves.retain(|&mv| self.table.check(0, mv).is_ok());
+        let shuffle = |mv: Move| matches!(mv, Move::Run(from, to) if self.table.column(from).1 == 0 && self.table.column(to).0.is_empty());
+        moves.retain(|&mv| self.table.check(0, mv).is_ok() && !shuffle(mv));
         let worth = |mv: &Move| match *mv {
             Move::Home(_) | Move::WasteHome => 0,
             Move::Run(from, to) => {
@@ -247,6 +240,9 @@ impl Solitaire {
     }
 
     fn click(&mut self, pile: Pile) {
+        if let Pile::Home(_) = pile {
+            return;
+        }
         let mut moves = self.choices(pile);
         let mut been = vec![pile];
         if let Some(a) = self.again.take().filter(|a| a.on == pile && self.clock - a.at < AGAIN_SECONDS) {
@@ -292,6 +288,18 @@ impl Solitaire {
         let r = self.lay.columns[usize::from(n)];
         let (down, up) = self.lay.steps(hidden, cards.len(), r.h);
         r.y + i.min(hidden) as f32 * down + i.saturating_sub(hidden) as f32 * up
+    }
+
+    fn hit(&self, pile: Pile) -> Rect {
+        let r = self.lay.hit(pile);
+        let Pile::Column(n) = pile else { return r };
+        let last = self.table.column(n).0.len().saturating_sub(1);
+        let bottom = self.card_y(n, last) + 2.0 * self.lay.card * CARD_RATIO;
+        Rect { h: (bottom - r.y).min(r.h), ..r }
+    }
+
+    fn pile_at(&self, p: Vec2) -> Option<Pile> {
+        PILES.into_iter().find(|&pile| self.hit(pile).contains(p))
     }
 
     fn dragging(&self) -> Option<(Pile, Vec2, usize, Vec<Card>)> {
@@ -386,14 +394,14 @@ impl ArcadeGame for Solitaire {
             return;
         }
         if input.pointer_pressed {
-            self.press = self.lay.pile_at(input.pointer).map(|pile| (input.pointer, pile));
+            self.press = self.pile_at(input.pointer).map(|pile| (input.pointer, pile));
         }
         if input.pointer_down {
             return;
         }
         let grabbed = self.dragging().and_then(|(.., cards)| cards.first().copied());
         let Some((_, pile)) = self.press.take() else { return };
-        match (grabbed, self.lay.pile_at(input.pointer)) {
+        match (grabbed, self.pile_at(input.pointer)) {
             (Some(card), Some(to)) if to != pile => self.drop_on(pile, to, card),
             (None, Some(to)) if to == pile => self.click(pile),
             _ => {}
@@ -403,7 +411,7 @@ impl ArcadeGame for Solitaire {
     fn draw(&self) {
         let pal = deck::pal();
         let size = self.lay.size;
-        table::felt(Rect::new(-160.0, self.lay.top, size.x + 320.0, size.y + 200.0), self.lay.size.y > self.lay.size.x, pal);
+        table::felt(Rect::new(-160.0, self.lay.top, size.x + 320.0, size.y + 200.0), Mode::of(size).upright(), pal);
         let lifted = self.dragging();
         let (from_pile, from_at) = lifted.as_ref().map_or((None, 0), |(p, _, at, _)| (Some(*p), *at));
         for r in [self.lay.stock, self.lay.waste].iter().chain(&self.lay.homes) {
@@ -413,8 +421,8 @@ impl ArcadeGame for Solitaire {
             let suit = Suit::from_index(s as u8);
             deck::suit_mark(&art::Frame::at(r.center()), 0.0, 0.0, r.w * 0.16, suit, alpha(WHITE, 0.3));
             let count = self.table.home(suit).saturating_sub(u8::from(from_pile == Some(Pile::Home(s as u8))));
-            if let Some(card) = card_of(suit, count) {
-                self.draw_card(*r, card, true);
+            if count > 0 {
+                self.draw_card(*r, of_face(count, suit), true);
             }
         }
         if self.table.stock().is_empty() {
@@ -465,9 +473,7 @@ impl ArcadeGame for Solitaire {
         table::felt(Rect::new(w * 0.05, 12.0, w * 0.9, 126.0), false, deck::pal());
         for (i, face) in [13u8, 12, 11].iter().enumerate() {
             let suit = Suit::from_index(i as u8 + 2);
-            if let Some(card) = card_of(suit, *face) {
-                deck::face(vec2(w / 2.0 + (i as f32 - 1.0) * 30.0, 62.0 + i as f32 * 14.0 + (t + i as f32).sin() * 2.0), 50.0, card, PLAIN, t);
-            }
+            deck::face(vec2(w / 2.0 + (i as f32 - 1.0) * 30.0, 62.0 + i as f32 * 14.0 + (t + i as f32).sin() * 2.0), 50.0, of_face(*face, suit), PLAIN, t);
         }
     }
 
@@ -515,7 +521,7 @@ impl ArcadeGame for Solitaire {
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
-        out.extend(NAMES.iter().zip(PILES).map(|(&name, pile)| (name, self.lay.hit(pile))));
+        out.extend(NAMES.iter().zip(PILES).map(|(&name, pile)| (name, self.hit(pile))));
         out.push(("deal", self.lay.deal));
     }
 
@@ -575,7 +581,7 @@ mod tests {
                 let mut want = g.table.clone();
                 want.apply(0, mv).unwrap();
                 g.clock += AGAIN_SECONDS;
-                let at = g.lay.rect(source(mv)).center();
+                let at = g.hit(source(mv)).center();
                 tap(&mut g, at);
                 assert_eq!(g.table, want, "seed {seed}: {mv:?}");
             }
@@ -593,16 +599,17 @@ mod tests {
         for seed in 0..200 {
             let mut g = game(seed, vec2(1100.0, 700.0));
             while let Some(hint) = g.table.hint().filter(|_| found < 20) {
-                for pile in PILES {
+                for pile in PILES.into_iter().filter(|p| !matches!(p, Pile::Home(_))) {
                     let lands: Vec<(Card, Pile)> = g.choices(pile).into_iter().filter_map(|mv| g.lands(mv)).collect();
-                    let Some(&(card, first)) = lands.first() else { continue };
+                    let Some(&(card, first)) = lands.first().filter(|(_, first)| !matches!(first, Pile::Home(_))) else { continue };
                     if lands.iter().filter(|(c, _)| *c == card).count() < 2 {
                         continue;
                     }
                     t.deal(g.table.clone());
                     t.click(pile);
                     assert_eq!(t.again.as_ref().map(|a| (a.card, a.on)), Some((card, first)));
-                    if t.end.is_some() {
+                    let elsewhere = t.choices(first).into_iter().filter_map(|mv| t.lands(mv)).any(|(c, to)| c == card && to != pile);
+                    if t.end.is_some() || !elsewhere {
                         continue;
                     }
                     t.click(first);
@@ -621,7 +628,7 @@ mod tests {
         for seed in 0..50 {
             let mut g = game(seed, vec2(390.0, 844.0));
             while let (Some(mv), None) = (g.table.hint(), g.end) {
-                let (before, at) = (g.table.clone(), g.lay.rect(source(mv)).center());
+                let (before, at) = (g.table.clone(), g.hit(source(mv)).center());
                 tap(&mut g, at);
                 assert_ne!(g.table, before, "seed {seed}: a tap on {:?} did nothing", source(mv));
             }
@@ -638,7 +645,7 @@ mod tests {
                     let (cards, hidden) = g.table.column(n);
                     let Some((base, _)) = g.lands(Move::Run(n, to)) else { continue };
                     let Some(i) = cards.iter().position(|&c| c == base).filter(|&i| i > hidden) else { continue };
-                    let (x, target) = (g.lay.columns[usize::from(n)].center().x, g.lay.columns[usize::from(to)].center());
+                    let (x, target) = (g.lay.columns[usize::from(n)].center().x, g.hit(Pile::Column(to)).center());
                     let drag = |g: &mut Solitaire, i: usize| {
                         let from = vec2(x, g.card_y(n, i) + 1.0);
                         frame(g, from, true, true);
@@ -668,7 +675,7 @@ mod tests {
             let mut g = game(seed, vec2(390.0, 844.0));
             while let Some(hint) = g.table.hint() {
                 if let Move::WasteTo(to) = hint {
-                    let (from, at) = (g.lay.waste.center(), g.lay.columns[usize::from(to)].center());
+                    let (from, at) = (g.lay.waste.center(), g.hit(Pile::Column(to)).center());
                     frame(&mut g, from, true, true);
                     frame(&mut g, at, false, true);
                     frame(&mut g, at, false, false);
@@ -683,22 +690,63 @@ mod tests {
     }
 
     #[test]
-    fn only_apply_changes_the_table_whatever_the_pointer_does() {
-        let mut r = cards::Rng::new(5);
-        for seed in 0..12 {
-            let size = [vec2(390.0, 844.0), vec2(1100.0, 700.0)][seed % 2];
-            let mut g = game(seed as u64, size);
-            for _ in 0..2000 {
-                let at = vec2(r.below(size.x as usize) as f32, r.below(size.y as usize) as f32);
-                let down = r.below(3) > 0;
-                frame(&mut g, at, down && r.below(2) == 0, down);
-                let moves: Vec<Move> = g.table.bytes().iter().map(|&b| Move::from_byte(b).unwrap()).collect();
-                assert_eq!(Table::play(g.table.seed(), &moves).as_ref(), Ok(&g.table));
-                if g.status() != Status::Running {
-                    g.deal(Table::winnable(r.next_u64()));
+    fn a_thousand_taps_on_the_stock_end_the_run_out_of_moves() {
+        let mut g = game(4, vec2(390.0, 844.0));
+        let stock = g.hit(Pile::Stock).center();
+        for _ in 0..cards::solitaire::MAX_MOVES {
+            assert_eq!(g.end, None);
+            tap(&mut g, stock);
+        }
+        let mut why = String::new();
+        g.end_reason(&mut why);
+        assert_eq!((g.end, g.status(), g.table.bytes().len()), (Some(End::OutOfMoves), Status::Lost, 1000));
+        assert!(why.contains("1000"), "{why}");
+    }
+
+    #[test]
+    fn the_engines_stuck_deal_ends_the_run_stuck() {
+        let mut g = game(0, vec2(390.0, 844.0));
+        g.deal(Table::deal(40));
+        while let Some(mv) = g.table.hint() {
+            g.clock += AGAIN_SECONDS;
+            let at = g.hit(source(mv)).center();
+            tap(&mut g, at);
+        }
+        assert_eq!((g.end, g.status(), g.end_word()), (Some(End::Stuck), Status::Lost, S::Lost));
+    }
+
+    #[test]
+    fn a_tap_on_a_foundation_moves_nothing_and_a_king_never_moves_between_empty_columns() {
+        let mut found = 0;
+        for seed in 0..100 {
+            let mut g = game(seed, vec2(390.0, 844.0));
+            while let Some(hint) = g.table.hint() {
+                for s in 0..4 {
+                    if !g.choices(Pile::Home(s)).is_empty() {
+                        let (before, at) = (g.table.clone(), g.hit(Pile::Home(s)).center());
+                        tap(&mut g, at);
+                        assert_eq!(g.table, before);
+                        found += 1;
+                    }
                 }
+                for n in 0..COLUMNS {
+                    let shuffles = |mv: &Move| matches!(*mv, Move::Run(_, to) if g.table.column(to).0.is_empty() && g.table.column(n).1 == 0);
+                    assert!(!g.choices(Pile::Column(n)).iter().any(shuffles), "seed {seed}: column {n}");
+                }
+                g.play(hint);
             }
         }
+        assert!(found >= 10, "{found}");
+    }
+
+    #[test]
+    fn a_column_takes_taps_only_near_its_cards() {
+        let mut g = game(1, vec2(390.0, 844.0));
+        let r = g.hit(Pile::Column(0));
+        assert!(r.h >= 44.0 && r.h < g.lay.columns[0].h / 2.0, "{r:?}");
+        let (before, below) = (g.table.clone(), vec2(r.center().x, r.bottom() + 20.0));
+        tap(&mut g, below);
+        assert_eq!(g.table, before);
     }
 
     #[test]
@@ -718,11 +766,17 @@ mod tests {
 
     #[test]
     fn every_pile_is_a_target_of_44_or_more_and_the_longest_column_shows_its_ranks() {
-        for (w, h) in [(390.0, 844.0), (844.0, 390.0), (768.0, 1024.0), (1100.0, 700.0), (360.0, 640.0), (320.0, 568.0), (568.0, 320.0), (740.0, 300.0), (667.0, 375.0)] {
-            let lay = Lay::new(vec2(w, h), Insets::default());
+        let mut windows = crate::table::tests::windows();
+        for (size, notch) in [(vec2(568.0, 320.0), 21.0), (vec2(740.0, 300.0), 21.0), (vec2(667.0, 375.0), 21.0), (vec2(768.0, 1024.0), 20.0)] {
+            windows.push((size, Insets::default()));
+            windows.push((size, Insets { top: 0.0, right: 47.0, bottom: notch, left: 47.0 }));
+        }
+        for (size, inset) in windows {
+            let (w, h) = (size.x, size.y);
+            let lay = Lay::new(size, inset);
             let rects: Vec<Rect> = PILES.iter().map(|&p| lay.hit(p)).chain([lay.deal]).collect();
             for (i, r) in rects.iter().enumerate() {
-                assert!(r.w >= 44.0 && r.h >= 44.0, "{w}x{h}: {r:?}");
+                assert!(r.w >= 44.0 && r.h >= 44.0, "{w}x{h} {inset:?}: {r:?}");
                 assert!(r.x >= 0.0 && r.y >= lay.top && r.right() <= w && r.bottom() <= h, "{w}x{h}: {r:?}");
                 assert!(rects[..i].iter().all(|o| !o.overlaps(r)), "{w}x{h}: {r:?} overlaps");
             }

@@ -78,7 +78,7 @@ describe("runs", () => {
     expect(ok.data.points).toBe(pointsFor(995, true, true));
     const high = await play(a.key, game, 1_045, { won: true, seconds: 600 });
     expect(high.data.error).toBe("score_out_of_range");
-    const early = await play(a.key, game, 995, { won: true, seconds: 19 });
+    const early = await play(a.key, game, 995, { won: true, seconds: 14 });
     expect(early.data.error).toBe("win_too_fast");
     const fast = await play(a.key, game, 1_000, { seconds: 2 });
     expect(fast.data.error).toBe("scored_too_fast");

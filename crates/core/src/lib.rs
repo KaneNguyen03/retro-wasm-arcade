@@ -166,13 +166,13 @@ mod tests {
     #[test]
     fn solitaire_checks_the_score_ceiling_and_the_win_time() {
         let i = at("solitaire");
-        assert_eq!((GAME_RULES[i].max_score, GAME_RULES[i].per_second, GAME_RULES[i].burst, GAME_RULES[i].min_win_seconds), (1_044, 23, 600, Some(20)));
-        assert_eq!(judge(i, 1_044.0, true, 20.0), Ok(()));
+        assert_eq!((GAME_RULES[i].max_score, GAME_RULES[i].per_second, GAME_RULES[i].burst, GAME_RULES[i].min_win_seconds), (1_044, 30, 600, Some(15)));
+        assert_eq!(judge(i, 1_044.0, true, 15.0), Ok(()));
         assert_eq!(judge(i, 1_045.0, true, 600.0), Err(Refused::ScoreOutOfRange));
-        assert_eq!(judge(i, 995.0, true, 19.99), Err(Refused::WinTooFast));
+        assert_eq!(judge(i, 995.0, true, 14.99), Err(Refused::WinTooFast));
         assert_eq!(judge(i, 510.0, false, 2.0), Ok(()));
         assert_eq!(judge(i, 510.0, false, 1.99), Err(Refused::TooShort));
-        assert_eq!(judge(i, 1_044.0, false, 19.0), Err(Refused::ScoredTooFast));
+        assert_eq!(judge(i, 1_044.0, false, 14.0), Err(Refused::ScoredTooFast));
         assert_eq!(judge(i, 0.0, false, 0.0), Ok(()));
     }
 

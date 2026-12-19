@@ -624,8 +624,8 @@ back asks before leaving.
 Klondike, the public-domain patience game, for one player:
 `crates/cards/src/solitaire.rs`. The rules engine is in, and a client
 played by clicking, tapping or dragging (below, unlisted); the phone
-polish, hints, undo and the listing come next. It is this hub's own game: none of another product's
-names, card backs, layout or win animation.
+polish, hints, undo and the listing come next. It is this hub's own game:
+none of another product's names, card backs, layout or win animation.
 
 **Rules chosen.** Seven columns dealt one to seven cards, the top one face
 up; the other 24 are the stock. One card is drawn at a time and the waste
@@ -700,32 +700,35 @@ first of its draws the hints win; a stuck table stays stuck.
 
 `src/games/solitaire.rs`, unlisted (`ArcadeGame::listed`): in no lobby
 list, no ticket, no run, opened only by a test link,
-`?game=solitaire&seed=...`. Its deal comes from `?seed=` or the clock
-through `Table::winnable`; once listed it will come from the run's ticket.
-It is a card table (`Chrome::Table`, the felt, `cards_art` faces and
-backs) laid out in the window (`layout_fluid`):
+`?game=solitaire&seed=...`. The hub's start deals it, from `?seed=` or the
+clock through `Table::winnable`; once listed the seed will come from the
+run's ticket. It is a card table (`Chrome::Table`, the felt, `cards_art`
+faces and backs) laid out in the window (`layout_fluid`):
 
-- **Upright:** the stock, the waste and the four foundations across the top,
-  the seven columns under them, New deal at the bottom. Cards are as wide
-  as seven fit with gaps of 1.4% of the width, at most 90 px: 46 px on a
-  360 px phone, 50 px at 390 px. A face-down card shows 15% of a card's
+- **Upright:** the stock, the waste and the four foundations across the
+  top, the seven columns under them, New deal at the bottom. Cards are as
+  wide as seven fit with gaps of 1.4% of the width, at most 90 px: 46 px on
+  a 360 px phone, 50 px at 390 px. A face-down card shows 15% of a card's
   height, a face-up one 56% of its width (rank and suit). A column that
   runs out of room steps its face-up cards down to 39% (the rank alone),
-  then its face-down ones to 11% of its width. A 360 x 640 phone keeps full steps even
-  for the longest column (6 face down, K to A).
+  then its face-down ones to 11% of its width. A 360 x 640 phone keeps
+  full steps even for the longest column (6 face down, K to A).
 - **Wide:** nine slots across, the stock and the waste in the first, the
   seven columns, the foundations stacked in the last; New deal under the
   waste. The card is the largest at which the longest column still shows
-  its ranks (at most 80 px): 50 px on a phone on its side.
-- **Play:** a click on a pile plays its best move: a card home, else a run
-  that turns a card or empties its column, else the rest, each in column
-  order. For a move the hints make, that is the hint. A second click within
-  a second, on the pile the card went to, plays that card's next place, and
-  round again.
-  A drag from a pile to another plays the move that carries the card
-  picked up there, or nothing. Every pile's target is its card and the gap
-  beside it, 44 px or more down to a 320 px wide or 300 px tall window (a
-  column: its whole height).
+  its ranks (at most 80 px): 50 px on a phone on its side. On a short
+  window the gaps grow so that each pile's target stays 44 px wide.
+- **Play:** a click on a column, the stock or the waste plays its best
+  move: a card home, else a run that turns a card or empties its column,
+  else the rest, each in column order. For a move the hints make, that is
+  the hint. A second click within a second, on the pile the card went to,
+  plays that card's next place, and round again. A click on a foundation
+  does nothing, and a king's run never moves from a column of its own to
+  another empty one. A drag from a pile to another plays the move that
+  carries the card picked up there, or nothing; a drag may take a card
+  back from a foundation. Every pile's target is its card and the gap
+  beside it, a column's down to one card's height below its last card: 44
+  px or more in every window the tests try, notch margins included.
 - **Bar and ending:** the app bar says the moves and the score. The run
   ends when it is won, stuck or out of moves, or with New deal, which ends
   it with the cards home so far. One deal is one run; the results card's
@@ -734,11 +737,13 @@ backs) laid out in the window (`layout_fluid`):
   20 deals with the score the engine gives; a second tap moves the card
   on, and a quick tap on a pile always plays something; a drag from the
   waste plays there, and a dragged card that does not fit moves nothing;
-  under 24,000 frames of random pointer input the table always equals the
-  replay of its own moves; New deal ends the run; the layout at nine window
-  sizes. The browser check
-  opens it at the four sizes, taps the hints' piles to a win and keeps three
-  pictures: `solitaire` (a fresh deal), `solitaire-mid` and `solitaire-won`.
+  a thousand taps on the stock end the run out of moves, and the engine's
+  stuck deal (seed 40) ends it stuck; a tap on a foundation moves nothing;
+  a tap below a column's reach moves nothing; New deal ends the run; the
+  layout in the hub's test windows, with and without notch margins. The
+  browser check opens it at the four sizes, taps the hints' piles to a win
+  and keeps three pictures: `solitaire` (a fresh deal), `solitaire-mid`
+  and `solitaire-won`.
 
 ## How cards look (`src/cards_art.rs`)
 

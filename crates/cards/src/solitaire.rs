@@ -142,7 +142,9 @@ pub struct Table {
     moves: Vec<Move>,
 }
 
-fn of_face(face: u8, suit: Suit) -> Card {
+/// The card of `suit` whose printed value is `face`: 1 for an ace, 11 to 13
+/// for J, Q and K (as [`Rank::face`] gives).
+pub fn of_face(face: u8, suit: Suit) -> Card {
     Card::new(Rank(face.wrapping_add(10) % 13), suit)
 }
 

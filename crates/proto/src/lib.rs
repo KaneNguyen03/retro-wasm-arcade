@@ -109,8 +109,8 @@ pub const SOLITAIRE_WIN_BONUS: u32 = 600;
 pub const SOLITAIRE_MAX_SCORE: u32 = 52 * 10 + SOLITAIRE_WIN_BONUS - 76;
 /// The shortest a Solitaire win may last on the server's clock. A judgment:
 /// the shortest win the hints play in 10,000 deals takes 97 moves, a click
-/// each, which is 20 seconds at about five clicks a second.
-pub const SOLITAIRE_MIN_WIN_SECONDS: u32 = 20;
+/// each, about 16 seconds at six clicks a second.
+pub const SOLITAIRE_MIN_WIN_SECONDS: u32 = 15;
 
 pub const QUAYS_SEATS: usize = 4;
 pub const QUAYS_ROUNDS: u8 = 12;
