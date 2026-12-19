@@ -1,17 +1,19 @@
 //! Xếp bài (Solitaire): Klondike for one player, draw one. The rules are
 //! `cards::solitaire`'s; this file deals a deal the hints win, lays the
-//! piles out in the window, turns clicks and drags into moves and draws the
-//! table. A click on a pile plays its best move; a second click, at once, on
-//! the pile the card went to plays that card's next place. New deal ends the
-//! run: one deal is one run. Not listed yet (`docs/cards.md`, "Solitaire in
-//! the arcade").
+//! piles out in the window, turns taps and drags into moves and draws the
+//! table. A tap on a pile plays its best move; a second tap, at once, on the
+//! pile the card went to plays that card's next place. A hint shows a move
+//! and costs `HINT_COST`; an undo costs `UNDO_COST`. New deal ends the run:
+//! one deal is one run. Not listed yet (`docs/cards.md`, "Solitaire in the
+//! arcade").
 
 use super::{ArcadeGame, Chrome, Input, Stat, Status, TouchControls};
-use crate::art;
-use crate::cards_art::{self as deck, PLAIN};
+use crate::art::{self, ease_out};
+use crate::cards_art::{self as deck, Look, PLAIN};
 use crate::common::alpha;
-use crate::i18n::{fill, tr, S};
+use crate::i18n::{fill, filled, tr, S};
 use crate::kit::{self, Press};
+use crate::sound::{self, Sfx};
 use crate::table::{self, Mode, CARD_RATIO};
 use crate::ui::Insets;
 use cards::solitaire::{of_face, Move, Table, COLUMNS, SURE_SEED};
@@ -22,6 +24,12 @@ use std::fmt::Write;
 const AGAIN_SECONDS: f32 = 1.0;
 const DRAG: f32 = 8.0;
 const BUTTON_W: f32 = 132.0;
+const HINT_COST: u32 = 10;
+const UNDO_COST: u32 = 5;
+const SLIDE_SECONDS: f32 = 0.12;
+const NUDGE_SECONDS: f32 = 0.2;
+const CONFIRM_MOVES: usize = 10;
+const CONFIRM_SECONDS: f32 = 3.0;
 const NAMES: [&str; 13] = ["stock", "waste", "home0", "home1", "home2", "home3", "col0", "col1", "col2", "col3", "col4", "col5", "col6"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -65,7 +73,10 @@ struct Lay {
     waste: Rect,
     homes: [Rect; 4],
     columns: [Rect; 7],
+    undo: Rect,
+    hint: Rect,
     deal: Rect,
+    banner: Rect,
 }
 
 impl Lay {
@@ -79,22 +90,32 @@ impl Lay {
             let ch = cw * CARD_RATIO;
             let x0 = area.x + (area.w - 7.0 * cw - 6.0 * gap) / 2.0;
             let at = |i: u8, y: f32| Rect::new(x0 + f32::from(i) * (cw + gap), y, cw, ch);
-            let deal = Rect::new(area.center().x - BUTTON_W / 2.0, area.bottom() - 44.0, BUTTON_W, 44.0);
+            let bw = ((area.w - 16.0) / 3.0).min(BUTTON_W);
+            let row = |i: f32| Rect::new(area.center().x - 1.5 * bw - 8.0 + i * (bw + 8.0), area.bottom() - 44.0, bw, 44.0);
             let tab = area.y + ch + 2.0 * gap;
-            let column = |i: u8| Rect { h: deal.y - gap - tab, ..at(i, tab) };
-            return Lay { size, top, card: cw, gap, stock: at(0, area.y), waste: at(1, area.y), homes: [3, 4, 5, 6].map(|i| at(i, area.y)), columns: [0, 1, 2, 3, 4, 5, 6].map(column), deal };
+            let column = |i: u8| Rect { h: area.bottom() - 44.0 - gap - tab, ..at(i, tab) };
+            let banner = Rect::new(area.x, area.bottom() - 100.0, area.w, 44.0);
+            let (undo, hint, deal) = (row(0.0), row(1.0), row(2.0));
+            return Lay { size, top, card: cw, gap, stock: at(0, area.y), waste: at(1, area.y), homes: [3, 4, 5, 6].map(|i| at(i, area.y)), columns: [0, 1, 2, 3, 4, 5, 6].map(column), undo, hint, deal, banner };
         }
         let tall = ((area.h - 3.0 * gap) / 4.0 / CARD_RATIO).min(fits_worst(area.h)).min(80.0);
         let gap = gap.max(45.0 - tall);
-        let cw = ((area.w - 8.0 * gap) / 9.0).min(tall);
+        let pair = 2.0 * 44.0 + 6.0;
+        let cw = ((area.w - pair - 8.0 * gap) / 8.0).min(tall);
         let ch = cw * CARD_RATIO;
-        let x0 = area.x + (area.w - 9.0 * cw - 8.0 * gap) / 2.0;
+        let left = pair.max(cw) + (area.w - pair.max(cw) - 8.0 * cw - 8.0 * gap).max(0.0) / 2.0;
+        let x0 = area.x + left + gap;
         let at = |slot: u8, y: f32| Rect::new(x0 + f32::from(slot) * (cw + gap), y, cw, ch);
-        let left = (x0 + cw - BUTTON_W).max(area.x);
-        let deal = Rect::new(left, area.bottom() - 44.0, x0 + cw - left, 44.0);
-        let column = |i: u8| Rect { h: area.h, ..at(i + 1, area.y) };
-        let home = |i: u8| at(8, area.y + f32::from(i) * (ch + gap));
-        Lay { size, top, card: cw, gap, stock: at(0, area.y), waste: at(0, area.y + ch + gap), homes: [0, 1, 2, 3].map(home), columns: [0, 1, 2, 3, 4, 5, 6].map(column), deal }
+        let stock = Rect::new(area.x + left - cw, area.y, cw, ch);
+        let bw = left.min(2.0 * BUTTON_W);
+        let deal = Rect::new(area.x + left - bw, area.bottom() - 44.0, bw, 44.0);
+        let half = (bw - 6.0) / 2.0;
+        let undo = Rect { y: deal.y - 50.0, w: half, ..deal };
+        let hint = Rect { x: undo.right() + 6.0, ..undo };
+        let column = |i: u8| Rect { h: area.h, ..at(i, area.y) };
+        let home = |i: u8| at(7, area.y + f32::from(i) * (ch + gap));
+        let banner = Rect::new(x0, area.bottom() - 44.0, 7.0 * cw + 6.0 * gap, 44.0);
+        Lay { size, top, card: cw, gap, stock, waste: Rect { y: area.y + ch + gap, ..stock }, homes: [0, 1, 2, 3].map(home), columns: [0, 1, 2, 3, 4, 5, 6].map(column), undo, hint, deal, banner }
     }
 
     fn rect(&self, pile: Pile) -> Rect {
@@ -137,6 +158,12 @@ struct Again {
     at: f32,
 }
 
+struct Slide {
+    cards: Vec<Card>,
+    from: Vec2,
+    at: f32,
+}
+
 pub struct Solitaire {
     table: Table,
     lay: Lay,
@@ -146,6 +173,14 @@ pub struct Solitaire {
     again: Option<Again>,
     end: Option<End>,
     clock: f32,
+    next: Option<Move>,
+    shown: Option<Move>,
+    hints: u32,
+    undos: u32,
+    confirm: f32,
+    slide: Option<Slide>,
+    nudge: f32,
+    best: u32,
 }
 
 fn place(mv: Move, card: Card) -> Pile {
@@ -159,7 +194,7 @@ fn place(mv: Move, card: Card) -> Pile {
 
 impl Solitaire {
     pub fn new() -> Self {
-        Self {
+        let mut game = Self {
             table: Table::deal(SURE_SEED),
             lay: Lay::new(vec2(390.0, 844.0), Insets::default()),
             taps: Press::default(),
@@ -168,11 +203,23 @@ impl Solitaire {
             again: None,
             end: None,
             clock: 0.0,
-        }
+            next: None,
+            shown: None,
+            hints: 0,
+            undos: 0,
+            confirm: 0.0,
+            slide: None,
+            nudge: -1.0,
+            best: 0,
+        };
+        game.deal(Table::deal(SURE_SEED));
+        game
     }
 
     fn deal(&mut self, table: Table) {
         (self.table, self.press, self.again, self.end, self.clock) = (table, None, None, None, 0.0);
+        (self.shown, self.hints, self.undos, self.confirm, self.slide, self.nudge) = (None, 0, 0, 0.0, None, -1.0);
+        self.next = self.table.hint();
     }
 
     fn top(&self, pile: Pile) -> Option<Card> {
@@ -224,10 +271,18 @@ impl Solitaire {
     }
 
     fn play(&mut self, mv: Move) -> bool {
-        if self.table.apply(0, mv).is_err() {
-            return false;
+        let Ok(moved) = self.table.apply(0, mv) else { return false };
+        let home = matches!(mv, Move::WasteHome | Move::Home(_));
+        if moved.turned || !home {
+            sound::play(if moved.turned || mv == Move::Draw { Sfx::Flip } else { Sfx::CardDeal });
         }
-        self.end = if self.table.won() {
+        self.settle();
+        true
+    }
+
+    fn settle(&mut self) {
+        (self.next, self.shown, self.confirm) = (self.table.hint(), None, 0.0);
+        let end = if self.table.won() {
             Some(End::Won)
         } else if self.table.is_over() {
             Some(End::OutOfMoves)
@@ -236,7 +291,42 @@ impl Solitaire {
         } else {
             None
         };
-        true
+        if let Some(end) = end {
+            self.finish(end);
+        }
+    }
+
+    fn finish(&mut self, end: End) {
+        self.end = Some(end);
+        self.best = self.best.max(self.score());
+    }
+
+    fn place_of(&self, card: Card) -> Option<Rect> {
+        let cell = |r: Rect| Rect { h: r.w * CARD_RATIO, ..r };
+        if self.top(Pile::Waste) == Some(card) {
+            return Some(self.lay.waste);
+        }
+        if self.top(Pile::Home(card.suit().index())) == Some(card) {
+            return Some(self.lay.homes[usize::from(card.suit().index())]);
+        }
+        (0..COLUMNS).find_map(|n| {
+            let i = self.table.column(n).0.iter().position(|&c| c == card)?;
+            Some(cell(Rect { y: self.card_y(n, i), ..self.lay.columns[usize::from(n)] }))
+        })
+    }
+
+    fn moving(&self, mv: Move) -> (Vec<Card>, Option<Rect>) {
+        match mv {
+            Move::Draw => (self.table.stock().last().copied().into_iter().collect(), Some(self.lay.stock)),
+            Move::Recycle => (Vec::new(), None),
+            Move::Run(n, _) => {
+                let Some((base, _)) = self.lands(mv) else { return (Vec::new(), None) };
+                let cards = self.table.column(n).0;
+                let i = cards.iter().position(|&c| c == base).unwrap_or(cards.len());
+                (cards[i..].to_vec(), self.place_of(base))
+            }
+            _ => self.lands(mv).map_or((Vec::new(), None), |(card, _)| (vec![card], self.place_of(card))),
+        }
     }
 
     fn click(&mut self, pile: Pile) {
@@ -253,9 +343,15 @@ impl Solitaire {
                 None => {}
             }
         }
-        let Some(&mv) = moves.first() else { return };
+        let Some(&mv) = moves.first() else {
+            self.nudge = self.clock;
+            sound::play_with(Sfx::Invalid, 0.5, 1.0);
+            return;
+        };
         let landed = self.lands(mv);
+        let (cards, from) = self.moving(mv);
         if self.play(mv) {
+            self.slide = from.filter(|_| !crate::lobby::reduced_motion()).map(|r| Slide { cards, from: r.point(), at: self.clock });
             self.again = landed.map(|(card, on)| {
                 been.push(on);
                 Again { card, on, been, at: self.clock }
@@ -266,8 +362,35 @@ impl Solitaire {
     fn drop_on(&mut self, from: Pile, to: Pile, card: Card) {
         let mv = self.choices(from).into_iter().find(|&mv| self.lands(mv) == Some((card, to)));
         if let Some(mv) = mv {
-            self.again = None;
+            (self.again, self.slide) = (None, None);
             self.play(mv);
+        }
+    }
+
+    fn undo(&mut self) {
+        if self.table.undo() {
+            self.undos += 1;
+            (self.again, self.slide) = (None, None);
+            sound::play(Sfx::Unpick);
+            self.settle();
+        }
+    }
+
+    fn show_hint(&mut self) {
+        if let (Some(mv), None) = (self.next, self.shown) {
+            (self.shown, self.hints) = (Some(mv), self.hints + 1);
+            sound::play(Sfx::Pick(0));
+        }
+    }
+
+    fn new_deal(&mut self) {
+        let asks = self.table.bytes().len() > CONFIRM_MOVES && self.next.is_some();
+        if asks && self.clock >= self.confirm {
+            self.confirm = self.clock + CONFIRM_SECONDS;
+            sound::play(Sfx::Knock);
+        } else {
+            sound::play_with(Sfx::CardDeal, 0.6, 1.0);
+            self.finish(End::Dealt);
         }
     }
 
@@ -313,17 +436,62 @@ impl Solitaire {
         Suit::ALL.iter().map(|&s| u32::from(self.table.home(s))).sum()
     }
 
+    fn sliding(&self) -> Option<(&Slide, f32)> {
+        self.slide.as_ref().map(|s| (s, (self.clock - s.at) / SLIDE_SECONDS)).filter(|(_, k)| *k < 1.0)
+    }
+
     fn draw_slot(&self, r: Rect) {
         art::rrect(r, r.w * 0.11, alpha(BLACK, 0.16));
     }
 
-    fn draw_card(&self, r: Rect, card: Card, up: bool) {
+    fn draw_card(&self, r: Rect, card: Card, up: bool, lit: bool) {
         let c = vec2(r.x + r.w / 2.0, r.y + r.w * CARD_RATIO / 2.0);
         if up {
-            deck::face(c, r.w, card, PLAIN, self.clock);
+            deck::face(c, r.w, card, Look { lit: if lit { 1.0 } else { 0.0 }, ..PLAIN }, self.clock);
         } else {
             deck::back(c, r.w, 0.0);
         }
+    }
+
+    fn draw_hint(&self, mv: Move) {
+        let p = deck::pal();
+        let mark = |r: Rect| art::rrect(Rect { h: r.w * CARD_RATIO, ..r }, r.w * 0.11, alpha(p.accent, 0.3));
+        let Some((card, to)) = self.lands(mv) else { return mark(self.lay.stock) };
+        let dest = match to {
+            Pile::Column(n) => self.top(to).and_then(|c| self.place_of(c)).unwrap_or(self.lay.columns[usize::from(n)]),
+            _ => self.lay.rect(to),
+        };
+        mark(dest);
+        if let Some(r) = self.place_of(card) {
+            mark(r);
+        }
+    }
+
+    fn draw_buttons(&self) {
+        let over = self.end.is_some();
+        let undo = filled(S::SolUndo, &[UNDO_COST]);
+        let hint = filled(S::SolHint, &[HINT_COST]);
+        kit::button(self.lay.undo, &undo, kit::Kind::Secondary, !over && !self.table.bytes().is_empty(), self.taps.depth(self.lay.undo), kit::field_k());
+        kit::button(self.lay.hint, &hint, kit::Kind::Secondary, !over && self.next.is_some() && self.shown.is_none(), self.taps.depth(self.lay.hint), kit::field_k());
+        let stalled = !over && self.next.is_none();
+        let asking = self.clock < self.confirm;
+        let (label, kind) = match (stalled, asking) {
+            (true, _) => (tr(S::SolNewDeal), kit::Kind::Primary),
+            (false, true) => (tr(S::SolDealAgain), kit::Kind::Danger),
+            _ => (tr(S::SolNewDeal), kit::Kind::Secondary),
+        };
+        kit::button(self.lay.deal, label, kind, !over, self.taps.depth(self.lay.deal), kit::field_k());
+        if stalled {
+            let p = deck::pal();
+            let r = self.lay.banner;
+            kit::surface(r, 12.0, alpha(p.s1, 0.92), p.line);
+            kit::label(tr(S::SolNoMove), r.center().x, r.center().y + 5.0, crate::ui::size::LABEL, r.w - 24.0, crate::ui::size::CAPTION, p.text_hi, 0.5);
+        }
+    }
+
+    fn write_time(&self, out: &mut String) {
+        let secs = self.clock as u32;
+        let _ = write!(out, " · {}:{:02}", secs / 60, secs % 60);
     }
 }
 
@@ -379,7 +547,8 @@ impl ArcadeGame for Solitaire {
 
     fn reset(&mut self) {
         let seed = u64::from(macroquad::rand::rand()) << 32 | u64::from(macroquad::rand::rand());
-        self.deal(Table::winnable(seed));
+        let set = crate::harness::param("deal").filter(|_| crate::harness::testing());
+        self.deal(set.map_or_else(|| Table::winnable(seed), |n| Table::deal(u64::from(n))));
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
@@ -390,8 +559,13 @@ impl ArcadeGame for Solitaire {
             return;
         }
         if self.taps.tapped(self.lay.deal) {
-            self.end = Some(End::Dealt);
-            return;
+            return self.new_deal();
+        }
+        if self.taps.tapped(self.lay.undo) {
+            return self.undo();
+        }
+        if self.taps.tapped(self.lay.hint) {
+            return self.show_hint();
         }
         if input.pointer_pressed {
             self.press = self.pile_at(input.pointer).map(|pile| (input.pointer, pile));
@@ -414,6 +588,10 @@ impl ArcadeGame for Solitaire {
         table::felt(Rect::new(-160.0, self.lay.top, size.x + 320.0, size.y + 200.0), Mode::of(size).upright(), pal);
         let lifted = self.dragging();
         let (from_pile, from_at) = lifted.as_ref().map_or((None, 0), |(p, _, at, _)| (Some(*p), *at));
+        let slide = self.sliding();
+        let moving = |card: &Card| slide.is_some_and(|(s, _)| s.cards.contains(card));
+        let hinted = self.shown.and_then(|mv| self.lands(mv)).map(|(c, _)| c);
+        let lit = |card: &Card| hinted == Some(*card);
         for r in [self.lay.stock, self.lay.waste].iter().chain(&self.lay.homes) {
             self.draw_slot(*r);
         }
@@ -421,19 +599,21 @@ impl ArcadeGame for Solitaire {
             let suit = Suit::from_index(s as u8);
             deck::suit_mark(&art::Frame::at(r.center()), 0.0, 0.0, r.w * 0.16, suit, alpha(WHITE, 0.3));
             let count = self.table.home(suit).saturating_sub(u8::from(from_pile == Some(Pile::Home(s as u8))));
+            let count = count.saturating_sub(u8::from(count > 0 && moving(&of_face(count, suit))));
             if count > 0 {
-                self.draw_card(*r, of_face(count, suit), true);
+                self.draw_card(*r, of_face(count, suit), true, false);
             }
         }
         if self.table.stock().is_empty() {
             art::ring(self.lay.stock.center(), self.lay.card * 0.26, 3.0, alpha(WHITE, 0.3));
         } else {
-            self.draw_card(self.lay.stock, Card(0), false);
+            self.draw_card(self.lay.stock, Card(0), false, false);
         }
         let waste = self.table.waste();
         let shown = waste.len().saturating_sub(usize::from(from_pile == Some(Pile::Waste)));
+        let shown = shown.saturating_sub(usize::from(shown > 0 && moving(&waste[shown - 1])));
         if let Some(&card) = waste[..shown].last() {
-            self.draw_card(self.lay.waste, card, true);
+            self.draw_card(self.lay.waste, card, true, lit(&card));
         }
         for n in 0..COLUMNS {
             let (cards, hidden) = self.table.column(n);
@@ -442,11 +622,24 @@ impl ArcadeGame for Solitaire {
                 self.draw_slot(Rect { h: r.w * CARD_RATIO, ..r });
             }
             let keep = if from_pile == Some(Pile::Column(n)) { from_at } else { cards.len() };
-            for (i, &card) in cards.iter().enumerate().take(keep) {
-                self.draw_card(Rect { y: self.card_y(n, i), ..r }, card, i >= hidden);
+            let base = cards.iter().position(lit).unwrap_or(cards.len());
+            for (i, card) in cards.iter().enumerate().take(keep).filter(|(_, c)| !moving(c)) {
+                self.draw_card(Rect { y: self.card_y(n, i), ..r }, *card, i >= hidden, i >= base);
             }
         }
-        kit::button(self.lay.deal, tr(S::SolNewDeal), kit::Kind::Secondary, self.end.is_none(), self.taps.depth(self.lay.deal), kit::field_k());
+        if let Some(mv) = self.shown {
+            self.draw_hint(mv);
+        }
+        self.draw_buttons();
+        if let Some((s, k)) = slide {
+            let step = 0.56 * self.lay.card;
+            for (i, &card) in s.cards.iter().enumerate() {
+                let to = self.place_of(card).map_or(s.from, |r| r.point());
+                let from = s.from + vec2(0.0, i as f32 * step);
+                let p = from.lerp(to, ease_out(k));
+                self.draw_card(Rect::new(p.x, p.y, self.lay.card, self.lay.card * CARD_RATIO), card, true, false);
+            }
+        }
         if let Some((pile, shift, at, cards)) = lifted {
             let base = match pile {
                 Pile::Column(n) => vec2(self.lay.columns[usize::from(n)].x, self.card_y(n, at)),
@@ -455,13 +648,17 @@ impl ArcadeGame for Solitaire {
             let step = 0.56 * self.lay.card;
             for (i, &card) in cards.iter().enumerate() {
                 let p = base + shift + vec2(0.0, i as f32 * step);
-                self.draw_card(Rect::new(p.x, p.y, self.lay.card, self.lay.card * CARD_RATIO), card, true);
+                self.draw_card(Rect::new(p.x, p.y, self.lay.card, self.lay.card * CARD_RATIO), card, true, false);
             }
         }
     }
 
     fn shake(&self) -> Vec2 {
-        Vec2::ZERO
+        let t = self.clock - self.nudge;
+        if self.nudge < 0.0 || t >= NUDGE_SECONDS || crate::lobby::reduced_motion() {
+            return Vec2::ZERO;
+        }
+        vec2(3.0 * (t * 60.0).sin() * (1.0 - t / NUDGE_SECONDS), 0.0)
     }
 
     fn preview_height(&self) -> f32 {
@@ -478,7 +675,8 @@ impl ArcadeGame for Solitaire {
     }
 
     fn score(&self) -> u32 {
-        self.table.tally().score
+        let cost = HINT_COST.saturating_mul(self.hints).saturating_add(UNDO_COST.saturating_mul(self.undos));
+        self.table.tally().score.saturating_sub(cost)
     }
 
     fn status(&self) -> Status {
@@ -502,12 +700,29 @@ impl ArcadeGame for Solitaire {
     fn end_reason(&self, out: &mut String) {
         let moves = self.table.bytes().len() as u32;
         match self.end {
-            None => {}
+            None => return,
             Some(End::Won) => fill(out, tr(S::SolWhyWon), &[moves]),
             Some(End::Stuck) => fill(out, tr(S::SolWhyStuck), &[self.cards_home()]),
             Some(End::OutOfMoves) => fill(out, tr(S::SolWhyCap), &[moves, self.cards_home()]),
             Some(End::Dealt) => fill(out, tr(S::SolWhyDealt), &[self.cards_home()]),
         }
+        self.write_time(out);
+    }
+
+    fn end_sound(&self) -> Option<Sfx> {
+        match self.end {
+            Some(End::Won) => Some(Sfx::Win),
+            Some(End::Dealt) => None,
+            _ => Some(Sfx::Lose),
+        }
+    }
+
+    fn shows_score(&self) -> bool {
+        true
+    }
+
+    fn best_line(&self, out: &mut String) {
+        fill(out, tr(S::SolSessionBest), &[self.best]);
     }
 
     fn interrupted(&mut self) {
@@ -522,7 +737,7 @@ impl ArcadeGame for Solitaire {
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
         out.extend(NAMES.iter().zip(PILES).map(|(&name, pile)| (name, self.hit(pile))));
-        out.push(("deal", self.lay.deal));
+        out.extend([("undo", self.lay.undo), ("hint", self.lay.hint), ("deal", self.lay.deal)]);
     }
 
     fn probe(&self, out: &mut String) {
@@ -532,8 +747,18 @@ impl ArcadeGame for Solitaire {
             Move::Back(s, _) => 2 + usize::from(s.index()),
             Move::Home(n) | Move::Run(n, _) => 6 + usize::from(n),
         };
-        let hint = self.table.hint().map_or_else(|| "null".to_string(), |mv| format!("\"{}\"", NAMES[source(mv)]));
-        let _ = write!(out, "{{\"moves\":{},\"home\":{},\"hint\":{hint}}}", self.table.bytes().len(), self.cards_home());
+        let hint = self.next.map_or_else(|| "null".to_string(), |mv| format!("\"{}\"", NAMES[source(mv)]));
+        let _ = write!(
+            out,
+            "{{\"moves\":{},\"home\":{},\"hint\":{hint},\"shown\":{},\"hints\":{},\"undos\":{},\"tally\":{},\"banner\":{}}}",
+            self.table.bytes().len(),
+            self.cards_home(),
+            self.shown.is_some(),
+            self.hints,
+            self.undos,
+            self.table.tally().score,
+            self.end.is_none() && self.next.is_none()
+        );
     }
 }
 
@@ -541,6 +766,8 @@ impl ArcadeGame for Solitaire {
 mod tests {
     use super::*;
     use cards::solitaire::{HOME_SCORE, WIN_SCORE};
+
+    const STALLS: u64 = 0;
 
     fn game(seed: u64, size: Vec2) -> Solitaire {
         let mut g = Solitaire::new();
@@ -750,18 +977,130 @@ mod tests {
     }
 
     #[test]
-    fn new_deal_ends_the_run_with_the_cards_home() {
+    fn new_deal_ends_the_run_at_once_early_and_on_a_second_tap_later() {
         let mut g = game(3, vec2(390.0, 844.0));
-        while let Some(mv @ (Move::Draw | Move::Recycle)) = g.table.hint() {
-            g.play(mv);
-        }
-        g.play(g.table.hint().unwrap());
         let (deal, stock) = (g.lay.deal.center(), g.lay.stock.center());
         tap(&mut g, deal);
-        assert_eq!((g.status(), g.end_word()), (Status::Lost, S::SolNewDeal));
+        assert_eq!((g.status(), g.end_word(), g.end_sound()), (Status::Lost, S::SolNewDeal, None));
         let before = g.table.clone();
         tap(&mut g, stock);
         assert_eq!(g.table, before, "no move once the run is over");
+        let mut g = game(3, vec2(390.0, 844.0));
+        while g.table.bytes().len() <= CONFIRM_MOVES {
+            g.play(g.table.hint().unwrap());
+        }
+        tap(&mut g, deal);
+        assert_eq!((g.end, g.clock < g.confirm), (None, true), "the first tap only asks");
+        tap(&mut g, deal);
+        assert_eq!(g.end, Some(End::Dealt));
+        let mut g = game(3, vec2(390.0, 844.0));
+        while g.table.bytes().len() <= CONFIRM_MOVES {
+            g.play(g.table.hint().unwrap());
+        }
+        tap(&mut g, deal);
+        g.clock += CONFIRM_SECONDS;
+        tap(&mut g, deal);
+        assert_eq!(g.end, None, "a tap after the question has gone asks again");
+    }
+
+    #[test]
+    fn a_hint_shows_a_move_costs_once_and_a_game_won_on_hints_scores_far_less() {
+        let mut plain = game(5, vec2(390.0, 844.0));
+        while let Some(mv) = plain.next {
+            plain.play(mv);
+        }
+        let mut g = game(5, vec2(390.0, 844.0));
+        let hint = g.lay.hint.center();
+        while g.end.is_none() {
+            let before = g.table.clone();
+            tap(&mut g, hint);
+            tap(&mut g, hint);
+            assert_eq!((g.table == before, g.shown, g.hints as usize), (true, g.next, before.bytes().len() + 1), "a hint plays nothing and costs once");
+            g.clock += AGAIN_SECONDS;
+            let at = g.hit(source(g.shown.unwrap())).center();
+            tap(&mut g, at);
+        }
+        assert_eq!((plain.status(), g.status(), g.table.tally()), (Status::Won, Status::Won, plain.table.tally()));
+        assert_eq!(g.score(), plain.score().saturating_sub(HINT_COST * g.hints));
+        assert!(g.score() * 2 < plain.score(), "{} with hints, {} without", g.score(), plain.score());
+    }
+
+    #[test]
+    fn undo_brings_the_table_back_and_costs_five_however_much_the_move_gave() {
+        let mut found = 0;
+        for seed in 0..30 {
+            let mut g = game(seed, vec2(390.0, 844.0));
+            while let (Some(mv), None) = (g.next, g.end) {
+                let (hash, tally, score) = (g.table.hash(), g.table.tally(), g.score());
+                g.play(mv);
+                if matches!(mv, Move::Home(_) | Move::WasteHome) && g.end.is_none() {
+                    assert!(g.score() > score);
+                    let undo = g.lay.undo.center();
+                    tap(&mut g, undo);
+                    assert_eq!((g.table.hash(), g.table.tally(), g.score()), (hash, tally, score.saturating_sub(UNDO_COST)), "seed {seed}");
+                    g.play(mv);
+                    found += 1;
+                }
+            }
+        }
+        assert!(found >= 100, "{found}");
+    }
+
+    #[test]
+    fn the_deal_the_browser_check_stalls_on_offers_a_new_deal_without_ending_the_run() {
+        let mut g = game(0, vec2(390.0, 844.0));
+        g.deal(Table::deal(STALLS));
+        while let Some(mv) = g.next {
+            g.play(mv);
+        }
+        assert_eq!((g.end, g.status()), (None, Status::Running), "the banner is an offer, not an end");
+        let mut probe = String::new();
+        g.probe(&mut probe);
+        assert!(probe.contains("\"banner\":true") && g.table.bytes().len() > CONFIRM_MOVES, "{probe}");
+        let deal = g.lay.deal.center();
+        tap(&mut g, deal);
+        assert_eq!(g.end, Some(End::Dealt), "with nothing useful left, one tap deals");
+    }
+
+    #[test]
+    fn the_results_show_the_score_the_moves_the_time_and_the_sessions_best() {
+        let mut g = game(6, vec2(390.0, 844.0));
+        assert!(g.shows_score());
+        while let Some(mv) = g.next {
+            g.clock += 1.5;
+            g.play(mv);
+        }
+        let (won, moves, mut why) = (g.score(), g.table.bytes().len(), String::new());
+        g.end_reason(&mut why);
+        let secs = g.clock as u32;
+        assert!(why.contains(&moves.to_string()) && why.ends_with(&format!("{}:{:02}", secs / 60, secs % 60)), "{why}");
+        g.deal(Table::winnable(7));
+        let deal = g.lay.deal.center();
+        tap(&mut g, deal);
+        let mut best = String::new();
+        g.best_line(&mut best);
+        assert!(g.score() < won && best.ends_with(&won.to_string()), "{best}");
+    }
+
+    #[test]
+    fn a_tap_with_no_move_nudges_and_a_played_tap_slides_its_cards() {
+        let mut g = game(2, vec2(390.0, 844.0));
+        let empty = (0..COLUMNS).map(Pile::Column).find(|&p| g.choices(p).is_empty()).unwrap();
+        let (before, at) = (g.table.clone(), g.hit(empty).center());
+        tap(&mut g, at);
+        assert_eq!(g.table, before);
+        g.clock += 0.02;
+        assert!(g.shake().x != 0.0, "a refused tap shakes the table a little");
+        g.clock += NUDGE_SECONDS;
+        assert_eq!(g.shake(), Vec2::ZERO);
+        let mv = g.next.unwrap();
+        g.clock += AGAIN_SECONDS;
+        let at = g.hit(source(mv)).center();
+        tap(&mut g, at);
+        let (slide, k) = g.sliding().expect("a tapped move slides");
+        assert!(!slide.cards.is_empty() && k < 1.0);
+        g.clock += SLIDE_SECONDS;
+        assert!(g.sliding().is_none());
     }
 
     #[test]
@@ -774,12 +1113,13 @@ mod tests {
         for (size, inset) in windows {
             let (w, h) = (size.x, size.y);
             let lay = Lay::new(size, inset);
-            let rects: Vec<Rect> = PILES.iter().map(|&p| lay.hit(p)).chain([lay.deal]).collect();
+            let rects: Vec<Rect> = PILES.iter().map(|&p| lay.hit(p)).chain([lay.undo, lay.hint, lay.deal]).collect();
             for (i, r) in rects.iter().enumerate() {
                 assert!(r.w >= 44.0 && r.h >= 44.0, "{w}x{h} {inset:?}: {r:?}");
                 assert!(r.x >= 0.0 && r.y >= lay.top && r.right() <= w && r.bottom() <= h, "{w}x{h}: {r:?}");
                 assert!(rects[..i].iter().all(|o| !o.overlaps(r)), "{w}x{h}: {r:?} overlaps");
             }
+            assert!(lay.banner.x >= 0.0 && lay.banner.right() <= w && lay.banner.bottom() <= h && lay.banner.h >= 44.0, "{w}x{h}: banner {:?}", lay.banner);
             let (_, up) = lay.steps(6, 19, lay.columns[6].h);
             assert!(up >= 0.39 * lay.card - 0.01, "{w}x{h}: a step of {up} hides the rank of a {}-wide card", lay.card);
         }
