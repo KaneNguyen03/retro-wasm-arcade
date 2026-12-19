@@ -623,8 +623,8 @@ back asks before leaving.
 
 Klondike, the public-domain patience game, for one player:
 `crates/cards/src/solitaire.rs`. The rules engine is in, and a client
-played by clicking, tapping or dragging (below, unlisted); the phone
-polish, hints, undo and the listing come next. It is this hub's own game:
+played by clicking, tapping or dragging, with hints and undo (below,
+unlisted); the listing comes next. It is this hub's own game:
 none of another product's names, card backs, layout or win animation.
 
 **Rules chosen.** Seven columns dealt one to seven cards, the top one face
@@ -668,8 +668,8 @@ hints lose, 38 end stuck (0.5%). The review of #189 counted 23 of 3,707 on
 seeds 0 to 4,999, and found only column-to-column runs left in 380 of the
 others and only moves that go round in 55. So a client cannot wait for
 `stuck` alone. This one ends the run when the table is stuck, at the
-1,000-move cap and with New deal; with the hints (next) it must also offer
-"no useful move left: New deal" whenever `hint` is `None`.
+1,000-move cap and with New deal, and offers "No useful move left: New
+deal" whenever `hint` is `None` (below, "Endings").
 
 **Every deal `winnable` gives can be won.** `Table::winnable(seed)` draws
 `TRIES` (64) seeds from an `Rng` of `seed` and deals the first whose deal
@@ -746,8 +746,9 @@ and backs) laid out in the window (`layout_fluid`):
   foundation included, and the 5 is what the look at the card it showed
   costs. The score is the engine's tally less those costs, never below 0,
   so it never passes 1,044. A game won on the hints alone (a hint before
-  every move) scores 0 points of score where the same game played without
-  them scores its tally.
+  every move) scores 1,120 less 11 a move, never below 0: 53 for the hints'
+  shortest win (97 moves), 0 from 102 moves on, their average win (125)
+  included, where the same game played without them scores its tally.
 - **Endings:** a win; out of moves at the 1,000-move cap; stuck. When
   `hint` is `None` and the run goes on, a calm banner says "No useful move
   left" and New deal turns to the accent; one tap deals. Otherwise, past 10
@@ -756,13 +757,17 @@ and backs) laid out in the window (`layout_fluid`):
   and the results card's Play again deals the next.
 - **Results:** the results card shows the score (`ArcadeGame::shows_score`)
   and, in place of the record, the session's best (`best_line`); its
-  reason gives the moves and the time of the game ("All 52 cards home in
-  131 moves · 3:12"). The app bar says the moves and the score.
+  reason says how the game ended, with the moves for a win or the move cap
+  and the cards home otherwise, and the time the game took, which stops
+  with it ("All 52 home in 131 moves · 3:12"). The app bar says the moves
+  and the score.
 - **Sounds** (`src/sound.rs`): a card placed (`CardDeal`), a card turned
-  or drawn (`Flip`), a card home (the hub's `Score`, as for any score), a
-  refused tap (`Invalid`, at half volume), an undo (`Unpick`), a hint
-  (`Pick`), the win (the hub's `Win`). New deal plays a quiet `CardDeal`
-  and no lose sound (`ArcadeGame::end_sound`).
+  or drawn (`Flip`), a card home (`Score`: the hub's when the score rises,
+  the game's own while the costs hold the score down), a refused tap
+  (`Invalid`, at half volume), an undo (`Unpick`), a hint (`Pick`), the
+  first tap of a New deal that asks (`Knock`), the win (the hub's `Win`,
+  after its `Bonus` when the last card gains 250 or more). New deal plays
+  a quiet `CardDeal` and no lose sound (`ArcadeGame::end_sound`).
 - **Tests** (in the file): tapping each hint's pile plays the hint and wins
   20 deals with the score the engine gives; a second tap moves the card
   on, and a quick tap on a pile always plays something; a drag from the
@@ -772,7 +777,8 @@ and backs) laid out in the window (`layout_fluid`):
   and a game won on hints scores far less; an undo brings back the hash and
   the tally and costs 5; a deal the hints cannot win shows the banner and
   deals on one tap; New deal asks for a second tap past 10 moves; the
-  results carry the moves, the time and the session's best; a refused tap
+  results carry the moves, the time (which stops with the game) and the
+  session's best; a refused tap
   shakes and a played one slides; a tap on a foundation or below a
   column's reach moves nothing; the layout in the hub's test windows, with
   and without notch margins. The browser check opens it at the four sizes,
