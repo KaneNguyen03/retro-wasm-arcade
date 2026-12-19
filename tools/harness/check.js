@@ -78,8 +78,8 @@ const IGNORED_CONSOLE = [];
 const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason"]);
 // Smallest side of a touch target, in CSS pixels.
 const MIN_TARGET = 44;
-// The nickname the check types into the browser's prompt: Vietnamese, to
-// prove the font draws it.
+// The nickname the check types into the page's nickname sheet: Vietnamese,
+// to prove the font draws it.
 const NICKNAME = "Tiến Lê";
 
 // Tries a scoring script gets when the game ends before it scores.
@@ -218,8 +218,11 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   const query = (extra) => ({ ...extra, ...(viewport.query || {}), seed: opts.seed, step: STEP_MS, api: "none" });
   const audio = () => page.evaluate(() => JSON.parse(JSON.stringify(window.arcadeAudio || null)));
   const stored = (key) => page.evaluate((k) => window.localStorage.getItem("retro-wasm-arcade:" + k), key);
-  // The nickname prompt (Profile, EDIT) is answered with NICKNAME.
-  page.on("dialog", (dialog) => dialog.accept(NICKNAME).catch(() => {}));
+  // The page asks in its own sheet (web/arcade_sheet.js), never the browser's.
+  page.on("dialog", (dialog) => {
+    issue("browser dialog", dialog.message());
+    dialog.dismiss().catch(() => {});
+  });
 
   let rec = null;
   let wasm = null;
@@ -408,7 +411,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     // The tab switches at the end of a frame: wait for one drawn with Profile.
     await d.frames(3);
     await d.press("nickname", 2);
-    // The prompt is answered by the dialog handler; the name arrives a frame later.
+    await d.sheet(NICKNAME);
+    // The name arrives a frame later.
     await d.frames(6);
     const name = await stored("profile.nickname");
     check("EDIT asks for a nickname and keeps it", name === NICKNAME, `stored ${JSON.stringify(name)}`);
@@ -494,6 +498,23 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.frames(8);
     await shot("", "lobby in Vietnamese, after a reload");
     await sectionShot("profile", check, shot, "profile in Vietnamese", "profile");
+    // EDIT: the nickname sheet, a modal dialog named by its title, the focus
+    // inside, its buttons 48 px or more; Huỷ (Escape with a keyboard) keeps
+    // the name and gives the focus back to the canvas.
+    await d.press("nickname", 2);
+    await page.getByRole("dialog", { name: "Biệt danh" }).waitFor({ timeout: 60000 });
+    await shot("nickname", "the nickname sheet in Vietnamese");
+    const sheet = await page.evaluate(() => {
+      const s = document.getElementById("arcade-sheet");
+      const small = [...s.querySelectorAll("button")].filter((b) => b.offsetWidth < 48 || b.offsetHeight < 48);
+      return { modal: s.matches(":modal"), focus: s.contains(document.activeElement), small: small.length, field: s.querySelector("input").value };
+    });
+    check("the nickname sheet is a modal dialog with the name, the focus inside and buttons of 48 px or more", sheet.modal && sheet.focus && sheet.small === 0 && sheet.field === NICKNAME, JSON.stringify(sheet));
+    await (viewport.touch ? d.sheet(false) : page.keyboard.press("Escape"));
+    await page.locator("#arcade-sheet").waitFor({ state: "detached", timeout: 60000 });
+    await d.frames(4);
+    const after = { name: await stored("profile.nickname"), focus: await page.evaluate(() => document.activeElement && document.activeElement.id) };
+    check(`${viewport.touch ? "Huỷ" : "Escape"} closes it, keeps the name and gives the focus back to the canvas`, after.name === NICKNAME && after.focus === "glcanvas", JSON.stringify(after));
     // In a game: the HUD and pause sheet, then the results card, in Vietnamese.
     await d.open(baseUrl, query({ game: games[0].id }));
     await d.wake();

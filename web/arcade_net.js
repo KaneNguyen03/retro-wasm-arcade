@@ -266,35 +266,36 @@
     if (!acct || !acct.recovery) {
       return;
     }
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(acct.recovery).catch(function () {});
-      }
-    } catch (e) {
-      /* the prompt below shows it anyway */
-    }
-    window.prompt(say(lang, "Your recovery code (copied). Keep it safe: it opens this account on another device.", "Mã khôi phục của bạn (đã sao chép). Hãy giữ kín: mã này mở tài khoản trên thiết bị khác."), acct.recovery);
+    window.arcadeSheet.clip(acct.recovery);
+    window.arcadeSheet.copy(say(lang, "Your recovery code (copied).", "Mã khôi phục của bạn (đã sao chép)."), acct.recovery, say(lang, "Keep it safe: it opens this account on another device.", "Hãy giữ kín: mã này mở tài khoản trên thiết bị khác."));
   }
 
   function enterRecovery(lang) {
-    var code = window.prompt(say(lang, "Enter a recovery code from your other device", "Nhập mã khôi phục từ thiết bị kia"), "");
-    if (!code) {
-      return;
-    }
-    var current = load("net.account");
-    if (current) {
-      // Always ask, and keep the replaced account under "net.replaced".
-      var own = current.recovery
-        ? say(lang, " Its own code is " + current.recovery + " (write it down to come back).", " Mã của nó là " + current.recovery + " (ghi lại để quay lại).")
-        : say(lang, " It is signed in with Google: sign in again to come back.", " Tài khoản này đăng nhập bằng Google: đăng nhập lại để quay lại.");
-      var keep = window.confirm(
-        say(lang, "This device's account (" + lastTotal + " points) will be replaced." + own + " Continue?",
-          "Tài khoản trên máy này (" + lastTotal + " điểm) sẽ được thay thế." + own + " Tiếp tục?")
-      );
-      if (!keep) {
+    var sheet = window.arcadeSheet;
+    sheet.ask(say(lang, "Enter a recovery code from your other device", "Nhập mã khôi phục từ thiết bị kia"), "", { placeholder: "XXXX-XXXX-XXXX-XXXX-XXXX" }).then(function (code) {
+      if (!code) {
         return;
       }
-    }
+      var current = load("net.account");
+      if (!current) {
+        recover(code, lang);
+        return;
+      }
+      // Always ask, and keep the replaced account under "net.replaced".
+      var own = current.recovery
+        ? say(lang, "Its own code is " + current.recovery + " (write it down to come back).", "Mã của nó là " + current.recovery + " (ghi lại để quay lại).")
+        : say(lang, "It is signed in with Google: sign in again to come back.", "Tài khoản này đăng nhập bằng Google: đăng nhập lại để quay lại.");
+      sheet.confirm(
+        say(lang, "This device's account (" + lastTotal + " points) will be replaced.", "Tài khoản trên máy này (" + lastTotal + " điểm) sẽ được thay thế."),
+        own + say(lang, " Continue?", " Tiếp tục?")
+      ).then(function (keep) {
+        if (keep) recover(code, lang);
+      });
+    });
+  }
+
+  function recover(code, lang) {
+    var current = load("net.account");
     send("/v1/recover", JSON.stringify({ code: code }), null).then(
       function (r) {
         if (r.status === 200 && r.data && r.data.key) {
@@ -304,11 +305,11 @@
           switchAccount({ id: r.data.id, key: r.data.key, recovery: r.data.recovery });
           observe("/v1/recover", r);
         } else {
-          window.alert(r.status === 429 ? say(lang, "Too many tries. Wait an hour.", "Thử quá nhiều lần. Hãy đợi một giờ.") : say(lang, "That code was not recognised.", "Mã không đúng."));
+          window.arcadeSheet.notice(r.status === 429 ? say(lang, "Too many tries. Wait an hour.", "Thử quá nhiều lần. Hãy đợi một giờ.") : say(lang, "That code was not recognised.", "Mã không đúng."));
         }
       },
       function () {
-        window.alert(say(lang, "The arcade server cannot be reached.", "Không kết nối được máy chủ."));
+        window.arcadeSheet.notice(say(lang, "The arcade server cannot be reached.", "Không kết nối được máy chủ."));
       }
     );
   }
@@ -387,7 +388,7 @@
 
   function linkGoogle(idToken, lang) {
     var fail = function () {
-      window.alert(say(lang, "Google sign-in did not work. Try again later, or use the recovery code.", "Đăng nhập Google không thành công. Hãy thử lại sau hoặc dùng mã khôi phục."));
+      window.arcadeSheet.notice(say(lang, "Google sign-in did not work. Try again later, or use the recovery code.", "Đăng nhập Google không thành công. Hãy thử lại sau hoặc dùng mã khôi phục."));
     };
     authorised("/v1/google/link", JSON.stringify({ idToken: idToken })).then(function (r) {
       if (r.status === 200 && r.data && r.data.status === "linked") {
@@ -396,28 +397,30 @@
       } else if (r.status === 200 && r.data && r.data.status === "other_account") {
         var other = r.data.other;
         var current = r.data.current;
-        var go = window.confirm(
+        window.arcadeSheet.confirm(
+          say(lang, "This Google account already has a game account (" + (other.nickname || "Player") + ", " + other.total + " points).", "Tài khoản Google này đã có tài khoản trò chơi (" + (other.nickname || "Người chơi") + ", " + other.total + " điểm)."),
           say(lang,
-            "This Google account already has a game account (" + (other.nickname || "Player") + ", " + other.total + " points). Switch to it? The " + current.total + " points on this device stay on its guest account: signing out brings you back to them.",
-            "Tài khoản Google này đã có tài khoản trò chơi (" + (other.nickname || "Người chơi") + ", " + other.total + " điểm). Chuyển sang? " + current.total + " điểm trên máy này vẫn ở tài khoản khách: đăng xuất để quay lại.")
-        );
-        if (!go) {
-          return;
-        }
-        authorised("/v1/google/link", JSON.stringify({ idToken: idToken, "switch": true })).then(function (s) {
-          if (s.status === 200 && s.data && s.data.status === "switched") {
-            var guest = load("net.account");
-            if (guest && !googleLinked) {
-              save("net.guest", guest);
-            }
-            switchAccount({ id: s.data.id, key: s.data.key, recovery: "" });
-            googleLinked = true;
-          } else {
-            fail();
+            "Switch to it? The " + current.total + " points on this device stay on its guest account: signing out brings you back to them.",
+            "Chuyển sang? " + current.total + " điểm trên máy này vẫn ở tài khoản khách: đăng xuất để quay lại.")
+        ).then(function (go) {
+          if (!go) {
+            return;
           }
-        }, fail);
+          authorised("/v1/google/link", JSON.stringify({ idToken: idToken, "switch": true })).then(function (s) {
+            if (s.status === 200 && s.data && s.data.status === "switched") {
+              var guest = load("net.account");
+              if (guest && !googleLinked) {
+                save("net.guest", guest);
+              }
+              switchAccount({ id: s.data.id, key: s.data.key, recovery: "" });
+              googleLinked = true;
+            } else {
+              fail();
+            }
+          }, fail);
+        });
       } else if (r.status === 409) {
-        window.alert(say(lang, "This game account is already linked to another Google account.", "Tài khoản trò chơi này đã liên kết với một tài khoản Google khác."));
+        window.arcadeSheet.notice(say(lang, "This game account is already linked to another Google account.", "Tài khoản trò chơi này đã liên kết với một tài khoản Google khác."));
       } else {
         fail();
       }
@@ -425,23 +428,30 @@
   }
 
   function signOut(lang) {
-    var ok = window.confirm(say(lang, "Sign out on this device? Your points stay in your Google-linked account; you go on playing as a guest.", "Đăng xuất trên máy này? Điểm vẫn ở tài khoản đã liên kết Google; bạn tiếp tục chơi với tài khoản khách."));
-    if (!ok) {
-      return;
-    }
-    authorised("/v1/signout", "").then(
-      function (r) {
-        if (r.status === 200) {
-          // Back to this device's guest account if it had one, else a new one.
-          var guest = load("net.guest");
-          save("net.guest", null);
-          switchAccount(guest);
-        }
-      },
-      function () {
-        window.alert(say(lang, "The arcade server cannot be reached.", "Không kết nối được máy chủ."));
+    window.arcadeSheet.confirm(
+      say(lang, "Sign out on this device?", "Đăng xuất trên máy này?"),
+      say(lang, "Your points stay in your Google-linked account; you go on playing as a guest.", "Điểm vẫn ở tài khoản đã liên kết Google; bạn tiếp tục chơi với tài khoản khách."),
+      say(lang, "Sign out", "Đăng xuất"),
+      null,
+      { danger: true }
+    ).then(function (ok) {
+      if (!ok) {
+        return;
       }
-    );
+      authorised("/v1/signout", "").then(
+        function (r) {
+          if (r.status === 200) {
+            // Back to this device's guest account if it had one, else a new one.
+            var guest = load("net.guest");
+            save("net.guest", null);
+            switchAccount(guest);
+          }
+        },
+        function () {
+          window.arcadeSheet.notice(say(lang, "The arcade server cannot be reached.", "Không kết nối được máy chủ."));
+        }
+      );
+    });
   }
 
   // Called by web/arcade_device.js when the player types a new nickname,

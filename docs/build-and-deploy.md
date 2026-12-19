@@ -400,7 +400,8 @@ web/gl.js                miniquad loader
 web/arcade_storage.js    localStorage plugin
 web/arcade_hooks.js      test hooks: window.arcade, ?game= ?seed= ?step= ?inset_*=
 web/arcade_audio.js      Web Audio plugin: plays the synthesised clips, unlocks on the first gesture
-web/arcade_device.js     browser language (and <html lang>), reduced motion, safe-area insets, nickname prompt, the loading error
+web/arcade_sheet.js      the page's dialogs (ask, confirm, notice, copy) in place of the browser's alert, confirm and prompt
+web/arcade_device.js     browser language (and <html lang>), reduced motion, safe-area insets, nickname sheet, the loading error
 web/arcade_net.js        the arcade server through fetch: API_BASE (the server; empty means points stay on the device) and GOOGLE_CLIENT_ID, the account and its key
 src/main.rs              hub: screens, transitions, compact HUD, pause sheet, results card, touch pad
 src/hud.rs               in-game screen layout: HUD, touch pad, field and status panel

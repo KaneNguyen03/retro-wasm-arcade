@@ -305,6 +305,18 @@ class Driver {
       await this.pressAt(r.x + r.w / 2, r.y + r.h / 2, 1);
     }
   }
+
+  // Answers the page's sheet (web/arcade_sheet.js) once one whose text
+  // matches `text` is up: types `answer` into its field when it is a string,
+  // then presses OK, or Cancel when `answer` is false. Returns its text.
+  async sheet(answer = true, text = /./) {
+    const s = this.page.locator("#arcade-sheet").filter({ hasText: text });
+    await s.waitFor({ timeout: MS_BASE * 2 });
+    const said = await s.innerText();
+    if (typeof answer === "string") await s.locator("input").fill(answer);
+    await s.locator(answer === false ? "#arcade-sheet-cancel" : "#arcade-sheet-ok").click();
+    return said;
+  }
 }
 
 // Input for a game that has no play script: sweeps the field with clicks or

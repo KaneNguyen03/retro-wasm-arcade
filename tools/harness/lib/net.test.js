@@ -12,7 +12,7 @@ const key = (c) => "nak_" + c.repeat(43);
 
 const storeOf = (stored) => new Map(Object.entries(stored).map(([k, v]) => [PREFIX + k, JSON.stringify(v)]));
 
-function page(store) {
+function page(store, sheet = {}) {
   const pending = [];
   const sent = [];
   let plugin = null;
@@ -25,9 +25,14 @@ function page(store) {
     },
     setTimeout,
     clearTimeout,
-    confirm: () => true,
-    alert: () => {},
-    prompt: () => "AAAA-BBBB-CCCC-DDDD-EEEE",
+    arcadeSheet: {
+      ask: async () => "AAAA-BBBB-CCCC-DDDD-EEEE",
+      confirm: async () => true,
+      notice: async () => {},
+      copy: async () => {},
+      clip: async () => true,
+      ...sheet,
+    },
   };
   const fetch = (url, init) =>
     new Promise((resolve) => {
@@ -106,6 +111,18 @@ test("every call is a POST with a string body and no header; a keyed call's body
   assert.deepStrictEqual(JSON.parse(by("/v1/runs").body), { game: "hook_miner", key: key("a") });
   assert.strictEqual(JSON.parse(by("/v1/accounts").body).key, undefined);
   assert.deepStrictEqual(JSON.parse(by("/v1/recover").body), { code: "AAAA-BBBB-CCCC-DDDD-EEEE" });
+});
+
+test("a cancelled sheet sends nothing: a cancelled code no recovery, a refused confirm neither a recovery nor a sign-out", async () => {
+  const stored = { "net.account": { id: "A", key: key("a"), recovery: "AAAA-BBBB" } };
+  for (const sheet of [{ ask: async () => null }, { confirm: async () => false }]) {
+    const p = page(storeOf(stored), sheet);
+    p.env.arcade_net_action(2, 0);
+    p.env.arcade_net_action(4, 0);
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    assert.deepStrictEqual(p.sent.map((r) => r.path), sheet.ask ? ["/v1/signout"] : []);
+    assert.strictEqual(p.stored("net.account").key, key("a"));
+  }
 });
 
 test("any other 401 leaves the stored account alone", async () => {

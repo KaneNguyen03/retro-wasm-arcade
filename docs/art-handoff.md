@@ -209,8 +209,8 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   asking for the board starts fetching it.) The board and its rows keep
   the earlier look for now; calming them, with the player's own row
   pinned as a footer, is a follow-up.
-- **Profile**: the buddy, nickname with Edit (the browser's `prompt`, so phones get their own
-  keyboard; `common::clean_nickname` and `clean` in `web/arcade_device.js`
+- **Profile**: the buddy, nickname with Edit (the page's own sheet, `web/arcade_sheet.js`, so
+  phones get their own keyboard; `common::clean_nickname` and `clean` in `web/arcade_device.js`
   apply one rule: ASCII letters and digits, `proto::NAME_LETTERS` (Latin-1
   and Vietnamese), space, dot, dash, underscore, 16 characters at most), rank progress,
   points, this week and runs as three tiles of one style, then the best
