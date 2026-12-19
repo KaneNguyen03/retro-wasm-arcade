@@ -36,7 +36,7 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 // Game time per frame, in ms. The hub never advances more than 1/30 s in a
 // frame, so this is what a slow machine plays at anyway.
 const STEP_MS = 33;
-const UNLISTED = "bomb_factory";
+const BOMB = "bomb_factory";
 const AUTO_ROUNDS = { first: 66, tries: 12 };
 const ROUND_STILLS = [
   { name: "early", from: 100, to: 300, broke: true, label: "early: crates, and one just broken" },
@@ -691,7 +691,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   }
   const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
   for (const id of opts.games || []) {
-    if (games.length > 0 && !games.some((g) => g.id === id) && id !== UNLISTED && id !== "solitaire") {
+    if (games.length > 0 && !games.some((g) => g.id === id) && id !== "solitaire") {
       await record(id, async ({ check }) => check("game exists", false, `no game with id ${id}; the wasm lists ${games.map((g) => g.id).join(", ")}`));
     }
   }
@@ -1090,9 +1090,17 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     return st;
   };
 
-  if (!opts.games || opts.games.includes(UNLISTED)) {
-    await record(UNLISTED, async ({ check, shot, note }) => {
-      let st = await openUnlisted(UNLISTED, check);
+  if (!opts.games || opts.games.includes(BOMB)) {
+    await record(BOMB, async ({ check, shot, note }) => {
+      await d.open(baseUrl, query({}));
+      await d.frames(4);
+      let st = await d.state();
+      check("it is in the game list", st.games.some((g) => g.id === BOMB), st.games.map((g) => g.id).join(", "));
+      check("its card shows in the lobby", await d.reveal(cardOf(BOMB)), "never in view");
+      const { seed, ...unseeded } = query({ game: BOMB });
+      await d.open(baseUrl, unseeded);
+      st = await d.state();
+      check("without ?seed= the link opens it", st.screen === "game" && st.game === BOMB && st.status === "running", `seed ${seed} left out: screen ${st.screen}, game ${st.game}, ${st.status}`);
       const round = (s) => (s.probe ? JSON.parse(s.probe) : { tick: 0, me: false, apart: 0, broke: 9999 });
       const reach = async (tick) => {
         for (const [speed, short] of [[64, 64], [4, 8], [1, 0]]) {
@@ -1103,7 +1111,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         }
       };
       const walk = async (auto, shoot) => {
-        await d.open(baseUrl, query({ game: UNLISTED, auto }));
+        await d.open(baseUrl, query({ game: BOMB, auto }));
         for (const w of ROUND_STILLS) {
           const fits = (p) => p.me && p.apart >= ROBOTS_APART && (!w.broke || p.broke <= 2);
           await reach(w.from);
@@ -1151,12 +1159,12 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("the round ends on the results card with its reason", ended && Boolean(st.targets.reason && st.targets.again && st.targets.lobby), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
       await shot("results", `the results: ${st.status}, score ${st.score}`);
 
-      await d.open(baseUrl, query({ game: UNLISTED, replay: 1 }));
+      await d.open(baseUrl, query({ game: BOMB, replay: 1 }));
       const replay = round(await d.state());
       check("the golden round of bots gives the same state hash in this build as natively", Boolean(replay.replay) && replay.replay === replay.golden, `here ${replay.replay}, native ${replay.golden}`);
       note(`golden round of bots: ${replay.replay} here, ${replay.golden} natively`);
 
-      await d.open(baseUrl, query({ game: UNLISTED }));
+      await d.open(baseUrl, query({ game: BOMB }));
       st = await d.state();
       check("a round starts from the rival chooser", round(st).phase === "Choose" && CHOOSER.every((n) => st.targets[n]), `${st.probe}; targets ${Object.keys(st.targets).join(", ")}`);
       await d.press("rivals_1");

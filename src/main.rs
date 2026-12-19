@@ -887,8 +887,7 @@ mod tests {
         let mut games = games::all();
         let listed = games::listed(&games);
         assert!(listed < games.len() && games[listed..].iter().all(|g| !g.listed()), "the unlisted games come last, so the lobby's slice has none");
-        assert!(games[..listed].iter().all(|g| g.id() != "bomb_factory") && games[listed..].iter().any(|g| g.id() == "bomb_factory"));
-        assert!(!games::CARD_GAMES.contains(&"bomb_factory"));
+        assert!(games[..listed].iter().any(|g| g.id() == "bomb_factory") && !games::CARD_GAMES.contains(&"bomb_factory"));
         assert!(games[listed..].iter().any(|g| g.id() == "solitaire") && !games::CARD_GAMES.contains(&"solitaire"));
         let mut ledger = Counting::default();
         for game in &mut games {
@@ -900,6 +899,17 @@ mod tests {
             let (_, run) = bank_end(game.as_ref(), &mut ledger, &mut best, &HandRuns::default());
             assert_eq!((ledger.started.contains(&id), ledger.submitted.contains(&id), run.is_some()), (is_listed, is_listed, is_listed), "{id}");
         }
+    }
+
+    #[test]
+    fn a_round_a_tests_bot_plays_in_a_listed_game_takes_no_ticket_and_reports_no_run() {
+        let mut game = games::bomb_factory::BombFactory::played_by_a_bot();
+        assert!(game.listed() && !game.ranked());
+        let (mut ledger, mut best) = (Counting::default(), HighScore::load("test.bot"));
+        start_run(&game, &mut ledger);
+        bank_hands(&mut game, &mut ledger, &mut best, &mut HandRuns::default());
+        let (_, run) = bank_end(&game, &mut ledger, &mut best, &HandRuns::default());
+        assert!(ledger.started.is_empty() && ledger.submitted.is_empty() && run.is_none());
     }
 
     const SHAPES: [(f32, f32); 6] = [(390.0, 844.0), (844.0, 390.0), (768.0, 1024.0), (1100.0, 700.0), (667.0, 375.0), (320.0, 568.0)];

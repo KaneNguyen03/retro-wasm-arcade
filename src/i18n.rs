@@ -267,7 +267,7 @@ strings! {
     QEnded => "Waiting for others", "Đang chờ bạn chơi";
     QSending => "Sending…", "Đang gửi…";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    HintKeys => "Click a card or press 1-6", "Nhấn vào thẻ hoặc phím 1-6";
+    HintKeys => "Click a card or press 1-7", "Nhấn vào thẻ hoặc phím 1-7";
 
     // Ranking (no backend yet)
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";

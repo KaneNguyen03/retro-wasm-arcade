@@ -331,6 +331,11 @@ impl BombFactory {
         game
     }
 
+    #[cfg(test)]
+    pub(crate) fn played_by_a_bot() -> Self {
+        Self { auto: Some(Bot::new(NORMAL)), ..Self::new() }
+    }
+
     fn steer(&mut self, input: &Input) {
         let axis = (input.dx, input.dy);
         let turned_x = axis.0 != 0 && axis.0 != self.axis.0;
@@ -632,8 +637,8 @@ impl ArcadeGame for BombFactory {
         true
     }
 
-    fn listed(&self) -> bool {
-        false
+    fn added(&self) -> u32 {
+        super::day(2026, 12, 19)
     }
 
     fn ranked(&self) -> bool {
@@ -1256,7 +1261,7 @@ mod tests {
     #[test]
     fn a_round_a_bot_plays_is_never_ranked() {
         let mut game = game(1, 1);
-        assert_eq!(game.ranked(), game.listed());
+        assert!(game.listed() && game.ranked(), "a round the player plays takes a ticket and reports its run");
         game.auto = Some(Bot::new(NORMAL));
         assert!(!game.ranked(), "no ticket and no run, listed or not");
     }
