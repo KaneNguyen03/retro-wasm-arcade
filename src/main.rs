@@ -493,7 +493,9 @@ impl Hub {
             }
             let status = game.status();
             if status != Status::Running {
-                sound::play(if status == Status::Won { Sfx::Win } else { Sfx::Lose });
+                if let Some(sfx) = game.end_sound() {
+                    sound::play(sfx);
+                }
                 let (new_best, run) = bank_end(game.as_ref(), self.ledger.as_mut(), best, &session.hands);
                 session.fresh_press = false;
                 session.outcome = Some(Outcome {
@@ -649,6 +651,8 @@ impl Hub {
             card_taps.enabled = taps.enabled && listening && session.fresh_press;
             self.reason.clear();
             game.end_reason(&mut self.reason);
+            let mut best_line = String::new();
+            game.best_line(&mut best_line);
             let card = ResultCard {
                 word: game.end_word(),
                 reason: &self.reason,
@@ -659,7 +663,8 @@ impl Hub {
                 local: if outcome.run.is_some() { self.ledger.is_local() } else { session.hands.local },
                 shown,
                 touch: self.touch_seen,
-                table,
+                table: !game.shows_score(),
+                best_line: &best_line,
             };
             let (again, lobby) = card.draw(&card_taps, w, h, ui.scale, reduced, || {
                 clip(Some(field));
@@ -747,6 +752,7 @@ struct ResultCard<'a> {
     shown: f32,
     touch: bool,
     table: bool,
+    best_line: &'a str,
 }
 
 impl ResultCard<'_> {
@@ -787,6 +793,8 @@ impl ResultCard<'_> {
             label(format_args!("{counted}"), |s| kit::label(s, cx, r.y + 116.0, ty::DISPLAY, room, ty::TITLE, p.text_hi, 0.5));
             if self.new_best {
                 kit::label(tr(S::NewBest), cx, r.y + 140.0, ty::META, room, ty::META, p.gold, 0.5);
+            } else if !self.best_line.is_empty() {
+                kit::label(self.best_line, cx, r.y + 140.0, ty::META, room, ty::META, p.text_mid, 0.5);
             } else {
                 label(format_args!("{} {}", tr(S::Record), self.best), |s| kit::label(s, cx, r.y + 140.0, ty::META, room, ty::META, p.text_mid, 0.5));
             }
@@ -932,7 +940,7 @@ mod tests {
             set_lang(lang);
             let left = tr(S::TlLeftAfter).replacen("{}", "888", 1).replacen("{}", &crate::i18n::num(-88_888, true), 1);
             let fill = crate::i18n::filled;
-            let solitaire = [fill(S::SolWhyWon, &[888]), fill(S::SolWhyStuck, &[51]), fill(S::SolWhyCap, &[1000, 51]), fill(S::SolWhyDealt, &[51])];
+            let solitaire = [fill(S::SolWhyWon, &[888]), fill(S::SolWhyStuck, &[51]), fill(S::SolWhyCap, &[1000, 51]), fill(S::SolWhyDealt, &[51])].map(|s| s + " · 59:59");
             for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left].into_iter().chain(solitaire) {
                 assert!(font_width(&s, ty::META) <= room, "{lang:?}: {s:?} is cut in {room}");
             }

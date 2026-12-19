@@ -255,8 +255,13 @@
   "SolName": "Solitaire",
   "SolLine": "Moves {} · score {}",
   "SolNewDeal": "New deal",
-  "SolWhyWon": "All 52 cards home in {} moves",
+  "SolWhyWon": "All 52 home in {} moves",
   "SolWhyStuck": "No move left · {} cards home",
-  "SolWhyCap": "{} moves made · {} cards home",
-  "SolWhyDealt": "Dealt again · {} cards home"
+  "SolWhyCap": "{} moves · {} cards home",
+  "SolWhyDealt": "Dealt again · {} cards home",
+  "SolHint": "Hint −{}",
+  "SolUndo": "Undo −{}",
+  "SolDealAgain": "Tap again to deal\nTap again",
+  "SolNoMove": "No useful move left",
+  "SolSessionBest": "Best this session {}"
 }

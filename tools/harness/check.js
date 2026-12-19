@@ -37,6 +37,7 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 // frame, so this is what a slow machine plays at anyway.
 const STEP_MS = 33;
 const BOMB = "bomb_factory";
+const SOLITAIRE_STALLS = 0;
 const AUTO_ROUNDS = { first: 66, tries: 12 };
 const ROUND_STILLS = [
   { name: "early", from: 100, to: 300, broke: true, label: "early: crates, and one just broken" },
@@ -1222,31 +1223,77 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     });
   }
 
+  const playHints = async (st, most, between) => {
+    let taps = 0;
+    for (; st.status === "running" && taps < most; taps++) {
+      const hint = JSON.parse(st.probe).hint;
+      if (!hint) break;
+      await d.press(hint, 1);
+      await between(taps);
+      await d.speed(32);
+      await d.frames(1);
+      await d.speed(1);
+      st = await d.state();
+    }
+    return [st, taps];
+  };
+
   if (!opts.games || opts.games.includes("solitaire")) {
     await record("solitaire", async ({ check, shot }) => {
       let st = await openUnlisted("solitaire", check);
-      const piles = ["stock", "waste", "home0", "home1", "home2", "home3", "col0", "col1", "col2", "col3", "col4", "col5", "col6", "deal"];
-      check("every pile and New deal is a target", piles.every((name) => st.targets[name]), Object.keys(st.targets).join(", "));
+      const piles = ["stock", "waste", "home0", "home1", "home2", "home3", "col0", "col1", "col2", "col3", "col4", "col5", "col6", "undo", "hint", "deal"];
+      check("every pile and button is a target", piles.every((name) => st.targets[name]), Object.keys(st.targets).join(", "));
       const small = targetProblems(Object.fromEntries(piles.filter((name) => st.targets[name]).map((name) => [name, st.targets[name]])), viewport);
       check("each is 44 px or more and inside the window", small.length === 0, small.join("; "));
-      const image = await shot("", "a fresh deal");
+      const image = await shot("", "a fresh deal with its buttons");
       const field = st.targets.field;
       const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
       check("field is not blank", field && !isBlank(m), `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges`);
-      let taps = 0;
-      for (; st.status === "running" && taps < 400; taps++) {
-        const hint = JSON.parse(st.probe).hint;
-        if (!hint) break;
-        await d.press(hint, 1);
-        await d.speed(32);
-        await d.frames(1);
+      await d.press("hint", 1);
+      await d.press("hint", 1);
+      st = await d.state();
+      let p = JSON.parse(st.probe);
+      check("a hint shows a move, plays nothing and costs once", p.shown && p.hints === 1 && p.moves === 0, st.probe);
+      await shot("hint", "a hint showing");
+      let taps;
+      let asked = null;
+      [st, taps] = await playHints(st, 400, async (i) => {
+        if (i === 15) {
+          await d.press("deal", 1);
+          asked = JSON.parse((await d.state()).probe);
+          await shot("confirm", "past 10 moves, New deal asks again");
+        }
+        if (i === 20) await d.press("undo", 1);
+      });
+      check("past 10 moves, one tap on New deal only asks", asked && asked.asking && asked.moves > 10, JSON.stringify(asked));
+      p = JSON.parse(st.probe);
+      check("tapping the hints' piles wins the deal, with one hint and one undo on the way", st.status === "won" && p.hints === 1 && p.undos === 1, `${st.status} after ${taps} taps: ${st.probe}`);
+      check("the score paid 10 for the hint and 5 for the undo", st.score === p.tally - 15, `score ${st.score}, ${st.probe}`);
+      await d.speed(8);
+      await d.frames(10);
+      await d.speed(1);
+      await d.frames(3);
+      st = await d.state();
+      check("the results card gives its reason, play again and the lobby", Boolean(st.targets.reason && st.targets.again && st.targets.lobby), Object.keys(st.targets).join(", "));
+      await shot("won", `won in ${p.moves} moves, score ${st.score}`);
+    });
+    await record("solitaire-nomove", async ({ check, shot }) => {
+      await page.evaluate(() => window.localStorage.setItem("retro-wasm-arcade:ui.lang", "2"));
+      try {
+        await d.open(baseUrl, query({ game: "solitaire", deal: SOLITAIRE_STALLS }));
+        let [st, taps] = await playHints(await d.state(), 200, async () => {});
+        check("the hints run out and the run goes on, the banner offering a new deal", st.status === "running" && JSON.parse(st.probe).banner, `after ${taps} taps: ${st.status} ${st.probe}`);
+        await shot("", "no useful move left (Tiếng Việt)");
+        await d.press("deal", 1);
+        await d.speed(8);
+        await d.frames(10);
         await d.speed(1);
+        await d.frames(3);
         st = await d.state();
-        if (taps === 39) await shot("mid", "mid-game, 40 taps in");
+        check("one tap on New deal ends the run", st.status === "lost" && Boolean(st.targets.again), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
+      } finally {
+        await page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:ui.lang"));
       }
-      check("tapping the hints' piles wins the deal", st.status === "won", `${st.status} after ${taps} taps: ${st.probe}`);
-      await d.frames(30);
-      await shot("won", `won in ${JSON.parse(st.probe).moves} moves, score ${st.score}`);
     });
   }
 

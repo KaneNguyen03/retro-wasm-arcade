@@ -162,14 +162,22 @@ in `src/main.rs` is the cover.
 
 **An unlisted game** (`solitaire`, `ArcadeGame::listed`). It must not be
 in `window.arcade.games`; its link without `?seed=` must show the lobby;
-with it, in a test run, the game must open and be running. Then every pile
-and New deal must be a target of 44 px or more inside
-the window, and the field is drawn. Each deal is one the hints win, so the
-check taps the pile each hint moves from (`hint` in the probe, a target
-name) until the deal is won, with a second of game time between taps (a
-quicker second tap on the pile a card just went to plays that card's next
-place).
-Pictures: a fresh deal, 40 taps in (`-mid`) and the win (`-won`).
+with it, in a test run, the game must open and be running (`openUnlisted`).
+Then every pile, Undo, Hint and New deal must be
+a target of 44 px or more inside the window, and the field is drawn. Two
+taps on Hint show a move, play nothing and cost once. Each deal is one the
+hints win, so the check taps the pile each hint moves from (`hint` in the
+probe, a target name) until the deal is won, with a second of game time
+between taps (a quicker second tap on the pile a card just went to plays
+that card's next place), one New deal tap past 10 moves that must only
+ask, and one Undo on the way; the score must be the
+engine's tally less 15, and the results card must give its reason, play
+again and the lobby. Then `solitaire-nomove`, in Vietnamese
+(`ui.lang`, put back after), opens `&deal=` a deal the hints lose
+(`SOLITAIRE_STALLS`, the deal `src/games/solitaire.rs` tests), plays its
+hints to the banner, and one tap on New deal must end the run. Pictures: a
+fresh deal with its buttons, a hint (`-hint`), New deal asking again
+(`-confirm`), the win (`-won`) and the banner (`solitaire-nomove`).
 
 **Frame time.** The median wall-clock time per frame of the menu and of each
 game is measured over eight frames and shown in the terminal and the contact
