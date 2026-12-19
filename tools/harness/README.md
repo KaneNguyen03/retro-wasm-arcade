@@ -148,7 +148,7 @@ played through the controls: the rival chooser (one Easy rival, tapped or
 clicked; `-chooser`), the countdown, a few steps with the stick or the keys
 (`-controls`), a canister planted and stood on until the round ends on the
 results card (`-ended`), and PLAY AGAIN, which must lead back to the
-chooser. That the game asks
+chooser, now with the session's wins (`-rematch`). That the game asks
 no server for anything is not checked here (the check runs with no server
 at all): `an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run`
 in `src/main.rs` is the cover.

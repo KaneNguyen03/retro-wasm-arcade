@@ -1170,6 +1170,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await d.speed(1);
       check("after the 3-second countdown the round runs", playing, (await d.state()).probe);
       await d.pad(1, 0, 6);
+      await d.speed(2);
+      await d.frames(36);
+      await d.speed(1);
+      await d.pad(-1, 0, 4);
       await shot("controls", viewport.touch ? "a round under way, steered with the stick; the canister button on the right" : "a round under way, steered with the keys");
       await d.pad(0, 0, 2, true);
       await d.speed(8);
@@ -1183,6 +1187,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await d.press("again");
       const back = await d.until((a) => a.status === "running" && a.probe && JSON.parse(a.probe).phase === "Choose", 60);
       check("PLAY AGAIN goes back to the chooser, not straight into a round", back, (await d.state()).probe);
+      await d.frames(3);
+      await shot("rematch", "the chooser after a round: the session's wins under Start");
     });
   }
 
