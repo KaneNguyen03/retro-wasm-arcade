@@ -141,10 +141,9 @@ fn crate_box(f: &Frame) {
     f.rrect(-26.0, -25.0, 52.0, 52.0, 6.0, DARK);
     f.rrect(-25.0, -26.0, 50.0, 49.0, 5.0, TAPE);
     f.rrect(-25.0, -26.0, 50.0, 8.0, 5.0, PAL.face);
-    for y in [-8.0, 7.0] {
-        f.rect(-21.0, y, 42.0, 2.5, PAL.text_mid);
-    }
-    f.seg(-15.0, 17.0, 15.0, -15.0, 3.0, PAL.text_mid);
+    f.rrect(-19.0, -16.0, 38.0, 34.0, 2.0, PAL.text_mid);
+    f.rrect(-16.5, -13.5, 33.0, 29.0, 1.5, TAPE);
+    f.seg(-15.0, 14.0, 15.0, -12.0, 3.0, PAL.text_mid);
 }
 
 fn chip(f: &Frame, kind: Tile) {
