@@ -226,8 +226,8 @@ fn a_game_ends_after_its_last_move_and_undo_brings_it_back() {
 
 #[test]
 fn every_move_follows_the_rules_and_a_refused_one_changes_nothing() {
-    let (mut accepted, mut refused) = ([0u32; 7], [0u32; 7]);
-    let mut reasons = Vec::new();
+    let mut accepted = [0u32; 7];
+    let mut refused = Vec::new();
     for seed in 0..80 {
         let mut rng = Rng::new(seed);
         let mut t = Table::deal(seed);
@@ -253,8 +253,10 @@ fn every_move_follows_the_rules_and_a_refused_one_changes_nothing() {
                         t = before.clone();
                     }
                     (Err(why), None) => {
-                        refused[kind(mv)] += 1;
-                        reasons.push(why);
+                        let real = !ODD.contains(&mv) && !matches!(mv, Move::Run(a, b) if a == b);
+                        if real && !refused.contains(&(kind(mv), why)) {
+                            refused.push((kind(mv), why));
+                        }
                         assert_eq!(t, before);
                         assert_eq!(t.hash(), before.hash());
                     }
@@ -285,9 +287,9 @@ fn every_move_follows_the_rules_and_a_refused_one_changes_nothing() {
         assert!(!t.undo());
         assert_eq!(t, Table::deal(seed));
     }
-    assert!(accepted.iter().chain(&refused).all(|&n| n > 0), "accepted {accepted:?}, refused {refused:?}");
-    for why in [Refusal::NoSuchMove, Refusal::Empty, Refusal::StockLeft, Refusal::NoFit] {
-        assert!(reasons.contains(&why), "{why:?}");
+    assert!(accepted.iter().all(|&n| n > 0), "accepted {accepted:?}");
+    for want in [(0, Refusal::Empty), (1, Refusal::StockLeft), (2, Refusal::NoFit), (3, Refusal::NoFit), (4, Refusal::NoFit), (5, Refusal::NoFit), (6, Refusal::NoFit), (6, Refusal::Empty)] {
+        assert!(refused.contains(&want), "{want:?} never came up: {refused:?}");
     }
 }
 
@@ -315,6 +317,7 @@ fn a_stuck_table_stays_stuck_however_the_stock_is_turned() {
             assert!(legal.iter().all(|mv| matches!(mv, Move::Draw | Move::Recycle)), "{legal:?}");
             let Some(&mv) = legal.first() else { break };
             t.apply(0, mv).unwrap();
+            assert!(t.stuck());
         }
     }
 }

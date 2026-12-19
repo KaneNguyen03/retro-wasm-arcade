@@ -72,8 +72,9 @@ impl Move {
     /// One byte: the pile a card leaves in the high four bits and the pile
     /// it reaches in the low four. Columns are 0 to 6, the waste 7, the
     /// stock 8; 9 is the card's own foundation, and 9 to 12 the four
-    /// foundations to take a card back from. Only a move a table can accept
-    /// has a byte of its own, which [`Move::from_byte`] reads back.
+    /// foundations to take a card back from. A move on a column past the
+    /// seventh has no byte of its own; [`Move::from_byte`] reads every other
+    /// move back.
     pub fn byte(self) -> u8 {
         let (from, to) = match self {
             Move::Draw => (STOCK, WASTE),
@@ -240,8 +241,9 @@ impl Table {
         true
     }
 
-    /// A number for where every card is: FNV-1a over the piles. Two tables
-    /// with the same number hold the same position, however they got there.
+    /// A number for where every card is: FNV-1a over the piles. The same
+    /// position gives the same number, however it was reached; two
+    /// different positions can share one.
     pub fn hash(&self) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325_u64;
         let mut eat = |byte: u8| hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
@@ -256,10 +258,11 @@ impl Table {
     /// One move worth making, the same one for the same position, or `None`:
     /// a card to its foundation, else a column's whole face-up run to where
     /// it turns a card or empties the column, else the waste's card to a
-    /// column, else the stock while one of its cards has a place. Following
-    /// it always ends. `None` on a table that is not over means none of
-    /// those is left, not that the deal is lost: splitting a run or taking a
-    /// card back from a foundation can still open a game.
+    /// column, else a draw, or turning the waste over, while some card of
+    /// the stock or the waste has a place. Following it always ends. `None`
+    /// on a table that is not over means none of those is left, not that
+    /// the deal is lost: splitting a run or taking a card back from a
+    /// foundation can still open a game.
     pub fn hint(&self) -> Option<Move> {
         if self.is_over() {
             return None;
