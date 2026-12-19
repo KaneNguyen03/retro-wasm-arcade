@@ -1192,6 +1192,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("the round played with the controls ends on the results card", over && Boolean(st.targets.reason && st.targets.again && st.targets.lobby), `${st.status}, ${st.probe}`);
       await shot("ended", `the results of a round played with the controls: ${st.status}, score ${st.score}, the places across the top`);
+      bests[BOMB] = await saved(BOMB);
       await d.press("again");
       const back = await d.until((a) => a.status === "running" && a.probe && JSON.parse(a.probe).phase === "Choose", 60);
       check("PLAY AGAIN goes back to the chooser, not straight into a round", back, (await d.state()).probe);
