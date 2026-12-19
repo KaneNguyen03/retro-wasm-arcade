@@ -5,7 +5,7 @@ had to solve, how it is put together and how it is tested.
 
 ## What the arcade offers
 
-One page holds a lobby and six games. You switch between them without a page reload.
+One page holds a lobby and seven games. You switch between them without a page reload.
 The README's table lists the games.
 
 - **Lantern Quays.** Two to four seats (people or bots) play on one device, or friends
@@ -27,7 +27,7 @@ The README's table lists the games.
 - **English and Vietnamese,** with layouts for phone portrait, phone landscape, tablet
   and desktop, and keyboard, mouse and touch input.
 - **Keyboard shortcuts:** in a game, Esc goes back to the lobby and P pauses (play
-  again is on the pause sheet); in the lobby, 1-6 start a game; anywhere, M cycles the sound.
+  again is on the pause sheet); in the lobby, 1-7 start a game; anywhere, M cycles the sound.
 
 The games are original designs that use familiar mechanics, with one exception: Lantern
 Quays is being reworked after a review found its design too close to existing commercial
@@ -52,7 +52,7 @@ The architecture and the engineering highlights below are the answers.
 ```mermaid
 flowchart LR
   subgraph Browser
-    client["Rust + macroquad client<br/>(wasm32, built with Trunk)<br/>lobby, 6 games, UI"]
+    client["Rust + macroquad client<br/>(wasm32, built with Trunk)<br/>lobby, 7 games, UI"]
     plugins["JS plugins<br/>storage, audio, net, WebSocket"]
     client <--> plugins
   end
@@ -182,7 +182,3 @@ How a change is written, reviewed and merged is in the README,
 - More card games on the shared rules crate `crates/cards`: Phỏm, Mậu binh and Xì dách
   ([plan](cards.md)); Solitaire's rules and a client played by tapping or dragging are in, unlisted.
 - A new lobby.
-- Bomb Factory, an arena game: its simulation and bots are in `crates/arena`
-  ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)), and its client is in the
-  build, drawn and with sound, unlisted (`src/games/bomb_factory.rs`); it is not in the
-  lobby yet.

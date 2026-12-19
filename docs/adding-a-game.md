@@ -50,7 +50,7 @@ check all read it, and the order in it is the menu order.
 The lobby lays the cards out for any number of games (`lobby::grid`). Two
 places name a count: the `keys` array in `Lobby::frame` (keys `1` to
 `7`; an eighth game is opened by click or tap unless you add a key) and the
-hint `S::HintKeys` in `src/i18n.rs` ("1-6" for the six games of today).
+hint `S::HintKeys` in `src/i18n.rs` ("1-7" for the seven games of today).
 Update both, and the table in `README.md`. Add the game's two controls
 lines in Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the
 desktop's featured card shows the English lines in both languages. Add its one line for the featured card

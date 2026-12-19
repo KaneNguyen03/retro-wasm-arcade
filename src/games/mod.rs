@@ -107,6 +107,12 @@ pub trait ArcadeGame {
     /// shows on a desktop's wide featured card.
     fn controls_hint(&self) -> [&'static str; 2];
     fn touch_controls(&self) -> TouchControls;
+    /// Draws an icon on the pad's action button, centred at `c` with radius
+    /// `r`, in place of `action_label`; returns false to show the label.
+    fn action_icon(&self, _c: Vec2, _r: f32) -> bool {
+        false
+    }
+
     /// Caption of the on-screen action button, for games that use the pad,
     /// in the current language.
     fn action_label(&self) -> &'static str {

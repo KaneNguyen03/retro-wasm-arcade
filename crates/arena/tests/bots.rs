@@ -108,6 +108,14 @@ fn every_round_of_bots_ends_and_the_same_seed_plays_the_same_round() {
     let (arena, events) = round(&[Some(NORMAL), Some(EASY), Some(NORMAL), Some(EASY)], 7);
     assert_eq!((arena.tick, places(&events)), (ROUND_TICKS, [1, 1, 3, 3]), "the two Easy bots went out in one tick; the two Normal ones stand at time up, level on knockouts");
     assert_eq!(arena.hash(), 0x21a6_072d_bd4d_5aba, "the golden round of four bots came out differently: if a rule or a bot changed on purpose, pin the new hash");
+    assert_eq!((golden_round().hash(), GOLDEN_HASH), (arena.hash(), arena.hash()), "the round the client plays again in the browser is this one");
+}
+
+#[test]
+fn a_robot_moves_where_the_floor_is_open_and_not_into_a_pillar_or_off_the_floor() {
+    let arena = Arena::new(&ASSEMBLY_HALL, 1);
+    assert_eq!([UP, DOWN, LEFT, RIGHT].map(|dir| arena.moves(0, dir)), [false, true, true, true], "seat 0 starts on the top edge at (6, 0)");
+    assert!(!arena.moves(1, RIGHT), "an empty seat does not move");
 }
 
 #[test]

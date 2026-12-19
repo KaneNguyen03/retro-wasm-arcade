@@ -317,6 +317,16 @@ impl Arena {
         !matches!(self.tile(at), Tile::Pillar | Tile::Crate) && self.canisters.iter().all(|c| c.at != at)
     }
 
+    /// Whether the robot on `seat` would move this tick if it walked `dir`:
+    /// false where a pillar, a crate or a canister stops it.
+    pub fn moves(&self, seat: u8, dir: u8) -> bool {
+        self.seats.get(usize::from(seat)).is_some_and(|p| {
+            let mut next = *p;
+            self.walk(&mut next, dir);
+            (next.x, next.y) != (p.x, p.y)
+        })
+    }
+
     fn walk(&self, p: &mut Seat, dir: u8) {
         let Some((dx, dy)) = delta(dir) else { return };
         let forward = matches!(p.facing, DOWN | RIGHT);

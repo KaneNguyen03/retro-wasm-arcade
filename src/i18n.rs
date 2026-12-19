@@ -267,7 +267,7 @@ strings! {
     QEnded => "Waiting for others", "Đang chờ bạn chơi";
     QSending => "Sending…", "Đang gửi…";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    HintKeys => "Click a card or press 1-6", "Nhấn vào thẻ hoặc phím 1-6";
+    HintKeys => "Click a card or press 1-7", "Nhấn vào thẻ hoặc phím 1-7";
 
     // Ranking (no backend yet)
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";
@@ -378,6 +378,14 @@ strings! {
     BombBeamed => "Caught in a robot's beam", "Dính tia của robot";
     BombDarkFloor => "Caught on the dark floor", "Kẹt trên sàn đã tắt điện";
     BombTimeUp => "Time's up: {} of {} robots still standing", "Hết giờ: còn {} trên {} robot trụ lại";
+    BombCanister => "Canister", "Bình";
+    BombLevel => "Level", "Mức";
+    BombSession => "Wins this session", "Thắng trong phiên";
+    BombRotate => "Turn the phone sideways for a bigger floor", "Xoay ngang điện thoại để sàn rộng hơn";
+    BombShared => "Shared 1st place", "Đồng hạng nhất";
+    BombSecond => "2nd place", "Hạng nhì";
+    BombThird => "3rd place", "Hạng ba";
+    BombFourth => "4th place", "Hạng tư";
 
     @cards
     PkPeekHint AutoFlip PkAllIn PkPreCheckFold PkPreCallAny PkCapReached PkNextHand PkHandNo PkWaitOthers PkStartsIn

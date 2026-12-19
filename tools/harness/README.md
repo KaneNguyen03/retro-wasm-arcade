@@ -129,25 +129,35 @@ it; LOBBY must lead back. Endings
 marked `everywhere: true` (Hook Miner's time-up) also run on the touch
 screens, where PLAY AGAIN must start a new run.
 
-**An unlisted game** (`bomb_factory`, `ArcadeGame::listed`). It must not be
-in `window.arcade.games`; its link without `?seed=` must show the lobby;
-with it, in a test run, the game must open and be running. Then a whole
+**Bomb Factory** (`bomb_factory`). It has no `plays/` script, so the checks
+every game has (above) give it generic input and do not ask it to score.
+Here it must be in `window.arcade.games`, its card must come into view
+in the lobby, and its link without `?seed=` must open it, running. Then a whole
 round is played by a bot on the player's seat (`?auto=<n>`, local pages
-only: round `n`, the same in the browser and in `cargo test`; the game has
-no touch controls yet). The check tries rounds from `AUTO_ROUNDS.first`
+only: round `n`, the same in the browser and in `cargo test`). The check tries rounds from `AUTO_ROUNDS.first`
 until one has, in each window of `ROUND_STILLS`, a tick where that robot
 stands and every two robots standing are `ROBOTS_APART` units apart or more
 (and, early on, a crate has just broken), plays it again and takes a
 picture at each such tick: early in the round (`-early`), the round under
 way, overtime with its banner and the outer ring warned (`-overtime`), the
 outer ring dark and the next one warned (`-shutdown`), and the results card
-with its reason line (`-results`). That the game asks
-no server for anything is not checked here (the check runs with no server
-at all): `an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run`
+with its reason line (`-results`). Then `?replay=1` makes the game play the
+golden round of bots (`arena::bot::golden_round`) in the browser build, and
+its state hash must equal the one the native tests pin. Last, a round is
+played through the controls: the rival chooser (one Easy rival, tapped or
+clicked; `-chooser`), the countdown, a few steps with the stick or the keys
+(`-controls`), a canister planted and stood on until the round ends on the
+results card (`-ended`), and PLAY AGAIN, which must lead back to the
+chooser, now with the session's wins (`-rematch`). That a round the bot
+plays asks no server for a ticket and reports no run is not checked here
+(the check runs with no server at all):
+`a_round_a_tests_bot_plays_in_a_listed_game_takes_no_ticket_and_reports_no_run`
 in `src/main.rs` is the cover.
 
-**Solitaire** (`solitaire`, unlisted too). The same three gates as Bomb
-Factory, then: every pile and New deal is a target of 44 px or more inside
+**An unlisted game** (`solitaire`, `ArcadeGame::listed`). It must not be
+in `window.arcade.games`; its link without `?seed=` must show the lobby;
+with it, in a test run, the game must open and be running. Then every pile
+and New deal must be a target of 44 px or more inside
 the window, and the field is drawn. Each deal is one the hints win, so the
 check taps the pile each hint moves from (`hint` in the probe, a target
 name) until the deal is won, with a second of game time between taps (a
