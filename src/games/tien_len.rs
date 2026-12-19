@@ -48,7 +48,7 @@ pub const CHOP_POINTS: u32 = proto::TIEN_LEN_CHOP_POINTS;
 
 /// The bots' names, by seat (seat 0 is the player). Play goes 0, 1, 2, 3:
 /// from the player to the right, the top, the left (counter-clockwise).
-const NAMES: [&str; SEATS] = ["", "ECHO", "VOLT", "BIT"];
+const NAMES: [&str; 6] = table_ui::ROBOT_NAMES;
 
 /// A room the player picks before each hand: who sits at the table and how
 /// much the hand's points are multiplied by.

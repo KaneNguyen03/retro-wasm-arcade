@@ -37,6 +37,15 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 // frame, so this is what a slow machine plays at anyway.
 const STEP_MS = 33;
 const UNLISTED = "bomb_factory";
+const AUTO_ROUNDS = { first: 66, tries: 12 };
+const ROUND_STILLS = [
+  { name: "early", from: 100, to: 300, broke: true, label: "early: crates, and one just broken" },
+  { name: "", from: 380, to: 460, label: "a round under way" },
+  { name: "overtime", from: 1840, to: 1855, label: "overtime: the banner, the outer ring warned" },
+  { name: "shutdown", from: 1958, to: 2040, label: "the shutdown: the outer ring dark, the next ring warned" },
+];
+const ROBOTS_APART = 60;
+const SMALL_TILE = 36;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
 // about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -1078,20 +1087,63 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("opens from ?game= in a test run", st.screen === "game" && st.game === UNLISTED && st.status === "running", `screen ${st.screen}, game ${st.game}, ${st.status}`);
       check("the page's game list leaves it out", !st.games.some((g) => g.id === UNLISTED), st.games.map((g) => g.id).join(", "));
-      if (!viewport.touch) {
-        await d.pad(1, 0, 6);
+      const round = (s) => (s.probe ? JSON.parse(s.probe) : { tick: 0, me: false, apart: 0, broke: 9999 });
+      const reach = async (tick) => {
+        for (const [speed, short] of [[64, 64], [4, 8], [1, 0]]) {
+          await d.speed(speed);
+          for (st = await d.state(); st.status === "running" && round(st).tick < tick - short; st = await d.state()) {
+            await d.frames(1);
+          }
+        }
+      };
+      const walk = async (auto, shoot) => {
+        await d.open(baseUrl, query({ game: UNLISTED, auto }));
+        for (const w of ROUND_STILLS) {
+          const fits = (p) => p.me && p.apart >= ROBOTS_APART && (!w.broke || p.broke <= 2);
+          await reach(w.from);
+          while (st.status === "running" && round(st).tick <= w.to && !fits(round(st))) {
+            await d.frames(1);
+            st = await d.state();
+          }
+          if (st.status !== "running" || !fits(round(st))) {
+            return `${w.label}: ${st.status} ${st.probe}`;
+          }
+          if (shoot) {
+            const field = st.targets.field;
+            const image = await shot(w.name, `${w.label} (?auto=${auto}, tick ${round(st).tick})`);
+            const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
+            check(`${w.label}: the field is drawn and the player's robot stands`, field && !isBlank(m) && round(st).me, `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges; ${st.probe}`);
+            if (!w.name) {
+              const tile = field ? field.w / 13 : 0;
+              const p = round(st);
+              const small = tile < SMALL_TILE;
+              const ok = small ? p.pills === 0 && p.listed && Boolean(st.targets.status) : p.pills > 0 && !p.listed;
+              check(small ? "small tiles: no name tags on the field, the rivals listed in the status panel" : "larger tiles: name tags on the field", ok, `tile ${tile.toFixed(1)} px; ${p.pills} tags, rivals in the panel ${p.listed}, status panel ${Boolean(st.targets.status)}`);
+            }
+          }
+        }
+        return null;
+      };
+      let auto = AUTO_ROUNDS.first;
+      let missed = await walk(auto, false);
+      while (missed && auto < AUTO_ROUNDS.first + AUTO_ROUNDS.tries - 1) {
+        auto += 1;
+        missed = await walk(auto, false);
       }
+      check("a round is found with the player's robot standing and the robots apart at every still", !missed, `?auto=${AUTO_ROUNDS.first} to ${auto}: ${missed}`);
+      if (!missed) {
+        missed = await walk(auto, true);
+        check("the same round plays the same way again for its stills", !missed, `?auto=${auto}: ${missed}`);
+      }
+      await d.speed(64);
+      const ended = await d.until((a) => a.status !== "running", 200);
       await d.speed(8);
-      await d.frames(40);
+      await d.frames(10);
       await d.speed(1);
-      await d.frames(2);
+      await d.frames(3);
       st = await d.state();
-      const probe = JSON.parse(st.probe);
-      check("the round is under way and still running", st.game === UNLISTED && st.status === "running" && probe.tick >= 150 && probe.standing >= 2, `${st.status} ${st.probe}`);
-      const field = st.targets.field;
-      const image = await shot("", "mid-round");
-      const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
-      check("field is not blank", field && !isBlank(m), `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges`);
+      check("the round ends on the results card with its reason", ended && Boolean(st.targets.reason && st.targets.again && st.targets.lobby), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
+      await shot("results", `the results: ${st.status}, score ${st.score}`);
     });
   }
 

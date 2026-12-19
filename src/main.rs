@@ -889,6 +889,7 @@ mod tests {
         let mut ledger = Counting::default();
         for game in &mut games {
             let (id, is_listed) = (game.id(), game.listed());
+            assert_eq!(game.ranked(), is_listed, "{id}: outside a test's bot, a run counts when its game is listed");
             let mut best = HighScore::load("test.unlisted");
             start_run(game.as_ref(), &mut ledger);
             bank_hands(game.as_mut(), &mut ledger, &mut best, &mut HandRuns::default());
@@ -980,13 +981,13 @@ fn action_key(space: bool, enter: bool, table: bool) -> bool {
 }
 
 fn start_run(game: &dyn ArcadeGame, ledger: &mut dyn Ledger) {
-    if game.listed() {
+    if game.ranked() {
         ledger.start(game.id());
     }
 }
 
 fn bank_hands(game: &mut dyn ArcadeGame, ledger: &mut dyn Ledger, best: &mut HighScore, hands: &mut HandRuns) {
-    if !game.listed() {
+    if !game.ranked() {
         return;
     }
     if let Some(hand) = game.take_hand_result() {
@@ -1008,7 +1009,7 @@ fn bank_end(game: &dyn ArcadeGame, ledger: &mut dyn Ledger, best: &mut HighScore
         return (false, None);
     }
     let new_best = best.submit(game.score());
-    if !game.listed() {
+    if !game.ranked() {
         return (new_best, None);
     }
     let run = ledger.submit(Run {

@@ -307,7 +307,7 @@ impl Layout {
 /// The name of a stat, as its label in the panel.
 fn stat_name(stat: &Stat) -> &'static str {
     match *stat {
-        Stat::Stage(s, _) | Stat::Count(s, _) => tr(s),
+        Stat::Stage(s, _) | Stat::Count(s, _) | Stat::Robots { name: s, .. } => tr(s),
         Stat::Lives(_) => tr(S::Lives),
         Stat::Time { .. } => tr(S::Time),
         Stat::Goal { .. } => tr(S::Goal),
@@ -331,7 +331,11 @@ pub fn status_panel(r: Rect, column: bool, stats: &[Stat], clock: f32) {
     kit::surface(r, 14.0, CHROME.s1, CHROME.line);
     let n = stats.len().max(1) as f32;
     // The goal (a number pair and a bar) gets a wider cell in a row.
-    let weight = |s: &Stat| if matches!(s, Stat::Goal { .. }) { 1.5 } else { 1.0 };
+    let weight = |s: &Stat| match s {
+        Stat::Goal { .. } => 1.5,
+        Stat::Robots { .. } => 2.2,
+        _ => 1.0,
+    };
     let total: f32 = stats.iter().map(weight).sum();
     let mut x = r.x + 8.0;
     let mut y = r.y + 6.0;
@@ -418,6 +422,37 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
         }
         Stat::Stage(_, n) | Stat::Count(_, n) => {
             label(format_args!("{n}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi));
+        }
+        Stat::Robots { count, out, .. } if inline => {
+            let standing = (1..=count).filter(|s| out & 1 << s == 0).count();
+            label(format_args!("{standing}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi));
+        }
+        Stat::Robots { count, out, .. } => robots(count, out, Rect::new(lx, label_y + 6.0, room, c.bottom() - label_y - 6.0), clock),
+    }
+}
+
+/// The robots of seats 1 to `count` side by side in `r`: a face on its seat
+/// colour's ring over the robot's name; dimmed, the name struck through,
+/// once knocked out (bit `seat` of `out`).
+fn robots(count: u8, out: u8, r: Rect, clock: f32) {
+    let p = CHROME;
+    let w = r.w / f32::from(count.max(1));
+    let radius = clampf((r.h - size::LABEL * 1.6) / 2.4, 7.0, 13.0).min(w / 2.0 - 4.0);
+    for seat in 1..=count {
+        let gone = out & 1 << seat != 0;
+        let c = vec2(r.x + w * (f32::from(seat) - 0.5), r.y + radius + 5.0);
+        art::disc(c, radius + 2.5, crate::table_ui::SEAT_COLORS[usize::from(seat)]);
+        art::disc(c, radius, p.s1);
+        crate::table_ui::robot(c - vec2(0.0, radius * 0.12), radius * 0.8, seat, if gone { 0.0 } else { clock });
+        if gone {
+            art::disc(c, radius + 3.0, alpha(p.s1, 0.7));
+        }
+        let (name, fs) = ui::fitted(crate::table_ui::ROBOT_NAMES[usize::from(seat)], size::LABEL, w - 6.0);
+        let y = c.y + radius + 6.0 + fs;
+        text_center(&name, c.x, y, fs, if gone { p.text_low } else { p.text_hi });
+        if gone {
+            let half = text_width(&name, fs) / 2.0 + 2.0;
+            art::rect(c.x - half, y - fs * 0.36, half * 2.0, 1.5, p.text_low);
         }
     }
 }

@@ -56,6 +56,10 @@ pub enum Stat {
     Goal { score: u32, target: u32 },
     /// A number with its name, such as `S::PairsLeft`.
     Count(S, u32),
+    /// The robots of seats 1 to `count`, each with its face, name and seat
+    /// colour from `table_ui`; bit `seat` of `out` is set for each one
+    /// knocked out.
+    Robots { name: S, count: u8, out: u8 },
 }
 
 impl Stat {
@@ -67,6 +71,7 @@ impl Stat {
             Stat::Lives(n) => write!(out, "{} {n}", tr(S::Lives)),
             Stat::Time { secs, .. } => write!(out, "{}s", fixed(secs.max(0.0).ceil(), 0)),
             Stat::Goal { target, .. } => write!(out, "{} {target}", tr(S::Goal)),
+            Stat::Robots { name, count, out: gone } => write!(out, "{} {}", tr(name), (1..=count).filter(|s| gone & 1 << s == 0).count()),
         };
     }
 }
@@ -230,6 +235,12 @@ pub trait ArcadeGame {
     /// before the server knows its id. A test run opens it with `?game=`.
     fn listed(&self) -> bool {
         true
+    }
+
+    /// Whether this run takes a ticket and reports its score: a listed
+    /// game's, unless a test's bot plays it.
+    fn ranked(&self) -> bool {
+        self.listed()
     }
 }
 

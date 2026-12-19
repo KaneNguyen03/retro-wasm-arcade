@@ -86,7 +86,7 @@ pub fn put_moving(s: &str, cx: f32, y: f32, size: f32, rest: f32, color: Color) 
 /// Who sits in a seat.
 #[derive(Clone, Copy, Debug)]
 pub enum Face<'a> {
-    /// A robot, by style 1 to 3.
+    /// A robot, by style 1 to 5, as in [`ROBOT_NAMES`].
     Bot(u8),
     /// A person; `here` is false while they are away or offline.
     Human { name: &'a str, here: bool },
@@ -296,9 +296,19 @@ pub fn chip(c: Vec2, amount: u32, k: f32) {
     figures(&s, c.x + 2.0 + w / 2.0, c.y + 5.0, 13.0 * k, pal::WHITE);
 }
 
-/// A robot face for a bot seat, `r` about its radius.
+/// The robots' names by seat; seat 0 is a person.
+pub const ROBOT_NAMES: [&str; 6] = ["", "ECHO", "VOLT", "BIT", "NOVA", "ZIP"];
+
+/// The face of the robot called `name`: its seat in [`ROBOT_NAMES`], and
+/// BIT's for a name that is not there.
+pub fn robot_of(name: &str) -> u8 {
+    ROBOT_NAMES.iter().skip(1).position(|n| *n == name).map_or(3, |i| i as u8 + 1)
+}
+
+/// A robot face for a bot seat from 1, `r` about its radius: one face for
+/// each of [`ROBOT_NAMES`].
 pub fn robot(c: Vec2, r: f32, seat: u8, t: f32) {
-    let seat = (seat.max(1) - 1) % 3 + 1;
+    let seat = (seat.max(1) - 1) % 5 + 1;
     let col = SEAT_COLORS[seat as usize];
     let f = Frame::new(c + vec2(0.0, (t * 2.2 + seat as f32).sin() * 1.5), 0.0, r / 30.0);
     let open = 1.0 - 0.85 * ((t * 0.9 + seat as f32 * 1.7).fract() > 0.95) as u8 as f32;
@@ -328,7 +338,7 @@ pub fn robot(c: Vec2, r: f32, seat: u8, t: f32) {
             f.rect(-12.0, 10.0, 24.0, 3.0, INK);
             f.rect(-12.0, 10.0, 8.0, 3.0, alpha(col, 0.8));
         }
-        _ => {
+        3 => {
             // BIT: a small cube with one big eye.
             f.seg(0.0, -22.0, 0.0, -30.0, 2.0, INK);
             f.disc(0.0, -31.0, 3.5, tint(col, 0.4));
@@ -338,6 +348,32 @@ pub fn robot(c: Vec2, r: f32, seat: u8, t: f32) {
             f.ellipse(0.0, -2.0, 9.0, 9.0 * open, pal::WHITE);
             f.ellipse(2.0 * (t * 0.7).sin(), -2.0, 4.5, 4.5 * open, INK);
             f.rect(-5.0, 12.0, 10.0, 2.5, INK);
+        }
+        4 => {
+            f.star(0.0, -30.0, 9.0, 4.0, 4, t * 0.6, tint(col, 0.3));
+            f.half(0.0, 4.0, 27.0, 29.0, true, INK);
+            f.half(0.0, 4.0, 25.0, 27.0, true, mix(col, INK, 0.3));
+            f.rrect(-27.0, 2.0, 54.0, 20.0, 8.0, INK);
+            f.rrect(-25.0, 4.0, 50.0, 16.0, 7.0, mix(col, INK, 0.5));
+            for x in [-10.0, 10.0] {
+                f.disc(x, -7.0, 7.5, INK);
+                f.ellipse(x, -7.0, 5.0, 5.0 * open, tint(col, 0.55));
+            }
+            f.rect(-9.0, 11.0, 18.0, 2.5, INK);
+        }
+        _ => {
+            for side in [-1.0, 1.0] {
+                f.tri((side * 31.0, -3.0), (side * 24.0, -10.0), (side * 24.0, 4.0), shade(col, 0.7));
+            }
+            f.rrect(-27.0, -19.0, 54.0, 38.0, 19.0, INK);
+            f.rrect_v(-25.0, -17.0, 50.0, 34.0, 17.0, mix(col, INK, 0.25), mix(col, INK, 0.55));
+            for x in [-12.0, 6.0] {
+                f.rrect(x, -11.0, 6.0, 13.0 * open.max(0.2), 3.0, pal::WHITE);
+            }
+            for (i, x) in [-10.0, -5.0, 0.0, 5.0].into_iter().enumerate() {
+                let (a, b) = if i % 2 == 0 { (10.0, 6.0) } else { (6.0, 10.0) };
+                f.seg(x, a, x + 5.0, b, 2.0, INK);
+            }
         }
     }
 }
@@ -387,5 +423,12 @@ mod tests {
         assert_eq!(r.shown(r.time(4)), 5);
         assert!(!r.done(r.time(4)) && r.done(r.time(4) + 2.0));
         assert_eq!(Runout { from: 3, start: 0.0 }.shown(0.0), 3);
+    }
+
+    #[test]
+    fn every_robot_name_has_its_own_face_and_an_unknown_name_gets_bits() {
+        let faces: Vec<u8> = ROBOT_NAMES.iter().skip(1).map(|n| robot_of(n)).collect();
+        assert_eq!(faces, [1, 2, 3, 4, 5]);
+        assert_eq!((robot_of("Ánh"), robot_of("")), (3, 3));
     }
 }
