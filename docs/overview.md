@@ -180,7 +180,7 @@ How a change is written, reviewed and merged is in the README,
 ## Roadmap
 
 - More card games on the shared rules crate `crates/cards`: Phỏm, Mậu binh and Xì dách
-  ([plan](cards.md)); Solitaire's rules and a client played with the mouse are in, unlisted.
+  ([plan](cards.md)); Solitaire's rules and a client played by tapping or dragging are in, unlisted.
 - A new lobby.
 - Bomb Factory, an arena game: its simulation and bots are in `crates/arena`
   ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)), and its client is in the

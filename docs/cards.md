@@ -3,8 +3,8 @@
 The card games share one rules engine, the crate `crates/cards` (no
 drawing, no dependencies, `no_std` with `alloc`), so that the browser game
 and the server behind the online tables run exactly the same rules.
-On it: **Tiến lên** and **Poker** (done), **Xếp bài** (Solitaire: its rules are in, its
-client is next), then planned **Phỏm**, **Mậu binh** and **Xì dách**.
+On it: **Tiến lên** and **Poker** (done), **Xếp bài** (Solitaire: its rules and an
+unlisted client are in), then planned **Phỏm**, **Mậu binh** and **Xì dách**.
 
 Card games here are for fun. Offline, against bots, they are practice:
 the arcade score is the only reward and no coins are won or lost. At
@@ -623,8 +623,8 @@ back asks before leaving.
 
 Klondike, the public-domain patience game, for one player:
 `crates/cards/src/solitaire.rs`. The rules engine is in, and a client
-played with the mouse (below, unlisted); touch play, hints, undo and the
-listing come next. It is this hub's own game: none of another product's
+played by clicking, tapping or dragging (below, unlisted); the phone
+polish, hints, undo and the listing come next. It is this hub's own game: none of another product's
 names, card backs, layout or win animation.
 
 **Rules chosen.** Seven columns dealt one to seven cards, the top one face
@@ -666,10 +666,10 @@ nothing is left but drawing and turning over, and no stock or waste card
 has a place. It is rare: of the 7,478 deals among seeds 0 to 9,999 that the
 hints lose, 38 end stuck (0.5%). The review of #189 counted 23 of 3,707 on
 seeds 0 to 4,999, and found only column-to-column runs left in 380 of the
-others and only moves that go round in 55. So the client does not wait for
-`stuck`: when `hint` is `None` it offers "no useful move left: New deal"
-(with the hints, next), and at the 1,000-move cap the game ends "out of
-moves".
+others and only moves that go round in 55. So a client cannot wait for
+`stuck` alone. This one ends the run when the table is stuck, at the
+1,000-move cap and with New deal; with the hints (next) it must also offer
+"no useful move left: New deal" whenever `hint` is `None`.
 
 **Every deal `winnable` gives can be won.** `Table::winnable(seed)` draws
 `TRIES` (64) seeds from an `Rng` of `seed` and deals the first whose deal
@@ -711,7 +711,7 @@ backs) laid out in the window (`layout_fluid`):
   360 px phone, 50 px at 390 px. A face-down card shows 15% of a card's
   height, a face-up one 56% of its width (rank and suit). A column that
   runs out of room steps its face-up cards down to 39% (the rank alone),
-  then its face-down ones to 11%. A 360 x 640 phone keeps full steps even
+  then its face-down ones to 11% of its width. A 360 x 640 phone keeps full steps even
   for the longest column (6 face down, K to A).
 - **Wide:** nine slots across, the stock and the waste in the first, the
   seven columns, the foundations stacked in the last; New deal under the
@@ -722,17 +722,21 @@ backs) laid out in the window (`layout_fluid`):
   order. For a move the hints make, that is the hint. A second click within
   a second, on the pile the card went to, plays that card's next place, and
   round again.
-  A drag from a pile to another plays the move between them. Every pile is
-  a target of 44 px or more (a column: its whole height).
+  A drag from a pile to another plays the move that carries the card
+  picked up there, or nothing. Every pile's target is its card and the gap
+  beside it, 44 px or more down to a 320 px wide or 300 px tall window (a
+  column: its whole height).
 - **Bar and ending:** the app bar says the moves and the score. The run
   ends when it is won, stuck or out of moves, or with New deal, which ends
   it with the cards home so far. One deal is one run; the results card's
   Play again deals the next.
 - **Tests** (in the file): tapping each hint's pile plays the hint and wins
   20 deals with the score the engine gives; a second tap moves the card
-  on; a drag from the waste plays there; under 24,000 frames of random
-  pointer input the table always equals the replay of its own moves; New
-  deal ends the run; the layout at five window sizes. The browser check
+  on, and a quick tap on a pile always plays something; a drag from the
+  waste plays there, and a dragged card that does not fit moves nothing;
+  under 24,000 frames of random pointer input the table always equals the
+  replay of its own moves; New deal ends the run; the layout at nine window
+  sizes. The browser check
   opens it at the four sizes, taps the hints' piles to a win and keeps three
   pictures: `solitaire` (a fresh deal), `solitaire-mid` and `solitaire-won`.
 

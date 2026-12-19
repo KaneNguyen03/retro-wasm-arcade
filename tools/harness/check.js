@@ -1158,7 +1158,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("opens from ?game= in a test run", st.screen === "game" && st.game === "solitaire" && st.status === "running", `screen ${st.screen}, game ${st.game}, ${st.status}`);
       check("the page's game list leaves it out", !st.games.some((g) => g.id === "solitaire"), st.games.map((g) => g.id).join(", "));
-      const piles = ["stock", "waste", "home0", "home3", "col0", "col6", "deal"];
+      const piles = ["stock", "waste", "home0", "home1", "home2", "home3", "col0", "col1", "col2", "col3", "col4", "col5", "col6", "deal"];
       check("every pile and New deal is a target", piles.every((name) => st.targets[name]), Object.keys(st.targets).join(", "));
       const small = targetProblems(Object.fromEntries(piles.filter((name) => st.targets[name]).map((name) => [name, st.targets[name]])), viewport);
       check("each is 44 px or more and inside the window", small.length === 0, small.join("; "));
@@ -1175,7 +1175,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(2);
         await d.speed(1);
         st = await d.state();
-        if (taps === 40) await shot("mid", "mid-game, 40 taps in");
+        if (taps === 39) await shot("mid", "mid-game, 40 taps in");
       }
       check("tapping the hints' piles wins the deal", st.status === "won", `${st.status} after ${taps} taps: ${st.probe}`);
       await d.frames(30);

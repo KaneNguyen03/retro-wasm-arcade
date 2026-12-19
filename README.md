@@ -28,8 +28,8 @@ online play, written in Rust and compiled to WebAssembly.
   `crates/arena`, and its client is in the build, drawn and with sound,
   unlisted: it is not in the lobby yet, so you cannot play it.
 - In progress: Xếp bài (Solitaire), Klondike patience. Its rules are in
-  `crates/cards`, and a client played with the mouse is in the build,
-  unlisted.
+  `crates/cards`, and a client played by clicking, tapping or dragging is
+  in the build, unlisted.
 
 ## Build and run locally
 
