@@ -258,5 +258,10 @@
   "SolWhyWon": "All 52 cards home in {} moves",
   "SolWhyStuck": "No move left · {} cards home",
   "SolWhyCap": "{} moves made · {} cards home",
-  "SolWhyDealt": "Dealt again · {} cards home"
+  "SolWhyDealt": "Dealt again · {} cards home",
+  "SolHint": "Hint −{}",
+  "SolUndo": "Undo −{}",
+  "SolDealAgain": "Tap again to deal",
+  "SolNoMove": "No useful move left",
+  "SolSessionBest": "Best this session {}"
 }

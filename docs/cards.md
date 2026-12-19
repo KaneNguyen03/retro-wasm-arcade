@@ -700,50 +700,87 @@ first of its draws the hints win; a stuck table stays stuck.
 
 `src/games/solitaire.rs`, unlisted (`ArcadeGame::listed`): in no lobby
 list, no ticket, no run, opened only by a test link,
-`?game=solitaire&seed=...`. The hub's start deals it, from `?seed=` or the
-clock through `Table::winnable`; once listed the seed will come from the
-run's ticket. It is a card table (`Chrome::Table`, the felt, `cards_art`
-faces and backs) laid out in the window (`layout_fluid`):
+`?game=solitaire&seed=...` (and `&deal=N` for the deal of seed N as it
+is, in test runs only). The hub's start deals it, from `?seed=` or the
+clock through `Table::winnable`. The deal's seed is the client's own, also
+once the game is listed: the server does not replay a run, and any client
+can win its own deal by machine, so a seed from the run's ticket would buy
+nothing. It is a card table (`Chrome::Table`, the felt, `cards_art` faces
+and backs) laid out in the window (`layout_fluid`):
 
 - **Upright:** the stock, the waste and the four foundations across the
-  top, the seven columns under them, New deal at the bottom. Cards are as
-  wide as seven fit with gaps of 1.4% of the width, at most 90 px: 46 px on
-  a 360 px phone, 50 px at 390 px. A face-down card shows 15% of a card's
-  height, a face-up one 56% of its width (rank and suit). A column that
-  runs out of room steps its face-up cards down to 39% (the rank alone),
-  then its face-down ones to 11% of its width. A 360 x 640 phone keeps
-  full steps even for the longest column (6 face down, K to A).
-- **Wide:** nine slots across, the stock and the waste in the first, the
-  seven columns, the foundations stacked in the last; New deal under the
-  waste. The card is the largest at which the longest column still shows
-  its ranks (at most 80 px): 50 px on a phone on its side. On a short
-  window the gaps grow so that each pile's target stays 44 px wide.
-- **Play:** a click on a column, the stock or the waste plays its best
-  move: a card home, else a run that turns a card or empties its column,
-  else the rest, each in column order. For a move the hints make, that is
-  the hint. A second click within a second, on the pile the card went to,
-  plays that card's next place, and round again. A click on a foundation
-  does nothing, and a king's run never moves from a column of its own to
+  top, the seven columns under them, and Undo, Hint and New deal in a row
+  at the bottom. Cards are as wide as seven fit with gaps of 1.4% of the
+  width, at most 90 px: 46 px on a 360 px phone, 50 px at 390 px. A
+  face-down card shows 15% of a card's height, a face-up one 56% of its
+  width (rank and suit). A column that runs out of room steps its face-up
+  cards down to 39% (the rank alone), then its face-down ones to 11% of
+  its width. A 360 x 640 phone keeps full steps even for the longest
+  column (6 face down, K to A).
+- **Wide:** the stock and the waste at the left with Undo and Hint side by
+  side and New deal under them, the seven columns, the foundations
+  stacked at the right. The card is the largest at which the longest
+  column still shows its ranks (at most 80 px): 50 px on a phone on its
+  side. On a short window the gaps grow so that each pile's target stays
+  44 px wide.
+- **Play:** a tap on a column, the stock or the waste plays its best move:
+  a card home, else a run that turns a card or empties its column, else
+  the rest, each in column order. For a move the hints make, that is the
+  hint. A second tap within a second, on the pile the card went to, plays
+  that card's next place, and round again. A tap on a foundation does
+  nothing, and a king's run never moves from a column of its own to
   another empty one. A drag from a pile to another plays the move that
   carries the card picked up there, or nothing; a drag may take a card
-  back from a foundation. Every pile's target is its card and the gap
-  beside it, a column's down to one card's height below its last card: 44
-  px or more in every window the tests try, notch margins included.
-- **Bar and ending:** the app bar says the moves and the score. The run
-  ends when it is won, stuck or out of moves, or with New deal, which ends
-  it with the cards home so far. One deal is one run; the results card's
-  Play again deals the next.
+  back from a foundation. A tapped move slides its cards into place in
+  0.12 s (not under reduced motion); a tap with no move shakes the table
+  3 px for 0.2 s and plays a soft refusal. Every pile's target is its card
+  and the gap beside it, a column's down to one card's height below its
+  last card: 44 px or more in every window the tests try, notch margins
+  included.
+- **Hint and undo:** Hint lights the card and tints where it goes; it
+  never plays the move, and costs 10 points of score, once, however often
+  it is tapped before the move ("Hint −10"). Undo takes the last move back
+  through the engine (`Table::undo`: the same position, its hash and its
+  tally) and costs 5 ("Undo −5"). An undone move no longer counts as a
+  move, so undoing gives back exactly what the move gave, a card off a
+  foundation included, and the 5 is what the look at the card it showed
+  costs. The score is the engine's tally less those costs, never below 0,
+  so it never passes 1,044. A game won on the hints alone (a hint before
+  every move) scores 0 points of score where the same game played without
+  them scores its tally.
+- **Endings:** a win; out of moves at the 1,000-move cap; stuck. When
+  `hint` is `None` and the run goes on, a calm banner says "No useful move
+  left" and New deal turns to the accent; one tap deals. Otherwise, past 10
+  moves, New deal asks for a second tap within 3 s ("Tap again to deal").
+  New deal ends the run with the cards home so far; one deal is one run,
+  and the results card's Play again deals the next.
+- **Results:** the results card shows the score (`ArcadeGame::shows_score`)
+  and, in place of the record, the session's best (`best_line`); its
+  reason gives the moves and the time of the game ("All 52 cards home in
+  131 moves · 3:12"). The app bar says the moves and the score.
+- **Sounds** (`src/sound.rs`): a card placed (`CardDeal`), a card turned
+  or drawn (`Flip`), a card home (the hub's `Score`, as for any score), a
+  refused tap (`Invalid`, at half volume), an undo (`Unpick`), a hint
+  (`Pick`), the win (the hub's `Win`). New deal plays a quiet `CardDeal`
+  and no lose sound (`ArcadeGame::end_sound`).
 - **Tests** (in the file): tapping each hint's pile plays the hint and wins
   20 deals with the score the engine gives; a second tap moves the card
   on, and a quick tap on a pile always plays something; a drag from the
-  waste plays there, and a dragged card that does not fit moves nothing;
-  a thousand taps on the stock end the run out of moves, and the engine's
-  stuck deal (seed 40) ends it stuck; a tap on a foundation moves nothing;
-  a tap below a column's reach moves nothing; New deal ends the run; the
-  layout in the hub's test windows, with and without notch margins. The
-  browser check opens it at the four sizes, taps the hints' piles to a win
-  and keeps three pictures: `solitaire` (a fresh deal), `solitaire-mid`
-  and `solitaire-won`.
+  waste plays there, and a dragged card that does not fit moves nothing; a
+  thousand taps on the stock end the run out of moves, and the engine's
+  stuck deal (seed 40) ends it stuck; a hint plays nothing and costs once,
+  and a game won on hints scores far less; an undo brings back the hash and
+  the tally and costs 5; a deal the hints cannot win shows the banner and
+  deals on one tap; New deal asks for a second tap past 10 moves; the
+  results carry the moves, the time and the session's best; a refused tap
+  shakes and a played one slides; a tap on a foundation or below a
+  column's reach moves nothing; the layout in the hub's test windows, with
+  and without notch margins. The browser check opens it at the four sizes,
+  shows a hint, wins the deal by tapping the hints' piles with one undo on
+  the way, checks the score paid for both and the results card, then plays
+  a deal the hints lose in Vietnamese to its banner. Pictures: `solitaire`
+  (a fresh deal with its buttons), `solitaire-hint`, `solitaire-won` and
+  `solitaire-nomove` (in Vietnamese).
 
 ## How cards look (`src/cards_art.rs`)
 
