@@ -703,18 +703,20 @@ async function chatStep(a, b, { check, shot, until, rec }) {
       else await tableMove(p.d);
     }
   };
-  const tap = async (p, name) => {
+  const tap = async (p, name, stale) => {
     await keep();
     const pr = probeOf(await p.d.state());
     if (!pr || !pr[name]) throw new Error(`no ${name} on ${p.viewport.name} (${JSON.stringify(pr && { screen: pr.screen, hand: pr.hand, you: pr.you, chat: pr.chat })})`);
-    await p.d.point(pr[name][0], pr[name][1], 1);
+    const at = stale || pr[name];
+    await p.d.point(at[0], at[1], 1);
     await p.d.frames(2);
-    return pr[name];
+    return at;
   };
-  const tapUntil = async (p, name, done) => {
+  const tapUntil = async (p, name, done, stale) => {
     for (let i = 0; i < 3; i++) {
-      const at = await tap(p, name);
+      const at = await tap(p, name, i === 0 ? stale : null);
       const pr = await until(p, done, 30);
+      if (i === 0 && stale) rec.notes.push(`FORCED RACE: ${name} on ${p.viewport.name} pressed at ${stale}, where the waiting room's probe had it; after that press: screen ${pr && pr.screen}, hand ${pr && pr.hand}, menu ${pr && pr.chat.menu}, sheet ${pr && pr.fun.sheet}, hit ${JSON.stringify(pr && pr.fun.hit)}; ${name} is now at ${pr && pr[name]}`);
       if (!retap(at, pr, name, done)) return;
       rec.notes.push(`${name} on ${p.viewport.name} tapped again: the table moved it from ${at} to ${pr && pr[name]} (${pr && pr.screen}, hand ${pr && pr.hand})`);
     }
@@ -799,13 +801,24 @@ async function chatStep(a, b, { check, shot, until, rec }) {
   await tapUntil(a, "chat_close", clear);
   const seatB = probeOf(await b.d.state()).chat.you;
   await gap();
-  await tapUntil(a, `seat_${seatB}`, modal);
+  await tapUntil(b, `seat_${seatA}`, modal);
+  const [fa, fb] = [probeOf(await a.d.state()), probeOf(await b.d.state())];
+  check("FORCED RACE: both pages in the waiting room, the phone's sheet open at the host's seat", fa.screen === "waiting" && fb.screen === "waiting" && fb.chat.menu === seatA && fa.start, JSON.stringify({ a: fa.screen, b: fb.screen, menu: fb.chat.menu, start: fa.start }));
+  await a.d.point(fa.start[0], fa.start[1], 1);
+  const dealtNow = (x) => x.screen === "playing";
+  await until(a, dealtNow, 600);
+  await until(b, dealtNow, 600);
+  await tapUntil(b, "throw_0", clear, fb.throw_0);
+  pa = await until(a, (x) => x.fun && x.fun.hit && x.fun.hit[0] === seatA, 300);
+  check("FORCED RACE: the phone's tomato, pressed where the waiting room had it, lands at the host's seat", pa.fun.hit && pa.fun.hit[0] === seatA && pa.fun.hit[1] === 0, JSON.stringify(pa.fun));
+  await gap();
+  await tapUntil(a, `seat_${seatB}`, modal, fa[`seat_${seatB}`]);
   await a.d.frames(3);
   await shot(a, "throw-sheet", "a seat's sheet: things to throw at that player, and MUTE");
   await tapUntil(a, "throw_0", clear);
-  pb = await until(b, (x) => x.fun && x.fun.hit, 300);
+  pb = await until(b, (x) => x.fun && x.fun.hit && x.fun.hit[0] === seatB, 300);
   check("a tomato thrown on one page lands at the target's seat on the other", pb.fun.hit && pb.fun.hit[0] === seatB && pb.fun.hit[1] === 0, JSON.stringify(pb.fun));
-  pa = await until(a, (x) => x.fun && x.fun.hit, 300);
+  pa = await until(a, (x) => x.fun && x.fun.hit && x.fun.hit[0] === seatB, 300);
   check("and on the thrower's page, at the same seat", pa.fun.hit && pa.fun.hit[0] === seatB, JSON.stringify(pa.fun));
   await Promise.all([a.d.frames(2), b.d.frames(2)]);
   check("the splat still shows on both pages when they are shot", (await showsThrow(a)) && (await showsThrow(b)));
