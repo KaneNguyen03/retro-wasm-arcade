@@ -395,12 +395,19 @@ impl BombFactory {
         self.banner = (1.5, S::LineBombFactory, LEVEL_NAMES[self.level]);
     }
 
+    fn setup_extra(&self) -> f32 {
+        (if self.rounds > 0 { 44.0 } else { 0.0 }) + if self.portrait { 22.0 } else { 0.0 }
+    }
+
+    fn setup_unit(&self) -> f32 {
+        self.px.get().max(1.0).min(FIELD.y / (198.0 + self.setup_extra()))
+    }
+
     fn setup_rects(&self) -> [Rect; 6] {
-        let u = self.px.get().max(1.0);
-        let (chip, gap, name_w) = (52.0 * u, 8.0 * u, 96.0 * u);
+        let u = self.setup_unit();
+        let (chip, gap, name_w) = (52.0 * u, 9.0 * u, 96.0 * u);
         let row_w = name_w + 3.0 * chip + 2.0 * gap;
-        let extra = if self.rounds > 0 { 48.0 * u } else { 0.0 } + if self.portrait { 26.0 * u } else { 0.0 };
-        let (x, y) = ((FIELD.x - row_w) / 2.0 + name_w, (FIELD.y - 3.0 * chip - 2.0 * gap - extra) / 2.0);
+        let (x, y) = ((FIELD.x - row_w) / 2.0 + name_w, (FIELD.y - 3.0 * chip - 2.0 * gap - self.setup_extra() * u) / 2.0);
         let rivals = |i: f32| Rect::new(x + i * (chip + gap), y, chip, chip);
         let half = (3.0 * chip + gap) / 2.0;
         let level = |i: f32| Rect::new(x + i * (half + gap), y + chip + gap, half, chip);
@@ -433,11 +440,12 @@ impl BombFactory {
         }
     }
 
-    fn draw_setup(&self, u: f32, t: f32) {
+    fn draw_setup(&self, t: f32) {
         art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(DARK, 0.6));
+        let u = self.setup_unit();
         let [one, two, three, easy, normal, start] = self.setup_rects();
-        let bottom = start.bottom() + if self.rounds > 0 { 48.0 * u } else { 0.0 } + if self.portrait { 26.0 * u } else { 0.0 };
-        kit::surface(Rect::new(start.x - 14.0 * u, one.y - 14.0 * u, start.w + 28.0 * u, bottom - one.y + 28.0 * u), 14.0 * u, PAL.s1, PAL.line);
+        let bottom = start.bottom() + self.setup_extra() * u;
+        kit::surface(Rect::new(start.x - 12.0 * u, one.y - 12.0 * u, start.w + 24.0 * u, bottom - one.y + 24.0 * u), 14.0 * u, PAL.s1, PAL.line);
         let size = ui::size::LABEL * u;
         for (word, row) in [(S::BombRivals, one), (S::BombLevel, easy)] {
             kit::label(tr(word), start.x, row.center().y + size * 0.36, size, row.x - start.x - 8.0 * u, size, PAL.text_mid, 0.0);
@@ -455,15 +463,15 @@ impl BombFactory {
             kit::button(r, tr(word), kit::Kind::Secondary, true, self.taps.depth(r), u);
         }
         kit::button(start, tr(S::TlStart), kit::Kind::Primary, true, self.taps.depth(start), u);
-        let mut y = start.bottom() + 12.0 * u;
+        let mut y = start.bottom() + 6.0 * u;
         if self.rounds > 0 {
             kit::label(tr(S::BombSession), start.x, y + size, size, start.w, size, PAL.text_mid, 0.0);
             let w = start.w / f32::from(1 + self.rivals);
             for seat in 0..=self.rivals {
-                let c = vec2(start.x + w * f32::from(seat) + 16.0 * u, y + 32.0 * u);
+                let c = vec2(start.x + w * f32::from(seat) + 16.0 * u, y + 28.0 * u);
                 label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, seat, self.name_of(seat), s, u, t));
             }
-            y += 48.0 * u;
+            y += 44.0 * u;
         }
         if self.portrait {
             kit::label(tr(S::BombRotate), FIELD.x / 2.0, y + size, size, start.w + 20.0 * u, 12.0 * u, PAL.text_mid, 0.5);
@@ -761,7 +769,7 @@ impl ArcadeGame for BombFactory {
         self.fx.draw();
         let u = px.max(1.0);
         match self.phase {
-            Phase::Choose => self.draw_setup(u, t),
+            Phase::Choose => self.draw_setup(t),
             Phase::Count => {
                 let n = (COUNT_SECONDS - self.wait).ceil().max(1.0) as u32;
                 label(format_args!("{n}"), |s| common::banner(s, Some(tr(LEVEL_NAMES[self.level])), FIELD.x / 2.0, FIELD.y / 2.0, FIELD.x, 96.0, PAL.text_hi, 1.0));
@@ -1171,6 +1179,14 @@ mod tests {
         assert_eq!(targets.iter().map(|t| t.0).collect::<Vec<_>>(), SETUP);
         assert!(targets.iter().all(|(_, r)| r.w >= 48.0 && r.h >= 48.0 && Rect::new(0.0, 0.0, FIELD.x, FIELD.y).contains(r.point()) && r.right() <= FIELD.x && r.bottom() <= FIELD.y));
         assert!(targets.iter().enumerate().all(|(i, a)| targets[..i].iter().all(|b| !a.1.overlaps(&Rect::new(b.1.x - 7.5, b.1.y - 7.5, b.1.w + 15.0, b.1.h + 15.0)))), "48 px or more, 8 px apart");
+        (game.rounds, game.portrait) = (1, true);
+        for px in [1.0, 1.6, 2.1, 2.6] {
+            game.px.set(px);
+            let (u, rects) = (game.setup_unit(), game.setup_rects());
+            let (top, bottom) = (rects[0].y - 12.0 * u, rects[5].bottom() + game.setup_extra() * u + 12.0 * u);
+            assert!(top >= 0.0 && bottom <= FIELD.y + 0.01, "{px} units a CSS px: the chooser with the session and the hint fits the field ({top} to {bottom})");
+            assert!(rects.iter().all(|r| r.w / px >= 48.0 && r.h / px >= 48.0) && 9.0 * u / px >= 8.0 || px > 2.2, "{px} units a CSS px: 48 px buttons, 8 px apart");
+        }
         tap(&mut game, 5);
         assert_eq!(game.phase, Phase::Count);
         for _ in 0..59 {
