@@ -428,7 +428,11 @@ Nhập mã is driven from a fresh page: the code sheet cancelled (the page stays
 entry screen, nothing joined), then answered with the phone host's code
 (both pages at the same table). Chat tap targets are in
 the probe (`chat_open`, `fun_open`, `seat_<n>`, `react_<k>`, `throw_<k>`, `sticker_<k>`, `mute`,
-`chat_send`, `chat_close`, `chat_toggle`).
+`chat_send`, `chat_close`, `chat_toggle`). The chat room deals by itself 180 s
+after the second player sits, and the deal moves every seat, the star and the
+chat button. So each of these taps is tried again, at most three times and with a
+note, when it did not take and the table moved its target between the probe
+and the press (`retap` and `modal` in `lib/table.js`).
 
 ## Table scripts against a running server
 

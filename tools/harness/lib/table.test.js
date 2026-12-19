@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap } = require("./table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal } = require("./table");
 
 const state = (o) => JSON.stringify({ t: "state", you: 1, ...o });
 const playing = (last) => state({ phase: "playing", hand: { n: 1 }, last });
@@ -60,4 +60,16 @@ test("a tap is tried again only when the table moved its target under it", () =>
   assert.strictEqual(retap([0.8, 0.62], after([0.76, 0.7], false), "fun_open", up), true, "the next hand moved the star between the probe and the press");
   assert.strictEqual(retap([0.76, 0.7], after([0.76, 0.7], false), "fun_open", up), false, "the star stayed and did nothing: the step fails");
   assert.strictEqual(retap([0.76, 0.7], null, "fun_open", up), true, "no probe: tried again, and the tap says what is missing");
+});
+
+test("a seat's sheet is tapped open again only when the deal moved the seat, and a throw only when it did not take", () => {
+  const at = (menu, extra) => ({ chat: { open: false, menu }, fun: { sheet: false }, ...extra });
+  const clear = (x) => !modal(x);
+  assert.strictEqual(retap([0.9, 0.4], at(-1, { seat_3: [0.88, 0.31] }), "seat_3", modal), true, "the deal moved the seat between the probe and the press");
+  assert.strictEqual(retap([0.9, 0.4], at(3, { seat_3: [0.88, 0.31] }), "seat_3", modal), false, "the sheet opened");
+  assert.strictEqual(retap([0.9, 0.4], at(1, { seat_3: [0.88, 0.31] }), "seat_3", modal), false, "another seat's sheet opened: no tap into it, the throw step fails");
+  assert.strictEqual(retap([0.3, 0.3], at(-1), "throw_0", clear), false, "it took: the throw went with the sheet");
+  assert.strictEqual(retap([0.3, 0.3], at(3, { throw_0: [0.27, 0.36] }), "throw_0", clear), true, "the sheet is still up and the deal moved the tomato");
+  assert.strictEqual(modal({ chat: { open: true, menu: -1 }, fun: { sheet: false } }), true, "the chat panel");
+  assert.strictEqual(modal({ chat: { open: false, menu: -1 }, fun: { sheet: true } }), true, "the sticker sheet");
 });

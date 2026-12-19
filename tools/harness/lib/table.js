@@ -110,4 +110,9 @@ function retap(at, pr, name, done) {
   return !(pr && done(pr)) && String(pr && pr[name]) !== String(at);
 }
 
-module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap };
+/** Whether the probe shows the chat panel, a seat's sheet or the sticker sheet: then every tap is the chat's. */
+function modal(pr) {
+  return Boolean(pr && pr.chat && (pr.chat.open || pr.chat.menu >= 0 || (pr.fun && pr.fun.sheet)));
+}
+
+module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal };
