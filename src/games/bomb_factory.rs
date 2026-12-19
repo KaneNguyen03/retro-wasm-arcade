@@ -3,8 +3,10 @@
 //! steps it from frame time, turns the keys into seat 0's input, keeps the
 //! score, and draws and sounds what the arena reports. Each drawn thing is
 //! one function (`floor`, `pad`, `dark`, `stripes`, `pillar`, `crate_box`,
-//! `chip`, `canister`, `beam`, `robot`, `tag`, `rim`), so one can be replaced
-//! alone. Once the player's robot is knocked out, the bots' round is played
+//! `chip`, `canister`, `beam`, `robot`, `tag`, `chevron`, `rim`), so one can
+//! be replaced alone. On tiles under `SMALL_TILE` CSS pixels the field shows
+//! no name tags: a chevron marks the player, and the status panel lists the
+//! rivals. Once the player's robot is knocked out, the bots' round is played
 //! out fast, a bounded number of ticks an update: the run ends at the
 //! round's end, with every place known.
 
@@ -29,6 +31,7 @@ const PLAY_OUT_TICKS: u32 = 200;
 const LEAVE_SECONDS: f32 = 0.6;
 const BANNER_SECONDS: f32 = 3.5;
 const TAG_MOST: f32 = 2.0 * CELL;
+const SMALL_TILE: f32 = 36.0;
 const PAL: &Palette = theme::CHROME;
 const FLOOR: Color = PAL.s3;
 const STEEL: Color = PAL.text_low;
@@ -58,6 +61,8 @@ pub struct BombFactory {
     banner: (f32, S, S),
     fx: Fx,
     name: String,
+    small: std::cell::Cell<bool>,
+    pills: std::cell::Cell<u8>,
 }
 
 fn hue(seat: u8) -> Color {
@@ -231,6 +236,14 @@ fn place_tag(placed: &[Rect], at: Vec2, w: f32, h: f32) -> Rect {
     Rect::new(x, y.max(0.0), w, h)
 }
 
+fn chevron(at: Vec2, px: f32) {
+    let below = at.y < 28.0 + 11.0 * px;
+    let f = Frame::new(at, if below { std::f32::consts::PI } else { 0.0 }, 1.0);
+    let (w, base, apex) = (8.0 * px, -27.0 - 9.0 * px, -27.0 - 2.0 * px);
+    f.tri((-w - 2.0 * px, base - 1.5 * px), (w + 2.0 * px, base - 1.5 * px), (0.0, apex + 2.0 * px), DARK);
+    f.tri((-w, base), (w, base), (0.0, apex), theme::ACCENT);
+}
+
 fn tag(r: Rect, size: f32, name: &str) {
     art::rrect(r, size * 0.65, DARK);
     common::text_center(name, r.x + r.w / 2.0, r.y + size * 0.97, size, PAL.text_hi);
@@ -261,6 +274,8 @@ impl BombFactory {
             banner: (BANNER_SECONDS, S::LineBombFactory, S::BombNormal),
             fx: Fx::default(),
             name: String::new(),
+            small: std::cell::Cell::new(false),
+            pills: std::cell::Cell::new(0),
         };
         game.reset();
         game
@@ -501,9 +516,14 @@ impl ArcadeGame for BombFactory {
             }
         }
         rim();
-        let size = (ui::size::LABEL / common::view_scale()).max(12.0);
+        let px = 1.0 / common::view_scale();
+        let small = CELL < SMALL_TILE * px;
+        self.small.set(small);
+        let size = (ui::size::LABEL * px).max(12.0);
         let mut placed = [Rect::default(); SEATS];
-        for ((at, seat, _), n) in self.spots().filter(|s| s.2 == 0.0).zip(0..) {
+        let mut pills = 0;
+        for ((at, seat, _), n) in self.spots().filter(|s| s.2 == 0.0 && !small).zip(0..) {
+            pills += 1;
             let name = if seat == 0 { &self.name } else { table_ui::ROBOT_NAMES[usize::from(seat)] };
             let name = ui::ellipsize(name, size, TAG_MOST - size);
             let w = common::text_width(&name, size) + size;
@@ -525,7 +545,11 @@ impl ArcadeGame for BombFactory {
         }
         for &(at, seat, gone) in spots[..n].iter().rev() {
             robot(at - vec2(0.0, 24.0 * gone), seat, 1.0 - gone, t);
+            if small && seat == 0 && gone == 0.0 {
+                chevron(at, px);
+            }
         }
+        self.pills.set(pills);
         self.fx.draw();
         let (shown, title, sub) = self.banner;
         if shown < BANNER_SECONDS {
@@ -570,7 +594,12 @@ impl ArcadeGame for BombFactory {
         let left = ROUND_TICKS.saturating_sub(self.arena.tick) as f32 / TICKS_PER_SECOND as f32;
         let standing = self.arena.seats[1..].iter().filter(|p| p.alive).count() as u32;
         out.push(Stat::Time { secs: left, down: true });
-        out.push(Stat::Count(S::BombRivals, standing));
+        if self.small.get() {
+            let out_mask = (1..=self.rivals).filter(|&s| !self.arena.seats[usize::from(s)].alive).fold(0u8, |m, s| m | 1 << s);
+            out.push(Stat::Robots { name: S::BombRivals, count: self.rivals, out: out_mask });
+        } else {
+            out.push(Stat::Count(S::BombRivals, standing));
+        }
     }
 
     fn end_reason(&self, out: &mut String) {
@@ -594,12 +623,14 @@ impl ArcadeGame for BombFactory {
         let broke = if self.broke == 0 { 9999 } else { self.arena.tick - self.broke };
         let _ = write!(
             out,
-            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke}}}",
+            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{}}}",
             self.arena.tick,
             standing.len(),
             self.arena.canisters.len(),
             self.arena.seats[0].alive,
-            apart as u32
+            apart as u32,
+            self.pills.get(),
+            self.small.get()
         );
     }
 }
@@ -857,6 +888,23 @@ mod tests {
     }
 
     #[test]
+    fn on_small_tiles_the_status_panel_lists_the_rivals_and_who_is_out() {
+        let mut game = game(3, 1);
+        game.arena.seats[2].alive = false;
+        let stats = |game: &BombFactory| {
+            let mut out = Vec::new();
+            game.hud_stats(&mut out);
+            out
+        };
+        assert_eq!(stats(&game)[1], Stat::Count(S::BombRivals, 2), "on larger tiles: the count");
+        game.small.set(true);
+        assert_eq!(stats(&game)[1], Stat::Robots { name: S::BombRivals, count: 3, out: 1 << 2 }, "on small tiles: each rival, VOLT knocked out");
+        let mut line = String::new();
+        stats(&game)[1].write(&mut line);
+        assert_eq!(line, format!("{} 2", tr(S::BombRivals)), "as a line of the HUD bar, the count standing");
+    }
+
+    #[test]
     fn a_round_a_bot_plays_is_never_ranked() {
         let mut game = game(1, 1);
         assert_eq!(game.ranked(), game.listed());
@@ -914,6 +962,9 @@ mod tests {
             ("a crate on a tile that is closing", TAPE, under(inner, Tile::Crate, warned, true), 3.0),
             ("a slat on the dark floor", PAL.text_off, DARK, 3.0),
             ("a name on its tag", PAL.text_hi, DARK, 4.5),
+            ("a rival's name in the status panel", PAL.text_hi, PAL.s1, 4.5),
+            ("a knocked-out rival's name, struck through", PAL.text_low, PAL.s1, 4.5),
+            ("the player's chevron on the floor", theme::ACCENT, FLOOR, 3.0),
         ];
         for (seat, name) in table_ui::ROBOT_NAMES.iter().take(SEATS).enumerate() {
             let name: &'static str = if seat == 0 { "the player" } else { name };
@@ -924,7 +975,7 @@ mod tests {
             pairs.push((name, hue, DARK, 3.0));
         }
         for (i, (what, a, b, least)) in pairs.iter().enumerate() {
-            let what = match (i.checked_sub(10).map(|k| k % 4), *what) {
+            let what = match (i.checked_sub(13).map(|k| k % 4), *what) {
                 (Some(0), robot) => format!("{robot}'s ring on the floor"),
                 (Some(1), robot) => format!("{robot}'s ring around its dark disc"),
                 (Some(2), robot) => format!("{robot}'s beam core on the floor"),

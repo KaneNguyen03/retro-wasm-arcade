@@ -45,6 +45,7 @@ const ROUND_STILLS = [
   { name: "shutdown", from: 1958, to: 2040, label: "the shutdown: the outer ring dark, the next ring warned" },
 ];
 const ROBOTS_APART = 60;
+const SMALL_TILE = 36;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
 // about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -1112,6 +1113,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             const image = await shot(w.name, `${w.label} (?auto=${auto}, tick ${round(st).tick})`);
             const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
             check(`${w.label}: the field is drawn and the player's robot stands`, field && !isBlank(m) && round(st).me, `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges; ${st.probe}`);
+            if (!w.name) {
+              const tile = field ? field.w / 13 : 0;
+              const p = round(st);
+              const small = tile < SMALL_TILE;
+              const ok = small ? p.pills === 0 && p.listed && Boolean(st.targets.status) : p.pills > 0 && !p.listed;
+              check(small ? "small tiles: no name tags on the field, the rivals listed in the status panel" : "larger tiles: name tags on the field", ok, `tile ${tile.toFixed(1)} px; ${p.pills} tags, rivals in the panel ${p.listed}, status panel ${Boolean(st.targets.status)}`);
+            }
           }
         }
         return null;
