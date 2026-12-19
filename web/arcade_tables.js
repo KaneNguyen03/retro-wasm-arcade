@@ -29,11 +29,14 @@
 //   arcade_tables_leave()                leave the table for good
 //   arcade_tables_share(lang)            share the private room's link (the
 //                                        phone's share sheet, else copy it)
-//   arcade_tables_enter_code(lang)       ask for a room code, then join it
+//   arcade_tables_enter_code(lang)       ask for a room code (in the page's
+//                                        sheet, web/arcade_sheet.js), then
+//                                        join it
 //   arcade_tables_prompt() -> u32        code prompts closed so far (times
 //                                        4), plus how the last one ended:
 //                                        0 cancelled, 1 a join began,
-//                                        2 not a room code
+//                                        2 not a room code; 3 while one is
+//                                        open
 //   arcade_tables_start_room(ptr, cap) -> u32
 //                                        the room code this page was opened
 //                                        with (?room=CODE), once; or a table
@@ -221,16 +224,15 @@
 
   // --- A name before the first table -------------------------------------
   // A player with no nickname would sit as "Guest 1": before opening,
-  // quick-joining or following a link to a table, a small sheet suggests a
+  // quick-joining or following a link to a table, a sheet suggests a
   // name of our own making (an animal and a colour, and a number), with
   // another on demand, and saves it through the nickname route (the
   // server cleans it, filters it and limits changes a day). Skipped once a
-  // nickname exists; Profile still changes it. DOM text only (textContent).
+  // nickname exists; Profile still changes it.
   var NAME_PARTS = {
     en: [["Fox", "Owl", "Bear", "Cat", "Hare", "Crane", "Otter", "Panda"], ["Blue", "Red", "Gold", "Jade", "Violet", "Silver", "Coral", "Mint"]],
     vi: [["Mèo", "Cáo", "Gấu", "Cú", "Hổ", "Rùa", "Thỏ", "Sếu"], ["Xanh", "Đỏ", "Vàng", "Tím", "Hồng", "Bạc", "Cam", "Ngọc"]],
   };
-  var sheet = null;
 
   function vietnamese() {
     return document.documentElement.lang === "vi";
@@ -245,115 +247,47 @@
     return (vi ? animal + " " + colour : colour + " " + animal) + " " + (10 + (r[2] % 90));
   }
 
-  function closeSheet() {
-    if (sheet && sheet.parentNode) {
-      sheet.parentNode.removeChild(sheet);
-    }
-    sheet = null;
-  }
-
-  function askName(then) {
+  // Answers whether the player has a name: false when they cancelled.
+  function askName() {
     var dev = window.arcadeDevice;
-    if (!dev || dev.nickname() || sheet) {
-      if (!sheet) then();
-      return;
+    if (!dev || dev.nickname()) {
+      return Promise.resolve(true);
     }
     var vi = vietnamese();
     var t = function (en, v) {
       return vi ? v : en;
     };
-    var el = function (tag, css, text) {
-      var e = document.createElement(tag);
-      e.style.cssText = css;
-      if (text) e.textContent = text;
-      return e;
-    };
-    var button = "min-height:48px;min-width:96px;padding:0 18px;border-radius:14px;font:600 17px 'Be Vietnam Pro',system-ui,sans-serif;cursor:pointer;";
-    sheet = el("div", "position:fixed;inset:0;z-index:30;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;box-sizing:border-box;background:rgba(3,8,22,.72);");
-    sheet.id = "arcade-name-sheet";
-    sheet.setAttribute("role", "dialog");
-    sheet.setAttribute("aria-modal", "true");
-    var box = el("div", "width:100%;max-width:400px;box-sizing:border-box;padding:20px 18px;border-radius:20px;background:#0f1a33;border:2px solid #3fe0ff;color:#fff;font:16px 'Be Vietnam Pro',system-ui,sans-serif;");
-    var title = el("div", "font:600 21px 'Be Vietnam Pro',system-ui,sans-serif;margin-bottom:6px;", t("Your name at the tables", "Tên của bạn ở bàn chơi"));
-    title.id = "arcade-name-title";
-    sheet.setAttribute("aria-labelledby", title.id);
-    var note = el("div", "color:#b8c6e8;font-size:15px;margin-bottom:14px;", t("Others at the table see it. You can change it later in Profile.", "Người cùng bàn sẽ thấy tên này. Bạn có thể đổi sau trong Hồ sơ."));
-    var input = el("input", "width:100%;box-sizing:border-box;height:52px;padding:0 14px;border-radius:12px;border:2px solid #3a4f7a;background:#071226;color:#fff;font:18px 'Be Vietnam Pro',system-ui,sans-serif;");
-    input.type = "text";
-    input.maxLength = 16;
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.setAttribute("enterkeyhint", "done");
-    input.setAttribute("aria-label", t("Name", "Tên"));
-    input.value = suggestion(vi);
-    var why = el("div", "min-height:22px;margin:8px 2px;color:#ffb36b;font-size:15px;");
-    why.setAttribute("role", "alert");
-    var row = el("div", "display:flex;gap:10px;justify-content:space-between;");
-    var again = el("button", button + "background:#0f1a33;color:#3fe0ff;border:2px solid #3fe0ff;", t("Another name", "Tên khác"));
-    again.id = "arcade-name-again";
-    again.type = "button";
-    var ok = el("button", button + "background:#3fe0ff;color:#06101f;border:0;", "OK");
-    ok.id = "arcade-name-ok";
-    ok.type = "button";
-    var cancel = el("button", button + "display:block;width:100%;margin-top:10px;background:transparent;color:#b8c6e8;border:2px solid #3a4f7a;", t("Cancel", "Huỷ"));
-    cancel.id = "arcade-name-cancel";
-    cancel.type = "button";
-    row.appendChild(again);
-    row.appendChild(ok);
-    [title, note, input, why, row, cancel].forEach(function (e) {
-      box.appendChild(e);
-    });
-    sheet.appendChild(box);
-    document.body.appendChild(sheet);
-    // A mouse and keyboard: type at once (a phone keeps its keyboard down
-    // until the player taps the field).
-    if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
-      input.focus();
-      input.select();
-    }
-    // Cancel: no name, no table; back to the lobby with nothing changed.
-    cancel.onclick = function () {
-      closeSheet();
-      fail("no_name");
-    };
-    again.onclick = function () {
-      input.value = suggestion(vi);
-      why.textContent = "";
-      input.focus();
-    };
-    var busy = false;
-    var done = function () {
-      if (busy) return;
+    var check = function (value) {
       var before = dev.nickname();
-      dev.setNickname(input.value);
+      dev.setNickname(value);
       var name = dev.nickname();
       if (!name) {
-        why.textContent = t("Use letters and numbers.", "Hãy dùng chữ và số.");
-        return;
+        return t("Use letters and numbers.", "Hãy dùng chữ và số.");
       }
-      busy = true;
-      ok.disabled = true;
       var push = window.arcadeNetNickname ? window.arcadeNetNickname(name, true) : Promise.resolve(200);
-      push.then(function (code) {
-        busy = false;
-        ok.disabled = false;
+      return push.then(function (code) {
         if (code === 422 || code === 400) {
           // Refused by the server's filter: the device keeps no such name
           // and the sheet stays until one is taken.
           dev.restoreNickname(before);
-          why.textContent = t("Please pick another name.", "Hãy chọn tên khác.");
-          return;
+          return t("Please pick another name.", "Hãy chọn tên khác.");
         }
         // Taken, or not this time (too many changes today, no network):
         // the name stays on this device and is sent again later.
-        closeSheet();
-        then();
+        return "";
       });
     };
-    ok.onclick = done;
-    input.onkeydown = function (e) {
-      if (e.key === "Enter") done();
+    var opts = {
+      body: t("Others at the table see it. You can change it later in Profile.", "Người cùng bàn sẽ thấy tên này. Bạn có thể đổi sau trong Hồ sơ."),
+      max: 16,
+      extra: [t("Another name", "Tên khác"), function () {
+        return suggestion(vi);
+      }],
+      check: check,
     };
+    return window.arcadeSheet.ask(t("Your name at the tables", "Tên của bạn ở bàn chơi"), suggestion(vi), opts).then(function (name) {
+      return name !== null;
+    });
   }
 
   function join(kind, arg) {
@@ -373,9 +307,17 @@
       queue = [];
       window.clearTimeout(retryTimer);
       retryTimer = 0;
-      // A new table: a name first, if the player has none.
-      askName(function () {
-        if (!leaving && mine === attempt) send_join(kind, arg, n, mine);
+      // A new table: a name first, if the player has none. Cancel: no name,
+      // no table; back to the lobby with nothing changed.
+      askName().then(function (named) {
+        if (leaving || mine !== attempt) {
+          return;
+        }
+        if (named) {
+          send_join(kind, arg, n, mine);
+        } else {
+          fail("no_name");
+        }
       });
       return;
     }
@@ -564,7 +506,7 @@
   function leave() {
     leaving = true;
     attempt += 1;
-    closeSheet();
+    window.arcadeSheet.cancel();
     window.clearTimeout(retryTimer);
     retryTimer = 0;
     if (ws && ws.readyState === 1) {
@@ -596,42 +538,39 @@
       navigator.share({ title: "Neon Arcade", text: text, url: link }).catch(function () {});
       return;
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(link).then(
-        function () {
-          window.alert(say(lang, "Link copied: send it in Zalo or Messenger.\n", "Đã sao chép liên kết: gửi qua Zalo hoặc Messenger.\n") + link);
-        },
-        function () {
-          window.prompt(say(lang, "Copy this link and send it to your friends", "Sao chép liên kết này và gửi cho bạn bè"), link);
-        }
-      );
-      return;
-    }
-    window.prompt(say(lang, "Copy this link and send it to your friends", "Sao chép liên kết này và gửi cho bạn bè"), link);
+    var shown = link;
+    window.arcadeSheet.clip(shown).then(function (copied) {
+      var title = copied
+        ? say(lang, "Link copied: send it in Zalo or Messenger.", "Đã sao chép liên kết: gửi qua Zalo hoặc Messenger.")
+        : say(lang, "Copy this link and send it to your friends", "Sao chép liên kết này và gửi cho bạn bè");
+      window.arcadeSheet.copy(title, shown);
+    });
   }
 
   function enterCode(flags) {
     var lang = flags & 1;
     var requested = flags & 4 ? "lantern_quays" : flags & 2 ? "poker" : "tien_len";
-    var raw = window.prompt(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "");
-    var closed = ((prompted >> 2) + 1) * 4;
-    prompted = closed;
-    if (raw === null) {
-      return;
-    }
-    var code = raw.toUpperCase().replace(/[^0-9A-Z]/g, "");
-    // Also accept a pasted link.
-    var m = new RegExp("[?&]room=(" + CODE + ")", "i").exec(raw);
-    if (m) m[1] = m[1].toUpperCase();
-    if (m) {
-      code = m[1];
-    }
-    if (!CODE_RE.test(code)) {
-      prompted = closed + 2;
-      return;
-    }
-    prompted = closed + 1;
-    join(3, prefix(requested) + code);
+    prompted |= 3;
+    window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "").then(function (raw) {
+      var closed = ((prompted >> 2) + 1) * 4;
+      prompted = closed;
+      if (raw === null) {
+        return;
+      }
+      var code = raw.toUpperCase().replace(/[^0-9A-Z]/g, "");
+      // Also accept a pasted link.
+      var m = new RegExp("[?&]room=(" + CODE + ")", "i").exec(raw);
+      if (m) m[1] = m[1].toUpperCase();
+      if (m) {
+        code = m[1];
+      }
+      if (!CODE_RE.test(code)) {
+        prompted = closed + 2;
+        return;
+      }
+      prompted = closed + 1;
+      join(3, prefix(requested) + code);
+    });
   }
 
   function writeString(text, ptr, cap) {
@@ -724,5 +663,5 @@
       return table;
     },
   };
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_tables", version: 2 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_tables", version: 3 });
 })();

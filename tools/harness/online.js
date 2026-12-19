@@ -245,21 +245,16 @@ async function runViewport(browser, site, api, viewport, opts) {
   const account = () => page.evaluate((k) => JSON.parse(window.localStorage.getItem(k) || "null"), ACCOUNT_KEY);
   const stored = (key) => page.evaluate((k) => window.localStorage.getItem("retro-wasm-arcade:" + k), key);
 
-  // Dialogs (prompts and confirms) are answered from this queue; the
-  // default value of each prompt is kept for the checks.
-  const answers = [];
-  const dialogs = [];
-  page.on("dialog", (dialog) => {
-    dialogs.push({ type: dialog.type(), message: dialog.message(), value: dialog.defaultValue() });
-    const next = answers.shift();
-    (next === false ? dialog.dismiss() : dialog.accept(typeof next === "string" ? next : undefined)).catch(() => {});
-  });
-
   let rec = null;
   let expectedFailures = null;
   const issue = (kind, text) => {
     if (rec && !(expectedFailures && expectedFailures.test(text))) rec.issues.push({ kind, text });
   };
+  // The page asks in its own sheet (web/arcade_sheet.js), never the browser's.
+  page.on("dialog", (dialog) => {
+    issue("browser dialog", dialog.message());
+    dialog.dismiss().catch(() => {});
+  });
   page.on("console", (m) => {
     if (m.type() === "error" || m.type() === "warning") issue(`console ${m.type()}`, m.text());
   });
@@ -341,12 +336,39 @@ async function runViewport(browser, site, api, viewport, opts) {
     await page.keyboard.press("Escape");
     const shut = await d.until((a) => !a.targets.pick_tien_len, 20);
     check("Esc closes the pick sheet", Boolean(shut), "still open");
+    if (viewport.name === "phone-portrait") {
+      // A room code with the phone's keyboard up: the visual viewport (what
+      // iOS reports) made 336 px shorter; the sheet must stay above it.
+      const keyboard = 336;
+      await d.reveal("card_code", 6);
+      await d.press("card_code", 2);
+      await d.until((a) => a.targets.pick_tien_len, 20);
+      await d.press("pick_tien_len", 2);
+      await page.getByRole("dialog", { name: "Room code" }).waitFor({ timeout: 60000 });
+      const low = await page.evaluate((k) => {
+        const v = window.visualViewport;
+        const h = v.height - k;
+        Object.defineProperty(v, "height", { configurable: true, get: () => h });
+        v.dispatchEvent(new Event("resize"));
+        return Math.max(...[...document.querySelectorAll("#arcade-sheet input, #arcade-sheet button")].map((e) => e.getBoundingClientRect().bottom));
+      }, keyboard);
+      await shot("code", `the room code sheet, a phone keyboard over the lower ${keyboard} px`);
+      check("with the keyboard up, the code field and its buttons stay above it", low <= viewport.height - keyboard, `lowest edge at ${low} px`);
+      await d.sheet(false);
+      await page.evaluate(() => {
+        delete window.visualViewport.height;
+        window.visualViewport.dispatchEvent(new Event("resize"));
+      });
+      await d.frames(6);
+      check("a cancelled code sheet joins nothing", (await page.evaluate(() => window.arcadeTables.status())) === 0, "a join began");
+    }
   });
 
   let finished = null;
   await record("online-run", async ({ check, shot }) => {
+    const opened = calls.length;
     await d.open(site.url, query({ game: "hook_miner" }));
-    const ticket = await waitCall((c) => c.path === "/v1/runs" && c.method === "POST");
+    const ticket = await waitCall((c) => c.path === "/v1/runs" && c.method === "POST" && calls.indexOf(c) >= opened);
     const taken = Date.now();
     check("a run ticket is taken when the game starts", ticket && ticket.status === 201 && ticket.body && ticket.body.game === "hook_miner", ticket ? `HTTP ${ticket.status}` : "no request");
     const pause = () => (d.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
@@ -358,7 +380,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.until((a) => !a.paused, 30);
     const st = await playToLoss();
     check("the run scores and ends", st.score > 0 && st.status === "lost", `score ${st.score}, ${st.status}`);
-    finished = await waitCall((c) => c.path === "/v1/runs/finish" && c.method === "POST");
+    finished = await waitCall((c) => c.path === "/v1/runs/finish" && c.method === "POST" && calls.indexOf(c) >= opened);
     check("the result is sent with the ticket and accepted", finished && finished.status === 200, finished ? `HTTP ${finished.status} ${JSON.stringify(finished.body)}` : "no request");
     const points = finished && finished.body ? finished.body.points : -1;
     check(`the server gives points for score ${st.score}`, points > 0, `points ${points}`);
@@ -497,6 +519,29 @@ async function runViewport(browser, site, api, viewport, opts) {
     check(`buttons at least ${MIN_TARGET} px and inside the window`, problems.length === 0, problems.join("; "));
     await d.frames(4);
     await shot("", "profile with the online account card");
+    if (google) {
+      // Linked with Google (the server's answer says so here: linking needs
+      // Google itself): SIGN OUT asks first, the focus on Cancel, and Cancel
+      // signs nothing out.
+      await page.route(`${base}/v1/me`, async (route) => {
+        const r = await route.fetch();
+        const body = await r.json().catch(() => null);
+        await route.fulfill(body ? { response: r, json: { ...body, google: true } } : { response: r });
+      });
+      await d.open(site.url, query({}));
+      await waitCall((c) => c.path === "/v1/me" && c.body && c.body.google === true);
+      await d.frames(6);
+      await tab("tab_profile", "profile");
+      check("a linked account offers SIGN OUT", await d.reveal("sign_out", 10), "never in view");
+      await d.press("sign_out", 2);
+      await page.getByRole("dialog", { name: "Sign out on this device?" }).waitFor({ timeout: 60000 });
+      await shot("sign-out", "the sign-out confirm");
+      const focus = await page.evaluate(() => document.activeElement && document.activeElement.id);
+      await d.sheet(false);
+      await d.frames(6);
+      await page.unroute(`${base}/v1/me`);
+      check("SIGN OUT asks first, the focus on Cancel, and Cancel signs nothing out", focus === "arcade-sheet-cancel" && !calls.some((c) => c.path === "/v1/signout"), `focus on ${focus}`);
+    }
   });
 
   if (viewport.name !== "desktop") {
@@ -510,8 +555,8 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.frames(6);
     await tab("tab_profile", "profile");
     // The nickname typed into the page goes to the server.
-    answers.push("Tiến Lê");
     await d.press("nickname", 2);
+    await d.sheet("Tiến Lê");
     const put = await waitCall((c) => c.path === "/v1/me/nickname");
     check("a new nickname is sent to the server", put && put.status === 200 && put.body && put.body.nickname === "Tiến Lê", put ? `HTTP ${put.status} ${JSON.stringify(put.body)}` : "no request");
     const mine = await account();
@@ -519,27 +564,30 @@ async function runViewport(browser, site, api, viewport, opts) {
     const row = board.data.top.find((r) => r.me);
     check("the board shows it", row && row.nickname === "Tiến Lê", JSON.stringify(row));
 
-    // SHOW CODE: the page shows the stored recovery code.
+    // SHOW CODE: the page shows the stored recovery code, and once the sheet
+    // is closed no field, text or address on the page holds it.
     await d.reveal("copy_code", 10);
-    const before = dialogs.length;
-    answers.push(false);
     await d.press("copy_code", 2);
-    await d.frames(6);
-    const shownCode = dialogs[before];
-    check("SHOW CODE shows this account's recovery code", shownCode && shownCode.value === mine.recovery, shownCode ? "another value" : "no dialog");
+    const field = page.locator("#arcade-sheet input");
+    await field.waitFor({ timeout: 60000 });
+    const shownCode = await field.inputValue();
+    check("SHOW CODE shows this account's recovery code", shownCode === mine.recovery, "another value");
+    await d.sheet(true);
+    const left = await page.evaluate((code) => [...document.querySelectorAll("input")].some((e) => e.value === code) || document.body.innerText.includes(code) || location.href.includes(code), mine.recovery);
+    check("closed, the sheet leaves the code nowhere on the page", !left, "the code is still on the page");
 
     // ENTER CODE: another device's code moves this device to that account,
     // after warning that this account's points are replaced.
     const other = await client(base).player("Second Device", 1000);
     await sleep(3200);
     await client(base).finish(other);
-    answers.push(other.recovery.toLowerCase(), true);
     await d.reveal("use_code", 10);
     await d.press("use_code", 2);
+    await d.sheet(other.recovery.toLowerCase());
+    const warning = await d.sheet(true, /points/);
     const recovered = await waitCall((c) => c.path === "/v1/recover");
     check("the code is accepted", recovered && recovered.status === 200, recovered ? `HTTP ${recovered.status}` : "no request");
-    const warned = dialogs.slice(before + 1).some((x) => x.type === "confirm" && /points/.test(x.message));
-    check("the player is warned first that this device's points stay on the old account", warned, dialogs.map((x) => x.type).join(","));
+    check("the player is warned first that this device's points stay on the old account", /points/.test(warning), warning);
     for (let i = 0; i < 60 && (await account()).id !== other.id; i++) await d.frames(1);
     check("this device now plays as the other account", (await account()).id === other.id, "account id unchanged");
     const me2 = await waitCall((c) => c.path === "/v1/me" && c.body && c.body.id === other.id);
@@ -581,17 +629,17 @@ async function runViewport(browser, site, api, viewport, opts) {
 // suggestion) and presses OK. Returns what it saw.
 async function nameFirst(p, { name = null, reroll = false, shot = null } = {}) {
   const page = p.page;
-  await page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
-  const first = await page.inputValue("#arcade-name-sheet input");
+  await page.waitForSelector("#arcade-sheet input", { timeout: 60000 });
+  const first = await page.inputValue("#arcade-sheet input");
   let second = first;
   if (reroll) {
-    await page.click("#arcade-name-again");
-    second = await page.inputValue("#arcade-name-sheet input");
+    await page.click("#arcade-sheet-extra");
+    second = await page.inputValue("#arcade-sheet input");
   }
   if (shot) await shot();
-  if (name) await page.fill("#arcade-name-sheet input", name);
-  await page.click("#arcade-name-ok");
-  await page.waitForSelector("#arcade-name-sheet", { state: "detached", timeout: 60000 });
+  if (name) await page.fill("#arcade-sheet input", name);
+  await page.click("#arcade-sheet-ok");
+  await page.waitForSelector("#arcade-sheet", { state: "detached", timeout: 60000 });
   return { first, second };
 }
 
@@ -986,19 +1034,19 @@ async function runTable(browser, site, api, opts) {
     await b.d.open(site.url, query({ room: code }));
     // The friend first types a name the server's filter refuses: the sheet
     // stays open with the reason, and the device keeps no name.
-    await b.page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
-    await b.page.fill("#arcade-name-sheet input", "Admin");
+    await b.page.waitForSelector("#arcade-sheet input", { timeout: 60000 });
+    await b.page.fill("#arcade-sheet input", "Admin");
     b.expect422 = true;
-    await b.page.click("#arcade-name-ok");
+    await b.page.click("#arcade-sheet-ok");
     await b.page.waitForFunction(() => {
-      const el = document.querySelector("#arcade-name-sheet [role=alert]");
+      const el = document.querySelector("#arcade-sheet [role=alert]");
       return el && el.textContent.length > 0;
     }, null, { timeout: 60000 });
     for (const end = Date.now() + 60000; b.seen422 === 0 && Date.now() < end; ) await b.page.waitForTimeout(50);
     b.expect422 = false;
     check("the browser's console line for the refused name's 422 arrives before the next step", b.seen422 > 0, `${b.seen422} seen`);
     const refusedName = await b.page.evaluate(() => window.arcadeDevice.nickname());
-    check("a name the server refuses keeps the sheet open, with the reason, and is not kept", (await b.page.$("#arcade-name-sheet")) !== null && refusedName === "", JSON.stringify(refusedName));
+    check("a name the server refuses keeps the sheet open, with the reason, and is not kept", (await b.page.$("#arcade-sheet")) !== null && refusedName === "", JSON.stringify(refusedName));
     await shot(b, "name", "the name sheet on the phone, from the share link: a refused name");
     // Then a name of their own (Vietnamese letters).
     await nameFirst(b, { name: "Minh Châu" });
@@ -1249,7 +1297,7 @@ async function runTable(browser, site, api, opts) {
     }).filter((m) => m && m.t === "state" && ((m.hand && m.hand.n === 2) || (m.result && m.result.n === 2)));
     rec.notes.push(`hand 2 on the desktop: ${handTwo.length} states, phases ${[...new Set(handTwo.map((m) => m.phase))].join("/")}, last ply ${Math.max(0, ...handTwo.map((m) => (m.hand ? m.hand.ply : 0)))}, result ${JSON.stringify((handTwo.find((m) => m.result) || {}).result || null)}`);
     rec.notes.push(`after PLAY AGAIN: desktop ${trace.a.join(" > ")} (${aDone} ms), phone ${trace.b.join(" > ")} (${Date.now() - againAt} ms)`);
-    check("a player who has a name is not asked again", (await a.page.$("#arcade-name-sheet")) === null && (await b.page.$("#arcade-name-sheet")) === null, "a name sheet is open");
+    check("a player who has a name is not asked again", (await a.page.$("#arcade-sheet")) === null && (await b.page.$("#arcade-sheet")) === null, "a name sheet is open");
     check("PLAY AGAIN on both deals the next hand at the same table", pa.hand >= 2 && pb.hand === pa.hand && pa.code === code, `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}, errors ${pa.error} / ${pb.error}`);
     if (pb.screen === "error" || pa.screen === "error") {
       for (const p of [a, b]) {
@@ -1321,10 +1369,10 @@ async function runTable(browser, site, api, opts) {
     pc = await until(c, (x) => x.online && x.screen === "lobby", 60);
     await c.d.point(pc.create[0], pc.create[1], 1);
     // Cancel on the name sheet: no table, the reason, back to the lobby; then again with a name.
-    await c.page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
-    await c.page.click("#arcade-name-cancel");
+    await c.page.waitForSelector("#arcade-sheet input", { timeout: 60000 });
+    await c.page.click("#arcade-sheet-cancel");
     pc = await until(c, (x) => x.screen === "error", 300);
-    check("Cancel on the name sheet opens no table and says why", pc.screen === "error" && pc.error === "no_name" && (await c.page.$("#arcade-name-sheet")) === null, `${pc.screen} ${pc.error}`);
+    check("Cancel on the name sheet opens no table and says why", pc.screen === "error" && pc.error === "no_name" && (await c.page.$("#arcade-sheet")) === null, `${pc.screen} ${pc.error}`);
     await c.d.point(pc.back[0], pc.back[1], 1);
     pc = await until(c, (x) => x.screen === "lobby", 120);
     await c.d.frames(10);

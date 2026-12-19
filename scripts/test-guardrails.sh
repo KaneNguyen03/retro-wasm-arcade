@@ -93,6 +93,10 @@ case_run fail "localhost origins turned on in a deploy config" "server/wrangler.
 case_run fail "a development-only variable passed by a deploy script" "scripts/deploy-api.sh::npx wrangler deploy --var RANK_BUDGET_TEST:1"
 case_run pass "a deploy config without development-only variables" "server/wrangler.toml::ALLOWED_ORIGINS = \"https://arcade.example\"" "scripts/deploy-api.sh::npx wrangler deploy"
 case_run pass "a development-only variable read by the code or the harness" "server/src/index.ts::if (env.RANK_BUDGET_TEST) {}" "tools/harness/online.js::args.push(\"--var\", \"RANK_BUDGET_TEST:1\");"
+case_run fail "the browser's prompt in web/" "web/arcade_net.js::var code = window.prompt(\"Code\", \"\");"
+case_run fail "a bare confirm in web/" "web/a.js::if (confirm (\"Sure?\")) go();"
+case_run fail "an alert in the page's script" "web/index.html::<script>alert(\"x\")</script>"
+case_run pass "the page's own sheet, and the vendored loader's alert" "web/a.js::window.arcadeSheet.confirm(\"Sure?\"); sheet.prompt(1);" "web/gl.js::alert(message);"
 
 if [[ $failures -eq 0 ]]; then
   echo "guardrails self-test: $cases cases passed"

@@ -39,10 +39,10 @@ async function tableMove(d) {
 }
 
 async function nameFirst(page, name) {
-  await page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
-  if (name) await page.fill("#arcade-name-sheet input", name);
-  await page.click("#arcade-name-ok");
-  await page.waitForSelector("#arcade-name-sheet", { state: "detached", timeout: 60000 });
+  await page.waitForSelector("#arcade-sheet input", { timeout: 60000 });
+  if (name) await page.fill("#arcade-sheet input", name);
+  await page.click("#arcade-sheet-ok");
+  await page.waitForSelector("#arcade-sheet", { state: "detached", timeout: 60000 });
 }
 
 function statesOf(frames) {

@@ -84,16 +84,16 @@ module.exports = async function runQuays(browser, site, api, opts, viewports, ac
     for (let i = 1; i < 4; i++) {
       const player = await open(i, i === 2 ? { game } : Object.fromEntries(link.searchParams));
       if (i === 2) {
-        player.page.once("dialog", (dialog) => dialog.dismiss());
         await player.d.press("q_join", 1);
+        await player.d.sheet(false);
         await wait(player, (v, t) => v.state === "setup" && t.q_join, "cancelled code prompt");
-        player.page.once("dialog", (dialog) => dialog.accept("abc"));
         await player.d.press("q_join", 1);
+        await player.d.sheet("abc");
         await wait(player, (v, t) => v.state === "error" && t.q_exit, "retry after a malformed code");
         await player.d.press("q_exit", 1);
         await wait(player, (v, t) => v.state === "setup" && t.q_join, "join after invalid code");
-        player.page.once("dialog", (dialog) => dialog.accept(code.toLowerCase()));
         await player.d.press("q_join", 1);
+        await player.d.sheet(code.toLowerCase());
       }
       const v = await wait(player, room(i + 1), "seat");
       check(`seat ${i + 1} joins the same private room without host controls`, v.me === i && v.code === code && !(await player.d.state()).targets.q_begin);
