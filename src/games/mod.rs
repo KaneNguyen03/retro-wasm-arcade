@@ -243,6 +243,21 @@ pub trait ArcadeGame {
     fn ranked(&self) -> bool {
         self.listed()
     }
+
+    /// The sound the hub plays as the run ends, if any.
+    fn end_sound(&self) -> Option<crate::sound::Sfx> {
+        Some(if self.status() == Status::Won { crate::sound::Sfx::Win } else { crate::sound::Sfx::Lose })
+    }
+
+    /// Whether the results card shows the score and the best, as an arcade
+    /// game's does; a card table's leaves them out unless it says so.
+    fn shows_score(&self) -> bool {
+        self.chrome() == Chrome::Arcade
+    }
+
+    /// The results card's line under the score in place of the record, such
+    /// as the session's best; empty keeps the record.
+    fn best_line(&self, _out: &mut String) {}
 }
 
 /// How many games of `games` are listed: they come first, in menu order.

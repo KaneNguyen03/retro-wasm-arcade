@@ -146,14 +146,21 @@ no server for anything is not checked here (the check runs with no server
 at all): `an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run`
 in `src/main.rs` is the cover.
 
-**Solitaire** (`solitaire`, unlisted too). The same three gates as Bomb
-Factory, then: every pile and New deal is a target of 44 px or more inside
-the window, and the field is drawn. Each deal is one the hints win, so the
-check taps the pile each hint moves from (`hint` in the probe, a target
-name) until the deal is won, with a second of game time between taps (a
-quicker second tap on the pile a card just went to plays that card's next
-place).
-Pictures: a fresh deal, 40 taps in (`-mid`) and the win (`-won`).
+**Solitaire** (`solitaire`, unlisted too). The same unlisted checks as
+Bomb Factory (`openUnlisted`), then: every pile, Undo, Hint and New deal is
+a target of 44 px or more inside the window, and the field is drawn. Two
+taps on Hint show a move, play nothing and cost once. Each deal is one the
+hints win, so the check taps the pile each hint moves from (`hint` in the
+probe, a target name) until the deal is won, with a second of game time
+between taps (a quicker second tap on the pile a card just went to plays
+that card's next place) and one Undo on the way; the score must be the
+engine's tally less 15, and the results card must give its reason, play
+again and the lobby. Then `solitaire-nomove`, in Vietnamese
+(`ui.lang`, put back after), opens `&deal=` a deal the hints lose
+(`SOLITAIRE_STALLS`, the deal `src/games/solitaire.rs` tests), plays its
+hints to the banner, and one tap on New deal must end the run. Pictures: a
+fresh deal with its buttons, a hint (`-hint`), the win (`-won`) and the
+banner (`solitaire-nomove`).
 
 **Frame time.** The median wall-clock time per frame of the menu and of each
 game is measured over eight frames and shown in the terminal and the contact

@@ -405,7 +405,8 @@ strings! {
     TlStuckTag TlSpadeDouble TlSpadeShort TlFast TlSession TlUnits TlNoTwoFinish TlHoldCombos TlBombHint
     TlPayLocked PkTimesBlind TlSingle TlRun TlPairsRun TlSpade TlClub TlDiamond TlHeart TlTurnMust TlTurnBeat
     TlTurnPassed TlTurnOut TlMustBeat TlCantBeat TlPlayCombo TlPlace1 TlPlace2 TlPlace3 TlPlace4 TlHintOf
-    DragMode DragArrange DragSelect SolName SolLine SolNewDeal SolWhyWon SolWhyStuck SolWhyCap SolWhyDealt
+    DragMode DragArrange DragSelect SolName SolLine SolNewDeal SolWhyWon SolWhyStuck SolWhyCap SolWhyDealt SolHint SolUndo
+    SolDealAgain SolNoMove SolSessionBest
 }
 
 /// An amount as the card screens write it: thousands grouped the current

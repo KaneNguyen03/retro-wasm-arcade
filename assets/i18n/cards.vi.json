@@ -257,6 +257,11 @@
   "SolNewDeal": "Ván mới",
   "SolWhyWon": "Xếp xong 52 lá sau {} nước",
   "SolWhyStuck": "Hết nước đi · {} lá về đích",
-  "SolWhyCap": "Đã đi {} nước · {} lá về đích",
-  "SolWhyDealt": "Chia ván mới · {} lá về đích"
+  "SolWhyCap": "{} nước · {} lá về đích",
+  "SolWhyDealt": "Chia ván mới · {} lá về đích",
+  "SolHint": "Gợi ý −{}",
+  "SolUndo": "Hoàn tác −{}",
+  "SolDealAgain": "Nhấn lần nữa để chia",
+  "SolNoMove": "Không còn nước đi có ích",
+  "SolSessionBest": "Cao nhất phiên này {}"
 }
