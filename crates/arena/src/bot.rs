@@ -58,8 +58,36 @@
 //! (each canister out goes off once in one, at most 64 of them) and five
 //! searches over the [`CELLS`] tiles.
 
-use crate::{along, centre, index, Arena, Canister, Cell, Input, Seat, Tile, CELLS, COLS, DOWN, LEFT, NEVER, RIGHT, TILE, UNITS_PER_TICK, UP};
+use crate::{along, centre, index, Arena, Canister, Cell, Input, Seat, Tile, ASSEMBLY_HALL, CELLS, COLS, DOWN, LEFT, NEVER, RIGHT, SEATS, TILE, UNITS_PER_TICK, UP};
+use alloc::vec::Vec;
 use rng::Rng;
+
+/// [`Arena::hash`] of [`golden_round`] once it is over, on every target.
+pub const GOLDEN_HASH: u64 = 0x21a6_072d_bd4d_5aba;
+
+/// The round of bots the tests pin and the client plays again in the
+/// browser: Normal, Easy, Normal and Easy on the Assembly Hall from seed 7.
+pub fn golden_round() -> Arena {
+    round_of_bots(&[NORMAL, EASY, NORMAL, EASY], 7)
+}
+
+/// A whole round of bots at `levels`, one a seat from seat 0, drawing one
+/// number a tick from a generator seeded with `seed`.
+pub fn round_of_bots(levels: &[Level], seed: u64) -> Arena {
+    let mut arena = Arena::new(&ASSEMBLY_HALL, levels.len().min(SEATS) as u8);
+    let mut bots: Vec<Bot> = levels.iter().map(|level| Bot::new(*level)).collect();
+    let (mut rng, mut events) = (Rng::new(seed), Vec::new());
+    while !arena.over {
+        let random = rng.next_u64() as u32;
+        let mut inputs = [Input::default(); SEATS];
+        for ((input, bot), seat) in inputs.iter_mut().zip(&mut bots).zip(0u8..) {
+            *input = bot.input(&arena, seat, random);
+        }
+        events.clear();
+        arena.step(&inputs, random, &mut events);
+    }
+    arena
+}
 
 /// How far a bot goes for a pickup, in tiles.
 pub const NEAR: u8 = 6;
