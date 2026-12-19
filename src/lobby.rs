@@ -489,7 +489,7 @@ impl Lobby {
             start = self.pick_sheet(cx, taps);
         }
         if self.sheet.is_none() && self.pick.is_none() && taps.enabled {
-            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7];
+            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8];
             for (i, k) in keys.iter().enumerate().take(cx.games.len()) {
                 if is_key_pressed(*k) {
                     start = Some(i);

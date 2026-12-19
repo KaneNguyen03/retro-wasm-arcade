@@ -160,10 +160,9 @@ plays asks no server for a ticket and reports no run is not checked here
 `a_round_a_tests_bot_plays_in_a_listed_game_takes_no_ticket_and_reports_no_run`
 in `src/main.rs` is the cover.
 
-**An unlisted game** (`solitaire`, `ArcadeGame::listed`). It must not be
-in `window.arcade.games`; its link without `?seed=` must show the lobby;
-with it, in a test run, the game must open and be running (`openUnlisted`).
-Then every pile, Undo, Hint and New deal must be
+**Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
+must show in the lobby (photographed: `-lobby`), and its link without
+`?seed=` must open it. Then, in a test run, every pile, Undo, Hint and New deal must be
 a target of 44 px or more inside the window, and the field is drawn. Two
 taps on Hint show a move, play nothing and cost once. Each deal is one the
 hints win, so the check taps the pile each hint moves from (`hint` in the
@@ -337,6 +336,7 @@ What the players reach, all asserted through `window.arcade`:
 | Star Flock | sliding under the flock | worn down when parked (fast-forwarded) | the game has no win |
 | Tiến lên | tapping the cards the HINT button would pick (from the probed hand), then PLAY or PASS, until it wins a round | playing the whole `?seed=1` hand that way in the beginner room: 3rd place (unit test `the_browser_script_plays_the_seed_one_deal_to_a_loss`) | **not played**: a win depends on the deal; unit tests `going_out_first_wins_and_last_loses`, `a_full_hand_ends_with_a_ranking_and_the_place_scores` |
 | Lantern Quays | starting with one bot, rolling and buying the first city | two humans, the second invests while the first passes, sells or takes the second's lots over | reverse the two strategies and finish all 12 rounds |
+| Xếp bài (Solitaire) | tapping the pile the hint moves from (the probed `hint`) until a card is home | **not in this loop**: the `solitaire-nomove` scene plays a stalled deal to New deal (a test run is never ranked, so the loop's points check cannot apply) | **not in this loop**: the `solitaire` scene wins a deal by the hints' piles, with one hint and one undo |
 
 For Lantern Quays the JSON in `state.probe` reports the screen, people, bots,
 move count (`ply`), turn, winner mask and wealth per seat. Online it includes

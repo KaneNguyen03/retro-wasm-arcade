@@ -3,8 +3,8 @@
 The card games share one rules engine, the crate `crates/cards` (no
 drawing, no dependencies, `no_std` with `alloc`), so that the browser game
 and the server behind the online tables run exactly the same rules.
-On it: **Tiến lên** and **Poker** (done), **Xếp bài** (Solitaire: its rules and an
-unlisted client are in), then planned **Phỏm**, **Mậu binh** and **Xì dách**.
+On it: **Tiến lên**, **Poker** and **Xếp bài** (Solitaire) (done), then planned
+**Phỏm**, **Mậu binh** and **Xì dách**.
 
 Card games here are for fun. Offline, against bots, they are practice:
 the arcade score is the only reward and no coins are won or lost. At
@@ -623,9 +623,9 @@ back asks before leaving.
 
 Klondike, the public-domain patience game, for one player:
 `crates/cards/src/solitaire.rs`. The rules engine is in, and a client
-played by clicking, tapping or dragging, with hints and undo (below,
-unlisted); the listing comes next. It is this hub's own game:
-none of another product's names, card backs, layout or win animation.
+played by clicking, tapping or dragging, with hints and undo (below), in
+the lobby since 2026-12-19. It is this hub's own game: none of another
+product's names, card backs, layout or win animation.
 
 **Rules chosen.** Seven columns dealt one to seven cards, the top one face
 up; the other 24 are the stock. One card is drawn at a time and the waste
@@ -698,16 +698,17 @@ first of its draws the hints win; a stuck table stays stuck.
 
 ### Solitaire in the arcade
 
-`src/games/solitaire.rs`, unlisted (`ArcadeGame::listed`): in no lobby
-list, no ticket, no run, opened only by a test link,
-`?game=solitaire&seed=...` (and `&deal=N` for the deal of seed N as it
-is). A link with `?seed=` is a test run: its probe shows the next hint, so
-such a run is never ranked (`ranked` is false there, as for Bomb
-Factory's bots). Its title follows the language, "Xếp bài" in Vietnamese
-and "Solitaire" in English, in the lobby as in the app bar: it is a common
-name, not a brand. The hub's start deals it, from `?seed=` or the
-clock through `Table::winnable`. The deal's seed is the client's own, also
-once the game is listed: the server does not replay a run, and any client
+`src/games/solitaire.rs`, in the lobby's grid of games, after the card
+hub (whose games have online rooms) and tagged New from 2026-12-19; its
+card shows the felt with three cards. A run takes a ticket and is reported
+like any game's. `?game=solitaire` opens it (and `&deal=N`, in a test run,
+the deal of seed N as it is). A link with `?seed=` is a test run: its
+probe shows the next hint, so such a run is never ranked (`ranked` is
+false there, as for Bomb Factory's bots). Its title follows the language,
+"Xếp bài" in Vietnamese and "Solitaire" in English, in the lobby as in the
+app bar: it is a common name, not a brand. The hub's start deals it, from
+`?seed=` or the clock through `Table::winnable`. The deal's seed is the
+client's own: the server does not replay a run, and any client
 can win its own deal by machine, so a seed from the run's ticket would buy
 nothing. It is a card table (`Chrome::Table`, the felt, `cards_art` faces
 and backs) laid out in the window (`layout_fluid`):

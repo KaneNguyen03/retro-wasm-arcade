@@ -709,7 +709,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   }
   const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
   for (const id of opts.games || []) {
-    if (games.length > 0 && !games.some((g) => g.id === id) && id !== "solitaire") {
+    if (games.length > 0 && !games.some((g) => g.id === id)) {
       await record(id, async ({ check }) => check("game exists", false, `no game with id ${id}; the wasm lists ${games.map((g) => g.id).join(", ")}`));
     }
   }
@@ -954,7 +954,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("audio unlocked by the first input and playing effects", heard && heard.state === "running" && heard.played > 0, JSON.stringify(heard));
       // The music loop is built a bar a frame after the unlock, then plays.
       check("the music loop is built after the unlock and plays", heard && heard.playing, JSON.stringify(heard));
-      const hushed = ["tien_len", "poker"].includes(game.id);
+      const hushed = ["tien_len", "poker", "solitaire"].includes(game.id);
       check(hushed ? "the music is faded down at the card table" : "the music is not faded down", heard && heard.hushed === hushed, JSON.stringify(heard));
       const timing = [`${played.used} frames to ${st.score > 0 ? "score" : "stop"}`];
 
@@ -1095,19 +1095,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     current.play = play.scripted ? `plays/${game.id}.js` : "generic input";
   }
 
-  const openUnlisted = async (id, check) => {
-    check("it is not in the game list", !games.some((g) => g.id === id), games.map((g) => g.id).join(", "));
-    const { seed, ...unseeded } = query({ game: id });
-    await d.open(baseUrl, unseeded);
-    let st = await d.state();
-    check("without ?seed= the link shows the lobby", st.screen === "menu" && st.game === null, `seed ${seed} left out: screen ${st.screen}, game ${st.game}`);
-    await d.open(baseUrl, query({ game: id }));
-    st = await d.state();
-    check("opens from ?game= in a test run", st.screen === "game" && st.game === id && st.status === "running", `screen ${st.screen}, game ${st.game}, ${st.status}`);
-    check("the page's game list leaves it out", !st.games.some((g) => g.id === id), st.games.map((g) => g.id).join(", "));
-    return st;
-  };
-
   if (!opts.games || opts.games.includes(BOMB)) {
     await record(BOMB, async ({ check, shot, note }) => {
       await d.open(baseUrl, query({}));
@@ -1240,7 +1227,22 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
 
   if (!opts.games || opts.games.includes("solitaire")) {
     await record("solitaire", async ({ check, shot }) => {
-      let st = await openUnlisted("solitaire", check);
+      await d.open(baseUrl, query({}));
+      await d.frames(4);
+      let st = await d.state();
+      check("it is in the game list", st.games.some((g) => g.id === "solitaire"), st.games.map((g) => g.id).join(", "));
+      const shown = await d.reveal(cardOf("solitaire"));
+      check("its card shows in the lobby", shown, "never in view");
+      if (shown) {
+        await d.scrollBy(viewport.height * 0.5);
+        await shot("lobby", "its card in the lobby, tagged New");
+      }
+      const { seed, ...unseeded } = query({ game: "solitaire" });
+      await d.open(baseUrl, unseeded);
+      st = await d.state();
+      check("without ?seed= the link opens it", st.screen === "game" && st.game === "solitaire" && st.status === "running", `seed ${seed} left out: screen ${st.screen}, game ${st.game}, ${st.status}`);
+      await d.open(baseUrl, query({ game: "solitaire" }));
+      st = await d.state();
       const piles = ["stock", "waste", "home0", "home1", "home2", "home3", "col0", "col1", "col2", "col3", "col4", "col5", "col6", "undo", "hint", "deal"];
       check("every pile and button is a target", piles.every((name) => st.targets[name]), Object.keys(st.targets).join(", "));
       const small = targetProblems(Object.fromEntries(piles.filter((name) => st.targets[name]).map((name) => [name, st.targets[name]])), viewport);
@@ -1276,6 +1278,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("the results card gives its reason, play again and the lobby", Boolean(st.targets.reason && st.targets.again && st.targets.lobby), Object.keys(st.targets).join(", "));
       await shot("won", `won in ${p.moves} moves, score ${st.score}`);
+      bests.solitaire = await saved("solitaire");
     });
     await record("solitaire-nomove", async ({ check, shot }) => {
       await page.evaluate(() => window.localStorage.setItem("retro-wasm-arcade:ui.lang", "2"));
@@ -1291,6 +1294,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(3);
         st = await d.state();
         check("one tap on New deal ends the run", st.status === "lost" && Boolean(st.targets.again), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
+        bests.solitaire = await saved("solitaire");
       } finally {
         await page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:ui.lang"));
       }

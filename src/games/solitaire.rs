@@ -4,8 +4,7 @@
 //! table. A tap on a pile plays its best move; a second tap, at once, on the
 //! pile the card went to plays that card's next place. A hint shows a move
 //! and costs `HINT_COST`; an undo costs `UNDO_COST`. New deal ends the run:
-//! one deal is one run. Not listed yet (`docs/cards.md`, "Solitaire in the
-//! arcade").
+//! one deal is one run (`docs/cards.md`, "Solitaire in the arcade").
 
 use super::{ArcadeGame, Chrome, Input, Stat, Status, TouchControls};
 use crate::art::{self, ease_out};
@@ -220,6 +219,11 @@ impl Solitaire {
         };
         game.deal(Table::deal(SURE_SEED));
         game
+    }
+
+    #[cfg(test)]
+    pub fn in_a_test_run() -> Self {
+        Self { test_run: true, ..Self::new() }
     }
 
     fn deal(&mut self, table: Table) {
@@ -537,8 +541,8 @@ impl ArcadeGame for Solitaire {
         Chrome::Table
     }
 
-    fn listed(&self) -> bool {
-        false
+    fn added(&self) -> u32 {
+        super::day(2026, 12, 19)
     }
 
     fn ranked(&self) -> bool {
@@ -594,6 +598,7 @@ impl ArcadeGame for Solitaire {
     }
 
     fn draw(&self) {
+        sound::hush_music();
         let pal = deck::pal();
         let size = self.lay.size;
         table::felt(Rect::new(-160.0, self.lay.top, size.x + 320.0, size.y + 200.0), Mode::of(size).upright(), pal);
@@ -748,7 +753,7 @@ impl ArcadeGame for Solitaire {
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
         out.extend(NAMES.iter().zip(PILES).map(|(&name, pile)| (name, self.hit(pile))));
-        out.extend([("undo", self.lay.undo), ("hint", self.lay.hint), ("deal", self.lay.deal)]);
+        out.extend([("undo", self.lay.undo), ("hint", self.lay.hint), ("deal", self.lay.deal), ("status", self.lay.banner)]);
     }
 
     fn probe(&self, out: &mut String) {

@@ -1,6 +1,6 @@
 # Neon Arcade
 
-A free game hub that runs in the browser: seven games on one page, three of them with
+A free game hub that runs in the browser: eight games on one page, three of them with
 online play, written in Rust and compiled to WebAssembly.
 
 **Play it: <https://arcade.tropicalphim.com>** (desktop, phone or tablet; no install, no sign-up)
@@ -21,13 +21,11 @@ online play, written in Rust and compiled to WebAssembly.
 | Poker | Texas Hold'em with practice chips, against bots. | Public tables and private rooms |
 | Lantern Quays | A dice and property board game for 2–4 seats (people or bots) on one device. | Private rooms |
 | Bomb Factory | An arena game against one to three robots (easy, normal): plant canisters, dodge their beams and outlast the rest as the floor switches off ring by ring. | No |
+| Xếp bài (Solitaire) | Klondike patience, draw one: every deal is one its hints can win; a hint costs 10 points of score, an undo 5. | No |
 
 - A finished run with a score above zero earns points for a weekly leaderboard, up to a
   daily cap; the server computes and records them.
 - The arcade is in English and Vietnamese, and takes keyboard, mouse and touch.
-- In progress: Xếp bài (Solitaire), Klondike patience. Its rules are in
-  `crates/cards`, and a client played by clicking, tapping or dragging is
-  in the build, unlisted.
 
 ## Build and run locally
 
