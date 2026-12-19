@@ -366,8 +366,9 @@ async function runViewport(browser, site, api, viewport, opts) {
 
   let finished = null;
   await record("online-run", async ({ check, shot }) => {
+    const opened = calls.length;
     await d.open(site.url, query({ game: "hook_miner" }));
-    const ticket = await waitCall((c) => c.path === "/v1/runs" && c.method === "POST");
+    const ticket = await waitCall((c) => c.path === "/v1/runs" && c.method === "POST" && calls.indexOf(c) >= opened);
     const taken = Date.now();
     check("a run ticket is taken when the game starts", ticket && ticket.status === 201 && ticket.body && ticket.body.game === "hook_miner", ticket ? `HTTP ${ticket.status}` : "no request");
     const pause = () => (d.touch ? d.press("pause", 2) : d.keys(["KeyP"], 2));
@@ -379,7 +380,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.until((a) => !a.paused, 30);
     const st = await playToLoss();
     check("the run scores and ends", st.score > 0 && st.status === "lost", `score ${st.score}, ${st.status}`);
-    finished = await waitCall((c) => c.path === "/v1/runs/finish" && c.method === "POST");
+    finished = await waitCall((c) => c.path === "/v1/runs/finish" && c.method === "POST" && calls.indexOf(c) >= opened);
     check("the result is sent with the ticket and accepted", finished && finished.status === 200, finished ? `HTTP ${finished.status} ${JSON.stringify(finished.body)}` : "no request");
     const points = finished && finished.body ? finished.body.points : -1;
     check(`the server gives points for score ${st.score}`, points > 0, `points ${points}`);
