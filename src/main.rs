@@ -752,7 +752,6 @@ struct ResultCard<'a> {
     shown: f32,
     touch: bool,
     table: bool,
-    /// In place of the record under the score (`ArcadeGame::best_line`).
     best_line: &'a str,
 }
 
@@ -941,7 +940,7 @@ mod tests {
             set_lang(lang);
             let left = tr(S::TlLeftAfter).replacen("{}", "888", 1).replacen("{}", &crate::i18n::num(-88_888, true), 1);
             let fill = crate::i18n::filled;
-            let solitaire = [fill(S::SolWhyWon, &[888]), fill(S::SolWhyStuck, &[51]), fill(S::SolWhyCap, &[1000, 51]), fill(S::SolWhyDealt, &[51])];
+            let solitaire = [fill(S::SolWhyWon, &[888]), fill(S::SolWhyStuck, &[51]), fill(S::SolWhyCap, &[1000, 51]), fill(S::SolWhyDealt, &[51])].map(|s| s + " · 59:59");
             for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left].into_iter().chain(solitaire) {
                 assert!(font_width(&s, ty::META) <= room, "{lang:?}: {s:?} is cut in {room}");
             }

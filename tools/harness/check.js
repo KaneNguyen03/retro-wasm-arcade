@@ -1243,7 +1243,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       p = JSON.parse(st.probe);
       check("tapping the hints' piles wins the deal, with one hint and one undo on the way", st.status === "won" && p.hints === 1 && p.undos === 1, `${st.status} after ${taps} taps: ${st.probe}`);
       check("the score paid 10 for the hint and 5 for the undo", st.score === p.tally - 15, `score ${st.score}, ${st.probe}`);
-      await d.frames(30);
+      await d.speed(8);
+      await d.frames(10);
+      await d.speed(1);
+      await d.frames(3);
       st = await d.state();
       check("the results card gives its reason, play again and the lobby", Boolean(st.targets.reason && st.targets.again && st.targets.lobby), Object.keys(st.targets).join(", "));
       await shot("won", `won in ${p.moves} moves, score ${st.score}`);
@@ -1256,7 +1259,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         check("the hints run out and the run goes on, the banner offering a new deal", st.status === "running" && JSON.parse(st.probe).banner, `after ${taps} taps: ${st.status} ${st.probe}`);
         await shot("", "no useful move left (Tiếng Việt)");
         await d.press("deal", 1);
-        await d.frames(30);
+        await d.speed(8);
+        await d.frames(10);
+        await d.speed(1);
+        await d.frames(3);
         st = await d.state();
         check("one tap on New deal ends the run", st.status === "lost" && Boolean(st.targets.again), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
       } finally {

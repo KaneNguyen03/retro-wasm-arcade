@@ -181,6 +181,7 @@ pub struct Solitaire {
     slide: Option<Slide>,
     nudge: f32,
     best: u32,
+    took: f32,
 }
 
 fn place(mv: Move, card: Card) -> Pile {
@@ -211,6 +212,7 @@ impl Solitaire {
             slide: None,
             nudge: -1.0,
             best: 0,
+            took: 0.0,
         };
         game.deal(Table::deal(SURE_SEED));
         game
@@ -218,7 +220,7 @@ impl Solitaire {
 
     fn deal(&mut self, table: Table) {
         (self.table, self.press, self.again, self.end, self.clock) = (table, None, None, None, 0.0);
-        (self.shown, self.hints, self.undos, self.confirm, self.slide, self.nudge) = (None, 0, 0, 0.0, None, -1.0);
+        (self.shown, self.hints, self.undos, self.confirm, self.slide, self.nudge, self.took) = (None, 0, 0, 0.0, None, -1.0, 0.0);
         self.next = self.table.hint();
     }
 
@@ -271,10 +273,13 @@ impl Solitaire {
     }
 
     fn play(&mut self, mv: Move) -> bool {
+        let before = self.score();
         let Ok(moved) = self.table.apply(0, mv) else { return false };
         let home = matches!(mv, Move::WasteHome | Move::Home(_));
         if moved.turned || !home {
             sound::play(if moved.turned || mv == Move::Draw { Sfx::Flip } else { Sfx::CardDeal });
+        } else if self.score() <= before {
+            sound::play(Sfx::Score);
         }
         self.settle();
         true
@@ -297,7 +302,7 @@ impl Solitaire {
     }
 
     fn finish(&mut self, end: End) {
-        self.end = Some(end);
+        (self.end, self.took) = (Some(end), self.clock);
         self.best = self.best.max(self.score());
     }
 
@@ -456,15 +461,12 @@ impl Solitaire {
     fn draw_hint(&self, mv: Move) {
         let p = deck::pal();
         let mark = |r: Rect| art::rrect(Rect { h: r.w * CARD_RATIO, ..r }, r.w * 0.11, alpha(p.accent, 0.3));
-        let Some((card, to)) = self.lands(mv) else { return mark(self.lay.stock) };
+        let Some((_, to)) = self.lands(mv) else { return mark(self.lay.stock) };
         let dest = match to {
             Pile::Column(n) => self.top(to).and_then(|c| self.place_of(c)).unwrap_or(self.lay.columns[usize::from(n)]),
             _ => self.lay.rect(to),
         };
         mark(dest);
-        if let Some(r) = self.place_of(card) {
-            mark(r);
-        }
     }
 
     fn draw_buttons(&self) {
@@ -490,7 +492,7 @@ impl Solitaire {
     }
 
     fn write_time(&self, out: &mut String) {
-        let secs = self.clock as u32;
+        let secs = self.took as u32;
         let _ = write!(out, " · {}:{:02}", secs / 60, secs % 60);
     }
 }
@@ -1074,6 +1076,12 @@ mod tests {
         g.end_reason(&mut why);
         let secs = g.clock as u32;
         assert!(why.contains(&moves.to_string()) && why.ends_with(&format!("{}:{:02}", secs / 60, secs % 60)), "{why}");
+        for _ in 0..120 {
+            g.update(1.0, &Input::default());
+        }
+        let mut later = String::new();
+        g.end_reason(&mut later);
+        assert_eq!(later, why, "the time is the game's, not the card's");
         g.deal(Table::winnable(7));
         let deal = g.lay.deal.center();
         tap(&mut g, deal);
