@@ -26,10 +26,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
   };
   // The name sheet a player with no nickname sees before a first table.
   const nameFirst = async (p, name) => {
-    await p.page.waitForSelector("#arcade-name-sheet input", { timeout: 60000 });
-    if (name) await p.page.fill("#arcade-name-sheet input", name);
-    await p.page.click("#arcade-name-ok");
-    await p.page.waitForSelector("#arcade-name-sheet", { state: "detached", timeout: 60000 });
+    await p.page.waitForSelector("#arcade-sheet input", { timeout: 60000 });
+    if (name) await p.page.fill("#arcade-sheet input", name);
+    await p.page.click("#arcade-sheet-ok");
+    await p.page.waitForSelector("#arcade-sheet", { state: "detached", timeout: 60000 });
   };
   const open = async (viewport) => {
     const context = await browser.newContext({ viewport: {width: viewport.width,height:viewport.height}, deviceScaleFactor:viewport.dpr,hasTouch:viewport.touch,isMobile:viewport.touch });
@@ -212,12 +212,10 @@ module.exports = async function runPoker(browser, site, api, opts, Driver) {
     await e.d.open(site.url,{...query,game:"poker"},180000);
     rec.notes.push(`the page joining by code: load and first frames in ${Math.round((Date.now()-t0)/1000)} s (first-frame wait 180 s)`);
     await until(e,v=>v.phase==="rooms");
-    e.page.once("dialog",dl=>dl.dismiss().catch(()=>{}));
-    await click(e,"Code");
+    await click(e,"Code"); await e.d.sheet(false);
     const ve = await until(e,v=>v.phase==="rooms"&&!v.online);
     check("Nhập mã: a cancelled prompt stays on the entry screen, nothing joined",ve.phase==="rooms"&&!ve.online,JSON.stringify([ve.phase,ve.online]));
-    e.page.once("dialog",dl=>dl.accept(code).catch(()=>{}));
-    await click(e,"Code"); await nameFirst(e,"Chi"); await until(e,v=>v.tablePhase==="waiting");
+    await click(e,"Code"); await e.d.sheet(code); await nameFirst(e,"Chi"); await until(e,v=>v.tablePhase==="waiting");
     const vc2 = await until(c,v=>v.levels&&v.levels.filter(l=>l===-1).length===2);
     const sameRoom = await e.page.evaluate(()=>window.arcadeTables.table()) === await c.page.evaluate(()=>window.arcadeTables.table());
     check("Nhập mã joins the room by its code: two players in the host's room",sameRoom,JSON.stringify(vc2.levels));

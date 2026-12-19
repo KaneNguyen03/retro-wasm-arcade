@@ -12,9 +12,8 @@
 //                                   2 bottom, 3 left (phones with a notch)
 //   arcade_device_nickname(ptr, cap)       copies the stored nickname (UTF-8)
 //                                          into the wasm, returns its length
-//   arcade_device_edit_nickname()          asks for a new one with the
-//                                          browser's own prompt, which brings
-//                                          up the phone keyboard
+//   arcade_device_edit_nickname()          asks for a new one in the page's
+//                                          sheet (web/arcade_sheet.js)
 //   arcade_device_nickname_changes()       counts stored nicknames, so the
 //                                          wasm knows when to read again
 //   arcade_device_guard_back(depth) keep `depth` history entries of our own on
@@ -93,6 +92,10 @@
   // The rule of `clean_nickname` in crates/proto: NFC, ASCII letters and
   // digits, NAME_LETTERS, space, dot, dash, underscore; spaces squeezed;
   // at most MAX_CHARS characters (code points, not bytes).
+  function allowed(ch) {
+    return /[A-Za-z0-9 ._-]/.test(ch) || NAME_LETTERS.indexOf(ch) >= 0;
+  }
+
   function clean(raw) {
     var out = "";
     var count = 0;
@@ -100,8 +103,7 @@
       if (/\s/.test(ch)) {
         ch = " ";
       }
-      var ok = /[A-Za-z0-9 ._-]/.test(ch) || NAME_LETTERS.indexOf(ch) >= 0;
-      if (!ok || (ch === " " && (out === "" || out.slice(-1) === " "))) {
+      if (!allowed(ch) || (ch === " " && (out === "" || out.slice(-1) === " "))) {
         continue;
       }
       out += ch;
@@ -198,15 +200,17 @@
     importObject.env.arcade_device_edit_nickname = function () {
       // After the tap that asked for it has been handled, not inside it.
       window.setTimeout(function () {
-        var answer = window.prompt("Nickname / Biệt danh", load());
-        var name = answer === null ? "" : clean(answer);
-        if (name) {
-          store(name);
-          // The arcade server, when there is one (web/arcade_net.js).
-          if (window.arcadeNetNickname) {
-            window.arcadeNetNickname(load());
+        var title = document.documentElement.lang === "vi" ? "Biệt danh" : "Nickname";
+        window.arcadeSheet.ask(title, load(), { max: MAX_CHARS, filter: allowed }).then(function (answer) {
+          var name = answer === null ? "" : clean(answer);
+          if (name) {
+            store(name);
+            // The arcade server, when there is one (web/arcade_net.js).
+            if (window.arcadeNetNickname) {
+              window.arcadeNetNickname(load());
+            }
           }
-        }
+        });
       }, 0);
     };
     importObject.env.arcade_device_nickname_changes = function () {

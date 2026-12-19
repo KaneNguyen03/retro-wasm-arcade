@@ -56,13 +56,18 @@ grid card reports, ever shows: the grid does not repeat it. Pictures: the top (`
 (`menu-scrolled`).
 
 **Sections.** `ranking` and `profile` are opened with their tab and
-photographed. On Profile, Edit opens the browser's prompt, which the check
-answers with the Vietnamese name `Tiến Lê`; it must be stored and drawn.
+photographed. On Profile, Edit opens the page's nickname sheet
+(`web/arcade_sheet.js`), which the check fills with the Vietnamese name
+`Tiến Lê`; it must be stored and drawn. A browser `alert`, `confirm` or
+`prompt` anywhere is a failed check (here and in `online.js`).
 `settings` opens the sheet with the gear, checks every row is there,
 scrolls each row into view (on a short window the rows scroll inside the
 sheet), switches reduce motion on and off (stored in localStorage),
 picks Tiếng Việt and photographs the sheet in both languages; `lobby-vi`
-reloads and photographs the lobby and profile in Vietnamese, then the first
+reloads and photographs the lobby and profile in Vietnamese, the nickname
+sheet (`-nickname`: a modal dialog named Biệt danh, the focus inside,
+buttons of 48 px or more; Huỷ, or Escape with a keyboard, keeps the name
+and gives the focus back to the canvas), then the first
 game in Vietnamese (`-game`: banner, status panel, HUD), its pause sheet (`-paused`) and results card (`-results`) in Vietnamese,
 a dealt Tiến lên and Poker table with their ⋯ sheets (`-tien_len`,
 `-tien_len-sheet`, `-poker`, `-poker-sheet`), then switches back.
@@ -337,7 +342,9 @@ opens the arcade with `?api=<that server>`. It is the `online` step of
 build and `npm ci --prefix server`.
 
 At every screen size: the lobby makes a guest account and reads it
-(`online-lobby`); Hook Miner, played to a loss by its script, takes a run
+(`online-lobby`; on the phone in portrait also the room code sheet with
+the visual viewport 336 px shorter, as a phone keyboard makes it, `-code`:
+the field and buttons stay above it, and a cancel joins nothing); Hook Miner, played to a loss by its script, takes a run
 ticket, sends its result and gets points from the server, with nothing
 banked on the device, and back at the hub asks nothing more (`online-run`);
 leaving an online table for the hub asks for the player's numbers once
@@ -349,8 +356,12 @@ development-only `RANK_BUDGET_TEST` set to 1 (one fresh count an hour,
 top-50 viewers counted too) (`online-ranking-earlier`, with a second shot
 scrolled to the card on a window under 640 px tall); Profile shows
 the account card with SHOW CODE and ENTER CODE, and SIGN IN WITH GOOGLE
-when `web/arcade_net.js` has a client id (none otherwise) (`online-profile`). On the desktop also: EDIT sends the
-nickname and the board shows it, SHOW CODE shows the stored recovery code,
+when `web/arcade_net.js` has a client id (none otherwise), and then, with the
+server's `/v1/me` answer routed to say the account is linked, SIGN OUT
+asks first in a sheet with the focus on Cancel, which signs nothing out
+(`online-profile`, `-sign-out`). On the desktop also: EDIT sends the
+nickname and the board shows it, SHOW CODE shows the stored recovery code
+and, once closed, leaves it in no field, text or address of the page,
 ENTER CODE with another device's code warns and then moves this device to
 that account (`online-account`); and with the server unreachable, Ranking
 says OFFLINE and a run banks its points on the device (`offline`).
@@ -394,7 +405,7 @@ minutes to reach its results. The two pages close before the next ones
 open. Those later pages get 180 s to draw their
 first frames, instead of 60, and a note gives how long each took to load and
 draw. The record's line and notes are printed with the others. Poker's
-Nhập mã is driven from a fresh page: the prompt dismissed (the page stays on the
+Nhập mã is driven from a fresh page: the code sheet cancelled (the page stays on the
 entry screen, nothing joined), then answered with the phone host's code
 (both pages at the same table). Chat tap targets are in
 the probe (`chat_open`, `fun_open`, `seat_<n>`, `react_<k>`, `throw_<k>`, `sticker_<k>`, `mute`,

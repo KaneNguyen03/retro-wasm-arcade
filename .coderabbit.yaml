@@ -346,7 +346,8 @@ reviews:
         Plain JavaScript plugins loaded by web/index.html next to macroquad's loader (web/gl.js, vendored and
         filtered from review): storage, audio, device, hooks (test only), net (HTTPS to the server), tables
         (WebSocket). Each registers functions the Rust side imports through extern "C" and checks a crate
-        version. No bundler, no npm packages, no imports outside web/, scripts from our own origin only, hosts
+        version. arcade_sheet.js is the page's dialogs, which the plugins call (no bridge): flag a browser
+        alert, confirm or prompt, and text put into a sheet as HTML. No bundler, no npm packages, no imports outside web/, scripts from our own origin only, hosts
         only from the allow-list in scripts/security.sh. arcade_proto.js is generated from crates/proto by
         scripts/gen-proto.sh (the shared constants, as ARCADE_PROTO): flag a hand edit of it, and a shared
         value written again in a plugin.
